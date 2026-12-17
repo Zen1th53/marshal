@@ -467,7 +467,7 @@ func TestDirectTerminalOwnershipOnlyForNativeChildren(t *testing.T) {
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
 	w := NewWorkspace(nil, "test", "test")
 	w.terminal.isTerm = true
-	for _, command := range []string{"/doctor", "/resume", "/resume run:task", "/continue codex /tmp/project", "/approval inspect approval-id", "/review ver-id", "/sandbox", "/marshal status"} {
+	for _, command := range []string{"/doctor", "/resume", "/resume run:task", "/continue codex /tmp/project", "/approval inspect approval-id", "/review ver-id", "/marshal status"} {
 		if w.directTerminalCommand(command) {
 			t.Errorf("ordinary command owns stdin: %s", command)
 		}

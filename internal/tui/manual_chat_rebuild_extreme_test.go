@@ -41,6 +41,7 @@ func TestManualBuiltAlreadyChatBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	work := "printf done > result.txt\ngit add result.txt\ngit -c commit.gpgsign=false commit -qm 'Worker result'\n"
+	stubRoleModels(t, w, "claude")
 	bin := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nset -eu\n"+work+"printf '%s\\n' '"+string(event)+"'\n"), 0o700); err != nil {
 		t.Fatal(err)
@@ -105,13 +106,12 @@ func TestManualBuiltAlreadyChatBuild(t *testing.T) {
 	if reply, err := returnTask(ctx); err != nil || !strings.Contains(reply, "was returned") {
 		t.Fatalf("chat return of an accepted hand-in = %q, %v", reply, err)
 	}
+	// Since v0.8.17 a task sent back with a note from the chat is built
+	// again at once: it is Returned, or already dispatched again, and
+	// carries the owner's note either way.
 	snap, err = service.Snapshot(ctx, result.RunID)
-	if err != nil || snap.Tasks[0].State != marshal.Returned || len(snap.Tasks[0].OwnerReworkRequirements) != 1 {
+	if err != nil || (snap.Tasks[0].State != marshal.Returned && snap.Tasks[0].State != marshal.Dispatched) || len(snap.Tasks[0].OwnerReworkRequirements) != 1 {
 		t.Fatalf("after chat return: tasks=%+v, %v", snap.Tasks, err)
-	}
-
-	if reply := run("again"); strings.Contains(reply, "already built") {
-		t.Fatalf("build again reply = %q", reply)
 	}
 	orderWaitFor(t, "the rebuild", func() bool { return dispatched() > before })
 }

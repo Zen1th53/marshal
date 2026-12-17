@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -22,6 +23,15 @@ import (
 // limit left after it (providerCoolingFor). An exhausted Codex account
 // may switch before the sign-in and cooldown checks.
 func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model string, policy marshal.Settings, now time.Time) string {
+	if reason := s.workerCannotStart(ctx, worker, model, policy, now); reason != "" {
+		return reason
+	}
+	return s.workerLimitReason(worker, model, now)
+}
+
+// workerCannotStart is workerCannotRun before any limit is read: switched
+// off, not installed or not signed in.
+func (s *MarshalService) workerCannotStart(ctx context.Context, worker, model string, policy marshal.Settings, now time.Time) string {
 	if !policy.ProviderEnabled(worker) {
 		return "is turned off in project settings"
 	}
@@ -36,7 +46,7 @@ func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model stri
 	if signedOut {
 		return "is not signed in (" + workerSigninInstruction(worker) + ")"
 	}
-	return s.workerLimitReason(worker, model, now)
+	return ""
 }
 
 // workerLimitReason is the limit part of workerCannotRun: why worker is out
@@ -74,8 +84,21 @@ func (s *MarshalService) workerLimitReason(worker, model string, now time.Time) 
 // ownerWorkerRefusal is the refusal of a build whose worker the owner chose
 // and which cannot run now; nil when it can. The run is not changed. The
 // model judged is the one the launch then names.
-func (s *MarshalService) ownerWorkerRefusal(ctx context.Context, t marshal.Task, model string, policy marshal.Settings, now time.Time) error {
-	reason := s.workerCannotRun(ctx, t.Worker, model, policy, now)
+func (s *MarshalService) ownerWorkerRefusal(ctx context.Context, t marshal.Task, model string, modelErr error, policy marshal.Settings, now time.Time) error {
+	reason := s.workerCannotStart(ctx, t.Worker, model, policy, now)
+	if reason == "" {
+		reason = s.workerLimitReason(t.Worker, model, now)
+		if reason != "" && modelErr != nil {
+			// No model could be chosen, so a limit read without one names
+			// the wrong cause: say why no model could be chosen.
+			detail := reviewErrorText(modelErr)
+			var noModel *roleModelError
+			if errors.As(modelErr, &noModel) {
+				detail = noModel.detail
+			}
+			reason = "has no model it can run now (" + detail + ")"
+		}
+	}
 	if reason == "" {
 		return nil
 	}

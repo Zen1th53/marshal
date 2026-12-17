@@ -139,6 +139,13 @@ func (h *ExecutionHost) BindMarshal(runID string, service *MarshalService) error
 	if service == nil || service.Store != h.runtime.Store() {
 		return model.ErrInvalid
 	}
+	// A service composed directly over the store still needs the host's
+	// delivery queue to publish the owner decision to its Board.
+	if service.runtime == nil {
+		bound := *service
+		bound.ownerDeliveries = &h.runtime.ownerDeliveries
+		service = &bound
+	}
 	h.services[runID] = service
 	if h.latest == "" {
 		h.latest = runID
@@ -609,10 +616,10 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	receipt := h.receipts[e.state.RequestID]
 	receipt.State = control.Completed
 	if err != nil {
-		e.state.Error = err.Error()
+		e.state.Error = redactWorkerDiagnostic(err.Error())
 		var stop *DeliveryStopError
 		if errors.As(err, &stop) {
-			e.state.DeliveryStop = &control.MarshalDeliveryStop{Reason: stop.Reason, Next: stop.Next, RetryClose: e.closeRun}
+			e.state.DeliveryStop = &control.MarshalDeliveryStop{Reason: redactWorkerDiagnostic(stop.Reason), Next: redactWorkerDiagnostic(stop.Next), RetryClose: e.closeRun}
 		}
 		receipt.State = control.Failed
 	}

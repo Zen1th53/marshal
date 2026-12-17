@@ -75,7 +75,7 @@ func TestPagePartPanelContract(t *testing.T) {
 func TestPageAcceptContract(t *testing.T) {
 	for _, want := range []string{
 		`id="accept-summary"`,
-		`<button id="approve" disabled>Accept architecture</button>`,
+		`<button id="approve" aria-describedby="accept-next" disabled>Accept architecture</button>`,
 		`builders_digest:state.builders_digest`,
 		`confirm(t('reopen_prompt'))`,
 		`t('accept_wait_reply')`,

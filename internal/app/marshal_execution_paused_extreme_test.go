@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -96,7 +97,7 @@ func TestExtremePausedExecutionWithoutHoldStopsInsteadOfLooping(t *testing.T) {
 	for i := 0; err == nil && i < 4 && run.Tasks[taskIndex(run, "b")].State != marshal.Merged; i++ {
 		run, err = s.Execute(ctx, "par", brief, nil)
 	}
-	if err != nil {
+	if !errors.Is(err, ErrOwnerDeliveryRequired) || run.State != marshal.Verifying {
 		t.Fatal(err)
 	}
 	if b := run.Tasks[taskIndex(run, "b")]; b.State != marshal.Merged {

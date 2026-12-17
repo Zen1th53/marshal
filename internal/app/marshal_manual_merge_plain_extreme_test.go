@@ -175,7 +175,7 @@ func TestManualMergeAfterCheckEditMergesTheKeptHandIn(t *testing.T) {
 	if len(run.Tasks) != 2 || edited.State != marshal.Accepted || edited.ResultCommit != built.ResultCommit {
 		t.Fatalf("the check edit changed more than the check: %d tasks, state %s, result %q (built %q)", len(run.Tasks), edited.State, edited.ResultCommit, built.ResultCommit)
 	}
-	if reply, err := manualStageAt(t, ctx, r, service, runID, "merge", second.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := manualStageAt(t, ctx, r, service, runID, "merge", second.TaskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge after the check edit = %q, %v", reply, err)
 	}
 	got, err := os.ReadFile(filepath.Join(r.ProjectRoot(), "shared.txt"))
@@ -210,7 +210,7 @@ func TestManualMergeOfCleanSameFileChangeIsMergedWithItsReview(t *testing.T) {
 		return cross(ctx, task, h, c)
 	}
 	reply, err := manualStageAt(t, ctx, r, service, runID, "merge", second.TaskID)
-	if err != nil || !strings.Contains(reply, "merged and delivered") {
+	if err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge of the cleanly merging %s = %q, %v", second.TaskID, reply, err)
 	}
 	merged := manualTaskOf(t, ctx, service, runID, second.TaskID)
@@ -243,7 +243,8 @@ func TestManualMergeRealConflictAsksForRebuild(t *testing.T) {
 	if err != nil {
 		t.Fatalf("merge of the conflicting %s: %v", second.TaskID, err)
 	}
-	for _, want := range []string{second.TaskID + " was not merged", "shared.txt", "conflict", "/marshal build " + second.TaskID} {
+	// v0.9.7: a refused merge says so ("The merge of X was refused: ...").
+	for _, want := range []string{"The merge of " + second.TaskID + " was refused", "shared.txt", "conflict", "/marshal build " + second.TaskID} {
 		if !strings.Contains(reply, want) {
 			t.Fatalf("conflict answer lacks %q: %q", want, reply)
 		}
@@ -251,7 +252,8 @@ func TestManualMergeRealConflictAsksForRebuild(t *testing.T) {
 	if state := manualTaskOf(t, ctx, service, runID, second.TaskID).State; state != marshal.Returned && state != marshal.Reassigned {
 		t.Fatalf("%s after a real conflict = %s, want it back for a rebuild", second.TaskID, state)
 	}
-	if outcome := manualMergeOutcome(t, ctx, r, runID, second.TaskID); !strings.HasPrefix(outcome, "not merged: ") || !strings.Contains(outcome, "shared.txt") {
+	// v0.9.7: Activity also says the merge was refused and why.
+	if outcome := manualMergeOutcome(t, ctx, r, runID, second.TaskID); !strings.HasPrefix(outcome, "The merge of "+second.TaskID+" was refused") || !strings.Contains(outcome, "shared.txt") {
 		t.Fatalf("Activity outcome of the conflicting merge = %q", outcome)
 	}
 }
@@ -292,7 +294,7 @@ func TestManualEditCheckChangesTheCheckOfAnUnmergedTask(t *testing.T) {
 	if reply, err := r.ManualEditTask(ctx, service, runID, taskID, ManualTaskEdit{Check: "test -s order-1.txt"}); err != nil || !strings.Contains(reply, "nothing changed") {
 		t.Fatalf("the same check again = %q, %v", reply, err)
 	}
-	if reply, err := manualStageAt(t, ctx, r, service, runID, "merge", taskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := manualStageAt(t, ctx, r, service, runID, "merge", taskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge after the check edit = %q, %v", reply, err)
 	}
 	// The build ran the earlier check, not this one: the acceptance must not
@@ -329,7 +331,7 @@ func TestManualAcceptanceRecordsHowTheChecksEnded(t *testing.T) {
 			if reply, err := manualStageAt(t, ctx, r, service, order.RunID, tc.stage, order.TaskID); err != nil || !strings.Contains(reply, "Build finished") {
 				t.Fatalf("%s = %q, %v", tc.stage, reply, err)
 			}
-			if reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID); err != nil || !strings.Contains(reply, "merged") {
+			if reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID); err != nil || !manualDelivered(reply) {
 				t.Fatalf("merge = %q, %v", reply, err)
 			}
 			history, err := service.Store.MarshalDecisions(ctx, order.RunID)
@@ -382,4 +384,20 @@ func TestManualMergeRunsEditedCheckOnUnchangedBase(t *testing.T) {
 	if after.State != marshal.Accepted || after.ResultCommit != before.ResultCommit || len(after.ReturnsByAgent) != 0 {
 		t.Fatalf("failed check changed the accepted hand-in: %+v", after)
 	}
+}
+
+// manualDelivered reports whether a Manual merge or close reply says the work
+// was delivered: "<task> is merged and delivered" after a verified run, or,
+// since v0.8.6, a line "Delivered." (with the settings hint once per project)
+// when the run has no final check; a review advice line may come first.
+func manualDelivered(reply string) bool {
+	if strings.Contains(reply, "merged and delivered") {
+		return true
+	}
+	for _, line := range strings.Split(reply, "\n") {
+		if line == ManualDeliveryNoFinalCheck || strings.HasPrefix(line, ManualDeliveryNoFinalCheck+" ") || strings.HasPrefix(line, ManualDeliveryNoFinalCheck+"|") {
+			return true
+		}
+	}
+	return false
 }

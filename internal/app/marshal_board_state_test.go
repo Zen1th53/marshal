@@ -26,7 +26,7 @@ func TestExecuteObservesTasksDispatchedWhileTheirWorkersRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	var seen []marshal.TaskState
-	if _, err := s.Execute(ctx, "run", marshalBrief, func(r marshal.Run) { seen = append(seen, r.Tasks[0].State) }); err != nil {
+	if _, err := executeToDelivery(t, s, ctx, "run", marshalBrief, func(r marshal.Run) { seen = append(seen, r.Tasks[0].State) }); err != nil {
 		t.Fatal(err)
 	}
 	for _, st := range seen {

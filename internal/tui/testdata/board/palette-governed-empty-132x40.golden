@@ -1,9 +1,8 @@
-╭─ ACTIONS  type to search all 96 ─────────────────────────────────────────╮|
+╭─ ACTIONS  type to search all 88 ─────────────────────────────────────────╮|
 │ > _                                                                      │|
 ├──────────────────────────────────────────────────────────────────────────┤|
-│ ▶ s       say to the Marshal           p       pause everything          │|
-│   a       open the architecture        Ctrl+X  stop all workers          │|
-│   y       retry or continue            l       limits and workers        │|
-│   m       change model or provider     ?       help                      │|
-│   88 more · type a word, e.g. "retry", "budget", "telemetry"             │|
+│ ▶ Enter   open the Marshal chat        Ctrl+X  Stop                      │|
+│   w       open the Web Board           q       quit                      │|
+│   s       say to the Marshal                                             │|
+│   83 more · type a word, e.g. "retry", "approve", "telemetry"            │|
 ╰─ Enter run · ↑↓ choose · type to filter · Esc close ─────────────────────╯|

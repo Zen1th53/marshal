@@ -32,7 +32,7 @@ func TestExtremeReturnedLaneTaskReworksInsideItsRun(t *testing.T) {
 	// A serial Process05 run keeps the fresh-plan requirement.
 	serial := marshal.Run{State: marshal.Reviewing, Process05Bound: true}
 	pauseReturnedProcess05Task(&serial, returned)
-	if serial.Pause == nil || !strings.Contains(serial.Pause.Reason, "requires a new approved Process 04 plan") || reworkInTaskLane(serial, returned) {
+	if serial.Pause == nil || !strings.Contains(serial.Pause.Reason, "requires a new approved plan") || reworkInTaskLane(serial, returned) {
 		t.Fatalf("serial Process05 return changed: %+v", serial.Pause)
 	}
 	native := returned

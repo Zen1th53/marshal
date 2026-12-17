@@ -235,7 +235,7 @@ func (s *MarshalService) recordCheckFailure(ctx context.Context, runID string, r
 	}
 	_ = s.record(context.WithoutCancel(ctx), runID, "", events.EventTypeMarshalEscalated, map[string]any{
 		"role": "independent-verifier", "provider": provider, "reason": "final check provider failed: " + reason,
-		"summary": ProviderDisplayName(provider) + " is not used for this run's checks: " + reason, "detail": boundedRedacted(cause.Error(), runNoticeDetailLimit), "counted": false,
+		"summary": ProviderDisplayName(provider) + " is not used for this run's checks: " + reason, "detail": boundedRedacted(redactWorkerDiagnostic(cause.Error()), runNoticeDetailLimit), "counted": false,
 	})
 	if s.runtime != nil {
 		_ = s.runtime.persistProviderObservation("provider.check_unusable", CanonicalProviderName(provider), map[string]any{"reason": reason, "run": runID}, time.Now().UTC())
@@ -249,7 +249,7 @@ func exhaustedCheckerPause(e *checkerExhaustedError) (reason, detail string, res
 		"Sign in to or enable another qualified AI tool (for example /marshal settings claude-enabled on), or name one with /marshal settings final-provider <claude|codex|opencode>. The change applies to this paused check, not only to the next run. Then press y to try again.",
 		"Or end this run without delivering (/marshal close, or Ctrl+K and choose Close run); the work stays on its integration branch.",
 	}
-	return reason, e.cause.Error(), resolutions
+	return redactWorkerDiagnostic(reason), redactWorkerDiagnostic(e.cause.Error()), resolutions
 }
 
 // noteMachineCheckFailure records that provider cannot do checks on this

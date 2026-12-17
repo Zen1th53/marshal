@@ -128,10 +128,11 @@ func TestAuthPreflightBlocksMarshalChatAndMarksProviderUnavailable(t *testing.T)
 		return nil
 	}))
 
-	workDir := t.TempDir()
-	_ = fixtureTmuxNamespace(t, workDir)
 	ws := NewWorkspace(nil, "test-proj", "auth-chat-session")
-	ws.workDir = workDir
+	// The start at launch needs a checked strong model and a chosen work
+	// mode (readyForChatAtLaunch); only the sign-in check fails here.
+	workDir := readyForChatAtLaunch(t, ws, "codex")
+	_ = fixtureTmuxNamespace(t, workDir)
 	cleanupTmuxWorkspace(t, ws)
 
 	// Ensure codex starts IDLE before preflight fails.
@@ -185,6 +186,7 @@ func TestAuthPreflightBlocksMarshalChatAndMarksProviderUnavailable(t *testing.T)
 
 	// 3. Explicit /marshal chat with attached runtime also refuses without opening a window.
 	_, rtWS, ctx := acceptanceWorkspace(t)
+	checkRoleFixture(t, rtWS, "codex", "codex-cli 0.159.2")
 	cleanupTmuxWorkspace(t, rtWS)
 	rtWS.tmuxPath, _ = tmux.FindBinary()
 	rtWS.tmuxSession, rtWS.tmuxMarshalWin = fixtureTmuxNamespace(t, rtWS.providerRoot()), "marshal"
@@ -321,6 +323,10 @@ func TestAuthPreflightBlocksDispatchedTaskLaunch(t *testing.T) {
 }
 
 func TestAuthRuntimeDetectsLoginPromptReconnectLoopAndAuthExit(t *testing.T) {
+	codex := filepath.Join(t.TempDir(), "codex")
+	if err := os.WriteFile(codex, []byte("#!/bin/sh\n[ \"$*\" = 'login status' ] || exit 2\necho 'Not logged in' >&2\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
 	setupCustomCaptureTmux := func(t *testing.T, paneContentFile, deadStateFile, logFile string) {
 		t.Helper()
 		fakeTmux := filepath.Join(t.TempDir(), "tmux")
@@ -338,7 +344,7 @@ case "$1" in
     exit 0
     ;;
   list-panes)
-    printf '%%%%1\t@1\tchat\t101\t0\t0\t\n'
+    printf '%%%%1\t@1\tchat\t101\t0\t0\t0\n'
     exit 0
     ;;
   respawn-window|respawn-pane)
@@ -383,7 +389,7 @@ esac
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		agent := &activeTmuxAgent{
-			id: "marshal-chat", role: "marshal-chat", provider: "codex",
+			id: "marshal-chat", role: "marshal-chat", provider: "codex", binary: codex,
 			label: "Marshal Chat", window: "chat", windowID: "@1", paneID: "%1",
 			state: "working", cancel: cancel, doneChan: make(chan struct{}),
 		}
@@ -435,7 +441,7 @@ esac
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		agent := &activeTmuxAgent{
-			id: "codex", role: "worker", provider: "codex",
+			id: "codex", role: "worker", provider: "codex", binary: codex,
 			label: "Codex", window: "codex", windowID: "@1", paneID: "%1",
 			state: "working", cancel: cancel, doneChan: make(chan struct{}),
 		}
@@ -478,7 +484,7 @@ esac
 		cleanupTmuxWorkspace(t, ws)
 
 		agent := &activeTmuxAgent{
-			id: "marshal-chat", role: "marshal-chat", provider: "codex",
+			id: "marshal-chat", role: "marshal-chat", provider: "codex", binary: codex,
 			label: "Marshal Chat", window: "chat", windowID: "@1", paneID: "%1",
 			state: "working", doneChan: make(chan struct{}),
 		}

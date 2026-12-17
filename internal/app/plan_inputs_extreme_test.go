@@ -3,12 +3,8 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
-	"time"
 
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 )
 
@@ -68,13 +64,10 @@ func TestExtremeModelPlanInputsRejectAmbiguousCriterionMapping(t *testing.T) {
 
 func TestExtremeModelPlanInputsUseExactCurrentTaskHarness(t *testing.T) {
 	r := runtimeForPlan(t)
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli fixture-1\\n'\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	profile := model.HarnessProfile{Harness: "codex", InstalledVersion: "codex-cli fixture-1", SupportedModels: []string{"fixture-model"}, DefaultModel: "fixture-model", ProbeEvidenceID: "FIXTURE-governance-only", ProbedAt: time.Now().UTC()}
-	if err := r.Store().SaveHarnessProfile(t.Context(), profile); err != nil {
+	installFixtureCLI(t, "codex", "")
+	strongFixtureProviders(t, r, r.Marshal(), "codex")
+	profile, err := r.Store().GetHarnessProfile(t.Context(), "codex")
+	if err != nil {
 		t.Fatal(err)
 	}
 	req := planCreateRequest()
@@ -87,7 +80,7 @@ func TestExtremeModelPlanInputsUseExactCurrentTaskHarness(t *testing.T) {
 	if got, err := marshalPlanTaskWorker(created, created.Tasks[0]); err != nil || got != "codex" {
 		t.Fatalf("task provider=%s %v", got, err)
 	}
-	if created.Routes["fix"].Model != "fixture-model" {
+	if created.Routes["fix"].Model != "gpt-6.2-sol" {
 		t.Fatal("task model invented or lost")
 	}
 	for _, assignment := range created.Assignments.Assignments {
@@ -96,7 +89,7 @@ func TestExtremeModelPlanInputsUseExactCurrentTaskHarness(t *testing.T) {
 		}
 	}
 	profile.InstalledVersion = "different-installed-version"
-	if err := r.Store().SaveHarnessProfile(t.Context(), profile); err != nil {
+	if err := r.Store().SaveHarnessProfile(t.Context(), *profile); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := r.Plans().Create(t.Context(), req); err == nil {

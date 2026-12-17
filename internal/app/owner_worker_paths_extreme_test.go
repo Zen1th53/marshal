@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/plan"
@@ -65,10 +66,15 @@ func TestAgyLaunchNamesTheModelAdmissionChecked(t *testing.T) {
 	if !read36 {
 		t.Fatalf("agy was launched on %q, a model whose limit admission did not read (it read %q)", models[0], asked)
 	}
-	// A provider whose limits are not per model group keeps its CLI's choice.
+	// A provider whose limits are not per model group launches on the model
+	// admission checked for it, too: since 0.9.13 Marshal names the strong
+	// model it picked for the builder ("When Marshal picks a reviewer or
+	// builder itself, it never uses a free, flash or mini model").
 	task.Worker = "codex"
-	if got := service.taskModel(ctx, run, task, service.clock()); got != "" {
-		t.Fatalf("launch model for codex with no route model = %q; want none", got)
+	codexChecked := service.dispatchModel(ctx, run, task, run.Settings, service.clock()).model
+	got := service.taskModel(ctx, run, task, service.clock())
+	if got == "" || providers.StrongModelRejection(providers.Model{ID: got}) != "" || codexChecked != "" && got != codexChecked {
+		t.Fatalf("launch model for codex with no route model = %q (admission checked %q); want the strong model admission checked", got, codexChecked)
 	}
 }
 
@@ -150,7 +156,7 @@ func TestNotCheckedNoticeFollowsQuotaAdmission(t *testing.T) {
 			t.Fatalf("a notice said agy builds before admission moved the task: %q", note)
 		}
 	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "builds with "+moved) || !strings.Contains(notes[0], "pick "+moved+" and press v") {
+	if len(notes) != 1 || !strings.Contains(notes[0], "builds with "+moved) || !strings.Contains(notes[0], "type /provider check "+moved) {
 		t.Fatalf("notices = %q; want one notice naming %s, the provider that builds", notes, moved)
 	}
 }
@@ -505,7 +511,8 @@ func TestOwnerWorkerKeptThroughLimitRetryAndRework(t *testing.T) {
 	if task := after.Tasks[0]; task.Worker != "codex" || task.OwnerWorker != "codex" || task.State != marshal.Escalated {
 		t.Fatalf("after the limit: worker %q owner's choice %q state %s; want the task stopped on codex", task.Worker, task.OwnerWorker, task.State)
 	}
-	if after.Pause == nil || !strings.Contains(after.Pause.Reason, "MARSHAL did not move it") || len(after.Pause.Resolutions) != 1 || !strings.Contains(after.Pause.Resolutions[0], "/marshal reassign a agy") {
+	assertProviderLimitPause(t, after)
+	if !strings.Contains(after.Pause.Detail, "MARSHAL did not move it") || !strings.Contains(after.Pause.Detail, "/marshal reassign a agy") {
 		t.Fatalf("pause = %+v; want the reason and the choice", after.Pause)
 	}
 	if limited.launched != 1 || spare.launched != 0 {
@@ -554,6 +561,7 @@ func TestOwnerWorkerKeptThroughLimitRetryAndRework(t *testing.T) {
 // being replaced.
 func TestReassignmentFromBeforeUpgradeIsNotReplaced(t *testing.T) {
 	ctx, r, service, result, launches := ownerWorkerProject(t)
+	service.ProbeWorker = func(context.Context, string) error { return nil }
 	ownerAgyReaders(service, ownerAgyQuota(36))
 	ownerReassign(t, ctx, r, service, result.RunID, result.TaskID, "agy")
 	// The run as the older build stored it: no choice on the task.
@@ -583,13 +591,22 @@ func TestReassignmentFromBeforeUpgradeIsNotReplaced(t *testing.T) {
 	if n := launches.of("agy") + launches.of("claude") + launches.of("codex"); n != 0 {
 		t.Fatalf("%d worker(s) started; the reassignment from before the upgrade was replaced", n)
 	}
-	// With limit left it builds on agy, and the choice is stored.
+	// With limit left it builds on agy, and the choice is stored. agy cannot
+	// list its models here (as in this fixture before ce86789f gave it a
+	// strong catalog), so the owner's worker builds with the warning that no
+	// strong model was confirmed: the choice is respected and flagged.
+	var warnings []string
+	service.RecordActivity = func(line string) { warnings = append(warnings, line) }
+	service.WorkerModels = nil
 	ownerAgyReaders(service, ownerAgyQuota(36))
 	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build = %q, %v", reply, err)
 	}
 	if launches.of("agy") != 1 || launches.of("claude")+launches.of("codex") != 0 {
 		t.Fatalf("builds: agy %d, claude %d, codex %d", launches.of("agy"), launches.of("claude"), launches.of("codex"))
+	}
+	if !slices.ContainsFunc(warnings, func(line string) bool { return strings.Contains(line, "Warning") && strings.Contains(line, "agy") }) {
+		t.Fatalf("missing worker strength warning: %v", warnings)
 	}
 	if stored, err = r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID); err != nil || stored.Value.Tasks[i].OwnerWorker != "agy" {
 		t.Fatalf("stored after the build: owner's choice %q, %v", stored.Value.Tasks[i].OwnerWorker, err)

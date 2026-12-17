@@ -282,7 +282,7 @@ func TestReleaseBoardShowsCompletedReviewVerdict(t *testing.T) {
 	}
 	w.marshalPublish(w.marshalSession(), runID, newMarshalPanel(runID, "codex", run, ""))
 	b := w.boardV2()
-	if got := b.NowLine.FromYou; strings.Contains(got, "optional") || !strings.Contains(got, "advises changes") {
+	if got := b.NowLine.FromYou; strings.Contains(got, "optional") || got != "docs: check not run: no check set — set a check (/marshal edit docs check …)" {
 		t.Errorf("From you after review = %q", got)
 	}
 	if !slices.ContainsFunc(b.Activity, func(e vm.Event) bool { return strings.Contains(e.Text, "review advises changes") }) {

@@ -46,7 +46,7 @@ func TestMarshalPlanWithoutGoalSaysWhatToDo(t *testing.T) {
 	w.mu.RLock()
 	answer, isErr := w.answer, w.answerIsError
 	w.mu.RUnlock()
-	if answer != marshalPlanNeedsGoal || isErr || !strings.Contains(answer, "/goal create") {
+	if answer != marshalPlanNeedsGoal || isErr || !strings.Contains(answer, "/goal <sentence>") {
 		t.Fatalf("answer %q (error %v)", answer, isErr)
 	}
 }

@@ -63,10 +63,10 @@ func TestReworkLimitEscalationStopRetriesTheTask(t *testing.T) {
 		t.Fatalf("verdict %s, want escalate", got)
 	}
 	p := run.Pause
-	if p == nil || p.Code != marshal.CodeReworkLimit || p.Action != marshal.PauseRetryTask || p.TaskID != "router" {
+	if p == nil || p.Kind != marshal.SafetyDecisionKind || p.Code != marshal.CodeEscalated || p.Action != marshal.PauseRetryTask || p.TaskID != "router" {
 		t.Fatalf("stop has no working path: %+v", p)
 	}
-	if next := strings.Join(p.Resolutions, " "); !strings.Contains(next, "/marshal retry router") || !strings.Contains(next, "/marshal reassign router") {
+	if next := strings.Join(p.Resolutions, " "); !strings.Contains(next, "Continue or stop the run.") {
 		t.Fatalf("stop does not say how to go on: %q", next)
 	}
 	if run.Tasks[0].ReturnsByAgent["codex"] != 2 || run.Tasks[0].ReturnsByAgent["agy"] != 1 {

@@ -220,7 +220,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	} else {
 		rev, providerAdmission, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
 	}
-	if errors.Is(err, errSafetyProviderLimit) {
+	// The owner's rebuild of a hand-in is refused with the reason and leaves
+	// the run as it is, as for a missing Git identity: the earlier hand-in
+	// stays mergeable and nothing would lift a limit or model-choice pause
+	// on it.
+	if errors.Is(err, errSafetyProviderLimit) && !ownerRebuild {
 		current, revision, loadErr := s.load(ctx, runID)
 		if loadErr != nil {
 			return MarshalDispatch{}, errors.Join(err, loadErr)
@@ -239,7 +243,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if err != nil {
 		pause := marshal.Pause{TaskID: taskID, ResumeState: run.State, Code: marshal.CodeDispatchFailed, Action: marshal.PauseResume}
-		if modelChoicePause(&pause, err) {
+		if !ownerRebuild && modelChoicePause(&pause, err) {
 			current, revision, readErr := s.load(ctx, runID)
 			if readErr != nil {
 				return MarshalDispatch{}, errors.Join(err, readErr)
@@ -488,8 +492,15 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if modelName != "" {
 		eventData["model"] = modelName
-		policy := s.projectSettingsSnapshot(ctx, run.Settings)
-		s.warnRoleModel("builder", marshal.WorkerProviderID(t.Worker), explicitWorkerModel(*t, policy, providerAdmission.choice))
+	}
+	if t.HasOwnerWorker() && (modelName == "" || s.WorkerModels == nil) && s.RecordActivity != nil {
+		s.RecordActivity("Warning: using the owner's worker " + t.Worker + " without a confirmed strong model.")
+	} else if modelName != "" {
+		chosen := modelName
+		if !t.HasOwnerWorker() {
+			chosen = explicitWorkerModel(*t, s.projectSettingsSnapshot(ctx, run.Settings), providerAdmission.choice)
+		}
+		s.warnRoleModel("builder", marshal.WorkerProviderID(t.Worker), chosen)
 	}
 	if c := providerAdmission.choice; c != nil {
 		if c.Model != "" {
@@ -722,7 +733,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		var held *driver.LaunchHeldError
 		retainOperation = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &held) && held.ProcessMayExist)
 		keepRecovery = retainOperation
-		return MarshalDispatch{}, err
+		return MarshalDispatch{}, maskProviderError(err)
 	}
 	keepRecovery = true
 	retainOperation = true
@@ -871,7 +882,8 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	return s.collectHandIn(ctx, runID, dispatch, false)
 }
 
-func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispatch MarshalDispatch, recordingRetry bool) (marshal.HandIn, error) {
+func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispatch MarshalDispatch, recordingRetry bool) (result marshal.HandIn, retErr error) {
+	defer func() { retErr = maskProviderError(retErr) }()
 	manualWall := manualBuildWallOf(ctx)
 	// A Manual build waits for its worker outside the run's writer, so the
 	// owner's stop or the deadline can come before collection begins. It is
@@ -956,7 +968,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		failureText := workerDetectionText(err, handin, dispatch.Handle)
 		limited, _, _ := classifyProviderLimitAt(err, handin, dispatch.Handle, s.clock())
 		if !isProviderAuthFailure(failureText) && !limited {
-			partialFailure, err = err, nil
+			partialFailure, err = maskProviderError(err), nil
 		}
 	}
 	if err != nil {
@@ -989,6 +1001,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		}
 	}
 	if errors.Is(err, worker.ErrHoneypot) {
+		err = maskProviderError(err)
 		run, rev, loadErr := s.load(context.WithoutCancel(ctx), runID)
 		if loadErr != nil {
 			return handin, errors.Join(err, loadErr)
@@ -1037,7 +1050,13 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		// in it resembles a provider sign-in or limit error.
 		pauseErr := s.pauseHandInNotRecorded(context.WithoutCancel(ctx), runID, dispatch.TaskID, err.Error(), dispatch.Handle.Request().SkipChecks)
 		if standaloneManualRun(initial) {
-			return marshal.HandIn{}, errors.Join(execution.ErrHandInNotRecorded, pauseErr)
+			// The reply names the cause (masked, one line), as the pause
+			// card does, so the owner can fix it without opening the card.
+			notRecorded := execution.ErrHandInNotRecorded
+			if cause := strings.Join(strings.Fields(handInRecordingDiagnostic(err.Error())), " "); cause != "" {
+				notRecorded = fmt.Errorf("%w: %s", execution.ErrHandInNotRecorded, cause)
+			}
+			return marshal.HandIn{}, errors.Join(notRecorded, pauseErr)
 		}
 		return marshal.HandIn{}, pauseErr
 	}
@@ -1430,7 +1449,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	for {
 		verdict, err := s.reviewAtCurrentHead(ctx, runID, taskID, charge)
 		if !errors.Is(err, errReviewHeadMoved) {
-			return verdict, err
+			return verdict, maskProviderError(err)
 		}
 	}
 }
@@ -1757,9 +1776,6 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		}
 		eventData["gate"], eventData["reason"] = string(verdict.Outcome), string(verdict.Reason)
 		if !verdict.Outcome.Permits() {
-			if result == marshal.VerdictAccept && (!crossReviewRequired || crossReviewAccepted) {
-				return "", errors.New(acceptanceRefusal(verdict, proposal.Independent))
-			}
 			result = marshal.VerdictReturn
 			if proposal.Verdict == marshal.VerdictAccept {
 				reason := acceptanceRefusal(verdict, proposal.Independent)
@@ -1767,7 +1783,11 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 				proposal.Reasons = append(proposal.Reasons, reason)
 			}
 			if len(failing) > 0 {
-				proposal.Reasons = append(proposal.Reasons, "criteria without passing evidence: "+strings.Join(failing, "; "))
+				missing := "criteria without passing evidence: " + strings.Join(failing, "; ")
+				proposal.Reasons = append(proposal.Reasons, missing)
+				if reason, ok := eventData["review_return_reason"].(string); ok {
+					eventData["review_return_reason"] = reason + " " + missing
+				}
 			}
 		}
 		if result != marshal.VerdictAccept {
@@ -2363,7 +2383,11 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 		return errors.New("task not found")
 	}
 	t := &run.Tasks[i]
-	if isExtremeBuild && run.Pause.SafetyDecision() {
+	// The owner may move the task its own escalation stop names to another
+	// worker ("Move to …"), as RetryTask lets the owner retry it.
+	ownerMovesStoppedTask := byOwner && t.State == marshal.Escalated && run.Pause.SafetyDecision() &&
+		run.Pause.TaskID == taskID && run.Pause.Action == marshal.PauseRetryTask
+	if isExtremeBuild && run.Pause.SafetyDecision() && !ownerMovesStoppedTask {
 		return marshalPauseError(run)
 	}
 	if isExtremeBuild && !byOwner && t.State == marshal.Escalated {
@@ -2450,6 +2474,10 @@ func (s *MarshalService) reassign(ctx context.Context, runID, taskID, worker, op
 	}
 	if run.State == marshal.Drafting {
 		run.DesignReview = nil
+	}
+	if isExtremeBuild && ownerMovesStoppedTask {
+		t.OwnerRetryCredit = true
+		continueSafetyRun(&run)
 	}
 	unpauseIfNoEscalated(&run)
 	if err = s.save(ctx, runID, run, rev); err != nil {
@@ -3185,7 +3213,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 		if err != nil {
 			return err
 		}
-		defer s.runtime.ownerDeliveries.CompareAndDelete(runID, pending)
+		defer s.deliveryQueue().CompareAndDelete(runID, pending)
 		if observe != nil {
 			observe(run)
 		}
@@ -3441,7 +3469,7 @@ func (s *MarshalService) ProposeAmend(ctx context.Context, runID, reason string)
 	for turn := 0; ; turn++ {
 		d, err = s.Model.Amend(ctx, draftRun, prompt)
 		if err != nil {
-			return MarshalDraft{}, false, err
+			return MarshalDraft{}, false, maskProviderError(err)
 		}
 		if err = validateDraft(d); err != nil {
 			return MarshalDraft{}, false, err
@@ -4359,5 +4387,5 @@ func (s *MarshalService) parkPausedTask(ctx context.Context, runID string, dispa
 func executionPausedPause(taskID string, cause error) marshal.Pause {
 	return marshal.Pause{Reason: "You stopped part of the run, so " + taskID + " could not start. Nothing ran.",
 		Resolutions: []string{"Choose Ctrl+K Continue or use the Web Continue button."},
-		Detail:      cause.Error(), ResumeState: marshal.Reviewing, Code: marshal.CodeExecutionPaused, Action: marshal.PauseResume}
+		Detail:      redactWorkerDiagnostic(cause.Error()), ResumeState: marshal.Reviewing, Code: marshal.CodeExecutionPaused, Action: marshal.PauseResume}
 }

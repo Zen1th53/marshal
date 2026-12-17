@@ -27,9 +27,13 @@ func TestStatusLineOwnedSessionOnly(t *testing.T) {
 			}
 			w, chat := dockWorkspace(t)
 			f.pane(chat.paneID, "@1", 160)
-			chat.provider = "codex"
+			// The chat's title names the model the Codex chat was started
+			// with (--model), not the model of Codex's newest session, which
+			// can be a worker's (Unreleased: "The Board names the Marshal
+			// model you configured for a Codex chat").
+			chat.provider, chat.args = "codex", []string{"--model", "gpt-6.1-sol"}
 			now := time.Now()
-			w.storeUsage([]usage.Quota{{Provider: "codex", Known: true, AsOf: now, Model: "gpt-6.1-sol",
+			w.storeUsage([]usage.Quota{{Provider: "codex", Known: true, AsOf: now, Model: "gpt-6.2-astra",
 				Windows: []usage.Window{codexWindow(now)}}})
 			ctx := context.Background()
 			dt, bt := dockKeyTable(w.providerRoot()), boardDockKeyTable(w.providerRoot())
@@ -66,6 +70,9 @@ func TestStatusLineOwnedSessionOnly(t *testing.T) {
 			// The click lands on [m]: the binding's range is where the title
 			// puts it, the marker's width in.
 			title, at := w.dockTitleAt(chat, dockWidth(160), true)
+			if !strings.Contains(title, "GPT-6.1-Sol") || strings.Contains(title, "Astra") {
+				t.Fatalf("dock title does not name the chat's configured model: %q", title)
+			}
 			x0 := dockMarkerW + at
 			if !strings.HasPrefix(string([]rune(title)[at:]), "[m]") ||
 				!strings.Contains(log, "#{e|>=:#{mouse_x},"+strconv.Itoa(x0)+"},#{e|<:#{mouse_x},"+strconv.Itoa(x0+3)+"}") {

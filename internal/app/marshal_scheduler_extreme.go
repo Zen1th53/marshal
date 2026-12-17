@@ -486,7 +486,7 @@ func (s *rollingScheduler) launch(ctx context.Context, key string) error {
 	switch {
 	case err != nil:
 		disp, inspectErr := s.deps.Launcher.Inspect(key)
-		quarantineAttempt(a, "launch failed: "+err.Error(), inspectErr == nil && disp == driver.LaunchAbsent)
+		quarantineAttempt(a, "launch failed: "+redactWorkerDiagnostic(err.Error()), inspectErr == nil && disp == driver.LaunchAbsent)
 	case receipt.Key != key || receipt.Stage != driver.LaunchReceipted:
 		quarantineAttempt(a, "launch receipt does not prove this attempt", false)
 	default:

@@ -13,12 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -63,6 +61,16 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 		t.Fatal(err)
 	}
 	request := requiredProcess05PlanRequest(planCreateRequest())
+	if finalFix {
+		// The final fix must bind the first model the worker really offers:
+		// the plan names a strong model codex does not list (before ce86789f
+		// the fixture plan named "gpt-test"), so each lane, the fix included,
+		// is rebound with a recorded switch receipt.
+		const unlisted = "gpt-6.2-nova"
+		request.Candidates[0].Model = unlisted
+		request.HarnessCandidates[0].Profile.DefaultModel = unlisted
+		request.HarnessCandidates[0].Profile.SupportedModels = []string{unlisted}
+	}
 	request.Mode = plan.ModeUltra
 	request.SessionID, request.ProjectID = goal.SessionID, projectid.ID(projectID)
 	request.Tasks = []plan.Task{
@@ -112,7 +120,6 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 	if _, err = s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
-	s.WorkerModels = fakeWorkerModels
 	s.GateState = fixture.GateState
 	s.ModelProvider = "review-test"
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
@@ -121,26 +128,7 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 	s.RecordActivity = func(line string) { activityMu.Lock(); activity = append(activity, line); activityMu.Unlock() }
 	// Keep the builder and the independent host verifier on the fixture
 	// CLIs, with the same model and sign-in checks as a real restart.
-	runtime.providerChecks = &providerChecks{active: map[string]providerCheckKey{}, checks: map[providerCheckKey]*providerCheck{}}
-	for _, provider := range []string{"codex", "claude"} {
-		key := providerCheckKey{provider: provider}
-		runtime.providerChecks.active[provider] = key
-		auth := ProviderAuthObservation{Provider: provider, Status: AuthStatusSignedIn, ObservedAt: time.Now()}
-		runtime.providerChecks.checks[key] = &providerCheck{snapshot: ProviderCheck{Auth: auth}}
-		catalog, err := fakeWorkerModels(ctx, provider)
-		if err != nil {
-			t.Fatal(err)
-		}
-		profile := model.HarnessProfile{Harness: marshalHarnessName(provider), InstalledVersion: installedCLIVersion(ctx, provider),
-			MarshalVersion: buildversion.Version, ExpiresAt: time.Now().Add(time.Hour), DefaultModel: catalog.Models[0].ID,
-			ProbeEvidenceID: "fixture-probe", ProbedAt: time.Now().UTC()}
-		for _, m := range catalog.Models {
-			profile.SupportedModels = append(profile.SupportedModels, m.ID)
-		}
-		if err := s.Store.SaveHarnessProfile(ctx, profile); err != nil {
-			t.Fatal(err)
-		}
-	}
+	strongFixtureProviders(t, runtime, s, "codex", "claude")
 	s.GovernedDrivers = map[string]driver.Driver{"codex": driver.Governed{Provider: "codex", Run: runtime.marshalProcess05Run(s)}}
 	s.CrossReview = func(_ context.Context, task marshal.Task, _ marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
 		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:" + task.Checks[0].Command}}, "review-test", nil
@@ -263,7 +251,14 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 		parts, err := runtime.process05Runs(ctx, finished)
 		if err != nil || finished.FinalFixTask != "final-fix-1" || len(parts) != 2 || len(parts[0].RetainedMerges) != 2 ||
 			parts[0].TaskProviderSwitches[finished.FinalFixTask].Receipt == "" || parts[1].LaneTaskID != finished.FinalFixTask {
-			t.Fatalf("expected one rebound fix lane with both merges retained, got %d runs, fix %q: %v", len(parts), finished.FinalFixTask, err)
+			detail := ""
+			if len(parts) > 0 {
+				detail = fmt.Sprintf("; root retained merges %v, switches %+v", parts[0].RetainedMerges, parts[0].TaskProviderSwitches)
+			}
+			if len(parts) > 1 {
+				detail += fmt.Sprintf("; second run lane task %q", parts[1].LaneTaskID)
+			}
+			t.Fatalf("expected one rebound fix lane with both merges retained, got %d runs, fix %q: %v%s", len(parts), finished.FinalFixTask, err, detail)
 		}
 	}
 	closed, err := service.GetRun(ctx, lane.RunID)

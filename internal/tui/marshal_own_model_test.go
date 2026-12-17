@@ -22,7 +22,7 @@ func seedMarshalOffer(t *testing.T) {
 		case "claude":
 			return marshalOffer{models: []string{"fable", "opus", "sonnet"}, general: []string{"low", "medium", "high"}}, nil
 		case "codex":
-			return marshalOffer{models: []string{"gpt-a", "gpt-b"}, def: "gpt-a", efforts: map[string][]string{"gpt-a": {"low", "high"}, "gpt-b": {"minimal", "low"}}}, nil
+			return marshalOffer{models: []string{"gpt-6.2-sol", "gpt-6.2-astra"}, def: "gpt-6.2-sol", efforts: map[string][]string{"gpt-6.2-sol": {"low", "high"}, "gpt-6.2-astra": {"minimal", "low"}}}, nil
 		}
 		return marshalOffer{}, errors.New("no offer for " + provider)
 	}
@@ -104,7 +104,7 @@ func TestMarshalOwnModelListedAndSetThroughSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"marshal-model opus · project · owner choice for Claude Code", "marshal-effort high · project · owner choice for Claude Code", "next Marshal chat start"} {
+	for _, want := range []string{"marshal model and effort model opus · effort high · project · owner choice for Claude Code", "next chat start"} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("settings list lacks %q:\n%s", want, list)
 		}
@@ -130,33 +130,33 @@ func TestMarshalOwnModelListedAndSetThroughSettings(t *testing.T) {
 	}
 }
 
-// With no choice the Board names the default that applies, and the chat is
-// started without a model or effort argument of Marshal's own.
+// The Board names the preferred default. Only the model is pinned for Claude.
 func TestMarshalOwnModelDefaultIsNamed(t *testing.T) {
 	_, w := marshalOwnWorkspace(t, "claude")
+	stubRoleModels(t, w, "claude")
 	ctx := t.Context()
 	list, err := w.marshalSettings(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"marshal-model default: Claude Code's own default · project · no choice for Claude Code", "marshal-effort default: Claude Code's own default · project · no choice for Claude Code"} {
+	for _, want := range []string{"marshal model and effort model default: opus (preferred when offered; otherwise another strong model) · effort default: Claude Code's own default · project · no choice for Claude Code"} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("settings list lacks %q:\n%s", want, list)
 		}
 	}
 	args, err := w.marshalChatEffortArgs(ctx, "claude", w.workDir, nil)
-	if err != nil || len(args) != 0 {
+	if err != nil || len(args) != 2 || !argPair(args, "--model", "opus") {
 		t.Fatalf("launch with no choice = %v, %v", args, err)
 	}
 	// Codex: the Marshal chat's effort default is MARSHAL's own, and named.
 	w.marshalSession().provider = "codex"
 	own := w.marshalOwn(ctx, "codex")
-	if own.modelText() != "default: Codex's own default" || !strings.HasPrefix(own.effortText(), "default: high") {
+	if own.modelText() != "default: gpt-6.2-sol (preferred when offered; otherwise another strong model)" || !strings.HasPrefix(own.effortText(), "default: high") {
 		t.Fatalf("codex defaults = %q · %q", own.modelText(), own.effortText())
 	}
 	// A provider that takes no such choice says so.
 	w.marshalSession().provider = "opencode"
-	if list, err = w.marshalSettings(ctx, nil); err != nil || !strings.Contains(list, "marshal-model not applicable (") || !strings.Contains(list, "marshal-effort not applicable (") {
+	if list, err = w.marshalSettings(ctx, nil); err != nil || !strings.Contains(list, "marshal model and effort model not applicable (") || !strings.Contains(list, "· effort not applicable (") {
 		t.Fatalf("opencode list: %v\n%s", err, list)
 	}
 	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "opus"}); err == nil || !strings.Contains(err.Error(), "not applicable") {
@@ -183,7 +183,7 @@ func TestMarshalOwnModelUnknownValueRefusedWithAllowed(t *testing.T) {
 	}
 	// Codex: the effort is checked against the chosen model's own list.
 	w.marshalSession().provider = "codex"
-	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-b"}); err != nil {
+	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-6.2-astra"}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = w.marshalSettings(ctx, []string{"marshal-effort", "high"})
@@ -191,18 +191,18 @@ func TestMarshalOwnModelUnknownValueRefusedWithAllowed(t *testing.T) {
 		t.Fatalf("codex effort outside the model's list: %v", err)
 	}
 	_, err = w.marshalSettings(ctx, []string{"marshal-model", "opus"})
-	if err == nil || !strings.Contains(err.Error(), "allowed: gpt-a, gpt-b") {
+	if err == nil || !strings.Contains(err.Error(), "allowed: gpt-6.2-sol, gpt-6.2-astra") {
 		t.Fatalf("codex took a Claude model: %v", err)
 	}
 	// A CLI that cannot be asked refuses every value.
 	marshalModelOffer = func(context.Context, string) (marshalOffer, error) {
 		return marshalOffer{}, errors.New("not installed")
 	}
-	_, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-a"})
+	_, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-6.2-sol"})
 	if err == nil || !strings.Contains(err.Error(), "nothing was changed") {
 		t.Fatalf("unchecked value accepted: %v", err)
 	}
-	if after := marshalOwnStored(t, st, w); after.MarshalModel != "gpt-b" {
+	if after := marshalOwnStored(t, st, w); after.MarshalModel != "gpt-6.2-astra" {
 		t.Fatalf("stored %q", after.MarshalModel)
 	}
 }
@@ -211,6 +211,7 @@ func TestMarshalOwnModelUnknownValueRefusedWithAllowed(t *testing.T) {
 // the provider they were chosen for only.
 func TestMarshalChatLaunchCarriesOwnModelAndEffort(t *testing.T) {
 	_, w := marshalOwnWorkspace(t, "claude")
+	stubRoleModels(t, w, "claude", "codex")
 	ctx := t.Context()
 	for _, set := range [][]string{{"marshal-model", "opus"}, {"marshal-effort", "high"}} {
 		if _, err := w.marshalSettings(ctx, set); err != nil {
@@ -238,21 +239,21 @@ func TestMarshalChatLaunchCarriesOwnModelAndEffort(t *testing.T) {
 	// Claude's choice is not Codex's: a Codex Marshal starts on its own
 	// default model, at MARSHAL's default effort.
 	codexArgs, err := w.marshalChatEffortArgs(ctx, "codex", w.workDir, nil)
-	if err != nil || argsNameModel(codexArgs) || chatEffortArg(codexArgs) != "high" {
+	if err != nil || !argPair(codexArgs, "--model", "gpt-6.2-sol") || chatEffortArg(codexArgs) != "high" {
 		t.Fatalf("codex launch with claude's choice = %v, %v", codexArgs, err)
 	}
 	// Chosen for Codex, they go into Codex's own arguments.
 	w.marshalSession().provider = "codex"
-	for _, set := range [][]string{{"marshal-model", "gpt-b"}, {"marshal-effort", "minimal"}} {
+	for _, set := range [][]string{{"marshal-model", "gpt-6.2-astra"}, {"marshal-effort", "minimal"}} {
 		if _, err := w.marshalSettings(ctx, set); err != nil {
 			t.Fatal(err)
 		}
 	}
 	codexArgs, err = w.marshalChatEffortArgs(ctx, "codex", w.workDir, nil)
-	if err != nil || !argPair(codexArgs, "--model", "gpt-b") || chatEffortArg(codexArgs) != "minimal" {
+	if err != nil || !argPair(codexArgs, "--model", "gpt-6.2-astra") || chatEffortArg(codexArgs) != "minimal" {
 		t.Fatalf("codex launch = %v, %v", codexArgs, err)
 	}
-	if args, _ = w.marshalChatEffortArgs(ctx, "claude", w.workDir, nil); len(args) != 0 {
+	if args, err = w.marshalChatEffortArgs(ctx, "claude", w.workDir, nil); err != nil || !slices.Equal(args, []string{"--model", "opus"}) {
 		t.Fatalf("claude launch after the choice moved to codex = %v", args)
 	}
 }
@@ -271,7 +272,9 @@ func TestMarshalPickerShowsAndChangesOwnModel(t *testing.T) {
 		return strings.Join(view.own.lines(true), "\n")
 	}
 	w.openPickerFor(w.marshalPickerConfig(ctx, cands))
-	for _, want := range []string{"Claude Code as the Marshal, from the next chat start:", "o  model   default: Claude Code's own default", "e  effort  default: Claude Code's own default"} {
+	// Since v0.9.13 (9f115006, strong models) the Claude Marshal's default
+	// model is named: Opus when offered, otherwise another strong model.
+	for _, want := range []string{"Claude Code as the Marshal, from the next chat start:", "o  model   default: " + marshalDefaultModels["claude"] + " (preferred when offered; otherwise another strong model)", "e  effort  default: Claude Code's own default"} {
 		if !strings.Contains(shown(), want) {
 			t.Fatalf("picker lacks %q:\n%s", want, shown())
 		}

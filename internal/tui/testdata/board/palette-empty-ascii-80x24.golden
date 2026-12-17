@@ -1,13 +1,10 @@
-+- ACTIONS  type to search all 48 -------------------------------------+|
++- ACTIONS  type to search all 54 -------------------------------------+|
 | > _                                                                  ||
 +----------------------------------------------------------------------+|
-| > s       say to the Marshal                                         ||
-|   a       open the architecture                                      ||
-|   y       retry or continue                                          ||
-|   m       change model or provider                                   ||
-|   p       pause everything                                           ||
-|   Ctrl+X  stop all workers                                           ||
-|   l       limits and workers                                         ||
-|   ?       help                                                       ||
-|   40 more . type a word, e.g. "retry", "budget", "telemetry"         ||
+| > Enter   open the Marshal chat                                      ||
+|   w       open the Web Board                                         ||
+|   s       say to the Marshal                                         ||
+|   Ctrl+X  Stop                                                       ||
+|   q       quit                                                       ||
+|   49 more . type a word, e.g. "retry", "approve", "telemetry"        ||
 +- Enter run . Up/Dn choose . type to filter . Esc close --------------+|

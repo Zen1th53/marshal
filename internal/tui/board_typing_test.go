@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -148,8 +149,11 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
 			w.tmuxMu.Unlock()
 			dvWaitPaused(t, w)
-			if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusPaused {
-				t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
+			// Since v0.9.4 (one screen, few keys) Decide is in Ctrl+K;
+			// a bare o on Home is a stray key.
+			w.runBoardAction(t.Context(), "home.decide")
+			if w.boardUI.decisionFocus != focusPaused {
+				t.Fatalf("Decide did not focus the paused card: %q", w.boardUI.decisionFocus)
 			}
 			return w, func(all bool) string {
 				if slices.Contains(*ran, "/marshal stop") || all && len(*ran) > 0 {
@@ -214,6 +218,13 @@ func TestStandaloneQuitDoesNotStopWork(t *testing.T) {
 // With only the Marshal chat open, q asks instead of ending the chat.
 func TestQuitAsksWhileTheMarshalChatIsOpen(t *testing.T) {
 	w := quitTestWorkspace(t)
+	log := quitFakeTmux(t, w, "")
+	// tmux.KillPane resolves its target first (display-message -p -t %3
+	// #{pane_id}); this tmux answers that too, so the kill reaches the log.
+	resolving := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$1\" in\n  display-message) [ \"$5\" = '#{session_id}' ] && printf '$1\\n'; [ \"$5\" = '#{pane_id}' ] && printf '%s\\n' \"$4\";;\nesac\nexit 0\n"
+	if err := os.WriteFile(w.tmuxPath, []byte(resolving), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	w.tmuxMu.Lock()
 	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
 	w.tmuxMu.Unlock()
@@ -221,67 +232,61 @@ func TestQuitAsksWhileTheMarshalChatIsOpen(t *testing.T) {
 		t.Fatal("q ended the Marshal chat without asking")
 	}
 	kind, hold := w.quitAsking()
-	if kind == quitAskNone || !hold.chat || !strings.Contains(quitAskStatus(kind, hold), "The Marshal chat is open") {
+	if kind != quitAskQuit || !hold.chat || !strings.Contains(quitAskStatus(kind, hold), "Quitting closes the Marshal chat.") {
 		t.Fatalf("question %v %+v", kind, hold)
+	}
+	if !answerQuitAfterSettle(t, w) || !strings.Contains(readLog(t, log), "kill-pane -t %3") {
+		t.Fatal("Enter did not confirm quit")
 	}
 }
 
-// On the paused card x asks; x again does not stop (a held key repeats it),
-// an Enter typed at once does not, a deliberate Enter does.
+// Only a deliberate second Ctrl+X within the question window stops work.
 func TestPausedStopNeedsADeliberateEnter(t *testing.T) {
 	for _, tc := range []struct {
-		name  string
-		key   KeyEvent
-		after time.Duration
-		stops bool
-		says  string
+		name   string
+		after  time.Duration
+		burst  bool
+		answer string
 	}{
-		{"x again", runeKey('x'), 2 * time.Second, false, "Run not stopped"},
-		{"Enter at once", KeyEvent{Type: KeyEnter}, 200 * time.Millisecond, false, "That Enter came too soon, so the run was not stopped"},
-		{"Enter in a burst", KeyEvent{Type: KeyEnter, Burst: true}, 2 * time.Second, false, "Typing does nothing"},
-		// Within a second of x, but past confirmPause: the stop's own
-		// question judges it, not the typed-word rule.
-		{"Enter 900 ms later", KeyEvent{Type: KeyEnter}, 900 * time.Millisecond, true, ""},
-		{"Enter a moment later", KeyEvent{Type: KeyEnter}, 2 * time.Second, true, ""},
+		{"bounce", confirmPause - time.Millisecond, false, "That Ctrl+X came too soon"},
+		{"burst", 2 * time.Second, true, "That Ctrl+X came too soon"},
+		{"deliberate", confirmPause, false, stopWorkAnswer},
+		{"expired", stopAskWindow + time.Second, false, stopAskNote},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			ran := dvStopRecorder(t)
 			w, _ := dvPausedWorkspace(t)
 			w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
 			dvWaitPaused(t, w)
-			ctx := context.Background()
 			at := time.Now()
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'o', At: at})
-			at = at.Add(3 * time.Second)
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'x', At: at})
-			if len(*ran) != 0 || !w.boardUI.decisionStop {
-				t.Fatalf("x ran %q or did not ask", *ran)
+			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyCtrlX, At: at})
+			if !w.stopAsk.Load() || dvOutput(w) != stopAskNote {
+				t.Fatalf("first Ctrl+X: %q", dvOutput(w))
 			}
-			ev := tc.key
-			ev.At = at.Add(tc.after)
-			w.handleTerminalKey(ctx, ev)
-			if got := slices.Contains(*ran, "/marshal stop"); got != tc.stops {
-				t.Fatalf("%s: stopped=%v (ran %q), want %v", tc.name, got, *ran, tc.stops)
-			}
-			if !strings.Contains(dvOutput(w), tc.says) {
-				t.Fatalf("%s: answer %q, want %q", tc.name, dvOutput(w), tc.says)
+			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyCtrlX, At: at.Add(tc.after), Burst: tc.burst})
+			if got := dvOutput(w); !strings.Contains(got, tc.answer) || w.stopAsk.Load() != (tc.answer == stopAskNote) {
+				t.Fatalf("second Ctrl+X: %q, want %q", got, tc.answer)
 			}
 		})
 	}
 }
 
-// A permission decision that reads no text takes only a deliberate Enter:
-// a letter after a cancels it, and an Enter right after a does not allow.
+// A permission decision that reads no text takes only a deliberate key.
+// Since 0.9.2 ("One question at a time") an inbox request is a From-you
+// card: Enter or y allows, n denies, each once it settled alone. A letter
+// typed right after y ("ye...") or an Enter typed right behind it ("y⏎")
+// is typed text and decides nothing; an Enter on its own a moment later
+// allows (refused here only because no runtime is attached).
 func TestInboxDecisionNeedsADeliberateEnter(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
+		first   rune // a key typed before tc.key; 0 for none
 		key     KeyEvent
 		after   time.Duration
 		decides bool
 	}{
-		{"a letter", runeKey('n'), 2 * time.Second, false},
-		{"Enter at once", KeyEvent{Type: KeyEnter}, 150 * time.Millisecond, false},
-		{"Enter a moment later", KeyEvent{Type: KeyEnter}, 2 * time.Second, true},
+		{"a letter", 'y', runeKey('e'), 90 * time.Millisecond, false},
+		{"Enter at once", 'y', KeyEvent{Type: KeyEnter}, 150 * time.Millisecond, false},
+		{"Enter a moment later", 0, KeyEvent{Type: KeyEnter}, 2 * time.Second, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := emptyBoardWorkspace(t)
@@ -289,23 +294,31 @@ func TestInboxDecisionNeedsADeliberateEnter(t *testing.T) {
 			defer v2Cards.Delete(w)
 			w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
 			dvInbox(w, "proxy.golang.org")
+			c := newTypingClock(t)
+			c.advance(time.Now())
+			// Since 0.9.4 a bare o is stray on Home: Ctrl+K, Decide focuses
+			// the card.
+			w.runBoardAction(t.Context(), "home.decide")
+			if w.boardUI.decisionFocus != focusDecision {
+				t.Fatal("Decide did not focus the request")
+			}
 			ctx := context.Background()
-			at := time.Now()
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'o', At: at})
-			at = at.Add(3 * time.Second)
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'a', At: at})
-			if !w.inboxView.Confirming() {
-				t.Fatal("a did not ask")
+			at := c.now.Add(3 * time.Second)
+			c.advance(at)
+			if tc.first != 0 {
+				w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: tc.first, At: at})
 			}
 			ev := tc.key
 			ev.At = at.Add(tc.after)
+			c.advance(ev.At)
 			w.handleTerminalKey(ctx, ev)
-			decided := strings.Contains(dvOutput(w), "Permission decision") || strings.Contains(dvOutput(w), "llowed")
-			if w.inboxView.Confirming() {
-				t.Fatalf("%s left the question open", tc.name)
-			}
-			if decided != tc.decides || !tc.decides && !strings.Contains(dvOutput(w), "Not decided") {
+			c.advance(ev.At.Add(2 * time.Second))
+			decided := strings.Contains(dvOutput(w), errNoRuntime.Error())
+			if decided != tc.decides {
 				t.Fatalf("%s: answer %q, want decided=%v", tc.name, dvOutput(w), tc.decides)
+			}
+			if !tc.decides && (!strings.Contains(dvOutput(w), "Nothing was done") || len(w.pendingInboxRequests()) != 1) {
+				t.Fatalf("%s: answer %q, %d requests pending", tc.name, dvOutput(w), len(w.pendingInboxRequests()))
 			}
 		})
 	}
@@ -397,37 +410,51 @@ func TestSettledKeysRunOnTheInputLoop(t *testing.T) {
 	}
 }
 
-// A stop chosen in the palette asks first: "what now" typed slowly opened
-// the palette with its Space, filtered it to "quit Marshal and stop
-// everything", and the closing Enter stopped everything.
+// Stop and Quit each ask their own question after a palette search.
 func TestPaletteStopAsksFirst(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
+	t.Run("Stop", func(t *testing.T) {
+		w := quitTestWorkspace(t)
+		w.palette.Open()
+		for _, r := range "stop" {
+			w.palette.HandleKey(runeKey(r))
+		}
+		if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) || !w.stopAsk.Load() || quitOutput(w) != stopAskNote {
+			t.Fatalf("palette Stop did not ask for Ctrl+X: %q", quitOutput(w))
+		}
+		if w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: w.stopAskArm.at.Add(confirmPause)}) || w.stopAsk.Load() || !strings.Contains(quitOutput(w), stopWorkAnswer) {
+			t.Fatalf("confirming Stop: %q", quitOutput(w))
+		}
+	})
 	for _, tc := range []struct {
 		name  string
 		after time.Duration
-		stops bool
+		exits bool
 	}{
 		{"Enter at once", 100 * time.Millisecond, false},
 		{"Enter a moment later", 2 * time.Second, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := quitTestWorkspace(t)
-			c := newTypingClock(t)
 			w.palette.Open()
-			for _, r := range "quit marshal and stop" {
+			for _, r := range "quit" {
 				w.palette.HandleKey(runeKey(r))
 			}
-			at := c.now.Add(3 * time.Second)
+			at := time.Now()
+			if len(w.palette.filtered) == 0 || w.palette.filtered[0].ID != "home.quit" {
+				t.Fatal("quit is not the first match")
+			}
 			if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at}) {
-				t.Fatal("the palette's quit stopped everything without asking")
+				t.Fatal("the palette's quit exited without asking")
 			}
-			if !strings.Contains(quitAnswer(w)+quitOutput(w), "Stop everything?") {
-				t.Fatalf("the palette's quit did not ask: %q", quitAnswer(w))
+			kind, hold := w.quitAsking()
+			if kind != quitAskQuit || !strings.Contains(quitAskStatus(kind, hold), "Leave this terminal?") {
+				t.Fatalf("palette quit question: %v %+v", kind, hold)
 			}
-			if got := w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(tc.after)}); got != tc.stops {
-				t.Fatalf("%s: stopped=%v, want %v", tc.name, got, tc.stops)
+			if got := w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: w.quitArm.at.Add(tc.after)}); got != tc.exits {
+				t.Fatalf("%s: exited=%v, want %v", tc.name, got, tc.exits)
 			}
-			if !tc.stops && !strings.Contains(quitAnswer(w)+quitOutput(w), "That Enter came too soon") {
+			if !tc.exits && !strings.Contains(quitAnswer(w)+quitOutput(w), "That Enter came too soon") {
 				t.Fatalf("%s: answer %q", tc.name, quitAnswer(w)+quitOutput(w))
 			}
 		})
@@ -476,8 +503,11 @@ func TestTypedWordOfBoardKeysRunsNoCardAction(t *testing.T) {
 					w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
 					w.tmuxMu.Unlock()
 					dvWaitPaused(t, w)
-					if focused && (!dvKey(w, 'o') || w.boardUI.decisionFocus != focusPaused) {
-						t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
+					if focused {
+						w.runBoardAction(t.Context(), "home.decide")
+						if w.boardUI.decisionFocus != focusPaused {
+							t.Fatalf("Decide did not focus the paused card: %q", w.boardUI.decisionFocus)
+						}
 					}
 					c := newTypingClock(t)
 					c.advance(c.now.Add(5 * time.Second))
@@ -676,6 +706,23 @@ func TestTypedSentenceStartingWithODoesNotRunTheCard(t *testing.T) {
 	}
 }
 
+func TestHomePausedYesWaitsForEnter(t *testing.T) {
+	ran := dvStopRecorder(t)
+	w, _ := dvPausedWorkspace(t)
+	w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
+	dvWaitPaused(t, w)
+	w.paintHome(boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: time.Now()}, 120, 40)
+	clock := newTypingClock(t)
+	typeOnBoard(w, clock, "y", time.Second)
+	if len(*ran) != 0 || w.typing.ask == nil || !w.typing.ask.pauseBound {
+		t.Fatalf("settled y ran %q, ask = %+v", *ran, w.typing.ask)
+	}
+	typeOnBoard(w, clock, "\n", time.Second)
+	if !slices.Equal(*ran, []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}) {
+		t.Fatalf("confirmed pause ran %q", *ran)
+	}
+}
+
 // A deliberate retry on a focused card runs once. Neither typed text
 // nor the Enter ending a paste can answer it.
 func TestPausedCardEnterAfterTyping(t *testing.T) {
@@ -785,7 +832,10 @@ func TestTypedOkDoesNotDiscardTheChangeCard(t *testing.T) {
 		w, tr := changeCardWorkspace(t)
 		ctx := context.Background()
 		at := time.Now()
-		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'o', At: at})
+		w.runBoardAction(ctx, "home.decide")
+		if w.boardUI.decisionFocus != focusDecision {
+			t.Fatal("Decide did not open the change card")
+		}
 		at = at.Add(3 * time.Second)
 		ev := tc.key
 		ev.At = at
@@ -866,11 +916,11 @@ func TestAnsweredKeyAskLeavesTheFooter(t *testing.T) {
 // a shows the link there, and c on the card copies it.
 func TestArchitectureHintWhenTheBrowserIsKeptClosed(t *testing.T) {
 	t.Setenv("MARSHAL_WEB_OPEN", "0")
-	if got := archOpenHint(); strings.Contains(got, "browser") || !strings.Contains(got, "link") {
+	if got := archOpenHint(); got != architectureAcceptHint {
 		t.Fatalf("kept closed: %q", got)
 	}
 	t.Setenv("MARSHAL_WEB_OPEN", "")
-	if got := archOpenHint(); got != "a opens it in the browser" {
+	if got := archOpenHint(); got != architectureAcceptHint {
 		t.Fatalf("browser allowed: %q", got)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -32,10 +33,10 @@ func TestPTYMarshalUsePlanRequiresApprovedPlan(t *testing.T) {
 }
 
 func TestPTYMarshalUsePlanReachesProcess05Approval(t *testing.T) {
-	startApprovedProcess05PTY(t, "gpt-test", "claude")
+	startApprovedProcess05PTY(t, "gpt-6.2-sol", "claude", true)
 }
 
-func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string) *ptySession {
+func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string, fakeProviders bool) *ptySession {
 	isolateRequiredFixtureProviders(t)
 	t.Helper()
 	bin := buildMarshalBinary(t)
@@ -50,12 +51,28 @@ func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string) *ptySes
 		t.Fatal("initialized project has no durable identity")
 	}
 	projectID := binding.ID
+	if fakeProviders {
+		dir := t.TempDir()
+		for _, provider := range []string{"codex", reviewer} {
+			if err := os.WriteFile(filepath.Join(dir, provider), []byte(roleCLI("1.0.0")+"exit 127\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		if err := runtime.Store().SaveHarnessProfile(ctx, checkedRoleProfile(reviewer, "1.0.0")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	versionOutput, err := exec.Command("codex", "--version").Output()
 	if err != nil {
 		t.Skipf("Codex CLI unavailable: %v", err)
 	}
 	version := strings.TrimSpace(strings.SplitN(string(versionOutput), "\n", 2)[0])
 	profile := model.HarnessProfile{Harness: "codex", InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: "pty-process05-probe", ProbedAt: time.Now().UTC()}
+	if fakeProviders {
+		profile.MarshalVersion = buildversion.Version
+		profile.ExpiresAt = time.Now().Add(time.Hour)
+	}
 	if err := runtime.Store().SaveHarnessProfile(ctx, profile); err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +206,7 @@ func TestPTYMarshalLiveProviderCompletesAfterApproval(t *testing.T) {
 	if os.Getenv("MARSHAL_REAL_MODEL") != "1" {
 		t.Skip("set MARSHAL_REAL_MODEL=1 to run Codex worker and Antigravity reviewer")
 	}
-	s := startApprovedProcess05PTY(t, "gpt-6-sol", "agy")
+	s := startApprovedProcess05PTY(t, "gpt-6-sol", "agy", false)
 	s.sendLine("/marshal resume")
 	deadline := time.Now().Add(4 * time.Minute)
 	approvals := 0

@@ -270,7 +270,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			}
 			status := "applied"
 			if err != nil {
-				status, text = "refused", err.Error()
+				status, text = "refused", providerDiagnostic(err.Error(), w.GetUIState().KnownSecrets)
 			}
 			code := status
 			if i.Op == "manual/architecture" && err == nil {
@@ -303,7 +303,7 @@ func (w *Workspace) webStopManualAttempt(i store.WebIntent) webboard.Result {
 	err := w.stopManualAttempt(ctx, i.RunID, i.AttemptID)
 	status, text := "applied", "Stop requested for this attempt."
 	if err != nil {
-		status, text = "refused", RedactContent(err.Error(), nil)
+		status, text = "refused", providerDiagnostic(err.Error(), w.GetUIState().KnownSecrets)
 	}
 	if err := w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: status, Code: status, Result: text}); err != nil {
 		return refusedErr(err)

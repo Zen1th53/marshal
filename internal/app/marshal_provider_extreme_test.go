@@ -43,13 +43,12 @@ func TestExtremeOpenCodeMarshalStructuredTurnAndResume(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		args := strings.SplitN(strings.TrimSuffix(string(data), "\n"), "\n", 6)
-		want := []string{"run", "--format", "json", "--agent", "plan"}
+		want := []string{"run", "--format", "json", "--agent", "plan", "-m", "openai/gpt-6.2-sol"}
 		if resume {
-			// Resume selectors precede the one complete multi-line prompt.
-			args = strings.SplitN(strings.TrimSuffix(string(data), "\n"), "\n", 8)
 			want = append(want, "--session", "ses-marshal")
 		}
+		// The final argument holds the complete multi-line prompt.
+		args := strings.SplitN(strings.TrimSuffix(string(data), "\n"), "\n", len(want)+1)
 		if len(args) != len(want)+1 {
 			t.Fatal("actual OpenCode command omitted prompt/schema")
 		}
@@ -131,7 +130,7 @@ func TestExtremeOpenCodeMarshalTurnAtProjectRootGetsMarshalMCP(t *testing.T) {
 // --standalone so the turn's own configuration applies; agy gets --model.
 func TestExtremeMarshalTurnsRunTheChosenModel(t *testing.T) {
 	args, _ := openCodeTurnFixture(t)
-	t.Setenv("MARSHAL_OPENCODE_MODEL", "saved/model")
+	t.Setenv("MARSHAL_OPENCODE_MODEL", "openai/gpt-6.2-sol")
 	m := &MarshalCLI{Provider: "opencode"}
 	ctx := requiredMarshalTestContext(t, m)
 	read := func() []string {
@@ -148,14 +147,14 @@ func TestExtremeMarshalTurnsRunTheChosenModel(t *testing.T) {
 	if err := m.turn(ctx, "Review only.", `{"type":"object"}`, &out); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); !slices.Equal(got[:7], []string{"run", "--format", "json", "--agent", "plan", "-m", "saved/model"}) {
+	if got := read(); !slices.Equal(got[:7], []string{"run", "--format", "json", "--agent", "plan", "-m", "openai/gpt-6.2-sol"}) {
 		t.Fatalf("default model: %q", got)
 	}
 	m.TurnModel = func(_ context.Context, provider string) string {
 		if provider != "opencode" {
 			t.Errorf("asked for %s", provider)
 		}
-		return "chosen/model"
+		return "openai/gpt-6.2-astra"
 	}
 	contract := marshalOpenCodeContract
 	t.Cleanup(func() { marshalOpenCodeContract = contract })
@@ -166,7 +165,7 @@ func TestExtremeMarshalTurnsRunTheChosenModel(t *testing.T) {
 	if err := m.turn(ctx, "Review only.", `{"type":"object"}`, &out); err != nil {
 		t.Fatal(err)
 	}
-	if got := read(); !slices.Equal(got[:8], []string{"run", "--standalone", "--format", "json", "--agent", "plan", "-m", "chosen/model"}) {
+	if got := read(); !slices.Equal(got[:8], []string{"run", "--standalone", "--format", "json", "--agent", "plan", "-m", "openai/gpt-6.2-astra"}) {
 		t.Fatalf("chosen model on a 2.x CLI: %q", got)
 	}
 

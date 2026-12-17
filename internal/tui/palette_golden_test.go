@@ -11,7 +11,10 @@ import (
 func TestPaletteGoldens(t *testing.T) {
 	actions := append(boardPaletteActions(nil), paletteRegistryActions()...)
 	total := len(actions)
-	more := total - 8
+	// The empty palette lists the 5 core actions (0.9.4 "One screen, few
+	// keys"); the rest are found by typing.
+	const coreRows = 5
+	more := total - coreRows
 
 	cases := []struct {
 		name    string
@@ -60,29 +63,26 @@ func TestPaletteGoldens(t *testing.T) {
 
 			if tc.query == "" {
 				// 3 header/input/sep lines + item rows + 1 faint more line + 1 footer.
-				wantItemRows := 8
+				wantItemRows := coreRows
 				if tc.wantCol == 2 {
-					wantItemRows = 4
+					wantItemRows = (coreRows + 1) / 2
 				}
 				if gotRows := len(lines) - 5; gotRows != wantItemRows {
 					t.Errorf("item rows = %d, want %d:\n%s", gotRows, wantItemRows, joined)
 				}
-				wantMore := fmt.Sprintf("%d more · type a word, e.g. \"retry\", \"budget\", \"telemetry\"", more)
+				wantMore := fmt.Sprintf("%d more · type a word, e.g. \"retry\", \"approve\", \"telemetry\"", more)
 				if !tc.unicode {
-					wantMore = fmt.Sprintf("%d more . type a word, e.g. \"retry\", \"budget\", \"telemetry\"", more)
+					wantMore = fmt.Sprintf("%d more . type a word, e.g. \"retry\", \"approve\", \"telemetry\"", more)
 				}
 				if !strings.Contains(joined, wantMore) {
 					t.Errorf("missing faint more line %q:\n%s", wantMore, joined)
 				}
 				for _, wantLabel := range []string{
+					"open the Marshal chat",
+					"open the Web Board",
 					"say to the Marshal",
-					"open the architecture",
-					"retry or continue",
-					"change model or provider",
-					"Continue",
 					"Stop",
-					"limits and workers",
-					"help",
+					"quit",
 				} {
 					if !strings.Contains(joined, wantLabel) {
 						t.Errorf("missing core label %q:\n%s", wantLabel, joined)
@@ -108,12 +108,14 @@ func TestPaletteSearchRanksCoreFirstOnTies(t *testing.T) {
 		query  string
 		wantID string
 	}{
-		{"retry", "task.retry"},
+		{"say", "marshal.say"},
 		{"architecture", "architecture.browse"},
 		{"help", "help"},
-		{"model", "marshal.pick"},
+		{"model", "fkey.models"},
 		{"continue", "run.resume"},
-		{"l", "view.providers"},
+		{"l", "home.quit"},
+		{"quit", "home.quit"},
+		{"Stop", "workers.stop"},
 	} {
 		cp := NewCommandPalette(th, actions)
 		cp.Open()
@@ -125,7 +127,7 @@ func TestPaletteSearchRanksCoreFirstOnTies(t *testing.T) {
 			if len(cp.filtered) > 0 {
 				got = cp.filtered[0].ID
 			}
-			t.Errorf("query %q: first result = %q, want core %q", tc.query, got, tc.wantID)
+			t.Errorf("query %q: first result = %q, want %q", tc.query, got, tc.wantID)
 		}
 	}
 }

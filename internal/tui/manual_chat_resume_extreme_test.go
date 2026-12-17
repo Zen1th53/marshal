@@ -41,8 +41,8 @@ func TestManualChatRelaunchInheritsBashPermission(t *testing.T) {
 	t.Setenv("PATH", providerDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	// The provider fixture models the permission it gets from the launch
 	// and runs real Bash when its inherited settings permit the command.
-	claude := `#!/bin/sh
-if [ "$1" = "--version" ]; then echo '2.1.286 (Claude Code)'; exit 0; fi
+	checkRoleFixture(t, w, "claude", "2.1.286 (Claude Code)")
+	claude := roleCLI("2.1.286 (Claude Code)") + `
 id=chat-$$
 mode=provider
 while [ "$#" -gt 0 ]; do
@@ -54,11 +54,13 @@ while [ "$#" -gt 0 ]; do
 done
 mkdir -p "$TEST_CHAT_HISTORY"
 printf '{"type":"assistant","sessionId":"%s","cwd":"%s","timestamp":"2026-12-01T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Remember the previous turn."}]}}\n' "$id" "$PWD" > "$TEST_CHAT_HISTORY/$id.jsonl"
+printf 'fake claude\n> '
 while read -r order; do
   if [ "$order" = run-bash ] && [ "$mode" = provider ] &&
      grep -Fq 'Bash(printf *)' "$CLAUDE_CONFIG_DIR/settings.json"; then
     /bin/bash -c 'printf bash-ran > bash-result'
   fi
+  printf '> '
 done
 `
 	if err := os.WriteFile(filepath.Join(providerDir, "claude"), []byte(claude), 0700); err != nil {
@@ -123,6 +125,13 @@ done
 	}
 	if !strings.Contains(strings.Join(manual.Args, " "), "Remember the previous turn.") {
 		t.Fatal("Manual respawn lost the conversation handoff")
+	}
+	// Since v0.9.8 the chat pane takes no keys while the provider starts:
+	// its input opens once the provider shows its prompt ("> " above).
+	for deadline := time.Now().Add(15 * time.Second); w.chatStartupStatus() != ""; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the relaunched Manual chat never opened its input")
+		}
 	}
 	if _, err := tmux.RunCommand(ctx, "send-keys", "-t", manual.PaneID, "run-bash", "Enter"); err != nil {
 		t.Fatal(err)

@@ -227,10 +227,9 @@ func TestCmdOldSessionQueueRefusedAfterReauthentication(t *testing.T) {
 	if r := spend(t, h.s, secret); r.StatusCode != 200 {
 		t.Fatal(r.StatusCode)
 	}
-	if r := spend(t, h.s, secret); r.StatusCode != 401 {
-		t.Fatal(r.StatusCode)
-	}
+	replay := spend(t, h.s, secret)
 	close(release)
+	checkGoneLink(t, replay, "link-already-used")
 	r := <-done
 	var receipt store.WebReceipt
 	_ = json.Unmarshal(r.Body.Bytes(), &receipt)

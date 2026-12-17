@@ -516,7 +516,7 @@ func failedToolReason(text string, knownSecrets []string) string {
 		strings.HasPrefix(reason, "```") || json.Valid([]byte(reason)) {
 		return "failed"
 	}
-	if summary := chattransport.OneLine(firstLine(redactChatText(text, knownSecrets)), 160); summary != "" {
+	if summary := chattransport.OneLine(firstLine(providerDiagnostic(text, knownSecrets)), 160); summary != "" {
 		return summary
 	}
 	return "failed"
@@ -527,11 +527,15 @@ func failedToolReason(text string, knownSecrets []string) string {
 func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattransport.Transport) {
 	now := time.Now()
 	var toolFailure string
-	if e.Kind == chattransport.EventToolResult && e.IsError {
+	if e.IsError || e.Kind == chattransport.EventError || e.Kind == chattransport.EventExit {
 		w.mu.RLock()
 		knownSecrets := w.state.KnownSecrets
 		w.mu.RUnlock()
-		toolFailure = failedToolReason(e.Text, knownSecrets)
+		if e.Kind == chattransport.EventToolResult {
+			toolFailure = failedToolReason(e.Text, knownSecrets)
+		} else {
+			e.Text = providerDiagnostic(e.Text, knownSecrets)
+		}
 	}
 	w.chat.mu.Lock()
 	if w.chat.tr == nil || len(source) > 0 && source[0] != w.chat.tr {
@@ -1512,7 +1516,7 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		if reply, err, handled := w.terminalSentence(context.WithValue(ctx, chatTypedKey{}, true), send); handled {
 			w.nativeChatSendFailed(tr)
 			if err != nil {
-				w.chatNote(chat.Note, err.Error())
+				w.chatNote(chat.Note, providerDiagnostic(err.Error(), w.GetUIState().KnownSecrets))
 			} else if reply != "" {
 				w.chatNote(chat.Note, reply)
 			}
@@ -1526,8 +1530,9 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 			turn.Owner = true
 			if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
 				w.nativeChatSendFailed(tr)
-				w.restoreStructuredTurn(turn, err.Error())
-				w.chatNote(chat.Error, err.Error())
+				reason := providerDiagnostic(err.Error(), w.GetUIState().KnownSecrets)
+				w.restoreStructuredTurn(turn, reason)
+				w.chatNote(chat.Error, reason)
 			}
 		})
 	}

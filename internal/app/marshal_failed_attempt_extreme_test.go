@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 func failedAttemptFixture(t *testing.T, exhaust ...bool) (*MarshalService, string) {
@@ -73,7 +74,7 @@ func TestFailedAttemptRetryPreservesCommitAndLaunchesFromBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, _, _ := s.load(t.Context(), "par")
-	ref := returnedTaskRef("par", run.Tasks[0])
+	ref := priorResultRef("par", "a", failed)
 	base := run.Tasks[0].BaseCommit
 	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
 		head, err := gitMarshal(ctx, req.Worktree, "rev-parse", "HEAD")
@@ -89,8 +90,8 @@ func TestFailedAttemptRetryPreservesCommitAndLaunchesFromBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CollectHandIn(t.Context(), "par", d); err != nil {
-		t.Fatal(err)
+	if h, err := s.CollectHandIn(t.Context(), "par", d); err != nil || h.ResultCommit == "" {
+		t.Fatalf("retry failed to hand in: %+v %v", h, err)
 	}
 	if got := marshalGit(t, s.Repository, "rev-parse", ref); got != failed {
 		t.Fatalf("failed attempt lost: %s want %s", got, failed)
@@ -100,7 +101,7 @@ func TestFailedAttemptRetryPreservesCommitAndLaunchesFromBase(t *testing.T) {
 func TestFailedAttemptRetryPreservesDirtyAndMovedWorktrees(t *testing.T) {
 	for _, change := range []string{"dirty", "moved"} {
 		t.Run(change, func(t *testing.T) {
-			s, _ := failedAttemptFixture(t)
+			s, failed := failedAttemptFixture(t)
 			run, _, _ := s.load(t.Context(), "par")
 			dir := filepath.Join(s.Worktrees, taskArtifactID("par", run.Tasks[0]))
 			if change == "dirty" {
@@ -114,11 +115,24 @@ func TestFailedAttemptRetryPreservesDirtyAndMovedWorktrees(t *testing.T) {
 			if err := s.RetryTask(t.Context(), "par", "a", true); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.Dispatch(t.Context(), "par", "a", "retry"); err == nil {
-				t.Fatal("changed attempt was silently reset")
+			s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+				if req.Worktree == dir {
+					return nil, errors.New("retry reused interrupted checkout")
+				}
+				return nil, os.WriteFile(filepath.Join(req.Worktree, "a.txt"), []byte("retry work\n"), 0600)
+			}}
+			d, err := s.Dispatch(t.Context(), "par", "a", "retry")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if h, err := s.CollectHandIn(t.Context(), "par", d); err != nil || h.ResultCommit == "" {
+				t.Fatalf("retry failed to hand in: %+v %v", h, err)
+			}
+			if got := marshalGit(t, s.Repository, "rev-parse", priorResultRef("par", "a", failed)); got != failed {
+				t.Fatalf("failed commit lost: %s", got)
 			}
 			if got := marshalGit(t, dir, "rev-parse", "HEAD"); got != before {
-				t.Fatal("refused retry moved branch")
+				t.Fatal("retry moved original branch")
 			}
 			if change == "dirty" {
 				if data, err := os.ReadFile(filepath.Join(dir, "precious")); err != nil || string(data) != "keep" {
@@ -135,7 +149,7 @@ func TestProcess05IdentityAdmissionDoesNotConsumeInfraRetries(t *testing.T) {
 		return nil, errors.New("process 05: invalid Marshal task branch")
 	}}
 	run := executeUntil(t, s, "par", func(run marshal.Run) bool { return run.Pause != nil })
-	if run.Tasks[0].InfraRetries != 0 || run.Tasks[0].State != marshal.Escalated || run.Pause == nil || run.Pause.Reason != "A task couldn't start: its workspace didn't match the approved plan. Nothing ran." || !strings.Contains(run.Pause.Detail, "invalid Marshal task branch") {
+	if run.Tasks[0].InfraRetries != 0 || run.Tasks[0].State != marshal.Escalated || run.Pause == nil || run.Pause.Reason != "a couldn't start because lane admission found a mismatch." || !strings.Contains(run.Pause.Detail, "invalid Marshal task branch") {
 		t.Fatalf("admission retried as infrastructure: %+v", run)
 	}
 }
@@ -170,18 +184,20 @@ func TestOneResumeRecoversAdvancedInterruptedWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Pause != nil || run.Tasks[0].State != marshal.Returned || run.Tasks[0].FailedAttemptCommit != failed {
+	if run.Pause != nil || run.Tasks[0].State != marshal.Returned || run.Tasks[0].FailedAttemptCommit != "" || run.Tasks[0].InterruptedRetry != model.LostSession || run.Tasks[0].LaneReworkBase != 1 || run.Tasks[0].ReturnsByAgent["worker"] != 0 {
 		t.Fatalf("first resume did not recover interrupted worker: %+v", run)
 	}
-	ref := returnedTaskRef("par", run.Tasks[0])
-	run, err = reopened.Execute(t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
+	if head := marshalGit(t, dir, "rev-parse", "HEAD"); head != failed {
+		t.Fatal("resume discarded interrupted work")
+	}
+	run, err = executeToDelivery(t, &reopened, t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if run.Tasks[0].State != marshal.Merged {
 		t.Fatalf("second resume required to progress: %+v", run)
 	}
-	if got := marshalGit(t, reopened.Repository, "rev-parse", ref); got != failed {
+	if _, err := gitMarshal(t.Context(), reopened.Repository, "merge-base", "--is-ancestor", failed, run.Tasks[0].ResultCommit); err != nil {
 		t.Fatal("interrupted result lost")
 	}
 }

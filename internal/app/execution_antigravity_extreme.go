@@ -163,7 +163,7 @@ func (r *Runtime) executeProcess05Antigravity(ctx context.Context, task executio
 	}
 	if signinExpired {
 		failure := workerFailureMessage(agySigninExpiryNotice, stderr, stdout)
-		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, errors.Join(errAgySigninExpired, errors.New(failure), runErr, signinErr)
+		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, maskProviderError(errors.Join(errAgySigninExpired, errors.New(failure), runErr, signinErr))
 	}
 	if runErr == nil {
 		if cause := result.Interruption; cause != 0 {
@@ -172,7 +172,7 @@ func (r *Runtime) executeProcess05Antigravity(ctx context.Context, task executio
 	}
 	if runErr != nil {
 		failure := workerFailureMessage(runErr.Error(), stderr, stdout)
-		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, fmt.Errorf("%w: %s", runErr, failure)
+		return execution.TaskResult{TaskID: task.TaskID, ErrorMessage: failure}, fmt.Errorf("%w: %s", maskProviderError(runErr), failure)
 	}
 	digest := sha256.Sum256(append(append([]byte(nil), stdout...), stderr...))
 	evidenceID, err := model.NewID("EVID-P05-AGY-")

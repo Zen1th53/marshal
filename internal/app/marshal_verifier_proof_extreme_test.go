@@ -180,7 +180,7 @@ func TestPrivateVerifierBoundedWriterCannotBypassThroughReaderFrom(t *testing.T)
 	}
 }
 func TestPrivateVerifierRuntimeProofRetainsRequiredBoundSecurityDisposition(t *testing.T) {
-	for _, taskID := range []string{"task", "canonical", "foreign", "", "missing", "hit"} {
+	for _, taskID := range []string{"task", "canonical", "carried", "foreign", "", "missing", "hit"} {
 		t.Run("source-"+taskID, func(t *testing.T) {
 			s, run, head, _ := verifierProofFixture(t)
 			run.PlanID = "owned-plan"
@@ -196,6 +196,10 @@ func TestPrivateVerifierRuntimeProofRetainsRequiredBoundSecurityDisposition(t *t
 			if taskID == "canonical" {
 				sourceID = canonicalPlanTaskID(run.PlanID, run.PlanVersion, "task")
 			}
+			if taskID == "carried" {
+				sourceID = canonicalPlanTaskID(run.PlanID, run.PlanVersion-1, "task")
+				run.Tasks[0].CarriedCanonicalTaskID = sourceID
+			}
 			if taskID == "hit" {
 				sourceID = "task"
 				outcome = "hit"
@@ -207,7 +211,7 @@ func TestPrivateVerifierRuntimeProofRetainsRequiredBoundSecurityDisposition(t *t
 				t.Fatal(err)
 			}
 			session, _, err := s.verifyByChecks(t.Context(), run, head)
-			if taskID != "task" && taskID != "canonical" {
+			if taskID != "task" && taskID != "canonical" && taskID != "carried" {
 				if err == nil {
 					t.Fatal("foreign or empty task scan admitted")
 				}
@@ -624,7 +628,9 @@ func TestPrivateVerifierDirtySourcePausesActualVerificationAfterReopen(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			if record.Value.State != marshal.AwaitingUser || record.Value.Pause == nil || !strings.Contains(record.Value.Pause.Reason, "dirty") || record.Value.Pause.ResumeState != marshal.Verifying {
+			// v0.9.5 (36efb65d): the stop names the changed files in plain
+			// words instead of "checkout changed or is dirty".
+			if record.Value.State != marshal.AwaitingUser || record.Value.Pause == nil || !strings.HasPrefix(record.Value.Pause.Reason, marshal.VerificationChangePrefix+"files changed in the integration worktree") || !strings.Contains(record.Value.Pause.Reason, path) || record.Value.Pause.ResumeState != marshal.Verifying {
 				t.Fatalf("source-currentness failure lost after reopen: %+v", record.Value)
 			}
 		})

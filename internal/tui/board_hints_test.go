@@ -177,12 +177,12 @@ func goldenHints(v boardVisual) []string {
 	default:
 		lead = []string{"board.move", "task.inspect", "marshal.say"}
 	}
+	// The tail boardHints adds: the palette, and the chat key when docked.
+	// marshal.pick and help have had no key of their own since 0.9.4 ("One
+	// screen, few keys"), so the bar never shows them.
 	out := append(lead, "palette")
-	if !slices.Contains(lead, "marshal.pick") {
-		out = append(out, "marshal.pick")
-	}
 	if v.docked {
 		out = append(out, "marshal.chat")
 	}
-	return append(out, "help")
+	return slices.DeleteFunc(out, func(id string) bool { return id == "marshal.pick" || id == "help" })
 }

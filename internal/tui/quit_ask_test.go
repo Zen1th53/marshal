@@ -185,6 +185,14 @@ func TestQuitDetachReturnsKeysToTheOpenChat(t *testing.T) {
 	}
 }
 
+func answerQuitAfterSettle(t *testing.T, w *Workspace) bool {
+	t.Helper()
+	if kind, _ := w.quitAsking(); kind == quitAskNone || w.commandExitRequested() {
+		t.Fatal("expected a pending quit question")
+	}
+	return w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter, At: w.quitArm.at.Add(keySettle + confirmPause)})
+}
+
 // A second terminal on the same session is reason enough to ask, even with
 // nothing running: before, q there ended the session under the first
 // terminal too. Detach leaves the other terminal attached.
@@ -199,10 +207,12 @@ func TestQuitAsksWithAnotherTerminal(t *testing.T) {
 	if kind != quitAskDetach || hold.working || hold.others != 1 {
 		t.Fatalf("quit question %v %+v, want detach for one other terminal", kind, hold)
 	}
-	if s := quitAskStatus(kind, hold); !strings.Contains(s, "Another terminal") || !strings.Contains(s, "closes the other terminal too") {
+	if s := quitAskStatus(kind, hold); !strings.Contains(s, "⏎ or d detaches") || !strings.Contains(s, "closes the Board in the other terminal too") {
 		t.Fatalf("question %q", s)
 	}
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter})
+	if answerQuitAfterSettle(t, w) {
+		t.Fatal("detach exited the workspace")
+	}
 	got := readLog(t, log)
 	if !strings.Contains(got, "detach-client -t /dev/ttys002") || strings.Contains(got, "detach-client -t /dev/ttys001") {
 		t.Fatalf("detached the wrong terminal:\n%s", got)

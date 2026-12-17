@@ -39,3 +39,12 @@ func TestSanitizeRefusalTextTruncatesOnUTF8RuneBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestRefusalMasksProviderMessage(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a", 20)
+	r := RefusalReceipt{Message: "review failed \u202e\x1b" + token}
+	got := r.Sanitized().Message
+	if !strings.Contains(got, "review failed") || strings.ContainsAny(got, "\u202e\x1b") || strings.Contains(got, token) {
+		t.Fatalf("receipt = %q", got)
+	}
+}

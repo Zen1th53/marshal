@@ -15,7 +15,7 @@ func TestAgyExpiredFamilyKeepsItsBinding(t *testing.T) {
 	for _, at := range []time.Time{now, now.Add(-time.Minute)} {
 		windows := liveAgyWindows(parseAgyUsage([]byte(out), at), now)
 		q := Quota{Provider: "agy", Known: true, Windows: windows}
-		if wins, matched := q.ModelWindows("gemini-4-argon-high"); !matched || len(wins) != 1 || wins[0].Label != "Gemini 4 Argon wk" || wins[0].Known() {
+		if wins, matched := q.ModelWindows("gemini-4-argon-high"); !matched || len(wins) != 1 || wins[0].Label != "Gemini 4 Argon wk" || !resetWindow(wins[0], now) {
 			t.Errorf("read at %s: Argon windows = %+v, matched %v", at, wins, matched)
 		}
 	}

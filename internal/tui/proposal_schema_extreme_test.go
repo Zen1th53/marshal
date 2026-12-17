@@ -155,17 +155,19 @@ func TestContractWrongProjectReturnsFieldError(t *testing.T) {
 	noContractWrite(t, w, l, "mistyped-project")
 }
 
-// Every live action other than decide, order and stage parses through the
-// shared proposal parser when it has the schema's required keys. decide only
-// answers a live chat question, and order and stage only act on the owner's
-// Manual chat order: none of them is a file proposal.
+// Every live action other than decide, order, stage and amend-checks parses
+// through the shared proposal parser when it has the schema's required keys.
+// decide only answers a live chat question, order and stage only act on the
+// owner's Manual chat order, and amend-checks (v0.9.14: "A broken plan check
+// is fixed in the plan") is taken only by the live planner's MCP call
+// (planCheckFixMCP): none of them is a file proposal.
 func TestProposalSchemaExamplesMatchParser(t *testing.T) {
 	values := map[string]string{
 		"id": "task-1", "reason": "because", "language": "en", "question": "Which?",
 		"choices": `[{"key":"enter","label":"Yes"},{"key":"b","label":"No"}]`, "card": requirementsCardExample(), "ids": `["task-1"]`,
 		"key": "acceptance-mode", "value": "marshal", "path": "/abs/path", "provider": "codex",
 		"task_id": "task-1", "target_worker": "claude", "title": "Add mul", "instructions": "Add mul(a, b).",
-		"check": "python3 -m pytest -q", "stage": "plan",
+		"check": "python3 -m pytest -q", "stage": "plan", "notice_id": "notice-1",
 	}
 	for _, action := range proposalmcp.LiveProposalActions {
 		required, _, _ := proposalmcp.ProposalActionKeys(action)
@@ -175,6 +177,8 @@ func TestProposalSchemaExamplesMatchParser(t *testing.T) {
 				proposal[k] = true
 			} else if k == "acceptance" || k == "files" {
 				proposal[k] = []string{"calc.py"}
+			} else if k == "commands" {
+				proposal[k] = []string{"python3 -m pytest -q"}
 			} else {
 				proposal[k] = values[k]
 			}
@@ -184,7 +188,7 @@ func TestProposalSchemaExamplesMatchParser(t *testing.T) {
 			t.Fatalf("%s: schema refuses its own example: %v", action, err)
 		}
 		_, err := parseMarshalProposalRaw(marshalProposalPrefix + string(raw))
-		if action == "decide" || action == "order" || action == "stage" {
+		if action == "decide" || action == "order" || action == "stage" || action == "amend-checks" {
 			if err == nil {
 				t.Fatalf("%s parsed as a file proposal", action)
 			}

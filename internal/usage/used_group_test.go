@@ -48,15 +48,15 @@ func TestProviderIsOutOfLimitOnlyWhenItsUsedModelGroupIsSpent(t *testing.T) {
 		t.Fatalf("agy with its Gemini group spent: left = %d, %v; want out of limit", left, known)
 	}
 
-	// The used group's windows have all reset: not known, never spent, and
+	// The used group's windows have all reset: fully available, and
 	// another group's 0% does not stand in for it.
 	past := now.Add(-time.Minute)
 	resetGroup := Quota{Provider: "agy", Known: true, AsOf: now, Windows: []Window{
 		{Label: "Gemini wk", LeftPercent: 0, ResetsAt: past},
 		{Label: "Claude and GPT wk", LeftPercent: 0, ResetsAt: reset},
 	}}
-	if left, known := resetGroup.UsedLeft("", now); known || resetGroup.OutOfLimit("", now) {
-		t.Fatalf("a reset group read as left = %d, known; another group's limit was used", left)
+	if left, known := resetGroup.UsedLeft("", now); !known || left != 100 || resetGroup.OutOfLimit("", now) {
+		t.Fatalf("a reset group read as left = %d, known = %v, want 100 and available", left, known)
 	}
 
 	// A provider with one limit for every model keeps its tightest window.

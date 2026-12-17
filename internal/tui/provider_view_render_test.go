@@ -45,9 +45,9 @@ func TestProvidersViewLimitColumn(t *testing.T) {
 	m.Quotas["opencode"] = usage.Quota{Provider: "opencode", Known: true, AsOf: now.Add(-3 * time.Hour), Stale: true, Windows: []usage.Window{{Label: "wk", LeftPercent: 35, ResetsAt: now.Add(2 * 24 * time.Hour)}}}
 	lines, _ := v.providerLines(m, 120)
 	for _, row := range []struct{ provider, limit, reset string }{
-		{"codex", "wk 42% left", providerUntil(now.Add(4*24*time.Hour), now)},
-		{"claude", "wk 58% left", providerUntil(now.Add(4*24*time.Hour+2*time.Hour), now)},
-		{"opencode", "wk 35% left · Stale", providerUntil(now.Add(2*24*time.Hour), now)},
+		{"codex", "weekly 42% left", providerUntil(now.Add(4*24*time.Hour), now)},
+		{"claude", "weekly 58% left", providerUntil(now.Add(4*24*time.Hour+2*time.Hour), now)},
+		{"opencode", "weekly 35% left · Stale", providerUntil(now.Add(2*24*time.Hour), now)},
 		{"agy", "no limits exposed", ""},
 	} {
 		var line string

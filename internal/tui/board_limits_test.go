@@ -46,6 +46,7 @@ func TestLowLimitNoteOncePerPeriod(t *testing.T) {
 	warned := map[string]limitWarned{}
 	got := lowLimitNotes(limitsQuotas(12), nil, warned, limitsNow)
 	want := []string{
+		"opencode limits not reported",
 		"codex weekly: 19% left · resets Nov 21 09:00",
 		"agy Claude and GPT 5h: 12% left · resets 14:32",
 	}
@@ -64,7 +65,7 @@ func TestLowLimitNoteOncePerPeriod(t *testing.T) {
 		t.Fatalf("new period = %q", got)
 	}
 	// A healthy window is never noted.
-	if n := lowLimitNotes(usageFresh(), nil, map[string]limitWarned{}, usageNow); len(n) != 0 {
+	if n := lowLimitNotes(usageFresh(), nil, map[string]limitWarned{}, usageNow); len(n) != 1 || n[0] != "opencode limits not reported" {
 		t.Fatalf("healthy reading noted: %q", n)
 	}
 }
@@ -74,7 +75,7 @@ func TestLowLimitNoteOncePerPeriod(t *testing.T) {
 func TestLowLimitSpentNamesOtherProvider(t *testing.T) {
 	warned := map[string]limitWarned{}
 	board := limitsBoard("agy", 3)
-	if n := lowLimitNotes(limitsQuotas(12), board, warned, limitsNow); len(n) != 2 {
+	if n := lowLimitNotes(limitsQuotas(12), board, warned, limitsNow); len(n) != 3 || n[0] != "opencode limits not reported" {
 		t.Fatalf("first notes = %q", n)
 	}
 	got := lowLimitNotes(limitsQuotas(0), board, warned, limitsNow.Add(20*time.Minute))
@@ -136,19 +137,22 @@ func TestVitalsLowWindowNamed(t *testing.T) {
 	}
 }
 
+// Since v0.9.4 every window reads "<window> N% left" (134850a8; CHANGELOG
+// "Usage limits read \"% left\" everywhere"), and OpenCode says its limits are
+// not reported.
 func TestPlanLimitText(t *testing.T) {
 	got, low := planLimitText(limitsQuotas(5), []string{"codex"}, 18, limitsNow)
-	want := "Limits: codex 19% weekly (resets Nov 21 09:00), 45% 5h — this plan has 18 tasks. Below 20%: codex weekly."
+	want := "Limits: codex weekly 19% left (resets Nov 21 09:00), 5h 45% left — this plan has 18 tasks. Below 20% left: codex weekly."
 	if got != want || !low {
 		t.Fatalf("got %q low=%v\nwant %q", got, low, want)
 	}
 	got, low = planLimitText(limitsQuotas(5), []string{"agy", "claude", "opencode"}, 1, limitsNow)
-	want = "Limits: agy Claude and GPT 5% 5h (resets 14:32), Gemini 64% 5h · claude 61% 5h · opencode limit unknown — this plan has 1 task. Below 20%: agy Claude and GPT 5h."
+	want = "Limits: agy Claude and GPT 5h 5% left (resets 14:32), Gemini 5h 64% left · claude 5h 61% left · opencode limits not reported — this plan has 1 task. Below 20% left: agy Claude and GPT 5h."
 	if got != want || !low {
 		t.Fatalf("got %q low=%v\nwant %q", got, low, want)
 	}
 	got, low = planLimitText(limitsQuotas(50), []string{"claude"}, 4, limitsNow)
-	if got != "Limits: claude 61% 5h — this plan has 4 tasks" || low {
+	if got != "Limits: claude 5h 61% left — this plan has 4 tasks" || low {
 		t.Fatalf("healthy plan: %q low=%v", got, low)
 	}
 }
@@ -176,7 +180,7 @@ func TestNotePlanLimitsOncePerPlan(t *testing.T) {
 	w.notePlanLimits(p)
 	w.notePlanLimits(p)
 	notes := w.noteList()
-	if len(notes) != 1 || !strings.HasPrefix(notes[0].Text, "Limits: codex 19% weekly (resets ") || !strings.Contains(notes[0].Text, "this plan has 18 tasks. Below 20%: codex weekly.") {
+	if len(notes) != 1 || !strings.HasPrefix(notes[0].Text, "Limits: codex weekly 19% left (resets ") || !strings.Contains(notes[0].Text, "this plan has 18 tasks. Below 20% left: codex weekly.") {
 		t.Fatalf("notes = %+v", notes)
 	}
 	// A run already under way is not a plan about to start.

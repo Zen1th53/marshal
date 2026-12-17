@@ -71,11 +71,11 @@ case "$1" in
     exit 0
     ;;
   list-panes)
-    printf '%%%%0\t@0\tmarshal\t100\t0\t0\n'
+    printf '%%%%0\t@0\tmarshal\t100\t0\t0\t0\n'
     if [ -f "$winFile" ]; then
       idx=1
       while read -r w; do
-        echo "%%$idx	@$idx	$w	$((100 + idx))	0	0	"
+        echo "%%$idx	@$idx	$w	$((100 + idx))	0	0	0"
         idx=$((idx + 1))
       done < "$winFile"
     fi
@@ -131,7 +131,7 @@ while :; do sleep 1; done
 	}
 
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("TMUX", "/tmp/tmux-test,1234,0")
+	t.Setenv("TMUX", "/tmp/tmux-test/default,1234,0")
 
 	s := startFrozenTUIInProject(t, 40, 160, bin, project, "tui")
 	s.mustSee("MARSHAL")
@@ -161,10 +161,11 @@ while :; do sleep 1; done
 	s.send("\x1b[19~") // F8: Claude
 	s.mustSee("Switched to active Claude session")
 
-	// 5. Verify Stop all workers
+	// 5. /stop all is the one Stop since v0.9.2 ("One Stop, one Continue"):
+	// it stops the work and keeps everything; the provider sessions the
+	// owner opened himself are not work and stay open.
 	s.sendLine("/stop all")
-	s.mustSee("Stopped all worker sessions")
-	s.mustSee("MARSHAL remains active")
+	s.mustSee(stopWorkAnswer)
 
 	// Check the fake tmux log
 	logData, err := os.ReadFile(logFile)

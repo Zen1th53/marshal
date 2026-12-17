@@ -49,7 +49,7 @@ func (c *chatCrashLoop) exited(uptime time.Duration) (time.Duration, bool) {
 }
 
 func (w *Workspace) setChatFailure(reason string) {
-	reason = hideMarshalProtocol(RedactContent(cleanBoard(reason), nil))
+	reason = cleanBoard(providerDiagnostic(reason, nil))
 	w.chatBinding.mu.Lock()
 	w.chatBinding.failure = reason
 	w.chatBinding.mu.Unlock()

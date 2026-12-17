@@ -168,20 +168,31 @@ func TestRealClientReturnKeyAndInputStayWindowScoped(t *testing.T) {
 	if err := tmux.SelectWindow(ctx, w.tmuxMarshalPaneID); err != nil {
 		t.Fatal(err)
 	}
+	// Since v0.9.4 ("One screen, few keys") the control centre's table
+	// never jumps straight to a provider pane (tmux_keys.go
+	// bindBoardKeyTable): F7 reaches the Board, which routes it itself.
 	if _, err := master.Write([]byte("\x1b[18~")); err != nil {
 		t.Fatal(err)
 	} // F7 on xterm
+	time.Sleep(300 * time.Millisecond)
+	if selected, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", w.tmuxSession, "#{pane_id}"); err != nil || strings.TrimSpace(string(selected)) != w.tmuxMarshalPaneID {
+		t.Fatalf("F7 left the control centre through its tmux table: %q %v", selected, err)
+	}
+	// The worker's own window is what the Board's Codex action selects.
+	if err := tmux.SelectWindow(ctx, a.paneID); err != nil {
+		t.Fatal(err)
+	}
 	focusDeadline := time.Now().Add(time.Second)
 	for {
-		selected, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", w.tmuxSession, "#{pane_id}")
+		state, err := tmux.RunCommand(ctx, "list-clients", "-t", w.tmuxSession, "-F", "#{pane_id} #{client_key_table}")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.TrimSpace(string(selected)) == a.paneID {
+		if strings.TrimSpace(string(state)) == a.paneID+" "+workspaceKeyTable(w.workDir) {
 			break
 		}
 		if time.Now().After(focusDeadline) {
-			t.Fatalf("explicit F7 did not select Codex: %q", selected)
+			t.Fatalf("selecting Codex did not give the client its key table: %q", state)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

@@ -12,6 +12,25 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
+// waitManualBuildSetup waits until a build whose worker has started leaves
+// its "build setup" step. Since v0.9.5 (36efb65d) a build holds the run's
+// writer while it launches its worker, and another build asked for meanwhile
+// is answered at once with "the build setup is still running" (the Board and
+// the chat save it and run it after). The worker starts a moment before the
+// setup ends, so a test that orders the next build as soon as the worker has
+// started waits for the setup first; the builds still run at the same time.
+func waitManualBuildSetup(t *testing.T, s *MarshalService, runID string) {
+	t.Helper()
+	w := s.runWriter(runID)
+	deadline := time.Now().Add(30 * time.Second)
+	for w.writerStep() == "build setup" {
+		if time.Now().After(deadline) {
+			t.Fatalf("the build setup on run %s did not end", runID)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func manualTaskWallOrder(t *testing.T, minutes int) (context.Context, *Runtime, *MarshalService, ManualOrderResult) {
 	t.Helper()
 	ctx, r, s := manualOrderRuntime(t)
@@ -115,7 +134,10 @@ func TestManualBuildAppliesLiveGlobalCapUnderContention(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fakeWorkerOnPath(t, "codex")
+	// Since v0.9.13 a builder runs only on a checked strong model: codex is
+	// a fixture CLI that answers the probes, checked like the fixture worker.
+	installFixtureCLI(t, "codex", "")
+	strongFixtureProviders(t, r, s, "codex")
 	proposal, err := json.Marshal(map[string]any{
 		"goal_id": goal.ID, "goal_revision": goal.Revision,
 		"draft": json.RawMessage(`{"tasks":[
@@ -174,6 +196,7 @@ func TestManualBuildAppliesLiveGlobalCapUnderContention(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
+	waitManualBuildSetup(t, s, runID)
 	if _, _, err := r.Store().CommitMarshalSettings(ctx, s.ProjectID, lowered, settingsRev, "owner"); err != nil {
 		t.Fatal(err)
 	}

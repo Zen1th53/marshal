@@ -257,7 +257,7 @@ func TestCloseChecksRunOnFinalIntegrationHead(t *testing.T) {
 		t.Fatalf("verify: %s %v", result, err)
 	}
 	marshalGit(t, repo, "checkout", "--detach")
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	if len(verified) == 0 {
@@ -391,7 +391,9 @@ func TestMergeRejectsChangedDependencyHead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(strings.Join(reasons, "\n"), "stale_base: dependency a changed") {
+	// v0.9.10: the return carries the merge refusal in plain words, without
+	// the machine "stale_base:" prefix.
+	if !strings.Contains(strings.Join(reasons, "\n"), "dependency a changed since the attempt started") {
 		t.Fatalf("reasons %v", reasons)
 	}
 	if got := marshalGit(t, repo, "rev-parse", integrationRef()); got != head {
@@ -535,7 +537,7 @@ func TestMergeIntentRefAndReceiptCrashWindows(t *testing.T) {
 				t.Fatalf("verified %s, candidate %s", verified, in.Candidate)
 			}
 			marshalGit(t, repo, "checkout", "--detach")
-			if err := s.Close(ctx, "run"); err != nil {
+			if err := deliverAsOwner(t, s, "run"); err != nil {
 				t.Fatal(err)
 			}
 			if got := deliveredCommit(t, s, "run"); got != in.Candidate {

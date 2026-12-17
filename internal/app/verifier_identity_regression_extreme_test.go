@@ -33,6 +33,7 @@ func fakeVerifierCLIs(t *testing.T) (dir, codexLog, claudeLog string) {
 	codexLog, claudeLog = filepath.Join(dir, "codex-ran"), filepath.Join(dir, "claude-ran")
 	verdict := "data,_=json.JSONDecoder().raw_decode(prompt.split('Native model identity comes from actual CLI metadata, never your answer.\\n',1)[1])\nverdict={'head':data['head'],'assessments':[{'id':x['id'],'status':'PASS','reason':'Fixture semantic assessment (runtime-proof.json:1)','check_ids':x['check_ids']} for x in data['criteria']]}\n"
 	codex := "#!" + python + "\nimport json,sys,uuid,os,datetime\n" + `
+if '--version' in sys.argv: print('1.0.0');sys.exit()
 if sys.argv[1:3] == ['debug','models']:
  print(json.dumps({'models':[{'slug':'gpt-6.2-sol','is_default':True}]}));sys.exit()
 if sys.argv[1:3] == ['login','status']:
@@ -43,7 +44,12 @@ if sys.argv[1:3] == ['login','status']:
 	codex += "sid=os.environ.get('VERIFIER_FIXTURE_SESSION') or 'codex-'+str(uuid.uuid4());now=datetime.datetime.now(datetime.timezone.utc);stamp=now.isoformat()\nroot=os.path.join(os.environ['CODEX_HOME'],'sessions',now.strftime('%Y/%m/%d'));os.makedirs(root,exist_ok=True)\nwith open(os.path.join(root,'rollout-'+sid+'.jsonl'),'w') as f:\n f.write(json.dumps({'type':'session_meta','timestamp':stamp,'payload':{'id':sid,'cwd':os.getcwd()}})+'\\n')\n f.write(json.dumps({'type':'turn_context','payload':{'cwd':os.getcwd(),'model':'codex-fixture'}})+'\\n')\nif os.environ.get('VERIFIER_FIXTURE_HEAD'):verdict['head']=os.environ['VERIFIER_FIXTURE_HEAD']\nevent={'type':'thread.started','thread_id':sid}\nif os.environ.get('VERIFIER_FIXTURE_MODEL'):event['model']=os.environ['VERIFIER_FIXTURE_MODEL']\nprint(json.dumps(event))\nprint(json.dumps({'type':'item.completed','item':{'type':'agent_message','text':json.dumps(verdict)}}))\n"
 	// Claude also answers the architecture attestation turn that follows a
 	// completed check.
-	claude := "#!" + python + "\nimport json,sys,uuid\nprompt=sys.argv[sys.argv.index('-p')+1]\nopen(" + strconvQuote(claudeLog) + ",'a').write('ran\\n')\n"
+	claude := "#!" + python + `
+import json,sys,uuid
+if '--version' in sys.argv: print('1.0.0');sys.exit()
+if '--help' in sys.argv: print("  --model <model>  Use an alias (e.g. 'opus' or 'sonnet')");sys.exit()
+if sys.argv[1:3]==['-p','--output-format']:sys.exit(1)
+` + "prompt=sys.argv[sys.argv.index('-p')+1]\nopen(" + strconvQuote(claudeLog) + ",'a').write('ran\\n')\n"
 	claude += "if 'Exact runtime input: ' in prompt:\n data,_=json.JSONDecoder().raw_decode(prompt.split('Exact runtime input: ',1)[1]);verdict={'head':data['Head'],'tree':data['Tree'],'contract_digest':data['ContractDigest'],'assessments':[{'obligation_id':x,'status':'PASS','reason':'Fixture architecture review','evidence_refs':['obligation:'+x,'workspace:'+data['Tree']]} for x in data['Obligations']]}\nelse:\n " + strings.ReplaceAll(strings.TrimSuffix(verdict, "\n"), "\n", "\n ") + "\n"
 	claude += "print(json.dumps({'session_id':'claude-'+str(uuid.uuid4()),'structured_output':verdict,'modelUsage':{'claude-fixture':{'canonicalModel':'claude-fixture'}}}))\n"
 	for name, script := range map[string]string{"codex": codex, "claude": claude} {
@@ -77,6 +83,7 @@ func TestRequiredVerifierPicksAProviderThatReportsItsModel(t *testing.T) {
 	s.GovernedCheck = r.runGovernedCheck
 	s.runtime = r
 	_, codexLog, claudeLog := fakeVerifierCLIs(t)
+	strongFixtureProviders(t, r, r.Marshal(), "claude", "codex")
 	session, binding, err := r.verifyRequiredMarshalIntegration(ctx, s, id, run, head)
 	if errors.Is(err, projectcontext.ErrReviewPending) {
 		t.Fatalf("the final check stopped for review (codex ran: %v): %v", ranFake(codexLog), err)
@@ -100,11 +107,15 @@ func TestRequiredVerifierPrefersDifferentWorkerFamily(t *testing.T) {
 	s.GovernedCheck = r.runGovernedCheck
 	s.runtime = r
 	_, codexLog, claudeLog := fakeVerifierCLIs(t)
+	strongFixtureProviders(t, r, r.Marshal(), "claude", "codex")
 	session, binding, err := r.verifyRequiredMarshalIntegration(ctx, s, id, run, head)
 	if err != nil || session.State != verification.VerifiedComplete || binding.RunID != root.RunID {
 		t.Fatalf("final check by the worker's provider did not complete: %v %v", session.State, err)
 	}
-	if !ranFake(codexLog) || !ranFake(claudeLog) {
+	// Since v0.9.13 the architecture review after the check also prefers a
+	// provider that did none of the run's work (architectureReviewCLI), so
+	// Codex takes both turns and Claude, the worker's family, takes none.
+	if !ranFake(codexLog) || ranFake(claudeLog) {
 		t.Fatalf("verifier: codex ran %v, claude ran %v", ranFake(codexLog), ranFake(claudeLog))
 	}
 }
@@ -154,6 +165,7 @@ func ultraFinalCheck(t *testing.T, recovered bool) {
 		req.Checks = map[string][]string{"fix": {"test -f README.md"}}
 	})
 	bin, codexLog, claudeLog := fakeVerifierCLIs(t)
+	strongFixtureProviders(t, r, r.Marshal(), "claude", "codex")
 	if err := os.Remove(filepath.Join(bin, "claude")); err != nil {
 		t.Fatal(err)
 	}
@@ -258,6 +270,7 @@ func TestRequiredVerifierRefusesMismatchedObservedModel(t *testing.T) {
 	r, ctx, s, id, run, head, _ := integrationSourceFixtureForWorker(t, "agy", nil, func(req *CreatePlanRequest) { req.Checks = map[string][]string{"fix": {"test -f README.md"}} })
 	s.GovernedCheck, s.runtime = r.runGovernedCheck, r
 	fakeVerifierCLIs(t)
+	strongFixtureProviders(t, r, r.Marshal(), "claude", "codex")
 	t.Setenv("VERIFIER_FIXTURE_MODEL", "different-model")
 	session, _, err := r.verifyRequiredMarshalIntegration(ctx, s, id, run, head)
 	if !errors.Is(err, projectcontext.ErrReviewPending) || session.State == verification.VerifiedComplete {
@@ -271,6 +284,7 @@ func TestRequiredCodexVerifierCommitAndReviewerBinding(t *testing.T) {
 			r, ctx, s, id, run, head, _ := integrationSourceFixtureForWorker(t, "agy", nil, func(req *CreatePlanRequest) { req.Checks = map[string][]string{"fix": {"test -f README.md"}} })
 			s.GovernedCheck, s.runtime = r.runGovernedCheck, r
 			fakeVerifierCLIs(t)
+			strongFixtureProviders(t, r, r.Marshal(), "claude", "codex")
 			if fault == "head" {
 				t.Setenv("VERIFIER_FIXTURE_HEAD", strings.Repeat("0", 40))
 			} else {

@@ -13,15 +13,15 @@ import (
 )
 
 // The host watcher follows samples as long as the TUI runs. A standalone
-// workspace samples locally. The GPU probe runs at most every hostGPUEvery
-// and the build cache is measured off the sampling path.
+// workspace samples locally. The GPU probe runs at most every hostGPUEvery.
+// The go build cache is measured off the sampling path, only when the Host
+// view opens (hostwatch.GoCacheGauge), never on a timer.
 const (
 	hostSampleEvery = time.Second
 	hostRingSize    = 120
 	hostLogMax      = 50
 	hostGPUEvery    = time.Minute
 	hostFactsEvery  = time.Minute
-	hostCacheEvery  = 5 * time.Minute
 	// hostPolicyWindow is the window the policy is evaluated over. The
 	// thermal rule averages its last 30 s and the throttle rule turns the
 	// window's counter delta into a rate per minute.
@@ -58,10 +58,12 @@ type hostWatcher struct {
 	ring      *hostwatch.Ring
 	every     time.Duration
 	now       func() time.Time
-	facts     func() hostFacts                     // nil: no slow facts
-	cacheSize func(context.Context) (uint64, bool) // nil: not measured
-	guard     *hostLaneGuard                       // nil: no lane-cap action
-	changed   func(keyChanged bool)                // after each sample; may be nil
+	facts     func() hostFacts                                    // nil: no slow facts
+	cacheSize func(context.Context) (hostwatch.GoCacheSize, bool) // nil: not measured
+	viewOpen  func() bool                                         // whether the Host view is shown; nil: never
+	goCache   hostwatch.GoCacheGauge
+	guard     *hostLaneGuard        // nil: no lane-cap action
+	changed   func(keyChanged bool) // after each sample; may be nil
 
 	mu      sync.Mutex
 	state   hostwatch.State
@@ -69,13 +71,7 @@ type hostWatcher struct {
 	notices map[string]string
 	hf      hostFacts
 	factsAt time.Time
-	cache   struct {
-		bytes   uint64
-		known   bool
-		at      time.Time
-		running bool
-	}
-	net struct {
+	net     struct {
 		day      string
 		iface    string
 		rx, tx   uint64 // counters at the start of the day's baseline
@@ -342,20 +338,17 @@ func (h *hostWatcher) setNotice(rule, text string) {
 	h.notices[rule] = text
 }
 
-// refreshSlow re-reads the host facts once a minute and starts a go build
-// cache measurement at most every hostCacheEvery, in the background.
+// refreshSlow re-reads the host facts once a minute. It measures the go
+// build cache in the background only when the Host view has just opened
+// (at most every hostwatch.GoCacheEvery); the periodic sample never does.
 func (h *hostWatcher) refreshSlow(ctx context.Context, at time.Time) {
 	h.mu.Lock()
 	factsDue := h.facts != nil && (h.factsAt.IsZero() || at.Sub(h.factsAt) >= hostFactsEvery)
-	cacheDue := h.cacheSize != nil && !h.cache.running && (h.cache.at.IsZero() || at.Sub(h.cache.at) >= hostCacheEvery)
 	if factsDue {
 		h.factsAt = at
 	}
-	if cacheDue {
-		h.cache.running = true
-		h.cache.at = at
-	}
 	h.mu.Unlock()
+	cacheDue := h.cacheSize != nil && h.goCache.Observe(h.viewOpen != nil && h.viewOpen(), at)
 	if factsDue {
 		f := h.facts()
 		h.mu.Lock()
@@ -366,13 +359,7 @@ func (h *hostWatcher) refreshSlow(ctx context.Context, at time.Time) {
 		h.wg.Add(1)
 		go func() {
 			defer h.wg.Done()
-			n, ok := h.cacheSize(ctx)
-			h.mu.Lock()
-			h.cache.running = false
-			if ok {
-				h.cache.bytes, h.cache.known = n, true
-			}
-			h.mu.Unlock()
+			h.goCache.Finish(h.cacheSize(ctx))
 		}()
 	}
 }
@@ -404,7 +391,7 @@ type hostSnapshot struct {
 	Notice  string
 	Facts   hostFacts
 	GoCache struct {
-		Bytes uint64
+		hostwatch.GoCacheSize
 		Known bool
 	}
 	Net struct {
@@ -435,7 +422,7 @@ func (h *hostWatcher) snapshot() hostSnapshot {
 		}
 	}
 	s.Facts = h.hf
-	s.GoCache.Bytes, s.GoCache.Known = h.cache.bytes, h.cache.known
+	s.GoCache.GoCacheSize, s.GoCache.Known = h.goCache.Size()
 	if h.guard != nil {
 		s.Guard = h.guard.view()
 	}
@@ -581,7 +568,10 @@ func (w *Workspace) startHostWatch(ctx context.Context) {
 	remoteHost := w.executionClient != nil && w.executionHost == nil
 	h := newHostWatcher(nil)
 	h.facts = func() hostFacts { return readHostFacts(liveHostRoots, time.Now()) }
-	h.cacheSize = goBuildCacheSize
+	h.cacheSize = func(ctx context.Context) (hostwatch.GoCacheSize, bool) {
+		return hostwatch.MeasureGoCache(ctx, hostwatch.GoBuildCacheDir(), hostwatch.GoCacheFileBudget)
+	}
+	h.viewOpen = func() bool { return w.hostView.Load() && w.screenShown() }
 	localHost := w.polling.PublishesHost()
 	if localHost || remoteHost {
 		w.configureHostWatcher(h)

@@ -76,6 +76,15 @@ func TestMarshalCloseWhileWaitingForAccept(t *testing.T) {
 	ws, ctx := closeTestWorkspace(t)
 	const id = "RUN-wait"
 	closeTestRun(t, ws, ctx, id, marshal.Verifying)
+	svc := ws.runtime.Marshal()
+	record, err := svc.Store.GetMarshalRun(ctx, svc.ProjectID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Value.Settings.WorkMode = marshal.WorkModeManual
+	if _, err := svc.Store.SetMarshalRun(ctx, svc.ProjectID, id, record.Value, record.Revision); err != nil {
+		t.Fatal(err)
+	}
 	m := ws.marshalSession()
 	if _, _, _, _, err := ws.marshalActive(ctx); err != nil {
 		t.Fatal(err)
@@ -167,7 +176,7 @@ func TestMarshalCloseWhileBuilding(t *testing.T) {
 	runCtx, _ := holdExecution(t, m, marshal.OperationHolder{RunID: id, Kind: "dispatch", TaskID: "modulo", Title: "Running task modulo"})
 	for range 2 {
 		reply, err := ws.marshalClose(ctx)
-		want := "A worker is building task modulo. To close the run now: /marshal stop, then /marshal close; it closes without delivering."
+		want := "A worker is building task modulo. To close the run now: /stop, then /marshal close; it closes without delivering."
 		if err != nil || reply != want {
 			t.Fatalf("close while building:\n got %q %v\nwant %q", reply, err, want)
 		}

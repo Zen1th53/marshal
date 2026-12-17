@@ -40,9 +40,9 @@ func TestTerminalFindingManualAcceptIsIdle(t *testing.T) {
 	if got := flowDoing(w.flowInputs()); strings.Contains(got, "planning the tasks") || !strings.Contains(got, "next step is yours") {
 		t.Errorf("post-accept Manual stage = %q", got)
 	}
-	if !w.stopManualAttemptKey(KeyEvent{Type: KeyRune, Rune: 'X'}) || w.planning.Load() {
-		t.Error("Shift+X did not clear the idle planning stage")
-	}
+	// Since v0.9.2 ("One Stop, one Continue") Shift+X is the Board's Stop
+	// (/stop) and no longer clears a planning flag: in Manual the flag never
+	// shows (planningNow), which the check above covers.
 }
 
 func TestTerminalFindingArchitectureRequestIsNotGoal(t *testing.T) {
@@ -65,7 +65,9 @@ func TestTerminalFindingManualCompletion(t *testing.T) {
 	in.v.board.Tasks = []boardmodel.TaskRow{{State: boardmodel.TaskMerged}}
 	now := flowNowLine(in)
 	got := now.Work + " " + now.FromYou
-	for _, want := range []string{"1 of 1", "main", "final check", "Delivered without a final check", "run your own checks"} {
+	// The notice reads "without a passing final check" since v0.8.5
+	// (app.ManualDeliveryCheckWarning).
+	for _, want := range []string{"1 of 1", "main", "final check", "Delivered without a passing final check", "run your own checks"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("completion %q lacks %q", got, want)
 		}

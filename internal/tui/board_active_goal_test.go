@@ -65,7 +65,7 @@ func TestBoardRefreshPicksUpActiveGoalFromStore(t *testing.T) {
 	// READY with no goal, PLANNING with the goal named on the Web Board's
 	// Plan pane while one is active.
 	before := activeGoalFrameText(w, 120, 40)
-	if !strings.Contains(lines0(before), " READY ") || !strings.Contains(before, "the Marshal is waiting for a goal") {
+	if !strings.Contains(lines0(before), " READY ") || !strings.Contains(before, "Now        waiting for a goal") {
 		t.Fatalf("before goal exists:\n%s", before)
 	}
 

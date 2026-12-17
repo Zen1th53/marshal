@@ -19,9 +19,10 @@ import (
 
 func TestMarshalChatUsesSavedCodexEffort(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-marshal-effort")
+	stubRoleModels(t, w, "codex")
 	ctx := context.Background()
 	if _, err := rt.Store().SetExecutionModelPreference(ctx, model.ExecutionModelPreference{
-		ProjectID: rt.ProjectID(), Adapter: "codex", Model: "gpt-test", Effort: "low",
+		ProjectID: rt.ProjectID(), Adapter: "codex", Model: "gpt-6.2-sol", Effort: "low",
 	}, 0); err != nil {
 		t.Fatal(err)
 	}

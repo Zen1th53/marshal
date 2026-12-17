@@ -93,7 +93,7 @@ func TestUnsupportedRuntimeProtocolStopsAllExecutionBoundaries(t *testing.T) {
 					t.Fatal(decision)
 				}
 			case "close":
-				err = s.Close(t.Context(), "run")
+				err = deliverAsOwner(t, s, "run")
 			}
 			if err == nil || !strings.Contains(err.Error(), "incompatible") {
 				t.Fatalf("unsupported protocol continued: %v", err)

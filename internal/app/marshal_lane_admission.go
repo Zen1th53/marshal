@@ -38,7 +38,7 @@ func redactLaneAdmissionDetail(detail string) string {
 		default:
 			return r
 		}
-	}, redaction.RedactAll(detail)))
+	}, redaction.Diagnostic(detail)))
 }
 
 func firstNonEmpty(first, fallback string) string {

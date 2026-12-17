@@ -2,7 +2,10 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -18,7 +21,9 @@ func keptWorkMerging(ctx context.Context, dir string) bool {
 // carryManualKeptWork prepares a default-edition Manual task whose earlier
 // build ran out of time with unfinished work kept in its worktree, before
 // admission checks its base:
-//   - if the recorded worktree is unavailable, the build stops;
+//   - the folder is gone (the owner removed it): the task starts again from
+//     the run's current work on a new branch;
+//   - the recorded worktree is there but unusable: the build stops;
 //   - the run's work moved on since (another task merged): Marshal commits
 //     the unfinished work on the task branch and merges the run's current
 //     work into it, so the build continues on the new base; a conflict is
@@ -35,6 +40,16 @@ func (s *MarshalService) carryManualKeptWork(ctx context.Context, runID string, 
 	}
 	dir := s.unfinishedTaskWork(ctx, runID, t)
 	if dir == "" {
+		if _, err := os.Stat(t.KeptWork); errors.Is(err, fs.ErrNotExist) {
+			// The folder is gone: nothing is left to carry, so the task
+			// starts again from the run's current work on a new branch.
+			run.Tasks[i].KeptWork = ""
+			run.Tasks[i].Branch = marshalTaskBranch(runID, t.PlanTaskID, rev+1)
+			if err := s.save(ctx, runID, run, rev); err != nil {
+				return run, rev, err
+			}
+			return run, rev + 1, nil
+		}
 		return run, rev, fmt.Errorf("task %s: its recorded unfinished work is unavailable at %s", t.PlanTaskID, t.KeptWork)
 	}
 	head, has, err := s.observeIntegrationHead(ctx, runID, run)

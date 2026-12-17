@@ -3,16 +3,20 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/worker"
 )
 
 func TestMarshalCLIDefaultBinaryRunsSelectedProvider(t *testing.T) {
@@ -99,11 +103,77 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 			t.Setenv("TEST_REVIEW_WANT_ARGV", strings.Join(want, "\n")+"\n")
 			ctx := requiredMarshalTestContext(t, cli)
 			t.Setenv("TEST_REVIEW_ROOT", cli.Dir)
+			codexAccountCatalogFixture(t, cli, binary, tc.chosen)
 			review, err := cli.Review(ctx, marshal.Task{PlanTaskID: "a"}, marshal.HandIn{}, marshal.ControlStrict)
+			if tc.chosen == "" && cli.runtime != nil {
+				// A service still requires a strong model for automatic selection.
+				var refusal *roleModelError
+				if !errors.As(err, &refusal) {
+					t.Fatalf("empty catalog with no owner choice: %v", err)
+				}
+				return
+			}
 			if err != nil || review.Verdict != marshal.VerdictAccept {
 				t.Fatalf("review = %+v, %v", review, err)
 			}
 		})
+	}
+}
+
+// codexAccountCatalogFixture makes the service's model list and the codex
+// check's confirmed models the account's, as the stub reports them. In use
+// the turn and the service read the same CLI; requiredMarshalTestContext
+// gives the service the generic strong fixture catalog instead (ce86789f),
+// so the service would replace the account's model a second time
+// ("codex no longer offers selected").
+func codexAccountCatalogFixture(t *testing.T, cli *MarshalCLI, binary, chosen string) {
+	t.Helper()
+	if cli.runtime == nil {
+		return // The governed edition's fixture attaches no service.
+	}
+	service := cli.runtime.Marshal()
+	service.WorkerModels = func(ctx context.Context, provider string) (providers.Catalog, error) {
+		p, ok := providers.Get(provider)
+		if !ok || provider != "codex" {
+			return providers.Catalog{}, errors.New(provider + " lists no models here")
+		}
+		return p.Models(ctx, binary, reviewCatalogRunner{worker.New(nativeModelListTimeout, 2*time.Second, 8<<20), cli.Dir})
+	}
+	cli.service = service
+	profile, err := service.Store.GetHarnessProfile(t.Context(), marshalHarnessName("codex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile.SupportedModels = nil
+	if catalog, err := service.WorkerModels(t.Context(), "codex"); err == nil {
+		for _, m := range catalog.Models {
+			profile.SupportedModels = append(profile.SupportedModels, m.ID)
+		}
+	}
+	if chosen != "" && !slices.Contains(profile.SupportedModels, chosen) {
+		profile.SupportedModels = append(profile.SupportedModels, chosen)
+	}
+	if err := service.Store.SaveHarnessProfile(t.Context(), *profile); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStaleRoleModelNotice(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	var notices []string
+	s := &MarshalService{
+		WorkerModels: func(context.Context, string) (providers.Catalog, error) {
+			return providers.Catalog{Default: "account-model", Models: []providers.Model{{ID: "other"}, {ID: "account-model"}}}, nil
+		},
+		RecordActivity: func(line string) { notices = append(notices, line) },
+	}
+	id, err := s.selectRoleModel(t.Context(), marshal.DefaultSettings(), "primary reviewer", "codex", "obsolete-model", "", []string{"account-model"})
+	if err != nil || id != "account-model" || len(notices) != 1 || !strings.Contains(notices[0], "obsolete-model") || !strings.Contains(notices[0], id) || strings.Contains(notices[0], "\n") {
+		t.Fatalf("model %q, notices %q, error %v", id, notices, err)
 	}
 }
 
@@ -397,9 +467,11 @@ func TestDraftSchemaRequiresControl(t *testing.T) {
 // A strict task drafted through the schema reaches the run as strict, and a
 // free task in a free run stays free.
 func TestDraftedStrictControlReachesRunTaskControl(t *testing.T) {
+	// v0.9.0: the draft schema also requires each task's model and effort
+	// ("" leaves the worker's default).
 	proposal := `{"tasks":[` +
-		`{"id":"a","title":"t","criteria":["c"],"paths":["a.txt"],"depends_on":[],"components":[],"worker":"codex","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do a exactly","expected_output":"a.txt","control":"strict"},` +
-		`{"id":"b","title":"t","criteria":["c"],"paths":["b.txt"],"depends_on":[],"components":[],"worker":"codex","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do b","expected_output":"b.txt","control":"free"}]}`
+		`{"id":"a","title":"t","criteria":["c"],"paths":["a.txt"],"depends_on":[],"components":[],"documents_or_tests":[],"worker":"codex","model":"","effort":"","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do a exactly","expected_output":"a.txt","control":"strict"},` +
+		`{"id":"b","title":"t","criteria":["c"],"paths":["b.txt"],"depends_on":[],"components":[],"documents_or_tests":[],"worker":"codex","model":"","effort":"","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do b","expected_output":"b.txt","control":"free"}]}`
 	// The reply conforms to the draft schema: every task property is known,
 	// every required property is present and control is in its enum.
 	var schema struct {
@@ -644,10 +716,7 @@ func testGovernedDraftRefusesUnavailableProtectionWithoutNativeFallback(t *testi
 	defer runtime.Close()
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "worker-started")
-	script := "#!/bin/sh\n" +
-		"if [ \"$1\" = \"--version\" ]; then printf 'test-version\\n'; exit 0; fi\n" +
-		"if [ \"$1\" = \"debug\" ] && [ \"$2\" = \"models\" ]; then printf '{\"models\":[{\"slug\":\"test-model\",\"is_default\":true}]}\\n'; exit 0; fi\n" +
-		"printf ran > '" + marker + "'\n"
+	script := fixtureProbes + "printf ran > '" + marker + "'\n"
 	if err := os.WriteFile(filepath.Join(bin, worker), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -656,6 +725,7 @@ func testGovernedDraftRefusesUnavailableProtectionWithoutNativeFallback(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, runtime, service, worker)
 	var proposal marshalTaskProposal
 	if err := json.Unmarshal([]byte(`{"tasks":[{"id":"a","title":"write a","mode":"governed","worker":"`+worker+`","criteria":["a exists"],"paths":["a.txt"],"checks":[{"command":"test -f a.txt","criteria":["a exists"]}]}]}`), &proposal); err != nil {
 		t.Fatal(err)
@@ -715,6 +785,10 @@ func TestInspectionTypeKeepsConservativeMutationScheduling(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"tasks":[{"id":"a","title":"inspect a","type":"inspection","mode":"native","criteria":["inspection complete"],"paths":["a.txt"],"worker":"codex","checks":[{"command":"test -f a.txt","criteria":["inspection complete"]}]}]}`), &proposal); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := m.materialize(proposal, "", 1, []string{"codex"}); err == nil || !strings.Contains(err.Error(), "needs no code change") {
+		t.Fatalf("new inspection: %v", err)
+	}
+	proposal.Tasks[0].existingType = true
 	draft, err := m.materialize(proposal, "", 1, []string{"codex"})
 	if err != nil {
 		t.Fatal(err)
@@ -747,5 +821,37 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 	}
 	if !output.OK {
 		t.Fatal("missing provider result")
+	}
+}
+
+func TestOwnerBuilderAllowsWeakModelWithWarning(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	var notices []string
+	s := &MarshalService{
+		WorkerModels: func(context.Context, string) (providers.Catalog, error) {
+			return providers.Catalog{Default: "mini", Models: []providers.Model{{ID: "mini"}}}, nil
+		},
+		RecordActivity: func(line string) { notices = append(notices, line) },
+	}
+	settings := marshal.DefaultSettings()
+	if err := settings.SetWorkerDefaultModel("codex", "old-model"); err != nil {
+		t.Fatal(err)
+	}
+	task := marshal.Task{Worker: "codex", OwnerWorker: "codex"}
+	choice := s.defaultWorkerChoice(t.Context(), settings, "codex")
+	if choice == nil || choice.ModelArg != "mini" || len(notices) != 1 || !strings.Contains(notices[0], "old-model") || !strings.Contains(notices[0], "mini") {
+		t.Fatalf("choice %+v notices %q", choice, notices)
+	}
+	id, err := s.workerRoleModel(t.Context(), marshal.Run{}, task, settings, providerDispatch{choice: choice})
+	if err != nil || id != "mini" {
+		t.Fatalf("model %q, error %v", id, err)
+	}
+	s.warnRoleModel("builder", "codex", id)
+	if len(notices) != 2 || !strings.Contains(notices[1], "Warning") {
+		t.Fatalf("warnings %q", notices)
 	}
 }

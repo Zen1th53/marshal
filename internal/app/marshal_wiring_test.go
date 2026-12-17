@@ -153,7 +153,7 @@ func TestM09WiredRunClosesOnObservedState(t *testing.T) {
 	if _, err := s.Approve(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Execute(ctx, "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestM09WiredRunClosesOnObservedState(t *testing.T) {
 		t.Fatalf("state = %s, want verifying", run.State)
 	}
 	marshalGit(t, repo, "checkout", "--detach")
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	if marshalGit(t, repo, "rev-parse", "refs/heads/main") != deliveredCommit(t, s, "run") {
@@ -181,7 +181,7 @@ func TestM09WiredVerificationFailsOnIntegratedCheck(t *testing.T) {
 	if _, err := s.Approve(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Execute(ctx, "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Verifying {
 		t.Fatalf("execute: %s %v", run.State, err)
 	}
@@ -213,7 +213,7 @@ func TestM09WiredVerificationFailsWhenCheckMovesHead(t *testing.T) {
 	if _, err := s.Approve(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Execute(ctx, "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Verifying {
 		t.Fatalf("execute: %s %v", run.State, err)
 	}
@@ -309,7 +309,7 @@ func TestMarshalContentCheckPassesWorkerAndIntegrationMerge(t *testing.T) {
 	if _, err := s.Approve(t.Context(), "run"); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Verifying {
 		t.Fatalf("execute: %s %v", run.State, err)
 	}

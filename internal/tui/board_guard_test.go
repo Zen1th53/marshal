@@ -151,7 +151,7 @@ func TestGuardTickDetectsOnceAndTellsOnce(t *testing.T) {
 		t.Fatalf("notes %+v", notes)
 	}
 
-	if text := frameText(w, 120, 40); !strings.Contains(text, "changed files: keep or undo them — o decides here · w opens the web") {
+	if text := frameText(w, 120, 40); !strings.Contains(text, "Guard · project files changed outside a run — ^K decide opens it here · w opens the web") {
 		t.Fatalf("From you does not name the changed files:\n%s", text)
 	}
 

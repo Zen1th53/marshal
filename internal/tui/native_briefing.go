@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -128,7 +129,11 @@ type marshalStartError struct {
 }
 
 func (e *marshalStartError) Error() string {
-	return "The Marshal chat could not start: " + marshalStartReason(e.cause) + ". This is a Marshal problem, not your setup: run `marshal report` and update Marshal."
+	const prefix = "The Marshal chat could not start: "
+	if reason := app.NoStrongModelReason(e.cause); reason != "" {
+		return prefix + reason
+	}
+	return prefix + marshalStartReason(e.cause) + ". This is a Marshal problem, not your setup: run `marshal report` and update Marshal."
 }
 func (e *marshalStartError) Unwrap() error { return e.cause }
 func marshalNotStarted(provider string, cause error) error {
@@ -138,6 +143,9 @@ func marshalNotStarted(provider string, cause error) error {
 // marshalStartReason is the plain reason a Marshal launch failed, for the
 // one line the Board shows. It never carries the raw error text.
 func marshalStartReason(cause error) string {
+	if reason := app.NoStrongModelReason(cause); reason != "" {
+		return reason
+	}
 	text := ""
 	if cause != nil {
 		text = cause.Error()
@@ -156,7 +164,7 @@ func marshalStartReason(cause error) string {
 		return "the project's context is waiting for your review"
 	case errors.Is(cause, errMarshalOwnUnread):
 		return "the Marshal's model and effort setting could not be read, and it is not started on a default you did not choose"
-	case errors.Is(cause, errNoRuntime), errors.Is(cause, model.ErrUnavailable):
+	case errors.Is(cause, errNoRuntime), cause == model.ErrUnavailable:
 		return "your project data isn't loaded"
 	case errors.Is(cause, context.DeadlineExceeded), errors.Is(cause, context.Canceled):
 		return "it took too long and was stopped"

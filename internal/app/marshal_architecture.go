@@ -305,7 +305,7 @@ func architectureModelError(err error) error {
 	case errors.Is(err, exec.ErrNotFound):
 		return architectureTurnError{"Install the selected model provider or choose an installed provider with --provider, then retry the architecture request.", err}
 	default:
-		return fmt.Errorf("Check the model provider and project setup before retrying the architecture request. %w", err)
+		return fmt.Errorf("Check the model provider and project setup before retrying the architecture request. %w", maskProviderError(err))
 	}
 }
 

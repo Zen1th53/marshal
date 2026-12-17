@@ -116,7 +116,7 @@ func TestExtremeInvalidCollectionRetriesBeforeReview(t *testing.T) {
 	if _, err := s.Approve(ctx, "invalid-collection"); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Execute(ctx, "invalid-collection", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, ctx, "invalid-collection", marshalBrief, nil)
 	if err != nil {
 		t.Fatalf("invalid hand-in interrupted retry: %v", err)
 	}
