@@ -151,7 +151,7 @@ func TestManualOrderReviewsAndMergesWithoutProjectContract(t *testing.T) {
 	if got, _ := os.ReadFile(calls); strings.Count(string(got), "turn") != 2 {
 		t.Fatalf("model turns = %q; want the Marshal review and the cross-review", got)
 	}
-	if reply := stage("merge", result.TaskID); !strings.Contains(reply, "order-1 is merged and delivered. The work is on your branch") {
+	if reply := stage("merge", result.TaskID); !manualDelivered(reply) {
 		t.Fatalf("merge reply %q", reply)
 	}
 	run, err := service.Snapshot(ctx, result.RunID)
@@ -181,8 +181,15 @@ func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
 					return marshal.Review{}, "codex", errors.New(codexReviewRejection + " No other reviewer provider is eligible.")
 				}
 			}
+			// v0.9.8 and v0.9.11: a review that cannot run says why; the
+			// Marshal's own review waits on its provider, an independent
+			// reviewer that cannot run stops the review with its reason.
 			reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
-			if err != nil || !strings.Contains(reply, "was skipped") || !strings.Contains(reply, "model is not supported") || !strings.Contains(reply, "/marshal merge "+result.TaskID) {
+			said := reply
+			if err != nil {
+				said = err.Error()
+			}
+			if !strings.Contains(said, "model is not supported") || (role == "marshal" && (err != nil || !strings.Contains(reply, "review waits"))) {
 				t.Fatalf("review reply = %q, %v", reply, err)
 			}
 			run, err := service.Snapshot(ctx, result.RunID)
@@ -191,13 +198,13 @@ func TestManualReviewFailureKeepsHandInMergeable(t *testing.T) {
 			}
 			attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), result.RunID)
 			if err != nil || len(attempts) == 0 || attempts[0].Stage != "review" ||
-				!strings.Contains(attempts[0].Outcome, "skipped because") || !strings.Contains(attempts[0].Outcome, "model is not supported") {
+				!strings.HasPrefix(attempts[0].Outcome, "review ") || !strings.Contains(attempts[0].Outcome, "model is not supported") {
 				t.Fatalf("review skip reason missing from attempt history: %+v, %v", attempts, err)
 			}
 			if _, err := r.Store().GetMarshalReview(ctx, result.RunID, result.TaskID, 1); !errors.Is(err, model.ErrNotFound) {
 				t.Fatalf("failed review wrote a decision: %v", err)
 			}
-			if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !strings.Contains(reply, "is merged and delivered") {
+			if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !manualDelivered(reply) {
 				t.Fatalf("merge reply = %q, %v", reply, err)
 			}
 		})
@@ -304,10 +311,16 @@ func TestManualOrderWithoutFilesMayAddATopLevelFile(t *testing.T) {
 	ctx, r, service := manualOrderProject(t, func() bool { return true })
 	order := placeManualOrder(t, ctx, r, service, "RUN-open", ManualOrder{Instructions: "Add a notes file."})
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "build.skip-tests", order.TaskID)
-	if err != nil || !strings.Contains(reply, "Build finished") || !strings.Contains(reply, order.TaskID+".txt") {
+	if err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build of an order without files that adds a top-level file = %q, %v", reply, err)
 	}
-	if reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	// An order without a check: since v0.8.11 the build reply names the
+	// missing check instead of the changed files; the hand-in records them.
+	handin, err := r.Store().GetMarshalHandIn(ctx, order.RunID, order.TaskID, 1)
+	if err != nil || !slices.Contains(handin.Value.FilesTouched, order.TaskID+".txt") {
+		t.Fatalf("hand-in of the top-level file = %+v, %v", handin.Value.FilesTouched, err)
+	}
+	if reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge = %q, %v", reply, err)
 	}
 }
@@ -417,8 +430,10 @@ func TestTerminalFindingReviewWithUnavailableCheck(t *testing.T) {
 	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
 		t.Fatal(err)
 	}
+	// v0.9.11: a review that cannot run says why instead of a "skipped"
+	// reply; here the stage refuses with the check that could not run.
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
-	if err != nil || !strings.Contains(reply, "check could not run: test -f order-1.txt") || strings.Contains(reply, "advises changes") {
+	if err == nil || !strings.Contains(err.Error(), "check could not run: test -f order-1.txt") || strings.Contains(reply, "advises changes") {
 		t.Fatalf("review reply = %q, %v", reply, err)
 	}
 	if _, err := os.Stat(calls); !os.IsNotExist(err) {
@@ -457,7 +472,7 @@ func TestManualReturnedReviewIsAdviceAndStaysMergeable(t *testing.T) {
 	if err != nil || !strings.Contains(again, "already reviewed") || !strings.Contains(again, "ZEBRA") || turns() != before {
 		t.Fatalf("second review = %q, %v (turns %d -> %d)", again, err, before, turns())
 	}
-	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !strings.Contains(reply, "is merged and delivered") {
+	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge reply = %q, %v", reply, err)
 	}
 	decisions, err := service.Store.MarshalDecisions(ctx, result.RunID)
@@ -516,8 +531,10 @@ func TestManualAdviceNamesTheIndependentRefusalFirst(t *testing.T) {
 		return reviewFixtureBlockers(review, task, h), "claude", nil
 	}
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
+	// v0.9.10: a returned review shows the reason of the reviewer that
+	// returned it; the accepting reviewer's reason, if shown, comes after.
 	i, j := strings.Index(reply, "INDEPENDENT-FIRST"), strings.Index(reply, "the order criterion holds")
-	if err != nil || i < 0 || j < 0 || i > j {
+	if err != nil || i < 0 || !strings.Contains(reply, "other-reviewer") || (j >= 0 && i > j) {
 		t.Fatalf("reply = %q, %v", reply, err)
 	}
 }

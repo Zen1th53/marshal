@@ -47,13 +47,15 @@ func TestPausedNoticeReplayedAfterChatReconnect(t *testing.T) {
 		w.replayMarshalNotices(t.Context())
 	}
 	inbox := readMarshalInboxText(t, w)
+	// The Next line names the key that works on the terminal since v0.9.5
+	// ("y then Enter continues or retries a paused run").
 	if got := strings.Count(inbox, "<!-- notice:run:"+runID+":pause:1 -->"); got != 1 {
 		t.Fatalf("notice delivered %d times:\n%s", got, inbox)
 	}
 	if strings.Contains(inbox, runNoticeTestSecret) {
 		t.Fatalf("secret reached the inbox:\n%s", inbox)
 	}
-	if !strings.Contains(inbox, "## MARSHAL run paused · "+runID) || !strings.Contains(inbox, "Marshal could not review the handed-in work (task T-1).") || !strings.Contains(inbox, "Next: Press Enter to try again") {
+	if !strings.Contains(inbox, "## MARSHAL run paused · "+runID) || !strings.Contains(inbox, "Marshal could not review the handed-in work (task T-1).") || !strings.Contains(inbox, "Next: Press y and confirm with Enter to try again") {
 		t.Fatalf("notice text:\n%s", inbox)
 	}
 	board := w.marshalPanel().Board.Run
@@ -84,7 +86,8 @@ func TestResumeErrorNotifiesBoardAndMarshal(t *testing.T) {
 		w.reportResumeFailure(t.Context(), m, runID, "codex", run, err)
 	}
 	panel := w.marshalPanel()
-	if panel == nil || !strings.HasPrefix(panel.Note, "resume failed: ") {
+	// v0.9.5 ("Continue works"): the Board names the failure as Continue's.
+	if panel == nil || !strings.HasPrefix(panel.Note, resumeFailedPrefix) {
 		t.Fatalf("Board note %+v", panel)
 	}
 	run, err := service.Snapshot(t.Context(), runID)
@@ -95,7 +98,7 @@ func TestResumeErrorNotifiesBoardAndMarshal(t *testing.T) {
 	if got := strings.Count(inbox, "## MARSHAL run resume_failed · "+runID); got != 1 {
 		t.Fatalf("resume notices %d:\n%s", got, inbox)
 	}
-	cause := strings.TrimPrefix(panel.Note, "resume failed: ")
+	cause := strings.TrimPrefix(panel.Note, resumeFailedPrefix)
 	if words := strings.Fields(cause); len(words) < 2 || !strings.Contains(inbox, strings.Join(words[:2], " ")) {
 		t.Fatalf("inbox does not carry the Board's cause %q:\n%s", cause, inbox)
 	}

@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -72,7 +73,23 @@ func TestRequiredCloseOrchestrationActualHostChecksReviewsJournalAndTarget(t *te
 	if _, err = gitMarshal(ctx, r.ProjectRoot(), "switch", "--detach", run.BaseCommit); err != nil {
 		t.Fatal(err)
 	}
-	if err = service.Close(ctx, source.marshalRunID); err != nil {
+	// v0.9.1: an Auto run is delivered only by the owner's Deliver card.
+	// An ordinary Close is refused; the owner's answer on the exact card
+	// runs the same host Close orchestration.
+	if err = service.Close(ctx, source.marshalRunID); !errors.Is(err, ErrOwnerDeliveryRequired) {
+		t.Fatal("ordinary Close bypassed the owner's Deliver card", err)
+	}
+	id := source.marshalRunID
+	confirm := func(marshal.Run) {
+		card, confirmed := r.OwnerDeliveryStatus(id)
+		if confirmed || card.RunID != id {
+			return
+		}
+		if err := r.ConfirmOwnerDelivery(ctx, card, "test owner confirms delivery"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = service.closeRun(ctx, id, confirm, true); err != nil {
 		t.Fatal("full actual host Close orchestration refused", err)
 	}
 	closed, err := r.store.GetMarshalRun(ctx, r.ProjectID(), source.marshalRunID)

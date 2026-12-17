@@ -163,7 +163,9 @@ func TestExecuteChecksOnlyWithoutIndependentVerifier(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			run, err := s.Execute(ctx, "run", marshalBrief, nil)
+			// Since v0.9.1 an Auto run delivers only on the owner's Deliver
+			// card; the card is answered as the run reaches it.
+			run, err := executeAndDeliver(t, s, ctx, "run", marshalBrief, nil)
 			if err != nil {
 				t.Fatalf("execute: %v", err)
 			}
@@ -196,7 +198,7 @@ func TestExecuteChecksOnlyWithoutIndependentVerifier(t *testing.T) {
 func TestVerifierOffStillRunsApprovedChecks(t *testing.T) {
 	s, repo, dbPath, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 	ctx := t.Context()
-	run, err := s.Execute(ctx, "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Verifying {
 		t.Fatalf("execute: %s %v", run.State, err)
 	}
@@ -210,7 +212,7 @@ func TestVerifierOffStillRunsApprovedChecks(t *testing.T) {
 	if run, _ = s.Snapshot(ctx, "run"); run.State != marshal.Verifying {
 		t.Fatalf("pass left run %s", run.State)
 	}
-	if err = s.Close(ctx, "run"); err != nil {
+	if err = deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	run, _ = s.Snapshot(ctx, "run")
@@ -220,7 +222,7 @@ func TestVerifierOffStillRunsApprovedChecks(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s, repo, _, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 			ctx := t.Context()
-			if _, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil {
+			if _, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil {
 				t.Fatal(err)
 			}
 			if mode == "failed" {
@@ -240,7 +242,7 @@ func TestVerifierOffStillRunsApprovedChecks(t *testing.T) {
 			if _, err := s.Resume(ctx, "run"); err != nil {
 				t.Fatal(err)
 			}
-			if err := s.Close(ctx, "run"); err == nil {
+			if err := deliverAsOwner(t, s, "run"); err == nil {
 				t.Fatal("close delivered on failing checks")
 			}
 			if got := marshalGit(t, repo, "rev-parse", "refs/heads/main"); got != base {
@@ -279,7 +281,7 @@ func TestCanonicalOptOutProducesChecksOnlyReceiptAndNoAttestation(t *testing.T) 
 func TestChecksOnlyResumeAmendCloseBinding(t *testing.T) {
 	s, _, _, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 	ctx := t.Context()
-	run, err := s.Execute(ctx, "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil || run.ChecksOnly == nil {
 		t.Fatalf("execute: %v %+v", err, run.ChecksOnly)
 	}
@@ -302,7 +304,7 @@ func TestChecksOnlyResumeAmendCloseBinding(t *testing.T) {
 	if _, err = s.VerifyMerged(ctx, "run", knownCharge()); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Close(ctx, "run"); err != nil {
+	if err = deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	run, _ = s.Snapshot(ctx, "run")
@@ -316,7 +318,7 @@ func TestChecksOnlyResumeAmendCloseBinding(t *testing.T) {
 	t.Run("amend-clears", func(t *testing.T) {
 		s, _, _, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 		ctx := t.Context()
-		if run, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil || run.ChecksOnly == nil {
+		if run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil || run.ChecksOnly == nil {
 			t.Fatalf("execute: %v", err)
 		}
 		current, _ := s.Snapshot(ctx, "run")
@@ -364,7 +366,7 @@ func pendingChecksOnlyClose(t *testing.T, s *MarshalService) marshal.Run {
 		pending = stored.Value
 		return errors.New("simulated crash before the target moved")
 	}
-	if err := s.Close(ctx, "run"); err == nil {
+	if err := deliverAsOwner(t, s, "run"); err == nil {
 		t.Fatal("close did not stop")
 	}
 	s.requiredContextCloseEffect = nil
@@ -391,7 +393,7 @@ func pendingChecksOnlyClose(t *testing.T, s *MarshalService) marshal.Run {
 func TestChecksOnlyCloseFenceAndGitRecovery(t *testing.T) {
 	verified := func(t *testing.T) (*MarshalService, string, *checksOnlyRecorder) {
 		s, repo, _, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
-		if run, err := s.Execute(t.Context(), "run", marshalBrief, nil); err != nil || run.State != marshal.Verifying {
+		if run, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil || run.State != marshal.Verifying {
 			t.Fatalf("execute: %s %v", run.State, err)
 		}
 		return s, repo, recorder
@@ -402,8 +404,12 @@ func TestChecksOnlyCloseFenceAndGitRecovery(t *testing.T) {
 	t.Run("crash-before-intent", func(t *testing.T) {
 		s, repo, _ := verified(t)
 		base := marshalGit(t, repo, "rev-parse", "refs/heads/main")
-		s.ApprovalActor = func(context.Context, string, string) (string, error) { return "", errors.New("crash before intent") }
-		if err := s.Close(t.Context(), "run"); err == nil {
+		// The owner's Deliver card replaces the approval actor (v0.9.1);
+		// the last step before the close intent is the checks-only capability.
+		s.requiredChecksOnlyClose = func(context.Context, string, marshal.Run, string, verification.ChecksOnlyReceipt) error {
+			return errors.New("crash before intent")
+		}
+		if err := deliverAsOwner(t, s, "run"); err == nil {
 			t.Fatal("close did not stop")
 		}
 		run, _ := s.Snapshot(t.Context(), "run")
@@ -442,7 +448,7 @@ func TestChecksOnlyCloseFenceAndGitRecovery(t *testing.T) {
 		if _, err = s.VerifyMerged(ctx, "run", knownCharge()); err != nil {
 			t.Fatal(err)
 		}
-		if err = s.Close(ctx, "run"); err != nil {
+		if err = deliverAsOwner(t, s, "run"); err != nil {
 			t.Fatal(err)
 		}
 		run, _ = s.Snapshot(ctx, "run")
@@ -489,7 +495,7 @@ func TestChecksOnlyCloseFenceAndGitRecovery(t *testing.T) {
 			}
 			return nil
 		}
-		if err := s.Close(ctx, "run"); err == nil {
+		if err := deliverAsOwner(t, s, "run"); err == nil {
 			t.Fatal("close did not stop")
 		}
 		s.AfterLifecycleEffect = nil
@@ -754,7 +760,21 @@ func TestCanonicalOptOutRuntimeWiredClose(t *testing.T) {
 	if _, err := r.store.LatestCompletionAttestation(ctx, session.ID); err == nil {
 		attested = 1
 	}
-	if err = service.Close(ctx, source.marshalRunID); err != nil {
+	// Since v0.9.1 an Auto run delivers only on the owner's Deliver card:
+	// a plain Close is refused, and the owner's answer delivers.
+	if err = service.Close(ctx, source.marshalRunID); !errors.Is(err, ErrOwnerDeliveryRequired) {
+		t.Fatal("runtime-wired close delivered without the owner's card: ", err)
+	}
+	confirm := func(marshal.Run) {
+		card, confirmed := r.OwnerDeliveryStatus(source.marshalRunID)
+		if confirmed || card.RunID != source.marshalRunID {
+			return
+		}
+		if err := r.ConfirmOwnerDelivery(ctx, card, "test owner confirms delivery"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = service.closeRun(ctx, source.marshalRunID, confirm, true); err != nil {
 		t.Fatal("runtime-wired checks-only close refused: ", err)
 	}
 	closed, err := r.store.GetMarshalRun(ctx, r.ProjectID(), source.marshalRunID)
@@ -789,7 +809,7 @@ func TestCrossReviewOffAloneSelectsChecksOnlyProof(t *testing.T) {
 	t.Run("execute-standing-close", func(t *testing.T) {
 		s, repo, dbPath, recorder := checksOnlyFixture(t, marshal.AcceptMarshal, policy)
 		s.CrossReview = nil
-		run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
+		run, err := executeAndDeliver(t, s, t.Context(), "run", marshalBrief, nil)
 		if err != nil {
 			t.Fatalf("execute with cross-review off: %v", err)
 		}
@@ -802,7 +822,7 @@ func TestCrossReviewOffAloneSelectsChecksOnlyProof(t *testing.T) {
 		s, repo, dbPath, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, policy)
 		s.CrossReview = nil
 		ctx := t.Context()
-		run, err := s.Execute(ctx, "run", marshalBrief, nil)
+		run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 		if err != nil || run.State != marshal.Verifying {
 			t.Fatalf("execute: state=%s err=%v", run.State, err)
 		}
@@ -810,7 +830,7 @@ func TestCrossReviewOffAloneSelectsChecksOnlyProof(t *testing.T) {
 		if err != nil || decision != verification.ChecksOnlyPassed {
 			t.Fatalf("VerifyMerged = %s err=%v, want CHECKS_ONLY_PASSED", decision, err)
 		}
-		if err := s.Close(ctx, "run"); err != nil {
+		if err := deliverAsOwner(t, s, "run"); err != nil {
 			t.Fatalf("owner close: %v", err)
 		}
 		run, _ = s.Snapshot(ctx, "run")
@@ -913,7 +933,7 @@ func TestChecksOnlyRefusesMissingOrDisagreeingMandatoryReview(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				s, repo, dbPath, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 				ctx := t.Context()
-				if run, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil || run.State != marshal.Verifying {
+				if run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil || run.State != marshal.Verifying {
 					t.Fatalf("execute: state=%s err=%v", run.State, err)
 				}
 				base := marshalGit(t, repo, "rev-parse", "refs/heads/main")
@@ -941,7 +961,7 @@ func TestChecksOnlyRefusesMissingOrDisagreeingMandatoryReview(t *testing.T) {
 				if _, err := s.Resume(ctx, "run"); err != nil {
 					t.Fatal(err)
 				}
-				if err := s.Close(ctx, "run"); err == nil {
+				if err := deliverAsOwner(t, s, "run"); err == nil {
 					t.Fatalf("Close delivered despite %s", tc.name)
 				}
 				if got := marshalGit(t, repo, "rev-parse", "refs/heads/main"); got != base {

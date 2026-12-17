@@ -150,7 +150,7 @@ func TestNotCheckedNoticeFollowsQuotaAdmission(t *testing.T) {
 			t.Fatalf("a notice said agy builds before admission moved the task: %q", note)
 		}
 	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "builds with "+moved) || !strings.Contains(notes[0], "pick "+moved+" and press v") {
+	if len(notes) != 1 || !strings.Contains(notes[0], "builds with "+moved) || !strings.Contains(notes[0], "type /provider check "+moved) {
 		t.Fatalf("notices = %q; want one notice naming %s, the provider that builds", notes, moved)
 	}
 }

@@ -313,9 +313,14 @@ func TestWebBoardAutostarts(t *testing.T) {
 	if s := w.webState(); !s.Running || !s.Opened || s.NoDisplay {
 		t.Fatalf("web state %+v", s)
 	}
+	// Since v0.9.3 (CHANGELOG "A calmer Home") Home has no Web row: the key
+	// line names w, and the Web state's own words say the browser opened.
+	if got := homeWeb(w.webState()); !strings.Contains(got, "opened in your browser") {
+		t.Fatalf("web words = %q", got)
+	}
 	lines, _, _ := w.frameLinesFull(80, 24)
 	text := StripANSI(strings.Join(lines, "\n"))
-	if !strings.Contains(text, "opened in your browser") || strings.Contains(text, "?t=") {
+	if !strings.Contains(text, "w web") || strings.Contains(text, "?t=") {
 		t.Fatalf("home:\n%s", text)
 	}
 }

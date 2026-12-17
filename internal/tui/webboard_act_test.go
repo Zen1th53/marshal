@@ -77,10 +77,11 @@ func webNoteHas(w *Workspace, text string) bool {
 func TestWebActPausedEnterIsTheKey(t *testing.T) {
 	w, ran := webPausedWorkspace(t, leasePause)
 	f := webCard(t, w)
-	if f.Paused.Actions[0].Key != "⏎" || !strings.HasPrefix(f.Paused.Actions[0].Label, "retry T03") {
+	// v0.9.5 ("Continue works on the paused card"): the card's key is y.
+	if f.Paused.Actions[0].Key != "y" || !strings.HasPrefix(f.Paused.Actions[0].Label, "retry T03") {
 		t.Fatalf("actions %+v", f.Paused.Actions)
 	}
-	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(f), Key: "⏎"}))
+	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(f), Key: "y"}))
 	if res.Status != "done" {
 		t.Fatalf("result %+v", res)
 	}
@@ -278,8 +279,10 @@ func TestWebSayReachesTheMarshalChat(t *testing.T) {
 	}
 }
 
-// The inbox's allow is two presses, as in the terminal: a opens the
-// confirmation (the page gets a Confirm step), Enter decides.
+// Since v0.9.2 ("One question at a time") an inbox request is a From-you
+// card: on the Web its Allow and Deny are the card's own named choices (the
+// terminal's ⏎/y and n), so the old "a, then Enter" key is not on the card.
+// Esc sets the card aside and leaves the request in the inbox.
 func TestWebActInboxAllowIsTwoSteps(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
@@ -288,14 +291,50 @@ func TestWebActInboxAllowIsTwoSteps(t *testing.T) {
 	w.permissions.inbox = []permission.Request{{Kind: "network", Object: "proxy.golang.org", Reason: "go mod download", RunID: "R-1", TaskID: "T03"}}
 	w.permissions.mu.Unlock()
 	f := webCard(t, w)
+	if f.Decision == nil {
+		t.Fatalf("no inbox card: %+v", f)
+	}
+	var allow, deny bool
+	for _, c := range f.Decision.Choices {
+		allow = allow || c.ID == fromYouChoice && c.Value == "allow" && c.Key == "⏎/y"
+		deny = deny || c.ID == fromYouChoice && c.Value == "deny" && c.Key == "n"
+	}
+	if !allow || !deny {
+		t.Fatalf("inbox card choices %+v", f.Decision.Choices)
+	}
 	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(f), Key: "a"}))
-	if res.Status != "done" || res.Confirm == nil || !w.inboxView.Confirming() {
+	if res.Status != "refused" || w.inboxView.Confirming() {
 		t.Fatalf("a: %+v confirming=%v", res, w.inboxView.Confirming())
 	}
-	// Esc cancels the confirmation, as in the terminal.
 	res = w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(webCard(t, w)), Key: "esc"}))
 	if res.Status != "done" || w.inboxView.Confirming() {
 		t.Fatalf("esc: %+v confirming=%v", res, w.inboxView.Confirming())
+	}
+	w.permissions.mu.Lock()
+	left := len(w.permissions.inbox)
+	w.permissions.mu.Unlock()
+	if left != 1 {
+		t.Fatalf("setting the card aside changed the inbox: %d requests", left)
+	}
+	// The card's own Allow decides the request (the terminal's ⏎/y).
+	w2 := emptyBoardWorkspace(t)
+	defer w2.Close()
+	defer v2Cards.Delete(w2)
+	w2.permissions.mu.Lock()
+	w2.permissions.inbox = []permission.Request{{Kind: "network", Object: "proxy.golang.org", Reason: "go mod download", RunID: "R-1", TaskID: "T03"}}
+	w2.permissions.mu.Unlock()
+	f2 := webCard(t, w2)
+	if f2.Decision == nil {
+		t.Fatalf("no inbox card: %+v", f2)
+	}
+	if res := webDecideNow(t, w2, f2, fromYouChoice, "allow", nil); res.Status != "done" {
+		t.Fatalf("allow: %+v", res)
+	}
+	w2.permissions.mu.Lock()
+	left = len(w2.permissions.inbox)
+	w2.permissions.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("Allow left the request in the inbox: %d requests", left)
 	}
 }
 

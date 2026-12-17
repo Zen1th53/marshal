@@ -209,29 +209,33 @@ func viewsWorkspace(t *testing.T) (*Workspace, *fakePlanView, *fakeArchView) {
 	return w, p, a
 }
 
-// viewKeys opens view key and checks Esc, 1 and the view's own keys
-// return to the Board, and that the other visible view keys switch views.
-func checkViewKeys(t *testing.T, w *Workspace, open []rune, isOpen func() bool) {
+// viewKeys opens the view through its Ctrl+K action and checks Esc, 1 and
+// the view's own keys return to the Board, and that the other view keys
+// switch views from inside a view. Since v0.9.4 ("One screen, few keys") a
+// bare view key on Home opens nothing.
+func checkViewKeys(t *testing.T, w *Workspace, open []rune, action string, isOpen func() bool) {
 	t.Helper()
 	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
+	openView := func() bool { w.runBoardAction(t.Context(), action); return isOpen() }
 	key := open[0]
 	w.composer.SetText(string(key))
 	if press(key) || isOpen() {
 		t.Fatalf("%c opened the view while the composer held text", key)
 	}
 	w.composer.SetText("")
+	if press(key); isOpen() {
+		t.Fatalf("a bare %c on Home opened the view", key)
+	}
 	back := []KeyEvent{{Type: KeyEsc}, {Type: KeyRune, Rune: '1'}}
 	for _, r := range open {
 		back = append(back, KeyEvent{Type: KeyRune, Rune: r})
 	}
-	for _, o := range open {
-		for _, b := range back {
-			if !press(o) || !isOpen() {
-				t.Fatalf("%c did not open the view", o)
-			}
-			if !w.handleBoardKey(b) || isOpen() {
-				t.Fatalf("%+v did not return to the Board", b)
-			}
+	for _, b := range back {
+		if !openView() {
+			t.Fatalf("%s did not open the view", action)
+		}
+		if !w.handleBoardKey(b) || isOpen() {
+			t.Fatalf("%+v did not return to the Board", b)
 		}
 	}
 	others := []struct {
@@ -242,7 +246,7 @@ func checkViewKeys(t *testing.T, w *Workspace, open []rune, isOpen func() bool) 
 		if tc.key == key || strings.ContainsRune(string(open), tc.key) {
 			continue
 		}
-		press(key)
+		openView()
 		if !press(tc.key) || isOpen() || !tc.open() {
 			t.Fatalf("%c did not switch from the view", tc.key)
 		}
@@ -252,7 +256,7 @@ func checkViewKeys(t *testing.T, w *Workspace, open []rune, isOpen func() bool) 
 		press('1')
 	}
 	if w.hostWatch.Load() != nil {
-		press(key)
+		openView()
 		if !press('2') || isOpen() || !w.hostView.Load() {
 			t.Fatal("2 did not switch to the Host view")
 		}
@@ -266,10 +270,10 @@ func checkViewKeys(t *testing.T, w *Workspace, open []rune, isOpen func() bool) 
 func TestPlanViewKeys(t *testing.T) {
 	w, _, _ := viewsWorkspace(t)
 	defer w.Close()
-	checkViewKeys(t, w, []rune{'7'}, w.planView.Load)
+	checkViewKeys(t, w, []rune{'7'}, "view.plan", w.planView.Load)
 
 	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
-	press('7')
+	w.runBoardAction(t.Context(), "view.plan")
 	w.refreshPlan(t.Context())
 	selected := func() string { w.plan.mu.Lock(); defer w.plan.mu.Unlock(); return w.plan.selected }
 	if selected() != "T-009" {
@@ -295,8 +299,8 @@ func TestPlanViewKeys(t *testing.T) {
 	}
 	press('1')
 	w.planSource = nil
-	if press('7') || w.planView.Load() {
-		t.Fatal("7 opened a Plan view with nothing to read")
+	if w.runBoardAction(t.Context(), "view.plan"); w.planView.Load() {
+		t.Fatal("the Plan action opened a Plan view with nothing to read")
 	}
 }
 
@@ -315,7 +319,7 @@ func TestPlanRefreshOnlyWhileOpen(t *testing.T) {
 	if n := f.calls(); n != 0 {
 		t.Fatalf("closed view read %d times", n)
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '7'})
+	w.runBoardAction(t.Context(), "view.plan") // v0.9.4: views open from Ctrl+K
 	memWaitFor(t, "a read on open", func() bool { return f.calls() >= 1 })
 	memWaitFor(t, "a periodic read", func() bool { return f.calls() >= 3 })
 	f.mu.Lock()
@@ -333,7 +337,7 @@ func TestPlanRefreshOnlyWhileOpen(t *testing.T) {
 	}
 	// Painting does not read: frames come from the last snapshot.
 	planRefreshEvery = time.Hour
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '7'})
+	w.runBoardAction(t.Context(), "view.plan")
 	memWaitFor(t, "a read on reopen", func() bool { return f.calls() == n+1 })
 	th := NewTheme(ThemeNoColor, true, true)
 	for range 5 {

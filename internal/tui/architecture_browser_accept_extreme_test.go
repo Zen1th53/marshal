@@ -423,11 +423,16 @@ func TestArchitectureWithoutContractAsksMarshalForSummary(t *testing.T) {
 	bin := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "model-turn")
 	for _, name := range []string{"codex", "claude"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\ntouch "+marker+"\nexit 3\n"), 0o700); err != nil {
+		// Since v0.9.13 the strong-model gate reads the model catalogue
+		// first; those probes are no model turn, so only a real turn
+		// touches the marker.
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(roleCLI("1.0.0")+"touch "+marker+"\nexit 3\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	InvalidateProbeCache()
+	t.Cleanup(InvalidateProbeCache)
 	w.tmuxMu.Lock()
 	checkRoleFixture(t, w, "codex", "1.0.0")
 	checkRoleFixture(t, w, "claude", "1.0.0")

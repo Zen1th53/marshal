@@ -368,7 +368,7 @@ func TestAutoPlanningAndApprovalStillAdvance(t *testing.T) {
 	if _, err := s.Approve(ctx, "auto"); err != nil {
 		t.Fatal(err)
 	}
-	run, err = s.Execute(ctx, "auto", MarshalTaskBrief, nil)
+	run, err = executeToDelivery(t, s, ctx, "auto", MarshalTaskBrief, nil)
 	if err != nil || run.State != marshal.Verifying || run.Tasks[0].State != marshal.Merged {
 		t.Fatalf("Auto did not advance to the delivery decision: %+v, %v", run, err)
 	}

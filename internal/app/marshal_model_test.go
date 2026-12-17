@@ -426,9 +426,11 @@ func TestDraftSchemaRequiresControl(t *testing.T) {
 // A strict task drafted through the schema reaches the run as strict, and a
 // free task in a free run stays free.
 func TestDraftedStrictControlReachesRunTaskControl(t *testing.T) {
+	// v0.9.0: the draft schema also requires each task's model and effort
+	// ("" leaves the worker's default).
 	proposal := `{"tasks":[` +
-		`{"id":"a","title":"t","criteria":["c"],"paths":["a.txt"],"depends_on":[],"components":[],"documents_or_tests":[],"worker":"codex","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do a exactly","expected_output":"a.txt","control":"strict"},` +
-		`{"id":"b","title":"t","criteria":["c"],"paths":["b.txt"],"depends_on":[],"components":[],"documents_or_tests":[],"worker":"codex","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do b","expected_output":"b.txt","control":"free"}]}`
+		`{"id":"a","title":"t","criteria":["c"],"paths":["a.txt"],"depends_on":[],"components":[],"documents_or_tests":[],"worker":"codex","model":"","effort":"","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do a exactly","expected_output":"a.txt","control":"strict"},` +
+		`{"id":"b","title":"t","criteria":["c"],"paths":["b.txt"],"depends_on":[],"components":[],"documents_or_tests":[],"worker":"codex","model":"","effort":"","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do b","expected_output":"b.txt","control":"free"}]}`
 	// The reply conforms to the draft schema: every task property is known,
 	// every required property is present and control is in its enum.
 	var schema struct {

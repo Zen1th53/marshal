@@ -145,7 +145,8 @@ func TestManualReworkAfterMergeConflictStartsFromMergedWork(t *testing.T) {
 	if err != nil {
 		t.Fatalf("merge b over a: %v", err)
 	}
-	if !strings.Contains(reply, "was not merged") || !strings.Contains(reply, "shared.txt") || strings.Contains(reply, "says why") {
+	// v0.9.7: a refused merge says the merge was refused and why.
+	if !strings.Contains(reply, "The merge of b was refused") || !strings.Contains(reply, "shared.txt") || strings.Contains(reply, "says why") {
 		t.Fatalf("merge refusal reply does not say why in plain words: %q", reply)
 	}
 	if reply, err = manualStageAt(t, ctx, r, service, "two", "build.skip-tests", "b"); err != nil || !strings.Contains(reply, "Build finished") {
@@ -159,7 +160,7 @@ func TestManualReworkAfterMergeConflictStartsFromMergedWork(t *testing.T) {
 	if diff := marshalGit(t, r.ProjectRoot(), "diff", "--name-only", b.BaseCommit, b.ResultCommit); strings.Contains(diff, "a.txt") {
 		t.Fatalf("rebuilt b's diff touches the merged a.txt:\n%s", diff)
 	}
-	if reply, err = manualStageAt(t, ctx, r, service, "two", "merge", "b"); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err = manualStageAt(t, ctx, r, service, "two", "merge", "b"); err != nil || !saysManualDelivered(reply) {
 		t.Fatalf("merge of the rebuilt b = %q, %v", reply, err)
 	}
 	root := r.ProjectRoot()
@@ -187,7 +188,7 @@ func TestManualDeliveryConflictSaysRedoInPlainWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(reply, "changed the same files") || !strings.Contains(reply, "redo the order") || !strings.Contains(reply, "merge it again") || strings.Contains(reply, "CONFLICT") {
+	if !strings.Contains(reply, "changed the same files") || !strings.Contains(reply, "redo the order") || !strings.Contains(reply, ManualMergeAction) || strings.Contains(reply, "CONFLICT") {
 		t.Fatalf("delivery conflict reply = %q", reply)
 	}
 }

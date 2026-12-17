@@ -81,10 +81,21 @@ func TestBoardSaysAReviewRunsNotAStall(t *testing.T) {
 			if !strings.HasPrefix(header, " MARSHAL · smoke") || !strings.Contains(header, "REVIEWING · 0 building · 1 reviewing · ") {
 				t.Errorf("driving=%t, %d columns: the header does not say what runs: %q", driving, cols, header)
 			}
-			for _, want := range []string{"Now        0 building · 1 reviewing · 1 queued (0/2 done)", "top-words handed in for review", "0 building · 1 reviewing"} {
+			for _, want := range []string{"Now        0 building · 1 reviewing · 1 queued (0/2 done)", "0 building · 1 reviewing"} {
 				if !strings.Contains(text, want) {
 					t.Errorf("driving=%t, %d columns: no %q in\n%s", driving, cols, want, text)
 				}
+			}
+			// v0.9.3 ("A calmer Home"): Home has no Activity row; the
+			// hand-in is the Run page's latest Activity.
+			var b vm.Board
+			b.Activity = flowActivity(in)
+			var side []string
+			for _, l := range runSideLines(in.v, b, trialNow) {
+				side = append(side, l.text)
+			}
+			if !strings.Contains(strings.Join(side, "\n"), "top-words handed in for review") {
+				t.Errorf("driving=%t: the Run page's Activity lacks the hand-in: %q", driving, side)
 			}
 			for _, not := range []string{"NOT RUNNING", "/marshal stop", "top-words building", "1 running"} {
 				if strings.Contains(text, not) {
@@ -139,14 +150,12 @@ func TestHomeActivityIsTheLatestEvent(t *testing.T) {
 		{Type: events.EventTypeMarshalTaskMerged, TaskID: "order-1", At: trialNow.Add(-6 * time.Minute)},
 	}, 0, false)
 	in.notes = []foldedNote{{Text: "Set up Marshal in this project. Committed CAPABILITIES.yaml.", First: trialNow.Add(-11 * time.Minute), Last: trialNow.Add(-11 * time.Minute), Count: 1}}
+	// v0.9.3 ("A calmer Home"): Home shows header, Now, From you and one
+	// key line; Activity is on the Run page, newest first.
 	text := trialHome(in, 90, 20)
-	if !strings.Contains(text, "merge   order-1 merged") {
-		t.Fatalf("Activity is not the merge, the latest event:\n%s", text)
-	}
 	if strings.Contains(text, "Set up Marshal") {
-		t.Fatalf("Activity still shows the setup note:\n%s", text)
+		t.Fatalf("Home shows the old setup note:\n%s", text)
 	}
-	// The Run page lists the latest events too, newest first.
 	var b vm.Board
 	b.Activity = flowActivity(in)
 	side := runSideLines(in.v, b, trialNow)
@@ -216,7 +225,10 @@ func TestBoardQuestionsShowTheirKeysAt80And90Columns(t *testing.T) {
 				if !strings.Contains(got, q.key) {
 					t.Errorf("%s, %s, %d columns: the key %q is not on screen:\n%s", q.name, name, cols, q.key, strings.Join(plainLines(frame), "\n"))
 				}
-				if !strings.Contains(got, whole) {
+				// v0.9.3 ("A calmer Home"): Home keeps its key line on the
+				// second-last row, so its status is one row, cut after the
+				// key (renderHome); the pages and the focused card wrap it.
+				if name != "home" && !strings.Contains(got, whole) {
 					t.Errorf("%s, %s, %d columns: the question is cut:\n%s", q.name, name, cols, strings.Join(plainLines(frame), "\n"))
 				}
 			}

@@ -117,7 +117,9 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 	if state, _ := taskState(first.RunID); state != marshal.HandedIn {
 		t.Fatalf("order-1 after its build = %s", state)
 	}
-	if reply, err := stage(second.RunID, "build.skip-tests", second.TaskID); err != nil || !strings.Contains(reply, "merge it") {
+	// An order without a check: since v0.8.11 the build reply says the check
+	// did not run and names the next step (set a check); a merge stays allowed.
+	if reply, err := stage(second.RunID, "build.skip-tests", second.TaskID); err != nil || !strings.Contains(reply, "Build finished") || !strings.Contains(reply, "check not run") {
 		t.Fatalf("order-2 build = %q, %v", reply, err)
 	}
 	// The owner's uncommitted file in the checkout stays and does not stop
@@ -148,7 +150,7 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 		t.Fatal("the merge order's acceptance is not recorded as an acceptance without review")
 	}
 	// The final merge delivers both tasks.
-	if reply, err := stage(second.RunID, "merge", second.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := stage(second.RunID, "merge", second.TaskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge of the second order = %q, %v", reply, err)
 	}
 	for _, name := range []string{"order-1.txt", "order-2.txt", "owner-notes.txt"} {
@@ -196,7 +198,9 @@ func TestManualMergeDeliveryStopsOnConflictingBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	reply, err := r.ManualRunStage(ctx, service, first.RunID, row.Revision, "merge", first.TaskID)
-	if err != nil || !strings.Contains(reply, "changed the same files") || !strings.Contains(reply, "merge it again") {
+	// Since b40ea83b (v0.8.5) the next step reads ManualMergeAction ("merge it
+	// to put it on your branch").
+	if err != nil || !strings.Contains(reply, "changed the same files") || !strings.Contains(reply, ManualMergeAction) {
 		t.Fatalf("merge onto a conflicting branch = %q, %v", reply, err)
 	}
 	if after := marshalGit(t, root, "rev-parse", "HEAD"); after != before {
@@ -213,7 +217,7 @@ func TestManualMergeDeliveryStopsOnConflictingBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	reply, err = r.ManualRunStage(ctx, service, first.RunID, row.Revision, "merge", first.TaskID)
-	if err != nil || !strings.Contains(reply, "is delivered") {
+	if err != nil || !(strings.Contains(reply, "is delivered") || manualDelivered(reply)) {
 		t.Fatalf("merge again after the conflict = %q, %v", reply, err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(root, "order-1.txt")); string(got) != "done\n" {
@@ -334,7 +338,7 @@ func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
 	if reply, err := stage(first.RunID, "merge", first.TaskID); err != nil || !strings.Contains(reply, "is merged") {
 		t.Fatalf("late merge of order-1 = %q, %v", reply, err)
 	}
-	if reply, err := stage(third.RunID, "merge", third.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := stage(third.RunID, "merge", third.TaskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge of order-3 = %q, %v", reply, err)
 	}
 	for _, name := range []string{"order-1.txt", "order-2.txt", "order-3.txt"} {

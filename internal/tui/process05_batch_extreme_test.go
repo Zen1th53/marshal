@@ -204,7 +204,9 @@ func TestProcess05PartialAppliedTransportCannotQueuePrematureResume(t *testing.T
 // these fixture answers are not real model judgments or release acceptance.
 func TestProcess05AllAppliedNativeReviewsQueueOneCurrentResumeSnapshot(t *testing.T) {
 	w, resume := appliedProcess05QuestionFixture(t, false, false)
-	if resume.Object == "" || resume.ApprovalBinding == "" || !strings.Contains(resume.Detail, "ParentState") || !strings.Contains(resume.Reason, "pre-execution") {
+	// v0.9.5 ("Continue works"): the owner's resume card reads in plain
+	// words; the bound snapshot stays in the request.
+	if resume.Object == "" || resume.ApprovalBinding == "" || !strings.Contains(resume.Detail, "ParentState") || resume.Reason != "Your confirmation resumes the approved lanes." {
 		t.Fatalf("current readiness was not visible: %+v", resume)
 	}
 	var snapshot process05ResumeSnapshot

@@ -30,6 +30,7 @@ func TestFailoverRebindsLane(t *testing.T) {
 	fixture, _ := marshalFixture(t, 1)
 	runtime := requiredProcess05TestRuntime(t, fixture)
 	ctx = requiredTestOwnerContext(t, runtime, ctx)
+	keepRuntimeStateOutOfDeliveryCheck(t, runtime.ProjectRoot())
 	projectRecord, err := runtime.Store().Project(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +216,7 @@ func TestFailoverRebindsLane(t *testing.T) {
 	if _, err = s.Resume(ctx, "p05-failover"); err != nil {
 		t.Fatal(err)
 	}
-	finished, err := s.Execute(ctx, "p05-failover", func(marshal.Task, BriefContext) string { return "fix the approved typo" }, nil)
+	finished, err := s.Execute(ctx, "p05-failover", func(marshal.Task, BriefContext) string { return "fix the approved typo" }, ownerAnswersDeliverCard(t, runtime, "p05-failover", nil))
 	afterReceipt, readErr := service.Engine().ApprovalManager().GetApproval(approvalID)
 	if readErr != nil || !reflect.DeepEqual(oldReceipt, afterReceipt) {
 		t.Fatal("original receipt rewritten", readErr)

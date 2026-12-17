@@ -121,7 +121,7 @@ func TestUnavailableVerifierPausesRunWithExclusions(t *testing.T) {
 	}
 	paused, err := s.Snapshot(t.Context(), "run")
 	if err != nil || paused.State != marshal.AwaitingUser || paused.Pause == nil || !strings.Contains(paused.Pause.Detail, "codex: not installed") || strings.Contains(paused.Pause.Reason, "/marshal") || !strings.Contains(paused.Pause.Resolutions[0], "press Enter") || paused.Pause.ResumeState != marshal.Verifying {
-		t.Fatalf("no durable verifier pause: %+v %v", paused, err)
+		t.Fatalf("no durable verifier pause: state=%s pause=%+v %v", paused.State, paused.Pause, err)
 	}
 }
 

@@ -945,7 +945,9 @@ func TestLegacyCancelledScopeCannotMergeVerifyOrClose(t *testing.T) {
 			case "verify":
 				_, err = s.VerifyMerged(t.Context(), "legacy", knownCharge())
 			case "close":
-				err = s.Close(t.Context(), "legacy")
+				// v0.9.1: in Auto only the owner's Deliver card closes;
+				// the scope check still refuses that delivery.
+				err = deliverAsOwner(t, s, "legacy")
 			}
 			if err == nil || !strings.Contains(err.Error(), "scope requires review") || invoked {
 				t.Fatalf("cancelled scope passed %s: %v", boundary, err)

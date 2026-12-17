@@ -173,9 +173,11 @@ func TestBriefingOffersOnlyAssignableWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	offered := "- Workers you may assign tasks to: codex, claude, agy.\n"
+	// v0.9.0 (1b83cce3): the briefing names the installed, enabled worker
+	// candidates; the runtime checks the choice when it prepares the tasks.
+	offered := "- Installed, enabled worker candidates: codex, claude, agy. "
 	if !app.AGYAssignable() {
-		offered = "- Workers you may assign tasks to: codex, claude.\n"
+		offered = "- Installed, enabled worker candidates: codex, claude. "
 		if strings.Contains(brief, "AGY supports governed") {
 			t.Fatal("briefing says agy supports governed tasks where it does not")
 		}
@@ -228,8 +230,12 @@ func TestPlanningBriefingOmitsUnconfiguredWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(brief, "- Workers you may assign tasks to: claude.\n") {
-		t.Fatalf("briefing did not offer exactly the verified worker: installed=%v eligible=%v blocked=%v, no workers=%t",
+	// Since v0.9.0 (1b83cce3) the briefing offers every installed, enabled
+	// worker as a candidate and no longer verifies them at chat start
+	// (v0.9.3: "Providers check themselves when used"); an unconfigured one
+	// is refused, with its cause, when the tasks are prepared.
+	if !strings.Contains(brief, "- Installed, enabled worker candidates: claude, opencode. ") || !strings.Contains(brief, "The runtime checks that choice when it prepares the tasks") {
+		t.Fatalf("briefing did not offer the installed candidates: installed=%v eligible=%v blocked=%v, no workers=%t",
 			app.MarshalWorkers("claude"), w.runtime.PlannerWorkers(t.Context(), "claude", marshal.DefaultSettings()),
 			w.v2AuthUnavailable()["claude"] != "", strings.Contains(brief, "No worker is ready"))
 	}

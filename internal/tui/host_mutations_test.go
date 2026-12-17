@@ -44,6 +44,21 @@ func TestDetachedStartsDoNotComposeLocalProviders(t *testing.T) {
 			refused := errors.New("host unavailable")
 			client := &mutationClient{err: refused, submitted: make(chan control.Command, 1)}
 			w.executionClient = client
+			if planning && editionExtreme {
+				// Since v0.9.0 the default edition plans a goal in the
+				// Marshal chat (startAutoGoalPlanning), not as a host
+				// MarshalPlan command: the goal never reaches the host, and
+				// the unusable chat provider is refused here.
+				if _, err := w.marshalStart(t.Context(), "build the tool"); err == nil {
+					t.Fatal("a goal started planning with a provider that cannot run")
+				}
+				select {
+				case command := <-client.submitted:
+					t.Fatalf("default-edition planning went to the host: %+v", command)
+				default:
+				}
+				return
+			}
 			if planning {
 				if _, err := w.marshalStart(t.Context(), "build the tool"); err != nil {
 					t.Fatal(err)

@@ -248,15 +248,18 @@ func TestMemoryViewContent(t *testing.T) {
 // TestMemoryViewShowsMCPOnlyOnFailure: the live view's MCP line comes from
 // the workspace's recorded MCP failure, and F6 opens its detail or says MCP
 // works.
+//
+// Since v0.9.4 ("One screen, few keys") Home's function keys are Ctrl+K
+// actions: the MCP failure is the palette's fkey.mcp entry.
 func TestMemoryViewShowsMCPOnlyOnFailure(t *testing.T) {
 	w, _ := memoryWorkspace(t)
 	defer w.Close()
-	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyF6})
+	w.runBoardAction(t.Context(), "fkey.mcp")
 	w.mu.RLock()
 	answer := w.answer
 	w.mu.RUnlock()
 	if answer != mcpNoFailure {
-		t.Fatalf("F6 with MCP working answered %q", answer)
+		t.Fatalf("MCP failure action with MCP working answered %q", answer)
 	}
 	if k, _ := boardAction("fkey.mcp"); func() bool { run, _ := k.available(w); return run }() {
 		t.Fatal("F6 is offered while MCP works")
@@ -265,12 +268,12 @@ func TestMemoryViewShowsMCPOnlyOnFailure(t *testing.T) {
 	if !w.mcpFailed() || !strings.Contains(w.mcpFailure(), "lost its MCP connection") {
 		t.Fatalf("the failure was not recorded: %q", w.mcpFailure())
 	}
-	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyF6})
+	w.runBoardAction(t.Context(), "fkey.mcp")
 	w.mu.RLock()
 	answer = w.answer
 	w.mu.RUnlock()
 	if !strings.Contains(answer, "lost its MCP connection") {
-		t.Fatalf("F6 after a failure answered %q", answer)
+		t.Fatalf("MCP failure action after a failure answered %q", answer)
 	}
 }
 
@@ -288,18 +291,25 @@ func TestMemoryViewKeys(t *testing.T) {
 	press := func(r rune) bool { return w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: r}) }
 	key := func(k KeyType) bool { return w.handleBoardKey(KeyEvent{Type: k}) }
 
+	// Since v0.9.4 ("One screen, few keys") the views open from Ctrl+K; a
+	// bare 3 on Home opens nothing.
+	openMemory := func() { w.runBoardAction(t.Context(), "view.memory") }
 	w.composer.SetText("3")
 	if press('3') || w.memView.Load() {
 		t.Fatal("3 opened the Memory view while the composer held text")
 	}
 	w.composer.SetText("")
-	if !press('3') || !w.memView.Load() {
-		t.Fatal("3 did not open the Memory view")
+	if press('3'); w.memView.Load() {
+		t.Fatal("a bare 3 on Home opened the Memory view")
+	}
+	openMemory()
+	if !w.memView.Load() {
+		t.Fatal("the Memory action did not open the Memory view")
 	}
 	if !key(KeyEsc) || w.memView.Load() {
 		t.Fatal("Esc did not return to the Board")
 	}
-	press('3')
+	openMemory()
 	w.refreshMemory(t.Context())
 
 	selected := func() string { w.mem.mu.Lock(); defer w.mem.mu.Unlock(); return w.mem.selected }
@@ -378,8 +388,8 @@ func TestMemoryViewKeys(t *testing.T) {
 
 	// Without a store there is no Memory view.
 	w.memSource = nil
-	if press('3') || w.memView.Load() {
-		t.Fatal("3 opened a Memory view with nothing to read")
+	if openMemory(); w.memView.Load() {
+		t.Fatal("the Memory action opened a Memory view with nothing to read")
 	}
 }
 
@@ -398,7 +408,7 @@ func TestMemoryRefreshOnlyWhileOpen(t *testing.T) {
 	if n, _ := f.calls(); n != 0 {
 		t.Fatalf("closed view read %d times", n)
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '3'})
+	w.runBoardAction(t.Context(), "view.memory")
 	memWaitFor(t, "a read on open", func() bool { n, _ := f.calls(); return n >= 1 })
 	memWaitFor(t, "a periodic read", func() bool { n, _ := f.calls(); return n >= 3 })
 	w.handleBoardKey(KeyEvent{Type: KeyEsc})
@@ -411,7 +421,7 @@ func TestMemoryRefreshOnlyWhileOpen(t *testing.T) {
 
 	// A decision reads again at once, not at the next period.
 	memoryRefreshEvery = time.Hour
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '3'})
+	w.runBoardAction(t.Context(), "view.memory")
 	memWaitFor(t, "a read on reopen", func() bool { m, _ := f.calls(); return m == n+1 })
 	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'a'})
 	w.handleBoardKey(KeyEvent{Type: KeyEnter})

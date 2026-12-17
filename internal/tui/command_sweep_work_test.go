@@ -245,10 +245,15 @@ func TestCommandSweepWorkInspectAndDiscovery(t *testing.T) {
 	}
 
 	help := sweepWorkRun(t, ws, "/help all", "")
-	for _, cmd := range []string{"/status", "/inspect", "/approve", "/reject", "/roster", "/why", "/msg", "/handoff", "/rollback", "/pause", "/resume", "/cancel"} {
+	// v0.9.2 ("One Stop, one Continue"): the reference names /stop and
+	// continue; /pause, /resume and /cancel still run but are not listed.
+	for _, cmd := range []string{"/status", "/inspect", "/approve", "/reject", "/roster", "/why", "/msg", "/handoff", "/rollback", "/stop"} {
 		if !strings.Contains(help, cmd) || !ws.knownCommand(cmd) {
 			t.Errorf("missing help/completion: %s", cmd)
 		}
+	}
+	if !strings.Contains(help, "Continue work stopped here") {
+		t.Error("missing help: continue")
 	}
 }
 

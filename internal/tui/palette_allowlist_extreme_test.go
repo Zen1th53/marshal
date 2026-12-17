@@ -4,6 +4,7 @@ package tui
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -15,18 +16,33 @@ const paletteGoldenName = "palette"
 // with the review, so the registry's internal menus (claims, evidence,
 // budget, goal, team, policy…) cannot creep back.
 var shippedPaletteAllowList = []string{
+	// v0.9.4 ("One screen, few keys"): every view, overlay and inspector is
+	// in Ctrl+K; the core Home keys come first.
 	"view.board", "view.host", "view.memory", "view.providers", "view.plan", "view.architecture",
-	"home.chat", "task.retry", "home.web", "home.decide", "home.run", "home.inbox", "home.ready", "home.reqedit", "home.quit", "board.close", "task.diff", "architecture.browse",
+	"view.verify", "view.security", "view.classic", "view.from-classic", "view.worker", "view.split", "view.focus", "view.chat-native", "view.chat-tmux",
+	"home.chat", "home.web", "marshal.say", "workers.stop", "home.quit", "task.retry", "home.decide", "home.run", "home.inbox", "home.ready", "board.close", "task.diff", "architecture.browse",
 	"memory.decide", "memory.scroll", "providers.verify", "providers.route", "arch.open",
-	"marshal.pick", "marshal.chat", "marshal.say", "command.line", "palette", "help", "workers.stop", "interrupt",
-	"fkey.help", "fkey.review","fkey.status", "fkey.models", "fkey.mcp", "fkey.codex", "fkey.claude", "fkey.opencode", "fkey.update", "fkey.agy",
-	"run.resume", "run.close", "web.open", "app.doctor",
+	"marshal.pick", "marshal.chat", "command.line", "palette", "help", "interrupt",
+	"fkey.help", "fkey.review", "fkey.status", "fkey.models", "fkey.mcp", "fkey.codex", "fkey.claude", "fkey.opencode", "fkey.update", "fkey.agy",
+	// "Report a problem from inside Marshal" (/report).
+	"run.resume", "run.close", "web.open", "app.doctor", "report.problem",
 }
+
+// shippedPaletteRunRows are the families of rows a run adds to the live
+// palette since v0.9.4: one inspector and one model change per task, and one
+// row per worker pane.
+var shippedPaletteRunRows = []string{"task.details/", "task.model/", "worker.pane/"}
 
 func TestShippedPaletteAllowList(t *testing.T) {
 	check := func(name string, actions []PaletteAction) {
 		var got []string
 		for _, a := range actions {
+			if family, _, ok := strings.Cut(a.ID, "/"); ok {
+				if !slices.Contains(shippedPaletteRunRows, family+"/") {
+					t.Errorf("%s palette lists an unreviewed run row %q", name, a.ID)
+				}
+				continue
+			}
 			got = append(got, a.ID)
 		}
 		if !slices.Equal(got, shippedPaletteAllowList) {

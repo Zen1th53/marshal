@@ -184,11 +184,19 @@ func TestBoardHelpOverlay(t *testing.T) {
 // Every registry row has a unique id, a Why wherever it gates itself, and
 // is reachable by that id.
 func TestBoardActionIDsUnique(t *testing.T) {
-	if len(boardKeymap) != 44 {
-		t.Fatalf("boardKeymap has %d rows, want 44", len(boardKeymap))
+	if len(boardKeymap) != 54 {
+		t.Fatalf("boardKeymap has %d rows, want 54", len(boardKeymap))
 	}
 	seen := map[string]bool{}
 	for _, k := range boardKeymap {
+		// Help-only reference lines (v0.9.4, the rebuild lines under
+		// MANUAL) are text in the key list, not actions: they have no id.
+		if k.HelpOnly && k.ID == "" {
+			if k.Press != nil || k.Run != nil || k.Command != "" {
+				t.Errorf("help-only row %q acts", k.Keys)
+			}
+			continue
+		}
 		if k.ID == "" {
 			t.Errorf("%s %q has no ID", k.Group, k.Keys)
 			continue

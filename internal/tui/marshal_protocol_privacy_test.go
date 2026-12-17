@@ -335,8 +335,9 @@ func TestMarshalHiddenInstructionsSurviveLastProviderOverride(t *testing.T) {
 func TestMarshalHiddenDeliveryRejectsNullOpenCodeConfig(t *testing.T) {
 	t.Setenv("OPENCODE_CONFIG_CONTENT", "null")
 	args, env, dir, err := prepareMarshalLaunch("opencode", t.TempDir(), nil, "MARSHAL PROTOCOL", false, "")
-	if err == nil || len(args) != 0 || len(env) != 0 || dir != nil || !strings.Contains(err.Error(), "couldn't start") {
-		t.Fatal("null config did not refuse hidden delivery")
+	// v0.8.14: "The Marshal chat could not start: …" (marshalStartError).
+	if err == nil || len(args) != 0 || len(env) != 0 || dir != nil || !strings.Contains(err.Error(), "The Marshal chat could not start") {
+		t.Fatalf("null config did not refuse hidden delivery: %v", err)
 	}
 }
 

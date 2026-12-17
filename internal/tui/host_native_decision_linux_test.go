@@ -379,7 +379,9 @@ func TestHostProposalDecisionFromReplacementBoard(t *testing.T) {
 
 			// The retained broker admits a new request after the launching
 			// terminal has closed. The new Board has no local launch lease.
-			raw := json.RawMessage(`{"submission_id":"replacement-setting","proposal":{"action":"setting","key":"control","value":"strict"}}`)
+			// v0.9.2 ("Limits that only tighten"): control strict would apply
+			// at once; a rework-limit raise waits for the owner's Inbox.
+			raw := json.RawMessage(`{"submission_id":"replacement-setting","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 			if _, err := w.handleProposalMCP(t.Context(), lease, "submit", raw); err != nil {
 				t.Fatal(err)
 			}
@@ -425,7 +427,7 @@ func TestHostProposalDecisionFromReplacementBoard(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if (settings.Value.Control == "strict") != allow {
+			if (settings.Value.ReworkLimit == 3) != allow {
 				t.Fatalf("decision application: %+v", settings.Value)
 			}
 			outcome := "declined"
@@ -434,7 +436,7 @@ func TestHostProposalDecisionFromReplacementBoard(t *testing.T) {
 			}
 			tr.mu.Lock()
 			defer tr.mu.Unlock()
-			if len(tr.sent) != 1 || !strings.Contains(tr.sent[0], outcome+": /marshal settings control strict") {
+			if len(tr.sent) != 1 || !strings.Contains(tr.sent[0], outcome+": /marshal settings rework-limit 3") {
 				t.Fatalf("retained provider lost outcome: %+v", tr.sent)
 			}
 		})

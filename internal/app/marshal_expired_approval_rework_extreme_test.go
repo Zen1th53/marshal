@@ -193,7 +193,8 @@ func TestExpiredApprovalReworksRequeuesTaskWithoutPausingRun(t *testing.T) {
 	if _, err := s.Resume(ctx, "par"); err != nil {
 		t.Fatalf("resume fresh approval: %v", err)
 	}
-	final, err := s.Execute(ctx, "par", brief, nil)
+	// v0.9.1: the Auto run then stops at the owner's Deliver card.
+	final, err := executeToDelivery(t, s, ctx, "par", brief, nil)
 	if err != nil {
 		t.Fatalf("execute round 3: %v", err)
 	}
@@ -410,7 +411,8 @@ func TestExpiredApprovalReworksEngineProcess05RequestedExpiry(t *testing.T) {
 	if _, err = s.Resume(ctx, "ultra-expiry-run"); err != nil {
 		t.Fatal(err)
 	}
-	final, err := s.Execute(ctx, "ultra-expiry-run", brief, nil)
+	// v0.9.1: the Auto run stops at the owner's Deliver card.
+	final, err := executeUntilOwnerCard(ctx, s, "ultra-expiry-run", brief)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -138,6 +138,9 @@ func TestMarshalModelSwitchPersistsAndRestarts(t *testing.T) {
 			// Reattachment adopts the new provider without launching or relabelling it.
 			reattached := NewWorkspace(nil, "project", "test-session")
 			reattached.workDir = root
+			// Since v0.9.13 a Marshal chat is adopted only on a checked
+			// strong model, read from the project's runtime (as fresh below).
+			reattached.runtime = w.runtime
 			cleanupTmuxWorkspace(t, reattached)
 			fixtureTmuxNamespace(t, root)
 			readyLaunch(reattached)
@@ -281,6 +284,8 @@ func TestMarshalChatStartupUsesPersistedProvider(t *testing.T) {
 	setupFakeTmux(t)
 	marshalSwitchEnvironment(t)
 	_, w, _ := acceptanceWorkspace(t)
+	// Since v0.9.13 the chat starts only on a checked strong model.
+	stubRoleModels(t, w, "codex", "claude")
 	cleanupTmuxWorkspace(t, w)
 	root := w.providerRoot()
 	if err := saveChatView(root, "tmux"); err != nil {

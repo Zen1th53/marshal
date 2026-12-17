@@ -144,7 +144,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.State != "applied" || !strings.Contains(r.Reason, "added to a new run and a worker is building it now") || !strings.Contains(r.Reason, "a review first is optional") ||
+	if r.State != "applied" || !strings.Contains(r.Reason, "added to a new run and a worker is building it now") || !strings.Contains(r.Reason, "A review first is optional") ||
 		strings.Contains(r.Reason, "could not be checked") || strings.Contains(r.Reason, "RUN-") || strings.Contains(r.Reason, "exit_code") || strings.Contains(r.Reason, "then merge it") {
 		t.Fatalf("order receipt = %+v", r)
 	}
@@ -188,7 +188,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 // and offers review only as optional, never as the required next step.
 func TestManualChatBuildReplyNamesMergeNotReview(t *testing.T) {
 	got := manualBuildStartedReply("order-1")
-	if !strings.Contains(got, `"stage":"merge","task_id":"order-1"`) || !strings.Contains(got, "a review first is optional") ||
+	if !strings.Contains(got, `"stage":"merge","task_id":"order-1"`) || !strings.Contains(got, "A review first is optional") ||
 		strings.Contains(got, "review it (") || strings.Contains(got, `"stage":"review"`) {
 		t.Fatalf("build reply = %q", got)
 	}
@@ -384,8 +384,10 @@ func TestManualChatArchitectureIsAcceptedInBrowser(t *testing.T) {
 	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
 	w.homeBoard = true
 	w.mu.Unlock()
-	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
-		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
+	// v0.9.4: decide is the Ctrl+K action home.decide (a bare o on Home is stray).
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatalf("decide did not focus the architecture card: %q", orderLastOutput(w))
 	}
 	link := w.architectureGateLink(gate)
 	if link == "" {
@@ -510,8 +512,10 @@ func TestManualArchitectureCardExplainsGoalRetiredByMerge(t *testing.T) {
 	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
 	w.homeBoard = true
 	w.mu.Unlock()
-	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'o'}) || w.boardUI.decisionFocus != focusDecision {
-		t.Fatalf("o did not focus the architecture card: %q", orderLastOutput(w))
+	// v0.9.4: decide is the Ctrl+K action home.decide (a bare o on Home is stray).
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatalf("decide did not focus the architecture card: %q", orderLastOutput(w))
 	}
 	status, result := submitBrowserArchitectureAccept(t, requireArchitectureReviewURL(t, w))
 	if reason := string(result["error"]); status != http.StatusConflict || !strings.Contains(reason, "goal is no longer current") || !strings.Contains(reason, "fresh draft") {

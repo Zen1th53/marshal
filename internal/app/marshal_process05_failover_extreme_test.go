@@ -29,6 +29,7 @@ func TestExtremeProcess05ProviderFailoverKeepsApprovedCanonicalIdentity(t *testi
 	fixture, _ := marshalFixture(t, 1)
 	runtime := requiredProcess05TestRuntime(t, fixture)
 	ctx = requiredTestOwnerContext(t, runtime, ctx)
+	keepRuntimeStateOutOfDeliveryCheck(t, runtime.ProjectRoot())
 	projectRecord, err := runtime.Store().Project(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -124,6 +125,14 @@ func TestExtremeProcess05ProviderFailoverKeepsApprovedCanonicalIdentity(t *testi
 	s.GovernedCheck = fixtureCheckRunner
 	s.InstalledVersion = func(context.Context, string) string { return fixtureVersion }
 	strongFixtureProviders(t, runtime, s, "codex", "agy")
+	// strongFixtureProviders writes fresh fixture profiles; the approved plan
+	// sealed the agy fallback to its own probed profile, so put the approved
+	// candidates' profiles back (they are strong and current too).
+	for _, candidate := range request.HarnessCandidates {
+		if err := runtime.Store().SaveHarnessProfile(ctx, candidate.Profile); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s.GovernedDrivers = map[string]driver.Driver{}
 	for _, name := range []string{"codex", "agy"} {
 		s.GovernedDrivers[name] = driver.Governed{Provider: name, Run: runtime.marshalGovernedRun(s)}
@@ -192,7 +201,7 @@ func TestExtremeProcess05ProviderFailoverKeepsApprovedCanonicalIdentity(t *testi
 	if _, err = s.Resume(ctx, "p05-failover"); err != nil {
 		t.Fatal(err)
 	}
-	finished, err := s.Execute(ctx, "p05-failover", func(marshal.Task, BriefContext) string { return "fix the approved typo" }, nil)
+	finished, err := s.Execute(ctx, "p05-failover", func(marshal.Task, BriefContext) string { return "fix the approved typo" }, ownerAnswersDeliverCard(t, runtime, "p05-failover", nil))
 	afterReceipt, readErr := service.Engine().ApprovalManager().GetApproval(approvalID)
 	if readErr != nil || !reflect.DeepEqual(oldReceipt, afterReceipt) {
 		t.Fatal("original receipt rewritten", readErr)

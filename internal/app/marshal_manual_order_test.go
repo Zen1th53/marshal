@@ -392,7 +392,9 @@ func TestManualOwnerReturnRequirementsReachReviewer(t *testing.T) {
 	reviewer := &manualReworkReviewer{MarshalModel: s.Model}
 	s.Model = reviewer
 	stage("review")
-	if !strings.Contains(reviewer.prompt, requirement) || !strings.Contains(reviewer.prompt, "Check each owner rework requirement") {
+	// v0.9.14: owner rework requirements reach the reviewer as
+	// ConfirmedRequirements, the only requirements a review may return for.
+	if !strings.Contains(reviewer.prompt, requirement) || !strings.Contains(reviewer.prompt, "Check the applicable ConfirmedRequirements") {
 		t.Fatal("reviewer did not receive the owner's rework requirement")
 	}
 }

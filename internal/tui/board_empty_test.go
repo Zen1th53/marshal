@@ -90,7 +90,18 @@ func TestPTYFreshProjectOpensOnTheBoard(t *testing.T) {
 	s.mustSee("From you  ")
 	s.mustSee("Marshal")
 	s.mustSee("^K more")
-	if screen := s.screenText(40, 140); !strings.Contains(screen, "⏎ chat") {
+	// Since v0.9.2 ("A first run without a quiz") a project whose provider
+	// is not checked yet first shows the one sign-in screen; Enter goes on
+	// to the Board.
+	if s.waitFor("continue to the Board", 3*time.Second) {
+		s.send("\r")
+	}
+	screen := s.screenText(40, 140)
+	for deadline := time.Now().Add(ptyWait(5 * time.Second)); !strings.Contains(screen, "⏎ chat") && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+		screen = s.screenText(40, 140)
+	}
+	if !strings.Contains(screen, "⏎ chat") {
 		t.Fatalf("missing chat key on the Board: %s", screen)
 	}
 	s.mustNotSee("Native sessions")

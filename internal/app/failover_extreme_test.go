@@ -697,14 +697,16 @@ func TestExtremeFailover_LongQuotaPausesAsWaitingOnQuota(t *testing.T) {
 		t.Fatalf("want waiting_on_quota, got %v", err)
 	}
 	after, _, _ := s.load(t.Context(), "run")
-	wantTime := formatLocalUntil(now.Add(103*time.Hour), now)
-	if after.Tasks[0].State != marshal.Escalated || !strings.Contains(after.Tasks[0].EscalationReason, "waiting_on_quota") || after.Pause == nil || after.Pause.Reason != "All AI providers are at their usage limit until "+wantTime+"." {
+	// Since v0.9.2 every provider-limit stop is the one safety pause: the
+	// plain reason is the provider-limit sentence and the reset time is
+	// Pause.Until, not a separate "quota" pause kind.
+	if after.Tasks[0].State != marshal.Escalated || !strings.Contains(after.Tasks[0].EscalationReason, "waiting_on_quota") || after.Pause == nil || after.Pause.Reason != marshal.SafetyPauseReason(marshal.CodeSafetyProviderLimit) {
 		t.Fatalf("task not paused as waiting_on_quota: %+v pause=%+v", after.Tasks[0], after.Pause)
 	}
 	if after.Pause.Detail != after.Tasks[0].EscalationReason {
 		t.Fatalf("machine detail changed: %+v", after.Pause)
 	}
-	if after.Pause.Kind != "quota" || !after.Pause.Until.Equal(now.Add(103*time.Hour)) {
+	if after.Pause.Kind != marshal.SafetyDecisionKind || after.Pause.Code != marshal.CodeSafetyProviderLimit || !after.Pause.Until.Equal(now.Add(103*time.Hour)) {
 		t.Fatalf("quota pause lost its kind or reset time: %+v", after.Pause)
 	}
 }
