@@ -548,7 +548,7 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	// task, or the build is refused with the reason and the choices and the
 	// run is left as it is.
 	if ownerChoseWorker(*t) {
-		if err := s.ownerWorkerRefusal(ctx, *t, taskModel, policy, now); err != nil {
+		if err := s.ownerWorkerRefusal(ctx, *t, taskModel, models[t.Worker].modelErr, policy, now); err != nil {
 			if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && (s.markKnownEmptyFor(t.Worker, taskModel, now) || s.providerCoolingFor(t.Worker, taskModel, now)) {
 				err = errors.Join(errSafetyProviderLimit, err)
 			}

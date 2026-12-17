@@ -21,6 +21,7 @@
 - `/marshal resume` and `/marshal pause` followed by extra words show their usage instead of running.
 - An old limit reading of 0% no longer keeps a provider from planning: like the picker, only a current reading blocks it.
 - If you removed the folder where a stopped Manual build kept its unfinished work, building the task again starts afresh from the run's current work instead of stopping.
+- When the provider you gave a task cannot start because none of its models can be used, the refusal says so instead of claiming it has no limit left.
 
 ## 1.0.4
 
