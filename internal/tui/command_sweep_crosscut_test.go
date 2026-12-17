@@ -252,12 +252,19 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	useCodexByDefault(t, project)
 	t.Setenv("HTTPS_PROXY", "http://[invalid")
 	s := startFrozenTUIInProject(t, 50, 140, bin, project, "tui")
-	for _, c := range []struct{ line, want string }{{"/help all", "MARSHAL Terminal Workspace Commands:"}, {"/memory peers", "SHARED CHANNEL"}, {"/marshal status", "No Marshal"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
+	// Since v0.9.4 /help all opens at the top of the action palette's list,
+	// with the command reference below it.
+	for _, c := range []struct{ line, want string }{{"/help all", "Ctrl+K (or Space) opens the action palette."}, {"/memory peers", "SHARED CHANNEL"}, {"/marshal status", "No Marshal"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
 		s.sendLine(c.line)
 		s.mustSee(c.want)
 		if c.line == "/help all" {
-			s.send("\x1b[4~") // End reaches the retained keyboard reference.
-			s.mustSee("Function Keys & Shortcuts")
+			s.send("\x1b[4~") // End reaches the bottom: the /marshal reference.
+			s.mustSee("/marshal settings [key value]")
+			// PgUp scrolls back up to the command reference.
+			for i := 0; i < 150 && !strings.Contains(s.output(), "MARSHAL Terminal Workspace Commands:"); i++ {
+				s.send("\x1b[5~")
+			}
+			s.mustSee("MARSHAL Terminal Workspace Commands:")
 		}
 	}
 	// Popup keys preserve the draft; Enter accepts, then submits.
@@ -279,10 +286,24 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(project, "review-change.txt"), []byte("uncommitted"), 0600); err != nil {
 		t.Fatal(err)
 	}
+	// F3 left in v0.9.2 ("The diff is one key, d"); on the classic screen
+	// the diff opens from the command line, and Esc closes it.
+	beforeDiff := len(s.output())
+	s.send("/diff")
+	s.send("\x1b")
+	s.send("\r")
+	diffDeadline := time.Now().Add(ptyWait(8 * time.Second))
+	for time.Now().Before(diffDeadline) && !(len(s.output()) > beforeDiff && strings.Contains(s.screenText(50, 140), "Git Diff")) {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if !strings.Contains(s.screenText(50, 140), "Git Diff") {
+		t.Fatalf("/diff produced no Git Diff screen:\n%s", s.screenText(50, 140))
+	}
+	s.send("\x1b")
 	// A malformed proxy URL refuses HTTP before any network connection.
 	for _, key := range []struct{ raw, want string }{
 		{"\x1bOP", "Talk to the Marshal: /marshal chat"}, {"\x1bOQ", "Install Codex"},
-		{"\x1bOR", "Git Diff"}, {"\x1bOS", "Run:"},
+		{"\x1bOS", "Run:"},
 		{"\x1b[15~", "Discover models failed"}, {"\x1b[17~", mcpNoFailure}, // F6 shows MCP only on failure
 		{"\x1b[18~", "Install Codex"}, {"\x1b[19~", "Install Claude"},
 		{"\x1b[20~", "OpenCode exited"}, {"\x1b[21~", "This is a dev build"},
@@ -317,9 +338,6 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 		}
 		if len(s.output()) <= before || !strings.Contains(s.screenText(50, 140), key.want) {
 			t.Fatalf("key %q produced no new %q output", key.raw, key.want)
-		}
-		if key.raw == "\x1bOR" {
-			s.send("\x1b")
 		}
 	}
 	s.send("my draft")

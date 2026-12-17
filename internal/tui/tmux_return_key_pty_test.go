@@ -61,7 +61,8 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 		return (strings.Contains(out, "MARSHAL") || strings.Contains(out, "Marshal")) &&
 			// v0.9.3 ("A calmer Home"): Home has no Web row any more.
 			strings.Contains(out, "From you  ") && strings.Contains(out, "Now  ") &&
-			!strings.Contains(out, "Who plans?")
+			// The launch screen (v0.9.2: no "Who plans?" any more).
+			!strings.Contains(out, "No provider can plan yet.")
 	}
 	waitForBoard := func(t *testing.T, stage string) {
 		t.Helper()
@@ -153,19 +154,19 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 
 func waitForF11Condition(t *testing.T, want string, observe func(context.Context) (bool, string)) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), ptyWait(3*time.Second))
-	defer cancel()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
+	deadline := time.Now().Add(ptyWait(3 * time.Second))
 	for {
+		// Each look has its own bound: a tmux query cut off by the wait's
+		// deadline failed with "signal: killed" and hid the state.
+		ctx, cancel := context.WithTimeout(context.Background(), ptyWait(2*time.Second))
 		ready, state := observe(ctx)
+		cancel()
 		if ready {
 			return
 		}
-		select {
-		case <-ticker.C:
-		case <-ctx.Done():
+		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s\n%s", want, state)
 		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
