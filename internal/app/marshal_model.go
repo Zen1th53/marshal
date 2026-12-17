@@ -17,7 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -29,6 +31,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -183,6 +186,13 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		service := m.service
 		if service == nil && m.runtime != nil {
 			service = m.runtime.Marshal()
+		}
+		if m.Provider == "codex" && modelID != "" && (service == nil || m.Binary != "") {
+			provider, _ := providers.Get("codex")
+			runner := reviewCatalogRunner{worker.New(nativeModelListTimeout, 2*time.Second, 8<<20), m.Dir}
+			if catalog, err := provider.Models(ctx, binary, runner); err == nil {
+				modelID = service.accountModel(m.Provider, modelID, catalog)
+			}
 		}
 		if schema != marshalPermissionSchema && service != nil {
 			role := "architecture"
@@ -1394,4 +1404,15 @@ func agyRolePrompt(prompt, schema string, shortenedArchitecture, pages bool) str
 		role = "Use read-only tools to inspect the assigned repository and the attached hand-in pages. Do not invoke MCP mutation tools."
 	}
 	return marshalRoleTurnAgyPreamble + role + " Do not run project-startup routines or write files. Return exactly one JSON object directly in your final response, matching this schema: " + schema + "\n\n" + prompt
+}
+
+// Resolve relative account configuration in the same directory as the turn.
+type reviewCatalogRunner struct {
+	*worker.Manager
+	dir string
+}
+
+func (r reviewCatalogRunner) Run(ctx context.Context, cmd adapter.Command) (adapter.ProcessResult, error) {
+	cmd.Dir = r.dir
+	return r.Manager.Run(ctx, cmd)
 }

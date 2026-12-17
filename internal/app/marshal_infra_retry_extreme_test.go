@@ -344,22 +344,20 @@ func TestInfraRetriesExtendExecutionRoundAllowance(t *testing.T) {
 				t.Fatal(err)
 			}
 			run.Settings.InfraRetryLimit = &limit
-			failures := marshalMaxRounds(run) + 2
+			cap := freshRetryLimit(s.projectSettingsSnapshot(t.Context(), run.Settings))
 			if err := s.save(t.Context(), "par", run, rev); err != nil {
 				t.Fatal(err)
 			}
 			d, launches := failingLaneDriver(t, func(_ string, n int) error {
-				if n <= failures {
-					return errors.New("stream: unexpected end of JSON input (malformed tool output)")
-				}
-				return nil
+				return errors.New("provider unavailable: network connection reset")
 			})
 			s.Drivers["worker"] = d
 			run, err = s.Execute(t.Context(), "par", marshalBrief, nil)
-			if err != nil {
-				t.Fatal(err)
+			want := "provider failure, retry with /marshal build " + run.Tasks[0].PlanTaskID
+			if err == nil || !strings.Contains(err.Error(), want) || run.Pause == nil || run.Pause.Code != marshal.CodeRetriesUsed || !strings.Contains(run.Pause.DisplayReason(), want) {
+				t.Fatalf("expected provider retry guidance, got %+v, %v", run.Pause, err)
 			}
-			if run.Pause != nil || run.Tasks[0].State != marshal.Merged || launches(run.Tasks[0].PlanTaskID) != failures+1 {
+			if run.Tasks[0].State != marshal.Returned || run.Tasks[0].AutomaticFreshRetries != cap || launches(run.Tasks[0].PlanTaskID) != cap+1 {
 				t.Fatalf("state %s pause %+v launches %d", run.Tasks[0].State, run.Pause, launches(run.Tasks[0].PlanTaskID))
 			}
 		})

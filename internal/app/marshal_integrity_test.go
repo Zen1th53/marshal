@@ -101,6 +101,10 @@ func TestMarshalReviewRefusesUnmappedCriterion(t *testing.T) {
 	if v, err := s.Review(t.Context(), "run", "a", knownCharge()); err != nil || v != marshal.VerdictReturn {
 		t.Fatalf("unmapped criterion: %s %v", v, err)
 	}
+	returns, err := readMarshalReviewReturns(t.Context(), s.Store, "run")
+	if err != nil || returns["a"] == nil || !strings.Contains(returns["a"].Reason, "criteria without passing evidence: contents checked") {
+		t.Fatalf("missing criterion in return: %+v, %v", returns["a"], err)
+	}
 }
 
 func TestMarshalDraftRefusesUnknownCheckCriterion(t *testing.T) {
@@ -353,9 +357,16 @@ func TestMarshalGateReasonReachesRework(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if run.Tasks[0].State != marshal.Returned {
+		t.Fatalf("task state %s", run.Tasks[0].State)
+	}
 	bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
-	if err != nil || len(bc.Returned) == 0 {
+	if err != nil || !strings.Contains(strings.Join(bc.Returned, " "), "completion gate") {
 		t.Fatalf("missing gate reason: %+v %v", bc, err)
+	}
+	returns, err := readMarshalReviewReturns(t.Context(), s.Store, "run")
+	if err != nil || returns["a"] == nil || !strings.Contains(returns["a"].Summary, "completion gate") {
+		t.Fatalf("missing Board and Web notice: %+v %v", returns, err)
 	}
 }
 
