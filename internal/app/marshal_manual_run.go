@@ -822,7 +822,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			details += "; " + note
 		}
 		if failed := after.Tasks[i].CheckFailedLine(); failed != "" {
-			// A failed check is never offered for merge.
+			// A failed check is never offered for merge. A hand-in without
+			// changes also says why the worker stopped, as a refused build
+			// does: the check failing is only the consequence.
+			if noChanges {
+				if reason := workerScopeBlocker(h); reason != "" {
+					failed += redaction.Private(reason) + "."
+				}
+			}
 			return "Build finished: " + failed, nil
 		}
 		if line := after.Tasks[i].CheckNotRunLine(); line != "" {
