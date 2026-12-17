@@ -686,9 +686,12 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 		out := s.output()
 		screen := s.screenText(40, 160)
 		// A run that cannot be verified is not delivered: close either refuses
-		// ("not verified") or, for a run nothing drives any more, ends it
-		// without delivering and keeps its work on the integration branch.
+		// ("not verified"; since 0.9.1 an Auto run's close answers that
+		// delivery needs the owner's Deliver card) or, for a run nothing
+		// drives any more, ends it without delivering and keeps its work on
+		// the integration branch.
 		if strings.Contains(out, "not verified") || strings.Contains(screen, "not verified") ||
+			strings.Contains(screen, "Auto delivery requires the owner's Deliver card") ||
 			strings.Contains(screen, "Run closed without delivering") {
 			found = true
 			break
@@ -708,6 +711,8 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 		t.Fatalf("expected \"not verified\" on the terminal after %s.\n--- output tail ---\n%s\n--- screen ---\n%s",
 			ptyWait(45*time.Second), tail(s.output(), 3000), s.screenText(40, 160))
 	}
+	// The refusal may show as an answer box; Esc closes it.
+	s.send("\x1b")
 	// The failed close must leave the durable run and its task in place.
 	if state, err := readProcess05PTYState(s.cmd.Dir); err != nil {
 		t.Fatalf("failed close lost the durable task: %+v %v", state, err)
