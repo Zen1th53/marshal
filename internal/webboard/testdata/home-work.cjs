@@ -80,7 +80,7 @@ function page(hash = '#home', arg = {}) {
     querySelectorAll: () => [], createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
     createTextNode(text) { const node = new Element('#text'); node.textContent = text; return node; }
   });
-  const session = new Map(fetch ? [['marshal-board-session', 'test-session']] : []);
+  const session = arg.session || new Map(fetch ? [['marshal-board-session', 'test-session']] : []);
   const sessionStorage = {
     getItem: key => session.get(key) ?? null,
     setItem: (key, value) => session.set(key, value),
@@ -727,7 +727,8 @@ test('An empty Architecture page offers a project draft without a goal', async (
 
 test('Settings acknowledges visible crash drops once across visits and stale frames', async () => {
   let visible;
-  const p = page('#home', { IntersectionObserver: class {
+  const readMemory = async () => ({ ok: true, d: { results: [] } });
+  const p = page('#home', { readMemory, IntersectionObserver: class {
     constructor(callback) { visible = () => callback([{ isIntersecting: true }], this); }
     observe() {}
     disconnect() {}
@@ -737,9 +738,14 @@ test('Settings acknowledges visible crash drops once across visits and stale fra
   f.ready.defaults = [];
   f.settings = { rows: [row] };
   const sent = [];
+  const serverDrops = new Set([row.notDelivered]);
   function visit(hash) {
     p.location.hash = hash;
-    p.routeSettings(f, async body => { sent.push(body.action + ' ' + body.value); return { ok: true }; });
+    p.routeSettings(f, async body => {
+      sent.push(body.action + ' ' + body.value);
+      if (body.action === 'ack-crash-drops') serverDrops.delete(body.value);
+      return { ok: true };
+    });
     return p.get('settings-controls').textContent;
   }
   assert.doesNotMatch(visit('#home'), /not delivered/);
@@ -751,11 +757,12 @@ test('Settings acknowledges visible crash drops once across visits and stale fra
   assert.match(visit('#settings'), /not delivered .*MR-AAAAAAAA/);
   visible();
   await settle();
-  row.notDelivered = '';
+  row.notDelivered = [...serverDrops].join(' ');
   assert.match(visit('#settings'), /MR-AAAAAAAA/, 'keep the notice readable during this visit');
   visit('#home');
   row.notDelivered = 'MR-AAAAAAAA';
   assert.doesNotMatch(visit('#settings'), /not delivered/);
+  serverDrops.add('MR-BBBBBBBB');
   row.notDelivered += ' MR-BBBBBBBB';
   const next = visit('#settings');
   assert.doesNotMatch(next, /MR-AAAAAAAA/);
@@ -765,24 +772,30 @@ test('Settings acknowledges visible crash drops once across visits and stale fra
   visit('#home');
   assert.doesNotMatch(visit('#settings'), /not delivered/);
   assert.deepEqual(sent, ['ack-crash-drops MR-AAAAAAAA', 'ack-crash-drops MR-BBBBBBBB']);
+  row.notDelivered = [...serverDrops].join(' ');
+  const fresh = page('#settings', { readMemory });
+  fresh.routeSettings(f, async body => { sent.push(body.value); return { ok: true }; });
+  assert.doesNotMatch(fresh.get('settings-controls').textContent, /not delivered/);
+  assert.equal(sent.length, 2);
 });
 
 test('Settings retries interrupted acknowledgements without repeating the notice after reload', async () => {
-  const storage = new Map();
+  const session = new Map();
+  const readMemory = async () => ({ ok: true, d: { results: [] } });
   const f = firstRunFrame();
   f.ready.defaults = [];
   f.settings = { rows: [{ key: 'crash-reports', value: 'always', notDelivered: 'MR-AAAAAAAA' }] };
-  const first = page('#settings', { storage });
+  const first = page('#settings', { session, readMemory });
   first.routeSettings(f, async () => ({ ok: false }));
   assert.match(first.get('settings-controls').textContent, /not delivered .*MR-AAAAAAAA/);
   await settle();
-  const next = page('#settings', { storage });
+  const next = page('#settings', { session, readMemory });
   const sent = [];
   next.routeSettings(f, async body => { sent.push(body.value); return { ok: true }; });
   assert.doesNotMatch(next.get('settings-controls').textContent, /not delivered/);
   await settle();
   assert.deepEqual(sent, ['MR-AAAAAAAA']);
-  assert.equal(storage.get('marshal-crash-drops'), '');
+  assert.equal(session.get('marshal-crash-drops'), '');
 });
 
 test('Settings group the keys, name them in words, stage a choice and apply it from one bar', () => {
