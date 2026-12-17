@@ -268,8 +268,14 @@ printf '%s\n' '{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":35,"wind
 				t.Fatalf("Codex collector job got %+v", quota)
 			}
 		case "agy":
-			if job.Every < 2*time.Minute {
-				t.Fatalf("agy collector cadence %s exceeds the CLI cache", job.Every)
+			// The job looks every minute; the agy CLI itself runs only when
+			// usage says a read is due (AgyQuotaEvery, or AgyAfterUseEvery
+			// after an agy worker finished; agy_backoff_test.go).
+			if job.Every != agyQuotaCheckEvery || job.WorkerMinInterval != usage.AgyAfterUseEvery {
+				t.Fatalf("agy collector looks every %s, after a worker %s; want %s and %s", job.Every, job.WorkerMinInterval, agyQuotaCheckEvery, usage.AgyAfterUseEvery)
+			}
+			if usage.AgyQuotaEvery < 2*time.Minute || usage.AgyAfterUseEvery < 2*time.Minute {
+				t.Fatalf("agy CLI reads every %s, after use %s: more often than the CLI cache", usage.AgyQuotaEvery, usage.AgyAfterUseEvery)
 			}
 		case "opencode":
 			if quota := job.Read(t.Context(), time.Time{}); quota.Known || quota.Reason != usage.NotExposed {

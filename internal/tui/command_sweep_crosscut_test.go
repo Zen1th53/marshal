@@ -217,6 +217,12 @@ func TestCommandSweepCrosscutHandlers(t *testing.T) {
 		}
 		for _, sub := range []string{"help", "status", "chat", "approve", "use-plan", "close", "stop"} {
 			_, err := w.cmd.Handle(context.Background(), "/marshal "+sub+" extra")
+			if sub == "stop" {
+				// One word after stop names a task and is the Board's Stop
+				// (Unreleased: "/marshal stop order-5 works again"); two get
+				// the usage line.
+				_, err = w.cmd.Handle(context.Background(), "/marshal stop extra more")
+			}
 			if err == nil {
 				t.Errorf("extra argument accepted for %s", sub)
 			}

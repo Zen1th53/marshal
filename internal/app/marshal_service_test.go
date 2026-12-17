@@ -516,8 +516,11 @@ func TestReassignDistinctErrorReasons(t *testing.T) {
 	}
 	sameWorker := run.Tasks[0].Worker
 	if isExtremeBuild {
-		if err := s.ReassignByOperator(ctx, "run-err", "a", sameWorker, "retry current worker"); err == nil || !strings.Contains(err.Error(), marshal.SafetyPauseReason(marshal.CodeEscalated)) {
-			t.Fatalf("active safety pause: %v", err)
+		// The owner's move passes the escalation's retry_task stop (Unreleased:
+		// "move a task stopped at its rework limit to another worker"), so
+		// the same-harness rule is what refuses it.
+		if err := s.ReassignByOperator(ctx, "run-err", "a", sameWorker, "retry current worker"); err == nil || !strings.Contains(err.Error(), "cannot reassign to the same harness") {
+			t.Fatalf("owner reassign to the same worker under the escalation stop: %v", err)
 		}
 		s = governedEscalatedFixture(t)
 		run, err = s.Snapshot(ctx, "run")
