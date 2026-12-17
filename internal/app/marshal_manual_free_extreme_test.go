@@ -162,7 +162,9 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 		t.Fatalf("the owner's own file changed state: %q", out)
 	}
 	// Close is optional: asked for anyway, it only says the run is delivered.
-	if reply, err := stage(first.RunID, "close", ""); err != nil || !strings.Contains(reply, "already delivered") {
+	// Since v0.8.6 a delivery without a final check reads "Delivered.", which
+	// may go on to name the branch the work is on.
+	if reply, err := stage(first.RunID, "close", ""); err != nil || !manualDelivered(reply) && !strings.Contains(reply, "already delivered") {
 		t.Fatalf("close after delivery = %q, %v", reply, err)
 	}
 	// The next order after every run delivered starts again with no gate.
@@ -297,6 +299,7 @@ func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
 		built <- err
 	}()
 	waitForOrderWorker(t, holding, built)
+	waitManualBuildSetup(t, service, first.RunID)
 	// Asking again for order-1 while its worker runs answers promptly and
 	// names the stop key.
 	for _, name := range []string{"build", "merge"} {

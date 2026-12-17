@@ -225,12 +225,38 @@ func acceptedReviewNotes(review marshal.Review) []string {
 	}
 	var visible []string
 	for _, note := range notes {
-		note = boundedRedacted(strings.Join(strings.Fields(note), " "), 1200)
+		note = reviewNoteText(note)
 		if note != "" && !slices.Contains(visible, note) {
 			visible = append(visible, note)
 		}
 	}
 	return visible
+}
+
+func reviewNoteText(note string) string {
+	return boundedRedacted(strings.Join(strings.Fields(note), " "), 1200)
+}
+
+// acceptedReviewNotesBesideDrift is acceptedReviewNotes without the
+// reviewers' architecture mismatches, which scopeReview also keeps as notes.
+// A Manual review's mismatches are recorded as Manual drift on the Web Board
+// and never added to the chat reply.
+func acceptedReviewNotesBesideDrift(review marshal.Review) []string {
+	mismatches := slices.Clone(review.ArchitectureMismatches)
+	if review.Independent != nil {
+		mismatches = append(mismatches, review.Independent.ArchitectureMismatches...)
+	}
+	drift := map[string]bool{}
+	for _, m := range mismatches {
+		drift[reviewNoteText(m)] = true
+	}
+	var notes []string
+	for _, note := range acceptedReviewNotes(review) {
+		if !drift[note] {
+			notes = append(notes, note)
+		}
+	}
+	return notes
 }
 
 // AcceptedReviewNotes projects the decision's notes for the shared Board feed.

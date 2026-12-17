@@ -220,7 +220,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	} else {
 		rev, providerAdmission, err = s.admitProviderDispatch(ctx, runID, &run, rev, i, brief)
 	}
-	if errors.Is(err, errSafetyProviderLimit) {
+	// The owner's rebuild of a hand-in is refused with the reason and leaves
+	// the run as it is, as for a missing Git identity: the earlier hand-in
+	// stays mergeable and nothing would lift a limit pause on it.
+	if errors.Is(err, errSafetyProviderLimit) && !ownerRebuild {
 		current, revision, loadErr := s.load(ctx, runID)
 		if loadErr != nil {
 			return MarshalDispatch{}, errors.Join(err, loadErr)

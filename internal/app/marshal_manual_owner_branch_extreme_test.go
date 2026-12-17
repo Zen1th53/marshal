@@ -182,8 +182,9 @@ func TestManualBuildOfAMergedTaskSaysWhatIsLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	done, err := manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID)
-	if err != nil || !strings.Contains(done, "is delivered. The work is on your branch") ||
-		!strings.Contains(done, "no passing final check") {
+	// A delivery without a final check reads "Delivered." (v0.8.6) and, when
+	// the task's own check passed again at the merge, says so (v0.8.13).
+	if err != nil || !manualDelivered(done) || !strings.Contains(done, manualTaskCheckPassedAtMerge) {
 		t.Fatalf("merge once the file is gone = %q, %v", done, err)
 	}
 }
