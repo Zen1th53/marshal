@@ -154,7 +154,9 @@ func TestMarshalModelSwitchPersistsAndRestarts(t *testing.T) {
 			if a == nil || a.provider != "claude" {
 				t.Fatal("reattach lost provider")
 			}
-			if data, _ := os.ReadFile(logFile); a.paneID != chat.paneID || strings.Contains(string(data), "new-window") {
+			// A launch is a new-window command; the key hooks name
+			// "after-new-window" too, so only a line's own command counts.
+			if data, _ := os.ReadFile(logFile); a.paneID != chat.paneID || strings.Contains("\n"+string(data), "\nnew-window ") {
 				t.Fatalf("reattach launched instead of adopting pane %s (got %s):\n%s", chat.paneID, a.paneID, data)
 			}
 			// A new workspace with no surviving chat uses the persisted choice.
