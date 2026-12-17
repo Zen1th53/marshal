@@ -73,7 +73,7 @@ func TestFailedAttemptRetryPreservesCommitAndLaunchesFromBase(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, _, _ := s.load(t.Context(), "par")
-	ref := returnedTaskRef("par", run.Tasks[0])
+	ref := priorResultRef("par", "a", failed)
 	base := run.Tasks[0].BaseCommit
 	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
 		head, err := gitMarshal(ctx, req.Worktree, "rev-parse", "HEAD")
@@ -89,8 +89,8 @@ func TestFailedAttemptRetryPreservesCommitAndLaunchesFromBase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CollectHandIn(t.Context(), "par", d); err != nil {
-		t.Fatal(err)
+	if h, err := s.CollectHandIn(t.Context(), "par", d); err != nil || h.ResultCommit == "" {
+		t.Fatalf("retry failed to hand in: %+v %v", h, err)
 	}
 	if got := marshalGit(t, s.Repository, "rev-parse", ref); got != failed {
 		t.Fatalf("failed attempt lost: %s want %s", got, failed)
@@ -100,7 +100,7 @@ func TestFailedAttemptRetryPreservesCommitAndLaunchesFromBase(t *testing.T) {
 func TestFailedAttemptRetryPreservesDirtyAndMovedWorktrees(t *testing.T) {
 	for _, change := range []string{"dirty", "moved"} {
 		t.Run(change, func(t *testing.T) {
-			s, _ := failedAttemptFixture(t)
+			s, failed := failedAttemptFixture(t)
 			run, _, _ := s.load(t.Context(), "par")
 			dir := filepath.Join(s.Worktrees, taskArtifactID("par", run.Tasks[0]))
 			if change == "dirty" {
@@ -114,11 +114,24 @@ func TestFailedAttemptRetryPreservesDirtyAndMovedWorktrees(t *testing.T) {
 			if err := s.RetryTask(t.Context(), "par", "a", true); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.Dispatch(t.Context(), "par", "a", "retry"); err == nil {
-				t.Fatal("changed attempt was silently reset")
+			s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
+				if req.Worktree == dir {
+					return nil, errors.New("retry reused interrupted checkout")
+				}
+				return nil, os.WriteFile(filepath.Join(req.Worktree, "a.txt"), []byte("retry work\n"), 0600)
+			}}
+			d, err := s.Dispatch(t.Context(), "par", "a", "retry")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if h, err := s.CollectHandIn(t.Context(), "par", d); err != nil || h.ResultCommit == "" {
+				t.Fatalf("retry failed to hand in: %+v %v", h, err)
+			}
+			if got := marshalGit(t, s.Repository, "rev-parse", priorResultRef("par", "a", failed)); got != failed {
+				t.Fatalf("failed commit lost: %s", got)
 			}
 			if got := marshalGit(t, dir, "rev-parse", "HEAD"); got != before {
-				t.Fatal("refused retry moved branch")
+				t.Fatal("retry moved original branch")
 			}
 			if change == "dirty" {
 				if data, err := os.ReadFile(filepath.Join(dir, "precious")); err != nil || string(data) != "keep" {

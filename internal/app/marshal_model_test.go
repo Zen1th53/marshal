@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/verification"
@@ -100,10 +102,37 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 			ctx := requiredMarshalTestContext(t, cli)
 			t.Setenv("TEST_REVIEW_ROOT", cli.Dir)
 			review, err := cli.Review(ctx, marshal.Task{PlanTaskID: "a"}, marshal.HandIn{}, marshal.ControlStrict)
+			if tc.chosen == "" && cli.runtime != nil {
+				// A service still requires a strong model for automatic selection.
+				var refusal *roleModelError
+				if !errors.As(err, &refusal) {
+					t.Fatalf("empty catalog with no owner choice: %v", err)
+				}
+				return
+			}
 			if err != nil || review.Verdict != marshal.VerdictAccept {
 				t.Fatalf("review = %+v, %v", review, err)
 			}
 		})
+	}
+}
+
+func TestStaleRoleModelNotice(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	var notices []string
+	s := &MarshalService{
+		WorkerModels: func(context.Context, string) (providers.Catalog, error) {
+			return providers.Catalog{Default: "account-model", Models: []providers.Model{{ID: "other"}, {ID: "account-model"}}}, nil
+		},
+		RecordActivity: func(line string) { notices = append(notices, line) },
+	}
+	id, err := s.selectRoleModel(t.Context(), marshal.DefaultSettings(), "primary reviewer", "codex", "obsolete-model", "", []string{"account-model"})
+	if err != nil || id != "account-model" || len(notices) != 1 || !strings.Contains(notices[0], "obsolete-model") || !strings.Contains(notices[0], id) || strings.Contains(notices[0], "\n") {
+		t.Fatalf("model %q, notices %q, error %v", id, notices, err)
 	}
 }
 
@@ -747,5 +776,37 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 	}
 	if !output.OK {
 		t.Fatal("missing provider result")
+	}
+}
+
+func TestOwnerBuilderAllowsWeakModelWithWarning(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	var notices []string
+	s := &MarshalService{
+		WorkerModels: func(context.Context, string) (providers.Catalog, error) {
+			return providers.Catalog{Default: "mini", Models: []providers.Model{{ID: "mini"}}}, nil
+		},
+		RecordActivity: func(line string) { notices = append(notices, line) },
+	}
+	settings := marshal.DefaultSettings()
+	if err := settings.SetWorkerDefaultModel("codex", "old-model"); err != nil {
+		t.Fatal(err)
+	}
+	task := marshal.Task{Worker: "codex", OwnerWorker: "codex"}
+	choice := s.defaultWorkerChoice(t.Context(), settings, "codex")
+	if choice == nil || choice.ModelArg != "mini" || len(notices) != 1 || !strings.Contains(notices[0], "old-model") || !strings.Contains(notices[0], "mini") {
+		t.Fatalf("choice %+v notices %q", choice, notices)
+	}
+	id, err := s.workerRoleModel(t.Context(), marshal.Run{}, task, settings, providerDispatch{choice: choice})
+	if err != nil || id != "mini" {
+		t.Fatalf("model %q, error %v", id, err)
+	}
+	s.warnRoleModel("builder", "codex", id)
+	if len(notices) != 2 || !strings.Contains(notices[1], "Warning") {
+		t.Fatalf("warnings %q", notices)
 	}
 }

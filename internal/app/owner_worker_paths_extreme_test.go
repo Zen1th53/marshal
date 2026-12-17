@@ -554,6 +554,7 @@ func TestOwnerWorkerKeptThroughLimitRetryAndRework(t *testing.T) {
 // being replaced.
 func TestReassignmentFromBeforeUpgradeIsNotReplaced(t *testing.T) {
 	ctx, r, service, result, launches := ownerWorkerProject(t)
+	service.ProbeWorker = func(context.Context, string) error { return nil }
 	ownerAgyReaders(service, ownerAgyQuota(36))
 	ownerReassign(t, ctx, r, service, result.RunID, result.TaskID, "agy")
 	// The run as the older build stored it: no choice on the task.
@@ -584,12 +585,17 @@ func TestReassignmentFromBeforeUpgradeIsNotReplaced(t *testing.T) {
 		t.Fatalf("%d worker(s) started; the reassignment from before the upgrade was replaced", n)
 	}
 	// With limit left it builds on agy, and the choice is stored.
+	var warnings []string
+	service.RecordActivity = func(line string) { warnings = append(warnings, line) }
 	ownerAgyReaders(service, ownerAgyQuota(36))
 	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build = %q, %v", reply, err)
 	}
 	if launches.of("agy") != 1 || launches.of("claude")+launches.of("codex") != 0 {
 		t.Fatalf("builds: agy %d, claude %d, codex %d", launches.of("agy"), launches.of("claude"), launches.of("codex"))
+	}
+	if !slices.ContainsFunc(warnings, func(line string) bool { return strings.Contains(line, "Warning") && strings.Contains(line, "agy") }) {
+		t.Fatalf("missing worker strength warning: %v", warnings)
 	}
 	if stored, err = r.Store().GetMarshalRun(ctx, r.ProjectID(), result.RunID); err != nil || stored.Value.Tasks[i].OwnerWorker != "agy" {
 		t.Fatalf("stored after the build: owner's choice %q, %v", stored.Value.Tasks[i].OwnerWorker, err)

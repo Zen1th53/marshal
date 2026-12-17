@@ -22,6 +22,11 @@ func TestExtremeHandInNotRecordedStopsWithoutInfraRetry(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	s, _, _ := parallelWaitFixture(t, 2)
+	goal := planGoal()
+	goal.ID, goal.ProjectID = "GOAL-test", s.ProjectID
+	if err := s.Store.SaveGoalContract(t.Context(), goal, 0); err != nil {
+		t.Fatal(err)
+	}
 	cause := "git commit requires user.name; configure it in the repository or git configuration"
 	var broken atomic.Bool
 	broken.Store(true)
