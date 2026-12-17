@@ -30,7 +30,7 @@ func TestPlanCheckFileNamesWithQuotesMatchOnlyThemselves(t *testing.T) {
 		}
 	}
 
-	task := marshal.Task{ID: "t", Files: []string{"in"}}
+	task := marshal.Task{Files: []string{"in"}}
 	for _, tc := range []struct {
 		command, name, wantRule string
 	}{
