@@ -1,4 +1,4 @@
- MARSHAL · demo          ● RUNNING · 2 building · 1 reviewing · 14:05 |
+ MARSHAL · demo · ● RUNNING · 2 building · 1 reviewing · inbox 0      |
  1 Home   [r Run]   i Inbox   c Readiness                             |
                                                                       |
  STAGES ───────────────────────────────────────────────────────────── |
@@ -16,10 +16,9 @@
                                                                       |
  TASKS  6 ─────────────────────────────────────────────────────────── |
    ◐ T02 in review  parser  by claude-1 · review agy-1                |
-   ⣾ T03 building   sub-view links  by claude-1 · review              |
+   ⣾ T03 building   sub-view links  by claude-1                       |
    ○ T04 queued     export  waits: waits for T03 (dependency, on T03) |
-   ○ T05 queued     fetch                                             |
-                    waits: approval for the network (owner, on ap-1)  |
+   ○ T05 queued     fetch  waits: approval for the network            |
    ○ T06 queued     docs                                              |
                     waits: claude 5h limit (pause, until 14:45 (in    |
                     40m))                                             |
@@ -34,5 +33,6 @@
  weekly 83% left                                                      |
  steps  planning on Opus 5.5 · quiet 40s                              |
  14:03  assign  T03 to claude-1                                       |
- +4 below · j k move   PgUp PgDn page   ⏎ open   r i c views   Esc ho…|
+ requests                                                             |
+ +3 below · j k move   PgUp PgDn page   ⏎ open   r i c views   Esc ho…|
                                                                       |

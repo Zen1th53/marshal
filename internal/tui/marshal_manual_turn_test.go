@@ -241,8 +241,8 @@ func TestReleaseWorkerStopStaysOnTask(t *testing.T) {
 	err := errors.New("the worker stopped without changes to order-1. The worker said: missing slugify\n" + strings.Repeat("worker detail ", 40))
 	w.noteManualRefusal("R-1", "order-1", true, err)
 	w.recordCommandResult("/marshal build order-1", "", manualPlainError(err))
-	if got := w.boardAnswerText(); got != "" {
-		t.Errorf("worker stop opened an ANSWER: %q", got)
+	if got := w.boardAnswerText(); got != "The worker stopped without changes to order-1. The worker said: missing slugify" {
+		t.Errorf("worker stop answer: %q", got)
 	}
 	in, _ := manualIdleFlow(w, marshal.Returned)
 	if got := flowTasks(in)[0].Waiting; got == nil || !strings.Contains(got.Label, "missing slugify") {

@@ -866,11 +866,11 @@ func TestAnsweredKeyAskLeavesTheFooter(t *testing.T) {
 // a shows the link there, and c on the card copies it.
 func TestArchitectureHintWhenTheBrowserIsKeptClosed(t *testing.T) {
 	t.Setenv("MARSHAL_WEB_OPEN", "0")
-	if got := archOpenHint(); strings.Contains(got, "browser") || !strings.Contains(got, "link") {
+	if got := archOpenHint(); got != architectureAcceptHint {
 		t.Fatalf("kept closed: %q", got)
 	}
 	t.Setenv("MARSHAL_WEB_OPEN", "")
-	if got := archOpenHint(); got != "a opens it in the browser" {
+	if got := archOpenHint(); got != architectureAcceptHint {
 		t.Fatalf("browser allowed: %q", got)
 	}
 }

@@ -166,6 +166,12 @@ func TestEveryUnlockedSettingApplies(t *testing.T) {
 		if d.Key == "failover-order" {
 			v = "claude,codex"
 		}
+		switch d.Key {
+		case settingscatalog.WorkerDirsKey:
+			v = t.TempDir()
+		case settingscatalog.WorkerCommandsKey:
+			v = "node, npx"
+		}
 		// An effort setting takes an effort name; the Board checks which
 		// ones the provider offers, so the catalogue lists no fixed values.
 		if strings.HasSuffix(d.Key, "-effort") {

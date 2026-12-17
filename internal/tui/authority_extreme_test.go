@@ -370,7 +370,8 @@ func TestExtremeStatusListsDecisions(t *testing.T) {
 		t.Fatal("decision deny lost")
 	}
 
-	// Check /marshal status
+	// Decisions accompany a stored run on /status.
+	seedMarshalRunForReceiptTest(t, w, "status-run", marshal.Run{State: marshal.Drafting})
 	statusOutput, err := w.cmd.handleMarshal(t.Context(), []string{"status"})
 	if err != nil {
 		t.Fatalf("handleMarshal status: %v", err)

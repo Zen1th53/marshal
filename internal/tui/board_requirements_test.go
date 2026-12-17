@@ -183,7 +183,7 @@ func TestHomeYesConfirmsRequirements(t *testing.T) {
 	if !w.handleBoardKey(KeyEvent{Type: KeyEnter}) || w.currentReq() == nil {
 		t.Fatal("Enter acted on the requirements card")
 	}
-	if got := strings.Join(frameLinesText(w, 80, 24), "\n"); !strings.Contains(got, "— y confirm all · e edits a line") {
+	if got := strings.Join(frameLinesText(w, 80, 24), "\n"); !strings.Contains(strings.Join(strings.Fields(got), " "), "⏎ or y confirms all · F11 to the Board, then s types a correction") {
 		t.Fatalf("From you does not name y:\n%s", got)
 	}
 	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y'}) {

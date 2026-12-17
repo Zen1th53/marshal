@@ -26,7 +26,7 @@ func TestLimitsSameQuantityEverywhere(t *testing.T) {
 	left, known, _ := providerLeft(codex, now)
 	pv := boardVisual{theme: th, now: now}
 	pv.pick = pickerView{cands: []pickerCand{{provider: "codex", left: left, known: known}}, sel: 0}
-	picker := StripANSI(pv.pickerBody(120, 6, 0)[0])
+	picker := StripANSI(strings.Join(pv.marshalPickerOverlay(layout.Rect{W: 80, H: 14}, marshalPickerView{open: true, title: "Marshal", cands: pv.pick.cands}), "\n"))
 
 	vv := vitalsFixture(th)
 	vv.vitals.quotas = []usage.Quota{codex}
@@ -43,16 +43,16 @@ func TestLimitsSameQuantityEverywhere(t *testing.T) {
 	providers := strings.Join(strings.Fields(StripANSI(strings.Join(pl, "\n"))), " ")
 
 	for name, got := range map[string]string{"picker": picker, "vitals": vitals} {
-		if !strings.Contains(got, "codex") || !strings.Contains(got, "35% left") || strings.Contains(got, "65%") {
+		if !strings.Contains(strings.ToLower(got), "codex") || !strings.Contains(got, "35% left") || strings.Contains(got, "65%") {
 			t.Errorf("%s shows %q, want codex at 35%% left and no 65%%", name, got)
 		}
 	}
 	for name, got := range map[string]string{"vitals": vitals} {
-		if !strings.Contains(got, "▓░░ wk 35% left") {
+		if !strings.Contains(got, "▓░░ weekly 35% left") {
 			t.Errorf("%s bar does not show what is left: %q", name, got)
 		}
 	}
-	if !strings.Contains(providers, "wk 35% left") || strings.Contains(providers, "65%") {
+	if !strings.Contains(providers, "weekly 35% left") || strings.Contains(providers, "65%") {
 		t.Errorf("Providers view shows the used percent: %s", providers)
 	}
 }
@@ -61,7 +61,7 @@ func TestLimitsUnknownWordAndGlyphs(t *testing.T) {
 	th := NewTheme(ThemeNoColor, true, false)
 	pv := boardVisual{theme: th, now: vitalsNow}
 	pv.pick = pickerView{cands: []pickerCand{{provider: "claude"}, {provider: "opencode"}}, sel: 0}
-	picker := StripANSI(pv.pickerBody(120, 6, 0)[0])
+	picker := StripANSI(strings.Join(pv.marshalPickerOverlay(layout.Rect{W: 80, H: 14}, marshalPickerView{open: true, title: "Marshal", cands: pv.pick.cands}), "\n"))
 
 	vv := vitalsFixture(th)
 	vv.vitals.quotas = []usage.Quota{{Provider: "claude", Reason: usage.ReasonNoFile}}
@@ -69,7 +69,7 @@ func TestLimitsUnknownWordAndGlyphs(t *testing.T) {
 	vitals, _ := vv.vitalsLine(160)
 	vitals = StripANSI(vitals)
 
-	if !strings.Contains(picker, "claude limit unknown") {
+	if !strings.Contains(strings.Join(strings.Fields(picker), " "), "Claude Code limit unknown") {
 		t.Errorf("picker lacks an unknown limit: %q", picker)
 	}
 	if !strings.Contains(vitals, "no limits reported") {
@@ -80,7 +80,7 @@ func TestLimitsUnknownWordAndGlyphs(t *testing.T) {
 			t.Errorf("picker glyph for %s = %q, elsewhere %q", p, g, providerGlyph(p, true))
 		}
 	}
-	if !strings.Contains(picker, providerGlyph("opencode", true)+" opencode") {
+	if !strings.Contains(picker, providerGlyph("opencode", true)+" OpenCode") {
 		t.Errorf("picker = %q, want opencode with its one glyph", picker)
 	}
 }
@@ -107,8 +107,7 @@ func TestLimitsStaleReadingSameAgeEverywhere(t *testing.T) {
 			t.Fatalf("candidates = %+v", cands)
 		}
 		pv := boardVisual{theme: th, now: now}
-		pv.pick = pickerView{cands: cands, sel: 0}
-		launch := StripANSI(pv.pickerBody(120, 6, 0)[0])
+		figure := pickerFigure(cands[0])
 		m := StripANSI(strings.Join(pv.marshalPickerOverlay(layout.Rect{W: 60, H: 10}, marshalPickerView{open: true, title: "Marshal", cands: cands}), "\n"))
 		vv := vitalsFixture(th)
 		vv.now = now
@@ -117,23 +116,23 @@ func TestLimitsStaleReadingSameAgeEverywhere(t *testing.T) {
 		vitals, _ := vv.vitalsLine(160)
 		vitals = StripANSI(vitals)
 		if c.want {
-			if !strings.Contains(launch, "codex 32% left · read 2h ago") {
-				t.Errorf("launch picker = %q, want the reading's age", launch)
+			if !strings.Contains(figure, "32% left · read 2h ago") {
+				t.Errorf("picker figure = %q, want the reading's age", figure)
 			}
 			if !strings.Contains(m, "32% left · read 2h ago") {
 				t.Errorf("m picker = %q, want the reading's age", m)
 			}
-			if !strings.Contains(vitals, "wk ~32% left ·2d · Stale · updated 2h00m ago") {
+			if !strings.Contains(vitals, "weekly ~32% left ·2d · Stale · updated 2h00m ago") {
 				t.Errorf("vitals = %q, want the reading's age", vitals)
 			}
 			continue
 		}
-		for name, got := range map[string]string{"launch": launch, "m": m} {
+		for name, got := range map[string]string{"figure": figure, "m": m} {
 			if strings.Contains(got, "ago") {
 				t.Errorf("%s shows an age for a 10-minute reading: %q", name, got)
 			}
 		}
-		if !strings.Contains(vitals, "wk 32% left ·2d · updated 10m ago") || strings.Contains(vitals, "Stale") || strings.Contains(vitals, "~") {
+		if !strings.Contains(vitals, "weekly 32% left ·2d · updated 10m ago") || strings.Contains(vitals, "Stale") || strings.Contains(vitals, "~") {
 			t.Errorf("vitals for a 10-minute reading = %q, want its age and no Stale mark", vitals)
 		}
 	}
