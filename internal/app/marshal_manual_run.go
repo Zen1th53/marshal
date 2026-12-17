@@ -752,6 +752,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, manualNoChangeBuildDetails(h))
 		}
+		// A standalone build that failed is reported in one line; a hand-in
+		// with work that was sent back adds why in full and where the
+		// worker's commit is kept (below).
+		var failure *ManualBuildFailure
 		if standalone && (h.ResultCommit == "" || returned) {
 			var decision events.Event
 			if returned {
@@ -759,15 +763,19 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			reason, _ := decision.Data[ManualBuildFailureKey].(string)
 			if reason != "" && decision.Data["manual_request_id"] == attempt.RequestID {
-				return "", &ManualBuildFailure{TaskID: taskID, Reason: reason, Recorded: true}
+				failure = &ManualBuildFailure{TaskID: taskID, Reason: reason, Recorded: true}
+			} else {
+				fallback := "the hand-in was not kept"
+				if noChanges {
+					fallback = firstNonEmpty(strings.TrimPrefix(workerScopeBlocker(h), ". The worker said: "), "the worker stopped without changes")
+				} else if reason, _ := decision.Data["reason"].(string); reason != "" {
+					fallback, _, _ = strings.Cut(reason, "; ")
+				}
+				failure = &ManualBuildFailure{TaskID: taskID, Reason: manualBuildFailureReason(h, fallback)}
 			}
-			fallback := "the hand-in was not kept"
-			if noChanges {
-				fallback = firstNonEmpty(strings.TrimPrefix(workerScopeBlocker(h), ". The worker said: "), "the worker stopped without changes")
-			} else if reason, _ := decision.Data["reason"].(string); reason != "" {
-				fallback, _, _ = strings.Cut(reason, "; ")
+			if noChanges || !returned || i < 0 {
+				return "", failure
 			}
-			return "", &ManualBuildFailure{TaskID: taskID, Reason: manualBuildFailureReason(h, fallback)}
 		}
 		if i >= 0 {
 			h.PermissionDenials = marshal.AffectingDenials(after.Tasks[i], h)
@@ -796,7 +804,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			if strings.Contains(why, "out of scope file") {
 				fix = fmt.Sprintf(". To allow those files, widen the task (/marshal files %s <file>..., or ask the Marshal), then build it again", taskID)
 			}
-			return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, kept, fix, taskID)
+			detail := fmt.Sprintf("the hand-in of %s was not kept (task is %s)%s%s%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, kept, fix, taskID)
+			if failure != nil {
+				failure.Reason += "\n" + strings.ToUpper(detail[:1]) + detail[1:]
+				return "", failure
+			}
+			return "", errors.New(detail)
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))
 		if marshal.ManualSafeguardsOptional {
