@@ -226,7 +226,12 @@ func TestCommandSweepConfigDoctorNativePTY(t *testing.T) {
 	sweepWorkEnvironment(t)
 	logPath := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("MARSHAL_CONFIG_ARGV", logPath)
+	// Background probes (codex exec --help) can run after the command; they
+	// must not overwrite the command's recorded argv.
 	script := roleCLI("codex-cli 0.169.0") + `
+case "$*" in
+ "exec --help"|"exec resume --help") exit 0 ;;
+esac
 printf '%s\n' "$@" > "$MARSHAL_CONFIG_ARGV"
 printf 'CONFIG-DOCTOR-ARGV\n'
 `
@@ -587,11 +592,11 @@ func TestCommandSweepConfigSelectedModelNativePTY(t *testing.T) {
 	sweepWorkEnvironment(t)
 	logPath := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("MARSHAL_CONFIG_ARGV", logPath)
-	// A background sign-in probe ("codex login status") may run after the
-	// native command; it must not overwrite the native command's argv log.
-	script := `#!/bin/sh
+	// Background probes (sign-in, version, capability help) may run after
+	// the native command; they must not overwrite its argv log.
+	script := roleCLI("codex-cli 0.169.0") + `
 case "$*" in
- "login status") echo "Logged in using ChatGPT"; exit 0 ;;
+ "exec --help"|"exec resume --help") exit 0 ;;
 esac
 printf '%s\n' "$@" > "$MARSHAL_CONFIG_ARGV"
 printf 'CONFIG-SELECTED-MODEL-RAN\n'

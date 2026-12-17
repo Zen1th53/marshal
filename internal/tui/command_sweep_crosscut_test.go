@@ -662,11 +662,24 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	for appear := time.Now().Add(ptyWait(30 * time.Second)); time.Now().Before(appear) && !passLaunchScreen(); {
 		time.Sleep(50 * time.Millisecond)
 	}
+	// settleLaunchScreen answers the launch screen until it has stayed away
+	// for 3 s. The screen takes single letters (r checks again), so a command
+	// typed while it opens would start another check and bring it back.
+	settleLaunchScreen := func() {
+		quiet := time.Now()
+		for limit := time.Now().Add(ptyWait(30 * time.Second)); time.Now().Before(limit) && time.Since(quiet) < 3*time.Second; {
+			if passLaunchScreen() {
+				quiet = time.Now()
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	settleLaunchScreen()
 	s.sendLine("/marshal approve-task unrelated-id")
 	s.mustSee("does not belong to the active Marshal plan")
-	passLaunchScreen()
+	settleLaunchScreen()
 	s.sendLine("/marshal close")
-	deadline := time.Now().Add(ptyWait(15 * time.Second))
+	deadline := time.Now().Add(ptyWait(45 * time.Second))
 	found := false
 	lastTry := time.Now()
 	for time.Now().Before(deadline) {
@@ -685,6 +698,7 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 		// or one the launch screen took; resending slowly keeps the bounded
 		// queue from filling.
 		if passLaunchScreen() || time.Since(lastTry) >= 2*time.Second {
+			settleLaunchScreen()
 			s.sendLine("/marshal close")
 			lastTry = time.Now()
 		}
@@ -692,13 +706,13 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected \"not verified\" on the terminal after %s.\n--- output tail ---\n%s\n--- screen ---\n%s",
-			ptyWait(15*time.Second), tail(s.output(), 3000), s.screenText(40, 160))
+			ptyWait(45*time.Second), tail(s.output(), 3000), s.screenText(40, 160))
 	}
 	// The failed close must leave the durable run and its task in place.
 	if state, err := readProcess05PTYState(s.cmd.Dir); err != nil {
 		t.Fatalf("failed close lost the durable task: %+v %v", state, err)
 	}
-	passLaunchScreen()
+	settleLaunchScreen()
 	s.sendLine("/marshal status")
 	deadline = time.Now().Add(ptyWait(8 * time.Second))
 	found = false
@@ -713,7 +727,7 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 		t.Fatal("failed close erased the task from Marshal status")
 	}
 	// /marshal stop is the one Stop since v0.9.2 ("One Stop, one Continue").
-	passLaunchScreen()
+	settleLaunchScreen()
 	s.sendLine("/marshal stop")
 	s.mustSee(stopWorkAnswer)
 }
