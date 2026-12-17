@@ -131,7 +131,7 @@ while :; do sleep 1; done
 	}
 
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("TMUX", "/tmp/tmux-test,1234,0")
+	t.Setenv("TMUX", "/tmp/tmux-test/default,1234,0")
 
 	s := startFrozenTUIInProject(t, 40, 160, bin, project, "tui")
 	s.mustSee("MARSHAL")

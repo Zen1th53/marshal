@@ -135,7 +135,7 @@ func TestSystemRecordsClearlyLabelledInMemoryViewAndBrief(t *testing.T) {
 
 func TestAutomaticNativeMarshalLaunchUsesCompiledOpening(t *testing.T) {
 	setupFakeTmuxWithDeadFile(t)
-	t.Setenv("TMUX", "/tmp/fake-marshal,1,0")
+	t.Setenv("TMUX", "/tmp/fake-marshal/default,1,0")
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
 	w := NewWorkspace(nil, "project", "session")
 	// Since v0.9.13 the chat starts only on a checked strong model, and a

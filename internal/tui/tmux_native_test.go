@@ -1129,7 +1129,7 @@ func cleanupTmuxWorkspace(t *testing.T, w *Workspace) {
 
 func TestTmuxStartupReattachAndAutomaticChatPreserveControlCentre(t *testing.T) {
 	_, logFile := setupFakeTmux(t)
-	t.Setenv("TMUX", "/tmp/tmux-test,1,0")
+	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	t.Setenv("TMUX_PANE", "%0")
 	ws := NewWorkspace(nil, "project", "session")
 	readyForChatAtLaunch(t, ws, "codex")
@@ -1189,7 +1189,7 @@ func TestTmuxStartupReattachAndAutomaticChatPreserveControlCentre(t *testing.T) 
 
 func TestAutomaticChatLaunchDoesNotSelectNewWindow(t *testing.T) {
 	_, logFile := setupFakeTmux(t)
-	t.Setenv("TMUX", "/tmp/tmux-test,1,0")
+	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	ws := NewWorkspace(nil, "project", "session")
 	ws.workDir = t.TempDir()
 	ws.tmuxPath, _ = tmux.FindBinary()
@@ -1213,7 +1213,7 @@ func TestAutomaticChatLaunchDoesNotSelectNewWindow(t *testing.T) {
 
 func TestRuntimeTmuxStartupKeepsControlCentreSelected(t *testing.T) {
 	_, logFile := setupFakeTmux(t)
-	t.Setenv("TMUX", "/tmp/tmux-test,1,0")
+	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	t.Setenv("TMUX_PANE", "%0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	binDir := t.TempDir()

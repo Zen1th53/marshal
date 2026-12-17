@@ -22,7 +22,7 @@ func marshalSwitchEnvironment(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	t.Setenv("TMUX", "/tmp/tmux-test,1,0")
+	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 }
