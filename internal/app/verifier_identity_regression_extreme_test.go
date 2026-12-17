@@ -112,7 +112,10 @@ func TestRequiredVerifierPrefersDifferentWorkerFamily(t *testing.T) {
 	if err != nil || session.State != verification.VerifiedComplete || binding.RunID != root.RunID {
 		t.Fatalf("final check by the worker's provider did not complete: %v %v", session.State, err)
 	}
-	if !ranFake(codexLog) || !ranFake(claudeLog) {
+	// Since v0.9.13 the architecture review after the check also prefers a
+	// provider that did none of the run's work (architectureReviewCLI), so
+	// Codex takes both turns and Claude, the worker's family, takes none.
+	if !ranFake(codexLog) || ranFake(claudeLog) {
 		t.Fatalf("verifier: codex ran %v, claude ran %v", ranFake(codexLog), ranFake(claudeLog))
 	}
 }

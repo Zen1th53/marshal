@@ -68,7 +68,8 @@ func TestCloseRunWaitingForArchitectureAccept(t *testing.T) {
 	if w.Kind != "architecture" || w.Revision != pending.Revision {
 		t.Fatalf("owner wait = %+v, want the Accept of revision %d", w, pending.Revision)
 	}
-	if line := w.Line(); !strings.Contains(line, "Accept the architecture") || !strings.Contains(line, "press o") {
+	// Since 0.9.2 the architecture is accepted on the Web Board; `a` opens it.
+	if line := w.Line(); !strings.Contains(line, "Accept the architecture") || !strings.Contains(line, "press a on the Board") || !strings.Contains(line, "Accept in the Web Board") {
 		t.Fatalf("owner wait line: %q", line)
 	}
 	if _, _, err := s.CloseUndelivered(t.Context(), id); err == nil {

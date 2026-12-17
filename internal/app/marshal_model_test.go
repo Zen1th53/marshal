@@ -10,11 +10,13 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/verification"
+	"github.com/Zen1th53/marshal/internal/worker"
 )
 
 func TestMarshalCLIDefaultBinaryRunsSelectedProvider(t *testing.T) {
@@ -101,6 +103,7 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 			t.Setenv("TEST_REVIEW_WANT_ARGV", strings.Join(want, "\n")+"\n")
 			ctx := requiredMarshalTestContext(t, cli)
 			t.Setenv("TEST_REVIEW_ROOT", cli.Dir)
+			codexAccountCatalogFixture(t, cli, binary, tc.chosen)
 			review, err := cli.Review(ctx, marshal.Task{PlanTaskID: "a"}, marshal.HandIn{}, marshal.ControlStrict)
 			if tc.chosen == "" && cli.runtime != nil {
 				// A service still requires a strong model for automatic selection.
@@ -114,6 +117,44 @@ printf '%s\n' '{"type":"item.completed","item":{"type":"agent_message","text":"{
 				t.Fatalf("review = %+v, %v", review, err)
 			}
 		})
+	}
+}
+
+// codexAccountCatalogFixture makes the service's model list and the codex
+// check's confirmed models the account's, as the stub reports them. In use
+// the turn and the service read the same CLI; requiredMarshalTestContext
+// gives the service the generic strong fixture catalog instead (ce86789f),
+// so the service would replace the account's model a second time
+// ("codex no longer offers selected").
+func codexAccountCatalogFixture(t *testing.T, cli *MarshalCLI, binary, chosen string) {
+	t.Helper()
+	if cli.runtime == nil {
+		return // The governed edition's fixture attaches no service.
+	}
+	service := cli.runtime.Marshal()
+	service.WorkerModels = func(ctx context.Context, provider string) (providers.Catalog, error) {
+		p, ok := providers.Get(provider)
+		if !ok || provider != "codex" {
+			return providers.Catalog{}, errors.New(provider + " lists no models here")
+		}
+		return p.Models(ctx, binary, reviewCatalogRunner{worker.New(nativeModelListTimeout, 2*time.Second, 8<<20), cli.Dir})
+	}
+	cli.service = service
+	profile, err := service.Store.GetHarnessProfile(t.Context(), marshalHarnessName("codex"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile.SupportedModels = nil
+	if catalog, err := service.WorkerModels(t.Context(), "codex"); err == nil {
+		for _, m := range catalog.Models {
+			profile.SupportedModels = append(profile.SupportedModels, m.ID)
+		}
+	}
+	if chosen != "" && !slices.Contains(profile.SupportedModels, chosen) {
+		profile.SupportedModels = append(profile.SupportedModels, chosen)
+	}
+	if err := service.Store.SaveHarnessProfile(t.Context(), *profile); err != nil {
+		t.Fatal(err)
 	}
 }
 
