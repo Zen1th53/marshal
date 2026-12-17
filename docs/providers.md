@@ -380,8 +380,11 @@ The top row shows what each provider reports, never a guess:
   a full window that has yet to start. Older readings are marked stale in the
   Web header and terminal Readiness. For a home that may be
   refreshed, it asks the local `codex app-server` (`account/rateLimits/read`)
-  automatically and when you press **Refresh limits**. Codex handles the
-  sign-in and the request to its servers.
+  when you press **Refresh limits**. It also asks automatically for the home
+  in use, and for another home whose figures are old when the home in use
+  runs low (10% left or less), so it can switch to an account with room.
+  Codex handles the sign-in and the request to its servers. Marshal reads only
+  the new lines of the session logs, and skips a log that has not changed.
 - **Claude** — % left of the 5-hour and weekly windows and when they reset.
   Marshal reads them from Anthropic's Claude subscription usage service
   periodically and after Claude workers
@@ -403,7 +406,11 @@ The top row shows what each provider reports, never a guess:
   last fallback.
 - **agy** — `agy -p /usage` supplies the 5-hour and weekly allowance for
   Gemini and for Claude and GPT. Marshal also displays separate groups such as
-  Gemini 4 Argon when agy reports them. Terminal Readiness lists each window
+  Gemini 4 Argon when agy reports them. Marshal runs `agy models` and
+  `agy -p /usage` at most every 12 minutes, two minutes after an agy worker
+  finishes, never while agy is turned off for the project (`agy-enabled off`),
+  and, while every group is spent, not until the first group resets.
+  Terminal Readiness lists each window
   with its reset time. The Web Board header shows the windows together, with
   reset times in the tooltip. A spent group leaves the other groups available.
   When a preferred group is spent, new worker launches, reviews and final
@@ -452,9 +459,10 @@ part of one character shows none of it (`…@example.com`).
   home signed in as the same ChatGPT user and workspace as one already listed
   (a copy of `~/.codex`, say) is skipped, so Marshal never refreshes a copied
   sign-in. Homes are found when the Board starts: a home signed in later
-  shows after a restart. Each home's app-server read keeps its own 5-minute
-  limit; **Refresh limits** asks every home, except an extra home whose
-  sign-in names no user, which is read from its session log only.
+  shows after a restart. The home in use is read every 30 seconds and the
+  other homes every 12 minutes. Each home's app-server read keeps its own
+  5-minute limit; **Refresh limits** asks every home, except an extra home
+  whose sign-in names no user, which is read from its session log only.
 - **Provider directories at launch.** On Linux and macOS, Marshal passes its
   non-empty `HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, XDG and other provider
   directory overrides to new panes, including control centre and docked chat
