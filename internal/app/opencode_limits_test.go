@@ -201,7 +201,9 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 			case tc.delay > 0:
 				wantCode := marshal.CodeProviderLimit
 				if providerLimitFallback {
-					wantCode = marshal.CodeProviderQuota
+					// Since v0.9.2 (d705ce7c) a quota stop with no other
+					// provider is the one provider-limit safety pause.
+					wantCode = marshal.CodeSafetyProviderLimit
 				}
 				if handin.ResultCommit == "" || err == nil || run.Pause == nil || run.Pause.Code != wantCode {
 					t.Fatalf("expected a hand-in and quota handling, got %+v, pause=%+v, %v", handin, run.Pause, err)

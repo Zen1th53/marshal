@@ -269,7 +269,10 @@ func TestCommandSweepAgentsHelpCompletion(t *testing.T) {
 	ws := NewWorkspace(nil, "sweep", "sweep")
 	help := sweepAgentExecute(t, ws, "/help all")
 	for _, root := range sweepAgentRoots {
-		if root == "/sessions" {
+		// v0.9.2 (one Stop, one Continue) took /pause, /resume and /cancel
+		// out of help and completion; /resume still runs a provider's own
+		// resume when typed (TestCommandSweepAgentsPTY), unadvertised.
+		if root == "/sessions" || root == "/resume" {
 			continue
 		}
 		if !strings.Contains(help, root) {

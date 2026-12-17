@@ -170,8 +170,9 @@ func TestRequirementsEnterConfirms(t *testing.T) {
 	}
 }
 
-// On the home screen Enter opens the chat and leaves the card; y does the
-// card's Enter (confirm all) once, and a second y right after does nothing.
+// While the chat holds the keys, From you names F11 first. On the Board
+// (v0.9.14: "Enter or y" answers the card you see) y confirms all once, and a
+// second y right after does nothing.
 func TestHomeYesConfirmsRequirements(t *testing.T) {
 	w, _, tr := boardWithNativeChat(t)
 	p, err := parseMarshalProposal(reqProposalLine(fullReqCard))
@@ -179,11 +180,13 @@ func TestHomeYesConfirmsRequirements(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.openRequirements(p)
-	w.frameLines(80, 24)
-	if !w.handleBoardKey(KeyEvent{Type: KeyEnter}) || w.currentReq() == nil {
-		t.Fatal("Enter acted on the requirements card")
+	w.focusNativeChat(true)
+	if got := strings.Join(frameLinesText(w, 80, 24), "\n"); !strings.Contains(strings.Join(strings.Fields(got), " "), "⏎ or y confirms all · F11 to the Board, then s types a correction") {
+		t.Fatalf("From you does not name F11 while the chat holds the keys:\n%s", got)
 	}
-	if got := strings.Join(frameLinesText(w, 80, 24), "\n"); !strings.Contains(got, "— y confirm all · e edits a line") {
+	// F11 to the Board: the card's keys are the Board's now.
+	w.focusNativeChat(false)
+	if got := strings.Join(frameLinesText(w, 80, 24), "\n"); !strings.Contains(strings.Join(strings.Fields(got), " "), "⏎ or y confirms all · s types a correction") {
 		t.Fatalf("From you does not name y:\n%s", got)
 	}
 	if !w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y'}) {
@@ -209,17 +212,12 @@ func frameLinesText(w *Workspace, cols, rows int) []string {
 	return lines
 }
 
-// e then c prefills the composer with that line's edit and opens it, leaving
-// the card open.
+// Clicking line c prefills the composer and leaves the card open.
 func TestRequirementsEditPrefillsComposer(t *testing.T) {
 	w := reqBoard(t)
 	defer w.Close()
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'e'}) {
-		t.Fatal("e was not taken by the card")
-	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) {
-		t.Fatal("c was not taken by the card")
-	}
+	// Selecting the requirements row opens its text for correction.
+	w.clickRequirements("c")
 	if got := w.composer.Text(); got != "edit c: from main, lands on main" {
 		t.Fatalf("composer has %q", got)
 	}

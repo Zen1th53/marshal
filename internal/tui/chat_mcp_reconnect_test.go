@@ -22,6 +22,9 @@ func TestChatMCPInPlaceResume(t *testing.T) {
 				marshalSwitchEnvironment(t)
 				w := NewWorkspace(nil, "project", "runtime")
 				w.workDir = t.TempDir()
+				// Since v0.9.13 the Marshal chat starts only on a checked
+				// strong model, read from the project's runtime.
+				stubRoleModels(t, w, provider)
 				root := w.providerRoot()
 				w.tmuxSession = fixtureTmuxNamespace(t, root)
 				w.tmuxPath = bin

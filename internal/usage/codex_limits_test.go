@@ -133,7 +133,7 @@ func TestCodexRefreshNeverOverlapsForOneHome(t *testing.T) {
 }
 
 // The session log and the cached app-server read: the newer one is shown, and
-// a cached window past its reset never is.
+// a reset applies only to its own window.
 func TestCodexLimitsShowTheNewerSource(t *testing.T) {
 	fakeCodexLimits(t, func(context.Context, string) (codexRateLimitsResponse, error) {
 		return codexResponse(90, now.Add(time.Hour)), nil
@@ -151,8 +151,8 @@ func TestCodexLimitsShowTheNewerSource(t *testing.T) {
 	if q.Source() != "codex app-server" || !q.AsOf.Equal(now) || q.Model != "gpt-6.1-sol" {
 		t.Fatalf("newer app-server read not shown: %+v", q)
 	}
-	if q := ReadCodexLimits(now.Add(2*time.Hour), home); q.Known {
-		t.Fatalf("a cached read whose windows reset is still shown: %+v", q)
+	if q := ReadCodexLimits(now.Add(2*time.Hour), home); !q.Known || len(q.Windows) != 2 || !resetWindow(q.Windows[0], now.Add(time.Hour)) || q.Windows[1].LeftPercent != 49 {
+		t.Fatalf("cached short reset lost the weekly reading: %+v", q)
 	}
 }
 
@@ -180,7 +180,11 @@ func TestCodexLimitsChooseNewestReportPerBucket(t *testing.T) {
 		log := fmt.Sprintf("{\"timestamp\":%q,\"rate_limits\":{\"primary\":{\"used_percent\":20,\"window_minutes\":300,\"resets_at\":%d}}}\n", at.Format(time.RFC3339Nano), resets.Unix())
 		place(t, filepath.Join(home, "sessions"), "2026/11/08", "rollout-a.jsonl", []byte(log), at)
 		q := ReadCodexLimits(at, home)
-		if win, ok := q.Binding(); ok == reset || ok && win.LeftPercent != 80 {
+		want := 80.0
+		if reset {
+			want = 10 // Keep the active app-server window over a reset log window.
+		}
+		if win, ok := q.Binding(); !ok || win.LeftPercent != want || !win.ResetsAt.Equal(now.Add(time.Hour)) {
 			t.Errorf("reset=%v: main binding = %+v, %v", reset, win, ok)
 		}
 		if win, ok := q.ModelBinding("gpt-5.3-codex-spark"); !ok || win.LeftPercent != 0 {
@@ -343,8 +347,8 @@ func TestCodexSessionResetSupersedesCachedModelBucket(t *testing.T) {
 	log := fmt.Sprintf("{\"timestamp\":%q,\"rate_limits\":{\"limit_id\":\"codex_bengalfox\",\"primary\":{\"used_percent\":20,\"window_minutes\":300,\"resets_at\":%d}}}\n", at.Format(time.RFC3339Nano), now.Unix())
 	place(t, filepath.Join(home, "sessions"), "2026/11/08", "rollout-a.jsonl", []byte(log), at)
 	q := ReadCodexLimits(at, home)
-	if win, ok := q.ModelBinding("gpt-5.3-codex-spark"); ok {
-		t.Errorf("newer Spark reset revived a window: %+v", win)
+	if win, ok := q.ModelBinding("gpt-5.3-codex-spark"); !ok || win.LeftPercent != 80 || !win.ResetsAt.Equal(now.Add(time.Hour)) {
+		t.Errorf("newer Spark reset displaced the active window: %+v", win)
 	}
 	if win, ok := q.Binding(); !ok || win.LeftPercent != 80 {
 		t.Errorf("Spark reset discarded the main bucket: %+v %v", win, ok)

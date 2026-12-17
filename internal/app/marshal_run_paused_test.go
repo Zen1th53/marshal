@@ -48,7 +48,7 @@ func TestParkPausedTask(t *testing.T) {
 	if got := after.Pause.Reason; got != "You stopped part of the run, so "+id+" could not start. Nothing ran." {
 		t.Fatalf("stop reason = %q", got)
 	}
-	if got := after.Pause.Resolutions; len(got) != 1 || got[0] != "Type continue or use Continue on the Web Board." {
+	if got := after.Pause.Resolutions; len(got) != 1 || got[0] != "Choose Ctrl+K Continue or use the Web Continue button." {
 		t.Fatalf("Continue instructions = %v", got)
 	}
 }

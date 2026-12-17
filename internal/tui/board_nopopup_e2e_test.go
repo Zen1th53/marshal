@@ -125,9 +125,7 @@ func TestBoardPermissionRequestNeverOpensPopup(t *testing.T) {
 	}
 }
 
-// The control: the same fake tmux, the same owner-only request, the Board
-// switched to the classic view. A popup is issued, so the recorder above
-// would have seen one had the Board path let it through.
+// Classic view also leaves owner requests in the Inbox.
 func TestBoardPermissionPopupRecorderSeesClassicPopup(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-board-popup-control", false)
 	verbs := popupRecorder(t, w, "D")
@@ -144,7 +142,10 @@ func TestBoardPermissionPopupRecorderSeesClassicPopup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	w.runPermissionQueue(ctx)
-	if len(popupOpened(verbs())) == 0 {
-		t.Fatalf("no popup without the Board (%s); the recorder cannot prove D20. tmux calls: %v", Edition(), verbs())
+	if calls := verbs(); len(popupOpened(calls)) != 0 {
+		t.Fatalf("classic view intercepted owner input: %v", calls)
+	}
+	if items := w.boardInbox(); len(items) != 1 || items[0].Request.Key() != inboxReqs[0].Key() {
+		t.Fatalf("classic view lost the owner request: %+v", items)
 	}
 }

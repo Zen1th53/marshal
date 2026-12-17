@@ -107,6 +107,11 @@ func plainCommandError(line string, err error) string {
 	if errors.As(err, &unchecked) {
 		return unchecked.Error()
 	}
+	// The same refusal crossing the local control boundary as text.
+	if loc := uncheckedProviderText.FindStringIndex(err.Error()); loc != nil {
+		text, _, _ := strings.Cut(err.Error()[loc[0]:], "\n")
+		return strings.TrimSpace(text)
+	}
 	// A build refused because the provider the owner chose cannot run says
 	// why and which providers can: it is shown whole.
 	var chosen *app.OwnerWorkerError

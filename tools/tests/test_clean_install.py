@@ -114,7 +114,9 @@ class CleanInstallSmokeTests(unittest.TestCase):
                 self.assertTrue((repo_path / name).is_file())
             self.assertTrue((repo_path / ".marshal" / "state.db").is_file())
 
-            doctor = self.run_marshal(repo_path, "doctor", check=False)
+            # Since 0.9.2 doctor shows only what fails; --verbose lists every
+            # check, including the NOT_RUN provider rows asserted below.
+            doctor = self.run_marshal(repo_path, "doctor", "--verbose", check=False)
             self.assertIn(doctor.returncode, (0, 2))
             if doctor.returncode == 0:
                 self.assertIn("MARSHAL Doctor Verdict: PASS", doctor.stdout)

@@ -212,7 +212,7 @@ func TestManualKeptWorkCarriedOntoMergedWork(t *testing.T) {
 	if !strings.Contains(brief, "CONTINUE UNFINISHED WORK") || strings.Contains(brief, "MERGE CONFLICT") {
 		t.Fatalf("continued brief:\n%s", brief)
 	}
-	if reply, err := manualStage(t, ctx, r, service, first.RunID, "merge", first.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := manualStage(t, ctx, r, service, first.RunID, "merge", first.TaskID); err != nil || !saysManualDelivered(reply) {
 		t.Fatalf("merge of %s = %q, %v", first.TaskID, reply, err)
 	}
 	for _, name := range []string{"order-1.txt", "order-2.txt"} {
@@ -252,7 +252,7 @@ func TestManualKeptWorkConflictLeftForWorker(t *testing.T) {
 	if task.State != marshal.HandedIn {
 		t.Fatalf("%s after resolving = %s", first.TaskID, task.State)
 	}
-	if reply, err := manualStage(t, ctx, r, service, first.RunID, "merge", first.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := manualStage(t, ctx, r, service, first.RunID, "merge", first.TaskID); err != nil || !saysManualDelivered(reply) {
 		t.Fatalf("merge after resolving = %q, %v", reply, err)
 	}
 	if _, err := os.Stat(filepath.Join(r.ProjectRoot(), "order-2.txt")); err != nil {

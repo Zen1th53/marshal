@@ -101,10 +101,11 @@ printf 'launch\n' >> "$MARSHAL_TEST_CALLS"
 sleep 0.1
 printf '%s\n' '{"type":"result","session_id":"fresh-review","structured_output":{"findings":"Review completed."}}'
 `
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(roleCLI("2.1.286 (Claude Code)")+script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	checkRoleFixture(t, w, "claude", "2.1.286 (Claude Code)")
 	raw := json.RawMessage(`{"provider":"claude","draft":"Review this design","reading_list":["README.md"]}`)
 	requestCtx, cancel := context.WithCancel(t.Context())
 	out, err := w.handleProposalMCP(requestCtx, l, "design_review", raw)
@@ -142,10 +143,11 @@ func TestRuntimeDesignReviewLeaseRevocationStopsReviewer(t *testing.T) {
 	started := filepath.Join(t.TempDir(), "started")
 	t.Setenv("MARSHAL_TEST_REVIEW_STARTED", started)
 	script := "#!/bin/sh\ntouch \"$MARSHAL_TEST_REVIEW_STARTED\"\nsleep 30\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(roleCLI("2.1.286 (Claude Code)")+script), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	checkRoleFixture(t, w, "claude", "2.1.286 (Claude Code)")
 	if _, err := w.handleProposalMCP(t.Context(), l, "design_review", json.RawMessage(`{"provider":"claude","draft":"Review design"}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -188,10 +190,11 @@ func TestDesignReviewRequiredEndToEndThroughBroker(t *testing.T) {
 printf '%s\n' "$@" > "$MARSHAL_TEST_REVIEW_ARGS"
 printf '%s\n' '{"type":"result","session_id":"fresh-e2e-session","structured_output":{"findings":"Check failure handling on write."}}'
 `
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(roleCLI("2.1.286 (Claude Code)")+script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	checkRoleFixture(t, w, "claude", "2.1.286 (Claude Code)")
 
 	// 1. Configure design-review=required in project settings and draft a run.
 	rec, err := w.store.GetMarshalSettings(ctx, w.projectID)

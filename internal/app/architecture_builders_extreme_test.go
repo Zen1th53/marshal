@@ -20,13 +20,15 @@ func TestBuilderLimitTextMatchesPicker(t *testing.T) {
 		{Provider: "codex", Known: true, Windows: []usage.Window{{Label: "wk", LeftPercent: 35.6, ResetsAt: reset}}},
 		{Provider: "claude", Reason: usage.ReasonNoFile},
 	}
-	if got := builderLimitText(qs, "codex"); got != "wk 35% left · resets 15:04" {
+	if got := builderLimitText(qs, "codex"); got != "weekly 35% left · resets 15:04" {
 		t.Fatalf("codex = %q", got)
 	}
-	for _, p := range []string{"claude", "opencode"} {
-		if got := builderLimitText(qs, p); got != "limit unknown" {
-			t.Fatalf("%s = %q, want limit unknown", p, got)
-		}
+	if got := builderLimitText(qs, "claude"); got != "limit unknown" {
+		t.Fatalf("claude = %q, want limit unknown", got)
+	}
+	// v0.9.0: OpenCode shows one consistent statement everywhere.
+	if got := builderLimitText(qs, "opencode"); got != usage.LimitsNotReported {
+		t.Fatalf("opencode = %q, want %q", got, usage.LimitsNotReported)
 	}
 }
 

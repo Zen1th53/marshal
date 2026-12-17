@@ -59,8 +59,9 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	}
 	boardFrame := func(out string) bool {
 		return (strings.Contains(out, "MARSHAL") || strings.Contains(out, "Marshal")) &&
+			// v0.9.3 ("A calmer Home"): Home has no Web row any more.
 			strings.Contains(out, "From you  ") && strings.Contains(out, "Now  ") &&
-			strings.Contains(out, "Web  ") && !strings.Contains(out, "Who plans?")
+			!strings.Contains(out, "Who plans?")
 	}
 	waitForBoard := func(t *testing.T, stage string) {
 		t.Helper()
@@ -104,7 +105,9 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.diff {
-				if _, err := master.Write([]byte("\x1bOR")); err != nil {
+				// F3 left the Board in v0.9.4 ("One screen, few keys");
+				// the diff opens from the command line.
+				if _, err := master.Write([]byte("/diff\r")); err != nil {
 					t.Fatal(err)
 				}
 				waitForTmuxOutput(t, pane, "Git Diff")

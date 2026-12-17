@@ -77,7 +77,7 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			bin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho fixture-1\n"), 0700); err != nil {
+			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("fixture-1")+"exit 91\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -104,8 +104,7 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 			if err := s.Store.SaveGoalContract(ctx, goal, 0); err != nil {
 				t.Fatal(err)
 			}
-			profile := model.HarnessProfile{Harness: "codex", InstalledVersion: "fixture-1", SupportedModels: []string{"fixture-model"},
-				DefaultModel: "fixture-model", ProbeEvidenceID: "fixture-import", ProbedAt: time.Now()}
+			profile := checkedRoleProfile("codex", "fixture-1")
 			if err := s.Store.SaveHarnessProfile(ctx, profile); err != nil {
 				t.Fatal(err)
 			}
@@ -175,6 +174,9 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 					choice = 'n'
 				}
 				card := inboxDecision(boardmodel.NewInboxItem(batch[0]))
+				// Since v0.9.2 a From-you key answers the card last
+				// painted; this card is the one on the Board.
+				w.boardUI.decisionRev = w.decisionRevision(card)
 				if !w.handleV2DecisionKey(KeyEvent{Type: KeyRune, Rune: choice}, card) {
 					t.Fatalf("decision did not take %c", choice)
 				}
@@ -217,10 +219,13 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 				}
 				t.Fatalf("worker did not start: %s", w.marshalPanel().Note)
 			}
+			// Since v0.9.1 delivery in Auto is one owner step: the approval
+			// binds the plan and its scope, and delivery waits for the
+			// owner's Deliver card after the final check, so no close
+			// authorization is granted at approval.
 			run, err := s.Snapshot(ctx, id)
-			if err != nil || !run.Process05Bound || run.ApprovalScopeDigest == "" || !run.ValidCloseAuthorization() ||
-				run.ReviewPolicy.Actor != run.CloseAuthorization.User {
-				t.Fatalf("worker started without both approvals: %+v, %v", run, err)
+			if err != nil || !run.Process05Bound || run.ApprovalScopeDigest == "" || run.CloseAuthorization != nil {
+				t.Fatalf("worker started without the plan approval, or with delivery pre-authorized: %+v, %v", run, err)
 			}
 		})
 	}

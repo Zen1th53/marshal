@@ -399,10 +399,11 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 				return w.submitOwnerSequence(ctx, cancelOwnerSequenceStage, strings.Join(args[1:], " "))
 			}
 			return h.controlWork(ctx, false, nil)
-		case "pause":
-			return h.controlWork(ctx, false, nil)
-		case "resume":
-			return h.controlWork(ctx, true, nil)
+		case "pause", "resume":
+			if len(args) != 1 {
+				return "", fmt.Errorf("usage: /marshal %s", strings.ToLower(args[0]))
+			}
+			return h.controlWork(ctx, strings.EqualFold(args[0], "resume"), nil)
 		}
 	}
 	// A displayed owner gate already identifies the pending revision.

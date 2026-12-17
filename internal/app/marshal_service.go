@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
@@ -51,6 +52,7 @@ type MarshalDraft struct {
 }
 
 type MarshalService struct {
+	ownerDeliveries       *sync.Map
 	runtime               *Runtime
 	requireOwner          func() error
 	ReservedMergeRequest  func(context.Context, string, string, int64, string, []string)

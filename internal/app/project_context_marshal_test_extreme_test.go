@@ -51,7 +51,7 @@ func requiredMarshalTestContext(t *testing.T, m *MarshalCLI) context.Context {
 	for _, name := range []string{"codex", "claude", "opencode", "agy"} {
 		target := filepath.Join(bin, name)
 		if name == provider {
-			if err := os.Symlink(selected, target); err != nil {
+			if err := os.WriteFile(target, []byte(fixtureCLIForBinary(selected)), 0700); err != nil {
 				t.Fatal(err)
 			}
 		} else {
@@ -74,6 +74,7 @@ func requiredMarshalTestContext(t *testing.T, m *MarshalCLI) context.Context {
 	}
 	t.Setenv("PATH", bin)
 	r, b, _, _ := requiredContextFixture(t, true)
+	strongFixtureProviders(t, r, r.Marshal(), provider)
 	request := planCreateRequest()
 	request.SessionID, request.ProjectID = b.Session, projectid.ID(r.ProjectIdentity())
 	if _, err := r.Plans().Create(t.Context(), request); err != nil {

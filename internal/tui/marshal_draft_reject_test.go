@@ -10,7 +10,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // fakeDraftWorkers installs stand-ins for the live Mac demo's workers.
@@ -174,9 +173,11 @@ func TestBriefingOffersOnlyAssignableWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	offered := "- Workers you may assign tasks to: codex, claude, agy.\n"
+	// v0.9.0 (1b83cce3): the briefing names the installed, enabled worker
+	// candidates; the runtime checks the choice when it prepares the tasks.
+	offered := "- Installed, enabled worker candidates: codex, claude, agy. "
 	if !app.AGYAssignable() {
-		offered = "- Workers you may assign tasks to: codex, claude.\n"
+		offered = "- Installed, enabled worker candidates: codex, claude. "
 		if strings.Contains(brief, "AGY supports governed") {
 			t.Fatal("briefing says agy supports governed tasks where it does not")
 		}
@@ -221,18 +222,20 @@ func TestPlanningBriefingOmitsUnconfiguredWorker(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("MARSHAL_OPENCODE_MODEL", "")
-	profile := model.HarnessProfile{Harness: "claude-code", InstalledVersion: "claude 2.4.1",
-		SupportedModels: []string{"test-model"}, DefaultModel: "test-model",
-		ProbeEvidenceID: "EV-worker-briefing", ProbedAt: time.Now().UTC()}
-	if err := w.store.SaveHarnessProfile(t.Context(), profile); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(roleCLI("claude 2.4.1")+"exit 91\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	checkRoleFixture(t, w, "claude", "claude 2.4.1")
 	brief, err := w.currentMarshalRoleBriefing(t.Context(), "claude")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(brief, "- Workers you may assign tasks to: claude.\n") {
-		t.Fatalf("briefing did not offer exactly the verified worker: installed=%v eligible=%v blocked=%v, no workers=%t",
+	// Since v0.9.0 (1b83cce3) the briefing offers every installed, enabled
+	// worker as a candidate and no longer verifies them at chat start
+	// (v0.9.3: "Providers check themselves when used"); an unconfigured one
+	// is refused, with its cause, when the tasks are prepared.
+	if !strings.Contains(brief, "- Installed, enabled worker candidates: claude, opencode. ") || !strings.Contains(brief, "The runtime checks that choice when it prepares the tasks") {
+		t.Fatalf("briefing did not offer the installed candidates: installed=%v eligible=%v blocked=%v, no workers=%t",
 			app.MarshalWorkers("claude"), w.runtime.PlannerWorkers(t.Context(), "claude", marshal.DefaultSettings()),
 			w.v2AuthUnavailable()["claude"] != "", strings.Contains(brief, "No worker is ready"))
 	}

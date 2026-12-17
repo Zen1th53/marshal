@@ -24,7 +24,7 @@ func TestAcceptanceWelcomeAndHelpLeadWithMarshal(t *testing.T) {
 		if !strings.Contains(strings.Join(visible, "\n"), "Talk to the Marshal: /marshal chat") {
 			t.Fatalf("80x24 help hides the first command: %v", visible)
 		}
-		if err != nil || !strings.Contains(strings.Split(out, "\n")[0], "/marshal chat") || !strings.Contains(out, "/help all") || len(strings.Split(out, "\n")) > 14 || strings.Contains(out, "UNKNOWN") {
+		if err != nil || !strings.HasPrefix(out, "Ctrl+K (or Space) opens the action palette") || !strings.Contains(out, "/help all") || !strings.Contains(out, "Open Architecture view") || strings.Contains(out, "UNKNOWN") {
 			t.Fatalf("overview %s: %s (%v)", command, out, err)
 		}
 	}

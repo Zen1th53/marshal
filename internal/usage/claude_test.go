@@ -26,7 +26,7 @@ func TestClaudeFixtures(t *testing.T) {
 		{file: "old-3h.json", known: true, stale: true, binding: "wk", used: 42},
 		{file: "old-25h.json", known: false, reason: ReasonStale},
 		{file: "reset-partial.json", known: true, stale: false, binding: "wk", used: 42},
-		{file: "reset-all.json", known: false, reason: ReasonReset},
+		{file: "reset-all.json", known: true, binding: "5h", used: 0},
 		{file: "no-cache.json", known: false, reason: ReasonNotReported},
 		{file: "null-windows.json", known: false, reason: ReasonNotReported},
 		{file: "out-of-range.json", known: true, stale: false, binding: "wk", used: 42},
@@ -83,11 +83,11 @@ func TestClaudeFreshWindows(t *testing.T) {
 }
 
 func TestClaudePartialWindows(t *testing.T) {
-	// reset-partial: the 5h window has reset, so it is unknown; the weekly
+	// reset-partial: the 5h window has reset to 100%; the weekly
 	// one still binds.
 	q := claudeFrom(t, "reset-partial.json")
-	if len(q.Windows) != 2 || q.Windows[0].Known() || q.Windows[0].Label != "5h" {
-		t.Fatalf("reset 5h window must be unknown: %+v", q.Windows)
+	if len(q.Windows) != 2 || !resetWindow(q.Windows[0], now.Add(-4*time.Hour)) || q.Windows[0].Label != "5h" {
+		t.Fatalf("reset 5h window must show 100%%: %+v", q.Windows)
 	}
 	// out-of-range: the 5h window is out of range, the weekly one binds.
 	q = claudeFrom(t, "out-of-range.json")

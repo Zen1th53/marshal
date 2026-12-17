@@ -108,12 +108,14 @@ func TestPaletteSearchRanksCoreFirstOnTies(t *testing.T) {
 		query  string
 		wantID string
 	}{
-		{"retry", "task.retry"},
+		{"say", "marshal.say"},
 		{"architecture", "architecture.browse"},
 		{"help", "help"},
-		{"model", "marshal.pick"},
+		{"model", "fkey.models"},
 		{"continue", "run.resume"},
-		{"l", "view.providers"},
+		{"l", "home.quit"},
+		{"quit", "home.quit"},
+		{"Stop", "workers.stop"},
 	} {
 		cp := NewCommandPalette(th, actions)
 		cp.Open()
@@ -125,7 +127,7 @@ func TestPaletteSearchRanksCoreFirstOnTies(t *testing.T) {
 			if len(cp.filtered) > 0 {
 				got = cp.filtered[0].ID
 			}
-			t.Errorf("query %q: first result = %q, want core %q", tc.query, got, tc.wantID)
+			t.Errorf("query %q: first result = %q, want %q", tc.query, got, tc.wantID)
 		}
 	}
 }

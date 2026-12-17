@@ -37,6 +37,15 @@ func TestNamedPauseActionsMatchTerminal(t *testing.T) {
 			if started {
 				t.Fatal("unexpected asynchronous action")
 			}
+			if tc.op == "pause/stop" {
+				// Since v0.9.2 (one Stop) the Web Board's Stop is the
+				// toolbar's; a paused card that is not a safety stop
+				// points there and stops nothing.
+				if res.Status != "refused" || res.Text != "Use Stop in the toolbar." || len(*calls) != 0 {
+					t.Fatalf("web card stop: %+v %v", res, *calls)
+				}
+				return
+			}
 			wantCalls := append([]string(nil), (*calls)...)
 			terminal, terminalCalls := webPausedWorkspace(t, pause)
 			before := terminal.outputSeq.Load()

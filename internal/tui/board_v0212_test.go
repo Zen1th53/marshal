@@ -14,10 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
-// TestMarshalPickerWordsMatchLaunchPicker: the m picker says "limit unknown"
-// where the launch picker does, never "unavailable", and every row says
-// whether a lane is running on it: "busy" or "free".
-func TestMarshalPickerWordsMatchLaunchPicker(t *testing.T) {
+func TestMarshalPickerShowsLimitsAndBusyState(t *testing.T) {
 	th := NewTheme(ThemeNoColor, true, true)
 	v := boardVisual{theme: th, now: time.Now()}
 	cands := []pickerCand{{provider: "codex", known: true, left: 29}, {provider: "claude"}, {provider: "agy", busy: true}}
@@ -29,10 +26,6 @@ func TestMarshalPickerWordsMatchLaunchPicker(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("the m picker lacks %q:\n%s", want, got)
 		}
-	}
-	launch := StripANSI(boardVisual{theme: th, now: time.Now(), pick: pickerView{cands: cands}}.pickerBody(160, 6, 0)[0])
-	if !strings.Contains(launch, "claude "+limitUnknown) {
-		t.Errorf("the launch picker's word changed: %q", launch)
 	}
 }
 

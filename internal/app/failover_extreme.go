@@ -548,14 +548,13 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	// task, or the build is refused with the reason and the choices and the
 	// run is left as it is.
 	if ownerChoseWorker(*t) {
-		if refusal := models[t.Worker].modelErr; refusal != nil {
-			return providerDispatch{}, refusal
+		if err := s.ownerWorkerRefusal(ctx, *t, taskModel, models[t.Worker].modelErr, policy, now); err != nil {
+			if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && (s.markKnownEmptyFor(t.Worker, taskModel, now) || s.providerCoolingFor(t.Worker, taskModel, now)) {
+				err = errors.Join(errSafetyProviderLimit, err)
+			}
+			return providerDispatch{}, err
 		}
-		err := s.ownerWorkerRefusal(ctx, *t, taskModel, policy, now)
-		if err != nil && (s.markKnownEmptyFor(t.Worker, taskModel, now) || s.providerCoolingFor(t.Worker, taskModel, now)) {
-			err = errors.Join(errSafetyProviderLimit, err)
-		}
-		return models[t.Worker], err
+		return models[t.Worker], models[t.Worker].modelErr
 	}
 	disabled := !policy.ProviderEnabled(t.Worker)
 	// A worker the limits reader reports known-empty is cooling too; with

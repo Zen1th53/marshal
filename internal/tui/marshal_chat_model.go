@@ -101,6 +101,10 @@ const agyDefaultModelNote = "The agy Marshal runs agy's own default model: agy l
 // so that model's family is spent too.
 const agyDefaultModelSpent = "agy listed no Gemini 4 Neon model, so the chat would run agy's own default model, and every agy model family is at its limit now. Wait for agy's limit to reset or choose another Marshal (m)"
 
+// agyEveryFamilySpentRefusal is why an agy Marshal chat does not start
+// while the current reading has every agy model family spent.
+const agyEveryFamilySpentRefusal = "The agy Marshal chat did not start because every agy model family is at its limit now. Wait for agy's limit to reset or choose another Marshal."
+
 // agyEveryFamilySpent reports whether q, a current agy reading, leaves no
 // family any room: agy offers no family, or every window it reports is used
 // up. A stale or unknown reading never says so.

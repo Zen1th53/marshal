@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -27,6 +28,18 @@ func (e *roleModelError) Error() string {
 	return NoStrongModel + e.role + ". " + e.detail + ". Waiting for the owner."
 }
 
+const modelChoiceResolution = "Choose a specific model or make a strong model available, then continue."
+
+// NoStrongModelReason returns the owner-facing explanation and next step
+// for a role-model refusal, or an empty string for other failures.
+func NoStrongModelReason(cause error) string {
+	var refusal *roleModelError
+	if !errors.As(cause, &refusal) {
+		return ""
+	}
+	return RedactApprovalText(NoStrongModel + refusal.role + ". " + refusal.detail + ". " + modelChoiceResolution)
+}
+
 func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	var refusal *roleModelError
 	if !errors.As(cause, &refusal) {
@@ -37,7 +50,7 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	}
 	pause.Reason = RedactApprovalText(refusal.Error())
 	pause.Detail = RedactApprovalText(refusal.Error())
-	pause.Resolutions = []string{"Choose a specific model or make a strong model available, then continue."}
+	pause.Resolutions = []string{modelChoiceResolution}
 	return true
 }
 
@@ -84,8 +97,7 @@ func (s *MarshalService) selectRoleModel(ctx context.Context, settings marshal.S
 	return selection.selectModel(ctx, settings, provider, explicit, preferred, allowed)
 }
 
-// catalogRoleModel never probes the harness. An explicit
-// model may be weak. Pins name providers and do not waive the strength rule.
+// catalogRoleModel never probes the harness. An owner choice can use a weak model.
 func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.Settings, role, provider, explicit, preferred string, allowed []string) (string, error) {
 	provider = marshal.WorkerProviderID(provider)
 	if !settings.ProviderEnabled(provider) {
@@ -94,6 +106,11 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	if explicit != "" {
 		if _, err := project.FindBinary(provider); err != nil {
 			return "", &roleModelError{role: role, detail: provider + " " + explicit + ": provider CLI is unavailable"}
+		}
+		if role != "builder" {
+			if catalog, err := s.workerCatalog(ctx, provider); err == nil {
+				explicit = s.accountModel(provider, explicit, catalog)
+			}
 		}
 		if modelLimited(provider, explicit, time.Now()) {
 			return "", s.runtime.reviewRoomError(provider, explicit)
@@ -151,6 +168,36 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	return "", &roleModelError{role: role, detail: provider + " (" + strings.Join(reasons, ", ") + ")"}
 }
 
+// accountModel replaces a stale setting only when the account lists models.
+func (s *MarshalService) accountModel(provider, chosen string, catalog providers.Catalog) string {
+	if chosen == "" || len(catalog.Models) == 0 {
+		return chosen
+	}
+	fallback := ""
+	if provider == "codex" {
+		// Codex lists its preferred model first if the configured default is stale.
+		fallback = catalog.Models[0].ID
+	}
+	for _, m := range catalog.Models {
+		if providers.SameModel(provider, m.ID, chosen) || strings.EqualFold(m.Name, chosen) {
+			return chosen
+		}
+		if m.Default || providers.SameModel(provider, m.ID, catalog.Default) {
+			fallback = m.ID
+		}
+	}
+	if fallback == "" {
+		return chosen
+	}
+	line := manualOneLine(fmt.Sprintf("%s no longer offers %s. Using the account default %s.", provider, chosen, fallback))
+	if s != nil && s.RecordActivity != nil {
+		s.RecordActivity(line)
+	} else {
+		fmt.Fprintln(os.Stderr, line)
+	}
+	return fallback
+}
+
 // RoleModelWarning describes an owner's weak or unclassified model choice.
 func RoleModelWarning(role, provider, id string) string {
 	if reason := providers.StrongModelRejection(providers.Model{ID: id}); id != "" && reason != "" {
@@ -189,6 +236,9 @@ func (s *MarshalService) workerRoleModel(ctx context.Context, run marshal.Run, t
 		if err != nil || !s.currentRoleProfile(ctx, provider, profile) {
 			return "", &roleModelError{role: "builder", detail: provider + " has not passed its check"}
 		}
+		if preferred == "" && t.HasOwnerWorker() {
+			preferred = profile.DefaultModel
+		}
 		allowed = slices.Clone(profile.SupportedModels)
 		if allowed == nil {
 			allowed = []string{}
@@ -208,11 +258,32 @@ func (s *MarshalService) workerRoleModel(ctx context.Context, run marshal.Run, t
 			}
 		}
 	}
+	if t.HasOwnerWorker() {
+		return s.ownerBuilderModel(ctx, settings, provider, firstNonEmpty(explicit, preferred), allowed)
+	}
 	id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, allowed)
 	if err == nil && explicit == "" && providers.SameModel(provider, id, preferred) && (allowed == nil || providers.ContainsModel(provider, allowed, preferred)) {
 		id = preferred
 	}
 	return id, err
+}
+
+// An owner-selected worker may use its default even when the catalog
+// cannot confirm its strength. Keep the approved route and quota checks.
+func (s *MarshalService) ownerBuilderModel(ctx context.Context, settings marshal.Settings, provider, id string, allowed []string) (string, error) {
+	if !settings.ProviderEnabled(provider) {
+		return "", &ProviderDisabledError{Provider: provider}
+	}
+	if id == "" {
+		if catalog, err := s.workerCatalog(ctx, provider); err == nil {
+			id = catalog.Default
+		}
+	}
+	if id == "" && allowed == nil {
+		// Keep quota admission and launch on the same model family.
+		return usage.UsedModel(provider, ""), nil
+	}
+	return s.selectRoleModel(ctx, settings, "builder", provider, id, "", allowed)
 }
 
 func explicitWorkerModel(t marshal.Task, settings marshal.Settings, c *marshal.WorkerChoice) string {

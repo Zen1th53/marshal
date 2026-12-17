@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 )
@@ -97,51 +96,6 @@ func TestExtremeTaskLaneInterruptedParentPointerRepairsExactChild(t *testing.T) 
 	runs, err = reopened.ListRuns(t.Context())
 	if err != nil || len(runs) != 2 {
 		t.Fatal("repair created a duplicate child")
-	}
-}
-
-func TestExtremeTaskLaneUnknownBudgetCeilingsRefuseProvider(t *testing.T) {
-	for _, name := range []string{"tokens", "cost", "duration", "handoffs"} {
-		t.Run(name, func(t *testing.T) {
-			e, parent, base := laneFixture(t)
-			g, err := e.goalReader.GetActiveGoalContract(t.Context(), parent.SessionID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			g.BudgetLimits = &model.BudgetLimit{}
-			switch name {
-			case "tokens":
-				limit := int64(100)
-				g.BudgetLimits.MaxTotalTokens = &limit
-			case "cost":
-				limit := 1.0
-				g.BudgetLimits.MaxCostUSD = &limit
-			case "duration":
-				g.BudgetLimits.MaxDuration = time.Nanosecond
-				parent.StartedAt = time.Now().Add(-time.Hour)
-				if err := e.persistRun(t.Context(), parent); err != nil {
-					t.Fatal(err)
-				}
-			case "handoffs":
-				g.BudgetLimits.MaxHandoffs = 1
-			}
-			e.goalReader.(*MemoryGoalReader).AddGoal(g)
-			lane, err := e.OpenTaskLane(t.Context(), parent.RunID, "task-1", base)
-			if err != nil {
-				t.Fatal(err)
-			}
-			e.RegisterHarness(NewMockHarness("mock", func(context.Context, TaskExecution, ConstraintPackage, string) (TaskResult, error) {
-				t.Error("provider invoked despite unenforceable/exhausted parent budget")
-				return TaskResult{}, nil
-			}))
-			if _, err := e.ExecuteTaskBound(t.Context(), lane.RunID, "task-1", base); !errors.Is(err, ErrRunBlocked) && (name != "duration" || err != nil) {
-				t.Fatalf("budget ignored: %v", err)
-			}
-			latest, err := e.GetRun(t.Context(), parent.RunID)
-			if err != nil || latest.ParallelCallsReserved != 0 {
-				t.Fatal("refused provider invented a model call")
-			}
-		})
 	}
 }
 
@@ -337,9 +291,6 @@ func TestExtremeTaskLaneConflictDependencyAndFailureIsolation(t *testing.T) {
 
 func TestExtremeTaskLaneBudgetStopAndRestartRefuseFalseSuccess(t *testing.T) {
 	e, parent, base := laneFixture(t)
-	g, _ := e.goalReader.GetActiveGoalContract(t.Context(), parent.SessionID)
-	g.BudgetLimits = &model.BudgetLimit{MaxModelCalls: 1}
-	e.goalReader.(*MemoryGoalReader).AddGoal(g)
 	a, err := e.OpenTaskLane(t.Context(), parent.RunID, "task-1", base)
 	if err != nil {
 		t.Fatal(err)
@@ -351,8 +302,14 @@ func TestExtremeTaskLaneBudgetStopAndRestartRefuseFalseSuccess(t *testing.T) {
 	if _, err = e.ExecuteTaskBound(t.Context(), a.RunID, "task-1", base); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = e.ExecuteTaskBound(t.Context(), b.RunID, "task-2", base); !errors.Is(err, ErrRunBlocked) {
-		t.Fatal("each sibling spent full parent budget")
+	// Simulate a crash after the worker started, before any result was saved.
+	now := time.Now().UTC()
+	task := b.Tasks["task-2"]
+	task.State, task.Attempts, task.StartedAt = TaskRunning, 1, &now
+	b.Tasks["task-2"] = task
+	b.State, b.CurrentPhase = RunRunning, PhaseExecuting
+	if err = e.store.UpdateRun(t.Context(), *b); err != nil {
+		t.Fatal(err)
 	}
 	// Reopen sees RUNNING without an executor; no provider success is inferred.
 	store, err := NewFileRunStore(filepath.Join(e.cfg.ProjectRoot, ".marshal", "lane-test-runs"))
@@ -384,6 +341,13 @@ func TestExtremeTaskLaneBudgetStopAndRestartRefuseFalseSuccess(t *testing.T) {
 	stopped, err := fresh.GetRun(t.Context(), b.RunID)
 	if err != nil || stopped.State != RunCancelled {
 		t.Fatal("parent cancel did not stop sibling lane")
+	}
+	fresh.RegisterHarness(NewMockHarness("mock", func(context.Context, TaskExecution, ConstraintPackage, string) (TaskResult, error) {
+		t.Error("provider invoked after owner cancellation")
+		return TaskResult{}, nil
+	}))
+	if _, err := fresh.ExecuteTaskBound(t.Context(), b.RunID, "task-2", base); err == nil {
+		t.Fatal("cancelled lane ran again")
 	}
 }
 

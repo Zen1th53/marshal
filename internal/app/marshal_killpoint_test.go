@@ -108,8 +108,8 @@ func TestCloseRecoveryKillPoints(t *testing.T) {
 					var s *MarshalService
 					var repo, path string
 					if proof == "checks-only" {
-						s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
-						if _, err := s.Execute(t.Context(), "run", marshalBrief, nil); err != nil {
+						s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
+						if _, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil {
 							t.Fatal(err)
 						}
 					} else {
@@ -126,7 +126,7 @@ func TestCloseRecoveryKillPoints(t *testing.T) {
 					base := marshalGit(t, repo, "rev-parse", "refs/heads/main")
 					head := marshalGit(t, repo, "rev-parse", integrationRef())
 					crash := injectKillPoint(s, "close", boundary)
-					if err := s.Close(t.Context(), "run"); !errors.Is(err, crash) {
+					if err := deliverAsOwner(t, s, "run"); !errors.Is(err, crash) {
 						t.Fatalf("fault not reached: %v", err)
 					}
 					commits := marshalGit(t, repo, "rev-list", "--all", "--count")
@@ -178,8 +178,8 @@ func TestCloseRecoveryAdvancedWithoutFence(t *testing.T) {
 				var s *MarshalService
 				var repo, path string
 				if proof == "checks-only" {
-					s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
-					if _, err := s.Execute(t.Context(), "run", marshalBrief, nil); err != nil {
+					s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
+					if _, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil {
 						t.Fatal(err)
 					}
 				} else {
@@ -194,7 +194,7 @@ func TestCloseRecoveryAdvancedWithoutFence(t *testing.T) {
 					marshalGit(t, repo, "checkout", "--detach")
 				}
 				crash := injectKillPoint(s, "close", "authorized")
-				if err := s.Close(t.Context(), "run"); !errors.Is(err, crash) {
+				if err := deliverAsOwner(t, s, "run"); !errors.Is(err, crash) {
 					t.Fatalf("fault not reached: %v", err)
 				}
 				pending := loadRun(t, s)
@@ -238,8 +238,8 @@ func TestCloseRecoveryPartialTargetCheckout(t *testing.T) {
 			var s *MarshalService
 			var repo, path string
 			if proof == "checks-only" {
-				s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
-				if _, err := s.Execute(t.Context(), "run", marshalBrief, nil); err != nil {
+				s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
+				if _, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil {
 					t.Fatal(err)
 				}
 			} else {
@@ -251,7 +251,7 @@ func TestCloseRecoveryPartialTargetCheckout(t *testing.T) {
 				}
 			}
 			crash := injectKillPoint(s, "close", "git")
-			if err := s.Close(t.Context(), "run"); !errors.Is(err, crash) {
+			if err := deliverAsOwner(t, s, "run"); !errors.Is(err, crash) {
 				t.Fatalf("fault not reached: %v", err)
 			}
 			op := loadRun(t, s).Operation

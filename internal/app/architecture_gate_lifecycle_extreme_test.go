@@ -52,6 +52,7 @@ func closeFixtureUntil(t *testing.T, merge bool, configure ...func(*MarshalServi
 	t.Helper()
 	ctx := context.Background()
 	r, dir := conformanceRuntime(t, true)
+	compilableShopBase(t, dir)
 	// The runtime's state lives in the fixture repository; keep it out of
 	// the delivery's clean-checkout check.
 	exclude := filepath.Join(gitTest(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude")
@@ -120,6 +121,7 @@ func reviewedFixture(t *testing.T) (*Runtime, *MarshalService) {
 func pinnedArchitectureFixture(t *testing.T, allowDependency bool) (*Runtime, *MarshalService, marshal.Run, marshal.HandIn) {
 	t.Helper()
 	r, dir := conformanceRuntime(t, true)
+	compilableShopBase(t, dir)
 	if allowDependency {
 		allowStoreToUseAPI(t, r, true, "allow")
 	}
@@ -213,7 +215,7 @@ func TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves(t *testing.T) {
 		t.Fatalf("the fixture is not a checks-only delivery: %v", err)
 	}
 	allowStoreToUseAPI(t, r, false, "forbid")
-	err := s.Close(t.Context(), "run-arch")
+	err := deliverArchitectureRunAsOwner(t, r, s, "run-arch")
 	var stop *DeliveryStopError
 	if !errors.As(err, &stop) || !strings.Contains(stop.Reason, "part store uses part api") {
 		t.Fatalf("drifted delivery: %v", err)
@@ -226,7 +228,7 @@ func TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves(t *testing.T) {
 		t.Fatalf("run after a refused delivery: %s %v", run.State, loadErr)
 	}
 	allowStoreToUseAPI(t, r, true, "owner-accepted-links")
-	if err := s.Close(t.Context(), "run-arch"); err != nil {
+	if err := deliverArchitectureRunAsOwner(t, r, s, "run-arch"); err != nil {
 		t.Fatalf("delivery after the accepted revision: %v", err)
 	}
 	if got := gitTest(t, s.Repository, "rev-parse", "refs/heads/main"); got == main {
@@ -237,7 +239,7 @@ func TestCloseStopsOnArchitectureDriftBeforeTheTargetMoves(t *testing.T) {
 // A binding that cannot be written is named in the close record instead
 // of being dropped, and the delivery still completes.
 func TestCloseRecordsAnArchitectureBindingFailure(t *testing.T) {
-	_, s, main := closeFixture(t)
+	r, s, main := closeFixture(t)
 	// A held lock on the notes ref makes the binding's git note fail.
 	common := gitTest(t, s.Repository, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	lock := filepath.Join(common, "refs", "notes", architectureNotesRef+".lock")
@@ -247,7 +249,7 @@ func TestCloseRecordsAnArchitectureBindingFailure(t *testing.T) {
 	if err := os.WriteFile(lock, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Close(t.Context(), "run-arch"); err != nil {
+	if err := deliverArchitectureRunAsOwner(t, r, s, "run-arch"); err != nil {
 		t.Fatalf("delivery stopped by a binding failure: %v", err)
 	}
 	if got := gitTest(t, s.Repository, "rev-parse", "refs/heads/main"); got == main {
@@ -308,6 +310,7 @@ func TestManualOrderDriftIsFlaggedNeverBlocking(t *testing.T) {
 	const mismatch = "internal/store/s.go:store uses api without a declared dependency"
 	reviewStub(t, "accept", "mismatches", []string{mismatch})
 	r, dir := conformanceRuntime(t, true)
+	compilableShopBase(t, dir)
 	exclude := filepath.Join(gitTest(t, dir, "rev-parse", "--path-format=absolute", "--git-common-dir"), "info", "exclude")
 	if err := os.WriteFile(exclude, []byte(".marshal/\n/CAPABILITIES.yaml\n/PACK-VERSION.yaml\n/RUNTIME-VERSION.yaml\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -330,6 +333,7 @@ func TestManualOrderDriftIsFlaggedNeverBlocking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, service, "codex")
 	service.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
 		return constitution.RuntimeState{SandboxAvailable: true, NetworkEnforced: true, AuthorizedActor: true, EvidencePresent: true, EvidenceFresh: true, HarnessGovernance: constitution.GovernanceVerified}, nil
 	}
@@ -411,7 +415,7 @@ func reviewStub(t *testing.T, verdict, architecture string, mismatches []string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'codex-cli 1.0.0\\n'; exit 0; fi\ncat >/dev/null\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
+	script := fmt.Sprintf(fixtureProbes+"cat >/dev/null\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
 	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -448,11 +452,48 @@ func TestAutoMergePublishesDuringArchitectureRevision(t *testing.T) {
 func TestCloseFailsClosedOnAnUnreadableArchitecture(t *testing.T) {
 	r, s, main := closeFixture(t)
 	corruptAcceptedArchitecture(t, r)
-	err := s.Close(t.Context(), "run-arch")
+	err := deliverArchitectureRunAsOwner(t, r, s, "run-arch")
 	if err == nil || !strings.Contains(err.Error(), "cannot be read") {
 		t.Fatalf("delivery with an unreadable architecture: %v", err)
 	}
 	if got := gitTest(t, s.Repository, "rev-parse", "refs/heads/main"); got != main {
 		t.Fatalf("main moved to %s", got)
 	}
+}
+
+// compilableShopBase removes the fixture's api -> store import. Since v0.8.5
+// Marshal builds every Go hand-in itself and never offers one that does not
+// compile for merge; with api importing store, the hand-in in which store
+// starts using api is an import cycle. The architecture still lists the
+// api -> store dependency, so only the store -> api use is in question.
+func compilableShopBase(t *testing.T, dir string) {
+	t.Helper()
+	writeRepoFile(t, dir, "internal/api/h.go", "package api\n\nvar Y = 1\n")
+	gitTest(t, dir, "add", "internal/api/h.go")
+	gitTest(t, dir, "commit", "-m", "api without the store import")
+}
+
+// deliverArchitectureRunAsOwner delivers an Auto run the way the owner does
+// since v0.9.1: an ordinary close is refused, and the owner's answer on the
+// exact Deliver card runs the delivery on the fixture's own runtime (whose
+// accepted architecture the delivery gate reads).
+func deliverArchitectureRunAsOwner(t *testing.T, r *Runtime, s *MarshalService, id string) error {
+	t.Helper()
+	if err := s.Close(t.Context(), id); !errors.Is(err, ErrOwnerDeliveryRequired) {
+		t.Fatalf("ordinary close bypassed the owner's Deliver card: %v", err)
+	}
+	local, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := local.Context(t.Context())
+	return s.closeRun(ctx, id, func(marshal.Run) {
+		card, confirmed := r.OwnerDeliveryStatus(id)
+		if confirmed || card.RunID != id {
+			return
+		}
+		if err := r.ConfirmOwnerDelivery(ctx, card, "test owner confirms delivery"); err != nil {
+			t.Fatal(err)
+		}
+	}, true)
 }

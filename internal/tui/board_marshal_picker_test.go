@@ -6,7 +6,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 )
 
 // seedMarshalCandidates replaces the candidate seam with a fixed list for the
@@ -39,13 +38,10 @@ func TestMarshalPickerRowsAndKeys(t *testing.T) {
 	w, _ := boardWorkspace(t)
 	defer w.Close()
 	w.marshalSession().provider = "codex"
-	// Today: a reset later today reads as its clock alone.
-	today := time.Now()
-	out := time.Date(today.Year(), today.Month(), today.Day(), 15, 40, 0, 0, time.Local)
 	seedMarshalCandidates(t, []pickerCand{
 		{provider: "codex", left: 42, known: true, busy: true},
 		{provider: "claude", known: false},
-		{provider: "opencode", out: true, until: out},
+		{provider: "opencode", out: true},
 	})
 	ctx := t.Context()
 
@@ -56,7 +52,7 @@ func TestMarshalPickerRowsAndKeys(t *testing.T) {
 		t.Fatal("the Marshal picker is not open")
 	}
 	frame := plainFrame(w, 120, 40)
-	for _, want := range []string{"WHO PLANS?", "Codex", "now", "Claude Code", "limit unknown", "OpenCode", "out of limit until 15:40"} {
+	for _, want := range []string{"WHO PLANS?", "Codex", "now", "Claude Code", "limit unknown", "OpenCode", "temporarily unavailable · limits not reported"} {
 		if !strings.Contains(frame, want) {
 			t.Fatalf("picker frame lacks %q:\n%s", want, frame)
 		}
@@ -80,7 +76,7 @@ func TestMarshalPickerRowsAndKeys(t *testing.T) {
 		t.Fatal("m did not reopen the picker")
 	}
 	w.handleMarshalPickerKey(ctx, KeyEvent{Type: KeyRune, Rune: '3'})
-	if got := pickerLastOutput(w); got != "OpenCode cannot be chosen: out of limit until 15:40. Pick another." || !w.marshalPickerOpen() {
+	if got := pickerLastOutput(w); got != "OpenCode cannot be chosen: temporarily unavailable · limits not reported. Pick another." || !w.marshalPickerOpen() {
 		t.Fatalf("out-of-limit answer %q", got)
 	}
 }

@@ -3,11 +3,9 @@
 package startup_test
 
 import (
-	"context"
-	"strings"
 	"testing"
+	"time"
 
-	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/startup"
 )
 
@@ -16,15 +14,13 @@ import (
 // Marshal's first MARSHAL tool call, proves the provider ran a model. A
 // session on another provider proves nothing.
 func TestMarshalStepsProveTheWorkingMarshal(t *testing.T) {
-	root, p := plannerProject(t, "opencode", "opencode", "claude")
+	root, _ := plannerProject(t, "opencode", "opencode", "claude")
 	marshalStepsOn(t, root, "opencode")
-	r := startup.ObserveReadiness(context.Background(), p, root, marshal.ReviewPolicy{}, false)
-	if !r.PlannerRunnable || strings.Contains(r.Blocker, "has not been checked") && strings.Contains(r.Blocker, "opencode") {
-		t.Fatalf("working OpenCode Marshal reported unchecked: %+v", r)
+	if !startup.MarshalChatAnswered(root, "opencode", time.Now()) {
+		t.Fatal("missing matching step evidence")
 	}
-	root, p = plannerProject(t, "opencode", "opencode", "claude")
 	marshalStepsOn(t, root, "codex")
-	if r := startup.ObserveReadiness(context.Background(), p, root, marshal.ReviewPolicy{}, false); r.PlannerRunnable {
-		t.Fatalf("a session on another provider counted: %+v", r)
+	if startup.MarshalChatAnswered(root, "opencode", time.Now()) {
+		t.Fatal("a session on another provider counted")
 	}
 }

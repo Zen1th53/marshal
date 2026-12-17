@@ -28,8 +28,8 @@ func TestManualAttemptStorageOnSchema118(t *testing.T) {
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if version, err := s.SchemaVersion(ctx); err != nil || version != 118 {
-		t.Fatalf("schema version = %d, %v; want 118", version, err)
+	if version, err := s.SchemaVersion(ctx); err != nil || version < 118 {
+		t.Fatalf("schema version = %d, %v; want at least 118", version, err)
 	}
 	if got, err := s.ManualAttempts(ctx, "project", "run"); err != nil || len(got) != 1 || got[0] != attempt {
 		t.Fatalf("attempts = %+v, %v; want %+v", got, err, attempt)

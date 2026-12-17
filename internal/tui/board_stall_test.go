@@ -34,7 +34,7 @@ func TestStalledRunWithAMovedTaskOffersContinue(t *testing.T) {
 	w := stalledWorkspace(t, marshal.Reassigned)
 	stop, ok := w.stopVisual(w.marshalPanel()).stopNotice()
 	if !ok || !slices.Equal(stop.commands, []string{"continue"}) ||
-		stop.verb != "Continue" || stop.next != "Type continue or use Continue on the Web Board." {
+		stop.verb != "continue" || stop.next != "Press y and confirm with Enter to continue the run." {
 		t.Fatalf("stop = %+v, %v; want Continue", stop, ok)
 	}
 }

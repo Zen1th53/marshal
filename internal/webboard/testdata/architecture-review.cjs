@@ -13,7 +13,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
   const nodes = new Map(), requests = [], notices = [], replacements = [], removed = [], decoded = [];
   const frames = [], timers = new Map();
   let timerID = 0;
-  const location = { hash, search };
+  const location = { hash, search, origin: 'http://127.0.0.1:1234' };
   const cloneFrame = () => {
     const attrs = new Map();
     return {
@@ -90,7 +90,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     ['  var tokenKey', '  var docsURL'],
     ['  function asksOwner(', '  // ---- small helpers'],
     ['  var sigs', '  // ---- the frame'],
-    ['  // The header\'s segmented control', '  // ---- Home'],
+    ['  // ---- header and nav', '  // ---- Home'],
     ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
     ['  function renderArchitecture(', '  // ---- Team'],
     ['  function render(f)', '  function feedback('],
@@ -137,14 +137,14 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     async fail() { requests.shift().reject(new Error('disconnected')); await tick(); },
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
-    theme(choice) { node('theme-' + choice).click(); },
+    theme(choice) { node('theme-set-' + choice).click(); },
     viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
     fromFrame(message, source, origin = 'http://127.0.0.1:12345') { context.window.message({ source, origin, data: message }); },
     pressKey(key, extra = {}) { context.window.keydown({ key, target: { tagName: 'BODY' }, preventDefault() {}, ...extra }); },
     systemTheme(light) { system.matches = light; system.change(); },
     get facts() { return Object.fromEntries(node('ar-facts').children.map(row => [row.label, row.value])); },
     render(review, decision, chatAsked, stages = [], architecture) {
-      context.frame = { review, decision, architecture, top: {}, nowLine: { chatAsked, architecturePending: !!review && !review.readOnly }, plan: { stages }, ready: { checks: [] }, requests: [] };
+      context.frame = { review, decision, architecture, top: {}, nowLine: { chatAsked, fromYouArchitecture: !!decision && !chatAsked, architecturePending: !!review && !review.readOnly }, plan: { stages }, ready: { checks: [] }, requests: [] };
       if (decision) context.frame.act = { tokens: { 'choice:architecture.open/': 'choice-token' } };
       context.render(context.frame);
     },
@@ -181,7 +181,7 @@ test('a pending review keeps its dot when opened and loads only on Architecture'
   p.render(first);
   await p.answer(ok(first));
   assert.equal(p.panel.hidden, false);
-  assert.equal(p.iframe.attrs.get('src'), address + '&layout=classic');
+  assert.equal(p.iframe.attrs.get('src'), address + '&layout=classic&boardOrigin=http%3A%2F%2F127.0.0.1%3A1234');
   assert.equal(p.loading.hidden, false);
   assert.equal(p.iframe.attrs.has('data-loading'), true);
   p.iframe.load();
@@ -201,7 +201,7 @@ test('a pending review keeps its dot when opened and loads only on Architecture'
   p.render(second);
   const replacement = address.replace('12345', '23456');
   await p.answer(ok(second, replacement));
-  assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=classic');
+  assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=classic&boardOrigin=http%3A%2F%2F127.0.0.1%3A1234');
   assert.equal(p.frames.length, 2);
   assert.equal(p.loading.hidden, false);
   assert.equal(p.iframe.attrs.has('data-loading'), true);
@@ -215,7 +215,7 @@ test('a pending review keeps its dot when opened and loads only on Architecture'
 
 test('review preparation and the nav dot follow the decision and live review', async () => {
   const p = page();
-  const decision = { kind: 'architecture', choices: [{ id: 'architecture.open' }], nodes: [] };
+  const decision = { kind: 'architecture', choices: [{ id: 'architecture.open' }], lines: [], nodes: [] };
   p.render(undefined, decision);
   assert.equal(p.dot.hidden, false);
   p.render(undefined, decision, true);
@@ -276,16 +276,16 @@ test('Board auth loss unloads the iframe and invalidates outstanding lookups', a
   assert.equal(inFlight.iframe, null);
 });
 
-test('a replay disconnect keeps the last Board frame and explains recovery', () => {
+test('a replay disconnect keeps the last Board frame and explains recovery', async () => {
   const p = page();
   p.render();
   const last = p.frame;
-  p.event('event: link-reused\ndata: access revoked');
+  await p.loseAuth();
   p.event('event: board\ndata: {"v":1}');
   assert.equal(p.frame, last);
   assert.equal(p.offline.hidden, false);
-  assert.match(p.offline.textContent, /link was reused.*Press w.*new link/);
-  assert.match(p.offline.textContent, /marshal web copy/);
+  assert.match(p.offline.textContent, /session has expired.*get a new link/);
+  assert.match(p.offline.textContent, /marshal web.*marshal board/);
   assert.deepEqual(p.removed, ['marshal-board-session']);
 });
 
@@ -333,11 +333,11 @@ test('a read-only review has a status but no needs-you dot', async () => {
 test('a spent link explains how to get a new one without connecting', async () => {
   const p = page({ search: '?t=fresh', refusal: {
     code: 'link-already-used',
-    text: 'This Board link was already used. Press w in the terminal to get a new link.',
+    text: 'For safety the Board page opened with this link was signed out. Get a new link: type /marshal web in the chat, or run marshal board.',
   } });
   assert.equal(await p.spend(), false);
   assert.equal(p.offline.hidden, false);
-  assert.match(p.offline.textContent, /already used.*Press w in the terminal/);
+  assert.match(p.offline.textContent, /signed out.*Get a new link/);
   assert.equal(p.live.textContent, 'link already used');
 });
 
@@ -363,7 +363,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   assert.deepEqual(p.decoded, []);
   assert.equal(await p.spend(), true);
   p.render();
-  assert.equal(p.iframe.attrs.get('src'), address + '&layout=classic');
+  assert.equal(p.iframe.attrs.get('src'), address + '&layout=classic&boardOrigin=http%3A%2F%2F127.0.0.1%3A1234');
   assert.equal(p.requests.length, 0);
 
   const expired = page({ hash, search: '?t=fresh' });
@@ -376,7 +376,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   const replacement = address.replace('12345', '23456');
   p.render(first);
   await p.answer(ok(first, replacement));
-  assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=classic');
+  assert.equal(p.iframe.attrs.get('src'), replacement + '&layout=classic&boardOrigin=http%3A%2F%2F127.0.0.1%3A1234');
   p.render();
   assert.equal(p.iframe, null, 'a superseded handoff must stay closed');
 
@@ -385,7 +385,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   simultaneous.render(first);
   assert.equal(simultaneous.frames.length, 0, 'the frame review wins on first render');
   await simultaneous.answer(ok(first, replacement));
-  assert.equal(simultaneous.iframe.attrs.get('src'), replacement + '&layout=classic');
+  assert.equal(simultaneous.iframe.attrs.get('src'), replacement + '&layout=classic&boardOrigin=http%3A%2F%2F127.0.0.1%3A1234');
 
   for (const url of [address.replace('127.0.0.1', 'example.com'), address.replace('12345', '00'), address.replace('12345', '65536')]) {
     const unsafe = page({ hash: '#architecture/r=' + Buffer.from(url).toString('base64url'), search: '?t=fresh' });
@@ -402,7 +402,7 @@ test('one transient review lookup failure recovers on a quiet Board without a re
   p.runTimers();
   await new Promise(resolve => setImmediate(resolve));
   await p.answer(ok(first));
-  assert.equal(p.iframe.attrs.get('src'), address + '&layout=classic');
+  assert.equal(p.iframe.attrs.get('src'), address + '&layout=classic&boardOrigin=http%3A%2F%2F127.0.0.1%3A1234');
 });
 
 test('a withdrawn revision says so, on load and live, instead of asking for the Accept', async () => {
@@ -426,7 +426,7 @@ test('drafting and accepting revision 2 do not reload the accepted workspace', (
   p.render(undefined, undefined, false, [{ name: 'arch', state: 'current', note: 'Drafting revision 2' }]);
   assert.equal(p.states.at(-1), 'Drafting revision 2');
   assert.equal(p.acts.firstChild, undefined);
-  const decision = { kind: 'architecture', title: 'Review and Accept revision 2', choices: [{ id: 'architecture.open' }], nodes: [] };
+  const decision = { kind: 'architecture', title: 'Review and Accept revision 2', choices: [{ id: 'architecture.open' }], lines: [], nodes: [] };
   p.render(undefined, decision);
   const reads = p.workspaceReads;
   for (const summary of ['Five parts', 'Five parts with two edges']) p.render(undefined, { ...decision, summary });
@@ -487,15 +487,14 @@ test('the review frame goes full screen over the Board page without reloading', 
   p.runTimers();
   assert.equal(p.viewport.classList.set.has('full'), true);
   assert.equal(p.body.classList.set.has('ar-full'), true);
-  assert.equal(p.fullButton.textContent, 'Exit full screen');
-  assert.equal(p.fullButton.attrs.get('aria-pressed'), 'true');
+  assert.match(html, /id="ar-review-exit-full"[^>]*>Exit full screen/);
   assert.equal(states().at(-1)[0], true);
   assert.equal(p.iframe, frame);
   // Esc on the Board leaves.
   p.pressKey('Escape');
   p.runTimers();
   assert.equal(p.viewport.classList.set.has('full'), false);
-  assert.equal(p.fullButton.textContent, 'Full screen');
+  assert.equal(p.body.classList.set.has('ar-full'), false);
   // f on the Board toggles; typing an f does not.
   p.pressKey('f', { target: { tagName: 'TEXTAREA' } });
   p.runTimers();

@@ -3746,16 +3746,15 @@
   // this visit, but never redisplay a seen ID when Settings opens again.
   var seenDrops = new Set();
   var visitDrops = new Set();
-  // Older pages acknowledged only in browser storage. Drain those IDs
-  // through the same local action, including after an interrupted POST.
+  // Keep interrupted acknowledgements in this tab until the server accepts them.
   var unsavedDrops = new Set();
   try {
-    (localStorage.getItem("marshal-crash-drops") || "").split(" ").forEach(function (id) {
+    (sessionStorage.getItem("marshal-crash-drops") || "").split(" ").forEach(function (id) {
       if (id) { seenDrops.add(id); unsavedDrops.add(id); }
     });
   } catch (e) {}
   function saveDropAcknowledgements() {
-    try { localStorage.setItem("marshal-crash-drops", Array.from(unsavedDrops).join(" ")); } catch (e) {}
+    try { sessionStorage.setItem("marshal-crash-drops", Array.from(unsavedDrops).join(" ")); } catch (e) {}
   }
   function acknowledgeDrops(ids) {
     if (!ids.length) return;

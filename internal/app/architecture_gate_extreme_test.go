@@ -255,10 +255,16 @@ func TestHandInThatEmptiesAPartIsReturned(t *testing.T) {
 // lane "use" makes store import api by that path. Each passes its own
 // production hand-in check (before the move, the import is not the
 // project's own); together they form the forbidden store -> api use.
+// Since v0.9.3 a three-way merge goes on only when the merged result builds,
+// so api does not import store here: the combined use is forbidden by the
+// architecture, not an import cycle the compiler refuses first.
 func twoLaneFixture(t *testing.T) (*Runtime, *MarshalService, marshal.Run, string) {
 	t.Helper()
 	r, dir := conformanceRuntime(t, true)
 	writeRepoFile(t, dir, "go.mod", "module example.com/old\n\ngo 1.26\n")
+	writeRepoFile(t, dir, "internal/api/h.go", "package api\n")
+	writeRepoFile(t, dir, "internal/api/api.go", "package api\nvar Y = 1\n")
+	gitTest(t, dir, "add", "internal/api/api.go")
 	gitTest(t, dir, "commit", "-am", "base under another module path")
 	base := gitTest(t, dir, "rev-parse", "HEAD")
 	writeRepoFile(t, dir, "go.mod", "module example.com/shop\n\ngo 1.26\n")

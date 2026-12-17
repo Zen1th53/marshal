@@ -46,6 +46,7 @@ key() { printf '%%s' "$1" | tr -d '%%'; }
 case "$1" in
   display-message)
     case "$*" in
+      *"#{pane_dead} #{pane_dead_status}"*) echo "0 0"; exit 0;;
       *"#{pane_active}"*) [ -f "$d/active" ] && cat "$d/active"; exit 0;;
       *"#{pane_id} #{window_id} #{window_width} #{pane_width}"*)
         ww=$(cat "$d/winw")
@@ -194,7 +195,9 @@ func TestMarshalDockJoinsFollowsResizeAndUndocks(t *testing.T) {
 			// Ctrl+X and Alt+X stay with the chat (OpenCode's leader key).
 			allowed := []string{"F7", "F8", "F9", "F11", "F12"}
 			if fields[2] == dock {
-				allowed = append(allowed, "M-Right")
+				// v0.8.13: Esc closes a Board answer even while the chat has
+				// the keys (bindChatEscape), and otherwise reaches the chat CLI.
+				allowed = append(allowed, "M-Right", "Enter", "Escape")
 			} else {
 				allowed = append(allowed, "M-Left")
 			}
@@ -425,7 +428,7 @@ func TestMarshalKeyFocusesDockedChat(t *testing.T) {
 	f := newDockFake(t, 200)
 	w, _ := dockWorkspace(t)
 	f.pane("%7", "@1", 200)
-	f.write("panes", "%7\t@1\tchat\t42\t0\t\tCodex\n")
+	f.write("panes", "%7\t@1\tchat\t42\t0\t\t0\tCodex\n")
 	ctx := context.Background()
 	// No Board on screen: F11 is left to tmux and focuses nothing here.
 	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyF11}) {

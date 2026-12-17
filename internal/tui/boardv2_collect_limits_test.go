@@ -122,7 +122,7 @@ func TestLimitRowsAgyPerFamily(t *testing.T) {
 		t.Fatalf("argon row = %+v; it is the Gemini model's tightest window", argon)
 	}
 	for _, w := range buildV2Workers(in) {
-		if w.Provider == "agy" && (w.Tag == "at limit" || w.LeftPct != 99 || !strings.Contains(w.Detail, "Gemini 4 Argon wk") || w.TagTone == vm.ToneWarn) {
+		if w.Provider == "agy" && (w.Tag == "at limit" || w.LeftPct != 99 || !strings.Contains(w.Detail, "Gemini 4 Argon weekly") || w.TagTone == vm.ToneWarn) {
 			t.Fatalf("agy worker row = %+v; the spent family is not its workers' weekly figure", w)
 		}
 	}
@@ -142,22 +142,21 @@ func TestLimitRowsAgyPerFamily(t *testing.T) {
 	}
 }
 
-// The same reading with agy workers on a Claude model: agy is out, the
-// spent family drives it, and the reset carries its date.
+// The spent family keeps its reset date while Gemini remains usable.
 func TestLimitRowsAgyOutForSpentFamily(t *testing.T) {
 	in := liveLimitsIn("claude-opus-5-5-high")
 	l := limitsFor(t, buildV2Limits(in), "agy")
-	if l.State != vm.LimitOut || !strings.Contains(l.Reason, "for Claude and GPT until Nov 26 09:32") {
+	if l.State != vm.LimitUsable || !strings.Contains(l.Reason, "Claude and GPT weekly spent, resets Nov 26 09:32") {
 		t.Fatalf("agy = %+v", l)
 	}
 	for _, r := range l.Rows {
-		if want := r.Family == "Claude and GPT" && r.Window == "weekly"; r.Drives != want {
+		if want := r.Family == "Gemini" && r.Window == "5h"; r.Drives != want {
 			t.Errorf("row %+v drives=%v, want %v", r, r.Drives, want)
 		}
 	}
 	for _, w := range buildV2Workers(in) {
-		if w.Provider == "agy" && (w.Tag != "at limit" || w.Detail != "until Nov 26 09:32") {
-			t.Fatalf("agy worker row = %+v; the reset days away carries its date", w)
+		if w.Provider == "agy" && (w.Tag != "ready" || w.LeftPct != 100 || !strings.Contains(w.Detail, "Gemini 5h")) {
+			t.Fatalf("agy worker row = %+v; Gemini still has room", w)
 		}
 	}
 }
@@ -179,12 +178,20 @@ func TestLimitRowsClaudeNotReported(t *testing.T) {
 func TestLimitRowsOpencodeNotExposed(t *testing.T) {
 	in := liveLimitsIn("gemini-4-argon-high")
 	l := limitsFor(t, buildV2Limits(in), "opencode")
-	if l.State != vm.LimitNotChecked || len(l.Rows) != 1 || l.Rows[0].PercentLeft != -1 || l.Rows[0].Source != "no OpenCode Go limits" {
+	if l.State != vm.LimitNotChecked || len(l.Rows) != 1 || l.Rows[0].PercentLeft != -1 || l.Rows[0].Source != "limits not reported" {
 		t.Fatalf("opencode = %+v", l)
 	}
-	// Before the first reading every provider's limits are not checked.
+	// Before the first reading every provider's limits are not checked,
+	// except OpenCode's: since v0.9.0 it "shows one consistent statement"
+	// (its subscription allowance is never a provider-wide Board limit).
 	in.Quotas = nil
 	for _, l := range buildV2Limits(in) {
+		if l.Provider == "opencode" {
+			if len(l.Rows) != 1 || l.Rows[0].Source != "limits not reported" || l.Rows[0].PercentLeft != -1 {
+				t.Fatalf("opencode before a reading = %+v", l)
+			}
+			continue
+		}
 		if len(l.Rows) != 1 || l.Rows[0].Source != usage.CheckingLimits || l.Rows[0].PercentLeft != -1 {
 			t.Fatalf("%s before a reading = %+v", l.Provider, l)
 		}
@@ -295,7 +302,7 @@ func TestBoardLeavesResetSparkLimitUnknown(t *testing.T) {
 		{Label: "Spark · 5h", LimitID: "spark", LimitModel: "gpt-5.3-codex-spark", ResetsAt: in.Now},
 	}
 	in.Quotas["codex"] = q
-	if p := in.providerRunning("codex", "gpt-5.3-codex-spark"); p.Left != -1 || p.State == "limit" {
+	if p := in.providerRunning("codex", "gpt-5.3-codex-spark"); p.Left != 100 || p.Window.LimitID != "spark" || p.State == "limit" {
 		t.Fatalf("Spark inherited the main limit: %+v", p)
 	}
 }
@@ -380,7 +387,7 @@ func TestMarshalShowsItsOwnUnexpiredCodexWindows(t *testing.T) {
 		{Label: "wk", LeftPercent: 20, ResetsAt: in.Now},
 	}
 	in.Quotas["codex"] = q
-	if m := buildV2Marshal(in); m.Limit5hPct != 80 || m.WeeklyPct != -1 {
+	if m := buildV2Marshal(in); m.Limit5hPct != 80 || m.WeeklyPct != 100 {
 		t.Fatalf("Marshal limits = %+v", m)
 	}
 }
@@ -400,7 +407,7 @@ func TestArchitectureBuilderLimitsUseTheBoardReading(t *testing.T) {
 		w.usage.quotas = append(w.usage.quotas, q)
 	}
 	limits := w.architectureReviewHooks().BuilderLimits()
-	if limits["codex"] != "8% left" || limits["agy"] != "0% left" || limits["opencode"] != "no OpenCode Go limits" {
+	if limits["codex"] != "8% left" || limits["agy"] != "0% left" || limits["opencode"] != "limits not reported" {
 		t.Fatalf("picker limits from the Board's snapshot: %v", limits)
 	}
 }

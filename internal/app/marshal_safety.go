@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -27,11 +28,38 @@ func (s *MarshalService) checkFreshRetry(ctx context.Context, runID string, run 
 	if t.OwnerRetryCredit || t.AutomaticFreshRetries < freshRetryLimit(s.projectSettingsSnapshot(ctx, run.Settings)) {
 		return nil
 	}
-	pauseMarshal(&run, safetyPause(marshal.CodeRetriesUsed, t.PlanTaskID, "", run.State))
+	pause := safetyPause(marshal.CodeRetriesUsed, t.PlanTaskID, "", run.State)
+	if s.providerRetryPending(ctx, runID, t.PlanTaskID) {
+		pause.Reason = pause.ProviderRetryReason()
+	}
+	pauseMarshal(&run, pause)
 	if err := s.save(ctx, runID, run, rev); err != nil {
 		return err
 	}
 	return marshalPauseError(run)
+}
+
+// A provider cooldown clears its streak. Use the latest return so an older
+// outage cannot be mistaken for a subsequent review refusal.
+func (s *MarshalService) providerRetryPending(ctx context.Context, runID, taskID string) bool {
+	history, err := s.Store.MarshalDecisions(ctx, runID)
+	if err != nil {
+		return false
+	}
+	for i := len(history) - 1; i >= 0; i-- {
+		e := history[i]
+		if e.TaskID != taskID {
+			continue
+		}
+		switch e.Type {
+		case events.EventTypeMarshalTaskReturned:
+			kind, _ := e.Data["infra_failure"].(string)
+			return kind != "" && infraKindCoolsProvider(kind)
+		case events.EventTypeMarshalTaskDispatched:
+			return false
+		}
+	}
+	return false
 }
 
 func recordFreshRetry(t *marshal.Task) {

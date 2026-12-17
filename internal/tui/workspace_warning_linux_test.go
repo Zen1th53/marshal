@@ -33,10 +33,7 @@ func TestHugeNonGitFolderOpensTheBoard(t *testing.T) {
 	if strings.Contains(rendered, "too large to scan") {
 		t.Fatalf("the Board still refuses: %s", rendered)
 	}
-	board.send("q")
-	if err := board.cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
+	quitPTY(t, board)
 	if _, err := os.Lstat(filepath.Join(root, ".git")); !os.IsNotExist(err) {
 		t.Fatalf("unsafe folder was initialized: %v", err)
 	}
