@@ -11,6 +11,7 @@
 - Editing the goal prevents work approved for an earlier revision from being marked complete.
 - Withdrawing a final repair now saves its task status with the same checks as other tasks.
 - Pressing Enter at the prompt to replace an older control centre now selects Yes.
+- In the governed edition, the Ctrl+K actions list `/update` once instead of twice. Deciding from Ctrl+K on an architecture row you selected in the Inbox opens its card, even while the Marshal chat is asking you something.
 
 ## 1.0.4
 
