@@ -13,6 +13,7 @@
 - Pressing Enter at the prompt to replace an older control centre now selects Yes.
 - In the governed edition, the Ctrl+K actions list `/update` once instead of twice. Deciding from Ctrl+K on an architecture row you selected in the Inbox opens its card, even while the Marshal chat is asking you something.
 - Editing a line of the requirements card on the Web Board works again instead of always answering that the card changed.
+- A Marshal submission refused for its size shows once in Activity, not twice.
 
 ## 1.0.4
 
