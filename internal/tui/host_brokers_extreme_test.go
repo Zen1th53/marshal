@@ -249,7 +249,7 @@ func TestHostMCPApplicationSerializesRevocation(t *testing.T) {
 	w.AttachExecutionHost(host)
 	cfg := bindWorkspaceMCP(t, w)
 	lease := w.proposalMCP.active
-	submitMCP(t, cfg, `{"submission_id":"host-serial","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	submitMCP(t, cfg, `{"submission_id":"host-serial","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	pending := w.permissions.queue.Take(false)
 	if len(pending) != 1 {
 		t.Fatalf("pending requests: %+v", pending)

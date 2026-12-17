@@ -86,7 +86,7 @@ func TestV2MarshalClaudeInUse(t *testing.T) {
 	if m.Limit5hPct != 58 || m.WeeklyPct != 71 {
 		t.Fatalf("limits 5h %d wk %d", m.Limit5hPct, m.WeeklyPct)
 	}
-	if m.Doing != "ready" {
+	if m.Doing != "" {
 		t.Fatalf("doing %q", m.Doing)
 	}
 	// U5: never verified, but the live Marshal session proves it works.

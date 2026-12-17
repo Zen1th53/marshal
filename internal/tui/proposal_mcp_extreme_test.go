@@ -102,14 +102,14 @@ func TestLiveMCPProposalCanonicalApplicationAndIdempotency(t *testing.T) {
 }
 func TestLiveMCPRevocationStaleRecoveryAndQueueIsolation(t *testing.T) {
 	w, l, cfg := liveMCPFixture(t)
-	r := submitMCP(t, cfg, `{"submission_id":"pending","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	r := submitMCP(t, cfg, `{"submission_id":"pending","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	batch := w.permissions.queue.Take(false)
 	if len(batch) != 1 {
 		t.Fatal(batch)
 	}
 	old := batch[0]
 	w.revokeProposalLease(l)
-	if err := w.decidePermission(t.Context(), old, true, "test"); err == nil {
+	if err := w.decidePermission(t.Context(), old, true, "operator inbox; action=a"); err == nil {
 		t.Fatal("stale deferred effect applied")
 	}
 	if !w.staleProposalMCP(r.OccurrenceID) {

@@ -144,12 +144,12 @@ case "$1" in
     exit 0
     ;;
   list-panes)
-    printf '%%%%0\t@0\t%%s\t100\t0\t0\t\n' "$control"
+    printf '%%%%0\t@0\t%%s\t100\t0\t0\t0\n' "$control"
     if [ -f "$winFile" ]; then
       idx=1
       while read -r w; do
         if [ -n "$w" ]; then
-          printf '%%%%%%s\t@%%s\t%%s\t%%s\t0\t0\t\n' "$idx" "$idx" "$w" "$((100 + idx))"
+          printf '%%%%%%s\t@%%s\t%%s\t%%s\t0\t0\t0\n' "$idx" "$idx" "$w" "$((100 + idx))"
         fi
         idx=$((idx + 1))
       done < "$winFile"
@@ -699,9 +699,9 @@ case "$1" in
     exit 0
     ;;
   list-panes)
-    printf '%%%%0\t@0\tmarshal\t100\t0\t0\n'
-    printf '%%%%1\t@1\t%s\t101\t0\t0\n'
-    printf '%%%%2\t@2\t%s\t102\t0\t0\n'
+    printf '%%%%0\t@0\tmarshal\t100\t0\t0\t0\n'
+    printf '%%%%1\t@1\t%s\t101\t0\t0\t0\n'
+    printf '%%%%2\t@2\t%s\t102\t0\t0\t0\n'
     exit 0
     ;;
   list-windows)

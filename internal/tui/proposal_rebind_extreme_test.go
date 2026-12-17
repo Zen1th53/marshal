@@ -53,7 +53,7 @@ func TestRestartedMarshalChatRebindsOpenRequests(t *testing.T) {
 	p := &buildPendingDecision{request: req, provider: "codex", launchID: old.id, deadline: time.Now().Add(time.Minute), window: time.Minute, text: "Decision request"}
 	p.markDelivered(time.Now())
 	w.permissions.build.pending = map[string]*buildPendingDecision{"open-before-restart": p}
-	setting := submitMCP(t, oldCfg, `{"submission_id":"carried","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	setting := submitMCP(t, oldCfg, `{"submission_id":"carried","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	if setting.State != "admitted" {
 		t.Fatalf("setting: %+v", setting)
 	}
@@ -106,18 +106,15 @@ func TestRestartedMarshalChatRebindsOpenRequests(t *testing.T) {
 	if json.Unmarshal(out, &receipt) != nil || receipt.OccurrenceID != setting.OccurrenceID {
 		t.Fatalf("receipt in the restarted chat: %s", out)
 	}
-	var applied bool
-	for _, queued := range w.permissions.queue.Take(false) {
-		if queued.SourceOccurrence == setting.OccurrenceID {
-			if queued.SourceLaunch != live.id {
-				t.Fatalf("queued request still names the old launch: %+v", queued)
-			}
-			applied = w.routeBuildPermission(t.Context(), queued)
-		}
+	w.runPermissionQueue(t.Context())
+	items := w.boardInbox()
+	if len(items) != 1 || items[0].Request.SourceOccurrence != setting.OccurrenceID || items[0].Request.SourceLaunch != live.id || !items[0].Request.IsSettingRaise() {
+		t.Fatalf("raise did not reach its owner on the new launch: %+v", items)
 	}
+	confirmOwnerRequest(t, w, 'a', "/marshal settings rework-limit 3")
 	settings, err := w.store.GetMarshalSettings(t.Context(), w.projectID)
-	if !applied || err != nil || string(settings.Value.AcceptanceMode) != "marshal" {
-		t.Fatalf("carried submission not applied: %v %+v %v", applied, settings, err)
+	if err != nil || settings.Value.ReworkLimit != 3 {
+		t.Fatalf("carried submission not applied: %+v %v", settings, err)
 	}
 
 	var b vm.Board
@@ -172,7 +169,7 @@ func TestLateDeliveredRequestStillAnswerable(t *testing.T) {
 func TestQuitKeepsMarshalChatSubmissionsForNextStart(t *testing.T) {
 	marshalDecidesWork(t)
 	w, old, oldCfg := liveMCPFixture(t)
-	waiting := submitMCP(t, oldCfg, `{"submission_id":"waits-for-owner","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	waiting := submitMCP(t, oldCfg, `{"submission_id":"waits-for-owner","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	if waiting.State != "admitted" {
 		t.Fatalf("submission: %+v", waiting)
 	}
@@ -218,7 +215,7 @@ func TestQuitKeepsMarshalChatSubmissionsForNextStart(t *testing.T) {
 func TestQuitKeepsTheRevisionWhenTheChatEndsFirst(t *testing.T) {
 	marshalDecidesWork(t)
 	w, old, oldCfg := liveMCPFixture(t)
-	waiting := submitMCP(t, oldCfg, `{"submission_id":"revision-waits","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	waiting := submitMCP(t, oldCfg, `{"submission_id":"revision-waits","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	if waiting.State != "admitted" {
 		t.Fatalf("submission: %+v", waiting)
 	}
