@@ -46,8 +46,8 @@ func TestFailedVerificationPauseSaysWhichCriteriaAndWhy(t *testing.T) {
 	}
 	long := strings.Repeat("x", 2000)
 	session.Evidence[3].Reason = long
-	if got := verificationFailedPause(session, verification.VerificationFailed).Reason; len([]rune(got)) > 1000 || !strings.Contains(got, "…") {
-		t.Fatalf("a long reason is not bounded: %d", len(got))
+	if got := verificationFailedPause(session, verification.VerificationFailed).Reason; !strings.Contains(got, long) {
+		t.Fatalf("a long reason was clipped: %d", len(got))
 	}
 	if got := verificationFailedPause(verification.Session{}, verification.VerificationFailed).Reason; got != marshal.VerificationNotAccepted {
 		t.Fatalf("empty session: %q", got)

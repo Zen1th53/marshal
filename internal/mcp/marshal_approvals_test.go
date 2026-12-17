@@ -181,7 +181,7 @@ func TestMarshalApprovalsFiltersBoundRunAndRedacts(t *testing.T) {
 		if !strings.Contains(got.Command, "/approve execution:"+boundApp.ApprovalID) {
 			t.Fatalf("governed edition command = %q, want /approve execution:%s", got.Command, boundApp.ApprovalID)
 		}
-		if !strings.Contains(got.OwnerNotice, "owner") || !strings.Contains(got.MarshalNotice, "Only the owner can answer") {
+		if !strings.Contains(got.OwnerNotice, "awaits your decision under From you on the Board.") || !strings.Contains(got.MarshalNotice, "requires the owner's decision under From you on the Board.") {
 			t.Fatalf("governed edition notices must name owner authority: owner=%q marshal=%q", got.OwnerNotice, got.MarshalNotice)
 		}
 	}

@@ -21,18 +21,18 @@ func homeRunning() vm.Board {
 	}
 }
 
-// homePausedBoard is a run paused on a stuck task whose card's Enter moves
+// homePausedBoard is a run paused on a stuck task whose card’s y action moves
 // it to codex and continues.
 func homePausedBoard() vm.Board {
 	b := homeRunning()
 	b.Top.State, b.Top.StateTone = "PAUSED", vm.ToneBad
 	b.NowLine.FromYou, b.NowLine.FromYouOK = "run paused: rv06 stuck", false
-	b.Paused = &vm.Paused{Kind: "stalled", Title: "Paused · rv06 stuck", Actions: []vm.Key{{Key: "⏎", Label: "move rv06 to codex and continue"}, {Key: "x", Label: "stop the run"}}}
+	b.Paused = &vm.Paused{Kind: "stalled", Title: "Paused · rv06 stuck", Actions: []vm.Key{{Key: "y", Label: "move rv06 to codex and continue"}, {Key: "x", Label: "stop the run"}}}
 	return b
 }
 
 // The home screen at the sizes the owner named, in Unicode and ASCII: one
-// header, Now, From you, Web, the key bar, and nothing else.
+// header, Now, From you, the key bar, and nothing else.
 func TestHomeScreenGoldens(t *testing.T) {
 	for _, tc := range []struct {
 		name       string
@@ -83,7 +83,7 @@ func TestHomeScreenSmallSizes(t *testing.T) {
 	b := homePausedBoard()
 	frame := renderHome(v, b, homePrimaryOf(b, homeIn{}), 40, 10)
 	text := strings.Join(frame, "\n")
-	for _, want := range []string{"MARSHAL", "Now  ", "From you  ", "Web  ", "⏎ chat"} {
+	for _, want := range []string{"MARSHAL", "Now  ", "From you  ", "w web", "⏎ continue"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("40x10 lacks %q:\n%s", want, text)
 		}
@@ -101,7 +101,7 @@ func TestHomeScreenSmallSizes(t *testing.T) {
 // to open the web, and the Marshal's question in chat says Enter.
 func TestHomeFromYou(t *testing.T) {
 	paused := homePausedBoard()
-	if got, _ := homeFromYou(paused, homePrimaryOf(paused, homeIn{})); got != "run paused: rv06 stuck — y move rv06 to codex and continue" {
+	if got, _ := homeFromYou(paused, homePrimaryOf(paused, homeIn{})); got != "run paused: rv06 stuck — ⏎ or y move rv06 to codex and continue" {
 		t.Fatalf("paused: %q", got)
 	}
 	inbox := homeRunning()
@@ -110,7 +110,7 @@ func TestHomeFromYou(t *testing.T) {
 	if p := homePrimaryOf(inbox, homeIn{}); p.kind != "" {
 		t.Fatalf("an inbox decision got y: %+v", p)
 	}
-	if got, _ := homeFromYou(inbox, homePrimaryOf(inbox, homeIn{})); !strings.HasSuffix(got, "— o decides here · w opens the web") {
+	if got, _ := homeFromYou(inbox, homePrimaryOf(inbox, homeIn{})); !strings.HasSuffix(got, "— ^K decide opens it here · w opens the web") {
 		t.Fatalf("inbox: %q", got)
 	}
 	for _, kind := range []string{decisionArchitecture, decisionPlan, decisionGuard, decisionAsk, decisionChange, decisionNext} {
@@ -146,7 +146,7 @@ func TestHomeFromYouWithoutACard(t *testing.T) {
 		t.Fatalf("retry: %q", got)
 	}
 	ready := vm.Board{NowLine: vm.NowLine{FromYou: "nothing", FromYouOK: true}}
-	if got, _ := homeFromYou(ready, homePrimaryOf(ready, homeIn{verify: "claude"})); got != "claude is not checked yet — y check claude (one model call)" {
+	if got, _ := homeFromYou(ready, homePrimaryOf(ready, homeIn{verify: "claude"})); got != "nothing" {
 		t.Fatalf("verify: %q", got)
 	}
 	// A run on the Board is no time for a readiness check.
@@ -181,7 +181,7 @@ func TestHomeUndrawnPromptsTakeNoKeys(t *testing.T) {
 	}
 }
 
-// The first-run Marshal picker owns the keys even over a draft left in the
+// The Marshal model picker owns the keys even over a draft left in the
 // composer, a plain one or a command with its completion menu open.
 func TestPickerOwnsTheKeysOverADraft(t *testing.T) {
 	for _, draft := range []string{"hello", "/he"} {
@@ -193,19 +193,16 @@ func TestPickerOwnsTheKeysOverADraft(t *testing.T) {
 			if draft[0] == '/' {
 				w.completionOpen = true
 			}
-			w.openPicker([]pickerCand{{provider: "codex", known: true, left: 40}, {provider: "claude"}}, 0, "")
+			w.openPickerFor(pickerFor{current: "codex", cands: []pickerCand{{provider: "codex"}, {provider: "claude"}}})
 			ctx := context.Background()
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyDown})
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'x'})
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyBackspace})
-			if got := w.composer.Text(); got != draft {
-				t.Fatalf("the draft took the picker's keys: %q", got)
+			if view := w.marshalPickerPaint(); !view.open || view.cursor != 1 {
+				t.Fatalf("Down did not select Claude: %+v", view)
 			}
-			w.picker.mu.Lock()
-			sel, open := w.picker.sel, w.picker.open
-			w.picker.mu.Unlock()
-			if !open || sel != 1 {
-				t.Fatalf("the picker did not take Down: open %v sel %d", open, sel)
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'x'})
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc})
+			if got := w.composer.Text(); got != draft || w.marshalPickerOpen() {
+				t.Fatalf("the draft took the picker's keys: %q", got)
 			}
 		})
 	}
@@ -289,7 +286,7 @@ func TestWebBoardAutostartsWithoutOpeningTheBrowser(t *testing.T) {
 		t.Fatalf("web state %+v", s)
 	}
 	lines, _, _ := w.frameLinesFull(80, 24)
-	if text := StripANSI(strings.Join(lines, "\n")); !strings.Contains(text, "open with w") {
+	if text := StripANSI(strings.Join(lines, "\n")); !strings.Contains(text, "w web") {
 		t.Fatalf("home:\n%s", text)
 	}
 }
@@ -342,7 +339,7 @@ func TestWebBoardAutostartWithoutDisplay(t *testing.T) {
 	}
 	lines, _, _ := w.frameLinesFull(80, 24)
 	text := StripANSI(strings.Join(lines, "\n"))
-	if !strings.Contains(text, "no display here: /marshal web shows the link") || strings.Contains(text, "?t=") {
+	if !strings.Contains(text, "w web") || strings.Contains(text, "?t=") {
 		t.Fatalf("home:\n%s", text)
 	}
 }
@@ -434,7 +431,7 @@ func TestNowLineDeliveryBranch(t *testing.T) {
 // Marshal cannot run: the final check only runs before delivery.
 func TestUnverifiedDeliveryLineAsksForNothingMarshalCannotDo(t *testing.T) {
 	n := flowNowLine(flowIn{hasRun: true, run: marshal.Run{State: marshal.Closed, DeliveryKind: "manual_unverified"}})
-	want := "Delivered without a final check: run your own checks on the delivered commit. Next run, set a task's check with /marshal edit <task> check <command> (it sets that task's check, not a run-wide final check)"
+	want := "Delivered without a passing final check: run your own checks on the delivered commit."
 	if strings.Contains(want, "use-plan") {
 		t.Fatal("notice must not send an owner without a plan to /marshal use-plan")
 	}
@@ -483,8 +480,8 @@ func TestHomeUnverifiedDeliveryNoticeWrapsWithoutClipping(t *testing.T) {
 				noticeRows = append(noticeRows, strings.TrimSpace(plain))
 			}
 		}
-		if len(noticeRows) < 2 {
-			t.Fatalf("%d cols: notice did not wrap (%d rows):\n%s", cols, len(noticeRows), strings.Join(frame, "\n"))
+		if cols == 100 && len(noticeRows) != 1 || cols < 100 && len(noticeRows) < 2 {
+			t.Fatalf("%d cols: unexpected notice wrapping (%d rows):\n%s", cols, len(noticeRows), strings.Join(frame, "\n"))
 		}
 		got := strings.Join(noticeRows, " ")
 		if got != manualVerifyDelivered || strings.Contains(got, "…") {

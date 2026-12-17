@@ -52,7 +52,7 @@ func TestMarshalReviewPromptFollowsControlLevel(t *testing.T) {
 func TestMarshalReviewBriefNamesHandInAndAcceptanceBasis(t *testing.T) {
 	for _, control := range []marshal.Control{marshal.ControlFree, marshal.ControlStrict} {
 		prompt := reviewPrompt(t, control)
-		for _, want := range []string{"worker's own output is hand-in evidence", "not native history", "passing checks plus met acceptance criteria", "missing narrative", `\"result\":\"output written\"`, `"Passed":true`, "output exists"} {
+		for _, want := range []string{"worker's own output is hand-in evidence", "not native history", "HandIn.CheckResults from Marshal’s runtime check on this hand-in are the evidence of record", "missing pasted check output", `\"result\":\"output written\"`, `"Passed":true`, "output exists"} {
 			if !strings.Contains(prompt, want) {
 				t.Errorf("%s brief missing %q: %s", control, want, prompt)
 			}
@@ -62,7 +62,7 @@ func TestMarshalReviewBriefNamesHandInAndAcceptanceBasis(t *testing.T) {
 
 func TestArchitectureReviewerPromptIncludesSlice(t *testing.T) {
 	prompt := reviewPrompt(t, marshal.ControlFree)
-	for _, want := range []string{"ARCHITECTURE FOR THIS TASK", "api depends on store", "ArchitectureVerdict", "ArchitectureMismatches", "incomplete", "mismatch requires return", "file:part"} {
+	for _, want := range []string{"ARCHITECTURE FOR THIS TASK", "api depends on store", "ArchitectureVerdict", "ArchitectureMismatches", "explicitly set ArchitectureVerdict to conforms", "Apply the same blocker rule to architecture findings", "file:part"} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("missing %q", want)
 		}

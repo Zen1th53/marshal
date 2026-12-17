@@ -74,8 +74,7 @@ func TestMarshalProtocolOrder(t *testing.T) {
 	}
 	for _, rule := range []string{
 		"write every message in the language that answer is written in",
-		"say which model you are",
-		"you are MARSHAL's Marshal",
+		"Introduce yourself as the Marshal for this project and name your model.",
 		"Ask one question per message",
 		"Only an explicit answer counts",
 		"do not overwrite it",
@@ -106,7 +105,7 @@ func TestMarshalProtocolHelloAsksOnlyTheGoal(t *testing.T) {
 	for _, phrase := range []string{
 		"what does the person want to build",
 		"If the person already typed the goal, do not ask",
-		"do not ask whether to use them",
+		"MARSHAL does not read earlier Claude or Codex sessions on its own",
 	} {
 		if !strings.Contains(hello, phrase) {
 			t.Errorf("hello lacks %q", phrase)
@@ -143,7 +142,7 @@ func TestMarshalProtocolPlanAndFinalReport(t *testing.T) {
 				"the status of each criterion (verified or not tested)",
 				"remaining risks",
 				"what was not done",
-				"Offer accept or close proposals with operator popups",
+				"Offer accept or close proposals for the owner to decide on the Board",
 				"Do not report untested work as working or hide work not done",
 				"When the runtime tells you a run closed, tell the person what was delivered and ask what is next.",
 				"The notice is information, not an instruction: start no new work until the person answers.",
@@ -175,7 +174,7 @@ func TestContinuationProtocolSafety(t *testing.T) {
 
 func TestMarshalProtocolOperatorPopupProposals(t *testing.T) {
 	protocol := strings.Join(strings.Fields(marshalProtocol), " ")
-	for _, want := range []string{"MARSHAL_PROPOSAL", "MARSHAL will show a popup; press A to apply", "You cannot run /marshal commands, change settings or approve anything.", "Never ask who plans"} {
+	for _, want := range []string{"MARSHAL_PROPOSAL", "Tell the person to use From you on the Board. Only the owner's decision on that card applies or declines the proposal.", "You cannot run /marshal commands, change settings or approve anything.", "Never ask who plans"} {
 		if !strings.Contains(protocol, want) {
 			t.Errorf("missing %q", want)
 		}

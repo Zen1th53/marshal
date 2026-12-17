@@ -37,7 +37,7 @@ func (e *Engine) ValidateRequiredContextFenceCompletion(ctx context.Context, sna
 		return zero, nil, ErrIsolationCompromised
 	}
 	// Completion checks the approved work against its pinned plan and goal.
-	if err = e.validateRunGoal(ctx, root, false); err != nil {
+	if err = e.ValidateRunGoal(ctx, root); err != nil {
 		return zero, nil, err
 	}
 	p, err := e.planReader.GetActivePlan(ctx, root.ProjectID)

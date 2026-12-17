@@ -74,6 +74,11 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 		}
 		return &gateContract{ID: "PROJECT-CONTRACT", Revision: 2, Digest: "d2", Purpose: "power"}, nil
 	}
+	// Keep the synthetic contract pending. It has no backing draft
+	// from which the background review could be prepared.
+	ws.gates.mu.Lock()
+	ws.gates.prepare = archPrepare{digest: "d2", running: true, at: time.Now()}
+	ws.gates.mu.Unlock()
 	ws.refreshGates(ctx)
 	if editionExtreme {
 		if b := ws.boardV2(); !strings.Contains(b.NowLine.FromYou, "Accept the architecture (rev 2)") {
@@ -177,7 +182,7 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 		if b.Top.Run != "" || b.Top.State == "DONE" || b.LastRun {
 			t.Fatalf("%s still shows the closed run as the context: run %q state %q last %t", name, b.Top.Run, b.Top.State, b.LastRun)
 		}
-		if !strings.Contains(b.NowLine.FromYou, "check the requirements") {
+		if !strings.Contains(b.NowLine.FromYou, "Confirm requirements · 8 of 8") {
 			t.Fatalf("%s From you = %q, want the requirements", name, b.NowLine.FromYou)
 		}
 		if strings.Contains(b.NowLine.Work, "merged") {
@@ -197,10 +202,10 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 		t.Fatal("the next goal's requirements card was lost across a restart")
 	}
 	b := ws.boardV2()
-	if !strings.Contains(b.NowLine.FromYou, "check the requirements") {
+	if !strings.Contains(b.NowLine.FromYou, "Confirm requirements · 8 of 8") {
 		t.Fatalf("after a restart From you = %q", b.NowLine.FromYou)
 	}
-	if line, _ := homeFromYou(b, homePrimaryOf(b, ws.homeIn())); !strings.HasPrefix(line, "check the requirements — y ") {
+	if line, _ := homeFromYou(b, homePrimaryOf(b, ws.homeIn())); !strings.HasPrefix(line, "Confirm requirements · 8 of 8 — ⏎ or y ") {
 		t.Fatalf("From you keys: %q", line)
 	}
 	want := "Nothing to close yet: no work has started for this goal."
@@ -215,18 +220,16 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 // The hint keys on a From-you line belong to the ask it shows: an
 // architecture Accept line never takes the requirements card's y and e.
 func TestFromYouKeysBelongToTheAskShown(t *testing.T) {
-	b := vm.Board{Decision: &vm.Decision{Kind: decisionRequirements, Title: "Check the requirements"}}
-	b.NowLine = vm.NowLine{FromYou: "Accept the architecture (rev 2)", ArchitecturePending: true}
-	line, _ := homeFromYou(b, homePrimary{kind: decisionRequirements, label: "confirm all"})
-	if strings.Contains(line, "confirm all") || strings.Contains(line, "e edits") {
-		t.Fatalf("the Accept line took the requirements keys: %q", line)
+	in := flowIn{archPending: true, archRev: 2}
+	b := vm.Board{Decision: &vm.Decision{Kind: decisionRequirements, Title: "Confirm requirements"}}
+	applyFromYou(in, &b)
+	if line, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); line != "Confirm requirements — ⏎ or y confirms all · s types a correction" {
+		t.Fatalf("requirements before architecture: %q", line)
 	}
-	if !strings.Contains(line, "w opens the web") {
-		t.Fatalf("the Accept line names no key of its own: %q", line)
-	}
-	b.NowLine = vm.NowLine{FromYou: "check the requirements"}
-	if line, _ := homeFromYou(b, homePrimary{kind: decisionRequirements, label: "confirm all"}); line != "check the requirements — y confirm all · e edits a line" {
-		t.Fatalf("the requirements line: %q", line)
+	b.Decision = &vm.Decision{Kind: decisionArchitecture}
+	applyFromYou(in, &b)
+	if line, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); line != "Accept the architecture (rev 2) — a opens the review in the Web Board" {
+		t.Fatalf("architecture after requirements: %q", line)
 	}
 }
 
@@ -269,8 +272,7 @@ func TestClosedUndeliveredFooterKeepsTheBranch(t *testing.T) {
 	}
 	// A long note on a narrow Board wraps; the branch is never cut.
 	v := boardVisual{note: full}
-	b := vm.Board{}
-	lines := renderHome(v, b, homePrimary{}, 60, 20)
+	lines := v.wrapRows("› "+v.quietNote(full), "dim", 60, 20)
 	joined := StripANSI(strings.Join(lines, "\n"))
 	if !strings.Contains(joined, branch) {
 		t.Fatalf("the branch is cut on a 60-column Board:\n%s", joined)
@@ -488,13 +490,13 @@ func TestCheckMovedToAnotherProviderIsANote(t *testing.T) {
 
 // The first goal's Accept names its key like every later one.
 func TestFirstRevisionAcceptNamesItsKey(t *testing.T) {
-	b := vm.Board{NowLine: vm.NowLine{FromYou: "Accept the architecture (rev 1)", ArchitecturePending: true}}
-	if line, _ := homeFromYou(b, homePrimary{}); line != "Accept the architecture (rev 1) — a opens it in the browser" {
+	b := vm.Board{NowLine: vm.NowLine{FromYou: "Accept the architecture (rev 1)", ArchitecturePending: true, FromYouArchitecture: true}}
+	if line, _ := homeFromYou(b, homePrimary{}); line != "Accept the architecture (rev 1) — ^K architecture opens Architecture in the Web Board" {
 		t.Fatalf("rev 1 with no card: %q", line)
 	}
 	b.Decision = &vm.Decision{Kind: decisionArchitecture, Title: "Review and Accept revision 2"}
 	b.NowLine.FromYou = "Accept the architecture (rev 2)"
-	if line, _ := homeFromYou(b, homePrimary{}); line != "Accept the architecture (rev 2) — a opens it in the browser" {
+	if line, _ := homeFromYou(b, homePrimary{}); line != "Accept the architecture (rev 2) — a opens the review in the Web Board" {
 		t.Fatalf("rev 2 with its card: %q", line)
 	}
 }

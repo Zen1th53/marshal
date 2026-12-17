@@ -427,7 +427,7 @@ func TestInternalVerificationStopReadsPlain(t *testing.T) {
 	raw := "verification stopped: execution run conflict: required completion child identity/state"
 	r := marshal.Run{State: marshal.AwaitingUser, Pause: &marshal.Pause{Reason: raw, Resolutions: []string{"inspect the retained verification error and artifacts; resolve the reported cause, then /marshal resume to rerun verification"}, Code: marshal.CodeVerificationStopped, ResumeState: marshal.Verifying, Action: marshal.PauseResume}}
 	b := Project(Snapshot{RunID: "R1", Run: r}, nil)
-	if b.Run.Paused != "Marshal could not finish checking the run." || !reflect.DeepEqual(b.Run.Next, []string{"Press Enter to let the Marshal retry."}) {
+	if b.Run.Paused != "Marshal could not finish checking the run." || !reflect.DeepEqual(b.Run.Next, []string{"Press y and confirm with Enter to let the Marshal retry."}) {
 		t.Fatalf("board stop: %q %q", b.Run.Paused, b.Run.Next)
 	}
 	l, ok := NewActivityLine(events.Event{Type: events.EventTypeMarshalEscalated, Data: map[string]any{"reason": raw, "role": "verification"}})
@@ -452,7 +452,7 @@ func TestBareCodeVerificationStopReadsPlain(t *testing.T) {
 	for _, raw := range []string{"REQUIRED_CONTEXT_REVIEW_PENDING", "integrated result is not verified: REQUIRED_CONTEXT_REVIEW_PENDING", "verification stopped: REQUIRED_CONTEXT_REVIEW_PENDING"} {
 		r := marshal.Run{State: marshal.AwaitingUser, Pause: &marshal.Pause{Reason: raw, Resolutions: []string{"inspect the verification error, repair the check output/source or re-review the current goal and plan after a runtime upgrade, then /marshal resume to rerun verification"}, Code: marshal.CodeVerificationStopped, ResumeState: marshal.Verifying, Action: marshal.PauseResume}}
 		b := Project(Snapshot{RunID: "R1", Run: r}, nil)
-		if b.Run.Paused != plain || !reflect.DeepEqual(b.Run.Next, []string{"Press Enter to let the Marshal retry."}) {
+		if b.Run.Paused != plain || !reflect.DeepEqual(b.Run.Next, []string{"Press y and confirm with Enter to let the Marshal retry."}) {
 			t.Fatalf("board stop for %q: %q %q", raw, b.Run.Paused, b.Run.Next)
 		}
 		l, ok := NewActivityLine(events.Event{Type: events.EventTypeMarshalEscalated, Data: map[string]any{"reason": raw, "role": "independent-verifier"}})
@@ -470,7 +470,7 @@ func TestFailedVerificationReadsPlain(t *testing.T) {
 	raw := "verification failed: VERIFICATION_FAILED"
 	r := marshal.Run{State: marshal.AwaitingUser, Pause: &marshal.Pause{Reason: raw, Resolutions: []string{"/marshal resume to retry verification"}, Code: marshal.CodeVerificationFailed, ResumeState: marshal.Verifying, Action: marshal.PauseResume}}
 	b := Project(Snapshot{RunID: "R1", Run: r}, nil)
-	if !strings.HasPrefix(b.Run.Paused, "The final check did not accept the result.") || strings.Contains(b.Run.Paused, "VERIFICATION_FAILED") || !reflect.DeepEqual(b.Run.Next, []string{"Press Enter to let the Marshal retry."}) {
+	if !strings.HasPrefix(b.Run.Paused, "The final check did not accept the result.") || strings.Contains(b.Run.Paused, "VERIFICATION_FAILED") || !reflect.DeepEqual(b.Run.Next, []string{"Press y and confirm with Enter to let the Marshal retry."}) {
 		t.Fatalf("board stop: %q %q", b.Run.Paused, b.Run.Next)
 	}
 	l, ok := NewActivityLine(events.Event{Type: events.EventTypeMarshalEscalated, Data: map[string]any{"reason": raw}})

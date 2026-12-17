@@ -52,8 +52,7 @@ func (c *checksOnlyRecorder) count() int {
 	return len(c.heads)
 }
 
-// checksOnlyFixture is a one-task run whose approved review policy opts out
-// of the final model check, with every verifier role unavailable.
+// checksOnlyFixture sets the approved policy on a one-task run with no verifier.
 func checksOnlyFixture(t *testing.T, accept marshal.AcceptanceMode, policy marshal.ReviewPolicy) (*MarshalService, string, string, *checksOnlyRecorder) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "state.db")
@@ -77,7 +76,7 @@ func checksOnlyFixture(t *testing.T, accept marshal.AcceptanceMode, policy marsh
 	return s, repo, dbPath, recorder
 }
 
-var finalModelOff = marshal.ReviewPolicy{FinalModel: marshal.FinalModelOff}
+var checksOnlyPolicy = marshal.ReviewPolicy{CrossReview: marshal.CrossReviewOff}
 
 func countAttestations(t *testing.T, dbPath string) int {
 	t.Helper()
@@ -151,7 +150,7 @@ func TestExecuteChecksOnlyWithoutIndependentVerifier(t *testing.T) {
 			name = "legacy"
 		}
 		t.Run(name, func(t *testing.T) {
-			s, repo, dbPath, recorder := checksOnlyFixture(t, marshal.AcceptMarshal, finalModelOff)
+			s, repo, dbPath, recorder := checksOnlyFixture(t, marshal.AcceptMarshal, checksOnlyPolicy)
 			ctx := t.Context()
 			if legacy {
 				stored, err := s.Store.GetMarshalRun(ctx, s.ProjectID, "run")
@@ -195,7 +194,7 @@ func TestExecuteChecksOnlyWithoutIndependentVerifier(t *testing.T) {
 // pass decision, keeps the run verifying with a receipt, and an owner Close
 // then delivers. Failed and unknown checks block.
 func TestVerifierOffStillRunsApprovedChecks(t *testing.T) {
-	s, repo, dbPath, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
+	s, repo, dbPath, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 	ctx := t.Context()
 	run, err := s.Execute(ctx, "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Verifying {
@@ -219,7 +218,7 @@ func TestVerifierOffStillRunsApprovedChecks(t *testing.T) {
 
 	for _, mode := range []string{"failed", "unknown"} {
 		t.Run(mode, func(t *testing.T) {
-			s, repo, _, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
+			s, repo, _, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 			ctx := t.Context()
 			if _, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil {
 				t.Fatal(err)
@@ -255,13 +254,13 @@ func TestVerifierOffStillRunsApprovedChecks(t *testing.T) {
 // session, no attestation, no verifier event, and the receipt names the
 // omitted role.
 func TestCanonicalOptOutProducesChecksOnlyReceiptAndNoAttestation(t *testing.T) {
-	s, repo, dbPath, recorder := checksOnlyFixture(t, marshal.AcceptMarshal, marshal.ReviewPolicy{FinalModel: marshal.FinalModelOff, CrossReview: marshal.CrossReviewOff})
+	s, repo, dbPath, recorder := checksOnlyFixture(t, marshal.AcceptMarshal, checksOnlyPolicy)
 	canonical := 0
 	s.requiredCanonicalVerification = func(context.Context, string, marshal.Run, string) (verification.Session, verification.Binding, error) {
 		canonical++
 		return verification.Session{}, verification.Binding{}, errors.New("canonical verification must not run")
 	}
-	run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
+	run, err := executeAndDeliver(t, s, t.Context(), "run", marshalBrief, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +269,7 @@ func TestCanonicalOptOutProducesChecksOnlyReceiptAndNoAttestation(t *testing.T) 
 		t.Fatalf("canonical verification ran %d times", canonical)
 	}
 	roles := strings.Join(run.ChecksOnly.OmittedRoles, ",")
-	if roles != "independent-verifier,cross-review" || run.ChecksOnly.PolicyDigest == "" || run.ChecksOnly.ChecksDigest == "" || run.ChecksOnly.Authority != "standing-close-authorization" {
+	if roles != "independent-verifier,cross-review" || run.ChecksOnly.PolicyDigest == "" || run.ChecksOnly.ChecksDigest == "" || run.ChecksOnly.Authority != "owner-close" {
 		t.Fatalf("receipt binding incomplete: %+v", run.ChecksOnly)
 	}
 }
@@ -278,7 +277,7 @@ func TestCanonicalOptOutProducesChecksOnlyReceiptAndNoAttestation(t *testing.T) 
 // A retained receipt is dropped on resume once it no longer binds the run,
 // and an amendment clears it; the close always takes a fresh receipt.
 func TestChecksOnlyResumeAmendCloseBinding(t *testing.T) {
-	s, _, _, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
+	s, _, _, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 	ctx := t.Context()
 	run, err := s.Execute(ctx, "run", marshalBrief, nil)
 	if err != nil || run.ChecksOnly == nil {
@@ -315,7 +314,7 @@ func TestChecksOnlyResumeAmendCloseBinding(t *testing.T) {
 	}
 
 	t.Run("amend-clears", func(t *testing.T) {
-		s, _, _, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
+		s, _, _, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 		ctx := t.Context()
 		if run, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil || run.ChecksOnly == nil {
 			t.Fatalf("execute: %v", err)
@@ -391,7 +390,7 @@ func pendingChecksOnlyClose(t *testing.T, s *MarshalService) marshal.Run {
 
 func TestChecksOnlyCloseFenceAndGitRecovery(t *testing.T) {
 	verified := func(t *testing.T) (*MarshalService, string, *checksOnlyRecorder) {
-		s, repo, _, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
+		s, repo, _, recorder := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 		if run, err := s.Execute(t.Context(), "run", marshalBrief, nil); err != nil || run.State != marshal.Verifying {
 			t.Fatalf("execute: %s %v", run.State, err)
 		}
@@ -628,7 +627,7 @@ func checksOnlyRequiredContextCloseFence(t *testing.T) {
 	}
 	run := stored.Value
 	seedChecksOnlyAcceptedReview(t, r, runID, run)
-	run.Settings.ReviewPolicy.FinalModel = marshal.FinalModelOff
+	run.Settings.ReviewPolicy.CrossReview = marshal.CrossReviewOff
 	run.ReviewPolicy = marshal.NewReviewPolicySnapshot(run.Settings.ReviewPolicy, "", "owner", time.Now().UTC())
 	if _, err = r.store.SetMarshalRun(ctx, r.ProjectID(), runID, run, stored.Revision); err != nil {
 		t.Fatal(err)
@@ -733,7 +732,7 @@ func TestCanonicalOptOutRuntimeWiredClose(t *testing.T) {
 	}
 	run := stored.Value
 	seedChecksOnlyAcceptedReview(t, r, source.marshalRunID, run)
-	run.Settings.ReviewPolicy.FinalModel = marshal.FinalModelOff
+	run.Settings.ReviewPolicy.CrossReview = marshal.CrossReviewOff
 	run.ReviewPolicy = marshal.NewReviewPolicySnapshot(run.Settings.ReviewPolicy, "", "owner", time.Now().UTC())
 	run.Repository, err = service.repositoryIdentity(ctx)
 	if err != nil {
@@ -782,7 +781,7 @@ func TestCanonicalOptOutRuntimeWiredClose(t *testing.T) {
 	}
 }
 
-// Turning cross-review off by itself (leaving final-model at its default)
+// Turning cross-review off by itself
 // selects checks-only proof when the approved policy allows it, in both
 // VerifyMerged and Close/Execute, with zero canonical attestations.
 func TestCrossReviewOffAloneSelectsChecksOnlyProof(t *testing.T) {
@@ -825,8 +824,9 @@ func TestCrossReviewOffAloneSelectsChecksOnlyProof(t *testing.T) {
 func TestChecksOnlyRefusesMissingOrDisagreeingMandatoryReview(t *testing.T) {
 	t.Run("missing-or-disagreeing-task-review", func(t *testing.T) {
 		cases := []struct {
-			name   string
-			mutate func(t *testing.T, s *MarshalService, dbPath string)
+			name             string
+			independentError string
+			mutate           func(t *testing.T, s *MarshalService, dbPath string)
 		}{
 			{
 				name: "missing-review",
@@ -862,7 +862,8 @@ func TestChecksOnlyRefusesMissingOrDisagreeingMandatoryReview(t *testing.T) {
 				},
 			},
 			{
-				name: "missing-mandatory-independent-review",
+				name:             "missing-mandatory-independent-review",
+				independentError: "mandatory independent review missing",
 				mutate: func(t *testing.T, s *MarshalService, dbPath string) {
 					db, err := sql.Open("sqlite", dbPath)
 					if err != nil {
@@ -882,7 +883,8 @@ func TestChecksOnlyRefusesMissingOrDisagreeingMandatoryReview(t *testing.T) {
 				},
 			},
 			{
-				name: "disagreeing-mandatory-independent-review",
+				name:             "disagreeing-mandatory-independent-review",
+				independentError: "mandatory independent review disagreed",
 				mutate: func(t *testing.T, s *MarshalService, dbPath string) {
 					db, err := sql.Open("sqlite", dbPath)
 					if err != nil {
@@ -909,13 +911,30 @@ func TestChecksOnlyRefusesMissingOrDisagreeingMandatoryReview(t *testing.T) {
 		}
 		for _, tc := range cases {
 			t.Run(tc.name, func(t *testing.T) {
-				s, repo, dbPath, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
+				s, repo, dbPath, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 				ctx := t.Context()
 				if run, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil || run.State != marshal.Verifying {
 					t.Fatalf("execute: state=%s err=%v", run.State, err)
 				}
 				base := marshalGit(t, repo, "rev-parse", "refs/heads/main")
 				tc.mutate(t, s, dbPath)
+				// Cross-review is optional on checks-only runs. Exercise the
+				// mandatory independent review guard with a required snapshot.
+				if tc.independentError != "" {
+					run, err := s.Snapshot(ctx, "run")
+					if err != nil {
+						t.Fatal(err)
+					}
+					run.Settings.ReviewPolicy = marshal.DefaultReviewPolicy()
+					run.ReviewPolicy = marshal.NewReviewPolicySnapshot(run.Settings.ReviewPolicy, "", "owner", time.Now().UTC())
+					if _, err := s.validateChecksOnlyMandatoryReviews(ctx, "run", run); err == nil || !strings.Contains(err.Error(), tc.independentError) {
+						t.Fatalf("required cross-review accepted %s: %v", tc.name, err)
+					}
+					if got := marshalGit(t, repo, "rev-parse", "refs/heads/main"); got != base {
+						t.Fatalf("target moved despite %s", tc.name)
+					}
+					return
+				}
 				if decision, err := s.VerifyMerged(ctx, "run", knownCharge()); err == nil || decision == verification.ChecksOnlyPassed {
 					t.Fatalf("VerifyMerged passed with %s: decision=%s err=%v", tc.name, decision, err)
 				}
@@ -951,7 +970,7 @@ func TestChecksOnlyRefusesMissingOrDisagreeingMandatoryReview(t *testing.T) {
 					t.Fatal(err)
 				}
 				run := stored.Value
-				run.Settings.ReviewPolicy.FinalModel = marshal.FinalModelOff
+				run.Settings.ReviewPolicy.CrossReview = marshal.CrossReviewOff
 				run.ReviewPolicy = marshal.NewReviewPolicySnapshot(run.Settings.ReviewPolicy, "", "owner", time.Now().UTC())
 				if _, err = r.store.SetMarshalRun(ctx, r.ProjectID(), runID, run, stored.Revision); err != nil {
 					t.Fatal(err)
@@ -1014,7 +1033,7 @@ func TestChecksOnlyCloseFenceRefusesChangedOwnerAndProjectContext(t *testing.T) 
 			}
 			run := stored.Value
 			seedChecksOnlyAcceptedReview(t, r, runID, run)
-			run.Settings.ReviewPolicy.FinalModel = marshal.FinalModelOff
+			run.Settings.ReviewPolicy.CrossReview = marshal.CrossReviewOff
 			run.ReviewPolicy = marshal.NewReviewPolicySnapshot(run.Settings.ReviewPolicy, "", "owner", time.Now().UTC())
 			if _, err = r.store.SetMarshalRun(ctx, r.ProjectID(), runID, run, stored.Revision); err != nil {
 				t.Fatal(err)

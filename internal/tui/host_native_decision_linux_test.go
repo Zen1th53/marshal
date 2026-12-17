@@ -82,8 +82,8 @@ func TestHostSettingProposalBoardUsesHostDelivery(t *testing.T) {
 	w.attachNativeChat(tr, root, dir, nil, nil, nil, "", false, "claude")
 	w.activateNativeProposalMCP(dir)
 	lease := w.proposalMCP.active
-	object := "/marshal settings control strict"
-	raw, _ := json.Marshal(map[string]any{"submission_id": "board-setting", "proposal": map[string]string{"action": "setting", "key": "control", "value": "strict"}})
+	object := "/marshal settings rework-limit 3"
+	raw, _ := json.Marshal(map[string]any{"submission_id": "board-setting", "proposal": map[string]string{"action": "setting", "key": "rework-limit", "value": "3"}})
 	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", raw); err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestHostSettingDecisionFromReplacementBoard(t *testing.T) {
 	w.activateNativeProposalMCP(dir)
 	lease := w.proposalMCP.active
 	w.Close()
-	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", json.RawMessage(`{"submission_id":"replacement-setting","proposal":{"action":"setting","key":"control","value":"strict"}}`)); err != nil {
+	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", json.RawMessage(`{"submission_id":"replacement-setting","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	replacement := NewWorkspace(w.store, w.projectID, w.sessionID)
@@ -173,10 +173,10 @@ func TestHostSettingDecisionFromReplacementBoard(t *testing.T) {
 	tr.mu.Lock()
 	sent := append([]string(nil), tr.sent...)
 	tr.mu.Unlock()
-	if len(sent) != 1 || !strings.Contains(sent[0], "applied: /marshal settings control strict") || len(host.PendingPermissions()) != 0 {
+	if len(sent) != 1 || !strings.Contains(sent[0], "applied: /marshal settings rework-limit 3") || len(host.PendingPermissions()) != 0 {
 		t.Fatalf("replacement Board did not deliver through host: %+v", sent)
 	}
-	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", json.RawMessage(`{"submission_id":"revoked-setting","proposal":{"action":"setting","key":"control","value":"free"}}`)); err != nil {
+	if _, err := w.handleProposalMCP(t.Context(), lease, "submit", json.RawMessage(`{"submission_id":"revoked-setting","proposal":{"action":"setting","key":"rework-limit","value":"4"}}`)); err != nil {
 		t.Fatal(err)
 	}
 	pending = host.PendingPermissions()
@@ -184,7 +184,7 @@ func TestHostSettingDecisionFromReplacementBoard(t *testing.T) {
 		t.Fatalf("pending before revocation: %+v", pending)
 	}
 	w.revokeProposalLease(lease)
-	if err := replacement.decidePermission(t.Context(), pending[0], true, "operator inbox"); err == nil {
+	if err := replacement.decidePermission(t.Context(), pending[0], true, "operator inbox; action=a"); err == nil {
 		t.Fatal("revoked receiver accepted decision")
 	}
 	if len(host.PendingPermissions()) != 1 {

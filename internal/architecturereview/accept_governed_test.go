@@ -35,7 +35,9 @@ func TestGovernedRejectsManualStampedAcceptance(t *testing.T) {
 	open := newFixture(t, func(_ context.Context, envelope json.RawMessage) (json.RawMessage, error) {
 		return resultFixture(envelope, "needs_clarification", false), nil
 	})
-	if err := applyFixture(t, open, requestFixture(t, open, "submit")); err != nil {
+	req := requestFixture(t, open, "submit")
+	req["request_type"] = "change"
+	if err := applyFixture(t, open, req); err != nil {
 		t.Fatal(err)
 	}
 	waitFixture(t, open, "needs_clarification")

@@ -89,7 +89,10 @@ func TestPTYFreshProjectOpensOnTheBoard(t *testing.T) {
 	// The home screen: From you, the Marshal on its line, and the key bar.
 	s.mustSee("From you  ")
 	s.mustSee("Marshal")
-	s.mustSee("⏎ chat")
+	s.mustSee("^K more")
+	if screen := s.screenText(40, 140); !strings.Contains(screen, "⏎ chat") {
+		t.Fatalf("missing chat key on the Board: %s", screen)
+	}
 	s.mustNotSee("Native sessions")
 	s.send("s")
 	s.mustSee("to the Marshal ›")

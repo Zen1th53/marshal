@@ -97,19 +97,20 @@ func TestFirstUseVerifyResultIsAChipAndOneActivityLine(t *testing.T) {
 	defer func() { lookPath = execLookPath }()
 	w.loadFirstUse(context.Background())
 	// The owner chose codex as the Marshal and it was never checked: Home
-	// offers a check of that provider, and of no other.
+	// leaves the check to first use. Exercise the verification result directly.
 	w.v2m.mu.Lock()
 	w.v2m.probe = v2Probe{Lead: "codex", Installed: map[string]bool{"codex": true, "claude": true}}
 	w.v2m.at, w.v2m.key = now, "\x00"
 	w.v2m.mu.Unlock()
-	if in := w.homeIn(); in.verify != "codex" {
-		t.Fatalf("Home offers a check of %q, want the Marshal's own codex", in.verify)
+	if in := w.homeIn(); in.verify != "" {
+		t.Fatalf("unexpected Home check for %q", in.verify)
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y'})
+	w.armFirstUseVerify("codex")
+	w.runFirstUseVerify()
 	select {
 	case <-src.verified:
 	case <-time.After(10 * time.Second):
-		t.Fatal("y did not run the check")
+		t.Fatal("did not run the check")
 	}
 	src.providers = []store.ProviderStatus{{Provider: "codex", VerifiedAt: now, ExpiresAt: now.Add(time.Hour)}}
 	waitFor(t, func() bool { return len(w.noteList()) == 1 && w.firstUse.busy == "" })

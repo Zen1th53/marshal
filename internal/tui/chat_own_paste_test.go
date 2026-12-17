@@ -125,14 +125,14 @@ func TestAskAnswerPastedDuringRunningTurnIsSubmittedByCardEnter(t *testing.T) {
 	w.mu.Lock()
 	out := w.state.LastOutput
 	w.mu.Unlock()
-	if !strings.Contains(out, "not submitted") && !strings.Contains(out, "not sent") {
+	if out != "Marshal asks: Which branch should the work start from and land on?" {
 		t.Fatalf("the owner was told nothing: %q", out)
 	}
 
 	f.mu.Lock()
 	f.busy = false
 	f.mu.Unlock()
-	w.answerAsk(0)
+	stWait(t, func() bool { return w.currentAsk() == nil }, func() string { return stOutput(w) })
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if len(f.submitted) != 1 || f.submitted[0] != label {

@@ -529,3 +529,21 @@ func TestMarshalChatViewArgsTurnOffCodexTips(t *testing.T) {
 		t.Fatalf("codex Marshal launch %q err=%v", launched, err)
 	}
 }
+
+func TestMarshalStartReasonNamesNoStrongModel(t *testing.T) {
+	_, rt := lazyStartWorkspace(t)
+	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
+	t.Setenv("PATH", t.TempDir())
+	_, err := rt.SelectMarshalRoleModel(t.Context(), "planner", "claude", "sonnet", "")
+	if err == nil {
+		t.Fatal("missing Claude CLI accepted")
+	}
+	cause := redactedCause{err}
+	const want = "No strong model for planner. claude sonnet: provider CLI is unavailable. Choose a specific model or make a strong model available, then continue."
+	if got := marshalStartReason(cause); got != want {
+		t.Fatalf("start reason = %q, want %q", got, want)
+	}
+	if got := marshalNotStarted("claude", cause).Error(); got != "The Marshal chat could not start: "+want {
+		t.Fatalf("Board message = %q", got)
+	}
+}

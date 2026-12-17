@@ -47,7 +47,7 @@ func TestFileProposalProvenanceSurvivesRecovery(t *testing.T) {
 
 func TestBoundRuntimeMarshalProposalAttribution(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-bound-provenance", false)
-	tr := importer.SessionTranscript{SessionID: "bound-chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"setting","key":"control","value":"strict"}`}}}
+	tr := importer.SessionTranscript{SessionID: "bound-chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"setting","key":"rework-limit","value":"3"}`}}}
 	w.observeAuthenticatedMarshalProposals(tr)
 	if !w.permissions.queue.Empty() {
 		t.Fatal("unbound channel admitted a Marshal request")
@@ -55,7 +55,7 @@ func TestBoundRuntimeMarshalProposalAttribution(t *testing.T) {
 	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{sessionID: tr.SessionID}
 	w.observeAuthenticatedMarshalProposals(tr)
 	batch := w.permissions.queue.Take(false)
-	if len(batch) != 1 || batch[0].Who != "Marshal" {
+	if len(batch) != 1 || !batch[0].IsSettingRaise() || batch[0].Who != "Marshal" {
 		t.Fatalf("bound attribution: %v", batch)
 	}
 }

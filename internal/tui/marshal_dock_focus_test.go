@@ -162,9 +162,9 @@ func TestRealTmuxDockFocusSwitch(t *testing.T) {
 		}
 	}
 
-	// A quit prompt takes both stop keys even if the provider gets focus.
+	// A quit prompt takes the confirmation key even if the provider gets focus.
 	w.requestQuit(ctx)
-	if kind, _ := w.quitAsking(); kind != quitAskDetach || w.quitKeyTable == "" {
+	if kind, _ := w.quitAsking(); kind != quitAskQuit || w.quitKeyTable == "" {
 		log, _ := os.ReadFile(w.workDir + "/.marshal/logs/tui-errors.log")
 		t.Fatalf("quit dialog = %v, table %q, tmux error %q", kind, w.quitKeyTable, log)
 	}
@@ -176,10 +176,10 @@ func TestRealTmuxDockFocusSwitch(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	press("s\r")
+	press("\r")
 	waitFor(t, func() bool {
 		out, _ := tmux.CapturePane(ctx, board)
-		return strings.Contains(out, "s^M")
+		return strings.Contains(out, "^M")
 	}, func() string {
 		chat, _ := tmux.CapturePane(ctx, chatPane)
 		control, _ := tmux.CapturePane(ctx, board)

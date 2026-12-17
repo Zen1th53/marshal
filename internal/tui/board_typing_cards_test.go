@@ -67,8 +67,7 @@ func TestGuardUndoNeedsADeliberateEnter(t *testing.T) {
 	}
 }
 
-// A choice letter on the Marshal's question answers only as a single key: a
-// letter right behind it is typed text, and nothing is sent.
+// A digit followed immediately by another character is typed text.
 func TestAskLetterInATypedWordAnswersNothing(t *testing.T) {
 	w, _, tr := boardWithNativeChat(t)
 	p, err := parseMarshalProposal(askProposalLine(exampleAskQuestion, exampleAskChoices))
@@ -79,21 +78,21 @@ func TestAskLetterInATypedWordAnswersNothing(t *testing.T) {
 	c := newTypingClock(t)
 	at := c.now.Add(time.Second)
 	c.advance(at)
-	cardKey(w, KeyEvent{Type: KeyRune, Rune: 'l', At: at})
+	cardKey(w, KeyEvent{Type: KeyRune, Rune: '2', At: at})
 	at = at.Add(100 * time.Millisecond)
 	c.advance(at)
 	cardKey(w, KeyEvent{Type: KeyRune, Rune: 'e', At: at})
 	c.advance(at.Add(5 * time.Second))
 	if w.currentAsk() == nil || len(tr.sentTurns()) != 0 {
-		t.Fatalf("l in a typed word answered the question: open %v sent %q", w.currentAsk() != nil, tr.sentTurns())
+		t.Fatalf("2 in a typed word answered the question: open %v sent %q", w.currentAsk() != nil, tr.sentTurns())
 	}
 
 	at = c.now.Add(time.Second)
 	c.advance(at)
-	cardKey(w, KeyEvent{Type: KeyRune, Rune: 'l', At: at})
+	cardKey(w, KeyEvent{Type: KeyRune, Rune: '2', At: at})
 	c.advance(at.Add(time.Second))
 	if w.currentAsk() != nil {
-		t.Fatal("a single l did not answer the question")
+		t.Fatal("a single 2 did not answer the question")
 	}
 	chatWaitFor(t, "the answer", func() bool { return len(tr.sentTurns()) == 1 })
 	if got := tr.sentTurns(); got[0] != "leave it" {

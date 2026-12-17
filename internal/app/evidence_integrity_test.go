@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -191,16 +192,25 @@ func TestNoChangeAcceptanceByTaskType(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			snapshot, loadErr := s.Snapshot(t.Context(), "run")
+			decisions, decisionErr := s.Store.MarshalDecisions(t.Context(), "run")
+			if loadErr != nil || decisionErr != nil {
+				t.Fatalf("after collection: %v %v", loadErr, decisionErr)
+			}
+			t.Logf("after collection: task=%+v decisions=%+v", snapshot.Tasks[0], decisions)
 			if h.ResultCommit != h.BaseCommit {
 				t.Fatal("fixture unexpectedly changed")
 			}
-			verdict, err := s.Review(t.Context(), "run", "a", knownCharge())
-			if kind == marshal.TaskChange {
-				if err == nil && verdict == marshal.VerdictAccept {
-					t.Fatal("unchanged change task accepted")
-				}
-			} else if err != nil || verdict != marshal.VerdictAccept {
-				t.Fatalf("inspection refused: %s %v", verdict, err)
+			// Since 0.9.9 even a legacy inspection needs an explanation
+			// before an unchanged result can reach review.
+			if !errors.Is(marshal.ValidateHandIn(snapshot.Tasks[0], h), marshal.ErrUnchangedChangeTask) {
+				t.Fatal("expected an unchanged hand-in without a worker explanation")
+			}
+			if snapshot.Tasks[0].State != marshal.Returned || !slices.ContainsFunc(decisions, func(e events.Event) bool {
+				return e.TaskID == "a" && e.Type == events.EventTypeMarshalTaskReturned &&
+					e.Data["reason"] == "the worker stopped without changes."
+			}) {
+				t.Fatal("collection did not return the unexplained hand-in for lack of changes")
 			}
 		})
 	}

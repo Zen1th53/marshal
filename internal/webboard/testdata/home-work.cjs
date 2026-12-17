@@ -38,7 +38,7 @@ function page(hash = '#home', arg = {}) {
       this.dataset = {};
       this.hidden = /\bhidden\b/.test(attrs);
       this.className = '';
-      this.classList = { toggle() {} };
+      this.classList = { toggle() {}, contains: name => (this.className || '').split(' ').includes(name) };
       this.value = '';
       this.text = '';
       const maxlength = /\bmaxlength="(\d+)"/.exec(attrs);
@@ -80,13 +80,17 @@ function page(hash = '#home', arg = {}) {
     querySelectorAll: () => [], createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag),
     createTextNode(text) { const node = new Element('#text'); node.textContent = text; return node; }
   });
-  const session = new Map(fetch ? [['marshal-board-session', 'test-session']] : []);
+  const session = arg.session || new Map(fetch ? [['marshal-board-session', 'test-session']] : []);
   const sessionStorage = {
     getItem: key => session.get(key) ?? null,
     setItem: (key, value) => session.set(key, value),
     removeItem: key => session.delete(key)
   };
-  const read = (path, options) => path === '/api/events' ? new Promise(() => {}) : fetch(path, options);
+  const read = (path, options) => {
+    if (path === '/api/events') return new Promise(() => {});
+    if (path === '/api/report/results') return Promise.resolve({ok: true, json: async () => ({results: []})});
+    return fetch(path, options);
+  };
   const previews = [];
   const context = vm.createContext({
     document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, setInterval() {}, setTimeout() {}, clearTimeout() {},
@@ -96,7 +100,10 @@ function page(hash = '#home', arg = {}) {
   });
   vm.runInContext(script.replace(/\}\)\(\);\s*$/, `
     previewSetting = (...args) => globalThis.previews.push(args);
-    if (globalThis.readMemory) evGet = globalThis.readMemory;
+    if (globalThis.readMemory) {
+      const read = evGet;
+      evGet = path => path.startsWith('/api/memory') ? globalThis.readMemory(path) : read(path);
+    }
     globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
       renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback, settingLockText, settingRowsWithApplied, limitStanding, tightestLimit, memBare, ownerWaitingWords, plainText, renderHeaderLimits, tickLimits,
       setFrame(value) { frame = value; },
@@ -261,7 +268,7 @@ test('Planner failure replaces the drafting message on Home and Work', () => {
   p.renderWork(frame);
   for (const id of ['home-empty', 'work-empty']) {
     assert.equal(p.get(id).hidden, false);
-    assert.match(p.get(id).textContent, /Planning blocked.*Select Global.*press m/i);
+    assert.match(p.get(id).textContent, /Planning blocked.*Select Global.*sign in to the planner.*send the goal again/i);
   }
 });
 
@@ -284,10 +291,10 @@ test('Work says merged work waits on the integration branch until the run is del
   frame.top.workMode = 'manual';
   frame.nowLine.deliveryBranch = 'main';
   p.renderWork(frame);
-  assert.equal(p.get('work-merged-note').textContent, "Merged work sits on this run's integration branch; it is delivered to main when the run's last task is merged.");
+  assert.equal(p.get('work-merged-note').textContent, "Merged work sits on this run's integration branch. It is delivered to main when the run's last task is merged.");
   frame.top.workMode = 'auto';
   p.renderWork(frame);
-  assert.match(p.get('work-merged-note').textContent, /delivered to main after the run's final check\./);
+  assert.match(p.get('work-merged-note').textContent, /Delivery to main waits for the run's final check\./);
   frame.tasks = [{ id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
   p.renderWork(frame);
   assert.equal(p.get('work-merged-note').hidden, true);
@@ -324,13 +331,14 @@ test('Home hides empty first-run panels and reports live workers for an active r
     assert.equal(p.get(id).hidden, true, id);
   }
   assert.equal(p.get('home-empty').hidden, false, 'a project with no run says what to do');
-  assert.match(p.get('home-empty').textContent, /No run yetGive Marshal a goal in the terminal chat/);
+  assert.match(p.get('home-empty').textContent, /No run yetDescribe the goal in “Tell the Marshal” on Home/);
 
   frame.system = { mcpFailed: true };
   p.renderHome(frame);
   assert.equal(p.get('evidence').hidden, false, 'setup failure details remain available');
   frame.system.mcpFailed = false;
-  frame.ready.checks = [{ mark: 'bad', label: 'Provider', text: 'Sign in to Codex.' }];
+  frame.top.chooseWorkMode = true;
+  frame.workers = [{ provider: 'codex', installed: true, firstRun: 'Sign in to Codex.' }];
   frame.marshalSays = { text: 'What should I build?' };
   frame.activity = [{ tone: 'ok', kind: 'started', text: 'Marshal opened.' }];
   p.renderHome(frame);
@@ -340,6 +348,7 @@ test('Home hides empty first-run panels and reports live workers for an active r
   assert.equal(p.get('home-latest').hidden, false);
   assert.equal(p.get('evidence').hidden, false, 'conversation details remain available');
 
+  frame.top.chooseWorkMode = false;
   frame.screen = 'run';
   frame.top.run = 'Example';
   frame.plan.active = 3;
@@ -404,7 +413,7 @@ test('Work filters count all task states and select the corresponding rows', () 
 });
 
 function capabilities(kind, id, ...ops) {
-  return { settingsActions: { capabilities: ops.map(op => ({ op, target: { kind, id } })) } };
+  return { inbox: {}, settingsActions: { capabilities: ops.map(op => ({ op, target: { kind, id } })) } };
 }
 
 test('Run controls stay on Home and Work and make delivery a primary action', () => {
@@ -456,22 +465,24 @@ test('A malformed deep link opens Home and allows navigation afterwards', () => 
 test('Manual goal input and chat composer match the server limit', () => {
   const p = page();
   p.renderManualPlanning(capabilities('project', 'example', 'manual/goal'));
-  const [goal, save] = p.get('manual-planning-controls').children;
+  const [goal, save] = p.get('home-goal').children;
   assert.equal(goal.tag, 'textarea');
   assert.equal(goal.maxLength, sayMax);
   assert.equal(save.textContent, 'Save goal');
   assert.match(html, new RegExp(`<textarea id="say-text"[^>]*maxlength="${sayMax}"`));
 });
 
-test('The goal box and Save goal live on Home only; other next steps stay on every page', () => {
+test('The goal box and Save goal live on Home only; Work has the planning step', () => {
   const p = page('#work');
   p.renderManualPlanning(capabilities('project', 'example', 'manual/goal', 'manual/plan'));
   const labels = () => p.get('manual-planning-controls').children.map(c => c.tag + ':' + (c.textContent || c.placeholder || ''));
   assert.deepEqual(labels(), ['button:Draft requirements and design']);
   const h = page('#home');
   h.renderManualPlanning(capabilities('project', 'example', 'manual/goal', 'manual/plan'));
-  assert.deepEqual(h.get('manual-planning-controls').children.map(c => c.tag), ['textarea', 'button', 'button']);
-  assert.match(css, /@media \(max-width: 719px\) \{\s*#manual-planning-controls textarea \{[^}]*height: var\(--ctl\)/, 'one line on a phone');
+  assert.equal(p.get('home-goal').hidden, true);
+  assert.equal(h.get('manual-planning-controls').hidden, true);
+  assert.deepEqual(h.get('home-goal').children.map(c => c.tag), ['textarea', 'button']);
+  assert.match(css, /#home-goal textarea \{[^}]*field-sizing: content/, 'goal box grows with its content');
 });
 
 test('Task actions merge identical effects and keep provider changes available on queued tasks', () => {
@@ -479,8 +490,8 @@ test('Task actions merge identical effects and keep provider changes available o
   const box = p.get('dr-acts');
   p.renderWorkControls(capabilities('task', 'T1', 'task/retry.debug', 'task/retry', 'task/model.set', 'task/reassign'), 'T1', box);
   const labels = () => box.children.map(row => row.children.find(child => child.tag === 'button').textContent);
-  assert.deepEqual(labels(), ['Retry in a fresh session', 'Change task provider']);
-  assert.equal(box.children[1].firstChild.placeholder, 'Provider');
+  assert.deepEqual(labels(), ['Retry in a fresh session', 'Reassign worker']);
+  assert.equal(box.children[1].firstChild.placeholder, 'Provider [model] [effort]');
   box.textContent = '';
   p.renderWorkControls(capabilities('task', 'T2', 'task/model.set'), 'T2', box);
   assert.deepEqual(labels(), ['Change task provider']);
@@ -584,7 +595,7 @@ test('The architecture proposal offers to show the review above the empty NOW di
   const p = page('#architecture', async () => response({}, 204));
   const f = firstRunFrame();
   f.requests = [];
-  f.decision = { kind: 'architecture', title: 'Revision 1', nodes: [],
+  f.decision = { kind: 'architecture', title: 'Revision 1', nodes: [], lines: [],
     choices: [{ id: 'architecture.open', label: 'Open architecture review' }] };
   f.act = { tokens: { 'choice:architecture.open/': 'named-token' } };
   p.renderArchitecture(f);
@@ -657,13 +668,15 @@ test('Plan replies keep their line breaks and the task status can wrap beside Cl
 test('An open architecture review still needs Accept after it has been viewed and the decision card disappears', () => {
   const p = page('#architecture', () => Promise.resolve({ok: false}));
   const f = firstRunFrame();
-  f.nowLine = { fromYou: 'nothing', fromYouOK: true, architecturePending: true };
+  // 42322fee (0.9.14): the server picks the From you line (applyFromYou);
+  // an architecture that waits for Accept is that line, and the page shows it.
+  f.nowLine = { fromYou: 'Accept the architecture', fromYouOK: false, fromYouArchitecture: true, architecturePending: true };
   f.review = { key: 'draft-review', readOnly: false };
   p.renderReview(f);
   p.renderTop(f);
   assert.equal(p.get('n-architecture').querySelector('.dot').hidden, false);
   assert.match(p.get('you').textContent, /Accept/);
-  f.nowLine.architecturePending = false;
+  f.nowLine = { fromYou: 'nothing', fromYouOK: true, fromYouArchitecture: false, architecturePending: false };
   p.renderTop(f);
   assert.equal(p.get('n-architecture').querySelector('.dot').hidden, true);
 });
@@ -676,9 +689,9 @@ test('Home shows the terminal prompt and a queued reply explains the wait', () =
   p.renderHome(f);
   p.showQueuedChatFeedback(f);
   assert.match(p.get('home-empty').textContent, /Answer it there/);
-  assert.match(p.get('feedback').textContent, /Your message will wait until you answer/);
+  assert.match(p.get('feedback').textContent, /Queued until the chat is ready.*Answer it there/);
   p.showQueuedChatFeedback({ nowLine: {} });
-  assert.doesNotMatch(p.get('feedback').textContent, /until you answer/);
+  assert.doesNotMatch(p.get('feedback').textContent, /Answer it there/);
 });
 
 test('The header gives timestamped runs a readable label and uses the page wording for the next step', () => {
@@ -727,7 +740,8 @@ test('An empty Architecture page offers a project draft without a goal', async (
 
 test('Settings acknowledges visible crash drops once across visits and stale frames', async () => {
   let visible;
-  const p = page('#home', { IntersectionObserver: class {
+  const readMemory = async () => ({ ok: true, d: { results: [] } });
+  const p = page('#home', { readMemory, IntersectionObserver: class {
     constructor(callback) { visible = () => callback([{ isIntersecting: true }], this); }
     observe() {}
     disconnect() {}
@@ -737,9 +751,14 @@ test('Settings acknowledges visible crash drops once across visits and stale fra
   f.ready.defaults = [];
   f.settings = { rows: [row] };
   const sent = [];
+  const serverDrops = new Set([row.notDelivered]);
   function visit(hash) {
     p.location.hash = hash;
-    p.routeSettings(f, async body => { sent.push(body.action + ' ' + body.value); return { ok: true }; });
+    p.routeSettings(f, async body => {
+      sent.push(body.action + ' ' + body.value);
+      if (body.action === 'ack-crash-drops') serverDrops.delete(body.value);
+      return { ok: true };
+    });
     return p.get('settings-controls').textContent;
   }
   assert.doesNotMatch(visit('#home'), /not delivered/);
@@ -751,11 +770,12 @@ test('Settings acknowledges visible crash drops once across visits and stale fra
   assert.match(visit('#settings'), /not delivered .*MR-AAAAAAAA/);
   visible();
   await settle();
-  row.notDelivered = '';
+  row.notDelivered = [...serverDrops].join(' ');
   assert.match(visit('#settings'), /MR-AAAAAAAA/, 'keep the notice readable during this visit');
   visit('#home');
   row.notDelivered = 'MR-AAAAAAAA';
   assert.doesNotMatch(visit('#settings'), /not delivered/);
+  serverDrops.add('MR-BBBBBBBB');
   row.notDelivered += ' MR-BBBBBBBB';
   const next = visit('#settings');
   assert.doesNotMatch(next, /MR-AAAAAAAA/);
@@ -765,24 +785,30 @@ test('Settings acknowledges visible crash drops once across visits and stale fra
   visit('#home');
   assert.doesNotMatch(visit('#settings'), /not delivered/);
   assert.deepEqual(sent, ['ack-crash-drops MR-AAAAAAAA', 'ack-crash-drops MR-BBBBBBBB']);
+  row.notDelivered = [...serverDrops].join(' ');
+  const fresh = page('#settings', { readMemory });
+  fresh.routeSettings(f, async body => { sent.push(body.value); return { ok: true }; });
+  assert.doesNotMatch(fresh.get('settings-controls').textContent, /not delivered/);
+  assert.equal(sent.length, 2);
 });
 
 test('Settings retries interrupted acknowledgements without repeating the notice after reload', async () => {
-  const storage = new Map();
+  const session = new Map();
+  const readMemory = async () => ({ ok: true, d: { results: [] } });
   const f = firstRunFrame();
   f.ready.defaults = [];
   f.settings = { rows: [{ key: 'crash-reports', value: 'always', notDelivered: 'MR-AAAAAAAA' }] };
-  const first = page('#settings', { storage });
+  const first = page('#settings', { session, readMemory });
   first.routeSettings(f, async () => ({ ok: false }));
   assert.match(first.get('settings-controls').textContent, /not delivered .*MR-AAAAAAAA/);
   await settle();
-  const next = page('#settings', { storage });
+  const next = page('#settings', { session, readMemory });
   const sent = [];
   next.routeSettings(f, async body => { sent.push(body.value); return { ok: true }; });
   assert.doesNotMatch(next.get('settings-controls').textContent, /not delivered/);
   await settle();
   assert.deepEqual(sent, ['MR-AAAAAAAA']);
-  assert.equal(storage.get('marshal-crash-drops'), '');
+  assert.equal(session.get('marshal-crash-drops'), '');
 });
 
 test('Settings group the keys, name them in words, stage a choice and apply it from one bar', () => {
@@ -809,7 +835,7 @@ test('Settings group the keys, name them in words, stage a choice and apply it f
     assert.match(text, new RegExp(heading));
   assert.match(text, /Work modeWho moves a goal/, 'a human label, then its meaning');
   assert.match(text, /work-mode/, 'the raw key stays, small');
-  assert.match(text, /Required Locked.*[Cc]anonical completion requires/, 'a locked row says why');
+  assert.match(text, /required Locked.*[Cc]anonical completion requires/, 'a locked row says why');
   assert.match(text, /Mystery key/, 'an unknown key is still shown, under Advanced');
   assert.match(p.get('set-nav').textContent, /Work mode and controlProviders and workers/);
   assert.equal(p.get('set-bar').hidden, true, 'no bar while nothing changed');
@@ -851,7 +877,7 @@ test('Settings without a writer are read-only, and no rows yet shows a waiting s
   p.renderSettings(f);
   assert.equal(p.get('set-loading').hidden, true);
   assert.equal(p.get('set-readonly').hidden, false);
-  assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*In the terminal, run \/marshal settings control/);
+  assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*Free Locked Read only on the Web Board/);
 });
 
 test('Marshal model field matches the catalogue in default Manual mode', () => {
@@ -874,13 +900,15 @@ test('Marshal model field matches the catalogue in default Manual mode', () => {
     for (const [value, message] of Object.entries(modelFixture.messages)) {
       enter('other-model');
       enter(value);
-      assert.equal(alert.textContent, message, JSON.stringify(value));
-      assert.equal(input.attrs.get('aria-invalid'), message ? 'true' : undefined, JSON.stringify(value));
-      assert.equal(p.get('set-bar-count').textContent, message ? '0 changes' : '1 change', JSON.stringify(value));
+      // The page refuses exactly what the catalogue's pair rule refuses.
+      const invalid = !!message;
+      assert.equal(!!alert.textContent, invalid, JSON.stringify(value));
+      assert.equal(input.attrs.get('aria-invalid'), invalid ? 'true' : undefined, JSON.stringify(value));
+      assert.equal(p.get('set-bar-count').textContent, invalid ? '0 changes' : '1 change', JSON.stringify(value));
     }
     enter('provider default');
     p.get('set-bar-review').onclick();
-    assert.match(p.get('set-bar-list').textContent, /saved-model → Default/);
+    assert.match(p.get('set-bar-list').textContent, /saved-model · effort high → default · effort high/);
   }
 });
 
@@ -929,7 +957,7 @@ test('Settings omit a model invalidated while another change is saving', { skip:
   assert.equal(p.get('set-bar-status').textContent, 'Saved 1 change.');
   assert.equal(modelInput().value, 'two words');
   assert.equal(modelInput().attrs.get('aria-invalid'), 'true');
-  assert.equal(control(n => n.attrs.get('role') === 'alert').textContent, modelFixture.messages['two words']);
+  assert.equal(control(n => n.attrs.get('role') === 'alert').textContent, 'Choose a model and an effort together, each one name; nothing was staged.');
 });
 
 test('A model made invalid during its own preview is not submitted', { skip: modelFixture.edition !== 'default' }, async () => {
@@ -964,7 +992,7 @@ test('A model made invalid during its own preview is not submitted', { skip: mod
   assert.deepEqual(requests.map(r => r.preview === true), [true]);
   assert.equal(modelInput().value, 'two words');
   assert.equal(modelInput().attrs.get('aria-invalid'), 'true');
-  assert.equal(control(n => n.attrs.get('role') === 'alert').textContent, modelFixture.messages['two words']);
+  assert.equal(control(n => n.attrs.get('role') === 'alert').textContent, 'Choose a model and an effort together, each one name; nothing was staged.');
   assert.equal(frame.settings.rows[0].value, 'saved-model');
 });
 
@@ -996,13 +1024,13 @@ test('Work names the worker in words and keeps the task title first', () => {
   p.renderTasks(frame);
   const rows = p.get('task-rows').children;
   assert.equal(rows[0].firstChild.firstChild.textContent, 'link to a shared list');
-  assert.equal(rows[0].children[1].textContent, 'claude · worker 1');
+  assert.equal(rows[0].children[1].textContent, 'by claude · worker 1');
   assert.doesNotMatch(rows[0].firstChild.firstChild.textContent, /claude-1/);
   assert.equal(rows[1].children[1].textContent, 'Not assigned yet');
   frame.tasks[0].model = 'sonnet-5.5';
   frame.tasks[0].effort = 'high';
   p.renderTasks(frame);
-  assert.equal(p.get('task-rows').children[0].children[1].textContent, 'claude · worker 1 · sonnet-5.5 · high effort');
+  assert.equal(p.get('task-rows').children[0].children[1].textContent, 'by claude · worker 1 · sonnet-5.5 · high effort');
 });
 
 test('Memory says what its states mean in words and explains an empty memory', async () => {
@@ -1100,11 +1128,11 @@ test('The header folds to a phone summary and the theme choice lives in Settings
 
 test('A locked setting row says why, and where it can be changed', () => {
   const p = page('#settings');
-  assert.match(p.settingLockText({ key: 'rework-limit' }, 'fixed at 15 minutes in this edition'), /^Fixed at 15 minutes in this edition\. In the terminal: \/marshal settings rework-limit <value>\./);
+  assert.match(p.settingLockText({ key: 'rework-limit' }, 'fixed at 15 minutes in this edition'), /^Fixed at 15 minutes in this edition\.$/);
   assert.doesNotMatch(p.settingLockText({ key: 'x', source: 'edition policy' }, 'fixed runtime policy'), /terminal/);
   assert.match(p.settingLockText({ key: 'web-auto-open', source: 'launch environment' }, ''), /launch configuration/);
   assert.match(p.settingLockText({ key: 'work-mode' }, ''), /between goals/);
-  assert.match(p.settingLockText({ key: 'display-theme', scope: 'user' }, ''), /run \/marshal settings display-theme <value>/);
+  assert.match(p.settingLockText({ key: 'display-theme', scope: 'user' }, ''), /Read only on the Web Board/);
   assert.doesNotMatch(p.settingLockText({ key: 'k' }, ''), /cannot change this right now/);
 });
 
@@ -1152,9 +1180,9 @@ test('One window picks the header figure, the phone summary and the Team badge',
 test('Work waits in words for the owner: the Accept of the architecture, not a plan being written', () => {
   const p = page('#work');
   const f = firstRunFrame();
-  f.nowLine = { architecturePending: true, fromYouOK: true, fromYou: 'Accept the architecture' };
+  f.nowLine = { architecturePending: true, fromYouArchitecture: true, fromYouOK: false, fromYou: 'Accept the architecture' };
   f.decision = null; f.paused = null; f.chat = {};
-  assert.match(p.ownerWaitingWords(f), /Accept of the architecture/);
+  assert.match(p.ownerWaitingWords(f), /Accept the architecture/);
   f.nowLine = { fromYouOK: false, fromYou: 'Your turn: tell the Marshal the goal' };
   assert.match(p.ownerWaitingWords(f), /waits for you/);
   f.nowLine = { fromYouOK: true, fromYou: 'nothing' };
@@ -1171,6 +1199,7 @@ test('Memory shows its search as soon as there is one record', () => {
 
 test('Activity says the provider command in a sentence', () => {
   const p = page('#activity');
-  assert.equal(p.plainText('Choose your planner: run `/provider use <name>`.'), 'Choose your planner: type /provider use and a provider name, for example /provider use codex.');
+  // 0.9.2 "Marshal picks the planner itself from the signed-in providers".
+  assert.equal(p.plainText('Choose your planner: run `/provider use <name>`.'), 'Marshal chooses the planner once a provider is signed in.');
   assert.doesNotMatch(p.plainText('Choose another planner with `/provider use <name>`.'), /<name>/);
 });

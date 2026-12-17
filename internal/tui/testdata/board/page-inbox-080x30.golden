@@ -1,8 +1,8 @@
- MARSHAL · demo                    ● RUNNING · 2 building · 1 reviewing · 14:05 |
+ MARSHAL · demo          ● RUNNING · 2 building · 1 reviewing · inbox 0 · 14:05 |
  1 Home   r Run   [i Inbox]   c Readiness                                       |
                                                                                 |
  FROM YOU ───────────────────────────────────────────────────────────────────── |
- T05 allow network access to api.example.test                                   |
+ queued below                                                                   |
  decision · inbox · Decide · network api.example.test                           |
                                                                                 |
  QUEUED  2 ──────────────────────────────────────────────────────────────────── |
@@ -16,7 +16,7 @@
                                                                                 |
  WAITING ────────────────────────────────────────────────────────────────────── |
    T04 waits: waits for T03 (dependency, on T03)                                |
-   T05 waits: approval for the network (owner, on ap-1)                         |
+   T05 waits: approval for the network                                          |
    T06 waits: claude 5h limit (pause, until 14:45 (in 40m))                     |
                                                                                 |
  Select one and press o to decide it here, or decide on the Web Board (w).      |

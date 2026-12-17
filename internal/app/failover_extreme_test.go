@@ -250,48 +250,48 @@ func TestExtremeFailover_AllLimitedWait(t *testing.T) {
 	s, _ := marshalFixture(t, 1)
 	startIntegrityRun(t, s, marshal.Budget{})
 
-	run, rev, _ := s.load(t.Context(), "run")
+	run, rev, err := s.load(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
 	run.Tasks[0].Worker = "codex"
 	run.Tasks[0].Mode = marshal.Governed
-	_ = s.save(t.Context(), "run", run, rev)
+	if err := s.save(t.Context(), "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
 
 	// agy is in cooldown for 30 minutes
 	markProviderUnavailable("agy", s.clock().Add(30*time.Minute))
 
-	// codex hits rate limit with a short 20ms cooldown
+	now := s.clock()
+	s.now = func() time.Time { return now }
+	reset := now.Add(time.Minute)
+	markProviderUnavailable("codex", reset)
 	s.GovernedDrivers = map[string]driver.Driver{
-		"codex": &extremeMockDriver{mode: marshal.Governed, errMsg: "rate limit exceeded: retry after 1"},
+		"codex": &extremeMockDriver{mode: marshal.Governed},
 		"agy":   &extremeMockDriver{mode: marshal.Governed},
 	}
 	s.Drivers = s.GovernedDrivers
-
-	// Override classifyProviderLimit cooldown for test by directly setting codex cooldown to 25ms
-	markProviderUnavailable("codex", s.clock().Add(25*time.Millisecond))
-
 	dispatch, err := s.Dispatch(t.Context(), "run", "a", "work")
-	if err != nil {
-		t.Fatalf("dispatch: %v", err)
+	if err == nil || dispatch.Handle != nil {
+		t.Fatalf("limited dispatch launched: %v", err)
 	}
-
-	start := time.Now()
-	_, err = s.CollectHandIn(t.Context(), "run", dispatch)
-	elapsed := time.Since(start)
-	if err != nil {
-		t.Fatalf("CollectHandIn: %v", err)
+	paused := mustSnapshot(t, s, "run")
+	assertProviderLimitPause(t, paused)
+	if !paused.Pause.Until.Equal(reset) || paused.Pause.Action != marshal.PauseResume || paused.Tasks[0].State != marshal.Queued {
+		t.Fatalf("expected pause until %v: %+v", reset, paused)
 	}
-
-	// All limited wait waited for codex's earliest cooldown
-	if elapsed < 20*time.Millisecond {
-		t.Fatalf("expected wait for cooldown, elapsed only %v", elapsed)
+	if resumed, _, err := s.RecoverLimitPause(t.Context(), "run"); err != nil || resumed {
+		t.Fatalf("early recovery: %v %v", resumed, err)
 	}
-
-	runAfter, _, _ := s.load(t.Context(), "run")
-	task := runAfter.Tasks[0]
-	if task.Worker != "codex" {
-		t.Fatalf("worker: want codex (earliest cooldown), got %s", task.Worker)
+	now = reset.Add(time.Second)
+	s.QuotaLeft = func(provider string) (int, bool) { return 100, provider == "codex" }
+	if resumed, _, err := s.RecoverLimitPause(t.Context(), "run"); err != nil || !resumed {
+		t.Fatalf("recovery: %v %v", resumed, err)
 	}
-	if task.State != marshal.Reassigned {
-		t.Fatalf("state: want %s, got %s", marshal.Reassigned, task.State)
+	after := mustSnapshot(t, s, "run")
+	if after.Pause != nil || after.State != paused.Pause.ResumeState || after.Tasks[0].Worker != "codex" || after.Tasks[0].LimitRecoveries != 1 {
+		t.Fatalf("recovered run: %+v", after)
 	}
 }
 
@@ -491,7 +491,7 @@ func TestExtremeFailoverStillReviewsAndVerifies(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.GovernedDrivers = map[string]driver.Driver{"codex": &extremeMockDriver{mode: marshal.Governed, errMsg: "rate limit exceeded"}, "agy": s.Drivers["worker"]}
-	run, err = s.Execute(t.Context(), "run", marshalBrief, nil)
+	run, err = executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -599,7 +599,7 @@ func TestExtremeFailoverCASFailureRestoresCanonicalWorktree(t *testing.T) {
 	}
 }
 
-func TestExtremeFailoverPreservesBudgetPause(t *testing.T) {
+func TestExtremeFailoverPreservesOwnerPause(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	s, _ := marshalFixture(t, 1)
@@ -615,7 +615,7 @@ func TestExtremeFailoverPreservesBudgetPause(t *testing.T) {
 		t.Fatal(e)
 	}
 	r, v, _ = s.load(t.Context(), "run")
-	pauseMarshal(&r, marshal.Pause{Reason: "budget boundary", Resolutions: []string{"adjust budget"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
+	pauseMarshal(&r, marshal.Pause{Reason: "paused by owner", Resolutions: []string{"resume"}, Code: marshal.CodeExecutionPaused, Action: marshal.PauseResume})
 	if e = s.save(t.Context(), "run", r, v); e != nil {
 		t.Fatal(e)
 	}
@@ -623,8 +623,8 @@ func TestExtremeFailoverPreservesBudgetPause(t *testing.T) {
 		t.Fatal(e)
 	}
 	r, _, _ = s.load(t.Context(), "run")
-	if r.State != marshal.AwaitingUser || r.Pause == nil || r.Pause.Reason != "budget boundary" {
-		t.Fatal("budget pause was cleared by failover")
+	if r.State != marshal.AwaitingUser || r.Pause == nil || r.Pause.Reason != "paused by owner" {
+		t.Fatal("owner pause was cleared by failover")
 	}
 }
 

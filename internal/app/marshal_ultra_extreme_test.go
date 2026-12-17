@@ -327,7 +327,7 @@ func TestExtremePerProviderCaps(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finalRun, err := s.Execute(ctx, "run-provider-caps", marshalBrief, nil)
+	finalRun, err := executeToDelivery(t, s, ctx, "run-provider-caps", marshalBrief, nil)
 	if err != nil {
 		t.Fatalf("execute failed: %v", err)
 	}
@@ -528,7 +528,7 @@ func TestExtremeOverlappingFileScopesSerialized(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	finalRun, err := s.Execute(ctx, "run-overlapping", marshalBrief, nil)
+	finalRun, err := executeToDelivery(t, s, ctx, "run-overlapping", marshalBrief, nil)
 	if err != nil {
 		t.Fatalf("execute failed: %v", err)
 	}

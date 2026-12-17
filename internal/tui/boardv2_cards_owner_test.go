@@ -54,7 +54,7 @@ func TestOwnerCardCollectors(t *testing.T) {
 		if len(d.Lines) != 1 || d.Lines[0].Text != exampleAskQuestion {
 			t.Fatalf("lines %+v", d.Lines)
 		}
-		if got := keyNames(d.Actions); !slices.Equal(got, []string{"⏎ build on it", "l leave it", "w wait for it"}) {
+		if got := keyNames(d.Actions); !slices.Equal(got, []string{"1 build on it", "2 leave it", "3 wait for it"}) {
 			t.Fatalf("actions %q", got)
 		}
 		if !slices.Equal(d.Refs, []string{"ask:0", "ask:1", "ask:2"}) {
@@ -260,9 +260,7 @@ func lastActivity(w *Workspace) string {
 	return notes[0].Text
 }
 
-// A pause that needs a new plan is the paused card with that choice: Enter
-// opens the composer to tell the Marshal what to change, as the inbox's
-// stop entry does, and the card names what the run asks for.
+// The plan pause names the requested amendment and opens the composer.
 func TestPausedCardUsePlanOffersTheNewPlan(t *testing.T) {
 	ran := recordStopCommands(t)
 	w := pausedWorkspace(t, "codex", marshal.Pause{Reason: "T03 was cancelled.", Resolutions: []string{"create and approve an amended plan that removes or replaces the cancelled task and updates its dependencies, then /marshal use-plan"}, Code: marshal.CodeTaskCancelled, Action: marshal.PauseUsePlan})
@@ -271,14 +269,15 @@ func TestPausedCardUsePlanOffersTheNewPlan(t *testing.T) {
 	if z == nil || z.Kind != "new_plan" || z.Title != "Paused · needs a new plan" || z.Cause != "T03 was cancelled." {
 		t.Fatalf("use-plan card %+v", z)
 	}
-	if !strings.HasPrefix(z.Will, "open the composer to tell the Marshal what to change.\nThe run asks: create and approve an amended plan") || !strings.Contains(z.Will, "/marshal use-plan") {
+	if !strings.HasPrefix(z.Will, "Open chat to request a plan change. Approve the amended plan to resume.\nThe run asks: create and approve an amended plan") || !strings.Contains(z.Will, "/marshal use-plan") {
 		t.Fatalf("will %q", z.Will)
 	}
-	if got := keyNames(z.Actions); !slices.Equal(got, []string{"⏎ tell the Marshal what to change", "x stop the run"}) {
+	if got := keyNames(z.Actions); !slices.Equal(got, []string{"y tell the Marshal what to change", "x Stop"}) {
 		t.Fatalf("actions %q", got)
 	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) || !w.say.open.Load() || len(*ran) != 0 {
-		t.Fatalf("Enter: composer open %v, ran %q", w.say.open.Load(), *ran)
+	answerPausedCard(t, w, z.Revision)
+	if !w.say.open.Load() || len(*ran) != 0 {
+		t.Fatalf("y then Enter: composer open %v, ran %q", w.say.open.Load(), *ran)
 	}
 }
 

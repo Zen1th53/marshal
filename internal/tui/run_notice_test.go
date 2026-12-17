@@ -140,7 +140,7 @@ func TestOwnerCancelHasDistinctOutcome(t *testing.T) {
 	}
 	for note, want := range map[string]string{ownerNote: "You stopped the run", shutdownNote: "its own shutdown", marshalCancelNote(marshalStopUnknown): "source of the cancellation is unknown"} {
 		reason, next, command, ok := parseKnownStopNote(note)
-		if !ok || !strings.Contains(reason, want) || strings.Contains(reason, "unexpectedly") || next != "Type continue or use Continue on the Web Board." || command != "continue" {
+		if !ok || !strings.Contains(reason, want) || strings.Contains(reason, "unexpectedly") || next != "Choose Ctrl+K Continue or use the Web Continue button." || command != "continue" {
 			t.Fatalf("note %q -> %q %q %q %v", note, reason, next, command, ok)
 		}
 	}

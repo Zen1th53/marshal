@@ -15,10 +15,11 @@ import (
 // about 640 schema bytes. The memory kind enum and the stated memory size
 // limits on the two memory submit tools add 329 more, plus a small margin.
 // Worker choice and check editing add 69 bytes after shortening the proposal
-// submission description.
+// submission description. The amend-checks update brings the measured wire
+// size to 23226 bytes, 213 above the previous cap.
 const (
 	marshalToolsListBeforeBytes = 24720
-	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64 + 68 + 69
+	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64 + 68 + 69 + 213
 )
 
 func marshalToolsListServer() *Server {

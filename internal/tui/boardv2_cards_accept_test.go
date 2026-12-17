@@ -46,8 +46,9 @@ func TestArchitectureCardEnterTwiceLeavesReviewPending(t *testing.T) {
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
 	withShownArchitecture(t, w)
-	if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
-		t.Fatal("o did not focus the architecture card")
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatal("Decide did not focus the architecture card")
 	}
 	at := time.Now()
 	for _, when := range []time.Time{at, at.Add(2 * confirmPause)} {
@@ -80,8 +81,9 @@ func TestArchitectureRowWhileTheChatAsksOpensItsCard(t *testing.T) {
 	if b := w.boardV2(); b.Decision != nil && b.Decision.Kind == decisionArchitecture {
 		t.Fatal("the chat's question did not come first")
 	}
-	if !dvKey(w, 'i') || w.boardUI.homePage != homePageInbox {
-		t.Fatal("i did not open the Inbox")
+	w.runBoardAction(t.Context(), "home.inbox")
+	if w.boardUI.homePage != homePageInbox {
+		t.Fatal("Inbox action did not open the Inbox")
 	}
 	b := w.boardV2()
 	row := -1
@@ -94,8 +96,9 @@ func TestArchitectureRowWhileTheChatAsksOpensItsCard(t *testing.T) {
 		t.Fatalf("the Inbox does not list the architecture: %q", b.Inbox.Lines)
 	}
 	w.boardUI.homePageState.sel = fmt.Sprintf("inbox:%d:%s", row, b.Inbox.Lines[row])
-	if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
-		t.Fatalf("o on the architecture row did not open its card: %q", dvOutput(w))
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatalf("Decide on the architecture row did not open its card: %q", dvOutput(w))
 	}
 	if d := cardsFrame(w).Decision; d == nil || d.Kind != decisionArchitecture {
 		t.Fatalf("the card is %+v, not the architecture", d)

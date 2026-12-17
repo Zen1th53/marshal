@@ -259,6 +259,8 @@ func twoLaneFixture(t *testing.T) (*Runtime, *MarshalService, marshal.Run, strin
 	t.Helper()
 	r, dir := conformanceRuntime(t, true)
 	writeRepoFile(t, dir, "go.mod", "module example.com/old\n\ngo 1.26\n")
+	writeRepoFile(t, dir, "internal/api/api.go", "package api\nvar Y = 1\n")
+	gitTest(t, dir, "add", "internal/api/api.go")
 	gitTest(t, dir, "commit", "-am", "base under another module path")
 	base := gitTest(t, dir, "rev-parse", "HEAD")
 	writeRepoFile(t, dir, "go.mod", "module example.com/shop\n\ngo 1.26\n")

@@ -60,7 +60,7 @@ func TestDroppedReviewCheckNoteIsRecorded(t *testing.T) {
 		t.Fatalf("review stopped: %s %v", verdict, err)
 	}
 	stored, err := s.Store.GetMarshalReview(t.Context(), "run", "a", 1)
-	if err != nil || stored.Value.Independent == nil || !strings.Contains(strings.Join(stored.Value.Independent.Reasons, " "), "check:invented") {
+	if err != nil || stored.Value.Independent == nil || !strings.Contains(strings.Join(stored.Value.Independent.Notes, " "), "check:invented") {
 		t.Fatalf("dropped reference note lost: %+v %v", stored, err)
 	}
 	decisions, err := s.Store.MarshalDecisions(t.Context(), "run")

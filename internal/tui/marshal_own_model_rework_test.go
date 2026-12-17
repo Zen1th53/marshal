@@ -59,6 +59,7 @@ func claudeMarshalProject(t *testing.T, fresh bool) (*store.Store, *Workspace) {
 	t.Helper()
 	st, w := settingsWorkspace(t)
 	fakeClaudeCLI(t)
+	checkRoleFixture(t, w, "claude", "0.159.2")
 	w.marshalSession().provider = "claude"
 	if !fresh {
 		chooseWorkModeForTest(t, w)
@@ -108,6 +109,7 @@ func marshalChatLaunchForTest(t *testing.T) (*Workspace, string) {
 	t.Helper()
 	w := recoveryChatWorkspace(t)
 	fakeClaudeCLI(t)
+	checkRoleFixture(t, w, "claude", "0.159.2")
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	w.marshalSession().provider = "claude"
 	chooseWorkModeForTest(t, w)
@@ -163,7 +165,7 @@ func TestMarshalChatLaunchOwnModelBeforeModelSelect(t *testing.T) {
 		}
 		// What the Board reports is what was started.
 		list, err := w.marshalSettings(ctx, nil)
-		if err != nil || !strings.Contains(list, "marshal-model opus · project · owner choice for Claude Code") {
+		if err != nil || !strings.Contains(list, "marshal model and effort model opus · effort high · project · owner choice for Claude Code") {
 			t.Fatalf("settings do not report the started model: %v\n%s", err, list)
 		}
 	})
@@ -413,7 +415,7 @@ func TestMarshalOwnModelCheckedAgainstInstalledCLI(t *testing.T) {
 	// Codex lists efforts per model, and that is enforced without the note.
 	seedMarshalOffer(t)
 	w.marshalSession().provider = "codex"
-	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-b"}); err != nil {
+	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-6.2-astra"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = w.marshalSettings(ctx, []string{"marshal-effort", "high"}); err == nil || !strings.Contains(err.Error(), "allowed: minimal, low") {
@@ -650,7 +652,7 @@ func TestMarshalOwnModelDiscoveryFailureShowsNoPath(t *testing.T) {
 	w.handleMarshalPickerKey(ctx, KeyEvent{Type: KeyEnter})
 	clean("the picker's answer", w.GetUIState().LastOutput)
 	// The Web Board.
-	r := webSetOwn(t, w, "00112233445566778899aabbccddee06", "marshal-model", "opus", nil)
+	r := webSetOwn(t, w, "00112233445566778899aabbccddee06", settingscatalog.MarshalChoiceKey, "opus high", nil)
 	if r.Status != "refused" || !strings.Contains(r.Text, "Not saved: Claude Code") {
 		t.Fatalf("web save with a CLI that does not start = %+v", r)
 	}

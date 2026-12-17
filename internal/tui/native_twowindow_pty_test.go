@@ -130,10 +130,12 @@ func TestPTYTwoWindowsShareOneProjectMemory(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Neither window passes --session, so both take the default identity.
+	// Both terminals drive slash commands in the classic composer.
+	t.Setenv("MARSHAL_TEST_CLASSIC_SCREEN", "1")
 	first := startInProject(t, project, 40, 160)
 	second := startInProject(t, project, 40, 160)
-	first.mustSee("Marshal")
-	second.mustSee("Marshal")
+	first.mustSee(PromptMarker)
+	second.mustSee(PromptMarker)
 
 	grantPTYRead(t, first, claudeDir)
 	grantPTYRead(t, first, filepath.Join(codexHome, "sessions"))

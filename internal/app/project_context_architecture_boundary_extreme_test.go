@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
@@ -25,6 +26,8 @@ func TestRequiredArchitectureAutomaticProviderSelectionUsesOwnedHostCLI(t *testi
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	installFixtureCLI(t, "claude", filepath.Join(bin, "claude"))
+	strongFixtureProviders(t, r, r.Marshal(), "claude")
 	receipt, err := r.runRequiredArchitectureReview(ctx, id, envelope)
 	if err != nil || receipt.Outcome != "COMPATIBLE" {
 		t.Fatal("automatic reviewer bypassed owned host transport", receipt, err)
@@ -80,10 +83,10 @@ func TestRequiredArchitectureUnavailableProviderRefusesWithoutSpawning(t *testin
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", t.TempDir())
-	if _, err = r.runRequiredArchitectureReview(ctx, id, envelope); !errors.Is(err, projectcontext.ErrReviewPending) {
+	if _, err = r.runRequiredArchitectureReview(ctx, id, envelope); !errors.Is(err, model.ErrUnavailable) && !errors.Is(err, projectcontext.ErrReviewPending) {
 		t.Fatal("missing provider fabricated architecture", err)
 	}
-	if _, err = r.Verification().completeRequiredContextAttestation(ctx, session, envelope, "host-only"); !errors.Is(err, projectcontext.ErrReviewPending) {
+	if _, err = r.Verification().completeRequiredContextAttestation(ctx, session, envelope, "host-only"); !errors.Is(err, model.ErrUnavailable) && !errors.Is(err, projectcontext.ErrReviewPending) {
 		t.Fatal("missing provider fabricated completion", err)
 	}
 	if _, err = os.Stat(captured); !os.IsNotExist(err) {

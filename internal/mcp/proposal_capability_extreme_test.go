@@ -100,8 +100,8 @@ func TestGovernedActionsStdioPreserveAdmissionFailureAndOwnerPending(t *testing.
 			}
 			content := resp.Result.(map[string]any)["content"].([]map[string]any)
 			// The parent's receipt is the data block, unchanged, after
-			// one plain summary line.
-			if len(content) != 2 || strings.Contains(content[0]["text"].(string), "{") || content[1]["text"] != receipt {
+			// the summary and current task state.
+			if len(content) != 3 || strings.Contains(content[0]["text"].(string), "{") || content[1]["text"] != "Task states now: unknown (no run is attached). Do not state a task's merge state from memory." || content[2]["text"] != receipt {
 				t.Fatalf("parent outcome changed: %+v", resp)
 			}
 		}
