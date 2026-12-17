@@ -257,7 +257,7 @@ func TestCloseChecksRunOnFinalIntegrationHead(t *testing.T) {
 		t.Fatalf("verify: %s %v", result, err)
 	}
 	marshalGit(t, repo, "checkout", "--detach")
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	if len(verified) == 0 {
@@ -535,7 +535,7 @@ func TestMergeIntentRefAndReceiptCrashWindows(t *testing.T) {
 				t.Fatalf("verified %s, candidate %s", verified, in.Candidate)
 			}
 			marshalGit(t, repo, "checkout", "--detach")
-			if err := s.Close(ctx, "run"); err != nil {
+			if err := deliverAsOwner(t, s, "run"); err != nil {
 				t.Fatal(err)
 			}
 			if got := deliveredCommit(t, s, "run"); got != in.Candidate {

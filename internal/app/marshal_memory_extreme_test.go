@@ -161,7 +161,7 @@ func TestExtremeTaskMemoryProductionDispatchFreshness(t *testing.T) {
 	if _, err := s.Approve(t.Context(), "run"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Execute(t.Context(), "run", func(_ marshal.Task, bc BriefContext) string { return bc.MemoryContext }, nil); err != nil {
+	if _, err := executeToDelivery(t, s, t.Context(), "run", func(_ marshal.Task, bc BriefContext) string { return bc.MemoryContext }, nil); err != nil {
 		t.Fatal(err)
 	}
 	if requests["a"].CurrentHead == requests["b"].CurrentHead {
@@ -187,7 +187,7 @@ func TestExtremeTaskMemoryOptionalFailureAndRuntimeReuse(t *testing.T) {
 	if _, err := s.Approve(t.Context(), "run"); err != nil {
 		t.Fatal(err)
 	}
-	completed, err := s.Execute(t.Context(), "run", func(_ marshal.Task, bc BriefContext) string {
+	completed, err := executeToDelivery(t, s, t.Context(), "run", func(_ marshal.Task, bc BriefContext) string {
 		if bc.MemoryContext != "" || bc.MemoryStatus != "unavailable" {
 			t.Error("unauthorized optional memory reached a worker")
 		}
@@ -356,7 +356,7 @@ func TestExtremeTaskMemoryFinalAdmittedWorkerAndFrozenBase(t *testing.T) {
 		}
 		return memory.Recall(ctx, principal, request)
 	}
-	if _, err := s.Execute(t.Context(), "run", func(_ marshal.Task, bc BriefContext) string { return bc.MemoryContext }, nil); err != nil {
+	if _, err := executeToDelivery(t, s, t.Context(), "run", func(_ marshal.Task, bc BriefContext) string { return bc.MemoryContext }, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !captured || queries == 0 {

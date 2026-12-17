@@ -124,7 +124,7 @@ func TestGovernedProviderDisableRefusesWithoutFailover(t *testing.T) {
 	if err := s.save(ctx, "run", after, rev); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Reassign(ctx, "run", "b", "codex"); err == nil || !strings.Contains(err.Error(), "disabled") {
+	if err := s.Reassign(ctx, "run", "b", "codex"); err == nil || !strings.Contains(err.Error(), "provider codex is turned off in project settings") {
 		t.Fatalf("reassign to disabled provider = %v, want disabled error", err)
 	}
 }

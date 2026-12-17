@@ -91,7 +91,7 @@ func TestMarshalCLIReviewTurnTimesOutAndKillsProviderGroup(t *testing.T) {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		t.Fatalf("turn timeout must not look like the caller's cancellation: %v", err)
 	}
-	for _, want := range []string{"Marshal turn timed out after 300ms", "/marshal resume"} {
+	for _, want := range []string{"Marshal turn timed out after 300ms", "continue"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error %q does not say %q", err, want)
 		}

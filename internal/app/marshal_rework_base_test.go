@@ -14,6 +14,16 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
+func bindProcess05ForTest(t *testing.T, s *MarshalService, run *marshal.Run) {
+	t.Helper()
+	goal := planGoal()
+	goal.ID, goal.ProjectID = "GOAL-test", s.ProjectID
+	if err := s.Store.SaveGoalContract(t.Context(), goal, 0); err != nil {
+		t.Fatal(err)
+	}
+	run.Process05Bound = true
+}
+
 // reworkFixture approves a one-task run whose worker appends a line to a.txt,
 // so a carried-forward attempt sees the previous attempt's line.
 func reworkFixture(t *testing.T) (*MarshalService, string) {
@@ -235,7 +245,7 @@ func TestSerialReworkRecoveryKeepsPriorResultAndNeedsApprovedBinding(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	run.Process05Bound = true
+	bindProcess05ForTest(t, s, &run)
 	if err := s.save(t.Context(), "run", run, rev); err != nil {
 		t.Fatal(err)
 	}

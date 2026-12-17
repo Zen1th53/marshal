@@ -52,7 +52,7 @@ func TestVerificationErrorPausesDurablyEvenWhenCancelled(t *testing.T) {
 				t.Fatal(err)
 			}
 			paused := stored.Value
-			if paused.State != marshal.AwaitingUser || paused.Pause == nil || paused.Pause.ResumeState != marshal.Verifying || !strings.Contains(paused.Pause.Reason, "check a#0") || !strings.Contains(strings.Join(paused.Pause.Resolutions, " "), "/marshal resume") {
+			if paused.State != marshal.AwaitingUser || paused.Pause == nil || paused.Pause.ResumeState != marshal.Verifying || !strings.Contains(paused.Pause.Reason, "check a#0") || !strings.Contains(strings.Join(paused.Pause.Resolutions, " "), "continue") {
 				t.Fatalf("verification stop lost: %+v", paused)
 			}
 		})

@@ -20,7 +20,7 @@ func TestBuilderLimitTextMatchesPicker(t *testing.T) {
 		{Provider: "codex", Known: true, Windows: []usage.Window{{Label: "wk", LeftPercent: 35.6, ResetsAt: reset}}},
 		{Provider: "claude", Reason: usage.ReasonNoFile},
 	}
-	if got := builderLimitText(qs, "codex"); got != "wk 35% left · resets 15:04" {
+	if got := builderLimitText(qs, "codex"); got != "weekly 35% left · resets 15:04" {
 		t.Fatalf("codex = %q", got)
 	}
 	for _, p := range []string{"claude", "opencode"} {

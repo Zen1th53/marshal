@@ -5,17 +5,13 @@ package app
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/store"
 )
 
 func TestAutoDeliveryRequiresExactOwnerConfirmation(t *testing.T) {
@@ -51,30 +47,8 @@ func TestAutoDeliveryRequiresExactOwnerConfirmation(t *testing.T) {
 	if err != nil || !exists || head == before {
 		t.Fatalf("fixture needs an undelivered integration commit: head=%q exists=%v err=%v", head, exists, err)
 	}
-	// Runtime permission evidence uses the legacy project key. Keep that row
-	// in a separate fixture store from the plan's canonical project row.
-	audit, err := store.Open(ctx, filepath.Join(t.TempDir(), "runtime.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = audit.Close() })
-	if err := audit.Migrate(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if err := audit.InitProject(ctx, model.Project{ID: localProjectID, Repository: repo, DefaultBranch: "main", PackVersion: "test"}); err != nil {
-		t.Fatal(err)
-	}
-	r := &Runtime{store: audit}
+	r, local := deliveryOwner(t, s)
 	s.runtime = r
-	stateDir := t.TempDir()
-	if err := os.Chmod(stateDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	owner, err := auth.LocalOwner(stateDir, r.ProjectIdentity())
-	if err != nil {
-		t.Fatal(err)
-	}
-	local := (&LocalControl{runtime: r, principal: owner}).Context(ctx)
 
 	if err := s.Close(ctx, runID); !errors.Is(err, ErrOwnerDeliveryRequired) {
 		t.Fatalf("ordinary Auto close: %v, want owner-card refusal", err)

@@ -505,7 +505,8 @@ func TestOwnerWorkerKeptThroughLimitRetryAndRework(t *testing.T) {
 	if task := after.Tasks[0]; task.Worker != "codex" || task.OwnerWorker != "codex" || task.State != marshal.Escalated {
 		t.Fatalf("after the limit: worker %q owner's choice %q state %s; want the task stopped on codex", task.Worker, task.OwnerWorker, task.State)
 	}
-	if after.Pause == nil || !strings.Contains(after.Pause.Reason, "MARSHAL did not move it") || len(after.Pause.Resolutions) != 1 || !strings.Contains(after.Pause.Resolutions[0], "/marshal reassign a agy") {
+	assertProviderLimitPause(t, after)
+	if !strings.Contains(after.Pause.Detail, "MARSHAL did not move it") || !strings.Contains(after.Pause.Detail, "/marshal reassign a agy") {
 		t.Fatalf("pause = %+v; want the reason and the choice", after.Pause)
 	}
 	if limited.launched != 1 || spare.launched != 0 {

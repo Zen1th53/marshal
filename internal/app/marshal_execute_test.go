@@ -104,7 +104,7 @@ func TestExecuteWaitsForHeldTaskInsteadOfStopping(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		run, err := s.Execute(ctx, "run", marshalBrief, nil)
+		run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 		done <- result{run, err}
 	}()
 	select {
@@ -193,7 +193,7 @@ func TestM09ExecuteRunsApprovedPlanToUserClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	var seen []marshal.RunState
-	run, err := s.Execute(ctx, "run", marshalBrief, func(r marshal.Run) { seen = append(seen, r.State) })
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, func(r marshal.Run) { seen = append(seen, r.State) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,7 @@ func TestM09ExecuteRunsApprovedPlanToUserClose(t *testing.T) {
 	}
 	before := marshalGit(t, repo, "rev-parse", "refs/heads/main")
 	marshalGit(t, repo, "checkout", "--detach")
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	if got := marshalGit(t, repo, "rev-parse", "refs/"+statepath.RefName+"/run/pre-close"); got != before {
@@ -227,7 +227,7 @@ func TestM09CloseRefusesDirtyCheckedOutTargetWithoutChangingRefOrWorktree(t *tes
 	if _, err := s.Approve(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil {
+	if _, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil {
 		t.Fatal(err)
 	}
 	// Dirty tracked content must survive even when the integration does not
@@ -242,7 +242,7 @@ func TestM09CloseRefusesDirtyCheckedOutTargetWithoutChangingRefOrWorktree(t *tes
 	}
 	// The refusal names the uncommitted file and what to do, in plain words,
 	// and never asks the person to detach their checkout.
-	err = s.Close(ctx, "run")
+	err = deliverAsOwner(t, s, "run")
 	var stop *DeliveryStopError
 	if !errors.As(err, &stop) || stop.Reason != "Your checkout of main has uncommitted changes (README.md)." || !strings.Contains(stop.Next, "press Enter to finish delivering") || strings.Contains(err.Error(), "detach") {
 		t.Fatalf("close error = %v", err)
@@ -262,9 +262,8 @@ func TestM09CloseRefusesDirtyCheckedOutTargetWithoutChangingRefOrWorktree(t *tes
 	}
 }
 
-// Under acceptance mode "marshal" the user's standing close authorization,
-// granted at approval, lets Execute close the run; the gate still decides,
-// and a real checkpoint records where the target was.
+// Execute delivers after the owner card in Auto or standing consent in
+// governed. The checkpoint records the target before delivery.
 func TestM09ExecuteClosesUnderStandingAuthorization(t *testing.T) {
 	ctx := context.Background()
 	s, repo := marshalFixture(t, 2)
@@ -281,7 +280,7 @@ func TestM09ExecuteClosesUnderStandingAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	marshalGit(t, repo, "checkout", "--detach")
-	run, err := s.Execute(ctx, "run", marshalBrief, nil)
+	run, err := executeAndDeliver(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,10 +313,10 @@ func TestM09MergeDoesNotRunRepositoryHooks(t *testing.T) {
 	if _, err := s.Approve(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil {
+	if _, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	if ran, err := os.ReadFile(marker); !os.IsNotExist(err) {
@@ -430,11 +429,11 @@ func TestMarshalCloseAdvancesCleanMainWorktree(t *testing.T) {
 	if _, err := s.Approve(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil {
+	if _, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := marshalGit(t, repo, "rev-parse", "HEAD")
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	head := deliveredCommit(t, s, "run")
@@ -520,7 +519,7 @@ func TestMarshalCloseRefusesOtherUnsafeCheckouts(t *testing.T) {
 			if _, err := s.Approve(ctx, "run"); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.Execute(ctx, "run", marshalBrief, nil); err != nil {
+			if _, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil {
 				t.Fatal(err)
 			}
 			checkout := repo
@@ -553,12 +552,14 @@ func TestMarshalCloseRefusesOtherUnsafeCheckouts(t *testing.T) {
 			}
 			before := marshalGit(t, checkout, "rev-parse", "HEAD")
 			status := marshalGit(t, checkout, "status", "--porcelain")
-			if err := s.Close(ctx, "run"); err == nil {
+			if err := deliverAsOwner(t, s, "run"); err == nil {
 				t.Fatal("unsafe close succeeded")
 			} else if kind == "linked" || kind == "staged" || kind == "untracked" {
 				var stop *DeliveryStopError
 				want := "Your checkout of main has uncommitted changes (operator.txt)."
-				if kind == "linked" {
+				if kind == "untracked" {
+					want = "Untracked files block delivery (operator.txt)."
+				} else if kind == "linked" {
 					want = "main is checked out in another working folder, " + checkout + "."
 				}
 				if !errors.As(err, &stop) || stop.Reason != want || strings.Contains(err.Error(), "detach") {
@@ -771,7 +772,7 @@ func TestParallelCollectionReviewsAsSoonAsReady(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, execErr := s.Execute(ctx, "run-parallel", marshalBrief, nil)
+		_, execErr := executeToDelivery(t, s, ctx, "run-parallel", marshalBrief, nil)
 		done <- execErr
 	}()
 

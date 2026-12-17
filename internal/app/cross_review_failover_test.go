@@ -49,7 +49,7 @@ func TestCrossReviewFailsOverFromAuthFailure(t *testing.T) {
 	s.RecordActivity = func(line string) { activity = append(activity, line) }
 	review, provider, ran, err := runCrossReview(t, r, s, "codex", func(p string) (marshal.Review, error) {
 		if p == "agy" {
-			return marshal.Review{}, errors.New(agyAuthFailure)
+			return marshal.Review{}, &cliLaunchFailure{cause: errors.New("exit status 1"), stderr: []byte(agyAuthFailure), text: agyAuthFailure}
 		}
 		return marshal.Review{Verdict: marshal.VerdictAccept}, nil
 	})
@@ -62,9 +62,9 @@ func TestCrossReviewFailsOverFromAuthFailure(t *testing.T) {
 }
 
 func TestCrossReviewPausesWithoutEligibleAlternative(t *testing.T) {
-	r, s := crossReviewFixture(t, "agy", "codex")
+	r, s := crossReviewFixture(t, "agy")
 	_, _, ran, err := runCrossReview(t, r, s, "codex", func(string) (marshal.Review, error) {
-		return marshal.Review{}, errors.New(agyAuthFailure)
+		return marshal.Review{}, &cliLaunchFailure{cause: errors.New("exit status 1"), stderr: []byte(agyAuthFailure), text: agyAuthFailure}
 	})
 	if err == nil || !strings.Contains(err.Error(), "Authentication required") || len(ran) != 1 {
 		t.Fatalf("ran=%v err=%v", ran, err)
@@ -158,9 +158,13 @@ func TestCrossReviewDoesNotRetryAProviderOutOfCredits(t *testing.T) {
 	t.Cleanup(providerHealth.Reset)
 	r, s := crossReviewFixture(t, "claude", "codex")
 	_, _, ran, err := runCrossReview(t, r, s, "claude", func(p string) (marshal.Review, error) {
+		if p == "claude" {
+			// Only Codex is out of credits. Claude can start a new session on the next review.
+			return marshal.Review{}, ErrMarshalTurnTimeout
+		}
 		return marshal.Review{}, errors.New("Marshal model turn: exit status 1: Your workspace is out of credits")
 	})
-	if err == nil || !slices.Equal(ran, []string{"codex"}) {
+	if err == nil || !strings.Contains(err.Error(), "no other reviewer provider is eligible") || !slices.Equal(ran, []string{"codex", "claude"}) {
 		t.Fatalf("first review ran=%v err=%v", ran, err)
 	}
 	review, provider, ran, err := runCrossReview(t, r, s, "claude", func(p string) (marshal.Review, error) {

@@ -62,7 +62,7 @@ func TestMarshalHelpCloseRecoveryInstruction(t *testing.T) {
 	if _, err := s.Approve(t.Context(), "run"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Execute(t.Context(), "run", func(marshal.Task, BriefContext) string { return "write" }, nil); err != nil {
+	if _, err := executeToDelivery(t, s, t.Context(), "run", func(marshal.Task, BriefContext) string { return "write" }, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A clean main checkout now closes directly; recovery still applies to
@@ -71,7 +71,7 @@ func TestMarshalHelpCloseRecoveryInstruction(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The recovery instruction is plain and never asks to detach the checkout.
-	if err := s.Close(t.Context(), "run"); err == nil || !strings.Contains(err.Error(), "Stash them (git stash -u) or undo them, then press Enter to finish delivering.") || strings.Contains(err.Error(), "detach") || strings.Contains(err.Error(), "fast-forward it") {
+	if err := deliverAsOwner(t, s, "run"); err == nil || !strings.Contains(err.Error(), "Stash them (git stash -u) or undo them, then press Enter to finish delivering.") || strings.Contains(err.Error(), "detach") || strings.Contains(err.Error(), "fast-forward it") {
 		t.Fatalf("close recovery: %v (repo %s)", err, repo)
 	}
 }

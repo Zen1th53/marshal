@@ -207,7 +207,7 @@ func testMarshalProcess05AndImportsExactCommit(t *testing.T, modelProvider strin
 	}
 	tampered := run.Tasks[0]
 	tampered.Checks[0].Command = "true"
-	if _, err := runtime.marshalProcess05Run(s)(ctx, driver.Request{RunID: "run", Task: tampered}); !errors.Is(err, ErrProcess05Admission) || !strings.Contains(err.Error(), "checks differ") {
+	if _, err := runtime.marshalProcess05Run(s)(ctx, driver.Request{RunID: "run", Task: tampered}); !errors.Is(err, ErrProcess05Admission) || !strings.Contains(err.Error(), "dispatch check 1 command: expected") || !strings.Contains(err.Error(), `found "true"`) {
 		t.Fatalf("changed check reached Process 05: %v", err)
 	}
 	waiting, pauseErr := s.Execute(ctx, "run", func(marshal.Task, BriefContext) string { return "fix the typo" }, nil)
@@ -229,7 +229,7 @@ func testMarshalProcess05AndImportsExactCommit(t *testing.T, modelProvider strin
 	if _, err := s.Resume(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	finished, err := s.Execute(ctx, "run", func(marshal.Task, BriefContext) string { return "fix the typo" }, nil)
+	finished, err := executeUntilOwnerCard(ctx, s, "run", func(marshal.Task, BriefContext) string { return "fix the typo" })
 	if err != nil {
 		t.Fatalf("resume governed task: %v (Marshal state %s)", err, finished.State)
 	}
@@ -347,7 +347,7 @@ func TestMarshalGovernedMultiTaskPlanRunsInOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	finished, err := s.Execute(ctx, "run", func(marshal.Task, BriefContext) string { return "execute approved task" }, nil)
+	finished, err := executeUntilOwnerCard(ctx, s, "run", func(marshal.Task, BriefContext) string { return "execute approved task" })
 	if executions.Load() != 2 {
 		t.Fatalf("providers executed %d times, want once per task", executions.Load())
 	}
@@ -371,7 +371,7 @@ func assertMarshalProcess05Pause(t *testing.T, s *MarshalService, runID, taskID 
 	}
 	task := waiting.Tasks[taskIndex(waiting, taskID)]
 	approvalID := actual.Tasks[taskID].ApprovalID
-	if cause != nil || waiting.State != marshal.AwaitingUser || waiting.Pause == nil || waiting.Pause.ResumeState != marshal.Dispatching || waiting.Pause.Reason != "A task is waiting for the Marshal's go-ahead." || waiting.Pause.Detail != fmt.Sprintf("process 05: approval %s required; use /marshal approve-task %s, then /marshal resume", approvalID, approvalID) || task.State != marshal.Queued || task.Process05WaitRunID != actual.RunID || task.Process05WaitApprovalID != approvalID || len(task.ReturnsByAgent) != 0 {
+	if cause != nil || waiting.State != marshal.AwaitingUser || waiting.Pause == nil || waiting.Pause.ResumeState != marshal.Dispatching || waiting.Pause.Reason != "A task is waiting for the Marshal's go-ahead." || waiting.Pause.Detail != fmt.Sprintf("process 05: approval %s required; use /marshal approve-task %s, then continue", approvalID, approvalID) || task.State != marshal.Queued || task.Process05WaitRunID != actual.RunID || task.Process05WaitApprovalID != approvalID || len(task.ReturnsByAgent) != 0 {
 		t.Fatalf("private pause is not bound to exact canonical approval: %+v %v", waiting, cause)
 	}
 	canonical, _, err := s.load(t.Context(), runID)

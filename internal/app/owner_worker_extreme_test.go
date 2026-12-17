@@ -258,6 +258,8 @@ func TestUnknownModelOnAgyUsesTheGeminiGroup(t *testing.T) {
 	if got := fx.taskModel(t.Context(), run, run.Tasks[0], fx.clock()); got != "" {
 		t.Fatalf("task model = %q; the fixture must leave it unknown", got)
 	}
+	fx.runtime = &Runtime{store: fx.Store}
+	strongFixtureProviders(t, fx.runtime, fx, "agy", "codex")
 	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
@@ -267,6 +269,8 @@ func TestUnknownModelOnAgyUsesTheGeminiGroup(t *testing.T) {
 
 	fx, run, rev = agyRouteFixture(t, "")
 	ownerAgyReaders(fx, ownerAgyQuota(0))
+	fx.runtime = &Runtime{store: fx.Store}
+	strongFixtureProviders(t, fx.runtime, fx, "agy", "codex")
 	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}

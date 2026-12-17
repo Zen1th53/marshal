@@ -142,7 +142,7 @@ func (f *rollingRefillFixture) executeErr(t *testing.T, observe MarshalObserver,
 	t.Helper()
 	done := make(chan error, 1)
 	go func() {
-		_, err := f.s.Execute(context.Background(), "run", marshalBrief, observe)
+		_, err := executeToDelivery(t, f.s, context.Background(), "run", marshalBrief, observe)
 		done <- err
 	}()
 	deadline := time.After(15 * time.Second)

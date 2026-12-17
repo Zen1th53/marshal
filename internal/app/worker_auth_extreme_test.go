@@ -158,10 +158,8 @@ func TestQuotaPauseKeepsWorkerStderr(t *testing.T) {
 		t.Fatalf("expected actual quota wait: %v", err)
 	}
 	run, _, _ = s.load(t.Context(), "run")
-	if run.Pause == nil {
-		t.Fatal("missing quota pause")
-	}
-	for _, text := range []string{run.Pause.Reason, run.Pause.Detail, run.Tasks[0].EscalationReason} {
+	assertProviderLimitPause(t, run)
+	for _, text := range []string{run.Pause.Detail, run.Tasks[0].EscalationReason} {
 		if !strings.Contains(text, "first: starting Codex") || !strings.Contains(text, "last: quota exhausted") {
 			t.Fatalf("quota pause discarded worker diagnostics: %q", text)
 		}
