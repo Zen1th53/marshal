@@ -288,6 +288,19 @@ func (w *Workspace) decideCrashFromYou(ctx context.Context, d v2Decision, allow 
 	return crashsend.Outcome(choice), nil
 }
 
+func (w *Workspace) askPauseContinue(event KeyEvent, z v2Pause, act func()) {
+	// y read from the terminal asks; Enter a moment later runs the
+	// card's own action. A y alone never does.
+	label := ""
+	if i := slices.IndexFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == "y" }); i >= 0 {
+		label = z.card.Actions[i].Label
+	}
+	w.askKeyStep(event, label, act)
+	if w.typing.ask != nil {
+		w.typing.ask.pauseBound = true
+	}
+}
+
 // handleV2PauseKey handles recovery, details and the Stop confirmation.
 func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 	if ui := &w.boardUI; ui.decisionStop {
@@ -318,16 +331,7 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 			}
 		}
 		if isRune(event, 'y') && !event.At.IsZero() {
-			// y read from the terminal asks; Enter a moment later runs the
-			// card's own action. A y alone never does.
-			label := ""
-			if i := slices.IndexFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == "y" }); i >= 0 {
-				label = z.card.Actions[i].Label
-			}
-			w.askKeyStep(event, label, act)
-			if w.typing.ask != nil {
-				w.typing.ask.pauseBound = true
-			}
+			w.askPauseContinue(event, z, act)
 			return true
 		}
 		w.settleKey(event, act)

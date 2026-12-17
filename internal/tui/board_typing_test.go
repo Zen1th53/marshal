@@ -693,6 +693,23 @@ func TestTypedSentenceStartingWithODoesNotRunTheCard(t *testing.T) {
 	}
 }
 
+func TestHomePausedYesWaitsForEnter(t *testing.T) {
+	ran := dvStopRecorder(t)
+	w, _ := dvPausedWorkspace(t)
+	w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
+	dvWaitPaused(t, w)
+	w.paintHome(boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: time.Now()}, 120, 40)
+	clock := newTypingClock(t)
+	typeOnBoard(w, clock, "y", time.Second)
+	if len(*ran) != 0 || w.typing.ask == nil || !w.typing.ask.pauseBound {
+		t.Fatalf("settled y ran %q, ask = %+v", *ran, w.typing.ask)
+	}
+	typeOnBoard(w, clock, "\n", time.Second)
+	if !slices.Equal(*ran, []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}) {
+		t.Fatalf("confirmed pause ran %q", *ran)
+	}
+}
+
 // A deliberate retry on a focused card runs once. Neither typed text
 // nor the Enter ending a paste can answer it.
 func TestPausedCardEnterAfterTyping(t *testing.T) {

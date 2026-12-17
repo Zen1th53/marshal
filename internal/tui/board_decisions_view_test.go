@@ -136,8 +136,8 @@ func TestTerminalInboxDecisionUsesCurrentBinding(t *testing.T) {
 	}
 }
 
-// Home binds both keys to the displayed pause. A settled y can already
-// run the action, so the following Enter must not repeat it.
+// Home binds both keys to the displayed pause. A synthetic zero-time y runs
+// the action immediately, so the following Enter must not repeat it.
 func answerPausedCard(t *testing.T, w *Workspace, revision string) {
 	t.Helper()
 	if revision == "" {
