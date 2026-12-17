@@ -211,3 +211,36 @@ func approvedProcess05Parallel(p plan.ExecutionPlan) bool {
 func bindPrivateProcess05Parallel(run *marshal.Run, p plan.ExecutionPlan) {
 	run.Process05Parallel = approvedProcess05Parallel(p)
 }
+
+// parkedTaskLaneBase is the base of task's lane for this attempt when the
+// lane is open but its worker never started: Stop parked it before its turn
+// (parkPausedTask). Its next dispatch continues that lane, so it is admitted
+// on the lane's own base, as a lane that waited for a slot is, even when a
+// sibling merged meanwhile. "" when there is no such lane.
+func (s *MarshalService) parkedTaskLaneBase(ctx context.Context, run marshal.Run, task marshal.Task) string {
+	if s == nil || s.runtime == nil || !run.Process05Bound || !run.Process05Parallel || task.Mode != marshal.Governed || task.State != marshal.Queued ||
+		task.ResultCommit != "" || task.FailedAttemptCommit != "" {
+		return ""
+	}
+	parts, err := s.runtime.process05Runs(ctx, run)
+	if err != nil || len(parts) == 0 {
+		return ""
+	}
+	parent := parts[0]
+	laneID := parent.TaskLanes[task.PlanTaskID]
+	if laneID == "" || laneID != execution.TaskLaneID(parent.RunID, task.PlanTaskID, taskLaneRework(task)) {
+		return ""
+	}
+	for _, lane := range parts[1:] {
+		if lane.RunID != laneID {
+			continue
+		}
+		lt, ok := lane.Tasks[task.PlanTaskID]
+		if !ok || lane.State.IsTerminal() || lt.Attempts != 0 || lt.NativeTurn != nil || lt.State == execution.TaskRunning ||
+			lt.State == execution.TaskCompletedPendingVerify || lt.State.IsTerminal() {
+			return ""
+		}
+		return lane.BaseCommit
+	}
+	return ""
+}
