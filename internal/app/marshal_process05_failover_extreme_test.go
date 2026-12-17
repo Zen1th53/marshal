@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -49,7 +50,11 @@ func TestExtremeProcess05ProviderFailoverKeepsApprovedCanonicalIdentity(t *testi
 	request.HarnessCandidates[0].Profile.InstalledVersion = fixtureVersion
 	request.HarnessCandidates[0].InstalledVersion = fixtureVersion
 	request.HarnessCandidates[0].Profile.ExpiresAt = time.Now().UTC().Add(time.Hour)
-	fallbackProfile := model.HarnessProfile{Harness: "antigravity", InstalledVersion: fixtureVersion, SupportedModels: []string{"gemini-4-neon-high"}, DefaultModel: "gemini-4-neon-high", ProbeEvidenceID: "owned-AGY-fallback-probe", ProbedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
+	// The approved candidates' profiles are put back after
+	// strongFixtureProviders below; the role check only counts a profile
+	// probed by this Marshal version as current (currentRoleProfile).
+	request.HarnessCandidates[0].Profile.MarshalVersion = buildversion.Version
+	fallbackProfile := model.HarnessProfile{MarshalVersion: buildversion.Version, Harness: "antigravity", InstalledVersion: fixtureVersion, SupportedModels: []string{"gemini-4-neon-high"}, DefaultModel: "gemini-4-neon-high", ProbeEvidenceID: "owned-AGY-fallback-probe", ProbedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
 	request.HarnessCandidates = append(request.HarnessCandidates, plan.HarnessCandidate{Profile: fallbackProfile, InstalledVersion: fixtureVersion, Provider: "agy", Capacity: goalintake.UnknownCapacity("agy", true)})
 	for _, candidate := range request.HarnessCandidates {
 		if err := runtime.Store().SaveHarnessProfile(ctx, candidate.Profile); err != nil {
@@ -203,8 +208,8 @@ func TestExtremeProcess05ProviderFailoverKeepsApprovedCanonicalIdentity(t *testi
 	}
 	finished, err := s.Execute(ctx, "p05-failover", func(marshal.Task, BriefContext) string { return "fix the approved typo" }, ownerAnswersDeliverCard(t, runtime, "p05-failover", nil))
 	afterReceipt, readErr := service.Engine().ApprovalManager().GetApproval(approvalID)
-	if readErr != nil || !reflect.DeepEqual(oldReceipt, afterReceipt) {
-		t.Fatal("original receipt rewritten", readErr)
+	if readErr != nil || !sameReceiptOrClosedAtDelivery(oldReceipt, afterReceipt) {
+		t.Fatalf("original receipt rewritten: %v\nbefore=%+v\nafter=%+v", readErr, oldReceipt, afterReceipt)
 	}
 	if err != nil {
 		actual, _ := service.ListRuns(ctx)
@@ -237,4 +242,27 @@ func TestExtremeProcess05ProviderFailoverKeepsApprovedCanonicalIdentity(t *testi
 	if _, err = os.Stat(originalPath + "-limited-1/partial.txt"); err != nil {
 		t.Fatal("failed provider evidence lost", err)
 	}
+}
+
+// sameReceiptOrClosedAtDelivery: a provider failover must never rewrite the
+// original task approval. The owned fixture adapter bypasses the provider
+// transport that consumes it in real use, so a delivered run's close may still
+// close it as unconsumed (CloseRunApprovals, "marshal run closed"); that
+// documented close is the only change allowed.
+func sameReceiptOrClosedAtDelivery(old, after *execution.RuntimeApproval) bool {
+	if old == nil || after == nil {
+		return false
+	}
+	if reflect.DeepEqual(old, after) {
+		return true
+	}
+	if old.Status != execution.ApprovalApproved || after.Status != execution.ApprovalClosed || !after.Revoked || after.RevokedReason != "marshal run closed" || after.Revision != old.Revision+1 {
+		return false
+	}
+	closed := *after
+	closed.Status, closed.Revoked, closed.RevokedAt, closed.RevokedReason, closed.Revision = old.Status, old.Revoked, old.RevokedAt, old.RevokedReason, old.Revision
+	if old.ResolvedAt == nil {
+		closed.ResolvedAt = nil
+	}
+	return reflect.DeepEqual(*old, closed)
 }

@@ -559,7 +559,19 @@ func pausedProcess05LaneRun(t *testing.T, when pausedLaneResume) {
 	}
 	before := marshalGit(t, runtime.ProjectRoot(), "rev-parse", "refs/heads/main")
 	marshalGit(t, runtime.ProjectRoot(), "checkout", "--detach")
-	if err = deliverAsOwner(t, s, id); err != nil {
+	// The owner answers the Deliver card on the run's own runtime: the
+	// generic deliverAsOwner swaps in a fresh audit runtime that has no
+	// accepted architecture, so delivery stopped on REQUIRED_CONTEXT_REVIEW_PENDING.
+	deliver := func() error {
+		if !OwnerDeliveryRequired(finished) {
+			return s.Close(ctx, id)
+		}
+		if err := s.Close(ctx, id); !errors.Is(err, ErrOwnerDeliveryRequired) {
+			t.Fatalf("ordinary close bypassed owner card: %v", err)
+		}
+		return s.closeRun(ctx, id, ownerAnswersDeliverCard(t, runtime, id, nil), true)
+	}
+	if err = deliver(); err != nil {
 		t.Fatalf("delivery: %v", err)
 	}
 	closed, _, err := s.load(ctx, id)

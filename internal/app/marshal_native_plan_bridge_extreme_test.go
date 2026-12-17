@@ -167,7 +167,9 @@ func TestNativeMarshalBridgeUsesOwnerBuilder(t *testing.T) {
 func TestNativeMarshalBridgeRequiresVerifiedProfileThenApprovesExactCanonicalRun(t *testing.T) {
 	r, draft, profile := canonicalNativeBridgeFixture(t)
 	ctx := t.Context()
-	if _, err := r.PrepareNativeMarshalDraft(ctx, "SESSION-required", draft); !errors.Is(err, model.ErrUnavailable) {
+	// Without a profile Marshal verifies codex itself (v0.9.13); the fixture
+	// CLI fails that probe, and the draft is refused as invalid input naming it.
+	if _, err := r.PrepareNativeMarshalDraft(ctx, "SESSION-required", draft); !errors.Is(err, model.ErrInvalid) {
 		t.Fatalf("missing profile accepted: %v", err)
 	}
 	if _, err := r.Plans().Current(ctx, r.Marshal().CanonicalPlanProjectID()); !errors.Is(err, plan.ErrPlanNotFound) {

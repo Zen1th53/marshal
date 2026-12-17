@@ -7,12 +7,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -51,7 +51,9 @@ func TestFailoverRebindsLane(t *testing.T) {
 	request.HarnessCandidates[0].Profile.InstalledVersion = fixtureVersion
 	request.HarnessCandidates[0].InstalledVersion = fixtureVersion
 	request.HarnessCandidates[0].Profile.ExpiresAt = time.Now().UTC().Add(time.Hour)
-	fallbackProfile := model.HarnessProfile{Harness: "antigravity", InstalledVersion: fixtureVersion, SupportedModels: []string{"gemini-4-neon-high"}, DefaultModel: "gemini-4-neon-high", ProbeEvidenceID: "owned-AGY-fallback-probe", ProbedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
+	// Current for the role check (currentRoleProfile) when put back below.
+	request.HarnessCandidates[0].Profile.MarshalVersion = buildversion.Version
+	fallbackProfile := model.HarnessProfile{MarshalVersion: buildversion.Version, Harness: "antigravity", InstalledVersion: fixtureVersion, SupportedModels: []string{"gemini-4-neon-high"}, DefaultModel: "gemini-4-neon-high", ProbeEvidenceID: "owned-AGY-fallback-probe", ProbedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour)}
 	request.HarnessCandidates = append(request.HarnessCandidates, plan.HarnessCandidate{Profile: fallbackProfile, InstalledVersion: fixtureVersion, Provider: "agy", Capacity: goalintake.UnknownCapacity("agy", true)})
 	for _, candidate := range request.HarnessCandidates {
 		if err := runtime.Store().SaveHarnessProfile(ctx, candidate.Profile); err != nil {
@@ -127,6 +129,15 @@ func TestFailoverRebindsLane(t *testing.T) {
 	s.GovernedCheck = fixtureCheckRunner
 	s.InstalledVersion = func(context.Context, string) string { return fixtureVersion }
 	strongFixtureProviders(t, runtime, s, "codex", "agy")
+	// strongFixtureProviders writes fresh fixture profiles; the approved plan
+	// sealed the agy fallback to its own probed profile
+	// (validateApprovedFallbackProfile), so put the approved candidates'
+	// profiles back, as TestExtremeProcess05ProviderFailoverKeepsApprovedCanonicalIdentity does.
+	for _, candidate := range request.HarnessCandidates {
+		if err := runtime.Store().SaveHarnessProfile(ctx, candidate.Profile); err != nil {
+			t.Fatal(err)
+		}
+	}
 	s.GovernedDrivers = map[string]driver.Driver{}
 	for _, name := range []string{"codex", "agy"} {
 		s.GovernedDrivers[name] = driver.Governed{Provider: name, Run: runtime.marshalGovernedRun(s)}
@@ -218,8 +229,8 @@ func TestFailoverRebindsLane(t *testing.T) {
 	}
 	finished, err := s.Execute(ctx, "p05-failover", func(marshal.Task, BriefContext) string { return "fix the approved typo" }, ownerAnswersDeliverCard(t, runtime, "p05-failover", nil))
 	afterReceipt, readErr := service.Engine().ApprovalManager().GetApproval(approvalID)
-	if readErr != nil || !reflect.DeepEqual(oldReceipt, afterReceipt) {
-		t.Fatal("original receipt rewritten", readErr)
+	if readErr != nil || !sameReceiptOrClosedAtDelivery(oldReceipt, afterReceipt) {
+		t.Fatalf("original receipt rewritten: %v\nbefore=%+v\nafter=%+v", readErr, oldReceipt, afterReceipt)
 	}
 	if err != nil {
 		actual, _ := service.ListRuns(ctx)

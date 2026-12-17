@@ -628,7 +628,9 @@ func TestPrivateVerifierDirtySourcePausesActualVerificationAfterReopen(t *testin
 			if err != nil {
 				t.Fatal(err)
 			}
-			if record.Value.State != marshal.AwaitingUser || record.Value.Pause == nil || !strings.Contains(record.Value.Pause.Reason, "dirty") || record.Value.Pause.ResumeState != marshal.Verifying {
+			// v0.9.5 (36efb65d): the stop names the changed files in plain
+			// words instead of "checkout changed or is dirty".
+			if record.Value.State != marshal.AwaitingUser || record.Value.Pause == nil || !strings.HasPrefix(record.Value.Pause.Reason, marshal.VerificationChangePrefix+"files changed in the integration worktree") || !strings.Contains(record.Value.Pause.Reason, path) || record.Value.Pause.ResumeState != marshal.Verifying {
 				t.Fatalf("source-currentness failure lost after reopen: %+v", record.Value)
 			}
 		})
