@@ -252,7 +252,8 @@ func TestManualMergeRealConflictAsksForRebuild(t *testing.T) {
 	if state := manualTaskOf(t, ctx, service, runID, second.TaskID).State; state != marshal.Returned && state != marshal.Reassigned {
 		t.Fatalf("%s after a real conflict = %s, want it back for a rebuild", second.TaskID, state)
 	}
-	if outcome := manualMergeOutcome(t, ctx, r, runID, second.TaskID); !strings.HasPrefix(outcome, "not merged: ") || !strings.Contains(outcome, "shared.txt") {
+	// v0.9.7: Activity also says the merge was refused and why.
+	if outcome := manualMergeOutcome(t, ctx, r, runID, second.TaskID); !strings.HasPrefix(outcome, "The merge of "+second.TaskID+" was refused") || !strings.Contains(outcome, "shared.txt") {
 		t.Fatalf("Activity outcome of the conflicting merge = %q", outcome)
 	}
 }

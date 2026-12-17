@@ -142,10 +142,19 @@ func TestChatManualBuildsWaitForStageAndWorkerCapacity(t *testing.T) {
 	ctx, cancel := context.WithCancel(ctx)
 	ids := []string{first.TaskID, "order-2", "order-3", "order-4", "order-5"}
 	held := holdManualBuilds(service, ids...)
-	service.InstalledVersion = func(context.Context, string) string { return "test-worker" }
 	// v0.9.0: an order naming a worker whose CLI is not on PATH is refused;
-	// put a fixture claude CLI there (its turns are never used here).
+	// put a fixture claude CLI there (its turns are never used here). The
+	// order checks the named worker against the CLI on PATH
+	// (currentHarnessProfileForModel reads installedCLIVersion), so the
+	// service reports that same version; a profile saved for another version
+	// sends the check to a real probe of the fixture CLI.
 	installFixtureCLI(t, "claude", "")
+	service.InstalledVersion = func(ctx context.Context, provider string) string {
+		if version := installedCLIVersion(ctx, provider); version != "" {
+			return version
+		}
+		return "test-worker"
+	}
 	strongFixtureProviders(t, r, service, "codex", "claude")
 	var builds sync.WaitGroup
 	defer func() {
@@ -237,6 +246,7 @@ func TestManualTwoTasksBuildAtOnce(t *testing.T) {
 	held := holdManualBuilds(m.service, first, second)
 	builtFirst := m.start("build", first)
 	one := held.waitEntered(t, "build of "+first)
+	waitManualBuildSetup(t, m.service, m.runID)
 	builtSecond := m.start("build.skip-tests", second)
 	var two driver.Request
 	select {
@@ -503,8 +513,15 @@ func TestManualOverlappingBuildsMergedInTurnNeverOverwrite(t *testing.T) {
 	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{wrapped}}
 	builtFirst := m.start("build", first.TaskID)
 	held.waitEntered(t, "build of "+first.TaskID)
+	waitManualBuildSetup(t, service, first.RunID)
 	builtSecond := m.start("build.skip-tests", second.TaskID)
-	held.waitEntered(t, "build of "+second.TaskID)
+	select {
+	case <-held.entered:
+	case got := <-builtSecond:
+		t.Fatalf("build of %s while %s builds = %q", second.TaskID, first.TaskID, got)
+	case <-time.After(manualParallelStep):
+		t.Fatalf("build of %s: its worker did not start", second.TaskID)
+	}
 	held.free(first.TaskID)
 	held.free(second.TaskID)
 	for id, out := range map[string]<-chan string{first.TaskID: builtFirst, second.TaskID: builtSecond} {

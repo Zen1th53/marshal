@@ -90,7 +90,7 @@ func manualTasksFixture(t *testing.T) (context.Context, *Runtime, *MarshalServic
 		if err != nil {
 			return nil, err
 		}
-		if err := os.WriteFile(shared, append(old, []byte(req.Task.PlanTaskID+"\n")...), 0o600); err != nil {
+		if err := os.WriteFile(shared, append(resolveSharedLines(old, req.Task.PlanTaskID), []byte(req.Task.PlanTaskID+"\n")...), 0o600); err != nil {
 			return nil, err
 		}
 		return nil, os.WriteFile(filepath.Join(req.Worktree, req.Task.PlanTaskID+".txt"), []byte("done\n"), 0o600)
@@ -99,6 +99,32 @@ func manualTasksFixture(t *testing.T) (context.Context, *Runtime, *MarshalServic
 	}}
 	service.Drivers = map[string]driver.Driver{draft.Tasks[0].Worker: manualTestWorker{worker}}
 	return ctx, r, service
+}
+
+// resolveSharedLines is what the fixture worker keeps of shared.txt before
+// it appends its own task ID. A rebuild carries the task's last hand-in onto
+// the run's current work (v0.9.4), and when another task changed the same
+// lines Git leaves its conflict markers for the worker to resolve (v0.9.6).
+// Like a real worker, it keeps both sides' lines without the markers (and
+// without the diff3 base section); its own earlier line is dropped so the
+// carried work does not add it twice.
+func resolveSharedLines(data []byte, taskID string) []byte {
+	var kept []byte
+	base := false
+	for _, line := range strings.SplitAfter(string(data), "\n") {
+		switch {
+		case strings.HasPrefix(line, "<<<<<<<"), strings.HasPrefix(line, ">>>>>>>"):
+			base = false
+		case strings.HasPrefix(line, "|||||||"):
+			base = true
+		case strings.HasPrefix(line, "======="):
+			base = false
+		case base, line == taskID+"\n":
+		default:
+			kept = append(kept, line...)
+		}
+	}
+	return kept
 }
 
 func TestManualTaskSaveJoinsOrderWithoutCanonicalApproval(t *testing.T) {
