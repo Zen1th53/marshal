@@ -768,8 +768,10 @@ func encodeFrame(f Frame) ([]byte, error) {
 
 // encodeFrameKeyed is encodeFrame and f's change key from one encode of the
 // frame. The key is a hash of the body without what changes on its own:
-// the clock (now, top.clock), the approvals' ages (the page ticks them from
-// the frame's time) and the host gauges (sent apart as vitals). Everything
+// the clock (now, top.clock), the approvals' ages and the seconds since the
+// last tool call (the page ticks both from the frame's time; only whether
+// there was a tool call stays) and the host gauges (sent apart as vitals).
+// Everything
 // else, the action tokens included, is in it, so spending a token or any
 // other change wakes the stream. When a part cannot be found the key is
 // the whole body: the frame counts as changed, never as unchanged.
@@ -799,6 +801,11 @@ func changeKey(body []byte, f Frame) (key []byte, ok bool) {
 			blank[n].AgeSec = 0
 		}
 		parts = append(parts, [2][]byte{jsonFields("approvals", f.Approvals), jsonFields("approvals", blank)})
+	}
+	if f.Steps.Quiet > 1 {
+		blank := f.Steps
+		blank.Quiet = 1
+		parts = append(parts, [2][]byte{jsonFields("steps", f.Steps), jsonFields("steps", blank)})
 	}
 	blankSystem := f.System
 	blankSystem.CPUPct, blankSystem.MemPct, blankSystem.DiskPct, blankSystem.TempC = 0, 0, 0, 0

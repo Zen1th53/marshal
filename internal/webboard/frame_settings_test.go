@@ -43,15 +43,15 @@ func TestFrameSettingsCachedByRevision(t *testing.T) {
 			}
 			frame()
 			want(1, "first frame")
-			for range 10 {
+			for range 4 {
 				time.Sleep(time.Second)
 				frame()
 			}
 			if !tracked {
-				want(6, "untracked, one read per 2 s")
+				want(3, "untracked, one read per 2 s")
 				return
 			}
-			want(1, "same revisions for 10 s")
+			want(1, "same revisions for 4 s")
 			rev.Add(1)
 			frame()
 			want(2, "a new source revision")

@@ -9,8 +9,9 @@ var (
 	// read when the settings source has no revision.
 	frameSettingsEvery = 2 * time.Second
 	// frameSettingsMaxAge bounds that reuse when it has one: a capability
-	// that changes with no new revision still shows within this time.
-	frameSettingsMaxAge = 15 * time.Second
+	// that changes with no new revision (only because time passed, such as
+	// a provider's limit reset) still shows within this time.
+	frameSettingsMaxAge = 5 * time.Second
 )
 
 type frameSettingsRead struct {

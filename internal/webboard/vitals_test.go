@@ -16,13 +16,15 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 )
 
-// The host gauges, the clock and an approval's age are not changes; a
-// host flag the page reacts to, or anything else, is.
+// The host gauges, the clock, an approval's age and the seconds since the
+// last tool call are not changes; a host flag the page reacts to, whether
+// there was a tool call, or anything else, is.
 func TestChangeKeyIgnoresVitalsAndAges(t *testing.T) {
 	base := func() vm.Board {
 		b := fixtureRunning()
 		b.System = vm.System{CPUPct: 12, MemPct: 40, DiskPct: 70, TempC: 50}
 		b.Approvals = []vm.Approval{{ID: "ap-1", Status: "requested", CreatedAt: b.Now.Add(-time.Minute), ExpiresAt: b.Now.Add(time.Hour)}}
+		b.Steps.Quiet = 4 * time.Second
 		return b
 	}
 	a := base()
@@ -37,13 +39,14 @@ func TestChangeKeyIgnoresVitalsAndAges(t *testing.T) {
 		}
 	}
 	same := base()
+	same.Steps.Quiet = 21 * time.Second
 	same.Now, same.Top.Clock = same.Now.Add(17*time.Second), same.Top.Clock.Add(17*time.Second)
 	same.System.CPUPct, same.System.MemPct, same.System.DiskPct, same.System.TempC = 93, 81, 71, 77
 	if string(frameKey(t, same)) != string(ka) {
-		t.Fatal("a clock tick, an approval's age or a host gauge changed the frame key")
+		t.Fatal("a clock tick, an approval's age, the quiet time or a host gauge changed the frame key")
 	}
-	if age := FromBoard(same).Approvals[0].AgeSec; age != 77 {
-		t.Fatalf("the approval's age in the frame is %d, want 77", age)
+	if f := FromBoard(same); f.Approvals[0].AgeSec != 77 || f.Steps.Quiet != 21 {
+		t.Fatalf("the frame lost the approval's age %d or the quiet time %d", f.Approvals[0].AgeSec, f.Steps.Quiet)
 	}
 	for name, change := range map[string]func(*vm.Board){
 		"low disk":      func(b *vm.Board) { b.System.LowDisk = true },
@@ -53,6 +56,8 @@ func TestChangeKeyIgnoresVitalsAndAges(t *testing.T) {
 		"from you":      func(b *vm.Board) { b.NowLine.FromYou = "accept the plan" },
 		"top state":     func(b *vm.Board) { b.Top.State = "PAUSED" },
 		"lane second":   func(b *vm.Board) { b.Lanes.Items[0].Elapsed += time.Second },
+		"no tool call":  func(b *vm.Board) { b.Steps.Quiet = 0 },
+		"a new step":    func(b *vm.Board) { b.Steps.Items = append(b.Steps.Items, vm.Step{Kind: "tool", Text: "Read"}) },
 	} {
 		b := base()
 		change(&b)
@@ -113,8 +118,8 @@ func (r *streamRecorder) events(kind string) []streamWrite {
 	return out
 }
 
-// An open Board whose host gauges, clock and approval age move every
-// second, and nothing else, sends its first frame and then no frame for a
+// An open Board whose host gauges, clock, approval age and time since the
+// last tool call move every second, and nothing else, sends its first frame and then no frame for a
 // minute: the gauges come as vitals events, at most every 5 s. A real
 // change still arrives within the producer's idle poll (1 s). The settings
 // capabilities are read again only when their revision moves or after
@@ -125,6 +130,7 @@ func TestIdleBoardSendsNoFrameForAMinute(t *testing.T) {
 		var mu sync.Mutex
 		b := fixtureRunning()
 		b.Approvals = []vm.Approval{{ID: "ap-1", Status: "requested", CreatedAt: start.Add(-time.Minute), ExpiresAt: start.Add(time.Hour)}}
+		b.Steps.Quiet = 3 * time.Second
 		var calls atomic.Int64
 		src := func() vm.Board {
 			n := int(calls.Add(1))
@@ -132,6 +138,7 @@ func TestIdleBoardSendsNoFrameForAMinute(t *testing.T) {
 			out := b
 			mu.Unlock()
 			out.Now, out.Top.Clock = time.Now(), time.Now()
+			out.Steps.Quiet += time.Since(start) // as the display read advances it
 			out.System = vm.System{CPUPct: n % 97, MemPct: 30 + n%7, DiskPct: 60 + n%3, TempC: 40 + n%5}
 			return out
 		}
@@ -181,7 +188,7 @@ func TestIdleBoardSendsNoFrameForAMinute(t *testing.T) {
 		if err := json.Unmarshal([]byte(data), &v); err != nil || len(v) != 4 || v["cpuPct"] == 0 && v["memPct"] == 0 {
 			t.Fatalf("vitals event %q: %v", data, err)
 		}
-		if n := reads.Load(); n < 2 || n > 6 {
+		if n, most := reads.Load(), int64(time.Minute/frameSettingsMaxAge)+2; n < 2 || n > most {
 			t.Fatalf("the settings were read %d times in a minute, want about one per max age (%v)", n, frameSettingsMaxAge)
 		}
 
