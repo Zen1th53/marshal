@@ -61,6 +61,16 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 		t.Fatal(err)
 	}
 	request := requiredProcess05PlanRequest(planCreateRequest())
+	if finalFix {
+		// The final fix must bind the first model the worker really offers:
+		// the plan names a strong model codex does not list (before ce86789f
+		// the fixture plan named "gpt-test"), so each lane, the fix included,
+		// is rebound with a recorded switch receipt.
+		const unlisted = "gpt-6.2-nova"
+		request.Candidates[0].Model = unlisted
+		request.HarnessCandidates[0].Profile.DefaultModel = unlisted
+		request.HarnessCandidates[0].Profile.SupportedModels = []string{unlisted}
+	}
 	request.Mode = plan.ModeUltra
 	request.SessionID, request.ProjectID = goal.SessionID, projectid.ID(projectID)
 	request.Tasks = []plan.Task{
