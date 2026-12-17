@@ -348,6 +348,14 @@ func TestWorkerChoiceClaudeSonnetAndAgyModelOnlyDefaults(t *testing.T) {
 	if err != nil || claude == nil || claude.Model != "sonnet-5.5" || claude.ModelArg != "claude-sonnet-5-5" || claude.EffortArg != "medium" {
 		t.Fatalf("Claude model-only choice = %+v, %v", claude, err)
 	}
+	exact, err := service.ownerWorkerChoice(t.Context(), "claude", "claude-sonnet-5-5", "")
+	if err != nil || exact == nil || exact.ModelArg != "claude-sonnet-5-5" {
+		t.Fatalf("Claude full ID choice = %+v, %v", exact, err)
+	}
+	alias, err := service.ownerWorkerChoice(t.Context(), "claude", "sonnet", "")
+	if err != nil || alias == nil || alias.ModelArg != "sonnet" {
+		t.Fatalf("Claude alias choice = %+v, %v", alias, err)
+	}
 	agy, err := service.ownerWorkerChoice(t.Context(), "agy", "gemini-4-neon", "")
 	if err != nil || agy == nil || agy.ModelArg != "gemini-4-neon-high" || agy.Effort != "high" || agy.EffortArg != "" {
 		t.Fatalf("agy model-only choice = %+v, %v", agy, err)

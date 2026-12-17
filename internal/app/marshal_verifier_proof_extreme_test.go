@@ -180,7 +180,7 @@ func TestPrivateVerifierBoundedWriterCannotBypassThroughReaderFrom(t *testing.T)
 	}
 }
 func TestPrivateVerifierRuntimeProofRetainsRequiredBoundSecurityDisposition(t *testing.T) {
-	for _, taskID := range []string{"task", "canonical", "foreign", "", "missing", "hit"} {
+	for _, taskID := range []string{"task", "canonical", "carried", "foreign", "", "missing", "hit"} {
 		t.Run("source-"+taskID, func(t *testing.T) {
 			s, run, head, _ := verifierProofFixture(t)
 			run.PlanID = "owned-plan"
@@ -196,6 +196,10 @@ func TestPrivateVerifierRuntimeProofRetainsRequiredBoundSecurityDisposition(t *t
 			if taskID == "canonical" {
 				sourceID = canonicalPlanTaskID(run.PlanID, run.PlanVersion, "task")
 			}
+			if taskID == "carried" {
+				sourceID = canonicalPlanTaskID(run.PlanID, run.PlanVersion-1, "task")
+				run.Tasks[0].CarriedCanonicalTaskID = sourceID
+			}
 			if taskID == "hit" {
 				sourceID = "task"
 				outcome = "hit"
@@ -207,7 +211,7 @@ func TestPrivateVerifierRuntimeProofRetainsRequiredBoundSecurityDisposition(t *t
 				t.Fatal(err)
 			}
 			session, _, err := s.verifyByChecks(t.Context(), run, head)
-			if taskID != "task" && taskID != "canonical" {
+			if taskID != "task" && taskID != "canonical" && taskID != "carried" {
 				if err == nil {
 					t.Fatal("foreign or empty task scan admitted")
 				}
