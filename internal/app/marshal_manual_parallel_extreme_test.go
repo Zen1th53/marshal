@@ -156,6 +156,9 @@ func TestChatManualBuildsWaitForStageAndWorkerCapacity(t *testing.T) {
 		return "test-worker"
 	}
 	strongFixtureProviders(t, r, service, "codex", "claude")
+	// order-4 and order-5 name claude without a model: they take its built-in
+	// default sonnet-5.5, which the order checks against the profile.
+	checkedFixtureModel(t, r, "claude", "sonnet-5.5")
 	var builds sync.WaitGroup
 	defer func() {
 		cancel()

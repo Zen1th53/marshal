@@ -15,6 +15,23 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
+// checkedFixtureModel records model as checked in provider's fixture profile.
+// strongFixtureProviders lists only the models known to be strong; claude's
+// built-in worker default sonnet-5.5 is not among them, so an order for it
+// would send the order's check to a real probe of the fixture CLI. This is
+// what /harness verify <provider> <model> records for the model it verified.
+func checkedFixtureModel(t *testing.T, r *Runtime, provider, model string) {
+	t.Helper()
+	profile, err := r.Store().GetHarnessProfile(t.Context(), marshalHarnessName(provider))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile.SupportedModels = append(profile.SupportedModels, model)
+	if err := r.Store().SaveHarnessProfile(t.Context(), *profile); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A chat order may name its worker: it is built by that worker with that
 // model and effort instead of going to the Marshal's provider, and the
 // start is recorded with them. A worker that cannot build here, or a model
@@ -54,17 +71,7 @@ func TestManualOrderNamingItsWorkerIsBuiltByThatWorkerWithItsModelAndEffort(t *t
 		return "test"
 	}
 	strongFixtureProviders(t, r, service, "codex", "claude")
-	// The fixture profile lists only the models known to be strong; sonnet-5.5
-	// is the owner's choice, recorded as checked the way /harness verify
-	// claude sonnet-5.5 records the model it verified.
-	profile, err := r.Store().GetHarnessProfile(ctx, marshalHarnessName("claude"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	profile.SupportedModels = append(profile.SupportedModels, "sonnet-5.5")
-	if err := r.Store().SaveHarnessProfile(ctx, *profile); err != nil {
-		t.Fatal(err)
-	}
+	checkedFixtureModel(t, r, "claude", "sonnet-5.5")
 	// An order that names no worker goes to the Marshal's provider.
 	if worker, _ := manualOrderWorker(service); worker != "codex" {
 		t.Fatalf("the Marshal's provider for an order = %q", worker)
