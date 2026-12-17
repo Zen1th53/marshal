@@ -2,15 +2,15 @@ package tui
 
 import (
 	"bufio"
-	"context"
 	"fmt"
-	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/hostwatch"
 )
 
 // hostFacts are the slow-changing parts of the HOST summary. Each is read
@@ -56,7 +56,7 @@ func readHostFacts(r hostRoots, now time.Time) hostFacts {
 	}
 	f.Swap = swapSummary(filepath.Join(r.Proc, "swaps"))
 	f.Storage = storageSummary(filepath.Join(r.Sys, "block"))
-	f.CacheDir = displayPath(goBuildCacheDir())
+	f.CacheDir = displayPath(hostwatch.GoBuildCacheDir())
 	return f
 }
 
@@ -193,43 +193,6 @@ func storageSummary(dir string) string {
 		parts = append(parts, s)
 	}
 	return strings.Join(parts, " · ")
-}
-
-// goBuildCacheDir is where go keeps its build cache, without running go.
-func goBuildCacheDir() string {
-	if d := os.Getenv("GOCACHE"); d != "" && d != "off" {
-		return d
-	}
-	base, err := os.UserCacheDir()
-	if err != nil {
-		return ""
-	}
-	return filepath.Join(base, "go-build")
-}
-
-// goBuildCacheSize adds up the sizes of the files in the go build cache. It
-// reads directory entries only and stops when ctx ends.
-func goBuildCacheSize(ctx context.Context) (uint64, bool) {
-	dir := goBuildCacheDir()
-	if dir == "" {
-		return 0, false
-	}
-	var total uint64
-	err := filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		if d.Type().IsRegular() {
-			if info, err := d.Info(); err == nil {
-				total += uint64(info.Size())
-			}
-		}
-		return nil
-	})
-	return total, err == nil
 }
 
 func displayPath(p string) string {

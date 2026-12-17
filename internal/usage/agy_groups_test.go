@@ -161,7 +161,7 @@ func TestCachedAgyDoesNotWaitDuringCLIRefresh(t *testing.T) {
 	}
 	go func() {
 		defer close(done)
-		_, _, _ = agyUsageWindows(t.Context(), at.Add(3*time.Minute))
+		_, _, _ = agyUsageWindows(t.Context(), at.Add(AgyQuotaEvery+time.Minute))
 	}()
 	defer func() {
 		close(release)
@@ -175,7 +175,7 @@ func TestCachedAgyDoesNotWaitDuringCLIRefresh(t *testing.T) {
 
 	got := make(chan Quota, 1)
 	go func() {
-		q, _ := CachedAgy(at.Add(3*time.Minute), "")
+		q, _ := CachedAgy(at.Add(AgyQuotaEvery+time.Minute), "")
 		got <- q
 	}()
 	select {

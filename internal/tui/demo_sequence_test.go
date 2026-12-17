@@ -455,7 +455,7 @@ func demoWorkspace(t *testing.T) *Workspace {
 	h := newHostWatcher(demoSampler{f})
 	h.now = c.now
 	h.facts = func() hostFacts { return hostFacts{} }
-	h.cacheSize = func(context.Context) (uint64, bool) { return 0, false }
+	h.cacheSize = func(context.Context) (hostwatch.GoCacheSize, bool) { return hostwatch.GoCacheSize{}, false }
 	steps(h, c, 3)
 	w.hostWatch.Store(h)
 
