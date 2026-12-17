@@ -113,8 +113,9 @@ func TestDecisionFocusRebindsToTheNewCardAtRender(t *testing.T) {
 	defer w.Close()
 	defer v2Cards.Delete(w)
 	dvInbox(w, "proxy.golang.org")
-	if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
-		t.Fatal("o did not focus the decision")
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatal("Decide did not focus the decision")
 	}
 	// A different card takes the place of the focused one.
 	w.permissions.mu.Lock()
@@ -130,10 +131,13 @@ func TestDecisionFocusRebindsToTheNewCardAtRender(t *testing.T) {
 	if w.boardUI.decisionRev != w.decisionRevision(d) {
 		t.Fatalf("focus rev %q, card %q", w.boardUI.decisionRev, w.decisionRevision(d))
 	}
-	if !dvKey(w, 'a') || !w.inboxView.Confirming() {
-		t.Fatalf("the visible card refused its key: %q", dvOutput(w))
+	if !dvKey(w, 'y') || !strings.Contains(dvOutput(w), errNoRuntime.Error()) {
+		t.Fatalf("allow without runtime: %q", dvOutput(w))
 	}
-	if strings.Contains(dvOutput(w), "That card changed") {
+	if item, ok := w.inboxView.Current(); !ok || item.Request != d.request {
+		t.Fatalf("bound request %+v", item)
+	}
+	if strings.Contains(dvOutput(w), "The Board changed") {
 		t.Fatalf("answer %q", dvOutput(w))
 	}
 }

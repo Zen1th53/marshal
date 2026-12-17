@@ -12,6 +12,9 @@ import (
 // Board's rules give it.
 func TestBoardKeymapClasses(t *testing.T) {
 	for _, k := range boardKeymap {
+		if k.Group == "MANUAL" && k.HelpOnly && k.Listed && k.ID == "" {
+			continue
+		}
 		if !slices.Contains(keyClasses, k.Class) {
 			t.Errorf("%s %q has no class (%q)", k.Group, k.Keys, k.Class)
 		}
@@ -33,14 +36,13 @@ func TestBoardKeymapClasses(t *testing.T) {
 		group, key string
 		want       KeyClass
 	}{
-		{"VIEWS", "1", KeyOpen}, {"VIEWS", "h", KeyOpen}, {"VIEWS", "8", KeyOpen}, {"VIEWS", "b", KeyOpen},
+		{"VIEWS", "1", KeyOpen}, {"HOME", "s", KeyOpen},
 		{"HOME", "Enter", KeyOpen}, {"HOME", "y", KeyConfirm}, {"HOME", "w", KeyOpen}, {"HOME", "q", KeyConfirm}, {"HOME", "Esc", KeyOpen},
-		{"BOARD", "d", KeyOpen},
+		{"HOME", "Ctrl+X", KeyConfirm},
 		{"IN A VIEW", "a", KeyConfirm}, {"IN A VIEW", "r", KeyConfirm}, {"IN A VIEW", "i", KeyOpen},
 		{"IN A VIEW", "PgUp", KeyMove}, {"IN A VIEW", "PgDn", KeyMove},
 		{"IN A VIEW", "v", KeyConfirm}, {"IN A VIEW", "o", KeyOpen},
-		{"MARSHAL", "m", KeyOpen}, {"MARSHAL", "?", KeyOpen}, {"MARSHAL", "space", KeyOpen}, {"MARSHAL", "Ctrl+K", KeyOpen}, {"MARSHAL", "Ctrl+X", KeyConfirm},
-		{"FUNCTION KEYS", "F1", KeyOpen}, {"FUNCTION KEYS", "F7", KeyOpen}, {"FUNCTION KEYS", "F10", KeyConfirm}, {"FUNCTION KEYS", "F12", KeyOpen},
+		{"MARSHAL", "F11", KeyOpen}, {"MARSHAL", "space", KeyOpen}, {"MARSHAL", "Ctrl+K", KeyOpen}, {"MARSHAL", "Ctrl+C", KeyConfirm},
 	} {
 		if got, ok := boardKeyClass(c.group, c.key); !ok || got != c.want {
 			t.Errorf("%s %q: class %q (bound %v), want %q", c.group, c.key, got, ok, c.want)
@@ -55,7 +57,7 @@ func TestBoardKeymapClasses(t *testing.T) {
 			direct = append(direct, k.Group+" "+k.Keys)
 		}
 	}
-	want := []string{"MARSHAL Ctrl+X", "MARSHAL Ctrl+C", "FUNCTION KEYS F10"}
+	want := []string{"HOME Ctrl+X", "MARSHAL Ctrl+C"}
 	if !slices.Equal(direct, want) {
 		t.Errorf("keys that act at once: %q, want %q", direct, want)
 	}

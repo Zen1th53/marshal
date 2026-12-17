@@ -16,7 +16,7 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	defer w.Close()
 	got := w.completer.ctx.Subcommands["/marshal"]
-	for _, name := range []string{"retry", "reassign", "cancel", "draft", "chat", "architecture", "web", "approve", "status", "close", "amend", "resume", "stop", "model", "settings", "help", "accept", "return", "use-plan", "approve-task", "pause", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
+	for _, name := range []string{"draft", "web", "import", "models", "deliver", "plan-show", "plan-approve", "plan-amend"} {
 		if !slices.Contains(got, name) {
 			t.Errorf("completion misses /marshal %s", name)
 		}
@@ -26,9 +26,16 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 			t.Errorf("completion offers /marshal %s, which neither the reference nor guidance describes", name)
 		}
 	}
+	// The typo dictionary also recognizes aliases omitted from completion.
+	hidden := []string{"status", "resume", "stop", "approve-task", "pause"}
 	for _, name := range allMarshalSubcommands {
-		if !slices.Contains(got, name) {
-			t.Errorf("typo list names /marshal %s but completion does not", name)
+		if !slices.Contains(hidden, name) && !slices.Contains(got, name) {
+			t.Errorf("completion misses registered command /marshal %s", name)
+		}
+	}
+	for _, name := range hidden {
+		if slices.Contains(got, name) {
+			t.Errorf("unexpected completion /marshal %s", name)
 		}
 	}
 	for path, want := range map[string]string{"/view": "classic", "/marshal draft": "discard", "/marshal settings": "failover-order"} {

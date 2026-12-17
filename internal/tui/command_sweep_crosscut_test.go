@@ -79,7 +79,7 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 		if !dispatch[c] {
 			t.Errorf("completion lacks dispatch: %s", c)
 		}
-		if !helpCommands[c] {
+		if c != "/?" && !helpCommands[c] {
 			t.Errorf("completion lacks help: %s", c)
 		}
 		// The update handler is called with a canceled context, before dialing.
@@ -99,6 +99,11 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 	hidden := map[string]bool{"/blind": true}
 	for c := range dispatch {
 		switch c {
+		case "/pause", "/resume", "/cancel", "/notify":
+			if listed[c] {
+				t.Errorf("legacy command completed: %s", c)
+			}
+			continue
 		case "/tasks", "/approvals", "/sessions":
 			// Retained for direct use and covered by the discovery test.
 			continue
@@ -120,7 +125,7 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 	}
 	for prefix, choices := range map[string][]string{
 		"/marshal model": {"codex", "claude", "agy"}, "/marshal amend": {"approve", "deny"},
-		"/marshal settings": {"execution-rights", "acceptance-mode", "rework-limit", "control"},
+		"/marshal settings": {"failover-order", "acceptance-mode", "rework-limit", "control"},
 		"/memory peers":     {"participants", "claude", "codex", "opencode", "agy", "antigravity"},
 	} {
 		for _, c := range choices {

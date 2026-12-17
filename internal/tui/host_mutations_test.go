@@ -147,7 +147,7 @@ func TestHostStopRefusalDoesNotCancelLocalOperation(t *testing.T) {
 	m.runID = "host-run"
 	m.cancel = func() { cancelled = true }
 	message := w.marshalStop()
-	if cancelled || client.command.TargetID != "host-run" || message != "Marshal stop was NOT performed: host unavailable" {
+	if cancelled || client.command.TargetID != "host-run" || message != "Could not stop: host unavailable" {
 		t.Fatalf("host refusal reached local cancellation: cancelled=%v command=%+v message=%q", cancelled, client.command, message)
 	}
 	m.cancel = nil

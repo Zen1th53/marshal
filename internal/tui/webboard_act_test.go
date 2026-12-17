@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -215,13 +214,13 @@ func TestWebActRunsOnTheInputLoop(t *testing.T) {
 // A command that fails is "refused" with the Board's own reason, not
 // "done", and writes no "From the web" line for a thing that did not happen.
 func TestWebActFailedCommandIsRefused(t *testing.T) {
-	w, _ := webPausedWorkspace(t, leasePause)
-	boardStopHandle = func(_ *Workspace, _ context.Context, cmd string) (string, error) {
-		return "", errors.New("the run store is locked")
-	}
+	w, ran := webPausedWorkspace(t, leasePause)
 	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(webCard(t, w)), Key: "x", Confirmed: true}))
-	if res.Status != "refused" || !strings.Contains(res.Text, "Could not stop the run") {
+	if res.Status != "refused" || res.Text != "Use Stop in the toolbar." {
 		t.Fatalf("result %+v", res)
+	}
+	if len(*ran) != 0 {
+		t.Fatalf("card x ran %q", *ran)
 	}
 	if webNoteHas(w, "From the web") {
 		t.Fatalf("activity %+v", w.noteList())

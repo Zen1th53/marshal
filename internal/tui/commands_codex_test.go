@@ -411,7 +411,7 @@ func TestDeveloperAgentCockpit_Rendering(t *testing.T) {
 		"Activity",
 		"Talk to the Marshal", "/marshal chat", "Native sessions",
 		"[F1]", "[F2]", "[F4]", "[F5]",
-		"/marshal status", "/help", "/diff", "F7",
+		"/status", "/help", "/diff", "F7",
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Fatalf("expected %q in initial screen rendering, got:\n%s", want, rendered)

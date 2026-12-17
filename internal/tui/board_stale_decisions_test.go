@@ -91,8 +91,7 @@ func TestNewGoalRetiresWhatNext(t *testing.T) {
 	}
 }
 
-// The Web offers Pause and Stop only for a run that is running; a run that
-// waits for its plan approval or for the owner has nothing to pause.
+// Web always offers Stop and has no separate Pause.
 func TestWebPauseStopOnlyForARunningRun(t *testing.T) {
 	for _, state := range []marshal.RunState{marshal.Approved, marshal.AwaitingUser, marshal.Dispatching} {
 		t.Run(string(state), func(t *testing.T) {
@@ -104,7 +103,7 @@ func TestWebPauseStopOnlyForARunningRun(t *testing.T) {
 			seedMarshalRunForReceiptTest(t, w, "work", run)
 			_, pause := runCapability(w, "run/pause")
 			_, stop := runCapability(w, "run/stop")
-			if running := state == marshal.Dispatching; pause != running || stop != running {
+			if pause || !stop {
 				t.Fatalf("pause %t stop %t for a %s run", pause, stop, state)
 			}
 		})

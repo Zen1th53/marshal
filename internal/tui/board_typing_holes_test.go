@@ -172,8 +172,9 @@ func TestTypedSentencesNeverActInAnyBoardState(t *testing.T) {
 			w, _ := dvPausedWorkspace(t)
 			w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
 			dvWaitPaused(t, w)
-			if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusPaused {
-				t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
+			w.runBoardAction(t.Context(), "home.decide")
+			if w.boardUI.decisionFocus != focusPaused {
+				t.Fatalf("Decide did not focus the paused card: %q", w.boardUI.decisionFocus)
 			}
 			return w, func() string {
 				w.quotaCard.mu.Lock()
@@ -338,10 +339,10 @@ func TestQuitQuestionShowsOverTheLaunchPicker(t *testing.T) {
 	w.screen = NewScreen(w.terminal)
 	out.Reset()
 	w.renderFullView()
-	if !strings.Contains(out.String(), "Quit Marshal?") {
+	if !strings.Contains(out.String(), "Leave this terminal?") {
 		t.Fatalf("the quit question is not shown over the picker")
 	}
-	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: c.now.Add(time.Second)}) {
+	if !answerQuitAfterSettle(t, w) {
 		t.Fatal("a deliberate Enter did not quit")
 	}
 }

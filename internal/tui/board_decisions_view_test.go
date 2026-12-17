@@ -101,47 +101,71 @@ func TestTerminalInboxDecisionUsesCurrentBinding(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	defer v2Cards.Delete(w)
-	reqs := dvInbox(w, "proxy.golang.org", "example.com")
+	dvInbox(w, "proxy.golang.org", "example.com")
 	items := w.boardInbox()
 	if len(items) != 2 {
 		t.Fatalf("inbox has %d items", len(items))
 	}
 	d, ok := w.v2DecisionNow(time.Now())
-	if !ok || d.kind != decisionInbox || d.key != "inbox:"+items[0].Canonical {
+	if !ok || d.kind != decisionInbox || d.key != permissionCardKey(items[0].Request) {
 		t.Fatalf("card %+v", d)
 	}
 	// The inbox selects the second request while the card names the first.
 	w.inboxView.Update(items)
 	w.inboxView.Select(items[1].Request.Key())
 
-	if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
-		t.Fatal("o did not focus the decision")
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusDecision {
+		t.Fatal("Decide did not focus the decision")
 	}
-	if !dvKey(w, 'a') || !w.inboxView.Confirming() {
-		t.Fatal("a did not begin the allow")
+	if !dvKey(w, 'y') || !strings.Contains(dvOutput(w), errNoRuntime.Error()) {
+		t.Fatalf("allow without runtime: %q", dvOutput(w))
 	}
-	dec, ok := w.inboxView.Confirm()
-	if !ok || dec.RequestKey != items[0].Request.Key() || dec.Canonical != items[0].Canonical || !dec.Allow {
-		t.Fatalf("decision %+v, want the card's request %s", dec, items[0].Canonical)
+	if item, ok := w.inboxView.Current(); !ok || item.Request != items[0].Request {
+		t.Fatalf("bound request %+v, want %s", item, items[0].Canonical)
 	}
-	w.inboxView.Cancel()
-
-	// A new request ahead of it changes the card: the old binding is gone.
+	// Replace the displayed request without repainting.
 	w.permissions.mu.Lock()
-	w.permissions.inbox = append([]permission.Request{{Kind: "network", Object: "evil.example", Reason: "x", RunID: "R-1", TaskID: "T04", Who: "agent"}}, reqs...)
+	w.permissions.inbox = []permission.Request{{Kind: "network", Object: "evil.example", Reason: "x", RunID: "R-1", TaskID: "T04", Who: "agent"}}
 	w.permissions.mu.Unlock()
-	if next := w.boardInbox(); next[0].Canonical == items[0].Canonical {
-		t.Skip("the new request does not sort first in this edition")
-	}
-	if !dvKey(w, 'a') || w.inboxView.Confirming() || w.boardUI.decisionFocus != "" {
-		t.Fatalf("a on a changed card: confirming=%v focus=%q", w.inboxView.Confirming(), w.boardUI.decisionFocus)
+	if !dvKey(w, 'y') || w.inboxView.Confirming() || w.boardUI.decisionFocus != "" {
+		t.Fatalf("y on a changed card: confirming=%v focus=%q", w.inboxView.Confirming(), w.boardUI.decisionFocus)
 	}
 	if !strings.Contains(dvOutput(w), "changed") {
 		t.Fatalf("answer %q", dvOutput(w))
 	}
 }
 
-// Every key the paused card draws is reachable from decision focus.
+// Home binds both keys to the displayed pause. A settled y can already
+// run the action, so the following Enter must not repeat it.
+func answerPausedCard(t *testing.T, w *Workspace, revision string) {
+	t.Helper()
+	if revision == "" {
+		t.Fatal("missing pause revision")
+	}
+	w.paintHome(boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: time.Now()}, 120, 40)
+	if got := w.boardUI.homePauseRev; got != revision {
+		t.Fatalf("Home showed pause %q, want %q", got, revision)
+	}
+	if !w.handleHomeKey(runeKey('y')) || !w.handleHomeKey(KeyEvent{Type: KeyEnter}) {
+		t.Fatal("Home did not take y then Enter")
+	}
+}
+
+func stopPausedWork(t *testing.T, w *Workspace) {
+	t.Helper()
+	at := time.Now()
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyCtrlX, At: at})
+	if !w.stopAsk.Load() || dvOutput(w) != stopAskNote {
+		t.Fatalf("first Ctrl+X: %q", dvOutput(w))
+	}
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyCtrlX, At: at.Add(confirmPause)})
+	if w.stopAsk.Load() || !strings.Contains(dvOutput(w), stopWorkAnswer) {
+		t.Fatalf("second Ctrl+X: %q", dvOutput(w))
+	}
+}
+
+// Inspect the pause in Decide, then continue or stop from Home.
 func TestPausedCardAllActionsReachable(t *testing.T) {
 	ran := dvStopRecorder(t)
 	w, reset := dvPausedWorkspace(t)
@@ -150,16 +174,13 @@ func TestPausedCardAllActionsReachable(t *testing.T) {
 	for _, k := range z.card.Actions {
 		keys = append(keys, k.Key)
 	}
-	if want := []string{"⏎", "w", "d", "x"}; !slices.Equal(keys, want) {
+	if want := []string{"y", "w", "d", "x"}; !slices.Equal(keys, want) {
 		t.Fatalf("actions %q, want %q (reset %s)", keys, want, reset)
 	}
-	open := func() {
-		t.Helper()
-		if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusPaused {
-			t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
-		}
+	w.runBoardAction(t.Context(), "home.decide")
+	if w.boardUI.decisionFocus != focusPaused {
+		t.Fatalf("Decide did not focus the paused card: %q", w.boardUI.decisionFocus)
 	}
-	open()
 	if !dvKey(w, 'd') || !strings.HasPrefix(dvOutput(w), "Raw error: agy: RESOURCE_EXHAUSTED") {
 		t.Fatalf("d: %q", dvOutput(w))
 	}
@@ -167,22 +188,15 @@ func TestPausedCardAllActionsReachable(t *testing.T) {
 		t.Fatal("w did not wait for the reset")
 	}
 	w.disarmQuotaResume()
-	if !w.handleBoardKey(KeyEvent{Type: KeyEnter}) || !slices.Equal(*ran, []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}) {
-		t.Fatalf("Enter ran %q", *ran)
+	if !w.handleBoardKey(KeyEvent{Type: KeyEsc}) {
+		t.Fatal("Esc did not leave decision focus")
 	}
-	*ran = nil
-	// x asks again; a second x does not stop (a held key repeats it),
-	// Enter stops the run and keeps its work.
-	if !dvKey(w, 'x') || len(*ran) != 0 || !w.boardUI.decisionStop {
-		t.Fatalf("x ran %q before it asked again", *ran)
+	answerPausedCard(t, w, z.card.Revision)
+	if !slices.Equal(*ran, []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}) {
+		t.Fatalf("y then Enter ran %q", *ran)
 	}
-	if !dvKey(w, 'x') || len(*ran) != 0 || w.boardUI.decisionStop {
-		t.Fatalf("second x ran %q or left the stop armed", *ran)
-	}
-	dvKey(w, 'x')
-	if !w.handleBoardKey(KeyEvent{Type: KeyEnter}) || !slices.Equal(*ran, []string{"/marshal stop"}) || w.boardUI.decisionFocus != "" {
-		t.Fatalf("Enter after x ran %q focus %q", *ran, w.boardUI.decisionFocus)
-	}
+	w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
+	stopPausedWork(t, w)
 }
 
 // The pane says what Enter does, when the limit resets, the affected tasks

@@ -12,6 +12,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
+const stopWorkAnswer = "Stop requested. Worktrees, branches and hand-ins are kept."
+
 // /marshal stop typed on the Board while a Manual attempt runs used to wait
 // in the command queue behind the very command it was meant to stop, and
 // then answer "Nothing is running". It must stop the attempt at once, as
@@ -128,12 +130,12 @@ func TestBoardStopCommandStopsRunningManualBuild(t *testing.T) {
 		close(stopPump)
 		<-pumped
 	})
-	w.runCommandFunc(t.Context(), "/marshal review docs", func(ctx context.Context) (string, error) {
+	w.runCommandFunc(t.Context(), "/status", func(ctx context.Context) (string, error) {
 		select {
 		case <-release:
 		case <-ctx.Done():
 		}
-		return "review command returned", nil
+		return "status command returned", nil
 	})
 	if !w.commandBusy.Load() {
 		t.Fatal("the command lane is not held")
@@ -153,7 +155,7 @@ func TestBoardStopCommandStopsRunningManualBuild(t *testing.T) {
 	if !w.commandBusy.Load() {
 		t.Fatal("the command lane was released before the stop was seen")
 	}
-	answered := func() bool { return strings.HasPrefix(w.GetUIState().LastOutput, "Stop requested for ") }
+	answered := func() bool { return strings.Contains(w.GetUIState().LastOutput, stopWorkAnswer) }
 	for deadline := time.Now().Add(10 * time.Second); !answered(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("/marshal stop did not answer that the stop was requested: %q", w.GetUIState().LastOutput)

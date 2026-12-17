@@ -209,17 +209,12 @@ func frameLinesText(w *Workspace, cols, rows int) []string {
 	return lines
 }
 
-// e then c prefills the composer with that line's edit and opens it, leaving
-// the card open.
+// Clicking line c prefills the composer and leaves the card open.
 func TestRequirementsEditPrefillsComposer(t *testing.T) {
 	w := reqBoard(t)
 	defer w.Close()
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'e'}) {
-		t.Fatal("e was not taken by the card")
-	}
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'c'}) {
-		t.Fatal("c was not taken by the card")
-	}
+	// Selecting the requirements row opens its text for correction.
+	w.clickRequirements("c")
 	if got := w.composer.Text(); got != "edit c: from main, lands on main" {
 		t.Fatalf("composer has %q", got)
 	}

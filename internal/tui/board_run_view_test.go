@@ -114,15 +114,16 @@ func TestHomeShowsWorkAndOwnerActionAt80x24(t *testing.T) {
 	}
 }
 
-// r opens the Run view from the home; the selection stays on the same lane
+// Open Run through the palette. Selection stays on the same lane
 // or task while rows move, the terminal is resized or the list grows, and
 // Esc goes back to the home.
 func TestRunViewReachableAndSelectionStable(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	w.endOpening()
-	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'r'}) || w.boardUI.homePage != homePageRun {
-		t.Fatalf("r did not open the Run view: %q", w.boardUI.homePage)
+	w.runBoardAction(t.Context(), "home.run")
+	if w.boardUI.homePage != homePageRun {
+		t.Fatalf("Run action did not open the Run view: %q", w.boardUI.homePage)
 	}
 	lines, _, _ := w.frameLines(80, 24)
 	text := strings.Join(lines, "\n")
@@ -175,11 +176,12 @@ func TestRunViewReachableAndSelectionStable(t *testing.T) {
 	}
 	// The other pages open from the home and from each other.
 	for _, k := range []struct {
-		r    rune
+		id   string
 		page string
-	}{{'i', homePageInbox}, {'c', homePageReady}, {'r', homePageRun}} {
-		if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: k.r}) || w.boardUI.homePage != k.page {
-			t.Fatalf("%c opened %q", k.r, w.boardUI.homePage)
+	}{{"home.inbox", homePageInbox}, {"home.ready", homePageReady}, {"home.run", homePageRun}} {
+		w.runBoardAction(t.Context(), k.id)
+		if w.boardUI.homePage != k.page {
+			t.Fatalf("%s opened %q", k.id, w.boardUI.homePage)
 		}
 	}
 	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: '1'}) || w.boardUI.homePage != "" {
