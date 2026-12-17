@@ -24,7 +24,7 @@ func TestAdmissionRefusalNamesUncheckedProvider(t *testing.T) {
 		t.Fatalf("refusal = %v, want codex named", err)
 	}
 	text := err.Error()
-	for _, want := range []string{"codex has not been checked yet", "Providers (4)", "press v"} {
+	for _, want := range []string{"codex has not been checked yet", "type /provider check codex, then retry the task"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("refusal %q lacks %q", text, want)
 		}

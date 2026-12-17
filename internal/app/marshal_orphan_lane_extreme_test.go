@@ -13,12 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -112,7 +110,6 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 	if _, err = s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
-	s.WorkerModels = fakeWorkerModels
 	s.GateState = fixture.GateState
 	s.ModelProvider = "review-test"
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
@@ -121,26 +118,7 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 	s.RecordActivity = func(line string) { activityMu.Lock(); activity = append(activity, line); activityMu.Unlock() }
 	// Keep the builder and the independent host verifier on the fixture
 	// CLIs, with the same model and sign-in checks as a real restart.
-	runtime.providerChecks = &providerChecks{active: map[string]providerCheckKey{}, checks: map[providerCheckKey]*providerCheck{}}
-	for _, provider := range []string{"codex", "claude"} {
-		key := providerCheckKey{provider: provider}
-		runtime.providerChecks.active[provider] = key
-		auth := ProviderAuthObservation{Provider: provider, Status: AuthStatusSignedIn, ObservedAt: time.Now()}
-		runtime.providerChecks.checks[key] = &providerCheck{snapshot: ProviderCheck{Auth: auth}}
-		catalog, err := fakeWorkerModels(ctx, provider)
-		if err != nil {
-			t.Fatal(err)
-		}
-		profile := model.HarnessProfile{Harness: marshalHarnessName(provider), InstalledVersion: installedCLIVersion(ctx, provider),
-			MarshalVersion: buildversion.Version, ExpiresAt: time.Now().Add(time.Hour), DefaultModel: catalog.Models[0].ID,
-			ProbeEvidenceID: "fixture-probe", ProbedAt: time.Now().UTC()}
-		for _, m := range catalog.Models {
-			profile.SupportedModels = append(profile.SupportedModels, m.ID)
-		}
-		if err := s.Store.SaveHarnessProfile(ctx, profile); err != nil {
-			t.Fatal(err)
-		}
-	}
+	strongFixtureProviders(t, runtime, s, "codex", "claude")
 	s.GovernedDrivers = map[string]driver.Driver{"codex": driver.Governed{Provider: "codex", Run: runtime.marshalProcess05Run(s)}}
 	s.CrossReview = func(_ context.Context, task marshal.Task, _ marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
 		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:" + task.Checks[0].Command}}, "review-test", nil

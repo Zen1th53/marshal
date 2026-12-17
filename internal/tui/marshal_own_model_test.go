@@ -22,7 +22,7 @@ func seedMarshalOffer(t *testing.T) {
 		case "claude":
 			return marshalOffer{models: []string{"fable", "opus", "sonnet"}, general: []string{"low", "medium", "high"}}, nil
 		case "codex":
-			return marshalOffer{models: []string{"gpt-a", "gpt-b"}, def: "gpt-a", efforts: map[string][]string{"gpt-a": {"low", "high"}, "gpt-b": {"minimal", "low"}}}, nil
+			return marshalOffer{models: []string{"gpt-6.2-sol", "gpt-6.2-astra"}, def: "gpt-6.2-sol", efforts: map[string][]string{"gpt-6.2-sol": {"low", "high"}, "gpt-6.2-astra": {"minimal", "low"}}}, nil
 		}
 		return marshalOffer{}, errors.New("no offer for " + provider)
 	}
@@ -183,7 +183,7 @@ func TestMarshalOwnModelUnknownValueRefusedWithAllowed(t *testing.T) {
 	}
 	// Codex: the effort is checked against the chosen model's own list.
 	w.marshalSession().provider = "codex"
-	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-b"}); err != nil {
+	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-6.2-astra"}); err != nil {
 		t.Fatal(err)
 	}
 	_, err = w.marshalSettings(ctx, []string{"marshal-effort", "high"})
@@ -191,18 +191,18 @@ func TestMarshalOwnModelUnknownValueRefusedWithAllowed(t *testing.T) {
 		t.Fatalf("codex effort outside the model's list: %v", err)
 	}
 	_, err = w.marshalSettings(ctx, []string{"marshal-model", "opus"})
-	if err == nil || !strings.Contains(err.Error(), "allowed: gpt-a, gpt-b") {
+	if err == nil || !strings.Contains(err.Error(), "allowed: gpt-6.2-sol, gpt-6.2-astra") {
 		t.Fatalf("codex took a Claude model: %v", err)
 	}
 	// A CLI that cannot be asked refuses every value.
 	marshalModelOffer = func(context.Context, string) (marshalOffer, error) {
 		return marshalOffer{}, errors.New("not installed")
 	}
-	_, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-a"})
+	_, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-6.2-sol"})
 	if err == nil || !strings.Contains(err.Error(), "nothing was changed") {
 		t.Fatalf("unchecked value accepted: %v", err)
 	}
-	if after := marshalOwnStored(t, st, w); after.MarshalModel != "gpt-b" {
+	if after := marshalOwnStored(t, st, w); after.MarshalModel != "gpt-6.2-astra" {
 		t.Fatalf("stored %q", after.MarshalModel)
 	}
 }
@@ -211,6 +211,7 @@ func TestMarshalOwnModelUnknownValueRefusedWithAllowed(t *testing.T) {
 // the provider they were chosen for only.
 func TestMarshalChatLaunchCarriesOwnModelAndEffort(t *testing.T) {
 	_, w := marshalOwnWorkspace(t, "claude")
+	stubRoleModels(t, w, "claude", "codex")
 	ctx := t.Context()
 	for _, set := range [][]string{{"marshal-model", "opus"}, {"marshal-effort", "high"}} {
 		if _, err := w.marshalSettings(ctx, set); err != nil {
@@ -238,21 +239,21 @@ func TestMarshalChatLaunchCarriesOwnModelAndEffort(t *testing.T) {
 	// Claude's choice is not Codex's: a Codex Marshal starts on its own
 	// default model, at MARSHAL's default effort.
 	codexArgs, err := w.marshalChatEffortArgs(ctx, "codex", w.workDir, nil)
-	if err != nil || argsNameModel(codexArgs) || chatEffortArg(codexArgs) != "high" {
+	if err != nil || !argPair(codexArgs, "--model", "gpt-6.2-sol") || chatEffortArg(codexArgs) != "high" {
 		t.Fatalf("codex launch with claude's choice = %v, %v", codexArgs, err)
 	}
 	// Chosen for Codex, they go into Codex's own arguments.
 	w.marshalSession().provider = "codex"
-	for _, set := range [][]string{{"marshal-model", "gpt-b"}, {"marshal-effort", "minimal"}} {
+	for _, set := range [][]string{{"marshal-model", "gpt-6.2-astra"}, {"marshal-effort", "minimal"}} {
 		if _, err := w.marshalSettings(ctx, set); err != nil {
 			t.Fatal(err)
 		}
 	}
 	codexArgs, err = w.marshalChatEffortArgs(ctx, "codex", w.workDir, nil)
-	if err != nil || !argPair(codexArgs, "--model", "gpt-b") || chatEffortArg(codexArgs) != "minimal" {
+	if err != nil || !argPair(codexArgs, "--model", "gpt-6.2-astra") || chatEffortArg(codexArgs) != "minimal" {
 		t.Fatalf("codex launch = %v, %v", codexArgs, err)
 	}
-	if args, _ = w.marshalChatEffortArgs(ctx, "claude", w.workDir, nil); len(args) != 0 {
+	if args, err = w.marshalChatEffortArgs(ctx, "claude", w.workDir, nil); err != nil || !slices.Equal(args, []string{"--model", "opus"}) {
 		t.Fatalf("claude launch after the choice moved to codex = %v", args)
 	}
 }

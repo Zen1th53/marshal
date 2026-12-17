@@ -28,20 +28,18 @@ func TestPublishQuotaBlanksRetainedWindowsAfterTheirReset(t *testing.T) {
 	if !q.Known || !q.Stale || q.Err == "" {
 		t.Fatalf("a failed read did not keep the last good figures, marked stale: %+v", q)
 	}
-	for _, w := range q.Windows {
-		if w.Known() && !w.ResetsAt.After(later) {
-			t.Fatalf("a window past its reset was kept: %+v", w)
-		}
+	if len(q.Windows) != 2 || q.Windows[0].LeftPercent != 100 || q.Windows[1].LeftPercent != 60 {
+		t.Fatalf("want reset 5h and unchanged weekly capacity: %+v", q.Windows)
 	}
 	if win, ok := q.Binding(); !ok || win.LeftPercent != 60 {
 		t.Fatalf("binding after the 5h reset = %+v %v, want the weekly 60%%", win, ok)
 	}
-	// Every window reset: nothing is left to show or to block dispatch.
+	// Every window reset: both windows are full.
 	gone := later.Add(72 * time.Hour)
 	service.publishQuota(0, job, usage.Quota{Err: "The provider limit read timed out."}, gone)
 	q = service.Quotas()[0]
-	if _, ok := q.Binding(); ok || q.Known {
-		t.Fatalf("a snapshot whose windows all reset is still known: %+v", q)
+	if w, ok := q.Binding(); !ok || !q.Known || w.LeftPercent != 100 || len(q.Windows) != 2 || q.Windows[0].LeftPercent != 100 || q.Windows[1].LeftPercent != 100 {
+		t.Fatalf("expected full capacity after both resets: %+v", q)
 	}
 }
 

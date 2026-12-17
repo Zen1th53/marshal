@@ -261,7 +261,7 @@ func TestCanonicalOptOutProducesChecksOnlyReceiptAndNoAttestation(t *testing.T) 
 		canonical++
 		return verification.Session{}, verification.Binding{}, errors.New("canonical verification must not run")
 	}
-	run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
+	run, err := executeAndDeliver(t, s, t.Context(), "run", marshalBrief, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +270,7 @@ func TestCanonicalOptOutProducesChecksOnlyReceiptAndNoAttestation(t *testing.T) 
 		t.Fatalf("canonical verification ran %d times", canonical)
 	}
 	roles := strings.Join(run.ChecksOnly.OmittedRoles, ",")
-	if roles != "independent-verifier,cross-review" || run.ChecksOnly.PolicyDigest == "" || run.ChecksOnly.ChecksDigest == "" || run.ChecksOnly.Authority != "standing-close-authorization" {
+	if roles != "independent-verifier,cross-review" || run.ChecksOnly.PolicyDigest == "" || run.ChecksOnly.ChecksDigest == "" || run.ChecksOnly.Authority != "owner-close" {
 		t.Fatalf("receipt binding incomplete: %+v", run.ChecksOnly)
 	}
 }

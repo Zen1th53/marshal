@@ -22,7 +22,7 @@ func TestNotCheckedNoticeNamesTheProviderThatBuilds(t *testing.T) {
 		{PlanTaskID: "order-2", Worker: "claude-code", State: marshal.Returned},
 	}}
 	note := uncheckedManualWorkerNote(run, "order-1", constitution.RuntimeState{HarnessGovernance: constitution.GovernanceUnverified})
-	for _, want := range []string{"order-1 builds with agy (the provider you gave this task)", "has not been checked by MARSHAL", "open Providers (4), pick agy and press v", "/marshal reassign order-1 <provider>"} {
+	for _, want := range []string{"order-1 builds with agy (the provider you gave this task)", "has not been checked by MARSHAL", "to check agy now, type /provider check agy", "/marshal reassign order-1 <provider>"} {
 		if !strings.Contains(note, want) {
 			t.Fatalf("notice %q lacks %q", note, want)
 		}
@@ -367,7 +367,11 @@ func TestSelfApprovedReassignCannotChangeProviderPin(t *testing.T) {
 		t.Fatal(err)
 	}
 	auto := context.WithValue(ctx, runCommandCommitKey{}, marshal.RunCommand{SelfApproved: true})
-	if err := s.ReassignByOperator(auto, "run", "a", "codex", "switch worker"); err == nil || !strings.Contains(err.Error(), "only the owner") {
+	want := "only the owner"
+	if isExtremeBuild {
+		want = marshal.SafetyPauseReason(marshal.CodeEscalated)
+	}
+	if err := s.ReassignByOperator(auto, "run", "a", "codex", "switch worker"); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("self-approved reassignment = %v", err)
 	}
 	after, err := s.Snapshot(ctx, "run")

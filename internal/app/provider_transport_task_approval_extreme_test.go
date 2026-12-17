@@ -161,7 +161,7 @@ func TestProviderTransportOriginalTaskApprovalReopenAndOneShot(t *testing.T) {
 }
 func TestProviderTransportRequiredOriginalMissingFailsClosed(t *testing.T) {
 	r, task, pkg, canonical, agent := transportFixtureWithTaskApproval(t, true)
-	if _, pause, err := r.reviewProviderTransport(t.Context(), task, pkg, canonical, agent, "opencode", "ollama/test", task.WorktreePath); err == nil || pause != nil {
+	if _, pause, err := r.reviewProviderTransport(t.Context(), task, pkg, canonical, agent, "opencode", "openai/gpt-6.2-sol", task.WorktreePath); err == nil || pause != nil {
 		t.Fatalf("required missing original created new transport: %v %+v", err, pause)
 	}
 }

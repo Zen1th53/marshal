@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 func failedAttemptFixture(t *testing.T, exhaust ...bool) (*MarshalService, string) {
@@ -135,7 +136,7 @@ func TestProcess05IdentityAdmissionDoesNotConsumeInfraRetries(t *testing.T) {
 		return nil, errors.New("process 05: invalid Marshal task branch")
 	}}
 	run := executeUntil(t, s, "par", func(run marshal.Run) bool { return run.Pause != nil })
-	if run.Tasks[0].InfraRetries != 0 || run.Tasks[0].State != marshal.Escalated || run.Pause == nil || run.Pause.Reason != "A task couldn't start: its workspace didn't match the approved plan. Nothing ran." || !strings.Contains(run.Pause.Detail, "invalid Marshal task branch") {
+	if run.Tasks[0].InfraRetries != 0 || run.Tasks[0].State != marshal.Escalated || run.Pause == nil || run.Pause.Reason != "a couldn't start because lane admission found a mismatch." || !strings.Contains(run.Pause.Detail, "invalid Marshal task branch") {
 		t.Fatalf("admission retried as infrastructure: %+v", run)
 	}
 }
@@ -170,18 +171,20 @@ func TestOneResumeRecoversAdvancedInterruptedWorker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.Pause != nil || run.Tasks[0].State != marshal.Returned || run.Tasks[0].FailedAttemptCommit != failed {
+	if run.Pause != nil || run.Tasks[0].State != marshal.Returned || run.Tasks[0].FailedAttemptCommit != "" || run.Tasks[0].InterruptedRetry != model.LostSession || run.Tasks[0].LaneReworkBase != 1 || run.Tasks[0].ReturnsByAgent["worker"] != 0 {
 		t.Fatalf("first resume did not recover interrupted worker: %+v", run)
 	}
-	ref := returnedTaskRef("par", run.Tasks[0])
-	run, err = reopened.Execute(t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
+	if head := marshalGit(t, dir, "rev-parse", "HEAD"); head != failed {
+		t.Fatal("resume discarded interrupted work")
+	}
+	run, err = executeToDelivery(t, &reopened, t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if run.Tasks[0].State != marshal.Merged {
 		t.Fatalf("second resume required to progress: %+v", run)
 	}
-	if got := marshalGit(t, reopened.Repository, "rev-parse", ref); got != failed {
+	if _, err := gitMarshal(t.Context(), reopened.Repository, "merge-base", "--is-ancestor", failed, run.Tasks[0].ResultCommit); err != nil {
 		t.Fatal("interrupted result lost")
 	}
 }

@@ -398,8 +398,8 @@ func TestDraftSchemaRequiresControl(t *testing.T) {
 // free task in a free run stays free.
 func TestDraftedStrictControlReachesRunTaskControl(t *testing.T) {
 	proposal := `{"tasks":[` +
-		`{"id":"a","title":"t","criteria":["c"],"paths":["a.txt"],"depends_on":[],"components":[],"worker":"codex","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do a exactly","expected_output":"a.txt","control":"strict"},` +
-		`{"id":"b","title":"t","criteria":["c"],"paths":["b.txt"],"depends_on":[],"components":[],"worker":"codex","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do b","expected_output":"b.txt","control":"free"}]}`
+		`{"id":"a","title":"t","criteria":["c"],"paths":["a.txt"],"depends_on":[],"components":[],"documents_or_tests":[],"worker":"codex","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do a exactly","expected_output":"a.txt","control":"strict"},` +
+		`{"id":"b","title":"t","criteria":["c"],"paths":["b.txt"],"depends_on":[],"components":[],"documents_or_tests":[],"worker":"codex","mode":"governed","type":"change","checks":[{"command":"true","criteria":["c"]}],"instructions":"do b","expected_output":"b.txt","control":"free"}]}`
 	// The reply conforms to the draft schema: every task property is known,
 	// every required property is present and control is in its enum.
 	var schema struct {
@@ -644,10 +644,7 @@ func testGovernedDraftRefusesUnavailableProtectionWithoutNativeFallback(t *testi
 	defer runtime.Close()
 	bin := t.TempDir()
 	marker := filepath.Join(bin, "worker-started")
-	script := "#!/bin/sh\n" +
-		"if [ \"$1\" = \"--version\" ]; then printf 'test-version\\n'; exit 0; fi\n" +
-		"if [ \"$1\" = \"debug\" ] && [ \"$2\" = \"models\" ]; then printf '{\"models\":[{\"slug\":\"test-model\",\"is_default\":true}]}\\n'; exit 0; fi\n" +
-		"printf ran > '" + marker + "'\n"
+	script := fixtureProbes + "printf ran > '" + marker + "'\n"
 	if err := os.WriteFile(filepath.Join(bin, worker), []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -656,6 +653,7 @@ func testGovernedDraftRefusesUnavailableProtectionWithoutNativeFallback(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, runtime, service, worker)
 	var proposal marshalTaskProposal
 	if err := json.Unmarshal([]byte(`{"tasks":[{"id":"a","title":"write a","mode":"governed","worker":"`+worker+`","criteria":["a exists"],"paths":["a.txt"],"checks":[{"command":"test -f a.txt","criteria":["a exists"]}]}]}`), &proposal); err != nil {
 		t.Fatal(err)
@@ -715,6 +713,10 @@ func TestInspectionTypeKeepsConservativeMutationScheduling(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"tasks":[{"id":"a","title":"inspect a","type":"inspection","mode":"native","criteria":["inspection complete"],"paths":["a.txt"],"worker":"codex","checks":[{"command":"test -f a.txt","criteria":["inspection complete"]}]}]}`), &proposal); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := m.materialize(proposal, "", 1, []string{"codex"}); err == nil || !strings.Contains(err.Error(), "needs no code change") {
+		t.Fatalf("new inspection: %v", err)
+	}
+	proposal.Tasks[0].existingType = true
 	draft, err := m.materialize(proposal, "", 1, []string{"codex"})
 	if err != nil {
 		t.Fatal(err)

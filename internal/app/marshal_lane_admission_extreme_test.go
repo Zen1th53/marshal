@@ -21,11 +21,6 @@ import (
 func laneAdmissionFixture(t *testing.T) *MarshalService {
 	t.Helper()
 	s, _, _ := parallelWaitFixture(t, 2)
-	goal := planGoal()
-	goal.ID, goal.ProjectID = "GOAL-test", s.ProjectID
-	if err := s.Store.SaveGoalContract(t.Context(), goal, 0); err != nil {
-		t.Fatal(err)
-	}
 	setCrossReview(s, marshal.VerdictAccept)
 	return s
 }

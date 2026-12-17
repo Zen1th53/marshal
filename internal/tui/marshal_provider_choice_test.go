@@ -265,6 +265,7 @@ func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 	now := time.Now()
 
 	w := &Workspace{workDir: t.TempDir()}
+	stubRoleModels(t, w, "agy")
 	w.storeUsage([]usage.Quota{agyQuota(now, 0, 0)})
 	if got, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err == nil || !strings.Contains(err.Error(), "every agy model family is at its limit") {
 		t.Fatalf("every family spent: args %q, err %v", got, err)
@@ -272,6 +273,7 @@ func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 
 	offerNone := usage.Quota{Provider: "agy", Offer: []usage.ModelGroup{{Name: "Gemini 4"}, {Name: "Claude and GPT"}}}
 	w = &Workspace{workDir: t.TempDir()}
+	stubRoleModels(t, w, "agy")
 	w.storeUsage([]usage.Quota{offerNone})
 	if _, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err == nil {
 		t.Fatal("agy offering no family started the chat on its default model")
@@ -282,6 +284,7 @@ func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 		"stale":              func() usage.Quota { q := agyQuota(now, 0, 0); q.Stale = true; return q }(),
 	} {
 		w = &Workspace{workDir: t.TempDir()}
+		stubRoleModels(t, w, "agy")
 		w.storeUsage([]usage.Quota{q})
 		if _, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err != nil {
 			t.Fatalf("%s: refused: %v", name, err)

@@ -506,7 +506,19 @@ func TestReassignDistinctErrorReasons(t *testing.T) {
 		t.Fatal(err)
 	}
 	sameWorker := run.Tasks[0].Worker
-	err = s.Reassign(ctx, "run-err", "a", sameWorker)
+	if isExtremeBuild {
+		if err := s.ReassignByOperator(ctx, "run-err", "a", sameWorker, "retry current worker"); err == nil || !strings.Contains(err.Error(), marshal.SafetyPauseReason(marshal.CodeEscalated)) {
+			t.Fatalf("active safety pause: %v", err)
+		}
+		s = governedEscalatedFixture(t)
+		run, err = s.Snapshot(ctx, "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = s.ReassignByOperator(ctx, "run", "a", run.Tasks[0].Worker, "retry current worker")
+	} else {
+		err = s.ReassignByOperator(ctx, "run-err", "a", sameWorker, "retry current worker")
+	}
 	if err == nil || !strings.Contains(err.Error(), "cannot reassign to the same harness") {
 		t.Fatalf("expected 'cannot reassign to the same harness', got %v", err)
 	}
@@ -592,7 +604,7 @@ func TestReturnedTaskRetryPreservesReworkAndEscalatedRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RetryTask(ctx, "retry-returned", "a", true); err == nil || !strings.Contains(err.Error(), "/marshal resume") {
+	if err := s.RetryTask(ctx, "retry-returned", "a", true); err == nil || !strings.Contains(err.Error(), "Choose Ctrl+K Continue or use the Web Continue button") {
 		t.Fatalf("queued task needs actionable retry error: %v", err)
 	}
 	run, rev = advanceTaskFixture(t, s, "retry-returned", 0, marshal.Returned)
@@ -963,7 +975,7 @@ func TestM09CloseUsesProjectBranchOnDetachedHEAD(t *testing.T) {
 		t.Fatalf("verify %s %v", v, err)
 	}
 	marshalGit(t, repo, "checkout", "--detach")
-	if err = s.Close(ctx, "run"); err != nil {
+	if err = deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	if marshalGit(t, repo, "rev-parse", "refs/heads/main") != deliveredCommit(t, s, "run") {
@@ -997,7 +1009,7 @@ func TestM09StandingCloseAuthorization(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, err := s.Approve(ctx, "run")
-	if err != nil || !run.ValidCloseAuthorization() {
+	if err != nil || !expectedCloseAuthority(run) {
 		t.Fatalf("standing authorization %+v %v", run.CloseAuthorization, err)
 	}
 	s.ApprovalActor = nil
@@ -1018,7 +1030,7 @@ func TestM09StandingCloseAuthorization(t *testing.T) {
 		t.Fatalf("verify %s %v", v, err)
 	}
 	marshalGit(t, s.Repository, "checkout", "--detach")
-	if err = s.Close(ctx, "run"); err != nil {
+	if err = deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 }
