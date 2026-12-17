@@ -315,10 +315,8 @@ func TestExpiredApprovalReworksEngineProcess05RequestedExpiry(t *testing.T) {
 		t.Logf("marshalProcess05Run returned: req.Task.ReworkBase=%d err=%v", req.Task.LaneReworkBase, err)
 		return records, err
 	}}
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err := fixture.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "ultra-expiry-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	if _, err = s.BindApprovedPlan(ctx, "ultra-expiry-run"); err != nil {
 		t.Fatal(err)
 	}

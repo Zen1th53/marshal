@@ -51,6 +51,7 @@ func manualOrderRuntime(t *testing.T) (context.Context, *Runtime, *MarshalServic
 
 	fixture, _ := marshalFixture(t, 1)
 	service := r.Marshal()
+	strongFixtureProviders(t, r, service, "worker")
 	service.Model = fixture.Model
 	service.GateState = fixture.GateState
 	service.Reviewer = fixture.Reviewer

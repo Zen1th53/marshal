@@ -193,6 +193,7 @@ func TestMarshalRestartRebuildsHiddenDelivery(t *testing.T) {
 					}
 				}
 				w := NewWorkspace(nil, "project", "session")
+				stubRoleModels(t, w, "codex", "claude", "agy", "opencode")
 				w.tmuxSession = fixtureTmuxNamespace(t, root)
 				a := &activeTmuxAgent{provider: provider, binary: provider, paneID: "%chat", window: "chat", sessionID: "bound-session", args: []string{"MARSHAL PROTOCOL\nlegacy visible kickoff"}}
 				restartErr := w.restartMarshalChat(t.Context(), a, root)

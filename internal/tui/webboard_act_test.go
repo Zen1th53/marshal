@@ -377,10 +377,11 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 			w, runtime := receiptTestWorkspace(t, "SESSION-open-chat")
 			root := runtime.ProjectRoot()
 			bin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli 0.171.0\\n'\n"), 0700); err != nil {
+			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.171.0")+"exit 0\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			checkRoleFixture(t, w, "codex", "codex-cli 0.171.0")
 			t.Setenv("CODEX_HOME", t.TempDir())
 			t.Setenv("TMUX", "fixture,1,0")
 			t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
@@ -445,10 +446,11 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 	w, runtime := receiptTestWorkspace(t, "SESSION-mode-chat")
 	root := runtime.ProjectRoot()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli 0.171.0\\n'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.171.0")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	checkRoleFixture(t, w, "codex", "codex-cli 0.171.0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("TMUX", "fixture,1,0")
 	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
