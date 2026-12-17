@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -40,9 +41,16 @@ func TestMarshalArchitectureProposalGrammarIsStrict(t *testing.T) {
 }
 
 func TestMarshalArchitectureSingletonSurvivesCommandDeadlineAndStopsWithWorkspace(t *testing.T) {
+	// The test drives the browser path; MARSHAL_WEB_OPEN=0 in the caller's
+	// environment would keep the browser closed and change the reply.
+	t.Setenv("MARSHAL_WEB_OPEN", "")
 	w, rt := realControlWorkspace(t, "SESSION-architecture-lifecycle", false)
 	m := w.marshalSession()
 	entered, release, opened := make(chan context.Context, 1), make(chan struct{}), make(chan string, 4)
+	// A failure before release is closed must not leave the generation
+	// blocked: the workspace's Close waits for it.
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
 	var starts atomic.Int32
 	m.architectureStart = func(ctx context.Context, provider, goal string) (*app.ArchitectureReviewSession, error) {
 		starts.Add(1)
@@ -67,7 +75,7 @@ func TestMarshalArchitectureSingletonSurvivesCommandDeadlineAndStopsWithWorkspac
 	if _, err = w.marshalArchitecture(context.Background(), "", "runtime:second"); err != nil {
 		t.Fatal(err)
 	}
-	close(release)
+	releaseOnce.Do(func() { close(release) })
 	var first string
 	select {
 	case first = <-opened:
