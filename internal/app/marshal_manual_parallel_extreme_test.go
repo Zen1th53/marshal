@@ -256,6 +256,7 @@ func TestManualTwoTasksBuildAtOnce(t *testing.T) {
 	case <-time.After(manualParallelStep):
 		t.Fatalf("build of %s did not start while %s builds", second, first)
 	}
+	waitManualBuildSetup(t, m.service, m.runID)
 	if one.Task.PlanTaskID != first || two.Task.PlanTaskID != second {
 		t.Fatalf("workers started for %s and %s", one.Task.PlanTaskID, two.Task.PlanTaskID)
 	}

@@ -162,8 +162,8 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 		t.Fatalf("the owner's own file changed state: %q", out)
 	}
 	// Close is optional: asked for anyway, it only says the run is delivered.
-	// Since v0.8.6 a delivery without a final check reads "Delivered." (since
-	// MPROD2 followed by the branch the work is on).
+	// Since v0.8.6 a delivery without a final check reads "Delivered.", which
+	// may go on to name the branch the work is on.
 	if reply, err := stage(first.RunID, "close", ""); err != nil || !manualDelivered(reply) && !strings.Contains(reply, "already delivered") {
 		t.Fatalf("close after delivery = %q, %v", reply, err)
 	}

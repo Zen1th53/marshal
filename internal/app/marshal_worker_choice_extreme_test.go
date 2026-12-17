@@ -54,6 +54,17 @@ func TestManualOrderNamingItsWorkerIsBuiltByThatWorkerWithItsModelAndEffort(t *t
 		return "test"
 	}
 	strongFixtureProviders(t, r, service, "codex", "claude")
+	// The fixture profile lists only the models known to be strong; sonnet-5.5
+	// is the owner's choice, recorded as checked the way /harness verify
+	// claude sonnet-5.5 records the model it verified.
+	profile, err := r.Store().GetHarnessProfile(ctx, marshalHarnessName("claude"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile.SupportedModels = append(profile.SupportedModels, "sonnet-5.5")
+	if err := r.Store().SaveHarnessProfile(ctx, *profile); err != nil {
+		t.Fatal(err)
+	}
 	// An order that names no worker goes to the Marshal's provider.
 	if worker, _ := manualOrderWorker(service); worker != "codex" {
 		t.Fatalf("the Marshal's provider for an order = %q", worker)
