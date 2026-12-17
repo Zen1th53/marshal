@@ -17,6 +17,7 @@
 - Without a browser, the architecture card keeps one review link instead of replacing it by itself shortly after the Board starts.
 - Allowing a reserved merge now continues the run to merge it, and is refused while the Marshal is busy instead of being kept for later.
 - The Web Board explains the `/provider use` command in words instead of showing a raw `<name>` placeholder, and its Marshal model field accepts every model name the settings accept.
+- In the default edition, you can move a task stopped at its rework limit to another worker with `/marshal reassign` (Move to …) instead of being refused because the run is paused.
 
 ## 1.0.4
 

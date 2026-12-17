@@ -65,7 +65,7 @@ func TestReassignedBackWorkerHandsInUnderNewAttempt(t *testing.T) {
 	}
 	round()
 	round()
-	if err := s.Reassign(ctx, "run", "a", "other"); err != nil {
+	if err := s.ReassignByOperator(ctx, "run", "a", "other", "owner moves the task"); err != nil {
 		t.Fatal(err)
 	}
 	round()
@@ -73,7 +73,7 @@ func TestReassignedBackWorkerHandsInUnderNewAttempt(t *testing.T) {
 	if err != nil || run.Tasks[0].State != marshal.Escalated {
 		t.Fatalf("second worker's return did not escalate: %s %v", run.Tasks[0].State, err)
 	}
-	if err := s.Reassign(ctx, "run", "a", "worker"); err != nil {
+	if err := s.ReassignByOperator(ctx, "run", "a", "worker", "owner moves the task back"); err != nil {
 		t.Fatal(err)
 	}
 	d, err := s.Dispatch(ctx, "run", "a", "rework")
@@ -110,7 +110,7 @@ func TestRetainedHandInWithHeldAttemptCompletesUnderItsOwnAttempt(t *testing.T) 
 	s.Model = marshalFakeModel{draft: draft, review: marshal.Review{Verdict: marshal.VerdictReturn, Reviewer: "marshal"}}
 	for round := 0; round < 3; round++ {
 		if round == 2 {
-			if err := s.Reassign(ctx, "run", "a", "other"); err != nil {
+			if err := s.ReassignByOperator(ctx, "run", "a", "other", "owner moves the task"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -125,7 +125,7 @@ func TestRetainedHandInWithHeldAttemptCompletesUnderItsOwnAttempt(t *testing.T) 
 			t.Fatal(err)
 		}
 	}
-	if err := s.Reassign(ctx, "run", "a", "worker"); err != nil {
+	if err := s.ReassignByOperator(ctx, "run", "a", "worker", "owner moves the task back"); err != nil {
 		t.Fatal(err)
 	}
 	// The hand-in's effect is interrupted, so its operation is retained.
