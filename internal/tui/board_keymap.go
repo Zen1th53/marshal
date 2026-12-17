@@ -70,7 +70,8 @@ type boardKey struct {
 	// Core marks one of the owner's primary actions shown first when the
 	// palette opens with an empty query. CoreOrder (1..N) fixes their
 	// display order; CoreKey and CoreLabel are the single key and short
-	// label shown in the core grid.
+	// label shown in the core grid. Search also matches CoreLabel, so a
+	// row that left the core grid keeps it as the words it is found by.
 	Core      bool
 	CoreOrder int
 	CoreKey   string
@@ -119,7 +120,7 @@ var boardKeymap = []boardKey{
 	{Group: "HOME", Keys: "s", What: "say it to the Marshal, Enter", Press: pressRune('s'), Class: KeyOpen, ID: "marshal.say", Hint: "say", Core: true, CoreOrder: 3, CoreKey: "s", CoreLabel: "say to the Marshal", When: func(w *Workspace) bool { return w.boardVisible() }, Why: reason("Open the Board first.")},
 	{Group: "HOME", Keys: "Ctrl+X", What: "Stop running work (press twice)", Press: &KeyEvent{Type: KeyCtrlX}, Hint: "Stop", Class: KeyConfirm, Direct: "spec: Ctrl+X on the Board confirms Stop on the second press", ID: "workers.stop", Core: true, CoreOrder: 4, CoreKey: "Ctrl+X", CoreLabel: "Stop"},
 	{Group: "HOME", Keys: "q", What: "leave: q asks, then ⏎ leaves this terminal", Press: pressRune('q'), Class: KeyConfirm, ID: "home.quit", Hint: "quit", Core: true, CoreOrder: 5, CoreKey: "q", CoreLabel: "quit"},
-	{Group: "HOME", Keys: "y", What: "do the safe step named under From you", Press: pressRune('y'), Class: KeyConfirm, ID: "task.retry", Hint: "yes", When: (*Workspace).homeYesReady, Why: reason("Nothing safe to continue now: decide a waiting card here (Ctrl+K, decide) or on the Web Board (w).")},
+	{Group: "HOME", Keys: "y", What: "do the safe step named under From you", Press: pressRune('y'), Class: KeyConfirm, ID: "task.retry", Hint: "yes", CoreLabel: "retry the stuck step", When: (*Workspace).homeYesReady, Why: reason("Nothing safe to continue now: decide a waiting card here (Ctrl+K, decide) or on the Web Board (w).")},
 	{Group: "HOME", What: "decide the waiting card", Press: pressRune('o'), Class: KeyOpen, ID: "home.decide", When: func(w *Workspace) bool {
 		if !w.boardVisible() {
 			return false
