@@ -343,8 +343,11 @@ func TestBoardLinkRecoveryRequiresOwner(t *testing.T) {
 	}
 	client := &http.Client{Timeout: 5 * time.Second}
 	base := "http://" + srv.Addr()
-	recovery := regexp.MustCompile(`(?i)press w .*(\/marshal web|new link)`)
-	try := func(method, path, bearer string) string {
+	// Since v0.9.0 ("The Web Board link reaches you") a new link comes from
+	// /marshal web in the chat or marshal board, and a link /api/session
+	// does not accept is 410 Gone (internal/webboard link_test.go).
+	recovery := regexp.MustCompile(`(?i)new link.*/marshal web.*marshal board`)
+	try := func(method, path, bearer string, status int) string {
 		t.Helper()
 		q, _ := http.NewRequest(method, base+path, strings.NewReader("{}"))
 		q.Header.Set("Origin", base)
@@ -357,7 +360,7 @@ func TestBoardLinkRecoveryRequiresOwner(t *testing.T) {
 		}
 		defer r.Body.Close()
 		text, _ := io.ReadAll(r.Body)
-		if r.StatusCode != http.StatusUnauthorized || strings.Contains(string(text), `"session"`) {
+		if r.StatusCode != status || strings.Contains(string(text), `"session"`) {
 			t.Fatalf("%s %s with %q: %d %s", method, path, bearer, r.StatusCode, text)
 		}
 		return string(text)
@@ -366,7 +369,11 @@ func TestBoardLinkRecoveryRequiresOwner(t *testing.T) {
 	// the owner where a new one-time link comes from.
 	for _, bearer := range []string{"", "not-a-link", strings.Repeat("a", 43)} {
 		for _, p := range []struct{ method, path string }{{"GET", "/api/board"}, {"POST", "/api/act"}, {"GET", "/api/events"}, {"POST", "/api/session"}} {
-			if text := try(p.method, p.path, bearer); !recovery.MatchString(text) && p.path != "/api/session" {
+			status := http.StatusUnauthorized
+			if p.path == "/api/session" && bearer != "" {
+				status = http.StatusGone
+			}
+			if text := try(p.method, p.path, bearer, status); !recovery.MatchString(text) {
 				t.Fatalf("%s %s gives no recovery: %s", p.method, p.path, text)
 			}
 		}
@@ -389,15 +396,15 @@ func TestBoardLinkRecoveryRequiresOwner(t *testing.T) {
 		t.Fatalf("spend did not issue a bearer: %v", err)
 	}
 	r.Body.Close()
-	if text := try("POST", "/api/session", u.Query().Get("t")); !recovery.MatchString(text) {
+	if text := try("POST", "/api/session", u.Query().Get("t"), http.StatusGone); !strings.Contains(text, "link-already-used") || !recovery.MatchString(text) {
 		t.Fatalf("a spent link gives no recovery: %s", text)
 	}
 	for _, endpoint := range []string{"/api/board", "/api/events", "/api/memory", "/api/report"} {
-		if text := try("GET", endpoint, session.Session); !strings.Contains(text, "link was reused") || !recovery.MatchString(text) {
+		if text := try("GET", endpoint, session.Session, http.StatusUnauthorized); !strings.Contains(text, "signed out") || !recovery.MatchString(text) {
 			t.Errorf("%s did not explain why access was revoked: %s", endpoint, text)
 		}
 	}
-	try("POST", "/api/act", session.Session)
+	try("POST", "/api/act", session.Session, http.StatusUnauthorized)
 	if text := homeWeb(w.webState()); !strings.Contains(text, "link reused") || !strings.Contains(text, "Press w") {
 		t.Errorf("terminal Board did not explain the replay: %s", text)
 	}

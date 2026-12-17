@@ -226,6 +226,15 @@ func TestBoardYesAsksBeforeItsStep(t *testing.T) {
 	ctx := context.Background()
 	log := recordActions(t)
 	w := typingWorkspace(t)
+	// The hand-in's check passed. Since 0.9.0 a hand-in with no check
+	// verdict ("check not run · your call") is not offered for merge or
+	// review: y would only repeat that line in Activity, never the step.
+	w.mu.Lock()
+	task := &w.state.Marshal.run.Tasks[0]
+	task.Checks = []marshal.Check{{Command: "go test ./..."}}
+	task.ResultCommit, task.OwnerCheckCommit = "c0ffee", "c0ffee"
+	task.OwnerCheckCommand, task.OwnerCheckState = "go test ./...", marshal.OwnerCheckPassed
+	w.mu.Unlock()
 	c := newTypingClock(t)
 	if p := homePrimaryOf(w.boardV2(), w.homeIn()); p.manual != nil && oneOf(p.manual.step, "build", "merge", "close") {
 		// v0.9.14 ("y closes a merged Manual run even when the chat is
@@ -259,6 +268,9 @@ func TestBoardYesAsksBeforeItsStep(t *testing.T) {
 		}
 		return
 	}
+	// y acts only on the step Home painted (a y read before Home showed
+	// it does nothing), so Home is painted first.
+	w.frameLinesFull(100, 30)
 	at := c.now.Add(5 * time.Second)
 	c.advance(at)
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})

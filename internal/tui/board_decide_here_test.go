@@ -80,15 +80,23 @@ func TestOOnAnInboxRowFocusesThatDecision(t *testing.T) {
 	if w.boardUI.decisionKey != want {
 		t.Fatalf("o focused %q, want the selected row's %q", w.boardUI.decisionKey, want)
 	}
-	if d := w.boardV2().Decision; d == nil || !strings.Contains(d.Title, "example.com") {
-		t.Fatalf("the card shows %+v, not the selected request", d)
+	// The focused pane draws the chosen card (paintHome takes
+	// focusedDecisionNow); Home's own From-you still leads with the first.
+	if d, ok := w.focusedDecisionNow(time.Now()); !ok || !strings.Contains(d.card.Title, "example.com") {
+		t.Fatalf("the card shows %+v, not the selected request", d.card)
 	}
-	// Its keys act on it: a begins the allow of the selected request.
-	if !dvKey(w, 'a') || !w.inboxView.Confirming() {
-		t.Fatal("a did not begin the allow")
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: time.Now()}
+	if lines := strings.Join(w.paintHome(v, 100, 30), "\n"); !strings.Contains(lines, "example.com") || w.boardUI.decisionKey != want {
+		t.Fatalf("the pane does not show the selected request:\n%s", lines)
 	}
-	if dec, ok := w.inboxView.Confirm(); !ok || dec.RequestKey != items[1].Request.Key() {
-		t.Fatalf("decision %+v, want the selected request", dec)
+	// Its keys act on it. Since 0.9.2 ("One question at a time") an inbox
+	// request is a From-you card: y (or Enter) allows the selected request,
+	// here refused only because no runtime is attached.
+	if !dvKey(w, 'y') || !strings.Contains(dvOutput(w), errNoRuntime.Error()) {
+		t.Fatalf("y did not decide the selected request: %q", dvOutput(w))
+	}
+	if item, ok := w.inboxView.Current(); !ok || item.Request != items[1].Request {
+		t.Fatalf("bound request %+v, want the selected %s", item.Request, items[1].Canonical)
 	}
 }
 

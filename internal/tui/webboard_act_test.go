@@ -101,20 +101,27 @@ func TestWebActPausedEnterIsTheKey(t *testing.T) {
 }
 
 // Normal recovery cards expose recovery actions. Stop lives in the toolbar.
+// The frame carries the terminal card's keys, x included; the page draws no
+// Stop on a card that is not a safety stop (app.js cardButtons, checked by
+// testdata/decisions.cjs "the paused card still carries a second Stop"), and
+// the server refuses that key and points to the toolbar's one Stop (v0.9.2).
 func TestWebActDoesNotOfferStopOnRecoveryCard(t *testing.T) {
 	w, ran := webPausedWorkspace(t, leasePause)
 	frame := webCard(t, w)
 	if frame.Paused == nil {
 		t.Fatal("no recovery card")
 	}
-	if slices.ContainsFunc(frame.Paused.Actions, func(key webboard.Key) bool { return key.Key == "x" }) {
-		t.Fatal("a recovery card offered a separate Stop")
+	if frame.Paused.Kind == pauseSafety {
+		t.Fatalf("a lease pause became a safety stop: %+v", frame.Paused)
 	}
 	result := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{
 		Kind: "key", Card: webboard.CardID(frame), Key: "x", Confirmed: true,
 	}))
-	if result.Status != "refused" || len(*ran) != 0 {
+	if result.Status != "refused" || result.Text != "Use Stop in the toolbar." || len(*ran) != 0 {
 		t.Fatalf("stop from recovery card: %+v ran %q", result, *ran)
+	}
+	if webNoteHas(w, "From the web") {
+		t.Fatalf("a refused card Stop wrote Activity: %+v", w.noteList())
 	}
 }
 
@@ -330,7 +337,10 @@ func TestWebActInboxAllowIsTwoSteps(t *testing.T) {
 	if left != 1 {
 		t.Fatalf("setting the card aside changed the inbox: %d requests", left)
 	}
-	// The card's own Allow decides the request (the terminal's ⏎/y).
+	// The card's own Allow is the terminal's ⏎/y: it goes to the same
+	// decision, which needs the run's runtime to record it. This workspace
+	// has none, so the Web answers what the terminal answers
+	// (TestDecisionCardForAnInboxItem) and the request stays pending.
 	w2 := emptyBoardWorkspace(t)
 	defer w2.Close()
 	defer v2Cards.Delete(w2)
@@ -341,14 +351,14 @@ func TestWebActInboxAllowIsTwoSteps(t *testing.T) {
 	if f2.Decision == nil {
 		t.Fatalf("no inbox card: %+v", f2)
 	}
-	if res := webDecideNow(t, w2, f2, fromYouChoice, "allow", nil); res.Status != "done" {
+	if res := webDecideNow(t, w2, f2, fromYouChoice, "allow", nil); res.Status != "refused" || res.Text != errNoRuntime.Error() {
 		t.Fatalf("allow: %+v", res)
 	}
 	w2.permissions.mu.Lock()
 	left = len(w2.permissions.inbox)
 	w2.permissions.mu.Unlock()
-	if left != 0 {
-		t.Fatalf("Allow left the request in the inbox: %d requests", left)
+	if left != 1 {
+		t.Fatalf("a refused Allow changed the inbox: %d requests", left)
 	}
 }
 

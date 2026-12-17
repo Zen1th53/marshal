@@ -100,8 +100,11 @@ func TestArchitectureRowWhileTheChatAsksOpensItsCard(t *testing.T) {
 	if w.boardUI.decisionFocus != focusDecision {
 		t.Fatalf("Decide on the architecture row did not open its card: %q", dvOutput(w))
 	}
-	if d := cardsFrame(w).Decision; d == nil || d.Kind != decisionArchitecture {
-		t.Fatalf("the card is %+v, not the architecture", d)
+	// Home's own From-you keeps the chat's question first (0.9.14: "an open
+	// question ... and only then the architecture"); the focused pane draws
+	// the card the owner chose (paintHome takes focusedDecisionNow).
+	if d, ok := w.focusedDecisionNow(time.Now()); !ok || d.kind != decisionArchitecture {
+		t.Fatalf("the focused card is %q (%v), not the architecture", d.kind, ok)
 	}
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: time.Now()}
 	if lines := strings.Join(w.paintHome(v, 100, 30), "\n"); strings.Contains(lines, "That card is") || w.boardUI.decisionFocus == "" {
