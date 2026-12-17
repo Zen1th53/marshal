@@ -168,7 +168,9 @@ func TestExtremeInfraRetryLimitEscalatesWithReason(t *testing.T) {
 	if n := taskReturns(b) - b.LaneReworkBase; n != 0 {
 		t.Fatalf("infra failures spent %d rework", n)
 	}
-	if run.Pause == nil || !strings.HasPrefix(run.Pause.Reason, "Worker failed 7 times in a row (tool output problem).") || !strings.HasPrefix(run.Pause.Detail, infraRetryEscalation+": ") {
+	// Unreleased CHANGELOG: "After a provider or network failure, Marshal
+	// shows the exact build command to retry."
+	if run.Pause == nil || run.Pause.Code != marshal.CodeRetriesUsed || run.Pause.Reason != "Automatic retries stopped after a provider failure, retry with /marshal build b" || !strings.HasPrefix(run.Pause.Detail, infraRetryEscalation+": "+fmt.Sprint(infraRetryLimit+1)+" attempts ended without a hand-in") || !strings.Contains(run.Pause.Detail, "Exceeded skills context budget") {
 		t.Fatalf("run not paused for the exhausted infra retries: %+v", run.Pause)
 	}
 	mu.Lock()

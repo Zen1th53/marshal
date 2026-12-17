@@ -241,7 +241,14 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 		parts, err := runtime.process05Runs(ctx, finished)
 		if err != nil || finished.FinalFixTask != "final-fix-1" || len(parts) != 2 || len(parts[0].RetainedMerges) != 2 ||
 			parts[0].TaskProviderSwitches[finished.FinalFixTask].Receipt == "" || parts[1].LaneTaskID != finished.FinalFixTask {
-			t.Fatalf("expected one rebound fix lane with both merges retained, got %d runs, fix %q: %v", len(parts), finished.FinalFixTask, err)
+			detail := ""
+			if len(parts) > 0 {
+				detail = fmt.Sprintf("; root retained merges %v, switches %+v", parts[0].RetainedMerges, parts[0].TaskProviderSwitches)
+			}
+			if len(parts) > 1 {
+				detail += fmt.Sprintf("; second run lane task %q", parts[1].LaneTaskID)
+			}
+			t.Fatalf("expected one rebound fix lane with both merges retained, got %d runs, fix %q: %v%s", len(parts), finished.FinalFixTask, err, detail)
 		}
 	}
 	closed, err := service.GetRun(ctx, lane.RunID)

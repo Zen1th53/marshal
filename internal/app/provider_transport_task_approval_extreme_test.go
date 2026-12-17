@@ -132,6 +132,14 @@ func TestProviderTransportOriginalTaskApprovalExpiryBoundary(t *testing.T) {
 }
 func TestProviderTransportOriginalTaskApprovalReopenAndOneShot(t *testing.T) {
 	r, task, pkg, canonical, agent := transportFixture(t)
+	// The fixture's openai/ model is brokered. A one-invocation bound credential
+	// lease lives only in the runtime that minted it and by design does not
+	// survive a reopen (credential_bound.go); this test is about the approval
+	// pair, so the provider's standing project grant (recorded automatically in
+	// this edition and replayed from the journal) carries the credential.
+	if granted, err := r.waitCredentialGrant(t.Context(), "opencode", time.Second); err != nil || !granted {
+		t.Fatalf("standing opencode credential grant: %v %v", granted, err)
+	}
 	task, originID := fixtureOriginalTaskApproval(t, r, task)
 	_, granted, transportID := fixtureTransportApproval(t, r, task, pkg, canonical, agent, true)
 	root := r.ProjectRoot()

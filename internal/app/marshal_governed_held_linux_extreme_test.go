@@ -147,7 +147,9 @@ func TestRuntimeMarshalGovernedUltraRunRefillsFreedSlot(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := live.Execute(context.Background(), "run", marshalBrief, nil)
+		// Auto delivery waits for the owner's Deliver card (v0.9.1): the
+		// fixture owner answers it once every task has merged.
+		_, err := executeAndDeliver(t, live, context.Background(), "run", marshalBrief, nil)
 		done <- err
 	}()
 	deadline := time.After(30 * time.Second)

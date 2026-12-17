@@ -117,7 +117,7 @@ func TestProcess05ReturnedTaskRequiresFreshPlanWithoutReplayingLane(t *testing.T
 				assertUltraReturnReworksInRun(ctx, t, s, service, returned, worker, brief, &calls)
 				return
 			}
-			if returned.State != marshal.AwaitingUser || returned.Pause == nil || returned.Pause.ResumeState != "" || !strings.Contains(returned.Pause.Reason, "new approved Process 04 plan") || returned.Tasks[0].State != marshal.Returned || returned.Tasks[0].ReturnsByAgent[worker] != 1 || calls.Load() != 1 {
+			if returned.State != marshal.AwaitingUser || returned.Pause == nil || returned.Pause.ResumeState != "" || !strings.Contains(returned.Pause.Reason, "requires a new approved plan") || returned.Tasks[0].State != marshal.Returned || returned.Tasks[0].ReturnsByAgent[worker] != 1 || calls.Load() != 1 {
 				t.Fatalf("returned=%+v calls=%d", returned, calls.Load())
 			}
 			review, err := s.Store.GetMarshalReview(ctx, "return-run", "fix", 1)
@@ -146,7 +146,7 @@ func TestProcess05ReturnedTaskRequiresFreshPlanWithoutReplayingLane(t *testing.T
 				t.Fatal(err)
 			}
 			approvalBytes, _ := json.Marshal(approvalBefore)
-			if _, err = s.Resume(ctx, "return-run"); err == nil || !strings.Contains(err.Error(), "new approved Process 04 plan") {
+			if _, err = s.Resume(ctx, "return-run"); err == nil || !strings.Contains(err.Error(), "requires a new approved plan") {
 				t.Fatalf("spent domain resumed: %v", err)
 			}
 			if _, err = s.Dispatch(ctx, "return-run", "fix", "retry"); err == nil {
@@ -184,7 +184,7 @@ func TestProcess05ReturnedTaskRequiresFreshPlanWithoutReplayingLane(t *testing.T
 func assertUltraReturnReworksInRun(ctx context.Context, t *testing.T, s *MarshalService, service *ExecutionService, returned marshal.Run, worker string, brief MarshalBrief, calls *atomic.Int32) {
 	t.Helper()
 	task := returned.Tasks[0]
-	if returned.Pause != nil && strings.Contains(returned.Pause.Reason, "new approved Process 04 plan") {
+	if returned.Pause != nil && strings.Contains(returned.Pause.Reason, "requires a new approved plan") {
 		t.Fatalf("ULTRA return still demands a fresh plan: %+v", returned.Pause)
 	}
 	if task.ReturnsByAgent[worker] != 1 || task.Process05WaitApprovalID == "" || calls.Load() != 1 {
