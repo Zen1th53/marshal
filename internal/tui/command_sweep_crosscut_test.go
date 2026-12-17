@@ -254,7 +254,9 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	s := startFrozenTUIInProject(t, 50, 140, bin, project, "tui")
 	// Since v0.9.4 /help all opens at the top of the action palette's list,
 	// with the command reference below it.
-	for _, c := range []struct{ line, want string }{{"/help all", "Ctrl+K (or Space) opens the action palette."}, {"/memory peers", "SHARED CHANNEL"}, {"/marshal status", "No Marshal"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
+	// /marshal status is an alias of /status since v0.9.2 ("/goal, /help and
+	// /status are one command each"): with no run it says "Run: none yet".
+	for _, c := range []struct{ line, want string }{{"/help all", "Ctrl+K (or Space) opens the action palette."}, {"/memory peers", "SHARED CHANNEL"}, {"/marshal status", "Run: none yet"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
 		s.sendLine(c.line)
 		s.mustSee(c.want)
 		if c.line == "/help all" {
@@ -639,8 +641,25 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	// The shared PTY helper creates and approves a Process 04 plan, drives
 	// /marshal use-plan to its Process 05 pause, and approves the bound task.
 	s := startApprovedProcess05PTY(t, "gpt-6.2-sol", "claude", true)
+	// These fake CLIs pass no planner check, so once the launch check has
+	// decided, the launch screen "No provider can plan yet." opens (v0.9.2:
+	// Marshal picks the planner itself) and takes the keys. Answer it as the
+	// owner does: Enter goes on to the Board.
+	passLaunchScreen := func() bool {
+		if !strings.Contains(s.screenText(40, 160), "No provider can plan yet.") {
+			return false
+		}
+		s.send("\r")
+		gone := time.Now().Add(ptyWait(5 * time.Second))
+		for time.Now().Before(gone) && strings.Contains(s.screenText(40, 160), "No provider can plan yet.") {
+			time.Sleep(25 * time.Millisecond)
+		}
+		return true
+	}
+	passLaunchScreen()
 	s.sendLine("/marshal approve-task unrelated-id")
 	s.mustSee("does not belong to the active Marshal plan")
+	passLaunchScreen()
 	s.sendLine("/marshal close")
 	deadline := time.Now().Add(ptyWait(15 * time.Second))
 	found := false
@@ -657,9 +676,10 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 			break
 		}
 		// Commands typed while one runs now queue rather than drop, so a
-		// resend is only for a close the run refused while still settling;
-		// resending slowly keeps the bounded queue from filling.
-		if time.Since(lastTry) >= 2*time.Second {
+		// resend is only for a close the run refused while still settling
+		// or one the launch screen took; resending slowly keeps the bounded
+		// queue from filling.
+		if passLaunchScreen() || time.Since(lastTry) >= 2*time.Second {
 			s.sendLine("/marshal close")
 			lastTry = time.Now()
 		}
@@ -673,6 +693,7 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	if state, err := readProcess05PTYState(s.cmd.Dir); err != nil {
 		t.Fatalf("failed close lost the durable task: %+v %v", state, err)
 	}
+	passLaunchScreen()
 	s.sendLine("/marshal status")
 	deadline = time.Now().Add(ptyWait(8 * time.Second))
 	found = false
@@ -686,8 +707,10 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	if !found {
 		t.Fatal("failed close erased the task from Marshal status")
 	}
+	// /marshal stop is the one Stop since v0.9.2 ("One Stop, one Continue").
+	passLaunchScreen()
 	s.sendLine("/marshal stop")
-	s.mustSee("Nothing is running, so nothing was stopped")
+	s.mustSee(stopWorkAnswer)
 }
 
 func TestCommandSweepCrosscutMarshalFailuresKeepPanel(t *testing.T) {

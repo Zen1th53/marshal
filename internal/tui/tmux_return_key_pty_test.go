@@ -22,8 +22,9 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	w := realTmuxWorkspace(t)
 	bin := buildMarshalBinary(t)
 	project := initProject(t, bin)
-	// A saved default provider keeps the launch picker closed so the test
-	// waits on the real Board state instead of racing the picker close.
+	// A saved default provider names the planner, but these fake CLIs pass
+	// no planner check, so the launch screen still opens once the launch
+	// check has decided (passLaunchScreen below).
 	if err := saveDefaultProvider(project, "codex"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,6 +82,30 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 		})
 	}
 	waitForBoard(t, "client attached to the home Board")
+	// The launch screen "No provider can plan yet." (v0.9.2: Marshal picks
+	// the planner itself) can open after Home was painted, and it takes the
+	// keys. Answer it as the owner does: Enter goes on to the Board.
+	passLaunchScreen := func(t *testing.T, wait time.Duration) {
+		t.Helper()
+		deadline := time.Now().Add(ptyWait(wait))
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), ptyWait(2*time.Second))
+			out, err := tmux.CapturePane(ctx, pane)
+			cancel()
+			if err == nil && strings.Contains(out, "No provider can plan yet.") {
+				if _, err := master.Write([]byte("\r")); err != nil {
+					t.Fatal(err)
+				}
+				waitForBoard(t, "Enter went on from the launch screen to the Board")
+				return
+			}
+			if time.Now().After(deadline) {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	passLaunchScreen(t, 10*time.Second)
 	var workerPane string
 	if err := tmux.NewWindow(ctx, w.tmuxSession, "worker", project, nil, []string{"sleep", "600"}, &workerPane); err != nil {
 		t.Fatal(err)
@@ -105,6 +130,7 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 			if err := tmux.SelectWindow(ctx, pane); err != nil {
 				t.Fatal(err)
 			}
+			passLaunchScreen(t, 0)
 			if tc.diff {
 				// F3 left the Board in v0.9.4 ("One screen, few keys");
 				// the diff opens from the command line.
