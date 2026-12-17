@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
@@ -411,11 +412,20 @@ func TestMarshalMergeReturnsReachLimitAndBrief(t *testing.T) {
 	}
 }
 
+// 0.9.4 "Interrupted work retries once" (docs/board-and-keys.md): each
+// attempt lost to a lost session is replaced once in a fresh session without
+// counting a return, up to fresh-session-retry-limit per task
+// (docs/configuration.md, default 2); past that the run stops and asks.
 func TestMarshalRestartReturnCountsAndCarriesReason(t *testing.T) {
 	s, _ := marshalFixture(t, 1)
 	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(context.Context, driver.Request) ([]marshal.CommandRecord, error) { return nil, nil }}
 	startIntegrityRun(t, s, marshal.Budget{})
-	for attempt := 1; attempt <= 2; attempt++ {
+	before, err := s.Snapshot(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := freshRetryLimit(s.projectSettingsSnapshot(t.Context(), before.Settings))
+	for attempt := 1; attempt <= limit; attempt++ {
 		d, err := s.Dispatch(t.Context(), "run", "a", "write")
 		if err != nil {
 			t.Fatal(err)
@@ -427,13 +437,22 @@ func TestMarshalRestartReturnCountsAndCarriesReason(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if run.Tasks[0].ReturnsByAgent["worker"] != attempt {
-			t.Fatalf("restart return count: %+v", run.Tasks[0])
+		if task := run.Tasks[0]; task.ReturnsByAgent["worker"] != 0 || task.InterruptedRetry != model.LostSession || task.State != marshal.Returned {
+			t.Fatalf("lost session %d was not retried uncounted: %+v", attempt, task)
 		}
-		bc, err := s.briefContextFromTask(t.Context(), "run", run, run.Tasks[0], false)
-		if err != nil || len(bc.Returned) != attempt || !strings.Contains(bc.Returned[attempt-1], "restart") {
-			t.Fatalf("restart reasons: %+v %v", bc, err)
-		}
+	}
+	// Retries are charged when their build starts: the build after the last
+	// one still starts, and its lost session stops and asks.
+	d, err := s.Dispatch(t.Context(), "run", "a", "write")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Driver.Cancel(d.Handle); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Resume(t.Context(), "run")
+	if err == nil || run.Pause == nil || run.Pause.Code != marshal.CodeRetriesUsed {
+		t.Fatalf("a lost session past the fresh-session limit was retried without asking: %+v %v", run.Pause, err)
 	}
 }
 
