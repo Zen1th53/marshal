@@ -267,7 +267,8 @@ func TestPausedExplanationAndKeyFocusMatrix(t *testing.T) {
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: time.Now()}
 	for _, size := range [][2]int{{80, 24}, {60, 20}} {
 		frame := strings.Join(w.paintDecisionPane(v, w.boardV2(), size[0], size[1]), "\n")
-		for _, want := range []string{"WHAT Y DOES", "x  Stop", "Bound to paused:quota"} {
+		// The pane wraps its lines by words, so "x  Stop" is drawn "x Stop".
+		for _, want := range []string{"WHAT Y DOES", "x Stop (asks again", "Bound to paused:quota:T06,T09#"} {
 			if !strings.Contains(frame, want) {
 				t.Errorf("%dx%d frame lacks %q:\n%s", size[0], size[1], want, frame)
 			}
