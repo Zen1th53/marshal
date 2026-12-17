@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -46,26 +45,5 @@ func TestReadHostFactsFromFixtures(t *testing.T) {
 	}
 	if f.Storage != "2 × Lexar SSD NM610 PRO 2TB 2.0 TB NVMe" {
 		t.Fatalf("storage %q", f.Storage)
-	}
-}
-
-func TestGoBuildCacheSize(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("GOCACHE", dir)
-	if err := os.MkdirAll(filepath.Join(dir, "0a"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	for i, n := range []int{100, 2000} {
-		if err := os.WriteFile(filepath.Join(dir, "0a", string(rune('a'+i))), make([]byte, n), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if n, ok := goBuildCacheSize(context.Background()); !ok || n != 2100 {
-		t.Fatalf("size %d %v", n, ok)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, ok := goBuildCacheSize(ctx); ok {
-		t.Fatal("cancelled walk reported a size")
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,7 +109,9 @@ func testWatcher(t testing.TB, sink laneCapSink) (*hostWatcher, *fakeHost, *fake
 	h.facts = func() hostFacts {
 		return hostFacts{Hostname: "dev-workstation", OS: "Arch Linux", Kernel: "7.2.11-arch1-1", BootAt: hostEpoch.Add(-8*time.Hour - 3*time.Minute), Iface: "eno1", IP: "10.200.30.21", MaxGHz: 5.6, Swap: "zram 64 GiB", Storage: "2 × Lexar SSD NM610 PRO 2TB 2.0 TB NVMe", CacheDir: "~/.cache/go-build"}
 	}
-	h.cacheSize = func(context.Context) (uint64, bool) { return 24e9, true }
+	h.cacheSize = func(context.Context) (hostwatch.GoCacheSize, bool) { return hostwatch.GoCacheSize{Bytes: 24e9}, true }
+	// The goldens paint the Host view as open; the cache is measured when it opens.
+	h.viewOpen = func() bool { return true }
 	if sink != nil {
 		h.guard = &hostLaneGuard{sink: sink}
 	}
@@ -267,6 +270,44 @@ func TestHostViewContent(t *testing.T) {
 				t.Fatalf("ASCII line %d has %q: %s", i, r, l)
 			}
 		}
+	}
+}
+
+// The go build cache walk costs tens of CPU seconds on a large cache, so
+// the periodic sample never starts it: only the Host view opening does, at
+// most once per hostwatch.GoCacheEvery.
+func TestHostGoCacheNoWalkOnPeriodicTick(t *testing.T) {
+	h, _, c := testWatcher(t, nil)
+	var walks atomic.Int32
+	h.cacheSize = func(context.Context) (hostwatch.GoCacheSize, bool) {
+		walks.Add(1)
+		return hostwatch.GoCacheSize{Bytes: 300e9, Large: true}, true
+	}
+	var open atomic.Bool
+	h.viewOpen = open.Load
+	steps(h, c, 15*60) // fifteen minutes of samples, Host view closed
+	if n := walks.Load(); n != 0 {
+		t.Fatalf("%d go build cache walks on the periodic tick", n)
+	}
+	snap := h.snapshot()
+	if snap.GoCache.Known {
+		t.Fatal("cache size known without a walk")
+	}
+	open.Store(true)
+	steps(h, c, 10*60) // the view opens and stays open
+	if n := walks.Load(); n != 1 {
+		t.Fatalf("%d walks for one opening of the Host view", n)
+	}
+	open.Store(false)
+	steps(h, c, 5)
+	open.Store(true)
+	steps(h, c, 5) // reopened within the TTL
+	if n := walks.Load(); n != 1 {
+		t.Fatalf("%d walks after reopening within %s", n, hostwatch.GoCacheEvery)
+	}
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, true)}
+	if text := strings.Join(v.hostLines(h.snapshot(), 160, 60), "\n"); !strings.Contains(text, "large, over 300 GB") {
+		t.Fatalf("Host view does not show a cache past the budget as large:\n%s", text)
 	}
 }
 
