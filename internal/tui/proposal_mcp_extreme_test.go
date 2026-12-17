@@ -175,8 +175,12 @@ func TestLiveMCPStrictArgumentsSessionAndUntrustedSources(t *testing.T) {
 }
 func TestLiveMCPApplyRevocationSerialization(t *testing.T) {
 	w, l, cfg := liveMCPFixture(t)
-	submitMCP(t, cfg, `{"submission_id":"serial","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
-	req := w.permissions.queue.Take(false)[0]
+	submitMCP(t, cfg, `{"submission_id":"serial","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
+	queue := w.permissions.queue.Take(false)
+	if len(queue) != 1 {
+		t.Fatalf("expected one owner request for raising the rework limit, got %+v", queue)
+	}
+	req := queue[0]
 	finish, err := w.beginProposalMCPApply(req)
 	if err != nil {
 		t.Fatal(err)
@@ -184,11 +188,19 @@ func TestLiveMCPApplyRevocationSerialization(t *testing.T) {
 	started := make(chan struct{})
 	done := make(chan struct{})
 	go func() { close(started); w.revokeProposalLease(l); close(done) }()
-	<-started
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for revocation: started")
+	}
 	if err := finish(false, errors.New("test refused application")); err != nil {
 		t.Fatal(err)
 	}
-	<-done
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for revocation: done")
+	}
 	if _, err := w.beginProposalMCPApply(req); err == nil {
 		t.Fatal("effect admitted after revocation")
 	}

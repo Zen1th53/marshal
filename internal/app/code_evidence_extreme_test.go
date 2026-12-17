@@ -9,7 +9,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/code-evidence/evidence"
 	"github.com/Zen1th53/marshal/internal/codeevidence"
@@ -66,6 +68,7 @@ func codeEvidenceRun(t *testing.T, settings string, currentEvidence ...bool) (*M
 	draft.Plan.Graph, _ = plan.BuildGraph(draft.Plan.Tasks)
 	s.Model = marshalFakeModel{draft: draft, review: marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
 	recorded := make(chan error, 1)
+	var readyOnce sync.Once
 	evidenceReady := make(chan struct{})
 	merged := make(chan struct{})
 	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(runCtx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
@@ -74,7 +77,13 @@ func codeEvidenceRun(t *testing.T, settings string, currentEvidence ...bool) (*M
 			// What the relay does for code_context on this task's binding.
 			evidenceRoot := req.Worktree
 			if len(currentEvidence) > 0 && currentEvidence[0] {
-				<-merged
+				select {
+				case <-merged:
+				case <-runCtx.Done():
+					return nil, runCtx.Err()
+				case <-time.After(30 * time.Second):
+					return nil, fmt.Errorf("timed out waiting for task a to merge")
+				}
 				run, _, err := s.load(runCtx, req.RunID)
 				if err != nil {
 					return nil, err
@@ -85,8 +94,11 @@ func codeEvidenceRun(t *testing.T, settings string, currentEvidence ...bool) (*M
 			if err == nil {
 				err = s.recordCodeEvidenceReceipt(runCtx, req.RunID, req.Task.PlanTaskID, "TASK-worker-a", d.Receipt.ID, "code_context")
 			}
-			recorded <- err
-			close(evidenceReady)
+			select {
+			case recorded <- err:
+			default:
+			}
+			readyOnce.Do(func() { close(evidenceReady) })
 			if err != nil {
 				return nil, err
 			}
@@ -116,7 +128,11 @@ func codeEvidenceRun(t *testing.T, settings string, currentEvidence ...bool) (*M
 			t.Fatal(err)
 		}
 		if len(currentEvidence) == 0 || !currentEvidence[0] {
-			<-evidenceReady
+			select {
+			case <-evidenceReady:
+			case <-time.After(30 * time.Second):
+				t.Fatal("task b did not record evidence before merge")
+			}
 		}
 		if v, err := s.Review(ctx, "run", "a", knownCharge()); err != nil || v != marshal.VerdictAccept {
 			t.Fatalf("review a: %s %v", v, err)
@@ -256,29 +272,7 @@ func TestCodeEvidenceReturnPolicyReturnsTask(t *testing.T) {
 		t.Fatalf("event: %+v", e.Data)
 	}
 
-	if _, err := s.Dispatch(ctx, "run", "b", "retry stale output"); err == nil {
-		t.Fatal("stale rework was admitted without a base refresh")
-	} else {
-		assertStaleBaseRefusal(t, err, marshal.EffectsNone)
-	}
-
-	// Model a reviewed base refresh before rework: incorporate integration into
-	// the retained output and record its new base. An unchanged stale rework
-	// must still be refused by launch admission.
-	run, rev, err := s.load(ctx, "run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	idx := taskIndex(run, "b")
 	head := s.integrationHead(ctx, "run", run)
-	dir := filepath.Join(s.Worktrees, taskArtifactID("run", run.Tasks[idx]))
-	marshalGit(t, dir, "merge", "--no-edit", head)
-	run.Tasks[idx].BaseCommit = head
-	run.Tasks[idx].ResultCommit = marshalGit(t, dir, "rev-parse", "HEAD")
-	if err := s.save(ctx, "run", run, rev); err != nil {
-		t.Fatal(err)
-	}
-
 	// A new attempt reads current integration evidence; the first attempt's
 	// stale receipt must no longer return the task.
 	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(runCtx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
@@ -296,6 +290,10 @@ func TestCodeEvidenceReturnPolicyReturnsTask(t *testing.T) {
 	dispatch, err := s.Dispatch(ctx, "run", "b", "read current evidence")
 	if err != nil {
 		t.Fatal(err)
+	}
+	rework := mustLoad(t, s)
+	if got := rework.Tasks[taskIndex(rework, "b")].BaseCommit; head == "" || got != head {
+		t.Fatalf("rework base = %q, want integration head %q", got, head)
 	}
 	if _, err := s.CollectHandIn(ctx, "run", dispatch); err != nil {
 		t.Fatal(err)

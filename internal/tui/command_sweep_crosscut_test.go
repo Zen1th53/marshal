@@ -168,26 +168,18 @@ func TestCommandSweepCrosscutQuitPTY(t *testing.T) {
 	s := startFrozenTUIInProject(t, 40, 120, bin, project, "tui")
 	s.sendLine("/QUIT extra")
 	s.mustSee("Usage: /quit")
-	s.sendLine("/QUIT")
-	s.mustSee("Exiting MARSHAL")
-	done := make(chan error, 1)
-	go func() { done <- s.cmd.Wait() }()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("accepted /QUIT did not exit")
-	}
+	quitPTY(t, s)
 }
 
 func TestCommandSweepCrosscutQuitScanner(t *testing.T) {
 	sweepCrosscutEnvironment(t)
 	w := NewWorkspace(nil, "sweep", "sweep")
 	var out strings.Builder
-	if err := w.runLineScanner(context.Background(), strings.NewReader("/QUIT\n/unknown\n"), &out); err != nil {
+	if err := w.runLineScanner(context.Background(), strings.NewReader("/QUIT\n/quit\n/unknown\n"), &out); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Leave this terminal?") || !strings.Contains(out.String(), "Leaving the terminal.") {
+		t.Fatalf("expected the command prompt followed by the scanner exit: %q", out.String())
 	}
 	if strings.Contains(out.String(), "Unknown command") {
 		t.Fatal("scanner continued after accepted quit")
@@ -333,7 +325,7 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	}
 	s.send("\x15")
 
-	s.sendLine("/quit")
+	quitPTY(t, s)
 }
 
 func TestCommandSweepCrosscutCaseInsensitiveCompletion(t *testing.T) {
