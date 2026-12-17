@@ -13,6 +13,7 @@
 - Pressing Enter at the prompt to replace an older control centre now selects Yes.
 - Stop starts the count of automatic retries again, as Continue does. After you press Stop, a task the Marshal had stopped retrying can be retried automatically again.
 - `/marshal stop order-5` works again and stops the work as the Board's Stop does. `/marshal stop 3` still stops chat order 3. Anything else gets one line that names both forms.
+- The Board names the Marshal model you configured for a Codex chat, not the model of the provider's newest session, which can be a worker's.
 
 ## 1.0.4
 
