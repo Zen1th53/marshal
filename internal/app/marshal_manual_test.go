@@ -104,6 +104,7 @@ func TestManualPlanningStagesStopAtTheirBoundaries(t *testing.T) {
 	draft.Tasks[0].Mode = marshal.Native
 	spy := &manualPlanningSpy{draft: draft, MarshalModel: fixture.Model}
 	service := r.Marshal()
+	strongFixtureProviders(t, r, service, "worker")
 	service.Model = spy
 	service.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
 	service.RequireArchitectureAcceptance = func(context.Context) error { return errors.New("unrelated architecture is pending") }

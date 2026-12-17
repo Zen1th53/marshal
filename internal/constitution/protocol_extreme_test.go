@@ -12,7 +12,8 @@ func TestExtremeProtocol(t *testing.T) {
 	if err != nil || marshalProtocolDigest(text) != ExtremeProtocolDigest || ExtremeProtocolDigest == MarshalProtocolDigest {
 		t.Fatalf("digest %v", err)
 	}
-	for _, rule := range []string{"approval authority", "MARSHAL approves the imported plan and starts the tasks", "never fall back to an operator popup", "\"action\":\"decide\"", "constitutional refusals", "Ctrl+X", "browser", "reason", "hidden from chat", "Mandatory architecture-knowledge rule", "MARSHAL's MCP tools", "instead of chat memory"} {
+	text = strings.Join(strings.Fields(text), " ")
+	for _, rule := range []string{"approval authority", "take it through intake and begin planning as soon as the Goal is confirmed", "MARSHAL approves the imported plan and starts the tasks under the owner's authority", "never fall back to an operator popup", "\"action\":\"decide\"", "constitutional refusals", "Ctrl+X", "browser", "reason", "hidden from chat", "Mandatory architecture-knowledge rule", "MARSHAL's MCP tools", "instead of chat memory"} {
 		if !strings.Contains(text, rule) {
 			t.Fatal(rule)
 		}
@@ -45,7 +46,7 @@ func TestExtremeProtocolHasNoStalePopupInstructions(t *testing.T) {
 		}
 	}
 	// The real controls the Marshal may tell the person about.
-	for _, want := range []string{"use Stop to stop running work while keeping its worktrees, branches and hand-ins, and Continue to resume it", "The Web Board has Stop and Continue buttons."} {
+	for _, want := range []string{"use Stop to stop running work while keeping its worktrees, branches and hand-ins, and Continue to resume it", "Continue is the owner's action: direct them to Ctrl+K Continue or the Web Continue button when offered."} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("shipped protocol lacks the real control wording %q", want)
 		}

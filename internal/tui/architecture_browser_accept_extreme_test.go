@@ -130,7 +130,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	bin := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "model-turn")
 	for _, name := range []string{"codex", "claude"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\ntouch "+marker+"\nexit 3\n"), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(roleCLI("1.0.0")+"touch "+marker+"\nexit 3\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -429,6 +429,8 @@ func TestArchitectureWithoutContractAsksMarshalForSummary(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	w.tmuxMu.Lock()
+	checkRoleFixture(t, w, "codex", "1.0.0")
+	checkRoleFixture(t, w, "claude", "1.0.0")
 	w.tmuxActiveWins["marshal-chat"].paneID = "%4243"
 	w.tmuxMu.Unlock()
 	ownerCtx, err := w.marshalOperationOwnerContext(t.Context())

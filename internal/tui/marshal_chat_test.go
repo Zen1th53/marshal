@@ -163,7 +163,7 @@ func TestMarshalChatReopenClosedRunStartsFreshDraftAndApproval(t *testing.T) {
 	_, fakeLog := setupFakeTmux(t)
 	_ = fakeLog
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\nexit 0\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -172,6 +172,7 @@ func TestMarshalChatReopenClosedRunStartsFreshDraftAndApproval(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 
 	_, ws, ctx := acceptanceWorkspace(t)
+	checkRoleFixture(t, ws, "codex", "codex-cli 0.159.2")
 	cleanupTmuxWorkspace(t, ws)
 	root := ws.providerRoot()
 	ws.tmuxSession = fixtureTmuxNamespace(t, ws.providerRoot())
@@ -289,7 +290,7 @@ func TestMarshalChatReopenNonTerminalRunKeepsRecovery(t *testing.T) {
 	_, fakeLog := setupFakeTmux(t)
 	_ = fakeLog
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\nexit 0\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -298,6 +299,7 @@ func TestMarshalChatReopenNonTerminalRunKeepsRecovery(t *testing.T) {
 	t.Setenv("CODEX_HOME", t.TempDir())
 
 	_, ws, ctx := acceptanceWorkspace(t)
+	checkRoleFixture(t, ws, "codex", "codex-cli 0.159.2")
 	cleanupTmuxWorkspace(t, ws)
 	root := ws.providerRoot()
 	ws.tmuxSession = fixtureTmuxNamespace(t, ws.providerRoot())

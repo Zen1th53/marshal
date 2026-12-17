@@ -44,7 +44,7 @@ func TestManualOrderNamingItsWorkerIsBuiltByThatWorkerWithItsModelAndEffort(t *t
 		}
 		return ""
 	}
-	service.WorkerModels = fakeWorkerModels
+	strongFixtureProviders(t, r, service, "codex", "claude")
 	// An order that names no worker goes to the Marshal's provider.
 	if worker, _ := manualOrderWorker(service); worker != "codex" {
 		t.Fatalf("the Marshal's provider for an order = %q", worker)

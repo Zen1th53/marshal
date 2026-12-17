@@ -10,6 +10,14 @@ import (
 	"time"
 )
 
+func checkGoneLink(t *testing.T, r *http.Response, code string) {
+	t.Helper()
+	var refusal Result
+	if err := json.NewDecoder(r.Body).Decode(&refusal); err != nil || r.StatusCode != http.StatusGone || refusal.Code != code || !strings.Contains(strings.ToLower(refusal.Text), "get a new link") {
+		t.Fatalf("expected 410 %s with recovery instructions, got %d %+v %v", code, r.StatusCode, refusal, err)
+	}
+}
+
 // spend posts link's secret to /api/session as the owner's page does.
 func spend(t *testing.T, s *Server, secret string) *http.Response {
 	t.Helper()
@@ -94,31 +102,19 @@ func TestLinkReplayRefusedUntilOwnerRecovers(t *testing.T) {
 	if fresh == secret {
 		t.Fatal("a spent link was handed out again")
 	}
-	r = spend(t, s, secret)
-	if r.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("a spent link was accepted again: %d", r.StatusCode)
-	}
-	var refusal Result
-	if err := json.NewDecoder(r.Body).Decode(&refusal); err != nil || refusal.Code != "link-already-used" ||
-		!strings.Contains(refusal.Text, "already used") || !strings.Contains(refusal.Text, "Press w in the terminal") {
-		t.Fatalf("refusal %+v %v", refusal, err)
-	}
-	for _, path := range []string{"/api/board", "/api/events", "/api/memory", "/api/memory/record", "/api/report", "/api/architecture/review", "/api/details"} {
+	checkGoneLink(t, spend(t, s, secret), "link-already-used")
+	checkGoneLink(t, spend(t, s, got.Session), "link-unavailable")
+	for _, path := range []string{"/api/board", "/api/events", "/api/memory", "/api/memory/record", "/api/report", "/api/architecture/review", "/api/details", "/api/details/page", "/api/architecture", "/api/act/receipts/example", problemResultsPath} {
 		if r := get(t, s, "GET", path, "", got.Session); r.StatusCode != http.StatusUnauthorized {
 			t.Errorf("%s still accepted the revoked bearer: %d", path, r.StatusCode)
 		}
 	}
-	if r := get(t, s, "POST", "/api/act", "", got.Session); r.StatusCode != http.StatusUnauthorized {
-		t.Errorf("the revoked session could still send actions: %d", r.StatusCode)
-	}
-	select {
-	case event := <-stream:
-		if event.event != "link-reused" || !strings.Contains(event.data, "Press w") {
-			t.Fatalf("existing stream sent event %q, want link-reused", event.event)
+	for _, path := range []string{"/api/act", problemPreviewPath, problemSendPath} {
+		if r := get(t, s, "POST", path, "", got.Session); r.StatusCode != http.StatusUnauthorized {
+			t.Errorf("%s accepted revoked session: %d", path, r.StatusCode)
 		}
-	case <-time.After(frameWait * 3):
-		t.Fatal("existing stream did not report revocation")
 	}
+	// Revocation closes the stream. The next request reports the sign-out.
 	select {
 	case event, ok := <-stream:
 		if ok {
@@ -129,9 +125,7 @@ func TestLinkReplayRefusedUntilOwnerRecovers(t *testing.T) {
 	}
 	oldSession := got.Session
 	// The owner opens a fresh link and is in again.
-	if r := spend(t, s, fresh); r.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("pre-replay unused link remained valid: %d", r.StatusCode)
-	}
+	checkGoneLink(t, spend(t, s, fresh), "link-unavailable")
 	r = spend(t, s, linkSecret(t, s))
 	if err := json.NewDecoder(r.Body).Decode(&got); err != nil || r.StatusCode != http.StatusOK {
 		t.Fatalf("fresh link: %d %v", r.StatusCode, err)
@@ -142,9 +136,7 @@ func TestLinkReplayRefusedUntilOwnerRecovers(t *testing.T) {
 	if r := get(t, s, "GET", "/api/board", "", oldSession); r.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("recovery kept the previous credential valid: %d", r.StatusCode)
 	}
-	if r := spend(t, s, secret); r.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("known spent link: %d", r.StatusCode)
-	}
+	checkGoneLink(t, spend(t, s, secret), "link-already-used")
 	if r := get(t, s, "GET", "/api/board", "", got.Session); r.StatusCode != http.StatusOK {
 		t.Fatalf("a replay from an earlier session revoked the fresh bearer: %d", r.StatusCode)
 	}
@@ -190,10 +182,9 @@ func TestReplayRefusesReportAlreadyBeingBuilt(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("report build did not start")
 	}
-	if r := spend(t, s, secret); r.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("replay: %d", r.StatusCode)
-	}
+	r := spend(t, s, secret)
 	close(resume)
+	checkGoneLink(t, r, "link-already-used")
 	if status := <-done; status != http.StatusUnauthorized {
 		t.Fatalf("in-flight report was not refused: %d", status)
 	}
@@ -203,10 +194,11 @@ func TestReplayRefusesReportAlreadyBeingBuilt(t *testing.T) {
 func TestSessionRefusals(t *testing.T) {
 	s := startTest(t, nil)
 	secret := linkSecret(t, s)
-	for _, bad := range []string{"", "x", strings.Repeat("A", len(secret)), secret[:len(secret)-1], s.token} {
-		if r := spend(t, s, bad); r.StatusCode != http.StatusUnauthorized {
-			t.Errorf("spend %q: %d", bad, r.StatusCode)
-		}
+	if r := spend(t, s, ""); r.StatusCode != http.StatusUnauthorized {
+		t.Errorf("missing bearer: %d", r.StatusCode)
+	}
+	for _, bad := range []string{"x", strings.Repeat("A", len(secret)), secret[:len(secret)-1], s.token} {
+		checkGoneLink(t, spend(t, s, bad), "link-unavailable")
 	}
 	if r := get(t, s, "GET", "/api/session", "", secret); r.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("GET /api/session: %d", r.StatusCode)

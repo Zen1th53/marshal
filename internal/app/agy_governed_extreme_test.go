@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestAGYTypedOwnerCredentialGrantAndRevoke(t *testing.T) {
@@ -59,7 +58,7 @@ func TestAGYHarnessCannotImportInjectedProbe(t *testing.T) {
 func TestAGYModelPlanRequiresCurrentExactProfile(t *testing.T) {
 	r := runtimeForPlan(t)
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte("#!/bin/sh\nprintf '1.2.14\n'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(strings.Replace(fixtureCLI("exit 91"), "echo 1.0.0", "echo 1.2.14", 1)), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -69,16 +68,18 @@ func TestAGYModelPlanRequiresCurrentExactProfile(t *testing.T) {
 	if _, err := r.Plans().Create(t.Context(), req); err == nil {
 		t.Fatal("AGY with no verified profile admitted")
 	}
-	profile := model.HarnessProfile{Harness: "antigravity", InstalledVersion: "1.2.14", SupportedModels: []string{"gemini-3.8-flash-high"}, DefaultModel: "gemini-3.8-flash-high", ProbeEvidenceID: "FIXTURE-AGY-no-native-call", ProbedAt: time.Now().UTC()}
-	if err := r.Store().SaveHarnessProfile(t.Context(), profile); err != nil {
+	strongFixtureProviders(t, r, r.Marshal(), "agy")
+	saved, err := r.Store().GetHarnessProfile(t.Context(), "antigravity")
+	if err != nil {
 		t.Fatal(err)
 	}
+	profile := *saved
 	created, err := r.Plans().Create(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	worker, err := marshalPlanTaskWorker(created, created.Tasks[0])
-	if err != nil || worker != "agy" || created.Routes["fix"].Provider != "agy" || created.Routes["fix"].Model != "gemini-3.8-flash-high" {
+	if err != nil || worker != "agy" || created.Routes["fix"].Provider != "agy" || created.Routes["fix"].Model != "gemini-4-neon-high" {
 		t.Fatalf("canonical AGY assignment %q %+v %v", worker, created.Routes["fix"], err)
 	}
 	profile.InstalledVersion = "stale"

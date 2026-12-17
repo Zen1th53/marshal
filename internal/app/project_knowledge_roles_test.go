@@ -35,6 +35,8 @@ func TestWiredMarshalRoleTurnsCarryArchitecture(t *testing.T) {
 	if rt == nil {
 		rt = browserContextRuntime(t)
 	}
+	installFixtureCLI(t, "codex", stub)
+	strongFixtureProviders(t, rt, rt.Marshal(), "codex")
 	root := rt.ProjectRoot()
 	for name, body := range map[string]string{"README.md": "# Atlas\n\nKeep engineering decisions.\n", "ARCHITECTURE.md": "# Architecture\n\nOnly the runtime owns durable state.\n"} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0600); err != nil {

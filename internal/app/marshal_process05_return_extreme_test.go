@@ -10,12 +10,10 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
@@ -74,10 +72,8 @@ func TestProcess05ReturnedTaskRequiresFreshPlanWithoutReplayingLane(t *testing.T
 			}
 			s.GovernedCheck = fixtureCheckRunner
 			s.Model = marshalFakeModel{review: marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "fixture"}}
-			s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-			if err = s.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "fixture-probe", ProbedAt: time.Now().UTC()}); err != nil {
-				t.Fatal(err)
-			}
+			s.InstalledVersion = installedCLIVersion
+			strongFixtureProviders(t, s.runtime, s, worker)
 			s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalProcess05Run(s)}
 			bound, err := s.BindApprovedPlan(ctx, "return-run")
 			if err != nil {

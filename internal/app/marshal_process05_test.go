@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -155,10 +154,8 @@ func testMarshalProcess05AndImportsExactCommit(t *testing.T, modelProvider strin
 	s.CrossReview, s.IndependentVerify = fixture.CrossReview, fixture.IndependentVerify
 	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier")
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err := s.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "process05-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalProcess05Run(s)}
 	s.ModelProvider = requiredProcess05TestModelProvider(modelProvider)
 	if same := s.ModelProvider == worker; same != (modelProvider == "test-harness") {
@@ -321,10 +318,8 @@ func TestMarshalGovernedMultiTaskPlanRunsInOrder(t *testing.T) {
 	s.CrossReview, s.IndependentVerify = fixture.CrossReview, fixture.IndependentVerify
 	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier")
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err := s.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "multi-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalProcess05Run(s)}
 	run, err := s.BindApprovedPlan(ctx, "run")
 	if err != nil || len(run.Tasks) != 2 || run.Tasks[0].PlanTaskID != "fix" || run.Tasks[1].PlanTaskID != "follow" {

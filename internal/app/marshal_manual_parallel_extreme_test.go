@@ -143,6 +143,7 @@ func TestChatManualBuildsWaitForStageAndWorkerCapacity(t *testing.T) {
 	ids := []string{first.TaskID, "order-2", "order-3", "order-4", "order-5"}
 	held := holdManualBuilds(service, ids...)
 	service.InstalledVersion = func(context.Context, string) string { return "test-worker" }
+	strongFixtureProviders(t, r, service, "codex", "claude")
 	var builds sync.WaitGroup
 	defer func() {
 		cancel()
@@ -388,6 +389,7 @@ func TestManualReassignWhileAnotherBuilds(t *testing.T) {
 	// refused when its CLI is not installed, and the fixture's claude worker
 	// has no CLI on PATH: report it installed.
 	m.service.InstalledVersion = func(context.Context, string) string { return "1.0" }
+	strongFixtureProviders(t, m.r, m.service, "codex", "claude")
 	if reply, err := m.stage("build.skip-tests", second); err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build of %s on its new worker = %q, %v", second, reply, err)
 	}

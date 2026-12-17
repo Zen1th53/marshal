@@ -1,6 +1,8 @@
 const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:assert/strict');
 class Element {
  constructor(tag) { this.tag=tag; this.children=[];this.attrs={};this.value='';this.checked=false;this.scrollHeight=150;this.style={setProperty(){}}; }
+ get textContent(){return this.text ?? this.children.map(c=>c.textContent).join('');}
+ set textContent(value){this.text=value;this.children=[];}
  appendChild(n) {n.parentNode=this;n.ownerSVGElement=this.tag==='svg'?this:this.ownerSVGElement;this.children.push(n);return n;}
  addEventListener(k,f) {this.listeners=this.listeners||{};this.listeners[k]=f;}
  setAttribute(k,v) {this.attrs[k]=v;}
@@ -16,10 +18,11 @@ class Element {
  contains(n) {return n===this || this.children.some(c=>c.contains(n));}
 }
 const nodes=new Map(), events={};const $=id=>{if(!nodes.has(id))nodes.set(id,new Element('div'));return nodes.get(id);};
-const document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener:(k,f)=>events[k]=f};
+const document={createTextNode:text=>Object.assign(new Element('#text'),{textContent:text}),createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag),addEventListener:(k,f)=>events[k]=f};
 const source=fs.readFileSync('page/app.js','utf8');
 const html=fs.readFileSync('page/index.html','utf8');
-const context=vm.createContext({document,$,Set,setTimeout,window:{innerWidth:320,innerHeight:500,addEventListener(){}},evGet:()=>Promise.resolve({ok:true,d:{}})});
+const context=vm.createContext({show:(id,on)=>{$(id).hidden=!on;},dismissCommandFailure(){},document,$,Set,setTimeout,window:{innerWidth:320,innerHeight:500,addEventListener(){}},evGet:()=>Promise.resolve({ok:true,d:{}})});
+vm.runInContext(source.slice(source.indexOf('  function appendSaysInline('),source.indexOf('  function renderSaysBody(')),context);
 vm.runInContext(source.slice(source.indexOf('  // ---- Accepted architecture workspace'),source.indexOf('  // ---- Architecture ---')),context);
 context.snapshot={notice:'HEAD',layouts:{architecture:{width:1200,height:700,nodes:[{id:'api',x:10,y:10,width:200,height:100}],edges:[]}}, findings:{api:[{title:'<script>unsafe</script>',severity:'error',source:'conformance',status:'open',evidence:'api.go:3'}]},areas:{}};
 vm.runInContext('awSnapshot=snapshot;awDraw()',context);
@@ -86,7 +89,7 @@ const popup=svg.children.at(-1);assert.ok(popup.attrs.x>=0);assert.ok(popup.attr
 assert.equal(popup.children[0].children[2].children[0].children[0].textContent,'<script>unsafe</script>');
 events.keydown({key:'Escape'});assert.equal(popup.removed,true);
 group.onclick({stopPropagation(){}});events.click({target:new Element('div')});assert.equal(svg.children.at(-1).removed,true);
-vm.runInContext('awSeverity="warning"',context);vm.runInContext('awDraw()',context);let current=$('aw-views').children[0].children[0].children[1].children[0];assert.equal(current.children.length,5,'severity count retained');
+vm.runInContext('awSeverity="warning"',context);vm.runInContext('awDraw()',context);let current=$('aw-views').children[0].children[0].children[1].children[0];assert.ok(current.children.some(c=>c.attrs.class==='aw-block')&&!current.children.some(c=>c.attrs.class?.includes('aw-marker-group')),'severity filter keeps the block and hides the other severity marker');
 vm.runInContext('awOnly=true',context);vm.runInContext('awDraw()',context);assert.equal($('aw-views').children[0].children[0].children[0].children.length,0,'problem-only did not hide clean node');
 
 // Severity and problem-place filtering also apply to exact edge markers.
@@ -141,16 +144,16 @@ assert.equal(currentPopup.removed,true,'diagram scrolling should dismiss stale p
 // Captions and findings badges fit between adjacent blocks at natural size.
 const serviceDrawing=$('aw-views').children[2].children[0].children[1];
 const charge=serviceDrawing.children.find(c=>c.attrs['aria-label']==='charge: 1 findings');
-assert.equal(charge.children[0].attrs.class,'aw-edge-pill');
-assert.equal(charge.children[0].attrs.x+charge.children[0].attrs.width/2,270);
-assert.ok(charge.children[0].attrs.x>=230);
-assert.ok(charge.children[0].attrs.x+charge.children[0].attrs.width<=310);
-assert.ok(charge.children[charge.children.length-1].children[0].attrs.cy-11>=charge.children[0].attrs.y+charge.children[0].attrs.height);
+assert.equal(charge.children.find(c=>c.tag==="rect").attrs.class,'aw-edge-pill');
+assert.equal(charge.children.find(c=>c.tag==="rect").attrs.x+charge.children.find(c=>c.tag==="rect").attrs.width/2,270);
+assert.ok(charge.children.find(c=>c.tag==="rect").attrs.x>=230);
+assert.ok(charge.children.find(c=>c.tag==="rect").attrs.x+charge.children.find(c=>c.tag==="rect").attrs.width<=310);
+assert.ok(charge.children[charge.children.length-1].children[0].attrs.cy-11>=charge.children.find(c=>c.tag==="rect").attrs.y+charge.children.find(c=>c.tag==="rect").attrs.height);
 context.snapshot.layouts.architecture.edges=[{id:'routed',points:[[330,130],[350,130],[350,230]],label_at:[340,130],caption:'route'}];
 vm.runInContext('awDraw()',context);
 const routed=$('aw-views').children[0].children[0].children[1].children.find(c=>c.attrs['aria-label']==='route: 0 findings');
-assert.equal(routed.children[0].attrs.x+routed.children[0].attrs.width/2,350);
-assert.equal(routed.children[0].attrs.y+13,180);
+assert.equal(routed.children.find(c=>c.tag==="rect").attrs.x+routed.children.find(c=>c.tag==="rect").attrs.width/2,350);
+assert.equal(routed.children.find(c=>c.tag==="rect").attrs.y+13,180);
 
 // A clean area still receives a plane, and findings use circular severity markers.
 context.snapshot.areas={};
@@ -158,8 +161,8 @@ vm.runInContext('awSnapshot=snapshot;awDraw()',context);
 const overview=$('aw-views').children[0].children[0];
 const cleanArea=overview.children[1].children.find(c=>c.attrs['aria-label']==='experience: 0 findings');
 assert.ok(cleanArea.attrs.class.includes('aw-zone'),'area styling must use membership, not findings');
-assert.equal(cleanArea.children[0].attrs.class,'aw-plane');
-assert.equal(cleanArea.children[1].attrs.class,'aw-tag');
+assert.equal(cleanArea.children.find(c=>c.tag==="rect").attrs.class,'aw-plane');
+assert.equal(cleanArea.children[2].attrs.class,'aw-tag');
 const checkout=$('aw-views').children[1].children[0].children[1].children.find(c=>c.attrs['aria-label']==='checkout: 1 findings');
 const marker=checkout.children.at(-1);
 assert.ok(marker.attrs.class.includes('aw-error'));
@@ -285,8 +288,8 @@ vm.runInContext('awSnapshot=snapshot;awLogicView="payment";awOnly=false;awStatus
 const retrySVG=$('aw-views').children[0].children[0];
 const retryDrawing=retrySVG.children[1];
 const retryPill=retryDrawing.children.find(n=>n.attrs['data-arch-key']===retryID);
-assert.ok(retryPill.children[0].attrs.x>=0,'guard starts outside the scrollable map');
-assert.ok(retryPill.children[0].attrs.x+retryPill.children[0].attrs.width<=retrySVG.attrs.width,'guard extends beyond the canvas');
+assert.ok(retryPill.children.find(c=>c.tag==="rect").attrs.x>=0,'guard starts outside the scrollable map');
+assert.ok(retryPill.children.find(c=>c.tag==="rect").attrs.x+retryPill.children.find(c=>c.tag==="rect").attrs.width<=retrySVG.attrs.width,'guard extends beyond the canvas');
 context.window.innerWidth=1200;
 retryPill.getBoundingClientRect=()=>({left:8,top:310,right:652,bottom:336,height:26});
 for (const target of [retryPill,retryDrawing.children.find(n=>n.tag==='polyline')]) {
@@ -386,7 +389,7 @@ async function testWorkspaceFreshness() {
   return nodes.get(id);
  };
  const board = vm.createContext({
-  $: node, document: {...document, querySelectorAll: () => []},
+  $: node, dismissCommandFailure(){}, document: {...document, querySelectorAll: () => []},
   location: {hash:''}, window: {addEventListener(){}}, setTimeout, clearTimeout,
   frame: {top:{run:''}, plan:{accepted:'', stages:[]}, requests:[]},
   render: f => board.renderArchitecture(f), pending:false, cap: text => text, kv(_out, name, value) { if (name === "Revision") board.displayedRevision = value; }, feedback(){}, refresh: () => Promise.resolve(),
@@ -471,9 +474,11 @@ async function testWorkspaceFreshness() {
  render();
  await finish(take(), 204);
  assert.equal(board.displayedRevision, 'revision 4');
- assert.match(notice.textContent, /Show the accepted architecture map/i);
+ // 1b83cce3 (0.9.0) dropped the pointer to a button: the facts already say
+ // which revision is accepted, and the notice stays empty.
+ assert.equal(notice.textContent, '');
 
- board.frame.decision = {kind:'architecture', revision:'draft:5', nodes:[]};
+ board.frame.decision = {kind:'architecture', revision:'draft:5', nodes:[], lines:[]};
  board.frame.architecture = { revision: 5, accepted: false };
  render();
  assert.equal(requests.length, 0, 'a proposal does not change the accepted workspace');
