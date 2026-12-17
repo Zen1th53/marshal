@@ -181,7 +181,7 @@ func TestHomeUndrawnPromptsTakeNoKeys(t *testing.T) {
 	}
 }
 
-// The first-run Marshal picker owns the keys even over a draft left in the
+// The Marshal model picker owns the keys even over a draft left in the
 // composer, a plain one or a command with its completion menu open.
 func TestPickerOwnsTheKeysOverADraft(t *testing.T) {
 	for _, draft := range []string{"hello", "/he"} {
@@ -193,19 +193,16 @@ func TestPickerOwnsTheKeysOverADraft(t *testing.T) {
 			if draft[0] == '/' {
 				w.completionOpen = true
 			}
-			w.openPicker([]pickerCand{{provider: "codex", known: true, left: 40}, {provider: "claude"}}, 0, "")
+			w.openPickerFor(pickerFor{current: "codex", cands: []pickerCand{{provider: "codex"}, {provider: "claude"}}})
 			ctx := context.Background()
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyDown})
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'x'})
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyBackspace})
-			if got := w.composer.Text(); got != draft {
-				t.Fatalf("the draft took the picker's keys: %q", got)
+			if view := w.marshalPickerPaint(); !view.open || view.cursor != 1 {
+				t.Fatalf("Down did not select Claude: %+v", view)
 			}
-			w.picker.mu.Lock()
-			sel, open := w.picker.sel, w.picker.open
-			w.picker.mu.Unlock()
-			if !open || sel != 1 {
-				t.Fatalf("the picker did not take Down: open %v sel %d", open, sel)
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'x'})
+			w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc})
+			if got := w.composer.Text(); got != draft || w.marshalPickerOpen() {
+				t.Fatalf("the draft took the picker's keys: %q", got)
 			}
 		})
 	}

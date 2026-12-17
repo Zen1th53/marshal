@@ -178,17 +178,6 @@ func TestM11TaskBriefNamesScopeAndChecks(t *testing.T) {
 	}
 }
 
-func TestM11BudgetRenderingShowsCeilingsAndUnknownUsage(t *testing.T) {
-	run := marshal.Run{State: marshal.Drafting, Budget: marshal.Budget{Tokens: marshal.Ceiling{Task: 100, Plan: 200}, Money: marshal.Ceiling{Task: 5, Plan: 10}, WallTime: marshal.Ceiling{Task: 60, Plan: 120}}}
-	p := newMarshalPanel("RUN-1", "codex", run, "waiting")
-	rendered := strings.Join(marshalSection(UIState{Marshal: p}, NewTheme(ThemeDefault, false, false), 180), "\n")
-	for _, want := range []string{"tokens unknown", "money unknown", "wall 0s (task 60 / plan 120)"} {
-		if !strings.Contains(rendered, want) {
-			t.Fatalf("missing %q in %s", want, rendered)
-		}
-	}
-}
-
 func TestM11StandardDecisionCommands(t *testing.T) {
 	_, ws, ctx := acceptanceWorkspace(t)
 	m := ws.marshalSession()

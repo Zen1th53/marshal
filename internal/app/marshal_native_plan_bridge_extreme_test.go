@@ -198,7 +198,7 @@ func TestNativeMarshalBridgeRequiresVerifiedProfileThenApprovesExactCanonicalRun
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.Value.Budget.WallTime.Task = 17
+	settings.Value.ReworkLimit = 3
 	if _, err := r.Store().SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestNativeMarshalBridgeRequiresVerifiedProfileThenApprovesExactCanonicalRun
 	if err != nil {
 		t.Fatal(err)
 	}
-	if grants != 1 || !approved.Process05Bound || approved.State != marshal.Approved || approved.PlanVersion != 2 || approved.Tasks[0].Worker != "codex" || approved.Budget.WallTime.Task != 17 {
+	if grants != 1 || !approved.Process05Bound || approved.State != marshal.Approved || approved.PlanVersion != 2 || approved.Tasks[0].Worker != "codex" || approved.Settings.ReworkLimit != 3 {
 		t.Fatalf("canonical approval did not reconstruct bound Process 05 run: grants=%d run=%+v", grants, approved)
 	}
 	stored, err := r.Store().GetPlan(ctx, approved.PlanID, approved.PlanVersion)
@@ -297,8 +297,8 @@ func TestNativeMarshalBridgeSameGoalDraftConflictPreservesActivePlan(t *testing.
 	}
 }
 
-func TestNativeMarshalCanonicalApprovalRefusesChangedGoalAndBudgetButIgnoresPackSourceEdits(t *testing.T) {
-	for _, mutation := range []string{"goal", "budget", "pack"} {
+func TestNativeMarshalCanonicalApprovalRefusesChangedGoalAndReworkLimitButIgnoresPackSourceEdits(t *testing.T) {
+	for _, mutation := range []string{"goal", "rework-limit", "pack"} {
 		t.Run(mutation, func(t *testing.T) {
 			r, draft, profile := canonicalNativeBridgeFixture(t)
 			ctx := t.Context()
@@ -354,12 +354,12 @@ func TestNativeMarshalCanonicalApprovalRefusesChangedGoalAndBudgetButIgnoresPack
 				if err := r.Store().SaveGoalContract(ctx, goal, goal.Revision-1); err != nil {
 					t.Fatal(err)
 				}
-			case "budget":
+			case "rework-limit":
 				settings, err := r.Store().GetMarshalSettings(ctx, s.ProjectID)
 				if err != nil {
 					t.Fatal(err)
 				}
-				settings.Value.Budget.WallTime.Task = 17
+				settings.Value.ReworkLimit = 3
 				if _, err := r.Store().SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 					t.Fatal(err)
 				}

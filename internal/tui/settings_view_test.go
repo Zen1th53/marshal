@@ -13,7 +13,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -214,9 +213,6 @@ func TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite(t *testing.T) {
 		if d.Key == "control" {
 			value = "strict"
 		}
-		if d.Key == "execution-rights" {
-			value = "small-tasks"
-		}
 		if d.Key == "acceptance-mode" {
 			value = "user"
 		}
@@ -351,17 +347,12 @@ func TestSettingsWithoutProjectGivesRecoveryHint(t *testing.T) {
 
 func TestSettingsReadbackShowsCanonicalValueAndUnits(t *testing.T) {
 	_, w := settingsWorkspace(t)
-	for _, edit := range []struct{ key, value, want string }{
-		{"execution-rights", "none", "execution-rights read-only · project · project · next run"},
-		{"plan-wall-seconds", "12", "plan-wall-seconds 12 seconds · project · project · next run"},
-	} {
-		if _, err := w.marshalSettings(t.Context(), []string{edit.key, edit.value}); err != nil {
-			t.Fatal(err)
-		}
-		out, err := w.marshalSettings(t.Context(), nil)
-		if err != nil || !strings.Contains("\n"+out+"\n", "\n"+edit.want+"\n") {
-			t.Fatalf("readback: %s %v", out, err)
-		}
+	if _, err := w.marshalSettings(t.Context(), []string{"rework-limit", "0003"}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := w.marshalSettings(t.Context(), nil)
+	if err != nil || !strings.Contains("\n"+out+"\n", "\nrework-limit 3 attempts · project · project · next run\n") {
+		t.Fatalf("readback: %s %v", out, err)
 	}
 }
 
@@ -376,21 +367,6 @@ func TestMarshalProposalRefusesWorkMode(t *testing.T) {
 	}
 }
 
-func TestSettingsShowStoredGoalBudgets(t *testing.T) {
-	w := NewWorkspace(nil, "project", "session")
-	defer w.Close()
-	tokens := int64(123)
-	w.state.Goal = model.GoalContract{ID: "goal", Revision: 1, BudgetLimits: &model.BudgetLimit{MaxTotalTokens: &tokens}}
-	var view settingscatalog.Snapshot
-	w.addSessionSettings(&view)
-	for _, row := range view.Rows {
-		if row.Key == "goal-tokens" && row.Value == "123" && row.Units == "tokens" {
-			return
-		}
-	}
-	t.Fatal("stored goal token ceiling is missing from Settings")
-}
-
 func TestPlannerNoticeSettingsAnswerAndSessionLabel(t *testing.T) {
 	_, w := settingsWorkspace(t)
 	w.mu.Lock()
@@ -398,8 +374,8 @@ func TestPlannerNoticeSettingsAnswerAndSessionLabel(t *testing.T) {
 	w.mu.Unlock()
 	w.refreshBoardSettings(t.Context())
 	w.draftTell = func(string) { t.Error("settings command queued a chat notice that can replace the owner receipt") }
-	w.runCommand(t.Context(), "/marshal settings plan-wall-seconds 0012")
-	if got := w.GetUIState().LastOutput; !strings.Contains(got, "plan-wall-seconds set to 12") {
+	w.runCommand(t.Context(), "/marshal settings rework-limit 0003")
+	if got := w.GetUIState().LastOutput; !strings.Contains(got, "rework-limit set to 3") {
 		t.Errorf("settings answer = %q", got)
 	}
 	if b := w.boardV2(); b.Ready.SessionLabel != "AUTO" || b.Ready.SessionLabel != strings.ToUpper(b.Top.WorkMode) {

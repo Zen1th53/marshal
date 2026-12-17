@@ -599,7 +599,7 @@ func TestExtremeFailoverCASFailureRestoresCanonicalWorktree(t *testing.T) {
 	}
 }
 
-func TestExtremeFailoverPreservesBudgetPause(t *testing.T) {
+func TestExtremeFailoverPreservesOwnerPause(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	s, _ := marshalFixture(t, 1)
@@ -615,7 +615,7 @@ func TestExtremeFailoverPreservesBudgetPause(t *testing.T) {
 		t.Fatal(e)
 	}
 	r, v, _ = s.load(t.Context(), "run")
-	pauseMarshal(&r, marshal.Pause{Reason: "budget boundary", Resolutions: []string{"adjust budget"}, Code: marshal.CodeBudget, Action: marshal.PauseResume})
+	pauseMarshal(&r, marshal.Pause{Reason: "paused by owner", Resolutions: []string{"resume"}, Code: marshal.CodeExecutionPaused, Action: marshal.PauseResume})
 	if e = s.save(t.Context(), "run", r, v); e != nil {
 		t.Fatal(e)
 	}
@@ -623,8 +623,8 @@ func TestExtremeFailoverPreservesBudgetPause(t *testing.T) {
 		t.Fatal(e)
 	}
 	r, _, _ = s.load(t.Context(), "run")
-	if r.State != marshal.AwaitingUser || r.Pause == nil || r.Pause.Reason != "budget boundary" {
-		t.Fatal("budget pause was cleared by failover")
+	if r.State != marshal.AwaitingUser || r.Pause == nil || r.Pause.Reason != "paused by owner" {
+		t.Fatal("owner pause was cleared by failover")
 	}
 }
 
