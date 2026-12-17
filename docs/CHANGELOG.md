@@ -27,6 +27,10 @@
 - **Codex limits cost less to follow.** Marshal reads only the new lines of Codex's session logs, and skips a log that has not changed. The Codex account in use is followed as before. Your other Codex accounts are read every 12 minutes and no longer start `codex app-server` on their own. When the account in use runs low, Marshal refreshes the other accounts whose figures are old, so it can still switch to one with room. Accounts known to be used up until their reset are not asked. Pressing refresh on the Web Board still refreshes every account.
 - **Antigravity (agy) limits are checked less often.** Marshal asks agy for its limits at most every 12 minutes, and two minutes after an agy worker finishes. It does not ask while agy is turned off for the project. When every agy model group is used up, it waits until the first one resets.
 - **An open Web Board costs almost nothing while nothing changes.** It sends the Board again only when something on it changes, instead of about once a second; the computer's CPU, memory, disk and temperature figures come on their own, at most every 5 s. The page shows the same as before.
+- A rebuild you order while its worker's provider is at its limit is refused with the reason and leaves the run as it was: the earlier hand-in can still be merged, and the run is no longer paused.
+- In Manual, an architecture mismatch a reviewer reports is again kept out of the chat's review reply; it is recorded as Manual drift on the Web Board.
+- On the classic screen (`/view classic`), `/quit` shows the quit question in the footer, as on the Board; before, the question was open but not shown.
+- `/effort` and `/model` say when a provider cannot list its models (missing or not answering), instead of "your project data isn't loaded".
 - In `Ctrl+K`, typing "retry", the example the list itself suggests, finds the step under From you again (`y`), as it did before 0.9.4.
 
 ## 1.0.4
