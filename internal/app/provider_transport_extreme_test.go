@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
@@ -30,9 +31,12 @@ func transportFixtureForProvider(t *testing.T, required bool, provider string) (
 	return transportFixtureForProviderMode(t, required, provider, false)
 }
 func transportFixtureForProviderMode(t *testing.T, required bool, provider string, ownedEngine bool) (*Runtime, execution.TaskExecution, execution.ConstraintPackage, model.Task, string) {
-	modelName := "ollama/test"
+	modelName := "openai/gpt-6.2-sol"
+	if provider == "codex" {
+		modelName = "gpt-6.2-sol"
+	}
 	if provider == "agy" {
-		modelName = "gemini-3.8-flash-high"
+		modelName = "gemini-4-neon-high"
 	}
 	if provider == "claude" {
 		modelName = "sonnet"
@@ -52,7 +56,11 @@ func transportFixtureForProviderModel(t *testing.T, required bool, provider stri
 		version = privateOpenCodeVersion()
 	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, provider), []byte("#!/bin/sh\nprintf '"+version+"\\n'\n"), 0700); err != nil {
+	probes := strings.Replace(fixtureProbes, "echo 1.0.0", "echo '"+version+"'", 1)
+	if provider == "opencode" {
+		probes = strings.Replace(probes, "openai/gpt-6.2-sol", modelName, 1)
+	}
+	if err := os.WriteFile(filepath.Join(bin, provider), []byte(probes+"exit 91\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	if ownedEngine {
@@ -63,8 +71,7 @@ func transportFixtureForProviderModel(t *testing.T, required bool, provider stri
 		if required {
 			requiredPhrase = "MARSHAL AUTHORIZATION RESOLVED FOR THIS ADMITTED ATTEMPT"
 		}
-		script := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf '%s\\n' '" + version + "'; exit 0; fi\n" +
-			"[ \"$1\" = run ] || exit 98\nfor argument do prompt=$argument; done\n" +
+		script := probes + "[ \"$1\" = run ] || exit 98\nfor argument do prompt=$argument; done\n" +
 			"case \"$prompt\" in *'" + requiredPhrase + "'*) ;; *) exit 98;; esac\n" +
 			"case \"$prompt\" in *'Preserve original accepted history and evidence.'*) ;; *) exit 98;; esac\n" +
 			"case \"$prompt\" in *'Hard human approval required'*) exit 98;; esac\n" +
@@ -106,7 +113,8 @@ func transportFixtureForProviderModel(t *testing.T, required bool, provider stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	profile := model.HarnessProfile{Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: "fixture-not-real-native-proof", ProbedAt: time.Now().UTC()}
+	strongFixtureProviders(t, r, r.Marshal(), provider)
+	profile := model.HarnessProfile{MarshalVersion: buildversion.Version, ExpiresAt: time.Now().Add(time.Hour), Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: "fixture-not-real-native-proof", ProbedAt: time.Now().UTC()}
 	if err := r.store.SaveHarnessProfile(ctx, profile); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +247,7 @@ func fixtureTransportApproval(t *testing.T, r *Runtime, task execution.TaskExecu
 func TestProviderTransportSeparateReviewAndOneShot(t *testing.T) {
 	r, task, pkg, c, a := transportFixture(t)
 	task, ctx, id := fixtureTransportApproval(t, r, task, pkg, c, a, true)
-	handled, err := r.authorizeReviewedProviderTransport(ctx, "egress", task.RunID, "opencode", "ollama/test", c, a, task.RunID, model.RoleDeveloper, "")
+	handled, err := r.authorizeReviewedProviderTransport(ctx, "egress", task.RunID, "opencode", "openai/gpt-6.2-sol", c, a, task.RunID, model.RoleDeveloper, "")
 	if !handled || err != nil {
 		t.Fatalf("exact scoped review %v %v", handled, err)
 	}
@@ -258,7 +266,7 @@ func TestProviderTransportHostOpenCodeDoesNotRequireEndpoint(t *testing.T) {
 	if !validProviderTransportEndpoints(providerTransportBinding{Provider: "opencode", Model: ""}) {
 		t.Fatal("host OpenCode binding with CLI-selected model requires an endpoint")
 	}
-	for _, modelName := range []string{"custom/unlisted"} {
+	for _, modelName := range []string{"custom/gpt-5"} {
 		t.Run("model="+modelName, func(t *testing.T) {
 			t.Setenv("MARSHAL_OPENCODE_MODEL", "")
 			r, task, pkg, canonical, agent := transportFixtureForProviderModel(t, false, "opencode", false, modelName)
@@ -324,7 +332,7 @@ func TestProviderTransportChangedBindingFailsBeforeConsumption(t *testing.T) {
 				run, _ := r.Execution().Engine().GetRun(t.Context(), task.RunID)
 				v := run.Tasks[task.TaskID]
 				if name == "principal" {
-					other, err := r.RegisterAgent(t.Context(), RegisterAgentRequest{Name: "other", Role: model.RoleDeveloper, ModelProvider: "opencode", ModelName: "ollama/test"})
+					other, err := r.RegisterAgent(t.Context(), RegisterAgentRequest{Name: "other", Role: model.RoleDeveloper, ModelProvider: "opencode", ModelName: "openai/gpt-6.2-sol"})
 					if err != nil {
 						t.Fatal(err)
 					}

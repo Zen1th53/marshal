@@ -1098,6 +1098,7 @@ func TestTmuxStartupReattachAndAutomaticChatPreserveControlCentre(t *testing.T) 
 	t.Setenv("TMUX_PANE", "%0")
 	ws := NewWorkspace(nil, "project", "session")
 	ws.workDir = t.TempDir()
+	stubRoleModels(t, ws, "codex")
 	cleanupTmuxWorkspace(t, ws)
 	selectedFile := filepath.Join(filepath.Dir(logFile), "tmux_windows.log.selected")
 	assertSelected := func(want string) {
@@ -1185,6 +1186,7 @@ func TestRuntimeTmuxStartupKeepsControlCentreSelected(t *testing.T) {
 	}
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	_, ws, _ := acceptanceWorkspace(t)
+	stubRoleModels(t, ws, "codex")
 	cleanupTmuxWorkspace(t, ws)
 	fixtureTmuxNamespace(t, ws.runtime.ProjectRoot())
 	// The work mode is chosen; a new project holds the chat's first start

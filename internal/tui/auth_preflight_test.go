@@ -131,6 +131,7 @@ func TestAuthPreflightBlocksMarshalChatAndMarksProviderUnavailable(t *testing.T)
 	workDir := t.TempDir()
 	_ = fixtureTmuxNamespace(t, workDir)
 	ws := NewWorkspace(nil, "test-proj", "auth-chat-session")
+	stubRoleModels(t, ws, "codex")
 	ws.workDir = workDir
 	cleanupTmuxWorkspace(t, ws)
 
@@ -185,6 +186,7 @@ func TestAuthPreflightBlocksMarshalChatAndMarksProviderUnavailable(t *testing.T)
 
 	// 3. Explicit /marshal chat with attached runtime also refuses without opening a window.
 	_, rtWS, ctx := acceptanceWorkspace(t)
+	checkRoleFixture(t, rtWS, "codex", "codex-cli 0.159.2")
 	cleanupTmuxWorkspace(t, rtWS)
 	rtWS.tmuxPath, _ = tmux.FindBinary()
 	rtWS.tmuxSession, rtWS.tmuxMarshalWin = fixtureTmuxNamespace(t, rtWS.providerRoot()), "marshal"

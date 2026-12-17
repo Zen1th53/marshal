@@ -576,6 +576,7 @@ func TestCommandSweepCrosscutDecisions(t *testing.T) {
 	if _, err := w.cmd.Handle(ctx, "/marshal amend approve"); err == nil {
 		t.Fatal("approved absent amendment")
 	}
+	stubRoleModels(t, w, "claude", "codex")
 	// The spelling guard applies to a single word; additional words are a goal.
 	if out, err := w.cmd.Handle(ctx, "/marshal setings please"); err != nil || !strings.Contains(out, "drafting") {
 		t.Fatalf("goal/verb ambiguity changed: %q %v", out, err)
@@ -598,13 +599,9 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	// Build before Chdir; the existing approval harness then reuses the binary.
 	_ = buildMarshalBinary(t)
 	sweepCrosscutEnvironment(t)
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf 'codex-cli sweep-test\\n'; exit 0; fi\nexit 127\n"
-	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "codex"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
 	// The shared PTY helper creates and approves a Process 04 plan, drives
 	// /marshal use-plan to its Process 05 pause, and approves the bound task.
-	s := startApprovedProcess05PTY(t, "gpt-test", "claude")
+	s := startApprovedProcess05PTY(t, "gpt-6.2-sol", "claude", true)
 	s.sendLine("/marshal approve-task unrelated-id")
 	s.mustSee("does not belong to the active Marshal plan")
 	s.sendLine("/marshal close")

@@ -172,6 +172,7 @@ func TestManualTasksRunSecondTaskBuildsAfterTheBranchMoved(t *testing.T) {
 		draft.Tasks[i].Mode = marshal.Native
 	}
 	service := r.Marshal()
+	strongFixtureProviders(t, r, service, "worker")
 	service.Model = &manualPlanningSpy{draft: draft, MarshalModel: fixture.Model, direct: true}
 	service.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
 	if _, _, err := r.ManualTasks(ctx, service, "two", goal, "", nil); err != nil {

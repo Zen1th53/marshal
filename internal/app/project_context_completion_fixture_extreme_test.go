@@ -74,6 +74,8 @@ func completionRuntimeFixture(t *testing.T, scenario string) (*Runtime, context.
 	if err = os.WriteFile(binary, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
+	installFixtureCLI(t, "claude", binary)
+	strongFixtureProviders(t, r, r.Marshal(), "claude")
 	cli := &MarshalCLI{Provider: "claude", Binary: binary, runtime: r, ProjectID: r.ProjectIdentity()}
 	cleanup, err := r.bindRequiredVerifierTurnTarget(ctx, cli, session)
 	if err != nil {

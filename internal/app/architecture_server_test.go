@@ -61,6 +61,8 @@ func architectureServerFakeCLI(t *testing.T, runtime *Runtime, response json.Raw
 	if err := os.WriteFile(cli.Binary, source, 0700); err != nil {
 		t.Fatal(err)
 	}
+	installFixtureCLI(t, "codex", cli.Binary)
+	strongFixtureProviders(t, runtime, runtime.Marshal(), "codex")
 	cli.Dir = runtime.layout.Root
 	return cli, marker
 }

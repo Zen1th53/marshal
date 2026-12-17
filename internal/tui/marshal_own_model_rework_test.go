@@ -59,6 +59,7 @@ func claudeMarshalProject(t *testing.T, fresh bool) (*store.Store, *Workspace) {
 	t.Helper()
 	st, w := settingsWorkspace(t)
 	fakeClaudeCLI(t)
+	checkRoleFixture(t, w, "claude", "0.159.2")
 	w.marshalSession().provider = "claude"
 	if !fresh {
 		chooseWorkModeForTest(t, w)
@@ -108,6 +109,7 @@ func marshalChatLaunchForTest(t *testing.T) (*Workspace, string) {
 	t.Helper()
 	w := recoveryChatWorkspace(t)
 	fakeClaudeCLI(t)
+	checkRoleFixture(t, w, "claude", "0.159.2")
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	w.marshalSession().provider = "claude"
 	chooseWorkModeForTest(t, w)
@@ -413,7 +415,7 @@ func TestMarshalOwnModelCheckedAgainstInstalledCLI(t *testing.T) {
 	// Codex lists efforts per model, and that is enforced without the note.
 	seedMarshalOffer(t)
 	w.marshalSession().provider = "codex"
-	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-b"}); err != nil {
+	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "gpt-6.2-astra"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = w.marshalSettings(ctx, []string{"marshal-effort", "high"}); err == nil || !strings.Contains(err.Error(), "allowed: minimal, low") {

@@ -10,7 +10,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // fakeDraftWorkers installs stand-ins for the live Mac demo's workers.
@@ -221,12 +220,10 @@ func TestPlanningBriefingOmitsUnconfiguredWorker(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("MARSHAL_OPENCODE_MODEL", "")
-	profile := model.HarnessProfile{Harness: "claude-code", InstalledVersion: "claude 2.4.1",
-		SupportedModels: []string{"test-model"}, DefaultModel: "test-model",
-		ProbeEvidenceID: "EV-worker-briefing", ProbedAt: time.Now().UTC()}
-	if err := w.store.SaveHarnessProfile(t.Context(), profile); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(roleCLI("claude 2.4.1")+"exit 91\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	checkRoleFixture(t, w, "claude", "claude 2.4.1")
 	brief, err := w.currentMarshalRoleBriefing(t.Context(), "claude")
 	if err != nil {
 		t.Fatal(err)

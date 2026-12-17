@@ -330,6 +330,7 @@ func TestManualOrderDriftIsFlaggedNeverBlocking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, service, "codex")
 	service.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
 		return constitution.RuntimeState{SandboxAvailable: true, NetworkEnforced: true, AuthorizedActor: true, EvidencePresent: true, EvidenceFresh: true, HarnessGovernance: constitution.GovernanceVerified}, nil
 	}
@@ -411,7 +412,7 @@ func reviewStub(t *testing.T, verdict, architecture string, mismatches []string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	script := fmt.Sprintf("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then printf 'codex-cli 1.0.0\\n'; exit 0; fi\ncat >/dev/null\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
+	script := fmt.Sprintf(fixtureProbes+"cat >/dev/null\nprintf '%%s\\n' '{\"type\":\"thread.started\",\"thread_id\":\"stub-session\"}'\nprintf '%%s\\n' '%s'\n", line)
 	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
