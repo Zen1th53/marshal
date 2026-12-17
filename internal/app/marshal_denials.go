@@ -47,7 +47,13 @@ func deniedBuildReason(task string, h marshal.HandIn, settings marshal.Settings)
 		}
 		lines = append(lines, deniedToolLine(provider, task, redaction.Private(entry), settings))
 	}
-	if reason := workerReason(h); reason != "" {
+	// The worker's own blocking sentence, as for a build that stopped
+	// without changes: a long report would push it past the preview.
+	reason := workerScopeBlocker(h)
+	if reason == "" {
+		reason = workerReason(h)
+	}
+	if reason != "" {
 		lines[len(lines)-1] = strings.TrimSuffix(lines[len(lines)-1], ".") + redaction.Private(reason) + "."
 	}
 	return strings.Join(lines, "\n")

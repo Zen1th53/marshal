@@ -25,6 +25,11 @@ func manualIdleFlow(w *Workspace, state marshal.TaskState) (flowIn, marshal.Run)
 		Tasks: []marshal.Task{{PlanTaskID: "order-1", Title: "Add mul with a test", Worker: "codex", State: state, Files: []string{"calc.py"}}}}
 	if state == marshal.HandedIn {
 		run.State = marshal.Reviewing
+		// A hand-in whose check passed: since v0.8.11 ("Marshal says whether
+		// your check ran") a hand-in with no check leads with "check not run".
+		t := &run.Tasks[0]
+		t.Checks = []marshal.Check{{Command: "python3 -m unittest"}}
+		t.ResultCommit, t.OwnerCheckCommit, t.OwnerCheckCommand, t.OwnerCheckState = "c0ffee", "c0ffee", "python3 -m unittest", marshal.OwnerCheckPassed
 	}
 	b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Now: now}, nil)
 	p := &MarshalPanel{RunID: "R-1", Provider: "codex", State: run.State, Board: b, run: run}
@@ -124,9 +129,9 @@ func TestManualIdleRunNamesTheOwnersNextStep(t *testing.T) {
 	// default edition for its merge (review optional), in the governed
 	// edition for its review.
 	in, _ = manualIdleFlow(w, marshal.HandedIn)
-	want := "order-1 is built: review it"
+	want := "order-1 is built · your check passed: review it"
 	if marshal.ManualSafeguardsOptional {
-		want = "order-1 is built: merge it"
+		want = "order-1 is built · your check passed: merge it"
 	}
 	if from, _ := fromYou(in); !strings.HasPrefix(from, want) {
 		t.Fatalf("from you with a hand-in = %q", from)
