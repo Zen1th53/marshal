@@ -222,7 +222,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	// The owner's rebuild of a hand-in is refused with the reason and leaves
 	// the run as it is, as for a missing Git identity: the earlier hand-in
-	// stays mergeable and nothing would lift a limit pause on it.
+	// stays mergeable and nothing would lift a limit or model-choice pause
+	// on it.
 	if errors.Is(err, errSafetyProviderLimit) && !ownerRebuild {
 		current, revision, loadErr := s.load(ctx, runID)
 		if loadErr != nil {
@@ -242,7 +243,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	if err != nil {
 		pause := marshal.Pause{TaskID: taskID, ResumeState: run.State, Code: marshal.CodeDispatchFailed, Action: marshal.PauseResume}
-		if modelChoicePause(&pause, err) {
+		if !ownerRebuild && modelChoicePause(&pause, err) {
 			current, revision, readErr := s.load(ctx, runID)
 			if readErr != nil {
 				return MarshalDispatch{}, errors.Join(err, readErr)
