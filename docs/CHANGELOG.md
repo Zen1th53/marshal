@@ -15,6 +15,7 @@
 - Editing a line of the requirements card on the Web Board works again instead of always answering that the card changed.
 - A Marshal submission refused for its size shows once in Activity, not twice.
 - Without a browser, the architecture card keeps one review link instead of replacing it by itself shortly after the Board starts.
+- Allowing a reserved merge now continues the run to merge it, and is refused while the Marshal is busy instead of being kept for later.
 
 ## 1.0.4
 
