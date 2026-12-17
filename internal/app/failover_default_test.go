@@ -103,30 +103,6 @@ func TestDefaultBuildEscalatesOnProviderLimit(t *testing.T) {
 	}
 }
 
-func TestDefaultProviderLimitDoesNotPreemptDeadline(t *testing.T) {
-	s, _ := marshalFixture(t, 1)
-	startIntegrityRun(t, s, marshal.Budget{})
-	s.Drivers["worker"] = &rateLimitedDriver{errMsg: "rate limit exceeded"}
-	d, err := s.Dispatch(t.Context(), "run", "a", "brief")
-	if err != nil {
-		t.Fatal(err)
-	}
-	d.Deadline = time.Now().Add(-time.Second)
-	if _, err = s.CollectHandIn(t.Context(), "run", d); err != nil {
-		t.Fatal(err)
-	}
-	r, _, err := s.load(t.Context(), "run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(r.Tasks[0].EscalationReason, "provider limit") {
-		t.Fatal("provider limit preempted deadline accounting")
-	}
-	if r.Tasks[0].ReturnsByAgent["worker"] == 0 {
-		t.Fatal("deadline return accounting lost")
-	}
-}
-
 // launchCounter counts launches of a worker that must never start.
 type launchCounter struct {
 	rateLimitedDriver

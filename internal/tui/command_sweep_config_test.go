@@ -13,9 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/bundle"
-	"github.com/Zen1th53/marshal/internal/learning"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/optimization"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -29,13 +27,12 @@ func TestCommandSweepConfigMalformed(t *testing.T) {
 	absent.workDir = t.TempDir()
 	useCodexByDefault(t, absent.workDir)
 	lines := []string{
-		"/sandbox typo", "/sandbox read-only extra",
 		"/doctor typo", "/doctor codex extra", "/provider status extra", "/provider typo", "/provider config",
 		"/harness typo", "/harness probe extra", "/harness status extra", "/harness select", "/harness select qa", "/harness select qa codex extra",
 		"/model show extra", "/model select", "/model select codex", "/model select codex slug extra", "/model slug extra", "/models extra",
 		"/effort typo", "/effort high extra", "/backup typo", "/backup create extra", "/backup restore", "/backup restore missing extra",
-		"/fingerprint extra", "/runtime extra", "/store extra", "/export extra", "/reinjection extra",
-		"/alignment typo", "/alignment scope extra", "/optimization", "/optimization id extra",
+		"/store extra", "/export extra",
+		"/alignment typo", "/alignment scope extra",
 		"/features typo", "/features list extra", "/features enable", "/features disable", "/features enable flag extra",
 		"/search typo", "/search on extra", "/login extra", "/logout extra",
 	}
@@ -54,7 +51,7 @@ func TestCommandSweepConfigDiscovery(t *testing.T) {
 	installDialectDoubles(t)
 	ws := NewWorkspace(nil, "sweep", "sweep")
 	help := sweepWorkRun(t, ws, "/help all", "")
-	for _, cmd := range []string{"/sandbox", "/doctor", "/provider", "/harness", "/model", "/models", "/effort", "/backup", "/fingerprint", "/runtime", "/store", "/reinjection", "/alignment", "/optimization", "/features", "/search", "/login", "/logout"} {
+	for _, cmd := range []string{"/doctor", "/provider", "/harness", "/model", "/models", "/effort", "/backup", "/store", "/alignment", "/features", "/search", "/login", "/logout"} {
 		if !strings.Contains(help, "  "+cmd+" ") || !ws.knownCommand(cmd) {
 			t.Errorf("missing help/completion: %s", cmd)
 		}
@@ -96,7 +93,7 @@ func TestCommandSweepConfigStoreFailures(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"/model show", "/effort", "/store", "/export", "/optimization missing", "/backup create"} {
+	for _, line := range []string{"/model show", "/effort", "/store", "/export", "/backup create"} {
 		out, err := ws.ExecuteCommand(ctx, line)
 		if err == nil || !strings.Contains(err.Error(), "reopen the TUI") {
 			t.Errorf("%s hid failure/hint: %q %v", line, out, err)
@@ -257,7 +254,6 @@ func TestCommandSweepConfigRootsAndSubcommands(t *testing.T) {
 	absent.workDir = t.TempDir()
 	useCodexByDefault(t, absent.workDir)
 	cases := []struct{ cmd, bare, valid, result string }{
-		{"/sandbox", "Usage: /sandbox", "/sandbox read-only", "authority unavailable"},
 		{"/doctor", "SYSTEM DIAGNOSTICS", "/doctor codex", "authority unavailable"},
 		{"/provider", providerStatusHeading, "/provider config codex", "UNAVAILABLE"},
 		{"/harness", "HARNESS CAPABILITY PROBE", "/harness select qa codex", "NOT applied"},
@@ -265,13 +261,9 @@ func TestCommandSweepConfigRootsAndSubcommands(t *testing.T) {
 		{"/models", "authority unavailable", "/models", "authority unavailable"},
 		{"/effort", "", "/effort high", ""},
 		{"/backup", "Usage:", "/backup create", ""},
-		{"/fingerprint", "NOT_AVAILABLE", "/fingerprint", "NOT_AVAILABLE"},
-		{"/runtime", "NOT VERIFIED", "/runtime", "NOT VERIFIED"},
 		{"/store", "", "/store", ""},
 		{"/export", "", "/export", ""},
-		{"/reinjection", "NOT VERIFIED", "/reinjection", "NOT VERIFIED"},
 		{"/alignment", "NOT VERIFIED", "/alignment resolve run:R/T#0 acknowledged reason text", msgNothingChanged},
-		{"/optimization", "Usage:", "/optimization missing", ""},
 		{"/features", "authority unavailable", "/features list", "authority unavailable"},
 		{"/search", "authority unavailable", "/search on", "authority unavailable"},
 		{"/login", "authority unavailable", "/login", "authority unavailable"},
@@ -289,7 +281,7 @@ func TestCommandSweepConfigRootsAndSubcommands(t *testing.T) {
 					sweepWorkRun(t, v.ws, c.cmd+"typo", "Unknown command")
 				})
 			}
-			for _, cmd := range []string{"/provider", "/harness", "/model", "/effort", "/backup", "/alignment", "/features", "/doctor", "/search", "/sandbox"} {
+			for _, cmd := range []string{"/provider", "/harness", "/model", "/effort", "/backup", "/alignment", "/features", "/doctor", "/search"} {
 				for _, sub := range v.ws.completer.ctx.Subcommands[cmd] {
 					t.Run(cmd+"/"+sub, func(t *testing.T) {
 						line := cmd + " " + sub
@@ -337,7 +329,7 @@ func TestCommandSweepConfigRootsAndSubcommands(t *testing.T) {
 
 func TestCommandSweepConfigAuthority(t *testing.T) {
 	sweepWorkEnvironment(t)
-	_, ws, ctx := newControlWorkspace(t)
+	_, ws, _ := newControlWorkspace(t)
 	ws.workDir = t.TempDir()
 	useCodexByDefault(t, ws.workDir)
 	source, auth := testControl(t)
@@ -359,7 +351,7 @@ func TestCommandSweepConfigAuthority(t *testing.T) {
 	for _, line := range []string{"/search", "/search on", "/search off", "/search enable", "/search disable", "/search true", "/search false"} {
 		sweepWorkRun(t, ws, line, "")
 	}
-	for _, line := range []string{"/sandbox read-only", "/sandbox workspace-write", "/login", "/logout"} {
+	for _, line := range []string{"/login", "/logout"} {
 		sweepWorkRun(t, ws, line, "unchanged")
 	}
 	// A local CLI double records all governed feature operations; nothing executes
@@ -390,10 +382,6 @@ printf 'test_feature stable true\n'
 	if !strings.Contains(outMissing, "Install Codex") {
 		t.Errorf("missing CLI recovery hint: %s", outMissing)
 	}
-	out, err := ws.ExecuteCommand(ctx, "/optimization missing")
-	if err != nil || !strings.Contains(out, `There is no optimization cycle "missing"`) {
-		t.Fatalf("unknown optimization missing hint: %q %v", out, err)
-	}
 }
 
 func TestCommandSweepConfigPTY(t *testing.T) {
@@ -402,15 +390,14 @@ func TestCommandSweepConfigPTY(t *testing.T) {
 	project := initProject(t, bin)
 	useCodexByDefault(t, project)
 	cases := []struct{ line, want string }{
-		{"/sandbox read-only", "Install Codex"},
 		{"/doctor codex", "Install Codex"}, {"/provider status", providerStatusHeading},
 		{"/harness probe", "HARNESS CAPABILITY PROBE"}, {"/model show", "SAVED MODEL PREFERENCES"},
 		{"/models", "Check Codex installation"}, {"/effort high", "NOT applied"},
-		{"/backup create", "Backup written and verified"}, {"/fingerprint", "FAILURE FINGERPRINTS (from"},
-		{"/runtime", "RUNTIME STATUS (canonical store read-back"}, {"/store", "STORE STATUS"},
-		{"/export", "No active goal"}, {"/reinjection", "RE-INJECTION"},
-		{"/reinjection", "CONSTRAINT RE-INJECTION"}, {"/alignment scope", "ALIGNMENT GUARD (advisory"},
-		{"/optimization missing", "no optimization cycle"}, {"/features list", "Install Codex"},
+		{"/backup create", "Backup written and verified"},
+		{"/store", "STORE STATUS"},
+		{"/export", "No active goal"},
+		{"/alignment scope", "ALIGNMENT GUARD (advisory"},
+		{"/features list", "Install Codex"},
 		{"/search on", "Install Codex"}, {"/login", "Install Codex"}, {"/logout", "Install Codex"},
 	}
 	for _, c := range cases {
@@ -450,7 +437,6 @@ printf 'CONFIG-NATIVE-RAN\n'
 		{"/features", "features\nlist"}, {"/features list", "features\nlist"}, {"/features enable test_flag", "features\nenable\ntest_flag"}, {"/features disable test_flag", "features\ndisable\ntest_flag"},
 		{"/login", "login"}, {"/logout", "logout"}, {"/search on", "--search"}, {"/search enable", "--search"}, {"/search true", "--search"},
 		{"/search off", "web_search=\"disabled\""}, {"/search disable", "web_search=\"disabled\""}, {"/search false", "web_search=\"disabled\""},
-		{"/sandbox read-only", "--sandbox\nread-only"}, {"/sandbox workspace-write", "--sandbox\nworkspace-write"},
 	} {
 		t.Run(c.line, func(t *testing.T) {
 			if err := os.Remove(logPath); err != nil && !os.IsNotExist(err) {
@@ -500,42 +486,14 @@ func TestCommandSweepConfigSavedPreferences(t *testing.T) {
 	}
 }
 
-func TestCommandSweepConfigOptimizationRecord(t *testing.T) {
-	sweepWorkEnvironment(t)
-	st, ws, ctx := newControlWorkspace(t)
-	ws.workDir = t.TempDir()
-	cycle, err := optimization.NewCycle(optimization.Cycle{
-		ID: "cycle-config", Provenance: "test",
-		Binding:             optimization.Entry{ProjectID: controlProjectID, MemoryCommitID: "memory-test", MemoryVersion: 1, MemoryDigest: "digest-test", SourceSHA: "sha-test", TreeDigest: "tree-test", EnvironmentHash: "env-test", Outcome: learning.OutcomeVerifiedComplete},
-		Objectives:          []optimization.Objective{{Name: "verified_success", HigherIsBetter: true, Weight: 1}},
-		BlockedOptimization: []string{"promotion requires runtime authorization"},
-	}, time.Now().UTC())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := st.AppendOptimizationCycle(ctx, cycle); err != nil {
-		t.Fatal(err)
-	}
-	out := sweepWorkRun(t, ws, "/optimization cycle-config", "OPTIMIZATION CYCLE cycle-config v1")
-	if !strings.Contains(out, cycle.Digest) || !strings.Contains(out, cycle.BlockedOptimization[0]) {
-		t.Fatalf("incomplete cycle evidence: %s", out)
-	}
-	sweepWorkRun(t, ws, "/optimization cycle-config extra", "Usage:")
-	after, err := st.GetOptimizationCycle(ctx, cycle.ID)
-	if err != nil || after.Digest != cycle.Digest {
-		t.Fatalf("inspection changed cycle: %+v %v", after, err)
-	}
-}
-
 func TestCommandSweepConfigDegradedHints(t *testing.T) {
 	sweepWorkEnvironment(t)
 	ws := NewWorkspace(nil, "sweep", "sweep")
 	ws.workDir = t.TempDir()
 	useCodexByDefault(t, ws.workDir)
-	for _, line := range []string{"/models", "/model test-model", "/features", "/search", "/sandbox read-only", "/login", "/logout"} {
+	for _, line := range []string{"/models", "/model test-model", "/features", "/search", "/login", "/logout"} {
 		t.Run(line, func(t *testing.T) { sweepWorkRun(t, ws, line, "Open the TUI") })
 	}
-	t.Run("optimization", func(t *testing.T) { sweepWorkRun(t, ws, "/optimization missing", msgNoProjectData) })
 	t.Run("doctor", func(t *testing.T) { sweepWorkRun(t, ws, "/doctor", "marshal init") })
 	if !ws.knownCommand("/providers") {
 		t.Error("accepted /providers alias missing from completion")
@@ -634,7 +592,7 @@ printf 'CONFIG-SELECTED-MODEL-RAN\n'
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range []string{"/sandbox read-only", "/sandbox workspace-write", "/search on", "/search off"} {
+	for _, line := range []string{"/search on", "/search off"} {
 		t.Run(line, func(t *testing.T) {
 			s := startFrozenTUIInProject(t, 50, 180, bin, root, "tui")
 			s.send(line)

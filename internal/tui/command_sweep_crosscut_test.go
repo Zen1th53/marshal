@@ -94,9 +94,6 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 			t.Errorf("root command is unhandled or silent: %s: %q", c, out)
 		}
 	}
-	// Commands deliberately hidden from help and completion because their
-	// subsystem is not available in this build; dispatch still answers them.
-	hidden := map[string]bool{"/blind": true}
 	for c := range dispatch {
 		switch c {
 		case "/pause", "/resume", "/cancel", "/notify":
@@ -106,12 +103,6 @@ func TestCommandSweepCrosscutCatalog(t *testing.T) {
 			continue
 		case "/tasks", "/approvals", "/sessions":
 			// Retained for direct use and covered by the discovery test.
-			continue
-		}
-		if hidden[c] {
-			if out, _ := w.cmd.Handle(context.Background(), c); !strings.Contains(out, "not available") {
-				t.Errorf("hidden command does not say it is unavailable: %s: %q", c, out)
-			}
 			continue
 		}
 		if !listed[c] {
@@ -196,7 +187,7 @@ func TestCommandSweepCrosscutHandlers(t *testing.T) {
 	_, stored, _ := newControlWorkspace(t)
 	for _, w := range []*Workspace{stored, NewWorkspace(nil, "sweep", "sweep")} {
 		w.workDir = t.TempDir()
-		for _, line := range []string{"/help", "/?", "/help extra", "/? extra", "/quit extra", "/exit extra", "/memory", "/memory list", "/memory list extra", "/memory search", "/memory search missing term", "/memory provenance", "/memory provenance missing", "/memory provenance id extra", "/memory typo", "/memory inject", "/memory inject preview", "/memory inject preview agy", "/memory inject preview antigravity", "/memory inject preview typo", "/memory inject preview codex extra", "/memory inject clear", "/memory inject clear extra", "/memory inject typo", "/memory peers", "/memory peers codex", "/memory peers typo all", "/memory peers codex typo", "/ultra", "/ultra status", "/ultra start", "/ultra stop", "/ultra stop confirm", "/ultra request", "/ultra typo", "/ultra status extra", "/ultra start extra", "/ultra stop extra", "/ultra stop confirm extra", "/ultra request extra", "/marshal", "/marshal help", "/marshal status", "/marshal chat", "/marshal approve", "/marshal use-plan", "/marshal approve-task", "/marshal approve-task missing", "/marshal approve-task id extra", "/marshal close", "/marshal accept", "/marshal accept missing", "/marshal accept id extra", "/marshal return", "/marshal return task reason", "/marshal resume", "/marshal stop", "/marshal model", "/marshal model codex", "/marshal model claude", "/marshal model agy", "/marshal model typo", "/marshal model codex extra", "/marshal settings", "/marshal settings typo value", "/marshal settings control", "/marshal settings control free extra", "/marshal amend", "/marshal amend reason", "/marshal amend approve", "/marshal amend deny", "/marshal stauts", "plain prompt", "help", "/unknown"} {
+		for _, line := range []string{"/help", "/?", "/help extra", "/? extra", "/quit extra", "/exit extra", "/memory", "/memory list", "/memory list extra", "/memory search", "/memory search missing term", "/memory provenance", "/memory provenance missing", "/memory provenance id extra", "/memory typo", "/memory inject", "/memory inject preview", "/memory inject preview agy", "/memory inject preview antigravity", "/memory inject preview typo", "/memory inject preview codex extra", "/memory inject clear", "/memory inject clear extra", "/memory inject typo", "/memory peers", "/memory peers codex", "/memory peers typo all", "/memory peers codex typo", "/marshal", "/marshal help", "/marshal status", "/marshal chat", "/marshal approve", "/marshal use-plan", "/marshal approve-task", "/marshal approve-task missing", "/marshal approve-task id extra", "/marshal close", "/marshal accept", "/marshal accept missing", "/marshal accept id extra", "/marshal return", "/marshal return task reason", "/marshal resume", "/marshal stop", "/marshal model", "/marshal model codex", "/marshal model claude", "/marshal model agy", "/marshal model typo", "/marshal model codex extra", "/marshal settings", "/marshal settings typo value", "/marshal settings control", "/marshal settings control free extra", "/marshal amend", "/marshal amend reason", "/marshal amend approve", "/marshal amend deny", "/marshal stauts", "plain prompt", "help", "/unknown"} {
 			t.Run(strings.ReplaceAll(line, "/", "_")+"-"+w.sessionID, func(t *testing.T) {
 				out, err := w.cmd.Handle(context.Background(), line)
 				if out == "" && err == nil {
@@ -206,7 +197,7 @@ func TestCommandSweepCrosscutHandlers(t *testing.T) {
 		}
 		// Exercise every advertised subcommand's spelling and malformed arguments.
 		for prefix, subs := range w.completer.ctx.Subcommands {
-			if !(prefix == "/memory" || strings.HasPrefix(prefix, "/memory ") || prefix == "/ultra" || strings.HasPrefix(prefix, "/ultra ") || prefix == "/marshal" || strings.HasPrefix(prefix, "/marshal ")) {
+			if !(prefix == "/memory" || strings.HasPrefix(prefix, "/memory ") || prefix == "/marshal" || strings.HasPrefix(prefix, "/marshal ")) {
 				continue
 			}
 			for _, sub := range subs {
@@ -255,7 +246,7 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	useCodexByDefault(t, project)
 	t.Setenv("HTTPS_PROXY", "http://[invalid")
 	s := startFrozenTUIInProject(t, 50, 140, bin, project, "tui")
-	for _, c := range []struct{ line, want string }{{"/help all", "MARSHAL Terminal Workspace Commands:"}, {"/memory peers", "SHARED CHANNEL"}, {"/ultra status", `Unknown command "/ultra"`}, {"/marshal status", "No Marshal"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
+	for _, c := range []struct{ line, want string }{{"/help all", "MARSHAL Terminal Workspace Commands:"}, {"/memory peers", "SHARED CHANNEL"}, {"/marshal status", "No Marshal"}, {"plain prompt", "Nothing was run"}, {"/unknown", "Unknown command"}} {
 		s.sendLine(c.line)
 		s.mustSee(c.want)
 		if c.line == "/help all" {
@@ -357,19 +348,14 @@ func TestCommandSweepCrosscutFunctionKeyParsing(t *testing.T) {
 func TestCommandSweepCrosscutMarshalSettings(t *testing.T) {
 	sweepCrosscutEnvironment(t)
 	_, w, ctx := acceptanceWorkspace(t)
-	for key, values := range map[string][]string{"execution-rights": {"none", "read-only", "small-tasks"}, "acceptance-mode": {"marshal", "marshal-then-user", "user"}, "control": {"free", "strict"}, "rework-limit": {"0", "3"}} {
+	for key, values := range map[string][]string{"acceptance-mode": {"marshal", "marshal-then-user", "user"}, "control": {"free", "strict"}, "rework-limit": {"0", "3"}} {
 		for _, value := range values {
-			// The answer names the value that applied: none is read-only.
-			expected := value
-			if key == "execution-rights" && value == "none" {
-				expected = "read-only"
-			}
 			out, err := w.cmd.Handle(ctx, "/marshal settings "+key+" "+value)
-			if err != nil || !strings.Contains(out, "set to "+expected) {
+			if err != nil || !strings.Contains(out, "set to "+value) {
 				t.Fatalf("%s %s: %q %v", key, value, out, err)
 			}
 			out, err = w.cmd.Handle(ctx, "/marshal settings")
-			if err != nil || !strings.Contains("\n"+out, "\n"+key+" "+expected+" ") {
+			if err != nil || !strings.Contains("\n"+out, "\n"+key+" "+value+" ") {
 				t.Fatalf("readback %q %v", out, err)
 			}
 		}

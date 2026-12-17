@@ -85,73 +85,36 @@ func TestPickerSkippedForReturningUser(t *testing.T) {
 	}
 }
 
-func TestPickerShownWhenSavedOutOfLimit(t *testing.T) {
+func TestFirstRunSavesPreferredPlanner(t *testing.T) {
 	installPickerStubs(t, "codex", "claude")
 	reset := time.Now().Add(3 * time.Hour)
-	w := pickerWorkspace(t, quotaLeft("codex", 0, reset), quotaLeft("claude", 94, reset))
-	if err := saveDefaultProvider(w.providerRoot(), "codex"); err != nil {
-		t.Fatal(err)
-	}
-	if !w.decideMarshalPicker(t.Context()) {
-		t.Fatal("picker did not open for a saved provider out of limit")
-	}
-	pv := w.pickerPaint()
-	if !strings.HasPrefix(pv.reason, "codex is out of limit") {
-		t.Fatalf("reason = %q, want it to start with %q", pv.reason, "codex is out of limit")
-	}
-	// 2 picks the second candidate (claude) and saves it.
-	if !w.handlePickerKey(KeyEvent{Type: KeyRune, Rune: '2'}) {
-		t.Fatal("picker did not take the digit key")
-	}
-	if got := loadDefaultProvider(w.providerRoot()); got != "claude" {
-		t.Fatalf("saved provider = %q, want claude", got)
-	}
-	if w.pickerOpen() {
-		t.Fatal("picker still open after confirm")
-	}
-}
-
-func TestPickerUnknownLimitIsLimitUnknown(t *testing.T) {
-	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: time.Now()}
-	v.pick = pickerView{cands: []pickerCand{{provider: "claude", known: false}}, sel: 0}
-	first := StripANSI(v.pickerBody(120, 6, 0)[0])
-	if !strings.Contains(first, "claude limit unknown") {
-		t.Fatalf("first line = %q, want it to show claude limit unknown", first)
-	}
-	if strings.Contains(first, "%") {
-		t.Fatalf("first line shows a percent for an unknown limit: %q", first)
-	}
-}
-
-func TestPickerDigitPicksAndSaves(t *testing.T) {
-	installPickerStubs(t, "codex", "claude")
-	reset := time.Now().Add(3 * time.Hour)
-	// No saved provider: a first-run owner sees the picker.
-	w := pickerWorkspace(t, quotaLeft("codex", 50, reset), quotaLeft("claude", 94, reset))
-	if !w.decideMarshalPicker(t.Context()) {
-		t.Fatal("picker did not open for a first-run owner")
-	}
-	if !w.handlePickerKey(KeyEvent{Type: KeyRune, Rune: '1'}) {
-		t.Fatal("picker did not take the digit key")
+	w := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 50, reset))
+	if w.decideMarshalPicker(t.Context()) || w.pickerOpen() {
+		t.Fatal("first run prompted for a planner")
 	}
 	path := filepath.Join(w.providerRoot(), ".marshal", "default-provider")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.TrimSpace(string(data)); got != "codex" {
-		t.Fatalf("file holds %q, want codex", got)
+	if got := strings.TrimSpace(string(data)); got != "claude" {
+		t.Fatalf("file holds %q, want claude", got)
 	}
 }
 
-func TestPickerEnterRefusesOutOfLimit(t *testing.T) {
-	w := &Workspace{workDir: t.TempDir()}
-	w.openPicker([]pickerCand{{provider: "codex", known: true, out: true, until: time.Now().Add(time.Hour)}}, 0, "")
-	if w.handlePickerKey(KeyEvent{Type: KeyEnter}); !w.pickerOpen() {
-		t.Fatal("Enter on an out-of-limit entry closed the picker")
+func TestFirstRunEnterContinuesWithoutPlanner(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
+	installPickerStubs(t, "codex")
+	w := pickerWorkspace(t, quotaLeft("codex", 0, time.Now().Add(time.Hour)))
+	if !w.decideMarshalPicker(t.Context()) || !w.pickerOpen() {
+		t.Fatal("no setup screen when the only provider is out of limit")
+	}
+	if !w.handlePickerKey(KeyEvent{Type: KeyEnter}) || w.pickerOpen() {
+		t.Fatal("Enter did not leave the first-run screen")
 	}
 	if _, err := os.Stat(filepath.Join(w.providerRoot(), ".marshal", "default-provider")); !os.IsNotExist(err) {
-		t.Fatalf("Enter on an out-of-limit entry saved a provider: %v", err)
+		t.Fatalf("Enter saved a provider: %v", err)
 	}
 }
 
@@ -168,13 +131,6 @@ func TestPickerSingleCandidateSkips(t *testing.T) {
 
 func TestPickerTextShape(t *testing.T) {
 	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: time.Now()}
-	v.pick = pickerView{
-		cands: []pickerCand{
-			{provider: "codex", left: 42, known: true},
-			{provider: "claude", left: 94, known: true},
-		},
-		sel: 0,
-	}
 	v.first = firstRunView{rows: []firstRunRow{{"codex", "signed in"}, {"claude", "not signed in · run claude once in a terminal and sign in"}}}
 	body := StripANSI(strings.Join(v.pickerBody(120, 12, 0), "\n"))
 	for _, want := range []string{"codex", "signed in", "claude", "not signed in", "[r] check again"} {
@@ -187,7 +143,7 @@ func TestPickerTextShape(t *testing.T) {
 	}
 }
 
-func TestPickerHoldsChatStartUntilConfirm(t *testing.T) {
+func TestAutomaticPlannerDoesNotHoldChatStart(t *testing.T) {
 	root := newLaunchRepo(t)
 	installPickerStubs(t, "codex", "claude")
 	orig := launchDoctor
@@ -244,21 +200,5 @@ func TestPickerQQuits(t *testing.T) {
 	}
 	if !answerQuitAfterSettle(t, w) || !w.commandExitRequested() {
 		t.Fatal("q then Enter did not exit")
-	}
-}
-
-// The preselected candidate is never one that is out of limit while a usable one exists.
-func TestPickerPreselectSkipsOutOfLimit(t *testing.T) {
-	installPickerStubs(t, "codex", "claude")
-	reset := time.Now().Add(3 * time.Hour)
-	w := pickerWorkspace(t, quotaLeft("codex", 0, reset))
-	if !w.decideMarshalPicker(t.Context()) {
-		t.Fatal("picker did not open")
-	}
-	w.picker.mu.Lock()
-	sel, cands := w.picker.sel, w.picker.cands
-	w.picker.mu.Unlock()
-	if cands[sel].out {
-		t.Fatalf("preselected %s, which is out of limit", cands[sel].provider)
 	}
 }

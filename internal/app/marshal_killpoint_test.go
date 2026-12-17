@@ -108,7 +108,7 @@ func TestCloseRecoveryKillPoints(t *testing.T) {
 					var s *MarshalService
 					var repo, path string
 					if proof == "checks-only" {
-						s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
+						s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 						if _, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil {
 							t.Fatal(err)
 						}
@@ -178,7 +178,7 @@ func TestCloseRecoveryAdvancedWithoutFence(t *testing.T) {
 				var s *MarshalService
 				var repo, path string
 				if proof == "checks-only" {
-					s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
+					s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 					if _, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil {
 						t.Fatal(err)
 					}
@@ -238,7 +238,7 @@ func TestCloseRecoveryPartialTargetCheckout(t *testing.T) {
 			var s *MarshalService
 			var repo, path string
 			if proof == "checks-only" {
-				s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, finalModelOff)
+				s, repo, path, _ = checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
 				if _, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil); err != nil {
 					t.Fatal(err)
 				}

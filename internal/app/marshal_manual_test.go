@@ -377,7 +377,7 @@ func TestAutoPlanningAndApprovalStillAdvance(t *testing.T) {
 func TestManualBindApprovedPlanStopsBeforeBuild(t *testing.T) {
 	ctx := t.Context()
 	database := filepath.Join(t.TempDir(), "state.db")
-	s, p := marshalBoundBudgetFixture(t, marshal.Budget{}, database)
+	s, p := marshalBoundPlanFixture(t, marshal.DefaultSettings().ReworkLimit, database)
 	db, err := sql.Open("sqlite", database)
 	if err != nil {
 		t.Fatal(err)

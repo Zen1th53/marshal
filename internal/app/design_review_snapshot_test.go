@@ -12,7 +12,7 @@ import (
 )
 
 func TestBindApprovedPlanRequiresDesignReceipt(t *testing.T) {
-	s, _ := marshalBoundBudgetFixture(t, marshal.Budget{})
+	s, _ := marshalBoundPlanFixture(t, marshal.DefaultSettings().ReworkLimit)
 	ctx := t.Context()
 	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
 	if err != nil {
