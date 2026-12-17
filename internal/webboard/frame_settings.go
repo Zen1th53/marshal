@@ -4,12 +4,24 @@ import "time"
 
 const frameSettingsWait = 75 * time.Millisecond
 
+var (
+	// frameSettingsEvery is how long a frame reuses the last capability
+	// read when the settings source has no revision.
+	frameSettingsEvery = 2 * time.Second
+	// frameSettingsMaxAge bounds that reuse when it has one: a capability
+	// that changes with no new revision still shows within this time.
+	frameSettingsMaxAge = 15 * time.Second
+)
+
 type frameSettingsRead struct {
 	revision uint64
-	checked  time.Time
-	config   *SettingsConfig
-	state    *SettingsState
-	done     chan struct{}
+	// source is the settings source's revision when the read started.
+	source uint64
+	// until is when the read is too old to reuse.
+	until  time.Time
+	config *SettingsConfig
+	state  *SettingsState
+	done   chan struct{}
 }
 
 // settingsForFrame lets quota and run frames continue updating while a
@@ -18,9 +30,12 @@ func (s *Server) settingsForFrame() *SettingsState {
 	return s.frameSettings(nil)
 }
 
-// Passive streams share a recent capability snapshot. A Board action
-// changes the revision and bypasses this cache. Tokens are always minted
-// against the current state of the server.
+// Passive streams share a capability snapshot while neither the frame
+// revision nor the settings source's revision (SettingsConfig.Revision)
+// changed, at most frameSettingsMaxAge; without a source revision, for
+// frameSettingsEvery. A Board action changes the frame revision and
+// bypasses this cache. Tokens are always minted against the current state
+// of the server.
 func (s *Server) frameSettings(revision *uint64) *SettingsState {
 	s.settingsReadMu.Lock()
 	read := s.settingsRead
@@ -28,14 +43,19 @@ func (s *Server) frameSettings(revision *uint64) *SettingsState {
 		s.settingsReadMu.Unlock()
 		return nil
 	}
-	if revision != nil && read.state != nil && read.revision == *revision && time.Since(read.checked) < 2*time.Second {
+	source, tracked := read.config.revision()
+	if revision != nil && read.state != nil && read.revision == *revision && read.source == source && time.Now().Before(read.until) {
 		state := read.state
 		s.settingsReadMu.Unlock()
 		return s.mintSettingsFrame(*state)
 	}
 	if read.done == nil {
 		if revision != nil {
-			read.revision, read.checked = *revision, time.Now()
+			read.revision, read.source = *revision, source
+			read.until = time.Now().Add(frameSettingsEvery)
+			if tracked {
+				read.until = time.Now().Add(frameSettingsMaxAge)
+			}
 		}
 		s.frameMu.Lock()
 		if s.closed || s.ctx.Err() != nil {
@@ -82,9 +102,15 @@ func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 		_ = recover()
 		s.settingsReadMu.Lock()
 		defer s.settingsReadMu.Unlock()
-		if state != nil && (state.Capabilities != nil || read.state == nil ||
-			state.ProjectID != read.state.ProjectID || state.Fence != read.state.Fence) {
+		accepted := state != nil && (state.Capabilities != nil || read.state == nil ||
+			state.ProjectID != read.state.ProjectID || state.Fence != read.state.Fence)
+		if accepted {
 			read.state = state
+		}
+		if (!accepted || state.Capabilities == nil) && time.Now().Add(frameSettingsEvery).Before(read.until) {
+			// An incomplete read is retried after frameSettingsEvery, as
+			// without a source revision.
+			read.until = time.Now().Add(frameSettingsEvery)
 		}
 		close(read.done)
 		read.done = nil
