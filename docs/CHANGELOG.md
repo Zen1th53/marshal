@@ -31,6 +31,8 @@
 - In Manual, an architecture mismatch a reviewer reports is again kept out of the chat's review reply; it is recorded as Manual drift on the Web Board.
 - On the classic screen (`/view classic`), `/quit` shows the quit question in the footer, as on the Board; before, the question was open but not shown.
 - `/effort` and `/model` say when a provider cannot list its models (missing or not answering), instead of "your project data isn't loaded".
+- When Marshal cannot verify the worker a drafted plan names, the refusal again names the `/harness verify` command that retries, instead of only the provider's error.
+- Routing tasks around a provider ends with "choose Ctrl+K Continue or use the Web Continue button" instead of "continue to continue."
 - In `Ctrl+K`, typing "retry", the example the list itself suggests, finds the step under From you again (`y`), as it did before 0.9.4.
 
 ## 1.0.4
