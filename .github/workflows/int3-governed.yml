@@ -1,6 +1,6 @@
 # TEMPORARY (INT3): pull requests run only the default edition. This runs the
 # governed shards of the whole suite exactly as CI does on main, and
-# regenerates the Home goldens on Linux. Removed before merge.
+# regenerates the Board goldens on Linux. Removed before merge.
 name: int3-governed
 
 on:
@@ -96,11 +96,11 @@ jobs:
           restore-keys: |
             go-test-${{ runner.os }}-${{ matrix.edition }}-${{ hashFiles('go.mod', 'go.sum') }}-
             go-test-${{ runner.os }}-${{ matrix.edition }}-
-      - name: Regenerate Home goldens
+      - name: Regenerate Board goldens
         env:
           TAGS: ${{ matrix.edition == 'governed' && 'governed' || '' }}
         run: |
-          go test -tags "$TAGS" -count=1 -timeout=20m -v -run 'TestHomeScreenGoldens' ./internal/tui -update-board-golden 2>&1 | tail -40 | tee goldens.log || true
+          go test -tags "$TAGS" -count=1 -timeout=20m -v -run 'Golden' ./internal/tui -update-board-golden 2>&1 | tail -40 | tee goldens.log || true
           git add -N internal/tui/testdata || true
           git diff --stat -- internal/tui/testdata | tee -a goldens.log
           git diff --binary -- internal/tui/testdata > goldens.patch || true

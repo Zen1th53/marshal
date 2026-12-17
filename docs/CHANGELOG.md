@@ -51,6 +51,11 @@
 - If you removed the folder where a stopped Manual build kept its unfinished work, building the task again starts afresh from the run's current work instead of stopping.
 - When the provider you gave a task cannot start because none of its models can be used, the refusal says so instead of claiming it has no limit left.
 - The agy Marshal chat does not start while every agy model family is at its limit, and says why.
+- When a build hands in no changes and its check fails, the reply also quotes the worker's own reason for stopping, as a refused build does.
+- When Marshal cannot record a Manual build's hand-in, the reply names the cause (for example a Git lock or a missing Git identity), as the pause card does, instead of only saying it could not record it.
+- A task the plan puts on a named agy model whose model group has no limit left is moved to another provider; it is no longer judged on the room of another agy model the plan did not name.
+- Typing `/marshal approve` while an imported plan waits for your confirmation keeps that card's words about delivery.
+- After you stop a run while one of its parallel tasks has not started its turn, Continue starts that task even when another task was merged meanwhile, instead of stopping with "lane admission found a mismatch".
 
 ## 1.0.4
 
