@@ -147,7 +147,8 @@ func TestDecisionFocusRebindsToTheNewCardAtRender(t *testing.T) {
 }
 
 // After the owner answers the trust prompt in the chat, the waiting line
-// leaves the footer.
+// leaves the footer. The line reads "<provider> asks whether you trust this
+// folder" since v0.9.8 (chatTrustWords).
 func TestTrustWaitingLineClearsWhenPromptIsGone(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
@@ -174,13 +175,13 @@ func TestTrustWaitingLineClearsWhenPromptIsGone(t *testing.T) {
 	w.tmuxMu.Unlock()
 	w.sayToMarshal(context.Background(), "hello")
 	stWait(t, func() bool {
-		return strings.Contains(stOutput(w), "asks to trust this folder")
+		return strings.Contains(stOutput(w), "asks whether you trust this folder")
 	}, func() string { return stOutput(w) })
 	<-mu
 	frame = "Welcome\n\n> \n"
 	mu <- struct{}{}
 	stWait(t, func() bool {
-		return !strings.Contains(stOutput(w), "asks to trust this folder")
+		return !strings.Contains(stOutput(w), "asks whether you trust this folder")
 	}, func() string { return stOutput(w) })
 }
 

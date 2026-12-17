@@ -104,6 +104,10 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 		seen[provider] = true
 		profile, installed, e := r.currentHarnessProfileForModel(ctx, provider, id, false)
 		if e != nil {
+			if installed != "" {
+				// Name the retry, as every other self-verify refusal does.
+				e = selfVerifyFailed(provider, installed, id, e)
+			}
 			return MarshalDraft{}, fmt.Errorf("%w: %v", model.ErrInvalid, e)
 		}
 		profile.DefaultModel = id

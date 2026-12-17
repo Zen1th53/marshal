@@ -178,9 +178,13 @@ func TestMarshalPickerUpdatesBoardDuringProbe(t *testing.T) {
 	checkMarshal("claude")
 }
 
-// TestAgyMarshalChatRunsGeminiNeon: the agy Marshal chat names Gemini 4 Neon
-// at high effort, medium when high is not offered, and leaves the choice to
-// agy when it offers no Neon model or the launch names a model itself.
+// TestAgyMarshalChatRunsGeminiNeon: the agy Marshal chat prefers Gemini 4
+// Neon at high effort, medium when high is not offered, among the models
+// agy's check confirmed, and keeps a model the launch names itself. Since
+// v0.9.13 it no longer leaves the choice to agy: with no Neon model offered,
+// or no listing at all, the chat is pinned to a checked strong model instead
+// of agy's own default (Unreleased: "The planner also requires a strong model
+// unless you choose a specific one").
 func TestAgyMarshalChatRunsGeminiNeon(t *testing.T) {
 	offered := []antigravity.Model{{ID: "claude-opus-5-5-high"}, {ID: "gemini-4-neon-medium"}, {ID: "gemini-4-neon-high"}, {ID: "gemini-4-carbon-high"}}
 	var listErr error
@@ -189,32 +193,46 @@ func TestAgyMarshalChatRunsGeminiNeon(t *testing.T) {
 	t.Cleanup(func() { agyListModels = old })
 
 	w := &Workspace{workDir: t.TempDir()}
+	stubRoleModels(t, w, "agy")
+	// The agy installed now lists these models (agy models), and its check
+	// covered them; a binary of its own keeps another test's listing out.
+	catalog := []string{"gemini-4-neon-high", "gemini-4-neon-medium", "claude-opus-5-5-high"}
+	bin := t.TempDir()
+	script := "#!/bin/sh\n[ \"$*\" = models ] && { printf '%s\\n' " + strings.Join(catalog, " ") + "; exit 0; }\n" +
+		strings.TrimPrefix(roleCLI("1.2.7"), "#!/bin/sh\n") + "exit 0\n"
+	if err := os.WriteFile(filepath.Join(bin, "agy"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	profile := checkedRoleProfile("agy", "1.2.7")
+	profile.SupportedModels = catalog
+	if err := w.runtime.Store().SaveHarnessProfile(t.Context(), profile); err != nil {
+		t.Fatal(err)
+	}
+	InvalidateProbeCache()
+
 	got, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, []string{"--conversation", "c1"})
 	if err != nil || !slices.Equal(got, []string{"--model", "gemini-4-neon-high", "--conversation", "c1"}) {
 		t.Fatalf("agy chat args = %q, %v", got, err)
 	}
 	offered = []antigravity.Model{{ID: "gemini-4-neon-medium"}, {ID: "gemini-4-neon-low"}}
-	if got, _ := w.marshalChatEffortArgs(t.Context(), "antigravity", w.workDir, nil); !slices.Equal(got, []string{"--model", "gemini-4-neon-medium"}) {
-		t.Fatalf("without high: %q", got)
+	if got, err := w.marshalChatEffortArgs(t.Context(), "antigravity", w.workDir, nil); !slices.Equal(got, []string{"--model", "gemini-4-neon-medium"}) {
+		t.Fatalf("without high: %q, %v", got, err)
 	}
 	if got, _ := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, []string{"--model", "x"}); !slices.Equal(got, []string{"--model", "x"}) {
 		t.Fatalf("a named model was replaced: %q", got)
 	}
-	if strings.Contains(dvOutput(w), "own default model") {
-		t.Fatal("a resolved or named model was reported as agy's default")
-	}
 	offered = []antigravity.Model{{ID: "claude-opus-5-5-high"}}
-	if got, _ := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); len(got) != 0 {
-		t.Fatalf("no Neon offered: %q", got)
-	}
-	// The owner is told the chat runs agy's own default model, which the
-	// Gemini limits shown may not cover.
-	if !strings.Contains(dvOutput(w), "own default model") {
-		t.Fatalf("activity = %q", dvOutput(w))
+	if got, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err != nil || !slices.Contains(catalog, nativeModelArg(got)) {
+		t.Fatalf("no Neon offered: %q, %v", got, err)
 	}
 	listErr = errors.New("agy models failed")
-	if got, _ := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); len(got) != 0 {
-		t.Fatalf("listing failed: %q", got)
+	if got, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil); err != nil || !slices.Contains(catalog, nativeModelArg(got)) {
+		t.Fatalf("listing failed: %q, %v", got, err)
+	}
+	// Every launch named its model, so none was reported as agy's default.
+	if strings.Contains(dvOutput(w), "own default model") {
+		t.Fatalf("a pinned or named model was reported as agy's default: %q", dvOutput(w))
 	}
 }
 

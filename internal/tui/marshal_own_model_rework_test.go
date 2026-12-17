@@ -584,15 +584,18 @@ func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 	if got := marshalOwnStored(t, st, w); got.MarshalModel != "opus" || got.MarshalEffort != "" {
 		t.Fatalf("stored %q %q", got.MarshalModel, got.MarshalEffort)
 	}
-	// The Marshal becomes Codex: Claude's opus is not its model.
+	// The Marshal becomes Codex: Claude's opus is not its model. Since
+	// v0.9.13 a Codex Marshal with no choice of its own starts on a checked
+	// strong model, gpt-6.2-sol when Codex offers it.
+	stubRoleModels(t, w, "codex")
 	w.marshalSession().provider = "codex"
-	for key, want := range map[string]string{settingscatalog.MarshalModelKey: "default: Codex's own default", settingscatalog.MarshalEffortKey: "default: high (MARSHAL's default for the Marshal chat)"} {
+	for key, want := range map[string]string{settingscatalog.MarshalModelKey: "default: gpt-6.2-sol (preferred when offered; otherwise another strong model)", settingscatalog.MarshalEffortKey: "default: high (MARSHAL's default for the Marshal chat)"} {
 		row = webOwnRow(t, w, key)
 		if row.Value != "" || row.Effective != want || row.Next != want || row.Source != "no choice for Codex" {
 			t.Fatalf("web %s row after the switch to Codex = %+v", key, row)
 		}
 	}
-	if args, err := w.marshalChatEffortArgs(ctx, "codex", w.workDir, nil); err != nil || argsNameModel(args) || strings.Contains(strings.Join(args, " "), "opus") {
+	if args, err := w.marshalChatEffortArgs(ctx, "codex", w.workDir, nil); err != nil || !argPair(args, "--model", "gpt-6.2-sol") || strings.Contains(strings.Join(args, " "), "opus") {
 		t.Fatalf("codex launch after the switch = %q, %v", args, err)
 	}
 	// A provider that takes no such choice: the row says so and is not

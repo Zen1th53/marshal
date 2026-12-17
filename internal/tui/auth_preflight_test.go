@@ -128,11 +128,11 @@ func TestAuthPreflightBlocksMarshalChatAndMarksProviderUnavailable(t *testing.T)
 		return nil
 	}))
 
-	workDir := t.TempDir()
-	_ = fixtureTmuxNamespace(t, workDir)
 	ws := NewWorkspace(nil, "test-proj", "auth-chat-session")
-	stubRoleModels(t, ws, "codex")
-	ws.workDir = workDir
+	// The start at launch needs a checked strong model and a chosen work
+	// mode (readyForChatAtLaunch); only the sign-in check fails here.
+	workDir := readyForChatAtLaunch(t, ws, "codex")
+	_ = fixtureTmuxNamespace(t, workDir)
 	cleanupTmuxWorkspace(t, ws)
 
 	// Ensure codex starts IDLE before preflight fails.
