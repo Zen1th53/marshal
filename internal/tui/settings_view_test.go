@@ -164,7 +164,7 @@ func TestWorkerTestCommandInboxMasksValues(t *testing.T) {
 func TestSettingsViewShowsLocksAndActor(t *testing.T) {
 	rows := append(settingscatalog.Rows(marshal.DefaultSettings(), 0), settingscatalog.PolicyRows()...)
 	text := formatSettingsView(rows, []store.SettingChange{{Revision: 1, Key: "control", Old: "free", New: "strict", Actor: "Marshal", At: time.Now()}})
-	for _, want := range []string{"locked:", "Marshal", "next run", " seconds", "zero is unlimited"} {
+	for _, want := range []string{"locked:", "Marshal", "next run", " seconds", "Advanced (the defaults suit most projects):", "About this build:", "Recent changes:"} {
 		if !strings.Contains(text, want) {
 			t.Fatal(want, text)
 		}
@@ -223,6 +223,12 @@ func TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite(t *testing.T) {
 		if d.Key == "failover-order" {
 			value = "claude,codex"
 		}
+		switch d.Key {
+		case settingscatalog.WorkerDirsKey:
+			value = t.TempDir()
+		case settingscatalog.WorkerCommandsKey:
+			value = "node, npx"
+		}
 		if d.Key == "worker-test-command" {
 			value = "/opt/test/vmtest --local"
 		}
@@ -235,6 +241,12 @@ func TestCatalogueEveryKeyResolvesStoreOverrideAndFailedWrite(t *testing.T) {
 			t.Fatal(d.Key, got, value)
 		}
 		invalid := "invalid"
+		switch d.Key {
+		case settingscatalog.WorkerDirsKey:
+			invalid = t.TempDir() + "/missing"
+		case settingscatalog.WorkerCommandsKey:
+			invalid = "node;echo"
+		}
 		if d.Key == "failover-order" {
 			invalid = "unknown"
 		}

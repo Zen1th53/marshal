@@ -19,10 +19,10 @@ func TestTypedMarshalCommandInChat(t *testing.T) {
 	}
 	v := boardVisual{chatKeys: true, chatSlash: true}
 	note := v.chatKeysNote("-")
-	if !strings.Contains(note, "/marshal runs on the Board: press F11") || strings.Contains(note, "keys go to the chat") || len(note) > 78 {
+	if !strings.Contains(note, "Enter runs the /marshal line on the Board") || strings.Contains(note, "keys go to the chat") || len(note) > 78 {
 		t.Errorf("note = %q", note)
 	}
-	if line, _ := v.footerSpans(80); strings.Contains(line, "…") || !strings.Contains(line, "press F11, then type it there") {
+	if line, _ := v.footerSpans(80); strings.Contains(line, "…") || !strings.Contains(line, "Enter runs the /marshal line on the Board") {
 		t.Errorf("footer = %q", line)
 	}
 	if note := (boardVisual{chatKeys: true}).chatKeysNote("-"); note != "keys go to the chat - F11 for the Board" {

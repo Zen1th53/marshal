@@ -292,7 +292,7 @@ func TestMarshalRestartRefusesFailedHiddenDelivery(t *testing.T) {
 	if strings.Contains(string(data), "respawn-window") || strings.Contains(string(data), "respawn-pane") || strings.Contains(string(data), "new-window") {
 		t.Fatal("restart launched after failed hidden delivery")
 	}
-	if restartErr == nil || !strings.Contains(restartErr.Error(), "couldn't start") ||
+	if restartErr == nil || !strings.Contains(restartErr.Error(), "chat could not start") ||
 		!strings.Contains(w.state.LastOutput, "Why the Marshal didn't start:") {
 		t.Fatalf("no operator refusal: %v, activity: %s", restartErr, w.state.LastOutput)
 	}

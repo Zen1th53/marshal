@@ -66,6 +66,9 @@ func TestKeysfixChatWithoutStoredRun(t *testing.T) {
 			out += err.Error()
 		}
 		want := "No Marshal run yet; start one with /marshal chat"
+		if command == "/marshal resume" {
+			want = "There is no work stopped here to continue."
+		}
 		if command == "/marshal close" {
 			want = "Nothing to close" // close answers instead of refusing
 		}

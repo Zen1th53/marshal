@@ -32,8 +32,8 @@ func TestM11MarshalUsageAndEmptyStatus(t *testing.T) {
 	if _, err := ws.ExecuteCommand(ctx, "/marshal chat"); err == nil || !strings.Contains(err.Error(), "requires an interactive terminal") {
 		t.Fatalf("/marshal chat should launch a native session: %v", err)
 	}
-	out, err = ws.ExecuteCommand(ctx, "/marshal status")
-	if err != nil || !strings.Contains(out, "No Marshal run") {
+	out, err = ws.ExecuteCommand(ctx, "/status")
+	if err != nil || !strings.Contains(out, "Run: none yet. Press s and tell the Marshal what to build.") {
 		t.Fatalf("status: %q %v", out, err)
 	}
 }
@@ -54,18 +54,28 @@ func TestMarshalProcess05ApprovalMustMatchActiveRun(t *testing.T) {
 	}
 }
 
-// /marshal returns control to the composer before planning finishes, in a
-// Standard session with no ULTRA gate.
+// Native planning requires a terminal. Governed planning returns before completion.
 func TestM11MarshalReturnsBeforePlanningFinishes(t *testing.T) {
 	_, ws, ctx := acceptanceWorkspace(t)
+	if editionExtreme {
+		fakeProviderCLIs(t, "codex")
+		if _, err := ws.ExecuteCommand(ctx, "/marshal model codex"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ws.ExecuteCommand(ctx, "/marshal add a greeting file"); err == nil || !strings.Contains(err.Error(), "native Codex requires an interactive terminal") {
+			t.Fatalf("native planning: %v", err)
+		}
+		return
+	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nsleep 3\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("0.160.1")+"\nsleep 3\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if _, err := ws.ExecuteCommand(ctx, "/marshal model codex"); err != nil {
 		t.Fatal(err)
 	}
+	checkRoleFixture(t, ws, "codex", "0.160.1")
 	start := time.Now()
 	out, err := ws.ExecuteCommand(ctx, "/marshal add a greeting file")
 	if err != nil {

@@ -169,7 +169,7 @@ func TestManualBoardRunScope(t *testing.T) {
 	}
 	t.Run("TerminalEarlierRunsSummary", func(t *testing.T) {
 		rows := StripANSI(strings.Join(renderHome(boardVisual{}, b, homePrimary{}, 120, 40), "\n"))
-		if b.NowLine.EarlierRuns != summary || summary != "" && strings.Count(rows, summary) != 1 {
+		if b.NowLine.EarlierRuns != summary || summary != "" && strings.Contains(rows, summary) {
 			t.Fatalf("terminal summary=%q, rendered:\n%s", b.NowLine.EarlierRuns, rows)
 		}
 	})

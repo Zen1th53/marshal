@@ -104,7 +104,7 @@ func TestMarshalOwnModelListedAndSetThroughSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"marshal-model opus · project · owner choice for Claude Code", "marshal-effort high · project · owner choice for Claude Code", "next Marshal chat start"} {
+	for _, want := range []string{"marshal model and effort model opus · effort high · project · owner choice for Claude Code", "next chat start"} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("settings list lacks %q:\n%s", want, list)
 		}
@@ -130,33 +130,33 @@ func TestMarshalOwnModelListedAndSetThroughSettings(t *testing.T) {
 	}
 }
 
-// With no choice the Board names the default that applies, and the chat is
-// started without a model or effort argument of Marshal's own.
+// The Board names the preferred default. Only the model is pinned for Claude.
 func TestMarshalOwnModelDefaultIsNamed(t *testing.T) {
 	_, w := marshalOwnWorkspace(t, "claude")
+	stubRoleModels(t, w, "claude")
 	ctx := t.Context()
 	list, err := w.marshalSettings(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"marshal-model default: Claude Code's own default · project · no choice for Claude Code", "marshal-effort default: Claude Code's own default · project · no choice for Claude Code"} {
+	for _, want := range []string{"marshal model and effort model default: opus (preferred when offered; otherwise another strong model) · effort default: Claude Code's own default · project · no choice for Claude Code"} {
 		if !strings.Contains(list, want) {
 			t.Fatalf("settings list lacks %q:\n%s", want, list)
 		}
 	}
 	args, err := w.marshalChatEffortArgs(ctx, "claude", w.workDir, nil)
-	if err != nil || len(args) != 0 {
+	if err != nil || len(args) != 2 || !argPair(args, "--model", "opus") {
 		t.Fatalf("launch with no choice = %v, %v", args, err)
 	}
 	// Codex: the Marshal chat's effort default is MARSHAL's own, and named.
 	w.marshalSession().provider = "codex"
 	own := w.marshalOwn(ctx, "codex")
-	if own.modelText() != "default: Codex's own default" || !strings.HasPrefix(own.effortText(), "default: high") {
+	if own.modelText() != "default: gpt-6.2-sol (preferred when offered; otherwise another strong model)" || !strings.HasPrefix(own.effortText(), "default: high") {
 		t.Fatalf("codex defaults = %q · %q", own.modelText(), own.effortText())
 	}
 	// A provider that takes no such choice says so.
 	w.marshalSession().provider = "opencode"
-	if list, err = w.marshalSettings(ctx, nil); err != nil || !strings.Contains(list, "marshal-model not applicable (") || !strings.Contains(list, "marshal-effort not applicable (") {
+	if list, err = w.marshalSettings(ctx, nil); err != nil || !strings.Contains(list, "marshal model and effort model not applicable (") || !strings.Contains(list, "· effort not applicable (") {
 		t.Fatalf("opencode list: %v\n%s", err, list)
 	}
 	if _, err = w.marshalSettings(ctx, []string{"marshal-model", "opus"}); err == nil || !strings.Contains(err.Error(), "not applicable") {

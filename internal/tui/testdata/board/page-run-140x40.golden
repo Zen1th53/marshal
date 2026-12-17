@@ -1,4 +1,4 @@
- MARSHAL · demo                                                                                ● RUNNING · 2 building · 1 reviewing · 14:05 |
+ MARSHAL · demo                                                                      ● RUNNING · 2 building · 1 reviewing · inbox 0 · 14:05 |
  1 Home   [r Run]   i Inbox   c Readiness                                                                                                   |
                                                                                                                                             |
  STAGES ───────────────────────────────────────────────────────────────────────────   ACTIVITY ──────────────────────────────────────────── |
@@ -14,9 +14,9 @@
                                                                                       14:01  start T03 → allow in 3s                        |
  TASKS  6 ─────────────────────────────────────────────────────────────────────────   chat   ● bound · building · 5 answered · 1 restarts   |
    ◐ T02 in review  parser  by claude-1 · review agy-1                                       rebound 13:35 · 2 resent                       |
-   ⣾ T03 building   sub-view links  by claude-1 · review                                                                                    |
+   ⣾ T03 building   sub-view links  by claude-1                                                                                             |
    ○ T04 queued     export  waits: waits for T03 (dependency, on T03)                                                                       |
-   ○ T05 queued     fetch  waits: approval for the network (owner, on ap-1)                                                                 |
+   ○ T05 queued     fetch  waits: approval for the network                                                                                  |
    ○ T06 queued     docs  waits: claude 5h limit (pause, until 14:45 (in 40m))                                                              |
    ✓ T01 merged     scaffold                                                                                                                |
                                                                                                                                             |

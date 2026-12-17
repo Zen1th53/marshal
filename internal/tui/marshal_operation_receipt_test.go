@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
@@ -398,7 +399,22 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 	}
 	for _, tc := range busyCommands {
 		t.Run("busy/"+tc.name, func(t *testing.T) {
-			_, err := h.handleMarshal(t.Context(), tc.args)
+			var err error
+			if tc.name == "cancel" && marshal.ManualSafeguardsOptional {
+				// The Auto alias drops a task. Exercise the busy writer
+				// directly so the paused run stays intact for the cards.
+				_, err = w.marshalCancel(t.Context(), tc.args[1:])
+			} else {
+				_, err = h.handleMarshal(t.Context(), tc.args)
+			}
+			// A paused run must have an approved amendment before it can reserve work.
+			if tc.name == "use-plan" {
+				if !errors.Is(err, plan.ErrPlanNotFound) {
+					t.Fatalf("missing amendment: %v", err)
+				}
+				assertNoMutation(t, rev)
+				return
+			}
 			receipt, ok := marshal.RefusalOf(err)
 			if !ok {
 				t.Fatalf("%s: expected typed refusal, got %v", tc.name, err)
@@ -409,7 +425,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 			if receipt.Blocker == nil || receipt.Blocker.ID != "op-matrix-1" || receipt.Blocker.Title != "Reviewing T-2" {
 				t.Fatalf("%s: blocker = %+v", tc.name, receipt.Blocker)
 			}
-			if want := []string{"/marshal status"}; !slices.Equal(receipt.NextCommands, want) {
+			if want := []string{"/status"}; !slices.Equal(receipt.NextCommands, want) {
 				t.Fatalf("%s: nextCommands = %q, want %q", tc.name, receipt.NextCommands, want)
 			}
 			assertNoMutation(t, rev)
@@ -427,7 +443,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		if !ok || receipt.Code != marshal.RefusalCodePausedByOwner || receipt.Effects != marshal.EffectsNone {
 			t.Fatalf("receipt = %+v (ok=%v)", receipt, ok)
 		}
-		if want := []string{"continue"}; !slices.Equal(receipt.NextCommands, want) {
+		if want := []string{"/continue"}; !slices.Equal(receipt.NextCommands, want) {
 			t.Fatalf("nextCommands = %q, want %q", receipt.NextCommands, want)
 		}
 		assertNoMutation(t, rev)
@@ -452,7 +468,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		if res.Blocker == nil || res.Blocker.ID != "op-matrix-1" || res.Blocker.Title != "Reviewing T-2" {
 			t.Fatalf("web paused Enter blocker = %+v", res.Blocker)
 		}
-		if want := []string{"/marshal status"}; !slices.Equal(res.NextCommands, want) {
+		if want := []string{"/status"}; !slices.Equal(res.NextCommands, want) {
 			t.Fatalf("web paused Enter nextCommands = %q, want %q", res.NextCommands, want)
 		}
 		rawRes, encErr := json.Marshal(res)
@@ -467,8 +483,8 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		if !w.handleV2CardKey(KeyEvent{Type: KeyEnter}) {
 			t.Fatal("paused card did not handle Enter")
 		}
-		if len(ran) != 0 {
-			t.Fatalf("Board Enter ran commands while busy: %q", ran)
+		if len(ran) != 0 || len(m.nextStop) == 0 {
+			t.Fatalf("Board Enter while busy: ran=%q queued=%q", ran, m.nextStop)
 		}
 		if !strings.Contains(w.state.LastOutput, "Reviewing T-2") {
 			t.Fatalf("Board Enter answer %q does not name holder", w.state.LastOutput)
@@ -497,7 +513,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		if !ok || parseReceipt.Code != marshal.RefusalCodeParseInvalid || parseReceipt.Effects != marshal.EffectsNone {
 			t.Fatalf("parse refusal = %+v (ok=%v, err=%v)", parseReceipt, ok, parseErr)
 		}
-		if want := []string{"/marshal help"}; !slices.Equal(parseReceipt.NextCommands, want) {
+		if want := []string{"/help"}; !slices.Equal(parseReceipt.NextCommands, want) {
 			t.Fatalf("parse nextCommands = %q, want %q", parseReceipt.NextCommands, want)
 		}
 
@@ -526,7 +542,7 @@ func TestBusyAndPreApplyRefusalMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatalf("missing rejected file error: %v", err)
 		}
-		if !strings.Contains(string(errFile), `"code":"invalid_proposal"`) || !strings.Contains(string(errFile), `"effects":"none"`) || !strings.Contains(string(errFile), `"/marshal help"`) {
+		if !strings.Contains(string(errFile), `"code":"invalid_proposal"`) || !strings.Contains(string(errFile), `"effects":"none"`) || !strings.Contains(string(errFile), `"/help"`) {
 			t.Fatalf("rejected proposal file error missing typed refusal:\n%s", string(errFile))
 		}
 

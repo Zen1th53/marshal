@@ -35,11 +35,11 @@ func TestOWithNoCardNeverTypesIntoTheSayLine(t *testing.T) {
 func TestFromYouPromisesODecidesOnlyWithACard(t *testing.T) {
 	b := homeRunning()
 	b.NowLine.FromYou, b.NowLine.FromYouOK = "no worker on the queued tasks for 5m: open the Marshal chat", false
-	if got, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); strings.Contains(got, "o decides here") {
+	if got, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); strings.Contains(got, "^K decide opens it here") {
 		t.Fatalf("no card, but the line says o decides: %q", got)
 	}
 	b.Decision = &vm.Decision{Kind: decisionInbox}
-	if got, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); !strings.Contains(got, "o decides here") {
+	if got, _ := homeFromYou(b, homePrimaryOf(b, homeIn{})); !strings.Contains(got, "^K decide opens it here") {
 		t.Fatalf("a card, but the line does not name o: %q", got)
 	}
 }

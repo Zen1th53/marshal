@@ -224,11 +224,14 @@ func TestCommandSweepCrosscutHandlers(t *testing.T) {
 				}
 			}
 		}
-		for _, sub := range []string{"help", "status", "chat", "approve", "use-plan", "close", "stop", "resume"} {
+		for _, sub := range []string{"help", "status", "chat", "approve", "use-plan", "close", "stop"} {
 			_, err := w.cmd.Handle(context.Background(), "/marshal "+sub+" extra")
 			if err == nil {
 				t.Errorf("extra argument accepted for %s", sub)
 			}
+		}
+		if out, err := w.cmd.Handle(context.Background(), "/marshal resume extra"); err != nil || out != "There is no work stopped here to continue." {
+			t.Errorf("resume: %q %v", out, err)
 		}
 		for _, channel := range []string{"auto", "system-prompt", "project-doc", "prompt", "off"} {
 			sweepWorkRun(t, w, "/memory inject "+channel, "set to")
@@ -664,10 +667,14 @@ func TestCommandSweepCrosscutMarshalFailuresKeepPanel(t *testing.T) {
 	m := w.marshalSession()
 	m.runID = "RUN-sweep-panel"
 	m.service = w.runtime.Marshal()
-	for _, line := range []string{"/marshal close", "/marshal amend add a task", "/marshal approve", "/marshal resume"} {
+	for _, line := range []string{"/marshal close", "/marshal approve", "/marshal resume"} {
 		w.state.Marshal = &MarshalPanel{RunID: m.runID, Tasks: []MarshalTaskRow{{ID: "original-task"}}}
 		out, err := w.cmd.Handle(ctx, line)
-		if line == "/marshal close" {
+		if line == "/marshal resume" {
+			if err != nil || out != "There is no work stopped here to continue." {
+				t.Fatalf("resume: %q %v", out, err)
+			}
+		} else if line == "/marshal close" {
 			// Close answers instead of refusing.
 			if err != nil || !strings.Contains(out, "Nothing to close") {
 				t.Fatalf("%s must answer for the unsaved run immediately: %q, %v", line, out, err)
@@ -685,6 +692,14 @@ func TestCommandSweepCrosscutMarshalFailuresKeepPanel(t *testing.T) {
 		if busy {
 			t.Fatalf("%s started work on an unsaved run", line)
 		}
+	}
+	// The typed amend alias creates a goal when no goal exists.
+	out, err := w.cmd.Handle(ctx, "/marshal amend add a task")
+	if err != nil || !strings.HasPrefix(out, "Goal ") || !strings.Contains(out, "add a task") {
+		t.Fatalf("amend without a goal: %q %v", out, err)
+	}
+	if p := w.marshalPanel(); p == nil || len(p.Tasks) != 1 || p.Tasks[0].ID != "original-task" {
+		t.Fatalf("amend erased task snapshot: %+v", p)
 	}
 }
 

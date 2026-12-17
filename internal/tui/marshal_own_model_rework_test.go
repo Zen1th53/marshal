@@ -165,7 +165,7 @@ func TestMarshalChatLaunchOwnModelBeforeModelSelect(t *testing.T) {
 		}
 		// What the Board reports is what was started.
 		list, err := w.marshalSettings(ctx, nil)
-		if err != nil || !strings.Contains(list, "marshal-model opus · project · owner choice for Claude Code") {
+		if err != nil || !strings.Contains(list, "marshal model and effort model opus · effort high · project · owner choice for Claude Code") {
 			t.Fatalf("settings do not report the started model: %v\n%s", err, list)
 		}
 	})
@@ -652,7 +652,7 @@ func TestMarshalOwnModelDiscoveryFailureShowsNoPath(t *testing.T) {
 	w.handleMarshalPickerKey(ctx, KeyEvent{Type: KeyEnter})
 	clean("the picker's answer", w.GetUIState().LastOutput)
 	// The Web Board.
-	r := webSetOwn(t, w, "00112233445566778899aabbccddee06", "marshal-model", "opus", nil)
+	r := webSetOwn(t, w, "00112233445566778899aabbccddee06", settingscatalog.MarshalChoiceKey, "opus high", nil)
 	if r.Status != "refused" || !strings.Contains(r.Text, "Not saved: Claude Code") {
 		t.Fatalf("web save with a CLI that does not start = %+v", r)
 	}

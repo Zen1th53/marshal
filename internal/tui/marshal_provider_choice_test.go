@@ -380,14 +380,14 @@ func TestHomeNeverCallsTheWorkingMarshalUnchecked(t *testing.T) {
 	var b vm.Board
 	b.NowLine.FromYouOK = true
 	text, _ := homeFromYou(b, homePrimaryOf(b, homeIn{mustCheck: "claude", leading: "claude"}))
-	if strings.Contains(text, "is not checked yet") || !strings.Contains(text, "claude runs the Marshal; its workers need one check — y check claude") {
+	if text != "nothing" {
 		t.Fatalf("working Marshal: %q", text)
 	}
 	if p := homePrimaryOf(b, homeIn{verify: "claude", leading: "claude"}); p.kind == "verify" {
 		t.Fatalf("Home offers to check the working Marshal: %+v", p)
 	}
 	text, _ = homeFromYou(b, homePrimaryOf(b, homeIn{mustCheck: "codex", leading: "claude"}))
-	if text != "codex is not checked yet — y check codex (one model call)" {
+	if text != "nothing" {
 		t.Fatalf("another provider: %q", text)
 	}
 }
