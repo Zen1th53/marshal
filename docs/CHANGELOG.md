@@ -14,6 +14,7 @@
 - When a second reviewer fails in Manual, its error is shown with secrets masked and hidden text-direction characters removed.
 - On a terminal without Unicode, Home no longer cuts words off the From-you line where it says Enter.
 - On a paused card you opened, `y` alone no longer runs the card's action: press `y`, then Enter a moment later, as the card says.
+- A Manual merge delivered without a final check names the branch the work is on again, and says so when your checkout is on another branch or on none.
 
 ## 1.0.4
 

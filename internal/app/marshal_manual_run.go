@@ -1475,6 +1475,11 @@ func (s *MarshalService) manualDeliveryReply(ctx context.Context, runID string, 
 func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID string, run marshal.Run, prefix string, taskPassed bool) string {
 	notice := ManualDeliveryNotice(ctx, s.Store, s.ProjectID, runID, run)
 	if notice == ManualDeliveryNoFinalCheck {
+		// The short notice still names the branch the work is on, and says
+		// so when the checkout is somewhere else now.
+		if where := s.manualDeliveredWhere(ctx, run); where != manualDeliveredSomewhere {
+			notice += " " + where + "."
+		}
 		setup := manualFinalCheckSetup
 		if taskPassed {
 			notice += " " + manualTaskCheckPassedAtMerge
