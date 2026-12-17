@@ -247,7 +247,9 @@ func TestHostUsePlanDoesNotBindLocallyOnRefusal(t *testing.T) {
 
 func TestHostCloseRefusalDoesNotDeliverLocally(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "host-close-refusal")
-	service, _ := seedMarshalRunForReceiptTest(t, w, "close-run", marshal.Run{State: marshal.Verifying})
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	service, _ := seedMarshalRunForReceiptTest(t, w, "close-run", marshal.Run{Settings: settings, State: marshal.Verifying})
 	before, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, "close-run")
 	if err != nil {
 		t.Fatal(err)
@@ -285,6 +287,7 @@ func TestHostStandingDeliverySubmitsWithoutLocalFallback(t *testing.T) {
 	m := w.marshalSession()
 	m.service, m.runID = rt.Marshal(), "delivery-run"
 	run := marshal.Run{PlanID: "plan", PlanVersion: 2, State: marshal.Approved, ApprovalScopeDigest: "displayed-scope", Repository: "repository", BaseCommit: "base", TargetRef: "refs/heads/main", Settings: marshal.DefaultSettings()}
+	run.Settings.WorkMode = marshal.WorkModeManual
 	if _, err := m.service.Store.SetMarshalRun(t.Context(), rt.ProjectID(), m.runID, run, 0); err != nil {
 		t.Fatal(err)
 	}

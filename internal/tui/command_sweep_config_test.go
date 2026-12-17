@@ -217,7 +217,7 @@ func TestCommandSweepConfigDoctorNativePTY(t *testing.T) {
 	sweepWorkEnvironment(t)
 	logPath := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("MARSHAL_CONFIG_ARGV", logPath)
-	script := `#!/bin/sh
+	script := roleCLI("codex-cli 0.169.0") + `
 printf '%s\n' "$@" > "$MARSHAL_CONFIG_ARGV"
 printf 'CONFIG-DOCTOR-ARGV\n'
 `
@@ -437,7 +437,7 @@ func TestCommandSweepConfigNativeArgumentsPTY(t *testing.T) {
 	sweepWorkEnvironment(t)
 	logPath := filepath.Join(t.TempDir(), "argv")
 	t.Setenv("MARSHAL_CONFIG_ARGV", logPath)
-	script := `#!/bin/sh
+	script := roleCLI("codex-cli 0.169.0") + `
 printf '%s\n' "$@" > "$MARSHAL_CONFIG_ARGV"
 printf 'CONFIG-NATIVE-RAN\n'
 `

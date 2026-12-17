@@ -76,6 +76,15 @@ func TestMarshalCloseWhileWaitingForAccept(t *testing.T) {
 	ws, ctx := closeTestWorkspace(t)
 	const id = "RUN-wait"
 	closeTestRun(t, ws, ctx, id, marshal.Verifying)
+	svc := ws.runtime.Marshal()
+	record, err := svc.Store.GetMarshalRun(ctx, svc.ProjectID, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Value.Settings.WorkMode = marshal.WorkModeManual
+	if _, err := svc.Store.SetMarshalRun(ctx, svc.ProjectID, id, record.Value, record.Revision); err != nil {
+		t.Fatal(err)
+	}
 	m := ws.marshalSession()
 	if _, _, _, _, err := ws.marshalActive(ctx); err != nil {
 		t.Fatal(err)

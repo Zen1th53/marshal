@@ -76,7 +76,11 @@ func TestAutoRunStartAndPauseReachTheMarshalChat(t *testing.T) {
 		Resolutions: []string{"Move top-words-test to another worker, then /marshal resume."}, NoticeID: "run:RUN-1:pause:1"}
 	publish(runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, pause))
 	paused := nextRunNotice(t, told)
-	for _, want := range []string{"[Marshal] The run paused: governed task top-words-test reached its rework limit.", "Task: top-words-test.", "What moves it on: Move top-words-test to another worker, then /marshal resume.", "Tell the person now why the run paused"} {
+	task := "governed task"
+	if editionExtreme {
+		task = "task"
+	}
+	for _, want := range []string{"[Marshal] The run paused: " + task + " top-words-test reached its rework limit.", "Task: top-words-test.", "What moves it on: Move top-words-test to another worker, then /marshal resume.", "Tell the person now why the run paused"} {
 		if !strings.Contains(paused, want) {
 			t.Fatalf("pause notice lacks %q: %q", want, paused)
 		}
@@ -128,7 +132,7 @@ func TestManualRunStartAndPauseTypeNothing(t *testing.T) {
 // A long reason is cut and kept on one line; the full text is in the inbox.
 func TestRunPausedNoticeIsBoundedAndOneLine(t *testing.T) {
 	got := runPausedNotice(marshal.Pause{Reason: "first line\nsecond line " + strings.Repeat("x", 2000), Resolutions: []string{strings.Repeat("y", 2000)}}, 1)
-	if strings.ContainsAny(got, "\n\r") || len(got) > 2*runNoticeTextLimit+400 {
+	if strings.ContainsAny(got, "\n\r") || !strings.HasSuffix(got, ownerContinueGuidance) || len(strings.TrimSuffix(got, ownerContinueGuidance)) > 2*runNoticeTextLimit+400 {
 		t.Fatalf("pause notice is %d bytes or holds a line break", len(got))
 	}
 	if !strings.HasPrefix(got, "[Marshal] The run paused: first line second line ") || !strings.Contains(got, marshalInboxFile) {

@@ -61,10 +61,7 @@ func TestPTYGoalApprovalAndRejection(t *testing.T) {
 			}
 			terminal.sendLine(line)
 			terminal.mustSee("/" + verb + " didn't work: something changed at the same moment. Try again.")
-			terminal.sendLine("/quit")
-			if err := terminal.cmd.Wait(); err != nil {
-				t.Fatal(err)
-			}
+			quitPTY(t, terminal)
 		})
 	}
 }

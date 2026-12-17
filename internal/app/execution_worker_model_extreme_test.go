@@ -16,8 +16,8 @@ import (
 
 func TestResolveMarshalWorkerUsesApprovedModelInsteadOfProfileDefault(t *testing.T) {
 	r, draft, profile := canonicalNativeBridgeFixture(t)
-	profile.DefaultModel = "other-default"
-	profile.SupportedModels = []string{"other-default", "approved-model"}
+	profile.DefaultModel = "gpt-6.2-sol"
+	profile.SupportedModels = []string{"gpt-6.2-sol", "gpt-6.2-astra"}
 	profile.ExpiresAt = time.Now().Add(time.Hour)
 	if err := r.Store().SaveHarnessProfile(t.Context(), profile); err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func TestResolveMarshalWorkerUsesApprovedModelInsteadOfProfileDefault(t *testing
 		t.Fatal(err)
 	}
 	route := p.Routes["fix"]
-	route.Model = "approved-model"
+	route.Model = "gpt-6.2-astra"
 	p.Routes["fix"] = route
 	p.State = plan.StateApproved
 	if err := r.Store().SavePlan(t.Context(), p, p.Version); err != nil {
@@ -50,7 +50,7 @@ func TestResolveMarshalWorkerUsesApprovedModelInsteadOfProfileDefault(t *testing
 	}
 	req := driver.Request{RunID: "selected-worker", Task: canonical.Tasks[0]}
 	selected, err := r.ResolveMarshalWorkerModel(t.Context(), req)
-	if err != nil || selected != "approved-model" {
+	if err != nil || selected != "gpt-6.2-astra" {
 		t.Fatalf("approved selection lost: %q %v", selected, err)
 	}
 	// Attach the runtime resolver to the production native driver and observe
@@ -75,10 +75,10 @@ func TestResolveMarshalWorkerUsesApprovedModelInsteadOfProfileDefault(t *testing
 	}
 	<-handle.Done()
 	raw, err := os.ReadFile(capture)
-	if err != nil || !strings.Contains(string(raw), "--model\napproved-model\n") {
+	if err != nil || !strings.Contains(string(raw), "--model\ngpt-6.2-astra\n") {
 		t.Fatalf("runtime selection lost before argv: %q %v", raw, err)
 	}
-	req.Model = "other-default"
+	req.Model = "gpt-6.2-sol"
 	if _, err := r.ResolveMarshalWorkerModel(t.Context(), req); err == nil {
 		t.Fatal("request overrode approved model")
 	}

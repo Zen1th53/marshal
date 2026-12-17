@@ -22,7 +22,8 @@ func TestLiveChatQuestionWinsArchitecture(t *testing.T) {
 	defer w.Close()
 	w.gates.contract = &gateContract{ID: "architecture", Revision: 1}
 	b := vm.Board{NowLine: vm.NowLine{ChatAsked: true, FromYou: vm.ChatAskedLine}}
-	w.collectV2Cards(&b)
+	in.v.gates = w.flowInputs().v.gates
+	w.collectV2CardsFrom(&b, in)
 	if b.Decision != nil && b.Decision.Kind == decisionArchitecture {
 		t.Fatal("architecture card hides chat question")
 	}

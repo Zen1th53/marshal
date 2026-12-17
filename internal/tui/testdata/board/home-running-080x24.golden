@@ -1,11 +1,10 @@
- MARSHAL · demo                    ● RUNNING · 3 building · 0 reviewing · 14:05 |
+ MARSHAL · demo          ● RUNNING · 3 building · 0 reviewing · inbox 0 · 14:05 |
  ────────────────────────────────────────────────────────────────────────────── |
                                                                                 |
  Now        3 building · 0 reviewing · 9 queued (4/12 done)                     |
+                                                                                |
  From you   nothing                                                             |
                                                                                 |
- Web        opened in your browser (w opens it again)                           |
- Work       3 building · 0 reviewing                                            |
                                                                                 |
                                                                                 |
                                                                                 |
@@ -20,5 +19,6 @@
                                                                                 |
                                                                                 |
                                                                                 |
- ⏎ chat   w web   s say   r run   i inbox   c readiness   ? keys   q quit       |
+                                                                                |
+                   ⏎ chat   w web   s say   ^X stop   q quit            ^K more |
                                                                                 |

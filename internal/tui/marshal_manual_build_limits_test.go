@@ -37,6 +37,7 @@ func TestBoardDoesNotCountChatBuildWaitingForAdmission(t *testing.T) {
 	service.GateState = func(context.Context, string, string) (constitution.RuntimeState, error) {
 		return constitution.RuntimeState{AuthorizedActor: true, HarnessGovernance: constitution.GovernanceUnverified}, nil
 	}
+	stubRoleModels(t, w, "claude")
 	bin := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
 		t.Fatal(err)
@@ -131,6 +132,7 @@ func TestManualSettingAppliesAtNextBuild(t *testing.T) {
 	} {
 		t.Run(setting.key, func(t *testing.T) {
 			w, rt := receiptTestWorkspace(t, "manual-live-limits")
+			stubRoleModels(t, w, "claude")
 			setWorkModeQuietly(t, w, marshal.WorkModeManual)
 			ctx, err := w.manualOwner(t.Context())
 			if err != nil {

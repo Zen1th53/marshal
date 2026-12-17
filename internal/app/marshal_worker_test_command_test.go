@@ -113,6 +113,7 @@ exit 23
 	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, service, "agy")
 	service.Drivers = map[string]driver.Driver{"agy": driver.Agy(binary)}
 	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-worker-test", IdempotencyKey: "agy-rebuild"}
 	order, err := r.ManualOrder(ctx, service, envelope, "", "agy-rebuild", manualOrderFor("order-1"))

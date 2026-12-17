@@ -42,6 +42,7 @@ if [ "$1" = '--version' ]; then
  printf '%s\n' "$provider" >> "$MARSHAL_DIALECT_PROBES"
  printf '%s\n' "$version"; exit 0
 fi
+` + roleModelProbes + `
 # MARSHAL reads each CLI's grammar from its own help (NO_COLOR, TERM=dumb,
 # CI=1). Those probes are answered with the CLI's real help and are not
 # operations.
@@ -376,11 +377,12 @@ func TestUnknownDialectChatOpeningOmitsQualificationLabel(t *testing.T) {
 	t.Setenv("TMUX", "")
 	for _, provider := range []string{"codex", "claude"} {
 		path := filepath.Join(os.Getenv("PATH"), provider)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then printf '999.0.0\\n'; fi\nexit 0\n"), 0700); err != nil {
+		if err := os.WriteFile(path, []byte(roleCLI("999.0.0")+"exit 0\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 		for _, brief := range [][]string{nil, {"You are the Marshal."}} {
 			_, ws, _ := acceptanceWorkspace(t)
+			checkRoleFixture(t, ws, provider, "999.0.0")
 			ws.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
 			out, err := ws.runNativeAgent(context.Background(), provider, nil, brief...)
 			if err != nil || out == "" || strings.Contains(out, "UNKNOWN — unqualified pass-through") {

@@ -47,7 +47,7 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 // Guidance words name real commands and run nothing.
 func TestMarshalGuidanceRunsNothing(t *testing.T) {
 	h := &CommandHandler{}
-	for _, sub := range []string{"pause", "models", "deliver", "plan-show", "plan-approve"} {
+	for _, sub := range []string{"models", "deliver", "plan-show", "plan-approve"} {
 		out, err := h.handleMarshal(nil, []string{sub})
 		if err != nil || !strings.Contains(out, "Nothing was run") {
 			t.Errorf("/marshal %s: %q, %v", sub, out, err)
@@ -165,6 +165,12 @@ func TestEveryUnlockedSettingApplies(t *testing.T) {
 		}
 		if d.Key == "failover-order" {
 			v = "claude,codex"
+		}
+		switch d.Key {
+		case settingscatalog.WorkerDirsKey:
+			v = t.TempDir()
+		case settingscatalog.WorkerCommandsKey:
+			v = "node, npx"
 		}
 		// An effort setting takes an effort name; the Board checks which
 		// ones the provider offers, so the catalogue lists no fixed values.

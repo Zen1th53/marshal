@@ -175,6 +175,10 @@ func TestFlowActivityMixedZonesOrderAndLocalClock(t *testing.T) {
 // FromYou is never empty: "nothing" with the next ask when nothing waits,
 // otherwise the first thing that waits and how many more.
 func TestFlowFromYouDerivation(t *testing.T) {
+	next := "final review before merge"
+	if editionExtreme {
+		next = "delivery after the final check"
+	}
 	t.Run("no run, no goal", func(t *testing.T) {
 		got, ok := fromYou(flowIn{now: flowNow})
 		if got != "nothing" || !ok {
@@ -184,7 +188,7 @@ func TestFlowFromYouDerivation(t *testing.T) {
 	t.Run("running, close not authorized", func(t *testing.T) {
 		in := flowWith(flowRun(marshal.Dispatching, 3, 1, 1), nil, nil)
 		got, ok := fromYou(in)
-		if got != "nothing · next ask: final review before merge" || !ok {
+		if got != "nothing · next ask: "+next || !ok {
 			t.Fatalf("from you = %q %v", got, ok)
 		}
 	})
@@ -200,11 +204,11 @@ func TestFlowFromYouDerivation(t *testing.T) {
 		in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "network", Object: "api.github.com", TaskID: "T02"})}
 		in.chatBlocked = 1
 		got, ok := fromYou(in)
-		if got != "T02: allow network access to api.github.com · +1 more" || ok {
+		if got != "T02: allow network access to api.github.com" || ok {
 			t.Fatalf("from you = %q %v", got, ok)
 		}
 		ib := flowInbox(in)
-		if ib.Count != 1 || len(ib.Lines) != 1 || ib.Next != "final review before merge" {
+		if ib.Count != 1 || len(ib.Lines) != 1 || ib.Next != next {
 			t.Fatalf("inbox = %+v, want the one decision; the blocked chat is not an inbox item", ib)
 		}
 	})
@@ -230,7 +234,7 @@ func TestFlowFromYouDerivation(t *testing.T) {
 	t.Run("user paused", func(t *testing.T) {
 		in := flowWith(flowRun(marshal.Dispatching, 3, 1, 1), nil, nil)
 		in.v.board.Run.UserPaused = true
-		if got, ok := fromYou(in); got != "You stopped the run. Use Continue when ready." || ok {
+		if got, ok := fromYou(in); got != "run stopped: You stopped the run." || ok {
 			t.Fatalf("from you = %q %v", got, ok)
 		}
 	})

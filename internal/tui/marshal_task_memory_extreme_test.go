@@ -29,7 +29,8 @@ func TestExtremeWorkerBriefUsesOneAuthorizedBoundedBlock(t *testing.T) {
 }
 
 func TestExtremeWorkerActualTUIBriefMemoryBudget(t *testing.T) {
-	_, runtime := realControlWorkspace(t, "SESSION-task-memory", false)
+	w, runtime := realControlWorkspace(t, "SESSION-task-memory", false)
+	stubRoleModels(t, w, "codex")
 	service := runtime.Marshal()
 	now := time.Now().UTC()
 	protocol, err := constitution.MarshalProtocol()
@@ -72,7 +73,7 @@ func TestExtremeWorkerActualTUIBriefMemoryBudget(t *testing.T) {
 	}
 	pt := plan.Task{ID: "guard", Title: "cache_guard", Criteria: goal.SuccessCriteria, Paths: []string{"cache_guard.go"}, Mutating: true, Weight: 1}
 	capacity := goalintake.UnknownCapacity("codex", true)
-	p, err := runtime.Plans().Create(ctx, app.CreatePlanRequest{SessionID: goal.SessionID, ProjectID: project, Mode: plan.ModeStandard, Tasks: []plan.Task{pt}, Candidates: []goalintake.Candidate{{Provider: "codex", Model: "test-model", Capacity: capacity, Governance: constitution.GovernanceVerified}}, HarnessCandidates: []plan.HarnessCandidate{{Profile: model.HarnessProfile{Harness: "codex", InstalledVersion: "1.0.0", SupportedModels: []string{"test-model"}, DefaultModel: "test-model", ProbeEvidenceID: "EV-memory-fixture", ProbedAt: now}, InstalledVersion: "1.0.0", Provider: "codex", Capacity: capacity}}})
+	p, err := runtime.Plans().Create(ctx, app.CreatePlanRequest{SessionID: goal.SessionID, ProjectID: project, Mode: plan.ModeStandard, Tasks: []plan.Task{pt}, Candidates: []goalintake.Candidate{{Provider: "codex", Model: "gpt-6.2-sol", Capacity: capacity, Governance: constitution.GovernanceVerified}}, HarnessCandidates: []plan.HarnessCandidate{{Profile: checkedRoleProfile("codex", "codex-cli 0.159.2"), InstalledVersion: "codex-cli 0.159.2", Provider: "codex", Capacity: capacity}}})
 	if err != nil {
 		t.Fatal(err)
 	}

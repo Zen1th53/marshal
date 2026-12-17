@@ -32,8 +32,8 @@ func claudeFakeWorkspace(t *testing.T, drawn string) (*Workspace, *fakeClaudePan
 	return w, f
 }
 
-// An answer pasted but not yet taken says so; once the chat takes it the
-// footer says it was sent, and the ask card's receipt is admitted.
+// The pending card keeps the saved answer. Once the chat takes it,
+// Activity records it and the ask card's receipt is admitted.
 func TestAskAnswerNotSentStatusIsReplacedWhenTaken(t *testing.T) {
 	const label = "Start from main, land on main"
 	w, f := claudeFakeWorkspace(t, "mac_frame.txt")
@@ -49,14 +49,18 @@ func TestAskAnswerNotSentStatusIsReplacedWhenTaken(t *testing.T) {
 	}
 	id := card.ID
 	w.answerAsk(0)
-	if out := stOutput(w); !strings.Contains(out, "The answer was not sent") {
+	if out := stOutput(w); out != "Marshal asks: Which branch should the work start from and land on?" {
 		t.Fatalf("status %q", out)
+	}
+	if pending := w.currentAsk(); !pending.answerPending() || pending.RequestReceipt.Label != label {
+		t.Fatalf("saved answer: %+v", pending)
 	}
 	f.mu.Lock()
 	f.busy = false
 	f.mu.Unlock()
 	w.submitOwnLeftover(context.Background(), "%7", false)
-	if out := stOutput(w); strings.Contains(out, "not sent") || !strings.HasPrefix(out, "Sent.") {
+	stWait(t, func() bool { return strings.Contains(stOutput(w), "You answered: "+label) }, func() string { return stOutput(w) })
+	if out := stOutput(w); strings.Contains(out, "not sent") {
 		t.Fatalf("status after the chat took the answer: %q", out)
 	}
 	if w.currentAsk() != nil {

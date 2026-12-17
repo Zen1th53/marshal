@@ -79,7 +79,7 @@ func TestLegacyTaskCommandUsesBoundWriter(t *testing.T) {
 	const runID = "idle-retry"
 	service, _ := seedMarshalRunForReceiptTest(t, w, runID, marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{{PlanTaskID: "retry", Worker: "codex", State: marshal.Returned}}})
 	answer, err := w.cmd.handleMarshal(t.Context(), []string{"retry", "retry", "fresh"})
-	if err != nil || !strings.Contains(answer, "applied") {
+	if err != nil || answer != "Task retry starts again; choose Ctrl+K Continue or use the Web Continue button." {
 		t.Fatalf("terminal receipt: %q %v", answer, err)
 	}
 	run, err := service.Snapshot(t.Context(), runID)
@@ -147,17 +147,17 @@ func TestAutomaticProposalCannotChangeWorkerChoiceOrResetRework(t *testing.T) {
 	if req.OwnerConfirmation {
 		t.Fatal("automatic retry requires owner confirmation")
 	}
-	if err := w.applyMarshalProposal(withAutomaticProposalContext(t.Context()), req); err != nil {
-		t.Fatal(err)
+	if err := w.applyMarshalProposal(withAutomaticProposalContext(t.Context()), req); err == nil || !strings.Contains(err.Error(), "This task was escalated and needs your decision before it can restart.") {
+		t.Fatalf("escalated retry: %v", err)
 	}
 	run, err := service.Snapshot(t.Context(), runID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := run.Tasks[0]
-	if got.State != marshal.Returned || got.FreshSessionRetries != 1 || got.ReturnsByAgent["codex"] != 2 ||
+	if got.State != marshal.Escalated || got.FreshSessionRetries != 0 || got.ReturnsByAgent["codex"] != 2 ||
 		got.Worker != task.Worker || got.WorkerChoice == nil || *got.WorkerChoice != *task.WorkerChoice ||
-		len(run.Commands) != 1 || run.Commands[0].State != "applied" {
+		len(run.Commands) != 0 {
 		t.Fatalf("automatic retry changed the worker choice or lost rework: %+v, commands %+v", got, run.Commands)
 	}
 }

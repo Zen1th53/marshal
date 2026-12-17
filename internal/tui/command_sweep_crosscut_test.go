@@ -168,26 +168,18 @@ func TestCommandSweepCrosscutQuitPTY(t *testing.T) {
 	s := startFrozenTUIInProject(t, 40, 120, bin, project, "tui")
 	s.sendLine("/QUIT extra")
 	s.mustSee("Usage: /quit")
-	s.sendLine("/QUIT")
-	s.mustSee("Exiting MARSHAL")
-	done := make(chan error, 1)
-	go func() { done <- s.cmd.Wait() }()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("accepted /QUIT did not exit")
-	}
+	quitPTY(t, s)
 }
 
 func TestCommandSweepCrosscutQuitScanner(t *testing.T) {
 	sweepCrosscutEnvironment(t)
 	w := NewWorkspace(nil, "sweep", "sweep")
 	var out strings.Builder
-	if err := w.runLineScanner(context.Background(), strings.NewReader("/QUIT\n/unknown\n"), &out); err != nil {
+	if err := w.runLineScanner(context.Background(), strings.NewReader("/QUIT\n/quit\n/unknown\n"), &out); err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "Leave this terminal?") || !strings.Contains(out.String(), "Leaving the terminal.") {
+		t.Fatalf("expected the command prompt followed by the scanner exit: %q", out.String())
 	}
 	if strings.Contains(out.String(), "Unknown command") {
 		t.Fatal("scanner continued after accepted quit")
@@ -227,11 +219,14 @@ func TestCommandSweepCrosscutHandlers(t *testing.T) {
 				}
 			}
 		}
-		for _, sub := range []string{"help", "status", "chat", "approve", "use-plan", "close", "stop", "resume"} {
+		for _, sub := range []string{"help", "status", "chat", "approve", "use-plan", "close", "stop"} {
 			_, err := w.cmd.Handle(context.Background(), "/marshal "+sub+" extra")
 			if err == nil {
 				t.Errorf("extra argument accepted for %s", sub)
 			}
+		}
+		if out, err := w.cmd.Handle(context.Background(), "/marshal resume extra"); err != nil || out != "There is no work stopped here to continue." {
+			t.Errorf("resume: %q %v", out, err)
 		}
 		for _, channel := range []string{"auto", "system-prompt", "project-doc", "prompt", "off"} {
 			sweepWorkRun(t, w, "/memory inject "+channel, "set to")
@@ -333,7 +328,7 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	}
 	s.send("\x15")
 
-	s.sendLine("/quit")
+	quitPTY(t, s)
 }
 
 func TestCommandSweepCrosscutCaseInsensitiveCompletion(t *testing.T) {
@@ -584,6 +579,7 @@ func TestCommandSweepCrosscutDecisions(t *testing.T) {
 	if _, err := w.cmd.Handle(ctx, "/marshal amend approve"); err == nil {
 		t.Fatal("approved absent amendment")
 	}
+	stubRoleModels(t, w, "claude", "codex")
 	// The spelling guard applies to a single word; additional words are a goal.
 	if out, err := w.cmd.Handle(ctx, "/marshal setings please"); err != nil || !strings.Contains(out, "drafting") {
 		t.Fatalf("goal/verb ambiguity changed: %q %v", out, err)
@@ -606,13 +602,9 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	// Build before Chdir; the existing approval harness then reuses the binary.
 	_ = buildMarshalBinary(t)
 	sweepCrosscutEnvironment(t)
-	script := "#!/bin/sh\nif [ \"$1\" = --version ]; then printf 'codex-cli sweep-test\\n'; exit 0; fi\nexit 127\n"
-	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "codex"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
 	// The shared PTY helper creates and approves a Process 04 plan, drives
 	// /marshal use-plan to its Process 05 pause, and approves the bound task.
-	s := startApprovedProcess05PTY(t, "gpt-test", "claude")
+	s := startApprovedProcess05PTY(t, "gpt-6.2-sol", "claude", true)
 	s.sendLine("/marshal approve-task unrelated-id")
 	s.mustSee("does not belong to the active Marshal plan")
 	s.sendLine("/marshal close")
@@ -670,10 +662,14 @@ func TestCommandSweepCrosscutMarshalFailuresKeepPanel(t *testing.T) {
 	m := w.marshalSession()
 	m.runID = "RUN-sweep-panel"
 	m.service = w.runtime.Marshal()
-	for _, line := range []string{"/marshal close", "/marshal amend add a task", "/marshal approve", "/marshal resume"} {
+	for _, line := range []string{"/marshal close", "/marshal approve", "/marshal resume"} {
 		w.state.Marshal = &MarshalPanel{RunID: m.runID, Tasks: []MarshalTaskRow{{ID: "original-task"}}}
 		out, err := w.cmd.Handle(ctx, line)
-		if line == "/marshal close" {
+		if line == "/marshal resume" {
+			if err != nil || out != "There is no work stopped here to continue." {
+				t.Fatalf("resume: %q %v", out, err)
+			}
+		} else if line == "/marshal close" {
 			// Close answers instead of refusing.
 			if err != nil || !strings.Contains(out, "Nothing to close") {
 				t.Fatalf("%s must answer for the unsaved run immediately: %q, %v", line, out, err)
@@ -691,6 +687,14 @@ func TestCommandSweepCrosscutMarshalFailuresKeepPanel(t *testing.T) {
 		if busy {
 			t.Fatalf("%s started work on an unsaved run", line)
 		}
+	}
+	// The typed amend alias creates a goal when no goal exists.
+	out, err := w.cmd.Handle(ctx, "/marshal amend add a task")
+	if err != nil || !strings.HasPrefix(out, "Goal ") || !strings.Contains(out, "add a task") {
+		t.Fatalf("amend without a goal: %q %v", out, err)
+	}
+	if p := w.marshalPanel(); p == nil || len(p.Tasks) != 1 || p.Tasks[0].ID != "original-task" {
+		t.Fatalf("amend erased task snapshot: %+v", p)
 	}
 }
 

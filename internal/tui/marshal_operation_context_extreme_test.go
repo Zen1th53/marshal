@@ -14,55 +14,16 @@ import (
 	"github.com/Zen1th53/marshal/internal/auth"
 )
 
-// This is the actual multiword command, owned Runtime, accepted project
-// context and model launcher. The only executable named codex is our local
-// synthetic CLI; its deliberate exit7 avoids inventing a model-authored plan.
+// A second goal must leave the active owner contract intact.
 func TestMarshalGoalKeepsActualOwnerContextForOwnedModelTurn(t *testing.T) {
-	bin := t.TempDir()
-	capture := filepath.Join(bin, "captured-prompt.json")
-	script := "#!/usr/bin/python3 -I\nimport sys\nsys.dont_write_bytecode=True\nimport json,os\nif sys.argv[1:] == ['--version']:\n print('codex-cli 0.160.1'); sys.exit(0)\nif len(sys.argv) < 2 or sys.argv[1] != 'exec': sys.exit(98)\nfd=os.open(" + strconvQuoteForMarshalFixture(capture) + ",os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)\nwith os.fdopen(fd,'w') as f: json.dump({'args':sys.argv[1:],'stdin':sys.stdin.read()},f)\nsys.exit(7)\n"
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
+	w, _, _, _, goal := nativePlanningFixture(t)
+	_, err := (&CommandHandler{ws: w}).handleMarshal(t.Context(), []string{"Preserve", "accepted", "planning", "policy"})
+	if err == nil || err.Error() != "there is already an active goal. Use /goal edit to revise it, or /marshal plan to continue it" {
+		t.Fatalf("conflicting goal: %v", err)
 	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	// The synthetic CLI only answers --version and exec, so the provider
-	// sign-in probe has nothing to ask it; this test is about planning context.
-	t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
-	w, _, _, record, goal := nativePlanningFixture(t)
-	m := w.marshalSession()
-	m.mu.Lock()
-	m.provider = "codex"
-	m.mu.Unlock()
-	command := "Preserve accepted planning policy"
-	if _, err := (&CommandHandler{ws: w}).handleMarshal(t.Context(), strings.Fields(command)); err != nil {
-		t.Fatal(err)
-	}
-	waitMarshalOperationStopped(t, w)
-	raw, err := os.ReadFile(capture)
-	if err != nil {
-		t.Fatalf("owned model process was not reached: %v; panel=%+v", err, w.marshalPanel())
-	}
-	var captured struct {
-		Args  []string `json:"args"`
-		Stdin string   `json:"stdin"`
-	}
-	if err := json.Unmarshal(raw, &captured); err != nil || len(captured.Args) == 0 {
-		t.Fatal("invalid synthetic command capture", err)
-	}
-	// The provider receives the prompt on standard input (the trailing "-"
-	// argument), so the model-facing input is whatever the child read there.
-	prompt := captured.Stdin
-	if last := captured.Args[len(captured.Args)-1]; last != "-" {
-		prompt = last
-	}
-	for _, required := range []string{command, record.Body, goal.DesiredOutcome, "Keep authoritative planning context complete"} {
-		if !strings.Contains(prompt, required) {
-			t.Fatalf("actual provider input omitted accepted planning fact %q", required)
-		}
-	}
-	panel := w.marshalPanel()
-	if panel == nil || !strings.Contains(panel.Note, "exit status 7") {
-		t.Fatalf("synthetic model failure was not surfaced: %+v", panel)
+	current, err := w.store.GetActiveGoalContract(t.Context(), w.sessionID)
+	if err != nil || current.ID != goal.ID || current.Revision != goal.Revision || current.DesiredOutcome != goal.DesiredOutcome {
+		t.Fatalf("active goal changed: %+v %v", current, err)
 	}
 }
 
@@ -90,8 +51,7 @@ func waitMarshalOperationStopped(t *testing.T, w *Workspace) {
 	}
 }
 
-// Missing Goal is a distinct bootstrap boundary. Supplying a local operator
-// context alone must not turn it into a model call or create a synthetic Goal.
+// Without an interactive terminal a new goal must never launch codex exec.
 func TestMarshalGoalMissingCanonicalGoalCannotInvokeModel(t *testing.T) {
 	bin := t.TempDir()
 	capture := filepath.Join(bin, "called")
@@ -101,23 +61,15 @@ func TestMarshalGoalMissingCanonicalGoalCannotInvokeModel(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	w, _ := realControlWorkspace(t, "SESSION-missing-marshal-goal", false)
 	w.marshalSession().provider = "codex"
-	if _, err := (&CommandHandler{ws: w}).handleMarshal(context.Background(), []string{"Preserve", "planning", "policy"}); err != nil {
-		t.Fatal(err)
+	if _, err := (&CommandHandler{ws: w}).handleMarshal(context.Background(), []string{"Preserve", "planning", "policy"}); err == nil || !strings.Contains(err.Error(), "native Codex requires an interactive terminal") {
+		t.Fatalf("native planning: %v", err)
 	}
 	waitMarshalOperationStopped(t, w)
 	if _, err := os.Stat(capture); !os.IsNotExist(err) {
 		t.Fatal("missing canonical Goal reached provider", err)
 	}
-	// With no goal the refusal is an answer saying what to do; no stale
-	// "planning failed" panel stays on Home.
 	if panel := w.marshalPanel(); panel != nil {
-		t.Fatalf("missing Goal left a panel: %+v", panel)
-	}
-	w.mu.RLock()
-	answer := w.answer
-	w.mu.RUnlock()
-	if answer != marshalPlanNeedsGoal {
-		t.Fatalf("missing Goal refusal was not visible: %q", answer)
+		t.Fatalf("native refusal left a panel: %+v", panel)
 	}
 }
 
