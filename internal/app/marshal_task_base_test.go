@@ -245,11 +245,10 @@ func TestReassignedDependentBuildStartsAtMergedTip(t *testing.T) {
 					}
 					tip := marshalGit(t, repo, "rev-parse", "refs/heads/"+integrationBranch("run", run))
 					if standaloneManualRun(run) && tree == "clean old" {
-						// When the owner's branch already contains the integration
-						// history, the build also sees their newer commit.
+						// A reassignment stays at the merged tip even if the owner advances.
 						marshalGit(t, dir, "merge", "--ff-only", tip)
 						marshalGit(t, repo, "merge", "--ff-only", tip)
-						tip = commitInWorktree(t, repo, "owner.txt", "owner advance\n", "owner advance")
+						commitInWorktree(t, repo, "owner.txt", "owner advance\n", "owner advance")
 					}
 					if mode == marshal.WorkModeAuto {
 						batch, err := s.dispatchReady(ctx, "run", run, func(marshal.Task, BriefContext) string { return "write dependent" })

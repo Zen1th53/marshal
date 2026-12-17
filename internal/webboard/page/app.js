@@ -234,6 +234,7 @@
   function webHint(text) {
     return String(text || "")
       .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Marshal chooses the planner once a provider is signed in.")
+      .replace(/`?(\/provider use) <name>`?/gi, "$1 and a provider name")
       .replace(/\bMARSHAL cannot check it from here: type \/provider check (\S+?)[,.]? then retry the task\./gi, "MARSHAL could not check it. Retry the task and it is checked again.");
   }
 
@@ -845,6 +846,9 @@
     var bits = [];
     var lead = clear($("prog-lead"));
     if (p.total) { lead.appendChild(el("b", "", String(p.done))); lead.appendChild(document.createTextNode(" of " + p.total + " " + completionWord(f))); }
+    // The terminal header's counts: hand-ins built and waiting, and those whose check failed.
+    if (f.top.built) bits.push([String(f.top.built), f.top.failed ? " built" : " built · waiting for you"]);
+    if (f.top.failed) bits.push([String(f.top.failed), (f.top.failed > 1 ? " failed their check" : " failed its check") + " · your call"]);
     if (p.waiting) bits.push([String(p.waiting), " waiting"]);
     if (ph === "run" || ph === "paused" || f.top.workers || f.top.reviewing) {
       bits.push([String(f.top.workers || 0), " building"], [String(f.top.reviewing || 0), " reviewing"]);
@@ -2080,7 +2084,7 @@
       }; into.appendChild(area);
     });
   }
-  var awHasAccepted = false;
+  var awHasAccepted = false, awAcceptedMap = false;
   function awLoad() {
     var selector = $("aw-revision"), selected = selector.value, request = ++awRequest;
     awSnapshot = null;
@@ -2093,7 +2097,8 @@
       if (r.code === 401) { $("aw-notice").textContent = "This Board session expired. Open a new Board link."; return; }
       if (r.code === 204 && !selected) {
         $("aw-toolbar").hidden = true;
-        $("aw-notice").textContent = awHasAccepted ? "" :
+        $("aw-notice").textContent = awAcceptedMap ? "Use Show the accepted architecture map above to view the accepted revision." :
+          awHasAccepted ? "The accepted revision is named below. Its diagram cannot be shown right now." :
           "No project-wide architecture contract has been accepted yet.";
         return;
       }
@@ -2420,6 +2425,7 @@
     var review = f.architecture;
     var accepted = teamCapabilities(f).find(function (c) { return c.op === "team/architecture.open"; });
     awHasAccepted = !!(accepted || review && review.accepted);
+    awAcceptedMap = !!accepted;
     var draft = ((f.settingsActions || {}).capabilities || []).find(function (c) { return c.op === "manual/architecture"; });
     var revision = accepted ? [accepted.revision, accepted.attemptId] : null;
     // Proposals do not invalidate a read of the accepted workspace.
@@ -2873,6 +2879,11 @@
   }
   // teamCard draws one provider: name, role, health, the model, small meters,
   // problems in amber, and everything technical behind "Details".
+  // As the terminal says it: a Codex chat on its default model is marked so.
+  function marshalModelWords(model, defaulted) {
+    if (!defaulted) return model;
+    return model ? model + " (default)" : "Codex default (model unknown)";
+  }
   function teamCard(o) {
     var li = el("li", "tcard"), head = el("div", "tc-head");
     head.appendChild(el("b", "", (o.glyph ? o.glyph + " " : "") + o.name));
@@ -2947,7 +2958,7 @@
       var detail = [];
       if (m.inputKnown) detail.push(el("p", "muted", m.inputClear ? "The Marshal's chat box is empty, so the Board can send now" : "The Marshal's chat box holds text you have not sent: the Board waits before it sends"));
       detail.push(el("p", "muted", bound ? "Connected to the Marshal's chat" + (f.chat.restarts ? " · restarted " + plural(f.chat.restarts, "time") : "") : "Not connected to the Marshal's chat"));
-      var card = teamCard({ name: m.provider, role: "Marshal", model: m.model, effort: m.effort, doing: m.doing, accounts: marshalLimits, fallbackRows: rows,
+      var card = teamCard({ name: m.provider, role: "Marshal", model: marshalModelWords(m.model, m.modelDefault), effort: m.effort, doing: m.doing, accounts: marshalLimits, fallbackRows: rows,
         worker: marshalWorker, extra: { out: m.limit5hPct === 0 || m.weeklyPct === 0 }, contextPct: m.contextPct, contextWindow: m.contextWindow, contextUsed: m.contextUsed, tag: m.inUse ? "In use" : "Idle",
         problems: (bound ? [] : ["⚠ Not connected to the Marshal's chat"]).concat(spentGroups(marshalLimits.length ? dispatchAccount(marshalLimits) : null) || []),
         facts: marshalWorker ? teamProviderFacts(marshalWorker, marshalLimits) : null, detailRows: detail });
@@ -3510,7 +3521,8 @@
         if (prule && m === prule.defaultAlias) m = "default";
         var bad = "";
         if (!m || !e) bad = "Choose a model and an effort together; type default for the usual one.";
-        else if (!pname.test(m) || !pname.test(e)) bad = "Each is one name without spaces.";
+        // A model with the catalogue's rule is checked by that rule alone below.
+        else if (!ppattern && !pname.test(m) || !pname.test(e)) bad = "Each is one name without spaces.";
         else if (row.key === "marshal-choice" && (m.toLowerCase() === "none" || e === "none")) bad = "Type default, not none, to return to the usual choice.";
         else if (ppattern && m.toLowerCase() !== "default" && !ppattern.test(m)) bad = prule.message;
         if (bad) {
@@ -3746,16 +3758,15 @@
   // this visit, but never redisplay a seen ID when Settings opens again.
   var seenDrops = new Set();
   var visitDrops = new Set();
-  // Older pages acknowledged only in browser storage. Drain those IDs
-  // through the same local action, including after an interrupted POST.
+  // Keep interrupted acknowledgements in this tab until the server accepts them.
   var unsavedDrops = new Set();
   try {
-    (localStorage.getItem("marshal-crash-drops") || "").split(" ").forEach(function (id) {
+    (sessionStorage.getItem("marshal-crash-drops") || "").split(" ").forEach(function (id) {
       if (id) { seenDrops.add(id); unsavedDrops.add(id); }
     });
   } catch (e) {}
   function saveDropAcknowledgements() {
-    try { localStorage.setItem("marshal-crash-drops", Array.from(unsavedDrops).join(" ")); } catch (e) {}
+    try { sessionStorage.setItem("marshal-crash-drops", Array.from(unsavedDrops).join(" ")); } catch (e) {}
   }
   function acknowledgeDrops(ids) {
     if (!ids.length) return;
@@ -4970,6 +4981,9 @@
     c.setAttribute("datetime", now.toISOString());
     tickLanes();
     tickLimits(now.getTime());
+    // An idle Board sends no frame while nothing changes: draw the last
+    // one again, so what reads the time ("2m ago") moves as it did.
+    if (frame && token && !downAt) render(frame);
   }
 
   function live(state, text) {
@@ -5011,7 +5025,24 @@
       if (line.indexOf("event:") === 0) event = line.slice(6).trim();
       else if (line.indexOf("data:") === 0) data.push(line.slice(5).replace(/^ /, ""));
     });
+    if (frame && token) lastOK = new Date();
     if (event === "board" && data.length) onFrame(data.join("\n"));
+    else if (event === "vitals" && data.length) onVitals(data.join("\n"));
+  }
+
+  // onVitals reads the host gauges the Board sends apart from its frames,
+  // at most every 5 s: they replace the frame's own, and the page draws
+  // them where it draws those. The frame's time (frameAt) stays.
+  function onVitals(data) {
+    if (!token || !frame) return;
+    var v;
+    try { v = JSON.parse(data); } catch (e) { return; }
+    if (!v || typeof v !== "object") return;
+    var s = {}, old = frame.system || {};
+    Object.keys(old).forEach(function (k) { s[k] = old[k]; });
+    ["cpuPct", "memPct", "diskPct", "tempC"].forEach(function (k) { if (typeof v[k] === "number") s[k] = v[k]; });
+    frame.system = s;
+    render(frame);
   }
 
   // connect reads /api/events with fetch, since EventSource cannot send the

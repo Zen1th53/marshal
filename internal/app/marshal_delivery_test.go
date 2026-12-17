@@ -26,7 +26,7 @@ func verifiedDeliveryFixture(t *testing.T) (*MarshalService, string) {
 	if _, err := s.Approve(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Execute(ctx, "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Verifying {
 		t.Fatalf("execute: %s %v", run.State, err)
 	}
@@ -49,13 +49,13 @@ func marshalBranches(t *testing.T, repo string) []string {
 // files and all, and the run's merged worktrees and branches are removed.
 func TestCloseFastForwardsCleanCheckoutAndCleansUp(t *testing.T) {
 	s, repo := verifiedDeliveryFixture(t)
-	ctx := t.Context()
+
 	// The person's own branch and linked worktree must survive the cleanup.
 	marshalGit(t, repo, "branch", "mine")
 	own := filepath.Join(t.TempDir(), "own")
 	marshalGit(t, repo, "worktree", "add", own, "mine")
 	integration := marshalGit(t, repo, "rev-parse", "refs/heads/"+statepath.RefName+"/run/integration")
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	if got := marshalGit(t, repo, "rev-parse", "HEAD"); got != integration {
@@ -99,15 +99,15 @@ func TestCloseDirtyCheckoutStopsPlainlyThenDeliversAfterStash(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := marshalGit(t, repo, "rev-parse", "HEAD")
-	err := s.Close(ctx, "run")
+	err := deliverAsOwner(t, s, "run")
 	var stop *DeliveryStopError
 	if !errors.As(err, &stop) {
 		t.Fatalf("close error = %v, want a delivery stop", err)
 	}
-	if stop.Reason != "Your checkout of main has uncommitted changes (README.md, a.txt)." {
+	if stop.Reason != "Untracked files block delivery (a.txt). Your checkout also has uncommitted changes (README.md)." {
 		t.Fatalf("reason = %q", stop.Reason)
 	}
-	if stop.Next != "Stash them (git stash -u) or undo them, then press Enter to finish delivering." || strings.Contains(err.Error(), "detach") {
+	if stop.Next != "Commit, stash or undo the tracked changes. "+RetryUntrackedDelivery || strings.Contains(err.Error(), "detach") {
 		t.Fatalf("next = %q (%v)", stop.Next, err)
 	}
 	if got := marshalGit(t, repo, "rev-parse", "HEAD"); got != before {
@@ -129,7 +129,7 @@ func TestCloseDirtyCheckoutStopsPlainlyThenDeliversAfterStash(t *testing.T) {
 		t.Fatal("a stopped close recorded a checkpoint")
 	}
 	marshalGit(t, repo, "stash", "-u")
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatalf("close after stash: %v", err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(repo, "a.txt")); string(got) != "done\n" {
@@ -153,7 +153,7 @@ func TestCloseIgnoresUntrackedCachesInCheckout(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(repo, "__pycache__", "x.pyc"), []byte("cache"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Close(t.Context(), "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(repo, "__pycache__", "x.pyc")); err != nil {
@@ -173,7 +173,7 @@ func TestCloseEffectStopNamesReasonInEscalation(t *testing.T) {
 		}
 		return effect()
 	}
-	err := s.Close(ctx, "run")
+	err := deliverAsOwner(t, s, "run")
 	var stop *DeliveryStopError
 	if !errors.As(err, &stop) || stop.Reason != "Your checkout of main has uncommitted changes (README.md)." {
 		t.Fatalf("close error = %v", err)
@@ -223,7 +223,7 @@ func TestExecuteAutoCloseStopsOnDirtyCheckoutBeforeVerifying(t *testing.T) {
 	}
 	_, err := s.Execute(ctx, "run", marshalBrief, nil)
 	var stop *DeliveryStopError
-	if !errors.As(err, &stop) || stop.Reason != "Your checkout of main has uncommitted changes (a.txt)." {
+	if !errors.As(err, &stop) || stop.Reason != "Untracked files block delivery (a.txt)." {
 		t.Fatalf("execute error = %v", err)
 	}
 	if verified != 0 {
@@ -232,7 +232,7 @@ func TestExecuteAutoCloseStopsOnDirtyCheckoutBeforeVerifying(t *testing.T) {
 	if err := os.Remove(filepath.Join(repo, "a.txt")); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Execute(ctx, "run", marshalBrief, nil)
+	run, err := executeAndDeliver(t, s, ctx, "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Closed {
 		t.Fatalf("retry: %s %v", run.State, err)
 	}
@@ -266,7 +266,7 @@ func TestCloseCleanupKeepsUnmergedAndDirty(t *testing.T) {
 	marshalGit(t, repo, "worktree", "remove", unmerged)
 	marshalGit(t, repo, "update-ref", "refs/heads/"+statepath.RefName+"/run/a-attempt-1", side)
 	marshalGit(t, repo, "update-ref", "refs/heads/"+statepath.RefName+"/other/a", marshalGit(t, repo, "rev-parse", "HEAD"))
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	branches := strings.Join(marshalBranches(t, repo), " ")
@@ -293,7 +293,7 @@ func TestRecoverCleansUpClosedRunLeftovers(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := run.Tasks[0].ResultCommit
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	branchesRoot := filepath.Join(repo, statepath.DirName, "branches")
@@ -385,7 +385,7 @@ func TestCloseRemovesReturnedAttemptLaneBranch(t *testing.T) {
 	} {
 		marshalGit(t, repo, "branch", branch, commit)
 	}
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	branches := marshalGit(t, repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/")
@@ -422,7 +422,7 @@ func TestRecoverCleansReturnedAttemptOfClosedRunAndReportsFailure(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Close(ctx, "run"); err != nil {
+	if err := deliverAsOwner(t, s, "run"); err != nil {
 		t.Fatal(err)
 	}
 	returned := sideCommit(t, repo, run.BaseCommit, "returned")

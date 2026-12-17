@@ -37,7 +37,7 @@ func TestPaletteChoosesMarshalModel(t *testing.T) {
 			t.Fatalf("palette still offers a separate provider row: %+v", action)
 		}
 	}
-	if len(picks) != 1 || picks[0].Title != "change the Marshal" || picks[0].Shortcut != "m" {
+	if len(picks) != 1 || picks[0].Title != "change the Marshal" || picks[0].Key == nil || picks[0].Key.Type != KeyRune || picks[0].Key.Rune != 'm' {
 		t.Fatalf("Marshal picker actions = %+v", picks)
 	}
 	for _, r := range "change the marshal" {

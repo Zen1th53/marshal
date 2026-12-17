@@ -24,7 +24,7 @@ func TestProviderHomeEnvCarriesCodexHomeInUse(t *testing.T) {
 		t.Fatalf("chat environment = %q, want %q", got, want)
 	}
 	delete(env, "CODEX_HOME")
-	if got = providerHomeEnv(func(key string) string { return env[key] }); !slices.Equal(got, []string{"CODEX_HOME=", "HOME=/home/owner"}) {
+	if got = providerHomeEnv(func(key string) string { return env[key] }); !slices.Equal(got, []string{"HOME=/home/owner"}) {
 		t.Fatalf("chat environment without a CODEX_HOME = %q", got)
 	}
 }

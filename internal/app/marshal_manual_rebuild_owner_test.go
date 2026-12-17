@@ -75,15 +75,12 @@ func TestManualOwnerRebuildWithTwoWorkersInReturns(t *testing.T) {
 }
 
 func TestManualRefusedRebuildPreservesMergeableHandIn(t *testing.T) {
-	for _, refusal := range []string{"no driver", "provider unavailable", "budget", "Git identity"} {
+	// v0.9.3 removed budgets ("no budget"), so a wall-time ceiling no longer
+	// refuses a rebuild and that case is gone.
+	for _, refusal := range []string{"no driver", "provider unavailable", "Git identity"} {
 		t.Run(refusal, func(t *testing.T) {
 			manualReviewStub(t)
-			budget := marshal.Budget{}
-			if refusal == "budget" {
-				// The plan ceiling remains cumulative across builds.
-				budget.WallTime.Plan = 60
-			}
-			ctx, r, service, result := manualOrderFixture(t, func() bool { return true }, budget)
+			ctx, r, service, result := manualOrderFixture(t, func() bool { return true })
 			if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
 				t.Fatal(err)
 			}
@@ -101,13 +98,6 @@ func TestManualRefusedRebuildPreservesMergeableHandIn(t *testing.T) {
 				providerHealth.Mark(worker, "provider disabled for this test", service.clock().Add(time.Hour))
 				t.Cleanup(func() { providerHealth.Clear(worker) })
 				want = "provider disabled for this test"
-			case "budget":
-				charge := zeroMarshalCharge()
-				charge.WallTime = time.Minute
-				if err := service.recordMarshalCharge(ctx, result.RunID, result.TaskID, "collect", charge); err != nil {
-					t.Fatal(err)
-				}
-				want = "plan wall time ceiling reached"
 			case "Git identity":
 				clearGitIdentity(t, r.ProjectRoot())
 				want = "Git has no user.name and user.email"
@@ -128,7 +118,7 @@ func TestManualRefusedRebuildPreservesMergeableHandIn(t *testing.T) {
 				marshalGit(t, r.ProjectRoot(), "config", "user.name", "Owner")
 				marshalGit(t, r.ProjectRoot(), "config", "user.email", "owner@example.invalid")
 			}
-			if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !strings.Contains(reply, "is merged and delivered") {
+			if reply, err := manualStageAt(t, ctx, r, service, result.RunID, "merge", result.TaskID); err != nil || !manualDelivered(reply) {
 				t.Fatalf("merge of earlier hand-in = %q, %v", reply, err)
 			}
 		})
@@ -155,7 +145,9 @@ func TestManualRebuildExplainsFailureAfterReturn(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := run.Tasks[taskIndex(run, "b")]
-	if saved := marshalGit(t, service.Repository, "rev-parse", returnedTaskRef("two", task)); saved != task.ResultCommit {
+	// The rebuild pins the earlier result under its prior-result ref (the
+	// returned-attempt ref is no longer written; MDEC D3, marshal_manual_rebuild.go pinPriorResult).
+	if saved := marshalGit(t, service.Repository, "rev-parse", priorResultRef("two", task.PlanTaskID, task.ResultCommit)); saved != task.ResultCommit {
 		t.Fatalf("preserved commit = %s, want %s", saved, task.ResultCommit)
 	}
 	service.ProjectContext = nil

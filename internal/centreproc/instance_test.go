@@ -92,10 +92,18 @@ func TestReapRecordedLaunchesOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []string{
-		fmt.Sprintf("reaped PID %d", recorded.Process.Pid), "working directory belongs outside", "process exited or its PID was reused", "recorded launch belongs outside",
+		fmt.Sprintf("reaped PID %d", recorded.Process.Pid), "working directory belongs outside", "recorded launch belongs outside",
 	} {
 		if !strings.Contains(report.String(), want) {
 			t.Errorf("missing %q in %s", want, &report)
+		}
+	}
+	// 0.8.14 "quitting no longer prints a stray recovery line": a record
+	// whose PID now belongs to another process is skipped without a line.
+	stalePID := stale.Process.Pid
+	for _, unwanted := range []string{"process exited or its PID was reused", fmt.Sprintf("launch %d:", stalePID), fmt.Sprintf("PID %d ", stalePID)} {
+		if strings.Contains(report.String(), unwanted) {
+			t.Errorf("stale launch was reported (%q): %s", unwanted, &report)
 		}
 	}
 	for _, cmd := range []*exec.Cmd{unrecorded, moved, stale, wrongLaunch} {

@@ -30,19 +30,6 @@ func webChoice(t *testing.T, f webboard.Frame, id, value string) webboard.Choice
 	return webboard.Choice{}
 }
 
-// webDecideNow sends a typed choice of the card the page sees now.
-func webDecideNow(t *testing.T, w *Workspace, f webboard.Frame, id, value string, edit func(*webboard.Action)) webboard.Result {
-	t.Helper()
-	a := webboard.Action{Kind: "decide", Card: webboard.CardID(f), Choice: id, Value: value, Revision: f.Decision.Revision}
-	if f.Decision.Plan != nil {
-		a.Digest = f.Decision.Plan.Digest
-	}
-	if edit != nil {
-		edit(&a)
-	}
-	return w.webBoardAct(t.Context(), a)
-}
-
 func heldChangeBoard(t *testing.T) (*Workspace, *fakeChatTransport) {
 	t.Helper()
 	w, tr := changeChatWorkspace(t, []taskSpec{{"a", marshal.Queued}})

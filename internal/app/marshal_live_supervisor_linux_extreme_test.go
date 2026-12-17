@@ -107,7 +107,9 @@ func TestRuntimeMarshalUltraRunRefillsFreedSlot(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := live.Execute(context.Background(), "run", marshalBrief, nil)
+		// Since v0.9.1 an Auto run waits for the owner's Deliver card after
+		// the final check; the run is done for this test when the card shows.
+		_, err := executeUntilOwnerCard(context.Background(), live, "run", marshalBrief)
 		done <- err
 	}()
 	deadline := time.After(20 * time.Second)

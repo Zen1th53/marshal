@@ -16,7 +16,7 @@ func marshalSwitchEnvironment(t *testing.T) {
 	t.Helper()
 	bin := t.TempDir()
 	for name, version := range map[string]string{"codex": "codex-cli 0.159.2", "claude": "2.1.286 (Claude Code)", "agy": "1.2.7"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho '"+version+"'\n"), 0755); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(roleCLI(version)+"exit 0\n"), 0755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -39,6 +39,7 @@ func TestMarshalModelSwitchPersistsAndRestarts(t *testing.T) {
 				w = NewWorkspace(nil, "project", "test-session")
 				w.workDir = t.TempDir()
 			}
+			stubRoleModels(t, w, "codex", "claude", "agy")
 			cleanupTmuxWorkspace(t, w)
 			root := w.providerRoot()
 			if err := saveChatView(root, "tmux"); err != nil {
@@ -137,6 +138,9 @@ func TestMarshalModelSwitchPersistsAndRestarts(t *testing.T) {
 			// Reattachment adopts the new provider without launching or relabelling it.
 			reattached := NewWorkspace(nil, "project", "test-session")
 			reattached.workDir = root
+			// Since v0.9.13 a Marshal chat is adopted only on a checked
+			// strong model, read from the project's runtime (as fresh below).
+			reattached.runtime = w.runtime
 			cleanupTmuxWorkspace(t, reattached)
 			fixtureTmuxNamespace(t, root)
 			readyLaunch(reattached)
@@ -147,6 +151,7 @@ func TestMarshalModelSwitchPersistsAndRestarts(t *testing.T) {
 			// A new workspace with no surviving chat uses the persisted choice.
 			fresh := NewWorkspace(nil, "project", "test-session")
 			fresh.workDir = root
+			fresh.runtime = w.runtime
 			fresh.tmuxSession = fixtureTmuxNamespace(t, fresh.providerRoot())
 			fresh.tmuxActiveWins = make(map[string]*activeTmuxAgent)
 			cleanupTmuxWorkspace(t, fresh)
@@ -169,6 +174,7 @@ func TestStartMarshalChatResumeHasNoCue(t *testing.T) {
 			marshalSwitchEnvironment(t)
 			w := NewWorkspace(nil, "project", "test-session")
 			w.workDir = t.TempDir()
+			stubRoleModels(t, w, "codex", "claude", "agy")
 			cleanupTmuxWorkspace(t, w)
 			root := w.providerRoot()
 			w.tmuxSession = fixtureTmuxNamespace(t, root)
@@ -278,6 +284,8 @@ func TestMarshalChatStartupUsesPersistedProvider(t *testing.T) {
 	setupFakeTmux(t)
 	marshalSwitchEnvironment(t)
 	_, w, _ := acceptanceWorkspace(t)
+	// Since v0.9.13 the chat starts only on a checked strong model.
+	stubRoleModels(t, w, "codex", "claude")
 	cleanupTmuxWorkspace(t, w)
 	root := w.providerRoot()
 	if err := saveChatView(root, "tmux"); err != nil {

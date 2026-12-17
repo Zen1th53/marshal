@@ -11,7 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
-func TestReleaseRestartRequiresExplicitPlannerReplacement(t *testing.T) {
+func TestReleaseRestartAutomaticallyReplacesUnavailablePlanner(t *testing.T) {
 	for _, previousInstalled := range []bool{true, false} {
 		name := "out of limit"
 		if !previousInstalled {
@@ -40,23 +40,11 @@ func TestReleaseRestartRequiresExplicitPlannerReplacement(t *testing.T) {
 			if err := saveDefaultProvider(w.providerRoot(), "codex"); err != nil {
 				t.Fatal(err)
 			}
-			if !w.decideMarshalPicker(t.Context()) {
-				t.Fatal("restart did not ask about unavailable saved planner")
+			if w.decideMarshalPicker(t.Context()) || w.pickerOpen() {
+				t.Fatal("restart asked for a planner despite a usable replacement")
 			}
-			if reason := w.pickerPaint().reason; !strings.Contains(reason, "codex") {
-				t.Errorf("picker did not explain why Codex was unavailable: %q", reason)
-			}
-			w.handlePickerKey(KeyEvent{Type: KeyEnter})
-			if got := loadDefaultProvider(w.providerRoot()); got != "codex" || !w.pickerOpen() {
-				t.Fatalf("Enter silently replaced the saved planner with %s", got)
-			}
-			digit := '1'
-			if previousInstalled {
-				digit = '2'
-			}
-			w.handlePickerKey(KeyEvent{Type: KeyRune, Rune: digit})
 			if got := loadDefaultProvider(w.providerRoot()); got != "claude" {
-				t.Fatalf("explicit choice was not saved: %s", got)
+				t.Fatalf("automatic replacement was not saved: %s", got)
 			}
 		})
 	}

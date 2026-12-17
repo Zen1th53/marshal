@@ -1,4 +1,4 @@
- MARSHAL · demo                                        ● RUNNING · 2 building · 1 reviewing · 14:05 |
+ MARSHAL · demo                              ● RUNNING · 2 building · 1 reviewing · inbox 0 · 14:05 |
  1 Home   r Run   i Inbox   [c Readiness]                                                           |
                                                                                                     |
  READINESS ──────────────────────────────────────────────────────────────────────────────────────── |
@@ -16,7 +16,7 @@
  limits claude opus · usable · 5h 61% left resets 16:05 · weekly 83% left                           |
                                                                                                     |
  HOST ───────────────────────────────────────────────────────────────────────────────────────────── |
- cpu 37% · memory 58% · disk 91% · 71°C (2)                                                         |
+ cpu 37% · memory 58% · disk 91% · 71°C (Ctrl+K, Host)                                              |
                                                                                                     |
                                                                                                     |
                                                                                                     |

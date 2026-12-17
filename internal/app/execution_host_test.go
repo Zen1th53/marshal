@@ -122,9 +122,20 @@ func testExecutionHostDetachAndDuplicateAdmission(t *testing.T, operation contro
 		t.Fatal("snapshot aliases host")
 	}
 	close(release)
+	// Since ab72dd55 a store-only service bound to the host publishes its
+	// Auto Deliver card on the host's own queue and waits there (v0.9.1:
+	// delivery is the owner's step). The owner answers it after the detach.
+	delivered := false
+	if run, err := s.Snapshot(t.Context(), "run"); err == nil && OwnerDeliveryRequired(run) {
+		answerHostDeliveryCard(t, h, "run")
+		delivered = true
+	}
 	final := awaitHostExecution(t, h, false)
 	if final.Error != "" {
 		t.Fatal(final.Error)
+	}
+	if delivered && final.Run.State != marshal.Closed {
+		t.Fatalf("expected the owner's delivery to close the run: %+v", final)
 	}
 	saved, err := s.Snapshot(t.Context(), "run")
 	if err != nil {
@@ -404,7 +415,7 @@ func TestExecutionHostUsePlanReportsBindingFailure(t *testing.T) {
 
 func TestExecutionHostCloseRequiresOwnerAndRevisionAndSurvivesDetach(t *testing.T) {
 	h, s := executionHostFixture(t)
-	run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Verifying {
 		t.Fatalf("execute: %s %v", run.State, err)
 	}
@@ -437,10 +448,40 @@ func TestExecutionHostCloseRequiresOwnerAndRevisionAndSurvivesDetach(t *testing.
 	}
 	ctx, cancel := context.WithCancel(local.Context(t.Context()))
 	defer cancel()
+	var cardOwner context.Context
+	if OwnerDeliveryRequired(run) {
+		if _, err := h.Submit(ctx, command); !errors.Is(err, ErrOwnerDeliveryRequired) {
+			t.Fatalf("host bypassed owner card: %v", err)
+		}
+		// Resume execution at verification. Detach before the owner answers.
+		// Bind the owner's runtime so the card is published where the owner
+		// can answer it (a store-only service would use the host's queue).
+		s.runtime, cardOwner = deliveryOwner(t, s)
+		if err := h.BindMarshal("run", s); err != nil {
+			t.Fatal(err)
+		}
+		command.RequestID, command.IdempotencyKey = "deliver-host", "deliver-host"
+		command.Operation = control.MarshalExecute{}
+	}
 	if _, err := h.Submit(ctx, command); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
+	if cardOwner != nil {
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			if card, confirmed := s.runtime.OwnerDeliveryStatus("run"); card.RunID == "run" && !confirmed {
+				if err := s.runtime.ConfirmOwnerDelivery(cardOwner, card, "owner after detach"); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no delivery card after detach")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	state := awaitHostExecution(t, h, false)
 	if state.Error != "" || state.Run.State != marshal.Closed {
 		t.Fatalf("close after detach: %+v", state)
@@ -497,6 +538,18 @@ func TestExecutionHostStandingDeliverySurvivesDetach(t *testing.T) {
 	if _, err := h.Submit(local.Context(t.Context()), stale); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("stale authorization: %v", err)
 	}
+	// v0.9.1: an Auto run has no standing delivery; only the owner's Deliver
+	// card delivers it, so the host refuses the standing authorization.
+	if OwnerDeliveryRequired(run) {
+		before := marshalGit(t, s.Repository, "rev-parse", "refs/heads/main")
+		if _, err := h.Submit(local.Context(t.Context()), command); !errors.Is(err, ErrOwnerDeliveryRequired) {
+			t.Fatalf("standing delivery admitted for an Auto run: %v", err)
+		}
+		if got := marshalGit(t, s.Repository, "rev-parse", "refs/heads/main"); got != before {
+			t.Fatal("a refused standing delivery moved main")
+		}
+		return
+	}
 	started, release := make(chan struct{}), make(chan struct{})
 	s.Drivers["worker"] = driver.Governed{Provider: "test", Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
 		close(started)
@@ -541,5 +594,31 @@ func TestExecutionHostStandingDeliverySurvivesDetach(t *testing.T) {
 	}
 	if _, err := h.Submit(t.Context(), command); !errors.Is(err, authz.ErrDenied) {
 		t.Fatalf("anonymous replay: %v", err)
+	}
+}
+
+// answerHostDeliveryCard answers the Deliver card a host-bound, store-only
+// service published on the host's queue. The fixture runtime has no project
+// row for the audited owner decision (see deliveryOwner), so the owner's
+// confirmation is recorded on the card itself; the authority checks of
+// ConfirmOwnerDelivery are tested with a full runtime elsewhere.
+func answerHostDeliveryCard(t *testing.T, h *ExecutionHost, runID string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		if value, ok := h.runtime.ownerDeliveries.Load(runID); ok {
+			pending := value.(*pendingOwnerDelivery)
+			pending.mu.Lock()
+			if pending.actor == "" {
+				pending.actor = "fixture-owner"
+				close(pending.ready)
+			}
+			pending.mu.Unlock()
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no delivery card on the host")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

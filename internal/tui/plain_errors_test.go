@@ -162,7 +162,7 @@ func TestCommandErrorLogIsRedacted(t *testing.T) {
 func TestMarshalStartErrorIsPlain(t *testing.T) {
 	cause := errors.New("hidden instruction delivery failed: x")
 	err := marshalNotStarted("codex", cause)
-	want := "The Marshal couldn't start with Codex because its instructions could not be handed over. Press m to try again, or check it on the Providers view (press 4)."
+	want := "The Marshal chat could not start: its instructions could not be handed over. This is a Marshal problem, not your setup: run `marshal report` and update Marshal."
 	if err.Error() != want {
 		t.Fatalf("Error() = %q, want %q", err.Error(), want)
 	}
@@ -178,17 +178,17 @@ func TestMarshalStartErrorSaysWhy(t *testing.T) {
 		cause error
 		why   string
 	}{
-		{fmt.Errorf("MCP delivery failed: %w", redactedCause{projectcontext.ErrBudget}), "because the project's planning context is too large to hand over."},
-		{fmt.Errorf("MCP delivery failed: %w", redactedCause{projectcontext.Changed("x.go:1")}), "because the project changed while its planning context was being read."},
-		{fmt.Errorf("MCP delivery failed: %w", redactedCause{errors.New("proposal MCP project binding differs")}), "because its Marshal tools could not be connected."},
-		{errors.New("read-only launch settings failed: denied"), "because its read-only settings could not be applied."},
-		{fmt.Errorf("tmux window not opened: %w", redactedCause{errors.New("no server")}), "because its tmux window could not be opened."},
-		{errors.New("something else entirely"), "because its program failed to launch."},
+		{fmt.Errorf("MCP delivery failed: %w", redactedCause{projectcontext.ErrBudget}), "the project's planning context is too large to hand over."},
+		{fmt.Errorf("MCP delivery failed: %w", redactedCause{projectcontext.Changed("x.go:1")}), "the project changed while its planning context was being read."},
+		{fmt.Errorf("MCP delivery failed: %w", redactedCause{errors.New("proposal MCP project binding differs")}), "its Marshal tools could not be connected."},
+		{errors.New("read-only launch settings failed: denied"), "its read-only settings could not be applied."},
+		{fmt.Errorf("tmux window not opened: %w", redactedCause{errors.New("no server")}), "its tmux window could not be opened."},
+		{errors.New("something else entirely"), "its program failed to launch."},
 	}
 	for _, c := range cases {
 		err := marshalNotStarted("codex", c.cause)
 		line := plainCommandError("/marshal chat", err)
-		if !strings.HasPrefix(line, "The Marshal couldn't start with Codex "+c.why) {
+		if !strings.HasPrefix(line, "The Marshal chat could not start: "+c.why) {
 			t.Fatalf("cause %q: line = %q, want reason %q", c.cause, line, c.why)
 		}
 		if strings.Contains(line, c.cause.Error()) || strings.Contains(line, "REQUIRED_CONTEXT") {
@@ -212,7 +212,8 @@ func TestMarshalStartFailureCauseReachesActivityAndLog(t *testing.T) {
 	ws.mu.Lock()
 	answer := ws.answer
 	ws.mu.Unlock()
-	if !strings.HasPrefix(answer, "The Marshal couldn't start with Codex because the project's planning context is too large") || strings.Contains(answer, "REQUIRED_CONTEXT") {
+	// v0.8.14: the plain line is marshalStartError's "The Marshal chat could not start: …".
+	if !strings.HasPrefix(answer, "The Marshal chat could not start: the project's planning context is too large") || strings.Contains(answer, "REQUIRED_CONTEXT") {
 		t.Fatalf("Board answer = %q", answer)
 	}
 	found := false
@@ -246,7 +247,7 @@ func TestMarshalStartFailureReportedOutsideCommands(t *testing.T) {
 		t.Fatal("launch failure not reported")
 	}
 	data, err := os.ReadFile(statepath.Path(tmp, "logs", "tui-errors.log"))
-	if err != nil || !strings.Contains(string(data), "marshal start: The Marshal couldn't start with Codex because its instructions could not be handed over.") || !strings.Contains(string(data), "(cause: hidden instruction delivery failed") {
+	if err != nil || !strings.Contains(string(data), "marshal start: The Marshal chat could not start: its instructions could not be handed over.") || !strings.Contains(string(data), "(cause: hidden instruction delivery failed") {
 		t.Fatalf("log = %q, %v", data, err)
 	}
 	found := false

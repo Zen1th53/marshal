@@ -116,7 +116,8 @@ func TestImportedTaskUsesBoundApprovalAndMerge(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.ApprovalActor = onlyApproves(purpose)
-	if _, err = s.Execute(t.Context(), "imported", func(marshal.Task, BriefContext) string { return "review imported" }, nil); err != nil {
+	// v0.9.1: an Auto run stops at the owner's Deliver card after verification.
+	if _, err = executeToDelivery(t, s, t.Context(), "imported", func(marshal.Task, BriefContext) string { return "review imported" }, nil); err != nil {
 		t.Fatal(err)
 	}
 	run, err = s.Snapshot(t.Context(), "imported")
@@ -132,7 +133,7 @@ func TestImportedTaskUsesBoundApprovalAndMerge(t *testing.T) {
 		t.Fatal("ref moved without approval")
 	}
 	s.ApprovalActor = func(context.Context, string, string) (string, error) { return "operator", nil }
-	if err = s.Close(t.Context(), "imported"); err != nil {
+	if err = deliverAsOwner(t, s, "imported"); err != nil {
 		t.Fatal(err)
 	}
 	if got := marshalGit(t, s.Repository, "show", "main:a.txt"); got != "done" {

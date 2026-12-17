@@ -60,7 +60,7 @@ func TestRecoveredFailedReviewRetriesRetainedHandIn(t *testing.T) {
 	if _, err := reopened.Resume(t.Context(), "run"); err != nil {
 		t.Fatal(err)
 	}
-	run, err = reopened.Execute(t.Context(), "run", marshalBrief, nil)
+	run, err = executeToDelivery(t, &reopened, t.Context(), "run", marshalBrief, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

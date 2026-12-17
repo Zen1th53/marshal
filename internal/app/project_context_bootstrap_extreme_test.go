@@ -37,6 +37,8 @@ func TestRequiredMarshalFirstGoalPlanningDoesNotRequireInventedPlan(t *testing.T
 		t.Fatal(err)
 	}
 	m.Binary = binary
+	installFixtureCLI(t, "codex", binary)
+	strongFixtureProviders(t, r, r.Marshal(), "codex")
 	var out struct {
 		OK bool `json:"ok"`
 	}

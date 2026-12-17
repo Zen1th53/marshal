@@ -188,11 +188,13 @@ func (in v2MarshalIn) liveSession() usage.Session {
 	return in.Probe.Session
 }
 
-// marshalModel is the displayed model. A running Codex chat uses its own
-// rollout or native report; the harness and quota can reflect another session.
+// marshalModel is the displayed model. The model the owner configured for the
+// chat (its --model) wins; otherwise a running Codex chat uses its own
+// rollout or native report, as the harness and quota can reflect another
+// session.
 func (in v2MarshalIn) marshalModel(prov string) string {
 	if prov == "codex" && in.Chat.Live {
-		for _, id := range []string{in.liveSession().Model, in.Chat.Model} {
+		for _, id := range []string{chatModelArg(in.Chat.Args), in.liveSession().Model, in.Chat.Model} {
 			if id != "" && !internalReviewModel(id) {
 				return v2ModelName(prov, id)
 			}

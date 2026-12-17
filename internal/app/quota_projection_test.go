@@ -19,7 +19,7 @@ func TestPlanQuotaProjectionPreservesBudgetTotal(t *testing.T) {
 		},
 	}}
 	got, low := PlanQuotaText(quotas, []string{"codex"}, 18, now)
-	want := "Limits: codex 19% weekly (resets Nov 21 09:00), 45% 5h — this plan has 18 tasks. Below 20%: codex weekly."
+	want := "Limits: codex weekly 19% left (resets Nov 21 09:00), 5h 45% left — this plan has 18 tasks. Below 20% left: codex weekly."
 	if got != want || !low {
 		t.Fatalf("projection = %q low=%v, want %q", got, low, want)
 	}

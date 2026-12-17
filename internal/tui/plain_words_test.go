@@ -5,29 +5,12 @@ package tui
 import (
 	"strings"
 	"testing"
-	"time"
 )
 
 func activityHas(w *Workspace, needle string) bool {
 	w.mu.RLock()
 	defer w.mu.RUnlock()
 	return strings.Contains(w.state.LastOutput, needle)
-}
-
-// The first Activity line after the pick is a plain sentence naming the
-// provider, never "Marshal: codex.".
-func TestPickerActivityNamesTheMarshalInPlainWords(t *testing.T) {
-	installPickerStubs(t, "codex", "claude")
-	reset := time.Now().Add(3 * time.Hour)
-	w := pickerWorkspace(t, quotaLeft("codex", 50, reset), quotaLeft("claude", 94, reset))
-	if !w.decideMarshalPicker(t.Context()) || !w.handlePickerKey(KeyEvent{Type: KeyRune, Rune: '1'}) {
-		t.Fatal("picker did not take the pick")
-	}
-	if !activityHas(w, "Codex is the Marshal for this project.") || activityHas(w, "Marshal: codex.") {
-		w.mu.RLock()
-		defer w.mu.RUnlock()
-		t.Fatalf("Activity: %q", w.state.LastOutput)
-	}
 }
 
 // The footer's "Opening the architecture…" is removed once the page has

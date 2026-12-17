@@ -86,7 +86,10 @@ func TestEffortFailsClosedWithoutRuntimeProfileService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("/effort: %v", err)
 	}
-	if out != msgNothingChanged {
+	// Since v0.9.3 /effort is one choice with the worker defaults, so the
+	// fail-closed answer may be followed by the note on which provider
+	// those commands use; nothing is changed either way.
+	if !strings.HasPrefix(out, msgNothingChanged) {
 		t.Fatalf("expected fail-closed response, got %q", out)
 	}
 	for _, pr := range ProbeHarnesses() {
@@ -155,11 +158,7 @@ func TestNoMutableCapabilityIsPrintOnly(t *testing.T) {
 	// Commands that only report and are legitimately read-shaped even though the
 	// registry marks their capability mutable are listed with the reason.
 	readShaped := map[string]string{
-		"/policy":  "policy inspection; mutation lives in canonical policy files",
-		"/sandbox": "reports probed bwrap state",
-		"/context": "strategy is derived by the router, not stored",
-
-		"/mode":     "session-scoped supervision mode",
+		"/policy":   "policy inspection; mutation lives in canonical policy files",
 		"/provider": "credentials are held by the harness, never by MARSHAL",
 	}
 

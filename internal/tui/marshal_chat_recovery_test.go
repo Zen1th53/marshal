@@ -31,7 +31,7 @@ func recoveryChatWorkspace(t *testing.T) *Workspace {
 	t.Helper()
 	setupFakeTmux(t)
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\nexit 0\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -41,6 +41,7 @@ func recoveryChatWorkspace(t *testing.T) *Workspace {
 	t.Setenv("TMUX", filepath.Join(t.TempDir(), "default")+",1,0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	_, w, _ := acceptanceWorkspace(t)
+	checkRoleFixture(t, w, "codex", "codex-cli 0.159.2")
 	cleanupTmuxWorkspace(t, w)
 	w.tmuxSession, w.tmuxMarshalWin, w.tmuxPath = fixtureTmuxNamespace(t, w.providerRoot()), statepath.Name, "tmux"
 	w.tmuxActiveWins = make(map[string]*activeTmuxAgent)

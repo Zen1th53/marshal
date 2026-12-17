@@ -157,3 +157,22 @@ func TestMarshalCurrentProtocolSurvivesBuildUpgrade(t *testing.T) {
 		t.Fatal("compatible run mutated")
 	}
 }
+
+func TestWithdrawnRepairClosesTaskOnce(t *testing.T) {
+	s := openTestStore(t)
+	marshalTestProject(t, s)
+	run := marshal.Run{PlanID: "plan", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: marshal.Reviewing,
+		FinalFixTask: "repair", FinalFixRound: 1, Tasks: []marshal.Task{{PlanTaskID: "repair", State: marshal.Returned, ResultCommit: "kept"}}}
+	if err := s.SaveMarshalState(t.Context(), "p", "run", run, 0, nil, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	run.PlanVersion++
+	run.FinalFixRound, run.FinalFixTask, run.Tasks = 0, "", nil
+	if err := s.SaveMarshalState(t.Context(), "p", "run", run, 1, nil, nil, 0); err != nil {
+		t.Fatal(err)
+	}
+	task, err := s.GetMarshalTask(t.Context(), "run", "repair")
+	if err != nil || task.Revision != 2 || task.Value.State != marshal.Cancelled || task.Value.ResultCommit != "kept" {
+		t.Fatalf("withdrawn repair: %+v, %v", task, err)
+	}
+}

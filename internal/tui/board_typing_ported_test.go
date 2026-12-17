@@ -151,6 +151,22 @@ func TestBoardSentenceStartingWithSKeepsItsS(t *testing.T) {
 	}
 }
 
+func TestBoardLoneSOpensEmptyLine(t *testing.T) {
+	w := typingWorkspace(t)
+	c := newTypingClock(t)
+	c.advance(c.now.Add(5 * time.Second))
+	w.handleTerminalKey(context.Background(), KeyEvent{Type: KeyRune, Rune: 's', At: c.now})
+	if !w.say.open.Load() || w.composer.Text() != "" {
+		t.Fatalf("s should immediately open an empty line, got %q", w.composer.Text())
+	}
+	c.advance(c.now.Add(keySettle))
+	// Even a burst belongs entirely to the new message after a pause.
+	typeOnBoard(w, c, "salom", 0)
+	if got := w.composer.Text(); got != "salom" {
+		t.Fatalf("line after a deliberate s holds %q, want salom", got)
+	}
+}
+
 // A single deliberate key still acts once its moment passes: q asks while
 // a run is open, even one that only waits for the owner, and says so.
 func TestBoardSingleLetterActsAfterItsMoment(t *testing.T) {

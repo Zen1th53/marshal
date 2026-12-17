@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"sync/atomic"
@@ -64,6 +65,9 @@ func TestWorkspaceRecreationKeepsHostExecution(t *testing.T) {
 		GateState: func(context.Context, string, string) (constitution.RuntimeState, error) {
 			return constitution.RuntimeState{SandboxAvailable: true, NetworkEnforced: true, AuthorizedActor: true, EvidencePresent: true, EvidenceFresh: true, HarnessGovernance: constitution.GovernanceVerified}, nil
 		},
+		// Since v0.9.14 each task check runs once before the plan is
+		// published; a governed task's check needs the governed runner.
+		GovernedCheck: hostFixtureCheck,
 		Drivers: map[string]driver.Driver{"worker": driver.Governed{Provider: "test", Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
 			calls.Add(1)
 			close(started)
@@ -165,4 +169,20 @@ func TestClientAttachmentPreservesHostRecoveryIdentity(t *testing.T) {
 	if err != nil || string(after) != string(before) {
 		t.Fatalf("client detach changed host recovery identity: %q %v", after, err)
 	}
+}
+
+// hostFixtureCheck runs a governed task check in its checkout with the
+// ordinary shell, as the app package's fixture runner does.
+func hostFixtureCheck(ctx context.Context, _, _, _, dir, command string) marshal.CommandRecord {
+	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	code := 0
+	if err != nil {
+		code = -1
+		if exit, ok := err.(*exec.ExitError); ok {
+			code = exit.ExitCode()
+		}
+	}
+	return marshal.CommandRecord{Command: command, ExitCode: code, Output: string(out)}
 }

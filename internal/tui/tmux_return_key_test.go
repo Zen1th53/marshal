@@ -28,17 +28,26 @@ func TestTmuxF11SelectsControlAndForwardsReturnKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bindings := 0
+	// Since v0.9.4 the control pane has its own -board table: its F11 goes
+	// to the Board itself (no window jump that would bypass Home's input
+	// routing); the chat and worker panes select the control window first.
+	table := statepath.Name + "-keys-" + tmux.ProjectHash(w.workDir)
+	bindings, board := 0, 0
 	for _, line := range strings.Split(string(data), "\n") {
-		if !strings.HasPrefix(line, "bind-key -T "+statepath.Name+"-keys-"+tmux.ProjectHash(w.workDir)+" F11 ") {
-			continue
-		}
-		bindings++
-		if !strings.Contains(line, "select-window -t test-session:@0 ; send-keys -t %0 F11") {
-			t.Fatalf("tmux F11 fails to notify the control centre: %s", line)
+		switch {
+		case strings.HasPrefix(line, "bind-key -T "+table+" F11 "):
+			bindings++
+			if !strings.Contains(line, "select-window -t test-session:@0 ; send-keys -t %0 F11") {
+				t.Fatalf("tmux F11 fails to notify the control centre: %s", line)
+			}
+		case strings.HasPrefix(line, "bind-key -T "+table+"-board F11 "):
+			board++
+			if !strings.Contains(line, "send-keys -t %0 F11") || strings.Contains(line, "select-window") {
+				t.Fatalf("the control pane's F11 leaves the Board: %s", line)
+			}
 		}
 	}
-	if bindings != 3 {
-		t.Fatalf("expected return bindings for control, chat and worker; got %d", bindings)
+	if bindings != 2 || board != 1 {
+		t.Fatalf("expected return bindings for chat and worker and the Board's own F11; got %d and %d", bindings, board)
 	}
 }

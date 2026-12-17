@@ -81,8 +81,13 @@ type SettingsState struct {
 	Capabilities []SettingCapability `json:"capabilities"`
 }
 type SettingsConfig struct {
-	Source                 func() SettingsState
-	SourceContext          func(context.Context) SettingsState
+	Source        func() SettingsState
+	SourceContext func(context.Context) SettingsState
+	// Revision, when set, changes whenever what Source reads may have
+	// changed (a store write, a repaint). Passive frames reuse the last
+	// read while it holds (frame_settings.go); action admission always
+	// reads Source.
+	Revision               func() uint64
 	Store                  *store.Store
 	CurrentStore           func() *store.Store
 	journals               map[settingsJournal]bool
@@ -95,6 +100,14 @@ type settingsPointer struct{ atomic.Pointer[SettingsConfig] }
 type settingsJournal struct {
 	store   *store.Store
 	project string
+}
+
+// revision is c.Revision(); tracked is false without one.
+func (c *SettingsConfig) revision() (rev uint64, tracked bool) {
+	if c == nil || c.Revision == nil {
+		return 0, false
+	}
+	return c.Revision(), true
 }
 
 func (c *SettingsConfig) readState(ctx context.Context) SettingsState {

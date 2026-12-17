@@ -217,6 +217,10 @@ func (s *MarshalService) selectDraftBuilder(ctx context.Context, settings marsha
 		if choice != nil {
 			preferred = choice.ModelArg
 		}
+		if task.HasOwnerWorker() {
+			id, err := s.ownerBuilderModel(ctx, settings, provider, firstNonEmpty(explicit, preferred), nil)
+			return id, provider, err
+		}
 		id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, nil)
 		if err == nil {
 			return id, provider, nil

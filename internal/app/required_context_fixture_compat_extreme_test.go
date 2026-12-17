@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/execution"
-	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/verification"
 	"os"
 	"os/exec"
@@ -75,6 +74,10 @@ func requiredProcess05TestRuntime(t *testing.T, fixture *MarshalService) *Runtim
 	if _, err := Bootstrap(t.Context(), repo.Path()); err != nil {
 		t.Fatal(err)
 	}
+	// Opening a project from the CLI always excludes the runtime state
+	// (cli excludeRuntimeState); without it delivery stops on
+	// "Untracked files block delivery (.marshal/...)".
+	keepRuntimeStateOutOfDeliveryCheck(t, repo.Path())
 	clients := map[string]adapter.Adapter{}
 	for _, name := range []string{"codex", "agy"} {
 		clients[name] = &requiredOwnedFixtureAdapter{provider: name}
@@ -102,6 +105,7 @@ func requiredProcess05TestRuntime(t *testing.T, fixture *MarshalService) *Runtim
 			t.Fatal(err)
 		}
 	}
+	strongFixtureProviders(t, r, r.Marshal(), "claude", "codex", "agy")
 	return r
 }
 
@@ -175,6 +179,10 @@ func installRequiredHostVerifierFixture(t *testing.T) {
 	script := "#!" + python + `
 import json,sys,uuid
 if '--version' in sys.argv: print('1.0.0');sys.exit(0)
+if sys.argv[1:3]==['debug','models']: print('{"models":[{"slug":"gpt-6.2-sol","is_default":true}]}');sys.exit()
+if sys.argv[1:3]==['login','status']: print('Logged in using ChatGPT');sys.exit()
+if sys.argv[1:2]==['models']: print('gemini-4-neon-high');sys.exit()
+if sys.argv[1:3]==['-p','--output-format']: sys.exit(1)
 if '--help' in sys.argv:
  print('owned-host-fixture --output-format --json-schema --permission-mode --restricted --sandbox')
  print("  --model <model>  Use an alias (e.g. 'opus' or 'sonnet')")
@@ -203,21 +211,6 @@ print(json.dumps({'session_id':'host-'+str(uuid.uuid4()),'structured_output':ver
 		}
 	}
 	t.Setenv("PATH", bin)
-}
-
-func requiredProcess05TestHarnessName(string) string { return "codex" }
-func requiredProcess05PlanRequest(request CreatePlanRequest) CreatePlanRequest {
-	request.HarnessCandidates[0].Profile.Harness = "codex"
-	request.HarnessCandidates[0].Provider = "codex"
-	request.HarnessCandidates[0].Capacity = goalintake.UnknownCapacity("codex", true)
-	request.Candidates[0].Provider = "codex"
-	request.Candidates[0].Capacity = goalintake.UnknownCapacity("codex", true)
-	for i := range request.Tasks {
-		if request.Tasks[i].Instructions == "" {
-			request.Tasks[i].Instructions = "Complete the approved task within its exact owned files"
-		}
-	}
-	return request
 }
 
 // Replace only the simulated transport installed before Runtime construction.
@@ -260,11 +253,4 @@ func requiredRegisterProcess05TestHarness(t *testing.T, r *Runtime, name string,
 		}
 		return adapter.Result{Adapter: name, AdapterVersion: "owned-host-adapter-fixture", Model: req.Model, SessionID: "mock-session", Status: status, Stdout: []byte("owned host fixture completed"), StartedAt: started, EndedAt: time.Now().UTC()}, nil
 	}
-}
-
-func requiredProcess05TestModelProvider(original string) string {
-	if original == "test-harness" {
-		return "codex"
-	}
-	return "claude"
 }

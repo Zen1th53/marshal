@@ -272,7 +272,7 @@ func TestRequiredIntegrationSourceReobservesAfterRuntimeRestart(t *testing.T) {
 	r.requiredIntegrationSources.mu.Lock()
 	clear(r.requiredIntegrationSources.byRun)
 	r.requiredIntegrationSources.mu.Unlock()
-	if _, _, _, err := r.resolveRequiredCompletionSource(ctx, root); err == nil || !strings.Contains(err.Error(), "/marshal resume") {
+	if _, _, _, err := r.resolveRequiredCompletionSource(ctx, root); err == nil || !strings.Contains(err.Error(), "continue") {
 		t.Fatal("missing actionable fresh-observation recovery", err)
 	}
 	// Re-observe current durable approvals and actual Git state. No historical

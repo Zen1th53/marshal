@@ -33,7 +33,14 @@ func (p *Pause) SafetyDecision() bool {
 	return p != nil && (p.Kind == SafetyDecisionKind || p.Kind == SafetyStoppedKind)
 }
 
+func (p *Pause) ProviderRetryReason() string {
+	return "Automatic retries stopped after a provider failure, retry with /marshal build " + p.TaskID
+}
+
 func (p *Pause) DisplayReason() string {
+	if p.Code == CodeRetriesUsed && p.Reason == p.ProviderRetryReason() {
+		return p.Reason
+	}
 	if p.SafetyDecision() && (p.Code != CodeEscalated || p.Reason == "") {
 		return SafetyPauseReason(p.Code)
 	}

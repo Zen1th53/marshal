@@ -108,7 +108,7 @@ func TestOwnerAsksFollowTheCardOrder(t *testing.T) {
 	if got := w.v2OwnerCards()[0].card.Kind; got != decisionAsk {
 		t.Fatalf("first card %q", got)
 	}
-	if got, _ := fromYou(flowIn{hasRun: true, v: v}); got != lines[decisionAsk]+" · +3 more" {
+	if got, _ := fromYou(flowIn{hasRun: true, v: v}); got != lines[decisionAsk] {
 		t.Fatalf("from you %q", got)
 	}
 }

@@ -395,8 +395,13 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 	if len(args) > 0 {
 		switch strings.ToLower(args[0]) {
 		case "stop":
-			if len(args) > 1 {
-				return w.submitOwnerSequence(ctx, cancelOwnerSequenceStage, strings.Join(args[1:], " "))
+			// "/marshal stop 3" (or "#3") stops chat order 3; "/marshal
+			// stop order-5" names a task and is the Board's Stop.
+			if len(args) > 2 {
+				return "", errors.New(stopUsage)
+			}
+			if len(args) == 2 && chatOrderNumber(args[1]) {
+				return w.submitOwnerSequence(ctx, cancelOwnerSequenceStage, args[1])
 			}
 			return h.controlWork(ctx, false, nil)
 		case "pause":
@@ -2478,6 +2483,11 @@ func noticeActivityLine(entry store.NoticeOutboxEntry, rendered string) string {
 	if app.LaneAdmissionNoticeDetail(entry) != "" {
 		// The durable decision projects the notice and its diagnostic to both
 		// Boards even when there is no Marshal inbox to deliver to.
+		return ""
+	}
+	if entry.Category == app.RunNoticeCategory && entry.Transition == app.RunNoticeLimited {
+		// recordLimitNotice wrote the refusal's one Activity line when it
+		// was recorded; delivering it to the chat adds no second one.
 		return ""
 	}
 	what := "Approval " + entry.Transition

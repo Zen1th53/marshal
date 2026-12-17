@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/google/uuid"
 )
@@ -89,13 +91,12 @@ func setupSerialApprovalFixture(t *testing.T, runName string) (context.Context, 
 		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:grep -q fixed README.md"}}, "review-test", nil
 	}
 	s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalProcess05Run(s)}
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err := fixture.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: runName + "-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	if _, err := s.BindApprovedPlan(ctx, runName); err != nil {
 		t.Fatal(err)
 	}
+	keepRuntimeStateOutOfDeliveryCheck(t, s.Repository)
 	return ctx, runtime, s, worker, &calls
 }
 
@@ -215,7 +216,7 @@ func TestExpiredSerialApprovalCanRequestReplacement(t *testing.T) {
 	if _, err := s.Resume(ctx, "serial-replace"); err != nil {
 		t.Fatalf("resume after valid replacement decision failed: %v", err)
 	}
-	final, err := s.Execute(ctx, "serial-replace", brief, nil)
+	final, err := s.Execute(ctx, "serial-replace", brief, ownerAnswersDeliverCard(t, runtime, "serial-replace", nil))
 	if err != nil {
 		t.Fatalf("execute after valid replacement decision failed: %v", err)
 	}
@@ -276,7 +277,7 @@ func TestApprovalExpiryDoesNotConsumeRework(t *testing.T) {
 	if _, err := s.Resume(ctx, "expiry-no-rework"); err != nil {
 		t.Fatal(err)
 	}
-	done, err := s.Execute(ctx, "expiry-no-rework", brief, nil)
+	done, err := s.Execute(ctx, "expiry-no-rework", brief, ownerAnswersDeliverCard(t, runtime, "expiry-no-rework", nil))
 	if err != nil {
 		t.Fatalf("final execute: %v", err)
 	}
@@ -680,5 +681,60 @@ func TestGovernedOperatorApprovalIsNotPrivateWaitStub(t *testing.T) {
 	}
 	if !foundTerminal {
 		t.Fatalf("expected terminal approved notice in outbox for %s, got: %+v", a.ApprovalID, notices)
+	}
+}
+
+// ownerAnswersDeliverCard wraps next so the fixture owner answers the Auto
+// Deliver card as soon as the run shows it: since v0.9.1 an Auto run in the
+// default edition moves the branch only on that card. Where no card is
+// shown (the governed edition), it only calls next.
+func ownerAnswersDeliverCard(t *testing.T, r *Runtime, id string, next MarshalObserver) MarshalObserver {
+	t.Helper()
+	var mu sync.Mutex
+	var owner context.Context
+	return func(run marshal.Run) {
+		if next != nil {
+			next(run)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		card, confirmed := r.OwnerDeliveryStatus(id)
+		if confirmed || card.RunID != id {
+			return
+		}
+		if owner == nil {
+			control, err := r.OpenLocalControl(context.Background())
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			owner = control.Context(context.Background())
+		}
+		if err := r.ConfirmOwnerDelivery(owner, card, "fixture owner confirms delivery"); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// keepRuntimeStateOutOfDeliveryCheck adds the rules `marshal init` writes to
+// the project's .git/info/exclude (cli excludeRuntimeState): a fixture
+// repository that holds the runtime state would otherwise stop delivery with
+// "Untracked files block delivery (.marshal/...)" since v0.9.0.
+func keepRuntimeStateOutOfDeliveryCheck(t *testing.T, repo string) {
+	t.Helper()
+	path := strings.TrimSpace(marshalGit(t, repo, "rev-parse", "--path-format=absolute", "--git-path", "info/exclude"))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		data = append(data, '\n')
+	}
+	data = append(data, []byte("/"+statepath.DirName+"/\n/CAPABILITIES.yaml\n/PACK-VERSION.yaml\n/RUNTIME-VERSION.yaml\n")...)
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -271,7 +271,9 @@ func TestBoardLinkReplayRevokesBoardAndClosesReview(t *testing.T) {
 		t.Fatal("the authenticated Board did not return the live review")
 	}
 	manualReviewRequest(t, live.URL, false, nil)
-	request(http.MethodPost, "/api/session", secret, 401, nil)
+	// v0.9.0: a spent or revoked one-use link answers 410 Gone with a
+	// plain reason (webboard server "link-already-used").
+	request(http.MethodPost, "/api/session", secret, http.StatusGone, nil)
 	request(http.MethodGet, "/api/board", session.Session, 401, nil)
 	request(http.MethodGet, "/api/architecture/review", session.Session, 401, nil)
 	fresh, err := w.webBoardLink()
@@ -334,9 +336,9 @@ func TestHostedArchitectureFragmentStaysInBrowserHandoff(t *testing.T) {
 		t.Fatal("the hosted handoff reached the terminal clipboard writer")
 		return false, nil
 	}
-	w.handleV2DecisionKey(runeKey('c'), v2Decision{kind: decisionArchitecture, gate: ownerGate{kind: decisionArchitecture}})
-	if !strings.Contains(quitAnswer(w), "Press a") {
-		t.Fatal("the hosted copy key did not direct the owner to the browser shortcut")
+	before := quitAnswer(w)
+	if w.handleV2DecisionKey(runeKey('c'), v2Decision{kind: decisionArchitecture}) || quitAnswer(w) != before {
+		t.Fatal("the retired copy key acted on the hosted review")
 	}
 }
 
