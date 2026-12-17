@@ -316,6 +316,26 @@ func TestWebActInboxAllowIsTwoSteps(t *testing.T) {
 	if left != 1 {
 		t.Fatalf("setting the card aside changed the inbox: %d requests", left)
 	}
+	// The card's own Allow decides the request (the terminal's ⏎/y).
+	w2 := emptyBoardWorkspace(t)
+	defer w2.Close()
+	defer v2Cards.Delete(w2)
+	w2.permissions.mu.Lock()
+	w2.permissions.inbox = []permission.Request{{Kind: "network", Object: "proxy.golang.org", Reason: "go mod download", RunID: "R-1", TaskID: "T03"}}
+	w2.permissions.mu.Unlock()
+	f2 := webCard(t, w2)
+	if f2.Decision == nil {
+		t.Fatalf("no inbox card: %+v", f2)
+	}
+	if res := webDecideNow(t, w2, f2, fromYouChoice, "allow", nil); res.Status != "done" {
+		t.Fatalf("allow: %+v", res)
+	}
+	w2.permissions.mu.Lock()
+	left = len(w2.permissions.inbox)
+	w2.permissions.mu.Unlock()
+	if left != 0 {
+		t.Fatalf("Allow left the request in the inbox: %d requests", left)
+	}
 }
 
 // With no card on screen, "Stop all workers" is Ctrl+X: /stop all, run the

@@ -411,8 +411,14 @@ func TestEscalatedTaskRetryReassignCancel(t *testing.T) {
 	}
 	run, _, err := s.load(ctx, "run")
 	// The owner's retry clears the stop and the run goes on from where the
-	// stop held it (the pause's resume state), not always from dispatching.
-	if err != nil || run.Tasks[0].State != marshal.Returned || run.Pause != nil || run.State == marshal.AwaitingUser {
+	// stop held it: since v0.9.2 a default-edition escalation is a safety
+	// stop that resumes at reviewing (escalateWithDetail); governed resumes
+	// at dispatching.
+	wantState := marshal.Dispatching
+	if isExtremeBuild {
+		wantState = marshal.Reviewing
+	}
+	if err != nil || run.Tasks[0].State != marshal.Returned || run.Pause != nil || run.State != wantState {
 		t.Fatalf("unexpected state after retry: %+v", run)
 	}
 
