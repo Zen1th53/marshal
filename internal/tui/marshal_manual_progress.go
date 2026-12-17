@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/store"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -357,7 +358,8 @@ func manualPlainError(err error) error {
 		}
 		return plainSentence(text+".", err)
 	}
-	text, _, _ := strings.Cut(err.Error(), "\n")
+	safe := redaction.Diagnostic(err.Error())
+	text, _, _ := strings.Cut(safe, "\n")
 	lower := strings.ToLower(text)
 	for _, prefix := range manualStageSentences {
 		if strings.HasPrefix(lower, prefix) {
@@ -366,6 +368,9 @@ func manualPlainError(err error) error {
 			}
 			return plainSentence(strings.ToUpper(text[:1])+text[1:], err)
 		}
+	}
+	if safe != err.Error() {
+		return plainSentence(safe, err)
 	}
 	return err
 }

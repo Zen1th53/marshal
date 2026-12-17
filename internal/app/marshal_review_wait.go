@@ -28,7 +28,7 @@ func (e *reviewStartError) Unwrap() error { return e.cause }
 
 func reviewUnavailable(provider, reason string, reset time.Time, cause error) *reviewStartError {
 	return &reviewStartError{
-		wait:  marshal.ReviewWait{Provider: provider, Reason: reason, ResetAt: reset},
+		wait:  marshal.ReviewWait{Provider: provider, Reason: redactWorkerDiagnostic(reason), ResetAt: reset},
 		cause: cause,
 	}
 }

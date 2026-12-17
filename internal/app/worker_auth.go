@@ -97,7 +97,8 @@ func workerLaunchFailureText(h *driver.Handle, handin marshal.HandIn) string {
 
 // workerFailureText is the worker's failure text as stored and shown: masked.
 func workerFailureText(err error, handin marshal.HandIn, h *driver.Handle) (string, bool) {
-	return workerFailureTextFrom(err, handin, h, false)
+	text, failed := workerFailureTextFrom(err, handin, h, false)
+	return redactWorkerDiagnostic(text), failed
 }
 
 // workerDetectionText is the same text with the worker's output as the CLI

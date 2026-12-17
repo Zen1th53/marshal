@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -218,7 +219,7 @@ func knownStopNoteWith(prefix string, err error) string {
 		return ""
 	}
 	reason, next := known.StopReason()
-	reason, next = strings.TrimSpace(reason), strings.TrimSpace(next)
+	reason, next = strings.TrimSpace(redaction.Diagnostic(reason)), strings.TrimSpace(redaction.Diagnostic(next))
 	if reason == "" || strings.ContainsAny(reason+next, "\r\n") {
 		return ""
 	}

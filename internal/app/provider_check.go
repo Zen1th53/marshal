@@ -39,7 +39,7 @@ type ProviderNotCheckedError struct {
 
 func (e *ProviderNotCheckedError) Error() string {
 	if e.AtLimit != "" {
-		return fmt.Sprintf("%s %s, so it could not be checked and the work did not start. The task waits for the limit to lift: retry it then, and %s is checked first.", e.Provider, e.AtLimit, e.Provider)
+		return fmt.Sprintf("%s %s, so it could not be checked and the work did not start. The task waits for the limit to lift: retry it then, and %s is checked first.", e.Provider, redactWorkerDiagnostic(e.AtLimit), e.Provider)
 	}
 	if e.CheckFailed != nil {
 		cause := plainCheckCause(e.CheckFailed)
@@ -55,7 +55,7 @@ func (e *ProviderNotCheckedError) Error() string {
 // plainCheckCause is a failed check's cause in a few words: its first line
 // without the error class prefixes and the process diagnostics.
 func plainCheckCause(err error) string {
-	cause, _, _ := strings.Cut(strings.TrimSpace(err.Error()), "\n")
+	cause, _, _ := strings.Cut(strings.TrimSpace(redactWorkerDiagnostic(err.Error())), "\n")
 	for {
 		trimmed := strings.TrimPrefix(strings.TrimPrefix(cause, "unavailable: "), "invalid input: ")
 		if trimmed == cause {

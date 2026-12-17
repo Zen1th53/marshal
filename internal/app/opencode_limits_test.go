@@ -154,12 +154,16 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 			fake := s.Model.(marshalFakeModel)
 			fake.draft.Tasks[0].Worker, fake.draft.Tasks[0].Mode = "opencode", marshal.Native
 			s.Model = fake
+			message := tc.message
+			if tc.name == "other" {
+				message += " \u202e " + runNoticeSecret
+			}
 			native := driver.OpenCode("/bin/sh")
 			native.Args = func(req driver.Request) []string {
 				if req.Brief == "continue with partial output" {
 					return []string{"-c", "true"}
 				}
-				return []string{"-c", `printf '%s\n' partial > a.txt; printf '%s\n' "$1"`, "opencode", openCodeErrorRunner(tc.message).stream()}
+				return []string{"-c", `printf '%s\n' partial > a.txt; printf '%s\n' "$1"`, "opencode", openCodeErrorRunner(message).stream()}
 			}
 			s.Drivers = map[string]driver.Driver{"opencode": native}
 			startIntegrityRun(t, s, marshal.Budget{})
@@ -224,6 +228,10 @@ func TestNativeOpenCodeExitZeroProviderFailure(t *testing.T) {
 				recorded := false
 				for _, event := range history {
 					if event.Type == events.EventTypeMarshalTaskReturned && strings.Contains(fmt.Sprint(event.Data["reason"]), tc.message) {
+						reason := fmt.Sprint(event.Data["reason"])
+						if strings.Contains(reason, runNoticeSecret) || strings.Contains(reason, "\u202e") {
+							t.Fatalf("unsafe partial hand-in receipt: %q", reason)
+						}
 						recorded = true
 					}
 				}

@@ -278,7 +278,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 			retErr = errors.Join(retErr, err)
 			return
 		}
-		machine := "provider failover interrupted: " + retErr.Error()
+		machine := "provider failover interrupted: " + redactWorkerDiagnostic(retErr.Error())
 		r.Tasks[idx].EscalationReason = machine
 		r.Tasks[idx].EscalationCode = escalationCode(marshal.CodeFailoverInterrupted, r.Tasks[idx].EscalationReason)
 		r.Operation = nil
@@ -351,7 +351,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 		if err := marshal.SetTaskState(t, marshal.Escalated); err != nil {
 			return marshal.HandIn{}, err
 		}
-		machine := "provider failover: " + err.Error()
+		machine := "provider failover: " + redactWorkerDiagnostic(err.Error())
 		t.EscalationReason = machine
 		baseCode := marshal.CodeProviderFailover
 		if errors.Is(err, errWaitingOnQuota) {

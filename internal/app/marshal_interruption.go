@@ -39,7 +39,7 @@ func (s *MarshalService) retryInterruptedTask(ctx context.Context, runID string,
 	event, err := s.decisionEvent(runID, t.PlanTaskID, events.EventTypeMarshalTaskReturned, map[string]any{
 		"interruption": cause.Code(), "interrupted_attempt": attempt,
 		"retry": true, "fresh_session": true, "counted": false,
-		"summary": cause.Error(),
+		"summary": redactWorkerDiagnostic(cause.Error()),
 	})
 	if err != nil {
 		return false, err

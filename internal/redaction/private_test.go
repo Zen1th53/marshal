@@ -89,3 +89,10 @@ func TestPrivateHomeSkipped(t *testing.T) {
 		}
 	}
 }
+
+func TestDiagnosticStripsControlsBeforeMasking(t *testing.T) {
+	got := redaction.Diagnostic("failed\u202e\x1b\u009b ghp_abc\u2066defghijklmnopqrst\nnext")
+	if !strings.HasPrefix(got, "failed ") || !strings.HasSuffix(got, "\nnext") || strings.Contains(got, "abcdef") || strings.ContainsAny(got, "\u2066\u202e\x1b\u009b") {
+		t.Fatalf("diagnostic = %q", got)
+	}
+}

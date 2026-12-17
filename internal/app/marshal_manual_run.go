@@ -445,7 +445,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				// A reviewer's raw error can carry a secret or format
 				// characters: it leaves the stage redacted, as the attempt
 				// outcome is.
-				retErr = &manualReviewError{text: reviewErrorText(retErr), cause: retErr}
+				retErr = &providerError{text: reviewErrorText(retErr), cause: retErr}
 			}
 			wait, saveErr := s.recordRequestedReviewWait(context.WithoutCancel(ctx), runID, taskID, seen, blocked.wait)
 			attemptOutcome = wait.Description()
@@ -1759,16 +1759,6 @@ const ManualBuildFailureKey = "manual_build_failure"
 
 // ManualRejectedHandInKey marks the evidence receipt that precedes a return.
 const ManualRejectedHandInKey = "manual_rejected_hand_in"
-
-// manualReviewError is a failed Manual review's error in its redacted text;
-// the cause stays reachable for errors.Is and errors.As.
-type manualReviewError struct {
-	text  string
-	cause error
-}
-
-func (e *manualReviewError) Error() string { return e.text }
-func (e *manualReviewError) Unwrap() error { return e.cause }
 
 type ManualBuildFailure struct {
 	TaskID   string

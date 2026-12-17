@@ -554,7 +554,7 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 	seen := make(map[planCheckRun]string)
 	d, err := s.Model.Draft(ctx, goal)
 	if err != nil {
-		return marshal.Run{}, err
+		return marshal.Run{}, maskProviderError(err)
 	}
 	if err := validateDraft(d); err != nil {
 		return marshal.Run{}, err
@@ -565,7 +565,7 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 		}
 		d, err = s.Model.Draft(ctx, goal+"\nCorrect the draft checks using these base-run diagnostics: "+err.Error())
 		if err != nil {
-			return marshal.Run{}, err
+			return marshal.Run{}, maskProviderError(err)
 		}
 	}
 	d.planChecks = seen

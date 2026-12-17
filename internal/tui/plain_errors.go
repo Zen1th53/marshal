@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -69,12 +70,13 @@ func (e *plainSentenceError) Error() string { return e.text }
 func (e *plainSentenceError) Unwrap() error { return e.cause }
 
 func plainSentence(text string, cause error) error {
-	return &plainSentenceError{text: text, cause: cause}
+	return &plainSentenceError{text: redaction.Diagnostic(text), cause: cause}
 }
 
 // plainCommandError is the one-line answer shown when a command fails: what
 // failed and what to do, never the raw error chain (that goes to the log).
-func plainCommandError(line string, err error) string {
+func plainCommandError(line string, err error) (answer string) {
+	defer func() { answer = redaction.Diagnostic(answer) }()
 	c := "That"
 	if fields := strings.Fields(line); len(fields) > 0 {
 		c = fields[0]

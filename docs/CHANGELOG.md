@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Marshal masks secrets and removes hidden control characters from worker and reviewer errors on the Board, on the Web, in Activity and in chat.
 - On Home, pressing `y` on a paused run now asks for confirmation. Press Enter a moment later to continue.
 - The planner also requires a strong model unless you choose a specific one. If none is available, the Board explains why and how to continue.
 - If both reviewers accept but the final checks refuse a task, the Board and Web show why and send the task back for rework.

@@ -729,7 +729,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		var held *driver.LaunchHeldError
 		retainOperation = errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &held) && held.ProcessMayExist)
 		keepRecovery = retainOperation
-		return MarshalDispatch{}, err
+		return MarshalDispatch{}, maskProviderError(err)
 	}
 	keepRecovery = true
 	retainOperation = true
@@ -878,7 +878,8 @@ func (s *MarshalService) CollectHandIn(ctx context.Context, runID string, dispat
 	return s.collectHandIn(ctx, runID, dispatch, false)
 }
 
-func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispatch MarshalDispatch, recordingRetry bool) (marshal.HandIn, error) {
+func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispatch MarshalDispatch, recordingRetry bool) (result marshal.HandIn, retErr error) {
+	defer func() { retErr = maskProviderError(retErr) }()
 	manualWall := manualBuildWallOf(ctx)
 	// A Manual build waits for its worker outside the run's writer, so the
 	// owner's stop or the deadline can come before collection begins. It is
@@ -963,7 +964,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		failureText := workerDetectionText(err, handin, dispatch.Handle)
 		limited, _, _ := classifyProviderLimitAt(err, handin, dispatch.Handle, s.clock())
 		if !isProviderAuthFailure(failureText) && !limited {
-			partialFailure, err = err, nil
+			partialFailure, err = maskProviderError(err), nil
 		}
 	}
 	if err != nil {
@@ -996,6 +997,7 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		}
 	}
 	if errors.Is(err, worker.ErrHoneypot) {
+		err = maskProviderError(err)
 		run, rev, loadErr := s.load(context.WithoutCancel(ctx), runID)
 		if loadErr != nil {
 			return handin, errors.Join(err, loadErr)
@@ -1437,7 +1439,7 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 	for {
 		verdict, err := s.reviewAtCurrentHead(ctx, runID, taskID, charge)
 		if !errors.Is(err, errReviewHeadMoved) {
-			return verdict, err
+			return verdict, maskProviderError(err)
 		}
 	}
 }
@@ -3449,7 +3451,7 @@ func (s *MarshalService) ProposeAmend(ctx context.Context, runID, reason string)
 	for turn := 0; ; turn++ {
 		d, err = s.Model.Amend(ctx, draftRun, prompt)
 		if err != nil {
-			return MarshalDraft{}, false, err
+			return MarshalDraft{}, false, maskProviderError(err)
 		}
 		if err = validateDraft(d); err != nil {
 			return MarshalDraft{}, false, err
@@ -4367,5 +4369,5 @@ func (s *MarshalService) parkPausedTask(ctx context.Context, runID string, dispa
 func executionPausedPause(taskID string, cause error) marshal.Pause {
 	return marshal.Pause{Reason: "You stopped part of the run, so " + taskID + " could not start. Nothing ran.",
 		Resolutions: []string{"Choose Ctrl+K Continue or use the Web Continue button."},
-		Detail:      cause.Error(), ResumeState: marshal.Reviewing, Code: marshal.CodeExecutionPaused, Action: marshal.PauseResume}
+		Detail:      redactWorkerDiagnostic(cause.Error()), ResumeState: marshal.Reviewing, Code: marshal.CodeExecutionPaused, Action: marshal.PauseResume}
 }

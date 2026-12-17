@@ -346,3 +346,19 @@ func TestWorkerReadDirAnswer(t *testing.T) {
 		t.Errorf("dispatch answer: %s", got)
 	}
 }
+
+func TestProviderFailuresOnBoardWebAndChat(t *testing.T) {
+	token := "ghp_" + strings.Repeat("a", 20)
+	err := errors.New("review failed \u202e\x1b" + token)
+	for path, text := range map[string]string{
+		"worker stop": marshalOutcomeNote(marshal.Run{}, fmt.Errorf("stderr: %w", err)),
+		"Board":       plainCommandError("/marshal review a", err),
+		"Manual":      manualPlainError(err).Error(),
+		"Web":         refusedErr(err).Text,
+		"chat":        failedToolReason(err.Error(), nil),
+	} {
+		if !strings.Contains(text, "review failed") || strings.Contains(text, token) || strings.ContainsAny(text, "\u202e\x1b") {
+			t.Errorf("%s: %q", path, text)
+		}
+	}
+}

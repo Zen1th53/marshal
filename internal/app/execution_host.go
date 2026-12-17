@@ -616,10 +616,10 @@ func (h *ExecutionHost) execute(ctx context.Context, id string, s *MarshalServic
 	receipt := h.receipts[e.state.RequestID]
 	receipt.State = control.Completed
 	if err != nil {
-		e.state.Error = err.Error()
+		e.state.Error = redactWorkerDiagnostic(err.Error())
 		var stop *DeliveryStopError
 		if errors.As(err, &stop) {
-			e.state.DeliveryStop = &control.MarshalDeliveryStop{Reason: stop.Reason, Next: stop.Next, RetryClose: e.closeRun}
+			e.state.DeliveryStop = &control.MarshalDeliveryStop{Reason: redactWorkerDiagnostic(stop.Reason), Next: redactWorkerDiagnostic(stop.Next), RetryClose: e.closeRun}
 		}
 		receipt.State = control.Failed
 	}
