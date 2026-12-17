@@ -18,6 +18,7 @@
 - When a Manual build's work is sent back, the reply again gives the full reason (such as naming the file in the order's files), where the worker's commit, branch and worktree are kept, and how to widen the task.
 - Searching `Ctrl+K` for "say" lists "say to the Marshal" first again.
 - A build refused because its provider is not checked yet says which provider and how to check it, also when the refusal comes from the control centre, instead of a generic "didn't work" line.
+- `/marshal resume` and `/marshal pause` followed by extra words show their usage instead of running.
 
 ## 1.0.4
 
