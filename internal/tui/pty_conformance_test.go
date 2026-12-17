@@ -252,7 +252,9 @@ func quitPTY(t *testing.T, terminal *ptySession) {
 	t.Helper()
 	terminal.sendLine("/quit")
 	terminal.mustSee("Leave this terminal?")
-	time.Sleep(keySettle + 300*time.Millisecond)
+	// The Enter that leaves counts only confirmPause after the question
+	// (board_typing.go); an earlier one keeps Marshal open.
+	time.Sleep(confirmPause + 300*time.Millisecond)
 	terminal.send("\r")
 	if err := terminal.waitForExit(t); err != nil {
 		t.Fatal(err)

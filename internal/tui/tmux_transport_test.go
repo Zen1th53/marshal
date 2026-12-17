@@ -84,23 +84,27 @@ func realTaskRequest(t *testing.T, w *Workspace, id string) driver.Request {
 // must observe the fixture's output before asking StopAll to cancel it.
 func waitForTmuxOutput(t *testing.T, pane, want string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), ptyWait(3*time.Second))
-	defer cancel()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
+	deadline := time.Now().Add(ptyWait(3 * time.Second))
+	var out string
 	for {
-		out, err := tmux.CapturePane(ctx, pane)
-		if err != nil {
-			t.Fatalf("capture %s waiting for %q: %v", pane, want, err)
+		// Each capture has its own bound: a capture cut off by the wait's
+		// deadline failed with "signal: killed" and hid the pane's text.
+		ctx, cancel := context.WithTimeout(context.Background(), ptyWait(2*time.Second))
+		captured, err := tmux.CapturePane(ctx, pane)
+		cancel()
+		if err == nil {
+			out = captured
+			if strings.Contains(out, want) {
+				return
+			}
 		}
-		if strings.Contains(out, want) {
-			return
-		}
-		select {
-		case <-ctx.Done():
+		if time.Now().After(deadline) {
+			if err != nil {
+				t.Fatalf("pane %s missing %q (last capture: %v); last text: %q", pane, want, err, out)
+			}
 			t.Fatalf("pane %s missing %q: %q", pane, want, out)
-		case <-ticker.C:
 		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
