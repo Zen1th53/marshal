@@ -307,7 +307,7 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 		t.Fatalf("host did not save the owner choice: %q", saved)
 	}
 	submit("marshal/plan", 0, control.MarshalApprove{})
-	await(marshal.Drafting)
+	draft := await(marshal.Drafting)
 	approval, err := service.PlanApprovalSnapshot(ctx, "delivery-run")
 	if err != nil {
 		t.Fatal(err)
@@ -331,7 +331,10 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 	}
 	terminalRuntime.Close()
 	releaseOnce.Do(func() { close(release) })
-	await(marshal.Verifying)
+	ownerDelivery := app.OwnerDeliveryRequired(draft.Run)
+	if !ownerDelivery {
+		await(marshal.Verifying)
+	}
 	link, err := client.OperatorBoardLink(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -376,8 +379,14 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 	var frame webboard.Frame
 	var capability webboard.SettingCapability
 	for capability.Token == "" {
+		if snapshot, err := client.OperatorMarshalExecution(ctx, "delivery-run"); err == nil && snapshot.Error != "" {
+			t.Fatal(snapshot.Error)
+		}
 		request("GET", "/api/board", session.Session, nil, &frame)
-		if frame.SettingsActions != nil {
+		if ownerDelivery && frame.Decision != nil && frame.Decision.Kind == "delivery" && frame.Act != nil {
+			break
+		}
+		if !ownerDelivery && frame.SettingsActions != nil {
 			for _, c := range frame.SettingsActions.Capabilities {
 				if c.Op == "run/close" {
 					capability = c
@@ -398,37 +407,51 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 	}) {
 		t.Fatalf("Web Board did not follow the host account: %+v", frame.Limits)
 	}
-	command := webboard.Command{RequestID: "a0112233445566778899aabbccddeeff", ProjectID: frame.SettingsActions.ProjectID, Target: capability.Target, Op: capability.Op, RunID: capability.RunID, Revision: capability.Revision, AttemptID: capability.AttemptID, Preview: true}
-	var preview struct {
-		Confirmation webboard.Confirmation `json:"confirmation"`
-	}
-	request("POST", "/api/act", session.Session, struct {
-		webboard.Command
-		Action string `json:"action"`
-		Token  string `json:"token"`
-	}{command, "cmd", capability.Token}, &preview)
-	if preview.Confirmation.Nonce == "" {
-		t.Fatal("delivery did not require confirmation")
-	}
-	request("GET", "/api/board", session.Session, nil, &frame)
-	for _, c := range frame.SettingsActions.Capabilities {
-		if c.Op == "run/close" {
-			capability = c
+	// Auto waits in the running execution for the owner's decision.
+	// The other delivery path uses the idle host's two-step close command.
+	if ownerDelivery {
+		var result webboard.Result
+		request("POST", "/api/act", session.Session, map[string]string{
+			"action": "decide", "choice": "from-you.decide", "value": "allow",
+			"card": frame.Act.Card, "cardRevision": frame.Decision.Revision,
+			"token": frame.Act.Tokens["choice:from-you.decide/allow"],
+		}, &result)
+		if result.Status != "done" {
+			t.Fatalf("Deliver card: %+v", result)
 		}
-	}
-	command.Preview = false
-	command.Confirmation = &preview.Confirmation
-	var result struct {
-		Status string `json:"status"`
-		Text   string `json:"text"`
-	}
-	request("POST", "/api/act", session.Session, struct {
-		webboard.Command
-		Action string `json:"action"`
-		Token  string `json:"token"`
-	}{command, "cmd", capability.Token}, &result)
-	if result.Status != "done" && result.Status != "applied" {
-		t.Fatalf("Board decision: %+v", result)
+	} else {
+		command := webboard.Command{RequestID: "a0112233445566778899aabbccddeeff", ProjectID: frame.SettingsActions.ProjectID, Target: capability.Target, Op: capability.Op, RunID: capability.RunID, Revision: capability.Revision, AttemptID: capability.AttemptID, Preview: true}
+		var preview struct {
+			Confirmation webboard.Confirmation `json:"confirmation"`
+		}
+		request("POST", "/api/act", session.Session, struct {
+			webboard.Command
+			Action string `json:"action"`
+			Token  string `json:"token"`
+		}{command, "cmd", capability.Token}, &preview)
+		if preview.Confirmation.Nonce == "" {
+			t.Fatal("delivery did not require confirmation")
+		}
+		request("GET", "/api/board", session.Session, nil, &frame)
+		for _, c := range frame.SettingsActions.Capabilities {
+			if c.Op == "run/close" {
+				capability = c
+			}
+		}
+		command.Preview = false
+		command.Confirmation = &preview.Confirmation
+		var result struct {
+			Status string `json:"status"`
+			Text   string `json:"text"`
+		}
+		request("POST", "/api/act", session.Session, struct {
+			webboard.Command
+			Action string `json:"action"`
+			Token  string `json:"token"`
+		}{command, "cmd", capability.Token}, &result)
+		if result.Status != "done" && result.Status != "applied" {
+			t.Fatalf("Board decision: %+v", result)
+		}
 	}
 	final := await(marshal.Closed)
 	if len(final.Run.Tasks) != 1 || final.Run.Tasks[0].State != marshal.Merged {
