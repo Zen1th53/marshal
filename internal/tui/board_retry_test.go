@@ -63,7 +63,7 @@ func TestBoardRetryResumeFailureSaysTheRunWaits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("err %v, want an answer", err)
 	}
-	if want := "T-023 starts again in a fresh session. The run is still paused: resume it from the stop notice."; ans != want {
+	if want := "T-023 starts again in a fresh session. The run is still paused. Choose Ctrl+K Continue or use the Web Continue button."; ans != want {
 		t.Fatalf("answer %q, want %q", ans, want)
 	}
 }
@@ -82,7 +82,7 @@ func TestPlainRetryError(t *testing.T) {
 		{"max retries", errors.New("maximum fresh session retries exceeded"), "T-023 has been retried as often as allowed. Press w to give it to another model."},
 		{"permanent", errors.New("cannot retry task with escalation reason: rework limit reached"), "T-023 cannot be retried: rework limit reached."},
 		{"unfinished", errors.New("unfinished lifecycle operation; /marshal resume to reconcile it"), "The run is finishing an earlier step; try again in a moment."},
-		{"other", errors.New("boom: some raw error chain"), "T-023 could not be retried right now."},
+		{"other", errors.New("boom: some raw error chain"), "T-023 could not be retried: boom: some raw error chain"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := w.plainRetryError("T-023", c.err); got != c.want {

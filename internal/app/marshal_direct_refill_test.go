@@ -67,7 +67,7 @@ func directClaudeRefill(t *testing.T, count int) {
 				atReview = append(atReview, task.State)
 			}
 			duringReview = run.Tasks[0].State == marshal.Dispatched && run.Tasks[1].State == marshal.HandedIn &&
-				run.Tasks[count-1].State == marshal.Dispatched
+				run.Tasks[count-1].State != marshal.Queued
 			close(release)
 		}
 		return crossReview(ctx, task, h, control)
@@ -80,7 +80,7 @@ func directClaudeRefill(t *testing.T, count int) {
 	if _, err := s.Approve(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
-	run, err := s.Execute(ctx, "run", marshalBrief, func(run marshal.Run) {
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, func(run marshal.Run) {
 		active := 0
 		for _, task := range run.Tasks {
 			if task.State == marshal.Dispatched {

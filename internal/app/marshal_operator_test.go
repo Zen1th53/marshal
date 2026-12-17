@@ -62,7 +62,7 @@ func TestMarshalHelpCloseRecoveryInstruction(t *testing.T) {
 	if _, err := s.Approve(t.Context(), "run"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Execute(t.Context(), "run", func(marshal.Task, BriefContext) string { return "write" }, nil); err != nil {
+	if _, err := executeToDelivery(t, s, t.Context(), "run", func(marshal.Task, BriefContext) string { return "write" }, nil); err != nil {
 		t.Fatal(err)
 	}
 	// A clean main checkout now closes directly; recovery still applies to
@@ -71,7 +71,7 @@ func TestMarshalHelpCloseRecoveryInstruction(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The recovery instruction is plain and never asks to detach the checkout.
-	if err := s.Close(t.Context(), "run"); err == nil || !strings.Contains(err.Error(), "Stash them (git stash -u) or undo them, then press Enter to finish delivering.") || strings.Contains(err.Error(), "detach") || strings.Contains(err.Error(), "fast-forward it") {
+	if err := deliverAsOwner(t, s, "run"); err == nil || !strings.Contains(err.Error(), "Stash them (git stash -u) or undo them, then press Enter to finish delivering.") || strings.Contains(err.Error(), "detach") || strings.Contains(err.Error(), "fast-forward it") {
 		t.Fatalf("close recovery: %v (repo %s)", err, repo)
 	}
 }
@@ -168,15 +168,10 @@ func TestCompletionReportChecksLabelAggregate(t *testing.T) {
 	}
 }
 
-func TestHistoricalMarshalBudgetJournalEnforcesTokenAndMoneyLimits(t *testing.T) {
+func TestHistoricalMarshalUsageJournalReplay(t *testing.T) {
 	s, _ := marshalFixture(t, 1)
 	ctx := t.Context()
-	budget := marshal.Budget{
-		Tokens:   marshal.Ceiling{Task: 1, Plan: 1},
-		Money:    marshal.Ceiling{Task: 1, Plan: 1},
-		WallTime: marshal.Ceiling{Task: 120, Plan: 120},
-	}
-	if _, err := s.StartPlanning(ctx, "run", "write", budget); err != nil {
+	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Approve(ctx, "run"); err != nil {
@@ -194,12 +189,5 @@ func TestHistoricalMarshalBudgetJournalEnforcesTokenAndMoneyLimits(t *testing.T)
 	want := marshal.Charge{Tokens: marshal.Amount{Value: 42}, Money: marshal.Amount{Value: 9}, WallTime: 2 * time.Second}
 	if err != nil || task != want || plan != want {
 		t.Fatalf("journal replay task=%+v plan=%+v err=%v", task, plan, err)
-	}
-	run, err := s.Snapshot(ctx, "run")
-	if err != nil || run.Budget != budget {
-		t.Fatalf("historical run ceiling decode = %+v, %v", run.Budget, err)
-	}
-	if _, err := s.Dispatch(ctx, "run", "a", "write"); err == nil || !strings.Contains(err.Error(), "usage is unknown") {
-		t.Fatalf("saved token or money ceiling did not block dispatch on unknown usage: %v", err)
 	}
 }

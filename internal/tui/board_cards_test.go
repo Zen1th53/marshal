@@ -117,22 +117,21 @@ func TestAskKeepAnswerResolvesChangedFiles(t *testing.T) {
 	}
 }
 
-// K on the files-changed card answers the Marshal's open question about them
-// with its keep choice, so neither card outlives the decision.
+// Choosing Keep with 1 answers the question and clears the guard alert.
 func TestGuardKeepAnswersTheMarshalsQuestion(t *testing.T) {
 	w, tr, _, _ := guardAskBoard(t)
-	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'K'}) {
-		t.Fatal("K was not taken")
+	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: '1'}) {
+		t.Fatal("1 was not taken")
 	}
 	chatWaitFor(t, "the answer", func() bool { return len(tr.sentTurns()) == 1 })
 	if got := tr.sentTurns()[0]; got != "Keep and build on the changes" {
 		t.Fatalf("sent %q", got)
 	}
 	if w.currentAsk() != nil {
-		t.Fatal("the question stayed after K")
+		t.Fatal("the question stayed after 1")
 	}
 	if a, _, _, _ := w.guardPaint(); a != nil {
-		t.Fatal("the alert stayed after K")
+		t.Fatal("the alert stayed after 1")
 	}
 }
 

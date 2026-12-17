@@ -63,7 +63,6 @@ func TestAutoImportsAndDispatchesWhileArchitectureAcceptanceIsPending(t *testing
 		t.Fatal(err)
 	}
 	settings.Value.ReviewPolicy.CrossReview = marshal.CrossReviewOff
-	settings.Value.ReviewPolicy.FinalModel = marshal.FinalModelOff
 	if _, err := s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +260,6 @@ func TestAutoIntegratesArchitectureDriftAndOffersWebRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings.Value.ReviewPolicy.CrossReview = marshal.CrossReviewOff
-	settings.Value.ReviewPolicy.FinalModel = marshal.FinalModelOff
 	if _, err := s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}

@@ -110,7 +110,7 @@ func TestExtremeStandingCredentialAutoGrantAndPopupDenial(t *testing.T) {
 	}
 	next := scope
 	next.Attempt++
-	if _, err := r.waitBoundCredential(ctx, next); err == nil || !strings.Contains(err.Error(), "revoked") {
+	if _, err := r.waitBoundCredential(ctx, next); err == nil || !strings.Contains(err.Error(), "denied by the operator") {
 		t.Fatalf("explicit revoke ignored by bounded grant: %v", err)
 	}
 }

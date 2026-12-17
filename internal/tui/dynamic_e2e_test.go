@@ -219,14 +219,6 @@ func TestDynamicE2EWorkflow(t *testing.T) {
 		t.Fatalf("expected task in /tasks list: %s", out)
 	}
 
-	out, err = ws.ExecuteCommand(ctx, "/sandbox")
-	if err != nil {
-		t.Fatalf("/sandbox failed: %v", err)
-	}
-	if !strings.Contains(out, sandboxStatusText) || !strings.Contains(out, "Usage: /sandbox <read-only|workspace-write>") {
-		t.Fatalf("unexpected /sandbox response: %s", out)
-	}
-
 	// 7. Harness probe
 	out, err = ws.ExecuteCommand(ctx, "/harness probe")
 	if err != nil {

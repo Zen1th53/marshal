@@ -19,7 +19,7 @@ func TestMarshalProtocolUsesBoardKeys(t *testing.T) {
 		t.Error("the protocol does not say the page opens when the person presses w")
 	}
 	for _, want := range []string{
-		"On the Board, w opens the Web Board and Ctrl+K, then decide, lets the person decide here.",
+		"Give the terminal Board's Ctrl+K, then decide entry and the matching button on the current Web Board card.",
 		"Never ask the person to change file permissions, ownership or ACLs, or to use sudo or pkexec, to satisfy MARSHAL. Report the MARSHAL error instead.",
 	} {
 		if !strings.Contains(flat, want) {

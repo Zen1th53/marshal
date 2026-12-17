@@ -44,7 +44,7 @@ func TestManualOrderNamingItsWorkerIsBuiltByThatWorkerWithItsModelAndEffort(t *t
 		}
 		return ""
 	}
-	service.WorkerModels = fakeWorkerModels
+	strongFixtureProviders(t, r, service, "codex", "claude")
 	// An order that names no worker goes to the Marshal's provider.
 	if worker, _ := manualOrderWorker(service); worker != "codex" {
 		t.Fatalf("the Marshal's provider for an order = %q", worker)
@@ -58,7 +58,7 @@ func TestManualOrderNamingItsWorkerIsBuiltByThatWorkerWithItsModelAndEffort(t *t
 		order ManualOrder
 		want  string
 	}{
-		{order("gemini", "", ""), "name one of: claude, codex"},
+		{order("gemini", "", ""), "worker gemini is unknown. Edit the goal to name an installed worker"},
 		{order("claude", "sonnet-9", "high"), "it offers: sonnet-5.5, opus"},
 		{order("claude", "opus", "extreme"), "it knows: low, medium, high"},
 	} {

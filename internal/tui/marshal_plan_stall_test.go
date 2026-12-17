@@ -107,7 +107,7 @@ func TestApprovedPlanWithNoWorkerBecomesOwnerAsk(t *testing.T) {
 	atBoardTime(t0.Add(90 * time.Minute))
 	w.flowInputs()
 	atBoardTime(t0.Add(120 * time.Minute))
-	if from, _ := fromYou(w.flowInputs()); from != "You stopped the run. Use Continue when ready." {
+	if from, _ := fromYou(w.flowInputs()); from != "run stopped: You stopped the run." {
 		t.Fatalf("paused run: from you %q", from)
 	}
 }

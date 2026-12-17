@@ -72,7 +72,7 @@ func TestHomeMarshalMarksStaleLimits(t *testing.T) {
 func TestUnexposedOpencodeWording(t *testing.T) {
 	now := time.Now()
 	q := usage.Unexposed("opencode")
-	want := "no OpenCode Go limits"
+	want := "limits not reported"
 	got := readinessLimitsText(now, providerLimits("opencode", q, true, now))
 	if !strings.Contains(got, want) || strings.Contains(got, "window unknown") {
 		t.Errorf("Readiness shows %q, want %q", got, want)

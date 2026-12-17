@@ -16,6 +16,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 )
 
 func TestPermissionPopupRecordsBatchedDecisions(t *testing.T) {
@@ -23,36 +24,23 @@ func TestPermissionPopupRecordsBatchedDecisions(t *testing.T) {
 		t.Skip("Marshal applies reads automatically instead of a popup batch; TestExtremeReadsApplyAutomatically covers it")
 	}
 	w, runtime := realControlWorkspace(t, "SESSION-popup-batch", false)
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "tmux")
-	// Execute the actual popup program with an operator-key fixture.
-	script := "#!/bin/bash\nif [[ $* == *'#{client_height} #{client_width}'* ]]; then echo '40 120'; exit; fi\nif [[ $1 == list-clients ]]; then printf 'client|%%marshal|session\\n'; exit; fi\nif [[ $1 == display-message ]]; then printf '%%marshal\\n'; exit; fi\nif [[ $1 == display-popup ]]; then printf 'A' | bash -c \"${@: -1}\"; exit; fi\nexit 1\n"
-	if err := os.WriteFile(fake, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	defer tmux.ResetBinaryPath()
-	w.tmuxPath, w.tmuxSession = fake, "session"
-	w.tmuxMarshalPaneID = "%marshal"
-	w.startPermissionQueue()
 	first, second := t.TempDir(), t.TempDir()
 	req := permission.Request{Kind: "read", Object: first, Scope: "this session only, read-only", Who: "Marshal", Reason: "Continue earlier work"}
 	w.queuePermission(req)
 	w.queuePermission(req)
 	req.Object = second
 	w.queuePermission(req)
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		w.permissions.mu.Lock()
-		running := w.permissions.running
-		w.permissions.mu.Unlock()
-		if runtime.HasReadGrant(first) && runtime.HasReadGrant(second) && !running {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
+	w.runPermissionQueue(t.Context())
+	if items := w.boardInbox(); len(items) != 2 || runtime.HasReadGrant(first) || runtime.HasReadGrant(second) {
+		t.Fatalf("unconfirmed requests: %+v", items)
 	}
+	confirmOwnerRequest(t, w, 'a', first)
+	if !runtime.HasReadGrant(first) || runtime.HasReadGrant(second) {
+		t.Fatal("first approval must cover only the first folder")
+	}
+	confirmOwnerRequest(t, w, 'a', second)
 	if !runtime.HasReadGrant(first) || !runtime.HasReadGrant(second) {
-		t.Fatal("popup did not grant the displayed objects")
+		t.Fatal("Inbox did not grant the displayed objects")
 	}
 	events, err := runtime.Store().ListEvents(context.Background())
 	if err != nil {
@@ -166,37 +154,48 @@ func TestPermissionQueueSmallTerminalDecidesOnlyVisibleRequest(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	fake := filepath.Join(dir, "tmux")
-	script := fmt.Sprintf(`#!/bin/bash
-case $1 in
- list-clients) echo 'client|%%marshal|session';;
- display-message) case "${@: -1}" in *client_height*) echo '12 80';; *) echo 3.3a;; esac;;
- display-popup)
-  if [[ -f %q ]]; then key=D; else key=A; fi
-  echo popup >> %q
-  printf "$key" | bash -c "${@: -1}" >> %q;;
- *) exit 1;;
-esac
-`, filepath.Join(dir, "calls"), filepath.Join(dir, "calls"), filepath.Join(dir, "screen"))
-	if err := os.WriteFile(fake, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	defer tmux.ResetBinaryPath()
-	w.tmuxPath, w.tmuxSession, w.tmuxMarshalPaneID = fake, "session", "%marshal"
 	for _, path := range []string{first, second} {
 		w.permissions.queue.Add(permission.Request{Kind: "read", Object: path})
 	}
 	w.runPermissionQueue(t.Context())
-	if !runtime.HasReadGrant(first) || runtime.HasReadGrant(second) {
-		t.Fatal("A/D did not apply separately to each visible request")
+	if runtime.HasReadGrant(first) || runtime.HasReadGrant(second) {
+		t.Fatal("grant before owner confirmation")
 	}
-	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
-	if strings.Count(string(calls), "popup") != 2 {
-		t.Fatalf("missing separate popups: %s", calls)
+	// Three rows leave space for just the selected item and the prompt.
+	checkVisible := func(want, hidden string) {
+		t.Helper()
+		w.inboxView.Update(w.boardInbox())
+		screen := strings.Join(w.inboxView.Render(80, 3, layout.Compact), "\n")
+		if !strings.Contains(screen, want) || strings.Contains(screen, hidden) {
+			t.Fatalf("expected only %q in the Inbox: %s", want, screen)
+		}
 	}
-	screen, _ := os.ReadFile(filepath.Join(dir, "screen"))
-	if !strings.Contains(string(screen), first) || !strings.Contains(string(screen), second) {
-		t.Fatalf("missing visible objects: %s", screen)
+	checkVisible(first, second)
+	confirmOwnerRequest(t, w, 'a', first)
+	if runtime.HasReadGrant(second) {
+		t.Fatal("approval reached another folder")
+	}
+	checkVisible(second, first)
+	confirmOwnerRequest(t, w, 'd', second)
+	if !runtime.HasReadGrant(first) || runtime.HasReadGrant(second) || len(w.boardInbox()) != 0 {
+		t.Fatal("independent Inbox decisions failed")
+	}
+}
+
+// Only confirm the request actually selected by the Inbox, including its typed gate.
+func confirmOwnerRequest(t *testing.T, w *Workspace, action rune, object string) {
+	t.Helper()
+	w.inboxView.Update(w.boardInbox())
+	item, ok := w.inboxView.Current()
+	if !ok || item.Request.Object != object || !w.inboxView.Begin(action) {
+		t.Fatalf("expected %q selected for %c, got %+v", object, action, item)
+	}
+	w.inboxView.Input(item.Canonical)
+	decision, ok := w.inboxView.Confirm()
+	if !ok {
+		t.Fatal("owner confirmation failed")
+	}
+	if err := w.decideInbox(t.Context(), decision); err != nil {
+		t.Fatal(err)
 	}
 }

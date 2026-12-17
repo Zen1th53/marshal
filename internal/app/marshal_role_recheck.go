@@ -66,6 +66,9 @@ func (s *MarshalService) recheckRole(ctx context.Context, settings marshal.Setti
 				continue
 			}
 		}
+		if run != nil && t.HasOwnerWorker() && marshal.WorkerProviderID(t.Worker) == provider && explicit == "" {
+			explicit = preferred
+		}
 		if err := s.checkRoleProvider(ctx, settings, role, provider, explicit, preferred, bounds); err != nil {
 			failures[provider] = err
 		}

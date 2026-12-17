@@ -36,7 +36,7 @@ func assignPlanWorker(t *testing.T, s *MarshalService, harness string) {
 // The operator may switch a governed Process 05 task to another provider only
 // in the private edition, and the switch is recorded with its previous worker
 // and reason. In Community the runtime's own reassignment never switches; in
-// Extreme the plan's worker is only a preference, so the Marshal may switch.
+// Extreme an escalated task requires the owner's decision.
 func TestMarshalOperatorProviderSwitchIsRecordedAndRuntimeCannotSwitch(t *testing.T) {
 	ctx := context.Background()
 	s := governedEscalatedFixture(t)
@@ -47,10 +47,8 @@ func TestMarshalOperatorProviderSwitchIsRecordedAndRuntimeCannotSwitch(t *testin
 	planned := run.Tasks[0].Worker
 	assignPlanWorker(t, s, planned)
 	if flexibleWorkerModels {
-		free := governedEscalatedFixture(t)
-		assignPlanWorker(t, free, planned)
-		if err := free.Reassign(ctx, "run", "a", "other"); err != nil {
-			t.Fatalf("Marshal refused the Marshal's own provider switch: %v", err)
+		if err := s.Reassign(ctx, "run", "a", "other"); err == nil || !strings.Contains(err.Error(), marshal.SafetyPauseReason(marshal.CodeEscalated)) {
+			t.Fatalf("expected owner-only escalation refusal: %v", err)
 		}
 	} else if err := s.Reassign(ctx, "run", "a", "other"); err == nil || !strings.Contains(err.Error(), "plan amendment") {
 		t.Fatalf("the runtime switched a governed task's provider: %v", err)

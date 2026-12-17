@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- The planner also requires a strong model unless you choose a specific one. If none is available, the Board explains why and how to continue.
+- If both reviewers accept but the final checks refuse a task, the Board and Web show why and send the task back for rework.
+- Automatic retries still stop at the fresh-session limit. After a provider or network failure, Marshal shows the exact build command to retry.
+- Retrying interrupted work keeps the original checkout, uncommitted files and previous commit available for recovery.
+- If a configured model disappears, Marshal names it and the account default that replaces it.
+- Marshal warns when your chosen worker or model may be too weak and respects your choice.
+- Editing the goal prevents work approved for an earlier revision from being marked complete.
+- Withdrawing a final repair now saves its task status with the same checks as other tasks.
+- Pressing Enter at the prompt to replace an older control centre now selects Yes.
+- In the governed edition, the Ctrl+K actions list `/update` once instead of twice. Deciding from Ctrl+K on an architecture row you selected in the Inbox opens its card, even while the Marshal chat is asking you something.
+- Editing a line of the requirements card on the Web Board works again instead of always answering that the card changed.
+- A Marshal submission refused for its size shows once in Activity, not twice.
+- Without a browser, the architecture card keeps one review link instead of replacing it by itself shortly after the Board starts.
+- Allowing a reserved merge now continues the run to merge it, and is refused while the Marshal is busy instead of being kept for later.
+- The Web Board explains the `/provider use` command in words instead of showing a raw `<name>` placeholder, and its Marshal model field accepts every model name the settings accept.
+- In the default edition, you can move a task stopped at its rework limit to another worker with `/marshal reassign` (Move to …) instead of being refused because the run is paused.
+
 ## 1.0.4
 
 When a provider refuses a worker's tool, Marshal now says what was refused and how to allow it, from use of 1.0.3.

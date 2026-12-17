@@ -76,7 +76,7 @@ func (l *ownerWorkerLaunches) of(provider string) int {
 
 // ownerWorkerProject is a Manual order queued on codex, with fixture workers
 // for codex, claude and agy that write the order's file, every CLI reported
-// installed and no provider checked by MARSHAL.
+// installed and checked by MARSHAL.
 func ownerWorkerProject(t *testing.T) (context.Context, *Runtime, *MarshalService, ManualOrderResult, *ownerWorkerLaunches) {
 	t.Helper()
 	ResetProviderCooldowns()
@@ -99,8 +99,8 @@ func ownerWorkerProject(t *testing.T) (context.Context, *Runtime, *MarshalServic
 			}}}
 	}
 	service.Drivers = drivers
-	service.WorkerModels = nil
 	service.InstalledVersion = func(context.Context, string) string { return "1.0" }
+	strongFixtureProviders(t, r, service, "codex", "claude", "agy")
 	return ctx, r, service, result, launches
 }
 
@@ -258,6 +258,8 @@ func TestUnknownModelOnAgyUsesTheGeminiGroup(t *testing.T) {
 	if got := fx.taskModel(t.Context(), run, run.Tasks[0], fx.clock()); got != "" {
 		t.Fatalf("task model = %q; the fixture must leave it unknown", got)
 	}
+	fx.runtime = &Runtime{store: fx.Store}
+	strongFixtureProviders(t, fx.runtime, fx, "agy", "codex")
 	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}
@@ -267,6 +269,8 @@ func TestUnknownModelOnAgyUsesTheGeminiGroup(t *testing.T) {
 
 	fx, run, rev = agyRouteFixture(t, "")
 	ownerAgyReaders(fx, ownerAgyQuota(0))
+	fx.runtime = &Runtime{store: fx.Store}
+	strongFixtureProviders(t, fx.runtime, fx, "agy", "codex")
 	if _, _, err := fx.admitProviderDispatch(t.Context(), "run", &run, rev, 0, "brief"); err != nil {
 		t.Fatalf("admitProviderDispatch: %v", err)
 	}

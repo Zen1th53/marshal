@@ -2480,6 +2480,11 @@ func noticeActivityLine(entry store.NoticeOutboxEntry, rendered string) string {
 		// Boards even when there is no Marshal inbox to deliver to.
 		return ""
 	}
+	if entry.Category == app.RunNoticeCategory && entry.Transition == app.RunNoticeLimited {
+		// recordLimitNotice wrote the refusal's one Activity line when it
+		// was recorded; delivering it to the chat adds no second one.
+		return ""
+	}
 	what := "Approval " + entry.Transition
 	if entry.Category == app.RunNoticeCategory || entry.Category == app.TaskNoticeCategory {
 		what = "Run " + entry.Transition

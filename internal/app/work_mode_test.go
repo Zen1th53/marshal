@@ -35,8 +35,8 @@ func TestOpeningProjectKeepsSchema118AndExistingAutoRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer rt.Close()
-	if got, err := rt.Store().SchemaVersion(ctx); err != nil || got != 118 {
-		t.Fatalf("schema after opening existing project = %d, %v; previous release supports 118", got, err)
+	if got, err := rt.Store().SchemaVersion(ctx); err != nil || got != store.LatestSchemaVersion {
+		t.Fatalf("schema after opening existing project = %d, %v; want %d", got, err, store.LatestSchemaVersion)
 	}
 	if got, err := rt.Marshal().Snapshot(ctx, "existing"); err != nil || got.State != marshal.Approved ||
 		got.Settings.EffectiveWorkMode() != marshal.WorkModeAuto {
@@ -61,10 +61,10 @@ func TestWorkModeUnlocksAfterReplacementDraftIsDelivered(t *testing.T) {
 	if _, err := s.Approve(ctx, "replacement"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Execute(ctx, "replacement", func(marshal.Task, BriefContext) string { return "write a file" }, nil); err != nil {
+	if _, err := executeToDelivery(t, s, ctx, "replacement", func(marshal.Task, BriefContext) string { return "write a file" }, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Close(ctx, "replacement"); err != nil {
+	if err := deliverAsOwner(t, s, "replacement"); err != nil {
 		t.Fatal(err)
 	}
 	if active, err := s.Store.HasActiveGoalOrRun(ctx, s.ProjectID); err != nil || active {

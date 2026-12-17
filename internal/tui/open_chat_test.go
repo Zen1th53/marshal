@@ -143,11 +143,12 @@ func TestManualResumeUsesEachProvidersRecordedConfinement(t *testing.T) {
 			if err := saveChatBinding(root, chatBinding{Provider: "claude", SessionID: "claude-1", HistoryPath: history, Confinement: want.confinement}); err != nil {
 				t.Fatal(err)
 			}
-			policy := marshalChatPolicy{ManualFree: true}
+			policy := marshalChatPolicy{ManualFree: editionExtreme}
+			resume := !editionExtreme || want.resume
 			check := func() {
 				t.Helper()
 				id, path := loadChatBinding(root).sessionFor("claude", policy)
-				if want.resume && (id != "claude-1" || path != history) || !want.resume && (id != "" || path != "") {
+				if resume && (id != "claude-1" || path != history) || !resume && (id != "" || path != "") {
 					t.Fatalf("resume from %s yielded %q %q", want.name, id, path)
 				}
 			}

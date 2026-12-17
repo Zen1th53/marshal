@@ -123,7 +123,11 @@ func testExecutionHostDetachAndDuplicateAdmission(t *testing.T, operation contro
 	}
 	close(release)
 	final := awaitHostExecution(t, h, false)
-	if final.Error != "" {
+	if OwnerDeliveryRequired(final.Run) {
+		if final.Error != ErrOwnerDeliveryRequired.Error() || final.Run.State != marshal.Verifying {
+			t.Fatalf("expected owner delivery stop: %+v", final)
+		}
+	} else if final.Error != "" {
 		t.Fatal(final.Error)
 	}
 	saved, err := s.Snapshot(t.Context(), "run")
@@ -404,7 +408,7 @@ func TestExecutionHostUsePlanReportsBindingFailure(t *testing.T) {
 
 func TestExecutionHostCloseRequiresOwnerAndRevisionAndSurvivesDetach(t *testing.T) {
 	h, s := executionHostFixture(t)
-	run, err := s.Execute(t.Context(), "run", marshalBrief, nil)
+	run, err := executeToDelivery(t, s, t.Context(), "run", marshalBrief, nil)
 	if err != nil || run.State != marshal.Verifying {
 		t.Fatalf("execute: %s %v", run.State, err)
 	}
@@ -437,10 +441,35 @@ func TestExecutionHostCloseRequiresOwnerAndRevisionAndSurvivesDetach(t *testing.
 	}
 	ctx, cancel := context.WithCancel(local.Context(t.Context()))
 	defer cancel()
+	var cardOwner context.Context
+	if OwnerDeliveryRequired(run) {
+		if _, err := h.Submit(ctx, command); !errors.Is(err, ErrOwnerDeliveryRequired) {
+			t.Fatalf("host bypassed owner card: %v", err)
+		}
+		// Resume execution at verification. Detach before the owner answers.
+		s.runtime, cardOwner = deliveryOwner(t, s)
+		command.RequestID, command.IdempotencyKey = "deliver-host", "deliver-host"
+		command.Operation = control.MarshalExecute{}
+	}
 	if _, err := h.Submit(ctx, command); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
+	if cardOwner != nil {
+		deadline := time.Now().Add(15 * time.Second)
+		for {
+			if card, confirmed := s.runtime.OwnerDeliveryStatus("run"); card.RunID == "run" && !confirmed {
+				if err := s.runtime.ConfirmOwnerDelivery(cardOwner, card, "owner after detach"); err != nil {
+					t.Fatal(err)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("no delivery card after detach")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 	state := awaitHostExecution(t, h, false)
 	if state.Error != "" || state.Run.State != marshal.Closed {
 		t.Fatalf("close after detach: %+v", state)

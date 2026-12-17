@@ -27,7 +27,20 @@ func TestProjectContractNativeCompleteContextIncludesFutureTaskMemoryAndRefusesR
 		t.Fatal(err)
 	}
 	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
-	child.call(t, "marshal_project_contract_context", map[string]any{}, false)
+	intake := child.call(t, "marshal_project_contract_context", map[string]any{}, true)
+	var initial struct {
+		app.ProjectPlanningInspection
+		Missing string `json:"missing"`
+		ReadID  string `json:"read_id"`
+	}
+	if err := json.Unmarshal([]byte(intake), &initial); err != nil || initial.Missing != "goal" || initial.GoalID != goal.ID || initial.GoalRevision != 1 || !strings.Contains(initial.Context, "INTAKE ONLY") || initial.Qualified || initial.RequiredCount != 0 || initial.PacketDigest != "" || initial.ReadID != "" || strings.Contains(intake, record.Body) || strings.Contains(intake, record.ID) {
+		t.Fatalf("unconfirmed intake exposed memory or planning authority: %s (%v)", intake, err)
+	}
+	// Full inspection requires both a settled goal and the owner's architecture acceptance.
+	goal.Confirmation = model.ConfirmationApproved
+	if err := w.store.SaveGoalContract(t.Context(), goal, initial.GoalRevision); err != nil {
+		t.Fatal(err)
+	}
 	var inventory store.ProjectContractInventoryPage
 	if err := json.Unmarshal([]byte(child.call(t, "marshal_project_contract_inventory", map[string]any{"limit": 1}, true)), &inventory); err != nil || len(inventory.Entries) != 1 {
 		t.Fatal("exact accepted inventory missing", err)
@@ -45,7 +58,7 @@ func TestProjectContractNativeCompleteContextIncludesFutureTaskMemoryAndRefusesR
 	authorizeTestMemory(t, w, cfg, true) // Host fixture; no native model approval is claimed.
 	raw := child.call(t, "marshal_project_contract_context", map[string]any{}, true)
 	var got app.ProjectPlanningInspection
-	if err := json.Unmarshal([]byte(raw), &got); err != nil || got.Qualified || got.RequiredCount != 1 || got.GoalID != goal.ID || got.GoalRevision != 1 || got.PacketDigest == "" || !strings.Contains(got.Context, record.Body) || !strings.Contains(got.Context, draft.Contract.Purpose) || !strings.Contains(got.Context, goal.DesiredOutcome) {
+	if err := json.Unmarshal([]byte(raw), &got); err != nil || got.Qualified || got.RequiredCount != 1 || got.GoalID != goal.ID || got.GoalRevision != initial.GoalRevision+1 || got.PacketDigest == "" || !strings.Contains(got.Context, record.Body) || !strings.Contains(got.Context, draft.Contract.Purpose) || !strings.Contains(got.Context, goal.DesiredOutcome) {
 		t.Fatal("first-goal complete native inspection lost essential data or granted authority", err)
 	}
 	if len(raw) > 3072 {

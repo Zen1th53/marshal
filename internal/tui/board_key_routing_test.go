@@ -27,13 +27,13 @@ func TestBoardLettersNeverTypeIntoTheSayLine(t *testing.T) {
 	}
 
 	// A view (Providers) leaves o and q to the Board: o says nothing waits,
-	// q quits.
+	// q asks before leaving.
 	w.provView.Store(true)
 	w.handleTerminalKey(ctx, runeKey('o'))
 	if w.composing() || !strings.Contains(quitAnswer(w), "Nothing waits for you") {
 		t.Fatalf("o in a view: line %q, footer %q", w.composer.Text(), quitAnswer(w))
 	}
-	if !w.handleTerminalKey(ctx, runeKey('q')) {
+	if w.handleTerminalKey(ctx, runeKey('q')) || !answerQuitAfterSettle(t, w) {
 		t.Fatal("q in a view with nothing running did not quit")
 	}
 
@@ -155,12 +155,15 @@ func TestWebBoardKeyFromAView(t *testing.T) {
 // v on the Readiness page never reaches the line to the Marshal.
 func TestReadinessVNeverTypes(t *testing.T) {
 	w := quitTestWorkspace(t)
-	w.boardUI.homePage = homePageReady
+	w.runBoardAction(t.Context(), "home.ready")
+	if w.boardUI.homePage != homePageReady {
+		t.Fatal("Readiness did not open")
+	}
 	w.handleTerminalKey(context.Background(), runeKey('v'))
 	if w.composing() {
 		t.Fatalf("v on Readiness was typed: %q", w.composer.Text())
 	}
-	if a := quitAnswer(w); !strings.Contains(a, "v checks a provider") {
+	if a := quitAnswer(w); !strings.Contains(a, "/provider check <name>") {
 		t.Fatalf("v with no provider row selected answered %q", a)
 	}
 }

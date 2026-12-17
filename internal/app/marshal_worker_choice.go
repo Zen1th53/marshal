@@ -106,12 +106,12 @@ func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, 
 	choice := marshal.WorkerChoice{Provider: provider, Model: modelName, Effort: effort}
 	find := func(name string) (providers.Model, bool) {
 		for _, m := range catalog.Models {
-			if m.ID == name {
+			if strings.EqualFold(m.ID, name) {
 				return m, true
 			}
 		}
 		for _, m := range catalog.Models {
-			if providers.SameModel(provider,m.ID,name) || strings.EqualFold(m.ID, name) || (m.Name != "" && strings.EqualFold(m.Name, name)) {
+			if m.Name != "" && strings.EqualFold(m.Name, name) {
 				return m, true
 			}
 		}
@@ -143,7 +143,7 @@ func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, 
 		return choice, nil
 	}
 	m, offered := find(modelName)
-	if !offered && provider == "claude" && strings.EqualFold(modelName, "sonnet-5.5") {
+	if !offered && provider == "claude" && (strings.EqualFold(modelName, "sonnet-5.5") || strings.EqualFold(modelName, "claude-sonnet-5-5")) {
 		m, offered = find("claude-sonnet-5-5")
 		if !offered && namedModel {
 			// Claude accepts a full model ID when the owner explicitly asks
@@ -213,6 +213,15 @@ func (s *MarshalService) defaultWorkerChoice(ctx context.Context, settings marsh
 	catalog, err := s.workerCatalog(ctx, id)
 	if err != nil {
 		return nil
+	}
+	if settings.HasWorkerModelDefault(id) {
+		if _, err := resolveWorkerChoice(id, catalog, modelName, effort, true); err != nil {
+			if replacement := s.accountModel(id, modelName, catalog); replacement != modelName {
+				if err := settings.SetWorkerDefaultModel(id, replacement); err != nil {
+					return nil
+				}
+			}
+		}
 	}
 	return listedDefaultWorkerChoice(settings, id, catalog)
 }
@@ -466,17 +475,17 @@ func (r *Runtime) checkGoalWorker(ctx context.Context, s *MarshalService, named 
 	if named.Model != "" || settings.HasWorkerModelDefault(provider) && choice.Model != "" {
 		explicit = choice.ModelArg
 	}
-	id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, choice.ModelArg, nil)
+	id, err := s.ownerBuilderModel(ctx, settings, provider, choice.ModelArg, nil)
 	if err != nil {
 		return nil, err
 	}
 	if id != choice.ModelArg && choice.Effort != "" {
 		resolved, err := s.ResolveWorkerChoice(ctx, provider, id, choice.Effort)
 		if err != nil {
-			return nil, fmt.Errorf("%w. Use /goal edit to choose an effort the strong model offers", err)
+			return nil, fmt.Errorf("%w. Use /goal edit to choose an effort the model offers", err)
 		}
 		if resolved.ModelArg != id {
-			id, err = s.selectRoleModel(ctx, settings, "builder", provider, "", resolved.ModelArg, []string{resolved.ModelArg})
+			id, err = s.ownerBuilderModel(ctx, settings, provider, resolved.ModelArg, []string{resolved.ModelArg})
 			if err != nil {
 				return nil, err
 			}

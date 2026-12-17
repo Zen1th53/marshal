@@ -75,7 +75,8 @@ func TestReworkStopAfterArchitectureReturnsSaysWhy(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			run.Process05Bound, run.Process05Parallel = true, true
+			bindProcess05ForTest(t, s, &run)
+			run.Process05Parallel = true
 			run.Settings.ReworkLimit = 1
 			run.Tasks[0].Mode = marshal.Governed
 			if err := s.save(t.Context(), "run", run, rev); err != nil {
@@ -97,7 +98,7 @@ func TestReworkStopAfterArchitectureReturnsSaysWhy(t *testing.T) {
 				t.Fatalf("the stop lost its way on: %q", next)
 			}
 			if tc.name == "review" {
-				if p.Reason != "governed task a reached its rework limit" || len(p.Resolutions) != 1 {
+				if p.Reason != "Task a reached its rework limit." || len(p.Resolutions) != 2 || p.Resolutions[1] != reworkDropResolution("a") {
 					t.Fatalf("a stop after ordinary returns changed: %q %q", p.Reason, p.Resolutions)
 				}
 				return

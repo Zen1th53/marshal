@@ -10,7 +10,7 @@ import (
 
 // A routing amendment ("exclude agy and opencode from all remaining roles")
 // came back from the Marshal model with the existing task's check criterion
-// restated and a new final verification task whose check named its single
+// restated and a new test task whose check named its single
 // criterion in other words. The runtime refused it with "check criterion
 // differs for slug-final-verify". The criterion text the runtime already has
 // now wins, and only a genuinely unmapped criterion is still refused.
@@ -25,7 +25,7 @@ func TestAmendBindsRestatedCheckCriteria(t *testing.T) {
 	raw := `{"tasks":[
 	 {"id":"slug-usage","title":"Document usage","worker":"codex","mode":"governed","criteria":["README.md contains a Usage section showing one accurate slugify(text) example"],"paths":["README.md"],
 	  "checks":[{"command":"python3 check_usage.py","criteria":["The README usage example is accurate"]}]},
-	 {"id":"slug-final-verify","title":"Verify integrated example","worker":"codex","mode":"governed","type":"verification","criteria":["The documented example runs against the integrated slug.py and prints hello-world."],"paths":["README.md"],"depends_on":["slug-usage"],
+	 {"id":"slug-final-verify","title":"Add an example test","worker":"codex","mode":"governed","type":"change","criteria":["The documented example runs against the integrated slug.py and prints hello-world."],"paths":["test_slug.py"],"depends_on":["slug-usage"],
 	  "checks":[{"command":"python3 -c 'from slug import slugify; assert slugify(\"Hello World\") == \"hello-world\"'","criteria":["documented example prints hello-world against integrated slug.py"]}]}
 	]}`
 	if err := json.Unmarshal([]byte(raw), &proposal); err != nil {

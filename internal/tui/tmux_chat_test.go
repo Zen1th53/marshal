@@ -43,7 +43,8 @@ func TestMarshalChatCapturesDurableConversationAndRestarts(t *testing.T) {
 	}
 	binDir := t.TempDir()
 	// A local provider fixture records a real history entry and accepts input.
-	script := `#!/bin/sh
+	checkRoleFixture(t, w, "codex", "codex-cli 0.100.0")
+	script := roleCLI("codex-cli 0.100.0") + `
 mkdir -p "$CODEX_HOME/sessions"
 printf '{"type":"session_meta","payload":{"id":"chat-bound-id","cwd":"%s"}}\n' "$PWD" > "$CODEX_HOME/sessions/chat.jsonl"
 printf '{"type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"Marshal ready"}]}}\n' >> "$CODEX_HOME/sessions/chat.jsonl"
@@ -58,10 +59,15 @@ while read line; do echo input:$line; done
 	m.mu.Lock()
 	m.runID = "run-held"
 	m.mu.Unlock()
-	w.startMarshalChat(context.Background(), w.workDir)
+	if err := w.startMarshalChat(context.Background(), w.workDir); err != nil {
+		t.Fatal(err)
+	}
 	w.tmuxMu.Lock()
 	a := w.tmuxActiveWins["marshal-chat"]
 	w.tmuxMu.Unlock()
+	if a == nil {
+		t.Fatal("chat started without an active marshal-chat window")
+	}
 	defer a.cancel()
 	if len(a.args) == 0 {
 		t.Fatal("automatic chat has no Marshal role instructions")
@@ -226,7 +232,8 @@ func TestCodexPlannerRespawnUsesSwitchedHome(t *testing.T) {
 	}
 	binDir := t.TempDir()
 	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	script := `#!/bin/sh
+	checkRoleFixture(t, w, "codex", "codex-cli 0.100.0")
+	script := roleCLI("codex-cli 0.100.0") + `
 case "$1" in
   --version) echo 'codex-cli 0.100.0'; exit ;;
   login) echo 'Logged in using ChatGPT'; exit ;;

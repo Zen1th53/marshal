@@ -184,7 +184,7 @@ func authenticatedResumeFixture(t *testing.T, missing, blocked bool) (*Workspace
 
 func TestProcess05HeldLeaseProofExpiresAndCannotCrossWorkspace(t *testing.T) {
 	w, lease, cfg := liveMCPFixture(t)
-	submitMCP(t, cfg, `{"submission_id":"held-scope","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	submitMCP(t, cfg, `{"submission_id":"held-scope","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	requests := w.permissions.queue.Take(false)
 	if len(requests) != 1 {
 		t.Fatal("missing protected canonical request")

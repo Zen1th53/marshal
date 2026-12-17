@@ -10,7 +10,7 @@ func TestProtocolNoPollingAndSingleReturnPackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rule := range []string{"Do not poll in a loop inside one turn", "run_digest", "since the last next_cursor", "then end the turn", "Return a task as one package", "file:line", "Never return one finding at a time"} {
+	for _, rule := range []string{"Do not poll in a loop inside one turn", "run_digest", "since the last next_cursor", "then end the turn", "Cite the relevant file:line or command for each blocker and", "give all blockers together"} {
 		if !strings.Contains(text, rule) {
 			t.Fatal(rule)
 		}

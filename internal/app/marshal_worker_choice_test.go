@@ -19,7 +19,7 @@ import (
 func fakeWorkerModels(_ context.Context, provider string) (providers.Catalog, error) {
 	efforts := []string{"low", "medium", "high"}
 	switch provider {
-	case "codex":
+	case "worker", "test-harness", "codex":
 		return providers.Catalog{Default: "gpt-6.2-sol", Models: []providers.Model{
 			{ID: "gpt-6.2-sol", Name: "GPT 6.2 Sol", Efforts: efforts, Default: true},
 			{ID: "gpt-6.2-astra", Name: "GPT 6.2 Astra", Efforts: []string{"low", "medium"}},
@@ -28,6 +28,7 @@ func fakeWorkerModels(_ context.Context, provider string) (providers.Catalog, er
 		return providers.Catalog{Models: []providers.Model{
 			{ID: "sonnet-5.5", Name: "sonnet-5.5", Efforts: efforts},
 			{ID: "opus", Name: "opus", Efforts: efforts},
+			{ID: "sonnet", Name: "sonnet", Efforts: efforts},
 		}}, nil
 	case "agy":
 		// agy's model names carry the effort.
@@ -37,7 +38,11 @@ func fakeWorkerModels(_ context.Context, provider string) (providers.Catalog, er
 			{ID: "gemini-4-hydrogen-high", Name: "Gemini 4 Hydrogen (High)"},
 		}}, nil
 	case "opencode":
-		return providers.Catalog{Models: []providers.Model{{ID: "ollama/qwen3:latest", Name: "ollama/qwen3:latest"}}}, nil
+		return providers.Catalog{Models: []providers.Model{
+			{ID: "ollama/qwen3:latest", Name: "ollama/qwen3:latest"},
+			{ID: "openai/gpt-6.2-sol", Name: "openai/gpt-6.2-sol"},
+			{ID: "openai/gpt-6.2-astra", Name: "openai/gpt-6.2-astra"},
+		}}, nil
 	}
 	return providers.Catalog{}, providers.ErrUnknownProvider
 }
@@ -348,6 +353,14 @@ func TestWorkerChoiceClaudeSonnetAndAgyModelOnlyDefaults(t *testing.T) {
 	if err != nil || claude == nil || claude.Model != "sonnet-5.5" || claude.ModelArg != "claude-sonnet-5-5" || claude.EffortArg != "medium" {
 		t.Fatalf("Claude model-only choice = %+v, %v", claude, err)
 	}
+	exact, err := service.ownerWorkerChoice(t.Context(), "claude", "claude-sonnet-5-5", "")
+	if err != nil || exact == nil || exact.ModelArg != "claude-sonnet-5-5" {
+		t.Fatalf("Claude full ID choice = %+v, %v", exact, err)
+	}
+	alias, err := service.ownerWorkerChoice(t.Context(), "claude", "sonnet", "")
+	if err != nil || alias == nil || alias.ModelArg != "sonnet" {
+		t.Fatalf("Claude alias choice = %+v, %v", alias, err)
+	}
 	agy, err := service.ownerWorkerChoice(t.Context(), "agy", "gemini-4-neon", "")
 	if err != nil || agy == nil || agy.ModelArg != "gemini-4-neon-high" || agy.Effort != "high" || agy.EffortArg != "" {
 		t.Fatalf("agy model-only choice = %+v, %v", agy, err)
@@ -393,5 +406,18 @@ func TestEffortOnlyOrderKeepsValidatedCLIDefaultModel(t *testing.T) {
 	task := marshal.Task{Worker: "codex", Mode: marshal.Native, WorkerChoice: choice}
 	if got := s.dispatchWorkerChoice(ctx, marshal.DefaultSettings(), task); got == nil || got.ModelArg != "cli-default" || got.EffortArg != "high" {
 		t.Fatalf("dispatch choice = %+v", got)
+	}
+}
+
+// The fixture supplies evidence, but the real builder gate must still
+// reject an automatic choice when only an advice model is available.
+func TestStrongFixtureRejectsWeakBuilder(t *testing.T) {
+	ctx, _, s := manualOrderRuntime(t)
+	s.WorkerModels = func(context.Context, string) (providers.Catalog, error) {
+		return providers.Catalog{Models: []providers.Model{{ID: "gpt-5-mini"}}}, nil
+	}
+	id, err := s.selectRoleModel(ctx, marshal.DefaultSettings(), "builder", "worker", "", "", nil)
+	if id != "" || !errors.Is(err, model.ErrUnavailable) || !strings.Contains(err.Error(), "mini tier") {
+		t.Fatalf("weak builder = %q, %v", id, err)
 	}
 }

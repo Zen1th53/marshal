@@ -91,8 +91,7 @@ func TestNewGoalRetiresWhatNext(t *testing.T) {
 	}
 }
 
-// The Web offers Pause and Stop only for a run that is running; a run that
-// waits for its plan approval or for the owner has nothing to pause.
+// Web always offers Stop and has no separate Pause.
 func TestWebPauseStopOnlyForARunningRun(t *testing.T) {
 	for _, state := range []marshal.RunState{marshal.Approved, marshal.AwaitingUser, marshal.Dispatching} {
 		t.Run(string(state), func(t *testing.T) {
@@ -104,7 +103,7 @@ func TestWebPauseStopOnlyForARunningRun(t *testing.T) {
 			seedMarshalRunForReceiptTest(t, w, "work", run)
 			_, pause := runCapability(w, "run/pause")
 			_, stop := runCapability(w, "run/stop")
-			if running := state == marshal.Dispatching; pause != running || stop != running {
+			if pause || !stop {
 				t.Fatalf("pause %t stop %t for a %s run", pause, stop, state)
 			}
 		})
@@ -119,26 +118,24 @@ func TestArchitectureFromYouSaysTheRealNextStep(t *testing.T) {
 	if line, _ := fromYou(in); line != archAcceptFromYou {
 		t.Fatalf("plain wait: %q", line)
 	}
-	// Auto approves its own plan: an Accept drafted before the plan is
-	// approved is valid (the owner may accept early), and the line never
-	// claims the owner must approve a plan.
+	// The explicit approval in the Inbox outranks the architecture.
 	auto := in
 	auto.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve"})}
-	if line, _ := fromYou(auto); line != archAcceptFromYou || strings.Contains(strings.ToLower(line), "plan") {
+	if line, _ := fromYou(auto); line != "confirm /marshal approve" {
 		t.Fatalf("Auto before its plan: %q", line)
 	}
 	// Manual: the plan approval is the owner's and comes first.
 	plan := auto
 	plan.manual = true
-	if line, _ := fromYou(plan); line != archAfterPlan {
+	if line, _ := fromYou(plan); line != "confirm /marshal approve" {
 		t.Fatalf("plan waits first: %q", line)
 	}
 	// Auto with an approval at reduced review: the owner chooses it first.
 	reduced := in
 	reduced.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve", OwnerConfirmation: true})}
-	want := archAcceptFromYou
+	want := "confirm /marshal approve"
 	if reduced.v.board.Inbox[0].PlanReviewChoice() {
-		want = archAfterPlan
+		want = "approve the plan with reduced review?"
 	}
 	if line, _ := fromYou(reduced); line != want {
 		t.Fatalf("Auto with a reduced-review approval: %q, want %q", line, want)

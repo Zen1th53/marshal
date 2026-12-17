@@ -56,7 +56,7 @@ func TestMarshalFreshWorkspaceRecoveryUsesAdmittedRuntimeDataProject(t *testing.
 func TestMarshalStatusLoadsStoredRun(t *testing.T) {
 	fakeProviderCLIs(t, "codex", "claude", "opencode", "agy")
 	_, w, ctx := acceptanceWorkspace(t)
-	if text, err := NewCommandHandler(w).Handle(ctx, "/marshal status"); err != nil || !strings.Contains(text, "No Marshal run") {
+	if text, err := NewCommandHandler(w).Handle(ctx, "/marshal status"); err != nil || !strings.Contains(text, "Run: none yet. Press s and tell the Marshal what to build.") {
 		t.Fatalf("empty project status: %q %v", text, err)
 	}
 	run := marshal.Run{PlanID: "owner-plan", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: marshal.AwaitingUser, Tasks: []marshal.Task{{PlanTaskID: "stored-task", State: marshal.Escalated}}}

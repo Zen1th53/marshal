@@ -38,6 +38,9 @@ func TestHandInRequiresIndependentCrossReview(t *testing.T) {
 						verdict, provider = marshal.VerdictReturn, "other"
 					}
 					review := marshal.Review{Verdict: verdict, Reviewer: "independent", EvidenceRefs: []string{"result:" + h.ResultCommit}}
+					if scenario == "refused" {
+						review.Reasons = []string{"optional style suggestion"}
+					}
 					if scenario == "fresh-session-fallback" {
 						review.FreshSession, review.SessionID = true, "fresh-independent"
 					}
@@ -45,6 +48,14 @@ func TestHandInRequiresIndependentCrossReview(t *testing.T) {
 				}
 			}
 			v, err := s.Review(ctx, "run", "a", knownCharge())
+			if scenario == "refused" {
+				saved, readErr := s.Store.GetMarshalReview(ctx, "run", "a", 1)
+				independent := saved.Value.Independent
+				if err != nil || v != marshal.VerdictAccept || readErr != nil || independent == nil || independent.Verdict != marshal.VerdictAccept || !strings.Contains(strings.Join(independent.Notes, " "), "optional style suggestion") {
+					t.Fatalf("blockerless return: %s %+v %v %v", v, independent, err, readErr)
+				}
+				return
+			}
 			if scenario == "fresh-session-fallback" {
 				if err != nil || v != marshal.VerdictAccept {
 					t.Fatalf("fresh same-provider review refused: %s %v", v, err)
@@ -96,7 +107,7 @@ func TestRunCannotCloseWithoutIndependentFinalCheck(t *testing.T) {
 	s.ModelProvider = "model"
 	s.VerifierProvider = func(context.Context, marshal.Run) (string, error) { return "other", nil }
 	s.IndependentVerify = nil
-	if err := s.Close(ctx, "run"); err == nil {
+	if err := deliverAsOwner(t, s, "run"); err == nil {
 		t.Fatal("run closed without a final checker")
 	}
 	run, _, err := s.load(ctx, "run")
@@ -113,7 +124,7 @@ func TestRunCannotCloseWithoutIndependentFinalCheck(t *testing.T) {
 	s.IndependentVerify = func(context.Context, marshal.Run, string, verification.Session) (marshal.VerifierEvidence, error) {
 		return marshal.VerifierEvidence{Verdict: "fail"}, nil
 	}
-	if err := s.Close(ctx, "run"); err == nil {
+	if err := deliverAsOwner(t, s, "run"); err == nil {
 		t.Fatal("run closed after a refused final check")
 	}
 	run, _, err = s.load(ctx, "run")

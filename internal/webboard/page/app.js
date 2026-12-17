@@ -234,6 +234,7 @@
   function webHint(text) {
     return String(text || "")
       .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Marshal chooses the planner once a provider is signed in.")
+      .replace(/`?(\/provider use) <name>`?/gi, "$1 and a provider name")
       .replace(/\bMARSHAL cannot check it from here: type \/provider check (\S+?)[,.]? then retry the task\./gi, "MARSHAL could not check it. Retry the task and it is checked again.");
   }
 
@@ -3510,7 +3511,8 @@
         if (prule && m === prule.defaultAlias) m = "default";
         var bad = "";
         if (!m || !e) bad = "Choose a model and an effort together; type default for the usual one.";
-        else if (!pname.test(m) || !pname.test(e)) bad = "Each is one name without spaces.";
+        // A model with the catalogue's rule is checked by that rule alone below.
+        else if (!ppattern && !pname.test(m) || !pname.test(e)) bad = "Each is one name without spaces.";
         else if (row.key === "marshal-choice" && (m.toLowerCase() === "none" || e === "none")) bad = "Type default, not none, to return to the usual choice.";
         else if (ppattern && m.toLowerCase() !== "default" && !ppattern.test(m)) bad = prule.message;
         if (bad) {
@@ -3746,16 +3748,15 @@
   // this visit, but never redisplay a seen ID when Settings opens again.
   var seenDrops = new Set();
   var visitDrops = new Set();
-  // Older pages acknowledged only in browser storage. Drain those IDs
-  // through the same local action, including after an interrupted POST.
+  // Keep interrupted acknowledgements in this tab until the server accepts them.
   var unsavedDrops = new Set();
   try {
-    (localStorage.getItem("marshal-crash-drops") || "").split(" ").forEach(function (id) {
+    (sessionStorage.getItem("marshal-crash-drops") || "").split(" ").forEach(function (id) {
       if (id) { seenDrops.add(id); unsavedDrops.add(id); }
     });
   } catch (e) {}
   function saveDropAcknowledgements() {
-    try { localStorage.setItem("marshal-crash-drops", Array.from(unsavedDrops).join(" ")); } catch (e) {}
+    try { sessionStorage.setItem("marshal-crash-drops", Array.from(unsavedDrops).join(" ")); } catch (e) {}
   }
   function acknowledgeDrops(ids) {
     if (!ids.length) return;

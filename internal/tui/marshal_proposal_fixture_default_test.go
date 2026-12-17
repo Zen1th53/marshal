@@ -16,11 +16,7 @@ import (
 func newMarshalPopupFixture(t *testing.T, standingDelivery, withPack bool) marshalPopupFixture {
 	t.Helper()
 	w, rt := realControlWorkspace(t, "SESSION-proposal-plan", false)
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	stubRoleModels(t, w, "codex")
 	service := *rt.Marshal()
 	m := w.marshalSession()
 	service.ApprovalActor = m.approver

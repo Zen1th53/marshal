@@ -39,6 +39,8 @@ printf '%s\n' '{"type":"result","session_id":"fresh-design-session","structured_
 	}
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 
+	installFixtureCLI(t, "claude", filepath.Join(bin, "claude"))
+	strongFixtureProviders(t, r, r.Marshal(), "claude")
 	draftText := "Draft v1: split verification and review policy snapshot"
 	req := DesignReviewRequest{Provider: "claude", Draft: draftText, ReadingList: []string{"README.md"}}
 	result, err := r.ReviewDesign(ctx, "codex", req)
