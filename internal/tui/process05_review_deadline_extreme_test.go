@@ -158,32 +158,45 @@ func TestProcess05OrdinaryDecisionDeadlineRemains120Seconds(t *testing.T) {
 }
 
 func TestProcess05ReviewPastGenericLimitStillRequiresProtectedApplication(t *testing.T) {
-	w, requests := process05QuestionFrontierFixture(t, false, false, process05ReviewFixtureOptions{started: time.Now().Add(-121 * time.Second), ttl: 15 * time.Minute})
-	cfg := bindWorkspaceMCP(t, w)
-	if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: strings.TrimPrefix(requests[0].Object, "/marshal approve-task "), who: "MARSHAL runtime"}); err != nil {
-		t.Fatal(err)
-	}
-	requests = w.permissions.queue.Take(false)
-	if len(requests) != 1 {
-		t.Fatal("exact production proposal question missing")
-	}
-	ctx := context.WithValue(t.Context(), privateDecisionRegistrationKey{}, true)
-	w.routeBuildPermission(ctx, requests[0])
-	id, p := pendingCodexDecision(t, w)
-	// Advance only the fixture question clock by 121s, without waiting two
-	// minutes or creating native authority. Canonical 15m expiry is still live.
-	w.permissions.mu.Lock()
-	p.deadline = p.deadline.Add(-121 * time.Second)
-	w.permissions.mu.Unlock()
-	r := submitMCP(t, cfg, fmt.Sprintf(`{"submission_id":"after-generic-limit","proposal":{"action":"decide","id":%q,"allow":true,"reason":"model-free authenticated review timing fixture"}}`, id))
-	if r.State != "answer_accepted" {
-		t.Fatalf("protected answer not accepted: %+v", r)
-	}
-	if !w.routeBuildPermission(ctx, requests[0]) {
-		t.Fatal("asynchronous protected callback not settled")
-	}
-	if _, err := w.store.AppliedMCPTransportReview(t.Context(), w.projectID, strings.TrimPrefix(requests[0].Object, "/marshal approve-task ")); err != nil {
-		t.Fatal("protected canonical application missing", err)
+	for _, expired := range []bool{false, true} {
+		t.Run(fmt.Sprintf("expired=%v", expired), func(t *testing.T) {
+			w, requests := process05QuestionFrontierFixture(t, false, false, process05ReviewFixtureOptions{started: time.Now().Add(-121 * time.Second), ttl: 15 * time.Minute})
+			cfg := bindWorkspaceMCP(t, w)
+			if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: strings.TrimPrefix(requests[0].Object, "/marshal approve-task "), who: "MARSHAL runtime"}); err != nil {
+				t.Fatal(err)
+			}
+			requests = w.permissions.queue.Take(false)
+			if len(requests) != 1 {
+				t.Fatal("exact production proposal question missing")
+			}
+			ctx := context.WithValue(t.Context(), privateDecisionRegistrationKey{}, true)
+			w.routeBuildPermission(ctx, requests[0])
+			id, p := pendingCodexDecision(t, w)
+			// A long-lived approval does not extend a single review question.
+			if expired {
+				w.permissions.mu.Lock()
+				p.deadline = p.deadline.Add(-121 * time.Second)
+				w.permissions.mu.Unlock()
+				_, err := decideMCP(cfg, "expired", id)
+				if err == nil || !strings.Contains(err.Error(), "no longer open") {
+					t.Fatalf("late answer: %v", err)
+				}
+				if _, err := w.store.AppliedMCPTransportReview(t.Context(), w.projectID, strings.TrimPrefix(requests[0].Object, "/marshal approve-task ")); err == nil {
+					t.Fatal("expired answer applied")
+				}
+				return
+			}
+			r := submitMCP(t, cfg, fmt.Sprintf(`{"submission_id":"after-generic-limit","proposal":{"action":"decide","id":%q,"allow":true,"reason":"model-free authenticated review timing fixture"}}`, id))
+			if r.State != "answer_accepted" {
+				t.Fatalf("protected answer not accepted: %+v", r)
+			}
+			if !w.routeBuildPermission(ctx, requests[0]) {
+				t.Fatal("asynchronous protected callback not settled")
+			}
+			if _, err := w.store.AppliedMCPTransportReview(t.Context(), w.projectID, strings.TrimPrefix(requests[0].Object, "/marshal approve-task ")); err != nil {
+				t.Fatal("protected canonical application missing", err)
+			}
+		})
 	}
 }
 

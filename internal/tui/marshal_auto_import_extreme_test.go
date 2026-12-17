@@ -77,7 +77,7 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			bin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho fixture-1\n"), 0700); err != nil {
+			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("fixture-1")+"exit 91\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -104,8 +104,7 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 			if err := s.Store.SaveGoalContract(ctx, goal, 0); err != nil {
 				t.Fatal(err)
 			}
-			profile := model.HarnessProfile{Harness: "codex", InstalledVersion: "fixture-1", SupportedModels: []string{"fixture-model"},
-				DefaultModel: "fixture-model", ProbeEvidenceID: "fixture-import", ProbedAt: time.Now()}
+			profile := checkedRoleProfile("codex", "fixture-1")
 			if err := s.Store.SaveHarnessProfile(ctx, profile); err != nil {
 				t.Fatal(err)
 			}

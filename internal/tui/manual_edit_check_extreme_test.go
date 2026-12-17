@@ -42,6 +42,7 @@ func manualEditCheckOrder(t *testing.T, w *Workspace, rt *app.Runtime) (context.
 		t.Fatal(err)
 	}
 	work := "printf done > result.txt\ngit add result.txt\ngit -c commit.gpgsign=false commit -qm 'Worker result'\n"
+	stubRoleModels(t, w, "claude")
 	bin := filepath.Join(t.TempDir(), "claude")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\nset -eu\n"+work+"printf '%s\\n' '"+string(event)+"'\n"), 0o700); err != nil {
 		t.Fatal(err)

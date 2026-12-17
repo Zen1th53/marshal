@@ -103,10 +103,20 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	// The owner's own chat message starts the turn that places the orders.
 	w.noteMarshalTurn("owner-turn", true)
 
-	projectDraft := mustSubmitChat(t, w, l, architecture)
-	if projectDraft.State != "applied" || !strings.Contains(projectDraft.Reason, "Architecture review is ready") {
-		t.Fatalf("architecture before goal intake = %+v", projectDraft)
+	waitForArchitecture := func(receipt proposalMCPReceipt) {
+		t.Helper()
+		if receipt.State != "applied" || !(strings.Contains(receipt.Reason, "Architecture review is ready") || strings.Contains(receipt.Reason, "architecture still runs")) {
+			t.Fatalf("architecture stage receipt = %+v", receipt)
+		}
+		// The tool can return progress before the Web review is available.
+		orderWaitFor(t, "the completed architecture review", func() bool {
+			m := w.marshalSession()
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return w.manualStage.Load() == nil && m.architecture != nil && m.architecture.URL != ""
+		})
 	}
+	waitForArchitecture(mustSubmitChat(t, w, l, architecture))
 	if goal, err := w.manualGoal(ctx); !errors.Is(err, model.ErrGoalNotFound) {
 		t.Fatalf("architecture request saved a goal: %+v (%v)", goal, err)
 	}
@@ -114,16 +124,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 	architecture = strings.Replace(architecture, "arch-1", "arch-2", 1)
 	// A saved goal is enough to open the review.
 	r := mustSubmitChat(t, w, l, architecture)
-	// The stage's own result comes back in the receipt when it is ready in time.
-	if r.State != "applied" || !strings.Contains(r.Reason, "Architecture review is ready") {
-		t.Fatalf("architecture stage receipt = %+v", r)
-	}
-	orderWaitFor(t, "the architecture review", func() bool {
-		m := w.marshalSession()
-		m.mu.Lock()
-		defer m.mu.Unlock()
-		return m.architecture != nil && m.architecture.URL != ""
-	})
+	waitForArchitecture(r)
 	if goal, err := w.manualGoal(ctx); err != nil || goal.OriginalRequest != "Document the interface" {
 		t.Fatalf("saved goal = %+v, %v", goal, err)
 	}

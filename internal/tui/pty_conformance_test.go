@@ -71,9 +71,10 @@ func setWinsize(f *os.File, rows, cols uint16) {
 
 // ptySession drives the compiled binary over a real terminal.
 type ptySession struct {
-	t      *testing.T
-	master *os.File
-	cmd    *exec.Cmd
+	t           *testing.T
+	master      *os.File
+	cmd         *exec.Cmd
+	waitStarted bool
 
 	mu  sync.Mutex
 	buf strings.Builder
@@ -163,9 +164,9 @@ func startPTYTUIUntil(t *testing.T, rows, cols uint16, bin, project string, env 
 	}()
 
 	t.Cleanup(func() {
-		if cmd.Process != nil {
-			cmd.Process.Kill()
-			cmd.Wait()
+		if !s.waitStarted {
+			_ = cmd.Process.Kill()
+			s.waitForExit(t)
 		}
 	})
 
@@ -229,6 +230,33 @@ func (s *ptySession) send(raw string) {
 		s.t.Fatalf("write to pty: %v", err)
 	}
 	time.Sleep(40 * time.Millisecond)
+}
+
+// Wait only once, including when cleanup follows a quit timeout.
+func (s *ptySession) waitForExit(t *testing.T) error {
+	t.Helper()
+	s.waitStarted = true
+	done := make(chan error, 1)
+	go func() { done <- s.cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(20 * time.Second):
+		_ = s.cmd.Process.Kill()
+		t.Fatal("terminal did not exit within 20 seconds")
+		return nil
+	}
+}
+
+func quitPTY(t *testing.T, terminal *ptySession) {
+	t.Helper()
+	terminal.sendLine("/quit")
+	terminal.mustSee("Leave this terminal?")
+	time.Sleep(keySettle + 300*time.Millisecond)
+	terminal.send("\r")
+	if err := terminal.waitForExit(t); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // sendLine types a line and presses Enter.

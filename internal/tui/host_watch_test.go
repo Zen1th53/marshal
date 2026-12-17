@@ -292,7 +292,7 @@ func TestHostPolicyEdgesLogAndNotice(t *testing.T) {
 	}
 	f.set(func(f *fakeHost) { f.free = 200e9; f.avail = 4 * gibBytes })
 	steps(h, c, 2)
-	if !logHas(h, "disk", "Disk space is fine again") || !logHas(h, "memory", "Available memory 4.00 GiB < threshold 8.00 GiB") {
+	if !logHas(h, "disk", "Disk space is fine again") || !logHas(h, "memory", "Available memory 4.00 GiB < threshold 6.20 GiB") {
 		t.Fatalf("log %+v", h.snapshot().Log)
 	}
 	if n := h.snapshot().Notice; !strings.Contains(n, "Available memory") {
@@ -473,7 +473,7 @@ func TestHostCPUBusy(t *testing.T) {
 		wantOK  bool
 	}{
 		{"two samples", []hostwatch.Sample{tick(10000, 8500), tick(12000, 10000)}, 25, true},
-		{"newest without ticks skipped", []hostwatch.Sample{tick(10000, 8500), tick(12000, 10000), noTick}, 25, true},
+		{"newest without ticks unavailable", []hostwatch.Sample{tick(10000, 8500), tick(12000, 10000), noTick}, 0, false},
 		{"one sample", []hostwatch.Sample{tick(10000, 8500)}, 0, false},
 		{"decreasing total", []hostwatch.Sample{tick(12000, 10000), tick(10000, 8500)}, 0, false},
 		{"fewer than two with ticks", []hostwatch.Sample{noTick, tick(12000, 10000), noTick}, 0, false},

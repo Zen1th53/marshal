@@ -42,6 +42,7 @@ func requiredProcess05TestRuntime(t *testing.T, fixture *MarshalService) *Runtim
 	if runtime.ProjectIdentity() != string(binding.ID) || runtime.Marshal().CanonicalPlanProjectID() != binding.ID {
 		t.Fatal("Process 05 and Marshal fixture identities differ")
 	}
+	installFixtureCLI(t, "codex", "")
 	return runtime
 }
 
@@ -84,10 +85,6 @@ func requiredGoalReportFixture(t *testing.T) (*Runtime, context.Context, model.G
 }
 func assertUnqualifiedHandoffFixtureRefused(*testing.T, *Runtime, string, error) bool { return false }
 
-func requiredProcess05TestHarnessName(name string) string                      { return name }
-func requiredProcess05PlanRequest(request CreatePlanRequest) CreatePlanRequest { return request }
 func requiredRegisterProcess05TestHarness(_ *testing.T, r *Runtime, name string, handle func(context.Context, execution.TaskExecution, execution.ConstraintPackage, string) (execution.TaskResult, error)) {
 	r.Execution().RegisterHarness(execution.NewMockHarness(name, handle))
 }
-
-func requiredProcess05TestModelProvider(original string) string { return original }
