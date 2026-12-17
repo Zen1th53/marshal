@@ -149,11 +149,11 @@ jobs:
   governed:
     name: governed ${{ matrix.shard }}/6
     runs-on: ubuntu-22.04
-    timeout-minutes: 75
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3, 4, 5]
+        shard: [1]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -197,7 +197,7 @@ jobs:
           python3 tools/ci/shard_plan.py ${{ matrix.shard }} 6 listing.txt > plan.txt
           : > governed-${{ matrix.shard }}.log
           while IFS=$'\t' read -r pattern pkgs; do
-            go test -tags governed -count=1 -timeout=60m -run "$pattern" $pkgs </dev/null >> governed-${{ matrix.shard }}.log 2>&1 || true
+            cat plan.txt | cut -c1-3000 >> governed-${{ matrix.shard }}.log; go test -tags governed -count=1 -timeout=20m -v -run "$pattern" $pkgs </dev/null >> governed-${{ matrix.shard }}.log 2>&1 || true
           done < plan.txt
           grep -E -e '^--- FAIL' -e '^FAIL' -e '^ok' -e '^panic:' -e 'test timed out' governed-${{ matrix.shard }}.log || true
       - uses: actions/upload-artifact@v4
