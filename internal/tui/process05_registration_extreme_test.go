@@ -60,25 +60,30 @@ func TestProcess05AnsweredBatchSettlesOnceWithoutRenewingTransportQuestions(t *t
 		time.Sleep(10 * time.Millisecond)
 	}
 	// A resume request is queued only after all four reviews have been applied.
-	// Wait until the next poll durably registers it, so the transport assertions
+	// Wait until the next poll has handled it, so the transport assertions
 	// cannot race the rest of the current batch under the race detector.
+	// Since v0.9.2 ("one Stop") the run's resume is the owner's Continue
+	// (Object "continue", OwnerConfirmation): the poll puts it in the owner's
+	// Inbox and never registers it as a question for the Marshal.
 	for {
-		events, err := w.store.ListEvents(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		registered := false
-		for _, event := range events {
-			if event.Type == "PERMISSION_REQUESTED" && event.Data["object"] == "/marshal resume" {
-				registered = true
-				break
+		resumes := 0
+		for _, req := range w.pendingInboxRequests() {
+			if req.IsRunResume() && req.OwnerConfirmation {
+				resumes++
 			}
 		}
-		if registered {
+		if resumes > 1 {
+			t.Fatalf("the poll queued %d resume requests, want one", resumes)
+		}
+		if resumes == 1 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("next polling cycle did not register the current resume question")
+			var objects []string
+			for _, req := range w.pendingInboxRequests() {
+				objects = append(objects, req.Kind+" "+req.Object)
+			}
+			t.Fatalf("next polling cycle did not put the current resume request in the owner's Inbox; Inbox: %q; Activity: %q", objects, orderLastOutput(w))
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
@@ -101,6 +106,9 @@ func TestProcess05AnsweredBatchSettlesOnceWithoutRenewingTransportQuestions(t *t
 	for _, event := range events {
 		if event.Type == "PERMISSION_REQUESTED" && strings.HasPrefix(fmt.Sprint(event.Data["object"]), "/marshal approve-task ") {
 			transportRequests++
+		}
+		if event.Type == "PERMISSION_REQUESTED" && event.Data["object"] == "continue" {
+			t.Fatal("the run's Continue was put to the Marshal instead of the owner")
 		}
 	}
 	if transportRequests != 4 {

@@ -355,9 +355,16 @@ func TestM11MarshalRetryReassignCancelCommands(t *testing.T) {
 		}
 	}
 
-	// The task is escalated: test /marshal cancel
+	// The task is escalated: test /marshal cancel. Since v0.9.9 ("Drop a task
+	// in Auto too") cancel drops the task: the default edition's typed cancel
+	// is the drop alias; the governed run writer drops it and asks for a plan
+	// that removes or replaces it.
 	out, err = ws.ExecuteCommand(ctx, "/marshal cancel "+taskID)
-	if err != nil || !strings.Contains(out, "cancelled") {
+	if marshal.ManualSafeguardsOptional {
+		if err != nil || !strings.HasPrefix(out, taskID+" is dropped") || !strings.Contains(out, "no longer blocks other merges") {
+			t.Fatalf("cancel output: %q %v", out, err)
+		}
+	} else if err != nil || out != "Task "+taskID+" dropped. Review and approve a plan that removes or replaces it before continuing." {
 		t.Fatalf("cancel output: %q %v", out, err)
 	}
 }

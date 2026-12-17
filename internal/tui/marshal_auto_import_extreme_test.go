@@ -173,7 +173,16 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 				if mode == "decline" {
 					choice = 'n'
 				}
-				card := inboxDecision(boardmodel.NewInboxItem(batch[0]))
+				// The card is the request as the Board shows it. With a
+				// host that is the host's copy: the typed /marshal approve
+				// above queued the same request (same key) in its own words.
+				shown := batch[0]
+				for _, it := range w.boardInbox() {
+					if it.Request.Key() == batch[0].Key() {
+						shown = it.Request
+					}
+				}
+				card := inboxDecision(boardmodel.NewInboxItem(shown))
 				// Since v0.9.2 a From-you key answers the card last
 				// painted; this card is the one on the Board.
 				w.boardUI.decisionRev = w.decisionRevision(card)
@@ -181,11 +190,14 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 					t.Fatalf("decision did not take %c", choice)
 				}
 				if host != nil && len(host.PendingPermissions()) != 0 {
-					t.Fatalf("owner request still pending: %+v", host.PendingPermissions())
+					t.Fatalf("owner request still pending (Board answer %q): %+v", w.boardAnswerText(), host.PendingPermissions())
 				}
 				if mode == "decline" {
 					assertDrafting()
-					if !strings.Contains(batch[0].Reason, "deliver after the required final check passes and you have accepted the architecture") {
+					// Since v0.9.1 ("Delivery in Auto is one owner step") the
+					// approval no longer authorizes delivery; it says delivery
+					// waits for the owner's Deliver card.
+					if !strings.Contains(batch[0].Reason, "Delivery waits for your Deliver card after the final check passes.") {
 						t.Fatalf("import approval did not disclose delivery: %q", batch[0].Reason)
 					}
 					if _, err := w.marshalApprove(ctx); err != nil {

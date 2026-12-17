@@ -124,8 +124,12 @@ func queueAutomaticProposalRequest(t *testing.T, w *Workspace, p marshalProposal
 func TestBusyReceiptNamesHolderWithoutEffects(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "SESSION-busy-holder")
 	runID := "RUN-busy-holder"
+	// The run is paused at T-1's rework limit, as its escalation says (the
+	// pause TestBusyAndPreApplyRefusalMatrix uses). Since v0.9.9 use-plan
+	// looks for an amended plan only for a pause one can resolve.
 	service, initialRev := seedMarshalRunForReceiptTest(t, w, runID, marshal.Run{
 		State: marshal.AwaitingUser,
+		Pause: &marshal.Pause{Reason: "T-1 hit rework limit", Detail: "rework limit reached", Code: marshal.CodeReworkLimit, Action: marshal.PauseRetryTask, TaskID: "T-1"},
 		Tasks: []marshal.Task{
 			{PlanTaskID: "T-1", Title: "Retryable task", Worker: "codex", State: marshal.Escalated, EscalationReason: "rework limit reached"},
 			{PlanTaskID: "T-2", Title: "Reviewing task", Worker: "claude", State: marshal.HandedIn},
@@ -183,9 +187,12 @@ func TestBusyReceiptNamesHolderWithoutEffects(t *testing.T) {
 			}
 			if tc.name == "use-plan" {
 				// A paused run needs an approved amendment before it can
-				// reserve work, so that refusal comes first.
+				// reserve work, so that refusal comes first, with no effect.
 				if !errors.Is(err, plan.ErrPlanNotFound) {
 					t.Fatalf("missing amendment: %v", err)
+				}
+				if stored, readErr := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID); readErr != nil || stored.Revision != initialRev {
+					t.Fatalf("use-plan mutated the run: rev=%d (want %d) err=%v", stored.Revision, initialRev, readErr)
 				}
 				return
 			}

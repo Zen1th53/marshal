@@ -585,7 +585,10 @@ func TestManualOwnerWordsAreNotProtocol(t *testing.T) {
 	if got := manualOwnerWords(manualBuildStartedReply("order-1")); !strings.Contains(got, "/marshal merge order-1") {
 		t.Errorf("owner words miss the typed command: %q", got)
 	}
-	if got := manualOwnerWords(manualStageCall("merge", "")); !strings.Contains(got, "type /marshal merge on the Board") {
+	// Since v0.8.5 a /marshal line typed in the chat runs as the Board
+	// command, so the owner's words no longer send him to the Board (0.8.9:
+	// "chat commands are no longer described as on the Board").
+	if got := manualOwnerWords(manualStageCall("merge", "")); got != "tell the Marshal, or type /marshal merge" {
 		t.Errorf("stage without task = %q", got)
 	}
 	if !strings.Contains(manualBuildStartedReply("order-1"), manualChatOnlyNote) {

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/constitution"
@@ -139,10 +140,20 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			if _, err := stage(ctx); err != nil {
 				t.Fatal(err)
 			}
-			orderWaitFor(t, "the chat build outcome in Activity", func() bool {
-				return strings.Contains(orderLastOutput(w), tc.outcome)
-			})
-			assertDetails(orderLastOutput(w))
+			chatSeen := true
+			for deadline := time.Now().Add(20 * time.Second); !strings.Contains(orderLastOutput(w), tc.outcome); time.Sleep(20 * time.Millisecond) {
+				if time.Now().After(deadline) {
+					// Name what Activity says instead, so a changed outcome
+					// line can be told from a build that never ended, and go
+					// on to the Web build so its receipt is shown too.
+					t.Errorf("timed out waiting for the chat build outcome in Activity; Activity says: %q", orderLastOutput(w))
+					chatSeen = false
+					break
+				}
+			}
+			if chatSeen {
+				assertDetails(orderLastOutput(w))
+			}
 
 			create("RUN-web-build")
 			action := runTestAction(t, w, mustRunCapability(t, w, "manual/build"), "web-build-"+tc.name, webboard.SettingPayload{})
