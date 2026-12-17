@@ -11,6 +11,7 @@
 - Editing the goal prevents work approved for an earlier revision from being marked complete.
 - Withdrawing a final repair now saves its task status with the same checks as other tasks.
 - Pressing Enter at the prompt to replace an older control centre now selects Yes.
+- When a second reviewer fails in Manual, its error is shown with secrets masked and hidden text-direction characters removed.
 
 ## 1.0.4
 

@@ -221,9 +221,24 @@ func TestManualReviewSkipReasonDropsFormatCharsAndTokens(t *testing.T) {
 	service.CrossReview = func(context.Context, marshal.Task, marshal.HandIn, marshal.Control) (marshal.Review, string, error) {
 		return marshal.Review{}, "codex", errors.New("reviewer failed \u202e " + token + " end")
 	}
+	// v0.9.11: an independent reviewer that cannot run stops the review
+	// with its reason, in the reply or the refusal and in the task's
+	// history, never with the raw error's secret or format characters.
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
-	if err != nil || !strings.Contains(reply, "was skipped") || strings.Contains(reply, "\u202e") || strings.Contains(reply, token) {
+	said := reply
+	if err != nil {
+		said = err.Error()
+	}
+	if !strings.Contains(said, "reviewer failed") || strings.Contains(said, "\u202e") || strings.Contains(said, token) {
 		t.Fatalf("review reply = %q, %v", reply, err)
+	}
+	attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), result.RunID)
+	if err != nil || len(attempts) == 0 || attempts[0].Stage != "review" {
+		t.Fatalf("attempts = %+v, %v", attempts, err)
+	}
+	last := attempts[0].Outcome
+	if !strings.HasPrefix(last, "review stopped") || strings.Contains(last, "\u202e") || strings.Contains(last, token) {
+		t.Fatalf("review outcome = %q", last)
 	}
 }
 
