@@ -35,6 +35,7 @@
 - Routing tasks around a provider ends with "choose Ctrl+K Continue or use the Web Continue button" instead of "continue to continue."
 - On a narrow terminal (60 columns) the paused card's Decide pane shows what its keys are bound to on one line again, instead of cutting it off.
 - When a worker is refused a tool after a long report, the build failure still quotes the worker's own reason instead of the start of the report.
+- When no provider can plan yet, the launch screen that says so is decided while the opening screen still shows, so it no longer appears over Home a few seconds later and takes the keys you were typing.
 - In `Ctrl+K`, typing "retry", the example the list itself suggests, finds the step under From you again (`y`), as it did before 0.9.4.
 
 ## 1.0.4

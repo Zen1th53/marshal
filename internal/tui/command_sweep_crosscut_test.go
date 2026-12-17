@@ -656,7 +656,12 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 		}
 		return true
 	}
-	passLaunchScreen()
+	// On the classic screen the launch decision ends while commands can
+	// already be typed, so wait for that screen before typing: these fakes
+	// always lead to it.
+	for appear := time.Now().Add(ptyWait(30 * time.Second)); time.Now().Before(appear) && !passLaunchScreen(); {
+		time.Sleep(50 * time.Millisecond)
+	}
 	s.sendLine("/marshal approve-task unrelated-id")
 	s.mustSee("does not belong to the active Marshal plan")
 	passLaunchScreen()

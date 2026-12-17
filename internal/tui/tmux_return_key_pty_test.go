@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -38,6 +39,23 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	w.tmuxMarshalPaneID = pane
 	if _, err := tmux.RunCommand(ctx, "respawn-pane", "-k", "-t", pane, "-c", project, bin, "tui"); err != nil {
 		t.Fatal(err)
+	}
+	// The Marshal in the pane keeps writing under the project folder; stop
+	// it and wait for it to exit before the project's TempDir is removed
+	// (cleanups run last-registered first).
+	if out, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", pane, "#{pane_pid}"); err == nil {
+		if pid, convErr := strconv.Atoi(strings.TrimSpace(string(out))); convErr == nil && pid > 0 {
+			t.Cleanup(func() {
+				_ = syscall.Kill(pid, syscall.SIGTERM)
+				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+					if syscall.Kill(pid, 0) != nil {
+						return
+					}
+				}
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+				time.Sleep(200 * time.Millisecond)
+			})
+		}
 	}
 	master, slave := openPTY(t)
 	setWinsize(slave, 30, 120)
