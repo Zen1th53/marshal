@@ -81,9 +81,14 @@ func TestWebRunOpReceiptMatrix(t *testing.T) {
 				t.Fatalf("expired: %+v", r)
 			}
 
-			stale := runTestAction(t, w, cap, "60112233445566778899aabbccddeeff", webboard.SettingPayload{})
-			if _, err := w.ExecuteCommand(t.Context(), "/stop all"); err != nil {
+			// The refused commit never entered the writer. Release its queued
+			// claim as the browser does before admitting another tab.
+			if _, err := w.store.RefuseWebSetting(t.Context(), *expired.Command, "authority_changed"); err != nil {
 				t.Fatal(err)
+			}
+			stale := runTestAction(t, w, cap, "60112233445566778899aabbccddeeff", webboard.SettingPayload{})
+			if out, err := w.ExecuteCommand(t.Context(), "/stop all"); err != nil || out != stopWorkAnswer {
+				t.Fatalf("terminal Stop: %q %v", out, err)
 			}
 			if r := w.webWorkCommand(stale); r.Status != "refused" {
 				t.Fatalf("stale after terminal Stop: %+v", r)

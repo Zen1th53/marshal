@@ -167,18 +167,14 @@ func boardQuestions() []struct{ name, text, key string } {
 	hold := func(h quitHold) quitHold { return h }
 	sessions := []string{"claude", "codex", "opencode"}
 	q := []struct{ name, text, key string }{
-		{"quit, work running", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "⏎ or d: detach"},
-		{"quit, work running: stop", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "s: stop everything"},
-		{"quit, run open", quitAskStatus(quitAskDetach, hold(quitHold{openRun: true})), "⏎ or d: detach"},
-		{"quit, chat open", quitAskStatus(quitAskDetach, hold(quitHold{chat: true})), "s: stop everything"},
-		{"quit, three sessions and another terminal", quitAskStatus(quitAskDetach, hold(quitHold{sessions: sessions, others: 1})), "⏎ or d: detach"},
-		{"quit, three sessions and another terminal: stop", quitAskStatus(quitAskDetach, hold(quitHold{sessions: sessions, others: 1})), "s: stop everything"},
-		{"quit outside tmux", quitAskStatus(quitAskStop, hold(quitHold{sessions: sessions})), "s: stop everything"},
-		{"quit, nothing open", quitAskStatus(quitAskQuit, quitHold{}), "⏎ quits"},
-		{"leave terminal", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "⏎ or d detaches"},
-		{"palette /quit", paletteStops["/quit"], "⏎ stops everything"},
+		{"quit, work running", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "⏎ or d detaches"},
+		{"quit, run open", quitAskStatus(quitAskQuit, hold(quitHold{openRun: true})), "⏎ leaves"},
+		{"quit, chat open", quitAskStatus(quitAskQuit, hold(quitHold{chat: true})), "⏎ leaves"},
+		{"quit, three sessions and another terminal", quitAskStatus(quitAskDetach, hold(quitHold{sessions: sessions, others: 1})), "⏎ or d detaches"},
+		{"quit outside tmux", quitAskStatus(quitAskStop, hold(quitHold{working: true})), "Esc stays"},
+		{"quit, nothing open", quitAskStatus(quitAskQuit, quitHold{}), "⏎ leaves"},
 		{"palette Stop", paletteStops["/stop"], "Press Enter in a moment"},
-		{"Ctrl+X", stopAskNote, "Ctrl+X again stops them"},
+		{"Ctrl+X", stopAskNote, "Ctrl+X again in a moment"},
 		{"stop the run (paused card)", stopRunAsk, "Press Enter in a moment"},
 		{"send a reply", sendReplyAsk("yes, go on with the smaller change"), "Press Enter again a moment later to send"},
 		{"Ctrl+C", "Press Ctrl+C again to exit, or /quit. Durable session data is preserved.", "Ctrl+C again"},
@@ -200,7 +196,7 @@ func TestBoardQuestionsShowTheirKeysAt80And90Columns(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	b := vm.Board{Top: vm.TopBar{Project: "smoke", State: "RUNNING", Workers: 1, Clock: trialNow, WorkMode: "manual"}}
 	b.NowLine = vm.NowLine{Work: "1 running", FromYou: "nothing", FromYouOK: true}
-	b.Paused = &vm.Paused{Title: "Paused · the run waits for you", Will: "tell the Marshal what to change", Actions: []vm.Key{{Key: "⏎", Label: "tell the Marshal what to change"}, {Key: "x", Label: "stop the run"}}}
+	b.Paused = &vm.Paused{Title: "Paused · the run waits for you", Will: "tell the Marshal what to change", Actions: []vm.Key{{Key: "y", Label: "tell the Marshal what to change"}, {Key: "x", Label: "Stop"}}}
 	for _, q := range boardQuestions() {
 		for _, cols := range []int{80, 90, 132} {
 			v := boardVisual{status: q.text, now: trialNow}

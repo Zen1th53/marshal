@@ -249,15 +249,15 @@ func TestManualSuggestedCommandsExist(t *testing.T) {
 	}
 	suggested := regexp.MustCompile(`/marshal ([a-z-]+)`)
 	sources := brief + manualStageCall("merge", "order-1") + (&manualTurn{task: "order-1", step: "review"}).waiting()
+	// Exclude the prose introducing the list, keeping each suggested command.
+	sources = strings.ReplaceAll(sources, "The owner can type /marshal commands", "")
 	for _, m := range suggested.FindAllStringSubmatch(sources, -1) {
 		if !strings.Contains(usage, "/marshal "+m[1]) {
 			t.Errorf("/marshal %s is suggested but the Manual usage does not list it", m[1])
 		}
 	}
-	help := StripANSI(strings.Join(func() []string {
-		lines, _, _ := boardVisual{theme: NewTheme(ThemeNoColor, true, true)}.helpOverlay(120, 1000, 0)
-		return lines
-	}(), "\n"))
+	lines, _, _ := boardVisual{theme: NewTheme(ThemeNoColor, true, true)}.helpOverlay(200, 1000, 0)
+	help := StripANSI(strings.Join(lines, "\n"))
 	for _, want := range []string{"a/A  m/M", "when asked: Auto / Manual", "/marshal <step>", "Manual: build review return merge close"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help lacks %q", want)

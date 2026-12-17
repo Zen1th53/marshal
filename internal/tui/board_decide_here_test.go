@@ -10,8 +10,7 @@ import (
 )
 
 // Trial: Home said "o decides here", but o with no card typed "o" into the
-// say line ("to the Marshal › o"). o is always the Board's key: with no card
-// it says why and opens nothing.
+// say line ("to the Marshal › o"). Home now explains how to open actions.
 func TestOWithNoCardNeverTypesIntoTheSayLine(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
@@ -25,7 +24,7 @@ func TestOWithNoCardNeverTypesIntoTheSayLine(t *testing.T) {
 	if w.boardUI.decisionFocus != "" {
 		t.Fatal("o focused a card that is not there")
 	}
-	if !strings.Contains(dvOutput(w), "Nothing waits for you to decide") {
+	if !strings.Contains(dvOutput(w), "o does nothing here. s writes to the Marshal; Ctrl+K opens actions.") {
 		t.Fatalf("answer %q", dvOutput(w))
 	}
 }

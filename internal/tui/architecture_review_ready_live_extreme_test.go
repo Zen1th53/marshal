@@ -59,8 +59,9 @@ func TestBrowserAcceptsAnArchitectureAndItsRevisionOnTheirOwnReviews(t *testing.
 		if gates := w.ownerGates(nil); len(gates) != 1 || gates[0].contractDigest != digest {
 			t.Fatalf("the card of %s is not the one waiting: %+v", rev, gates)
 		}
-		if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusDecision {
-			t.Fatalf("o did not open the card of %s: %q", rev, dvOutput(w))
+		w.runBoardAction(t.Context(), "home.decide")
+		if w.boardUI.decisionFocus != focusDecision {
+			t.Fatalf("Decide did not open the card of %s: %q", rev, dvOutput(w))
 		}
 		pane := waitBoardPane(t, w, "the ready card of "+rev, func(p string) bool { return strings.Contains(p, paneReady) && !strings.Contains(p, panePreparing) })
 		assertBrowserOnlyArchitecture(t, pane)

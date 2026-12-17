@@ -334,9 +334,9 @@ func TestHostedArchitectureFragmentStaysInBrowserHandoff(t *testing.T) {
 		t.Fatal("the hosted handoff reached the terminal clipboard writer")
 		return false, nil
 	}
-	w.handleV2DecisionKey(runeKey('c'), v2Decision{kind: decisionArchitecture, gate: ownerGate{kind: decisionArchitecture}})
-	if !strings.Contains(quitAnswer(w), "Press a") {
-		t.Fatal("the hosted copy key did not direct the owner to the browser shortcut")
+	before := quitAnswer(w)
+	if w.handleV2DecisionKey(runeKey('c'), v2Decision{kind: decisionArchitecture}) || quitAnswer(w) != before {
+		t.Fatal("the retired copy key acted on the hosted review")
 	}
 }
 
