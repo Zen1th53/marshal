@@ -16,6 +16,7 @@
 - On a paused card you opened, `y` alone no longer runs the card's action: press `y`, then Enter a moment later, as the card says.
 - A Manual merge delivered without a final check names the branch the work is on again, and says so when your checkout is on another branch or on none.
 - When a Manual build's work is sent back, the reply again gives the full reason (such as naming the file in the order's files), where the worker's commit, branch and worktree are kept, and how to widen the task.
+- Searching `Ctrl+K` for "say" lists "say to the Marshal" first again.
 
 ## 1.0.4
 
