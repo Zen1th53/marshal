@@ -88,6 +88,11 @@ func (c *FirstUseCard) Render(v FirstUseView, actions FirstUseActions) []string 
 		label := e.Label()
 		row(mark+" ", ink, label+strings.Repeat(" ", max(1, 16-uniseg.StringWidth(label)))+string(e.State), fuNormal)
 	}
+	for _, e := range c.data.Engines {
+		if reason := c.data.RowReason(e); reason != "" {
+			line(reason, fuDim)
+		}
+	}
 	if g := c.data.Guidance; g != nil {
 		line("", fuNormal)
 		line(g.Reason, fuNormal)
