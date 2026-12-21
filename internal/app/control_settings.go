@@ -57,9 +57,7 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 		}
 	}
 	rows = append(rows, userRows...)
-	for _, c := range prefs.Changes {
-		changes = append(changes, store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At})
-	}
+	changes = append(changes, prefs.DisplayChanges()...)
 	for _, key := range []string{"notifications", "memory-channel", "session-import"} {
 		path, _ := controlProjectFileSetting(root, key)
 		p, err := settingscatalog.ReadScopedPreference(path, key)

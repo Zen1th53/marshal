@@ -72,8 +72,22 @@ func StatusLabels() map[string]string {
 	}
 }
 
-// StatusDropOrder lists whole segments to omit under width pressure.
+// StatusDropOrder lists whole segments to omit when the Web line overflows.
 // Mode remains accessible even when the editor switch is off.
 func StatusDropOrder() []string {
-	return []string{"time", "tokens", "plan", "path", "branch", "ctx", "task", "limits", "engine", "host"}
+	return append(statusDropPrefix(), "host")
+}
+
+// TerminalStatusDropOrder preserves host warnings. A regular mode segment
+// drops last. The compact switch stays pinned when mode is disabled.
+func TerminalStatusDropOrder(compactMode bool) []string {
+	order := statusDropPrefix()
+	if compactMode {
+		return order
+	}
+	return append(order, "mode")
+}
+
+func statusDropPrefix() []string {
+	return []string{"time", "tokens", "plan", "path", "branch", "ctx", "task", "limits", "engine"}
 }

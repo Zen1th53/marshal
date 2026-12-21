@@ -63,36 +63,60 @@ func ConsolePreferenceFor(p Preferences) (ConsolePreference, error) {
 	return c, nil
 }
 
-func decodeConsolePreference(raw string) (ConsolePreference, error) {
-	// A missing or null switch must not silently disable a segment or Advanced.
-	var record struct {
-		Version  int   `json:"version"`
-		Advanced *bool `json:"advanced"`
-		Layout   []struct {
-			ID      string `json:"id"`
-			Enabled *bool  `json:"enabled"`
-		} `json:"layout"`
-	}
+// decodeConsoleObject consumes each required field exactly once. The standard
+// struct decoder accepts duplicate and case-folded names with last-value wins.
+func decodeConsoleObject(raw string, fields map[string]any) error {
+	invalid := errors.New("invalid console preference object")
 	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&record); err != nil || strings.TrimSpace(raw[dec.InputOffset():]) != "" {
-		return ConsolePreference{}, errors.New("invalid console preference")
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return invalid
 	}
-	if record.Version != 1 {
-		return ConsolePreference{}, fmt.Errorf("unsupported console preference version %d", record.Version)
+	for dec.More() {
+		tok, err := dec.Token()
+		name, ok := tok.(string)
+		if err != nil || !ok || fields[name] == nil {
+			return invalid
+		}
+		if err := dec.Decode(fields[name]); err != nil {
+			return invalid
+		}
+		delete(fields, name)
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') || len(fields) != 0 || strings.TrimSpace(raw[dec.InputOffset():]) != "" {
+		return invalid
+	}
+	return nil
+}
+
+func decodeConsolePreference(raw string) (ConsolePreference, error) {
+	var version int
+	var advanced *bool
+	var layout []json.RawMessage
+	if err := decodeConsoleObject(raw, map[string]any{
+		"version": &version, "advanced": &advanced, "layout": &layout,
+	}); err != nil {
+		return ConsolePreference{}, err
+	}
+	if version != 1 {
+		return ConsolePreference{}, fmt.Errorf("unsupported console preference version %d", version)
 	}
 	ids := StatusIDs()
-	if record.Advanced == nil || len(record.Layout) != len(ids) {
+	if advanced == nil || len(layout) != len(ids) {
 		return ConsolePreference{}, errors.New("incomplete console preference")
 	}
-	c := ConsolePreference{Version: record.Version, Advanced: *record.Advanced}
+	c := ConsolePreference{Version: version, Advanced: *advanced}
 	seen := make(map[string]bool)
-	for _, segment := range record.Layout {
-		if segment.Enabled == nil || !slices.Contains(ids, segment.ID) || seen[segment.ID] {
+	for _, rawSegment := range layout {
+		var id string
+		var enabled *bool
+		if err := decodeConsoleObject(string(rawSegment), map[string]any{"id": &id, "enabled": &enabled}); err != nil {
+			return ConsolePreference{}, err
+		}
+		if enabled == nil || !slices.Contains(ids, id) || seen[id] {
 			return ConsolePreference{}, errors.New("invalid status segment")
 		}
-		seen[segment.ID] = true
-		c.Layout = append(c.Layout, StatusSegment{segment.ID, *segment.Enabled})
+		seen[id] = true
+		c.Layout = append(c.Layout, StatusSegment{id, *enabled})
 	}
 	return c, nil
 }
@@ -105,4 +129,68 @@ func ApplyConsolePreference(path string, c ConsolePreference, actor string, expe
 		return Preferences{}, err
 	}
 	return ApplyPreference(path, ConsolePreferenceKey, string(data), actor, expected)
+}
+
+// DisplayChanges projects user receipts for settings snapshots. Keep the
+// complete old and new values in Preferences for persistence and audit.
+func (p Preferences) DisplayChanges() []Change {
+	// Adjacent edits usually share an endpoint. Decode each distinct layout
+	// only once per snapshot, including when Advanced is toggled repeatedly.
+	cache := make(map[string]ConsolePreference)
+	lookup := func(raw string) ConsolePreference {
+		if c, ok := cache[raw]; ok {
+			return c
+		}
+		c, err := decodeConsolePreference(raw)
+		if err != nil {
+			c = ConsolePreference{}
+		}
+		cache[raw] = c
+		return c
+	}
+	out := make([]Change, 0, len(p.Changes))
+	for _, c := range p.Changes {
+		if c.Key == ConsolePreferenceKey {
+			c.Old, c.New = consoleChangeSummary(lookup(c.Old), lookup(c.New))
+		}
+		out = append(out, Change{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At})
+	}
+	return out
+}
+
+func consoleChangeSummary(old, next ConsolePreference) (string, string) {
+	if old.Version == 0 || next.Version == 0 {
+		return "details unavailable", "details unavailable"
+	}
+	first, count := -1, 0
+	for i, segment := range old.Layout {
+		if segment != next.Layout[i] {
+			if first < 0 {
+				first = i
+			}
+			count++
+		}
+	}
+	summary := func(c ConsolePreference) string {
+		state := func(on bool) string {
+			if on {
+				return "on"
+			}
+			return "off"
+		}
+		var parts []string
+		if old.Advanced != next.Advanced || count == 0 {
+			parts = append(parts, "Advanced "+state(c.Advanced))
+		}
+		if count > 0 {
+			s := c.Layout[first]
+			slot := fmt.Sprintf("Position %d: %s %s", first+1, s.ID, state(s.Enabled))
+			if count > 1 {
+				slot += fmt.Sprintf(" (+%d more)", count-1)
+			}
+			parts = append(parts, slot)
+		}
+		return strings.Join(parts, ", ")
+	}
+	return summary(old), summary(next)
 }

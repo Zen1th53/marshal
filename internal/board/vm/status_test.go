@@ -77,3 +77,31 @@ func TestStatusSegmentMetadata(t *testing.T) {
 		t.Fatalf("drop order: %s", got)
 	}
 }
+
+func TestTerminalStatusDropOrder(t *testing.T) {
+	layout := settingscatalog.StatusLayout("mode", "host")
+	before := slices.Clone(layout)
+	preview := PreviewStatus(layout)
+	order := TerminalStatusDropOrder(preview.CompactMode)
+	if got := strings.Join(order, " "); got != "time tokens plan path branch ctx task limits engine mode" {
+		t.Fatalf("terminal drop order: %s", got)
+	}
+	// Only one segment fits alongside the focus indicator.
+	line := slices.Clone(preview.Enabled)
+	for _, id := range order {
+		if len(line) <= 1 {
+			break
+		}
+		if i := slices.Index(line, id); i >= 0 {
+			line = slices.Delete(line, i, i+1)
+		}
+	}
+	if !slices.Equal(line, []string{"host"}) || !slices.Equal(layout, before) {
+		t.Fatalf("lost host warning or changed layout: %v, %v", line, layout)
+	}
+	layout[0].Enabled = false
+	preview = PreviewStatus(layout)
+	if !preview.CompactMode || !slices.Equal(TerminalStatusDropOrder(preview.CompactMode), order[:len(order)-1]) {
+		t.Fatal("compact mode and host warning must both stay pinned")
+	}
+}
