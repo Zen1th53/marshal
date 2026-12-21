@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "180dcba80ed7e00905b3e33b7e69d742dee0419be365b5b37abb3f07c0f423f8",
-      "bytes": 220967
+      "sha256": "d27b9d754031548089b4d4bf2b8f81b31db6ac4fc411ac0b04c0dffa8463f046",
+      "bytes": 221057
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -581,7 +581,7 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "de93fbf1b1e18977c9e1625f8561642c089491d31410805af94995818f379e13",
+      "sha256": "3d9c8168d8b070d6b9dbf72952603236e126d2378ae64e0dfba917d9a7e8de62",
       "bytes": 7864
     },
     {
@@ -651,7 +651,7 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "72913b9c22a79019027ad3fd6eb853c572a0a4abded1933e37cc31a43c2747ec",
+      "sha256": "7cf8475f7c05290e0980ffd2626ac378439ff0cefe26cc6135e7bed94dd69e7f",
       "bytes": 11983
     },
     {
@@ -661,8 +661,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "3534a15d26cade607d8f27cfea0b33aeaaa351129ce059bfbac915face80412f",
-      "bytes": 14432
+      "sha256": "022ca28b5ed56c8985d0c0ff09de33d2a094f4913cab6e8c8b1b7cb873d93418",
+      "bytes": 14516
     },
     {
       "path": "examples/01-codex-task.json",
@@ -21766,7 +21766,7 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "571969ecaa6adca43c37ed5f3f886e391b3bc36b851e815beb416d984ca7c660",
+      "sha256": "f5989675ff6cf1333676487ca0c0dc441dcb934b6c874db96e9312db66eeabb6",
       "bytes": 3629
     },
     {

@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 1.0.5
+
+Nothing to do. Your projects, settings and memory are kept.
+
 ## Upgrading to 1.0.4
 
 Nothing to do. Your projects, settings and memory are kept.
