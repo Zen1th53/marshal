@@ -407,14 +407,23 @@ func TestTranscriptKeepsPrivateTextOut(t *testing.T) {
 	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventText, MessageID: "m3", Text: "late " + key})
 	transcriptObserve(t, s, 1, ct.Event{Kind: ct.EventExit, Text: "PRIVATE-EXIT"})
 
-	texts := 0
+	// Put the messages together as a display does.
+	messages := map[string]string{}
 	for _, r := range transcriptOf(t, journal) {
-		if r.Event.Kind == ct.EventText && strings.HasPrefix(r.Event.Text, filler) && strings.HasSuffix(r.Event.Text, filler) {
-			texts++
+		switch r.Event.Kind {
+		case ct.EventTextDelta:
+			messages[r.Event.MessageID] += r.Event.Text
+		case ct.EventText:
+			messages[r.Event.MessageID] = r.Event.Text
 		}
 	}
-	if texts != 2 {
-		t.Fatalf("%d of the two long messages are there with their plain text", texts)
+	for _, id := range []string{"m1", "m2"} {
+		if text := messages[id]; !strings.HasPrefix(text, filler) || !strings.HasSuffix(text, filler) || len(text) <= 2*len(filler) {
+			t.Errorf("message %s lost plain text: %q", id, text)
+		}
+	}
+	if len(messages) != 2 {
+		t.Errorf("%d messages are displayed", len(messages))
 	}
 	for _, suffix := range []string{"", "-wal"} {
 		content, err := os.ReadFile(path + suffix)

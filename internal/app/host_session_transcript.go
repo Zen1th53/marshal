@@ -186,7 +186,9 @@ func ReadSessionTranscript(ctx context.Context, journal *hostlog.Store, cursor h
 
 // RecordTurn records that an owner turn reached a state, and returns what
 // became visible. Record TranscriptRunning before the turn is sent: an event of
-// a turn that is not running is not displayed.
+// a turn that is not running is not displayed. When the driver then refuses the
+// turn, record TranscriptInterrupted; TranscriptRefused is for a turn that never
+// ran.
 //
 // A message that only waits in the outbox has no state here and must not be
 // recorded. Turns that Marshal sends itself are ignored. Recording the same
