@@ -643,6 +643,19 @@ func limits(in []vm.ProviderLimits) []ProviderLimits {
 	return out
 }
 
+// A provider can report milliseconds as Unix seconds. Keep the measured
+// headline and only send deadlines that time.Time can encode as RFC 3339.
+func plannerResets(resets []vm.LimitReset) []vm.LimitReset {
+	var valid []vm.LimitReset
+	var buf [40]byte
+	for _, reset := range resets {
+		if _, err := reset.At.AppendText(buf[:0]); err == nil {
+			valid = append(valid, reset)
+		}
+	}
+	return valid
+}
+
 // FromBoard is b in its wire form. Every slice is non-nil, so the page reads
 // an empty list, never null.
 func FromBoard(b vm.Board) Frame {
@@ -656,7 +669,7 @@ func FromBoard(b vm.Board) Frame {
 		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, DeliveryBranch: b.NowLine.DeliveryBranch, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, StallWaiting: b.NowLine.StallWaiting, EarlierRuns: b.NowLine.EarlierRuns, FromYou: b.NowLine.FromYou, FromYouArchitecture: b.NowLine.FromYouArchitecture, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatStartup: b.NowLine.ChatStartup, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending, NotDeliveredBranch: b.NowLine.NotDeliveredBranch},
 		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, ModelDefault: b.Marshal.ModelDefault, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
 			ContextPct: b.Marshal.ContextPct, ContextUsed: b.Marshal.ContextUsed, ContextWindow: b.Marshal.ContextWindow,
-			Limit5hResets: b.Marshal.Limit5hResets, WeeklyResets: b.Marshal.WeeklyResets,
+			Limit5hResets: plannerResets(b.Marshal.Limit5hResets), WeeklyResets: plannerResets(b.Marshal.WeeklyResets),
 			Limit5hPct: b.Marshal.Limit5hPct, WeeklyPct: b.Marshal.WeeklyPct, ChatBound: b.Marshal.ChatBound,
 			InputClear: b.Marshal.InputClear, InputKnown: b.Marshal.InputKnown},
 		Plan: Plan{Title: b.Plan.Title, Accepted: b.Plan.Accepted, Stages: []Stage{}, Done: b.Plan.Done, Active: b.Plan.Active,
