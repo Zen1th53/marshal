@@ -83,12 +83,13 @@ func (s *MarshalService) beginOwnerCheck(ctx context.Context, runID, taskID, com
 		return false
 	}
 	task := *t
-	bg := context.WithoutCancel(ctx)
-	go func() {
-		state, line := s.runOwnerCheck(bg, runID, task, command, commit)
-		s.finishOwnerCheck(bg, runID, taskID, command, commit, state, line)
-	}()
-	return true
+	return s.ownedChecks().start(ctx, func(ctx context.Context) {
+		state, line := s.runOwnerCheck(ctx, runID, task, command, commit)
+		if ctx.Err() != nil {
+			return // cut by closing the runtime: that is no outcome of the check
+		}
+		s.finishOwnerCheck(ctx, runID, taskID, command, commit, state, line)
+	})
 }
 
 // runOwnerCheck runs the command in a clean checkout of the task's recorded
@@ -235,7 +236,7 @@ func (s *MarshalService) finishOwnerCheck(ctx context.Context, runID, taskID, co
 	writer := s.runWriter(runID)
 	// A long step may hold the writer: wait for it, a bounded while.
 	var locked bool
-	for deadline := time.Now().Add(ownerCheckWriterWait); !locked && time.Now().Before(deadline); {
+	for deadline := time.Now().Add(ownerCheckWriterWait); !locked && ctx.Err() == nil && time.Now().Before(deadline); {
 		locked = lockManualRun(ctx, writer, false) == nil
 	}
 	if !locked {
