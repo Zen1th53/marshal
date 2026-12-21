@@ -7676,18 +7676,18 @@
     },
     {
       "path": "internal/chattransport/codexrpc/client.go",
-      "sha256": "e64985983f8011448cd1e733c5aa0f716cda0292bf1a7e2bd46be399aec7e3b9",
-      "bytes": 13330
+      "sha256": "92b8638d1b17bd8f296bc41cf628ca9e579666ac61a0945bcc7ba5cf6a2b43bb",
+      "bytes": 13287
     },
     {
       "path": "internal/chattransport/codexrpc/client_test.go",
-      "sha256": "61fa9ce9620fd7df8fc55eee598b74f19c68ae6ba9973f80330dde132884596f",
-      "bytes": 18777
+      "sha256": "dce957d4d14123e295328bd7c66f352a6b0ed94c1335a9b73d3f34a5a346e072",
+      "bytes": 19107
     },
     {
       "path": "internal/chattransport/codexrpc/messages.go",
-      "sha256": "3612d9b0dfdac94e580c36d780a6801d17868ee7b0b1f335e6b8e6eb21e6e5ff",
-      "bytes": 5248
+      "sha256": "5df908345530072da9a6ea9ab7c9a694fb02d58a597957a189947143adf9021b",
+      "bytes": 5435
     },
     {
       "path": "internal/chattransport/codexrpc/messages_test.go",
