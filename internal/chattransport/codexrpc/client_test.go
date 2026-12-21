@@ -423,6 +423,7 @@ func TestBrokenMessagesEndTheConnection(t *testing.T) {
 		`{"id":null,"method":"a"}`,
 		`{"id":1.5,"method":"a"}`,
 		`{"id":{},"method":"a"}`,
+		`{"id":"` + strings.Repeat("i", maxID) + `","method":"a"}`,
 		`{"id":2,"result":1}`,
 		`{"id":"1","result":1}`,
 		`{"id":null,"error":{"code":-32700,"message":"parse error"}}`,
@@ -527,7 +528,7 @@ func TestServerThatStopsReading(t *testing.T) {
 }
 
 func TestUnreadMessagesAreBoundedAndNeverSkipped(t *testing.T) {
-	c, s := connect(t, limits{frame: 4096, unread: 4 * messageOverhead, unsent: 4})
+	c, s := connect(t, limits{frame: 4096, unread: 4 * (messageOverhead + len(`{"method":"0"}`)), unsent: 4})
 	for i := range 6 {
 		s.say(fmt.Sprintf(`{"method":"%d"}`, i))
 	}
@@ -539,6 +540,13 @@ func TestUnreadMessagesAreBoundedAndNeverSkipped(t *testing.T) {
 	}
 	_, err := c.Next(background(t))
 	wantLost(t, err, ErrBacklog)
+
+	// Every byte counts, whichever field holds it.
+	c, s = connect(t, limits{frame: 4096, unread: 4096, unsent: 4})
+	long := `{"method":"` + strings.Repeat("m", 3000) + `"}`
+	s.say(long, long)
+	waitLost(t, c)
+	wantLost(t, c.Err(), ErrBacklog)
 
 	// One message over the whole limit still passes when nothing else waits.
 	c, s = connect(t, limits{frame: 4096, unread: 1, unsent: 4})

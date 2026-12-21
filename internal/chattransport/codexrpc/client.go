@@ -184,7 +184,7 @@ func (c *Client) take() (Message, bool, error) {
 		m := c.inbox[0]
 		c.inbox[0] = Message{}
 		c.inbox = c.inbox[1:]
-		c.unread -= m.size()
+		c.unread -= m.size
 		if m.Request == nil && c.thread != "" && m.ThreadID != "" && m.ThreadID != c.thread {
 			continue
 		}
@@ -275,7 +275,7 @@ func (c *Client) receive(line []byte) error {
 	if in.ID != nil && !slices.Contains(c.handled, in.Method) {
 		return c.refuse(in)
 	}
-	m := Message{Method: in.Method, Params: in.Params}
+	m := Message{Method: in.Method, Params: in.Params, size: len(line) + messageOverhead}
 	m.ThreadID, m.TurnID = scope(in.Params)
 	if in.ID != nil {
 		m.Request = &ServerRequest{client: c, id: in.ID}
@@ -332,11 +332,11 @@ func (c *Client) deliver(m Message) error {
 	if c.silent {
 		return nil
 	}
-	if len(c.inbox) > 0 && c.unread+m.size() > c.limits.unread {
+	if len(c.inbox) > 0 && c.unread+m.size > c.limits.unread {
 		return ErrBacklog
 	}
 	c.inbox = append(c.inbox, m)
-	c.unread += m.size()
+	c.unread += m.size
 	c.signal()
 	return nil
 }
@@ -347,8 +347,6 @@ func (c *Client) signal() {
 	default:
 	}
 }
-
-func (m Message) size() int { return len(m.Params) + messageOverhead }
 
 // write is the only writer of stdin.
 func (c *Client) write() {

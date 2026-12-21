@@ -29,6 +29,8 @@ type Message struct {
 	TurnID   string
 	// Request is set when the server waits for an answer, and nil for an event.
 	Request *ServerRequest
+
+	size int // bytes charged while the message waits
 }
 
 // Error is the server's own refusal of a request.
@@ -140,7 +142,13 @@ func parseFrame(line []byte) (incoming, error) {
 	return in, nil
 }
 
+// maxID bounds the id of a server request, which is kept until its answer.
+const maxID = 256
+
 func validID(id json.RawMessage) bool {
+	if len(id) > maxID {
+		return false
+	}
 	if id[0] == '"' {
 		return true
 	}
