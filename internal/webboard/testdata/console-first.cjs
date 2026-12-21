@@ -1,0 +1,147 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.children = [];
+    this.attributes = {};
+    this.text = '';
+  }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  set textContent(text) { this.text = text; this.replaceChildren(); }
+  get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
+  set innerHTML(_) { assert.fail('HTML sink'); }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  getAttribute(name) { return this.attributes[name]; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  contains(node) { return this === node || this.children.some(child => child.contains(node)); }
+  all(tag) { return (this.tag === tag ? [this] : []).concat(this.children.flatMap(child => child.all(tag))); }
+  focus() { document.activeElement = this; }
+}
+
+const slot = new Element('div');
+const outside = new Element('input');
+const document = { createElement: tag => new Element(tag), activeElement: outside };
+let selected;
+const selection = {
+  selectAllChildren(node) { selected = node; },
+  toString() { return selected.textContent; }
+};
+const window = { getSelection: () => selection };
+const navigator = {};
+vm.runInNewContext(fs.readFileSync(__dirname + '/../page/console-first.js', 'utf8'),
+  { document, window, navigator });
+
+const verified = process.argv[2] ? JSON.parse(process.argv[2]) : {
+  engines: [{ label: 'Claude', state: 'ready' }, { label: 'Antigravity', state: 'unknown' },
+    { label: 'Codex', state: 'missing' }],
+  guidance: { label: 'Codex', reason: 'codex was not found on PATH.', copyCommand: 'npm i -g @openai/codex' }
+};
+const { engines, guidance } = verified;
+const buttons = () => slot.all('button');
+
+async function test() {
+  const render = window.MarshalConsoleFirst(slot);
+  for (const input of [undefined, null, {}, { engines: [] }, { engines: [null, { label: ' ' }], guidance }]) {
+    render(input);
+    assert.ok(slot.hidden);
+    assert.equal(slot.textContent, '');
+  }
+  render({ engines: [{ label: '<img>', state: 'unexpected' }], copyCommand: guidance.copyCommand });
+  assert.match(slot.textContent, /<img>unknown/);
+  assert.equal(slot.all('img').length, 0);
+  for (const input of [
+    { engines }, { engines, guidance: { ...guidance, label: 'Claude' } },
+    { engines, guidance: { ...guidance, label: 'Antigravity' } },
+    { engines, guidance: { ...guidance, reason: '' } },
+    { engines, guidance: { ...guidance, copyCommand: guidance.copyCommand + '\nother' } },
+    { engines: [...engines, engines[2]], guidance }
+  ]) {
+    render(input);
+    assert.equal(buttons().length, 0);
+    assert.equal(slot.all('code').length, 0);
+    assert.equal(slot.all('p').length, 0);
+  }
+
+  render(verified);
+  assert.equal(slot.hidden, false);
+  assert.deepEqual(slot.all('li').map(row => row.textContent),
+    ['✓Claudeready', '?Antigravityunknown', '×Codexmissing']);
+  assert.equal(slot.all('p')[0].textContent, 'Marshal never installs anything itself. codex was not found on PATH.');
+  assert.equal(slot.all('code')[0].textContent, 'npm i -g @openai/codex');
+  assert.equal(buttons().length, 1);
+  const [copy] = buttons();
+  assert.equal(document.activeElement, outside);
+  copy.focus();
+  await copy.onclick();
+  assert.equal(copy.textContent, 'Selected');
+  assert.equal(selected, slot.all('code')[0]);
+  const writes = [];
+  navigator.clipboard = { writeText: async text => { writes.push(text); } };
+  await copy.onclick();
+  assert.deepEqual(writes, [guidance.copyCommand]);
+  assert.equal(copy.textContent, 'Copied');
+  render(JSON.parse(JSON.stringify(verified)));
+  assert.equal(buttons()[0], copy);
+  assert.equal(document.activeElement, copy);
+
+  let rejectCopy;
+  navigator.clipboard.writeText = () => new Promise((_, reject) => { rejectCopy = reject; });
+  const pending = copy.onclick();
+  selected = null;
+  render({ engines });
+  rejectCopy(new Error('denied'));
+  await pending;
+  assert.equal(selected, null);
+  assert.equal(document.activeElement, slot.all('h2')[0]);
+  render(null);
+  assert.ok(slot.hidden);
+
+  let calls = 0, rejectCheck;
+  outside.focus();
+  const update = window.MarshalConsoleFirst(slot, () => {
+    calls++;
+    return new Promise((_, reject) => { rejectCheck = reject; });
+  });
+  update(verified);
+  assert.equal(calls, 0);
+  const [trigger, check] = buttons();
+  // Native buttons provide Tab order and Enter/Space activation without global keys.
+  for (const button of [trigger, check]) {
+    assert.equal(button.type, 'button');
+    assert.equal(button.tabIndex, undefined);
+    assert.equal(button.getAttribute('aria-live'), 'polite');
+  }
+  trigger.focus();
+  const denied = trigger.onclick();
+  rejectCopy(new Error('denied'));
+  await denied;
+  assert.equal(trigger.textContent, 'Selected');
+  assert.equal(selected.textContent, guidance.copyCommand);
+  assert.equal(document.activeElement, trigger);
+  check.focus();
+  const checking = check.onclick();
+  await check.onclick();
+  assert.equal(calls, 1);
+  update({ engines: [{ label: 'Codex', state: 'ready' }] });
+  rejectCheck(new Error('stale'));
+  await checking;
+  assert.equal(buttons().length, 1);
+  assert.equal(buttons()[0].textContent, 'Check again');
+  assert.equal(document.activeElement, buttons()[0]);
+  assert.doesNotMatch(slot.textContent, /missing|npm|failed/);
+  const failed = buttons()[0].onclick();
+  rejectCheck(new Error('private'));
+  await failed;
+  assert.equal(buttons()[0].textContent, 'Check failed. Try again');
+  assert.equal(buttons()[0].getAttribute('aria-disabled'), undefined);
+  update(undefined);
+  assert.equal(slot.textContent, '');
+}
+
+test().catch(error => { console.error(error); process.exitCode = 1; });
