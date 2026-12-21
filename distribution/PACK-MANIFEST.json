@@ -21605,6 +21605,11 @@
       "bytes": 4053
     },
     {
+      "path": "internal/webboard/console_logs_mount_test.go",
+      "sha256": "fb34fdc868eb03f362afcdda5886cb38eb739ecf4da95ee5f6e6b1de7d79b916",
+      "bytes": 1193
+    },
+    {
       "path": "internal/webboard/console_logs_test.go",
       "sha256": "4a76caf2acb53b227fcc7b0f41a91501bcf90e76a9200f606994e7b2db93afdc",
       "bytes": 1595
@@ -21761,13 +21766,13 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "9ad95b73136dcfb29b70e065e9a0ced195175fd3f41a04a33f6e29ea7494a785",
-      "bytes": 71805
+      "sha256": "fac4c06b5da9bc87d0bff62ae44b7b328e82c3609b39032a666b15390fcb56de",
+      "bytes": 71896
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "73f4fc18044b44b10cc53b61327698d64ff7f56ee3768b803939a2c24110a8fb",
-      "bytes": 339532
+      "sha256": "a16f75ff341a7125a23b9432ebf68044e22e91d173b0603d106d0494908ad354",
+      "bytes": 340619
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -21946,8 +21951,8 @@
     },
     {
       "path": "internal/webboard/page/index.html",
-      "sha256": "e2b3629a335f3ba83ab141c213db16f987c08ddce118f533c24b7a45bb3c491b",
-      "bytes": 36113
+      "sha256": "9e6bce546a15f476a42859e7f0efe81d2a6473b62ec3ea9891e574567d7bbc23",
+      "bytes": 36197
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -21996,8 +22001,8 @@
     },
     {
       "path": "internal/webboard/server.go",
-      "sha256": "6be3b8096b4743c01a6333d6393bebbcaaaad09b58d953aec31ca9cac5f70394",
-      "bytes": 28850
+      "sha256": "6eb83c0bc7b76c602ab8b792b4da909523fe70103603689a703857688dd292ef",
+      "bytes": 29120
     },
     {
       "path": "internal/webboard/server_test.go",
@@ -22148,6 +22153,11 @@
       "path": "internal/webboard/testdata/console-logs-adapter.cjs",
       "sha256": "5c85da9fe746008fe263428bedad484323117751a0f314ff5f7d29050f360a89",
       "bytes": 9182
+    },
+    {
+      "path": "internal/webboard/testdata/console-logs-mount.cjs",
+      "sha256": "c813e111c7659842e4abf999c3acc83c822f9ff4617284b122197e652e4af6c8",
+      "bytes": 9655
     },
     {
       "path": "internal/webboard/testdata/console-logs.cjs",
