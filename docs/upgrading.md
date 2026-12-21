@@ -2,7 +2,9 @@
 
 ## Upgrading to the next version
 
-Nothing changes by default. The [Console](console.md) opens only when you choose **Open Console** on the Web Board's **Home**; the terminal Board and the rest of the Web Board stay as they are. Your projects, settings and memory are kept. To go back, choose **Back to Board** in the Console.
+Nothing changes by default: Marshal opens in the same Board, in the terminal and on the Web. Your projects, settings and memory are kept.
+
+The [Console](console.md) is a new, quieter view that you open yourself: `/view console` in the terminal, or **Open Console** on the Web Board's **Home**. To go back, type `/view board` in the terminal or choose **Back to Board** on the Web. The terminal starts in the Board again each time you open Marshal. Your status line arrangement, the Advanced switch and the backdrop choice are saved for the next time you open the Console. They change nothing on the Board.
 
 ## Upgrading to 1.0.6
 

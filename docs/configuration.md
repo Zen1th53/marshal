@@ -29,7 +29,9 @@ User defaults use `/marshal settings <key> <value>` too:
 - `display-theme`: `default|light|monochrome|high-contrast|no-color` for the terminal. Use **Settings → Advanced → Theme** on the Web Board for the browser.
 - `crash-reports`: `ask|always|never`. `ask` (the default) asks once at the next start after a crash; `always` sends each anonymous crash report without asking; `never` sends none and does not ask again. It is separate from the telemetry choice, and `MARSHAL_CLOUD_ENDPOINT=off` sends nothing whatever it says.
 
-These defaults apply at the next launch, and their change history is saved with them. A flag given at launch or an environment variable wins over a saved default. `MARSHAL_NO_UPDATE_CHECK`, `MARSHAL_WEB_OPEN=0`, and `MARSHAL_CLOUD_ENDPOINT=off` retain their opt-outs.
+The [Console](console.md) saves its own choices for you, across projects: the status line arrangement (the Default arrangement at first), **Advanced** (off) and **Backdrop** (on). Change them in the Web Console. They have no `/marshal settings` command and apply as soon as they are saved.
+
+The defaults listed above apply at the next launch, and their change history is saved with them. A flag given at launch or an environment variable wins over a saved default. `MARSHAL_NO_UPDATE_CHECK`, `MARSHAL_WEB_OPEN=0`, and `MARSHAL_CLOUD_ENDPOINT=off` retain their opt-outs.
 
 Project file preferences are `notifications` (`on|off`), `session-import` (`on|off`; nothing is read at launch, see "Earlier sessions (advanced)" in Memory and MCP), and `memory-channel` (the same values as `/memory inject`). Session import never grants permission to read history. These files accept earlier one-line values and save value and audit history together. The fixed policy rows describe the current build and cannot be edited here.
 

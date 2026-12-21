@@ -2,10 +2,19 @@
 
 ## Unreleased
 
-The first part of the Console, a quieter view of the Board.
+The Console, a quieter view of the Board that you can open in the terminal and on the Web. The Board stays the default.
 
-- On the Web Board, **Open Console** on **Home** opens the Console: one column with the sentence of what is happening now and the project name. **Back to Board** returns to Home. The classic Board is unchanged.
-- On an idle project with nothing waiting for you, the Console shows a dotted backdrop in its empty space. It follows the Web Board's light or dark theme and fits a phone screen.
+- `/view console` opens the Console in the terminal for this session, and `/view board` returns to the Board. On the Web Board, use **Open Console** on **Home** and **Back to Board**.
+- In the terminal Console you type straight to the Marshal. `Tab` switches between typing and single-key actions and keeps your draft.
+- What waits on you shows as one card at a time, answered in place. A hand-in card opens its diff on the same card.
+- An Auto goal shows its progress from plan to delivery. On the Web you can also stop, continue, add a note and approve the delivery from the same card.
+- In Manual, **Functions** in the Web Console lists the build, review, merge and return orders available now, and asks before running one.
+- **Runs** (Manual) and **Tasks** (Auto) in the Web Console open the details of each task: attempts, checks, review reasons and diff.
+- With Marshal's own chat (`/view chat native`), the terminal Console shows the conversation at full width and you can scroll back through it.
+- One status line shows the mode, model, plan, progress, limits and more. Choose one of four arrangements or make your own on the Web; the terminal uses the same one.
+- **Advanced** in the Web Console adds pages for Architecture, Logs, Tasks, Reviews, Limits, Host and Settings. It is off by default.
+- On a project with no work yet, the Console says which engine is missing, why it matters and, where Marshal knows it, the command to install it. Marshal never runs the command.
+- An idle Console has a dotted backdrop, which you can turn off under **Settings** in the Web Console.
 
 ## 1.0.7
 

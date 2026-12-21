@@ -97,6 +97,35 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 
 **Typing a sentence on the Board.** Home takes the five keys above, F11, and the keys shown on an active prompt. Press Ctrl+K for other actions. A bare letter or digit waits a moment before it can act. When more typing follows at once, no key acts: the text is dropped and the footer says how to write to the Marshal (`s`, then type). A sentence typed straight after `s` keeps its `s` in the line to the Marshal. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back. `j` and `k` (moving through a list) and `s` act at once.
 
+### Console keys
+
+`/view console` opens the [Console](console.md) in this terminal, and `/view board` returns to the Board. All the keys above stay as they are on the Board. Letters are typed in lower case, except `S`.
+
+| Key in the terminal Console | Action |
+|---|---|
+| `Tab` | Switch between TYPE (typing to the Marshal) and KEYS (single keys act). A draft is kept. |
+| `Esc` in TYPE | Go to KEYS. |
+| `i` or `s` in KEYS | Go back to TYPE. |
+| `Enter` in TYPE | Send the message to the Marshal. |
+| `?` in KEYS | List the keys. |
+| `Ctrl+K` | Open the action palette. In TYPE the line must be empty. |
+| `y`, `n` or `1`–`9` in KEYS | Choose the answer shown on the card that waits on you. Press `Enter` a moment later to confirm, or `Esc` to cancel. |
+| `←` / `→` in KEYS | Show the previous or next card. |
+| `d` in KEYS | Open or close the diff on a hand-in card. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |
+| `a` / `m` in KEYS | Choose Auto or Manual while Marshal asks for the work mode. |
+| `c`, `1` in KEYS | On the missing-program card: copy the command, check again. |
+| `S` in KEYS | Open or close the status line editor. It cannot save in the terminal yet; [arrange the line on the Web](console.md#arranging-it). |
+| `↑`, `↓`, `PgUp`, `PgDn`, `End` in TYPE | With Marshal's own chat (`/view chat native`): scroll the conversation; `End` returns to the latest message. |
+| `Ctrl+X` twice | **Stop**, in TYPE and KEYS. `Shift+X` twice works in KEYS. |
+
+| Key in the Web Console | Action |
+|---|---|
+| `Enter` / `Shift+Enter` | In the message box: preview the message, then confirm it / start a new line. |
+| `Ctrl+K` or `Cmd+K` | In the message box, in Manual: open **Functions**. Arrow keys move, `Enter` chooses, `Esc` closes. |
+| `1`–`9` | On a focused question card: give that answer at once. |
+| `y` / `n`, then `Enter` | On a focused card, in Auto: choose an answer, then confirm it. |
+| `Esc` | Cancel the choice, or close the diff or the sheet that is open. |
+
 ### Stop and Continue
 
 Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
@@ -162,6 +191,8 @@ From Home, choose views by name in **Ctrl+K**. The views keep their own keys. Pr
 | Verify | Verification results | Task review evidence under Work |
 | Security | Run permissions and security details | Inbox for waiting requests |
 
+`/view console` opens the [Console](console.md), a quieter view, for this session. `/view board` returns from it.
+
 **Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens Marshal chat or provider chat and shows the active worker, focuses the Board, or places a worker beside it. Worker layouts require tmux. The **Architecture** browser action is available after choosing a work mode.
 
 Use `w` to open the Web Board for task evidence. On the completion card, `d` opens the Web Board from the terminal and **View work** opens the Work tab in the browser. Answer approvals under **From you** on either Board. The terminal still accepts `/approve` for a pending authenticated decision.
@@ -214,7 +245,7 @@ The Web Board is the Board as a simple web page. It updates live (at most four t
 - Owner requests appear one at a time under **From you** with two labeled buttons. A paused run shows the cause and one big button with the card's main action (for example **Retry T03 in a fresh session**, **Move to claude**, **Continue**) and at most two text buttons (for example **Wait until 21:10**).
 - One box, **Tell the Marshal…**, with **Send**.
 - Everything else (the card in full, Plan, Lanes, Tasks, Workers, the Marshal, Inbox, Activity, Marshal steps, Requests, readiness) under **Details** sections: closed on a phone, open on a wide screen.
-- **Open Console**, next to the **Home** title, opens the quieter [Console](console.md) page; **Back to Board** returns here.
+- **Open Console**, next to the **Home** title, opens the quieter [Console](console.md); **Back to Board** returns here. Its keys are under [Console keys](#console-keys).
 
 ### What you can do from the web
 
