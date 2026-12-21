@@ -564,3 +564,51 @@ func TestMovedParentKeepsExactLane(t *testing.T) {
 		t.Fatal("wrong lane after move")
 	}
 }
+
+func TestExtremeTaskLanePauseBeforeReservation(t *testing.T) {
+	e, parent, base := laneFixture(t)
+	ctx := t.Context()
+	const id = "task-1"
+	lane, err := e.OpenTaskLane(ctx, parent.RunID, id, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns := 0
+	e.RegisterHarness(NewMockHarness("mock", func(_ context.Context, task TaskExecution, _ ConstraintPackage, path string) (TaskResult, error) {
+		turns++
+		err := os.WriteFile(filepath.Join(path, task.TargetFiles[0]), []byte(id), 0600)
+		return TaskResult{TaskID: id, Success: err == nil}, err
+	}))
+	// Pause after scheduling has read RUNNING but before the provider call
+	// is reserved. The executor still holds its pre-pause snapshot.
+	e.harnessAdmission = func(WorkerHarness) error {
+		root, err := e.GetRun(ctx, parent.RunID)
+		if err != nil {
+			return err
+		}
+		_, err = e.ControlRun(ctx, root.RunID, "pause", root.Version)
+		return err
+	}
+	paused, err := e.ExecuteTaskBound(ctx, lane.RunID, id, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if paused.State != RunPaused || paused.Tasks[id].Attempts != 0 || turns != 0 {
+		t.Fatalf("pause left lane %s with %d attempts and %d turns", paused.State, paused.Tasks[id].Attempts, turns)
+	}
+	root, err := e.GetRun(ctx, parent.RunID)
+	if err != nil || root.ParallelCallsReserved != 0 {
+		t.Fatalf("reserved %d calls before resume: %v", root.ParallelCallsReserved, err)
+	}
+	e.harnessAdmission = nil
+	if _, err := e.ControlRun(ctx, root.RunID, "resume", root.Version); err != nil {
+		t.Fatal(err)
+	}
+	done, err := e.ExecuteTaskBound(ctx, lane.RunID, id, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.State != RunDonePendingVerification || done.Tasks[id].Attempts != 1 || turns != 1 {
+		t.Fatalf("resume left lane %s with %d attempts and %d turns", done.State, done.Tasks[id].Attempts, turns)
+	}
+}

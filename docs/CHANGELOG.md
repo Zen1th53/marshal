@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- If you pause just before a worker starts, its task can resume on the same commit even after another task merges.
 - A tool refusal during a Manual build ordered in chat appears once in Activity. The chat still receives the failure.
 - When a fresh agy reading shows room after a provider limit, Marshal can use that model group again. A named model stays bound to its own group.
 - In the governed edition, a passing task check no longer lets a Manual merge bypass required review.

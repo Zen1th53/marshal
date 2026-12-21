@@ -516,8 +516,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "85e7a0c6972b353af55ccbc798a7614d9d52ad31c4745620dc0582f5056ff95e",
-      "bytes": 218556
+      "sha256": "10bdee3dd78c4a98a26fb8c0a456d3a14e1c811a431f92a2c0c99004bebd05e0",
+      "bytes": 218671
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -8991,8 +8991,8 @@
     },
     {
       "path": "internal/execution/engine.go",
-      "sha256": "87121ad8f6b39fbe775fcdfee66ff239183e6df6cb5604de8ec7350e34e9b2b9",
-      "bytes": 57549
+      "sha256": "79faaf3dd0c97880787e07207945a6389c6ef9299f90eec70b2ae7e087d3f6e3",
+      "bytes": 58019
     },
     {
       "path": "internal/execution/engine_test.go",
@@ -9401,13 +9401,13 @@
     },
     {
       "path": "internal/execution/task_lane_extreme.go",
-      "sha256": "9a7397dad06902a9d6b229b7cc69222a72e112624f71bc3981bb1aeb5ad8d16c",
-      "bytes": 35665
+      "sha256": "3891757f083a075449be239e74cfec0549f26a3fc91b21ff8237d570f618cdee",
+      "bytes": 35704
     },
     {
       "path": "internal/execution/task_lane_extreme_test.go",
-      "sha256": "0409bbdbfb22a18223c5f9e1db720492a9944e4383064a30ceb1697735ef5b67",
-      "bytes": 20648
+      "sha256": "0b9f317b35fdb75db16ae3a19e547a6940e52aa7752c296457736c45df1b5f31",
+      "bytes": 22436
     },
     {
       "path": "internal/execution/task_lane_rework_binding_extreme_test.go",

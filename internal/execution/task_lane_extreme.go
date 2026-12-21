@@ -397,8 +397,11 @@ func (e *Engine) reserveTaskLaneAttempt(ctx context.Context, run ExecutionRun, t
 	if !exists || run.ParentBinding != taskLaneBinding(parent, original, run.BaseCommit) {
 		return ErrRunConflict
 	}
-	if parent.TaskLanes[task.TaskID] != run.RunID || parent.State.IsTerminal() || parent.State == RunPaused {
+	if parent.TaskLanes[task.TaskID] != run.RunID || parent.State.IsTerminal() {
 		return fmt.Errorf("%w: task lane parent stopped or differs", ErrRunBlocked)
+	}
+	if parent.State == RunPaused {
+		return errTaskLaneParentPaused
 	}
 	if err = e.ValidateRunGoal(ctx, parent); err != nil {
 		return err
