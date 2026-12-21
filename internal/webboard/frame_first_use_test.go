@@ -89,4 +89,24 @@ func TestFrameFirstUseVerifiedCopy(t *testing.T) {
 	if string(got) != want {
 		t.Fatalf("verified guidance: %s", got)
 	}
+
+	// Quota age cannot invalidate confirmed absence or keep obsolete
+	// installation guidance alive once a recheck finds the engine.
+	rows[1].Stale = true
+	got, err = json.Marshal(firstUseFrame(rows, firstUseSetup{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Fatalf("verified guidance with stale quota: %s", got)
+	}
+	rows[1].Stale, rows[1].State = false, vm.LimitUsable
+	got, err = json.Marshal(firstUseFrame(rows, firstUseSetup{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const ready = `{"engines":[{"label":"Antigravity","state":"missing"},{"label":"Codex","state":"ready"}]}`
+	if string(got) != ready {
+		t.Fatalf("after recheck: %s", got)
+	}
 }
