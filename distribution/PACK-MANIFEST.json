@@ -20366,8 +20366,8 @@
     },
     {
       "path": "internal/tui/ux_fixes_test.go",
-      "sha256": "b8974793a9d1bb2f21b726cdcb3b578277b93e7f83724c81e8245d848f008040",
-      "bytes": 6774
+      "sha256": "999fb0315edd484b138c1f80fa1615ebf718259ca2ba0a6310b0abbc9e1f74ed",
+      "bytes": 7135
     },
     {
       "path": "internal/tui/verify_view.go",
