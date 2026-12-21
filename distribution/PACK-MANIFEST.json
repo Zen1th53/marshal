@@ -15631,18 +15631,18 @@
     },
     {
       "path": "internal/tui/board/console/cells.go",
-      "sha256": "2375362cb50adc1391931b82aff65b69efedba9d4e5b1124c26c671fbe0c002b",
-      "bytes": 4260
+      "sha256": "2a741314c1fd565c69d35d5687a5c79e516b8d707fe72b8deb953e6b34c6bc92",
+      "bytes": 4299
     },
     {
       "path": "internal/tui/board/console/home.go",
-      "sha256": "e2e8de584c24fe817cf37838f9b08d4f5aaaa5d6a84590a513a77f7e54cc7c46",
-      "bytes": 12512
+      "sha256": "976a7130666018b99b6ec8c6325453b40b31f561321bf240f49df9a81cc5cdb2",
+      "bytes": 14075
     },
     {
       "path": "internal/tui/board/console/home_test.go",
-      "sha256": "9a22cf85439946794635f0a9f2d62591b938d22cc346989c891262881366de7d",
-      "bytes": 24469
+      "sha256": "ad1a6ef76428e1d5a705b30d380ac06b1719caff8151d431ce5a1ef6e828fe38",
+      "bytes": 31196
     },
     {
       "path": "internal/tui/board/layout/layout.go",
@@ -19731,13 +19731,13 @@
     },
     {
       "path": "internal/tui/testdata/board/console/auto-dark-80x24.golden",
-      "sha256": "ca96a11320ee70a0e6cc2e88af071ab07b5c5623f518afc5d5c26b444556fb57",
-      "bytes": 1136
+      "sha256": "173f0d358255acfe4619fc95929b63ef79ab82685d7cdbf2482ed5837af6b672",
+      "bytes": 1135
     },
     {
       "path": "internal/tui/testdata/board/console/auto-light-120x40.golden",
-      "sha256": "b1975f489a9ed1028f13e9a44c125852c4f4245ad3f3c5378f936afd69b88c9d",
-      "bytes": 748
+      "sha256": "0cecbb46d352ed74b7d24d116a414d817f0b4c8d82ab9b68e840206fd8142aa5",
+      "bytes": 747
     },
     {
       "path": "internal/tui/testdata/board/console/idle-dark-48x30.golden",
@@ -19751,13 +19751,13 @@
     },
     {
       "path": "internal/tui/testdata/board/console/paused-ascii-48x12.golden",
-      "sha256": "95644fb3b084eefdd586f29ddb66aa8a8f2802a45b6079dd8a768bc80a1df3ff",
-      "bytes": 491
+      "sha256": "9150907cd7c34a57909f364bee916a1dcc11754f1ae0706454f10cb36ce0b15e",
+      "bytes": 490
     },
     {
       "path": "internal/tui/testdata/board/console/paused-dark-80x24.golden",
-      "sha256": "bb1113808458fcdc7497509d69b6384a5e5e6de5c466e795b79014e90ca6816b",
-      "bytes": 1268
+      "sha256": "7c732c5ab5953231db09e5e15ff407e61593486d56bb0ef1add1d387fc84955f",
+      "bytes": 1267
     },
     {
       "path": "internal/tui/testdata/board/demo-chips-home-200x60.golden",
