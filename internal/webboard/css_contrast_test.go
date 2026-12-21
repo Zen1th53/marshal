@@ -110,3 +110,20 @@ func TestPaletteContrast(t *testing.T) {
 		}
 	}
 }
+
+func TestConsolePaletteContrast(t *testing.T) {
+	raw, err := pageFS.ReadFile("page/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, selector := range []string{"#console-shell", `[data-theme="light"] #console-shell`} {
+		tokens := tokenBlock(t, string(raw), selector)
+		for _, fg := range []string{"--text", "--muted", "--accent", "--warn", "--ok", "--bad"} {
+			for _, bg := range []string{"--bg", "--panel", "--panel-2"} {
+				if r := contrast(parseColor(t, tokens[fg]), parseColor(t, tokens[bg])); r < 4.5 {
+					t.Errorf("%s: %s on %s is %.2f:1, want 4.5", selector, fg, bg, r)
+				}
+			}
+		}
+	}
+}

@@ -10,8 +10,8 @@
 <script src="/app.js" defer></script>
 </head>
 <body>
+<div class="shell" id="board-shell">
 <a class="skip" href="#main">Skip to the section</a>
-<div class="shell">
 <nav class="side" aria-label="Sections">
   <p class="brand">MARSHAL <span id="t-version" class="faint"></span></p>
   <ul class="navlist">
@@ -67,7 +67,7 @@
 
   <!-- Home -->
   <section id="s-home" class="sect" aria-labelledby="h-home">
-    <div class="sect-head"><h1 id="h-home">Home</h1></div>
+    <div class="sect-head"><h1 id="h-home">Home</h1><a class="console-entry" href="#console">Open Console</a></div>
     <section id="home-goal" class="acts" aria-label="Goal" hidden></section>
 
     <section id="card" class="card" aria-labelledby="card-title" hidden>
@@ -528,5 +528,18 @@
 <footer class="foot faint">The Marshal Board on this computer. This link acts for you: keep it private.</footer>
 </div>
 </div>
+<main id="console-shell" aria-label="Marshal Console" hidden>
+  <div class="console-scroll">
+    <div class="console-column">
+      <h1 id="console-lead" tabindex="-1">Marshal Console</h1>
+      <p id="console-offline" role="alert" hidden></p>
+    </div>
+    <div id="console-dots" aria-hidden="true" hidden></div>
+  </div>
+  <footer class="console-dock">
+    <span id="console-project"></span>
+    <a href="#home">Back to Board</a>
+  </footer>
+</main>
 </body>
 </html>

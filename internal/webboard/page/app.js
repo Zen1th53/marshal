@@ -185,6 +185,7 @@
   var sections = ["home", "work", "architecture", "memory", "team", "activity", "settings"];
   var route = { name: "home", task: "" };
   function readRoute() {
+    if (location.hash === "#console") return { name: "console", task: "" };
     var h;
     try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); }
     catch (_) { return { name: "home", task: "" }; }
@@ -194,16 +195,23 @@
   }
   function applyRoute(focus) {
     route = readRoute();
+    var inConsole = route.name === "console";
+    $("board-shell").hidden = inConsole;
+    $("console-shell").hidden = !inConsole;
+    if (!frame) document.title = inConsole ? "Marshal Console" : "Marshal Board";
+    if (inConsole && !frame) renderConsole(null);
     if (route.name !== "team") teamLimitsAsked = false;
     sections.forEach(function (s) { $("s-" + s).hidden = s !== route.name; });
     Array.prototype.forEach.call(document.querySelectorAll("a.nav"), function (a) {
       if (a.dataset.route === route.name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
-    var titles = { home: "Home", work: "Work", architecture: "Architecture", memory: "Memory", team: "Team", activity: "Activity", settings: "Settings" };
+    var titles = { console: "Console", home: "Home", work: "Work", architecture: "Architecture", memory: "Memory", team: "Team", activity: "Activity", settings: "Settings" };
     titleRoute = titles[route.name];
     if (frame) render(frame);
     if (focus) {
-      if (route.task && !$("drawer").hidden) {
+      if (inConsole) {
+        $("console-lead").focus();
+      } else if (route.task && !$("drawer").hidden) {
         // The task's details, wherever the layout put them.
         $("dr-title").setAttribute("tabindex", "-1");
         $("dr-title").focus({ preventScroll: true });
@@ -780,7 +788,23 @@
       .replace(/ \(y, or tell the Marshal\)/g, "");
   }
 
+  function renderConsole(f) {
+    var offline = $("offline");
+    var lead = (f && f.top.state) || "Marshal Console";
+    var project = f && f.top.project;
+    var empty = f && offline.hidden && f.screen === "ready" && !f.top.run && !f.top.inbox &&
+      !f.decision && !f.paused && !f.lastRun && !f.nowLine.chatPrompt && !f.nowLine.chatStartup &&
+      !f.nowLine.chatQueued && !(f.marshalSays && f.marshalSays.text);
+    if (!changed("console", [lead, project, empty, offline.hidden, offline.textContent])) return;
+    setText("console-lead", lead);
+    setText("console-project", project);
+    setText("console-offline", offline.textContent);
+    show("console-offline", !offline.hidden);
+    show("console-dots", empty);
+  }
+
   function renderTop(f) {
+    if (route.name === "console") renderConsole(f);
     var t = f.top;
     setText("t-version", t.version);
     setText("provider-home-notice", t.providerHomeNotice);
@@ -5039,6 +5063,7 @@
   }
 
   function live(state, text) {
+    if (route.name === "console" && state === "down") renderConsole(frame);
     var l = $("t-live");
     l.textContent = text || "";
     l.className = "live " + toneClass(state === "live" ? "ok" : state === "down" ? "bad" : "warn");
