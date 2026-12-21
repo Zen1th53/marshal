@@ -15586,8 +15586,8 @@
     },
     {
       "path": "internal/tui/auto_polish_extreme_test.go",
-      "sha256": "c317f39d1758ed484fac3c214648e18378ac78af1820f058d4734c8d5c8f00aa",
-      "bytes": 4369
+      "sha256": "51f2e09cec36e3207bba171ffb9778147cca87c462ac88c842edbb147d3acd52",
+      "bytes": 4501
     },
     {
       "path": "internal/tui/auto_polish_test.go",
