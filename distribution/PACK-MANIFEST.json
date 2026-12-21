@@ -10231,8 +10231,8 @@
     },
     {
       "path": "internal/marshal/driver/driver.go",
-      "sha256": "8f878d7f327a83cc4e960137f43c9f2d0a6ea30838fceb295c04c61828580b56",
-      "bytes": 26812
+      "sha256": "391c2fe86c698c2900efc02dcde806135ba22bfcd4ebb1eb4d9984b272e9122b",
+      "bytes": 27280
     },
     {
       "path": "internal/marshal/driver/driver_test.go",
@@ -22966,8 +22966,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "79ba966317c92363619e00c98235a887054f0ae0d4dff631869b906e17a04996",
-      "bytes": 678215
+      "sha256": "ad6b962c9a0b01ed92f4588b880f8e168ab1d29a79574496cf12eb818fa18185",
+      "bytes": 678975
     },
     {
       "path": "tools/extreme/prq/main_default.go",
