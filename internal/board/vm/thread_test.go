@@ -1,0 +1,202 @@
+package vm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	ct "github.com/Zen1th53/marshal/internal/chattransport"
+)
+
+func ownerRecord(seq uint64, id string, state ThreadState) ThreadRecord {
+	return ThreadRecord{SessionID: "s", Seq: seq, Turn: ct.Turn{ID: id, Text: "Hello", Owner: true}, State: state}
+}
+
+func eventRecord(seq uint64, e ct.Event) ThreadRecord {
+	return ThreadRecord{SessionID: "s", Seq: seq, Event: e}
+}
+
+func threadGolden(t *testing.T, name string, got Thread) {
+	t.Helper()
+	want, err := os.ReadFile("testdata/console/thread/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, want); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(compact.Bytes(), data) {
+		t.Errorf("%s: got %s, want %s", name, data, want)
+	}
+}
+
+// Feed the checked-in recordings through the transport's own parsers.
+// The pipe stays empty until Send has registered the turn ID.
+type threadRecording struct {
+	*io.PipeReader
+	bytes.Buffer
+}
+
+func (p *threadRecording) Output(context.Context, string, ...string) ([]byte, error) {
+	return []byte(ct.ClaudeRange.Min + " --json"), nil
+}
+func (p *threadRecording) Start(context.Context, string, string, []string, []string) (ct.Process, error) {
+	return p, nil
+}
+func (p *threadRecording) Stdin() io.WriteCloser { return p }
+func (p *threadRecording) Stdout() io.Reader     { return p.PipeReader }
+func (p *threadRecording) Close() error          { return nil }
+func (p *threadRecording) Wait() error           { return nil }
+func (p *threadRecording) Kill() error           { return p.PipeReader.Close() }
+
+func TestThreadRecordings(t *testing.T) {
+	for _, provider := range []string{"claude", "codex"} {
+		t.Run(provider, func(t *testing.T) {
+			data, err := os.ReadFile("../../chattransport/testdata/" + provider + "-v1.jsonl")
+			if err != nil {
+				t.Fatal(err)
+			}
+			reader, writer := io.Pipe()
+			defer reader.Close()
+			defer writer.Close()
+			tr, err := ct.New(provider, &threadRecording{PipeReader: reader})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tr.Close()
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			if err := tr.Start(ctx, ct.Session{Binary: provider}); err != nil {
+				t.Fatal(err)
+			}
+			records := []ThreadRecord{ownerRecord(1, "a", ThreadRunning)}
+			if err := tr.Send(ctx, records[0].Turn); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := writer.Write(data); err != nil {
+				t.Fatal(err)
+			}
+			writer.Close()
+			for {
+				select {
+				case <-ctx.Done():
+					t.Fatal(ctx.Err())
+				case e, ok := <-tr.Events():
+					if !ok || e.Kind == ct.EventExit {
+						t.Fatal("missing result")
+					}
+					records = append(records, eventRecord(uint64(len(records)+1), e))
+					if e.Kind == ct.EventResult {
+						threadGolden(t, "complete", ProjectThread(append(records, records...)))
+						return
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestThreadReplay(t *testing.T) {
+	delta := ct.Event{TurnID: "a", Kind: ct.EventTextDelta, MessageID: "m", Text: "ha"}
+	records := []ThreadRecord{
+		ownerRecord(1, "a", ThreadQueued), ownerRecord(2, "a", ThreadRunning),
+		eventRecord(3, delta), eventRecord(3, delta), eventRecord(4, delta),
+		eventRecord(5, ct.Event{TurnID: "a", Kind: ct.EventToolUse, ToolID: "m", ToolName: "Read", ToolInput: "private"}),
+		ownerRecord(6, "b", ThreadQueued),
+	}
+	threadGolden(t, "streaming", ProjectThread(records))
+	exit := eventRecord(7, ct.Event{TurnID: "a", Kind: ct.EventExit, Text: "private", IsError: true})
+	threadGolden(t, "interrupted", ProjectThread(append(records, exit, ownerRecord(8, "b", ThreadRefused))))
+	final := eventRecord(7, ct.Event{TurnID: "a", Kind: ct.EventText, MessageID: "m", Text: "Hello"})
+	result := eventRecord(8, ct.Event{TurnID: "a", Kind: ct.EventResult})
+	threadGolden(t, "gap", ProjectThread(append(records, result, final)))
+	got := ProjectThread(append(records, final, result))
+	a := got.Turns[0]
+	if got.Resync || a.State != ThreadComplete || len(a.Blocks) != 2 || a.Blocks[0].ID != 3 || a.Blocks[0].Text != "Hello" || a.Blocks[1].State != ThreadUnavailable {
+		t.Fatalf("resync: %+v", got)
+	}
+}
+
+func TestThreadToolResults(t *testing.T) {
+	records := []ThreadRecord{ownerRecord(1, "a", ThreadRunning)}
+	for _, e := range []ct.Event{
+		{Kind: ct.EventToolUse, ToolID: "1", ToolName: "Read"},
+		{Kind: ct.EventToolUse, ToolID: "2", ToolName: "Write"},
+		{Kind: ct.EventToolResult, ToolID: "2", Text: "private", IsError: true},
+		{Kind: ct.EventToolResult, ToolID: "1", Text: "private"},
+		{Kind: ct.EventError, Text: "private"},
+		{Kind: ct.EventResult, Text: "private", IsError: true},
+		{Kind: ct.EventExit, Text: "private"},
+	} {
+		e.TurnID = "a"
+		records = append(records, eventRecord(uint64(len(records)+1), e))
+	}
+	threadGolden(t, "failed", ProjectThread(records))
+}
+
+func TestThreadUnavailable(t *testing.T) {
+	if !reflect.DeepEqual(ProjectThread(nil), Thread{}) {
+		t.Fatal("missing source")
+	}
+	notice := ownerRecord(1, "a", ThreadRunning)
+	notice.Turn.Owner = false
+	if got := ProjectThread([]ThreadRecord{notice}); got.Available || len(got.Turns) != 0 {
+		t.Fatal("runtime notice exposed as owner prompt")
+	}
+	start := ownerRecord(1, "a", ThreadRunning)
+	for _, r := range []ThreadRecord{
+		ownerRecord(3, "a", ThreadRunning),
+		{Seq: 2, SessionID: "other"},
+		eventRecord(2, ct.Event{Kind: "unsupported", TurnID: "a", Text: "private"}),
+		eventRecord(2, ct.Event{Kind: ct.EventToolResult, ToolID: "unknown", TurnID: "a"}),
+		eventRecord(2, ct.Event{Kind: ct.EventText, TurnID: "a", Text: "unkeyed"}),
+		eventRecord(2, ct.Event{Kind: ct.EventResult, TurnID: "b"}),
+	} {
+		got := ProjectThread([]ThreadRecord{start, r})
+		if !got.Resync || len(got.Turns) != 1 || got.Turns[0].State != ThreadUnavailable || len(got.Turns[0].Blocks) != 0 {
+			t.Fatalf("%+v", got)
+		}
+	}
+}
+
+func TestThreadBounds(t *testing.T) {
+	start := ownerRecord(1, "a", ThreadRunning)
+	start.Turn.Text += strings.Repeat("\x00", threadBytes) + "overflow"
+	threadGolden(t, "bounded", ProjectThread([]ThreadRecord{start}))
+
+	var records []ThreadRecord
+	for i := 0; i <= threadTurns; i++ {
+		records = append(records, ownerRecord(uint64(i+1), fmt.Sprint(i), ThreadRunning))
+	}
+	for i := 0; i <= threadBlocks; i++ {
+		records = append(records, eventRecord(uint64(len(records)+1), ct.Event{
+			TurnID: fmt.Sprint(threadTurns), Kind: ct.EventText, MessageID: "m", Text: "\x1b\u202e" + strings.Repeat("界", threadBytes),
+		}))
+	}
+	got := ProjectThread(records)
+	if got.Resync || !got.Truncated || len(got.Turns) != threadTurns || got.Turns[0].ID != "1" {
+		t.Fatal("turn limit")
+	}
+	last := got.Turns[threadTurns-1]
+	if len(last.Blocks) != threadBlocks {
+		t.Fatal("block limit")
+	}
+	for i, b := range last.Blocks {
+		if b.ID != uint64(threadTurns+2+i) || !utf8.ValidString(b.Text) || len(b.Text) > threadBytes || strings.Trim(b.Text, "界") != "" || b.Text == "" {
+			t.Fatal("text limit or identity")
+		}
+	}
+}

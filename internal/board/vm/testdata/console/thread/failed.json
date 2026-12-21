@@ -1,0 +1,6 @@
+{"Available":true,"Resync":false,"Truncated":false,"Turns":[
+  {"ID":"a","State":"failed","Prompt":"Hello","Blocks":[
+    {"ID":2,"Kind":"tool_use","State":"complete","Text":"Read"},
+    {"ID":3,"Kind":"tool_use","State":"failed","Text":"Write"}
+  ]}
+]}

@@ -1,0 +1,7 @@
+{"Available":true,"Resync":true,"Truncated":false,"Turns":[
+  {"ID":"a","State":"unavailable","Prompt":"Hello","Blocks":[
+    {"ID":3,"Kind":"text","State":"unavailable","Text":"haha"},
+    {"ID":5,"Kind":"tool_use","State":"unavailable","Text":"Read"}
+  ]},
+  {"ID":"b","State":"unavailable","Prompt":"Hello","Blocks":null}
+]}
