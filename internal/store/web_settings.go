@@ -97,8 +97,17 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 			return true
 		})
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
+	var tx *sql.Tx
+	var err error
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		// The Board repaints from the same connection; never wait on it.
+		var conn *sql.Conn
+		conn, tx, err = s.withoutHoldingReaders().BeginTx(ctx)
+		if err != nil {
+			return WebReceipt{}, err
+		}
+		defer conn.Close()
+	} else if tx, err = s.db.BeginTx(ctx, nil); err != nil {
 		return WebReceipt{}, err
 	}
 	defer tx.Rollback()
@@ -268,14 +277,19 @@ func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string)
 func (s *Store) StartWebRequest(ctx context.Context, i WebIntent, binding string) error {
 	query := `UPDATE web_settings_actions SET status='applying', intent=json_set(intent,'$.requestBinding',?), receipt=json_set(receipt,'$.status','applying','$.code','request_started') WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status='queued'`
 	args := []any{binding, i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest}
+	var result sql.Result
+	var err error
 	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
 		// The dispatch snapshot may already be stale. Claim and compare in
 		// one statement, treating an absent settings row as revision zero.
 		query += ` AND json_extract(intent,'$.revision')=?
 			AND COALESCE((SELECT revision FROM marshal_settings WHERE project_id=?),0)=?`
 		args = append(args, i.Revision, i.ProjectID, i.Revision)
+		// The Board repaints from the same connection; never wait on it.
+		result, err = s.withoutHoldingReaders().ExecContext(ctx, query, args...)
+	} else {
+		result, err = s.db.ExecContext(ctx, query, args...)
 	}
-	result, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -349,7 +363,7 @@ func (s *Store) recordConsoleReceipt(ctx context.Context, i WebIntent, from stri
 }
 
 func (s *Store) persistConsoleReceipt(ctx context.Context, key consoleReceiptKey, r *pendingConsoleReceipt) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=?
+	_, err := s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=?
 		WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status=?`,
 		r.status, r.raw, key.project, key.owner, key.id, r.session, r.digest, r.from)
 	return err
