@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/goalintake"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -51,7 +50,19 @@ func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string, fakePro
 		t.Fatal("initialized project has no durable identity")
 	}
 	projectID := binding.ID
+	var binaryVersion string
 	if fakeProviders {
+		// The PTY binary carries a VCS stamp. Profiles from the test
+		// process ("dev") would require a fresh sign-in probe.
+		cmd := exec.Command(bin, "version")
+		cmd.Dir = project
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Sscanf(string(out), "Marshal %s", &binaryVersion); err != nil {
+			t.Fatalf("read binary version: %v (%q)", err, out)
+		}
 		dir := t.TempDir()
 		for _, provider := range []string{"codex", reviewer} {
 			if err := os.WriteFile(filepath.Join(dir, provider), []byte(roleCLI("1.0.0")+"exit 127\n"), 0700); err != nil {
@@ -59,7 +70,9 @@ func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string, fakePro
 			}
 		}
 		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-		if err := runtime.Store().SaveHarnessProfile(ctx, checkedRoleProfile(reviewer, "1.0.0")); err != nil {
+		reviewerProfile := checkedRoleProfile(reviewer, "1.0.0")
+		reviewerProfile.MarshalVersion = binaryVersion
+		if err := runtime.Store().SaveHarnessProfile(ctx, reviewerProfile); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,7 +83,7 @@ func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string, fakePro
 	version := strings.TrimSpace(strings.SplitN(string(versionOutput), "\n", 2)[0])
 	profile := model.HarnessProfile{Harness: "codex", InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: "pty-process05-probe", ProbedAt: time.Now().UTC()}
 	if fakeProviders {
-		profile.MarshalVersion = buildversion.Version
+		profile.MarshalVersion = binaryVersion
 		profile.ExpiresAt = time.Now().Add(time.Hour)
 	}
 	if err := runtime.Store().SaveHarnessProfile(ctx, profile); err != nil {
@@ -154,14 +167,15 @@ func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string, fakePro
 	if match := regexp.MustCompile(`process 05: approval ([A-Za-z0-9-]+) required`).FindStringSubmatch(s.output()); len(match) != 2 || match[1] != paused.ApprovalID {
 		t.Fatalf("terminal shows a different approval than the store's %q: %s", paused.ApprovalID, tail(s.output(), 3000))
 	}
-	approvedCount := strings.Count(s.output(), "Task approved. The run continues")
+	const approved = "Task approved. Choose Ctrl+K Continue or use the Web Continue button."
+	approvedCount := strings.Count(s.output(), approved)
 	// An approve-task typed while use-plan (or resume) is still finishing
 	// its refresh now queues behind it instead of being dropped.
 	s.sendLine("/marshal approve-task " + paused.ApprovalID)
 	// The approval is acknowledged durably first: deciding it moves the task
 	// out of NEEDS_APPROVAL in the run file.
 	waitProcess05PTYApprovalDecided(t, s, project, paused.ApprovalID, ptyWait(15*time.Second))
-	if !s.waitForCount("Task approved. The run continues", approvedCount+1, ptyWait(15*time.Second)) {
+	if !s.waitForCount(approved, approvedCount+1, ptyWait(15*time.Second)) {
 		t.Fatalf("task approval was not acknowledged: %s", tail(s.output(), 3000))
 	}
 	return s

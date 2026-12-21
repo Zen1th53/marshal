@@ -23,7 +23,7 @@
 [2m      [0m [38;5;239m│[0m                                                       [1mr          [0m providers: route around, then Enter   [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m [1mHOME[0m                                                  [1mo          [0m architecture: open in the browser     [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1mEnter      [0m open the Marshal chat; with a                                                              [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m              From-you card, say yes                  [1mMARSHAL[0m                                            [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m              From-you card, answer yes               [1mMARSHAL[0m                                            [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1mw          [0m open the Web Board: every card           [1mCtrl+K     [0m change the Marshal                    [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1ms          [0m say it to the Marshal, Enter             [1mF11        [0m Switch focus between chat and Board   [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1mCtrl+X     [0m Stop running work (press twice)          [1m/          [0m Open command completion               [38;5;239m│[0m[2m      [0m

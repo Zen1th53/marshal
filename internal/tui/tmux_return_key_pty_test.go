@@ -70,11 +70,18 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	go io.Copy(io.Discard, master)
 	clientState := func(ctx context.Context, t *testing.T) string {
 		t.Helper()
-		out, err := tmux.RunCommand(ctx, "list-clients", "-t", w.tmuxSession, "-F", "#{pane_id} #{client_key_table}")
+		out, err := tmux.RunCommand(ctx, "list-clients", "-t", w.tmuxSession, "-F", "#{client_pid} #{pane_id} #{client_key_table}")
 		if err != nil {
 			t.Fatalf("query attached client: %v", err)
 		}
-		return strings.TrimSpace(string(out))
+		// A second client can observe the same session. Only the client
+		// attached to this PTY receives the F11 we write below.
+		for _, line := range strings.Split(string(out), "\n") {
+			if state, ok := strings.CutPrefix(line, strconv.Itoa(client.Process.Pid)+" "); ok {
+				return state
+			}
+		}
+		return "PTY client missing: " + string(out)
 	}
 	boardFrame := func(out string) bool {
 		return (strings.Contains(out, "MARSHAL") || strings.Contains(out, "Marshal")) &&

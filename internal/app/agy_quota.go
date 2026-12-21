@@ -61,7 +61,17 @@ func (r *Runtime) agyQuotaModel(preferred string, candidates []string, now time.
 	model := usage.UsedModel("agy", preferred)
 	_, cooling := providerHealth.Cooling("agy", now)
 	cooldownAllows := func(id string) bool {
-		return !cooling || usage.FamilyRoomAfter(q, id, providerHealth.MarkedAt("agy"), now)
+		since := providerHealth.MarkedAt("agy")
+		if !cooling || usage.FamilyRoomAfter(q, id, since, now) {
+			return true
+		}
+		// The Board may have a newer reading than the cached report.
+		if r != nil {
+			if read := r.modelRoomSince.Load(); read != nil {
+				return (*read)("agy", id, since)
+			}
+		}
+		return false
 	}
 	available := func(id string) bool {
 		return agyModelAvailable(q, id, now) && cooldownAllows(id)

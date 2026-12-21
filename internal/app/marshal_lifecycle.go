@@ -2534,14 +2534,12 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 		(command.SelfApproved || run.Pause.Action != marshal.PauseRetryTask || run.Pause.TaskID != taskID) {
 		return marshalPauseError(run)
 	}
-	if isExtremeBuild && command.SelfApproved {
-		if t.State == marshal.Escalated {
-			return errors.New(marshal.SafetyPauseReason(marshal.CodeEscalated))
-		}
-		if t.State == marshal.Returned {
-			if err := s.checkFreshRetry(ctx, runID, run, rev, i); err != nil {
-				return err
-			}
+	if command.SelfApproved && t.State == marshal.Escalated {
+		return errors.New(marshal.SafetyPauseReason(marshal.CodeEscalated))
+	}
+	if isExtremeBuild && command.SelfApproved && t.State == marshal.Returned {
+		if err := s.checkFreshRetry(ctx, runID, run, rev, i); err != nil {
+			return err
 		}
 	}
 	if handled, retryErr := s.retryExpiredApprovalWait(ctx, runID, run, rev, i); handled {

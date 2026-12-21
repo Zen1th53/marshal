@@ -175,7 +175,11 @@ func TestSettingsMissingValueDoesNotWrite(t *testing.T) {
 	before, _ := st.GetMarshalSettings(t.Context(), w.projectID)
 	for _, key := range []string{"control", "rework-limit", "global-cap", "web-auto-open", "notifications", "memory-channel", "session-import"} {
 		out, err := w.marshalSettings(t.Context(), []string{key})
-		if err == nil || !strings.Contains(err.Error(), "usage: /marshal settings "+key) {
+		want := "usage: /marshal settings " + key
+		if key == "global-cap" && !editionExtreme {
+			want = "global-cap 12 · locked: not configurable in this edition · it cannot be changed here"
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatal(out, err)
 		}
 	}

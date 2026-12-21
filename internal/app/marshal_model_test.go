@@ -749,8 +749,15 @@ func testGovernedDraftRefusesUnavailableProtectionWithoutNativeFallback(t *testi
 		if _, err = service.Approve(t.Context(), "protected"); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = service.Execute(t.Context(), "protected", func(marshal.Task, BriefContext) string { return "write a" }, nil); err == nil {
-			t.Fatal("governed execution admitted without credential/protection setup")
+		run, err := service.Execute(t.Context(), "protected", func(marshal.Task, BriefContext) string { return "write a" }, nil)
+		// Missing credentials stop the task on a durable retry card.
+		if err == nil {
+			if run.State != marshal.AwaitingUser || run.Pause == nil || run.Pause.TaskID != "a" ||
+				(run.Pause.Code != marshal.CodeWorkerAuth && run.Pause.Code != marshal.CodeProviderCheck) ||
+				len(run.Tasks) != 1 || run.Tasks[0].State != marshal.Escalated || run.Tasks[0].Mode != marshal.Governed ||
+				run.Tasks[0].EscalationCode != run.Pause.Code || run.Tasks[0].ResultCommit != "" {
+				t.Fatalf("expected governed credential refusal, got %+v", run)
+			}
 		}
 	}
 	if _, err = os.Stat(marker); !os.IsNotExist(err) {

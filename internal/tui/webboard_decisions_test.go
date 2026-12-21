@@ -131,7 +131,10 @@ func TestPlanApproveBindsShownRevision(t *testing.T) {
 	if approve.Label != "Approve the plan" || webChoice(t, f, fromYouChoice, "deny").Label != "Not now" {
 		t.Fatalf("choices %+v", f.Decision.Choices)
 	}
-	if !strings.HasSuffix(f.Decision.Revision, ":"+f.Decision.Plan.Digest) {
+	// Since 0.9.14 the revision is key:digest:binding (CHANGELOG 0.9.14 "A paused
+	// run resumes in one step ... each act on exactly the card you see"); a
+	// plain plan card has an empty binding, so the digest is the middle field.
+	if !strings.HasSuffix(f.Decision.Revision, ":"+f.Decision.Plan.Digest+":") {
 		t.Fatalf("revision %q does not carry the plan digest %q", f.Decision.Revision, f.Decision.Plan.Digest)
 	}
 	// The plan changes after the page drew it: the revision moves, so the

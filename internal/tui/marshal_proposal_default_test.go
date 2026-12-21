@@ -6,15 +6,17 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 )
 
-func TestMarshalProposalNavigatesChatToCentreOnce(t *testing.T) {
+// Chat proposals wait for the owner on a From-you card.
+func TestMarshalProposalWaitsInInboxWithoutPopup(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-surfaces", false)
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "tmux")
@@ -45,35 +47,48 @@ esac
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
 	defer cancel()
 	w.runPermissionQueue(ctx)
-	calls, _ := os.ReadFile(filepath.Join(dir, "calls"))
-	if strings.Count(string(calls), "popup") != 2 {
-		t.Fatalf("expected popup on chat and centre: %q", calls)
+	if calls, _ := os.ReadFile(filepath.Join(dir, "calls")); len(calls) != 0 {
+		t.Fatalf("a popup was opened for a From-you request: %q", calls)
 	}
-	navigation, _ := os.ReadFile(filepath.Join(dir, "navigation"))
-	if !strings.Contains(string(navigation), "switch-client -c client -t %centre") {
-		t.Fatal(string(navigation))
+	if navigation, _ := os.ReadFile(filepath.Join(dir, "navigation")); len(navigation) != 0 {
+		t.Fatalf("the proposal navigated the client: %q", navigation)
 	}
-	settings, _ := rt.Marshal().Store.GetMarshalSettings(t.Context(), rt.ProjectID())
-	if string(settings.Value.Control) != "strict" {
-		t.Fatal("navigation silently denied")
+	pending := w.pendingInboxRequests()
+	if len(pending) != 1 || pending[0].Object != "/marshal settings control strict" {
+		t.Fatalf("expected one setting proposal in the inbox: %+v", pending)
 	}
-	events, _ := rt.Store().ListEvents(t.Context())
+	events, err := rt.Store().ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if event.Type == "PERMISSION_DECIDED" {
+			t.Fatalf("decided without the owner: %v", event.Data)
+		}
+	}
+	req := pending[0]
+	item := model.NewInboxItem(req)
+	if err := w.decideInbox(t.Context(), inbox.Decision{RequestKey: req.Key(), Canonical: item.Canonical, Blast: inbox.Blast(item), Action: 'A', Allow: true}); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := rt.Marshal().Store.GetMarshalSettings(t.Context(), rt.ProjectID())
+	if err != nil || string(settings.Value.Control) != "strict" {
+		t.Fatalf("approved setting was not applied: %+v, %v", settings, err)
+	}
+	events, err = rt.Store().ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	count := 0
 	for _, event := range events {
 		if event.Type == "PERMISSION_DECIDED" {
 			count++
 			if event.Data["allow"] != true {
-				t.Fatal("navigation recorded denial")
+				t.Fatalf("unexpected denial: %v", event.Data)
 			}
 		}
 	}
-	if count != 1 {
-		t.Fatalf("decisions=%d", count)
-	}
-	w.mu.RLock()
-	visible := strings.Contains(w.state.LastOutput, "/marshal settings control strict")
-	w.mu.RUnlock()
-	if !visible {
-		t.Fatal("centre has no pending request display")
+	if count != 1 || len(w.pendingInboxRequests()) != 0 {
+		t.Fatalf("decisions=%d pending=%+v", count, w.pendingInboxRequests())
 	}
 }

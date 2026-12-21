@@ -33,9 +33,9 @@ func TestQuitFromNextCardEndsOwnedSession(t *testing.T) {
 	f.take()
 	f.write("owned", "1")
 	f.write("panes", strings.Join([]string{
-		"%0\t@0\tmarshal\t1\t0\t0\t",
-		"%7\t@1\tmarshal-chat-x\t2\t0\t0\t",
-		"%8\t@2\tmarshal-task-a\t3\t0\t0\t",
+		"%0\t@0\tmarshal\t1\t0\t0\t0\t",
+		"%7\t@1\tmarshal-chat-x\t2\t0\t0\t0\t",
+		"%8\t@2\tmarshal-task-a\t3\t0\t0\t0\t",
 	}, "\n"))
 
 	w.openNext(boardmodel.RunHead{ID: "run", State: marshal.Closed, Done: 1, Total: 1})

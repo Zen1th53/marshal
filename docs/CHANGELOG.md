@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- A tool refusal during a Manual build ordered in chat appears once in Activity. The chat still receives the failure.
+- When a fresh agy reading shows room after a provider limit, Marshal can use that model group again. A named model stays bound to its own group.
+- In the governed edition, a passing task check no longer lets a Manual merge bypass required review.
+- In the governed edition, an escalated task waits for your decision even when the Marshal chat proposes an automatic retry.
+
 - Marshal masks secrets and removes hidden control characters from worker and reviewer errors on the Board, on the Web, in Activity and in chat.
 - On Home, pressing `y` on a paused run now asks for confirmation. Press Enter a moment later to continue.
 - The planner also requires a strong model unless you choose a specific one. If none is available, the Board explains why and how to continue.

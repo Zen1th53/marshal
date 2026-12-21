@@ -93,14 +93,17 @@ func TestInstallCommandFor(t *testing.T) {
 }
 
 func TestFakeTmuxArgvRecording(t *testing.T) {
-	t.Setenv("HOME", "/fixture")
-	t.Setenv("XDG_CONFIG_HOME", "/fixture/config")
+	// Governed worker launches create the operator credential directory
+	// under HOME before the window starts, so HOME must be a real directory.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
 	t.Setenv("MARSHAL_WEB_OPEN", "0")
 	for _, key := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG", "OPENCODE_DB", "GEMINI_CLI_HOME", "GEMINI_HOME", "MARSHAL_NO_UPDATE_CHECK", RoleTurnTimeoutEnv} {
 		t.Setenv(key, "")
 	}
-	const homes = "-e HOME=/fixture -e XDG_CONFIG_HOME=/fixture/config "
+	homes := "-e HOME=" + home + " -e XDG_CONFIG_HOME=" + filepath.Join(home, "config") + " "
 	const clearHomes = "/usr/bin/env -u CODEX_HOME -u CLAUDE_CONFIG_DIR -u CLAUDE_SECURESTORAGE_CONFIG_DIR -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u OPENCODE_CONFIG_DIR -u OPENCODE_CONFIG -u OPENCODE_DB -u GEMINI_CLI_HOME -u GEMINI_HOME"
 	tempDir := t.TempDir()
 	logFile := filepath.Join(tempDir, "tmux_argv.log")
