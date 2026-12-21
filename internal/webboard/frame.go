@@ -20,7 +20,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -375,7 +374,7 @@ func firstUseFrame(limits []vm.ProviderLimits, setup vm.PlatformSetup) *FirstUse
 	out := &FirstUse{Engines: make([]EngineReadiness, 0, len(card.Engines))}
 	for _, engine := range card.Engines {
 		// ProjectFirstUse accepts only canonical registry entries.
-		label := provider.Must(engine.Provider).Name
+		label := engine.Label()
 		out.Engines = append(out.Engines, EngineReadiness{Label: label, State: string(engine.State)})
 		if g := card.Guidance; g != nil && g.Provider == engine.Provider {
 			out.Guidance = &SetupGuidance{Label: label, Reason: g.Reason, CopyCommand: g.CopyCommand}
