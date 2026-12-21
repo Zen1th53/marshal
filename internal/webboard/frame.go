@@ -49,6 +49,7 @@ type Frame struct {
 	CommandWaits           []string `json:"commandWaits,omitempty"`
 	CommandFailure         string   `json:"commandFailure,omitempty"`
 	CommandFailureSequence uint64   `json:"commandFailureSequence,omitempty"`
+	CurrentRunID           string   `json:"currentRunId,omitempty"`
 	LastRun                bool     `json:"lastRun"`
 	V                      int      `json:"v"`
 	Screen                 string   `json:"screen"`
@@ -806,6 +807,7 @@ func FromBoard(b vm.Board) Frame {
 		Settings:     b.Settings,
 		Architecture: b.Architecture,
 		CommandWaits: b.CommandWaits,
+		CurrentRunID: vm.DisplayRunID(b.CurrentRunID),
 		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Finalization: string(b.Top.Finalization), Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Built: b.Top.Built, Failed: b.Top.Failed, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock), ProviderHomeNotice: b.Top.ProviderHomeNotice},
