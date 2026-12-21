@@ -2111,8 +2111,8 @@
     },
     {
       "path": "internal/app/control_settings.go",
-      "sha256": "77df143685a35d07e134042c1afaaf378f9d1189a399ed3bf1f9e56143e866be",
-      "bytes": 3687
+      "sha256": "ba47e3246e13d7d837c3df8581a9cc466943bea2e736e2cf6508e7c28bcdd4e4",
+      "bytes": 3560
     },
     {
       "path": "internal/app/credential_auto_default.go",
@@ -7348,6 +7348,16 @@
       "path": "internal/board/vm/provider_headline_test.go",
       "sha256": "a9f2c4d927f0b4fde7bfd34b779b554e3a9af7a411630eca0ecb96219f6293b1",
       "bytes": 3993
+    },
+    {
+      "path": "internal/board/vm/status.go",
+      "sha256": "32e46615060b55e4a33c0c618a10d943b762be1fc5c4bb9ddac9b096433f72c0",
+      "bytes": 2872
+    },
+    {
+      "path": "internal/board/vm/status_test.go",
+      "sha256": "ac7e35cb39c3d6ad1992d92ca1522b6501086cade73d7d571d52e38ea94ae1d9",
+      "bytes": 3725
     },
     {
       "path": "internal/board/vm/vm.go",
@@ -13050,6 +13060,16 @@
       "bytes": 2917
     },
     {
+      "path": "internal/settingscatalog/console_preferences.go",
+      "sha256": "4674f5b579da1d4a900f2628d1859d4cbf30415e7f451079c3f04498606eb6bb",
+      "bytes": 6773
+    },
+    {
+      "path": "internal/settingscatalog/console_preferences_test.go",
+      "sha256": "af274cd7f14220b834bc71c880ac09a5fe7be839a261974cb3354c4e0b2ea404",
+      "bytes": 9619
+    },
+    {
       "path": "internal/settingscatalog/crash_reports.go",
       "sha256": "301fa13e9bc4d4c17e3ed8380a944558d220a95cca9da6e4cf7f472a4766a476",
       "bytes": 2025
@@ -13081,8 +13101,8 @@
     },
     {
       "path": "internal/settingscatalog/preferences.go",
-      "sha256": "59693b3bafe05f8447bba215290fa6d713aaa09124744b74838352b9f045ebd7",
-      "bytes": 9154
+      "sha256": "ebd7edb44385df19a0903da0ef7eac5faf484ca4ea36a3fe7bda2eff4f4130d1",
+      "bytes": 9687
     },
     {
       "path": "internal/settingscatalog/presets.go",
@@ -22936,8 +22956,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "d409f8d4ae83fe59c14f9665f028c8864edfa0691691c207c70f4cbb56e8f37a",
-      "bytes": 677437
+      "sha256": "3e7f2c3473a5b6891d198ccb6d01d86242a1b78790f24a4c5ed6e76be460bcad",
+      "bytes": 676626
     },
     {
       "path": "tools/extreme/prq/main_default.go",
