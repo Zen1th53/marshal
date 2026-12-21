@@ -323,7 +323,7 @@ func (s *Store) FinishWebRequest(ctx context.Context, i WebIntent, r WebReceipt)
 	return err
 }
 
-// Keep the outcome in this store only. Never retain an executable intent or
+// Keep only the terminal outcome. Never retain an executable intent or
 // infer success from a later file revision. A session fence wins over retries.
 type consoleReceiptKey struct{ project, owner, id string }
 type pendingConsoleReceipt struct{ session, digest, from, status, raw string }
@@ -361,4 +361,35 @@ func (s *Store) retryConsoleReceipt(ctx context.Context, key consoleReceiptKey) 
 			s.consoleReceipts.CompareAndDelete(key, value)
 		}
 	}
+}
+
+// RecoverConsoleJournal runs under the Board target lock before admitting
+// work on a replacement store. Console commits hold that lock throughout
+// the file write. Only the failed receipt updates can carry over. A later
+// preference revision cannot prove the result of a lost claim.
+func (s *Store) RecoverConsoleJournal(ctx context.Context, project, session string, previous *Store) error {
+	if previous == nil || previous == s {
+		return nil
+	}
+	var err error
+	previous.consoleReceipts.Range(func(k, v any) bool {
+		key, outcome := k.(consoleReceiptKey), v.(*pendingConsoleReceipt)
+		if key.project == project && outcome.session == session {
+			err = s.persistConsoleReceipt(ctx, key, outcome)
+		}
+		return err == nil
+	})
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET
+		status=CASE status WHEN 'queued' THEN 'refused' ELSE 'interrupted' END,
+		receipt=CASE status WHEN 'queued' THEN json_set(receipt,'$.status','refused','$.code','authority_changed',
+			'$.result','The project changed before this operation started.')
+		ELSE json_set(receipt,'$.status','interrupted','$.code','outcome_unknown',
+			'$.result','Request outcome unknown; check Console preferences before trying again.') END
+		WHERE project_id=? AND session=? AND status IN ('queued','applying')
+		AND json_extract(intent,'$.op')='settings/set' AND json_extract(intent,'$.key')=?`,
+		project, session, settingscatalog.ConsolePreferenceKey)
+	return err
 }

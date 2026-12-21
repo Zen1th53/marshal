@@ -22,24 +22,27 @@ import (
 
 func consoleHarness(t *testing.T, writable bool) (settingsHarness, string, *atomic.Uint64) {
 	t.Helper()
-	return consoleHarnessAt(t, writable, filepath.Join(t.TempDir(), "settings.db"), filepath.Join(t.TempDir(), "preferences.json"))
+	h, path, rev, _ := consoleHarnessAt(t, writable, filepath.Join(t.TempDir(), "settings.db"), filepath.Join(t.TempDir(), "preferences.json"))
+	return h, path, rev
 }
 
-func consoleHarnessAt(t *testing.T, writable bool, dbPath, path string) (settingsHarness, string, *atomic.Uint64) {
+func consoleHarnessAt(t *testing.T, writable bool, dbPath, path string) (settingsHarness, string, *atomic.Uint64, *atomic.Pointer[store.Store]) {
 	t.Helper()
 	if _, err := settingscatalog.ApplyPreference(path, "notifications", "off", "owner", 0); err != nil {
 		t.Fatal(err)
 	}
 	st := settingsStoreAt(t, dbPath)
+	current := new(atomic.Pointer[store.Store])
+	current.Store(st)
 	s, _, _ := startActing(t, vm.Board{})
 	s.sink = nil
 	if writable {
 		s.sink = func(_ context.Context, a Action) Result {
-			return a.Commit(func() Result { return ApplyConsoleEdit(st, path, *a.Command) })
+			return a.Commit(func() Result { return ApplyConsoleEdit(current.Load(), path, *a.Command) })
 		}
 	}
 	rev := new(atomic.Uint64)
-	err := s.ConfigureSettings(SettingsConfig{Store: st, Revision: rev.Load, Source: func() SettingsState {
+	err := s.ConfigureSettings(SettingsConfig{Store: st, CurrentStore: current.Load, Revision: rev.Load, Source: func() SettingsState {
 		state := SettingsState{ProjectID: "project", Fence: "session", Capabilities: []SettingCapability{}}
 		state.EnableConsole(path, 0)
 		return state
@@ -47,7 +50,7 @@ func consoleHarnessAt(t *testing.T, writable bool, dbPath, path string) (setting
 	if err != nil {
 		t.Fatal(err)
 	}
-	return settingsHarness{s, st}, path, rev
+	return settingsHarness{s, st}, path, rev, current
 }
 
 func consoleCommand(t *testing.T, state *SettingsState) actRequest {
@@ -215,8 +218,13 @@ func TestConsoleSettingsStaleAtClaim(t *testing.T) {
 }
 
 func TestConsoleSettingsReceiptRecovery(t *testing.T) {
+	t.Run("same store", func(t *testing.T) { checkConsoleReceiptRecovery(t, false) })
+	t.Run("replacement store", func(t *testing.T) { checkConsoleReceiptRecovery(t, true) })
+}
+
+func checkConsoleReceiptRecovery(t *testing.T, replace bool) {
 	dbPath := filepath.Join(t.TempDir(), "settings.db")
-	h, path, _ := consoleHarnessAt(t, true, dbPath, filepath.Join(t.TempDir(), "preferences.json"))
+	h, path, _, current := consoleHarnessAt(t, true, dbPath, filepath.Join(t.TempDir(), "preferences.json"))
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -236,6 +244,9 @@ func TestConsoleSettingsReceiptRecovery(t *testing.T) {
 	before, err := settingscatalog.ReadPreferences(path)
 	if err != nil || before.Revision != 2 || len(before.Changes) != 2 {
 		t.Fatal(before, err)
+	}
+	if replace {
+		replaceConsoleStore(t, h, current, dbPath, req.RequestID)
 	}
 	if _, err := db.Exec("DROP TRIGGER fail_finish"); err != nil {
 		t.Fatal(err)
@@ -302,8 +313,13 @@ func TestConsoleSettingsDuplicateFields(t *testing.T) {
 }
 
 func TestConsoleSettingsQueuedRefusalRecovery(t *testing.T) {
+	t.Run("same store", func(t *testing.T) { checkConsoleQueuedRefusalRecovery(t, false) })
+	t.Run("replacement store", func(t *testing.T) { checkConsoleQueuedRefusalRecovery(t, true) })
+}
+
+func checkConsoleQueuedRefusalRecovery(t *testing.T, replace bool) {
 	dbPath := filepath.Join(t.TempDir(), "settings.db")
-	h, path, _ := consoleHarnessAt(t, true, dbPath, filepath.Join(t.TempDir(), "preferences.json"))
+	h, path, _, current := consoleHarnessAt(t, true, dbPath, filepath.Join(t.TempDir(), "preferences.json"))
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -324,6 +340,9 @@ func TestConsoleSettingsQueuedRefusalRecovery(t *testing.T) {
 	var r store.WebReceipt
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "queued" {
 		t.Fatal(w.Code, w.Body.String())
+	}
+	if replace {
+		replaceConsoleStore(t, h, current, dbPath, req.RequestID)
 	}
 	if _, err := db.Exec("DROP TRIGGER fail_queued"); err != nil {
 		t.Fatal(err)
@@ -346,5 +365,113 @@ func TestConsoleSettingsQueuedRefusalRecovery(t *testing.T) {
 	w = h.send(h.preview(t, next), origin)
 	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "applied" || r.Revision != 2 {
 		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+// Keep the Board session and the failing trigger across a runtime reopen.
+// The first failed recovery must leave the previous outcomes available.
+func replaceConsoleStore(t *testing.T, h settingsHarness, current *atomic.Pointer[store.Store], dbPath, id string) {
+	t.Helper()
+	if err := h.st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := settingsStoreAt(t, dbPath)
+	unlock := h.s.LockSettingsTarget()
+	current.Store(reopened)
+	unlock()
+	q := httptest.NewRequest("GET", "http://"+h.s.addr+"/api/act/receipts/"+id, nil)
+	q.Header.Set("Authorization", "Bearer "+h.s.token)
+	w := httptest.NewRecorder()
+	h.s.Handler().ServeHTTP(w, q)
+	if w.Code != 503 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestConsoleSettingsOrphanedJournal(t *testing.T) {
+	for _, state := range []string{"queued", "applying"} {
+		t.Run(state, func(t *testing.T) {
+			ctx := t.Context()
+			path := filepath.Join(t.TempDir(), "settings.db")
+			st := settingsStoreAt(t, path)
+			c := SettingsConfig{Store: st, Session: "session"}
+			i := store.WebIntent{ProjectID: "project", Owner: "owner", Session: c.Session, Digest: "digest",
+				RequestID: "00112233445566778899aabbccddeeff", Op: "settings/set", Key: settingscatalog.ConsolePreferenceKey}
+			if _, err := c.journal(ctx, i.ProjectID); err != nil {
+				t.Fatal(err)
+			}
+			other := i
+			other.RequestID, other.Key = "11112233445566778899aabbccddeeff", "rework-limit"
+			for _, request := range []store.WebIntent{i, other} {
+				if _, err := st.AdmitWebSetting(ctx, request); err != nil {
+					t.Fatal(err)
+				}
+				if state == "applying" {
+					if err := st.StartWebRequest(ctx, request, request.Key); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			check := func(request store.WebIntent, want string) {
+				t.Helper()
+				journal, err := c.journal(ctx, request.ProjectID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := journal.WebReceipt(ctx, request.ProjectID, request.Owner, request.RequestID, request.Digest)
+				if err != nil || got.Status != want {
+					t.Fatal(got, err)
+				}
+			}
+			// Visiting another project and polling must leave live work alone.
+			if _, err := c.journal(ctx, "other"); err != nil {
+				t.Fatal(err)
+			}
+			check(i, state)
+			if err := st.Close(); err != nil {
+				t.Fatal(err)
+			}
+			c.Store = settingsStoreAt(t, path)
+			want := "refused"
+			if state == "applying" {
+				want = "interrupted"
+			}
+			check(i, want)
+			check(other, state)
+			if err := c.Store.StartWebRequest(ctx, i, i.Key); !errors.Is(err, model.ErrConflict) {
+				t.Fatal("stale claim", err)
+			}
+			i.RequestID = "22222233445566778899aabbccddeeff"
+			if _, err := c.Store.AdmitWebSetting(ctx, i); err != nil {
+				t.Fatal(err)
+			}
+			check(i, "queued")
+		})
+	}
+}
+
+func TestConsoleSettingsReplacementBeforeClaim(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "settings.db")
+	h, path, _, current := consoleHarnessAt(t, true, dbPath, filepath.Join(t.TempDir(), "preferences.json"))
+	next := settingsStoreAt(t, dbPath)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dispatch := h.s.sink
+	h.s.sink = func(ctx context.Context, a Action) Result {
+		unlock := h.s.LockSettingsTarget()
+		current.Store(next)
+		unlock()
+		return dispatch(ctx, a)
+	}
+	req := h.preview(t, consoleCommand(t, h.s.settingsForFrame()))
+	w := h.send(req, "http://"+h.s.addr)
+	var r store.WebReceipt
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "refused" || r.Code != "authority_changed" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("stale dispatch changed preferences", err)
 	}
 }

@@ -93,17 +93,13 @@ type SettingsConfig struct {
 	Revision               func() uint64
 	Store                  *store.Store
 	CurrentStore           func() *store.Store
-	journals               map[settingsJournal]bool
+	journals               map[string]*store.Store
 	Session                string
 	Reconcile              func(context.Context)
 	ManualArchitectureLink func(store.WebReceipt) string
 	AuditContinue          func(context.Context) error
 }
 type settingsPointer struct{ atomic.Pointer[SettingsConfig] }
-type settingsJournal struct {
-	store   *store.Store
-	project string
-}
 
 // revision is c.Revision(); tracked is false without one.
 func (c *SettingsConfig) revision() (rev uint64, tracked bool) {
@@ -129,15 +125,21 @@ func (c *SettingsConfig) journal(ctx context.Context, project string) (*store.St
 	if st == nil {
 		return nil, errors.New("settings store unavailable")
 	}
-	key := settingsJournal{st, project}
-	if !c.journals[key] {
+	// Only a replacement for this project invalidates same-session Console
+	// work. Repeated polls and visits to other projects leave it alone.
+	if previous := c.journals[project]; previous != st {
 		if err := st.FenceWebSettings(ctx, project, c.Session); err != nil {
 			return nil, err
 		}
-		if c.journals == nil {
-			c.journals = map[settingsJournal]bool{}
+		if previous != nil {
+			if err := st.RecoverConsoleJournal(ctx, project, c.Session, previous); err != nil {
+				return nil, err
+			}
 		}
-		c.journals[key] = true
+		if c.journals == nil {
+			c.journals = map[string]*store.Store{}
+		}
+		c.journals[project] = st
 	}
 	return st, nil
 }
@@ -547,7 +549,11 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		a.Commit = func(effect func() Result) Result {
 			state, generation := readAuthority(s.ctx)
 			s.actMu.Lock()
-			if !s.settingsAuthorityCurrent(config, generation) || !s.commandEligible(state, c, claims) {
+			// Replacement can precede the dispatch read and the first poll
+			// of the new journal. Never claim the old queue on a new store.
+			replaced := c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey &&
+				config.CurrentStore != nil && config.CurrentStore() != journal
+			if replaced || !s.settingsAuthorityCurrent(config, generation) || !s.commandEligible(state, c, claims) {
 				s.actMu.Unlock()
 				_, _ = journal.RefuseWebSetting(context.Background(), i, "authority_changed")
 				return Result{Status: "refused", Text: "Settings authority changed before the change started."}
