@@ -15636,8 +15636,8 @@
     },
     {
       "path": "internal/tui/board/console/home.go",
-      "sha256": "730f3aa0161ea57f5abceedfa112a58a54a38a5b60415f7c8f093f6455463e34",
-      "bytes": 14162
+      "sha256": "f4c06c4f2aa893332aa7ab1efb6264d1a60e9999c40bf6c1345305dd7f507967",
+      "bytes": 14342
     },
     {
       "path": "internal/tui/board/console/home_test.go",
