@@ -453,9 +453,11 @@ func (s *Server) hostAllowed(host string) bool {
 
 // static is the page: it holds no Board data, so it needs no token.
 var static = map[string]struct{ name, contentType string }{
-	"/":        {"page/index.html", "text/html; charset=utf-8"},
-	"/app.js":  {"page/app.js", "text/javascript; charset=utf-8"},
-	"/app.css": {"page/app.css", "text/css; charset=utf-8"},
+	"/":                   {"page/index.html", "text/html; charset=utf-8"},
+	"/app.js":             {"page/app.js", "text/javascript; charset=utf-8"},
+	"/app.css":            {"page/app.css", "text/css; charset=utf-8"},
+	"/console-status.js":  {"page/console-status.js", "text/javascript; charset=utf-8"},
+	"/console-status.css": {"page/console-status.css", "text/css; charset=utf-8"},
 }
 
 func deny(w http.ResponseWriter, status int, text string) {
