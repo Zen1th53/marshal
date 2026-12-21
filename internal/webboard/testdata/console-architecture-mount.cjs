@@ -130,8 +130,8 @@ function page(hash = "#console") {
 
 test("Advanced only, no Security action or route, no late mount, reversible Chat", async () => {
   const p = page("#home");
-  p.show();
   p.preference.advanced = false;
+  p.show();
   p.go("#console");
   assert.deepEqual(p.imports, []);
   p.preference.advanced = true;
