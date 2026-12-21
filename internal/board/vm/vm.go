@@ -46,6 +46,8 @@ const (
 type Board struct {
 	Home     HomeFacts `json:"-"`
 	Settings settingscatalog.Snapshot
+	// CurrentRunID identifies the displayed run for evidence reads only.
+	CurrentRunID string
 	// LastRun marks a finished result shown while waiting for a new goal.
 	LastRun     bool
 	Screen      Screen
@@ -88,6 +90,19 @@ type Board struct {
 
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
+}
+
+// DisplayRunID keeps the full RUN-<UnixNano> identifier minted by Marshal.
+// Omit other text instead of shortening or repairing it into another scope.
+func DisplayRunID(id string) string {
+	digits, ok := strings.CutPrefix(id, "RUN-")
+	if !ok || len(digits) > 19 {
+		return ""
+	}
+	if _, err := strconv.ParseUint(digits, 10, 63); err != nil {
+		return ""
+	}
+	return id
 }
 
 // RunTasks holds the tasks behind a collapsed row in the terminal Run view.

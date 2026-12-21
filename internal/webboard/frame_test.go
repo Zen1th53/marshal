@@ -62,6 +62,9 @@ func TestEncodeEmptyBoard(t *testing.T) {
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatal(err)
 	}
+	if _, present := fields["currentRunId"]; present {
+		t.Fatal("empty Board must omit currentRunId")
+	}
 	rest, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)
