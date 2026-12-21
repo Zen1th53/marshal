@@ -84,6 +84,24 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) (result 
 		if !claimed.CompareAndSwap(false, true) {
 			return
 		}
+		if a.Kind == webboard.FirstUseRecheck {
+			f := webboard.FromBoard(w.webBoardFrame())
+			if a.Revision == "" || a.Revision != webboard.FirstUseBinding(f) || a.Card != webboard.CardID(f) {
+				done <- webActed{res: staleCard("Setup changed. Check the current Board.")}
+				return
+			}
+			go func() {
+				switch err := w.recheckFirstUse(ctx); err {
+				case nil:
+					done <- webActed{res: webboard.Result{Status: "done", Text: "Checked the programs on PATH."}}
+				case errFirstUseBusy:
+					done <- webActed{res: w.webBusyResult(err.Error())}
+				default:
+					done <- webActed{res: refused(err.Error())}
+				}
+			}()
+			return
+		}
 		if a.Kind == "cmd" && a.Command != nil && (a.Command.Op == "architecture/note.add" || a.Command.Op == "architecture/finding.status") {
 			go func() { done <- webActed{res: w.webArchitectureNote(a)} }()
 			return
