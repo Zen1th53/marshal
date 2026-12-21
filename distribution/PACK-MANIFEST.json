@@ -21931,8 +21931,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-architecture-mount.cjs",
-      "sha256": "6adda828b0bc1069e592cdcb228688970c5ef55aa908300e127d3bd512afece6",
-      "bytes": 13794
+      "sha256": "097ee88ec60e21018638ed301ec19873090da5d0d3f1febd47abc9478eb307d6",
+      "bytes": 14191
     },
     {
       "path": "internal/webboard/testdata/console-architecture.cjs",
