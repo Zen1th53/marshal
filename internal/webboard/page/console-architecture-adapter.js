@@ -121,10 +121,10 @@ export function mountConsoleArchitecture(slots, component, controller) {
     notice.hidden = !text;
   }
 
-  function render(force) {
+  function render() {
     if (!visible) return;
     const key = viewDigest(frame) + "|" + snapshotVersion;
-    if (!force && key === renderKey) return;
+    if (key === renderKey) return;
     renderKey = key;
     map.update(frame, snapshot);
   }
@@ -136,14 +136,16 @@ export function mountConsoleArchitecture(slots, component, controller) {
       snapshotVersion++;
     }
     selected = shownRevision(snapshot);
-    render(false);
+    render();
   }
 
   // Keeps what is drawn, and puts the revision choice back to it.
   function fail() {
     pending = null;
     selected = shownRevision(snapshot);
-    render(true);
+    // Also when the view is hidden now: the next opening draws it again.
+    renderKey = null;
+    render();
     say(notices.failed);
   }
 
@@ -245,7 +247,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     }
     // Like the page, read again each time the view opens.
     if (!wasVisible || stale) load();
-    render(false);
+    render();
     if (returnFocus && pending === null) labelled(returnFocus)?.focus();
     returnFocus = null;
   }

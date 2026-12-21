@@ -305,6 +305,21 @@ test('revision choice, read-only history and stale replies', async () => {
   assert.match(t.map.textContent, /Could not load the architecture/);
 });
 
+test('a read that fails after leaving does not leave the wrong revision chosen', async () => {
+  const [component, adapter] = await ready;
+  const t = mount(component, adapter, {});
+  t.update('advanced', {current: 'architecture'});
+  await answer(t.queue, 'live');
+  label(t.map, 'Revision').value = 'THEN:1';
+  label(t.map, 'Revision').onchange();
+  t.update('advanced', {current: 'chat'});
+  await answer(t.queue, 'failed');
+  t.update('advanced', {current: 'architecture'});
+  assert.equal(t.calls.get.at(-1), '/api/architecture');
+  await answer(t.queue, 'live');
+  assert.equal(label(t.map, 'Revision').value, '');
+});
+
 test('owner note through the page\'s confirmation, sender and receipt', async () => {
   const [component, adapter] = await ready;
   for (const outcome of ['applied', 'queued', 'refused', 'typed']) {

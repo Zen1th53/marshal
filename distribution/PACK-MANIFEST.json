@@ -21480,6 +21480,11 @@
       "bytes": 5616
     },
     {
+      "path": "internal/webboard/console_architecture_mount_test.go",
+      "sha256": "74d12e78827bbfe018349ec66ec755b5f8c39a5490cc2677117fdff9d10b165b",
+      "bytes": 1249
+    },
+    {
       "path": "internal/webboard/console_architecture_test.go",
       "sha256": "2af4978521102b8cf84b9207c82049fc06bd6b206200371e1c1adb990bf64a4b",
       "bytes": 2355
@@ -21651,18 +21656,18 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "17d1a1e70ad620c4910a6e385053a9195a11334f0f435db441cafa27dc67bc1d",
-      "bytes": 70374
+      "sha256": "c527533c3be363d31aee4c483eeca272280359ad2c9abdfd9a506003e9322814",
+      "bytes": 70517
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "25d8c31302a145acd7287871c053a0f8833208db67ee1ad9e01eed08386ec558",
-      "bytes": 315576
+      "sha256": "dceb65f15d35c96b6e838fe51e91c7fc18488200866f12f8366bd999747bc2f0",
+      "bytes": 320921
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
-      "sha256": "317c111aae50d25772844cc357d6e3e88d4233d77bd83e39d71d6183dc53e2ea",
-      "bytes": 11497
+      "sha256": "d4f0ab7fd785b4aa79b821f152af039bce736690e9cfef23d7a46abf6ac87ccf",
+      "bytes": 11564
     },
     {
       "path": "internal/webboard/page/console-architecture.css",
@@ -21806,8 +21811,8 @@
     },
     {
       "path": "internal/webboard/page/index.html",
-      "sha256": "457ae9c1fab23bbf36fc861a4dc7fe66dbab8e8e4892ee051bc69e158d2b0022",
-      "bytes": 35304
+      "sha256": "37c97f69d534b9f103629b5fa9066d7ec8434852e8dcab24121440785893acc1",
+      "bytes": 35450
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -21856,8 +21861,8 @@
     },
     {
       "path": "internal/webboard/server.go",
-      "sha256": "19d1581bd9250806a4d305e623168d0118c6de4d5dd5f9d1d81302ad73f72e7d",
-      "bytes": 27088
+      "sha256": "cb2ecb9fd2ecc9d4f43e585832127e0f5533ad39c62bb33b6bffa4051e2f0b78",
+      "bytes": 27406
     },
     {
       "path": "internal/webboard/server_test.go",
@@ -21906,8 +21911,13 @@
     },
     {
       "path": "internal/webboard/testdata/console-architecture-adapter.cjs",
-      "sha256": "e268dd9e1167243add62dde40c5e15f8e1286269204219902882f4dba74617e9",
-      "bytes": 22746
+      "sha256": "bc22a79a9ba04ee8d4152c9f9469f193447b040402b0926eaeedb0bd29733512",
+      "bytes": 23372
+    },
+    {
+      "path": "internal/webboard/testdata/console-architecture-mount.cjs",
+      "sha256": "6adda828b0bc1069e592cdcb228688970c5ef55aa908300e127d3bd512afece6",
+      "bytes": 13794
     },
     {
       "path": "internal/webboard/testdata/console-architecture.cjs",
