@@ -31,6 +31,7 @@
 
   function loseSession() {
     token = null;
+    disposeConsoleFirst();
     disposeConsoleConversation();
     disposeConsoleArchitecture();
     arvHanded = "";
@@ -235,6 +236,7 @@
     route = readRoute();
     var inConsole = route.name === "console";
     if (!inConsole) {
+      if (consoleFirst) consoleFirst.update(frame, {active: false, downAt});
       disposeConsoleConversation();
       disposeConsoleArchitecture();
       if (typeof consoleStatus !== "undefined" && consoleStatus) consoleStatus.dismiss();
@@ -254,7 +256,7 @@
     if (frame) render(frame);
     if (focus) {
       if (inConsole) {
-        $("console-lead").focus();
+        focusConsoleHeading();
       } else if (route.task && !$("drawer").hidden) {
         // The task's details, wherever the layout put them.
         $("dr-title").setAttribute("tabindex", "-1");
@@ -952,7 +954,7 @@
     if (consoleArchitecture && (!advanced || !project || project !== architectureProject || !!f.act !== architectureOwner)) {
       var focused = map.contains(document.activeElement) || nav.contains(document.activeElement);
       disposeConsoleArchitecture();
-      if (focused) $("console-lead").focus();
+      if (focused) focusConsoleHeading();
     }
     if (!advanced || !project) return;
     if (!$("offline").hidden) {
@@ -1017,6 +1019,86 @@
     consoleArchitecture.update(f, {current: architectureOpen ? "architecture" : "chat"});
   }
 
+  var consoleFirst, firstModule, firstLoading, firstWritable, firstBusy, firstSent;
+  var firstAction = "first-use/recheck";
+
+  function focusConsoleHeading() {
+    var slot = $("console-first");
+    var heading = consoleFirst && !slot.hidden && slot.querySelector("h2");
+    (heading || $("console-lead")).focus();
+  }
+
+  function disposeConsoleFirst() {
+    if (consoleFirst) consoleFirst.dispose();
+    consoleFirst = null;
+  }
+
+  function firstToken(f) {
+    var act = f && f.act;
+    return act && act.card && act.tokens && act.tokens[firstAction];
+  }
+
+  async function recheckConsoleFirst() {
+    var key = firstToken(frame);
+    if (!key || !token || downAt || route.name !== "console" || architectureOpen ||
+        $("console-first").hidden || firstBusy || key === firstSent) throw new Error();
+    firstBusy = true;
+    firstSent = key;
+    try {
+      var headers = auth();
+      headers["Content-Type"] = "application/json";
+      var response = await boardFetch("/api/act", {
+        method: "POST", headers, credentials: "omit", cache: "no-store",
+        body: JSON.stringify({action: firstAction, card: frame.act.card, token: key})
+      });
+      var result = response.status === 409 ? {status: "stale"} : await response.json();
+      var done = response.ok && result.status === "done";
+      if (token && !downAt && !conversationClosed && (done || result.status === "stale")) {
+        await refresh();
+      }
+      if (!done) throw new Error();
+    } finally {
+      firstBusy = false;
+    }
+  }
+
+  function updateConsoleFirst(f) {
+    var slot = $("console-first");
+    if (!slot || !token || conversationClosed) return false;
+    if (!firstModule) {
+      if (!firstLoading && f && f.firstUse && !downAt) {
+        firstLoading = import("/console-first-adapter.js").then(function (module) {
+          firstModule = module;
+          if (route.name === "console" && token && !conversationClosed) renderConsole(frame);
+        }, function () {
+          if (route.name === "console" && token && !downAt && !conversationClosed) {
+            setText("console-offline", "Could not load engine readiness. Reload the Board to try again.");
+            show("console-offline", true);
+          }
+        });
+      }
+      return false;
+    }
+    // The adapter captures its optional callback at mount. Token rotation
+    // alone keeps the same card and reads the new binding at click time.
+    var writable = !!firstToken(f);
+    if (consoleFirst && writable !== firstWritable) disposeConsoleFirst();
+    if (!consoleFirst) {
+      firstWritable = writable;
+      consoleFirst = firstModule.mountConsoleFirstAdapter(slot, {
+        recheck: writable ? recheckConsoleFirst : undefined,
+        leaveFocus: function () {
+          if (route.name === "console" && !architectureOpen && !conversationClosed) {
+            show("console-lead", true);
+            focusConsoleHeading();
+          }
+        }
+      });
+    }
+    var active = route.name === "console" && !architectureOpen && !f?.thread?.turns?.length;
+    return consoleFirst.update(f, {active, downAt});
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var lead = (f && f.top.state) || "Marshal Console";
@@ -1028,7 +1110,10 @@
     updateConsoleStatus(f);
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
-    var dots = empty && !(f.thread && f.thread.turns && f.thread.turns.length) &&
+    var first = updateConsoleFirst(f);
+    if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
+    show("console-lead", !first);
+    var dots = !first && empty && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       !(display && display.preference && display.preference.hideDots === true);
     if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
@@ -5687,6 +5772,7 @@
     window.addEventListener("pagehide", function (event) {
       if (event.persisted) return;
       conversationClosed = true;
+      disposeConsoleFirst();
       disposeConsoleArchitecture();
       disposeConsoleConversation();
     });
