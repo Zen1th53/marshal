@@ -8471,8 +8471,8 @@
     },
     {
       "path": "internal/constitution/constitution_test.go",
-      "sha256": "a22905dd1e01acd9eec98f55dcc288334f808a40e3396310949f5a01025b2c8d",
-      "bytes": 5324
+      "sha256": "3242a3294da182836e077447d3b8e4ed31c45fe03f5be6f405137bfe269814ea",
+      "bytes": 12804
     },
     {
       "path": "internal/constitution/document_layout_test.go",
@@ -8500,14 +8500,19 @@
       "bytes": 29623
     },
     {
+      "path": "internal/constitution/imports_test.go",
+      "sha256": "6258a888612cb28f7b6f85c69f5375e2da005cec8755b79a18be0ec9469faf34",
+      "bytes": 28131
+    },
+    {
       "path": "internal/constitution/intelligence.go",
       "sha256": "509f9fa058789cc0370a4c7f96c62d0e3173a5fdc0ec4b4c01f90d54c82cec08",
       "bytes": 11452
     },
     {
       "path": "internal/constitution/invariant.go",
-      "sha256": "d53e4056587c6affdd661b8263d3dc345ee3d2de949b4221d2e0bdb63df217cd",
-      "bytes": 14418
+      "sha256": "0507c20116d2c56b8f24744c6cc4c06b60b8fa449e840494e2b055f4371f1191",
+      "bytes": 16228
     },
     {
       "path": "internal/constitution/m07_acceptance_test.go",
