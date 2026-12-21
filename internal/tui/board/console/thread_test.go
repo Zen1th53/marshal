@@ -201,3 +201,77 @@ func TestThreadFollow(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestThreadOutcomeAnchor(t *testing.T) {
+	v := ThreadView{Cols: 80, Rows: 3, Plain: true}
+	records := []vm.ThreadRecord{
+		{SessionID: "s", Seq: 1, Turn: ct.Turn{ID: "a", Owner: true, Text: "Question"}, State: vm.ThreadRunning},
+		{SessionID: "s", Seq: 2, Event: ct.Event{TurnID: "a", MessageID: "m", Kind: ct.EventText, Text: strings.Repeat("earlier\n", 30) + "last line"}},
+		{SessionID: "s", Seq: 3, Turn: ct.Turn{ID: "b", Owner: true, Text: "Next question"}, State: vm.ThreadQueued},
+	}
+	l := v.Layout(vm.ProjectThread(records))
+	anchor := l.Scroll(ThreadScroll{}, -1)
+	if got := strings.TrimSpace(l.Render(anchor)[0]); got != "Turn running" {
+		t.Fatal(got)
+	}
+	records = append(records, vm.ThreadRecord{SessionID: "s", Seq: 4, Event: ct.Event{TurnID: "a", Kind: ct.EventResult}})
+	got := threadGrid(t, v, vm.ProjectThread(records), anchor)
+	if got != "   last line\n\n ↓ more\n" {
+		t.Fatal(got)
+	}
+}
+
+func TestThreadWordWrap(t *testing.T) {
+	v := ThreadView{Cols: 80, Rows: 3, Plain: true}
+	snapshot := threadFixture()
+	// Leave three cells before a four-cell word, with multibyte text before it.
+	first := strings.Repeat("data ", 14) + "界."
+	second := "when the export finishes."
+	reply := first + " " + second
+	snapshot.Turns[0].Blocks[2].Text = reply + "\n  next line"
+	l := v.Layout(snapshot)
+	top := l.Scroll(ThreadScroll{}, -len(l.rows))
+	for i := 0; i < len(l.rows) && strings.TrimSpace(l.Render(top)[0]) != first; i++ {
+		top = l.Scroll(top, 1)
+	}
+	anchor := l.Scroll(top, 1)
+	if anchor.offset != len(first)+1 || !strings.HasPrefix(threadGrid(t, v, snapshot, anchor), "   "+second+"\n     next line\n") {
+		t.Fatalf("wrong word boundary at %+v: %q", anchor, l.Render(anchor))
+	}
+	v.Cols = 120
+	if got := threadGrid(t, v, snapshot, anchor); !strings.HasPrefix(got, "   "+reply+"\n     next line\n") {
+		t.Fatal(got)
+	}
+	v.Cols, v.Rows = 9, 100
+	snapshot.Turns[0].Blocks[2].Text = "  abc\n\nxy 👩‍💻界e\u0301広"
+	if got := threadGrid(t, v, snapshot, ThreadScroll{}); !strings.Contains(got, "     abc\n\n   xy\n   👩‍💻界e\u0301\n   広\n") {
+		t.Fatal(got)
+	}
+}
+
+func TestThreadEmphasis(t *testing.T) {
+	for _, tc := range []struct {
+		view                        ThreadView
+		bg, normal, accent, dim, ok string
+	}{
+		{ThreadView{Cols: 80, Rows: 24 - 3, Light: true}, "231", "233", "24", "240", "29"},
+		{ThreadView{Cols: 120, Rows: 40 - 3}, "232", "253", "75", "247", "78"},
+	} {
+		v := tc.view
+		styled := strings.Join(v.Layout(threadFixture()).Render(ThreadScroll{}), "\n")
+		color := func(fg string) string { return "38;5;" + fg + ";48;5;" + tc.bg + "m" }
+		for _, want := range []string{
+			"\x1b[" + color(tc.accent) + " › \x1b[0m\x1b[1;" + color(tc.normal) + "Check the exported file.",
+			"\x1b[" + color(tc.ok) + "   ✓ \x1b[0m\x1b[" + color(tc.dim) + "Read" + strings.Repeat(" ", v.Cols-18) + "complete ",
+			"\x1b[" + color(tc.normal) + "   Updating the export\x1b[0m\x1b[" + color(tc.accent) + "▍",
+		} {
+			if !strings.Contains(styled, want) {
+				t.Errorf("missing span %q", want)
+			}
+		}
+		v.Plain = true
+		if plain := strings.Join(v.Layout(threadFixture()).Render(ThreadScroll{}), "\n"); plain != threadSGR.ReplaceAllString(styled, "") {
+			t.Fatal("styling changed cell content")
+		}
+	}
+}

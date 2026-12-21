@@ -36,8 +36,10 @@ type ThreadLayout struct {
 
 type threadRow struct {
 	ThreadScroll
-	text string
-	tone threadTone
+	text       string
+	tone       threadTone
+	suffix     string
+	suffixTone threadTone
 }
 
 // Layout takes a projected thread after the caller's known-secret policy.
@@ -109,7 +111,7 @@ func (l *ThreadLayout) state(key ThreadScroll, state vm.ThreadState) {
 	} else {
 		name = "Text " + name
 	}
-	l.rows = append(l.rows, threadRow{key, "  " + name, tone})
+	l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + name, tone: tone})
 }
 
 func (l ThreadLayout) room() int {
@@ -128,7 +130,16 @@ func (l ThreadLayout) start(s ThreadScroll) int {
 	// evicted the anchor, stay at the oldest available observation.
 	best := 0
 	for i, r := range l.rows {
-		if s.turn != r.turn || s.block != r.block {
+		if s.turn != r.turn {
+			continue
+		}
+		// Completion can remove the turn outcome. Keep its position at
+		// the end of the same turn, even when more turns are queued.
+		if s.outcome && s.block == 0 {
+			best = i
+			continue
+		}
+		if s.block != r.block {
 			continue
 		}
 		if r.ThreadScroll == s {
@@ -166,7 +177,7 @@ func (l ThreadLayout) Render(s ThreadScroll) []string {
 	}
 	out := make([]string, 0, v.Rows)
 	if l.notice != "" {
-		out = append(out, v.line(l.notice, threadWarn))
+		out = append(out, v.line(threadRow{text: l.notice, tone: threadWarn}))
 	}
 	start, n := l.start(s), l.room()
 	more := start+n < len(l.rows) && n > 1
@@ -174,12 +185,12 @@ func (l ThreadLayout) Render(s ThreadScroll) []string {
 		n--
 	}
 	for _, r := range l.rows[start:min(start+n, len(l.rows))] {
-		out = append(out, v.line(r.text, r.tone))
+		out = append(out, v.line(r))
 	}
 	if more {
-		out = append(out, v.line(v.glyph("↓ more", "v more"), threadDim))
+		out = append(out, v.line(threadRow{text: v.glyph("↓ more", "v more"), tone: threadDim}))
 	}
-	blank := v.line("", threadNormal)
+	blank := v.line(threadRow{})
 	for len(out) < v.Rows {
 		out = append(out, blank)
 	}

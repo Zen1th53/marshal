@@ -60,16 +60,17 @@ func (l *ThreadLayout) message(key ThreadScroll, text string, prompt, streaming 
 	l.wrap(key, text, prefix, tone)
 	if prompt && indent == 2 {
 		r := &l.rows[first]
-		r.text = v.glyph("› ", "> ") + r.text[indent:]
+		r.suffix, r.suffixTone = r.text[indent:], threadPrompt
+		r.text, r.tone = v.glyph("› ", "> "), threadAccent
 	}
 	if streaming {
 		last := &l.rows[len(l.rows)-1]
 		cursor := v.glyph("▍", "|")
 		if uniseg.StringWidth(last.text) < v.width() {
-			last.text += cursor
+			last.suffix, last.suffixTone = cursor, threadAccent
 		} else {
 			key.offset = len(text)
-			l.rows = append(l.rows, threadRow{key, prefix + cursor, threadAccent})
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: prefix + cursor, tone: threadAccent})
 		}
 	}
 }
@@ -79,21 +80,41 @@ func (l *ThreadLayout) wrap(key ThreadScroll, text, prefix string, tone threadTo
 	width := l.view.width() - len(prefix)
 	base := key.offset
 	for paragraph := range strings.SplitSeq(text, "\n") {
-		start, used := 0, 0
-		g := uniseg.NewGraphemes(paragraph)
-		for g.Next() {
-			if used+g.Width() > width && used > 0 {
-				end, _ := g.Positions()
-				key.offset = base + start
-				l.rows = append(l.rows, threadRow{key, prefix + paragraph[start:end], tone})
-				start, used = end, 0
+		for start := 0; ; {
+			end, next := threadBreak(paragraph[start:], width)
+			key.offset = base + start
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: prefix + paragraph[start:start+end], tone: tone})
+			start += next
+			if start >= len(paragraph) {
+				break
 			}
-			used += g.Width()
 		}
-		key.offset = base + start
-		l.rows = append(l.rows, threadRow{key, prefix + paragraph[start:], tone})
 		base += len(paragraph) + 1
 	}
+}
+
+// threadBreak returns the visible end and the next source byte. Only a
+// separating space can be skipped. Leading indentation is part of the line.
+func threadBreak(text string, width int) (int, int) {
+	used, space := 0, -1
+	content := false
+	g := uniseg.NewGraphemes(text)
+	for g.Next() {
+		pos, _ := g.Positions()
+		if g.Str() != " " {
+			content = true
+		} else if content {
+			space = pos
+		}
+		if used > 0 && used+g.Width() > width {
+			if space >= 0 {
+				return space, space + 1
+			}
+			return pos, pos
+		}
+		used += g.Width()
+	}
+	return len(text), len(text)
 }
 
 func (l *ThreadLayout) tool(key ThreadScroll, b vm.ThreadBlock, open bool) {
@@ -110,12 +131,14 @@ func (l *ThreadLayout) tool(key ThreadScroll, b vm.ThreadBlock, open bool) {
 	}
 	name := strings.ReplaceAll(threadClean(b.Text), "\n", " ")
 	w := v.width()
-	row := state
+	row := threadRow{ThreadScroll: key, text: state, tone: threadDim}
 	if room := w - 5 - len(state); room > 0 {
 		short := v.fit(name, room)
-		row = "  " + mark + " " + short + strings.Repeat(" ", room-uniseg.StringWidth(short)+1) + state
+		row.text, row.tone = "  "+mark+" ", tone
+		row.suffixTone = threadDim
+		row.suffix = short + strings.Repeat(" ", room-uniseg.StringWidth(short)+1) + state
 	}
-	l.rows = append(l.rows, threadRow{key, row, tone})
+	l.rows = append(l.rows, row)
 	if open {
 		// The projection has no arguments, output or duration.
 		key.offset = 1
@@ -123,16 +146,25 @@ func (l *ThreadLayout) tool(key ThreadScroll, b vm.ThreadBlock, open bool) {
 	}
 }
 
-func (v ThreadView) line(text string, tone threadTone) string {
-	text = strings.Repeat(" ", min(1, v.Cols-1)) + v.fit(text, v.width())
-	text += strings.Repeat(" ", v.Cols-uniseg.StringWidth(text))
+func (v ThreadView) line(r threadRow) string {
+	// Measure and clip before inserting any style sequences.
+	text := v.fit(r.text+r.suffix, v.width())
+	left := strings.Repeat(" ", min(1, v.Cols-1))
+	right := strings.Repeat(" ", v.Cols-len(left)-uniseg.StringWidth(text))
 	if v.Plain {
-		return text
+		return left + text + right
 	}
-	fg := [...]string{"253", "75", "247", "75", "78", "215", "210"}
+	if r.suffix != "" && strings.HasPrefix(text, r.text) {
+		return v.paint(left+r.text, r.tone) + v.paint(text[len(r.text):]+right, r.suffixTone)
+	}
+	return v.paint(left+text+right, r.tone)
+}
+
+func (v ThreadView) paint(text string, tone threadTone) string {
+	fg := [...]string{"253", "253", "247", "75", "78", "215", "210"}
 	bg := "232"
 	if v.Light {
-		fg = [...]string{"233", "24", "240", "24", "29", "94", "124"}
+		fg = [...]string{"233", "233", "240", "24", "29", "94", "124"}
 		bg = "231"
 	}
 	attr := ""
