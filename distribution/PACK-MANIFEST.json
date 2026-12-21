@@ -130,6 +130,11 @@
       "bytes": 2458
     },
     {
+      "path": ".github/workflows/int3-governed.yml",
+      "sha256": "eeda2606217685d1fa4d901471780b195e904a996c4bc194c4def2ead7ba9f1b",
+      "bytes": 4428
+    },
+    {
       "path": ".github/workflows/race.yml",
       "sha256": "2d2a28c4272bda24bfb270947b9a67fc43c8a1e6e3dc5b5f45bd4d22c90f5c54",
       "bytes": 3426
@@ -511,8 +516,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "9c6aa654f63d8457d771659cb781d1574723048625a2438d52c2b2ef08791d68",
-      "bytes": 219899
+      "sha256": "a7d5d5853e28345f703218bfa2883c4c278c12ff8f7d397e3e841236bdc342c8",
+      "bytes": 220257
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -631,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "ddedd5763c26d6226065bba64e4b1a315ae8f700a5d6984e80b58d282aaf59d6",
-      "bytes": 31368
+      "sha256": "793a00cfa827c479c94a05cd712ab91549c2b89710066e3fe1bafa77a56e0804",
+      "bytes": 31527
     },
     {
       "path": "docs/requirements.txt",
@@ -3491,8 +3496,8 @@
     },
     {
       "path": "internal/app/marshal_failed_checks_test.go",
-      "sha256": "6b928fba493be98db5247a4faca30a2daa4ab056c60970a1df414556baae56a4",
-      "bytes": 9698
+      "sha256": "9a5bbc0b43479c05fa732afabf7a23a6fc7fabcadabba2bc7590e5c5017f945a",
+      "bytes": 11576
     },
     {
       "path": "internal/app/marshal_failover_lane_rebind_extreme_test.go",
@@ -3961,8 +3966,8 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "e58151c1a19b51eb7177106afe830a91188131be75e39e053f35195ad6968da4",
-      "bytes": 83472
+      "sha256": "e27a613daf141d1f2303fa7532445139cb1aa8991c4feca9e4b5d5a82f4999d0",
+      "bytes": 84355
     },
     {
       "path": "internal/app/marshal_manual_task_wall_test.go",
