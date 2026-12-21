@@ -113,10 +113,10 @@ function createConsoleRuns(dependencies) {
   }
 
   function showEvidence(box, e) {
-    // TaskEvidence describes the latest retained hand-in for this run/task.
-    // It carries no attempt ID. Never infer one from outcome or list order.
-    if (e.base || e.result || e.changed?.length || e.diffId || e.claimsRefusal || e.startEffort || e.limits?.length) {
-      box.append(node("h4", "", "Latest retained hand-in"));
+    // This number belongs only to the retained evidence, never a manual row or action.
+    const attempt = Number.isSafeInteger(e.handInAttempt) && e.handInAttempt > 0 ? "attempt " + e.handInAttempt : "";
+    if (attempt || e.base || e.result || e.changed?.length || e.diffId || e.claimsRefusal || e.startEffort || e.limits?.length) {
+      box.append(node("h4", "", join("Latest retained hand-in", attempt)));
       fact(box, "Start effort", e.startEffort);
       fact(box, "Base", e.base);
       fact(box, "Result", e.result);
