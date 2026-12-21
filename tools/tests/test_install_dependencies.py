@@ -20,6 +20,70 @@ esac
 """
 
 
+EXPANSION = re.compile(r"\$\{(?:[A-Za-z_][A-Za-z0-9_]*|[0-9]+|[@*#?$!-]):?[-+=]")
+
+
+def quotes_in_expansions(script):
+    """Return (line, text) for each default/alternate expansion holding an unescaped quote.
+
+    macOS /bin/sh is bash 3.2. Inside double quotes it reads an apostrophe in
+    ${name:-...}, ${name:+...} or ${name:=...} as the start of a quoted string
+    and fails with "unexpected EOF". It then ends the installer half way, and
+    dash and bash 5 accept the same line, so Linux CI cannot see it by running
+    the script. Double quotes there also differ between shells. Put such text
+    in a plain variable first.
+    """
+    found = []
+    for number, line in enumerate(script.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        for match in EXPANSION.finditer(line):
+            depth, position = 1, match.end()
+            while position < len(line) and depth:
+                character = line[position]
+                if character == "\\":
+                    position += 2
+                    continue
+                if character in "'\"":
+                    found.append((number, line.strip()))
+                    break
+                if line.startswith("${", position):
+                    depth += 1
+                    position += 1
+                elif character == "}":
+                    depth -= 1
+                position += 1
+    return found
+
+
+class InstallSyntaxTests(unittest.TestCase):
+    def test_every_available_shell_parses_the_installer(self):
+        checked = 0
+        for command in (["/bin/sh"], ["dash"], ["bash"], ["bash", "--posix"], ["zsh", "--emulate", "sh"]):
+            if not shutil.which(command[0]):
+                continue
+            with self.subTest(shell=" ".join(command)):
+                result = subprocess.run([*command, "-n", str(ROOT / "install.sh")],
+                                        capture_output=True, text=True, stdin=subprocess.DEVNULL)
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+            checked += 1
+        self.assertGreater(checked, 0)
+
+    def test_no_quotes_inside_default_expansions(self):
+        self.assertEqual(quotes_in_expansions((ROOT / "install.sh").read_text(encoding="utf-8")), [])
+
+    def test_quote_check_catches_the_line_that_broke_macos(self):
+        # Line 224 of install.sh in 1.0.6.
+        broken = """    add_todo "${command:-install $1 with your system's package manager}\""""
+        self.assertEqual(quotes_in_expansions(broken), [(1, broken.strip())])
+        for line in ("""x="${a:+it's}\"""", """x="${a:=it's}\"""", """x="${1:-"b"}\"""", """x="${a:-${b:-c}'s}\""""):
+            with self.subTest(line=line):
+                self.assertTrue(quotes_in_expansions(line))
+        for line in ("""x="${a:-b}'s\"""", """x="${a:-it\\'s}\"""", """x="${1#"$HOME"/}\"""", """[ -n "${3:-}" ] || x='y'"""):
+            with self.subTest(line=line):
+                self.assertEqual(quotes_in_expansions(line), [])
+
+
 class InstallTests(unittest.TestCase):
     def install(self, manager=None, present=(), uname=("Linux", "x86_64"), platform="linux_amd64",
                 install_stub=False, tmux_version="3.4", env=None, on_path=False, runs=1, shell="/bin/bash"):

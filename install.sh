@@ -221,7 +221,9 @@ install_command() {
 report_missing() {
     warn "$1 is missing: $2"
     command=$(install_command "$1")
-    add_todo "${command:-install $1 with your system's package manager}"
+    # Not a ${command:-...} default: macOS /bin/sh cannot parse an apostrophe there.
+    [ -n "$command" ] || command="install $1 with your system's package manager"
+    add_todo "$command"
 }
 
 # Git
