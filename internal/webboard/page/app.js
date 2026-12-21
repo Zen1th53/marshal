@@ -36,6 +36,7 @@
       feedback("", "");
     }
     disposeConsoleFirst();
+    disposeConsoleAuto();
     disposeConsoleAttention();
     disposeConsoleConversation();
     disposeConsoleArchitecture();
@@ -234,6 +235,7 @@
       closeCommandPreview();
       if (arvFullOn) arvFull(false);
     }
+    if (open) closeAutoPreview();
     architectureOpen = open;
     $("console-chat").hidden = $("console-composer").hidden = open;
   }
@@ -271,7 +273,7 @@
     // Adapters can echo the same outcome asynchronously after a receipt.
     // Keep their distinct inline guidance, but announce matching text once.
     if (typeof MutationObserver !== "undefined") {
-      var sources = [$("console-attention"), $("console-composer")].filter(Boolean);
+      var sources = [$("console-attention"), $("console-auto"), $("console-composer")].filter(Boolean);
       var echoes = new WeakMap();
       function reconcile() {
         var failure = $("command-failure").textContent;
@@ -282,7 +284,7 @@
           messages.add(line.textContent);
         });
         sources.forEach(function (source) {
-          source.querySelectorAll(".ca-status, .ca-outcome, .cf-status, .cc-feedback, .console-functions > [role=status]").forEach(function (line) {
+          source.querySelectorAll(".ca-status, .ca-outcome, .auto-feedback, .cf-status, .cc-feedback, .console-functions > [role=status]").forEach(function (line) {
             var text = line.textContent;
             // Dismissal or fading must not reveal the old echo again.
             if (text && messages.has(text)) echoes.set(line, text);
@@ -310,6 +312,7 @@
     if (!inConsole) {
       // Retire a pending preview before its source disposes the trigger.
       if (feedbackHomes && commandPreview) checkCommandPreview();
+      disposeConsoleAuto();
       disposeConsoleAttention();
       if (consoleFirst) consoleFirst.update(frame, {active: false, downAt});
       disposeConsoleConversation();
@@ -1173,6 +1176,76 @@
     }
     var active = route.name === "console" && !architectureOpen && !f?.thread?.turns?.length;
     return consoleFirst.update(f, {active, downAt});
+  }
+
+  var consoleAuto, autoModule, autoLoading, autoProject, autoOwner;
+  function closeAutoPreview() {
+    if (commandPreview && commandPreview.anchor === $("console-auto")) {
+      closeCommandPreview();
+      feedback("", "");
+    }
+  }
+
+  function disposeConsoleAuto() {
+    if (!consoleAuto) return;
+    closeAutoPreview();
+    if (consoleAuto.dispose()) focusConsoleHeading();
+    consoleAuto = null;
+  }
+
+  function updateConsoleAuto(f) {
+    var slot = $("console-auto");
+    if (!slot || !token || conversationClosed || route.name !== "console") return;
+    var project = f?.settingsActions?.projectId;
+    var active = f?.console?.mode === "auto" && f.console.run && f.console.run !== "ready" && !f.top?.chooseWorkMode;
+    if (!active || (consoleAuto && (autoProject !== project || autoOwner !== !!f.act))) {
+      disposeConsoleAuto();
+      if (!active) return;
+    }
+    if (!autoModule) {
+      if (!autoLoading) {
+        autoLoading = import("/console-auto-adapter.js").then(function (module) {
+          autoModule = module;
+          updateConsoleAuto(frame);
+        }, function () {
+          if (token && !conversationClosed && route.name === "console" && frame?.console?.mode === "auto") {
+            feedback("bad", "Could not load Auto progress. Return to the Board to review the run.");
+          }
+        });
+      }
+      return;
+    }
+    if (!consoleAuto) {
+      autoProject = project;
+      autoOwner = !!f.act;
+      consoleAuto = autoModule.mountConsoleAutoAdapter(slot, {
+        previewSetting, newWorkRequest, newSettingRequest, decide, runPausedCard, act, feedback,
+        navigate: h => { location.hash = h; }, reviewHanded: () => !!arvHanded
+      });
+    }
+    if (downAt) closeAutoPreview();
+    // A frame may withdraw the action while its preview reply is in flight,
+    // before checkCommandPreview has a panel to reconcile.
+    if (commandPreview?.anchor === slot && !commandCapability(commandPreview.body)?.token) {
+      closeCommandPreview();
+      feedback("bad", "This action changed. Look it over and preview it again.");
+    }
+    consoleAuto.update(f, {downAt, pending});
+
+    // Attention owns the live question, its keys and its confirmation.
+    // Offline it withdraws, leaving Auto's read-only details in place.
+    var kind = f.console.attention?.kind;
+    if (!downAt && $("console-attention") && (kind === "decision" || kind === "pause")) {
+      var card = slot.querySelector(".auto-card");
+      if (!card.hidden) {
+        card.hidden = true;
+        card.replaceChildren();
+      }
+      if (kind === "pause") {
+        var controls = slot.querySelector(".auto-actions");
+        if (controls.firstChild) controls.replaceChildren();
+      }
+    }
   }
 
   function updateConsoleAttention(f) {
@@ -5403,6 +5476,7 @@
     renderTop(f); renderHeaderLimits(f); renderCard(f); renderInbox(f); renderHome(f); renderWork(f); renderArchitecture(f); renderMemory(f);
     renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f); renderManualPlanning(f);
     renderInterruptedReceipts();
+    if (route.name === "console") updateConsoleAuto(f);
     checkCommandPreview();
     if (route.name === "console") updateConsoleAttention(f);
     if (focused && commandPreview?.panel === panel && focused.isConnected &&
@@ -5584,6 +5658,7 @@
 
   function live(state, text) {
     if (route.name === "console" && state === "down") {
+      updateConsoleAuto(frame);
       updateConsoleAttention(null);
       renderConsole(frame);
     }
@@ -5921,6 +5996,7 @@
       if (event.persisted) return;
       conversationClosed = true;
       disposeConsoleFirst();
+      disposeConsoleAuto();
       disposeConsoleAttention();
       disposeConsoleArchitecture();
       disposeConsoleConversation();
