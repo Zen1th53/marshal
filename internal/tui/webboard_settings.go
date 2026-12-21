@@ -226,12 +226,6 @@ func (w *Workspace) webMarshalOwnSetting(a webboard.Action, i store.WebIntent) w
 	return result
 }
 
-// webChoiceKey reports whether key is a Web model-and-effort choice: the
-// Marshal's own (marshal-choice) or a provider's workers (<provider>-worker-choice).
-func webChoiceKey(key string) bool {
-	return key == settingscatalog.MarshalChoiceKey || settingscatalog.WorkerChoiceProvider(key) != ""
-}
-
 // webWorkerChoice applies a provider's worker model and effort from the Web
 // Board as ONE choice: the value is "<model> <effort>", checked against what
 // the provider offers like /model <provider> <model> <effort>, and saved in a

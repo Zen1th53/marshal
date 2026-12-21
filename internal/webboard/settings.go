@@ -93,7 +93,7 @@ type SettingsConfig struct {
 	Revision               func() uint64
 	Store                  *store.Store
 	CurrentStore           func() *store.Store
-	journals               map[string]*store.Store
+	journals               map[string]settingsJournal
 	Session                string
 	Reconcile              func(context.Context)
 	ManualArchitectureLink func(store.WebReceipt) string
@@ -116,6 +116,13 @@ func (c *SettingsConfig) readState(ctx context.Context) SettingsState {
 	return c.Source()
 }
 
+// Admission tracks the session fence separately from the last store that
+// could have run Console work. Keep that store across failed recoveries
+// and further replacements until its pending outcomes are resolved.
+type settingsJournal struct {
+	current, console *store.Store
+}
+
 // journal is called under admission so a target switch cannot replace its store.
 func (c *SettingsConfig) journal(ctx context.Context, project string) (*store.Store, error) {
 	st := c.Store
@@ -125,23 +132,42 @@ func (c *SettingsConfig) journal(ctx context.Context, project string) (*store.St
 	if st == nil {
 		return nil, errors.New("settings store unavailable")
 	}
-	// Only a replacement for this project invalidates same-session Console
-	// work. Repeated polls and visits to other projects leave it alone.
-	if previous := c.journals[project]; previous != st {
+	j := c.journals[project]
+	if j.current != st {
 		if err := st.FenceWebSettings(ctx, project, c.Session); err != nil {
 			return nil, err
 		}
-		if previous != nil {
-			if err := st.RecoverConsoleJournal(ctx, project, c.Session, previous); err != nil {
-				return nil, err
-			}
-		}
 		if c.journals == nil {
-			c.journals = map[string]*store.Store{}
+			c.journals = map[string]settingsJournal{}
 		}
-		c.journals[project] = st
+		j.current = st
+		if j.console == nil {
+			j.console = st
+		}
+		c.journals[project] = j
 	}
 	return st, nil
+}
+
+// Called under admission after journal, for a Console command or a receipt
+// lookup. A receipt ID alone carries no authority to identify the operation.
+func (c *SettingsConfig) recoverConsole(ctx context.Context, project, receiptID string) error {
+	j := c.journals[project]
+	if j.console == j.current {
+		return nil
+	}
+	if receiptID != "" {
+		pending, err := j.current.PendingConsoleRequest(ctx, project, "owner", receiptID, c.Session)
+		if err != nil || !pending {
+			return err
+		}
+	}
+	if err := j.current.RecoverConsoleJournal(ctx, project, c.Session, j.console); err != nil {
+		return err
+	}
+	j.console = j.current
+	c.journals[project] = j
+	return nil
 }
 
 // ConfigureSettings enables only operations supplied by the ready settings writer.
@@ -445,6 +471,9 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		return
 	}
 	journal, err := config.journal(q.Context(), c.ProjectID)
+	if err == nil && c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey {
+		err = config.recoverConsole(q.Context(), c.ProjectID, "")
+	}
 	if err != nil {
 		s.refuseAction(w, q, 503, "Settings store unavailable; check again before retrying.")
 		return
@@ -606,6 +635,9 @@ func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	journal, err := c.journal(q.Context(), state.ProjectID)
+	if err == nil {
+		err = c.recoverConsole(q.Context(), state.ProjectID, id)
+	}
 	if err != nil {
 		refuse(w, 503, "Receipt unavailable; check again before retrying.")
 		return

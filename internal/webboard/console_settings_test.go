@@ -38,7 +38,17 @@ func consoleHarnessAt(t *testing.T, writable bool, dbPath, path string) (setting
 	s.sink = nil
 	if writable {
 		s.sink = func(_ context.Context, a Action) Result {
-			return a.Commit(func() Result { return ApplyConsoleEdit(current.Load(), path, *a.Command) })
+			return a.Commit(func() Result {
+				st, i := current.Load(), *a.Command
+				if i.Op == "task/stop" {
+					r := store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "stopped"}
+					if st.StartWebRequest(t.Context(), i, i.AttemptID) != nil || st.FinishWebRequest(t.Context(), i, r) != nil {
+						return Result{Status: "refused"}
+					}
+					return Result{Status: "done"}
+				}
+				return ApplyConsoleEdit(st, path, i)
+			})
 		}
 	}
 	rev := new(atomic.Uint64)
@@ -231,7 +241,7 @@ func checkConsoleReceiptRecovery(t *testing.T, replace bool) {
 	}
 	defer db.Close()
 	if _, err := db.Exec(`CREATE TRIGGER fail_finish BEFORE UPDATE OF status ON web_settings_actions
-		WHEN NEW.status='applied' BEGIN SELECT RAISE(ABORT,'journal unavailable'); END`); err != nil {
+		WHEN NEW.status='applied' AND json_extract(OLD.intent,'$.key')='` + settingscatalog.ConsolePreferenceKey + `' BEGIN SELECT RAISE(ABORT,'journal unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
 	req := h.preview(t, consoleCommand(t, h.s.settingsForFrame()))
@@ -331,7 +341,7 @@ func checkConsoleQueuedRefusalRecovery(t *testing.T, replace bool) {
 	defer db.Close()
 	// Admission succeeds, then both claim and refusal fail until recovery.
 	if _, err := db.Exec(`CREATE TRIGGER fail_queued BEFORE UPDATE OF status ON web_settings_actions
-		WHEN OLD.status='queued' BEGIN SELECT RAISE(ABORT,'journal unavailable'); END`); err != nil {
+		WHEN OLD.status='queued' AND json_extract(OLD.intent,'$.key')='` + settingscatalog.ConsolePreferenceKey + `' BEGIN SELECT RAISE(ABORT,'journal unavailable'); END`); err != nil {
 		t.Fatal(err)
 	}
 	req := h.preview(t, consoleCommand(t, h.s.settingsForFrame()))
@@ -386,6 +396,33 @@ func replaceConsoleStore(t *testing.T, h settingsHarness, current *atomic.Pointe
 	if w.Code != 503 {
 		t.Fatal(w.Code, w.Body.String())
 	}
+
+	// While the Console trigger still fails, a signed Stop for a specific
+	// attempt must dispatch, persist its own receipt and deduplicate.
+	stop := SettingCapability{Op: "task/stop", Target: Target{"task", "task"}, RunID: "run", AttemptID: "attempt"}
+	state := h.s.settings.Load().readState(t.Context())
+	state.Capabilities = []SettingCapability{stop}
+	token := h.s.mintSettingsFrame(state).Capabilities[0].Token
+	req := actRequest{Action: "cmd", Token: token, Command: Command{
+		RequestID: "22222233445566778899aabbccddeeff", ProjectID: state.ProjectID,
+		Op: stop.Op, Target: stop.Target, RunID: stop.RunID, AttemptID: stop.AttemptID,
+	}}
+	origin := "http://" + h.s.addr
+	result := h.send(req, origin)
+	var receipt store.WebReceipt
+	if result.Code != 200 || json.Unmarshal(result.Body.Bytes(), &receipt) != nil || receipt.Code != "stopped" {
+		t.Fatal(result.Code, result.Body.String())
+	}
+	poll := httptest.NewRequest("GET", origin+"/api/act/receipts/"+req.RequestID, nil)
+	poll.Header.Set("Authorization", "Bearer "+h.s.token)
+	got := httptest.NewRecorder()
+	h.s.Handler().ServeHTTP(got, poll)
+	if got.Code != 200 || got.Body.String() != result.Body.String() {
+		t.Fatal(got.Code, got.Body.String())
+	}
+	if dup := h.send(req, origin); dup.Code != 200 || dup.Body.String() != result.Body.String() {
+		t.Fatal(dup.Code, dup.Body.String())
+	}
 }
 
 func TestConsoleSettingsOrphanedJournal(t *testing.T) {
@@ -416,6 +453,9 @@ func TestConsoleSettingsOrphanedJournal(t *testing.T) {
 				t.Helper()
 				journal, err := c.journal(ctx, request.ProjectID)
 				if err != nil {
+					t.Fatal(err)
+				}
+				if err := c.recoverConsole(ctx, request.ProjectID, request.RequestID); err != nil {
 					t.Fatal(err)
 				}
 				got, err := journal.WebReceipt(ctx, request.ProjectID, request.Owner, request.RequestID, request.Digest)

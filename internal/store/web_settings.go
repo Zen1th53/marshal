@@ -377,7 +377,18 @@ func (s *Store) retryConsoleReceipt(ctx context.Context, key consoleReceiptKey) 
 	}
 }
 
-// RecoverConsoleJournal runs under the Board target lock before admitting
+// PendingConsoleRequest identifies receipts requiring replacement recovery
+// without attempting a write on behalf of an unrelated receipt lookup.
+func (s *Store) PendingConsoleRequest(ctx context.Context, project, owner, id, session string) (bool, error) {
+	var pending bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM web_settings_actions
+		WHERE project_id=? AND owner=? AND request_id=? AND session=? AND status IN ('queued','applying')
+		AND json_extract(intent,'$.op')='settings/set' AND json_extract(intent,'$.key')=?)`,
+		project, owner, id, session, settingscatalog.ConsolePreferenceKey).Scan(&pending)
+	return pending, err
+}
+
+// RecoverConsoleJournal runs under the Board target lock before admitting Console
 // work on a replacement store. Console commits hold that lock throughout
 // the file write. Only the failed receipt updates can carry over. A later
 // preference revision cannot prove the result of a lost claim.

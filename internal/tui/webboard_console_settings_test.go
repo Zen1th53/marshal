@@ -190,3 +190,102 @@ func TestWebConsoleSettingKeepsTerminalResponsive(t *testing.T) {
 		t.Fatal(result)
 	}
 }
+
+func TestWebConsoleConcurrentSettingKeepsTerminalResponsive(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	ctx := t.Context()
+	st, dbPath := webSettingsTestStore(t)
+	w := NewWorkspace(st, "project", "session")
+	defer w.Close()
+	w.uiEvents = make(chan func(), 1)
+	w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
+	w.screen = NewScreen(w.terminal)
+	w.homeBoard = true
+	w.openSay()
+
+	pref := settingscatalog.DefaultConsolePreference()
+	pref.Advanced = true
+	value, err := json.Marshal(map[string]any{"revision": 0, "preference": pref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	console := admitTestSetting(t, w, settingscatalog.ConsolePreferenceKey, string(value), 0)
+	console.Command.TargetKind = "setting"
+	ordinary := *console.Command
+	ordinary.RequestID = "11112233445566778899aabbccddeeff"
+	ordinary.Key, ordinary.Value, ordinary.Digest = "rework-limit", "5", "ordinary"
+	if _, err := st.AdmitWebSetting(ctx, ordinary); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+
+	// Use the server's admission mutex for both callbacks. The Console
+	// claim cannot release it until the external SQLite writer yields.
+	var server webboard.Server
+	entered, waiting := make(chan struct{}), make(chan struct{})
+	console.Commit = func(effect func() webboard.Result) webboard.Result {
+		unlock := server.LockSettingsTarget()
+		defer unlock()
+		close(entered)
+		return effect()
+	}
+	edit := webboard.Action{Kind: "cmd", Command: &ordinary, Commit: func(effect func() webboard.Result) webboard.Result {
+		close(waiting)
+		unlock := server.LockSettingsTarget()
+		defer unlock()
+		return effect()
+	}}
+	results := make(chan webboard.Result, 2)
+	typed := make(chan string, 1)
+	go func() {
+		go func() { results <- w.webBoardAct(ctx, console) }()
+		(<-w.uiEvents)()
+		<-entered
+		go func() { results <- w.webBoardAct(ctx, edit) }()
+		(<-w.uiEvents)()
+		<-waiting
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'x'})
+		typed <- w.composer.Text()
+	}()
+	select {
+	case text := <-typed:
+		if text != "x" {
+			t.Errorf("composer = %q", text)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("terminal blocked behind an admitted settings command")
+	}
+	select {
+	case result := <-results:
+		t.Fatalf("command returned before writer release: %+v", result)
+	default:
+	}
+	if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		select {
+		case result := <-results:
+			if result.Status != "done" {
+				t.Error(result)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("command did not finish after writer release")
+		}
+	}
+}
