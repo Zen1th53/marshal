@@ -170,6 +170,11 @@ func (w *Workspace) v2HomeDecisionNow(now time.Time) (v2Decision, bool) {
 	return d, selectFromYou(in, &b).card
 }
 
+func coveredByPlanCard(item boardmodel.InboxItem) bool {
+	r := item.Request
+	return r.Kind == "marshal-command" && r.Object == "/marshal approve" && !r.OwnerConfirmation
+}
+
 // v2DecisionFrom selects a card using the frame's captured gates and inbox.
 // Esc dismisses a decision while that revision waits.
 func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string, architectureBlocks bool) (v2Decision, bool) {
@@ -193,7 +198,7 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 	planCard := slices.ContainsFunc(found, func(d v2Decision) bool { return d.kind == decisionPlan })
 	inboxApprovals := make(map[string]bool)
 	for _, item := range planApprovalFirst(inbox, gates) {
-		if planCard && item.Request.Kind == "marshal-command" && item.Request.Object == "/marshal approve" && !item.Request.OwnerConfirmation {
+		if planCard && coveredByPlanCard(item) {
 			// The plan card is this approval: its answer decides the
 			// Marshal's request when one waits, so no second row asks it.
 			// An owner confirmation of reduced guarantees stays its own card.

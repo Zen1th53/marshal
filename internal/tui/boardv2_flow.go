@@ -939,10 +939,11 @@ func (in flowIn) architectureBlocks() bool {
 }
 
 type fromYouItem struct {
-	rank fromYouUrgency
-	line string
-	ok   bool
-	card bool
+	source vm.AttentionKind
+	rank   fromYouUrgency
+	line   string
+	ok     bool
+	card   bool
 }
 
 func fromYou(in flowIn) (string, bool) {
@@ -954,10 +955,12 @@ func fromYou(in flowIn) (string, bool) {
 // cards, so dismissed cards remain in the Inbox without taking over Home.
 func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	best := fromYouItem{rank: fromYouIdle, line: "nothing", ok: true}
-	pick := func(rank fromYouUrgency, line string, card ...bool) {
+	pick := func(rank fromYouUrgency, line string, card ...bool) bool {
 		if line != "" && rank < best.rank {
 			best = fromYouItem{rank: rank, line: line, card: len(card) > 0 && card[0]}
+			return true
 		}
+		return false
 	}
 	pause := in.pauseLine()
 	if in.run.FinalCheckRefused() {
@@ -985,8 +988,8 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	pick(fromYouPause, pause, needsReview)
 	// A provider dialog cannot take the owner's Manual key. Home
 	// shows the dialog alongside the command in that case.
-	if in.manualTurn == nil {
-		pick(fromYouQuestion, in.chatPrompt)
+	if in.manualTurn == nil && pick(fromYouQuestion, in.chatPrompt) {
+		best.source = vm.AttentionChat
 	}
 	archBlocks := in.architectureBlocks()
 	if b != nil && b.Decision != nil {
@@ -1003,8 +1006,8 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		}
 		pick(decisionUrgency(d.Kind, d.AnswerPending, archBlocks), line, true)
 	}
-	if in.chatAsked && in.chatBlocked == 0 {
-		pick(fromYouQuestion, vm.ChatAskedLine)
+	if in.chatAsked && in.chatBlocked == 0 && pick(fromYouQuestion, vm.ChatAskedLine) {
+		best.source = vm.AttentionChat
 	}
 	if in.plannerError == marshalChatEndedLine && !in.chatBlocksPlanning() {
 		// A run goes on without the chat, but the owner is told it ended and
@@ -1029,8 +1032,11 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		pick(decisionUrgency(decisionArchitecture, false, archBlocks), in.archReviewFailed, archCard)
 	}
 	for _, ask := range ownerAsks(in) {
-		if b == nil || ask.kind == "" {
-			pick(decisionUrgency(ask.kind, false, archBlocks), ask.line)
+		if (b == nil || ask.kind == "") && pick(decisionUrgency(ask.kind, false, archBlocks), ask.line) {
+			best.source = vm.AttentionOwner
+			if ask.inbox {
+				best.source = vm.AttentionInbox
+			}
 		}
 	}
 	if best.rank == fromYouIdle && in.run.FinalFixTask != "" && in.run.State != marshal.Closed {
@@ -1214,6 +1220,7 @@ func flowInbox(in flowIn) vm.Inbox {
 		if clear {
 			line = "Check the run for the next action"
 		}
+		ib.Fallback = true
 		ib.Count = 1
 		ib.Lines = append(ib.Lines, line)
 		ib.Refs = append(ib.Refs, "")

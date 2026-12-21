@@ -84,15 +84,28 @@ func ProjectConsole(b Board) Console {
 	return c
 }
 
+// HomeFacts preserves the current run and selection independently of card
+// visibility. The legacy inbox includes saved answers and some plan requests
+// that the decision collector already folds into the plan gate.
+type HomeFacts struct {
+	AwaitingUser, RuntimeLimit bool
+	Source                     AttentionKind
+	DecisionOutsideInbox       bool
+	UnknownOverlap             bool
+	AnswerPending              bool
+	PlanDuplicates             int
+}
+
 func consoleAttention(b Board) *Attention {
-	// The top count, inbox and approval list can describe the same work.
-	// The collector already chose the primary decision (including resume).
 	count := max(b.Inbox.Count, b.Top.Inbox)
-	if b.Decision != nil && b.Decision.AnswerPending {
-		// The ask is still counted until delivery but has no inbox line.
+	if b.Home.AnswerPending || b.Decision != nil && b.Decision.AnswerPending {
+		// A saved answer still counts but has no inbox line.
 		count--
 	}
-	count = max(count, len(b.Inbox.Lines))
+	count = max(count, len(b.Inbox.Lines)) - b.Home.PlanDuplicates
+	if b.Inbox.Fallback {
+		count--
+	}
 	approvals := 0
 	for _, a := range b.Approvals {
 		if a.Awaiting == "owner" && a.Status == "requested" && (a.ExpiresAt.IsZero() || !b.Now.IsZero() && a.ExpiresAt.After(b.Now)) {
@@ -104,14 +117,10 @@ func consoleAttention(b Board) *Attention {
 	case b.Decision != nil && !b.Decision.AnswerPending:
 		kind = AttentionDecision
 	case b.Paused != nil:
-		// A stop is separate from the inbox.
 		kind = AttentionPause
-	case b.NowLine.ChatAsked || b.NowLine.ChatPrompt != "":
-		// A chat prompt is separate unless flowInbox supplied a single
-		// fallback row for the same owner prompt.
-		if count == 1 && len(b.Inbox.Lines) == 1 && b.Inbox.Lines[0] == b.NowLine.FromYou {
-			count = 0
-		}
+	case b.Home.Source == AttentionOwner || b.Home.Source == AttentionInbox:
+		kind = b.Home.Source
+	case b.Home.Source == AttentionChat || b.NowLine.ChatAsked || b.NowLine.ChatPrompt != "":
 		kind = AttentionChat
 	case approvals > 0:
 		kind = AttentionApproval
@@ -124,20 +133,37 @@ func consoleAttention(b Board) *Attention {
 	default:
 		return nil
 	}
-	// An approval may already be represented by an inbox row or the
-	// selected decision. The snapshot cannot identify duplicates.
-	if approvals > 0 && (count > 0 || kind == AttentionDecision) {
-		return &Attention{Kind: kind}
+	a := &Attention{Kind: kind}
+	// Inspection can replace the decision from a later snapshot. Approval
+	// lists can also overlap either the inbox or a selected decision.
+	if b.Home.UnknownOverlap || b.Inbox.Inspecting || count < 0 || approvals > 0 && (count > 0 || kind == AttentionDecision) {
+		return a
 	}
 	remaining := count + approvals
-	if kind == AttentionDecision || kind == AttentionApproval || kind == AttentionInbox {
-		remaining = max(0, remaining-1)
+	switch kind {
+	case AttentionDecision:
+		if !b.Home.DecisionOutsideInbox {
+			remaining = max(0, remaining-1)
+		}
+	case AttentionApproval, AttentionInbox:
+		remaining--
 	}
-	return &Attention{Kind: kind, Remaining: &remaining}
+	if remaining < 0 {
+		return a
+	}
+	if b.NowLine.ChatPrompt != "" && kind != AttentionChat {
+		// A terminal dialog stays alongside the selected Home command.
+		remaining++
+	}
+	a.Remaining = &remaining
+	return a
 }
 
 func consoleRun(b Board, attention *Attention) RunState {
 	switch {
+	case b.Top.State == "PLANNING":
+		// A new goal can precede retirement of the previous run.
+		return RunPlanning
 	case b.Top.State == "CANCELLED" || b.Top.State == "CLOSED · NOTHING DELIVERED" ||
 		len(b.Plan.Stages) == 1 && b.Plan.Stages[0].State == "cancelled":
 		return RunCancelled
@@ -150,16 +176,18 @@ func consoleRun(b Board, attention *Attention) RunState {
 			return RunDoneChecked
 		}
 		return RunDoneUnchecked
-	case b.Paused != nil && b.Paused.Kind == "quota":
+	case b.Home.RuntimeLimit || b.Paused != nil && b.Paused.Kind == "quota":
 		return RunLimitPaused
-	case b.Paused != nil || b.Screen == ScreenPaused || b.Top.State == "PAUSED" || b.Waiting != nil && b.Waiting.Code == WaitPause:
+	case b.Home.AwaitingUser || b.Paused != nil || b.Screen == ScreenPaused || b.Top.State == "PAUSED" || b.Waiting != nil && b.Waiting.Code == WaitPause:
 		return RunPaused
 	case attention != nil:
 		return RunNeedsYou
 	case b.Waiting != nil || b.Top.State == "NOT RUNNING" || b.Top.State == "BLOCKED":
 		return RunBlocked
-	case b.Top.State == "PLANNING" || b.Top.State == "FIXING PLAN" || b.Screen == ScreenPlanning:
+	case b.Top.State == "FIXING PLAN" || b.Screen == ScreenPlanning:
 		return RunPlanning
+	case b.Top.State == "CHECKING":
+		return ""
 	case b.Top.State == "READY" || b.Screen == ScreenReady:
 		return RunReady
 	case b.Screen == ScreenRunning || b.ManualAttemptRunning || b.Top.Finalization != "":

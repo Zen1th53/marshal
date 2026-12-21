@@ -137,3 +137,64 @@ func TestConsoleRunEvidence(t *testing.T) {
 		})
 	}
 }
+
+func TestConsoleRunTransitions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		b    Board
+		want RunState
+	}{
+		{"safety stop", Board{Top: TopBar{State: "RUNNING"}, Screen: ScreenRunning, Home: HomeFacts{AwaitingUser: true}}, RunPaused},
+		{"runtime recovery", Board{Screen: ScreenRunning, Home: HomeFacts{AwaitingUser: true, RuntimeLimit: true}}, RunLimitPaused},
+		{"first probe", Board{Top: TopBar{State: "CHECKING"}, Screen: ScreenReady}, ""},
+		{"new goal after closure", Board{Top: TopBar{State: "PLANNING"}, NowLine: NowLine{NotDeliveredBranch: "work"}}, RunPlanning},
+		{"new goal after cancellation", Board{Top: TopBar{State: "PLANNING"}, Plan: Plan{Stages: []Stage{{State: "cancelled"}}}}, RunPlanning},
+		{"saved closure", Board{LastRun: true, Screen: ScreenReady, Top: TopBar{State: "CHECKING"}, NowLine: NowLine{NotDeliveredBranch: "work"}}, RunUndelivered},
+		{"saved cancellation", Board{LastRun: true, Screen: ScreenReady, Plan: Plan{Stages: []Stage{{State: "cancelled"}}}}, RunCancelled},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if c := ProjectConsole(tc.b); c.Run != tc.want || c.Attention != nil {
+				t.Fatalf("got %+v, want %q without owner action", c, tc.want)
+			}
+		})
+	}
+}
+
+func TestConsoleHomeSelection(t *testing.T) {
+	check := func(b Board, kind AttentionKind, remaining *int) {
+		t.Helper()
+		got := ProjectConsole(b).Attention
+		if !reflect.DeepEqual(got, &Attention{Kind: kind, Remaining: remaining}) {
+			t.Fatalf("got %+v, want %s with %v left", got, kind, remaining)
+		}
+	}
+	for _, kind := range []string{"other", "auth", "quota"} {
+		b := Board{Paused: &Paused{Kind: kind}, Top: TopBar{State: "YOUR TURN", Inbox: 1}, Inbox: Inbox{Fallback: true, Count: 1, Lines: []string{"same"}}}
+		check(b, AttentionPause, new(0))
+		b.Inbox.Fallback = false
+		check(b, AttentionPause, new(1))
+	}
+	b := Board{Decision: &Decision{Kind: "plan"}, Inbox: Inbox{Count: 2, Lines: []string{"plan", "request"}}, Home: HomeFacts{PlanDuplicates: 1}}
+	check(b, AttentionDecision, new(0))
+	b.Home = HomeFacts{AnswerPending: true}
+	b.Inbox.Lines = b.Inbox.Lines[:1]
+	check(b, AttentionDecision, new(0))
+	b.Decision.Kind = "provider-homes"
+	b.Home.DecisionOutsideInbox = true
+	check(b, AttentionDecision, new(1))
+	b.Home.UnknownOverlap = true
+	check(b, AttentionDecision, nil)
+	b.Home.UnknownOverlap = false
+	b.Inbox.Inspecting = true
+	check(b, AttentionDecision, nil)
+
+	b = Board{Home: HomeFacts{Source: AttentionOwner}, NowLine: NowLine{FromYou: "build", ChatPrompt: "dialog"}, Inbox: Inbox{Fallback: true, Count: 1, Lines: []string{"build"}}}
+	check(b, AttentionOwner, new(1))
+	b.Home.Source = AttentionInbox
+	b.Inbox.Fallback = false
+	check(b, AttentionInbox, new(1))
+	b.Home.Source = AttentionChat
+	check(b, AttentionChat, new(1))
+	b.Inbox.Fallback = true
+	check(b, AttentionChat, new(0))
+}

@@ -496,3 +496,103 @@ func TestCollectV2FlowNowNamesTmuxMarshal(t *testing.T) {
 		t.Fatalf("NOW still names the provider %q", b.NowLine.Marshal)
 	}
 }
+
+func TestConsoleCollectedPauses(t *testing.T) {
+	for _, tc := range []struct {
+		kind       string
+		recovering bool
+		want       vm.RunState
+	}{
+		{marshal.SafetyStoppedKind, false, vm.RunPaused},
+		{marshal.SafetyDecisionKind, true, vm.RunLimitPaused},
+		{pauseOther, false, vm.RunPaused},
+		{pauseAuth, false, vm.RunPaused},
+		{pauseQuota, false, vm.RunLimitPaused},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			run := flowRun(marshal.AwaitingUser, 1, 0, 0)
+			run.Pause = &marshal.Pause{Kind: tc.kind, Action: marshal.PauseResume, ResumeState: marshal.Dispatching, Reason: "waiting"}
+			if tc.recovering {
+				run.Pause.Code = marshal.CodeSafetyProviderLimit
+				run.Pause.TaskID = "T01"
+				run.Pause.Until = flowNow.Add(time.Minute)
+			}
+			in := flowWith(run, nil, nil)
+			in.v.runtimeOwns = tc.recovering
+			_, visible := in.v.stopNotice()
+			if visible == (tc.recovering || tc.kind == marshal.SafetyStoppedKind) {
+				t.Fatal("unexpected stop card visibility")
+			}
+			for independent := range 2 {
+				if independent != 0 {
+					in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})}
+				}
+				b := vm.Board{Top: flowTop(in), Inbox: flowInbox(in), Screen: vm.ScreenRunning}
+				if visible {
+					b.Paused = &vm.Paused{Kind: tc.kind, Title: "pause"}
+				}
+				legacyCount := b.Inbox.Count
+				applyFromYou(in, &b)
+				c := vm.ProjectConsole(b)
+				if c.Run != tc.want || b.Inbox.Count != legacyCount || (b.Paused != nil) != visible {
+					t.Fatalf("projection %+v, card %v, inbox %+v", c, b.Paused, b.Inbox)
+				}
+				if !visible {
+					if independent == 0 && c.Attention != nil {
+						t.Fatalf("invented action: %+v", c.Attention)
+					}
+					continue
+				}
+				if a := c.Attention; a == nil || a.Kind != vm.AttentionPause || a.Remaining == nil || *a.Remaining != independent {
+					t.Fatalf("independent %d: %+v, inbox %+v", independent, a, b.Inbox)
+				}
+			}
+		})
+	}
+}
+
+func TestConsoleCollectedDecisions(t *testing.T) {
+	check := func(in flowIn, kind string, want int) {
+		t.Helper()
+		b := vm.Board{Top: flowTop(in), Inbox: flowInbox(in), Decision: &vm.Decision{Kind: kind, Title: "choose"}}
+		applyFromYou(in, &b)
+		if a := vm.ProjectConsole(b).Attention; a == nil || a.Kind != vm.AttentionDecision || a.Remaining == nil || *a.Remaining != want {
+			t.Fatalf("%s: %+v, inbox %+v, facts %+v", kind, a, b.Inbox, b.Home)
+		}
+	}
+	in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
+	in.v.gates = []ownerGate{{kind: decisionPlan, title: "plan"}}
+	in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve"})}
+	check(in, decisionPlan, 0)
+	in.v.board.Inbox[0].Request.OwnerConfirmation = true
+	check(in, decisionPlan, 1)
+	in.v.gates = nil
+	check(in, decisionProviderHomes, 1)
+	in.v.ask = &askCard{RequestReceipt: &askRequestReceipt{DeliveryState: askAnswerPasted}}
+	check(in, decisionInbox, 0)
+}
+
+func TestConsoleCollectedManualAndChat(t *testing.T) {
+	in := flowWith(flowRun(marshal.Dispatching, 1, 0, 0), nil, nil)
+	in.manual = true
+	in.chatPrompt = "provider dialog"
+	for _, tc := range []struct {
+		step string
+		kind vm.AttentionKind
+		left int
+	}{
+		{"build", vm.AttentionOwner, 1},
+		{"merge", vm.AttentionInbox, 1},
+		{"", vm.AttentionChat, 0},
+	} {
+		in.manualTurn = nil
+		if tc.step != "" {
+			in.manualTurn = &manualTurn{step: tc.step, task: "T01"}
+		}
+		b := vm.Board{Top: flowTop(in), Inbox: flowInbox(in), NowLine: flowNowLine(in)}
+		applyFromYou(in, &b)
+		if a := vm.ProjectConsole(b).Attention; a == nil || a.Kind != tc.kind || a.Remaining == nil || *a.Remaining != tc.left {
+			t.Fatalf("%s: %+v, line %q, inbox %+v", tc.step, a, b.NowLine.FromYou, b.Inbox)
+		}
+	}
+}

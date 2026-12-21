@@ -44,6 +44,7 @@ const (
 
 // Board is one frame of data.
 type Board struct {
+	Home     HomeFacts `json:"-"`
 	Settings settingscatalog.Snapshot
 	// LastRun marks a finished result shown while waiting for a new goal.
 	LastRun     bool
@@ -721,6 +722,7 @@ func limitResetClock(at, now time.Time) string {
 
 // Inbox is the Inbox pane.
 type Inbox struct {
+	Fallback   bool     `json:"-"` // synthetic row for the current owner turn
 	Open       []string // Web decision IDs aligned with Lines
 	Inspecting bool
 	Count      int

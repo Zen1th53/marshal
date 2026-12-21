@@ -112,6 +112,9 @@ var excluded = map[string]bool{
 	"Board.ManualAttemptRunning": true,
 	// The original Marshal wire type omits this. Console maps it separately.
 	"Marshal.LimitsStale": true,
+	// Home selection and row provenance only inform the projection.
+	"Board.Home":     true,
+	"Inbox.Fallback": true,
 	// The delivery evidence is projected into Console.Run only.
 	"NowLine.ManualDeliveryChecked": true,
 }
@@ -680,5 +683,33 @@ func TestConsoleFrameExcludesPrivateValues(t *testing.T) {
 	}
 	if string(body) != `{"run":"needs-you","attention":{"kind":"decision","remaining":0},"status":{}}` {
 		t.Fatal("unexpected fields or private data in Console")
+	}
+}
+
+func TestConsoleFrameHomeFacts(t *testing.T) {
+	b := vm.Board{Top: vm.TopBar{State: "CHECKING", WorkMode: "auto"}, Screen: vm.ScreenReady}
+	for _, tc := range []struct {
+		home vm.HomeFacts
+		run  string
+	}{
+		{vm.HomeFacts{}, ""},
+		{vm.HomeFacts{AwaitingUser: true}, "paused"},
+		{vm.HomeFacts{AwaitingUser: true, RuntimeLimit: true}, "limit-paused"},
+	} {
+		b.Home = tc.home
+		c := FromBoard(b).Console
+		if c == nil || c.Run != tc.run || c.Attention != nil {
+			t.Fatalf("unexpected Console: %+v", c)
+		}
+		body, err := json.Marshal(c)
+		if err != nil || tc.run == "" && strings.Contains(string(body), `"run"`) {
+			t.Fatalf("unexpected Console wire: %s, %v", body, err)
+		}
+		b.Top.State, b.Screen = "RUNNING", vm.ScreenRunning
+	}
+	b = vm.Board{Top: vm.TopBar{State: "PLANNING"}, NowLine: vm.NowLine{NotDeliveredBranch: "work"}, Decision: &vm.Decision{Kind: "plan"}, Inbox: vm.Inbox{Count: 2}, Home: vm.HomeFacts{PlanDuplicates: 1}}
+	c := FromBoard(b).Console
+	if c == nil || c.Run != "planning" || c.Attention == nil || c.Attention.Remaining == nil || *c.Attention.Remaining != 0 {
+		t.Fatalf("unexpected plan projection: %+v", c)
 	}
 }

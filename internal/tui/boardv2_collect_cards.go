@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // collectV2Cards fills the decision card and the paused card of the Board v2 view model. A field left at its zero
@@ -43,6 +44,50 @@ func applyFromYou(in flowIn, b *vm.Board) {
 	} else if b.Decision.Resume {
 		b.Paused = nil
 	}
+	b.Home = homeFacts(in, item, b.Decision)
+}
+
+// homeFacts records what the legacy card and inbox fields cannot distinguish.
+func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts {
+	h := vm.HomeFacts{Source: item.source, AnswerPending: in.v.ask.answerPending()}
+	if in.hasRun && !in.lastRun && runState(in.run, in.v.board) == marshal.AwaitingUser {
+		h.AwaitingUser = true
+		h.RuntimeLimit = in.v.runtimeOwns
+	}
+	if decision != nil && !decision.AnswerPending {
+		// Owner cards are read again during selection. A card that arrived
+		// after the inbox snapshot cannot safely be subtracted from it.
+		switch decision.Kind {
+		case decisionProviderHomes, decisionCrash, decisionTaskApproval:
+			h.DecisionOutsideInbox = true
+		case decisionAsk:
+			h.UnknownOverlap = in.v.ask == nil || h.AnswerPending
+		case decisionGuard:
+			h.UnknownOverlap = in.v.guard == nil
+		case decisionNext:
+			h.UnknownOverlap = in.v.next == nil
+		case decisionRequirements:
+			h.UnknownOverlap = in.v.req == nil
+		case decisionChange:
+			h.UnknownOverlap = in.v.change == nil
+		case decisionInbox, decisionDelivery, decisionPlan, decisionArchitecture:
+			// Selected from the captured requests and gates.
+		default:
+			h.UnknownOverlap = true
+		}
+	}
+	for _, gate := range in.v.gates {
+		if gate.kind != decisionPlan || gate.next || gate.sent {
+			continue
+		}
+		for _, request := range in.v.board.Inbox {
+			if coveredByPlanCard(request) {
+				h.PlanDuplicates++
+			}
+		}
+		break
+	}
+	return h
 }
 
 func (w *Workspace) boardDecisionCard(d v2Decision, gates []ownerGate) *vm.Decision {
