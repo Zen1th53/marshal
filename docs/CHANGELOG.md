@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+The first part of the Console, a quieter view of the Board.
+
+- On the Web Board, **Open Console** on **Home** opens the Console: one column with the sentence of what is happening now and the project name. **Back to Board** returns to Home. The classic Board is unchanged.
+- On an idle project with nothing waiting for you, the Console shows a dotted backdrop in its empty space. It follows the Web Board's light or dark theme and fits a phone screen.
+
 ## 1.0.6
 
 Claude Code, Codex or Antigravity as the Marshal, a safer installer, and clearer reports from checks, reviews and the Board.

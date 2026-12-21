@@ -12,6 +12,7 @@ exclude_docs: |
   !/installation.md
   !/getting-started.md
   !/board-and-keys.md
+  !/console.md
   !/providers.md
   !/how-it-works.md
   !/architecture-accuracy.md
@@ -77,6 +78,7 @@ nav:
   - Installation: installation.md
   - Getting started: getting-started.md
   - The Board and keys: board-and-keys.md
+  - The Console: console.md
   - Providers: providers.md
   - How a run works: how-it-works.md
   - Architecture accuracy: architecture-accuracy.md

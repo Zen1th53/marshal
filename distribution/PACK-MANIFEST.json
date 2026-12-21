@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "ab1e11e6e69b2bcadbafe36d770796d63a8f16be945896b3daf51d030bab72e6",
-      "bytes": 223413
+      "sha256": "241e237269f7f748756840ef9668e0094d0ab82c636f648dadc37b240aca2a2c",
+      "bytes": 223880
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "a61ab6cc32a5f53c3e83b13a006496bea4c2c7d3819ccc10e942ebc71e71de10",
-      "bytes": 62866
+      "sha256": "681e42f3f4031ab018c07cbab7c659b69f85a190bce7e9859e3f560da0cf9c10",
+      "bytes": 62992
     },
     {
       "path": "docs/bug-reports.md",
@@ -548,6 +548,11 @@
       "path": "docs/configuration.md",
       "sha256": "fbd21fd7b553916090894449979ee83eb970dfa15b642adaaba603157263dc8b",
       "bytes": 47751
+    },
+    {
+      "path": "docs/console.md",
+      "sha256": "f48e83ad67c24497f9d58ea20375c2b1d5281d9789bf4c9f05c2a2da2ed31d3c",
+      "bytes": 1938
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -576,8 +581,8 @@
     },
     {
       "path": "docs/index.md",
-      "sha256": "e42293968117038c2c45092c6cce5968b377eb000018dff7ba59f8a2e72547aa",
-      "bytes": 5170
+      "sha256": "a33c9317c73aa9e1a202fde40a2d7e5d9133b7b2ab16b6438b3b963e9a69a9f6",
+      "bytes": 5198
     },
     {
       "path": "docs/installation.md",
@@ -661,8 +666,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "5dd5be45004b79c94ccfe319206850de57269b5500878bb43ae0ff4112231c67",
-      "bytes": 14774
+      "sha256": "0f49ba5402c5df219165bd1d9eba322b67fcd62eef2b9cfc6511cbf52a06af28",
+      "bytes": 15101
     },
     {
       "path": "examples/01-codex-task.json",
@@ -22471,8 +22476,8 @@
     },
     {
       "path": "mkdocs.yml",
-      "sha256": "394f1c0a13da515f1886035ffd579b2f73175d8474297cba7114506e3884ece7",
-      "bytes": 2237
+      "sha256": "77b9e45009608c4487d9c4e130aaf6c4c4ffd2295bad920775dc4bcc9e3ed10a",
+      "bytes": 2280
     },
     {
       "path": "release/INSTALL.md",

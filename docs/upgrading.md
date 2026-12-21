@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to the next version
+
+Nothing changes by default. The [Console](console.md) opens only when you choose **Open Console** on the Web Board's **Home**; the terminal Board and the rest of the Web Board stay as they are. Your projects, settings and memory are kept. To go back, choose **Back to Board** in the Console.
+
 ## Upgrading to 1.0.6
 
 OpenCode stays available for worker tasks. An old OpenCode Marshal chat cannot resume. Choose Claude Code, Codex or Antigravity with **Ctrl+K → Change the Marshal**. You can still use `/provider use opencode` for ordinary sessions.

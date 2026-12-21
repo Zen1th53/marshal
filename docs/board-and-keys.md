@@ -214,6 +214,7 @@ The Web Board is the Board as a simple web page. It updates live (at most four t
 - Owner requests appear one at a time under **From you** with two labeled buttons. A paused run shows the cause and one big button with the card's main action (for example **Retry T03 in a fresh session**, **Move to claude**, **Continue**) and at most two text buttons (for example **Wait until 21:10**).
 - One box, **Tell the Marshal…**, with **Send**.
 - Everything else (the card in full, Plan, Lanes, Tasks, Workers, the Marshal, Inbox, Activity, Marshal steps, Requests, readiness) under **Details** sections: closed on a phone, open on a wide screen.
+- **Open Console**, next to the **Home** title, opens the quieter [Console](console.md) page; **Back to Board** returns here.
 
 ### What you can do from the web
 
