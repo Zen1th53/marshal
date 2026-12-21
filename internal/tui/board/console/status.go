@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/rivo/uniseg"
 )
 
 // StatusEditor starts with the caller's decoded preference. Selection follows
@@ -83,32 +84,59 @@ func (v StatusView) glyph(s, ascii string) string {
 }
 
 func maskStatusText(s string) string {
-	// Private also handles quoted and space-separated sensitive flags.
+	// Also handle quoted and space-separated sensitive flags.
 	if strings.Contains(s, "-") {
-		return redaction.Private(s)
+		return redaction.PrivateWithoutHome(s)
 	}
 	return redaction.MaskEmails(redaction.RedactAll(s))
 }
 
 func statusText(s string) string {
 	s = strings.ToValidUTF8(s, "�")
-	stripped := redaction.StripDiagnosticControls(s)
 	singleLine := func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
 			return ' '
 		}
 		return r
 	}
-	display := maskStatusText(strings.Map(singleLine, s))
-	// Prefer the original graphemes unless removing invisible characters
-	// exposes a match that the single-line display pass missed.
-	if stripped != s {
-		masked := maskStatusText(stripped)
-		if masked != stripped && masked != redaction.StripDiagnosticControls(display) {
-			display = maskStatusText(strings.Map(singleLine, masked))
+	line := strings.Map(singleLine, s)
+	display := maskStatusText(line)
+	stripped := redaction.StripDiagnosticControls(s)
+	if stripped == s {
+		return strings.TrimSpace(display)
+	}
+	masked := maskStatusText(stripped)
+	if masked == stripped || masked == redaction.StripDiagnosticControls(display) {
+		return strings.TrimSpace(display)
+	}
+	// Removing controls can both expose a token and erase the boundary
+	// before a flag. Conflicting masks have no reliable shared offsets.
+	if display != line {
+		return redaction.Marker
+	}
+	if strings.ContainsRune(s, '\u200d') {
+		masked = preserveStatusEmoji(s, masked)
+	}
+	return strings.TrimSpace(maskStatusText(strings.Map(singleLine, masked)))
+}
+
+// Keep joiners inside emoji only if the result agrees with the fully
+// stripped mask. A joiner can also be part of a concealed credential.
+func preserveStatusEmoji(s, masked string) string {
+	var b strings.Builder
+	g := uniseg.NewGraphemes(s)
+	for g.Next() {
+		cluster := g.Str()
+		if g.Width() == 2 && strings.ContainsRune(cluster, '\u200d') {
+			b.WriteString(cluster)
+		} else {
+			b.WriteString(redaction.StripDiagnosticControls(cluster))
 		}
 	}
-	return strings.TrimSpace(display)
+	if candidate := maskStatusText(b.String()); redaction.StripDiagnosticControls(candidate) == masked {
+		return candidate
+	}
+	return masked
 }
 
 // displayedLimit returns the status-line limit text and remaining percentage

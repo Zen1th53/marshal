@@ -523,11 +523,19 @@ func TestStatusHiddenCredentialsAndFlags(t *testing.T) {
 		{"quoted", "demo --token 'synthetic value'", "demo --token [redacted]"},
 		{"hidden flag", "demo --to\u2060ken synthetic-value", "demo --token [redacted]"},
 		{"mixed", "👩‍💻 --token synthetic-value", "👩‍💻 --token [redacted]"},
+		{"emoji and concealed token", "👩‍💻 gh\u200dp_" + strings.Repeat("x", 32), "👩‍💻 " + redaction.Marker},
+		{"lost flag boundary", "demo\r--token synthetic-value fixture@example.invalid", redaction.Marker},
+		{"distinct flags", "demo\x00--token synthetic-one --to\u2060ken synthetic-two", redaction.Marker},
+		{"distinct credentials", "g\u200bhp_" + strings.Repeat("x", 32) + " demo\u202e--token synthetic-value", redaction.Marker},
+		{"nested flags", `[["--token","synthetic-value"]]`, `[["--token","[redacted]"]]`},
 		{"graphemes", "cafe\u0301 👩‍💻", "cafe\u0301 👩‍💻"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v, b := statusFixture()
 			b.Top.Project = tc.input
+			if statusText(tc.input) != tc.want {
+				t.Error("unexpected masked label")
+			}
 			check := func(surface, output string) {
 				t.Helper()
 				raw := statusSGR.ReplaceAllString(output, "")
@@ -541,6 +549,31 @@ func TestStatusHiddenCredentialsAndFlags(t *testing.T) {
 			v.Preference.Layout = settingscatalog.StatusLayout()
 			check("disabled preview", strings.Join(v.Panel(b, 160, 37), "\n"))
 		})
+	}
+}
+
+func TestStatusIndependentOfHome(t *testing.T) {
+	v, b := statusFixture()
+	b.Marshal.Model = "model-small"
+	b.Top.Project = "/srv/test-home/project"
+	v.Branch = "feature/small-change"
+	render := func(home string) []string {
+		t.Setenv("HOME", home)
+		view := v
+		rows := []string{view.Line(b, 194), view.RenderLine(b, 200), strings.Join(view.Panel(b, 200, 37), "\n")}
+		view.Preference.Layout = settingscatalog.StatusLayout()
+		return append(rows, strings.Join(view.Panel(b, 200, 37), "\n"))
+	}
+	first, second := render("/srv/test-home"), render("/srv/other")
+	for i, row := range first {
+		if row != second[i] {
+			t.Errorf("surface %d changed with HOME", i)
+		}
+		for _, label := range []string{b.Marshal.Model, b.Top.Project, v.Branch} {
+			if !strings.Contains(row, label) {
+				t.Errorf("surface %d lost a hyphenated label", i)
+			}
+		}
 	}
 }
 
