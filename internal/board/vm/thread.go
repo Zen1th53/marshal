@@ -591,7 +591,7 @@ func (m threadMarks) render(s string) string {
 
 func threadScan(s string) threadMarks {
 	m := threadDetect(s, true, true)
-	m.continued(s)
+	m.continued(s, true)
 	return m
 }
 
@@ -632,17 +632,21 @@ func threadDetect(s string, open, decode bool) threadMarks {
 
 // A shell continuation can split a sensitive flag or assignment name.
 // Scan the joined command as well, mapping marks back over the removed
-// bytes. Only an unescaped backslash before a newline continues a line.
-func (m threadMarks) continued(s string) {
-	if !strings.Contains(s, "\\\n") {
+// bytes. Only an unescaped backslash before a line ending continues a
+// line. A decoded literal can still hold the CR of a CRLF.
+func (m threadMarks) continued(s string, open bool) {
+	if !strings.Contains(s, "\\\n") && !strings.Contains(s, "\\\r\n") {
 		return
 	}
 	joined := make([]byte, 0, len(s))
 	offsets := make([]int, 0, len(s)+1)
 	slashes := 0
 	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' && slashes%2 == 1 {
+		if slashes%2 == 1 && (s[i] == '\n' || s[i] == '\r' && i+1 < len(s) && s[i+1] == '\n') {
 			joined, offsets = joined[:len(joined)-1], offsets[:len(offsets)-1]
+			if s[i] == '\r' {
+				i++
+			}
 			slashes = 0
 			continue
 		}
@@ -657,7 +661,7 @@ func (m threadMarks) continued(s string) {
 		return
 	}
 	offsets = append(offsets, len(s))
-	for j, kind := range threadDetect(string(joined), true, false) {
+	for j, kind := range threadDetect(string(joined), open, false) {
 		for i := offsets[j]; kind != 0 && i < offsets[j+1]; i++ {
 			if m[i] == 0 {
 				m[i] = kind
@@ -728,7 +732,9 @@ func (m threadMarks) arguments(s string, decode bool) {
 		}
 		// The decoded text gets the complete policy, including headers
 		// whose separator or name was escaped, but is not decoded again.
-		inner := threadDetect(value, i == len(lit) && p[1] == len(s), false)
+		open := i == len(lit) && p[1] == len(s)
+		inner := threadDetect(value, open, false)
+		inner.continued(value, open)
 		for i, kind := range inner {
 			if kind != 0 {
 				m.hide(offsets[i], offsets[i+1], kind)
