@@ -11,7 +11,8 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     view = null;
     old.cancelPreview?.();
     old.cancelCheck?.();
-    old.composer.update({});
+    if (board.composer) board.composer.dispose();
+    else old.composer.update({});
     old.thread.dispose();
     old.thread.element.remove();
     old.composer.element.remove();
@@ -21,6 +22,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     const thread = createConsoleThread(), composer = createConsoleComposer();
     historySlot.append(thread.element);
     dockSlot.append(composer.element);
+    board.composer?.mount(composer);
     const panel = document.createElement("div");
     panel.className = "command-confirm";
     const input = composer.element.querySelector("textarea");
@@ -136,7 +138,9 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     }
     // run/stop controls work, not an individual reply. There is no queue
     // mutation capability. Streaming and queued turns come from Thread only.
-    view.composer.update({mode: frame?.console?.mode, send: cap && view.send});
+    const state = {mode: frame?.console?.mode, send: cap && view.send};
+    if (board.composer) board.composer.update(frame, state);
+    else view.composer.update(state);
   }
 
   return {update, dispose() { disposed = true; detach(); }};

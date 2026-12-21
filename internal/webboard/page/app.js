@@ -868,6 +868,35 @@
     });
   }
 
+  function consoleFunctionsHook(slot) {
+    var adapter;
+    function closePreview() {
+      if (commandPreview && commandPreview.anchor === slot) closeCommandPreview();
+    }
+    return {
+      mount: function (composer) {
+        adapter = createConsoleFunctionsAdapter({
+          newWorkRequest, newSettingRequest, previewSetting,
+          message: () => $("feedback").textContent,
+          failure: () => $("command-failure").textContent,
+          recovery: () => $("command-recovery").querySelector("p")?.textContent || ""
+        });
+        adapter.mount(slot, composer);
+      },
+      update: function (f, state) {
+        // Reconcile this preview before the adapter reads its panel and feedback.
+        if (!f) closePreview();
+        else if (commandPreview && commandPreview.anchor === slot) checkCommandPreview();
+        // The adapter ignores null. Withdraw actions while keeping the draft offline.
+        adapter.update(f || {}, state);
+      },
+      dispose: function () {
+        closePreview();
+        adapter.dispose();
+      }
+    };
+  }
+
   function updateConsoleConversation(f) {
     if (conversationClosed || route.name !== "console" || !token) return;
     if (!f) {
@@ -879,11 +908,20 @@
       disposeConsoleConversation();
     }
     if (!project || !document.head) return;
-    if (typeof mountConsoleConversation !== "function" || typeof createConsoleThread !== "function" ||
-        typeof createConsoleComposer !== "function") {
+    var dock = $("console-composer"), slot = $("console-functions");
+    var withFunctions = slot && slot.parentElement === dock;
+    var loadChat = typeof mountConsoleConversation !== "function" || typeof createConsoleThread !== "function" ||
+      typeof createConsoleComposer !== "function";
+    var loadFunctions = withFunctions && (typeof createConsoleFunctions !== "function" ||
+      typeof createConsoleFunctionsAdapter !== "function");
+    if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        conversationLoading = Promise.all(["/console-thread.js", "/console-composer.js", "/console-conversation.js"]
-          .map(loadConversationScript)).then(function () {
+        var scripts = loadChat ? ["/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        conversationLoading = Promise.all(scripts.map(loadConversationScript))
+          .then(function () {
+            if (loadFunctions) return loadConversationScript("/console-functions.js")
+              .then(() => loadConversationScript("/console-functions-adapter.js"));
+          }).then(function () {
             if ($("offline").hidden) updateConsoleConversation(frame);
           }).catch(function () {
             if (!conversationClosed && route.name === "console" && token && $("offline").hidden) {
@@ -896,7 +934,8 @@
     if (!conversation) {
       conversationProject = project;
       conversationOwner = !!f.act;
-      conversation = mountConsoleConversation($("console-thread"), $("console-composer"), {
+      conversation = mountConsoleConversation($("console-thread"), dock, {
+        composer: withFunctions ? consoleFunctionsHook(slot) : null,
         composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
         settingPost, settingReceipt, settingSubmitted, rememberSetting, savedSetting,
         forgetSetting, saveInterruptedReceipt, receiptMessage

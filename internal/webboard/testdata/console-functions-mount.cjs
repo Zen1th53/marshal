@@ -1,0 +1,233 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const test = require("node:test");
+const vm = require("node:vm");
+const read = path => fs.readFileSync(path, "utf8");
+const html = read("page/index.html");
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+// Reuse the adapter's event propagation and focus model, with the real page
+// controller, script loader, conversation and command receipt flow.
+const fixture = read("testdata/console-functions-adapter.cjs");
+const dom = fixture.slice(fixture.indexOf("  const elements ="), fixture.indexOf("  const response ="));
+
+function page(hash = "#console", legacy = false) {
+  const scripts = [], posts = [], storage = new Map([["marshal-board-session", "fixture"]]);
+  const window = Object.assign(new EventTarget(), {scrollTo() {}, matchMedia: () => new EventTarget()});
+  const chat = {op: "run/chat.send", target: {kind: "run", id: "run"}, runId: "run",
+    attemptId: "launch", revision: 2, token: "chat"};
+  const build = {...chat, op: "manual/build", taskId: "T2", attemptId: "task", token: "build"};
+  const frame = {v: 1, top: {workMode: "manual"}, nowLine: {}, plan: {}, ready: {checks: []},
+    act: {tokens: {}}, settingsActions: {projectId: "sample", capabilities: [chat, build]}};
+  const reply = data => ({ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data)});
+  const env = vm.createContext({
+    assert, window, location: {hash, search: ""}, performance, crypto: require("node:crypto").webcrypto,
+    setTimeout() {}, clearTimeout() {}, setInterval() {},
+    Event: class { constructor(type, init) { this.type = type; Object.assign(this, init); } },
+    sessionStorage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v),
+      removeItem: k => storage.delete(k)},
+    async fetch(path, options) {
+      assert.equal(options.headers.Authorization, "Bearer fixture");
+      if (path === "/api/events") return new Promise(() => {});
+      if (path === "/api/report/results") return reply({results: []});
+      if (path === "/api/board") return reply(frame);
+      assert.equal(path, "/api/act");
+      const body = JSON.parse(options.body);
+      posts.push(body);
+      if (body.preview) return reply({status: "preview", confirmation: {nonce: "confirmed"}});
+      return reply({requestId: body.requestId, status: "applied", result: "Done"});
+    }
+  });
+  vm.runInContext(dom + `
+    Object.assign(globalThis, {document, root, elements, Element});
+    const clearChildren = Element.prototype.replaceChildren;
+    Element.prototype.replaceChildren = function (...nodes) {
+      clearChildren.call(this);
+      for (const node of nodes) {
+        if (typeof node !== "string") this.append(node);
+        else { const text = new Element("text"); text.textContent = node; this.append(text); }
+      }
+    };
+  `, env);
+  const {document, root, elements, Element} = env;
+  const get = id => elements.get(id);
+  const events = new EventTarget();
+  root.classList = {toggle() {}};
+  Object.assign(document, {body: root, documentElement: {dataset: {}}, getElementById: get,
+    addEventListener: events.addEventListener.bind(events), querySelectorAll: () => [],
+    querySelector: () => new Element("a"), head: {appendChild(script) { scripts.push(script); }}});
+  for (const [, tag, attrs, id] of html.matchAll(/<(\w+)([^>]*\bid="([^"]+)"[^>]*)>/g)) {
+    if (id === "ar-review-frame" || (legacy && id === "console-functions")) continue;
+    const node = new Element(tag, id);
+    root.append(Object.assign(node, {hidden: /\bhidden\b/.test(attrs), dataset: {}, classList: {toggle() {}}}));
+    if (id.startsWith("n-")) node.append(Object.assign(new Element("span"), {className: "dot"}));
+  }
+  const dock = get("console-composer");
+  if (!legacy) {
+    assert.match(html, /id="console-composer">\s*<div id="console-functions">/);
+    dock.append(get("console-functions"));
+  }
+  // Omit unrelated Board paints. Keep render(), including preview checks.
+  vm.runInContext(read("page/app.js").replace(/\}\)\(\);\s*$/, `
+    renderReview = renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork =
+      renderArchitecture = renderMemory = renderTeam = renderTeamActions = renderActivity =
+      renderSettings = renderRunControls = renderManualPlanning = function () {};
+    Object.assign(globalThis, {onFrame, disconnected, loseSession});
+  })();`), env);
+  events.dispatchEvent(new Event("DOMContentLoaded"));
+  return {get, env, dock, frame, chat, build, posts, scripts,
+    input: () => dock.querySelector("textarea"),
+    button: label => dock.querySelectorAll("button").find(b => b.textContent.startsWith(label)),
+    show() { env.onFrame(JSON.stringify(frame)); },
+    go(next) { env.location.hash = next; window.dispatchEvent(new Event("hashchange")); },
+    async load() {
+      const names = ["thread", "composer", "conversation"];
+      if (!legacy) names.push("functions", "functions-adapter");
+      for (const [i, name] of names.entries()) {
+        assert.equal(scripts[i].src, "/console-" + name + ".js");
+        vm.runInContext(read("page" + scripts[i].src), env);
+        scripts[i].onload();
+        await settle();
+      }
+      assert.equal(scripts.length, names.length);
+    }};
+}
+
+test("opt-in loading, no late mount, one composer per launch, disposal on exit", async () => {
+  assert.equal(html.split('href="/console-functions.css"').length, 2);
+  const p = page("#home");
+  p.show();
+  assert.equal(p.scripts.length, 0);
+  p.go("#console");
+  p.go("#work");
+  await p.load();
+  assert.equal(p.input(), undefined);
+  p.go("#console");
+  const editor = p.input();
+  editor.type("keep");
+  p.chat.token = "fresh";
+  p.show();
+  assert.equal(p.input(), editor);
+  assert.equal(p.dock.querySelectorAll("textarea").length, 1);
+  assert.equal(p.dock.querySelectorAll(".console-functions-host").length, 1);
+  p.env.disconnected("Offline");
+  assert.ok(editor.readOnly && p.button("Functions").hidden);
+  p.show();
+  assert.equal(p.input().value, "keep");
+  assert.ok(!editor.readOnly);
+  editor.key("k", {ctrlKey: true});
+  const dialog = p.dock.querySelector("dialog");
+  assert.ok(dialog.open);
+  assert.match(dialog.textContent, /Build task T2/);
+  assert.doesNotMatch(dialog.textContent, /Return task|Review task|Engine and model/);
+  p.chat.attemptId = "next";
+  p.show();
+  assert.ok(!dialog.open && !dialog.isConnected);
+  assert.notEqual(p.input(), editor);
+  const host = p.dock.querySelector(".console-functions-host");
+  p.frame.settingsActions.projectId = "next";
+  p.show();
+  assert.ok(!host.isConnected);
+  p.go("#home");
+  assert.equal(p.dock.querySelectorAll("textarea").length, 0);
+  assert.equal(p.get("console-functions").children.length, 0);
+  assert.equal(p.get("board-shell").hidden, false);
+  p.go("#console");
+  assert.equal(p.scripts.length, 5);
+  p.env.loseSession();
+  assert.equal(p.get("console-functions").children.length, 0);
+});
+
+test("preview is withdrawn before the same frame updates Functions", async () => {
+  const p = page();
+  p.show();
+  await p.load();
+  const editor = p.input();
+  editor.type("/marshal build T2");
+  editor.key("Enter");
+  await settle();
+  const confirm = p.button("Confirm");
+  p.frame.settingsActions.capabilities = [p.chat];
+  p.show();
+  assert.ok(!confirm.isConnected);
+  assert.match(p.dock.querySelector(".cf-status").textContent, /action changed/);
+  assert.equal(editor.value, "/marshal build T2");
+  confirm.click();
+  editor.key("Enter");
+  await settle();
+  assert.equal(p.posts.length, 1);
+  p.frame.top.workMode = "auto";
+  p.show();
+  assert.ok(p.button("Functions").hidden);
+  assert.equal(editor.key("k", {ctrlKey: true}), false);
+});
+
+test("palette stages once, preserves preview identity across rotation and clears only on apply", async () => {
+  const p = page();
+  p.show();
+  await p.load();
+  p.button("Functions").click();
+  p.button("Build task").click();
+  p.input().key("Enter");
+  await settle();
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.posts[0].op, "manual/build");
+  assert.equal(p.input().value, "/marshal build run/T2");
+  const confirm = p.button("Confirm");
+  p.build.token = "rotated";
+  p.show();
+  assert.equal(p.button("Confirm"), confirm);
+  await confirm.click();
+  await settle();
+  assert.equal(p.posts.length, 2);
+  assert.equal(p.posts[1].requestId, p.posts[0].requestId);
+  assert.equal(p.posts[1].confirmation.nonce, "confirmed");
+  assert.equal(p.posts[1].token, "rotated");
+  assert.equal(p.input().value, "");
+  assert.equal(p.dock.querySelector(".cf-status").textContent, "Done");
+});
+
+test("mode uses the Board setting preview and leaving Console retires its confirmation", async () => {
+  const p = page();
+  p.show();
+  await p.load();
+  p.dock.querySelector(".cf-mode").click();
+  assert.match(p.dock.querySelector("dialog").textContent, /next goal/);
+  p.frame.settingsActions.capabilities.push({op: "settings/set", target: {kind: "setting", id: "work-mode"},
+    revision: 3, token: "mode", values: ["manual", "auto"]});
+  p.show();
+  p.button("Auto").click();
+  await settle();
+  assert.equal(p.posts[0].op, "settings/set");
+  assert.deepEqual(p.posts[0].payload, {key: "work-mode", value: "auto"});
+  const confirm = p.button("Confirm");
+  p.go("#settings");
+  assert.ok(!confirm.isConnected);
+  confirm.click();
+  await settle();
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.get("s-settings").hidden, false);
+});
+
+for (const legacy of [false, true]) {
+  test("one chat send with " + (legacy ? "legacy fallback" : "Functions"), async () => {
+    const p = page("#console", legacy);
+    p.show();
+    await p.load();
+    assert.equal(p.button("Functions").hidden, legacy);
+    const editor = p.input();
+    editor.type("inspect");
+    editor.key("Enter");
+    editor.key("Enter");
+    await settle();
+    assert.equal(p.posts.length, 1);
+    assert.equal(p.posts[0].op, "run/chat.send");
+    assert.equal(p.posts[0].payload.text, "inspect");
+    p.button("Confirm").click();
+    await settle();
+    assert.equal(p.posts.length, 2);
+    assert.equal(p.posts[1].requestId, p.posts[0].requestId);
+    assert.equal(editor.value, "");
+  });
+}
