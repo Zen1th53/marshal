@@ -214,3 +214,49 @@ func TestConsoleDisplayHistoryFrameSize(t *testing.T) {
 		t.Fatalf("expected 100 compact receipts, got %d bytes", len(data))
 	}
 }
+
+func TestConsolePreferenceBackdrop(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "preferences.json")
+	legacy := Preference(Preferences{}, ConsolePreferenceKey)
+	if strings.Contains(legacy, "hideDots") {
+		t.Fatal("expected legacy encoding for defaults")
+	}
+	for _, field := range []string{`"hideDots":null`, `"hideDots":0`, `"hideDots":"true"`, `"hideDots":true,"hideDots":false`, `"HideDots":false`} {
+		if _, err := decodeConsolePreference("{" + field + "," + legacy[1:]); err == nil {
+			t.Errorf("accepted %s", field)
+		}
+	}
+	c, err := decodeConsolePreference(legacy)
+	if err != nil || c.HideDots {
+		t.Fatalf("legacy: %+v %v", c, err)
+	}
+	c.Advanced = true
+	slices.Reverse(c.Layout)
+	saved, err := ApplyConsolePreference(path, c, "owner", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hide := range []bool{true, false} {
+		c.HideDots = hide
+		if _, err := ApplyConsolePreference(path, c, "owner", saved.Revision); err != nil {
+			t.Fatal(err)
+		}
+		saved, err = ReadPreferences(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := ConsolePreferenceFor(saved)
+		if err != nil || !reflect.DeepEqual(got, c) {
+			t.Fatalf("restart: %+v %v", got, err)
+		}
+		changes := saved.DisplayChanges()
+		last := changes[len(changes)-1]
+		before, after := "Dotted backdrop on", "Dotted backdrop off"
+		if !hide {
+			before, after = after, before
+		}
+		if last.Old != before || last.New != after {
+			t.Fatalf("receipt: %+v", last)
+		}
+	}
+}

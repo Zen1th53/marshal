@@ -16,6 +16,7 @@ const ConsolePreferenceKey = "console-display"
 type ConsolePreference struct {
 	Version  int             `json:"version"`
 	Advanced bool            `json:"advanced"`
+	HideDots bool            `json:"hideDots,omitempty"`
 	Layout   []StatusSegment `json:"layout"`
 }
 
@@ -65,7 +66,7 @@ func ConsolePreferenceFor(p Preferences) (ConsolePreference, error) {
 
 // decodeConsoleObject consumes each required field exactly once. The standard
 // struct decoder accepts duplicate and case-folded names with last-value wins.
-func decodeConsoleObject(raw string, fields map[string]any) error {
+func decodeConsoleObject(raw string, fields map[string]any, optional ...string) error {
 	invalid := errors.New("invalid console preference object")
 	dec := json.NewDecoder(strings.NewReader(raw))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
@@ -82,6 +83,9 @@ func decodeConsoleObject(raw string, fields map[string]any) error {
 		}
 		delete(fields, name)
 	}
+	for _, name := range optional {
+		delete(fields, name)
+	}
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') || len(fields) != 0 {
 		return invalid
 	}
@@ -94,10 +98,11 @@ func decodeConsoleObject(raw string, fields map[string]any) error {
 func decodeConsolePreference(raw string) (ConsolePreference, error) {
 	var version int
 	var advanced *bool
+	var hideDots json.RawMessage
 	var layout []json.RawMessage
 	if err := decodeConsoleObject(raw, map[string]any{
-		"version": &version, "advanced": &advanced, "layout": &layout,
-	}); err != nil {
+		"version": &version, "advanced": &advanced, "layout": &layout, "hideDots": &hideDots,
+	}, "hideDots"); err != nil {
 		return ConsolePreference{}, err
 	}
 	if version != 1 {
@@ -108,6 +113,13 @@ func decodeConsolePreference(raw string) (ConsolePreference, error) {
 		return ConsolePreference{}, errors.New("incomplete console preference")
 	}
 	c := ConsolePreference{Version: version, Advanced: *advanced}
+	switch string(hideDots) {
+	case "", "false": // Older records show dots by default.
+	case "true":
+		c.HideDots = true
+	default:
+		return ConsolePreference{}, errors.New("invalid backdrop preference")
+	}
 	seen := make(map[string]bool)
 	for _, rawSegment := range layout {
 		var id string
@@ -182,7 +194,10 @@ func consoleChangeSummary(old, next ConsolePreference) (string, string) {
 			return "off"
 		}
 		var parts []string
-		if old.Advanced != next.Advanced || count == 0 {
+		if old.HideDots != next.HideDots {
+			parts = append(parts, "Dotted backdrop "+state(!c.HideDots))
+		}
+		if old.Advanced != next.Advanced || (count == 0 && len(parts) == 0) {
 			parts = append(parts, "Advanced "+state(c.Advanced))
 		}
 		if count > 0 {
