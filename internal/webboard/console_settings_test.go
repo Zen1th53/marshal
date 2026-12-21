@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -669,4 +671,72 @@ func signedConsoleTestStop(h settingsHarness, state SettingsState) actRequest {
 		RequestID: "22222233445566778899aabbccddeeff", ProjectID: state.ProjectID,
 		Op: stop.Op, Target: stop.Target, RunID: stop.RunID, AttemptID: stop.AttemptID,
 	}}
+}
+
+// Exercise the browser with the catalogue's actual verdicts, then admit
+// the edit it produced through the same preview and commit as the Board.
+func TestConsoleSettingsCards(t *testing.T) {
+	const key = "manual-build-minutes"
+	before := marshal.DefaultSettings()
+	after, err := settingscatalog.Apply(before, key, "15m")
+	if err != nil || after.ManualBuildMinutes != 15 {
+		t.Fatalf("duration suffix refused: %v", err)
+	}
+	refusal := settingscatalog.Validate(before, key, "0")
+	if refusal == nil {
+		t.Fatal("zero timeout accepted")
+	}
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is needed for page interaction checks")
+	}
+	h, path, _ := consoleHarness(t, true)
+	state := h.s.settingsForFrame()
+	if state.Console == nil || state.Console.Preference.HideDots {
+		t.Fatal("missing default backdrop")
+	}
+	var timeout settingscatalog.Row
+	for _, row := range settingscatalog.Rows(before, 0) {
+		if row.Key == key {
+			timeout = row
+		}
+	}
+	input, err := json.Marshal(map[string]any{
+		"console": state.Console, "timeout": timeout, "reason": refusal.Error(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "testdata/console-settings.cjs", "--catalogue")
+	cmd.Stdin = bytes.NewReader(input)
+	cmd.Stderr = os.Stderr
+	edit, err := cmd.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := consoleCommand(t, state)
+	req.Payload.Value = string(edit)
+	req = h.preview(t, req)
+	w := h.send(req, "http://"+h.s.addr)
+	var receipt store.WebReceipt
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &receipt) != nil || receipt.Status != "applied" {
+		t.Fatal("backdrop change was not applied")
+	}
+	want := state.Console.Preference
+	want.HideDots = true
+	saved, err := settingscatalog.ReadPreferences(path)
+	if err != nil || saved.Values["notifications"] != "off" || saved.Revision != state.Console.Revision+1 {
+		t.Fatal("unrelated preference changed or revision lost")
+	}
+	got, err := settingscatalog.ConsolePreferenceFor(saved)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatal("backdrop edit changed other display settings")
+	}
+	req = consoleCommand(t, h.s.settingsForFrame())
+	req.RequestID = "10112233445566778899aabbccddeeff"
+	req.Payload.Value = string(edit)
+	req.Preview = true
+	if w := h.send(req, "http://"+h.s.addr); w.Code != 409 {
+		t.Fatalf("stale display revision returned %d", w.Code)
+	}
 }

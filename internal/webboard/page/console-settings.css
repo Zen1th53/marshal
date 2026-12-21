@@ -1,0 +1,115 @@
+.console-settings {
+  --cs-bg: #0b0d11;
+  --cs-panel: #111318;
+  --cs-raised: #181a1e;
+  --cs-line: #24272e;
+  --cs-text: #dfe5ec;
+  --cs-muted: #9ba0aa;
+  --cs-accent: #41b8ee;
+  --cs-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  background: var(--cs-bg);
+  color: var(--cs-text);
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+[data-theme="light"] .console-settings {
+  --cs-bg: #f5f6f8;
+  --cs-panel: white;
+  --cs-raised: #f5f6f8;
+  --cs-line: #dcdfe5;
+  --cs-text: #14171c;
+  --cs-muted: #586070;
+  --cs-accent: #09608f;
+}
+.console-settings * { box-sizing: border-box; min-width: 0; }
+.console-settings :is(h1,h2) { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -.015em; }
+.console-settings h1 { font-size: 24px; }
+.console-settings p { margin: 6px 0 0; color: var(--cs-muted); max-width: 62ch; }
+.console-settings :is(nav,form) { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+.console-settings form { margin-top: 16px; }
+.console-settings a { display: inline-flex; align-items: center; color: var(--cs-accent); min-height: 44px; }
+.console-settings :is(button,input) {
+  border: 1px solid var(--cs-line);
+  border-radius: 4px;
+  background: var(--cs-bg);
+  font: inherit;
+  color: inherit;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 12px;
+}
+.console-settings input { flex: 1 1 160px; }
+.console-settings button { cursor: pointer; text-align: left; }
+.console-settings .cs-wrap {
+  display: grid;
+  grid-template-columns: 280px minmax(0, 1fr);
+  border: 1px solid var(--cs-line);
+  border-radius: 6px;
+  background: var(--cs-panel);
+}
+.console-settings .cs-nav { max-height: 65vh; overflow-y: auto; border-right: 1px solid var(--cs-line); }
+.console-settings .cs-nav button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: 56px;
+  padding: 9px 14px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--cs-line);
+  color: var(--cs-muted);
+  font-weight: 500;
+}
+.console-settings code, .console-settings small, .console-settings .cs-meta {
+  font: 12px/1.6 var(--cs-mono);
+  color: var(--cs-muted);
+}
+.console-settings .cs-nav code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.console-settings .cs-nav [aria-pressed="true"] {
+  color: var(--cs-text);
+  background: var(--cs-raised);
+  box-shadow: inset 2px 0 var(--cs-accent);
+}
+.console-settings .cs-detail { padding: 20px 22px; }
+.console-settings .cs-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+  margin-top: 16px;
+  gap: 10px;
+}
+.console-settings .cs-options button { display: grid; align-content: start; gap: 9px; padding: 12px; border-radius: 6px; }
+.console-settings [aria-checked="true"] { border-color: var(--cs-accent); box-shadow: 0 0 0 1px var(--cs-accent); }
+.console-settings .cs-options span { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-weight: 500; }
+.console-settings .cs-options b { color: var(--cs-accent); margin-left: auto; }
+.console-settings .cs-options code { background: var(--cs-raised); padding: 9px 11px; border-radius: 4px; white-space: pre-wrap; }
+.console-settings .cs-options .cs-dots {
+  position: relative;
+  padding-right: 42px;
+}
+.console-settings .cs-dots::after {
+  content: "";
+  position: absolute;
+  inset: 6px 6px 6px auto;
+  width: 28px;
+  background-image: radial-gradient(var(--cs-muted) 1px, transparent 1px);
+  background-size: 7px 7px;
+}
+.console-settings .cs-preview { min-height: 1.5em; }
+.console-settings [role="status"] { color: var(--cs-text); }
+.console-settings :focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 2px; }
+.console-settings .cs-nav button:focus-visible { outline-offset: -3px; }
+@media (hover: hover) {
+  .console-settings button:hover { color: var(--cs-text); border-color: var(--cs-muted); }
+}
+@media (max-width: 760px) {
+  .console-settings .cs-wrap, .console-settings .cs-options { grid-template-columns: minmax(0, 1fr); }
+  .console-settings .cs-nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: 30vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--cs-line);
+  }
+  .console-settings .cs-detail { padding: 16px 14px; }
+}
