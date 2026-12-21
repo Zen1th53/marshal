@@ -4,8 +4,8 @@
 #   curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
 #
 # Downloads the release binary for this machine, verifies it against the
-# release's published checksums, and installs it. Nothing is run with sudo and
-# nothing outside the install directory is touched.
+# release's published checksums, and installs it. The installer never runs sudo
+# or installs other software.
 #
 # Environment:
 #   MARSHAL_VERSION      release tag to install (default: the latest release)
@@ -137,15 +137,9 @@ step="install binary"
 
 
 # ---------------------------------------------------------------------------
-# Setup. Everything below makes the install usable without a second step:
-# PATH, Git, tmux and the coding agents are checked and, where it is safe,
-# fixed. A step that needs sudo is only run after a yes typed at the terminal;
-# without a terminal (CI, an agent, a pipe with no tty) it is printed instead.
-#
+# Setup checks dependencies and prints commands for the user to run.
 #   MARSHAL_NO_MODIFY_PATH=1   leave shell startup files alone
-#   MARSHAL_INSTALL_DEPS=0     never install Git or tmux, only report them
-#   MARSHAL_INSTALL_YES=1      answer yes to every question (still no sudo
-#                              without a terminal to type the password in)
+#   MARSHAL_INSTALL_DEPS and MARSHAL_INSTALL_YES are accepted but ignored.
 # ---------------------------------------------------------------------------
 
 bin="$INSTALL_DIR/marshal"
@@ -162,20 +156,6 @@ now=""
 short() { case "$1" in "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;; *) printf '%s' "$1" ;; esac; }
 add_todo() { todo="$todo
   $*"; }
-
-# A question needs someone to answer it: a terminal that is not CI.
-can_ask() {
-    [ -z "${CI:-}" ] && [ -z "${MARSHAL_INSTALL_NONINTERACTIVE:-}" ] &&
-        { : </dev/tty; } 2>/dev/null
-}
-ask() {
-    [ "${MARSHAL_INSTALL_YES:-}" = 1 ] && return 0
-    can_ask || return 1
-    printf '  %s [Y/n] ' "$1" >&2
-    read -r answer </dev/tty || return 1
-    case "$answer" in "" | y | Y | yes | YES | Yes) return 0 ;; esac
-    return 1
-}
 
 info ""
 info "${bold}Marshal $tag installed${reset} ${dim}($(short "$bin"))${reset}"
@@ -238,34 +218,10 @@ install_command() {
     esac
 }
 
-# provide installs a missing tool when it is safe to: Homebrew needs no
-# password and runs unasked; sudo runs only after a yes at the terminal.
-provide() {
-    tool="$1" reason="$2"
-    command=$(install_command "$tool")
-    if [ -z "$command" ]; then
-        warn "$tool is missing: $reason"
-        add_todo "install $tool with your system's package manager"
-        return 1
-    fi
-    if [ "${MARSHAL_INSTALL_DEPS:-1}" != 0 ]; then
-        run=""
-        case "$command" in
-            sudo\ *) can_ask && ask "$tool is missing ($reason). Install it now with: $command?" && run=1 ;;
-            *) if [ "$package_manager" = brew ] || ask "$tool is missing ($reason). Install it now with: $command?"; then run=1; fi ;;
-        esac
-        if [ -n "$run" ]; then
-            info "  ${dim}→ $command${reset}"
-            if can_ask; then input=/dev/tty; else input=/dev/null; fi
-            if /bin/sh -c "$command" <"$input" >&2 2>&1 && command -v "$tool" >/dev/null 2>&1; then
-                return 0
-            fi
-            warn "installing $tool failed"
-        fi
-    fi
-    warn "$tool is missing: $reason"
-    add_todo "$command"
-    return 1
+report_missing() {
+    warn "$1 is missing: $2"
+    command=$(install_command "$1")
+    add_todo "${command:-install $1 with your system's package manager}"
 }
 
 # Git
@@ -274,8 +230,8 @@ if command -v git >/dev/null 2>&1; then
 elif [ "$os" = darwin ] && [ "$package_manager" != brew ]; then
     warn "Git is missing: Marshal works inside Git repositories"
     add_todo "xcode-select --install   ${dim}# installs Git${reset}"
-elif provide git "Marshal works inside Git repositories"; then
-    ok "$(git --version 2>/dev/null | head -n 1) (installed)"
+else
+    report_missing git "Marshal works inside Git repositories"
 fi
 
 # tmux 3.3a or newer
@@ -293,8 +249,8 @@ if command -v tmux >/dev/null 2>&1; then
         warn "$(tmux -V) is too old; Marshal needs 3.3a or newer (Ubuntu 24.04+, Debian 12+, or tmux built from source)"
         add_todo "upgrade tmux to 3.3a or newer"
     fi
-elif provide tmux "$tmux_reason"; then
-    ok "$(tmux -V) (installed)"
+else
+    report_missing tmux "$tmux_reason"
 fi
 
 # Coding agents: Marshal leads them, so at least one is needed. They are
@@ -305,9 +261,12 @@ for agent in claude codex opencode agy; do
 done
 if [ -n "$agents" ]; then
     ok "Coding agents:$agents"
+    if [ "$agents" = " opencode" ]; then
+        add_todo "OpenCode is worker only. Install Claude Code, Codex or Antigravity to plan."
+    fi
 else
-    warn "No coding agent found: install at least one of Claude Code (claude), Codex (codex), OpenCode (opencode) or Antigravity (agy)"
-    add_todo "install a coding agent: Claude Code, Codex, OpenCode or Antigravity"
+    warn "No coding agent found: install Claude Code (claude), Codex (codex) or Antigravity (agy) to plan"
+    add_todo "install a coding agent: Claude Code, Codex or Antigravity"
 fi
 
 # Check the binary and persist an explicit opt-out locally. The installer
@@ -330,6 +289,10 @@ if [ -n "$todo" ]; then
     info "${bold}Left to do:${reset}$todo"
 fi
 info ""
+if ! command -v git >/dev/null 2>&1 || ! command -v tmux >/dev/null 2>&1; then
+    warn "Setup incomplete. Install the missing tools above before starting Marshal."
+    exit 1
+fi
 info "${bold}Start:${reset}"
 if [ -n "$now" ]; then
     info "  $now   ${dim}# only in this terminal${reset}"

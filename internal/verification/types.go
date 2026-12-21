@@ -22,12 +22,17 @@ var (
 type Status string
 
 const (
-	StatusPass    Status = "PASS"
+	StatusPass Status = "PASS"
+	// StatusSkipped records a successful exit with skipped or absent tests.
+	// StatusNotRun remains the absence of an execution result.
+	StatusSkipped Status = "SKIPPED"
 	StatusFail    Status = "FAIL"
 	StatusBlocked Status = "BLOCKED"
 	StatusNotRun  Status = "NOT_RUN"
 	StatusUnknown Status = "UNKNOWN"
 )
+
+func (s Status) SuccessfulExit() bool { return s == StatusPass || s == StatusSkipped }
 
 type Decision string
 
@@ -175,6 +180,8 @@ type CompletionAttestation struct {
 // integrated head. It is not VerifiedComplete and mints no attestation.
 const ChecksOnlyPassed Decision = "CHECKS_ONLY_PASSED"
 
+const ChecksOnlySkipped Decision = "CHECKS_ONLY_SKIPPED"
+
 // DeliveredChecksOnly labels a delivery proven only by approved checks.
 const DeliveredChecksOnly = "delivered_checks_only"
 
@@ -189,8 +196,8 @@ type ChecksOnlyObservation struct {
 	OutputDigest string `json:"output_digest,omitempty"`
 }
 
-// ChecksOnlyReceipt is the runtime-owned record that an opted-out run's
-// approved checks all passed on the head it delivers. Digest covers every
+// ChecksOnlyReceipt is the runtime-owned record of an opted-out run's
+// approved checks on the head it delivers. Digest covers every
 // other field.
 type ChecksOnlyReceipt struct {
 	ID                   string                  `json:"id"`
@@ -226,13 +233,36 @@ func (r ChecksOnlyReceipt) ComputeDigest() string {
 }
 
 // Passed reports whether the receipt is sealed, non-empty and every
-// observation passed. Failed, skipped or unknown observations block.
+// observation passed.
 func (r ChecksOnlyReceipt) Passed() bool {
+	return r.DeliveryEligible() && !r.HasSkippedChecks()
+}
+
+func (r ChecksOnlyReceipt) HasSkippedChecks() bool {
+	for _, o := range r.Observations {
+		if o.Status == StatusSkipped {
+			return true
+		}
+	}
+	return false
+}
+
+func (s Session) HasSkippedChecks() bool {
+	for _, status := range s.RequiredChecks {
+		if status == StatusSkipped {
+			return true
+		}
+	}
+	return false
+}
+
+// DeliveryEligible requires sealed zero-exit evidence, including reported skips.
+func (r ChecksOnlyReceipt) DeliveryEligible() bool {
 	if r.ID == "" || r.Head == "" || r.Tree == "" || len(r.Observations) == 0 || r.Digest == "" || r.Digest != r.ComputeDigest() {
 		return false
 	}
 	for _, o := range r.Observations {
-		if o.Status != StatusPass || o.ExitCode != 0 {
+		if !o.Status.SuccessfulExit() || o.ExitCode != 0 {
 			return false
 		}
 	}

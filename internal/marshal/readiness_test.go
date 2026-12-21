@@ -88,7 +88,11 @@ func TestReadinessFinalCheckerCapabilities(t *testing.T) {
 				t.Fatal("fixture must be runnable")
 			}
 			r := ComputeReadiness(tc.provider, map[string]ProviderReadiness{tc.provider: p}, ReviewPolicy{})
-			if r.FinalCheckEligible || !strings.Contains(r.Blocker, tc.want) {
+			if tc.provider == "opencode" {
+				if r.Blocker != OpenCodeOnlyBlocker || r.PlannerRunnable || r.FinalCheckEligible || !strings.Contains(strings.Join(FinalCheckerGaps(tc.provider, true, false, "", r.ReviewPolicy), " "), tc.want) {
+					t.Fatalf("%+v", r)
+				}
+			} else if r.FinalCheckEligible || !strings.Contains(r.Blocker, tc.want) {
 				t.Fatalf("%+v", r)
 			}
 		})

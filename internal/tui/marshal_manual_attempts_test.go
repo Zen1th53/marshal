@@ -142,6 +142,9 @@ func TestWebStopsManualReviewAndStaleStopDoesNotCancelRetry(t *testing.T) {
 	if a := waitManualAttempt(t, w, runID, second, ""); !a.Finished.IsZero() {
 		t.Fatalf("stale Stop changed the new attempt: %+v", a)
 	}
+	if !w.stopManualAttemptKey(runeKey('X')) || !w.stopAsk.Load() {
+		t.Fatal("first Shift+X must ask")
+	}
 	if !w.stopManualAttemptKey(KeyEvent{Type: KeyRune, Rune: 'X'}) {
 		t.Fatal("terminal did not offer Stop")
 	}

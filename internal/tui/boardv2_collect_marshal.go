@@ -570,6 +570,9 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 		p := in.providerRow(name)
 		row := vm.Worker{Provider: name, Glyph: providerGlyph(name, true), LeftPct: p.Left, Installed: p.Installed, SignedIn: p.SignedIn, Reason: p.Reason, Detail: p.Model}
 		row.FirstRun = firstRunState(p, in.Now)
+		if p.Name == "opencode" {
+			row.FirstRun = "worker only · " + row.FirstRun
+		}
 		row.Facts = in.providerFacts(name)
 		switch {
 		case p.Lanes > 0 && p.Installed:

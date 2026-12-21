@@ -203,7 +203,7 @@ func finishMarshalRuntimeProof(ctx context.Context, dir string, proof *verificat
 	}
 	for _, record := range proof.Checks {
 		status, ok := checks[record.ID]
-		if !ok || (record.ExitCode == 0) != (status == verification.StatusPass) {
+		if !ok || (record.ExitCode == 0) != status.SuccessfulExit() {
 			return errors.New("runtime verifier check proof disagrees with status")
 		}
 	}
