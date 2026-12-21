@@ -32,6 +32,10 @@ func TestFinalCheckSentenceAfterTheRunClosedExplainsHowItEnded(t *testing.T) {
 		t.Fatal("order bound no run")
 	}
 	// The owner drops the only task: the run closes without delivery.
+	owner, err := w.manualOwner(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var dropped string
 	orderWaitFor(t, "the drop of the only task", func() bool {
 		record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), runID)
@@ -41,7 +45,7 @@ func TestFinalCheckSentenceAfterTheRunClosedExplainsHowItEnded(t *testing.T) {
 		if record.Value.State == marshal.Closed {
 			return true
 		}
-		dropped, err = w.runtime.ManualRunStage(ctx, service, runID, record.Revision, "drop", "order-1")
+		dropped, err = w.runtime.ManualRunStage(owner, service, runID, record.Revision, "drop", "order-1")
 		return false
 	})
 	if run, err := service.Snapshot(ctx, runID); err != nil || run.State != marshal.Closed {

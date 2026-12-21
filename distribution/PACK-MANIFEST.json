@@ -17646,8 +17646,8 @@
     },
     {
       "path": "internal/tui/manual_closed_check_extreme_test.go",
-      "sha256": "a3d454bc8aec370fa4779cbc070bf8b814ed8bf923b9b3b6ef4e32d1b69d05fe",
-      "bytes": 2486
+      "sha256": "1c831f4191a611508a3d7e2daec952e55e41ce9885a45e92bdb5edabe63c7491",
+      "bytes": 2557
     },
     {
       "path": "internal/tui/manual_denials_test.go",
