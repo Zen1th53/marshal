@@ -1,0 +1,24 @@
+ Run  Preserve whitespace in exported text
+ ✓ plan  ✓ architecture  ● build 1/3  ○ review  ○ deliver
+ Paused
+
+   · Plan accepted
+   · Started the export task
+   I found a trailing newline in the export.
+
+   ┌─ Paused ─────────────────────────────────────────────────────────────────┐
+   │ Usage limit reached                                                      │
+   │ The selected group is out of capacity.                                   │
+   │ Export Changes saved                                                     │
+   └──────────────────────────────────────────────────────────────────────────┘
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ › Keep the changes
+ TYPE  auto                                                            tab keys

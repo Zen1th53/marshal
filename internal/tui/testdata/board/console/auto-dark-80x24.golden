@@ -1,0 +1,24 @@
+ Run  Preserve whitespace in exported text
+ ✓ plan  ✓ architecture  ● build 1/3  ○ review  ○ deliver
+ 1 building
+
+   · Plan accepted
+   · Started the export task
+   I found a trailing newline in the export.
+
+   ┌─ waits on you  2 in inbox ───────────────────────────────────────────────┐
+   │ Keep the final newline?                                                  │
+   │ The text format allows both forms.                                       │
+   └──────────────────────────────────────────────────────────────────────────┘
+
+
+
+
+
+
+
+
+
+────────────────────────────────────────────────────────────────────────────────
+ ›
+ TYPE  auto                                                            tab keys
