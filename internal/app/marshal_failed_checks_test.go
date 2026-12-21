@@ -30,10 +30,19 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 	const clean = "The task cannot continue without " + redaction.Marker + "."
 	maskedLabel := "Blocked: missing " + secret + "\u202e."
 	const cleanLabel = "Blocked: missing " + redaction.Marker + "."
+	key := "-----" + "BEGIN OPENSSH PRIVATE" + " KEY-----\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldY\n-----" + "END OPENSSH PRIVATE" + " KEY-----"
 	const unable = "We were unable to generate the index."
 	intro := strings.Repeat("I inspected the files. ", 250)
 	tail := strings.Repeat("I inspected the files. ", 25)
 	for _, tc := range []struct{ claim, want string }{
+		{"Status\n" + direct + " " + warning + " " + tail, direct},
+		{"Status\r\n  " + direct + " " + warning + " " + tail, direct},
+		{"Status\n" + maskedLabel + " " + warning + " " + tail, cleanLabel},
+		{"Status\nBlocked: missing " + key + ". " + warning + " " + tail, cleanLabel},
+		{"Status\nBlocked by a\nmissing dependency. " + warning + " " + tail, direct},
+		{"The task was\nblocked by a missing dependency. " + warning + " " + tail, task},
+		{"Unable to\r\nproceed without the fixture. " + warning + " " + tail, stop},
+		{"Status\n" + direct + " " + warning, "Status " + direct + " " + warning},
 		{direct + " " + warning + " " + tail, direct},
 		{warning + " " + direct + " " + tail, direct},
 		{intro + direct + " " + warning, direct},
