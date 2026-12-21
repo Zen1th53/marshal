@@ -15630,6 +15630,21 @@
       "bytes": 12451
     },
     {
+      "path": "internal/tui/board/console/cells.go",
+      "sha256": "2375362cb50adc1391931b82aff65b69efedba9d4e5b1124c26c671fbe0c002b",
+      "bytes": 4260
+    },
+    {
+      "path": "internal/tui/board/console/home.go",
+      "sha256": "e2e8de584c24fe817cf37838f9b08d4f5aaaa5d6a84590a513a77f7e54cc7c46",
+      "bytes": 12512
+    },
+    {
+      "path": "internal/tui/board/console/home_test.go",
+      "sha256": "9a22cf85439946794635f0a9f2d62591b938d22cc346989c891262881366de7d",
+      "bytes": 24469
+    },
+    {
       "path": "internal/tui/board/layout/layout.go",
       "sha256": "139abe4c2ccc461c4ad71b21d9b78842f4a13eda8d910bf12de2d1bf70e33014",
       "bytes": 6343
@@ -19713,6 +19728,36 @@
       "path": "internal/tui/testdata/board/arch-split-80x25.golden",
       "sha256": "b1b75b6e84ca8353dca8d58e53afd935a20efe493ea35a0204e90ce5cb43ad70",
       "bytes": 2324
+    },
+    {
+      "path": "internal/tui/testdata/board/console/auto-dark-80x24.golden",
+      "sha256": "ca96a11320ee70a0e6cc2e88af071ab07b5c5623f518afc5d5c26b444556fb57",
+      "bytes": 1136
+    },
+    {
+      "path": "internal/tui/testdata/board/console/auto-light-120x40.golden",
+      "sha256": "b1975f489a9ed1028f13e9a44c125852c4f4245ad3f3c5378f936afd69b88c9d",
+      "bytes": 748
+    },
+    {
+      "path": "internal/tui/testdata/board/console/idle-dark-48x30.golden",
+      "sha256": "f4eabf9fc5db744d2b4779cf26cbb0a6d539b3c4a42bb1c9ef5515b2189421bc",
+      "bytes": 603
+    },
+    {
+      "path": "internal/tui/testdata/board/console/idle-wide-26x9.golden",
+      "sha256": "60c1953d3d1d389265b208551c3b941cdcd0fc1ab15feaa6b54c5c109f062f82",
+      "bytes": 217
+    },
+    {
+      "path": "internal/tui/testdata/board/console/paused-ascii-48x12.golden",
+      "sha256": "95644fb3b084eefdd586f29ddb66aa8a8f2802a45b6079dd8a768bc80a1df3ff",
+      "bytes": 491
+    },
+    {
+      "path": "internal/tui/testdata/board/console/paused-dark-80x24.golden",
+      "sha256": "bb1113808458fcdc7497509d69b6384a5e5e6de5c466e795b79014e90ca6816b",
+      "bytes": 1268
     },
     {
       "path": "internal/tui/testdata/board/demo-chips-home-200x60.golden",
