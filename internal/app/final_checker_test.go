@@ -86,7 +86,7 @@ func TestFinalCheckerReadinessMatchesRuntimeWithoutMCP(t *testing.T) {
 		"opencode": {Installed: true, SignedIn: true},
 	}, marshal.ReviewPolicy{})
 	_, _, err := r.independentVerifierChoice(marshal.Run{})
-	if ready.FinalCheckEligible || err == nil || !strings.Contains(ready.Blocker, "Marshal MCP unavailable") {
+	if ready.FinalCheckEligible || err == nil || ready.Blocker != marshal.OpenCodeOnlyBlocker || ready.PlannerRunnable || !strings.Contains(strings.Join(marshal.FinalCheckerGaps("opencode", true, false, "", ready.ReviewPolicy), " "), "Marshal MCP unavailable") {
 		t.Fatalf("readiness and runtime disagree: %+v, %v", ready, err)
 	}
 }

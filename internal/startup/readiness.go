@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/Zen1th53/marshal/internal/project"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,12 +23,7 @@ import (
 // It starts no provider process unless probeAuth is set (doctor
 // --probe-providers): then codex's read-only `codex login status` is asked.
 func ObserveReadiness(ctx context.Context, p Prober, root string, policy marshal.ReviewPolicy, probeAuth bool) marshal.Readiness {
-	planner := ""
-	path := filepath.Join(root, statepath.DirName, "default-provider")
-	if root != "" && statepath.CheckPath(root, path) == nil {
-		data, _ := os.ReadFile(path)
-		planner = strings.TrimSpace(string(data))
-	}
+	planner := project.SavedPlanner(root)
 	settings := marshal.DefaultSettings()
 	providers := map[string]marshal.ProviderReadiness{}
 	signedOut := map[string]bool{}
@@ -130,7 +126,7 @@ func marshalFamilyRoom(provider string, limitAt, now time.Time) bool {
 // returned unchanged.
 func NoProviderBlockerFor(blocker, after string) string {
 	const tail = ", then press r."
-	if blocker != marshal.NoProviderBlocker {
+	if blocker != marshal.NoProviderBlocker && blocker != marshal.OpenCodeOnlyBlocker {
 		return blocker
 	}
 	return strings.TrimSuffix(blocker, tail) + ", then " + after

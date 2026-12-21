@@ -292,6 +292,15 @@ func (out *Thread) displayMessage(blocks []ThreadBlock, indices []int) {
 			}
 		}
 	}
+	// A block that ended inside a URI password was withheld on its own.
+	// Keep that decision unless the next block completes a host and port.
+	for i := 1; i < len(labels); i++ {
+		if labels[i] != labels[i-1] {
+			if span := threadPendingSpan(text, i); span != nil {
+				marks.hide(span[0], span[1], threadSecretMark)
+			}
+		}
+	}
 	pos = 0
 	for n := range parts {
 		start := pos
@@ -438,6 +447,26 @@ func threadPendingPassword(s string) bool {
 	return ok && !threadHostPort.MatchString(authority)
 }
 
+// Return the whole URI when text[:pos] ends inside a pending password and
+// the joined authority is neither a host and port nor complete userinfo.
+func threadPendingSpan(text string, pos int) []int {
+	head := strings.TrimRightFunc(text[:pos], unicode.IsSpace)
+	if !threadPendingPassword(head) {
+		return nil
+	}
+	end := len(head)
+	if end == pos {
+		end = len(text)
+		if i := strings.IndexAny(text[pos:], "/?#@ \t\n"); i >= 0 {
+			end = pos + i
+		}
+		if end < len(text) && text[end] == '@' || !threadPendingPassword(text[:end]) {
+			return nil
+		}
+	}
+	return []int{threadPartialURI.FindStringIndex(head)[0], end}
+}
+
 // Shared credential detection treats even a path @ as ending userinfo.
 // Escape it through that pass only. NUL cannot occur in normalized input.
 // Keep dotted email addresses half-masked even inside URLs.
@@ -484,6 +513,8 @@ var threadShellWord = regexp.MustCompile(`(?s)^(?:` + threadQuotedValue + `|[^\s
 var threadStructuredValue = regexp.MustCompile(`(?s)^(?:` + threadQuotedValue + `|[^\s,}\]"'{\[]+)`)
 var threadPropertyName = regexp.MustCompile(`(?i)^(?:` + threadSecretName + `|(?:set-)?cookie)$`)
 var threadPropertySeparator = regexp.MustCompile(`^\s*:\s*`)
+var threadFlagName = regexp.MustCompile(`(?i)^` + threadFlag + `$`)
+var threadArrayValue = regexp.MustCompile(`^\s*,\s*"((?:[^"\\]|\\.)*)`)
 var threadDouble = regexp.MustCompile(`(?s)` + threadDoubleValue)
 
 // An apostrophe within a word cannot open a quoted argument. Keep byte
@@ -559,6 +590,15 @@ func (m threadMarks) render(s string) string {
 }
 
 func threadScan(s string) threadMarks {
+	m := threadDetect(s, true, true)
+	m.continued(s, true)
+	return m
+}
+
+// Run every detector on one representation. Only the outermost pass
+// decodes JSON literals, so decoding never goes deeper than one layer.
+// Open reports that the end of s is also the end of the input.
+func threadDetect(s string, open, decode bool) threadMarks {
 	m := make(threadMarks, len(s))
 	// Run shared shape detection on intact candidates before a shorter
 	// streaming match can remove the evidence for the rest of a token.
@@ -573,24 +613,67 @@ func threadScan(s string) threadMarks {
 		}
 		m.hide(p[0], p[1], threadTokenMark)
 	}
-	for _, re := range []*regexp.Regexp{threadKey, threadNetrc, threadAuthorization, threadCookie, threadQuery, threadUserinfo} {
+	for _, re := range []*regexp.Regexp{threadKey, threadNetrc, threadAuthorization, threadCookie, threadUserinfo} {
 		for _, p := range re.FindAllStringIndex(s, -1) {
 			m.hide(p[0], p[1], threadSecretMark)
 		}
 	}
+	for _, p := range threadQueries(s) {
+		m.hide(p[0], p[1], threadSecretMark)
+	}
 	for _, p := range threadBearer.FindAllStringIndex(s, -1) {
-		if threadSensitiveBearer(s[p[0]:p[1]], p[1] == len(s)) {
+		if threadSensitiveBearer(s[p[0]:p[1]], open && p[1] == len(s)) {
 			m.hide(p[0], p[1], threadSecretMark)
 		}
 	}
-	m.arguments(s)
+	m.arguments(s, decode)
 	return m
+}
+
+// A shell continuation can split a sensitive flag or assignment name.
+// Scan the joined command as well, mapping marks back over the removed
+// bytes. Only an unescaped backslash before a line ending continues a
+// line. A decoded literal can still hold the CR of a CRLF.
+func (m threadMarks) continued(s string, open bool) {
+	if !strings.Contains(s, "\\\n") && !strings.Contains(s, "\\\r\n") {
+		return
+	}
+	joined := make([]byte, 0, len(s))
+	offsets := make([]int, 0, len(s)+1)
+	slashes := 0
+	for i := 0; i < len(s); i++ {
+		if slashes%2 == 1 && (s[i] == '\n' || s[i] == '\r' && i+1 < len(s) && s[i+1] == '\n') {
+			joined, offsets = joined[:len(joined)-1], offsets[:len(offsets)-1]
+			if s[i] == '\r' {
+				i++
+			}
+			slashes = 0
+			continue
+		}
+		slashes++
+		if s[i] != '\\' {
+			slashes = 0
+		}
+		offsets = append(offsets, i)
+		joined = append(joined, s[i])
+	}
+	if len(joined) == len(s) {
+		return
+	}
+	offsets = append(offsets, len(s))
+	for j, kind := range threadDetect(string(joined), open, false) {
+		for i := offsets[j]; kind != 0 && i < offsets[j+1]; i++ {
+			if m[i] == 0 {
+				m[i] = kind
+			}
+		}
+	}
 }
 
 // Locate string delimiters before reading shell words. Decode one JSON
 // layer even for a cut command string, keeping byte offsets for the original
 // spelling. The raw and decoded scans contribute to the same mask.
-func (m threadMarks) arguments(s string) {
+func (m threadMarks) arguments(s string, decode bool) {
 	if !strings.ContainsAny(s, "-=:\\") {
 		return
 	}
@@ -599,7 +682,7 @@ func (m threadMarks) arguments(s string) {
 	}
 	literals := threadLiterals(s)
 	m.words(s, literals)
-	if !strings.Contains(s, `\`) {
+	if !decode || !strings.Contains(s, `\`) {
 		return
 	}
 	for _, p := range threadDouble.FindAllStringIndex(s, -1) {
@@ -640,11 +723,18 @@ func (m threadMarks) arguments(s string) {
 				}
 			}
 		}
-		inner := make(threadMarks, len(value))
-		inner.words(value, threadLiterals(value))
-		for _, query := range threadQuery.FindAllStringIndex(value, -1) {
-			inner.hide(query[0], query[1], threadSecretMark)
+		// An escaped flag name in an argument array protects the next
+		// element, even while that element or the array is still open.
+		if i < len(lit) && threadFlagName.MatchString(value) {
+			if v := threadArrayValue.FindStringSubmatchIndex(s[p[1]:]); v != nil {
+				m.hide(p[1]+v[2], p[1]+v[3], threadFlagMark)
+			}
 		}
+		// The decoded text gets the complete policy, including headers
+		// whose separator or name was escaped, but is not decoded again.
+		open := i == len(lit) && p[1] == len(s)
+		inner := threadDetect(value, open, false)
+		inner.continued(value, open)
 		for i, kind := range inner {
 			if kind != 0 {
 				m.hide(offsets[i], offsets[i+1], kind)
@@ -744,6 +834,44 @@ const threadWrap = `(?:[ \t│┃║|]*\n[ \t│┃║|]*)*`
 var threadQuery = regexp.MustCompile(`(?i)(?:[?&]|\\u0026)` + threadWrap + `t(?:` +
 	threadWrap + `o` + threadWrap + `k` + threadWrap + `e` + threadWrap + `n)?` +
 	threadWrap + `=(?:` + threadWrap + `[a-z0-9._~%+/=-])+`)
+
+// The Board credential has the shared detector's fixed length. Once it is
+// complete, a terminal wrap starts ordinary text. Other keys keep wrapping,
+// and a longer value on the same line is still consumed whole.
+const threadBoardValue = 43
+
+func threadQueries(s string) [][]int {
+	spans := threadQuery.FindAllStringIndex(s, -1)
+	for _, p := range spans {
+		match := s[p[0]:p[1]]
+		eq := strings.IndexByte(match, '=')
+		key := match[1:eq]
+		if len(match) > 6 && strings.EqualFold(match[:6], `\u0026`) {
+			key = match[6:eq]
+		}
+		if !strings.EqualFold(strings.TrimFunc(key, func(r rune) bool { return !unicode.IsLetter(r) }), "t") {
+			continue
+		}
+		count, wrap := 0, -1
+		for i, r := range match[eq+1:] {
+			if r == '\n' && count >= threadBoardValue {
+				if wrap < 0 {
+					wrap = i
+				}
+				p[1] = p[0] + eq + 1 + wrap
+				break
+			}
+			if strings.ContainsRune(" \t│┃║|\n", r) {
+				if wrap < 0 {
+					wrap = i
+				}
+			} else {
+				count, wrap = count+1, -1
+			}
+		}
+	}
+	return spans
+}
 
 // Cookie and Set-Cookie values are session credentials from the first
 // character; the shared detector waits for eight.

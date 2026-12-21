@@ -36,7 +36,7 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 	if err != nil {
 		return MarshalCompletionReport{}, err
 	}
-	skipped := false
+	skipped := run.FinalCheckSkipped
 	report := MarshalCompletionReport{
 		ReviewLabel: "Review uses the run’s review policy",
 		ChecksLabel: "not tested",

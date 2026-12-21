@@ -142,7 +142,16 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 				// The governed edition refuses a provider with no proved
 				// read-only flags without OS isolation; the default edition
 				// starts it under its own permission modes.
-				if (provider == "opencode" || provider == "antigravity") && !editionExtreme {
+				if provider == "opencode" {
+					w.tmuxMu.Lock()
+					started := w.tmuxActiveWins["marshal-chat"] != nil
+					w.tmuxMu.Unlock()
+					if launchErr == nil || !strings.Contains(launchErr.Error(), "OpenCode cannot be the Marshal") || started {
+						t.Fatalf("unsafe launch: %v", launchErr)
+					}
+					return
+				}
+				if provider == "antigravity" && !editionExtreme {
 					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
 						if cause := marshalStartCause(launchErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
 							t.Fatalf("launch without OS confinement: %v (%v)", launchErr, cause)
@@ -166,7 +175,7 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 					t.Fatalf("%s saved chat record carries an opening turn: %q", provider, record.Args)
 				}
 				hidden := strings.Join(a.args, "\n")
-				if provider == "opencode" || provider == "antigravity" {
+				if provider == "antigravity" {
 					if a.briefingDir == nil {
 						t.Fatal("no hidden briefing directory")
 					}

@@ -284,13 +284,13 @@ func (w *Workspace) stopManualAttemptKey(event KeyEvent) bool {
 	if event.Type != KeyRune || event.Rune != 'X' {
 		return false
 	}
-	w.runCommand(w.workers.context(), "/stop")
+	w.confirmStopKey(w.workers.context(), event, "Shift+X")
 	return true
 }
 
 // manualStopKeyHint is how the Board names the key that stops the Manual
 // attempt running now. It is shown only while one runs.
-const manualStopKeyHint = "Ctrl+X twice: Stop"
+const manualStopKeyHint = "Ctrl+X or Shift+X twice: Stop"
 
 func namedManualAttempt(attempts []marshal.ManualAttempt, taskID, stage string) (marshal.ManualAttempt, bool) {
 	for _, a := range attempts {

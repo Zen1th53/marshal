@@ -126,6 +126,7 @@ func (s *MarshalService) sealFinalFix(ctx context.Context, id string, r marshal.
 	next.FinalFixTask = fix.PlanTaskID
 	next.State, next.Pause = marshal.Approved, nil
 	next.ChecksOnly, next.ManualVerificationCommit = nil, ""
+	next.FinalCheckSkipped = false
 	next.DesignReview = nil
 	// A required critique must cover the new draft. Use the previous
 	// reviewer in a fresh session only if the provider remains enabled.

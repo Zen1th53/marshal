@@ -276,15 +276,15 @@ type Workspace struct {
 	// say carries what the operator types to the Marshal from the Board's
 	// composer into the chat.
 	say sayState
-	// stopAsk is set while the Board asks whether Ctrl+X should stop all
-	// workers; a second Ctrl+X stops them, any other key keeps them.
+	// stopAskShift records whether Shift+X or Ctrl+X asked to stop work.
 	// stopAskArm is when the question was asked and stopAskSeq the footer
-	// that showed it: the second Ctrl+X counts only a moment after the
+	// that showed it: the second press counts only a moment after the
 	// first, while the question is still on screen (ctrlXConfirms). The
 	// input loop alone reads and writes the two.
-	stopAsk    atomic.Bool
-	stopAskArm keyArm
-	stopAskSeq uint64
+	stopAsk      atomic.Bool
+	stopAskShift bool
+	stopAskArm   keyArm
+	stopAskSeq   uint64
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes              boardNotes
@@ -624,7 +624,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/agy"] = providerSubcommands["agy"]
 	compCtx.Subcommands["/antigravity"] = compCtx.Subcommands["/agy"]
 	compCtx.Subcommands["/marshal"] = marshalSubcommands
-	compCtx.Subcommands["/marshal model"] = app.MarshalProviders()
+	compCtx.Subcommands["/marshal model"] = app.PlannerProviders()
 	compCtx.Subcommands["/marshal amend"] = []string{"approve", "deny"}
 	configureSettingsCompletion(&compCtx)
 	compCtx.Subcommands["/marshal draft"] = []string{"discard"}
@@ -1207,6 +1207,26 @@ func (w *Workspace) ctrlXConfirms(event KeyEvent) ctrlXStep {
 	return ctrlXStop
 }
 
+func (w *Workspace) confirmStopKey(ctx context.Context, event KeyEvent, key string) {
+	// A deliberate second press confirms Stop. A held key or a bounce
+	// cannot stop running work.
+	switch w.ctrlXConfirms(event) {
+	case ctrlXStop:
+		w.stopAsk.Store(false)
+		w.runCommand(ctx, "/stop")
+	case ctrlXTooSoon:
+		w.stopAsk.Store(false)
+		w.setOutput(strings.ReplaceAll("That Ctrl+X came too soon, so nothing was stopped. Press Ctrl+X, then Ctrl+X again a moment later.", "Ctrl+X", key), true)
+		w.renderFullView()
+	default:
+		w.stopAskShift = event.Type == KeyRune
+		w.stopAsk.Store(true)
+		w.setOutput(strings.ReplaceAll(stopAskNote, "Ctrl+X", key), false)
+		w.stopAskArm, w.stopAskSeq = w.armKey(event), w.outputSeq.Load()
+		w.renderFullView()
+	}
+}
+
 // handleTerminalKey routes one key the way the raw terminal loop does:
 // overlays first, then the Board, the inbox, navigation, the palette and
 // finally the composer, painting after each. It reports whether the key
@@ -1356,9 +1376,16 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 	}
 
-	// Any key but a second Ctrl+X answers the stop question with "keep".
+	// Only a second press of the same stop shortcut can confirm.
 	// Once the question has left the footer the key is itself again.
-	if event.Type != KeyCtrlX && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && w.outputSeq.Load() == w.stopAskSeq {
+	shiftX := event.Type == KeyRune && event.Rune == 'X'
+	sameStopKey := shiftX && w.stopAskShift || event.Type == KeyCtrlX && !w.stopAskShift
+	if !sameStopKey && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && w.outputSeq.Load() == w.stopAskSeq {
+		// A word starting with X can cancel the prompt on its next letter.
+		// Keep the rest of that word from invoking Board shortcuts.
+		if w.stopAskShift && event.Type == KeyRune {
+			w.holdAfterStray(event)
+		}
 		w.setOutput("Still here. Nothing was stopped.", false)
 		w.renderFullView()
 		return false
@@ -1432,22 +1459,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 	if event.Type == KeyCtrlX {
-		// A deliberate second press confirms Stop. A held key or a bounce
-		// cannot stop running work.
-		switch w.ctrlXConfirms(event) {
-		case ctrlXStop:
-			w.stopAsk.Store(false)
-			w.runCommand(ctx, "/stop")
-		case ctrlXTooSoon:
-			w.stopAsk.Store(false)
-			w.setOutput("That Ctrl+X came too soon, so nothing was stopped. Press Ctrl+X, then Ctrl+X again a moment later.", true)
-			w.renderFullView()
-		default:
-			w.stopAsk.Store(true)
-			w.setOutput(stopAskNote, false)
-			w.stopAskArm, w.stopAskSeq = w.armKey(event), w.outputSeq.Load()
-			w.renderFullView()
-		}
+		w.confirmStopKey(ctx, event, "Ctrl+X")
 		return false
 	}
 	if w.handleBoardMouse(ctx, event) {
@@ -2071,12 +2083,25 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 // recordCommandResultFrom records the result of a command given at from (a
 // commandSource).
 func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
+	w.recordCommandResultAt(from, cmd, resp, err, nil)
+}
+
+func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, expected *uint64) {
 	// Every line of the answer names where the command was really given.
 	// Remove credentials before any surface wraps or clips an answer.
 	resp = redaction.RedactBoardLinks(resp)
 	resp = textForSource(from, resp)
 	privateLink := isWebLinkReply(resp)
 	w.mu.Lock()
+	if expected != nil && w.outputSeq.Load() != *expected {
+		// The launch completed after a newer answer. Discard both halves.
+		s := w.webBoard()
+		s.mu.Lock()
+		delete(s.pendingLinks, resp)
+		s.mu.Unlock()
+		w.mu.Unlock()
+		return
+	}
 	w.outputSeq.Add(1)
 	w.state.LastOutput = resp
 	w.state.LastOutputIsError = err != nil
@@ -2101,6 +2126,7 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
 	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
+	w.bindAnswerLink(w.answer)
 	if receipt, ok := marshal.RefusalOf(err); ok {
 		cp := receipt.Clone()
 		w.lastRefusal = &cp
@@ -2459,6 +2485,7 @@ func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marsh
 	w.state.LastOutput = text
 	w.state.LastOutputIsError = isError
 	w.answer, w.answerIsError = text, isError
+	w.bindAnswerLink(w.answer)
 	w.lastRefusal = refusal
 	failure := ""
 	// The opener already recorded its failure. Keep the selectable answer out of Activity.
