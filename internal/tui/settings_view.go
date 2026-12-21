@@ -190,36 +190,57 @@ func (w *Workspace) noteProposedSetting(c store.SettingChange) {
 
 func (w *Workspace) firstSettingNotice(id string) bool {
 	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.firstSettingNoticeLocked(id)
+}
+
+func (w *Workspace) firstSettingNoticeLocked(id string) bool {
 	if w.settingNotices == nil {
 		w.settingNotices = map[string]bool{}
 	}
 	if w.settingNotices[id] {
-		w.mu.Unlock()
 		return false
 	}
 	w.settingNotices[id] = true
-	w.mu.Unlock()
 	return true
 }
 
 func (w *Workspace) publishSettingChange(c store.SettingChange) {
-	if !w.firstSettingNotice(c.ID) {
+	w.publishSettingChangeIf(c, nil)
+}
+
+// A Web commit can finish before another writer but publish after it.
+// Check the attachment and claim the mode revision in the same critical
+// section as the cache and chat readiness update. No I/O under mu.
+func (w *Workspace) publishSettingChangeIf(c store.SettingChange, currentLocked func() bool) {
+	w.mu.Lock()
+	if (currentLocked != nil && !currentLocked()) ||
+		(c.Key == "work-mode" && c.Revision <= w.boardSettings.modeRevision) ||
+		!w.firstSettingNoticeLocked(c.ID) {
+		w.mu.Unlock()
 		return
+	}
+	var ready chan struct{}
+	if c.Key == "work-mode" {
+		w.boardSettings.modeRevision = c.Revision
+		ready = w.setWorkModeLocked(c.New)
+	}
+	rt := w.runtime
+	w.mu.Unlock()
+	if ready != nil {
+		w.rebriefWorkMode(c.New, ready)
 	}
 	text := settingChangeNotice(c)
 	w.RecordActivity(hideSettingChangeID(text))
-	if w.runtime != nil {
-		if inbox, err := openMarshalInbox(w.runtime.ProjectRoot()); err == nil {
+	if rt != nil {
+		if inbox, err := openMarshalInbox(rt.ProjectRoot()); err == nil {
 			if err = inbox.write(text + "\n"); err != nil {
 				w.RecordActivity("Settings notice delivery failed: " + err.Error())
 			}
 		}
 	}
 	if c.Key == "work-mode" {
-		// The work mode is part of the Marshal's briefing: a held chat starts
-		// with it and a live chat restarts with it (workModeChanged), never
-		// told in a message that would read as the owner's own turn.
-		w.workModeChanged(c.New)
+		// The briefing carries the mode. Never send it as an owner turn.
 		return
 	}
 	// Owner commands already have a receipt and the planner can read the

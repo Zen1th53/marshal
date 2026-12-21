@@ -56,6 +56,7 @@ func init() {
 
 // WebReceipt keeps a compact digest tombstone after the receipt retention period.
 func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest string) (WebReceipt, error) {
+	s.retryConsoleReceipt(ctx, consoleReceiptKey{project, owner, id})
 	var raw, saved string
 	var created int64
 	err := s.db.QueryRowContext(ctx, `SELECT receipt,digest,created FROM web_settings_actions WHERE project_id=? AND owner=? AND request_id=?`, project, owner, id).Scan(&raw, &saved, &created)
@@ -76,7 +77,7 @@ func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest strin
 		r = WebReceipt{RequestID: id, Status: "refused", Code: "expired", Effects: []string{}}
 		raw, _ := json.Marshal(r)
 		// Keep the identity and digest for the project lifetime, without old payloads.
-		_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET intent='{}',receipt=?,status='expired' WHERE project_id=? AND owner=? AND request_id=? AND status NOT IN ('queued','applying')`, string(raw), project, owner, id)
+		_, err = s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET intent='{}',receipt=?,status='expired' WHERE project_id=? AND owner=? AND request_id=? AND status NOT IN ('queued','applying')`, string(raw), project, owner, id)
 		if err != nil {
 			return WebReceipt{}, err
 		}
@@ -84,12 +85,33 @@ func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest strin
 	return r, nil
 }
 
+// WebJournalContext limits a sequence of journal operations under the
+// Board action lock to the busy wait of a single SQLite writer.
+func WebJournalContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, sqliteBusyWait)
+}
+
 // AdmitWebSetting commits a bounded durable queue entry before any input-loop wakeup.
 func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		var cancel context.CancelFunc
+		ctx, cancel = WebJournalContext(ctx)
+		defer cancel()
+		// A new tab may submit without polling the previous receipt.
+		s.consoleReceipts.Range(func(k, _ any) bool {
+			key := k.(consoleReceiptKey)
+			if key.project == i.ProjectID && key.owner == i.Owner {
+				s.retryConsoleReceipt(ctx, key)
+			}
+			return ctx.Err() == nil
+		})
+	}
+	// Admission shares the connection used to repaint the Board.
+	conn, tx, err := s.withoutHoldingReaders().BeginTx(ctx)
 	if err != nil {
 		return WebReceipt{}, err
 	}
+	defer conn.Close()
 	defer tx.Rollback()
 	var count int
 	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM web_settings_actions WHERE status IN ('queued','applying')`).Scan(&count); err != nil {
@@ -156,11 +178,11 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 
 // FenceWebSettings refuses unstarted work from a previous Board process.
 func (s *Store) FenceWebSettings(ctx context.Context, project, session string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='refused', receipt=json_set(receipt,'$.status','refused','$.code','session_changed','$.result','The authenticated Board session changed before this operation started.') WHERE project_id=? AND session<>? AND status='queued'`, project, session)
+	_, err := s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status='refused', receipt=json_set(receipt,'$.status','refused','$.code','session_changed','$.result','The authenticated Board session changed before this operation started.') WHERE project_id=? AND session<>? AND status='queued'`, project, session)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='interrupted',receipt=json_set(receipt,'$.status','interrupted','$.code','outcome_unknown','$.result','Request outcome unknown; check the current project state before trying again.') WHERE project_id=? AND session<>? AND status='applying'`, project, session)
+	_, err = s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status='interrupted',receipt=json_set(receipt,'$.status','interrupted','$.code','outcome_unknown','$.result','Request outcome unknown; check the current project state before trying again.') WHERE project_id=? AND session<>? AND status='applying'`, project, session)
 	return err
 }
 
@@ -174,42 +196,55 @@ func (s *Store) RefuseWebSetting(ctx context.Context, i WebIntent, code string) 
 	case "writer_refused":
 		r.Result = "The Board could not apply this change; refresh and preview again."
 	}
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		return r, s.recordConsoleReceipt(ctx, i, "queued", r)
+	}
 	raw, _ := json.Marshal(r)
-	_, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='refused',receipt=? WHERE project_id=? AND owner=? AND request_id=? AND status='queued'`, string(raw), i.ProjectID, i.Owner, i.RequestID)
+	_, err := s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status='refused',receipt=? WHERE project_id=? AND owner=? AND request_id=? AND status='queued'`, string(raw), i.ProjectID, i.Owner, i.RequestID)
 	return r, err
 }
 
 // ApplyWebSetting commits the local effect, audit facts and terminal receipt together.
 func (s *Store) ApplyWebSetting(ctx context.Context, i WebIntent) (WebReceipt, error) {
-	return s.applyWebSetting(ctx, i, "Saved; applies at the next admission or run.")
+	r, _, err := s.ApplyWebSettingChanges(ctx, i, false)
+	return r, err
 }
 
 // ApplyWebSettingForManualBuild records next-build timing for a setting
 // the owner surface has checked against the current standalone Manual run.
 func (s *Store) ApplyWebSettingForManualBuild(ctx context.Context, i WebIntent) (WebReceipt, error) {
-	return s.applyWebSetting(ctx, i, "Saved. It applies to the next build of the current Manual run.")
+	r, _, err := s.ApplyWebSettingChanges(ctx, i, true)
+	return r, err
 }
 
-func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string) (WebReceipt, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return WebReceipt{}, err
+// ApplyWebSettingChanges returns the committed audit facts to the publisher.
+// A work-mode restart must not depend on a later bounded history read.
+func (s *Store) ApplyWebSettingChanges(ctx context.Context, i WebIntent, nextBuild bool) (WebReceipt, []SettingChange, error) {
+	result := "Saved; applies at the next admission or run."
+	if nextBuild {
+		result = "Saved. It applies to the next build of the current Manual run."
 	}
+	conn, tx, err := s.withoutHoldingReaders().BeginTx(ctx)
+	if err != nil {
+		return WebReceipt{}, nil, err
+	}
+	defer conn.Close()
 	defer tx.Rollback()
 	var state, session, digest string
 	err = tx.QueryRowContext(ctx, `SELECT status,session,digest FROM web_settings_actions WHERE project_id=? AND owner=? AND request_id=?`, i.ProjectID, i.Owner, i.RequestID).Scan(&state, &session, &digest)
 	if err != nil {
-		return WebReceipt{}, err
+		return WebReceipt{}, nil, err
 	}
 	if state != "queued" || session != i.Session || digest != i.Digest {
-		return WebReceipt{}, model.ErrConflict
+		return WebReceipt{}, nil, model.ErrConflict
 	}
 	var next int64
+	var changes []SettingChange
 	switch i.Op {
 	case "settings/set":
 		if settingscatalog.Canonical(i.Key) == "work-mode" {
 			if err := checkWorkModeUnlocked(ctx, tx, i.ProjectID); err != nil {
-				return WebReceipt{}, err
+				return WebReceipt{}, nil, err
 			}
 		}
 		old := marshal.DefaultSettings()
@@ -222,37 +257,49 @@ func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string)
 			err = nil
 		}
 		if err != nil {
-			return WebReceipt{}, err
+			return WebReceipt{}, nil, err
 		}
 		if rev != i.Revision {
-			return WebReceipt{}, model.ErrConflict
+			return WebReceipt{}, nil, model.ErrConflict
 		}
 		value, e := settingscatalog.Apply(old, i.Key, i.Value)
 		if e != nil {
-			return WebReceipt{}, e
+			return WebReceipt{}, nil, e
 		}
 		if settingscatalog.WorkerGrantKey(i.Key) {
 			result = settingscatalog.WorkerGrantReply(value, i.Key)
 		}
-		next, _, err = s.commitMarshalSettingsTx(ctx, tx, i.ProjectID, value, i.Revision, "owner")
+		next, changes, err = s.commitMarshalSettingsTx(ctx, tx, i.ProjectID, value, i.Revision, "owner")
 	default:
-		return WebReceipt{}, model.ErrInvalid
+		return WebReceipt{}, nil, model.ErrInvalid
 	}
 	if err != nil {
-		return WebReceipt{}, err
+		return WebReceipt{}, nil, err
 	}
 	r := WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: next, Effects: []string{i.Key}, Result: result}
 	raw, _ := json.Marshal(r)
 	_, err = tx.ExecContext(ctx, `UPDATE web_settings_actions SET status='applied',receipt=? WHERE project_id=? AND owner=? AND request_id=?`, string(raw), i.ProjectID, i.Owner, i.RequestID)
 	if err != nil {
-		return r, err
+		return r, nil, err
 	}
-	return r, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return r, nil, err
+	}
+	return r, changes, nil
 }
 
 // StartWebRequest records the exact external journal binding before network work.
 func (s *Store) StartWebRequest(ctx context.Context, i WebIntent, binding string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='applying', intent=json_set(intent,'$.requestBinding',?), receipt=json_set(receipt,'$.status','applying','$.code','request_started') WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status='queued'`, binding, i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest)
+	query := `UPDATE web_settings_actions SET status='applying', intent=json_set(intent,'$.requestBinding',?), receipt=json_set(receipt,'$.status','applying','$.code','request_started') WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status='queued'`
+	args := []any{binding, i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest}
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		// The dispatch snapshot may already be stale. Claim and compare in
+		// one statement, treating an absent settings row as revision zero.
+		query += ` AND json_extract(intent,'$.revision')=?
+			AND COALESCE((SELECT revision FROM marshal_settings WHERE project_id=?),0)=?`
+		args = append(args, i.Revision, i.ProjectID, i.Revision)
+	}
+	result, err := s.withoutHoldingReaders().ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -289,10 +336,95 @@ func (s *Store) UnfinishedWebRequests(ctx context.Context, project string) ([]We
 
 // FinishWebRequest records the outcome of a journaled action.
 func (s *Store) FinishWebRequest(ctx context.Context, i WebIntent, r WebReceipt) error {
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		return s.recordConsoleReceipt(ctx, i, "applying", r)
+	}
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=? WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status IN ('applying','interrupted')`, r.Status, string(raw), i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest)
+	_, err = s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=? WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status IN ('applying','interrupted')`, r.Status, string(raw), i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest)
+	return err
+}
+
+// Keep only the terminal outcome. Never retain an executable intent or
+// infer success from a later file revision. A session fence wins over retries.
+type consoleReceiptKey struct{ project, owner, id string }
+type pendingConsoleReceipt struct{ session, digest, from, status, raw string }
+
+func (s *Store) recordConsoleReceipt(ctx context.Context, i WebIntent, from string, r WebReceipt) error {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	key := consoleReceiptKey{i.ProjectID, i.Owner, i.RequestID}
+	outcome := &pendingConsoleReceipt{i.Session, i.Digest, from, r.Status, string(raw)}
+	err = s.persistConsoleReceipt(ctx, key, outcome)
+	if err != nil {
+		// A fallback refusal must never replace a known post-claim result
+		// or the original reason for refusing a queued request.
+		if from == "queued" {
+			s.consoleReceipts.LoadOrStore(key, outcome)
+		} else {
+			s.consoleReceipts.Store(key, outcome)
+		}
+	}
+	return err
+}
+
+func (s *Store) persistConsoleReceipt(ctx context.Context, key consoleReceiptKey, r *pendingConsoleReceipt) error {
+	_, err := s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=?
+		WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status=?`,
+		r.status, r.raw, key.project, key.owner, key.id, r.session, r.digest, r.from)
+	return err
+}
+
+func (s *Store) retryConsoleReceipt(ctx context.Context, key consoleReceiptKey) {
+	if value, ok := s.consoleReceipts.Load(key); ok {
+		if s.persistConsoleReceipt(ctx, key, value.(*pendingConsoleReceipt)) == nil {
+			s.consoleReceipts.CompareAndDelete(key, value)
+		}
+	}
+}
+
+// PendingConsoleRequest identifies receipts requiring replacement recovery
+// without attempting a write on behalf of an unrelated receipt lookup.
+func (s *Store) PendingConsoleRequest(ctx context.Context, project, owner, id, session string) (bool, error) {
+	var pending bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM web_settings_actions
+		WHERE project_id=? AND owner=? AND request_id=? AND session=? AND status IN ('queued','applying')
+		AND json_extract(intent,'$.op')='settings/set' AND json_extract(intent,'$.key')=?)`,
+		project, owner, id, session, settingscatalog.ConsolePreferenceKey).Scan(&pending)
+	return pending, err
+}
+
+// RecoverConsoleJournal runs under the Board target lock before admitting Console
+// work on a replacement store. Console commits hold that lock throughout
+// the file write. Only the failed receipt updates can carry over. A later
+// preference revision cannot prove the result of a lost claim.
+func (s *Store) RecoverConsoleJournal(ctx context.Context, project, session string, previous *Store) error {
+	if previous == nil || previous == s {
+		return nil
+	}
+	var err error
+	previous.consoleReceipts.Range(func(k, v any) bool {
+		key, outcome := k.(consoleReceiptKey), v.(*pendingConsoleReceipt)
+		if key.project == project && outcome.session == session {
+			err = s.persistConsoleReceipt(ctx, key, outcome)
+		}
+		return err == nil
+	})
+	if err != nil {
+		return err
+	}
+	_, err = s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET
+		status=CASE status WHEN 'queued' THEN 'refused' ELSE 'interrupted' END,
+		receipt=CASE status WHEN 'queued' THEN json_set(receipt,'$.status','refused','$.code','authority_changed',
+			'$.result','The project changed before this operation started.')
+		ELSE json_set(receipt,'$.status','interrupted','$.code','outcome_unknown',
+			'$.result','Request outcome unknown; check Console preferences before trying again.') END
+		WHERE project_id=? AND session=? AND status IN ('queued','applying')
+		AND json_extract(intent,'$.op')='settings/set' AND json_extract(intent,'$.key')=?`,
+		project, session, settingscatalog.ConsolePreferenceKey)
 	return err
 }

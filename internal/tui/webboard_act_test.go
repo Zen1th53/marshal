@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -511,11 +512,8 @@ func (c *workModeChatFixture) Start(_ context.Context, s chattransport.Session) 
 	return nil
 }
 
-// Choosing Manual on the Web Board restarts an open chat. The default
-// edition drops the Auto conversation ID and leaves the chat ready for input.
-func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
-	w, runtime := receiptTestWorkspace(t, "SESSION-mode-chat")
-	root := runtime.ProjectRoot()
+func installWorkModeChats(t *testing.T, w *Workspace, root string) func() []*workModeChatFixture {
+	t.Helper()
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.171.0")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
@@ -551,13 +549,26 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 		w.stopNativeChat()
 		nativeChatProbe, nativeChatTransport = probe, transport
 	})
+	return func() []*workModeChatFixture {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(chats)
+	}
+}
+
+// Choosing Manual on the Web Board restarts an open chat. The default
+// edition drops the Auto conversation ID and leaves the chat ready for input.
+func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
+	w, runtime := receiptTestWorkspace(t, "SESSION-mode-chat")
+	root := runtime.ProjectRoot()
+	opened := installWorkModeChats(t, w, root)
 	if !w.workModeChoicePending(t.Context()) {
 		t.Fatal("fixture project has its work mode already")
 	}
 	if !w.handleHomeKey(KeyEvent{Type: KeyEnter}) || !w.nativeChatActive() {
 		t.Fatalf("Enter did not open the chat: %s", w.GetUIState().LastOutput)
 	}
-	chats[0].events <- chattransport.Event{Kind: chattransport.EventSession, SessionID: "from-auto"}
+	opened()[0].events <- chattransport.Event{Kind: chattransport.EventSession, SessionID: "from-auto"}
 	for deadline := time.Now().Add(5 * time.Second); loadChatBinding(root).SessionID != "from-auto"; {
 		if time.Now().After(deadline) {
 			t.Fatal("Auto conversation was not recorded")
@@ -582,9 +593,7 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		mu.Lock()
-		n := len(chats)
-		mu.Unlock()
+		n := len(opened())
 		if n >= 2 && w.nativeChatActive() {
 			break
 		}
@@ -593,8 +602,7 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	mu.Lock()
-	defer mu.Unlock()
+	chats := opened()
 	started := <-chats[1].started
 	wantSession := "from-auto"
 	if editionExtreme {
@@ -678,5 +686,78 @@ func TestWebContinueDefaultWorkspace(t *testing.T) {
 	}
 	if count != 1 {
 		t.Fatalf("got %d Continue events", count)
+	}
+}
+
+func TestWebWorkModeAutoPlanningWaitsForPublication(t *testing.T) {
+	w, rt := receiptTestWorkspace(t, "SESSION-auto-publication")
+	opened := installWorkModeChats(t, w, rt.ProjectRoot())
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	rec, err := w.store.GetMarshalSettings(ctx, rt.ProjectID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Value.WorkMode = marshal.WorkModeManual
+	revision, err := w.store.SetMarshalSettings(ctx, rt.ProjectID(), rec.Value, rec.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.refreshBoardSettings(ctx)
+	if err := w.ensureMarshalChat(ctx); err != nil || !w.nativeChatActive() {
+		t.Fatal("Manual chat did not open", err)
+	}
+	manual := opened()[0]
+	state := w.webSettingsStateContext(ctx)
+	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(state.Fence), ProjectID: state.ProjectID,
+		Owner: "owner", Session: "session", RequestID: "00112233445566778899aabbccddeef1", Digest: "work-mode-auto",
+		Op: "settings/set", Key: "work-mode", Value: "auto", Revision: revision}
+	if _, err := w.store.AdmitWebSetting(ctx, i); err != nil {
+		t.Fatal(err)
+	}
+	const request = "Plan the documentation update"
+	done := make(chan error, 1)
+	action := webboard.Action{Kind: "cmd", Command: &i, Commit: func(effect func() webboard.Result) webboard.Result {
+		result := effect()
+		if savedManual, err := w.manualMode(ctx); err != nil || savedManual || result.Status != "done" {
+			t.Fatal("Auto was not committed", result, err)
+		}
+		// Hold the commit return until a planning request has reached the
+		// publication barrier. A cancelled waiter must not send a turn.
+		short, stop := context.WithTimeout(ctx, 250*time.Millisecond)
+		defer stop()
+		if _, err := w.startAutoGoalPlanning(short, "Cancelled plan"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("planner passed the unpublished change: %v", err)
+		}
+		go func() {
+			_, err := w.startAutoGoalPlanning(ctx, request)
+			done <- err
+		}()
+		return result
+	}}
+	if result := w.webSetting(action); result.Status != "done" {
+		t.Fatal(result)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("planning never resumed")
+	}
+	chats := opened()
+	if len(chats) != 2 {
+		t.Fatalf("expected one Manual and one Auto launch, got %d", len(chats))
+	}
+	select {
+	case got := <-manual.sent:
+		t.Fatalf("Manual chat received %q", got)
+	case got := <-chats[1].sent:
+		if got != request {
+			t.Fatalf("Auto chat received %q", got)
+		}
+	case <-ctx.Done():
+		t.Fatal("Auto chat did not receive the request")
 	}
 }

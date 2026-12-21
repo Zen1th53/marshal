@@ -100,10 +100,9 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) (result 
 			go func() { done <- webActed{res: w.webTeamCommand(a)} }()
 			return
 		}
-		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" && webChoiceKey(a.Command.Key) {
-			// A model-and-effort choice is checked against what the
-			// provider's CLI offers, which asks that CLI: off the input
-			// loop, like the team actions.
+		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" {
+			// Even an ordinary edit can wait for another writer to release
+			// the admission lock during the commit-time authority check.
 			go func() { done <- webActed{res: w.webSetting(a)} }()
 			return
 		}

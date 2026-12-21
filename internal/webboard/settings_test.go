@@ -24,7 +24,12 @@ type settingsHarness struct {
 
 func freshSettingsStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "settings.db"))
+	return settingsStoreAt(t, filepath.Join(t.TempDir(), "settings.db"))
+}
+
+func settingsStoreAt(t *testing.T, path string) *store.Store {
+	t.Helper()
+	st, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +74,10 @@ func (h settingsHarness) command(id string) actRequest {
 }
 func (h settingsHarness) send(req actRequest, origin string) *httptest.ResponseRecorder {
 	raw, _ := json.Marshal(req)
+	return h.sendRaw(raw, origin)
+}
+
+func (h settingsHarness) sendRaw(raw []byte, origin string) *httptest.ResponseRecorder {
 	q := httptest.NewRequest(http.MethodPost, "http://"+h.s.addr+"/api/act", bytes.NewReader(raw))
 	q.Header.Set("Origin", origin)
 	q.Header.Set("Content-Type", "application/json")

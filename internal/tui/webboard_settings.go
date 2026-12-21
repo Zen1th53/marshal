@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
-// webSettingsStateContext advertises only project settings with a ready local writer.
+// webSettingsStateContext advertises settings with a ready local writer.
 func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.SettingsState {
 	w.mu.RLock()
 	project, st := w.settingsProjectLocked(), w.store
@@ -27,6 +28,9 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 		return state
 	}
 	state.Capabilities = []webboard.SettingCapability{}
+	if path, err := settingscatalog.PreferencesPath(); err == nil {
+		state.EnableConsole(path, rec.Revision)
+	}
 	active, activityErr := st.HasActiveGoalOrRun(ctx, project)
 	ownProvider := marshalOwnProvider(w.currentMarshalProvider())
 	ownEditable := w.webMarshalOwnEditable(ctx, ownProvider)
@@ -70,58 +74,85 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 	return state
 }
 
-// webSetting executes on the input loop, with a final authority check around the
-// short local transaction. Neither the browser nor the queue supplies an actor.
+// webSetting checks authority at commit time. Neither the browser nor the queue supplies an actor.
 func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 	if a.Command == nil || a.Commit == nil {
 		return refused("Settings authority is unavailable.")
 	}
 	i := *a.Command
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		res := a.Commit(func() webboard.Result {
+			w.mu.RLock()
+			// Commit holds the same target lock as runtime replacement.
+			// Release the workspace lock before any journal or file I/O.
+			st := w.store
+			current := st != nil && w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+			w.mu.RUnlock()
+			path, err := settingscatalog.PreferencesPath()
+			if err != nil || !current {
+				return refused("Console settings are unavailable or the project changed.")
+			}
+			return webboard.ApplyConsoleEdit(st, path, i)
+		})
+		if res.Status == "done" {
+			w.requestRepaint()
+		}
+		return res
+	}
 	if i.Op == "settings/set" && (marshalOwnKey(i.Key) || i.Key == settingscatalog.MarshalChoiceKey) {
 		return w.webMarshalOwnSetting(a, i)
 	}
 	if i.Op == "settings/set" && settingscatalog.WorkerChoiceProvider(i.Key) != "" {
 		return w.webWorkerChoice(a, i)
 	}
-	var appliedRevision int64
+	var changes []store.SettingChange
+	var endModeWrite func()
+	defer func() {
+		if endModeWrite != nil {
+			endModeWrite()
+		}
+	}()
+	var st *store.Store
+	currentLocked := func() bool {
+		return st != nil && w.store == st && w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+	}
 	res := a.Commit(func() webboard.Result {
 		ctx := context.Background()
 		nextBuild := w.settingAppliesToCurrentManualBuild(ctx, i.Key)
-		w.mu.Lock()
-		if w.store == nil || w.settingsProjectLocked() != i.ProjectID || webboard.SettingsEpoch(w.webSettingsFenceLocked()) != i.ProjectEpoch {
-			w.mu.Unlock()
+		// Commit fences replacement. Do not hold the input loop's
+		// workspace lock while waiting for the database writer.
+		w.mu.RLock()
+		st = w.store
+		current := currentLocked()
+		w.mu.RUnlock()
+		if !current {
 			return refused("The project changed before the setting was applied.")
 		}
-		st := w.store
-		apply := st.ApplyWebSetting
-		if nextBuild {
-			apply = st.ApplyWebSettingForManualBuild
+		if i.Op == "settings/set" && settingscatalog.Canonical(i.Key) == "work-mode" {
+			endModeWrite = w.chatBinding.beginModeWrite()
 		}
-		receipt, err := apply(ctx, i)
+		receipt, committed, err := st.ApplyWebSettingChanges(ctx, i, nextBuild)
 		if err != nil {
-			w.mu.Unlock()
 			_, _ = st.RefuseWebSetting(context.Background(), i, "stale_or_locked")
 			return refused("The setting changed or is locked; refresh the page.")
 		}
-		appliedRevision = receipt.Revision
-		w.mu.Unlock()
+		changes = committed
 		w.requestRepaint()
 		return webboard.Result{Status: "done", Text: receipt.Result}
 	})
-	if res.Status == "done" {
-		w.mu.RLock()
-		st := w.store
-		project := w.settingsProjectLocked()
-		w.mu.RUnlock()
-		if st != nil && project == i.ProjectID {
-			if changes, err := st.MarshalSettingsChanges(context.Background(), project); err == nil {
-				for _, c := range changes {
-					// Replaying old mode changes would restart chat in a stale mode.
-					if c.Revision == appliedRevision {
-						w.publishSettingChange(c)
-					}
+	if res.Status == "done" && st != nil {
+		for _, c := range changes {
+			if c.Key == "work-mode" {
+				// Another writer can commit between effect and publication.
+				// Only a newer mode change supersedes this briefing.
+				history, _ := st.MarshalSettingsChanges(context.Background(), i.ProjectID)
+				if slices.ContainsFunc(history, func(newer store.SettingChange) bool {
+					return newer.Key == c.Key && newer.Revision > c.Revision
+				}) {
+					continue
 				}
 			}
+			w.publishSettingChangeIf(c, currentLocked)
 		}
 	}
 	return res
@@ -203,12 +234,6 @@ func (w *Workspace) webMarshalOwnSetting(a webboard.Action, i store.WebIntent) w
 		return execute()
 	}
 	return result
-}
-
-// webChoiceKey reports whether key is a Web model-and-effort choice: the
-// Marshal's own (marshal-choice) or a provider's workers (<provider>-worker-choice).
-func webChoiceKey(key string) bool {
-	return key == settingscatalog.MarshalChoiceKey || settingscatalog.WorkerChoiceProvider(key) != ""
 }
 
 // webWorkerChoice applies a provider's worker model and effort from the Web

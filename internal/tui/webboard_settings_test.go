@@ -196,6 +196,11 @@ func TestWorkModeSettingsOnBothBoards(t *testing.T) {
 	if receipt, err := st.WebReceipt(ctx, project, intent.Owner, intent.RequestID, intent.Digest); err != nil || receipt.Code != "stale_or_locked" {
 		t.Fatalf("stale browser receipt = %+v, %v", receipt, err)
 	}
+	wait, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	if err := w.waitForAutoMode(wait); err != nil {
+		t.Fatalf("refused change blocked the current Auto briefing: %v", err)
+	}
 	if _, err := st.CancelGoalContract(ctx, g.SessionID, g.ID, 1, "Goal ended"); err != nil {
 		t.Fatal(err)
 	}

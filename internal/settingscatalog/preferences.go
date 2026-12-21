@@ -76,6 +76,9 @@ func preferenceDefault(key string) (string, bool) {
 		return "85", true
 	case "thermal-window":
 		return "30", true
+	case ConsolePreferenceKey:
+		data, _ := json.Marshal(DefaultConsolePreference())
+		return string(data), true
 	case CrashReportsKey:
 		return CrashReportsAsk, true
 	}
@@ -105,6 +108,9 @@ func ApplyPreference(path, key, value, actor string, expected int64) (Preference
 }
 
 func applyPreferenceRecord(path, key, value, actor string, expected int64, p Preferences) (Preferences, error) {
+	if key == ConsolePreferenceKey && actor != "owner" {
+		return p, errors.New("only the owner can save console preferences")
+	}
 	preferencesMu.Lock()
 	defer preferencesMu.Unlock()
 
@@ -137,7 +143,20 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 	if actor == "" {
 		return p, fmt.Errorf("missing actor")
 	}
-	if key == "memory-channel" {
+	if key == ConsolePreferenceKey {
+		if _, err := ConsolePreferenceFor(current); err != nil {
+			return p, err
+		}
+		c, err := decodeConsolePreference(value)
+		if err != nil {
+			return p, err
+		}
+		data, err := json.Marshal(c)
+		if err != nil {
+			return p, err
+		}
+		value = string(data)
+	} else if key == "memory-channel" {
 		if !strings.Contains("|auto|off|system-prompt|project-doc|prompt|developer-instructions|marshal-dir|", "|"+value+"|") {
 			return p, fmt.Errorf("invalid memory channel")
 		}
