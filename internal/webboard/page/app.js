@@ -795,12 +795,14 @@
     var empty = f && offline.hidden && f.screen === "ready" && !f.top.run && !f.top.inbox &&
       !f.decision && !f.paused && !f.lastRun && !f.nowLine.chatPrompt && !f.nowLine.chatStartup &&
       !f.nowLine.chatQueued && !(f.marshalSays && f.marshalSays.text);
-    if (!changed("console", [lead, project, empty, offline.hidden, offline.textContent])) return;
+    var display = f && f.settingsActions && f.settingsActions.console;
+    var dots = empty && !(display && display.preference && display.preference.hideDots === true);
+    if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
     setText("console-project", project);
     setText("console-offline", offline.textContent);
     show("console-offline", !offline.hidden);
-    show("console-dots", empty);
+    show("console-dots", dots);
   }
 
   function renderTop(f) {

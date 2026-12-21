@@ -82,6 +82,12 @@ test('Direct entry follows the Board theme and shows only frame data', () => {
   assert.equal(p.get('console-project').textContent, '<text>');
   assert.equal(p.get('console-lead').textContent, 'Ready');
   assert.equal(p.get('console-dots').hidden, false);
+  f.settingsActions = { console: { preference: { hideDots: true } } };
+  p.render(f);
+  assert.equal(p.get('console-dots').hidden, true);
+  delete f.settingsActions.console.preference.hideDots;
+  p.render(f);
+  assert.equal(p.get('console-dots').hidden, false);
   p.render({ ...f, marshalSays: { text: 'reply' } });
   assert.equal(p.get('console-dots').hidden, true);
   p.render({ ...f, screen: 'running', top: { state: 'Running' } });
