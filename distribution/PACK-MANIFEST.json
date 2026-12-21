@@ -130,6 +130,11 @@
       "bytes": 2458
     },
     {
+      "path": ".github/workflows/int3-governed.yml",
+      "sha256": "eeda2606217685d1fa4d901471780b195e904a996c4bc194c4def2ead7ba9f1b",
+      "bytes": 4428
+    },
+    {
       "path": ".github/workflows/race.yml",
       "sha256": "2d2a28c4272bda24bfb270947b9a67fc43c8a1e6e3dc5b5f45bd4d22c90f5c54",
       "bytes": 3426
@@ -511,8 +516,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "bde6c73d78094e20a87228d9829f2805ad461065e744a1a9fe69ae526b41c9d8",
-      "bytes": 220428
+      "sha256": "a474e1542d12ebe8de48be7a63788ccc7c647c148224f99235f960d2cac3e82c",
+      "bytes": 220636
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -3491,8 +3496,8 @@
     },
     {
       "path": "internal/app/marshal_failed_checks_test.go",
-      "sha256": "a6415dd32a47d4718c1aeab4ffea5847545c28d1d0b1e59961cd49d076cff3cb",
-      "bytes": 12528
+      "sha256": "66ba50379440ffde440ecf40bd26a761444fd3e5661ff6081bd18f121eec7a89",
+      "bytes": 13986
     },
     {
       "path": "internal/app/marshal_failover_lane_rebind_extreme_test.go",
@@ -3961,8 +3966,8 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "18da84c779f1cb3e0df63aacf9faf159ef822dec445abdc850b9f4c326b5f2c9",
-      "bytes": 84321
+      "sha256": "12a8dc0694fce320a7e13deb4f69ffbd8c2f1c484c7e8c41993755b37f30ae10",
+      "bytes": 84515
     },
     {
       "path": "internal/app/marshal_manual_task_wall_test.go",
