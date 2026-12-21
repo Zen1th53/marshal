@@ -104,7 +104,7 @@ function page(hash = '#home', arg = {}) {
       const read = evGet;
       evGet = path => path.startsWith('/api/memory') ? globalThis.readMemory(path) : read(path);
     }
-    globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
+    globalThis.board = { showReceipt(body, r) { refresh = () => {}; showSettingReceipt(body, r); }, renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
       renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, marshalModelWords, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback, settingLockText, settingRowsWithApplied, limitStanding, tightestLimit, memBare, ownerWaitingWords, plainText, renderHeaderLimits, tickLimits,
       setFrame(value) { frame = value; },
       routeSettings(value, send) { frame = value; render = renderSettings; postBoardStatus = send; applyRoute(true); },
@@ -272,6 +272,19 @@ test('Planner failure replaces the drafting message on Home and Work', () => {
   }
 });
 
+test('A matching receipt removes stale recovery controls while the action runs', () => {
+  const body = { requestId: 'merge-1', op: 'manual/merge', target: { kind: 'task' } };
+  const session = new Map([['marshal-board-setting-request', JSON.stringify(body)]]);
+  const p = page('#home', { session });
+  const panel = p.get('command-recovery');
+  panel.appendChild(p.document.createElement('button'));
+  p.showReceipt({ ...body, requestId: 'other' }, { status: 'applying' });
+  assert.equal(panel.children.length, 1);
+  p.showReceipt(body, { status: 'applying' });
+  assert.equal(panel.children.length, 0);
+  assert.ok(session.has('marshal-board-setting-request'));
+});
+
 test('Work says merged work waits on the integration branch until the run is delivered', () => {
   const p = page();
   const frame = firstRunFrame();
@@ -295,6 +308,18 @@ test('Work says merged work waits on the integration branch until the run is del
   frame.top.workMode = 'auto';
   p.renderWork(frame);
   assert.match(p.get('work-merged-note').textContent, /Delivery to main waits for the run's final check\./);
+  frame.paused = { kind: 'final_check', tasks: [] };
+  p.renderWork(frame);
+  assert.match(p.get('work-merged-note').textContent, /Review delivery decision/);
+  assert.doesNotMatch(p.get('work-merged-note').textContent, /waits for/);
+  delete frame.paused;
+  frame.top.finalization = 'delivery_ready';
+  p.renderWork(frame);
+  assert.equal(p.get('work-merged-note').children.at(-1).href, '#home');
+  frame.top.finalization = 'delivering';
+  p.renderWork(frame);
+  assert.doesNotMatch(p.get('work-merged-note').textContent, /Review delivery decision/);
+  delete frame.top.finalization;
   frame.tasks = [{ id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
   p.renderWork(frame);
   assert.equal(p.get('work-merged-note').hidden, true);
@@ -404,6 +429,25 @@ test('Inbox follows displayed content, even without a count', () => {
   }
 });
 
+test('Home and Work count the same task rows even when lanes lag behind', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'run';
+  f.top = { run: 'Example', workers: 3, reviewing: 0 };
+  f.tasks = [{ id: 'T1', state: 'building', note: 'rework 1' }, { id: 'T2', state: 'review' }];
+  p.renderHome(f);
+  p.renderFilters(f);
+  assert.match(p.get('nums').textContent, /1 building · 1 reviewing/);
+  assert.equal(p.get('fact-work-sub').textContent, '1 building · 1 reviewing');
+  assert.equal(p.get('filters').children[1].textContent, 'Building1');
+  assert.equal(p.get('filters').children[2].textContent, 'In review1');
+  f.nowLine.work = '3 building · 0 reviewing · 2 queued';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work').textContent, '1 building');
+  assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 2 queued');
+  assert.match(p.get('now').textContent, /1 building · 1 reviewing · 2 queued/);
+});
+
 test('Work filters count all task states and select the corresponding rows', () => {
   const p = page('#work');
   const tasks = [
@@ -416,10 +460,12 @@ test('Work filters count all task states and select the corresponding rows', () 
   const pills = p.get('filters').children;
   const pill = label => pills.find(b => b.text === label);
   const count = pill => Number(pill.firstChild.textContent);
-  assert.equal(count(pill('All')), pills.slice(1).reduce((sum, b) => sum + count(b), 0));
+  // Sent back describes history and can overlap the current state.
+  assert.equal(count(pill('All')), pills.slice(1).filter(b => b !== pill('Sent back')).reduce((sum, b) => sum + count(b), 0));
+  assert.equal(count(pill('Building')), 2);
   assert.equal(count(pill('In review')), 2);
   assert.equal(count(pill('Cancelled')), 1);
-  for (const [label, expected] of [['In review', ['T4', 'T5']], ['Cancelled', ['T6']], ['Sent back', ['T1']], ['Other', ['T7']]]) {
+  for (const [label, expected] of [['Building', ['T0', 'T1']], ['In review', ['T4', 'T5']], ['Cancelled', ['T6']], ['Sent back', ['T1']], ['Other', ['T7']]]) {
     pill(label).dispatch('click');
     p.renderTasks(frame);
     const ids = p.get('task-rows').children.map(row => row.firstChild.children[1].textContent);

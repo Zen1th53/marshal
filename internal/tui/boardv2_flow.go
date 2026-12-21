@@ -956,11 +956,15 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	}
 	pause := in.pauseLine()
 	if in.run.FinalCheckRefused() {
-		pause = cleanBoard(app.RedactApprovalText(strings.Join(in.run.Pause.RefusedPoints, " ")))
+		// Keep the action visible even for a long refusal. The paused card
+		// carries the full reason and the individual findings.
+		pause = "Final check refused"
 		if in.run.CanFixFinalCheck() {
 			pause += " · " + marshal.FinalFixOrder
-		} else {
+		} else if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
 			pause += " · Deliver anyway / Stop"
+		} else {
+			pause += " · rerun the check or stop"
 		}
 	}
 	if b != nil && b.Paused != nil {

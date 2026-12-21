@@ -592,6 +592,32 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 	}
 }
 
+// A result can wait behind the owner's draft while the run moves on.
+// Recheck it before posting so a resolved failure or merge instruction
+// cannot reappear after the strip has already cleared it.
+func (line chatResultLine) obsolete(run marshal.Run) bool {
+	i := manualTaskIndex(run, line.task)
+	if i < 0 {
+		return true
+	}
+	t := run.Tasks[i]
+	if line.built {
+		return t.ResultCommit != line.commit || !chatBuilt(t)
+	}
+	if line.refused {
+		return t.State != marshal.HandedIn && t.State != marshal.Accepted
+	}
+	if line.failed || line.state == "" {
+		// Failed builds and outbox merge returns call for recovery only
+		// until another result arrives.
+		switch t.State {
+		case marshal.HandedIn, marshal.Accepted, marshal.Merged, marshal.Cancelled:
+			return true
+		}
+	}
+	return false
+}
+
 // postChatResults posts the waiting lines, oldest first, each when the chat can
 // take it, and ends when none waits. A line whose run is no longer the current
 // run, or that waited longer than chatResultWait, is dropped.
@@ -607,7 +633,7 @@ func (w *Workspace) postChatResults(ctx context.Context) {
 		line := s.waiting[0]
 		s.mu.Unlock()
 		done := false
-		if p := w.marshalPanel(); p == nil || p.RunID != line.run || time.Since(line.at) > chatResultWait {
+		if p := w.marshalPanel(); p == nil || p.RunID != line.run || time.Since(line.at) > chatResultWait || line.obsolete(p.run) {
 			done = true
 		} else {
 			done = w.postChatResult(line)

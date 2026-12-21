@@ -309,7 +309,7 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 		keys = "↑↓ scroll   " + keys
 	}
 	var content []string
-	content = append(content, v.homeHeader(b.Top, cols), "")
+	content = append(content, v.homeHeader(inboxTop(b), cols), "")
 	for _, l := range body {
 		for _, p := range wrapWords(l, max(8, cols-2)) {
 			// A link the owner must copy is never cut: a word longer than
