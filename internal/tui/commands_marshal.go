@@ -930,6 +930,9 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	}
 	if provider == "" {
 		provider = selected
+		if provider == "" {
+			return "", errors.New(note)
+		}
 	}
 	root := service.Repository
 	resumeDraft := false
@@ -1342,7 +1345,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 			return nil, "", "", errors.New("no project is open")
 		}
 		provider, note = w.chooseMarshalProvider(ctx)
-		if provider == "" {
+		if provider == "" && runID == "" {
 			return nil, "", note, errors.New(note)
 		}
 	}
@@ -1352,7 +1355,7 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 
 func (w *Workspace) marshalServiceForProvider(provider string) (*app.MarshalService, error) {
 	m := w.marshalSession()
-	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, Approver: m.approver, SessionID: w.sessionID, TurnModel: w.ownerMarshalModel})
+	service, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: provider, RunManagementOnly: provider == "", Approver: m.approver, SessionID: w.sessionID, TurnModel: w.ownerMarshalModel})
 	if err != nil {
 		return nil, err
 	}
@@ -1750,6 +1753,9 @@ func (w *Workspace) marshalStart(ctx context.Context, goal string) (string, erro
 			return
 		}
 		service, selected, note, err := w.marshalService(runCtx, runID)
+		if err == nil && selected == "" {
+			err = errors.New(note)
+		}
 		if err != nil {
 			w.marshalPlanningFailed(m, runID, "", err)
 			return

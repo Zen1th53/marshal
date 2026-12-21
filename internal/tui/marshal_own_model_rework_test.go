@@ -598,10 +598,9 @@ func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 	if args, err := w.marshalChatEffortArgs(ctx, "codex", w.workDir, nil); err != nil || !argPair(args, "--model", "gpt-6.2-sol") || strings.Contains(strings.Join(args, " "), "opus") {
 		t.Fatalf("codex launch after the switch = %q, %v", args, err)
 	}
-	// A provider that takes no such choice: the row says so and is not
-	// offered for editing.
+	// A stale OpenCode session leaves no eligible Marshal to edit.
 	w.marshalSession().provider = "opencode"
-	if row = webOwnRow(t, w, settingscatalog.MarshalModelKey); !strings.HasPrefix(row.LockedReason, "Not applicable: OpenCode") || row.Source != "not applicable" {
+	if row = webOwnRow(t, w, settingscatalog.MarshalModelKey); row.LockedReason != "Not applicable: no Marshal provider is chosen yet" || w.currentMarshalProvider() != "" || row.Source != "not applicable" {
 		t.Fatalf("web row for OpenCode = %+v", row)
 	}
 	for _, c := range w.webSettingsStateContext(ctx).Capabilities {

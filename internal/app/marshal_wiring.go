@@ -33,6 +33,9 @@ type MarshalWiring struct {
 	SessionID string
 	// Provider is the Marshal model's CLI: "codex", "claude" or "agy".
 	Provider string
+	// RunManagementOnly permits a missing planner for an existing run.
+	// The service retains the constitutional gate but has no model or drivers.
+	RunManagementOnly bool
 	// TurnModel names the model the Marshal's turns run on provider: the
 	// model the surface's Marshal chat runs. nil leaves each CLI's default
 	// (OpenCode: the owner's saved model).
@@ -55,6 +58,11 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	s := r.Marshal()
 	if s == nil {
 		return nil, errors.New("marshal: no project is open")
+	}
+	if w.RunManagementOnly && w.Provider == "" && w.Approver != nil {
+		s.GateState = s.observedGateState
+		s.ApprovalActor = w.Approver
+		return s, nil
 	}
 	if spec, ok := providerspec.Lookup(w.Provider); ok {
 		if !providerspec.CanBeMarshal(spec.ID) {

@@ -609,7 +609,7 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		out = append(out, "")
 	}
 	out = append(out, v.homeLines("", "No provider can plan yet.", w, "needs", 1)...)
-	out = append(out, v.homeLines("", "Sign in to Claude, Codex or agy with room to plan. OpenCode is worker only.", w, "dim", 3)...)
+	out = append(out, v.homeLines("", "For the Marshal, sign in to Claude, Codex or agy. OpenCode is worker only.", w, "dim", 3)...)
 	out = append(out, v.firstRunLines(v.first.rows, w)...)
 	if v.first.ask {
 		out = append(out, "")

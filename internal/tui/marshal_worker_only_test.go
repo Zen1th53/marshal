@@ -82,3 +82,20 @@ func TestOpenCodeStoredPlannerAndPlainSession(t *testing.T) {
 		t.Fatalf("plain command: %s %v", got, err)
 	}
 }
+
+func TestNoPlannerStillAllowsRunManagement(t *testing.T) {
+	_, w, ctx := acceptanceWorkspace(t)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
+	installPickerStubs(t, "opencode")
+	svc, provider, note, err := w.marshalService(ctx, "RUN-stored")
+	if err != nil || provider != "" || svc == nil || svc.Model != nil || svc.GateState == nil || len(svc.Drivers) > 0 || svc.HeldTask == nil || !strings.Contains(note, "worker only") {
+		t.Fatalf("stored run: provider %q, note %q, err %v", provider, note, err)
+	}
+	if _, err := w.marshalChat(ctx); err == nil || !strings.Contains(err.Error(), "worker only") {
+		t.Fatalf("chat: %v", err)
+	}
+	if project.SavedPlanner(w.providerRoot()) != "" {
+		t.Fatal("saved a missing planner")
+	}
+}

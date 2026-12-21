@@ -1381,6 +1381,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	shiftX := event.Type == KeyRune && event.Rune == 'X'
 	sameStopKey := shiftX && w.stopAskShift || event.Type == KeyCtrlX && !w.stopAskShift
 	if !sameStopKey && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && w.outputSeq.Load() == w.stopAskSeq {
+		// A word starting with X can cancel the prompt on its next letter.
+		// Keep the rest of that word from invoking Board shortcuts.
+		if w.stopAskShift && event.Type == KeyRune {
+			w.holdAfterStray(event)
+		}
 		w.setOutput("Still here. Nothing was stopped.", false)
 		w.renderFullView()
 		return false
