@@ -117,6 +117,7 @@ var proposalFields = map[string]*node{
 var proposalProviderFields = map[string]*node{
 	"continue": enum("claude", "codex"),
 	"order":    enum(providerspec.WorkerIDs()...),
+	"stage":    enum(providerspec.WorkerIDs()...),
 }
 
 // IsContinuationProvider reports whether a live or file proposal can name this
@@ -159,7 +160,7 @@ var actionKeys = map[string][]string{
 	"goal":           {"value", "criteria?"},
 	"approve-task":   {"id"},
 	"order":          orderActionKeys,
-	"stage":          {"stage", "task_id?", "value?", "files?", "acceptance?", "instructions?", "depends_on?", "check?", "title?"},
+	"stage":          {"stage", "task_id?", "provider?", "value?", "files?", "acceptance?", "instructions?", "depends_on?", "check?", "title?"},
 }
 
 // ProposalActionKeys returns an action's required and optional keys
@@ -248,6 +249,9 @@ func ValidateProposal(raw []byte) error {
 	}
 	if err := shape.check("proposal", m); err != nil {
 		return fmt.Errorf("%w (action %q takes %s)", err, action, strings.Join(allowed, ", "))
+	}
+	if action == "stage" && m["stage"] != "review" && m["provider"] != nil {
+		return fieldError("proposal.provider", "only review takes a provider on a stage")
 	}
 	return nil
 }

@@ -243,6 +243,10 @@ Use marshal_proposal_submit for these owner requests:
   Earlier hand-ins stay available.
 - A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|edit|stop|check|close","task_id":"...","value":"..."}.
   task_id names the task for build, review, return, accept-unreviewed, merge and drop.
+  For review, if the owner names a reviewer, send that provider in "provider" (for example "codex").
+  Otherwise omit provider. Report the actual reviewer from the result once. Never predict which provider ran.
+  The last merge can deliver immediately. If the owner also asks for a final check, explain this before merging.
+  After delivery, advise checking the delivered commit directly.
   Use stage merge only when the owner's current message explicitly orders a merge and names that task, as in
   "merge order-12". If the owner needs to give the order, name the command in chat. Report any merge warning and result.
   When he asks to drop, cancel, withdraw or remove a task, use stage drop with its task_id: it ends the task in any
@@ -286,4 +290,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:bf241a7f8d1c8695165b2ae4e71046f0bd454c901c82d7987251be3a971e6bb5"
+const manualPlanningProtocolDigest = "sha256:4fbeb82c9ecb3d54a0837f56b6711cb2c55e738fea5c8194cf73de33a102f054"

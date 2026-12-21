@@ -754,6 +754,14 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		content = append(content, v.homeLines("Provider homes", b.Top.ProviderHomeNotice, cols, "needs", 0)...)
 	}
 	content = append(content, v.homeLines("Now", homeNow(b), cols, "", nowMost)...)
+	if b.Paused == nil {
+		for _, check := range b.Ready.Checks {
+			if check.Label == "Git identity" && check.Mark == "bad" {
+				content = append(content, v.homeLines(check.Label, check.Text+". See Readiness for commands.", cols, "accent", 0)...)
+				break
+			}
+		}
+	}
 	if b.Paused != nil && strings.HasPrefix(b.Paused.Cause, app.NoStrongModel) {
 		content = append(content, v.homeLines("Model choice", b.Paused.Cause, cols, "accent", 0)...)
 	}

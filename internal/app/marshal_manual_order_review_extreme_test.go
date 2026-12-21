@@ -600,3 +600,48 @@ func TestManualIntegrateAlreadyPresent(t *testing.T) {
 		t.Fatalf("delivered head = %q, %v, want %s", head, err, commit)
 	}
 }
+
+func TestManualChatNamedReviewerWinsOverOtherProvider(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, order := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, order.RunID, "build", order.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	// Claude is available and would normally be preferred to the worker.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(calls), "claude"), []byte(fixtureProbes+"exit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	strongFixtureProviders(t, r, service, "claude")
+	reviewCtx := WithManualReviewProvider(WithMarshalChatOrder(ctx), "codex")
+	reply, err := manualStageAt(t, reviewCtx, r, service, order.RunID, "review", order.TaskID)
+	if err != nil || strings.Count(reply, "Reviewing with Codex as you asked") != 1 || !strings.Contains(reply, "Review passed") {
+		t.Fatalf("review = %q, %v", reply, err)
+	}
+	row, err := r.Store().GetMarshalReview(ctx, order.RunID, order.TaskID, 1)
+	if err != nil || row.Value.Reviewer != "marshal:codex" || row.Value.Independent == nil || row.Value.Independent.Provider != "codex" {
+		t.Fatalf("recorded review = %+v, %v", row.Value, err)
+	}
+}
+
+func TestManualCheckAfterLastMergeExplainsDelivery(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, order := manualOrderFixture(t, func() bool { return true })
+	for _, stage := range []string{"build", "merge"} {
+		if _, err := manualStageAt(t, ctx, r, service, order.RunID, stage, order.TaskID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reply, err := manualStageAt(t, WithMarshalChatOrder(ctx), r, service, order.RunID, "check", "")
+	if err != nil || !strings.Contains(reply, "already delivered") || !strings.Contains(reply, "checks on the delivered commit") || strings.Contains(reply, "merge all") {
+		t.Fatalf("check after delivery = %q, %v", reply, err)
+	}
+	attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, attempt := range attempts {
+		if attempt.Stage == "check" {
+			t.Fatalf("post-delivery request recorded a check: %+v", attempt)
+		}
+	}
+}

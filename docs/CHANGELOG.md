@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- When you name a reviewer in Manual chat, Marshal uses that provider for this review and confirms the choice once.
+- After the last Manual merge delivers the work, a final check request explains how to check the delivered commit.
+- Home shows when Git needs your name and email before the first build.
+
 - When a Manual build makes no changes and a check fails, both replies keep the full worker report if it fits. In longer reports, a direct blocker such as “Build blocked” takes priority over an unrelated first-person observation.
 
 - When a Manual build makes no changes and a check fails, the reply now favors the worker’s explanation over an unrelated observation such as “The parser cannot accept empty input.”

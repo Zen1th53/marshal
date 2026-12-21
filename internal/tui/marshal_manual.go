@@ -435,6 +435,9 @@ func (w *Workspace) submitManualPlanning(ctx context.Context, e app.CommandEnvel
 	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
 	defer stop()
 	op := control.ManualPlanning{Stage: stage, Text: text, Source: sourceOfContext(ctx)}
+	if stage == "review" || stage == orderedChatStagePrefix+"review" {
+		op.ReviewProvider = app.ManualReviewProvider(ctx)
+	}
 	if len(taskDigest) != 0 {
 		op.TaskDigest = taskDigest[0]
 	}
@@ -463,6 +466,12 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 	}
 	var result control.ManualPlanningResult
 	var err error
+	if op.ReviewProvider != "" {
+		if op.Stage != "review" && op.Stage != orderedChatStagePrefix+"review" {
+			return result, model.ErrInvalid
+		}
+		ctx = app.WithManualReviewProvider(app.WithMarshalChatOrder(ctx), op.ReviewProvider)
+	}
 	switch op.Stage {
 	case ownerSequenceStage:
 		result.Text, err = w.saveOwnerSequence(ctx, op.Text, c.TargetID)

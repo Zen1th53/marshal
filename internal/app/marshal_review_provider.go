@@ -12,6 +12,24 @@ import (
 )
 
 type primaryReviewProviderKey struct{}
+type manualReviewProviderKey struct{}
+
+// WithManualReviewProvider carries the owner's choice for this review only.
+func WithManualReviewProvider(ctx context.Context, provider string) context.Context {
+	return context.WithValue(ctx, manualReviewProviderKey{}, provider)
+}
+
+func ManualReviewProvider(ctx context.Context) string {
+	provider, _ := ctx.Value(manualReviewProviderKey{}).(string)
+	return provider
+}
+
+func reviewProviderPin(ctx context.Context, settings marshal.Settings) string {
+	if provider := ManualReviewProvider(ctx); provider != "" && requestedReview(ctx) {
+		return provider
+	}
+	return settings.EffectiveReviewProvider()
+}
 
 func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, role string, task marshal.Task, handin marshal.HandIn, control marshal.Control) (marshal.Review, string, error) {
 	label := "primary reviewer"
@@ -28,7 +46,7 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 			if err != nil {
 				return err
 			}
-			pin := settings.EffectiveReviewProvider()
+			pin := reviewProviderPin(ctx, settings)
 			if pin != "any" && pin != provider {
 				return fmt.Errorf("%w: %s is no longer available for this review", model.ErrUnavailable, provider)
 			}

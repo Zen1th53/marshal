@@ -168,6 +168,11 @@ func TestReadinessShowsAMissingGitIdentity(t *testing.T) {
 	if !found {
 		t.Fatalf("readiness lacks the Git identity row: %+v", buildV2Ready(in).Checks)
 	}
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false)}
+	frame := renderHome(v, vm.Board{Ready: buildV2Ready(in)}, homePrimary{}, 80, 24)
+	if text := StripANSI(strings.Join(frame, "\n")); !strings.Contains(text, "user.name and user.email") || !strings.Contains(text, "Readiness") {
+		t.Fatalf("Home before the first build lacks the identity requirement: %s", text)
+	}
 	if out, err := exec.Command("git", "-C", root, "config", "user.name", "Trial").CombinedOutput(); err != nil {
 		t.Fatal(err, string(out))
 	}

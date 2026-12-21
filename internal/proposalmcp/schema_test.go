@@ -203,3 +203,15 @@ func TestContractSubmissionSchemaPinsDomainNames(t *testing.T) {
 		}
 	}
 }
+
+func TestManualReviewStageProvider(t *testing.T) {
+	raw := `{"action":"stage","stage":"review","task_id":"order-1","provider":"codex"}`
+	if err := ValidateProposal([]byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{strings.Replace(raw, "codex", "unknown", 1), strings.Replace(raw, "review", "merge", 1)} {
+		if ValidateProposal([]byte(invalid)) == nil {
+			t.Errorf("accepted %s", invalid)
+		}
+	}
+}

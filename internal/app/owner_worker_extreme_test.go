@@ -351,3 +351,14 @@ func TestTasksStageNeverAssignsSpentOrExcludedProvider(t *testing.T) {
 		t.Fatalf("err %v; want the excluded provider refused", err)
 	}
 }
+
+func TestOwnerWorkerModelErrorBeatsUnrelatedSpentGroup(t *testing.T) {
+	ctx, _, service, _, _ := ownerWorkerProject(t)
+	ownerAgyReaders(service, ownerAgyQuota(36))
+	task := marshal.Task{PlanTaskID: "order-1", Worker: "agy", OwnerWorker: "agy", Mode: marshal.Native}
+	cause := errors.New("agy gemini-4-neon-high: provider CLI is unavailable")
+	err := service.ownerWorkerRefusal(ctx, task, "", cause, marshal.DefaultSettings(), service.clock())
+	if err == nil || !strings.Contains(err.Error(), "provider CLI is unavailable") || strings.Contains(err.Error(), "no limit left") {
+		t.Fatalf("model selection refusal = %v", err)
+	}
+}

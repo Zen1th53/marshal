@@ -364,6 +364,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	seen := ""
 	if stage == "review" {
+		if provider := ManualReviewProvider(ctx); provider != "" && !slices.Contains(handInReviewProviders, provider) {
+			return "", errors.New("unknown review provider")
+		}
 		seen = ManualReviewTarget(ctx)
 	}
 	if marshal.ManualSafeguardsOptional || stage == "review" {
@@ -544,6 +547,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	if !p.Goal.Matches(goal) {
 		return "", model.ErrGoalConflict
+	}
+	if run.State == marshal.Closed && standaloneManualRun(run) && stage == "check" {
+		// A check attempt here would also change the recorded delivery notice.
+		reply := "This run is already delivered. The final check cannot run after delivery. Run your checks on the delivered commit."
+		if where := s.manualDeliveredWhere(ctx, run); where != manualDeliveredSomewhere {
+			reply += " " + where + "."
+		}
+		return reply, nil
 	}
 	if run.State == marshal.Closed && standaloneManualRun(run) && (stage == "close" || stage == "merge") {
 		// A merge already delivered this run; asking again changes nothing.
@@ -890,6 +901,13 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		if verdict == "" {
 			return "", model.ErrConflict
+		}
+		if provider := ManualReviewProvider(ctx); provider != "" {
+			defer func() {
+				if retErr == nil && reply != "" {
+					reply = "Reviewing with " + ProviderDisplayName(provider) + " as you asked. By default, Marshal prefers a different provider from the worker.\n" + reply
+				}
+			}()
 		}
 		if err := s.clearReviewWait(context.WithoutCancel(ctx), runID, run, task); err != nil {
 			return "", err

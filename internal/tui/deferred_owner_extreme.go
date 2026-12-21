@@ -93,6 +93,11 @@ func (w *Workspace) manualChatApply(payload manualChatProposal) (func(context.Co
 			return nil, err
 		}
 		apply = run
+		if payload.Stage == "review" && payload.Provider != "" {
+			apply = func(ctx context.Context) (string, error) {
+				return run(app.WithManualReviewProvider(ctx, payload.Provider))
+			}
+		}
 	}
 	return apply, nil
 }

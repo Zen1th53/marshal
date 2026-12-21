@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -16,6 +17,7 @@ import (
 
 type chatOrderStep struct {
 	stage            string
+	reviewer         string
 	name             string
 	again            bool
 	unboundReference bool
@@ -24,6 +26,7 @@ type chatOrderStep struct {
 const chatOrderVerbs = `merge|integrate|build|rebuild|review|accept`
 
 var (
+	namedReviewOrder       = regexp.MustCompile(`(?i)^review (.+?) (?:with|using) ([a-z]+)$`)
 	chatOrderStage         = regexp.MustCompile(`(?i)(\s*,\s*(?:and\s+)?(?:then\s+)?|\s+(?:and\s+)?then\s+|\s+and\s+)(?:please\s+)?(?:` + chatOrderVerbs + `)\s+`)
 	chatOrderClause        = regexp.MustCompile(`(?i)^(` + chatOrderVerbs + `)\s+(.+?)(\s+(?:again|from scratch|without (?:the )?tests?|without (?:a )?review))?$`)
 	chatOrderTaskSeparator = regexp.MustCompile(`(?i)\s*,\s*(?:and\s+)?|\s+and\s+`)
@@ -160,6 +163,14 @@ func chatOrderClauseSteps(clause string, previous []string, mergeOrder bool) []c
 func parseChatOrder(text string) []chatOrderStep {
 	if utf8.RuneCountInString(text) > webboard.SayMax {
 		return nil
+	}
+	// A single named review can run locally. Leave titles, pronouns and
+	// longer requests to the live chat's review proposal.
+	if m := namedReviewOrder.FindStringSubmatch(normalizeChatSentence(text)); m != nil && !strings.ContainsAny(text, "\r\n") {
+		provider := strings.ToLower(m[2])
+		if step, ok := parseManualSentence("review " + m[1]); ok && step.op == "manual/review" && step.task != "" && providerspec.IsWorker(provider) {
+			return []chatOrderStep{{stage: "review", name: step.task, reviewer: provider}}
+		}
 	}
 	sentences := splitChatOrder(text, chatOrderBreak)
 	var clauses []string
@@ -362,6 +373,9 @@ func (w *Workspace) prepareChatOrder(ctx context.Context, text string) (func() (
 			continue
 		}
 		targets[i] = chatOrderTarget(runs, current, step.name, resolvePhrase)
+		if step.reviewer != "" && targets[i].RunID == "" {
+			return nil, nil
+		}
 		if resolvePhrase && targets[i].RunID == "" {
 			_, simple := parseManualSentence(step.stage + " " + step.name)
 			// A phrase that names no existing task can be a request for the
@@ -479,6 +493,9 @@ func (w *Workspace) runChatOrderStep(ctx context.Context, step chatOrderStep, ta
 				return line, true
 			}
 		}
+	}
+	if step.reviewer != "" {
+		ctx = app.WithManualReviewProvider(ctx, step.reviewer)
 	}
 	verb, args := step.stage, []string{qualified}
 	switch verb {
