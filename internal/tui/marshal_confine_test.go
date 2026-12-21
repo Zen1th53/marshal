@@ -336,8 +336,10 @@ func TestConfineMarshalLaunch(t *testing.T) {
 			t.Skip("requires governed Linux with bubblewrap")
 		}
 		launch, err := confineMarshalLaunch(t.Context(), "opencode", root, policy, "/providers/opencode", slices.Clone(args))
-		tail := append([]string{"--", "/providers/opencode"}, args...)
-		if err != nil || launch.Path != path || len(launch.Args) < len(tail) || !slices.Equal(launch.Args[len(launch.Args)-len(tail):], tail) {
+		// This launch grants no worker sockets, so the provider follows the zero count.
+		want := append([]string{"--", "/run/marshal-worker-launch", "__marshal_worker_socket_supervisor", "0", "/providers/opencode"}, args...)
+		sep := slices.Index(launch.Args, "--")
+		if err != nil || launch.Path != path || sep < 0 || !slices.Equal(launch.Args[sep:], want) {
 			t.Fatalf("sandbox launch = %q %q, err = %v", launch.Path, launch.Args, err)
 		}
 	})
