@@ -21550,6 +21550,11 @@
       "bytes": 2160
     },
     {
+      "path": "internal/webboard/console_feedback_mount_test.go",
+      "sha256": "a4eef27ea73e9b87f3e2ad74fcc2ed4839aa43c0f5ec6ee97ff7570b4b2c4531",
+      "bytes": 374
+    },
+    {
       "path": "internal/webboard/console_first_adapter_test.go",
       "sha256": "6cdf10390bcf8b4e8fd367d3ac5ddd82194133ee6dee56ed92db4153e2a62442",
       "bytes": 3465
@@ -21726,13 +21731,13 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "9c1e02e526f7d8fed954214b0e68266e0c645dbe571c199c9f94a5fc6ed337fe",
-      "bytes": 70690
+      "sha256": "25b28aa7a80876cb2898efacb0353bbc05be40a3a920443867006867d0e92334",
+      "bytes": 71167
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "964e68f26ce96d32c47c5a150a132535e1bcdb02b40cad6bbf28d12f01fd43b8",
-      "bytes": 329161
+      "sha256": "cc3ada77a923030f671f8f6d0c7d6cebaab2292abefec7dd4b8ef35a1cacd485",
+      "bytes": 332681
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -21896,8 +21901,8 @@
     },
     {
       "path": "internal/webboard/page/index.html",
-      "sha256": "5dc2d8a554db95f325a16ce4ddf1a47c45cbc972553015dd569a5b287712139e",
-      "bytes": 35694
+      "sha256": "f88d68128a90093bcf669268267f5913ff910f73fd95f70922d02e658ae19900",
+      "bytes": 35784
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -22043,6 +22048,11 @@
       "path": "internal/webboard/testdata/console-conversation.cjs",
       "sha256": "a5e8c44324660cb544b1eccd21c96f2f295053a05ad68f9765fcd5d981cbcbaa",
       "bytes": 12410
+    },
+    {
+      "path": "internal/webboard/testdata/console-feedback-mount.cjs",
+      "sha256": "da5f4a8626b94e4118b45cbd90a20bfead2d324892d9263a4cf82cb9f5f97782",
+      "bytes": 9943
     },
     {
       "path": "internal/webboard/testdata/console-first-adapter.cjs",
