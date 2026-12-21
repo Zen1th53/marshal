@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
@@ -82,6 +83,7 @@ func (v StatusView) glyph(s, ascii string) string {
 }
 
 func statusText(s string) string {
+	s = redaction.MaskEmails(redaction.RedactAll(s))
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
 			return ' '
@@ -123,16 +125,19 @@ func (v StatusView) values(b vm.Board) map[string]string {
 		out["mode"] = b.Top.WorkMode
 	}
 	if m.Provider != "" {
+		limit, _, _ := displayedLimit(m)
 		for _, l := range b.Limits {
 			if l.Provider == m.Provider && l.Dispatch {
-				if !l.Stale && l.Err == "" && l.State != vm.LimitNotSignedIn && l.State != vm.LimitNotInstalled {
+				if l.State == vm.LimitNotSignedIn || l.State == vm.LimitNotInstalled {
+					limit = ""
+				} else if !l.Stale && l.Err == "" {
 					out["plan"] = statusText(l.Plan)
 				}
 				break
 			}
 		}
-		if text, _, ok := displayedLimit(m); ok {
-			out["limits"] = text
+		if limit != "" {
+			out["limits"] = limit
 		}
 	}
 	if out["mode"] == "manual" && !b.LastRun && p.Total > 0 && p.Done >= 0 && p.Done <= p.Total {

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/rivo/uniseg"
 )
@@ -409,6 +410,105 @@ func TestStatusPlanAccountState(t *testing.T) {
 			} else if !strings.Contains(line, " "+tc.wantPlan+" ") || !strings.Contains(panel, tc.wantPlan) {
 				t.Fatalf("expected plan %q in line and panel", tc.wantPlan)
 			}
+			for _, window := range []struct {
+				weekly, fiveHr int
+				text           string
+			}{
+				{51, 12, "wk 51% left"},
+				{-1, 12, "5h 12% left"},
+				{0, 12, "wk 0% left"},
+				{-1, 0, "5h 0% left"},
+			} {
+				b.Marshal.WeeklyPct, b.Marshal.Limit5hPct = window.weekly, window.fiveHr
+				want := window.text
+				if tc.wantPlan == "" {
+					want = ""
+				}
+				if got := v.values(b)["limits"]; got != want {
+					t.Errorf("quota %q, want %q", got, want)
+				}
+				for surface, output := range map[string]string{
+					"line":  v.RenderLine(b, 120),
+					"panel": strings.Join(v.Panel(b, 120, 37), "\n"),
+				} {
+					raw := statusSGR.ReplaceAllString(output, "")
+					if (want == "" && strings.Contains(raw, "% left")) || (want != "" && !strings.Contains(raw, want)) {
+						t.Errorf("%s: expected quota %q in %q", surface, want, raw)
+					}
+				}
+			}
 		})
+	}
+}
+
+func TestStatusRedaction(t *testing.T) {
+	credential := "ghp_" + strings.Repeat("x", 32)
+	email := "fixture@example.invalid"
+	v, b := statusFixture()
+	b.Top.Project, v.Branch = credential, "topic/"+email
+	b.Marshal.Model, b.Limits[0].Plan = email, credential
+	check := func(surface, output string) {
+		t.Helper()
+		raw := statusSGR.ReplaceAllString(output, "")
+		if strings.Contains(raw, "ghp_") || strings.Contains(raw, "fixture@") ||
+			strings.Count(raw, redaction.Marker) != 2 || strings.Count(raw, "<email>") != 2 {
+			t.Errorf("%s: expected masked project, branch, model and plan", surface)
+		}
+	}
+	check("callback", v.Line(b, 154))
+	// The redacted folder fits exactly even though its source does not.
+	layout := v.Preference.Layout
+	v.Preference.Layout = settingscatalog.StatusLayout("mode", "path")
+	want := " manual › " + redaction.Marker + " "
+	if v.Line(b, uniseg.StringWidth(want)) != want {
+		t.Error("folder must be masked before measuring")
+	}
+	v.Preference.Layout = layout
+	check("line", v.RenderLine(b, 160))
+	check("editor", strings.Join(v.Panel(b, 160, 37), "\n"))
+	v.Preference.Layout = settingscatalog.StatusLayout()
+	check("disabled previews", strings.Join(v.Panel(b, 160, 37), "\n"))
+}
+
+func TestStatusSegmentTones(t *testing.T) {
+	for _, theme := range []struct {
+		name                            string
+		normal, accent, muted, warn, bg int
+	}{
+		{"dark", 253, 75, 247, 215, 235},
+		{"light", 233, 24, 240, 94, 254},
+	} {
+		for _, ascii := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/ascii=%t", theme.name, ascii), func(t *testing.T) {
+				v, b := statusFixture()
+				v.Light, v.ASCII = theme.name == "light", ascii
+				v.Preference.Layout = vm.StatusPresets()[3].Layout
+				v.Preference.Advanced = true
+				b.Top.Inbox = 3
+				line := v.RenderLine(b, 160)
+				assertTone := func(text string, fg int) {
+					t.Helper()
+					want := fmt.Sprintf("\x1b[38;5;%d;48;5;%dm%s\x1b[0m", fg, theme.bg, text)
+					if !strings.Contains(line, want) {
+						t.Errorf("missing %q in %q", want, line)
+					}
+				}
+				assertTone(" topic ", theme.normal)
+				assertTone("?2 ", theme.warn)
+				assertTone(" 2/5 ", theme.normal)
+				assertTone(v.glyph("██", "##"), theme.accent)
+				assertTone(v.glyph("░░░ ", "--- "), theme.muted)
+				assertTone(v.glyph(" ━━", " --"), theme.accent)
+				assertTone("34%", theme.normal)
+				assertTone(v.glyph("━━━━ ", "---- "), theme.muted)
+				assertTone(" adv ", theme.normal)
+				assertTone(" 3 waits ", theme.accent)
+				raw := statusRow(t, line, 160)
+				v.Plain = true
+				if raw != v.RenderLine(b, 160) || raw[6:] != v.Line(b, 154) {
+					t.Fatal("color changed plain status text")
+				}
+			})
+		}
 	}
 }

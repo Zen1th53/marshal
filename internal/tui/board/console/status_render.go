@@ -98,13 +98,14 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 			values["mode"] = mode + v.glyph(" ⇄", " <>")
 		}
 	}
-	extra := ""
+	advanced, waits := "", ""
 	if v.Preference.Advanced {
-		extra = " adv "
+		advanced = " adv "
 	}
 	if b.Top.Inbox > 0 {
-		extra += fmt.Sprintf(" %d waits ", b.Top.Inbox)
+		waits = fmt.Sprintf(" %d waits ", b.Top.Inbox)
 	}
+	extra := len(advanced) + len(waits)
 	// Count one separator per present segment except the first.
 	widths := make(map[string]int, len(ids))
 	width := -1
@@ -115,7 +116,7 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		}
 	}
 	for _, id := range vm.TerminalStatusDropOrder(preview.CompactMode) {
-		if max(0, width)+len(extra) <= room {
+		if max(0, width)+extra <= room {
 			break
 		}
 		width -= widths[id]
@@ -146,25 +147,13 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if line.Len() > 0 {
 			line.WriteString(v.paintStatus(v.glyph("›", ">"), statusMuted, true))
 		}
-		tone := statusNormal
-		switch id {
-		case "mode":
-			tone = statusAccent
-		case "plan", "time":
-			tone = statusMuted
-		case "limits":
-			if _, pct, ok := displayedLimit(b.Marshal); ok && pct <= 25 {
-				tone = statusWarn
-			}
-		case "host":
-			tone = statusWarn
-		}
-		line.WriteString(v.paintStatus(" "+values[id]+" ", tone, true))
+		line.WriteString(v.renderSegment(id, values[id], b.Marshal))
 	}
 	left := room - max(0, width)
-	if len(extra) <= left {
-		line.WriteString(v.paintStatus(extra, statusNormal, true))
-		left -= len(extra)
+	if extra <= left {
+		line.WriteString(v.paintStatus(advanced, statusNormal, true))
+		line.WriteString(v.paintStatus(waits, statusAccent, true))
+		left -= extra
 	}
 	hint := " tab keys "
 	if v.Keys {
@@ -175,4 +164,39 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	}
 	line.WriteString(v.paintStatus(statusSpaces(left-len(hint))+hint, statusMuted, true))
 	return line.String()
+}
+
+// renderSegment adds color only after the whole plain segment fits.
+func (v StatusView) renderSegment(id, value string, m vm.Marshal) string {
+	paint := func(s string, tone statusTone) string { return v.paintStatus(s, tone, true) }
+	tone := statusNormal
+	switch id {
+	case "mode":
+		tone = statusAccent
+	case "plan", "time":
+		tone = statusMuted
+	case "limits":
+		if _, pct, ok := displayedLimit(m); ok && pct <= 25 {
+			tone = statusWarn
+		}
+	case "host":
+		tone = statusWarn
+	case "branch":
+		if i := strings.LastIndexByte(value, '?'); i >= 0 && v.Dirty != nil && *v.Dirty > 0 {
+			return paint(" "+value[:i], statusNormal) + paint(value[i:]+" ", statusWarn)
+		}
+	case "task":
+		done, remaining := v.glyph("█", "#"), v.glyph("░", "-")
+		if i := strings.IndexAny(value, done+remaining); i >= 0 {
+			rest := strings.TrimLeft(value[i:], done)
+			return paint(" "+value[:i], statusNormal) +
+				paint(value[i:len(value)-len(rest)], statusAccent) + paint(rest+" ", statusMuted)
+		}
+	case "ctx":
+		bar := v.glyph("━", "-")
+		pct := strings.Trim(value, bar)
+		before, after, _ := strings.Cut(value, pct)
+		return paint(" "+before, statusAccent) + paint(pct, statusNormal) + paint(after+" ", statusMuted)
+	}
+	return paint(" "+value+" ", tone)
 }
