@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
@@ -26,6 +27,8 @@ type consoleStatus struct {
 	editor    console.StatusEditor
 	keys      bool
 	draft     string
+
+	firstCommand string
 
 	actor, path string
 	revision    int64
@@ -73,16 +76,41 @@ func (c *consoleStatus) closeFirstUse() {
 	if c.firstUse != nil && c.firstView.Cols != 0 {
 		c.firstUse.Close()
 		c.firstView = console.FirstUseView{}
+		c.firstCommand = ""
 	}
 }
 
-func firstUseSlot(b vm.Board) bool {
-	return firstRunOpen(b) && b.Decision == nil && b.Paused == nil && b.Waiting == nil && b.Inbox.Count == 0 && b.Top.Inbox == 0
+// Terminal Home gets its state from flowTop. Screen is set separately for
+// the Web Board. Onboarding questions do not determine program readiness.
+func (w *Workspace) firstUseSlot(b vm.Board) (command string, show bool) {
+	n := b.NowLine
+	if b.Top.State != "READY" || b.Top.Run != "" || b.LastRun || n.ManualDelivered ||
+		b.ManualAttemptRunning || w.manualStage.Load() != nil ||
+		b.Decision != nil || b.Paused != nil || b.Waiting != nil || len(b.Approvals) != 0 || b.Inbox.Count != 0 || b.Top.Inbox != 0 ||
+		n.ChatPrompt != "" || n.ChatStartup != "" || n.ChatQueued || n.ChatAsked || b.MarshalSays.Text != "" || b.Chat.Error != "" {
+		return "", false
+	}
+	// Only use facts already available. The adapter may check PATH on paint.
+	data := vm.ProjectFirstUse(b.Limits, setup.Current())
+	for _, row := range data.Engines {
+		if row.State == vm.EngineMissing {
+			if data.Guidance != nil {
+				command = data.Guidance.CopyCommand
+			}
+			return command, true
+		}
+	}
+	return "", false
 }
 
 func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 	f := c.firstUse
-	if f == nil || !firstUseSlot(b) || c.editor.Open || !f.w.consoleInputFree() {
+	if f == nil || c.editor.Open || !f.w.consoleInputFree() {
+		c.closeFirstUse()
+		return nil
+	}
+	command, show := f.w.firstUseSlot(b)
+	if !show {
 		c.closeFirstUse()
 		return nil
 	}
@@ -99,7 +127,7 @@ func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 	}
 	lines := f.View(v)
 	v.Focused = v.Focused && len(lines) != 0
-	c.firstView = v
+	c.firstView, c.firstCommand = v, command
 	return lines
 }
 

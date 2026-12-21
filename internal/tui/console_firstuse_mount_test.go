@@ -4,9 +4,12 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/setup"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/store"
 )
 
 func firstUseShell(t *testing.T) (*Workspace, string) {
@@ -90,8 +93,10 @@ func TestConsoleFirstUseMountHidden(t *testing.T) {
 	}
 	hidden(80, 24)
 	w.boardSettings.chooseWorkMode = false
+	w.marshalSaid.Store(&marshalSaid{text: "A previous reply", at: time.Now()})
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	hidden(80, 24)
+	w.marshalSaid.Store(nil)
 	w.boardSettings.chooseWorkMode = true
 	hidden(39, 24)
 	hidden(80, 6)
@@ -106,6 +111,96 @@ func TestConsoleFirstUseMountHidden(t *testing.T) {
 	hidden(80, 24)
 	dvInbox(w)
 	enterFirstUse(t, w)
+}
+
+func TestConsoleFirstUseMountAfterQuestions(t *testing.T) {
+	w, _ := firstUseShell(t)
+	w.boardSettings.chooseWorkMode = false
+	w.boardSettings.workMode = "auto"
+	if firstRunOpen(w.boardV2()) {
+		t.Fatal("expected both onboarding questions to be closed")
+	}
+	c := enterFirstUse(t, w)
+	statusPress(t, w, "\t")
+	if !c.firstView.Focused {
+		t.Fatal("missing program did not receive KEYS after onboarding")
+	}
+	statusPress(t, w, "1")
+	w.workers.wg.Wait()
+	if text := firstUseFrame(w); !strings.Contains(text, "Check complete") || !strings.Contains(text, "$ "+consoleFirstUseCodex) {
+		t.Fatalf("missing program could not be rechecked after onboarding:\n%s", text)
+	}
+}
+
+func TestConsoleFirstUseMountUnpaintedCopy(t *testing.T) {
+	w, _ := firstUseShell(t)
+	c := enterFirstUse(t, w)
+	statusPress(t, w, "\t")
+	verified := setup.Current()
+	setup.Publish(nil)
+	if text := firstUseFrame(w); !c.firstView.Focused || strings.Contains(text, "c copy") {
+		t.Fatalf("expected only Check again:\n%s", text)
+	}
+	setup.Publish(verified)
+	if w.consoleFirstUseInput(ParseKey([]byte("c"))) || c.firstUse.ctx != nil {
+		t.Fatal("copied a command before it was painted")
+	}
+}
+
+func TestConsoleFirstUseMountReady(t *testing.T) {
+	w, dir := firstUseShell(t)
+	consoleFirstUseInstall(t, dir, "codex", "agy")
+	w.refreshV2Marshal(t.Context(), v2ProbeInput{Root: w.providerRoot()})
+	now := time.Now()
+	snap := providerSnapshot{Loaded: true, At: now}
+	for _, name := range v2ProviderOrder {
+		snap.Providers = append(snap.Providers, store.ProviderStatus{Provider: name, VerifiedAt: now})
+	}
+	w.prov.mu.Lock()
+	w.prov.snap = snap
+	w.prov.mu.Unlock()
+	rows := vm.ProjectFirstUse(w.boardV2().Limits, nil).Engines
+	if len(rows) != len(v2ProviderOrder) {
+		t.Fatalf("incomplete readiness rows: %v", rows)
+	}
+	for _, row := range rows {
+		if row.State != vm.EngineReady {
+			t.Fatalf("expected ready row: %v", row)
+		}
+	}
+	consoleViewCommand(t, w, t.Context(), "/view console")
+	for _, asking := range []bool{true, false} {
+		w.boardSettings.chooseWorkMode = asking
+		text := firstUseFrame(w)
+		w.workers.wg.Wait()
+		if w.consoleMount == nil || w.consoleMount.firstUse.checked || setup.Current() != nil || strings.Contains(text, "Engines on this machine") {
+			t.Fatalf("ready card painted or checked PATH (asking=%t):\n%s", asking, text)
+		}
+	}
+}
+
+func TestConsoleFirstUseMountOccupied(t *testing.T) {
+	w, _ := firstUseShell(t)
+	b := w.boardV2()
+	if _, show := w.firstUseSlot(b); !show {
+		t.Fatal("expected an empty home with missing programs")
+	}
+	for name, occupy := range map[string]func(*vm.Board){
+		"run":      func(b *vm.Board) { b.Top.Run = "run" },
+		"planning": func(b *vm.Board) { b.Top.State = "PLANNING" },
+		"result":   func(b *vm.Board) { b.LastRun = true },
+		"pause":    func(b *vm.Board) { b.Paused = &vm.Paused{} },
+		"approval": func(b *vm.Board) { b.Approvals = []vm.Approval{{}} },
+		"prompt":   func(b *vm.Board) { b.NowLine.ChatPrompt = "Question" },
+		"startup":  func(b *vm.Board) { b.NowLine.ChatStartup = "Starting" },
+		"queued":   func(b *vm.Board) { b.NowLine.ChatQueued = true },
+	} {
+		occupied := b
+		occupy(&occupied)
+		if _, show := w.firstUseSlot(occupied); show {
+			t.Errorf("setup overlaps %s", name)
+		}
+	}
 }
 
 func TestConsoleFirstUseMountKeys(t *testing.T) {
@@ -217,6 +312,7 @@ func TestConsoleFirstUseMountExit(t *testing.T) {
 		t.Fatal("no recheck session")
 	}
 	w.boardSettings.chooseWorkMode = false
+	w.marshalSaid.Store(&marshalSaid{text: "A previous reply", at: time.Now()})
 	if text := firstUseFrame(w); f.ctx != nil || strings.Contains(text, "Engines on this machine") {
 		t.Fatalf("card outlived first use:\n%s", text)
 	}
@@ -226,6 +322,7 @@ func TestConsoleFirstUseMountExit(t *testing.T) {
 			t.Fatalf("lost bare Home %s", key)
 		}
 	}
+	w.marshalSaid.Store(nil)
 	w.v2m.mu.Lock()
 	w.v2m.probe.TelemetryOn, w.v2m.probe.Told = true, false
 	w.v2m.mu.Unlock()

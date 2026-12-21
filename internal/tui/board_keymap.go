@@ -874,8 +874,13 @@ func (w *Workspace) consoleFirstUseInput(event KeyEvent) bool {
 		c.editor.Open || c.panels != nil && c.panels.Open() || !w.consoleAttentionFree() {
 		return false
 	}
-	if !firstUseSlot(w.boardV2()) {
+	command, show := w.firstUseSlot(w.boardV2())
+	if !show {
 		c.closeFirstUse()
+		return false
+	}
+	// A host check can publish a new command before the next paint.
+	if event.Rune == 'c' && (command == "" || command != c.firstCommand) {
 		return false
 	}
 	return c.firstUse.Key(c.firstView, event)
