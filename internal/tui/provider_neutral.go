@@ -74,13 +74,34 @@ func loadDefaultProvider(root string) string {
 }
 
 func saveDefaultProvider(root, provider string) error {
-	if err := statepath.CheckPath(root, defaultProviderPath(root)); err != nil {
+	return writeProvider(root, defaultProviderPath(root), provider)
+}
+
+func (w *Workspace) savePlannerChoice(root, provider string) error {
+	if !providerspec.CanBeMarshal(provider) {
+		return fmt.Errorf("unsupported Marshal provider %q", provider)
+	}
+	plainOpenCode := loadDefaultProvider(root) == "opencode"
+	firstChoice := plainOpenCode && project.SavedPlanner(root) == ""
+	if err := writeProvider(root, statepath.Path(root, "marshal-provider"), provider); err != nil {
+		return err
+	}
+	if plainOpenCode {
+		if firstChoice {
+			w.RecordActivity("OpenCode is worker only. The Marshal is now " + marshalDisplayName(provider) + ".")
+		}
+		return nil
+	}
+	return saveDefaultProvider(root, provider)
+}
+
+func writeProvider(root, path, provider string) error {
+	if err := statepath.CheckPath(root, path); err != nil {
 		return err
 	}
 	if root == "" {
 		return fmt.Errorf("no project is open; run MARSHAL in an initialized project (marshal init)")
 	}
-	path := defaultProviderPath(root)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -160,10 +181,19 @@ func (h *CommandHandler) handleProviderUse(ctx context.Context, args []string) (
 	if p == "" {
 		return fmt.Sprintf("Nothing was changed: %q is not a provider. Use one of: %s.", args[0], strings.Join(neutralProviders, ", ")), nil
 	}
+	planner := h.ws.currentMarshalProvider()
+	if p == "opencode" && planner != "" {
+		if err := writeProvider(root, statepath.Path(root, "marshal-provider"), planner); err != nil {
+			return "", err
+		}
+	}
 	if err := saveDefaultProvider(root, p); err != nil {
 		return fmt.Sprintf("Default provider was NOT saved: %v", err), nil
 	}
 	reply := fmt.Sprintf("Default provider: %s. Commands such as /models, /mcp and /resume now use it.", neutralProviderNames[p])
+	if p == "opencode" && planner != "" {
+		reply += "\nThe Marshal stays " + marshalDisplayName(planner) + "."
+	}
 	if _, err := project.FindBinary(p); err != nil {
 		reply += fmt.Sprintf("\nNote: %s is not installed or not on PATH yet.", neutralProviderNames[p])
 	}

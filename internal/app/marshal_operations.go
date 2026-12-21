@@ -615,7 +615,7 @@ func (s *MarshalService) recoverChecksOnlyClose(ctx context.Context, runID strin
 	}
 	if head == op.After && op.Before != op.After {
 		next := op.Next
-		if !op.Authorized || next == nil || next.State != marshal.Closed || next.DeliveryKind != op.DeliveryKind || next.ChecksOnly == nil || next.ChecksOnly.ID != op.ReceiptID || next.ChecksOnly.Digest != op.ReceiptDigest || !next.ChecksOnly.Passed() || next.ChecksOnly.Head != op.After || next.ChecksOnly.TargetBefore != op.Before {
+		if !op.Authorized || next == nil || next.State != marshal.Closed || next.DeliveryKind != op.DeliveryKind || next.ChecksOnly == nil || next.ChecksOnly.ID != op.ReceiptID || next.ChecksOnly.Digest != op.ReceiptDigest || !next.ChecksOnly.DeliveryEligible() || next.ChecksOnly.Head != op.After || next.ChecksOnly.TargetBefore != op.Before {
 			return false, false, fmt.Errorf("unfinished close %s: target advanced without a matching authorized proof; inspect %s", op.ID, op.Target)
 		}
 		checkpoint, _ := op.Event.Data["checkpoint"].(string)

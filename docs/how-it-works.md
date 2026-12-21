@@ -14,7 +14,7 @@ does plain orders itself (see [Manual planning](#manual-planning); a
 step-by-step start is in [Working in Manual](getting-started.md#working-in-manual)).
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Use **Stop** on the Board (`Ctrl+X` twice in the terminal) to stop running work.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Use **Stop** on the Board (`Ctrl+X` or `Shift+X` twice in the terminal) to stop running work.
 
 ---
 
@@ -39,7 +39,7 @@ A run begins when you provide a goal—either by pressing `s` on the Board or ty
    - Assigned worker provider.
    - Objective acceptance criteria.
    - Executable verification checks (e.g., unit test commands, linter runs).
-4. **Plan Approval**: In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, Marshal asks you once before approving. In the governed edition, you approve the plan. You can choose **Plan** from **Ctrl+K** after a run starts and use **Stop** with `Ctrl+X` twice on the Board.
+4. **Plan Approval**: In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, Marshal asks you once before approving. In the governed edition, you approve the plan. You can choose **Plan** from **Ctrl+K** after a run starts and use **Stop** with `Ctrl+X` or `Shift+X` twice on the Board.
 
 Marshal reserves the task IDs `integration` and `r<number>-integration` (for
 example `r2-integration`) for its integration worktrees, regardless of

@@ -172,7 +172,7 @@ func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string,
 			observation.OutputDigest = "sha256:" + hex.EncodeToString(sum[:])
 			switch {
 			case checkErr == nil && record.ExitCode == 0:
-				observation.Status = verification.StatusPass
+				observation.Status = integratedCheckStatus(record)
 			case record.ExitCode != 0:
 				observation.Status = verification.StatusFail
 			default:
@@ -214,7 +214,7 @@ func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string,
 func checksOnlyReceiptCurrent(run marshal.Run, receipt verification.ChecksOnlyReceipt) bool {
 	return receipt.PlanID == run.PlanID && receipt.PlanVersion == run.PlanVersion && receipt.ArtifactRevision == run.ArtifactRevision &&
 		receipt.PlanDigest == run.ApprovalScopeDigest && receipt.PolicyDigest == checksOnlyDigest(run.EffectiveReviewPolicy()) &&
-		receipt.TargetBefore == run.BaseCommit && receipt.TargetRef == run.TargetRef && (checksOnlyDelivery(run) || ownerExceptionForHead(run, receipt.Head)) && receipt.Passed()
+		receipt.TargetBefore == run.BaseCommit && receipt.TargetRef == run.TargetRef && (checksOnlyDelivery(run) || ownerExceptionForHead(run, receipt.Head)) && receipt.DeliveryEligible()
 }
 
 // checksOnlySession presents a receipt's observations the way a failed
@@ -254,13 +254,16 @@ func (s *MarshalService) verifyChecksOnly(ctx context.Context, runID string, run
 		return verification.Blocked, err
 	}
 	result := verification.ChecksOnlyPassed
-	if !receipt.Passed() {
+	if !receipt.DeliveryEligible() {
 		result = verification.VerificationFailed
+	} else if receipt.HasSkippedChecks() {
+		result = verification.ChecksOnlySkipped
 	}
 	if err := s.Charge(ctx, runID, "", "verification", charge); err != nil {
 		return result, err
 	}
-	if result == verification.ChecksOnlyPassed {
+	run.FinalCheckSkipped = receipt.HasSkippedChecks()
+	if result != verification.VerificationFailed {
 		run.ChecksOnly = &receipt
 		if run.Compatibility != nil {
 			run.Compatibility.Disposition = "reviewed-current-runtime"

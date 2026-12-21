@@ -315,7 +315,7 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 	// minting a completion proof. UNKNOWN from missing identity metadata
 	// may have no shortfalls and follows the binding error path.
 	if shortfalls := architectureShortfalls(accepted.Contract, verdict.Assessments); len(shortfalls) > 0 {
-		return receipt, &architectureNotAcceptedError{Head: head, Outcome: receipt.Outcome, ReceiptID: receipt.ID, Shortfalls: shortfalls}
+		return receipt, &architectureNotAcceptedError{Head: head, Outcome: receipt.Outcome, ReceiptID: receipt.ID, Shortfalls: shortfalls, ChecksSkipped: session.HasSkippedChecks()}
 	}
 	return receipt, nil
 }

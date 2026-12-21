@@ -5,7 +5,7 @@ Marshal is published as a standalone binary for Linux and macOS on x86_64 (`amd6
 Prefer to let your coding agent do it? Paste the [setup prompt](SETUP-PROMPT.md) into Claude Code or Codex.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and asks you first if the plan reduces guarantees. Delivery requires your architecture acceptance and a passing final check. For **Stop**, press `Ctrl+X` twice on the Board with a short pause.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and asks you first if the plan reduces guarantees. Delivery requires your architecture acceptance and a passing final check. For **Stop**, press `Ctrl+X` or `Shift+X` twice on the Board with a short pause.
 
 ---
 
@@ -19,8 +19,9 @@ Before installing Marshal, make sure your system has:
 - **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, the first screen says "No coding CLI is installed", lists the supported ones, and waits for `r` to check again, Enter to go on to the Board, or `q` to quit):
   - Claude Code (`claude`)
   - OpenAI Codex (`codex`)
-  - OpenCode (`opencode`)
   - Google Antigravity (`agy`)
+
+OpenCode (`opencode`) is optional and can run worker tasks. It cannot be the Marshal.
 
 Marshal does not bundle provider binaries or manage API subscriptions; it uses the authenticated CLIs found on your `$PATH`.
 
@@ -31,7 +32,7 @@ Marshal does not bundle provider binaries or manage API subscriptions; it uses t
 The official installer downloads the release binary, verifies its SHA-256 checksum against published release hashes, installs it to your local binary folder, and then sets the machine up so `marshal` works right away:
 
 - **PATH** — if the install folder is not on your `PATH`, it adds one line to your shell's startup file (`~/.zshrc`, `~/.bashrc` or `~/.bash_profile` on macOS, fish's `conf.d`, or `~/.profile`) and tells you which file it changed.
-- **Git and tmux 3.3a+** — checked. On macOS with Homebrew a missing one is installed with `brew install` (no password). On Linux the installer asks before running the `sudo` command for your package manager; with no terminal to answer (CI, a coding agent) it prints the command instead and never runs `sudo`.
+- **Git and tmux 3.3a+** — If either is missing, the installer explains why, prints the command for your package manager and exits with status 1. Marshal stays installed. Run the suggested command yourself. The installer never runs a package manager or `sudo`.
 - **Coding agents** — lists which of Claude Code, Codex, OpenCode and Antigravity it found. It never installs or signs in to them.
 - **Anonymous telemetry** — the installer sends no registration. Marshal registers the installation once after you answer Yes to “Enable anonymous telemetry?” during setup. No or an unanswered prompt leaves registration off. See [Telemetry](telemetry.md).
 
@@ -50,18 +51,18 @@ You can override default settings using environment variables:
 | Variable | Description | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Destination folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v1.0.5`) | Latest release |
+| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v1.0.6`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH` | `1` leaves shell startup files alone | unset |
-| `MARSHAL_INSTALL_DEPS` | `0` only reports a missing Git or tmux, never installs it | `1` |
-| `MARSHAL_INSTALL_YES` | `1` answers yes to the installer's questions | unset |
-| `MARSHAL_INSTALL_NONINTERACTIVE` | any value: never ask, print the commands instead (also the case when `CI` is set) | unset |
+| `MARSHAL_INSTALL_DEPS` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
+| `MARSHAL_INSTALL_YES` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
+| `MARSHAL_INSTALL_NONINTERACTIVE` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
 | `MARSHAL_CLOUD_ENDPOINT` | `off` saves telemetry as disabled during installation | production endpoint |
 
 Example:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | \
-  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v1.0.5" sh
+  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v1.0.6" sh
 ```
 
 The installer puts the installation directory on your `PATH` for new terminals; for the terminal you installed from it prints the one line to run:

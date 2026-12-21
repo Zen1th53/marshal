@@ -9,7 +9,7 @@ Set up Marshal (https://github.com/Zen1th53/marshal) on this computer. Marshal i
 
 Rules for this job:
 - Do not create a test project. Do not run `marshal init`, `marshal doctor` or `marshal` itself, and do not change any Git repository.
-- Never use sudo or install system packages without first showing me the exact command and getting my yes.
+- Never use sudo or install system packages. Show me the exact command and why I need it.
 - Do not sign in to anything for me, and do not read, print or copy credentials or tokens.
 - Do not run `claude auth status`: it rewrites Claude Code's settings file. Use only the read-only checks below.
 - Run every check from a new empty folder: cd "$(mktemp -d)"
@@ -22,18 +22,18 @@ Rules for this job:
 
 2. Install and set up. Run exactly:
    curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
-   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and tmux (installing them with Homebrew on macOS), lists the coding agents it finds and registers the anonymous install count. It never runs sudo without a terminal to answer. If it fails, show me its last lines and stop.
+   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and tmux and lists the coding agents it finds. If Git or tmux is missing, it prints the command for me to run and exits with status 1. If it fails, show me its last lines and stop.
 
 3. Left to do. If the installer printed "Left to do:", go through it:
    - A PATH line: run it in this session (export PATH="$HOME/.local/bin:$PATH").
-   - A sudo command (Git or tmux on Linux): show it to me and run it only after I say yes. Check `git --version` / `tmux -V` again afterwards.
+   - A package command for Git or tmux: leave it for me to run.
    - macOS without Homebrew and no Git: ask me to run `xcode-select --install` (it opens a dialog).
    - "too old" tmux that the package manager cannot upgrade (Ubuntu 22.04 ships 3.2a): do not build it from source. Tell me I need Ubuntu 24.04 or newer, Debian 12 or newer, or a tmux built from source.
    Then `marshal version` must print a line that starts with "Marshal v".
 
 4. Readiness. Run `marshal setup status`. It only reports and changes nothing. In this empty folder "No project is open" and "This directory is not part of a Git repository" are expected; ignore them. Tell me about any other line whose status is not READY or OPTIONAL.
 
-5. Coding agents. For each of claude, codex, opencode and agy: run `command -v <name>` and, if found, `<name> --version`. Marshal needs at least one. Reviews and final checks use fresh sessions; another provider is preferred when available, but the same provider can be used in a new session. Do not install any of them unless I ask.
+5. Coding agents. For each of claude, codex, opencode and agy: run `command -v <name>` and, if found, `<name> --version`. Marshal needs Claude Code, Codex or Antigravity to plan. OpenCode can work on tasks. Reviews and final checks use fresh sessions; another provider is preferred when available, but the same provider can be used in a new session. Do not install any of them unless I ask.
    Sign-in, read-only only:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
