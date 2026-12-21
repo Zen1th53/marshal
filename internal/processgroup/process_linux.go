@@ -69,13 +69,23 @@ func Kill(cmd *exec.Cmd) error {
 	return cmd.Process.Kill()
 }
 
-func supervise(argv []string) int {
+func supervise(argv []string) int { return superviseUntil(argv, nil) }
+
+// superviseOwned is the same subreaper, which also ends when its owner does.
+func superviseOwned(argv []string, lost <-chan struct{}) int { return superviseUntil(argv, lost) }
+
+func superviseUntil(argv []string, lost <-chan struct{}) int {
 	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 125
 	}
-	signals := make(chan os.Signal, 1)
+	// Room for more than one: a resize must not push out a termination.
+	signals := make(chan os.Signal, 8)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGINT, syscall.SIGWINCH)
+	if lost != nil {
+		// Dying of either of these would leave the worker's tools behind.
+		signal.Notify(signals, syscall.SIGHUP, syscall.SIGQUIT)
+	}
 	defer signal.Stop(signals)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
@@ -86,6 +96,11 @@ func supervise(argv []string) int {
 	interactive := terminalErr == nil && foreground == syscall.Getpgrp()
 	if interactive {
 		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	}
+	select {
+	case <-lost:
+		return 125
+	default:
 	}
 	if err := cmd.Start(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -98,6 +113,7 @@ wait:
 		select {
 		case <-done:
 			break wait
+		case <-lost:
 		case sig := <-signals:
 			if sig == syscall.SIGWINCH {
 				if !interactive {
@@ -105,29 +121,29 @@ wait:
 				}
 				continue
 			}
-			// Forward termination to the child group: SIGTERM first so a
-			// well-behaved provider can exit cleanly, then SIGKILL after a
-			// short grace so a stuck provider cannot keep the supervisor (and
-			// the caller's Wait) alive. An interactive child shares the
-			// foreground group, so signal its leader directly.
-			if interactive {
-				_ = cmd.Process.Signal(syscall.SIGTERM)
-			} else {
-				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
-			}
-			select {
-			case <-done:
-			case <-time.After(stopGrace):
-				if interactive {
-					_ = cmd.Process.Kill()
-				} else {
-					_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-					_ = cmd.Process.Kill()
-				}
-				<-done
-			}
-			break wait
 		}
+		// Forward termination to the child group: SIGTERM first so a
+		// well-behaved provider can exit cleanly, then SIGKILL after a
+		// short grace so a stuck provider cannot keep the supervisor (and
+		// the caller's Wait) alive. An interactive child shares the
+		// foreground group, so signal its leader directly.
+		if interactive {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+		} else {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)
+		}
+		select {
+		case <-done:
+		case <-time.After(stopGrace):
+			if interactive {
+				_ = cmd.Process.Kill()
+			} else {
+				_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+				_ = cmd.Process.Kill()
+			}
+			<-done
+		}
+		break wait
 	}
 	// The leader is reaped. Any surviving children, including escaped groups,
 	// are now ours. Killing each adopted child makes its children ours in turn.
