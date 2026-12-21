@@ -13210,6 +13210,16 @@
       "bytes": 2326
     },
     {
+      "path": "internal/settingscatalog/policy.go",
+      "sha256": "b9c46a86fc9db21c7924dd82b87162cbb3a6ef87f74d8e07086c264175d72062",
+      "bytes": 7619
+    },
+    {
+      "path": "internal/settingscatalog/policy_test.go",
+      "sha256": "d86b40049f495688ea6bba5a3b51fb5f90df33d3fd5422b5bc3f6281043b98b6",
+      "bytes": 10864
+    },
+    {
       "path": "internal/settingscatalog/preferences.go",
       "sha256": "59693b3bafe05f8447bba215290fa6d713aaa09124744b74838352b9f045ebd7",
       "bytes": 9154
