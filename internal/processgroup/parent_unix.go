@@ -57,24 +57,34 @@ func superviseParent(mode string, argv []string) int {
 	if err != nil {
 		return 125
 	}
-	lifeline := os.NewFile(3, "parent lifeline")
-	if lifeline == nil {
-		return 125
-	}
-	syscall.CloseOnExec(int(lifeline.Fd()))
+	return superviseGroup(argv, &syscall.SysProcAttr{Setpgid: group}, watchLifeline(3))
+}
+
+// watchLifeline returns a channel that closes when the process holding the
+// other end of the inherited pipe has exited or closed it.
+func watchLifeline(fd int) <-chan struct{} {
 	lost := make(chan struct{})
+	syscall.CloseOnExec(fd)
+	lifeline := os.NewFile(uintptr(fd), "parent lifeline")
 	go func() {
 		_, _ = io.Copy(io.Discard, lifeline)
 		_ = lifeline.Close()
 		close(lost)
 	}()
+	return lost
+}
+
+// superviseGroup runs argv until it exits, the owner is lost or a termination
+// signal arrives. With its own group (attr.Setpgid) the whole group ends.
+func superviseGroup(argv []string, attr *syscall.SysProcAttr, lost <-chan struct{}) int {
+	group := attr.Setpgid
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT)
 	defer signal.Stop(signals)
 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: group}
+	cmd.SysProcAttr = attr
 	select {
 	case <-lost:
 		return 125

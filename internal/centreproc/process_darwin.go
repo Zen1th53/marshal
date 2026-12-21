@@ -4,33 +4,21 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
-	"golang.org/x/sys/unix"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 )
 
 func startTime(pid int) (string, error) {
-	info, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
-	if err != nil {
-		// kern.proc.pid can return an empty result for an exited process.
-		// A signal-zero probe confirms absence without affecting a live PID.
-		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-			return "", nil
-		}
+	ref, alive, err := processgroup.ReferenceOf(pid)
+	if err != nil || !alive {
 		return "", err
 	}
-	if info.Proc.P_stat == 5 { // SZOMB
-		return "", nil
-	}
-	if info.Proc.P_pid != int32(pid) || info.Eproc.Ucred.Uid != uint32(os.Geteuid()) || info.Proc.P_starttime.Sec == 0 {
-		return "", errors.New("unverified process identity")
-	}
-	return fmt.Sprintf("%d:%d", info.Proc.P_starttime.Sec, info.Proc.P_starttime.Usec), nil
+	return ref.Start, nil
 }
 
 func workingDir(ctx context.Context, pid int) (string, error) {

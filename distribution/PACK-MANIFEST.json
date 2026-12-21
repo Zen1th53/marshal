@@ -7641,8 +7641,8 @@
     },
     {
       "path": "internal/centreproc/process_darwin.go",
-      "sha256": "822ff97ce8e00eead80993eac1c4c10bf4fbd851ab58b45675ba5273b4b6a17f",
-      "bytes": 2018
+      "sha256": "1cdc2efbe65ddb0437c2010ad46477db7277ec099fc3e2ca145cdb82b34a040f",
+      "bytes": 1527
     },
     {
       "path": "internal/centreproc/process_linux.go",
@@ -12130,19 +12130,59 @@
       "bytes": 226
     },
     {
+      "path": "internal/processgroup/descendants_darwin.go",
+      "sha256": "ff2108dd9bc2388e6698da9ec15ea43307d1f9bf92adb3df36a5ab8af2bb92a7",
+      "bytes": 2087
+    },
+    {
+      "path": "internal/processgroup/descendants_linux.go",
+      "sha256": "397bf2fbc043c82fff7ba4ae64c9e64a82692dd6dfd008b28fd4152f649f2d00",
+      "bytes": 2545
+    },
+    {
+      "path": "internal/processgroup/descendants_linux_test.go",
+      "sha256": "0cec5a9c74919d5dbe93c772f319f6c4ed6c55279873d8ec8e914ec9c24f7d38",
+      "bytes": 1109
+    },
+    {
+      "path": "internal/processgroup/owned_held_linux_extreme_test.go",
+      "sha256": "aa3e846fe18a29532bb96d97e78b17c181eeb6ed973179a377b757fb441a9cdc",
+      "bytes": 617
+    },
+    {
+      "path": "internal/processgroup/owned_other.go",
+      "sha256": "7f72f4fd5115dfc225f061bd4516f9e6adfd02156820afd452e697318a77c3d2",
+      "bytes": 533
+    },
+    {
+      "path": "internal/processgroup/owned_terminal_test.go",
+      "sha256": "c4da02e4d55ed2d18d50955a0c822a48fe49f6a5190e2336a4db197ec11efc51",
+      "bytes": 1466
+    },
+    {
+      "path": "internal/processgroup/owned_unix.go",
+      "sha256": "d2e250dba43e1aac45eb51742f8078c278cb97e02298264cc8ef0a694fd4e349",
+      "bytes": 8433
+    },
+    {
+      "path": "internal/processgroup/owned_unix_test.go",
+      "sha256": "206140fc0ef192cc576f1db6439a9ae0834ef4e3d7e4aa1f7ad629ed8752710f",
+      "bytes": 14953
+    },
+    {
       "path": "internal/processgroup/parent_other.go",
       "sha256": "841b946e404bc364a0134e722a2d8f29bb37d223f7bbf86cfe336ebc5c7ee5f0",
       "bytes": 134
     },
     {
       "path": "internal/processgroup/parent_unix.go",
-      "sha256": "9a985f41ec4f02eeccc56ca48cb5105e9548dd1473180b10d68f3f7e900bbf8f",
-      "bytes": 2952
+      "sha256": "50169dd1caddb2973715b210eb6bfc820dcfb906bf5172f41229c06e1c99b83e",
+      "bytes": 3428
     },
     {
       "path": "internal/processgroup/process_linux.go",
-      "sha256": "fa626ae3c60098eccf5c13c4d8dced6838a570e4bca496054447effb6df7c78a",
-      "bytes": 5285
+      "sha256": "a5286cd4d4adc796701330c34cedde5274ded10df98148a83e2729bc2c3857c9",
+      "bytes": 5823
     },
     {
       "path": "internal/processgroup/process_linux_test.go",
@@ -12155,14 +12195,24 @@
       "bytes": 306
     },
     {
+      "path": "internal/processgroup/reference_darwin.go",
+      "sha256": "7ca43d033e724039e7592e5149c88981fc201e00fedc4528f091a80d002e7624",
+      "bytes": 3082
+    },
+    {
+      "path": "internal/processgroup/reference_darwin_test.go",
+      "sha256": "0d237909a2028c6ee9201302a54c6d4d5ad598594cd23cd09880ec91d47e0fb0",
+      "bytes": 1717
+    },
+    {
       "path": "internal/processgroup/reference_linux.go",
       "sha256": "490d00eb3d95954f6d0156b47eb66f2e14c172a71fa0c84ef523f89a9095cf28",
       "bytes": 2560
     },
     {
       "path": "internal/processgroup/reference_other.go",
-      "sha256": "8320a304600831623315e9943f917e36a1fadbc85f422ec4d035fc5b09f8c68f",
-      "bytes": 463
+      "sha256": "1a601dc2c05b78f2b72a1c5c6697eda7ce5498f6a40d952e7a7db86e719f8064",
+      "bytes": 474
     },
     {
       "path": "internal/processgroup/stop_unix.go",
@@ -22956,8 +23006,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "c33db5263315d8abf8496129bac33e6af4e9273e9fa95825f3d229a313bd0c0c",
-      "bytes": 677562
+      "sha256": "b5944908cae79d4b1aacbb49ea72540b8a308c344b19390513ffbe2126841a8d",
+      "bytes": 677974
     },
     {
       "path": "tools/extreme/prq/main_default.go",
