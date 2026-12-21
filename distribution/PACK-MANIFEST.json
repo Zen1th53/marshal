@@ -22016,8 +22016,8 @@
     },
     {
       "path": "internal/webboard/testdata/architecture.cjs",
-      "sha256": "cd04b26cbaf46160a726b0c1b65f755a47417a58ded1092dc7a98ba1ba249db0",
-      "bytes": 40410
+      "sha256": "3f4958ed9a0cfd3412fcc66d192d231e7993d42092bd14e5f6704734d816abdc",
+      "bytes": 40436
     },
     {
       "path": "internal/webboard/testdata/card.cjs",
@@ -22141,8 +22141,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-runs-mount.cjs",
-      "sha256": "3d3cc6180a68a87e620d04ff0326136b35a8ba1e9d9894ad7ea3bf2d4fa60255",
-      "bytes": 8698
+      "sha256": "8c873cd111b75c621f1a966d1bf7a4f21c8b332c95b33539eedf36a452278907",
+      "bytes": 8710
     },
     {
       "path": "internal/webboard/testdata/console-runs.cjs",
