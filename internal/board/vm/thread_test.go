@@ -726,6 +726,10 @@ func TestThreadAccountEmail(t *testing.T) {
 	const masked = "sam…@example.invalid"
 	for split := 1; split < len(address); split++ {
 		checkThreadMask(t, "Account "+address[:split], address[split:]+" here", "Account "+masked+" here", true)
+		checkThreadFinalSplit(t, "Account "+address+" here", len("Account ")+split, func(left, right string) bool {
+			want := "Account " + string([]rune(masked)[:min(split, 4)+max(0, split-len("Sample"))])
+			return left == want && left+right == "Account "+masked+" here"
+		})
 	}
 	checkThreadMask(t, "Sample", "@", redaction.Marker, false)
 	checkThreadMask(t, "Sample@", "Ex", "sam…@ex", false)
@@ -763,6 +767,17 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"continued password", "password=\\\r\n  ", "Q\\\r\nXZ", " after"},
 		{"concatenated assignment", "password=", "Q'XZ'", " after"},
 		{"escaped assignment", "password=", `Q\ XZ`, " after"},
+		{"escaped equals", `"password\u003d`, "QXZ", ` after"`},
+		{"escaped colon", `"password\u003A`, "QXZ", ` after"`},
+		{"escaped command", `{"cmd":"password\u003D`, `\"Q XZ\"`, ` after"}`},
+		{"contraction", "Don't paste MARSHAL_MCP_" + "TOKEN=", "'QXZ'", " after"},
+		{"possessive", "Users' notes MARSHAL_MCP_" + "TOKEN=", "'Q XZ'", " after"},
+		{"netrc", "machine host.invalid login user password ", "QXZ", " after"},
+		{"default netrc", "default\npassword ", "QXZ", " after"},
+		{"single continued", "run '--token' \\\n  ", "'Q XZ'", " --verbose details"},
+		{"double continued", "run \"--token\" \\\n\t", "QXZ", " --verbose details"},
+		{"single continued CRLF", "run '--token' \\\r\n\t", "QXZ", " --verbose details"},
+		{"double continued CRLF", "run \"--token\" \\\r\n  ", "\"Q XZ\"", " --verbose details"},
 		{"encoded command", `{"cmd":"run --token=`, `\"Q XZ\"`, ` after"}`},
 		{"encoded nested quote", `{"cmd":"run --token `, `\"Q\\\" XZ\"`, ` after"}`},
 		{"encoded multiline", "{\n  \"cmd\": \"run --token=", `\"Q\nXZ\"`, "\"\n}"},
@@ -832,6 +847,9 @@ func TestThreadCredentialSplits(t *testing.T) {
 				}
 				if i < len(full) {
 					check(append(rs, textRecord(3, ct.EventTextDelta, full[i:])), ThreadStreaming, i)
+					checkThreadFinalSplit(t, full, i, func(left, right string) bool {
+						return !strings.ContainsAny(left+right, "QXZqxz7")
+					})
 				}
 			}
 			start := ownerRecord(1, "a", ThreadRunning)
@@ -1074,5 +1092,104 @@ func TestThreadMessageContext(t *testing.T) {
 	if !strings.HasPrefix(b[0].Text, "before\n") || strings.Contains(b[0].Text, "synthetic") ||
 		b[1].Text != redaction.Marker+" after" || b[2].Text != " ordinary reply" {
 		t.Fatal("related message lost prose or exposed private content")
+	}
+}
+
+// Check the correlated text on either side of a tool, including an open
+// second stream, a gap, interruption and an authoritative replacement.
+func checkThreadFinalSplit(t *testing.T, full string, split int, valid func(string, string) bool) {
+	t.Helper()
+	if !utf8.RuneStart(full[split]) {
+		return
+	}
+	other := textRecord(4, ct.EventText, "ordinary reply")
+	other.Event.MessageID = "other"
+	rs := []ThreadRecord{ownerRecord(1, "a", ThreadRunning),
+		textRecord(2, ct.EventText, full[:split]),
+		eventRecord(3, ct.Event{Kind: ct.EventToolUse, TurnID: "a", MessageID: "m", ToolID: "call", ToolName: "Read"}),
+		other, textRecord(5, ct.EventTextDelta, full[split:])}
+	check := func(records []ThreadRecord, state ThreadState) {
+		t.Helper()
+		got := ProjectThread(records)
+		if got.Resync != (state == ThreadUnavailable) || got.Truncated || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 4 {
+			t.Fatalf("missing related blocks at %d (%s)", split, state)
+		}
+		b := got.Turns[0].Blocks
+		if b[0].ID != 2 || b[0].State != ThreadComplete || b[1].ID != 3 || b[1].Kind != ct.EventToolUse || b[1].Text != "Read" ||
+			b[2].ID != 4 || b[2].Text != "ordinary reply" || b[3].ID != 5 || b[3].State != state || !valid(b[0].Text, b[3].Text) {
+			t.Fatalf("invalid related text or chronology at %d (%s)", split, state)
+		}
+	}
+	check(rs, ThreadStreaming)
+	check(append(rs, ownerRecord(6, "a", ThreadInterrupted)), ThreadInterrupted)
+	check(append(rs, textRecord(7, ct.EventTextDelta, "more")), ThreadUnavailable)
+	final := textRecord(6, ct.EventText, full[split:])
+	rs[4].Event.Text = "discarded draft"
+	check(append(rs, final), ThreadComplete)
+	check(append(rs, final, eventRecord(7, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadComplete)
+	rs[4] = textRecord(5, ct.EventText, full[split:])
+	check(rs, ThreadComplete)
+}
+
+func TestThreadSharedCredentialFinals(t *testing.T) {
+	// A case-insensitive credential shape known to the shared detector.
+	value := threadSynthetic("ak", "ia", strings.Repeat("qxz", 6))
+	full := "before " + value + " after"
+	for i := 1; i < len(full); i++ {
+		checkThreadFinalSplit(t, full, i, func(left, right string) bool {
+			return left+right == "before "+redaction.Marker+" after"
+		})
+	}
+}
+
+func TestThreadRelatedProposals(t *testing.T) {
+	proposal := threadSynthetic("MARSHAL_", "PROPOSAL ", "synthetic payload")
+	for i := 1; i < len(proposal); i++ {
+		rs := []ThreadRecord{ownerRecord(1, "a", ThreadRunning),
+			textRecord(2, ct.EventText, "before"),
+			textRecord(3, ct.EventText, proposal[:i]),
+			textRecord(4, ct.EventTextDelta, proposal[i:])}
+		got := ProjectThread(rs)
+		if got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 3 {
+			t.Fatalf("missing proposal blocks at %d", i)
+		}
+		b := got.Turns[0].Blocks
+		if b[0].Text != "before" || b[1].Text != "" || b[2].Text != "" {
+			t.Fatalf("invalid block-edge suppression at %d", i)
+		}
+		checkThreadFinalSplit(t, proposal, i, func(left, right string) bool {
+			return left == "" && right == ""
+		})
+		checkThreadFinalSplit(t, "before\n  "+proposal+"\nafter", len("before\n  ")+i, func(left, right string) bool {
+			return left == "before" && right == "\nafter"
+		})
+	}
+}
+
+func TestThreadArgumentProse(t *testing.T) {
+	for _, text := range []string{"Don't change the user's notes", "Open http://localhost:8080/@scope/pkg.", `"mode\u003dmanual"`, `"see\u003a notes"`,
+		`"password\u003`, `{"cmd":"don't change it"}`, "run '--verbose' \\\n  details"} {
+		checkThreadMask(t, text, "", text, true)
+		for i := 1; i < len(text); i++ {
+			checkThreadFinalSplit(t, text, i, func(left, right string) bool {
+				return left == text[:i] && right == text[i:]
+			})
+		}
+	}
+	for _, prefix := range []string{"Don't paste ", "It's here ", "Users' notes "} {
+		head := prefix + "MARSHAL_MCP_" + "TOKEN="
+		checkThreadMask(t, head, "'QXZ' after", prefix+redaction.Marker+" after", true)
+	}
+	for _, quote := range []string{"'", "\""} {
+		for _, newline := range []string{"\n", "\r\n"} {
+			head := "run " + quote + "--token" + quote + " \\" + newline + "  "
+			full := head + "QXZ --verbose details"
+			for i := 1; i < len(full); i++ {
+				checkThreadFinalSplit(t, full, i, func(left, right string) bool {
+					return strings.HasPrefix(left+right, "run ") && strings.HasSuffix(left+right, " --verbose details") &&
+						!strings.ContainsAny(left+right, "QXZ")
+				})
+			}
+		}
 	}
 }

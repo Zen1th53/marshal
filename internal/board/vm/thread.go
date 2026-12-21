@@ -228,9 +228,8 @@ func (out *Thread) displayMessage(blocks []ThreadBlock, indices []int) {
 		b.Text = out.display(b.Text, b.State)
 		return
 	}
-	var raw strings.Builder
-	offsets := []int{0}
-	for _, i := range indices {
+	parts := make([]string, len(indices))
+	for n, i := range indices {
 		s := blocks[i].Text
 		if len(s) > threadScanBytes || !utf8.ValidString(s) {
 			out.Truncated = true
@@ -239,23 +238,174 @@ func (out *Thread) displayMessage(blocks []ThreadBlock, indices []int) {
 			}
 			return
 		}
-		if raw.Len() > 0 {
-			raw.WriteByte(0) // a block edge is also a possible word boundary
-		}
-		part := threadCSI.ReplaceAllString(s, "\x00")
-		raw.WriteString(part)
-		offsets = append(offsets, offsets[len(offsets)-1]+len(redaction.StripDiagnosticControls(part)))
+		parts[n] = s
 	}
-	text := redaction.StripDiagnosticControls(raw.String())
+	// A CSI sequence can itself straddle a block edge. Preserve source
+	// offsets until the controls have been removed from each part.
+	source := strings.Join(parts, "")
+	if threadCSI.MatchString(source) {
+		source = threadCSI.ReplaceAllStringFunc(source, func(seq string) string {
+			return strings.Repeat("\x00", len(seq))
+		})
+	}
+	original := strings.ReplaceAll(source, "\r\n", "\n")
+	var raw strings.Builder
+	labels := make(threadMarks, 0, len(source))
+	for n, part := range parts {
+		part, source = source[:len(part)], source[len(part):]
+		if n > 0 {
+			raw.WriteByte(0)
+		}
+		raw.WriteString(part)
+		parts[n] = redaction.StripDiagnosticControls(part)
+		for range len(parts[n]) {
+			labels = append(labels, byte(n))
+		}
+	}
+	text := strings.Join(parts, "")
+	state := blocks[indices[len(indices)-1]].State
+	partial := state != ThreadComplete
 	marks := threadScan(text)
 	marks.boundaries(raw.String(), text)
-	if threadProtocolExcerpt(text) || constitution.ContainsMarshalProtocol(text) {
+	// The start of a block is also a possible line start. If a proposal
+	// follows prose without a newline, suppress through its logical end.
+	pos := 0
+	for _, part := range parts {
+		if pos > 0 && text[pos-1] != '\n' {
+			line, _, newline := strings.Cut(text[pos:], "\n")
+			if threadProposalLine(line, partial && !newline) {
+				marks.hide(pos, pos+len(line), threadOmitMark)
+			}
+		}
+		pos += len(part)
+	}
+	// Keep source labels aligned through the same line filtering as the
+	// security marks. A removed proposal may occupy several entire blocks.
+	originalLen := len(text)
+	_, labels = threadProse(text, partial, labels)
+	text, marks = threadProse(text, partial, marks)
+	if threadWithhold(text, partial) {
 		marks.hide(0, len(text), threadSecretMark)
+	}
+	// Recheck the visible prose, since removing a line can form a new match.
+	if len(text) != originalLen {
+		for i, kind := range threadScan(text) {
+			if kind != 0 {
+				marks[i] = kind
+			}
+		}
+	}
+	pos = 0
+	for n := range parts {
+		start := pos
+		for pos < len(labels) && labels[pos] == byte(n) {
+			pos++
+		}
+		part := text[start:pos]
+		local := marks[start:pos]
+		// A block can also begin a standalone credential even when the
+		// previous block ended in a word.
+		for j, kind := range threadScan(part) {
+			if kind != 0 && local[j] == 0 {
+				local[j] = kind
+			}
+		}
+		parts[n] = local.render(part)
+	}
+	threadFinishParts(parts)
+	if len(original) != originalLen && threadAmbiguous(original, strings.Join(parts, ""), state) {
+		for n := range parts {
+			parts[n] = redaction.Marker
+		}
 	}
 	for n, i := range indices {
 		b := &blocks[i]
-		b.Text = out.displayMarked(b.Text, b.State, marks[offsets[n]:offsets[n+1]])
+		// Do not reinterpret a cut through a safe URL, email or quoted
+		// argument as the end of that value.
+		if parts[n] == redaction.StripDiagnosticControls(b.Text) && !threadCSI.MatchString(b.Text) {
+			b.Text = redaction.StripDiagnosticControls(out.prefix(b.Text))
+		} else {
+			b.Text = out.prefix(parts[n])
+		}
 	}
+}
+
+// Run the shared detectors on intact message text. Keep unchanged prose
+// on its side of each tool, even when a replacement spans a block edge.
+func threadFinishParts(parts []string) {
+	text := strings.Join(parts, "")
+	safe := threadFinish(text)
+	if safe == text {
+		return
+	}
+	// For account-only changes keep the masked local part and domain on
+	// their original sides of each edge, including when case changes.
+	if strings.Contains(text, "@") && threadEmail.ReplaceAllStringFunc(text, threadMaskAddress) == safe {
+		threadAccountParts(parts, text, safe)
+		return
+	}
+	// Shared transforms return text without offsets. Re-sanitize only the
+	// prefixes ending at a block edge (at most threadBlocks-1). An edit
+	// crossing that edge may invalidate the tail of the prefix. Only take
+	// the part confirmed by the full scan, always from its safe output.
+	pos, prev := 0, 0
+	for i, part := range parts {
+		pos += len(part)
+		end := len(safe)
+		if pos < len(text) {
+			prefix := threadFinish(text[:pos])
+			end = prev
+			for end < min(len(prefix), len(safe)) && prefix[end] == safe[end] {
+				end++
+			}
+			for end > prev && end < len(safe) && !utf8.RuneStart(safe[end]) {
+				end--
+			}
+		}
+		parts[i] = safe[prev:end]
+		prev = end
+	}
+}
+
+// Translate cuts through the account mask by rune. The ellipsis belongs
+// to the first withheld character. Domain clipping consumes no extra space.
+func threadAccountParts(parts []string, text, safe string) {
+	matches := threadEmail.FindAllStringIndex(text, -1)
+	pos, prev, delta := 0, 0, 0
+	for i, part := range parts {
+		pos += len(part)
+		for len(matches) > 0 && matches[0][1] <= pos {
+			a, b := matches[0][0], matches[0][1]
+			delta += len(threadMaskAddress(text[a:b])) - (b - a)
+			matches = matches[1:]
+		}
+		end := pos + delta
+		if len(matches) > 0 && matches[0][0] < pos {
+			a, b := matches[0][0], matches[0][1]
+			masked := threadMaskAddress(text[a:b])
+			local, domain, ok := strings.Cut(masked, "@")
+			end = a + delta
+			if ok {
+				left, right, at := strings.Cut(text[a:pos], "@")
+				end += threadRuneOffset(local, utf8.RuneCountInString(left))
+				if at {
+					end += 1 + threadRuneOffset(domain, utf8.RuneCountInString(right))
+				}
+			}
+		}
+		parts[i] = safe[prev:end]
+		prev = end
+	}
+}
+
+func threadRuneOffset(s string, n int) int {
+	for i := range s {
+		if n == 0 {
+			return i
+		}
+		n--
+	}
+	return len(s)
 }
 
 func threadID(s string) bool {
@@ -301,6 +451,10 @@ func threadMaskAddress(address string) string {
 	return redaction.Marker
 }
 
+// Keep the shared netrc envelope intact when another match inside it
+// would otherwise replace the machine or login before the shared pass.
+var threadNetrc = regexp.MustCompile(`(?i)\b(?:machine\s+\S+|default)[\s\S]{0,100}?\bpassword\s+\S+`)
+
 // Streaming snapshots can stop inside a short header value or a quoted
 // assignment. Consume escaped delimiters and withhold through the matching
 // quote or end of input before generic assignment redaction loses context.
@@ -316,12 +470,38 @@ const threadFlag = `-{1,2}(?:[a-z0-9]+[-_])*(?:token|e[-_]?mail|password|passwd|
 const threadContinuation = `(?:\\\n[ \t]*)*`
 
 var threadArrayFlag = regexp.MustCompile(`(?i)("` + threadFlag + `"\s*,\s*")(?:[^"\\]|\\.)+`)
-var threadFlagHead = regexp.MustCompile(`(?i)(?:^|[\s"'\x60(\[{=,:;|&])` + threadFlag + `(?:=|[ \t]+)` + threadContinuation)
+var threadFlagHead = regexp.MustCompile(`(?i)(?:^|[\s"'\x60(\[{=,:;|&])` + threadFlag + `["']?(?:=|[ \t]+)` + threadContinuation)
 var threadAssignment = regexp.MustCompile(`(?i)\b(?:` + threadSecretName + `|(?:set-)?cookie)["']?\s*[:=]\s*` + threadContinuation)
 var threadShellWord = regexp.MustCompile(`(?s)^(?:` + threadQuotedValue + `|[^\s"'\\;]|\\.)+`)
 var threadStructuredValue = regexp.MustCompile(`(?s)^(?:` + threadQuotedValue + `|[^\s,}\]"'{\[]+)`)
 var threadDouble = regexp.MustCompile(`(?s)` + threadDoubleValue)
-var threadLiteral = regexp.MustCompile(`(?s)` + threadQuotedValue)
+
+// An apostrophe within a word cannot open a quoted argument. Keep byte
+// positions in the original string, including for non-ASCII contractions.
+func threadLiterals(s string) [][]int {
+	var spans [][]int
+	for i := 0; i < len(s); i++ {
+		q := s[i]
+		if q != '"' && q != '\'' {
+			continue
+		}
+		if q == '\'' {
+			prev, _ := utf8.DecodeLastRuneInString(s[:i])
+			if unicode.IsLetter(prev) || unicode.IsDigit(prev) {
+				continue
+			}
+		}
+		start := i
+		for i++; i < len(s) && s[i] != q; i++ {
+			if s[i] == '\\' {
+				i++
+			}
+		}
+		spans = append(spans, []int{start, min(i+1, len(s))})
+	}
+	return spans
+}
+
 var threadKey = regexp.MustCompile(`(?is)-----BEGIN[ A-Z0-9_-]* PRIVATE KEY-----.*?(?:-----END[ A-Z0-9_-]* PRIVATE KEY-----|$)`)
 
 // A byte belongs to the union of all matches. In particular a token inside
@@ -331,6 +511,7 @@ type threadMarks []byte
 const (
 	threadSecretMark byte = iota + 1
 	threadFlagMark
+	threadOmitMark
 )
 
 func (m threadMarks) hide(start, end int, kind byte) {
@@ -348,12 +529,13 @@ func (m threadMarks) render(s string) string {
 			continue
 		}
 		out.WriteString(s[start:i])
+		omit := m[i] == threadOmitMark
 		if m[i] == threadFlagMark {
 			out.WriteString("[redacted]")
-		} else {
+		} else if !omit {
 			out.WriteString(redaction.Marker)
 		}
-		for i < len(m) && m[i] != 0 {
+		for i < len(m) && m[i] != 0 && (m[i] == threadOmitMark) == omit {
 			i++
 		}
 		start = i
@@ -367,7 +549,7 @@ func (m threadMarks) render(s string) string {
 
 func threadScan(s string) threadMarks {
 	m := make(threadMarks, len(s))
-	for _, re := range []*regexp.Regexp{threadKey, threadAuthorization, threadCookie, threadToken, threadQuery, threadUserinfo} {
+	for _, re := range []*regexp.Regexp{threadKey, threadNetrc, threadAuthorization, threadCookie, threadToken, threadQuery, threadUserinfo} {
 		for _, p := range re.FindAllStringIndex(s, -1) {
 			m.hide(p[0], p[1], threadSecretMark)
 		}
@@ -385,13 +567,13 @@ func threadScan(s string) threadMarks {
 // layer even for a cut command string, keeping byte offsets for the original
 // spelling. The raw and decoded scans contribute to the same mask.
 func (m threadMarks) arguments(s string) {
-	if !strings.ContainsAny(s, "-=:") {
+	if !strings.ContainsAny(s, "-=:\\") {
 		return
 	}
 	for _, p := range threadArrayFlag.FindAllStringSubmatchIndex(s, -1) {
 		m.hide(p[3], p[1], threadFlagMark)
 	}
-	literals := threadLiteral.FindAllStringIndex(s, -1)
+	literals := threadLiterals(s)
 	m.words(s, literals)
 	if !strings.Contains(s, `\`) {
 		return
@@ -399,7 +581,7 @@ func (m threadMarks) arguments(s string) {
 	for _, p := range threadDouble.FindAllStringIndex(s, -1) {
 		start := p[0] + 1
 		lit := s[start:p[1]]
-		if !strings.Contains(lit, `\`) || !strings.ContainsAny(lit, "-=:") {
+		if !strings.Contains(lit, `\`) {
 			continue
 		}
 		var decoded strings.Builder
@@ -425,7 +607,7 @@ func (m threadMarks) arguments(s string) {
 		offsets = append(offsets, start+i)
 		value := decoded.String()
 		inner := make(threadMarks, len(value))
-		inner.words(value, threadLiteral.FindAllStringIndex(value, -1))
+		inner.words(value, threadLiterals(value))
 		for i, kind := range inner {
 			if kind != 0 {
 				m.hide(offsets[i], offsets[i+1], kind)
@@ -459,7 +641,8 @@ func (m threadMarks) words(s string, literals [][]int) {
 				tight = q[0] == a || q[0]+1 == a
 			}
 			if b >= limit {
-				continue
+				// A supposed closing quote may open the assignment value.
+				limit, tight = len(s), false
 			}
 			matcher := threadShellWord
 			if head == threadAssignment && strings.ContainsAny(s[a:b], `"'`) {
@@ -571,16 +754,21 @@ func threadProtocolExcerpt(s string) bool {
 	return false
 }
 
+const threadProposal = "MARSHAL_PROPOSAL"
+
+func threadProposalLine(line string, partial bool) bool {
+	trimmed := strings.TrimSpace(line)
+	return strings.HasPrefix(trimmed, threadProposal) ||
+		(partial && trimmed != "" && strings.HasPrefix(threadProposal, trimmed))
+}
+
 func threadProse(s string, partial bool, marks threadMarks) (string, threadMarks) {
-	const prefix = "MARSHAL_PROPOSAL"
 	lines := strings.Split(s, "\n")
 	keep := lines[:0]
 	kept := marks[:0]
 	pos := 0
 	for i, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if !strings.HasPrefix(trimmed, prefix) &&
-			!(partial && i == len(lines)-1 && trimmed != "" && strings.HasPrefix(prefix, trimmed)) {
+		if !threadProposalLine(line, partial && i == len(lines)-1) {
 			if marks != nil {
 				if len(keep) > 0 {
 					kept = append(kept, marks[pos-1])
@@ -600,7 +788,7 @@ var threadCSI = regexp.MustCompile(`(?:\x1b\[|\x{9b})[0-?]*[ -/]*(?:[@-~]|$)`)
 
 // A control can precede a name as well as interrupt it. Check plausible
 // starts on the joined text using fixed lookahead per removed boundary.
-var threadStart = regexp.MustCompile(`(?i)^(?:marshal_|passw|passph|authorization|auth|cookie|set-cookie|bearer|secret|credentials?|token|key|api|access|refresh|private|client|gh[pousr]_|github_pat_|sk-|xox[baprs]-|ya29\.|AIza|AKIA|ABIA|ACCA|ASIA|eyJ|--)`)
+var threadStart = regexp.MustCompile(`(?i)^(?:machine|default|marshal_|passw|passph|authorization|auth|cookie|set-cookie|bearer|secret|credentials?|token|key|api|access|refresh|private|client|gh[pousr]_|github_pat_|sk-|xox[baprs]-|ya29\.|AIza|AKIA|ABIA|ACCA|ASIA|eyJ|--)`)
 
 func (m threadMarks) boundaries(raw, clean string) {
 	var out strings.Builder
@@ -633,10 +821,7 @@ func (m threadMarks) boundaries(raw, clean string) {
 }
 
 func (out *Thread) display(s string, proseState ThreadState) string {
-	return out.displayMarked(s, proseState, nil)
-}
-
-func (out *Thread) displayMarked(s string, proseState ThreadState, marks threadMarks) string {
+	var marks threadMarks
 	if len(s) > threadScanBytes || !utf8.ValidString(s) {
 		out.Truncated = true
 		return redaction.Marker
@@ -644,28 +829,12 @@ func (out *Thread) displayMarked(s string, proseState ThreadState, marks threadM
 	raw := threadCSI.ReplaceAllString(s, "\x00")
 	clean := redaction.StripDiagnosticControls(raw)
 	if clean != s {
-		if marks == nil {
-			marks = make(threadMarks, len(clean))
-		}
+		marks = make(threadMarks, len(clean))
 		marks.boundaries(raw, clean)
 	}
 	safe := threadScrub(clean, proseState, marks)
-	if clean != s {
-		// A removed control can either join a split credential or erase
-		// the word boundary before one. Check both readings independently.
-		separated := strings.Map(func(r rune) rune {
-			if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
-				return ' '
-			}
-			return r
-		}, raw)
-		baseline := separated
-		if proseState != "" {
-			baseline, _ = threadProse(separated, proseState != ThreadComplete, nil)
-		}
-		if other := threadScrub(separated, proseState, nil); other != baseline && other != safe {
-			return redaction.Marker
-		}
+	if clean != s && threadAmbiguous(raw, safe, proseState) {
+		return redaction.Marker
 	}
 	// Controls still consume the original byte budget.
 	if len(s) > threadBytes && safe == clean && !threadCSI.MatchString(s) {
@@ -674,18 +843,30 @@ func (out *Thread) displayMarked(s string, proseState ThreadState, marks threadM
 	return out.prefix(safe)
 }
 
+// A removed control can either join a split credential or erase the word
+// boundary before one. Check both readings independently. A CRLF is one
+// line ending, including when it follows a shell continuation.
+func threadAmbiguous(raw, safe string, state ThreadState) bool {
+	separated := strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
+			return ' '
+		}
+		return r
+	}, strings.ReplaceAll(raw, "\r\n", "\n"))
+	baseline := separated
+	if state != "" {
+		baseline, _ = threadProse(separated, state != ThreadComplete, nil)
+	}
+	other := threadScrub(separated, state, nil)
+	return other != baseline && other != safe
+}
+
 func threadScrub(safe string, proseState ThreadState, marks threadMarks) string {
 	partial := proseState != "" && proseState != ThreadComplete
 	if proseState != "" {
 		safe, marks = threadProse(safe, partial, marks)
 	}
-	tail := strings.TrimSpace(safe)
-	protocol := strings.LastIndex(tail, "MARSHAL P")
-	if threadPendingPassword(tail) || threadUnfinishedKey(safe, partial) ||
-		(protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", tail[protocol:])) || threadProtocolExcerpt(safe) {
-		return redaction.Marker
-	}
-	if constitution.ContainsMarshalProtocol(safe) {
+	if threadWithhold(safe, partial) {
 		return redaction.Marker
 	}
 	local := threadScan(safe)
@@ -694,7 +875,18 @@ func threadScrub(safe string, proseState ThreadState, marks threadMarks) string 
 			local[i] = kind
 		}
 	}
-	safe = local.render(safe)
+	return threadFinish(local.render(safe))
+}
+
+func threadWithhold(safe string, partial bool) bool {
+	tail := strings.TrimSpace(safe)
+	protocol := strings.LastIndex(tail, "MARSHAL P")
+	return threadPendingPassword(tail) || threadUnfinishedKey(safe, partial) ||
+		(protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", tail[protocol:])) ||
+		threadProtocolExcerpt(safe) || constitution.ContainsMarshalProtocol(safe)
+}
+
+func threadFinish(safe string) string {
 	safe = threadPortPath.ReplaceAllStringFunc(safe, threadEscapePath)
 	safe = redaction.RedactContent(redaction.RedactAll(safe), nil)
 	safe = threadEmail.ReplaceAllStringFunc(safe, threadMaskAddress)
