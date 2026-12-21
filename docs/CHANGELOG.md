@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- When a Manual build makes no changes and a check fails, the reply now favors the worker’s explanation over an unrelated observation such as “The parser cannot accept empty input.”
 - Continue on the Web Board works in a fresh project and records the request in the project audit log.
 - After a failed check with no changes, Manual build replies keep the worker’s blocking sentence even when a long report ends with “I cannot build because the required fixture is absent.”
 

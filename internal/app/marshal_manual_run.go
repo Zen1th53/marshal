@@ -1680,6 +1680,7 @@ var (
 	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t]+|\n+`)
 	// On failed checks an explicit blocker needs no topic. Keep ambiguous
 	// words like "only" tied to the original scope or stopping context.
+	workerSelfBlock  = regexp.MustCompile(`(?i)\b(?:i|we)(?:['’](?:m|re)| (?:am|are|was|were))? (?:` + explicitBlock + `)\b`)
 	workerStopTopic  = regexp.MustCompile(`(?i)\b(?:proceed|continue|missing|` + explicitBlock + `)\b`)
 	workerScopeTopic = regexp.MustCompile(`(?i)\b(?:scope|permissions?|authori[sz](?:ation|ed?|es)|write access|read-only)\b`)
 	workerBlockWords = regexp.MustCompile(`(?i)\b(?:outside|limited|only|` + explicitBlock + `)\b`)
@@ -1704,6 +1705,11 @@ func workerScopeBlocker(h marshal.HandIn) string {
 // The worker can also be blocked by something other than permissions.
 func noChangeCheckReason(h marshal.HandIn) string {
 	reason := workerScopeBlocker(h)
+	if reason == "" {
+		// An observation about what a tool cannot do can precede the
+		// worker's own explanation of why they stopped.
+		reason = workerBlocker(h, workerSelfBlock)
+	}
 	if reason == "" {
 		reason = workerBlocker(h, workerStopTopic)
 	}

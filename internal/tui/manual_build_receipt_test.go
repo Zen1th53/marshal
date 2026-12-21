@@ -33,7 +33,9 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 		{"denied", "", "Bash permission was denied while generating result.txt.", " was not allowed to run ", "refused", ""},
 		{"agy-denied", "", "Bash permission was denied while generating result.txt.", " was not allowed to run ", "refused", ""},
 		{"missing", "", "I cannot proceed because the required fixture is missing.", "check failed: exit 7 — not offered for merge", "applied", "check failed: exit 7"},
+		{"observation-first", "", "I cannot proceed because the required fixture is missing.", "check failed: exit 7 — not offered for merge", "applied", "check failed: exit 7"},
 		{"absent", "", "I cannot build because the required fixture is absent.", "check failed: exit 7 — not offered for merge", "applied", "check failed: exit 7"},
+		{"observation-last", "", "I cannot build because the required fixture is absent.", "check failed: exit 7 — not offered for merge", "applied", "check failed: exit 7"},
 		{"scope", "", "The task architecture authorizes writes only in another folder.", "check failed: exit 7 — not offered for merge", "applied", "check failed: exit 7"},
 		{"committed", "printf done > result.txt\ngit add result.txt\ngit -c commit.gpgsign=false commit -qm 'Worker result'\n", "Generated and committed result.txt.", "changed result.txt", "applied", check + " (exit 0)"},
 	} {
@@ -65,8 +67,16 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 			w.mu.Lock()
 			w.state.KnownSecrets = []string{known}
 			w.mu.Unlock()
+			reply := tc.reply
+			const observation = "The parser cannot accept empty input."
+			switch tc.name {
+			case "observation-first":
+				reply = observation + " " + reply
+			case "observation-last":
+				reply += " " + observation
+			}
 			// Put the exit beyond the generic 300-character error preview.
-			reply := tc.reply + " " + secret + strings.Repeat(" detail", 40) + "\n\u202e"
+			reply += " " + secret + strings.Repeat(" detail", 40) + "\n\u202e"
 			if tc.name != "committed" {
 				// A long report's preview used to hide the blocking sentence.
 				reply = strings.Repeat("I inspected the project files. ", 150) + "\n" + reply

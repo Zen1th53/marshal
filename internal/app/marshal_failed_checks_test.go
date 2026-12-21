@@ -13,12 +13,21 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 	const scope = "Write permission was denied."
 	const fixture = "I cannot proceed because the required fixture is missing."
 	const absent = "I cannot build because the required fixture is absent."
+	const observation = "The parser cannot accept empty input."
+	const unable = "We were unable to generate the index."
 	intro := strings.Repeat("I inspected the files. ", 250)
 	for _, tc := range []struct{ claim, want string }{
 		{intro + scope, scope},
 		{fixture, fixture},
 		{intro + fixture, fixture},
 		{intro + absent, absent},
+		{intro + observation + " " + fixture, fixture},
+		{intro + fixture + " " + observation, fixture},
+		{intro + observation + " " + absent, absent},
+		{intro + absent + " " + observation, absent},
+		{intro + observation + " " + scope, scope},
+		{intro + "The compiler could not resolve imports. " + unable, unable},
+		{intro + observation + " I can’t build with ghp_" + strings.Repeat("a", 36) + ".", "I can’t build with " + redaction.Marker + "."},
 		{intro + "I cannot build with ghp_" + strings.Repeat("a", 36) + ".", "I cannot build with " + redaction.Marker + "."},
 		{"I only inspected files. " + intro + "I couldn’t build the index.", "I couldn’t build the index."},
 		{"The fixture was absent.", "The fixture was absent."},
@@ -27,6 +36,9 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 			BaseCommit: "base", ResultCommit: "base", Claims: []string{tc.claim},
 			CheckResults:    []marshal.CheckResult{{Command: "test -f result"}},
 			RuntimeObserved: []marshal.CommandRecord{{Command: "test -f result", ExitCode: 7}},
+		}
+		if got := noChangeCheckReason(h); got != ". The worker said: "+strings.TrimSuffix(tc.want, ".") {
+			t.Errorf("Manual reply reason: %q, want %q", got, tc.want)
 		}
 		if got := unchangedBuildFailureReason(h); got != "check failed: exit 7. The worker said: "+tc.want {
 			t.Errorf("returned hand-in: %q, want exit and %q", got, tc.want)
