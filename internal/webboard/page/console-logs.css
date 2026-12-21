@@ -1,0 +1,79 @@
+/* Inherit the Console palette, system fonts and 6/4 px radii from the shell. */
+#console-shell .console-logs {
+  flex:1; display:flex; flex-direction:column; min-height:0; min-width:0;
+  width:100%; max-width:1180px; margin-inline:auto; padding:22px 24px 14px;
+  overflow-y:auto; --log-ground:#07090c;
+}
+[data-theme="light"] #console-shell .console-logs { --log-ground:#fff; }
+#console-shell .cl-head {
+  display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:16px;
+}
+#console-shell .cl-head h1 { margin:0; font:600 22px/1.2 var(--sans); letter-spacing:-.02em; }
+#console-shell .cl-count { color:var(--muted); font:12px var(--mono); }
+#console-shell :is(.cl-bar,.cl-sources,.cl-level) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0;
+  color:var(--muted); font:12.5px var(--mono);
+}
+#console-shell .cl-bar { margin-bottom:12px; }
+#console-shell .cl-sources { gap:6px; }
+#console-shell .cl-bar :is(button,input,select) {
+  font:inherit; min-width:0; min-height:36px; padding:0 10px;
+  border:1px solid var(--line); border-radius:var(--radius-sm);
+  color:var(--text); background:var(--panel);
+}
+#console-shell .cl-bar input { flex:1 1 160px; caret-color:var(--accent); }
+#console-shell .cl-bar input::placeholder { color:var(--muted); }
+#console-shell .cl-bar button { background:none; color:var(--muted); }
+#console-shell .cl-bar button[aria-pressed="true"] { color:var(--text); }
+#console-shell .cl-bar .cl-source[aria-pressed="true"] {
+  border-color:color-mix(in oklab,var(--line),var(--text) 45%); background:var(--panel);
+}
+#console-shell .cl-source[aria-pressed="false"] { text-decoration:line-through; }
+#console-shell .cl-tail::before {
+  content:""; display:inline-block; width:7px; height:7px; margin-right:8px;
+  background:var(--muted); border-radius:50%;
+}
+#console-shell .cl-tail[aria-pressed="true"]::before { background:var(--ok); }
+#console-shell .cl-scroll {
+  flex:1; min-height:240px; overflow-y:auto; overflow-anchor:none; overscroll-behavior:contain;
+  scrollbar-width:thin; border:1px solid var(--line); border-radius:var(--radius);
+  padding:4px 0 10px; background:var(--log-ground);
+}
+#console-shell .cl-scroll ol { list-style:none; margin:0; padding:0; }
+#console-shell :is(.cl-block,.cl-empty) { padding:10px 14px 0; }
+#console-shell .cl-header {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px; color:var(--muted);
+  font:11.5px var(--mono); padding-bottom:3px; font-variant-numeric:tabular-nums;
+}
+#console-shell .cl-rule { flex:1; height:1px; margin-inline:6px; background:var(--line); }
+#console-shell .cl-chip {
+  padding:2px 7px; border-radius:var(--radius-sm); max-width:100%; overflow-wrap:anywhere;
+  color:var(--text); background:color-mix(in oklab,var(--text) 7%,transparent);
+}
+#console-shell .cl-origin { color:var(--accent); background:color-mix(in oklab,var(--accent) 15%,transparent); }
+#console-shell .cl-line .cl-toggle {
+  display:flex; align-items:baseline; gap:10px; width:100%; padding:2px 0; min-height:28px;
+  border:0; border-radius:var(--radius-sm); background:none; color:var(--text);
+  text-align:left; font:12.5px/1.7 var(--mono);
+}
+#console-shell .cl-toggle span:first-child:not(.cl-message) { flex:0 0 46px; }
+#console-shell :is(.cl-empty,.cl-branch,.cl-info,.cl-debug) { color:var(--muted); }
+#console-shell .cl-warn { color:var(--warn); }
+#console-shell .cl-error { color:var(--bad); }
+#console-shell .cl-message { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#console-shell [aria-expanded="true"] .cl-message { white-space:pre-wrap; overflow-wrap:anywhere; }
+#console-shell .cl-line pre {
+  margin:2px 0 8px 56px; padding:8px 12px; border-left:2px solid var(--accent);
+  font:12px/1.7 var(--mono); color:var(--muted); white-space:pre-wrap; overflow-wrap:anywhere;
+}
+#console-shell .console-logs :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#console-shell .console-logs .cl-scroll:focus-visible { outline-offset:-2px; }
+#console-shell .console-logs [hidden] { display:none; }
+@media (max-width:640px), (pointer:coarse) {
+  #console-shell .console-logs { padding:16px 12px 12px; }
+  #console-shell .cl-bar :is(button,input,select), #console-shell .cl-line .cl-toggle {
+    min-height:44px; min-width:44px; align-items:center;
+  }
+  #console-shell .cl-level span { display:none; }
+  #console-shell .cl-line pre { margin-left:0; }
+}
