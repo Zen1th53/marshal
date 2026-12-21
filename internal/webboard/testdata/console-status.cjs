@@ -555,8 +555,14 @@ test('fit drops whole segments in order, keeps compact mode and alternate engine
   line.firstChild.click();
   assert.match(info.textContent, /fixed.*next goal/);
   assert.ok(!shown().includes('engine'));
-  line.children.at(-1).click();
+  assert.ok(!shown().includes('alternate'));
+  const remaining = order.filter(id => id !== 'engine');
+  assert.deepEqual(shown(), remaining);
+  api.switchEngine(new Element('button'));
   assert.equal(calls, 1);
+  assert.deepEqual(shown(), remaining);
+  list.children[1].firstChild.click();
+  assert.deepEqual(shown(), order);
   api.destroy();
   assert.equal(root.children.length, 0);
   assert.ok(!line.resize);
@@ -647,6 +653,11 @@ test('open chats only show CPU during work or thermal pressure', async () => {
 });
 
 test('both modes keep authorized keyboard access within 110 pixels', async () => {
+  // The narrow selector must include the full phone selector plus the
+  // extra state attribute, otherwise the swap glyph wins the cascade.
+  const phone = '#console-shell .cs-line[data-phone="true"] .cs-item[data-id="mode"]';
+  assert.ok(css.includes(phone + ' .cs-swap { display:inline; }'));
+  assert.ok(css.includes(phone + '[data-narrow="true"] .cs-swap { display:none; }'));
   for (const mode of ['auto', 'manual']) {
     for (const authorized of [true, false]) {
       let calls = 0;
@@ -668,4 +679,32 @@ test('both modes keep authorized keyboard access within 110 pixels', async () =>
       }
     }
   }
+});
+
+test('a frozen frame resets each known limit at its own deadline', async () => {
+  const now = Date.parse('2026-01-01T12:01:00Z');
+  const reset = seconds => new Date(now + seconds * 1000).toISOString();
+  const { api, item, cards, current } = await mount({}, { now, snapshot: {
+    ...snapshot, marshal: { provider: 'test', limit5hPct: 0, weeklyPct: 20 },
+    limits: [{ provider: 'test', asOf: reset(0), rows: [
+      { window: '5h', percentLeft: 0, resetsAt: reset(5) },
+      { window: 'wk', percentLeft: 20, resetsAt: reset(15) },
+      { window: '5h', percentLeft: 0, resetsAt: reset(45), otherModel: true }
+    ] }]
+  } });
+  function check(five, week) {
+    const label = '5h ' + five + '% used · wk ' + week + '% used';
+    const el = item('limits');
+    assert.equal(find(el, x => hasClass(x, 'cs-val')).textContent, label);
+    assert.equal(el.attrs['aria-label'], 'Limits · ' + label);
+    assert.equal(find(el, x => hasClass(x, 'cs-meter')).firstChild.style.width, Math.max(five, week) + '%');
+    for (const preview of [current, cards[3].children[1]]) {
+      assert.ok(preview.children.some(part => part.textContent === label));
+    }
+  }
+  check(100, 80);
+  api.tick(now + 5000);
+  check(0, 80);
+  api.tick(now + 15000);
+  check(0, 0);
 });

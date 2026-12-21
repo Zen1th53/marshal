@@ -60,8 +60,22 @@ function readings(frame, repository, clock, now) {
   const taskValid = tasks?.total > 0 && count(tasks.done) && tasks.done <= tasks.total;
   const taskFailed = count(tasks?.failed) ? tasks.failed : 0;
 
-  const used5h = percent(limit5hPct) ? 100 - limit5hPct : null;
-  const usedWk = percent(weeklyPct) ? 100 - weeklyPct : null;
+  // As in limitPercent, a reported window returns to full at its own
+  // reset. Another family can still limit the same account.
+  function used(window, left) {
+    if (!percent(left)) return null;
+    let before = 100, after = 100;
+    for (const row of account?.rows || []) {
+      const kind = row.window === "wk" ? "weekly" : row.window;
+      if (row.otherModel || kind !== window || !percent(row.percentLeft)) continue;
+      before = Math.min(before, row.percentLeft);
+      if (!(Date.parse(row.resetsAt) <= now)) after = Math.min(after, row.percentLeft);
+    }
+    // Never apply a reset from an unrelated reading to the headline.
+    return 100 - (before === left ? after : left);
+  }
+  const used5h = used("5h", limit5hPct);
+  const usedWk = used("weekly", weeklyPct);
   // Match the Board quota deadline even when there is no new frame.
   const stale = Boolean(limitsStale || account?.stale || account?.err ||
     now - Date.parse(account?.asOf) >= (account?.freshForSec || 1800) * 1000);
@@ -271,7 +285,8 @@ export function renderStatus(root, options) {
     mode.dataset.narrow = "false";
     alternate.textContent = "Engine";
     alternate.title = "Switch engine";
-    alternate.hidden = !callbacks.engine || !!engine;
+    // An explicit opt-out leaves engine selection to Functions.
+    alternate.hidden = !callbacks.engine || !!engine || !enabled(preference.layout).includes("engine");
     if (width > 0) {
       for (const id of dropOrder) {
         if (line.scrollWidth <= width) break;
@@ -287,7 +302,7 @@ export function renderStatus(root, options) {
       }
     }
     if (line.contains(focused) && focused.hidden) {
-      (focused === alternate ? engine : focused === engine && !alternate.hidden ? alternate : mode).focus();
+      (focused === alternate ? (engine || mode) : focused === engine && !alternate.hidden ? alternate : mode).focus();
     }
   }
 
@@ -525,7 +540,7 @@ export function renderStatus(root, options) {
     const nextTime = now !== undefined ? formatClock(now) : resolveClock(options, options.snapshot);
     if (now !== undefined) ticked = nextTime;
     const next = readings(options.snapshot, options.repository, nextTime, timestamp(now));
-    if (nextTime === values.time && next.limits?.stale === values.limits?.stale) return;
+    if (nextTime === values.time && next.limits?.text === values.limits?.text) return;
     values = next;
     paint();
   }
@@ -536,6 +551,8 @@ export function renderStatus(root, options) {
   return {
     update,
     tick,
+    // Functions can use this action even with the engine segment off.
+    switchEngine(anchor) { callbacks.engine?.(anchor); },
     open() { editor.showModal(); close.focus(); },
     destroy() { resize.disconnect(); editor.close(); root.replaceChildren(); }
   };

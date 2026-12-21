@@ -173,4 +173,4 @@
 @keyframes cs-enter { from { transform:translateX(100%); } }
 
 #console-shell .cs-line .cs-item[data-narrow="true"] span { padding-inline:4px; }
-#console-shell .cs-line .cs-item[data-narrow="true"] .cs-swap { display:none; }
+#console-shell .cs-line[data-phone="true"] .cs-item[data-id="mode"][data-narrow="true"] .cs-swap { display:none; }
