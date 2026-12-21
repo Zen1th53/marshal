@@ -2431,7 +2431,7 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 			}
 			if entry.Category == app.TaskNoticeCategory && entry.Transition == app.TaskNoticeMergeRefused {
 				if !replay {
-					w.queueChatResult(chatResultLine{run: entry.RunID, task: entry.TaskID, text: w.redactedLabel(rendered), at: time.Now(), inActivity: true})
+					w.queueChatResult(w.stampChatResult(ctx, chatResultLine{run: entry.RunID, task: entry.TaskID, text: w.redactedLabel(rendered), at: time.Now(), inActivity: true}))
 				}
 				// The merge decision already supplies the Activity row.
 				return nil

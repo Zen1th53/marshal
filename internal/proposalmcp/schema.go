@@ -120,6 +120,13 @@ var proposalProviderFields = map[string]*node{
 	"stage":    enum(providerspec.WorkerIDs()...),
 }
 
+// proposalProviderStages limits provider on an action that names a stage to
+// those stages: a stage proposal names a reviewer for review only. The
+// published schema and ValidateProposal both read it.
+var proposalProviderStages = map[string][]string{
+	"stage": {"review"},
+}
+
 // IsContinuationProvider reports whether a live or file proposal can name this
 // provider when continuing work from a transcript.
 func IsContinuationProvider(provider string) bool {
@@ -200,7 +207,7 @@ func ProposalSchema() map[string]any {
 	for _, action := range LiveProposalActions {
 		required, optional, _ := ProposalActionKeys(action)
 		names := append(append([]string{"action"}, required...), optional...)
-		sig := strings.Join(required, ",") + "|" + strings.Join(optional, ",")
+		sig := strings.Join(required, ",") + "|" + strings.Join(optional, ",") + "|" + strings.Join(proposalProviderStages[action], ",")
 		if i, ok := index[sig]; ok {
 			b := branches[i].(map[string]any)
 			e := b["properties"].(map[string]any)["action"].(map[string]any)
@@ -214,6 +221,9 @@ func ProposalSchema() map[string]any {
 		}
 		if field := proposalProviderFields[action]; field != nil {
 			b["properties"].(map[string]any)["provider"] = field.schema()
+		}
+		if stages := proposalProviderStages[action]; stages != nil {
+			b["dependentSchemas"] = map[string]any{"provider": map[string]any{"properties": map[string]any{"stage": map[string]any{"enum": stages}}}}
 		}
 		if len(required) > 0 {
 			b["required"] = required
@@ -250,8 +260,10 @@ func ValidateProposal(raw []byte) error {
 	if err := shape.check("proposal", m); err != nil {
 		return fmt.Errorf("%w (action %q takes %s)", err, action, strings.Join(allowed, ", "))
 	}
-	if action == "stage" && m["stage"] != "review" && m["provider"] != nil {
-		return fieldError("proposal.provider", "only review takes a provider on a stage")
+	if stages := proposalProviderStages[action]; stages != nil && m["provider"] != nil {
+		if stage, _ := m["stage"].(string); !slices.Contains(stages, stage) {
+			return fieldError("proposal.provider", "only "+strings.Join(stages, ", ")+" takes a provider on a stage")
+		}
 	}
 	return nil
 }

@@ -34,3 +34,34 @@ func TestFinalCheckRefusalKeepsDeliveryChoiceVisible(t *testing.T) {
 		t.Fatalf("repairable refusal: %q", line)
 	}
 }
+
+// A waiting hand-in line is posted only while it is still true of the task:
+// the same state and hand-in, and for a merge refusal the hand-in it refused.
+func TestDelayedHandInNoticesBindToTheirHandIn(t *testing.T) {
+	post := func(line chatResultLine, task marshal.Task) string {
+		w := &Workspace{}
+		line.run, line.task, line.at = "run", "a", time.Now()
+		task.PlanTaskID = "a"
+		w.state.Marshal = &MarshalPanel{RunID: "run", run: marshal.Run{Tasks: []marshal.Task{task}}}
+		w.chatResults.waiting = []chatResultLine{line}
+		w.postChatResults(t.Context())
+		return w.chatResultShown()
+	}
+	note := chatResultLine{state: marshal.HandedIn, commit: "c1", text: "Task a is handed in, but its build left a note. Merge it with /marshal merge a only if you accept that."}
+	if got := post(note, marshal.Task{State: marshal.Merged, ResultCommit: "c1"}); got != "" {
+		t.Errorf("merge instruction posted after the owner merged: %s", got)
+	}
+	if got := post(note, marshal.Task{State: marshal.HandedIn, ResultCommit: "c2"}); got != "" {
+		t.Errorf("merge instruction posted for a replaced hand-in: %s", got)
+	}
+	if got := post(note, marshal.Task{State: marshal.HandedIn, ResultCommit: "c1"}); !strings.Contains(got, "merge a") {
+		t.Errorf("a true hand-in line was dropped: %q", got)
+	}
+	refusal := chatResultLine{failed: true, refused: true, commit: "c1", text: "a was not merged: its check failed."}
+	if got := post(refusal, marshal.Task{State: marshal.HandedIn, ResultCommit: "c2"}); got != "" {
+		t.Errorf("merge refusal posted for a later hand-in: %s", got)
+	}
+	if got := post(refusal, marshal.Task{State: marshal.HandedIn, ResultCommit: "c1"}); !strings.Contains(got, "not merged") {
+		t.Errorf("a merge refusal of the standing hand-in was dropped: %q", got)
+	}
+}

@@ -249,8 +249,8 @@ func (s *chatResultState) clearShownLocked() {
 func (w *Workspace) setChatResultFor(line chatResultLine) {
 	state, commit := line.state, line.commit
 	if line.refused {
-		state, commit = chatMergeRefusedState, ""
-		if p := w.marshalPanel(); p != nil && p.RunID == line.run {
+		state = chatMergeRefusedState
+		if p := w.marshalPanel(); commit == "" && p != nil && p.RunID == line.run {
 			for _, t := range p.run.Tasks {
 				if t.PlanTaskID == line.task {
 					commit = t.ResultCommit
@@ -594,7 +594,9 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 
 // A result can wait behind the owner's draft while the run moves on.
 // Recheck it before posting so a resolved failure or merge instruction
-// cannot reappear after the strip has already cleared it.
+// cannot reappear after the strip has already cleared it. Every hand-in line
+// is true only of the task state and hand-in it was written for, and a merge
+// refusal only of the hand-in it refused.
 func (line chatResultLine) obsolete(run marshal.Run) bool {
 	i := manualTaskIndex(run, line.task)
 	if i < 0 {
@@ -605,7 +607,11 @@ func (line chatResultLine) obsolete(run marshal.Run) bool {
 		return t.ResultCommit != line.commit || !chatBuilt(t)
 	}
 	if line.refused {
-		return t.State != marshal.HandedIn && t.State != marshal.Accepted
+		return t.State != marshal.HandedIn && t.State != marshal.Accepted ||
+			line.commit != "" && t.ResultCommit != line.commit
+	}
+	if line.state != "" && !line.failed {
+		return t.State != line.state || t.ResultCommit != line.commit
 	}
 	if line.failed || line.state == "" {
 		// Failed builds and outbox merge returns call for recovery only
@@ -616,6 +622,51 @@ func (line chatResultLine) obsolete(run marshal.Run) bool {
 		}
 	}
 	return false
+}
+
+// current rewrites a waiting hand-in line whose check outcome moved on the
+// same hand-in (a running check that has since passed or failed), so it never
+// posts an outcome or a merge instruction that is no longer true. ok is false
+// when the hand-in no longer has a line of its own.
+func (line chatResultLine) current(run marshal.Run) (chatResultLine, bool) {
+	i := manualTaskIndex(run, line.task)
+	if i < 0 || line.refused || line.failed || line.state != marshal.HandedIn {
+		return line, true
+	}
+	t := run.Tasks[i]
+	if t.CheckLine() == line.check {
+		return line, true
+	}
+	text := chatResultText(chatSeen{}, t, false)
+	if text == "" {
+		return line, false
+	}
+	line.text, line.built = text, chatBuilt(t)
+	line.check, line.note = t.CheckLine(), t.CheckNotRunAction()
+	return line, true
+}
+
+// stampChatResult binds a merge refusal to the hand-in it refused, read when
+// it is queued, not when it is finally posted.
+func (w *Workspace) stampChatResult(ctx context.Context, line chatResultLine) chatResultLine {
+	if line.commit != "" || w.store == nil || w.runtime == nil {
+		return line
+	}
+	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), line.run)
+	if err != nil {
+		return line
+	}
+	if i := manualTaskIndex(record.Value, line.task); i >= 0 {
+		t := record.Value.Tasks[i]
+		if t.State == marshal.HandedIn || t.State == marshal.Accepted {
+			line.commit = t.ResultCommit
+			if line.inActivity && !line.failed {
+				// The merge refusal notice of a hand-in that stands.
+				line.refused = true
+			}
+		}
+	}
+	return line
 }
 
 // postChatResults posts the waiting lines, oldest first, each when the chat can
@@ -635,8 +686,10 @@ func (w *Workspace) postChatResults(ctx context.Context) {
 		done := false
 		if p := w.marshalPanel(); p == nil || p.RunID != line.run || time.Since(line.at) > chatResultWait || line.obsolete(p.run) {
 			done = true
+		} else if fresh, ok := line.current(p.run); !ok {
+			done = true
 		} else {
-			done = w.postChatResult(line)
+			done = w.postChatResult(fresh)
 		}
 		if done {
 			s.mu.Lock()

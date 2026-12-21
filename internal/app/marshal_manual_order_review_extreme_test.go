@@ -645,3 +645,39 @@ func TestManualCheckAfterLastMergeExplainsDelivery(t *testing.T) {
 		}
 	}
 }
+
+// A run whose last task was dropped closes without delivery: a later check,
+// merge or close never claims a delivered commit and records no check.
+func TestManualCheckAfterDroppingTheLastTaskSaysNothingWasDelivered(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, order := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, order.RunID, "drop", order.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), order.RunID)
+	if err != nil || row.Value.State != marshal.Closed || row.Value.DeliveryKind != DeliveryNotDelivered {
+		t.Fatalf("after dropping the last task: %+v, %v", row.Value, err)
+	}
+	for _, stage := range []string{"check", "merge", "close"} {
+		task := ""
+		if stage == "merge" {
+			task = order.TaskID
+		}
+		reply, err := manualStageAt(t, WithMarshalChatOrder(ctx), r, service, order.RunID, stage, task)
+		if err != nil || !strings.Contains(reply, "closed without delivery") || strings.Contains(reply, "already delivered") || strings.Contains(reply, "delivered commit.") {
+			t.Fatalf("%s after the drop = %q, %v", stage, reply, err)
+		}
+	}
+	if reply, ok := r.ManualClosedRunCheckReply(ctx, order.RunID); !ok || !strings.Contains(reply, "closed without delivery") {
+		t.Fatalf("closed-run check reply = %q, %v", reply, ok)
+	}
+	attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, attempt := range attempts {
+		if attempt.Stage == "check" {
+			t.Fatalf("a closed undelivered run recorded a check: %+v", attempt)
+		}
+	}
+}

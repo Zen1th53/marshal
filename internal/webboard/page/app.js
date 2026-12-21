@@ -282,6 +282,29 @@
     });
     return counts;
   }
+  // activeCounts is the one count Home and Work show: the task rows, or the
+  // header's lane counts for a frame that carries no rows.
+  function activeCounts(f) {
+    if (f.tasks && f.tasks.length) return taskCounts(f);
+    return { building: f.top.workers || 0, review: f.top.reviewing || 0, sentback: 0 };
+  }
+  function workCountWords(counts) {
+    return counts.building + " building · " + counts.review + " reviewing";
+  }
+  // workSentence is the terminal's work sentence with its active part
+  // rebuilt from the same counts. Queued and stuck tasks stay; a sentence
+  // about the run as a whole (all merged, delivered, last run) is kept.
+  function workSentence(text, counts) {
+    text = String(text || "");
+    var parts = text ? text.split(" · ") : [];
+    var lanes = /^\d+ building$/.test(parts[0] || "") && /^\d+ reviewing$/.test(parts[1] || "");
+    var rest = lanes ? parts.slice(2) : parts;
+    var extras = rest.length > 0 && rest.every(function (x) { return /^\d+ (queued|stuck)$/.test(x); });
+    if (!lanes && !extras && text !== "none running") return text;
+    var out = counts.building || counts.review ? [workCountWords(counts)] : [];
+    out = out.concat(extras ? rest : []);
+    return out.length ? out.join(" · ") : "none running";
+  }
   // stateChips is a task's state in plain words, one chip per state: "sent
   // back 1×" and "building" are two marks, not one.
   function manualWait(w, task) {
@@ -827,12 +850,11 @@
     show(id, lines.length > 0);
   }
   function renderHome(f) {
-    var counts = f.tasks.length ? taskCounts(f) : { building: f.top.workers || 0, review: f.top.reviewing || 0 };
-    var workCounts = counts.building + " building · " + counts.review + " reviewing";
-    // The terminal sentence may start with live lane counts. Keep the
-    // rest of it (queued, stuck) and use the task rows on both Web pages.
-    var work = (f.nowLine.work || "").replace(/^\d+ building · \d+ reviewing/, workCounts);
-    var now = Object.assign({}, f.nowLine, { work: work });
+    var counts = activeCounts(f);
+    var workCounts = workCountWords(counts);
+    // The terminal sentence counts live lanes. Both Web pages count the
+    // task rows, so its active part is rebuilt from them.
+    var now = Object.assign({}, f.nowLine, { work: workSentence(f.nowLine.work, counts) });
     renderCommandWaits("home-command-waits", f);
     renderReviewWaits(f);
     setText("now", heroSentence(f, now));
@@ -866,7 +888,8 @@
       bits.push([String(counts.building), " building"], [String(counts.review), " reviewing"]);
     }
     if (p.mergedPerHr) bits.push([String(p.mergedPerHr), " merged per hour"]);
-    if (p.reworked) bits.push([String(p.reworked), " sent back"]);
+    // Sent back counts tasks, as the Work filter does, not return events.
+    if (counts.sentback) bits.push([String(counts.sentback), " sent back"]);
     if (p.etaSec > 0) bits.push(["≈ " + dur(p.etaSec), " to go"]);
     bits.forEach(function (b, i) {
       if (i) nums.appendChild(document.createTextNode(" · "));
@@ -1407,7 +1430,8 @@
     setText("pl-accepted", p.accepted ? cap(p.accepted) : "");
     var stats = [];
     if (p.mergedPerHr) stats.push(p.mergedPerHr + " merged per hour");
-    if (p.reworked) stats.push(p.reworked + " sent back");
+    var sentback = activeCounts(f).sentback;
+    if (sentback) stats.push(sentback + " sent back");
     if (p.tokensKnown || p.tokens) stats.push(compact(p.tokens) + " tokens used");
     if (p.etaSec > 0) stats.push("≈ " + dur(p.etaSec) + " to go");
     setText("pl-stats", stats.join(" · "));
@@ -1433,10 +1457,11 @@
   function renderLanes(f) {
     var l = f.lanes;
     show("w-lanes", l.items.length > 0 || !!f.top.run);
-    // With no lane, say what is going on in the counts the header shows: a
-    // review in progress is work, so "no worker is running" would be wrong.
-    var reviewing = f.top.reviewing || 0;
-    setText("la-empty", reviewing > 0 ? "No worker is building · " + reviewing + " reviewing" : "No worker is running.");
+    // With no lane, say what is going on in the task counts Home shows too:
+    // a review in progress is work, so "no worker is running" would be wrong.
+    var counts = activeCounts(f);
+    setText("la-empty", counts.building > 0 ? workCountWords(counts) :
+      counts.review > 0 ? "No worker is building · " + counts.review + " reviewing" : "No worker is running.");
     if (!changed("lanes", l.items.map(function (x) { return [x.name, x.model, x.effort, x.provider, x.task, x.step, x.reviewing, x.selected, x.process, x.turn, x.note, x.signal, x.waiting]; }))) { tickLanes(); return; }
     var tb = clear($("la-rows"));
     l.items.forEach(function (x, i) {

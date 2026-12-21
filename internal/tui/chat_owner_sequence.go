@@ -46,7 +46,10 @@ type ownerSequenceStep struct {
 	app.MarshalChatMergeTarget
 	Binding app.OwnerSequenceTask
 	Stage   string
-	Refusal string `json:",omitempty"`
+	// Reviewer is the provider the owner named for this review ("review
+	// order-1 with Codex"); "" leaves the project's review preference.
+	Reviewer string `json:",omitempty"`
+	Refusal  string `json:",omitempty"`
 }
 
 type ownerSequenceResult struct {
@@ -154,12 +157,14 @@ func (w *Workspace) saveOwnerSequence(ctx context.Context, text, current string)
 func bindOwnerSequence(parts []string, current string, runs map[string]marshal.Run) (ownerSequence, error) {
 	var seq ownerSequence
 	reviews := make(map[app.MarshalChatMergeTarget]ownerSequenceStep)
-	for _, ref := range splitChatOrder(parts[0], chatOrderTaskSeparator) {
+	refs, reviewer := splitNamedReviewer(parts[0])
+	for _, ref := range splitChatOrder(refs, chatOrderTaskSeparator) {
 		step, err := resolveOwnerSequenceTask(current, runs, ref)
 		if err != nil {
 			seq.Steps = append(seq.Steps, refusedOwnerSequenceStep("review", ref, err))
 			continue
 		}
+		step.Reviewer = reviewer
 		if _, duplicate := reviews[step.MarshalChatMergeTarget]; duplicate {
 			return seq, fmt.Errorf("the order names %s twice for review", step.TaskID)
 		}
@@ -184,7 +189,7 @@ func bindOwnerSequence(parts []string, current string, runs map[string]marshal.R
 	}
 	if len(mergeRefs) == 0 {
 		for _, review := range seq.Steps {
-			review.Stage = "merge"
+			review.Stage, review.Reviewer = "merge", ""
 			seq.Steps = append(seq.Steps, review)
 		}
 	}
@@ -574,6 +579,9 @@ func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence,
 	stageCtx := context.WithValue(app.WithOwnerSequenceTask(ctx, step.Binding), orderedChatStepKey{}, true)
 	if step.Stage == "review" {
 		stageCtx = app.WithManualReviewTarget(stageCtx, step.Binding.Digest)
+		if step.Reviewer != "" {
+			stageCtx = app.WithManualReviewProvider(stageCtx, step.Reviewer)
+		}
 	}
 	if step.Stage == "build" {
 		stageCtx = app.WithManualBuildQueue(stageCtx, step.Binding.Digest, nil)

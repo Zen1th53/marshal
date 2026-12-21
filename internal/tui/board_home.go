@@ -1360,6 +1360,13 @@ func (w *Workspace) handleWorkModeKey(event KeyEvent) bool {
 		// Never redirect a mode key to the Marshal picker or architecture.
 		if !w.boardWorkModeChosen() {
 			w.refreshBoardSettings(ctx)
+			if event.Rune == 'a' {
+				// a also answers a pending architecture decision (Accept,
+				// or prepare its review again): that owner keeps the key.
+				if d, ok := w.v2DecisionNow(time.Now()); ok && d.kind == decisionArchitecture {
+					return false
+				}
+			}
 			w.setOutput("Check the current mode in the header. To change it, use /marshal settings work-mode "+mode+".", false)
 			return true
 		}

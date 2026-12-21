@@ -548,17 +548,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if !p.Goal.Matches(goal) {
 		return "", model.ErrGoalConflict
 	}
-	if run.State == marshal.Closed && standaloneManualRun(run) && stage == "check" {
-		// A check attempt here would also change the recorded delivery notice.
-		reply := "This run is already delivered. The final check cannot run after delivery. Run your checks on the delivered commit."
-		if where := s.manualDeliveredWhere(ctx, run); where != manualDeliveredSomewhere {
-			reply += " " + where + "."
-		}
+	if reply, closed := s.manualClosedRunReply(ctx, runID, run, stage); closed {
 		return reply, nil
-	}
-	if run.State == marshal.Closed && standaloneManualRun(run) && (stage == "close" || stage == "merge") {
-		// A merge already delivered this run; asking again changes nothing.
-		return s.manualDeliveryReply(ctx, runID, run, "This run is already delivered. "), nil
 	}
 	if stage != "review" {
 		if err := startDeferredBoardCommand(ctx); err != nil {
@@ -1501,6 +1492,55 @@ func ManualDeliveryNotice(ctx context.Context, st *store.Store, projectID, runID
 		}
 	}
 	return ManualDeliveryCheckWarning
+}
+
+// manualClosedRunNotDelivered answers a check, merge or close asked of a
+// standalone Manual run the owner closed before anything was delivered.
+const manualClosedRunNotDelivered = "This run was closed without delivery: your branch is unchanged."
+
+// manualClosedRunReply explains a check, merge or close asked of a standalone
+// Manual run that is already closed, from how it closed: delivered, or closed
+// without delivery. It records nothing: a check attempt here would also
+// change the recorded delivery notice. ok is false for any other run or stage.
+func (s *MarshalService) manualClosedRunReply(ctx context.Context, runID string, run marshal.Run, stage string) (string, bool) {
+	if run.State != marshal.Closed || !standaloneManualRun(run) {
+		return "", false
+	}
+	switch stage {
+	case "check", "close", "merge":
+	default:
+		return "", false
+	}
+	if run.DeliveryKind == DeliveryNotDelivered {
+		if stage == "check" {
+			return manualClosedRunNotDelivered + " There is no delivered commit to check, and no check was started.", true
+		}
+		return manualClosedRunNotDelivered + " Nothing is left to " + stage + ".", true
+	}
+	if stage == "check" {
+		reply := "This run is already delivered. The final check cannot run after delivery. Run your checks on the delivered commit."
+		if where := s.manualDeliveredWhere(ctx, run); where != manualDeliveredSomewhere {
+			reply += " " + where + "."
+		}
+		return reply, true
+	}
+	// A merge already delivered this run; asking again changes nothing.
+	return s.manualDeliveryReply(ctx, runID, run, "This run is already delivered. "), true
+}
+
+// ManualClosedRunCheckReply is the reply to a final check asked of the
+// standalone Manual run runID once it is closed; ok is false while the run
+// is open or is not a standalone Manual run. Nothing is recorded.
+func (r *Runtime) ManualClosedRunCheckReply(ctx context.Context, runID string) (string, bool) {
+	s := r.Marshal()
+	if s == nil || runID == "" {
+		return "", false
+	}
+	record, err := s.Store.GetMarshalRun(ctx, s.ProjectID, runID)
+	if err != nil {
+		return "", false
+	}
+	return s.manualClosedRunReply(ctx, runID, record.Value, "check")
 }
 
 func (s *MarshalService) manualDeliveryReply(ctx context.Context, runID string, run marshal.Run, prefix string) string {

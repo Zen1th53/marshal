@@ -16,10 +16,13 @@ import (
 // limits on the two memory submit tools add 329 more, plus a small margin.
 // Worker choice and check editing add 69 bytes after shortening the proposal
 // submission description. The amend-checks update brings the measured wire
-// size to 23226 bytes, 213 above the previous cap.
+// size to 23226 bytes, 213 above the previous cap. A reviewer named on a
+// Manual review stage adds 160: the stage's provider field (83) and the
+// dependent schema that limits it to review (77), measured as the growth of
+// the published proposal schema.
 const (
 	marshalToolsListBeforeBytes = 24720
-	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64 + 68 + 69 + 213
+	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64 + 68 + 69 + 213 + 160
 )
 
 func marshalToolsListServer() *Server {

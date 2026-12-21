@@ -291,14 +291,20 @@ test('Work says merged work waits on the integration branch until the run is del
   frame.screen = 'run';
   frame.top.run = 'RUN-1';
   p.get('la-rows').closest = () => ({ hidden: false });
-  frame.tasks = [{ id: 'T1', title: 'One', state: 'merged', files: '', writer: '', reviewer: '', note: '' }, { id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
+  frame.tasks = [{ id: 'T1', title: 'One', state: 'merged', files: '', writer: '', reviewer: '', note: '' }, { id: 'T2', title: 'Two', state: 'review', files: '', writer: '', reviewer: '', note: 'merging' }];
   frame.plan.stages = [{ name: 'Build', state: 'current', note: '' }];
-  frame.top.reviewing = 1;
-  p.renderWork(frame);
-  assert.equal(p.get('la-empty').textContent, 'No worker is building · 1 reviewing');
+  // The empty-lane line counts the task rows, as Home does, not the lanes.
   frame.top.reviewing = 0;
   p.renderWork(frame);
+  assert.equal(p.get('la-empty').textContent, 'No worker is building · 1 reviewing');
+  frame.tasks[1].state = 'building';
+  p.renderWork(frame);
+  assert.equal(p.get('la-empty').textContent, '1 building · 0 reviewing');
+  frame.tasks[1].state = 'merged';
+  frame.top.reviewing = 1;
+  p.renderWork(frame);
   assert.equal(p.get('la-empty').textContent, 'No worker is running.');
+  frame.tasks[1].state = 'building';
   assert.equal(p.get('work-merged-note').hidden, false);
   assert.doesNotMatch(p.get('work-merged-note').textContent, /until you deliver/);
   frame.top.workMode = 'manual';
@@ -446,6 +452,52 @@ test('Home and Work count the same task rows even when lanes lag behind', () => 
   assert.equal(p.get('fact-work').textContent, '1 building');
   assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 2 queued');
   assert.match(p.get('now').textContent, /1 building · 1 reviewing · 2 queued/);
+});
+
+test('Home never says none running beside a task in review, and keeps queued and stuck', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'run';
+  f.top = { run: 'Example', workers: 0, reviewing: 0 };
+  // An accepted task waiting for its merge is a review row.
+  f.tasks = [{ id: 'T1', state: 'merged' }, { id: 'T2', state: 'review', note: 'merging' }];
+  f.nowLine.work = 'none running';
+  p.renderHome(f);
+  p.renderFilters(f);
+  assert.equal(p.get('fact-work').textContent, '0 building');
+  assert.equal(p.get('fact-work-sub').textContent, '1 reviewing');
+  assert.doesNotMatch(p.get('now').textContent, /none running/);
+  assert.match(p.get('nums').textContent, /0 building · 1 reviewing/);
+  assert.equal(p.get('filters').children[2].textContent, 'In review1');
+  f.nowLine.work = '2 queued · 1 stuck';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 2 queued · 1 stuck');
+  // A sentence about the whole run is kept as the terminal says it.
+  f.tasks = [{ id: 'T1', state: 'merged' }, { id: 'T2', state: 'merged' }];
+  f.nowLine.work = 'all 2 merged';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work').textContent, 'all 2 merged');
+  f.nowLine.work = '1 building · 0 reviewing';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work').textContent, 'none running');
+});
+
+test('Sent back counts tasks on Home and Work, not historical returns', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'run';
+  f.top = { run: 'Example', workers: 1, reviewing: 0 };
+  // One task sent back twice: two return events, one task.
+  f.plan.reworked = 2;
+  f.plan.title = 'Example';
+  f.tasks = [{ id: 'T1', state: 'building', note: 'rework 2' }, { id: 'T2', state: 'merged' }];
+  p.renderHome(f);
+  p.renderFilters(f);
+  p.renderPlan(f);
+  assert.match(p.get('nums').textContent, /1 sent back/);
+  assert.doesNotMatch(p.get('nums').textContent, /2 sent back/);
+  assert.match(p.get('pl-stats').textContent, /^1 sent back|· 1 sent back/);
+  assert.equal(p.get('filters').children[3].textContent, 'Sent back1');
 });
 
 test('Work filters count all task states and select the corresponding rows', () => {

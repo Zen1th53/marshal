@@ -8,6 +8,10 @@ on:
   push:
     branches:
       - main
+  # A manual run tests both editions on any branch, like a push to main:
+  # gh workflow run ci.yml --ref <branch>. It saves no cache, and a release
+  # still requires the commit's own push run.
+  workflow_dispatch:
 
 env:
   MARSHAL_CLOUD_ENDPOINT: 'off'

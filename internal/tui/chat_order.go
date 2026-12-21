@@ -128,6 +128,23 @@ func chatOrderNames(steps []chatOrderStep) []string {
 	return names
 }
 
+// namedReviewerSuffix is a review clause's trailing "with <provider>".
+var namedReviewerSuffix = regexp.MustCompile(`(?i)^(.+?)\s+(?:with|using)\s+([a-z]+)$`)
+
+// splitNamedReviewer splits "order-1 with Codex" into the task words and the
+// reviewer the owner named. Words that name no known provider stay part of
+// the task reference, and reviewer is "".
+func splitNamedReviewer(ref string) (task, reviewer string) {
+	m := namedReviewerSuffix.FindStringSubmatch(strings.TrimSpace(ref))
+	if m == nil {
+		return ref, ""
+	}
+	if provider := strings.ToLower(m[2]); providerspec.IsWorker(provider) {
+		return m[1], provider
+	}
+	return ref, ""
+}
+
 func chatOrderClauseSteps(clause string, previous []string, mergeOrder bool) []chatOrderStep {
 	if steps, merge := chatMergeSteps(clause, previous); merge {
 		return steps
@@ -136,8 +153,14 @@ func chatOrderClauseSteps(clause string, previous []string, mergeOrder bool) []c
 	if m == nil {
 		return nil
 	}
+	names, reviewer := m[2], ""
+	if strings.EqualFold(m[1], "review") && m[3] == "" {
+		// "review order-1 with Codex": the reviewer is the owner's, never
+		// part of the task name, so a following "merge it" binds too.
+		names, reviewer = splitNamedReviewer(names)
+	}
 	var steps []chatOrderStep
-	for _, name := range splitChatOrder(m[2], chatOrderTaskSeparator) {
+	for _, name := range splitChatOrder(names, chatOrderTaskSeparator) {
 		s, ok := parseManualSentence(m[1] + " " + name + m[3])
 		if (!ok || s.task == "") && mergeOrder && m[3] == "" {
 			// Merge orders can refer to tasks by title as well as by ID.
@@ -150,9 +173,10 @@ func chatOrderClauseSteps(clause string, previous []string, mergeOrder bool) []c
 			return nil
 		}
 		steps = append(steps, chatOrderStep{
-			stage: strings.TrimPrefix(s.op, "manual/"),
-			name:  s.task,
-			again: strings.EqualFold(m[1], "rebuild") || strings.EqualFold(m[3], " again"),
+			stage:    strings.TrimPrefix(s.op, "manual/"),
+			reviewer: reviewer,
+			name:     s.task,
+			again:    strings.EqualFold(m[1], "rebuild") || strings.EqualFold(m[3], " again"),
 		})
 	}
 	return steps
