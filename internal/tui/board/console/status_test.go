@@ -264,6 +264,33 @@ func TestStatusCells(t *testing.T) {
 			}
 		}
 	}
+	// A generated link indicator follows ASCII mode too.
+	v, b = statusFixture()
+	v.ASCII = true
+	b.Top.Project = "http://localhost:12345/?t=" + strings.Repeat("a", 21)
+	for w := 1; w <= 160; w++ {
+		pw := w
+		if w >= 100 {
+			pw = min(62, w*48/100)
+		}
+		rows := []string{statusRow(t, v.RenderLine(b, w), w), statusRow(t, v.Line(b, w), w)}
+		for _, row := range v.Panel(b, w, 21) {
+			rows = append(rows, statusRow(t, row, pw))
+		}
+		for _, row := range rows {
+			for _, r := range row {
+				if r < 32 || r > 126 {
+					t.Fatalf("non-ASCII cell at width %d", w)
+				}
+			}
+			if strings.Contains(row, "aaaa") {
+				t.Fatalf("unmasked link at width %d", w)
+			}
+		}
+	}
+	if raw := statusSGR.ReplaceAllString(v.RenderLine(b, 160), ""); !strings.Contains(raw, "localhost:12345/?t=~") {
+		t.Fatal("missing ASCII link indicator")
+	}
 }
 
 func TestStatusLean(t *testing.T) {
@@ -543,6 +570,14 @@ func TestStatusHiddenCredentialsAndFlags(t *testing.T) {
 		{"wrapped query and flag", wrapped + "\r--to\u2060ken synthetic-value", "?t=… --token [redacted]"},
 		{"nested flags", `[["--token","synthetic-value"]]`, `[["--token","[redacted]"]]`},
 		{"graphemes", "cafe\u0301 👩‍💻", "cafe\u0301 👩‍💻"},
+		{"repeated carriage returns", "demo --to\rken\rfixture123", "demo --token [redacted]"},
+		{"boundary and repeated carriage returns", "demo\r--to\rken\rfixture123", "demo --token [redacted]"},
+		{"mixed split separators", "demo --to\u2028ken\tfixture123", "demo --token [redacted]"},
+		{"split separators and emoji", "👩‍💻 --to\rken\rfixture123", "👩‍💻 --token [redacted]"},
+		{"line separator prefix", "gh\u2028p_" + strings.Repeat("x", 32), redaction.Marker},
+		{"newline prefix", "gh\np_" + strings.Repeat("x", 32), redaction.Marker},
+		{"tab prefix", "gh\tp_" + strings.Repeat("x", 32), redaction.Marker},
+		{"paragraph separator prefix", "g\u2029hp_" + strings.Repeat("x", 32), redaction.Marker},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v, b := statusFixture()
