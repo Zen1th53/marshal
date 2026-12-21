@@ -170,10 +170,19 @@ func (w *Workspace) v2HomeDecisionNow(now time.Time) (v2Decision, bool) {
 	return d, selectFromYou(in, &b).card
 }
 
+func coveredByPlanCard(item boardmodel.InboxItem) bool {
+	r := item.Request
+	return r.Kind == "marshal-command" && r.Object == "/marshal approve" && !r.OwnerConfirmation
+}
+
 // v2DecisionFrom selects a card using the frame's captured gates and inbox.
 // Esc dismisses a decision while that revision waits.
 func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string, architectureBlocks bool) (v2Decision, bool) {
-	found := w.v2OwnerCards()
+	found, preferred := w.v2Candidates(w.v2OwnerCards(), now, p, inbox, gates, preferred)
+	return w.selectV2Decision(found, p, preferred, architectureBlocks)
+}
+
+func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string) ([]v2Decision, string) {
 	if d, ok := providerHomeDecision(w.providerHomeState()); ok {
 		found = append([]v2Decision{d}, found...)
 	}
@@ -189,11 +198,10 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 			found = append(found, w.planDecision(g, p))
 		}
 	}
-	s := w.v2CardState()
 	planCard := slices.ContainsFunc(found, func(d v2Decision) bool { return d.kind == decisionPlan })
 	inboxApprovals := make(map[string]bool)
 	for _, item := range planApprovalFirst(inbox, gates) {
-		if planCard && item.Request.Kind == "marshal-command" && item.Request.Object == "/marshal approve" && !item.Request.OwnerConfirmation {
+		if planCard && coveredByPlanCard(item) {
 			// The plan card is this approval: its answer decides the
 			// Marshal's request when one waits, so no second row asks it.
 			// An owner confirmation of reduced guarantees stays its own card.
@@ -243,6 +251,11 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 			found = append(found, crashDecision(id))
 		}
 	}
+	return found, preferred
+}
+
+func (w *Workspace) selectV2Decision(found []v2Decision, p *MarshalPanel, preferred string, architectureBlocks bool) (v2Decision, bool) {
+	s := w.v2CardState()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A put-off decision that no longer waits is forgotten, so the same
@@ -420,7 +433,7 @@ const planNote = "Approving binds this exact plan revision; if the plan changes 
 // exact plan revision it shows (decidePlanFromYou), n sets it aside. The
 // typed alias is /marshal approve.
 func (w *Workspace) planDecision(g ownerGate, p *MarshalPanel) v2Decision {
-	c := vm.Decision{Kind: decisionPlan, Title: "Approve plan", Summary: g.summary, ChangedNote: joinDot(g.limits, planNote)}
+	c := vm.Decision{Kind: decisionPlan, UncountedGate: g.sent || g.next, Title: "Approve plan", Summary: g.summary, ChangedNote: joinDot(g.limits, planNote)}
 	c.Actions = fromYouActions("Approve the plan", "Not now")
 	if p != nil {
 		c.Plan = planPreviewOf(p.run)
@@ -519,7 +532,7 @@ func permissionCardKey(r permission.Request) string {
 func inboxDecision(it boardmodel.InboxItem) v2Decision {
 	r := it.Request
 	d := v2Decision{kind: decisionInbox, key: permissionCardKey(r), request: r}
-	c := vm.Decision{Kind: decisionInbox}
+	c := vm.Decision{Kind: decisionInbox, MemoryRequest: it.Kind == boardmodel.InboxMemory}
 	switch {
 	case r.ReadOncePath != "":
 		d.readOnce = true

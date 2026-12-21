@@ -44,6 +44,7 @@ const (
 
 // Board is one frame of data.
 type Board struct {
+	Home     HomeFacts `json:"-"`
 	Settings settingscatalog.Snapshot
 	// LastRun marks a finished result shown while waiting for a new goal.
 	LastRun     bool
@@ -196,8 +197,9 @@ func (t TopBar) DoneCounts(done, total int) (full, short string) {
 // NowLine is row 1: what the Marshal does, what the work does, what is
 // needed from the owner. FromYou is never empty: "nothing" is an answer.
 type NowLine struct {
-	ManualDelivered  bool
-	VerificationNext string
+	ManualDelivered       bool
+	ManualDeliveryChecked bool // final check confirmed for this run’s delivery
+	VerificationNext      string
 	// DeliveryBranch is the branch the run delivers to (its target), "" unknown.
 	DeliveryBranch      string
 	Marshal             string
@@ -729,6 +731,7 @@ func limitResetClock(at, now time.Time) string {
 
 // Inbox is the Inbox pane.
 type Inbox struct {
+	Fallback   bool     `json:"-"` // synthetic row for the current owner turn
 	Open       []string // Web decision IDs aligned with Lines
 	Inspecting bool
 	Count      int
@@ -838,6 +841,8 @@ type Decision struct {
 	Plan *PlanPreview
 
 	AnswerPending bool // a saved answer is awaiting delivery
+	MemoryRequest bool `json:"-"` // selected inbox request is a memory offer
+	UncountedGate bool `json:"-"` // sent or upcoming gate, excluded by waitingGates
 }
 
 // Choice is one action of a decision card: ID is the typed action

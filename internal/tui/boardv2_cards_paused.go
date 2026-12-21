@@ -136,12 +136,17 @@ func (w *Workspace) v2PauseNow(now time.Time) (v2Pause, bool) {
 	return w.v2PauseFrom(now, p, w.stopVisual(p))
 }
 
+func amendedPlanAwaitsResume(p *MarshalPanel) bool {
+	return p != nil && p.run.State == marshal.Drafting && p.run.Pause != nil &&
+		p.run.Pause.Code == marshal.CodePlanCheckFix && p.amendedPlan.PlanID != ""
+}
+
 func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (v2Pause, bool) {
 	if p == nil {
 		return v2Pause{}, false
 	}
 	run := p.run
-	if run.State == marshal.Drafting && run.Pause != nil && run.Pause.Code == marshal.CodePlanCheckFix && p.amendedPlan.PlanID != "" {
+	if amendedPlanAwaitsResume(p) {
 		// Process 04 can approve the draft before the paused run binds it.
 		v.board.Run.State = marshal.AwaitingUser
 	}

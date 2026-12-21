@@ -5,16 +5,19 @@ package tui
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 var flowNow = time.Date(2026, 11, 20, 19, 31, 0, 0, time.UTC)
@@ -494,5 +497,962 @@ func TestCollectV2FlowNowNamesTmuxMarshal(t *testing.T) {
 	}
 	if strings.Contains(b.NowLine.Marshal, "Marshal") {
 		t.Fatalf("NOW still names the provider %q", b.NowLine.Marshal)
+	}
+}
+
+func TestConsoleCollectedPauses(t *testing.T) {
+	for _, tc := range []struct {
+		kind, code string
+		recovering bool
+		want       vm.RunState
+	}{
+		{marshal.SafetyStoppedKind, "", false, vm.RunPaused},
+		{marshal.SafetyDecisionKind, marshal.CodeSafetyProviderLimit, true, vm.RunLimitPaused},
+		{marshal.SafetyDecisionKind, marshal.CodeSafetyProviderLimit, false, vm.RunLimitPaused},
+		{marshal.SafetyDecisionKind, marshal.CodeWallTime, false, vm.RunPaused},
+		{pauseOther, "", false, vm.RunPaused},
+		{pauseAuth, "", false, vm.RunPaused},
+		{pauseQuota, "", false, vm.RunLimitPaused},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			run := flowRun(marshal.AwaitingUser, 1, 0, 0)
+			run.Pause = &marshal.Pause{Kind: tc.kind, Code: tc.code, Action: marshal.PauseResume, ResumeState: marshal.Dispatching, Reason: "waiting"}
+			if tc.code == marshal.CodeSafetyProviderLimit {
+				run.Pause.TaskID = "T01"
+				run.Pause.Until = flowNow.Add(time.Minute)
+				if !tc.recovering {
+					run.Tasks[0].LimitRecoveries = 1
+					if app.LimitPauseRecoverable(run, 1) {
+						t.Fatal("exhausted retry still recoverable")
+					}
+				}
+			}
+			in := flowWith(run, nil, nil)
+			in.v.runtimeOwns = tc.recovering
+			_, visible := in.v.stopNotice()
+			if visible == (tc.recovering || tc.kind == marshal.SafetyStoppedKind) {
+				t.Fatal("unexpected stop card visibility")
+			}
+			for independent := range 2 {
+				if independent != 0 {
+					in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})}
+				}
+				b := vm.Board{Top: flowTop(in), Inbox: flowInbox(in), Screen: vm.ScreenRunning}
+				if visible {
+					b.Paused = &vm.Paused{Kind: tc.kind, Title: "pause"}
+				}
+				legacyCount := b.Inbox.Count
+				applyFromYou(in, &b)
+				c := vm.ProjectConsole(b)
+				if c.Run != tc.want || b.Inbox.Count != legacyCount || (b.Paused != nil) != visible {
+					t.Fatalf("projection %+v, card %v, inbox %+v", c, b.Paused, b.Inbox)
+				}
+				if !visible {
+					if independent == 0 && c.Attention != nil {
+						t.Fatalf("invented action: %+v", c.Attention)
+					}
+					continue
+				}
+				if a := c.Attention; a == nil || a.Kind != vm.AttentionPause || a.Remaining == nil || *a.Remaining != independent {
+					t.Fatalf("independent %d: %+v, inbox %+v", independent, a, b.Inbox)
+				}
+			}
+		})
+	}
+}
+
+func TestConsoleCollectedDecisions(t *testing.T) {
+	check := func(in flowIn, kind string, want *int) {
+		t.Helper()
+		b := vm.Board{Top: flowTop(in), Inbox: flowInbox(in), Decision: &vm.Decision{Kind: kind, Title: "choose"}}
+		applyFromYou(in, &b)
+		if a := vm.ProjectConsole(b).Attention; a == nil || a.Kind != vm.AttentionDecision || !reflect.DeepEqual(a.Remaining, want) {
+			t.Fatalf("%s: %+v, inbox %+v, facts %+v", kind, a, b.Inbox, b.Home)
+		}
+	}
+	in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
+	in.v.gates = []ownerGate{{kind: decisionPlan, title: "plan"}}
+	in.v.board.Inbox = []boardmodel.InboxItem{planApproveRequest("R-1", "PLAN-1", 1)}
+	check(in, decisionPlan, nil)
+	in.v.board.Inbox[0].Request.OwnerConfirmation = true
+	check(in, decisionPlan, new(1))
+	in.v.gates = nil
+	check(in, decisionProviderHomes, new(1))
+	in.v.ask = &askCard{RequestReceipt: &askRequestReceipt{DeliveryState: askAnswerPasted}}
+	check(in, decisionInbox, new(0))
+}
+
+func TestConsoleCollectedManualAndChat(t *testing.T) {
+	in := flowWith(flowRun(marshal.Dispatching, 1, 0, 0), nil, nil)
+	in.manual = true
+	in.chatPrompt = "provider dialog"
+	for _, tc := range []struct {
+		step string
+		kind vm.AttentionKind
+		left int
+	}{
+		{"build", vm.AttentionOwner, 1},
+		{"merge", vm.AttentionInbox, 1},
+		{"", vm.AttentionChat, 0},
+	} {
+		in.manualTurn = nil
+		if tc.step != "" {
+			in.manualTurn = &manualTurn{step: tc.step, task: "T01"}
+		}
+		b := vm.Board{Top: flowTop(in), Inbox: flowInbox(in), NowLine: flowNowLine(in)}
+		applyFromYou(in, &b)
+		if a := vm.ProjectConsole(b).Attention; a == nil || a.Kind != tc.kind || a.Remaining == nil || *a.Remaining != tc.left {
+			t.Fatalf("%s: %+v, line %q, inbox %+v", tc.step, a, b.NowLine.FromYou, b.Inbox)
+		}
+	}
+}
+
+func TestConsoleDismissedSavedAnswer(t *testing.T) {
+	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+		t.Run(state, func(t *testing.T) {
+			w := emptyBoardWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			ask := &askCard{Question: "Continue?", RequestReceipt: &askRequestReceipt{DeliveryState: state}}
+			w.ask.mu.Lock()
+			w.ask.card = ask
+			w.ask.mu.Unlock()
+			w.dismissV2Card(ask.decisionKey())
+			in := flowWith(flowRun(marshal.Dispatching, 1, 0, 1), nil, nil)
+			in.v.ask = ask
+			for independent := range 2 {
+				if independent != 0 {
+					in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})}
+				}
+				b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in), Screen: vm.ScreenRunning}
+				w.collectV2CardsFrom(&b, in)
+				c := vm.ProjectConsole(b)
+				if b.Top.State != "YOUR TURN" || b.Inbox.Count != 1+independent || !b.Home.AnswerPending {
+					t.Fatalf("legacy state %q, inbox %+v, facts %+v", b.Top.State, b.Inbox, b.Home)
+				}
+				if independent == 0 {
+					if b.Decision != nil || c.Attention != nil || c.Run != vm.RunWorking {
+						t.Fatalf("dismissed answer: %+v, decision %+v", c, b.Decision)
+					}
+				} else if a := c.Attention; a == nil || a.Kind != vm.AttentionDecision || a.Remaining == nil || *a.Remaining != 0 || c.Run != vm.RunNeedsYou {
+					t.Fatalf("independent request: %+v, attention %+v", c, a)
+				}
+			}
+		})
+	}
+}
+
+// Keep background provider discovery and crash records out of the snapshot.
+func consoleSnapshotWorkspace(t *testing.T) *Workspace {
+	t.Helper()
+	w := emptyBoardWorkspace(t)
+	w.v2m.running = true
+	w.crashAsk.once.Do(func() {})
+	return w
+}
+
+func TestConsoleWebPauseInspection(t *testing.T) {
+	t.Run("memory", testConsolePauseMemory)
+	t.Run("approved amendment", testConsoleAmendmentResume)
+	for _, tc := range []struct {
+		code string
+		want vm.RunState
+	}{
+		{marshal.CodeProviderQuota, vm.RunLimitPaused},
+		{marshal.CodeSafetyProviderLimit, vm.RunLimitPaused},
+		{marshal.CodeWorkerAuth, vm.RunPaused},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			w := consoleSnapshotWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			run := flowRun(marshal.AwaitingUser, 1, 0, 0)
+			run.Pause = &marshal.Pause{Code: tc.code, Reason: "waiting", Action: marshal.PauseResume, ResumeState: marshal.Dispatching}
+			if tc.code == marshal.CodeSafetyProviderLimit {
+				run.Pause.Kind, run.Pause.TaskID = marshal.SafetyDecisionKind, "T01"
+				run.Pause.Until = flowNow.Add(time.Minute)
+				run.Tasks[0].LimitRecoveries = 1
+			}
+			w.setMarshalPanel(newMarshalPanel("R-1", "claude", run, "waiting"))
+			r := permission.Request{Kind: "read", Object: "file", RunID: "R-1"}
+			w.permissions.mu.Lock()
+			w.permissions.inbox = []permission.Request{r}
+			w.permissions.mu.Unlock()
+			for _, key := range []string{"", permissionCardKey(r), ""} {
+				w.setWebInboxDecision(key)
+				b := w.webBoardFrame()
+				c := vm.ProjectConsole(b)
+				inspecting := key != ""
+				if b.Inbox.Inspecting != inspecting || (b.Paused == nil) != inspecting || c.Run != tc.want || b.Home.RuntimeLimit {
+					t.Fatalf("inspection %t: run %s, pause %+v, inbox %+v, facts %+v", inspecting, c.Run, b.Paused, b.Inbox, b.Home)
+				}
+				want := &vm.Attention{Kind: vm.AttentionPause, Remaining: new(1)}
+				if inspecting {
+					want = &vm.Attention{Kind: vm.AttentionDecision}
+				}
+				checkConsoleObligations(t, b, tc.want, want)
+			}
+		})
+	}
+}
+
+func TestConsoleWebSentPlanInspection(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	w.v2m.probe = v2Probe{Lead: "claude", Installed: map[string]bool{"claude": true}}
+	w.v2m.at = time.Now()
+	w.v2m.key = "\x00"
+	w.endOpening()
+	// A plan check fix has an approval gate in both editions.
+	run := flowRun(marshal.Drafting, 1, 0, 0)
+	run.Pause = &marshal.Pause{Code: marshal.CodePlanCheckFix, Reason: "review the fix"}
+	run.PendingAmendment = &marshal.PausedPlanDraft{}
+	p := newMarshalPanel("R-1", "claude", run, "review")
+	w.setMarshalPanel(p)
+	gates := w.ownerGates(p)
+	at := slices.IndexFunc(gates, func(g ownerGate) bool { return g.kind == decisionPlan })
+	if at < 0 {
+		t.Fatal("missing plan gate")
+	}
+	w.gates.mu.Lock()
+	w.gates.sent = map[string]time.Time{gates[at].key: time.Now()}
+	w.gates.mu.Unlock()
+	r := permission.Request{Kind: "read", Object: "file", RunID: "R-1"}
+	w.permissions.mu.Lock()
+	w.permissions.inbox = []permission.Request{r}
+	w.permissions.mu.Unlock()
+	for _, key := range []string{"", permissionCardKey(r), ""} {
+		w.setWebInboxDecision(key)
+		b := w.webBoardFrame()
+		want := &vm.Attention{Kind: vm.AttentionInbox, Remaining: new(0)}
+		kind := decisionPlan
+		if key != "" {
+			want = &vm.Attention{Kind: vm.AttentionDecision}
+			kind = decisionInbox
+		}
+		if b.Inbox.Inspecting != (key != "") || b.Decision == nil || b.Decision.Kind != kind || !b.Home.SentGate {
+			t.Fatalf("inspection %t: decision %+v, facts %+v", key != "", b.Decision, b.Home)
+		}
+		if a := vm.ProjectConsole(b).Attention; !reflect.DeepEqual(a, want) {
+			t.Fatalf("inspection %t: got %+v, want %+v, inbox %+v", key != "", a, want, b.Inbox)
+		}
+	}
+}
+
+func TestConsoleOptionalMemory(t *testing.T) {
+	t.Run("saved answers", func(t *testing.T) { checkConsoleGoalReceipts(t, false) })
+	memory := boardmodel.NewInboxItem(permission.Request{Kind: "memory", Object: "MEM-1"})
+	read := boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})
+	for _, manual := range []bool{true, false} {
+		for _, running := range []bool{false, true} {
+			in := flowIn{now: flowNow}
+			want := vm.RunReady
+			if running {
+				in = flowWith(flowRun(marshal.Dispatching, 1, 0, 1), nil, nil)
+				want = vm.RunWorking
+			}
+			in.manual = manual
+			for _, items := range [][]boardmodel.InboxItem{{memory}, {memory, read}, {read, memory}} {
+				in.v.board.Inbox = items
+				d := inboxDecision(items[0])
+				b := vm.Board{Top: flowTop(in), Inbox: flowInbox(in), Decision: &d.card}
+				applyFromYou(in, &b)
+				if b.Inbox.Count != len(items) || len(b.Inbox.Lines) != len(items) || b.Decision == nil {
+					t.Fatalf("legacy inbox %+v, decision %+v", b.Inbox, b.Decision)
+				}
+				c := vm.ProjectConsole(b)
+				left, kind := len(items)-1, vm.AttentionDecision
+				if manual && marshal.ManualSafeguardsOptional {
+					if len(items) == 1 {
+						if c.Attention != nil || c.Run != want {
+							t.Fatalf("optional offer: %+v, want %s", c, want)
+						}
+						b.Decision = nil
+						applyFromYou(in, &b)
+						if got := vm.ProjectConsole(b); got.Attention != nil || got.Run != want {
+							t.Fatalf("dismissed offer: %+v", got)
+						}
+						continue
+					}
+					left = 0
+					if items[0].Kind == boardmodel.InboxMemory {
+						kind = vm.AttentionInbox
+					}
+				}
+				if a := c.Attention; c.Run != vm.RunNeedsYou || a == nil || a.Kind != kind || a.Remaining == nil || *a.Remaining != left {
+					t.Fatalf("manual %t, running %t: %+v, attention %+v, want %s with %d remaining", manual, running, c, a, kind, left)
+				}
+			}
+		}
+	}
+	t.Run("goal before first run", func(t *testing.T) {
+		w := emptyBoardWorkspace(t)
+		defer w.Close()
+		w.manualModeSeen.Store(true)
+		in := flowIn{now: flowNow, goalGiven: true, goalText: "build a report"}
+		in.v.board.Inbox = []boardmodel.InboxItem{memory}
+		w.applyManualFlow(&in)
+		if in.hasRun || in.milestone == nil || !in.milestone.OwnerTurn || in.milestone.Now != manualNextStep {
+			t.Fatalf("missing Manual goal milestone: %+v", in.milestone)
+		}
+		for _, shown := range []bool{true, false} {
+			b := vm.Board{Top: flowTop(in), NowLine: flowNowLine(in), Inbox: flowInbox(in)}
+			if shown {
+				d := inboxDecision(memory)
+				b.Decision = &d.card
+			}
+			applyFromYou(in, &b)
+			if b.Top.State != "YOUR TURN" || b.Inbox.Count != 1 || len(b.Inbox.Lines) != 1 || (b.Decision != nil) != shown {
+				t.Fatalf("shown %t: legacy state %q, inbox %+v, decision %+v", shown, b.Top.State, b.Inbox, b.Decision)
+			}
+			kind := vm.AttentionOwner
+			if !marshal.ManualSafeguardsOptional {
+				kind = vm.AttentionInbox
+				if shown {
+					kind = vm.AttentionDecision
+				}
+			}
+			c := vm.ProjectConsole(b)
+			if c.Run != vm.RunNeedsYou || !reflect.DeepEqual(c.Attention, &vm.Attention{Kind: kind, Remaining: new(0)}) {
+				t.Fatalf("shown %t: run %s, attention %+v, want %s", shown, c.Run, c.Attention, kind)
+			}
+		}
+	})
+	// A Manual command outside the inbox waits whether or not an offer is
+	// shown beside it. The governed edition keeps memory a required decision.
+	for _, step := range []string{"build", "close"} {
+		in := flowWith(flowRun(marshal.Dispatching, 1, 0, 0), nil, nil)
+		in.manual = true
+		in.manualTurn = &manualTurn{step: step, task: "T01"}
+		in.v.board.Inbox = []boardmodel.InboxItem{memory}
+		d := inboxDecision(memory)
+		b := vm.Board{Top: flowTop(in), NowLine: flowNowLine(in), Inbox: flowInbox(in), Decision: &d.card}
+		applyFromYou(in, &b)
+		if b.Top.State != "YOUR TURN" || b.Inbox.Count != 1 || b.Decision == nil || b.NowLine.FromYou != d.card.Title {
+			t.Fatalf("%s: legacy state %q, inbox %+v, from you %q", step, b.Top.State, b.Inbox, b.NowLine.FromYou)
+		}
+		shown := vm.ProjectConsole(b)
+		b.Decision = nil
+		applyFromYou(in, &b)
+		dismissed := vm.ProjectConsole(b)
+		for _, tc := range []struct {
+			name string
+			c    vm.Console
+			kind vm.AttentionKind
+			left int
+		}{
+			{"shown", shown, vm.AttentionOwner, 0},
+			{"dismissed", dismissed, vm.AttentionOwner, 0},
+		} {
+			if !marshal.ManualSafeguardsOptional {
+				tc.left = 1
+				if tc.name == "shown" {
+					tc.kind = vm.AttentionDecision
+				}
+			}
+			if a := tc.c.Attention; tc.c.Run != vm.RunNeedsYou || a == nil || a.Kind != tc.kind || a.Remaining == nil || *a.Remaining != tc.left {
+				t.Fatalf("%s %s: %+v, attention %+v, want %s with %d remaining", step, tc.name, tc.c, a, tc.kind, tc.left)
+			}
+		}
+	}
+}
+
+func TestConsoleClosedManualGoalTurn(t *testing.T) {
+	for _, want := range []vm.RunState{vm.RunDoneChecked, vm.RunDoneUnchecked, vm.RunCancelled, vm.RunUndelivered} {
+		t.Run(string(want), func(t *testing.T) {
+			run := flowRun(marshal.Closed, 1, 1, 0)
+			run.Settings.WorkMode = marshal.WorkModeManual
+			switch want {
+			case vm.RunDoneChecked:
+				run.ManualVerificationCommit = "checked"
+			case vm.RunCancelled:
+				run.Tasks[0].State, run.Tasks[0].OwnerDropped = marshal.Cancelled, true
+				fallthrough
+			case vm.RunUndelivered:
+				run.DeliveryKind = app.DeliveryNotDelivered
+			}
+			in := flowWith(run, nil, nil)
+			in.manual, in.lastRun = true, closedManualFlowPanel(in.panel)
+			for _, sent := range []bool{false, true, false} {
+				in.ownerGoalSent = sent
+				b := vm.Board{LastRun: in.lastRun, Top: flowTop(in), NowLine: flowNowLine(in), Plan: flowPlan(in), Inbox: flowInbox(in)}
+				applyFromYou(in, &b)
+				expected := want
+				if sent {
+					expected = vm.RunPlanning
+				}
+				if marshal.ManualSafeguardsOptional && (!b.LastRun || b.Top.State != "READY") {
+					t.Fatalf("lost closed panel: last %t, state %s", b.LastRun, b.Top.State)
+				}
+				if got := vm.ProjectConsole(b).Run; got != expected {
+					t.Fatalf("sent %t, got %s, want %s", sent, got, expected)
+				}
+			}
+		})
+	}
+}
+
+func planApproveRequest(runID, planID string, version int64) boardmodel.InboxItem {
+	r := permission.Request{Kind: "marshal-command", Object: "/marshal approve", RunID: runID}
+	if planID != "" {
+		data, _ := json.Marshal(app.PlanApprovalSnapshot{PlanID: planID, PlanVersion: version})
+		r.ApprovalBinding = string(data)
+	}
+	return boardmodel.NewInboxItem(r)
+}
+
+func TestConsolePlanApprovalMembership(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	partial := planApproveRequest("R-1", "PLAN-1", 1)
+	binding := app.PlanApprovalSnapshot{PlanID: "PLAN-1", PlanVersion: 1, Revision: 3, Repository: "repo", TargetRef: "main", PackDigest: "pack"}
+	request := func(snapshot app.PlanApprovalSnapshot) boardmodel.InboxItem {
+		item := partial
+		data, err := json.Marshal(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		item.Request.ApprovalBinding = string(data)
+		return item
+	}
+	revision, repository, target, pack := binding, binding, binding, binding
+	revision.Revision++
+	repository.Repository = "other"
+	target.TargetRef = "release"
+	pack.PackDigest = "changed"
+	bound := request(binding)
+	again := bound
+	again.Request.Detail = "asked again"
+	unbound := planApproveRequest("R-1", "", 0)
+	garbled := unbound
+	garbled.Request.ApprovalBinding = "{"
+	read := boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})
+	for _, tc := range []struct {
+		name  string
+		items []boardmodel.InboxItem
+		left  *int
+	}{
+		{"plan fields only", []boardmodel.InboxItem{partial}, nil},
+		{"no reviewed snapshot", []boardmodel.InboxItem{bound}, nil},
+		{"different store revision", []boardmodel.InboxItem{request(revision)}, nil},
+		{"different repository", []boardmodel.InboxItem{request(repository)}, nil},
+		{"different target", []boardmodel.InboxItem{request(target)}, nil},
+		{"different pack", []boardmodel.InboxItem{request(pack)}, nil},
+		{"same plan and request", []boardmodel.InboxItem{read, bound}, nil},
+		{"other run", []boardmodel.InboxItem{planApproveRequest("R-2", "PLAN-1", 1)}, new(1)},
+		{"unbound run", []boardmodel.InboxItem{planApproveRequest("", "PLAN-1", 1)}, new(1)},
+		{"other revision", []boardmodel.InboxItem{planApproveRequest("R-1", "PLAN-1", 2)}, new(1)},
+		{"other plan", []boardmodel.InboxItem{planApproveRequest("R-1", "PLAN-2", 1)}, new(1)},
+		{"other run and same plan", []boardmodel.InboxItem{planApproveRequest("R-2", "PLAN-1", 1), bound}, nil},
+		{"missing binding", []boardmodel.InboxItem{unbound}, nil},
+		{"unreadable binding", []boardmodel.InboxItem{garbled}, nil},
+		{"missing binding beside same plan", []boardmodel.InboxItem{bound, unbound}, nil},
+		{"two same plan requests", []boardmodel.InboxItem{bound, again}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
+			in.v.gates = []ownerGate{{kind: decisionPlan, key: "plan"}}
+			in.v.board.Inbox = tc.items
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			// Legacy: the gate and every request are listed and counted, and
+			// the plan card stays the selected decision.
+			if b.Decision == nil || b.Decision.Kind != decisionPlan || b.Inbox.Count != 1+len(tc.items) || len(b.Inbox.Lines) != b.Inbox.Count {
+				t.Fatalf("decision %+v, inbox %+v", b.Decision, b.Inbox)
+			}
+			a := vm.ProjectConsole(b).Attention
+			if a == nil || a.Kind != vm.AttentionDecision || !reflect.DeepEqual(a.Remaining, tc.left) {
+				t.Fatalf("attention %+v, facts %+v, want %v remaining", a, b.Home, tc.left)
+			}
+		})
+	}
+}
+
+func TestConsoleSentPlanGate(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	read := boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})
+	approve := planApproveRequest("R-1", "PLAN-1", 1)
+	for _, tc := range []struct {
+		name  string
+		items []boardmodel.InboxItem
+		kind  vm.AttentionKind
+		left  *int
+	}{
+		{"sent only", nil, "", nil},
+		{"independent request", []boardmodel.InboxItem{read}, vm.AttentionInbox, new(0)},
+		{"other run's approval", []boardmodel.InboxItem{planApproveRequest("R-2", "PLAN-1", 1)}, vm.AttentionInbox, new(0)},
+		{"same plan", []boardmodel.InboxItem{approve}, vm.AttentionDecision, nil},
+		{"same plan and request", []boardmodel.InboxItem{approve, read}, vm.AttentionDecision, nil},
+		{"unbound approval", []boardmodel.InboxItem{planApproveRequest("R-1", "", 0)}, vm.AttentionDecision, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
+			in.v.gates = []ownerGate{{kind: decisionPlan, key: "plan", sent: true}}
+			in.v.board.Inbox = tc.items
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			if b.Decision == nil || b.Decision.Kind != decisionPlan || b.Inbox.Count != len(tc.items) {
+				t.Fatalf("decision %+v, inbox %+v", b.Decision, b.Inbox)
+			}
+			c := vm.ProjectConsole(b)
+			if tc.kind == "" {
+				if c.Attention != nil || c.Run != vm.RunPlanning {
+					t.Fatalf("sent gate is owner work: %+v, facts %+v", c, b.Home)
+				}
+				return
+			}
+			// A drafting run reads planning while the owner is asked.
+			if a := c.Attention; c.Run != vm.RunPlanning || a == nil || a.Kind != tc.kind || !reflect.DeepEqual(a.Remaining, tc.left) {
+				t.Fatalf("%+v, attention %+v, facts %+v, want %s with %v remaining", c, a, b.Home, tc.kind, tc.left)
+			}
+		})
+	}
+}
+
+// After gateResend a sent reply may be sent again: the gate is owner work
+// again. Only the governed build asks the owner to approve each plan.
+func TestConsoleSentPlanGateResend(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
+	gates := w.ownerGates(in.panel)
+	at := slices.IndexFunc(gates, func(g ownerGate) bool { return g.kind == decisionPlan })
+	if (at >= 0) != ownerPlanGate {
+		t.Fatalf("plan gate %v, ownerPlanGate %t", gates, ownerPlanGate)
+	}
+	if at < 0 {
+		return
+	}
+	key := gates[at].key
+	for _, items := range [][]boardmodel.InboxItem{nil, {planApproveRequest("R-1", "PLAN-1", 1)}} {
+		for _, sentAt := range []time.Time{time.Now(), time.Now().Add(-gateResend - time.Second)} {
+			w.gates.mu.Lock()
+			w.gates.sent = map[string]time.Time{key: sentAt}
+			w.gates.mu.Unlock()
+			in.v.gates = w.ownerGates(in.panel)
+			in.v.board.Inbox = items
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			sent := in.v.gates[at].sent
+			if sent != (time.Since(sentAt) < gateResend) || b.Decision == nil || b.Decision.Kind != decisionPlan {
+				t.Fatalf("sent %t, decision %+v", sent, b.Decision)
+			}
+			c := vm.ProjectConsole(b)
+			if sent && len(items) == 0 {
+				if c.Attention != nil {
+					t.Fatalf("sent gate is owner work: %+v", c.Attention)
+				}
+				continue
+			}
+			var left *int
+			if len(items) == 0 {
+				left = new(0)
+			}
+			if a := c.Attention; a == nil || a.Kind != vm.AttentionDecision || !reflect.DeepEqual(a.Remaining, left) {
+				t.Fatalf("sent %t, %d requests: attention %+v, facts %+v", sent, len(items), a, b.Home)
+			}
+		}
+	}
+}
+
+// A saved answer, shown or dismissed, sets nothing aside for the owner and
+// keeps the run's own state while the dispatch goes on.
+func TestConsoleSavedAnswerKeepsRunState(t *testing.T) {
+	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+		for _, dismissed := range []bool{false, true} {
+			name := state + " shown"
+			if dismissed {
+				name = state + " dismissed"
+			}
+			t.Run(name, func(t *testing.T) {
+				w := emptyBoardWorkspace(t)
+				defer w.Close()
+				defer v2Cards.Delete(w)
+				// A recorded probe: readiness adds no row of its own.
+				w.v2m.probe = v2Probe{Lead: "claude", Installed: map[string]bool{"claude": true}}
+				w.v2m.at = time.Now()
+				w.v2m.key = "\x00"
+				w.endOpening()
+				w.setMarshalPanel(newMarshalPanel("R-1", "claude", flowRun(marshal.Dispatching, 2, 0, 1), "working"))
+				if b := w.webBoardFrame(); vm.ProjectConsole(b).Run != vm.RunWorking || vm.ProjectConsole(b).Attention != nil {
+					t.Fatalf("before the answer: %+v, top %+v, inbox %+v, now %+v, facts %+v", vm.ProjectConsole(b).Attention, b.Top, b.Inbox, b.NowLine, b.Home)
+				}
+				ask := &askCard{Question: "Continue?", RequestReceipt: &askRequestReceipt{DeliveryState: state}}
+				w.ask.mu.Lock()
+				w.ask.card = ask
+				w.ask.mu.Unlock()
+				if dismissed {
+					w.dismissV2Card(ask.decisionKey())
+				}
+				b := w.webBoardFrame()
+				if b.Top.State != "YOUR TURN" || !b.Home.AnswerPending || (b.Decision == nil) != dismissed {
+					t.Fatalf("legacy state %q, decision %+v, facts %+v", b.Top.State, b.Decision, b.Home)
+				}
+				if !dismissed && (b.Screen != vm.ScreenDecision || !b.Decision.AnswerPending) {
+					t.Fatalf("saved answer card: screen %v, decision %+v", b.Screen, b.Decision)
+				}
+				if c := vm.ProjectConsole(b); c.Run != vm.RunWorking || c.Attention != nil {
+					t.Fatalf("saved answer: %s %+v, top %+v, inbox %+v, now %+v, facts %+v", c.Run, c.Attention, b.Top, b.Inbox, b.NowLine, b.Home)
+				}
+			})
+		}
+	}
+}
+
+func checkConsoleObligations(t *testing.T, b vm.Board, run vm.RunState, want *vm.Attention) {
+	t.Helper()
+	c := vm.ProjectConsole(b)
+	if c.Run != run || !reflect.DeepEqual(c.Attention, want) {
+		t.Fatalf("got %s %+v, want %s %+v, facts %+v, inbox %+v", c.Run, c.Attention, run, want, b.Home, b.Inbox)
+	}
+	var wire *webboard.Attention
+	if want != nil {
+		wire = &webboard.Attention{Kind: string(want.Kind), Remaining: want.Remaining}
+	}
+	if f := webboard.FromBoard(b).Console; f == nil || f.Run != string(run) || !reflect.DeepEqual(f.Attention, wire) {
+		t.Fatalf("Web console %+v, want %s %+v", f, run, wire)
+	}
+}
+
+func TestConsoleManualPauseRecovery(t *testing.T) {
+	for _, step := range []string{"build", "merge"} {
+		t.Run(step, func(t *testing.T) {
+			w := emptyBoardWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			run := flowRun(marshal.AwaitingUser, 1, 0, 0)
+			run.Settings.WorkMode = marshal.WorkModeManual
+			run.Pause = &marshal.Pause{TaskID: "T01", Code: marshal.CodeGitIdentity, Action: marshal.PauseResume, Reason: "set Git identity"}
+			if step == "merge" {
+				run.Tasks[0].State = marshal.HandedIn
+				run.Pause.Code, run.Pause.Reason = marshal.CodeReviewDisagreement, "review disagreement"
+			}
+			in := flowWith(run, nil, nil)
+			in.manual = true
+			if step == "merge" {
+				in.v.manualMerges = map[string]app.ManualCheckedMerge{"T01": {Attempt: 1}}
+			}
+			in.manualTurn = w.manualTurnNow(in.panel.RunID, run, in.v)
+			if turn := in.manualTurn; turn == nil || !turn.afterPause || turn.step != step {
+				t.Fatalf("missing recovery: %+v", turn)
+			}
+			for independent := range 2 {
+				if independent != 0 {
+					in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})}
+				}
+				b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+				w.collectV2CardsFrom(&b, in)
+				if b.Paused == nil || b.Decision != nil {
+					t.Fatalf("lost selected pause: %+v, decision %+v", b.Paused, b.Decision)
+				}
+				checkConsoleObligations(t, b, vm.RunPaused, &vm.Attention{Kind: vm.AttentionPause, Remaining: new(independent)})
+			}
+		})
+	}
+}
+
+func TestConsoleRecoveryCheckAdvice(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		omitted  bool
+		advisory bool
+		rows     int
+	}{
+		{"check omitted", true, true, 4},
+		{"command reported skipped tests", false, false, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := emptyBoardWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			run := flowRun(marshal.AwaitingUser, 2, 0, 0)
+			run.Settings.WorkMode = marshal.WorkModeManual
+			run.Pause = &marshal.Pause{TaskID: "T01", Code: marshal.CodeReviewDisagreement, Action: marshal.PauseResume, Reason: "review disagreement"}
+			task := &run.Tasks[0]
+			task.State = marshal.Accepted
+			task.Checks = []marshal.Check{{Command: "check"}}
+			task.HandInChecksOmitted = tc.omitted
+			if !tc.omitted {
+				task.ResultCommit, task.OwnerCheckCommit = "result", "result"
+				task.OwnerCheckCommand = "check"
+				task.OwnerCheckState, task.OwnerCheckLine = marshal.OwnerCheckNotRun, marshal.CheckSkippedReason
+			}
+			// The other task has its own missing check and still needs a decision.
+			run.Tasks[1].State = marshal.Accepted
+			in := flowWith(run, nil, nil)
+			in.manual = true
+			in.v.manualMerges = map[string]app.ManualCheckedMerge{"T01": {Attempt: 1}}
+			in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})}
+			in.manualTurn = w.manualTurnNow(in.panel.RunID, run, in.v)
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			if !b.Home.MergeResolvesPause || b.Home.MergeCheckAdvisory != tc.advisory ||
+				b.Inbox.Count != tc.rows || len(b.Inbox.Lines) != tc.rows {
+				t.Fatalf("recovery facts %+v, inbox %+v", b.Home, b.Inbox)
+			}
+			checkConsoleObligations(t, b, vm.RunPaused, &vm.Attention{Kind: vm.AttentionPause, Remaining: new(2)})
+		})
+	}
+}
+
+func TestConsoleGuardAssociation(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	alert := &guardAlert{at: flowNow, paths: []string{"file"}}
+	w.guard.alert = alert
+	ask := &askCard{ID: "question", Launch: "launch", Revision: 1, Question: "Keep or undo?",
+		Choices: []askChoice{{Label: "Keep"}, {Label: "Undo"}}, guard: alert}
+	w.ask.card = ask
+	for _, tc := range []struct {
+		name  string
+		guard *guardAlert
+		left  *int
+	}{
+		{"linked keep or undo", alert, nil},
+		{"unrelated", nil, new(1)},
+		{"previous alert", &guardAlert{at: flowNow}, new(1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ask.guard = tc.guard
+			in := w.flowInputs()
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			if b.Inbox.Count != 2 || b.Decision == nil || b.Decision.Kind != decisionAsk {
+				t.Fatalf("expected question and alert: %+v, %+v", b.Decision, b.Inbox)
+			}
+			checkConsoleObligations(t, b, vm.RunNeedsYou, &vm.Attention{Kind: vm.AttentionDecision, Remaining: tc.left})
+		})
+	}
+}
+
+func TestConsoleLateAnswerReceipt(t *testing.T) {
+	t.Run("goal before first run", func(t *testing.T) { checkConsoleGoalReceipts(t, true) })
+	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+		t.Run(state, func(t *testing.T) {
+			w := emptyBoardWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			ask := askCard{ID: "question", Launch: "launch", Revision: 1, Question: "Continue?"}
+			saved := ask
+			saved.RequestReceipt = &askRequestReceipt{DeliveryState: state}
+			w.ask.card = &saved
+			in := flowWith(flowRun(marshal.Dispatching, 1, 0, 1), nil, nil)
+			in.v.ask = &ask
+			collect := func() vm.Board {
+				b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in), Screen: vm.ScreenDecision}
+				w.collectV2CardsFrom(&b, in)
+				if b.Top.State != "YOUR TURN" || len(b.Inbox.Lines) != 1+len(in.v.board.Inbox) {
+					t.Fatalf("legacy state changed: %s %+v", b.Top.State, b.Inbox)
+				}
+				return b
+			}
+			b := collect()
+			if b.Decision == nil || !b.Decision.AnswerPending {
+				t.Fatal("missing selected receipt")
+			}
+			checkConsoleObligations(t, b, vm.RunWorking, nil)
+			saved.Revision++
+			checkConsoleObligations(t, collect(), vm.RunNeedsYou, &vm.Attention{Kind: vm.AttentionInbox})
+			saved.Revision--
+			r := permission.Request{Kind: "read", Object: "file"}
+			in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(r)}
+			checkConsoleObligations(t, collect(), vm.RunNeedsYou, &vm.Attention{Kind: vm.AttentionDecision, Remaining: new(0)})
+			w.dismissV2Card(permissionCardKey(r))
+			checkConsoleObligations(t, collect(), vm.RunNeedsYou, &vm.Attention{Kind: vm.AttentionInbox, Remaining: new(0)})
+		})
+	}
+}
+
+func testConsoleAmendmentResume(t *testing.T) {
+	w := consoleSnapshotWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	run := flowRun(marshal.Drafting, 1, 0, 0)
+	run.Pause = &marshal.Pause{Code: marshal.CodePlanCheckFix, Reason: "review the fix"}
+	run.PendingAmendment = &marshal.PausedPlanDraft{}
+	run.AmendmentPendingResume = true
+	p := newMarshalPanel("R-1", "claude", run, "approved")
+	p.amendedPlan.PlanID, p.amendedPlan.PlanVersion = run.PlanID, 2
+	w.setMarshalPanel(p)
+	r := permission.Request{Kind: "read", Object: "file", RunID: "R-1"}
+	w.permissions.mu.Lock()
+	w.permissions.inbox = []permission.Request{r}
+	w.permissions.mu.Unlock()
+	for _, key := range []string{"", permissionCardKey(r), ""} {
+		w.setWebInboxDecision(key)
+		b := w.webBoardFrame()
+		if b.Top.State != "PLANNING" || !b.Home.AmendmentResume || !b.Home.OwnerPause ||
+			b.Inbox.Inspecting != (key != "") || (b.Paused == nil) != (key != "") || p.run.State != marshal.Drafting {
+			t.Fatalf("unexpected amendment snapshot: %s %+v %+v", b.Top.State, b.Home, b.Paused)
+		}
+		want := &vm.Attention{Kind: vm.AttentionPause, Remaining: new(1)}
+		if key != "" {
+			want = &vm.Attention{Kind: vm.AttentionDecision}
+		}
+		checkConsoleObligations(t, b, vm.RunPaused, want)
+	}
+}
+
+func testConsolePauseMemory(t *testing.T) {
+	for _, kind := range []string{pauseOther, marshal.SafetyStoppedKind} {
+		t.Run(kind, func(t *testing.T) {
+			w := consoleSnapshotWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			w.manualModeSeen.Store(true)
+			run := flowRun(marshal.AwaitingUser, 1, 0, 0)
+			run.Settings.WorkMode = marshal.WorkModeManual
+			run.Pause = &marshal.Pause{Kind: kind, Action: marshal.PauseResume, ResumeState: marshal.Dispatching, Reason: "waiting"}
+			w.setMarshalPanel(newMarshalPanel("R-1", "claude", run, "waiting"))
+			r := permission.Request{Kind: "memory", Object: "MEM-1", RunID: "R-1"}
+			w.permissions.mu.Lock()
+			w.permissions.inbox = []permission.Request{r}
+			w.permissions.mu.Unlock()
+			for _, key := range []string{"", permissionCardKey(r), ""} {
+				w.setWebInboxDecision(key)
+				b := w.webBoardFrame()
+				owner := kind != marshal.SafetyStoppedKind
+				if b.Home.OwnerPause != owner || b.Inbox.Inspecting != (key != "") ||
+					(b.Paused != nil) != (owner && key == "") {
+					t.Fatalf("pause %+v, facts %+v, inbox %+v", b.Paused, b.Home, b.Inbox)
+				}
+				var want *vm.Attention
+				switch {
+				case !marshal.ManualSafeguardsOptional && (key != "" || !owner):
+					want = &vm.Attention{Kind: vm.AttentionDecision}
+					if key == "" {
+						want.Remaining = new(0)
+					}
+				case owner:
+					want = &vm.Attention{Kind: vm.AttentionPause}
+					if key == "" {
+						want.Remaining = new(0)
+						if !marshal.ManualSafeguardsOptional {
+							want.Remaining = new(1)
+						}
+					}
+				}
+				checkConsoleObligations(t, b, vm.RunPaused, want)
+			}
+		})
+	}
+	// Inject the runtime verdict at the collector boundary. A live Manual
+	// run cannot opt into automatic recovery.
+	w := consoleSnapshotWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	run := flowRun(marshal.AwaitingUser, 1, 0, 0)
+	run.Pause = &marshal.Pause{Kind: marshal.SafetyDecisionKind, Code: marshal.CodeSafetyProviderLimit}
+	in := flowWith(run, nil, nil)
+	in.manual, in.v.runtimeOwns = true, true
+	in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "memory", Object: "MEM-1"})}
+	b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+	w.collectV2CardsFrom(&b, in)
+	if b.Home.OwnerPause || b.Paused != nil || b.Decision == nil || !b.Decision.MemoryRequest {
+		t.Fatalf("unexpected recovery snapshot: %+v %+v", b.Home, b.Decision)
+	}
+	b.Inbox.Inspecting = true
+	var want *vm.Attention
+	if !marshal.ManualSafeguardsOptional {
+		want = &vm.Attention{Kind: vm.AttentionDecision}
+	}
+	checkConsoleObligations(t, b, vm.RunLimitPaused, want)
+}
+
+func checkConsoleGoalReceipts(t *testing.T, late bool) {
+	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+		t.Run(state, func(t *testing.T) {
+			w := consoleSnapshotWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			w.manualModeSeen.Store(true)
+			ask := askCard{ID: "question", Launch: "launch", Revision: 1, Question: "Continue?"}
+			saved := ask
+			saved.RequestReceipt = &askRequestReceipt{DeliveryState: state}
+			w.ask.card = &saved
+			in := flowIn{now: flowNow, goalGiven: true, goalText: "build a report"}
+			in.v.ask = &saved
+			if late {
+				in.v.ask = &ask
+			}
+			w.applyManualFlow(&in)
+			if in.milestone == nil || !in.milestone.OwnerTurn || in.milestone.Now != manualNextStep {
+				t.Fatal("missing Manual milestone")
+			}
+			r := permission.Request{Kind: "memory", Object: "MEM-1"}
+			for _, offer := range []string{"absent", "shown", "dismissed"} {
+				if offer == "shown" {
+					in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(r)}
+				}
+				if offer == "dismissed" {
+					w.dismissV2Card(permissionCardKey(r))
+				}
+				b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+				w.collectV2CardsFrom(&b, in)
+				if b.Home.AnswerInLines != late || b.Inbox.Count != 1+len(in.v.board.Inbox) ||
+					offer == "shown" && (b.Decision == nil || !b.Decision.MemoryRequest) ||
+					offer == "dismissed" && (b.Decision == nil || !b.Decision.AnswerPending) {
+					t.Fatalf("%s: facts %+v, decision %+v, inbox %+v", offer, b.Home, b.Decision, b.Inbox)
+				}
+				kind := vm.AttentionOwner
+				if !marshal.ManualSafeguardsOptional && offer != "absent" {
+					kind = vm.AttentionInbox
+					if offer == "shown" {
+						kind = vm.AttentionDecision
+					}
+				}
+				checkConsoleObligations(t, b, vm.RunNeedsYou, &vm.Attention{Kind: kind, Remaining: new(0)})
+			}
+		})
+	}
+}
+
+func TestConsoleIndependentDecisions(t *testing.T) {
+	for _, outside := range []string{decisionProviderHomes, decisionCrash} {
+		t.Run(outside, func(t *testing.T) {
+			w := consoleSnapshotWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			in := flowIn{now: flowNow}
+			var primary, primaryKey, otherKey string
+			if outside == decisionProviderHomes {
+				w.remoteProviderHomes.Revision = "restart"
+				in.v.ask = &askCard{ID: "question", Launch: "launch", Revision: 1, Question: "Continue?"}
+				w.ask.card = in.v.ask
+				primary, primaryKey, otherKey = decisionAsk, in.v.ask.decisionKey(), "restart"
+			} else {
+				w.crashAsk.records = []bugreport.FailureRecord{{ID: "failure"}}
+				r := permission.Request{Kind: "read", Object: "file"}
+				in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(r)}
+				primary, primaryKey, otherKey = decisionInbox, permissionCardKey(r), crashDecision("failure").key
+			}
+			check := func(card string, kind vm.AttentionKind, left int) {
+				t.Helper()
+				b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+				w.collectV2CardsFrom(&b, in)
+				if card == "" && b.Decision != nil || card != "" && (b.Decision == nil || b.Decision.Kind != card) {
+					t.Fatalf("want card %q, got %+v", card, b.Decision)
+				}
+				checkConsoleObligations(t, b, vm.RunNeedsYou, &vm.Attention{Kind: kind, Remaining: &left})
+			}
+			check(primary, vm.AttentionDecision, 1)
+			w.dismissV2Card(primaryKey)
+			check(outside, vm.AttentionDecision, 1)
+			w.dismissV2Card(otherKey)
+			check("", vm.AttentionInbox, 1)
+			in.v.ask, w.ask.card, in.v.board.Inbox = nil, nil, nil
+			check("", vm.AttentionOwner, 0)
+			w.remoteProviderHomes.Kept = true
+			w.crashAsk.records = nil
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			checkConsoleObligations(t, b, vm.RunReady, nil)
+		})
 	}
 }

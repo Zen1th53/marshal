@@ -34,6 +34,7 @@ const Version = 1
 // Frame is one Board frame as the browser reads it. Times are RFC 3339 with
 // their zone ("" when unknown), durations whole seconds (0 when unknown).
 type Frame struct {
+	Console           *Console                        `json:"console,omitempty"`
 	SettingsActions   *SettingsState                  `json:"settingsActions,omitempty"`
 	MarshalModelRule  *settingscatalog.ModelInputRule `json:"marshalModelRule,omitempty"`
 	ManualMergeAction string                          `json:"manualMergeAction,omitempty"`
@@ -83,6 +84,58 @@ type Frame struct {
 	// Act is the owner actions the page may send now (phase 2); nil on a
 	// read-only server. It is minted by the server, not read from vm.
 	Act *Act `json:"act,omitempty"`
+}
+
+// Console adds classifications, measurements and fixed status notices.
+// Bound actions remain on the original frame.
+type Console struct {
+	Mode      string        `json:"mode,omitempty"`
+	Run       string        `json:"run,omitempty"`
+	Attention *Attention    `json:"attention,omitempty"`
+	Status    ConsoleStatus `json:"status"`
+}
+
+type Attention struct {
+	Kind      string `json:"kind"`
+	Remaining *int   `json:"remaining,omitempty"`
+}
+
+type TaskProgress struct {
+	Built  int `json:"built,omitempty"`
+	Failed int `json:"failed,omitempty"`
+	Done   int `json:"done"`
+	Total  int `json:"total"`
+}
+
+type ConsoleStatus struct {
+	Tasks          *TaskProgress `json:"tasks,omitempty"`
+	ContextPct     *int          `json:"contextPct,omitempty"`
+	Tokens         *int64        `json:"tokens,omitempty"`
+	LimitsStale    bool          `json:"limitsStale,omitempty"`
+	ThermalGuard   bool          `json:"thermalGuard,omitempty"`
+	CoreCopyNotice string        `json:"coreCopyNotice,omitempty"`
+}
+
+func consoleFrame(c vm.Console) *Console {
+	if c == (vm.Console{}) {
+		return nil
+	}
+	s := c.Status
+	out := &Console{
+		Mode: string(c.Mode), Run: string(c.Run),
+		Status: ConsoleStatus{
+			ContextPct: s.ContextPct, Tokens: s.Tokens,
+			LimitsStale: s.LimitsStale, ThermalGuard: s.ThermalGuard,
+			CoreCopyNotice: s.CoreCopyNotice,
+		},
+	}
+	if t := s.Tasks; t != nil {
+		out.Status.Tasks = &TaskProgress{Done: t.Done, Total: t.Total, Built: t.Built, Failed: t.Failed}
+	}
+	if a := c.Attention; a != nil {
+		out.Attention = &Attention{Kind: string(a.Kind), Remaining: a.Remaining}
+	}
+	return out
 }
 
 // MarshalSays is the Marshal's last chat turn to the owner: Text is at most
@@ -660,6 +713,7 @@ func plannerResets(resets []vm.LimitReset) []vm.LimitReset {
 // an empty list, never null.
 func FromBoard(b vm.Board) Frame {
 	f := Frame{
+		Console:      consoleFrame(vm.ProjectConsole(b)),
 		Settings:     b.Settings,
 		Architecture: b.Architecture,
 		CommandWaits: b.CommandWaits,
