@@ -74,6 +74,10 @@ const (
 
 // CommandPalette manages the actions palette modal (Space / Ctrl+K).
 type CommandPalette struct {
+	// Installed only by the Console shell. Like the palette, the editor
+	// belongs to one workspace and survives closing the overlay.
+	consoleStatus *consoleStatus
+
 	theme    *Theme
 	active   bool
 	query    []rune

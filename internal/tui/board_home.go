@@ -690,6 +690,15 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		w.memoryAnswer(cardGoneNote, false)
 		v.status = cardGoneNote
 	}
+	if c := w.homeConsoleStatus(); c != nil && v.status == "" && v.quit == "" && v.inboxPrompt == "" {
+		// A legacy card that is no longer drawn cannot take an answer.
+		w.boardUI.decisionRev, w.boardUI.homePauseRev = "", ""
+		w.typing.deliveryRev, w.typing.manualShown = "", manualTurn{}
+		if w.screen != nil {
+			w.screen.clock = headerClock{}
+		}
+		return c.render(v, b, cols, rows)
+	}
 	if w.screen != nil {
 		// Cache only the header inputs. Neither an elapsed second nor a
 		// minute rollover should cause a second read of the run.
@@ -1029,6 +1038,9 @@ func homeStrayRune(r rune) bool {
 func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	ctx := context.Background()
 	if w.handleHomePageKey(event) {
+		return true
+	}
+	if c := w.homeConsoleStatus(); c != nil && !w.boardUI.paletteKey && c.handleKey(event) {
 		return true
 	}
 	if rev := w.boardUI.decisionRev; rev != "" && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {

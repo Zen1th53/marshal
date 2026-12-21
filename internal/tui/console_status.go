@@ -1,0 +1,171 @@
+package tui
+
+import (
+	"os"
+	"slices"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
+	"github.com/rivo/uniseg"
+)
+
+// consoleStatus is owned by the terminal loop. The opt-in shell supplies
+// the authenticated actor at attachment and the current focus and draft.
+type consoleStatus struct {
+	editor console.StatusEditor
+	keys   bool
+	draft  string
+
+	actor, path string
+	revision    int64
+	file        os.FileInfo
+	notice      string
+	readable    bool
+	local       bool
+}
+
+func newConsoleStatus(actor string) *consoleStatus {
+	c := &consoleStatus{actor: actor}
+	c.reload()
+	return c
+}
+
+func (w *Workspace) homeConsoleStatus() *consoleStatus {
+	if w.palette == nil || w.boardUI.homePage != "" || w.boardUI.decisionFocus != "" {
+		return nil
+	}
+	c := w.palette.consoleStatus
+	if c == nil || w.stopAsk.Load() || w.interruptArmed || w.keyQuestionOpen() {
+		return nil
+	}
+	return c
+}
+
+func (c *consoleStatus) reload() {
+	path, err := settingscatalog.PreferencesPath()
+	var p settingscatalog.Preferences
+	if err == nil {
+		// Sample before reading. A concurrent atomic replacement will
+		// then be noticed on the next refresh even if the read raced.
+		c.file, _ = os.Stat(path)
+		p, err = settingscatalog.ReadPreferences(path)
+	}
+	pref, decodeErr := settingscatalog.ConsolePreferenceFor(p)
+	c.path, c.revision = path, p.Revision
+	c.readable = err == nil && decodeErr == nil
+	c.notice = ""
+	if !c.readable {
+		pref = settingscatalog.DefaultConsolePreference()
+		c.notice = "Status settings unavailable. Changes cannot be saved."
+	}
+	// Keep focus on the same segment across a Web reorder.
+	if i := c.editor.Selected; i < len(c.editor.Preference.Layout) {
+		id := c.editor.Preference.Layout[i].ID
+		for j, segment := range pref.Layout {
+			if segment.ID == id {
+				c.editor.Selected = j
+				break
+			}
+		}
+	}
+	c.editor.Preference = pref
+}
+
+// Web commits request a repaint. Never rebase an open editor onto an
+// unseen revision, or decode the preference history on every paint.
+func (c *consoleStatus) refresh() {
+	if c.editor.Open || c.local || c.path == "" {
+		return
+	}
+	file, err := os.Stat(c.path)
+	if os.IsNotExist(err) && c.file == nil {
+		return
+	}
+	if err == nil && c.file != nil && os.SameFile(c.file, file) &&
+		c.file.Size() == file.Size() && c.file.ModTime().Equal(file.ModTime()) {
+		return
+	}
+	c.reload()
+}
+
+func (c *consoleStatus) handleKey(event KeyEvent) bool {
+	if !c.keys || event.Burst {
+		return false
+	}
+	key := consoleStatusKey(event)
+	if key == "S" && !c.editor.Open && !c.local {
+		c.reload()
+	}
+	next, handled, edited := c.editor.Update(c.keys, key)
+	if !edited {
+		c.editor = next
+		return handled
+	}
+	if !c.readable {
+		return true
+	}
+	// A read-only visitor can preview a layout for this attachment.
+	if c.actor == "visitor" {
+		c.local, c.editor, c.notice = true, next, "Status changes apply only to this session."
+		return true
+	}
+	saved, err := settingscatalog.ApplyConsolePreference(c.path, next.Preference, c.actor, c.revision)
+	if err != nil {
+		c.reload()
+		if c.readable {
+			c.notice = "Status not saved. Review the current settings."
+		}
+		return true
+	}
+	c.editor, c.revision, c.notice = next, saved.Revision, ""
+	return true
+}
+
+func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []string {
+	c.refresh()
+	home := console.View{Cols: cols, Rows: rows, Keys: c.keys, Draft: c.draft,
+		ASCII: !v.unicode(), HideDots: c.editor.Preference.HideDots}
+	if v.theme != nil {
+		home.Light = v.theme.Mode == ThemeLight
+		home.Plain = v.theme.Mode == ThemeNoColor || v.theme.Mode == ThemeMonochrome
+	}
+	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
+		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
+	status.Open = status.Open && home.Keys
+	// The colored line owns the entire last row, including the focus
+	// badge. Use the home callback directly for unstyled output.
+	if home.Plain {
+		home.Status = status.Line
+	}
+	panel := status.Panel(b, cols, rows-3)
+	var lines []string
+	if len(panel) == 0 {
+		lines = home.Render(b)
+	} else {
+		// Reflow the conversation into the remaining cells. The rule,
+		// prompt and status always span the full viewport.
+		left := cols - uniseg.StringWidth(StripANSI(panel[0]))
+		if left > 0 {
+			footer := home
+			footer.Rows = 3
+			home.Cols = left
+			lines = home.Render(b)
+			for i, line := range panel {
+				lines[i] += line
+			}
+			copy(lines[rows-3:], footer.Render(b))
+		} else {
+			home.Rows -= len(panel)
+			lines = home.Render(b)
+			lines = slices.Insert(lines, len(lines)-3, panel...)
+		}
+	}
+	if len(lines) > 0 && !home.Plain {
+		lines[rows-1] = status.RenderLine(b, cols)
+	}
+	if rows >= 3 && status.Open && c.notice != "" {
+		lines[rows-3] = PadCell(c.notice, cols)
+	}
+	return lines
+}

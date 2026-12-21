@@ -814,3 +814,26 @@ func (w *Workspace) handleBlockedBoardKey(event KeyEvent) (handled, exit bool) {
 	}
 	return true, false
 }
+
+// consoleStatusKey runs only at Home after the existing modal handlers.
+// The terminal retains modified arrows as raw CSI sequences.
+func consoleStatusKey(event KeyEvent) string {
+	switch event.Type {
+	case KeyRune:
+		return string(event.Rune)
+	case KeyEsc:
+		return "esc"
+	case KeyUp:
+		return "up"
+	case KeyDown:
+		return "down"
+	case KeyUnknown:
+		switch string(event.Raw) {
+		case "\x1b[1;2A":
+			return "shift+up"
+		case "\x1b[1;2B":
+			return "shift+down"
+		}
+	}
+	return ""
+}
