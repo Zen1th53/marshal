@@ -653,14 +653,14 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 	}
 	publishStatus()
 
-	command := append([]string{binary}, args...)
+	launch := model.CommandSpec{Path: binary, Args: args}
 	if len(marshalBrief) > 0 {
-		command, err = confineMarshalCommandFor(ctx, provider, root, w.marshalChatPolicy(ctx), command)
+		launch, err = confineMarshalLaunch(ctx, provider, root, w.marshalChatPolicy(ctx), binary, args)
 		if err != nil {
 			return "", marshalNotStarted(provider, err)
 		}
 	}
-	cmd := exec.CommandContext(ctx, command[0], command[1:]...)
+	cmd := exec.CommandContext(ctx, launch.Path, launch.Args...)
 	cmd.WaitDelay = 100 * time.Millisecond
 	cmd.Dir = root
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr

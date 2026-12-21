@@ -313,3 +313,32 @@ func TestConfinedClaudeChatCanWritePlanFilesButHasNoShell(t *testing.T) {
 		t.Fatalf("earlier read-only list refused: %v", err)
 	}
 }
+
+func TestConfineMarshalLaunch(t *testing.T) {
+	root := t.TempDir()
+	const binary = "/providers/codex"
+	args := []string{"/other/program", "--", "two words", ""}
+	policy := marshalChatPolicy{Rights: marshal.RightsReadOnly}
+	launch, err := confineMarshalLaunch(t.Context(), "codex", root, policy, binary, slices.Clone(args))
+	if err != nil || launch.Path != binary || !slices.Equal(launch.Args, args) {
+		t.Fatalf("provider launch = %q %q, err = %v", launch.Path, launch.Args, err)
+	}
+
+	denied := marshalChatPolicy{Rights: marshal.RightsSmallTasks}
+	launch, err = confineMarshalLaunch(t.Context(), "codex", root, denied, binary, args)
+	if err == nil || launch.Path != "" {
+		t.Fatalf("unscoped launch = %q, err = %v", launch.Path, err)
+	}
+
+	t.Run("bubblewrap", func(t *testing.T) {
+		path, available := probeMarshalOSSandbox(t.Context())
+		if !available {
+			t.Skip("requires governed Linux with bubblewrap")
+		}
+		launch, err := confineMarshalLaunch(t.Context(), "opencode", root, policy, "/providers/opencode", slices.Clone(args))
+		tail := append([]string{"--", "/providers/opencode"}, args...)
+		if err != nil || launch.Path != path || len(launch.Args) < len(tail) || !slices.Equal(launch.Args[len(launch.Args)-len(tail):], tail) {
+			t.Fatalf("sandbox launch = %q %q, err = %v", launch.Path, launch.Args, err)
+		}
+	})
+}
