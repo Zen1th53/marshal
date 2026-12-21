@@ -17291,8 +17291,8 @@
     },
     {
       "path": "internal/tui/console_panels_test.go",
-      "sha256": "30a6ee05f6721632ba4a70927ddb3b8b35f1bad2c4f3f91fa26ce995a925c48c",
-      "bytes": 16405
+      "sha256": "1ab0f57eda2ca5a46254b22bd6a3fa271425176c6acd52796032242fc1b218ef",
+      "bytes": 16471
     },
     {
       "path": "internal/tui/control_build_default.go",

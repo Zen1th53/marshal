@@ -54,7 +54,9 @@ func consolePanelsPref(t *testing.T, path string) (settingscatalog.ConsolePrefer
 // Simple keeps every old key; A saves only Advanced in the shared record,
 // keeping the saved layout and backdrop; Advanced then owns L, t and h.
 func TestConsolePanelsAdvancedPreference(t *testing.T) {
-	_, cp, path := consolePanelsWorkspace(t)
+	w, cp, path := consolePanelsWorkspace(t)
+	watcher, _, _ := testWatcher(t, nil)
+	w.hostWatch.Store(watcher)
 	ctx := t.Context()
 	custom := settingscatalog.DefaultConsolePreference()
 	custom.HideDots = true
