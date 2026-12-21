@@ -51,7 +51,7 @@ You can override default settings using environment variables:
 | Variable | Description | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | Destination folder for the `marshal` binary | `$HOME/.local/bin` |
-| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v1.0.5`) | Latest release |
+| `MARSHAL_VERSION` | Specific release tag to install (e.g. `v1.0.6`) | Latest release |
 | `MARSHAL_NO_MODIFY_PATH` | `1` leaves shell startup files alone | unset |
 | `MARSHAL_INSTALL_DEPS` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
 | `MARSHAL_INSTALL_YES` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
@@ -62,7 +62,7 @@ Example:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | \
-  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v1.0.5" sh
+  MARSHAL_INSTALL_DIR="/usr/local/bin" MARSHAL_VERSION="v1.0.6" sh
 ```
 
 The installer puts the installation directory on your `PATH` for new terminals; for the terminal you installed from it prints the one line to run:

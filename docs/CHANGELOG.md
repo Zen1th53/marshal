@@ -1,11 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.0.6
+
+Claude Code, Codex or Antigravity as the Marshal, a safer installer, and clearer reports from checks, reviews and the Board.
 
 - The installer leaves Git and tmux installation to you. If either is missing, it explains why, prints the command to run and exits with status 1. It never runs sudo.
 - Claude Code, Codex or Antigravity can be the Marshal. OpenCode remains available for worker tasks and hand-in reviews.
 - On the Board, press Shift+X or Ctrl+X twice with a short pause to stop work. Any other key cancels the confirmation.
-
 - When you name a reviewer in Manual chat, Marshal uses that provider for this review and confirms the choice once. This also works inside a longer order such as “review order-1 with Codex then merge it”, including a saved order that waits for the review.
 - After the last Manual merge delivers the work, a final check request explains how to check the delivered commit, also when you ask in plain words in the terminal or the Web chat. A run closed without delivery says that your branch is unchanged instead.
 - Home shows when Git needs your name and email before the first build.
