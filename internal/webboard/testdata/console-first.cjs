@@ -52,6 +52,9 @@ async function test() {
     assert.ok(slot.hidden);
     assert.equal(slot.textContent, '');
   }
+  render({ engines: [{ label: 'OpenCode (worker only)', state: 'ready' }] });
+  assert.equal(slot.all('li')[0].textContent, '✓OpenCode (worker only)ready');
+  assert.equal(buttons().length, 0);
   render({ engines: [{ label: '<img>', state: 'unexpected' }], copyCommand: guidance.copyCommand });
   assert.match(slot.textContent, /<img>unknown/);
   assert.equal(slot.all('img').length, 0);
