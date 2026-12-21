@@ -1,6 +1,7 @@
 package webboard
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -86,11 +87,8 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 		turns = turns[len(turns)-16:]
 		out.Truncated = true
 	}
-	for _, t := range turns {
-		if threadIdentity(t.ID) {
-			known = append(known, t.ID)
-		}
-	}
+	// Projected turn keys are sequence labels. Only original replay
+	// identities belong in the prose mask.
 	seen := make(map[string]bool)
 	for _, t := range turns {
 		if !threadIdentity(t.ID) || seen[t.ID] {
@@ -101,7 +99,7 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 		row := ThreadTurn{
 			ID:     s.threadKey(source, t.ID, ""),
 			State:  threadState(t.State, "", out.Resync),
-			Prompt: out.display(maskThreadText(out.clean(t.Prompt), known, snapshot.Truncated), secrets),
+			Prompt: out.display(maskThreadText(redaction.Private(out.normalize(t.Prompt)), known, snapshot.Truncated), secrets),
 			Blocks: []ThreadBlock{},
 		}
 		blocks := make(map[uint64]bool)
@@ -119,7 +117,7 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 				ID:    s.threadKey(source, t.ID, strconv.FormatUint(b.ID, 10)),
 				Kind:  string(b.Kind),
 				State: threadState(b.State, b.Kind, out.Resync || row.State != "running"),
-				Text:  out.clean(b.Text),
+				Text:  out.normalize(b.Text),
 			})
 		}
 		row.maskBlocks(out, known, secrets)
@@ -173,22 +171,77 @@ var threadQuotedPath = regexp.MustCompile(`"[^"]*[/\\][^"]*(?:"|$)|'[^']*[/\\][^
 	"`[^`]*[/\\\\][^`]*(?:`|$)")
 var threadPath = regexp.MustCompile(`[^\s/\\]*[/\\]\S*`)
 
-func (out *Thread) clean(text string) string {
+// Mask joined values at their original offsets, including partial links.
+// A projected row can already end in a replacement marker when only the
+// first part of a credential was visible to the projection.
+var threadCredentials = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)(?:^|[^a-z0-9_-])--?(?:[a-z0-9]+[-_])*` +
+		`(?:token|e[-_]?mail|password|passwd|passphrase|secret|api[-_]?key|access[-_]?key|private[-_]?key|auth|credentials?|cookie|bearer)` +
+		`(?:[-_][a-z0-9]+)*(?:\s*=\s*|\s+)("(?:[^"\\]|\\.)*"?|'[^']*'?|(?:\\.|\S)+)`),
+	regexp.MustCompile(`(?i)\bauthorization\s*:\s*(?:basic|bearer)\s+([^\s,;]+)`),
+	regexp.MustCompile(`\?t=(…?[A-Za-z0-9_-]+)`),
+	regexp.MustCompile(regexp.QuoteMeta(redaction.Marker) + `([^\s,;]+)`),
+}
+
+func (out *Thread) normalize(text string) string {
 	// Reject oversized inputs before scanning. ProjectThread already caps
 	// each field, so an oversized value did not come from that projection.
 	if len(text) > 4096 || !utf8.ValidString(text) {
 		out.Truncated = true
 		return ""
 	}
-	return redaction.Private(constitution.HideMarshalProtocol(redaction.StripDiagnosticControls(text)))
+	return constitution.HideMarshalProtocol(redaction.StripDiagnosticControls(text))
+}
+
+// Scan before Private can shorten a quoted flag value in the first
+// row and lose the delimiter needed to recognize its continuation.
+func (row *ThreadTurn) maskCredentials(known []string) {
+	var stream strings.Builder
+	for _, b := range row.Blocks {
+		if b.Kind == string(chattransport.EventText) {
+			stream.WriteString(b.Text)
+		}
+	}
+	text := stream.String()
+	var masked []byte
+	for _, pattern := range threadCredentials {
+		for _, span := range pattern.FindAllStringSubmatchIndex(text, -1) {
+			if masked == nil {
+				masked = []byte(text)
+			}
+			clear(masked[span[2]:span[3]])
+		}
+	}
+	if masked == nil {
+		return
+	}
+	// Preserve the full extent of overlapping identities, secrets and
+	// paths before credential masking breaks their literal matches.
+	for _, span := range threadMask.FindAllIndex(maskThreadText(text, known, false), -1) {
+		part := masked[span[0]:span[1]]
+		if bytes.IndexByte(part, 0) >= 0 {
+			clear(part)
+		}
+	}
+	for i := range row.Blocks {
+		b := &row.Blocks[i]
+		if b.Kind == string(chattransport.EventText) {
+			n := len(b.Text)
+			b.Text = string(masked[:n])
+			masked = masked[n:]
+		}
+	}
 }
 
 // A message can span multiple final blocks, even around a tool call. Scan
 // the text as one stream, then mask in place at the original byte offsets
-// so replay and streaming keep the same rows. Controls were removed by clean.
+// so replay and streaming keep the same rows. Controls were removed by normalize.
 func (row *ThreadTurn) maskBlocks(out *Thread, known, secrets []string) {
+	row.maskCredentials(known)
 	var stream strings.Builder
-	for _, b := range row.Blocks {
+	for i := range row.Blocks {
+		b := &row.Blocks[i]
+		b.Text = redaction.Private(b.Text)
 		if b.Kind == string(chattransport.EventText) {
 			stream.WriteString(b.Text)
 		}
@@ -233,6 +286,11 @@ func maskThreadText(text string, known []string, partial bool) []byte {
 	}
 	for _, span := range threadQuotedPath.FindAllStringIndex(text, -1) {
 		clear(masked[span[0]:span[1]])
+	}
+	for _, span := range threadPath.FindAllStringIndex(text, -1) {
+		if text[span[0]:span[1]] != "/marshal" {
+			clear(masked[span[0]:span[1]])
+		}
 	}
 	return masked
 }

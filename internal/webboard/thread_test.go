@@ -269,3 +269,79 @@ func TestThreadFrameIdentityPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadFrameSplitPrivateText(t *testing.T) {
+	const session, turn = "sample-session", "sample-turn"
+	for _, tc := range []struct {
+		name, left, right string
+		tool              bool
+		hidden            []string
+	}{
+		{"flag", "--password ", "violet", false, []string{"violet"}},
+		{"quoted-flag", `--password "amber `, `violet indigo"`, false, []string{"amber", "violet", "indigo"}},
+		{"flag-name", "--api-", "key \"amber violet\"", true, []string{"amber", "violet"}},
+		{"flag-value", "--password amber", "violet", false, []string{"amber", "violet"}},
+		{"authorization", "Authorization: Bea", "rer amber-violet", false, []string{"amber", "violet"}},
+		{"authorization-value", "Authorization: Basic amber", "violet", true, []string{"amber", "violet"}},
+		{"board", "?t=" + strings.Repeat("a", 19), strings.Repeat("b", 24), false, []string{"aaaaaaaa", "bbbbbbbb"}},
+		{"unix", "/tmp/", "QuarterlyReport.pdf", false, []string{"tmp/", "Quarterly"}},
+		{"windows", `C:\reports\`, "QuarterlyReport.pdf", true, []string{"reports", "Quarterly"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			records := []vm.ThreadRecord{
+				{SessionID: session, Seq: 1, Turn: ct.Turn{Owner: true, ID: turn, Text: "inspect"}, State: vm.ThreadRunning},
+				{SessionID: session, Seq: 2, Event: ct.Event{TurnID: turn, Kind: ct.EventText, MessageID: "sample-message", Text: "before " + tc.left}},
+			}
+			if tc.tool {
+				records = append(records, vm.ThreadRecord{SessionID: session, Seq: 3, Event: ct.Event{TurnID: turn, Kind: ct.EventToolUse, ToolID: "sample-tool", ToolName: "Read"}})
+			}
+			n := len(records)
+			records = append(records,
+				vm.ThreadRecord{SessionID: session, Seq: uint64(n + 1), Event: ct.Event{TurnID: turn, Kind: ct.EventText, MessageID: "sample-message", Text: tc.right + " after"}},
+				vm.ThreadRecord{SessionID: session, Seq: uint64(n + 2), Event: ct.Event{TurnID: turn, Kind: ct.EventResult}},
+			)
+			first := encodedThreadReplay(t, records[:n], []string{}, tc.hidden...).Turns[0].Blocks
+			if len(first) != n-1 {
+				t.Fatal("missing prefix rows")
+			}
+			for _, replay := range [][]vm.ThreadRecord{records[:n+1], records} {
+				blocks := encodedThreadReplay(t, replay, []string{}, tc.hidden...).Turns[0].Blocks
+				if len(blocks) != n || !strings.HasPrefix(blocks[0].Text, "before ") || !strings.HasSuffix(blocks[n-1].Text, " after") {
+					t.Fatal("lost rows or surrounding prose")
+				}
+				if tc.tool && (blocks[1].Kind != "tool_use" || blocks[1].Text != "Read") {
+					t.Fatal("changed intervening tool")
+				}
+				for i, b := range first {
+					if b.ID == "" || b.ID != blocks[i].ID {
+						t.Fatal("changed replay key")
+					}
+				}
+				first = blocks
+			}
+		})
+	}
+}
+
+func TestThreadFrameGeneratedKeysPreserveProse(t *testing.T) {
+	records := []vm.ThreadRecord{
+		{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: "run test1"}, State: vm.ThreadRunning},
+		{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventTextDelta, MessageID: "sample-message", Text: "test1 result"}},
+	}
+	row := encodedThreadReplay(t, records, []string{}, "sample-").Turns[0]
+	if row.Prompt != "run test1" || len(row.Blocks) != 1 || row.Blocks[0].State != "streaming" || row.Blocks[0].Text != "test1 result" {
+		t.Fatal("generated key changed ordinary prose")
+	}
+}
+
+func TestThreadFrameOverlappingCredential(t *testing.T) {
+	records := []vm.ThreadRecord{
+		{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: "inspect"}, State: vm.ThreadRunning},
+		{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: "sample-message", Text: "before --password "}},
+		{SessionID: "sample-session", Seq: 3, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: "sample-message", Text: "amber violet after"}},
+	}
+	row := encodedThreadReplay(t, records, []string{"amber violet"}, "amber", "violet").Turns[0]
+	if len(row.Blocks) != 2 || !strings.HasSuffix(row.Blocks[1].Text, " after") {
+		t.Fatal("lost prose after overlapping masks")
+	}
+}
