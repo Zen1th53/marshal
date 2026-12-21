@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	ct "github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 func ownerRecord(seq uint64, id string, state ThreadState) ThreadRecord {
@@ -95,12 +96,26 @@ func TestThreadRecordings(t *testing.T) {
 				case <-ctx.Done():
 					t.Fatal(ctx.Err())
 				case e, ok := <-tr.Events():
-					if !ok || e.Kind == ct.EventExit {
+					if !ok {
 						t.Fatal("missing result")
 					}
 					records = append(records, eventRecord(uint64(len(records)+1), e))
+					if provider == "claude" && e.Kind == ct.EventExit {
+						if e.TurnID != "" {
+							t.Fatal("expected idle exit")
+						}
+						threadGolden(t, "complete", ProjectThread(records))
+						got := ProjectThread(append(records, ownerRecord(uint64(len(records)+1), "b", ThreadRunning)))
+						if got.Resync || len(got.Turns) != 2 || got.Turns[1].State != ThreadRunning {
+							t.Fatal("resume after exit")
+						}
+						return
+					}
 					if e.Kind == ct.EventResult {
 						threadGolden(t, "complete", ProjectThread(append(records, records...)))
+						if provider == "claude" {
+							continue
+						}
 						return
 					}
 				}
@@ -198,5 +213,148 @@ func TestThreadBounds(t *testing.T) {
 		if b.ID != uint64(threadTurns+2+i) || !utf8.ValidString(b.Text) || len(b.Text) > threadBytes || strings.Trim(b.Text, "界") != "" || b.Text == "" {
 			t.Fatal("text limit or identity")
 		}
+	}
+}
+
+func textRecord(seq uint64, kind ct.EventKind, text string) ThreadRecord {
+	return eventRecord(seq, ct.Event{TurnID: "a", Kind: kind, MessageID: "m", Text: text})
+}
+
+func TestThreadPrivacy(t *testing.T) {
+	for _, test := range []struct{ name, left, right, private string }{
+		{"database", "postgres://sample:synt", "hetic@sample", "synt"},
+		{"key", "AI" + "za" + strings.Repeat("Q", 20), strings.Repeat("Q", 15), strings.Repeat("Q", 10)},
+		{"protocol", "MARSHAL PRO", "TOCOL synthetic", "MARSHAL"},
+		{"url", "https://sample:synthetic", "@sample", "synthetic"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			for _, pad := range []int{0, threadBytes - len(test.left), threadScanBytes} {
+				left := strings.Repeat(" ", pad) + test.left
+				start := ownerRecord(1, "a", ThreadRunning)
+				start.Turn.Text = left + test.right
+				records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, left), textRecord(3, ct.EventTextDelta, test.right)}
+				check := func(records []ThreadRecord) {
+					t.Helper()
+					got := ProjectThread(records)
+					data, err := json.Marshal(got)
+					if err != nil || got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || bytes.Contains(data, []byte(test.private)) {
+						t.Fatal("unsafe or missing projection")
+					}
+					if pad == threadScanBytes && (!got.Truncated || got.Turns[0].Prompt != redaction.Marker || got.Turns[0].Blocks[0].Text != redaction.Marker) {
+						t.Fatal("incomplete scan published a prefix")
+					}
+				}
+				check(records[:2])
+				check(records)
+				check(append(records, eventRecord(4, ct.Event{TurnID: "a", Kind: ct.EventExit})))
+				check([]ThreadRecord{start, textRecord(2, ct.EventText, left+test.right)})
+			}
+		})
+	}
+}
+
+func TestThreadStreamPrefix(t *testing.T) {
+	prefix := strings.Repeat("x", threadBytes-1)
+	for _, tail := range []string{"界", strings.Repeat("x", threadScanBytes)} {
+		records := []ThreadRecord{ownerRecord(1, "a", ThreadRunning), textRecord(2, ct.EventTextDelta, prefix+tail), textRecord(3, ct.EventTextDelta, "z")}
+		got := ProjectThread(append(records, ownerRecord(4, "a", ThreadInterrupted)))
+		b := got.Turns[0].Blocks[0]
+		if got.Resync || !got.Truncated || b.State != ThreadInterrupted || (tail == "界" && b.Text != prefix) || strings.Contains(b.Text, "z") {
+			t.Fatal("non-contiguous interrupted prefix")
+		}
+		final := ProjectThread(append(records, textRecord(4, ct.EventText, "final")))
+		if b := final.Turns[0].Blocks[0]; b.ID != 2 || b.Text != "final" || b.State != ThreadComplete {
+			t.Fatal("final replacement")
+		}
+	}
+}
+
+func TestThreadEvictedRunning(t *testing.T) {
+	records := []ThreadRecord{ownerRecord(1, "a", ThreadRunning)}
+	for i := 0; i < threadTurns; i++ {
+		records = append(records, ownerRecord(uint64(len(records)+1), fmt.Sprint(i), ThreadQueued))
+	}
+	for _, e := range []ct.Event{
+		{Kind: ct.EventTextDelta, MessageID: "m", Text: "sample"},
+		{Kind: ct.EventToolUse, ToolID: "tool", ToolName: "Read"},
+		{Kind: ct.EventToolResult, ToolID: "tool"},
+		{Kind: ct.EventResult},
+	} {
+		e.TurnID = "a"
+		records = append(records, eventRecord(uint64(len(records)+1), e))
+	}
+	records = append(records, ownerRecord(uint64(len(records)+1), "0", ThreadRunning))
+	got := ProjectThread(records)
+	if got.Resync || !got.Truncated || len(got.Turns) != threadTurns || got.Turns[0].ID != "0" || got.Turns[0].State != ThreadRunning || got.Turns[1].State != ThreadQueued {
+		t.Fatal("eviction lost correlation")
+	}
+	for i := threadTurns; i < threadReplayTurns; i++ {
+		records = append(records, ownerRecord(uint64(len(records)+1), fmt.Sprint(i), ThreadQueued))
+	}
+	if ProjectThread(records).Resync {
+		t.Fatal("terminal correlation not reclaimed")
+	}
+	if !ProjectThread(append(records, ownerRecord(uint64(len(records)+1), "extra", ThreadQueued))).Resync {
+		t.Fatal("unbounded correlation")
+	}
+}
+
+func TestThreadExit(t *testing.T) {
+	start := ownerRecord(1, "a", ThreadRunning)
+	got := ProjectThread([]ThreadRecord{start, ownerRecord(2, "a", ThreadInterrupted), eventRecord(3, ct.Event{Kind: ct.EventExit, TurnID: "a"})})
+	if got.Resync || got.Turns[0].State != ThreadInterrupted {
+		t.Fatal("matching exit")
+	}
+	got = ProjectThread([]ThreadRecord{start, ownerRecord(2, "b", ThreadRunning), eventRecord(3, ct.Event{Kind: ct.EventResult, TurnID: "a"}), eventRecord(4, ct.Event{Kind: ct.EventExit})})
+	if !got.Resync || got.Turns[1].State != ThreadUnavailable {
+		t.Fatal("ambiguous exit")
+	}
+}
+
+func TestThreadOwnerIdentity(t *testing.T) {
+	start := ownerRecord(1, "a", ThreadQueued)
+	start.Turn.Text = strings.Repeat("x", threadBytes+1)
+	for _, state := range []ThreadState{ThreadRunning, ThreadInterrupted, ThreadRefused} {
+		for _, turn := range []ct.Turn{{ID: "a", Text: start.Turn.Text}, {ID: "a", Owner: true}, {ID: "a", Owner: true, Text: start.Turn.Text + "!"}} {
+			next := ownerRecord(2, "a", state)
+			next.Turn = turn
+			got := ProjectThread([]ThreadRecord{start, next})
+			if !got.Resync || got.Turns[0].State != ThreadUnavailable {
+				t.Fatal("contradictory owner transition")
+			}
+		}
+	}
+}
+
+func TestThreadToolOverflow(t *testing.T) {
+	records := []ThreadRecord{ownerRecord(1, "a", ThreadRunning)}
+	add := func(kind ct.EventKind, id string) ThreadRecord {
+		return eventRecord(uint64(len(records)+1), ct.Event{Kind: kind, TurnID: "a", ToolID: id, ToolName: "Read"})
+	}
+	for i := 0; i <= threadBlocks; i++ {
+		records = append(records, textRecord(uint64(len(records)+1), ct.EventText, "sample"))
+	}
+	if !ProjectThread(append(records, add(ct.EventToolResult, "unknown"))).Resync {
+		t.Fatal("text overflow masked unknown result")
+	}
+	records[1] = eventRecord(2, ct.Event{Kind: ct.EventToolUse, TurnID: "a", ToolID: "first", ToolName: "Read"})
+	records = append(records, add(ct.EventToolUse, "omitted"))
+	if !ProjectThread(append(records, add(ct.EventToolResult, "unknown"))).Resync {
+		t.Fatal("tool overflow masked unknown result")
+	}
+	records = append(records, add(ct.EventToolResult, "omitted"))
+	records = append(records, add(ct.EventToolResult, "first"))
+	got := ProjectThread(records)
+	if got.Resync || !got.Truncated || got.Turns[0].Blocks[0].State != ThreadComplete {
+		t.Fatal("valid result lost")
+	}
+	if !ProjectThread(append(records, add(ct.EventToolResult, "omitted"))).Resync {
+		t.Fatal("duplicate omitted result")
+	}
+	for i := 2; i < threadToolIDs; i++ {
+		records = append(records, add(ct.EventToolUse, fmt.Sprint(i)))
+	}
+	if ProjectThread(records).Resync || !ProjectThread(append(records, add(ct.EventToolUse, "extra"))).Resync {
+		t.Fatal("tool correlation bound")
 	}
 }
