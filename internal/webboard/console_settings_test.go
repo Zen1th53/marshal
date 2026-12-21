@@ -3,7 +3,10 @@ package webboard
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,17 +15,22 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
 func consoleHarness(t *testing.T, writable bool) (settingsHarness, string, *atomic.Uint64) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "preferences.json")
+	return consoleHarnessAt(t, writable, filepath.Join(t.TempDir(), "settings.db"), filepath.Join(t.TempDir(), "preferences.json"))
+}
+
+func consoleHarnessAt(t *testing.T, writable bool, dbPath, path string) (settingsHarness, string, *atomic.Uint64) {
+	t.Helper()
 	if _, err := settingscatalog.ApplyPreference(path, "notifications", "off", "owner", 0); err != nil {
 		t.Fatal(err)
 	}
-	st := freshSettingsStore(t)
+	st := settingsStoreAt(t, dbPath)
 	s, _, _ := startActing(t, vm.Board{})
 	s.sink = nil
 	if writable {
@@ -170,4 +178,125 @@ func init() {
 	retained["ConsoleSettings.presets"] = "ordered preview layouts for the status editor"
 	retained["consolePreset.suggested"] = "marks the suggested layout independently of the saved selection"
 	retained["ConsoleSettings.dropOrder"] = "width filtering must preserve the saved editor order"
+}
+
+func TestConsoleSettingsStaleAtClaim(t *testing.T) {
+	h, path, _ := consoleHarness(t, true)
+	req := h.preview(t, consoleCommand(t, h.s.settingsForFrame()))
+	advanced := make(chan error, 1)
+	h.s.sink = func(ctx context.Context, a Action) Result {
+		return a.Commit(func() Result {
+			// Commit has already read the dispatch snapshot.
+			rec, err := h.st.GetMarshalSettings(ctx, req.ProjectID)
+			if err == nil {
+				rec.Value.ReworkLimit = 5
+				_, err = h.st.SetMarshalSettings(ctx, req.ProjectID, rec.Value, 0)
+			}
+			advanced <- err
+			return ApplyConsoleEdit(h.st, path, *a.Command)
+		})
+	}
+	w := h.send(req, "http://"+h.s.addr)
+	var r store.WebReceipt
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "refused" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	select {
+	case err := <-advanced:
+		if err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatal("dispatch did not reach claim")
+	}
+	if p, err := settingscatalog.ReadPreferences(path); err != nil || p.Revision != 1 || len(p.Changes) != 1 {
+		t.Fatal(p, err)
+	}
+}
+
+func TestConsoleSettingsReceiptRecovery(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "settings.db")
+	h, path, _ := consoleHarnessAt(t, true, dbPath, filepath.Join(t.TempDir(), "preferences.json"))
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TRIGGER fail_finish BEFORE UPDATE OF status ON web_settings_actions
+		WHEN NEW.status='applied' BEGIN SELECT RAISE(ABORT,'journal unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	req := h.preview(t, consoleCommand(t, h.s.settingsForFrame()))
+	origin := "http://" + h.s.addr
+	w := h.send(req, origin)
+	var r store.WebReceipt
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "applying" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	before, err := settingscatalog.ReadPreferences(path)
+	if err != nil || before.Revision != 2 || len(before.Changes) != 2 {
+		t.Fatal(before, err)
+	}
+	if _, err := db.Exec("DROP TRIGGER fail_finish"); err != nil {
+		t.Fatal(err)
+	}
+	q := httptest.NewRequest("GET", origin+"/api/act/receipts/"+req.RequestID, nil)
+	q.Header.Set("Authorization", "Bearer "+h.s.token)
+	w = httptest.NewRecorder()
+	h.s.Handler().ServeHTTP(w, q)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "applied" || r.Revision != 2 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if duplicate := h.send(req, origin); duplicate.Code != 200 || duplicate.Body.String() != w.Body.String() {
+		t.Fatal(duplicate.Code, duplicate.Body.String())
+	}
+	if after, err := settingscatalog.ReadPreferences(path); err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal(after, err)
+	}
+	next := consoleCommand(t, h.s.settingsForFrame())
+	next.RequestID = "11112233445566778899aabbccddeeff"
+	w = h.send(h.preview(t, next), origin)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "applied" || r.Revision != 3 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}
+
+func TestConsoleSettingsDuplicateFields(t *testing.T) {
+	h, path, _ := consoleHarness(t, true)
+	req := consoleCommand(t, h.s.settingsForFrame())
+	origin := "http://" + h.s.addr
+	for _, preview := range []bool{true, false} {
+		if !preview {
+			req = h.preview(t, req)
+		}
+		req.Preview = preview
+		for _, pair := range [][2]string{
+			{`"revision":`, `"revision":0,`},
+			{`"preference":`, `"preference":{"unrelated":1},`},
+			{`"advanced":`, `"Advanced":false,`},
+			{`"version":`, `"version":2,`},
+			{`"layout":`, `"layout":[],`},
+			{`"id":`, `"id":"bad",`},
+			{`"enabled":`, `"enab\u006ced":false,`},
+		} {
+			bad := req
+			bad.Payload.Value = strings.Replace(req.Payload.Value, pair[0], pair[1]+pair[0], 1)
+			if w := h.send(bad, origin); w.Code != 400 {
+				t.Fatal(pair, w.Code)
+			}
+		}
+		raw, _ := json.Marshal(req)
+		for _, field := range []string{`"revision":`, `"payload":`, `"value":`, `"kind":`} {
+			bad := strings.Replace(string(raw), field, field+"null,"+field, 1)
+			if w := h.sendRaw([]byte(bad), origin); w.Code != 400 {
+				t.Fatal(field, w.Code)
+			}
+		}
+	}
+	if _, err := h.st.WebReceipt(t.Context(), req.ProjectID, "owner", req.RequestID, ""); !errors.Is(err, model.ErrNotFound) {
+		t.Fatal("unexpected journal entry", err)
+	}
+	if p, err := settingscatalog.ReadPreferences(path); err != nil || p.Revision != 1 || len(p.Changes) != 1 {
+		t.Fatal(p, err)
+	}
 }

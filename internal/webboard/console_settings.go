@@ -59,6 +59,41 @@ func (s *SettingsState) attachConsole(c *ConsoleSettings, writable bool) {
 	s.Capabilities = append(s.Capabilities, SettingCapability{Op: "settings/set", Target: Target{"setting", settingscatalog.ConsolePreferenceKey}, Revision: s.projectRevision})
 }
 
+// Check both the outer command and its separately encoded edit. Struct
+// decoding accepts case aliases and silently merges repeated object members.
+func uniqueConsoleFields(d *json.Decoder) bool {
+	token, err := d.Token()
+	if err != nil {
+		return false
+	}
+	switch token {
+	case json.Delim('{'):
+		seen := make(map[string]bool)
+		for d.More() {
+			key, err := d.Token()
+			name, ok := key.(string)
+			if err != nil || !ok {
+				return false
+			}
+			name = strings.ToUpper(strings.ToLower(name))
+			if seen[name] || !uniqueConsoleFields(d) {
+				return false
+			}
+			seen[name] = true
+		}
+	case json.Delim('['):
+		for d.More() {
+			if !uniqueConsoleFields(d) {
+				return false
+			}
+		}
+	default:
+		return true
+	}
+	_, err = d.Token()
+	return err == nil
+}
+
 // The string value binds the user revision and full layout to the same
 // preview digest. Never accept the catalog's display fallback as an edit.
 func parseConsoleEdit(value string) (settingscatalog.ConsolePreference, int64, error) {
@@ -68,7 +103,7 @@ func parseConsoleEdit(value string) (settingscatalog.ConsolePreference, int64, e
 	}
 	d := json.NewDecoder(strings.NewReader(value))
 	d.DisallowUnknownFields()
-	if d.Decode(&edit) != nil || strings.TrimSpace(value[d.InputOffset():]) != "" || edit.Revision == nil || *edit.Revision < 0 {
+	if !uniqueConsoleFields(json.NewDecoder(strings.NewReader(value))) || d.Decode(&edit) != nil || strings.TrimSpace(value[d.InputOffset():]) != "" || edit.Revision == nil || *edit.Revision < 0 {
 		return settingscatalog.ConsolePreference{}, 0, errors.New("invalid console edit")
 	}
 	pref, err := settingscatalog.ConsolePreferenceFor(settingscatalog.Preferences{Values: map[string]string{settingscatalog.ConsolePreferenceKey: string(edit.Preference)}})

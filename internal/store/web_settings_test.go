@@ -1,8 +1,11 @@
 package store
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 func webTestIntent() WebIntent {
@@ -66,5 +69,49 @@ func TestWebSettingsReceiptTombstonePreventsReplay(t *testing.T) {
 	}
 	if _, err = st.AdmitWebSetting(t.Context(), i); err == nil {
 		t.Fatal("tombstone authorized a retry")
+	}
+}
+
+func TestWebConsoleReceiptAdmissionAndFence(t *testing.T) {
+	for _, fence := range []bool{false, true} {
+		st := openTestStore(t)
+		marshalTestProject(t, st)
+		ctx := t.Context()
+		i := webTestIntent()
+		i.Key = settingscatalog.ConsolePreferenceKey
+		if _, err := st.AdmitWebSetting(ctx, i); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.StartWebRequest(ctx, i, i.Key); err != nil {
+			t.Fatal(err)
+		}
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		r := WebReceipt{RequestID: i.RequestID, Status: "refused", Code: "stale_or_locked"}
+		if err := st.FinishWebRequest(cancelled, i, r); err == nil {
+			t.Fatal("expected cancelled receipt write")
+		}
+		want := r.Status
+		if fence {
+			if err := st.FenceWebSettings(ctx, i.ProjectID, "next-session"); err != nil {
+				t.Fatal(err)
+			}
+			want = "interrupted"
+		}
+		next := i
+		next.RequestID = "11112233445566778899aabbccddeeff"
+		if fence {
+			next.Session = "next-session"
+		}
+		if _, err := st.AdmitWebSetting(ctx, next); err != nil {
+			t.Fatal(err)
+		}
+		if _, pending := st.consoleReceipts.Load(consoleReceiptKey{i.ProjectID, i.Owner, i.RequestID}); pending {
+			t.Fatal("admission did not reconcile previous receipt")
+		}
+		got, err := st.WebReceipt(ctx, i.ProjectID, i.Owner, i.RequestID, i.Digest)
+		if err != nil || got.Status != want {
+			t.Fatal(got, err)
+		}
 	}
 }

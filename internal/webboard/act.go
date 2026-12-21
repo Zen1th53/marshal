@@ -1,6 +1,7 @@
 package webboard
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -21,6 +22,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -357,7 +359,8 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	var req actRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, q.Body, maxActBody))
+	var body bytes.Buffer
+	dec := json.NewDecoder(io.TeeReader(http.MaxBytesReader(w, q.Body, maxActBody), &body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		var tooBig *http.MaxBytesError
@@ -370,6 +373,10 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		s.refuseAction(w, q, http.StatusBadRequest, "The action could not be read.")
+		return
+	}
+	if req.Op == "settings/set" && req.Payload.Key == settingscatalog.ConsolePreferenceKey && !uniqueConsoleFields(json.NewDecoder(&body)) {
+		s.refuseAction(w, q, http.StatusBadRequest, "Invalid Console request.")
 		return
 	}
 	if req.Action == refreshLimitsAction {

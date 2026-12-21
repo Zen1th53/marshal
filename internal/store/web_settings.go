@@ -56,6 +56,7 @@ func init() {
 
 // WebReceipt keeps a compact digest tombstone after the receipt retention period.
 func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest string) (WebReceipt, error) {
+	s.retryConsoleReceipt(ctx, consoleReceiptKey{project, owner, id})
 	var raw, saved string
 	var created int64
 	err := s.db.QueryRowContext(ctx, `SELECT receipt,digest,created FROM web_settings_actions WHERE project_id=? AND owner=? AND request_id=?`, project, owner, id).Scan(&raw, &saved, &created)
@@ -86,6 +87,16 @@ func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest strin
 
 // AdmitWebSetting commits a bounded durable queue entry before any input-loop wakeup.
 func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, error) {
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		// A new tab may submit without polling the previous receipt.
+		s.consoleReceipts.Range(func(k, _ any) bool {
+			key := k.(consoleReceiptKey)
+			if key.project == i.ProjectID && key.owner == i.Owner {
+				s.retryConsoleReceipt(ctx, key)
+			}
+			return true
+		})
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return WebReceipt{}, err
@@ -252,7 +263,16 @@ func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string)
 
 // StartWebRequest records the exact external journal binding before network work.
 func (s *Store) StartWebRequest(ctx context.Context, i WebIntent, binding string) error {
-	result, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='applying', intent=json_set(intent,'$.requestBinding',?), receipt=json_set(receipt,'$.status','applying','$.code','request_started') WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status='queued'`, binding, i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest)
+	query := `UPDATE web_settings_actions SET status='applying', intent=json_set(intent,'$.requestBinding',?), receipt=json_set(receipt,'$.status','applying','$.code','request_started') WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status='queued'`
+	args := []any{binding, i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest}
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		// The dispatch snapshot may already be stale. Claim and compare in
+		// one statement, treating an absent settings row as revision zero.
+		query += ` AND json_extract(intent,'$.revision')=?
+			AND COALESCE((SELECT revision FROM marshal_settings WHERE project_id=?),0)=?`
+		args = append(args, i.Revision, i.ProjectID, i.Revision)
+	}
+	result, err := s.db.ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -293,6 +313,35 @@ func (s *Store) FinishWebRequest(ctx context.Context, i WebIntent, r WebReceipt)
 	if err != nil {
 		return err
 	}
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		key := consoleReceiptKey{i.ProjectID, i.Owner, i.RequestID}
+		outcome := &pendingConsoleReceipt{i.Session, i.Digest, r.Status, string(raw)}
+		if err := s.persistConsoleReceipt(ctx, key, outcome); err != nil {
+			s.consoleReceipts.Store(key, outcome)
+			return err
+		}
+		return nil
+	}
 	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=? WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status IN ('applying','interrupted')`, r.Status, string(raw), i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest)
 	return err
+}
+
+// Keep the outcome in this store only. Never retain an executable intent or
+// infer success from a later file revision. A session fence wins over retries.
+type consoleReceiptKey struct{ project, owner, id string }
+type pendingConsoleReceipt struct{ session, digest, status, raw string }
+
+func (s *Store) persistConsoleReceipt(ctx context.Context, key consoleReceiptKey, r *pendingConsoleReceipt) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=?
+		WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status='applying'`,
+		r.status, r.raw, key.project, key.owner, key.id, r.session, r.digest)
+	return err
+}
+
+func (s *Store) retryConsoleReceipt(ctx context.Context, key consoleReceiptKey) {
+	if value, ok := s.consoleReceipts.Load(key); ok {
+		if s.persistConsoleReceipt(ctx, key, value.(*pendingConsoleReceipt)) == nil {
+			s.consoleReceipts.CompareAndDelete(key, value)
+		}
+	}
 }
