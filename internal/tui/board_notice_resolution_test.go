@@ -48,6 +48,8 @@ func TestDelayedHandInNoticesBindToTheirHandIn(t *testing.T) {
 		return w.chatResultShown()
 	}
 	note := chatResultLine{state: marshal.HandedIn, commit: "c1", text: "Task a is handed in, but its build left a note. Merge it with /marshal merge a only if you accept that."}
+	// The line was queued with the check outcome the hand-in had then.
+	note.check = marshal.Task{PlanTaskID: "a", State: marshal.HandedIn, ResultCommit: "c1"}.CheckLine()
 	if got := post(note, marshal.Task{State: marshal.Merged, ResultCommit: "c1"}); got != "" {
 		t.Errorf("merge instruction posted after the owner merged: %s", got)
 	}

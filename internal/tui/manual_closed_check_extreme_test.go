@@ -31,11 +31,22 @@ func TestFinalCheckSentenceAfterTheRunClosedExplainsHowItEnded(t *testing.T) {
 	if runID == "" || service == nil {
 		t.Fatal("order bound no run")
 	}
-	mustSubmitChat(t, w, l, `{"submission_id":"drop-1","proposal":{"action":"stage","stage":"drop","task_id":"order-1"}}`)
-	orderWaitFor(t, "the run to close", func() bool {
-		run, err := service.Snapshot(ctx, runID)
-		return err == nil && run.State == marshal.Closed
+	// The owner drops the only task: the run closes without delivery.
+	var dropped string
+	orderWaitFor(t, "the drop of the only task", func() bool {
+		record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), runID)
+		if err != nil {
+			return false
+		}
+		if record.Value.State == marshal.Closed {
+			return true
+		}
+		dropped, err = w.runtime.ManualRunStage(ctx, service, runID, record.Revision, "drop", "order-1")
+		return false
 	})
+	if run, err := service.Snapshot(ctx, runID); err != nil || run.State != marshal.Closed {
+		t.Fatalf("after the drop (%q): %+v, %v", dropped, run, err)
+	}
 
 	s, ok := parseManualSentence("run the final check")
 	if !ok || s.op != "manual/check" {

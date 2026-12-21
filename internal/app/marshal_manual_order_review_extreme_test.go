@@ -663,7 +663,12 @@ func TestManualCheckAfterDroppingTheLastTaskSaysNothingWasDelivered(t *testing.T
 		if stage == "merge" {
 			task = order.TaskID
 		}
-		reply, err := manualStageAt(t, WithMarshalChatOrder(ctx), r, service, order.RunID, stage, task)
+		stageCtx := ctx
+		if stage == "check" {
+			// The chat may ask for a check; a merge or close is the owner's own command.
+			stageCtx = WithMarshalChatOrder(ctx)
+		}
+		reply, err := manualStageAt(t, stageCtx, r, service, order.RunID, stage, task)
 		if err != nil || !strings.Contains(reply, "closed without delivery") || strings.Contains(reply, "already delivered") || strings.Contains(reply, "delivered commit.") {
 			t.Fatalf("%s after the drop = %q, %v", stage, reply, err)
 		}
