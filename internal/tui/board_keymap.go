@@ -357,7 +357,7 @@ var shippedPaletteCommands = []paletteCommand{
 		p := w.marshalPanel()
 		return p != nil && p.State == marshal.AwaitingUser && p.run.Pause != nil
 	}, Why: reason("No run is paused.")},
-	{PaletteAction: PaletteAction{ID: "web.open", Category: "MARSHAL", Title: "Open the Board in the browser", Description: "This Board on this computer only: see it and answer its card from the browser; /marshal web shows its private link", Command: "/marshal web"}},
+	{PaletteAction: PaletteAction{ID: "web.open", Category: "MARSHAL", Title: "Open the Board in the browser", Description: "This Board on this computer only: see it and answer its card from the browser; /marshal web copy copies a private link", Command: "/marshal web"}},
 	{PaletteAction: PaletteAction{ID: "app.doctor", Category: "MARSHAL", Title: "check the setup again", Description: "Run the health check the opening runs", Command: "/doctor"}},
 	{PaletteAction: PaletteAction{ID: "report.problem", Category: "MARSHAL", Title: "Report a problem", Description: "Write what happened, paste a log, preview exactly what is sent, then Submit: opens the Web Board form", Command: "/report"}},
 }

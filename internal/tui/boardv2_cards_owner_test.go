@@ -214,7 +214,7 @@ var ownerKeyCases = []keyCase{
 		w.openNext(boardmodel.RunHead{ID: "run", State: marshal.Closed, Done: 1, Total: 1})
 		return w
 	}, []KeyEvent{runeKey('d')}, func(w *Workspace) string {
-		return "Web link " + boolWord(strings.Contains(dvOutput(w), "/next-details")) + " · next open " + boolWord(w.currentNext() != nil)
+		return "Web link " + boolWord(isWebLinkReply(dvOutput(w)) && strings.HasSuffix(w.webBoard().copyLink, "/next-details")) + " · next open " + boolWord(w.currentNext() != nil)
 	}},
 	{"next new goal", func(t *testing.T) *Workspace {
 		w, _, _ := boardWithNativeChat(t)

@@ -306,3 +306,19 @@ func webSettingsTestStore(t *testing.T) (*store.Store, string) {
 	t.Cleanup(func() { _ = st.Close() })
 	return st, path
 }
+
+func TestWebSettingsUsesManualBeforeFirstProbe(t *testing.T) {
+	w := NewWorkspace(nil, "project", "session")
+	t.Cleanup(w.Close)
+	w.boardSettings.workMode = "manual"
+	frame := webboard.FromBoard(w.boardV2())
+	for _, row := range frame.Settings.Rows {
+		if row.Key == "work-mode" {
+			if row.Value != "manual" || row.Effective != "manual" || row.Next != "manual" {
+				t.Fatalf("startup mode = %+v", row)
+			}
+			return
+		}
+	}
+	t.Fatal("missing work mode")
+}

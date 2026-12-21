@@ -133,7 +133,7 @@ func (f *reviewFixture) starts() []string {
 }
 
 const (
-	paneReady     = "Review link: http://"
+	paneReady     = "Review link: /marshal web copy"
 	panePreparing = "The review is being prepared"
 )
 

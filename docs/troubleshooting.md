@@ -4,6 +4,14 @@ This guide addresses common questions, error messages, and operational situation
 
 ---
 
+## Board startup denied inside a worker sandbox
+
+An outer sandbox can deny tmux access to its local socket or prevent macOS
+from applying another sandbox profile (`sandbox_apply: Operation not permitted`).
+If this happens when starting Marshal inside a worker, open a regular terminal
+outside the worker sandbox and start Marshal in the same project. Leave the
+worker isolation settings in place.
+
 ## A worker was not allowed to …
 
 When a worker stops without changes, open the task details to see what its provider refused. Check the folder or command before copying a suggested setting. It applies to the project’s workers.
@@ -498,8 +506,7 @@ You pressed Enter on the Accept architecture card and nothing opened, for exampl
 
 ### How to Fix It
 
-The card shows a one-use Web Board link that opens **Architecture**.
-Press **Ctrl+K**, then `decide`, for the card; it shows the link as text, so copy it by hand. If you
+Use `/marshal web copy` to copy a private Web Board link to **Architecture**. If you
 connect over SSH, forward the port from the link and open it in your browser.
 Review the drawing there and select **Accept architecture**.
 

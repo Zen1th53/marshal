@@ -127,7 +127,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 				return "", err
 			}
 			if browserKeptClosed() {
-				return webLinkReply(target, "Open this link to review the architecture."), nil
+				return w.webLinkReply(target, "Paste the copied link into your browser to review the architecture."), nil
 			}
 			if !w.startBackground(w.workers.context(), func(workerCtx context.Context) {
 				err := openArchitectureBoardTarget(workerCtx, open, target)
@@ -293,7 +293,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		return "Marshal is preparing the architecture review. " + architectureReadyNote(), nil
 	}
 	if browserKeptClosed() {
-		return "Marshal is preparing the architecture view. MARSHAL_WEB_OPEN=0 keeps the browser closed: its card shows the link when it is ready.", nil
+		return "Marshal is preparing the architecture view. MARSHAL_WEB_OPEN=0 keeps the browser closed: use /marshal web copy when it is ready.", nil
 	}
 	return "Marshal is preparing a view-only architecture diagram; it opens in your browser when ready.", nil
 }

@@ -3790,11 +3790,13 @@
   // settingRowsWithApplied shows a value the server just confirmed at once.
   // The next frame can still carry the old value for a moment; it must not
   // flash back. The override ends when a frame holds the value (or 30 s pass).
-  function settingRowsWithApplied(rows, applied, nowMs) {
+  function settingRowsWithApplied(rows, applied, nowMs, revision) {
     return rows.map(function (row) {
       var a = applied[row.key];
       if (!a) return row;
-      if (row.value === a.value || nowMs - a.at > 30000) { delete applied[row.key]; return row; }
+      // A locked run or a newer saved choice supersedes this tab's receipt.
+      var currentMode = row.key === "work-mode" && (row.lockedReason || revision >= a.revision);
+      if (currentMode || row.value === a.value || nowMs - a.at > 30000) { delete applied[row.key]; return row; }
       // A pair's effective and next values are words (mergeChoiceRows), its configured value "<model> <effort>".
       var shown = row.effectiveWords ? pairWords(a.value) : a.value;
       return Object.assign({}, row, { value: a.value, effective: shown, next: shown });
@@ -3858,7 +3860,7 @@
     if (!changed("settings", [route.name === "settings", f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.plan.tokensKnown, f.v, s, f.settings, f.marshalModelRule, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
     var settings = f.settings || { rows: [], changes: [] };
     if (!f.marshalModelRule) invalidMarshalModel = null;
-    var rows = settingRowsWithApplied(mergeChoiceRows(settings.rows || []), settingApplied, Date.now());
+    var rows = settingRowsWithApplied(mergeChoiceRows(settings.rows || []), settingApplied, Date.now(), settings.revision);
     // A choice the server already holds is no longer a change.
     var prevFocus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : "";
     rows.forEach(function (row) { if (settingStaged[row.key] === row.value) delete settingStaged[row.key]; });
@@ -3977,7 +3979,7 @@
           if (receipt.status === "applied") {
             if (workerGrant(key) && receipt.result) replies.push(receipt.result);
             delete settingStaged[key];
-            settingApplied[key] = { value: value, at: Date.now() };
+            settingApplied[key] = { value: value, at: Date.now(), revision: receipt.revision };
             done++;
             return true;
           }

@@ -66,6 +66,17 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 	if b.Settings.Rows == nil {
 		b.Settings.Rows = settingscatalog.Rows(marshal.DefaultSettings(), 0)
 	}
+	// The background settings probe can predate the owner's choice or
+	// still be showing catalogue defaults on the first paint.
+	if mode := b.Top.WorkMode; mode != "" {
+		for i := range b.Settings.Rows {
+			row := &b.Settings.Rows[i]
+			if row.Key == "work-mode" && row.Value != mode {
+				row.Value, row.Effective, row.Next = mode, mode, mode
+				row.Source = "project"
+			}
+		}
+	}
 	w.addSessionSettings(&b.Settings)
 	w.addV2ReadyActions(&b.Ready)
 }

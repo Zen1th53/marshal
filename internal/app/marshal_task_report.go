@@ -116,7 +116,9 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 			for i, check := range hand.CheckResults {
 				if record := hand.RuntimeObserved[start+i]; record.Command == check.Command {
 					text := fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode)
-					if record.CheckCouldNotRun() {
+					if record.CheckSkipped() {
+						text = "check not run: " + text
+					} else if record.CheckCouldNotRun() {
 						text = "check could not run: " + text
 					}
 					rep.Checks = append(rep.Checks, text)

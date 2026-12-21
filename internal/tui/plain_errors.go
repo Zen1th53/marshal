@@ -52,6 +52,8 @@ func (w *Workspace) logTUIError(what string, err error) {
 	if cause := marshalStartCause(err); cause != nil {
 		text += " (cause: " + cause.Error() + ")"
 	}
+	// Remove wrapped credentials before flattening their line breaks.
+	text = redaction.RedactBoardLinks(text)
 	detail := strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", " | ")
 	// The log is local and private (0600), but a command line or a raw error
 	// can still carry a secret or Marshal protocol text: redact both, as every

@@ -212,7 +212,7 @@ func TestArchitectureOpenWithoutBrowserPointsAtLink(t *testing.T) {
 		defer w.mu.RUnlock()
 		return w.answer == architectureNoBrowser && w.answerIsError
 	})
-	assertArchitectureNotes(t, w, "Architecture view: your browser could not be opened. The architecture card shows the link ("+w.webBoardOrigins()[0]+"/)")
+	assertArchitectureNotes(t, w, "Architecture view: your browser could not be opened. Use /marshal web copy ("+w.webBoardOrigins()[0]+"/)")
 	// Pressing y again reuses the page and says the same.
 	w.openArchitectureReview()
 	chatWaitFor(t, "the second answer", func() bool {
@@ -250,7 +250,7 @@ func TestArchitectureOpenKeptClosedPointsAtLink(t *testing.T) {
 		defer w.mu.RUnlock()
 		return w.answer == architectureKeptClosed
 	})
-	assertArchitectureNotes(t, w, "Architecture view is ready; MARSHAL_WEB_OPEN=0 keeps the browser closed. The architecture card shows the link ("+w.webBoardOrigins()[0]+"/)")
+	assertArchitectureNotes(t, w, "Architecture view is ready; MARSHAL_WEB_OPEN=0 keeps the browser closed. Use /marshal web copy ("+w.webBoardOrigins()[0]+"/)")
 	if !w.browserOpenFailed() {
 		t.Fatal("the architecture card does not offer the link")
 	}

@@ -160,11 +160,18 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 		return false
 	}
 	if event.Type == KeyRune && event.Rune == 'c' {
-		if link := webLinkInAnswer(out); link != "" {
+		if isWebLinkReply(out) {
+			s := w.webBoard()
+			s.mu.Lock()
+			link := s.copyLink
+			s.mu.Unlock()
+			if link == "" {
+				return false
+			}
 			sure, err := w.copyBoardLink(link)
 			note := "Clipboard: link copied."
 			if err != nil {
-				note = "Clipboard: unavailable. Select the link in your terminal to copy it."
+				note = "Clipboard: unavailable. Try /marshal web copy again."
 				w.recordBoardCommandFailure(note)
 			} else if !sure {
 				note = "Clipboard: link sent to the terminal. Check that it pastes."
@@ -309,7 +316,7 @@ func answerTaskDropped(text string, b model.Board) bool {
 func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) ([]string, int) {
 	inner := max(1, w-4-boxInset(w))
 	title := " ANSWER "
-	privateLink := webLinkInAnswer(text) != ""
+	privateLink := isWebLinkReply(text)
 	if privateLink {
 		title = " WEB BOARD LINK "
 		text = strings.TrimPrefix(text, webLinkHeading+"\n")
