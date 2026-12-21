@@ -17320,6 +17320,16 @@
       "bytes": 2496
     },
     {
+      "path": "internal/tui/console_firstuse.go",
+      "sha256": "13db6c467c715848dfeb95bf61ef4351925cb74dece9bf8e3ab206172efef2e3",
+      "bytes": 4224
+    },
+    {
+      "path": "internal/tui/console_firstuse_test.go",
+      "sha256": "8c877aada3998d4d6422a78aa0332c28918a31949f906227e2bebcfe24cff5ac",
+      "bytes": 12393
+    },
+    {
       "path": "internal/tui/console_panels.go",
       "sha256": "3e65cf40843a0df163e40adb3b39e4a234437409c3033da6880900d467efb38c",
       "bytes": 10131
