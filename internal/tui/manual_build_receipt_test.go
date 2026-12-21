@@ -32,6 +32,7 @@ func TestManualBuildReceiptsShowWorkerReasonAndCheckExit(t *testing.T) {
 	}{
 		{"denied", "", "Bash permission was denied while generating result.txt.", " was not allowed to run ", "refused", ""},
 		{"agy-denied", "", "Bash permission was denied while generating result.txt.", " was not allowed to run ", "refused", ""},
+		{"missing", "", "I cannot proceed because the required fixture is missing.", "check failed: exit 7 — not offered for merge", "applied", "check failed: exit 7"},
 		{"scope", "", "The task architecture authorizes writes only in another folder.", "check failed: exit 7 — not offered for merge", "applied", "check failed: exit 7"},
 		{"committed", "printf done > result.txt\ngit add result.txt\ngit -c commit.gpgsign=false commit -qm 'Worker result'\n", "Generated and committed result.txt.", "changed result.txt", "applied", check + " (exit 0)"},
 	} {

@@ -826,8 +826,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			// changes also says why the worker stopped, as a refused build
 			// does: the check failing is only the consequence.
 			if noChanges {
-				if reason := workerScopeBlocker(h); reason != "" {
-					failed += redaction.Private(reason) + "."
+				if reason := noChangeCheckReason(h); reason != "" {
+					failed += reason + "."
 				}
 			}
 			return "Build finished: " + failed, nil
@@ -1676,6 +1676,7 @@ func workerReason(h marshal.HandIn) string {
 
 var (
 	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t]+|\n+`)
+	workerStopTopic   = regexp.MustCompile("(?i)\\b(?:proceed|continue|blocked|missing|unable)\\b")
 	workerScopeTopic  = regexp.MustCompile(`(?i)\b(?:scope|permissions?|authori[sz](?:ation|ed?|es)|write access|read-only)\b`)
 	workerBlockWords  = regexp.MustCompile(`(?i)\b(?:outside|blocked|denied|refused|restricted|limited|only|cannot|can['’]t|could not|couldn['’]t|unable|not allowed|not permitted|not authorized)\b`)
 )
@@ -1692,6 +1693,23 @@ func manualNoChangeBuildDetails(h marshal.HandIn) string {
 // workerScopeBlocker finds the worker's explanation before the reply preview
 // is shortened. The matching sentence still goes through the preview sanitizer.
 func workerScopeBlocker(h marshal.HandIn) string {
+	return workerBlocker(h, workerScopeTopic)
+}
+
+// On a failed check, keep the reason for stopping ahead of a long report.
+// The worker can also be blocked by something other than permissions.
+func noChangeCheckReason(h marshal.HandIn) string {
+	reason := workerScopeBlocker(h)
+	if reason == "" {
+		reason = workerBlocker(h, workerStopTopic)
+	}
+	if reason == "" {
+		reason = workerReason(h)
+	}
+	return redaction.Private(reason)
+}
+
+func workerBlocker(h marshal.HandIn, topic *regexp.Regexp) string {
 	for i := len(h.Claims) - 1; i >= 0; i-- {
 		claim := h.Claims[i]
 		if marshal.ManualSafeguardsOptional {
@@ -1703,18 +1721,18 @@ func workerScopeBlocker(h marshal.HandIn) string {
 		}
 		start := 0
 		for _, end := range workerSentenceEnd.FindAllStringIndex(claim, -1) {
-			if reason := scopeBlockerSentence(claim[start:end[1]]); reason != "" {
+			if reason := blockerSentence(claim[start:end[1]], topic); reason != "" {
 				return reason
 			}
 			start = end[1]
 		}
-		return scopeBlockerSentence(claim[start:])
+		return blockerSentence(claim[start:], topic)
 	}
 	return ""
 }
 
-func scopeBlockerSentence(sentence string) string {
-	if !workerScopeTopic.MatchString(sentence) || !workerBlockWords.MatchString(sentence) {
+func blockerSentence(sentence string, topic *regexp.Regexp) string {
+	if !topic.MatchString(sentence) || !workerBlockWords.MatchString(sentence) {
 		return ""
 	}
 	sentence = strings.Join(strings.Fields(manualBuildText(sentence, 4000)), " ")
@@ -1801,7 +1819,13 @@ func failedBuildCheck(h marshal.HandIn) string {
 		}
 		if state, line := classifyCheck(record, driver.DefaultCheckTimeout); state == marshal.OwnerCheckFailed {
 			// Leave room for the worker's explanation even when the check is verbose.
-			return manualBuildFailureLine("check failed: " + manualBuildText(line, 180) + workerReason(h))
+			var reason string
+			if h.ResultCommit == "" || h.Unchanged() {
+				reason = noChangeCheckReason(h)
+			} else {
+				reason = workerReason(h)
+			}
+			return manualBuildFailureLine("check failed: " + manualBuildText(line, 180) + reason)
 		}
 	}
 	return ""

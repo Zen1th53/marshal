@@ -91,6 +91,27 @@ func TestCodexHomeNotInUseIsReadSlowlyWithoutAppServer(t *testing.T) {
 	}
 }
 
+func TestCodexCandidateAgesBetweenPolls(t *testing.T) {
+	now := time.Now()
+	for _, left := range []float64{8, 1} {
+		var set []string
+		s, jobs := codexHomeService(t, true, &set)
+		s.quotaJobs[1].Refresh = func(context.Context, time.Time) (bool, error) { return true, nil }
+		spare := codexHomeQuota(jobs[1].Label, 60, now)
+		spare.Plan = "Pro"
+		spare.Windows[0].ObservedAt = now.Add(-usage.FreshFor + time.Minute)
+		s.publishQuota(1, jobs[1], spare, now)
+		if spare.CodexStaleAt(now) {
+			t.Fatal("spare was still current at its last poll")
+		}
+		later := now.Add(2 * time.Minute)
+		s.publishQuota(0, jobs[0], codexHomeQuota(jobs[0].Label, left, later), later)
+		if len(set) != 0 || len(s.kicks[1]) != 1 {
+			t.Fatalf("at %g%% left, switched to %v, queued %d refreshes, want only one refresh", left, set, len(s.kicks[1]))
+		}
+	}
+}
+
 // When the home in use runs low, the other homes that a refresh could make a
 // candidate (here a stale reading with room) are refreshed from app-server
 // once, so an automatic switch has current readings to choose from; not

@@ -211,6 +211,9 @@ func TestCodexStaleMark(t *testing.T) {
 		if !q.AsOf.Equal(at) || !q.Known || q.Stale != (age >= FreshFor) || q.Reason != "" {
 			t.Errorf("report age %v, mtime now: %+v", age, q)
 		}
+		if age < FreshFor && (q.CodexStaleAt(at.Add(FreshFor-time.Second)) || !q.CodexStaleAt(at.Add(FreshFor))) {
+			t.Errorf("cached reading did not age at FreshFor: %+v", q)
+		}
 	}
 }
 

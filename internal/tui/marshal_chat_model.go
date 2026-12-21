@@ -105,9 +105,8 @@ const agyDefaultModelSpent = "agy listed no Gemini 4 Neon model, so the chat wou
 // while the current reading has every agy model family spent.
 const agyEveryFamilySpentRefusal = "The agy Marshal chat did not start because every agy model family is at its limit now. Wait for agy's limit to reset or choose another Marshal."
 
-// agyEveryFamilySpent reports whether q, a current agy reading, leaves no
-// family any room: agy offers no family, or every window it reports is used
-// up. A stale or unknown reading never says so.
+// A family needs room in all its windows. An old or incomplete reading
+// cannot establish that every family is spent.
 func agyEveryFamilySpent(q usage.Quota, now time.Time) bool {
 	if q.Stale {
 		return false
@@ -115,20 +114,8 @@ func agyEveryFamilySpent(q usage.Quota, now time.Time) bool {
 	if q.OfferedNone() {
 		return true
 	}
-	if !q.Known {
-		return false
-	}
-	seen := false
-	for _, win := range q.Windows {
-		if !win.Known() || !win.ResetsAt.After(now) {
-			continue
-		}
-		seen = true
-		if win.UsedShown() < 100 {
-			return false
-		}
-	}
-	return seen
+	binding, ok := q.AgyBindingAt("", now)
+	return ok && binding.LeftPercent == 0
 }
 
 // marshalTurnModel supplies the chat's model preference for the Marshal's own

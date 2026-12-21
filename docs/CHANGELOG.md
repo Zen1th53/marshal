@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A mistyped chat order such as `/marshal stop #oops` shows usage and leaves running work alone.
+- When a Codex account runs low, Marshal checks whether another account's figures have aged since its last poll before switching.
+- If a Manual build changes nothing and its check fails, the reply keeps the worker's reason even after a long report or when a required file is missing.
+- The agy chat stays closed when every family has exhausted a limit, even if a shorter window still shows room.
+- Finishing an agy worker while all families are spent no longer triggers another limit check before a family resets.
+
 - Direct terminal sessions keep the provider executable separate from chat arguments. Only the configured sandbox can replace it.
 - If you pause just before a worker starts, its task can resume on the same commit even after another task merges.
 - A tool refusal during a Manual build ordered in chat appears once in Activity. The chat still receives the failure.

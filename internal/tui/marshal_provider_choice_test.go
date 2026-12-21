@@ -255,6 +255,13 @@ func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 		t.Fatalf("every family spent: args %q, err %v", got, err)
 	}
 
+	for _, args := range [][]string{nil, {"--model", "claude-opus-5-5-high"}} {
+		w.storeUsage([]usage.Quota{agyQuota(now, 0, 30)})
+		if got, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, args); err == nil || err.Error() != agyEveryFamilySpentRefusal || got != nil {
+			t.Fatalf("weekly limits spent with args %q: got %q, %v", args, got, err)
+		}
+	}
+
 	offerNone := usage.Quota{Provider: "agy", Offer: []usage.ModelGroup{{Name: "Gemini 4"}, {Name: "Claude and GPT"}}}
 	w = &Workspace{workDir: t.TempDir()}
 	stubRoleModels(t, w, "agy")

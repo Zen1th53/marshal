@@ -307,7 +307,7 @@ func (s *PollingService) refreshCodexCandidatesLocked(model string, now time.Tim
 		if left, known := codexHomeLeft(q, model, now); known && !HasDispatchRoom("codex", left) {
 			continue // Spent until its reset.
 		}
-		if q.Provider != "" && q.Known && !q.Stale && q.Err == "" {
+		if q.Provider != "" && q.Known && !q.CodexStaleAt(now) && q.Err == "" {
 			continue // Current already.
 		}
 		select {

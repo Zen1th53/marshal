@@ -401,8 +401,14 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 			if len(args) > 2 {
 				return "", errors.New(stopUsage)
 			}
-			if len(args) == 2 && chatOrderNumber(args[1]) {
-				return w.submitOwnerSequence(ctx, cancelOwnerSequenceStage, args[1])
+			if len(args) == 2 {
+				ref := args[1]
+				if chatOrderNumber(ref) {
+					return w.submitOwnerSequence(ctx, cancelOwnerSequenceStage, ref)
+				}
+				if !ownerSequenceTaskWord.MatchString(ref) {
+					return "", errors.New(stopUsage)
+				}
 			}
 			return h.controlWork(ctx, false, nil)
 		case "pause", "resume":

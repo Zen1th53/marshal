@@ -354,8 +354,10 @@ const stopUsage = "Name one task or one chat order, for example /marshal stop or
 // chatOrderNumber reports whether ref is written as a chat order number
 // ("3" or "#3") rather than as a task.
 func chatOrderNumber(ref string) bool {
+	// An overflowing number is still an order reference. Cancellation
+	// rejects it without falling through to the Board's Stop.
 	_, err := strconv.ParseInt(strings.TrimPrefix(ref, "#"), 10, 64)
-	return err == nil
+	return err == nil || errors.Is(err, strconv.ErrRange)
 }
 
 func (w *Workspace) cancelOwnerSequence(ctx context.Context, text string) (string, error) {

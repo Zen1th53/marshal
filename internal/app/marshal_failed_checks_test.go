@@ -8,6 +8,27 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
+func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
+	const scope = "Write permission was denied."
+	const fixture = "I cannot proceed because the required fixture is missing."
+	intro := strings.Repeat("I inspected the files. ", 250)
+	for _, tc := range []struct{ claim, want string }{
+		{intro + scope, scope},
+		{fixture, fixture},
+		{intro + fixture, fixture},
+		{"The fixture was absent.", "The fixture was absent."},
+	} {
+		h := marshal.HandIn{
+			BaseCommit: "base", ResultCommit: "base", Claims: []string{tc.claim},
+			CheckResults:    []marshal.CheckResult{{Command: "test -f result"}},
+			RuntimeObserved: []marshal.CommandRecord{{Command: "test -f result", ExitCode: 7}},
+		}
+		if got := unchangedBuildFailureReason(h); got != "check failed: exit 7. The worker said: "+tc.want {
+			t.Errorf("returned hand-in: %q, want exit and %q", got, tc.want)
+		}
+	}
+}
+
 func TestManualNoChangeBuildDetailsUsesScopeBlocker(t *testing.T) {
 	const blocker = "I cannot edit internal/app because it is outside the authorized write scope."
 	report := strings.Repeat("I read the project files. ", 170) + "\n" + blocker

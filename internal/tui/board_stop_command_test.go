@@ -22,10 +22,14 @@ func TestMarshalStopTakesATaskOrAChatOrder(t *testing.T) {
 	if out, err := w.ExecuteCommand(t.Context(), "/marshal stop order-5"); err != nil || !strings.Contains(out, stopWorkAnswer) {
 		t.Fatalf("/marshal stop order-5 = %q, %v", out, err)
 	}
-	if out, err := w.ExecuteCommand(t.Context(), "/marshal stop #7"); strings.Contains(out, stopWorkAnswer) || err != nil && strings.Contains(err.Error(), stopUsage) {
+	if out, err := w.ExecuteCommand(t.Context(), "/marshal stop #7"); out != "" || err == nil || !strings.Contains(err.Error(), "chat order #7 is no longer active") {
 		t.Fatalf("/marshal stop #7 was not read as chat order 7: %q, %v", out, err)
 	}
-	for _, line := range []string{"/marshal stop order-5 order-6", "/marshal stop the last build"} {
+	for _, line := range []string{
+		"/marshal stop order-5 order-6", "/marshal stop the last build",
+		"/marshal stop #oops", "/marshal stop #", "/marshal stop order/5",
+		"/marshal stop 99999999999999999999999",
+	} {
 		out, err := w.ExecuteCommand(t.Context(), line)
 		if err == nil || !strings.Contains(err.Error(), stopUsage) || strings.Contains(out, stopWorkAnswer) {
 			t.Fatalf("%s = %q, %v; want the one-line usage", line, out, err)

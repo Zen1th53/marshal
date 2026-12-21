@@ -203,11 +203,25 @@ func newerCodexWindow(current, incoming Window) Window {
 }
 
 func codexWindowsStale(windows []Window, now time.Time) bool {
+	return Quota{Windows: windows}.CodexStaleAt(now)
+}
+
+// CodexStaleAt rechecks a retained reading between polls. Separately
+// observed windows can be older than the report's latest timestamp.
+func (q Quota) CodexStaleAt(now time.Time) bool {
+	if q.Stale {
+		return true
+	}
+	windows := q.Windows
 	// A stale, expired 5h observation cannot make a live weekly figure old.
 	hasLive := slices.ContainsFunc(windows, func(w Window) bool { return w.Known() && !w.ResetPassed(now) })
 	return slices.ContainsFunc(windows, func(w Window) bool {
+		at := w.ObservedAt
+		if at.IsZero() {
+			at = q.AsOf
+		}
 		return w.Known() && (!hasLive || !w.ResetPassed(now)) &&
-			(w.ObservedAt.IsZero() || now.Sub(w.ObservedAt) >= FreshFor)
+			(at.IsZero() || now.Sub(at) >= FreshFor)
 	})
 }
 

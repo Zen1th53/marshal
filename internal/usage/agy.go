@@ -276,7 +276,7 @@ var agyUsage struct {
 	windows   []Window
 	signedOut bool
 	// spentUntil is when the first family of a spent agy has room again;
-	// zero while agy has room. No read runs before it, unless used.
+	// zero while agy has room. No read runs before it, even after use.
 	spentUntil time.Time
 	// used is set when an agy worker finished after the last read.
 	used bool
@@ -297,10 +297,11 @@ func agyReadDue(now, at, spentUntil time.Time, used bool) bool {
 	if at.IsZero() {
 		return true
 	}
+	interval := AgyQuotaEvery
 	if used {
-		return now.Sub(at) >= AgyAfterUseEvery
+		interval = AgyAfterUseEvery
 	}
-	return now.Sub(at) >= AgyQuotaEvery && !now.Before(spentUntil)
+	return !now.Before(spentUntil) && now.Sub(at) >= interval
 }
 
 // agySpentUntil is when a spent agy has room again: the first time a family

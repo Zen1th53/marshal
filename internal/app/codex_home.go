@@ -145,7 +145,7 @@ func codexHomeSwitchFor(qs []usage.Quota, model string, now time.Time) (to usage
 		return usage.Quota{}, 0, false
 	}
 	for _, q := range qs {
-		if q.Provider != "codex" || q.Account == "" || q.Stale || q.Err != "" {
+		if q.Provider != "codex" || q.Account == "" || q.CodexStaleAt(now) || q.Err != "" {
 			continue
 		}
 		if plan := strings.TrimSpace(q.Plan); model != "" && (plan == "" || strings.EqualFold(plan, "Free")) {

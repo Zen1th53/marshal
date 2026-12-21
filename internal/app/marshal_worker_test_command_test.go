@@ -120,10 +120,9 @@ exit 23
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A build with no changes reports its failed check first when the check
-	// ran (manualBuildFailureReason, d3a619b8 v0.8.12 "the reason you can act on").
-	if _, err := r.ManualRunStage(ctx, service, order.RunID, order.Revision, "build", order.TaskID); err == nil || !(strings.Contains(err.Error(), "stopped without changes") || strings.Contains(err.Error(), "check failed")) {
-		t.Fatalf("first build should stop without changes, got %v", err)
+	// The first worker leaves order-1.txt absent, so test -f must exit 1.
+	if _, err := r.ManualRunStage(ctx, service, order.RunID, order.Revision, "build", order.TaskID); err == nil || err.Error() != "order-1 build failed: check failed: exit 1." {
+		t.Fatalf("first build should report the missing file check's exit, got %v", err)
 	}
 	record, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), order.RunID)
 	if err != nil {

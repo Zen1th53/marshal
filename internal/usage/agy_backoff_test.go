@@ -65,6 +65,11 @@ func TestAgyReadsBackOff(t *testing.T) {
 // While every family is spent nothing can change before a reset: agy is not
 // read again until the first family has room.
 func TestAgySpentWaitsForTheReset(t *testing.T) {
+	t.Run("idle", func(t *testing.T) { checkAgySpentHold(t, false) })
+	t.Run("worker finished", func(t *testing.T) { checkAgySpentHold(t, true) })
+}
+
+func checkAgySpentHold(t *testing.T, finished bool) {
 	t0 := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
 	geminiWeek, claudeFive, claudeWeek := t0.Add(48*time.Hour), t0.Add(2*time.Hour), t0.Add(26*time.Hour)
 	models, usages := agyProbes(t, func() string {
@@ -75,6 +80,13 @@ func TestAgySpentWaitsForTheReset(t *testing.T) {
 	ReadAgy(t0, seen)
 	if *models != 1 || *usages != 1 {
 		t.Fatalf("first read ran models %d, usage %d", *models, *usages)
+	}
+	if finished {
+		NoteAgyUsed()
+	}
+	ReadAgy(t0.Add(AgyAfterUseEvery), seen)
+	if *models != 1 || *usages != 1 {
+		t.Fatalf("worker completion broke the hold: models %d, usage %d", *models, *usages)
 	}
 	// Claude and GPT has room again only when its weekly window resets too.
 	for _, at := range []time.Duration{AgyQuotaEvery, time.Hour, 3 * time.Hour, 25 * time.Hour} {
