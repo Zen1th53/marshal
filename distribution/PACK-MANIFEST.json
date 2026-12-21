@@ -15191,13 +15191,13 @@
     },
     {
       "path": "internal/testutil/tmuxshim/shim.go",
-      "sha256": "31170039d561cb56ced260e6d30c7ae26ba02a553a8cb6e4b1867820faeef8fd",
-      "bytes": 3399
+      "sha256": "e5f9166d3ebe997fe5fb0a3f4f052816bcc8ca4677d2d8a0925e3c9fd06e62b6",
+      "bytes": 3482
     },
     {
       "path": "internal/testutil/tmuxshim/shim_test.go",
-      "sha256": "0eabd48ebc7b4f16a5a70d86f6834b557e1c47a01d1def87ff1527afad126c92",
-      "bytes": 2663
+      "sha256": "aa2521f0e086c5e3f47582504c18aabacc5a06ada37318a260c8b7a8a2ed408d",
+      "bytes": 3345
     },
     {
       "path": "internal/tmux/attach_lifeline_test.go",
@@ -22986,8 +22986,8 @@
     },
     {
       "path": "tools/e2e/pty_driver.py",
-      "sha256": "cb8b58902895b67996f98b9fa94e2124e1d62151f281e998be7026e20d271c9b",
-      "bytes": 22058
+      "sha256": "91bcee42b00c1d271664ed40d694ceb33b08550d894e2b1b3d2af1ced643c4f2",
+      "bytes": 22062
     },
     {
       "path": "tools/e2e/webboard_smoke.mjs",
@@ -23176,8 +23176,8 @@
     },
     {
       "path": "tools/tests/test_pty_driver.py",
-      "sha256": "38450d4e6df7f959ad93d619ea96af39a8a0e048f62ea6dfae3de5a1972a42ff",
-      "bytes": 15134
+      "sha256": "1c1630c617a8164962b5ed93cdc5aecd38caa9a37c560593573e3a6aa8725b48",
+      "bytes": 15455
     },
     {
       "path": "tools/tests/test_readme.py",
