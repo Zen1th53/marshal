@@ -406,10 +406,12 @@ The top row shows what each provider reports, never a guess:
   last fallback.
 - **agy** — `agy -p /usage` supplies the 5-hour and weekly allowance for
   Gemini and for Claude and GPT. Marshal also displays separate groups such as
-  Gemini 4 Argon when agy reports them. Marshal runs `agy models` and
-  `agy -p /usage` at most every 12 minutes, two minutes after an agy worker
-  finishes, never while agy is turned off for the project (`agy-enabled off`),
-  and, while every group is spent, not until the first group resets.
+  Gemini 4 Argon when agy reports them. Marshal normally waits at least 12 minutes
+  between reads of each command, `agy models` and `agy -p /usage`. When an agy
+  worker finishes, the next poll can refresh usage once two minutes have
+  passed since the last usage read. The model list keeps its 12-minute
+  interval. Marshal skips both commands while agy is off for the project
+  (`agy-enabled off`) or all groups are spent and awaiting a known reset.
   Terminal Readiness lists each window
   with its reset time. The Web Board header shows the windows together, with
   reset times in the tooltip. A spent group leaves the other groups available.

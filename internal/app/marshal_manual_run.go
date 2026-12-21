@@ -1678,9 +1678,11 @@ const explicitBlock = `blocked|denied|refused|restricted|cannot|can['’]t|could
 
 var (
 	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t]+|\n+`)
-	// On failed checks an explicit blocker needs no topic. Keep ambiguous
-	// words like "only" tied to the original scope or stopping context.
-	workerSelfBlock  = regexp.MustCompile(`(?i)\b(?:i|we)(?:['’](?:m|re)| (?:am|are|was|were))? (?:` + explicitBlock + `)\b`)
+	// A direct stop or inability to perform the task outweighs a
+	// first-person observation about an unrelated issue.
+	workerTaskBlock = regexp.MustCompile(`(?i)\b(?:blocked|denied|refused|restricted|(?:` + explicitBlock + `)(?: to)? (?:proceed|continue)|(?:build|task|work|implementation|changes?) (?:is |was |are |were )?(?:` + explicitBlock + `))\b`)
+	workerSelfBlock = regexp.MustCompile(`(?i)\b(?:i|we)(?:['’](?:m|re)| (?:am|are|was|were))? (?:` + explicitBlock + `)\b`)
+	// Keep ambiguous words like "only" tied to a scope or stopping context.
 	workerStopTopic  = regexp.MustCompile(`(?i)\b(?:proceed|continue|missing|` + explicitBlock + `)\b`)
 	workerScopeTopic = regexp.MustCompile(`(?i)\b(?:scope|permissions?|authori[sz](?:ation|ed?|es)|write access|read-only)\b`)
 	workerBlockWords = regexp.MustCompile(`(?i)\b(?:outside|limited|only|` + explicitBlock + `)\b`)
@@ -1704,7 +1706,20 @@ func workerScopeBlocker(h marshal.HandIn) string {
 // On a failed check, keep the reason for stopping ahead of a long report.
 // The worker can also be blocked by something other than permissions.
 func noChangeCheckReason(h marshal.HandIn) string {
+	return noChangeReasonForCheck(h, failedCheckPrefix(h))
+}
+
+func noChangeReasonForCheck(h marshal.HandIn, prefix string) string {
+	// Keep the whole sanitized reply whenever it fits the shorter return
+	// preview. Selecting a sentence can lose the cause or its context.
+	full := redaction.Private(workerReason(h))
+	if len(prefix)+len(full) <= manualFailureLimit {
+		return full
+	}
 	reason := workerScopeBlocker(h)
+	if reason == "" {
+		reason = workerBlocker(h, workerTaskBlock)
+	}
 	if reason == "" {
 		// An observation about what a tool cannot do can precede the
 		// worker's own explanation of why they stopped.
@@ -1714,7 +1729,7 @@ func noChangeCheckReason(h marshal.HandIn) string {
 		reason = workerBlocker(h, workerStopTopic)
 	}
 	if reason == "" {
-		reason = workerReason(h)
+		return full
 	}
 	return redaction.Private(reason)
 }
@@ -1817,6 +1832,17 @@ func unchangedBuildFailureReason(h marshal.HandIn) string {
 }
 
 func failedBuildCheck(h marshal.HandIn) string {
+	prefix := failedCheckPrefix(h)
+	if prefix == "" {
+		return ""
+	}
+	if h.ResultCommit == "" || h.Unchanged() {
+		return manualBuildFailureLine(prefix + noChangeReasonForCheck(h, prefix))
+	}
+	return manualBuildFailureLine(prefix + workerReason(h))
+}
+
+func failedCheckPrefix(h marshal.HandIn) string {
 	// The runtime appends its check records after the worker's own commands.
 	start := len(h.RuntimeObserved) - len(h.CheckResults)
 	if start < 0 {
@@ -1829,21 +1855,17 @@ func failedBuildCheck(h marshal.HandIn) string {
 		}
 		if state, line := classifyCheck(record, driver.DefaultCheckTimeout); state == marshal.OwnerCheckFailed {
 			// Leave room for the worker's explanation even when the check is verbose.
-			var reason string
-			if h.ResultCommit == "" || h.Unchanged() {
-				reason = noChangeCheckReason(h)
-			} else {
-				reason = workerReason(h)
-			}
-			return manualBuildFailureLine("check failed: " + manualBuildText(line, 180) + reason)
+			return "check failed: " + manualBuildText(line, 180)
 		}
 	}
 	return ""
 }
 
+const manualFailureLimit = 400
+
 func manualBuildFailureLine(reason string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(redactWorkerDiagnostic(reason)), "\n")
-	line = strings.Join(strings.Fields(manualBuildText(line, 400)), " ")
+	line = strings.Join(strings.Fields(manualBuildText(line, manualFailureLimit)), " ")
 	if line != "" && !strings.HasSuffix(line, ".") && !strings.HasSuffix(line, "!") && !strings.HasSuffix(line, "?") && !strings.HasSuffix(line, "…") {
 		line += "."
 	}

@@ -14,9 +14,24 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 	const fixture = "I cannot proceed because the required fixture is missing."
 	const absent = "I cannot build because the required fixture is absent."
 	const observation = "The parser cannot accept empty input."
+	const blocked = "Build blocked because the required fixture is missing."
+	const warning = "I cannot reproduce the unrelated warning."
+	secret := "ghp_" + strings.Repeat("a", 36)
+	report := "The task cannot continue without " + secret + "\u202e."
+	const clean = "The task cannot continue without " + redaction.Marker + "."
 	const unable = "We were unable to generate the index."
 	intro := strings.Repeat("I inspected the files. ", 250)
 	for _, tc := range []struct{ claim, want string }{
+		{blocked + " " + warning, blocked + " " + warning},
+		{warning + " " + blocked, warning + " " + blocked},
+		{report + " " + warning, clean + " " + warning},
+		{warning + " " + report, warning + " " + clean},
+		{intro + blocked + " " + warning, blocked},
+		{intro + warning + " " + blocked, blocked},
+		{intro + report + " " + warning, clean},
+		{intro + warning + " " + report, clean},
+		{intro + blocked + " " + scope, scope},
+		{intro + "The parser cannot generate tokens. " + absent, absent},
 		{intro + scope, scope},
 		{fixture, fixture},
 		{intro + fixture, fixture},
@@ -42,6 +57,31 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 		}
 		if got := unchangedBuildFailureReason(h); got != "check failed: exit 7. The worker said: "+tc.want {
 			t.Errorf("returned hand-in: %q, want exit and %q", got, tc.want)
+		}
+	}
+}
+
+func TestNoChangeFailedCheckPreviewBudget(t *testing.T) {
+	const prefix = "check failed: exit 7. The worker said: "
+	const blocker = "The build is blocked."
+	const masked = "I inspected " + redaction.Marker + ". "
+	padding := strings.Repeat("x", 400-len(prefix+masked+". "+strings.TrimSuffix(blocker, ".")))
+	for _, extra := range []string{"", "x"} {
+		claim := "I inspected ghp_" + strings.Repeat("a", 36) + ". " + padding + extra + ". " + blocker
+		h := marshal.HandIn{
+			Claims:          []string{claim},
+			CheckResults:    []marshal.CheckResult{{Command: "test -f result"}},
+			RuntimeObserved: []marshal.CommandRecord{{Command: "test -f result", ExitCode: 7}},
+		}
+		want := blocker
+		if extra == "" {
+			want = masked + padding + ". " + blocker
+		}
+		if got := noChangeCheckReason(h); got != ". The worker said: "+strings.TrimSuffix(want, ".") {
+			t.Errorf("Manual reply reason = %q, want %q", got, want)
+		}
+		if got := unchangedBuildFailureReason(h); got != prefix+want {
+			t.Errorf("returned hand-in = %q, want %q", got, prefix+want)
 		}
 	}
 }

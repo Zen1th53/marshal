@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When a Manual build makes no changes and a check fails, both replies keep the full worker report if it fits. In longer reports, a direct blocker such as “Build blocked” takes priority over an unrelated first-person observation.
+
 - When a Manual build makes no changes and a check fails, the reply now favors the worker’s explanation over an unrelated observation such as “The parser cannot accept empty input.”
 - Continue on the Web Board works in a fresh project and records the request in the project audit log.
 - After a failed check with no changes, Manual build replies keep the worker’s blocking sentence even when a long report ends with “I cannot build because the required fixture is absent.”
@@ -44,7 +46,7 @@
 - The Web Board says what the terminal says: the Marshal's model is marked "(default)" when a Codex chat runs on its default model, and Home counts hand-ins that are built and waiting for you and those that failed their check.
 - **An open Marshal stays light on your computer.** Marshal no longer adds up the size of the Go build cache every five minutes, which took about a minute of one CPU core each time on a large cache. The Host view measures it when you open it, keeps the figure for six hours, and shows a very large cache as "large, over N GB" instead of counting every file.
 - **Codex limits cost less to follow.** Marshal reads only the new lines of Codex's session logs, and skips a log that has not changed. The Codex account in use is followed as before. Your other Codex accounts are read every 12 minutes and no longer start `codex app-server` on their own. When the account in use runs low, Marshal refreshes the other accounts whose figures are old, so it can still switch to one with room. Accounts known to be used up until their reset are not asked. Pressing refresh on the Web Board still refreshes every account.
-- **Antigravity (agy) limits are checked less often.** Marshal asks agy for its limits at most every 12 minutes, and two minutes after an agy worker finishes. It does not ask while agy is turned off for the project. When every agy model group is used up, it waits until the first one resets.
+- **Antigravity (agy) limits are checked less often.** Marshal normally waits at least 12 minutes between usage reads. After an agy worker finishes, the next poll can refresh usage if the last read was at least two minutes ago. The model list keeps its separate 12-minute interval. It does not ask while agy is turned off for the project. When every agy model group is used up, it waits until the first one resets.
 - **An open Web Board costs almost nothing while nothing changes.** It sends the Board again only when something on it changes, instead of about once a second; the computer's CPU, memory, disk and temperature figures come on their own, at most every 5 s. The page shows the same as before.
 - A rebuild you order is refused with the reason and leaves the run as it was when its worker's provider is at its limit or has no model it can run now: the earlier hand-in can still be merged, and the run is no longer paused.
 - In Manual, an architecture mismatch a reviewer reports is again kept out of the chat's review reply; it is recorded as Manual drift on the Web Board.
