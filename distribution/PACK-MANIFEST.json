@@ -22016,8 +22016,8 @@
     },
     {
       "path": "internal/webboard/testdata/architecture.cjs",
-      "sha256": "ff021204b23db1b18dd4a944e0dfb0083f6d396f989ebc44003980d7d312de54",
-      "bytes": 40384
+      "sha256": "cd04b26cbaf46160a726b0c1b65f755a47417a58ded1092dc7a98ba1ba249db0",
+      "bytes": 40410
     },
     {
       "path": "internal/webboard/testdata/card.cjs",
