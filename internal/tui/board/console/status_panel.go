@@ -86,11 +86,7 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 	if side {
 		lines = append(lines, prefix+paint(statusSpaces(inside), statusNormal)+suffix)
 	}
-	foot := "space toggle  shift+" + v.glyph("↑↓", "up/down") + " move  1-4 preset"
-	if v.ASCII && inside < len(foot) {
-		foot = "space toggle  J/K move  1-4 preset"
-	}
-	lines = append(lines, prefix+paint(v.field(foot, inside), statusAccent)+suffix)
+	lines = append(lines, prefix+v.statusFooter(inside)+suffix)
 	if !side {
 		bottom := strings.Repeat(rule, w-2)
 		if room < bodyLen && w >= 13 {
@@ -99,4 +95,26 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 		lines = append(lines, paint(v.glyph("└", "+")+bottom+v.glyph("┘", "+"), statusMuted))
 	}
 	return lines
+}
+
+func (v StatusView) statusFooter(width int) string {
+	parts := []string{"space", " toggle  ", "shift+" + v.glyph("↑↓", "up/down"), " move  ", "1-4", " preset"}
+	if v.ASCII && width < len(strings.Join(parts, "")) {
+		parts[2] = "J/K"
+	}
+	// Fit once before styling. Each shortcut and description uses one cell
+	// per rune, including the ellipsis when the last visible span is cut.
+	row := []rune(v.field(strings.Join(parts, ""), width))
+	var out strings.Builder
+	for i, part := range parts {
+		n := min(len(row), len([]rune(part)))
+		tone := statusNormal
+		if i%2 == 0 {
+			tone = statusAccent
+		}
+		out.WriteString(v.paintStatus(string(row[:n]), tone, false))
+		row = row[n:]
+	}
+	out.WriteString(v.paintStatus(string(row), statusNormal, false))
+	return out.String()
 }

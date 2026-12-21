@@ -82,14 +82,33 @@ func (v StatusView) glyph(s, ascii string) string {
 	return s
 }
 
+func maskStatusText(s string) string {
+	// Private also handles quoted and space-separated sensitive flags.
+	if strings.Contains(s, "-") {
+		return redaction.Private(s)
+	}
+	return redaction.MaskEmails(redaction.RedactAll(s))
+}
+
 func statusText(s string) string {
-	s = redaction.MaskEmails(redaction.RedactAll(s))
-	return strings.TrimSpace(strings.Map(func(r rune) rune {
+	s = strings.ToValidUTF8(s, "�")
+	stripped := redaction.StripDiagnosticControls(s)
+	singleLine := func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
 			return ' '
 		}
 		return r
-	}, strings.ToValidUTF8(s, "�")))
+	}
+	display := maskStatusText(strings.Map(singleLine, s))
+	// Prefer the original graphemes unless removing invisible characters
+	// exposes a match that the single-line display pass missed.
+	if stripped != s {
+		masked := maskStatusText(stripped)
+		if masked != stripped && masked != redaction.StripDiagnosticControls(display) {
+			display = maskStatusText(strings.Map(singleLine, masked))
+		}
+	}
+	return strings.TrimSpace(display)
 }
 
 // displayedLimit returns the status-line limit text and remaining percentage

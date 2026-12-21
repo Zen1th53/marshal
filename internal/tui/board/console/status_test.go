@@ -512,3 +512,83 @@ func TestStatusSegmentTones(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusHiddenCredentialsAndFlags(t *testing.T) {
+	for _, tc := range []struct{ name, input, want string }{
+		{"zero width space", "g\u200bhp_" + strings.Repeat("x", 32), redaction.Marker},
+		{"joiner", "gh\u200dp_" + strings.Repeat("x", 32), redaction.Marker},
+		{"bidi", "ghp\u202e_" + strings.Repeat("x", 32), redaction.Marker},
+		{"space", "demo --token synthetic-value", "demo --token [redacted]"},
+		{"equals", "demo --token=synthetic-value", "demo --token=[redacted]"},
+		{"quoted", "demo --token 'synthetic value'", "demo --token [redacted]"},
+		{"hidden flag", "demo --to\u2060ken synthetic-value", "demo --token [redacted]"},
+		{"mixed", "👩‍💻 --token synthetic-value", "👩‍💻 --token [redacted]"},
+		{"graphemes", "cafe\u0301 👩‍💻", "cafe\u0301 👩‍💻"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v, b := statusFixture()
+			b.Top.Project = tc.input
+			check := func(surface, output string) {
+				t.Helper()
+				raw := statusSGR.ReplaceAllString(output, "")
+				if !strings.Contains(raw, tc.want) || strings.Contains(raw, "synthetic") || strings.Contains(raw, "xxxx") {
+					t.Errorf("%s: unexpected project masking", surface)
+				}
+			}
+			check("callback", v.Line(b, 154))
+			check("line", v.RenderLine(b, 160))
+			check("enabled preview", strings.Join(v.Panel(b, 160, 37), "\n"))
+			v.Preference.Layout = settingscatalog.StatusLayout()
+			check("disabled preview", strings.Join(v.Panel(b, 160, 37), "\n"))
+		})
+	}
+}
+
+func TestStatusFooterTones(t *testing.T) {
+	for _, theme := range []struct {
+		name               string
+		normal, accent, bg int
+	}{
+		{"dark", 253, 75, 232},
+		{"light", 233, 24, 231},
+	} {
+		for _, cols := range []int{44, 80, 120} {
+			for _, ascii := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/%d/ascii=%t", theme.name, cols, ascii), func(t *testing.T) {
+					v, b := statusFixture()
+					v.Light, v.ASCII = theme.name == "light", ascii
+					index, width := 2, cols
+					if cols >= 100 {
+						index, width = 1, cols*48/100
+					}
+					footer := func() string {
+						panel := v.Panel(b, cols, 21)
+						return panel[len(panel)-index]
+					}
+					move := "shift+↑↓"
+					if ascii {
+						move = "shift+up/down"
+						if cols == 44 {
+							move = "J/K"
+						}
+					}
+					span := func(s string, fg int) string {
+						return fmt.Sprintf("\x1b[38;5;%d;48;5;%dm%s\x1b[0m", fg, theme.bg, s)
+					}
+					want := span("space", theme.accent) + span(" toggle  ", theme.normal) +
+						span(move, theme.accent) + span(" move  ", theme.normal) +
+						span("1-4", theme.accent) + span(" preset", theme.normal)
+					got := footer()
+					if !strings.Contains(got, want) {
+						t.Errorf("incorrect shortcut emphasis in %q", got)
+					}
+					raw := statusRow(t, got, width)
+					v.Plain = true
+					if raw != footer() || !strings.Contains(raw, "space toggle  "+move+" move  1-4 preset") {
+						t.Error("footer styling changed plain hints")
+					}
+				})
+			}
+		}
+	}
+}
