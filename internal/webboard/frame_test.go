@@ -581,6 +581,27 @@ func TestFrameCarriesTaskAndLaneWorkerChoice(t *testing.T) {
 	}
 }
 
+func TestFramePlannerResetBounds(t *testing.T) {
+	b := fixtureRunning()
+	last := time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+	b.Marshal.Limit5hPct, b.Marshal.WeeklyPct = 11, 22
+	b.Marshal.Limit5hResets = []vm.LimitReset{{At: last, PercentLeft: 44}, {At: last.Add(time.Second), PercentLeft: 100}}
+	b.Marshal.WeeklyResets = []vm.LimitReset{{At: time.Unix(b.Now.UnixMilli(), 0), PercentLeft: 100}}
+	body, _, err := encodeFrameKeyed(FromBoard(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.Marshal.Limit5hResets = b.Marshal.Limit5hResets[:1]
+	b.Marshal.WeeklyResets = nil
+	want, err := encodeFrame(FromBoard(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != string(want) || !strings.Contains(string(body), "9999-12-31T23:59:59Z") {
+		t.Fatal("invalid planner deadlines changed the encoded frame")
+	}
+}
+
 func TestFramePlannerResets(t *testing.T) {
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
 	b := vm.Board{Marshal: vm.Marshal{

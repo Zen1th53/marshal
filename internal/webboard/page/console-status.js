@@ -13,7 +13,6 @@ const pad2 = n => String(n).padStart(2, "0");
 const toneFor = pct => pct >= 90 ? "bad" : pct >= 75 ? "warn" : "";
 
 function formatClock(value) {
-  if (typeof value === "function") value = value();
   if (value instanceof Date) {
     return Number.isFinite(value.getTime()) ? pad2(value.getHours()) + ":" + pad2(value.getMinutes()) : "";
   }
@@ -28,9 +27,7 @@ function formatClock(value) {
   return iso ? iso[1] : "";
 }
 
-function resolveClock(opts, frame, fallback) {
-  if ("now" in opts) return formatClock(opts.now);
-  if ("clock" in opts) return formatClock(opts.clock);
+function displayClock(frame, fallback) {
   const shared = formatClock(document.getElementById?.("t-clock")?.textContent);
   if (shared) return shared;
   if (fallback !== undefined) return fallback;
@@ -38,12 +35,15 @@ function resolveClock(opts, frame, fallback) {
 }
 
 function timestamp(now) {
-  if (typeof now === "function") now = now();
   const ms = typeof now === "string" ? Date.parse(now) : Number(now);
   return Number.isFinite(ms) ? ms : Date.now();
 }
 
-function readings(frame, repository, clock, now) {
+function readings(options, source = options.now ?? options.clock, fallback) {
+  const { snapshot: frame, repository } = options;
+  const instant = typeof source === "function" ? source() : source;
+  const clock = source === undefined ? displayClock(frame, fallback) : formatClock(instant);
+  const now = timestamp(instant);
   const { mode, status = {} } = frame?.console || {};
   const { tasks, tokens, contextPct, limitsStale } = status;
   const { cpuPct, tempC } = frame?.system || {};
@@ -235,7 +235,8 @@ function itemLabel(id, val) {
 // Callbacks are capabilities: change(nextPreference) receives local edits,
 // engine(anchor) opens the authorized menu, details[id](anchor) opens a read-only
 // panel. No callback changes goal mode. update(options) replaces inputs on refresh,
-// tick(now?) advances the clock without a new frame, open() edits locally,
+// tick(now?) samples the supplied instant or configured clock once for both
+// display and quota deadlines without a new frame, open() edits locally,
 // destroy() releases the slot. The caller owns preferences, routing and Functions.
 export function renderStatus(root, options) {
   const line = node("div", "cs-line");
@@ -270,7 +271,12 @@ export function renderStatus(root, options) {
   alternate.setAttribute("aria-label", "Switch engine");
   line.append(alternate);
 
+  function dismissInfo(event) {
+    if (event.key === "Escape" && !event.isComposing) hideInfo();
+  }
+
   function hideInfo() {
+    document.removeEventListener("keydown", dismissInfo, true);
     disclosed = null;
     info.hidden = true;
   }
@@ -401,13 +407,15 @@ export function renderStatus(root, options) {
     el.type = "button";
     el.dataset.id = id;
     const show = () => {
+      // Hover leaves focus in the composer. Observe Escape without consuming it.
+      if (!disclosed) document.addEventListener("keydown", dismissInfo, true);
       disclosed = el;
       info.textContent = el.getAttribute("aria-label");
       info.hidden = false;
     };
     el.onfocus = el.onmouseenter = show;
     el.onblur = el.onmouseleave = () => { if (disclosed === el) hideInfo(); };
-    el.onkeydown = event => { if (event.key === "Escape") hideInfo(); };
+    el.onkeydown = dismissInfo;
     el.onclick = () => {
       const action = id === "engine" ? callbacks.engine : callbacks.details?.[id];
       if (!action || id === "mode") return show();
@@ -562,16 +570,14 @@ export function renderStatus(root, options) {
     const sameFrame = next.snapshot === prevSnapshot;
     if ("now" in next || "clock" in next || !sameFrame) ticked = undefined;
     prevSnapshot = next.snapshot;
-    const clock = resolveClock(next, next.snapshot, sameFrame ? ticked : undefined);
-    values = readings(next.snapshot, next.repository, clock, timestamp(next.now));
+    values = readings(next, undefined, ticked);
     paint();
   }
 
   function tick(now) {
-    const nextTime = now !== undefined ? formatClock(now) : resolveClock(options, options.snapshot);
-    if (now !== undefined) ticked = nextTime;
-    const next = readings(options.snapshot, options.repository, nextTime, timestamp(now));
-    if (nextTime === values.time && next.limits?.text === values.limits?.text) return;
+    const next = readings(options, now);
+    if (now !== undefined) ticked = next.time;
+    if (next.time === values.time && next.limits?.text === values.limits?.text) return;
     values = next;
     paint();
   }
@@ -585,6 +591,6 @@ export function renderStatus(root, options) {
     // Functions can use this action even with the engine segment off.
     switchEngine(anchor) { callbacks.engine?.(anchor); },
     open() { editor.showModal(); close.focus(); },
-    destroy() { resize.disconnect(); editor.close(); root.replaceChildren(); }
+    destroy() { hideInfo(); resize.disconnect(); editor.close(); root.replaceChildren(); }
   };
 }

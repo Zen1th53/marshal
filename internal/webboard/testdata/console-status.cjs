@@ -150,8 +150,16 @@ class Element {
 }
 
 const byId = new Map();
+const keyListeners = new Set();
+test.afterEach(() => keyListeners.clear());
 global.document = {
   documentElement: new Element('html'),
+  addEventListener(type, handler, capture) {
+    if (type === 'keydown' && capture) keyListeners.add(handler);
+  },
+  removeEventListener(type, handler, capture) {
+    if (type === 'keydown' && capture) keyListeners.delete(handler);
+  },
   createElement: tag => new Element(tag),
   createElementNS: (_ns, tag) => new Element(tag),
   getElementById: id => byId.get(id) || null
@@ -628,6 +636,40 @@ test('last host drops without a switch capability and data refresh preserves edi
   assert.deepEqual(shown(), ids);
 });
 
+test('argumentless ticks sample the injected clock once for display, reset and freshness', async () => {
+  const start = Date.parse('2026-01-01T12:00:55Z');
+  const at = ms => new Date(start + ms).toISOString();
+  const frame = {
+    ...snapshot,
+    marshal: { ...snapshot.marshal, weeklyResets: [{ at: at(5000), percentLeft: 100 }] },
+    limits: [{ provider: 'test', asOf: at(0), freshForSec: 15 }]
+  };
+  let elapsed = 0, calls = 0;
+  const { api, options, item, current } = await mount({}, {
+    snapshot: frame, preference: { ...preference, layout: presets[3].Layout },
+    now: () => { calls++; return at(elapsed); }
+  });
+  assert.equal(calls, 1);
+  for (const offset of [4999, 5000, 5001, 14999, 15000, 15001]) {
+    elapsed = offset;
+    calls = 0;
+    api.tick();
+    assert.equal(calls, 1);
+    const time = elapsed < 5000 ? '12:00' : '12:01';
+    const label = (elapsed < 5000 ? 'wk 100% used' : 'wk 0% used') + (elapsed >= 15000 ? ' stale' : '');
+    assert.equal(item('time').getAttribute('aria-label'), 'Time · ' + time);
+    assert.equal(find(item('limits'), el => hasClass(el, 'cs-val')).textContent, label);
+    assert.ok(current.children.some(part => part.textContent === label));
+  }
+  api.tick(at(0));
+  assert.equal(calls, 1);
+  assert.match(item('limits').getAttribute('aria-label'), /wk 100% used$/);
+  api.update(options);
+  assert.equal(calls, 2);
+  assert.match(item('limits').getAttribute('aria-label'), /wk 0% used stale$/);
+  api.destroy();
+});
+
 test('quota ages during the same clock minute without a new frame', async () => {
   const asOf = '2026-01-01T12:01:00Z';
   const now = Date.parse(asOf);
@@ -764,6 +806,44 @@ test('frozen planner usage ignores applicable worker buckets and equal percentag
   api.update({ ...options, snapshot: { ...frame, marshal: { provider: 'test', limit5hPct: 10, weeklyPct: 80 } } });
   api.tick(now + 30000);
   check(90, 20);
+});
+
+test('hover Escape leaves composer input alone and releases the listener on dismissal and destroy', async () => {
+  const { api, options, item, info } = await mount({}, { now: '2026-01-01T12:01:00Z' });
+  const composer = new Element('textarea');
+  composer.focus();
+  const keys = [];
+  composer.onkeydown = event => keys.push(event.key);
+  function press(key, isComposing = false) {
+    const event = { key, target: composer, isComposing };
+    for (const listener of keyListeners) listener(event);
+    composer.onkeydown(event);
+  }
+  const engine = item('engine');
+  assert.equal(keyListeners.size, 0);
+  engine.onmouseenter();
+  assert.equal(keyListeners.size, 1);
+  assert.equal(info.hidden, false);
+  press('a');
+  press('Escape', true);
+  assert.equal(info.hidden, false);
+  press('Escape');
+  assert.deepEqual(keys, ['a', 'Escape', 'Escape']);
+  assert.equal(info.hidden, true);
+  assert.equal(keyListeners.size, 0);
+  api.update(options);
+  api.tick('2026-01-01T12:02:00Z');
+  assert.equal(info.hidden, true);
+  assert.equal(document.activeElement, composer);
+  engine.onmouseenter();
+  assert.equal(keyListeners.size, 1);
+  engine.onmouseleave();
+  assert.equal(keyListeners.size, 0);
+  engine.onmouseenter();
+  assert.equal(info.hidden, false);
+  api.destroy();
+  assert.equal(keyListeners.size, 0);
+  assert.equal(document.activeElement, composer);
 });
 
 test('dismissal and action anchors survive refresh and clock ticks', async () => {
