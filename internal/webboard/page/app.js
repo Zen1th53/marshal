@@ -230,20 +230,29 @@
     else parent.insertBefore(panel, before);
   }
 
-  function showConsoleMap(open) {
-    if (architectureOpen === open) return;
-    if (!open) {
+  var consoleLogs, logsOpen = false;
+
+  function showConsoleView(current) {
+    var open = current === "architecture", logs = current === "logs";
+    if (architectureOpen === open && logsOpen === logs) return;
+    if (architectureOpen) {
       closeCommandPreview();
       if (arvFullOn) arvFull(false);
     }
-    if (open) closeAutoPreview();
+    if (open || logs) closeAutoPreview();
     architectureOpen = open;
-    $("console-chat").hidden = $("console-composer").hidden = open;
+    logsOpen = logs;
+    $("console-chat").hidden = $("console-composer").hidden = open || logs;
   }
 
   function disposeConsoleArchitecture() {
     if (!consoleArchitecture) return;
-    showConsoleMap(false);
+    showConsoleView("chat");
+    if (consoleLogs) {
+      consoleLogs.update(frame, {current: ""});
+      consoleLogs.dispose();
+      consoleLogs = null;
+    }
     moveReview($("s-architecture"), $("ar-open").nextSibling);
     consoleArchitecture.dispose();
     consoleArchitecture = null;
@@ -1104,7 +1113,8 @@
     var advanced = display && display.preference && display.preference.advanced === true;
     var nav = $("console-views"), map = $("console-map");
     if (consoleArchitecture && (!advanced || !project || project !== architectureProject || !!f.act !== architectureOwner)) {
-      var focused = map.contains(document.activeElement) || nav.contains(document.activeElement);
+      var focused = map.contains(document.activeElement) || nav.contains(document.activeElement) ||
+        (logsOpen && $("console-logs").contains(document.activeElement));
       disposeConsoleArchitecture();
       if (focused) focusConsoleHeading();
     }
@@ -1114,14 +1124,18 @@
         architectureOffline = true;
         if (architectureOpen) closeCommandPreview();
         map.hidden = nav.hidden = true;
-        $("console-chat").hidden = false;
-        consoleArchitecture.update(f, {current: "chat"});
+        $("console-chat").hidden = logsOpen;
+        updateConsoleViews(f, logsOpen ? "logs" : "chat");
       }
       return;
     }
     if (!architectureModules) {
       if (!architectureLoading) {
-        architectureLoading = Promise.all([import("/console-architecture.js"), import("/console-architecture-adapter.js")])
+        architectureLoading = Promise.all([
+          import("/console-architecture.js"), import("/console-architecture-adapter.js"),
+          // Keep the other views available if the optional Logs assets fail.
+          Promise.all([import("/console-logs.js"), import("/console-logs-adapter.js")]).catch(() => null)
+        ])
           .then(function (modules) {
             architectureModules = modules;
             if (frame) updateConsoleArchitecture(frame, frame.settingsActions && frame.settingsActions.console);
@@ -1137,6 +1151,8 @@
     if (!consoleArchitecture) {
       architectureProject = project;
       architectureOwner = !!f.act;
+      var logs = architectureModules[2];
+      if (logs) consoleLogs = logs[1].mountConsoleLogsView({logs: $("console-logs"), nav}, logs[0]);
       var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
         get: evGet, newSettingRequest,
         previewSetting: function (body, button, applied) {
@@ -1145,14 +1161,18 @@
         openAccepted: function (cap, button) {
           if (active(button)) return openAccepted(cap, button, active);
         },
-        open: {chat: function () { switchView(false); }, architecture: function () { switchView(true); }}
+        open: {
+          chat: () => switchView("chat"),
+          architecture: () => switchView("architecture"),
+          logs: consoleLogs && (() => switchView("logs"))
+        }
       });
       function active(button) {
         return instance === consoleArchitecture && architectureOpen && !architectureOffline && map.contains(button);
       }
-      function switchView(open) {
+      function switchView(current) {
         if (instance !== consoleArchitecture || architectureOffline) return;
-        showConsoleMap(open);
+        showConsoleView(current);
         renderConsole(frame);
         renderReview(frame);
       }
@@ -1162,13 +1182,19 @@
     nav.hidden = false;
     if (architectureOffline) {
       architectureOffline = false;
-      $("console-chat").hidden = architectureOpen;
+      $("console-chat").hidden = architectureOpen || logsOpen;
       // Mark the hidden map stale before reopening so reconnect reads once.
       consoleArchitecture.reload();
     }
     if (architectureOpen && commandPreview && commandPreview.body.op === "architecture/note.add" &&
         ((f.review && f.review.readOnly) || !commandCapability(commandPreview.body))) closeCommandPreview();
-    consoleArchitecture.update(f, {current: architectureOpen ? "architecture" : "chat"});
+    updateConsoleViews(f, architectureOpen ? "architecture" : logsOpen ? "logs" : "chat");
+  }
+
+  function updateConsoleViews(f, current) {
+    // The navigation must mark the destination before Logs returns focus.
+    consoleArchitecture.update(f, {current});
+    consoleLogs?.update(f, {current});
   }
 
   var consoleFirst, firstModule, firstLoading, firstWritable, firstBusy, firstSent;
@@ -1192,7 +1218,7 @@
 
   async function recheckConsoleFirst() {
     var key = firstToken(frame);
-    if (!key || !token || downAt || route.name !== "console" || architectureOpen ||
+    if (!key || !token || downAt || route.name !== "console" || architectureOpen || logsOpen ||
         $("console-first").hidden || firstBusy || key === firstSent) throw new Error();
     firstBusy = true;
     firstSent = key;
@@ -1240,14 +1266,14 @@
       consoleFirst = firstModule.mountConsoleFirstAdapter(slot, {
         recheck: writable ? recheckConsoleFirst : undefined,
         leaveFocus: function () {
-          if (route.name === "console" && !architectureOpen && !conversationClosed) {
+          if (route.name === "console" && !architectureOpen && !logsOpen && !conversationClosed) {
             show("console-lead", true);
             focusConsoleHeading();
           }
         }
       });
     }
-    var active = route.name === "console" && !architectureOpen && !f?.thread?.turns?.length;
+    var active = route.name === "console" && !architectureOpen && !logsOpen && !f?.thread?.turns?.length;
     return consoleFirst.update(f, {active, downAt});
   }
 
