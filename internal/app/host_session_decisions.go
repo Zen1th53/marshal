@@ -1,0 +1,231 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/authz"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/redaction"
+)
+
+// The answers a provider's permission request offers.
+const (
+	SessionDecisionAllow = "allow"
+	SessionDecisionDeny  = "deny"
+)
+
+// maxDecisionSummary bounds the saved description of a tool call, in runes. The
+// whole input stays with the waiting request in memory.
+const maxDecisionSummary = 1000
+
+// HostDecisionFacts reads the present state of the work a decision is about:
+// the session's running provider process and, where the decision names them, the
+// revision and the tree. If something cannot be read it returns an error, and
+// the answer is refused.
+type HostDecisionFacts func(context.Context, hostlog.Decision) (hostlog.DecisionFacts, error)
+
+// HostSessionDecisions puts questions of the host's sessions to the project's
+// owner. Terminal and Web answer through the same instance.
+//
+// Only an authenticated owner answers. Waiting, a lost client or an ended
+// context never grants or refuses anything.
+type HostSessionDecisions struct {
+	runtime *Runtime
+	log     *hostlog.Decisions
+	epoch   string
+	owner   string
+	project string
+	facts   HostDecisionFacts
+}
+
+// SessionDecisionRequest is one of Marshal's own questions.
+type SessionDecisionRequest struct {
+	// ID names this question at this revision, so that asking again after a
+	// lost reply finds it instead of asking twice.
+	ID, Session string
+	// Revision and Tree are the state that Subject describes.
+	Revision, Tree string
+	// Subject is the exact content the owner decides about. Only its digest
+	// is saved.
+	Subject []byte
+	// Question is what the owner reads. It is masked before it is saved.
+	Question string
+	Choices  []string
+}
+
+// SessionDecisionAnswer is what a terminal or a browser sends back. Shown is the
+// binding of the question it displayed.
+type SessionDecisionAnswer struct {
+	ID      string
+	Shown   hostlog.DecisionBinding
+	Choice  string
+	Message string
+	Surface string // "terminal" or "web": a label, never an identity
+}
+
+// NewHostSessionDecisions needs the owner's context. The journal must have been
+// opened for this project.
+func (r *Runtime) NewHostSessionDecisions(ctx context.Context, journal *hostlog.Store, facts HostDecisionFacts) (*HostSessionDecisions, error) {
+	owner, err := r.decisionOwner(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if journal == nil || facts == nil {
+		return nil, errors.New("session decisions need a journal and a reader of the present state")
+	}
+	log, err := journal.Decisions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &HostSessionDecisions{runtime: r, log: log, epoch: journal.HostEpoch(), owner: owner.ID(), project: owner.ProjectID(), facts: facts}, nil
+}
+
+// decisionOwner accepts only the identity this runtime's local control gave out.
+func (r *Runtime) decisionOwner(ctx context.Context) (auth.LocalPrincipal, error) {
+	p, ok := auth.LocalFromContext(ctx)
+	if r == nil || !ok || ctx.Value(localControlKey{}) != r || p.ProjectID() != r.ProjectIdentity() {
+		return auth.LocalPrincipal{}, fmt.Errorf("%w: only the project's owner decides", authz.ErrDenied)
+	}
+	return p, nil
+}
+
+// decisionInputDigest covers the exact bytes. Each part is preceded by its length, so
+// that no two different lists of parts look the same.
+func decisionInputDigest(parts ...[]byte) string {
+	sum := sha256.New()
+	for _, part := range parts {
+		_, _ = sum.Write(binary.BigEndian.AppendUint64(nil, uint64(len(part))))
+		_, _ = sum.Write(part)
+	}
+	return hex.EncodeToString(sum.Sum(nil))
+}
+
+func maskDecisionText(text string) string {
+	return strings.ToValidUTF8(redaction.RedactAll(redaction.StripDiagnosticControls(text)), "\uFFFD")
+}
+
+// AskProvider records a permission request that a driver put on its stream.
+// revision is the revision of the work it belongs to, or empty.
+//
+// It is not bound to the tree: files change all the time while agents work. It
+// ends with its process, and it is bound to that one tool call and its exact
+// input. After an error the request is not recorded and nobody can grant it.
+func (h *HostSessionDecisions) AskProvider(ctx context.Context, session, revision string, seen chattransport.Observation) (hostlog.Decision, error) {
+	if seen.Ask == nil {
+		return hostlog.Decision{}, errors.New("the observation is not a permission request")
+	}
+	ask := *seen.Ask
+	q := hostlog.DecisionQuestion{
+		ID: decisionInputDigest([]byte("provider request"), []byte(h.epoch), []byte(session), binary.BigEndian.AppendUint64(nil, seen.Generation), []byte(ask.ID)),
+		DecisionBinding: hostlog.DecisionBinding{
+			Kind: hostlog.DecisionProvider, Owner: h.owner, Project: h.project, Session: session,
+			Generation: seen.Generation, Revision: revision, Turn: string(seen.Turn), Call: seen.Call,
+			Digest: decisionInputDigest([]byte(ask.Provider), []byte(ask.ToolName), ask.Input),
+		},
+		Ask:     ask.ID,
+		Choices: []string{SessionDecisionAllow, SessionDecisionDeny},
+	}
+	// Mask the whole text first: a secret cut in half is not recognized.
+	summary := chattransport.OneLine(maskDecisionText(chattransport.Summarize(ask.Input, len(ask.Input)+1)), maxDecisionSummary)
+	q.Question = hostlog.Payload(chattransport.OneLine(maskDecisionText(ask.ToolName), 200) + ": " + summary)
+	now, err := h.facts(ctx, hostlog.Decision{DecisionQuestion: q, State: hostlog.DecisionOpen})
+	if err != nil {
+		return hostlog.Decision{}, fmt.Errorf("read the present state for a permission request: %w", err)
+	}
+	if now.Generation != seen.Generation {
+		return hostlog.Decision{}, hostlog.ErrDecisionEnded
+	}
+	return h.log.Open(ctx, q)
+}
+
+// AskOwner records one of Marshal's own questions. It stays open across host
+// restarts and can only be answered while revision and tree are unchanged.
+func (h *HostSessionDecisions) AskOwner(ctx context.Context, r SessionDecisionRequest) (hostlog.Decision, error) {
+	if len(r.Subject) == 0 {
+		return hostlog.Decision{}, errors.New("a question to the owner needs the content it is about")
+	}
+	return h.log.Open(ctx, hostlog.DecisionQuestion{
+		ID: r.ID,
+		DecisionBinding: hostlog.DecisionBinding{
+			Kind: hostlog.DecisionMarshal, Owner: h.owner, Project: h.project, Session: r.Session,
+			Revision: r.Revision, Tree: r.Tree, Digest: decisionInputDigest(r.Subject),
+		},
+		Choices:  r.Choices,
+		Question: hostlog.Payload(maskDecisionText(r.Question)),
+	})
+}
+
+// Answer records the owner's answer. Exactly one caller gets no error, and only
+// that caller may act on it:
+//
+//   - For a provider request it calls the driver's Decide once with
+//     PermissionAsk{ID: Ask}. A refusal by the driver means that the provider did
+//     not get it; after any other error, or a crash, that is unknown. The answer
+//     is not sent again in either case.
+//   - For Marshal's own question it calls Check right before it acts, because the
+//     files can still change after this returns.
+//
+// The saved message is masked; the caller still has the original.
+func (h *HostSessionDecisions) Answer(ctx context.Context, a SessionDecisionAnswer) (hostlog.Decision, error) {
+	owner, err := h.runtime.decisionOwner(ctx)
+	if err != nil {
+		return hostlog.Decision{}, err
+	}
+	// Whatever a client claims, the answer is by the identity that gave it.
+	a.Shown.Owner = owner.ID()
+	answer := hostlog.DecisionAnswer{ID: a.ID, DecisionBinding: a.Shown, Choice: a.Choice, Surface: a.Surface,
+		Message: hostlog.Payload(maskDecisionText(a.Message))}
+
+	d, err := h.log.Get(ctx, a.ID)
+	if err != nil {
+		return hostlog.Decision{}, err
+	}
+	var now hostlog.DecisionFacts
+	// A closed or foreign question is refused below, whatever the state is.
+	if d.State == hostlog.DecisionOpen && d.DecisionBinding == a.Shown {
+		if now, err = h.facts(ctx, d); err != nil {
+			return hostlog.Decision{}, fmt.Errorf("the present state cannot be read, so the answer was not accepted: %w", err)
+		}
+	}
+	return h.log.Answer(ctx, answer, now)
+}
+
+// Check returns an answered decision if it still fits the present state.
+func (h *HostSessionDecisions) Check(ctx context.Context, id string) (hostlog.Decision, error) {
+	d, err := h.log.Get(ctx, id)
+	if err != nil {
+		return hostlog.Decision{}, err
+	}
+	now, err := h.facts(ctx, d)
+	if err != nil {
+		return hostlog.Decision{}, fmt.Errorf("read the present state for a decision: %w", err)
+	}
+	return h.log.Check(ctx, id, now)
+}
+
+// Pending lists what the owner can still answer, oldest first. An empty session
+// means all sessions.
+func (h *HostSessionDecisions) Pending(ctx context.Context, session string) ([]hostlog.Decision, error) {
+	return h.log.Pending(ctx, session)
+}
+
+// Withdraw takes a question back, for example because its turn was stopped or
+// Marshal asks again about newer work. It never stands for an answer.
+func (h *HostSessionDecisions) Withdraw(ctx context.Context, id string) (hostlog.Decision, error) {
+	return h.log.Withdraw(ctx, id)
+}
+
+// ProcessEnded closes the provider requests of a session up to and including the
+// given generation, and all that an earlier host left. Marshal's own questions
+// stay open.
+func (h *HostSessionDecisions) ProcessEnded(ctx context.Context, session string, generation uint64) ([]hostlog.Decision, error) {
+	return h.log.EndRequests(ctx, session, generation)
+}
