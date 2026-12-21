@@ -76,10 +76,15 @@ var v2Getenv = os.Getenv
 // v2GOOS is the platform the display check reads; tests replace it.
 var v2GOOS = runtime.GOOS
 
-// headlessDisplay reports whether this machine has no screen a browser
-// could open on: Linux (or another Unix desktop) with neither DISPLAY nor
-// WAYLAND_DISPLAY set. macOS and Windows always have one.
+func remoteBoardSession() bool {
+	return v2Getenv("SSH_CONNECTION") != "" || v2Getenv("SSH_TTY") != "" || v2Getenv("SSH_CLIENT") != ""
+}
+
+// A browser or clipboard on an SSH host may belong to another desktop.
 func headlessDisplay() bool {
+	if remoteBoardSession() {
+		return true
+	}
 	switch v2GOOS {
 	case "darwin", "windows", "ios", "android":
 		return false

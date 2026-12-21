@@ -388,7 +388,7 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	}
 	switch {
 	case d.Link != "":
-		out = append(out, "Review link: /marshal web copy for #architecture")
+		out = append(out, "Review link: "+d.Link)
 	case d.Kind != decisionArchitecture || review.ready:
 	case review.contract && review.failed != "":
 		out = append(out, "Review link: none yet; the review could not be prepared.")

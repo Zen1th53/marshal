@@ -165,6 +165,7 @@ func bindOwnerSequence(parts []string, current string, runs map[string]marshal.R
 			continue
 		}
 		step.Reviewer = reviewer
+		step.Binding.Reviewer = reviewer
 		if _, duplicate := reviews[step.MarshalChatMergeTarget]; duplicate {
 			return seq, fmt.Errorf("the order names %s twice for review", step.TaskID)
 		}
@@ -205,7 +206,8 @@ func bindOwnerSequence(parts []string, current string, runs map[string]marshal.R
 		}
 		merged[step.MarshalChatMergeTarget] = true
 		step.Stage = "merge"
-		_, reviewed := reviews[step.MarshalChatMergeTarget]
+		review, reviewed := reviews[step.MarshalChatMergeTarget]
+		step.Binding.Reviewer = review.Reviewer
 		step.Binding.DirectMerge = !reviewed
 		seq.Steps = append(seq.Steps, step)
 	}
@@ -496,6 +498,18 @@ func (w *Workspace) applyOwnerSequence(ctx context.Context, order store.Deferred
 
 func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence, i int, recovering bool, request string) (ownerSequenceResult, error) {
 	step := seq.Steps[i]
+	// Saved orders from before the binding carried the provider retain
+	// the named review on their review and corresponding merge steps.
+	if step.Stage == "review" {
+		step.Binding.Reviewer = step.Reviewer
+	}
+	if step.Stage == "merge" && !step.Binding.DirectMerge {
+		for _, prior := range seq.Steps[:i] {
+			if prior.Stage == "review" && prior.MarshalChatMergeTarget == step.MarshalChatMergeTarget {
+				step.Binding.Reviewer = prior.Reviewer
+			}
+		}
+	}
 	refused := func(why string) ownerSequenceResult {
 		return ownerSequenceResult{Text: step.Stage + " " + step.TaskID + ": " + why}
 	}
@@ -662,7 +676,7 @@ func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence,
 			}
 		case "merge":
 			if state == marshal.Merged && saved.Value.Tasks[k].ResultCommit == step.Binding.Commit &&
-				app.MarshalReviewAttempt(saved.Value.Tasks[k]) == step.Binding.Attempt {
+				app.MarshalReviewAttempt(saved.Value.Tasks[k]) == app.MarshalReviewAttempt(task) {
 				return ownerSequenceResult{OK: true, Text: step.TaskID + " is merged."}, nil
 			}
 		}

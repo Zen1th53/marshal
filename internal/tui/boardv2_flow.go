@@ -1608,7 +1608,7 @@ func flowTasks(in flowIn) []vm.Task {
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
 	out := make([]vm.Task, 0, len(rows))
 	for _, t := range rows {
-		row := vm.Task{ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
+		row := vm.Task{Returns: t.Returns, ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
 		if t.Worker == "" {
 			row.Writer = ""
 		}

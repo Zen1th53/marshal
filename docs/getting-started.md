@@ -452,7 +452,7 @@ filesystem cannot clone the folder. Marshal never installs dependencies for you.
 
 Plain `marshal` runs the Board in tmux. Closing the terminal window detaches, and running `marshal` again returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
-`marshal serve` goes one step further. It starts a host that runs the project by itself, so runs and the Web Board keep going with no Board open at all. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host running, and Board decisions continue. `marshal board` opens the Web Board in your browser. Its text and JSON output contain only the public address and a status message. Stop the host with `Ctrl-C` in its terminal.
+`marshal serve` goes one step further. It starts a host that runs the project by itself, so runs and the Web Board keep going with no Board open at all. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host running, and Board decisions continue. `marshal board` prints a private one-use link without opening a browser. With `--json`, read the `URL` field. Keep this output out of logs. Stop the host with `Ctrl-C` in its terminal.
 
 Board buttons and one-use Board links under `marshal serve` need a local secret. Marshal creates it by itself, in a private file in your home folder; you do nothing. In the governed edition they also stay off until Marshal has tested at start that workers cannot reach its control sockets. If that test fails, you can still watch the run, but buttons and links are refused, with the reason.
 

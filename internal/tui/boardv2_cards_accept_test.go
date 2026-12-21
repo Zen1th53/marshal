@@ -33,10 +33,10 @@ func TestArchitectureCardOffersBrowserReviewAndShowsTheLink(t *testing.T) {
 		t.Fatalf("actions %q", got)
 	}
 	lines := strings.Join(decisionPaneLinesFor(*d, false, archReviewState{}), "\n")
-	if strings.Contains(lines, d.Link) {
-		t.Fatal("review credential reached the terminal")
+	if d.Link == "" {
+		t.Fatal("missing private review link")
 	}
-	for _, want := range []string{"Review link: /marshal web copy", architectureWebBoardLine} {
+	for _, want := range []string{"Review link: " + d.Link, architectureWebBoardLine} {
 		if !strings.Contains(lines, want) {
 			t.Fatalf("pane misses %q:\n%s", want, lines)
 		}

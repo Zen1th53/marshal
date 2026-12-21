@@ -61,3 +61,11 @@ func TestRepairSkippedBrowserCheckNotRun(t *testing.T) {
 		t.Fatal(data)
 	}
 }
+
+func TestFailureAfterSkippedCheck(t *testing.T) {
+	task := marshal.Task{Checks: []marshal.Check{{Command: "browser"}, {Command: "unit"}}}
+	h := marshal.HandIn{CheckResults: []marshal.CheckResult{{Command: "browser", Passed: true}, {Command: "unit"}}, RuntimeObserved: []marshal.CommandRecord{{Command: "browser", Output: "1 skipped"}, {Command: "unit", ExitCode: 1}}}
+	if cmd, state, _ := handInCheckOutcome(task, h, false); cmd != "unit" || state != marshal.OwnerCheckFailed || handInChecks(h) != AcceptedChecksFailed {
+		t.Fatalf("%s %s %s", cmd, state, handInChecks(h))
+	}
+}

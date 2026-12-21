@@ -280,3 +280,37 @@ func TestManualReviewRunningOffersNoMerge(t *testing.T) {
 		t.Fatalf("turn offered while the review runs: %+v", turn)
 	}
 }
+
+func TestSkippedExitKeepsManualAction(t *testing.T) {
+	w := &Workspace{}
+	in, run := manualIdleFlow(w, marshal.HandedIn)
+	step := in.manualTurn.step
+	run.Tasks[0].OwnerCheckState, run.Tasks[0].OwnerCheckLine = marshal.OwnerCheckNotRun, marshal.CheckSkippedReason
+	in.manualTurn = nil
+	w.applyManualFlow(&in)
+	if turn := in.manualTurn; turn == nil || turn.step != step || turn.checkFailed != "" || !strings.Contains(turn.ask(), "not run") || len(manualCheckFailedTasks(run)) != 0 {
+		t.Fatalf("%+v", turn)
+	}
+}
+
+func TestDelayedRefusalExpiresAtRebuild(t *testing.T) {
+	run := marshal.Run{Tasks: []marshal.Task{{PlanTaskID: "a", State: marshal.Returned, ResultCommit: "A", ReturnsByAgent: map[string]int{"worker": 1}}}}
+	line := chatResultLine{task: "a", attempt: 1, commit: "A", inActivity: true}
+	if line.obsolete(run) {
+		t.Fatal("current return lost")
+	}
+	run.Tasks[0].State = marshal.Dispatched
+	if !line.obsolete(run) || !(chatResultLine{task: "a", failed: true}).obsolete(run) {
+		t.Fatal("rebuild still asks for recovery")
+	}
+	run.Tasks[0].State = marshal.HandedIn
+	run.Tasks[0].ResultCommit = "B"
+	line.refused = true
+	if !line.obsolete(run) {
+		t.Fatal("old refusal reached replacement")
+	}
+	run.Tasks[0].ResultCommit = "A"
+	if !line.obsolete(run) {
+		t.Fatal("old refusal reached later attempt of same commit")
+	}
+}

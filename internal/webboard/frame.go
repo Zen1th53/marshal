@@ -305,6 +305,7 @@ type Lanes struct {
 }
 
 type Task struct {
+	Returns        int                     `json:"returns,omitempty"`
 	ManualAttempts []marshal.ManualAttempt `json:"manualAttempts,omitempty"`
 	ID             string                  `json:"id"`
 	Title          string                  `json:"title"`
@@ -696,7 +697,7 @@ func FromBoard(b vm.Board) Frame {
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
-		row := Task{ManualAttempts: t.ManualAttempts, ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		row := Task{Returns: t.Returns, ManualAttempts: t.ManualAttempts, ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
 		if t.ReviewWait != nil {
 			review := *t.ReviewWait
 			review.Description = plain(review.Description, DetailChars)

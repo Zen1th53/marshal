@@ -44,12 +44,14 @@ func applyCheckEvidenceRule(review *marshal.Review, task marshal.Task, h marshal
 	if len(task.Checks) == 0 || met != total {
 		return
 	}
+	skipped := false
 	var refs []string
 	for _, check := range task.Checks {
 		passed := false
 		for i, result := range h.CheckResults {
 			if result.MatchesCheck(check, h) {
-				if !result.Passed || h.CheckSkipped(i) {
+				skipped = skipped || h.CheckSkipped(i)
+				if !result.Passed {
 					return
 				}
 				passed = true
@@ -62,6 +64,9 @@ func applyCheckEvidenceRule(review *marshal.Review, task marshal.Task, h marshal
 	}
 	review.Verdict = marshal.VerdictAccept
 	review.Reasons = []string{"Marshal's runtime checks passed on the hand-in."}
+	if skipped {
+		review.Reasons = []string{"Runtime checks exited successfully. Some tests were not run."}
+	}
 	for _, ref := range refs {
 		if !slices.Contains(review.EvidenceRefs, ref) {
 			review.EvidenceRefs = append(review.EvidenceRefs, ref)

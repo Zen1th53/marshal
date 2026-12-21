@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
@@ -44,10 +45,11 @@ const chatMergeRefusedState marshal.TaskState = "merge-refused"
 
 // chatResultLine is one result line waiting to be posted.
 type chatResultLine struct {
-	run  string
-	task string
-	text string
-	at   time.Time
+	attempt int
+	run     string
+	task    string
+	text    string
+	at      time.Time
 	// failed marks a failed build, which the event feed does not carry yet.
 	failed bool
 	// refused marks a merge the check refused: its line stays while the hand-in
@@ -603,6 +605,16 @@ func (line chatResultLine) obsolete(run marshal.Run) bool {
 		return true
 	}
 	t := run.Tasks[i]
+	if line.attempt != 0 {
+		expected := line.attempt
+		// A return advances the attempt before rebuilding.
+		if !line.refused {
+			expected++
+		}
+		if app.MarshalReviewAttempt(t) != expected || t.ResultCommit != line.commit {
+			return true
+		}
+	}
 	if line.built {
 		return t.ResultCommit != line.commit || !chatBuilt(t)
 	}
@@ -617,7 +629,7 @@ func (line chatResultLine) obsolete(run marshal.Run) bool {
 		// Failed builds and outbox merge returns call for recovery only
 		// until another result arrives.
 		switch t.State {
-		case marshal.HandedIn, marshal.Accepted, marshal.Merged, marshal.Cancelled:
+		case marshal.Dispatched, marshal.HandedIn, marshal.Accepted, marshal.Merged, marshal.Cancelled:
 			return true
 		}
 	}
@@ -644,29 +656,6 @@ func (line chatResultLine) current(run marshal.Run) (chatResultLine, bool) {
 	line.text, line.built = text, chatBuilt(t)
 	line.check, line.note = t.CheckLine(), t.CheckNotRunAction()
 	return line, true
-}
-
-// stampChatResult binds a merge refusal to the hand-in it refused, read when
-// it is queued, not when it is finally posted.
-func (w *Workspace) stampChatResult(ctx context.Context, line chatResultLine) chatResultLine {
-	if line.commit != "" || w.store == nil || w.runtime == nil {
-		return line
-	}
-	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), line.run)
-	if err != nil {
-		return line
-	}
-	if i := manualTaskIndex(record.Value, line.task); i >= 0 {
-		t := record.Value.Tasks[i]
-		if t.State == marshal.HandedIn || t.State == marshal.Accepted {
-			line.commit = t.ResultCommit
-			if line.inActivity && !line.failed {
-				// The merge refusal notice of a hand-in that stands.
-				line.refused = true
-			}
-		}
-	}
-	return line
 }
 
 // postChatResults posts the waiting lines, oldest first, each when the chat can

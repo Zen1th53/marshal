@@ -246,7 +246,7 @@ func architectureFailedNote(raw string, err error) string {
 
 // architectureOpenResult replaces the "Opening…" answer, while it is still
 // shown, with what happened.
-func (w *Workspace) architectureOpenResult(err error) {
+func (w *Workspace) architectureOpenResult(target string, err error) {
 	text, isError := architectureOpened, false
 	if errors.Is(err, errBrowserKeptClosed) {
 		text = architectureKeptClosed
@@ -254,9 +254,12 @@ func (w *Workspace) architectureOpenResult(err error) {
 		text, isError = architectureNoBrowser, true
 	}
 	w.mu.Lock()
-	still := w.answer == architectureOpening
+	still := w.answer == architectureOpening || strings.HasPrefix(w.answer, "Marshal is preparing the architecture") || strings.HasPrefix(w.answer, "Marshal is preparing a view-only architecture") || strings.HasPrefix(w.answer, "Architecture view: ")
 	w.mu.Unlock()
 	if still {
+		if err != nil && target != "" {
+			text = w.webLinkReply(target, text)
+		}
 		w.memoryAnswer(text, isError)
 	}
 }

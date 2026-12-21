@@ -239,7 +239,7 @@
   }
 
   var taskTone = { merged: "ok", review: "vio", building: "info", waiting: "", cancelled: "muted", dropped: "muted" };
-  function rework(t) { var m = /^rework (\d+)/.exec(t.note || ""); return m ? +m[1] : 0; }
+  function rework(t) { if (t.returns != null) return t.returns; var m = /^rework (\d+)/.exec(t.note || ""); return m ? +m[1] : 0; }
   // A worker in words: its provider and number ("claude · worker 1"). The raw
   // lane name stays in the task drawer.
   function laneWords(name, provider) {
@@ -296,6 +296,8 @@
   // about the run as a whole (all merged, delivered, last run) is kept.
   function workSentence(text, counts) {
     text = String(text || "");
+    var runs = /^(Current run · )(.+)( · \d+ of \d+ merged in other runs \(\d+\))$/.exec(text);
+    if (runs) return runs[1] + workSentence(runs[2], counts) + runs[3];
     var parts = text ? text.split(" · ") : [];
     var lanes = /^\d+ building$/.test(parts[0] || "") && /^\d+ reviewing$/.test(parts[1] || "");
     var rest = lanes ? parts.slice(2) : parts;

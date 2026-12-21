@@ -119,7 +119,7 @@ func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t mars
 
 // handInCheckOutcome reads how the task's checks ended from the runs the
 // driver already made at hand-in (the observed records), never from a second
-// run: the first check that did not pass decides; all passing is a pass.
+// run: the first failure takes precedence over skipped tests; all passing is a pass.
 func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (command, state, line string) {
 	if len(t.Checks) == 0 {
 		return "", "", ""
@@ -128,6 +128,7 @@ func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (co
 	if skipped {
 		return command, marshal.OwnerCheckNotRun, "checks skipped (--skip-tests)"
 	}
+	var skippedCommand string
 	for _, c := range t.Checks {
 		var record *marshal.CommandRecord
 		for i := len(handin.RuntimeObserved) - 1; i >= 0; i-- {
@@ -139,9 +140,17 @@ func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (co
 		if record == nil {
 			return c.Command, marshal.OwnerCheckNotRun, "it did not run on this result"
 		}
-		if state, line = classifyCheck(*record, driver.DefaultCheckTimeout); state != marshal.OwnerCheckPassed {
+		state, line = classifyCheck(*record, driver.DefaultCheckTimeout)
+		if state == marshal.OwnerCheckNotRun && line == marshal.CheckSkippedReason {
+			skippedCommand = c.Command
+			continue
+		}
+		if state != marshal.OwnerCheckPassed {
 			return c.Command, state, line
 		}
+	}
+	if skippedCommand != "" {
+		return skippedCommand, marshal.OwnerCheckNotRun, marshal.CheckSkippedReason
 	}
 	return command, marshal.OwnerCheckPassed, ""
 }

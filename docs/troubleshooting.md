@@ -506,7 +506,7 @@ You pressed Enter on the Accept architecture card and nothing opened, for exampl
 
 ### How to Fix It
 
-Use `/marshal web copy` to copy a private Web Board link to **Architecture**. If you
+Select the link on the architecture card or use `/marshal web copy` to copy a private Web Board link to **Architecture**. If you
 connect over SSH, forward the port from the link and open it in your browser.
 Review the drawing there and select **Accept architecture**.
 

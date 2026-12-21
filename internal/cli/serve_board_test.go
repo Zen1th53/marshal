@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -72,12 +73,14 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 	}
 	t.Setenv("MARSHAL_WEB_OPEN", "0")
 	stdout, stderr, code := runCLI(t, root, "board")
-	if code != 0 || strings.Contains(stdout+stderr, "?t=") || !strings.Contains(stdout, "http://127.0.0.1:") {
+	if code != 0 || strings.Contains(stderr, "?t=") || !strings.Contains(stdout, "?t=") || len(strings.Fields(stdout)) != 1 {
 		t.Fatalf("Board command: code=%d stderr=%s", code, stderr)
 	}
-	link, err := client.OperatorBoardLink(ready)
-	if err != nil {
-		t.Fatal(err)
+	link := strings.TrimSpace(stdout)
+	raw, diagnostic, status := runCLI(t, root, "--json", "board")
+	var reply map[string]string
+	if status != 0 || json.Unmarshal([]byte(raw), &reply) != nil || len(reply) != 1 || !strings.Contains(reply["URL"], "?t=") || reply["URL"] == link || strings.Contains(diagnostic, "?t=") {
+		t.Fatal("expected a fresh private JSON URL alone")
 	}
 	u, err := url.Parse(link)
 	if err != nil {

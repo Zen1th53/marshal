@@ -545,7 +545,7 @@ func TestCopyLinkClaimsOnlyWhatWasDone(t *testing.T) {
 	}
 	assertArchitectureBoardTarget(t, d.Link, fixtureArchitectureLink)
 	lines := strings.Join(decisionPaneLinesFor(*d, false, archReviewState{}), "\n")
-	if strings.Contains(lines, d.Link) || !strings.Contains(lines, "Review link: /marshal web copy") || strings.Contains(lines, "Copied") || w.handleV2CardKey(runeKey('c')) {
+	if !strings.Contains(lines, "Review link: "+d.Link) || strings.Contains(lines, "Copied") || w.handleV2CardKey(runeKey('c')) {
 		t.Fatalf("expected a link for manual copying:\n%s", lines)
 	}
 }

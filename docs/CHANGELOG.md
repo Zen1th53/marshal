@@ -12,7 +12,7 @@
 - A check that exits successfully but reports skipped or no tests (for example a browser test skipped because no browser is installed) reads “not run” in the receipt and reports instead of passed. The merge stays your call.
 - The Board redraws with less work while idle.
 - Web Settings shows the work mode the run will actually use from the first paint.
-- One-use Web Board links are no longer printed to the terminal, logs or receipts, including wrapped or cut-off pieces. Copy a fresh link with c or /marshal web copy. `marshal board` prints the Board's address without the link key and opens the browser unless MARSHAL_WEB_OPEN=0.
+- The terminal shows a selectable Web Board link when the browser or clipboard is unavailable. `marshal board` prints a private one-use URL. Marshal masks the key in logs, receipts and reports, including wrapped links.
 - When the Board cannot start because an outer sandbox blocks it, the error says so and suggests starting Marshal from a regular terminal.
 
 - When a Manual build makes no changes and a check fails, both replies keep the full worker report if it fits. In longer reports, a direct blocker such as “Build blocked” takes priority over an unrelated first-person observation.

@@ -562,14 +562,27 @@ const webOpeningText = "Web Board: opening in your browser. For another screen, 
 
 const webLinkHeading = "Web Board link"
 
-// Keep the credential out of command answers, including the headless and
-// failed-opener paths. Only the explicit copy action needs the original.
+// Command answers can be relayed. Restore the credential only at terminal paint time.
 func (w *Workspace) webLinkReply(link, reason string) string {
 	s := w.webBoard()
 	s.mu.Lock()
 	s.copyLink = link
 	s.mu.Unlock()
 	return fmt.Sprintf("%s\n%s?t=…\n%s\nPress c to copy the private link or use /marshal web copy for a fresh one. It works once and expires after %d minutes.", webLinkHeading, architectureShownURL(link), reason, webboard.LinkLifetime/time.Minute)
+}
+
+func (w *Workspace) ownerLinkAnswer(answer string) string {
+	if !isWebLinkReply(answer) {
+		return answer
+	}
+	s := w.webBoard()
+	s.mu.Lock()
+	link := s.copyLink
+	s.mu.Unlock()
+	if link == "" {
+		return answer
+	}
+	return strings.Replace(answer, architectureShownURL(link)+"?t=…", link, 1)
 }
 
 func isWebLinkReply(answer string) bool {

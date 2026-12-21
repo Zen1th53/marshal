@@ -145,10 +145,10 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 		return rank(a.ID) - rank(b.ID)
 	})
 	var reasons []string
+	var fallback string
 	for _, entry := range candidates {
 		reason := providers.StrongModelRejection(entry)
 		switch {
-		case reason != "":
 		case auth != AuthStatusSignedIn:
 			reason = "sign-in could not be confirmed"
 		case allowed != nil && !providers.ContainsModel(provider, allowed, entry.ID):
@@ -157,10 +157,18 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 			reason = "at its limit"
 		case !s.runtime.reviewProviderHasRoom(provider, entry.ID):
 			reason = s.runtime.reviewRoomError(provider, entry.ID).wait.Detail()
+		case reason != "":
+			// A named reviewer may use a weaker model after all strong candidates.
+			if fallback == "" && requestedReview(ctx) && ManualReviewProvider(ctx) == provider {
+				fallback = entry.ID
+			}
 		default:
 			return entry.ID, nil
 		}
 		reasons = append(reasons, entry.ID+": "+reason)
+	}
+	if fallback != "" {
+		return fallback, nil
 	}
 	if len(reasons) == 0 {
 		reasons = append(reasons, "no models listed")

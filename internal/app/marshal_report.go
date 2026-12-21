@@ -70,6 +70,7 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 	untestedCount := 0
 	applicableTotal := 0
 	for _, task := range run.Tasks {
+		skipped = skipped || task.MergeCheckSkipped
 		attempts := 1 + task.EvidenceAttemptBase
 		attempts += taskReturns(task)
 		handin, found := marshal.HandIn{}, false

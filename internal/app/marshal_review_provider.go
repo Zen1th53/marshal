@@ -40,7 +40,7 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 	return s.runtime.routeHandInReview(ctx, s, preferOther, label, task, handin, &selection, func(provider, modelID string) (marshal.Review, error) {
 		cli := s.knowledgeRoleCLI(provider, s.Repository)
 		cli.roleModel = modelID
-		s.warnRoleModel(label, provider, cli.ownerTurnModel(ctx))
+		s.warnRoleModel(label, provider, modelID)
 		cli.beforeReviewLaunch = func(ctx context.Context) error {
 			settings, err := s.reviewSettings(ctx)
 			if err != nil {

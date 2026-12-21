@@ -469,6 +469,10 @@ test('Home never says none running beside a task in review, and keeps queued and
   assert.doesNotMatch(p.get('now').textContent, /none running/);
   assert.match(p.get('nums').textContent, /0 building · 1 reviewing/);
   assert.equal(p.get('filters').children[2].textContent, 'In review1');
+  f.nowLine.work = 'Current run · none running · 1 of 1 merged in other runs (1)';
+  p.renderHome(f);
+  assert.doesNotMatch(p.get('now').textContent, /none running/);
+  assert.match(p.get('now').textContent, /1 of 1 merged in other runs/);
   f.nowLine.work = '2 queued · 1 stuck';
   p.renderHome(f);
   assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 2 queued · 1 stuck');
@@ -490,7 +494,7 @@ test('Sent back counts tasks on Home and Work, not historical returns', () => {
   // One task sent back twice: two return events, one task.
   f.plan.reworked = 2;
   f.plan.title = 'Example';
-  f.tasks = [{ id: 'T1', state: 'building', note: 'rework 2' }, { id: 'T2', state: 'merged' }];
+  f.tasks = [{ id: 'T1', state: 'building', returns: 2 }, { id: 'T2', state: 'merged' }];
   p.renderHome(f);
   p.renderFilters(f);
   p.renderPlan(f);

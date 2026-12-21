@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -434,7 +435,14 @@ var retrySafe = map[string]bool{
 // RunCommand executes a tmux command using the resolved binary path and argv list.
 // A retry-safe command that runs out of its own deadline (not the caller's)
 // is tried once more, so one slow answer on a busy host is not a failure.
-func RunCommand(ctx context.Context, args ...string) ([]byte, error) {
+func RunCommand(ctx context.Context, args ...string) (output []byte, err error) {
+	if len(args) > 0 && args[0] == "capture-pane" {
+		defer func() {
+			if bytes.Contains(output, []byte("?")) {
+				output = []byte(redaction.RedactBoardLinks(string(output)))
+			}
+		}()
+	}
 	if c, _ := ctx.Value(controlKey{}).(*Control); c != nil {
 		if line := controlLine(args); line != "" {
 			return c.run(ctx, line)

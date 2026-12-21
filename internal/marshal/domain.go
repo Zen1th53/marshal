@@ -465,6 +465,7 @@ type Task struct {
 	// is the masked first line of a failure or of why it could not run.
 	OwnerCheckCommand string `json:",omitempty"`
 	OwnerCheckCommit  string `json:",omitempty"`
+	MergeCheckSkipped bool   `json:",omitempty"`
 	OwnerCheckState   string `json:",omitempty"`
 	OwnerCheckLine    string `json:",omitempty"`
 	State             TaskState
@@ -734,6 +735,7 @@ type MergeIntent struct {
 	// OwnerChecked is set only by an explicit Manual merge of a hand-in
 	// whose own check passed. It binds recovery to that authority.
 	OwnerChecked bool `json:",omitempty"`
+	CheckSkipped bool `json:",omitempty"`
 	// Revalidated is set when the head advanced past the attempt's base and
 	// the approved checks and any required review ran again on the candidate.
 	Revalidated bool `json:",omitempty"`
@@ -1191,12 +1193,12 @@ func validScopePath(name string) bool {
 	return true
 }
 
-// CriteriaMet counts criteria proved by passing re-runs for the result commit.
+// CriteriaMet preserves exit-based eligibility. Receipts use CriterionEvidence.
 func CriteriaMet(task Task, h HandIn) (met, total int, failing []string) {
 
 	for _, criterion := range task.Criteria {
 		total++
-		if CriterionEvidence(task, h, criterion).Status == "verified" {
+		if criterionEvidence(task, h, criterion, false).Status == "verified" {
 			met++
 		} else {
 			failing = append(failing, criterion)
@@ -1239,6 +1241,10 @@ type CriterionResult struct {
 }
 
 func CriterionEvidence(task Task, h HandIn, criterion string) CriterionResult {
+	return criterionEvidence(task, h, criterion, true)
+}
+
+func criterionEvidence(task Task, h HandIn, criterion string, report bool) CriterionResult {
 	passed, failed, missing, applicable, skipped := false, false, false, false, false
 	for _, check := range task.Checks {
 		if !slices.Contains(check.Criteria, criterion) {
@@ -1250,7 +1256,7 @@ func CriterionEvidence(task Task, h HandIn, criterion string) CriterionResult {
 			if !result.MatchesCheck(check, h) {
 				continue
 			}
-			if result.Passed && h.CheckSkipped(i) {
+			if report && result.Passed && h.CheckSkipped(i) {
 				skipped = true
 				continue
 			}

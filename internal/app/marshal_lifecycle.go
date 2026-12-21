@@ -2821,6 +2821,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 	} else if err := marshal.SetTaskState(&next.Tasks[i], marshal.Merged); err != nil {
 		return err
 	}
+	next.Tasks[i].MergeCheckSkipped = intent.CheckSkipped
 	next.State = marshal.Merging
 	all := true
 	for _, t := range next.Tasks {

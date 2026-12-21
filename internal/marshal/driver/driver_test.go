@@ -546,3 +546,14 @@ func TestHandInChecksBindExactCommitAndTree(t *testing.T) {
 		t.Fatal("different tested tree accepted")
 	}
 }
+
+func TestSuccessfulCheckMasksWrappedLink(t *testing.T) {
+	task, wt := newTask(t)
+	ctx := WithCheckRunner(t.Context(), func(_ context.Context, dir, command string) marshal.CommandRecord {
+		return marshal.CommandRecord{Command: command, Output: "http://127.0.0.1:12345/?t │\n│ =" + strings.Repeat("Z", 43) + "\n1 skipped"}
+	})
+	rec := runCheck(ctx, wt, task.BaseCommit, "browser", time.Minute)
+	if strings.Contains(rec.Output, "Z") || !rec.CheckSkipped() {
+		t.Fatal("hand-in must retain skip summary without link key")
+	}
+}

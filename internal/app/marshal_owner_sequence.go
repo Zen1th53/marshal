@@ -14,6 +14,7 @@ type OwnerSequenceTask struct {
 	PlanID, Digest, Commit string
 	PlanVersion            int64
 	Attempt                int
+	Reviewer               string `json:",omitempty"`
 	// DirectMerge records a merge with no review step for that task in the order.
 	DirectMerge bool `json:",omitempty"`
 }
@@ -23,10 +24,14 @@ func (b OwnerSequenceTask) Matches(run marshal.Run, task marshal.Task, stage str
 		return false
 	}
 	switch stage {
-	case "review", "build":
+	case "build":
+	case "review":
+		if b.Reviewer != "" {
+			task = task.HandInSnapshot()
+		}
 	case "merge":
 		if task.State != marshal.Accepted && !(b.DirectMerge && task.State == marshal.HandedIn) ||
-			task.ResultCommit != b.Commit || MarshalReviewAttempt(task) != b.Attempt {
+			task.ResultCommit != b.Commit || MarshalReviewAttempt(task) != b.reviewAttempt(task) {
 			return false
 		}
 		// A successful review changes the task's state from handed in to accepted.
@@ -34,7 +39,27 @@ func (b OwnerSequenceTask) Matches(run marshal.Run, task marshal.Task, stage str
 	default:
 		return false
 	}
+	if b.reviewAttempt(task) == b.Attempt+1 {
+		task.EvidenceAttemptBase--
+	}
 	return b.Digest == TaskCommandDigest(task)
+}
+
+// A second review keeps the original evidence immutable. Only the same
+// hand-in, with its evidence slot advanced once, belongs to this order.
+func (b OwnerSequenceTask) reviewAttempt(task marshal.Task) int {
+	if b.Reviewer != "" && task.ResultCommit == b.Commit && task.EvidenceAttemptBase > 0 && MarshalReviewAttempt(task) == b.Attempt+1 {
+		original := task.HandInSnapshot()
+		original.EvidenceAttemptBase--
+		if TaskCommandDigest(original) == b.Digest {
+			return b.Attempt + 1
+		}
+	}
+	return b.Attempt
+}
+
+func (b OwnerSequenceTask) acceptsReviewer(review marshal.Review) bool {
+	return b.Reviewer == "" || review.Reviewer == "marshal:"+b.Reviewer
 }
 
 type ownerSequenceTaskKey struct{}
@@ -51,6 +76,17 @@ func IsOwnerSequenceTask(ctx context.Context) bool {
 // OwnerSequenceReview reads the recorded verdict for the bound hand-in,
 // including an advisory return whose task is still in HandedIn.
 func (r *Runtime) OwnerSequenceReview(ctx context.Context, runID, taskID string, b OwnerSequenceTask) (line string, accepted bool, err error) {
+	if b.Reviewer != "" {
+		record, err := r.store.GetMarshalRun(ctx, r.ProjectID(), runID)
+		if err != nil {
+			return "", false, err
+		}
+		i := taskIndex(record.Value, taskID)
+		if i < 0 {
+			return "", false, model.ErrNotFound
+		}
+		b.Attempt = b.reviewAttempt(record.Value.Tasks[i])
+	}
 	verdict, err := r.store.GetMarshalReview(ctx, runID, taskID, b.Attempt)
 	if errors.Is(err, model.ErrNotFound) {
 		return "", false, nil
@@ -77,6 +113,16 @@ func (r *Runtime) OwnerSequenceReview(ctx context.Context, runID, taskID string,
 	}
 	state := record.Value.Tasks[i].State
 	review := verdict.Value
+	if !b.acceptsReviewer(review) {
+		return "", false, nil
+	}
+	if b.Reviewer != "" {
+		defer func() {
+			if line != "" && err == nil {
+				line = reviewProviderConfirmation(b.Reviewer) + line
+			}
+		}()
+	}
 	switch review.Verdict {
 	case marshal.VerdictAccept, marshal.VerdictReturn, marshal.VerdictEscalate, marshal.VerdictReassign:
 	default:
@@ -94,4 +140,8 @@ func (r *Runtime) OwnerSequenceReview(ctx context.Context, runID, taskID string,
 		return fmt.Sprintf("Review of %s by %s did not accept the hand-in. %s", taskID, returned.Reviewer, returned.Reason), false, nil
 	}
 	return manualReviewReply(taskID, review.Verdict, state, manualAdviceReasons(review)), false, nil
+}
+
+func reviewProviderConfirmation(provider string) string {
+	return "Reviewing with " + ProviderDisplayName(provider) + " as you asked. By default, Marshal prefers a different provider from the worker.\n"
 }

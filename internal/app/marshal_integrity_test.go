@@ -531,3 +531,43 @@ func TestMarshalInvalidHandInIsNeverReadyForReview(t *testing.T) {
 		t.Fatal("rejected work was made available for acceptance")
 	}
 }
+
+func TestSkippedExitThroughAcceptanceAndMerge(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	s.GovernedCheck = func(ctx context.Context, run, task, worker, dir, command string) marshal.CommandRecord {
+		r := fixtureCheckRunner(ctx, run, task, worker, dir, command)
+		r.Output = "1 passed, 1 skipped"
+		return r
+	}
+	startIntegrityRun(t, s, marshal.Budget{})
+	h := acceptIntegrityTask(t, s, "a")
+	if handInChecks(h) != AcceptedChecksNotRun {
+		t.Fatal(h.CheckResults)
+	}
+	if err := s.Merge(t.Context(), "run", "a"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMergeRerunSkipDoesNotClaimRepeatPass(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	startIntegrityRun(t, s, marshal.Budget{})
+	h := acceptIntegrityTask(t, s, "a")
+	run, err := s.Snapshot(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := run.Tasks[0]
+	task.OwnerCheckState, task.OwnerCheckCommand, task.OwnerCheckCommit = marshal.OwnerCheckPassed, task.Checks[0].Command, h.ResultCommit
+	s.GovernedCheck = func(ctx context.Context, run, task, worker, dir, command string) marshal.CommandRecord {
+		return marshal.CommandRecord{Command: command, Output: "# tests 0"}
+	}
+	intent := &marshal.MergeIntent{Candidate: h.ResultCommit}
+	if why, err := s.checkMergeCandidate(t.Context(), "run", task, intent); why != "" || err != nil {
+		t.Fatal(why, err)
+	}
+	task.MergeCheckSkipped = intent.CheckSkipped
+	if mergeReceiptCheck(task) != marshal.OwnerCheckNotRun {
+		t.Fatal("skipped rerun counted as a pass")
+	}
+}

@@ -104,6 +104,9 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 			break
 		}
 	}
+	if t.MergeCheckSkipped {
+		rep.Checks = append(rep.Checks, "Merge check not run")
+	}
 	if rep.HandInAttempt > 0 {
 		for i := len(hand.Claims) - 1; i >= 0; i-- {
 			if said := manualBuildText(hand.Claims[i], 4000); strings.TrimSpace(said) != "" {

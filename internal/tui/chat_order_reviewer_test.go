@@ -54,7 +54,7 @@ func TestSavedOrderKeepsTheNamedReviewer(t *testing.T) {
 	if review.Stage != "review" || review.TaskID != "order-1" || review.RunID != "RUN-1" || review.Refusal != "" || review.Reviewer != "codex" {
 		t.Fatalf("review step = %+v", review)
 	}
-	if merge.Stage != "merge" || merge.TaskID != "order-1" || merge.Reviewer != "" {
+	if merge.Stage != "merge" || merge.TaskID != "order-1" || merge.Reviewer != "" || merge.Binding.Reviewer != "codex" || review.Binding.Reviewer != "codex" {
 		t.Fatalf("merge step = %+v", merge)
 	}
 	raw, err := json.Marshal(seq)

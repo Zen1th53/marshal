@@ -934,8 +934,8 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	if stage == "merge" && task != "" && !sequenced {
 		// A refused merge answered on the Board also leaves one line in the
 		// chat strip, whoever ordered the task.
-		runCtx = app.WithMergeRefusalHook(runCtx, func(line string, handInKept bool) {
-			w.queueChatResult(w.stampChatResult(context.WithoutCancel(ctx), chatResultLine{run: id, task: task, text: w.redactedLabel(line), at: time.Now(), failed: true, refused: handInKept}))
+		runCtx = app.WithMergeRefusalHook(runCtx, func(line string, original marshal.Task) {
+			w.queueChatResult(chatResultLine{run: id, task: task, text: w.redactedLabel(line), at: time.Now(), failed: true, refused: true, attempt: app.MarshalReviewAttempt(original), commit: original.ResultCommit})
 		})
 	}
 	reply, err := w.runtime.ManualRunStage(app.WithManualAttemptObserver(runCtx, w.requestRepaint), service, id, revision, stage, task)

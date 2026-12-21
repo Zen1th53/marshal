@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -2426,14 +2427,31 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 			return err
 		}
 		if entry.Category == app.RunNoticeCategory || entry.Category == app.TaskNoticeCategory {
+			var refusal *chatResultLine
+			if entry.Category == app.TaskNoticeCategory && entry.Transition == app.TaskNoticeMergeRefused {
+				var n app.RunNotice
+				if err := json.Unmarshal([]byte(entry.PayloadJSON), &n); err != nil {
+					return err
+				}
+				record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), entry.RunID)
+				if errors.Is(err, model.ErrNotFound) {
+					return nil
+				}
+				if err != nil {
+					return err
+				}
+				refusal = &chatResultLine{run: entry.RunID, task: entry.TaskID, text: w.redactedLabel(rendered), at: time.Now(), inActivity: true, attempt: n.Attempt, commit: n.ResultCommit}
+				if n.Attempt == 0 || refusal.obsolete(record.Value) {
+					return nil
+				}
+			}
 			if err := view.writeNotice(entry.EventID, runNoticeText(entry, rendered)); err != nil {
 				return err
 			}
-			if entry.Category == app.TaskNoticeCategory && entry.Transition == app.TaskNoticeMergeRefused {
+			if refusal != nil {
 				if !replay {
-					w.queueChatResult(w.stampChatResult(ctx, chatResultLine{run: entry.RunID, task: entry.TaskID, text: w.redactedLabel(rendered), at: time.Now(), inActivity: true}))
+					w.queueChatResult(*refusal)
 				}
-				// The merge decision already supplies the Activity row.
 				return nil
 			}
 			if entry.Category == app.TaskNoticeCategory && entry.Transition == app.TaskNoticeReviewReturned {

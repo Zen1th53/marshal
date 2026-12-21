@@ -32,6 +32,9 @@ func (w *Workspace) architectureBoardTarget(reviewURL string) (string, error) {
 // An opener may include its arguments in an error. The hosted handoff is
 // only for the browser.
 func openArchitectureBoardTarget(ctx context.Context, open func(context.Context, string) error, target string) error {
+	if remoteBoardSession() {
+		return errBrowserKeptClosed
+	}
 	err := open(ctx, target)
 	if err != nil && strings.Contains(target, architectureHandoffFragment) {
 		return errors.New("the browser could not open the hosted architecture review")

@@ -421,3 +421,18 @@ func TestStrongFixtureRejectsWeakBuilder(t *testing.T) {
 		t.Fatalf("weak builder = %q, %v", id, err)
 	}
 }
+
+func TestNamedReviewerCanUseWeakAvailableModel(t *testing.T) {
+	ctx, _, s := manualOrderRuntime(t)
+	s.WorkerModels = func(context.Context, string) (providers.Catalog, error) {
+		return providers.Catalog{Models: []providers.Model{{ID: "gpt-5-mini"}}}, nil
+	}
+	ctx = WithManualReviewProvider(context.WithValue(ctx, requestedReviewKey{}, true), "worker")
+	id, err := s.catalogRoleModel(ctx, marshal.DefaultSettings(), "primary reviewer", "worker", "", "", nil)
+	if err != nil || id != "gpt-5-mini" || !strings.Contains(RoleModelWarning("reviewer", "worker", id), "mini tier") {
+		t.Fatalf("%q %v", id, err)
+	}
+	if _, err := s.catalogRoleModel(ctx, marshal.DefaultSettings(), "primary reviewer", "worker", "", "", []string{}); err == nil {
+		t.Fatal("unavailable model admitted")
+	}
+}

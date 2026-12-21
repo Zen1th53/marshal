@@ -433,8 +433,8 @@ overrides Marshal passes to panes.
 Choose **Restart control centre** to stop the current work and start the
 control centre with the requested directories. Only your choice triggers
 this restart. Saved account preferences still apply when their launch override
-is unset. If the Web Board disconnects, `marshal board` opens a fresh
-link in your browser. Choose **Keep current homes** to leave the control centre running
+is unset. If the Web Board disconnects, `marshal board` prints a fresh
+private link to open in your browser. Choose **Keep current homes** to leave the control centre running
 with its current directories. Both Board headers name the homes it keeps
 using. Opening the project again with the active homes withdraws any
 pending restart choice.

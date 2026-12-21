@@ -6,6 +6,9 @@ func TestConditionalCheckReceipt(t *testing.T) {
 	c := Check{Command: "python3 -m unittest", Criteria: []string{"browser works"}}
 	task := Task{Checks: []Check{c}}
 	for output, want := range map[string]string{
+		"[no tests to run]":                     "not run",
+		"# tests 0":                             "not run",
+		"Skipped: 0":                            "verified",
 		"Skipping browser tests: not installed": "not run",
 		"0 tests skipped":                       "verified",
 		"# skipped 1":                           "not run",
@@ -48,5 +51,14 @@ func TestSkippedCheckDoesNotHoldBackTheMerge(t *testing.T) {
 	}
 	if line := task.CheckMergeRefusedLine(); line != "" {
 		t.Fatalf("a skipped check refused the merge: %q", line)
+	}
+}
+
+func TestSkippedExitRetainsAcceptance(t *testing.T) {
+	c := Check{Command: "test", Criteria: []string{"works"}}
+	task := Task{Criteria: c.Criteria, Checks: []Check{c}}
+	h := HandIn{CheckResults: []CheckResult{{Command: c.Command, Criteria: c.Criteria, Passed: true}}, RuntimeObserved: []CommandRecord{{Command: c.Command, Output: "1 passed, 1 skipped"}}}
+	if met, _, _ := CriteriaMet(task, h); met != 1 || CriterionEvidence(task, h, "works").Status != "not run" {
+		t.Fatal("acceptance and evidence must remain independent")
 	}
 }

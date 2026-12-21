@@ -152,7 +152,13 @@ func (t Task) resultCheckStatus() (state, reason string) {
 // "your check passed", "check failed: <first line>" or "check not run:
 // <reason>"; "" while the task has no hand-in.
 func (t Task) CheckLine() string {
-	state, reason := t.CheckStatus()
+	return checkLine(t.CheckStatus())
+}
+
+// ResultCheckLine also describes a retained result after a review return.
+func (t Task) ResultCheckLine() string { return checkLine(t.resultCheckStatus()) }
+
+func checkLine(state, reason string) string {
 	switch state {
 	case OwnerCheckPassed:
 		return "your check passed"
@@ -184,8 +190,8 @@ func (t Task) OwnerCheckedMergeEligible() bool {
 	}
 	switch t.State {
 	case HandedIn, Accepted, Returned, Reassigned, Escalated:
-		status, _ := t.resultCheckStatus()
-		return status == OwnerCheckPassed && (t.BuildFailure == "" || t.BuildFailureCommit != t.ResultCommit)
+		status, reason := t.resultCheckStatus()
+		return (status == OwnerCheckPassed || status == OwnerCheckNotRun && reason == CheckSkippedReason) && (t.BuildFailure == "" || t.BuildFailureCommit != t.ResultCommit)
 	default:
 		return false
 	}
@@ -225,6 +231,8 @@ func (t Task) CheckNotRunAction() string {
 		retry = ""
 	}
 	switch {
+	case reason == CheckSkippedReason:
+		return "run the skipped tests to confirm the result"
 	case reason == "no check set":
 		return "set a check" + edit
 	case reason == "checks skipped (--skip-tests)":

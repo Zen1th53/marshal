@@ -391,12 +391,12 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		for _, t := range run.Tasks {
 			if t.PlanTaskID == turn.task {
 				if v.manualMerges[t.PlanTaskID].Attempt != 0 {
-					turn.checkLine = "your check passed"
+					turn.checkLine = t.ResultCheckLine()
 					break
 				}
 				turn.broken, turn.buildNote = t.DoesNotCompile(), t.BuildNoteLine()
 				if turn.broken == "" {
-					turn.checkFailed = firstSet(t.CheckFailedLine(), t.CheckNotRunLine())
+					turn.checkFailed = manualCheckAdvice(t)
 					if turn.checkFailed == "" {
 						turn.checkLine = t.CheckLine()
 					}
@@ -745,7 +745,13 @@ func manualTaskWaitReason(in flowIn, t boardmodel.TaskRow, deps []string, state 
 		return nil
 	}
 	if option := in.v.manualMerges[t.ID]; option.Attempt != 0 {
-		turn := manualTurn{task: t.ID, step: "merge", mergeWarning: option.Warning, checkLine: "your check passed"}
+		turn := manualTurn{task: t.ID, step: "merge", mergeWarning: option.Warning}
+		for _, rt := range in.run.Tasks {
+			if rt.PlanTaskID == t.ID {
+				turn.checkLine = rt.ResultCheckLine()
+				break
+			}
+		}
 		return &vm.Waiting{Code: vm.WaitOwner, Label: turn.waiting(), Source: "run", Inspect: "/marshal merge " + t.ID}
 	}
 	if t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted {
@@ -753,13 +759,10 @@ func manualTaskWaitReason(in flowIn, t boardmodel.TaskRow, deps []string, state 
 			if rt.PlanTaskID == t.ID && rt.DoesNotCompile() != "" {
 				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.DoesNotCompile() + ": " + marshal.DoesNotCompileAction(t.ID), Source: "run"}
 			}
-			if rt.PlanTaskID == t.ID && rt.CheckNotRunLine() != "" {
-				// A check that cannot run is refused at merge: not "merge it".
-				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.CheckNotRunLine(), Source: "run"}
-			}
-			if rt.PlanTaskID == t.ID && rt.CheckFailedLine() != "" {
-				// A failed check is never offered for merge.
-				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.CheckFailedLine(), Source: "run"}
+			if rt.PlanTaskID == t.ID {
+				if advice := manualCheckAdvice(rt); advice != "" {
+					return &vm.Waiting{Code: vm.WaitOwner, Label: advice, Source: "run"}
+				}
 			}
 		}
 	}
@@ -905,6 +908,15 @@ func brokenAsk(line string) string {
 	return line + " · your call: send it back or drop it"
 }
 
+// Keep the existing setup advice for a missing check. A successful
+// command that reported skipped tests still offers its normal action.
+func manualCheckAdvice(t marshal.Task) string {
+	if state, reason := t.CheckStatus(); state == marshal.OwnerCheckNotRun && reason != marshal.CheckSkippedReason {
+		return t.CheckNotRunLine()
+	}
+	return firstSet(t.CheckFailedLine(), t.CheckMergeRefusedLine())
+}
+
 // manualInboxAsks lists the hand-ins that need the owner to act.
 func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 	var asks []string
@@ -913,10 +925,10 @@ func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 			asks = append(asks, turn.ask())
 		}
 		for _, task := range run.Tasks {
-			if task.CheckNotRunLine() != "" {
+			if manualCheckAdvice(task) != "" {
 				continue // listed below with the other checks that are not offered for merge
 			}
-			if task.PlanTaskID == turn.task || task.DoesNotCompile() != "" || task.CheckFailedLine() != "" {
+			if task.PlanTaskID == turn.task || task.DoesNotCompile() != "" {
 				continue
 			}
 			if task.State == marshal.Accepted || (marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) {
@@ -935,7 +947,7 @@ func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 		if turn != nil && turn.task == task.PlanTaskID && turn.checkFailed != "" {
 			continue // the turn's own ask already says it
 		}
-		asks = append(asks, firstSet(task.CheckFailedLine(), task.CheckNotRunLine()))
+		asks = append(asks, manualCheckAdvice(task))
 	}
 	return asks
 }
@@ -947,7 +959,7 @@ func manualCheckFailedTasks(run marshal.Run) []marshal.Task {
 	}
 	var out []marshal.Task
 	for _, t := range run.Tasks {
-		if t.DoesNotCompile() == "" && (t.CheckFailedLine() != "" || t.CheckNotRunLine() != "") {
+		if t.DoesNotCompile() == "" && manualCheckAdvice(t) != "" {
 			out = append(out, t)
 		}
 	}

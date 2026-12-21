@@ -686,3 +686,34 @@ func TestManualCheckAfterDroppingTheLastTaskSaysNothingWasDelivered(t *testing.T
 		}
 	}
 }
+
+func TestSavedReviewRequiresNamedProvider(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, s, o := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, s, o.RunID, "build", o.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Snapshot(ctx, o.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := run.Tasks[0]
+	b := OwnerSequenceTask{PlanID: run.PlanID, PlanVersion: run.PlanVersion, Digest: TaskCommandDigest(task), Attempt: 1, Commit: task.ResultCommit, Reviewer: "codex"}
+	if _, err = r.Store().SetMarshalReview(ctx, o.RunID, o.TaskID, 1, marshal.Review{Reviewer: "marshal:claude", Verdict: marshal.VerdictAccept}); err != nil {
+		t.Fatal(err)
+	}
+	if line, ok, err := r.OwnerSequenceReview(ctx, o.RunID, o.TaskID, b); err != nil || ok || line != "" {
+		t.Fatal(line, ok, err)
+	}
+	reviewCtx := WithManualReviewProvider(WithOwnerSequenceTask(WithMarshalChatOrder(ctx), b), "codex")
+	if _, err := manualStageAt(t, reviewCtx, r, s, o.RunID, "review", o.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if line, ok, err := r.OwnerSequenceReview(ctx, o.RunID, o.TaskID, b); err != nil || !ok || !strings.Contains(line, "Reviewing with Codex as you asked") {
+		t.Fatal(line, ok, err)
+	}
+	run, err = s.Snapshot(ctx, o.RunID)
+	if err != nil || !b.Matches(run, run.Tasks[0], "merge") {
+		t.Fatal("fresh verdict did not authorize the bound merge", err)
+	}
+}

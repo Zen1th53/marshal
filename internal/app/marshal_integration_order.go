@@ -153,6 +153,7 @@ func (s *MarshalService) returnUnmergeable(ctx context.Context, runID string, ru
 	// The refusal on its own, apart from any reasons of the review the
 	// task passed before: the owner's merge reply quotes only this.
 	data["merge_refused"] = reason
+	data["result_commit"] = run.Tasks[i].ResultCommit
 	_, err = s.finishMarshalReturn(ctx, runID, run, rev, i, review, data)
 	return err
 }
@@ -554,7 +555,11 @@ func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, 
 			})
 		}
 		// The check runs in its own detached checkout of the candidate.
-		if record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout); record.ExitCode != 0 {
+		record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout)
+		if record.CheckSkipped() {
+			in.CheckSkipped = true
+		}
+		if record.ExitCode != 0 {
 			if ctx.Err() != nil {
 				// The owner stopped the merge (or its time ran out): not a failed check.
 				return "", ctx.Err()

@@ -171,7 +171,7 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 			sure, err := w.copyBoardLink(link)
 			note := "Clipboard: link copied."
 			if err != nil {
-				note = "Clipboard: unavailable. Try /marshal web copy again."
+				note = "Clipboard unavailable. Select the link above."
 				w.recordBoardCommandFailure(note)
 			} else if !sure {
 				note = "Clipboard: link sent to the terminal. Check that it pastes."
