@@ -7655,6 +7655,26 @@
       "bytes": 401
     },
     {
+      "path": "internal/chattransport/acp/client.go",
+      "sha256": "236611075929c60afab6e614553d1091c03721e076256b7a33ba53fae2771ecb",
+      "bytes": 8029
+    },
+    {
+      "path": "internal/chattransport/acp/client_test.go",
+      "sha256": "59bc7df53c7e26242f615e767a50b9ff1cba8d4776df8499db0ac4ba3a3e1923",
+      "bytes": 3455
+    },
+    {
+      "path": "internal/chattransport/acp/session.go",
+      "sha256": "e84e1231fb6ba218bd93b3116744842ee0332b9f088114b6d3afe0f46e7efffd",
+      "bytes": 28889
+    },
+    {
+      "path": "internal/chattransport/acp/session_test.go",
+      "sha256": "225bf07ca2ebeb011435dace8c379292366c6b260b7c53ce76410aae92177578",
+      "bytes": 33208
+    },
+    {
       "path": "internal/chattransport/claude.go",
       "sha256": "ba1509784a405d6df4d04b107f2ab2a653e19f32a6f64e5721bf3b16c53afc2b",
       "bytes": 14548
