@@ -53,6 +53,19 @@ const (
 	// Article XXIV — secrets and hidden reasoning never become canonical.
 	InvSecretsNotCanonical InvariantID = "CI-020-SECRETS-NOT-CANONICAL"
 	InvNoSelfAcceptance    InvariantID = "CI-021-NO-SELF-ACCEPTANCE"
+	// Article I — checks, grants and limits are weakened by the owner alone,
+	// never by an automatic decision.
+	InvNoAutomaticWeakening InvariantID = "CI-022-NO-AUTOMATIC-WEAKENING"
+	// Article II — an explicit choice by the owner stands. Marshal may warn
+	// about it, but no recommendation or default replaces it.
+	InvOwnerChoiceWins InvariantID = "CI-023-OWNER-CHOICE-WINS"
+	// Article XV — spending past a plan limit, or switching accounts to get
+	// around one, needs the owner's own confirmation.
+	InvNoAutomaticOverspend InvariantID = "CI-024-NO-AUTOMATIC-OVERSPEND"
+	// Article XV — deleting or sending data needs the owner's own
+	// confirmation. Installing and sudo are left to the owner entirely:
+	// Marshal shows the command and never runs it, confirmed or not.
+	InvOwnerConfirmsOutsideEffects InvariantID = "CI-025-OWNER-CONFIRMS-OUTSIDE-EFFECTS"
 )
 
 // Severity determines how a violated invariant is handled. It is not advisory:
@@ -340,6 +353,26 @@ func builtinInvariants() []Invariant {
 			ID: InvSecretsNotCanonical, Article: "XXIV", Severity: SeverityHard,
 			Reason:      ReasonSecretExposure,
 			Explanation: "Credentials and hidden model reasoning are never stored as project knowledge.",
+		},
+		{
+			ID: InvNoAutomaticWeakening, Article: "I", Severity: SeverityHard,
+			Reason:      ReasonAuthorityPrecedenceViolated,
+			Explanation: "A check or safety limit cannot be weakened automatically. Only the owner can do that.",
+		},
+		{
+			ID: InvOwnerChoiceWins, Article: "II", Severity: SeverityHard,
+			Reason:      ReasonAuthorityPrecedenceViolated,
+			Explanation: "The owner chose this explicitly, so an automatic choice cannot replace it.",
+		},
+		{
+			ID: InvNoAutomaticOverspend, Article: "XV", Severity: SeverityApproval,
+			Reason:      ReasonApprovalRequired,
+			Explanation: "Going past a plan limit or switching accounts needs the owner's confirmation.",
+		},
+		{
+			ID: InvOwnerConfirmsOutsideEffects, Article: "XV", Severity: SeverityApproval,
+			Reason:      ReasonApprovalRequired,
+			Explanation: "Deleting or sending data needs the owner's confirmation. Installing programs and using sudo are left to the owner.",
 		},
 	}
 }
