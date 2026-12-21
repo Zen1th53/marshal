@@ -152,7 +152,7 @@ func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (co
 // command was not found did not run; the rest that exit non-zero failed.
 func classifyCheck(record marshal.CommandRecord, limit time.Duration) (string, string) {
 	if record.CheckSkipped() {
-		return marshal.OwnerCheckNotRun, "conditional check skipped or execution unconfirmed"
+		return marshal.OwnerCheckNotRun, marshal.CheckSkippedReason
 	}
 	if record.ExitCode == 0 {
 		return marshal.OwnerCheckPassed, ""

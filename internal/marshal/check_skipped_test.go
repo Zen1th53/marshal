@@ -37,3 +37,16 @@ func TestSilentConditionalCheck(t *testing.T) {
 		t.Fatal("browser runner reported execution")
 	}
 }
+
+// A check that exited 0 but skipped its tests reads "not run" and still
+// leaves the merge to the owner: it is not a merge refusal.
+func TestSkippedCheckDoesNotHoldBackTheMerge(t *testing.T) {
+	task := Task{PlanTaskID: "order-1", State: HandedIn, ResultCommit: "c1", Checks: []Check{{Command: "python3 -m unittest"}},
+		OwnerCheckCommand: "python3 -m unittest", OwnerCheckCommit: "c1", OwnerCheckState: OwnerCheckNotRun, OwnerCheckLine: CheckSkippedReason}
+	if state, _ := task.CheckStatus(); state != OwnerCheckNotRun {
+		t.Fatalf("state = %q", state)
+	}
+	if line := task.CheckMergeRefusedLine(); line != "" {
+		t.Fatalf("a skipped check refused the merge: %q", line)
+	}
+}

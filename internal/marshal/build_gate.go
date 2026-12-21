@@ -263,7 +263,9 @@ func (t Task) CheckMergeRefusedLine() string {
 		return ""
 	}
 	switch _, reason := t.CheckStatus(); reason {
-	case "no check set", "checks skipped (--skip-tests)", "no result recorded", "it did not run on this result":
+	case "no check set", "checks skipped (--skip-tests)", "no result recorded", "it did not run on this result", CheckSkippedReason:
+		// A check that ran and reported skipped tests exited 0: the
+		// receipt says "not run", and the merge stays the owner's call.
 		return ""
 	}
 	return t.CheckNotRunLine()

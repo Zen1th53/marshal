@@ -14,6 +14,11 @@ var skippedTest = regexp.MustCompile(`(?im)` +
 	`\b(?:test|checks?|browser|playwright|selenium)\s+(?:(?:was|were)\s+)?(?:skipped|not run|did not run)\b|` +
 	`\bran 0 tests?\b|\bno tests (?:ran|found|collected)\b|#\s+skip\b`)
 
+// CheckSkippedReason is the not-run reason of a check that exited 0 but
+// reported skipped or absent tests. It informs the receipt; it never holds
+// back a merge (CheckMergeRefusedLine).
+const CheckSkippedReason = "conditional check skipped or execution unconfirmed"
+
 // CheckSkipped reports when a zero exit cannot confirm execution.
 func (r CommandRecord) CheckSkipped() bool {
 	if r.ExitCode != 0 {
