@@ -73,11 +73,12 @@ func ProjectFirstUse(limits []ProviderLimits, setup PlatformSetup) FirstUse {
 			continue
 		}
 		row := EngineReadiness{Provider: l.Provider, State: EngineUnknown}
-		if !l.Stale && l.Err == "" {
-			switch l.State {
-			case LimitUsable:
+		// Stale describes the cached quota, not the installation probe.
+		if l.Err == "" {
+			switch {
+			case l.State == LimitUsable && !l.Stale:
 				row.State = EngineReady
-			case LimitNotInstalled:
+			case l.State == LimitNotInstalled:
 				row.State = EngineMissing
 			}
 		}

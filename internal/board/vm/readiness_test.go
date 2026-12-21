@@ -64,7 +64,7 @@ func TestFirstUseUnknown(t *testing.T) {
 		{{Provider: "codex", Dispatch: true}},
 		{{Provider: "codex", Dispatch: true, State: "private diagnostic"}},
 		{{Provider: "codex", Dispatch: true, State: LimitOut}},
-		{{Provider: "codex", Dispatch: true, State: LimitNotInstalled, Stale: true}},
+		{{Provider: "codex", Dispatch: true, State: LimitUsable, Stale: true}},
 		{{Provider: "codex", Dispatch: true, State: LimitNotInstalled, Err: "private diagnostic"}},
 		{missing, {Provider: "codex", Dispatch: true, State: LimitUsable}},
 	} {
@@ -107,5 +107,26 @@ func TestFirstUseWorkerLabel(t *testing.T) {
 	}
 	if (EngineReadiness{Provider: "codex"}).Label() != "Codex" || (EngineReadiness{Provider: "unknown"}).Label() != "" {
 		t.Fatal("unexpected label")
+	}
+}
+
+func TestFirstUseMissingWithStaleQuota(t *testing.T) {
+	rows := []ProviderLimits{{Provider: "codex", Dispatch: true, State: LimitNotInstalled, Stale: true}}
+	setup := setupFixture{"codex", provider.Must("codex").InstallHint, true}
+	want := FirstUse{Engines: []EngineReadiness{{"codex", EngineMissing}}}
+	for _, source := range []PlatformSetup{nil, setupFixture{"codex", setup.command, false}} {
+		if got := ProjectFirstUse(rows, source); !reflect.DeepEqual(got, want) {
+			t.Fatalf("unverified guidance: %+v", got)
+		}
+	}
+	want.Guidance = &SetupGuidance{"codex", "codex was not found on PATH.", setup.command}
+	if got := ProjectFirstUse(rows, setup); !reflect.DeepEqual(got, want) {
+		t.Fatalf("verified guidance: %+v", got)
+	}
+	rows[0].Stale = false
+	rows[0].State = LimitUsable
+	want = FirstUse{Engines: []EngineReadiness{{"codex", EngineReady}}}
+	if got := ProjectFirstUse(rows, setup); !reflect.DeepEqual(got, want) {
+		t.Fatalf("recheck: %+v", got)
 	}
 }
