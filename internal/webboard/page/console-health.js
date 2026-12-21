@@ -67,24 +67,39 @@ function reading(row, quota, now) {
   };
 }
 
-function meter(item) {
-  const { name, left, stale } = item;
-  const spent = left === 0 && !stale;
-  const box = node("div", spent || stale ? "ch-reading ch-warning" : "ch-reading");
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+function meter(group) {
+  const box = node("div", "ch-reading");
   const line = node("div", "ch-row");
-  line.append(node("span", "", name));
-  if (left !== null && !stale) {
-    const track = svg("svg", { viewBox: "0 0 100 6", preserveAspectRatio: "none", "aria-hidden": true });
-    track.append(svg("rect", { width: left, height: 6 }));
-    line.append(track);
-  }
-  const value = left === null ? "unknown" : left > 0 && left < 0.05 ? "<0.1% left" :
-    Number(left.toFixed(1)) + "% left";
-  line.append(node("b", "", join(stale && "Stale", value)));
-  box.append(line);
-  if (spent) box.append(node("strong", "", name + " out of limit"));
-  box.append(node("p", "", item.reset), node("p", "", item.source));
-  return box;
+  const reset = node("p");
+  const source = node("p");
+  group.append(box);
+  let previous;
+  return item => {
+    // A countdown can cross a minute independently of every other window.
+    setText(reset, item.reset);
+    setText(source, item.source);
+    const { name, left, stale } = item;
+    if (previous && previous.name === name && previous.left === left && previous.stale === stale) return;
+    previous = item;
+    const spent = left === 0 && !stale;
+    box.className = spent || stale ? "ch-reading ch-warning" : "ch-reading";
+    line.replaceChildren(node("span", "", name));
+    if (left !== null && !stale) {
+      const track = svg("svg", { viewBox: "0 0 100 6", preserveAspectRatio: "none", "aria-hidden": true });
+      track.append(svg("rect", { width: left, height: 6 }));
+      line.append(track);
+    }
+    const value = left === null ? "unknown" : left > 0 && left < 0.05 ? "<0.1% left" :
+      Number(left.toFixed(1)) + "% left";
+    line.append(node("b", "", join(stale && "Stale", value)));
+    box.replaceChildren(line);
+    if (spent) box.append(node("strong", "", name + " out of limit"));
+    box.append(reset, source);
+  };
 }
 
 function account(quota, index, now) {
@@ -165,6 +180,8 @@ const teamLabels = new Map([
 function providerCard(provider, previewTeam) {
   const el = node("section", "ch-card");
   el.setAttribute("aria-label", label(provider) || "Provider");
+  const title = node("h2", "", label(provider) || "Provider");
+  const badge = node("span", "", "in use");
   const body = node("div");
   const details = node("details");
   const facts = node("div");
@@ -172,30 +189,44 @@ function providerCard(provider, previewTeam) {
   summary.setAttribute("aria-label", "Verification " + label(provider));
   details.append(summary, facts);
   const actions = node("div", "ch-actions");
-  el.append(body, details, actions);
+  el.append(title, body, node("p", "ch-week", "Last 7 days · history unknown"), details, actions);
   const controls = new Map();
-  let previous;
+  let active = false;
+  let groups;
   function update(frame, now) {
     const data = providerData(frame, provider, now);
-    const signature = JSON.stringify(data);
-    if (previous !== signature) {
-      previous = signature;
-      const title = node("h2", "", label(provider) || "Provider");
-      el.className = "ch-card" + (data.active ? " ch-active" : "");
-      if (data.active) title.append(node("span", "", "in use"));
-      body.replaceChildren(title);
-      if (!data.accounts.length) body.append(node("p", "", "Limits unknown"));
-      for (const a of data.accounts) {
-        const group = node("div", "ch-account");
-        group.append(node("p", "", a.heading));
-        if (a.note) group.append(node("p", "", a.note));
-        if (!a.rows.length) group.append(node("p", "", "Limits unknown"));
-        for (const row of a.rows) group.append(meter(row));
-        body.append(group);
-      }
-      body.append(node("p", "ch-week", "Last 7 days · history unknown"));
-      facts.replaceChildren(...data.facts.map(text => node("p", "", text)));
+    if (active !== !!data.active) {
+      active = !!data.active;
+      el.className = "ch-card" + (active ? " ch-active" : "");
+      if (active) title.append(badge);
+      else badge.remove();
     }
+    // Only a change in account or window count needs a new layout.
+    if (!groups || groups.length !== data.accounts.length ||
+        groups.some((g, i) => g.meters.length !== data.accounts[i].rows.length)) {
+      body.replaceChildren();
+      if (!data.accounts.length) body.append(node("p", "", "Limits unknown"));
+      groups = data.accounts.map(a => {
+        const group = node("div", "ch-account");
+        const heading = node("p");
+        const note = node("p");
+        group.append(heading, note);
+        if (!a.rows.length) group.append(node("p", "", "Limits unknown"));
+        body.append(group);
+        return { heading, note, meters: a.rows.map(() => meter(group)) };
+      });
+    }
+    data.accounts.forEach((a, i) => {
+      const group = groups[i];
+      setText(group.heading, a.heading);
+      setText(group.note, a.note || "");
+      if (group.note.hidden !== !a.note) group.note.hidden = !a.note;
+      a.rows.forEach((row, j) => group.meters[j](row));
+    });
+    data.facts.forEach((text, i) => {
+      if (facts.children[i]) setText(facts.children[i], text);
+      else facts.append(node("p", "", text));
+    });
     if (!previewTeam) return;
     const caps = frame.settingsActions?.capabilities || [];
     for (const [op, text] of teamLabels) {
