@@ -15650,6 +15650,26 @@
       "bytes": 12451
     },
     {
+      "path": "internal/tui/board/console/status.go",
+      "sha256": "ec265f423766f7cabb65d98b9f4b0b810efda540588dc8e71ff1c5a59ddd6951",
+      "bytes": 5858
+    },
+    {
+      "path": "internal/tui/board/console/status_panel.go",
+      "sha256": "915aa6bc341f7131b9c9fdd103436d3525b8bb1acf74447ef0cd879f11ceae11",
+      "bytes": 4198
+    },
+    {
+      "path": "internal/tui/board/console/status_render.go",
+      "sha256": "656f84ebfb3e21bd338a1279a8f87edaa88167089dd77470970b944c4ad2b9a2",
+      "bytes": 5085
+    },
+    {
+      "path": "internal/tui/board/console/status_test.go",
+      "sha256": "01e7f0e7367ea23bd08c0bd2ef587611fa86c2fba2b5fefb8cc2582cdfc12de5",
+      "bytes": 19747
+    },
+    {
       "path": "internal/tui/board/layout/layout.go",
       "sha256": "139abe4c2ccc461c4ad71b21d9b78842f4a13eda8d910bf12de2d1bf70e33014",
       "bytes": 6343
@@ -19733,6 +19753,36 @@
       "path": "internal/tui/testdata/board/arch-split-80x25.golden",
       "sha256": "b1b75b6e84ca8353dca8d58e53afd935a20efe493ea35a0204e90ce5cb43ad70",
       "bytes": 2324
+    },
+    {
+      "path": "internal/tui/testdata/board/console/editor-dark-48x30.golden",
+      "sha256": "518a8fb0755d85f7a6768a0d0e01bd811ca3630db8981c6f935002c29a102442",
+      "bytes": 1122
+    },
+    {
+      "path": "internal/tui/testdata/board/console/editor-dark-80x24.golden",
+      "sha256": "ac29e3c786931e69e2b39b179ca89d2cd01aafefac0a93b4a98fe07757aebf2c",
+      "bytes": 1474
+    },
+    {
+      "path": "internal/tui/testdata/board/console/editor-light-120x40.golden",
+      "sha256": "74f26c420700bb18eac9823c585b483967a77bf95c49a1e36cd0b5739dc13e65",
+      "bytes": 701
+    },
+    {
+      "path": "internal/tui/testdata/board/console/statusline-dark-48x30.golden",
+      "sha256": "02ec34670b1c85e77c0ceab26b63f00c158ae8b1e99978166a02739bada5a11f",
+      "bytes": 46
+    },
+    {
+      "path": "internal/tui/testdata/board/console/statusline-dark-80x24.golden",
+      "sha256": "c25352237c60f0081b0ba5bed48090462c8f278c6a9a7b612e1c0339492ae73b",
+      "bytes": 100
+    },
+    {
+      "path": "internal/tui/testdata/board/console/statusline-light-120x40.golden",
+      "sha256": "40ff6130bc4326c4cec68aa4c02ed396dbda425474cf8cfb80b4109d836a3a5f",
+      "bytes": 142
     },
     {
       "path": "internal/tui/testdata/board/demo-chips-home-200x60.golden",
