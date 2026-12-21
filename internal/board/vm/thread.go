@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -217,6 +218,88 @@ var threadPartialCredential = regexp.MustCompile(`(?i)(?:\b[a-z][a-z0-9+.-]*://[
 var threadAuthorization = regexp.MustCompile(`(?i)\bauthorization\s*:\s*(?:basic|bearer)\s+[^\s,;]+`)
 var threadQuotedSecret = regexp.MustCompile(`(?is)\b(?:[a-z0-9]+[_-])*(?:secret|(?:access|refresh|auth)?token|(?:api|private)?key|credentials?|passwd|password|authorization|auth|clientsecret)(?:[_-][a-z0-9]+)*["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)`)
 
+// Cookie and Set-Cookie values are session credentials from the first
+// character; the shared detector waits for eight.
+var threadCookie = regexp.MustCompile(`(?i)\b(?:set-)?cookie\s*:\s*[^\s][^\r\n]*`)
+
+// An unfinished snapshot can end inside a token whose shared detector needs
+// more characters than have arrived. Withhold the snapshot until the
+// detector can decide. Patterns that allow a hyphen are unbounded: the shared
+// detectors end in a word boundary, which a trailing hyphen does not give.
+// AWS prefixes and JWT headers are case-sensitive so
+// that a word such as "Asia" at the end of interrupted prose stays visible.
+var threadPartialToken = regexp.MustCompile(`(?:(?i:\b(?:gh[pousr]|github_pat)_[0-9a-z_]{0,15}|\bsk-(?:proj-|ant-)?[0-9a-z_-]*|\bxox[baprs]-[0-9a-z-]*|\bya29\.[0-9a-z_-]*|\bbearer\s+[0-9a-z_.=-]{0,9})|\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{0,14}|\beyJ[0-9A-Za-z_-]*(?:\.[0-9A-Za-z_-]*){0,2})$`)
+
+func threadUnfinishedSecret(s string) bool {
+	if threadPartialToken.MatchString(s) {
+		return true
+	}
+	// A private key block without a complete END line may still be arriving,
+	// and the shared detector leaves a short last body line visible.
+	begin := strings.LastIndex(strings.ToLower(s), "-----begin")
+	return begin >= 0 && !threadBlockEnd.MatchString(s[begin:])
+}
+
+var threadBlockEnd = regexp.MustCompile(`(?i)-----END[ A-Z0-9_-]*-----`)
+
+// Excerpts of both private protocols, the Manual one included, compared with
+// whitespace collapsed so a re-wrapped or indented echo is still recognized.
+// HideMarshalProtocol only knows the Marshal protocol's long lines.
+var threadProtocolLines = func() []string {
+	var lines []string
+	for _, load := range []func() (string, error){constitution.MarshalProtocol, constitution.ManualPlanningProtocol} {
+		text, err := load()
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(text, "\n") {
+			if line = threadSpaces(line); len(line) >= threadProtocolLine {
+				lines = append(lines, line)
+			}
+		}
+	}
+	return lines
+}()
+
+const (
+	threadProtocolLine   = 40
+	threadProtocolPrefix = 32
+)
+
+func threadSpaces(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// threadProtocolExcerpt reports a whole protocol line anywhere in s. An
+// unfinished snapshot is also withheld while its tail is the start of one.
+func threadProtocolExcerpt(s string, partial bool) bool {
+	flat := threadSpaces(s)
+	if partial && flat != "" && strings.TrimRightFunc(s, unicode.IsSpace) != s {
+		// The next word has not arrived; keep the separator for prefix matching.
+		flat += " "
+	}
+	for _, line := range threadProtocolLines {
+		if strings.Contains(flat, line) {
+			return true
+		}
+		if !partial {
+			continue
+		}
+		tail := flat[max(0, len(flat)-len(line)):]
+		for i := 0; ; {
+			j := strings.Index(tail[i:], line[:threadProtocolPrefix])
+			if j < 0 {
+				break
+			}
+			if strings.HasPrefix(line, tail[i+j:]) {
+				return true
+			}
+			i += j + 1
+		}
+	}
+	return false
+}
+
 func threadProse(s string, partial bool) string {
 	const prefix = "MARSHAL_PROPOSAL"
 	lines := strings.Split(s, "\n")
@@ -239,16 +322,19 @@ func (out *Thread) display(s string, proseState ThreadState) string {
 	}
 	clean := redaction.StripDiagnosticControls(s)
 	safe := clean
+	partial := proseState != "" && proseState != ThreadComplete
 	if proseState != "" {
-		safe = threadProse(safe, proseState != ThreadComplete)
+		safe = threadProse(safe, partial)
 	}
 	protocol := strings.LastIndex(safe, "MARSHAL P")
-	if threadPartialCredential.MatchString(safe) || (protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", safe[protocol:])) {
+	if threadPartialCredential.MatchString(safe) || (partial && threadUnfinishedSecret(safe)) ||
+		(protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", safe[protocol:])) || threadProtocolExcerpt(safe, partial) {
 		return redaction.Marker
 	}
 	safe = constitution.HideMarshalProtocol(safe)
 	safe = threadQuotedSecret.ReplaceAllString(safe, redaction.Marker)
 	safe = threadAuthorization.ReplaceAllString(safe, redaction.Marker)
+	safe = threadCookie.ReplaceAllString(safe, redaction.Marker)
 	safe = redaction.RedactContent(redaction.RedactAll(safe), nil)
 	// Controls still consume the original byte budget. Only use the original
 	// prefix when the entire normalized value passed the scrub unchanged.
@@ -277,7 +363,8 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		default:
 			return false
 		}
-		if !r.Turn.Owner || r.Turn.Text == "" || (t.State != "" && r.Turn.Text != t.Prompt) {
+		// Both transports refuse a blank prompt; the exact text stays for comparison.
+		if !r.Turn.Owner || strings.TrimSpace(r.Turn.Text) == "" || (t.State != "" && r.Turn.Text != t.Prompt) {
 			return false
 		}
 		if t.State == "" {

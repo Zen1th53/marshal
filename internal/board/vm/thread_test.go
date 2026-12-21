@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	ct "github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
@@ -312,6 +313,29 @@ func TestThreadExit(t *testing.T) {
 }
 
 func TestThreadOwnerIdentity(t *testing.T) {
+	for _, blank := range []string{" ", "\t\n", "\u00a0"} {
+		first := ownerRecord(1, "a", ThreadRunning)
+		first.Turn.Text = blank
+		if got := ProjectThread([]ThreadRecord{first}); !got.Resync || got.Available || len(got.Turns) != 0 {
+			t.Fatalf("blank owner prompt %q accepted", blank)
+		}
+		queued := ownerRecord(1, "a", ThreadQueued)
+		next := ownerRecord(2, "a", ThreadRunning)
+		next.Turn.Text = blank
+		if got := ProjectThread([]ThreadRecord{queued, next}); !got.Resync || got.Turns[0].State != ThreadUnavailable {
+			t.Fatalf("blank owner transition %q accepted", blank)
+		}
+	}
+	padded := ownerRecord(1, "a", ThreadQueued)
+	padded.Turn.Text = " Hello\n"
+	running := ownerRecord(2, "a", ThreadRunning)
+	running.Turn.Text = padded.Turn.Text
+	if got := ProjectThread([]ThreadRecord{padded, running}); got.Resync || got.Turns[0].State != ThreadRunning || got.Turns[0].Prompt != padded.Turn.Text {
+		t.Fatal("exact padded prompt not kept")
+	}
+	if got := ProjectThread([]ThreadRecord{padded, ownerRecord(2, "a", ThreadRunning)}); !got.Resync {
+		t.Fatal("trimmed text matched the exact original")
+	}
 	start := ownerRecord(1, "a", ThreadQueued)
 	start.Turn.Text = strings.Repeat("x", threadBytes+1)
 	for _, state := range []ThreadState{ThreadRunning, ThreadInterrupted, ThreadRefused} {
@@ -463,5 +487,150 @@ func TestThreadProposal(t *testing.T) {
 		check(records, "before", ThreadStreaming)
 		check(append(records, ownerRecord(4, "a", ThreadInterrupted)), "before", ThreadInterrupted)
 		check(append(records, textRecord(4, ct.EventText, "first\n"+proposal+"\nlast")), "first\nlast", ThreadComplete)
+	}
+}
+
+// Synthetic credential shapes, assembled from pieces so that no complete
+// value appears in the source.
+func threadSynthetic(parts ...string) string { return strings.Join(parts, "") }
+
+func TestThreadPartialTokens(t *testing.T) {
+	unit := "Q7"
+	for _, tc := range []struct{ name, prefix, full string }{
+		{"github", "gh" + "p_", threadSynthetic("gh", "p_", strings.Repeat(unit, 10))},
+		{"github pat", "github" + "_pat_", threadSynthetic("github", "_pat_", strings.Repeat(unit, 10))},
+		{"openai", "sk" + "-", threadSynthetic("sk", "-", strings.Repeat(unit, 10))},
+		{"openai hyphen", "sk" + "-", threadSynthetic("sk", "-", strings.Repeat(unit, 7), "Q-", strings.Repeat(unit, 4))},
+		{"aws", "AK" + "IA", threadSynthetic("AK", "IA", strings.Repeat(unit, 8))},
+		{"slack", "xo" + "xb-", threadSynthetic("xo", "xb-", strings.Repeat(unit, 6))},
+		{"slack hyphen", "xo" + "xb-", threadSynthetic("xo", "xb-", strings.Repeat(unit, 4), "Q-", strings.Repeat(unit, 3))},
+		{"oauth hyphen", "ya" + "29.", threadSynthetic("ya", "29.", strings.Repeat(unit, 7), "Q-", strings.Repeat(unit, 4))},
+		{"oauth", "ya" + "29.", threadSynthetic("ya", "29.", strings.Repeat(unit, 10))},
+		{"jwt", "ey" + "J", threadSynthetic("ey", "J", strings.Repeat(unit, 5), ".", strings.Repeat(unit, 5), ".", strings.Repeat(unit, 5))},
+		{"bearer", "Bearer ", threadSynthetic("Bearer ", strings.Repeat(unit, 8))},
+		{"private key", "-----BEGIN PRIVATE" + " KEY-----\n", threadSynthetic("-----BEGIN PRIVATE", " KEY-----\n", strings.Repeat(unit, 32), "\n", unit, unit, "\n-----END PRIVATE", " KEY-----")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			leaked := func(data []byte) bool {
+				return bytes.Contains(data, []byte(tc.full[:len(tc.prefix)+1])) || bytes.Contains(data, []byte(unit))
+			}
+			for i := len(tc.prefix); i < len(tc.full); i++ {
+				left := "Use " + tc.full[:i]
+				start := ownerRecord(1, "a", ThreadRunning)
+				records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, left)}
+				check := func(rs []ThreadRecord, state ThreadState, gap bool) {
+					t.Helper()
+					got := ProjectThread(rs)
+					data, err := json.Marshal(got)
+					if err != nil || leaked(data) || got.Resync != gap || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || got.Turns[0].Blocks[0].State != state {
+						t.Fatalf("split %d: unsafe or missing snapshot %s", i, data)
+					}
+				}
+				check(records, ThreadStreaming, false)
+				check(append(records, eventRecord(3, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted, false)
+				check(append(records, ownerRecord(3, "a", ThreadInterrupted)), ThreadInterrupted, false)
+				check(append(records, textRecord(4, ct.EventTextDelta, tc.full[i:])), ThreadUnavailable, true)
+				check(append(records, textRecord(3, ct.EventTextDelta, tc.full[i:]), eventRecord(4, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted, false)
+				check(append(records, textRecord(3, ct.EventText, "Use "+tc.full)), ThreadComplete, false)
+			}
+			start := ownerRecord(1, "a", ThreadRunning)
+			start.Turn.Text = "Use " + tc.full
+			if data, _ := json.Marshal(ProjectThread([]ThreadRecord{start})); leaked(data) {
+				t.Fatal("complete prompt leaked")
+			}
+		})
+	}
+}
+
+func TestThreadCookies(t *testing.T) {
+	value := "z" + "q=1"
+	for _, full := range []string{"Cookie: " + value, "Set-Cookie: " + value + "; Path=/", "cookie:" + value, "SET-COOKIE:\t" + value} {
+		header := full[:strings.Index(full, value)]
+		start := ownerRecord(1, "a", ThreadRunning)
+		start.Turn.Text = full
+		check := func(rs []ThreadRecord, state ThreadState, gap bool) {
+			t.Helper()
+			got := ProjectThread(rs)
+			data, err := json.Marshal(got)
+			if err != nil || bytes.Contains(data, []byte(value[:2])) || got.Resync != gap || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || got.Turns[0].Blocks[0].State != state {
+				t.Fatalf("%q: cookie exposed %s", header, data)
+			}
+		}
+		check([]ThreadRecord{start, textRecord(2, ct.EventText, "Sent "+full)}, ThreadComplete, false)
+		for i := 1; i < len(full); i++ {
+			records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, full[:i]), textRecord(3, ct.EventTextDelta, full[i:])}
+			check(records, ThreadStreaming, false)
+			check(records[:2], ThreadStreaming, false)
+			check(append(records, eventRecord(4, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted, false)
+			check(append(records[:2:2], eventRecord(3, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted, false)
+			check(append(records[:2:2], textRecord(4, ct.EventTextDelta, full[i:])), ThreadUnavailable, true)
+		}
+	}
+}
+
+func TestThreadOrdinaryProse(t *testing.T) {
+	for _, text := range []string{"Travel to Asia", "Bake a cookie", "Read the cookie jar notes", "Store the key in a vault", "Use a skill"} {
+		start := ownerRecord(1, "a", ThreadRunning)
+		start.Turn.Text = text
+		for _, rs := range [][]ThreadRecord{
+			{start, textRecord(2, ct.EventTextDelta, text), eventRecord(3, ct.Event{Kind: ct.EventExit, TurnID: "a"})},
+			{start, textRecord(2, ct.EventText, text)},
+		} {
+			got := ProjectThread(rs)
+			if got.Resync || got.Turns[0].Prompt != text || got.Turns[0].Blocks[0].Text != text {
+				t.Fatalf("ordinary prose withheld: %+v", got)
+			}
+		}
+	}
+}
+
+func TestThreadManualProtocol(t *testing.T) {
+	protocol, err := constitution.ManualPlanningProtocol()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, line := range strings.Split(protocol, "\n") {
+		if line = strings.TrimSpace(line); len(line) >= threadProtocolLine && !strings.Contains(line, "MARSHAL PROTOCOL") {
+			lines = append(lines, line)
+		}
+	}
+	const first = "In Manual mode you work like a normal coding assistant"
+	if len(lines) < 5 || !strings.HasPrefix(lines[0], first) {
+		t.Fatalf("manual protocol excerpts: %q", lines)
+	}
+	for _, line := range lines {
+		words := strings.Fields(line)
+		wrapped := strings.Join(words[:len(words)/2], " ") + "\n  " + strings.Join(words[len(words)/2:], " ")
+		start := ownerRecord(1, "a", ThreadRunning)
+		check := func(rs []ThreadRecord, prompt bool) {
+			t.Helper()
+			got := ProjectThread(rs)
+			if got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 {
+				t.Fatalf("lost turn: %+v", got)
+			}
+			text := got.Turns[0].Blocks[0].Text
+			if prompt {
+				text = got.Turns[0].Prompt
+			}
+			if text != redaction.Marker {
+				t.Fatalf("manual protocol exposed: %q", text)
+			}
+		}
+		for _, echo := range []string{line, "Sure.\n" + line + "\nDone.", wrapped} {
+			check([]ThreadRecord{start, textRecord(2, ct.EventText, echo)}, false)
+			prompt := start
+			prompt.Turn.Text = echo
+			check([]ThreadRecord{prompt, textRecord(2, ct.EventText, "ok")}, true)
+		}
+		for _, k := range []int{threadProtocolPrefix, len(line) / 2, len(line) - 1} {
+			if k < threadProtocolPrefix {
+				continue
+			}
+			records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, "Note: "+line[:k])}
+			check(records, false)
+			check(append(records, ownerRecord(3, "a", ThreadInterrupted)), false)
+			check(append(records, textRecord(3, ct.EventTextDelta, line[k:])), false)
+		}
 	}
 }
