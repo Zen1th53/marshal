@@ -90,6 +90,22 @@ func statusText(s string) string {
 	}, strings.ToValidUTF8(s, "�")))
 }
 
+// displayedLimit returns the status-line limit text and remaining percentage
+// for the active window (weekly when reported, otherwise the 5-hour fallback).
+// Marshal uses -1 for unknown.
+func displayedLimit(m vm.Marshal) (string, int, bool) {
+	if m.Provider == "" || m.LimitsStale {
+		return "", -1, false
+	}
+	if m.WeeklyPct >= 0 && m.WeeklyPct <= 100 {
+		return fmt.Sprintf("wk %d%% left", m.WeeklyPct), m.WeeklyPct, true
+	}
+	if m.Limit5hPct >= 0 && m.Limit5hPct <= 100 {
+		return fmt.Sprintf("5h %d%% left", m.Limit5hPct), m.Limit5hPct, true
+	}
+	return "", -1, false
+}
+
 // values is shared by the editor previews and the fitted line.
 func (v StatusView) values(b vm.Board) map[string]string {
 	m, p, h := b.Marshal, b.Plan, b.System
@@ -108,18 +124,15 @@ func (v StatusView) values(b vm.Board) map[string]string {
 	}
 	if m.Provider != "" {
 		for _, l := range b.Limits {
-			if l.Provider == m.Provider && l.Dispatch && !l.Stale && l.Err == "" {
-				out["plan"] = statusText(l.Plan)
+			if l.Provider == m.Provider && l.Dispatch {
+				if !l.Stale && l.Err == "" && l.State != vm.LimitNotSignedIn && l.State != vm.LimitNotInstalled {
+					out["plan"] = statusText(l.Plan)
+				}
 				break
 			}
 		}
-		// Marshal reports remaining capacity and uses -1 for unknown.
-		if !m.LimitsStale {
-			if m.WeeklyPct >= 0 && m.WeeklyPct <= 100 {
-				out["limits"] = fmt.Sprintf("wk %d%% left", m.WeeklyPct)
-			} else if m.Limit5hPct >= 0 && m.Limit5hPct <= 100 {
-				out["limits"] = fmt.Sprintf("5h %d%% left", m.Limit5hPct)
-			}
+		if text, _, ok := displayedLimit(m); ok {
+			out["limits"] = text
 		}
 	}
 	if out["mode"] == "manual" && !b.LastRun && p.Total > 0 && p.Done >= 0 && p.Done <= p.Total {
@@ -135,10 +148,10 @@ func (v StatusView) values(b vm.Board) map[string]string {
 		bar := v.glyph("━", "-")
 		out["ctx"] = fmt.Sprintf("%s%d%%%s", strings.Repeat(bar, n), m.ContextPct, strings.Repeat(bar, 6-n))
 	}
-	if p.TokensKnown && p.Tokens >= 0 {
-		out["tokens"] = strconv.FormatInt(p.Tokens, 10)
-		if p.Tokens >= 1000 && p.Tokens%1000 == 0 {
-			out["tokens"] = fmt.Sprintf("%dK", p.Tokens/1000)
+	if m.ContextUsed > 0 {
+		out["tokens"] = strconv.Itoa(m.ContextUsed)
+		if m.ContextUsed >= 1000 && m.ContextUsed%1000 == 0 {
+			out["tokens"] = fmt.Sprintf("%dK", m.ContextUsed/1000)
 		}
 	}
 	// Use the host view's warm range. A guard without a reading is not

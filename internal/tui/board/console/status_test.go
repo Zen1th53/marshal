@@ -23,9 +23,9 @@ func statusFixture() (StatusView, vm.Board) {
 	b := vm.Board{
 		Screen:  vm.ScreenRunning,
 		Top:     vm.TopBar{WorkMode: "manual", Project: "src", Clock: time.Date(2026, 1, 1, 12, 45, 0, 0, time.UTC)},
-		Marshal: vm.Marshal{Provider: "codex", Model: "model", ContextPct: 34, ContextWindow: 10000, WeeklyPct: 51, Limit5hPct: -1},
+		Marshal: vm.Marshal{Provider: "codex", Model: "model", ContextPct: 34, ContextUsed: 68000, ContextWindow: 200000, WeeklyPct: 51, Limit5hPct: -1},
 		Plan:    vm.Plan{Done: 2, Total: 5, TokensKnown: true, Tokens: 12000},
-		Limits:  []vm.ProviderLimits{{Provider: "codex", Plan: "Team", Dispatch: true}},
+		Limits:  []vm.ProviderLimits{{Provider: "codex", State: vm.LimitUsable, Plan: "Team", Dispatch: true}},
 		System:  vm.System{CPUPct: 35, TempC: 48},
 	}
 	return v, b
@@ -196,8 +196,8 @@ func TestStatusAvailability(t *testing.T) {
 		t.Fatal(got)
 	}
 	b.Marshal.ContextWindow = 0
+	b.Marshal.ContextUsed = 0
 	b.Marshal.WeeklyPct = -1
-	b.Plan.TokensKnown = false
 	b.Limits[0].Dispatch = false
 	b.Top.WorkMode = "auto"
 	b.System.ThermalGuard = true
@@ -282,5 +282,133 @@ func TestStatusLean(t *testing.T) {
 	v.StatusEditor, _, _ = v.Update(true, "esc")
 	if v.Panel(b, 80, 21) != nil {
 		t.Fatal("closed editor rendered")
+	}
+}
+
+func TestStatusTokensMeasurement(t *testing.T) {
+	v, b := statusFixture()
+	b.Marshal.ContextUsed = 68000
+	b.Marshal.ContextWindow = 200000
+	b.Marshal.ContextPct = 34
+	b.Plan.TokensKnown = true
+	b.Plan.Tokens = 12000
+	if got := v.values(b)["tokens"]; got != "68K" {
+		t.Fatalf("distinct context/run totals: got %q, want %q", got, "68K")
+	}
+
+	b.Marshal.ContextUsed = 64600
+	if got := v.values(b)["tokens"]; got != "64600" {
+		t.Fatalf("non-round context tokens: got %q, want %q", got, "64600")
+	}
+
+	b.Marshal.ContextUsed = 82000
+	b.Marshal.ContextWindow = 0
+	b.Marshal.ContextPct = -1
+	if vals := v.values(b); vals["tokens"] != "82K" || vals["ctx"] != "" {
+		t.Fatalf("context used without window: tokens=%q ctx=%q", vals["tokens"], vals["ctx"])
+	}
+
+	for _, missing := range []int{0, -1} {
+		b.Marshal.ContextUsed = missing
+		b.Marshal.ContextWindow = 200000
+		b.Marshal.ContextPct = 34
+		b.Plan.TokensKnown = true
+		b.Plan.Tokens = 95000
+		if got := v.values(b)["tokens"]; got != "" {
+			t.Fatalf("missing context (%d) with run total: got %q, want empty", missing, got)
+		}
+	}
+
+	// Completed previous run: run total must not populate context tokens, while
+	// a measured live context still reports its own count.
+	b.LastRun = true
+	b.Plan.TokensKnown = true
+	b.Plan.Tokens = 95000
+	b.Marshal.ContextUsed = 0
+	if vals := v.values(b); vals["tokens"] != "" || vals["task"] != "" {
+		t.Fatalf("previous run without live context: tokens=%q task=%q", vals["tokens"], vals["task"])
+	}
+	b.Marshal.ContextUsed = 68000
+	if vals := v.values(b); vals["tokens"] != "68K" || vals["task"] != "" {
+		t.Fatalf("previous run with live context: tokens=%q task=%q", vals["tokens"], vals["task"])
+	}
+}
+
+func TestStatusLimitsWarning(t *testing.T) {
+	cases := []struct {
+		name           string
+		weekly, fiveHr int
+		wantText       string
+		wantWarn       bool
+	}{
+		{"weekly-26", 26, -1, "wk 26% left", false},
+		{"weekly-25", 25, -1, "wk 25% left", true},
+		{"weekly-0", 0, -1, "wk 0% left", true},
+		{"5h-26", -1, 26, "5h 26% left", false},
+		{"5h-25", -1, 25, "5h 25% left", true},
+		{"5h-0", -1, 0, "5h 0% left", true},
+		{"weekly-independent-of-low-5h", 26, 10, "wk 26% left", false},
+		{"weekly-warn-independent-of-high-5h", 25, 90, "wk 25% left", true},
+	}
+	for _, light := range []bool{false, true} {
+		theme := "dark"
+		normalSGR, warnSGR := "\x1b[38;5;253;48;5;235m", "\x1b[38;5;215;48;5;235m"
+		if light {
+			theme = "light"
+			normalSGR, warnSGR = "\x1b[38;5;233;48;5;254m", "\x1b[38;5;94;48;5;254m"
+		}
+		for _, tc := range cases {
+			t.Run(theme+"/"+tc.name, func(t *testing.T) {
+				v, b := statusFixture()
+				v.Light = light
+				b.Marshal.WeeklyPct = tc.weekly
+				b.Marshal.Limit5hPct = tc.fiveHr
+				line := v.RenderLine(b, 120)
+				seg := " " + tc.wantText + " \x1b[0m"
+				want, forbid := normalSGR+seg, warnSGR+seg
+				if tc.wantWarn {
+					want, forbid = warnSGR+seg, normalSGR+seg
+				}
+				if !strings.Contains(line, want) || strings.Contains(line, forbid) {
+					t.Fatalf("expected %q (not %q) in %q", want, forbid, line)
+				}
+			})
+		}
+	}
+}
+
+func TestStatusPlanAccountState(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		state    vm.LimitState
+		wantPlan string
+	}{
+		{"not-signed-in", vm.LimitNotSignedIn, ""},
+		{"not-installed", vm.LimitNotInstalled, ""},
+		{"usable", vm.LimitUsable, "Team"},
+		{"out-of-limit", vm.LimitOut, "Team"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v, b := statusFixture()
+			b.Limits = []vm.ProviderLimits{
+				{Provider: "codex", State: tc.state, Plan: "Team", Dispatch: true},
+				{Provider: "codex", State: vm.LimitUsable, Plan: "Pro", Dispatch: false},
+			}
+			if got := v.values(b)["plan"]; got != tc.wantPlan {
+				t.Fatalf("state %q: got plan %q, want %q", tc.state, got, tc.wantPlan)
+			}
+			line := statusSGR.ReplaceAllString(v.RenderLine(b, 120), "")
+			panel := statusSGR.ReplaceAllString(strings.Join(v.Panel(b, 120, 37), "\n"), "")
+			if tc.wantPlan == "" {
+				if strings.Contains(line, "Team") || strings.Contains(line, "Pro") {
+					t.Fatalf("suppressed plan leaked into status line: %q", line)
+				}
+				if strings.Contains(panel, "Team") || strings.Contains(panel, "Pro") {
+					t.Fatalf("suppressed plan leaked into editor panel: %q", panel)
+				}
+			} else if !strings.Contains(line, " "+tc.wantPlan+" ") || !strings.Contains(panel, tc.wantPlan) {
+				t.Fatalf("expected plan %q in line and panel", tc.wantPlan)
+			}
+		})
 	}
 }

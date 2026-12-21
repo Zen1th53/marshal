@@ -152,6 +152,10 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 			tone = statusAccent
 		case "plan", "time":
 			tone = statusMuted
+		case "limits":
+			if _, pct, ok := displayedLimit(b.Marshal); ok && pct <= 25 {
+				tone = statusWarn
+			}
 		case "host":
 			tone = statusWarn
 		}
