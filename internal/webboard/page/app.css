@@ -900,6 +900,8 @@ main { max-width: none; padding-inline: var(--space-6); }
   --text:#14171c; --muted:#586070; --accent:#09608f; --warn:#8a5a00;
   --ok:#17734a; --bad:#c0262c; --add-bg:#e4f5ea; --del-bg:#fbe6e6; --ok-bg:#e1f3e8;
 }
+#console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+#console-map #ar-review:not(:has(iframe)) { display:none; }
 #console-shell .console-scroll {
   flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
   display:flex; flex-direction:column;

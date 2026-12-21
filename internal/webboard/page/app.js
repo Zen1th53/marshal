@@ -32,6 +32,7 @@
   function loseSession() {
     token = null;
     disposeConsoleConversation();
+    disposeConsoleArchitecture();
     arvHanded = "";
     clearTimeout(retryTimer);
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
@@ -200,11 +201,42 @@
     conversation = null;
   }
 
+  var consoleArchitecture, architectureModules, architectureLoading, architectureProject, architectureOwner;
+  var architectureOpen = false, architectureOffline = false;
+
+  // Preserve the live frame when the browser supports state-preserving moves.
+  function moveReview(parent, before) {
+    var panel = $("ar-review");
+    if (parent.moveBefore) parent.moveBefore(panel, before);
+    else parent.insertBefore(panel, before);
+  }
+
+  function showConsoleMap(open) {
+    if (architectureOpen === open) return;
+    if (!open) {
+      closeCommandPreview();
+      if (arvFullOn) arvFull(false);
+    }
+    architectureOpen = open;
+    $("console-chat").hidden = $("console-composer").hidden = open;
+  }
+
+  function disposeConsoleArchitecture() {
+    if (!consoleArchitecture) return;
+    showConsoleMap(false);
+    moveReview($("s-architecture"), $("ar-open").nextSibling);
+    consoleArchitecture.dispose();
+    consoleArchitecture = null;
+    architectureOffline = false;
+    $("console-map").hidden = true;
+  }
+
   function applyRoute(focus) {
     route = readRoute();
     var inConsole = route.name === "console";
     if (!inConsole) {
       disposeConsoleConversation();
+      disposeConsoleArchitecture();
       if (typeof consoleStatus !== "undefined" && consoleStatus) consoleStatus.dismiss();
     }
     if (inConsole && arvFullOn) arvFull(false);
@@ -873,6 +905,79 @@
     conversation.update(f);
   }
 
+  function updateConsoleArchitecture(f, display) {
+    if (conversationClosed || route.name !== "console" || !token) return;
+    var project = f && f.settingsActions && f.settingsActions.projectId;
+    var advanced = display && display.preference && display.preference.advanced === true;
+    var nav = $("console-views"), map = $("console-map");
+    if (consoleArchitecture && (!advanced || !project || project !== architectureProject || !!f.act !== architectureOwner)) {
+      var focused = map.contains(document.activeElement) || nav.contains(document.activeElement);
+      disposeConsoleArchitecture();
+      if (focused) $("console-lead").focus();
+    }
+    if (!advanced || !project) return;
+    if (!$("offline").hidden) {
+      if (consoleArchitecture) {
+        architectureOffline = true;
+        if (architectureOpen) closeCommandPreview();
+        map.hidden = nav.hidden = true;
+        $("console-chat").hidden = false;
+        consoleArchitecture.update(f, {current: "chat"});
+      }
+      return;
+    }
+    if (!architectureModules) {
+      if (!architectureLoading) {
+        architectureLoading = Promise.all([import("/console-architecture.js"), import("/console-architecture-adapter.js")])
+          .then(function (modules) {
+            architectureModules = modules;
+            if (frame) updateConsoleArchitecture(frame, frame.settingsActions && frame.settingsActions.console);
+          }, function () {
+            if (!conversationClosed && token && route.name === "console") {
+              setText("console-offline", "Could not load Architecture. Reload the Board to try again.");
+              show("console-offline", true);
+            }
+          });
+      }
+      return;
+    }
+    if (!consoleArchitecture) {
+      architectureProject = project;
+      architectureOwner = !!f.act;
+      var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
+        get: evGet, newSettingRequest,
+        previewSetting: function (body, button, applied) {
+          if (active(button)) return previewSetting(body, button, applied);
+        },
+        openAccepted: function (cap, button) {
+          if (active(button)) return openAccepted(cap, button, active);
+        },
+        open: {chat: function () { switchView(false); }, architecture: function () { switchView(true); }}
+      });
+      function active(button) {
+        return instance === consoleArchitecture && architectureOpen && !architectureOffline && map.contains(button);
+      }
+      function switchView(open) {
+        if (instance !== consoleArchitecture || architectureOffline) return;
+        showConsoleMap(open);
+        renderConsole(frame);
+        renderReview(frame);
+      }
+      consoleArchitecture = instance;
+      moveReview(instance.reviewHost, null);
+    }
+    nav.hidden = false;
+    if (architectureOffline) {
+      architectureOffline = false;
+      $("console-chat").hidden = architectureOpen;
+      // Mark the hidden map stale before reopening so reconnect reads once.
+      consoleArchitecture.reload();
+    }
+    if (architectureOpen && commandPreview && commandPreview.body.op === "architecture/note.add" &&
+        ((f.review && f.review.readOnly) || !commandCapability(commandPreview.body))) closeCommandPreview();
+    consoleArchitecture.update(f, {current: architectureOpen ? "architecture" : "chat"});
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var lead = (f && f.top.state) || "Marshal Console";
@@ -883,6 +988,7 @@
     var display = f && f.settingsActions && f.settingsActions.console;
     updateConsoleStatus(f);
     updateConsoleConversation(offline.hidden ? f : null);
+    updateConsoleArchitecture(f, display);
     var dots = empty && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       !(display && display.preference && display.preference.hideDots === true);
     if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
@@ -2390,7 +2496,7 @@
   }
   function arvFull(on) {
     var viewport = $("ar-review-viewport"), frameEl = $("ar-review-frame");
-    if (on && route.name === "console") {
+    if (on && route.name === "console" && !architectureOpen) {
       arvFullTell(frameEl);
       return;
     }
@@ -2547,13 +2653,17 @@
     if (url && panel.scrollIntoView) panel.scrollIntoView({ block: "start" });
   }
 
+  function viewingArchitecture() {
+    return route.name === "architecture" || (route.name === "console" && architectureOpen);
+  }
+
   function renderReview(f) {
     clearTimeout(arvRetry);
     if (downAt) return;
     var r = f.review;
     if (r) arvHanded = "";
     var key = r ? r.key : arvHanded ? "handed" : "";
-    var looking = route.name === "architecture";
+    var looking = viewingArchitecture();
     if (arvAsking && arvAsking.key !== key) arvAsking = null;
     if (key === arvKey) {
       // The shown revision can be withdrawn while it is open: say so live.
@@ -2575,7 +2685,7 @@
     arvAsking = request;
     evGet("/api/architecture/review").then(function (x) {
       // The Board may have announced a different review during the request.
-      if (arvAsking !== request || route.name !== "architecture") return;
+      if (arvAsking !== request || !viewingArchitecture()) return;
       if (!x.ok || !x.d || x.d.key !== key || !validReviewAddress(x.d.url)) return;
       arvKey = key;
       var gone = frame && frame.architecture && frame.architecture.withdrawn;
@@ -2584,7 +2694,7 @@
     }).catch(function () { /* Retry the lookup while the review is announced. */ }).finally(function () {
       if (arvAsking !== request) return;
       arvAsking = null;
-      if (arvKey !== key && route.name === "architecture") {
+      if (arvKey !== key && viewingArchitecture()) {
         arvRetry = setTimeout(function () {
           refresh().then(function () { renderReview(frame); });
         }, 1000);
@@ -4549,6 +4659,19 @@
     b.onclick = function () { previewSetting(newWorkRequest(c, teamPayload(c, value)), b); };
     return b;
   }
+  function openAccepted(c, view, active) {
+    var body = newWorkRequest(c, {});
+    view.disabled = true;
+    return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
+      if (active && !active(view)) return;
+      body.confirmation = preview.confirmation;
+      return settingPost(body).then(function (receipt) {
+        return showSettingReceipt(body, receipt);
+      });
+    }).catch(function (e) {
+      feedback("bad", e.message);
+    }).finally(function () { view.disabled = false; });
+  }
   function renderTeamActions(f) {
     var caps = teamCapabilities(f);
     if (!changed("team-acts", caps.map(function (c) { return [c.op, c.target.id, c.attemptId]; }))) return;
@@ -4561,16 +4684,7 @@
       if (c.op === "team/architecture.sync") return;
       if (c.op === "team/architecture.open") {
         var view = button("ghost", teamLabels[c.op] + (c.revision ? " · revision " + c.revision : ""), function () {
-          var body = newWorkRequest(c, {});
-          view.disabled = true;
-          return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
-            body.confirmation = preview.confirmation;
-            return settingPost(body);
-          }).then(function (receipt) {
-            return showSettingReceipt(body, receipt);
-          }).catch(function (e) {
-            feedback("bad", e.message);
-          }).finally(function () { view.disabled = false; });
+          return openAccepted(c, view);
         });
         open.appendChild(view);
         return;
@@ -4945,7 +5059,14 @@
     return settingReceipt(body).then(function (r) {
       var current = savedSetting();
       if (!current || current.requestId !== body.requestId) return;
-      if (r) return showSettingReceipt(body, r);
+      if (r) {
+        // A restored request has no in-memory draft callback to refresh the map.
+        if (r.status === "applied" && r.requestId === body.requestId && body.op &&
+            (body.op.indexOf("architecture/") === 0 || body.op === "team/architecture.sync") &&
+            (!submittedComposer || submittedComposer.requestId !== body.requestId) &&
+            consoleArchitecture && body.projectId === architectureProject) consoleArchitecture.reload();
+        return showSettingReceipt(body, r);
+      }
       if (admitted) { scheduleSettingReceipt(true); return; }
       if (consoleStatus) consoleStatus.uncertain(body);
       if (body.draftLost) {
@@ -5527,6 +5648,7 @@
     window.addEventListener("pagehide", function (event) {
       if (event.persisted) return;
       conversationClosed = true;
+      disposeConsoleArchitecture();
       disposeConsoleConversation();
     });
     window.addEventListener("hashchange", function () { applyRoute(true); });
@@ -5572,7 +5694,8 @@
       document.addEventListener("click", function (e) { if (!pop.hidden && e.target !== btn && !pop.contains(e.target)) close(false); });
     })();
     $("ar-review-skip").onclick = function () {
-      var now = $("h-now");
+      var now = architectureOpen ? $("console-map").querySelector(".ca-panel") : $("h-now");
+      if (architectureOpen) now.setAttribute("tabindex", "-1");
       now.focus({ preventScroll: true });
       now.scrollIntoView({ block: "center" });
     };
