@@ -130,6 +130,11 @@
       "bytes": 2458
     },
     {
+      "path": ".github/workflows/int3-governed.yml",
+      "sha256": "eeda2606217685d1fa4d901471780b195e904a996c4bc194c4def2ead7ba9f1b",
+      "bytes": 4428
+    },
+    {
       "path": ".github/workflows/race.yml",
       "sha256": "2d2a28c4272bda24bfb270947b9a67fc43c8a1e6e3dc5b5f45bd4d22c90f5c54",
       "bytes": 3426
@@ -511,8 +516,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "10bdee3dd78c4a98a26fb8c0a456d3a14e1c811a431f92a2c0c99004bebd05e0",
-      "bytes": 218671
+      "sha256": "cfb9d27cb8aca02e458fc17851b004bf1f8cd08e11f29c0772cdac866e002e0b",
+      "bytes": 218801
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -17761,8 +17766,8 @@
     },
     {
       "path": "internal/tui/marshal_confine.go",
-      "sha256": "c2e0652b08b2d1dd773f97d045409c10522c1340774f3bed116d63c6b39a9c99",
-      "bytes": 46749
+      "sha256": "4a4059fce9938b850ae9e7b85d3f1b9ddd436a2b2e1b6dbb796b78f09010d4f1",
+      "bytes": 47655
     },
     {
       "path": "internal/tui/marshal_confine_default_test.go",
@@ -17771,8 +17776,8 @@
     },
     {
       "path": "internal/tui/marshal_confine_test.go",
-      "sha256": "632170c81b0958b80026b57b1230fc30ce184bbaac6b0c3fd6e7cc0a01458502",
-      "bytes": 13046
+      "sha256": "74f00897732251e7bd77b29e2ba5ee4a1d08e8d5556bfd7cedab90a4b8370541",
+      "bytes": 14370
     },
     {
       "path": "internal/tui/marshal_dock.go",
@@ -18516,8 +18521,8 @@
     },
     {
       "path": "internal/tui/native_codex.go",
-      "sha256": "995b6e098b7694b0d343e07aa781e2dcd94a9d42cf8dfea5862a4348df60693e",
-      "bytes": 39225
+      "sha256": "f6a72b16626fdf3096e33ae7f5397dac5146b54ab1eb0ae5df814574f5713e5e",
+      "bytes": 39235
     },
     {
       "path": "internal/tui/native_codex_effort_test.go",
@@ -22896,8 +22901,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "703988507f063af803dca3b10efc52c47ad5e4fca5fcb0ab8ba865f3c6a71938",
-      "bytes": 676579
+      "sha256": "480847a01ebc9510c7cc7016a7bb20980359c3f3b8711c27646d65be6d01c6bb",
+      "bytes": 676707
     },
     {
       "path": "tools/extreme/prq/main_default.go",
