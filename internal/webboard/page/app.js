@@ -196,6 +196,7 @@
   function applyRoute(focus) {
     route = readRoute();
     var inConsole = route.name === "console";
+    if (inConsole && arvFullOn) arvFull(false);
     $("board-shell").hidden = inConsole;
     $("console-shell").hidden = !inConsole;
     if (!frame) document.title = inConsole ? "Marshal Console" : "Marshal Board";
@@ -2301,13 +2302,17 @@
   }
   function arvFull(on) {
     var viewport = $("ar-review-viewport"), frameEl = $("ar-review-frame");
+    if (on && route.name === "console") {
+      arvFullTell(frameEl);
+      return;
+    }
     on = !!on && !!frameEl;
     if (on === arvFullOn) return;
     arvFullOn = on;
     // The frame is told first, so it can note its zoom and centre at the old size;
     // the window then widens a moment later and the map follows.
     arvFullTell(frameEl);
-    setTimeout(function () {
+    function applyFull() {
       var now = arvFullOn;
       var launcher = $("ar-review-full"), exit = $("ar-review-exit-full");
       var active = document.activeElement;
@@ -2318,9 +2323,16 @@
       if (now && active === launcher) exit.focus({ preventScroll: true });
       else if (!now && active === exit) launcher.focus({ preventScroll: true });
       else if (now && frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
-    }, 50);
+    }
+    if (route.name === "console") applyFull();
+    else setTimeout(applyFull, 50);
   }
   document.addEventListener("fullscreenchange", function () {
+    // A native request can complete after the user has already left the review.
+    if (!arvFullOn && document.fullscreenElement && document.fullscreenElement === $("ar-review-viewport") && document.exitFullscreen) {
+      document.exitFullscreen().catch(function () { /* Already out. */ });
+      return;
+    }
     if (document.fullscreenElement) { fullApiUsed = true; return; }
     if (fullApiUsed) { fullApiUsed = false; arvFull(false); }
   });

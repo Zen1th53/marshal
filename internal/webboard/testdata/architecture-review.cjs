@@ -138,7 +138,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
     theme(choice) { node('theme-set-' + choice).click(); },
-    board: node('board-shell'), viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
+    document: context.document, board: node('board-shell'), viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
     fromFrame(message, source, origin = 'http://127.0.0.1:12345') { context.window.message({ source, origin, data: message }); },
     pressKey(key, extra = {}) { context.window.keydown({ key, target: { tagName: 'BODY' }, preventDefault() {}, ...extra }); },
     systemTheme(light) { system.matches = light; system.change(); },
@@ -495,6 +495,22 @@ test('the review frame goes full screen over the Board page without reloading', 
   p.runTimers();
   assert.equal(p.viewport.classList.set.has('full'), false);
   assert.equal(p.body.classList.set.has('ar-full'), false);
+  // Enter Console with the review expanded. Neither the mounted frame
+  // nor a late browser transition may put it back over the Board.
+  p.pressKey('f');
+  p.runTimers();
+  assert.equal(p.body.classList.set.has('ar-full'), true);
+  p.navigate('#console');
+  assert.equal(p.body.classList.set.has('ar-full'), false);
+  assert.equal(p.viewport.classList.set.has('full'), false);
+  p.fromFrame({ type: 'marshal-board-review-fullscreen', on: true }, frame.contentWindow);
+  p.runTimers();
+  assert.equal(states().at(-1)[0], false);
+  assert.equal(p.body.classList.set.has('ar-full'), false);
+  p.document.fullscreenElement = p.viewport;
+  p.document.exitFullscreen = async () => { p.document.fullscreenElement = null; };
+  p.document.listeners.fullscreenchange();
+  assert.equal(p.document.fullscreenElement, null);
   // The review stays mounted behind Console, where f belongs to the user.
   p.navigate('#home');
   p.navigate('#console');
