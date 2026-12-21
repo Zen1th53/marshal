@@ -499,6 +499,10 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-health.css":        {"page/console-health.css", "text/css; charset=utf-8"},
 	"/console-health-adapter.js": {"page/console-health-adapter.js", "text/javascript; charset=utf-8"},
 
+	"/console-settings.js":         {"page/console-settings.js", "text/javascript; charset=utf-8"},
+	"/console-settings.css":        {"page/console-settings.css", "text/css; charset=utf-8"},
+	"/console-settings-adapter.js": {"page/console-settings-adapter.js", "text/javascript; charset=utf-8"},
+
 	"/console-status-controller.js": {"page/console-status-controller.js", "text/javascript; charset=utf-8"},
 }
 
