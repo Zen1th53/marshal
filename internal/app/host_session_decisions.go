@@ -5,14 +5,18 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
@@ -109,7 +113,27 @@ func decisionInputDigest(parts ...[]byte) string {
 }
 
 func maskDecisionText(text string) string {
-	return strings.ToValidUTF8(redaction.RedactAll(redaction.StripDiagnosticControls(text)), "\uFFFD")
+	masked, _ := security.NewFirewall(security.FirewallConfig{}).Redact(redaction.StripDiagnosticControls(text))
+	return strings.ToValidUTF8(masked, "\uFFFD")
+}
+
+// describeToolInput is the saved description of a tool call: the one field that
+// says what the call does, masked. Without such a field it names the fields and
+// not their values, because a bare value gives the mask nothing to recognize.
+func describeToolInput(input json.RawMessage) string {
+	var fields map[string]any
+	if json.Unmarshal(input, &fields) != nil {
+		return "input without named fields"
+	}
+	for _, name := range []string{"command", "file_path", "path", "pattern", "url", "query", "description", "prompt"} {
+		if text, ok := fields[name].(string); ok && strings.TrimSpace(text) != "" {
+			// Mask before lines are joined and the end is cut off: a secret
+			// that lost its shape is not recognized.
+			return chattransport.OneLine(maskDecisionText(text), maxDecisionSummary)
+		}
+	}
+	names := strings.Join(slices.Sorted(maps.Keys(fields)), ", ")
+	return chattransport.OneLine(maskDecisionText("fields: "+names), maxDecisionSummary)
 }
 
 // AskProvider records a permission request that a driver put on its stream.
@@ -133,9 +157,7 @@ func (h *HostSessionDecisions) AskProvider(ctx context.Context, session, revisio
 		Ask:     ask.ID,
 		Choices: []string{SessionDecisionAllow, SessionDecisionDeny},
 	}
-	// Mask the whole text first: a secret cut in half is not recognized.
-	summary := chattransport.OneLine(maskDecisionText(chattransport.Summarize(ask.Input, len(ask.Input)+1)), maxDecisionSummary)
-	q.Question = hostlog.Payload(chattransport.OneLine(maskDecisionText(ask.ToolName), 200) + ": " + summary)
+	q.Question = hostlog.Payload(chattransport.OneLine(maskDecisionText(ask.ToolName), 200) + ": " + describeToolInput(ask.Input))
 	now, err := h.facts(ctx, hostlog.Decision{DecisionQuestion: q, State: hostlog.DecisionOpen})
 	if err != nil {
 		return hostlog.Decision{}, fmt.Errorf("read the present state for a permission request: %w", err)

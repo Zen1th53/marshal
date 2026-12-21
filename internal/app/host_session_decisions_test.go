@@ -392,6 +392,32 @@ func TestSessionDecisionSavesNoSecret(t *testing.T) {
 	}
 }
 
+// A secret spread over lines is masked, and a value nobody can describe is not
+// saved at all.
+func TestSessionDecisionDescribesACallWithoutItsSecrets(t *testing.T) {
+	key := "-----BEGIN RSA PRIVATE KEY-----\n" + strings.Repeat("SYNTHETICkey0123456789abcdefghijklmnopqrstuvwxyz\n", 3)
+	netrc := "machine example.com\nlogin bob\npassword SYNTHETICpassword\n"
+	for name, c := range map[string]struct {
+		input any
+		want  string
+	}{
+		"key":          {map[string]string{"command": "cat > k <<E\n" + key + "-----END RSA PRIVATE KEY-----\nE"}, "cat > k"},
+		"unfinished":   {map[string]string{"command": "cat > k <<E\n" + key}, "cat > k"},
+		"netrc":        {map[string]string{"command": "cat > n <<E\n" + netrc + "E"}, "cat > n"},
+		"plain value":  {map[string]string{"password": "SYNTHETICpassword"}, "fields: password"},
+		"plain values": {map[string]any{"b": netrc, "a": key, "command": 1}, "fields: a, b, command"},
+		"list":         {[]string{"SYNTHETICpassword"}, "input without named fields"},
+	} {
+		raw, err := json.Marshal(c.input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := describeToolInput(raw); !strings.HasPrefix(got, c.want) || strings.Contains(got, "SYNTHETIC") || strings.Contains(got, "\n") {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 // A request that cannot be recorded is reported, and nobody can grant it.
 func TestSessionDecisionOddRequestIsNotOpen(t *testing.T) {
 	h := newDecisionHost(t)
