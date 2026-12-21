@@ -447,6 +447,11 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 // state it names, so none is removed until its replacement is on the page
 // and no consumer reads it.
 var retained = map[string]string{
+	"Frame.firstUse":            "optional readiness card pending browser integration",
+	"FirstUse.engines":          "current dispatch readiness for the first-use card",
+	"FirstUse.guidance":         "optional verified guidance for the first-use card",
+	"SetupGuidance.copyCommand": "copy target for the first-use card",
+
 	"TopBar.clock":         "the page keeps its own clock",
 	"Lane.stale":           "the page derives staleness from lastSignal",
 	"Lane.modelWaitSec":    "waiting is told by Lane.waiting",
