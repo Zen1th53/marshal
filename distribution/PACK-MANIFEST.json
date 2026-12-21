@@ -21085,6 +21085,11 @@
       "bytes": 15009
     },
     {
+      "path": "internal/webboard/console_status_test.go",
+      "sha256": "b6383bb7128ab98efe0c38e1844067077cf519f8562b6ea3e008218aafe73df2",
+      "bytes": 994
+    },
+    {
       "path": "internal/webboard/css_contrast_test.go",
       "sha256": "2a11ee0af0dc2baa9c9d9fe38ed84243ee61027702b9e55f32d40941fda0c3ce",
       "bytes": 4294
@@ -21175,9 +21180,19 @@
       "bytes": 310437
     },
     {
+      "path": "internal/webboard/page/console-status.css",
+      "sha256": "dd264cad798de6bf71dea070c62fb00de94807b458b6e820103aee65b7df7aa4",
+      "bytes": 10419
+    },
+    {
+      "path": "internal/webboard/page/console-status.js",
+      "sha256": "3ac0f8a9f252805ba7a4dd90e14ab8efb9a57cf8e626c40c79c83ff29c1a0eb9",
+      "bytes": 21370
+    },
+    {
       "path": "internal/webboard/page/index.html",
-      "sha256": "0413a1ccfb5492ab5089b881cc947ed88c9837ef0c3daf16fcb3a75069498634",
-      "bytes": 34898
+      "sha256": "eff08d68c72315e24dc119ea1b3cfa8391dac837438b542dcb9162d06d1da00b",
+      "bytes": 34949
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -21226,8 +21241,8 @@
     },
     {
       "path": "internal/webboard/server.go",
-      "sha256": "c54802a3bb3cf13e5b2cedb9436d0f33840455968035d27a86cee06c630c7ecd",
-      "bytes": 26327
+      "sha256": "2d0f80b90a027c9d049387e6f9584d9a50ba87bf434abf5742e22828cd76c84e",
+      "bytes": 26526
     },
     {
       "path": "internal/webboard/server_test.go",
@@ -21278,6 +21293,11 @@
       "path": "internal/webboard/testdata/console-shell.cjs",
       "sha256": "f5b11c13cc559cab6e435c44b472c4f9a15d7be311dcd17556297909a270861e",
       "bytes": 5613
+    },
+    {
+      "path": "internal/webboard/testdata/console-status.cjs",
+      "sha256": "291ddc0b0a915dde7a160cc174d02b3672f9d275e7c0d272cf3c159f9f585693",
+      "bytes": 26857
     },
     {
       "path": "internal/webboard/testdata/decisions.cjs",
