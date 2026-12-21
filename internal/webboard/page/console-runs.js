@@ -6,9 +6,9 @@
 // onTask(id) reports user navigation ("" for Back). The controller owns hash
 // encoding, history, filters and existing work controls. Forward outside(target),
 // sent() and escape() from the shell. Dispose on project/session change.
-function createConsoleRuns(options) {
+function createConsoleRuns(dependencies) {
   "use strict";
-  const {evGet, onTask, onClose, setAdvanced} = options === undefined ? {} : options;
+  const {evGet, onTask, onClose, setAdvanced} = dependencies === undefined ? {} : dependencies;
 
   function node(tag, cls, text) {
     const el = document.createElement(tag);
