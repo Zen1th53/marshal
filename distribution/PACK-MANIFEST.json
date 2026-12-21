@@ -130,11 +130,6 @@
       "bytes": 2458
     },
     {
-      "path": ".github/workflows/int3-governed.yml",
-      "sha256": "eeda2606217685d1fa4d901471780b195e904a996c4bc194c4def2ead7ba9f1b",
-      "bytes": 4428
-    },
-    {
       "path": ".github/workflows/race.yml",
       "sha256": "2d2a28c4272bda24bfb270947b9a67fc43c8a1e6e3dc5b5f45bd4d22c90f5c54",
       "bytes": 3426
