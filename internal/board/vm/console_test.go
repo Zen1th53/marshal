@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -24,7 +25,7 @@ func TestConsoleGolden(t *testing.T) {
 		},
 		"done": {
 			LastRun: true, Top: TopBar{WorkMode: "manual", State: "READY"},
-			NowLine: NowLine{ManualDelivered: true, Work: "1 of 1 tasks merged · delivered · final check passed"},
+			NowLine: NowLine{ManualDelivered: true, ManualDeliveryChecked: true, Work: "1 of 1 tasks merged · delivered · final check passed"},
 			Plan:    Plan{Done: 1, Total: 1},
 		},
 	} {
@@ -56,24 +57,38 @@ func TestConsoleAttentionPriority(t *testing.T) {
 			{Awaiting: "owner", Status: "superseded"},
 		},
 	}
-	check := func(kind AttentionKind, left int) {
+	check := func(kind AttentionKind, left *int) {
 		t.Helper()
 		got := ProjectConsole(b).Attention
-		if got == nil || *got != (Attention{kind, left}) {
-			t.Fatalf("got %+v, want %s and %d left", got, kind, left)
+		if got == nil || got.Kind != kind || !reflect.DeepEqual(got.Remaining, left) {
+			t.Fatalf("got %+v, want %s and %v left", got, kind, left)
 		}
 	}
-	check(AttentionDecision, 1)
+	approvals := b.Approvals
+	check(AttentionDecision, nil)
+	b.Approvals = nil
+	check(AttentionDecision, new(1))
 	b.Decision = nil
-	check(AttentionPause, 2)
+	check(AttentionPause, new(2))
+	b.Approvals = approvals
+	check(AttentionPause, nil)
 	b.Paused = nil
-	check(AttentionChat, 2)
+	check(AttentionChat, nil)
+	b.Approvals = nil
+	check(AttentionChat, new(2))
 	b.NowLine = NowLine{}
-	check(AttentionApproval, 1)
+	b.Approvals = approvals
+	check(AttentionApproval, nil)
+	b.Inbox.Count, b.Top.Inbox = 0, 0
+	check(AttentionApproval, new(0))
+	b.Approvals = append(approvals, Approval{Awaiting: "owner", Status: "requested"})
+	check(AttentionApproval, new(1))
+	b.Approvals = approvals
+	b.Inbox.Count, b.Top.Inbox = 2, 2
 	b.Now = now.Add(time.Second)
-	check(AttentionInbox, 1)
+	check(AttentionInbox, new(1))
 	b.Decision = &Decision{AnswerPending: true}
-	check(AttentionInbox, 0)
+	check(AttentionInbox, new(0))
 	b.Inbox.Count, b.Top.Inbox = 1, 1
 	if a := ProjectConsole(b).Attention; a != nil {
 		t.Fatalf("answer already pending: %+v", a)
@@ -110,7 +125,9 @@ func TestConsoleRunEvidence(t *testing.T) {
 		{"text alone", Board{Top: TopBar{State: "DONE"}, NowLine: NowLine{Work: "delivered · final check passed"}}, RunDoneUnchecked},
 		{"unverified", Board{NowLine: NowLine{ManualDelivered: true, VerificationNext: "pending", Work: "delivered · final check passed"}}, RunDoneUnchecked},
 		{"mismatched target", Board{NowLine: NowLine{ManualDelivered: true, DeliveryBranch: "next", Work: "1 task · delivered to other · final check passed"}}, RunDoneUnchecked},
-		{"verified target", Board{NowLine: NowLine{ManualDelivered: true, DeliveryBranch: "next", Work: "1 task · delivered to next · final check passed"}}, RunDoneChecked},
+		{"false suffix", Board{NowLine: NowLine{ManualDelivered: true, DeliveryBranch: "next", Work: "1 task · delivered to next · final check passed"}}, RunDoneUnchecked},
+		{"composite summary", Board{LastRun: true, NowLine: NowLine{ManualDelivered: true, ManualDeliveryChecked: true, Work: "2 merged this session · final check passed · 1 active"}}, RunDoneChecked},
+		{"verified target", Board{NowLine: NowLine{ManualDelivered: true, ManualDeliveryChecked: true, DeliveryBranch: "next", Work: "1 task · delivered to next · final check passed"}}, RunDoneChecked},
 		{"manual merge", Board{NowLine: NowLine{ManualDelivered: true}}, RunDoneUnchecked},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

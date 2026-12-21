@@ -97,7 +97,7 @@ type Console struct {
 
 type Attention struct {
 	Kind      string `json:"kind"`
-	Remaining int    `json:"remaining"`
+	Remaining *int   `json:"remaining,omitempty"`
 }
 
 type TaskProgress struct {

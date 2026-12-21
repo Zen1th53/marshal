@@ -342,6 +342,7 @@ func flowNowLine(in flowIn) vm.NowLine {
 		n.EarlierRuns = in.earlierRunsSummary()
 	}
 	n.ManualDelivered = manualDeliveryShown(in)
+	n.ManualDeliveryChecked = manualDeliveryChecked(in)
 	n.DeliveryBranch = cleanBoard(strings.TrimPrefix(in.run.TargetRef, "refs/heads/"))
 	n.ArchitecturePending = in.archPending
 	n.NotDeliveredBranch = notDeliveredBranch(in)
@@ -641,6 +642,10 @@ func notDeliveredBranch(in flowIn) string {
 	return cleanBoard(app.IntegrationBranch(in.panel.RunID, in.run))
 }
 
+func manualDeliveryChecked(in flowIn) bool {
+	return manualDeliveryShown(in) && !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != ""
+}
+
 func flowRunWork(in flowIn) string {
 	completion := "merged"
 	if slices.ContainsFunc(in.v.board.Events, marshal.IntegrationReusedHead) {
@@ -677,14 +682,14 @@ func flowRunWork(in flowIn) string {
 			where += " to " + cleanBoard(branch)
 		}
 		text := fmt.Sprintf("%d of %d tasks %s · %s", c.merged, c.total, completion, where)
-		if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
+		if manualDeliveryChecked(in) {
 			text += " · final check passed"
 		}
 		if in.lastRun && in.scopesManualRuns() {
 			if session := sessionMergedWords(in, c.merged, where); session != "" {
 				// Each delivered order closes its run: the session's total, not
 				// the last run's own "1 of 1".
-				if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
+				if manualDeliveryChecked(in) {
 					session += " · final check passed"
 				}
 				return session

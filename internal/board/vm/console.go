@@ -1,10 +1,6 @@
 package vm
 
-import (
-	"strings"
-
-	"github.com/Zen1th53/marshal/internal/marshal"
-)
+import "github.com/Zen1th53/marshal/internal/marshal"
 
 // Console is derived from one snapshot. Attention selects existing detail on
 // that same Board, never an action, a revision or authority to answer.
@@ -45,7 +41,7 @@ const (
 
 type Attention struct {
 	Kind      AttentionKind
-	Remaining int
+	Remaining *int // nil when sources may overlap
 }
 
 type TaskProgress struct {
@@ -103,30 +99,41 @@ func consoleAttention(b Board) *Attention {
 			approvals++
 		}
 	}
-	remaining := max(0, count-1, approvals-1)
+	var kind AttentionKind
 	switch {
 	case b.Decision != nil && !b.Decision.AnswerPending:
-		return &Attention{AttentionDecision, remaining}
+		kind = AttentionDecision
 	case b.Paused != nil:
 		// A stop is separate from the inbox.
-		return &Attention{AttentionPause, max(count, approvals)}
+		kind = AttentionPause
 	case b.NowLine.ChatAsked || b.NowLine.ChatPrompt != "":
 		// A chat prompt is separate unless flowInbox supplied a single
 		// fallback row for the same owner prompt.
 		if count == 1 && len(b.Inbox.Lines) == 1 && b.Inbox.Lines[0] == b.NowLine.FromYou {
 			count = 0
 		}
-		return &Attention{AttentionChat, max(count, approvals)}
+		kind = AttentionChat
 	case approvals > 0:
-		return &Attention{AttentionApproval, remaining}
+		kind = AttentionApproval
 	case count > 0:
-		return &Attention{AttentionInbox, remaining}
+		kind = AttentionInbox
 	case b.Decision == nil && (b.NowLine.FromYouArchitecture || b.NowLine.ArchitecturePending && !b.NowLine.FromYouOK ||
 		!b.NowLine.FromYouOK && b.NowLine.FromYou != "" || b.Top.State == "YOUR TURN" ||
 		b.Waiting != nil && b.Waiting.Code == WaitOwner):
-		return &Attention{Kind: AttentionOwner}
+		kind = AttentionOwner
+	default:
+		return nil
 	}
-	return nil
+	// An approval may already be represented by an inbox row or the
+	// selected decision. The snapshot cannot identify duplicates.
+	if approvals > 0 && (count > 0 || kind == AttentionDecision) {
+		return &Attention{Kind: kind}
+	}
+	remaining := count + approvals
+	if kind == AttentionDecision || kind == AttentionApproval || kind == AttentionInbox {
+		remaining = max(0, remaining-1)
+	}
+	return &Attention{Kind: kind, Remaining: &remaining}
 }
 
 func consoleRun(b Board, attention *Attention) RunState {
@@ -139,14 +146,7 @@ func consoleRun(b Board, attention *Attention) RunState {
 	case b.Top.State == "FAILED":
 		return RunFailed
 	case b.LastRun || b.Top.State == "DONE" || b.NowLine.ManualDelivered:
-		// flowRunWork appends this exact marker only for a verified
-		// Manual delivery. Merges, reviews and worker claims aren't checks.
-		delivery := "delivered"
-		if branch := b.NowLine.DeliveryBranch; branch != "" {
-			delivery += " to " + branch
-		}
-		if b.NowLine.ManualDelivered && b.NowLine.VerificationNext == "" &&
-			strings.HasSuffix(b.NowLine.Work, " "+delivery+" · final check passed") {
+		if b.NowLine.ManualDelivered && b.NowLine.ManualDeliveryChecked {
 			return RunDoneChecked
 		}
 		return RunDoneUnchecked

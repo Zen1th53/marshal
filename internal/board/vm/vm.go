@@ -196,8 +196,9 @@ func (t TopBar) DoneCounts(done, total int) (full, short string) {
 // NowLine is row 1: what the Marshal does, what the work does, what is
 // needed from the owner. FromYou is never empty: "nothing" is an answer.
 type NowLine struct {
-	ManualDelivered  bool
-	VerificationNext string
+	ManualDelivered       bool
+	ManualDeliveryChecked bool // final check confirmed for this run’s delivery
+	VerificationNext      string
 	// DeliveryBranch is the branch the run delivers to (its target), "" unknown.
 	DeliveryBranch      string
 	Marshal             string

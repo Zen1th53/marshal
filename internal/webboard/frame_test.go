@@ -112,6 +112,8 @@ var excluded = map[string]bool{
 	"Board.ManualAttemptRunning": true,
 	// The original Marshal wire type omits this. Console maps it separately.
 	"Marshal.LimitsStale": true,
+	// The delivery evidence is projected into Console.Run only.
+	"NowLine.ManualDeliveryChecked": true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in
@@ -457,7 +459,7 @@ var retained = map[string]string{
 	"Console.run":               "run outcome for Console",
 	"Console.attention":         "primary item for Console",
 	"Console.status":            "known status facts for Console",
-	"Attention.remaining":       "other pending items for Console",
+	"Attention.remaining":       "other pending items when the count is known",
 	"ConsoleStatus.limitsStale": "freshness of the Marshal's limits for Console",
 
 	"TopBar.clock":         "the page keeps its own clock",
@@ -608,7 +610,7 @@ func TestConsoleFrame(t *testing.T) {
 	}
 	c := f.Console
 	if f.V != 1 || c == nil || c.Mode != "manual" || c.Run != "needs-you" ||
-		c.Attention == nil || *c.Attention != (Attention{Kind: "decision", Remaining: 2}) {
+		c.Attention == nil || c.Attention.Kind != "decision" || c.Attention.Remaining == nil || *c.Attention.Remaining != 2 {
 		t.Fatalf("unexpected Console projection: %+v", c)
 	}
 	s := c.Status
@@ -622,6 +624,43 @@ func TestConsoleFrame(t *testing.T) {
 	var old Frame
 	if err := json.Unmarshal([]byte(`{"v":1}`), &old); err != nil || old.Console != nil {
 		t.Fatal("missing Console data must remain absent")
+	}
+}
+
+func TestConsoleFrameDeliveryEvidence(t *testing.T) {
+	b := vm.Board{NowLine: vm.NowLine{ManualDelivered: true, Work: "1 task · delivered · final check passed"}}
+	if c := FromBoard(b).Console; c == nil || c.Run != "done-unchecked" {
+		t.Fatalf("display text supplied evidence: %+v", c)
+	}
+	b.NowLine.ManualDeliveryChecked = true
+	b.NowLine.Work += " · 1 active"
+	body, err := encodeFrame(FromBoard(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"run":"done-checked"`) || strings.Contains(string(body), "manualDeliveryChecked") {
+		t.Fatal("expected only the projected delivery outcome")
+	}
+}
+
+func TestConsoleFrameRemaining(t *testing.T) {
+	b := vm.Board{Approvals: []vm.Approval{{Awaiting: "owner", Status: "requested"}}}
+	for _, tc := range []struct {
+		inbox int
+		want  string
+	}{
+		{0, `{"kind":"approval","remaining":0}`},
+		{2, `{"kind":"approval"}`},
+	} {
+		b.Inbox.Count = tc.inbox
+		c := FromBoard(b).Console
+		if c == nil {
+			t.Fatal("missing Console")
+		}
+		body, err := json.Marshal(c.Attention)
+		if err != nil || string(body) != tc.want {
+			t.Fatalf("inbox %d: got %s, %v, want %s", tc.inbox, body, err, tc.want)
+		}
 	}
 }
 
