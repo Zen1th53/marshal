@@ -6,9 +6,28 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/board/setup"
+	"github.com/Zen1th53/marshal/internal/project"
 )
 
 func firstUseShell(t *testing.T) (*Workspace, string) {
+	t.Helper()
+	w, dir := firstUseShellWithoutPlanner(t)
+	saveFirstUsePlanner(t, w)
+	return w, dir
+}
+
+// A saved planner is independent of the project's first work-mode choice.
+func saveFirstUsePlanner(t *testing.T, w *Workspace) {
+	t.Helper()
+	root := w.providerRoot()
+	if err := w.savePlannerChoice(root, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	v2ProbeParts.lead = project.SavedPlanner
+	w.refreshV2Marshal(t.Context(), v2ProbeInput{Root: root})
+}
+
+func firstUseShellWithoutPlanner(t *testing.T) (*Workspace, string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -16,6 +35,7 @@ func firstUseShell(t *testing.T) (*Workspace, string) {
 	t.Setenv("TMUX", "")
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
 	w, _, dir := consoleFirstUseWorkspace(t, "claude", "opencode")
+	w.workDir = t.TempDir()
 	w.homeBoard = true
 	w.boardSettings.chooseWorkMode = true
 	w.theme = NewTheme(ThemeNoColor, true, false)
@@ -41,6 +61,21 @@ func enterFirstUse(t *testing.T, w *Workspace) *consoleStatus {
 		t.Fatalf("first use did not open in TYPE:\n%s", text)
 	}
 	return w.consoleMount
+}
+
+func TestConsoleFirstUseMountPlanner(t *testing.T) {
+	w, _ := firstUseShellWithoutPlanner(t)
+	consoleViewCommand(t, w, t.Context(), "/view console")
+	text := firstUseFrame(w)
+	w.workers.wg.Wait()
+	b := w.boardV2()
+	if !firstRunOpen(b) || b.Decision != nil || b.Inbox.Count == 0 || !strings.Contains(text, "Choose your planner") ||
+		strings.Contains(text, "Engines on this machine") || setup.Current() != nil {
+		t.Fatalf("expected only the planner prompt before setup:\n%s", text)
+	}
+
+	saveFirstUsePlanner(t, w)
+	enterFirstUse(t, w)
 }
 
 func TestConsoleFirstUseMountHidden(t *testing.T) {
