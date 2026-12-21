@@ -11,7 +11,7 @@ import (
 )
 
 func validStatus(s Status) bool {
-	return s == StatusPass || s == StatusFail || s == StatusBlocked || s == StatusNotRun || s == StatusUnknown
+	return s.SuccessfulExit() || s == StatusFail || s == StatusBlocked || s == StatusNotRun || s == StatusUnknown
 }
 
 func ValidateBinding(b Binding) error {
@@ -115,7 +115,7 @@ func Evaluate(s Session, current Binding, now time.Time) Decision {
 		if st == StatusFail {
 			return VerificationFailed
 		}
-		if st != StatusPass {
+		if !st.SuccessfulExit() {
 			return Blocked
 		}
 	}
@@ -139,7 +139,12 @@ func Evaluate(s Session, current Binding, now time.Time) Decision {
 			claimOK := len(claim.EvidenceIDs) > 0
 			for _, id := range claim.EvidenceIDs {
 				ev, ok := evidence[id]
-				if !ok || ev.ClaimID != claim.ID || ev.Status != StatusPass || ev.ContentDigest == "" || ev.TreeDigest != s.Binding.TreeDigest || ev.EnvironmentDigest != s.Binding.EnvironmentDigest || (ev.ExpiresAt != nil && !now.Before(*ev.ExpiresAt)) || ev.Attempts < 1 || ev.Passes < 1 {
+				// A runtime skip proves only that the approved command exited
+				// successfully. Independent verdicts still require a pass.
+				passed := ev.Status == StatusPass && ev.Passes > 0
+				skipped := ev.Status == StatusSkipped && ev.Passes == 0 && ev.Producer == "marshal-runtime" &&
+					ev.Oracle == "approved-integration-check" && s.skippedProof(ev)
+				if !ok || ev.ClaimID != claim.ID || (!passed && !skipped) || ev.ContentDigest == "" || ev.TreeDigest != s.Binding.TreeDigest || ev.EnvironmentDigest != s.Binding.EnvironmentDigest || (ev.ExpiresAt != nil && !now.Before(*ev.ExpiresAt)) || ev.Attempts < 1 {
 					claimOK = false
 					break
 				}
@@ -172,6 +177,22 @@ func Evaluate(s Session, current Binding, now time.Time) Decision {
 		return PartiallySatisfied
 	}
 	return VerifiedComplete
+}
+
+// A skip is eligible only for the exact runtime observation that reported it.
+func (s Session) skippedProof(ev Evidence) bool {
+	if s.RuntimeProof == nil || len(ev.Command) != 1 {
+		return false
+	}
+	for _, check := range s.RuntimeProof.Checks {
+		if s.RequiredChecks[check.ID] != StatusSkipped || check.ExitCode != 0 || check.Command != ev.Command[0] || check.Tree != s.Binding.TreeDigest {
+			continue
+		}
+		if sum, err := digest(check); err == nil && sum == ev.ContentDigest {
+			return true
+		}
+	}
+	return false
 }
 
 func digest(v any) (string, error) {

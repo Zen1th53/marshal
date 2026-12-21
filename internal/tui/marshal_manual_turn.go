@@ -129,9 +129,9 @@ type manualTurn struct {
 	// buildNote is the gate's line that does not refuse the merge (could not
 	// check that it compiles, or the project did not build before either).
 	buildNote string
-	// checkFailed gives the next step for a failed or missing verdict.
-	// checkLine carries a passing or still-running check's status.
-	checkFailed, checkLine string
+	// Only checkFailed replaces the action. Advice about an omitted check
+	// stays visible while the owner can still review or merge.
+	checkFailed, checkLine, checkAdvice string
 	// built marks a merge step on a hand-in nobody reviewed (default
 	// edition): the merge accepts and delivers it.
 	built        bool
@@ -146,10 +146,13 @@ type manualTurn struct {
 // ask is the From-you line for the step and its check outcome.
 func (t *manualTurn) ask() string {
 	line := t.askBase()
+	if t.checkAdvice != "" {
+		line = t.checkAdvice
+	}
 	if t.buildNote != "" && t.broken == "" {
 		line += "; " + t.buildNote
 	}
-	ready := t.broken == "" && t.checkFailed == "" && t.refused == "" && !t.failed
+	ready := t.broken == "" && t.checkFailed == "" && t.checkAdvice == "" && t.refused == "" && !t.failed
 	if ready && t.checkLine != "" && !t.saysBuilt() {
 		// Said right after "is built" when the line says it; after the line
 		// otherwise (accepted, review advice).
@@ -399,6 +402,9 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 					turn.checkFailed = manualCheckAdvice(t)
 					if turn.checkFailed == "" {
 						turn.checkLine = t.CheckLine()
+						if _, reason := t.CheckStatus(); reason != marshal.CheckSkippedReason {
+							turn.checkAdvice = t.CheckNotRunLine()
+						}
 					}
 				}
 			}
@@ -908,12 +914,8 @@ func brokenAsk(line string) string {
 	return line + " · your call: send it back or drop it"
 }
 
-// Keep the existing setup advice for a missing check. A successful
-// command that reported skipped tests still offers its normal action.
+// Only a failed check or a merge refusal replaces the normal action.
 func manualCheckAdvice(t marshal.Task) string {
-	if state, reason := t.CheckStatus(); state == marshal.OwnerCheckNotRun && reason != marshal.CheckSkippedReason {
-		return t.CheckNotRunLine()
-	}
 	return firstSet(t.CheckFailedLine(), t.CheckMergeRefusedLine())
 }
 

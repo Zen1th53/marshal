@@ -45,7 +45,7 @@ func TestIntakeLanguageOnlyAccepted(t *testing.T) {
 		t.Fatalf("saved language = %q, want Uzbek", saved.Language)
 	}
 
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+	for _, provider := range []string{"codex", "claude", "antigravity"} {
 		// A saved intake adds no opening turn to any provider's launch.
 		args, _, briefing, err := prepareMarshalLaunch(provider, rt.ProjectRoot(), nil, "protocol", false, "")
 		if briefing != nil {

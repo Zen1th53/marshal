@@ -27,10 +27,11 @@ type architectureShortfall struct {
 // same result again. It still unwraps to ErrReviewPending, so every gate that
 // refused on the old error keeps refusing.
 type architectureNotAcceptedError struct {
-	Outcome    string
-	ReceiptID  string
-	Head       string
-	Shortfalls []architectureShortfall
+	Outcome       string
+	ReceiptID     string
+	Head          string
+	Shortfalls    []architectureShortfall
+	ChecksSkipped bool
 }
 
 // architectureNotAcceptedNext is what the owner does about it.
@@ -45,7 +46,11 @@ func (e *architectureNotAcceptedError) Unwrap() error { return projectcontext.Er
 // StopReason says which obligations were not accepted and why.
 func (e *architectureNotAcceptedError) StopReason() (string, string) {
 	var reason strings.Builder
-	reason.WriteString(marshal.VerificationNotAccepted + " The integrated checks passed. The independent architecture review withheld delivery.")
+	checks := "The integrated checks passed."
+	if e.ChecksSkipped {
+		checks = skippedFinalTests
+	}
+	reason.WriteString(marshal.VerificationNotAccepted + " " + checks + " The independent architecture review withheld delivery.")
 	for _, point := range e.points() {
 		reason.WriteString(" " + point)
 	}

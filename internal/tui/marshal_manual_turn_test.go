@@ -282,14 +282,37 @@ func TestManualReviewRunningOffersNoMerge(t *testing.T) {
 }
 
 func TestSkippedExitKeepsManualAction(t *testing.T) {
-	w := &Workspace{}
-	in, run := manualIdleFlow(w, marshal.HandedIn)
-	step := in.manualTurn.step
-	run.Tasks[0].OwnerCheckState, run.Tasks[0].OwnerCheckLine = marshal.OwnerCheckNotRun, marshal.CheckSkippedReason
-	in.manualTurn = nil
-	w.applyManualFlow(&in)
-	if turn := in.manualTurn; turn == nil || turn.step != step || turn.checkFailed != "" || !strings.Contains(turn.ask(), "not run") || len(manualCheckFailedTasks(run)) != 0 {
-		t.Fatalf("%+v", turn)
+	for _, reason := range []string{marshal.CheckSkippedReason, "checks skipped (--skip-tests)"} {
+		t.Run(reason, func(t *testing.T) {
+			log := recordActions(t)
+			w := typingWorkspace(t)
+			in, run := manualIdleFlow(w, marshal.HandedIn)
+			step := in.manualTurn.step
+			if reason == marshal.CheckSkippedReason {
+				run.Tasks[0].OwnerCheckState, run.Tasks[0].OwnerCheckLine = marshal.OwnerCheckNotRun, reason
+			} else {
+				run.Tasks[0].OwnerCheckState = ""
+				run.Tasks[0].HandInChecksOmitted = true
+			}
+			in.manualTurn = nil
+			w.applyManualFlow(&in)
+			if turn := in.manualTurn; turn == nil || turn.step != step || turn.checkFailed != "" || !strings.Contains(turn.ask(), "not run") || len(manualCheckFailedTasks(run)) != 0 {
+				t.Errorf("%s: %+v", reason, turn)
+			}
+			w.setMarshalPanel(in.panel)
+			c := newTypingClock(t)
+			w.frameLinesFull(100, 30)
+			at := c.now.Add(5 * time.Second)
+			c.advance(at)
+			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: 'y', At: at})
+			c.advance(at.Add(2 * time.Second))
+			if step == "review" {
+				w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter, At: c.now})
+			}
+			if got := log.String(); !strings.Contains(got, "command /marshal "+step+" order-1") {
+				t.Errorf("y dispatched %q", got)
+			}
+		})
 	}
 }
 

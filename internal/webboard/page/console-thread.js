@@ -1,5 +1,6 @@
 // Create one view per session. Mount element in a height-constrained slot
-// before calling update(snapshot). Discard the view on session change.
+// before calling update(snapshot). On session change call dispose() and
+// discard the view; it releases the resize listener or observer.
 // The wire adapter supplies ordered, bounded, display-safe vm.Thread snapshots
 // after validation and secret masking, never provider records or deltas:
 //   {available, resync, truncated, turns: [{id, state, prompt,
@@ -141,7 +142,10 @@ function createConsoleThread() {
     syncJump();
   }
 
-  function onScroll() {
+  // A manual scroll can move the viewport before its scroll event is
+  // delivered. Reconcile intent from the position itself, so an update in
+  // between never pins the view back to the end.
+  function track() {
     const top = viewport.scrollTop;
     if (atEnd()) {
       if (top > lastTop) following = true;
@@ -149,6 +153,10 @@ function createConsoleThread() {
       following = false;
     }
     lastTop = top;
+  }
+
+  function onScroll() {
+    track();
     syncJump();
   }
 
@@ -167,16 +175,27 @@ function createConsoleThread() {
     following = true;
     pin();
   });
+  let observer = null;
+  let resizeTarget = null;
   if (typeof ResizeObserver === "function") {
-    const observer = new ResizeObserver(onResize);
+    observer = new ResizeObserver(onResize);
     observer.observe(viewport);
     observer.observe(list);
   } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-    window.addEventListener("resize", onResize);
+    resizeTarget = window;
+    resizeTarget.addEventListener("resize", onResize);
+  }
+
+  function dispose() {
+    if (observer) observer.disconnect();
+    if (resizeTarget) resizeTarget.removeEventListener("resize", onResize);
+    observer = resizeTarget = null;
   }
 
   const rows = new Map();
   const spoken = new Map();
+  // Rows whose state the live region currently describes.
+  let voiced = new Map();
   let wasBusy = false;
 
   function remember(key, state) {
@@ -205,6 +224,9 @@ function createConsoleThread() {
   function update(snapshot) {
     const next = new Map();
     function add(turn, id, kind, text, state) {
+      // A reply whose whole text was withheld has nothing to show. Its
+      // block completing says nothing about the turn.
+      if (kind === "text" && state === "complete" && !text) return;
       const key = JSON.stringify([turn, id, kind]);
       const view = rows.get(key) || (kind === "tool_use" ? tool() : message(kind));
       next.set(key, {view, kind, text, state: outcome(state, kind, snapshot.resync)});
@@ -220,6 +242,7 @@ function createConsoleThread() {
       }
     }
 
+    track();
     if (!snapshot.available) following = true;
     // Anchor to a surviving row before changing heights or evicting history.
     const follow = following;
@@ -251,6 +274,7 @@ function createConsoleThread() {
     }
     let cursor = list.firstChild;
     const announcements = [];
+    const announced = new Map();
     let busy = false;
     for (const [key, {view, kind, text, state}] of next) {
       if (state === "Streaming" || state === "Running" || state === "Queued") busy = true;
@@ -265,6 +289,7 @@ function createConsoleThread() {
       if (msg) {
         if (prevSpoken !== state || (existed && kind !== "prompt" && prevText !== text)) {
           announcements.push(msg);
+          announced.set(key, state);
           remember(key, state);
         }
       } else if (state === "Streaming" || state === "Queued" || (kind === "prompt" && state === "Running")) {
@@ -278,6 +303,17 @@ function createConsoleThread() {
     if (announcements.length) {
       const text = announcements.join(". ");
       live.textContent = live.textContent === text ? text + "\u00A0" : text;
+      voiced = announced;
+    } else {
+      // Clear a statement whose row was removed or silently invalidated,
+      // such as by a gap or disconnect. Replays leave it untouched.
+      for (const [key, state] of voiced) {
+        if (next.get(key)?.state !== state) {
+          if (live.textContent) live.textContent = "";
+          voiced = new Map();
+          break;
+        }
+      }
     }
     if (follow) {
       pin();
@@ -290,5 +326,5 @@ function createConsoleThread() {
     }
   }
 
-  return {element, update};
+  return {element, update, dispose};
 }
