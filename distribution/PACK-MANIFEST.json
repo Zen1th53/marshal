@@ -21525,6 +21525,11 @@
       "bytes": 5424
     },
     {
+      "path": "internal/webboard/console_settings_adapter_test.go",
+      "sha256": "25c3205a7d300efeed83bd52b56b06c8535682bd1b610452ead8a72be4ddb2e8",
+      "bytes": 6173
+    },
+    {
       "path": "internal/webboard/console_settings_test.go",
       "sha256": "547a187f41b654e93c9709a9bfb33dd3c91d1ae2b409aba5c63569487567c343",
       "bytes": 27237
@@ -21730,6 +21735,11 @@
       "bytes": 15052
     },
     {
+      "path": "internal/webboard/page/console-settings-adapter.js",
+      "sha256": "05570b97e90f429976dae020da7e2fb99b91222ba0db9a8fec69ef9318e7ca4d",
+      "bytes": 6568
+    },
+    {
       "path": "internal/webboard/page/console-settings.css",
       "sha256": "6b695a0e3355c7178b01f41ef18cd019365a6f7421c8e126a37884230b3d300e",
       "bytes": 4376
@@ -21913,6 +21923,11 @@
       "path": "internal/webboard/testdata/console-runs.cjs",
       "sha256": "756ec627deffd3458ad162541f88e118b85f19e41687f6771eeefa6f3f316230",
       "bytes": 10341
+    },
+    {
+      "path": "internal/webboard/testdata/console-settings-adapter.cjs",
+      "sha256": "3cc3ff671536e8998fd0209dc38817c8274e9f60a39598a5a51b54ecd6462a58",
+      "bytes": 15694
     },
     {
       "path": "internal/webboard/testdata/console-settings.cjs",
