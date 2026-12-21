@@ -1157,14 +1157,19 @@ func TestConsoleManualPauseRecovery(t *testing.T) {
 }
 
 func TestConsoleRecoveryCheckAdvice(t *testing.T) {
+	// Omitted checks and skipped tests are said inside the merge row itself;
+	// a check that could not run on the result still has its own row.
 	for _, tc := range []struct {
 		name     string
 		omitted  bool
+		reason   string
 		advisory bool
 		rows     int
+		inline   string
 	}{
-		{"check omitted", true, true, 4},
-		{"command reported skipped tests", false, false, 3},
+		{"check omitted", true, "", false, 3, "check not run: checks skipped (--skip-tests)"},
+		{"command reported skipped tests", false, marshal.CheckSkippedReason, false, 3, ""},
+		{"check could not start", false, "the check could not start", true, 4, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := emptyBoardWorkspace(t)
@@ -1180,7 +1185,7 @@ func TestConsoleRecoveryCheckAdvice(t *testing.T) {
 			if !tc.omitted {
 				task.ResultCommit, task.OwnerCheckCommit = "result", "result"
 				task.OwnerCheckCommand = "check"
-				task.OwnerCheckState, task.OwnerCheckLine = marshal.OwnerCheckNotRun, marshal.CheckSkippedReason
+				task.OwnerCheckState, task.OwnerCheckLine = marshal.OwnerCheckNotRun, tc.reason
 			}
 			// The other task has its own missing check and still needs a decision.
 			run.Tasks[1].State = marshal.Accepted
@@ -1194,6 +1199,10 @@ func TestConsoleRecoveryCheckAdvice(t *testing.T) {
 			if !b.Home.MergeResolvesPause || b.Home.MergeCheckAdvisory != tc.advisory ||
 				b.Inbox.Count != tc.rows || len(b.Inbox.Lines) != tc.rows {
 				t.Fatalf("recovery facts %+v, inbox %+v", b.Home, b.Inbox)
+			}
+			merge := slices.IndexFunc(b.Inbox.Lines, func(line string) bool { return strings.HasPrefix(line, "T01 ") })
+			if merge < 0 || tc.inline != "" && !strings.Contains(b.Inbox.Lines[merge], tc.inline) {
+				t.Fatalf("merge row lost its check advice %q: %q", tc.inline, b.Inbox.Lines)
 			}
 			checkConsoleObligations(t, b, vm.RunPaused, &vm.Attention{Kind: vm.AttentionPause, Remaining: new(2)})
 		})

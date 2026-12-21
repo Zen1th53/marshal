@@ -16731,8 +16731,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_flow_test.go",
-      "sha256": "9fa838fb807c2d83c7ae0029e3b374001495d5a7b49a7ee64c81b6098c646d0f",
-      "bytes": 61252
+      "sha256": "d804f5f5eb1a25458ff91b33b7e1db4e0a9beec3af44a20a6de496019a0e0079",
+      "bytes": 61865
     },
     {
       "path": "internal/tui/boardv2_collect_limits.go",
@@ -17273,6 +17273,16 @@
       "path": "internal/tui/composer_wrap_test.go",
       "sha256": "59159a17ed8e25c432429fae55eddc0b9351c334801e483dad01a93d27c96eea",
       "bytes": 992
+    },
+    {
+      "path": "internal/tui/console_attention.go",
+      "sha256": "6ed2877e5a073c2d03d9c6257abd49cec9ee816dfc8b7a268c4bdf061008563f",
+      "bytes": 9779
+    },
+    {
+      "path": "internal/tui/console_attention_test.go",
+      "sha256": "ba517a48cc9865ec5a180d7a2ea509a19e9b684a85b56f26b512085b1689d237",
+      "bytes": 9404
     },
     {
       "path": "internal/tui/console_core_notice.go",
