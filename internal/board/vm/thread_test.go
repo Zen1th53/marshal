@@ -756,6 +756,23 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"invisible boundary", "status\u200bMARSHAL_MCP_" + "TOKEN=", "QXZ", " after"},
 		{"color boundary", "status\x1b[38:5:1mMARSHAL_MCP_" + "TOKEN=", "QXZ", " after"},
 		{"mixed controls", "status\rMARSHAL_\x00MCP_" + "TOKEN=", "Q\x1b[2KXZ", " after"},
+		{"mixed password", "status\rpass\x00word=", "QXZ", " after"},
+		{"mixed authorization", "status\u200bAuthor\x1b[2Kization: Basic ", "QXZ", " after"},
+		{"mixed token", "status\x1b[2Kgh\x00p_", "QXZ", " after"},
+		{"continued assignment", "MARSHAL_MCP_" + "TOKEN=", "Q\\\nXZ", " after"},
+		{"continued password", "password=\\\r\n  ", "Q\\\r\nXZ", " after"},
+		{"concatenated assignment", "password=", "Q'XZ'", " after"},
+		{"escaped assignment", "password=", `Q\ XZ`, " after"},
+		{"encoded command", `{"cmd":"run --token=`, `\"Q XZ\"`, ` after"}`},
+		{"encoded nested quote", `{"cmd":"run --token `, `\"Q\\\" XZ\"`, ` after"}`},
+		{"encoded multiline", "{\n  \"cmd\": \"run --token=", `\"Q\nXZ\"`, "\"\n}"},
+		{"encoded delimiter", `{"cmd":"run --token=`, `\u0022Q XZ\u0022`, ` after"}`},
+		{"encoded space", `{"cmd":"run --token=`, `Q\\ XZ`, ` after"}`},
+		{"structured cookie", `{"Cookie":`, `"id=Q XZ"`, `,"ok":true}`},
+		{"formatted cookie", "{\n  \"Set-Cookie\" :\n  ", `"id=Q\" XZ; Path=/"`, "\n}"},
+		{"key with token", threadSynthetic("-----BEGIN PRIVATE", " KEY-----\ney", "J"), strings.Repeat("Q", 20) + "\n" + strings.Repeat("XZ", 12), threadSynthetic("\n-----END PRIVATE", " KEY-----\nafter")},
+		{"quoted argument", `"--token=`, "QXZ", `" followed by ordinary prose`},
+		{"quoted array argument", `["--token=`, "Q XZ", `","--verbose","details"]`},
 		{"board color", "http://localhost:8080/?t=", "Q\x1b[38:2::1:2:3mX\x1b[2KZ", " after"},
 		{"continued flag", "run --token \\\n  ", "QXZ", " after"},
 		{"continued equals", "run --api-key=\\\r\n", "QXZ", " after"},
@@ -807,6 +824,12 @@ func TestThreadCredentialSplits(t *testing.T) {
 				check(append(rs, textRecord(3, ct.EventText, full[:i])), ThreadComplete, i)
 				check([]ThreadRecord{start, textRecord(2, ct.EventText, full[:i])}, ThreadComplete, i)
 				check(append(rs, textRecord(3, ct.EventText, full)), ThreadComplete, i)
+				replaced := append(rs, textRecord(3, ct.EventText, full))
+				check(append(replaced, eventRecord(4, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadComplete, i)
+				corrected := ProjectThread(append(rs, textRecord(3, ct.EventText, "ordinary reply")))
+				if corrected.Resync || corrected.Turns[0].Blocks[0].Text != "ordinary reply" {
+					t.Fatalf("correction lost at %d", i)
+				}
 				if i < len(full) {
 					check(append(rs, textRecord(3, ct.EventTextDelta, full[i:])), ThreadStreaming, i)
 				}
@@ -970,5 +993,86 @@ func TestThreadBoundedOrder(t *testing.T) {
 			!ProjectThread(append(rs, result(uint64(len(rs)+1), "hidden"))).Resync {
 			t.Fatal("displaced result changed retained blocks or allowed duplicate")
 		}
+	}
+}
+
+func TestThreadRelatedFinals(t *testing.T) {
+	const value = "QXZ"
+	for n, head := range []string{"Authorization: Basic ", "password=", "status\rpass\x00word=", "run --token ", `{"Cookie":"`} {
+		for split := 1; split < len(head+value); split++ {
+			full := head + value
+			rs := []ThreadRecord{ownerRecord(1, "a", ThreadRunning), textRecord(2, ct.EventTextDelta, full),
+				textRecord(3, ct.EventText, full[:split]),
+				eventRecord(4, ct.Event{Kind: ct.EventToolUse, TurnID: "a", MessageID: "m", ToolID: "call", ToolName: "Read"}),
+				textRecord(5, ct.EventText, full[split:])}
+			other := textRecord(6, ct.EventText, "ordinary reply")
+			other.Event.MessageID = "other"
+			rs = append(rs, other, eventRecord(7, ct.Event{Kind: ct.EventExit, TurnID: "a"}))
+			for k := 2; k <= len(rs); k++ {
+				got := ProjectThread(rs[:k])
+				if got.Resync || got.Truncated || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != max(1, min(k, 6)-2) {
+					t.Fatalf("case %d split %d replay %d lost blocks", n, split, k)
+				}
+				for i, b := range got.Turns[0].Blocks {
+					if b.ID != []uint64{2, 4, 5, 6}[i] || strings.ContainsAny(b.Text, "QXZ") ||
+						i == 1 && (b.Kind != ct.EventToolUse || b.Text != "Read") ||
+						i == 3 && b.Text != "ordinary reply" || i != 1 && k >= 3 && b.State != ThreadComplete {
+						t.Fatalf("case %d split %d replay %d invalid block %d", n, split, k, i)
+					}
+				}
+			}
+		}
+	}
+}
+
+func TestThreadQuotedFlagContext(t *testing.T) {
+	for _, tc := range []struct{ left, right string }{
+		{`"--token=`, `" followed by ordinary prose`},
+		{`'--token=`, `' --verbose details`},
+		{`["--token=`, `","--verbose","details"]`},
+		{`{"cmd":"run --token=`, ` after","note":"details"}`},
+	} {
+		checkThreadMask(t, tc.left+"Q", "XZ"+tc.right, tc.left+"[redacted]"+tc.right, true)
+	}
+}
+
+func TestThreadProtocolPunctuation(t *testing.T) {
+	for sourceIndex, load := range []func() (string, error){constitution.MarshalProtocol, constitution.ManualPlanningProtocol} {
+		source, err := load()
+		if err != nil {
+			t.Fatal("protocol unavailable")
+		}
+		checked := 0
+		for _, line := range strings.Split(source, "\n") {
+			line = threadSpaces(line)
+			if len(line) < threadProtocolLine {
+				continue
+			}
+			prefix := line[:threadProtocolPrefix]
+			for _, suffix := range []string{"…", `"`, " with commentary"} {
+				checkThreadMask(t, "Note: "+prefix, suffix, redaction.Marker, true)
+			}
+			checked++
+		}
+		if checked == 0 {
+			t.Fatalf("no instruction cases for source %d", sourceIndex)
+		}
+	}
+}
+
+func TestThreadMessageContext(t *testing.T) {
+	rs := []ThreadRecord{ownerRecord(1, "a", ThreadRunning),
+		textRecord(2, ct.EventTextDelta, "old reply"),
+		textRecord(3, ct.EventText, "before\nMARSHAL_PROPOSAL synthetic\nstatus\rpass\x00word="),
+		textRecord(4, ct.EventText, "QXZ after"),
+		textRecord(5, ct.EventText, " ordinary reply")}
+	got := ProjectThread(rs)
+	if got.Resync || got.Truncated || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 3 {
+		t.Fatal("invalid related message")
+	}
+	b := got.Turns[0].Blocks
+	if !strings.HasPrefix(b[0].Text, "before\n") || strings.Contains(b[0].Text, "synthetic") ||
+		b[1].Text != redaction.Marker+" after" || b[2].Text != " ordinary reply" {
+		t.Fatal("related message lost prose or exposed private content")
 	}
 }
