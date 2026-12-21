@@ -1680,7 +1680,7 @@ var (
 	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t]+|\n+`)
 	// A direct stop or inability to perform the task outweighs a
 	// first-person observation about an unrelated issue.
-	workerTaskBlock = regexp.MustCompile(`(?i)\b(?:blocked|denied|refused|restricted|(?:` + explicitBlock + `)(?: to)? (?:proceed|continue)|(?:build|task|work|implementation|changes?) (?:is |was |are |were )?(?:` + explicitBlock + `))\b`)
+	workerTaskBlock = regexp.MustCompile(`(?i)\b(?:(?:` + explicitBlock + `)(?: to)? (?:proceed|continue)|(?:build|task|work|implementation|changes?) (?:is |was |are |were )?(?:` + explicitBlock + `))\b`)
 	workerSelfBlock = regexp.MustCompile(`(?i)\b(?:i|we)(?:['’](?:m|re)| (?:am|are|was|were))? (?:` + explicitBlock + `)\b`)
 	// Keep ambiguous words like "only" tied to a scope or stopping context.
 	workerStopTopic  = regexp.MustCompile(`(?i)\b(?:proceed|continue|missing|` + explicitBlock + `)\b`)

@@ -15,13 +15,32 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 	const absent = "I cannot build because the required fixture is absent."
 	const observation = "The parser cannot accept empty input."
 	const blocked = "Build blocked because the required fixture is missing."
+	const refused = "The parser refused empty input."
+	const denied = "The server denied a probe."
+	const restricted = "The filter restricted output."
+	const incidental = "The browser blocked a popup."
+	const task = "The task was blocked by a missing dependency."
 	const warning = "I cannot reproduce the unrelated warning."
 	secret := "ghp_" + strings.Repeat("a", 36)
 	report := "The task cannot continue without " + secret + "\u202e."
 	const clean = "The task cannot continue without " + redaction.Marker + "."
 	const unable = "We were unable to generate the index."
 	intro := strings.Repeat("I inspected the files. ", 250)
+	tail := strings.Repeat("I inspected the files. ", 25)
 	for _, tc := range []struct{ claim, want string }{
+		{absent + " " + refused + " " + tail, absent},
+		{refused + " " + absent + " " + tail, absent},
+		{intro + denied + " " + unable, unable},
+		{intro + unable + " " + denied, unable},
+		{intro + restricted + " " + absent, absent},
+		{intro + absent + " " + restricted, absent},
+		{intro + incidental + " " + absent, absent},
+		{intro + absent + " " + incidental, absent},
+		{intro + warning + " " + refused + " " + task, task},
+		{intro + task + " " + refused + " " + warning, task},
+		{intro + denied + " " + warning + " " + blocked, blocked},
+		{intro + blocked + " " + warning + " " + denied, blocked},
+		{intro + refused, refused},
 		{blocked + " " + warning, blocked + " " + warning},
 		{warning + " " + blocked, warning + " " + blocked},
 		{report + " " + warning, clean + " " + warning},

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When a Manual build makes no changes and a check fails, both replies keep the worker’s explanation even if the report also says “The parser refused empty input.”
+
 - When a Manual build makes no changes and a check fails, both replies keep the full worker report if it fits. In longer reports, a direct blocker such as “Build blocked” takes priority over an unrelated first-person observation.
 
 - When a Manual build makes no changes and a check fails, the reply now favors the worker’s explanation over an unrelated observation such as “The parser cannot accept empty input.”
