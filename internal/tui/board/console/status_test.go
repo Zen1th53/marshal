@@ -515,7 +515,13 @@ func TestStatusSegmentTones(t *testing.T) {
 
 func TestStatusHiddenCredentialsAndFlags(t *testing.T) {
 	wrapped := "?t=" + strings.Repeat("a", 21) + "\n" + strings.Repeat("b", 22)
+	link := "http://localhost:12345/?t=" + strings.Repeat("a", 21) + "\u200b"
 	for _, tc := range []struct{ name, input, want string }{
+		{"repeated control", "demo\r--to\rken synthetic-value", "demo --token [redacted]"},
+		{"repeated control and emoji", "👩‍💻\r--to\rken synthetic-value", "👩‍💻 --token [redacted]"},
+		{"mixed separators", "demo\n--t\to\u2060ken synthetic-value", "demo --token [redacted]"},
+		{"split loopback", link + strings.Repeat("b", 22), redaction.Marker},
+		{"wrapped split loopback", link + strings.Repeat("b", 10) + "\n│ " + strings.Repeat("b", 12), redaction.Marker},
 		{"zero width space", "g\u200bhp_" + strings.Repeat("x", 32), redaction.Marker},
 		{"joiner", "gh\u200dp_" + strings.Repeat("x", 32), redaction.Marker},
 		{"bidi", "ghp\u202e_" + strings.Repeat("x", 32), redaction.Marker},
@@ -550,6 +556,37 @@ func TestStatusHiddenCredentialsAndFlags(t *testing.T) {
 				if !strings.Contains(raw, tc.want) || strings.Contains(raw, "synthetic") || strings.Contains(raw, "xxxx") ||
 					strings.Contains(raw, "fixture123") || strings.Contains(raw, "aaaa") || strings.Contains(raw, "bbbb") {
 					t.Errorf("%s: unexpected project masking", surface)
+				}
+			}
+			check("callback", v.Line(b, 154))
+			check("line", v.RenderLine(b, 160))
+			check("enabled preview", strings.Join(v.Panel(b, 160, 37), "\n"))
+			v.Preference.Layout = settingscatalog.StatusLayout()
+			check("disabled preview", strings.Join(v.Panel(b, 160, 37), "\n"))
+		})
+	}
+}
+
+func TestStatusEngineRedaction(t *testing.T) {
+	const object = `{"token":"fixture123"}`
+	const masked = `{"token":"[redacted]"}`
+	for _, tc := range []struct{ name, provider, model, want string }{
+		{"model", "p", object, "p " + masked},
+		{"nested model", "p", "[" + object + "]", "p [" + masked + "]"},
+		{"provider", object, "m", masked + " m"},
+		{"flag across fields", "--token", "fixture123", "--token [redacted]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			v, b := statusFixture()
+			b.Marshal.Provider, b.Marshal.Model = tc.provider, tc.model
+			if v.values(b)["engine"] != tc.want {
+				t.Error("unexpected engine label")
+			}
+			check := func(surface, output string) {
+				t.Helper()
+				raw := statusSGR.ReplaceAllString(output, "")
+				if !strings.Contains(raw, tc.want) || strings.Contains(raw, "fixture123") {
+					t.Errorf("%s: unexpected engine masking", surface)
 				}
 			}
 			check("callback", v.Line(b, 154))

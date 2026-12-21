@@ -3,6 +3,7 @@ package console
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,10 +84,30 @@ func (v StatusView) glyph(s, ascii string) string {
 	return s
 }
 
+var statusFlagBoundary = regexp.MustCompile(`[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+-`)
+
+func compactStatusText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 func statusText(s string) string {
-	// Board query values can wrap across terminal rows. Flattening first
-	// would turn the wrap into a space inside the credential.
-	s = redaction.RedactBoardLinks(strings.ToValidUTF8(s, "�"))
+	s = strings.ToValidUTF8(s, "�")
+	// A partial loopback match can consume the prefix needed to recognize
+	// the full credential. Compare independent masks before flattening rows.
+	if strings.Contains(s, "?") {
+		masked := redaction.RedactBoardLinks(s)
+		for _, normalize := range []func(string) string{redaction.StripDiagnosticControls, compactStatusText} {
+			if redaction.RedactBoardLinks(normalize(s)) != normalize(masked) {
+				return redaction.Marker
+			}
+		}
+		s = masked
+	}
 	singleLine := func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
 			return ' '
@@ -99,6 +120,13 @@ func statusText(s string) string {
 	// Also check the original rows for independently valid JSON labels.
 	strippedLine := redaction.StripDiagnosticControls(line)
 	forms := []string{line, strippedLine, redaction.StripDiagnosticControls(s), s}
+	// The same control can precede a flag and split its name. Keep the
+	// leading boundary while joining the interrupted name for detection.
+	var bounded string
+	if strings.Contains(s, "-") && (line != s || strippedLine != line) {
+		bounded = statusFlagBoundary.ReplaceAllString(s, " -")
+		forms = append(forms, compactStatusText(bounded))
+	}
 	result, found := line, false
 	for i, form := range forms {
 		if slices.Contains(forms[:i], form) {
@@ -116,11 +144,13 @@ func statusText(s string) string {
 			continue
 		}
 		if strings.ContainsRune(s, '\u200d') && !strings.ContainsRune(form, '\u200d') {
-			source := s
+			source, strip := s, redaction.StripDiagnosticControls
 			if form == strippedLine {
 				source = line
+			} else if bounded != "" && form == compactStatusText(bounded) {
+				source, strip = bounded, compactStatusText
 			}
-			masked = preserveStatusEmoji(source, masked)
+			masked = preserveStatusEmoji(source, masked, strip)
 		}
 		result = strings.Map(singleLine, masked)
 		if result != masked {
@@ -134,7 +164,7 @@ func statusText(s string) string {
 
 // Keep joiners inside emoji only if the result agrees with the fully
 // stripped mask. A joiner can also be part of a concealed credential.
-func preserveStatusEmoji(s, masked string) string {
+func preserveStatusEmoji(s, masked string, strip func(string) string) string {
 	var b strings.Builder
 	g := uniseg.NewGraphemes(s)
 	for g.Next() {
@@ -142,10 +172,10 @@ func preserveStatusEmoji(s, masked string) string {
 		if g.Width() == 2 && strings.ContainsRune(cluster, '\u200d') {
 			b.WriteString(cluster)
 		} else {
-			b.WriteString(redaction.StripDiagnosticControls(cluster))
+			b.WriteString(strip(cluster))
 		}
 	}
-	if candidate := redaction.PrivateWithoutHome(b.String()); redaction.StripDiagnosticControls(candidate) == masked {
+	if candidate := redaction.PrivateWithoutHome(b.String()); strip(candidate) == masked {
 		return candidate
 	}
 	return masked
@@ -170,8 +200,11 @@ func displayedLimit(m vm.Marshal) (string, int, bool) {
 // values is shared by the editor previews and the fitted line.
 func (v StatusView) values(b vm.Board) map[string]string {
 	m, p, h := b.Marshal, b.Plan, b.System
+	// Each field can be structured JSON. Check the join too, since a
+	// flag in the provider can take its value from the model.
+	engine := statusText(m.Provider) + " " + statusText(m.Model)
 	out := map[string]string{
-		"engine": statusText(m.Provider + " " + m.Model),
+		"engine": statusText(engine),
 		"path":   statusText(b.Top.Project),
 		"branch": statusText(v.Branch),
 	}
