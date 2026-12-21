@@ -1,0 +1,1275 @@
+package vm
+
+import (
+	"regexp"
+	"regexp/syntax"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/Zen1th53/marshal/internal/usage"
+)
+
+// ThreadRecord is a collector observation, not a provider event format.
+// SessionID and Seq belong to the host replay stream. Supply either an
+// observed owner Turn with State (queued, running, refused or interrupted)
+// or a transport Event (session metadata and idle exits may lack a turn ID).
+// A pending outbox alone proves no state.
+type ThreadRecord struct {
+	SessionID string
+	Seq       uint64
+	Turn      chattransport.Turn
+	State     ThreadState
+	Event     chattransport.Event
+}
+
+type ThreadState string
+
+const (
+	ThreadQueued      ThreadState = "queued"
+	ThreadRunning     ThreadState = "running"
+	ThreadStreaming   ThreadState = "streaming"
+	ThreadComplete    ThreadState = "complete"
+	ThreadFailed      ThreadState = "failed"
+	ThreadRefused     ThreadState = "refused"
+	ThreadInterrupted ThreadState = "interrupted"
+	ThreadUnavailable ThreadState = "unavailable"
+)
+
+// Thread is a snapshot of one session. The zero value has no source.
+// Resync means only a contiguous prefix was usable. Truncated flags
+// eviction of older turns, omitted trailing blocks or clipped text.
+type Thread struct {
+	Available bool
+	Resync    bool
+	Truncated bool
+	Turns     []ThreadTurn
+}
+
+// ThreadTurn.ID is an opaque session-local key derived from the first owner
+// observation. Transport IDs are private and only used for correlation.
+type ThreadTurn struct {
+	ID     string
+	State  ThreadState
+	Prompt string
+	Blocks []ThreadBlock
+}
+
+// ThreadBlock.ID is the first observation's sequence within this session.
+// Kind is EventText (including streaming text) or EventToolUse. Tool blocks
+// expose only the name and outcome. Arguments, output, duration and provider
+// diagnostics have no display-safe source here.
+type ThreadBlock struct {
+	ID    uint64
+	Kind  chattransport.EventKind
+	State ThreadState
+	Text  string
+}
+
+const (
+	threadTurns   = 16
+	threadBlocks  = 16
+	threadBytes   = 4096
+	threadIDBytes = 128
+
+	// Keep extra context for detection, never publish a partially scanned value.
+	threadScanBytes     = 8 * threadBytes
+	threadReplayTurns   = 4 * threadTurns
+	threadToolIDs       = 4 * threadBlocks
+	omittedTool         = -1
+	resolvedOmittedTool = -2
+)
+
+type turnReplay struct {
+	ThreadTurn
+	messageIDs [threadBlocks]string // retained after a final closes its stream
+	messages   map[string]int
+	tools      map[string]int
+	streams    map[int]*strings.Builder // nil entry means provisional overflow
+	order      []int                    // display order, independent of replay indices
+	evicted    bool
+}
+
+// ProjectThread consumes a single session's ordered replay starting at 1.
+// Replays must retain original sequence numbers, including for identical
+// adjacent deltas. Rebuild from the source after a gap. No replay can be
+// inferred from a last answer. Callers must apply their known-secret policy
+// before display. Native session metadata does not identify a host session.
+// Display eviction preserves active correlation up to threadReplayTurns.
+// Excess active turns or tool IDs require resync. Terminal IDs outside the
+// replay window and arbitrary incomplete credential fragments cannot be inferred.
+func ProjectThread(records []ThreadRecord) Thread {
+	var out Thread
+	if len(records) == 0 || !threadID(records[0].SessionID) {
+		return out
+	}
+	turns := make(map[string]*turnReplay)
+	var order []*turnReplay
+	var last uint64
+replay:
+	for _, r := range records {
+		if r.SessionID != records[0].SessionID || r.Seq == 0 || r.Seq > last+1 {
+			out.Resync = true
+			break
+		}
+		if r.Seq <= last {
+			continue
+		}
+		last = r.Seq
+		if r.Turn == (chattransport.Turn{}) && r.State == "" {
+			if r.Event.Kind == chattransport.EventSession {
+				continue
+			}
+			if r.Event.Kind == chattransport.EventExit && r.Event.TurnID == "" {
+				// A provider may exit before a send or after clearing its turn ID.
+				for _, other := range turns {
+					if other.State == ThreadRunning {
+						out.Resync = true
+						break replay
+					}
+				}
+				continue
+			}
+		}
+		id := r.Event.TurnID
+		if r.Event.Kind == "" {
+			id = r.Turn.ID
+		}
+		if !threadID(id) {
+			out.Resync = true
+			break
+		}
+		t := turns[id]
+		if t == nil {
+			if r.Event.Kind != "" {
+				out.Resync = true
+				break
+			}
+			t = &turnReplay{
+				ThreadTurn: ThreadTurn{ID: "t" + strconv.FormatUint(r.Seq, 10)},
+				messages:   make(map[string]int),
+				tools:      make(map[string]int),
+				streams:    make(map[int]*strings.Builder),
+			}
+		}
+		if !t.apply(r, &out) {
+			out.Resync = true
+			break
+		}
+		if turns[id] != nil {
+			continue
+		}
+		if len(turns) == threadReplayTurns {
+			for key, old := range turns {
+				// The oldest visible turn leaves the window on this insertion.
+				if (old.evicted || old == order[0]) && old.State != ThreadRunning && old.State != ThreadQueued {
+					delete(turns, key)
+				}
+			}
+			if len(turns) == threadReplayTurns {
+				out.Resync = true
+				break
+			}
+		}
+		if len(order) == threadTurns {
+			order[0].evicted = true
+			order[0].streams = nil
+			order = order[1:]
+			out.Truncated = true
+		}
+		turns[strings.Clone(id)] = t
+		order = append(order, t)
+	}
+	for _, t := range order {
+		if out.Resync && (t.State == ThreadRunning || t.State == ThreadQueued) {
+			t.finish(ThreadUnavailable)
+		}
+		t.Prompt = out.display(t.Prompt, "")
+		var blocks []ThreadBlock
+		groups := make(map[string][]int)
+		for _, i := range t.order {
+			b := t.Blocks[i]
+			if stream, pending := t.streams[i]; pending {
+				if stream == nil {
+					out.Truncated = true
+					b.Text = redaction.Marker
+				} else {
+					b.Text = stream.String()
+				}
+			}
+			if b.Kind == chattransport.EventText {
+				id := t.messageIDs[i]
+				groups[id] = append(groups[id], len(blocks))
+			} else {
+				b.Text = out.display(b.Text, "")
+			}
+			blocks = append(blocks, b)
+		}
+		for _, indices := range groups {
+			out.displayMessage(blocks, indices)
+		}
+		t.Blocks = blocks
+		out.Turns = append(out.Turns, t.ThreadTurn)
+	}
+	out.Available = len(order) > 0
+	return out
+}
+
+// One message can end in several authoritative text blocks interleaved
+// with tools. Scan the retained text together, then project the marks
+// back onto the original blocks. Never carry a superseded draft forward.
+func (out *Thread) displayMessage(blocks []ThreadBlock, indices []int) {
+	if len(indices) == 1 {
+		b := &blocks[indices[0]]
+		b.Text = out.display(b.Text, b.State)
+		return
+	}
+	parts := make([]string, len(indices))
+	for n, i := range indices {
+		s := blocks[i].Text
+		if len(s) > threadScanBytes || !utf8.ValidString(s) {
+			out.Truncated = true
+			for _, j := range indices {
+				blocks[j].Text = redaction.Marker
+			}
+			return
+		}
+		parts[n] = s
+	}
+	// A CSI sequence can itself straddle a block edge. Preserve source
+	// offsets until the controls have been removed from each part.
+	source := strings.Join(parts, "")
+	if threadCSI.MatchString(source) {
+		source = threadCSI.ReplaceAllStringFunc(source, func(seq string) string {
+			return strings.Repeat("\x00", len(seq))
+		})
+	}
+	original := strings.ReplaceAll(source, "\r\n", "\n")
+	raw := source
+	labels := make(threadMarks, 0, len(source))
+	for n, part := range parts {
+		part, source = source[:len(part)], source[len(part):]
+		parts[n] = redaction.StripDiagnosticControls(part)
+		for range len(parts[n]) {
+			labels = append(labels, byte(n))
+		}
+	}
+	text := strings.Join(parts, "")
+	state := blocks[indices[len(indices)-1]].State
+	partial := state != ThreadComplete
+	marks := threadScan(text)
+	marks.boundaries(raw, text, labels)
+	// The start of a block is also a possible line start. If a proposal
+	// follows prose without a newline, suppress through its logical end.
+	pos := 0
+	for _, part := range parts {
+		if pos > 0 && text[pos-1] != '\n' {
+			line, _, newline := strings.Cut(text[pos:], "\n")
+			if threadProposalLine(line, partial && !newline) {
+				marks.hide(pos, pos+len(line), threadOmitMark)
+			}
+		}
+		pos += len(part)
+	}
+	// Keep source labels aligned through the same line filtering as the
+	// security marks. A removed proposal may occupy several entire blocks.
+	originalLen := len(text)
+	_, labels = threadProse(text, partial, labels)
+	text, marks = threadProse(text, partial, marks)
+	if threadWithhold(text, partial) {
+		marks.hide(0, len(text), threadSecretMark)
+	}
+	// Recheck the visible prose, since removing a line can form a new match.
+	if len(text) != originalLen {
+		for i, kind := range threadScan(text) {
+			if kind != 0 {
+				marks[i] = kind
+			}
+		}
+	}
+	// A block that ended inside a URI password was withheld on its own.
+	// Keep that decision unless the next block completes a host and port.
+	for i := 1; i < len(labels); i++ {
+		if labels[i] != labels[i-1] {
+			if span := threadPendingSpan(text, i); span != nil {
+				marks.hide(span[0], span[1], threadSecretMark)
+			}
+		}
+	}
+	pos = 0
+	for n := range parts {
+		start := pos
+		for pos < len(labels) && labels[pos] == byte(n) {
+			pos++
+		}
+		part := text[start:pos]
+		local := marks[start:pos]
+		// A block can also begin a standalone credential even when the
+		// previous block ended in a word.
+		weak := threadEmbeddedPrefix(text, start)
+		context := threadFlagContext(text, start)
+		for j, kind := range threadScan(text[context:pos])[start-context:] {
+			if kind == threadTokenMark && j < weak {
+				continue
+			}
+			if kind != 0 && local[j] == 0 {
+				local[j] = kind
+			}
+		}
+		// A single token crossing a tool has only one replacement.
+		if start > 0 && marks[start-1] == threadTokenMark {
+			for len(local) > 0 && local[0] == threadTokenMark {
+				local, part = local[1:], part[1:]
+			}
+		}
+		parts[n] = local.render(part)
+	}
+	threadFinishParts(parts)
+	if len(original) != originalLen && threadAmbiguous(original, strings.Join(parts, ""), state) {
+		for n := range parts {
+			parts[n] = redaction.Marker
+		}
+	}
+	for n, i := range indices {
+		b := &blocks[i]
+		// Do not reinterpret a cut through a safe URL, email or quoted
+		// argument as the end of that value.
+		if parts[n] == redaction.StripDiagnosticControls(b.Text) && !threadCSI.MatchString(b.Text) {
+			b.Text = redaction.StripDiagnosticControls(out.prefix(b.Text))
+		} else {
+			b.Text = out.prefix(parts[n])
+		}
+	}
+}
+
+// Run the shared detectors on intact message text. Keep unchanged prose
+// on its side of each tool, even when a replacement spans a block edge.
+func threadFinishParts(parts []string) {
+	text := strings.Join(parts, "")
+	safe := threadFinish(text)
+	if safe == text {
+		return
+	}
+	// For account-only changes keep the masked local part and domain on
+	// their original sides of each edge, including when case changes.
+	if strings.Contains(text, "@") && threadEmail.ReplaceAllStringFunc(text, threadMaskAddress) == safe {
+		threadAccountParts(parts, text, safe)
+		return
+	}
+	// Shared transforms return text without offsets. Re-sanitize only the
+	// prefixes ending at a block edge (at most threadBlocks-1). An edit
+	// crossing that edge may invalidate the tail of the prefix. Only take
+	// the part confirmed by the full scan, always from its safe output.
+	pos, prev := 0, 0
+	for i, part := range parts {
+		pos += len(part)
+		end := len(safe)
+		if pos < len(text) {
+			prefix := threadFinish(text[:pos])
+			end = prev
+			for end < min(len(prefix), len(safe)) && prefix[end] == safe[end] {
+				end++
+			}
+			for end > prev && end < len(safe) && !utf8.RuneStart(safe[end]) {
+				end--
+			}
+		}
+		parts[i] = safe[prev:end]
+		prev = end
+	}
+}
+
+// Translate cuts through the account mask by rune. The ellipsis belongs
+// to the first withheld character. Domain clipping consumes no extra space.
+func threadAccountParts(parts []string, text, safe string) {
+	matches := threadEmail.FindAllStringIndex(text, -1)
+	pos, prev, delta := 0, 0, 0
+	for i, part := range parts {
+		pos += len(part)
+		for len(matches) > 0 && matches[0][1] <= pos {
+			a, b := matches[0][0], matches[0][1]
+			delta += len(threadMaskAddress(text[a:b])) - (b - a)
+			matches = matches[1:]
+		}
+		end := pos + delta
+		if len(matches) > 0 && matches[0][0] < pos {
+			a, b := matches[0][0], matches[0][1]
+			masked := threadMaskAddress(text[a:b])
+			local, domain, ok := strings.Cut(masked, "@")
+			end = a + delta
+			if ok {
+				left, right, at := strings.Cut(text[a:pos], "@")
+				end += threadRuneOffset(local, utf8.RuneCountInString(left))
+				if at {
+					end += 1 + threadRuneOffset(domain, utf8.RuneCountInString(right))
+				}
+			}
+		}
+		parts[i] = safe[prev:end]
+		prev = end
+	}
+}
+
+func threadRuneOffset(s string, n int) int {
+	for i := range s {
+		if n == 0 {
+			return i
+		}
+		n--
+	}
+	return len(s)
+}
+
+func threadID(s string) bool {
+	return len(s) > 0 && len(s) <= threadIDBytes && utf8.ValidString(s) &&
+		strings.TrimSpace(s) != "" && !strings.ContainsAny(s, "\n\t") &&
+		redaction.StripDiagnosticControls(s) == s
+}
+
+// A port is ambiguous until the authority ends. Never include a path,
+// query or fragment in the search for the userinfo delimiter.
+const threadScheme = `(?i)\b[a-z][a-z0-9+.-]*://`
+const threadPort = `(?:[^:/?#\s@]+|\[[0-9A-Fa-f:.]+\]):[0-9]+`
+
+var threadPartialURI = regexp.MustCompile(threadScheme + `[^:/?#\s@]*:[^@/?#\s]*$`)
+var threadHostPort = regexp.MustCompile(`^` + threadPort + `[.,;!?)\]}>"'\x60]*$`)
+var threadUserinfo = regexp.MustCompile(threadScheme + `[^:/?#\s@]*:[^@/?#\s]*@`)
+var threadPortPath = regexp.MustCompile(threadScheme + threadPort + `[/#?][^\s]*`)
+
+func threadPendingPassword(s string) bool {
+	uri := threadPartialURI.FindString(s)
+	_, authority, ok := strings.Cut(uri, "://")
+	return ok && !threadHostPort.MatchString(authority)
+}
+
+// Return the whole URI when text[:pos] ends inside a pending password and
+// the joined authority is neither a host and port nor complete userinfo.
+func threadPendingSpan(text string, pos int) []int {
+	head := strings.TrimRightFunc(text[:pos], unicode.IsSpace)
+	if !threadPendingPassword(head) {
+		return nil
+	}
+	end := len(head)
+	if end == pos {
+		end = len(text)
+		if i := strings.IndexAny(text[pos:], "/?#@ \t\n"); i >= 0 {
+			end = pos + i
+		}
+		if end < len(text) && text[end] == '@' || !threadPendingPassword(text[:end]) {
+			return nil
+		}
+	}
+	return []int{threadPartialURI.FindStringIndex(head)[0], end}
+}
+
+// Shared credential detection treats even a path @ as ending userinfo.
+// Escape it through that pass only. NUL cannot occur in normalized input.
+// Keep dotted email addresses half-masked even inside URLs.
+func threadEscapePath(uri string) string {
+	uri = threadEmail.ReplaceAllStringFunc(uri, func(address string) string {
+		_, domain, _ := strings.Cut(address, "@")
+		if strings.Contains(domain, ".") {
+			return threadMaskAddress(address)
+		}
+		return address
+	})
+	return strings.ReplaceAll(uri, "@", "\x00")
+}
+
+func threadMaskAddress(address string) string {
+	if masked := usage.MaskEmail(address); masked != "" {
+		return masked
+	}
+	return redaction.Marker
+}
+
+// Keep the shared netrc envelope intact when another match inside it
+// would otherwise replace the machine or login before the shared pass.
+var threadNetrc = regexp.MustCompile(`(?i)\b(?:machine\s+\S+|default)[\s\S]{0,100}?\bpassword\s+\S+`)
+
+// Streaming snapshots can stop inside a short header value or a quoted
+// assignment. Consume escaped delimiters and withhold through the matching
+// quote or end of input before generic assignment redaction loses context.
+var threadAuthorization = regexp.MustCompile(`(?i)\bauthorization\s*:\s*(?:basic|bearer)\s+[^\s,;]+`)
+
+const threadSecretName = `(?:[a-z0-9]+[_-])*(?:secret|(?:access|refresh|auth)?token|(?:api|private)?key|credentials?|passwd|password|passphrase|authorization|auth|clientsecret)(?:[_-][a-z0-9]+)*`
+const threadDoubleValue = `"(?:[^"\\]|\\.)*"?`
+const threadQuotedValue = `(?:` + threadDoubleValue + `|'(?:[^'\\]|\\.)*'?)`
+
+// Match heads independently of values. A flag may itself be inside a
+// quoted argument, or it may introduce a shell word made of several parts.
+const threadFlag = `-{1,2}(?:[a-z0-9]+[-_])*(?:token|e[-_]?mail|password|passwd|passphrase|secret|api[-_]?key|access[-_]?key|private[-_]?key|auth|credentials?|cookie|bearer)(?:[-_][a-z0-9]+)*`
+const threadContinuation = `(?:\\\n[ \t]*)*`
+
+var threadArrayFlag = regexp.MustCompile(`(?i)("` + threadFlag + `"\s*,\s*")(?:[^"\\]|\\.)+`)
+var threadFlagHead = regexp.MustCompile(`(?i)(?:^|[\s"'\x60(\[{=,:;|&])` + threadFlag + `["']?(?:\\\n)*(?:=|[ \t]+)` + threadContinuation)
+var threadAssignment = regexp.MustCompile(`(?i)\b(?:` + threadSecretName + `|(?:set-)?cookie)["']?\s*[:=]\s*` + threadContinuation)
+var threadShellWord = regexp.MustCompile(`(?s)^(?:` + threadQuotedValue + `|[^\s"'\\;]|\\.)+`)
+var threadStructuredValue = regexp.MustCompile(`(?s)^(?:` + threadQuotedValue + `|[^\s,}\]"'{\[]+)`)
+var threadPropertyName = regexp.MustCompile(`(?i)^(?:` + threadSecretName + `|(?:set-)?cookie)$`)
+var threadPropertySeparator = regexp.MustCompile(`^\s*:\s*`)
+var threadFlagName = regexp.MustCompile(`(?i)^` + threadFlag + `$`)
+var threadArrayValue = regexp.MustCompile(`^\s*,\s*"((?:[^"\\]|\\.)*)`)
+var threadDouble = regexp.MustCompile(`(?s)` + threadDoubleValue)
+
+// An apostrophe within a word cannot open a quoted argument. Keep byte
+// positions in the original string, including for non-ASCII contractions.
+func threadLiterals(s string) [][]int {
+	var spans [][]int
+	for i := 0; i < len(s); i++ {
+		q := s[i]
+		if q != '"' && q != '\'' {
+			continue
+		}
+		if q == '\'' {
+			prev, _ := utf8.DecodeLastRuneInString(s[:i])
+			if unicode.IsLetter(prev) || unicode.IsDigit(prev) {
+				continue
+			}
+		}
+		start := i
+		for i++; i < len(s) && s[i] != q; i++ {
+			if s[i] == '\\' {
+				i++
+			}
+		}
+		spans = append(spans, []int{start, min(i+1, len(s))})
+	}
+	return spans
+}
+
+var threadKey = regexp.MustCompile(`(?is)-----BEGIN[ A-Z0-9_-]* PRIVATE KEY-----.*?(?:-----END[ A-Z0-9_-]* PRIVATE KEY-----|$)`)
+
+// A byte belongs to the union of all matches. In particular a token inside
+// a key body must never alter the input seen by the enclosure detector.
+type threadMarks []byte
+
+const (
+	threadSecretMark byte = iota + 1
+	threadFlagMark
+	threadTokenMark
+	threadOmitMark
+)
+
+func (m threadMarks) hide(start, end int, kind byte) {
+	for i := start; i < end; i++ {
+		m[i] = kind
+	}
+}
+
+func (m threadMarks) render(s string) string {
+	var out strings.Builder
+	start := 0
+	for i := 0; i < len(m); {
+		if m[i] == 0 {
+			i++
+			continue
+		}
+		out.WriteString(s[start:i])
+		omit := m[i] == threadOmitMark
+		if m[i] == threadFlagMark {
+			out.WriteString("[redacted]")
+		} else if !omit {
+			out.WriteString(redaction.Marker)
+		}
+		for i < len(m) && m[i] != 0 && (m[i] == threadOmitMark) == omit {
+			i++
+		}
+		start = i
+	}
+	if start == 0 {
+		return s
+	}
+	out.WriteString(s[start:])
+	return out.String()
+}
+
+func threadScan(s string) threadMarks {
+	m := threadDetect(s, true, true)
+	m.continued(s, true)
+	return m
+}
+
+// Run every detector on one representation. Only the outermost pass
+// decodes JSON literals, so decoding never goes deeper than one layer.
+// Open reports that the end of s is also the end of the input.
+func threadDetect(s string, open, decode bool) threadMarks {
+	m := make(threadMarks, len(s))
+	// Run shared shape detection on intact candidates before a shorter
+	// streaming match can remove the evidence for the rest of a token.
+	for _, p := range threadToken.FindAllStringIndex(s, -1) {
+		token := s[p[0]:p[1]]
+		if threadAccessKey.MatchString(token) && redaction.DetectCredentialShape(token) == "" {
+			// Retain the streaming prefix rule without hiding ordinary
+			// geographic names such as Asia and Asian.
+			if strings.EqualFold(token[:4], "asia") && !strings.HasPrefix(token, "ASIA") {
+				continue
+			}
+		}
+		m.hide(p[0], p[1], threadTokenMark)
+	}
+	for _, re := range []*regexp.Regexp{threadKey, threadNetrc, threadAuthorization, threadCookie, threadUserinfo} {
+		for _, p := range re.FindAllStringIndex(s, -1) {
+			m.hide(p[0], p[1], threadSecretMark)
+		}
+	}
+	for _, p := range threadQueries(s) {
+		m.hide(p[0], p[1], threadSecretMark)
+	}
+	for _, p := range threadBearer.FindAllStringIndex(s, -1) {
+		if threadSensitiveBearer(s[p[0]:p[1]], open && p[1] == len(s)) {
+			m.hide(p[0], p[1], threadSecretMark)
+		}
+	}
+	m.arguments(s, decode)
+	return m
+}
+
+// A shell continuation can split a sensitive flag or assignment name.
+// Scan the joined command as well, mapping marks back over the removed
+// bytes. Only an unescaped backslash before a line ending continues a
+// line. A decoded literal can still hold the CR of a CRLF.
+func (m threadMarks) continued(s string, open bool) {
+	if !strings.Contains(s, "\\\n") && !strings.Contains(s, "\\\r\n") {
+		return
+	}
+	joined := make([]byte, 0, len(s))
+	offsets := make([]int, 0, len(s)+1)
+	slashes := 0
+	for i := 0; i < len(s); i++ {
+		if slashes%2 == 1 && (s[i] == '\n' || s[i] == '\r' && i+1 < len(s) && s[i+1] == '\n') {
+			joined, offsets = joined[:len(joined)-1], offsets[:len(offsets)-1]
+			if s[i] == '\r' {
+				i++
+			}
+			slashes = 0
+			continue
+		}
+		slashes++
+		if s[i] != '\\' {
+			slashes = 0
+		}
+		offsets = append(offsets, i)
+		joined = append(joined, s[i])
+	}
+	if len(joined) == len(s) {
+		return
+	}
+	offsets = append(offsets, len(s))
+	for j, kind := range threadDetect(string(joined), open, false) {
+		for i := offsets[j]; kind != 0 && i < offsets[j+1]; i++ {
+			if m[i] == 0 {
+				m[i] = kind
+			}
+		}
+	}
+}
+
+// Locate string delimiters before reading shell words. Decode one JSON
+// layer even for a cut command string, keeping byte offsets for the original
+// spelling. The raw and decoded scans contribute to the same mask.
+func (m threadMarks) arguments(s string, decode bool) {
+	if !strings.ContainsAny(s, "-=:\\") {
+		return
+	}
+	for _, p := range threadArrayFlag.FindAllStringSubmatchIndex(s, -1) {
+		m.hide(p[3], p[1], threadFlagMark)
+	}
+	literals := threadLiterals(s)
+	m.words(s, literals)
+	if !decode || !strings.Contains(s, `\`) {
+		return
+	}
+	for _, p := range threadDouble.FindAllStringIndex(s, -1) {
+		start := p[0] + 1
+		lit := s[start:p[1]]
+		if !strings.Contains(lit, `\`) {
+			continue
+		}
+		var decoded strings.Builder
+		var offsets []int
+		i := 0
+		for ; i < len(lit); i++ {
+			if lit[i] == '"' {
+				break
+			}
+			if lit[i] == '\\' {
+				if r, _, rest, err := strconv.UnquoteChar(lit[i:], '"'); err == nil {
+					for range utf8.RuneLen(r) {
+						offsets = append(offsets, start+i)
+					}
+					decoded.WriteRune(r)
+					i = len(lit) - len(rest) - 1
+					continue
+				}
+			}
+			offsets = append(offsets, start+i)
+			decoded.WriteByte(lit[i])
+		}
+		offsets = append(offsets, start+i)
+		value := decoded.String()
+		// A property name and its value are separate literals. Follow the
+		// original separator even if the object or value is still open.
+		if i < len(lit) && threadPropertyName.MatchString(value) {
+			if sep := threadPropertySeparator.FindStringIndex(s[p[1]:]); sep != nil {
+				at := p[1] + sep[1]
+				if word := threadStructuredValue.FindStringIndex(s[at:]); word != nil {
+					m.hide(start, at+word[1], threadSecretMark)
+				}
+			}
+		}
+		// An escaped flag name in an argument array protects the next
+		// element, even while that element or the array is still open.
+		if i < len(lit) && threadFlagName.MatchString(value) {
+			if v := threadArrayValue.FindStringSubmatchIndex(s[p[1]:]); v != nil {
+				m.hide(p[1]+v[2], p[1]+v[3], threadFlagMark)
+			}
+		}
+		// The decoded text gets the complete policy, including headers
+		// whose separator or name was escaped, but is not decoded again.
+		open := i == len(lit) && p[1] == len(s)
+		inner := threadDetect(value, open, false)
+		inner.continued(value, open)
+		for i, kind := range inner {
+			if kind != 0 {
+				m.hide(offsets[i], offsets[i+1], kind)
+			}
+		}
+	}
+}
+
+// Keep an opening flag quote and its dashes when a cut would turn the
+// closing quote into an opening one in the independent block scan.
+func threadFlagContext(s string, pos int) int {
+	i := pos
+	for i > 0 && pos-i < 2 && s[i-1] == '-' {
+		i--
+	}
+	if i > 0 && (s[i-1] == '"' || s[i-1] == '\'') && i < len(s) && s[i] == '-' {
+		return i - 1
+	}
+	return pos
+}
+
+// Each pass advances past the complete word, even on malformed input.
+// A closing outer quote is never the start of a new quoted suffix.
+func (m threadMarks) words(s string, literals [][]int) {
+	for _, head := range []*regexp.Regexp{threadAssignment, threadFlagHead} {
+		quotes := literals
+		end := 0
+		for _, p := range head.FindAllStringIndex(s, -1) {
+			a, b := p[0], p[1]
+			if a < end || b == len(s) {
+				continue
+			}
+			for len(quotes) > 0 && quotes[0][1] <= a {
+				quotes = quotes[1:]
+			}
+			limit := len(s)
+			tight := false
+			if len(quotes) > 0 && quotes[0][0] <= a && b < quotes[0][1] {
+				q := quotes[0]
+				limit = q[1]
+				if s[limit-1] == s[q[0]] {
+					limit--
+				}
+				tight = q[0] == a || q[0]+1 == a
+			}
+			if b >= limit {
+				// A supposed closing quote may open the assignment value.
+				limit, tight = len(s), false
+			}
+			matcher := threadShellWord
+			if head == threadAssignment && strings.ContainsAny(s[a:b], `"'`) {
+				matcher = threadStructuredValue
+			}
+			if tight {
+				end = limit
+				// A shell word can continue immediately after its closing
+				// quote. Leave structured separators and later words intact.
+				if limit+1 < len(s) && !strings.ContainsRune(",]}", rune(s[limit+1])) {
+					if suffix := threadShellWord.FindStringIndex(s[limit+1:]); suffix != nil {
+						end = limit + 1 + suffix[1]
+						// Preserve the closing delimiter for the shared flag parser.
+						m.hide(limit+1, end, threadSecretMark)
+					}
+				}
+			} else if word := matcher.FindStringIndex(s[b:limit]); word != nil {
+				end = b + word[1]
+			} else {
+				continue
+			}
+			if head == threadFlagHead {
+				m.hide(b, min(limit, end), threadFlagMark)
+			} else if a == 0 || s[a-1] != '-' {
+				m.hide(a, min(limit, end), threadSecretMark)
+			}
+		}
+	}
+}
+
+// A standalone Bearer value may start or end with Base64 punctuation.
+// Even a word that looks like prose can be the start of a longer credential.
+var threadBearer = regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._~+/=-]+`)
+
+func threadSensitiveBearer(match string, last bool) bool {
+	if !last {
+		switch strings.ToLower(strings.Fields(match)[1]) {
+		case "of", "authentication", "authorization", "token", "header", "scheme":
+			return false
+		}
+	}
+	return true
+}
+
+// A terminal wrap can split either the query key or the value. The shared
+// link detector needs a complete standalone parameter or a loopback URL.
+const threadWrap = `(?:[ \t│┃║|]*\n[ \t│┃║|]*)*`
+
+var threadQuery = regexp.MustCompile(`(?i)(?:[?&]|\\u0026)` + threadWrap + `t(?:` +
+	threadWrap + `o` + threadWrap + `k` + threadWrap + `e` + threadWrap + `n)?` +
+	threadWrap + `=(?:` + threadWrap + `[a-z0-9._~%+/=-])+`)
+
+// The Board credential has the shared detector's fixed length. Once it is
+// complete, a terminal wrap starts ordinary text. Other keys keep wrapping,
+// and a longer value on the same line is still consumed whole.
+const threadBoardValue = 43
+
+func threadQueries(s string) [][]int {
+	spans := threadQuery.FindAllStringIndex(s, -1)
+	for _, p := range spans {
+		match := s[p[0]:p[1]]
+		eq := strings.IndexByte(match, '=')
+		key := match[1:eq]
+		if len(match) > 6 && strings.EqualFold(match[:6], `\u0026`) {
+			key = match[6:eq]
+		}
+		if !strings.EqualFold(strings.TrimFunc(key, func(r rune) bool { return !unicode.IsLetter(r) }), "t") {
+			continue
+		}
+		count, wrap := 0, -1
+		for i, r := range match[eq+1:] {
+			if r == '\n' && count >= threadBoardValue {
+				if wrap < 0 {
+					wrap = i
+				}
+				p[1] = p[0] + eq + 1 + wrap
+				break
+			}
+			if strings.ContainsRune(" \t│┃║|\n", r) {
+				if wrap < 0 {
+					wrap = i
+				}
+			} else {
+				count, wrap = count+1, -1
+			}
+		}
+	}
+	return spans
+}
+
+// Cookie and Set-Cookie values are session credentials from the first
+// character; the shared detector waits for eight.
+var threadCookie = regexp.MustCompile(`(?i)\b(?:set-)?cookie\s*:\s*[^\s][^\r\n]*`)
+
+// Include unfinished domains so a split after @ cannot expose the local
+// part while the ordinary email detector waits for the top-level domain.
+var threadEmail = regexp.MustCompile(`[\pL\pN._%+-]+@(?:[\pL\pN-]+(?:\.[\pL\pN-]+)*)?`)
+
+// A recognizable prefix remains sensitive after punctuation or prose
+// arrives. Consume the entire token, including any trailing hyphen.
+var threadToken = regexp.MustCompile(`(?i:\b(?:gh[pousr]|github_pat)_[0-9a-z_]*|\bsk-[0-9a-z_-]*|\bxox[baprs]-[0-9a-z-]*|\bya29\.[0-9a-z_-]*|\bAIza[0-9a-z_-]*)|(?i:\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]*)|\beyJ[0-9A-Za-z_-]*(?:\.[0-9A-Za-z_-]*){0,2}`)
+
+var threadLeadingToken = regexp.MustCompile(`^(?:` + threadToken.String() + `)`)
+var threadHyphenatedWord = regexp.MustCompile(`^[a-zA-Z]+-[a-zA-Z-]*$`)
+var threadAccessKey = regexp.MustCompile(`(?i)^(?:AKIA|ABIA|ACCA|ASIA)`)
+
+// A block cut inside an ordinary word must not manufacture a standalone
+// token prefix. A credential recognized by the shared detector is strong
+// evidence even at such a cut. Only called at retained block edges.
+func threadEmbeddedPrefix(text string, pos int) int {
+	if pos == 0 || pos >= len(text) || !syntax.IsWordChar(rune(text[pos-1])) {
+		return 0
+	}
+	token := threadLeadingToken.FindString(text[pos:])
+	if !threadHyphenatedWord.MatchString(token) || redaction.DetectCredentialShape(token) != "" {
+		return 0
+	}
+	return len(token)
+}
+
+func threadUnfinishedKey(s string, partial bool) bool {
+	// A private key block without a complete END line may still be arriving,
+	// and the shared detector leaves a short last body line visible.
+	lower := strings.ToLower(s)
+	begin := strings.LastIndex(lower, "-----begin")
+	if begin < 0 {
+		return false
+	}
+	tail := lower[begin:]
+	return (partial || strings.Contains(tail, " private key-----")) && !threadBlockEnd.MatchString(tail)
+}
+
+var threadBlockEnd = regexp.MustCompile(`(?i)-----END[ A-Z0-9_-]* PRIVATE KEY-----`)
+
+// Excerpts of both private protocols, the Manual one included, compared with
+// whitespace collapsed so a re-wrapped or indented echo is still recognized.
+// HideMarshalProtocol only knows the Marshal protocol's long lines.
+var threadProtocolLines = func() []string {
+	var lines []string
+	for _, load := range []func() (string, error){constitution.MarshalProtocol, constitution.ManualPlanningProtocol} {
+		text, err := load()
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(text, "\n") {
+			if line = threadSpaces(line); len(line) >= threadProtocolLine {
+				lines = append(lines, line)
+			}
+		}
+	}
+	return lines
+}()
+
+const (
+	threadProtocolLine   = 40
+	threadProtocolPrefix = 32
+)
+
+func threadSpaces(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// A source can stop partway through an instruction even on completion.
+func threadProtocolExcerpt(s string) bool {
+	flat := threadSpaces(s)
+	if flat != "" && strings.TrimRightFunc(s, unicode.IsSpace) != s {
+		flat += " "
+	}
+	for _, line := range threadProtocolLines {
+		if strings.Contains(flat, line[:threadProtocolPrefix]) {
+			return true
+		}
+	}
+	return false
+}
+
+const threadProposal = "MARSHAL_PROPOSAL"
+
+func threadProposalLine(line string, partial bool) bool {
+	trimmed := strings.TrimSpace(line)
+	return strings.HasPrefix(trimmed, threadProposal) ||
+		(partial && trimmed != "" && strings.HasPrefix(threadProposal, trimmed))
+}
+
+func threadProse(s string, partial bool, marks threadMarks) (string, threadMarks) {
+	lines := strings.Split(s, "\n")
+	keep := lines[:0]
+	kept := marks[:0]
+	pos := 0
+	for i, line := range lines {
+		if !threadProposalLine(line, partial && i == len(lines)-1) {
+			if marks != nil {
+				if len(keep) > 0 {
+					kept = append(kept, marks[pos-1])
+				}
+				kept = append(kept, marks[pos:pos+len(line)]...)
+			}
+			keep = append(keep, line)
+		}
+		pos += len(line) + 1
+	}
+	return strings.Join(keep, "\n"), kept
+}
+
+// Consume CSI parameters, intermediates and the final byte together,
+// including colon colors, erase commands and incomplete snapshots.
+var threadCSI = regexp.MustCompile(`(?:\x1b\[|\x{9b})[0-?]*[ -/]*(?:[@-~]|$)`)
+
+// A control can precede a name as well as interrupt it. Check plausible
+// starts on the joined text using fixed lookahead per removed boundary.
+var threadStart = regexp.MustCompile(`(?i)^(?:machine|default|marshal_|passw|passph|authorization|auth|cookie|set-cookie|bearer|secret|credentials?|token|key|api|access|refresh|private|client|gh[pousr]_|github_pat_|sk-|xox[baprs]-|ya29\.|AIza|AKIA|ABIA|ACCA|ASIA|eyJ|--)`)
+
+func (m threadMarks) boundaries(raw, clean string, labels threadMarks) {
+	var out strings.Builder
+	var inserted []int
+	pos, last := 0, 0
+	for _, r := range raw {
+		control := r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r))
+		edge := pos > 0 && pos < len(labels) && labels[pos-1] != labels[pos]
+		if edge && !control {
+			edge = threadFlagContext(clean, pos) == pos && threadEmbeddedPrefix(clean, pos) == 0
+		}
+		if (control || edge) && pos > last && threadStart.MatchString(clean[pos:min(len(clean), pos+32)]) {
+			out.WriteString(clean[last:pos])
+			inserted = append(inserted, out.Len())
+			out.WriteByte(' ')
+			last = pos
+		}
+		if control {
+			continue
+		}
+		pos += utf8.RuneLen(r)
+	}
+	if len(inserted) == 0 {
+		return
+	}
+	out.WriteString(clean[last:])
+	skipped := 0
+	for i, kind := range threadScan(out.String()) {
+		if skipped < len(inserted) && inserted[skipped] == i {
+			skipped++
+		} else if kind != 0 {
+			m[i-skipped] = kind
+		}
+	}
+}
+
+func (out *Thread) display(s string, proseState ThreadState) string {
+	var marks threadMarks
+	if len(s) > threadScanBytes || !utf8.ValidString(s) {
+		out.Truncated = true
+		return redaction.Marker
+	}
+	raw := threadCSI.ReplaceAllString(s, "\x00")
+	clean := redaction.StripDiagnosticControls(raw)
+	if clean != s {
+		marks = make(threadMarks, len(clean))
+		marks.boundaries(raw, clean, nil)
+	}
+	safe := threadScrub(clean, proseState, marks)
+	if clean != s && threadAmbiguous(raw, safe, proseState) {
+		return redaction.Marker
+	}
+	// Controls still consume the original byte budget.
+	if len(s) > threadBytes && safe == clean && !threadCSI.MatchString(s) {
+		return redaction.StripDiagnosticControls(out.prefix(s))
+	}
+	return out.prefix(safe)
+}
+
+// A removed control can either join a split credential or erase the word
+// boundary before one. Check both readings independently. A CRLF is one
+// line ending, including when it follows a shell continuation.
+func threadAmbiguous(raw, safe string, state ThreadState) bool {
+	separated := strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
+			return ' '
+		}
+		return r
+	}, strings.ReplaceAll(raw, "\r\n", "\n"))
+	baseline := separated
+	if state != "" {
+		baseline, _ = threadProse(separated, state != ThreadComplete, nil)
+	}
+	other := threadScrub(separated, state, nil)
+	return other != baseline && other != safe
+}
+
+func threadScrub(safe string, proseState ThreadState, marks threadMarks) string {
+	partial := proseState != "" && proseState != ThreadComplete
+	if proseState != "" {
+		safe, marks = threadProse(safe, partial, marks)
+	}
+	if threadWithhold(safe, partial) {
+		return redaction.Marker
+	}
+	local := threadScan(safe)
+	for i, kind := range marks {
+		if kind != 0 {
+			local[i] = kind
+		}
+	}
+	return threadFinish(local.render(safe))
+}
+
+func threadWithhold(safe string, partial bool) bool {
+	tail := strings.TrimSpace(safe)
+	protocol := strings.LastIndex(tail, "MARSHAL P")
+	return threadPendingPassword(tail) || threadUnfinishedKey(safe, partial) ||
+		(protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", tail[protocol:])) ||
+		threadProtocolExcerpt(safe) || constitution.ContainsMarshalProtocol(safe)
+}
+
+func threadFinish(safe string) string {
+	safe = threadPortPath.ReplaceAllStringFunc(safe, threadEscapePath)
+	safe = redaction.RedactContent(redaction.RedactAll(safe), nil)
+	safe = threadEmail.ReplaceAllStringFunc(safe, threadMaskAddress)
+	// Use the shared command-line flag parser after half-masking addresses.
+	// Private would otherwise replace ordinary account addresses wholesale.
+	if strings.Contains(safe, "-") {
+		safe = redaction.Private(safe)
+	}
+	return strings.ReplaceAll(safe, "\x00", "@")
+}
+
+func (out *Thread) prefix(s string) string {
+	if len(s) > threadBytes {
+		out.Truncated = true
+		s = s[:threadBytes]
+		for !utf8.ValidString(s) {
+			s = s[:len(s)-1]
+		}
+	}
+	return strings.Clone(s)
+}
+
+func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
+	e := r.Event
+	if e.Kind == "" {
+		switch r.State {
+		case ThreadQueued, ThreadRunning, ThreadRefused, ThreadInterrupted:
+		default:
+			return false
+		}
+		// Both transports refuse a blank prompt; the exact text stays for comparison.
+		if !r.Turn.Owner || strings.TrimSpace(r.Turn.Text) == "" || (t.State != "" && r.Turn.Text != t.Prompt) {
+			return false
+		}
+		if t.State == "" {
+			// Borrow the original record for exact comparison until projection.
+			t.Prompt = r.Turn.Text
+		} else if t.State != ThreadQueued && !(t.State == ThreadRunning && r.State == ThreadInterrupted) {
+			return false
+		}
+		t.finish(r.State)
+		return true
+	}
+	if r.Turn != (chattransport.Turn{}) || r.State != "" {
+		return false
+	}
+	if t.State != ThreadRunning {
+		// A process may exit after delivering its terminal result.
+		return e.Kind == chattransport.EventExit && (t.State == ThreadComplete || t.State == ThreadFailed || t.State == ThreadInterrupted)
+	}
+	switch e.Kind {
+	case chattransport.EventExit:
+		t.finish(ThreadInterrupted)
+	case chattransport.EventResult:
+		if e.IsError {
+			t.finish(ThreadFailed)
+		} else {
+			t.finish(ThreadComplete)
+		}
+	case chattransport.EventError:
+		// A diagnostic alone does not end a turn.
+	case chattransport.EventTextDelta, chattransport.EventText:
+		if !threadID(e.MessageID) || e.IsError || e.Text == "" {
+			return false
+		}
+		i, ok := t.messages[e.MessageID]
+		if !ok {
+			if len(t.Blocks) == threadBlocks {
+				out.Truncated = true
+				return true
+			}
+			i = len(t.Blocks)
+			t.messageIDs[i] = strings.Clone(e.MessageID)
+			t.messages[t.messageIDs[i]] = i
+			t.order = append(t.order, i)
+			if !t.evicted && e.Kind == chattransport.EventTextDelta {
+				t.streams[i] = new(strings.Builder)
+			}
+			t.Blocks = append(t.Blocks, ThreadBlock{ID: r.Seq, Kind: chattransport.EventText, State: ThreadStreaming})
+		}
+		b := &t.Blocks[i]
+		if e.Kind == chattransport.EventText {
+			delete(t.streams, i)
+			b.Text = e.Text
+			b.State = ThreadComplete
+			delete(t.messages, e.MessageID) // a message may contain several final blocks
+		} else if stream := t.streams[i]; stream != nil {
+			if len(e.Text) > threadScanBytes-stream.Len() {
+				t.streams[i] = nil
+			} else {
+				stream.WriteString(e.Text)
+			}
+		}
+	case chattransport.EventToolUse:
+		if !threadID(e.ToolID) || !threadID(e.ToolName) || e.IsError {
+			return false
+		}
+		if _, ok := t.tools[e.ToolID]; ok || len(t.tools) == threadToolIDs {
+			return false
+		}
+		// Determine display order before enforcing the bound. A tool
+		// preceding provisional text may displace the last visible block.
+		at := len(t.order)
+		if pending, ok := t.messages[e.MessageID]; ok {
+			at = slices.Index(t.order, pending)
+		}
+		i := len(t.Blocks)
+		if i == threadBlocks {
+			out.Truncated = true
+			if at == threadBlocks {
+				t.tools[strings.Clone(e.ToolID)] = omittedTool
+				return true
+			}
+			i = t.order[threadBlocks-1]
+			t.order = t.order[:threadBlocks-1]
+			t.displace(i)
+		} else {
+			t.Blocks = append(t.Blocks, ThreadBlock{})
+		}
+		t.order = slices.Insert(t.order, at, i)
+		t.tools[strings.Clone(e.ToolID)] = i
+		t.Blocks[i] = ThreadBlock{ID: r.Seq, Kind: chattransport.EventToolUse, State: ThreadRunning, Text: e.ToolName}
+	case chattransport.EventToolResult:
+		i, ok := t.tools[e.ToolID]
+		if !ok || i == resolvedOmittedTool {
+			return false
+		}
+		if i == omittedTool {
+			t.tools[e.ToolID] = resolvedOmittedTool
+			return true
+		}
+		if t.Blocks[i].State != ThreadRunning {
+			return false
+		}
+		if e.IsError {
+			t.Blocks[i].State = ThreadFailed
+		} else {
+			t.Blocks[i].State = ThreadComplete
+		}
+	default:
+		return false
+	}
+	return true
+}
+
+// Release only the displaced slot. Results for hidden calls still need
+// correlation, including rejection of a second result after displacement.
+func (t *turnReplay) displace(i int) {
+	delete(t.streams, i)
+	t.messageIDs[i] = ""
+	for id, index := range t.messages {
+		if index == i {
+			delete(t.messages, id)
+		}
+	}
+	for id, index := range t.tools {
+		if index == i {
+			t.tools[id] = omittedTool
+			if t.Blocks[i].State != ThreadRunning {
+				t.tools[id] = resolvedOmittedTool
+			}
+		}
+	}
+}
+
+func (t *turnReplay) finish(state ThreadState) {
+	t.State = state
+	for i, b := range t.Blocks {
+		if b.State == ThreadStreaming || b.State == ThreadRunning {
+			t.Blocks[i].State = ThreadUnavailable
+			if state == ThreadInterrupted {
+				t.Blocks[i].State = ThreadInterrupted
+			}
+		}
+	}
+}

@@ -81,6 +81,8 @@ type Frame struct {
 	// MarshalSays is the Marshal's last chat turn to the owner, scrubbed
 	// and capped (marshalSays).
 	MarshalSays MarshalSays `json:"marshalSays"`
+	// Thread is optional in v1. Neither Chat nor MarshalSays proves a replay.
+	Thread *Thread `json:"thread,omitempty"`
 	// Act is the owner actions the page may send now (phase 2); nil on a
 	// read-only server. It is minted by the server, not read from vm.
 	Act *Act `json:"act,omitempty"`
