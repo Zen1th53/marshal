@@ -16231,8 +16231,8 @@
     },
     {
       "path": "internal/tui/board_keymap.go",
-      "sha256": "13833ef376e7e39e12a32b13923698282d7bda02954650f699963143644dbc76",
-      "bytes": 41654
+      "sha256": "a440856aba51289f4f6a258f49963f7a51cbc5f8b6c0f237121c1471f1e8e0b2",
+      "bytes": 41835
     },
     {
       "path": "internal/tui/board_keymap_helponly_test.go",
@@ -17326,8 +17326,8 @@
     },
     {
       "path": "internal/tui/console_firstuse_mount_test.go",
-      "sha256": "ecfaec694d0d1fa5423e6f3a4fc794897b606d8e23ad2e078f1430f9cbd87c57",
-      "bytes": 8145
+      "sha256": "1d007887d10a8427f18ccb7d31b434eeb241585eababe7eb5507611139199c46",
+      "bytes": 11669
     },
     {
       "path": "internal/tui/console_firstuse_test.go",
@@ -17351,8 +17351,8 @@
     },
     {
       "path": "internal/tui/console_status.go",
-      "sha256": "02fe95067e82871a5c1c436e828d12dd215685b5ab869cc1e48226d0db447846",
-      "bytes": 11626
+      "sha256": "250026023ff46b0f78532bc6f80a91fd54e83e80c84357f00c908361a3d47a43",
+      "bytes": 12637
     },
     {
       "path": "internal/tui/console_status_test.go",
