@@ -7671,8 +7671,8 @@
     },
     {
       "path": "internal/chattransport/acp/session_test.go",
-      "sha256": "225bf07ca2ebeb011435dace8c379292366c6b260b7c53ce76410aae92177578",
-      "bytes": 33208
+      "sha256": "12a2c0437de9db4fcdff67add1425f74b736e27921c8e06b0805538046e51c97",
+      "bytes": 34009
     },
     {
       "path": "internal/chattransport/claude.go",
