@@ -162,7 +162,7 @@ func TestConsoleSettingsAdapter(t *testing.T) {
 	if strings.Contains(stderr.String(), s.token) {
 		t.Fatal("session secret printed")
 	}
-	if err := checkAdapterPreferences(path, false, 13); err != nil {
+	if err := checkAdapterPreferences(path, false, 15); err != nil {
 		t.Fatal(err)
 	}
 }

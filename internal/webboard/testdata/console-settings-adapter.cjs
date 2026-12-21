@@ -116,6 +116,7 @@ async function run() {
     part('  function settingLockText', '  function buildSettingRow'),
     part('  var settingStorage =', '  var commandPreview'),
     part('  var memDraft = null;', '  function savedSetting()'),
+    part('  function savedSetting()', '  function interruptedReceipts'),
     part('  function receiptMessage', '  function renderInterruptedReceipts'),
     part('  function forgetSetting', '  // followManualRequest'),
     part('  function refresh()', '  // act sends one action'),
@@ -127,7 +128,7 @@ async function run() {
     post: settingPost, receipt: settingReceipt, refresh: refresh, receiptMessage: receiptMessage,
     remember: function (body) {
       var submitted = sessionStorage.getItem(settingSubmitted);
-      if (submitted && submitted !== body.requestId) throw new Error("Checking the previous action first…");
+      if (submitted && submitted !== body.requestId) throw new Error("An earlier action is still unresolved. Open All settings to finish it.");
       rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId);
     },
     forget: function (body) {
@@ -135,7 +136,7 @@ async function run() {
       try { saved = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { saved = null; }
       if (saved && saved.requestId === body.requestId) forgetSetting();
     },
-    mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL
+    saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL
   })`, context);
 
   const source = adapter.replace('"./console-settings.js"', JSON.stringify(dataURL(component)));
@@ -261,13 +262,17 @@ async function run() {
   assert.equal(find('row-console-display').textContent, 'Backdropon');
   assert.equal(record(), undefined);
 
-  // Another action's unresolved record is never overwritten.
-  storage.set('marshal-board-setting-request-submitted', 'f'.repeat(32));
+  // Another action's unresolved record is never overwritten or dropped.
+  const foreign = {requestId: 'f'.repeat(32), projectId: 'project', op: 'memory/edit', target: {kind: 'memory', id: 'project'}};
+  storage.set('marshal-board-setting-request', JSON.stringify(foreign));
+  storage.set('marshal-board-setting-request-submitted', foreign.requestId);
   mark = requests.length;
   find('option-1').onclick();
   await until(settled, 'the blocked change');
-  assert.match(status(), /Checking the previous action first/);
+  assert.match(status(), /earlier action has no outcome yet\. Open All settings/);
   assert.equal(commits(mark), 0);
+  assert.equal(JSON.parse(record()).requestId, foreign.requestId);
+  storage.delete('marshal-board-setting-request');
   storage.delete('marshal-board-setting-request-submitted');
 
   // The host takes its time: the receipt is followed to its end.
@@ -301,6 +306,24 @@ async function run() {
   project = null;
   await context.refresh();
 
+  // The project moves while a receipt is followed: the reads stop, and the
+  // change is settled once its project is back.
+  slowReceipts = Array(50).fill('applying');
+  find('option-0').onclick();
+  await until(() => slowReceipts.length < 50, 'the followed change');
+  project = 'other';
+  await context.refresh();
+  await new Promise(resolve => setTimeout(resolve, 1100));
+  mark = requests.length;
+  await new Promise(resolve => setTimeout(resolve, 1300));
+  assert.equal(requests.length, mark, 'receipt reads continued in another project');
+  assert.ok(record());
+  project = slowReceipts = null;
+  await context.refresh();
+  find('option-1').onclick();
+  await until(() => /^Previous change/.test(status()), 'the change of the first project');
+  assert.equal(record(), undefined);
+
   // Read-only and disconnected frames: no edit control, nothing thrown.
   const live = context.frame;
   ui.update({...live, settingsActions: undefined});
@@ -319,7 +342,7 @@ async function run() {
   // Disposal during a change: the preview may finish, nothing is committed.
   find('row-console-display').onclick();
   const count = requests.length;
-  find('option-0').onclick();
+  find('option-1').onclick();
   ui.dispose();
   assert.equal(root.children.length, 0);
   await new Promise(resolve => setTimeout(resolve, 300));
@@ -329,17 +352,32 @@ async function run() {
   assert.equal(root.children.length, 0);
 
   // Disposal while a receipt is followed: the reads stop, and the record
-  // stays for the Board's own recovery.
+  // stays.
   ui = mountConsoleSettingsAdapter(root, host);
   await context.refresh();
   slowReceipts = Array(50).fill('applying');
-  find('option-0').onclick();
+  find('option-1').onclick();
   await until(() => slowReceipts.length < 50, 'the waiting receipt');
   ui.dispose();
   mark = requests.length;
   await new Promise(resolve => setTimeout(resolve, 1300));
   assert.equal(requests.length, mark, 'receipt reads continued after disposal');
   assert.ok(record());
+
+  // The next visit settles that change first, then takes new ones.
+  slowReceipts = null;
+  ui = mountConsoleSettingsAdapter(root, host);
+  await context.refresh();
+  mark = requests.length;
+  find('option-0').onclick();
+  await until(settled, 'the change of the earlier visit');
+  assert.match(status(), /^Previous change: Console preferences saved\./);
+  assert.equal(commits(mark), 0);
+  assert.equal(record(), undefined);
+  find('option-0').onclick();
+  await until(() => status() === 'Console preferences saved.', 'the new change');
+  assert.equal(commits(mark), 1);
+  ui.dispose();
   assert.deepEqual(feedback, []);
   await step('done');
 }

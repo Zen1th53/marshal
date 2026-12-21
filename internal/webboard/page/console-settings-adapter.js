@@ -13,6 +13,8 @@
 //   remember(body), forget(body)   the Board's reload recovery; remember
 //                       throws when another change is still unresolved, and
 //                       then nothing is sent
+//   saved()             the remembered body or null (savedSetting), so a change
+//                       left behind by an earlier visit is settled too
 //   docsURL, editStatus, evidence, claudeLimitsKey   optional pass-through
 // A change runs the same steps as the classic page: preview, confirmation,
 // a fresh token from the next frame, commit, then the receipt. A change whose
@@ -67,15 +69,20 @@ export function mountConsoleSettingsAdapter(root, host) {
     host.forget?.(body);
   }
 
-  // An earlier change with an unknown outcome is answered before a new one.
+  // An earlier change with an unknown outcome is answered before a new one,
+  // also when it was sent before this visit to Settings.
   async function checkUnresolved() {
-    const body = unresolved;
+    const body = unresolved || host.saved?.();
     if (!body) return;
     let receipt;
     try { receipt = await host.receipt(body); } catch { throw new Error(unknownOutcome); }
     if (waiting(receipt)) throw new Error(message(receipt));
+    if (!receipt && body.target?.kind !== "setting") {
+      // The classic page offers to repeat or check it; it is not ours to drop.
+      throw new Error("An earlier action has no outcome yet. Open All settings to finish it.");
+    }
     settle(body);
-    if (!receipt) return; // The server never took it.
+    if (!receipt) return; // This project's server never took it.
     if (!disposed) await host.refresh();
     throw new Error("Previous change: " + message(receipt) + " Check the current value before trying again.");
   }
@@ -88,11 +95,13 @@ export function mountConsoleSettingsAdapter(root, host) {
   }
 
   // The server took the change but has not finished it: read its receipt
-  // until it has, like the classic page. Leaving Settings stops the reads.
+  // until it has, like the classic page. Leaving Settings or the project
+  // stops the reads; the change stays remembered.
   async function follow(body, receipt) {
     while (waiting(receipt)) {
       open();
       await pause();
+      if (frame?.settingsActions && frame.settingsActions.projectId !== body.projectId) throw new Error(unknownOutcome);
       try {
         receipt = await host.receipt(body) || receipt;
       } catch (error) {
