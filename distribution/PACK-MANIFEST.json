@@ -130,11 +130,6 @@
       "bytes": 2458
     },
     {
-      "path": ".github/workflows/governed-check.yml",
-      "sha256": "fb965c37423f3b172fd18f1239b532b71b4dbb0bf2373655fb366d54b0434d62",
-      "bytes": 4424
-    },
-    {
       "path": ".github/workflows/race.yml",
       "sha256": "2d2a28c4272bda24bfb270947b9a67fc43c8a1e6e3dc5b5f45bd4d22c90f5c54",
       "bytes": 3426
