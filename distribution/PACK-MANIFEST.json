@@ -7471,8 +7471,8 @@
     },
     {
       "path": "internal/board/vm/vm.go",
-      "sha256": "1611759966b7a0f82bd1d34d1cb2858dbd467683724641c810c9b5dd69d78c5b",
-      "bytes": 32442
+      "sha256": "c6fa3ac18b0ec1443be8c012c6d7c93858c25fa64d0550ffd5d3bd17f8dd2854",
+      "bytes": 32906
     },
     {
       "path": "internal/boardevents/boardevents.go",
@@ -16751,8 +16751,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_flow.go",
-      "sha256": "b78d0a6537d31324ca5494c264f732a5083186c83c50b18eaf00267e3ec43595",
-      "bytes": 14121
+      "sha256": "77c425441a828bea589da47ebf80aa5017485fe451f6e52f6f5120f83696eb5d",
+      "bytes": 14449
     },
     {
       "path": "internal/tui/boardv2_collect_flow_test.go",
@@ -17373,6 +17373,11 @@
       "path": "internal/tui/console_panels_test.go",
       "sha256": "1ab0f57eda2ca5a46254b22bd6a3fa271425176c6acd52796032242fc1b218ef",
       "bytes": 16471
+    },
+    {
+      "path": "internal/tui/console_run_identity_test.go",
+      "sha256": "7efcb8fb737281cdbe3cb1c3f36f1d24f9e327d4ccb9682266411e3b0286d8a1",
+      "bytes": 2958
     },
     {
       "path": "internal/tui/console_status.go",
@@ -21806,8 +21811,8 @@
     },
     {
       "path": "internal/webboard/frame.go",
-      "sha256": "b52af3fd4dae46444a198d9bf0fdb22137b28961ccd49d9557e50ce8c06dc92b",
-      "bytes": 41988
+      "sha256": "1de0cd386e56e3052cec52d9f8785907592048994f44028097b15f124b571bf9",
+      "bytes": 42102
     },
     {
       "path": "internal/webboard/frame_decision_identity_test.go",
@@ -21825,6 +21830,11 @@
       "bytes": 1878
     },
     {
+      "path": "internal/webboard/frame_run_identity_test.go",
+      "sha256": "cbfefe3cfcc1f8045bae90ac66213424f6e9701fd297efd3779b7cbf57c39268",
+      "bytes": 1882
+    },
+    {
       "path": "internal/webboard/frame_settings.go",
       "sha256": "b187e68bb7a8d00c923c8c2943b773aa891a81c3db7d50dfc86d3ad4a5a59b80",
       "bytes": 4408
@@ -21836,8 +21846,8 @@
     },
     {
       "path": "internal/webboard/frame_test.go",
-      "sha256": "c953f7524b73654e6df325a76ed8433e8a7fc84a5f95d751b70916c088f33a01",
-      "bytes": 36664
+      "sha256": "7776f76edcc8fa7259bd40113c35ae7b10dee550054d3454b04c0124d2c5adcb",
+      "bytes": 36767
     },
     {
       "path": "internal/webboard/freeze_unix_test.go",
