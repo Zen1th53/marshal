@@ -13,7 +13,7 @@
 //   pane.dispose();             // on leaving the view
 //
 // The adapter adds no transport, listener, timer or rule of its own. The run
-// whose evidence is shown comes from the frame's own action bindings, and the
+// whose evidence is shown comes from the displayed run or action bindings. The
 // server confirms it: GET /api/details?run= refuses a run that is no longer
 // the Board's run. Details are read again only when the run, the project or
 // a task's state or binding changes, never on a schedule.
@@ -27,30 +27,30 @@ function capabilities(frame) {
   return (frame && frame.settingsActions && frame.settingsActions.capabilities) || [];
 }
 
-// trustedRunId names the run the frame's actions are bound to, or "" when the
-// frame does not say. Task and lane actions name it first; Manual steps and
-// the composer when no task action is offered. A historical Manual task is
-// qualified "run/task" and never names the current run. A title is never used.
+// Historical Manual tasks are qualified "run/task". Never infer a run
+// from them, a session control or a display label.
+function runBinding(c) {
+  if (!c?.target || !c.runId || !c.op) return false;
+  if (c.target.kind === "task") return c.target.id && !c.target.id.includes("/");
+  if (c.target.kind === "lane") return c.taskId && !c.taskId.includes("/");
+  return c.target.kind === "run" && c.target.id === c.runId &&
+    (c.op.startsWith("manual/") || composerOps.has(c.op));
+}
+
+// All available sources must agree, including across action families.
+// currentRunId can identify evidence even on a closed or read-only Board.
 export function trustedRunId(frame) {
-  const caps = capabilities(frame).filter(c => c && c.target && c.runId);
-  const tiers = [
-    c => c.target.kind === "task" && !String(c.target.id).includes("/") ||
-      c.target.kind === "lane" && c.taskId && !String(c.taskId).includes("/"),
-    c => c.target.kind === "run" && String(c.op).startsWith("manual/") && c.target.id === c.runId,
-    c => c.target.kind === "run" && composerOps.has(c.op) && c.target.id === c.runId
-  ];
-  for (const fits of tiers) {
-    const ids = new Set(caps.filter(fits).map(c => c.runId));
-    if (ids.size === 1) return [...ids][0];
-  }
-  return "";
+  const ids = new Set(capabilities(frame).filter(runBinding).map(c => c.runId));
+  if (frame?.currentRunId) ids.add(frame.currentRunId);
+  const [id] = ids;
+  return ids.size === 1 && typeof id === "string" && id.trim() === id ? id : "";
 }
 
 // detailsKey changes whenever the retained evidence may have changed: a new
 // run, project, task state, return count, review wait or action binding
 // (attempt and record revision).
 function detailsKey(frame, runId) {
-  const tasks = (frame.tasks || []).map(t => [t.id, t.state, t.returns, t.note, t.reviewer, t.reviewQueued,
+  const tasks = (frame.tasks || []).map(t => [t.id, t.title, t.state, t.returns, t.note, t.reviewer, t.reviewQueued,
     t.reviewWait && [t.reviewWait.runId, t.reviewWait.description, t.reviewWait.historical],
     (t.manualAttempts || []).map(a => [a.runId, a.taskId, a.stage, a.phase, a.outcome])]);
   const bindings = capabilities(frame).filter(c => c && c.runId)
@@ -63,7 +63,12 @@ function detailsKey(frame, runId) {
 // renewed token alone must not redraw the actions under an open confirmation.
 function withoutTokens(frame) {
   if (!frame.settingsActions) return frame;
-  const bare = capabilities(frame).map(({ token, ...c }) => c);
+  // Evidence identity alone never enables controls, even a project-wide
+  // provider switch. Require a live run binding and the page's own tokens.
+  const offered = capabilities(frame).filter(c => c?.token);
+  const bare = frame.act && offered.some(runBinding) ? offered
+    .filter(c => runBinding(c) || c.target?.id === "review-provider")
+    .map(({ token, ...c }) => c) : [];
   return {...frame, settingsActions: {...frame.settingsActions, capabilities: bare}};
 }
 
@@ -114,11 +119,20 @@ export function mountConsoleTasks(root, view, controller = {}) {
   // pending: the read in flight; retried: a failed read was retried once.
   let key = null, reply, pending = null, retried = false;
 
-  function read(runId) {
+  function read(runId, tasks) {
     const get = controller.evGet;
     const request = Promise.resolve()
-      .then(() => disposed ? null : get("/api/details?run=" + encodeURIComponent(runId)))
-      .then(x => x && x.ok ? x.d : null, () => null)
+      .then(() => disposed || pending !== request ? null : get("/api/details?run=" + encodeURIComponent(runId)))
+      .then(x => {
+        const d = x?.ok && x.d;
+        if (d?.run !== runId || d.scope !== runId || !Array.isArray(d.tasks)) return null;
+        // A details snapshot may include history or be ahead of the frame.
+        // Only pair unique task IDs still present in this projection.
+        const shown = new Set(tasks.map(t => t.id));
+        const rows = d.tasks.filter(e => e?.task && shown.has(e.task));
+        if (shown.size !== tasks.length || new Set(rows.map(e => e.task)).size !== rows.length) return null;
+        return {run: d.run, scope: d.scope, tasks: rows};
+      }, () => null)
       .then(d => {
         if (pending === request) {
           pending = null;
@@ -132,8 +146,8 @@ export function mountConsoleTasks(root, view, controller = {}) {
 
   function update(frame) {
     if (disposed || !frame || !frame.top) return;
-    frame = withoutTokens(frame);
     const runId = typeof controller.evGet === "function" ? trustedRunId(frame) : "";
+    frame = withoutTokens(frame);
     if (!runId) {
       key = null;
       reply = undefined;
@@ -146,11 +160,11 @@ export function mountConsoleTasks(root, view, controller = {}) {
       key = next;
       retried = false;
       reply = undefined;
-      read(runId);
+      read(runId, frame.tasks || []);
     } else if (!pending && reply === null && !retried) {
       // One fresh read after a failure, for instance after a reconnect.
       retried = true;
-      read(runId);
+      read(runId, frame.tasks || []);
     }
     const active = doc.activeElement;
     const { selectionStart, selectionEnd } = active || {};
