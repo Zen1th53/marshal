@@ -10,6 +10,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // ThreadRecord is a collector observation, not a provider event format.
@@ -222,6 +223,14 @@ var threadQuotedSecret = regexp.MustCompile(`(?is)\b(?:[a-z0-9]+[_-])*(?:secret|
 // character; the shared detector waits for eight.
 var threadCookie = regexp.MustCompile(`(?i)\b(?:set-)?cookie\s*:\s*[^\s][^\r\n]*`)
 
+// Match the full token before shared word-boundary patterns can leave a
+// hyphenated suffix behind. A final reply or prompt can end this way too.
+var threadToken = regexp.MustCompile(`(?i:\bsk-[0-9a-z_-]{16,}|\bxox[baprs]-[0-9a-z-]{10,}|\bya29\.[0-9a-z_-]{16,}|\bAIza[0-9a-z_-]{35,})|\beyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}`)
+
+// Include unfinished domains so a split after @ cannot expose the local
+// part while the ordinary email detector waits for the top-level domain.
+var threadEmail = regexp.MustCompile(`[\pL\pN._%+-]+@(?:[\pL\pN-]+(?:\.[\pL\pN-]+)*)?`)
+
 // An unfinished snapshot can end inside a token whose shared detector needs
 // more characters than have arrived. Withhold the snapshot until the
 // detector can decide. Patterns that allow a hyphen are unbounded: the shared
@@ -236,8 +245,9 @@ func threadUnfinishedSecret(s string) bool {
 	}
 	// A private key block without a complete END line may still be arriving,
 	// and the shared detector leaves a short last body line visible.
-	begin := strings.LastIndex(strings.ToLower(s), "-----begin")
-	return begin >= 0 && !threadBlockEnd.MatchString(s[begin:])
+	lower := strings.ToLower(s)
+	begin := strings.LastIndex(lower, "-----begin")
+	return begin >= 0 && !threadBlockEnd.MatchString(lower[begin:])
 }
 
 var threadBlockEnd = regexp.MustCompile(`(?i)-----END[ A-Z0-9_-]*-----`)
@@ -335,7 +345,15 @@ func (out *Thread) display(s string, proseState ThreadState) string {
 	safe = threadQuotedSecret.ReplaceAllString(safe, redaction.Marker)
 	safe = threadAuthorization.ReplaceAllString(safe, redaction.Marker)
 	safe = threadCookie.ReplaceAllString(safe, redaction.Marker)
+	// Preserve link detection even when a token shape occurs inside a URL.
+	safe = threadToken.ReplaceAllString(redaction.RedactBoardLinks(safe), redaction.Marker)
 	safe = redaction.RedactContent(redaction.RedactAll(safe), nil)
+	safe = threadEmail.ReplaceAllStringFunc(safe, func(address string) string {
+		if masked := usage.MaskEmail(address); masked != "" {
+			return masked
+		}
+		return redaction.Marker
+	})
 	// Controls still consume the original byte budget. Only use the original
 	// prefix when the entire normalized value passed the scrub unchanged.
 	if len(s) > threadBytes && safe == clean {

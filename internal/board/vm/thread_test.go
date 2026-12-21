@@ -587,7 +587,7 @@ func TestThreadOrdinaryProse(t *testing.T) {
 func TestThreadManualProtocol(t *testing.T) {
 	protocol, err := constitution.ManualPlanningProtocol()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatal("manual protocol unavailable")
 	}
 	var lines []string
 	for _, line := range strings.Split(protocol, "\n") {
@@ -595,42 +595,118 @@ func TestThreadManualProtocol(t *testing.T) {
 			lines = append(lines, line)
 		}
 	}
-	const first = "In Manual mode you work like a normal coding assistant"
-	if len(lines) < 5 || !strings.HasPrefix(lines[0], first) {
-		t.Fatalf("manual protocol excerpts: %q", lines)
+	if len(lines) < 5 {
+		t.Fatalf("too few instruction lines: %d", len(lines))
 	}
-	for _, line := range lines {
+	for index, line := range lines {
 		words := strings.Fields(line)
 		wrapped := strings.Join(words[:len(words)/2], " ") + "\n  " + strings.Join(words[len(words)/2:], " ")
 		start := ownerRecord(1, "a", ThreadRunning)
-		check := func(rs []ThreadRecord, prompt bool) {
+		check := func(rs []ThreadRecord, prompt bool, split int) {
 			t.Helper()
 			got := ProjectThread(rs)
 			if got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 {
-				t.Fatalf("lost turn: %+v", got)
+				t.Fatalf("case %d split %d: resync=%t turns=%d", index, split, got.Resync, len(got.Turns))
 			}
 			text := got.Turns[0].Blocks[0].Text
 			if prompt {
 				text = got.Turns[0].Prompt
 			}
 			if text != redaction.Marker {
-				t.Fatalf("manual protocol exposed: %q", text)
+				t.Fatalf("case %d split %d: masking failed, prompt=%t state=%s", index, split, prompt, got.Turns[0].Blocks[0].State)
 			}
 		}
 		for _, echo := range []string{line, "Sure.\n" + line + "\nDone.", wrapped} {
-			check([]ThreadRecord{start, textRecord(2, ct.EventText, echo)}, false)
+			check([]ThreadRecord{start, textRecord(2, ct.EventText, echo)}, false, 0)
 			prompt := start
 			prompt.Turn.Text = echo
-			check([]ThreadRecord{prompt, textRecord(2, ct.EventText, "ok")}, true)
+			check([]ThreadRecord{prompt, textRecord(2, ct.EventText, "ok")}, true, 0)
 		}
 		for _, k := range []int{threadProtocolPrefix, len(line) / 2, len(line) - 1} {
 			if k < threadProtocolPrefix {
 				continue
 			}
 			records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, "Note: "+line[:k])}
-			check(records, false)
-			check(append(records, ownerRecord(3, "a", ThreadInterrupted)), false)
-			check(append(records, textRecord(3, ct.EventTextDelta, line[k:])), false)
+			check(records, false, k)
+			check(append(records, ownerRecord(3, "a", ThreadInterrupted)), false, k)
+			check(append(records, textRecord(3, ct.EventTextDelta, line[k:])), false, k)
 		}
+	}
+}
+
+// Check a split stream before and after interruption, a sequence gap and
+// authoritative replacement. Only structural details belong in failures.
+func checkThreadMask(t *testing.T, left, right, want string, complete bool) {
+	t.Helper()
+	start := ownerRecord(1, "a", ThreadRunning)
+	if complete {
+		start.Turn.Text = left + right
+	}
+	records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, left)}
+	if right != "" {
+		records = append(records, textRecord(3, ct.EventTextDelta, right))
+	}
+	next := uint64(len(records) + 1)
+	check := func(rs []ThreadRecord, state ThreadState) {
+		t.Helper()
+		got := ProjectThread(rs)
+		if got.Resync != (state == ThreadUnavailable) || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 {
+			t.Fatalf("invalid snapshot for %s", state)
+		}
+		turn := got.Turns[0]
+		block := turn.Blocks[0]
+		if block.State != state || block.Text != want || (complete && turn.Prompt != want) {
+			t.Fatalf("mask or state mismatch for %s at split %d", state, len(left))
+		}
+	}
+	check(records, ThreadStreaming)
+	check(append(records, eventRecord(next, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted)
+	check(append(records, textRecord(next+1, ct.EventTextDelta, "more")), ThreadUnavailable)
+	if complete {
+		check(append(records, textRecord(next, ct.EventText, left+right)), ThreadComplete)
+	}
+}
+
+func TestThreadUnicodeKeyHeader(t *testing.T) {
+	prefix := strings.Repeat("\u023a", 20)
+	checkThreadMask(t, prefix, "-----BEGIN", redaction.Marker, false)
+	checkThreadMask(t, prefix+"-----begin", " PRIVATE KEY-----\nQ", redaction.Marker, false)
+}
+
+func TestThreadTokenEndingHyphen(t *testing.T) {
+	body := func(n int) string { return strings.Repeat("Q", n-1) + "-" }
+	for i, token := range []string{
+		threadSynthetic("sk", "-", body(16)),
+		threadSynthetic("xo", "xb-", body(10)),
+		threadSynthetic("ya", "29.", body(16)),
+		threadSynthetic("AI", "za", body(35)),
+		threadSynthetic("ey", "J", body(8), ".", body(8), ".", body(8)),
+	} {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			checkThreadMask(t, token[:5], token[5:], redaction.Marker, true)
+			for _, pad := range []int{0, threadBytes - len(token) + 1} {
+				before := strings.Repeat(" ", pad)
+				want := before + redaction.Marker + " after"
+				checkThreadMask(t, before+token, " after", want[:min(len(want), threadBytes)], true)
+			}
+		})
+	}
+}
+
+func TestThreadAccountEmail(t *testing.T) {
+	address := threadSynthetic("Sample", "@", "Example.invalid")
+	const masked = "sam…@example.invalid"
+	for split := 1; split < len(address); split++ {
+		checkThreadMask(t, "Account "+address[:split], address[split:]+" here", "Account "+masked+" here", true)
+	}
+	checkThreadMask(t, "Sample", "@", redaction.Marker, false)
+	checkThreadMask(t, "Sample@", "Ex", "sam…@ex", false)
+	checkThreadMask(t, "X@", "Example.invalid", "…@example.invalid", true)
+	pad := strings.Repeat(" ", threadBytes-6)
+	checkThreadMask(t, pad+"Sample", "@Example.invalid", pad+"sam…", true)
+	got := ProjectThread([]ThreadRecord{ownerRecord(1, "a", ThreadRunning),
+		eventRecord(2, ct.Event{Kind: ct.EventToolUse, TurnID: "a", ToolID: "tool", ToolName: address})})
+	if got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || got.Turns[0].Blocks[0].Text != masked {
+		t.Fatal("tool name masking failed")
 	}
 }
