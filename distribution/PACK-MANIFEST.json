@@ -17326,8 +17326,8 @@
     },
     {
       "path": "internal/tui/console_firstuse_mount_test.go",
-      "sha256": "bf84839fc7712ab57b097ba729f886b72d52877a304a97738450ff028def4f2b",
-      "bytes": 7015
+      "sha256": "ecfaec694d0d1fa5423e6f3a4fc794897b606d8e23ad2e078f1430f9cbd87c57",
+      "bytes": 8145
     },
     {
       "path": "internal/tui/console_firstuse_test.go",
