@@ -1,0 +1,66 @@
+# Production files that use tmux. The list only shrinks: when a file stops
+# using tmux, delete its line. Do not add a file; do the new work without tmux.
+# The one addition expected is internal/legacycentre, which reads the records
+# of older versions and never runs tmux.
+#
+# Checked by "go test ./tools/tmux-allowlist". To see how each file uses tmux:
+# go run ./tools/tmux-allowlist -list
+internal/app/native_identity.go
+internal/app/native_task_transport.go
+internal/app/native_window_transport.go
+internal/bugreport/collect.go
+internal/bugreport/env.go
+internal/cli/control_center.go
+internal/cli/control_centre_binary.go
+internal/cli/control_centre_supervision.go
+internal/cli/tui_cli.go
+internal/doctor/doctor.go
+internal/tui/auth_preflight.go
+internal/tui/authority_delivery_readiness_extreme.go
+internal/tui/authority_extreme.go
+internal/tui/board_ask.go
+internal/tui/board_empty.go
+internal/tui/board_guard.go
+internal/tui/board_live.go
+internal/tui/board_say.go
+internal/tui/boardv2_collect_chat.go
+internal/tui/boardv2_collect_flow.go
+internal/tui/boardv2_marshal_state.go
+internal/tui/boardv2_ready_keys.go
+internal/tui/chat_composer_dialect.go
+internal/tui/chat_delivery.go
+internal/tui/chat_mcp_reconnect_default.go
+internal/tui/chat_mcp_reconnect_extreme.go
+internal/tui/chat_popup.go
+internal/tui/chat_slash.go
+internal/tui/chat_startup.go
+internal/tui/commands_egress.go
+internal/tui/commands_marshal.go
+internal/tui/commands_runcontrol.go
+internal/tui/host_task_transport.go
+internal/tui/marshal_architecture.go
+internal/tui/marshal_dock.go
+internal/tui/marshal_dock_pane_title.go
+internal/tui/marshal_manual.go
+internal/tui/marshal_mcp_default.go
+internal/tui/marshal_mcp_extreme.go
+internal/tui/marshal_proposal.go
+internal/tui/native_chat.go
+internal/tui/native_codex.go
+internal/tui/pane_status_tap.go
+internal/tui/permissions.go
+internal/tui/process05_question_batch_extreme.go
+internal/tui/proposal_mcp_default.go
+internal/tui/proposal_mcp_extreme.go
+internal/tui/proposal_order_extreme.go
+internal/tui/proposal_rebind_extreme.go
+internal/tui/quit_ask.go
+internal/tui/tmux_identity.go
+internal/tui/tmux_keys.go
+internal/tui/tmux_native.go
+internal/tui/tmux_state.go
+internal/tui/tmux_status.go
+internal/tui/trust_default.go
+internal/tui/webboard_lanes.go
+internal/tui/workspace.go
+internal/tui/workspace_shutdown.go
