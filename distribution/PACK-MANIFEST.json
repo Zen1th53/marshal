@@ -7350,6 +7350,46 @@
       "bytes": 3993
     },
     {
+      "path": "internal/board/vm/testdata/console/thread/bounded.json",
+      "sha256": "16956ceb6d4f6a6316a05a89c00506759378f5c7300452a514f3f2d131a95c78",
+      "bytes": 126
+    },
+    {
+      "path": "internal/board/vm/testdata/console/thread/complete.json",
+      "sha256": "72fe343b9775cf099099e3976828040e154e53298af1500c3633a4e27694959e",
+      "bytes": 190
+    },
+    {
+      "path": "internal/board/vm/testdata/console/thread/failed.json",
+      "sha256": "ed8dc55f687204cbc1d79ab34068f8dbd83420534786219abe76fc63f292d6d8",
+      "bytes": 255
+    },
+    {
+      "path": "internal/board/vm/testdata/console/thread/gap.json",
+      "sha256": "b04b15e2da43b8630c654fa55c61df20ffbc3098712b3ff89ecf0a300310dae8",
+      "bytes": 330
+    },
+    {
+      "path": "internal/board/vm/testdata/console/thread/interrupted.json",
+      "sha256": "ea46bc40b23d961b8e0ca35431ba284b31965e7b2edd76a45f30dafd2fbdee11",
+      "bytes": 327
+    },
+    {
+      "path": "internal/board/vm/testdata/console/thread/streaming.json",
+      "sha256": "dd328200d958363ec2d40a2de84c5220e7ca9063b32029d8677eedf81688389d",
+      "bytes": 316
+    },
+    {
+      "path": "internal/board/vm/thread.go",
+      "sha256": "077aa4e43118507a6f2292ac39fe384431d50f7a27fa3d8f540b142f286d646d",
+      "bytes": 20277
+    },
+    {
+      "path": "internal/board/vm/thread_test.go",
+      "sha256": "c26fdf04d662dbcd2ab3fbeb35c15f8ec9f1b3fd09bc8304850993943e9bfcdd",
+      "bytes": 40748
+    },
+    {
       "path": "internal/board/vm/vm.go",
       "sha256": "b98ff0909d1de6932da6287662a0d6946ad353ec8c77788fe4e60988b68fbee1",
       "bytes": 31432
