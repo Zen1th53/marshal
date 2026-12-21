@@ -119,6 +119,9 @@ var excluded = map[string]bool{
 
 func TestFrameMapsEveryField(t *testing.T) {
 	pairs := map[reflect.Type]reflect.Type{
+		reflect.TypeOf(vm.Thread{}):      reflect.TypeOf(Thread{}),
+		reflect.TypeOf(vm.ThreadTurn{}):  reflect.TypeOf(ThreadTurn{}),
+		reflect.TypeOf(vm.ThreadBlock{}): reflect.TypeOf(ThreadBlock{}),
 		// Task.ReviewWait is sent as the view model's own type.
 		reflect.TypeOf(vm.ReviewWait{}):         reflect.TypeOf(vm.ReviewWait{}),
 		reflect.TypeOf(vm.ArchitectureStatus{}): reflect.TypeOf(vm.ArchitectureStatus{}),
@@ -174,6 +177,7 @@ func TestFrameMapsEveryField(t *testing.T) {
 		}
 	}
 	walk(reflect.TypeOf(vm.Board{}))
+	walk(reflect.TypeOf(vm.Thread{}))
 }
 
 func frameKey(t *testing.T, b vm.Board) []byte {
@@ -447,6 +451,10 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 // state it names, so none is removed until its replacement is on the page
 // and no consumer reads it.
 var retained = map[string]string{
+	"Frame.thread":         "optional conversation snapshot pending an authorized replay source",
+	"Thread.resync":        "warn the conversation view about gaps in replay",
+	"Thread.turns":         "ordered rows for the optional conversation view",
+	"ThreadTurn.blocks":    "ordered text and tool rows for the optional conversation view",
 	"TopBar.clock":         "the page keeps its own clock",
 	"Lane.stale":           "the page derives staleness from lastSignal",
 	"Lane.modelWaitSec":    "waiting is told by Lane.waiting",
@@ -544,7 +552,7 @@ func TestWireFieldDispositionsAndConsumerCompatibility(t *testing.T) {
 	if err := json.Unmarshal([]byte(older), &old); err != nil {
 		t.Fatal(err)
 	}
-	if old.Marshal.ContextUsed != 0 || old.Marshal.InputKnown || old.Chat.Stage != "" || old.Paused.Kind != "" || len(old.Decision.Links) != 0 || old.Workers[0].LeftPct != 0 {
+	if old.Thread != nil || old.Marshal.ContextUsed != 0 || old.Marshal.InputKnown || old.Chat.Stage != "" || old.Paused.Kind != "" || len(old.Decision.Links) != 0 || old.Workers[0].LeftPct != 0 {
 		t.Fatalf("an old frame decodes to values: %+v", old)
 	}
 }
