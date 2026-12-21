@@ -128,6 +128,15 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 		in.panel != nil && turn.runID == in.panel.RunID && in.run.Pause != nil && turn.task == in.run.Pause.TaskID {
 		h.TurnAside = false
 		h.MergeResolvesPause = turn.step == "merge"
+		// manualInboxAsks adds a separate advisory unless the turn
+		// already carries it. A skipped test reported by a successful
+		// command has no separate row in manualCheckFailedTasks.
+		if h.MergeResolvesPause && turn.checkFailed == "" {
+			h.MergeCheckAdvisory = slices.ContainsFunc(manualCheckFailedTasks(in.run), func(task marshal.Task) bool {
+				state, _ := task.CheckStatus()
+				return task.PlanTaskID == turn.task && state == marshal.OwnerCheckNotRun
+			})
+		}
 	}
 	for _, request := range in.v.board.Inbox {
 		if in.optionalMemory(request) {

@@ -123,6 +123,7 @@ type HomeFacts struct {
 	AnswerInLines              bool // receipt arrived after the inbox was captured
 	DeferredArchitecture       bool
 	MergeResolvesPause         bool
+	MergeCheckAdvisory         bool // separate not-run row for the recovery task
 	BlockedChatAside           bool
 	PlanDuplicates             int
 	// SentGate: the selected plan card's reply was sent and no pending
@@ -194,7 +195,14 @@ func consoleAttention(b Board) *Attention {
 	switch kind {
 	case AttentionPause:
 		if b.Home.MergeResolvesPause {
-			remaining--
+			rows := 1
+			if b.Home.MergeCheckAdvisory {
+				rows++
+			}
+			if count < rows {
+				return a // unrelated decisions cannot supply missing recovery rows
+			}
+			remaining -= rows
 		}
 	case AttentionDecision:
 		if !b.Home.DecisionOutsideInbox {

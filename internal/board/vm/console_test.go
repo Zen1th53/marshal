@@ -181,6 +181,18 @@ func TestConsoleHomeSelection(t *testing.T) {
 		b.Inbox.Fallback = false
 		check(b, AttentionPause, new(1))
 	}
+	recovery := Board{Paused: &Paused{}, Inbox: Inbox{Count: 2, Lines: []string{"same", "same"}}, Home: HomeFacts{MergeResolvesPause: true}}
+	check(recovery, AttentionPause, new(1))
+	recovery.Home.MergeCheckAdvisory = true
+	check(recovery, AttentionPause, new(0))
+	recovery.Home.OtherDecisions = 1
+	check(recovery, AttentionPause, new(1))
+	recovery.Home.UnknownOverlap = true
+	check(recovery, AttentionPause, nil)
+	recovery.Home.UnknownOverlap = false
+	recovery.Inbox = Inbox{Count: 1}
+	check(recovery, AttentionPause, nil)
+
 	b := Board{Decision: &Decision{Kind: "plan"}, Inbox: Inbox{Count: 2, Lines: []string{"plan", "request"}}, Home: HomeFacts{PlanDuplicates: 1}}
 	check(b, AttentionDecision, new(0))
 	b.Home = HomeFacts{AnswerPending: true}

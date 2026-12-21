@@ -1156,6 +1156,50 @@ func TestConsoleManualPauseRecovery(t *testing.T) {
 	}
 }
 
+func TestConsoleRecoveryCheckAdvice(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		omitted  bool
+		advisory bool
+		rows     int
+	}{
+		{"check omitted", true, true, 4},
+		{"command reported skipped tests", false, false, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := emptyBoardWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			run := flowRun(marshal.AwaitingUser, 2, 0, 0)
+			run.Settings.WorkMode = marshal.WorkModeManual
+			run.Pause = &marshal.Pause{TaskID: "T01", Code: marshal.CodeReviewDisagreement, Action: marshal.PauseResume, Reason: "review disagreement"}
+			task := &run.Tasks[0]
+			task.State = marshal.Accepted
+			task.Checks = []marshal.Check{{Command: "check"}}
+			task.HandInChecksOmitted = tc.omitted
+			if !tc.omitted {
+				task.ResultCommit, task.OwnerCheckCommit = "result", "result"
+				task.OwnerCheckCommand = "check"
+				task.OwnerCheckState, task.OwnerCheckLine = marshal.OwnerCheckNotRun, marshal.CheckSkippedReason
+			}
+			// The other task has its own missing check and still needs a decision.
+			run.Tasks[1].State = marshal.Accepted
+			in := flowWith(run, nil, nil)
+			in.manual = true
+			in.v.manualMerges = map[string]app.ManualCheckedMerge{"T01": {Attempt: 1}}
+			in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})}
+			in.manualTurn = w.manualTurnNow(in.panel.RunID, run, in.v)
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			if !b.Home.MergeResolvesPause || b.Home.MergeCheckAdvisory != tc.advisory ||
+				b.Inbox.Count != tc.rows || len(b.Inbox.Lines) != tc.rows {
+				t.Fatalf("recovery facts %+v, inbox %+v", b.Home, b.Inbox)
+			}
+			checkConsoleObligations(t, b, vm.RunPaused, &vm.Attention{Kind: vm.AttentionPause, Remaining: new(2)})
+		})
+	}
+}
+
 func TestConsoleGuardAssociation(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
