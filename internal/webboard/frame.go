@@ -852,13 +852,19 @@ func FromBoard(b vm.Board) Frame {
 		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note, ReviewReady: s.ReviewReady})
 	}
 	for _, l := range b.Lanes.Items {
-		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: l.Name, Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: l.Task, Step: l.Step,
+		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: redaction.Private(l.Name), Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: redaction.Private(l.Task), Step: l.Step,
 			Reviewing: l.Reviewing, Elapsed: secs(l.Elapsed), LastSignal: secs(l.LastSignal), Stale: l.Stale, Selected: l.Selected,
 			Process: l.Process, Turn: l.Turn, ModelWait: secs(l.ModelWait), Note: l.Note,
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
-		row := Task{Returns: t.Returns, ManualAttempts: t.ManualAttempts, ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		row := Task{Returns: t.Returns, ManualAttempts: slices.Clone(t.ManualAttempts), ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		for i := range row.ManualAttempts {
+			a := &row.ManualAttempts[i]
+			a.Stage = redaction.Private(a.Stage)
+			a.Phase = redaction.Private(a.Phase)
+			a.Outcome = redaction.Private(a.Outcome)
+		}
 		if t.ReviewWait != nil {
 			review := *t.ReviewWait
 			review.Description = plain(review.Description, DetailChars)
@@ -879,7 +885,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: redaction.Private(e.Text), Detail: redaction.Private(e.Detail), Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last)})
 	}
 	for _, s := range b.Steps.Items {
-		f.Steps.Items = append(f.Steps.Items, Step{At: stamp(s.At), Kind: s.Kind, Text: s.Text})
+		f.Steps.Items = append(f.Steps.Items, Step{At: stamp(s.At), Kind: s.Kind, Text: redaction.Private(s.Text)})
 	}
 	for _, r := range b.Requests {
 		f.Requests = append(f.Requests, Request{Sent: stamp(r.Sent), What: r.What, Answer: r.Answer, Latency: secs(r.Latency), Tone: string(r.Tone)})

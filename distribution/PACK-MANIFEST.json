@@ -21691,8 +21691,8 @@
     },
     {
       "path": "internal/webboard/frame.go",
-      "sha256": "0eb2a1290387e234d1ad4ec49b97555f917e263b063f55fcb4af462c88fa0667",
-      "bytes": 41720
+      "sha256": "b52af3fd4dae46444a198d9bf0fdb22137b28961ccd49d9557e50ce8c06dc92b",
+      "bytes": 41988
     },
     {
       "path": "internal/webboard/frame_decision_identity_test.go",
@@ -21703,6 +21703,11 @@
       "path": "internal/webboard/frame_first_use_test.go",
       "sha256": "e61db68c867ae93d1cf59bac617d62ad31b9760e4a7855a4be429d5684a31423",
       "bytes": 4142
+    },
+    {
+      "path": "internal/webboard/frame_logs_private_test.go",
+      "sha256": "dfbd3b33870fe4441246185b6bcab0eac40daef7fbc8a2dbdfe2713e1b4e9371",
+      "bytes": 1878
     },
     {
       "path": "internal/webboard/frame_settings.go",
