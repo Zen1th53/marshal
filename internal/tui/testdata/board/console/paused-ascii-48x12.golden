@@ -1,0 +1,12 @@
+ Goal  Preserve whitespace in exported text
+ + plan + arch > build o review o deliver
+ Paused
+   I found a trailing newline in the export.
+   +- Paused ---------------------------------+
+   | Usage limit reached                      |
+   | The selected group is out of capacity.   |
+   | Export Changes saved                     |
+   +------------------------------------------+
+------------------------------------------------
+ > tab to type
+ KEYS  auto                              ? keys

@@ -1,0 +1,296 @@
+// Package console draws the terminal conversation from a Board snapshot.
+package console
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/rivo/uniseg"
+)
+
+// View contains only local presentation state. Status may supply plain text
+// for the cells after the focus label, including the mode. Nil uses a compact
+// default. Draft is the current single-line input with the caret at its end.
+type View struct {
+	Cols, Rows                int
+	Keys, ASCII, Light, Plain bool
+	Draft                     string
+	Status                    func(vm.Board, int) string
+}
+
+// Render returns exactly Rows lines of Cols cells for a positive viewport.
+// The last three rows are the rule, prompt and status, in that order.
+func (v View) Render(b vm.Board) []string {
+	w, h := v.Cols, v.Rows
+	if w <= 0 || h <= 0 {
+		return nil
+	}
+	lines := make([]string, h)
+	blank := v.paint(normal, spaces(w))
+	for i := range lines {
+		lines[i] = blank
+	}
+	lines[h-1] = v.status(b)
+	if h < 2 {
+		return lines
+	}
+	lines[h-2] = v.prompt()
+	if h < 3 {
+		return lines
+	}
+	lines[h-3] = v.paint(dim, strings.Repeat(v.symbol("─", "-"), w))
+	body := lines[:h-3]
+	if len(body) == 0 {
+		return lines
+	}
+
+	width := max(1, w-2)
+	auto := b.Top.WorkMode == "auto" && !b.Top.ChooseWorkMode
+	cardRoom := len(body)
+	if auto && cardRoom >= 6 {
+		cardRoom -= 3
+	}
+	card := v.attention(b, width, cardRoom)
+	if auto {
+		header := v.header(b, width)
+		n := copy(body[:len(body)-len(card)], header)
+		body = body[n:]
+		if n > 0 && len(body) > len(card)+1 {
+			body = body[1:]
+		}
+	}
+	var chat []string
+	add := func(text string, style ink) {
+		if text != "" {
+			chat = append(chat, v.line(text, style))
+		}
+	}
+	if auto {
+		for i := min(3, len(b.Activity)) - 1; i >= 0; i-- {
+			e := b.Activity[i]
+			if e.Text != "" {
+				add("  "+v.symbol("· ", "- ")+e.Text, dim)
+			}
+		}
+	}
+	if s := b.MarshalSays.Text; s != "" {
+		for _, line := range wrap(s, max(1, width-2)) {
+			add("  "+line, normal)
+		}
+	}
+	if b.LastRun || b.NowLine.ManualDelivered {
+		add(b.NowLine.Work, normal)
+	}
+	add(b.NowLine.VerificationNext, warn)
+	add(b.Chat.Error, warn)
+	add(b.CommandFailure, warn)
+	if b.NowLine.ChatQueued {
+		add("Message queued", dim)
+	}
+	if len(card) == 0 && !b.NowLine.FromYouOK {
+		add(b.NowLine.FromYou, warn)
+	}
+	if len(chat) == 0 && len(card) == 0 && len(body) > 0 && !b.LastRun && (b.Screen == vm.ScreenReady || b.Top.State == "READY") {
+		if b.NowLine.FromYouOK {
+			body[min(1, len(body)-1)] = v.line("Nothing waits on you.", bold)
+			m := b.Marshal
+			if m.ContextWindow > 0 && m.ContextPct >= 0 && len(body) > 2 {
+				left, right := fmt.Sprintf("%d%% ", m.ContextPct), fmt.Sprintf(" %d", m.ContextWindow)
+				if gap := width - len(left) - len(right); gap > 0 {
+					body[len(body)-1] = v.line(left+strings.Repeat(".", gap)+right, dim)
+				}
+			}
+		}
+		return lines
+	}
+	room := len(body) - len(card)
+	if len(chat) > room {
+		chat = chat[len(chat)-room:]
+	}
+	n := copy(body, chat)
+	if n > 0 && n < room {
+		n++
+	}
+	copy(body[n:], card)
+	return lines
+}
+
+func (v View) header(b vm.Board, width int) []string {
+	var rows []string
+	if b.Top.Run != "" {
+		rows = append(rows, v.line("Goal  "+b.Top.Run, bold))
+	} else if b.Plan.Title != "" {
+		rows = append(rows, v.line("Goal  "+b.Plan.Title, bold))
+	}
+	if stages := v.stages(b.Plan.Stages, b.Top.Finalization, width); stages != "" {
+		rows = append(rows, stages)
+	}
+	if !b.LastRun && b.Top.State != "READY" {
+		now := b.NowLine.Work
+		if b.Top.Run == "" {
+			now = b.NowLine.Marshal
+		}
+		if now == "" || b.Top.Finalization != "" {
+			now = b.Top.State
+		}
+		if b.Paused != nil || b.Screen == vm.ScreenPaused || strings.HasSuffix(b.Top.State, "PAUSED") {
+			now = "Paused"
+		}
+		if now != "" {
+			rows = append(rows, v.line(now, dim))
+		}
+	}
+	return rows
+}
+
+// The board splits planning into several steps. Only mark a group done
+// when all its reported steps are done. Merge alone cannot prove delivery.
+func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string {
+	groups := []string{"plan", "architecture", "build", "review", "deliver"}
+	states := make(map[string]string)
+	note := ""
+	for _, s := range stages {
+		if s.State == "cancelled" {
+			return v.line(s.Name, warn)
+		}
+		name := s.Name
+		switch name {
+		case "tasks":
+			// Task drafting follows architecture. It cannot undo earlier planning.
+			if s.State != "current" {
+				continue
+			}
+			name = "plan"
+		case "goal", "reqs", "design":
+			name = "plan"
+		case "arch":
+			name = "architecture"
+		case "merge":
+			if s.State == "done" || s.State == "current" && phase != vm.Delivering && phase != vm.DeliveryReady {
+				groups[4] = "merge"
+			} else {
+				name = "deliver"
+			}
+		case "build":
+			if s.State == "current" && s.Note != "" {
+				note = " " + clean(s.Note)
+			}
+		}
+		if states[name] == "" || states[name] == "done" || s.State == "current" {
+			states[name] = s.State
+		}
+	}
+	var parts []string
+	var styles []ink
+	current := ""
+	for _, name := range groups {
+		state := states[name]
+		if state == "" {
+			continue
+		}
+		label := name
+		if width < 58 && name == "architecture" {
+			label = "arch"
+		}
+		if width >= 58 && name == "build" {
+			label += note
+		}
+		mark := v.symbol("○ ", "o ")
+		style := dim
+		switch state {
+		case "done":
+			mark = v.symbol("✓ ", "+ ")
+		case "current":
+			mark = v.symbol("● ", "> ")
+			current = mark + label
+			style = accent
+		case "skipped":
+			mark = "- "
+		}
+		parts = append(parts, mark+label)
+		styles = append(styles, style)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	sep := "  "
+	if width < 58 {
+		sep = " "
+	}
+	row := strings.Join(parts, sep)
+	size := uniseg.StringWidth(row)
+	if size > width || v.Cols < 3 {
+		if current != "" {
+			return v.line(current, accent)
+		}
+		return v.line(row, dim)
+	}
+	var line strings.Builder
+	line.WriteString(v.paint(normal, " "))
+	for i, part := range parts {
+		if i > 0 {
+			line.WriteString(v.paint(normal, sep))
+		}
+		line.WriteString(v.paint(styles[i], part))
+	}
+	line.WriteString(v.paint(normal, spaces(v.Cols-size-1)))
+	return line.String()
+}
+
+func (v View) attention(b vm.Board, width, room int) []string {
+	title, head := "", "waits on you"
+	var detail []string
+	switch {
+	case b.Decision != nil:
+		d := b.Decision
+		title = d.Title
+		detail = []string{d.SelfApproval, d.ChangedNote, d.Summary}
+		if d.AnswerPending {
+			head = "Answer pending"
+		}
+	case b.Paused != nil:
+		p := b.Paused
+		head, title = "Paused", p.Title
+		detail = []string{p.Cause, p.Resets}
+		for _, task := range p.Tasks {
+			if task.Kept != "" {
+				detail = append(detail, task.Title+"  "+task.Kept)
+			}
+		}
+	case b.Waiting != nil:
+		head, title = "Waiting", b.Waiting.Label
+	case len(b.Inbox.Lines) > 0:
+		title = b.Inbox.Lines[0]
+	case b.Inbox.Count > 0 || b.Top.Inbox > 0:
+		title = b.NowLine.FromYou
+	default:
+		return nil
+	}
+	if count := max(b.Inbox.Count, b.Top.Inbox); count > 1 && head == "waits on you" {
+		if b.Decision == nil {
+			head += fmt.Sprintf("  1 of %d", count)
+		} else {
+			head += fmt.Sprintf("  %d in inbox", count)
+		}
+	}
+	if width < 18 || room < 3 {
+		return []string{v.line(strings.TrimSpace(head+"  "+title), warn)}
+	}
+	inner := width - 6
+	bar, rule := v.symbol("│", "|"), v.symbol("─", "-")
+	head = v.fit(head, inner-1)
+	rows := []string{v.line("  "+v.symbol("┌", "+")+rule+" "+head+" "+strings.Repeat(rule, inner-1-uniseg.StringWidth(head))+v.symbol("┐", "+"), accent)}
+	for _, text := range append([]string{title}, detail...) {
+		if text == "" || len(rows) >= room-1 {
+			continue
+		}
+		for _, part := range wrap(text, inner) {
+			if len(rows) >= room-1 {
+				break
+			}
+			rows = append(rows, v.line("  "+bar+" "+pad(part, inner)+" "+bar, normal))
+		}
+	}
+	return append(rows, v.line("  "+v.symbol("└", "+")+strings.Repeat(rule, inner+2)+v.symbol("┘", "+"), dim))
+}
