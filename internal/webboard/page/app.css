@@ -902,6 +902,10 @@ main { max-width: none; padding-inline: var(--space-6); }
 }
 #console-tasks { flex:1; min-height:0; overflow:auto; }
 #console-health { flex:1; min-height:0; overflow:auto; }
+#console-settings { flex:1; min-height:0; overflow:auto; }
+/* The footer link and the status line editor's preview are styled shell-wide. */
+#console-shell #console-settings a { margin-left:0; }
+#console-shell #console-settings .cs-preview { display:block; padding:0; border:0; background:none; font:inherit; }
 #console-logs:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
 #console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
 #console-map #ar-review:not(:has(iframe)) { display:none; }
