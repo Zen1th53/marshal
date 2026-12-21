@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/project"
 	"slices"
 	"strings"
 	"sync"
@@ -73,7 +74,9 @@ type pickerCand struct {
 
 // canPlan reports whether the provider can be the Marshal now: switched on,
 // not out of limit and with no sign-in blocker observed.
-func (c pickerCand) canPlan() bool { return !c.disabled && !c.out && c.readiness == "" }
+func (c pickerCand) canPlan() bool {
+	return providerspec.CanBeMarshal(c.provider) && !c.disabled && !c.out && c.readiness == ""
+}
 
 // pickerView is a frame's copy of the launch screen, read under the lock once
 // and painted without it.
@@ -202,17 +205,17 @@ func (w *Workspace) readUsageNow(now time.Time) []usage.Quota {
 }
 
 // marshalCandidates builds one pickerCand per installed Marshal provider, in
-// app.MarshalProviders() order, each filled with its P3-01 limit (percent left
+// app.PlannerProviders() order, each filled with its P3-01 limit (percent left
 // or unavailable, never a guess), whether a lane is busy on it, and whether it
 // is out of limit. It reads PATH, the usage store and the provider overview
 // once, so callers must never call it on the paint path. The launch check and
 // the Marshal picker (m) share it: there is one limit/busy reader.
 func (w *Workspace) marshalCandidates(ctx context.Context) []pickerCand {
-	return w.candidatesFor(ctx, app.MarshalProviders(), true)
+	return w.candidatesFor(ctx, app.PlannerProviders(), true)
 }
 
 // candidatesForDrivers is marshalCandidates over an explicit driver list. The
-// Marshal picker (m) passes app.MarshalProviders(); the task-model picker (w,
+// Marshal picker (m) passes app.PlannerProviders(); the task-model picker (w,
 // board_task_model.go) passes the four worker drivers, so neither copies the
 // one limit/busy reader. providers is the row order; a provider not installed
 // is left out (P2-04's candidate rule).
@@ -455,9 +458,12 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	// An explicit provider choice can arrive while startup probes candidates.
 	w.picker.selectionMu.Lock()
 	defer w.picker.selectionMu.Unlock()
-	saved := loadDefaultProvider(root)
-	preferred := firstSet(providerWorker(w.nativeStartupProvider), saved)
-	if len(cands) == 0 && editionExtreme && w.launch.openBoardAfterSetup {
+	saved := project.SavedPlanner(root)
+	preferred := providerWorker(w.nativeStartupProvider)
+	if !providerspec.CanBeMarshal(preferred) {
+		preferred = saved
+	}
+	if len(cands) == 0 && editionExtreme && w.launch.openBoardAfterSetup && len(installedNeutralProviders(ctx)) == 0 {
 		w.closePicker()
 		w.dropLaunchPending()
 		return false
@@ -603,7 +609,7 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		out = append(out, "")
 	}
 	out = append(out, v.homeLines("", "No provider can plan yet.", w, "needs", 1)...)
-	out = append(out, v.homeLines("", "The Marshal needs one signed-in provider with room; Marshal chooses it by itself.", w, "dim", 3)...)
+	out = append(out, v.homeLines("", "Sign in to Claude, Codex or agy with room to plan. OpenCode is worker only.", w, "dim", 3)...)
 	out = append(out, v.firstRunLines(v.first.rows, w)...)
 	if v.first.ask {
 		out = append(out, "")
@@ -685,13 +691,6 @@ func openCodeModelNote(c pickerCand) string {
 		return " · " + c.model
 	}
 	return " · automatic strong model (/model select opencode <model>)"
-}
-
-func plannerModelSelectionNote(provider, model string) string {
-	if providerWorker(provider) == "opencode" && model == "" {
-		return " Marshal will look for a strong OpenCode model. Choose a specific model with /model select opencode <model>."
-	}
-	return ""
 }
 
 // noProviderHead is the sentence for a Board with no coding CLI installed.

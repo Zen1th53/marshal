@@ -30,7 +30,7 @@ func TestNoProviderScreenIsOneClearScreen(t *testing.T) {
 	}
 	v := boardVisual{pick: w.pickerPaint()}
 	text := strings.Join(v.pickerBody(120, 20, 0), "\n")
-	for _, want := range []string{"No provider can plan yet.", "The Marshal needs one signed-in provider with room; Marshal chooses it by itself.", "[r] check again", "[Enter] continue to the Board", "[q] quit"} {
+	for _, want := range []string{"No provider can plan yet.", "Sign in to Claude, Codex or agy with room to plan. OpenCode is worker only.", "[r] check again", "[Enter] continue to the Board", "[q] quit"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("screen lacks %q:\n%s", want, text)
 		}

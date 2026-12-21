@@ -53,7 +53,7 @@ func TestMarshalChatLaunchCarriesNoOpeningTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	handoff := auto + "\n\n" + app.MarshalGoalHandoffHeader + "\nGoal: ship it\n"
-	for _, provider := range []string{"claude", "codex", "opencode", "antigravity"} {
+	for _, provider := range []string{"claude", "codex", "antigravity"} {
 		for _, tc := range []struct {
 			name      string
 			protocol  string

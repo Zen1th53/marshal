@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -857,7 +858,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	}
 	provider := m.provider
 	if provider == "" {
-		provider = loadDefaultProvider(w.providerRoot())
+		provider = project.SavedPlanner(w.providerRoot())
 	}
 	if provider == "" && saved.Provider != "" {
 		provider = saved.Provider
@@ -1099,9 +1100,12 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	if len(args) != 1 {
 		return "", fmt.Errorf("usage: /marshal model <%s>", marshalProviderUsage)
 	}
-	provider := args[0]
-	if !slices.Contains(app.MarshalProviders(), provider) {
-		return "", fmt.Errorf("unknown Marshal model provider %q; use %s", provider, marshalProviderNames)
+	provider := canonicalNeutralProvider(args[0])
+	if provider == "opencode" {
+		return "", errors.New(providerspec.OpenCodeWorkerOnly)
+	}
+	if !slices.Contains(app.PlannerProviders(), provider) {
+		return "", fmt.Errorf("unknown Marshal model provider %q; use %s", args[0], marshalProviderNames)
 	}
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -1127,7 +1131,7 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	}
 	root := w.providerRoot()
 	w.picker.selectionMu.Lock()
-	savedDefault := loadDefaultProvider(root)
+	savedDefault := project.SavedPlanner(root)
 	if err := w.savePlannerProvider(root, provider); err != nil {
 		w.picker.selectionMu.Unlock()
 		return "", fmt.Errorf("The Marshal stays %s: the choice could not be saved in this project.", cur)
@@ -1233,9 +1237,7 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		handedOff = true
 	}
 	answer := "The Marshal is now " + name + "."
-	if provider == "opencode" {
-		answer += plannerModelSelectionNote(provider, w.openCodeModel(ctx))
-	}
+
 	// An open run keeps the service wired with the old Marshal until it is
 	// rebuilt: re-wire it from the new provider, the way a TUI restart does.
 	if runID != "" && w.runtime != nil {
@@ -1275,20 +1277,23 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 
 // marshalRecommend chooses the Marshal provider when the project has no
 // default provider: the first installed CLI in plannerRank (claude, codex,
-// then the rest of app.MarshalProviders()), or claude when none is found. The
+// then the rest of app.PlannerProviders()), or a setup blocker when none is found. The
 // choice is deterministic for a given host; it never depends on usage history
 // and never probes a provider (probing Claude opens a billed session). The
 // notes never name the chosen provider: the person works with the Marshal, not
 // with the model behind it.
 func marshalRecommend(ctx context.Context) (string, string) {
 	installed := installedNeutralProviders(ctx)
-	order := plannerRank(app.MarshalProviders())
+	order := plannerRank(app.PlannerProviders())
 	for _, p := range order {
 		if slices.Contains(installed, p) {
 			return p, "Marshal model selected automatically (first installed in the order " + strings.Join(order, ", ") + ")."
 		}
 	}
-	return "claude", "Marshal model selected automatically (no supported CLI was found; the documented first choice is used)."
+	if slices.Contains(installed, "opencode") {
+		return "", marshal.OpenCodeOnlyBlocker
+	}
+	return "", marshal.NoProviderBlocker
 }
 
 // chooseMarshalProvider returns the project's default provider when it names
@@ -1297,12 +1302,15 @@ func marshalRecommend(ctx context.Context) (string, string) {
 // every other surface agrees on it.
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
-	if p := loadDefaultProvider(root); slices.Contains(app.MarshalProviders(), p) {
+	if p := project.SavedPlanner(root); slices.Contains(app.PlannerProviders(), p) {
 		return p, "Marshal model: the default provider."
 	}
 	provider, note := marshalRecommend(ctx)
+	if provider == "" {
+		return "", note
+	}
 	if root != "" {
-		if err := saveDefaultProvider(root, provider); err != nil {
+		if err := w.savePlannerChoice(root, provider); err != nil {
 			note += " The choice was not saved: " + err.Error()
 		} else {
 			note = "Marshal model selected automatically."
@@ -1334,6 +1342,9 @@ func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.Mars
 			return nil, "", "", errors.New("no project is open")
 		}
 		provider, note = w.chooseMarshalProvider(ctx)
+		if provider == "" {
+			return nil, "", note, errors.New(note)
+		}
 	}
 	service, err := w.marshalServiceForProvider(provider)
 	return service, provider, note, err

@@ -276,15 +276,15 @@ type Workspace struct {
 	// say carries what the operator types to the Marshal from the Board's
 	// composer into the chat.
 	say sayState
-	// stopAsk is set while the Board asks whether Ctrl+X should stop all
-	// workers; a second Ctrl+X stops them, any other key keeps them.
+	// stopAskShift records whether Shift+X or Ctrl+X asked to stop work.
 	// stopAskArm is when the question was asked and stopAskSeq the footer
-	// that showed it: the second Ctrl+X counts only a moment after the
+	// that showed it: the second press counts only a moment after the
 	// first, while the question is still on screen (ctrlXConfirms). The
 	// input loop alone reads and writes the two.
-	stopAsk    atomic.Bool
-	stopAskArm keyArm
-	stopAskSeq uint64
+	stopAsk      atomic.Bool
+	stopAskShift bool
+	stopAskArm   keyArm
+	stopAskSeq   uint64
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes              boardNotes
@@ -624,7 +624,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/agy"] = providerSubcommands["agy"]
 	compCtx.Subcommands["/antigravity"] = compCtx.Subcommands["/agy"]
 	compCtx.Subcommands["/marshal"] = marshalSubcommands
-	compCtx.Subcommands["/marshal model"] = app.MarshalProviders()
+	compCtx.Subcommands["/marshal model"] = app.PlannerProviders()
 	compCtx.Subcommands["/marshal amend"] = []string{"approve", "deny"}
 	configureSettingsCompletion(&compCtx)
 	compCtx.Subcommands["/marshal draft"] = []string{"discard"}
@@ -1207,6 +1207,26 @@ func (w *Workspace) ctrlXConfirms(event KeyEvent) ctrlXStep {
 	return ctrlXStop
 }
 
+func (w *Workspace) confirmStopKey(ctx context.Context, event KeyEvent, key string) {
+	// A deliberate second press confirms Stop. A held key or a bounce
+	// cannot stop running work.
+	switch w.ctrlXConfirms(event) {
+	case ctrlXStop:
+		w.stopAsk.Store(false)
+		w.runCommand(ctx, "/stop")
+	case ctrlXTooSoon:
+		w.stopAsk.Store(false)
+		w.setOutput(strings.ReplaceAll("That Ctrl+X came too soon, so nothing was stopped. Press Ctrl+X, then Ctrl+X again a moment later.", "Ctrl+X", key), true)
+		w.renderFullView()
+	default:
+		w.stopAskShift = event.Type == KeyRune
+		w.stopAsk.Store(true)
+		w.setOutput(strings.ReplaceAll(stopAskNote, "Ctrl+X", key), false)
+		w.stopAskArm, w.stopAskSeq = w.armKey(event), w.outputSeq.Load()
+		w.renderFullView()
+	}
+}
+
 // handleTerminalKey routes one key the way the raw terminal loop does:
 // overlays first, then the Board, the inbox, navigation, the palette and
 // finally the composer, painting after each. It reports whether the key
@@ -1356,9 +1376,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 	}
 
-	// Any key but a second Ctrl+X answers the stop question with "keep".
+	// Only a second press of the same stop shortcut can confirm.
 	// Once the question has left the footer the key is itself again.
-	if event.Type != KeyCtrlX && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && w.outputSeq.Load() == w.stopAskSeq {
+	shiftX := event.Type == KeyRune && event.Rune == 'X'
+	sameStopKey := shiftX && w.stopAskShift || event.Type == KeyCtrlX && !w.stopAskShift
+	if !sameStopKey && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && w.outputSeq.Load() == w.stopAskSeq {
 		w.setOutput("Still here. Nothing was stopped.", false)
 		w.renderFullView()
 		return false
@@ -1432,22 +1454,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 	if event.Type == KeyCtrlX {
-		// A deliberate second press confirms Stop. A held key or a bounce
-		// cannot stop running work.
-		switch w.ctrlXConfirms(event) {
-		case ctrlXStop:
-			w.stopAsk.Store(false)
-			w.runCommand(ctx, "/stop")
-		case ctrlXTooSoon:
-			w.stopAsk.Store(false)
-			w.setOutput("That Ctrl+X came too soon, so nothing was stopped. Press Ctrl+X, then Ctrl+X again a moment later.", true)
-			w.renderFullView()
-		default:
-			w.stopAsk.Store(true)
-			w.setOutput(stopAskNote, false)
-			w.stopAskArm, w.stopAskSeq = w.armKey(event), w.outputSeq.Load()
-			w.renderFullView()
-		}
+		w.confirmStopKey(ctx, event, "Ctrl+X")
 		return false
 	}
 	if w.handleBoardMouse(ctx, event) {

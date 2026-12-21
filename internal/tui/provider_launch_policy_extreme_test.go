@@ -180,7 +180,7 @@ func TestExtremeOpenCodeLaunchRunsStandaloneOnTwoX(t *testing.T) {
 	root := t.TempDir()
 	withOpenCodeContract(t, opencodecli.Contract{Version: "2.1.4", Run: true, FormatJSON: true, Model: true, Standalone: true}, true)
 	kickoff := legacyCueArgs("opencode", root)
-	args, env, dir, err := configureMarshalMCP("opencode", root, kickoff, nil, nil, "marshal", "")
+	args, env, dir, err := configureMarshalMCP("opencode", root, kickoff, nil, nil, "session", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +201,7 @@ func TestExtremeOpenCodeLaunchRunsStandaloneOnTwoX(t *testing.T) {
 	}
 
 	withOpenCodeContract(t, opencodecli.Contract{Version: "1.18.16", Run: true, FormatJSON: true, Model: true, Dir: true}, true)
-	args, _, dir2, err := configureMarshalMCP("opencode", root, kickoff, nil, nil, "marshal", "")
+	args, _, dir2, err := configureMarshalMCP("opencode", root, kickoff, nil, nil, "session", "")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -56,6 +56,12 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	if s == nil {
 		return nil, errors.New("marshal: no project is open")
 	}
+	if spec, ok := providerspec.Lookup(w.Provider); ok {
+		if !providerspec.CanBeMarshal(spec.ID) {
+			return nil, errors.New(providerspec.OpenCodeWorkerOnly)
+		}
+		w.Provider = spec.ID
+	}
 	if !slices.Contains(MarshalProviders(), w.Provider) {
 		return nil, fmt.Errorf("marshal: unsupported Marshal model provider %q", w.Provider)
 	}
@@ -501,4 +507,9 @@ func crossReviewProvider(installed, tried []string, marshalProvider, taskID stri
 		provider = installed[0]
 	}
 	return provider, nil
+}
+
+// PlannerProviders filters the edition's role list without changing worker failover or reviews.
+func PlannerProviders() []string {
+	return slices.DeleteFunc(MarshalProviders(), func(p string) bool { return !providerspec.CanBeMarshal(p) })
 }
