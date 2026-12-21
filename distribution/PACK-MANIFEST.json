@@ -12566,8 +12566,8 @@
     },
     {
       "path": "internal/redaction/private.go",
-      "sha256": "9481ef797396be44df62b928ee55c15a303cf80e622ebda10ad1330bcb4ef660",
-      "bytes": 8777
+      "sha256": "bedc5587643a4f7c0c409cc3119c2743b9163624690dabc4ec037e2b3f27abba",
+      "bytes": 9014
     },
     {
       "path": "internal/redaction/private_key_block_test.go",
@@ -12576,8 +12576,8 @@
     },
     {
       "path": "internal/redaction/private_test.go",
-      "sha256": "cd807daf66aa336b901499719e8e01eeff1946e6868a570bf44cef36a5407bff",
-      "bytes": 5047
+      "sha256": "872560dcbb993247cb7cf43351d0db4f643a572a525ddac35bc00053d2a6fa32",
+      "bytes": 5728
     },
     {
       "path": "internal/reinjection/digest.go",
@@ -15651,8 +15651,8 @@
     },
     {
       "path": "internal/tui/board/console/status.go",
-      "sha256": "ec265f423766f7cabb65d98b9f4b0b810efda540588dc8e71ff1c5a59ddd6951",
-      "bytes": 5858
+      "sha256": "bc050600896326e0538411f94a07a528ee09341eddded6116dc25d52921ac96b",
+      "bytes": 6684
     },
     {
       "path": "internal/tui/board/console/status_panel.go",
@@ -15666,8 +15666,8 @@
     },
     {
       "path": "internal/tui/board/console/status_test.go",
-      "sha256": "01e7f0e7367ea23bd08c0bd2ef587611fa86c2fba2b5fefb8cc2582cdfc12de5",
-      "bytes": 19747
+      "sha256": "f07b13d2e8255b818f30836e39d201c16ba38fafe18cb62c06ee7e76819f71cb",
+      "bytes": 21211
     },
     {
       "path": "internal/tui/board/layout/layout.go",
