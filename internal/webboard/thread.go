@@ -38,7 +38,10 @@ type ThreadBlock struct {
 	Text  string `json:"text"`
 }
 
-const threadIdentityLimit = 1024
+const (
+	threadIdentityLimit = 1024
+	threadContextBytes  = 32 * 1024 // match the projection's detection budget
+)
 
 // threadForFrame requires an authorized host session and its original replay.
 // A projected snapshot alone has lost the provider IDs that prose may echo.
@@ -66,11 +69,48 @@ func (s *Server) threadForFrame(authorized string, records []vm.ThreadRecord, kn
 			private = append(private, id)
 		}
 	}
-	return s.mapThread(authorized, vm.ProjectThread(records), known, private)
+	snapshot := vm.ProjectThread(records)
+	return s.mapThread(authorized, snapshot, known, private, threadFinals(snapshot, records))
+}
+
+// A projected placeholder can erase an opening quote or part of a header.
+// Keep references only for visible final text, for detection only. A final
+// replacing deltas retains the sequence of the first delta.
+func threadFinals(snapshot vm.Thread, records []vm.ThreadRecord) map[uint64]string {
+	finals := make(map[uint64]string)
+	for _, turn := range snapshot.Turns {
+		for _, b := range turn.Blocks {
+			if b.Kind == chattransport.EventText && b.State == vm.ThreadComplete {
+				finals[b.ID] = ""
+			}
+		}
+	}
+	type message struct{ turn, id string }
+	pending := make(map[message]uint64)
+	var last uint64
+	for _, r := range records {
+		if r.Seq <= last {
+			continue
+		}
+		if r.Seq != last+1 {
+			break
+		}
+		last = r.Seq
+		e := r.Event
+		key := message{e.TurnID, e.MessageID}
+		if _, visible := finals[r.Seq]; visible {
+			pending[key] = r.Seq
+		}
+		if id, ok := pending[key]; ok && e.Kind == chattransport.EventText {
+			finals[id] = e.Text
+			delete(pending, key)
+		}
+	}
+	return finals
 }
 
 // mapThread consumes only the verified projection and its full masking policy.
-func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identities []string) *Thread {
+func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identities []string, finals map[uint64]string) *Thread {
 	known := append([]string{source}, identities...)
 	known = append(known, secrets...)
 	out := &Thread{Resync: snapshot.Resync, Truncated: snapshot.Truncated, Turns: []ThreadTurn{}}
@@ -103,6 +143,7 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 			Blocks: []ThreadBlock{},
 		}
 		blocks := make(map[uint64]bool)
+		var originals []string
 		for i, b := range t.Blocks {
 			if i == 16 {
 				out.Truncated = true
@@ -113,6 +154,7 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 				continue
 			}
 			blocks[b.ID] = true
+			originals = append(originals, finals[b.ID])
 			row.Blocks = append(row.Blocks, ThreadBlock{
 				ID:    s.threadKey(source, t.ID, strconv.FormatUint(b.ID, 10)),
 				Kind:  string(b.Kind),
@@ -120,7 +162,7 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 				Text:  out.normalize(b.Text),
 			})
 		}
-		row.maskBlocks(out, known, secrets)
+		row.maskBlocks(out, known, secrets, originals)
 		out.Turns = append(out.Turns, row)
 	}
 	if len(out.Turns) == 0 && !out.Resync {
@@ -195,7 +237,7 @@ func (out *Thread) normalize(text string) string {
 
 // Scan before Private can shorten a quoted flag value in the first
 // row and lose the delimiter needed to recognize its continuation.
-func (row *ThreadTurn) maskCredentials(known []string) {
+func (row *ThreadTurn) maskCredentials(known, originals []string) {
 	var stream strings.Builder
 	for _, b := range row.Blocks {
 		if b.Kind == string(chattransport.EventText) {
@@ -204,13 +246,48 @@ func (row *ThreadTurn) maskCredentials(known []string) {
 	}
 	text := stream.String()
 	var masked []byte
-	for _, pattern := range threadCredentials {
-		for _, span := range pattern.FindAllStringSubmatchIndex(text, -1) {
+	scan := func(left string, offset int) {
+		input := left + text[offset:]
+		boundary := len(left)
+		for _, pattern := range threadCredentials {
+			for _, span := range pattern.FindAllStringSubmatchIndex(input, -1) {
+				if boundary != 0 && span[0] >= boundary {
+					break
+				}
+				if span[3] <= boundary {
+					continue
+				}
+				if masked == nil {
+					masked = []byte(text)
+				}
+				start := max(span[2], boundary) - boundary
+				end := span[3] - boundary
+				clear(masked[offset+start : offset+end])
+			}
+		}
+	}
+	scan("", 0)
+	// Recheck changed boundaries against the original left side. Only
+	// offsets in the projected suffix may be masked, never copy source
+	// bytes into a display row.
+	offset := 0
+	for i, b := range row.Blocks {
+		if b.Kind != string(chattransport.EventText) {
+			continue
+		}
+		offset += len(b.Text)
+		left := originals[i]
+		if left == "" || left == b.Text || offset == len(text) {
+			continue
+		}
+		if len(left) > threadContextBytes || !utf8.ValidString(left) {
 			if masked == nil {
 				masked = []byte(text)
 			}
-			clear(masked[span[2]:span[3]])
+			clear(masked[offset:])
+			break
 		}
+		scan(redaction.StripDiagnosticControls(left), offset)
 	}
 	if masked == nil {
 		return
@@ -236,8 +313,8 @@ func (row *ThreadTurn) maskCredentials(known []string) {
 // A message can span multiple final blocks, even around a tool call. Scan
 // the text as one stream, then mask in place at the original byte offsets
 // so replay and streaming keep the same rows. Controls were removed by normalize.
-func (row *ThreadTurn) maskBlocks(out *Thread, known, secrets []string) {
-	row.maskCredentials(known)
+func (row *ThreadTurn) maskBlocks(out *Thread, known, secrets, originals []string) {
+	row.maskCredentials(known, originals)
 	var stream strings.Builder
 	for i := range row.Blocks {
 		b := &row.Blocks[i]

@@ -111,7 +111,7 @@ func TestThreadFrameBoundsAndPrivacy(t *testing.T) {
 	last.Blocks[2].Text = strings.Repeat("界", 1400)
 	last.Blocks[3].Text = strings.Repeat("x ", 2048)
 	mapFor := func(source string) *Thread {
-		return s.mapThread(source, snap, []string{"hidden-value", "x "}, nil)
+		return s.mapThread(source, snap, []string{"hidden-value", "x "}, nil, nil)
 	}
 	got, other := mapFor("a"), mapFor("b")
 	if !got.Truncated || len(got.Turns) != 16 || got.Turns[0].Prompt != "1" {
@@ -148,7 +148,7 @@ func TestThreadFrameMissingStates(t *testing.T) {
 		}},
 		{ID: "two", Prompt: "next", State: vm.ThreadRefused},
 	}}
-	got := s.mapThread("a", snap, []string{}, nil)
+	got := s.mapThread("a", snap, []string{}, nil, nil)
 	row := got.Turns[0]
 	if !got.Truncated || row.State != "unavailable" || len(row.Blocks) != 2 || row.Blocks[0].State != "unavailable" || row.Blocks[1].State != "unavailable" || got.Turns[1].State != "refused" || got.Turns[1].Blocks == nil {
 		t.Fatal("unverified outcome or missing array")
@@ -279,6 +279,9 @@ func TestThreadFrameSplitPrivateText(t *testing.T) {
 	}{
 		{"flag", "--password ", "violet", false, []string{"violet"}},
 		{"quoted-flag", `--password "amber `, `violet indigo"`, false, []string{"amber", "violet", "indigo"}},
+		{"single-quoted-flag", "--token 'amber ", "violet indigo'", true, []string{"amber", "violet", "indigo"}},
+		{"closed-flag", "--token 'amber'", " ordinary words", false, []string{"amber"}},
+		{"basic-scheme", "Authorization: Ba", "sic amber-violet", true, []string{"amber", "violet"}},
 		{"flag-name", "--api-", "key \"amber violet\"", true, []string{"amber", "violet"}},
 		{"flag-value", "--password amber", "violet", false, []string{"amber", "violet"}},
 		{"authorization", "Authorization: Bea", "rer amber-violet", false, []string{"amber", "violet"}},
@@ -308,6 +311,9 @@ func TestThreadFrameSplitPrivateText(t *testing.T) {
 				blocks := encodedThreadReplay(t, replay, []string{}, tc.hidden...).Turns[0].Blocks
 				if len(blocks) != n || !strings.HasPrefix(blocks[0].Text, "before ") || !strings.HasSuffix(blocks[n-1].Text, " after") {
 					t.Fatal("lost rows or surrounding prose")
+				}
+				if tc.name == "closed-flag" && blocks[n-1].Text != " ordinary words after" {
+					t.Fatal("closed value swallowed ordinary prose")
 				}
 				if tc.tool && (blocks[1].Kind != "tool_use" || blocks[1].Text != "Read") {
 					t.Fatal("changed intervening tool")
@@ -343,5 +349,38 @@ func TestThreadFrameOverlappingCredential(t *testing.T) {
 	row := encodedThreadReplay(t, records, []string{"amber violet"}, "amber", "violet").Turns[0]
 	if len(row.Blocks) != 2 || !strings.HasSuffix(row.Blocks[1].Text, " after") {
 		t.Fatal("lost prose after overlapping masks")
+	}
+}
+
+func TestThreadFramePlaceholderContinuation(t *testing.T) {
+	const session, turn = "sample-session", "sample-turn"
+	records := []vm.ThreadRecord{
+		{SessionID: session, Seq: 1, Turn: ct.Turn{Owner: true, ID: turn, Text: "inspect"}, State: vm.ThreadRunning},
+	}
+	add := func(kind ct.EventKind, text string) {
+		records = append(records, vm.ThreadRecord{SessionID: session, Seq: records[len(records)-1].Seq + 1,
+			Event: ct.Event{TurnID: turn, Kind: kind, MessageID: "sample-message", Text: text}})
+	}
+	add(ct.EventTextDelta, "draft")
+	add(ct.EventText, `before --password "amber `)
+	records = append(records, records[2])
+	add(ct.EventText, "violet ")
+	add(ct.EventTextDelta, "indigo jade")
+	add(ct.EventText, `indigo jade" after`)
+	var first []ThreadBlock
+	for _, replay := range [][]vm.ThreadRecord{records[:6], records} {
+		blocks := encodedThreadReplay(t, replay, []string{}, "draft", "amber", "violet", "indigo", "jade").Turns[0].Blocks
+		if len(blocks) != 3 || !strings.HasPrefix(blocks[0].Text, "before ") {
+			t.Fatal("lost surrounding prose or blocks")
+		}
+		for i, b := range first {
+			if b.ID == "" || b.ID != blocks[i].ID {
+				t.Fatal("streaming key changed")
+			}
+		}
+		first = blocks
+	}
+	if !strings.HasSuffix(first[2].Text, " after") {
+		t.Fatal("lost prose after closing quote")
 	}
 }
