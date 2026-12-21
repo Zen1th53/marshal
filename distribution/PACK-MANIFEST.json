@@ -17370,6 +17370,16 @@
       "bytes": 7031
     },
     {
+      "path": "internal/tui/console_thread.go",
+      "sha256": "2ab84f0b6eb0a360183a94363826a2f3f4d70662eca2fba0b1ed04cd9d7e3f5f",
+      "bytes": 16305
+    },
+    {
+      "path": "internal/tui/console_thread_test.go",
+      "sha256": "688fc71763f0dcf3c97bc2baa0d5e9d335d92cec03c8ba4524da0dd672baa986",
+      "bytes": 21714
+    },
+    {
       "path": "internal/tui/control_build_default.go",
       "sha256": "6895933296c32896be40022e4df816c4eb72d9a60e72a704872d5416dae9c804",
       "bytes": 103
