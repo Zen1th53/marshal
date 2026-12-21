@@ -37,12 +37,18 @@ function resolveClock(opts, frame, fallback) {
   return formatClock(frame?.top?.clock || frame?.now);
 }
 
-function readings(frame, repository, clock) {
+function timestamp(now) {
+  if (typeof now === "function") now = now();
+  const ms = typeof now === "string" ? Date.parse(now) : Number(now);
+  return Number.isFinite(ms) ? ms : Date.now();
+}
+
+function readings(frame, repository, clock, now) {
   const { mode, status = {} } = frame?.console || {};
   const { tasks, tokens, contextPct, limitsStale } = status;
   const { cpuPct, tempC } = frame?.system || {};
   const thermalGuard = Boolean(status.thermalGuard || frame?.system?.thermalGuard);
-  const { provider, model, modelDefault, weeklyPct, limit5hPct, inUse } = frame?.marshal || {};
+  const { provider, model, modelDefault, weeklyPct, limit5hPct } = frame?.marshal || {};
   const accounts = frame?.limits?.filter(entry => provider && entry.provider === provider) || [];
   const account = accounts.find(entry => entry.dispatch) || accounts[0];
   const modelLabel = modelDefault ? (model ? model + " (default)" : "default (model unknown)") : (model || "");
@@ -56,14 +62,16 @@ function readings(frame, repository, clock) {
 
   const used5h = percent(limit5hPct) ? 100 - limit5hPct : null;
   const usedWk = percent(weeklyPct) ? 100 - weeklyPct : null;
-  const stale = Boolean(limitsStale || account?.stale);
+  // Match the Board quota deadline even when there is no new frame.
+  const stale = Boolean(limitsStale || account?.stale || account?.err ||
+    now - Date.parse(account?.asOf) >= (account?.freshForSec || 1800) * 1000);
   const limitParts = [];
   if (used5h !== null) limitParts.push("5h " + used5h + "% used");
   if (usedWk !== null) limitParts.push("wk " + usedWk + "% used");
   const limitText = limitParts.length ? limitParts.join(" · ") + (stale ? " stale" : "") : "";
   const limitPeak = limitParts.length ? Math.max(used5h ?? -1, usedWk ?? -1) : null;
 
-  const showCpu = percent(cpuPct) && Boolean(inUse || frame?.console?.run === "working" || thermalGuard);
+  const showCpu = percent(cpuPct) && Boolean(frame?.console?.run === "working" || thermalGuard);
   const hostParts = [];
   if (showCpu) hostParts.push("cpu " + cpuPct + "%");
   if (thermalGuard) hostParts.push(count(tempC) ? tempC + "°C" : "Thermal guard");
@@ -155,9 +163,14 @@ function barGauge(className, pct, tone) {
   return wrap;
 }
 
+function litTicks(done, total) {
+  if (total <= 5) return done;
+  return done === total ? 5 : Math.min(4, Math.round(5 * done / total));
+}
+
 function taskTicks(done, total, tone) {
   const totalTicks = Math.min(total, 5);
-  const lit = total <= 5 ? done : Math.round(totalTicks * done / total);
+  const lit = litTicks(done, total);
   const wrap = node("span", "cs-viz");
   const ticks = node("span", "cs-ticks" + (tone ? " cs-" + tone : ""));
   ticks.setAttribute("aria-hidden", "true");
@@ -255,6 +268,9 @@ export function renderStatus(root, options) {
     mode.dataset.compact = String(!enabled(preference.layout).includes("mode") || phone);
     for (const el of items.values()) el.hidden = false;
     const engine = items.get("engine");
+    mode.dataset.narrow = "false";
+    alternate.textContent = "Engine";
+    alternate.title = "Switch engine";
     alternate.hidden = !callbacks.engine || !!engine;
     if (width > 0) {
       for (const id of dropOrder) {
@@ -264,7 +280,11 @@ export function renderStatus(root, options) {
         el.hidden = true;
         if (id === "engine" && callbacks.engine) alternate.hidden = false;
       }
-      if (line.scrollWidth > width) mode.dataset.compact = "true";
+      if (line.scrollWidth > width) {
+        mode.dataset.compact = "true";
+        mode.dataset.narrow = "true";
+        if (!alternate.hidden) alternate.textContent = "⚙";
+      }
     }
     if (line.contains(focused) && focused.hidden) {
       (focused === alternate ? engine : focused === engine && !alternate.hidden ? alternate : mode).focus();
@@ -394,7 +414,7 @@ export function renderStatus(root, options) {
     if (!val) return "";
     if (id === "task") {
       const totalTicks = Math.min(val.total, 5);
-      const lit = val.total <= 5 ? val.done : Math.round(totalTicks * val.done / val.total);
+      const lit = litTicks(val.done, val.total);
       return val.text + " " + "█".repeat(lit) + "░".repeat(totalTicks - lit);
     }
     if (id === "ctx") {
@@ -497,15 +517,16 @@ export function renderStatus(root, options) {
     if ("now" in next || "clock" in next || !sameFrame) ticked = undefined;
     prevSnapshot = next.snapshot;
     const clock = resolveClock(next, next.snapshot, sameFrame ? ticked : undefined);
-    values = readings(next.snapshot, next.repository, clock);
+    values = readings(next.snapshot, next.repository, clock, timestamp(next.now));
     paint();
   }
 
   function tick(now) {
     const nextTime = now !== undefined ? formatClock(now) : resolveClock(options, options.snapshot);
     if (now !== undefined) ticked = nextTime;
-    if (nextTime === values.time) return;
-    values = { ...values, time: nextTime };
+    const next = readings(options.snapshot, options.repository, nextTime, timestamp(now));
+    if (nextTime === values.time && next.limits?.stale === values.limits?.stale) return;
+    values = next;
     paint();
   }
 

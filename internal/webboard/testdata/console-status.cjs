@@ -53,7 +53,7 @@ function find(root, pred) {
 function measureNode(el, ctx) {
   if (el.hidden) return 0;
   if (hasClass(el, 'cs-other') && (ctx.phone || ctx.compact)) return 0;
-  if (hasClass(el, 'cs-swap') && !ctx.phone && !ctx.compact) return 0;
+  if (hasClass(el, 'cs-swap') && (ctx.narrow || (!ctx.phone && !ctx.compact))) return 0;
   if (hasClass(el, 'cs-model') && ctx.phone && ctx.hasProvider) return 0;
   if (hasClass(el, 'cs-sk') && ctx.phone) return 0;
   if (hasClass(el, 'cs-val') && ctx.phone) {
@@ -95,8 +95,9 @@ function measureButton(el, phone) {
   const itemId = el.dataset.id || '';
   const compact = el.dataset.compact === 'true';
   const limitAlert = hasClass(el, 'cs-warn') || hasClass(el, 'cs-bad') || el.dataset.stale === 'true';
-  const inner = measureNode(el, { phone, compact, itemId, limitAlert, hasProvider: false });
-  const pad = itemId === 'mode' ? 24 : (phone ? 16 : 24);
+  const narrow = el.dataset.narrow === 'true';
+  const inner = measureNode(el, { phone, compact, narrow, itemId, limitAlert, hasProvider: false });
+  const pad = itemId === 'mode' ? (narrow ? 8 : 24) : (phone ? 16 : 24);
   return Math.max(44, inner + pad);
 }
 
@@ -392,6 +393,7 @@ test('phone layout collapses model, gauge and stat details before dropping whole
       line.resize();
       assert.ok(!shown().includes('engine'));
       assert.equal(shown().includes('alternate'), hasEngineCap);
+      assert.ok(line.scrollWidth <= line.clientWidth);
       if (hasEngineCap) {
         line.children.at(-1).click();
         assert.equal(engineCalls, 2);
@@ -409,7 +411,7 @@ test('phone layout collapses model, gauge and stat details before dropping whole
 });
 
 test('approved visual indicators render for populated and warning states without fabricating CPU history', async () => {
-  const { api, options, cards, line, item } = await mount({}, {
+  const { api, options, cards, line, item, shown } = await mount({}, {
     repository: { path: '~/work/project', branch: 'main', dirty: 3 },
     snapshot: {
       console: { mode: 'manual', run: 'working', status: { tasks: { done: 2, total: 4 }, tokens: 68000, contextPct: 35 } },
@@ -455,7 +457,7 @@ test('approved visual indicators render for populated and warning states without
   assert.equal(find(item('host'), el => hasClass(el, 'cs-thermo')), null);
 
   // Warning & bad states: failed task, high context, high limits, high CPU, thermal guard with temp.
-  api.update({
+  const warning = {
     ...options,
     preference: fullPref,
     repository: { path: '~/work/project', branch: 'main', dirty: 0 },
@@ -466,7 +468,8 @@ test('approved visual indicators render for populated and warning states without
       limits: [{ provider: 'engine-b', plan: 'pro' }],
       system: { cpuPct: 82, tempC: 87 }
     }
-  });
+  };
+  api.update(warning);
   assert.equal(find(item('branch'), el => hasClass(el, 'cs-dirty')), null);
   assert.ok(hasClass(item('task'), 'cs-warn'));
   assert.match(item('task').attrs['aria-label'], /1 failed/);
@@ -481,9 +484,20 @@ test('approved visual indicators render for populated and warning states without
   assert.ok(find(item('host'), el => el.tagName === 'svg' && hasClass(el, 'cs-thermo')));
   assert.equal(find(item('host'), el => hasClass(el, 'cs-temp-val')).textContent, '87°C');
 
-  // At 390px warning values for limits and thermal guard stay visible (non-zero width).
+  // Both windows overflow. Restore the dropped segment when space returns.
   line.clientWidth = 390;
   line.resize();
+  assert.deepEqual(shown(), ['mode', 'engine', 'host']);
+  assert.ok(line.scrollWidth <= line.clientWidth);
+  line.clientWidth = 1440;
+  line.resize();
+  assert.ok(shown().includes('limits'));
+  line.clientWidth = 390;
+  api.update({ ...warning, preference: { ...preference,
+    layout: preset('custom', 'Custom', ['mode', 'limits', 'host']).Layout },
+    snapshot: { ...warning.snapshot, marshal: { ...warning.snapshot.marshal, limit5hPct: -1 } } });
+  assert.deepEqual(shown(), ['mode', 'limits', 'host']);
+  assert.ok(line.scrollWidth <= line.clientWidth);
   assert.ok(measureNode(find(item('limits'), el => hasClass(el, 'cs-val')), { phone: true, itemId: 'limits', limitAlert: true }) > 0);
   assert.ok(measureNode(find(item('host'), el => hasClass(el, 'cs-temp-val')), { phone: true, itemId: 'host', limitAlert: false }) > 0);
 
@@ -590,4 +604,68 @@ test('last host drops without a switch capability and data refresh preserves edi
   line.clientWidth = 1440;
   line.resize();
   assert.deepEqual(shown(), ids);
+});
+
+test('quota ages during the same clock minute without a new frame', async () => {
+  const asOf = '2026-01-01T12:01:00Z';
+  const now = Date.parse(asOf);
+  const { api, item, cards, current } = await mount({}, { now,
+    snapshot: { ...snapshot, limits: [{ provider: 'test', asOf, freshForSec: 15 }] } });
+  api.tick(now + 14999);
+  assert.doesNotMatch(item('limits').attrs['aria-label'], /stale/);
+  api.tick(now + 15000);
+  assert.equal(item('limits').dataset.stale, 'true');
+  assert.match(item('limits').attrs['aria-label'], /stale/);
+  assert.match(find(item('limits'), el => hasClass(el, 'cs-val')).textContent, /stale/);
+  for (const preview of [current, cards[3].children[1]]) {
+    assert.ok(preview.children.some(part => /stale/.test(part.textContent)));
+  }
+});
+
+test('phone task ticks and previews reserve full bars for completed work', async () => {
+  for (const [done, total, lit] of [[9, 10, 4], [10, 10, 5], [999, 1000, 4]]) {
+    const { line, item, current } = await mount({}, { snapshot: {
+      console: { mode: 'auto', status: { tasks: { done, total } } } } });
+    line.clientWidth = 390;
+    line.resize();
+    assert.equal(item('task').hidden, false);
+    const ticks = find(item('task'), el => hasClass(el, 'cs-ticks'));
+    assert.equal(ticks.children.filter(el => hasClass(el, 'cs-on')).length, lit);
+    assert.ok(current.children.some(part => part.textContent ===
+      done + '/' + total + ' ' + '█'.repeat(lit) + '░'.repeat(5 - lit)));
+  }
+});
+
+test('open chats only show CPU during work or thermal pressure', async () => {
+  for (const run of ['ready', 'done', 'working']) {
+    for (const thermalGuard of [false, true]) {
+      const { shown } = await mount({}, { snapshot: { ...snapshot,
+        marshal: { inUse: true }, console: { run, status: { thermalGuard } } } });
+      assert.equal(shown().includes('host'), thermalGuard || run === 'working');
+    }
+  }
+});
+
+test('both modes keep authorized keyboard access within 110 pixels', async () => {
+  for (const mode of ['auto', 'manual']) {
+    for (const authorized of [true, false]) {
+      let calls = 0;
+      const { line, shown } = await mount(authorized ? { engine: () => calls++ } : {},
+        { snapshot: { ...snapshot, console: { mode } } });
+      line.clientWidth = 110;
+      line.resize();
+      assert.deepEqual(shown(), authorized ? ['mode', 'alternate'] : ['mode']);
+      assert.ok(line.scrollWidth <= line.clientWidth);
+      if (authorized) {
+        const button = line.children.at(-1);
+        assert.equal(button.tagName, 'button');
+        assert.equal(button.type, 'button');
+        assert.equal(button.attrs['aria-label'], 'Switch engine');
+        button.focus();
+        assert.equal(document.activeElement, button);
+        button.click();
+        assert.equal(calls, 1);
+      }
+    }
+  }
 });

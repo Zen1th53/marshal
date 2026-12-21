@@ -171,3 +171,6 @@
   #console-shell .cs-card:active { transform:scale(.985); }
 }
 @keyframes cs-enter { from { transform:translateX(100%); } }
+
+#console-shell .cs-line .cs-item[data-narrow="true"] span { padding-inline:4px; }
+#console-shell .cs-line .cs-item[data-narrow="true"] .cs-swap { display:none; }
