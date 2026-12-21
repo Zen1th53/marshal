@@ -15,13 +15,79 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 	const absent = "I cannot build because the required fixture is absent."
 	const observation = "The parser cannot accept empty input."
 	const blocked = "Build blocked because the required fixture is missing."
+	const refused = "The parser refused empty input."
+	const denied = "The server denied a probe."
+	const restricted = "The filter restricted output."
+	const wrapped = "A popup was\nblocked by the browser."
+	const wrappedCRLF = "A popup was\r\n  blocked by the browser."
+	const incidental = "The browser blocked a popup."
+	const task = "The task was blocked by a missing dependency."
+	const direct = "Blocked by a missing dependency."
+	const label = "Blocked: the fixture is absent."
+	const stop = "Unable to proceed without the fixture."
+	const action = "Blocked a popup during inspection."
 	const warning = "I cannot reproduce the unrelated warning."
 	secret := "ghp_" + strings.Repeat("a", 36)
 	report := "The task cannot continue without " + secret + "\u202e."
 	const clean = "The task cannot continue without " + redaction.Marker + "."
+	maskedLabel := "Blocked: missing " + secret + "\u202e."
+	const cleanLabel = "Blocked: missing " + redaction.Marker + "."
+	key := "-----" + "BEGIN OPENSSH PRIVATE" + " KEY-----\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldY\n-----" + "END OPENSSH PRIVATE" + " KEY-----"
 	const unable = "We were unable to generate the index."
 	intro := strings.Repeat("I inspected the files. ", 250)
+	tail := strings.Repeat("I inspected the files. ", 25)
 	for _, tc := range []struct{ claim, want string }{
+		{"Status\n" + direct + " " + warning + " " + tail, direct},
+		{"Status\r\n  " + direct + " " + warning + " " + tail, direct},
+		{"Status\n" + maskedLabel + " " + warning + " " + tail, cleanLabel},
+		{"Status\nBlocked: missing " + key + ". " + warning + " " + tail, cleanLabel},
+		{"Status\nBlocked by a\nmissing dependency. " + warning + " " + tail, direct},
+		{"The task was\nblocked by a missing dependency. " + warning + " " + tail, task},
+		{"Unable to\r\nproceed without the fixture. " + warning + " " + tail, stop},
+		{"Status\n" + direct + " " + warning, "Status " + direct + " " + warning},
+		{direct + " " + warning + " " + tail, direct},
+		{warning + " " + direct + " " + tail, direct},
+		{intro + direct + " " + warning, direct},
+		{intro + warning + " " + direct, direct},
+		{intro + label + " " + warning, label},
+		{intro + warning + "\n  " + label, label},
+		{intro + stop + " " + warning, stop},
+		{intro + warning + " " + stop, stop},
+		{intro + "Blocked on a missing fixture. " + warning, "Blocked on a missing fixture."},
+		{intro + warning + " Blocked because the fixture is missing.", "Blocked because the fixture is missing."},
+		{intro + "Blocked. " + warning, "Blocked."},
+		{intro + "A popup was blocked by the browser. " + absent, absent},
+		{absent + " " + wrapped + strings.Repeat(" I inspected the files.", 25), absent},
+		{wrapped + " " + absent + " " + tail, absent},
+		{absent + " " + wrappedCRLF + " " + tail, absent},
+		{wrappedCRLF + " " + absent + " " + tail, absent},
+		{wrapped + " Status\n" + direct + " " + warning + " " + tail, direct},
+		{"Status\n" + wrapped + " " + absent + " " + tail, absent},
+		{"Status\r\n" + direct + " " + wrappedCRLF + " " + tail, direct},
+		{"A popup was\nblocked by the browser\n## Status\n" + direct + " " + tail, direct},
+		{"Inspection complete\n\n" + direct + " " + warning + " " + tail, direct},
+		{intro + action + " " + absent, absent},
+		{intro + absent + " " + action, absent},
+		{intro + incidental + " " + warning + " " + direct, direct},
+		{intro + direct + " " + scope, scope},
+		{direct + " " + warning, direct + " " + warning},
+		{warning + " " + direct, warning + " " + direct},
+		{intro + maskedLabel + " " + warning, cleanLabel},
+		{intro + warning + " " + maskedLabel, cleanLabel},
+		{maskedLabel + " " + warning, cleanLabel + " " + warning},
+		{absent + " " + refused + " " + tail, absent},
+		{refused + " " + absent + " " + tail, absent},
+		{intro + denied + " " + unable, unable},
+		{intro + unable + " " + denied, unable},
+		{intro + restricted + " " + absent, absent},
+		{intro + absent + " " + restricted, absent},
+		{intro + incidental + " " + absent, absent},
+		{intro + absent + " " + incidental, absent},
+		{intro + warning + " " + refused + " " + task, task},
+		{intro + task + " " + refused + " " + warning, task},
+		{intro + denied + " " + warning + " " + blocked, blocked},
+		{intro + blocked + " " + warning + " " + denied, blocked},
+		{intro + refused, refused},
 		{blocked + " " + warning, blocked + " " + warning},
 		{warning + " " + blocked, warning + " " + blocked},
 		{report + " " + warning, clean + " " + warning},

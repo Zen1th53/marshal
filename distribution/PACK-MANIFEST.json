@@ -516,8 +516,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "fcb70058f6230c7e3b5a24c9b66a71de5e00267c8d32cbba5933240363e8a7e0",
-      "bytes": 222070
+      "sha256": "228e672a48dc1d9da572f6614c9293b4f08c52a3838c0d989c067dc841895bdc",
+      "bytes": 222885
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -586,7 +586,7 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "de93fbf1b1e18977c9e1625f8561642c089491d31410805af94995818f379e13",
+      "sha256": "3d9c8168d8b070d6b9dbf72952603236e126d2378ae64e0dfba917d9a7e8de62",
       "bytes": 7864
     },
     {
@@ -656,7 +656,7 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "72913b9c22a79019027ad3fd6eb853c572a0a4abded1933e37cc31a43c2747ec",
+      "sha256": "7cf8475f7c05290e0980ffd2626ac378439ff0cefe26cc6135e7bed94dd69e7f",
       "bytes": 11983
     },
     {
@@ -666,8 +666,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "3534a15d26cade607d8f27cfea0b33aeaaa351129ce059bfbac915face80412f",
-      "bytes": 14432
+      "sha256": "022ca28b5ed56c8985d0c0ff09de33d2a094f4913cab6e8c8b1b7cb873d93418",
+      "bytes": 14516
     },
     {
       "path": "examples/01-codex-task.json",
@@ -3496,8 +3496,8 @@
     },
     {
       "path": "internal/app/marshal_failed_checks_test.go",
-      "sha256": "9a5bbc0b43479c05fa732afabf7a23a6fc7fabcadabba2bc7590e5c5017f945a",
-      "bytes": 11576
+      "sha256": "b46d20bb96a94a7d06b9dd8ee845aebed76482a6fb7245d4a36c9c7706684608",
+      "bytes": 15447
     },
     {
       "path": "internal/app/marshal_failover_lane_rebind_extreme_test.go",
@@ -3966,8 +3966,8 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "6b52a2607756fb504993d486e1e7d69c438acab9a747682e0dd3a6be70f8d466",
-      "bytes": 88426
+      "sha256": "8fa3d6ca68892efa4ea96b76349ec7a9312c664890d79fd33eaa9e3917a307ab",
+      "bytes": 89829
     },
     {
       "path": "internal/app/marshal_manual_task_wall_test.go",
@@ -21806,7 +21806,7 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "571969ecaa6adca43c37ed5f3f886e391b3bc36b851e815beb416d984ca7c660",
+      "sha256": "f5989675ff6cf1333676487ca0c0dc441dcb934b6c874db96e9312db66eeabb6",
       "bytes": 3629
     },
     {
@@ -22353,6 +22353,11 @@
       "path": "release/RELEASE_NOTES_1.0.4.md",
       "sha256": "e17fb8c2077eefac290a640e40c0e9d19dce930cb1947f278984380805530ab5",
       "bytes": 1355
+    },
+    {
+      "path": "release/RELEASE_NOTES_1.0.5.md",
+      "sha256": "6ec63cec8c0abb12df5682d2b9ac7705f0abff776b759bfae407631f4b01f3a7",
+      "bytes": 11773
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",

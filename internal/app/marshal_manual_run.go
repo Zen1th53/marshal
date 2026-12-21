@@ -1782,11 +1782,19 @@ func workerReason(h marshal.HandIn) string {
 
 const explicitBlock = `blocked|denied|refused|restricted|cannot|can['’]t|could not|couldn['’]t|unable|not allowed|not permitted|not authorized`
 
+const directWorkerBlock = `\s*blocked(?:\s+(?:by|on|because)\b|\s*:|[.!?]?\s*$)`
+
 var (
-	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t]+|\n+`)
+	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t\n]+`)
 	// A direct stop or inability to perform the task outweighs a
 	// first-person observation about an unrelated issue.
-	workerTaskBlock = regexp.MustCompile(`(?i)\b(?:blocked|denied|refused|restricted|(?:` + explicitBlock + `)(?: to)? (?:proceed|continue)|(?:build|task|work|implementation|changes?) (?:is |was |are |were )?(?:` + explicitBlock + `))\b`)
+	// Match "Blocked by ..." or a status label at the sentence start,
+	// leaving actions like "Blocked a popup" at fallback priority.
+	// A single newline can wrap prose such as "A popup was / blocked by ...".
+	// Only restart after a blank line, a Status label or a Markdown heading.
+	workerLineBlock = regexp.MustCompile(`(?i)(?:^|\n)(?:status:?|#{1,6} [^\n]+)?\n(` + directWorkerBlock + `)`)
+	workerTaskBlock = regexp.MustCompile(`(?i)^` + directWorkerBlock + `|` +
+		`\b(?:(?:` + explicitBlock + `)(?: to)? (?:proceed|continue)|(?:build|task|work|implementation|changes?) (?:is |was |are |were )?(?:` + explicitBlock + `))\b`)
 	workerSelfBlock = regexp.MustCompile(`(?i)\b(?:i|we)(?:['’](?:m|re)| (?:am|are|was|were))? (?:` + explicitBlock + `)\b`)
 	// Keep ambiguous words like "only" tied to a scope or stopping context.
 	workerStopTopic  = regexp.MustCompile(`(?i)\b(?:proceed|continue|missing|` + explicitBlock + `)\b`)
@@ -1846,7 +1854,18 @@ func workerBlocker(h marshal.HandIn, topic *regexp.Regexp) string {
 		if marshal.ManualSafeguardsOptional {
 			claim = redaction.Private(claim)
 		}
-		claim = RedactApprovalText(claim)
+		if topic == workerTaskBlock && strings.Contains(claim, "\n") {
+			// As in RedactApprovalText, mask the entire claim before splitting
+			// so a credential spanning lines cannot reach the preview.
+			claim = redaction.RedactAll(redaction.StripDiagnosticControls(strings.ReplaceAll(claim, "\r", " ")))
+			lines := strings.Split(claim, "\n")
+			for i, line := range lines {
+				lines[i] = strings.Join(strings.Fields(line), " ")
+			}
+			claim = strings.Join(lines, "\n")
+		} else {
+			claim = RedactApprovalText(claim)
+		}
 		if strings.TrimSpace(claim) == "" {
 			continue
 		}
@@ -1863,6 +1882,17 @@ func workerBlocker(h marshal.HandIn, topic *regexp.Regexp) string {
 }
 
 func blockerSentence(sentence string, topic *regexp.Regexp) string {
+	if strings.Contains(sentence, "\n") {
+		// Prefer the complete sentence when prose wraps mid-phrase.
+		// A heading can otherwise hide a direct blocker on the next line.
+		joined := strings.Join(strings.Fields(sentence), " ")
+		if !topic.MatchString(joined) {
+			if match := workerLineBlock.FindStringSubmatchIndex(sentence); match != nil {
+				joined = strings.Join(strings.Fields(sentence[match[2]:]), " ")
+			}
+		}
+		sentence = joined
+	}
 	if !topic.MatchString(sentence) || !workerBlockWords.MatchString(sentence) {
 		return ""
 	}

@@ -15,25 +15,29 @@
 - The terminal shows a selectable Web Board link when the browser or clipboard is unavailable. `marshal board` prints a private one-use URL. Marshal masks the key in logs, receipts and reports, including wrapped links.
 - When the Board cannot start because an outer sandbox blocks it, the error says so and suggests starting Marshal from a regular terminal.
 
-- When a Manual build makes no changes and a check fails, both replies keep the full worker report if it fits. In longer reports, a direct blocker such as “Build blocked” takes priority over an unrelated first-person observation.
+## 1.0.5
 
+A lighter Marshal, steadier pause and resume, and clearer reasons when work stops, from use of 1.0.4.
+
+- When a Manual build makes no changes and a check fails, both replies keep the worker’s reason for stopping even if an unrelated sentence wraps before “blocked by”.
+- When a Manual build makes no changes and a check fails, both replies keep the blocker even when it follows a heading without punctuation in a long report.
+- When a Manual build makes no changes and a check fails, both replies keep a standalone explanation such as “Blocked by a missing dependency” even when a long report also mentions an unrelated warning.
+- When a Manual build makes no changes and a check fails, both replies keep the worker’s explanation even if the report also says “The parser refused empty input.”
+- When a Manual build makes no changes and a check fails, both replies keep the full worker report if it fits. In longer reports, a direct blocker such as “Build blocked” takes priority over an unrelated first-person observation.
 - When a Manual build makes no changes and a check fails, the reply now favors the worker’s explanation over an unrelated observation such as “The parser cannot accept empty input.”
 - Continue on the Web Board works in a fresh project and records the request in the project audit log.
 - After a failed check with no changes, Manual build replies keep the worker’s blocking sentence even when a long report ends with “I cannot build because the required fixture is absent.”
-
 - A mistyped chat order such as `/marshal stop #oops` shows usage and leaves running work alone.
 - When a Codex account runs low, Marshal checks whether another account's figures have aged since its last poll before switching.
 - If a Manual build changes nothing and its check fails, the reply keeps the worker's reason even after a long report or when a required file is missing.
 - The agy chat stays closed when every family has exhausted a limit, even if a shorter window still shows room.
 - Finishing an agy worker while all families are spent no longer triggers another limit check before a family resets.
-
 - Direct terminal sessions keep the provider executable separate from chat arguments. Only the configured sandbox can replace it.
 - If you pause just before a worker starts, its task can resume on the same commit even after another task merges.
 - A tool refusal during a Manual build ordered in chat appears once in Activity. The chat still receives the failure.
 - When a fresh agy reading shows room after a provider limit, Marshal can use that model group again. A named model stays bound to its own group.
 - In the governed edition, a passing task check no longer lets a Manual merge bypass required review.
 - In the governed edition, an escalated task waits for your decision even when the Marshal chat proposes an automatic retry.
-
 - Marshal masks secrets and removes hidden control characters from worker and reviewer errors on the Board, on the Web, in Activity and in chat.
 - On Home, pressing `y` on a paused run now asks for confirmation. Press Enter a moment later to continue.
 - The planner also requires a strong model unless you choose a specific one. If none is available, the Board explains why and how to continue.
