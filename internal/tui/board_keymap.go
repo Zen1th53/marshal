@@ -840,7 +840,11 @@ func consoleStatusKey(event KeyEvent) string {
 
 // Check both at paint and at dispatch. A modal can open between frames.
 func (w *Workspace) consoleAttentionFree() bool {
-	return w.onBoardHome() && !w.boardUI.paletteKey && !w.composing() && !w.completionOpen &&
+	return !w.composing() && w.consoleInputFree()
+}
+
+func (w *Workspace) consoleInputFree() bool {
+	return w.onBoardHome() && !w.boardUI.paletteKey && !w.completionOpen &&
 		!w.nativeChatFocused() && !w.palette.IsOpen() && !w.diffViewer.IsOpen() &&
 		!w.boardHelp.Load() && !w.pickerOpen() && !w.marshalPickerOpen() &&
 		!w.launchBlocked() && !w.openingAnimating() && w.boardAnswerText() == "" &&

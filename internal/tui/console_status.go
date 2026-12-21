@@ -14,6 +14,7 @@ import (
 // consoleStatus is owned by the terminal loop. The opt-in shell supplies
 // the authenticated actor at attachment and the current focus and draft.
 type consoleStatus struct {
+	focus     *consoleFocus
 	attention consoleAttention
 	focused   bool
 	loaded    console.AttentionID

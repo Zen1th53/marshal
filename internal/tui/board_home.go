@@ -696,7 +696,24 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		w.memoryAnswer(cardGoneNote, false)
 		v.status = cardGoneNote
 	}
-	if c := w.homeConsoleStatus(); c != nil && v.status == "" && v.quit == "" && v.inboxPrompt == "" {
+	// The legacy footer normally gives a draft priority over a one-line
+	// reply. A pending Stop must still show the confirmation in its place.
+	if v.statusInput && w.stopAsk.Load() && w.outputSeq.Load() == w.stopAskSeq &&
+		w.palette != nil && w.palette.consoleStatus != nil && w.palette.consoleStatus.focus != nil {
+		v.status, v.statusInput = stopAskNote, false
+		if w.stopAskShift {
+			v.status = strings.ReplaceAll(v.status, "Ctrl+X", "Shift+X")
+		}
+	}
+	if c := w.homeConsoleStatus(); c != nil && v.quit == "" && v.inboxPrompt == "" &&
+		(v.status == "" || c.focus != nil && (v.statusInput || v.status == consoleViewNote)) {
+		if c.focus != nil {
+			c.keys = c.focus.keys && !w.composing()
+			c.draft = w.composer.Text()
+			if c.keys {
+				c.draft = c.focus.text
+			}
+		}
 		// A legacy card that is no longer drawn cannot take an answer.
 		w.boardUI.decisionRev, w.boardUI.homePauseRev = "", ""
 		w.typing.deliveryRev, w.typing.manualShown = "", manualTurn{}
@@ -1050,8 +1067,18 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if w.handleHomePageKey(event) {
 		return true
 	}
-	if c := w.homeConsoleStatus(); c != nil && !w.boardUI.paletteKey && c.handleKey(event) {
-		return true
+	if c := w.homeConsoleStatus(); c != nil && !w.boardUI.paletteKey {
+		if c.handleKey(event) {
+			return true
+		}
+		if c.focus != nil && c.keys && !c.editor.Open && !event.Burst &&
+			(isRune(event, 'i') || isRune(event, 's')) && w.consoleInputFree() {
+			w.consoleType(c)
+			if event.Rune == 's' {
+				w.openSay()
+			}
+			return true
+		}
 	}
 	if rev := w.boardUI.decisionRev; rev != "" && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {
 		// Re-check the exact card drawn before acting, including after

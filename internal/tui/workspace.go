@@ -596,7 +596,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		Subcommands: make(map[string][]string),
 	}
 	compCtx.Subcommands["/view chat"] = []string{"native", "tmux"}
-	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "focus", "side-by-side", "worker", "show", "hide", "follow", "readonly", "takeover"}
+	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "focus", "side-by-side", "worker", "show", "hide", "follow", "readonly", "takeover", "console"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
 	compCtx.Subcommands["/report"] = []string{"--terminal", "--id", "g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
@@ -1028,7 +1028,7 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	defer func() { loopCancel(); w.Close() }()
 	w.startAnimator()
 	defer w.stopAnimator()
-	defer w.mountConsole(nil)
+	defer w.detachConsole()
 	// The doctor runs at every start, in the background, so the first paint
 	// and the opening animation are not blocked while it checks the project.
 	w.startBackground(ctx, w.runLaunchCheck)
@@ -1408,6 +1408,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// An armed inbox may own a typed ID or return note, including paste.
 	// Otherwise keep the Board typing guard and bind decisions before
 	// holdBoardKey can replay a delayed key on a replacement request.
+	w.beginConsoleInput(event)
 	attention := w.focusedConsoleAttention(event)
 	if attention != nil && attention.arm.armed && attention.dock.Target().Kind == decisionInbox {
 		if attention.handleFocused(event) {
@@ -1507,7 +1508,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
-	if w.handleBoardKey(event) {
+	if w.consoleFocusKey(event) || w.handleBoardKey(event) {
 		if w.commandExitRequested() {
 			w.clearTerminal()
 			return true
