@@ -64,6 +64,7 @@ type Frame struct {
 	Approvals []Approval `json:"approvals"`
 
 	Settings settingscatalog.Snapshot `json:"settings"`
+	FirstUse *FirstUse                `json:"firstUse,omitempty"`
 	// Limits is every provider's limit rows and dispatch state; added in
 	// version 1 without a version change (a reader that ignores it is
 	// unaffected).
@@ -405,6 +406,41 @@ type ProviderFacts struct {
 	VerifiedTill string `json:"verifiedTill,omitempty"`
 }
 
+// FirstUse contains only display labels and dispatch readiness. Guidance
+// is absent until a trusted host can verify a copy target for this check.
+type FirstUse struct {
+	Engines  []EngineReadiness `json:"engines"`
+	Guidance *SetupGuidance    `json:"guidance,omitempty"`
+}
+
+type EngineReadiness struct {
+	Label string `json:"label"`
+	State string `json:"state"`
+}
+
+type SetupGuidance struct {
+	Label       string `json:"label"`
+	Reason      string `json:"reason"`
+	CopyCommand string `json:"copyCommand"`
+}
+
+func firstUseFrame(limits []vm.ProviderLimits, setup vm.PlatformSetup) *FirstUse {
+	card := vm.ProjectFirstUse(limits, setup)
+	if len(card.Engines) == 0 {
+		return nil
+	}
+	out := &FirstUse{Engines: make([]EngineReadiness, 0, len(card.Engines))}
+	for _, engine := range card.Engines {
+		// ProjectFirstUse accepts only canonical registry entries.
+		label := engine.Label()
+		out.Engines = append(out.Engines, EngineReadiness{Label: label, State: string(engine.State)})
+		if g := card.Guidance; g != nil && g.Provider == engine.Provider {
+			out.Guidance = &SetupGuidance{Label: label, Reason: g.Reason, CopyCommand: g.CopyCommand}
+		}
+	}
+	return out
+}
+
 // ProviderLimits is one provider's limits. State is "usable", "out", "not
 // signed in", "not checked" or "not installed"; the rows with drives set
 // decide it.
@@ -737,6 +773,7 @@ func FromBoard(b vm.Board) Frame {
 		Approvals: approvals(b.Approvals, b.Now),
 		Workers:   []Worker{},
 		Limits:    limits(b.Limits),
+		FirstUse:  firstUseFrame(b.Limits, nil),
 		Inbox:     Inbox{Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
 		Activity:  []Event{},
 		Steps:     Steps{Items: []Step{}, Quiet: secs(b.Steps.Quiet), Model: b.Steps.Model},
