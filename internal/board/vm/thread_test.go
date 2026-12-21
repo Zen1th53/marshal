@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -517,6 +519,7 @@ func TestThreadPartialTokens(t *testing.T) {
 			for i := len(tc.prefix); i < len(tc.full); i++ {
 				left := "Use " + tc.full[:i]
 				start := ownerRecord(1, "a", ThreadRunning)
+				start.Turn.Text = left
 				records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, left)}
 				check := func(rs []ThreadRecord, state ThreadState, gap bool) {
 					t.Helper()
@@ -528,7 +531,11 @@ func TestThreadPartialTokens(t *testing.T) {
 				}
 				check(records, ThreadStreaming, false)
 				check(append(records, eventRecord(3, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted, false)
-				check(append(records, ownerRecord(3, "a", ThreadInterrupted)), ThreadInterrupted, false)
+				stop := start
+				stop.Seq, stop.State = 3, ThreadInterrupted
+				check(append(records, stop), ThreadInterrupted, false)
+				check(append(records, textRecord(3, ct.EventText, left)), ThreadComplete, false)
+				check([]ThreadRecord{start, textRecord(2, ct.EventText, left)}, ThreadComplete, false)
 				check(append(records, textRecord(4, ct.EventTextDelta, tc.full[i:])), ThreadUnavailable, true)
 				check(append(records, textRecord(3, ct.EventTextDelta, tc.full[i:]), eventRecord(4, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted, false)
 				check(append(records, textRecord(3, ct.EventText, "Use "+tc.full)), ThreadComplete, false)
@@ -570,17 +577,15 @@ func TestThreadCookies(t *testing.T) {
 
 func TestThreadOrdinaryProse(t *testing.T) {
 	for _, text := range []string{"Travel to Asia", "Bake a cookie", "Read the cookie jar notes", "Store the key in a vault", "Use a skill",
-		"Explain Bearer authentication here", "The bearer of good news", "run --verbose after", "Read about ?type=short"} {
-		start := ownerRecord(1, "a", ThreadRunning)
-		start.Turn.Text = text
-		for _, rs := range [][]ThreadRecord{
-			{start, textRecord(2, ct.EventTextDelta, text), eventRecord(3, ct.Event{Kind: ct.EventExit, TurnID: "a"})},
-			{start, textRecord(2, ct.EventText, text)},
-		} {
-			got := ProjectThread(rs)
-			if got.Resync || got.Turns[0].Prompt != text || got.Turns[0].Blocks[0].Text != text {
-				t.Fatalf("ordinary prose withheld: %+v", got)
-			}
+		"Explain Bearer authentication here", "The bearer of good news", "run --verbose after", "Read about ?type=short",
+		"Open http://localhost:8080/docs", "http://example.invalid:9000/", "https://dev.invalid:8443/a?type=short",
+		"Visit http://localhost:3000", "http://[" + net.IPv6loopback.String() + "]:8080/docs", "https://dev.invalid:443#section", "Run MARSHAL_MODE=manual",
+		"[\n  \"--verbose\",\n  \"details\"\n]"} {
+		checkThreadMask(t, text, "", text, true)
+		checkThreadMask(t, text[:len(text)/2], text[len(text)/2:], text, true)
+		got := ProjectThread([]ThreadRecord{ownerRecord(1, "a", ThreadRunning), textRecord(2, ct.EventText, text)})
+		if got.Resync || got.Turns[0].Blocks[0].Text != text {
+			t.Fatal("ordinary prose withheld")
 		}
 	}
 }
@@ -629,6 +634,9 @@ func TestThreadManualProtocol(t *testing.T) {
 			}
 			records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, "Note: "+line[:k])}
 			check(records, false, k)
+			checkThreadMask(t, "Note: "+line[:k], "", redaction.Marker, true)
+			checkThreadMask(t, line[:k], "\n", redaction.Marker, true)
+			check([]ThreadRecord{start, textRecord(2, ct.EventText, line[:k])}, false, k)
 			check(append(records, ownerRecord(3, "a", ThreadInterrupted)), false, k)
 			check(append(records, textRecord(3, ct.EventTextDelta, line[k:])), false, k)
 		}
@@ -721,6 +729,11 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"equals", "run --api-key=", "QXZ", " after"},
 		{"quoted equals", "run --token=", "'QX XZ'", " after"},
 		{"array", `["--token",`, `"QXZ"`, "]"},
+		{"pretty array", "[\n  \"--token\",\n  ", "\"QXZ\"", "\n]"},
+		{"nested array", "{\n \"args\": [\"run\",\n \"--api-key\"\n ,\n ", "\"QX\\\" Z\"", "\n ]\n}"},
+		{"marshal env", "env MARSHAL_MCP_" + "TOKEN=", strings.Repeat("QXZ", 9), " after"},
+		{"marshal controls", "MARSHAL_MCP_\x00TOKEN=", "Q\x1b[32mXZ", " after"},
+		{"board controls", "http://localhost:8080/?t=", "Q\x00X\u200bZ", " after"},
 		{"base64", "Use Bearer ", "Q+/XZZQXZZQ/X+Z==", " after"},
 		{"base64 suffix", "Use bearer ", strings.Repeat("Q", 12) + "/X+Z==", " after"},
 		{"uri", "redis" + "://:", "QXZ", "@host.invalid"},
@@ -755,6 +768,7 @@ func TestThreadCredentialSplits(t *testing.T) {
 				check(append(rs, stop), ThreadInterrupted, i)
 				check(append(rs, textRecord(4, ct.EventTextDelta, "more")), ThreadUnavailable, i)
 				check(append(rs, textRecord(3, ct.EventText, full[:i])), ThreadComplete, i)
+				check([]ThreadRecord{start, textRecord(2, ct.EventText, full[:i])}, ThreadComplete, i)
 				check(append(rs, textRecord(3, ct.EventText, full)), ThreadComplete, i)
 				if i < len(full) {
 					check(append(rs, textRecord(3, ct.EventTextDelta, full[i:])), ThreadStreaming, i)
@@ -768,6 +782,7 @@ func TestThreadCredentialSplits(t *testing.T) {
 }
 
 func TestThreadCredentialContext(t *testing.T) {
+	checkThreadMask(t, "env MARSHAL_MCP_"+"TOKEN=", "QXZ after", "env "+redaction.Marker+" after", true)
 	checkThreadMask(t, "run --token ", "QXZ for Sample@Example.invalid", "run --token [redacted] for sam…@example.invalid", true)
 	checkThreadMask(t, "Use Bearer ", "token", "Use "+redaction.Marker, true)
 	checkThreadMask(t, "Use Bearer Q+", "/XZ== after", "Use "+redaction.Marker+" after", true)
@@ -814,6 +829,100 @@ func TestThreadFinalBlockOrder(t *testing.T) {
 			if tc.n == 8 && b.ID == 3 && b.State != ThreadComplete {
 				t.Fatal("tool result lost after reordering")
 			}
+		}
+	}
+}
+
+func TestThreadToolNamePrivacy(t *testing.T) {
+	for _, name := range []string{threadSynthetic("gh", "p_", "Q"), threadSynthetic("MARSHAL_MCP_", "TOKEN=", "Q")} {
+		got := ProjectThread([]ThreadRecord{ownerRecord(1, "a", ThreadRunning),
+			eventRecord(2, ct.Event{Kind: ct.EventToolUse, TurnID: "a", ToolID: "call", ToolName: name})})
+		if got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || got.Turns[0].Blocks[0].Text != redaction.Marker {
+			t.Fatal("tool name exposed")
+		}
+	}
+}
+
+func TestThreadBoardWraps(t *testing.T) {
+	const wrap = " \x1b[0m│\r\n│\x1b[32m "
+	base := "http://localhost:12345/?t="
+	link := base + strings.Repeat("Q", 43)
+	for i := 0; i <= len(link); i++ {
+		left, right := link[:i]+wrap, link[i:]+"#architecture"
+		start := ownerRecord(1, "a", ThreadRunning)
+		start.Turn.Text = left + right
+		rs := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, left), textRecord(3, ct.EventTextDelta, right)}
+		check := func(records []ThreadRecord, state ThreadState) {
+			t.Helper()
+			got := ProjectThread(records)
+			if got.Resync != (state == ThreadUnavailable) || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 {
+				t.Fatalf("missing block at wrap %d", i)
+			}
+			b := got.Turns[0].Blocks[0]
+			if b.State != state || strings.Contains(got.Turns[0].Prompt+b.Text, "Q") {
+				t.Fatalf("unsafe board wrap %d in %s", i, state)
+			}
+		}
+		check(rs[:2], ThreadStreaming)
+		check(rs, ThreadStreaming)
+		stop := start
+		stop.Seq, stop.State = 4, ThreadInterrupted
+		check(append(rs, stop), ThreadInterrupted)
+		check(append(rs, eventRecord(4, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted)
+		check(append(rs, textRecord(5, ct.EventTextDelta, "later")), ThreadUnavailable)
+		check(append(rs, textRecord(4, ct.EventText, left+right)), ThreadComplete)
+		check([]ThreadRecord{start, textRecord(2, ct.EventText, left+right)}, ThreadComplete)
+	}
+}
+
+func TestThreadBoundedOrder(t *testing.T) {
+	prefix := []ThreadRecord{ownerRecord(1, "a", ThreadRunning)}
+	for len(prefix) < threadBlocks {
+		prefix = append(prefix, textRecord(uint64(len(prefix)+1), ct.EventText, "before"))
+	}
+	tool := func(seq uint64, msg, id string) ThreadRecord {
+		return eventRecord(seq, ct.Event{TurnID: "a", Kind: ct.EventToolUse, MessageID: msg, ToolID: id, ToolName: "Read"})
+	}
+	result := func(seq uint64, id string) ThreadRecord {
+		return eventRecord(seq, ct.Event{TurnID: "a", Kind: ct.EventToolResult, ToolID: id})
+	}
+	const next = threadBlocks + 1
+	for _, streamed := range []bool{false, true} {
+		rs := slices.Clone(prefix)
+		if streamed {
+			rs = append(rs, textRecord(next, ct.EventTextDelta, "draft"))
+		}
+		n := uint64(len(rs) + 1)
+		rs = append(rs, tool(n, "m", "first"), textRecord(n+1, ct.EventText, "final"), result(n+2, "first"))
+		got := ProjectThread(append(rs, rs...))
+		if got.Resync || !got.Truncated || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != threadBlocks {
+			t.Fatalf("invalid prefix, streamed=%t", streamed)
+		}
+		want := ThreadBlock{ID: n, Kind: ct.EventToolUse, State: ThreadComplete, Text: "Read"}
+		if got.Turns[0].Blocks[threadBlocks-1] != want {
+			t.Fatalf("last slot lost tool, streamed=%t", streamed)
+		}
+	}
+	// A separate call can be displaced while the draft remains visible.
+	// Its result must be accepted exactly once, even if already resolved.
+	for _, early := range []bool{false, true} {
+		rs := append(slices.Clone(prefix[:threadBlocks-1]), textRecord(threadBlocks, ct.EventTextDelta, "draft"), tool(next, "other", "hidden"))
+		if early {
+			rs = append(rs, result(next+1, "hidden"))
+		}
+		n := uint64(len(rs) + 1)
+		rs = append(rs, tool(n, "m", "first"), textRecord(n+1, ct.EventText, "final"))
+		if !early {
+			rs = append(rs, result(n+2, "hidden"))
+		}
+		got := ProjectThread(rs)
+		if got.Resync || !got.Truncated || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != threadBlocks {
+			t.Fatal("lost displaced tool correlation")
+		}
+		b := got.Turns[0].Blocks
+		if b[threadBlocks-2].ID != n || b[threadBlocks-2].State != ThreadRunning || b[threadBlocks-1].Text != "final" ||
+			!ProjectThread(append(rs, result(uint64(len(rs)+1), "hidden"))).Resync {
+			t.Fatal("displaced result changed retained blocks or allowed duplicate")
 		}
 	}
 }

@@ -216,7 +216,14 @@ func threadID(s string) bool {
 
 // A snapshot can end before the delimiter or last bytes required by the
 // shared detectors. Withhold these recognizable unfinished tails as well.
-var threadPartialCredential = regexp.MustCompile(`(?i)(?:\b[a-z][a-z0-9+.-]*://[^:\s/@]*:[^@\s]*|\bAIza[0-9a-z_-]{0,34})$`)
+var threadPartialURI = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^:\s/@]*:[^@\s]*$`)
+var threadHostPort = regexp.MustCompile(`^(?:[^:/?#\s@]+|\[[0-9A-Fa-f:.]+\]):[0-9]+(?:[/?#].*)?$`)
+
+func threadPendingPassword(s string) bool {
+	uri := threadPartialURI.FindString(s)
+	_, authority, ok := strings.Cut(uri, "://")
+	return ok && !threadHostPort.MatchString(authority)
+}
 
 // Strip userinfo before the email matcher can retain a password prefix.
 // A password-only URI also needs protection before the host arrives.
@@ -227,6 +234,15 @@ var threadUserinfo = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^:\s/@]*:[^@
 // quote or end of input before generic assignment redaction loses context.
 var threadAuthorization = regexp.MustCompile(`(?i)\bauthorization\s*:\s*(?:basic|bearer)\s+[^\s,;]+`)
 var threadQuotedSecret = regexp.MustCompile(`(?is)\b(?:[a-z0-9]+[_-])*(?:secret|(?:access|refresh|auth)?token|(?:api|private)?key|credentials?|passwd|password|authorization|auth|clientsecret)(?:[_-][a-z0-9]+)*["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)`)
+
+// Environment assignments can be shorter than the generic entropy threshold.
+// Quoted forms are handled first so spaces inside a value remain protected.
+var threadMarshalToken = regexp.MustCompile(`(?i)\bmarshal_(?:[a-z0-9]+_)*token["']?\s*[:=]\s*[^"'\s,;]+`)
+
+// Private processes one line at a time. Match adjacent argument strings
+// before other substitutions can break their quoting. Consume an unfinished
+// value too, including escaped quotes in a streaming JSON string.
+var threadArrayFlag = regexp.MustCompile(`(?i)("-{1,2}(?:[a-z0-9]+[-_])*(?:token|email|e[-_]mail|password|passwd|passphrase|secret|api[-_]?key|access[-_]?key|private[-_]?key|auth|credentials?|cookie|bearer)(?:[-_][a-z0-9]+)*"\s*,\s*")(?:[^"\\]|\\.)+`)
 
 // A standalone Bearer value may start or end with Base64 punctuation.
 // Even a word that looks like prose can be the start of a longer credential.
@@ -264,13 +280,10 @@ var threadToken = regexp.MustCompile(`(?i:\bsk-[0-9a-z_-]{16,}|\bxox[baprs]-[0-9
 // part while the ordinary email detector waits for the top-level domain.
 var threadEmail = regexp.MustCompile(`[\pL\pN._%+-]+@(?:[\pL\pN-]+(?:\.[\pL\pN-]+)*)?`)
 
-// An unfinished snapshot can end inside a token whose shared detector needs
-// more characters than have arrived. Withhold the snapshot until the
-// detector can decide. Patterns that allow a hyphen are unbounded: the shared
-// detectors end in a word boundary, which a trailing hyphen does not give.
-// AWS prefixes and JWT headers are case-sensitive so
-// that a word such as "Asia" at the end of interrupted prose stays visible.
-var threadPartialToken = regexp.MustCompile(`(?:(?i:\b(?:gh[pousr]|github_pat)_[0-9a-z_]{0,15}|\bsk-(?:proj-|ant-)?[0-9a-z_-]*|\bxox[baprs]-[0-9a-z-]*|\bya29\.[0-9a-z_-]*)|\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{0,14}|\beyJ[0-9A-Za-z_-]*(?:\.[0-9A-Za-z_-]*){0,2})$`)
+// A final replacement or owner prompt can contain the same truncated token
+// as a delta. Match recognizable tails in every state. Keep AWS and JWT
+// prefixes case-sensitive so ordinary words such as "Asia" survive.
+var threadPartialToken = regexp.MustCompile(`(?:(?i:\b(?:gh[pousr]|github_pat)_[0-9a-z_]*|\bsk-[0-9a-z_-]*|\bxox[baprs]-[0-9a-z-]*|\bya29\.[0-9a-z_-]*|\bAIza[0-9a-z_-]*)|\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]*|\beyJ[0-9A-Za-z_-]*(?:\.[0-9A-Za-z_-]*){0,2})$`)
 
 func threadUnfinishedKey(s string, partial bool) bool {
 	// A private key block without a complete END line may still be arriving,
@@ -314,20 +327,15 @@ func threadSpaces(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// threadProtocolExcerpt reports a whole protocol line anywhere in s. An
-// unfinished snapshot is also withheld while its tail is the start of one.
-func threadProtocolExcerpt(s string, partial bool) bool {
+// A source can stop partway through an instruction even on completion.
+func threadProtocolExcerpt(s string) bool {
 	flat := threadSpaces(s)
-	if partial && flat != "" && strings.TrimRightFunc(s, unicode.IsSpace) != s {
-		// The next word has not arrived; keep the separator for prefix matching.
+	if flat != "" && strings.TrimRightFunc(s, unicode.IsSpace) != s {
 		flat += " "
 	}
 	for _, line := range threadProtocolLines {
 		if strings.Contains(flat, line) {
 			return true
-		}
-		if !partial {
-			continue
 		}
 		tail := flat[max(0, len(flat)-len(line)):]
 		for i := 0; ; {
@@ -335,7 +343,7 @@ func threadProtocolExcerpt(s string, partial bool) bool {
 			if j < 0 {
 				break
 			}
-			if strings.HasPrefix(line, tail[i+j:]) {
+			if strings.HasPrefix(line, strings.TrimSuffix(tail[i+j:], " ")) {
 				return true
 			}
 			i += j + 1
@@ -359,30 +367,50 @@ func threadProse(s string, partial bool) string {
 	return strings.Join(keep, "\n")
 }
 
+// Strip entire SGR sequences, since stripping ESC alone leaves printable
+// fragments in the middle of wrapped links and other recognizable tokens.
+var threadSGR = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+
 func (out *Thread) display(s string, proseState ThreadState) string {
 	if len(s) > threadScanBytes || !utf8.ValidString(s) {
 		out.Truncated = true
 		return redaction.Marker
 	}
-	clean := redaction.StripDiagnosticControls(s)
-	safe := clean
+	// Inspect terminal wraps before stripping controls. Also scrub the
+	// independently normalized input, since removing embedded controls can
+	// extend a match beyond the prefix recognized on the original rows.
+	safe := redaction.RedactBoardLinks(s)
+	clean := redaction.StripDiagnosticControls(threadSGR.ReplaceAllString(s, ""))
+	if clean != s {
+		normalized := redaction.RedactBoardLinks(clean)
+		if safe != s && normalized == clean {
+			return redaction.Marker
+		}
+		safe = normalized
+	}
 	partial := proseState != "" && proseState != ThreadComplete
 	if proseState != "" {
 		safe = threadProse(safe, partial)
 	}
-	protocol := strings.LastIndex(safe, "MARSHAL P")
-	if threadPartialCredential.MatchString(safe) || threadUnfinishedKey(safe, partial) || (partial && threadPartialToken.MatchString(safe)) ||
-		(protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", safe[protocol:])) || threadProtocolExcerpt(safe, partial) {
+	tail := strings.TrimSpace(safe)
+	protocol := strings.LastIndex(tail, "MARSHAL P")
+	if threadPendingPassword(tail) || threadUnfinishedKey(safe, partial) ||
+		(protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", tail[protocol:])) || threadProtocolExcerpt(safe) {
 		return redaction.Marker
 	}
 	safe = constitution.HideMarshalProtocol(safe)
+	safe = threadArrayFlag.ReplaceAllString(safe, "$1[redacted]")
 	safe = threadUserinfo.ReplaceAllString(safe, redaction.Marker)
 	safe = threadQuery.ReplaceAllString(redaction.RedactBoardLinks(safe), redaction.Marker)
 	safe = threadQuotedSecret.ReplaceAllString(safe, redaction.Marker)
+	safe = threadMarshalToken.ReplaceAllString(safe, redaction.Marker)
 	safe = threadAuthorization.ReplaceAllString(safe, redaction.Marker)
 	safe = threadMaskBearer(safe)
 	safe = threadCookie.ReplaceAllString(safe, redaction.Marker)
 	safe = threadToken.ReplaceAllString(safe, redaction.Marker)
+	if match := threadPartialToken.FindStringIndex(strings.TrimRightFunc(safe, unicode.IsSpace)); match != nil {
+		safe = safe[:match[0]] + redaction.Marker + safe[match[1]:]
+	}
 	safe = redaction.RedactContent(redaction.RedactAll(safe), nil)
 	safe = threadEmail.ReplaceAllStringFunc(safe, func(address string) string {
 		if masked := usage.MaskEmail(address); masked != "" {
@@ -397,7 +425,7 @@ func (out *Thread) display(s string, proseState ThreadState) string {
 	}
 	// Controls still consume the original byte budget. Only use the original
 	// prefix when the entire normalized value passed the scrub unchanged.
-	if len(s) > threadBytes && safe == clean {
+	if len(s) > threadBytes && safe == clean && !threadSGR.MatchString(s) {
 		return redaction.StripDiagnosticControls(out.prefix(s))
 	}
 	return out.prefix(safe)
@@ -493,21 +521,28 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		if _, ok := t.tools[e.ToolID]; ok || len(t.tools) == threadToolIDs {
 			return false
 		}
-		if len(t.Blocks) == threadBlocks {
-			out.Truncated = true
-			t.tools[strings.Clone(e.ToolID)] = omittedTool
-			return true
-		}
-		// Deltas have no content index. A tool observed before the same
-		// message's final text precedes that provisional block. Keep replay
-		// indices stable for later deltas, replacements and tool results.
+		// Determine display order before enforcing the bound. A tool
+		// preceding provisional text may displace the last visible block.
 		at := len(t.order)
 		if pending, ok := t.messages[e.MessageID]; ok {
 			at = slices.Index(t.order, pending)
 		}
-		t.order = slices.Insert(t.order, at, len(t.Blocks))
-		t.tools[strings.Clone(e.ToolID)] = len(t.Blocks)
-		t.Blocks = append(t.Blocks, ThreadBlock{ID: r.Seq, Kind: chattransport.EventToolUse, State: ThreadRunning, Text: e.ToolName})
+		i := len(t.Blocks)
+		if i == threadBlocks {
+			out.Truncated = true
+			if at == threadBlocks {
+				t.tools[strings.Clone(e.ToolID)] = omittedTool
+				return true
+			}
+			i = t.order[threadBlocks-1]
+			t.order = t.order[:threadBlocks-1]
+			t.displace(i)
+		} else {
+			t.Blocks = append(t.Blocks, ThreadBlock{})
+		}
+		t.order = slices.Insert(t.order, at, i)
+		t.tools[strings.Clone(e.ToolID)] = i
+		t.Blocks[i] = ThreadBlock{ID: r.Seq, Kind: chattransport.EventToolUse, State: ThreadRunning, Text: e.ToolName}
 	case chattransport.EventToolResult:
 		i, ok := t.tools[e.ToolID]
 		if !ok || i == resolvedOmittedTool {
@@ -529,6 +564,25 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		return false
 	}
 	return true
+}
+
+// Release only the displaced slot. Results for hidden calls still need
+// correlation, including rejection of a second result after displacement.
+func (t *turnReplay) displace(i int) {
+	delete(t.streams, i)
+	for id, index := range t.messages {
+		if index == i {
+			delete(t.messages, id)
+		}
+	}
+	for id, index := range t.tools {
+		if index == i {
+			t.tools[id] = omittedTool
+			if t.Blocks[i].State != ThreadRunning {
+				t.tools[id] = resolvedOmittedTool
+			}
+		}
+	}
 }
 
 func (t *turnReplay) finish(state ThreadState) {
