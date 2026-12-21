@@ -523,7 +523,7 @@ func TestThreadPartialTokens(t *testing.T) {
 					got := ProjectThread(rs)
 					data, err := json.Marshal(got)
 					if err != nil || leaked(data) || got.Resync != gap || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || got.Turns[0].Blocks[0].State != state {
-						t.Fatalf("split %d: unsafe or missing snapshot %s", i, data)
+						t.Fatalf("split %d: unsafe or missing snapshot", i)
 					}
 				}
 				check(records, ThreadStreaming, false)
@@ -553,7 +553,7 @@ func TestThreadCookies(t *testing.T) {
 			got := ProjectThread(rs)
 			data, err := json.Marshal(got)
 			if err != nil || bytes.Contains(data, []byte(value[:2])) || got.Resync != gap || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || got.Turns[0].Blocks[0].State != state {
-				t.Fatalf("%q: cookie exposed %s", header, data)
+				t.Fatalf("%q: cookie exposed", header)
 			}
 		}
 		check([]ThreadRecord{start, textRecord(2, ct.EventText, "Sent "+full)}, ThreadComplete, false)
@@ -569,7 +569,8 @@ func TestThreadCookies(t *testing.T) {
 }
 
 func TestThreadOrdinaryProse(t *testing.T) {
-	for _, text := range []string{"Travel to Asia", "Bake a cookie", "Read the cookie jar notes", "Store the key in a vault", "Use a skill"} {
+	for _, text := range []string{"Travel to Asia", "Bake a cookie", "Read the cookie jar notes", "Store the key in a vault", "Use a skill",
+		"Explain Bearer authentication here", "The bearer of good news", "run --verbose after", "Read about ?type=short"} {
 		start := ownerRecord(1, "a", ThreadRunning)
 		start.Turn.Text = text
 		for _, rs := range [][]ThreadRecord{
@@ -708,5 +709,111 @@ func TestThreadAccountEmail(t *testing.T) {
 		eventRecord(2, ct.Event{Kind: ct.EventToolUse, TurnID: "a", ToolID: "tool", ToolName: address})})
 	if got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || got.Turns[0].Blocks[0].Text != masked {
 		t.Fatal("tool name masking failed")
+	}
+}
+
+func TestThreadCredentialSplits(t *testing.T) {
+	// Every synthetic value uses sentinel letters outside the surrounding
+	// prose and markers. Check decoded fields without logging their contents.
+	for _, tc := range []struct{ name, prefix, value, suffix string }{
+		{"flag", "run --token ", "QXZ", " after"},
+		{"quoted", "run --password ", "\"QX XZ\"", " after"},
+		{"equals", "run --api-key=", "QXZ", " after"},
+		{"quoted equals", "run --token=", "'QX XZ'", " after"},
+		{"array", `["--token",`, `"QXZ"`, "]"},
+		{"base64", "Use Bearer ", "Q+/XZZQXZZQ/X+Z==", " after"},
+		{"base64 suffix", "Use bearer ", strings.Repeat("Q", 12) + "/X+Z==", " after"},
+		{"uri", "redis" + "://:", "QXZ", "@host.invalid"},
+		{"unfinished key", threadSynthetic("-----BEGIN PRIVATE", " KEY-----\n"), "QXZ", ""},
+		{"fragment", "?t=", "QXZ", " after"},
+		{"parameter", "&token=", "QX%2FZ", " after"},
+		{"escaped", "\\u0026t=", "QXZ", " after"},
+		{"wrapped", "https://host.invalid/?\n│ t=", "QX\n│ XZ", " after"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			full := tc.prefix + tc.value + tc.suffix
+			check := func(records []ThreadRecord, state ThreadState, split int) {
+				t.Helper()
+				got := ProjectThread(records)
+				if got.Resync != (state == ThreadUnavailable) || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 {
+					t.Fatalf("missing snapshot at %d (%s)", split, state)
+				}
+				turn := got.Turns[0]
+				block := turn.Blocks[0]
+				if block.ID != 2 || block.State != state || strings.ContainsAny(block.Text+turn.Prompt, "QXZqxz") {
+					t.Fatalf("unsafe snapshot or invalid block at %d (%s)", split, state)
+				}
+			}
+			for i := 1; i <= len(full); i++ {
+				start := ownerRecord(1, "a", ThreadRunning)
+				start.Turn.Text = full[:i]
+				rs := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, full[:i])}
+				check(rs, ThreadStreaming, i)
+				check(append(rs, eventRecord(3, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted, i)
+				stop := start
+				stop.Seq, stop.State = 3, ThreadInterrupted
+				check(append(rs, stop), ThreadInterrupted, i)
+				check(append(rs, textRecord(4, ct.EventTextDelta, "more")), ThreadUnavailable, i)
+				check(append(rs, textRecord(3, ct.EventText, full[:i])), ThreadComplete, i)
+				check(append(rs, textRecord(3, ct.EventText, full)), ThreadComplete, i)
+				if i < len(full) {
+					check(append(rs, textRecord(3, ct.EventTextDelta, full[i:])), ThreadStreaming, i)
+				}
+			}
+			start := ownerRecord(1, "a", ThreadRunning)
+			start.Turn.Text = strings.Repeat(" ", threadBytes-len(tc.prefix)-2) + full
+			check([]ThreadRecord{start, textRecord(2, ct.EventText, start.Turn.Text)}, ThreadComplete, threadBytes)
+		})
+	}
+}
+
+func TestThreadCredentialContext(t *testing.T) {
+	checkThreadMask(t, "run --token ", "QXZ for Sample@Example.invalid", "run --token [redacted] for sam…@example.invalid", true)
+	checkThreadMask(t, "Use Bearer ", "token", "Use "+redaction.Marker, true)
+	checkThreadMask(t, "Use Bearer Q+", "/XZ== after", "Use "+redaction.Marker+" after", true)
+	checkThreadMask(t, "link ?t=Q", "XZ after", "link "+redaction.Marker+" after", true)
+}
+
+func TestThreadFinalBlockOrder(t *testing.T) {
+	tool := func(seq uint64, id string) ThreadRecord {
+		return eventRecord(seq, ct.Event{TurnID: "a", Kind: ct.EventToolUse, MessageID: "m", ToolID: id, ToolName: "Read"})
+	}
+	rs := []ThreadRecord{ownerRecord(1, "a", ThreadRunning), textRecord(2, ct.EventTextDelta, "draft"),
+		tool(3, "first"), tool(4, "second"), textRecord(5, ct.EventText, "final"), tool(6, "last"),
+		textRecord(7, ct.EventText, "more"), eventRecord(8, ct.Event{TurnID: "a", Kind: ct.EventToolResult, ToolID: "first"})}
+	for _, tc := range []struct {
+		n   int
+		ids []uint64
+	}{
+		{2, []uint64{2}},
+		{3, []uint64{3, 2}},
+		{5, []uint64{3, 4, 2}},
+		{8, []uint64{3, 4, 2, 6, 7}},
+	} {
+		var replay []ThreadRecord
+		for _, r := range rs[:tc.n] {
+			replay = append(replay, r, r)
+		}
+		got := ProjectThread(replay)
+		if got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != len(tc.ids) || !reflect.DeepEqual(got, ProjectThread(rs[:tc.n])) {
+			t.Fatalf("invalid replay through %d", tc.n)
+		}
+		for i, b := range got.Turns[0].Blocks {
+			if b.ID != tc.ids[i] {
+				t.Fatalf("wrong block at position %d through %d", i, tc.n)
+			}
+			if b.ID == 2 {
+				text, state := "draft", ThreadStreaming
+				if tc.n >= 5 {
+					text, state = "final", ThreadComplete
+				}
+				if b.Text != text || b.State != state {
+					t.Fatalf("wrong text replacement through %d", tc.n)
+				}
+			}
+			if tc.n == 8 && b.ID == 3 && b.State != ThreadComplete {
+				t.Fatal("tool result lost after reordering")
+			}
+		}
 	}
 }

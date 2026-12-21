@@ -2,6 +2,7 @@ package vm
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -88,6 +89,7 @@ type turnReplay struct {
 	messages map[string]int
 	tools    map[string]int
 	streams  map[int]*strings.Builder
+	order    []int // display order, independent of replay indices
 	evicted  bool
 }
 
@@ -186,8 +188,9 @@ replay:
 			t.finish(ThreadUnavailable)
 		}
 		t.Prompt = out.display(t.Prompt, "")
-		for i := range t.Blocks {
-			b := &t.Blocks[i]
+		var blocks []ThreadBlock
+		for _, i := range t.order {
+			b := t.Blocks[i]
 			if stream := t.streams[i]; stream != nil {
 				b.Text = stream.String()
 			}
@@ -196,7 +199,9 @@ replay:
 				proseState = b.State
 			}
 			b.Text = out.display(b.Text, proseState)
+			blocks = append(blocks, b)
 		}
+		t.Blocks = blocks
 		out.Turns = append(out.Turns, t.ThreadTurn)
 	}
 	out.Available = len(order) > 0
@@ -211,13 +216,41 @@ func threadID(s string) bool {
 
 // A snapshot can end before the delimiter or last bytes required by the
 // shared detectors. Withhold these recognizable unfinished tails as well.
-var threadPartialCredential = regexp.MustCompile(`(?i)(?:\b[a-z][a-z0-9+.-]*://[^:\s/@]+:[^@\s]*|\bAIza[0-9a-z_-]{0,34})$`)
+var threadPartialCredential = regexp.MustCompile(`(?i)(?:\b[a-z][a-z0-9+.-]*://[^:\s/@]*:[^@\s]*|\bAIza[0-9a-z_-]{0,34})$`)
+
+// Strip userinfo before the email matcher can retain a password prefix.
+// A password-only URI also needs protection before the host arrives.
+var threadUserinfo = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^:\s/@]*:[^@\s]*@`)
 
 // Streaming snapshots can stop inside a short header value or a quoted
 // assignment. Consume escaped delimiters and withhold through the matching
 // quote or end of input before generic assignment redaction loses context.
 var threadAuthorization = regexp.MustCompile(`(?i)\bauthorization\s*:\s*(?:basic|bearer)\s+[^\s,;]+`)
 var threadQuotedSecret = regexp.MustCompile(`(?is)\b(?:[a-z0-9]+[_-])*(?:secret|(?:access|refresh|auth)?token|(?:api|private)?key|credentials?|passwd|password|authorization|auth|clientsecret)(?:[_-][a-z0-9]+)*["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)`)
+
+// A standalone Bearer value may start or end with Base64 punctuation.
+// Even a word that looks like prose can be the start of a longer credential.
+var threadBearer = regexp.MustCompile(`(?i)\bbearer\s+[a-z0-9._~+/=-]+`)
+
+func threadMaskBearer(s string) string {
+	return threadBearer.ReplaceAllStringFunc(s, func(match string) string {
+		if !strings.HasSuffix(s, match) {
+			switch strings.ToLower(strings.Fields(match)[1]) {
+			case "of", "authentication", "authorization", "token", "header", "scheme":
+				return match
+			}
+		}
+		return redaction.Marker
+	})
+}
+
+// A terminal wrap can split either the query key or the value. The shared
+// link detector needs a complete standalone parameter or a loopback URL.
+const threadWrap = `(?:[ \t│┃║|]*\n[ \t│┃║|]*)*`
+
+var threadQuery = regexp.MustCompile(`(?i)(?:[?&]|\\u0026)` + threadWrap + `t(?:` +
+	threadWrap + `o` + threadWrap + `k` + threadWrap + `e` + threadWrap + `n)?` +
+	threadWrap + `=(?:` + threadWrap + `[a-z0-9._~%+/=-])+`)
 
 // Cookie and Set-Cookie values are session credentials from the first
 // character; the shared detector waits for eight.
@@ -237,20 +270,21 @@ var threadEmail = regexp.MustCompile(`[\pL\pN._%+-]+@(?:[\pL\pN-]+(?:\.[\pL\pN-]
 // detectors end in a word boundary, which a trailing hyphen does not give.
 // AWS prefixes and JWT headers are case-sensitive so
 // that a word such as "Asia" at the end of interrupted prose stays visible.
-var threadPartialToken = regexp.MustCompile(`(?:(?i:\b(?:gh[pousr]|github_pat)_[0-9a-z_]{0,15}|\bsk-(?:proj-|ant-)?[0-9a-z_-]*|\bxox[baprs]-[0-9a-z-]*|\bya29\.[0-9a-z_-]*|\bbearer\s+[0-9a-z_.=-]{0,9})|\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{0,14}|\beyJ[0-9A-Za-z_-]*(?:\.[0-9A-Za-z_-]*){0,2})$`)
+var threadPartialToken = regexp.MustCompile(`(?:(?i:\b(?:gh[pousr]|github_pat)_[0-9a-z_]{0,15}|\bsk-(?:proj-|ant-)?[0-9a-z_-]*|\bxox[baprs]-[0-9a-z-]*|\bya29\.[0-9a-z_-]*)|\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]{0,14}|\beyJ[0-9A-Za-z_-]*(?:\.[0-9A-Za-z_-]*){0,2})$`)
 
-func threadUnfinishedSecret(s string) bool {
-	if threadPartialToken.MatchString(s) {
-		return true
-	}
+func threadUnfinishedKey(s string, partial bool) bool {
 	// A private key block without a complete END line may still be arriving,
 	// and the shared detector leaves a short last body line visible.
 	lower := strings.ToLower(s)
 	begin := strings.LastIndex(lower, "-----begin")
-	return begin >= 0 && !threadBlockEnd.MatchString(lower[begin:])
+	if begin < 0 {
+		return false
+	}
+	tail := lower[begin:]
+	return (partial || strings.Contains(tail, " private key-----")) && !threadBlockEnd.MatchString(tail)
 }
 
-var threadBlockEnd = regexp.MustCompile(`(?i)-----END[ A-Z0-9_-]*-----`)
+var threadBlockEnd = regexp.MustCompile(`(?i)-----END[ A-Z0-9_-]* PRIVATE KEY-----`)
 
 // Excerpts of both private protocols, the Manual one included, compared with
 // whitespace collapsed so a re-wrapped or indented echo is still recognized.
@@ -337,16 +371,18 @@ func (out *Thread) display(s string, proseState ThreadState) string {
 		safe = threadProse(safe, partial)
 	}
 	protocol := strings.LastIndex(safe, "MARSHAL P")
-	if threadPartialCredential.MatchString(safe) || (partial && threadUnfinishedSecret(safe)) ||
+	if threadPartialCredential.MatchString(safe) || threadUnfinishedKey(safe, partial) || (partial && threadPartialToken.MatchString(safe)) ||
 		(protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", safe[protocol:])) || threadProtocolExcerpt(safe, partial) {
 		return redaction.Marker
 	}
 	safe = constitution.HideMarshalProtocol(safe)
+	safe = threadUserinfo.ReplaceAllString(safe, redaction.Marker)
+	safe = threadQuery.ReplaceAllString(redaction.RedactBoardLinks(safe), redaction.Marker)
 	safe = threadQuotedSecret.ReplaceAllString(safe, redaction.Marker)
 	safe = threadAuthorization.ReplaceAllString(safe, redaction.Marker)
+	safe = threadMaskBearer(safe)
 	safe = threadCookie.ReplaceAllString(safe, redaction.Marker)
-	// Preserve link detection even when a token shape occurs inside a URL.
-	safe = threadToken.ReplaceAllString(redaction.RedactBoardLinks(safe), redaction.Marker)
+	safe = threadToken.ReplaceAllString(safe, redaction.Marker)
 	safe = redaction.RedactContent(redaction.RedactAll(safe), nil)
 	safe = threadEmail.ReplaceAllStringFunc(safe, func(address string) string {
 		if masked := usage.MaskEmail(address); masked != "" {
@@ -354,6 +390,11 @@ func (out *Thread) display(s string, proseState ThreadState) string {
 		}
 		return redaction.Marker
 	})
+	// Use the shared command-line flag parser after half-masking addresses.
+	// Private would otherwise replace ordinary account addresses wholesale.
+	if strings.Contains(safe, "-") {
+		safe = redaction.Private(safe)
+	}
 	// Controls still consume the original byte budget. Only use the original
 	// prefix when the entire normalized value passed the scrub unchanged.
 	if len(s) > threadBytes && safe == clean {
@@ -424,6 +465,7 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 			}
 			i = len(t.Blocks)
 			t.messages[strings.Clone(e.MessageID)] = i
+			t.order = append(t.order, i)
 			if !t.evicted && e.Kind == chattransport.EventTextDelta {
 				t.streams[i] = new(strings.Builder)
 			}
@@ -456,6 +498,14 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 			t.tools[strings.Clone(e.ToolID)] = omittedTool
 			return true
 		}
+		// Deltas have no content index. A tool observed before the same
+		// message's final text precedes that provisional block. Keep replay
+		// indices stable for later deltas, replacements and tool results.
+		at := len(t.order)
+		if pending, ok := t.messages[e.MessageID]; ok {
+			at = slices.Index(t.order, pending)
+		}
+		t.order = slices.Insert(t.order, at, len(t.Blocks))
 		t.tools[strings.Clone(e.ToolID)] = len(t.Blocks)
 		t.Blocks = append(t.Blocks, ThreadBlock{ID: r.Seq, Kind: chattransport.EventToolUse, State: ThreadRunning, Text: e.ToolName})
 	case chattransport.EventToolResult:
