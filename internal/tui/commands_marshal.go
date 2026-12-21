@@ -3519,10 +3519,7 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		}
 		return "", fmt.Errorf("usage: /marshal settings %s <%s> · %s%s · %s", d.Key, values, d.Applies, tags, d.Help)
 	}
-	actor, proposed := ctx.Value(settingsActorKey{}).(string)
-	if !proposed {
-		actor = "owner"
-	}
+	actor, proposed := settingsActor(ctx)
 	if len(args) == 2 {
 		if _, ok := projectFileSetting("", args[0]); ok {
 			return w.applyFileSetting(args[0], args[1], actor)
