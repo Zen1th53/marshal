@@ -15655,6 +15655,26 @@
       "bytes": 12451
     },
     {
+      "path": "internal/tui/board/console/panels.go",
+      "sha256": "87c0bc1cdbcc8f7f23672048cc27dda880478c7f5a7893f376e4d3c1905ee623",
+      "bytes": 6121
+    },
+    {
+      "path": "internal/tui/board/console/panels_render.go",
+      "sha256": "9a7fc05f674dc43f29d03fd1982ce66f4f595c22550b89da52af984b724df614",
+      "bytes": 7231
+    },
+    {
+      "path": "internal/tui/board/console/panels_snapshot.go",
+      "sha256": "e2df7447f764bbe9ff4ba7a1e674f87e3940e64d7580fe6d5af6fc146c17373a",
+      "bytes": 6319
+    },
+    {
+      "path": "internal/tui/board/console/panels_test.go",
+      "sha256": "4f0351242cd002fb63f81cb368368c8f57eac92fe352149fbf322f2c510aa3aa",
+      "bytes": 11955
+    },
+    {
       "path": "internal/tui/board/console/status.go",
       "sha256": "2e5922b1de7f418e1dd3add66240bb85800743a0ded8311b948c2cafd7240863",
       "bytes": 10770
@@ -19778,6 +19798,36 @@
       "path": "internal/tui/testdata/board/console/editor-light-120x40.golden",
       "sha256": "74f26c420700bb18eac9823c585b483967a77bf95c49a1e36cd0b5739dc13e65",
       "bytes": 701
+    },
+    {
+      "path": "internal/tui/testdata/board/console/panels-host-dark-120x40.golden",
+      "sha256": "c97590b52c1d38017114d16f46af05ca432cb7256203dac45353c5baa6f90eca",
+      "bytes": 223
+    },
+    {
+      "path": "internal/tui/testdata/board/console/panels-host-light-80x24.golden",
+      "sha256": "b81fe5c21b4b577221173d0ccb4d79888ae19132b400641ef1bb2ef38056dc1c",
+      "bytes": 823
+    },
+    {
+      "path": "internal/tui/testdata/board/console/panels-logs-dark-120x40.golden",
+      "sha256": "3be021b9638550188a48e8882c94ff0a7da47ce68ab9dd9bb9dd2d1d7e6ec0a2",
+      "bytes": 539
+    },
+    {
+      "path": "internal/tui/testdata/board/console/panels-logs-light-80x24.golden",
+      "sha256": "5919b74692eca16a34130c539e02ac64bdd7f9174b6f627c423cc25811167715",
+      "bytes": 1291
+    },
+    {
+      "path": "internal/tui/testdata/board/console/panels-tasks-dark-120x40.golden",
+      "sha256": "3641b2e1d0a01fdebc4144dc08327b3f0e89038bc972d4311140fa91f11904a3",
+      "bytes": 319
+    },
+    {
+      "path": "internal/tui/testdata/board/console/panels-tasks-light-80x24.golden",
+      "sha256": "4d945402dd1dcb804a5913581c604aed40e395587f4326922a8c10057008d59c",
+      "bytes": 875
     },
     {
       "path": "internal/tui/testdata/board/console/statusline-dark-48x30.golden",
