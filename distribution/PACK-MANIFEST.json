@@ -15651,8 +15651,8 @@
     },
     {
       "path": "internal/tui/board/console/status.go",
-      "sha256": "38858e7636f01e8ca649da44568c52907179c8f346d99eadd2eb6f5bbc8bc6d3",
-      "bytes": 7206
+      "sha256": "80d5f6e030732fc57acc6f94e77baff5867960fa8ba9aad637fd79eaeef7e0f4",
+      "bytes": 8439
     },
     {
       "path": "internal/tui/board/console/status_panel.go",
@@ -15666,8 +15666,8 @@
     },
     {
       "path": "internal/tui/board/console/status_test.go",
-      "sha256": "cc4cf8e2354b365eaff5d163c46c20e9cd14564ba4d7599524597c68f96f4d3c",
-      "bytes": 21958
+      "sha256": "fc6625edd99b27e1b2a30acf8a079a068f622931af9f40a1585335fc62aaf1ed",
+      "bytes": 23687
     },
     {
       "path": "internal/tui/board/layout/layout.go",
