@@ -1,0 +1,60 @@
+// First-use card adapter. It decides from the Board's own frame when the card
+// about this machine's engines is on screen, and hands the server's readiness
+// rows to the card unchanged. It never probes, installs or polls: each frame
+// is the only source.
+//
+//   const first = mountConsoleFirstAdapter(slot, host);
+//   const shown = first.update(frame, {active, downAt});   on every frame,
+//       route change and connection change; shown is true while the card is
+//       on screen, so the shell can hide its own lead line and backdrop
+//   first.dispose();                                       on teardown
+//
+// host.leaveFocus()   optional: called when the card goes away while it held
+//                     the keyboard focus, so the shell can move the focus on
+// host.recheck()      optional: asks the host to look for the programs again
+//                     and resolves once it has. Without it there is no
+//                     "Check again" button; reading a frame is not a check.
+import "./console-first.js";
+
+// The same empty screen the Console shows its backdrop on: the project has no
+// run, result, question or chat yet.
+function firstScreen(f) {
+  const now = f.nowLine || {}, top = f.top || {};
+  return f.screen === "ready" && !top.run && !top.inbox && !f.decision && !f.paused &&
+    !f.lastRun && !now.chatPrompt && !now.chatStartup && !now.chatQueued && !f.marshalSays?.text;
+}
+
+export function mountConsoleFirstAdapter(slot, host = {}) {
+  const render = window.MarshalConsoleFirst(slot, host.recheck);
+  let project, disposed = false;
+
+  function show(data) {
+    const focused = slot.contains(slot.ownerDocument.activeElement);
+    render(data);
+    if (focused && slot.hidden) host.leaveFocus?.();
+    return !slot.hidden;
+  }
+
+  show(null);
+  return {
+    update(frame, {active = true, downAt = 0} = {}) {
+      if (disposed) return false;
+      // Another project starts with a new card, without the old one's
+      // copy feedback.
+      if (frame && frame.top?.project !== project) {
+        project = frame.top?.project;
+        show(null);
+      }
+      // While the Board does not answer, its last rows may be out of date.
+      const current = frame && active && !downAt && firstScreen(frame);
+      const engines = frame?.firstUse?.engines;
+      const missing = Array.isArray(engines) && engines.some(e => e?.state === "missing");
+      return show(current && missing ? frame.firstUse : null);
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      show(null);
+    }
+  };
+}
