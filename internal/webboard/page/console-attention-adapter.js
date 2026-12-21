@@ -1,0 +1,327 @@
+// Binds the Console attention card to the Board page's own frame and
+// controller. The shell mounts one per thread in a slot that is inside an
+// element with a stable id:
+//
+//   const attention = mountConsoleAttention(slot, {
+//     send,            // postBoardStatus: one authenticated POST /api/act, resolves the Response
+//     refresh,         // refresh: reads the next frame; the shell passes it to update
+//     evGet,           // the authenticated GET (resolves {ok, code, d})
+//     cardButtons,     // the paused card's buttons
+//     newWorkRequest, previewSetting, settingReceipt,  // the command flow
+//     message, failure,  // optional: the Board's current progress and failure lines
+//     recovery         // optional: the text of the Board's question about an
+//                      // action without a receipt ("#command-recovery p"), or ""
+//   });
+//   attention.update(frame);  // every accepted frame, after checkCommandPreview
+//   attention.update(null);   // disconnected
+//   attention.dispose();
+//
+// Card choices spend the shown card's one-use token. Task and plan commands
+// keep the controller's preview, confirmation and receipt. Nothing is sent
+// twice, and only the next frame replaces the card.
+import {createAttention} from "./console-attention.js";
+
+export function mountConsoleAttention(slot, board) {
+  const doc = slot.ownerDocument;
+  let frame = null, disposed = false;
+  let pending = null; // the task or plan command being previewed or run
+  let asking = null;  // the confirmation of a pause action
+  let sending = false; // a card choice whose reply is open
+  let origin = null;  // the button a confirmation returns focus to
+  let review = null, reviewKey = "";
+
+  function element(tag, cls, text) {
+    const node = doc.createElement(tag);
+    node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  }
+  const host = element("div", "console-attention-host");
+  const root = element("div", "ca-root");
+  // Confirmation panels sit here, outside the card and its keys.
+  const anchor = element("span", "ca-anchor");
+  anchor.tabIndex = -1;
+  // The controller returns focus to the anchor on Cancel.
+  anchor.addEventListener("focus", () => returnFocus());
+  const status = element("p", "ca-outcome");
+  status.setAttribute("role", "status");
+  host.append(root, anchor, status);
+  host.addEventListener("click", onClick, true);
+  slot.append(host);
+
+  const controller = {
+    evGet: board.evGet,
+    refresh: board.refresh,
+    cardButtons: board.cardButtons,
+    decide, pause,
+    dismiss: shown => request(shown, "card/dismiss", ""),
+    openInbox: (id, shown) => request(shown, "card/open", id)
+  };
+  if (board.newWorkRequest && board.previewSetting && board.settingReceipt) controller.work = work;
+  const view = createAttention(root, controller);
+
+  function returnFocus() {
+    if (origin && root.contains(origin)) origin.focus();
+    else root.querySelector(".ca-card")?.focus();
+  }
+  function say(text) { if (status.textContent !== text) status.textContent = text; }
+  // The controller empties its progress line when it reports a failure.
+  function latest(fallback) { return board.message?.() || board.failure?.() || fallback; }
+
+  // ---- card choices: one token, one request, the server's own answer.
+
+  function binding(f) {
+    return {card: f.act?.card, cardRevision: f.decision?.revision || "", planDigest: f.decision?.plan?.digest || ""};
+  }
+  function sameCard(a, b) {
+    const x = binding(a), y = binding(b);
+    return x.card === y.card && x.cardRevision === y.cardRevision && x.planDigest === y.planDigest;
+  }
+  const changed = {status: "stale", text: "The card changed. Look it over and choose the action again."};
+
+  async function request(shown, choice, value, extra) {
+    if (disposed || !frame?.act) return {status: "refused", text: "Not connected to the Board yet."};
+    if (!sameCard(shown, frame)) return changed;
+    const token = frame.act.tokens["choice:" + choice + "/" + value];
+    if (!token) return {status: "refused", text: "That button is not on the Board now."};
+    // A reconnect can redraw the card while an earlier reply is open.
+    if (sending) return {status: "refused", text: "Wait for the previous action to finish."};
+    sending = true;
+    say("");
+    let response, result;
+    try {
+      response = await board.send({action: "decide", choice, value, ...binding(shown), ...extra, token});
+      result = await response.json().catch(() => null);
+      // The token is spent. Read the next one before the card is used again.
+      await board.refresh();
+    } finally {
+      sending = false;
+    }
+    if (response.status === 409 || result?.status === "stale") {
+      // The same card with a newer token can be tried again.
+      const same = frame && sameCard(shown, frame);
+      return {status: same ? "refused" : "stale", text: result?.text || changed.text};
+    }
+    if (!response.ok) return {status: "refused", text: result?.text || "The Board answered " + response.status + "."};
+    if (!result) throw new Error("unreadable reply");
+    // A reply can carry a private link. Pass on only what the card shows.
+    return {status: result.status, text: result.text, confirm: result.confirm};
+  }
+
+  async function decide(choice, extra, label, shown) {
+    // These open an existing page and decide nothing.
+    if (choice.id === "architecture.open" && shown.review && !shown.review.readOnly) {
+      location.hash = "#architecture";
+      return null;
+    }
+    if (choice.id === "next.details") {
+      location.hash = "#work";
+      return null;
+    }
+    const result = await request(shown, choice.id, choice.value || "", extra);
+    if (choice.id === "architecture.open" && ["done", "started"].includes(result.status)) location.hash = "#architecture";
+    return result;
+  }
+
+  // The paused card's buttons, bound as on the Home page.
+  async function pause(button, shown) {
+    const stop = shown.paused?.kind === "safety" && button.key === "x";
+    const op = stop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait",
+      d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[button.key];
+    if (!shown.paused || !op) return {status: "refused", text: "Choose this action on the Home page."};
+    const extra = {cardRevision: shown.act.card};
+    if (op === "pause/continue" && shown.paused.kind === "final_check") extra.cardRevision = shown.paused.binding;
+    if (stop || op === "pause/drop-task") {
+      if (!await ask(stop ? "Stop at the safety limit?" : button.label + "?")) return null;
+      extra.confirmed = true;
+    }
+    return request(shown, op, "", extra);
+  }
+  function ask(question) {
+    origin = doc.activeElement; // Not every browser focuses a clicked button.
+    return new Promise(resolve => {
+      const panel = element("div", "command-confirm");
+      const confirm = element("button", "primary", "Confirm"), cancel = element("button", "", "Cancel");
+      confirm.type = cancel.type = "button";
+      const done = answer => {
+        if (asking !== done) return;
+        asking = null;
+        const inside = panel.contains(doc.activeElement);
+        panel.remove();
+        if (inside) returnFocus();
+        resolve(answer);
+      };
+      done.shown = frame;
+      confirm.onclick = () => done(true);
+      cancel.onclick = () => done(false);
+      panel.append(element("p", "", question), confirm, cancel);
+      asking = done;
+      status.after(panel);
+      confirm.focus();
+    });
+  }
+
+  // ---- task and plan commands: the promise stays open until the receipt.
+
+  function panelAfter(el) {
+    const next = el?.nextSibling;
+    return next && /(^|\s)command-confirm(\s|$)/.test(next.className || "") ? next : null;
+  }
+  // Cancel through the controller's own button, so it forgets the preview too.
+  function cancelPanel(panel) {
+    const cancel = panel && Array.from(panel.querySelectorAll("button")).find(b => b.textContent === "Cancel");
+    if (!cancel) return;
+    const active = doc.activeElement;
+    cancel.click();
+    // That moves focus to its trigger. Leave the owner's place elsewhere alone.
+    if (active?.isConnected && !panel.contains(active)) active.focus();
+  }
+  // The controller marks a confirmed request in this tab's storage until its
+  // receipt is final (app.js settingSubmitted).
+  function unresolved() {
+    try { return sessionStorage.getItem("marshal-board-setting-request-submitted"); } catch { return null; }
+  }
+  function finish(p, result) {
+    if (pending !== p) return;
+    pending = null;
+    // The card shows the outcome, unless another card took its place.
+    say(!p.trigger.isConnected && (result?.result || result?.text) || "");
+    p.resolve(result);
+  }
+  function work(cap, payload, trigger) {
+    if (pending) return {status: "refused", text: "Wait for the previous action to finish."};
+    const region = anchor.parentElement.closest("[id]");
+    return new Promise(resolve => {
+      const p = pending = {id: "", trigger, resolve, panel: null, sent: false, refocus: false, reading: false};
+      const body = board.newWorkRequest(cap, payload);
+      p.id = body.requestId;
+      origin = trigger;
+      say("");
+      board.previewSetting(body, anchor).then(() => {
+        if (disposed) {
+          // Closed while preparing. The controller falls back to the region.
+          cancelPanel(panelAfter(region));
+          return;
+        }
+        if (pending !== p) return;
+        p.panel = panelAfter(anchor);
+        if (!p.panel) finish(p, {status: "refused", text: latest("Not sent. Check the result before trying again.")});
+        else follow();
+      }).catch(() => finish(p, {status: "refused", text: "Could not prepare this action."}));
+    });
+  }
+  function onClick(e) {
+    const p = pending;
+    if (!p?.panel || !p.panel.contains(e.target) || e.target.tagName !== "BUTTON") return;
+    if (e.target.textContent === "Cancel") {
+      finish(p, null); // The controller then closes its panel.
+      return;
+    }
+    p.sent = p.refocus = true;
+  }
+  // follow reads what the controller did with the previewed command.
+  function follow() {
+    const p = pending;
+    if (!p?.panel) return;
+    if (panelAfter(anchor) === p.panel) {
+      // Its card was replaced before the owner confirmed.
+      if (!p.sent && !p.trigger.isConnected) {
+        cancelPanel(p.panel);
+        finish(p, null);
+      }
+      return;
+    }
+    if (p.refocus) {
+      p.refocus = false;
+      if (!doc.activeElement || doc.activeElement === doc.body) returnFocus();
+    }
+    if (p.sent && unresolved() === p.id) return;
+    if (!p.sent) {
+      finish(p, {status: "refused", text: latest("This action changed. Look it over and try again.")});
+      return;
+    }
+    if (p.reading) return;
+    p.reading = true;
+    board.settingReceipt({requestId: p.id}).then(r => {
+      // Without a receipt the controller withdrew it before sending.
+      finish(p, r ? {status: r.status, result: r.result} :
+        {status: "refused", text: latest("This action changed. Look it over and try again.")});
+    }, () => { p.reading = false; }); // The next frame tries again.
+  }
+  // The controller's recovery choice is on the classic Board pages.
+  let check = null, asked = "";
+  function showRecovery() {
+    const shown = check?.parentNode === status;
+    const question = pending?.sent && unresolved() === pending.id && board.recovery?.() || "";
+    if (!question) {
+      if (shown) say("");
+      return;
+    }
+    if (shown && asked === question) return;
+    asked = question;
+    // It can also be the server's reason for a definite refusal.
+    say(question + " ");
+    check = element("a", "", "Check it on the Board");
+    check.setAttribute("href", "#home");
+    status.append(check);
+  }
+
+  // ---- review evidence. Only an approval names its task, run and attempt in
+  // the frame. Other cards get no evidence: it is never guessed from words.
+
+  function subject(f) {
+    if (f.console?.attention?.kind !== "approval" || !f.act?.card || !board.evGet) return null;
+    // The component's own selection.
+    const a = (f.approvals || []).find(a => a.awaiting === "owner" && a.status === "requested" &&
+      (!a.expiresAt || Date.parse(a.expiresAt) > Date.parse(f.now)));
+    const cap = a && (f.settingsActions?.capabilities || []).find(c => c.op === "task/approve-task" &&
+      c.approvalId === a.id && c.target.id === a.taskId);
+    return cap && cap.runId && cap.attemptId ? {card: f.act.card, task: a.taskId, attemptId: cap.attemptId, run: cap.runId, id: a.id} : null;
+  }
+  function selectReview(f) {
+    const s = subject(f);
+    const key = s ? JSON.stringify([s, (f.tasks || []).find(t => t.id === s.task)?.state]) : "";
+    if (key === reviewKey) return;
+    reviewKey = key;
+    if (!s || review?.card !== s.card || review.task !== s.task || review.attemptId !== s.attemptId) review = null;
+    if (!s) return;
+    board.evGet("/api/details?run=" + encodeURIComponent(s.run)).then(x => {
+      if (disposed || reviewKey !== key || !frame) return;
+      review = x.ok && x.d.run === s.run ? {card: s.card, task: s.task, attemptId: s.attemptId, details: x.d} : null;
+      view.update(frame, {review});
+    }, () => { if (reviewKey === key) reviewKey = ""; }); // Unreachable: the next frame asks again.
+  }
+
+  function update(next) {
+    if (disposed) return;
+    frame = next || null;
+    if (asking && (!frame || !sameCard(asking.shown, frame))) asking(false);
+    if (!frame) {
+      reviewKey = "";
+      review = null;
+      view.update(null);
+      return;
+    }
+    selectReview(frame);
+    view.update(frame, {review});
+    follow();
+    showRecovery();
+  }
+
+  function dispose() {
+    if (disposed) return;
+    asking?.(false);
+    if (pending) {
+      const p = pending;
+      if (!p.sent) cancelPanel(p.panel);
+      finish(p, null);
+    }
+    disposed = true;
+    frame = review = null;
+    view.destroy();
+    host.removeEventListener("click", onClick, true);
+    host.remove();
+  }
+
+  return {update, dispose};
+}
