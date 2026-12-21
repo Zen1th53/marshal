@@ -231,18 +231,30 @@
   }
 
   var consoleLogs, logsOpen = false;
+  var consoleTasks, taskView = "";
 
   function showConsoleView(current) {
     var open = current === "architecture", logs = current === "logs";
-    if (architectureOpen === open && logsOpen === logs) return;
+    var tasks = current === "tasks" || current === "reviews" ? current : "";
+    if (architectureOpen === open && logsOpen === logs && taskView === tasks) return;
+    if (consoleTasks) {
+      if (commandPreview?.anchor === $("console-tasks")) {
+        closeCommandPreview();
+        feedback("", "");
+      }
+      consoleTasks.dispose();
+      consoleTasks = null;
+      $("console-tasks").hidden = true;
+    }
     if (architectureOpen) {
       closeCommandPreview();
       if (arvFullOn) arvFull(false);
     }
-    if (open || logs) closeAutoPreview();
+    if (open || logs || tasks) closeAutoPreview();
+    taskView = tasks;
     architectureOpen = open;
     logsOpen = logs;
-    $("console-chat").hidden = $("console-composer").hidden = open || logs;
+    $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks;
   }
 
   function disposeConsoleArchitecture() {
@@ -1114,7 +1126,8 @@
     var nav = $("console-views"), map = $("console-map");
     if (consoleArchitecture && (!advanced || !project || project !== architectureProject || !!f.act !== architectureOwner)) {
       var focused = map.contains(document.activeElement) || nav.contains(document.activeElement) ||
-        (logsOpen && $("console-logs").contains(document.activeElement));
+        (logsOpen && $("console-logs").contains(document.activeElement)) ||
+        (taskView && $("console-tasks").contains(document.activeElement));
       disposeConsoleArchitecture();
       if (focused) focusConsoleHeading();
     }
@@ -1122,6 +1135,7 @@
     if (!$("offline").hidden) {
       if (consoleArchitecture) {
         architectureOffline = true;
+        if (taskView) showConsoleView("chat");
         if (architectureOpen) closeCommandPreview();
         map.hidden = nav.hidden = true;
         $("console-chat").hidden = logsOpen;
@@ -1133,8 +1147,9 @@
       if (!architectureLoading) {
         architectureLoading = Promise.all([
           import("/console-architecture.js"), import("/console-architecture-adapter.js"),
-          // Keep the other views available if the optional Logs assets fail.
-          Promise.all([import("/console-logs.js"), import("/console-logs-adapter.js")]).catch(() => null)
+          // Load optional views independently so one failure leaves the others available.
+          Promise.all([import("/console-logs.js"), import("/console-logs-adapter.js")]).catch(() => null),
+          import("/console-tasks-adapter.js").catch(() => null)
         ])
           .then(function (modules) {
             architectureModules = modules;
@@ -1164,7 +1179,9 @@
         open: {
           chat: () => switchView("chat"),
           architecture: () => switchView("architecture"),
-          logs: consoleLogs && (() => switchView("logs"))
+          logs: consoleLogs && (() => switchView("logs")),
+          tasks: architectureModules[3] && (() => switchView("tasks")),
+          reviews: architectureModules[3] && (() => switchView("reviews"))
         }
       });
       function active(button) {
@@ -1172,9 +1189,11 @@
       }
       function switchView(current) {
         if (instance !== consoleArchitecture || architectureOffline) return;
+        var returnFocus = taskView && $("console-tasks").contains(document.activeElement);
         showConsoleView(current);
         renderConsole(frame);
         renderReview(frame);
+        if (returnFocus) nav.querySelector('[aria-current="page"]')?.focus();
       }
       consoleArchitecture = instance;
       moveReview(instance.reviewHost, null);
@@ -1188,13 +1207,45 @@
     }
     if (architectureOpen && commandPreview && commandPreview.body.op === "architecture/note.add" &&
         ((f.review && f.review.readOnly) || !commandCapability(commandPreview.body))) closeCommandPreview();
-    updateConsoleViews(f, architectureOpen ? "architecture" : logsOpen ? "logs" : "chat");
+    updateConsoleViews(f, architectureOpen ? "architecture" : logsOpen ? "logs" : taskView || "chat");
   }
 
   function updateConsoleViews(f, current) {
     // The navigation must mark the destination before Logs returns focus.
     consoleArchitecture.update(f, {current});
     consoleLogs?.update(f, {current});
+    if (!taskView) return;
+    var slot = $("console-tasks");
+    if (!consoleTasks) {
+      slot.hidden = false;
+      slot.scrollTop = 0;
+      consoleTasks = architectureModules[3].mountConsoleTasks(slot, taskView, {
+        evGet,
+        renderWorkControls: (f, id, box) => renderWorkControls(f, id, box, previewTask),
+        renderReviewWaitActions: (f, t, box) => renderReviewWaitActions(f, t, box, previewTask),
+        renderDiff(id, box) {
+          var status = box.appendChild(el("p", "muted"));
+          status.setAttribute("role", "status");
+          evMore("Show the diff", id, box, evDiff, text => { status.textContent = text; });
+        }
+      });
+    }
+    consoleTasks.update(f);
+    // A review-provider setting can outlive the task that offered it.
+    if (commandPreview?.anchor === slot &&
+        (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
+      closeCommandPreview();
+      feedback("bad", "This action changed. Look it over and preview it again.");
+    }
+  }
+
+  function previewTask(body, button) {
+    if (!consoleTasks || !$("console-tasks").contains(button)) return;
+    return previewSetting(body, button, null, function (state) {
+      if (state === "refused" && $("feedback").className === "feedback wait") {
+        feedback("bad", "Could not refresh this action. Preview it again when connected.");
+      }
+    });
   }
 
   var consoleFirst, firstModule, firstLoading, firstWritable, firstBusy, firstSent;
@@ -1218,7 +1269,7 @@
 
   async function recheckConsoleFirst() {
     var key = firstToken(frame);
-    if (!key || !token || downAt || route.name !== "console" || architectureOpen || logsOpen ||
+    if (!key || !token || downAt || route.name !== "console" || architectureOpen || logsOpen || taskView ||
         $("console-first").hidden || firstBusy || key === firstSent) throw new Error();
     firstBusy = true;
     firstSent = key;
@@ -1266,14 +1317,14 @@
       consoleFirst = firstModule.mountConsoleFirstAdapter(slot, {
         recheck: writable ? recheckConsoleFirst : undefined,
         leaveFocus: function () {
-          if (route.name === "console" && !architectureOpen && !logsOpen && !conversationClosed) {
+          if (route.name === "console" && !architectureOpen && !logsOpen && !taskView && !conversationClosed) {
             show("console-lead", true);
             focusConsoleHeading();
           }
         }
       });
     }
-    var active = route.name === "console" && !architectureOpen && !logsOpen && !f?.thread?.turns?.length;
+    var active = route.name === "console" && !architectureOpen && !logsOpen && !taskView && !f?.thread?.turns?.length;
     return consoleFirst.update(f, {active, downAt});
   }
 
@@ -1601,7 +1652,7 @@
       return c.op === "manual/merge" && c.runId === t.reviewWait.runId && c.taskId === t.id;
     });
   }
-  function renderReviewWaitActions(f, t, box) {
+  function renderReviewWaitActions(f, t, box, preview) {
     var wait = t.reviewWait;
     if (wait.historical) return;
     var setting = settingCapability(f, "review-provider");
@@ -1611,7 +1662,7 @@
       wait.providers.forEach(function (provider) {
         var button = el("button", "ghost", "Switch to " + provider);
         button.type = "button";
-        button.onclick = function () { previewSetting(newSettingRequest(setting, provider), button); };
+        button.onclick = function () { (preview || previewSetting)(newSettingRequest(setting, provider), button); };
         box.appendChild(button);
       });
     }
@@ -1620,7 +1671,7 @@
       if (merge) {
         var button = el("button", "ghost", "Merge on your own checks");
         button.type = "button";
-        button.onclick = function () { previewSetting(newWorkRequest(merge, {}), button); };
+        button.onclick = function () { (preview || previewSetting)(newWorkRequest(merge, {}), button); };
         box.appendChild(button);
       } else {
         box.appendChild(el("span", "muted", "Merge on your own checks: /marshal merge " + t.id));
@@ -4889,7 +4940,7 @@
     body.runId = capability.runId; body.attemptId = capability.attemptId; body.payload = payload;
     return body;
   }
-  function renderWorkControls(f, id, box) {
+  function renderWorkControls(f, id, box, preview) {
     var labels = {"manual/drop": "Drop task", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
     var caps = workCapabilities(f, id);
     var hasRetry = caps.some(function (c) { return c.op === "task/retry"; });
@@ -4914,7 +4965,7 @@
         }
         if (reason) payload.reason = reason.value.trim();
         if (c.approvalId) payload.approvalId = c.approvalId;
-        previewSetting(newWorkRequest(c, payload), button);
+        (preview || previewSetting)(newWorkRequest(c, payload), button);
       };
       row.appendChild(button); box.appendChild(row);
     });
@@ -6015,23 +6066,24 @@
       pre.appendChild(el("span", cls, line + (i < lines.length - 1 ? "\n" : "")));
     });
   }
-  function evMore(label, id, into, draw) {
+  function evMore(label, id, into, draw, status = evStatus) {
     var b = el("button", null, label);
     b.type = "button";
     b.addEventListener("click", function () {
       b.disabled = true;
       evGet("/api/details/page?id=" + encodeURIComponent(id)).then(function (x) {
-        if (!x.ok) { evStatus(x.d.text || "That page is out of date; show the details again."); b.disabled = false; return; }
+        if (!x.ok) { status(x.d.text || "That page is out of date; show the details again."); b.disabled = false; return; }
         b.remove();
-        draw(x.d, into);
-      }).catch(function () { evStatus("The Board is not answering."); b.disabled = false; });
+        if (status !== evStatus) status("");
+        draw(x.d, into, status);
+      }).catch(function () { status("The Board is not answering."); b.disabled = false; });
     });
     into.appendChild(b);
   }
-  function evDiff(d, into) {
+  function evDiff(d, into, status) {
     if (d.note) into.appendChild(el("p", "muted", d.note));
     if (d.text) into.appendChild(evPre(d.text));
-    if (d.next) evMore("Next files", d.next, into, evDiff);
+    if (d.next) evMore("Next files", d.next, into, evDiff, status);
   }
   // evTranscript shows one page in place of the one before it.
   function evTranscript(t, into) {
