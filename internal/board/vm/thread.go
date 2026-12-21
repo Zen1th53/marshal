@@ -104,6 +104,10 @@ type turnReplay struct {
 // Excess active turns or tool IDs require resync. Terminal IDs outside the
 // replay window and arbitrary incomplete credential fragments cannot be inferred.
 func ProjectThread(records []ThreadRecord) Thread {
+	return projectThread(records, nil)
+}
+
+func projectThread(records []ThreadRecord, known *threadKnown) Thread {
 	var out Thread
 	if len(records) == 0 || !threadID(records[0].SessionID) {
 		return out
@@ -189,7 +193,7 @@ replay:
 		if out.Resync && (t.State == ThreadRunning || t.State == ThreadQueued) {
 			t.finish(ThreadUnavailable)
 		}
-		t.Prompt = out.display(t.Prompt, "")
+		overflow := false
 		var blocks []ThreadBlock
 		groups := make(map[string][]int)
 		for _, i := range t.order {
@@ -198,6 +202,7 @@ replay:
 				if stream == nil {
 					out.Truncated = true
 					b.Text = redaction.Marker
+					overflow = true
 				} else {
 					b.Text = stream.String()
 				}
@@ -205,13 +210,24 @@ replay:
 			if b.Kind == chattransport.EventText {
 				id := t.messageIDs[i]
 				groups[id] = append(groups[id], len(blocks))
-			} else {
-				b.Text = out.display(b.Text, "")
 			}
 			blocks = append(blocks, b)
 		}
+		var mask *threadTurnMask
+		if known != nil {
+			mask = known.prepare(t, blocks, groups, overflow, out.Resync || out.Truncated)
+		}
+		t.Prompt = out.display(t.Prompt, "")
+		for i := range blocks {
+			if blocks[i].Kind != chattransport.EventText {
+				blocks[i].Text = out.display(blocks[i].Text, "")
+			}
+		}
 		for _, indices := range groups {
 			out.displayMessage(blocks, indices)
+		}
+		if mask != nil {
+			mask.apply(&out)
 		}
 		t.Blocks = blocks
 		out.Turns = append(out.Turns, t.ThreadTurn)
