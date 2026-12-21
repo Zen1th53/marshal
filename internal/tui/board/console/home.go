@@ -81,8 +81,11 @@ func (v View) Render(b vm.Board) []string {
 	}
 	if b.LastRun || b.NowLine.ManualDelivered {
 		add(displayLine(b.NowLine.Work), normal)
-	} else if manual && (reply == "" || b.ManualAttemptRunning || b.Top.Workers > 0 || b.Top.Reviewing > 0) {
-		if work := displayLine(manualWork(b)); work != "" && work != strings.TrimSpace(reply) {
+	} else if manual {
+		// An answered reply is history. Beside a pending reply, show
+		// concurrent work only when an attempt or live counts confirm it.
+		showWork := reply == "" || b.MarshalSays.Answered || b.ManualAttemptRunning || b.Top.Workers > 0 || b.Top.Reviewing > 0
+		if work := displayLine(manualWork(b)); showWork && work != "" && work != strings.TrimSpace(reply) {
 			add(work, dim)
 		}
 	}
