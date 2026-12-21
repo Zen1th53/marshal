@@ -16521,8 +16521,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_marshal_test.go",
-      "sha256": "df0c0078f16e8d0b9409d0799f55b79f5ad34f67dc136421e13b699b9b56e119",
-      "bytes": 15124
+      "sha256": "ba1fc97b8f03cb83defbb05799758f93041df787835263d3455c67243e0304aa",
+      "bytes": 16117
     },
     {
       "path": "internal/tui/boardv2_collect_system.go",
@@ -21131,8 +21131,8 @@
     },
     {
       "path": "internal/webboard/frame.go",
-      "sha256": "c450b9235b6a41ecd4939d46e4d13cb597c27242afd1c30e4e99dec03d474aa4",
-      "bytes": 36502
+      "sha256": "bdcb3ed3543cad061246991c4ac859a722a56c1f67b8c91981e8ca4aa89c3912",
+      "bytes": 36932
     },
     {
       "path": "internal/webboard/frame_settings.go",
@@ -21146,8 +21146,8 @@
     },
     {
       "path": "internal/webboard/frame_test.go",
-      "sha256": "e7449d7dfee89051e5dd622dd2a489d99856a828658331732e69f28ddc474cb1",
-      "bytes": 25715
+      "sha256": "a7f8546c26f3fde00792780b0041ef79fe2c8a07bc591e1df0f5215376e546ef",
+      "bytes": 26523
     },
     {
       "path": "internal/webboard/freeze_unix_test.go",
@@ -21196,8 +21196,8 @@
     },
     {
       "path": "internal/webboard/page/console-status.js",
-      "sha256": "3551f61e3bc40dd2dd7236d99d3298f718f8d5456d3c18a11328c92b8cc5fbe2",
-      "bytes": 23878
+      "sha256": "2e1a7447433039433f43e913866fda0441b2a6935c7e8f9015c7097ca9bba4c7",
+      "bytes": 24046
     },
     {
       "path": "internal/webboard/page/index.html",
@@ -21306,8 +21306,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-status.cjs",
-      "sha256": "6bc7231b7d8325e0ff376071918458c8eba6df78456ef7dec4bdf147713c8140",
-      "bytes": 37143
+      "sha256": "19dfddf5568b2ed8a054fe19357569d658b8cfc22624d90651483f1f7f7c6f6d",
+      "bytes": 40302
     },
     {
       "path": "internal/webboard/testdata/decisions.cjs",
