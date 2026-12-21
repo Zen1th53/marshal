@@ -768,6 +768,10 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"concatenated assignment", "password=", "Q'XZ'", " after"},
 		{"escaped assignment", "password=", `Q\ XZ`, " after"},
 		{"escaped equals", `"password\u003d`, "QXZ", ` after"`},
+		{"escaped property", `{"p\u0061ssword":`, `"Q XZ"`, `,"ok":true}`},
+		{"formatted property", "{\n  \"passwor\\u0064\" :\n  ", `"Q\" XZ"`, "\n}"},
+		{"escaped numeric property", `{"passw\u006frd":`, "777", "}"},
+		{"escaped board", `"http://localhost:8080/?t\u003d`, "QXZ", `"`},
 		{"escaped colon", `"password\u003A`, "QXZ", ` after"`},
 		{"escaped command", `{"cmd":"password\u003D`, `\"Q XZ\"`, ` after"}`},
 		{"contraction", "Don't paste MARSHAL_MCP_" + "TOKEN=", "'QXZ'", " after"},
@@ -789,6 +793,13 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"quoted argument", `"--token=`, "QXZ", `" followed by ordinary prose`},
 		{"quoted array argument", `["--token=`, "Q XZ", `","--verbose","details"]`},
 		{"board color", "http://localhost:8080/?t=", "Q\x1b[38:2::1:2:3mX\x1b[2KZ", " after"},
+		{"quoted suffix", `run "--token=`, `Q"XZ`, " --verbose details"},
+		{"quoted segments", `run '--token=`, `Q'"X"Z`, " --verbose details"},
+		{"continued head", "run --token\\\n ", "QXZ", " --verbose details"},
+		{"continued quoted head", "run '--token'\\\r\n ", "QXZ", " --verbose details"},
+		{"lowercase access key", threadSynthetic("ak", "ia"), strings.Repeat("qxz", 6), " after"},
+		{"mixed prefix", threadSynthetic("aK", "Ia"), strings.Repeat("QxZ", 6), " after"},
+		{"mixed access key", threadSynthetic("AK", "IA"), strings.Repeat("qxz", 6), " after"},
 		{"continued flag", "run --token \\\n  ", "QXZ", " after"},
 		{"continued equals", "run --api-key=\\\r\n", "QXZ", " after"},
 		{"continued word", "run --secret ", "Q\\\nXZ", " after"},
@@ -924,6 +935,16 @@ func TestThreadToolNamePrivacy(t *testing.T) {
 }
 
 func TestThreadBoardWraps(t *testing.T) {
+	for _, head := range []string{`"http://localhost:8080/?t\u003d`, `"http:\/\/localhost:8080/\u003ft\u003D`, `"\u0026token\u003d`} {
+		for _, n := range []int{1, 3, 43} {
+			full := head + strings.Repeat("Q", n) + `" after`
+			for split := 1; split < len(full); split++ {
+				checkThreadFinalSplit(t, full, split, func(left, right string) bool {
+					return !strings.Contains(left+right, "Q") && strings.HasSuffix(left+right, " after")
+				})
+			}
+		}
+	}
 	for n, wrap := range []string{" \x1b[0m│\r\n│\x1b[32m ", "\x1b[38:2::1:2:3m", "\x1b[2K", "\u009bK"} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			checkThreadBoardWrap(t, wrap)
@@ -1132,12 +1153,22 @@ func checkThreadFinalSplit(t *testing.T, full string, split int, valid func(stri
 }
 
 func TestThreadSharedCredentialFinals(t *testing.T) {
-	// A case-insensitive credential shape known to the shared detector.
-	value := threadSynthetic("ak", "ia", strings.Repeat("qxz", 6))
-	full := "before " + value + " after"
-	for i := 1; i < len(full); i++ {
-		checkThreadFinalSplit(t, full, i, func(left, right string) bool {
-			return left+right == "before "+redaction.Marker+" after"
+	for _, value := range []string{
+		threadSynthetic("ak", "ia", strings.Repeat("qxz", 6)),
+		threadSynthetic("AK", "IA", strings.Repeat("qxz", 6)),
+		threadSynthetic("aK", "Ia", strings.Repeat("QxZ", 6)),
+		threadSynthetic("sk", "-", strings.Repeat("qxz", 6)),
+	} {
+		full := "before " + value + " after"
+		want := "before " + redaction.Marker + " after"
+		for i := 1; i < len(full); i++ {
+			checkThreadMask(t, full[:i], full[i:], want, true)
+			checkThreadFinalSplit(t, full, i, func(left, right string) bool {
+				return left+right == want
+			})
+		}
+		checkThreadFinalSplit(t, "before"+value+" after", len("before"), func(left, right string) bool {
+			return left == "before" && right == redaction.Marker+" after"
 		})
 	}
 }
@@ -1167,12 +1198,22 @@ func TestThreadRelatedProposals(t *testing.T) {
 }
 
 func TestThreadArgumentProse(t *testing.T) {
-	for _, text := range []string{"Don't change the user's notes", "Open http://localhost:8080/@scope/pkg.", `"mode\u003dmanual"`, `"see\u003a notes"`,
+	for _, text := range []string{"task-list", "desk-lamp", "risk-free", "mask-layer", "multitask-list items", "Don't change the user's notes", "Open http://localhost:8080/@scope/pkg.", `"mode\u003dmanual"`, `"see\u003a notes"`,
 		`"password\u003`, `{"cmd":"don't change it"}`, "run '--verbose' \\\n  details"} {
 		checkThreadMask(t, text, "", text, true)
 		for i := 1; i < len(text); i++ {
 			checkThreadFinalSplit(t, text, i, func(left, right string) bool {
 				return left == text[:i] && right == text[i:]
+			})
+		}
+	}
+	for _, head := range []string{`run "--token=Q"XZ`, `run '--token=Q'"X"Z`, "run --token\\\n QXZ", "run '--token'\\\r\n QXZ"} {
+		const tail = " --verbose details"
+		full := head + tail
+		for i := 1; i < len(full); i++ {
+			checkThreadFinalSplit(t, full, i, func(left, right string) bool {
+				return strings.HasPrefix(left+right, "run ") && strings.HasSuffix(left+right, tail) &&
+					!strings.ContainsAny(left+right, "QXZ")
 			})
 		}
 	}
