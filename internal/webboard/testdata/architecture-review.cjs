@@ -52,6 +52,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
   };
   const system = { matches: true, addEventListener(_, fn) { this.change = fn; } };
   const context = vm.createContext({
+    consoleStatus: undefined, consoleFirst: undefined, commandPreview: null,
     $: node, location, URLSearchParams, performance,
     setTimeout: fn => { timers.set(++timerID, fn); return timerID; },
     clearTimeout: id => timers.delete(id),
