@@ -92,7 +92,7 @@ func (v View) Render(b vm.Board) []string {
 	}
 	if b.LastRun || b.NowLine.ManualDelivered {
 		add(b.NowLine.Work, normal)
-	} else if manual && len(chat) == 0 {
+	} else if manual && (len(chat) == 0 || b.MarshalSays.Answered) {
 		add(manualWork(b), dim)
 	}
 	if s := strings.TrimSpace(b.NowLine.VerificationNext); s != "" && s != primary {
@@ -110,22 +110,9 @@ func (v View) Render(b vm.Board) []string {
 		add("Message queued", dim)
 	}
 	if len(chat) == 0 && len(card) == 0 && len(body) > 0 && !b.LastRun && (b.Screen == vm.ScreenReady || b.Top.State == "READY") {
-		if !v.HideDots && !v.ASCII && !v.Plain && w >= 4 {
-			// Reserve entire rows for the idle message and context gauge.
-			row := v.paint(backdrop, strings.Repeat("  · ", w/4)+spaces(w%4))
-			for y := 3; y < len(body)-1; y += 2 {
-				body[y] = row
-			}
-		}
+		v.idleBackdrop(body)
 		if b.NowLine.FromYouOK {
 			body[min(1, len(body)-1)] = v.line("Nothing waits on you.", bold)
-			m := b.Marshal
-			if m.ContextWindow > 0 && m.ContextPct >= 0 && len(body) > 2 {
-				left, right := fmt.Sprintf("%d%% ", m.ContextPct), fmt.Sprintf(" %d", m.ContextWindow)
-				if gap := width - len(left) - len(right); gap > 0 {
-					body[len(body)-1] = v.line(left+strings.Repeat(".", gap)+right, dim)
-				}
-			}
 		}
 		return lines
 	}
@@ -139,6 +126,19 @@ func (v View) Render(b vm.Board) []string {
 	}
 	copy(body[n:], card)
 	return lines
+}
+
+func (v View) idleBackdrop(body []string) {
+	if v.HideDots || v.ASCII || v.Plain {
+		return
+	}
+	// Taper toward the top, reserving the first two rows for idle text.
+	for y := max(2, (len(body)+1)/2); y < len(body); y += 2 {
+		n := min(v.Cols/8, 1+(y-len(body)/2)/2)
+		if n > 0 {
+			body[y] = v.paint(backdrop, spaces(v.Cols-4*n)+strings.Repeat("  · ", n))
+		}
+	}
 }
 
 func (v View) header(b vm.Board, width int) []string {
@@ -272,16 +272,33 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 	switch {
 	case b.Decision != nil:
 		d := b.Decision
-		title, primary = d.Title, d.Title
-		detail = []string{d.SelfApproval, d.ChangedNote, d.Summary}
+		primary = d.Title
+		if d.Kind == "architecture" {
+			if hasFrom {
+				// The collector supplies preparation and retry guidance here.
+				primary = from
+			}
+			for _, line := range d.Lines {
+				if line.Label == "Review unavailable" && line.Text != "" && !strings.Contains(primary, line.Text) {
+					detail = append(detail, line.Label+": "+line.Text)
+				}
+			}
+		}
+		title = redactApproval(primary)
+		detail = append(detail, d.SelfApproval, d.ChangedNote, d.Summary)
 		if d.AnswerPending {
 			head = "Answer pending"
-		} else if count > 1 {
-			head += fmt.Sprintf("  %d in inbox", count)
+		} else {
+			if d.Kind == "inbox" && optionalInboxDecision(b.Inbox.Lines, title) {
+				head, deferred = "Optional", true
+			}
+			if count > 1 {
+				head += fmt.Sprintf("  %d in inbox", count)
+			}
 		}
 	case b.Paused != nil:
 		p := b.Paused
-		head, title, primary = "Paused", p.Title, p.Title
+		head, title, primary = "Paused", redactApproval(p.Title), p.Title
 		detail = []string{p.Cause, p.Resets}
 		for _, task := range p.Tasks {
 			if task.Kept != "" {
@@ -294,7 +311,7 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 			head += fmt.Sprintf("  %d in inbox", count)
 		}
 	case b.Waiting != nil:
-		head, title, primary = "Waiting", b.Waiting.Label, b.Waiting.Label
+		head, title, primary = "Waiting", redactApproval(b.Waiting.Label), b.Waiting.Label
 	case hasFrom || len(b.Inbox.Lines) > 0:
 		raw := from
 		if !hasFrom {
@@ -344,9 +361,12 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 		topInk = dim
 	}
 	rows := []string{v.line("  "+v.symbol("┌", "+")+rule+" "+head+" "+strings.Repeat(rule, inner-1-uniseg.StringWidth(head))+v.symbol("┐", "+"), topInk)}
-	for _, text := range append([]string{title}, detail...) {
+	for i, text := range append([]string{title}, detail...) {
 		if text == "" || len(rows) >= room-1 {
 			continue
+		}
+		if i > 0 { // Titles are already redacted for the compact layout.
+			text = redactApproval(text)
 		}
 		for _, part := range wrap(text, inner) {
 			if len(rows) >= room-1 {
@@ -378,6 +398,26 @@ func selectedFromYou(b vm.Board) (string, bool) {
 		return s, true
 	}
 	return "", false
+}
+
+// The collector marks the inbox line optional but uses a different title
+// for its active card. Match the whole object, allowing a task prefix
+// on the inbox line.
+func optionalInboxDecision(lines []string, title string) bool {
+	object, ok := strings.CutPrefix(title, "Allow memory ")
+	if !ok || !strings.HasSuffix(object, "?") {
+		return false
+	}
+	want := "keep memory " + strings.TrimSuffix(object, "?")
+	for _, line := range lines {
+		if isOptionalAsk(line) {
+			_, ask, _ := strings.Cut(redactApproval(line), ": ")
+			if ask == want || strings.HasSuffix(ask, ": "+want) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isOptionalAsk(s string) bool {

@@ -1,6 +1,7 @@
 package console
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -45,7 +46,7 @@ func grid(t *testing.T, v View, b vm.Board) string {
 	for i, line := range lines {
 		s := sgr.ReplaceAllString(line, "")
 		if !utf8.ValidString(s) || strings.ContainsAny(s, "\n\r\t\x1b\x07\u202e") || uniseg.StringWidth(s) != v.Cols {
-			t.Fatalf("row %d at %dx%d: %q", i, v.Cols, v.Rows, s)
+			t.Fatalf("invalid row %d at %dx%d", i, v.Cols, v.Rows)
 		}
 		lines[i] = strings.TrimRight(s, " ")
 	}
@@ -152,13 +153,28 @@ func TestStatusSlot(t *testing.T) {
 	}
 }
 
+func contextStatus(b vm.Board, _ int) string {
+	return fmt.Sprintf("%d%% of %d", b.Marshal.ContextPct, b.Marshal.ContextWindow)
+}
+
 func TestIdleAndInbox(t *testing.T) {
 	v := View{Cols: 48, Rows: 12}
 	b := vm.Board{Top: vm.TopBar{State: "READY", WorkMode: "auto"}, NowLine: vm.NowLine{Work: "none yet", FromYouOK: true}, Marshal: vm.Marshal{ContextWindow: 8192, ContextPct: 25}}
 	s := grid(t, v, b)
-	if strings.Contains(s, "none yet") || !strings.Contains(s, "25%") || !strings.Contains(s, "8192") {
+	if strings.Contains(s, "none yet") || strings.Contains(s, "25%") || strings.Contains(s, "8192") {
 		t.Fatal(s)
 	}
+	v.Status = func(b vm.Board, _ int) string { return b.Top.WorkMode }
+	s = grid(t, v, b)
+	if strings.Contains(s, "25%") || strings.Contains(s, "8192") || !strings.HasSuffix(s, " TYPE auto\n") {
+		t.Fatal("custom status excluded context")
+	}
+	v.Status = contextStatus
+	s = grid(t, v, b)
+	if strings.Count(s, "25%") != 1 || strings.Count(s, "8192") != 1 || !strings.HasSuffix(s, " TYPE 25% of 8192\n") {
+		t.Fatal("expected context exactly once in the status row")
+	}
+	v.Status = nil
 	b.Inbox = vm.Inbox{Count: 2, Lines: []string{"First item", "Second item"}}
 	s = grid(t, v, b)
 	if !strings.Contains(s, "1 of 2") || !strings.Contains(s, "First item") || strings.Contains(s, "Second item") || strings.Contains(s, "Nothing waits") || strings.Contains(s, "25%") {
@@ -235,17 +251,17 @@ func TestInboxFallbackRedactsSecrets(t *testing.T) {
 				for mode, b := range map[string]vm.Board{"dismissed": dismissed, "active": active} {
 					raw := strings.Join(vw.v.Render(b), "\n")
 					if strings.Contains(raw, tc.secret) {
-						t.Fatalf("%s/%s raw output leaked secret: %q", mode, vw.name, raw)
+						t.Fatalf("%s/%s raw output leaked secret", mode, vw.name)
 					}
 					stripped := grid(t, vw.v, b)
 					if strings.Contains(stripped, tc.secret) {
-						t.Fatalf("%s/%s stripped output leaked secret:\n%s", mode, vw.name, stripped)
+						t.Fatalf("%s/%s stripped output leaked secret", mode, vw.name)
 					}
 					if vw.v.Cols >= 48 && !strings.Contains(stripped, tc.marker) {
-						t.Fatalf("%s/%s missing redaction marker %q:\n%s", mode, vw.name, tc.marker, stripped)
+						t.Fatalf("%s/%s missing redaction marker %q", mode, vw.name, tc.marker)
 					}
 					if mode == "dismissed" && strings.Contains(strings.ToLower(stripped), "waits on you") {
-						t.Fatalf("%s/%s labeled dismissed inbox item as waits on you:\n%s", mode, vw.name, stripped)
+						t.Fatalf("%s/%s labeled dismissed inbox item as waits on you", mode, vw.name)
 					}
 				}
 			}
@@ -355,6 +371,20 @@ func TestPromptPriorityAndOptionalSemantics(t *testing.T) {
 			Inbox:   vm.Inbox{Count: 1, Lines: []string{line}},
 		}
 		gotActive := grid(t, v, active)
+		active.Screen = vm.ScreenDecision
+		active.Decision = &vm.Decision{Kind: "inbox", Title: "Allow memory MEM-IMPORT-1?", Summary: "Remember this preference."}
+		active.NowLine.FromYou = active.Decision.Title
+		card := grid(t, v, active)
+		if !strings.Contains(card, active.Decision.Title) || !strings.Contains(card, active.Decision.Summary) ||
+			strings.Contains(card, "Optional") != marshal.ManualSafeguardsOptional ||
+			strings.Contains(card, "waits on you") == marshal.ManualSafeguardsOptional {
+			t.Fatal("incorrect active memory card")
+		}
+		active.Decision.Title = "Allow memory MEM-IMPORT-10?"
+		active.NowLine.FromYou = active.Decision.Title
+		if strings.Contains(grid(t, v, active), "Optional") {
+			t.Fatal("unrelated memory request marked optional")
+		}
 		gotDismissed := grid(t, v, dismissed)
 		if marshal.ManualSafeguardsOptional {
 			for name, s := range map[string]string{"active": gotActive, "dismissed": gotDismissed} {
@@ -410,6 +440,12 @@ func TestManualActiveWorkWithoutReply(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := base
 			tc.edit(&b)
+			b.MarshalSays = vm.MarshalSays{Text: "Previous reply.", Answered: true}
+			withReply := grid(t, v, b)
+			if !strings.Contains(withReply, b.MarshalSays.Text) || strings.Count(withReply, tc.want) != 1 {
+				t.Fatal("answered reply obscured current work")
+			}
+			b.MarshalSays = vm.MarshalSays{}
 			s := grid(t, v, b)
 			if !strings.Contains(s, tc.want) {
 				t.Fatalf("missing factual Manual work %q:\n%s", tc.want, s)
@@ -527,13 +563,25 @@ func TestStartupAndProviderDialogGuidance(t *testing.T) {
 
 func TestEmptyBackdrop(t *testing.T) {
 	for _, light := range []bool{true, false} {
-		v := View{Cols: 49, Rows: 16, Light: light}
+		v := View{Cols: 49, Rows: 16, Light: light, Status: contextStatus}
 		b := vm.Board{Screen: vm.ScreenReady, NowLine: vm.NowLine{FromYouOK: true}}
 		b.Marshal.ContextWindow = 100
 		b.Marshal.ContextPct = 17
 		visible := grid(t, v, b)
 		if !strings.Contains(visible, "  · ") {
 			t.Fatal("missing empty backdrop")
+		}
+		for y, row := range strings.Split(visible, "\n") {
+			if x := strings.Index(row, "·"); x >= 0 && (x < v.Cols/2 || y < (v.Rows-3)/2 || y >= v.Rows-3) {
+				t.Fatalf("backdrop outside lower right at %d,%d", x, y)
+			}
+		}
+		for _, plain := range []bool{true, false} {
+			unadorned := v
+			unadorned.Plain, unadorned.ASCII = plain, !plain
+			if strings.Contains(grid(t, unadorned, b), "·") {
+				t.Fatal("unexpected plain or ASCII backdrop")
+			}
 		}
 		v.HideDots = true
 		hidden := grid(t, v, b)
@@ -550,5 +598,54 @@ func TestEmptyBackdrop(t *testing.T) {
 		if strings.Contains(grid(t, v, b), "  · ") {
 			t.Fatal("dots behind chat")
 		}
+	}
+}
+
+func TestStructuredCardRedaction(t *testing.T) {
+	const token = "sk-proj-" + "synthetic0123456789abcdef"
+	for name, b := range map[string]vm.Board{
+		"decision": {Decision: &vm.Decision{Title: token, Summary: token, ChangedNote: token, SelfApproval: token}},
+		"paused":   {Paused: &vm.Paused{Title: token, Cause: token, Resets: token, Tasks: []vm.PausedTask{{Title: token, Kept: "saved"}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, v := range []View{{Cols: 80, Rows: 16, Plain: true}, {Cols: 80, Rows: 16}, {Cols: 28, Rows: 16, Light: true}, {Cols: 48, Rows: 5}} {
+				s := grid(t, v, b)
+				want := 4
+				if v.Rows == 5 {
+					want = 1
+				}
+				if strings.Contains(s, "sk-proj-") || strings.Contains(s, "synthetic") || strings.Count(s, "[REDACTED secret]") != want {
+					t.Fatalf("incorrect card redaction at %dx%d", v.Cols, v.Rows)
+				}
+			}
+		})
+	}
+}
+
+func TestArchitectureReviewGuidance(t *testing.T) {
+	const reason = "the review server could not start"
+	for _, tc := range []struct {
+		name, title, from, failure string
+	}{
+		{"failed", "review unavailable", "The review of architecture revision 3 could not be prepared: " + reason + ". Press a on the Board to try again.", reason},
+		{"separate reason", "review unavailable", "Press a on the Board to try again.", reason},
+		{"preparing", "review not open yet", "The review of architecture revision 3 is being prepared (5s); press a on the Board once it is ready.", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := &vm.Decision{Kind: "architecture", Title: "Architecture rev 3 · " + tc.title,
+				Lines: []vm.CardLine{{Label: "After Accept", Text: "Continue planning"}}}
+			if tc.failure != "" {
+				d.Lines = append(d.Lines, vm.CardLine{Label: "Review unavailable", Text: tc.failure})
+			}
+			b := vm.Board{Screen: vm.ScreenDecision, Top: vm.TopBar{WorkMode: "manual"}, Decision: d, NowLine: vm.NowLine{FromYou: tc.from}}
+			for _, w := range []int{48, 80} {
+				s := grid(t, View{Cols: w, Rows: 16}, b)
+				flat := collapseSpaces(strings.ReplaceAll(s, "│", " "))
+				if strings.Count(flat, tc.from) != 1 || strings.Count(s, "┌") != 1 || strings.Contains(strings.ToLower(s), "accept") ||
+					(tc.failure != "" && strings.Count(flat, tc.failure) != 1) {
+					t.Fatalf("incorrect review guidance at width %d", w)
+				}
+			}
+		})
 	}
 }
