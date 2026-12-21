@@ -52,11 +52,12 @@ type TaskProgress struct {
 // ConsoleStatus distinguishes missing measurements from measured zero.
 // Engine, model, clock and provider details remain on Marshal, Top and Limits.
 type ConsoleStatus struct {
-	Tasks        *TaskProgress
-	ContextPct   *int
-	Tokens       *int64
-	LimitsStale  bool
-	ThermalGuard bool
+	Tasks          *TaskProgress
+	ContextPct     *int
+	Tokens         *int64
+	LimitsStale    bool
+	ThermalGuard   bool
+	CoreCopyNotice string `json:",omitempty"`
 }
 
 func ProjectConsole(b Board) Console {
@@ -81,7 +82,28 @@ func ProjectConsole(b Board) Console {
 	}
 	c.Status.LimitsStale = b.Marshal.LimitsStale
 	c.Status.ThermalGuard = b.System.ThermalGuard
+	c.Status.CoreCopyNotice = b.Home.ChangedCoreCopy.notice()
 	return c
+}
+
+// CoreCopy identifies a project mirror reported as changed by the runtime.
+// Only exact names of embedded defaults can appear in status.
+type CoreCopy string
+
+const (
+	CoreCapabilities   CoreCopy = "CAPABILITIES.yaml"
+	CorePackVersion    CoreCopy = "PACK-VERSION.yaml"
+	CoreRuntimeVersion CoreCopy = "RUNTIME-VERSION.yaml"
+)
+
+func (file *CoreCopy) notice() string {
+	if file != nil {
+		switch *file {
+		case CoreCapabilities, CorePackVersion, CoreRuntimeVersion:
+			return string(*file) + " was changed outside Marshal; Marshal uses its own copy"
+		}
+	}
+	return ""
 }
 
 // HomeFacts preserves the current run and selection independently of card
@@ -104,6 +126,8 @@ type HomeFacts struct {
 	TurnAside bool
 	// StateAside is the header state with a pending saved answer set aside.
 	StateAside string
+	// Nil when no changed mirror was reported. This never selects a card.
+	ChangedCoreCopy *CoreCopy
 }
 
 func consoleAttention(b Board) *Attention {

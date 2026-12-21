@@ -18,6 +18,11 @@ func TestConsoleGolden(t *testing.T) {
 			Plan:    Plan{Done: 1, Total: 3, TokensKnown: true, Tokens: 450},
 			Marshal: Marshal{ContextWindow: 1000, ContextUsed: 200, ContextPct: 20},
 		},
+		"changed-core-copy": {
+			Top:      TopBar{WorkMode: "auto", State: "YOUR TURN", Inbox: 2},
+			Decision: &Decision{Kind: "ask"}, Inbox: Inbox{Count: 2},
+			Home: HomeFacts{ChangedCoreCopy: new(CoreCapabilities)},
+		},
 		"paused": {
 			Top:    TopBar{WorkMode: "auto", State: "PAUSED"},
 			Paused: &Paused{Kind: "quota"}, Waiting: &Waiting{Code: WaitProvider},

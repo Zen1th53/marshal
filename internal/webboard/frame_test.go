@@ -459,13 +459,14 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 // state it names, so none is removed until its replacement is on the page
 // and no consumer reads it.
 var retained = map[string]string{
-	"Frame.console":             "optional shared Console projection",
-	"Console.mode":              "active work mode for Console",
-	"Console.run":               "run outcome for Console",
-	"Console.attention":         "primary item for Console",
-	"Console.status":            "known status facts for Console",
-	"Attention.remaining":       "other pending items when the count is known",
-	"ConsoleStatus.limitsStale": "freshness of the Marshal's limits for Console",
+	"Frame.console":                "optional shared Console projection",
+	"Console.mode":                 "active work mode for Console",
+	"Console.run":                  "run outcome for Console",
+	"Console.attention":            "primary item for Console",
+	"Console.status":               "known status facts for Console",
+	"Attention.remaining":          "other pending items when the count is known",
+	"ConsoleStatus.coreCopyNotice": "nonblocking changed project copy notice for Console",
+	"ConsoleStatus.limitsStale":    "freshness of the Marshal's limits for Console",
 
 	"TopBar.clock":         "the page keeps its own clock",
 	"Lane.stale":           "the page derives staleness from lastSignal",
@@ -723,5 +724,36 @@ func TestConsoleFrameHomeFacts(t *testing.T) {
 	b = vm.Board{Top: vm.TopBar{State: "PLANNING", WorkMode: "auto"}, Decision: &vm.Decision{Kind: "plan", UncountedGate: true}, Home: vm.HomeFacts{SentGate: true, DecisionOutsideInbox: true}}
 	if c = FromBoard(b).Console; c == nil || c.Run != "planning" || c.Attention != nil {
 		t.Fatalf("unexpected sent gate projection: %+v", c)
+	}
+}
+
+func TestConsoleCoreCopyWire(t *testing.T) {
+	b := vm.Board{Top: vm.TopBar{WorkMode: "auto", State: "READY"}}
+	encode := func() string {
+		t.Helper()
+		body, err := encodeFrame(FromBoard(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(body)
+	}
+	plain := encode()
+	if strings.Contains(plain, "coreCopyNotice") {
+		t.Fatal("absent notice was sent")
+	}
+	for _, file := range []vm.CoreCopy{"", "SKILL.md", "user/CAPABILITIES.yaml", "PACK-VERSION.yaml\nextra", "capabilities.yaml"} {
+		b.Home.ChangedCoreCopy = &file
+		if encode() != plain {
+			t.Fatal("unrecognized copy changed the wire frame")
+		}
+	}
+	b.Home.ChangedCoreCopy = new(vm.CoreCapabilities)
+	const notice = "CAPABILITIES.yaml was changed outside Marshal; Marshal uses its own copy"
+	body := encode()
+	if strings.Count(body, notice) != 1 || !strings.Contains(body, `"status":{"coreCopyNotice":"`+notice+`"}`) {
+		t.Fatal("expected one changed-copy notice in status")
+	}
+	if c := FromBoard(b).Console; c.Run != "ready" || c.Attention != nil {
+		t.Fatalf("notice blocked the run: %+v", c)
 	}
 }

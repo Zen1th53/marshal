@@ -86,8 +86,8 @@ type Frame struct {
 	Act *Act `json:"act,omitempty"`
 }
 
-// Console only adds classifications and measurements. Reuse the existing
-// frame for display text and bound actions. No collector strings cross here.
+// Console adds classifications, measurements and fixed status notices.
+// Bound actions remain on the original frame.
 type Console struct {
 	Mode      string        `json:"mode,omitempty"`
 	Run       string        `json:"run,omitempty"`
@@ -108,11 +108,12 @@ type TaskProgress struct {
 }
 
 type ConsoleStatus struct {
-	Tasks        *TaskProgress `json:"tasks,omitempty"`
-	ContextPct   *int          `json:"contextPct,omitempty"`
-	Tokens       *int64        `json:"tokens,omitempty"`
-	LimitsStale  bool          `json:"limitsStale,omitempty"`
-	ThermalGuard bool          `json:"thermalGuard,omitempty"`
+	Tasks          *TaskProgress `json:"tasks,omitempty"`
+	ContextPct     *int          `json:"contextPct,omitempty"`
+	Tokens         *int64        `json:"tokens,omitempty"`
+	LimitsStale    bool          `json:"limitsStale,omitempty"`
+	ThermalGuard   bool          `json:"thermalGuard,omitempty"`
+	CoreCopyNotice string        `json:"coreCopyNotice,omitempty"`
 }
 
 func consoleFrame(c vm.Console) *Console {
@@ -125,6 +126,7 @@ func consoleFrame(c vm.Console) *Console {
 		Status: ConsoleStatus{
 			ContextPct: s.ContextPct, Tokens: s.Tokens,
 			LimitsStale: s.LimitsStale, ThermalGuard: s.ThermalGuard,
+			CoreCopyNotice: s.CoreCopyNotice,
 		},
 	}
 	if t := s.Tasks; t != nil {
