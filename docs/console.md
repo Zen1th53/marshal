@@ -36,7 +36,7 @@ The conversation itself appears here only when you use Marshal's own chat (`/vie
 
 With the provider's own chat, which is the default, the conversation stays in its tmux pane. The Console shows only the Marshal's latest reply, and it does not list messages that are still queued.
 
-The answer to a `/` command can bring the Board's Home back on screen for a moment. Press `Esc` to dismiss the answer and return to the Console.
+The answer to a `/` command can bring the Board's Home back on screen until you dismiss it. Press `Esc` to return to the Console. If you were in TYPE, `Esc` may also switch you to KEYS; `Tab` takes you back.
 
 ### What waits on you
 
@@ -46,13 +46,13 @@ One card shows at a time, with "1 of N" when there are more. In KEYS:
 - `←` and `→` move to the other cards.
 - When the card is about a hand-in with changed files, `d` opens the diff. `[` and `]` move between files, `j` and `k` scroll, and `d` or `Esc` closes it.
 
-Some answers ask for a note first, such as what to change when you return work. A card that shows no answer keys, such as a paused run, is answered on the Board (`/view board`) or on the Web Board.
+Some answers ask for a note first, such as what to change when you return work. When the architecture waits for your review, `a` opens it on the Web Board: the map is shown only there. Any other card that shows no answer keys, such as a paused run, is answered on the Board (`/view board`) or on the Web Board.
 
 ## The Console on the Web
 
 ### The message box
 
-Write to the Marshal in the box at the bottom. `Enter` shows the message for a last look, and **Confirm** sends it. `Shift+Enter` starts a new line. The box can send only while a Marshal chat is open.
+Write to the Marshal in the box at the bottom. `Enter` shows the message for a last look, and **Confirm** sends it. `Shift+Enter` starts a new line. The box can send only while a Marshal chat is open and its run is not closed; otherwise it is read-only.
 
 > [!NOTE]
 > The Web Console does not show the conversation yet. It says "Conversation unavailable." where the messages would be. Read the Marshal's replies in the terminal chat. There is also no button to stop a reply.
@@ -129,15 +129,15 @@ Advanced adds the detailed pages to the Console. It is off by default. Choose **
 | **Settings** | See [below](#settings-in-the-console) |
 | **Security** | Marked **soon** and cannot be opened |
 
-You cannot switch provider accounts on the **Limits** page.
+You cannot switch provider accounts on the **Limits** page, and **Settings** here has no switch for reading your Claude sign-in.
 
-The terminal Console has no Advanced pages yet: with Advanced on, it shows only the `adv` mark. Use the Board's own views there (`/view board`, then `Ctrl+K`), and the Web for the architecture map.
+The terminal Console has no Advanced pages yet: with Advanced on, it shows only the `adv` mark and, in the key list and `Ctrl+K`, the unavailable **Security** line. Use the Board's own views there (`/view board`, then `Ctrl+K`), and the Web for the architecture map.
 
 ### Settings in the Console
 
 With Advanced on, **Settings** shows the same settings as the Web Board's Settings page, with the current value, where it came from and when a change applies. Choosing a value applies it at once, with no separate confirmation. Text values have an **Apply** button. A locked setting says why.
 
-**Backdrop** turns the dotted background on or off. **All settings** opens the Web Board's full page. Every setting is described in [Configuration](configuration.md#settings-reference).
+**Backdrop** turns the dotted background on or off, in the terminal too. **All settings** opens the Web Board's full page. Every setting is described in [Configuration](configuration.md#settings-reference).
 
 ## First use: a missing program
 

@@ -104,7 +104,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | Key in the terminal Console | Action |
 |---|---|
 | `Tab` | Switch between TYPE (typing to the Marshal) and KEYS (single keys act). A draft is kept. |
-| `Esc` in TYPE | Go to KEYS. |
+| `Esc` in TYPE | Go to KEYS. In Marshal's own chat (`/view chat native`) the first `Esc` only leaves the chat; use `Tab` to go to KEYS at once. |
 | `i` or `s` in KEYS | Go back to TYPE. |
 | `Enter` in TYPE | Send the message to the Marshal. |
 | `?` in KEYS | List the keys. |
@@ -113,6 +113,8 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `←` / `→` in KEYS | Show the previous or next card. |
 | `d` in KEYS | Open or close the diff on a hand-in card. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |
 | `a` / `m` in KEYS | Choose Auto or Manual while Marshal asks for the work mode. |
+| `a` in KEYS | When the architecture waits for your review: open it on the Web Board. |
+| `Enter`, `w`, `q`, `/`, `Space` in KEYS | The same as on the Board: open the Marshal chat, open the Web Board, leave, type a command, open the action palette. |
 | `c`, `1` in KEYS | On the missing-program card: copy the command, check again. |
 | `S` in KEYS | Open or close the status line editor. It cannot save in the terminal yet; [arrange the line on the Web](console.md#arranging-it). |
 | `↑`, `↓`, `PgUp`, `PgDn`, `End` in TYPE | With Marshal's own chat (`/view chat native`): scroll the conversation; `End` returns to the latest message. |

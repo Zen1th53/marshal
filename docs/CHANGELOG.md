@@ -14,7 +14,7 @@ The Console, a quieter view of the Board that you can open in the terminal and o
 - One status line shows the mode, model, plan, progress, limits and more. Choose one of four arrangements or make your own on the Web; the terminal uses the same one.
 - **Advanced** in the Web Console adds pages for Architecture, Logs, Tasks, Reviews, Limits, Host and Settings. It is off by default.
 - On a project with no work yet, the Console says which engine is missing, why it matters and, where Marshal knows it, the command to install it. Marshal never runs the command.
-- An idle Console has a dotted backdrop, which you can turn off under **Settings** in the Web Console.
+- An idle Console has a dotted backdrop, which you can turn off in the Web Console under **Settings**, with **Advanced** on.
 
 ## 1.0.7
 
