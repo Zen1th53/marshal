@@ -1,0 +1,160 @@
+package console
+
+import (
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
+)
+
+// StatusEditor starts with the caller's decoded preference. Selection follows
+// the segment being moved, including when that segment is disabled.
+type StatusEditor struct {
+	Preference settingscatalog.ConsolePreference
+	Open       bool
+	Selected   int
+}
+
+// Update takes normalized keys after higher-priority handlers. Only edited
+// indicates a preference change. The caller owns permissions and persistence.
+func (e StatusEditor) Update(keys bool, key string) (next StatusEditor, handled, edited bool) {
+	if !keys {
+		return e, false, false
+	}
+	if key == "S" || e.Open && key == "esc" {
+		e.Open = !e.Open
+		return e, true, false
+	}
+	if !e.Open {
+		return e, false, false
+	}
+	layout := e.Preference.Layout
+	if len(key) == 1 && key[0] >= '1' && key[0] <= '4' {
+		e.Preference.Layout = vm.StatusPresets()[key[0]-'1'].Layout
+		e.Selected = 0
+		return e, true, !slices.Equal(layout, e.Preference.Layout)
+	}
+	i := e.Selected
+	if i < 0 || i >= len(layout) {
+		return e, false, false
+	}
+	switch key {
+	case " ":
+		e.Preference.Layout = slices.Clone(layout)
+		e.Preference.Layout[i].Enabled = !layout[i].Enabled
+	case "up", "down", "j", "k", "J", "K", "shift+up", "shift+down":
+		delta := 1
+		if key == "up" || key == "k" || key == "K" || key == "shift+up" {
+			delta = -1
+		}
+		j := min(len(layout)-1, max(0, i+delta))
+		e.Selected = j
+		if i == j || key == "up" || key == "down" || key == "j" || key == "k" {
+			return e, true, false
+		}
+		l := slices.Clone(layout)
+		l[i], l[j] = l[j], l[i]
+		e.Preference.Layout = l
+	default:
+		return e, false, false
+	}
+	return e, true, true
+}
+
+type StatusView struct {
+	StatusEditor
+	Keys, ASCII, Light, Plain bool
+	// Checkout facts, when available. The delivery target may differ.
+	Branch string
+	Dirty  *int
+}
+
+func (v StatusView) glyph(s, ascii string) string {
+	if v.ASCII {
+		return ascii
+	}
+	return s
+}
+
+func statusText(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(s, "�")))
+}
+
+// values is shared by the editor previews and the fitted line.
+func (v StatusView) values(b vm.Board) map[string]string {
+	m, p, h := b.Marshal, b.Plan, b.System
+	out := map[string]string{
+		"engine": statusText(m.Provider + " " + m.Model),
+		"path":   statusText(b.Top.Project),
+		"branch": statusText(v.Branch),
+	}
+	if out["branch"] != "" && v.Dirty != nil && *v.Dirty > 0 {
+		out["branch"] += fmt.Sprintf(" ?%d", *v.Dirty)
+	}
+	if b.Top.ChooseWorkMode {
+		out["mode"] = "choose mode"
+	} else if b.Top.WorkMode == "auto" || b.Top.WorkMode == "manual" {
+		out["mode"] = b.Top.WorkMode
+	}
+	if m.Provider != "" {
+		for _, l := range b.Limits {
+			if l.Provider == m.Provider && l.Dispatch && !l.Stale && l.Err == "" {
+				out["plan"] = statusText(l.Plan)
+				break
+			}
+		}
+		// Marshal reports remaining capacity and uses -1 for unknown.
+		if !m.LimitsStale {
+			if m.WeeklyPct >= 0 && m.WeeklyPct <= 100 {
+				out["limits"] = fmt.Sprintf("wk %d%% left", m.WeeklyPct)
+			} else if m.Limit5hPct >= 0 && m.Limit5hPct <= 100 {
+				out["limits"] = fmt.Sprintf("5h %d%% left", m.Limit5hPct)
+			}
+		}
+	}
+	if out["mode"] == "manual" && !b.LastRun && p.Total > 0 && p.Done >= 0 && p.Done <= p.Total {
+		_, short := b.Top.DoneCounts(p.Done, p.Total)
+		out["task"] = short
+		if b.Top.Built == 0 && b.Top.Failed == 0 {
+			n := int(math.Round(5 * float64(p.Done) / float64(p.Total)))
+			out["task"] += " " + strings.Repeat(v.glyph("█", "#"), n) + strings.Repeat(v.glyph("░", "-"), 5-n)
+		}
+	}
+	if m.ContextWindow > 0 && m.ContextPct >= 0 && m.ContextPct <= 100 {
+		n := (6*m.ContextPct + 50) / 100
+		bar := v.glyph("━", "-")
+		out["ctx"] = fmt.Sprintf("%s%d%%%s", strings.Repeat(bar, n), m.ContextPct, strings.Repeat(bar, 6-n))
+	}
+	if p.TokensKnown && p.Tokens >= 0 {
+		out["tokens"] = strconv.FormatInt(p.Tokens, 10)
+		if p.Tokens >= 1000 && p.Tokens%1000 == 0 {
+			out["tokens"] = fmt.Sprintf("%dK", p.Tokens/1000)
+		}
+	}
+	// Use the host view's warm range. A guard without a reading is not
+	// a temperature measurement.
+	switch {
+	case h.TempC >= 70 || h.ThermalGuard && h.TempC > 0:
+		out["host"] = strconv.Itoa(h.TempC) + v.glyph("°C", "C")
+	case h.CPUPct >= 75 && h.CPUPct <= 100:
+		out["host"] = fmt.Sprintf("cpu %d%%", h.CPUPct)
+	}
+	clock := b.Top.Clock
+	if clock.IsZero() {
+		clock = b.Now
+	}
+	if !clock.IsZero() {
+		out["time"] = clock.Format("15:04")
+	}
+	return out
+}

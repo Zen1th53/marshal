@@ -1,0 +1,18 @@
+┌─ Status line ────────────────────────────────┐
+│ 1 Default     ✓ Marshal suggests             │
+│ 2 Lean                                       │
+│ 3 Repository                                 │
+│ 4 Everything                                 │
+│                                              │
+│ › [x] Mode                    manual         │
+│   [x] Engine and model        codex model    │
+│   [x] Folder                  src            │
+│   [x] Branch and dirty count  topic ?2       │
+│   [x] Account plan            Team           │
+│   [x] Task progress           2/5 ██░░░      │
+│   [x] Limits                  wk 51% left    │
+│   [x] CPU and temperature                    │
+│   [ ] Context gauge           ━━34%━━━━      │
+│   [ ] Tokens                  12K            │
+│ space toggle  shift+↑↓ move  1-4 preset      │
+└─────────────────────────────────── j/k more ─┘
