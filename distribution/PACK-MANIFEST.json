@@ -22411,8 +22411,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-thread-source.cjs",
-      "sha256": "5e2f1342401e13f3ecf2e9c5876aa57c41fca31ef25b46140fb58caf5e8439c9",
-      "bytes": 1724
+      "sha256": "eb0a2144ce1ab9645eee01de731ad122b8f5e4ab36d159d7ca25c764611f0cd8",
+      "bytes": 1729
     },
     {
       "path": "internal/webboard/testdata/console-thread.cjs",

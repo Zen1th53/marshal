@@ -29,7 +29,7 @@ assert.equal(rows().length, 0);
 
 show(streaming);
 assert.equal(notice.textContent, "");
-assert.deepEqual(rows().map(r => r.textContent), ["youRunninghello from the page", "marshalStreamingLooking at"]);
+assert.deepEqual([...rows()].map(r => r.textContent), ["youRunninghello from the page", "marshalStreamingLooking at"]);
 
 show(done);
 const kept = [...rows()];
