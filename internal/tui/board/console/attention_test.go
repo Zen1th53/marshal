@@ -1,0 +1,317 @@
+package console
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/tui/board/model"
+)
+
+func attentionReview(t *testing.T, kind string) AttentionItem {
+	t.Helper()
+	r := model.NewInboxItem(permission.Request{Kind: kind, Object: "export", SourceOccurrence: "first"})
+	d := vm.Decision{Kind: "inbox", Revision: "review", Binding: "scope", Title: "Review the export", Summary: "Keep the final newline.", Choices: []vm.Choice{
+		{ID: "inbox.decide", Value: "allow", Key: "a", Label: "Allow"},
+		{ID: "inbox.decide", Value: "deny", Key: "d", Label: "Deny"},
+		{ID: "inbox.return", Key: "r", Label: "Return with a reason"},
+	}}
+	it, ok := AttentionDecision(d, func(rev string) (model.InboxItem, bool) { return r, rev == d.Revision })
+	if !ok {
+		t.Fatal("missing inbox item")
+	}
+	it.Tree = "reviewed"
+	it.Files = []AttentionFile{{"output.go", "-write(text)\n+write(text + newline)"}, {"output_test.go", "-want := text\n+want := text + newline"}}
+	return it
+}
+
+func attentionHome() AttentionItem {
+	request := model.NewInboxItem(permission.Request{Kind: "marshal-command", OwnerConfirmation: true})
+	it, _ := AttentionDecision(vm.Decision{Kind: "inbox", Revision: "homes", Title: "Switch Codex home?",
+		Summary: "Blue resets at 16:00. Green has 40% left.", Choices: []vm.Choice{
+			{ID: "from-you.decide", Key: "⏎/y", Value: "allow", Label: "Switch"},
+			{ID: "from-you.decide", Key: "n", Value: "deny", Label: "Wait for reset"},
+		}}, func(string) (model.InboxItem, bool) { return request, true })
+	return it
+}
+
+type attentionHarness struct {
+	Attention
+	hooks   AttentionController
+	answers []AttentionAnswer
+}
+
+func newAttentionHarness() *attentionHarness {
+	h := &attentionHarness{}
+	h.hooks = AttentionController{Arm: func() {}, Supports: func(AttentionID, vm.Choice) bool { return true },
+		Submit: func(a AttentionAnswer) AttentionResult {
+			h.answers = append(h.answers, a)
+			return AttentionResult{Sent: true}
+		}}
+	return h
+}
+
+func (h *attentionHarness) show(items ...AttentionItem) string {
+	h.Sync(items, time.Time{}, true, AttentionWarning{}, h.hooks)
+	return h.draw()
+}
+func (h *attentionHarness) draw() string {
+	return strings.Join(h.Render(ThreadView{Cols: 80, Rows: 21, Plain: true}), "\n")
+}
+func (h *attentionHarness) press(keys ...string) {
+	for _, k := range keys {
+		h.Handle(AttentionKey{Key: k, Target: h.Target(), Deliberate: true})
+		h.draw()
+	}
+}
+func (h *attentionHarness) paste(text string) {
+	h.Handle(AttentionKey{Key: "paste", Paste: text, Target: h.Target()})
+	h.draw()
+}
+
+func TestAttentionQueue(t *testing.T) {
+	h := newAttentionHarness()
+	first, second := attentionReview(t, "read"), attentionHome()
+	if s := h.show(first, second); !strings.Contains(s, "1 of 2") || strings.Contains(s, second.Card.Title) {
+		t.Fatal(s)
+	}
+	h.press("enter", "y", "right", "enter")
+	if s := h.draw(); !strings.Contains(s, "2 of 2") || !strings.Contains(s, second.Card.Title) || len(h.answers) > 0 {
+		t.Fatal(s)
+	}
+	if s := h.show(second, first); !strings.Contains(s, second.Card.Title) {
+		t.Fatal("lost selection")
+	}
+	h.press("left", "n")
+	h.paste("old note")
+	old := h.Target()
+	if s := h.show(second); strings.Contains(s, "old note") || !strings.Contains(s, second.Card.Title) {
+		t.Fatal(s)
+	}
+	h.Handle(AttentionKey{Target: old, Key: "y"})
+	h.press("enter")
+	if len(h.answers) != 0 {
+		t.Fatal("key crossed requests")
+	}
+	h.press("y", "enter", "enter", "y", "enter")
+	if len(h.answers) != 1 || h.answers[0].ID != second.ID() {
+		t.Fatal("repeat or wrong target")
+	}
+	if s := h.show(); s != "" {
+		t.Fatal(s)
+	}
+}
+
+func TestAttentionStale(t *testing.T) {
+	for name, change := range map[string]func(*AttentionItem){
+		"same label": func(i *AttentionItem) {
+			r := *i.request
+			r.Request.Reason = "changed"
+			i.request = &r
+		},
+		"kind":     func(i *AttentionItem) { i.Card.Kind = "plan" },
+		"rev":      func(i *AttentionItem) { i.Card.Revision += "2" },
+		"call":     func(i *AttentionItem) { i.Call += "2" },
+		"binding":  func(i *AttentionItem) { i.Card.Binding += "2" },
+		"expiry":   func(i *AttentionItem) { i.Expires = time.Unix(100, 0) },
+		"tree":     func(i *AttentionItem) { i.Tree += "2" },
+		"files":    func(i *AttentionItem) { i.Files = nil },
+		"delivery": func(i *AttentionItem) { i.Card.AnswerPending = true },
+		"choices":  func(i *AttentionItem) { i.Card.Choices = nil },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newAttentionHarness()
+			it := attentionReview(t, "read")
+			h.show(it)
+			h.press("y")
+			change(&it)
+			h.show(it)
+			h.press("enter")
+			if len(h.answers) != 0 {
+				t.Fatal("stale approval")
+			}
+		})
+	}
+	h := newAttentionHarness()
+	r := model.NewInboxItem(permission.Request{Kind: "read", ReadOncePath: "entry", ReadOnceUntil: 123})
+	d := attentionReview(t, "read").Card
+	if _, ok := AttentionDecision(d, func(string) (model.InboxItem, bool) { return r, false }); ok {
+		t.Fatal("withdrawn request")
+	}
+	it, ok := AttentionDecision(d, func(string) (model.InboxItem, bool) { return r, true })
+	if !ok {
+		t.Fatal("missing request")
+	}
+	h.show(it)
+	h.press("y")
+	h.Sync([]AttentionItem{it}, time.Unix(0, 123), true, AttentionWarning{}, h.hooks)
+	h.press("enter")
+	if len(h.answers) != 0 || h.draw() != "" {
+		t.Fatal("expired request")
+	}
+}
+
+func TestAttentionControllerRace(t *testing.T) {
+	it := attentionHome()
+	calls, receipts := 0, 0
+	submit := func(answer AttentionAnswer) AttentionResult {
+		calls++
+		if answer.ID != it.ID() || receipts > 0 {
+			return AttentionResult{Stale: true}
+		}
+		receipts++
+		return AttentionResult{Sent: true}
+	}
+	one, two := newAttentionHarness(), newAttentionHarness()
+	for _, h := range []*attentionHarness{one, two} {
+		h.hooks.Submit = submit
+		h.show(it)
+		h.press("y")
+	}
+	one.press("enter")
+	two.press("enter", "y", "enter")
+	if calls != 2 || receipts != 1 || !strings.Contains(two.draw(), "changed or closed") {
+		t.Fatal("stale reply retried or hidden")
+	}
+}
+
+func TestAttentionFocusAndPrecedence(t *testing.T) {
+	h := newAttentionHarness()
+	it := attentionHome()
+	h.Sync([]AttentionItem{it}, time.Time{}, false, AttentionWarning{}, h.hooks)
+	if !strings.Contains(h.draw(), "tab keys") {
+		t.Fatal("no focus hint")
+	}
+	for _, k := range []string{"y", "n", "enter", "d", "tab"} {
+		if h.Handle(AttentionKey{Key: k, Target: h.Target()}) {
+			t.Fatal("stole TYPE", k)
+		}
+	}
+	h.show(it)
+	for _, k := range []string{"o", "s", "?", "r", "ctrl+k", "tab", "d", "esc"} {
+		if h.Handle(AttentionKey{Key: k, Target: h.Target()}) {
+			t.Fatal("stole legacy key", k)
+		}
+	}
+	h.press("y")
+	if h.Handle(AttentionKey{Key: "enter", Target: h.Target(), Legacy: true, Deliberate: true}) {
+		t.Fatal("stole modal confirmation")
+	}
+	h.press("enter", "y")
+	h.Handle(AttentionKey{Key: "enter", Target: h.Target()})
+	h.Handle(AttentionKey{Key: "y", Burst: true, Target: h.Target()})
+	h.press("enter")
+	h.paste("y\n")
+	h.press("enter", "y", "esc", "enter", "y")
+	h.Sync([]AttentionItem{it}, time.Time{}, false, AttentionWarning{}, h.hooks)
+	h.show(it)
+	h.press("enter")
+	if len(h.answers) > 0 {
+		t.Fatal("unconfirmed switch")
+	}
+	h.press("n", "enter")
+	if len(h.answers) != 1 || h.answers[0].Choice != it.Card.Choices[1] {
+		t.Fatal("wait changed")
+	}
+}
+
+func TestAttentionInbox(t *testing.T) {
+	h := newAttentionHarness()
+	it := attentionReview(t, "project-contract")
+	h.show(it)
+	h.press("n")
+	h.paste("wrong")
+	h.press("enter")
+	if !strings.Contains(h.draw(), "ID does not match") {
+		t.Fatal("typed gate bypassed")
+	}
+	h.press("esc", "d", "n")
+	h.paste(it.request.Canonical)
+	h.press("enter", "enter")
+	if len(h.answers) > 0 {
+		t.Fatal("empty reason accepted")
+	}
+	h.paste("fix 界")
+	h.press("backspace", "y", "X", "s", "enter")
+	if len(h.answers) != 1 {
+		t.Fatal("missing decision")
+	}
+	a := h.answers[0]
+	if a.Expected == nil || *a.Expected != it.request.Request || a.Inbox == nil || a.Inbox.Action != 'r' || a.Inbox.Reason != "fix yXs" || a.Inbox.RequestKey != it.request.Request.Key() || a.Choice.ID != "inbox.return" {
+		t.Fatal("wrong return")
+	}
+	h = newAttentionHarness()
+	h.show(it)
+	h.press("y", "enter")
+	if len(h.answers) != 0 {
+		t.Fatal("missing typed ID")
+	}
+	h.paste(it.request.Canonical)
+	h.press("enter")
+	if len(h.answers) != 1 || !h.answers[0].Inbox.Allow {
+		t.Fatal("typed approval lost")
+	}
+}
+
+func TestAttentionManualWarningAndChecks(t *testing.T) {
+	h := newAttentionHarness()
+	warning := AttentionWarning{Reading: "93 C", Reason: "Machine is hot", Suggestion: "Consider fewer workers"}
+	h.Sync(nil, time.Time{}, true, warning, h.hooks)
+	s := h.draw()
+	if !strings.Contains(s, warning.Reading) || !strings.Contains(s, warning.Reason) || !strings.Contains(s, warning.Suggestion) || strings.Contains(s, "waits") || h.Handle(AttentionKey{Key: "enter"}) {
+		t.Fatal(s)
+	}
+	it := attentionReview(t, "marshal-command")
+	r := model.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal merge T1", TaskID: "T1"})
+	it.request = &r
+	it.Card.Title = "Merge the export?"
+	it.Card.Lines = []vm.CardLine{{Label: "Lint", Text: "skipped"}, {Label: "Build", Text: "not run"}}
+	h.Sync([]AttentionItem{it}, time.Time{}, true, warning, h.hooks)
+	s = h.draw()
+	if !strings.Contains(s, "skipped") || !strings.Contains(s, "not run") || strings.Contains(s, "pass") || strings.Contains(s, "blocked") {
+		t.Fatal(s)
+	}
+	h.press("y")
+	h.paste(r.Canonical)
+	h.press("enter")
+	if len(h.answers) != 1 || !h.answers[0].Inbox.Allow {
+		t.Fatal("notice or skipped check blocked action")
+	}
+}
+
+func TestAttentionStopRouting(t *testing.T) {
+	for _, key := range []string{"ctrl+x", "X"} {
+		t.Run(key, func(t *testing.T) {
+			h := newAttentionHarness()
+			armed, stops := false, 0
+			// The host owns the window and debounce. Simulate its two presses,
+			// counting every intervening event delivered to the confirmation path.
+			h.hooks.RouteStop = func(k AttentionKey) bool {
+				if k.Key != key {
+					armed = false
+					return false
+				}
+				if armed {
+					stops++
+				}
+				armed = !armed
+				return true
+			}
+			h.show(attentionHome())
+			h.press("y", key)
+			if stops != 0 || !armed {
+				t.Fatal("first press")
+			}
+			h.press("enter", key)
+			if stops != 0 || !armed || len(h.answers) != 0 {
+				t.Fatal("intervening key")
+			}
+			h.press(key)
+			if stops != 1 {
+				t.Fatal("second press")
+			}
+		})
+	}
+}

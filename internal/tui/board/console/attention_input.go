@@ -1,0 +1,165 @@
+package console
+
+import (
+	"slices"
+	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/tui/board/model"
+)
+
+// Handle reports whether the event was consumed. The parent retains Tab,
+// TYPE input, pending-list access, pause/report and all unclaimed bindings.
+func (a *Attention) Handle(k AttentionKey) bool {
+	if k.Legacy || !a.keys {
+		a.cancel()
+		return false
+	}
+	if k.Target != a.Target() {
+		a.cancel()
+		return true
+	}
+	if a.input.WantsText() {
+		if !a.shown && k.Key != "esc" && k.Key != "tab" {
+			return true
+		}
+		return a.edit(k)
+	}
+	if route := a.controller.RouteStop; route != nil && route(k) {
+		a.cancel()
+		return true
+	}
+	if len(a.items) == 0 {
+		return false
+	}
+	if k.Key == "enter" {
+		if a.shown && a.choice.ID != "" && k.Deliberate && !k.Burst {
+			a.submit()
+		} else {
+			a.cancel()
+		}
+		return true
+	}
+	if a.choice.ID != "" {
+		a.cancel()
+		if k.Key == "esc" {
+			return true
+		}
+	}
+	if k.Burst || k.Key == "paste" {
+		return k.Key == "y" || k.Key == "n" || k.Key == "paste"
+	}
+	if !a.shown {
+		return k.Key == "y" || k.Key == "n"
+	}
+	for _, o := range a.options() {
+		if o.key != k.Key || !slices.Contains(a.painted, o) {
+			continue
+		}
+		if o.action != 0 {
+			a.input.Update([]model.InboxItem{*a.current().request})
+			if !a.input.Begin(o.action) {
+				return true
+			}
+		}
+		a.feedback = ""
+		a.choice = o.choice
+		a.controller.Arm()
+		return true
+	}
+	switch k.Key {
+	case "left", "right":
+		if len(a.items) < 2 {
+			return false
+		}
+		a.selectItem(attentionStep(a.index, len(a.items), k.Key == "right"))
+	case "d", "esc":
+		if len(a.current().Files) == 0 || k.Key == "esc" && !a.diff {
+			return false
+		}
+		a.diff = !a.diff
+		a.offset = 0
+	case "[", "]":
+		if !a.diff || len(a.current().Files) < 2 {
+			return false
+		}
+		a.diffRows = nil
+		a.file = attentionStep(a.file, len(a.current().Files), k.Key == "]")
+		a.offset = 0
+	case "j", "down", "k", "up", "pgup", "pgdown":
+		if a.limit == 0 {
+			return false
+		}
+		step := 1
+		if k.Key == "pgup" || k.Key == "pgdown" {
+			step = a.page
+		}
+		if k.Key == "pgup" || k.Key == "k" || k.Key == "up" {
+			step = -step
+		}
+		a.offset = min(a.limit, max(0, a.offset+step))
+	default:
+		return false
+	}
+	return true
+}
+
+func attentionStep(i, n int, forward bool) int {
+	if forward {
+		return (i + 1) % n
+	}
+	return (i + n - 1) % n
+}
+
+// Keep the existing inbox editor and its typed-ID, reassign and reason
+// checks. Paste is one text event, never a sequence of decision keys.
+func (a *Attention) edit(k AttentionKey) bool {
+	switch k.Key {
+	case "esc":
+		a.cancel()
+	case "tab":
+		a.cancel()
+		return false
+	case "backspace":
+		a.input.Backspace()
+	case "paste":
+		a.input.Input(k.Paste)
+	case "enter":
+		if !k.Burst && (!a.input.RequiresDeliberateEnter() || k.Deliberate) {
+			a.submit()
+		}
+	default:
+		if utf8.RuneCountInString(k.Key) == 1 {
+			a.input.Input(k.Key)
+		}
+	}
+	return true
+}
+
+func (a *Attention) submit() {
+	if !a.available(a.choice) {
+		a.cancel()
+		return
+	}
+	answer := AttentionAnswer{ID: a.current().ID(), Choice: a.choice}
+	if a.input.Confirming() {
+		d, ok := a.input.Confirm()
+		if !ok {
+			return
+		}
+		expected := a.current().request.Request
+		d.Reason = attentionText(d.Reason)
+		answer.Inbox, answer.Expected = &d, &expected
+	}
+	a.cancel()
+	result := a.controller.Submit(answer)
+	a.feedback = result.Feedback
+	if result.Sent || result.Stale {
+		if a.sent == nil {
+			a.sent = make(map[AttentionID]bool)
+		}
+		a.sent[answer.ID] = true
+	}
+	if result.Stale {
+		a.feedback = "Request changed or closed."
+	}
+}

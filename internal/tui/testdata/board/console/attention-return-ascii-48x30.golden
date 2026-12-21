@@ -1,0 +1,9 @@
+  +- waits on you  1 of 2 ---------------------+
+  | Review the export                          |
+  | File 1 of 2  output.go                     |
+  | -write(text)                               |
+  | +write(text + newline)                     |
+  |                                            |
+  | Reason then Enter: Keep the newline|       |
+  | enter confirm  esc cancel                  |
+  +--------------------------------------------+
