@@ -25,6 +25,7 @@ func (w *Workspace) selectTerminalView(ctx context.Context, view string) (string
 		w.detachConsole()
 		c := newConsoleStatus(actor)
 		c.focus = &consoleFocus{}
+		c.firstUse = w.newConsoleFirstUse()
 		// The adapter saves as owner. Never give it an input path for
 		// an anonymous attachment or a different actor.
 		if actor == "owner" {

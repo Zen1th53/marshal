@@ -16,6 +16,8 @@ import (
 // the authenticated actor at attachment and the current focus and draft.
 type consoleStatus struct {
 	focus     *consoleFocus
+	firstUse  *consoleFirstUse
+	firstView console.FirstUseView
 	panels    *consolePanels
 	panelHint string
 	attention consoleAttention
@@ -55,6 +57,7 @@ func (w *Workspace) homeConsoleStatus() *consoleStatus {
 func (w *Workspace) mountConsole(c *consoleStatus) {
 	if old := w.consoleMount; old != c {
 		if old != nil {
+			old.closeFirstUse()
 			old.closePanels()
 			old.attention.dispose()
 			old.focused, old.loaded = false, console.AttentionID{}
@@ -64,6 +67,40 @@ func (w *Workspace) mountConsole(c *consoleStatus) {
 			c.attention.w = w
 		}
 	}
+}
+
+func (c *consoleStatus) closeFirstUse() {
+	if c.firstUse != nil && c.firstView.Cols != 0 {
+		c.firstUse.Close()
+		c.firstView = console.FirstUseView{}
+	}
+}
+
+func firstUseSlot(b vm.Board) bool {
+	return firstRunOpen(b) && b.Decision == nil && b.Paused == nil && b.Waiting == nil && b.Inbox.Count == 0 && b.Top.Inbox == 0
+}
+
+func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
+	f := c.firstUse
+	if f == nil || !firstUseSlot(b) || c.editor.Open || !f.w.consoleInputFree() {
+		c.closeFirstUse()
+		return nil
+	}
+	v := console.FirstUseView{Cols: home.Cols, Rows: home.Rows - 3, ASCII: home.ASCII,
+		Light: home.Light, Plain: home.Plain, Focused: home.Keys && !f.w.composing()}
+	// View can start a PATH check. Before the first paint, let the component
+	// measure the Board rows alone so a hidden card never requests a check.
+	if c.firstView.Cols == 0 {
+		var preview console.FirstUseCard
+		preview.Update(b, nil)
+		if len(preview.Render(v, f.actions())) == 0 {
+			return nil
+		}
+	}
+	lines := f.View(v)
+	v.Focused = v.Focused && len(lines) != 0
+	c.firstView = v
+	return lines
 }
 
 func (c *consoleStatus) blurAttention() {
@@ -214,8 +251,18 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			a.arm = keyArm{}
 		}
 		if len(card) == 0 {
-			lines = home.Render(b)
+			if first := c.renderFirstUse(home, b); len(first) == 0 {
+				lines = home.Render(b)
+			} else {
+				// Keep the idle "Nothing waits on you" caption off the setup card.
+				body := b
+				body.NowLine.FromYouOK = false
+				home.Rows -= len(first)
+				lines = home.Render(body)
+				lines = slices.Insert(lines, len(lines)-3, first...)
+			}
 		} else {
+			c.closeFirstUse()
 			// Suppress the home summary only in the body copy. The
 			// status line still uses the original snapshot and count.
 			body := b
@@ -232,6 +279,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		}
 	} else {
 		c.blurAttention()
+		c.closeFirstUse()
 		// Reflow the conversation into the remaining cells. The rule,
 		// prompt and status always span the full viewport.
 		left := cols - uniseg.StringWidth(StripANSI(panel[0]))

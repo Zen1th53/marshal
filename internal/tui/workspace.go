@@ -2931,6 +2931,7 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 			w.mountConsole(nil)
 		} else if classic || w.diffViewer.IsOpen() || !w.onBoardHome() || w.launchBlocked() || w.pickerOpen() || w.openingAnimating() {
 			c.closePanels()
+			c.closeFirstUse()
 			c.blurAttention()
 		}
 	}

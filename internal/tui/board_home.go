@@ -664,6 +664,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	}
 	if cols <= 0 || rows <= 0 {
 		if w.consoleMount != nil {
+			w.consoleMount.closeFirstUse()
 			w.consoleMount.blurAttention()
 		}
 		return nil
@@ -724,6 +725,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		return c.render(v, b, cols, rows)
 	}
 	if w.consoleMount != nil {
+		w.consoleMount.closeFirstUse()
 		w.consoleMount.blurAttention()
 	}
 	if w.screen != nil {
@@ -1159,6 +1161,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	}
 	if event.Rune != 't' && w.consolePanelInput(ctx, event) {
+		return true
+	}
+	if w.consoleFirstUseInput(event) {
 		return true
 	}
 	if !w.boardUI.paletteKey && homeStrayRune(event.Rune) {

@@ -863,6 +863,24 @@ func (w *Workspace) consoleBehindMenu() bool {
 		!w.boardUI.stopArmed && !w.boardConfirmArmed() && !w.inboxView.Inspecting() && w.firstUseArmed() == ""
 }
 
+// Offer only the last painted card a key. A question can arrive or first
+// use can end between paint and dispatch, including during the typing delay.
+func (w *Workspace) consoleFirstUseInput(event KeyEvent) bool {
+	if event.Type != KeyRune || event.Rune != 'c' && event.Rune != '1' || event.Burst || event.Paste != "" {
+		return false
+	}
+	c := w.consoleMount
+	if c == nil || c != w.homeConsoleStatus() || !c.firstView.Focused || !c.keys || !c.focus.keys ||
+		c.editor.Open || c.panels != nil && c.panels.Open() || !w.consoleAttentionFree() {
+		return false
+	}
+	if !firstUseSlot(w.boardV2()) {
+		c.closeFirstUse()
+		return false
+	}
+	return c.firstUse.Key(c.firstView, event)
+}
+
 func (w *Workspace) focusedConsoleAttention(event KeyEvent) *consoleAttention {
 	c := w.consoleMount
 	if c == nil || !c.focused || !c.keys || c.editor.Open || event.settled || w.typing.settle != nil ||
