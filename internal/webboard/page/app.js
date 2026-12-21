@@ -31,6 +31,7 @@
 
   function loseSession() {
     token = null;
+    disposeConsoleConversation();
     arvHanded = "";
     clearTimeout(retryTimer);
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
@@ -193,10 +194,19 @@
     var name = h.indexOf("arch-") === 0 ? "architecture" : sections.indexOf(parts[0]) >= 0 ? parts[0] : "home";
     return { name: name, task: name === "work" && parts[1] ? parts[1] : "" };
   }
+  var conversation, conversationProject, conversationOwner, conversationLoading, conversationClosed;
+  function disposeConsoleConversation() {
+    if (conversation) conversation.dispose();
+    conversation = null;
+  }
+
   function applyRoute(focus) {
     route = readRoute();
     var inConsole = route.name === "console";
-    if (!inConsole && consoleStatus) consoleStatus.dismiss();
+    if (!inConsole) {
+      disposeConsoleConversation();
+      if (typeof consoleStatus !== "undefined" && consoleStatus) consoleStatus.dismiss();
+    }
     if (inConsole && arvFullOn) arvFull(false);
     $("board-shell").hidden = inConsole;
     $("console-shell").hidden = !inConsole;
@@ -792,7 +802,7 @@
 
   var statusLoading;
   function updateConsoleStatus(f) {
-    if (consoleStatus) {
+    if (typeof consoleStatus !== "undefined" && consoleStatus) {
       consoleStatus.update(f, $("offline").hidden);
       return;
     }
@@ -814,6 +824,55 @@
     });
   }
 
+  // These classic scripts only declare factories. Load them once, then use
+  // the current route and frame even if either changed during the download.
+  function loadConversationScript(src) {
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+  }
+
+  function updateConsoleConversation(f) {
+    if (conversationClosed || route.name !== "console" || !token) return;
+    if (!f) {
+      if (conversation) conversation.update(null);
+      return;
+    }
+    var project = f.settingsActions && f.settingsActions.projectId;
+    if (conversation && (project !== conversationProject || !!f.act !== conversationOwner)) {
+      disposeConsoleConversation();
+    }
+    if (!project || !document.head) return;
+    if (typeof mountConsoleConversation !== "function" || typeof createConsoleThread !== "function" ||
+        typeof createConsoleComposer !== "function") {
+      if (!conversationLoading) {
+        conversationLoading = Promise.all(["/console-thread.js", "/console-composer.js", "/console-conversation.js"]
+          .map(loadConversationScript)).then(function () {
+            if ($("offline").hidden) updateConsoleConversation(frame);
+          }).catch(function () {
+            if (!conversationClosed && route.name === "console" && token && $("offline").hidden) {
+              setText("console-thread", "Could not load the conversation. Reload the Board to try again.");
+            }
+          });
+      }
+      return;
+    }
+    if (!conversation) {
+      conversationProject = project;
+      conversationOwner = !!f.act;
+      conversation = mountConsoleConversation($("console-thread"), $("console-composer"), {
+        composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
+        settingPost, settingReceipt, settingSubmitted, rememberSetting, savedSetting,
+        forgetSetting, saveInterruptedReceipt, receiptMessage
+      });
+    }
+    conversation.update(f);
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var lead = (f && f.top.state) || "Marshal Console";
@@ -823,6 +882,7 @@
       !f.nowLine.chatQueued && !(f.marshalSays && f.marshalSays.text);
     var display = f && f.settingsActions && f.settingsActions.console;
     updateConsoleStatus(f);
+    updateConsoleConversation(offline.hidden ? f : null);
     var dots = empty && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       !(display && display.preference && display.preference.hideDots === true);
     if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
@@ -5464,6 +5524,11 @@
     setupTheme();
     $("docs-link").href = docsURL;
     applyRoute(false);
+    window.addEventListener("pagehide", function (event) {
+      if (event.persisted) return;
+      conversationClosed = true;
+      disposeConsoleConversation();
+    });
     window.addEventListener("hashchange", function () { applyRoute(true); });
     document.querySelector(".skip").addEventListener("click", function (e) {
       e.preventDefault();
