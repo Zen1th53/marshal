@@ -6,7 +6,7 @@ The Console is arriving in stages. In this version it is a page of the [Web Boar
 
 ## Opening and leaving the Console
 
-- On the Web Board's **Home**, choose **Open Console** next to the page title. The address ends in `#console`, so a bookmark or a reload of that address opens the Console again.
+- On the Web Board's **Home**, choose **Open Console** next to the page title. The address then ends in `#console`, so reloading the page keeps you in the Console.
 - **Back to Board** at the bottom of the Console returns to the Web Board's **Home**.
 
 Opening the Console changes no setting and nothing about the run. Work, cards and requests carry on as before; use the classic Board to act on them.

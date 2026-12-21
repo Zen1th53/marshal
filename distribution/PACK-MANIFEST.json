@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/console.md",
-      "sha256": "f48e83ad67c24497f9d58ea20375c2b1d5281d9789bf4c9f05c2a2da2ed31d3c",
-      "bytes": 1938
+      "sha256": "bb5205d0a0cb1745099fe5c118d7c0ade31b715e27beaeae9473efab65686996",
+      "bytes": 1924
     },
     {
       "path": "docs/crash-report-schema.json",
