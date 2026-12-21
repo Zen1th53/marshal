@@ -593,6 +593,41 @@ test('Manual goal input and chat composer match the server limit', () => {
   assert.match(html, new RegExp(`<textarea id="say-text"[^>]*maxlength="${sayMax}"`));
 });
 
+test('Console preserves the Manual goal only while its binding survives', () => {
+  const p = page('#home');
+  const f = capabilities('project', 'example', 'manual/goal');
+  const cap = f.settingsActions.capabilities[0];
+  Object.assign(cap, { revision: 1, attemptId: 'one' });
+  f.settingsActions.projectId = 'first';
+  function visit(hash) {
+    p.location.hash = hash;
+    p.window.dispatch('hashchange');
+    p.renderManualPlanning(f);
+    assert.equal(p.get('home-goal').hidden, hash !== '#home');
+  }
+  visit('#home');
+  const goal = () => p.get('home-goal').firstChild;
+  goal().value = 'unfinished goal';
+  visit('#console');
+  visit('#home');
+  assert.equal(goal().value, 'unfinished goal');
+  for (const change of [
+    () => cap.revision++,
+    () => { cap.attemptId = 'two'; },
+    () => { cap.target.id = 'another'; },
+    () => { f.settingsActions.projectId = 'second'; },
+    () => { f.settingsActions.capabilities = []; }
+  ]) {
+    goal().value = 'discard on binding change';
+    visit('#console');
+    change();
+    p.renderManualPlanning(f);
+    f.settingsActions.capabilities = [cap];
+    visit('#home');
+    assert.equal(goal().value, '');
+  }
+});
+
 test('The goal box and Save goal live on Home only; Work has the planning step', () => {
   const p = page('#work');
   p.renderManualPlanning(capabilities('project', 'example', 'manual/goal', 'manual/plan'));

@@ -4377,16 +4377,20 @@
     var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Prepare tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/build.from-scratch": "Build from scratch", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) {
       // Home uses the chat for Manual steps and has a separate first-goal form.
-      if (route.name === "home") return c.op === "manual/goal";
+      // Keep the bound Home editor mounted behind Console. A new binding
+      // replaces it even if Home is hidden when the frame arrives.
+      if (route.name === "home" || route.name === "console") return c.op === "manual/goal";
       return labels[c.op] && c.op !== "manual/goal" && !(route.name === "architecture" && c.op === "manual/architecture");
     });
-    if (!changed("manual-planning-controls", [route.name].concat(caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId, c.warning]; })))) return;
+    var project = (f.settingsActions || {}).projectId;
+    if (!changed("manual-planning-controls", [route.name, project].concat(caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId, c.warning]; })))) return;
     var box = clear($("manual-planning-controls")), goalBox = $("home-goal");
     var goalCap = caps.find(function (c) { return c.op === "manual/goal"; });
-    var drawGoal = changed("home-goal", goalCap && [goalCap.target, goalCap.revision, goalCap.attemptId]);
+    var drawGoal = changed("home-goal", goalCap && [project, goalCap.target, goalCap.runId, goalCap.revision, goalCap.attemptId, goalCap.approvalId]);
     var goal;
     box.hidden = !caps.some(function (c) { return c.op !== "manual/goal"; });
-    goalBox.hidden = !goalCap;
+    goalBox.hidden = !goalCap || route.name !== "home";
+    if (!goalBox.hidden && !drawGoal && (!window.CSS || !CSS.supports("field-sizing", "content"))) resizeGoal();
     if (drawGoal) clear(goalBox);
     if (drawGoal && goalCap) {
       goal = el("textarea");
