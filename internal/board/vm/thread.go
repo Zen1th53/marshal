@@ -88,8 +88,8 @@ type turnReplay struct {
 	ThreadTurn
 	messages map[string]int
 	tools    map[string]int
-	streams  map[int]*strings.Builder
-	order    []int // display order, independent of replay indices
+	streams  map[int]*strings.Builder // nil entry means provisional overflow
+	order    []int                    // display order, independent of replay indices
 	evicted  bool
 }
 
@@ -191,8 +191,13 @@ replay:
 		var blocks []ThreadBlock
 		for _, i := range t.order {
 			b := t.Blocks[i]
-			if stream := t.streams[i]; stream != nil {
-				b.Text = stream.String()
+			if stream, pending := t.streams[i]; pending {
+				if stream == nil {
+					out.Truncated = true
+					b.Text = redaction.Marker
+				} else {
+					b.Text = stream.String()
+				}
 			}
 			var proseState ThreadState
 			if b.Kind == chattransport.EventText {
@@ -214,10 +219,15 @@ func threadID(s string) bool {
 		redaction.StripDiagnosticControls(s) == s
 }
 
-// A snapshot can end before the delimiter or last bytes required by the
-// shared detectors. Withhold these recognizable unfinished tails as well.
-var threadPartialURI = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^:\s/@]*:[^@\s]*$`)
-var threadHostPort = regexp.MustCompile(`^(?:[^:/?#\s@]+|\[[0-9A-Fa-f:.]+\]):[0-9]+(?:[/?#].*)?$`)
+// A port is ambiguous until the authority ends. Never include a path,
+// query or fragment in the search for the userinfo delimiter.
+const threadScheme = `(?i)\b[a-z][a-z0-9+.-]*://`
+const threadPort = `(?:[^:/?#\s@]+|\[[0-9A-Fa-f:.]+\]):[0-9]+`
+
+var threadPartialURI = regexp.MustCompile(threadScheme + `[^:/?#\s@]*:[^@/?#\s]*$`)
+var threadHostPort = regexp.MustCompile(`^` + threadPort + `[.,;!?)\]}>"'\x60]*$`)
+var threadUserinfo = regexp.MustCompile(threadScheme + `[^:/?#\s@]*:[^@/?#\s]*@`)
+var threadPortPath = regexp.MustCompile(threadScheme + threadPort + `[/#?][^\s]*`)
 
 func threadPendingPassword(s string) bool {
 	uri := threadPartialURI.FindString(s)
@@ -225,24 +235,55 @@ func threadPendingPassword(s string) bool {
 	return ok && !threadHostPort.MatchString(authority)
 }
 
-// Strip userinfo before the email matcher can retain a password prefix.
-// A password-only URI also needs protection before the host arrives.
-var threadUserinfo = regexp.MustCompile(`(?i)\b[a-z][a-z0-9+.-]*://[^:\s/@]*:[^@\s]*@`)
+// Shared credential detection treats even a path @ as ending userinfo.
+// Escape it through that pass only. NUL cannot occur in normalized input.
+// Keep dotted email addresses half-masked even inside URLs.
+func threadEscapePath(uri string) string {
+	uri = threadEmail.ReplaceAllStringFunc(uri, func(address string) string {
+		_, domain, _ := strings.Cut(address, "@")
+		if strings.Contains(domain, ".") {
+			return threadMaskAddress(address)
+		}
+		return address
+	})
+	return strings.ReplaceAll(uri, "@", "\x00")
+}
+
+func threadMaskAddress(address string) string {
+	if masked := usage.MaskEmail(address); masked != "" {
+		return masked
+	}
+	return redaction.Marker
+}
 
 // Streaming snapshots can stop inside a short header value or a quoted
 // assignment. Consume escaped delimiters and withhold through the matching
 // quote or end of input before generic assignment redaction loses context.
 var threadAuthorization = regexp.MustCompile(`(?i)\bauthorization\s*:\s*(?:basic|bearer)\s+[^\s,;]+`)
-var threadQuotedSecret = regexp.MustCompile(`(?is)\b(?:[a-z0-9]+[_-])*(?:secret|(?:access|refresh|auth)?token|(?:api|private)?key|credentials?|passwd|password|authorization|auth|clientsecret)(?:[_-][a-z0-9]+)*["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)`)
+
+const threadSecretName = `(?:[a-z0-9]+[_-])*(?:secret|(?:access|refresh|auth)?token|(?:api|private)?key|credentials?|passwd|password|passphrase|authorization|auth|clientsecret)(?:[_-][a-z0-9]+)*`
+const threadQuotedValue = `(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)`
+
+var threadQuotedSecret = regexp.MustCompile(`(?is)\b` + threadSecretName + `["']?\s*[:=]\s*` + threadQuotedValue)
+var threadScalarSecret = regexp.MustCompile(`(?i)["']` + threadSecretName + `["']\s*:\s*[^\s,}\]"'{\[]+`)
 
 // Environment assignments can be shorter than the generic entropy threshold.
 // Quoted forms are handled first so spaces inside a value remain protected.
-var threadMarshalToken = regexp.MustCompile(`(?i)\bmarshal_(?:[a-z0-9]+_)*token["']?\s*[:=]\s*[^"'\s,;]+`)
+// A control before this distinctive name and another inside it can
+// disappear together, leaving no leading word boundary.
+var threadMarshalToken = regexp.MustCompile(`(?i)marshal_(?:[a-z0-9]+_)*token["']?\s*[:=]\s*[^"'\s,;]+`)
 
 // Private processes one line at a time. Match adjacent argument strings
 // before other substitutions can break their quoting. Consume an unfinished
 // value too, including escaped quotes in a streaming JSON string.
-var threadArrayFlag = regexp.MustCompile(`(?i)("-{1,2}(?:[a-z0-9]+[-_])*(?:token|email|e[-_]mail|password|passwd|passphrase|secret|api[-_]?key|access[-_]?key|private[-_]?key|auth|credentials?|cookie|bearer)(?:[-_][a-z0-9]+)*"\s*,\s*")(?:[^"\\]|\\.)+`)
+const threadFlag = `-{1,2}(?:[a-z0-9]+[-_])*(?:token|e[-_]?mail|password|passwd|passphrase|secret|api[-_]?key|access[-_]?key|private[-_]?key|auth|credentials?|cookie|bearer)(?:[-_][a-z0-9]+)*`
+
+var threadArrayFlag = regexp.MustCompile(`(?i)("` + threadFlag + `"\s*,\s*")(?:[^"\\]|\\.)+`)
+
+// A shell word can span physical lines both between arguments and
+// inside the value. Match it before line-oriented substitutions.
+var threadShellFlag = regexp.MustCompile(`(?is)((?:^|[\s"'\x60(\[{=,:;|&])` + threadFlag +
+	`(?:=|[ \t]+)(?:\\\n[ \t]*)*)(?:` + threadQuotedValue + `|[^\s"'\\]|\\.)+`)
 
 // A standalone Bearer value may start or end with Base64 punctuation.
 // Even a word that looks like prose can be the start of a longer credential.
@@ -272,18 +313,13 @@ var threadQuery = regexp.MustCompile(`(?i)(?:[?&]|\\u0026)` + threadWrap + `t(?:
 // character; the shared detector waits for eight.
 var threadCookie = regexp.MustCompile(`(?i)\b(?:set-)?cookie\s*:\s*[^\s][^\r\n]*`)
 
-// Match the full token before shared word-boundary patterns can leave a
-// hyphenated suffix behind. A final reply or prompt can end this way too.
-var threadToken = regexp.MustCompile(`(?i:\bsk-[0-9a-z_-]{16,}|\bxox[baprs]-[0-9a-z-]{10,}|\bya29\.[0-9a-z_-]{16,}|\bAIza[0-9a-z_-]{35,})|\beyJ[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}\.[0-9A-Za-z_-]{8,}`)
-
 // Include unfinished domains so a split after @ cannot expose the local
 // part while the ordinary email detector waits for the top-level domain.
 var threadEmail = regexp.MustCompile(`[\pL\pN._%+-]+@(?:[\pL\pN-]+(?:\.[\pL\pN-]+)*)?`)
 
-// A final replacement or owner prompt can contain the same truncated token
-// as a delta. Match recognizable tails in every state. Keep AWS and JWT
-// prefixes case-sensitive so ordinary words such as "Asia" survive.
-var threadPartialToken = regexp.MustCompile(`(?:(?i:\b(?:gh[pousr]|github_pat)_[0-9a-z_]*|\bsk-[0-9a-z_-]*|\bxox[baprs]-[0-9a-z-]*|\bya29\.[0-9a-z_-]*|\bAIza[0-9a-z_-]*)|\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]*|\beyJ[0-9A-Za-z_-]*(?:\.[0-9A-Za-z_-]*){0,2})$`)
+// A recognizable prefix remains sensitive after punctuation or prose
+// arrives. Consume the entire token, including any trailing hyphen.
+var threadToken = regexp.MustCompile(`(?i:\b(?:gh[pousr]|github_pat)_[0-9a-z_]*|\bsk-[0-9a-z_-]*|\bxox[baprs]-[0-9a-z-]*|\bya29\.[0-9a-z_-]*|\bAIza[0-9a-z_-]*)|\b(?:AKIA|ABIA|ACCA|ASIA)[0-9A-Z]*|\beyJ[0-9A-Za-z_-]*(?:\.[0-9A-Za-z_-]*){0,2}`)
 
 func threadUnfinishedKey(s string, partial bool) bool {
 	// A private key block without a complete END line may still be arriving,
@@ -367,27 +403,39 @@ func threadProse(s string, partial bool) string {
 	return strings.Join(keep, "\n")
 }
 
-// Strip entire SGR sequences, since stripping ESC alone leaves printable
-// fragments in the middle of wrapped links and other recognizable tokens.
-var threadSGR = regexp.MustCompile(`\x1b\[[0-9;]*m`)
+// Consume CSI parameters, intermediates and the final byte together,
+// including colon colors, erase commands and incomplete snapshots.
+var threadCSI = regexp.MustCompile(`(?:\x1b\[|\x{9b})[0-?]*[ -/]*(?:[@-~]|$)`)
 
 func (out *Thread) display(s string, proseState ThreadState) string {
 	if len(s) > threadScanBytes || !utf8.ValidString(s) {
 		out.Truncated = true
 		return redaction.Marker
 	}
-	// Inspect terminal wraps before stripping controls. Also scrub the
-	// independently normalized input, since removing embedded controls can
-	// extend a match beyond the prefix recognized on the original rows.
-	safe := redaction.RedactBoardLinks(s)
-	clean := redaction.StripDiagnosticControls(threadSGR.ReplaceAllString(s, ""))
+	clean := redaction.StripDiagnosticControls(threadCSI.ReplaceAllString(s, ""))
+	safe := threadScrub(clean, proseState)
 	if clean != s {
-		normalized := redaction.RedactBoardLinks(clean)
-		if safe != s && normalized == clean {
+		// A removed control can either join a split credential or erase
+		// the word boundary before one. Check both readings independently.
+		separated := threadCSI.ReplaceAllString(s, " ")
+		separated = strings.Map(func(r rune) rune {
+			if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
+				return ' '
+			}
+			return r
+		}, separated)
+		if other := threadScrub(separated, proseState); other != separated && other != safe {
 			return redaction.Marker
 		}
-		safe = normalized
 	}
+	// Controls still consume the original byte budget.
+	if len(s) > threadBytes && safe == clean && !threadCSI.MatchString(s) {
+		return redaction.StripDiagnosticControls(out.prefix(s))
+	}
+	return out.prefix(safe)
+}
+
+func threadScrub(safe string, proseState ThreadState) string {
 	partial := proseState != "" && proseState != ThreadComplete
 	if proseState != "" {
 		safe = threadProse(safe, partial)
@@ -400,35 +448,25 @@ func (out *Thread) display(s string, proseState ThreadState) string {
 	}
 	safe = constitution.HideMarshalProtocol(safe)
 	safe = threadArrayFlag.ReplaceAllString(safe, "$1[redacted]")
+	safe = threadShellFlag.ReplaceAllString(safe, "${1}[redacted]")
 	safe = threadUserinfo.ReplaceAllString(safe, redaction.Marker)
 	safe = threadQuery.ReplaceAllString(redaction.RedactBoardLinks(safe), redaction.Marker)
 	safe = threadQuotedSecret.ReplaceAllString(safe, redaction.Marker)
+	safe = threadScalarSecret.ReplaceAllString(safe, redaction.Marker)
 	safe = threadMarshalToken.ReplaceAllString(safe, redaction.Marker)
 	safe = threadAuthorization.ReplaceAllString(safe, redaction.Marker)
 	safe = threadMaskBearer(safe)
 	safe = threadCookie.ReplaceAllString(safe, redaction.Marker)
 	safe = threadToken.ReplaceAllString(safe, redaction.Marker)
-	if match := threadPartialToken.FindStringIndex(strings.TrimRightFunc(safe, unicode.IsSpace)); match != nil {
-		safe = safe[:match[0]] + redaction.Marker + safe[match[1]:]
-	}
+	safe = threadPortPath.ReplaceAllStringFunc(safe, threadEscapePath)
 	safe = redaction.RedactContent(redaction.RedactAll(safe), nil)
-	safe = threadEmail.ReplaceAllStringFunc(safe, func(address string) string {
-		if masked := usage.MaskEmail(address); masked != "" {
-			return masked
-		}
-		return redaction.Marker
-	})
+	safe = threadEmail.ReplaceAllStringFunc(safe, threadMaskAddress)
 	// Use the shared command-line flag parser after half-masking addresses.
 	// Private would otherwise replace ordinary account addresses wholesale.
 	if strings.Contains(safe, "-") {
 		safe = redaction.Private(safe)
 	}
-	// Controls still consume the original byte budget. Only use the original
-	// prefix when the entire normalized value passed the scrub unchanged.
-	if len(s) > threadBytes && safe == clean && !threadSGR.MatchString(s) {
-		return redaction.StripDiagnosticControls(out.prefix(s))
-	}
-	return out.prefix(safe)
+	return strings.ReplaceAll(safe, "\x00", "@")
 }
 
 func (out *Thread) prefix(s string) string {
@@ -507,9 +545,7 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 			delete(t.messages, e.MessageID) // a message may contain several final blocks
 		} else if stream := t.streams[i]; stream != nil {
 			if len(e.Text) > threadScanBytes-stream.Len() {
-				delete(t.streams, i)
-				b.Text = redaction.Marker
-				out.Truncated = true
+				t.streams[i] = nil
 			} else {
 				stream.WriteString(e.Text)
 			}

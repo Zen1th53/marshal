@@ -266,9 +266,26 @@ func TestThreadStreamPrefix(t *testing.T) {
 			t.Fatal("non-contiguous interrupted prefix")
 		}
 		final := ProjectThread(append(records, textRecord(4, ct.EventText, "final")))
-		if b := final.Turns[0].Blocks[0]; b.ID != 2 || b.Text != "final" || b.State != ThreadComplete {
+		if b := final.Turns[0].Blocks[0]; final.Truncated || b.ID != 2 || b.Text != "final" || b.State != ThreadComplete {
 			t.Fatal("final replacement")
 		}
+	}
+}
+
+func TestThreadRetainedOverflow(t *testing.T) {
+	large := strings.Repeat("x", threadScanBytes+1)
+	other := textRecord(3, ct.EventTextDelta, large)
+	other.Event.MessageID = "other"
+	rs := []ThreadRecord{ownerRecord(1, "a", ThreadRunning), textRecord(2, ct.EventTextDelta, large), other,
+		textRecord(4, ct.EventText, "final")}
+	got := ProjectThread(rs)
+	if got.Resync || !got.Truncated || len(got.Turns[0].Blocks) != 2 || got.Turns[0].Blocks[1].Text != redaction.Marker {
+		t.Fatal("replacement lost independent overflow")
+	}
+	other = textRecord(5, ct.EventText, "done")
+	other.Event.MessageID = "other"
+	if got := ProjectThread(append(rs, other)); got.Resync || got.Truncated {
+		t.Fatal("overflow survived both replacements")
 	}
 }
 
@@ -579,6 +596,8 @@ func TestThreadOrdinaryProse(t *testing.T) {
 	for _, text := range []string{"Travel to Asia", "Bake a cookie", "Read the cookie jar notes", "Store the key in a vault", "Use a skill",
 		"Explain Bearer authentication here", "The bearer of good news", "run --verbose after", "Read about ?type=short",
 		"Open http://localhost:8080/docs", "http://example.invalid:9000/", "https://dev.invalid:8443/a?type=short",
+		"Visit http://localhost:8080.", "[preview](http://localhost:8080)", "Open http://localhost:8080/@scope/pkg.",
+		"http://localhost:8080/docs/page@v2", "[preview](http://localhost:8080/@scope/pkg)", "http://localhost:8080/?tab=@dev",
 		"Visit http://localhost:3000", "http://[" + net.IPv6loopback.String() + "]:8080/docs", "https://dev.invalid:443#section", "Run MARSHAL_MODE=manual",
 		"[\n  \"--verbose\",\n  \"details\"\n]"} {
 		checkThreadMask(t, text, "", text, true)
@@ -721,7 +740,7 @@ func TestThreadAccountEmail(t *testing.T) {
 }
 
 func TestThreadCredentialSplits(t *testing.T) {
-	// Every synthetic value uses sentinel letters outside the surrounding
+	// Every synthetic value uses sentinel characters outside the surrounding
 	// prose and markers. Check decoded fields without logging their contents.
 	for _, tc := range []struct{ name, prefix, value, suffix string }{
 		{"flag", "run --token ", "QXZ", " after"},
@@ -732,6 +751,24 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"pretty array", "[\n  \"--token\",\n  ", "\"QXZ\"", "\n]"},
 		{"nested array", "{\n \"args\": [\"run\",\n \"--api-key\"\n ,\n ", "\"QX\\\" Z\"", "\n ]\n}"},
 		{"marshal env", "env MARSHAL_MCP_" + "TOKEN=", strings.Repeat("QXZ", 9), " after"},
+		{"control boundary", "status\rMARSHAL_MCP_" + "TOKEN=", "QXZ", " after"},
+		{"assignment boundary", "status\rpassword=", "QXZ", " after"},
+		{"invisible boundary", "status\u200bMARSHAL_MCP_" + "TOKEN=", "QXZ", " after"},
+		{"color boundary", "status\x1b[38:5:1mMARSHAL_MCP_" + "TOKEN=", "QXZ", " after"},
+		{"mixed controls", "status\rMARSHAL_\x00MCP_" + "TOKEN=", "Q\x1b[2KXZ", " after"},
+		{"board color", "http://localhost:8080/?t=", "Q\x1b[38:2::1:2:3mX\x1b[2KZ", " after"},
+		{"continued flag", "run --token \\\n  ", "QXZ", " after"},
+		{"continued equals", "run --api-key=\\\r\n", "QXZ", " after"},
+		{"continued word", "run --secret ", "Q\\\nXZ", " after"},
+		{"multiline single", "run --password ", "'Q\nXZ'", " after"},
+		{"multiline double", "run --token=", "\"Q\\\"\nXZ\"", " after"},
+		{"joined quoted", "run --token ", "Q'X\nZ'", " after"},
+		{"continued quoted", "run --token \\\n ", "\"Q\nXZ\"", " after"},
+		{"numeric", `{"token":`, "777", "}"},
+		{"formatted numeric", "{\n  \"password\" :\n  ", "-77.77e+7", "\n}"},
+		{"quoted fragment", "Use \"gh" + "p_", "QXZ", "\" after"},
+		{"code fragment", "Use `sk" + "-", "QXZ", "` after"},
+		{"sentence fragment", "Use ya" + "29.", "QXZ", ". See notes."},
 		{"marshal controls", "MARSHAL_MCP_\x00TOKEN=", "Q\x1b[32mXZ", " after"},
 		{"board controls", "http://localhost:8080/?t=", "Q\x00X\u200bZ", " after"},
 		{"base64", "Use Bearer ", "Q+/XZZQXZZQ/X+Z==", " after"},
@@ -753,7 +790,7 @@ func TestThreadCredentialSplits(t *testing.T) {
 				}
 				turn := got.Turns[0]
 				block := turn.Blocks[0]
-				if block.ID != 2 || block.State != state || strings.ContainsAny(block.Text+turn.Prompt, "QXZqxz") {
+				if block.ID != 2 || block.State != state || strings.ContainsAny(block.Text+turn.Prompt, "QXZqxz7") {
 					t.Fatalf("unsafe snapshot or invalid block at %d (%s)", split, state)
 				}
 			}
@@ -782,6 +819,8 @@ func TestThreadCredentialSplits(t *testing.T) {
 }
 
 func TestThreadCredentialContext(t *testing.T) {
+	checkThreadMask(t, "Use `sk"+"-", "QXZ` after", "Use `"+redaction.Marker+"` after", true)
+	checkThreadMask(t, "open http://localhost:8080/Sample", "@Example.invalid", "open http://localhost:8080/sam…@example.invalid", true)
 	checkThreadMask(t, "env MARSHAL_MCP_"+"TOKEN=", "QXZ after", "env "+redaction.Marker+" after", true)
 	checkThreadMask(t, "run --token ", "QXZ for Sample@Example.invalid", "run --token [redacted] for sam…@example.invalid", true)
 	checkThreadMask(t, "Use Bearer ", "token", "Use "+redaction.Marker, true)
@@ -844,7 +883,14 @@ func TestThreadToolNamePrivacy(t *testing.T) {
 }
 
 func TestThreadBoardWraps(t *testing.T) {
-	const wrap = " \x1b[0m│\r\n│\x1b[32m "
+	for n, wrap := range []string{" \x1b[0m│\r\n│\x1b[32m ", "\x1b[38:2::1:2:3m", "\x1b[2K", "\u009bK"} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			checkThreadBoardWrap(t, wrap)
+		})
+	}
+}
+
+func checkThreadBoardWrap(t *testing.T, wrap string) {
 	base := "http://localhost:12345/?t="
 	link := base + strings.Repeat("Q", 43)
 	for i := 0; i <= len(link); i++ {
