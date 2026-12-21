@@ -249,6 +249,9 @@ func (s *Server) mint(f Frame, epoch uint64) *Act {
 	for _, k := range ActionKeys(f) {
 		a.Tokens[k] = s.actToken(card, epoch, k)
 	}
+	if binding := FirstUseBinding(f); binding != "" {
+		a.Tokens[FirstUseRecheck] = s.actToken(card, epoch, FirstUseRecheck+":"+binding)
+	}
 	a.Tokens[sayKey] = s.actToken(card, epoch, sayKey)
 	return a
 }
@@ -414,6 +417,12 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	a := Action{Card: req.Card, Text: req.Text, Confirmed: req.Confirmed}
 	name := req.Key
 	switch req.Action {
+	case FirstUseRecheck:
+		if req != (actRequest{Action: FirstUseRecheck, Card: req.Card, Token: req.Token}) {
+			s.refuseAction(w, q, http.StatusBadRequest, "Check again takes no arguments.")
+			return
+		}
+		a.Kind, name = FirstUseRecheck, FirstUseRecheck
 	case "key":
 		s.refuseAction(w, q, http.StatusBadRequest, "Key actions are no longer supported. Refresh the page and use a named action.")
 		return
@@ -478,6 +487,9 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	case len(req.Token) != len(want) || !hmac.Equal([]byte(req.Token), []byte(want)):
 		s.refuseAction(w, q, http.StatusConflict, "This action was already sent or the page is out of date; look again.")
 		return
+	}
+	if a.Kind == FirstUseRecheck {
+		a.Revision = FirstUseBinding(f)
 	}
 	s.spend()
 	s.actMu.Unlock()
