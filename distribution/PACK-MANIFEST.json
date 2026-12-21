@@ -17275,6 +17275,16 @@
       "bytes": 992
     },
     {
+      "path": "internal/tui/console_attention.go",
+      "sha256": "6ed2877e5a073c2d03d9c6257abd49cec9ee816dfc8b7a268c4bdf061008563f",
+      "bytes": 9779
+    },
+    {
+      "path": "internal/tui/console_attention_test.go",
+      "sha256": "ba517a48cc9865ec5a180d7a2ea509a19e9b684a85b56f26b512085b1689d237",
+      "bytes": 9404
+    },
+    {
       "path": "internal/tui/console_core_notice.go",
       "sha256": "ca7e0bb65954cba1c0c2059b92cd76b6cbafdb79cc81e1c42c1d5d760dd38686",
       "bytes": 428
