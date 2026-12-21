@@ -258,7 +258,7 @@ The governed edition has no project contract, so these changes never make a cont
   preferences) and the other agents' session excerpts (up to 8 KiB). Every process of your user
   can read a command line, and so can other local accounts: on macOS with `ps`, on Linux with `ps`
   or `/proc/<pid>/cmdline` unless `/proc` is mounted with `hidepid`. Memory restricted to one
-  reader never enters the briefing. OpenCode and Antigravity read the briefing from a file Marshal
+  reader never enters the briefing. Plain OpenCode sessions and Antigravity read the briefing from a file Marshal
   writes with owner-only permissions (folder `0700`, file `0600`) under `.marshal/briefing/`, so
   it is not on their command line unless you choose the `prompt` channel. `/memory inject off`
   removes only the native-session briefing from the command line: the Marshal chat's instructions,

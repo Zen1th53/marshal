@@ -15,11 +15,14 @@ const secretAssignmentNames = `api[_-]?key|secret|token|password|passwd|access[_
 // a value or leave off its closing quote.
 const secretAssignmentValue = `("(?:[^"\\\r\n]|\\[^\r\n])+"|'[^'\r\n]+'|["']?[^"'\s]+)`
 
+// Terminal borders can also arrive JSON-escaped in memory metadata.
+const boardBorder = `(?:[ \t│┃║|]|\\t|(?:\x1b|\\u001[bB])\[[0-9;]*m)*`
+
 var (
 	// Redact before wrapping or truncating. Also handle pasted terminal
 	// output with hard line breaks and incomplete loopback credentials.
 	boardLinkPattern   = regexp.MustCompile(`(?:(https?://(?:127\.0\.0\.1|localhost):[0-9]+/)\?t=[A-Za-z0-9_-]{1,43}|\?t=[A-Za-z0-9_-]{43})(?:#architecture/r=[A-Za-z0-9_-]+)?`)
-	boardWrap          = regexp.MustCompile(`(?:[ \t│┃║|]|\x1b\[[0-9;]*m)*\r?\n(?:[ \t│┃║|]|\x1b\[[0-9;]*m)*`)
+	boardWrap          = regexp.MustCompile(boardBorder + `(?:\r?\n|(?:\\r)?\\n)` + boardBorder)
 	bearerPattern      = regexp.MustCompile(`(?i)\bBearer\s+[a-zA-Z0-9_\-\.=]{10,}`)
 	skPattern          = regexp.MustCompile(`(?i)\bsk-(?:proj-|ant-)?[a-zA-Z0-9_-]{16,}\b`)
 	githubTokenPattern = regexp.MustCompile(`(?i)\b(?:gh[pousr]|github_pat)_[0-9a-zA-Z_]{16,255}\b`)
@@ -67,7 +70,7 @@ func detectSecret(input string, assignments bool) string {
 		return ""
 	}
 
-	if strings.Contains(input, "?t=") && boardLinkPattern.MatchString(input) {
+	if RedactBoardLinks(input) != input {
 		return "Web Board link credential"
 	}
 	if privateKeyPattern.MatchString(input) {
@@ -278,7 +281,7 @@ func RedactBoardLinks(text string) string {
 	}
 	// Match on joined terminal rows, replacing only the matched spans in
 	// the original so unrelated newlines and pane borders survive.
-	if strings.Contains(text, "\n") {
+	if strings.Contains(text, "\n") || strings.Contains(text, "\\n") {
 		var joined strings.Builder
 		var boundaries [][2]int
 		start := 0

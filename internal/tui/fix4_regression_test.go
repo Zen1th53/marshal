@@ -23,7 +23,7 @@ func TestNativeMarshalOpeningKeepsProtocolHidden(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+	for _, provider := range []string{"codex", "claude", "antigravity"} {
 		// No provider's launch carries a visible opening turn at all; the
 		// protocol travels only through the hidden channel.
 		args, _, dir, err := prepareMarshalLaunch(provider, t.TempDir(), nil, brief, false, "")

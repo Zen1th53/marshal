@@ -155,16 +155,14 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 	if !w.boardVisible() || w.diffViewer.IsOpen() || w.palette.IsOpen() || w.composing() || w.inboxView.Confirming() {
 		return false
 	}
+	seq := w.outputSeq.Load()
 	out := w.boardAnswerText()
 	if out == "" {
 		return false
 	}
 	if event.Type == KeyRune && event.Rune == 'c' {
 		if isWebLinkReply(out) {
-			s := w.webBoard()
-			s.mu.Lock()
-			link := s.copyLink
-			s.mu.Unlock()
+			link := w.answerDestination(out, seq)
 			if link == "" {
 				return false
 			}
@@ -176,7 +174,7 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 			} else if !sure {
 				note = "Clipboard: link sent to the terminal. Check that it pastes."
 			}
-			base, _, _ := strings.Cut(out, "\nClipboard: ")
+			base, _, _ := strings.Cut(out, "\nClipboard")
 			w.setOutput(base+"\n"+note, false)
 			return true
 		}

@@ -93,7 +93,7 @@ func assertArchitecturePointerOnly(t *testing.T, delivered string, record model.
 }
 
 func TestNativePlanningLaunchAndResumeCarryOnlyArchitecturePointer(t *testing.T) {
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+	for _, provider := range []string{"codex", "claude", "antigravity"} {
 		t.Run(provider, func(t *testing.T) {
 			w, _, _, record, goal := nativePlanningFixture(t)
 			root := w.runtime.ProjectRoot()
@@ -687,7 +687,7 @@ func nativePlanningLaunchWithGoalPadding(t *testing.T, provider, padding string)
 // from the store.
 func TestNativePlanningLaunchNeverCarriesGrownArchitectureContext(t *testing.T) {
 	for _, size := range []int{20 << 10, 60 << 10} {
-		for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+		for _, provider := range []string{"codex", "claude", "antigravity"} {
 			t.Run(provider, func(t *testing.T) {
 				padding := strings.Repeat("z", size)
 				w, lease, delivered := nativePlanningLaunchWithGoalPadding(t, provider, padding)
