@@ -1,0 +1,16 @@
+ › Check the exported file.
+
+   ✓ Read                                                              complete
+   ! Compare                                                             failed
+
+   The final newline is missing.
+
+ › Keep the final newline.
+
+   ● Edit                                                               running
+
+   Updating the export▍
+   Turn running
+
+ › Check the empty file too.
+   Turn queued

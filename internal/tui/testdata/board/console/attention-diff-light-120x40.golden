@@ -1,0 +1,10 @@
+  ┌─ waits on you  1 of 2 ─────────────────────────────────────────────────────────────────────────────────────────────┐
+  │ Review the export                                                                                                  │
+  │ File 2 of 2  output_test.go                                                                                        │
+  │ -want := text                                                                                                      │
+  │ +want := text + newline                                                                                            │
+  │                                                                                                                    │
+  │ y enter Allow                                                                                                      │
+  │ n enter Return with a reason                                                                                       │
+  │ left/right pending  [ ] files  esc close                                                                           │
+  └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
