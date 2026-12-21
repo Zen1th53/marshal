@@ -21131,8 +21131,8 @@
     },
     {
       "path": "internal/webboard/frame_first_use_test.go",
-      "sha256": "598e9d1785b40368023b22ce7dd5330e8677cd890a5404c3ff1a6b9d3a16fd85",
-      "bytes": 3476
+      "sha256": "e61db68c867ae93d1cf59bac617d62ad31b9760e4a7855a4be429d5684a31423",
+      "bytes": 4142
     },
     {
       "path": "internal/webboard/frame_settings.go",
