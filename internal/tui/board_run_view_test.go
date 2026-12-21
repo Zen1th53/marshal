@@ -291,6 +291,24 @@ func TestHostNoticeSurvivesOtherStatus(t *testing.T) {
 	}
 }
 
+func TestInboxHeaderCountsQueueAndOpenOwnerApprovals(t *testing.T) {
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false)}
+	b := homeBusy()
+	for _, status := range []string{"pending", "requested", "expired"} {
+		b.Approvals[0].Status = status
+		want := "inbox 3"
+		if status == "expired" {
+			want = "inbox 2"
+		}
+		page, _ := pageText(t, v, b, homePageInbox, 140, 60)
+		for _, header := range []string{v.homeScreenHeader(b, 140), strings.SplitN(page, "\n", 2)[0]} {
+			if !strings.Contains(header, want) {
+				t.Fatalf("%s: want %s in %q", status, want, header)
+			}
+		}
+	}
+}
+
 // The pages and the busy home are pinned in colour-stripped frames, so the
 // column layout (state marks, id and state columns, Activity time and kind)
 // cannot drift: wide and narrow, Unicode and ASCII.

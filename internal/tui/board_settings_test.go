@@ -32,6 +32,28 @@ func TestBoardPaintUsesCachedSettingsUntilRefresh(t *testing.T) {
 	}
 }
 
+func TestStaleModePromptConsumesManualKey(t *testing.T) {
+	st, w := settingsWorkspace(t)
+	w.refreshBoardSettings(t.Context())
+	if w.boardWorkModeChosen() {
+		t.Fatal("expected the first-start prompt")
+	}
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeAuto
+	if _, err := st.SetMarshalSettings(t.Context(), w.settingsProjectLocked(), settings, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !w.handleWorkModeKey(KeyEvent{Type: KeyRune, Rune: 'm'}) {
+		t.Fatal("m fell through to the picker while the Manual hint was visible")
+	}
+	if top := w.boardV2().Top; top.ChooseWorkMode || top.WorkMode != "auto" {
+		t.Fatalf("did not refresh the saved choice: %+v", top)
+	}
+	if w.handleWorkModeKey(KeyEvent{Type: KeyRune, Rune: 'm'}) {
+		t.Fatal("m should reach the picker after the prompt closes")
+	}
+}
+
 func TestBoardInboxPaintUsesPublishedApprovalState(t *testing.T) {
 	_, w := settingsWorkspace(t)
 	manager := w.runtime.Execution().Engine().ApprovalManager()

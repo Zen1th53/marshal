@@ -118,9 +118,9 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 		st.sel, st.selIdx = "", 0
 	}
 
-	head := []string{v.homeHeader(b.Top, cols), v.pageTabs(page, cols)}
+	head := []string{v.homeHeader(inboxTop(b), cols), v.pageTabs(page, cols)}
 	if b.Top.ChooseWorkMode {
-		head = append(head, v.homeLines("Work mode", workModePrompt, cols, "waiting", 3)...)
+		head = append(head, v.homeLines("Work mode", v.workModePrompt(), cols, "waiting", 3)...)
 	}
 	head = append(head, "")
 	status := v.statusRows(cols, rows)

@@ -599,7 +599,7 @@ func (w *Workspace) paintPicker(l layout.Layout, th *Theme, v boardVisual) []str
 func (v boardVisual) pickerBody(w, h, y int) []string {
 	var out []string
 	if v.chooseWorkMode {
-		out = append(out, v.homeLines("Work mode", workModePrompt, w, "waiting", 3)...)
+		out = append(out, v.homeLines("Work mode", v.workModePrompt(), w, "waiting", 3)...)
 		out = append(out, "")
 	}
 	out = append(out, v.homeLines("", "No provider can plan yet.", w, "needs", 1)...)

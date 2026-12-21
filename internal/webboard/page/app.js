@@ -268,12 +268,19 @@
     }
     return null;
   }
-  function bucket(t) {
-    if (t.state === "merged" || t.state === "review" || t.state === "cancelled" || t.state === "dropped") return t.state;
-    if (rework(t)) return "sentback";
-    if (t.state === "building") return "building";
-    if (t.state === "waiting") return "waiting";
-    return "other";
+  // Sent back is history. A task can also be building again.
+  function matchesFilter(t, key) {
+    if (key === "all") return true;
+    if (key === "sentback") return rework(t) > 0;
+    if (key === "other") return !["building", "review", "waiting", "merged", "cancelled", "dropped"].includes(t.state);
+    return t.state === key;
+  }
+  function taskCounts(f) {
+    var counts = {};
+    filters.forEach(function (x) {
+      counts[x[0]] = f.tasks.filter(function (t) { return matchesFilter(t, x[0]); }).length;
+    });
+    return counts;
   }
   // stateChips is a task's state in plain words, one chip per state: "sent
   // back 1×" and "building" are two marks, not one.
@@ -796,8 +803,7 @@
   }
 
   // ---- Home ------------------------------------------------------------------
-  function heroSentence(f) {
-    var n = f.nowLine;
+  function heroSentence(f, n) {
     if (n.chatPrompt) return n.chatPrompt;
     if (n.chatStartup) return n.chatStartup;
     if (f.decision && f.decision.kind === "provider-homes") return f.decision.title;
@@ -821,9 +827,15 @@
     show(id, lines.length > 0);
   }
   function renderHome(f) {
+    var counts = f.tasks.length ? taskCounts(f) : { building: f.top.workers || 0, review: f.top.reviewing || 0 };
+    var workCounts = counts.building + " building · " + counts.review + " reviewing";
+    // The terminal sentence may start with live lane counts. Keep the
+    // rest of it (queued, stuck) and use the task rows on both Web pages.
+    var work = (f.nowLine.work || "").replace(/^\d+ building · \d+ reviewing/, workCounts);
+    var now = Object.assign({}, f.nowLine, { work: work });
     renderCommandWaits("home-command-waits", f);
     renderReviewWaits(f);
-    setText("now", heroSentence(f));
+    setText("now", heroSentence(f, now));
     setText("earlier-runs", f.nowLine.earlierRuns);
     show("earlier-runs", !!f.nowLine.earlierRuns);
     var choice = f.top.chooseWorkMode && settingCapability(f, "work-mode");
@@ -842,7 +854,7 @@
       }
     }
     var ph = phase(f), p = f.plan, nums = clear($("nums"));
-    renderFacts(f, ph);
+    renderFacts(f, ph, now, workCounts);
     var bits = [];
     var lead = clear($("prog-lead"));
     if (p.total) { lead.appendChild(el("b", "", String(p.done))); lead.appendChild(document.createTextNode(" of " + p.total + " " + completionWord(f))); }
@@ -850,8 +862,8 @@
     if (f.top.built) bits.push([String(f.top.built), f.top.failed ? " built" : " built · waiting for you"]);
     if (f.top.failed) bits.push([String(f.top.failed), (f.top.failed > 1 ? " failed their check" : " failed its check") + " · your call"]);
     if (p.waiting) bits.push([String(p.waiting), " waiting"]);
-    if (ph === "run" || ph === "paused" || f.top.workers || f.top.reviewing) {
-      bits.push([String(f.top.workers || 0), " building"], [String(f.top.reviewing || 0), " reviewing"]);
+    if (ph === "run" || ph === "paused" || counts.building || counts.review) {
+      bits.push([String(counts.building), " building"], [String(counts.review), " reviewing"]);
     }
     if (p.mergedPerHr) bits.push([String(p.mergedPerHr), " merged per hour"]);
     if (p.reworked) bits.push([String(p.reworked), " sent back"]);
@@ -954,14 +966,13 @@
   // renderFacts is the headline as two labelled facts: what the Marshal does
   // and what the work does. #now keeps the same words as one sentence for a
   // screen reader.
-  function renderFacts(f, ph) {
-    var n = f.nowLine || {};
+  function renderFacts(f, ph, n, workCounts) {
     show("home-facts", !!(n.marshal || n.work || n.stallWaiting));
     // A newer release is one quiet line; installing stays typed in the terminal.
     var upd = (f.system || {}).updateAvailable || "";
     setText("home-update", upd ? "MARSHAL " + upd + " is available · /update install in the terminal" : "");
     show("home-update", !!upd);
-    if (!changed("facts", [n.marshal, n.work, n.stallWaiting, f.top.workers, f.top.reviewing, ph])) return;
+    if (!changed("facts", [n.marshal, n.work, n.stallWaiting, workCounts, ph])) return;
     function split(text) {
       text = String(text || "");
       var i = text.indexOf(" · ");
@@ -970,7 +981,7 @@
     var m = split(pageTurn(n.marshal)), w = split(n.work);
     setText("fact-marshal", m[0]); setText("fact-marshal-sub", m[1]);
     setText("fact-work", n.stallWaiting || w[0]);
-    setText("fact-work-sub", n.stallWaiting ? "" : w[1] || (ph === "run" ? (f.top.workers || 0) + " building · " + (f.top.reviewing || 0) + " reviewing" : ""));
+    setText("fact-work-sub", n.stallWaiting ? "" : w[1] || (ph === "run" ? workCounts : ""));
   }
   // placeSays puts the conversation first on Home while the Marshal waits
   // for an answer (the needs-you card), and below the progress otherwise, so
@@ -1107,7 +1118,7 @@
   function renderSummary(f, ph) {
     var ul = $("sum-cards");
     var on = (ph === "run" || ph === "paused") && f.tasks.length > 0;
-    var building = f.tasks.filter(function (t) { return t.state === "building"; });
+    var building = f.tasks.filter(function (t) { return matchesFilter(t, "building"); });
     var back = f.tasks.filter(function (t) { return rework(t) > 0; });
     var warn = f.workers.filter(function (w) { return w.reason || w.tagTone === "bad" || w.tagTone === "warn"; });
     if (!changed("summary", [on, building.map(function (t) { return t.id; }), back.map(function (t) { return t.id; }),
@@ -1202,6 +1213,12 @@
   // ---- Work ------------------------------------------------------------------
   var filter = "all";
   var filters = [["all", "All"], ["building", "Building"], ["review", "In review"], ["sentback", "Sent back"], ["waiting", "Waiting"], ["merged", "Merged"], ["cancelled", "Cancelled"], ["dropped", "Dropped"], ["other", "Other"]];
+  function focusHomeAction() {
+    setTimeout(function () {
+      var p = $("primary");
+      if (!$("card").hidden && !p.hidden) p.focus();
+    }, 0);
+  }
   function renderWork(f) {
     renderCommandWaits("work-command-waits", f);
     var p = f.plan, ph = phase(f);
@@ -1228,6 +1245,12 @@
     // own branch, until the run delivers itself.
     var undelivered = ph !== "finished" && !f.lastRun && !f.nowLine.manualDelivered && f.tasks.some(function (t) { return t.state === "merged"; });
     setText("work-merged-note", undelivered ? mergedNote(f) : "");
+    if (undelivered && (f.top.finalization === "delivery_ready" || f.paused && f.paused.kind === "final_check")) {
+      var decision = link("#home", "Review delivery decision");
+      decision.addEventListener("click", focusHomeAction);
+      $("work-merged-note").appendChild(document.createTextNode(" "));
+      $("work-merged-note").appendChild(decision);
+    }
     show("work-merged-note", undelivered);
     var none = f.tasks.length === 0;
     $("work-empty").hidden = true;
@@ -1252,6 +1275,7 @@
     var manual = String(f.top.workMode || "").toLowerCase() === "manual";
     var next = manual ? "It is delivered to " + target + " when the run's last task is merged." :
       "Delivery to " + target + " waits for the run's final check.";
+    if (f.paused && f.paused.kind === "final_check") next = "The final check needs your attention.";
     if (f.top.finalization === "delivery_ready") {
       var refused = f.decision && String(f.decision.changedNote || "").startsWith("Deliver anyway");
       next = (refused ? "The final check refused this result. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
@@ -1260,10 +1284,7 @@
     return "Merged work sits on this run's integration branch. " + next;
   }
   function renderFilters(f) {
-    var counts = {};
-    filters.forEach(function (x) { counts[x[0]] = 0; });
-    counts.all = f.tasks.length;
-    f.tasks.forEach(function (t) { counts[bucket(t)]++; });
+    var counts = taskCounts(f);
     if (filter === "other" && !counts.other) filter = "all";
     if (!changed("filters", [counts, filter])) return;
     var box = clear($("filters"));
@@ -1278,7 +1299,7 @@
     });
   }
   function renderTasks(f) {
-    var rows = f.tasks.filter(function (t) { return filter === "all" || bucket(t) === filter; });
+    var rows = f.tasks.filter(function (t) { return matchesFilter(t, filter); });
     var lanes = f.lanes.items.map(function (x) { return [x.name, x.provider, x.model, x.effort, x.task, x.step, x.reviewing]; });
     if (!changed("tasks", [rows, lanes, route.task])) return;
     var tb = clear($("task-rows"));
@@ -4560,6 +4581,8 @@
     var saved = savedSetting();
     if (saved && saved.requestId === body.requestId) {
       clearTimeout(settingReceiptTimer);
+      // The server now knows this request. Retrying its preview is obsolete.
+      clear($("command-recovery"));
       if (waiting) scheduleSettingReceipt(true);
       else forgetSetting();
     }
@@ -5334,10 +5357,7 @@
         }
         return;
       }
-      setTimeout(function () {
-        var p = $("primary");
-        if (!$("card").hidden && !p.hidden) p.focus();
-      }, 0);
+      focusHomeAction();
     });
     ["all", "steps", "req"].forEach(function (name, i, all) {
       var id = { all: "tab-all", steps: "tab-steps", req: "tab-req" }[name];

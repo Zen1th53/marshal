@@ -30,6 +30,12 @@ func TestHomeFirstStartWorkModeChoice(t *testing.T) {
 	if header := strings.SplitN(text, "\n", 2)[0]; strings.Contains(header, "Auto") {
 		t.Fatalf("header names a mode before one was chosen: %q", header)
 	}
+	v.chatKeys = true
+	focused := strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 132, 24), "\n")
+	if !strings.Contains(focused, "F11 to the Board, then [a/A] Auto · [m/M] Manual") {
+		t.Fatalf("mode prompt while typing in chat: %s", focused)
+	}
+	v.chatKeys = false
 	b.Top.ChooseWorkMode = false
 	header := strings.SplitN(strings.Join(renderHome(v, b, homePrimaryOf(b, homeIn{}), 132, 24), "\n"), "\n", 2)[0]
 	if !strings.Contains(header, "Auto") || strings.Contains(header, "choose mode") {
