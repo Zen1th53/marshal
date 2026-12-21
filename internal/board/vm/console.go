@@ -112,6 +112,9 @@ func (file *CoreCopy) notice() string {
 type HomeFacts struct {
 	AwaitingUser, RuntimeLimit bool
 	QuotaPause, OwnerGoalSent  bool
+	OwnerPause                 bool // an owner-actionable pause before Web inspection
+	AmendmentResume            bool
+	OtherDecisions             int // pending cards outside the inbox, excluding the selection
 	OptionalMemory             int
 	Source                     AttentionKind
 	DecisionOutsideInbox       bool
@@ -158,11 +161,12 @@ func consoleAttention(b Board) *Attention {
 	// Web inspection replaces the decision but keeps the Home facts.
 	d := b.Decision
 	sentPlan := b.Home.SentGate && d != nil && d.Kind == "plan" && d.UncountedGate
+	other := b.Home.OtherDecisions
 	var kind AttentionKind
 	switch {
 	case d != nil && !d.AnswerPending && !(d.MemoryRequest && b.Home.OptionalMemory > 0) && !sentPlan:
 		kind = AttentionDecision
-	case b.Paused != nil:
+	case b.Paused != nil || b.Home.OwnerPause:
 		kind = AttentionPause
 	case b.Home.Source == AttentionOwner || b.Home.Source == AttentionInbox:
 		kind = b.Home.Source
@@ -172,6 +176,9 @@ func consoleAttention(b Board) *Attention {
 		kind = AttentionApproval
 	case count > 0:
 		kind = AttentionInbox
+	case other > 0:
+		kind = AttentionOwner
+		other--
 	case b.Decision == nil && consoleOwnerTurn(&b):
 		kind = AttentionOwner
 	default:
@@ -183,7 +190,7 @@ func consoleAttention(b Board) *Attention {
 	if b.Home.UnknownOverlap || b.Inbox.Inspecting || count < 0 || approvals > 0 && (count > 0 || kind == AttentionDecision) {
 		return a
 	}
-	remaining := count + approvals
+	remaining := count + approvals + other
 	switch kind {
 	case AttentionPause:
 		if b.Home.MergeResolvesPause {
@@ -233,7 +240,11 @@ func consoleRun(b Board, attention *Attention) RunState {
 		b.Top.State = b.Home.StateAside
 	}
 	switch {
-	case b.Home.OwnerGoalSent || b.Top.State == "PLANNING":
+	case b.Home.OwnerGoalSent:
+		return RunPlanning
+	case b.Home.AmendmentResume:
+		return RunPaused
+	case b.Top.State == "PLANNING":
 		// A new goal can precede retirement of the previous run.
 		return RunPlanning
 	case b.Top.State == "CANCELLED" || b.Top.State == "CLOSED · NOTHING DELIVERED" ||
@@ -250,7 +261,7 @@ func consoleRun(b Board, attention *Attention) RunState {
 		return RunDoneUnchecked
 	case b.Home.RuntimeLimit || b.Home.QuotaPause || b.Paused != nil && b.Paused.Kind == "quota":
 		return RunLimitPaused
-	case b.Home.AwaitingUser || b.Paused != nil || b.Screen == ScreenPaused || b.Top.State == "PAUSED" || b.Waiting != nil && b.Waiting.Code == WaitPause:
+	case b.Home.AwaitingUser || b.Home.OwnerPause || b.Paused != nil || b.Screen == ScreenPaused || b.Top.State == "PAUSED" || b.Waiting != nil && b.Waiting.Code == WaitPause:
 		return RunPaused
 	case attention != nil:
 		return RunNeedsYou

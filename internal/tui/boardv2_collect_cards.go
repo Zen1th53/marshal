@@ -39,11 +39,22 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 			return d.kind == decisionAsk && d.card.AnswerPending && d.key == ask.decisionKey()
 		})
 	}
-	d, hasDecision := w.selectV2Decision(owners, b.Now, in.panel, in.v.board.Inbox, in.v.gates, "", in.architectureBlocks())
+	found, _ := w.v2Candidates(owners, b.Now, in.panel, in.v.board.Inbox, in.v.gates, "")
+	d, hasDecision := w.selectV2Decision(found, in.panel, "", in.architectureBlocks())
 	if hasDecision {
 		b.Decision = w.boardDecisionCard(d, in.v.gates)
 	}
 	applyFromYou(in, b)
+	// These two independent questions have no inbox or approval row.
+	// Putting one off hides its card but leaves the question open.
+	for _, candidate := range found {
+		switch candidate.kind {
+		case decisionProviderHomes, decisionCrash:
+			if b.Decision == nil || candidate.kind != d.kind || candidate.key != d.key {
+				b.Home.OtherDecisions++
+			}
+		}
+	}
 }
 
 func applyFromYou(in flowIn, b *vm.Board) {
@@ -57,14 +68,19 @@ func applyFromYou(in flowIn, b *vm.Board) {
 		b.Paused = nil
 	}
 	b.Home = homeFacts(in, item, b.Decision)
+	b.Home.OwnerPause = b.Paused != nil
 	d := b.Decision
 	offer := d != nil && d.MemoryRequest && b.Home.OptionalMemory > 0
-	// ownerAsks only emits a pre-run milestone when its list is empty.
-	// Set aside offers on this local copy even after card dismissal.
-	onlyOffers := b.Home.OptionalMemory > 0 && b.Home.OptionalMemory == len(in.v.board.Inbox)
-	milestone := onlyOffers && !in.hasRun && in.milestone != nil && in.milestone.OwnerTurn
-	if offer || b.Home.SentGate || d == nil && milestone {
-		if milestone {
+	// A saved answer and optional offers can together hide a pre-run
+	// milestone. Remove only the matched receipt and optional rows from
+	// this copy before ownerAsks checks whether anything else waits.
+	milestone := !in.hasRun && in.milestone != nil && in.milestone.OwnerTurn &&
+		(b.Home.OptionalMemory > 0 || b.Home.AnswerPending)
+	if offer || b.Home.SentGate || milestone && (d == nil || d.AnswerPending) {
+		if b.Home.AnswerPending {
+			in.v.ask = nil
+		}
+		if b.Home.OptionalMemory == len(in.v.board.Inbox) {
 			in.v.board.Inbox = nil
 		}
 		// Keep the original card, line and keys for legacy selection.
@@ -118,10 +134,12 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 			h.OptionalMemory++
 		}
 	}
+	h.AmendmentResume = in.hasRun && !in.lastRun && amendedPlanAwaitsResume(in.panel)
 	if in.hasRun && !in.lastRun && runState(in.run, in.v.board) == marshal.AwaitingUser {
 		h.AwaitingUser = true
 		h.RuntimeLimit = in.v.runtimeOwns
-		h.QuotaPause = pauseCause(in.run.Pause) == pauseQuota
+		pause := in.run.Pause
+		h.QuotaPause = pauseCause(pause) == pauseQuota || pause != nil && pause.Code == marshal.CodeSafetyProviderLimit
 	}
 	if decision != nil && !decision.AnswerPending {
 		// Owner cards are read again during selection. A card that arrived

@@ -178,10 +178,11 @@ func coveredByPlanCard(item boardmodel.InboxItem) bool {
 // v2DecisionFrom selects a card using the frame's captured gates and inbox.
 // Esc dismisses a decision while that revision waits.
 func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string, architectureBlocks bool) (v2Decision, bool) {
-	return w.selectV2Decision(w.v2OwnerCards(), now, p, inbox, gates, preferred, architectureBlocks)
+	found, preferred := w.v2Candidates(w.v2OwnerCards(), now, p, inbox, gates, preferred)
+	return w.selectV2Decision(found, p, preferred, architectureBlocks)
 }
 
-func (w *Workspace) selectV2Decision(found []v2Decision, now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string, architectureBlocks bool) (v2Decision, bool) {
+func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string) ([]v2Decision, string) {
 	if d, ok := providerHomeDecision(w.providerHomeState()); ok {
 		found = append([]v2Decision{d}, found...)
 	}
@@ -197,7 +198,6 @@ func (w *Workspace) selectV2Decision(found []v2Decision, now time.Time, p *Marsh
 			found = append(found, w.planDecision(g, p))
 		}
 	}
-	s := w.v2CardState()
 	planCard := slices.ContainsFunc(found, func(d v2Decision) bool { return d.kind == decisionPlan })
 	inboxApprovals := make(map[string]bool)
 	for _, item := range planApprovalFirst(inbox, gates) {
@@ -251,6 +251,11 @@ func (w *Workspace) selectV2Decision(found []v2Decision, now time.Time, p *Marsh
 			found = append(found, crashDecision(id))
 		}
 	}
+	return found, preferred
+}
+
+func (w *Workspace) selectV2Decision(found []v2Decision, p *MarshalPanel, preferred string, architectureBlocks bool) (v2Decision, bool) {
+	s := w.v2CardState()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A put-off decision that no longer waits is forgotten, so the same

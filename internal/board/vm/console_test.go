@@ -151,6 +151,8 @@ func TestConsoleRunTransitions(t *testing.T) {
 	}{
 		{"safety stop", Board{Top: TopBar{State: "RUNNING"}, Screen: ScreenRunning, Home: HomeFacts{AwaitingUser: true}}, RunPaused},
 		{"runtime recovery", Board{Screen: ScreenRunning, Home: HomeFacts{AwaitingUser: true, RuntimeLimit: true}}, RunLimitPaused},
+		{"approved amendment", Board{Top: TopBar{State: "PLANNING"}, Home: HomeFacts{AmendmentResume: true}}, RunPaused},
+		{"new goal before retirement", Board{Home: HomeFacts{AmendmentResume: true, OwnerGoalSent: true}}, RunPlanning},
 		{"first probe", Board{Top: TopBar{State: "CHECKING"}, Screen: ScreenReady}, ""},
 		{"new goal after closure", Board{Top: TopBar{State: "PLANNING"}, NowLine: NowLine{NotDeliveredBranch: "work"}}, RunPlanning},
 		{"new goal after cancellation", Board{Top: TopBar{State: "PLANNING"}, Plan: Plan{Stages: []Stage{{State: "cancelled"}}}}, RunPlanning},
