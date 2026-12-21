@@ -22,7 +22,11 @@ func TestCommunityProviderLaunchesKeepProviderPrompts(t *testing.T) {
 	for _, provider := range []string{"codex", "claude", "opencode"} {
 		t.Run(provider, func(t *testing.T) {
 			kickoff := legacyCueArgs(provider, root)
-			args, _, dir, err := configureMarshalMCP(provider, root, kickoff, nil, nil, "marshal", "")
+			role := "marshal"
+			if provider == "opencode" {
+				role = "session"
+			}
+			args, _, dir, err := configureMarshalMCP(provider, root, kickoff, nil, nil, role, "")
 			if err != nil {
 				t.Fatal(err)
 			}

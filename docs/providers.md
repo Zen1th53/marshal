@@ -15,7 +15,7 @@ Marshal supports four runtime providers out of the box:
 |---|---|---|---|
 | **Claude Code** | `claude` | Marshal, Worker, Reviewer, or final checker | Run `claude` and sign in |
 | **OpenAI Codex** | `codex` | Marshal, Worker, Reviewer, or final checker | Run `codex login` |
-| **OpenCode** | `opencode` | Marshal, Worker, Reviewer, or final checker | Sign in with `opencode auth login` |
+| **OpenCode** | `opencode` | Worker and hand-in reviewer | Sign in with `opencode auth login` |
 | **Antigravity** | `agy` | Marshal, Worker (Linux only), Reviewer, or final checker | Run `agy` and sign in |
 
 Marshal uses the CLIs already installed on your system. It does not bundle agent binaries, proxy credentials, or manage API billing.
@@ -73,13 +73,12 @@ if no provider qualifies, the run pauses with the reason.
 
 ## Choosing the Marshal
 
-The Marshal is the provider you talk to. Claude Code, Codex, Antigravity and
-OpenCode can each be the Marshal, and each opens in its own interface.
+The Marshal is the provider you talk to. Claude Code, Codex or Antigravity
+can be the Marshal. OpenCode remains available for worker tasks and hand-in reviews.
 
 - **At first start**, nobody is asked. Marshal chooses the Marshal by itself
   from the providers that are installed, switched on in the project's settings,
-  signed in and not out of limit: Claude Code first, then Codex, then the
-  others. It keeps the one you chose earlier while that one can plan. The
+  signed in and not out of limit: Claude Code first, then Codex, then Antigravity. It keeps the one you chose earlier while that one can plan. The
   first-run screen shows each provider's sign-in state and how to sign in, and
   does not show this choice. Claude Code plans on `opus` and Codex on
   `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
@@ -102,7 +101,7 @@ for every provider. What it may do depends on the work mode.
 **In Manual (default edition)** the chat is as free as the provider's own CLI.
 Marshal adds no read-only settings: Claude Code keeps its shell and its own
 permission prompts, Codex uses the approval and sandbox settings of your own
-Codex configuration, and OpenCode and Antigravity keep theirs. The chat does
+Codex configuration, and Antigravity keeps its own. The chat does
 plain orders itself. A new chat opens empty, and Marshal types nothing
 into it on its own. Permission
 prompts are the provider's own. With Marshal's own chat
@@ -122,17 +121,11 @@ keeps it from doing so differs by provider:
   asking, every write it was not given, so the CLI itself refuses project
   writes; only `.marshal/marshal` and `.marshal/proposals`, where the Marshal
   writes its plan files, stay writable.
-- **OpenCode and Antigravity** (default edition) start under their own
-  permission modes. Marshal does **not** make them read-only: their edit and
-  shell tools follow the provider's own settings and approval prompts. Marshal
-  only denies OpenCode its own subagents (`task`), and keeps both chats off
-  its own private state: `sqlite3`, `tmux` (the Board runs in a tmux pane) and
-  Marshal's private state files (its database, knowledge, backups and
-  architecture folders) are denied, to OpenCode in the launch's own
-  configuration and to agy in session settings (unless you pass your own
-  `--settings`), which also ask before `ssh`, `scp`, `sftp`, `rsync` and
-  `sudo`. That guard is the same in Manual and in Auto, and it is the only
-  one: nothing in your project is denied. What stops a project change
+- **Antigravity** (default edition) uses its own permission prompts. Unless
+  you pass your own `--settings`, Marshal's agy session settings deny access to
+  `sqlite3`, `tmux` and Marshal's private state files and ask before `ssh`,
+  `scp`, `sftp`, `rsync` and `sudo`. That guard applies in Manual and Auto.
+  What stops a project change
   there is the Marshal's instructions and, after the fact, the plan-only guard:
   while the chat is open and no run executes, a project file that changes is
   shown on the Board as a decision to keep or undo.
@@ -144,13 +137,11 @@ Switching the work mode restarts an open chat, so it starts with the new
 mode's settings.
 
 Marshal names a provider's working Marshal as working: once its chat has
-answered (or, for OpenCode, made its first MARSHAL tool call) within the last
+answered within the last
 day, Home and `marshal doctor` no longer say its sign-in is not checked. Its
 workers still need one check (`y` on Home or `v` in Providers). This does not
 apply when the Marshal's provider is the only one that could run the final
-check and none is checked (doctor then still names the planner check), to an
-OpenCode Marshal in the governed edition (which does not read the Marshal's
-step log). It has not been tried with an Antigravity Marshal yet.
+check and none is checked (doctor then still names the planner check). It has not been tried with an Antigravity Marshal yet.
 `/view chat native` selects Marshal's own chat for the project when the
 provider supports it: Marshal then shows the messages and replies itself. In
 this command `native` means Marshal's own chat, not the provider's interface.
@@ -248,7 +239,7 @@ model field and an effort field that are saved together or not at all.
 
 The Marshal chat, however it starts, and the Marshal's own review, planning
 and draft turns run the model you selected for the Marshal's provider (Claude
-Code `--model`, Codex `-m`, OpenCode through its launch configuration). With
+Code `--model`, Codex `-m`). With
 no selection the provider's own default applies. agy's Marshal runs
 Gemini 4 Neon, the family its limit is judged on, when agy offers such a
 model. When agy lists none (or cannot list its models), the chat runs agy's
@@ -266,16 +257,14 @@ OpenCode does not report which model it would use, and its terminal interface
 takes no `--model` flag. Choose one with `/model select opencode <provider/model>`
 (`/opencode models` lists what your OpenCode offers and marks the free ones);
 Marshal checks that OpenCode offers it and keeps the choice for the project.
-The Marshal chat and OpenCode sessions opened from the Board run it from their
+OpenCode sessions opened from the Board run it from their
 next start, set through OpenCode's own per-launch configuration (OpenCode 2.x
 reads that only on its own server, so these launches add `--standalone`), and the
-harness check probes it; workers run the model once it is checked. The
-Marshal's own review, planning and draft turns run it too, with the read-only
-Marshal MCP server. Without a
+harness check probes it; workers run the model once it is checked. Without a
 choice, `MARSHAL_OPENCODE_MODEL` names the model, then the last checked one,
-then OpenCode's own configuration. Both pickers show the OpenCode row's model.
+then OpenCode's own configuration. The task picker shows the OpenCode row's model.
 
-In the Marshal chat and in OpenCode sessions opened from the Board, OpenCode's
+In OpenCode sessions opened from the Board, OpenCode's
 own subagents are turned off for that launch (`permission.task` is `deny`
 unless your own OpenCode configuration sets it), so a "tasks" order goes
 through Marshal's tasks, review and merge instead of OpenCode subagents in

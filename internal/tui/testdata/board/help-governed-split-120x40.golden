@@ -26,7 +26,7 @@
 [2m      [0m [38;5;239m│[0m              From-you card, answer yes               [1mMARSHAL[0m                                            [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1mw          [0m open the Web Board: every card           [1mCtrl+K     [0m change the Marshal                    [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1ms          [0m say it to the Marshal, Enter             [1mF11        [0m Switch focus between chat and Board   [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+X     [0m Stop running work (press twice)          [1m/          [0m Open command completion               [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+X     [0m Stop (Ctrl+X or Shift+X twice)           [1m/          [0m Open command completion               [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1mq          [0m leave: q asks, then ⏎ leaves this        [1mspace  Ctrl+K[0m all actions; type to filter         [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m              terminal                                 [1mCtrl+K     [0m Open the keys help overlay            [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m  [1my          [0m do the safe step named under From you    [1mCtrl+C     [0m interrupt; twice to exit              [38;5;239m│[0m[2m      [0m

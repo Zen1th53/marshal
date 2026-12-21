@@ -841,7 +841,9 @@ type Run struct {
 	// DeliveryKind names how a closed run was proven before delivery.
 	// Empty is the full canonical proof.
 	DeliveryKind string `json:",omitempty"`
-	// ManualVerificationCommit records a successful check ordered by the owner.
+	// FinalCheckSkipped distinguishes a successful exit from full execution.
+	FinalCheckSkipped bool `json:",omitempty"`
+	// ManualVerificationCommit binds an eligible final check to its head.
 	ManualVerificationCommit string `json:",omitempty"`
 }
 

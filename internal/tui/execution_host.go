@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -141,6 +142,9 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 				id = state.RunID
 				if provider == "" {
 					provider = state.Provider
+					if !providerspec.CanBeMarshal(provider) {
+						provider = ""
+					}
 				}
 				m.mu.Lock()
 				m.runID = id
@@ -216,6 +220,9 @@ func (w *Workspace) marshalHostAmendDecision(ctx context.Context, approve bool) 
 func hostMarshalPanel(state control.MarshalExecutionState, provider string) *MarshalPanel {
 	if provider == "" {
 		provider = state.Provider
+		if !providerspec.CanBeMarshal(provider) {
+			provider = ""
+		}
 	}
 	note := "running"
 	if !state.Running {

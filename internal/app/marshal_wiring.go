@@ -33,6 +33,9 @@ type MarshalWiring struct {
 	SessionID string
 	// Provider is the Marshal model's CLI: "codex", "claude" or "agy".
 	Provider string
+	// RunManagementOnly permits a missing planner for an existing run.
+	// The service retains the constitutional gate but has no model or drivers.
+	RunManagementOnly bool
 	// TurnModel names the model the Marshal's turns run on provider: the
 	// model the surface's Marshal chat runs. nil leaves each CLI's default
 	// (OpenCode: the owner's saved model).
@@ -55,6 +58,17 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	s := r.Marshal()
 	if s == nil {
 		return nil, errors.New("marshal: no project is open")
+	}
+	if w.RunManagementOnly && w.Provider == "" && w.Approver != nil {
+		s.GateState = s.observedGateState
+		s.ApprovalActor = w.Approver
+		return s, nil
+	}
+	if spec, ok := providerspec.Lookup(w.Provider); ok {
+		if !providerspec.CanBeMarshal(spec.ID) {
+			return nil, errors.New(providerspec.OpenCodeWorkerOnly)
+		}
+		w.Provider = spec.ID
 	}
 	if !slices.Contains(MarshalProviders(), w.Provider) {
 		return nil, fmt.Errorf("marshal: unsupported Marshal model provider %q", w.Provider)
@@ -338,6 +352,15 @@ func (s *MarshalService) verifyByChecks(ctx context.Context, run marshal.Run, he
 	return s.verifyByChecksWithProof(ctx, run, head, false, nil)
 }
 
+const skippedFinalTests = "Some integrated tests were not run."
+
+func integratedCheckStatus(record marshal.CommandRecord) verification.Status {
+	if record.CheckSkipped() {
+		return verification.StatusSkipped
+	}
+	return verification.StatusPass
+}
+
 func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marshal.Run, head string, proofRequired bool, efforts map[string]string) (verification.Session, verification.Binding, error) {
 	runID := marshalRunID(run)
 	dir := filepath.Join(s.Worktrees, integrationTaskID(runID, run))
@@ -365,7 +388,7 @@ func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marsha
 			continue
 		}
 		for i, c := range t.Checks {
-			status := verification.StatusPass
+			var status verification.Status
 			var checkErr error
 			var observed *marshal.CommandRecord
 			if governed {
@@ -388,6 +411,8 @@ func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marsha
 			}
 			if checkErr != nil {
 				status = verification.StatusFail
+			} else {
+				status = integratedCheckStatus(*observed)
 			}
 			id := fmt.Sprintf("%s#%d", t.PlanTaskID, i)
 			if err := s.appendMarshalRuntimeCheck(ctx, proof, id, t, c, observed, checkErr); err != nil {
@@ -501,4 +526,9 @@ func crossReviewProvider(installed, tried []string, marshalProvider, taskID stri
 		provider = installed[0]
 	}
 	return provider, nil
+}
+
+// PlannerProviders filters the edition's role list without changing worker failover or reviews.
+func PlannerProviders() []string {
+	return slices.DeleteFunc(MarshalProviders(), func(p string) bool { return !providerspec.CanBeMarshal(p) })
 }

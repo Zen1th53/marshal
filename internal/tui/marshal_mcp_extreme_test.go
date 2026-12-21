@@ -25,6 +25,10 @@ func TestExtremeMarshalMCPLaunchConfig(t *testing.T) {
 			protocol := "MARSHAL PROTOCOL\nTest extreme instructions"
 
 			args, env, dir, err := prepareMarshalLaunch(provider, root, nil, protocol, false, "")
+			if provider == "opencode" {
+				checkWorkerOnlyLaunch(t, args, env, dir, err)
+				return
+			}
 			if err != nil {
 				t.Fatalf("%s prepareMarshalLaunch failed: %v", provider, err)
 			}
@@ -93,35 +97,6 @@ func TestExtremeMarshalMCPLaunchConfig(t *testing.T) {
 				}
 				if !argsHavePair(server.Args, "--role", "marshal") {
 					t.Errorf("claude mcp args missing role marshal: %v", server.Args)
-				}
-
-			case "opencode":
-				// OpenCode should have OPENCODE_CONFIG_CONTENT in env
-				var configContent string
-				for _, e := range env {
-					if strings.HasPrefix(e, "OPENCODE_CONFIG_CONTENT=") {
-						configContent = strings.TrimPrefix(e, "OPENCODE_CONFIG_CONTENT=")
-						break
-					}
-				}
-				if configContent == "" {
-					t.Fatalf("opencode missing OPENCODE_CONFIG_CONTENT in env: %v", env)
-				}
-				var cfg struct {
-					MCP map[string]struct {
-						Type    string   `json:"type"`
-						Command []string `json:"command"`
-					} `json:"mcp"`
-				}
-				if err := json.Unmarshal([]byte(configContent), &cfg); err != nil {
-					t.Fatalf("failed to parse opencode config: %v", err)
-				}
-				server, ok := cfg.MCP["marshal"]
-				if !ok || server.Type != "local" {
-					t.Fatalf("opencode config missing local 'marshal' server: %v", cfg)
-				}
-				if !argsHavePair(server.Command, "--role", "marshal") {
-					t.Errorf("opencode command missing role marshal: %v", server.Command)
 				}
 
 			case "antigravity":
@@ -258,8 +233,10 @@ func TestExtremeMCPNeverEditsUserGlobalConfig(t *testing.T) {
 	root := t.TempDir()
 	// Run launch configuration for all providers
 	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
-		_, _, dir, err := prepareMarshalLaunch(provider, root, nil, "MARSHAL PROTOCOL\nTest", false, "")
-		if err != nil {
+		args, env, dir, err := prepareMarshalLaunch(provider, root, nil, "MARSHAL PROTOCOL\nTest", false, "")
+		if provider == "opencode" {
+			checkWorkerOnlyLaunch(t, args, env, dir, err)
+		} else if err != nil {
 			t.Fatalf("%s launch failed: %v", provider, err)
 		}
 		if dir != nil {
@@ -297,7 +274,9 @@ func TestExtremeMCPWithFakeProviderCLIs(t *testing.T) {
 
 	for _, provider := range []string{"codex", "claude", "agy", "opencode"} {
 		args, env, dir, err := prepareMarshalLaunch(provider, root, nil, "MARSHAL PROTOCOL\nTest", false, "")
-		if err != nil {
+		if provider == "opencode" {
+			checkWorkerOnlyLaunch(t, args, env, dir, err)
+		} else if err != nil {
 			t.Fatalf("%s launch failed with fake CLIs: %v", provider, err)
 		}
 		if dir != nil {

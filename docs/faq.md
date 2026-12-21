@@ -27,7 +27,7 @@ governed edition keep their checks.
 
 ## Which agent can be the Marshal?
 
-Any of Claude Code, Codex, Antigravity and OpenCode, each in its own interface.
+Claude Code, Codex or Antigravity, each in its own interface. OpenCode is available for worker tasks.
 Marshal picks the planner at first start. To change it later, choose **Change the Marshal** from **Ctrl+K**. Choose the model with
 `/model select <provider> <model>`. See [Providers](providers.md#choosing-the-marshal).
 
