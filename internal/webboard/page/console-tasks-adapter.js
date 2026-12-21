@@ -58,6 +58,15 @@ function detailsKey(frame, runId) {
   return JSON.stringify([runId, frame.top && frame.top.project, frame.settingsActions && frame.settingsActions.projectId, tasks, bindings]);
 }
 
+// The server renews an action's one-use token as soon as a confirmation opens.
+// The page looks the token up when it sends, so the pane does without it: a
+// renewed token alone must not redraw the actions under an open confirmation.
+function withoutTokens(frame) {
+  if (!frame.settingsActions) return frame;
+  const bare = capabilities(frame).map(({ token, ...c }) => c);
+  return {...frame, settingsActions: {...frame.settingsActions, capabilities: bare}};
+}
+
 // A new run revision redraws the same actions. While they still address the
 // same attempt, keepDrafts carries typed text into the redrawn fields; a new
 // attempt starts empty.
@@ -123,6 +132,7 @@ export function mountConsoleTasks(root, view, controller = {}) {
 
   function update(frame) {
     if (disposed || !frame || !frame.top) return;
+    frame = withoutTokens(frame);
     const runId = typeof controller.evGet === "function" ? trustedRunId(frame) : "";
     if (!runId) {
       key = null;

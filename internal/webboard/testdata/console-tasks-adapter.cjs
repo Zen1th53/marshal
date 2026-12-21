@@ -21,6 +21,7 @@ class Element {
   get firstChild() { return this.children[0]; }
   get parentElement() { return this.parentNode; }
   get isConnected() { return this === this.ownerDocument.body || !!this.parentNode?.isConnected; }
+  get lastChild() { return this.children.at(-1); }
   get nextSibling() { return this.parentNode?.children[this.parentNode.children.indexOf(this) + 1]; }
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return this.attrs[name] ?? null; }
@@ -56,14 +57,16 @@ function page() {
   const doc = {createElement: tag => new Element(tag, doc)};
   doc.body = new Element("body", doc);
   doc.activeElement = doc.body;
-  const previews = [], reads = [];
+  const previews = [], reads = [], said = [];
   // The page's own functions, as app.js defines them.
   const context = vm.createContext({
     document: doc, crypto: require("node:crypto").webcrypto, Uint8Array, frame: null,
     auth: () => ({Authorization: "Bearer " + cfg.token}),
-    boardFetch: (path, options) => fetch(cfg.board + path, options),
-    feedback() {},
-    previewSetting: (body, trigger) => previews.push({body, trigger})
+    // A browser names the page's own origin on every POST.
+    boardFetch: (path, options) => fetch(cfg.board + path, {...options, headers: {...options.headers, Origin: cfg.board}}),
+    feedback: (kind, text) => { if (text) said.push(text); },
+    route: {name: "console"}, commandPreview: null, refresh: () => Promise.resolve(),
+    sessionStorage: {getItem: () => null}, settingSubmitted: "submitted", SETTING_META: {}
   });
   const script = fs.readFileSync("page/app.js", "utf8");
   for (const [start, end] of [
@@ -72,12 +75,20 @@ function page() {
     ["  function workCapabilities(", "  var composerOps"],
     ["  function settingCapability(", "  // memDraft"],
     ["  function settingPost(", "  function settingReceipt("],
+    ["  function commandQuestion(", "  function scheduleSettingReceipt("],
     ["  function evGet(", "  function evStatus("]
   ]) {
     const from = script.indexOf(start), to = script.indexOf(end, from);
     assert.ok(from >= 0 && to > from, start);
     vm.runInContext(script.slice(from, to), context);
   }
+  // Every request goes on to the page's own confirmation and is noted here.
+  const confirm = context.previewSetting;
+  context.previewSetting = (body, trigger) => {
+    const opened = confirm(body, trigger);
+    previews.push({body, trigger, opened});
+    return opened;
+  };
   // Reads pass through here so the test can count, hold or drop them.
   let hold = null, drop = 0;
   const controller = {
@@ -91,7 +102,7 @@ function page() {
     renderReviewWaitActions: context.renderReviewWaitActions
   };
   const slot = doc.body.appendChild(doc.createElement("div"));
-  return {doc, slot, context, controller, previews, reads,
+  return {doc, slot, context, controller, previews, reads, said,
     holdReads(p) { hold = p; }, dropReads(n) { drop = n; }};
 }
 
@@ -177,18 +188,34 @@ function laneOf(slot, id) {
     assert.equal(p.doc.activeElement, redrawn);
     assert.deepEqual([redrawn.selectionStart, redrawn.selectionEnd], [4, 9]);
     open.one("ct-actions").tags("button")[0].onclick();
-    const fresh = p.previews.pop().body;
+    const {body: fresh, opened} = p.previews.pop();
     assert.deepEqual([fresh.revision, fresh.attemptId], [body.revision + 1, "a1-T1"]);
+
+    // The page's own confirmation opens in the row over a request the server
+    // accepted. That spends the action's token; the frame with the new one
+    // leaves the confirmation, its focus and the typed reason alone.
+    await opened;
+    const {panel} = p.context.commandPreview;
+    assert.equal(panel.parentNode, redrawn.parentNode);
+    assert.match(panel.textContent, /^Return task T1 for rework.*half-typed reason/);
+    const confirm = p.doc.activeElement, token = frame.settingsActions.capabilities[0].token;
+    assert.equal(confirm.textContent, "Confirm");
+    frame = await boardFrame();
+    assert.notEqual(frame.settingsActions.capabilities[0].token, token);
+    p.context.frame = frame;
+    await pane.update(frame);
+    assert.equal(p.doc.activeElement, confirm);
+    assert.equal(open.one("ct-actions").tags("input")[0], redrawn);
+    panel.lastChild.onclick(); // Cancel
 
     // The attempt changes before the page hears of it: the server refuses the
     // action, and the refusal leaves the open row and the typed reason alone.
     const seen = p.reads.length;
     await step("attempt2");
-    await assert.rejects(p.context.settingPost({...fresh, preview: true}), error => {
-      // The server's own words, not the page's guess before sending.
-      assert.ok(error.message && !/currently unavailable/.test(error.message), error.message);
-      return true;
-    });
+    open.one("ct-actions").tags("button")[0].onclick();
+    await p.previews.pop().opened;
+    assert.equal(p.context.commandPreview, null);
+    assert.match(p.said.at(-1), /settings or session changed/);
     assert.equal(p.slot.one("ct-open"), open);
     assert.equal(redrawn.value, "half-typed reason");
 
