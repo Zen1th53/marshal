@@ -761,7 +761,7 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"color boundary", "status\x1b[38:5:1mMARSHAL_MCP_" + "TOKEN=", "QXZ", " after"},
 		{"mixed controls", "status\rMARSHAL_\x00MCP_" + "TOKEN=", "Q\x1b[2KXZ", " after"},
 		{"mixed password", "status\rpass\x00word=", "QXZ", " after"},
-		{"mixed authorization", "status\u200bAuthor\x1b[2Kization: Basic ", "QXZ", " after"},
+		{"mixed authorization", "status\u200bAuthor\x1b[2Kization: Basic ", "QXJ", " after"},
 		{"mixed token", "status\x1b[2Kgh\x00p_", "QXZ", " after"},
 		{"continued assignment", "MARSHAL_MCP_" + "TOKEN=", "Q\\\nXZ", " after"},
 		{"continued password", "password=\\\r\n  ", "Q\\\r\nXZ", " after"},
@@ -771,6 +771,7 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"escaped property", `{"p\u0061ssword":`, `"Q XZ"`, `,"ok":true}`},
 		{"formatted property", "{\n  \"passwor\\u0064\" :\n  ", `"Q\" XZ"`, "\n}"},
 		{"escaped numeric property", `{"passw\u006frd":`, "777", "}"},
+		{"escaped w property", `{"pass\u0077ord":`, "888", "}"},
 		{"escaped board", `"http://localhost:8080/?t\u003d`, "QXZ", `"`},
 		{"escaped colon", `"password\u003A`, "QXZ", ` after"`},
 		{"escaped command", `{"cmd":"password\u003D`, `\"Q XZ\"`, ` after"}`},
@@ -824,6 +825,16 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"wrapped", "https://host.invalid/?\n│ t=", "QX\n│ XZ", " after"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			sentinels := "QXZqxz7"
+			switch tc.value {
+			case "QXJ": // The header itself contains z.
+				sentinels = "QXJqxj7"
+			case "888": // The incomplete escape can expose a literal 7.
+				sentinels = "QXZqxz8"
+			}
+			if strings.ContainsAny(tc.prefix+tc.suffix+redaction.Marker, sentinels) {
+				t.Fatal("sentinel overlaps nonsecret text")
+			}
 			full := tc.prefix + tc.value + tc.suffix
 			check := func(records []ThreadRecord, state ThreadState, split int) {
 				t.Helper()
@@ -833,7 +844,7 @@ func TestThreadCredentialSplits(t *testing.T) {
 				}
 				turn := got.Turns[0]
 				block := turn.Blocks[0]
-				if block.ID != 2 || block.State != state || strings.ContainsAny(block.Text+turn.Prompt, "QXZqxz7") {
+				if block.ID != 2 || block.State != state || strings.ContainsAny(block.Text+turn.Prompt, sentinels) {
 					t.Fatalf("unsafe snapshot or invalid block at %d (%s)", split, state)
 				}
 			}
@@ -859,7 +870,7 @@ func TestThreadCredentialSplits(t *testing.T) {
 				if i < len(full) {
 					check(append(rs, textRecord(3, ct.EventTextDelta, full[i:])), ThreadStreaming, i)
 					checkThreadFinalSplit(t, full, i, func(left, right string) bool {
-						return !strings.ContainsAny(left+right, "QXZqxz7")
+						return !strings.ContainsAny(left+right, sentinels)
 					})
 				}
 			}
