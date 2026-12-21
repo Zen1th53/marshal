@@ -39,6 +39,7 @@ type ThreadBlock struct {
 }
 
 const (
+	threadDisplayBytes  = 4096
 	threadIdentityLimit = 1024
 	threadContextBytes  = 32 * 1024 // match the projection's detection budget
 )
@@ -70,47 +71,91 @@ func (s *Server) threadForFrame(authorized string, records []vm.ThreadRecord, kn
 		}
 	}
 	snapshot := vm.ProjectThread(records)
-	return s.mapThread(authorized, snapshot, known, private, threadFinals(snapshot, records))
+	return s.mapThread(authorized, snapshot, known, private, threadSources(snapshot, records))
 }
 
-// A projected placeholder can erase an opening quote or part of a header.
-// Keep references only for visible final text, for detection only. A final
-// replacing deltas retains the sequence of the first delta.
-func threadFinals(snapshot vm.Thread, records []vm.ThreadRecord) map[uint64]string {
-	finals := make(map[uint64]string)
+// Keep detection inputs private and bounded to the VM's visible window.
+// A block is keyed by its first observation, even when a final replaces
+// several deltas or a tool appears ahead of it in display order.
+type threadSource struct {
+	message  string
+	text     string
+	complete bool
+	stream   strings.Builder
+	overflow bool
+}
+
+// The VM labels turns with t followed by the first owner sequence.
+// A missing association must never fall back to projected prose.
+func threadOwnerSeq(id string) uint64 {
+	seq, err := strconv.ParseUint(strings.TrimPrefix(id, "t"), 10, 64)
+	if err != nil || id != "t"+strconv.FormatUint(seq, 10) {
+		return 0
+	}
+	return seq
+}
+
+func threadSources(snapshot vm.Thread, records []vm.ThreadRecord) map[uint64]*threadSource {
+	visible := make(map[uint64]*threadSource)
 	for _, turn := range snapshot.Turns {
+		if seq := threadOwnerSeq(turn.ID); seq != 0 {
+			visible[seq] = &threadSource{}
+		}
 		for _, b := range turn.Blocks {
-			if b.Kind == chattransport.EventText && b.State == vm.ThreadComplete {
-				finals[b.ID] = ""
-			}
+			visible[b.ID] = &threadSource{complete: b.State == vm.ThreadComplete}
 		}
 	}
 	type message struct{ turn, id string }
-	pending := make(map[message]uint64)
+	pending := make(map[message]*threadSource)
 	var last uint64
 	for _, r := range records {
+		if r.Seq == 0 || r.Seq > last+1 {
+			break
+		}
 		if r.Seq <= last {
 			continue
-		}
-		if r.Seq != last+1 {
-			break
 		}
 		last = r.Seq
 		e := r.Event
 		key := message{e.TurnID, e.MessageID}
-		if _, visible := finals[r.Seq]; visible {
-			pending[key] = r.Seq
+		if src := visible[r.Seq]; src != nil {
+			switch e.Kind {
+			case "":
+				src.text = r.Turn.Text
+			case chattransport.EventToolUse:
+				src.text = e.ToolName
+			case chattransport.EventTextDelta, chattransport.EventText:
+				src.message = e.MessageID
+				pending[key] = src
+			}
 		}
-		if id, ok := pending[key]; ok && e.Kind == chattransport.EventText {
-			finals[id] = e.Text
+		src := pending[key]
+		if src == nil {
+			continue
+		}
+		switch e.Kind {
+		case chattransport.EventText:
+			if src.complete {
+				src.text = e.Text
+			}
 			delete(pending, key)
+		case chattransport.EventTextDelta:
+			if src.complete || src.overflow {
+				continue
+			}
+			if len(e.Text) > threadContextBytes-src.stream.Len() {
+				src.overflow = true
+				continue
+			}
+			src.stream.WriteString(e.Text)
+			src.text = src.stream.String()
 		}
 	}
-	return finals
+	return visible
 }
 
 // mapThread consumes only the verified projection and its full masking policy.
-func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identities []string, finals map[uint64]string) *Thread {
+func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identities []string, sources map[uint64]*threadSource) *Thread {
 	known := append([]string{source}, identities...)
 	known = append(known, secrets...)
 	out := &Thread{Resync: snapshot.Resync, Truncated: snapshot.Truncated, Turns: []ThreadTurn{}}
@@ -136,14 +181,25 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 			continue
 		}
 		seen[t.ID] = true
+		seq := threadOwnerSeq(t.ID)
+		if sources != nil && sources[seq] == nil {
+			return nil
+		}
 		row := ThreadTurn{
 			ID:     s.threadKey(source, t.ID, ""),
 			State:  threadState(t.State, "", out.Resync),
-			Prompt: out.display(maskThreadText(redaction.Private(out.normalize(t.Prompt)), known, snapshot.Truncated), secrets),
+			Prompt: out.maskField(t.Prompt, sources[seq], known, secrets, snapshot.Truncated),
 			Blocks: []ThreadBlock{},
 		}
 		blocks := make(map[uint64]bool)
-		var originals []string
+		partial := snapshot.Truncated || out.Resync || t.State != vm.ThreadComplete
+		type group struct {
+			indices []int
+			fields  []string
+			inputs  []*threadSource
+			pending bool
+		}
+		groups := make(map[string]*group)
 		for i, b := range t.Blocks {
 			if i == 16 {
 				out.Truncated = true
@@ -154,15 +210,37 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 				continue
 			}
 			blocks[b.ID] = true
-			originals = append(originals, finals[b.ID])
+			src := sources[b.ID]
+			if sources != nil && src == nil {
+				return nil
+			}
+			var text string
+			if b.Kind == chattransport.EventText && src != nil {
+				g := groups[src.message]
+				if g == nil {
+					g = &group{}
+					groups[src.message] = g
+				}
+				g.indices = append(g.indices, len(row.Blocks))
+				g.fields = append(g.fields, out.normalize(b.Text))
+				g.inputs = append(g.inputs, src)
+				g.pending = g.pending || !src.complete
+			} else {
+				text = out.maskField(b.Text, src, known, secrets, b.Kind == chattransport.EventText && partial)
+			}
 			row.Blocks = append(row.Blocks, ThreadBlock{
 				ID:    s.threadKey(source, t.ID, strconv.FormatUint(b.ID, 10)),
 				Kind:  string(b.Kind),
 				State: threadState(b.State, b.Kind, out.Resync || row.State != "running"),
-				Text:  out.normalize(b.Text),
+				Text:  text,
 			})
 		}
-		row.maskBlocks(out, known, secrets, originals)
+		for _, g := range groups {
+			out.maskFields(g.fields, g.inputs, known, secrets, partial || g.pending, snapshot.Truncated)
+			for j, i := range g.indices {
+				row.Blocks[i].Text = g.fields[j]
+			}
+		}
 		out.Turns = append(out.Turns, row)
 	}
 	if len(out.Turns) == 0 && !out.Resync {
@@ -209,13 +287,11 @@ func threadState(state vm.ThreadState, kind chattransport.EventKind, inactive bo
 
 // Private masks a home directory but leaves its descendants visible.
 // Withhold path-bearing tokens, including relative and Windows paths.
-var threadQuotedPath = regexp.MustCompile(`"[^"]*[/\\][^"]*(?:"|$)|'[^']*[/\\][^']*(?:'|$)|` +
+var threadQuotedPath = regexp.MustCompile(`"[^"]*[/\\][^"]*(?:"|$)|(?:^|[\s(\[{=,:;|&])('[^']*[/\\][^']*(?:'|$))|` +
 	"`[^`]*[/\\\\][^`]*(?:`|$)")
 var threadPath = regexp.MustCompile(`[^\s/\\]*[/\\]\S*`)
 
 // Mask joined values at their original offsets, including partial links.
-// A projected row can already end in a replacement marker when only the
-// first part of a credential was visible to the projection.
 var threadCredentials = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:^|[^a-z0-9_-])--?(?:[a-z0-9]+[-_])*` +
 		`(?:token|e[-_]?mail|password|passwd|passphrase|secret|api[-_]?key|access[-_]?key|private[-_]?key|auth|credentials?|cookie|bearer)` +
@@ -228,116 +304,132 @@ var threadCredentials = []*regexp.Regexp{
 func (out *Thread) normalize(text string) string {
 	// Reject oversized inputs before scanning. ProjectThread already caps
 	// each field, so an oversized value did not come from that projection.
-	if len(text) > 4096 || !utf8.ValidString(text) {
+	if len(text) > threadDisplayBytes || !utf8.ValidString(text) {
 		out.Truncated = true
 		return ""
 	}
 	return constitution.HideMarshalProtocol(redaction.StripDiagnosticControls(text))
 }
 
-// Scan before Private can shorten a quoted flag value in the first
-// row and lose the delimiter needed to recognize its continuation.
-func (row *ThreadTurn) maskCredentials(known, originals []string) {
-	var stream strings.Builder
-	for _, b := range row.Blocks {
-		if b.Kind == string(chattransport.EventText) {
-			stream.WriteString(b.Text)
-		}
+var threadControlSequence = regexp.MustCompile(`(?:\x1b\[|\x{9b})[0-?]*[ -/]*(?:[@-~]|$)`)
+
+func (out *Thread) maskField(text string, src *threadSource, known, secrets []string, partial bool) string {
+	field := out.normalize(text)
+	if src == nil {
+		// Projection-only callers have no original offsets.
+		return out.display(maskThreadText(redaction.Private(field), known, partial), secrets)
 	}
-	text := stream.String()
-	var masked []byte
-	scan := func(left string, offset int) {
-		input := left + text[offset:]
-		boundary := len(left)
-		for _, pattern := range threadCredentials {
-			for _, span := range pattern.FindAllStringSubmatchIndex(input, -1) {
-				if boundary != 0 && span[0] >= boundary {
-					break
-				}
-				if span[3] <= boundary {
-					continue
-				}
-				if masked == nil {
-					masked = []byte(text)
-				}
-				start := max(span[2], boundary) - boundary
-				end := span[3] - boundary
-				clear(masked[offset+start : offset+end])
+	fields := []string{field}
+	out.maskFields(fields, []*threadSource{src}, known, secrets, partial, partial)
+	return fields[0]
+}
+
+// Detect on both sides of each original boundary before clipping, sanitizing
+// or replacing any matches. Only bytes from the verified display can survive.
+func (out *Thread) maskFields(fields []string, sources []*threadSource, known, secrets []string, partial, clipped bool) {
+	original := make([]string, len(fields))
+	for i, src := range sources {
+		// A malformed observation can stop the VM before a later delta
+		// even without a sequence gap. Do not infer its accepted length.
+		uncertain := out.Resync && src.stream.Len() != 0 && src.text != fields[i]
+		if uncertain || src.overflow || len(src.text) == 0 || len(src.text) > threadContextBytes || !utf8.ValidString(src.text) {
+			out.Truncated = true
+			for j := range fields {
+				fields[j] = redaction.Marker
 			}
+			return
+		}
+		original[i] = redaction.StripDiagnosticControls(threadControlSequence.ReplaceAllString(src.text, ""))
+	}
+	text := strings.Join(original, "")
+	masked := maskThreadText(text, known, partial)
+	for _, pattern := range threadCredentials {
+		for _, span := range pattern.FindAllStringSubmatchIndex(text, -1) {
+			clear(masked[span[2]:span[3]])
 		}
 	}
-	scan("", 0)
-	// Recheck changed boundaries against the original left side. Only
-	// offsets in the projected suffix may be masked, never copy source
-	// bytes into a display row.
-	offset := 0
-	for i, b := range row.Blocks {
-		if b.Kind != string(chattransport.EventText) {
-			continue
+	display := maskThreadText(strings.Join(fields, ""), known, partial)
+	for i, field := range fields {
+		raw := original[i]
+		part := display[:len(field)]
+		threadApplyMask(part, field, raw, masked[:len(raw)])
+		if clipped || !sources[i].complete && partial {
+			clear(part[len(field)-threadSuffix(field, known):])
 		}
-		offset += len(b.Text)
-		left := originals[i]
-		if left == "" || left == b.Text || offset == len(text) {
-			continue
-		}
-		if len(left) > threadContextBytes || !utf8.ValidString(left) {
-			if masked == nil {
-				masked = []byte(text)
-			}
-			clear(masked[offset:])
-			break
-		}
-		scan(redaction.StripDiagnosticControls(left), offset)
+		fields[i] = redaction.Private(threadMask.ReplaceAllString(string(part), "[redacted]"))
+		display = display[len(field):]
+		masked = masked[len(raw):]
 	}
-	if masked == nil {
-		return
-	}
-	// Preserve the full extent of overlapping identities, secrets and
-	// paths before credential masking breaks their literal matches.
-	for _, span := range threadMask.FindAllIndex(maskThreadText(text, known, false), -1) {
-		part := masked[span[0]:span[1]]
-		if bytes.IndexByte(part, 0) >= 0 {
-			clear(part)
-		}
-	}
-	for i := range row.Blocks {
-		b := &row.Blocks[i]
-		if b.Kind == string(chattransport.EventText) {
-			n := len(b.Text)
-			b.Text = string(masked[:n])
-			masked = masked[n:]
-		}
+	// Private may shorten text. Recheck the resulting literals and enforce
+	// the wire limit after all substitutions, including marker expansion.
+	display = maskThreadText(strings.Join(fields, ""), known, partial)
+	for i, field := range fields {
+		fields[i] = out.display(display[:len(field)], secrets)
+		display = display[len(field):]
 	}
 }
 
-// A message can span multiple final blocks, even around a tool call. Scan
-// the text as one stream, then mask in place at the original byte offsets
-// so replay and streaming keep the same rows. Controls were removed by normalize.
-func (row *ThreadTurn) maskBlocks(out *Thread, known, secrets, originals []string) {
-	row.maskCredentials(known, originals)
-	var stream strings.Builder
-	for i := range row.Blocks {
-		b := &row.Blocks[i]
-		b.Text = redaction.Private(b.Text)
-		if b.Kind == string(chattransport.EventText) {
-			stream.WriteString(b.Text)
+var threadPlaceholder = regexp.MustCompile(`\[redacted\]|` + regexp.QuoteMeta(redaction.Marker))
+
+// Intersect source marks with unchanged display bytes. A VM substitution
+// can change length or remove a quote. Withhold the changed region instead
+// of searching for a missing delimiter in the following projected block.
+// A clipped display has no trustworthy right anchor.
+func threadApplyMask(dst []byte, field, raw string, masked []byte) {
+	if bytes.IndexByte(masked, 0) < 0 {
+		return
+	}
+	// A placeholder can also occur literally in the input. Only align
+	// interior runs with a unique source position.
+	apply := func(start, end, offset int) {
+		for i := start; i < end; i++ {
+			if masked[offset+i-start] == 0 {
+				dst[i] = 0
+			}
 		}
 	}
-	partial := out.Truncated || out.Resync || row.State != string(vm.ThreadComplete)
-	masked := maskThreadText(stream.String(), known, partial)
-	for i := range row.Blocks {
-		b := &row.Blocks[i]
-		if b.Kind == string(chattransport.EventToolUse) {
-			b.Text = out.display(maskThreadText(b.Text, known, false), secrets)
-			continue
-		}
-		n := len(b.Text)
-		if out.Truncated || b.State != string(vm.ThreadComplete) {
-			clear(masked[n-threadSuffix(b.Text, known) : n])
-		}
-		b.Text = out.display(masked[:n], secrets)
-		masked = masked[n:]
+	if strings.HasPrefix(raw, field) {
+		apply(0, len(field), 0)
+		return
 	}
+	left, right := 0, len(field)
+	for left < min(len(raw), right) && field[left] == raw[left] {
+		left++
+	}
+	for left > 0 && !utf8.RuneStart(field[left]) {
+		left--
+	}
+	apply(0, left, 0)
+	end := len(raw)
+	if len(field) <= threadDisplayBytes-utf8.UTFMax && len(raw) <= threadDisplayBytes {
+		for right > left && end > left && field[right-1] == raw[end-1] {
+			right--
+			end--
+		}
+		for right < len(field) && !utf8.RuneStart(field[right]) {
+			right++
+			end++
+		}
+		apply(right, len(field), end)
+	}
+	previous := left
+	for _, span := range threadPlaceholder.FindAllStringIndex(field[left:right], -1) {
+		start, stop := left+span[0], left+span[1]
+		if previous == left {
+			clear(dst[left:start])
+		} else if previous < start {
+			literal := field[previous:start]
+			at := strings.Index(raw[left:end], literal)
+			if at >= 0 && at == strings.LastIndex(raw[left:end], literal) {
+				apply(previous, start, left+at)
+			} else {
+				clear(dst[previous:start])
+			}
+		}
+		clear(dst[start:stop])
+		previous = stop
+	}
+	clear(dst[previous:right])
 }
 
 // Match against the original text so one replacement cannot hide part of
@@ -361,7 +453,10 @@ func maskThreadText(text string, known []string, partial bool) []byte {
 	if partial {
 		clear(masked[len(text)-threadSuffix(text, known):])
 	}
-	for _, span := range threadQuotedPath.FindAllStringIndex(text, -1) {
+	for _, span := range threadQuotedPath.FindAllStringSubmatchIndex(text, -1) {
+		if span[2] >= 0 {
+			span = span[2:]
+		}
 		clear(masked[span[0]:span[1]])
 	}
 	for _, span := range threadPath.FindAllStringIndex(text, -1) {
@@ -397,9 +492,9 @@ func (out *Thread) display(masked []byte, secrets []string) string {
 		}
 		return redaction.Marker
 	})
-	if len(text) > 4096 {
+	if len(text) > threadDisplayBytes {
 		out.Truncated = true
-		text = strings.ToValidUTF8(text[:4096], "")
+		text = strings.ToValidUTF8(text[:threadDisplayBytes], "")
 	}
 	return text
 }

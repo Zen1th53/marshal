@@ -384,3 +384,162 @@ func TestThreadFramePlaceholderContinuation(t *testing.T) {
 		t.Fatal("lost prose after closing quote")
 	}
 }
+
+func TestThreadFrameOriginalOverlap(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		known         []string
+	}{
+		{"known", "sample-message", []string{"amber violet"}},
+		{"identity", "amber violet", []string{}},
+		{"both", "violet indigo", []string{"amber violet"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			value := "before --password amber violet"
+			hidden := []string{"amber", "violet"}
+			if tc.name == "both" {
+				value += " indigo"
+				hidden = append(hidden, "indigo")
+			}
+			value += " after"
+			records := []vm.ThreadRecord{
+				{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: value}, State: vm.ThreadRunning},
+				{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventTextDelta, MessageID: tc.message, Text: value}},
+				{SessionID: "sample-session", Seq: 3, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: tc.message, Text: value}},
+				{SessionID: "sample-session", Seq: 4, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventResult}},
+			}
+			for _, replay := range [][]vm.ThreadRecord{records[:2], records} {
+				row := encodedThreadReplay(t, replay, tc.known, hidden...).Turns[0]
+				if len(row.Blocks) != 1 {
+					t.Fatal("missing reply")
+				}
+				for _, field := range []string{row.Prompt, row.Blocks[0].Text} {
+					if !strings.HasPrefix(field, "before ") || !strings.HasSuffix(field, " after") {
+						t.Fatal("lost text around overlapping values")
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestThreadFrameInterleavedMessages(t *testing.T) {
+	const session, turn = "sample-session", "sample-turn"
+	for _, tc := range []struct {
+		name, left, right string
+	}{
+		{"literal", "amber-", "violet"},
+		{"quoted", "--password 'amber ", "violet'"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			records := []vm.ThreadRecord{
+				{SessionID: session, Seq: 1, Turn: ct.Turn{Owner: true, ID: turn, Text: "inspect"}, State: vm.ThreadRunning},
+				{SessionID: session, Seq: 2, Event: ct.Event{TurnID: turn, Kind: ct.EventText, MessageID: "first-message", Text: "before " + tc.left}},
+				{SessionID: session, Seq: 3, Event: ct.Event{TurnID: turn, Kind: ct.EventText, MessageID: "other-message", Text: "independent reply"}},
+				{SessionID: session, Seq: 4, Event: ct.Event{TurnID: turn, Kind: ct.EventToolUse, ToolID: "sample-tool", ToolName: "Read"}},
+				{SessionID: session, Seq: 5, Event: ct.Event{TurnID: turn, Kind: ct.EventTextDelta, MessageID: "first-message", Text: tc.right[:5]}},
+				{SessionID: session, Seq: 6, Event: ct.Event{TurnID: turn, Kind: ct.EventTextDelta, MessageID: "first-message", Text: tc.right[5:] + " draft"}},
+				{SessionID: session, Seq: 7, Event: ct.Event{TurnID: turn, Kind: ct.EventText, MessageID: "first-message", Text: tc.right + " after"}},
+				{SessionID: session, Seq: 8, Event: ct.Event{TurnID: turn, Kind: ct.EventResult}},
+			}
+			var first []ThreadBlock
+			for _, n := range []int{4, 5, 6, 8} {
+				blocks := encodedThreadReplay(t, records[:n], []string{"amber-violet"}, "amber", "viole").Turns[0].Blocks
+				if len(blocks) != min(n-1, 4) || !strings.HasPrefix(blocks[0].Text, "before ") || blocks[1].Text != "independent reply" || blocks[2].Text != "Read" {
+					t.Fatal("changed intervening content or order")
+				}
+				for i, b := range first {
+					if b.ID == "" || b.ID != blocks[i].ID {
+						t.Fatal("unstable block key")
+					}
+				}
+				first = blocks
+			}
+			if first[3].State != "complete" || !strings.HasSuffix(first[3].Text, " after") || strings.Contains(first[3].Text, "draft") {
+				t.Fatal("lost final replacement or closing delimiter")
+			}
+		})
+	}
+}
+
+func TestThreadFrameClippedBoundary(t *testing.T) {
+	for _, tc := range []struct {
+		name, message string
+		known         []string
+	}{
+		{"known", "sample-message", []string{"amber-violet"}},
+		{"identity", "amber-violet", []string{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prefix := strings.Repeat("x", 4096)
+			records := []vm.ThreadRecord{
+				{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: "inspect"}, State: vm.ThreadRunning},
+				{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: tc.message, Text: prefix + "amber-"}},
+				{SessionID: "sample-session", Seq: 3, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: tc.message, Text: "violet after"}},
+				{SessionID: "sample-session", Seq: 4, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventResult}},
+			}
+			got := encodedThreadReplay(t, records, tc.known, "amber", "violet")
+			blocks := got.Turns[0].Blocks
+			if !got.Truncated || len(blocks) != 2 || blocks[0].Text != prefix || !strings.HasSuffix(blocks[1].Text, " after") {
+				t.Fatal("lost verified text at display limit")
+			}
+			records[1].Event.Text = strings.Repeat("x", threadContextBytes) + "amber-"
+			if !encodedThreadReplay(t, records, tc.known, "amber", "violet").Truncated {
+				t.Fatal("unreported detection overflow")
+			}
+		})
+	}
+}
+
+func TestThreadFrameContractionsAroundPaths(t *testing.T) {
+	for _, path := range []string{"/tmp/example", "'/tmp/example private file'", "'C:\\example private file'"} {
+		value := "don't inspect " + path + " until tomorrow, we'll wait"
+		records := []vm.ThreadRecord{
+			{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: value}, State: vm.ThreadRunning},
+			{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: "sample-message", Text: value}},
+		}
+		row := encodedThreadReplay(t, records, []string{}, "example", "private file").Turns[0]
+		if len(row.Blocks) != 1 {
+			t.Fatal("missing reply")
+		}
+		for _, field := range []string{row.Prompt, row.Blocks[0].Text} {
+			if !strings.HasPrefix(field, "don't inspect ") || !strings.HasSuffix(field, " until tomorrow, we'll wait") {
+				t.Fatal("apostrophe swallowed surrounding instructions")
+			}
+		}
+	}
+}
+
+func TestThreadFrameBetweenQuotedValues(t *testing.T) {
+	const value = `before --password "amber" keep this --token "violet" after`
+	records := []vm.ThreadRecord{
+		{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: value}, State: vm.ThreadRunning},
+		{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: "sample-message", Text: value}},
+	}
+	row := encodedThreadReplay(t, records, []string{}, "amber", "violet").Turns[0]
+	if len(row.Blocks) != 1 {
+		t.Fatal("missing reply")
+	}
+	for _, field := range []string{row.Prompt, row.Blocks[0].Text} {
+		if !strings.HasPrefix(field, "before ") || !strings.Contains(field, " keep this ") || !strings.HasSuffix(field, " after") {
+			t.Fatal("lost safe prose between quoted values")
+		}
+	}
+}
+
+func TestThreadFrameUnverifiedContinuation(t *testing.T) {
+	records := []vm.ThreadRecord{
+		{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: "inspect"}, State: vm.ThreadRunning},
+		{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: "sample-message", Text: "before amber-"}},
+		{SessionID: "sample-session", Seq: 3, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventTextDelta, MessageID: "sample-message", Text: "viole"}},
+		{SessionID: "sample-session", Seq: 4, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventResult}},
+		{SessionID: "sample-session", Seq: 5, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventTextDelta, MessageID: "sample-message", Text: "unverified"}},
+	}
+	for _, n := range []int{4, 5} {
+		got := encodedThreadReplay(t, records[:n], []string{"amber-violet"}, "amber", "viole", "unverified")
+		blocks := got.Turns[0].Blocks
+		if got.Resync != (n == 5) || len(blocks) != 2 || blocks[1].State != "unavailable" {
+			t.Fatal("changed replay validation or provisional state")
+		}
+	}
+}
