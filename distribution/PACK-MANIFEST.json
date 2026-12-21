@@ -21600,6 +21600,11 @@
       "bytes": 360
     },
     {
+      "path": "internal/webboard/console_health_adapter_test.go",
+      "sha256": "c1c22e9cfb6738bd9b81a7b9010f7e08f2d5885c90afca7432387ce39e390087",
+      "bytes": 5120
+    },
+    {
       "path": "internal/webboard/console_health_test.go",
       "sha256": "82e4a475810cc26088cebed119c336aa8a34afd6faaa391845f6c794898ace0f",
       "bytes": 1332
@@ -21885,6 +21890,11 @@
       "bytes": 13079
     },
     {
+      "path": "internal/webboard/page/console-health-adapter.js",
+      "sha256": "e26b02032401ba3d685e9c3cd0a7e2466d806cb63d56ea1e21190c26279301de",
+      "bytes": 3605
+    },
+    {
       "path": "internal/webboard/page/console-health.css",
       "sha256": "7a235ce94095e30224e5e726984abecec9df72ece90748c78842b521f5061cdc",
       "bytes": 4114
@@ -22168,6 +22178,11 @@
       "path": "internal/webboard/testdata/console-functions.cjs",
       "sha256": "d581d015492beb76477db365e8cb486a0356e34fce5370aa590dc0d6dd81c771",
       "bytes": 11568
+    },
+    {
+      "path": "internal/webboard/testdata/console-health-adapter.cjs",
+      "sha256": "471f8ffe801dd6f4d1d4000fada30977c420162e629e0c307315344d23ea66c1",
+      "bytes": 14740
     },
     {
       "path": "internal/webboard/testdata/console-health.cjs",
