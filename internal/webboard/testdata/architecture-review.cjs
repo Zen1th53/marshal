@@ -138,7 +138,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
     theme(choice) { node('theme-set-' + choice).click(); },
-    viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
+    board: node('board-shell'), viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
     fromFrame(message, source, origin = 'http://127.0.0.1:12345') { context.window.message({ source, origin, data: message }); },
     pressKey(key, extra = {}) { context.window.keydown({ key, target: { tagName: 'BODY' }, preventDefault() {}, ...extra }); },
     systemTheme(light) { system.matches = light; system.change(); },
@@ -495,6 +495,21 @@ test('the review frame goes full screen over the Board page without reloading', 
   p.runTimers();
   assert.equal(p.viewport.classList.set.has('full'), false);
   assert.equal(p.body.classList.set.has('ar-full'), false);
+  // The review stays mounted behind Console, where f belongs to the user.
+  p.navigate('#home');
+  p.navigate('#console');
+  assert.equal(p.board.hidden, true);
+  assert.equal(p.iframe, frame);
+  p.pressKey('f', { preventDefault() { assert.fail('Console consumed f'); } });
+  p.runTimers();
+  assert.equal(states().at(-1)[0], false);
+  assert.equal(p.viewport.classList.set.has('full'), false);
+  assert.equal(p.body.classList.set.has('ar-full'), false);
+  p.navigate('#home');
+  assert.equal(p.board.hidden, false);
+  assert.equal(p.body.classList.set.has('ar-full'), false);
+  p.navigate('#architecture');
+  assert.equal(p.iframe, frame);
   // f on the Board toggles; typing an f does not.
   p.pressKey('f', { target: { tagName: 'TEXTAREA' } });
   p.runTimers();

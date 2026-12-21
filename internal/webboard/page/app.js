@@ -2331,7 +2331,7 @@
     }
     var tag = (e.target && e.target.tagName) || "";
     if (e.key.toLowerCase() !== "f" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
-    if ($("ar-review").hidden || !$("ar-review-frame")) return;
+    if (route.name === "console" || $("ar-review").hidden || !$("ar-review-frame")) return;
     e.preventDefault();
     arvFull(!arvFullOn);
   });
