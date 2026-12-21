@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/mcp"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
@@ -295,6 +296,9 @@ func configureMarshalMCP(provider, root string, args, env []string, dir *briefin
 func configureMarshalMCPWith(provider, root string, args, env []string, dir *briefingDir, role, taskID string, ownPermissions bool) ([]string, []string, *briefingDir, error) {
 	// The Marshal chat stays the Marshal chat when its MCP role is narrowed.
 	marshalChat := role == "marshal"
+	if marshalChat && canonicalNeutralProvider(provider) == "opencode" {
+		return nil, nil, nil, fmt.Errorf("%s", providerspec.OpenCodeWorkerOnly)
+	}
 	if !nativeMarshalAuthority && role == "marshal" {
 		role = "session"
 	}

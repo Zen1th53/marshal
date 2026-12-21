@@ -95,7 +95,7 @@ func requiredVerifierSkeleton(goal model.GoalContract, run marshal.Run, observed
 			}
 		}
 		status, ok := observed.RequiredChecks[check.ID]
-		if !matched || !ok || check.Head != observed.RuntimeProof.Head || check.Tree != observed.RuntimeProof.Tree || (check.ExitCode == 0) != (status == verification.StatusPass) {
+		if !matched || !ok || check.Head != observed.RuntimeProof.Head || check.Tree != observed.RuntimeProof.Tree || (check.ExitCode == 0) != status.SuccessfulExit() {
 			return zero, nil, projectcontext.Changed("project_context_verification_producer_extreme.go:96")
 		}
 		checks[check.ID], session.RequiredChecks[check.ID] = check, status

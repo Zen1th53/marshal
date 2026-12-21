@@ -91,17 +91,21 @@ func (s *MarshalService) beginOwnerDelivery(ctx context.Context, runID string, r
 	if err != nil {
 		return nil, err
 	}
+	final, integrated := "Final check passed", "Integrated checks passed."
+	if run.FinalCheckSkipped {
+		final, integrated = skippedFinalTests, skippedFinalTests
+	}
 	req := permission.Request{
 		OwnerConfirmation: true,
 		Kind:              permission.OwnerDeliveryKind, Object: branch, Who: "MARSHAL", RunID: runID,
-		Scope: changes, Reason: "Reviewed · " + reviewed + "  •  Final check passed",
+		Scope: changes, Reason: "Reviewed · " + reviewed + "  •  " + final,
 		ApprovalBinding: fmt.Sprintf("%s %s %s %d %s", run.ApprovalScopeDigest, before, head, revision, id),
 		Detail:          before,
 	}
 	if ownerExceptionForHead(run, head) {
-		req.Reason = "Deliver anyway · The final check refused this result after two fixes. Integrated checks passed."
+		req.Reason = "Deliver anyway · The final check refused this result after two fixes. " + integrated
 		if run.FinalFixStopped() {
-			req.Reason = "Deliver anyway · The fix reached its rework limit. Deliver the refused result without the unfinished fix. Integrated checks passed."
+			req.Reason = "Deliver anyway · The fix reached its rework limit. Deliver the refused result without the unfinished fix. " + integrated
 		}
 	}
 	pending := &pendingOwnerDelivery{request: req, ready: make(chan struct{})}
