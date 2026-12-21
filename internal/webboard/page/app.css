@@ -916,6 +916,14 @@ main { max-width: none; padding-inline: var(--space-6); }
   text-wrap:balance; padding:12px 0 30px;
 }
 #console-first, #console-attention { flex:none; min-width:0; }
+#console-feedback {
+  flex:none; width:100%; max-width:760px; margin:0 auto; padding-inline:14px;
+  max-height:35vh; max-height:35dvh; overflow:auto; overscroll-behavior:contain;
+}
+#console-feedback .feedback, #console-feedback #run-confirm { margin:0; }
+#console-feedback #command-failure { color:var(--bad); border-color:var(--bad); }
+#console-feedback [data-console-repeat] { display:none; }
+#console-feedback button { min-height:44px; max-width:100%; white-space:normal; }
 #console-offline { color:var(--warn); }
 #console-dots {
   margin:auto 0 0 auto; width:min(62%,760px); height:58%; pointer-events:none;

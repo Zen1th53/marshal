@@ -31,6 +31,10 @@
 
   function loseSession() {
     token = null;
+    if (route.name === "console" && commandPreview) {
+      closeCommandPreview();
+      feedback("", "");
+    }
     disposeConsoleFirst();
     disposeConsoleAttention();
     disposeConsoleConversation();
@@ -244,10 +248,68 @@
     $("console-map").hidden = true;
   }
 
+  // Move the live nodes only at route boundaries. Keep them outside the
+  // replaceable chat and map trees, including during receipt recovery.
+  var feedbackHomes, feedbackObserver;
+  function routeFeedback(active) {
+    if (active === !!feedbackHomes) return;
+    if (!active) {
+      if (feedbackObserver) feedbackObserver.disconnect();
+      // Adjacent siblings can themselves be moving back to the Board.
+      feedbackHomes.reverse().forEach(function (home) {
+        home.parent.insertBefore(home.node, home.next);
+      });
+      feedbackHomes = feedbackObserver = null;
+      return;
+    }
+    var host = $("console-feedback");
+    if (!host || !host.parentNode) return;
+    var nodes = ["command-failure", "run-confirm", "feedback", "command-recovery", "command-receipts"].map($);
+    feedbackHomes = nodes.map(node => ({node, parent: node.parentNode, next: node.nextSibling}));
+    nodes.forEach(node => host.appendChild(node));
+
+    // Adapters can echo the same outcome asynchronously after a receipt.
+    // Keep their distinct inline guidance, but announce matching text once.
+    if (typeof MutationObserver !== "undefined") {
+      var sources = [$("console-attention"), $("console-composer")].filter(Boolean);
+      var echoes = new WeakMap();
+      function reconcile() {
+        var failure = $("command-failure").textContent;
+        var messages = new Set([failure, $("feedback").textContent]);
+        // An interrupted receipt can also be the dismissible failure.
+        host.querySelectorAll("#command-receipts p, #command-recovery > p").forEach(function (line) {
+          line.toggleAttribute("data-console-repeat", !!failure && line.textContent === failure);
+          messages.add(line.textContent);
+        });
+        sources.forEach(function (source) {
+          source.querySelectorAll(".ca-status, .ca-outcome, .cf-status, .cc-feedback, .console-functions > [role=status]").forEach(function (line) {
+            var text = line.textContent;
+            // Dismissal or fading must not reveal the old echo again.
+            if (text && messages.has(text)) echoes.set(line, text);
+            else if (echoes.get(line) !== text) echoes.delete(line);
+            line.hidden = echoes.has(line);
+          });
+        });
+      }
+      feedbackObserver = new MutationObserver(reconcile);
+      sources.concat(host).forEach(function (source) {
+        feedbackObserver.observe(source, {childList: true, subtree: true});
+      });
+      reconcile();
+    }
+  }
+
+  function consoleRecovery() {
+    // The adapters only need a link back to Home on older shells.
+    return feedbackHomes ? "" : $("command-recovery").querySelector("p")?.textContent || "";
+  }
+
   function applyRoute(focus) {
     route = readRoute();
     var inConsole = route.name === "console";
     if (!inConsole) {
+      // Retire a pending preview before its source disposes the trigger.
+      if (feedbackHomes && commandPreview) checkCommandPreview();
       disposeConsoleAttention();
       if (consoleFirst) consoleFirst.update(frame, {active: false, downAt});
       disposeConsoleConversation();
@@ -255,6 +317,7 @@
       if (typeof consoleStatus !== "undefined" && consoleStatus) consoleStatus.dismiss();
     }
     if (inConsole && arvFullOn) arvFull(false);
+    routeFeedback(inConsole);
     $("board-shell").hidden = inConsole;
     $("console-shell").hidden = !inConsole;
     if (!frame) document.title = inConsole ? "Marshal Console" : "Marshal Board";
@@ -894,7 +957,7 @@
           newWorkRequest, newSettingRequest, previewSetting,
           message: () => $("feedback").textContent,
           failure: () => $("command-failure").textContent,
-          recovery: () => $("command-recovery").querySelector("p")?.textContent || ""
+          recovery: consoleRecovery
         });
         adapter.mount(slot, composer);
       },
@@ -1157,10 +1220,7 @@
         newWorkRequest, previewSetting, settingReceipt,
         message: () => $("feedback").textContent,
         failure: () => $("command-failure").textContent,
-        recovery: () => {
-          var p = $("command-recovery").querySelector("p");
-          return p ? p.textContent : "";
-        }
+        recovery: consoleRecovery
       });
     }
     if (launch) attentionLaunch = launch;
@@ -5248,6 +5308,14 @@
     clearTimeout(settingReceiptTimer);
     settingReceiptTimer = setTimeout(function () { return recoverSetting("", admitted); }, 1000);
   }
+  function recoveryPanel() {
+    // The recovery question supersedes this command's progress, but leave
+    // concurrent chat feedback and a newer preview alone.
+    var line = $("feedback");
+    if (line.parentNode?.id === "console-feedback" && line.className === "feedback wait" &&
+        !pending && !queuedChatFeedback && !commandPreview) feedback("", "");
+    return clear($("command-recovery"));
+  }
   function recoverSetting(error, admitted) {
     var body = savedSetting();
     if (!body) return;
@@ -5271,7 +5339,7 @@
         feedback("bad", "A previous memory change was never applied; open the record and make it again.");
         return;
       }
-      var panel = clear($("command-recovery"));
+      var panel = recoveryPanel();
       panel.appendChild(el("p", "", error || "There is no outcome yet for the previous action."));
       var button = el("button", "", "Preview previous action"); button.type = "button";
       button.onclick = function () { previewSetting(body, button); };
@@ -5285,7 +5353,7 @@
         scheduleSettingReceipt(admitted);
         return;
       }
-      var panel = clear($("command-recovery"));
+      var panel = recoveryPanel();
       panel.appendChild(el("p", "", "The previous outcome is unknown."));
       var check = el("button", "", "Check previous outcome"); check.type = "button";
       check.onclick = function () { recoverSetting(); };
@@ -5326,6 +5394,8 @@
 
   function render(f) {
     if (!f) return;
+    var panel = route.name === "console" && commandPreview?.panel;
+    var focused = panel && panel.contains(document.activeElement) && document.activeElement;
     renderCommandFailure(f);
     if (route.name === "team" && !teamLimitsAsked) { teamLimitsAsked = true; refreshLimits(false); }
     if (!settingsRecovered) { settingsRecovered = true; recoverSetting(); }
@@ -5335,6 +5405,8 @@
     renderInterruptedReceipts();
     checkCommandPreview();
     if (route.name === "console") updateConsoleAttention(f);
+    if (focused && commandPreview?.panel === panel && focused.isConnected &&
+        document.activeElement !== focused && !focused.disabled) focused.focus();
     if (queuedChatFeedback) showQueuedChatFeedback(f);
     if (buildReceiptWaiting && f.top.workers && $("feedback").textContent === receiptMessage({status: "applying"})) feedback("", "");
   }
