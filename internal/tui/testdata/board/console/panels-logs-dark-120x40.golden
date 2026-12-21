@@ -1,0 +1,37 @@
+│ Logs
+│
+│ run ───────────────────────────────────────── 12:00:00
+│   info  Started
+│ worker  T1  topic ─────────────────────────── 12:01:00
+│ › warn  Waiting
+│     Retry scheduled
+│     worker  warn  2026-01-01 12:01:00
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│ j/k move  enter open  f source all  v level all

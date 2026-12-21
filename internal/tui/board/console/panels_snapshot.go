@@ -1,0 +1,260 @@
+package console
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/redaction"
+)
+
+// PanelSnapshot borrows the current Board. History contains earlier measured
+// System readings, oldest first, excluding the current one. Do not record
+// repaints as samples. EventFields is optional: Board activity has no branch,
+// task or producer ID. Never attribute the current checkout to an old event.
+type PanelSnapshot struct {
+	Board        vm.Board
+	History      []vm.System
+	KnownSecrets []string
+	EventFields  func(vm.Event) PanelFields
+}
+
+type PanelFields struct {
+	ID, Source, Task, Branch, Level string
+}
+
+func (s PanelSnapshot) text(raw string) string {
+	// RedactBoardLinks retains the address. Omit the entire field instead.
+	joined := compactStatusText(raw)
+	compact := strings.ToLower(joined)
+	if strings.Contains(compact, "://") || strings.Contains(compact, "?token=") ||
+		strings.Contains(compact, "?t=") || strings.Contains(compact, "#architecture/r=") ||
+		redaction.RedactBoardLinks(raw) != raw {
+		return redaction.Marker
+	}
+	for _, secret := range s.KnownSecrets {
+		if secret != "" && strings.Contains(joined, secret) {
+			return redaction.Marker
+		}
+	}
+	return statusText(redaction.RedactContent(raw, s.KnownSecrets))
+}
+
+type panelTask struct{ id, lane, name, worker string }
+type panelSample struct{ cpu, mem, temp, disk int }
+
+// Sync refreshes just the open panel. Call after opening or switching panels
+// and for each new snapshot. Host availability requires a collected System
+// with -1 for unknown readings, as supplied by the Board collector.
+func (p *Panels) Sync(c PanelControls, s PanelSnapshot) {
+	if !p.Open() {
+		return
+	}
+	if !p.available(c) {
+		p.Close()
+		return
+	}
+	switch p.active {
+	case showLogs:
+		p.logs.refresh(s)
+	case showTasks:
+		selected := ""
+		if len(p.tasks) > 0 {
+			selected = p.tasks[p.task].id
+		}
+		lanes := []string{"waiting", "building", "review", "merged"}
+		groups := map[string][]panelTask{}
+		for _, t := range s.Board.Tasks {
+			lane := s.text(t.State)
+			if lane == "" {
+				lane = "unknown"
+			}
+			if !slices.Contains(lanes, lane) {
+				lanes = append(lanes, lane)
+			}
+			groups[lane] = append(groups[lane], panelTask{t.ID, lane, s.text(t.ID + " " + t.Title), s.text(t.WriterWords())})
+		}
+		p.tasks = nil
+		p.task = 0
+		for _, lane := range lanes {
+			for _, t := range groups[lane] {
+				if selected != "" && t.id == selected {
+					p.task = len(p.tasks)
+				}
+				p.tasks = append(p.tasks, t)
+			}
+		}
+	case showHost:
+		p.host = nil
+		appendSystem := func(h vm.System) {
+			p.host = append(p.host, panelSample{h.CPUPct, h.MemPct, h.TempC, h.DiskPct})
+		}
+		for _, h := range s.History[max(0, len(s.History)-39):] {
+			appendSystem(h)
+		}
+		appendSystem(s.Board.System)
+		p.notice = s.text(s.Board.System.Notice)
+	}
+}
+
+type panelEvent struct {
+	PanelFields
+	at           time.Time
+	text, detail string
+	count        int
+}
+
+type panelLogs struct {
+	all, shown      []panelEvent
+	sources, levels []string
+	source, level   string
+	cursor          int
+	expanded        bool
+}
+
+func (l *panelLogs) refresh(s PanelSnapshot) {
+	follow := !l.expanded && l.cursor == len(l.shown)-1
+	l.all = nil
+	seen := map[string]int{}
+	for _, e := range s.Board.Activity {
+		var f PanelFields
+		if s.EventFields != nil {
+			f = s.EventFields(e)
+		}
+		// Folded rows change Count and Last. Neither is part of their identity.
+		if f.ID == "" {
+			f.ID = fmt.Sprintf("%d %q %q %q", e.At.UnixNano(), e.Kind, e.Text, e.Detail)
+		}
+		f.ID = fmt.Sprintf("%x", sha256.Sum256([]byte(f.ID)))
+		seen[f.ID]++
+		f.ID = fmt.Sprintf("%d/%s", seen[f.ID], f.ID)
+		if f.Source == "" {
+			f.Source = e.Kind
+		}
+		f.Source = s.text(f.Source)
+		f.Task = s.text(f.Task)
+		f.Branch = s.text(f.Branch)
+		if f.Level == "" {
+			switch e.Tone {
+			case vm.ToneWarn:
+				f.Level = "warn"
+			case vm.ToneBad:
+				f.Level = "error"
+			case vm.ToneInfo:
+				f.Level = "info"
+			}
+		}
+		f.Level = s.text(f.Level)
+		at := e.Last
+		if at.IsZero() {
+			at = e.At
+		}
+		l.all = append(l.all, panelEvent{f, at, s.text(e.Text), s.text(e.Detail), e.Count})
+	}
+	slices.SortStableFunc(l.all, func(a, b panelEvent) int { return a.at.Compare(b.at) })
+	l.sources, l.levels = nil, nil
+	for _, e := range l.all {
+		if e.Source != "" && !slices.Contains(l.sources, e.Source) {
+			l.sources = append(l.sources, e.Source)
+		}
+		if e.Level != "" && !slices.Contains(l.levels, e.Level) {
+			l.levels = append(l.levels, e.Level)
+		}
+	}
+	slices.Sort(l.sources)
+	slices.SortFunc(l.levels, func(a, b string) int { return levelRank(a) - levelRank(b) })
+	l.filter(follow)
+}
+
+func levelRank(level string) int {
+	switch level {
+	case "debug":
+		return 0
+	case "info":
+		return 1
+	case "warn":
+		return 2
+	case "error":
+		return 3
+	}
+	return -1
+}
+
+func (l *panelLogs) filter(follow bool) {
+	id := ""
+	if len(l.shown) > 0 {
+		id = l.shown[l.cursor].ID
+	}
+	l.shown = nil
+	for _, e := range l.all {
+		if l.source != "" && e.Source != l.source {
+			continue
+		}
+		if l.level != "" && e.Level != l.level && (levelRank(l.level) < 0 || levelRank(e.Level) < levelRank(l.level)) {
+			continue
+		}
+		l.shown = append(l.shown, e)
+	}
+	if !follow {
+		for i, e := range l.shown {
+			if e.ID == id {
+				l.cursor = i
+				return
+			}
+		}
+	}
+	l.cursor = max(0, len(l.shown)-1)
+	l.expanded = false
+}
+
+func nextFilter(options []string, current string) string {
+	if current == "" && len(options) > 0 {
+		return options[0]
+	}
+	if i := slices.Index(options, current); i >= 0 && i+1 < len(options) {
+		return options[i+1]
+	}
+	return ""
+}
+
+func (l *panelLogs) key(key string) bool {
+	switch key {
+	case "esc":
+		if l.expanded {
+			l.expanded = false
+			return true
+		}
+		if l.source == "" && l.level == "" {
+			return false
+		}
+		l.source, l.level = "", ""
+		l.filter(false)
+	case "f", "v":
+		if key == "f" {
+			l.source = nextFilter(l.sources, l.source)
+		} else {
+			l.level = nextFilter(l.levels, l.level)
+		}
+		l.filter(false)
+	case "enter":
+		if len(l.shown) > 0 {
+			l.expanded = !l.expanded
+		}
+	case "j", "down", "k", "up":
+		delta := 1
+		if key == "k" || key == "up" {
+			delta = -1
+		}
+		next := max(0, min(len(l.shown)-1, l.cursor+delta))
+		if next != l.cursor {
+			l.cursor = next
+			l.expanded = false
+		}
+	default:
+		return false
+	}
+	return true
+}
