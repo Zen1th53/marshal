@@ -901,6 +901,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   --ok:#17734a; --bad:#c0262c; --add-bg:#e4f5ea; --del-bg:#fbe6e6; --ok-bg:#e1f3e8;
 }
 #console-tasks { flex:1; min-height:0; overflow:auto; }
+#console-health { flex:1; min-height:0; overflow:auto; }
 #console-logs:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
 #console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
 #console-map #ar-review:not(:has(iframe)) { display:none; }

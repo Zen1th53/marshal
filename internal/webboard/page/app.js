@@ -232,11 +232,27 @@
 
   var consoleLogs, logsOpen = false;
   var consoleTasks, taskView = "";
+  var consoleHealth, healthFrame, healthSystem, healthView = "";
+
+  function closeHealthPreview() {
+    if (commandPreview?.anchor === $("console-health")) {
+      closeCommandPreview();
+      feedback("", "");
+    }
+  }
 
   function showConsoleView(current) {
     var open = current === "architecture", logs = current === "logs";
     var tasks = current === "tasks" || current === "reviews" ? current : "";
-    if (architectureOpen === open && logsOpen === logs && taskView === tasks) return;
+    var health = current === "limits" || current === "host" ? current : "";
+    if (architectureOpen === open && logsOpen === logs && taskView === tasks && healthView === health) return;
+    if (consoleHealth) {
+      closeHealthPreview();
+      consoleHealth.dispose();
+      consoleHealth = healthFrame = null;
+      $("console-health").hidden = true;
+    }
+    healthView = health;
     if (consoleTasks) {
       if (commandPreview?.anchor === $("console-tasks")) {
         closeCommandPreview();
@@ -250,11 +266,11 @@
       closeCommandPreview();
       if (arvFullOn) arvFull(false);
     }
-    if (open || logs || tasks) closeAutoPreview();
+    if (open || logs || tasks || health) closeAutoPreview();
     taskView = tasks;
     architectureOpen = open;
     logsOpen = logs;
-    $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks;
+    $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health;
   }
 
   function disposeConsoleArchitecture() {
@@ -1127,6 +1143,7 @@
     if (consoleArchitecture && (!advanced || !project || project !== architectureProject || !!f.act !== architectureOwner)) {
       var focused = map.contains(document.activeElement) || nav.contains(document.activeElement) ||
         (logsOpen && $("console-logs").contains(document.activeElement)) ||
+        (healthView && $("console-health").contains(document.activeElement)) ||
         (taskView && $("console-tasks").contains(document.activeElement));
       disposeConsoleArchitecture();
       if (focused) focusConsoleHeading();
@@ -1136,10 +1153,14 @@
       if (consoleArchitecture) {
         architectureOffline = true;
         if (taskView) showConsoleView("chat");
+        if (healthView) {
+          closeHealthPreview();
+          $("console-health").querySelectorAll("button").forEach(button => { button.hidden = true; });
+        }
         if (architectureOpen) closeCommandPreview();
         map.hidden = nav.hidden = true;
-        $("console-chat").hidden = logsOpen;
-        updateConsoleViews(f, logsOpen ? "logs" : "chat");
+        $("console-chat").hidden = logsOpen || !!healthView;
+        updateConsoleViews(f, logsOpen ? "logs" : healthView || "chat");
       }
       return;
     }
@@ -1149,7 +1170,8 @@
           import("/console-architecture.js"), import("/console-architecture-adapter.js"),
           // Load optional views independently so one failure leaves the others available.
           Promise.all([import("/console-logs.js"), import("/console-logs-adapter.js")]).catch(() => null),
-          import("/console-tasks-adapter.js").catch(() => null)
+          import("/console-tasks-adapter.js").catch(() => null),
+          import("/console-health-adapter.js").catch(() => null)
         ])
           .then(function (modules) {
             architectureModules = modules;
@@ -1181,7 +1203,9 @@
           architecture: () => switchView("architecture"),
           logs: consoleLogs && (() => switchView("logs")),
           tasks: architectureModules[3] && (() => switchView("tasks")),
-          reviews: architectureModules[3] && (() => switchView("reviews"))
+          reviews: architectureModules[3] && (() => switchView("reviews")),
+          limits: architectureModules[4] && (() => switchView("limits")),
+          host: architectureModules[4] && (() => switchView("host"))
         }
       });
       function active(button) {
@@ -1189,7 +1213,8 @@
       }
       function switchView(current) {
         if (instance !== consoleArchitecture || architectureOffline) return;
-        var returnFocus = taskView && $("console-tasks").contains(document.activeElement);
+        var returnFocus = (taskView && $("console-tasks").contains(document.activeElement)) ||
+          (healthView && $("console-health").contains(document.activeElement));
         showConsoleView(current);
         renderConsole(frame);
         renderReview(frame);
@@ -1201,19 +1226,21 @@
     nav.hidden = false;
     if (architectureOffline) {
       architectureOffline = false;
-      $("console-chat").hidden = architectureOpen || logsOpen;
+      $("console-chat").hidden = architectureOpen || logsOpen || !!healthView;
+      if (healthView) $("console-health").querySelectorAll("button").forEach(button => { button.hidden = false; });
       // Mark the hidden map stale before reopening so reconnect reads once.
       consoleArchitecture.reload();
     }
     if (architectureOpen && commandPreview && commandPreview.body.op === "architecture/note.add" &&
         ((f.review && f.review.readOnly) || !commandCapability(commandPreview.body))) closeCommandPreview();
-    updateConsoleViews(f, architectureOpen ? "architecture" : logsOpen ? "logs" : taskView || "chat");
+    updateConsoleViews(f, architectureOpen ? "architecture" : logsOpen ? "logs" : taskView || healthView || "chat");
   }
 
   function updateConsoleViews(f, current) {
     // The navigation must mark the destination before Logs returns focus.
     consoleArchitecture.update(f, {current});
     consoleLogs?.update(f, {current});
+    if (healthView && !architectureOffline) updateConsoleHealth(f);
     if (!taskView) return;
     var slot = $("console-tasks");
     if (!consoleTasks) {
@@ -1232,6 +1259,45 @@
     }
     consoleTasks.update(f);
     // A review-provider setting can outlive the task that offered it.
+    if (commandPreview?.anchor === slot &&
+        (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
+      closeCommandPreview();
+      feedback("bad", "This action changed. Look it over and preview it again.");
+    }
+  }
+
+  function updateConsoleHealth(f) {
+    var slot = $("console-health");
+    if (!consoleHealth) {
+      slot.hidden = false;
+      slot.scrollTop = 0;
+      var pane = architectureModules[4].mountConsoleHealth(slot, healthView, f.act ? {
+        newWorkRequest, teamPayload,
+        previewSetting(body, button) {
+          if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
+          return previewSetting(body, button, null, function (state) {
+            if (state === "refused" && $("feedback").className === "feedback wait") {
+              feedback("bad", "Could not refresh this action. Preview it again when connected.");
+            }
+          });
+        },
+        postBoardStatus(body) {
+          if (pane !== consoleHealth || architectureOffline) return;
+          return postBoardStatus(body);
+        }
+      } : {});
+      consoleHealth = pane;
+    }
+    // Skip hidden clock renders without delaying a new authority frame or
+    // dating a gauge reading later than it arrived.
+    if (document.hidden && f === healthFrame && f.system === healthSystem) return;
+    healthFrame = f;
+    healthSystem = f.system;
+    var caps = f.settingsActions.capabilities;
+    if (healthView === "limits" && caps?.some(c => !c.token)) {
+      f = {...f, settingsActions: {...f.settingsActions, capabilities: caps.filter(c => c.token)}};
+    }
+    consoleHealth.update(f);
     if (commandPreview?.anchor === slot &&
         (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
       closeCommandPreview();
@@ -1269,7 +1335,7 @@
 
   async function recheckConsoleFirst() {
     var key = firstToken(frame);
-    if (!key || !token || downAt || route.name !== "console" || architectureOpen || logsOpen || taskView ||
+    if (!key || !token || downAt || route.name !== "console" || architectureOpen || logsOpen || taskView || healthView ||
         $("console-first").hidden || firstBusy || key === firstSent) throw new Error();
     firstBusy = true;
     firstSent = key;
@@ -1317,14 +1383,14 @@
       consoleFirst = firstModule.mountConsoleFirstAdapter(slot, {
         recheck: writable ? recheckConsoleFirst : undefined,
         leaveFocus: function () {
-          if (route.name === "console" && !architectureOpen && !logsOpen && !taskView && !conversationClosed) {
+          if (route.name === "console" && !architectureOpen && !logsOpen && !taskView && !healthView && !conversationClosed) {
             show("console-lead", true);
             focusConsoleHeading();
           }
         }
       });
     }
-    var active = route.name === "console" && !architectureOpen && !logsOpen && !taskView && !f?.thread?.turns?.length;
+    var active = route.name === "console" && !architectureOpen && !logsOpen && !taskView && !healthView && !f?.thread?.turns?.length;
     return consoleFirst.update(f, {active, downAt});
   }
 
@@ -5815,6 +5881,8 @@
     c.setAttribute("datetime", now.toISOString());
     tickLanes();
     tickLimits(now.getTime());
+    // Connected renders already advance the pane through update(frame).
+    if (downAt && consoleHealth && !document.hidden) consoleHealth.tick(now.getTime());
     // An idle Board sends no frame while nothing changes: draw the last
     // one again, so what reads the time ("2m ago") moves as it did.
     if (frame && token && !downAt) render(frame);
