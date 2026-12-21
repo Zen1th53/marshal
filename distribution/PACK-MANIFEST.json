@@ -21156,8 +21156,8 @@
     },
     {
       "path": "internal/webboard/frame.go",
-      "sha256": "8134f8f4aa39b5159aa0562fb9cbb08818b5353a9a93667daa68625bf417fc2f",
-      "bytes": 36293
+      "sha256": "e2dbc92fe7b5a48298a8608b3e499d4d951abcd2ec2f9f9057d52c7c11f5ee14",
+      "bytes": 36411
     },
     {
       "path": "internal/webboard/frame_settings.go",
@@ -21171,8 +21171,8 @@
     },
     {
       "path": "internal/webboard/frame_test.go",
-      "sha256": "c38c7de9e2c7a82fa5819415a4fe6f910cce172d1aea7a552b4d21e035622428",
-      "bytes": 24771
+      "sha256": "facad5fce558c38e6e2d1d05dad6a32222114f3405bfbbe2fca8a4e7442c3070",
+      "bytes": 25359
     },
     {
       "path": "internal/webboard/freeze_unix_test.go",
@@ -21348,6 +21348,16 @@
       "path": "internal/webboard/testdata/vitals.cjs",
       "sha256": "67f43a93f24dc59b70e5a59bc4cbafe96613f37ffd54946980040e956a535014",
       "bytes": 2223
+    },
+    {
+      "path": "internal/webboard/thread.go",
+      "sha256": "512a539abdb454965466ce7b54961fd9ee24d8bcaa266be64dd567a236c48964",
+      "bytes": 15920
+    },
+    {
+      "path": "internal/webboard/thread_test.go",
+      "sha256": "fc865f506b4e3724476e06ac7f69e4398eac269fdd357664757601f0224b7479",
+      "bytes": 26484
     },
     {
       "path": "internal/webboard/vitals.go",
