@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,7 +105,13 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 	if i.Op == "settings/set" && settingscatalog.WorkerChoiceProvider(i.Key) != "" {
 		return w.webWorkerChoice(a, i)
 	}
-	var appliedRevision int64
+	var changes []store.SettingChange
+	var endModeWrite func()
+	defer func() {
+		if endModeWrite != nil {
+			endModeWrite()
+		}
+	}()
 	var st *store.Store
 	currentLocked := func() bool {
 		return st != nil && w.store == st && w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
@@ -121,35 +128,31 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 		if !current {
 			return refused("The project changed before the setting was applied.")
 		}
-		apply := st.ApplyWebSetting
-		if nextBuild {
-			apply = st.ApplyWebSettingForManualBuild
+		if i.Op == "settings/set" && settingscatalog.Canonical(i.Key) == "work-mode" {
+			endModeWrite = w.chatBinding.beginModeWrite()
 		}
-		receipt, err := apply(ctx, i)
+		receipt, committed, err := st.ApplyWebSettingChanges(ctx, i, nextBuild)
 		if err != nil {
 			_, _ = st.RefuseWebSetting(context.Background(), i, "stale_or_locked")
 			return refused("The setting changed or is locked; refresh the page.")
 		}
-		appliedRevision = receipt.Revision
+		changes = committed
 		w.requestRepaint()
 		return webboard.Result{Status: "done", Text: receipt.Result}
 	})
 	if res.Status == "done" && st != nil {
-		// Read from the committing store. A later unrelated edit does
-		// not supersede a mode choice, but a later mode edit does.
-		changes, err := st.MarshalSettingsChanges(context.Background(), i.ProjectID)
-		if err == nil {
-			var latestMode int64
-			for _, c := range changes {
-				if c.Key == "work-mode" {
-					latestMode = max(latestMode, c.Revision)
+		for _, c := range changes {
+			if c.Key == "work-mode" {
+				// Another writer can commit between effect and publication.
+				// Only a newer mode change supersedes this briefing.
+				history, _ := st.MarshalSettingsChanges(context.Background(), i.ProjectID)
+				if slices.ContainsFunc(history, func(newer store.SettingChange) bool {
+					return newer.Key == c.Key && newer.Revision > c.Revision
+				}) {
+					continue
 				}
 			}
-			for _, c := range changes {
-				if c.Revision == appliedRevision && (c.Key != "work-mode" || c.Revision == latestMode) {
-					w.publishSettingChangeIf(c, currentLocked)
-				}
-			}
+			w.publishSettingChangeIf(c, currentLocked)
 		}
 	}
 	return res

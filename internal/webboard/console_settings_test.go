@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -399,14 +400,7 @@ func replaceConsoleStore(t *testing.T, h settingsHarness, current *atomic.Pointe
 
 	// While the Console trigger still fails, a signed Stop for a specific
 	// attempt must dispatch, persist its own receipt and deduplicate.
-	stop := SettingCapability{Op: "task/stop", Target: Target{"task", "task"}, RunID: "run", AttemptID: "attempt"}
-	state := h.s.settings.Load().readState(t.Context())
-	state.Capabilities = []SettingCapability{stop}
-	token := h.s.mintSettingsFrame(state).Capabilities[0].Token
-	req := actRequest{Action: "cmd", Token: token, Command: Command{
-		RequestID: "22222233445566778899aabbccddeeff", ProjectID: state.ProjectID,
-		Op: stop.Op, Target: stop.Target, RunID: stop.RunID, AttemptID: stop.AttemptID,
-	}}
+	req := signedConsoleTestStop(h, h.s.settings.Load().readState(t.Context()))
 	origin := "http://" + h.s.addr
 	result := h.send(req, origin)
 	var receipt store.WebReceipt
@@ -514,4 +508,165 @@ func TestConsoleSettingsReplacementBeforeClaim(t *testing.T) {
 	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
 		t.Fatal("stale dispatch changed preferences", err)
 	}
+}
+
+func TestConsoleSettingsTrailingWhitespace(t *testing.T) {
+	h, path, _ := consoleHarness(t, true)
+	req := consoleCommand(t, h.s.settingsForFrame())
+	origin := "http://" + h.s.addr
+	req.Payload.Value += " \r\n\t"
+	for _, preview := range []bool{true, false} {
+		if !preview {
+			req = h.preview(t, req)
+		}
+		req.Preview = preview
+		for _, suffix := range []string{"\u00a0", "\v"} {
+			bad := req
+			bad.Payload.Value += suffix
+			if w := h.send(bad, origin); w.Code != 400 {
+				t.Fatalf("preview=%v suffix=%q: %d %s", preview, suffix, w.Code, w.Body.String())
+			}
+		}
+	}
+	if _, err := h.st.WebReceipt(t.Context(), req.ProjectID, "owner", req.RequestID, ""); !errors.Is(err, model.ErrNotFound) {
+		t.Fatal("unexpected journal entry", err)
+	}
+	if p, err := settingscatalog.ReadPreferences(path); err != nil || p.Revision != 1 || len(p.Changes) != 1 {
+		t.Fatal(p, err)
+	}
+}
+
+func TestConsoleSettingsAdmissionSharesRecoveryWait(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "settings.db")
+	h, path, _, _ := consoleHarnessAt(t, true, dbPath, filepath.Join(t.TempDir(), "preferences.json"))
+	ctx := t.Context()
+	// Observe entry into the journal under actMu, then the next command's
+	// authority read after actMu is released, with the writer still held.
+	var watchJournal, watchStop atomic.Bool
+	entered, stopRead := make(chan struct{}), make(chan struct{})
+	current := func() *store.Store {
+		if watchJournal.Swap(false) {
+			close(entered)
+		}
+		return h.st
+	}
+	source := func() SettingsState {
+		if watchStop.Swap(false) {
+			close(stopRead)
+		}
+		state := SettingsState{ProjectID: "project", Fence: "session", Capabilities: []SettingCapability{}}
+		state.EnableConsole(path, 1)
+		return state
+	}
+	if err := h.s.ConfigureSettings(SettingsConfig{Store: h.st, CurrentStore: current, Source: source}); err != nil {
+		t.Fatal(err)
+	}
+	origin := "http://" + h.s.addr
+	req := h.preview(t, consoleCommand(t, h.s.settingsForFrame()))
+	// Two admitted revisions can both need repair if their outcomes
+	// arrive after the second admission.
+	first := store.WebIntent{ProjectID: "project", Owner: "owner", Session: h.s.settings.Load().Session,
+		RequestID: "11112233445566778899aabbccddeeff", Digest: "first", Op: "settings/set",
+		Key: settingscatalog.ConsolePreferenceKey, Value: req.Payload.Value, TargetKind: "setting"}
+	if _, err := h.st.AdmitWebSetting(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := h.st.GetMarshalSettings(ctx, first.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Value.ReworkLimit = 5
+	if _, err := h.st.SetMarshalSettings(ctx, first.ProjectID, rec.Value, 0); err != nil {
+		t.Fatal(err)
+	}
+	second := first
+	second.RequestID, second.Digest, second.Revision = "33332233445566778899aabbccddeeff", "second", 1
+	if _, err := h.st.AdmitWebSetting(ctx, second); err != nil {
+		t.Fatal(err)
+	}
+	failed, cancel := context.WithCancel(ctx)
+	cancel()
+	for _, i := range []store.WebIntent{first, second} {
+		if _, err := h.st.RefuseWebSetting(failed, i, "writer_refused"); err == nil {
+			t.Fatal("receipt unexpectedly persisted")
+		}
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	confirmed := make(chan *httptest.ResponseRecorder, 1)
+	stop := signedConsoleTestStop(h, source())
+	watchJournal.Store(true)
+	go func() { confirmed <- h.send(req, origin) }()
+	deadline := time.After(7 * time.Second)
+	select {
+	case <-entered:
+	case <-deadline:
+		t.Fatal("Console admission did not enter the journal")
+	}
+	stopped := make(chan *httptest.ResponseRecorder, 1)
+	watchStop.Store(true)
+	go func() { stopped <- h.send(stop, origin) }()
+	select {
+	case w := <-confirmed:
+		if w.Code != 409 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	case <-deadline:
+		t.Fatal("pending receipts multiplied the admission wait")
+	}
+	select {
+	case <-stopRead:
+	case <-deadline:
+		t.Fatal("Stop could not read authority within one writer wait")
+	}
+	if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case w := <-stopped:
+		var r store.WebReceipt
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Code != "stopped" {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	case <-deadline:
+		t.Fatal("Stop remained blocked after the writer was released")
+	}
+	if p, err := settingscatalog.ReadPreferences(path); err != nil || p.Revision != 1 {
+		t.Fatal(p, err)
+	}
+	// The failed admission spent neither confirmation nor capability.
+	if w := h.send(req, origin); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	for _, i := range []store.WebIntent{first, second} {
+		r, err := h.st.WebReceipt(ctx, i.ProjectID, i.Owner, i.RequestID, i.Digest)
+		if err != nil || r.Code != "writer_refused" {
+			t.Fatal(r, err)
+		}
+	}
+	if p, err := settingscatalog.ReadPreferences(path); err != nil || p.Revision != 2 || len(p.Changes) != 2 {
+		t.Fatal(p, err)
+	}
+}
+
+func signedConsoleTestStop(h settingsHarness, state SettingsState) actRequest {
+	stop := SettingCapability{Op: "task/stop", Target: Target{"task", "task"}, RunID: "run", AttemptID: "attempt"}
+	state.Capabilities = []SettingCapability{stop}
+	token := h.s.mintSettingsFrame(state).Capabilities[0].Token
+	return actRequest{Action: "cmd", Token: token, Command: Command{
+		RequestID: "22222233445566778899aabbccddeeff", ProjectID: state.ProjectID,
+		Op: stop.Op, Target: stop.Target, RunID: stop.RunID, AttemptID: stop.AttemptID,
+	}}
 }

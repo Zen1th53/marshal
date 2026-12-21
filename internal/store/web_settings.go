@@ -85,16 +85,25 @@ func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest strin
 	return r, nil
 }
 
+// WebJournalContext limits a sequence of journal operations under the
+// Board action lock to the busy wait of a single SQLite writer.
+func WebJournalContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, sqliteBusyWait)
+}
+
 // AdmitWebSetting commits a bounded durable queue entry before any input-loop wakeup.
 func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, error) {
 	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		var cancel context.CancelFunc
+		ctx, cancel = WebJournalContext(ctx)
+		defer cancel()
 		// A new tab may submit without polling the previous receipt.
 		s.consoleReceipts.Range(func(k, _ any) bool {
 			key := k.(consoleReceiptKey)
 			if key.project == i.ProjectID && key.owner == i.Owner {
 				s.retryConsoleReceipt(ctx, key)
 			}
-			return true
+			return ctx.Err() == nil
 		})
 	}
 	// Admission shares the connection used to repaint the Board.
@@ -197,36 +206,45 @@ func (s *Store) RefuseWebSetting(ctx context.Context, i WebIntent, code string) 
 
 // ApplyWebSetting commits the local effect, audit facts and terminal receipt together.
 func (s *Store) ApplyWebSetting(ctx context.Context, i WebIntent) (WebReceipt, error) {
-	return s.applyWebSetting(ctx, i, "Saved; applies at the next admission or run.")
+	r, _, err := s.ApplyWebSettingChanges(ctx, i, false)
+	return r, err
 }
 
 // ApplyWebSettingForManualBuild records next-build timing for a setting
 // the owner surface has checked against the current standalone Manual run.
 func (s *Store) ApplyWebSettingForManualBuild(ctx context.Context, i WebIntent) (WebReceipt, error) {
-	return s.applyWebSetting(ctx, i, "Saved. It applies to the next build of the current Manual run.")
+	r, _, err := s.ApplyWebSettingChanges(ctx, i, true)
+	return r, err
 }
 
-func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string) (WebReceipt, error) {
+// ApplyWebSettingChanges returns the committed audit facts to the publisher.
+// A work-mode restart must not depend on a later bounded history read.
+func (s *Store) ApplyWebSettingChanges(ctx context.Context, i WebIntent, nextBuild bool) (WebReceipt, []SettingChange, error) {
+	result := "Saved; applies at the next admission or run."
+	if nextBuild {
+		result = "Saved. It applies to the next build of the current Manual run."
+	}
 	conn, tx, err := s.withoutHoldingReaders().BeginTx(ctx)
 	if err != nil {
-		return WebReceipt{}, err
+		return WebReceipt{}, nil, err
 	}
 	defer conn.Close()
 	defer tx.Rollback()
 	var state, session, digest string
 	err = tx.QueryRowContext(ctx, `SELECT status,session,digest FROM web_settings_actions WHERE project_id=? AND owner=? AND request_id=?`, i.ProjectID, i.Owner, i.RequestID).Scan(&state, &session, &digest)
 	if err != nil {
-		return WebReceipt{}, err
+		return WebReceipt{}, nil, err
 	}
 	if state != "queued" || session != i.Session || digest != i.Digest {
-		return WebReceipt{}, model.ErrConflict
+		return WebReceipt{}, nil, model.ErrConflict
 	}
 	var next int64
+	var changes []SettingChange
 	switch i.Op {
 	case "settings/set":
 		if settingscatalog.Canonical(i.Key) == "work-mode" {
 			if err := checkWorkModeUnlocked(ctx, tx, i.ProjectID); err != nil {
-				return WebReceipt{}, err
+				return WebReceipt{}, nil, err
 			}
 		}
 		old := marshal.DefaultSettings()
@@ -239,32 +257,35 @@ func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string)
 			err = nil
 		}
 		if err != nil {
-			return WebReceipt{}, err
+			return WebReceipt{}, nil, err
 		}
 		if rev != i.Revision {
-			return WebReceipt{}, model.ErrConflict
+			return WebReceipt{}, nil, model.ErrConflict
 		}
 		value, e := settingscatalog.Apply(old, i.Key, i.Value)
 		if e != nil {
-			return WebReceipt{}, e
+			return WebReceipt{}, nil, e
 		}
 		if settingscatalog.WorkerGrantKey(i.Key) {
 			result = settingscatalog.WorkerGrantReply(value, i.Key)
 		}
-		next, _, err = s.commitMarshalSettingsTx(ctx, tx, i.ProjectID, value, i.Revision, "owner")
+		next, changes, err = s.commitMarshalSettingsTx(ctx, tx, i.ProjectID, value, i.Revision, "owner")
 	default:
-		return WebReceipt{}, model.ErrInvalid
+		return WebReceipt{}, nil, model.ErrInvalid
 	}
 	if err != nil {
-		return WebReceipt{}, err
+		return WebReceipt{}, nil, err
 	}
 	r := WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: next, Effects: []string{i.Key}, Result: result}
 	raw, _ := json.Marshal(r)
 	_, err = tx.ExecContext(ctx, `UPDATE web_settings_actions SET status='applied',receipt=? WHERE project_id=? AND owner=? AND request_id=?`, string(raw), i.ProjectID, i.Owner, i.RequestID)
 	if err != nil {
-		return r, err
+		return r, nil, err
 	}
-	return r, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return r, nil, err
+	}
+	return r, changes, nil
 }
 
 // StartWebRequest records the exact external journal binding before network work.

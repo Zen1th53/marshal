@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -103,7 +104,7 @@ func parseConsoleEdit(value string) (settingscatalog.ConsolePreference, int64, e
 	}
 	d := json.NewDecoder(strings.NewReader(value))
 	d.DisallowUnknownFields()
-	if !uniqueConsoleFields(json.NewDecoder(strings.NewReader(value))) || d.Decode(&edit) != nil || strings.TrimSpace(value[d.InputOffset():]) != "" || edit.Revision == nil || *edit.Revision < 0 {
+	if !uniqueConsoleFields(json.NewDecoder(strings.NewReader(value))) || d.Decode(&edit) != nil || d.Decode(new(json.RawMessage)) != io.EOF || edit.Revision == nil || *edit.Revision < 0 {
 		return settingscatalog.ConsolePreference{}, 0, errors.New("invalid console edit")
 	}
 	pref, err := settingscatalog.ConsolePreferenceFor(settingscatalog.Preferences{Values: map[string]string{settingscatalog.ConsolePreferenceKey: string(edit.Preference)}})

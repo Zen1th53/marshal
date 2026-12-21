@@ -470,16 +470,24 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		s.refuseAction(w, q, 409, "The project changed.")
 		return
 	}
-	journal, err := config.journal(q.Context(), c.ProjectID)
+	// Fencing, receipt repair, duplicate lookup and admission share the
+	// writer wait while unrelated actions are excluded by actMu.
+	admission := q.Context()
+	if c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey {
+		var cancel context.CancelFunc
+		admission, cancel = store.WebJournalContext(admission)
+		defer cancel()
+	}
+	journal, err := config.journal(admission, c.ProjectID)
 	if err == nil && c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey {
-		err = config.recoverConsole(q.Context(), c.ProjectID, "")
+		err = config.recoverConsole(admission, c.ProjectID, "")
 	}
 	if err != nil {
 		s.refuseAction(w, q, 503, "Settings store unavailable; check again before retrying.")
 		return
 	}
 	if !c.Preview {
-		receipt, err := journal.WebReceipt(q.Context(), c.ProjectID, "owner", c.RequestID, digest)
+		receipt, err := journal.WebReceipt(admission, c.ProjectID, "owner", c.RequestID, digest)
 		if err == nil {
 			config.writeReceipt(w, receipt)
 			return
@@ -556,7 +564,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		}
 	}
 	i := store.WebIntent{AuthGeneration: claims.Auth, ProjectEpoch: claims.Fence, TargetKind: c.Target.Kind, MarshalProvider: claims.MarshalProvider, RequestID: c.RequestID, ProjectID: c.ProjectID, Owner: "owner", Session: config.Session, Digest: digest, Op: c.Op, Key: key, Value: value, Revision: c.Revision, RunID: c.RunID, AttemptID: c.AttemptID}
-	receipt, err := journal.AdmitWebSetting(q.Context(), i)
+	receipt, err := journal.AdmitWebSetting(admission, i)
 	if err != nil {
 		s.refuseAction(w, q, 409, "The settings queue could not accept this change; refresh and try the same request again.")
 		return
@@ -634,15 +642,17 @@ func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 		refuse(w, 409, "The project changed.")
 		return
 	}
-	journal, err := c.journal(q.Context(), state.ProjectID)
+	ctx, cancel := store.WebJournalContext(q.Context())
+	defer cancel()
+	journal, err := c.journal(ctx, state.ProjectID)
 	if err == nil {
-		err = c.recoverConsole(q.Context(), state.ProjectID, id)
+		err = c.recoverConsole(ctx, state.ProjectID, id)
 	}
 	if err != nil {
 		refuse(w, 503, "Receipt unavailable; check again before retrying.")
 		return
 	}
-	r, err := journal.WebReceipt(q.Context(), state.ProjectID, "owner", id, "")
+	r, err := journal.WebReceipt(ctx, state.ProjectID, "owner", id, "")
 	if errors.Is(err, model.ErrNotFound) {
 		w.WriteHeader(http.StatusNoContent)
 		return
