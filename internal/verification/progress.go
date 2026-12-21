@@ -73,7 +73,7 @@ func ProjectCriteria(criteria []string, s Session, current Binding, now time.Tim
 			if s.Binding.GoalRevision != current.GoalRevision {
 				row.Detail = "stale goal revision"
 			}
-			if Evaluate(subset, current, now) == VerifiedComplete {
+			if Evaluate(subset, current, now) == VerifiedComplete && row.Status != StatusSkipped {
 				row.Status = StatusPass
 				row.Detail = "verified criterion"
 			} else if row.Detail == "missing evidence" && len(row.EvidenceIDs) > 0 {

@@ -8,11 +8,11 @@ follow the run and review the architecture on the Board.
 > In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement.
 > A worker has its own copy of the code (a Git worktree), but it runs as you and
 > can read and change other files on this computer. Review the architecture before
-> accepting it, watch the run on the Board, and use **Stop** by pressing `Ctrl+X` twice on the Board if needed.
+> accepting it, watch the run on the Board, and use **Stop** by pressing `Ctrl+X` or `Shift+X` twice on the Board if needed.
 
 ## Quick start
 
-First install and sign in to at least one coding CLI (Claude Code, Codex, OpenCode or Antigravity); Marshal needs Git, tmux 3.3a or newer and one of them (see [Installation](installation.md)).
+First install and sign in to at least one coding CLI (Claude Code, Codex or Antigravity); Marshal needs Git, tmux 3.3a or newer and one of them (see [Installation](installation.md)).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
@@ -27,7 +27,7 @@ repository unchanged; setup without a terminal needs explicit consent.
 1. Check provider readiness. The Board says **CHECKING** until checks finish and
    shows a reason when something is not ready. Marshal chooses who plans by
    itself from the signed-in providers with room; Claude Code, Codex,
-   Antigravity and OpenCode can each be the Marshal. To switch later, choose
+   or Antigravity can be the Marshal. OpenCode can run worker tasks. To switch later, choose
    **Change the Marshal** from **Ctrl+K**.
 2. Choose the work mode once for the project: `a` or `A` for Auto or `m` or `M`
    for Manual on the Board, or the Auto and Manual buttons on the Web Board's

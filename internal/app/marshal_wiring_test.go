@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -357,5 +358,49 @@ func TestStagedBuilderGateUsesProposedWorker(t *testing.T) {
 	}
 	if _, err = s.observedGateState(ctx, "run", "a"); err != nil || checked == "new-worker" {
 		t.Fatalf("staged worker leaked into subsequent decision: %v", err)
+	}
+}
+
+func TestIntegratedSkippedCheckEvidence(t *testing.T) {
+	ctx := t.Context()
+	s, _ := marshalUserCloseFixture(t, 1)
+	wire(t, s)
+	if _, err := s.StartPlanning(ctx, "run", "write files", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Approve(ctx, "run"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
+	if err != nil || run.State != marshal.Verifying {
+		t.Fatal(run.State, err)
+	}
+	head := marshalGit(t, filepath.Join(s.Worktrees, "TASK-run-integration"), "rev-parse", "HEAD")
+	run.Tasks[0].Checks = []marshal.Check{{Command: "echo 'OK (skipped=1)'"}}
+	session, binding, err := s.verifyByChecks(ctx, run, head)
+	if err != nil || verification.Evaluate(session, binding, s.clock()) != verification.VerifiedComplete || session.RequiredChecks[run.Tasks[0].PlanTaskID+"#0"] != verification.StatusSkipped {
+		t.Errorf("full verification: %v %v", session.RequiredChecks, err)
+	}
+	receipt, err := s.runChecksOnlyReceipt(ctx, "run", run, head, "owner-close")
+	if err != nil || len(receipt.Observations) == 0 || receipt.Observations[0].Status != verification.StatusSkipped || receipt.Passed() || !receipt.DeliveryEligible() {
+		t.Errorf("checks only: %+v %v", receipt.Observations, err)
+	}
+	run.FinalCheckSkipped = session.HasSkippedChecks()
+	s.ownerDeliveries = &sync.Map{}
+	pending, err := s.beginOwnerDelivery(ctx, "run", run, 1, "main", run.BaseCommit, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason := pending.request.Reason; strings.Contains(reason, "passed") || !strings.Contains(reason, "not run") {
+		t.Fatal(reason)
+	}
+	run.OwnerDeliveryException, run.FinalFixRound = head, marshal.FinalFixLimit
+	run.Settings.WorkMode = marshal.WorkModeAuto
+	pending, err = s.beginOwnerDelivery(ctx, "exception", run, 1, "main", run.BaseCommit, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reason := pending.request.Reason; !strings.Contains(reason, "Deliver anyway") || strings.Contains(reason, "passed") || !strings.Contains(reason, "not run") {
+		t.Fatal(reason)
 	}
 }

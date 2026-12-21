@@ -130,6 +130,9 @@ type marshalStartError struct {
 
 func (e *marshalStartError) Error() string {
 	const prefix = "The Marshal chat could not start: "
+	if e.cause != nil && e.cause.Error() == providerspec.OpenCodeWorkerOnly {
+		return prefix + providerspec.OpenCodeWorkerOnly
+	}
 	if reason := app.NoStrongModelReason(e.cause); reason != "" {
 		return prefix + reason
 	}
@@ -271,6 +274,9 @@ func prepareMarshalLaunch(provider, root string, args []string, protocol string,
 // Whether the launch resumes a saved conversation no longer changes argv
 // here (the caller adds the provider's resume flags).
 func prepareMarshalLaunchFor(provider, root string, args []string, protocol string, _ bool, policy marshalChatPolicy) ([]string, []string, *briefingDir, error) {
+	if canonicalNeutralProvider(provider) == "opencode" {
+		return nil, nil, nil, marshalNotStarted(provider, errors.New(providerspec.OpenCodeWorkerOnly))
+	}
 	channel := hiddenChannel(provider)
 	if channel == injectOff || strings.TrimSpace(protocol) == "" {
 		return nil, nil, nil, marshalNotStarted(provider, fmt.Errorf("%s has no usable hidden instruction channel", providerDisplayName(provider)))

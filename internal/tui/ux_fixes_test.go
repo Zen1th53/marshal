@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 func TestMarshalTypoGuard(t *testing.T) {
@@ -37,11 +39,18 @@ func TestMarshalGoalsStillStartPlanning(t *testing.T) {
 			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 			_, ws, _ := acceptanceWorkspace(t)
 			t.Setenv("PATH", t.TempDir())
+			t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
 			got, err := (&CommandHandler{ws: ws}).handleMarshal(context.Background(), strings.Fields(goal))
 			if editionExtreme {
-				// Since v0.9.0 the default edition hands a goal to the Marshal
-				// chat planner (startAutoGoalPlanning). With no provider on PATH
-				// that start is what fails; the typo guard never answers.
+				// With no saved planner, selection stops before binary lookup.
+				if got != "" || err == nil || err.Error() != marshal.NoProviderBlocker {
+					t.Fatalf("missing planner: %q, %v", got, err)
+				}
+				// A saved choice reaches the Auto planner's binary lookup.
+				if err := ws.savePlannerChoice(ws.providerRoot(), "codex"); err != nil {
+					t.Fatal(err)
+				}
+				got, err = (&CommandHandler{ws: ws}).handleMarshal(context.Background(), strings.Fields(goal))
 				if strings.HasPrefix(got, "Nothing was run") || err == nil || !strings.Contains(err.Error(), "binary missing from PATH") {
 					t.Fatalf("goal did not reach the Auto planner: %q, %v", got, err)
 				}

@@ -215,3 +215,11 @@ func Must(id string) Spec {
 	}
 	return s
 }
+
+// CanBeMarshal applies to planning and chat, independently of worker and review eligibility.
+func CanBeMarshal(id string) bool {
+	s, ok := Lookup(id)
+	return ok && (s.ID == "codex" || s.ID == "claude" || s.ID == "agy")
+}
+
+const OpenCodeWorkerOnly = "OpenCode cannot be the Marshal because Marshal uses it only as a worker. Choose the Marshal with /marshal model claude, codex or agy (Ctrl+K → Change the Marshal). OpenCode tasks keep running as before."

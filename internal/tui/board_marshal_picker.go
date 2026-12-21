@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"strconv"
 	"strings"
 	"sync"
@@ -102,7 +103,10 @@ func (w *Workspace) currentMarshalProvider() string {
 	p := m.provider
 	m.mu.Unlock()
 	if p == "" {
-		p = loadDefaultProvider(w.providerRoot())
+		p = project.SavedPlanner(w.providerRoot())
+	}
+	if !providerspec.CanBeMarshal(p) {
+		return ""
 	}
 	return p
 }
@@ -182,6 +186,10 @@ func (w *Workspace) openMarshalPicker(ctx context.Context) {
 	cands := boardMarshalCandidates(w, ctx)
 	switch len(cands) {
 	case 0:
+		if _, err := project.FindBinary("opencode"); err == nil {
+			w.setOutput(providerspec.OpenCodeWorkerOnly, true)
+			return
+		}
 		w.setOutput("No coding agent is installed.", true)
 		return
 	case 1:
@@ -191,7 +199,7 @@ func (w *Workspace) openMarshalPicker(ctx context.Context) {
 			// effort are chosen here.
 			break
 		}
-		w.setOutput(marshalDisplayName(candidate.provider)+" is the only coding agent installed, so it stays the Marshal."+plannerModelSelectionNote(candidate.provider, candidate.model), true)
+		w.setOutput(marshalDisplayName(candidate.provider)+" is the only installed provider that can be the Marshal. OpenCode is worker only.", true)
 		return
 	}
 	w.openPickerFor(w.marshalPickerConfig(ctx, cands))
@@ -202,7 +210,7 @@ func (w *Workspace) openMarshalPicker(ctx context.Context) {
 func (w *Workspace) marshalPickerConfig(ctx context.Context, cands []pickerCand) pickerFor {
 	own := w.newPickerOwn(ctx)
 	return pickerFor{
-		title:   " WHO PLANS? ",
+		title:   " WHO PLANS? · OpenCode is worker only ",
 		cands:   cands,
 		current: w.currentMarshalProvider(),
 		next:    w.queuedMarshalProvider(),
@@ -298,11 +306,7 @@ func (w *Workspace) applyMarshalChoice(ctx context.Context, choice string) {
 			name = "the current one"
 		}
 		w.clearQueuedMarshal()
-		note := ""
-		if choice == "opencode" {
-			note = plannerModelSelectionNote(choice, w.openCodeModel(ctx))
-		}
-		w.setOutput("The Marshal stays "+name+"."+note, false)
+		w.setOutput("The Marshal stays "+name+".", false)
 		return
 	}
 	w.pickMarshal(ctx, choice)
@@ -368,6 +372,10 @@ func (w *Workspace) clickMarshalPicker(ctx context.Context, provider string) {
 // queues the switch while a step is running, and otherwise runs the one switch
 // command.
 func (w *Workspace) pickMarshal(ctx context.Context, provider string) {
+	if provider == "opencode" {
+		w.setOutput(providerspec.OpenCodeWorkerOnly, true)
+		return
+	}
 	name := marshalDisplayName(provider)
 	if _, err := project.FindBinary(provider); err != nil {
 		w.setOutput(name+" is not installed. Install it, then choose Change the Marshal from Ctrl+K.", true)
