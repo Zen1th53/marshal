@@ -68,7 +68,20 @@ function page(hash = "#console") {
     Object.assign(globalThis, {label, button});
   `, env);
   const doc = env.document, events = new EventTarget(), ids = new Map();
-  const make = tag => Object.assign(doc.createElement(tag), {dataset: {}, style: {}, classList: {toggle() {}}});
+  // The composer creates its controls after the shell has been parsed.
+  const createElement = doc.createElement;
+  const make = tag => {
+    const node = Object.assign(createElement(tag), {
+      dataset: {}, style: {}, classList: {toggle() {}},
+      scrollTop: 0, clientHeight: 0, scrollHeight: tag === "textarea" ? 44 : 0
+    });
+    if (["input", "textarea", "select", "button"].includes(tag)) {
+      node.value = "";
+      node.disabled = false;
+    }
+    return node;
+  };
+  doc.createElement = make;
   for (const [, tag, attrs, id] of html.matchAll(/<(\w+)([^>]*\bid="([^"]+)"[^>]*)>/g)) {
     if (id === "ar-review-frame") continue;
     const node = Object.assign(make(tag), {id, hidden: /\bhidden\b/.test(attrs)});
@@ -117,8 +130,8 @@ function page(hash = "#console") {
 
 test("Advanced only, no Security action or route, no late mount, reversible Chat", async () => {
   const p = page("#home");
-  p.show();
   p.preference.advanced = false;
+  p.show();
   p.go("#console");
   assert.deepEqual(p.imports, []);
   p.preference.advanced = true;
