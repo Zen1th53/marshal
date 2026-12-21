@@ -47,13 +47,12 @@ function createConsoleThread() {
     const row = node("li", "ct-message ct-" + kind);
     const who = node("span", "ct-who", kind === "prompt" ? "you" : "marshal");
     const status = node("span", "ct-state");
-    status.setAttribute("role", "status");
     const body = node("p", "ct-body");
     const content = document.createTextNode("");
     body.append(content);
     who.append(status);
     row.append(who, body);
-    return { row, render(text, state) {
+    return { row, text() { return content.data; }, render(text, state) {
       write(content, text);
       label(status, state);
       status.classList.toggle("ct-complete", state === "Complete");
@@ -66,22 +65,34 @@ function createConsoleThread() {
     const button = node("button", "ct-toggle");
     button.type = "button";
     const name = node("span", "ct-name");
+    const nameText = document.createTextNode("");
+    name.append(nameText);
     const status = node("span", "ct-result");
-    status.setAttribute("role", "status");
+    const statusText = document.createTextNode("");
+    status.append(statusText);
     const detail = node("div", "ct-detail");
     detail.hidden = true;
+    const detailName = document.createTextNode("");
+    const detailState = document.createTextNode("");
+    detail.append(
+      document.createTextNode("Tool\n"),
+      detailName,
+      document.createTextNode("\nOutcome\n"),
+      detailState
+    );
     button.setAttribute("aria-expanded", "false");
     button.addEventListener("click", () => {
       detail.hidden = !detail.hidden;
       button.setAttribute("aria-expanded", String(!detail.hidden));
-      checkScroll();
+      onResize();
     });
     button.append(name, status);
     row.append(button, detail);
-    return { row, render(text, state) {
-      label(name, text);
-      label(status, state);
-      label(detail, "Tool\n" + text + "\nOutcome\n" + state);
+    return { row, text() { return nameText.data; }, render(text, state) {
+      write(nameText, text);
+      write(statusText, state);
+      write(detailName, text);
+      write(detailState, state);
       button.classList.toggle("ct-ok", state === "Complete");
       button.classList.toggle("ct-active", state === "Running");
     }};
@@ -95,38 +106,111 @@ function createConsoleThread() {
   viewport.setAttribute("role", "region");
   viewport.setAttribute("aria-label", "Conversation");
   const list = node("ol", "ct-list");
+  list.setAttribute("role", "log");
+  list.setAttribute("aria-label", "Conversation");
+  // Keep log role and busy state on the list while routing announcements
+  // through one persistent live region to avoid duplicate or missed reads.
+  list.setAttribute("aria-live", "off");
+  list.setAttribute("aria-busy", "false");
   viewport.append(list);
   const jump = node("button", "ct-jump", "Jump to latest");
   jump.type = "button";
   jump.hidden = true;
-  element.append(notice, viewport, jump);
+  const live = node("div", "ct-live");
+  live.setAttribute("role", "status");
+  live.setAttribute("aria-live", "polite");
+  live.setAttribute("aria-atomic", "true");
+  element.append(notice, viewport, jump, live);
+
+  let following = true;
+  let lastTop = 0;
 
   function atEnd() {
     return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1;
   }
 
-  function checkScroll() {
+  function syncJump() {
     const latest = atEnd();
     if (latest && document.activeElement === jump) viewport.focus({preventScroll: true});
     jump.hidden = latest;
   }
 
-  viewport.addEventListener("scroll", checkScroll);
-  jump.addEventListener("click", () => {
+  function pin() {
     viewport.scrollTop = viewport.scrollHeight;
-    checkScroll();
+    lastTop = viewport.scrollTop;
+    syncJump();
+  }
+
+  function onScroll() {
+    const top = viewport.scrollTop;
+    if (atEnd()) {
+      if (top > lastTop) following = true;
+    } else if (top < lastTop) {
+      following = false;
+    }
+    lastTop = top;
+    syncJump();
+  }
+
+  function onResize() {
+    if (!viewport.clientHeight) return;
+    if (following) {
+      pin();
+    } else {
+      lastTop = viewport.scrollTop;
+      syncJump();
+    }
+  }
+
+  viewport.addEventListener("scroll", onScroll);
+  jump.addEventListener("click", () => {
+    following = true;
+    pin();
   });
+  if (typeof ResizeObserver === "function") {
+    const observer = new ResizeObserver(onResize);
+    observer.observe(viewport);
+    observer.observe(list);
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("resize", onResize);
+  }
 
   const rows = new Map();
+  const spoken = new Map();
+  let wasBusy = false;
+
+  function remember(key, state) {
+    spoken.delete(key);
+    spoken.set(key, state);
+    if (spoken.size > 512) spoken.delete(spoken.keys().next().value);
+  }
+
+  function announcement(kind, text, state, resync) {
+    if (kind === "text") {
+      if (state === "Streaming") return "";
+      if (state === "Unavailable" && resync) return "";
+      if (state === "Complete") return text ? "Marshal: " + text : "Marshal: Complete";
+      return text ? "Marshal, " + state + ": " + text : "Marshal: " + state;
+    }
+    if (kind === "tool_use") {
+      if (state === "Outcome unavailable" && resync) return "";
+      return "Tool " + text + ": " + state;
+    }
+    if (state === "Failed" || state === "Refused" || state === "Interrupted" || (state === "Unavailable" && !resync)) {
+      return "Prompt: " + state;
+    }
+    return "";
+  }
+
   function update(snapshot) {
     const next = new Map();
     function add(turn, id, kind, text, state) {
       const key = JSON.stringify([turn, id, kind]);
       const view = rows.get(key) || (kind === "tool_use" ? tool() : message(kind));
-      next.set(key, {view, text, state: outcome(state, kind, snapshot.resync)});
+      next.set(key, {view, kind, text, state: outcome(state, kind, snapshot.resync)});
     }
     if (snapshot.available) {
-      for (const turn of snapshot.turns) {
+      for (const turn of snapshot.turns || []) {
         add(turn.id, null, "prompt", turn.prompt, turn.state);
         for (const block of turn.blocks || []) {
           if (block.kind === "text" || block.kind === "tool_use") {
@@ -136,8 +220,9 @@ function createConsoleThread() {
       }
     }
 
+    if (!snapshot.available) following = true;
     // Anchor to a surviving row before changing heights or evicting history.
-    const follow = atEnd();
+    const follow = following;
     let anchor, top;
     if (!follow) {
       const edge = viewport.getBoundingClientRect().top;
@@ -165,17 +250,44 @@ function createConsoleThread() {
       rows.delete(key);
     }
     let cursor = list.firstChild;
-    for (const [key, {view, text, state}] of next) {
+    const announcements = [];
+    let busy = false;
+    for (const [key, {view, kind, text, state}] of next) {
+      if (state === "Streaming" || state === "Running" || state === "Queued") busy = true;
+      const existed = rows.has(key);
+      const prevText = existed ? view.text() : "";
+      const prevSpoken = spoken.get(key);
       view.render(text, state);
       if (cursor !== view.row) list.insertBefore(view.row, cursor);
       cursor = view.row.nextSibling;
       rows.set(key, view);
+      const msg = announcement(kind, text, state, snapshot.resync);
+      if (msg) {
+        if (prevSpoken !== state || (existed && kind !== "prompt" && prevText !== text)) {
+          announcements.push(msg);
+          remember(key, state);
+        }
+      } else if (state === "Streaming" || state === "Queued" || (kind === "prompt" && state === "Running")) {
+        spoken.delete(key);
+      }
     }
-    if (follow) viewport.scrollTop = viewport.scrollHeight;
-    else if (anchor) {
-      viewport.scrollTop += anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - top;
+    if (busy !== wasBusy) {
+      wasBusy = busy;
+      list.setAttribute("aria-busy", String(busy));
     }
-    checkScroll();
+    if (announcements.length) {
+      const text = announcements.join(". ");
+      live.textContent = live.textContent === text ? text + "\u00A0" : text;
+    }
+    if (follow) {
+      pin();
+    } else {
+      if (anchor) {
+        viewport.scrollTop += anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - top;
+      }
+      lastTop = viewport.scrollTop;
+      syncJump();
+    }
   }
 
   return {element, update};

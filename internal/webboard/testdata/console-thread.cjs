@@ -4,8 +4,10 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 
 // Model the DOM operations the transcript uses. Moving a focused subtree
-// loses focus, and replacing selected characters collapses that selection.
+// loses focus, replacing a selected node or its characters collapses that
+// selection, and live-region writes are logged to detect duplicate announcements.
 let selected;
+let reflow = 1;
 class Text {
   constructor(data) { this.data = data; }
   get textContent() { return this.data; }
@@ -20,6 +22,7 @@ class Element {
     this.children = [];
     this.attrs = {};
     this.events = {};
+    this.writes = [];
     this.clientHeight = 80;
     this.offset = 0;
     this.classes = new Set();
@@ -27,12 +30,18 @@ class Element {
   }
   set innerHTML(_) { assert.fail("used HTML rendering"); }
   get textContent() { return this.children.map(c => c.textContent).join(""); }
-  set textContent(value) { this.children = [new Text(value)]; }
+  set textContent(value) {
+    if (selected && this.contains(selected.node)) selected = null;
+    this.writes.push(value);
+    this.children = [];
+    this.append(new Text(value));
+  }
   get firstChild() { return this.children[0] || null; }
   get nextSibling() {
     const all = this.parentNode.children;
     return all[all.indexOf(this) + 1] || null;
   }
+  getAttribute(k) { return this.attrs[k] ?? null; }
   setAttribute(k, v) { this.attrs[k] = v; }
   addEventListener(k, fn) { this.events[k] = fn; }
   focus() { document.activeElement = this; }
@@ -59,10 +68,14 @@ class Element {
     all.splice(all.indexOf(this), 1);
     this.parentNode = null;
   }
-  get height() { return 20 + 20 * this.textContent.split("\n").length; }
+  visibleText() {
+    if (this.hidden) return "";
+    return this.children.map(c => c instanceof Element ? c.visibleText() : c.textContent).join("");
+  }
+  get height() { return 20 + 20 * reflow * this.visibleText().split("\n").length; }
   get scrollHeight() { return this.firstChild.children.reduce((h, n) => h + n.height, 0); }
   get scrollTop() { return this.offset; }
-  set scrollTop(n) { this.offset = Math.max(0, Math.min(n, this.scrollHeight - this.clientHeight)); }
+  set scrollTop(n) { this.offset = Math.max(0, Math.min(n, Math.max(0, this.scrollHeight - this.clientHeight))); }
   getBoundingClientRect() {
     if (this.tag !== "li") return {top: 0};
     let top = -this.parentNode.parentNode.scrollTop;
@@ -74,10 +87,43 @@ class Element {
   }
 }
 const document = {createElement: tag => new Element(tag), createTextNode: s => new Text(s)};
+const observers = [];
+class ResizeObserver {
+  constructor(cb) {
+    this.cb = cb;
+    this.targets = [];
+    observers.push(this);
+  }
+  observe(el) { this.targets.push(el); }
+}
 const script = fs.readFileSync("page/console-thread.js", "utf8");
-const {element, update} = vm.runInNewContext(script + "\ncreateConsoleThread()", {document});
-const [notice, viewport, jump] = element.children;
+const {element, update} = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
+const [notice, viewport, jump, live] = element.children;
 const list = viewport.firstChild;
+
+function resizeViewport(clientHeight, nextReflow = reflow, fireObserver = true) {
+  viewport.clientHeight = clientHeight;
+  reflow = nextReflow;
+  const max = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+  if (viewport.offset > max) {
+    viewport.offset = max;
+    viewport.events.scroll();
+  }
+  if (fireObserver) {
+    for (const obs of observers) obs.cb();
+  }
+}
+
+assert.equal(list.attrs.role, "log");
+assert.equal(list.attrs["aria-label"], "Conversation");
+assert.equal(list.attrs["aria-live"], "off");
+assert.equal(list.attrs["aria-busy"], "false");
+assert.equal(live.attrs.role, "status");
+assert.equal(live.attrs["aria-live"], "polite");
+assert.equal(live.attrs["aria-atomic"], "true");
+assert.equal(live.writes.length, 0);
+assert.ok(observers.length === 1 && observers[0].targets.includes(viewport) && observers[0].targets.includes(list));
+
 const injection = "<img src=x onerror=alert(1)> [link](javascript:void(0))";
 const tool = {id: "9007199254740993", kind: "tool_use", text: injection, state: "running",
   arguments: "private-args", output: "private-output", duration: "private-duration"};
@@ -93,9 +139,17 @@ const [, prompt, message, fold, final] = list.children;
 assert.equal(prompt.children[1].textContent, injection);
 assert.equal(final.children[1].textContent, injection);
 assert.equal(message.classes.has("ct-streaming"), true);
+assert.equal(list.attrs["aria-busy"], "true");
+assert.equal(prompt.children[0].children[1].attrs.role, undefined);
+assert.equal(message.children[0].children[1].attrs.role, undefined);
+assert.equal(live.writes.length, 1);
+assert.ok(live.textContent.includes("Tool " + injection + ": Running"));
+assert.ok(live.textContent.includes("Marshal: " + injection));
+assert.ok(!live.textContent.includes("hello"));
 assert.ok(jump.hidden);
 assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
 const [button, detail] = fold.children;
+assert.equal(button.children[1].attrs.role, undefined);
 assert.equal(button.attrs["aria-expanded"], "false");
 assert.ok(detail.hidden);
 button.focus();
@@ -103,6 +157,7 @@ button.key("Enter");
 assert.equal(button.attrs["aria-expanded"], "true");
 assert.equal(detail.hidden, false);
 assert.ok(detail.textContent.includes(injection));
+assert.equal(live.writes.length, 1);
 assert.doesNotMatch(JSON.stringify(element, (k, v) => k === "parentNode" ? undefined : v), /private-|9007199/);
 
 const text = message.children[1].firstChild;
@@ -115,6 +170,7 @@ older.prompt += "\nmore";
 reply.text += "\nhello";
 update(snapshot);
 update(structuredClone(snapshot));
+assert.equal(live.writes.length, 1);
 assert.equal(text.data, "hello\nhello");
 assert.equal(message.getBoundingClientRect().top, top);
 assert.equal(list.children.length, 5);
@@ -124,27 +180,62 @@ assert.equal(selected.node, text);
 assert.equal(document.activeElement, button);
 assert.equal(detail.hidden, false);
 
+// Selection inside an expanded tool's name survives outcome transitions.
+const detailName = detail.children[1];
+assert.equal(detailName.data, injection);
+selected = {node: detailName, end: 10};
+
 snapshot.turns.shift();
 snapshot.truncated = true;
 snapshot.resync = true;
 update(snapshot);
 assert.match(notice.textContent, /gap.*omitted/);
 assert.equal(notice.attrs.role, "status");
+assert.equal(list.attrs["aria-busy"], "false");
+assert.equal(live.writes.length, 1);
 assert.equal(message.getBoundingClientRect().top, top);
 assert.equal(message.classes.has("ct-streaming"), false);
 assert.match(button.textContent, /Outcome unavailable/);
+assert.match(detail.textContent, /Outcome\nOutcome unavailable/);
+assert.equal(detail.children[1], detailName);
+assert.equal(selected.node, detailName);
 assert.equal(document.activeElement, button);
-button.key(" ");
-assert.ok(detail.hidden);
+
 snapshot.resync = false;
 tool.state = "private-unknown";
 update(snapshot);
 assert.doesNotMatch(button.textContent, /private-|Complete/);
 assert.match(button.textContent, /Outcome unavailable/);
+assert.equal(selected.node, detailName);
+assert.equal(live.writes.length, 2);
+assert.ok(live.textContent.includes("Tool " + injection + ": Outcome unavailable"));
+assert.doesNotMatch(live.textContent, /private-/);
+
+tool.state = "failed";
+update(snapshot);
+assert.equal(selected.node, detailName);
+assert.equal(detail.children[1], detailName);
+assert.match(detail.textContent, /Outcome\nFailed/);
+assert.equal(live.writes.length, 3);
+assert.ok(live.textContent.includes("Tool " + injection + ": Failed"));
+
+tool.state = "complete";
+update(snapshot);
+assert.equal(selected.node, detailName);
+assert.equal(detail.children[1], detailName);
+assert.match(detail.textContent, /Outcome\nComplete/);
+assert.equal(live.writes.length, 4);
+assert.ok(live.textContent.includes("Tool " + injection + ": Complete"));
+
+button.key(" ");
+assert.ok(detail.hidden);
+assert.equal(live.writes.length, 4);
+
 jump.focus();
 jump.key("Enter");
 assert.ok(jump.hidden);
 assert.equal(document.activeElement, viewport);
+selected = {node: text, end: 4};
 reply.text = "hello corrected\nfinal\nanswer";
 reply.state = "complete";
 tool.state = "failed";
@@ -154,14 +245,158 @@ assert.equal(text.data, reply.text);
 assert.equal(selected.node, text);
 assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
 assert.match(button.textContent, /Failed/);
-assert.equal(button.children[1].attrs.role, "status");
+assert.equal(list.attrs["aria-busy"], "false");
+assert.equal(live.writes.length, 5);
+assert.ok(live.textContent.includes("Marshal: " + reply.text));
+assert.ok(live.textContent.includes("Tool " + injection + ": Failed"));
+
+// Replay of identical snapshot produces no duplicate announcements.
+update(structuredClone(snapshot));
+assert.equal(live.writes.length, 5);
+
+// Newly appended streaming reply (same final text on completion),
+// newly appended tool (running -> complete), distinct duplicate tool name,
+// and reconnect replay without duplicate announcements.
+const liveReply = {id: "10", kind: "text", text: "streamed once", state: "streaming"};
+const liveTool = {id: "11", kind: "tool_use", text: "read_file", state: "running"};
+const followTurn = {id: "t2", state: "running", prompt: "Check", blocks: [liveReply, liveTool]};
+snapshot.turns.push(followTurn);
+update(snapshot);
+assert.equal(list.attrs["aria-busy"], "true");
+assert.equal(live.writes.length, 6);
+assert.equal(live.textContent, "Tool read_file: Running");
+
+// Additional streaming update with no completion stays silent.
+liveReply.text = "streamed once, settled";
+update(snapshot);
+update(structuredClone(snapshot));
+assert.equal(live.writes.length, 6);
+
+// Completing with unchanged final text still announces the reply once.
+liveReply.state = "complete";
+liveTool.state = "complete";
+followTurn.state = "complete";
+update(snapshot);
+assert.equal(list.attrs["aria-busy"], "false");
+assert.equal(live.writes.length, 7);
+assert.equal(live.textContent, "Marshal: streamed once, settled. Tool read_file: Complete");
+
+// Replay stays silent.
+update(structuredClone(snapshot));
+assert.equal(live.writes.length, 7);
+
+// A second distinct tool with the same name and outcome still triggers a new write.
+followTurn.blocks.push({id: "12", kind: "tool_use", text: "read_file", state: "complete"});
+update(snapshot);
+assert.equal(live.writes.length, 8);
+assert.equal(live.textContent.trim(), "Tool read_file: Complete");
+const prevLive = live.textContent;
+followTurn.blocks.push({id: "13", kind: "tool_use", text: "read_file", state: "complete"});
+update(snapshot);
+assert.equal(live.writes.length, 9);
+assert.notEqual(live.textContent, prevLive);
+assert.equal(live.textContent.trim(), "Tool read_file: Complete");
+
+// Shrinking and widening viewport while following and while manually scrolled.
+assert.ok(jump.hidden);
+assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+
+// Shrink viewport and increase reflow while following: stays pinned to tail.
+resizeViewport(40, 2, true);
+assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+assert.ok(jump.hidden);
+
+// Shrink without observer firing yet: next update still follows rather than treating as manual scroll.
+resizeViewport(30, 3, false);
+assert.ok(viewport.scrollTop < viewport.scrollHeight - viewport.clientHeight);
+followTurn.blocks.push({id: "14", kind: "text", text: "tail after shrink", state: "complete"});
+update(snapshot);
+assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+assert.ok(jump.hidden);
+
+// Widen viewport and reduce reflow while following (browser clamps scrollTop and fires scroll): still follows.
+resizeViewport(120, 1, true);
+assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+assert.ok(jump.hidden);
+followTurn.blocks.push({id: "15", kind: "text", text: "tail after widen", state: "complete"});
+update(snapshot);
+assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+assert.ok(jump.hidden);
+
+// Manually scroll up, then shrink viewport: stays manually scrolled and jump remains visible.
+viewport.scrollTop = 40;
+viewport.events.scroll();
+assert.equal(jump.hidden, false);
+resizeViewport(50, 2, true);
+assert.equal(viewport.scrollTop, 40);
+assert.equal(jump.hidden, false);
+const manualAnchor = list.children[1];
+const manualTop = manualAnchor.getBoundingClientRect().top;
+followTurn.blocks.push({id: "16", kind: "text", text: "below manual fold", state: "complete"});
+update(snapshot);
+assert.equal(manualAnchor.getBoundingClientRect().top, manualTop);
+assert.equal(jump.hidden, false);
+
+// Partial widen while manually scrolled: stays manually scrolled, jump remains visible.
+resizeViewport(90, 1, true);
+assert.equal(viewport.scrollTop, 40);
+assert.equal(jump.hidden, false);
+
+// Full widen while manually scrolled (everything fits, scrollTop clamps to 0):
+// jump hides and releases focus to viewport, while manual intent survives re-shrinking.
+jump.focus();
+resizeViewport(2000, 1, true);
+assert.equal(viewport.scrollTop, 0);
+assert.ok(jump.hidden);
+assert.equal(document.activeElement, viewport);
+
+resizeViewport(60, 1, true);
+assert.equal(viewport.scrollTop, 0);
+assert.equal(jump.hidden, false);
+followTurn.blocks.push({id: "17", kind: "text", text: "still not stolen", state: "complete"});
+update(snapshot);
+assert.equal(viewport.scrollTop, 0);
+assert.equal(jump.hidden, false);
+
+// Scrolling down to the end by hand resumes automatic following.
+viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
+viewport.events.scroll();
+assert.ok(jump.hidden);
+followTurn.blocks.push({id: "18", kind: "text", text: "following resumed", state: "complete"});
+update(snapshot);
+assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+assert.ok(jump.hidden);
+
+// Fallback when ResizeObserver is unavailable uses window resize.
+{
+  const winEvents = {};
+  const win = {addEventListener: (k, fn) => { winEvents[k] = fn; }};
+  const fallback = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, window: win});
+  const [, fViewport, fJump] = fallback.element.children;
+  fallback.update(structuredClone(snapshot));
+  assert.equal(fViewport.scrollTop, fViewport.scrollHeight - fViewport.clientHeight);
+  assert.ok(fJump.hidden);
+  fViewport.clientHeight = 35;
+  assert.ok(fViewport.scrollTop < fViewport.scrollHeight - fViewport.clientHeight);
+  winEvents.resize();
+  assert.equal(fViewport.scrollTop, fViewport.scrollHeight - fViewport.clientHeight);
+  assert.ok(fJump.hidden);
+}
+
 for (const state of ["queued", "running", "refused", "interrupted", "failed", "unavailable"]) {
   turn.state = state;
   update(snapshot);
   assert.ok(prompt.textContent.toLowerCase().includes(state));
 }
+
+// Reconnect replay after unavailable does not re-announce already settled rows.
+const writesBeforeDisconnect = live.writes.length;
 button.focus();
 update({available: false});
 assert.equal(document.activeElement, viewport);
 assert.equal(list.children.length, 0);
+assert.equal(list.attrs["aria-busy"], "false");
 assert.match(notice.textContent, /unavailable/);
+update(structuredClone(snapshot));
+assert.equal(live.writes.length, writesBeforeDisconnect);
+assert.doesNotMatch(JSON.stringify(element, (k, v) => k === "parentNode" ? undefined : v), /private-|9007199/);

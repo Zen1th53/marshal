@@ -6,6 +6,7 @@
   --ct-muted: light-dark(#586070, #9ba0aa);
   --ct-accent: light-dark(#09608f, #41b8ee);
   --ct-mono: ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -35,12 +36,14 @@
 .console-thread .ct-message { display: grid; grid-template-columns: 76px minmax(0, 1fr); }
 .console-thread .ct-who { color: var(--ct-muted); font: 12px/1.9 var(--ct-mono); }
 .console-thread .ct-state { display: block; line-height: 1.4; }
-.console-thread .ct-complete {
+.console-thread .ct-complete,
+.console-thread .ct-live {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+  white-space: nowrap;
 }
 .console-thread .ct-body { margin: 0; white-space: pre-wrap; }
 .console-thread .ct-prompt p { font-weight: 500; }
