@@ -4,38 +4,98 @@ const labels = {
   limits: "Limits", host: "CPU and temperature", time: "Time"
 };
 const dropOrder = ["time", "tokens", "plan", "path", "branch", "ctx", "task", "limits", "engine", "host"];
+const svgNS = "http://www.w3.org/2000/svg";
+const cpuLevels = [28, 46, 64, 82, 100];
 const enabled = layout => layout.filter(item => item.enabled).map(item => item.id);
 const count = n => Number.isSafeInteger(n) && n >= 0;
 const percent = n => count(n) && n <= 100;
+const pad2 = n => String(n).padStart(2, "0");
+const toneFor = pct => pct >= 90 ? "bad" : pct >= 75 ? "warn" : "";
 
-function readings(frame, repository) {
-  const { mode, status = {} } = frame.console || {};
-  const { tasks, tokens, contextPct, thermalGuard, limitsStale } = status;
-  const { cpuPct, tempC } = frame.system || {};
-  const { provider, model, modelDefault, weeklyPct, limit5hPct, inUse } = frame.marshal || {};
-  const accounts = frame.limits?.filter(entry => provider && entry.provider === provider) || [];
+function formatClock(value) {
+  if (typeof value === "function") value = value();
+  if (value instanceof Date) {
+    return Number.isFinite(value.getTime()) ? pad2(value.getHours()) + ":" + pad2(value.getMinutes()) : "";
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const date = new Date(value);
+    return pad2(date.getHours()) + ":" + pad2(date.getMinutes());
+  }
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (/^\d\d:\d\d$/.test(trimmed)) return trimmed;
+  const iso = trimmed.match(/T(\d\d:\d\d):/);
+  return iso ? iso[1] : "";
+}
+
+function resolveClock(opts, frame, fallback) {
+  if ("now" in opts) return formatClock(opts.now);
+  if ("clock" in opts) return formatClock(opts.clock);
+  const shared = formatClock(document.getElementById?.("t-clock")?.textContent);
+  if (shared) return shared;
+  if (fallback !== undefined) return fallback;
+  return formatClock(frame?.top?.clock || frame?.now);
+}
+
+function readings(frame, repository, clock) {
+  const { mode, status = {} } = frame?.console || {};
+  const { tasks, tokens, contextPct, limitsStale } = status;
+  const { cpuPct, tempC } = frame?.system || {};
+  const thermalGuard = Boolean(status.thermalGuard || frame?.system?.thermalGuard);
+  const { provider, model, modelDefault, weeklyPct, limit5hPct, inUse } = frame?.marshal || {};
+  const accounts = frame?.limits?.filter(entry => provider && entry.provider === provider) || [];
   const account = accounts.find(entry => entry.dispatch) || accounts[0];
-  const modelLabel = modelDefault ? (model ? model + " (default)" : "default (model unknown)") : model;
-  const host = [];
-  if (percent(cpuPct) && (inUse || frame.console?.run === "working" || thermalGuard)) host.push("cpu " + cpuPct + "%");
-  if (thermalGuard) host.push(count(tempC) ? tempC + "°C" : "Thermal guard");
-  const limits = [];
-  if (percent(limit5hPct)) limits.push("5h " + limit5hPct + "%");
-  if (percent(weeklyPct)) limits.push("wk " + weeklyPct + "%");
-  if (limits.length && (limitsStale || account?.stale)) limits.push("stale");
-  const clock = (frame.top?.clock || frame.now)?.match(/T(\d\d:\d\d):/);
+  const modelLabel = modelDefault ? (model ? model + " (default)" : "default (model unknown)") : (model || "");
+  const engineText = [provider, modelLabel].filter(Boolean).join(" ");
+
+  const dirty = count(repository?.dirty) && repository.dirty > 0 ? repository.dirty : 0;
+  const branchText = repository?.branch ? repository.branch + (dirty ? " ?" + dirty : "") : "";
+
+  const taskValid = tasks?.total > 0 && count(tasks.done) && tasks.done <= tasks.total;
+  const taskFailed = count(tasks?.failed) ? tasks.failed : 0;
+
+  const used5h = percent(limit5hPct) ? 100 - limit5hPct : null;
+  const usedWk = percent(weeklyPct) ? 100 - weeklyPct : null;
+  const stale = Boolean(limitsStale || account?.stale);
+  const limitParts = [];
+  if (used5h !== null) limitParts.push("5h " + used5h + "% used");
+  if (usedWk !== null) limitParts.push("wk " + usedWk + "% used");
+  const limitText = limitParts.length ? limitParts.join(" · ") + (stale ? " stale" : "") : "";
+  const limitPeak = limitParts.length ? Math.max(used5h ?? -1, usedWk ?? -1) : null;
+
+  const showCpu = percent(cpuPct) && Boolean(inUse || frame?.console?.run === "working" || thermalGuard);
+  const hostParts = [];
+  if (showCpu) hostParts.push("cpu " + cpuPct + "%");
+  if (thermalGuard) hostParts.push(count(tempC) ? tempC + "°C" : "Thermal guard");
+
   return {
     mode: mode === "auto" ? "Auto" : mode === "manual" ? "Manual" : "Mode",
-    engine: [provider, modelLabel].filter(Boolean).join(" "),
-    path: repository?.path,
-    branch: repository?.branch && repository.branch + (count(repository.dirty) ? " ?" + repository.dirty : ""),
-    plan: account?.plan,
-    task: tasks?.total > 0 && count(tasks.done) && tasks.done <= tasks.total && tasks.done + "/" + tasks.total,
-    ctx: percent(contextPct) && "ctx " + contextPct + "%",
-    tokens: count(tokens) && String(tokens),
-    limits: limits.join(" "),
-    host: host.join(" "),
-    time: clock?.[1]
+    engine: engineText ? { provider: provider || "", model: modelLabel, text: engineText } : null,
+    path: repository?.path || "",
+    branch: branchText ? { name: repository.branch, dirty, text: branchText } : null,
+    plan: account?.plan || "",
+    task: taskValid ? {
+      done: tasks.done,
+      total: tasks.total,
+      failed: taskFailed,
+      text: tasks.done + "/" + tasks.total
+    } : null,
+    ctx: percent(contextPct) ? { pct: contextPct, text: "ctx " + contextPct + "%" } : null,
+    tokens: count(tokens) ? { count: tokens, text: String(tokens) } : null,
+    limits: limitText ? {
+      used5h,
+      usedWk,
+      peak: limitPeak,
+      stale,
+      text: limitText
+    } : null,
+    host: hostParts.length ? {
+      cpuPct: showCpu ? cpuPct : null,
+      thermalGuard,
+      tempC: thermalGuard && count(tempC) ? tempC : null,
+      text: hostParts.join(" ")
+    } : null,
+    time: clock || ""
   };
 }
 
@@ -46,6 +106,83 @@ function node(tag, className, text) {
   return el;
 }
 
+function svgIcon(className, viewBox, shapes) {
+  const el = document.createElementNS(svgNS, "svg");
+  el.setAttribute("class", className);
+  el.setAttribute("viewBox", viewBox);
+  el.setAttribute("aria-hidden", "true");
+  el.setAttribute("focusable", "false");
+  for (const [tag, attrs] of shapes) {
+    const child = document.createElementNS(svgNS, tag);
+    for (const [key, val] of Object.entries(attrs)) child.setAttribute(key, String(val));
+    el.append(child);
+  }
+  return el;
+}
+
+function branchIcon() {
+  return svgIcon("cs-ic cs-br-ic", "0 0 16 16", [
+    ["path", { d: "M4.5 3.5v9M4.5 9.5c3.5 0 6-1.5 6-4.5", fill: "none", stroke: "currentColor", "stroke-width": "1.4", "stroke-linecap": "round" }],
+    ["circle", { cx: "4.5", cy: "3.5", r: "1.5", fill: "currentColor" }],
+    ["circle", { cx: "10.5", cy: "5", r: "1.5", fill: "currentColor" }],
+    ["circle", { cx: "4.5", cy: "12.5", r: "1.5", fill: "currentColor" }]
+  ]);
+}
+
+function accountIcon() {
+  return svgIcon("cs-ic cs-acct-ic", "0 0 16 16", [
+    ["circle", { cx: "8", cy: "5.4", r: "2.4", fill: "none", stroke: "currentColor", "stroke-width": "1.35" }],
+    ["path", { d: "M3.2 13.4c.7-2.2 2.5-3.4 4.8-3.4s4.1 1.2 4.8 3.4", fill: "none", stroke: "currentColor", "stroke-width": "1.35", "stroke-linecap": "round" }]
+  ]);
+}
+
+function thermoIcon() {
+  return svgIcon("cs-ic cs-thermo", "0 0 12 20", [
+    ["path", { d: "M6 2.5a1.8 1.8 0 0 1 1.8 1.8v7.6a3.4 3.4 0 1 1-3.6 0V4.3A1.8 1.8 0 0 1 6 2.5z", fill: "none", stroke: "currentColor", "stroke-width": "1.4" }],
+    ["path", { d: "M6 7.5v6.8", stroke: "currentColor", "stroke-width": "1.8", "stroke-linecap": "round" }],
+    ["circle", { cx: "6", cy: "14.7", r: "1.8", fill: "currentColor" }]
+  ]);
+}
+
+function barGauge(className, pct, tone) {
+  const wrap = node("span", "cs-viz");
+  const track = node("span", className + (tone ? " cs-" + tone : ""));
+  track.setAttribute("aria-hidden", "true");
+  const fill = node("i");
+  fill.style.width = pct + "%";
+  track.append(fill);
+  wrap.append(track);
+  return wrap;
+}
+
+function taskTicks(done, total, tone) {
+  const totalTicks = Math.min(total, 5);
+  const lit = total <= 5 ? done : Math.round(totalTicks * done / total);
+  const wrap = node("span", "cs-viz");
+  const ticks = node("span", "cs-ticks" + (tone ? " cs-" + tone : ""));
+  ticks.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < totalTicks; i++) {
+    ticks.append(node("i", i < lit ? "cs-tick cs-on" : "cs-tick"));
+  }
+  wrap.append(ticks);
+  return wrap;
+}
+
+function cpuBars(pct, tone) {
+  const lit = pct === 0 ? 0 : Math.min(cpuLevels.length, Math.max(1, Math.ceil(pct / 20)));
+  const wrap = node("span", "cs-viz");
+  const bars = node("span", "cs-bars" + (tone ? " cs-" + tone : ""));
+  bars.setAttribute("aria-hidden", "true");
+  bars.dataset.value = String(pct);
+  for (let i = 0; i < cpuLevels.length; i++) {
+    const bar = node("i", i < lit ? "cs-bar cs-on" : "cs-bar");
+    bar.style.height = cpuLevels[i] + "%";
+    bars.append(bar);
+  }
+  wrap.append(bars);
+  return wrap;
+}
+
 function button(className, text, action) {
   const el = node("button", className, text);
   el.type = "button";
@@ -53,15 +190,31 @@ function button(className, text, action) {
   return el;
 }
 
+function itemLabel(id, val) {
+  if (id === "mode") {
+    return val === "Mode" ? "Mode unavailable" :
+      val + " is fixed for this goal. Choose a mode at the next goal.";
+  }
+  if (id === "ctx") return labels.ctx + " · " + val.pct + "% used";
+  if (id === "task" && val.failed > 0) return labels.task + " · " + val.text + ", " + val.failed + " failed";
+  const text = typeof val === "string" ? val : val.text;
+  return labels[id] + " · " + text;
+}
+
 // Import /console-status.js and mount once in an empty slot under #console-shell.
 // Pass {snapshot: Frame, preference: ConsolePreference, presets: StatusPreset[],
-// repository?: {path, branch, dirty}, callbacks: {change?, engine?, details?}}.
+// repository?: {path, branch, dirty}, now?: Date|number|string|(() => ...),
+// callbacks: {change?, engine?, details?}}.
 // Use validated preference JSON and the VM's ID/Name/Suggested/Layout presets.
-// Only pass display-safe repository data when available. Callbacks are capabilities:
-// change(nextPreference) receives local edits, engine(anchor) opens the authorized
-// menu, details[id](anchor) opens a read-only panel. No callback changes goal mode.
-// update(options) replaces all inputs on refresh. open() edits locally, destroy()
-// releases the slot. The caller owns preferences, routing and Functions access.
+// Only pass display-safe repository data when available. Quota values from the VM
+// are remaining percentages and are converted to unambiguous % used everywhere.
+// Pass now on updates or call tick(now) from the page's shared clock (or rely on
+// #t-clock) so idle boards advance the clock without an extra polling loop.
+// Callbacks are capabilities: change(nextPreference) receives local edits,
+// engine(anchor) opens the authorized menu, details[id](anchor) opens a read-only
+// panel. No callback changes goal mode. update(options) replaces inputs on refresh,
+// tick(now?) advances the clock without a new frame, open() edits locally,
+// destroy() releases the slot. The caller owns preferences, routing and Functions.
 export function renderStatus(root, options) {
   const line = node("div", "cs-line");
   const info = node("div", "cs-info");
@@ -87,7 +240,7 @@ export function renderStatus(root, options) {
   dock.append(line, info);
   root.replaceChildren(dock, editor);
 
-  let preference, presets, callbacks, values, drag;
+  let preference, presets, callbacks, values, drag, ticked, prevSnapshot;
   const items = new Map();
   const rows = new Map();
   const alternate = button("cs-alternate", "Engine", () => callbacks.engine?.(alternate));
@@ -96,21 +249,106 @@ export function renderStatus(root, options) {
   function fit() {
     const focused = document.activeElement;
     const mode = items.get("mode");
-    mode.dataset.compact = String(!enabled(preference.layout).includes("mode"));
+    const width = line.clientWidth;
+    const phone = width > 0 && width <= 640;
+    line.dataset.phone = String(phone);
+    mode.dataset.compact = String(!enabled(preference.layout).includes("mode") || phone);
     for (const el of items.values()) el.hidden = false;
     const engine = items.get("engine");
     alternate.hidden = !callbacks.engine || !!engine;
-    for (const id of dropOrder) {
-      if (line.scrollWidth <= line.clientWidth) break;
-      const el = items.get(id);
-      if (!el) continue;
-      el.hidden = true;
-      if (id === "engine" && callbacks.engine) alternate.hidden = false;
+    if (width > 0) {
+      for (const id of dropOrder) {
+        if (line.scrollWidth <= width) break;
+        const el = items.get(id);
+        if (!el) continue;
+        el.hidden = true;
+        if (id === "engine" && callbacks.engine) alternate.hidden = false;
+      }
+      if (line.scrollWidth > width) mode.dataset.compact = "true";
     }
-    if (line.scrollWidth > line.clientWidth) mode.dataset.compact = "true";
     if (line.contains(focused) && focused.hidden) {
       (focused === alternate ? engine : focused === engine && !alternate.hidden ? alternate : mode).focus();
     }
+  }
+
+  function populateItem(el, id, val) {
+    if (id === "mode") {
+      if (val === "Mode") {
+        el.append(node("span", "", val));
+        return;
+      }
+      for (const name of ["Auto", "Manual"]) el.append(node("span", name === val ? "cs-active" : "cs-other", name));
+      const swap = node("span", "cs-swap", "⇄");
+      swap.setAttribute("aria-hidden", "true");
+      el.append(swap);
+      return;
+    }
+    if (id === "engine") {
+      const chip = node("span", "cs-chip");
+      if (val.provider) chip.append(node("span", "cs-provider", val.provider));
+      if (val.model) chip.append(node("span", val.provider ? "cs-model" : "cs-provider", val.model));
+      el.append(chip);
+      return;
+    }
+    if (id === "path") {
+      const chip = node("span", "cs-chip");
+      const slash = val.lastIndexOf("/");
+      if (slash >= 0 && slash < val.length - 1) {
+        chip.append(node("span", "cs-dir", val.slice(0, slash + 1)), node("span", "cs-leaf", val.slice(slash + 1)));
+      } else {
+        chip.append(node("span", "cs-leaf", val));
+      }
+      el.append(chip);
+      return;
+    }
+    if (id === "branch") {
+      const chip = node("span", "cs-chip");
+      chip.append(branchIcon(), node("span", "cs-branch-name", val.name));
+      if (val.dirty) chip.append(node("span", "cs-dirty", "?" + val.dirty));
+      el.append(chip);
+      return;
+    }
+    if (id === "plan") {
+      el.append(accountIcon(), node("span", "cs-val", val));
+      return;
+    }
+    if (id === "task") {
+      const tone = val.failed > 0 ? "warn" : val.done === val.total ? "ok" : "";
+      if (tone) el.className += " cs-" + tone;
+      el.append(node("span", "cs-sk", "task"), taskTicks(val.done, val.total, tone), node("span", "cs-val", val.text));
+      return;
+    }
+    if (id === "ctx") {
+      const tone = toneFor(val.pct);
+      if (tone) el.className += " cs-" + tone;
+      el.append(node("span", "cs-sk", "ctx"), barGauge("cs-gauge", val.pct, tone), node("span", "cs-val", val.pct + "%"));
+      return;
+    }
+    if (id === "limits") {
+      const tone = toneFor(val.peak);
+      if (tone) el.className += " cs-" + tone;
+      if (val.stale) el.dataset.stale = "true";
+      el.append(node("span", "cs-sk", "limits"), barGauge("cs-meter", val.peak, tone), node("span", "cs-val", val.text));
+      return;
+    }
+    if (id === "host") {
+      const cpuTone = val.cpuPct !== null ? toneFor(val.cpuPct) : "";
+      const itemTone = cpuTone === "bad" ? "bad" : (val.thermalGuard || cpuTone === "warn") ? "warn" : "";
+      if (itemTone) el.className += " cs-" + itemTone;
+      if (val.cpuPct !== null) {
+        const cpu = node("span", "cs-host-cpu" + (cpuTone ? " cs-" + cpuTone : ""));
+        cpu.append(node("span", "cs-sk", "cpu"), cpuBars(val.cpuPct, cpuTone), node("span", "cs-val cs-cpu-val", val.cpuPct + "%"));
+        el.append(cpu);
+      }
+      if (val.thermalGuard) {
+        const temp = node("span", "cs-host-temp cs-warn");
+        temp.append(node("span", "cs-sk", "temp"), thermoIcon(),
+          node("span", "cs-val cs-temp-val", val.tempC !== null ? val.tempC + "°C" : "Thermal guard"));
+        el.append(temp);
+      }
+      return;
+    }
+    el.append(node("span", "cs-val", typeof val === "string" ? val : val.text));
   }
 
   function paintLine(ids) {
@@ -120,14 +358,12 @@ export function renderStatus(root, options) {
     items.clear();
     const order = ids.includes("mode") ? ids : ["mode", ...ids];
     for (const id of order) {
-      const text = values[id];
-      if (!text) continue;
+      const val = values[id];
+      if (!val) continue;
       const el = node("button", "cs-item");
       el.type = "button";
       el.dataset.id = id;
-      const label = id === "mode" ? (text === "Mode" ? "Mode unavailable" :
-        text + " is fixed for this goal. Choose a mode at the next goal.") :
-        (id === "limits" ? "Limits remaining" : labels[id]) + " · " + text;
+      const label = itemLabel(id, val);
       el.setAttribute("aria-label", label);
       const show = () => { info.textContent = label; info.hidden = false; };
       const hide = () => { info.hidden = true; };
@@ -140,18 +376,7 @@ export function renderStatus(root, options) {
         hide();
         action(el);
       };
-      if (id === "mode" && text !== "Mode") {
-        for (const name of ["Auto", "Manual"]) el.append(node("span", name === text ? "cs-active" : "cs-other", name));
-        el.append(node("span", "cs-swap", "⇄"));
-      } else {
-        if (id === "ctx") {
-          const gauge = node("progress");
-          gauge.max = 100;
-          gauge.value = options.snapshot.console.status.contextPct;
-          el.append(gauge);
-        }
-        el.append(node("span", "", text));
-      }
+      populateItem(el, id, val);
       items.set(id, el);
     }
     line.replaceChildren(...items.values(), alternate);
@@ -165,18 +390,22 @@ export function renderStatus(root, options) {
   }
 
   function sampleText(id) {
-    const { tasks, contextPct, tokens } = options.snapshot.console?.status || {};
+    const val = values[id];
+    if (!val) return "";
     if (id === "task") {
-      const done = Math.round(5 * tasks.done / tasks.total);
-      return values.task + " " + "█".repeat(done) + "░".repeat(5 - done);
+      const totalTicks = Math.min(val.total, 5);
+      const lit = val.total <= 5 ? val.done : Math.round(totalTicks * val.done / val.total);
+      return val.text + " " + "█".repeat(lit) + "░".repeat(totalTicks - lit);
     }
     if (id === "ctx") {
-      const used = Math.round(6 * contextPct / 100);
-      return "━".repeat(used) + contextPct + "%" + "━".repeat(6 - used);
+      const used = Math.round(6 * val.pct / 100);
+      return "━".repeat(used) + val.pct + "%" + "━".repeat(6 - used);
     }
-    if (id === "tokens" && tokens >= 1000 && tokens % 1000 === 0) return tokens / 1000 + "K";
-    if (id === "mode" && values.mode !== "Mode") return values.mode.toLowerCase();
-    return values[id];
+    if (id === "tokens") {
+      return val.count >= 1000 && val.count % 1000 === 0 ? val.count / 1000 + "K" : val.text;
+    }
+    if (id === "mode" && val !== "Mode") return val.toLowerCase();
+    return typeof val === "string" ? val : val.text;
   }
 
   function preview(el, ids) {
@@ -264,7 +493,19 @@ export function renderStatus(root, options) {
   function update(next) {
     options = next;
     ({ preference, presets, callbacks = {} } = next);
-    values = readings(next.snapshot, next.repository);
+    const sameFrame = next.snapshot === prevSnapshot;
+    if ("now" in next || "clock" in next || !sameFrame) ticked = undefined;
+    prevSnapshot = next.snapshot;
+    const clock = resolveClock(next, next.snapshot, sameFrame ? ticked : undefined);
+    values = readings(next.snapshot, next.repository, clock);
+    paint();
+  }
+
+  function tick(now) {
+    const nextTime = now !== undefined ? formatClock(now) : resolveClock(options, options.snapshot);
+    if (now !== undefined) ticked = nextTime;
+    if (nextTime === values.time) return;
+    values = { ...values, time: nextTime };
     paint();
   }
 
@@ -273,6 +514,7 @@ export function renderStatus(root, options) {
   resize.observe(line);
   return {
     update,
+    tick,
     open() { editor.showModal(); close.focus(); },
     destroy() { resize.disconnect(); editor.close(); root.replaceChildren(); }
   };

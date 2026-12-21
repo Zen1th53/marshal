@@ -2,6 +2,7 @@
 #console-shell .cs-line {
   display:flex; align-items:stretch; overflow:hidden; white-space:nowrap;
   background:var(--bg); border-top:1px solid var(--line); font:12.5px var(--mono);
+  font-variant-numeric:tabular-nums;
 }
 #console-shell :is(.cs-line,.cs-editor) button {
   min-width:44px; min-height:44px; padding:0; border:none; background:none;
@@ -12,7 +13,7 @@
 }
 #console-shell .cs-line .cs-item:not([hidden]) ~ .cs-item::before {
   content:""; width:5px; height:5px; border:solid var(--muted); border-width:1px 1px 0 0;
-  transform:rotate(45deg); margin-right:8px; opacity:.65;
+  transform:rotate(45deg); margin-right:8px; opacity:.65; flex:none;
 }
 #console-shell .cs-item[data-id="mode"] { padding:0; gap:0; }
 #console-shell .cs-item[data-id="mode"] span { padding:0 12px; line-height:44px; }
@@ -20,13 +21,62 @@
 #console-shell .cs-item[data-id="mode"] .cs-swap { display:none; color:var(--accent); padding:0 6px 0 0; }
 #console-shell [data-compact="true"] .cs-other { display:none; }
 #console-shell .cs-item[data-compact="true"] .cs-swap { display:inline; }
-#console-shell .cs-item:is([data-id="path"],[data-id="branch"],[data-id="engine"]) span {
-  background:color-mix(in oklab,var(--text) 7%,transparent); padding:6px 9px; border-radius:var(--radius-sm);
+
+#console-shell .cs-chip {
+  display:inline-flex; align-items:center; gap:6px; padding:6px 9px;
+  border-radius:var(--radius-sm); background:color-mix(in oklab,var(--text) 7%,transparent);
+  color:var(--text);
 }
-#console-shell .cs-item[data-id="branch"] span {
+#console-shell .cs-item[data-id="path"] .cs-chip { gap:0; color:var(--muted); }
+#console-shell .cs-leaf { color:var(--text); font-weight:500; }
+#console-shell .cs-item[data-id="branch"] .cs-chip {
   background:color-mix(in oklab,var(--accent) 13%,transparent); color:var(--text);
 }
-#console-shell .cs-item progress { width:44px; height:3px; accent-color:var(--accent); }
+#console-shell .cs-model { color:var(--muted); }
+#console-shell .cs-dirty { color:var(--warn); }
+#console-shell .cs-ic { width:13px; height:13px; flex:none; }
+#console-shell .cs-br-ic, #console-shell .cs-acct-ic { color:var(--accent); }
+#console-shell .cs-thermo { width:10px; height:16px; color:var(--warn); }
+
+#console-shell .cs-sk { color:var(--muted); }
+#console-shell .cs-val { color:var(--text); }
+#console-shell .cs-viz { display:inline-flex; align-items:center; }
+#console-shell .cs-item.cs-ok .cs-val { color:var(--ok); }
+#console-shell .cs-item.cs-warn, #console-shell .cs-item.cs-warn .cs-val,
+#console-shell .cs-host-cpu.cs-warn .cs-val, #console-shell .cs-host-temp.cs-warn .cs-val { color:var(--warn); }
+#console-shell .cs-item.cs-bad, #console-shell .cs-item.cs-bad .cs-val,
+#console-shell .cs-host-cpu.cs-bad .cs-val { color:var(--bad); }
+
+#console-shell .cs-gauge {
+  display:inline-block; width:44px; height:3px; border-radius:2px;
+  background:color-mix(in oklab,var(--text) 18%,transparent); overflow:hidden;
+}
+#console-shell .cs-gauge i { display:block; height:100%; background:var(--accent); }
+#console-shell .cs-gauge.cs-warn i { background:var(--warn); }
+#console-shell .cs-gauge.cs-bad i { background:var(--bad); }
+
+#console-shell .cs-meter {
+  display:inline-block; width:36px; height:4px; border-radius:2px;
+  background:color-mix(in oklab,var(--text) 14%,transparent); overflow:hidden;
+}
+#console-shell .cs-meter i { display:block; height:100%; border-radius:2px; background:var(--text); }
+#console-shell .cs-meter.cs-warn i { background:var(--warn); }
+#console-shell .cs-meter.cs-bad i { background:var(--bad); }
+
+#console-shell .cs-ticks { display:inline-flex; align-items:center; gap:2px; }
+#console-shell .cs-ticks i { display:block; width:7px; height:10px; background:color-mix(in oklab,var(--text) 16%,transparent); }
+#console-shell .cs-ticks i.cs-on { background:var(--accent); }
+#console-shell .cs-ticks.cs-ok i.cs-on { background:var(--ok); }
+#console-shell .cs-ticks.cs-warn i.cs-on { background:var(--warn); }
+
+#console-shell .cs-host-cpu, #console-shell .cs-host-temp { display:inline-flex; align-items:center; gap:6px; }
+#console-shell .cs-host-cpu + .cs-host-temp { margin-left:6px; }
+#console-shell .cs-bars { display:inline-flex; align-items:flex-end; gap:1.5px; height:14px; }
+#console-shell .cs-bars i { display:block; width:2.5px; background:color-mix(in oklab,var(--text) 16%,transparent); }
+#console-shell .cs-bars i.cs-on { background:var(--text); }
+#console-shell .cs-bars.cs-warn i.cs-on { background:var(--warn); }
+#console-shell .cs-bars.cs-bad i.cs-on { background:var(--bad); }
+
 #console-shell .cs-line .cs-alternate { margin-left:auto; color:var(--accent); }
 #console-shell .cs-info {
   position:absolute; bottom:100%; left:0; max-width:100%; padding:10px 14px;
@@ -85,13 +135,36 @@
 #console-shell .cs-toggle[aria-checked="true"]::before { color:var(--accent); background-position:right 2px center; }
 #console-shell .cs-editor .cs-arrow { border-left:1px solid var(--line); border-radius:0; font:14px var(--mono); }
 #console-shell .cs-arrow:disabled { opacity:.3; cursor:default; }
-#console-shell :is(.cs-editor,.cs-line) button:hover:not(:disabled) { color:var(--text); }
+#console-shell :is(.cs-editor,.cs-line) button:hover:not(:disabled):not(.cs-warn):not(.cs-bad) { color:var(--text); }
 #console-shell .cs-editor .cs-card:hover:not([aria-pressed="true"]) { border-color:var(--muted); }
+
+#console-shell .cs-line[data-phone="true"] button:not([data-id="mode"]) { padding-inline:8px; }
+#console-shell .cs-line[data-phone="true"] .cs-chip { padding:5px 7px; }
+#console-shell .cs-line[data-phone="true"] .cs-other,
+#console-shell .cs-line[data-phone="true"] .cs-provider + .cs-model,
+#console-shell .cs-line[data-phone="true"] .cs-sk,
+#console-shell .cs-line[data-phone="true"] .cs-item[data-id="task"] .cs-val,
+#console-shell .cs-line[data-phone="true"] .cs-item[data-id="host"] .cs-cpu-val,
+#console-shell .cs-line[data-phone="true"] .cs-item[data-id="limits"]:not(.cs-warn):not(.cs-bad):not([data-stale="true"]) .cs-val { display:none; }
+#console-shell .cs-line[data-phone="true"] .cs-item[data-id="mode"] .cs-swap { display:inline; }
+#console-shell .cs-line[data-phone="true"] .cs-gauge { width:26px; }
+#console-shell .cs-line[data-phone="true"] .cs-meter { width:28px; }
+#console-shell .cs-line[data-phone="true"] .cs-ticks i { width:5px; }
+
 @media (max-width:640px) {
   #console-shell .cs-editor { padding:10px 14px 16px; }
-  #console-shell .cs-line button { padding-inline:8px; }
-  #console-shell .cs-other { display:none; }
+  #console-shell .cs-line button:not([data-id="mode"]) { padding-inline:8px; }
+  #console-shell .cs-chip { padding:5px 7px; }
+  #console-shell .cs-other,
+  #console-shell .cs-provider + .cs-model,
+  #console-shell .cs-sk,
+  #console-shell .cs-item[data-id="task"] .cs-val,
+  #console-shell .cs-item[data-id="host"] .cs-cpu-val,
+  #console-shell .cs-item[data-id="limits"]:not(.cs-warn):not(.cs-bad):not([data-stale="true"]) .cs-val { display:none; }
   #console-shell .cs-item[data-id="mode"] .cs-swap { display:inline; }
+  #console-shell .cs-gauge { width:26px; }
+  #console-shell .cs-meter { width:28px; }
+  #console-shell .cs-ticks i { width:5px; }
 }
 @media (prefers-reduced-motion:no-preference) {
   #console-shell .cs-editor[open] { animation:cs-enter .28s ease-out; }
