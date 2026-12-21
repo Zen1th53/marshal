@@ -15185,6 +15185,46 @@
       "bytes": 2441
     },
     {
+      "path": "internal/testutil/ptyharness/harness.go",
+      "sha256": "ae84de7f57e6fc98723988f474d68c290f33ddd4561665f19c3c7d4dee6b1fea",
+      "bytes": 9813
+    },
+    {
+      "path": "internal/testutil/ptyharness/harness_test.go",
+      "sha256": "4ca625448d3591f7c069c7b84ae07fa6fd332aaf21a91ebe7136c97b57d33668",
+      "bytes": 5900
+    },
+    {
+      "path": "internal/testutil/ptyharness/identity_darwin.go",
+      "sha256": "593962534480ad89e838e8f2e7eefcd860bf28d260d666788829dcf299002295",
+      "bytes": 765
+    },
+    {
+      "path": "internal/testutil/ptyharness/identity_linux.go",
+      "sha256": "4ee6515cc0b5ee27c9d4080f6f0db43bab89911ed54ee9453ae2d1bc1959e2d0",
+      "bytes": 816
+    },
+    {
+      "path": "internal/testutil/ptyharness/pty_darwin.go",
+      "sha256": "9d1ed273e8ab77aef60c55044ba747ef55cb1d992b61b609acdb30a58e79bef2",
+      "bytes": 1064
+    },
+    {
+      "path": "internal/testutil/ptyharness/pty_linux.go",
+      "sha256": "d6929dd4df53671274c509e977b889f226e2a0f9f758dbdcd038c54565da67d9",
+      "bytes": 809
+    },
+    {
+      "path": "internal/testutil/ptyharness/screen.go",
+      "sha256": "84a31df4ee52d8fec12d57560d87449a602b81b2d8a86a7acc002af2eb7695bc",
+      "bytes": 12268
+    },
+    {
+      "path": "internal/testutil/ptyharness/screen_test.go",
+      "sha256": "21e090ec3d855e925c8d6b45cdde09a8650bef5097b0af1a634461e00a3d6ec7",
+      "bytes": 3990
+    },
+    {
       "path": "internal/testutil/testgit/git.go",
       "sha256": "eed8b0a868feea3c6f0b2ac7bac005f9cc0dcc5b36164452e02428199ceb22fd",
       "bytes": 3905
@@ -15198,6 +15238,16 @@
       "path": "internal/testutil/testgit/host_boundary.go",
       "sha256": "3f2ceff3e777a47cffc7079de76724b5a071b408ccbe4e710b2b6738f9dd1f06",
       "bytes": 2027
+    },
+    {
+      "path": "internal/testutil/tmuxshim/shim.go",
+      "sha256": "e5f9166d3ebe997fe5fb0a3f4f052816bcc8ca4677d2d8a0925e3c9fd06e62b6",
+      "bytes": 3482
+    },
+    {
+      "path": "internal/testutil/tmuxshim/shim_test.go",
+      "sha256": "aa2521f0e086c5e3f47582504c18aabacc5a06ada37318a260c8b7a8a2ed408d",
+      "bytes": 3345
     },
     {
       "path": "internal/tmux/attach_lifeline_test.go",
@@ -22981,8 +23031,8 @@
     },
     {
       "path": "tools/e2e/board_walk.py",
-      "sha256": "e3346bffd04dd5df73c23158dcbd4ce266e56cdcf290f7e5fb6e360d4fa3a624",
-      "bytes": 9392
+      "sha256": "0e1be6b4edf71a89b63885c0b4a54b5dd64aaaac49ffd4e7347ffdc8e6cc62a8",
+      "bytes": 12123
     },
     {
       "path": "tools/e2e/boardseed/main.go",
@@ -22991,8 +23041,8 @@
     },
     {
       "path": "tools/e2e/button_walk.py",
-      "sha256": "5bb8c7f5929949e95b44ce3a6eff06d98a4b89ab4a62001b69dd3b6571fc6015",
-      "bytes": 28976
+      "sha256": "f42e6b991de652658157772fe98c95df47d852ba2c6e57b1d865fd9e0c9293c9",
+      "bytes": 30225
     },
     {
       "path": "tools/e2e/extreme-e2e.sh",
@@ -23008,6 +23058,11 @@
       "path": "tools/e2e/mcp_probe.py",
       "sha256": "a9a53d2a6aee17002469f91400c1548e54d5725329ef2cce719f99ff0be592c2",
       "bytes": 3346
+    },
+    {
+      "path": "tools/e2e/pty_driver.py",
+      "sha256": "91bcee42b00c1d271664ed40d694ceb33b08550d894e2b1b3d2af1ced643c4f2",
+      "bytes": 22062
     },
     {
       "path": "tools/e2e/webboard_smoke.mjs",
@@ -23161,8 +23216,8 @@
     },
     {
       "path": "tools/tests/test_board_walk.py",
-      "sha256": "8fe0bca67167e3236d6f8c6b699a56746006bce746685d8d20ab6170017f0b41",
-      "bytes": 7234
+      "sha256": "3c17204148dc40a2fa1a8577e826d0d5cb9d21d71252a6048adcb8a9f92ef97f",
+      "bytes": 12270
     },
     {
       "path": "tools/tests/test_build_release.py",
@@ -23193,6 +23248,11 @@
       "path": "tools/tests/test_pack_manifest_regen.py",
       "sha256": "3cf0f343725b95bd7ec2ff41c6df8c7d8f53e1e5b7cba2a1044828fc5a03fab2",
       "bytes": 4040
+    },
+    {
+      "path": "tools/tests/test_pty_driver.py",
+      "sha256": "1c1630c617a8164962b5ed93cdc5aecd38caa9a37c560593573e3a6aa8725b48",
+      "bytes": 15455
     },
     {
       "path": "tools/tests/test_readme.py",
