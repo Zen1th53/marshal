@@ -1,0 +1,236 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const asset = ext => fs.readFileSync(path.join(__dirname, "../page/console-runs." + ext), "utf8");
+
+// Only the owning shell can deliver an outside click, a send or navigation.
+// Model losing focus when the focused row is removed or moved.
+class Element {
+  constructor(tag) {
+    this.tag = tag;
+    this.children = [];
+    this.attrs = {};
+    this.events = {};
+    this.text = "";
+  }
+  set innerHTML(_) { assert.fail("HTML injection"); }
+  set textContent(s) { this.replaceChildren(); this.text = s; }
+  get textContent() { return this.text + this.children.map(c => c.textContent).join(""); }
+  get visible() { return this.hidden ? "" : this.text + this.children.map(c => c.visible).join(" "); }
+  get firstChild() { return this.children[0] || null; }
+  get nextSibling() {
+    const all = this.parent.children;
+    return all[all.indexOf(this) + 1] || null;
+  }
+  get isConnected() { return document.body.contains(this); }
+  setAttribute(k, v) { this.attrs[k] = v; }
+  contains(n) { return n === this || this.children.some(c => c.contains(n)); }
+  append(...nodes) { for (const n of nodes) this.insertBefore(n, null); }
+  insertBefore(n, before) {
+    n.remove();
+    n.parent = this;
+    const i = before ? this.children.indexOf(before) : this.children.length;
+    assert.ok(i >= 0);
+    this.children.splice(i, 0, n);
+  }
+  remove() {
+    if (!this.parent) return;
+    if (this.contains(document.activeElement)) document.activeElement = document.body;
+    this.parent.children.splice(this.parent.children.indexOf(this), 1);
+    this.parent = null;
+  }
+  replaceChildren(...nodes) {
+    for (const n of [...this.children]) n.remove();
+    this.text = "";
+    this.append(...nodes);
+  }
+  addEventListener(name, fn) { this.events[name] = fn; }
+  fire(name, ev = {}) { this.events[name](ev); }
+  click() { this.fire("click"); }
+  focus() { assert.ok(this.isConnected); document.activeElement = this; }
+  matches(s) { assert.equal(s, ":focus-visible"); return !!this.focusVisible; }
+  scrollIntoView() { this.revealed = true; }
+  find(fn) {
+    if (this.hidden) return;
+    if (fn(this)) return this;
+    for (const c of this.children) {
+      const match = c.find(fn);
+      if (match) return match;
+    }
+  }
+}
+
+let timer, selection;
+const document = {body: new Element("body"), createElement: tag => new Element(tag), getSelection: () => selection};
+const ctx = vm.createContext({document,
+  setTimeout(fn, ms) { assert.equal(ms, 1400); timer = fn; return fn; },
+  clearTimeout(id) { if (timer === id) timer = null; }
+});
+vm.runInContext(asset("js"), ctx);
+const requests = [];
+function evGet(url) {
+  return new Promise(resolve => requests.push({url, resolve}));
+}
+async function reply(url, d, code = 200) {
+  const r = requests.shift();
+  assert.equal(r.url, url);
+  r.resolve({ok: code === 200, code, d});
+  await new Promise(resolve => setImmediate(resolve));
+}
+const details = "/api/details?run=R";
+const page = "/api/details/page?id=";
+const task = {id: "T1", title: "Build parser", state: "failed", writer: "codex", manualAttempts: [
+  {runId: "R", taskId: "T1", requestId: "a", stage: "build", phase: "finished", outcome: "failed", started: "2026-01-01T00:00:00Z"},
+  {runId: "R", taskId: "T1", requestId: "b", stage: "review", phase: "queued", deadline: "0001-01-01T00:00:00Z"},
+  {runId: "other", taskId: "T1", outcome: "wrong run"},
+  {runId: "R", taskId: "T2", outcome: "wrong task"}
+]};
+const frame = {
+  top: {workMode: "manual", run: "Short title"},
+  settingsActions: {capabilities: [{target: {kind: "run"}, runId: "R"}]},
+  tasks: [task, {id: "T2", title: "Docs", state: "queued"}],
+  plan: {title: "Parser plan", stages: [{name: "Build", state: "active"}]},
+  lanes: {items: [{task: "T1 Parser", name: "Worker 1", step: "Read grammar"}, {task: "T10", name: "wrong lane"}]},
+  activity: [{text: "Started build"}]
+};
+const evidence = {scope: "R", tasks: [
+  {task: "T1", checks: ["unit — not run", "Merge check not run", "lint skipped"], result: "current", diffId: "a/b"},
+  {task: "old/T1", title: "Old parser", state: "returned", result: "earlier", checks: ["lint — failed"],
+    verdict: "returned", reasons: ["Needs work"], changed: ["parser.go"], diffId: "old+page", retainedPath: "do not render"}
+]};
+
+async function interactions() {
+  const trigger = new Element("button"), composer = new Element("textarea");
+  const routes = [];
+  let changed;
+  const view = ctx.createConsoleRuns({evGet, onTask: id => routes.push(id ? "#work/" + encodeURIComponent(id) : "#work"),
+    setAdvanced: value => { changed = value; }});
+  const root = view.element;
+  document.body.append(trigger, root, composer);
+  const control = text => root.find(n => n.tag === "button" && n.visible.includes(text));
+  const openLink = hash => view.open(trigger, decodeURIComponent(hash.slice("#work/".length)));
+  view.update(frame, {advanced: false});
+  assert.equal(requests.length, 0);
+  openLink("#work/T1");
+  const first = control("Build parser");
+  assert.equal(document.activeElement, first);
+  assert.equal(first.attrs["aria-expanded"], "true");
+  assert.equal(trigger.attrs["aria-expanded"], "true");
+  assert.equal(root.attrs["aria-label"], "Runs");
+  await reply(details, evidence);
+  for (const text of ["Worker 1", "Read grammar", "codex", "build · finished · failed", "review · queued",
+    "Parser plan", "Started build", "Latest retained hand-in", "current", "unit — not run", "lint skipped"]) {
+    assert.ok(root.visible.includes(text), text);
+  }
+  assert.doesNotMatch(root.visible, /wrong|0001-|earlier|passed|block|do not render/i);
+  control("Advanced").click();
+  assert.equal(changed, true);
+  view.update({...frame, tasks: [...frame.tasks].reverse()}, {advanced: true});
+  assert.equal(document.activeElement, first);
+  await reply(details, evidence);
+  control("Old parser").click();
+  assert.equal(routes.at(-1), "#work/old%2FT1");
+  assert.match(root.visible, /earlier/);
+  assert.match(root.visible, /Needs work/);
+  assert.match(root.visible, /lint — failed/);
+  assert.doesNotMatch(root.visible, /current|Started build|Parser plan|do not render/);
+  control("Open diff").click();
+  composer.focus();
+  await reply(page + "old%2Bpage", {text: "+<script>", next: "second"});
+  assert.equal(document.activeElement, composer);
+  assert.match(root.visible, /\+<script>/);
+  control("Next page").click();
+  control("Next page").click();
+  assert.equal(requests.length, 1);
+  await reply(page + "second", {text: "-removed"});
+  assert.doesNotMatch(root.visible, /<script>|Next page/);
+  control("Previous page").click();
+  await reply(page + "old%2Bpage", {text: "private error"}, 409);
+  assert.match(root.visible, /Diff changed/);
+  assert.doesNotMatch(root.visible, /private error|removed|Previous page/);
+  control("Back").click();
+  assert.equal(document.activeElement, control("Old parser"));
+  assert.equal(routes.at(-1), "#work");
+  first.click();
+  control("Open diff").click();
+  control("Docs").click();
+  first.click();
+  await reply(page + "a%2Fb", {text: "abandoned"});
+  assert.doesNotMatch(root.visible, /abandoned/);
+  control("Open diff").click();
+  const retried = {...frame, tasks: [{...task, manualAttempts: [{...task.manualAttempts[0], requestId: "retry"}]}]};
+  view.update(retried);
+  await reply(page + "a%2Fb", {text: "stale page"});
+  await reply(details, {scope: "previous", tasks: evidence.tasks});
+  assert.doesNotMatch(root.visible, /stale page|Open diff|current|Advanced/);
+  assert.match(root.visible, /Run changed/);
+  let prevented, stopped;
+  root.fire("keydown", {key: "Escape", preventDefault() { prevented = true; }, stopPropagation() { stopped = true; }});
+  assert.ok(prevented && stopped && root.hidden);
+  assert.equal(document.activeElement, trigger);
+  assert.equal(trigger.attrs["aria-expanded"], "false");
+  view.update(frame);
+  openLink("#work/old%2FT1");
+  view.sent();
+  openLink("#work/old%2FT1");
+  await reply(details, {scope: "R", tasks: [{task: "old/T1", result: "stale response"}]});
+  assert.doesNotMatch(root.visible, /stale response/);
+  await reply(details, evidence);
+  assert.ok(control("Old parser").revealed);
+  assert.match(root.visible, /earlier/);
+  view.outside(trigger);
+  view.outside(control("Old parser"));
+  assert.ok(!root.hidden);
+  composer.focus();
+  view.outside(composer);
+  assert.ok(root.hidden);
+  assert.equal(document.activeElement, composer);
+  view.dispose();
+
+  const auto = ctx.createConsoleRuns();
+  const sheet = auto.element;
+  document.body.append(sheet);
+  auto.update({...frame, top: {workMode: "auto"}});
+  auto.open(trigger);
+  assert.equal(document.activeElement.attrs["aria-label"], "Close tasks");
+  assert.equal(sheet.find(n => n.className === "cr-row").attrs["aria-expanded"], "true");
+  assert.equal(sheet.attrs["aria-label"], "Tasks");
+  assert.match(sheet.visible, /Stages/);
+  assert.doesNotMatch(sheet.visible, /Attempts|Open diff|Advanced/);
+  const leave = () => sheet.fire("pointerleave", {pointerType: "mouse"});
+  leave();
+  timer();
+  assert.ok(!sheet.hidden, "keyboard focus holds sheet");
+  sheet.fire("pointerdown");
+  sheet.fire("pointerleave", {pointerType: "touch"});
+  assert.ok(!timer);
+  leave();
+  sheet.fire("pointerenter");
+  assert.ok(!timer);
+  selection = {anchorNode: document.activeElement, isCollapsed: false};
+  leave();
+  timer();
+  assert.ok(!sheet.hidden);
+  selection = null;
+  composer.focus();
+  leave();
+  timer();
+  assert.ok(sheet.hidden);
+  assert.equal(document.activeElement, composer);
+  auto.open(trigger, "", false);
+  auto.sent();
+  assert.ok(sheet.hidden);
+  assert.equal(document.activeElement, composer);
+  auto.dispose();
+  assert.equal(requests.length, 0);
+}
+
+const css = asset("css");
+for (const item of ["light-dark(#fff, #181a1e)", "light-dark(#09608f, #41b8ee)", "border-radius: 6px",
+  "border-radius: 4px", "max-width: 640px", "calc(100% - 24px)", "min-height: 44px", "min-width: 44px",
+  "overflow-wrap: anywhere", "white-space: pre-wrap", ":focus-visible", "prefers-reduced-motion",
+  "-apple-system", "ui-monospace"]) assert.ok(css.includes(item), item);
+assert.doesNotMatch(css, /@import|@font-face|url\(/i);
+interactions().catch(err => { console.error(err); process.exitCode = 1; });

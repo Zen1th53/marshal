@@ -1,0 +1,374 @@
+// Mount element in the positioned Console shell above the status line.
+// createConsoleRuns({evGet, onTask, onClose, setAdvanced}).update(frame,
+//   {runId, revision, advanced}) takes Board display data. Supply the full
+// current run ID when no run capability carries it, never top.run (a label).
+// Call open(trigger, decodedTaskID, keyboard) from the status line or router.
+// onTask(id) reports user navigation ("" for Back). The controller owns hash
+// encoding, history, filters and existing work controls. Forward outside(target),
+// sent() and escape() from the shell. Dispose on project/session change.
+function createConsoleRuns(dependencies) {
+  "use strict";
+  const {evGet, onTask, onClose, setAdvanced} = dependencies === undefined ? {} : dependencies;
+
+  function node(tag, cls, text) {
+    const el = document.createElement(tag);
+    el.className = cls;
+    if (text) el.textContent = text;
+    return el;
+  }
+  function button(cls, text, action) {
+    const el = node("button", cls, text);
+    el.type = "button";
+    el.addEventListener("click", action);
+    return el;
+  }
+  function join(...parts) { return parts.filter(Boolean).join(" · "); }
+  function fact(box, label, value) {
+    if (!value) return;
+    const line = node("div", "cr-fact");
+    line.append(node("span", "cr-label", label), node("span", "", value));
+    box.append(line);
+  }
+  function group(box, label, entries) {
+    if (!entries?.length) return;
+    const list = node("ul", "cr-lines");
+    for (const text of entries) list.append(node("li", "", text));
+    box.append(node("h4", "", label), list);
+  }
+  function time(value) { return value?.startsWith("0001-") ? "" : value; }
+
+  const element = node("aside", "console-runs");
+  element.hidden = true;
+  const header = node("div", "cr-head");
+  const heading = node("h2", "");
+  const dismiss = button("cr-dismiss", "×", () => close(true));
+  header.append(heading, dismiss);
+  const status = node("div", "cr-status");
+  status.setAttribute("role", "status");
+  const list = node("ul", "cr-list");
+  const footer = node("div", "cr-foot");
+  const advanced = button("cr-advanced", "Advanced", () => setAdvanced(!options.advanced));
+  advanced.setAttribute("role", "switch");
+  footer.append(advanced);
+  element.append(header, list, status, footer);
+
+  let frame, options, manual, run, trigger, selected = "";
+  let generation = 0, signature, evidence = [], message = "";
+  let timer, keyboardFocus, disposed = false;
+  const rows = new Map();
+
+  function update(next, config = {}) {
+    if (disposed) return;
+    const caps = next.settingsActions?.capabilities || [];
+    const current = config.runId || caps.find(c => c.target.kind === "run" && c.runId)?.runId;
+    const mode = next.top.workMode?.toLowerCase() === "manual";
+    if (frame && (run !== current || manual !== mode || next.top.project !== frame.top.project)) {
+      close(false);
+    }
+    frame = next;
+    options = config;
+    run = current;
+    manual = mode;
+    heading.textContent = manual ? "Runs" : "Tasks";
+    element.setAttribute("aria-label", heading.textContent);
+    dismiss.setAttribute("aria-label", manual ? "Close runs" : "Close tasks");
+    footer.hidden = !setAdvanced || typeof config.advanced !== "boolean";
+    advanced.setAttribute("aria-checked", String(!!config.advanced));
+    if (!element.hidden) refresh();
+  }
+
+  // Keep run-wide facts out of earlier runs. Events have no task identity.
+  function describe(task, historical) {
+    const lanes = historical ? [] : (frame.lanes?.items || []).filter(l =>
+      l.task === task.id || l.task.startsWith(task.id + " "));
+    const lane = lanes.find(l => !l.reviewing);
+    const worker = join(task.writer || lane?.provider, task.model || lane?.model, task.effort || lane?.effort);
+    const box = node("div", "cr-body");
+    fact(box, "Worker", worker);
+    fact(box, "Reviewer", task.reviewer);
+    for (const l of lanes) {
+      fact(box, l.reviewing ? "Review" : "Lane", join(l.name, l.step, l.process, l.note));
+    }
+    fact(box, "Files", task.files);
+    fact(box, "Note", task.note);
+    fact(box, "Waiting", join(task.wait, task.waiting?.label, task.waiting?.source));
+    fact(box, "Review request", task.reviewWait?.description);
+    if (task.returns) fact(box, "Returns", String(task.returns));
+    if (manual) {
+      const split = task.id.indexOf("/");
+      const owner = historical ? task.id.slice(0, split) : run;
+      const id = historical ? task.id.slice(split + 1) : task.id;
+      const attempts = (task.manualAttempts || []).filter(a => a.taskId === id && (!owner || a.runId === owner));
+      group(box, "Attempts", attempts.map(a => join(a.stage, a.phase, a.outcome,
+        time(a.started), time(a.finished) && "Finished " + a.finished,
+        time(a.deadline) && "Deadline " + a.deadline)));
+    }
+    if (!historical) {
+      const plan = frame.plan;
+      fact(box, "Run plan", join(plan?.title, plan?.accepted));
+      group(box, "Stages", plan?.stages?.map(s => join(s.name, s.state, s.note)));
+      group(box, "Board activity", frame.activity?.map(a => join(a.at, a.text, a.detail)));
+    }
+    return box;
+  }
+
+  function showEvidence(box, e) {
+    // TaskEvidence describes the latest retained hand-in for this run/task.
+    // It carries no attempt ID. Never infer one from outcome or list order.
+    if (e.base || e.result || e.changed?.length || e.diffId || e.claimsRefusal || e.startEffort || e.limits?.length) {
+      box.append(node("h4", "", "Latest retained hand-in"));
+      fact(box, "Start effort", e.startEffort);
+      fact(box, "Base", e.base);
+      fact(box, "Result", e.result);
+      fact(box, "Claims", e.claimsRefusal);
+      group(box, "Changed files", e.changed);
+      group(box, "Limits", e.limits);
+    }
+    group(box, "Scope", e.scope);
+    fact(box, "Review", join(e.verdict, e.reviewer));
+    group(box, "Reasons", e.reasons);
+    // Includes commands without outcomes and explicit skipped/not-run lines.
+    group(box, "Checks", e.checks);
+    if (e.diffId) box.append(diff(e.diffId));
+  }
+
+  function diff(first) {
+    const panel = node("div", "cr-diff");
+    const note = node("div", "cr-status");
+    note.setAttribute("role", "status");
+    const pre = node("pre", "");
+    pre.tabIndex = 0;
+    pre.setAttribute("aria-label", "Reviewed diff");
+    pre.hidden = true;
+    const pages = [first];
+    let index = -1, next, busy = false;
+    const back = button("", "Previous page", () => load(index - 1));
+    const forward = button("", "Open diff", () => load(index + 1));
+    back.hidden = true;
+    panel.append(note, pre, back, forward);
+
+    async function load(to) {
+      if (busy || !element.contains(panel)) return;
+      const id = pages[to] || next;
+      if (!id) return;
+      busy = true;
+      panel.setAttribute("aria-busy", "true");
+      note.textContent = "Loading diff…";
+      const ticket = generation;
+      let reply;
+      try { reply = await evGet("/api/details/page?id=" + encodeURIComponent(id)); }
+      catch (_) { /* Keep transport errors out of the view. */ }
+      if (ticket !== generation || !element.contains(panel)) return;
+      busy = false;
+      panel.setAttribute("aria-busy", "false");
+      if (!reply?.ok || typeof reply.d?.text !== "string") {
+        if (reply?.code === 409) {
+          note.textContent = "Diff changed. Reopen the sheet.";
+          pre.textContent = "";
+          pre.hidden = back.hidden = forward.hidden = true;
+          if (panel.contains(document.activeElement)) rows.get(selected)?.toggle.focus();
+        } else {
+          note.textContent = "Diff page unavailable.";
+        }
+        return;
+      }
+      const focused = panel.contains(document.activeElement);
+      index = to;
+      pages[index] = id;
+      pages.length = index + 1;
+      next = reply.d.next;
+      note.textContent = join("Page " + (index + 1), reply.d.note);
+      pre.textContent = reply.d.text;
+      pre.hidden = false;
+      pre.scrollTop = 0;
+      back.hidden = !index;
+      forward.textContent = "Next page";
+      forward.hidden = !next;
+      if (focused) pre.focus();
+    }
+    return panel;
+  }
+
+  function makeRow(id) {
+    const item = node("li", "");
+    const toggle = button("cr-row", "", () => {
+      select(selected === id ? "" : id, true);
+      onTask?.(selected);
+    });
+    const title = node("span", "cr-title");
+    const state = node("span", "cr-state");
+    const meta = node("span", "cr-meta");
+    toggle.append(title, state, meta);
+    const detail = node("div", "cr-detail");
+    const body = node("div", "");
+    const result = node("div", "cr-result");
+    detail.append(body, result, button("cr-back", "Back", () => toggle.click()));
+    item.append(toggle, detail);
+    return {item, toggle, title, state, meta, detail, body, result};
+  }
+
+  function render() {
+    const tasks = new Map((frame.tasks || []).map(t => [t.id, t]));
+    for (const p of frame.paused?.tasks || []) {
+      const id = p.title.split(" ")[0];
+      if (id && !tasks.has(id)) tasks.set(id, {id, title: p.title, state: "paused", note: join(p.progress, p.kept)});
+    }
+    const byID = new Map();
+    for (const e of evidence) {
+      byID.set(e.task, e);
+      if (manual && !tasks.has(e.task)) {
+        tasks.set(e.task, {id: e.task, title: e.title, state: e.state});
+      }
+    }
+    const active = document.activeElement;
+    const inside = element.contains(active);
+    for (const [id, row] of rows) {
+      if (!tasks.has(id)) {
+        row.item.remove();
+        rows.delete(id);
+      }
+    }
+    let previous = null;
+    for (const [id, task] of tasks) {
+      const row = rows.get(id) || makeRow(id);
+      rows.set(id, row);
+      const before = previous ? previous.nextSibling : list.firstChild;
+      if (before !== row.item) list.insertBefore(row.item, before);
+      previous = row.item;
+      const historical = manual && id.includes("/");
+      const expanded = selected === id;
+      const e = byID.get(id);
+      const state = task.state || "unknown";
+      row.title.textContent = task.title || id;
+      row.state.textContent = state;
+      row.state.className = "cr-state " + (["failed", "blocked", "building", "working", "paused", "returned"].includes(state) ? "cr-" + state : "");
+      row.toggle.setAttribute("aria-expanded", String(expanded));
+      row.detail.hidden = !expanded;
+      if (expanded) {
+        const key = JSON.stringify([task, historical ? null : [frame.plan, frame.activity,
+          frame.lanes?.items?.map(l => [l.task, l.name, l.reviewing, l.provider, l.model, l.effort, l.step, l.process, l.note])]]);
+        if (key !== row.key) {
+          row.key = key;
+          row.body.replaceChildren(describe(task, historical));
+        }
+      }
+      // A folded task must drop even a pending page, including when
+      // reopened before the old request resolves.
+      const result = expanded ? e : undefined;
+      if (row.evidence !== result) {
+        row.evidence = result;
+        row.result.replaceChildren();
+        if (result) showEvidence(row.result, result);
+      }
+      row.meta.textContent = join(id, task.writer, task.model, task.effort);
+    }
+    status.textContent = message || (selected && !tasks.has(selected) ? "This task is unavailable." :
+      !tasks.size ? (manual ? "No runs." : "No tasks.") : "");
+    if (inside && !element.contains(document.activeElement)) {
+      (element.contains(active) ? active : rows.get(selected)?.toggle || dismiss).focus();
+    }
+  }
+
+  function refresh() {
+    // Ignore clock ticks. A changed attempt, task or supplied revision
+    // invalidates both the details read and any outstanding diff page.
+    const key = JSON.stringify([run, options.revision, frame.tasks, frame.paused?.tasks]);
+    if (key === signature) return render();
+    signature = key;
+    const ticket = ++generation;
+    evidence = [];
+    message = "";
+    if (!evGet || !run) return render();
+    message = "Loading details…";
+    render();
+    read(ticket);
+  }
+
+  async function read(ticket) {
+    let reply;
+    try { reply = await evGet("/api/details?run=" + encodeURIComponent(run)); }
+    catch (_) { /* Display only local feedback. */ }
+    if (ticket !== generation) return;
+    if (reply?.ok && reply.d?.scope === run) {
+      evidence = reply.d.tasks || [];
+      message = "";
+    } else {
+      message = reply?.code === 409 || reply?.ok ? "Run changed. Reopen the sheet." : "Details unavailable.";
+    }
+    render();
+    if (selected && document.activeElement === dismiss && keyboardFocus) {
+      rows.get(selected)?.toggle.scrollIntoView({block: "nearest"});
+    }
+  }
+
+  function select(id, focus) {
+    const previous = selected;
+    selected = id;
+    render();
+    const target = rows.get(id || previous)?.toggle;
+    if (focus) (target || dismiss).focus();
+    if (id) target?.scrollIntoView({block: "nearest"});
+  }
+  function open(from, id, keyboard = true) {
+    if (disposed || !frame) return;
+    cancel();
+    if (element.hidden) element.scrollTop = 0;
+    if (trigger !== from) trigger?.setAttribute("aria-expanded", "false");
+    trigger = from;
+    trigger?.setAttribute("aria-expanded", "true");
+    keyboardFocus = keyboard;
+    element.hidden = false;
+    refresh();
+    if (id === undefined) {
+      select(frame.tasks?.[0]?.id || "", false);
+      if (keyboard) dismiss.focus();
+    } else {
+      select(id, keyboard);
+    }
+  }
+  function close(restore) {
+    if (element.hidden) return;
+    cancel();
+    generation++;
+    signature = undefined;
+    selected = "";
+    evidence = [];
+    rows.clear();
+    list.replaceChildren();
+    element.hidden = true;
+    trigger?.setAttribute("aria-expanded", "false");
+    if (restore && trigger?.isConnected) trigger.focus();
+    onClose?.();
+  }
+  function escape() {
+    if (element.hidden) return false;
+    close(true);
+    return true;
+  }
+  function outside(target) {
+    if (!element.contains(target) && !trigger?.contains(target)) close(false);
+  }
+  function cancel() { clearTimeout(timer); }
+  element.addEventListener("keydown", event => {
+    keyboardFocus = true;
+    if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented && escape()) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  });
+  element.addEventListener("pointerdown", () => { keyboardFocus = false; cancel(); });
+  element.addEventListener("pointerenter", cancel);
+  element.addEventListener("pointerleave", event => {
+    cancel();
+    if (event.pointerType !== "mouse" || event.buttons) return;
+    timer = setTimeout(() => {
+      const focus = document.activeElement;
+      if (element.contains(focus) && (keyboardFocus || focus.matches(":focus-visible"))) return;
+      const selection = document.getSelection();
+      if (selection && !selection.isCollapsed && element.contains(selection.anchorNode)) return;
+      close(element.contains(focus));
+    }, 1400);
+  });
+  return {element, update, open, outside, escape, sent: () => close(false),
+    close: () => close(true), dispose() { disposed = true; close(false); element.remove(); }};
+}

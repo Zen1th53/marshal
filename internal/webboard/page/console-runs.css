@@ -1,0 +1,99 @@
+.console-runs {
+  --cr-panel: light-dark(#fff, #181a1e);
+  --cr-bg: light-dark(#f5f6f8, #0b0d11);
+  --cr-line: light-dark(#dcdfe5, #24272e);
+  --cr-text: light-dark(#14171c, #dfe5ec);
+  --cr-muted: light-dark(#586070, #9ba0aa);
+  --cr-accent: light-dark(#09608f, #41b8ee);
+  --cr-mono: ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  position: absolute;
+  z-index: 20;
+  inset-inline: 0;
+  bottom: var(--console-runs-bottom, 52px);
+  margin: auto;
+  width: min(720px, calc(100% - 24px));
+  max-height: min(70%, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  background: var(--cr-panel);
+  color: var(--cr-text);
+  border: 1px solid var(--cr-line);
+  border-radius: 6px;
+  box-shadow: 0 18px 40px -18px rgb(0 0 0 / .45);
+  font: 15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+.console-runs, .console-runs * { box-sizing: border-box; min-width: 0; }
+.console-runs[hidden], .console-runs [hidden] { display: none; }
+.console-runs .cr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 4px 18px;
+}
+.console-runs h2, .console-runs h4 { margin: 0; font: inherit; font-weight: 600; }
+.console-runs h2 { font-size: 19px; line-height: 1.25; letter-spacing: -.02em; }
+.console-runs h4 { margin-top: 12px; font-size: 14px; }
+.console-runs button {
+  background: transparent;
+  color: var(--cr-accent);
+  font: inherit;
+  min-height: 44px;
+  min-width: 44px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 4px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+.console-runs button:hover, .console-runs .cr-row[aria-expanded="true"] { background: var(--cr-bg); }
+.console-runs :focus-visible { outline: 2px solid var(--cr-accent); outline-offset: -2px; }
+.console-runs .cr-dismiss { color: var(--cr-muted); font-size: 21px; }
+.console-runs .cr-list { list-style: none; margin: 0; padding: 0 8px 8px; }
+.console-runs .cr-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(42%);
+  gap: 2px 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 56px;
+  text-align: left;
+  padding: 9px 10px;
+  color: inherit;
+}
+.console-runs .cr-title { font-weight: 500; }
+.console-runs .cr-row[aria-expanded="false"] .cr-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.console-runs .cr-state { text-align: right; font-size: 13px; color: var(--cr-muted); }
+.console-runs .cr-working, .console-runs .cr-building { color: var(--cr-accent); }
+.console-runs .cr-failed { color: light-dark(#c0262c, #ff6b70); }
+.console-runs .cr-blocked, .console-runs .cr-paused, .console-runs .cr-returned { color: light-dark(#8a5a00, #edaf34); }
+.console-runs .cr-meta { grid-column: 1 / -1; font: 12px/1.5 var(--cr-mono); color: var(--cr-muted); }
+.console-runs .cr-detail { padding: 8px 10px 14px; font-size: 14px; }
+.console-runs .cr-fact { display: grid; grid-template-columns: 25% minmax(0, 1fr); gap: 8px; padding: 3px 0; }
+.console-runs .cr-label, .console-runs .cr-status { color: var(--cr-muted); }
+.console-runs .cr-status:not(:empty) { padding: 8px 18px; font-size: 13px; }
+.console-runs .cr-lines { margin: 4px 0 8px; padding-left: 18px; white-space: pre-wrap; }
+.console-runs .cr-result, .console-runs .cr-foot { border-top: 1px solid var(--cr-line); margin-top: 6px; }
+.console-runs .cr-result:empty { display: none; }
+.console-runs .cr-foot { padding: 10px 12px 12px; }
+.console-runs .cr-advanced::before { content: ""; display: inline-block; width: 20px; height: 10px; margin-right: 8px; border: 1px solid currentColor; border-radius: 4px; box-shadow: inset 9px 0 currentColor; }
+.console-runs .cr-advanced[aria-checked="false"] { color: var(--cr-muted); }
+.console-runs .cr-advanced[aria-checked="true"]::before { box-shadow: inset -9px 0 currentColor; }
+.console-runs pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 32dvh;
+  overflow: auto;
+  padding: 10px;
+  background: var(--cr-bg);
+  font: 12.5px/1.6 var(--cr-mono);
+  border-radius: 4px;
+}
+@media (max-width: 640px) {
+  .console-runs .cr-fact { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .console-runs .cr-row { column-gap: 6px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .console-runs { animation: cr-rise .2s ease-out; }
+  @keyframes cr-rise { from { opacity: 0; transform: translateY(16px); } }
+}
