@@ -6,9 +6,12 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
+	"os"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/api"
+	"github.com/Zen1th53/marshal/internal/browser"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 )
@@ -30,7 +33,16 @@ func (c command) board(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return c.print(struct{ URL string }{link}, link)
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil {
+		return errors.New("invalid Web Board address")
+	}
+	origin := "http://" + u.Host + "/"
+	message := "Use /marshal web copy in the Board to copy a private link."
+	if strings.TrimSpace(os.Getenv("MARSHAL_WEB_OPEN")) != "0" && browser.Open(ctx, link) == nil {
+		message = "Opening the Web Board in your browser."
+	}
+	return c.print(struct{ URL, Message string }{origin, message}, origin+" "+message)
 }
 
 // operatorMutation never opens a local runtime or falls back to a database

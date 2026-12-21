@@ -1355,6 +1355,9 @@ func handInChecks(h marshal.HandIn) string {
 		if !check.Passed {
 			return AcceptedChecksFailed
 		}
+		if h.CheckSkipped(i) {
+			return AcceptedChecksNotRun
+		}
 		if start >= 0 && h.RuntimeObserved[start+i].Command == check.Command && h.RuntimeObserved[start+i].ExitCode != 0 {
 			return AcceptedChecksFailed
 		}
@@ -1793,6 +1796,10 @@ func observedCheckExits(h marshal.HandIn) string {
 	for i, check := range h.CheckResults {
 		if record := h.RuntimeObserved[start+i]; record.Command == check.Command {
 			if record.CheckCouldNotRun() {
+				continue
+			}
+			if record.CheckSkipped() {
+				exits = append(exits, manualBuildText(check.Command, 200)+" (not run)")
 				continue
 			}
 			exits = append(exits, fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode))

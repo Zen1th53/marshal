@@ -1239,15 +1239,19 @@ type CriterionResult struct {
 }
 
 func CriterionEvidence(task Task, h HandIn, criterion string) CriterionResult {
-	passed, failed, missing, applicable := false, false, false, false
+	passed, failed, missing, applicable, skipped := false, false, false, false, false
 	for _, check := range task.Checks {
 		if !slices.Contains(check.Criteria, criterion) {
 			continue
 		}
 		applicable = true
 		found := false
-		for _, result := range h.CheckResults {
+		for i, result := range h.CheckResults {
 			if !result.MatchesCheck(check, h) {
+				continue
+			}
+			if result.Passed && h.CheckSkipped(i) {
+				skipped = true
 				continue
 			}
 			found = true
@@ -1260,6 +1264,8 @@ func CriterionEvidence(task Task, h HandIn, criterion string) CriterionResult {
 	switch {
 	case failed:
 		result.Status = "failed"
+	case skipped:
+		result.Status, result.Incomplete = "not run", true
 	case missing && passed:
 		result.Status = "incomplete"
 	case applicable && passed:

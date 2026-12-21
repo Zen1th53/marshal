@@ -47,9 +47,9 @@ func applyCheckEvidenceRule(review *marshal.Review, task marshal.Task, h marshal
 	var refs []string
 	for _, check := range task.Checks {
 		passed := false
-		for _, result := range h.CheckResults {
+		for i, result := range h.CheckResults {
 			if result.MatchesCheck(check, h) {
-				if !result.Passed {
+				if !result.Passed || h.CheckSkipped(i) {
 					return
 				}
 				passed = true

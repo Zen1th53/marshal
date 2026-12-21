@@ -329,8 +329,8 @@ Plain `marshal` runs in tmux. Closing the terminal window detaches while the cha
 workers keep running. Run `marshal` again from the same repository to return.
 
 Use `marshal serve` to host the project independently of either Board. From another terminal
-in the same project, attach the terminal Board with `marshal tui --serve-host` or get a Web
-Board link with `marshal board`. A governed host issues links only after its worker socket
+in the same project, attach the terminal Board with `marshal tui --serve-host` or open the Web
+Board with `marshal board`. A governed host issues links only after its worker socket
 isolation test passes. Work continues while the host runs, even with both Boards closed.
 [Host mode](docs/getting-started.md#running-without-a-terminal-attached)
 

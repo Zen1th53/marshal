@@ -96,7 +96,7 @@ func (w *Workspace) openDecisionFocusOn(want, key string) bool {
 }
 
 // prepareArchitectureLink makes the review of an architecture card ready,
-// so the card can show the browser link as text. Preparing a review of
+// so the card can offer the browser link. Preparing a review of
 // the pending project contract needs no model turn (ensureArchitectureReview).
 func (w *Workspace) prepareArchitectureLink(d v2Decision) {
 	if d.kind != decisionArchitecture {
@@ -388,14 +388,14 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	}
 	switch {
 	case d.Link != "":
-		out = append(out, "Review link: "+d.Link)
+		out = append(out, "Review link: /marshal web copy for #architecture")
 	case d.Kind != decisionArchitecture || review.ready:
 	case review.contract && review.failed != "":
 		out = append(out, "Review link: none yet; the review could not be prepared.")
 	case review.contract:
-		out = append(out, "Review link: the review is being prepared; it shows here in a moment.")
+		out = append(out, "Review link: the review is being prepared; it becomes available in a moment.")
 	default:
-		out = append(out, "Review link: none yet; it shows here once the review is open.")
+		out = append(out, "Review link: none yet; it becomes available once the review is open.")
 	}
 	if !d.AnswerPending {
 		out = append(out, "", "CHOICES")

@@ -1268,3 +1268,14 @@ test('Activity says the provider command in a sentence', () => {
   assert.equal(p.plainText('Choose your planner: run `/provider use <name>`.'), 'Marshal chooses the planner once a provider is signed in.');
   assert.doesNotMatch(p.plainText('Choose another planner with `/provider use <name>`.'), /<name>/);
 });
+
+test('An older Settings receipt cannot override the current work mode', () => {
+  const p = page('#settings');
+  const applied = { 'work-mode': { value: 'auto', revision: 2, at: 1000 } };
+  const rows = [{ key: 'work-mode', value: 'manual', effective: 'manual', next: 'manual' }];
+  assert.equal(p.settingRowsWithApplied(rows, applied, 2000, 3)[0].value, 'manual');
+  assert.equal(applied['work-mode'], undefined);
+  applied['work-mode'] = { value: 'auto', revision: 4, at: 2000 };
+  rows[0].lockedReason = 'goal active';
+  assert.equal(p.settingRowsWithApplied(rows, applied, 3000, 3)[0].effective, 'manual');
+});

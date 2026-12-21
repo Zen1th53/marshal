@@ -349,10 +349,7 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	}
 	c.NoDisplay = w.architectureNoDisplay()
 	d.link = w.architectureCardLink(g)
-	// The link is always on the card, as text the owner can copy by hand
-	// (over SSH, in tmux, with no browser here): the clipboard is not
-	// reliable there. The card is the owner's screen only; the link never
-	// goes to Activity, a file or the Marshal.
+	// The views expose availability only. Never render the credential.
 	c.Link = d.link
 	c.SelfApproval = w.selfApprovalLine(g, now)
 	if g.autoReview {

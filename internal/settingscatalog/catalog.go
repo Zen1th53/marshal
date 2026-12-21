@@ -380,7 +380,12 @@ func Validate(s marshal.Settings, key, value string) error {
 
 // Effective separates legacy/unconfigured values from the values used by a new run.
 func Effective(s marshal.Settings, key string) string {
-	key = Canonical(key)
+	return effective(s, Canonical(key), nil)
+}
+
+// Rows already has the raw value. Avoid rebuilding the catalogue via Get
+// for every row that has no special runtime default.
+func effective(s marshal.Settings, key string, raw *string) string {
 	if key == "control" {
 		return string(s.EffectiveControl())
 	}
@@ -408,6 +413,9 @@ func Effective(s marshal.Settings, key string) string {
 	}
 	if v, ok := marshalChatEffective(s, key); ok {
 		return v
+	}
+	if raw != nil {
+		return *raw
 	}
 	v, _ := Get(s, key)
 	return v
@@ -446,7 +454,7 @@ func Rows(s marshal.Settings, revision int64) []Row {
 			source = "catalogue default"
 		}
 		raw := d.get(s)
-		effective := Effective(s, d.Key)
+		effective := effective(s, d.Key, &raw)
 		if raw != effective {
 			source = "runtime default"
 			if d.Key == "work-mode" || d.Key == "review-provider" {

@@ -218,7 +218,7 @@ func TestHomeWebLine(t *testing.T) {
 		{vm.Web{}, "open with w"},
 		{vm.Web{Running: true}, "open with w"},
 		{vm.Web{Running: true, Opened: true}, "opened in your browser (w opens it again)"},
-		{vm.Web{Running: true, NoDisplay: true}, "no display here: /marshal web shows the link to open"},
+		{vm.Web{Running: true, NoDisplay: true}, "no display here: /marshal web copy copies a link"},
 	} {
 		if got := homeWeb(tc.web); got != tc.want {
 			t.Errorf("%+v: %q, want %q", tc.web, got, tc.want)

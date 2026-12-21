@@ -212,7 +212,7 @@ func TestWebBoardKeyWithoutDisplay(t *testing.T) {
 	w.mu.RLock()
 	answer := w.answer
 	w.mu.RUnlock()
-	if !strings.Contains(answer, "no display here") || webLink.FindString(answer) == "" {
+	if !strings.Contains(answer, "no display here") || webLink.FindString(answer) != "" || !strings.Contains(answer, "/marshal web copy") {
 		t.Fatalf("answer %q", answer)
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -228,7 +228,7 @@ func TestMarshalWebCommand(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	opensWeb := func(resp string) bool {
-		return webLink.FindString(resp) != "" || strings.Contains(resp, "Web Board: opening in your browser")
+		return isWebLinkReply(resp) || strings.Contains(resp, "Web Board: opening in your browser")
 	}
 	resp, err := w.cmd.Handle(context.Background(), "/marshal web")
 	if err != nil || !opensWeb(resp) {
@@ -283,7 +283,7 @@ func TestWebBoardOpenFailureIsNotAnsweredOpening(t *testing.T) {
 }
 
 // /marshal web copy puts a fresh one-use link on the clipboard and keeps it
-// out of the answer; with no clipboard it shows the link instead.
+// out of the answer; clipboard failure must also keep the link private.
 func TestMarshalWebCopy(t *testing.T) {
 	webBoardSeams(t)
 	orig := webLinkCopy
@@ -301,7 +301,7 @@ func TestMarshalWebCopy(t *testing.T) {
 	}
 	webLinkCopy = func(*Workspace, string) (bool, error) { return false, errors.New("no clipboard") }
 	resp, _ = w.cmd.Handle(context.Background(), "/marshal web copy")
-	if webLink.FindString(resp) == "" || !strings.Contains(resp, "Could not reach the clipboard") {
+	if webLink.FindString(resp) != "" || !strings.Contains(resp, "Could not reach the clipboard") {
 		t.Fatalf("with no clipboard: %q", resp)
 	}
 }
@@ -309,8 +309,8 @@ func TestMarshalWebCopy(t *testing.T) {
 // w opens the Web Board on one fresh one-use link and mints no other: the
 // footer names /marshal web copy for another screen and shows no link.
 // Before, w left a second, unspent link in the footer on every press, one
-// that never expired. When the browser cannot be opened, the footer shows
-// the link the opener could not spend, not a new one.
+// that never expired. When the browser cannot be opened, the footer offers
+// the unspent link for copying without revealing it.
 func TestWebBoardKeyMintsOnlyTheLinkItOpens(t *testing.T) {
 	for _, fails := range []bool{false, true} {
 		opened := webBoardSeams(t)
@@ -351,8 +351,8 @@ func TestWebBoardKeyMintsOnlyTheLinkItOpens(t *testing.T) {
 		switch {
 		case !fails && (strings.Contains(got, "?t=") || !strings.Contains(got, "/marshal web copy")):
 			t.Fatalf("footer %q: want no link and a pointer to /marshal web copy", got)
-		case fails && !strings.Contains(got, minted[0]):
-			t.Fatalf("footer %q after a failed open: want the unspent link %q", got, minted[0])
+		case fails && (strings.Contains(got, minted[0]) || !strings.Contains(got, "/marshal web copy")):
+			t.Fatal("failed open must offer private copying")
 		}
 		// Activity can name the link, but never its token.
 		_, token, _ := strings.Cut(minted[0], "?t=")
@@ -367,5 +367,28 @@ func TestWebBoardKeyMintsOnlyTheLinkItOpens(t *testing.T) {
 			t.Fatal("no masked link in the failed-open receipt")
 		}
 		w.Close()
+	}
+}
+
+func TestPrivateBoardLinkNeverReachesWrappedAnswer(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	w.endOpening()
+	w.frameLines(80, 25)
+	link := "http://127.0.0.1:12345/?t=" + strings.Repeat("X", 43) + "#architecture"
+	reply := w.webLinkReply(link, "No display.")
+	w.recordCommandResult("/marshal web", reply, nil)
+	for _, width := range []int{30, 48, 120} {
+		lines, _, _ := w.frameLinesFull(width, 25)
+		if strings.Contains(reply+strings.Join(lines, ""), "XXXX") {
+			t.Fatal("private token in terminal answer")
+		}
+	}
+	old := webLinkCopy
+	t.Cleanup(func() { webLinkCopy = old })
+	var copied string
+	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
+	if !w.handleBoardAnswerKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied != link {
+		t.Fatal("copy did not preserve the private link")
 	}
 }

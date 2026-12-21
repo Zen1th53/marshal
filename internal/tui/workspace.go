@@ -1233,7 +1233,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 	// The link popup's copy key also works when the docked chat has focus.
-	if event.Type == KeyRune && event.Rune == 'c' && webLinkInAnswer(w.boardAnswerText()) != "" && w.handleBoardAnswerKey(event) {
+	if event.Type == KeyRune && event.Rune == 'c' && isWebLinkReply(w.boardAnswerText()) && w.handleBoardAnswerKey(event) {
 		w.renderFullView()
 		return false
 	}
@@ -2072,11 +2072,10 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 // commandSource).
 func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 	// Every line of the answer names where the command was really given.
-	if from == commandSourceWeb {
-		resp = redaction.RedactBoardLinks(resp)
-	}
+	// Remove credentials before any surface wraps or clips an answer.
+	resp = redaction.RedactBoardLinks(resp)
 	resp = textForSource(from, resp)
-	privateLink := webLinkInAnswer(resp) != ""
+	privateLink := isWebLinkReply(resp)
 	w.mu.Lock()
 	w.outputSeq.Add(1)
 	w.state.LastOutput = resp

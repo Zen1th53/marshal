@@ -147,10 +147,13 @@ func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (co
 }
 
 // classifyCheck turns one check run into the state and the line every surface
-// shows. A check that exited 0 is never anything but a pass; one cut off (the
+// shows. A zero exit can still report a skip. A check cut off (the
 // record says so as a structured reason, never by its output text) or whose
 // command was not found did not run; the rest that exit non-zero failed.
 func classifyCheck(record marshal.CommandRecord, limit time.Duration) (string, string) {
+	if record.CheckSkipped() {
+		return marshal.OwnerCheckNotRun, "conditional check skipped or execution unconfirmed"
+	}
 	if record.ExitCode == 0 {
 		return marshal.OwnerCheckPassed, ""
 	}

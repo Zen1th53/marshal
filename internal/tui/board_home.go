@@ -310,14 +310,13 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 	return what, false
 }
 
-// homeWeb is the Web line. It never holds the Web Board's private link:
-// that is shown only on demand (/marshal web, or w with no display).
+// homeWeb is the Web line. It never holds the Web Board's private link.
 func homeWeb(web vm.Web) string {
 	switch {
 	case web.LinkReused:
 		return "Board link reused. Press w for a new link, or run /marshal web copy."
 	case web.NoDisplay:
-		return "no display here: /marshal web shows the link to open"
+		return "no display here: /marshal web copy copies a link"
 	case web.Opened:
 		return "opened in your browser (w opens it again)"
 	}

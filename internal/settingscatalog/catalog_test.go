@@ -238,3 +238,17 @@ func TestModelSettingSyntaxRule(t *testing.T) {
 		}
 	}
 }
+
+func TestRowsReuseCatalogue(t *testing.T) {
+	s := marshal.DefaultSettings()
+	single := testing.AllocsPerRun(5, func() { _ = Catalogue() })
+	rows := testing.AllocsPerRun(5, func() { _ = Rows(s, 0) })
+	if rows > single*5 {
+		t.Fatalf("building rows allocated %.0f times vs %.0f for one catalogue", rows, single)
+	}
+	for _, row := range Rows(s, 0) {
+		if row.Key != WorkerTestCommandKey && row.Effective != Effective(s, row.Key) {
+			t.Errorf("effective value changed for %s", row.Key)
+		}
+	}
+}

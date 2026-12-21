@@ -36,6 +36,7 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 	if err != nil {
 		return MarshalCompletionReport{}, err
 	}
+	skipped := false
 	report := MarshalCompletionReport{
 		ReviewLabel: "Review uses the run’s review policy",
 		ChecksLabel: "not tested",
@@ -101,6 +102,8 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 			switch result.Status {
 			case "failed":
 				failedCount++
+			case "not run":
+				skipped = true
 			case "incomplete":
 				incompleteCount++
 			case "verified":
@@ -118,10 +121,12 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 					continue
 				}
 				matched := false
-				for _, res := range handin.CheckResults {
+				for i, res := range handin.CheckResults {
 					if res.Command == check.Command {
 						matched = true
-						if res.Passed {
+						if res.Passed && handin.CheckSkipped(i) {
+							skipped = true
+						} else if res.Passed {
 							passedCount++
 						} else {
 							failedCount++
@@ -154,6 +159,8 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 	switch {
 	case failedCount > 0:
 		report.ChecksLabel = "failed"
+	case skipped:
+		report.ChecksLabel = "not run"
 	case incompleteCount > 0:
 		report.ChecksLabel = "incomplete"
 	case passedCount > 0 && untestedCount > 0:

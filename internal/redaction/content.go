@@ -16,7 +16,10 @@ const secretAssignmentNames = `api[_-]?key|secret|token|password|passwd|access[_
 const secretAssignmentValue = `("(?:[^"\\\r\n]|\\[^\r\n])+"|'[^'\r\n]+'|["']?[^"'\s]+)`
 
 var (
-	boardLinkPattern   = regexp.MustCompile(`\?t=[A-Za-z0-9_-]{43,}`)
+	// Redact before wrapping or truncating. Also handle pasted terminal
+	// output with hard line breaks and incomplete loopback credentials.
+	boardLinkPattern = regexp.MustCompile(`(https?://(?:127\.0\.0\.1|localhost):[0-9]+/)\?t=(?:(?:\r?\n[ \t]*)?[A-Za-z0-9_-]){1,43}[A-Za-z0-9_-]*` +
+		`|\?t=(?:(?:\r?\n[ \t]*)?[A-Za-z0-9_-]){43}[A-Za-z0-9_-]*`)
 	bearerPattern      = regexp.MustCompile(`(?i)\bBearer\s+[a-zA-Z0-9_\-\.=]{10,}`)
 	skPattern          = regexp.MustCompile(`(?i)\bsk-(?:proj-|ant-)?[a-zA-Z0-9_-]{16,}\b`)
 	githubTokenPattern = regexp.MustCompile(`(?i)\b(?:gh[pousr]|github_pat)_[0-9a-zA-Z_]{16,255}\b`)
@@ -64,7 +67,7 @@ func detectSecret(input string, assignments bool) string {
 		return ""
 	}
 
-	if boardLinkPattern.MatchString(input) {
+	if strings.Contains(input, "?t=") && boardLinkPattern.MatchString(input) {
 		return "Web Board link credential"
 	}
 	if privateKeyPattern.MatchString(input) {
@@ -270,7 +273,10 @@ func RedactContent(input string, knownSecrets []string) string {
 
 // RedactBoardLinks hides URL-safe Web Board credentials while retaining the URL.
 func RedactBoardLinks(text string) string {
-	return boardLinkPattern.ReplaceAllString(text, "?t=…")
+	if !strings.Contains(text, "?t=") {
+		return text
+	}
+	return boardLinkPattern.ReplaceAllString(text, "${1}?t=…")
 }
 
 // Marker replaces a secret value that was removed. It matches no detector, so
