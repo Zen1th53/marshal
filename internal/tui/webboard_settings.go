@@ -105,42 +105,49 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 		return w.webWorkerChoice(a, i)
 	}
 	var appliedRevision int64
+	var st *store.Store
+	currentLocked := func() bool {
+		return st != nil && w.store == st && w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+	}
 	res := a.Commit(func() webboard.Result {
 		ctx := context.Background()
 		nextBuild := w.settingAppliesToCurrentManualBuild(ctx, i.Key)
-		w.mu.Lock()
-		if w.store == nil || w.settingsProjectLocked() != i.ProjectID || webboard.SettingsEpoch(w.webSettingsFenceLocked()) != i.ProjectEpoch {
-			w.mu.Unlock()
+		// Commit fences replacement. Do not hold the input loop's
+		// workspace lock while waiting for the database writer.
+		w.mu.RLock()
+		st = w.store
+		current := currentLocked()
+		w.mu.RUnlock()
+		if !current {
 			return refused("The project changed before the setting was applied.")
 		}
-		st := w.store
 		apply := st.ApplyWebSetting
 		if nextBuild {
 			apply = st.ApplyWebSettingForManualBuild
 		}
 		receipt, err := apply(ctx, i)
 		if err != nil {
-			w.mu.Unlock()
 			_, _ = st.RefuseWebSetting(context.Background(), i, "stale_or_locked")
 			return refused("The setting changed or is locked; refresh the page.")
 		}
 		appliedRevision = receipt.Revision
-		w.mu.Unlock()
 		w.requestRepaint()
 		return webboard.Result{Status: "done", Text: receipt.Result}
 	})
-	if res.Status == "done" {
-		w.mu.RLock()
-		st := w.store
-		project := w.settingsProjectLocked()
-		w.mu.RUnlock()
-		if st != nil && project == i.ProjectID {
-			if changes, err := st.MarshalSettingsChanges(context.Background(), project); err == nil {
-				for _, c := range changes {
-					// Replaying old mode changes would restart chat in a stale mode.
-					if c.Revision == appliedRevision {
-						w.publishSettingChange(c)
-					}
+	if res.Status == "done" && st != nil {
+		// Read from the committing store. A later unrelated edit does
+		// not supersede a mode choice, but a later mode edit does.
+		changes, err := st.MarshalSettingsChanges(context.Background(), i.ProjectID)
+		if err == nil {
+			var latestMode int64
+			for _, c := range changes {
+				if c.Key == "work-mode" {
+					latestMode = max(latestMode, c.Revision)
+				}
+			}
+			for _, c := range changes {
+				if c.Revision == appliedRevision && (c.Key != "work-mode" || c.Revision == latestMode) {
+					w.publishSettingChangeIf(c, currentLocked)
 				}
 			}
 		}

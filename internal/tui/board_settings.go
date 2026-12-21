@@ -12,6 +12,7 @@ import (
 // by an applied setting or a change of authority.
 type boardSettings struct {
 	workMode       string
+	modeRevision   int64 // last published choice for this attachment
 	deliveryBranch string
 	chooseWorkMode bool
 	conformance    boardConformance
@@ -35,6 +36,9 @@ func (w *Workspace) boardWorkModeChosen() bool {
 func (w *Workspace) resetBoardSettingsLocked() {
 	w.boardSettings = boardSettings{generation: w.boardSettings.generation + 1}
 	w.manualModeSeen.Store(false)
+	w.chatBinding.mu.Lock()
+	w.chatBinding.modeReady = nil
+	w.chatBinding.mu.Unlock()
 }
 
 func (w *Workspace) refreshBoardSettings(parent context.Context) {

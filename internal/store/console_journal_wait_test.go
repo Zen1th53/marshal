@@ -119,3 +119,121 @@ func holdSQLiteWriter(t *testing.T, path string) (release func()) {
 	t.Cleanup(release)
 	return release
 }
+
+func TestConsoleJournalReplacementLeavesBoardResponsive(t *testing.T) {
+	for _, claim := range []bool{false, true} {
+		status, code := "refused", "authority_changed"
+		if claim {
+			status, code = "interrupted", "outcome_unknown"
+		}
+		t.Run(status, func(t *testing.T) {
+			ctx := t.Context()
+			path := filepath.Join(t.TempDir(), "state.db")
+			if err := os.WriteFile(path, migratedTemplate(t), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			old := openStoreFile(t, path)
+			marshalTestProject(t, old)
+			i := webTestIntent()
+			i.Key = settingscatalog.ConsolePreferenceKey
+			if _, err := old.AdmitWebSetting(ctx, i); err != nil {
+				t.Fatal(err)
+			}
+			if claim {
+				if err := old.StartWebRequest(ctx, i, i.Key); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := old.Close(); err != nil {
+				t.Fatal(err)
+			}
+			st := openStoreFile(t, path)
+			checkJournalWait(t, st, path, i.ProjectID, func() error {
+				return st.FenceWebSettings(ctx, i.ProjectID, i.Session)
+			})
+			checkJournalWait(t, st, path, i.ProjectID, func() error {
+				return st.RecoverConsoleJournal(ctx, i.ProjectID, i.Session, old)
+			})
+			got, err := st.WebReceipt(ctx, i.ProjectID, i.Owner, i.RequestID, i.Digest)
+			if err != nil || got.Status != status || got.Code != code {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}
+
+func TestWebSettingWritesLeaveBoardResponsive(t *testing.T) {
+	ctx := t.Context()
+	path := filepath.Join(t.TempDir(), "state.db")
+	if err := os.WriteFile(path, migratedTemplate(t), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	st := openStoreFile(t, path)
+	marshalTestProject(t, st)
+	i := webTestIntent()
+	checkJournalWait(t, st, path, i.ProjectID, func() error {
+		_, err := st.AdmitWebSetting(ctx, i)
+		return err
+	})
+	checkJournalWait(t, st, path, i.ProjectID, func() error {
+		_, err := st.ApplyWebSetting(ctx, i)
+		return err
+	})
+	got, err := st.WebReceipt(ctx, i.ProjectID, i.Owner, i.RequestID, i.Digest)
+	if err != nil || got.Status != "applied" || got.Revision != 1 {
+		t.Fatal(got, err)
+	}
+}
+
+func checkJournalWait(t *testing.T, st *Store, path, project string, write func() error) {
+	t.Helper()
+	release := holdSQLiteWriter(t, path)
+	defer release()
+	// Hand the only connection directly to the waiting writer before
+	// starting the Board read. A fast read cannot win the race to the pool.
+	conn, err := st.db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := st.db.Stats().WaitCount
+	done := make(chan error, 1)
+	go func() { done <- write() }()
+	deadline := time.Now().Add(time.Second)
+	for st.db.Stats().WaitCount == before {
+		if time.Now().After(deadline) {
+			conn.Close()
+			t.Fatal("journal writer never requested the connection")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := conn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	read := make(chan error, 1)
+	go func() {
+		_, err := st.GetMarshalSettings(t.Context(), project)
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Board settings read blocked behind journal writer")
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("write returned before release: %v", err)
+	default:
+	}
+	release()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("journal write did not settle after release")
+	}
+}

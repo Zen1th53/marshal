@@ -1007,15 +1007,24 @@ func (w *Workspace) manualStageService(ctx context.Context, id string) (*marshal
 // choice starts now, briefed for it, and a chat that was already running
 // restarts with the new mode's briefing. It runs off the caller's loop.
 func (w *Workspace) workModeChanged(mode string) {
+	w.mu.Lock()
+	ready := w.setWorkModeLocked(mode)
+	w.mu.Unlock()
+	w.rebriefWorkMode(mode, ready)
+}
+
+func (w *Workspace) setWorkModeLocked(mode string) chan struct{} {
 	ready := make(chan struct{})
 	w.chatBinding.mu.Lock()
 	w.chatBinding.modeReady = ready
 	w.chatBinding.mu.Unlock()
-	w.mu.Lock()
 	w.boardSettings.workMode, w.boardSettings.chooseWorkMode = mode, false
 	w.boardSettings.generation++
 	w.manualModeSeen.Store(mode == string(marshal.WorkModeManual))
-	w.mu.Unlock()
+	return ready
+}
+
+func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 	w.requestRepaint()
 	if !w.startBackground(context.Background(), func(ctx context.Context) {
 		defer close(ready)
@@ -1026,6 +1035,16 @@ func (w *Workspace) workModeChanged(mode string) {
 		w.chatBinding.launchMu.Lock()
 		tmuxLive, nativeLive := w.liveMarshalChat()
 		w.chatBinding.launchMu.Unlock()
+		// A newer choice or a new attachment may have superseded this
+		// launch while it waited for the old chat to register.
+		w.mu.RLock()
+		w.chatBinding.mu.Lock()
+		current := w.chatBinding.modeReady == ready && w.boardSettings.workMode == mode
+		w.chatBinding.mu.Unlock()
+		w.mu.RUnlock()
+		if !current {
+			return
+		}
 		w.releaseWorkModeHold()
 		if tmuxLive || nativeLive {
 			w.rebriefMarshalChatForMode(ctx, mode, tmuxLive)

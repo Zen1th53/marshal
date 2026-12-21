@@ -77,7 +77,7 @@ func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest strin
 		r = WebReceipt{RequestID: id, Status: "refused", Code: "expired", Effects: []string{}}
 		raw, _ := json.Marshal(r)
 		// Keep the identity and digest for the project lifetime, without old payloads.
-		_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET intent='{}',receipt=?,status='expired' WHERE project_id=? AND owner=? AND request_id=? AND status NOT IN ('queued','applying')`, string(raw), project, owner, id)
+		_, err = s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET intent='{}',receipt=?,status='expired' WHERE project_id=? AND owner=? AND request_id=? AND status NOT IN ('queued','applying')`, string(raw), project, owner, id)
 		if err != nil {
 			return WebReceipt{}, err
 		}
@@ -97,19 +97,12 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 			return true
 		})
 	}
-	var tx *sql.Tx
-	var err error
-	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
-		// The Board repaints from the same connection; never wait on it.
-		var conn *sql.Conn
-		conn, tx, err = s.withoutHoldingReaders().BeginTx(ctx)
-		if err != nil {
-			return WebReceipt{}, err
-		}
-		defer conn.Close()
-	} else if tx, err = s.db.BeginTx(ctx, nil); err != nil {
+	// Admission shares the connection used to repaint the Board.
+	conn, tx, err := s.withoutHoldingReaders().BeginTx(ctx)
+	if err != nil {
 		return WebReceipt{}, err
 	}
+	defer conn.Close()
 	defer tx.Rollback()
 	var count int
 	if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM web_settings_actions WHERE status IN ('queued','applying')`).Scan(&count); err != nil {
@@ -176,11 +169,11 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 
 // FenceWebSettings refuses unstarted work from a previous Board process.
 func (s *Store) FenceWebSettings(ctx context.Context, project, session string) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='refused', receipt=json_set(receipt,'$.status','refused','$.code','session_changed','$.result','The authenticated Board session changed before this operation started.') WHERE project_id=? AND session<>? AND status='queued'`, project, session)
+	_, err := s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status='refused', receipt=json_set(receipt,'$.status','refused','$.code','session_changed','$.result','The authenticated Board session changed before this operation started.') WHERE project_id=? AND session<>? AND status='queued'`, project, session)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='interrupted',receipt=json_set(receipt,'$.status','interrupted','$.code','outcome_unknown','$.result','Request outcome unknown; check the current project state before trying again.') WHERE project_id=? AND session<>? AND status='applying'`, project, session)
+	_, err = s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status='interrupted',receipt=json_set(receipt,'$.status','interrupted','$.code','outcome_unknown','$.result','Request outcome unknown; check the current project state before trying again.') WHERE project_id=? AND session<>? AND status='applying'`, project, session)
 	return err
 }
 
@@ -198,7 +191,7 @@ func (s *Store) RefuseWebSetting(ctx context.Context, i WebIntent, code string) 
 		return r, s.recordConsoleReceipt(ctx, i, "queued", r)
 	}
 	raw, _ := json.Marshal(r)
-	_, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='refused',receipt=? WHERE project_id=? AND owner=? AND request_id=? AND status='queued'`, string(raw), i.ProjectID, i.Owner, i.RequestID)
+	_, err := s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status='refused',receipt=? WHERE project_id=? AND owner=? AND request_id=? AND status='queued'`, string(raw), i.ProjectID, i.Owner, i.RequestID)
 	return r, err
 }
 
@@ -214,10 +207,11 @@ func (s *Store) ApplyWebSettingForManualBuild(ctx context.Context, i WebIntent) 
 }
 
 func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string) (WebReceipt, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	conn, tx, err := s.withoutHoldingReaders().BeginTx(ctx)
 	if err != nil {
 		return WebReceipt{}, err
 	}
+	defer conn.Close()
 	defer tx.Rollback()
 	var state, session, digest string
 	err = tx.QueryRowContext(ctx, `SELECT status,session,digest FROM web_settings_actions WHERE project_id=? AND owner=? AND request_id=?`, i.ProjectID, i.Owner, i.RequestID).Scan(&state, &session, &digest)
@@ -277,19 +271,14 @@ func (s *Store) applyWebSetting(ctx context.Context, i WebIntent, result string)
 func (s *Store) StartWebRequest(ctx context.Context, i WebIntent, binding string) error {
 	query := `UPDATE web_settings_actions SET status='applying', intent=json_set(intent,'$.requestBinding',?), receipt=json_set(receipt,'$.status','applying','$.code','request_started') WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status='queued'`
 	args := []any{binding, i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest}
-	var result sql.Result
-	var err error
 	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
 		// The dispatch snapshot may already be stale. Claim and compare in
 		// one statement, treating an absent settings row as revision zero.
 		query += ` AND json_extract(intent,'$.revision')=?
 			AND COALESCE((SELECT revision FROM marshal_settings WHERE project_id=?),0)=?`
 		args = append(args, i.Revision, i.ProjectID, i.Revision)
-		// The Board repaints from the same connection; never wait on it.
-		result, err = s.withoutHoldingReaders().ExecContext(ctx, query, args...)
-	} else {
-		result, err = s.db.ExecContext(ctx, query, args...)
 	}
+	result, err := s.withoutHoldingReaders().ExecContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -333,7 +322,7 @@ func (s *Store) FinishWebRequest(ctx context.Context, i WebIntent, r WebReceipt)
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=? WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status IN ('applying','interrupted')`, r.Status, string(raw), i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest)
+	_, err = s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=? WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status IN ('applying','interrupted')`, r.Status, string(raw), i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest)
 	return err
 }
 
@@ -407,7 +396,7 @@ func (s *Store) RecoverConsoleJournal(ctx context.Context, project, session stri
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET
+	_, err = s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET
 		status=CASE status WHEN 'queued' THEN 'refused' ELSE 'interrupted' END,
 		receipt=CASE status WHEN 'queued' THEN json_set(receipt,'$.status','refused','$.code','authority_changed',
 			'$.result','The project changed before this operation started.')

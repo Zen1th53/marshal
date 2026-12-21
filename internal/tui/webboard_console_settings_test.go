@@ -289,3 +289,77 @@ func TestWebConsoleConcurrentSettingKeepsTerminalResponsive(t *testing.T) {
 		}
 	}
 }
+
+func TestWebSettingDelayedModePublication(t *testing.T) {
+	for _, scenario := range []string{"newer mode", "unrelated edit", "new attachment"} {
+		t.Run(scenario, func(t *testing.T) {
+			st, _ := webSettingsTestStore(t)
+			w := NewWorkspace(st, "project", "session")
+			defer w.Close()
+			first := admitTestSetting(t, w, "work-mode", "manual", 0)
+			var published chan struct{}
+			// The server releases its target lock after the effect returns.
+			// Run the next dispatch to completion in that exact gap, before
+			// the first caller can process its successful commit.
+			first.Commit = func(effect func() webboard.Result) webboard.Result {
+				result := effect()
+				if result.Status != "done" {
+					t.Fatal(result)
+				}
+				if scenario == "new attachment" {
+					w.mu.Lock()
+					w.webAuthority++
+					w.resetBoardSettingsLocked()
+					w.mu.Unlock()
+					return result
+				}
+				second := *first.Command
+				second.RequestID = "10112233445566778899aabbccddeeff"
+				second.Revision = 1
+				second.Value = "auto"
+				if scenario == "unrelated edit" {
+					second.Key, second.Value = "rework-limit", "5"
+				}
+				second.Digest = second.Key + second.Value
+				if _, err := st.AdmitWebSetting(t.Context(), second); err != nil {
+					t.Fatal(err)
+				}
+				action := webboard.Action{Kind: "cmd", Command: &second, Commit: func(f func() webboard.Result) webboard.Result { return f() }}
+				if r := w.webSetting(action); r.Status != "done" {
+					t.Fatal(r)
+				}
+				w.chatBinding.mu.Lock()
+				published = w.chatBinding.modeReady
+				w.chatBinding.mu.Unlock()
+				return result
+			}
+			if result := w.webSetting(first); result.Status != "done" {
+				t.Fatal(result)
+			}
+			r, err := st.WebReceipt(t.Context(), "project", "owner", first.Command.RequestID, first.Command.Digest)
+			if err != nil || r.Status != "applied" || r.Revision != 1 {
+				t.Fatal(r, err)
+			}
+			w.mu.RLock()
+			board := w.boardSettings
+			w.mu.RUnlock()
+			w.chatBinding.mu.Lock()
+			ready := w.chatBinding.modeReady
+			w.chatBinding.mu.Unlock()
+			switch scenario {
+			case "newer mode":
+				if board.workMode != "auto" || w.manualModeSeen.Load() || published == nil || ready != published {
+					t.Fatalf("stale mode or rebrief after Auto: %+v", board)
+				}
+			case "unrelated edit":
+				if board.workMode != "manual" || !w.manualModeSeen.Load() || ready == nil || published != nil {
+					t.Fatalf("lost Manual publication after unrelated change: %+v", board)
+				}
+			case "new attachment":
+				if board.workMode != "" || w.manualModeSeen.Load() || ready != nil {
+					t.Fatalf("old attachment published a mode or rebrief: %+v", board)
+				}
+			}
+		})
+	}
+}
