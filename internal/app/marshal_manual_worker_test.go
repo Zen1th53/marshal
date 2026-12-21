@@ -241,6 +241,7 @@ EVENT
 	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, service, "agy")
 	service.Drivers = map[string]driver.Driver{"agy": driver.Agy(binary)}
 	settings := marshal.DefaultSettings()
 	settings.WorkMode = marshal.WorkModeManual

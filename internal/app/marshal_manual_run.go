@@ -442,6 +442,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 					reason = reviewErrorText(cause)
 				}
 				blocked = reviewUnavailable("", reason, time.Time{}, retErr)
+				// A reviewer's raw error can carry a secret or format
+				// characters: it leaves the stage redacted, as the attempt
+				// outcome is.
+				retErr = &providerError{text: reviewErrorText(retErr), cause: retErr}
 			}
 			wait, saveErr := s.recordRequestedReviewWait(context.WithoutCancel(ctx), runID, taskID, seen, blocked.wait)
 			attemptOutcome = wait.Description()
@@ -748,6 +752,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			return "", fmt.Errorf("the worker stopped without changes to %s%s", taskID, manualNoChangeBuildDetails(h))
 		}
+		// A standalone build that failed is reported in one line; a hand-in
+		// with work that was sent back adds why in full and where the
+		// worker's commit is kept (below).
+		var failure *ManualBuildFailure
 		if standalone && (h.ResultCommit == "" || returned) {
 			var decision events.Event
 			if returned {
@@ -755,15 +763,19 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			reason, _ := decision.Data[ManualBuildFailureKey].(string)
 			if reason != "" && decision.Data["manual_request_id"] == attempt.RequestID {
-				return "", &ManualBuildFailure{TaskID: taskID, Reason: reason, Recorded: true}
+				failure = &ManualBuildFailure{TaskID: taskID, Reason: reason, Recorded: true}
+			} else {
+				fallback := "the hand-in was not kept"
+				if noChanges {
+					fallback = firstNonEmpty(strings.TrimPrefix(workerScopeBlocker(h), ". The worker said: "), "the worker stopped without changes")
+				} else if reason, _ := decision.Data["reason"].(string); reason != "" {
+					fallback, _, _ = strings.Cut(reason, "; ")
+				}
+				failure = &ManualBuildFailure{TaskID: taskID, Reason: manualBuildFailureReason(h, fallback)}
 			}
-			fallback := "the hand-in was not kept"
-			if noChanges {
-				fallback = firstNonEmpty(strings.TrimPrefix(workerScopeBlocker(h), ". The worker said: "), "the worker stopped without changes")
-			} else if reason, _ := decision.Data["reason"].(string); reason != "" {
-				fallback, _, _ = strings.Cut(reason, "; ")
+			if noChanges || !returned || i < 0 {
+				return "", failure
 			}
-			return "", &ManualBuildFailure{TaskID: taskID, Reason: manualBuildFailureReason(h, fallback)}
 		}
 		if i >= 0 {
 			h.PermissionDenials = marshal.AffectingDenials(after.Tasks[i], h)
@@ -792,7 +804,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			if strings.Contains(why, "out of scope file") {
 				fix = fmt.Sprintf(". To allow those files, widen the task (/marshal files %s <file>..., or ask the Marshal), then build it again", taskID)
 			}
-			return "", fmt.Errorf("the hand-in of %s was not kept (task is %s)%s%s%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, kept, fix, taskID)
+			detail := fmt.Sprintf("the hand-in of %s was not kept (task is %s)%s%s%s%s; rebuild it with /marshal build %s", taskID, after.Tasks[i].State, why, details, kept, fix, taskID)
+			if failure != nil {
+				failure.Reason += "\n" + strings.ToUpper(detail[:1]) + detail[1:]
+				return "", failure
+			}
+			return "", errors.New(detail)
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))
 		if marshal.ManualSafeguardsOptional {
@@ -805,7 +822,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			details += "; " + note
 		}
 		if failed := after.Tasks[i].CheckFailedLine(); failed != "" {
-			// A failed check is never offered for merge.
+			// A failed check is never offered for merge. A hand-in without
+			// changes also says why the worker stopped, as a refused build
+			// does: the check failing is only the consequence.
+			if noChanges {
+				if reason := noChangeCheckReason(h); reason != "" {
+					failed += reason + "."
+				}
+			}
 			return "Build finished: " + failed, nil
 		}
 		if line := after.Tasks[i].CheckNotRunLine(); line != "" {
@@ -1471,6 +1495,11 @@ func (s *MarshalService) manualDeliveryReply(ctx context.Context, runID string, 
 func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID string, run marshal.Run, prefix string, taskPassed bool) string {
 	notice := ManualDeliveryNotice(ctx, s.Store, s.ProjectID, runID, run)
 	if notice == ManualDeliveryNoFinalCheck {
+		// The short notice still names the branch the work is on, and says
+		// so when the checkout is somewhere else now.
+		if where := s.manualDeliveredWhere(ctx, run); where != manualDeliveredSomewhere {
+			notice += " " + where + "."
+		}
 		setup := manualFinalCheckSetup
 		if taskPassed {
 			notice += " " + manualTaskCheckPassedAtMerge
@@ -1561,7 +1590,7 @@ func (s *MarshalService) manualReviewReplyReasons(ctx context.Context, runID, ta
 	}
 	reasons := manualAdviceReasons(review)
 	if review.Verdict == marshal.VerdictAccept {
-		for _, note := range acceptedReviewNotes(review) {
+		for _, note := range acceptedReviewNotesBesideDrift(review) {
 			reasons = append(reasons, "Review note · "+note)
 		}
 	}
@@ -1645,10 +1674,26 @@ func workerReason(h marshal.HandIn) string {
 	return ""
 }
 
+const explicitBlock = `blocked|denied|refused|restricted|cannot|can['’]t|could not|couldn['’]t|unable|not allowed|not permitted|not authorized`
+
+const directWorkerBlock = `\s*blocked(?:\s+(?:by|on|because)\b|\s*:|[.!?]?\s*$)`
+
 var (
-	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t]+|\n+`)
-	workerScopeTopic  = regexp.MustCompile(`(?i)\b(?:scope|permissions?|authori[sz](?:ation|ed?|es)|write access|read-only)\b`)
-	workerBlockWords  = regexp.MustCompile(`(?i)\b(?:outside|blocked|denied|refused|restricted|limited|only|cannot|can['’]t|could not|couldn['’]t|unable|not allowed|not permitted|not authorized)\b`)
+	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t\n]+`)
+	// A direct stop or inability to perform the task outweighs a
+	// first-person observation about an unrelated issue.
+	// Match "Blocked by ..." or a status label at the sentence start,
+	// leaving actions like "Blocked a popup" at fallback priority.
+	// A single newline can wrap prose such as "A popup was / blocked by ...".
+	// Only restart after a blank line, a Status label or a Markdown heading.
+	workerLineBlock = regexp.MustCompile(`(?i)(?:^|\n)(?:status:?|#{1,6} [^\n]+)?\n(` + directWorkerBlock + `)`)
+	workerTaskBlock = regexp.MustCompile(`(?i)^` + directWorkerBlock + `|` +
+		`\b(?:(?:` + explicitBlock + `)(?: to)? (?:proceed|continue)|(?:build|task|work|implementation|changes?) (?:is |was |are |were )?(?:` + explicitBlock + `))\b`)
+	workerSelfBlock = regexp.MustCompile(`(?i)\b(?:i|we)(?:['’](?:m|re)| (?:am|are|was|were))? (?:` + explicitBlock + `)\b`)
+	// Keep ambiguous words like "only" tied to a scope or stopping context.
+	workerStopTopic  = regexp.MustCompile(`(?i)\b(?:proceed|continue|missing|` + explicitBlock + `)\b`)
+	workerScopeTopic = regexp.MustCompile(`(?i)\b(?:scope|permissions?|authori[sz](?:ation|ed?|es)|write access|read-only)\b`)
+	workerBlockWords = regexp.MustCompile(`(?i)\b(?:outside|limited|only|` + explicitBlock + `)\b`)
 )
 
 func manualNoChangeBuildDetails(h marshal.HandIn) string {
@@ -1663,29 +1708,86 @@ func manualNoChangeBuildDetails(h marshal.HandIn) string {
 // workerScopeBlocker finds the worker's explanation before the reply preview
 // is shortened. The matching sentence still goes through the preview sanitizer.
 func workerScopeBlocker(h marshal.HandIn) string {
+	return workerBlocker(h, workerScopeTopic)
+}
+
+// On a failed check, keep the reason for stopping ahead of a long report.
+// The worker can also be blocked by something other than permissions.
+func noChangeCheckReason(h marshal.HandIn) string {
+	return noChangeReasonForCheck(h, failedCheckPrefix(h))
+}
+
+func noChangeReasonForCheck(h marshal.HandIn, prefix string) string {
+	// Keep the whole sanitized reply whenever it fits the shorter return
+	// preview. Selecting a sentence can lose the cause or its context.
+	full := redaction.Private(workerReason(h))
+	if len(prefix)+len(full) <= manualFailureLimit {
+		return full
+	}
+	reason := workerScopeBlocker(h)
+	if reason == "" {
+		reason = workerBlocker(h, workerTaskBlock)
+	}
+	if reason == "" {
+		// An observation about what a tool cannot do can precede the
+		// worker's own explanation of why they stopped.
+		reason = workerBlocker(h, workerSelfBlock)
+	}
+	if reason == "" {
+		reason = workerBlocker(h, workerStopTopic)
+	}
+	if reason == "" {
+		return full
+	}
+	return redaction.Private(reason)
+}
+
+func workerBlocker(h marshal.HandIn, topic *regexp.Regexp) string {
 	for i := len(h.Claims) - 1; i >= 0; i-- {
 		claim := h.Claims[i]
 		if marshal.ManualSafeguardsOptional {
 			claim = redaction.Private(claim)
 		}
-		claim = RedactApprovalText(claim)
+		if topic == workerTaskBlock && strings.Contains(claim, "\n") {
+			// As in RedactApprovalText, mask the entire claim before splitting
+			// so a credential spanning lines cannot reach the preview.
+			claim = redaction.RedactAll(redaction.StripDiagnosticControls(strings.ReplaceAll(claim, "\r", " ")))
+			lines := strings.Split(claim, "\n")
+			for i, line := range lines {
+				lines[i] = strings.Join(strings.Fields(line), " ")
+			}
+			claim = strings.Join(lines, "\n")
+		} else {
+			claim = RedactApprovalText(claim)
+		}
 		if strings.TrimSpace(claim) == "" {
 			continue
 		}
 		start := 0
 		for _, end := range workerSentenceEnd.FindAllStringIndex(claim, -1) {
-			if reason := scopeBlockerSentence(claim[start:end[1]]); reason != "" {
+			if reason := blockerSentence(claim[start:end[1]], topic); reason != "" {
 				return reason
 			}
 			start = end[1]
 		}
-		return scopeBlockerSentence(claim[start:])
+		return blockerSentence(claim[start:], topic)
 	}
 	return ""
 }
 
-func scopeBlockerSentence(sentence string) string {
-	if !workerScopeTopic.MatchString(sentence) || !workerBlockWords.MatchString(sentence) {
+func blockerSentence(sentence string, topic *regexp.Regexp) string {
+	if strings.Contains(sentence, "\n") {
+		// Prefer the complete sentence when prose wraps mid-phrase.
+		// A heading can otherwise hide a direct blocker on the next line.
+		joined := strings.Join(strings.Fields(sentence), " ")
+		if !topic.MatchString(joined) {
+			if match := workerLineBlock.FindStringSubmatchIndex(sentence); match != nil {
+				joined = strings.Join(strings.Fields(sentence[match[2]:]), " ")
+			}
+		}
+		sentence = joined
+	}
+	if !topic.MatchString(sentence) || !workerBlockWords.MatchString(sentence) {
 		return ""
 	}
 	sentence = strings.Join(strings.Fields(manualBuildText(sentence, 4000)), " ")
@@ -1760,6 +1862,17 @@ func unchangedBuildFailureReason(h marshal.HandIn) string {
 }
 
 func failedBuildCheck(h marshal.HandIn) string {
+	prefix := failedCheckPrefix(h)
+	if prefix == "" {
+		return ""
+	}
+	if h.ResultCommit == "" || h.Unchanged() {
+		return manualBuildFailureLine(prefix + noChangeReasonForCheck(h, prefix))
+	}
+	return manualBuildFailureLine(prefix + workerReason(h))
+}
+
+func failedCheckPrefix(h marshal.HandIn) string {
 	// The runtime appends its check records after the worker's own commands.
 	start := len(h.RuntimeObserved) - len(h.CheckResults)
 	if start < 0 {
@@ -1772,15 +1885,17 @@ func failedBuildCheck(h marshal.HandIn) string {
 		}
 		if state, line := classifyCheck(record, driver.DefaultCheckTimeout); state == marshal.OwnerCheckFailed {
 			// Leave room for the worker's explanation even when the check is verbose.
-			return manualBuildFailureLine("check failed: " + manualBuildText(line, 180) + workerReason(h))
+			return "check failed: " + manualBuildText(line, 180)
 		}
 	}
 	return ""
 }
 
+const manualFailureLimit = 400
+
 func manualBuildFailureLine(reason string) string {
 	line, _, _ := strings.Cut(strings.TrimSpace(redactWorkerDiagnostic(reason)), "\n")
-	line = strings.Join(strings.Fields(manualBuildText(line, 400)), " ")
+	line = strings.Join(strings.Fields(manualBuildText(line, manualFailureLimit)), " ")
 	if line != "" && !strings.HasSuffix(line, ".") && !strings.HasSuffix(line, "!") && !strings.HasSuffix(line, "?") && !strings.HasSuffix(line, "…") {
 		line += "."
 	}

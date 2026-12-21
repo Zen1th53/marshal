@@ -696,6 +696,12 @@ func TestDoctorMissingProvidersAndTmux(t *testing.T) {
 	if row := report.Check("tmux"); row == nil || row.Verdict != Pass || row.Detail != "tmux 3.4" {
 		t.Fatalf("tmux = %#v", row)
 	}
+	// 0.9.2 "marshal doctor shows only what fails": the quiet report folds
+	// the optional claude row away; --verbose still lists it.
+	if text := report.FormattedText(); strings.Contains(text, "] claude") || !strings.Contains(text, "run with --verbose to list them") {
+		t.Fatalf("quiet report:\n%s", text)
+	}
+	report.Verbose = true
 	text := report.FormattedText()
 	if !strings.Contains(text, "[NOT_INSTALLED] claude") || strings.Contains(text, "[PASS]     claude") {
 		t.Fatalf("claude row:\n%s", text)

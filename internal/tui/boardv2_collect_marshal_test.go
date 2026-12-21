@@ -86,7 +86,7 @@ func TestV2MarshalClaudeInUse(t *testing.T) {
 	if m.Limit5hPct != 58 || m.WeeklyPct != 71 {
 		t.Fatalf("limits 5h %d wk %d", m.Limit5hPct, m.WeeklyPct)
 	}
-	if m.Doing != "ready" {
+	if m.Doing != "" {
 		t.Fatalf("doing %q", m.Doing)
 	}
 	// U5: never verified, but the live Marshal session proves it works.
@@ -143,10 +143,10 @@ func TestV2WorkersCodexLowOpencodeMissingNoDisplay(t *testing.T) {
 	b.Now = now
 	w.collectV2Marshal(&b)
 	c := v2Worker(t, b, "codex")
-	if c.LeftPct != 11 || c.Detail != "wk" || c.Tag != "ready" || c.TagTone != vm.ToneWarn || !c.SignedIn {
+	if c.LeftPct != 11 || c.Detail != "weekly" || c.Tag != "ready" || c.TagTone != vm.ToneWarn || !c.SignedIn {
 		t.Fatalf("codex row %+v", c)
 	}
-	if chk, ok := v2Check(b.Ready, "Workers", "codex signed in · weekly 11% · resets"); !ok || chk.Tag != "low" || chk.Mark != "warn" {
+	if chk, ok := v2Check(b.Ready, "Workers", "codex signed in · weekly 11% left · resets"); !ok || chk.Tag != "low" || chk.Mark != "warn" {
 		t.Fatalf("codex check %+v in %+v", chk, b.Ready.Checks)
 	}
 	o := v2Worker(t, b, "opencode")

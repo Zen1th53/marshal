@@ -366,7 +366,7 @@ func (w *Workspace) webEditRequirement(cur v2Decision, a webboard.Action) webboa
 	}
 	rev := w.decisionRevision(cur)
 	w.req.mu.Lock()
-	if w.req.card == nil || cur.key+":"+strconv.Itoa(w.req.card.edits) != rev {
+	if w.req.card == nil || cur.key+":"+strconv.Itoa(w.req.card.edits)+":"+cur.card.Binding != rev {
 		w.req.mu.Unlock()
 		return staleCard("The requirements card changed; look again.")
 	}

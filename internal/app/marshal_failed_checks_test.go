@@ -6,7 +6,151 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
+
+func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
+	const scope = "Write permission was denied."
+	const fixture = "I cannot proceed because the required fixture is missing."
+	const absent = "I cannot build because the required fixture is absent."
+	const observation = "The parser cannot accept empty input."
+	const blocked = "Build blocked because the required fixture is missing."
+	const refused = "The parser refused empty input."
+	const denied = "The server denied a probe."
+	const restricted = "The filter restricted output."
+	const wrapped = "A popup was\nblocked by the browser."
+	const wrappedCRLF = "A popup was\r\n  blocked by the browser."
+	const incidental = "The browser blocked a popup."
+	const task = "The task was blocked by a missing dependency."
+	const direct = "Blocked by a missing dependency."
+	const label = "Blocked: the fixture is absent."
+	const stop = "Unable to proceed without the fixture."
+	const action = "Blocked a popup during inspection."
+	const warning = "I cannot reproduce the unrelated warning."
+	secret := "ghp_" + strings.Repeat("a", 36)
+	report := "The task cannot continue without " + secret + "\u202e."
+	const clean = "The task cannot continue without " + redaction.Marker + "."
+	maskedLabel := "Blocked: missing " + secret + "\u202e."
+	const cleanLabel = "Blocked: missing " + redaction.Marker + "."
+	key := "-----" + "BEGIN OPENSSH PRIVATE" + " KEY-----\nQUJDREVGR0hJSktMTU5PUFFSU1RVVldY\n-----" + "END OPENSSH PRIVATE" + " KEY-----"
+	const unable = "We were unable to generate the index."
+	intro := strings.Repeat("I inspected the files. ", 250)
+	tail := strings.Repeat("I inspected the files. ", 25)
+	for _, tc := range []struct{ claim, want string }{
+		{"Status\n" + direct + " " + warning + " " + tail, direct},
+		{"Status\r\n  " + direct + " " + warning + " " + tail, direct},
+		{"Status\n" + maskedLabel + " " + warning + " " + tail, cleanLabel},
+		{"Status\nBlocked: missing " + key + ". " + warning + " " + tail, cleanLabel},
+		{"Status\nBlocked by a\nmissing dependency. " + warning + " " + tail, direct},
+		{"The task was\nblocked by a missing dependency. " + warning + " " + tail, task},
+		{"Unable to\r\nproceed without the fixture. " + warning + " " + tail, stop},
+		{"Status\n" + direct + " " + warning, "Status " + direct + " " + warning},
+		{direct + " " + warning + " " + tail, direct},
+		{warning + " " + direct + " " + tail, direct},
+		{intro + direct + " " + warning, direct},
+		{intro + warning + " " + direct, direct},
+		{intro + label + " " + warning, label},
+		{intro + warning + "\n  " + label, label},
+		{intro + stop + " " + warning, stop},
+		{intro + warning + " " + stop, stop},
+		{intro + "Blocked on a missing fixture. " + warning, "Blocked on a missing fixture."},
+		{intro + warning + " Blocked because the fixture is missing.", "Blocked because the fixture is missing."},
+		{intro + "Blocked. " + warning, "Blocked."},
+		{intro + "A popup was blocked by the browser. " + absent, absent},
+		{absent + " " + wrapped + strings.Repeat(" I inspected the files.", 25), absent},
+		{wrapped + " " + absent + " " + tail, absent},
+		{absent + " " + wrappedCRLF + " " + tail, absent},
+		{wrappedCRLF + " " + absent + " " + tail, absent},
+		{wrapped + " Status\n" + direct + " " + warning + " " + tail, direct},
+		{"Status\n" + wrapped + " " + absent + " " + tail, absent},
+		{"Status\r\n" + direct + " " + wrappedCRLF + " " + tail, direct},
+		{"A popup was\nblocked by the browser\n## Status\n" + direct + " " + tail, direct},
+		{"Inspection complete\n\n" + direct + " " + warning + " " + tail, direct},
+		{intro + action + " " + absent, absent},
+		{intro + absent + " " + action, absent},
+		{intro + incidental + " " + warning + " " + direct, direct},
+		{intro + direct + " " + scope, scope},
+		{direct + " " + warning, direct + " " + warning},
+		{warning + " " + direct, warning + " " + direct},
+		{intro + maskedLabel + " " + warning, cleanLabel},
+		{intro + warning + " " + maskedLabel, cleanLabel},
+		{maskedLabel + " " + warning, cleanLabel + " " + warning},
+		{absent + " " + refused + " " + tail, absent},
+		{refused + " " + absent + " " + tail, absent},
+		{intro + denied + " " + unable, unable},
+		{intro + unable + " " + denied, unable},
+		{intro + restricted + " " + absent, absent},
+		{intro + absent + " " + restricted, absent},
+		{intro + incidental + " " + absent, absent},
+		{intro + absent + " " + incidental, absent},
+		{intro + warning + " " + refused + " " + task, task},
+		{intro + task + " " + refused + " " + warning, task},
+		{intro + denied + " " + warning + " " + blocked, blocked},
+		{intro + blocked + " " + warning + " " + denied, blocked},
+		{intro + refused, refused},
+		{blocked + " " + warning, blocked + " " + warning},
+		{warning + " " + blocked, warning + " " + blocked},
+		{report + " " + warning, clean + " " + warning},
+		{warning + " " + report, warning + " " + clean},
+		{intro + blocked + " " + warning, blocked},
+		{intro + warning + " " + blocked, blocked},
+		{intro + report + " " + warning, clean},
+		{intro + warning + " " + report, clean},
+		{intro + blocked + " " + scope, scope},
+		{intro + "The parser cannot generate tokens. " + absent, absent},
+		{intro + scope, scope},
+		{fixture, fixture},
+		{intro + fixture, fixture},
+		{intro + absent, absent},
+		{intro + observation + " " + fixture, fixture},
+		{intro + fixture + " " + observation, fixture},
+		{intro + observation + " " + absent, absent},
+		{intro + absent + " " + observation, absent},
+		{intro + observation + " " + scope, scope},
+		{intro + "The compiler could not resolve imports. " + unable, unable},
+		{intro + observation + " I can’t build with ghp_" + strings.Repeat("a", 36) + ".", "I can’t build with " + redaction.Marker + "."},
+		{intro + "I cannot build with ghp_" + strings.Repeat("a", 36) + ".", "I cannot build with " + redaction.Marker + "."},
+		{"I only inspected files. " + intro + "I couldn’t build the index.", "I couldn’t build the index."},
+		{"The fixture was absent.", "The fixture was absent."},
+	} {
+		h := marshal.HandIn{
+			BaseCommit: "base", ResultCommit: "base", Claims: []string{tc.claim},
+			CheckResults:    []marshal.CheckResult{{Command: "test -f result"}},
+			RuntimeObserved: []marshal.CommandRecord{{Command: "test -f result", ExitCode: 7}},
+		}
+		if got := noChangeCheckReason(h); got != ". The worker said: "+strings.TrimSuffix(tc.want, ".") {
+			t.Errorf("Manual reply reason: %q, want %q", got, tc.want)
+		}
+		if got := unchangedBuildFailureReason(h); got != "check failed: exit 7. The worker said: "+tc.want {
+			t.Errorf("returned hand-in: %q, want exit and %q", got, tc.want)
+		}
+	}
+}
+
+func TestNoChangeFailedCheckPreviewBudget(t *testing.T) {
+	const prefix = "check failed: exit 7. The worker said: "
+	const blocker = "The build is blocked."
+	const masked = "I inspected " + redaction.Marker + ". "
+	padding := strings.Repeat("x", 400-len(prefix+masked+". "+strings.TrimSuffix(blocker, ".")))
+	for _, extra := range []string{"", "x"} {
+		claim := "I inspected ghp_" + strings.Repeat("a", 36) + ". " + padding + extra + ". " + blocker
+		h := marshal.HandIn{
+			Claims:          []string{claim},
+			CheckResults:    []marshal.CheckResult{{Command: "test -f result"}},
+			RuntimeObserved: []marshal.CommandRecord{{Command: "test -f result", ExitCode: 7}},
+		}
+		want := blocker
+		if extra == "" {
+			want = masked + padding + ". " + blocker
+		}
+		if got := noChangeCheckReason(h); got != ". The worker said: "+strings.TrimSuffix(want, ".") {
+			t.Errorf("Manual reply reason = %q, want %q", got, want)
+		}
+		if got := unchangedBuildFailureReason(h); got != prefix+want {
+			t.Errorf("returned hand-in = %q, want %q", got, prefix+want)
+		}
+	}
+}
 
 func TestManualNoChangeBuildDetailsUsesScopeBlocker(t *testing.T) {
 	const blocker = "I cannot edit internal/app because it is outside the authorized write scope."

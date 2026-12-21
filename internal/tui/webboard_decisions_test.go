@@ -30,19 +30,6 @@ func webChoice(t *testing.T, f webboard.Frame, id, value string) webboard.Choice
 	return webboard.Choice{}
 }
 
-// webDecideNow sends a typed choice of the card the page sees now.
-func webDecideNow(t *testing.T, w *Workspace, f webboard.Frame, id, value string, edit func(*webboard.Action)) webboard.Result {
-	t.Helper()
-	a := webboard.Action{Kind: "decide", Card: webboard.CardID(f), Choice: id, Value: value, Revision: f.Decision.Revision}
-	if f.Decision.Plan != nil {
-		a.Digest = f.Decision.Plan.Digest
-	}
-	if edit != nil {
-		edit(&a)
-	}
-	return w.webBoardAct(t.Context(), a)
-}
-
 func heldChangeBoard(t *testing.T) (*Workspace, *fakeChatTransport) {
 	t.Helper()
 	w, tr := changeChatWorkspace(t, []taskSpec{{"a", marshal.Queued}})
@@ -144,7 +131,10 @@ func TestPlanApproveBindsShownRevision(t *testing.T) {
 	if approve.Label != "Approve the plan" || webChoice(t, f, fromYouChoice, "deny").Label != "Not now" {
 		t.Fatalf("choices %+v", f.Decision.Choices)
 	}
-	if !strings.HasSuffix(f.Decision.Revision, ":"+f.Decision.Plan.Digest) {
+	// Since 0.9.14 the revision is key:digest:binding (CHANGELOG 0.9.14 "A paused
+	// run resumes in one step ... each act on exactly the card you see"); a
+	// plain plan card has an empty binding, so the digest is the middle field.
+	if !strings.HasSuffix(f.Decision.Revision, ":"+f.Decision.Plan.Digest+":") {
 		t.Fatalf("revision %q does not carry the plan digest %q", f.Decision.Revision, f.Decision.Plan.Digest)
 	}
 	// The plan changes after the page drew it: the revision moves, so the

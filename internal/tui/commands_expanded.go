@@ -941,6 +941,14 @@ func (w *Workspace) commitWorkerChoice(ctx context.Context, provider, modelName,
 	}
 	selectedModel, selectedEffort := next.WorkerDefault(provider)
 	if _, err := service.ResolveWorkerChoice(ctx, provider, selectedModel, selectedEffort); err != nil {
+		if errors.Is(err, model.ErrUnavailable) {
+			// The provider's CLI could not list its models (missing, or it
+			// did not answer). The check says so in full; the generic
+			// "unavailable" answer told the owner his project data was not
+			// loaded.
+			text := strings.Replace(err.Error(), model.ErrUnavailable.Error()+": ", "", 1)
+			return "", record.Revision, plainSentence(text, err)
+		}
 		return "", record.Revision, err
 	}
 	revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, "owner")

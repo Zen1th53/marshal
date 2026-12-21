@@ -146,7 +146,7 @@ func TestPTYTabCompletesWithoutExecuting(t *testing.T) {
 	}
 }
 
-func freshPTYStatusMarker() string { return "MANUAL" }
+func freshPTYStatusMarker() string { return " │ 0 active" }
 
 // Test B: Tab many times must not accumulate chrome.
 func TestPTYRepeatedTabKeepsOneComposerAndStatusline(t *testing.T) {
@@ -408,7 +408,7 @@ func TestPTYF1ShowsMarshalOverviewAt80Columns(t *testing.T) {
 func TestPTYF11LeavesDiffOverlay(t *testing.T) {
 	fakeProviderCLIs(t, "codex", "claude", "opencode", "agy")
 	s := startCommandTUI(t, 24, 80)
-	s.send("\x1bOR")
+	s.sendLine("/diff")
 	s.mustSee("Git Diff")
 	s.send("\x1b[23~")
 	time.Sleep(300 * time.Millisecond)
@@ -421,7 +421,7 @@ func TestPTYF11LeavesDiffOverlay(t *testing.T) {
 func TestPTYF11LeavesDiffOverlayWithPalette(t *testing.T) {
 	fakeProviderCLIs(t, "codex", "claude", "opencode", "agy")
 	s := startCommandTUI(t, 24, 80)
-	s.send("\x1bOR")
+	s.sendLine("/diff")
 	s.mustSee("Git Diff")
 	s.send("\x0b")
 	time.Sleep(300 * time.Millisecond)

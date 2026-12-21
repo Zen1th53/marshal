@@ -15,6 +15,8 @@ import (
 
 func TestAutoPolishPlanBeforeArchitecture(t *testing.T) {
 	w := quitTestWorkspace(t)
+	// A readiness blocker would take precedence over architecture in Inbox.Next.
+	probedProvidersReady(w, "codex", "codex", "claude")
 	w.gates.contract = &gateContract{ID: "arch", Revision: 3, Digest: "revision-3"}
 	w.state.Goal = model.GoalContract{ID: "goal", Confirmation: model.ConfirmationApproved}
 	now := time.Now()

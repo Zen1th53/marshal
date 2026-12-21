@@ -42,6 +42,7 @@ if [ "$1" = '--version' ]; then
  printf '%s\n' "$provider" >> "$MARSHAL_DIALECT_PROBES"
  printf '%s\n' "$version"; exit 0
 fi
+` + roleModelProbes + `
 # MARSHAL reads each CLI's grammar from its own help (NO_COLOR, TERM=dumb,
 # CI=1). Those probes are answered with the CLI's real help and are not
 # operations.
@@ -53,7 +54,14 @@ if [ "$last" = --help ] && [ "$CI" = 1 ] && [ "$TERM" = dumb ] && [ "$NO_COLOR" 
  exit 0
 fi
 original=$(printf '%s\n' "$@")
-printf '%s\n' "$provider" "$original" > "$MARSHAL_DIALECT_ARGV"
+# Since v0.9.14 a role re-checks its provider before it waits: the profile
+# check (exec --help) and the check turn in a marshal-harness-probe folder
+# run in the background at launch. Like the help probes above, they are
+# not operations, so they never overwrite the operation log.
+probe=0
+[ "$*" = 'exec --help' ] && probe=1
+case "$*" in *marshal-harness-probe*) probe=1;; esac
+[ "$probe" = 1 ] || printf '%s\n' "$provider" "$original" > "$MARSHAL_DIALECT_ARGV"
 helpRequested=0
 for arg do
  case "$arg" in
@@ -376,11 +384,12 @@ func TestUnknownDialectChatOpeningOmitsQualificationLabel(t *testing.T) {
 	t.Setenv("TMUX", "")
 	for _, provider := range []string{"codex", "claude"} {
 		path := filepath.Join(os.Getenv("PATH"), provider)
-		if err := os.WriteFile(path, []byte("#!/bin/sh\nif [ \"$1\" = --version ]; then printf '999.0.0\\n'; fi\nexit 0\n"), 0700); err != nil {
+		if err := os.WriteFile(path, []byte(roleCLI("999.0.0")+"exit 0\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 		for _, brief := range [][]string{nil, {"You are the Marshal."}} {
 			_, ws, _ := acceptanceWorkspace(t)
+			checkRoleFixture(t, ws, provider, "999.0.0")
 			ws.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
 			out, err := ws.runNativeAgent(context.Background(), provider, nil, brief...)
 			if err != nil || out == "" || strings.Contains(out, "UNKNOWN — unqualified pass-through") {

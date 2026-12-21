@@ -2926,6 +2926,16 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	if w.interruptArmed {
 		frame.Status = PadCell(th.Colorize(th.Warning, " Press Ctrl+C again to exit, or /quit. Durable session data is preserved."), cols)
 	}
+	// The open quit question sits in the footer here as on the Board
+	// (board_live.go): /quit on the classic screen opened it unseen, and
+	// the next Enter left.
+	if kind, hold := w.quitAsking(); kind != quitAskNone {
+		ask := " " + quitAskStatus(kind, hold)
+		if th != nil {
+			ask = th.Colorize(th.Warning, ask)
+		}
+		frame.Status = PadCell(ask, cols)
+	}
 	if state.LastCommand == "/help all" {
 		bodyHeight, _ := frame.bodyViewport(inner)
 		w.scrollOffset = min(w.scrollOffset, max(0, len(frame.Body)-bodyHeight))

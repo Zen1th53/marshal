@@ -15,6 +15,33 @@ import (
 
 var digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 
+// AuditWebContinue records the owner's click even when the workspace name
+// (for example, default-session) does not identify an agent session.
+func (s *Store) AuditWebContinue(ctx context.Context, project, workspace string) error {
+	if project == "" {
+		return model.ErrInvalid
+	}
+	var session string
+	if workspace != "" {
+		agent, err := s.GetSession(ctx, workspace)
+		if err != nil && !errors.Is(err, model.ErrNotFound) {
+			return err
+		}
+		if agent.ProjectID == project {
+			session = agent.ID
+		}
+	}
+	id, err := model.NewID("board-continue-")
+	if err != nil {
+		return err
+	}
+	return s.AppendEvent(ctx, nil, model.Event{
+		ID: id, Type: "BOARD_CONTINUE_REQUESTED", ProjectID: project,
+		SessionID: session, Timestamp: time.Now().UTC(),
+		Data: map[string]any{"actor": "owner", "source": "web"},
+	})
+}
+
 func (s *Store) AppendEvent(ctx context.Context, tx *sql.Tx, event model.Event) error {
 	if tx == nil {
 		newTx, err := s.db.BeginTx(ctx, nil)

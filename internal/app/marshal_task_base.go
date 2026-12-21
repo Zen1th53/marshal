@@ -496,10 +496,18 @@ func (s *MarshalService) admitLaunchBase(ctx context.Context, runID string, run 
 	admittedBase := binding.BaseCommit
 
 	if hasIntegration && integrationHead != "" && integrationHead != binding.BaseCommit {
+		// A lane Stop parked before its turn continues on its own base
+		// (parkPausedTask): it is not a task that never started.
+		parkedLane := ""
+		if len(mergedDepHeads) == 0 && !rebuild {
+			if parkedLane = s.parkedTaskLaneBase(ctx, run, task); parkedLane != "" {
+				task.BaseCommit = parkedLane
+			}
+		}
 		mergeConflictResume := task.BaseCommit == integrationHead && (!fresh || rebuildWorkspace)
 		// A fresh dependent build must incorporate the verified integration
 		// history, including when admission reassigned it before launch.
-		neverBuilt := s.unusedLaunchBase(ctx, runID, run, task, expected) || manualUnbuiltTask(run, task, expected)
+		neverBuilt := parkedLane == "" && (s.unusedLaunchBase(ctx, runID, run, task, expected) || manualUnbuiltTask(run, task, expected))
 		canRefresh := rebuild || (fresh && len(mergedDepHeads) > 0) || neverBuilt || task.State == marshal.Queued && len(task.PriorMergedResults) != 0
 		hasNonDepAdvance, err := s.verifyPrivateIntegrationAdvance(ctx, binding.BaseCommit, integrationHead, run, task, depTasks, mergedDepHeads, mergeConflictResume, canRefresh, neverBuilt)
 		if err != nil && standalone && task.KeptWork != "" {

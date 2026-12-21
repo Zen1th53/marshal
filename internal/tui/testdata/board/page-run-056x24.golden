@@ -16,9 +16,9 @@
                                                         |
  TASKS  6 ───────────────────────────────────────────── |
    ◐ T02 in review  parser  by claude-1 · review agy-1  |
-   ⣾ T03 building   sub-view links  by claude-1 · review|
+   ⣾ T03 building   sub-view links  by claude-1         |
    ○ T04 queued     export                              |
                     waits: waits for T03 (dependency, on|
                     T03)                                |
- +21 below · j k  PgDn  r i c  Esc home  ? keys         |
+ +20 below · j k  PgDn  r i c  Esc home  ? keys         |
                                                         |

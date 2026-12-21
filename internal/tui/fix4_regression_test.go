@@ -135,10 +135,12 @@ func TestSystemRecordsClearlyLabelledInMemoryViewAndBrief(t *testing.T) {
 
 func TestAutomaticNativeMarshalLaunchUsesCompiledOpening(t *testing.T) {
 	setupFakeTmuxWithDeadFile(t)
-	t.Setenv("TMUX", "/tmp/fake-marshal,1,0")
+	t.Setenv("TMUX", "/tmp/fake-marshal/default,1,0")
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
 	w := NewWorkspace(nil, "project", "session")
-	w.workDir = t.TempDir()
+	// Since v0.9.13 the chat starts only on a checked strong model, and a
+	// new project's chat waits for the work-mode choice.
+	readyForChatAtLaunch(t, w, "codex")
 	cleanupTmuxWorkspace(t, w)
 	fixtureTmuxNamespace(t, w.workDir)
 	readyLaunch(w)

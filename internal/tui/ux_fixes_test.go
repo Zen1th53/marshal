@@ -17,7 +17,8 @@ func TestMarshalTypoGuard(t *testing.T) {
 		t.Run(tc.word, func(t *testing.T) {
 			ws := NewWorkspace(nil, "proj", "sess-1")
 			got, err := (&CommandHandler{ws: ws}).handleMarshal(context.Background(), []string{tc.word})
-			want := "Nothing was run. Did you mean /marshal " + tc.suggestion + "?\n  Type a goal of more than one word to start planning, or /marshal help."
+			// v0.9.2: /goal and /help are the one command each (CHANGELOG 0.9.2 "Say it in the chat").
+			want := "Nothing was run. Did you mean /marshal " + tc.suggestion + "?\n  Type /goal <sentence> to set a goal, or /help all."
 			if err != nil || got != want {
 				t.Errorf("marshal %s = %q, %v; want %q", tc.word, got, err, want)
 			}
@@ -37,6 +38,15 @@ func TestMarshalGoalsStillStartPlanning(t *testing.T) {
 			_, ws, _ := acceptanceWorkspace(t)
 			t.Setenv("PATH", t.TempDir())
 			got, err := (&CommandHandler{ws: ws}).handleMarshal(context.Background(), strings.Fields(goal))
+			if editionExtreme {
+				// Since v0.9.0 the default edition hands a goal to the Marshal
+				// chat planner (startAutoGoalPlanning). With no provider on PATH
+				// that start is what fails; the typo guard never answers.
+				if strings.HasPrefix(got, "Nothing was run") || err == nil || !strings.Contains(err.Error(), "binary missing from PATH") {
+					t.Fatalf("goal did not reach the Auto planner: %q, %v", got, err)
+				}
+				return
+			}
 			if err != nil || got != "The Marshal is drafting a plan for: "+goal {
 				t.Fatalf("goal = %q, %v", got, err)
 			}
@@ -85,7 +95,11 @@ func TestBareMarshalShowsStatusAndUsage(t *testing.T) {
 
 func TestMarshalCompletionListsEverySubcommand(t *testing.T) {
 	ws := NewWorkspace(nil, "proj", "sess-1")
-	want := []string{"chat", "architecture", "web", "draft", "use-plan", "approve-task", "approve", "status", "close", "amend", "accept", "return", "retry", "reassign", "cancel", "resume", "stop", "model", "import", "settings", "help", "pause", "models", "deliver", "plan-show", "plan-approve", "plan-amend"}
+	// v0.9.2 ("One Stop, one Continue"; "/status is one command"): Stop and
+	// Continue are Ctrl+X / /stop and continue, and status is /status, so the
+	// /marshal reference no longer lists status, stop, pause, resume or
+	// approve-task (they still run when typed).
+	want := []string{"chat", "architecture", "web", "draft", "use-plan", "approve", "close", "amend", "accept", "return", "retry", "reassign", "cancel", "model", "import", "settings", "help", "models", "deliver", "plan-show", "plan-approve", "plan-amend"}
 	_, matches := ws.completer.Suggest("/marshal ", len("/marshal "))
 	if len(matches) == 0 || matches[0] != "chat" {
 		t.Errorf("first suggestion = %v, want chat", matches)
@@ -123,11 +137,17 @@ func TestComposerHintsDescribeEnter(t *testing.T) {
 func TestMarshalActionsRejectExtraArguments(t *testing.T) {
 	ws := NewWorkspace(nil, "proj", "sess-1")
 	h := &CommandHandler{ws: ws}
-	for _, sub := range []string{"help", "status", "approve", "close", "stop", "resume"} {
+	for _, sub := range []string{"help", "status", "approve", "close", "resume", "pause"} {
 		got, err := h.handleMarshal(context.Background(), []string{sub, "unexpected"})
 		if err == nil || err.Error() != "usage: /marshal "+sub {
 			t.Errorf("marshal %s unexpected = %q, %v", sub, got, err)
 		}
+	}
+	// One word after stop names a task or a chat order (CHANGELOG:
+	// "`/marshal stop order-5` works again ... Anything else gets one line
+	// that names both forms"); two words get that line.
+	if got, err := h.handleMarshal(context.Background(), []string{"stop", "unexpected", "words"}); err == nil || err.Error() != stopUsage {
+		t.Errorf("marshal stop unexpected words = %q, %v", got, err)
 	}
 	if ws.marshal != nil {
 		t.Fatal("malformed action touched Marshal session")

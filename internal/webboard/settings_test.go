@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,7 +22,7 @@ type settingsHarness struct {
 	st *store.Store
 }
 
-func newSettingsHarness(t *testing.T) settingsHarness {
+func freshSettingsStore(t *testing.T) *store.Store {
 	t.Helper()
 	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "settings.db"))
 	if err != nil {
@@ -34,6 +35,12 @@ func newSettingsHarness(t *testing.T) settingsHarness {
 	if err = st.InitProject(t.Context(), model.Project{ID: "project", Repository: "repo", DefaultBranch: "main", PackVersion: "v1"}); err != nil {
 		t.Fatal(err)
 	}
+	return st
+}
+
+func newSettingsHarness(t *testing.T) settingsHarness {
+	t.Helper()
+	st := freshSettingsStore(t)
 	s, _, _ := startActing(t, vm.Board{})
 	s.sink = func(_ context.Context, a Action) Result {
 		return a.Commit(func() Result {
@@ -44,7 +51,7 @@ func newSettingsHarness(t *testing.T) settingsHarness {
 			return Result{Status: "done"}
 		})
 	}
-	err = s.ConfigureSettings(SettingsConfig{Store: st, Source: func() SettingsState {
+	err := s.ConfigureSettings(SettingsConfig{Store: st, Source: func() SettingsState {
 		rec, err := st.GetMarshalSettings(context.Background(), "project")
 		if err != nil {
 			panic(err)
@@ -227,10 +234,9 @@ func TestCmdOldSessionQueueRefusedAfterReauthentication(t *testing.T) {
 	if r := spend(t, h.s, secret); r.StatusCode != 200 {
 		t.Fatal(r.StatusCode)
 	}
-	if r := spend(t, h.s, secret); r.StatusCode != 401 {
-		t.Fatal(r.StatusCode)
-	}
+	replay := spend(t, h.s, secret)
 	close(release)
+	checkGoneLink(t, replay, "link-already-used")
 	r := <-done
 	var receipt store.WebReceipt
 	_ = json.Unmarshal(r.Body.Bytes(), &receipt)
@@ -420,5 +426,39 @@ func TestMarshalOwnConfirmationBindsProviderEvenWithFreshToken(t *testing.T) {
 	}
 	if _, err := h.st.WebReceipt(t.Context(), "project", "owner", req.RequestID, ""); err == nil {
 		t.Fatal("stale confirmation entered the journal")
+	}
+}
+
+func TestContinueAuditsDefaultWorkspaceBeforeDispatch(t *testing.T) {
+	st := freshSettingsStore(t)
+	s, _, log := startActing(t, fixturePaused())
+	var ready atomic.Bool
+	if err := s.ConfigureSettings(SettingsConfig{
+		Store: st, Source: func() SettingsState { return SettingsState{ProjectID: "project", Fence: "default-session"} },
+		AuditContinue: func(ctx context.Context) error {
+			project := "unknown"
+			if ready.Load() {
+				project = "project"
+			}
+			return st.AuditWebContinue(ctx, project, "default-session")
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := pauseActionBody(t, boardFrame(t, s), "⏎")
+	if r, _ := post(t, s, body, nil); r.StatusCode != http.StatusServiceUnavailable || len(log.taken()) != 0 {
+		t.Fatalf("failed audit: HTTP %d, actions %d", r.StatusCode, len(log.taken()))
+	}
+	ready.Store(true)
+	r, res := post(t, s, body, nil)
+	if got := log.taken(); r.StatusCode != http.StatusOK || res.Status != "done" || len(got) != 1 || got[0].Choice != "pause/continue" {
+		t.Fatalf("Continue: HTTP %d, status %q, actions %d", r.StatusCode, res.Status, len(got))
+	}
+	events, err := st.ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 1 || events[0].Type != "BOARD_CONTINUE_REQUESTED" || events[0].ProjectID != "project" || events[0].SessionID != "" {
+		t.Fatalf("unexpected audit events: %+v", events)
 	}
 }

@@ -38,11 +38,11 @@ func TestAutoArchitectureAcceptMidBuildDeliversWhenItFits(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	var asked []string
-	run, err = s.Execute(ctx, id, MarshalTaskBrief, func(run marshal.Run) {
+	run, err = s.Execute(ctx, id, MarshalTaskBrief, ownerAnswersDeliverCard(t, r, id, func(run marshal.Run) {
 		if strings.HasPrefix(run.ArchitectureProgress, "Review and Accept") || strings.HasPrefix(run.ArchitectureProgress, "Drafting") {
 			asked = append(asked, run.ArchitectureProgress)
 		}
-	})
+	}))
 	if err != nil || run.State != marshal.Closed {
 		t.Fatalf("run = %s, %v", run.State, err)
 	}
@@ -83,15 +83,16 @@ func TestAutoArchitectureRevisionWithdrawnIsOfferedAgain(t *testing.T) {
 	defer cancel()
 	result := make(chan error, 1)
 	progress := make(chan string, 16)
-	go func() {
-		run, err := s.Execute(ctx, id, MarshalTaskBrief, func(run marshal.Run) {
-			if run.ArchitectureProgress != "" {
-				select {
-				case progress <- run.ArchitectureProgress:
-				default:
-				}
+	observe := ownerAnswersDeliverCard(t, r, id, func(run marshal.Run) {
+		if run.ArchitectureProgress != "" {
+			select {
+			case progress <- run.ArchitectureProgress:
+			default:
 			}
-		})
+		}
+	})
+	go func() {
+		run, err := s.Execute(ctx, id, MarshalTaskBrief, observe)
 		if err == nil && run.State != marshal.Closed {
 			err = errors.New("run state " + string(run.State))
 		}

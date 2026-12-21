@@ -175,6 +175,10 @@ func (t Task) CheckPassed() bool {
 // OwnerCheckedMergeEligible identifies a saved result whose own check passed.
 // The runtime still verifies that it is an actual hand-in for this attempt.
 func (t Task) OwnerCheckedMergeEligible() bool {
+	// A passing check cannot stand in for required review.
+	if !ManualSafeguardsOptional && t.State != Accepted {
+		return false
+	}
 	if t.WaitForTask != "" {
 		return false
 	}

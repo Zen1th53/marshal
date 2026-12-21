@@ -113,14 +113,16 @@ exit 23
 	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	strongFixtureProviders(t, r, service, "agy")
 	service.Drivers = map[string]driver.Driver{"agy": driver.Agy(binary)}
 	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-worker-test", IdempotencyKey: "agy-rebuild"}
 	order, err := r.ManualOrder(ctx, service, envelope, "", "agy-rebuild", manualOrderFor("order-1"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.ManualRunStage(ctx, service, order.RunID, order.Revision, "build", order.TaskID); err == nil || !strings.Contains(err.Error(), "stopped without changes") {
-		t.Fatalf("first build should stop without changes, got %v", err)
+	// The first worker leaves order-1.txt absent, so test -f must exit 1.
+	if _, err := r.ManualRunStage(ctx, service, order.RunID, order.Revision, "build", order.TaskID); err == nil || err.Error() != "order-1 build failed: check failed: exit 1." {
+		t.Fatalf("first build should report the missing file check's exit, got %v", err)
 	}
 	record, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), order.RunID)
 	if err != nil {

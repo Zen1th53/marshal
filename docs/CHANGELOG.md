@@ -1,5 +1,83 @@
 # Changelog
 
+## 1.0.5
+
+A lighter Marshal, steadier pause and resume, and clearer reasons when work stops, from use of 1.0.4.
+
+- When a Manual build makes no changes and a check fails, both replies keep the worker’s reason for stopping even if an unrelated sentence wraps before “blocked by”.
+- When a Manual build makes no changes and a check fails, both replies keep the blocker even when it follows a heading without punctuation in a long report.
+- When a Manual build makes no changes and a check fails, both replies keep a standalone explanation such as “Blocked by a missing dependency” even when a long report also mentions an unrelated warning.
+- When a Manual build makes no changes and a check fails, both replies keep the worker’s explanation even if the report also says “The parser refused empty input.”
+- When a Manual build makes no changes and a check fails, both replies keep the full worker report if it fits. In longer reports, a direct blocker such as “Build blocked” takes priority over an unrelated first-person observation.
+- When a Manual build makes no changes and a check fails, the reply now favors the worker’s explanation over an unrelated observation such as “The parser cannot accept empty input.”
+- Continue on the Web Board works in a fresh project and records the request in the project audit log.
+- After a failed check with no changes, Manual build replies keep the worker’s blocking sentence even when a long report ends with “I cannot build because the required fixture is absent.”
+- A mistyped chat order such as `/marshal stop #oops` shows usage and leaves running work alone.
+- When a Codex account runs low, Marshal checks whether another account's figures have aged since its last poll before switching.
+- If a Manual build changes nothing and its check fails, the reply keeps the worker's reason even after a long report or when a required file is missing.
+- The agy chat stays closed when every family has exhausted a limit, even if a shorter window still shows room.
+- Finishing an agy worker while all families are spent no longer triggers another limit check before a family resets.
+- Direct terminal sessions keep the provider executable separate from chat arguments. Only the configured sandbox can replace it.
+- If you pause just before a worker starts, its task can resume on the same commit even after another task merges.
+- A tool refusal during a Manual build ordered in chat appears once in Activity. The chat still receives the failure.
+- When a fresh agy reading shows room after a provider limit, Marshal can use that model group again. A named model stays bound to its own group.
+- In the governed edition, a passing task check no longer lets a Manual merge bypass required review.
+- In the governed edition, an escalated task waits for your decision even when the Marshal chat proposes an automatic retry.
+- Marshal masks secrets and removes hidden control characters from worker and reviewer errors on the Board, on the Web, in Activity and in chat.
+- On Home, pressing `y` on a paused run now asks for confirmation. Press Enter a moment later to continue.
+- The planner also requires a strong model unless you choose a specific one. If none is available, the Board explains why and how to continue.
+- If both reviewers accept but the final checks refuse a task, the Board and Web show why and send the task back for rework.
+- Automatic retries still stop at the fresh-session limit. After a provider or network failure, Marshal shows the exact build command to retry.
+- Retrying interrupted work keeps the original checkout, uncommitted files and previous commit available for recovery.
+- If a configured model disappears, Marshal names it and the account default that replaces it.
+- Marshal warns when your chosen worker or model may be too weak and respects your choice.
+- Editing the goal prevents work approved for an earlier revision from being marked complete.
+- Withdrawing a final repair now saves its task status with the same checks as other tasks.
+- Pressing Enter at the prompt to replace an older control centre now selects Yes.
+- In the governed edition, the Ctrl+K actions list `/update` once instead of twice. Deciding from Ctrl+K on an architecture row you selected in the Inbox opens its card, even while the Marshal chat is asking you something.
+- Editing a line of the requirements card on the Web Board works again instead of always answering that the card changed.
+- A Marshal submission refused for its size shows once in Activity, not twice.
+- Without a browser, the architecture card keeps one review link instead of replacing it by itself shortly after the Board starts.
+- Allowing a reserved merge now continues the run to merge it, and is refused while the Marshal is busy instead of being kept for later.
+- The Web Board explains the `/provider use` command in words instead of showing a raw `<name>` placeholder, and its Marshal model field accepts every model name the settings accept.
+- In the default edition, you can move a task stopped at its rework limit to another worker with `/marshal reassign` (Move to …) instead of being refused because the run is paused.
+- Stop starts the count of automatic retries again, as Continue does. After you press Stop, a task the Marshal had stopped retrying can be retried automatically again.
+- `/marshal stop order-5` works again and stops the work as the Board's Stop does. `/marshal stop 3` still stops chat order 3. Anything else gets one line that names both forms.
+- The Board names the Marshal model you configured for a Codex chat, not the model of the provider's newest session, which can be a worker's.
+- On the Web Board's Architecture page, when the diagram cannot be drawn but an accepted revision exists, one line points to it again instead of an empty space.
+- The Web Board says what the terminal says: the Marshal's model is marked "(default)" when a Codex chat runs on its default model, and Home counts hand-ins that are built and waiting for you and those that failed their check.
+- **An open Marshal stays light on your computer.** Marshal no longer adds up the size of the Go build cache every five minutes, which took about a minute of one CPU core each time on a large cache. The Host view measures it when you open it, keeps the figure for six hours, and shows a very large cache as "large, over N GB" instead of counting every file.
+- **Codex limits cost less to follow.** Marshal reads only the new lines of Codex's session logs, and skips a log that has not changed. The Codex account in use is followed as before. Your other Codex accounts are read every 12 minutes and no longer start `codex app-server` on their own. When the account in use runs low, Marshal refreshes the other accounts whose figures are old, so it can still switch to one with room. Accounts known to be used up until their reset are not asked. Pressing refresh on the Web Board still refreshes every account.
+- **Antigravity (agy) limits are checked less often.** Marshal normally waits at least 12 minutes between usage reads. After an agy worker finishes, the next poll can refresh usage if the last read was at least two minutes ago. The model list keeps its separate 12-minute interval. It does not ask while agy is turned off for the project. When every agy model group is used up, it waits until the first one resets.
+- **An open Web Board costs almost nothing while nothing changes.** It sends the Board again only when something on it changes, instead of about once a second; the computer's CPU, memory, disk and temperature figures come on their own, at most every 5 s. The page shows the same as before.
+- A rebuild you order is refused with the reason and leaves the run as it was when its worker's provider is at its limit or has no model it can run now: the earlier hand-in can still be merged, and the run is no longer paused.
+- In Manual, an architecture mismatch a reviewer reports is again kept out of the chat's review reply; it is recorded as Manual drift on the Web Board.
+- On the classic screen (`/view classic`), `/quit` shows the quit question in the footer, as on the Board; before, the question was open but not shown.
+- `/effort` and `/model` say when a provider cannot list its models (missing or not answering), instead of "your project data isn't loaded".
+- When Marshal cannot verify the worker a drafted plan names, the refusal again names the `/harness verify` command that retries, instead of only the provider's error.
+- Routing tasks around a provider ends with "choose Ctrl+K Continue or use the Web Continue button" instead of "continue to continue."
+- On a narrow terminal (60 columns) the paused card's Decide pane shows what its keys are bound to on one line again, instead of cutting it off.
+- When a worker is refused a tool after a long report, the build failure still quotes the worker's own reason instead of the start of the report.
+- When no provider can plan yet, the launch screen that says so is decided while the opening screen still shows, so it no longer appears over Home a few seconds later and takes the keys you were typing.
+- In `Ctrl+K`, typing "retry", the example the list itself suggests, finds the step under From you again (`y`), as it did before 0.9.4.
+- When a second reviewer fails in Manual, its error is shown with secrets masked and hidden text-direction characters removed.
+- On a terminal without Unicode, Home no longer cuts words off the From-you line where it says Enter.
+- On a paused card you opened, `y` alone no longer runs the card's action: press `y`, then Enter a moment later, as the card says.
+- A Manual merge delivered without a final check names the branch the work is on again, and says so when your checkout is on another branch or on none.
+- When a Manual build's work is sent back, the reply again gives the full reason (such as naming the file in the order's files), where the worker's commit, branch and worktree are kept, and how to widen the task.
+- Searching `Ctrl+K` for "say" lists "say to the Marshal" first again.
+- A build refused because its provider is not checked yet says which provider and how to check it, also when the refusal comes from the control centre, instead of a generic "didn't work" line.
+- `/marshal resume` and `/marshal pause` followed by extra words show their usage instead of running.
+- An old limit reading of 0% no longer keeps a provider from planning: like the picker, only a current reading blocks it.
+- If you removed the folder where a stopped Manual build kept its unfinished work, building the task again starts afresh from the run's current work instead of stopping.
+- When the provider you gave a task cannot start because none of its models can be used, the refusal says so instead of claiming it has no limit left.
+- The agy Marshal chat does not start while every agy model family is at its limit, and says why.
+- When a build hands in no changes and its check fails, the reply also quotes the worker's own reason for stopping, as a refused build does.
+- When Marshal cannot record a Manual build's hand-in, the reply names the cause (for example a Git lock or a missing Git identity), as the pause card does, instead of only saying it could not record it.
+- A task the plan puts on a named agy model whose model group has no limit left is moved to another provider; it is no longer judged on the room of another agy model the plan did not name.
+- Typing `/marshal approve` while an imported plan waits for your confirmation keeps that card's words about delivery.
+- After you stop a run while one of its parallel tasks has not started its turn, Continue starts that task even when another task was merged meanwhile, instead of stopping with "lane admission found a mismatch".
+
 ## 1.0.4
 
 When a provider refuses a worker's tool, Marshal now says what was refused and how to allow it, from use of 1.0.3.

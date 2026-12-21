@@ -190,7 +190,7 @@ func (s *MarshalService) holdWorkerSlot(ctx context.Context, runID, key, opID st
 		return cause
 	}
 	run.Slots[j].State = marshal.SlotHeld
-	run.Slots[j].Reason = cause.Error()
+	run.Slots[j].Reason = redactWorkerDiagnostic(cause.Error())
 	if run.Operation != nil && run.Operation.ID == opID {
 		run.Operation = nil
 	}

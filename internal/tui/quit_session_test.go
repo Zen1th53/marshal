@@ -11,7 +11,7 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
-// q on the "what next?" card quits, and the quit ends the tmux session
+// q then Enter on the "what next?" card ends the tmux session
 // MARSHAL made: the chat docked beside the Board and every worker view are
 // closed and the Board's own pane closes with the process, so the attach
 // that showed the session returns the operator to the shell. Before, the
@@ -25,9 +25,7 @@ func TestQuitFromNextCardEndsOwnedSession(t *testing.T) {
 	w.homeBoard = true
 	f.pane("%7", "@1", 200)
 	f.pane("%8", "@2", 200)
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["task-a"] = &activeTmuxAgent{id: "task-a", role: "task", paneID: "%8", window: "marshal-task-a", windowID: "@2"}
-	w.tmuxMu.Unlock()
+	// The finished worker left a pane in the owned session.
 	ctx := context.Background()
 	if err := w.reconcileDock(ctx); err != nil {
 		t.Fatal(err)
@@ -35,25 +33,16 @@ func TestQuitFromNextCardEndsOwnedSession(t *testing.T) {
 	f.take()
 	f.write("owned", "1")
 	f.write("panes", strings.Join([]string{
-		"%0\t@0\tmarshal\t1\t0\t0\t",
-		"%7\t@1\tmarshal-chat-x\t2\t0\t0\t",
-		"%8\t@2\tmarshal-task-a\t3\t0\t0\t",
+		"%0\t@0\tmarshal\t1\t0\t0\t0\t",
+		"%7\t@1\tmarshal-chat-x\t2\t0\t0\t0\t",
+		"%8\t@2\tmarshal-task-a\t3\t0\t0\t0\t",
 	}, "\n"))
 
 	w.openNext(boardmodel.RunHead{ID: "run", State: marshal.Closed, Done: 1, Total: 1})
-	// A worker is still open, so q asks first (quit_ask.go); s asks once
-	// more and Enter stops everything.
-	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'q'}) {
-		t.Fatal("q on the what-next card quit without asking while a worker is open")
+	if w.handleTerminalKey(ctx, runeKey('q')) || !answerQuitAfterSettle(t, w) {
+		t.Fatal("q then Enter did not quit the idle session")
 	}
-	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 's'}) {
-		t.Fatal("s alone on the quit question quit")
-	}
-	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) {
-		t.Fatal("s then Enter on the quit question did not quit")
-	}
-	// The raw terminal loop's exit, in its order: the dock returns the chat,
-	// Close stops the workers, then the owned session ends.
+	// The raw terminal loop's exit, in its order: release the dock, then end the owned session.
 	w.endDock()
 	w.Close()
 	w.endOwnedSession()
@@ -73,8 +62,7 @@ func TestQuitFromNextCardEndsOwnedSession(t *testing.T) {
 	}
 }
 
-// A session MARSHAL did not create is never ended: the quit leaves the
-// operator's own windows, and the chat in its own window, as they were.
+// In an owner session only the Marshal chat pane is closed.
 func TestQuitLeavesSessionNotOwned(t *testing.T) {
 	f := newDockFake(t, 200)
 	w, _ := dockWorkspace(t)
@@ -83,5 +71,10 @@ func TestQuitLeavesSessionNotOwned(t *testing.T) {
 	w.endDock()
 	w.Close()
 	w.endOwnedSession()
-	mustNotContain(t, f.take(), "kill-pane", "kill-session", "remain-on-exit off")
+	log := f.take()
+	mustContain(t, log, "kill-pane -t %7")
+	if strings.Count(log, "kill-pane") != 1 {
+		t.Fatalf("unexpected pane cleanup: %s", log)
+	}
+	mustNotContain(t, log, "kill-session", "remain-on-exit off")
 }

@@ -130,7 +130,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 	bin := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "model-turn")
 	for _, name := range []string{"codex", "claude"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\ntouch "+marker+"\nexit 3\n"), 0o700); err != nil {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(roleCLI("1.0.0")+"touch "+marker+"\nexit 3\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -423,12 +423,19 @@ func TestArchitectureWithoutContractAsksMarshalForSummary(t *testing.T) {
 	bin := t.TempDir()
 	marker := filepath.Join(t.TempDir(), "model-turn")
 	for _, name := range []string{"codex", "claude"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\ntouch "+marker+"\nexit 3\n"), 0o700); err != nil {
+		// Since v0.9.13 the strong-model gate reads the model catalogue
+		// first; those probes are no model turn, so only a real turn
+		// touches the marker.
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(roleCLI("1.0.0")+"touch "+marker+"\nexit 3\n"), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	InvalidateProbeCache()
+	t.Cleanup(InvalidateProbeCache)
 	w.tmuxMu.Lock()
+	checkRoleFixture(t, w, "codex", "1.0.0")
+	checkRoleFixture(t, w, "claude", "1.0.0")
 	w.tmuxActiveWins["marshal-chat"].paneID = "%4243"
 	w.tmuxMu.Unlock()
 	ownerCtx, err := w.marshalOperationOwnerContext(t.Context())
@@ -708,25 +715,23 @@ func submitArchitectureCardRequest(t *testing.T, state map[string]any, call func
 func testArchitectureCardRequestActions(t *testing.T, w *Workspace, digest string) {
 	t.Helper()
 	gate := ownerGate{key: "architecture:fixture", kind: decisionArchitecture, contractDigest: digest}
-	press := func(key KeyEvent) {
-		t.Helper()
-		if !w.handleV2DecisionKey(key, w.architectureDecision(gate, time.Now())) {
-			t.Fatalf("architecture card did not take key %+v", key)
-		}
+	// Retry and withdraw belong to the review page. The terminal only opens it.
+	card := w.architectureDecision(gate, time.Now()).card
+	if len(card.Actions) != 1 || card.Actions[0].Key != "o" {
+		t.Fatalf("architecture actions %+v", card.Actions)
 	}
 	session := w.liveArchitectureReview(gate)
 	initial := session.RequestControl()
 	if !initial.Withdraw || !initial.Retry || !initial.BlocksAccept {
 		t.Fatalf("running request's card controls: %+v", initial)
 	}
-	press(KeyEvent{Type: KeyRune, Rune: 'r'})
-	if session.RequestControl().ID != initial.ID {
-		t.Fatal("retry ran without confirmation")
+	if err := session.ActOnRequest(t.Context(), "retry", initial.ID); err != nil {
+		t.Fatal(err)
 	}
-	press(KeyEvent{Type: KeyEnter})
 	chatWaitFor(t, "retried architecture request", func() bool { return session.RequestControl().ID != initial.ID })
-	press(KeyEvent{Type: KeyRune, Rune: 'x'})
-	press(KeyEvent{Type: KeyEnter})
+	if err := session.ActOnRequest(t.Context(), "withdraw", session.RequestControl().ID); err != nil {
+		t.Fatal(err)
+	}
 	chatWaitFor(t, "withdrawn architecture request", func() bool { return !session.RequestControl().BlocksAccept })
 	if req := session.RequestControl(); req.Withdraw || req.Status != "withdrawn" {
 		t.Fatalf("withdrawn request's card controls: %+v", req)

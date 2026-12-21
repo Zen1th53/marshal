@@ -174,6 +174,13 @@ esac
 	}
 	tmux.SetBinaryPath(binary)
 	t.Cleanup(tmux.ResetBinaryPath)
+	// Since v0.8.4 a Board with no coding CLI installed says so instead of
+	// opening a chat; the failed chat's provider is installed here.
+	codex := filepath.Join(dir, "codex")
+	if err := os.WriteFile(codex, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	w.tmuxSession = tmux.SessionName(w.providerRoot())
@@ -184,9 +191,16 @@ esac
 		t.Fatal(err)
 	}
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyF11})
-	calls, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
+	// The retry may run off the input loop: wait for the dead pane's kill.
+	var calls []byte
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		var err error
+		if calls, err = os.ReadFile(log); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(calls), "kill-pane -t %7") || time.Now().After(deadline) {
+			break
+		}
 	}
 	for _, want := range []string{
 		"if-shell -F -t %7 '#{pane_dead}' 'send-keys -t %0 F11' 'select-pane -t %7'",

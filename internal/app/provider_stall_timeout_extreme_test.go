@@ -106,8 +106,14 @@ func TestProviderDisableAppliesToNextAdmission(t *testing.T) {
 	if err := s.save(ctx, "run", runNow, runRev); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Reassign(ctx, "run", "b", "codex"); err == nil || !strings.Contains(err.Error(), "disabled") {
-		t.Fatalf("reassign to disabled provider = %v, want disabled error", err)
+	// Since 0.9.2 only the owner moves an escalated task in this edition (the
+	// runtime's own move is refused), and since 0.9.0 the refusal says the
+	// provider "is turned off in project settings" and how to turn it on.
+	if err := s.Reassign(ctx, "run", "b", "codex"); err == nil || !strings.Contains(err.Error(), marshal.SafetyPauseReason(marshal.CodeEscalated)) {
+		t.Fatalf("runtime reassign of an escalated task = %v, want the owner's-decision refusal", err)
+	}
+	if err := s.ReassignByOperator(ctx, "run", "b", "codex", "owner moves the task"); err == nil || !strings.Contains(err.Error(), "provider codex is turned off in project settings") {
+		t.Fatalf("reassign to disabled provider = %v, want turned-off error", err)
 	}
 
 	// Disabling every remaining provider refuses admission rather than launching a disabled worker.

@@ -1,5 +1,5 @@
- [38;5;245m✳[0m [38;5;245mclaude checking…[0m[38;5;245m · [0m[38;5;245m⬡[0m [38;5;245mcodex checking…[0m[38;5;245m · [0m[38;5;245m◆[0m [38;5;245magy checking…[0m[38;5;245m · [0m[38;5;245m●[0m [38;5;245mopencode checking…[0m               [38;5;245m5 building · 1 reviewing[0m 
- [1m[38;5;111mMARSHAL[0m[0m[38;5;245m · [0m"MCP memory PoC"                           [38;5;111m● [0m[1m[38;5;111mrunning[0m[0m[38;5;245m · [0m[1m12[0m[38;5;245m/53 done[0m[38;5;245m · [0m[38;5;245mbudget [0m[38;5;179m▰▰▰▰▰[0m[38;5;245m▱▱▱[0m 61%[38;5;245m · [0m[38;5;245minbox [0m[38;5;215m2[0m[38;5;245m · [0m[38;5;245m14:02:31[0m 
+ [38;5;245m✳[0m [38;5;245mclaude checking…[0m[38;5;245m · [0m[38;5;245m⬡[0m [38;5;245mcodex checking…[0m[38;5;245m · [0m[38;5;245m◆[0m [38;5;245magy checking…[0m[38;5;245m · [0m[38;5;245m●[0m [38;5;245mlimits not reported[0m              [38;5;245m5 building · 1 reviewing[0m 
+ [1m[38;5;111mMARSHAL[0m[0m[38;5;245m · [0m"MCP memory PoC"                                                 [38;5;111m● [0m[1m[38;5;111mrunning[0m[0m[38;5;245m · [0m[1m12[0m[38;5;245m/53 done[0m[38;5;245m · [0m[38;5;245minbox [0m[38;5;215m2[0m[38;5;245m · [0m[38;5;245m14:02:31[0m 
  [1mSECURITY[0m  [38;5;245mMarshal · egress only through the broker[0m                                                                     
  [38;5;245mupdated       [0m read 4s ago · every 10 s while open                                                                     
  [38;5;245msandbox       [0m [38;5;114mbwrap per lane · host fallback only when bwrap is missing[0m                                               
@@ -37,4 +37,4 @@
                                                                                                                         
                                                                                                                         
                                                                                                                         
- [1mj/k[0m [38;5;245mselect[0m   [1ma[0m [38;5;245mallow for run[0m   [1md[0m [38;5;245mdeny[0m   [1mesc[0m [38;5;245mboard[0m   [1mspace[0m [38;5;245mactions[0m   [1mm[0m [38;5;245mMarshal[0m   [1m?[0m [38;5;245mhelp[0m                                 
+ [1mj/k[0m [38;5;245mselect[0m   [1ma[0m [38;5;245mallow for run[0m   [1md[0m [38;5;245mdeny[0m   [1mesc[0m [38;5;245mboard[0m   [1mspace[0m [38;5;245mactions[0m                                                      

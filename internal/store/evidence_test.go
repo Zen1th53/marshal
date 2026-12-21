@@ -184,3 +184,40 @@ func assertEventTypes(t *testing.T, st *Store, want ...string) {
 		t.Fatalf("event types = %#v, want %#v", got, want)
 	}
 }
+
+func TestAuditWebContinueSession(t *testing.T) {
+	st := projectStore(t)
+	ctx := t.Context()
+	// Workspace names must still fail the ordinary event foreign key.
+	bad := model.Event{ID: "bad", Type: "BOARD_CONTINUE_REQUESTED", ProjectID: "PROJECT-local", SessionID: "default-session", Timestamp: time.Now()}
+	if err := st.AppendEvent(ctx, nil, bad); err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+		t.Fatalf("unregistered session: %v", err)
+	}
+	if err := st.AuditWebContinue(ctx, "PROJECT-local", "default-session"); err != nil {
+		t.Fatal(err)
+	}
+	_, session := activeDeveloper(t, st, "continue")
+	if err := st.AuditWebContinue(ctx, "PROJECT-local", session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AuditWebContinue(ctx, "unknown-project", "default-session"); err == nil {
+		t.Fatal("audit accepted an unknown project")
+	}
+	events, err := st.ListEvents(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sessions []string
+	for _, event := range events {
+		if event.Type != "BOARD_CONTINUE_REQUESTED" {
+			continue
+		}
+		if event.ProjectID != "PROJECT-local" || event.Data["actor"] != "owner" || event.Data["source"] != "web" {
+			t.Fatalf("wrong audit record: %+v", event)
+		}
+		sessions = append(sessions, event.SessionID)
+	}
+	if !slices.Equal(sessions, []string{"", session.ID}) {
+		t.Fatalf("audit sessions %q", sessions)
+	}
+}

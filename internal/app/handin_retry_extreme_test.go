@@ -67,9 +67,15 @@ func TestManualHandInRecordingRetry(t *testing.T) {
 				if !errors.Is(err, execution.ErrHandInNotRecorded) {
 					t.Fatalf("build with non-empty lock = %q, %v", reply, err)
 				}
+				buildErr := err
 				paused, err := s.Snapshot(ctx, runID)
 				if err != nil || !manualHandInRetryTask(paused, taskID) {
 					t.Fatalf("expected recording pause, got %v, %v", paused.Pause, err)
+				}
+				// The reply names the cause the pause card names, not only
+				// "could not record its hand-in".
+				if cause := paused.Tasks[taskIndex(paused, taskID)].EscalationReason; cause == "" || !strings.Contains(buildErr.Error(), strings.Join(strings.Fields(cause), " ")) {
+					t.Fatalf("build reply %q does not name the cause %q", buildErr, cause)
 				}
 				if err := os.Remove(lock); err != nil {
 					t.Fatal(err)

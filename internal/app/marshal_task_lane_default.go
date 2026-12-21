@@ -67,3 +67,8 @@ func bindPrivateProcess05Parallel(*marshal.Run, plan.ExecutionPlan) {}
 func continuePriorTaskLanes(context.Context, *MarshalService, *marshal.Run, model.GoalContract, projectid.ID) error {
 	return nil
 }
+
+// parkedTaskLaneBase: this edition runs no task lanes.
+func (s *MarshalService) parkedTaskLaneBase(context.Context, marshal.Run, marshal.Task) string {
+	return ""
+}

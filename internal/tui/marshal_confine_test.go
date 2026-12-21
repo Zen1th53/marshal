@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"os"
 	"path/filepath"
@@ -133,10 +134,32 @@ func TestPrepareMarshalLaunchClaudeConfined(t *testing.T) {
 		mode = "dontAsk"
 		want = wantClaudeConfinedStateSettings
 	}
-	if !hasPair(args, "--settings", want) || strings.Count(strings.Join(args, " "), "--settings") != 1 {
+	// Since v0.8.16 the Claude settings also carry the UserPromptSubmit hook
+	// that hands each message the current task states ("The Marshal knows
+	// the task states without asking"); the permissions are unchanged.
+	at := slices.Index(args, "--settings")
+	if at < 0 || at+1 >= len(args) || strings.Count(strings.Join(args, " "), "--settings") != 1 {
 		t.Fatalf("settings %q missing or doubled: %q", want, args)
 	}
-	at := slices.Index(args, "--permission-mode")
+	var got, wanted map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(args[at+1]), &got); err != nil {
+		t.Fatalf("settings %q: %v", args[at+1], err)
+	}
+	if err := json.Unmarshal([]byte(want), &wanted); err != nil {
+		t.Fatal(err)
+	}
+	if string(got["permissions"]) != string(wanted["permissions"]) {
+		t.Fatalf("settings permissions %s, want %s", got["permissions"], wanted["permissions"])
+	}
+	if hooks, ok := got["hooks"]; ok && (!strings.Contains(string(hooks), "mcp states-hook") || !strings.Contains(string(hooks), "UserPromptSubmit")) {
+		t.Fatalf("settings hooks other than the task-states hook: %s", hooks)
+	}
+	for key := range got {
+		if key != "permissions" && key != "hooks" {
+			t.Fatalf("unexpected settings key %q: %s", key, args[at+1])
+		}
+	}
+	at = slices.Index(args, "--permission-mode")
 	if at < 0 || args[at+1] != mode || openingTurnArg(args) != "" {
 		t.Fatalf("claude argv %q", args)
 	}
@@ -202,7 +225,7 @@ func TestGuardSaysTheMarshalChangedFiles(t *testing.T) {
 	if len(told) != 1 || !strings.Contains(told[0], "you changed project files") || !strings.Contains(told[0], "recommend undoing them") || !strings.Contains(strings.ToLower(told[0]), "never recommend keeping") {
 		t.Fatalf("told the Marshal %q", told)
 	}
-	if text := frameText(w, 120, 40); !strings.Contains(text, "changed files: keep or undo them — o decides here · w opens the web") {
+	if text := frameText(w, 120, 40); !strings.Contains(text, "Guard · the Marshal changed project files — ^K decide opens it here · w opens the web") {
 		t.Errorf("From you does not name the changed files:\n%s", text)
 	}
 }
@@ -289,4 +312,35 @@ func TestConfinedClaudeChatCanWritePlanFilesButHasNoShell(t *testing.T) {
 	if _, err := confineMarshalChat("claude", t.TempDir(), []string{"--restricted", "--tools", "Read,Glob,Grep"}, marshal.RightsReadOnly); err != nil {
 		t.Fatalf("earlier read-only list refused: %v", err)
 	}
+}
+
+func TestConfineMarshalLaunch(t *testing.T) {
+	root := t.TempDir()
+	const binary = "/providers/codex"
+	args := []string{"/other/program", "--", "two words", ""}
+	policy := marshalChatPolicy{Rights: marshal.RightsReadOnly}
+	launch, err := confineMarshalLaunch(t.Context(), "codex", root, policy, binary, slices.Clone(args))
+	if err != nil || launch.Path != binary || !slices.Equal(launch.Args, args) {
+		t.Fatalf("provider launch = %q %q, err = %v", launch.Path, launch.Args, err)
+	}
+
+	denied := marshalChatPolicy{Rights: marshal.RightsSmallTasks}
+	launch, err = confineMarshalLaunch(t.Context(), "codex", root, denied, binary, args)
+	if err == nil || launch.Path != "" {
+		t.Fatalf("unscoped launch = %q, err = %v", launch.Path, err)
+	}
+
+	t.Run("bubblewrap", func(t *testing.T) {
+		path, available := probeMarshalOSSandbox(t.Context())
+		if !available {
+			t.Skip("requires governed Linux with bubblewrap")
+		}
+		launch, err := confineMarshalLaunch(t.Context(), "opencode", root, policy, "/providers/opencode", slices.Clone(args))
+		// This launch grants no worker sockets, so the provider follows the zero count.
+		want := append([]string{"--", "/run/marshal-worker-launch", "__marshal_worker_socket_supervisor", "0", "/providers/opencode"}, args...)
+		sep := slices.Index(launch.Args, "--")
+		if err != nil || launch.Path != path || sep < 0 || !slices.Equal(launch.Args[sep:], want) {
+			t.Fatalf("sandbox launch = %q %q, err = %v", launch.Path, launch.Args, err)
+		}
+	})
 }

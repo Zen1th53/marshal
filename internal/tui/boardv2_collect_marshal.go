@@ -188,11 +188,13 @@ func (in v2MarshalIn) liveSession() usage.Session {
 	return in.Probe.Session
 }
 
-// marshalModel is the displayed model. A running Codex chat uses its own
-// rollout or native report; the harness and quota can reflect another session.
+// marshalModel is the displayed model. The model the owner configured for the
+// chat (its --model) wins; otherwise a running Codex chat uses its own
+// rollout or native report, as the harness and quota can reflect another
+// session.
 func (in v2MarshalIn) marshalModel(prov string) string {
 	if prov == "codex" && in.Chat.Live {
-		for _, id := range []string{in.liveSession().Model, in.Chat.Model} {
+		for _, id := range []string{chatModelArg(in.Chat.Args), in.liveSession().Model, in.Chat.Model} {
 			if id != "" && !internalReviewModel(id) {
 				return v2ModelName(prov, id)
 			}
@@ -518,7 +520,9 @@ func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, has
 	case listed && providerInLimit(st, in.Now) && !usage.FamilyRoomAfter(q, modelID, st.LastLimitAt, in.Now):
 		p.State, p.Until = "limit", st.LimitUntil
 		p.Reason = fmt.Sprintf("%s is at its limit until %s", name, providerUntil(st.LimitUntil, in.Now))
-	case p.Left == 0 || q.OfferedNone():
+	case (p.Left == 0 && !q.Stale) || q.OfferedNone():
+		// Only a current reading blocks: an old 0% may predate a reset
+		// the provider has not written yet (the picker's rule).
 		p.State, p.Until = "limit", p.Window.ResetsAt
 		p.Reason = name + " has no quota left"
 		if family, _ := usage.SplitLabel(p.Window.Label); family != "" && p.Left == 0 {

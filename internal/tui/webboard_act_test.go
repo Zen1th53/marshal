@@ -1,8 +1,12 @@
 package tui
 
 import (
+	"bytes"
 	"context"
-	"errors"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -23,6 +27,11 @@ import (
 // commands its keys run are recorded instead of run.
 func webPausedWorkspace(t *testing.T, pause marshal.Pause) (*Workspace, *[]string) {
 	t.Helper()
+	return pausedWebBoard(t, NewWorkspace(nil, "project", "session"), pause)
+}
+
+func pausedWebBoard(t *testing.T, w *Workspace, pause marshal.Pause) (*Workspace, *[]string) {
+	t.Helper()
 	orig := boardStopHandle
 	t.Cleanup(func() { boardStopHandle = orig })
 	var ran []string
@@ -30,7 +39,6 @@ func webPausedWorkspace(t *testing.T, pause marshal.Pause) (*Workspace, *[]strin
 		ran = append(ran, cmd)
 		return "ok", nil
 	}
-	w := NewWorkspace(nil, "project", "session")
 	w.screen = NewScreen(nil)
 	t.Cleanup(w.Close)
 	t.Cleanup(func() { v2Cards.Delete(w) })
@@ -78,10 +86,11 @@ func webNoteHas(w *Workspace, text string) bool {
 func TestWebActPausedEnterIsTheKey(t *testing.T) {
 	w, ran := webPausedWorkspace(t, leasePause)
 	f := webCard(t, w)
-	if f.Paused.Actions[0].Key != "⏎" || !strings.HasPrefix(f.Paused.Actions[0].Label, "retry T03") {
+	// v0.9.5 ("Continue works on the paused card"): the card's key is y.
+	if f.Paused.Actions[0].Key != "y" || !strings.HasPrefix(f.Paused.Actions[0].Label, "retry T03") {
 		t.Fatalf("actions %+v", f.Paused.Actions)
 	}
-	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(f), Key: "⏎"}))
+	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(f), Key: "y"}))
 	if res.Status != "done" {
 		t.Fatalf("result %+v", res)
 	}
@@ -101,20 +110,27 @@ func TestWebActPausedEnterIsTheKey(t *testing.T) {
 }
 
 // Normal recovery cards expose recovery actions. Stop lives in the toolbar.
+// The frame carries the terminal card's keys, x included; the page draws no
+// Stop on a card that is not a safety stop (app.js cardButtons, checked by
+// testdata/decisions.cjs "the paused card still carries a second Stop"), and
+// the server refuses that key and points to the toolbar's one Stop (v0.9.2).
 func TestWebActDoesNotOfferStopOnRecoveryCard(t *testing.T) {
 	w, ran := webPausedWorkspace(t, leasePause)
 	frame := webCard(t, w)
 	if frame.Paused == nil {
 		t.Fatal("no recovery card")
 	}
-	if slices.ContainsFunc(frame.Paused.Actions, func(key webboard.Key) bool { return key.Key == "x" }) {
-		t.Fatal("a recovery card offered a separate Stop")
+	if frame.Paused.Kind == pauseSafety {
+		t.Fatalf("a lease pause became a safety stop: %+v", frame.Paused)
 	}
 	result := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{
 		Kind: "key", Card: webboard.CardID(frame), Key: "x", Confirmed: true,
 	}))
-	if result.Status != "refused" || len(*ran) != 0 {
+	if result.Status != "refused" || result.Text != "Use Stop in the toolbar." || len(*ran) != 0 {
 		t.Fatalf("stop from recovery card: %+v ran %q", result, *ran)
+	}
+	if webNoteHas(w, "From the web") {
+		t.Fatalf("a refused card Stop wrote Activity: %+v", w.noteList())
 	}
 }
 
@@ -215,13 +231,13 @@ func TestWebActRunsOnTheInputLoop(t *testing.T) {
 // A command that fails is "refused" with the Board's own reason, not
 // "done", and writes no "From the web" line for a thing that did not happen.
 func TestWebActFailedCommandIsRefused(t *testing.T) {
-	w, _ := webPausedWorkspace(t, leasePause)
-	boardStopHandle = func(_ *Workspace, _ context.Context, cmd string) (string, error) {
-		return "", errors.New("the run store is locked")
-	}
+	w, ran := webPausedWorkspace(t, leasePause)
 	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(webCard(t, w)), Key: "x", Confirmed: true}))
-	if res.Status != "refused" || !strings.Contains(res.Text, "Could not stop the run") {
+	if res.Status != "refused" || res.Text != "Use Stop in the toolbar." {
 		t.Fatalf("result %+v", res)
+	}
+	if len(*ran) != 0 {
+		t.Fatalf("card x ran %q", *ran)
 	}
 	if webNoteHas(w, "From the web") {
 		t.Fatalf("activity %+v", w.noteList())
@@ -279,8 +295,24 @@ func TestWebSayReachesTheMarshalChat(t *testing.T) {
 	}
 }
 
-// The inbox's allow is two presses, as in the terminal: a opens the
-// confirmation (the page gets a Confirm step), Enter decides.
+// webDecideNow sends a typed choice of the card the page sees now. It is in
+// this untagged file because the inbox test below, built on every OS, uses it.
+func webDecideNow(t *testing.T, w *Workspace, f webboard.Frame, id, value string, edit func(*webboard.Action)) webboard.Result {
+	t.Helper()
+	a := webboard.Action{Kind: "decide", Card: webboard.CardID(f), Choice: id, Value: value, Revision: f.Decision.Revision}
+	if f.Decision.Plan != nil {
+		a.Digest = f.Decision.Plan.Digest
+	}
+	if edit != nil {
+		edit(&a)
+	}
+	return w.webBoardAct(t.Context(), a)
+}
+
+// Since v0.9.2 ("One question at a time") an inbox request is a From-you
+// card: on the Web its Allow and Deny are the card's own named choices (the
+// terminal's ⏎/y and n), so the old "a, then Enter" key is not on the card.
+// Esc sets the card aside and leaves the request in the inbox.
 func TestWebActInboxAllowIsTwoSteps(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
@@ -289,14 +321,53 @@ func TestWebActInboxAllowIsTwoSteps(t *testing.T) {
 	w.permissions.inbox = []permission.Request{{Kind: "network", Object: "proxy.golang.org", Reason: "go mod download", RunID: "R-1", TaskID: "T03"}}
 	w.permissions.mu.Unlock()
 	f := webCard(t, w)
+	if f.Decision == nil {
+		t.Fatalf("no inbox card: %+v", f)
+	}
+	var allow, deny bool
+	for _, c := range f.Decision.Choices {
+		allow = allow || c.ID == fromYouChoice && c.Value == "allow" && c.Key == "⏎/y"
+		deny = deny || c.ID == fromYouChoice && c.Value == "deny" && c.Key == "n"
+	}
+	if !allow || !deny {
+		t.Fatalf("inbox card choices %+v", f.Decision.Choices)
+	}
 	res := w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(f), Key: "a"}))
-	if res.Status != "done" || res.Confirm == nil || !w.inboxView.Confirming() {
+	if res.Status != "refused" || w.inboxView.Confirming() {
 		t.Fatalf("a: %+v confirming=%v", res, w.inboxView.Confirming())
 	}
-	// Esc cancels the confirmation, as in the terminal.
 	res = w.webBoardAct(t.Context(), namedTestAction(w, webboard.Action{Kind: "key", Card: webboard.CardID(webCard(t, w)), Key: "esc"}))
 	if res.Status != "done" || w.inboxView.Confirming() {
 		t.Fatalf("esc: %+v confirming=%v", res, w.inboxView.Confirming())
+	}
+	w.permissions.mu.Lock()
+	left := len(w.permissions.inbox)
+	w.permissions.mu.Unlock()
+	if left != 1 {
+		t.Fatalf("setting the card aside changed the inbox: %d requests", left)
+	}
+	// The card's own Allow is the terminal's ⏎/y: it goes to the same
+	// decision, which needs the run's runtime to record it. This workspace
+	// has none, so the Web answers what the terminal answers
+	// (TestDecisionCardForAnInboxItem) and the request stays pending.
+	w2 := emptyBoardWorkspace(t)
+	defer w2.Close()
+	defer v2Cards.Delete(w2)
+	w2.permissions.mu.Lock()
+	w2.permissions.inbox = []permission.Request{{Kind: "network", Object: "proxy.golang.org", Reason: "go mod download", RunID: "R-1", TaskID: "T03"}}
+	w2.permissions.mu.Unlock()
+	f2 := webCard(t, w2)
+	if f2.Decision == nil {
+		t.Fatalf("no inbox card: %+v", f2)
+	}
+	if res := webDecideNow(t, w2, f2, fromYouChoice, "allow", nil); res.Status != "refused" || res.Text != errNoRuntime.Error() {
+		t.Fatalf("allow: %+v", res)
+	}
+	w2.permissions.mu.Lock()
+	left = len(w2.permissions.inbox)
+	w2.permissions.mu.Unlock()
+	if left != 1 {
+		t.Fatalf("a refused Allow changed the inbox: %d requests", left)
 	}
 }
 
@@ -377,10 +448,11 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 			w, runtime := receiptTestWorkspace(t, "SESSION-open-chat")
 			root := runtime.ProjectRoot()
 			bin := t.TempDir()
-			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli 0.171.0\\n'\n"), 0700); err != nil {
+			if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.171.0")+"exit 0\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+			checkRoleFixture(t, w, "codex", "codex-cli 0.171.0")
 			t.Setenv("CODEX_HOME", t.TempDir())
 			t.Setenv("TMUX", "fixture,1,0")
 			t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
@@ -445,10 +517,11 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 	w, runtime := receiptTestWorkspace(t, "SESSION-mode-chat")
 	root := runtime.ProjectRoot()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli 0.171.0\\n'\n"), 0700); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.171.0")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	checkRoleFixture(t, w, "codex", "codex-cli 0.171.0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("TMUX", "fixture,1,0")
 	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
@@ -536,5 +609,74 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 				t.Fatalf("the choice was sent to the chat: %q", text)
 			}
 		}
+	}
+}
+
+func TestWebContinueDefaultWorkspace(t *testing.T) {
+	st, _ := webSettingsTestStore(t)
+	w, ran := pausedWebBoard(t, NewWorkspace(st, "project", "default-session"), leasePause)
+	webCard(t, w)
+	srv, err := w.webBoardServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := srv.Link()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal("invalid board link")
+	}
+	origin := "http://" + u.Host
+	request := func(method, path, bearer string, body []byte, out any) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), method, origin+path, bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Content-Type", "application/json")
+		resp := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(resp, req)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("%s: HTTP %d", path, resp.Code)
+		}
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var auth struct{ Session string }
+	request("POST", "/api/session", u.Query().Get("t"), nil, &auth)
+	var frame webboard.Frame
+	request("GET", "/api/board", auth.Session, nil, &frame)
+	if frame.Paused == nil || frame.Act == nil {
+		t.Fatal("no paused card")
+	}
+	const choice = "pause/continue"
+	card := frame.Act.Card
+	body, err := json.Marshal(map[string]string{"action": "decide", "choice": choice, "card": card, "cardRevision": card, "token": frame.Act.Tokens[webboard.ChoiceToken(choice, "")]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result webboard.Result
+	request("POST", "/api/act", auth.Session, body, &result)
+	if result.Status != "done" || !slices.Equal(*ran, []string{"/marshal retry T03 fresh-session", "continue"}) {
+		t.Fatalf("Continue status %q, commands %q", result.Status, *ran)
+	}
+	events, err := st.ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, e := range events {
+		if e.Type == "BOARD_CONTINUE_REQUESTED" {
+			count++
+			if e.ProjectID != "project" || e.SessionID != "" || e.Data["source"] != "web" || e.Data["actor"] != "owner" {
+				t.Fatal("wrong Continue audit record")
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("got %d Continue events", count)
 	}
 }

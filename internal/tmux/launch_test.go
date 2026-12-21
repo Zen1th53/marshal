@@ -19,8 +19,9 @@ func TestRespawnSeparatesOperatorAndWorkerAuthority(t *testing.T) {
 	credential, _ := workerlaunch.CredentialPath()
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "tmux")
-	// Execute the respawn argv after removing tmux's options.
-	script := "#!/bin/sh\nshift\nwhile [ \"$#\" -gt 0 ]; do\ncase \"$1\" in\n-t|-c) shift 2 ;;\n-k) shift ;;\n*) break ;;\nesac\ndone\nexec \"$@\"\n"
+	// Execute the respawn argv after removing tmux's options. Like tmux,
+	// -e K=V sets K in the pane, so a token passed that way is still seen.
+	script := "#!/bin/sh\nshift\nwhile [ \"$#\" -gt 0 ]; do\ncase \"$1\" in\n-t|-c) shift 2 ;;\n-e) export \"$2\"; shift 2 ;;\n-k) shift ;;\n*) break ;;\nesac\ndone\nexec \"$@\"\n"
 	if err := os.WriteFile(fake, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +56,7 @@ if [ "$size" -ge 16384 ]; then echo 'command too long' >&2; exit 1; fi
 shift
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    -t|-n|-c) shift 2 ;;
+    -t|-n|-c|-e) shift 2 ;;
     -k|-d) shift ;;
     *) break ;;
   esac

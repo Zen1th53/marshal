@@ -54,8 +54,8 @@ type chatResultLine struct {
 	// stands, and the planner already has the refusal from the Board command's
 	// feed line.
 	refused bool
-	// mergeRework already has an Activity row from the merge decision.
-	mergeRework bool
+	// inActivity marks results the Board already shows from a decision or refusal.
+	inActivity bool
 	// built marks the plain "built, merge it" line: in the strip it is joined
 	// with the other built tasks waiting.
 	built bool
@@ -428,7 +428,7 @@ func (w *Workspace) noteChatBuildFailed(run, task, reason string) {
 		return
 	}
 	text := chatBuildFailureText(task, reason)
-	w.queueChatResult(chatResultLine{run: run, task: task, text: text, at: time.Now(), failed: true})
+	w.queueChatResult(chatResultLine{run: run, task: task, text: text, at: time.Now(), failed: true, inActivity: true})
 }
 
 func chatBuildFailureText(task, reason string) string {
@@ -649,7 +649,7 @@ func (w *Workspace) postChatResult(line chatResultLine) bool {
 		w.requestRepaint()
 	} else {
 		w.chat.mu.Unlock()
-		if !line.mergeRework {
+		if !line.inActivity {
 			w.addNote(line.text, false)
 		}
 		// The terminal chat: the line goes in the strip Marshal draws for

@@ -193,7 +193,8 @@ func TestExpiredApprovalReworksRequeuesTaskWithoutPausingRun(t *testing.T) {
 	if _, err := s.Resume(ctx, "par"); err != nil {
 		t.Fatalf("resume fresh approval: %v", err)
 	}
-	final, err := s.Execute(ctx, "par", brief, nil)
+	// v0.9.1: the Auto run then stops at the owner's Deliver card.
+	final, err := executeToDelivery(t, s, ctx, "par", brief, nil)
 	if err != nil {
 		t.Fatalf("execute round 3: %v", err)
 	}
@@ -315,10 +316,8 @@ func TestExpiredApprovalReworksEngineProcess05RequestedExpiry(t *testing.T) {
 		t.Logf("marshalProcess05Run returned: req.Task.ReworkBase=%d err=%v", req.Task.LaneReworkBase, err)
 		return records, err
 	}}
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err := fixture.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: worker, InstalledVersion: "1.0", ProbeEvidenceID: "ultra-expiry-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, worker)
 	if _, err = s.BindApprovedPlan(ctx, "ultra-expiry-run"); err != nil {
 		t.Fatal(err)
 	}
@@ -412,7 +411,8 @@ func TestExpiredApprovalReworksEngineProcess05RequestedExpiry(t *testing.T) {
 	if _, err = s.Resume(ctx, "ultra-expiry-run"); err != nil {
 		t.Fatal(err)
 	}
-	final, err := s.Execute(ctx, "ultra-expiry-run", brief, nil)
+	// v0.9.1: the Auto run stops at the owner's Deliver card.
+	final, err := executeUntilOwnerCard(ctx, s, "ultra-expiry-run", brief)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -9,8 +9,8 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
- "github.com/Zen1th53/marshal/internal/buildversion"
- "github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/buildversion"
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/harness"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -25,9 +25,19 @@ import (
 func (r *Runtime) currentHarnessProfile(ctx context.Context, provider string) (*model.HarnessProfile, string, error) {
 	profile, installed, err := r.currentHarnessProfileForModel(ctx, provider, "", false)
 	if err != nil && installed != "" {
-		return nil, installed, fmt.Errorf("%w: verified harness profile required for %s; Marshal tried to verify %s %s itself and it failed (%v); fix that, or run /harness verify %s <model> to retry", model.ErrUnavailable, provider, provider, installed, err, provider)
+		return nil, installed, selfVerifyFailed(provider, installed, "", err)
 	}
 	return profile, installed, err
+}
+
+// selfVerifyFailed is the refusal when Marshal could not verify provider's
+// installed CLI itself: it says what failed and names the command that
+// retries, for modelName when one was asked for.
+func selfVerifyFailed(provider, installed, modelName string, err error) error {
+	if modelName == "" {
+		modelName = "<model>"
+	}
+	return fmt.Errorf("%w: verified harness profile required for %s; Marshal tried to verify %s %s itself and it failed (%v); fix that, or run /harness verify %s %s to retry", model.ErrUnavailable, provider, provider, installed, err, provider, modelName)
 }
 
 func (r *Runtime) currentHarnessProfileForModel(ctx context.Context, provider, modelName string, nativeAGY bool) (*model.HarnessProfile, string, error) {
@@ -39,8 +49,8 @@ func (r *Runtime) currentHarnessProfileForModel(ctx context.Context, provider, m
 	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return nil, installed, err
 	}
-	if profile != nil && profile.MarshalVersion==buildversion.Version && !profile.ExpiresAt.IsZero() && strings.TrimSpace(profile.DefaultModel) != "" && strings.TrimSpace(profile.ProbeEvidenceID) != "" &&
-		(modelName == "" || providers.ContainsModel(provider,profile.SupportedModels,modelName)) &&
+	if profile != nil && profile.MarshalVersion == buildversion.Version && !profile.ExpiresAt.IsZero() && strings.TrimSpace(profile.DefaultModel) != "" && strings.TrimSpace(profile.ProbeEvidenceID) != "" &&
+		(modelName == "" || providers.ContainsModel(provider, profile.SupportedModels, modelName)) &&
 		r.ProviderCheckSnapshot(provider).Auth.Status != AuthStatusNotSignedIn &&
 		((nativeAGY && profile.InstalledVersion == installed && profile.IsFresh(time.Now().UTC())) ||
 			(!nativeAGY && harness.AssessGovernance(*profile, installed, time.Now().UTC()).State == constitution.GovernanceVerified)) {

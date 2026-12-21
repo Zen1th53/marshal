@@ -384,7 +384,7 @@ func (s *MarshalService) drainRunCommands(ctx context.Context, runID string) err
 			}
 			c.State, c.Detail = "held", "interrupted before task state commit; inspect retained evidence before issuing a new command"
 		} else if err = s.checkRunCommandAuthority(ctx, c); err != nil {
-			c.State, c.Detail = "refused", err.Error()
+			c.State, c.Detail = "refused", redactWorkerDiagnostic(err.Error())
 		} else if c.PlanID != run.PlanID || c.PlanVersion != run.PlanVersion || c.ScopeDigest != run.ApprovalScopeDigest {
 			c.State, c.Detail = "refused", "approved plan changed"
 		} else if c.Operation == "pause" || c.Operation == "stop" {
@@ -442,7 +442,7 @@ func (s *MarshalService) drainRunCommands(ctx context.Context, runID string) err
 			after.Commands[index].State = "refused"
 			after.Commands[index].Detail = "command made no task state commit"
 			if err != nil {
-				after.Commands[index].Detail = err.Error()
+				after.Commands[index].Detail = redactWorkerDiagnostic(err.Error())
 			}
 			if saveErr := s.save(context.WithoutCancel(ctx), runID, after, nextRev); saveErr != nil {
 				return errors.Join(err, saveErr)

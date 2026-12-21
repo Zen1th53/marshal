@@ -488,6 +488,7 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 // a task moved to another provider and why, and tells the Marshal chat once
 // so it can tell the person.
 func (s *MarshalService) noteReviewMoved(task, from, to, reason string) {
+	reason = redactWorkerDiagnostic(reason)
 	if s.RecordActivity != nil {
 		s.RecordActivity(ReviewMovedActivity(task, from, to, reason))
 	}
@@ -511,6 +512,7 @@ func FinalCheckMovedActivity(from, to, reason string) string {
 
 // noteFinalCheckMoved is noteReviewMoved for the final check.
 func (s *MarshalService) noteFinalCheckMoved(from, to, reason string) {
+	reason = redactWorkerDiagnostic(reason)
 	if s.RecordActivity != nil {
 		s.RecordActivity(FinalCheckMovedActivity(from, to, reason))
 	}

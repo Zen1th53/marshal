@@ -23,7 +23,13 @@ func TestMarshalChatBriefingAndLaunchDecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, phrase := range []string{"You are the Marshal", marshalDraftRelativePath, app.MarshalPackRelativePath, "tasks/<id>.md", "Do not edit project files", `{"tasks":[`, "codex, agy", "acceptance mode " + string(marshal.DefaultSettings().AcceptanceMode), "Run control level: free", "write the pack first, then plan-draft.json, then read back", "Do not read a planned path before its write succeeds", "Confirm each write succeeded", "exactly one success criterion", "The runtime checks the worker and route when it imports the draft", "canonical Process 04"} {
+	// The default edition's briefing says "Acceptance mode: <mode> (the
+	// Marshal leads)"; the governed one "acceptance mode <mode>".
+	acceptance := "acceptance mode " + string(marshal.DefaultSettings().AcceptanceMode)
+	if editionExtreme {
+		acceptance = "Acceptance mode: " + string(marshal.DefaultSettings().AcceptanceMode)
+	}
+	for _, phrase := range []string{"You are the Marshal", marshalDraftRelativePath, app.MarshalPackRelativePath, "tasks/<id>.md", "Do not edit project files", `{"tasks":[`, "codex, agy", acceptance, "Run control level: free", "write the pack first, then plan-draft.json, then read back", "Do not read a planned path before its write succeeds", "Confirm each write succeeded", "exactly one success criterion", "The runtime checks the worker and route when it imports the draft", "canonical Process 04"} {
 		if !strings.Contains(brief, phrase) {
 			t.Errorf("briefing lacks %q", phrase)
 		}
@@ -163,15 +169,16 @@ func TestMarshalChatReopenClosedRunStartsFreshDraftAndApproval(t *testing.T) {
 	_, fakeLog := setupFakeTmux(t)
 	_ = fakeLog
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\nexit 0\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	t.Setenv("TMUX", "/tmp/tmux-test,1,0")
+	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 
 	_, ws, ctx := acceptanceWorkspace(t)
+	checkRoleFixture(t, ws, "codex", "codex-cli 0.159.2")
 	cleanupTmuxWorkspace(t, ws)
 	root := ws.providerRoot()
 	ws.tmuxSession = fixtureTmuxNamespace(t, ws.providerRoot())
@@ -289,15 +296,16 @@ func TestMarshalChatReopenNonTerminalRunKeepsRecovery(t *testing.T) {
 	_, fakeLog := setupFakeTmux(t)
 	_ = fakeLog
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\necho 'codex-cli 0.159.2'\nexit 0\n"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	t.Setenv("TMUX", "/tmp/tmux-test,1,0")
+	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 
 	_, ws, ctx := acceptanceWorkspace(t)
+	checkRoleFixture(t, ws, "codex", "codex-cli 0.159.2")
 	cleanupTmuxWorkspace(t, ws)
 	root := ws.providerRoot()
 	ws.tmuxSession = fixtureTmuxNamespace(t, ws.providerRoot())

@@ -17,6 +17,29 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
+func waitForOrderWorker(t *testing.T, holding <-chan struct{}, built <-chan error) {
+	t.Helper()
+	select {
+	case <-holding:
+	case err := <-built:
+		t.Fatalf("order-1 build ended before its worker started: %v", err)
+	case <-time.After(30 * time.Second):
+		t.Fatal("order-1 worker never started")
+	}
+}
+
+func waitForOrderBuild(t *testing.T, built <-chan error) {
+	t.Helper()
+	select {
+	case err := <-built:
+		if err != nil {
+			t.Fatalf("order-1 build: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("order-1 build did not finish after release")
+	}
+}
+
 // An order saved during a build joins the same run at once: the build does
 // not hold the run while its worker works. Both hand-ins survive, and the
 // final merge delivers them together.
@@ -26,6 +49,8 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}
 	// Hold the first build so the second order arrives during collection.
 	release, holding := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
 	base := service.Drivers["codex"].(manualTestWorker).Governed
 	held := base
 	held.Run = func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
@@ -66,7 +91,7 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 		_, err = r.ManualRunStage(ctx, service, first.RunID, row.Revision, "build", first.TaskID)
 		built <- err
 	}()
-	<-holding
+	waitForOrderWorker(t, holding, built)
 
 	type savedOrder struct {
 		order ManualOrderResult
@@ -83,10 +108,8 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatal("the order save waited behind the running build")
 	}
-	close(release)
-	if err := <-built; err != nil {
-		t.Fatalf("order-1 build: %v", err)
-	}
+	unblock()
+	waitForOrderBuild(t, built)
 	second, err := result.order, result.err
 	if err != nil || second.RunID != first.RunID || second.TaskID != "order-2" || !second.FollowUp || !second.SkipChecks || second.Title != "Create order-2.txt with one line." {
 		t.Fatalf("second order = %+v, %v", second, err)
@@ -94,7 +117,9 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 	if state, _ := taskState(first.RunID); state != marshal.HandedIn {
 		t.Fatalf("order-1 after its build = %s", state)
 	}
-	if reply, err := stage(second.RunID, "build.skip-tests", second.TaskID); err != nil || !strings.Contains(reply, "merge it") {
+	// An order without a check: since v0.8.11 the build reply says the check
+	// did not run and names the next step (set a check); a merge stays allowed.
+	if reply, err := stage(second.RunID, "build.skip-tests", second.TaskID); err != nil || !strings.Contains(reply, "Build finished") || !strings.Contains(reply, "check not run") {
 		t.Fatalf("order-2 build = %q, %v", reply, err)
 	}
 	// The owner's uncommitted file in the checkout stays and does not stop
@@ -125,7 +150,7 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 		t.Fatal("the merge order's acceptance is not recorded as an acceptance without review")
 	}
 	// The final merge delivers both tasks.
-	if reply, err := stage(second.RunID, "merge", second.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := stage(second.RunID, "merge", second.TaskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge of the second order = %q, %v", reply, err)
 	}
 	for _, name := range []string{"order-1.txt", "order-2.txt", "owner-notes.txt"} {
@@ -137,7 +162,9 @@ func TestManualOrderSaveWaitsForHandInAndDeliversTogether(t *testing.T) {
 		t.Fatalf("the owner's own file changed state: %q", out)
 	}
 	// Close is optional: asked for anyway, it only says the run is delivered.
-	if reply, err := stage(first.RunID, "close", ""); err != nil || !strings.Contains(reply, "already delivered") {
+	// Since v0.8.6 a delivery without a final check reads "Delivered.", which
+	// may go on to name the branch the work is on.
+	if reply, err := stage(first.RunID, "close", ""); err != nil || !manualDelivered(reply) && !strings.Contains(reply, "already delivered") {
 		t.Fatalf("close after delivery = %q, %v", reply, err)
 	}
 	// The next order after every run delivered starts again with no gate.
@@ -173,7 +200,9 @@ func TestManualMergeDeliveryStopsOnConflictingBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	reply, err := r.ManualRunStage(ctx, service, first.RunID, row.Revision, "merge", first.TaskID)
-	if err != nil || !strings.Contains(reply, "changed the same files") || !strings.Contains(reply, "merge it again") {
+	// Since b40ea83b (v0.8.5) the next step reads ManualMergeAction ("merge it
+	// to put it on your branch").
+	if err != nil || !strings.Contains(reply, "changed the same files") || !strings.Contains(reply, ManualMergeAction) {
 		t.Fatalf("merge onto a conflicting branch = %q, %v", reply, err)
 	}
 	if after := marshalGit(t, root, "rev-parse", "HEAD"); after != before {
@@ -190,7 +219,7 @@ func TestManualMergeDeliveryStopsOnConflictingBranch(t *testing.T) {
 		t.Fatal(err)
 	}
 	reply, err = r.ManualRunStage(ctx, service, first.RunID, row.Revision, "merge", first.TaskID)
-	if err != nil || !strings.Contains(reply, "is delivered") {
+	if err != nil || !(strings.Contains(reply, "is delivered") || manualDelivered(reply)) {
 		t.Fatalf("merge again after the conflict = %q, %v", reply, err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(root, "order-1.txt")); string(got) != "done\n" {
@@ -239,6 +268,8 @@ func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
 	manualReviewStub(t)
 	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
 	release, holding := make(chan struct{}), make(chan struct{})
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
 	base := service.Drivers["codex"].(manualTestWorker).Governed
 	held := base
 	var once sync.Once
@@ -267,7 +298,8 @@ func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
 		_, err := stage(first.RunID, "build", first.TaskID)
 		built <- err
 	}()
-	<-holding
+	waitForOrderWorker(t, holding, built)
+	waitManualBuildSetup(t, service, first.RunID)
 	// Asking again for order-1 while its worker runs answers promptly and
 	// names the stop key.
 	for _, name := range []string{"build", "merge"} {
@@ -285,10 +317,8 @@ func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
 			t.Fatalf("%s while order-1 builds did not answer", name)
 		}
 	}
-	close(release)
-	if err := <-built; err != nil {
-		t.Fatalf("order-1 build: %v", err)
-	}
+	unblock()
+	waitForOrderBuild(t, built)
 	envelope := CommandEnvelope{ProjectID: r.ProjectIdentity(), SessionID: "session", TargetID: "GOAL-order", IdempotencyKey: "GOAL-order"}
 	second, err := r.ManualOrder(ctx, service, envelope, first.RunID, "RUN-order-2", ManualOrder{Instructions: "Create order-2.txt.", Files: []string{"order-2.txt"}})
 	if err != nil {
@@ -311,7 +341,7 @@ func TestManualUnmergedOrderDoesNotBlockLaterOrders(t *testing.T) {
 	if reply, err := stage(first.RunID, "merge", first.TaskID); err != nil || !strings.Contains(reply, "is merged") {
 		t.Fatalf("late merge of order-1 = %q, %v", reply, err)
 	}
-	if reply, err := stage(third.RunID, "merge", third.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := stage(third.RunID, "merge", third.TaskID); err != nil || !manualDelivered(reply) {
 		t.Fatalf("merge of order-3 = %q, %v", reply, err)
 	}
 	for _, name := range []string{"order-1.txt", "order-2.txt", "order-3.txt"} {

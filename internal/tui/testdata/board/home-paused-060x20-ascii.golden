@@ -1,12 +1,10 @@
- MARSHAL . demo . x PAUSED . 3 building . 0 reviewing       |
+ MARSHAL . demo         x PAUSED . 3 building . 0 reviewing |
  ---------------------------------------------------------- |
                                                             |
  Now        paused . 3 building . 0 reviewing . 9 queued (4.|
- From you   run paused: rv06 stuck - y move rv06 to codex   |
-            and continue                                    |
                                                             |
- Web        opened in your browser (w opens it again)       |
- Work       3 building . 0 reviewing                        |
+ From you   run paused: rv06 stuck - Enter or y move rv06 to|
+            codex and continue . r report this              |
                                                             |
                                                             |
                                                             |
@@ -16,5 +14,7 @@
                                                             |
                                                             |
                                                             |
- Enter chat  w web  s say  r run  i inbox  c ready  ? keys  |
+                                                            |
+                                                            |
+         Enter continue w web s say ^X stop q quit  ^K more |
                                                             |

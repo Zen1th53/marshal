@@ -43,7 +43,10 @@ func governedEscalatedFixture(t *testing.T) *MarshalService {
 func TestMarshalReassignRefusesGovernedProviderSwitch(t *testing.T) {
 	ctx := context.Background()
 	s := governedEscalatedFixture(t)
-	err := s.Reassign(ctx, "run", "a", "other")
+	// Since v0.9.2 only the owner moves an escalated task (the runtime's own
+	// Reassign is refused first in the default edition), so the owner's
+	// reassignment is what reaches the plan-binding rule.
+	err := s.ReassignByOperator(ctx, "run", "a", "other", "operator reassignment")
 	if err == nil || !strings.Contains(err.Error(), "plan amendment") || !strings.Contains(err.Error(), "/marshal amend") {
 		t.Fatalf("provider switch was not refused with the amendment it needs: %v", err)
 	}

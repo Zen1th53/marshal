@@ -32,10 +32,10 @@ func TestPTYMarshalUsePlanRequiresApprovedPlan(t *testing.T) {
 }
 
 func TestPTYMarshalUsePlanReachesProcess05Approval(t *testing.T) {
-	startApprovedProcess05PTY(t, "gpt-test", "claude")
+	startApprovedProcess05PTY(t, "gpt-6.2-sol", "claude", true)
 }
 
-func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string) *ptySession {
+func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string, fakeProviders bool) *ptySession {
 	isolateRequiredFixtureProviders(t)
 	t.Helper()
 	bin := buildMarshalBinary(t)
@@ -50,12 +50,42 @@ func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string) *ptySes
 		t.Fatal("initialized project has no durable identity")
 	}
 	projectID := binding.ID
+	var binaryVersion string
+	if fakeProviders {
+		// The PTY binary carries a VCS stamp. Profiles from the test
+		// process ("dev") would require a fresh sign-in probe.
+		cmd := exec.Command(bin, "version")
+		cmd.Dir = project
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Sscanf(string(out), "Marshal %s", &binaryVersion); err != nil {
+			t.Fatalf("read binary version: %v (%q)", err, out)
+		}
+		dir := t.TempDir()
+		for _, provider := range []string{"codex", reviewer} {
+			if err := os.WriteFile(filepath.Join(dir, provider), []byte(roleCLI("1.0.0")+"exit 127\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+		reviewerProfile := checkedRoleProfile(reviewer, "1.0.0")
+		reviewerProfile.MarshalVersion = binaryVersion
+		if err := runtime.Store().SaveHarnessProfile(ctx, reviewerProfile); err != nil {
+			t.Fatal(err)
+		}
+	}
 	versionOutput, err := exec.Command("codex", "--version").Output()
 	if err != nil {
 		t.Skipf("Codex CLI unavailable: %v", err)
 	}
 	version := strings.TrimSpace(strings.SplitN(string(versionOutput), "\n", 2)[0])
 	profile := model.HarnessProfile{Harness: "codex", InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: "pty-process05-probe", ProbedAt: time.Now().UTC()}
+	if fakeProviders {
+		profile.MarshalVersion = binaryVersion
+		profile.ExpiresAt = time.Now().Add(time.Hour)
+	}
 	if err := runtime.Store().SaveHarnessProfile(ctx, profile); err != nil {
 		t.Fatal(err)
 	}
@@ -137,14 +167,15 @@ func startApprovedProcess05PTY(t *testing.T, modelName, reviewer string) *ptySes
 	if match := regexp.MustCompile(`process 05: approval ([A-Za-z0-9-]+) required`).FindStringSubmatch(s.output()); len(match) != 2 || match[1] != paused.ApprovalID {
 		t.Fatalf("terminal shows a different approval than the store's %q: %s", paused.ApprovalID, tail(s.output(), 3000))
 	}
-	approvedCount := strings.Count(s.output(), "Task approved. The run continues")
+	const approved = "Task approved. Choose Ctrl+K Continue or use the Web Continue button."
+	approvedCount := strings.Count(s.output(), approved)
 	// An approve-task typed while use-plan (or resume) is still finishing
 	// its refresh now queues behind it instead of being dropped.
 	s.sendLine("/marshal approve-task " + paused.ApprovalID)
 	// The approval is acknowledged durably first: deciding it moves the task
 	// out of NEEDS_APPROVAL in the run file.
 	waitProcess05PTYApprovalDecided(t, s, project, paused.ApprovalID, ptyWait(15*time.Second))
-	if !s.waitForCount("Task approved. The run continues", approvedCount+1, ptyWait(15*time.Second)) {
+	if !s.waitForCount(approved, approvedCount+1, ptyWait(15*time.Second)) {
 		t.Fatalf("task approval was not acknowledged: %s", tail(s.output(), 3000))
 	}
 	return s
@@ -189,7 +220,7 @@ func TestPTYMarshalLiveProviderCompletesAfterApproval(t *testing.T) {
 	if os.Getenv("MARSHAL_REAL_MODEL") != "1" {
 		t.Skip("set MARSHAL_REAL_MODEL=1 to run Codex worker and Antigravity reviewer")
 	}
-	s := startApprovedProcess05PTY(t, "gpt-6-sol", "agy")
+	s := startApprovedProcess05PTY(t, "gpt-6-sol", "agy", false)
 	s.sendLine("/marshal resume")
 	deadline := time.Now().Add(4 * time.Minute)
 	approvals := 0

@@ -172,8 +172,9 @@ func TestTypedSentencesNeverActInAnyBoardState(t *testing.T) {
 			w, _ := dvPausedWorkspace(t)
 			w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
 			dvWaitPaused(t, w)
-			if !dvKey(w, 'o') || w.boardUI.decisionFocus != focusPaused {
-				t.Fatalf("o did not focus the paused card: %q", w.boardUI.decisionFocus)
+			w.runBoardAction(t.Context(), "home.decide")
+			if w.boardUI.decisionFocus != focusPaused {
+				t.Fatalf("Decide did not focus the paused card: %q", w.boardUI.decisionFocus)
 			}
 			return w, func() string {
 				w.quotaCard.mu.Lock()
@@ -225,7 +226,51 @@ func TestBoardYesAsksBeforeItsStep(t *testing.T) {
 	ctx := context.Background()
 	log := recordActions(t)
 	w := typingWorkspace(t)
+	// The hand-in's check passed. Since 0.9.0 a hand-in with no check
+	// verdict ("check not run · your call") is not offered for merge or
+	// review: y would only repeat that line in Activity, never the step.
+	w.mu.Lock()
+	task := &w.state.Marshal.run.Tasks[0]
+	task.Checks = []marshal.Check{{Command: "go test ./..."}}
+	task.ResultCommit, task.OwnerCheckCommit = "c0ffee", "c0ffee"
+	task.OwnerCheckCommand, task.OwnerCheckState = "go test ./...", marshal.OwnerCheckPassed
+	w.mu.Unlock()
 	c := newTypingClock(t)
+	if p := homePrimaryOf(w.boardV2(), w.homeIn()); p.manual != nil && oneOf(p.manual.step, "build", "merge", "close") {
+		// v0.9.14 ("y closes a merged Manual run even when the chat is
+		// busy. The Board keys for build, merge and close run the Marshal
+		// function directly."): y on a Manual build, merge or close step
+		// asks nothing. It acts only once it settled alone (a letter typed
+		// after it cancels it) and only on the step Home showed.
+		at := c.now.Add(5 * time.Second)
+		c.advance(at)
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})
+		c.advance(at.Add(keySettle + 50*time.Millisecond))
+		if got := log.String(); got != "" {
+			t.Fatalf("y acted on a step Home never showed: %s", got)
+		}
+		w.frameLinesFull(100, 30) // Home shows the step and binds y to it
+		at = c.now.Add(2 * time.Second)
+		c.advance(at)
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'a', At: at.Add(90 * time.Millisecond)})
+		c.advance(at.Add(2 * time.Second))
+		if got := log.String(); got != "" {
+			t.Fatalf("y followed by a typed letter acted: %s", got)
+		}
+		w.frameLinesFull(100, 30)
+		at = c.now.Add(2 * time.Second)
+		c.advance(at)
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})
+		c.advance(at.Add(keySettle + 50*time.Millisecond))
+		if got := log.String(); !strings.Contains(got, "command /marshal "+p.manual.step) {
+			t.Fatalf("a settled y did not do the %s step: %q", p.manual.step, got)
+		}
+		return
+	}
+	// y acts only on the step Home painted (a y read before Home showed
+	// it does nothing), so Home is painted first.
+	w.frameLinesFull(100, 30)
 	at := c.now.Add(5 * time.Second)
 	c.advance(at)
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at})
@@ -338,10 +383,10 @@ func TestQuitQuestionShowsOverTheLaunchPicker(t *testing.T) {
 	w.screen = NewScreen(w.terminal)
 	out.Reset()
 	w.renderFullView()
-	if !strings.Contains(out.String(), "Quit Marshal?") {
+	if !strings.Contains(out.String(), "Leave this terminal?") {
 		t.Fatalf("the quit question is not shown over the picker")
 	}
-	if !w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: c.now.Add(time.Second)}) {
+	if !answerQuitAfterSettle(t, w) {
 		t.Fatal("a deliberate Enter did not quit")
 	}
 }

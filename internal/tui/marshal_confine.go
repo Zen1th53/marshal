@@ -1127,6 +1127,30 @@ func confineMarshalCommand(ctx context.Context, provider, root string, rights ma
 
 // confineMarshalCommandFor is confineMarshalCommand under a whole policy.
 func confineMarshalCommandFor(ctx context.Context, provider, root string, policy marshalChatPolicy, command []string) ([]string, error) {
+	wrapper, err := marshalCommandWrapper(ctx, provider, root, policy, command)
+	if err != nil {
+		return nil, err
+	}
+	if wrapper != nil {
+		return append([]string{wrapper.Path}, wrapper.Args...), nil
+	}
+	return command, nil
+}
+
+// Only the confinement launcher may replace the resolved provider executable.
+func confineMarshalLaunch(ctx context.Context, provider, root string, policy marshalChatPolicy, binary string, args []string) (model.CommandSpec, error) {
+	wrapper, err := marshalCommandWrapper(ctx, provider, root, policy, append([]string{binary}, args...))
+	if err != nil {
+		return model.CommandSpec{}, err
+	}
+	if wrapper != nil {
+		return *wrapper, nil
+	}
+	return model.CommandSpec{Path: binary, Args: args}, nil
+}
+
+// A nil wrapper with no error means the policy permits the original command.
+func marshalCommandWrapper(ctx context.Context, provider, root string, policy marshalChatPolicy, command []string) (*model.CommandSpec, error) {
 	d := evaluateMarshalConfinement(marshalConfinementRequest{Surface: surfaceTmuxExecution, Provider: provider, Rights: policy.Rights, ManualFree: policy.ManualFree})
 	if !d.Allowed || d.ToolOnlyFallback {
 		return nil, errors.New(d.Reason)
@@ -1136,9 +1160,9 @@ func confineMarshalCommandFor(ctx context.Context, provider, root string, policy
 		if err != nil {
 			return nil, err
 		}
-		return append([]string{spec.Path}, spec.Args...), nil
+		return &spec, nil
 	}
-	return command, nil
+	return nil, nil
 }
 
 func marshalConfigMatches(args []string, key, expected string) bool {

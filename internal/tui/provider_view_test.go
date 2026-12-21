@@ -216,8 +216,9 @@ func TestProviderViewKeys(t *testing.T) {
 	}
 	w.composer.SetText("")
 	for _, back := range []KeyEvent{{Type: KeyEsc}, {Type: KeyRune, Rune: '1'}, {Type: KeyRune, Rune: '4'}} {
-		if !press('4') || !w.provView.Load() {
-			t.Fatal("4 did not open the Providers view")
+		w.runBoardAction(t.Context(), "view.providers")
+		if !w.provView.Load() {
+			t.Fatal("Providers action did not open the Providers view")
 		}
 		if !w.handleBoardKey(back) || w.provView.Load() {
 			t.Fatalf("%+v did not return to the Board", back)
@@ -225,7 +226,7 @@ func TestProviderViewKeys(t *testing.T) {
 	}
 
 	// 3 goes to the Memory view and 4 comes back; Host view keys likewise.
-	press('4')
+	w.runBoardAction(t.Context(), "view.providers")
 	if !press('3') || w.provView.Load() || !w.memView.Load() {
 		t.Fatal("3 did not switch to the Memory view")
 	}
@@ -291,8 +292,9 @@ func TestProviderViewKeys(t *testing.T) {
 
 	// Without a store there is no Providers view.
 	w.provSource = nil
-	if press('4') || w.provView.Load() {
-		t.Fatal("4 opened a Providers view with nothing to read")
+	w.runBoardAction(t.Context(), "view.providers")
+	if w.provView.Load() || !strings.Contains(answer(), "Provider health has nothing to show") {
+		t.Fatalf("Providers without source: %q", answer())
 	}
 }
 
@@ -324,7 +326,9 @@ func TestProviderRefreshOnlyWhileOpen(t *testing.T) {
 	if n, _ := f.calls(); n != 0 {
 		t.Fatalf("closed view read %d times", n)
 	}
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '4'})
+	// Since v0.9.2 Home has five keys; the views open from the Ctrl+K
+	// actions (a bare 4 on Home is a stray key).
+	w.runBoardAction(t.Context(), "view.providers")
 	memWaitFor(t, "a read on open", func() bool { n, _ := f.calls(); return n >= 1 })
 	memWaitFor(t, "a periodic read", func() bool { n, _ := f.calls(); return n >= 3 })
 	w.handleBoardKey(KeyEvent{Type: KeyEsc})
@@ -337,7 +341,7 @@ func TestProviderRefreshOnlyWhileOpen(t *testing.T) {
 
 	// Painting does not read: frames come from the last snapshot.
 	providerRefreshEvery = time.Hour
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '4'})
+	w.runBoardAction(t.Context(), "view.providers")
 	memWaitFor(t, "a read on reopen", func() bool { m, _ := f.calls(); return m == n+1 })
 	th := NewTheme(ThemeNoColor, true, true)
 	for range 5 {
@@ -365,7 +369,7 @@ func TestProviderRouteAroundKey(t *testing.T) {
 	key := func(k KeyType) bool { return w.handleBoardKey(KeyEvent{Type: k}) }
 	answer := func() string { w.mu.RLock(); defer w.mu.RUnlock(); return w.state.LastOutput }
 	sel := func(id string) { w.prov.mu.Lock(); w.prov.selected = id; w.prov.mu.Unlock() }
-	press('4')
+	w.runBoardAction(t.Context(), "view.providers")
 	w.refreshProviders(t.Context())
 	th := NewTheme(ThemeNoColor, true, true)
 	w.boardFrame(w.state, th, nil, 120, 40)
@@ -415,7 +419,9 @@ func TestProviderRouteAroundKey(t *testing.T) {
 	if r := f.routed(); r[0] != "T-023 claude" {
 		t.Fatalf("route %v", r)
 	}
-	memWaitFor(t, "the route answer", func() bool { return answer() == "Routed T-023 from codex to claude; /marshal resume to continue." })
+	memWaitFor(t, "the route answer", func() bool {
+		return answer() == "Routed T-023 from codex to claude; choose Ctrl+K Continue or use the Web Continue button."
+	})
 }
 
 // The route key goes through the /marshal reassign command path.
@@ -434,7 +440,7 @@ func TestProviderRouteUsesReassignCommand(t *testing.T) {
 func TestProviderVerifyWaitsForEnter(t *testing.T) {
 	w, f := providerWorkspace(t)
 	defer w.Close()
-	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '4'})
+	w.runBoardAction(t.Context(), "view.providers")
 	w.refreshProviders(t.Context())
 	w.prov.mu.Lock()
 	w.prov.selected = "agy"

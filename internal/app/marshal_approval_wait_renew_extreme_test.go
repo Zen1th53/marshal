@@ -61,7 +61,7 @@ func TestExtremeParallelExpiredApprovalWaitRelaunchesOnlyThatTask(t *testing.T) 
 	if a.State != marshal.Queued || a.Process05WaitApprovalID != "" || a.Process05WaitRunID != "" || len(a.ReturnsByAgent) != 0 {
 		t.Fatalf("expired wait: want queued, cleared and no rework: %+v", a)
 	}
-	final, err := s.Execute(t.Context(), "par", brief, nil)
+	final, err := executeToDelivery(t, s, t.Context(), "par", brief, nil)
 	if err != nil {
 		t.Fatalf("continue: %v", err)
 	}
@@ -137,7 +137,7 @@ func TestExtremeExpiredApprovalRelaunchesBesideRunningSiblings(t *testing.T) {
 		}
 		return false, &process05ApprovalExpired{approvalID: approvalID, expiresAt: time.Now().Add(-time.Minute)}
 	}
-	final, err := s.Execute(t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
+	final, err := executeToDelivery(t, s, t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}

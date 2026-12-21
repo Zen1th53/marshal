@@ -197,7 +197,7 @@ func TestProjectScanBlockFormat(t *testing.T) {
 - active run: none
 - earlier runs: 2 (requirements under .marshal/marshal/runs/*/plan/)
 - earlier sessions: claude 14 loaded
-- limits: codex 42% left · claude 94% left · agy limit unknown · opencode limit unknown`
+- limits: codex 42% left · claude 94% left · agy limit unknown · opencode limits not reported`
 
 	got := scan.briefingBlock(nil)
 	if got != want {

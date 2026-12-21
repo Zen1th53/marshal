@@ -145,11 +145,14 @@ func (w *Workspace) architectureCardLinkLater(g ownerGate) string {
 	}
 	cache.fetching = true
 	w.startBackground(w.workers.context(), func(context.Context) {
-		link := architectureCardLinkFetch(w)
+		link, addr := architectureCardLinkFetch(w)
 		cache.mu.Lock()
 		cache.fetching = false
-		if link != "" {
-			cache.gateKey, cache.digest, cache.addr = g.key, g.contractDigest, ""
+		// The link is kept with the address of the Board that minted it, so
+		// the next paint reuses it once that Board runs; a link a paint took
+		// for this gate meanwhile stays the card's.
+		if link != "" && (cache.link == "" || cache.gateKey != g.key || cache.digest != g.contractDigest || cache.addr != addr) {
+			cache.gateKey, cache.digest, cache.addr = g.key, g.contractDigest, addr
 			cache.link = link + "#architecture"
 		}
 		cache.mu.Unlock()
@@ -161,21 +164,25 @@ func (w *Workspace) architectureCardLinkLater(g ownerGate) string {
 }
 
 // architectureCardLinkFetch takes a fresh Board link for the card: from the
-// hosting Board, or from the local Board, started if needed. It is set in
-// init because the Board's own paint path reaches the card link.
-var architectureCardLinkFetch func(*Workspace) string
+// hosting Board (address ""), or from the local Board, started if needed,
+// with that Board's address. It is set in init because the Board's own
+// paint path reaches the card link.
+var architectureCardLinkFetch func(*Workspace) (link, addr string)
 
 func init() {
-	architectureCardLinkFetch = func(w *Workspace) string {
+	architectureCardLinkFetch = func(w *Workspace) (string, string) {
 		if w.webBoardIsRemote() {
 			link, _ := w.webBoardLink()
-			return link
+			return link, ""
 		}
 		server, err := w.webBoardServer()
 		if err != nil || server == nil {
-			return ""
+			return "", ""
 		}
-		link, _ := server.Link()
-		return link
+		link, err := server.Link()
+		if err != nil {
+			return "", ""
+		}
+		return link, server.Addr()
 	}
 }

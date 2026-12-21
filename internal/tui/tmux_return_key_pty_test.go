@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -22,8 +23,9 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	w := realTmuxWorkspace(t)
 	bin := buildMarshalBinary(t)
 	project := initProject(t, bin)
-	// A saved default provider keeps the launch picker closed so the test
-	// waits on the real Board state instead of racing the picker close.
+	// A saved default provider names the planner, but these fake CLIs pass
+	// no planner check, so the launch screen still opens once the launch
+	// check has decided (passLaunchScreen below).
 	if err := saveDefaultProvider(project, "codex"); err != nil {
 		t.Fatal(err)
 	}
@@ -38,6 +40,23 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	if _, err := tmux.RunCommand(ctx, "respawn-pane", "-k", "-t", pane, "-c", project, bin, "tui"); err != nil {
 		t.Fatal(err)
 	}
+	// The Marshal in the pane keeps writing under the project folder; stop
+	// it and wait for it to exit before the project's TempDir is removed
+	// (cleanups run last-registered first).
+	if out, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", pane, "#{pane_pid}"); err == nil {
+		if pid, convErr := strconv.Atoi(strings.TrimSpace(string(out))); convErr == nil && pid > 0 {
+			t.Cleanup(func() {
+				_ = syscall.Kill(pid, syscall.SIGTERM)
+				for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+					if syscall.Kill(pid, 0) != nil {
+						return
+					}
+				}
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+				time.Sleep(200 * time.Millisecond)
+			})
+		}
+	}
 	master, slave := openPTY(t)
 	setWinsize(slave, 30, 120)
 	client := exec.Command(w.tmuxPath, "attach-session", "-t", w.tmuxSession)
@@ -51,16 +70,25 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 	go io.Copy(io.Discard, master)
 	clientState := func(ctx context.Context, t *testing.T) string {
 		t.Helper()
-		out, err := tmux.RunCommand(ctx, "list-clients", "-t", w.tmuxSession, "-F", "#{pane_id} #{client_key_table}")
+		out, err := tmux.RunCommand(ctx, "list-clients", "-t", w.tmuxSession, "-F", "#{client_pid} #{pane_id} #{client_key_table}")
 		if err != nil {
 			t.Fatalf("query attached client: %v", err)
 		}
-		return strings.TrimSpace(string(out))
+		// A second client can observe the same session. Only the client
+		// attached to this PTY receives the F11 we write below.
+		for _, line := range strings.Split(string(out), "\n") {
+			if state, ok := strings.CutPrefix(line, strconv.Itoa(client.Process.Pid)+" "); ok {
+				return state
+			}
+		}
+		return "PTY client missing: " + string(out)
 	}
 	boardFrame := func(out string) bool {
 		return (strings.Contains(out, "MARSHAL") || strings.Contains(out, "Marshal")) &&
+			// v0.9.3 ("A calmer Home"): Home has no Web row any more.
 			strings.Contains(out, "From you  ") && strings.Contains(out, "Now  ") &&
-			strings.Contains(out, "Web  ") && !strings.Contains(out, "Who plans?")
+			// The launch screen (v0.9.2: no "Who plans?" any more).
+			!strings.Contains(out, "No provider can plan yet.")
 	}
 	waitForBoard := func(t *testing.T, stage string) {
 		t.Helper()
@@ -71,6 +99,13 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 				t.Fatalf("capture control pane: %v", err)
 			}
 			selected, _, _ := strings.Cut(active, " ")
+			// These fake CLIs cannot start a Marshal chat, so F11 may answer
+			// with why in a box over the Board; the owner closes it with Esc.
+			// That box is not one of the overlays under test.
+			if strings.Contains(out, "─ ANSWER ") && strings.Contains(out, "could not start") {
+				_, _ = tmux.RunCommand(ctx, "send-keys", "-t", pane, "Escape")
+				return false, "client=" + active + "\n" + out
+			}
 			// The header can survive a redraw of an overlay. Require the
 			// Board rows and both overlay titles to agree in one capture.
 			return selected == pane && boardFrame(out) &&
@@ -79,6 +114,30 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 		})
 	}
 	waitForBoard(t, "client attached to the home Board")
+	// The launch screen "No provider can plan yet." (v0.9.2: Marshal picks
+	// the planner itself) can open after Home was painted, and it takes the
+	// keys. Answer it as the owner does: Enter goes on to the Board.
+	passLaunchScreen := func(t *testing.T, wait time.Duration) {
+		t.Helper()
+		deadline := time.Now().Add(ptyWait(wait))
+		for {
+			ctx, cancel := context.WithTimeout(context.Background(), ptyWait(2*time.Second))
+			out, err := tmux.CapturePane(ctx, pane)
+			cancel()
+			if err == nil && strings.Contains(out, "No provider can plan yet.") {
+				if _, err := master.Write([]byte("\r")); err != nil {
+					t.Fatal(err)
+				}
+				waitForBoard(t, "Enter went on from the launch screen to the Board")
+				return
+			}
+			if time.Now().After(deadline) {
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	passLaunchScreen(t, 10*time.Second)
 	var workerPane string
 	if err := tmux.NewWindow(ctx, w.tmuxSession, "worker", project, nil, []string{"sleep", "600"}, &workerPane); err != nil {
 		t.Fatal(err)
@@ -103,8 +162,11 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 			if err := tmux.SelectWindow(ctx, pane); err != nil {
 				t.Fatal(err)
 			}
+			passLaunchScreen(t, 0)
 			if tc.diff {
-				if _, err := master.Write([]byte("\x1bOR")); err != nil {
+				// F3 left the Board in v0.9.4 ("One screen, few keys");
+				// the diff opens from the command line.
+				if _, err := master.Write([]byte("/diff\r")); err != nil {
 					t.Fatal(err)
 				}
 				waitForTmuxOutput(t, pane, "Git Diff")
@@ -150,19 +212,19 @@ func TestRealClientF11ClosesControlCentreOverlays(t *testing.T) {
 
 func waitForF11Condition(t *testing.T, want string, observe func(context.Context) (bool, string)) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), ptyWait(3*time.Second))
-	defer cancel()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
+	deadline := time.Now().Add(ptyWait(3 * time.Second))
 	for {
+		// Each look has its own bound: a tmux query cut off by the wait's
+		// deadline failed with "signal: killed" and hid the state.
+		ctx, cancel := context.WithTimeout(context.Background(), ptyWait(2*time.Second))
 		ready, state := observe(ctx)
+		cancel()
 		if ready {
 			return
 		}
-		select {
-		case <-ticker.C:
-		case <-ctx.Done():
+		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %s\n%s", want, state)
 		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

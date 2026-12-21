@@ -18,6 +18,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
+var errTaskLaneParentPaused = fmt.Errorf("%w: task lane parent paused", ErrRunBlocked)
+
 // EngineConfig configures the Governed Execution Engine.
 type EngineConfig struct {
 	ProjectRoot string
@@ -749,6 +751,14 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			if err := e.reserveTaskLaneAttempt(ctx, run, t); err != nil {
 				if lease != nil {
 					_ = e.leases.ReleaseLease(lease.LeaseID, lease.AgentID, nowUTC())
+				}
+				// A parent pause during worktree preparation stops this turn
+				// before reservation. Return the durable pause just as the
+				// scheduling loop would, so the same attempt can resume.
+				if errors.Is(err, errTaskLaneParentPaused) {
+					if current, getErr := e.store.GetRun(ctx, runID); getErr == nil && current.State == RunPaused {
+						return &current, nil
+					}
 				}
 				return &run, err
 			}

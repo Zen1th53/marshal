@@ -142,7 +142,23 @@ func TestChatManualBuildsWaitForStageAndWorkerCapacity(t *testing.T) {
 	ctx, cancel := context.WithCancel(ctx)
 	ids := []string{first.TaskID, "order-2", "order-3", "order-4", "order-5"}
 	held := holdManualBuilds(service, ids...)
-	service.InstalledVersion = func(context.Context, string) string { return "test-worker" }
+	// v0.9.0: an order naming a worker whose CLI is not on PATH is refused;
+	// put a fixture claude CLI there (its turns are never used here). The
+	// order checks the named worker against the CLI on PATH
+	// (currentHarnessProfileForModel reads installedCLIVersion), so the
+	// service reports that same version; a profile saved for another version
+	// sends the check to a real probe of the fixture CLI.
+	installFixtureCLI(t, "claude", "")
+	service.InstalledVersion = func(ctx context.Context, provider string) string {
+		if version := installedCLIVersion(ctx, provider); version != "" {
+			return version
+		}
+		return "test-worker"
+	}
+	strongFixtureProviders(t, r, service, "codex", "claude")
+	// order-4 and order-5 name claude without a model: they take its built-in
+	// default sonnet-5.5, which the order checks against the profile.
+	checkedFixtureModel(t, r, "claude", "sonnet-5.5")
 	var builds sync.WaitGroup
 	defer func() {
 		cancel()
@@ -233,6 +249,7 @@ func TestManualTwoTasksBuildAtOnce(t *testing.T) {
 	held := holdManualBuilds(m.service, first, second)
 	builtFirst := m.start("build", first)
 	one := held.waitEntered(t, "build of "+first)
+	waitManualBuildSetup(t, m.service, m.runID)
 	builtSecond := m.start("build.skip-tests", second)
 	var two driver.Request
 	select {
@@ -242,6 +259,7 @@ func TestManualTwoTasksBuildAtOnce(t *testing.T) {
 	case <-time.After(manualParallelStep):
 		t.Fatalf("build of %s did not start while %s builds", second, first)
 	}
+	waitManualBuildSetup(t, m.service, m.runID)
 	if one.Task.PlanTaskID != first || two.Task.PlanTaskID != second {
 		t.Fatalf("workers started for %s and %s", one.Task.PlanTaskID, two.Task.PlanTaskID)
 	}
@@ -285,7 +303,7 @@ func TestManualTwoTasksBuildAtOnce(t *testing.T) {
 			t.Fatalf("merge of %s = %q", id, got)
 		}
 	}
-	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !strings.Contains(got, "merged and delivered") {
+	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !manualDelivered(got) {
 		t.Fatalf("merge of %s = %q", second, got)
 	}
 	for _, name := range []string{"order-1.txt", "order-2.txt"} {
@@ -331,7 +349,7 @@ func TestManualMergeWhileAnotherBuilds(t *testing.T) {
 	if task := m.task(second); task.State != marshal.HandedIn || task.ResultCommit == "" {
 		t.Fatalf("%s after its build = %s, result %q", second, task.State, task.ResultCommit)
 	}
-	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !strings.Contains(got, "merged and delivered") {
+	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !manualDelivered(got) {
 		t.Fatalf("merge of %s = %q", second, got)
 	}
 }
@@ -340,6 +358,10 @@ func TestManualMergeWhileAnotherBuilds(t *testing.T) {
 // run builds: the reassignment is applied at once, not queued behind it.
 func TestManualReassignWhileAnotherBuilds(t *testing.T) {
 	m, first, second := manualParallelFixture(t)
+	// v0.9.0 / v0.9.13: the new worker must be an installed CLI with a
+	// checked strong model; put a fixture claude CLI on PATH.
+	installFixtureCLI(t, "claude", "")
+	strongFixtureProviders(t, m.r, m.service, "claude")
 	held := holdManualBuilds(m.service, first)
 	built := m.start("build", first)
 	held.waitEntered(t, "build of "+first)
@@ -388,6 +410,7 @@ func TestManualReassignWhileAnotherBuilds(t *testing.T) {
 	// refused when its CLI is not installed, and the fixture's claude worker
 	// has no CLI on PATH: report it installed.
 	m.service.InstalledVersion = func(context.Context, string) string { return "1.0" }
+	strongFixtureProviders(t, m.r, m.service, "codex", "claude")
 	if reply, err := m.stage("build.skip-tests", second); err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("build of %s on its new worker = %q, %v", second, reply, err)
 	}
@@ -494,8 +517,15 @@ func TestManualOverlappingBuildsMergedInTurnNeverOverwrite(t *testing.T) {
 	service.Drivers = map[string]driver.Driver{"codex": manualTestWorker{wrapped}}
 	builtFirst := m.start("build", first.TaskID)
 	held.waitEntered(t, "build of "+first.TaskID)
+	waitManualBuildSetup(t, service, first.RunID)
 	builtSecond := m.start("build.skip-tests", second.TaskID)
-	held.waitEntered(t, "build of "+second.TaskID)
+	select {
+	case <-held.entered:
+	case got := <-builtSecond:
+		t.Fatalf("build of %s while %s builds = %q", second.TaskID, first.TaskID, got)
+	case <-time.After(manualParallelStep):
+		t.Fatalf("build of %s: its worker did not start", second.TaskID)
+	}
 	held.free(first.TaskID)
 	held.free(second.TaskID)
 	for id, out := range map[string]<-chan string{first.TaskID: builtFirst, second.TaskID: builtSecond} {

@@ -93,6 +93,18 @@ func TestInstallCommandFor(t *testing.T) {
 }
 
 func TestFakeTmuxArgvRecording(t *testing.T) {
+	// Governed worker launches create the operator credential directory
+	// under HOME before the window starts, so HOME must be a real directory.
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
+	t.Setenv("MARSHAL_WEB_OPEN", "0")
+	for _, key := range []string{"CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG", "OPENCODE_DB", "GEMINI_CLI_HOME", "GEMINI_HOME", "MARSHAL_NO_UPDATE_CHECK", RoleTurnTimeoutEnv} {
+		t.Setenv(key, "")
+	}
+	homes := "-e HOME=" + home + " -e XDG_CONFIG_HOME=" + filepath.Join(home, "config") + " "
+	const clearHomes = "/usr/bin/env -u CODEX_HOME -u CLAUDE_CONFIG_DIR -u CLAUDE_SECURESTORAGE_CONFIG_DIR -u XDG_DATA_HOME -u XDG_STATE_HOME -u XDG_CACHE_HOME -u OPENCODE_CONFIG_DIR -u OPENCODE_CONFIG -u OPENCODE_DB -u GEMINI_CLI_HOME -u GEMINI_HOME"
 	tempDir := t.TempDir()
 	logFile := filepath.Join(tempDir, "tmux_argv.log")
 	fakeTmux := filepath.Join(tempDir, "tmux")
@@ -229,12 +241,12 @@ esac
 
 	expectedCommands := []string{
 		"has-session -t =my-session",
-		"new-session -d -s my-session -c /tmp -n marshal /bin/sh -c ",
+		"new-session -d -s my-session -c /tmp -n marshal " + homes + "-e MARSHAL_CLOUD_ENDPOINT=off -e MARSHAL_WEB_OPEN=0 " + clearHomes + " -u MARSHAL_NO_UPDATE_CHECK -u MARSHAL_ROLE_TURN_TIMEOUT /bin/sh -c ",
 		" /tmp marshal tui",
 		"display-message -p #{session_name}\t#{window_name}\t#{window_id}",
 		"list-windows -t =test-session -F #{window_name}",
 		"select-window -t marshal-codex-12345678",
-		"new-window -d -t test-session -n marshal-claude -c /tmp -e FOO=bar ",
+		"new-window -d -t test-session -n marshal-claude -c /tmp " + homes + "-e FOO=bar " + clearHomes,
 		"__marshal_worker_environment",
 		" /tmp /bin/sh -c claude",
 		"display-message -p -t marshal-codex-12345678 #{pane_id}",

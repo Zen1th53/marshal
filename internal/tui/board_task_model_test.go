@@ -114,7 +114,7 @@ func TestTaskModelQueuedWhileBusy(t *testing.T) {
 		t.Fatalf("a drain during the step removed the queued move")
 	}
 	w.drainTaskMoves(ctx)
-	if got, want := pickerLastOutput(w), "T-023 already started on Codex; its model was not changed."; got != want {
+	if got, want := pickerLastOutput(w), "The Marshal is mid-step. T-023 moves to Claude Code when that step ends — unless it has started by then.\nT-023 can no longer move to Claude Code; its model was not changed."; got != want {
 		t.Fatalf("drain answer %q, want %q", got, want)
 	}
 	m.mu.Lock()
@@ -180,7 +180,7 @@ func TestPlainMoveError(t *testing.T) {
 		{"governed plan", errors.New("task T-023 is governed by its approved plan, which assigns worker codex; switching it to claude needs a plan amendment (/marshal amend)"), "T-023's model is set by the approved plan; change the plan to change it."},
 		{"task mode", errors.New("worker claude does not support task mode governed"), "Claude Code cannot run this kind of task."},
 		{"escalation reason", errors.New("cannot reassign task with escalation reason: budget exceeded"), "T-023 cannot move: budget exceeded."},
-		{"other", errors.New("the store rejected a revisioned save"), "T-023 could not move right now."},
+		{"other", errors.New("the store rejected a revisioned save"), "T-023 could not move: the store rejected a revisioned save"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := w.plainMoveError("T-023", "claude", c.err); got != c.want {

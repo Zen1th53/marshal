@@ -278,7 +278,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 			retErr = errors.Join(retErr, err)
 			return
 		}
-		machine := "provider failover interrupted: " + retErr.Error()
+		machine := "provider failover interrupted: " + redactWorkerDiagnostic(retErr.Error())
 		r.Tasks[idx].EscalationReason = machine
 		r.Tasks[idx].EscalationCode = escalationCode(marshal.CodeFailoverInterrupted, r.Tasks[idx].EscalationReason)
 		r.Operation = nil
@@ -351,7 +351,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 		if err := marshal.SetTaskState(t, marshal.Escalated); err != nil {
 			return marshal.HandIn{}, err
 		}
-		machine := "provider failover: " + err.Error()
+		machine := "provider failover: " + redactWorkerDiagnostic(err.Error())
 		t.EscalationReason = machine
 		baseCode := marshal.CodeProviderFailover
 		if errors.Is(err, errWaitingOnQuota) {
@@ -548,14 +548,13 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 	// task, or the build is refused with the reason and the choices and the
 	// run is left as it is.
 	if ownerChoseWorker(*t) {
-		if refusal := models[t.Worker].modelErr; refusal != nil {
-			return providerDispatch{}, refusal
+		if err := s.ownerWorkerRefusal(ctx, *t, taskModel, models[t.Worker].modelErr, policy, now); err != nil {
+			if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && (s.markKnownEmptyFor(t.Worker, taskModel, now) || s.providerCoolingFor(t.Worker, taskModel, now)) {
+				err = errors.Join(errSafetyProviderLimit, err)
+			}
+			return providerDispatch{}, err
 		}
-		err := s.ownerWorkerRefusal(ctx, *t, taskModel, policy, now)
-		if err != nil && (s.markKnownEmptyFor(t.Worker, taskModel, now) || s.providerCoolingFor(t.Worker, taskModel, now)) {
-			err = errors.Join(errSafetyProviderLimit, err)
-		}
-		return models[t.Worker], err
+		return models[t.Worker], models[t.Worker].modelErr
 	}
 	disabled := !policy.ProviderEnabled(t.Worker)
 	// A worker the limits reader reports known-empty is cooling too; with
@@ -724,8 +723,12 @@ func (r *Runtime) workerOutOfLimitFor(provider, model string, now time.Time) boo
 		used, _ = flexibleWorkerModel(context.Background(), r.store, provider, "", now)
 	}
 	if r != nil && providerHealthKey(provider) == "agy" {
+		// A model the plan names binds, as a task's own selector does at
+		// dispatch (agyWorkerDispatch): its spent group is out of limit and
+		// is never judged on another group's room. Only the provider's own
+		// choice may fall back to a verified model of another group.
 		candidates := []string{}
-		if r.store != nil {
+		if model == "" && r.store != nil {
 			candidates = verifiedAgyModels(context.Background(), r.store, now)
 		}
 		chosen, ok := r.agyQuotaModel(used, candidates, now)

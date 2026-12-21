@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -24,6 +25,11 @@ func manualIdleFlow(w *Workspace, state marshal.TaskState) (flowIn, marshal.Run)
 		Tasks: []marshal.Task{{PlanTaskID: "order-1", Title: "Add mul with a test", Worker: "codex", State: state, Files: []string{"calc.py"}}}}
 	if state == marshal.HandedIn {
 		run.State = marshal.Reviewing
+		// A hand-in whose check passed: since v0.8.11 ("Marshal says whether
+		// your check ran") a hand-in with no check leads with "check not run".
+		t := &run.Tasks[0]
+		t.Checks = []marshal.Check{{Command: "python3 -m unittest"}}
+		t.ResultCommit, t.OwnerCheckCommit, t.OwnerCheckCommand, t.OwnerCheckState = "c0ffee", "c0ffee", "python3 -m unittest", marshal.OwnerCheckPassed
 	}
 	b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Now: now}, nil)
 	p := &MarshalPanel{RunID: "R-1", Provider: "codex", State: run.State, Board: b, run: run}
@@ -78,33 +84,42 @@ func TestManualIdleRunNamesTheOwnersNextStep(t *testing.T) {
 	}
 
 	// The build was refused for want of a provider check: the Board names
-	// the reason and y runs the check.
+	// the reason in the refusal's own first sentence. Since v0.9.3
+	// ("Providers check themselves when used") Home offers no check step:
+	// MARSHAL checks a provider when a build first uses it.
 	w.noteManualRefusal("R-1", "order-1", false, &app.ProviderNotCheckedError{Provider: "codex"})
 	in, _ = manualIdleFlow(w, marshal.Queued)
 	from, _ = fromYou(in)
-	if from != "order-1 build did not start: codex is not checked yet" {
+	if from != "order-1 build did not start: codex has not been checked yet, so the work did not start" {
 		t.Fatalf("from you after the refusal = %q", from)
 	}
-	text, p = manualHomeText(in, homeIn{manual: in.manualTurn, mustCheck: "codex"})
-	if p.kind != "verify" || p.task != "codex" || !strings.Contains(text, "y check codex") {
-		t.Fatalf("y after the refusal = %+v:\n%s", p, text)
+	if text, p := manualHomeText(in, homeIn{manual: in.manualTurn}); p.kind == "verify" || strings.Contains(text, "y check codex") {
+		t.Fatalf("Home offers a provider check after the refusal = %+v:\n%s", p, text)
 	}
-	if tasks := flowTasks(in); !strings.Contains(tasks[0].Waiting.Label, "codex is not checked yet") {
+	if tasks := flowTasks(in); !strings.Contains(tasks[0].Waiting.Label, "codex has not been checked yet") {
 		t.Fatalf("task row after the refusal = %+v", tasks[0].Waiting)
 	}
-	// Once checked, the build can start: the refusal no longer shows.
-	w.providerChecked("codex")
+	// Once the build starts, the refusal no longer shows.
+	w.clearManualRefusal("R-1", "order-1")
 	in, _ = manualIdleFlow(w, marshal.Queued)
 	if from, _ := fromYou(in); from != "order-1 is ready to build" {
-		t.Fatalf("from you after the check = %q", from)
+		t.Fatalf("from you after the build started = %q", from)
 	}
 
 	// An architecture review waiting in the browser does not hide the
-	// order's next step: it counts in "+1 more" and the task row names it.
+	// order's next step. Since v0.9.14 ("From you shows the most urgent
+	// thing first ... and only then the architecture") From you names the
+	// step alone, no "+1 more"; both stay among the owner's asks, and the
+	// task row names the step.
 	in.v.gates = []ownerGate{{key: "arch-1", kind: "architecture", title: "waits for you in the browser"}}
 	in.manualTurn = &manualTurn{runID: "R-1", task: "order-1", step: "build"}
-	if from, _ := fromYou(in); !strings.Contains(from, "+1 more") {
-		t.Fatalf("from you with an architecture card = %q", from)
+	if from, ok := fromYou(in); ok || from != "order-1 is ready to build" {
+		t.Fatalf("from you with an architecture card = %q (ok=%v)", from, ok)
+	}
+	asks := ownerAsks(in)
+	if !slices.ContainsFunc(asks, func(a ownerAsk) bool { return a.kind == "architecture" }) ||
+		!slices.ContainsFunc(asks, func(a ownerAsk) bool { return a.line == "order-1 is ready to build" }) {
+		t.Fatalf("owner asks with an architecture card = %+v", asks)
 	}
 	if tasks := flowTasks(in); tasks[0].Waiting == nil || tasks[0].Waiting.Code != vm.WaitOwner || !strings.Contains(tasks[0].Waiting.Label, "build order-1") {
 		t.Fatalf("task row with an architecture card = %+v", tasks[0].Waiting)
@@ -114,9 +129,9 @@ func TestManualIdleRunNamesTheOwnersNextStep(t *testing.T) {
 	// default edition for its merge (review optional), in the governed
 	// edition for its review.
 	in, _ = manualIdleFlow(w, marshal.HandedIn)
-	want := "order-1 is built: review it"
+	want := "order-1 is built · your check passed: review it"
 	if marshal.ManualSafeguardsOptional {
-		want = "order-1 is built: merge it"
+		want = "order-1 is built · your check passed: merge it"
 	}
 	if from, _ := fromYou(in); !strings.HasPrefix(from, want) {
 		t.Fatalf("from you with a hand-in = %q", from)
@@ -241,8 +256,8 @@ func TestReleaseWorkerStopStaysOnTask(t *testing.T) {
 	err := errors.New("the worker stopped without changes to order-1. The worker said: missing slugify\n" + strings.Repeat("worker detail ", 40))
 	w.noteManualRefusal("R-1", "order-1", true, err)
 	w.recordCommandResult("/marshal build order-1", "", manualPlainError(err))
-	if got := w.boardAnswerText(); got != "" {
-		t.Errorf("worker stop opened an ANSWER: %q", got)
+	if got := w.boardAnswerText(); got != "The worker stopped without changes to order-1. The worker said: missing slugify" {
+		t.Errorf("worker stop answer: %q", got)
 	}
 	in, _ := manualIdleFlow(w, marshal.Returned)
 	if got := flowTasks(in)[0].Waiting; got == nil || !strings.Contains(got.Label, "missing slugify") {

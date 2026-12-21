@@ -51,9 +51,8 @@ func manualTestModelWithTasks(t *testing.T, w *Workspace, tasks, requiredPrompt 
 		return fmt.Sprintf("printf '%%s\\n' '%s'\n", raw)
 	}
 	architecture := `{"title":"Example","purpose":"Describe the interface","summary":"One component","components":[{"id":"docs","name":"Docs","responsibility":"Explain usage","technology":"Markdown","files":["README.md"],"evidence":[]}],"connections":[],"constraints":[],"assumptions":[],"workers":[]}`
-	script := `#!/bin/sh
-if [ "$1" = "--version" ]; then printf 'codex-cli 1.0.0\n'; exit; fi
-if [ "$1" = "login" ] && [ "$2" = "status" ]; then printf 'Logged in\n'; exit; fi
+	checkRoleFixture(t, w, "codex", "codex-cli 1.0.0")
+	script := roleCLI("codex-cli 1.0.0") + `
 for arg do if [ "$arg" = "--help" ]; then exit; fi; done
 prompt=$(cat)
 case "$prompt" in
@@ -617,8 +616,14 @@ func (c blockedManualArchitectureClient) Submit(ctx context.Context, command con
 	}
 }
 
+// Since v0.9.2 ("Say it in the chat") the Manual buttons are chat
+// sentences, and since v0.9.4 (one screen, few keys) Home has no stage key:
+// a on Manual Home with no architecture card starts no review and returns
+// at once (the chat-driven stage runs in the background, see
+// TestManualChatProposalStagesAndOrders).
 func TestManualHomeArchitectureRunsInBackground(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "home")
+	stubRoleModels(t, w, "codex")
 	enableManualPlanningForTest(t, w)
 	if _, err := w.manualPlanningCommand(t.Context(), "goal", "Document the interface", nil); err != nil {
 		t.Fatal(err)
@@ -629,20 +634,14 @@ func TestManualHomeArchitectureRunsInBackground(t *testing.T) {
 	handled := make(chan bool, 1)
 	go func() { handled <- w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'a'}) }()
 	select {
-	case command := <-client.started:
-		if op, ok := command.Operation.(control.ManualPlanning); !ok || op.Stage != "architecture" {
-			t.Fatalf("Home sent %+v", command)
-		}
+	case <-handled:
 	case <-time.After(5 * time.Second):
-		t.Fatal("Home did not start the review")
+		t.Fatal("Home waited on a")
 	}
 	select {
-	case ok := <-handled:
-		if !ok {
-			t.Fatal("Home did not consume a")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("Home waited for the review")
+	case command := <-client.started:
+		t.Fatalf("a on Manual Home started a stage: %+v", command)
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 

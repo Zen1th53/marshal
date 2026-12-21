@@ -30,16 +30,21 @@ func TestStopAllKeyStaysWithEveryPaneAndStopsOnlyWorkers(t *testing.T) {
 	handle.SetCancel(func() { cancelled = true })
 	handle.Complete()
 	chat := &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%1"}
+	ownerHandle := driver.NewHandle(driver.Request{})
+	ownerHandle.SetCancel(func() { t.Error("Stop cancelled the owner’s native session") })
+	ownerHandle.Complete()
+	owner := &activeTmuxAgent{id: "owner", role: "worker", launchOrigin: nativeLaunchOperator, paneID: "%3", driver: driver.Native{}, handle: ownerHandle}
 	w.tmuxActiveWins = map[string]*activeTmuxAgent{
-		"worker":       {id: "worker", role: "worker", label: "Worker", paneID: "%2", driver: driver.Native{}, handle: handle},
+		"owner":        owner,
+		"worker":       {id: "worker", role: "worker", taskID: "T01", launchOrigin: nativeLaunchAutomated, label: "Worker", paneID: "%2", driver: driver.Native{}, handle: handle},
 		"marshal-chat": chat,
 	}
 	response, err := w.cmd.Handle(context.Background(), "/stop all")
-	if err != nil || !cancelled || !strings.Contains(response, "MARSHAL remains active") {
+	if err != nil || !cancelled || response != stopWorkAnswer {
 		t.Fatalf("stop target: %s %v", response, err)
 	}
-	if len(w.tmuxActiveWins) != 1 || w.tmuxActiveWins["marshal-chat"] != chat {
-		t.Fatal("stop removed Marshal or retained worker")
+	if w.tmuxActiveWins["marshal-chat"] != chat || w.tmuxActiveWins["owner"] != owner {
+		t.Fatal("stop removed Marshal chat or the owner session")
 	}
 	data, err := os.ReadFile(log)
 	if err != nil {
@@ -50,7 +55,7 @@ func TestStopAllKeyStaysWithEveryPaneAndStopsOnlyWorkers(t *testing.T) {
 	if strings.Contains(string(data), "C-x if-shell") || strings.Contains(string(data), "send-keys -t %0 C-x") || strings.Count(string(data), " C-x\n") != 3 {
 		t.Fatalf("a pane still forwards the stop key: %s", data)
 	}
-	if !strings.Contains(string(data), "kill-pane -t %2") || strings.Contains(string(data), "kill-pane -t %1") || strings.Contains(string(data), "kill-pane -t %0") {
+	if strings.Contains(string(data), "kill-pane -t %3") || strings.Contains(string(data), "kill-pane -t %1") || strings.Contains(string(data), "kill-pane -t %0") {
 		t.Fatalf("wrong panes stopped: %s", data)
 	}
 	if strings.Contains(string(data), "/stop all") {

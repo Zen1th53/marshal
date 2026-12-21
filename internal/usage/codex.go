@@ -51,18 +51,27 @@ func readCodexReports(now time.Time, dir string) (Quota, map[string]Quota) {
 }
 
 func rolloutReports(now time.Time, files []rolloutFile) (Quota, map[string]Quota) {
+	return rolloutReportsFrom(now, files, nil)
+}
+
+// rolloutReportsFrom is rolloutReports reading through tails, which keeps
+// what each file yielded so that only appended bytes are parsed. With nil
+// tails every file's tail is read afresh.
+func rolloutReportsFrom(now time.Time, files []rolloutFile, tails *rolloutTails) (Quota, map[string]Quota) {
 	q := Quota{Provider: "codex", From: "codex session log", ReadAt: now, Reason: ReasonNoFile}
 	reports := make(map[string]Quota)
-	var mainPath string
+	var main *rolloutTail
+	buf := tails.buffer()
 	for _, f := range files {
-		fileReports, diagnostic, err := readCodexRollout(now, f)
-		if err != nil {
+		t := tails.tail(f.path)
+		if err := t.update(f.path, buf); err != nil {
 			continue
 		}
+		fileReports, diagnostic := t.reports(now, f.mod)
 		for id, report := range fileReports {
 			current, found := reports[id]
 			if id == "" && (!found || report.AsOf.After(current.AsOf)) {
-				mainPath = f.path
+				main = t
 			}
 			reports[id] = mergeCodexReports(current, report)
 		}
@@ -74,33 +83,12 @@ func rolloutReports(now time.Time, files []rolloutFile) (Quota, map[string]Quota
 		q.Windows, q.Known, q.Reason, q.AsOf = best.Windows, best.Known, best.Reason, best.AsOf
 		q.Stale = codexWindowsStale(q.Windows, now)
 		q.Plan, q.PlanAsOf = best.Plan, best.PlanAsOf
-		if q.Known {
-			q.Model = lastModel(mainPath)
+		if q.Known && main != nil && main.hasModel {
+			q.Model = main.model
 		}
 	}
+	tails.keep(files)
 	return q, reports
-}
-
-func readCodexRollout(now time.Time, file rolloutFile) (map[string]Quota, Quota, error) {
-	diagnostic := Quota{Reason: ReasonNotReported}
-	reports := make(map[string]Quota)
-	_, err := lastLineWith(file.path, `"rate_limits"`, func(line []byte) bool {
-		id, report, valid := codexLogReport(line)
-		switch {
-		case !valid:
-			if id == "" && diagnostic.Reason == ReasonNotReported {
-				diagnostic = report
-			}
-		case report.AsOf.IsZero() && (now.Before(file.mod) || now.Sub(file.mod) >= staleAfter):
-			if id == "" && diagnostic.Reason == ReasonNotReported {
-				diagnostic = Quota{Reason: ReasonStale}
-			}
-		default:
-			reports[id] = mergeCodexReports(reports[id], report)
-		}
-		return false // A prior line may carry the newest timestamp.
-	})
-	return reports, diagnostic, err
 }
 
 // A structurally valid report can supersede older figures even after it resets.
@@ -215,11 +203,25 @@ func newerCodexWindow(current, incoming Window) Window {
 }
 
 func codexWindowsStale(windows []Window, now time.Time) bool {
+	return Quota{Windows: windows}.CodexStaleAt(now)
+}
+
+// CodexStaleAt rechecks a retained reading between polls. Separately
+// observed windows can be older than the report's latest timestamp.
+func (q Quota) CodexStaleAt(now time.Time) bool {
+	if q.Stale {
+		return true
+	}
+	windows := q.Windows
 	// A stale, expired 5h observation cannot make a live weekly figure old.
 	hasLive := slices.ContainsFunc(windows, func(w Window) bool { return w.Known() && !w.ResetPassed(now) })
 	return slices.ContainsFunc(windows, func(w Window) bool {
+		at := w.ObservedAt
+		if at.IsZero() {
+			at = q.AsOf
+		}
 		return w.Known() && (!hasLive || !w.ResetPassed(now)) &&
-			(w.ObservedAt.IsZero() || now.Sub(w.ObservedAt) >= FreshFor)
+			(at.IsZero() || now.Sub(at) >= FreshFor)
 	})
 }
 
@@ -231,6 +233,11 @@ func lastModel(path string) string {
 	if err != nil || line == nil {
 		return ""
 	}
+	return rolloutModel(line)
+}
+
+// rolloutModel is the plain model id a turn_context line names, or "".
+func rolloutModel(line []byte) string {
 	var rec struct {
 		Type    string `json:"type"`
 		Payload struct {

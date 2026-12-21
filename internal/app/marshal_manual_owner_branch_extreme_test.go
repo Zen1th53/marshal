@@ -42,8 +42,11 @@ func TestManualOrderDeliversToTheBranchTheOwnerIsOn(t *testing.T) {
 		t.Fatalf("build on the owner's branch = %q, %v", reply, err)
 	}
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID)
-	if err != nil || !strings.Contains(reply, "merged and delivered. The work is on your branch feature") ||
-		!strings.Contains(reply, "no passing final check") {
+	// "Delivered." and the settings hint once per project are the v0.8.6
+	// wording of a delivery without a final check; the reply still names the
+	// branch the work is on (v0.4.13).
+	if err != nil || !saysManualDelivered(reply) || !strings.Contains(reply, "The work is on your branch feature") ||
+		!strings.Contains(reply, manualFinalCheckSetup) {
 		t.Fatalf("merge on the owner's branch = %q, %v", reply, err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "order-1.txt")); err != nil {
@@ -122,8 +125,8 @@ func TestManualOrderDeliversAfterTheOwnerAmended(t *testing.T) {
 	marshalGit(t, root, "rm", "-q", "secret.txt")
 	marshalGit(t, root, "commit", "-q", "--amend", "-m", "owner: owner.txt, reworded")
 	reply, err := manualStageAt(t, ctx, r, service, order.RunID, "merge", order.TaskID)
-	if err != nil || !strings.Contains(reply, "merged and delivered. The work is on your branch") ||
-		!strings.Contains(reply, "no passing final check") {
+	if err != nil || !saysManualDelivered(reply) || !strings.Contains(reply, "The work is on your branch") ||
+		!strings.Contains(reply, manualFinalCheckSetup) {
 		t.Fatalf("merge after an amend = %q, %v", reply, err)
 	}
 	for name, want := range map[string]bool{"order-1.txt": true, "owner.txt": true, "secret.txt": false} {
@@ -162,7 +165,7 @@ func TestManualBuildOfAMergedTaskSaysWhatIsLeft(t *testing.T) {
 			t.Fatalf("the stopped delivery's reply carries %q: %q", bad, reply)
 		}
 	}
-	if !strings.Contains(reply, "order-1.txt") || !strings.Contains(reply, "merge it again") {
+	if !strings.Contains(reply, "order-1.txt") || !strings.Contains(reply, ManualMergeAction) {
 		t.Fatalf("the stopped delivery's reply does not name the file in the way: %q", reply)
 	}
 	// Asked again with the file still there: the same plain reply, not a
@@ -179,8 +182,9 @@ func TestManualBuildOfAMergedTaskSaysWhatIsLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	done, err := manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID)
-	if err != nil || !strings.Contains(done, "is delivered. The work is on your branch") ||
-		!strings.Contains(done, "no passing final check") {
+	// A delivery without a final check reads "Delivered." (v0.8.6) and, when
+	// the task's own check passed again at the merge, says so (v0.8.13).
+	if err != nil || !manualDelivered(done) || !strings.Contains(done, manualTaskCheckPassedAtMerge) {
 		t.Fatalf("merge once the file is gone = %q, %v", done, err)
 	}
 }

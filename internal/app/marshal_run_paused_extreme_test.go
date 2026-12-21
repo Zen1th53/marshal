@@ -18,7 +18,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
@@ -91,7 +90,7 @@ func pauseHeldDispatchNeverBreaksRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run.Process05Bound = true
+	bindProcess05ForTest(t, s, &run)
 	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
 	run.Settings.GlobalCap = 2
 	if err := s.save(t.Context(), "par", run, rev); err != nil {
@@ -104,7 +103,7 @@ func pauseHeldDispatchNeverBreaksRun(t *testing.T) {
 	}
 	done := make(chan result, 1)
 	go func() {
-		r, err := s.Execute(t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
+		r, err := executeToDelivery(t, s, t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
 		done <- result{r, err}
 	}()
 	for range 2 {
@@ -190,7 +189,7 @@ const (
 	neverResume
 	// stuckThenContinue resumes mid-turn on a runtime that does not settle
 	// the paused lane (v0.2.12): the final check stops on it. Enter
-	// (/marshal resume) on the fixed runtime then finishes the run.
+	// (Continue) on the fixed runtime then finishes the run.
 	stuckThenContinue
 )
 
@@ -266,10 +265,8 @@ func pausedProcess05LaneRun(t *testing.T, when pausedLaneResume) {
 	s.ModelProvider = "review-test"
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
 	s.GovernedCheck = fixtureCheckRunner
-	s.InstalledVersion = func(context.Context, string) string { return "1.0" }
-	if err = s.Store.SaveHarnessProfile(ctx, model.HarnessProfile{Harness: "codex", InstalledVersion: "1.0", ProbeEvidenceID: "fixture-probe", ProbedAt: time.Now().UTC()}); err != nil {
-		t.Fatal(err)
-	}
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, s.runtime, s, "codex")
 	s.GovernedDrivers = map[string]driver.Driver{"codex": driver.Governed{Provider: "codex", Run: runtime.marshalProcess05Run(s)}}
 	s.CrossReview = func(_ context.Context, task marshal.Task, _ marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
 		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:test -f " + task.PlanTaskID + ".txt"}}, "review-test", nil
@@ -309,7 +306,7 @@ func pausedProcess05LaneRun(t *testing.T, when pausedLaneResume) {
 	// every one, then the run continues.
 	execute := func(ctx context.Context) (marshal.Run, error) {
 		for {
-			run, err := s.Execute(ctx, id, brief, nil)
+			run, err := executeUntilOwnerCard(ctx, s, id, brief)
 			if err != nil || run.State != marshal.AwaitingUser || run.Pause == nil || run.Pause.Code != marshal.CodeApprovalWait {
 				return run, err
 			}
@@ -498,7 +495,7 @@ func pausedProcess05LaneRun(t *testing.T, when pausedLaneResume) {
 		}
 		// The person reads plain words; the raw error stays in the detail
 		// and the recorded event.
-		if pause.Reason != "Marshal could not finish checking the run (part of it was left paused)." || len(pause.Resolutions) != 1 || pause.Resolutions[0] != "Press Enter to let the Marshal retry." || !strings.Contains(pause.Detail, "required completion child identity/state") {
+		if pause.Reason != "Marshal could not finish checking the run (part of it was left paused)." || len(pause.Resolutions) != 1 || pause.Resolutions[0] != marshal.VerificationRetry || !strings.Contains(pause.Detail, "required completion child identity/state") {
 			t.Fatalf("stop words: %+v", pause)
 		}
 		decisions, err := s.Store.MarshalDecisions(ctx, id)
@@ -517,7 +514,7 @@ func pausedProcess05LaneRun(t *testing.T, when pausedLaneResume) {
 		if _, lanes := runsNow(); lanes["convert"].State != execution.RunPaused || lanes["convert"].Tasks["convert"].State != execution.TaskCompletedPendingVerify {
 			t.Fatalf("not the v0.2.12 state: lane %s task %s", lanes["convert"].State, lanes["convert"].Tasks["convert"].State)
 		}
-		// Enter on the fixed runtime: /marshal resume, then the run goes on.
+		// Continue on the fixed runtime resumes the run.
 		s.process05Settle = settle
 		if _, err := s.Resume(ctx, id); err != nil {
 			t.Fatal(err)
@@ -562,7 +559,19 @@ func pausedProcess05LaneRun(t *testing.T, when pausedLaneResume) {
 	}
 	before := marshalGit(t, runtime.ProjectRoot(), "rev-parse", "refs/heads/main")
 	marshalGit(t, runtime.ProjectRoot(), "checkout", "--detach")
-	if err = s.Close(ctx, id); err != nil {
+	// The owner answers the Deliver card on the run's own runtime: the
+	// generic deliverAsOwner swaps in a fresh audit runtime that has no
+	// accepted architecture, so delivery stopped on REQUIRED_CONTEXT_REVIEW_PENDING.
+	deliver := func() error {
+		if !OwnerDeliveryRequired(finished) {
+			return s.Close(ctx, id)
+		}
+		if err := s.Close(ctx, id); !errors.Is(err, ErrOwnerDeliveryRequired) {
+			t.Fatalf("ordinary close bypassed owner card: %v", err)
+		}
+		return s.closeRun(ctx, id, ownerAnswersDeliverCard(t, runtime, id, nil), true)
+	}
+	if err = deliver(); err != nil {
 		t.Fatalf("delivery: %v", err)
 	}
 	closed, _, err := s.load(ctx, id)

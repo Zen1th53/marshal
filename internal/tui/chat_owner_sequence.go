@@ -347,10 +347,23 @@ var ownerSequenceCancels sync.Map
 
 var errOwnerSequenceStopped = errors.New("chat order stopped by owner")
 
+// stopUsage answers a /marshal stop that names neither one task nor one
+// chat order.
+const stopUsage = "Name one task or one chat order, for example /marshal stop order-5 to stop the work or /marshal stop 3 to stop chat order 3."
+
+// chatOrderNumber reports whether ref is written as a chat order number
+// ("3" or "#3") rather than as a task.
+func chatOrderNumber(ref string) bool {
+	// An overflowing number is still an order reference. Cancellation
+	// rejects it without falling through to the Board's Stop.
+	_, err := strconv.ParseInt(strings.TrimPrefix(ref, "#"), 10, 64)
+	return err == nil || errors.Is(err, strconv.ErrRange)
+}
+
 func (w *Workspace) cancelOwnerSequence(ctx context.Context, text string) (string, error) {
 	id, err := strconv.ParseInt(strings.TrimPrefix(text, "#"), 10, 64)
 	if err != nil || id <= 0 {
-		return "", errors.New("usage: /marshal stop <order number>")
+		return "", errors.New(stopUsage)
 	}
 	payload, changed, err := w.store.CancelOwnerSequence(ctx, w.projectID, id)
 	if err != nil {

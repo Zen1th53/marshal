@@ -32,6 +32,11 @@ func TestDeniedBuildReason(t *testing.T) {
 	if marshal.ManualSafeguardsOptional && (!strings.Contains(got, "worker-read-dirs ~/work/acme specs, then") || !strings.Contains(got, "worker-allow-commands php, then") || !strings.Contains(got, "Marshal cannot allow this for workers")) {
 		t.Fatal(got)
 	}
+	// A long report keeps the worker's blocking sentence.
+	h.Claims = []string{strings.Repeat("I inspected the project files. ", 150) + "\nBash permission was denied while generating result.txt."}
+	if got := deniedBuildReason("order-12", h, marshal.Settings{}); !strings.Contains(got, "The worker said: Bash permission was denied while generating result.txt.") {
+		t.Fatal(got)
+	}
 	h.ResultCommit = "changed"
 	h.FilesTouched = []string{"a"}
 	if got := deniedBuildReason("order-12", h, marshal.Settings{}); got != "" {

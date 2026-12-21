@@ -22,8 +22,18 @@ type ModelGroup struct {
 	Offered bool
 }
 
-// AgyQuotaEvery is the minimum interval between agy CLI quota reads.
-const AgyQuotaEvery = 2 * time.Minute
+// Each agy CLI read starts two processes of about 190 MB, so they are rare.
+const (
+	// AgyQuotaEvery is the minimum interval between agy CLI quota reads.
+	AgyQuotaEvery = 12 * time.Minute
+	// AgyAfterUseEvery is how soon after the last read an agy worker that
+	// finished (NoteAgyUsed) allows the next one: its use changed the
+	// figures.
+	AgyAfterUseEvery = 2 * time.Minute
+	// agyHoldAtMost bounds the wait for a spent window's reset, against a
+	// reset time agy reports wrongly.
+	agyHoldAtMost = 8 * 24 * time.Hour
+)
 
 // Serialize catalog refreshes without locking out readers of the last offer.
 var agyOfferRead sync.Mutex
@@ -139,7 +149,12 @@ func agyOfferedGroups(ctx context.Context, now time.Time) ([]string, bool) {
 	agyOffer.Lock()
 	at, groups, failed := agyOffer.at, slices.Clone(agyOffer.groups), agyOffer.err
 	agyOffer.Unlock()
-	if !at.IsZero() && now.Sub(at) < AgyQuotaEvery {
+	agyUsage.Lock()
+	spentUntil := agyUsage.spentUntil
+	agyUsage.Unlock()
+	if !at.IsZero() && (now.Sub(at) < AgyQuotaEvery || now.Before(spentUntil)) {
+		// While every family is spent, nothing agy offers changes before
+		// a reset.
 		return groups, !failed
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
@@ -260,6 +275,63 @@ var agyUsage struct {
 	at        time.Time
 	windows   []Window
 	signedOut bool
+	// spentUntil is when the first family of a spent agy has room again;
+	// zero while agy has room. No read runs before it, even after use.
+	spentUntil time.Time
+	// used is set when an agy worker finished after the last read.
+	used bool
+}
+
+// NoteAgyUsed records that an agy worker finished: the next read may run
+// AgyAfterUseEvery after the last one instead of AgyQuotaEvery.
+func NoteAgyUsed() {
+	agyUsage.Lock()
+	agyUsage.used = true
+	agyUsage.Unlock()
+}
+
+// agyReadDue reports whether a new CLI read is due at now after the one at
+// at: AgyQuotaEvery after it, or when agy is spent at the first reset that
+// gives a family room again; AgyAfterUseEvery after it once a worker used agy.
+func agyReadDue(now, at, spentUntil time.Time, used bool) bool {
+	if at.IsZero() {
+		return true
+	}
+	interval := AgyQuotaEvery
+	if used {
+		interval = AgyAfterUseEvery
+	}
+	return !now.Before(spentUntil) && now.Sub(at) >= interval
+}
+
+// agySpentUntil is when a spent agy has room again: the first time a family
+// has none of its spent windows left. It is zero when agy has room, or when
+// no reset time is known, so the regular interval applies.
+func agySpentUntil(windows []Window, now time.Time) time.Time {
+	q := Quota{Provider: "agy", Windows: windows, Known: slices.ContainsFunc(windows, Window.Known)}
+	if w, ok := q.AgyBindingAt("", now); !ok || w.LeftPercent > 0 {
+		return time.Time{}
+	}
+	room := map[string]time.Time{}
+	for _, w := range windows {
+		if w = w.At(now); !w.Known() || w.LeftPercent > 0 {
+			continue
+		}
+		family, _ := SplitLabel(w.Label)
+		if w.ResetsAt.After(room[family]) {
+			room[family] = w.ResetsAt
+		}
+	}
+	var until time.Time
+	for _, at := range room {
+		if at.After(now) && (until.IsZero() || at.Before(until)) {
+			until = at
+		}
+	}
+	if until.Sub(now) > agyHoldAtMost {
+		until = now.Add(agyHoldAtMost)
+	}
+	return until
 }
 
 // agyUsageWindows is agy's /usage figures, whether agy asked for
@@ -270,8 +342,9 @@ func agyUsageWindows(ctx context.Context, now time.Time) ([]Window, bool, time.T
 	defer agyUsageRead.Unlock()
 	agyUsage.Lock()
 	at, cached, signedOut := agyUsage.at, slices.Clone(agyUsage.windows), agyUsage.signedOut
+	due := agyReadDue(now, at, agyUsage.spentUntil, agyUsage.used)
 	agyUsage.Unlock()
-	if !at.IsZero() && now.Sub(at) < AgyQuotaEvery {
+	if !due {
 		return liveAgyWindows(cached, now), signedOut, at
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
@@ -284,6 +357,7 @@ func agyUsageWindows(ctx context.Context, now time.Time) ([]Window, bool, time.T
 	}
 	agyUsage.Lock()
 	agyUsage.at, agyUsage.windows, agyUsage.signedOut = now, windows, signedOut
+	agyUsage.spentUntil, agyUsage.used = agySpentUntil(windows, now), false
 	agyUsage.Unlock()
 	return slices.Clone(windows), signedOut, now
 }
@@ -367,6 +441,7 @@ func resetAgyOffer() {
 	agyOffer.Unlock()
 	agyUsage.Lock()
 	agyUsage.at, agyUsage.windows, agyUsage.signedOut = time.Time{}, nil, false
+	agyUsage.spentUntil, agyUsage.used = time.Time{}, false
 	agyUsage.Unlock()
 }
 

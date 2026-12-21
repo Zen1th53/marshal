@@ -32,8 +32,8 @@ func TestM11MarshalUsageAndEmptyStatus(t *testing.T) {
 	if _, err := ws.ExecuteCommand(ctx, "/marshal chat"); err == nil || !strings.Contains(err.Error(), "requires an interactive terminal") {
 		t.Fatalf("/marshal chat should launch a native session: %v", err)
 	}
-	out, err = ws.ExecuteCommand(ctx, "/marshal status")
-	if err != nil || !strings.Contains(out, "No Marshal run") {
+	out, err = ws.ExecuteCommand(ctx, "/status")
+	if err != nil || !strings.Contains(out, "Run: none yet. Press s and tell the Marshal what to build.") {
 		t.Fatalf("status: %q %v", out, err)
 	}
 }
@@ -54,18 +54,28 @@ func TestMarshalProcess05ApprovalMustMatchActiveRun(t *testing.T) {
 	}
 }
 
-// /marshal returns control to the composer before planning finishes, in a
-// Standard session with no ULTRA gate.
+// Native planning requires a terminal. Governed planning returns before completion.
 func TestM11MarshalReturnsBeforePlanningFinishes(t *testing.T) {
 	_, ws, ctx := acceptanceWorkspace(t)
+	if editionExtreme {
+		fakeProviderCLIs(t, "codex")
+		if _, err := ws.ExecuteCommand(ctx, "/marshal model codex"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ws.ExecuteCommand(ctx, "/marshal add a greeting file"); err == nil || !strings.Contains(err.Error(), "native Codex requires an interactive terminal") {
+			t.Fatalf("native planning: %v", err)
+		}
+		return
+	}
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nsleep 3\nexit 1\n"), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("0.160.1")+"\nsleep 3\nexit 1\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	if _, err := ws.ExecuteCommand(ctx, "/marshal model codex"); err != nil {
 		t.Fatal(err)
 	}
+	checkRoleFixture(t, ws, "codex", "0.160.1")
 	start := time.Now()
 	out, err := ws.ExecuteCommand(ctx, "/marshal add a greeting file")
 	if err != nil {
@@ -174,17 +184,6 @@ func TestM11TaskBriefNamesScopeAndChecks(t *testing.T) {
 	for _, want := range []string{"T1", "Fix the build", "a.go", "builds", "go build ./...", "Do not push"} {
 		if !strings.Contains(brief, want) {
 			t.Fatalf("brief is missing %q:\n%s", want, brief)
-		}
-	}
-}
-
-func TestM11BudgetRenderingShowsCeilingsAndUnknownUsage(t *testing.T) {
-	run := marshal.Run{State: marshal.Drafting, Budget: marshal.Budget{Tokens: marshal.Ceiling{Task: 100, Plan: 200}, Money: marshal.Ceiling{Task: 5, Plan: 10}, WallTime: marshal.Ceiling{Task: 60, Plan: 120}}}
-	p := newMarshalPanel("RUN-1", "codex", run, "waiting")
-	rendered := strings.Join(marshalSection(UIState{Marshal: p}, NewTheme(ThemeDefault, false, false), 180), "\n")
-	for _, want := range []string{"tokens unknown", "money unknown", "wall 0s (task 60 / plan 120)"} {
-		if !strings.Contains(rendered, want) {
-			t.Fatalf("missing %q in %s", want, rendered)
 		}
 	}
 }
@@ -356,9 +355,16 @@ func TestM11MarshalRetryReassignCancelCommands(t *testing.T) {
 		}
 	}
 
-	// The task is escalated: test /marshal cancel
+	// The task is escalated: test /marshal cancel. Since v0.9.9 ("Drop a task
+	// in Auto too") cancel drops the task: the default edition's typed cancel
+	// is the drop alias; the governed run writer drops it and asks for a plan
+	// that removes or replaces it.
 	out, err = ws.ExecuteCommand(ctx, "/marshal cancel "+taskID)
-	if err != nil || !strings.Contains(out, "cancelled") {
+	if marshal.ManualSafeguardsOptional {
+		if err != nil || !strings.HasPrefix(out, taskID+" is dropped") || !strings.Contains(out, "no longer blocks other merges") {
+			t.Fatalf("cancel output: %q %v", out, err)
+		}
+	} else if err != nil || out != "Task "+taskID+" dropped. Review and approve a plan that removes or replaces it before continuing." {
 		t.Fatalf("cancel output: %q %v", out, err)
 	}
 }

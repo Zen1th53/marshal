@@ -193,6 +193,7 @@ func TestMarshalRestartRebuildsHiddenDelivery(t *testing.T) {
 					}
 				}
 				w := NewWorkspace(nil, "project", "session")
+				stubRoleModels(t, w, "codex", "claude", "agy", "opencode")
 				w.tmuxSession = fixtureTmuxNamespace(t, root)
 				a := &activeTmuxAgent{provider: provider, binary: provider, paneID: "%chat", window: "chat", sessionID: "bound-session", args: []string{"MARSHAL PROTOCOL\nlegacy visible kickoff"}}
 				restartErr := w.restartMarshalChat(t.Context(), a, root)
@@ -291,7 +292,7 @@ func TestMarshalRestartRefusesFailedHiddenDelivery(t *testing.T) {
 	if strings.Contains(string(data), "respawn-window") || strings.Contains(string(data), "respawn-pane") || strings.Contains(string(data), "new-window") {
 		t.Fatal("restart launched after failed hidden delivery")
 	}
-	if restartErr == nil || !strings.Contains(restartErr.Error(), "couldn't start") ||
+	if restartErr == nil || !strings.Contains(restartErr.Error(), "chat could not start") ||
 		!strings.Contains(w.state.LastOutput, "Why the Marshal didn't start:") {
 		t.Fatalf("no operator refusal: %v, activity: %s", restartErr, w.state.LastOutput)
 	}
@@ -334,8 +335,9 @@ func TestMarshalHiddenInstructionsSurviveLastProviderOverride(t *testing.T) {
 func TestMarshalHiddenDeliveryRejectsNullOpenCodeConfig(t *testing.T) {
 	t.Setenv("OPENCODE_CONFIG_CONTENT", "null")
 	args, env, dir, err := prepareMarshalLaunch("opencode", t.TempDir(), nil, "MARSHAL PROTOCOL", false, "")
-	if err == nil || len(args) != 0 || len(env) != 0 || dir != nil || !strings.Contains(err.Error(), "couldn't start") {
-		t.Fatal("null config did not refuse hidden delivery")
+	// v0.8.14: "The Marshal chat could not start: …" (marshalStartError).
+	if err == nil || len(args) != 0 || len(env) != 0 || dir != nil || !strings.Contains(err.Error(), "The Marshal chat could not start") {
+		t.Fatalf("null config did not refuse hidden delivery: %v", err)
 	}
 }
 

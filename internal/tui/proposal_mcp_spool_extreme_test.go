@@ -39,7 +39,7 @@ func TestCodexMarshalMCPReachesTheBrokerWhenTheSocketIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	r := submitMCP(t, cfg, `{"submission_id":"spooled-1","proposal": {"action": "setting", "key": "acceptance-mode", "value": "marshal"}}`)
+	r := submitMCP(t, cfg, `{"submission_id":"spooled-1","proposal": {"action": "setting", "key": "rework-limit", "value": "3"}}`)
 	if r.State != "admitted" || r.OccurrenceID == "" {
 		t.Fatalf("spooled submit receipt = %+v", r)
 	}

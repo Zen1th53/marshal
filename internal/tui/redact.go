@@ -14,6 +14,12 @@ func RedactContent(input string, knownSecrets []string) string {
 	return redaction.RedactContent(hideMarshalProtocol(input), knownSecrets)
 }
 
+// providerDiagnostic applies the workspace's secrets as well as the
+// shared provider scrub before a failure is displayed or saved.
+func providerDiagnostic(text string, knownSecrets []string) string {
+	return redaction.Private(RedactContent(redaction.StripDiagnosticControls(text), knownSecrets))
+}
+
 func redactRetainedEvidence(input string) string {
 	return redaction.Private(constitution.RedactMarshalProtocolExcerpts(input))
 }

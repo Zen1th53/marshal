@@ -481,7 +481,10 @@ func (v boardVisual) hostDisk(s hostSnapshot, w int) []string {
 	}
 	out = append(out, v.gauge(PadCell(mount, 8), float64(r.UsedBytes), float64(r.TotalBytes), col, nil, suffix, w))
 	cache := "measuring"
-	if s.GoCache.Known {
+	switch {
+	case s.GoCache.Known && s.GoCache.Large:
+		cache = fmt.Sprintf("large, over %.0f GB", float64(s.GoCache.Bytes)/1e9)
+	case s.GoCache.Known:
 		cache = fmt.Sprintf("%.0f GB", float64(s.GoCache.Bytes)/1e9)
 	}
 	if s.Facts.CacheDir != "" {

@@ -64,7 +64,7 @@ func TestManualDroppedOrAbandonedTaskNeverBlocksAMerge(t *testing.T) {
 	if reply, err := stage("drop", second.TaskID); err == nil {
 		t.Fatalf("a merged task was dropped: %q", reply)
 	}
-	if reply, err := stage("close", ""); err != nil || !strings.Contains(reply, "delivered") {
+	if reply, err := stage("close", ""); err != nil || !manualDelivered(reply) {
 		t.Fatalf("close after the drop = %q, %v", reply, err)
 	}
 	root := r.ProjectRoot()

@@ -83,7 +83,7 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 		t.Fatal(err)
 	}
 	origin := "http://" + u.Host
-	for _, want := range []int{http.StatusOK, http.StatusUnauthorized} {
+	for _, want := range []int{http.StatusOK, http.StatusGone} {
 		q, err := http.NewRequestWithContext(ready, "POST", origin+"/api/session", nil)
 		if err != nil {
 			t.Fatal(err)

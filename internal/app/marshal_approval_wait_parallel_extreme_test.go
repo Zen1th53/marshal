@@ -73,7 +73,7 @@ func parallelWaitFixture(t *testing.T, n int, waits ...string) (*MarshalService,
 	if err != nil {
 		t.Fatal(err)
 	}
-	run.Process05Bound = true
+	bindProcess05ForTest(t, s, &run)
 	bindPrivateProcess05Parallel(&run, plan.ExecutionPlan{Mode: plan.ModeUltra})
 	run.Settings.GlobalCap = 2
 	if err := s.save(t.Context(), "par", run, rev); err != nil {
@@ -112,7 +112,7 @@ func TestExtremeParallelDispatchPassesTaskApprovalWait(t *testing.T) {
 	if err != nil || resumed.State != marshal.Dispatching {
 		t.Fatalf("decided approval did not resume: %s %v", resumed.State, err)
 	}
-	final, err := s.Execute(t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
+	final, err := executeToDelivery(t, s, t.Context(), "par", func(marshal.Task, BriefContext) string { return "brief" }, nil)
 	if err != nil {
 		t.Fatalf("continue: %v", err)
 	}
@@ -189,7 +189,7 @@ func TestExtremeParallelResumeContinuesAtGlobalCap(t *testing.T) {
 	if _, err := s.Resume(ctx, "par"); err != nil {
 		t.Fatalf("resume after approval: %v", err)
 	}
-	run, err = s.Execute(ctx, "par", marshalBrief, nil)
+	run, err = executeToDelivery(t, s, ctx, "par", marshalBrief, nil)
 	if err != nil {
 		t.Fatalf("execute after approval: %v", err)
 	}
@@ -215,7 +215,8 @@ func TestExtremeSerialProcess05WaitStillPausesRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run.Process05Bound, run.State, run.Tasks[0].State = true, marshal.Dispatching, marshal.Dispatched
+	bindProcess05ForTest(t, s, &run)
+	run.State, run.Tasks[0].State = marshal.Dispatching, marshal.Dispatched
 	if err := s.save(t.Context(), "serial", run, rev); err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +262,7 @@ func TestExtremeParallelFailedWorkerReworksInsteadOfStoppingRun(t *testing.T) {
 		}
 		run, err = s.Execute(t.Context(), "par", brief, nil)
 	}
-	if err != nil {
+	if !errors.Is(err, ErrOwnerDeliveryRequired) || run.State != marshal.Verifying {
 		t.Fatalf("one failed worker stopped the run: %v", err)
 	}
 	for _, task := range run.Tasks {

@@ -93,12 +93,12 @@ func TestAgyWindowLabelsAndExpiredRows(t *testing.T) {
 		"Gemini Models\tUnknown Limit\tNaN\t2026-12-01T00:00:00Z\n"
 	now := time.Date(2026, 11, 21, 16, 37, 0, 0, time.UTC)
 	q := Quota{Provider: "agy", Known: true, Windows: parseAgyUsage([]byte(out), now)}
-	if len(q.Windows) != 4 || q.Windows[3].Known() || q.Windows[0].Label != "Gemini 5h" || q.Windows[0].LeftShown() != "0.9" ||
+	if len(q.Windows) != 4 || !resetWindow(q.Windows[3], now) || q.Windows[0].Label != "Gemini 5h" || q.Windows[0].LeftShown() != "0.9" ||
 		q.Windows[1].Label != "Gemini wk" {
 		t.Fatalf("parsed windows = %+v", q.Windows)
 	}
 	windows, ok := q.ModelWindows("gemini-4-neon-high")
-	if !ok || len(windows) != 4 || windows[3].Known() {
+	if !ok || len(windows) != 4 || !resetWindow(windows[3], now) {
 		t.Fatalf("model windows = %+v", windows)
 	}
 	if family, kind := SplitLabel(windows[2].Label); family != "Gemini" || kind != "Monthly Model Budget" {
@@ -126,19 +126,19 @@ func TestAgyCachedReadingsBlankExpiredWindows(t *testing.T) {
 	}
 	wantWeekly := func(q Quota, ok bool) {
 		t.Helper()
-		if !ok || !q.Known || !q.AsOf.Equal(now) || len(q.Windows) != 2 || q.Windows[0].Known() || q.Windows[1].Label != "Gemini wk" || !q.Windows[1].Known() {
+		if !ok || !q.Known || !q.AsOf.Equal(now) || len(q.Windows) != 2 || !resetWindow(q.Windows[0], short) || q.Windows[1].LeftPercent != 64 || q.Windows[1].Label != "Gemini wk" || !q.Windows[1].Known() {
 			t.Fatalf("after the short reset = %+v (ok %v)", q, ok)
 		}
 	}
 	wantWeekly(CachedAgy(short, seen))
 	wantWeekly(ReadAgy(short, seen), true)
-	if q := ReadAgy(long, seen); q.Known || len(q.Windows) != 2 || reads != 1 {
+	if q := ReadAgy(long, seen); !q.Known || len(q.Windows) != 2 || !resetWindow(q.Windows[0], short) || !resetWindow(q.Windows[1], long) || reads != 1 {
 		t.Fatalf("after both resets = %+v, %d live reads", q, reads)
 	}
 	resetAgyOffer()
 	wantWeekly(CachedAgy(short, seen))
-	if q, ok := CachedAgy(long, seen); !ok || q.Known || len(q.Windows) != 2 {
-		t.Fatalf("persisted quota survived both resets = %+v (ok %v)", q, ok)
+	if q, ok := CachedAgy(long, seen); !ok || !q.Known || len(q.Windows) != 2 || !resetWindow(q.Windows[0], short) || !resetWindow(q.Windows[1], long) {
+		t.Fatalf("persisted quota after both resets = %+v (ok %v)", q, ok)
 	}
 }
 
@@ -161,7 +161,7 @@ func TestCachedAgyDoesNotWaitDuringCLIRefresh(t *testing.T) {
 	}
 	go func() {
 		defer close(done)
-		_, _, _ = agyUsageWindows(t.Context(), at.Add(3*time.Minute))
+		_, _, _ = agyUsageWindows(t.Context(), at.Add(AgyQuotaEvery+time.Minute))
 	}()
 	defer func() {
 		close(release)
@@ -175,7 +175,7 @@ func TestCachedAgyDoesNotWaitDuringCLIRefresh(t *testing.T) {
 
 	got := make(chan Quota, 1)
 	go func() {
-		q, _ := CachedAgy(at.Add(3*time.Minute), "")
+		q, _ := CachedAgy(at.Add(AgyQuotaEvery+time.Minute), "")
 		got <- q
 	}()
 	select {

@@ -77,16 +77,15 @@ func TestTUICLIInvocation(t *testing.T) {
 		t.Fatalf("tui subcommand returned non-zero code %d: %s", code, stderr.String())
 	}
 	outStr := stdout.String()
-	// The workspace identifies itself in a compact header; project, mode and
+	// The workspace identifies itself in a compact header; project and
 	// runtime state live in the statusline rather than being repeated here.
 	if !strings.Contains(outStr, "MARSHAL") {
 		t.Fatalf("expected the MARSHAL header in tui output:\n%s", outStr)
 	}
-	expectedStatus := "MANUAL"
-	if !strings.Contains(outStr, expectedStatus) {
-		t.Fatalf("expected %q in the statusline:\n%s", expectedStatus, outStr)
+	if strings.Contains(outStr, "MANUAL") {
+		t.Fatalf("obsolete mode label in the statusline:\n%s", outStr)
 	}
-	if !strings.Contains(outStr, "Exiting MARSHAL terminal workspace") {
+	if !strings.Contains(outStr, "Leaving the terminal.") {
 		t.Fatalf("expected exit in tui output:\n%s", outStr)
 	}
 

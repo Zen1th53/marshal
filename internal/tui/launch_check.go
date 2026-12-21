@@ -251,10 +251,14 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 // first decides the Marshal picker (protocol v2 step 1): if the picker opens,
 // the callbacks are held until confirmPicker releases them.
 func (w *Workspace) finishLaunchCheck(blockers, warnings []string) {
+	ready := len(blockers) == 0
+	// The launch screen is decided while the opening screen still shows, so
+	// it never pops up over a Home the owner has started typing on: that
+	// decision reads providers and limits and can take seconds.
+	picker := ready && w.decideMarshalPicker(context.Background())
 	w.launch.mu.Lock()
 	w.launch.blockers = blockers
 	w.launch.warnings = warnings
-	ready := len(blockers) == 0
 	if ready {
 		w.launch.phase = launchReady
 	} else {
@@ -262,11 +266,8 @@ func (w *Workspace) finishLaunchCheck(blockers, warnings []string) {
 	}
 	w.launch.mu.Unlock()
 	w.requestRepaint()
-	if !ready {
-		return
-	}
-	if w.decideMarshalPicker(context.Background()) {
-		// The picker holds the chat start; confirmPicker releases it.
+	if !ready || picker {
+		// A picker holds the chat start; confirmPicker releases it.
 		return
 	}
 	w.releaseLaunchPending()

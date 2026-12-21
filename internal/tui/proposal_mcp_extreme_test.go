@@ -67,9 +67,14 @@ func submitMCP(t *testing.T, cfg proposalmcp.Config, raw string) proposalMCPRece
 	}
 	return r
 }
+
+// Since v0.9.2 the Marshal may tighten a limit at once but never loosen one:
+// raising the rework limit from 2 to 3 waits for the owner's Inbox answer.
+// The owner's answer is the canonical application; the Marshal's own route
+// leaves the raise to the owner.
 func TestLiveMCPProposalCanonicalApplicationAndIdempotency(t *testing.T) {
 	w, l, cfg := liveMCPFixture(t)
-	raw := `{"submission_id":"setting-1","proposal": {"action": "setting", "key": "acceptance-mode", "value": "marshal"}}`
+	raw := `{"submission_id":"setting-1","proposal": {"action": "setting", "key": "rework-limit", "value": "3"}}`
 	r := submitMCP(t, cfg, raw)
 	if r.State != "admitted" {
 		t.Fatalf("premature application: %+v", r)
@@ -78,11 +83,14 @@ func TestLiveMCPProposalCanonicalApplicationAndIdempotency(t *testing.T) {
 	if len(batch) != 1 || batch[0].SourceLaunch != l.id {
 		t.Fatalf("request missing launch provenance: %+v", batch)
 	}
-	if !w.routeBuildPermission(t.Context(), batch[0]) {
-		t.Fatal("not applied by normal authority pipeline")
+	if w.routeBuildPermission(t.Context(), batch[0]) {
+		t.Fatal("the Marshal's route settled a raise that only the owner may answer")
+	}
+	if err := w.decidePermission(t.Context(), batch[0], true, "operator inbox; action=a"); err != nil {
+		t.Fatalf("owner application: %v", err)
 	}
 	settings, err := w.store.GetMarshalSettings(t.Context(), w.projectID)
-	if err != nil || string(settings.Value.AcceptanceMode) != "marshal" {
+	if err != nil || settings.Value.ReworkLimit != 3 {
 		t.Fatalf("canonical settings: %+v %v", settings, err)
 	}
 	duplicate := submitMCP(t, cfg, raw)
@@ -92,24 +100,24 @@ func TestLiveMCPProposalCanonicalApplicationAndIdempotency(t *testing.T) {
 	if !w.permissions.queue.Empty() {
 		t.Fatal("duplicate queued another action")
 	}
-	if _, err := proposalmcp.Call(t.Context(), cfg, "submit", json.RawMessage(strings.Replace(raw, "marshal\"}", "user\"}", 1))); err == nil {
+	if _, err := proposalmcp.Call(t.Context(), cfg, "submit", json.RawMessage(strings.Replace(raw, "\"3\"}", "\"4\"}", 1))); err == nil {
 		t.Fatal("conflicting duplicate accepted")
 	}
 	stored, err := w.store.MCPProposal(t.Context(), w.projectID, r.OccurrenceID)
-	if err != nil || stored.State != "applied" || stored.Payload != `{"action": "setting", "key": "acceptance-mode", "value": "marshal"}` {
+	if err != nil || stored.State != "applied" || stored.Payload != `{"action": "setting", "key": "rework-limit", "value": "3"}` {
 		t.Fatalf("durable exact-byte source: %+v %v", stored, err)
 	}
 }
 func TestLiveMCPRevocationStaleRecoveryAndQueueIsolation(t *testing.T) {
 	w, l, cfg := liveMCPFixture(t)
-	r := submitMCP(t, cfg, `{"submission_id":"pending","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
+	r := submitMCP(t, cfg, `{"submission_id":"pending","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	batch := w.permissions.queue.Take(false)
 	if len(batch) != 1 {
 		t.Fatal(batch)
 	}
 	old := batch[0]
 	w.revokeProposalLease(l)
-	if err := w.decidePermission(t.Context(), old, true, "test"); err == nil {
+	if err := w.decidePermission(t.Context(), old, true, "operator inbox; action=a"); err == nil {
 		t.Fatal("stale deferred effect applied")
 	}
 	if !w.staleProposalMCP(r.OccurrenceID) {
@@ -175,8 +183,12 @@ func TestLiveMCPStrictArgumentsSessionAndUntrustedSources(t *testing.T) {
 }
 func TestLiveMCPApplyRevocationSerialization(t *testing.T) {
 	w, l, cfg := liveMCPFixture(t)
-	submitMCP(t, cfg, `{"submission_id":"serial","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
-	req := w.permissions.queue.Take(false)[0]
+	submitMCP(t, cfg, `{"submission_id":"serial","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
+	queue := w.permissions.queue.Take(false)
+	if len(queue) != 1 {
+		t.Fatalf("expected one owner request for raising the rework limit, got %+v", queue)
+	}
+	req := queue[0]
 	finish, err := w.beginProposalMCPApply(req)
 	if err != nil {
 		t.Fatal(err)
@@ -184,11 +196,19 @@ func TestLiveMCPApplyRevocationSerialization(t *testing.T) {
 	started := make(chan struct{})
 	done := make(chan struct{})
 	go func() { close(started); w.revokeProposalLease(l); close(done) }()
-	<-started
+	select {
+	case <-started:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for revocation: started")
+	}
 	if err := finish(false, errors.New("test refused application")); err != nil {
 		t.Fatal(err)
 	}
-	<-done
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("timed out waiting for revocation: done")
+	}
 	if _, err := w.beginProposalMCPApply(req); err == nil {
 		t.Fatal("effect admitted after revocation")
 	}
@@ -391,10 +411,22 @@ func TestLiveMCPIntakeLanguageOnlyAccepted(t *testing.T) {
 // "Verifying Antigravity failed: proposal receipt is not pending": the same
 // live proposal was decided twice, and the second decision found it already
 // applied. That duplicate is not a failure and adds no Activity line.
+//
+// Since v0.9.2 a setting proposal either applies at once (a tightening or an
+// unchanged value) or waits for the owner (a raise), so neither reaches the
+// Marshal's decision. A read of a folder outside the project still does.
 func TestLiveMCPDuplicateDecisionOfAppliedProposalIsSilent(t *testing.T) {
 	w, _, cfg := liveMCPFixture(t)
-	submitMCP(t, cfg, `{"submission_id":"twice","proposal":{"action":"setting","key":"acceptance-mode","value":"marshal"}}`)
-	req := w.permissions.queue.Take(false)[0]
+	raw, err := json.Marshal(map[string]any{"submission_id": "twice", "proposal": map[string]string{"action": "read", "path": t.TempDir()}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitMCP(t, cfg, string(raw))
+	queue := w.permissions.queue.Take(false)
+	if len(queue) != 1 {
+		t.Fatalf("expected one read request for the Marshal to decide, got %+v", queue)
+	}
+	req := queue[0]
 	w.finishBuildDecisionAs(t.Context(), req, "first", true, "apply", "codex", "")
 	first := w.state.LastOutput
 	if _, err := w.beginProposalMCPApply(req); !errors.Is(err, errProposalSettled) {

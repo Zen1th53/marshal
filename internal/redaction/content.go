@@ -4,6 +4,7 @@ import (
 	"math"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/auth"
 )
@@ -125,10 +126,10 @@ func detectSecret(input string, assignments bool) string {
 	if !assignments {
 		return ""
 	}
-	if passwordPattern.MatchString(input) {
+	if hasSecretAssignment(passwordPattern, input) {
 		return "explicit secret/password assignment"
 	}
-	if keyPattern.MatchString(input) {
+	if hasSecretAssignment(keyPattern, input) {
 		return "explicit secret/key assignment"
 	}
 	if matches := genericKeyPattern.FindAllStringSubmatch(input, -1); len(matches) > 0 {
@@ -140,6 +141,26 @@ func detectSecret(input string, assignments bool) string {
 	}
 
 	return ""
+}
+
+// The final capture is the value. Unquoted values stop at whitespace,
+// so check the full marker in the original text, including its boundary.
+func hasSecretAssignment(pattern *regexp.Regexp, input string) bool {
+	if !strings.Contains(input, Marker) {
+		return pattern.MatchString(input)
+	}
+	for _, match := range pattern.FindAllStringSubmatchIndex(input, -1) {
+		start, end := match[len(match)-2], match[len(match)-1]
+		value := input[start:end]
+		if value == `"`+Marker+`"` || value == "'"+Marker+"'" {
+			continue
+		}
+		rest, masked := strings.CutPrefix(input[start:], Marker)
+		if !masked || (rest != "" && !strings.ContainsRune(" \t\r\n)]},;\"'", rune(rest[0]))) {
+			return true
+		}
+	}
+	return false
 }
 
 func isIdentifierName(name string) bool {
@@ -360,6 +381,17 @@ func redactPrivateKeyBlocks(input, replacement string) string {
 	return out.String()
 }
 
+// StripDiagnosticControls removes invisible formatting and terminal controls
+// before matching secrets, including controls embedded inside a token.
+func StripDiagnosticControls(text string) string {
+	return strings.Map(func(r rune) rune {
+		if r != '\n' && r != '\t' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r)) {
+			return -1
+		}
+		return r
+	}, text)
+}
+
 // Diagnostic removes secrets and personal identifiers from check and provider
 // output while preserving line breaks and the paths relative to home.
-func Diagnostic(text string) string { return Private(text) }
+func Diagnostic(text string) string { return Private(StripDiagnosticControls(text)) }

@@ -50,7 +50,7 @@ func TestManualOrderBuildsAfterTheBranchMoved(t *testing.T) {
 		t.Fatalf("build after the owner's commit = %q, %v", reply, err)
 	}
 	reply, err = manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID)
-	if err != nil || !strings.Contains(reply, "merged and delivered") {
+	if err != nil || !saysManualDelivered(reply) {
 		t.Fatalf("merge after the owner's commit = %q, %v", reply, err)
 	}
 	for _, name := range []string{"owner.txt", "order-1.txt"} {
@@ -75,7 +75,7 @@ func TestManualReturnedOrderRebuildsAfterTheBranchMoved(t *testing.T) {
 	if reply, err := manualStageAt(t, ctx, r, service, first.RunID, "build", first.TaskID); err != nil || !strings.Contains(reply, "Build finished") {
 		t.Fatalf("rebuild of a returned task after the owner's commit = %q, %v", reply, err)
 	}
-	if reply, err := manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID); err != nil || !strings.Contains(reply, "merged and delivered") {
+	if reply, err := manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID); err != nil || !saysManualDelivered(reply) {
 		t.Fatalf("merge of the rebuilt task = %q, %v", reply, err)
 	}
 }
@@ -95,7 +95,7 @@ func TestManualOrderOnARewrittenBranchStillBuildsAndDelivers(t *testing.T) {
 		t.Fatalf("build on a rewritten branch = %q, %v", reply, err)
 	}
 	reply, err := manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID)
-	if err != nil || !strings.Contains(reply, "merged and delivered") {
+	if err != nil || !saysManualDelivered(reply) {
 		t.Fatalf("merge on a rewritten branch = %q, %v", reply, err)
 	}
 	for _, name := range []string{"owner.txt", "order-1.txt"} {
@@ -172,6 +172,7 @@ func TestManualTasksRunSecondTaskBuildsAfterTheBranchMoved(t *testing.T) {
 		draft.Tasks[i].Mode = marshal.Native
 	}
 	service := r.Marshal()
+	strongFixtureProviders(t, r, service, "worker")
 	service.Model = &manualPlanningSpy{draft: draft, MarshalModel: fixture.Model, direct: true}
 	service.ApprovalActor = func(context.Context, string, string) (string, error) { return "owner", nil }
 	if _, _, err := r.ManualTasks(ctx, service, "two", goal, "", nil); err != nil {
@@ -202,7 +203,7 @@ func TestManualTasksRunSecondTaskBuildsAfterTheBranchMoved(t *testing.T) {
 		t.Fatalf("second task after the owner's commit: %v", err)
 	}
 	reply, err := manualStageAt(t, ctx, r, service, "two", "merge", "b")
-	if err != nil || !strings.Contains(reply, "merged and delivered") {
+	if err != nil || !saysManualDelivered(reply) {
 		t.Fatalf("last merge = %q, %v", reply, err)
 	}
 	for _, name := range []string{"owner.txt", "a.txt", "b.txt"} {
@@ -255,7 +256,7 @@ func TestManualOrderIgnoresGoverningFileEdits(t *testing.T) {
 		t.Fatalf("integrity monitor on a Manual run = %v", err)
 	}
 	reply, err := manualStageAt(t, ctx, r, service, first.RunID, "merge", first.TaskID)
-	if err != nil || !strings.Contains(reply, "merged and delivered") {
+	if err != nil || !saysManualDelivered(reply) {
 		t.Fatalf("merge after governing edits = %q, %v", reply, err)
 	}
 	if got, _ := os.ReadFile(filepath.Join(root, "CLAUDE.md")); string(got) != "edited, not committed\n" {
@@ -314,4 +315,12 @@ func TestManualOrderDefaultScopeLeavesToolConfigurationOut(t *testing.T) {
 	if err := (ManualOrder{Instructions: "Add the MCP server.", Files: []string{".mcp.json"}}).Validate(); err != nil {
 		t.Fatalf("an order naming .mcp.json = %v", err)
 	}
+}
+
+// saysManualDelivered reports a Manual merge reply that says the run was
+// delivered. Since v0.8.6 a delivery with no final check reads "Delivered."
+// (with the settings hint once per project); one with a final check says
+// "<task> is merged and delivered" and where the work is.
+func saysManualDelivered(reply string) bool {
+	return strings.HasPrefix(reply, ManualDeliveryNoFinalCheck) || strings.Contains(reply, " "+ManualDeliveryNoFinalCheck) || strings.Contains(reply, "merged and delivered")
 }

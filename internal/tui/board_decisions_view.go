@@ -467,6 +467,17 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	return out
 }
 
+// shownBinding is the binding rev as the pane shows it: the card and the
+// first 8 hex digits of its digest, so the line stays one row on a narrow
+// pane (the whole 32-digit digest wrapped onto a row a 60x20 pane cut).
+// Keys still compare the whole revision.
+func shownBinding(rev string) string {
+	if i := strings.LastIndexByte(rev, '#'); i >= 0 && len(rev)-i > 9 {
+		return rev[:i+9]
+	}
+	return rev
+}
+
 // pausedPaneLines is the paused card in full.
 func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 	out := []string{"PAUSED · " + strings.TrimPrefix(p.Title, "Paused · ")}
@@ -487,7 +498,7 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 	if stopArmed {
 		out = append(out, "", "Press Enter in a moment to confirm Stop. Any other key cancels.")
 	}
-	out = append(out, "", "Bound to "+rev)
+	out = append(out, "", "Bound to "+shownBinding(rev))
 	if len(p.Tasks) > 0 {
 		out = append(out, "", "AFFECTED TASKS")
 		for _, t := range p.Tasks {

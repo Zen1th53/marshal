@@ -72,7 +72,10 @@ type PollingService struct {
 	codexAutoModel      string
 	codexAutoSwitch     bool
 	codexNoEligibleHome bool
-	setCodexHome        func(dir string)
+	// codexCandidatesAt is when the other Codex homes were last asked for
+	// an app-server refresh because the home in use ran low.
+	codexCandidatesAt time.Time
+	setCodexHome      func(dir string)
 
 	mu      sync.Mutex
 	cancel  context.CancelFunc

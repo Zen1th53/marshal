@@ -172,6 +172,33 @@ func TestReviewLocalizationDoesNotChangeCanonicalArchitecture(t *testing.T) {
 	}
 }
 
+func TestReviewLoadsTranslationBeforeAllConnections(t *testing.T) {
+	config := newFixture(t, nil).config
+	config.Language = "Spanish"
+	config.UI = localizedFixture(t, config.Language, proposalFixture())
+	r, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Store the overlay as it was before the switch had a translation key.
+	ui := r.state["ui"].(map[string]any)
+	delete(ui["strings"].(map[string]any), "all_connections")
+	if err := bindUI(r.state, ui); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.commit(r.state); err != nil {
+		t.Fatal(err)
+	}
+	config.UI = nil
+	reopened, err := New(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stateFixture(t, reopened)["ui_digest"] != r.state["ui_digest"] {
+		t.Fatal("reopening replaced the stored translation")
+	}
+}
+
 func TestReviewLocalizationRejectsUnboundDisplayObjects(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

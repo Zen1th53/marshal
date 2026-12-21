@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -61,6 +62,7 @@ func TestWebStopsManualBuildAndDeadlineKeepsPartialWork(t *testing.T) {
 				return constitution.RuntimeState{AuthorizedActor: true, HarnessGovernance: constitution.GovernanceUnverified}, nil
 			}
 			service.ProjectContext = nil
+			stubRoleModels(t, w, "claude")
 			bin := filepath.Join(t.TempDir(), "claude")
 			script := `#!/bin/sh
 set -eu
@@ -97,7 +99,24 @@ wait
 				wrapped := manualBuildWithTmuxWait{service.Drivers["claude"], w}
 				service.Drivers["claude"] = wrapped
 				id := "task-" + result.RunID + "-" + result.TaskID
-				w.tmuxActiveWins[id] = &activeTmuxAgent{id: id, role: "task", paneID: "%7", state: "working", runID: result.RunID, taskID: result.TaskID, provider: "claude"}
+				// A worker pane has the pinned supervisor its launch recorded
+				// (tmuxTaskDriver.Launch); the owner's /stop ends worker
+				// sessions through it (stopAgent).
+				supervisor := exec.Command("sleep", "60")
+				if err := processgroup.Wrap(supervisor); err != nil {
+					t.Fatal(err)
+				}
+				if err := supervisor.Start(); err != nil {
+					t.Fatal(err)
+				}
+				supervisorDone := make(chan struct{})
+				go func() { _ = supervisor.Wait(); close(supervisorDone) }()
+				t.Cleanup(func() { _ = supervisor.Process.Kill(); <-supervisorDone })
+				ref, err := processgroup.Identify(supervisor)
+				if err != nil {
+					t.Fatal(err)
+				}
+				w.tmuxActiveWins[id] = &activeTmuxAgent{id: id, role: "task", paneID: "%7", state: "working", runID: result.RunID, taskID: result.TaskID, provider: "claude", supervisor: ref}
 				run, err := service.Snapshot(ctx, result.RunID)
 				if err != nil {
 					t.Fatal(err)
@@ -131,9 +150,14 @@ wait
 					t.Fatal("Shift+X did not find the running build")
 				}
 			} else if outcome == "stopped by owner" {
-				stop := runTestAction(t, w, mustRunCapability(t, w, "task/stop"), "10112233445566778899aabbccddeeff", webboard.SettingPayload{})
+				// Since v0.9.2 ("One Stop, one Continue") the Web Board's
+				// Stop is the toolbar's run/stop, bound to this Board.
+				stop := runTestAction(t, w, mustRunCapability(t, w, "run/stop"), "10112233445566778899aabbccddeeff", webboard.SettingPayload{})
 				if got := w.webWorkCommand(stop); got.Status != "done" {
 					t.Fatalf("Stop: %+v", got)
+				}
+				if r := runReceipt(t, w, stop); r.Status != "applied" {
+					t.Fatalf("Stop receipt: %+v", r)
 				}
 			}
 			waitManualAttempt(t, w, result.RunID, request, outcome)
