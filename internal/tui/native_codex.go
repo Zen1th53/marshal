@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
@@ -113,6 +114,9 @@ func (w *Workspace) runNativeCodex(ctx context.Context, args []string) (string, 
 }
 
 func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []string, marshalBrief ...string) (result string, resultErr error) {
+	if len(marshalBrief) > 0 && provider == "opencode" {
+		return "", marshalNotStarted(provider, errors.New(providerspec.OpenCodeWorkerOnly))
+	}
 	ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
 	defer cancel()
 	ctx = context.WithValue(ctx, nativeRequestedArgsKey{}, append([]string{}, args...))

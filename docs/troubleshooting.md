@@ -386,7 +386,7 @@ soon", start again: the key, a short wait, then `Enter`.
 
 | You want to | Press |
 |---|---|
-| Stop | Type `/stop`, press `Ctrl+X` twice a moment apart, or click **Stop** in the Web Board toolbar |
+| Stop | Type `/stop`, press `Ctrl+X` or `Shift+X` twice a moment apart, or click **Stop** in the Web Board toolbar |
 | Continue | Choose **Ctrl+K**, then **Continue**, or click **Continue** in the Web Board toolbar |
 | Leave the terminal | `q`, then `Enter` a moment later |
 | Do the step *From you* names | `y`, then `Enter` a moment later |
@@ -401,7 +401,7 @@ By default, Marshal opens the browser when you ask. Press `w` for the Web Board.
 
 ## The Marshal Chat Looks Different After the Update
 
-From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code, Codex, Antigravity or OpenCode) by default. To use Marshal's own chat again (where Marshal shows the messages and replies itself), type `/view chat native` on the Board; `native` here means Marshal's own chat, not the provider's interface. It starts when the provider qualifies; if it does not, the provider's interface stays and Marshal says so. `/view chat tmux` switches back to the provider's interface.
+From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code, Codex or Antigravity) by default. To use Marshal's own chat again (where Marshal shows the messages and replies itself), type `/view chat native` on the Board; `native` here means Marshal's own chat, not the provider's interface. It starts when the provider qualifies; if it does not, the provider's interface stays and Marshal says so. `/view chat tmux` switches back to the provider's interface.
 
 ## Codex Fails as the Marshal on macOS with `sandbox_apply: Operation not permitted`
 

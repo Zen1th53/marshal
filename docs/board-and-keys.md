@@ -92,14 +92,14 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `Ctrl+K` (`^K more` on the home) or `Space` | Open the action palette to find views, inspectors and other actions by name. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Alerts are the `notifications` setting: `/marshal settings notifications on\|off` (the old `/notify` still works as an alias). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
 | `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Inside tmux, `Enter` or `d` detaches this terminal and work keeps running. A standalone terminal that owns running work stays open until it finishes or you use **Stop**. |
-| `Ctrl+X` twice | **Stop**. Press again a moment after the question, within ten seconds. |
+| `Ctrl+X` or `Shift+X` twice | **Stop**. Press again a moment after the question, within ten seconds. |
 | `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
 **Typing a sentence on the Board.** Home takes the five keys above, F11, and the keys shown on an active prompt. Press Ctrl+K for other actions. A bare letter or digit waits a moment before it can act. When more typing follows at once, no key acts: the text is dropped and the footer says how to write to the Marshal (`s`, then type). A sentence typed straight after `s` keeps its `s` in the line to the Marshal. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back. `j` and `k` (moving through a list) and `s` act at once.
 
 ### Stop and Continue
 
-Use **Stop** from Board Home with `Ctrl+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
+Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
 
 When a pause calls for a plan change, review and approve the amendment. Press
 `y` and then `Enter` on the terminal paused card, or click **Resume with amended
@@ -127,7 +127,7 @@ Board keys act on the Board and are never typed into the line to the Marshal. Th
 - A letter or digit acts a moment after you press it, and not at all when more typing follows at once. `Esc` or `Backspace` in that moment takes it back, and the footer says "Nothing was done."
 - `j` and `k` move through lists. Pressed quickly one after another they are not typing.
 - Press `Enter` a moment after opening a confirmation. It applies to the step named in the question. Typing a sentence cancels the question.
-- `Ctrl+X` asks first. Press it again a moment later to confirm **Stop**. Any other key, typed text or a click dismisses the question.
+- `Ctrl+X` or `Shift+X` asks first. Press the same shortcut again a moment later to confirm **Stop**. Any other key, typed text or a click dismisses the question.
 - In a picker, typed text closes the picker and chooses nothing. `Enter` chooses a row only a moment after the last letter, digit, `j` or `k`; the arrows move at once.
 - `/` still opens the command line when you type a command in one go (`/view classic`, `Enter`). A command typed there, such as `/quit`, runs as typed.
 
@@ -225,7 +225,7 @@ The typed approval commands remain available for advanced workflows.
 | On the page | The same as in the terminal |
 |---|---|
 | The paused card's named button, or `y` then `Enter` after a moment on Web Home | Press `y` and then `Enter` after a moment to take the action shown, such as **Retry the task**, **Continue**, or **Rerun the final check**. After a Manual worker finishes but MARSHAL cannot record its work, **Retry the task** tries to record the kept work again. |
-| **Stop** or **Continue** | `Ctrl+X` twice for Stop, or **Ctrl+K**, then **Continue**. |
+| **Stop** or **Continue** | `Ctrl+X` or `Shift+X` twice for Stop, or **Ctrl+K**, then **Continue**. |
 | **Wait until …** | `w` on the paused card, then `Enter` a moment later |
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
 | A decision card's buttons | `Enter` or `y` for the first choice under **From you**, or `n` for the second. The plan review keeps its own confirmation. |

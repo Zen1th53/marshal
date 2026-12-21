@@ -69,7 +69,8 @@ type Readiness struct {
 }
 
 // NoProviderBlocker is the blocker while no coding CLI is installed.
-const NoProviderBlocker = "No coding CLI is installed: install claude, codex, agy or opencode, then press r."
+const NoProviderBlocker = "No coding CLI is installed: install claude, codex or agy (OpenCode is worker only), then press r."
+const OpenCodeOnlyBlocker = "OpenCode is worker only. Install claude, codex or agy for the Marshal, then press r."
 
 func SignInCommand(provider string) string {
 	switch provider {
@@ -86,15 +87,20 @@ func SignInCommand(provider string) string {
 // an existing run this must be its pinned EffectiveReviewPolicy, not settings.
 func ComputeReadiness(planner string, providers map[string]ProviderReadiness, policy ReviewPolicy) Readiness {
 	r := Readiness{ReviewPolicy: policy.Effective()}
+	if !providerspec.CanBeMarshal(planner) {
+		planner = ""
+	}
 	p := providers[planner]
 	// The worker switch does not apply to the planner.
 	p.Disabled = false
 	r.PlannerRunnable = planner != "" && p.Runnable()
 	r.SetupPending = planner == ""
 	noneInstalled := len(providers) > 0
-	for _, f := range providers {
+	hasPlanner := false
+	for id, f := range providers {
 		if f.Installed {
 			noneInstalled = false
+			hasPlanner = hasPlanner || providerspec.CanBeMarshal(id)
 		}
 	}
 	switch {
@@ -103,6 +109,9 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 		// one thing to do, whichever planner was saved or assumed.
 		r.SetupPending = true
 		r.Blocker = NoProviderBlocker
+	case !hasPlanner && providers["opencode"].Installed:
+		r.SetupPending = true
+		r.Blocker = OpenCodeOnlyBlocker
 	case planner == "":
 		r.Blocker = "Choose your planner: run `/provider use <name>`."
 	case !p.Installed:

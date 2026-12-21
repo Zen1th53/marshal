@@ -260,7 +260,7 @@ func TestHomeRunProjectionFieldsAndHiddenKeys(t *testing.T) {
 			t.Errorf("help lacks %q:\n%s", k, plain)
 		}
 	}
-	for _, what := range []string{"run: stages, lanes, tasks, Activity", "inbox: everything waiting for you", "readiness: checks, providers, limits", "Stop running work (press twice)"} {
+	for _, what := range []string{"run: stages, lanes, tasks, Activity", "inbox: everything waiting for you", "readiness: checks, providers, limits", "Stop (Ctrl+X or Shift+X twice)"} {
 		if !strings.Contains(plain, what) {
 			t.Errorf("help lacks %q", what)
 		}

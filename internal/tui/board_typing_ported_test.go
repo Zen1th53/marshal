@@ -370,3 +370,37 @@ func TestChatAndWorkerPanesKeepCtrlX(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardShiftXConfirmsStop(t *testing.T) {
+	for _, mode := range []marshal.WorkMode{marshal.WorkModeManual, marshal.WorkModeAuto} {
+		t.Run(string(mode), func(t *testing.T) {
+			w := typingWorkspace(t)
+			w.state.Marshal.run.Settings.WorkMode = mode
+			press := func(k KeyEvent) { w.handleTerminalKey(t.Context(), k) }
+			x := runeKey('X')
+			press(x)
+			if !w.stopAsk.Load() || !strings.Contains(quitOutput(w), "Shift+X again") {
+				t.Fatalf("first press: %q", quitOutput(w))
+			}
+			press(runeKey('k'))
+			if w.stopAsk.Load() || quitOutput(w) != "Still here. Nothing was stopped." {
+				t.Fatal("other key did not cancel")
+			}
+			press(x)
+			press(KeyEvent{Type: KeyCtrlX})
+			if w.stopAsk.Load() || quitOutput(w) != "Still here. Nothing was stopped." {
+				t.Fatal("Ctrl+X confirmed Shift+X")
+			}
+			press(x)
+			w.stopAskArm.at = w.stopAskArm.at.Add(-stopAskWindow - time.Second)
+			press(x)
+			if !w.stopAsk.Load() {
+				t.Fatal("expired press stopped work")
+			}
+			press(x)
+			if w.stopAsk.Load() || strings.Contains(quitOutput(w), "Shift+X again") {
+				t.Fatalf("second press: %q", quitOutput(w))
+			}
+		})
+	}
+}
