@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -15,6 +16,8 @@ import (
 // the authenticated actor at attachment and the current focus and draft.
 type consoleStatus struct {
 	focus     *consoleFocus
+	panels    *consolePanels
+	panelHint string
 	attention consoleAttention
 	focused   bool
 	loaded    console.AttentionID
@@ -52,6 +55,7 @@ func (w *Workspace) homeConsoleStatus() *consoleStatus {
 func (w *Workspace) mountConsole(c *consoleStatus) {
 	if old := w.consoleMount; old != c {
 		if old != nil {
+			old.closePanels()
 			old.attention.dispose()
 			old.focused, old.loaded = false, console.AttentionID{}
 		}
@@ -189,6 +193,16 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		home.Status = status.Line
 	}
 	panel := status.Panel(b, cols, rows-3)
+	if p := c.panels; p != nil && p.Open() {
+		if !c.keys || status.Open || b.Decision != nil || b.Paused != nil || b.Top.ChooseWorkMode {
+			c.closePanels()
+		} else {
+			if p.last.Advanced != status.Preference.Advanced || p.last.Host != (p.w.hostWatch.Load() != nil) {
+				p.Controls(context.Background(), true)
+			}
+			panel = p.View(status, cols, rows-3)
+		}
+	}
 	var lines []string
 	if len(panel) == 0 {
 		a := &c.attention
@@ -241,6 +255,83 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	}
 	if rows >= 3 && status.Open && c.notice != "" {
 		lines[rows-3] = PadCell(c.notice, cols)
+	} else if rows >= 3 && !status.Open && c.keys && c.panelHint != "" {
+		lines[rows-3] = PadCell(c.panelHint, cols)
 	}
 	return lines
+}
+
+// The first panel parks the underlying selection. Switching panels shares
+// this restoration until the last one closes.
+func (c *consoleStatus) capturePanels() func() {
+	focus := *c.focus
+	c.blurAttention()
+	return func() {
+		*c.focus, c.keys = focus, focus.keys
+	}
+}
+
+func (c *consoleStatus) closePanels() {
+	if c.panels != nil {
+		c.panels.Close()
+	}
+	c.panelHint = ""
+}
+
+func (w *Workspace) consolePanelSession() *consoleStatus {
+	c := w.homeConsoleStatus()
+	if c == nil || c != w.consoleMount || c.focus == nil || !c.focus.keys || !c.keys ||
+		c.editor.Open || c.attention.arm.armed || c.attention.dock.Target().Kind != "" ||
+		w.composing() || !w.consoleKeysFree() || !w.consoleBehindMenu() {
+		return nil
+	}
+	return c
+}
+
+func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool {
+	if w.consoleMount == nil || event.Burst || event.Paste != "" || w.palette.IsOpen() || w.boardHelp.Load() {
+		return false
+	}
+	switch event.Type {
+	case KeyRune:
+		switch event.Rune {
+		case 'a':
+			event.Rune = 'A'
+		case 'l':
+			event.Rune = 'L'
+		case 't', 'h', 'o', 'f', 'v', 'j', 'k':
+		default:
+			return false
+		}
+	case KeyEsc, KeyUp, KeyDown, KeyEnter:
+	default:
+		return false
+	}
+	c := w.consolePanelSession()
+	if c == nil || c.actor != "owner" || c.panels == nil {
+		return false
+	}
+	if !c.panels.Open() && (event.Type != KeyRune || !strings.ContainsRune("ALtho", event.Rune)) {
+		return false
+	}
+	handled, hint := c.panels.Key(ctx, true, event)
+	c.panelHint = strings.ReplaceAll(hint, " A ", " a ")
+	return handled
+}
+
+// Keep the original item for Choose, including its internal key.
+func consolePanelLine(item console.PanelItem, th *Theme, width int, selected bool) string {
+	item.Key = strings.ToLower(item.Key)
+	v := console.StatusView{ASCII: !th.Unicode, Light: th.Mode == ThemeLight,
+		Plain: th.Mode == ThemeNoColor || th.Mode == ThemeMonochrome}
+	return item.Line(v, width, selected)
+}
+
+func (c *consoleStatus) panelItems(palette bool, query string) []console.PanelItem {
+	if c.actor != "owner" || c.panels == nil {
+		// Read-only attachments still see the unavailable notice.
+		c.refresh()
+		return console.PanelControls{Advanced: c.editor.Preference.Advanced}.Items(palette, query)
+	}
+	return c.panels.Items(context.Background(), true, palette, query)
 }

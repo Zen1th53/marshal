@@ -1068,7 +1068,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	}
 	if c := w.homeConsoleStatus(); c != nil && !w.boardUI.paletteKey {
+		c.panelHint = ""
 		if c.handleKey(event) {
+			c.closePanels()
 			return true
 		}
 		if c.focus != nil && c.keys && !c.editor.Open && !event.Burst &&
@@ -1113,11 +1115,14 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 		return true
 	}
+	// A repeated confirmation Enter belongs to the Board.
+	if at := w.typing.confirmEnterAt; event.Type == KeyEnter && !at.IsZero() && !event.At.Before(at) && event.At.Sub(at) < keySettle {
+		return true
+	}
+	if event.Type != KeyRune && w.consolePanelInput(ctx, event) {
+		return true
+	}
 	if event.Type == KeyEnter {
-		// A repeated confirmation Enter belongs to the Board.
-		if at := w.typing.confirmEnterAt; !at.IsZero() && !event.At.Before(at) && event.At.Sub(at) < keySettle {
-			return true
-		}
 		w.openChatFromBoard(ctx)
 		return true
 	}
@@ -1130,6 +1135,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if !w.boardUI.paletteKey && event.Rune == 'a' {
 		d, ok := w.v2DecisionNow(time.Now())
 		if !ok || d.kind != decisionArchitecture {
+			if w.consolePanelInput(ctx, event) {
+				return true
+			}
 			return w.strayBoardKey(event)
 		}
 		w.settleKey(event, func() {
@@ -1145,6 +1153,13 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 			w.settleKey(event, func() { w.homeReportKey(ref) })
 			return true
 		}
+	}
+	if event.Rune == '?' && !event.Burst && w.consolePanelSession() != nil {
+		w.openBoardHelp()
+		return true
+	}
+	if event.Rune != 't' && w.consolePanelInput(ctx, event) {
+		return true
 	}
 	if !w.boardUI.paletteKey && homeStrayRune(event.Rune) {
 		// Home has five keys. These live in the Ctrl+K palette and as typed
@@ -1164,7 +1179,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		b := w.boardV2()
 		p := homePrimaryOf(b, w.homeIn())
 		if !homeKeyShown(b, p, event.Rune) {
-			return false
+			return event.Rune == 't' && w.consolePanelInput(ctx, event)
 		}
 		switch event.Rune {
 		case 't':

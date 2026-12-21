@@ -1343,6 +1343,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			w.renderFullView()
 			return false
 		}
+		if c := w.homeConsoleStatus(); c != nil && c.panels != nil && c.panels.Open() && w.consoleAttentionFree() {
+			c.closePanels()
+			w.renderFullView()
+			return false
+		}
 		if w.composing() {
 			w.composer.SetText("")
 			w.say.open.Store(false)
@@ -2925,6 +2930,7 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 		if w.palette.consoleStatus != c {
 			w.mountConsole(nil)
 		} else if classic || w.diffViewer.IsOpen() || !w.onBoardHome() || w.launchBlocked() || w.pickerOpen() || w.openingAnimating() {
+			c.closePanels()
 			c.blurAttention()
 		}
 	}
@@ -2965,6 +2971,14 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	// The Board is the screen, a run or not, unless /view classic chose
 	// the classic screen: with no run it shows the first-use card.
 	if (state.Marshal != nil || home) && !classic {
+		if len(popup) == 0 && w.boardHelp.Load() {
+			if c := w.consolePanelSession(); c != nil {
+				help, hits := w.consoleHelp(th, cols, rows, outside, c)
+				lines, row, col := w.boardFrameVitals(state, th, help, cols, rows, outside)
+				w.boardHits.set(hits)
+				return lines, row, col
+			}
+		}
 		return w.boardFrameVitals(state, th, popup, cols, rows, outside)
 	}
 

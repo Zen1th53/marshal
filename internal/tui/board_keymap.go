@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -676,7 +677,7 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 // scroll lines. It returns the lines, the furthest useful scroll, and the
 // click regions of the clickable key lines, placed box-relative (row 0 is
 // the box's top border, column 0 its left border) for the paint to offset.
-func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
+func (v boardVisual) helpOverlay(w, h, scroll int, items ...console.PanelItem) ([]string, int, []boardHit) {
 	inner := max(1, w-4-boxInset(w))
 	cols := 1
 	if inner >= 86 {
@@ -684,6 +685,13 @@ func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
 	}
 	colW := (inner - 3*(cols-1)) / cols
 	groups := v.boardHelpRows(colW)
+	if len(items) > 0 {
+		group := []helpLine{{text: v.strong("CONSOLE")}}
+		for _, item := range items {
+			group = append(group, helpLine{text: consolePanelLine(item, v.theme, colW, false)})
+		}
+		groups = slices.Insert(groups, 0, group)
+	}
 	var col [2][]helpLine
 	total := 0
 	for _, g := range groups {
@@ -844,9 +852,13 @@ func (w *Workspace) consoleAttentionFree() bool {
 }
 
 func (w *Workspace) consoleInputFree() bool {
+	return !w.palette.IsOpen() && !w.boardHelp.Load() && w.consoleBehindMenu()
+}
+
+func (w *Workspace) consoleBehindMenu() bool {
 	return w.onBoardHome() && !w.boardUI.paletteKey && !w.completionOpen &&
-		!w.nativeChatFocused() && !w.palette.IsOpen() && !w.diffViewer.IsOpen() &&
-		!w.boardHelp.Load() && !w.pickerOpen() && !w.marshalPickerOpen() &&
+		!w.nativeChatFocused() && !w.diffViewer.IsOpen() &&
+		!w.pickerOpen() && !w.marshalPickerOpen() &&
 		!w.launchBlocked() && !w.openingAnimating() && w.boardAnswerText() == "" &&
 		!w.boardUI.stopArmed && !w.boardConfirmArmed() && !w.inboxView.Inspecting() && w.firstUseArmed() == ""
 }
@@ -874,4 +886,24 @@ func (a *consoleAttention) handleFocused(event KeyEvent) bool {
 		a.arm = keyArm{}
 	}
 	return took
+}
+
+// Supply Console rows to the existing help layout and retain the Board's
+// clickable key lines. Console instructions themselves carry no action ID.
+func (w *Workspace) consoleHelp(th *Theme, cols, rows int, outside bool, c *consoleStatus) ([]string, []boardHit) {
+	l := layout.Compute(cols, rows, w.boardLayoutMode())
+	if outside {
+		l = layout.Compute(cols, rows+1, w.boardLayoutMode()).WithoutVitals()
+	}
+	r := l.Overlay(0)
+	v := boardVisual{theme: th, telemetry: w.telemetryLine(), viewNoRun: w.currentRunID() == "",
+		mcpFailed: w.mcpFailure() != "", chooseWorkMode: !w.boardWorkModeChosen()}
+	lines, most, hits := v.helpOverlay(r.W, r.H, w.boardUI.helpScroll, c.panelItems(false, "")...)
+	w.boardUI.helpMax, w.boardUI.helpScroll = most, min(most, w.boardUI.helpScroll)
+	for i := range hits {
+		hits[i].row += r.Y
+		hits[i].x0 += r.X
+		hits[i].x1 += r.X
+	}
+	return lines, hits
 }

@@ -25,6 +25,11 @@ func (w *Workspace) selectTerminalView(ctx context.Context, view string) (string
 		w.detachConsole()
 		c := newConsoleStatus(actor)
 		c.focus = &consoleFocus{}
+		// The adapter saves as owner. Never give it an input path for
+		// an anonymous attachment or a different actor.
+		if actor == "owner" {
+			c.panels = w.newConsolePanels(c.capturePanels)
+		}
 		w.typing.settle = nil
 		w.palette.consoleStatus = c
 	}) {
@@ -43,6 +48,10 @@ func (w *Workspace) detachConsole() {
 		return
 	}
 	c := w.palette.consoleStatus
+	c.closePanels()
+	if w.palette.IsOpen() {
+		w.palette.Close()
+	}
 	w.palette.consoleStatus = nil
 	w.typing.settle = nil
 	if c.focus != nil {
@@ -69,6 +78,7 @@ type consoleFocus struct {
 }
 
 func (w *Workspace) consoleType(c *consoleStatus) {
+	c.closePanels()
 	f := c.focus
 	w.composer.SetText(f.text)
 	w.composer.SetCursor(f.cursor)
