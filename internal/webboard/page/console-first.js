@@ -24,7 +24,9 @@
     for (const entry of firstUse.engines) {
       if (typeof entry?.label !== "string" || !entry.label.trim()) continue;
       const state = ["ready", "missing"].includes(entry.state) ? entry.state : "unknown";
-      rows.push({ label: entry.label, state });
+      const reason = state === "missing" && typeof entry.reason === "string" &&
+        !/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(entry.reason) ? entry.reason.trim() : "";
+      rows.push({ label: entry.label, state, reason });
     }
     if (!rows.length) return null;
 
@@ -82,6 +84,9 @@
         list.append(item);
       }
       card.append(title, list);
+      for (const row of data.rows) {
+        if (row.reason) card.append(element("p", row.reason));
+      }
 
       // Keep focus while busy. A late reply belongs only to its own card.
       function button(label, action, onFailure) {

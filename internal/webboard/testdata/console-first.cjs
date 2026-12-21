@@ -183,6 +183,44 @@ async function test() {
   await failed;
   assert.equal(buttons()[0].textContent, 'Check failed. Try again');
   assert.equal(buttons()[0].getAttribute('aria-disabled'), undefined);
+
+  const missing = [
+    { label: 'Claude', state: 'missing', reason: 'Claude was not found on PATH.' },
+    { label: 'Antigravity', state: 'missing', reason: "Antigravity (agy) isn't on PATH." },
+    { label: 'OpenCode (worker only)', state: 'missing', reason: 'OpenCode was not found on PATH.' }
+  ];
+  update({ engines: [...missing, engines[2]], guidance });
+  assert.deepEqual(slot.all('p').map(p => p.textContent),
+    [...missing.map(row => row.reason), 'Marshal never installs anything itself. ' + guidance.reason]);
+  assert.deepEqual(slot.all('code').map(code => code.textContent), [guidance.copyCommand]);
+  const oldCopy = buttons()[0];
+  oldCopy.focus();
+  let clipboardCalls = 0;
+  navigator.clipboard.writeText = async () => { clipboardCalls++; };
+  selected = null;
+  for (const row of missing) {
+    update({ engines: [row] });
+    await oldCopy.onclick();
+    assert.equal(clipboardCalls, 0);
+    assert.equal(selected, null);
+    assert.deepEqual(slot.all('p').map(p => p.textContent), [row.reason]);
+    assert.deepEqual(buttons().map(b => b.textContent), ['Check again']);
+    assert.equal(document.activeElement, buttons()[0]);
+    assert.equal(slot.all('code').length + slot.all('a').length, 0);
+    assert.doesNotMatch(slot.textContent, /copy|install|npm|curl|http|\$ /i);
+    const before = calls;
+    const pendingCheck = buttons()[0].onclick();
+    assert.equal(calls, before + 1);
+    update({ engines: [{ ...row, state: 'unknown' }] });
+    rejectCheck(new Error('stale'));
+    await pendingCheck;
+    assert.doesNotMatch(slot.textContent, /PATH|failed|missing/);
+  }
+  update({ engines: [{ ...missing[0], reason: 'invalid\nline' }] });
+  assert.equal(slot.all('p').length, 0);
+  update({ engines: [{ label: 'Claude', state: 'missing' }] });
+  assert.equal(slot.all('p').length, 0);
+  assert.deepEqual(buttons().map(b => b.textContent), ['Check again']);
   update(undefined);
   assert.equal(slot.textContent, '');
 }

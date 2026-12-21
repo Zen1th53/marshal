@@ -466,8 +466,9 @@ type FirstUse struct {
 }
 
 type EngineReadiness struct {
-	Label string `json:"label"`
-	State string `json:"state"`
+	Label  string `json:"label"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
 }
 
 type SetupGuidance struct {
@@ -485,7 +486,9 @@ func firstUseFrame(limits []vm.ProviderLimits, setup vm.PlatformSetup) *FirstUse
 	for _, engine := range card.Engines {
 		// ProjectFirstUse accepts only canonical engines and host prerequisites.
 		label := engine.Label()
-		out.Engines = append(out.Engines, EngineReadiness{Label: label, State: string(engine.State)})
+		out.Engines = append(out.Engines, EngineReadiness{
+			Label: label, State: string(engine.State), Reason: card.RowReason(engine),
+		})
 		if g := card.Guidance; g != nil && g.Provider == engine.Provider {
 			out.Guidance = &SetupGuidance{Label: label, Reason: g.Reason, CopyCommand: g.CopyCommand}
 		}
