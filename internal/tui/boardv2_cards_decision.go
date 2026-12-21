@@ -425,7 +425,7 @@ const planNote = "Approving binds this exact plan revision; if the plan changes 
 // exact plan revision it shows (decidePlanFromYou), n sets it aside. The
 // typed alias is /marshal approve.
 func (w *Workspace) planDecision(g ownerGate, p *MarshalPanel) v2Decision {
-	c := vm.Decision{Kind: decisionPlan, Title: "Approve plan", Summary: g.summary, ChangedNote: joinDot(g.limits, planNote)}
+	c := vm.Decision{Kind: decisionPlan, UncountedGate: g.sent || g.next, Title: "Approve plan", Summary: g.summary, ChangedNote: joinDot(g.limits, planNote)}
 	c.Actions = fromYouActions("Approve the plan", "Not now")
 	if p != nil {
 		c.Plan = planPreviewOf(p.run)
@@ -524,7 +524,7 @@ func permissionCardKey(r permission.Request) string {
 func inboxDecision(it boardmodel.InboxItem) v2Decision {
 	r := it.Request
 	d := v2Decision{kind: decisionInbox, key: permissionCardKey(r), request: r}
-	c := vm.Decision{Kind: decisionInbox}
+	c := vm.Decision{Kind: decisionInbox, MemoryRequest: it.Kind == boardmodel.InboxMemory}
 	switch {
 	case r.ReadOncePath != "":
 		d.readOnce = true

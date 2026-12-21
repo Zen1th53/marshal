@@ -775,7 +775,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 	for _, it := range planApprovalFirst(v.board.Inbox, v.gates) {
 		ref, kind = v2RefInbox+it.Request.Key(), decisionInbox
 		line := inboxAskLine(it)
-		if in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory {
+		if in.optionalMemory(it) {
 			// Manual (default edition): the owner asked for no memory
 			// decision, and nothing waits on it. It is offered, never
 			// presented as a step the owner owes.
@@ -850,6 +850,10 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(false, stallAsk(s, in.now))
 	}
 	return out
+}
+
+func (in flowIn) optionalMemory(it boardmodel.InboxItem) bool {
+	return in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory
 }
 
 // inboxAskLine is one permission request in a few words.

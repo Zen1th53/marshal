@@ -89,6 +89,8 @@ func ProjectConsole(b Board) Console {
 // that the decision collector already folds into the plan gate.
 type HomeFacts struct {
 	AwaitingUser, RuntimeLimit bool
+	QuotaPause, OwnerGoalSent  bool
+	OptionalMemory             int
 	Source                     AttentionKind
 	DecisionOutsideInbox       bool
 	UnknownOverlap             bool
@@ -102,7 +104,7 @@ func consoleAttention(b Board) *Attention {
 		// A saved answer still counts but has no inbox line.
 		count--
 	}
-	count = max(count, len(b.Inbox.Lines)) - b.Home.PlanDuplicates
+	count = max(count, len(b.Inbox.Lines)) - b.Home.PlanDuplicates - b.Home.OptionalMemory
 	if b.Inbox.Fallback {
 		count--
 	}
@@ -114,7 +116,7 @@ func consoleAttention(b Board) *Attention {
 	}
 	var kind AttentionKind
 	switch {
-	case b.Decision != nil && !b.Decision.AnswerPending:
+	case b.Decision != nil && !b.Decision.AnswerPending && !(b.Decision.MemoryRequest && b.Home.OptionalMemory > 0):
 		kind = AttentionDecision
 	case b.Paused != nil:
 		kind = AttentionPause
@@ -127,7 +129,8 @@ func consoleAttention(b Board) *Attention {
 	case count > 0:
 		kind = AttentionInbox
 	case b.Decision == nil && (b.NowLine.FromYouArchitecture || b.NowLine.ArchitecturePending && !b.NowLine.FromYouOK ||
-		!b.NowLine.FromYouOK && b.NowLine.FromYou != "" || b.Top.State == "YOUR TURN" ||
+		!b.NowLine.FromYouOK && b.NowLine.FromYou != "" ||
+		b.Top.State == "YOUR TURN" && !b.Home.AnswerPending && b.Home.OptionalMemory == 0 ||
 		b.Waiting != nil && b.Waiting.Code == WaitOwner):
 		kind = AttentionOwner
 	default:
@@ -161,7 +164,7 @@ func consoleAttention(b Board) *Attention {
 
 func consoleRun(b Board, attention *Attention) RunState {
 	switch {
-	case b.Top.State == "PLANNING":
+	case b.Home.OwnerGoalSent || b.Top.State == "PLANNING":
 		// A new goal can precede retirement of the previous run.
 		return RunPlanning
 	case b.Top.State == "CANCELLED" || b.Top.State == "CLOSED · NOTHING DELIVERED" ||
@@ -176,7 +179,7 @@ func consoleRun(b Board, attention *Attention) RunState {
 			return RunDoneChecked
 		}
 		return RunDoneUnchecked
-	case b.Home.RuntimeLimit || b.Paused != nil && b.Paused.Kind == "quota":
+	case b.Home.RuntimeLimit || b.Home.QuotaPause || b.Paused != nil && b.Paused.Kind == "quota":
 		return RunLimitPaused
 	case b.Home.AwaitingUser || b.Paused != nil || b.Screen == ScreenPaused || b.Top.State == "PAUSED" || b.Waiting != nil && b.Waiting.Code == WaitPause:
 		return RunPaused

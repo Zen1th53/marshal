@@ -49,10 +49,16 @@ func applyFromYou(in flowIn, b *vm.Board) {
 
 // homeFacts records what the legacy card and inbox fields cannot distinguish.
 func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts {
-	h := vm.HomeFacts{Source: item.source, AnswerPending: in.v.ask.answerPending()}
+	h := vm.HomeFacts{Source: item.source, AnswerPending: in.v.ask.answerPending(), OwnerGoalSent: in.ownerGoalSent}
+	for _, request := range in.v.board.Inbox {
+		if in.optionalMemory(request) {
+			h.OptionalMemory++
+		}
+	}
 	if in.hasRun && !in.lastRun && runState(in.run, in.v.board) == marshal.AwaitingUser {
 		h.AwaitingUser = true
 		h.RuntimeLimit = in.v.runtimeOwns
+		h.QuotaPause = pauseCause(in.run.Pause) == pauseQuota
 	}
 	if decision != nil && !decision.AnswerPending {
 		// Owner cards are read again during selection. A card that arrived
@@ -70,14 +76,19 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 			h.UnknownOverlap = in.v.req == nil
 		case decisionChange:
 			h.UnknownOverlap = in.v.change == nil
-		case decisionInbox, decisionDelivery, decisionPlan, decisionArchitecture:
+		case decisionPlan:
+			h.DecisionOutsideInbox = decision.UncountedGate
+		case decisionInbox, decisionDelivery, decisionArchitecture:
 			// Selected from the captured requests and gates.
 		default:
 			h.UnknownOverlap = true
 		}
 	}
+	// A selected sent gate still covers its approval request, even
+	// though the gate itself no longer contributes to the count.
+	selectedPlan := decision != nil && decision.Kind == decisionPlan
 	for _, gate := range in.v.gates {
-		if gate.kind != decisionPlan || gate.next || gate.sent {
+		if gate.kind != decisionPlan || !selectedPlan && (gate.next || gate.sent) {
 			continue
 		}
 		for _, request := range in.v.board.Inbox {

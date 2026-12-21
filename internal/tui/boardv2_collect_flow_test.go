@@ -596,3 +596,182 @@ func TestConsoleCollectedManualAndChat(t *testing.T) {
 		}
 	}
 }
+
+func TestConsoleDismissedSavedAnswer(t *testing.T) {
+	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+		t.Run(state, func(t *testing.T) {
+			w := emptyBoardWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			ask := &askCard{Question: "Continue?", RequestReceipt: &askRequestReceipt{DeliveryState: state}}
+			w.ask.mu.Lock()
+			w.ask.card = ask
+			w.ask.mu.Unlock()
+			w.dismissV2Card(ask.decisionKey())
+			in := flowWith(flowRun(marshal.Dispatching, 1, 0, 1), nil, nil)
+			in.v.ask = ask
+			for independent := range 2 {
+				if independent != 0 {
+					in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})}
+				}
+				b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in), Screen: vm.ScreenRunning}
+				w.collectV2CardsFrom(&b, in)
+				c := vm.ProjectConsole(b)
+				if b.Top.State != "YOUR TURN" || b.Inbox.Count != 1+independent || !b.Home.AnswerPending {
+					t.Fatalf("legacy state %q, inbox %+v, facts %+v", b.Top.State, b.Inbox, b.Home)
+				}
+				if independent == 0 {
+					if b.Decision != nil || c.Attention != nil || c.Run != vm.RunWorking {
+						t.Fatalf("dismissed answer: %+v, decision %+v", c, b.Decision)
+					}
+				} else if a := c.Attention; a == nil || a.Kind != vm.AttentionDecision || a.Remaining == nil || *a.Remaining != 0 || c.Run != vm.RunNeedsYou {
+					t.Fatalf("independent request: %+v, attention %+v", c, a)
+				}
+			}
+		})
+	}
+}
+
+func TestConsoleWebPauseInspection(t *testing.T) {
+	for _, tc := range []struct {
+		code string
+		want vm.RunState
+	}{
+		{marshal.CodeProviderQuota, vm.RunLimitPaused},
+		{marshal.CodeWorkerAuth, vm.RunPaused},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			w := emptyBoardWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			run := flowRun(marshal.AwaitingUser, 1, 0, 0)
+			run.Pause = &marshal.Pause{Code: tc.code, Reason: "waiting", Action: marshal.PauseResume, ResumeState: marshal.Dispatching}
+			w.setMarshalPanel(newMarshalPanel("R-1", "claude", run, "waiting"))
+			r := permission.Request{Kind: "read", Object: "file", RunID: "R-1"}
+			w.permissions.mu.Lock()
+			w.permissions.inbox = []permission.Request{r}
+			w.permissions.mu.Unlock()
+			for _, key := range []string{"", permissionCardKey(r), ""} {
+				w.setWebInboxDecision(key)
+				b := w.webBoardFrame()
+				c := vm.ProjectConsole(b)
+				inspecting := key != ""
+				if b.Inbox.Inspecting != inspecting || (b.Paused == nil) != inspecting || c.Run != tc.want || b.Home.RuntimeLimit {
+					t.Fatalf("inspection %t: run %s, pause %+v, inbox %+v, facts %+v", inspecting, c.Run, b.Paused, b.Inbox, b.Home)
+				}
+				if inspecting && (c.Attention == nil || c.Attention.Kind != vm.AttentionDecision || c.Attention.Remaining != nil) {
+					t.Fatalf("inspection attention %+v", c.Attention)
+				}
+			}
+		})
+	}
+}
+
+func TestConsoleOptionalMemory(t *testing.T) {
+	memory := boardmodel.NewInboxItem(permission.Request{Kind: "memory", Object: "MEM-1"})
+	read := boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})
+	for _, manual := range []bool{true, false} {
+		for _, running := range []bool{false, true} {
+			in := flowIn{now: flowNow}
+			want := vm.RunReady
+			if running {
+				in = flowWith(flowRun(marshal.Dispatching, 1, 0, 1), nil, nil)
+				want = vm.RunWorking
+			}
+			in.manual = manual
+			for _, items := range [][]boardmodel.InboxItem{{memory}, {memory, read}, {read, memory}} {
+				in.v.board.Inbox = items
+				d := inboxDecision(items[0])
+				b := vm.Board{Top: flowTop(in), Inbox: flowInbox(in), Decision: &d.card}
+				applyFromYou(in, &b)
+				if b.Inbox.Count != len(items) || len(b.Inbox.Lines) != len(items) || b.Decision == nil {
+					t.Fatalf("legacy inbox %+v, decision %+v", b.Inbox, b.Decision)
+				}
+				c := vm.ProjectConsole(b)
+				left, kind := len(items)-1, vm.AttentionDecision
+				if manual && marshal.ManualSafeguardsOptional {
+					if len(items) == 1 {
+						if c.Attention != nil || c.Run != want {
+							t.Fatalf("optional offer: %+v, want %s", c, want)
+						}
+						b.Decision = nil
+						applyFromYou(in, &b)
+						if got := vm.ProjectConsole(b); got.Attention != nil || got.Run != want {
+							t.Fatalf("dismissed offer: %+v", got)
+						}
+						continue
+					}
+					left = 0
+					if items[0].Kind == boardmodel.InboxMemory {
+						kind = vm.AttentionInbox
+					}
+				}
+				if a := c.Attention; c.Run != vm.RunNeedsYou || a == nil || a.Kind != kind || a.Remaining == nil || *a.Remaining != left {
+					t.Fatalf("manual %t, running %t: %+v, attention %+v, want %s with %d remaining", manual, running, c, a, kind, left)
+				}
+			}
+		}
+	}
+}
+
+func TestConsoleClosedManualGoalTurn(t *testing.T) {
+	for _, want := range []vm.RunState{vm.RunDoneChecked, vm.RunDoneUnchecked, vm.RunCancelled, vm.RunUndelivered} {
+		t.Run(string(want), func(t *testing.T) {
+			run := flowRun(marshal.Closed, 1, 1, 0)
+			run.Settings.WorkMode = marshal.WorkModeManual
+			switch want {
+			case vm.RunDoneChecked:
+				run.ManualVerificationCommit = "checked"
+			case vm.RunCancelled:
+				run.Tasks[0].State, run.Tasks[0].OwnerDropped = marshal.Cancelled, true
+				fallthrough
+			case vm.RunUndelivered:
+				run.DeliveryKind = app.DeliveryNotDelivered
+			}
+			in := flowWith(run, nil, nil)
+			in.manual, in.lastRun = true, closedManualFlowPanel(in.panel)
+			for _, sent := range []bool{false, true, false} {
+				in.ownerGoalSent = sent
+				b := vm.Board{LastRun: in.lastRun, Top: flowTop(in), NowLine: flowNowLine(in), Plan: flowPlan(in), Inbox: flowInbox(in)}
+				applyFromYou(in, &b)
+				expected := want
+				if sent {
+					expected = vm.RunPlanning
+				}
+				if marshal.ManualSafeguardsOptional && (!b.LastRun || b.Top.State != "READY") {
+					t.Fatalf("lost closed panel: last %t, state %s", b.LastRun, b.Top.State)
+				}
+				if got := vm.ProjectConsole(b).Run; got != expected {
+					t.Fatalf("sent %t, got %s, want %s", sent, got, expected)
+				}
+			}
+		})
+	}
+}
+
+func TestConsoleSentPlanGate(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	read := boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})
+	approve := boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve"})
+	for _, tc := range []struct {
+		items []boardmodel.InboxItem
+		left  int
+	}{
+		{nil, 0}, {[]boardmodel.InboxItem{read}, 1},
+		{[]boardmodel.InboxItem{approve}, 0}, {[]boardmodel.InboxItem{approve, read}, 1},
+	} {
+		in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
+		in.v.gates = []ownerGate{{kind: decisionPlan, key: "plan", sent: true}}
+		in.v.board.Inbox = tc.items
+		b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+		w.collectV2CardsFrom(&b, in)
+		if b.Decision == nil || b.Decision.Kind != decisionPlan || b.Inbox.Count != len(tc.items) {
+			t.Fatalf("decision %+v, inbox %+v", b.Decision, b.Inbox)
+		}
+		if a := vm.ProjectConsole(b).Attention; a == nil || a.Kind != vm.AttentionDecision || a.Remaining == nil || *a.Remaining != tc.left {
+			t.Fatalf("attention %+v, facts %+v, want %d remaining", a, b.Home, tc.left)
+		}
+	}
+}

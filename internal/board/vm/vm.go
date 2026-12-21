@@ -832,6 +832,8 @@ type Decision struct {
 	Plan *PlanPreview
 
 	AnswerPending bool // a saved answer is awaiting delivery
+	MemoryRequest bool `json:"-"` // selected inbox request is a memory offer
+	UncountedGate bool `json:"-"` // sent or upcoming gate, excluded by waitingGates
 }
 
 // Choice is one action of a decision card: ID is the typed action

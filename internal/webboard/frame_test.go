@@ -113,8 +113,10 @@ var excluded = map[string]bool{
 	// The original Marshal wire type omits this. Console maps it separately.
 	"Marshal.LimitsStale": true,
 	// Home selection and row provenance only inform the projection.
-	"Board.Home":     true,
-	"Inbox.Fallback": true,
+	"Board.Home":             true,
+	"Decision.MemoryRequest": true,
+	"Decision.UncountedGate": true,
+	"Inbox.Fallback":         true,
 	// The delivery evidence is projected into Console.Run only.
 	"NowLine.ManualDeliveryChecked": true,
 }
@@ -694,6 +696,8 @@ func TestConsoleFrameHomeFacts(t *testing.T) {
 	}{
 		{vm.HomeFacts{}, ""},
 		{vm.HomeFacts{AwaitingUser: true}, "paused"},
+		{vm.HomeFacts{AwaitingUser: true, QuotaPause: true}, "limit-paused"},
+		{vm.HomeFacts{OwnerGoalSent: true}, "planning"},
 		{vm.HomeFacts{AwaitingUser: true, RuntimeLimit: true}, "limit-paused"},
 	} {
 		b.Home = tc.home
