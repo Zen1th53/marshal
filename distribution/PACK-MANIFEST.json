@@ -21876,13 +21876,13 @@
     },
     {
       "path": "internal/webboard/testdata/architecture-review.cjs",
-      "sha256": "00bea49a7914a0563f249dd51e48b63e724639df4ca8f657e297f3a53256888b",
-      "bytes": 25623
+      "sha256": "13652170cec03a0aa09bbb71e62529778cfb187e19fd58608c467c8638e4bf14",
+      "bytes": 25700
     },
     {
       "path": "internal/webboard/testdata/architecture.cjs",
-      "sha256": "5d8b3a21d773b04c5efeed8149d09f1a4719ef8c97ce71b31aa4d1d3131ecf77",
-      "bytes": 40309
+      "sha256": "ff021204b23db1b18dd4a944e0dfb0083f6d396f989ebc44003980d7d312de54",
+      "bytes": 40384
     },
     {
       "path": "internal/webboard/testdata/card.cjs",
