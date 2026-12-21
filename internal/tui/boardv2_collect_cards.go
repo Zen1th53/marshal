@@ -49,9 +49,17 @@ func applyFromYou(in flowIn, b *vm.Board) {
 		b.Paused = nil
 	}
 	b.Home = homeFacts(in, item, b.Decision)
-	if d := b.Decision; d != nil && (d.MemoryRequest && b.Home.OptionalMemory > 0 || b.Home.SentGate) {
-		// The selected card owes nothing, so what it outranked or tied
-		// with still waits. Card, line and keys stay as selected.
+	d := b.Decision
+	offer := d != nil && d.MemoryRequest && b.Home.OptionalMemory > 0
+	// ownerAsks only emits a pre-run milestone when its list is empty.
+	// Set aside offers on this local copy even after card dismissal.
+	onlyOffers := b.Home.OptionalMemory > 0 && b.Home.OptionalMemory == len(in.v.board.Inbox)
+	milestone := onlyOffers && !in.hasRun && in.milestone != nil && in.milestone.OwnerTurn
+	if offer || b.Home.SentGate || d == nil && milestone {
+		if milestone {
+			in.v.board.Inbox = nil
+		}
+		// Keep the original card, line and keys for legacy selection.
 		rest := *b
 		rest.Decision = nil
 		if required := selectFromYou(in, &rest); required.rank != fromYouIdle {
@@ -109,19 +117,13 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 			h.UnknownOverlap = true
 		}
 	}
-	// A selected sent gate still covers its approval request, even
-	// though the gate itself no longer contributes to the count.
 	selectedPlan := decision != nil && decision.Kind == decisionPlan
 	if slices.ContainsFunc(in.v.gates, func(g ownerGate) bool {
 		return g.kind == decisionPlan && (selectedPlan || !g.next && !g.sent)
 	}) {
-		if n, known := planCardRequests(in); known && n <= 1 {
-			h.PlanDuplicates = n
-		} else {
-			h.UnknownOverlap = true
-		}
+		h.UnknownOverlap = h.UnknownOverlap || planCardMayOverlap(in)
 	}
-	if selectedPlan && decision.UncountedGate && h.PlanDuplicates == 0 && !h.UnknownOverlap {
+	if selectedPlan && decision.UncountedGate && !h.UnknownOverlap {
 		// The reply went to the Marshal and no request it resolves is
 		// pending: the gate waits for the Marshal until it may be sent
 		// again (board_gates.go).
@@ -130,13 +132,10 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 	return h
 }
 
-// planCardRequests counts the pending /marshal approve requests the plan
-// card resolves: decidePlanFromYou answers one bound to the card's run and
-// its reviewed plan revision. known is false when a request's run or plan
-// revision cannot be read. The store revision, repository and pack digest
-// of a binding are read only when the owner answers, so they are not
-// compared here.
-func planCardRequests(in flowIn) (n int, known bool) {
+// planCardMayOverlap rules out unrelated requests. Even a matching plan
+// revision cannot prove membership: decidePlanFromYou compares the full
+// approval snapshot, which is only read when the owner answers.
+func planCardMayOverlap(in flowIn) bool {
 	p := in.panel
 	for _, item := range in.v.board.Inbox {
 		r := item.Request
@@ -144,7 +143,7 @@ func planCardRequests(in flowIn) (n int, known bool) {
 			continue
 		}
 		if p == nil {
-			return 0, false
+			return true
 		}
 		if r.RunID != p.RunID || amendmentAwaitsApproval(p) {
 			// Another run's request, or a resume card, which approves
@@ -153,13 +152,13 @@ func planCardRequests(in flowIn) (n int, known bool) {
 		}
 		var bound app.PlanApprovalSnapshot
 		if r.ApprovalBinding == "" || json.Unmarshal([]byte(r.ApprovalBinding), &bound) != nil || bound.PlanID == "" {
-			return 0, false
+			return true
 		}
 		if bound.PlanID == p.run.PlanID && bound.PlanVersion == p.run.PlanVersion {
-			n++
+			return true
 		}
 	}
-	return n, true
+	return false
 }
 
 func (w *Workspace) boardDecisionCard(d v2Decision, gates []ownerGate) *vm.Decision {

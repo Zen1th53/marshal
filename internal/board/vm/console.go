@@ -146,9 +146,12 @@ func consoleAttention(b Board) *Attention {
 			approvals++
 		}
 	}
+	// Web inspection replaces the decision but keeps the Home facts.
+	d := b.Decision
+	sentPlan := b.Home.SentGate && d != nil && d.Kind == "plan" && d.UncountedGate
 	var kind AttentionKind
 	switch {
-	case b.Decision != nil && !b.Decision.AnswerPending && !(b.Decision.MemoryRequest && b.Home.OptionalMemory > 0) && !b.Home.SentGate:
+	case d != nil && !d.AnswerPending && !(d.MemoryRequest && b.Home.OptionalMemory > 0) && !sentPlan:
 		kind = AttentionDecision
 	case b.Paused != nil:
 		kind = AttentionPause

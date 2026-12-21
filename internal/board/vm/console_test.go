@@ -215,6 +215,14 @@ func TestConsoleFactsSetAside(t *testing.T) {
 	if a := ProjectConsole(b).Attention; !reflect.DeepEqual(a, &Attention{Kind: AttentionInbox, Remaining: new(0)}) {
 		t.Fatalf("sent gate and request: %+v", a)
 	}
+	for _, selected := range []Decision{{Kind: "inbox"}, {Kind: "plan"}, {Kind: "architecture", UncountedGate: true}} {
+		inspection := b
+		inspection.Inbox.Inspecting = true
+		inspection.Decision = &selected
+		if a := ProjectConsole(inspection).Attention; !reflect.DeepEqual(a, &Attention{Kind: AttentionDecision}) {
+			t.Fatalf("inspecting %s over sent plan: %+v", selected.Kind, a)
+		}
+	}
 	b.Home.SentGate = false
 	if a := ProjectConsole(b).Attention; !reflect.DeepEqual(a, &Attention{Kind: AttentionDecision, Remaining: new(1)}) {
 		t.Fatalf("eligible gate and request: %+v", a)
