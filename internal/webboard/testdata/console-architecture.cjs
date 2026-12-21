@@ -1,0 +1,267 @@
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const fs = require('node:fs');
+const fixture = require('./architecture-fixture.cjs');
+const read = path => fs.readFileSync(path, 'utf8');
+const source = read('page/console-architecture.js');
+const css = read('page/console-architecture.css');
+const ready = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+
+class Node {
+  constructor(tag) {
+    this.tag = tag;
+    this.children = [];
+    this.attrs = {};
+    this.text = '';
+  }
+  get textContent() { return this.text + this.children.map(n => n.textContent).join(''); }
+  set textContent(value) { this.text = String(value); this.children = []; }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute(name, value) { this.attrs[name] = String(value); }
+  getAttribute(name) { return this.attrs[name] ?? null; }
+  contains(node) { return node === this || this.children.some(n => n.contains(node)); }
+  querySelectorAll(tag) {
+    return this.children.flatMap(n => [
+      ...(tag === '*' || n.tag === tag || (tag === '[aria-label]' && n.attrs['aria-label']) ? [n] : []),
+      ...n.querySelectorAll(tag)
+    ]);
+  }
+  focus() {
+    if (!['button', 'textarea', 'select'].includes(this.tag) && !('tabindex' in this.attrs)) return;
+    document.activeElement = this;
+    this.onfocus?.();
+  }
+  click() { this.onclick?.({currentTarget: this}); }
+  key(key, mods) {
+    let handled = false;
+    this.onkeydown?.({key, ...mods, stopPropagation() {}, preventDefault() { handled = true; }});
+    return handled;
+  }
+  setPointerCapture(id) { this.captured = id; }
+  getBoundingClientRect() { return {left: 0, top: 0, width: 390, height: 320}; }
+}
+global.document = {createElement: tag => new Node(tag), createElementNS: (_, tag) => new Node(tag)};
+const label = (root, name) => root.querySelectorAll('[aria-label]').find(n => n.attrs['aria-label'] === name);
+const buttons = root => root.querySelectorAll('button');
+const button = (root, text) => buttons(root).find(n => n.textContent === text);
+
+test('Advanced navigation, terminal counterparts, and legacy access', async () => {
+  const {advancedNavigation} = await ready;
+  const root = new Node('div');
+  const terminal = read('../tui/board_keymap.go');
+  const parity = {
+    Chat: 'home.chat', Logs: 'Activity', Tasks: 'tasks', Reviews: 'fkey.review',
+    Limits: 'home.ready', Host: 'view.host', Settings: 'formatSettingsView'
+  };
+  for (const [name, marker] of Object.entries(parity)) {
+    assert.ok((name === 'Settings' ? read('../tui/settings_view.go') : terminal).includes(marker), name);
+  }
+  assert.match(terminal, /Keys: "o".*open in the browser.*ID: "arch.open"/);
+  assert.match(read('../tui/architecture_board_link.go'), /return link \+ "#architecture"/);
+  assert.match(terminal, /ID: "view.security"/);
+  assert.match(read('page/index.html'), /id="problem-security"/);
+  const names = ['Chat', 'Architecture', ...Object.keys(parity).slice(1)];
+  const calls = [];
+  const open = Object.fromEntries(names.map(name => [name.toLowerCase(), () => calls.push(name)]));
+  open.security = () => assert.fail('disabled item dispatched');
+  const nav = advancedNavigation(root, open);
+  nav.update({advanced: false});
+  assert.equal(root.textContent, '');
+  assert.equal(nav.activate('architecture'), false);
+  nav.update({advanced: true, current: 'architecture'});
+  assert.deepEqual(buttons(root).map(n => n.textContent), names);
+  assert.deepEqual(buttons(root).filter(n => n.tabIndex === 0), [button(root, 'Architecture')]);
+  assert.equal(button(root, 'Architecture').attrs['aria-current'], 'page');
+  const disabled = label(root, 'Security, unavailable, soon');
+  assert.equal(disabled.tag, 'span');
+  assert.equal(disabled.attrs['aria-disabled'], 'true');
+  assert.equal(disabled.querySelectorAll('small')[0].textContent, 'soon');
+  button(root, 'Chat').focus();
+  for (const n of [disabled, ...disabled.children]) {
+    assert.deepEqual(Object.keys(n.attrs).filter(k => /tabindex|href|data-|accesskey/.test(k)), []);
+    assert.equal(n.tabIndex, undefined);
+    n.focus();
+    n.click();
+    for (const key of ['Enter', ' ', 's']) assert.equal(n.key(key), false);
+  }
+  assert.equal(document.activeElement, button(root, 'Chat'));
+  assert.equal(document.activeElement.key('End'), true);
+  assert.equal(document.activeElement, button(root, 'Settings'));
+  assert.equal(document.activeElement.key('ArrowRight'), false);
+  document.activeElement.key('Home');
+  document.activeElement.key('ArrowRight');
+  assert.equal(document.activeElement, button(root, 'Architecture'));
+  assert.equal(document.activeElement.key('ArrowLeft', {altKey: true}), false);
+  assert.deepEqual(calls, []);
+  for (const item of buttons(root)) item.click();
+  assert.deepEqual(calls, names);
+  for (const filter of ['', 'SEC', 'soon', 'security', 'host']) {
+    nav.update({advanced: true, current: 'security', filter});
+    for (const id of ['security', 'Security', 'soon', 's', '__proto__']) assert.equal(nav.activate(id), false);
+    assert.equal(button(root, 'Security'), undefined);
+    if (filter) assert.doesNotMatch(root.textContent, /Security|soon/);
+    if (filter === 'host') assert.equal(nav.activate('chat'), false);
+  }
+  delete open.logs;
+  nav.update({advanced: true});
+  assert.equal(button(root, 'Logs'), undefined);
+  nav.update({advanced: false});
+  assert.equal(root.textContent, '');
+  assert.deepEqual(calls, names);
+});
+
+const note = {op: 'architecture/note.add', target: {kind: 'architecture-element', id: 'p'}, revision: 3};
+const accepted = {op: 'team/architecture.open', target: {kind: 'team'}, revision: 3};
+const frame = {settingsActions: {capabilities: [note, accepted]}};
+const snapshot = {...fixture, history: [{kind: 'THEN', revision: 2}], records: {
+  revision: 3, elements: {p: {id: 'p', key: 'payments', changed_revision: 3}},
+  notes: {one: {anchor: 'p', text: '<b>Review scope</b>'}}
+}};
+
+test('revision, accepted fallback, durable links, live review, drafts and read-only notes', async () => {
+  const {architecture, advancedNavigation} = await ready;
+  const root = new Node('div'), navRoot = new Node('div'), composer = new Node('textarea');
+  composer.value = 'unfinished chat';
+  const nav = advancedNavigation(navRoot, {
+    chat() { root.hidden = true; composer.hidden = false; },
+    architecture() { root.hidden = false; composer.hidden = true; }
+  });
+  nav.update({advanced: true});
+  const calls = [];
+  const page = architecture(root, {
+    openAccepted: cap => calls.push(cap), revision: value => calls.push(value),
+    previewNote: (cap, text) => calls.push([cap, text])
+  });
+  const review = new Node('iframe');
+  page.reviewHost.append(review);
+  page.update({architecture: {accepted: true}}, null);
+  assert.equal(buttons(root).length, 0);
+  assert.match(root.textContent, /unavailable/);
+  page.update(frame, null);
+  button(root, 'Show the accepted architecture map (read only)').click();
+  assert.deepEqual(calls, [accepted]);
+  page.update(frame, snapshot);
+  assert.equal(page.select('missing'), false);
+  assert.equal(page.select('p'), true);
+  assert.equal(label(root, 'Diagram').value, 'sub:services');
+  const details = label(root, 'Component details');
+  for (const text of ['Charges and refunds', 'services/payments/', 'Receives from', 'charge',
+    'Sends to', 'receipt', 'Changed in revision', 'Owner note: <b>Review scope</b>']) assert.ok(details.textContent.includes(text), text);
+  assert.equal(root.querySelectorAll('b').length, 0);
+  assert.equal(root.querySelectorAll('polyline').filter(n => n.attrs.class === 'ca-linked').length, 2);
+  assert.equal(label(root, 'payments').children[0].attrs.class, 'ca-changed');
+  const input = label(root, 'Owner note');
+  input.value = 'unfinished note';
+  input.oninput();
+  nav.activate('chat');
+  nav.activate('architecture');
+  assert.equal(composer.value, 'unfinished chat');
+  button(details, 'api').click();
+  assert.equal(label(root, 'api').attrs['aria-pressed'], 'true');
+  label(root, 'payments').key('Enter');
+  assert.equal(label(root, 'Owner note').value, 'unfinished note');
+  button(root, 'Preview owner note').click();
+  assert.deepEqual(calls.pop(), [note, 'unfinished note']);
+  const revision = label(root, 'Revision');
+  revision.value = 'THEN:2';
+  revision.onchange();
+  assert.equal(calls.pop(), 'THEN:2');
+  page.update(frame, {...snapshot, selected: snapshot.history[0], read_only: true});
+  assert.equal(label(root, 'Revision').value, 'THEN:2');
+  assert.match(root.textContent, /Read only/);
+  assert.equal(label(root, 'Owner note'), undefined);
+  label(root, 'Revision').value = '';
+  label(root, 'Revision').onchange();
+  assert.equal(calls.pop(), '');
+  for (const unavailable of [{}, {...frame, review: {readOnly: true}},
+    {settingsActions: {capabilities: [{...note, revision: 4}]}}]) {
+    page.update(unavailable, snapshot);
+    assert.equal(button(root, 'Preview owner note'), undefined);
+    assert.match(root.textContent, /Owner note:/);
+  }
+  page.update(frame, snapshot);
+  assert.equal(label(root, 'Owner note').value, 'unfinished note');
+  page.clearDraft('p');
+  assert.equal(label(root, 'Owner note').value, '');
+  assert.ok(root.contains(review));
+  label(root, 'Close details').click();
+  assert.equal(document.activeElement, label(root, 'payments'));
+  label(root, 'Diagram').value = 'architecture';
+  label(root, 'Diagram').onchange();
+  label(root, 'Diagram').value = 'sub:services';
+  label(root, 'Diagram').onchange();
+  label(root, 'Select ledger').click();
+  assert.equal(label(root, 'ledger').attrs['aria-pressed'], 'true');
+  label(root, 'ledger').key(' ');
+  assert.equal(label(root, 'ledger').attrs['aria-pressed'], 'false');
+  architecture(root).update(frame, snapshot);
+  assert.equal(label(root, 'Revision'), undefined);
+  assert.doesNotMatch(root.textContent, /Show the accepted|Preview owner note/);
+});
+
+test('follow a connection into a different diagram', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div');
+  const page = architecture(root);
+  page.update({}, {...snapshot, connections: {...snapshot.connections, cross: {from: 'payments', to: 'web'}}});
+  assert.equal(page.select('p'), true);
+  button(label(root, 'Component details'), 'web').click();
+  assert.equal(label(root, 'Diagram').value, 'sub:experience');
+  assert.equal(document.activeElement, label(root, 'web'));
+  assert.equal(document.activeElement.attrs['aria-pressed'], 'true');
+});
+
+test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden viewport', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div');
+  architecture(root).update({}, snapshot);
+  const svg = root.querySelectorAll('svg')[0];
+  const box = () => svg.attrs.viewBox.split(' ').map(Number);
+  const fit = box();
+  label(root, 'Zoom in').click();
+  assert.ok(box()[2] < fit[2]);
+  label(root, 'Zoom out').click();
+  assert.deepEqual(box(), fit);
+  svg.key('+');
+  svg.key('ArrowRight');
+  assert.ok(box()[0] > fit[0]);
+  label(root, 'Fit').click();
+  assert.deepEqual(box(), fit);
+  const pointer = {pointerId: 9, target: svg, button: 0, clientX: 260, clientY: 160};
+  svg.onpointerdown(pointer);
+  assert.equal(svg.captured, 9);
+  svg.onpointermove({...pointer, clientX: 9000});
+  const moved = box();
+  assert.equal(moved[0] + moved[2] / 2, 0);
+  svg.onpointercancel(pointer);
+  svg.onpointermove(pointer);
+  assert.deepEqual(box(), moved);
+  svg.key('Home');
+  const anchor = () => box()[0] + box()[2] * 260 / 390;
+  const before = anchor();
+  const wheel = {...pointer, deltaY: -1, preventDefault() {}};
+  svg.onwheel(wheel);
+  assert.ok(box()[2] < fit[2]);
+  assert.ok(Math.abs(anchor() - before) < 0.001);
+  svg.getBoundingClientRect = () => ({width: 0, height: 0});
+  svg.key('Home');
+  svg.onwheel(wheel);
+  svg.onpointerdown(pointer);
+  assert.deepEqual(box(), fit);
+});
+
+test('Console dark and light tokens, offline typography, phone targets and local scope', () => {
+  const shell = read('page/app.css');
+  assert.match(shell, /#console-shell\s*\{[^}]*--bg:#0b0d11[^}]*--accent:#41b8ee[^}]*--radius:6px; --radius-sm:4px/);
+  assert.match(shell, /data-theme="light"\] #console-shell\s*\{[^}]*--bg:#f5f6f8[^}]*--accent:#09608f/);
+  assert.match(shell, /--sans:-apple-system/);
+  assert.match(shell, /--mono:ui-monospace/);
+  for (const token of ['bg', 'text', 'accent', 'mono', 'sans', 'radius', 'radius-sm']) assert.ok(css.includes('var(--' + token + ')'));
+  assert.match(css, /max-width:640px[\s\S]*\.ca-list \{ display:flex/);
+  assert.match(css, /\.ca-grid \{ grid-template-columns:minmax\(0,1fr\)/);
+  assert.match(css, /min-width:44px; min-height:44px/);
+  assert.match(css, /:focus-visible \{ outline:2px solid/);
+  assert.doesNotMatch(css, /@import|url\(|@font-face/);
+  assert.doesNotMatch(source, /innerHTML|fetch\(|location\.|window\.|document\.addEventListener|Storage|console\.|#security|accesskey|dispatchEvent|\.activity|\.receipt|\.report/i);
+});
