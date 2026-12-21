@@ -43,6 +43,10 @@ type webBoardState struct {
 	remote           func(context.Context) (string, error)
 	remoteRunning    bool
 	remoteLinkReused bool
+	copyLink         string
+	copyAnswer       string
+	copySeq          uint64
+	pendingLinks     map[string]string
 	remoteHost       string
 	remoteEpoch      uint64
 	// retry is the task r would retry, noted on the input loop at each
@@ -58,11 +62,12 @@ type webBoardState struct {
 func (w *Workspace) UseHostBoard(link func(context.Context) (string, error), failure ...hostFailureExchange) {
 	s := w.webBoard()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if link == nil || len(failure) > 1 || s.server != nil || s.remote != nil || s.closed {
+		s.mu.Unlock()
 		panic("host Board must be selected once before startup")
 	}
 	s.remote = link
+	s.mu.Unlock()
 	if len(failure) == 1 && failure[0] != nil {
 		w.watchHostBoardFailure(failure[0])
 	}
@@ -228,7 +233,7 @@ func webOpenAtStart() bool {
 
 // autoStartWebBoard starts the Web Board as the Board opens and, where
 // there is a display, opens it in the browser. With no display the home
-// screen's Web line says so and /marshal web (or w) shows the link. It runs
+// screen's Web line says so and /marshal web (or w) offers to copy the link. It runs
 // off the input loop (Run starts it in the background); the link is never
 // written anywhere.
 func (w *Workspace) autoStartWebBoard(ctx context.Context) {
@@ -241,12 +246,9 @@ func (w *Workspace) autoStartWebBoard(ctx context.Context) {
 		return
 	}
 	seq := w.outputSeq.Load()
-	if reply, err := w.presentWebBoardLink(ctx, url); webLinkInAnswer(reply) != "" {
+	if reply, err := w.presentWebBoardLink(ctx, url); isWebLinkReply(reply) {
 		w.postUI(ctx, func() {
-			if w.outputSeq.Load() == seq {
-				w.recordCommandResult("/marshal web", reply, err)
-				w.requestRepaint()
-			}
+			w.finishBrowserAnswer(seq, "/marshal web", reply, err)
 		})
 	}
 }
@@ -491,6 +493,7 @@ func (w *Workspace) closeWebBoard() {
 	srv := s.server
 	s.server = nil
 	s.remoteRunning = false
+	s.copyLink, s.copyAnswer, s.pendingLinks = "", "", nil
 	s.remoteHost = ""
 	s.mu.Unlock()
 	srv.Close()
@@ -506,7 +509,7 @@ func (w *Workspace) OperatorBoardLinkReused() bool {
 	return w.webState().LinkReused
 }
 
-// marshalWeb opens a fresh link or returns it to the owner for manual use.
+// marshalWeb opens a fresh link or offers it for copying.
 func (w *Workspace) marshalWeb() (string, error) {
 	return w.openWebBoard(w.workers.context())
 }
@@ -521,17 +524,17 @@ func (w *Workspace) openWebBoard(ctx context.Context) (string, error) {
 
 func (w *Workspace) presentWebBoardLink(ctx context.Context, link string) (string, error) {
 	if browserKeptClosed() {
-		return webLinkReply(link, "Automatic browser opening is disabled."), nil
+		return w.webLinkReply(link, "Automatic browser opening is disabled."), nil
 	}
 	if headlessDisplay() {
-		return webLinkReply(link, "There is no display here."), nil
+		return w.webLinkReply(link, "There is no display here."), nil
 	}
 	if err := webBoardOpen(ctx, link); err != nil {
 		if errors.Is(err, errBrowserKeptClosed) {
-			return webLinkReply(link, "Automatic browser opening is disabled."), nil
+			return w.webLinkReply(link, "Automatic browser opening is disabled."), nil
 		}
 		const reason = "Your browser could not be opened."
-		return webLinkReply(link, reason), plainSentence(reason, err)
+		return w.webLinkReply(link, reason), plainSentence(reason, err)
 	}
 	w.noteWebOpened()
 	return webOpeningText, nil
@@ -547,11 +550,11 @@ func (w *Workspace) openWebBoardKey() {
 	if !browserKeptClosed() {
 		w.setOutput(webOpeningText, false)
 	}
+	seq := w.outputSeq.Load()
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		resp, err := w.openWebBoard(ctx)
 		w.postUI(ctx, func() {
-			w.recordCommandResult("/marshal web", resp, err)
-			w.requestRepaint()
+			w.finishBrowserAnswer(seq, "/marshal web", resp, err)
 		})
 	})
 }
@@ -560,27 +563,83 @@ const webOpeningText = "Web Board: opening in your browser. For another screen, 
 
 const webLinkHeading = "Web Board link"
 
-func webLinkReply(link, reason string) string {
-	return fmt.Sprintf("%s\n%s\n%s\nOpen on this computer. The link works once and expires after %d minutes. Keep it private.", webLinkHeading, link, reason, webboard.LinkLifetime/time.Minute)
+// Command answers can be relayed. Keep destinations private until the UI
+// accepts a reply, including when two outstanding replies have identical text.
+func (w *Workspace) webLinkReply(link, reason string) string {
+	reply := fmt.Sprintf("%s\n%s?t=…\n%s\nPress c to copy the private link or use /marshal web copy for a fresh one. It works once and expires after %d minutes.", webLinkHeading, architectureShownURL(link), reason, webboard.LinkLifetime/time.Minute)
+	s := w.webBoard()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return reply
+	}
+	if s.pendingLinks == nil {
+		s.pendingLinks = make(map[string]string)
+	}
+	base := reply
+	for i := 2; s.pendingLinks[reply] != ""; i++ {
+		reply = fmt.Sprintf("%s (link %d)", base, i)
+	}
+	s.pendingLinks[reply] = link
+	return reply
 }
 
-// webLinkInAnswer recognizes the private reply and extracts the complete URL
-// for copying, independently of how the terminal wraps it.
-func webLinkInAnswer(answer string) string {
-	rest, ok := strings.CutPrefix(answer, webLinkHeading+"\n")
-	if !ok {
-		return ""
+func (w *Workspace) finishBrowserAnswer(seq uint64, cmd, reply string, err error) {
+	w.recordCommandResultAt(commandSourceBoard, cmd, reply, err, &seq)
+	w.requestRepaint()
+}
+
+// bindAnswerLink runs under w.mu as the answer and its sequence are published.
+func (w *Workspace) bindAnswerLink(answer string) {
+	if !isWebLinkReply(answer) {
+		return
 	}
-	link, _, _ := strings.Cut(rest, "\n")
-	u, err := url.Parse(link)
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Hostname() != "127.0.0.1" || u.Port() == "" || u.Path != "/" {
-		return ""
+	s := w.webBoard()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	base, _, clipboard := strings.Cut(answer, "\nClipboard")
+	if !clipboard || base != s.copyAnswer || s.copySeq+1 != w.outputSeq.Load() {
+		s.copyLink = s.pendingLinks[answer]
+		delete(s.pendingLinks, answer)
 	}
-	secret, ok := strings.CutPrefix(u.RawQuery, "t=")
-	if !ok || secret == "" || secret == "…" {
-		return ""
+	s.copyAnswer, s.copySeq = base, w.outputSeq.Load()
+}
+
+func (w *Workspace) answerDestination(answer string, seq uint64) string {
+	s := w.webBoard()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	base, _, _ := strings.Cut(answer, "\nClipboard")
+	if base == s.copyAnswer && s.copySeq == seq && seq == w.outputSeq.Load() {
+		return s.copyLink
 	}
-	return link
+	return ""
+}
+
+func (w *Workspace) ownerLinkAnswer(answer string) string {
+	if !isWebLinkReply(answer) {
+		return answer
+	}
+	// A direct command caller may preview the masked reply before publication.
+	s := w.webBoard()
+	s.mu.Lock()
+	link := s.pendingLinks[answer]
+	s.mu.Unlock()
+	if link == "" {
+		link = w.answerDestination(answer, w.outputSeq.Load())
+	}
+	return restoreBoardLink(answer, link)
+}
+
+func restoreBoardLink(answer, link string) string {
+	if link == "" {
+		return answer
+	}
+	return strings.Replace(answer, architectureShownURL(link)+"?t=…", link, 1)
+}
+
+func isWebLinkReply(answer string) bool {
+	return strings.HasPrefix(answer, webLinkHeading+"\n")
 }
 
 // The server serializes display reads. The cached Board is immutable.

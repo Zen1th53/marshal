@@ -15,8 +15,14 @@ const secretAssignmentNames = `api[_-]?key|secret|token|password|passwd|access[_
 // a value or leave off its closing quote.
 const secretAssignmentValue = `("(?:[^"\\\r\n]|\\[^\r\n])+"|'[^'\r\n]+'|["']?[^"'\s]+)`
 
+// Terminal borders can also arrive JSON-escaped in memory metadata.
+const boardBorder = `(?:[ \t│┃║|]|\\t|(?:\x1b|\\u001[bB])\[[0-9;]*m)*`
+
 var (
-	boardLinkPattern   = regexp.MustCompile(`\?t=[A-Za-z0-9_-]{43,}`)
+	// Redact before wrapping or truncating. Also handle pasted terminal
+	// output with hard line breaks and incomplete loopback credentials.
+	boardLinkPattern   = regexp.MustCompile(`(?:(https?://(?:127\.0\.0\.1|localhost):[0-9]+/)\?t=[A-Za-z0-9_-]{1,43}|\?t=[A-Za-z0-9_-]{43})(?:#architecture/r=[A-Za-z0-9_-]+)?`)
+	boardWrap          = regexp.MustCompile(boardBorder + `(?:\r?\n|(?:\\r)?\\n)` + boardBorder)
 	bearerPattern      = regexp.MustCompile(`(?i)\bBearer\s+[a-zA-Z0-9_\-\.=]{10,}`)
 	skPattern          = regexp.MustCompile(`(?i)\bsk-(?:proj-|ant-)?[a-zA-Z0-9_-]{16,}\b`)
 	githubTokenPattern = regexp.MustCompile(`(?i)\b(?:gh[pousr]|github_pat)_[0-9a-zA-Z_]{16,255}\b`)
@@ -64,7 +70,7 @@ func detectSecret(input string, assignments bool) string {
 		return ""
 	}
 
-	if boardLinkPattern.MatchString(input) {
+	if RedactBoardLinks(input) != input {
 		return "Web Board link credential"
 	}
 	if privateKeyPattern.MatchString(input) {
@@ -270,7 +276,49 @@ func RedactContent(input string, knownSecrets []string) string {
 
 // RedactBoardLinks hides URL-safe Web Board credentials while retaining the URL.
 func RedactBoardLinks(text string) string {
-	return boardLinkPattern.ReplaceAllString(text, "?t=…")
+	if !strings.Contains(text, "?") || !strings.Contains(text, "t") {
+		return text
+	}
+	// Match on joined terminal rows, replacing only the matched spans in
+	// the original so unrelated newlines and pane borders survive.
+	if strings.Contains(text, "\n") || strings.Contains(text, "\\n") {
+		var joined strings.Builder
+		var boundaries [][2]int
+		start := 0
+		for _, wrap := range boardWrap.FindAllStringIndex(text, -1) {
+			joined.WriteString(text[start:wrap[0]])
+			boundaries = append(boundaries, [2]int{joined.Len(), wrap[1] - joined.Len()})
+			start = wrap[1]
+		}
+		joined.WriteString(text[start:])
+		delta := 0
+		original := func(i int) int {
+			for len(boundaries) > 0 && boundaries[0][0] <= i {
+				delta = boundaries[0][1]
+				boundaries = boundaries[1:]
+			}
+			return i + delta
+		}
+		flat := joined.String()
+		var out strings.Builder
+		start = 0
+		for _, m := range boardLinkPattern.FindAllStringSubmatchIndex(flat, -1) {
+			out.WriteString(text[start:original(m[0])])
+			if m[2] >= 0 {
+				out.WriteString(flat[m[2]:m[3]])
+			}
+			out.WriteString("?t=…")
+			start = original(m[1]-1) + 1
+		}
+		if start == 0 {
+			return text
+		}
+		return out.String() + text[start:]
+	}
+	if !strings.Contains(text, "?t=") {
+		return text
+	}
+	return boardLinkPattern.ReplaceAllString(text, "${1}?t=…")
 }
 
 // Marker replaces a secret value that was removed. It matches no detector, so

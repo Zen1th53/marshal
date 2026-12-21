@@ -10,9 +10,8 @@ import (
 	"time"
 )
 
-// The architecture card directs acceptance to the browser and shows the
-// review link as text, display or not: in tmux or over SSH the clipboard
-// may drop it.
+// The architecture card directs acceptance to the browser and offers a
+// private copy action even on a headless terminal.
 func TestArchitectureCardOffersBrowserReviewAndShowsTheLink(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
@@ -34,6 +33,9 @@ func TestArchitectureCardOffersBrowserReviewAndShowsTheLink(t *testing.T) {
 		t.Fatalf("actions %q", got)
 	}
 	lines := strings.Join(decisionPaneLinesFor(*d, false, archReviewState{}), "\n")
+	if d.Link == "" {
+		t.Fatal("missing private review link")
+	}
 	for _, want := range []string{"Review link: " + d.Link, architectureWebBoardLine} {
 		if !strings.Contains(lines, want) {
 			t.Fatalf("pane misses %q:\n%s", want, lines)

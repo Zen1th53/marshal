@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
@@ -44,10 +45,11 @@ const chatMergeRefusedState marshal.TaskState = "merge-refused"
 
 // chatResultLine is one result line waiting to be posted.
 type chatResultLine struct {
-	run  string
-	task string
-	text string
-	at   time.Time
+	attempt int
+	run     string
+	task    string
+	text    string
+	at      time.Time
 	// failed marks a failed build, which the event feed does not carry yet.
 	failed bool
 	// refused marks a merge the check refused: its line stays while the hand-in
@@ -249,8 +251,8 @@ func (s *chatResultState) clearShownLocked() {
 func (w *Workspace) setChatResultFor(line chatResultLine) {
 	state, commit := line.state, line.commit
 	if line.refused {
-		state, commit = chatMergeRefusedState, ""
-		if p := w.marshalPanel(); p != nil && p.RunID == line.run {
+		state = chatMergeRefusedState
+		if p := w.marshalPanel(); commit == "" && p != nil && p.RunID == line.run {
 			for _, t := range p.run.Tasks {
 				if t.PlanTaskID == line.task {
 					commit = t.ResultCommit
@@ -592,6 +594,70 @@ func (w *Workspace) noteChatResults(prev, cur *MarshalPanel) {
 	}
 }
 
+// A result can wait behind the owner's draft while the run moves on.
+// Recheck it before posting so a resolved failure or merge instruction
+// cannot reappear after the strip has already cleared it. Every hand-in line
+// is true only of the task state and hand-in it was written for, and a merge
+// refusal only of the hand-in it refused.
+func (line chatResultLine) obsolete(run marshal.Run) bool {
+	i := manualTaskIndex(run, line.task)
+	if i < 0 {
+		return true
+	}
+	t := run.Tasks[i]
+	if line.attempt != 0 {
+		expected := line.attempt
+		// A return advances the attempt before rebuilding.
+		if !line.refused {
+			expected++
+		}
+		if app.MarshalReviewAttempt(t) != expected || t.ResultCommit != line.commit {
+			return true
+		}
+	}
+	if line.built {
+		return t.ResultCommit != line.commit || !chatBuilt(t)
+	}
+	if line.refused {
+		return t.State != marshal.HandedIn && t.State != marshal.Accepted ||
+			line.commit != "" && t.ResultCommit != line.commit
+	}
+	if line.state != "" && !line.failed {
+		return t.State != line.state || t.ResultCommit != line.commit
+	}
+	if line.failed || line.state == "" {
+		// Failed builds and outbox merge returns call for recovery only
+		// until another result arrives.
+		switch t.State {
+		case marshal.Dispatched, marshal.HandedIn, marshal.Accepted, marshal.Merged, marshal.Cancelled:
+			return true
+		}
+	}
+	return false
+}
+
+// current rewrites a waiting hand-in line whose check outcome moved on the
+// same hand-in (a running check that has since passed or failed), so it never
+// posts an outcome or a merge instruction that is no longer true. ok is false
+// when the hand-in no longer has a line of its own.
+func (line chatResultLine) current(run marshal.Run) (chatResultLine, bool) {
+	i := manualTaskIndex(run, line.task)
+	if i < 0 || line.refused || line.failed || line.state != marshal.HandedIn {
+		return line, true
+	}
+	t := run.Tasks[i]
+	if t.CheckLine() == line.check {
+		return line, true
+	}
+	text := chatResultText(chatSeen{}, t, false)
+	if text == "" {
+		return line, false
+	}
+	line.text, line.built = text, chatBuilt(t)
+	line.check, line.note = t.CheckLine(), t.CheckNotRunAction()
+	return line, true
+}
+
 // postChatResults posts the waiting lines, oldest first, each when the chat can
 // take it, and ends when none waits. A line whose run is no longer the current
 // run, or that waited longer than chatResultWait, is dropped.
@@ -607,10 +673,12 @@ func (w *Workspace) postChatResults(ctx context.Context) {
 		line := s.waiting[0]
 		s.mu.Unlock()
 		done := false
-		if p := w.marshalPanel(); p == nil || p.RunID != line.run || time.Since(line.at) > chatResultWait {
+		if p := w.marshalPanel(); p == nil || p.RunID != line.run || time.Since(line.at) > chatResultWait || line.obsolete(p.run) {
+			done = true
+		} else if fresh, ok := line.current(p.run); !ok {
 			done = true
 		} else {
-			done = w.postChatResult(line)
+			done = w.postChatResult(fresh)
 		}
 		if done {
 			s.mu.Lock()

@@ -83,6 +83,7 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 	if i.Op == "settings/set" && settingscatalog.WorkerChoiceProvider(i.Key) != "" {
 		return w.webWorkerChoice(a, i)
 	}
+	var appliedRevision int64
 	res := a.Commit(func() webboard.Result {
 		ctx := context.Background()
 		nextBuild := w.settingAppliesToCurrentManualBuild(ctx, i.Key)
@@ -102,6 +103,7 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 			_, _ = st.RefuseWebSetting(context.Background(), i, "stale_or_locked")
 			return refused("The setting changed or is locked; refresh the page.")
 		}
+		appliedRevision = receipt.Revision
 		w.mu.Unlock()
 		w.requestRepaint()
 		return webboard.Result{Status: "done", Text: receipt.Result}
@@ -114,7 +116,10 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 		if st != nil && project == i.ProjectID {
 			if changes, err := st.MarshalSettingsChanges(context.Background(), project); err == nil {
 				for _, c := range changes {
-					w.publishSettingChange(c)
+					// Replaying old mode changes would restart chat in a stale mode.
+					if c.Revision == appliedRevision {
+						w.publishSettingChange(c)
+					}
 				}
 			}
 		}

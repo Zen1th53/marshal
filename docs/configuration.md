@@ -3,7 +3,7 @@
 Marshal provides project-level configuration files, in-session TUI settings, CLI flags, and environment variables.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Use **Stop** on the Board (`Ctrl+X` twice in the terminal) to stop running work.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Use **Stop** on the Board (`Ctrl+X` or `Shift+X` twice in the terminal) to stop running work.
 
 ---
 
@@ -251,12 +251,12 @@ marshal --json memory list
 | `MARSHAL_INSTALL_DIR` | Target installation folder when running `install.sh` (default: `$HOME/.local/bin`). |
 | `MARSHAL_VERSION` | Specific release tag to install with `install.sh`. |
 | `MARSHAL_NO_MODIFY_PATH` | `1` stops `install.sh` from adding the install folder to a shell startup file. |
-| `MARSHAL_INSTALL_DEPS` | `0` stops `install.sh` from installing a missing Git or tmux; it only reports them. |
-| `MARSHAL_INSTALL_YES` | `1` answers yes to `install.sh`'s questions (sudo still needs a terminal). |
-| `MARSHAL_WEB_OPEN` | `1` opens the Web Board in your browser when the Board starts; `0` keeps it closed whatever `web-auto-open` says. `0` also keeps the architecture view from opening a tab: its card on the Board shows the link as text; copy it by hand. Unset (the default) follows `web-auto-open`, which is `off`: the Web Board still starts, and `w` or `/marshal web` opens it. |
+| `MARSHAL_INSTALL_DEPS` | Accepted for compatibility. The installer always leaves dependencies to you. |
+| `MARSHAL_INSTALL_YES` | Accepted for compatibility. The installer always leaves dependencies to you. |
+| `MARSHAL_WEB_OPEN` | `1` opens the Web Board in your browser when the Board starts; `0` keeps it closed whatever `web-auto-open` says. `0` also keeps the architecture view from opening a tab. Use `/marshal web copy` to copy the private link. Unset (the default) follows `web-auto-open`, which is `off`: the Web Board still starts, and `w` or `/marshal web` opens it. |
 | `MARSHAL_NO_USAGE_PROBES` | Any non-empty value stops Marshal from probing provider usage (the `agy` listing and `/usage` report, and the Codex app-server read the Web Board's Team page asks for); admission usage is then unknown, and unknown usage never bypasses quota. Codex limits are otherwise read from Codex's session log every 30 seconds; opening the Team page or pressing **Refresh limits** also asks `codex app-server`, at most once every 5 minutes per Codex home, for every signed-in home (`~/.codex` and `~/.codex-*`, one per account; an extra home whose sign-in names no user is never asked), shared by every Marshal process. |
 | `MARSHAL_REDUCED_MOTION` | Any value other than empty or `0` turns Board animation off. |
-| `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification, the Marshal chat and OpenCode sessions opened from the Board, when no model was chosen with `/model select opencode`. It reaches the Board started by `marshal`. |
+| `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification and OpenCode sessions opened from the Board, when no model was chosen with `/model select opencode`. It reaches the Board started by `marshal`. |
 | `MARSHAL_CODEX_TRUST_PROFILE` | Default edition: `off` stops Marshal from adding its trust profile to Codex launches. |
 | `BOARD_TRUECOLOR` | `1` draws the Board in 24-bit colour, as `COLORTERM=truecolor` or `24bit` does, for a terminal that takes 24-bit colour but does not set `COLORTERM`. |
 

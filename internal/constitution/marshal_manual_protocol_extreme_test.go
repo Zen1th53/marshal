@@ -25,6 +25,8 @@ func TestManualProtocolRoutesProjectChangesThroughTasks(t *testing.T) {
 		`{"action":"order"`,
 		`{"action":"stage"`,
 		"Only instructions is required",
+		`if the owner names a reviewer, send that provider in "provider"`,
+		"After delivery, advise checking the delivered commit directly",
 		"Review, check and close are optional",
 		// An order without files covers the project, new files too, but
 		// not agent or tool configuration.
@@ -49,7 +51,7 @@ func TestManualProtocolRoutesProjectChangesThroughTasks(t *testing.T) {
 			t.Errorf("default Manual protocol still forces %q", forced)
 		}
 	}
-	if manualPlanningProtocolDigest != "sha256:bf241a7f8d1c8695165b2ae4e71046f0bd454c901c82d7987251be3a971e6bb5" {
+	if manualPlanningProtocolDigest != "sha256:4fbeb82c9ecb3d54a0837f56b6711cb2c55e738fea5c8194cf73de33a102f054" {
 		t.Fatalf("default Manual protocol digest = %s", manualPlanningProtocolDigest)
 	}
 }

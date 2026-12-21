@@ -331,6 +331,10 @@ func (s *MarshalService) saveMarshalState(ctx context.Context, runID string, run
 			n := RunNotice{EventID: fmt.Sprintf("run:%s:task:%s:attempt:%d:%s:%s", runID, event.TaskID, attempt, state, event.ID),
 				RunID: runID, TaskID: event.TaskID, State: state, Code: state,
 				Summary: boundedRedacted(summary, 500), At: event.At}
+			if state == TaskNoticeMergeRefused {
+				n.Attempt = attempt
+				n.ResultCommit, _ = event.Data["result_commit"].(string)
+			}
 			payload, err := json.Marshal(n)
 			if err != nil {
 				return err

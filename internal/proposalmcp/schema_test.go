@@ -203,3 +203,112 @@ func TestContractSubmissionSchemaPinsDomainNames(t *testing.T) {
 		}
 	}
 }
+
+func TestManualReviewStageProvider(t *testing.T) {
+	raw := `{"action":"stage","stage":"review","task_id":"order-1","provider":"codex"}`
+	if err := ValidateProposal([]byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{strings.Replace(raw, "codex", "unknown", 1), strings.Replace(raw, "review", "merge", 1)} {
+		if ValidateProposal([]byte(invalid)) == nil {
+			t.Errorf("accepted %s", invalid)
+		}
+	}
+}
+
+// schemaAccepts evaluates the published proposal schema the way a client
+// does for the keywords ProposalSchema emits: exactly one oneOf branch, its
+// property names, required keys, enums and dependent schemas.
+func schemaAccepts(t *testing.T, schema map[string]any, m map[string]any) bool {
+	t.Helper()
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s map[string]any
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	inEnum := func(prop any, v any) bool {
+		p, _ := prop.(map[string]any)
+		enum, ok := p["enum"].([]any)
+		return !ok || slices.Contains(enum, v)
+	}
+	props := s["properties"].(map[string]any)
+	for k, v := range m {
+		if p, ok := props[k]; ok && !inEnum(p, v) {
+			return false
+		}
+	}
+	matched := 0
+	for _, b := range s["oneOf"].([]any) {
+		branch := b.(map[string]any)
+		ok := true
+		bp := branch["properties"].(map[string]any)
+		names := branch["propertyNames"].(map[string]any)["enum"].([]any)
+		for k, v := range m {
+			if !slices.Contains(names, any(k)) {
+				ok = false
+			}
+			if p, has := bp[k]; has && !inEnum(p, v) {
+				ok = false
+			}
+		}
+		if req, has := branch["required"].([]any); has {
+			for _, k := range req {
+				if _, present := m[k.(string)]; !present {
+					ok = false
+				}
+			}
+		}
+		if deps, has := branch["dependentSchemas"].(map[string]any); has {
+			for key, dep := range deps {
+				if _, present := m[key]; !present {
+					continue
+				}
+				for k, p := range dep.(map[string]any)["properties"].(map[string]any) {
+					if v, present := m[k]; present && !inEnum(p, v) {
+						ok = false
+					}
+				}
+			}
+		}
+		if ok {
+			matched++
+		}
+	}
+	return matched == 1
+}
+
+// The published schema accepts exactly the proposals ValidateProposal
+// accepts, with and without a provider, for every action and every stage.
+func TestProposalSchemaMatchesValidatorOnProvider(t *testing.T) {
+	schema := ProposalSchema()
+	var cases []map[string]any
+	for _, action := range LiveProposalActions {
+		cases = append(cases, proposalExample(action))
+	}
+	for _, stage := range ManualChatStages {
+		cases = append(cases, map[string]any{"action": "stage", "stage": stage, "task_id": "order-1"})
+	}
+	for _, base := range cases {
+		for _, provider := range []any{nil, "codex", "unknown"} {
+			m := map[string]any{}
+			for k, v := range base {
+				m[k] = v
+			}
+			if provider != nil {
+				m["provider"] = provider
+			}
+			raw, _ := json.Marshal(m)
+			valid := ValidateProposal(raw) == nil
+			if got := schemaAccepts(t, schema, m); got != valid {
+				t.Errorf("%s: schema accepts %v, ValidateProposal accepts %v", raw, got, valid)
+			}
+		}
+	}
+	merge := map[string]any{"action": "stage", "stage": "merge", "task_id": "order-1", "provider": "codex"}
+	if schemaAccepts(t, schema, merge) {
+		t.Fatal("the published schema accepts a reviewer on a merge stage")
+	}
+}

@@ -129,9 +129,9 @@ type manualTurn struct {
 	// buildNote is the gate's line that does not refuse the merge (could not
 	// check that it compiles, or the project did not build before either).
 	buildNote string
-	// checkFailed gives the next step for a failed or missing verdict.
-	// checkLine carries a passing or still-running check's status.
-	checkFailed, checkLine string
+	// Only checkFailed replaces the action. Advice about an omitted check
+	// stays visible while the owner can still review or merge.
+	checkFailed, checkLine, checkAdvice string
 	// built marks a merge step on a hand-in nobody reviewed (default
 	// edition): the merge accepts and delivers it.
 	built        bool
@@ -146,10 +146,13 @@ type manualTurn struct {
 // ask is the From-you line for the step and its check outcome.
 func (t *manualTurn) ask() string {
 	line := t.askBase()
+	if t.checkAdvice != "" {
+		line = t.checkAdvice
+	}
 	if t.buildNote != "" && t.broken == "" {
 		line += "; " + t.buildNote
 	}
-	ready := t.broken == "" && t.checkFailed == "" && t.refused == "" && !t.failed
+	ready := t.broken == "" && t.checkFailed == "" && t.checkAdvice == "" && t.refused == "" && !t.failed
 	if ready && t.checkLine != "" && !t.saysBuilt() {
 		// Said right after "is built" when the line says it; after the line
 		// otherwise (accepted, review advice).
@@ -391,14 +394,17 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 		for _, t := range run.Tasks {
 			if t.PlanTaskID == turn.task {
 				if v.manualMerges[t.PlanTaskID].Attempt != 0 {
-					turn.checkLine = "your check passed"
+					turn.checkLine = t.ResultCheckLine()
 					break
 				}
 				turn.broken, turn.buildNote = t.DoesNotCompile(), t.BuildNoteLine()
 				if turn.broken == "" {
-					turn.checkFailed = firstSet(t.CheckFailedLine(), t.CheckNotRunLine())
+					turn.checkFailed = manualCheckAdvice(t)
 					if turn.checkFailed == "" {
 						turn.checkLine = t.CheckLine()
+						if _, reason := t.CheckStatus(); reason != marshal.CheckSkippedReason {
+							turn.checkAdvice = t.CheckNotRunLine()
+						}
 					}
 				}
 			}
@@ -745,7 +751,13 @@ func manualTaskWaitReason(in flowIn, t boardmodel.TaskRow, deps []string, state 
 		return nil
 	}
 	if option := in.v.manualMerges[t.ID]; option.Attempt != 0 {
-		turn := manualTurn{task: t.ID, step: "merge", mergeWarning: option.Warning, checkLine: "your check passed"}
+		turn := manualTurn{task: t.ID, step: "merge", mergeWarning: option.Warning}
+		for _, rt := range in.run.Tasks {
+			if rt.PlanTaskID == t.ID {
+				turn.checkLine = rt.ResultCheckLine()
+				break
+			}
+		}
 		return &vm.Waiting{Code: vm.WaitOwner, Label: turn.waiting(), Source: "run", Inspect: "/marshal merge " + t.ID}
 	}
 	if t.State == boardmodel.TaskReview || t.State == boardmodel.TaskAccepted {
@@ -753,13 +765,10 @@ func manualTaskWaitReason(in flowIn, t boardmodel.TaskRow, deps []string, state 
 			if rt.PlanTaskID == t.ID && rt.DoesNotCompile() != "" {
 				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.DoesNotCompile() + ": " + marshal.DoesNotCompileAction(t.ID), Source: "run"}
 			}
-			if rt.PlanTaskID == t.ID && rt.CheckNotRunLine() != "" {
-				// A check that cannot run is refused at merge: not "merge it".
-				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.CheckNotRunLine(), Source: "run"}
-			}
-			if rt.PlanTaskID == t.ID && rt.CheckFailedLine() != "" {
-				// A failed check is never offered for merge.
-				return &vm.Waiting{Code: vm.WaitOwner, Label: rt.CheckFailedLine(), Source: "run"}
+			if rt.PlanTaskID == t.ID {
+				if advice := manualCheckAdvice(rt); advice != "" {
+					return &vm.Waiting{Code: vm.WaitOwner, Label: advice, Source: "run"}
+				}
 			}
 		}
 	}
@@ -905,6 +914,11 @@ func brokenAsk(line string) string {
 	return line + " · your call: send it back or drop it"
 }
 
+// Only a failed check or a merge refusal replaces the normal action.
+func manualCheckAdvice(t marshal.Task) string {
+	return firstSet(t.CheckFailedLine(), t.CheckMergeRefusedLine())
+}
+
 // manualInboxAsks lists the hand-ins that need the owner to act.
 func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 	var asks []string
@@ -913,10 +927,10 @@ func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 			asks = append(asks, turn.ask())
 		}
 		for _, task := range run.Tasks {
-			if task.CheckNotRunLine() != "" {
+			if manualCheckAdvice(task) != "" {
 				continue // listed below with the other checks that are not offered for merge
 			}
-			if task.PlanTaskID == turn.task || task.DoesNotCompile() != "" || task.CheckFailedLine() != "" {
+			if task.PlanTaskID == turn.task || task.DoesNotCompile() != "" {
 				continue
 			}
 			if task.State == marshal.Accepted || (marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) {
@@ -935,7 +949,7 @@ func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 		if turn != nil && turn.task == task.PlanTaskID && turn.checkFailed != "" {
 			continue // the turn's own ask already says it
 		}
-		asks = append(asks, firstSet(task.CheckFailedLine(), task.CheckNotRunLine()))
+		asks = append(asks, manualCheckAdvice(task))
 	}
 	return asks
 }
@@ -947,7 +961,7 @@ func manualCheckFailedTasks(run marshal.Run) []marshal.Task {
 	}
 	var out []marshal.Task
 	for _, t := range run.Tasks {
-		if t.DoesNotCompile() == "" && (t.CheckFailedLine() != "" || t.CheckNotRunLine() != "") {
+		if t.DoesNotCompile() == "" && manualCheckAdvice(t) != "" {
 			out = append(out, t)
 		}
 	}

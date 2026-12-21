@@ -677,15 +677,19 @@ func flowRunWork(in flowIn) string {
 			where += " to " + cleanBoard(branch)
 		}
 		text := fmt.Sprintf("%d of %d tasks %s · %s", c.merged, c.total, completion, where)
+		final := " · final check passed"
+		if in.run.FinalCheckSkipped {
+			final = " · some integrated tests were not run"
+		}
 		if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
-			text += " · final check passed"
+			text += final
 		}
 		if in.lastRun && in.scopesManualRuns() {
 			if session := sessionMergedWords(in, c.merged, where); session != "" {
 				// Each delivered order closes its run: the session's total, not
 				// the last run's own "1 of 1".
 				if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
-					session += " · final check passed"
+					session += final
 				}
 				return session
 			}
@@ -956,11 +960,15 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	}
 	pause := in.pauseLine()
 	if in.run.FinalCheckRefused() {
-		pause = cleanBoard(app.RedactApprovalText(strings.Join(in.run.Pause.RefusedPoints, " ")))
+		// Keep the action visible even for a long refusal. The paused card
+		// carries the full reason and the individual findings.
+		pause = "Final check refused"
 		if in.run.CanFixFinalCheck() {
 			pause += " · " + marshal.FinalFixOrder
-		} else {
+		} else if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
 			pause += " · Deliver anyway / Stop"
+		} else {
+			pause += " · rerun the check or stop"
 		}
 	}
 	if b != nil && b.Paused != nil {
@@ -1604,7 +1612,7 @@ func flowTasks(in flowIn) []vm.Task {
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
 	out := make([]vm.Task, 0, len(rows))
 	for _, t := range rows {
-		row := vm.Task{ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
+		row := vm.Task{Returns: t.Returns, ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
 		if t.Worker == "" {
 			row.Writer = ""
 		}

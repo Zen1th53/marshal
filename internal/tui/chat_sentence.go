@@ -203,6 +203,13 @@ func (w *Workspace) resolveManualSentence(ctx context.Context, s manualSentence)
 	}
 	label := sentenceLabel[s.op]
 	if !sentenceTaskOp(s.op) {
+		if len(candidates) == 0 && s.op == "manual/check" {
+			// After the last standalone merge the run is closed: say how it
+			// ended and where to check, not a generic refusal.
+			if reply, closed := w.runtime.ManualClosedRunCheckReply(ctx, w.selectedChatOrderRun(ctx)); closed {
+				return c, reply, true
+			}
+		}
 		if len(candidates) == 0 {
 			return c, "Not now: the Board offers “" + label + "” only when the goal, plan and run allow it.", true
 		}

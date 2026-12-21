@@ -600,3 +600,146 @@ func TestManualIntegrateAlreadyPresent(t *testing.T) {
 		t.Fatalf("delivered head = %q, %v, want %s", head, err, commit)
 	}
 }
+
+func TestManualChatNamedReviewerWinsOverOtherProvider(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, order := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, order.RunID, "build", order.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	// Claude is available and would normally be preferred to the worker.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(calls), "claude"), []byte(fixtureProbes+"exit 1\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	strongFixtureProviders(t, r, service, "claude")
+	reviewCtx := WithManualReviewProvider(WithMarshalChatOrder(ctx), "codex")
+	reply, err := manualStageAt(t, reviewCtx, r, service, order.RunID, "review", order.TaskID)
+	if err != nil || strings.Count(reply, "Reviewing with Codex as you asked") != 1 || !strings.Contains(reply, "Review passed") {
+		t.Fatalf("review = %q, %v", reply, err)
+	}
+	row, err := r.Store().GetMarshalReview(ctx, order.RunID, order.TaskID, 1)
+	if err != nil || row.Value.Reviewer != "marshal:codex" || row.Value.Independent == nil || row.Value.Independent.Provider != "codex" {
+		t.Fatalf("recorded review = %+v, %v", row.Value, err)
+	}
+}
+
+func TestManualCheckAfterLastMergeExplainsDelivery(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, order := manualOrderFixture(t, func() bool { return true })
+	for _, stage := range []string{"build", "merge"} {
+		if _, err := manualStageAt(t, ctx, r, service, order.RunID, stage, order.TaskID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reply, err := manualStageAt(t, WithMarshalChatOrder(ctx), r, service, order.RunID, "check", "")
+	if err != nil || !strings.Contains(reply, "already delivered") || !strings.Contains(reply, "checks on the delivered commit") || strings.Contains(reply, "merge all") {
+		t.Fatalf("check after delivery = %q, %v", reply, err)
+	}
+	attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, attempt := range attempts {
+		if attempt.Stage == "check" {
+			t.Fatalf("post-delivery request recorded a check: %+v", attempt)
+		}
+	}
+}
+
+// A run whose last task was dropped closes without delivery: a later check,
+// merge or close never claims a delivered commit and records no check.
+func TestManualCheckAfterDroppingTheLastTaskSaysNothingWasDelivered(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, service, order := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, order.RunID, "drop", order.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	row, err := r.Store().GetMarshalRun(ctx, r.ProjectID(), order.RunID)
+	if err != nil || row.Value.State != marshal.Closed || row.Value.DeliveryKind != DeliveryNotDelivered {
+		t.Fatalf("after dropping the last task: %+v, %v", row.Value, err)
+	}
+	for _, stage := range []string{"check", "merge", "close"} {
+		task := ""
+		if stage == "merge" {
+			task = order.TaskID
+		}
+		stageCtx := ctx
+		if stage == "check" {
+			// The chat may ask for a check; a merge or close is the owner's own command.
+			stageCtx = WithMarshalChatOrder(ctx)
+		}
+		reply, err := manualStageAt(t, stageCtx, r, service, order.RunID, stage, task)
+		if err != nil || !strings.Contains(reply, "closed without delivery") || strings.Contains(reply, "already delivered") || strings.Contains(reply, "delivered commit.") {
+			t.Fatalf("%s after the drop = %q, %v", stage, reply, err)
+		}
+	}
+	if reply, ok := r.ManualClosedRunCheckReply(ctx, order.RunID); !ok || !strings.Contains(reply, "closed without delivery") {
+		t.Fatalf("closed-run check reply = %q, %v", reply, ok)
+	}
+	attempts, err := r.Store().ManualAttempts(ctx, r.ProjectID(), order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, attempt := range attempts {
+		if attempt.Stage == "check" {
+			t.Fatalf("a closed undelivered run recorded a check: %+v", attempt)
+		}
+	}
+}
+
+func TestSavedReviewRequiresNamedProvider(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, s, o := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, s, o.RunID, "build", o.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Snapshot(ctx, o.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := run.Tasks[0]
+	b := OwnerSequenceTask{PlanID: run.PlanID, PlanVersion: run.PlanVersion, Digest: TaskCommandDigest(task), Attempt: 1, Commit: task.ResultCommit, Reviewer: "codex"}
+	if _, err = r.Store().SetMarshalReview(ctx, o.RunID, o.TaskID, 1, marshal.Review{Reviewer: "marshal:claude", Verdict: marshal.VerdictAccept}); err != nil {
+		t.Fatal(err)
+	}
+	if line, ok, err := r.OwnerSequenceReview(ctx, o.RunID, o.TaskID, b); err != nil || ok || line != "" {
+		t.Fatal(line, ok, err)
+	}
+	reviewCtx := WithManualReviewProvider(WithOwnerSequenceTask(WithMarshalChatOrder(ctx), b), "codex")
+	if _, err := manualStageAt(t, reviewCtx, r, s, o.RunID, "review", o.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if line, ok, err := r.OwnerSequenceReview(ctx, o.RunID, o.TaskID, b); err != nil || !ok || !strings.Contains(line, "Reviewing with Codex as you asked") {
+		t.Fatal(line, ok, err)
+	}
+	run, err = s.Snapshot(ctx, o.RunID)
+	if err != nil || !b.Matches(run, run.Tasks[0], "merge") {
+		t.Fatal("fresh verdict did not authorize the bound merge", err)
+	}
+}
+
+func TestStandaloneReviewRequiresNamedProvider(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, s, o := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, s, o.RunID, "build", o.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Store().SetMarshalReview(ctx, o.RunID, o.TaskID, 1, marshal.Review{Reviewer: "marshal:claude", Verdict: marshal.VerdictReturn, Reasons: []string{"needs changes"}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx = WithMarshalChatOrder(ctx)
+	reply, err := manualStageAt(t, ctx, r, s, o.RunID, "review", o.TaskID)
+	if err != nil || !strings.Contains(reply, "already reviewed") {
+		t.Fatalf("unnamed: %s %v", reply, err)
+	}
+	reply, err = manualStageAt(t, WithManualReviewProvider(ctx, "codex"), r, s, o.RunID, "review", o.TaskID)
+	if err != nil || !strings.Contains(reply, "Review passed") {
+		t.Fatalf("named: %s %v", reply, err)
+	}
+	for i, provider := range []string{"marshal:claude", "marshal:codex"} {
+		review, err := r.Store().GetMarshalReview(ctx, o.RunID, o.TaskID, i+1)
+		if err != nil || review.Value.Reviewer != provider {
+			t.Fatalf("attempt %d: %+v %v", i+1, review.Value, err)
+		}
+	}
+}

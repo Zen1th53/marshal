@@ -310,14 +310,13 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 	return what, false
 }
 
-// homeWeb is the Web line. It never holds the Web Board's private link:
-// that is shown only on demand (/marshal web, or w with no display).
+// homeWeb is the Web line. It never holds the Web Board's private link.
 func homeWeb(web vm.Web) string {
 	switch {
 	case web.LinkReused:
 		return "Board link reused. Press w for a new link, or run /marshal web copy."
 	case web.NoDisplay:
-		return "no display here: /marshal web shows the link to open"
+		return "no display here: /marshal web copy copies a link"
 	case web.Opened:
 		return "opened in your browser (w opens it again)"
 	}
@@ -514,6 +513,19 @@ func (v boardVisual) stateGlyph(t vm.TopBar) (mark, color string) {
 	return pick("●", "*"), toneColor(t.StateTone)
 }
 
+// inboxTop counts the queue once, plus the separate approvals the owner
+// can still answer. The decision card repeats a queue entry.
+func inboxTop(b vm.Board) vm.TopBar {
+	t := b.Top
+	t.Inbox = max(t.Inbox, b.Inbox.Count, len(b.Inbox.Lines))
+	for _, a := range b.Approvals {
+		if a.Awaiting == "owner" && (a.Status == "requested" || a.Status == "pending") {
+			t.Inbox++
+		}
+	}
+	return t
+}
+
 // homeHeader is row 0: the brand, project and mode on the left; the run
 // state with its glyph, the worker count (or the Marshal's own step), the
 // inbox count and the clock on the right. When the two halves do not fit
@@ -581,7 +593,7 @@ func (v boardVisual) homeLimit(label string, pct int) (string, bool) {
 // the halves do not fit side by side the right half gives up its last part
 // first: the clock, then weekly, then 5h.
 func (v boardVisual) homeScreenHeader(b vm.Board, cols int) string {
-	t := b.Top
+	t := inboxTop(b)
 	sep := v.fg("dim", " · ")
 	left := []string{v.bold(v.fg("accent", "MARSHAL"))}
 	if t.Project != "" {
@@ -681,7 +693,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	if w.screen != nil {
 		// Cache only the header inputs. Neither an elapsed second nor a
 		// minute rollover should cause a second read of the run.
-		top := b.Top
+		top := inboxTop(b)
 		header := boardVisual{theme: v.theme}
 		m := b.Marshal
 		page := w.boardUI.decisionFocus != "" || w.boardUI.homePage != ""
@@ -754,6 +766,14 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		content = append(content, v.homeLines("Provider homes", b.Top.ProviderHomeNotice, cols, "needs", 0)...)
 	}
 	content = append(content, v.homeLines("Now", homeNow(b), cols, "", nowMost)...)
+	if b.Paused == nil {
+		for _, check := range b.Ready.Checks {
+			if check.Label == "Git identity" && check.Mark == "bad" {
+				content = append(content, v.homeLines(check.Label, check.Text+". See Readiness for commands.", cols, "accent", 0)...)
+				break
+			}
+		}
+	}
 	if b.Paused != nil && strings.HasPrefix(b.Paused.Cause, app.NoStrongModel) {
 		content = append(content, v.homeLines("Model choice", b.Paused.Cause, cols, "accent", 0)...)
 	}
@@ -847,7 +867,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	} else if b.Top.ChooseWorkMode {
 		// The work-mode question is the From-you line; a usage-counts or
 		// crash-report ask waits beneath it.
-		content = append(content, v.homeLines("From you", workModePrompt, cols, "accent", 3)...)
+		content = append(content, v.homeLines("From you", v.workModePrompt(), cols, "accent", 3)...)
 		if needs {
 			content = append(content, v.homeLines("", from, cols, "accent", 2)...)
 		}
@@ -1296,7 +1316,13 @@ func (w *Workspace) homeYesPrimary(ctx context.Context, p homePrimary) {
 }
 
 // workModePrompt is the focused first-start choice on Home.
-const workModePrompt = "[a/A] Auto · [m/M] Manual — Auto runs every stage. Manual waits for you at each stage."
+func (v boardVisual) workModePrompt() string {
+	const prompt = "[a/A] Auto · [m/M] Manual — Auto runs every stage. Manual waits for you at each stage."
+	if v.chatKeys {
+		return "F11 to the Board, then " + prompt
+	}
+	return prompt
+}
 
 // workModeChoicePending reports whether this project still has to pick a
 // work mode: no saved settings and no goal or run history. Existing
@@ -1329,6 +1355,20 @@ func (w *Workspace) handleWorkModeKey(event KeyEvent) bool {
 	}
 	ctx := context.Background()
 	if !w.workModeChoicePending(ctx) {
+		// The Web Board may have answered the prompt since the last paint.
+		// Never redirect a mode key to the Marshal picker or architecture.
+		if !w.boardWorkModeChosen() {
+			w.refreshBoardSettings(ctx)
+			if event.Rune == 'a' {
+				// a also answers a pending architecture decision (Accept,
+				// or prepare its review again): that owner keeps the key.
+				if d, ok := w.v2DecisionNow(time.Now()); ok && d.kind == decisionArchitecture {
+					return false
+				}
+			}
+			w.setOutput("Check the current mode in the header. To change it, use /marshal settings work-mode "+mode+".", false)
+			return true
+		}
 		return false
 	}
 	w.chooseWorkMode(ctx, mode)

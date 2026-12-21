@@ -47,3 +47,25 @@ func TestHandInChecksPassedOnlyWhenEveryCheckRanAndExitedZero(t *testing.T) {
 		t.Errorf("a failed hand-in check stays failed: recorded %q", got)
 	}
 }
+
+func TestRepairSkippedBrowserCheckNotRun(t *testing.T) {
+	const cmd = "python3 -m unittest"
+	task := marshal.Task{Checks: []marshal.Check{{Command: cmd}}}
+	h := marshal.HandIn{CheckResults: []marshal.CheckResult{{Command: cmd, Passed: true}}, RuntimeObserved: []marshal.CommandRecord{{Command: cmd, Output: "OK (skipped=1)"}}}
+	if _, state, _ := handInCheckOutcome(task, h, false); state != marshal.OwnerCheckNotRun {
+		t.Fatal(state)
+	}
+	data := map[string]any{}
+	recordAcceptedChecks(data, marshal.Run{}, task, h)
+	if data[AcceptedChecksKey] != AcceptedChecksNotRun {
+		t.Fatal(data)
+	}
+}
+
+func TestFailureAfterSkippedCheck(t *testing.T) {
+	task := marshal.Task{Checks: []marshal.Check{{Command: "browser"}, {Command: "unit"}}}
+	h := marshal.HandIn{CheckResults: []marshal.CheckResult{{Command: "browser", Passed: true}, {Command: "unit"}}, RuntimeObserved: []marshal.CommandRecord{{Command: "browser", Output: "1 skipped"}, {Command: "unit", ExitCode: 1}}}
+	if cmd, state, _ := handInCheckOutcome(task, h, false); cmd != "unit" || state != marshal.OwnerCheckFailed || handInChecks(h) != AcceptedChecksFailed {
+		t.Fatalf("%s %s %s", cmd, state, handInChecks(h))
+	}
+}

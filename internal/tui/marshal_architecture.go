@@ -126,8 +126,8 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 			if err != nil {
 				return "", err
 			}
-			if browserKeptClosed() {
-				return webLinkReply(target, "Open this link to review the architecture."), nil
+			if browserKeptClosed() || remoteBoardSession() {
+				return w.webLinkReply(target, "Paste the copied link into your browser to review the architecture."), nil
 			}
 			if !w.startBackground(w.workers.context(), func(workerCtx context.Context) {
 				err := openArchitectureBoardTarget(workerCtx, open, target)
@@ -138,7 +138,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 				if err != nil {
 					w.RecordActivity(architectureFailedNote(target, err))
 				}
-				w.architectureOpenResult(err)
+				w.architectureOpenResult(target, err)
 			}) {
 				return "", errors.New("workspace is closing")
 			}
@@ -266,7 +266,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 			w.RecordActivity(architectureReadyNote())
 		}
 		if wanted {
-			w.architectureOpenResult(err)
+			w.architectureOpenResult(target, err)
 		}
 		if session == nil {
 			return
@@ -293,7 +293,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 		return "Marshal is preparing the architecture review. " + architectureReadyNote(), nil
 	}
 	if browserKeptClosed() {
-		return "Marshal is preparing the architecture view. MARSHAL_WEB_OPEN=0 keeps the browser closed: its card shows the link when it is ready.", nil
+		return "Marshal is preparing the architecture view. MARSHAL_WEB_OPEN=0 keeps the browser closed: use /marshal web copy when it is ready.", nil
 	}
 	return "Marshal is preparing a view-only architecture diagram; it opens in your browser when ready.", nil
 }
@@ -343,9 +343,9 @@ func (w *Workspace) openAcceptedArchitecture(ctx context.Context, digest string)
 		return "", err
 	}
 	if err := openArchitectureBoardTarget(ctx, open, target); errors.Is(err, errBrowserKeptClosed) {
-		return architectureAcceptedKeptClosed + w.withdrawnAfterOpen(ctx), nil
+		return w.webLinkReply(target, architectureAcceptedKeptClosed+w.withdrawnAfterOpen(ctx)), nil
 	} else if err != nil {
-		return "Could not open your browser. Open the Web Board with /marshal web and choose Architecture.", nil
+		return w.webLinkReply(target, "Could not open your browser."), nil
 	}
 	return "Opened the accepted architecture in the Web Board, read only." + w.withdrawnAfterOpen(ctx), nil
 }
@@ -559,5 +559,8 @@ func (w *Workspace) openManualReviewBrowser(ctx context.Context, m *marshalSessi
 	}
 	if err != nil {
 		w.RecordActivity(architectureFailedNote(target, err))
+		if target != "" {
+			w.memoryAnswer(w.webLinkReply(target, "Open this link to review the architecture."), false)
+		}
 	}
 }

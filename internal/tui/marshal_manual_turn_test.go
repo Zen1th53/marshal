@@ -280,3 +280,60 @@ func TestManualReviewRunningOffersNoMerge(t *testing.T) {
 		t.Fatalf("turn offered while the review runs: %+v", turn)
 	}
 }
+
+func TestSkippedExitKeepsManualAction(t *testing.T) {
+	for _, reason := range []string{marshal.CheckSkippedReason, "checks skipped (--skip-tests)"} {
+		t.Run(reason, func(t *testing.T) {
+			log := recordActions(t)
+			w := typingWorkspace(t)
+			in, run := manualIdleFlow(w, marshal.HandedIn)
+			step := in.manualTurn.step
+			if reason == marshal.CheckSkippedReason {
+				run.Tasks[0].OwnerCheckState, run.Tasks[0].OwnerCheckLine = marshal.OwnerCheckNotRun, reason
+			} else {
+				run.Tasks[0].OwnerCheckState = ""
+				run.Tasks[0].HandInChecksOmitted = true
+			}
+			in.manualTurn = nil
+			w.applyManualFlow(&in)
+			if turn := in.manualTurn; turn == nil || turn.step != step || turn.checkFailed != "" || !strings.Contains(turn.ask(), "not run") || len(manualCheckFailedTasks(run)) != 0 {
+				t.Errorf("%s: %+v", reason, turn)
+			}
+			w.setMarshalPanel(in.panel)
+			c := newTypingClock(t)
+			w.frameLinesFull(100, 30)
+			at := c.now.Add(5 * time.Second)
+			c.advance(at)
+			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: 'y', At: at})
+			c.advance(at.Add(2 * time.Second))
+			if step == "review" {
+				w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter, At: c.now})
+			}
+			if got := log.String(); !strings.Contains(got, "command /marshal "+step+" order-1") {
+				t.Errorf("y dispatched %q", got)
+			}
+		})
+	}
+}
+
+func TestDelayedRefusalExpiresAtRebuild(t *testing.T) {
+	run := marshal.Run{Tasks: []marshal.Task{{PlanTaskID: "a", State: marshal.Returned, ResultCommit: "A", ReturnsByAgent: map[string]int{"worker": 1}}}}
+	line := chatResultLine{task: "a", attempt: 1, commit: "A", inActivity: true}
+	if line.obsolete(run) {
+		t.Fatal("current return lost")
+	}
+	run.Tasks[0].State = marshal.Dispatched
+	if !line.obsolete(run) || !(chatResultLine{task: "a", failed: true}).obsolete(run) {
+		t.Fatal("rebuild still asks for recovery")
+	}
+	run.Tasks[0].State = marshal.HandedIn
+	run.Tasks[0].ResultCommit = "B"
+	line.refused = true
+	if !line.obsolete(run) {
+		t.Fatal("old refusal reached replacement")
+	}
+	run.Tasks[0].ResultCommit = "A"
+	if !line.obsolete(run) {
+		t.Fatal("old refusal reached later attempt of same commit")
+	}
+}

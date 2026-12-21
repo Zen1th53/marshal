@@ -1168,3 +1168,28 @@ func TestChecksOnlyCloseFenceRefusesChangedOwnerAndProjectContext(t *testing.T) 
 		})
 	}
 }
+
+func TestChecksOnlySkippedStillDelivers(t *testing.T) {
+	s, _, _, _ := checksOnlyFixture(t, marshal.AcceptMarshalThenUser, checksOnlyPolicy)
+	ctx := t.Context()
+	if _, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.GovernedCheck = func(_ context.Context, _, _, _, _, command string) marshal.CommandRecord {
+		return marshal.CommandRecord{Command: command, Output: "OK (skipped=1)"}
+	}
+	if decision, err := s.VerifyMerged(ctx, "run", knownCharge()); err != nil || decision != verification.ChecksOnlySkipped {
+		t.Fatalf("decision %s: %v", decision, err)
+	}
+	if err := deliverAsOwner(t, s, "run"); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.Snapshot(ctx, "run")
+	if err != nil || run.State != marshal.Closed || !run.FinalCheckSkipped || run.ChecksOnly == nil || !run.ChecksOnly.DeliveryEligible() || run.ChecksOnly.Passed() {
+		t.Fatalf("delivery %s, %+v: %v", run.State, run.ChecksOnly, err)
+	}
+	report, err := s.CompletionReport(ctx, "run")
+	if err != nil || report.ChecksLabel != "not run" {
+		t.Fatal(report.ChecksLabel, err)
+	}
+}

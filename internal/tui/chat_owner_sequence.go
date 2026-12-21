@@ -46,13 +46,17 @@ type ownerSequenceStep struct {
 	app.MarshalChatMergeTarget
 	Binding app.OwnerSequenceTask
 	Stage   string
-	Refusal string `json:",omitempty"`
+	// Reviewer is the provider the owner named for this review ("review
+	// order-1 with Codex"); "" leaves the project's review preference.
+	Reviewer string `json:",omitempty"`
+	Refusal  string `json:",omitempty"`
 }
 
 type ownerSequenceResult struct {
-	OK   bool
-	Text string
-	At   time.Time
+	AcceptedAttempt int `json:",omitempty"`
+	OK              bool
+	Text            string
+	At              time.Time
 }
 
 func parseOwnerSequence(text string) []string {
@@ -154,12 +158,15 @@ func (w *Workspace) saveOwnerSequence(ctx context.Context, text, current string)
 func bindOwnerSequence(parts []string, current string, runs map[string]marshal.Run) (ownerSequence, error) {
 	var seq ownerSequence
 	reviews := make(map[app.MarshalChatMergeTarget]ownerSequenceStep)
-	for _, ref := range splitChatOrder(parts[0], chatOrderTaskSeparator) {
+	refs, reviewer := splitNamedReviewer(parts[0])
+	for _, ref := range splitChatOrder(refs, chatOrderTaskSeparator) {
 		step, err := resolveOwnerSequenceTask(current, runs, ref)
 		if err != nil {
 			seq.Steps = append(seq.Steps, refusedOwnerSequenceStep("review", ref, err))
 			continue
 		}
+		step.Reviewer = reviewer
+		step.Binding.Reviewer = reviewer
 		if _, duplicate := reviews[step.MarshalChatMergeTarget]; duplicate {
 			return seq, fmt.Errorf("the order names %s twice for review", step.TaskID)
 		}
@@ -184,7 +191,7 @@ func bindOwnerSequence(parts []string, current string, runs map[string]marshal.R
 	}
 	if len(mergeRefs) == 0 {
 		for _, review := range seq.Steps {
-			review.Stage = "merge"
+			review.Stage, review.Reviewer = "merge", ""
 			seq.Steps = append(seq.Steps, review)
 		}
 	}
@@ -200,7 +207,8 @@ func bindOwnerSequence(parts []string, current string, runs map[string]marshal.R
 		}
 		merged[step.MarshalChatMergeTarget] = true
 		step.Stage = "merge"
-		_, reviewed := reviews[step.MarshalChatMergeTarget]
+		review, reviewed := reviews[step.MarshalChatMergeTarget]
+		step.Binding.Reviewer = review.Reviewer
 		step.Binding.DirectMerge = !reviewed
 		seq.Steps = append(seq.Steps, step)
 	}
@@ -490,7 +498,23 @@ func (w *Workspace) applyOwnerSequence(ctx context.Context, order store.Deferred
 }
 
 func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence, i int, recovering bool, request string) (ownerSequenceResult, error) {
+	mergeAttempt := seq.Steps[i].Binding.Attempt
 	step := seq.Steps[i]
+	// Saved orders from before the binding carried the provider retain
+	// the named review on their review and corresponding merge steps.
+	if step.Stage == "review" {
+		step.Binding.Reviewer = step.Reviewer
+	}
+	if step.Stage == "merge" && !step.Binding.DirectMerge {
+		for k, prior := range seq.Steps[:i] {
+			if prior.Stage == "review" && prior.MarshalChatMergeTarget == step.MarshalChatMergeTarget {
+				step.Binding.Reviewer = prior.Reviewer
+				if accepted := seq.Results[k].AcceptedAttempt; accepted != 0 {
+					mergeAttempt = accepted
+				}
+			}
+		}
+	}
 	refused := func(why string) ownerSequenceResult {
 		return ownerSequenceResult{Text: step.Stage + " " + step.TaskID + ": " + why}
 	}
@@ -513,16 +537,24 @@ func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence,
 	if step.Binding.PlanID != run.PlanID || step.Binding.PlanVersion != run.PlanVersion {
 		return refused("the saved plan changed"), nil
 	}
+	reviewResult := func() (ownerSequenceResult, error) {
+		line, ok, attempt, err := w.runtime.OwnerSequenceReviewAttempt(ctx, step.RunID, step.TaskID, step.Binding)
+		result := ownerSequenceResult{OK: ok, Text: line}
+		if ok {
+			result.AcceptedAttempt = attempt
+		}
+		return result, err
+	}
 	if step.Stage == "review" {
 		if step.Binding.Commit == "" {
 			return refused("the task had no hand-in when the order was saved"), nil
 		}
-		if line, ok, err := w.runtime.OwnerSequenceReview(ctx, step.RunID, step.TaskID, step.Binding); line != "" || err != nil {
-			return ownerSequenceResult{OK: ok, Text: line}, err
+		if result, err := reviewResult(); result.Text != "" || err != nil {
+			return result, err
 		}
 	}
 	if step.Stage == "merge" && task.State == marshal.Merged && task.ResultCommit == step.Binding.Commit &&
-		app.MarshalReviewAttempt(task) == step.Binding.Attempt {
+		app.MarshalReviewAttempt(task) == mergeAttempt {
 		return ownerSequenceResult{OK: true, Text: step.TaskID + " is already merged."}, nil
 	}
 	blocked := make(map[app.MarshalChatMergeTarget]bool)
@@ -574,6 +606,9 @@ func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence,
 	stageCtx := context.WithValue(app.WithOwnerSequenceTask(ctx, step.Binding), orderedChatStepKey{}, true)
 	if step.Stage == "review" {
 		stageCtx = app.WithManualReviewTarget(stageCtx, step.Binding.Digest)
+		if step.Reviewer != "" {
+			stageCtx = app.WithManualReviewProvider(stageCtx, step.Reviewer)
+		}
 	}
 	if step.Stage == "build" {
 		stageCtx = app.WithManualBuildQueue(stageCtx, step.Binding.Digest, nil)
@@ -600,8 +635,8 @@ func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence,
 				return refused("the saved task is missing"), nil
 			}
 			current := record.Value.Tasks[k]
-			if line, ok, err := w.runtime.OwnerSequenceReview(ctx, step.RunID, step.TaskID, step.Binding); line != "" || err != nil {
-				return ownerSequenceResult{OK: ok, Text: line}, err
+			if result, err := reviewResult(); result.Text != "" || err != nil {
+				return result, err
 			}
 			if !step.Binding.Matches(record.Value, current, step.Stage) {
 				return refused("the task changed or needs a fresh owner decision"), nil
@@ -638,9 +673,9 @@ func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence,
 		state := current.State
 		switch step.Stage {
 		case "review":
-			line, ok, err := w.runtime.OwnerSequenceReview(ctx, step.RunID, step.TaskID, step.Binding)
-			if line != "" || err != nil {
-				return ownerSequenceResult{OK: ok, Text: line}, err
+			result, err := reviewResult()
+			if result.Text != "" || err != nil {
+				return result, err
 			}
 			if saved.Value.State != marshal.Closed && step.Binding.Matches(saved.Value, current, step.Stage) {
 				// A pending admission or a review that ended without a verdict
@@ -654,7 +689,7 @@ func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence,
 			}
 		case "merge":
 			if state == marshal.Merged && saved.Value.Tasks[k].ResultCommit == step.Binding.Commit &&
-				app.MarshalReviewAttempt(saved.Value.Tasks[k]) == step.Binding.Attempt {
+				app.MarshalReviewAttempt(current) == mergeAttempt {
 				return ownerSequenceResult{OK: true, Text: step.TaskID + " is merged."}, nil
 			}
 		}

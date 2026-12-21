@@ -23,7 +23,7 @@ func TestPaletteChoosesMarshalModel(t *testing.T) {
 	if describeCompletion("/marshal") != "Marshal" {
 		t.Fatalf("/marshal completion is described as %q", describeCompletion("/marshal"))
 	}
-	if got := w.completer.ctx.Subcommands["/marshal model"]; !slices.Equal(got, app.MarshalProviders()) {
+	if got := w.completer.ctx.Subcommands["/marshal model"]; !slices.Equal(got, app.PlannerProviders()) || slices.Contains(got, "opencode") {
 		t.Fatalf("/marshal model completion = %v", got)
 	}
 

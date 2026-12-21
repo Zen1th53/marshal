@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -212,7 +213,7 @@ func TestWebBoardKeyWithoutDisplay(t *testing.T) {
 	w.mu.RLock()
 	answer := w.answer
 	w.mu.RUnlock()
-	if !strings.Contains(answer, "no display here") || webLink.FindString(answer) == "" {
+	if webLink.FindString(w.ownerLinkAnswer(answer)) == "" || !strings.Contains(answer, "no display here") || webLink.FindString(answer) != "" || !strings.Contains(answer, "/marshal web copy") {
 		t.Fatalf("answer %q", answer)
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -228,7 +229,7 @@ func TestMarshalWebCommand(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	opensWeb := func(resp string) bool {
-		return webLink.FindString(resp) != "" || strings.Contains(resp, "Web Board: opening in your browser")
+		return isWebLinkReply(resp) || strings.Contains(resp, "Web Board: opening in your browser")
 	}
 	resp, err := w.cmd.Handle(context.Background(), "/marshal web")
 	if err != nil || !opensWeb(resp) {
@@ -283,7 +284,7 @@ func TestWebBoardOpenFailureIsNotAnsweredOpening(t *testing.T) {
 }
 
 // /marshal web copy puts a fresh one-use link on the clipboard and keeps it
-// out of the answer; with no clipboard it shows the link instead.
+// out of the answer; clipboard failure must also keep the link private.
 func TestMarshalWebCopy(t *testing.T) {
 	webBoardSeams(t)
 	orig := webLinkCopy
@@ -301,7 +302,7 @@ func TestMarshalWebCopy(t *testing.T) {
 	}
 	webLinkCopy = func(*Workspace, string) (bool, error) { return false, errors.New("no clipboard") }
 	resp, _ = w.cmd.Handle(context.Background(), "/marshal web copy")
-	if webLink.FindString(resp) == "" || !strings.Contains(resp, "Could not reach the clipboard") {
+	if webLink.FindString(w.ownerLinkAnswer(resp)) == "" || webLink.FindString(resp) != "" || !strings.Contains(resp, "Could not reach the clipboard") {
 		t.Fatalf("with no clipboard: %q", resp)
 	}
 }
@@ -309,8 +310,8 @@ func TestMarshalWebCopy(t *testing.T) {
 // w opens the Web Board on one fresh one-use link and mints no other: the
 // footer names /marshal web copy for another screen and shows no link.
 // Before, w left a second, unspent link in the footer on every press, one
-// that never expired. When the browser cannot be opened, the footer shows
-// the link the opener could not spend, not a new one.
+// that never expired. When the browser cannot be opened, the footer offers
+// the unspent link in the private overlay and copies that exact link.
 func TestWebBoardKeyMintsOnlyTheLinkItOpens(t *testing.T) {
 	for _, fails := range []bool{false, true} {
 		opened := webBoardSeams(t)
@@ -351,8 +352,18 @@ func TestWebBoardKeyMintsOnlyTheLinkItOpens(t *testing.T) {
 		switch {
 		case !fails && (strings.Contains(got, "?t=") || !strings.Contains(got, "/marshal web copy")):
 			t.Fatalf("footer %q: want no link and a pointer to /marshal web copy", got)
-		case fails && !strings.Contains(got, minted[0]):
-			t.Fatalf("footer %q after a failed open: want the unspent link %q", got, minted[0])
+		case fails && (strings.Contains(got, minted[0]) || !strings.Contains(got, "/marshal web copy")):
+			t.Fatal("failed open must offer private copying")
+		}
+		if fails {
+			old := webLinkCopy
+			t.Cleanup(func() { webLinkCopy = old })
+			var copied string
+			webLinkCopy = func(_ *Workspace, link string) (bool, error) { copied = link; return true, nil }
+			w.frameLines(120, 30)
+			if !strings.Contains(w.ownerLinkAnswer(got), minted[0]) || !w.handleBoardAnswerKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied != minted[0] {
+				t.Fatal("failed opener lost its unspent link")
+			}
 		}
 		// Activity can name the link, but never its token.
 		_, token, _ := strings.Cut(minted[0], "?t=")
@@ -367,5 +378,95 @@ func TestWebBoardKeyMintsOnlyTheLinkItOpens(t *testing.T) {
 			t.Fatal("no masked link in the failed-open receipt")
 		}
 		w.Close()
+	}
+}
+
+func TestPrivateBoardLinkOnlyInOwnerOverlay(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	w.endOpening()
+	w.frameLines(80, 25)
+	link := "http://127.0.0.1:12345/?t=" + strings.Repeat("X", 43) + "#architecture"
+	reply := w.webLinkReply(link, "No display.")
+	w.recordCommandResult("/marshal web", reply, nil)
+	for _, width := range []int{30, 48, 120} {
+		lines, _, _ := w.frameLinesFull(width, 25)
+		if strings.Contains(reply+w.GetUIState().LastOutput, "XXXX") || !strings.Contains(w.ownerLinkAnswer(reply), link) || !strings.Contains(strings.Join(lines, ""), "XXXX") {
+			t.Fatal("private link must appear only in the owner overlay")
+		}
+	}
+	old := webLinkCopy
+	t.Cleanup(func() { webLinkCopy = old })
+	var copied string
+	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return false, errors.New("no clipboard") }
+	if !w.handleBoardAnswerKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied != link || !strings.Contains(w.ownerLinkAnswer(w.boardAnswerText()), link) {
+		t.Fatal("failed copy lost private link")
+	}
+	copied = ""
+	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
+	if !w.handleBoardAnswerKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied != link {
+		t.Fatal("copy did not preserve the private link")
+	}
+}
+
+func TestWebEvidenceSkippedExit(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "skipped-evidence")
+	const id = "RUN-skip"
+	run := marshal.Run{State: marshal.Reviewing, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{{PlanTaskID: "a", State: marshal.HandedIn, ResultCommit: "commit"}}}
+	s, _ := seedMarshalRunForReceiptTest(t, w, id, run)
+	h := marshal.HandIn{ResultCommit: "commit", CheckResults: []marshal.CheckResult{{Command: "browser", Passed: true}}, RuntimeObserved: []marshal.CommandRecord{{Command: "browser", Output: "OK (skipped=1)"}}}
+	if _, err := w.store.SetMarshalHandIn(t.Context(), id, "a", 1, h); err != nil {
+		t.Fatal(err)
+	}
+	evidence := w.webTaskEvidence(t.Context(), s, id, run, "")
+	if len(evidence) != 1 || len(evidence[0].Checks) == 0 || evidence[0].Checks[0] != "browser — not run" {
+		t.Fatalf("%+v", evidence)
+	}
+}
+
+func TestRemoteBoardLinkWithoutClipboard(t *testing.T) {
+	displaySeams(t, "darwin", map[string]string{"SSH_CONNECTION": "remote"})
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	link := "http://127.0.0.1:4242/?t=" + strings.Repeat("Z", 43) + "#settings/report"
+	reply, err := w.presentWebBoardLink(t.Context(), link)
+	if err != nil || !strings.Contains(w.ownerLinkAnswer(reply), link) || strings.Contains(reply, "ZZZ") {
+		t.Fatal("remote owner lost private report destination")
+	}
+}
+
+func TestDelayedBrowserFailurePreservesReportAnswer(t *testing.T) {
+	displaySeams(t, "darwin", map[string]string{"MARSHAL_WEB_OPEN": "1"})
+	oldOpen, oldCopy := webBoardOpen, webLinkCopy
+	defer func() { webBoardOpen, webLinkCopy = oldOpen, oldCopy }()
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	w.endOpening()
+	w.frameLines(120, 30)
+	base := "http://127.0.0.1:4242/?t="
+	general, report := base+strings.Repeat("G", 43), base+strings.Repeat("R", 43)+"#settings/report/example"
+	w.UseHostBoard(func(context.Context) (string, error) { return general, nil })
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	webBoardOpen = func(context.Context, string) error { close(started); <-release; return errors.New("no browser") }
+	go func() { defer close(done); w.autoStartWebBoard(t.Context()) }()
+	select {
+	case <-started:
+	case <-done:
+		t.Fatal("browser did not start")
+	}
+	w.recordCommandResult("/report", w.webLinkReply(report, "Your browser could not be opened."), nil)
+	close(release)
+	<-done
+	lines, _, _ := w.frameLinesFull(120, 30)
+	if !strings.Contains(strings.Join(lines, ""), report) {
+		t.Error("report overlay lost its private destination")
+	}
+	if strings.Contains(w.GetUIState().LastOutput, "RRRR") || strings.Contains(w.GetUIState().LastOutput, "GGGG") {
+		t.Error("private destination reached shared output")
+	}
+	var copied string
+	webLinkCopy = func(_ *Workspace, link string) (bool, error) { copied = link; return true, nil }
+	if !w.handleBoardAnswerKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied != report {
+		t.Error("c did not copy the report destination")
 	}
 }

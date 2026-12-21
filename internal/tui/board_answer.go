@@ -155,21 +155,26 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 	if !w.boardVisible() || w.diffViewer.IsOpen() || w.palette.IsOpen() || w.composing() || w.inboxView.Confirming() {
 		return false
 	}
+	seq := w.outputSeq.Load()
 	out := w.boardAnswerText()
 	if out == "" {
 		return false
 	}
 	if event.Type == KeyRune && event.Rune == 'c' {
-		if link := webLinkInAnswer(out); link != "" {
+		if isWebLinkReply(out) {
+			link := w.answerDestination(out, seq)
+			if link == "" {
+				return false
+			}
 			sure, err := w.copyBoardLink(link)
 			note := "Clipboard: link copied."
 			if err != nil {
-				note = "Clipboard: unavailable. Select the link in your terminal to copy it."
+				note = "Clipboard unavailable. Select the link above."
 				w.recordBoardCommandFailure(note)
 			} else if !sure {
 				note = "Clipboard: link sent to the terminal. Check that it pastes."
 			}
-			base, _, _ := strings.Cut(out, "\nClipboard: ")
+			base, _, _ := strings.Cut(out, "\nClipboard")
 			w.setOutput(base+"\n"+note, false)
 			return true
 		}
@@ -309,7 +314,7 @@ func answerTaskDropped(text string, b model.Board) bool {
 func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) ([]string, int) {
 	inner := max(1, w-4-boxInset(w))
 	title := " ANSWER "
-	privateLink := webLinkInAnswer(text) != ""
+	privateLink := isWebLinkReply(text)
 	if privateLink {
 		title = " WEB BOARD LINK "
 		text = strings.TrimPrefix(text, webLinkHeading+"\n")

@@ -76,10 +76,15 @@ var v2Getenv = os.Getenv
 // v2GOOS is the platform the display check reads; tests replace it.
 var v2GOOS = runtime.GOOS
 
-// headlessDisplay reports whether this machine has no screen a browser
-// could open on: Linux (or another Unix desktop) with neither DISPLAY nor
-// WAYLAND_DISPLAY set. macOS and Windows always have one.
+func remoteBoardSession() bool {
+	return v2Getenv("SSH_CONNECTION") != "" || v2Getenv("SSH_TTY") != "" || v2Getenv("SSH_CLIENT") != ""
+}
+
+// A browser or clipboard on an SSH host may belong to another desktop.
 func headlessDisplay() bool {
+	if remoteBoardSession() {
+		return true
+	}
 	switch v2GOOS {
 	case "darwin", "windows", "ios", "android":
 		return false
@@ -349,10 +354,7 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 	}
 	c.NoDisplay = w.architectureNoDisplay()
 	d.link = w.architectureCardLink(g)
-	// The link is always on the card, as text the owner can copy by hand
-	// (over SSH, in tmux, with no browser here): the clipboard is not
-	// reliable there. The card is the owner's screen only; the link never
-	// goes to Activity, a file or the Marshal.
+	// The views expose availability only. Never render the credential.
 	c.Link = d.link
 	c.SelfApproval = w.selfApprovalLine(g, now)
 	if g.autoReview {

@@ -86,20 +86,20 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
 | `Enter` / `y`, `n` | On Home, answer the **From you** decision card. The keys beside the choices show what each answer does. |
 | `y` | With no decision card, open a confirmation for the step named in **From you**. Press `Enter` a moment later to run it. Pressing `y` again keeps the confirmation open. On the requirements card `y` confirms all at once (so does `Enter` on the open card), and `s` opens the line to type a correction. In Manual, the step can be a build, review, merge, final check or delivery. After fixing a missing Git identity, confirm the build again to retry. |
-| `w` | Open the Web Board in your browser. With no display, the answer shows its link (as `/marshal web` does). |
+| `w` | Open the Web Board in your browser. With no display, the answer offers to copy a private link (as `/marshal web` does). |
 | `r` | On a pause card, a failed-build card or the crash card (the card shows `r report this`): open **Report a problem** in the Web Board for that failure. The crash card fills in its `MR-` id; a pause or failed build fills in the run or task. Nothing is sent until you press **Submit** there. On the launch-blocked card `r` still retries, and elsewhere on Home bare `r` does nothing (**Ctrl+K**, then `run`). `/report` and **Ctrl+K** → **Report a problem** open the same form; `/report --terminal` builds the local report in the terminal instead. |
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `Ctrl+K` (`^K more` on the home) or `Space` | Open the action palette to find views, inspectors and other actions by name. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Alerts are the `notifications` setting: `/marshal settings notifications on\|off` (the old `/notify` still works as an alias). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
 | `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Inside tmux, `Enter` or `d` detaches this terminal and work keeps running. A standalone terminal that owns running work stays open until it finishes or you use **Stop**. |
-| `Ctrl+X` twice | **Stop**. Press again a moment after the question, within ten seconds. |
+| `Ctrl+X` or `Shift+X` twice | **Stop**. Press again a moment after the question, within ten seconds. |
 | `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
 **Typing a sentence on the Board.** Home takes the five keys above, F11, and the keys shown on an active prompt. Press Ctrl+K for other actions. A bare letter or digit waits a moment before it can act. When more typing follows at once, no key acts: the text is dropped and the footer says how to write to the Marshal (`s`, then type). A sentence typed straight after `s` keeps its `s` in the line to the Marshal. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back. `j` and `k` (moving through a list) and `s` act at once.
 
 ### Stop and Continue
 
-Use **Stop** from Board Home with `Ctrl+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
+Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
 
 When a pause calls for a plan change, review and approve the amendment. Press
 `y` and then `Enter` on the terminal paused card, or click **Resume with amended
@@ -127,7 +127,7 @@ Board keys act on the Board and are never typed into the line to the Marshal. Th
 - A letter or digit acts a moment after you press it, and not at all when more typing follows at once. `Esc` or `Backspace` in that moment takes it back, and the footer says "Nothing was done."
 - `j` and `k` move through lists. Pressed quickly one after another they are not typing.
 - Press `Enter` a moment after opening a confirmation. It applies to the step named in the question. Typing a sentence cancels the question.
-- `Ctrl+X` asks first. Press it again a moment later to confirm **Stop**. Any other key, typed text or a click dismisses the question.
+- `Ctrl+X` or `Shift+X` asks first. Press the same shortcut again a moment later to confirm **Stop**. Any other key, typed text or a click dismisses the question.
 - In a picker, typed text closes the picker and chooses nothing. `Enter` chooses a row only a moment after the last letter, digit, `j` or `k`; the arrows move at once.
 - `/` still opens the command line when you type a command in one go (`/view classic`, `Enter`). A command typed there, such as `/quit`, runs as typed.
 
@@ -203,9 +203,9 @@ When the chat's program exits three times in a row, each time within 30 seconds 
 
 The Web Board is the Board as a simple web page. It updates live (at most four times a second) and works at phone width, so you can follow and steer a run from a phone through your own remote desktop to this computer.
 
-- It starts with the Board but does not open a browser tab by itself: `w`, the palette entry **Open the Board in the browser** or `/marshal web` open it, each time on a fresh one-use link. To have it open at start, set `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1`. When `w` opens your browser, it makes only the one link the browser takes, and the footer shows no link: for another screen, `/marshal web copy` puts a fresh link on the clipboard; `/marshal web` names only the address. On a computer with no display (`/marshal web`, or `w`), or when `w` or `/marshal web` cannot open the browser, the footer shows the link the browser did not take, and you open it in a browser on that computer.
+- It starts with the Board but does not open a browser tab by itself: `w`, the palette entry **Open the Board in the browser** or `/marshal web` open it, each time on a fresh one-use link. To have it open at start, set `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1`. When `w` opens your browser, it makes only the one link the browser takes, and the footer shows no link: for another screen, `/marshal web copy` puts a fresh link on the clipboard. On a computer with no display (`/marshal web`, or `w`), or when `w` or `/marshal web` cannot open the browser, select the private link in the answer or press `c` to copy it. Keep it out of recordings and shared terminals. Paste it into a browser on that computer.
 - It runs inside the open Board and closes when the Board process exits. A detach leaves it running. `/marshal web copy` puts a fresh one-use link on the clipboard (with `pbcopy` on macOS), for a browser other than the one the Board opened. It listens on `127.0.0.1` only, at a random port, and never on the network.
-- The link carries a private, random secret (`http://127.0.0.1:PORT/?t=…`) that works once. The page takes it out of the address bar and the history at once and trades it for the page's own secret, which it keeps for that browser tab only (a reload still works) and sends with each request. No cookie is used. A copy of the link left anywhere else (the footer, the browser's history, the command that opened the browser) is worthless once your page has opened; run `/marshal web` again for a new link, for example for a second tab. If a link was already used by something else when your page opens it, the Web Board shuts every page out and says so: open a new link. Without a link the page shows no data and can do nothing; a link from an earlier Board no longer works. **Do not share the link: anyone on this computer who has it can act for you on the Board.** It never goes to Activity, the Marshal chat or any file the Marshal reads.
+- The link carries a private, random secret (`http://127.0.0.1:PORT/?t=…`) that works once. The page takes it out of the address bar and the history at once and trades it for the page's own secret, which it keeps for that browser tab only (a reload still works) and sends with each request. No cookie is used. A copy of the link left anywhere else (the clipboard, the browser's history, the command that opened the browser) is worthless once your page has opened; run `/marshal web` again for a new link, for example for a second tab. If a link was already used by something else when your page opens it, the Web Board shuts every page out and says so: open a new link. Without a link the page shows no data and can do nothing; a link from an earlier Board no longer works. **Do not share the link: anyone on this computer who has it can act for you on the Board.** It never goes to Activity, the Marshal chat or any file the Marshal reads.
 
 ### What the page shows
 
@@ -225,11 +225,11 @@ The typed approval commands remain available for advanced workflows.
 | On the page | The same as in the terminal |
 |---|---|
 | The paused card's named button, or `y` then `Enter` after a moment on Web Home | Press `y` and then `Enter` after a moment to take the action shown, such as **Retry the task**, **Continue**, or **Rerun the final check**. After a Manual worker finishes but MARSHAL cannot record its work, **Retry the task** tries to record the kept work again. |
-| **Stop** or **Continue** | `Ctrl+X` twice for Stop, or **Ctrl+K**, then **Continue**. |
+| **Stop** or **Continue** | `Ctrl+X` or `Shift+X` twice for Stop, or **Ctrl+K**, then **Continue**. |
 | **Wait until …** | `w` on the paused card, then `Enter` a moment later |
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
 | A decision card's buttons | `Enter` or `y` for the first choice under **From you**, or `n` for the second. The plan review keeps its own confirmation. |
-| **Open Architecture** from the terminal card | Enter opens the Web Board at **Architecture**, where you can review and accept the proposal. The card shows a one-use link as text; copy it by hand. Over SSH, forward the port in the link and open it in your browser. |
+| **Open Architecture** from the terminal card | Enter opens the Web Board at **Architecture**, where you can review and accept the proposal. Use `/marshal web copy` for a private link. Over SSH, forward the port in the link and open it in your browser. |
 | **Comment** (plan and other cards; the architecture card has no Comment choice, so comment on the **Architecture** page) | moves you to the **Tell the Marshal…** box |
 | **Retry in a fresh session** in the task’s **Details** | `/marshal retry <task> fresh-session`. Other task actions, including reassign and return for rework, also appear in the selected task’s **Details** when available. |
 | **Tell the Marshal…** + **Send** (at most 2000 characters) | `s` on the Board opens or retries the chat as needed and sends the message as yours. On the Web, `/goal`, `/say`, `/msg` and `/handoff` run as typed commands. In Manual, you can give a step as a sentence (“Plan it.” or “Build order-12.”). |
@@ -339,7 +339,7 @@ governed edition nothing is automatic: the card stays, and `/marshal reassign`
 
 On the terminal Board, press **Ctrl+K**, then `architecture`, to open the Web Board at **Architecture**.
 On Home, **Ctrl+K**, then `decide`, shows the waiting card; on the architecture card, Enter
-opens the review, and the card shows its link as text. In the terminal
+opens the review. In the terminal
 Architecture view, `o` opens the review directly. In Marshal's own chat (`/view chat native`), questions
 the Marshal writes to `.marshal/proposals/` appear as Board cards at the end
 of its turn.
@@ -361,7 +361,7 @@ These filters change the view, not the accepted architecture.
 The review, comments and **Accept architecture** are in the Web Board’s
 **Architecture** section, above the NOW diagram. A loading message appears
 while the review opens. After a goal finishes, `/marshal architecture` opens
-the accepted map. The architecture card carries a one-use link to this
+the accepted map. During acceptance, `/marshal web copy` copies a link to this
 section. Browser Back walks the review’s own navigation steps first.
 
 The review opens in **Technical** mode with the roomy diagram. **Logic**

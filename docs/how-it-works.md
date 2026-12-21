@@ -14,7 +14,7 @@ does plain orders itself (see [Manual planning](#manual-planning); a
 step-by-step start is in [Working in Manual](getting-started.md#working-in-manual)).
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Use **Stop** on the Board (`Ctrl+X` twice in the terminal) to stop running work.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Use **Stop** on the Board (`Ctrl+X` or `Shift+X` twice in the terminal) to stop running work.
 
 ---
 
@@ -33,13 +33,13 @@ Board buttons and one-use Board links under `marshal serve` need a local secret.
 A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; press **Confirm all** on the Web Board, or `y` on the Board (one press confirms them all; on the open card, `Enter` does the same). To change an answer, type a correction: **Type a correction** on the Web Board, or `s` on the Board.
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
-2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press **Ctrl+K**, then `decide`, for the card, then Enter to open the Web Board's **Architecture** page, where you can review, comment and accept. The terminal card has no other key; it shows the review link as text when available. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance. When you accept, Activity says "Architecture accepted · continuing" and the run goes on by itself.
+2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press **Ctrl+K**, then `decide`, for the card, then Enter to open the Web Board's **Architecture** page, where you can review, comment and accept. Use `/marshal web copy` to copy the private review link. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance. When you accept, Activity says "Architecture accepted · continuing" and the run goes on by itself.
 3. **Task Decomposition**: Each task names a concrete code change. Checks of behavior that already exists belong in the plan acceptance criteria or the final check. Each task specifies:
    - Target files or directories.
    - Assigned worker provider.
    - Objective acceptance criteria.
    - Executable verification checks (e.g., unit test commands, linter runs).
-4. **Plan Approval**: In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, Marshal asks you once before approving. In the governed edition, you approve the plan. You can choose **Plan** from **Ctrl+K** after a run starts and use **Stop** with `Ctrl+X` twice on the Board.
+4. **Plan Approval**: In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, Marshal asks you once before approving. In the governed edition, you approve the plan. You can choose **Plan** from **Ctrl+K** after a run starts and use **Stop** with `Ctrl+X` or `Shift+X` twice on the Board.
 
 Marshal reserves the task IDs `integration` and `r<number>-integration` (for
 example `r2-integration`) for its integration worktrees, regardless of

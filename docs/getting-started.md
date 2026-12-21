@@ -3,13 +3,13 @@
 This guide walks you through your first project with Marshal: from a fresh Git repository to merged code. Sections 1 to 3 are the same for everyone. Then you choose a work mode: sections 4 to 9 follow an **Auto** run, and [Working in Manual](#working-in-manual) follows **Manual** from zero.
 
 > [!WARNING]
-> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Press `Ctrl+X` twice on the Board to use **Stop**.
+> **Host Execution Notice**: In the default edition, workers run under your account using each provider's own sandbox settings. The governed edition adds Marshal's OS confinement. A worker has its own copy of the code (a Git worktree), but it runs as you and can read and change other files on this computer. In default Auto, Marshal approves the imported plan and starts work. If the plan reduces guarantees, Marshal asks you to confirm first. Delivery requires your architecture acceptance and a passing final check. Press `Ctrl+X` or `Shift+X` twice on the Board to use **Stop**.
 
 ---
 
 ## 1. Prepare your Project
 
-Before the first run, install and sign in to at least one coding CLI: Claude Code (`claude`), Codex (`codex`), OpenCode (`opencode`) or Antigravity (`agy`). Marshal does not install them. With none installed, the first screen lists each supported CLI as "not installed" with its install command (for example `npm i -g @openai/codex` for Codex) and waits: install one, then press `r` to check again, Enter to go on to the Board without one, or `q` to quit. It shows the same screen on every start until one can plan. You also need Git and tmux 3.3a or newer (`tmux -V` shows your version; see [Installation](installation.md)).
+Before the first run, install and sign in to at least one coding CLI: Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`). OpenCode is available for worker tasks only. Marshal does not install them. With none installed, the first screen lists each supported CLI as "not installed" with its install command (for example `npm i -g @openai/codex` for Codex) and waits: install one, then press `r` to check again, Enter to go on to the Board without one, or `q` to quit. It shows the same screen on every start until one can plan. You also need Git and tmux 3.3a or newer (`tmux -V` shows your version; see [Installation](installation.md)).
 
 Marshal works inside any standard Git repository. Navigate to an existing project or create a fresh one:
 
@@ -48,7 +48,7 @@ Keep `.marshal/` and the former `.marshal-extreme/` directory local. Marshal ref
 
 Opening Marshal does not read, hash or index your project's files, however large the folder is. The project index and the file digests are built only when a function needs them: drafting or checking the architecture, the planner's project-context read for a goal, a knowledge or search query, and delivery verification. While the index is built, the Board shows its progress (for example `Indexing this project: 1,240 of 5,800 files`) and stays usable. Marshal never sizes or reads a Git project at launch, and a folder that is not a Git project opens a folder Board with no scan.
 
-Marshal opens inside a managed tmux environment displaying **the Board**. The **Web Board** (the full interface) starts with it, but no browser tab opens by itself: press `w` to open it. On a computer with no display, `w` or `/marshal web` shows its private link to open. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
+Marshal opens inside a managed tmux environment displaying **the Board**. The **Web Board** (the full interface) starts with it, but no browser tab opens by itself: press `w` to open it. On a computer with no display, `w` or `/marshal web` offers to copy a private link. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
 
 ## 3. The first-run screen and readiness
 
@@ -67,7 +67,7 @@ The first time a project opens, one screen holds everything Marshal needs from y
 
 There is no "Who plans?" question. Marshal chooses the planner by itself from the providers that are installed, switched on in the project's settings, signed in and not out of limit. It prefers Claude Code, then Codex, then the others, and it keeps the planner you chose earlier while that one can plan. Claude Code plans on `opus` and Codex on `gpt-6.2-sol` when your installed CLI offers them, unless you chose a model. If no provider can plan, the screen shows only the provider rows and the usage-counts question: sign in or install, press `r` to check again, `Enter` to go on to the Board without a Marshal chat, or `q` to quit.
 
-**Changing the Marshal later.** Any of Claude Code, Codex, Antigravity and OpenCode can be the Marshal, each in its own interface. The first-run screen does not show this; it is always available afterwards.
+**Changing the Marshal later.** Claude Code, Codex or Antigravity can be the Marshal, each in its own interface. The first-run screen does not show this; it is always available afterwards.
 
 - Provider: choose **Change the Marshal** from **Ctrl+K**, move to a row, and press `Enter` a moment later (`Esc` keeps the current one). `/marshal model <provider>` does the same. When you switch back to a provider, its chat continues its earlier conversation.
 - Model: `/model select claude <model>`, `/model select codex <model>` or `/model select opencode <provider/model>`. `/model show` shows the choices and `/opencode models` lists what your OpenCode offers. The Marshal chat runs the chosen model from its next start. Antigravity's Marshal runs Gemini 4 Neon when agy offers it; otherwise agy's own default model, and the Activity says so. Details: [Providers](providers.md#model-selection-and-configuration).
@@ -138,7 +138,7 @@ write to the Marshal, press `s` first, or work in the chat (`Enter` or `F11`).
 To start work, describe what you want built:
 
 - **From the Board**: press `s`. The composer opens at the bottom of the Board (`to the Marshal › …`). Type your goal and press `Enter`.
-- **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. The chat opens in the provider's own interface (Claude Code, Codex, Antigravity or OpenCode). `/view chat native` picks Marshal's own chat instead, where Marshal shows the messages and replies itself, and `/view chat tmux` goes back; the chat header shows which one is active. In this command `native` means Marshal's own chat, not the provider's interface. `F11` or `Alt+→` brings the keyboard back to the Board.
+- **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. The chat opens in the provider's own interface (Claude Code, Codex or Antigravity). `/view chat native` picks Marshal's own chat instead, where Marshal shows the messages and replies itself, and `/view chat tmux` goes back; the chat header shows which one is active. In this command `native` means Marshal's own chat, not the provider's interface. `F11` or `Alt+→` brings the keyboard back to the Board.
 
 The chat opens empty and waits for your first message. Internal memory requests stay out of the conversation, and ordinary chat is excluded from memory suggestions.
 
@@ -167,7 +167,7 @@ Only you can accept. **In default Auto, delivery requires your architecture acce
 
 After the final check passes, the run waits on one `Deliver to <branch>` card. Select **Deliver** on Web Home, including when using `marshal serve` without a terminal Board, or press `Enter` or `y` on the terminal card.
 
-**No browser here (SSH, tmux on a server without a display):** Choose **Decide the waiting card** from **Ctrl+K**, then press Enter on the architecture card to open its one-use Web Board link. The card shows the link as text; copy it by hand. Over SSH, forward the Web Board port before opening the link, as described in [Troubleshooting](troubleshooting.md).
+**No browser here (SSH, tmux on a server without a display):** Choose **Decide the waiting card** from **Ctrl+K**, then press Enter on the architecture card to open its one-use Web Board link. Use `/marshal web copy` to copy a private link. Over SSH, forward the Web Board port before opening the link, as described in [Troubleshooting](troubleshooting.md).
 
 In default Auto, architecture findings appear on the Web Board as work is integrated. If delivery stops on a missing owner or dependency, open **Architecture**, review the generated revision for the integrated code, and accept it. Then retry delivery from Home. [Reviewing a generated revision](architecture-workspace.md#marshal-writes-the-next-revision-from-the-code)
 
@@ -180,7 +180,7 @@ Next, the Marshal decomposes the architecture into discrete, small tasks. Each t
 - Scope of files to create or modify.
 - Concrete check criteria (e.g. `go test -v ./...` or `npm test`).
 
-In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, it asks you once before approving. In the governed edition, you approve the plan. Choose **Plan** from **Ctrl+K** to read the plan once the run exists. Use **Stop** from the Board with `Ctrl+X` twice or from the Web Board toolbar.
+In default Auto, Marshal approves the imported plan and starts workers. If the plan reduces guarantees, it asks you once before approving. In the governed edition, you approve the plan. Choose **Plan** from **Ctrl+K** to read the plan once the run exists. Use **Stop** from the Board with `Ctrl+X` or `Shift+X` twice or from the Web Board toolbar.
 
 ---
 
@@ -244,7 +244,7 @@ marshal
 Answer the setup question (section 3; Marshal chooses who plans by itself), then press
 `m` or `M`. The header shows `Manual`, and the Marshal chat starts, briefed for
 Manual. Press `Enter` (or `F11`) to open it: it docks on the left, in the
-provider's own interface (Claude Code, Codex, Antigravity or OpenCode). `F11`
+provider's own interface (Claude Code, Codex or Antigravity). `F11`
 switches between the chat and the Board.
 
 The first time Claude Code runs in a folder, it asks whether you trust the
@@ -452,7 +452,7 @@ filesystem cannot clone the folder. Marshal never installs dependencies for you.
 
 Plain `marshal` runs the Board in tmux. Closing the terminal window detaches, and running `marshal` again returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
-`marshal serve` goes one step further. It starts a host that runs the project by itself, so runs and the Web Board keep going with no Board open at all. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host running, and Board decisions continue. `marshal board` prints a one-use link to open the Web Board. Stop the host with `Ctrl-C` in its terminal.
+`marshal serve` goes one step further. It starts a host that runs the project by itself, so runs and the Web Board keep going with no Board open at all. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host running, and Board decisions continue. `marshal board` prints a private one-use link without opening a browser. With `--json`, read the `URL` field. Keep this output out of logs. Stop the host with `Ctrl-C` in its terminal.
 
 Board buttons and one-use Board links under `marshal serve` need a local secret. Marshal creates it by itself, in a private file in your home folder; you do nothing. In the governed edition they also stay off until Marshal has tested at start that workers cannot reach its control sockets. If that test fails, you can still watch the run, but buttons and links are refused, with the reason.
 

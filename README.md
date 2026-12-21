@@ -112,7 +112,7 @@ In the default edition, workers run as your OS user with their provider's sandbo
 Those settings can let workers read or change files outside the worktree and use the network.
 Use a dedicated project directory. Marshal refuses `/` and `$HOME` as project roots.
 
-Stop (`Ctrl+X` on the terminal Board or **Stop** on the Web Board) stops the work and keeps
+Stop (`Ctrl+X` or `Shift+X` twice on the terminal Board or **Stop** on the Web Board) stops the work and keeps
 everything, including the chat, run, and worktrees. **Continue** resumes the work.
 Press `q` to ask to leave the terminal Board or detach in tmux. Work keeps running.
 
@@ -140,7 +140,7 @@ Set up Marshal (https://github.com/Zen1th53/marshal) on this computer. Marshal i
 
 Rules for this job:
 - Do not create a test project. Do not run `marshal init`, `marshal doctor` or `marshal` itself, and do not change any Git repository.
-- Never use sudo or install system packages without first showing me the exact command and getting my yes.
+- Never use sudo or install system packages. Show me the exact command and why I need it.
 - Do not sign in to anything for me, and do not read, print or copy credentials or tokens.
 - Do not run `claude auth status`: it rewrites Claude Code's settings file. Use only the read-only checks below.
 - Run every check from a new empty folder: cd "$(mktemp -d)"
@@ -153,18 +153,18 @@ Rules for this job:
 
 2. Install and set up. Run exactly:
    curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
-   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and tmux (installing them with Homebrew on macOS), lists the coding agents it finds and registers the anonymous install count. It never runs sudo without a terminal to answer. If it fails, show me its last lines and stop.
+   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and tmux and lists the coding agents it finds. If Git or tmux is missing, it prints the command for me to run and exits with status 1. If it fails, show me its last lines and stop.
 
 3. Left to do. If the installer printed "Left to do:", go through it:
    - A PATH line: run it in this session (export PATH="$HOME/.local/bin:$PATH").
-   - A sudo command (Git or tmux on Linux): show it to me and run it only after I say yes. Check `git --version` / `tmux -V` again afterwards.
+   - A package command for Git or tmux: leave it for me to run.
    - macOS without Homebrew and no Git: ask me to run `xcode-select --install` (it opens a dialog).
    - "too old" tmux that the package manager cannot upgrade (Ubuntu 22.04 ships 3.2a): do not build it from source. Tell me I need Ubuntu 24.04 or newer, Debian 12 or newer, or a tmux built from source.
    Then `marshal version` must print a line that starts with "Marshal v".
 
 4. Readiness. Run `marshal setup status`. It only reports and changes nothing. In this empty folder "No project is open" and "This directory is not part of a Git repository" are expected; ignore them. Tell me about any other line whose status is not READY or OPTIONAL.
 
-5. Coding agents. For each of claude, codex, opencode and agy: run `command -v <name>` and, if found, `<name> --version`. Marshal needs at least one. Reviews and final checks use fresh sessions; another provider is preferred when available, but the same provider can be used in a new session. Do not install any of them unless I ask.
+5. Coding agents. For each of claude, codex, opencode and agy: run `command -v <name>` and, if found, `<name> --version`. Marshal needs Claude Code, Codex or Antigravity to plan. OpenCode can work on tasks. Reviews and final checks use fresh sessions; another provider is preferred when available, but the same provider can be used in a new session. Do not install any of them unless I ask.
    Sign-in, read-only only:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
@@ -329,8 +329,8 @@ Plain `marshal` runs in tmux. Closing the terminal window detaches while the cha
 workers keep running. Run `marshal` again from the same repository to return.
 
 Use `marshal serve` to host the project independently of either Board. From another terminal
-in the same project, attach the terminal Board with `marshal tui --serve-host` or get a Web
-Board link with `marshal board`. A governed host issues links only after its worker socket
+in the same project, attach the terminal Board with `marshal tui --serve-host` or open the Web
+Board with `marshal board`. A governed host issues links only after its worker socket
 isolation test passes. Work continues while the host runs, even with both Boards closed.
 [Host mode](docs/getting-started.md#running-without-a-terminal-attached)
 
@@ -355,18 +355,18 @@ edition adds OS confinement and runs workers on Linux. [Installation and source 
 ### Installer options and what it changes
 
 By default the installer puts `marshal` in `~/.local/bin`, adds that folder to `PATH` with one line in
-your shell's startup file (only when it is not on `PATH` already), checks Git and tmux, and registers
-the anonymous install count (telemetry). It never installs a coding CLI and never runs `sudo` without a
-terminal to answer. Set these variables in front of `sh` to change that:
+your shell's startup file (only when it is not on `PATH` already), and checks Git and tmux. If either is missing, it explains why,
+prints the command for you to run and exits with status 1. It never installs other software or runs
+`sudo`. Set these variables in front of `sh` to customize installation.
 
 | Variable | Effect | Default |
 |---|---|---|
 | `MARSHAL_INSTALL_DIR` | folder for the `marshal` binary | `$HOME/.local/bin` |
 | `MARSHAL_VERSION` | release tag to install, for example `v0.8.3` | latest release |
 | `MARSHAL_NO_MODIFY_PATH=1` | leave shell startup files alone and print the `PATH` line instead | edit the file |
-| `MARSHAL_INSTALL_DEPS=0` | only report a missing Git or tmux, never install it | install it |
-| `MARSHAL_INSTALL_YES=1` | answer yes to the installer's questions (still no `sudo` without a terminal) | ask |
-| `MARSHAL_INSTALL_NONINTERACTIVE` | any value: never ask, print the commands instead (also set when `CI` is) | ask on a terminal |
+| `MARSHAL_INSTALL_DEPS` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
+| `MARSHAL_INSTALL_YES` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
+| `MARSHAL_INSTALL_NONINTERACTIVE` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
 | `MARSHAL_CLOUD_ENDPOINT=off` | skip the install count and save telemetry as disabled | register |
 
 ### Telemetry

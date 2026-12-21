@@ -154,6 +154,7 @@ func (s *MarshalService) savePausedPlanDraft(ctx context.Context, runID string, 
 	run.ApprovalScopeDigest = ""
 	run.CloseAuthorization, run.ChecksOnly, run.DesignReview = nil, nil, nil
 	run.ManualVerificationCommit = ""
+	run.FinalCheckSkipped = false
 	event, err := s.decisionEvent(runID, "", events.EventTypeMarshalPlanAmended, map[string]any{"plan_version": p.Version, "draft": true})
 	if err != nil {
 		return run, err
@@ -199,6 +200,7 @@ func (s *MarshalService) resumeApprovedAmendment(ctx context.Context, runID stri
 	run.ApprovalScopeDigest = marshalApprovalDigest(p.ApprovalScopeDigest, run)
 	run.Pause, run.CloseAuthorization, run.ChecksOnly = nil, nil, nil
 	run.ManualVerificationCommit = ""
+	run.FinalCheckSkipped = false
 	run.State = marshal.Approved
 	event, err := s.decisionEvent(runID, "", events.EventTypeMarshalPlanAmended, map[string]any{"plan_id": p.ID, "plan_version": p.Version, "removed_tasks": removed})
 	if err != nil {

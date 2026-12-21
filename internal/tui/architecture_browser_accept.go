@@ -199,7 +199,7 @@ func (w *Workspace) openArchitectureFrom(ctx context.Context, digest string) {
 			return
 		}
 		w.memoryAnswer("The architecture could not be opened: "+plainArchitectureError(err), true)
-	} else if webLinkInAnswer(response) != "" || strings.HasPrefix(response, "Opened the accepted") || strings.HasPrefix(response, "Could not open") {
+	} else if isWebLinkReply(response) || strings.HasPrefix(response, "Opened the accepted") || strings.HasPrefix(response, "Could not open") {
 		w.memoryAnswer(response, false)
 	}
 }
@@ -212,14 +212,14 @@ const architectureOpening = "Opening the architecture in your browser…"
 
 // architectureOpened is the footer answer once the browser was asked to open
 // the page; it stays until the owner accepts or does something else.
-var architectureOpened = "The architecture is open in your browser. No page? Press o: its card shows the link."
+var architectureOpened = "The architecture is open in your browser. No page? Use /marshal web copy."
 
 // architectureNoBrowser is the footer answer when no browser could be opened.
-var architectureNoBrowser = "Your browser could not be opened. The architecture card shows the link as text: copy it by hand."
+var architectureNoBrowser = "Your browser could not be opened. Use /marshal web copy."
 
 // architectureKeptClosed is the footer answer when MARSHAL_WEB_OPEN=0 kept
 // the browser closed.
-var architectureKeptClosed = "The architecture is ready. MARSHAL_WEB_OPEN=0 keeps the browser closed: its card shows the link as text; copy it by hand."
+var architectureKeptClosed = "The architecture is ready. MARSHAL_WEB_OPEN=0 keeps the browser closed: use /marshal web copy."
 
 // architectureShownURL is the Board's address without its key or fragment.
 func architectureShownURL(raw string) string {
@@ -239,14 +239,14 @@ func architectureOpenedNote(raw string) string {
 
 func architectureFailedNote(raw string, err error) string {
 	if errors.Is(err, errBrowserKeptClosed) {
-		return "Architecture view is ready; MARSHAL_WEB_OPEN=0 keeps the browser closed. The architecture card shows the link (" + architectureShownURL(raw) + "): copy it by hand."
+		return "Architecture view is ready; MARSHAL_WEB_OPEN=0 keeps the browser closed. Use /marshal web copy (" + architectureShownURL(raw) + ")."
 	}
-	return "Architecture view: your browser could not be opened. The architecture card shows the link (" + architectureShownURL(raw) + ")."
+	return "Architecture view: your browser could not be opened. Use /marshal web copy (" + architectureShownURL(raw) + ")."
 }
 
 // architectureOpenResult replaces the "Opening…" answer, while it is still
 // shown, with what happened.
-func (w *Workspace) architectureOpenResult(err error) {
+func (w *Workspace) architectureOpenResult(target string, err error) {
 	text, isError := architectureOpened, false
 	if errors.Is(err, errBrowserKeptClosed) {
 		text = architectureKeptClosed
@@ -254,9 +254,12 @@ func (w *Workspace) architectureOpenResult(err error) {
 		text, isError = architectureNoBrowser, true
 	}
 	w.mu.Lock()
-	still := w.answer == architectureOpening
+	still := w.answer == architectureOpening || strings.HasPrefix(w.answer, "Marshal is preparing the architecture") || strings.HasPrefix(w.answer, "Marshal is preparing a view-only architecture") || strings.HasPrefix(w.answer, "Architecture view: ")
 	w.mu.Unlock()
 	if still {
+		if err != nil && target != "" {
+			text = w.webLinkReply(target, text)
+		}
 		w.memoryAnswer(text, isError)
 	}
 }

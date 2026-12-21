@@ -239,7 +239,7 @@
   }
 
   var taskTone = { merged: "ok", review: "vio", building: "info", waiting: "", cancelled: "muted", dropped: "muted" };
-  function rework(t) { var m = /^rework (\d+)/.exec(t.note || ""); return m ? +m[1] : 0; }
+  function rework(t) { if (t.returns != null) return t.returns; var m = /^rework (\d+)/.exec(t.note || ""); return m ? +m[1] : 0; }
   // A worker in words: its provider and number ("claude · worker 1"). The raw
   // lane name stays in the task drawer.
   function laneWords(name, provider) {
@@ -268,12 +268,44 @@
     }
     return null;
   }
-  function bucket(t) {
-    if (t.state === "merged" || t.state === "review" || t.state === "cancelled" || t.state === "dropped") return t.state;
-    if (rework(t)) return "sentback";
-    if (t.state === "building") return "building";
-    if (t.state === "waiting") return "waiting";
-    return "other";
+  // Sent back is history. A task can also be building again.
+  function matchesFilter(t, key) {
+    if (key === "all") return true;
+    if (key === "sentback") return rework(t) > 0;
+    if (key === "other") return !["building", "review", "waiting", "merged", "cancelled", "dropped"].includes(t.state);
+    return t.state === key;
+  }
+  function taskCounts(f) {
+    var counts = {};
+    filters.forEach(function (x) {
+      counts[x[0]] = f.tasks.filter(function (t) { return matchesFilter(t, x[0]); }).length;
+    });
+    return counts;
+  }
+  // activeCounts is the one count Home and Work show: the task rows, or the
+  // header's lane counts for a frame that carries no rows.
+  function activeCounts(f) {
+    if (f.tasks && f.tasks.length) return taskCounts(f);
+    return { building: f.top.workers || 0, review: f.top.reviewing || 0, sentback: 0 };
+  }
+  function workCountWords(counts) {
+    return counts.building + " building · " + counts.review + " reviewing";
+  }
+  // workSentence is the terminal's work sentence with its active part
+  // rebuilt from the same counts. Queued and stuck tasks stay; a sentence
+  // about the run as a whole (all merged, delivered, last run) is kept.
+  function workSentence(text, counts) {
+    text = String(text || "");
+    var runs = /^(Current run · )(.+)( · \d+ of \d+ merged in other runs \(\d+\))$/.exec(text);
+    if (runs) return runs[1] + workSentence(runs[2], counts) + runs[3];
+    var parts = text ? text.split(" · ") : [];
+    var lanes = /^\d+ building$/.test(parts[0] || "") && /^\d+ reviewing$/.test(parts[1] || "");
+    var rest = lanes ? parts.slice(2) : parts;
+    var extras = rest.length > 0 && rest.every(function (x) { return /^\d+ (queued|stuck)$/.test(x); });
+    if (!lanes && !extras && text !== "none running") return text;
+    var out = counts.building || counts.review ? [workCountWords(counts)] : [];
+    out = out.concat(extras ? rest : []);
+    return out.length ? out.join(" · ") : "none running";
   }
   // stateChips is a task's state in plain words, one chip per state: "sent
   // back 1×" and "building" are two marks, not one.
@@ -796,8 +828,7 @@
   }
 
   // ---- Home ------------------------------------------------------------------
-  function heroSentence(f) {
-    var n = f.nowLine;
+  function heroSentence(f, n) {
     if (n.chatPrompt) return n.chatPrompt;
     if (n.chatStartup) return n.chatStartup;
     if (f.decision && f.decision.kind === "provider-homes") return f.decision.title;
@@ -821,9 +852,14 @@
     show(id, lines.length > 0);
   }
   function renderHome(f) {
+    var counts = activeCounts(f);
+    var workCounts = workCountWords(counts);
+    // The terminal sentence counts live lanes. Both Web pages count the
+    // task rows, so its active part is rebuilt from them.
+    var now = Object.assign({}, f.nowLine, { work: workSentence(f.nowLine.work, counts) });
     renderCommandWaits("home-command-waits", f);
     renderReviewWaits(f);
-    setText("now", heroSentence(f));
+    setText("now", heroSentence(f, now));
     setText("earlier-runs", f.nowLine.earlierRuns);
     show("earlier-runs", !!f.nowLine.earlierRuns);
     var choice = f.top.chooseWorkMode && settingCapability(f, "work-mode");
@@ -842,7 +878,7 @@
       }
     }
     var ph = phase(f), p = f.plan, nums = clear($("nums"));
-    renderFacts(f, ph);
+    renderFacts(f, ph, now, workCounts);
     var bits = [];
     var lead = clear($("prog-lead"));
     if (p.total) { lead.appendChild(el("b", "", String(p.done))); lead.appendChild(document.createTextNode(" of " + p.total + " " + completionWord(f))); }
@@ -850,11 +886,12 @@
     if (f.top.built) bits.push([String(f.top.built), f.top.failed ? " built" : " built · waiting for you"]);
     if (f.top.failed) bits.push([String(f.top.failed), (f.top.failed > 1 ? " failed their check" : " failed its check") + " · your call"]);
     if (p.waiting) bits.push([String(p.waiting), " waiting"]);
-    if (ph === "run" || ph === "paused" || f.top.workers || f.top.reviewing) {
-      bits.push([String(f.top.workers || 0), " building"], [String(f.top.reviewing || 0), " reviewing"]);
+    if (ph === "run" || ph === "paused" || counts.building || counts.review) {
+      bits.push([String(counts.building), " building"], [String(counts.review), " reviewing"]);
     }
     if (p.mergedPerHr) bits.push([String(p.mergedPerHr), " merged per hour"]);
-    if (p.reworked) bits.push([String(p.reworked), " sent back"]);
+    // Sent back counts tasks, as the Work filter does, not return events.
+    if (counts.sentback) bits.push([String(counts.sentback), " sent back"]);
     if (p.etaSec > 0) bits.push(["≈ " + dur(p.etaSec), " to go"]);
     bits.forEach(function (b, i) {
       if (i) nums.appendChild(document.createTextNode(" · "));
@@ -954,14 +991,13 @@
   // renderFacts is the headline as two labelled facts: what the Marshal does
   // and what the work does. #now keeps the same words as one sentence for a
   // screen reader.
-  function renderFacts(f, ph) {
-    var n = f.nowLine || {};
+  function renderFacts(f, ph, n, workCounts) {
     show("home-facts", !!(n.marshal || n.work || n.stallWaiting));
     // A newer release is one quiet line; installing stays typed in the terminal.
     var upd = (f.system || {}).updateAvailable || "";
     setText("home-update", upd ? "MARSHAL " + upd + " is available · /update install in the terminal" : "");
     show("home-update", !!upd);
-    if (!changed("facts", [n.marshal, n.work, n.stallWaiting, f.top.workers, f.top.reviewing, ph])) return;
+    if (!changed("facts", [n.marshal, n.work, n.stallWaiting, workCounts, ph])) return;
     function split(text) {
       text = String(text || "");
       var i = text.indexOf(" · ");
@@ -970,7 +1006,7 @@
     var m = split(pageTurn(n.marshal)), w = split(n.work);
     setText("fact-marshal", m[0]); setText("fact-marshal-sub", m[1]);
     setText("fact-work", n.stallWaiting || w[0]);
-    setText("fact-work-sub", n.stallWaiting ? "" : w[1] || (ph === "run" ? (f.top.workers || 0) + " building · " + (f.top.reviewing || 0) + " reviewing" : ""));
+    setText("fact-work-sub", n.stallWaiting ? "" : w[1] || (ph === "run" ? workCounts : ""));
   }
   // placeSays puts the conversation first on Home while the Marshal waits
   // for an answer (the needs-you card), and below the progress otherwise, so
@@ -1107,7 +1143,7 @@
   function renderSummary(f, ph) {
     var ul = $("sum-cards");
     var on = (ph === "run" || ph === "paused") && f.tasks.length > 0;
-    var building = f.tasks.filter(function (t) { return t.state === "building"; });
+    var building = f.tasks.filter(function (t) { return matchesFilter(t, "building"); });
     var back = f.tasks.filter(function (t) { return rework(t) > 0; });
     var warn = f.workers.filter(function (w) { return w.reason || w.tagTone === "bad" || w.tagTone === "warn"; });
     if (!changed("summary", [on, building.map(function (t) { return t.id; }), back.map(function (t) { return t.id; }),
@@ -1202,6 +1238,12 @@
   // ---- Work ------------------------------------------------------------------
   var filter = "all";
   var filters = [["all", "All"], ["building", "Building"], ["review", "In review"], ["sentback", "Sent back"], ["waiting", "Waiting"], ["merged", "Merged"], ["cancelled", "Cancelled"], ["dropped", "Dropped"], ["other", "Other"]];
+  function focusHomeAction() {
+    setTimeout(function () {
+      var p = $("primary");
+      if (!$("card").hidden && !p.hidden) p.focus();
+    }, 0);
+  }
   function renderWork(f) {
     renderCommandWaits("work-command-waits", f);
     var p = f.plan, ph = phase(f);
@@ -1228,6 +1270,12 @@
     // own branch, until the run delivers itself.
     var undelivered = ph !== "finished" && !f.lastRun && !f.nowLine.manualDelivered && f.tasks.some(function (t) { return t.state === "merged"; });
     setText("work-merged-note", undelivered ? mergedNote(f) : "");
+    if (undelivered && (f.top.finalization === "delivery_ready" || f.paused && f.paused.kind === "final_check")) {
+      var decision = link("#home", "Review delivery decision");
+      decision.addEventListener("click", focusHomeAction);
+      $("work-merged-note").appendChild(document.createTextNode(" "));
+      $("work-merged-note").appendChild(decision);
+    }
     show("work-merged-note", undelivered);
     var none = f.tasks.length === 0;
     $("work-empty").hidden = true;
@@ -1252,18 +1300,17 @@
     var manual = String(f.top.workMode || "").toLowerCase() === "manual";
     var next = manual ? "It is delivered to " + target + " when the run's last task is merged." :
       "Delivery to " + target + " waits for the run's final check.";
+    if (f.paused && f.paused.kind === "final_check") next = "The final check needs your attention.";
     if (f.top.finalization === "delivery_ready") {
       var refused = f.decision && String(f.decision.changedNote || "").startsWith("Deliver anyway");
-      next = (refused ? "The final check refused this result. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
+      var skipped = f.decision && String(f.decision.changedNote || "").includes("Some integrated tests were not run.");
+      next = (refused ? "The final check refused this result. " : skipped ? "Some integrated tests were not run. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
     }
     if (f.top.finalization === "delivering") next = "Delivery to " + target + " is in progress.";
     return "Merged work sits on this run's integration branch. " + next;
   }
   function renderFilters(f) {
-    var counts = {};
-    filters.forEach(function (x) { counts[x[0]] = 0; });
-    counts.all = f.tasks.length;
-    f.tasks.forEach(function (t) { counts[bucket(t)]++; });
+    var counts = taskCounts(f);
     if (filter === "other" && !counts.other) filter = "all";
     if (!changed("filters", [counts, filter])) return;
     var box = clear($("filters"));
@@ -1278,7 +1325,7 @@
     });
   }
   function renderTasks(f) {
-    var rows = f.tasks.filter(function (t) { return filter === "all" || bucket(t) === filter; });
+    var rows = f.tasks.filter(function (t) { return matchesFilter(t, filter); });
     var lanes = f.lanes.items.map(function (x) { return [x.name, x.provider, x.model, x.effort, x.task, x.step, x.reviewing]; });
     if (!changed("tasks", [rows, lanes, route.task])) return;
     var tb = clear($("task-rows"));
@@ -1386,7 +1433,8 @@
     setText("pl-accepted", p.accepted ? cap(p.accepted) : "");
     var stats = [];
     if (p.mergedPerHr) stats.push(p.mergedPerHr + " merged per hour");
-    if (p.reworked) stats.push(p.reworked + " sent back");
+    var sentback = activeCounts(f).sentback;
+    if (sentback) stats.push(sentback + " sent back");
     if (p.tokensKnown || p.tokens) stats.push(compact(p.tokens) + " tokens used");
     if (p.etaSec > 0) stats.push("≈ " + dur(p.etaSec) + " to go");
     setText("pl-stats", stats.join(" · "));
@@ -1412,10 +1460,11 @@
   function renderLanes(f) {
     var l = f.lanes;
     show("w-lanes", l.items.length > 0 || !!f.top.run);
-    // With no lane, say what is going on in the counts the header shows: a
-    // review in progress is work, so "no worker is running" would be wrong.
-    var reviewing = f.top.reviewing || 0;
-    setText("la-empty", reviewing > 0 ? "No worker is building · " + reviewing + " reviewing" : "No worker is running.");
+    // With no lane, say what is going on in the task counts Home shows too:
+    // a review in progress is work, so "no worker is running" would be wrong.
+    var counts = activeCounts(f);
+    setText("la-empty", counts.building > 0 ? workCountWords(counts) :
+      counts.review > 0 ? "No worker is building · " + counts.review + " reviewing" : "No worker is running.");
     if (!changed("lanes", l.items.map(function (x) { return [x.name, x.model, x.effort, x.provider, x.task, x.step, x.reviewing, x.selected, x.process, x.turn, x.note, x.signal, x.waiting]; }))) { tickLanes(); return; }
     var tb = clear($("la-rows"));
     l.items.forEach(function (x, i) {
@@ -3744,11 +3793,13 @@
   // settingRowsWithApplied shows a value the server just confirmed at once.
   // The next frame can still carry the old value for a moment; it must not
   // flash back. The override ends when a frame holds the value (or 30 s pass).
-  function settingRowsWithApplied(rows, applied, nowMs) {
+  function settingRowsWithApplied(rows, applied, nowMs, revision) {
     return rows.map(function (row) {
       var a = applied[row.key];
       if (!a) return row;
-      if (row.value === a.value || nowMs - a.at > 30000) { delete applied[row.key]; return row; }
+      // A locked run or a newer saved choice supersedes this tab's receipt.
+      var currentMode = row.key === "work-mode" && (row.lockedReason || revision >= a.revision);
+      if (currentMode || row.value === a.value || nowMs - a.at > 30000) { delete applied[row.key]; return row; }
       // A pair's effective and next values are words (mergeChoiceRows), its configured value "<model> <effort>".
       var shown = row.effectiveWords ? pairWords(a.value) : a.value;
       return Object.assign({}, row, { value: a.value, effective: shown, next: shown });
@@ -3812,7 +3863,7 @@
     if (!changed("settings", [route.name === "settings", f.top.version, f.top.project, f.top.run, r.telemetryAsk, r.telemetryOn, r.defaults, r.sessionLabel, f.plan.tokens, f.plan.tokensKnown, f.v, s, f.settings, f.marshalModelRule, Object.keys(settingApplied).join(), ((f.settingsActions || {}).capabilities || []).map(function (c) { return [c.op, c.target, c.revision, c.values]; })])) return;
     var settings = f.settings || { rows: [], changes: [] };
     if (!f.marshalModelRule) invalidMarshalModel = null;
-    var rows = settingRowsWithApplied(mergeChoiceRows(settings.rows || []), settingApplied, Date.now());
+    var rows = settingRowsWithApplied(mergeChoiceRows(settings.rows || []), settingApplied, Date.now(), settings.revision);
     // A choice the server already holds is no longer a change.
     var prevFocus = document.activeElement && document.activeElement.getAttribute ? document.activeElement.getAttribute("aria-label") : "";
     rows.forEach(function (row) { if (settingStaged[row.key] === row.value) delete settingStaged[row.key]; });
@@ -3931,7 +3982,7 @@
           if (receipt.status === "applied") {
             if (workerGrant(key) && receipt.result) replies.push(receipt.result);
             delete settingStaged[key];
-            settingApplied[key] = { value: value, at: Date.now() };
+            settingApplied[key] = { value: value, at: Date.now(), revision: receipt.revision };
             done++;
             return true;
           }
@@ -4560,6 +4611,8 @@
     var saved = savedSetting();
     if (saved && saved.requestId === body.requestId) {
       clearTimeout(settingReceiptTimer);
+      // The server now knows this request. Retrying its preview is obsolete.
+      clear($("command-recovery"));
       if (waiting) scheduleSettingReceipt(true);
       else forgetSetting();
     }
@@ -5334,10 +5387,7 @@
         }
         return;
       }
-      setTimeout(function () {
-        var p = $("primary");
-        if (!$("card").hidden && !p.hidden) p.focus();
-      }, 0);
+      focusHomeAction();
     });
     ["all", "steps", "req"].forEach(function (name, i, all) {
       var id = { all: "tab-all", steps: "tab-steps", req: "tab-req" }[name];

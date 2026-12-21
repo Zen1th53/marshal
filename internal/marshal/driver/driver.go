@@ -489,6 +489,8 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 		record.Stderr = redaction.Diagnostic(record.Stderr)
 		if record.ExitCode != 0 {
 			record.Output = redaction.Diagnostic(record.Output)
+		} else {
+			record.Output = redaction.RedactBoardLinks(record.Output)
 		}
 	}()
 

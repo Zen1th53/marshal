@@ -42,10 +42,10 @@ func (w *Workspace) marshalWebCopy() (string, error) {
 	}
 	sure, err := w.copyBoardLink(url)
 	if err != nil {
-		return webLinkReply(url, "Could not reach the clipboard."), nil
+		return w.webLinkReply(url, "Could not reach the clipboard."), nil
 	}
 	if !sure {
-		return "Sent a new Web Board link to your terminal's clipboard. If paste finds nothing, run /marshal web to see it (in tmux, set-clipboard must be on).", nil
+		return w.webLinkReply(url, "Sent a new Web Board link to your terminal's clipboard. If paste finds nothing, select the link above (in tmux, set-clipboard must be on)."), nil
 	}
 	return "Copied a new Web Board link to the clipboard. Paste it in a browser on this computer; it works once and can act for you, so keep it private.", nil
 }
@@ -60,7 +60,7 @@ func (w *Workspace) copyBoardLink(link string) (bool, error) {
 // copyToClipboard writes text with pbcopy on macOS, and as OSC 52 to the
 // terminal elsewhere.
 func copyToClipboard(w *Workspace, text string) (bool, error) {
-	if runtime.GOOS == "darwin" {
+	if runtime.GOOS == "darwin" && !remoteBoardSession() {
 		if path, err := exec.LookPath("pbcopy"); err == nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()

@@ -81,6 +81,7 @@ func (MarshalPlan) Name() string { return "marshal/plan" }
 // ManualPlanning invokes an explicit stage against the goal in the command envelope.
 type ManualPlanning struct {
 	Stage, Text, TaskDigest string
+	ReviewProvider          string `json:",omitempty"`
 	Source                  string `json:",omitempty"`
 }
 

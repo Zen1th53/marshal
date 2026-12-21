@@ -936,6 +936,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// outputSeq alone).
 	if len(popup) == 0 && quitKind == quitAskNone && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && overlayAnswer != "" {
 		r := l.Overlay(0)
+		if isWebLinkReply(overlayAnswer) {
+			overlayAnswer = restoreBoardLink(overlayAnswer, w.answerDestination(overlayAnswer, seq))
+		}
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
 		answerOpen = true

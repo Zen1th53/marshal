@@ -92,9 +92,8 @@ type mergeRefusalHookKey struct{}
 
 // WithMergeRefusalHook has a Manual merge that is refused pass the one-line
 // refusal ("order-4 not merged: its check failed: AssertionError") to fn, so
-// the surface that asked can show it beside the whole answer. handInKept is
-// true when the refusal left the hand-in as it was.
-func WithMergeRefusalHook(ctx context.Context, fn func(line string, handInKept bool)) context.Context {
+// the surface that asked can show it beside the whole answer. The task is the original hand-in.
+func WithMergeRefusalHook(ctx context.Context, fn func(line string, task marshal.Task)) context.Context {
 	return context.WithValue(ctx, mergeRefusalHookKey{}, fn)
 }
 
@@ -364,6 +363,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	seen := ""
 	if stage == "review" {
+		if provider := ManualReviewProvider(ctx); provider != "" && !slices.Contains(handInReviewProviders, provider) {
+			return "", errors.New("unknown review provider")
+		}
 		seen = ManualReviewTarget(ctx)
 	}
 	if marshal.ManualSafeguardsOptional || stage == "review" {
@@ -545,9 +547,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if !p.Goal.Matches(goal) {
 		return "", model.ErrGoalConflict
 	}
-	if run.State == marshal.Closed && standaloneManualRun(run) && (stage == "close" || stage == "merge") {
-		// A merge already delivered this run; asking again changes nothing.
-		return s.manualDeliveryReply(ctx, runID, run, "This run is already delivered. "), nil
+	if reply, closed := s.manualClosedRunReply(ctx, runID, run, stage); closed {
+		return reply, nil
 	}
 	if stage != "review" {
 		if err := startDeferredBoardCommand(ctx); err != nil {
@@ -642,6 +643,48 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		checkedMerge, err = ReadManualCheckedMerge(ctx, s.Store, runID, run.Tasks[i])
 		if err != nil {
 			return "", err
+		}
+	}
+	if provider := ManualReviewProvider(ctx); stage == "review" && (provider != "" || sequence.Reviewer != "") {
+		if sequenced && provider != sequence.Reviewer {
+			return "", model.ErrConflict
+		}
+		i := taskIndex(run, taskID)
+		if i < 0 {
+			return "", manualStageReady(run, stage, taskID)
+		}
+		task := run.Tasks[i]
+		if !sequenced {
+			sequence = OwnerSequenceTask{Reviewer: provider, Attempt: MarshalReviewAttempt(task), Commit: task.ResultCommit}
+		}
+		prior, readErr := s.Store.GetMarshalReview(ctx, runID, taskID, sequence.Attempt)
+		if readErr != nil && !errors.Is(readErr, model.ErrNotFound) {
+			return "", readErr
+		}
+		if readErr == nil && !sequence.acceptsReviewer(prior.Value) && MarshalReviewAttempt(task) == sequence.Attempt {
+			// Allocate an immutable evidence slot for a new verdict without
+			// counting a return or rebuilding the owner's result.
+			task = task.HandInSnapshot()
+			run.Tasks[i] = task
+			if err := manualStageReady(run, stage, taskID); err != nil {
+				return "", err
+			}
+			hand, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, sequence.Attempt)
+			if err != nil {
+				return "", err
+			}
+			if hand.Value.ResultCommit != sequence.Commit {
+				return "", model.ErrConflict
+			}
+			event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalTaskHandedIn, map[string]any{"result_commit": sequence.Commit, "review_again_with": sequence.Reviewer})
+			if err != nil {
+				return "", err
+			}
+			run.Tasks[i].EvidenceAttemptBase++
+			if err = s.saveCommandResult(ctx, runID, run, rev, &event, &hand.Value, sequence.Attempt+1); err != nil {
+				return "", err
+			}
+			seen = TaskCommandDigest(run.Tasks[i])
 		}
 	}
 	if checkedMerge.Attempt == 0 {
@@ -857,7 +900,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			if unavailable := unavailableCheckCommands(handIn.Value); len(unavailable) > 0 {
 				return "", fmt.Errorf("a check could not run: %s. Make the command available, then run the check again", strings.Join(unavailable, ", "))
 			}
-			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, handInAttempt); err == nil && s.isPrimaryReview(row.Value) {
+			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, handInAttempt); err == nil && s.isPrimaryReview(row.Value) && sequence.acceptsReviewer(row.Value) {
 				attemptOutcome = "already reviewed"
 				if err := s.clearReviewWait(ctx, runID, run, task); err != nil {
 					return "", err
@@ -890,6 +933,13 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		if verdict == "" {
 			return "", model.ErrConflict
+		}
+		if provider := ManualReviewProvider(ctx); provider != "" {
+			defer func() {
+				if retErr == nil && reply != "" {
+					reply = reviewProviderConfirmation(provider) + reply
+				}
+			}()
 		}
 		if err := s.clearReviewWait(context.WithoutCancel(ctx), runID, run, task); err != nil {
 			return "", err
@@ -1001,8 +1051,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				// output, so the Activity line has it too.
 				why := manualOneLine(plainMergeRefusal(refused.Reason))
 				attemptOutcome = "not merged: " + why
-				if fn, _ := ctx.Value(mergeRefusalHookKey{}).(func(string, bool)); fn != nil {
-					fn(refused.OneLine(), true)
+				if fn, _ := ctx.Value(mergeRefusalHookKey{}).(func(string, marshal.Task)); fn != nil {
+					fn(refused.OneLine(), run.Tasks[taskIndex(run, taskID)])
 				}
 				retry := "merge it again"
 				if marshal.ManualSafeguardsOptional {
@@ -1090,7 +1140,15 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if result != verification.VerifiedComplete {
 			return fmt.Sprintf("Final check did not pass: %s.", firstNonEmpty(manualCheckWords[result], "the result is not complete")), nil
 		}
-		return "Final check passed. Next: close the run, which puts the work on your branch (" + manualNext("close", "") + ").", nil
+		after, err := s.Snapshot(ctx, runID)
+		if err != nil {
+			return "", err
+		}
+		summary := "Final check passed."
+		if after.FinalCheckSkipped {
+			summary = skippedFinalTests
+		}
+		return summary + " Next: close the run, which puts the work on your branch (" + manualNext("close", "") + ").", nil
 	case "close":
 		if err := s.closeManualRun(ctx, runID, actor); err != nil {
 			return "", err
@@ -1332,16 +1390,20 @@ func handInChecks(h marshal.HandIn) string {
 	if len(h.CheckResults) == 0 || len(unavailableCheckCommands(h)) > 0 {
 		return AcceptedChecksNotRun
 	}
+	status := AcceptedChecksPassed
 	start := len(h.RuntimeObserved) - len(h.CheckResults)
 	for i, check := range h.CheckResults {
 		if !check.Passed {
 			return AcceptedChecksFailed
 		}
+		if h.CheckSkipped(i) {
+			status = AcceptedChecksNotRun
+		}
 		if start >= 0 && h.RuntimeObserved[start+i].Command == check.Command && h.RuntimeObserved[start+i].ExitCode != 0 {
 			return AcceptedChecksFailed
 		}
 	}
-	return AcceptedChecksPassed
+	return status
 }
 
 // taskHandInChecks is handInChecks for the checks the task has now: a check
@@ -1449,10 +1511,11 @@ func (s *MarshalService) deliverMergedManual(ctx context.Context, runID, taskID,
 	if err == nil {
 		where := "The work is delivered."
 		if after, err := s.Snapshot(ctx, runID); err == nil {
-			passed := slices.ContainsFunc(after.Tasks, func(t marshal.Task) bool {
-				return t.PlanTaskID == taskID && t.OwnerCheckOutcome() == marshal.OwnerCheckPassed
-			})
-			return s.manualDeliveryReplyChecked(ctx, runID, after, fmt.Sprintf("%s %s. ", taskID, done), passed), nil
+			check := ""
+			if i := taskIndex(after, taskID); i >= 0 {
+				check = mergeReceiptCheck(after.Tasks[i])
+			}
+			return s.manualDeliveryReplyChecked(ctx, runID, after, fmt.Sprintf("%s %s. ", taskID, done), check), nil
 		}
 		return fmt.Sprintf("%s %s. %s", taskID, done, where), nil
 	}
@@ -1485,14 +1548,69 @@ func ManualDeliveryNotice(ctx context.Context, st *store.Store, projectID, runID
 	return ManualDeliveryCheckWarning
 }
 
+// manualClosedRunNotDelivered answers a check, merge or close asked of a
+// standalone Manual run the owner closed before anything was delivered.
+const manualClosedRunNotDelivered = "This run was closed without delivery: your branch is unchanged."
+
+// manualClosedRunReply explains a check, merge or close asked of a standalone
+// Manual run that is already closed, from how it closed: delivered, or closed
+// without delivery. It records nothing: a check attempt here would also
+// change the recorded delivery notice. ok is false for any other run or stage.
+func (s *MarshalService) manualClosedRunReply(ctx context.Context, runID string, run marshal.Run, stage string) (string, bool) {
+	if run.State != marshal.Closed || !standaloneManualRun(run) {
+		return "", false
+	}
+	switch stage {
+	case "check", "close", "merge":
+	default:
+		return "", false
+	}
+	if run.DeliveryKind == DeliveryNotDelivered {
+		if stage == "check" {
+			return manualClosedRunNotDelivered + " There is no delivered commit to check, and no check was started.", true
+		}
+		return manualClosedRunNotDelivered + " Nothing is left to " + stage + ".", true
+	}
+	if stage == "check" {
+		reply := "This run is already delivered. The final check cannot run after delivery. Run your checks on the delivered commit."
+		if where := s.manualDeliveredWhere(ctx, run); where != manualDeliveredSomewhere {
+			reply += " " + where + "."
+		}
+		return reply, true
+	}
+	// A merge already delivered this run; asking again changes nothing.
+	return s.manualDeliveryReply(ctx, runID, run, "This run is already delivered. "), true
+}
+
+// ManualClosedRunCheckReply is the reply to a final check asked of the
+// standalone Manual run runID once it is closed; ok is false while the run
+// is open or is not a standalone Manual run. Nothing is recorded.
+func (r *Runtime) ManualClosedRunCheckReply(ctx context.Context, runID string) (string, bool) {
+	s := r.Marshal()
+	if s == nil || runID == "" {
+		return "", false
+	}
+	record, err := s.Store.GetMarshalRun(ctx, s.ProjectID, runID)
+	if err != nil {
+		return "", false
+	}
+	return s.manualClosedRunReply(ctx, runID, record.Value, "check")
+}
+
 func (s *MarshalService) manualDeliveryReply(ctx context.Context, runID string, run marshal.Run, prefix string) string {
-	return s.manualDeliveryReplyChecked(ctx, runID, run, prefix, false)
+	return s.manualDeliveryReplyChecked(ctx, runID, run, prefix, "")
+}
+
+func mergeReceiptCheck(task marshal.Task) string {
+	if task.MergeCheckSkipped {
+		return marshal.OwnerCheckNotRun
+	}
+	return task.OwnerCheckOutcome()
 }
 
 // manualDeliveryReplyChecked is manualDeliveryReply for a delivery that
-// follows a merge: taskPassed says the merged task's own check passed (it ran
-// again at the merge), so the reply never says that no check is set.
-func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID string, run marshal.Run, prefix string, taskPassed bool) string {
+// follows a merge. Only two verified runs earn a repeat pass.
+func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID string, run marshal.Run, prefix string, check string) string {
 	notice := ManualDeliveryNotice(ctx, s.Store, s.ProjectID, runID, run)
 	if notice == ManualDeliveryNoFinalCheck {
 		// The short notice still names the branch the work is on, and says
@@ -1501,7 +1619,9 @@ func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID s
 			notice += " " + where + "."
 		}
 		setup := manualFinalCheckSetup
-		if taskPassed {
+		if check == marshal.OwnerCheckNotRun {
+			notice += " Your check was not run."
+		} else if check == marshal.OwnerCheckPassed {
 			notice += " " + manualTaskCheckPassedAtMerge
 			setup = manualFinalCheckOptional
 		}
@@ -1514,6 +1634,9 @@ func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID s
 		return notice
 	}
 	text := prefix + s.manualDeliveredWhere(ctx, run) + "."
+	if run.FinalCheckSkipped {
+		text += " " + skippedFinalTests
+	}
 	if notice == ManualDeliveryCheckWarning {
 		text += " Marshal has no passing final check for this delivery. Marshal cannot run the final check after delivery: run your project's own checks on the delivered commit to verify it."
 	}
@@ -1805,6 +1928,10 @@ func observedCheckExits(h marshal.HandIn) string {
 	for i, check := range h.CheckResults {
 		if record := h.RuntimeObserved[start+i]; record.Command == check.Command {
 			if record.CheckCouldNotRun() {
+				continue
+			}
+			if record.CheckSkipped() {
+				exits = append(exits, manualBuildText(check.Command, 200)+" (not run)")
 				continue
 			}
 			exits = append(exits, fmt.Sprintf("%s (exit %d)", manualBuildText(check.Command, 200), record.ExitCode))

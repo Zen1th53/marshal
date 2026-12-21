@@ -75,11 +75,11 @@ func TestNextCardKeys(t *testing.T) {
 	if w.currentNext() == nil {
 		t.Fatal("the card did not open")
 	}
-	// d shows the Web Board link on a headless terminal.
+	// d offers a private link on a headless terminal.
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: 'd'}) {
 		t.Fatal("d was not taken by the card")
 	}
-	if w.verView.Load() || !strings.Contains(dvOutput(w), link) {
+	if w.verView.Load() || !strings.Contains(dvOutput(w), "/marshal web copy") || w.webBoard().copyLink != link {
 		t.Fatalf("completion details did not go to the Web Board: %q", dvOutput(w))
 	}
 	if w.currentNext() == nil {

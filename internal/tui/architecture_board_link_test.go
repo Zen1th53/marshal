@@ -326,6 +326,9 @@ func TestHostedArchitectureFragmentStaysInBrowserHandoff(t *testing.T) {
 		t.Fatal("the opener error returned a hosted review address")
 	}
 	w.openManualReviewBrowser(t.Context(), m, review.URL)
+	if !strings.Contains(w.ownerLinkAnswer(quitAnswer(w)), target) {
+		t.Fatal("lost the hosted review destination")
+	}
 	notes := w.noteList()
 	if len(notes) == 0 || !strings.Contains(notes[0].Text, "could not be opened") {
 		t.Fatal("a failed browser handoff did not record Activity")

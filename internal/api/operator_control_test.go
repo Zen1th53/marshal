@@ -19,6 +19,7 @@ func TestOperatorControlPreservesMutationBindings(t *testing.T) {
 		control.RunPause{}, control.RunResume{}, control.RunStop{}, control.TaskRetry{},
 		control.MarshalPlan{Goal: "write file"},
 		control.ManualPlanning{Stage: "architecture", Text: "write file"},
+		control.ManualPlanning{Stage: "review", Text: "order-1", TaskDigest: "attempt", ReviewProvider: "codex"},
 		control.MarshalAmendDecide{Digest: "reviewed-amendment", Approve: true},
 		control.MarshalAmend{Reason: "a clarify scope"},
 		control.MarshalAuthorizeDelivery{Digest: "reviewed-delivery"},

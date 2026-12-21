@@ -66,6 +66,17 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 	if b.Settings.Rows == nil {
 		b.Settings.Rows = settingscatalog.Rows(marshal.DefaultSettings(), 0)
 	}
+	// The background settings probe can predate the owner's choice or
+	// still be showing catalogue defaults on the first paint.
+	if mode := b.Top.WorkMode; mode != "" {
+		for i := range b.Settings.Rows {
+			row := &b.Settings.Rows[i]
+			if row.Key == "work-mode" && row.Value != mode {
+				row.Value, row.Effective, row.Next = mode, mode, mode
+				row.Source = "project"
+			}
+		}
+	}
 	w.addSessionSettings(&b.Settings)
 	w.addV2ReadyActions(&b.Ready)
 }
@@ -559,6 +570,9 @@ func buildV2Workers(in v2MarshalIn) []vm.Worker {
 		p := in.providerRow(name)
 		row := vm.Worker{Provider: name, Glyph: providerGlyph(name, true), LeftPct: p.Left, Installed: p.Installed, SignedIn: p.SignedIn, Reason: p.Reason, Detail: p.Model}
 		row.FirstRun = firstRunState(p, in.Now)
+		if p.Name == "opencode" {
+			row.FirstRun = "worker only · " + row.FirstRun
+		}
 		row.Facts = in.providerFacts(name)
 		switch {
 		case p.Lanes > 0 && p.Installed:

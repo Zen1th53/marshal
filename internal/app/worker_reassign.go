@@ -370,7 +370,7 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 		if err != nil {
 			return marshal.Review{}, "", err
 		}
-		pin := settings.EffectiveReviewProvider()
+		pin := reviewProviderPin(ctx, settings)
 		var eligible []string
 		models := map[string]string{}
 		var blocked *reviewStartError

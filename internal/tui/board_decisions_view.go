@@ -96,7 +96,7 @@ func (w *Workspace) openDecisionFocusOn(want, key string) bool {
 }
 
 // prepareArchitectureLink makes the review of an architecture card ready,
-// so the card can show the browser link as text. Preparing a review of
+// so the card can offer the browser link. Preparing a review of
 // the pending project contract needs no model turn (ensureArchitectureReview).
 func (w *Workspace) prepareArchitectureLink(d v2Decision) {
 	if d.kind != decisionArchitecture {
@@ -309,7 +309,7 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 		keys = "↑↓ scroll   " + keys
 	}
 	var content []string
-	content = append(content, v.homeHeader(b.Top, cols), "")
+	content = append(content, v.homeHeader(inboxTop(b), cols), "")
 	for _, l := range body {
 		for _, p := range wrapWords(l, max(8, cols-2)) {
 			// A link the owner must copy is never cut: a word longer than
@@ -393,9 +393,9 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	case review.contract && review.failed != "":
 		out = append(out, "Review link: none yet; the review could not be prepared.")
 	case review.contract:
-		out = append(out, "Review link: the review is being prepared; it shows here in a moment.")
+		out = append(out, "Review link: the review is being prepared; it becomes available in a moment.")
 	default:
-		out = append(out, "Review link: none yet; it shows here once the review is open.")
+		out = append(out, "Review link: none yet; it becomes available once the review is open.")
 	}
 	if !d.AnswerPending {
 		out = append(out, "", "CHOICES")

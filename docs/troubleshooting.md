@@ -4,6 +4,14 @@ This guide addresses common questions, error messages, and operational situation
 
 ---
 
+## Board startup denied inside a worker sandbox
+
+An outer sandbox can deny tmux access to its local socket or prevent macOS
+from applying another sandbox profile (`sandbox_apply: Operation not permitted`).
+If this happens when starting Marshal inside a worker, open a regular terminal
+outside the worker sandbox and start Marshal in the same project. Leave the
+worker isolation settings in place.
+
 ## A worker was not allowed to …
 
 When a worker stops without changes, open the task details to see what its provider refused. Check the folder or command before copying a suggested setting. It applies to the project’s workers.
@@ -378,7 +386,7 @@ soon", start again: the key, a short wait, then `Enter`.
 
 | You want to | Press |
 |---|---|
-| Stop | Type `/stop`, press `Ctrl+X` twice a moment apart, or click **Stop** in the Web Board toolbar |
+| Stop | Type `/stop`, press `Ctrl+X` or `Shift+X` twice a moment apart, or click **Stop** in the Web Board toolbar |
 | Continue | Choose **Ctrl+K**, then **Continue**, or click **Continue** in the Web Board toolbar |
 | Leave the terminal | `q`, then `Enter` a moment later |
 | Do the step *From you* names | `y`, then `Enter` a moment later |
@@ -393,7 +401,7 @@ By default, Marshal opens the browser when you ask. Press `w` for the Web Board.
 
 ## The Marshal Chat Looks Different After the Update
 
-From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code, Codex, Antigravity or OpenCode) by default. To use Marshal's own chat again (where Marshal shows the messages and replies itself), type `/view chat native` on the Board; `native` here means Marshal's own chat, not the provider's interface. It starts when the provider qualifies; if it does not, the provider's interface stays and Marshal says so. `/view chat tmux` switches back to the provider's interface.
+From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code, Codex or Antigravity) by default. To use Marshal's own chat again (where Marshal shows the messages and replies itself), type `/view chat native` on the Board; `native` here means Marshal's own chat, not the provider's interface. It starts when the provider qualifies; if it does not, the provider's interface stays and Marshal says so. `/view chat tmux` switches back to the provider's interface.
 
 ## Codex Fails as the Marshal on macOS with `sandbox_apply: Operation not permitted`
 
@@ -498,8 +506,7 @@ You pressed Enter on the Accept architecture card and nothing opened, for exampl
 
 ### How to Fix It
 
-The card shows a one-use Web Board link that opens **Architecture**.
-Press **Ctrl+K**, then `decide`, for the card; it shows the link as text, so copy it by hand. If you
+Select the link on the architecture card or use `/marshal web copy` to copy a private Web Board link to **Architecture**. If you
 connect over SSH, forward the port from the link and open it in your browser.
 Review the drawing there and select **Accept architecture**.
 

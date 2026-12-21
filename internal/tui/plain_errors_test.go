@@ -146,11 +146,12 @@ func TestCommandErrorLogIsRedacted(t *testing.T) {
 	ws := NewWorkspace(nil, "project", "session")
 	ws.workDir = tmp
 	ws.logTUIError("/login password=hunter2", fmt.Errorf("refused: api_key=abc"))
+	ws.logTUIError("/marshal web", fmt.Errorf("open http://127.0.0.1:12345/?t=%s\n%s", strings.Repeat("X", 23), strings.Repeat("Y", 20)))
 	data, err := os.ReadFile(statepath.Path(tmp, "logs", "tui-errors.log"))
 	if err != nil {
 		t.Fatalf("read log: %v", err)
 	}
-	for _, leaked := range []string{"hunter2", "api_key=abc"} {
+	for _, leaked := range []string{"hunter2", "api_key=abc", "XXXXX", "YYYYY"} {
 		if strings.Contains(string(data), leaked) {
 			t.Fatalf("log %q contains %q", string(data), leaked)
 		}

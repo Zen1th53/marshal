@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"os"
 	"slices"
 	"strings"
@@ -145,10 +146,10 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 		return rank(a.ID) - rank(b.ID)
 	})
 	var reasons []string
+	var fallback string
 	for _, entry := range candidates {
 		reason := providers.StrongModelRejection(entry)
 		switch {
-		case reason != "":
 		case auth != AuthStatusSignedIn:
 			reason = "sign-in could not be confirmed"
 		case allowed != nil && !providers.ContainsModel(provider, allowed, entry.ID):
@@ -157,10 +158,18 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 			reason = "at its limit"
 		case !s.runtime.reviewProviderHasRoom(provider, entry.ID):
 			reason = s.runtime.reviewRoomError(provider, entry.ID).wait.Detail()
+		case reason != "":
+			// A named reviewer may use a weaker model after all strong candidates.
+			if fallback == "" && requestedReview(ctx) && ManualReviewProvider(ctx) == provider {
+				fallback = entry.ID
+			}
 		default:
 			return entry.ID, nil
 		}
 		reasons = append(reasons, entry.ID+": "+reason)
+	}
+	if fallback != "" {
+		return fallback, nil
 	}
 	if len(reasons) == 0 {
 		reasons = append(reasons, "no models listed")
@@ -213,6 +222,9 @@ func (s *MarshalService) warnRoleModel(role, provider, id string) {
 }
 
 func (r *Runtime) SelectMarshalRoleModel(ctx context.Context, role, provider, explicit, preferred string) (string, error) {
+	if role == "planner" && provider == "opencode" {
+		return "", errors.New(providerspec.OpenCodeWorkerOnly)
+	}
 	s := r.Marshal()
 	if s == nil {
 		return "", model.ErrUnavailable
@@ -337,7 +349,7 @@ func (r *Runtime) ArchitectureDrafter(ctx context.Context) (*MarshalCLI, error) 
 	if err != nil {
 		return nil, err
 	}
-	cli, err := s.strongRoleCLI(ctx, settings, "architecture drafter", MarshalProviders())
+	cli, err := s.strongRoleCLI(ctx, settings, "architecture drafter", PlannerProviders())
 	if err == nil {
 		cli.Dir = s.Repository
 		cli.ProjectContext = r.MarshalArchitectureDiscoveryContext

@@ -67,3 +67,10 @@ func TestScrubExplicitAuthorizationHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestScrubBoardLinkAcrossPaneBorders(t *testing.T) {
+	text := "http://127.0.0.1:4242/?t │\n│ =" + strings.Repeat("Z", 20) + " │\n│ " + strings.Repeat("Z", 23) + "#architecture/r=PRIVATE"
+	if got := NewScrubber(nil, nil).Text(text); strings.Contains(got, "Z") || strings.Contains(got, "PRIVATE") {
+		t.Fatal("private link in bug report")
+	}
+}

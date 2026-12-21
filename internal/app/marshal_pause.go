@@ -248,14 +248,16 @@ const (
 // person or the Marshal must act on. It is delivered at least once to each
 // consumer and deduplicated by EventID.
 type RunNotice struct {
-	EventID string `json:"eventId"`
-	RunID   string `json:"runId"`
-	TaskID  string `json:"taskId,omitempty"`
-	State   string `json:"state"`
-	Code    string `json:"code"`
-	Summary string `json:"summary"`
-	Detail  string `json:"detail,omitempty"`
-	Next    string `json:"next,omitempty"`
+	Attempt      int    `json:"attempt,omitempty"`
+	ResultCommit string `json:"resultCommit,omitempty"`
+	EventID      string `json:"eventId"`
+	RunID        string `json:"runId"`
+	TaskID       string `json:"taskId,omitempty"`
+	State        string `json:"state"`
+	Code         string `json:"code"`
+	Summary      string `json:"summary"`
+	Detail       string `json:"detail,omitempty"`
+	Next         string `json:"next,omitempty"`
 	// Limit is the byte cap behind a limit pause, the same one the pause
 	// and the Marshal's tool errors carry.
 	Limit *model.Limit `json:"limit,omitempty"`

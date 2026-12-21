@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +28,38 @@ import (
 // controlCenter validates the project before creating a tmux session or opening
 // the execution runtime. Setup and doctor remain available for diagnostics.
 func (c *command) controlCenter(ctx context.Context, args []string) error {
+	return boardStartupError(c.startControlCenter(ctx, args), nestedSandboxDenied)
+}
+
+// The child status can lose the launcher's diagnostic. Probe only on a
+// failed startup and never run a provider or change worker confinement.
+func nestedSandboxDenied() bool {
+	if runtime.GOOS != "darwin" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)", "/usr/bin/true").CombinedOutput()
+	return err != nil && strings.Contains(string(out), "sandbox_apply: Operation not permitted")
+}
+
+func boardStartupError(err error, nestedDenied func() bool) error {
+	if err == nil {
+		return nil
+	}
+	msg := strings.ToLower(err.Error())
+	denied := strings.Contains(msg, "operation not permitted") &&
+		(strings.Contains(msg, "sandbox_apply") || strings.Contains(msg, "sandbox_init") ||
+			strings.Contains(msg, "sandbox-exec") || strings.Contains(msg, "tmux"))
+	generic := errors.Is(err, errCoreFailure) || strings.Contains(msg, "stopped unexpectedly") ||
+		strings.Contains(msg, "start tmux session") || strings.Contains(msg, "cannot start; run `marshal doctor`")
+	if denied || (generic && nestedDenied()) {
+		return fmt.Errorf("Board startup was denied. An outer sandbox can block tmux or prevent macOS from starting a nested sandbox. If running inside a worker, start Marshal from a regular terminal outside that sandbox. %w", err)
+	}
+	return err
+}
+
+func (c *command) startControlCenter(ctx context.Context, args []string) error {
 	confirmed := false
 	if len(args) > 0 && args[0] == workspaceConfirmedArg {
 		confirmed, args = true, args[1:]

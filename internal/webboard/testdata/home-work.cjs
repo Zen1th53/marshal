@@ -104,7 +104,7 @@ function page(hash = '#home', arg = {}) {
       const read = evGet;
       evGet = path => path.startsWith('/api/memory') ? globalThis.readMemory(path) : read(path);
     }
-    globalThis.board = { renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
+    globalThis.board = { showReceipt(body, r) { refresh = () => {}; showSettingReceipt(body, r); }, renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
       renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, marshalModelWords, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback, settingLockText, settingRowsWithApplied, limitStanding, tightestLimit, memBare, ownerWaitingWords, plainText, renderHeaderLimits, tickLimits,
       setFrame(value) { frame = value; },
       routeSettings(value, send) { frame = value; render = renderSettings; postBoardStatus = send; applyRoute(true); },
@@ -272,20 +272,39 @@ test('Planner failure replaces the drafting message on Home and Work', () => {
   }
 });
 
+test('A matching receipt removes stale recovery controls while the action runs', () => {
+  const body = { requestId: 'merge-1', op: 'manual/merge', target: { kind: 'task' } };
+  const session = new Map([['marshal-board-setting-request', JSON.stringify(body)]]);
+  const p = page('#home', { session });
+  const panel = p.get('command-recovery');
+  panel.appendChild(p.document.createElement('button'));
+  p.showReceipt({ ...body, requestId: 'other' }, { status: 'applying' });
+  assert.equal(panel.children.length, 1);
+  p.showReceipt(body, { status: 'applying' });
+  assert.equal(panel.children.length, 0);
+  assert.ok(session.has('marshal-board-setting-request'));
+});
+
 test('Work says merged work waits on the integration branch until the run is delivered', () => {
   const p = page();
   const frame = firstRunFrame();
   frame.screen = 'run';
   frame.top.run = 'RUN-1';
   p.get('la-rows').closest = () => ({ hidden: false });
-  frame.tasks = [{ id: 'T1', title: 'One', state: 'merged', files: '', writer: '', reviewer: '', note: '' }, { id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
+  frame.tasks = [{ id: 'T1', title: 'One', state: 'merged', files: '', writer: '', reviewer: '', note: '' }, { id: 'T2', title: 'Two', state: 'review', files: '', writer: '', reviewer: '', note: 'merging' }];
   frame.plan.stages = [{ name: 'Build', state: 'current', note: '' }];
-  frame.top.reviewing = 1;
-  p.renderWork(frame);
-  assert.equal(p.get('la-empty').textContent, 'No worker is building · 1 reviewing');
+  // The empty-lane line counts the task rows, as Home does, not the lanes.
   frame.top.reviewing = 0;
   p.renderWork(frame);
+  assert.equal(p.get('la-empty').textContent, 'No worker is building · 1 reviewing');
+  frame.tasks[1].state = 'building';
+  p.renderWork(frame);
+  assert.equal(p.get('la-empty').textContent, '1 building · 0 reviewing');
+  frame.tasks[1].state = 'merged';
+  frame.top.reviewing = 1;
+  p.renderWork(frame);
   assert.equal(p.get('la-empty').textContent, 'No worker is running.');
+  frame.tasks[1].state = 'building';
   assert.equal(p.get('work-merged-note').hidden, false);
   assert.doesNotMatch(p.get('work-merged-note').textContent, /until you deliver/);
   frame.top.workMode = 'manual';
@@ -295,6 +314,18 @@ test('Work says merged work waits on the integration branch until the run is del
   frame.top.workMode = 'auto';
   p.renderWork(frame);
   assert.match(p.get('work-merged-note').textContent, /Delivery to main waits for the run's final check\./);
+  frame.paused = { kind: 'final_check', tasks: [] };
+  p.renderWork(frame);
+  assert.match(p.get('work-merged-note').textContent, /Review delivery decision/);
+  assert.doesNotMatch(p.get('work-merged-note').textContent, /waits for/);
+  delete frame.paused;
+  frame.top.finalization = 'delivery_ready';
+  p.renderWork(frame);
+  assert.equal(p.get('work-merged-note').children.at(-1).href, '#home');
+  frame.top.finalization = 'delivering';
+  p.renderWork(frame);
+  assert.doesNotMatch(p.get('work-merged-note').textContent, /Review delivery decision/);
+  delete frame.top.finalization;
   frame.tasks = [{ id: 'T2', title: 'Two', state: 'building', files: '', writer: '', reviewer: '', note: '' }];
   p.renderWork(frame);
   assert.equal(p.get('work-merged-note').hidden, true);
@@ -404,6 +435,75 @@ test('Inbox follows displayed content, even without a count', () => {
   }
 });
 
+test('Home and Work count the same task rows even when lanes lag behind', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'run';
+  f.top = { run: 'Example', workers: 3, reviewing: 0 };
+  f.tasks = [{ id: 'T1', state: 'building', note: 'rework 1' }, { id: 'T2', state: 'review' }];
+  p.renderHome(f);
+  p.renderFilters(f);
+  assert.match(p.get('nums').textContent, /1 building · 1 reviewing/);
+  assert.equal(p.get('fact-work-sub').textContent, '1 building · 1 reviewing');
+  assert.equal(p.get('filters').children[1].textContent, 'Building1');
+  assert.equal(p.get('filters').children[2].textContent, 'In review1');
+  f.nowLine.work = '3 building · 0 reviewing · 2 queued';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work').textContent, '1 building');
+  assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 2 queued');
+  assert.match(p.get('now').textContent, /1 building · 1 reviewing · 2 queued/);
+});
+
+test('Home never says none running beside a task in review, and keeps queued and stuck', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'run';
+  f.top = { run: 'Example', workers: 0, reviewing: 0 };
+  // An accepted task waiting for its merge is a review row.
+  f.tasks = [{ id: 'T1', state: 'merged' }, { id: 'T2', state: 'review', note: 'merging' }];
+  f.nowLine.work = 'none running';
+  p.renderHome(f);
+  p.renderFilters(f);
+  assert.equal(p.get('fact-work').textContent, '0 building');
+  assert.equal(p.get('fact-work-sub').textContent, '1 reviewing');
+  assert.doesNotMatch(p.get('now').textContent, /none running/);
+  assert.match(p.get('nums').textContent, /0 building · 1 reviewing/);
+  assert.equal(p.get('filters').children[2].textContent, 'In review1');
+  f.nowLine.work = 'Current run · none running · 1 of 1 merged in other runs (1)';
+  p.renderHome(f);
+  assert.doesNotMatch(p.get('now').textContent, /none running/);
+  assert.match(p.get('now').textContent, /1 of 1 merged in other runs/);
+  f.nowLine.work = '2 queued · 1 stuck';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 2 queued · 1 stuck');
+  // A sentence about the whole run is kept as the terminal says it.
+  f.tasks = [{ id: 'T1', state: 'merged' }, { id: 'T2', state: 'merged' }];
+  f.nowLine.work = 'all 2 merged';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work').textContent, 'all 2 merged');
+  f.nowLine.work = '1 building · 0 reviewing';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work').textContent, 'none running');
+});
+
+test('Sent back counts tasks on Home and Work, not historical returns', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'run';
+  f.top = { run: 'Example', workers: 1, reviewing: 0 };
+  // One task sent back twice: two return events, one task.
+  f.plan.reworked = 2;
+  f.plan.title = 'Example';
+  f.tasks = [{ id: 'T1', state: 'building', returns: 2 }, { id: 'T2', state: 'merged' }];
+  p.renderHome(f);
+  p.renderFilters(f);
+  p.renderPlan(f);
+  assert.match(p.get('nums').textContent, /1 sent back/);
+  assert.doesNotMatch(p.get('nums').textContent, /2 sent back/);
+  assert.match(p.get('pl-stats').textContent, /^1 sent back|· 1 sent back/);
+  assert.equal(p.get('filters').children[3].textContent, 'Sent back1');
+});
+
 test('Work filters count all task states and select the corresponding rows', () => {
   const p = page('#work');
   const tasks = [
@@ -416,10 +516,12 @@ test('Work filters count all task states and select the corresponding rows', () 
   const pills = p.get('filters').children;
   const pill = label => pills.find(b => b.text === label);
   const count = pill => Number(pill.firstChild.textContent);
-  assert.equal(count(pill('All')), pills.slice(1).reduce((sum, b) => sum + count(b), 0));
+  // Sent back describes history and can overlap the current state.
+  assert.equal(count(pill('All')), pills.slice(1).filter(b => b !== pill('Sent back')).reduce((sum, b) => sum + count(b), 0));
+  assert.equal(count(pill('Building')), 2);
   assert.equal(count(pill('In review')), 2);
   assert.equal(count(pill('Cancelled')), 1);
-  for (const [label, expected] of [['In review', ['T4', 'T5']], ['Cancelled', ['T6']], ['Sent back', ['T1']], ['Other', ['T7']]]) {
+  for (const [label, expected] of [['Building', ['T0', 'T1']], ['In review', ['T4', 'T5']], ['Cancelled', ['T6']], ['Sent back', ['T1']], ['Other', ['T7']]]) {
     pill(label).dispatch('click');
     p.renderTasks(frame);
     const ids = p.get('task-rows').children.map(row => row.firstChild.children[1].textContent);
@@ -1221,4 +1323,15 @@ test('Activity says the provider command in a sentence', () => {
   // 0.9.2 "Marshal picks the planner itself from the signed-in providers".
   assert.equal(p.plainText('Choose your planner: run `/provider use <name>`.'), 'Marshal chooses the planner once a provider is signed in.');
   assert.doesNotMatch(p.plainText('Choose another planner with `/provider use <name>`.'), /<name>/);
+});
+
+test('An older Settings receipt cannot override the current work mode', () => {
+  const p = page('#settings');
+  const applied = { 'work-mode': { value: 'auto', revision: 2, at: 1000 } };
+  const rows = [{ key: 'work-mode', value: 'manual', effective: 'manual', next: 'manual' }];
+  assert.equal(p.settingRowsWithApplied(rows, applied, 2000, 3)[0].value, 'manual');
+  assert.equal(applied['work-mode'], undefined);
+  applied['work-mode'] = { value: 'auto', revision: 4, at: 2000 };
+  rows[0].lockedReason = 'goal active';
+  assert.equal(p.settingRowsWithApplied(rows, applied, 3000, 3)[0].effective, 'manual');
 });

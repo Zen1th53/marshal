@@ -376,6 +376,7 @@ type Lanes struct {
 
 // Task is one plan task row.
 type Task struct {
+	Returns                            int
 	ManualAttempts                     []marshal.ManualAttempt
 	ID, Title, Files, Writer, Reviewer string
 	State                              string // merged, review, building, waiting

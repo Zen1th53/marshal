@@ -117,6 +117,14 @@ var proposalFields = map[string]*node{
 var proposalProviderFields = map[string]*node{
 	"continue": enum("claude", "codex"),
 	"order":    enum(providerspec.WorkerIDs()...),
+	"stage":    enum(providerspec.WorkerIDs()...),
+}
+
+// proposalProviderStages limits provider on an action that names a stage to
+// those stages: a stage proposal names a reviewer for review only. The
+// published schema and ValidateProposal both read it.
+var proposalProviderStages = map[string][]string{
+	"stage": {"review"},
 }
 
 // IsContinuationProvider reports whether a live or file proposal can name this
@@ -159,7 +167,7 @@ var actionKeys = map[string][]string{
 	"goal":           {"value", "criteria?"},
 	"approve-task":   {"id"},
 	"order":          orderActionKeys,
-	"stage":          {"stage", "task_id?", "value?", "files?", "acceptance?", "instructions?", "depends_on?", "check?", "title?"},
+	"stage":          {"stage", "task_id?", "provider?", "value?", "files?", "acceptance?", "instructions?", "depends_on?", "check?", "title?"},
 }
 
 // ProposalActionKeys returns an action's required and optional keys
@@ -199,7 +207,7 @@ func ProposalSchema() map[string]any {
 	for _, action := range LiveProposalActions {
 		required, optional, _ := ProposalActionKeys(action)
 		names := append(append([]string{"action"}, required...), optional...)
-		sig := strings.Join(required, ",") + "|" + strings.Join(optional, ",")
+		sig := strings.Join(required, ",") + "|" + strings.Join(optional, ",") + "|" + strings.Join(proposalProviderStages[action], ",")
 		if i, ok := index[sig]; ok {
 			b := branches[i].(map[string]any)
 			e := b["properties"].(map[string]any)["action"].(map[string]any)
@@ -213,6 +221,9 @@ func ProposalSchema() map[string]any {
 		}
 		if field := proposalProviderFields[action]; field != nil {
 			b["properties"].(map[string]any)["provider"] = field.schema()
+		}
+		if stages := proposalProviderStages[action]; stages != nil {
+			b["dependentSchemas"] = map[string]any{"provider": map[string]any{"properties": map[string]any{"stage": map[string]any{"enum": stages}}}}
 		}
 		if len(required) > 0 {
 			b["required"] = required
@@ -248,6 +259,11 @@ func ValidateProposal(raw []byte) error {
 	}
 	if err := shape.check("proposal", m); err != nil {
 		return fmt.Errorf("%w (action %q takes %s)", err, action, strings.Join(allowed, ", "))
+	}
+	if stages := proposalProviderStages[action]; stages != nil && m["provider"] != nil {
+		if stage, _ := m["stage"].(string); !slices.Contains(stages, stage) {
+			return fieldError("proposal.provider", "only "+strings.Join(stages, ", ")+" takes a provider on a stage")
+		}
 	}
 	return nil
 }

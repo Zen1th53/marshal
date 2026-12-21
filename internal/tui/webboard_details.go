@@ -152,10 +152,13 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 				}
 			}
 			e.Checks = e.Checks[:0]
-			for _, c := range h.CheckResults {
+			for i, c := range h.CheckResults {
 				verdict := "failed"
 				if c.Passed {
 					verdict = "passed"
+					if h.CheckSkipped(i) {
+						verdict = "not run"
+					}
 				}
 				e.Checks = append(e.Checks, w.webSecret(c.Command)+" — "+verdict)
 			}
@@ -168,6 +171,9 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 					e.Reasons = append(e.Reasons, "Independent review ("+string(ind.Verdict)+"): "+w.webSecret(strings.Join(ind.Reasons, "; ")))
 				}
 			}
+		}
+		if t.MergeCheckSkipped {
+			e.Checks = append(e.Checks, "Merge check not run")
 		}
 		if hint := app.MarshalChecksHint(t.Checks); hint != "" {
 			e.Checks = append(e.Checks, hint)

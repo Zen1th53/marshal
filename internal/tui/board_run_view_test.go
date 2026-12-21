@@ -260,7 +260,7 @@ func TestHomeRunProjectionFieldsAndHiddenKeys(t *testing.T) {
 			t.Errorf("help lacks %q:\n%s", k, plain)
 		}
 	}
-	for _, what := range []string{"run: stages, lanes, tasks, Activity", "inbox: everything waiting for you", "readiness: checks, providers, limits", "Stop running work (press twice)"} {
+	for _, what := range []string{"run: stages, lanes, tasks, Activity", "inbox: everything waiting for you", "readiness: checks, providers, limits", "Stop (Ctrl+X or Shift+X twice)"} {
 		if !strings.Contains(plain, what) {
 			t.Errorf("help lacks %q", what)
 		}
@@ -288,6 +288,24 @@ func TestHostNoticeSurvivesOtherStatus(t *testing.T) {
 	}
 	if hostAbnormal(vm.System{CPUPct: 10}) != "" {
 		t.Fatal("a quiet host has a home row")
+	}
+}
+
+func TestInboxHeaderCountsQueueAndOpenOwnerApprovals(t *testing.T) {
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false)}
+	b := homeBusy()
+	for _, status := range []string{"pending", "requested", "expired"} {
+		b.Approvals[0].Status = status
+		want := "inbox 3"
+		if status == "expired" {
+			want = "inbox 2"
+		}
+		page, _ := pageText(t, v, b, homePageInbox, 140, 60)
+		for _, header := range []string{v.homeScreenHeader(b, 140), strings.SplitN(page, "\n", 2)[0]} {
+			if !strings.Contains(header, want) {
+				t.Fatalf("%s: want %s in %q", status, want, header)
+			}
+		}
 	}
 }
 

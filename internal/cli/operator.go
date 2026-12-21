@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/api"
@@ -29,6 +30,10 @@ func (c command) board(ctx context.Context) error {
 	}
 	if err != nil {
 		return err
+	}
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil {
+		return errors.New("invalid Web Board address")
 	}
 	return c.print(struct{ URL string }{link}, link)
 }
