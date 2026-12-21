@@ -17285,6 +17285,11 @@
       "bytes": 2496
     },
     {
+      "path": "internal/tui/console_manual_delivery_test.go",
+      "sha256": "96e23cbb199a3039102edfa89775fd23be2babc69d25190cc6dfc2e464c7e752",
+      "bytes": 1232
+    },
+    {
       "path": "internal/tui/control_build_default.go",
       "sha256": "6895933296c32896be40022e4df816c4eb72d9a60e72a704872d5416dae9c804",
       "bytes": 103
