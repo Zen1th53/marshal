@@ -76,9 +76,12 @@ type SettingCapability struct {
 	MarshalProvider string   `json:"-"`
 }
 type SettingsState struct {
-	ProjectID    string              `json:"projectId"`
-	Fence        string              `json:"-"`
-	Capabilities []SettingCapability `json:"capabilities"`
+	Console         *ConsoleSettings `json:"console,omitempty"`
+	consolePath     string
+	projectRevision int64
+	ProjectID       string              `json:"projectId"`
+	Fence           string              `json:"-"`
+	Capabilities    []SettingCapability `json:"capabilities"`
 }
 type SettingsConfig struct {
 	Source        func() SettingsState
@@ -150,6 +153,9 @@ func (s *Server) ConfigureSettings(c SettingsConfig) error {
 	}
 	c.Session = session
 	state := c.readState(s.ctx)
+	if state.consolePath != "" {
+		state.attachConsole(readConsoleSettings(state.consolePath), s.sink != nil)
+	}
 	if _, err = c.journal(s.ctx, state.ProjectID); err != nil {
 		return err
 	}
@@ -184,6 +190,7 @@ func (s *Server) LockSettingsTarget() func() {
 }
 
 type commandClaims struct {
+	ConsoleRevision                               int64 `json:",omitempty"`
 	Project, Fence, Auth, Op                      string
 	Target                                        Target
 	Revision                                      int64
@@ -244,6 +251,11 @@ func (s *Server) mintSettingsFrame(state SettingsState) *SettingsState {
 		// Reuse an unspent token for the same binding while it has at least a
 		// minute left, so an idle Board's frame (and its stream) stays stable.
 		key := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%v\x00%v", state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, fmt.Sprint(cap.Revision, "|", cap.RunID, "|", cap.AttemptID, "|", cap.ApprovalID, "|", cap.MarshalProvider))
+		var consoleRevision int64
+		if cap.Op == "settings/set" && cap.Target.ID == settingscatalog.ConsolePreferenceKey && state.Console != nil {
+			consoleRevision = state.Console.Revision
+			key += fmt.Sprintf("|%d", consoleRevision)
+		}
 		if t, ok := s.settingsTokens[key]; ok && t.expires-now.Unix() >= 60 {
 			cap.Token = t.token
 			continue
@@ -253,7 +265,7 @@ func (s *Server) mintSettingsFrame(state SettingsState) *SettingsState {
 			return nil
 		}
 		expires := now.Add(2 * time.Minute).Unix()
-		cap.Token = s.signClaims(commandClaims{state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, cap.Revision, nonce, expires, cap.RunID, cap.AttemptID, cap.ApprovalID, cap.MarshalProvider})
+		cap.Token = s.signClaims(commandClaims{consoleRevision, state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, cap.Revision, nonce, expires, cap.RunID, cap.AttemptID, cap.ApprovalID, cap.MarshalProvider})
 		s.settingsTokens[key] = cachedSettingsToken{token: cap.Token, nonce: nonce, expires: expires}
 	}
 	return &state
@@ -303,6 +315,12 @@ func (s *Server) settingsAuthorityCurrent(config *SettingsConfig, generation uin
 func (s *Server) commandEligible(state SettingsState, c Command, claims commandClaims) bool {
 	if state.ProjectID != c.ProjectID || claims.Project != state.ProjectID || claims.Fence != SettingsEpoch(state.Fence) || claims.Auth != s.authIdentity() || claims.Expires <= time.Now().Unix() {
 		return false
+	}
+	if c.Op == "settings/set" && c.Target.ID == settingscatalog.ConsolePreferenceKey {
+		_, revision, err := parseConsoleEdit(c.Payload.Value)
+		if err != nil || state.Console == nil || revision != state.Console.Revision || revision != claims.ConsoleRevision {
+			return false
+		}
 	}
 	if c.Op == "task/stop" {
 		// The exact attempt can finish between rendering and clicking Stop.
@@ -376,6 +394,12 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
 	case "settings/set":
+		if key == settingscatalog.ConsolePreferenceKey {
+			if _, _, err := parseConsoleEdit(value); err != nil || c.Payload != (SettingPayload{Key: key, Value: value}) {
+				s.refuseAction(w, q, 400, "Invalid Console preference.")
+				return
+			}
+		}
 		if c.Target.Kind != "setting" {
 			s.refuseAction(w, q, 400, "Invalid setting target.")
 			return
@@ -394,7 +418,14 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		return
 	}
 	digest := commandDigest(c)
-	state, generation := s.readSettingsAuthority(q.Context(), config)
+	readAuthority := func(ctx context.Context) (SettingsState, uint64) {
+		state, generation := s.readSettingsAuthority(ctx, config)
+		if c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey && state.consolePath != "" {
+			state.attachConsole(readConsoleSettings(state.consolePath), s.sink != nil)
+		}
+		return state, generation
+	}
+	state, generation := readAuthority(q.Context())
 	s.actMu.Lock()
 	unlock := true
 	defer func() {
@@ -514,7 +545,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			a.Memory = &memory
 		}
 		a.Commit = func(effect func() Result) Result {
-			state, generation := s.readSettingsAuthority(s.ctx, config)
+			state, generation := readAuthority(s.ctx)
 			s.actMu.Lock()
 			if !s.settingsAuthorityCurrent(config, generation) || !s.commandEligible(state, c, claims) {
 				s.actMu.Unlock()

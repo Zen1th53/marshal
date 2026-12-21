@@ -11,7 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
-// webSettingsStateContext advertises only project settings with a ready local writer.
+// webSettingsStateContext advertises settings with a ready local writer.
 func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.SettingsState {
 	w.mu.RLock()
 	project, st := w.settingsProjectLocked(), w.store
@@ -27,6 +27,9 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 		return state
 	}
 	state.Capabilities = []webboard.SettingCapability{}
+	if path, err := settingscatalog.PreferencesPath(); err == nil {
+		state.EnableConsole(path, rec.Revision)
+	}
 	active, activityErr := st.HasActiveGoalOrRun(ctx, project)
 	ownProvider := marshalOwnProvider(w.currentMarshalProvider())
 	ownEditable := w.webMarshalOwnEditable(ctx, ownProvider)
@@ -77,6 +80,21 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 		return refused("Settings authority is unavailable.")
 	}
 	i := *a.Command
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		res := a.Commit(func() webboard.Result {
+			w.mu.RLock()
+			defer w.mu.RUnlock()
+			path, err := settingscatalog.PreferencesPath()
+			if err != nil || w.store == nil || w.settingsProjectLocked() != i.ProjectID || webboard.SettingsEpoch(w.webSettingsFenceLocked()) != i.ProjectEpoch {
+				return refused("Console settings are unavailable or the project changed.")
+			}
+			return webboard.ApplyConsoleEdit(w.store, path, i)
+		})
+		if res.Status == "done" {
+			w.requestRepaint()
+		}
+		return res
+	}
 	if i.Op == "settings/set" && (marshalOwnKey(i.Key) || i.Key == settingscatalog.MarshalChoiceKey) {
 		return w.webMarshalOwnSetting(a, i)
 	}

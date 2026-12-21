@@ -1,0 +1,173 @@
+package webboard
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/store"
+)
+
+func consoleHarness(t *testing.T, writable bool) (settingsHarness, string, *atomic.Uint64) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "preferences.json")
+	if _, err := settingscatalog.ApplyPreference(path, "notifications", "off", "owner", 0); err != nil {
+		t.Fatal(err)
+	}
+	st := freshSettingsStore(t)
+	s, _, _ := startActing(t, vm.Board{})
+	s.sink = nil
+	if writable {
+		s.sink = func(_ context.Context, a Action) Result {
+			return a.Commit(func() Result { return ApplyConsoleEdit(st, path, *a.Command) })
+		}
+	}
+	rev := new(atomic.Uint64)
+	err := s.ConfigureSettings(SettingsConfig{Store: st, Revision: rev.Load, Source: func() SettingsState {
+		state := SettingsState{ProjectID: "project", Fence: "session", Capabilities: []SettingCapability{}}
+		state.EnableConsole(path, 0)
+		return state
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return settingsHarness{s, st}, path, rev
+}
+
+func consoleCommand(t *testing.T, state *SettingsState) actRequest {
+	t.Helper()
+	cap := state.Capabilities[0]
+	pref := state.Console.Preference
+	pref.Advanced = true
+	pref.Layout = append([]settingscatalog.StatusSegment(nil), pref.Layout...)
+	pref.Layout[0], pref.Layout[10] = pref.Layout[10], pref.Layout[0]
+	pref.Layout[10].Enabled = false
+	value, err := json.Marshal(map[string]any{"revision": state.Console.Revision, "preference": pref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return actRequest{Action: "cmd", Token: cap.Token, Command: Command{RequestID: "00112233445566778899aabbccddeeff", ProjectID: state.ProjectID, Op: cap.Op, Target: cap.Target, Revision: cap.Revision, Payload: SettingPayload{Key: settingscatalog.ConsolePreferenceKey, Value: string(value)}}}
+}
+
+func TestConsoleSettingsRoundTrip(t *testing.T) {
+	h, path, _ := consoleHarness(t, true)
+	state := boardFrame(t, h.s).SettingsActions
+	c := state.Console
+	if c == nil || c.Revision != 1 || !reflect.DeepEqual(c.Preference, settingscatalog.DefaultConsolePreference()) || !reflect.DeepEqual(c.Labels, vm.StatusLabels()) || !reflect.DeepEqual(c.DropOrder, vm.StatusDropOrder()) || len(c.Presets) != 4 || !c.Presets[0].Suggested || !reflect.DeepEqual(c.Presets[2].Layout, vm.StatusPresets()[2].Layout) {
+		t.Fatal(c)
+	}
+	raw, _ := json.Marshal(state)
+	for _, private := range []string{path, "notifications", "changes"} {
+		if bytes.Contains(raw, []byte(private)) {
+			t.Fatalf("unexpected field %q", private)
+		}
+	}
+	req := h.preview(t, consoleCommand(t, state))
+	origin := "http://" + h.s.addr
+	changed := req
+	changed.Payload.Value = strings.Replace(req.Payload.Value, `"advanced":true`, `"advanced":false`, 1)
+	if w := h.send(changed, origin); w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+	for range 2 {
+		w := h.send(req, origin)
+		var receipt store.WebReceipt
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &receipt) != nil || receipt.Status != "applied" || receipt.Revision != 2 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	saved, err := settingscatalog.ReadPreferences(path)
+	if err != nil || saved.Revision != 2 || saved.Values["notifications"] != "off" || len(saved.Changes) != 2 || saved.Changes[1].Actor != "owner" {
+		t.Fatal(saved, err)
+	}
+	want, _, _ := parseConsoleEdit(req.Payload.Value)
+	got := boardFrame(t, h.s).SettingsActions.Console
+	if got.Revision != 2 || !reflect.DeepEqual(got.Preference, want) {
+		t.Fatal(got)
+	}
+	project, err := h.st.GetMarshalSettings(t.Context(), "project")
+	if err != nil || project.Revision != 0 {
+		t.Fatal(project, err)
+	}
+}
+
+func TestConsoleSettingsMalformedAndDenied(t *testing.T) {
+	h, path, _ := consoleHarness(t, true)
+	req := consoleCommand(t, h.s.settingsForFrame())
+	req.Preview = true
+	origin := "http://" + h.s.addr
+	for _, value := range []string{"{}", req.Payload.Value + "{}", strings.Replace(req.Payload.Value, `"advanced":true`, `"advanced":null`, 1), strings.Replace(req.Payload.Value, `"time"`, `"mode"`, 1)} {
+		bad := req
+		bad.Payload.Value = value
+		if w := h.send(bad, origin); w.Code != 400 {
+			t.Fatal(w.Code, value)
+		}
+	}
+	denied := req
+	denied.Token = ""
+	if w := h.send(denied, origin); w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+	if w := h.send(req, "https://other.invalid"); w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+	ro, _, _ := consoleHarness(t, false)
+	if state := ro.s.settingsForFrame(); state.Console == nil || len(state.Capabilities) != 0 {
+		t.Fatal(state)
+	}
+	if w := ro.send(req, "http://"+ro.s.addr); w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+	if p, err := settingscatalog.ReadPreferences(path); err != nil || p.Revision != 1 {
+		t.Fatal(p, err)
+	}
+	if err := os.WriteFile(path, []byte(`{"values":{"console-display":"{}"}}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if state := h.s.settingsForFrame(); state.Console != nil || len(state.Capabilities) != 0 {
+		t.Fatal(state)
+	}
+}
+
+func TestConsoleSettingsCachedFramesAndLiveAdmission(t *testing.T) {
+	h, path, rev := consoleHarness(t, true)
+	req := h.preview(t, consoleCommand(t, h.s.settingsForFrame()))
+	frame := uint64(3)
+	first := h.s.frameSettings(&frame)
+	if _, err := settingscatalog.ApplyPreference(path, "notifications", "on", "owner", 1); err != nil {
+		t.Fatal(err)
+	}
+	rev.Add(1)
+	if cached := h.s.frameSettings(&frame); cached.Console != first.Console || cached.Console.Revision != 1 {
+		t.Fatal("passive repaint missed cache")
+	}
+	if w := h.send(req, "http://"+h.s.addr); w.Code != 409 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	frame++
+	next := h.s.frameSettings(&frame)
+	if next.Console.Revision != 2 || next.Capabilities[0].Token == first.Capabilities[0].Token {
+		t.Fatal("stale snapshot or capability")
+	}
+	if p, err := settingscatalog.ReadPreferences(path); err != nil || p.Revision != 2 || p.Values[settingscatalog.ConsolePreferenceKey] != "" {
+		t.Fatal(p, err)
+	}
+}
+
+// Keep the Console wire dispositions with the editor contract until the
+// page consumes these fields. The frame test checks each entry is on wire.
+func init() {
+	retained["SettingsState.console"] = "shared display snapshot for the Console editor"
+	retained["ConsoleSettings.preference"] = "versioned Advanced switch and complete segment order including disabled rows"
+	retained["ConsoleSettings.presets"] = "ordered preview layouts for the status editor"
+	retained["consolePreset.suggested"] = "marks the suggested layout independently of the saved selection"
+	retained["ConsoleSettings.dropOrder"] = "width filtering must preserve the saved editor order"
+}
