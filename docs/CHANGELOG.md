@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.7
+
+Released 2026-12-22. The installer finishes on macOS.
+
+- The installer now finishes on macOS. In 1.0.6 it stopped after installing the binary, without checking Git and tmux.
+
 ## 1.0.6
 
 Claude Code, Codex or Antigravity as the Marshal, a safer installer, and clearer reports from checks, reviews and the Board.
