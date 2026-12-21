@@ -1962,18 +1962,16 @@ func (w *Workspace) handleViewCommand(ctx context.Context, args []string) (strin
 		return w.handleViewChat(ctx, args[1:])
 	}
 	if len(args) == 1 {
-		switch strings.ToLower(args[0]) {
-		case "board":
-			return w.setBoardView(false), nil
-		case "classic":
-			return w.setBoardView(true), nil
+		switch view := strings.ToLower(args[0]); view {
+		case "console", "board", "classic":
+			return w.selectTerminalView(ctx, view)
 		}
 	}
 	if !w.isTmuxActive() {
 		return "View commands require MARSHAL to run inside tmux.", nil
 	}
 	if len(args) == 0 {
-		return "Usage: /view [board | classic | chat [native|tmux] | focus | side-by-side | worker | show <agent> | hide | follow | readonly | takeover]", nil
+		return "Usage: /view [board | classic | console | chat [native|tmux] | focus | side-by-side | worker | show <agent> | hide | follow | readonly | takeover]", nil
 	}
 
 	sub := strings.ToLower(args[0])
@@ -2123,7 +2121,7 @@ func (w *Workspace) handleViewCommand(ctx context.Context, args []string) (strin
 		return w.handleTakeoverCommand(ctx)
 
 	default:
-		return "Usage: /view [board | classic | chat [native|tmux] | focus | side-by-side | worker | show <agent> | hide | follow | readonly | takeover]", nil
+		return "Usage: /view [board | classic | console | chat [native|tmux] | focus | side-by-side | worker | show <agent> | hide | follow | readonly | takeover]", nil
 	}
 }
 
