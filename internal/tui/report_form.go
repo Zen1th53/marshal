@@ -87,14 +87,14 @@ func (w *Workspace) homeReportKey(ref string) {
 	if !browserKeptClosed() && !headlessDisplay() {
 		w.setOutput(reportFormOpening, false)
 	}
+	seq := w.outputSeq.Load()
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		resp, err, ok := w.openReportForm(ctx, ref)
 		if !ok {
 			resp, err = reportNoWebBoard(err), nil
 		}
 		w.postUI(ctx, func() {
-			w.recordCommandResult("/report", resp, err)
-			w.requestRepaint()
+			w.finishBrowserAnswer(seq, "/report", resp, err)
 		})
 	})
 }

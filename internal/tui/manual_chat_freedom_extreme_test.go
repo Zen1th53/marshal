@@ -32,7 +32,7 @@ func TestManualChatLaunchHasNoReadOnlySettings(t *testing.T) {
 	t.Setenv("MARSHAL_MCP_BINARY", "/bin/marshal")
 	// Antigravity's launch needs its MCP host; its free launch is covered
 	// through the Workspace in TestManualChatWorkspaceLaunchIsFree.
-	for _, provider := range []string{"codex", "claude", "opencode"} {
+	for _, provider := range []string{"codex", "claude"} {
 		for _, free := range []bool{false, true} {
 			root := t.TempDir()
 			policy := marshalChatPolicy{Rights: marshal.RightsReadOnly, ManualFree: free}

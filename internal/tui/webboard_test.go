@@ -434,3 +434,39 @@ func TestRemoteBoardLinkWithoutClipboard(t *testing.T) {
 		t.Fatal("remote owner lost private report destination")
 	}
 }
+
+func TestDelayedBrowserFailurePreservesReportAnswer(t *testing.T) {
+	displaySeams(t, "darwin", map[string]string{"MARSHAL_WEB_OPEN": "1"})
+	oldOpen, oldCopy := webBoardOpen, webLinkCopy
+	defer func() { webBoardOpen, webLinkCopy = oldOpen, oldCopy }()
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	w.endOpening()
+	w.frameLines(120, 30)
+	base := "http://127.0.0.1:4242/?t="
+	general, report := base+strings.Repeat("G", 43), base+strings.Repeat("R", 43)+"#settings/report/example"
+	w.UseHostBoard(func(context.Context) (string, error) { return general, nil })
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	webBoardOpen = func(context.Context, string) error { close(started); <-release; return errors.New("no browser") }
+	go func() { defer close(done); w.autoStartWebBoard(t.Context()) }()
+	select {
+	case <-started:
+	case <-done:
+		t.Fatal("browser did not start")
+	}
+	w.recordCommandResult("/report", w.webLinkReply(report, "Your browser could not be opened."), nil)
+	close(release)
+	<-done
+	lines, _, _ := w.frameLinesFull(120, 30)
+	if !strings.Contains(strings.Join(lines, ""), report) {
+		t.Error("report overlay lost its private destination")
+	}
+	if strings.Contains(w.GetUIState().LastOutput, "RRRR") || strings.Contains(w.GetUIState().LastOutput, "GGGG") {
+		t.Error("private destination reached shared output")
+	}
+	var copied string
+	webLinkCopy = func(_ *Workspace, link string) (bool, error) { copied = link; return true, nil }
+	if !w.handleBoardAnswerKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied != report {
+		t.Error("c did not copy the report destination")
+	}
+}
