@@ -2461,7 +2461,8 @@ func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marsh
 	w.answer, w.answerIsError = text, isError
 	w.lastRefusal = refusal
 	failure := ""
-	if isError || refusal != nil {
+	// The opener already recorded its failure. Keep the selectable answer out of Activity.
+	if isError && !isWebLinkReply(text) || refusal != nil {
 		w.setCommandFailureLocked(text)
 		failure = w.commandFailure.text
 	}

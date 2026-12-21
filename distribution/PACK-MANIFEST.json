@@ -20586,8 +20586,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "657ede7c070179eb917800566a9d13bae07be52eb5b987a12654c40129bc262c",
-      "bytes": 109919
+      "sha256": "ac3dec31e527cf23cb0db96dd727c94df9969deeab7d38e3b310f73e7bc74fa6",
+      "bytes": 110033
     },
     {
       "path": "internal/tui/workspace_keys_test.go",
@@ -22936,8 +22936,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "9a261678b3b469ce88774d8b9496e86ef0fcbe005af84a7e430dee716409647c",
-      "bytes": 677420
+      "sha256": "d409f8d4ae83fe59c14f9665f028c8864edfa0691691c207c70f4cbb56e8f37a",
+      "bytes": 677437
     },
     {
       "path": "tools/extreme/prq/main_default.go",
