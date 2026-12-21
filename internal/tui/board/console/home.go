@@ -50,18 +50,14 @@ func (v View) Render(b vm.Board) []string {
 	width := max(1, w-2)
 	auto := b.Top.WorkMode == "auto" && !b.Top.ChooseWorkMode
 	manual := b.Top.WorkMode == "manual" && !b.Top.ChooseWorkMode
-	cardRoom := len(body)
-	if (auto || b.NowLine.ChatStartup != "" || b.NowLine.ChatPrompt != "") && cardRoom >= 6 {
-		cardRoom -= 3
-	}
-	card, primary := v.attention(b, width, cardRoom)
+	var header []string
 	if auto {
-		header := v.header(b, width)
-		n := copy(body[:len(body)-len(card)], header)
-		body = body[n:]
-		if n > 0 && len(body) > len(card)+1 {
-			body = body[1:]
-		}
+		header = v.header(b, width)
+	}
+	card := attention(b)
+	primary := ""
+	if card != nil {
+		primary = card.title
 	}
 	var chat []string
 	add := func(text string, style ink) {
@@ -69,62 +65,76 @@ func (v View) Render(b vm.Board) []string {
 			chat = append(chat, v.line(text, style))
 		}
 	}
-	addWrapped := func(text string, style ink) {
-		if strings.TrimSpace(text) == "" {
-			return
-		}
-		for _, line := range wrap(text, width) {
-			add(line, style)
-		}
-	}
 	if auto {
 		for i := min(3, len(b.Activity)) - 1; i >= 0; i-- {
 			e := b.Activity[i]
 			if e.Text != "" {
-				add("  "+v.symbol("· ", "- ")+e.Text, dim)
+				add("  "+v.symbol("· ", "- ")+displayLine(e.Text), dim)
 			}
 		}
 	}
-	if s := b.MarshalSays.Text; s != "" {
-		for _, line := range wrap(s, max(1, width-2)) {
+	reply := displayText(b.MarshalSays.Text)
+	if reply != "" {
+		for _, line := range wrap(reply, max(1, width-2)) {
 			add("  "+line, normal)
 		}
 	}
 	if b.LastRun || b.NowLine.ManualDelivered {
-		add(b.NowLine.Work, normal)
-	} else if manual && (len(chat) == 0 || b.MarshalSays.Answered) {
-		add(manualWork(b), dim)
+		add(displayLine(b.NowLine.Work), normal)
+	} else if manual {
+		if work := displayLine(manualWork(b)); work != "" && work != strings.TrimSpace(reply) {
+			add(work, dim)
+		}
 	}
-	if s := strings.TrimSpace(b.NowLine.VerificationNext); s != "" && s != primary {
-		add(s, warn)
+	for _, text := range []string{b.NowLine.VerificationNext, b.Chat.Error} {
+		if s := displayLine(text); s != primary {
+			add(s, warn)
+		}
 	}
-	add(b.Chat.Error, warn)
-	add(b.CommandFailure, warn)
-	if s := strings.TrimSpace(b.NowLine.ChatStartup); s != "" && s != primary {
-		addWrapped(s, warn)
+	add(displayLine(b.CommandFailure), warn)
+
+	// Keep startup and dialog instructions separate from scrollable history.
+	history := len(chat)
+	startup := displayLine(b.NowLine.ChatStartup)
+	dialog := displayLine(b.NowLine.ChatPrompt)
+	if dialog == startup {
+		dialog = ""
 	}
-	if s := strings.TrimSpace(b.NowLine.ChatPrompt); s != "" && s != primary && s != strings.TrimSpace(b.NowLine.ChatStartup) && redactApproval(s) != redactApproval(primary) {
-		addWrapped(s, warn)
+	for _, text := range []string{startup, dialog} {
+		if text != "" && text != primary {
+			for _, line := range wrap(text, width) {
+				add(line, warn)
+			}
+		}
 	}
 	if b.NowLine.ChatQueued {
 		add("Message queued", dim)
 	}
-	if len(chat) == 0 && len(card) == 0 && len(body) > 0 && !b.LastRun && (b.Screen == vm.ScreenReady || b.Top.State == "READY") {
+	essential := len(chat) - history
+	cardRows := v.drawCard(card, width, len(body)-len(header)-essential)
+	room := len(body) - len(cardRows)
+	n := copy(body[:max(0, room-essential)], header)
+	body = body[n:]
+	room -= n
+	if n > 0 && room > max(1, essential) {
+		body = body[1:]
+		room--
+	}
+	if len(chat) == 0 && len(cardRows) == 0 && len(body) > 0 && !b.LastRun && (b.Screen == vm.ScreenReady || b.Top.State == "READY") {
 		v.idleBackdrop(body)
 		if b.NowLine.FromYouOK {
 			body[min(1, len(body)-1)] = v.line("Nothing waits on you.", bold)
 		}
 		return lines
 	}
-	room := len(body) - len(card)
 	if len(chat) > room {
 		chat = chat[len(chat)-room:]
 	}
-	n := copy(body, chat)
+	n = copy(body, chat)
 	if n > 0 && n < room {
 		n++
 	}
-	copy(body[n:], card)
+	copy(body[n:], cardRows)
 	return lines
 }
 
@@ -144,9 +154,15 @@ func (v View) idleBackdrop(body []string) {
 func (v View) header(b vm.Board, width int) []string {
 	var rows []string
 	if b.Top.Run != "" {
-		rows = append(rows, v.line("Goal  "+b.Top.Run, bold))
+		// Top.Run can be a shortened identifier or a title. Only the
+		// pre-run Plan.Title is supplied as goal text.
+		run := displayLine(b.Top.Run)
+		if !strings.HasPrefix(run, "run ") {
+			run = "Run  " + run
+		}
+		rows = append(rows, v.line(run, bold))
 	} else if b.Plan.Title != "" {
-		rows = append(rows, v.line("Goal  "+b.Plan.Title, bold))
+		rows = append(rows, v.line("Goal  "+displayLine(b.Plan.Title), bold))
 	}
 	if stages := v.stages(b.Plan.Stages, b.Top.Finalization, width); stages != "" {
 		rows = append(rows, stages)
@@ -163,7 +179,7 @@ func (v View) header(b vm.Board, width int) []string {
 			now = "Paused"
 		}
 		if now != "" {
-			rows = append(rows, v.line(now, dim))
+			rows = append(rows, v.line(displayLine(now), dim))
 		}
 	}
 	return rows
@@ -177,7 +193,7 @@ func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string
 	note := ""
 	for _, s := range stages {
 		if s.State == "cancelled" {
-			return v.line(s.Name, warn)
+			return v.line(displayLine(s.Name), warn)
 		}
 		name := s.Name
 		switch name {
@@ -199,7 +215,7 @@ func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string
 			}
 		case "build":
 			if s.State == "current" && s.Note != "" {
-				note = " " + clean(s.Note)
+				note = " " + displayLine(s.Note)
 			}
 		}
 		if states[name] == "" || states[name] == "done" || s.State == "current" {
@@ -263,8 +279,14 @@ func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string
 	return line.String()
 }
 
-func (v View) attention(b vm.Board, width, room int) ([]string, string) {
-	title, head, primary := "", "waits on you", ""
+type attentionCard struct {
+	head, title string
+	detail      []string
+	deferred    bool
+}
+
+func attention(b vm.Board) *attentionCard {
+	title, head := "", "waits on you"
 	deferred := false
 	var detail []string
 	count := max(b.Inbox.Count, b.Top.Inbox)
@@ -272,7 +294,7 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 	switch {
 	case b.Decision != nil:
 		d := b.Decision
-		primary = d.Title
+		primary := d.Title
 		if d.Kind == "architecture" {
 			if hasFrom {
 				// The collector supplies preparation and retry guidance here.
@@ -284,7 +306,7 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 				}
 			}
 		}
-		title = redactApproval(primary)
+		title = displayLine(primary)
 		detail = append(detail, d.SelfApproval, d.ChangedNote, d.Summary)
 		if d.AnswerPending {
 			head = "Answer pending"
@@ -298,33 +320,49 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 		}
 	case b.Paused != nil:
 		p := b.Paused
-		head, title, primary = "Paused", redactApproval(p.Title), p.Title
-		detail = []string{p.Cause, p.Resets}
+		head = "Paused"
+		// Put the selected recovery first so a long cause cannot displace it.
+		primary := p.Title
+		if hasFrom {
+			primary = from
+		}
+		title = displayLine(primary)
+		// Compare source text, since distinct fields can mask to the same marker.
+		if p.Will != p.Cause && p.Will != p.Title && !strings.Contains(primary, p.Will) {
+			detail = append(detail, p.Will)
+		}
+		if !hasFrom || !strings.Contains(primary, p.Cause) {
+			detail = append(detail, p.Cause)
+		}
+		if hasFrom && !strings.Contains(primary, p.Title) {
+			detail = append(detail, p.Title)
+		}
+		detail = append(detail, p.Resets)
 		for _, task := range p.Tasks {
 			if task.Kept != "" {
 				detail = append(detail, task.Title+"  "+task.Kept)
 			}
 		}
 	case hasFrom && !isOptionalAsk(from):
-		title, primary = redactApproval(from), from
+		title = displayLine(from)
 		if count > 1 || (count == 1 && !inboxMatches(b.Inbox.Lines, from, title)) {
 			head += fmt.Sprintf("  %d in inbox", count)
 		}
 	case b.Waiting != nil:
-		head, title, primary = "Waiting", redactApproval(b.Waiting.Label), b.Waiting.Label
+		head, title = "Waiting", displayLine(b.Waiting.Label)
 	case hasFrom || len(b.Inbox.Lines) > 0:
 		raw := from
 		if !hasFrom {
 			raw = b.Inbox.Lines[0]
 		}
-		title, primary = redactApproval(raw), raw
+		title = displayLine(raw)
 		deferred = true
 		head = "In inbox"
 		if isOptionalAsk(title) {
 			head = "Optional"
 		}
 		if count > 1 {
-			if len(b.Inbox.Lines) > 0 && (b.Inbox.Lines[0] == raw || redactApproval(b.Inbox.Lines[0]) == title) {
+			if len(b.Inbox.Lines) > 0 && (b.Inbox.Lines[0] == raw || displayLine(b.Inbox.Lines[0]) == title) {
 				head += fmt.Sprintf("  1 of %d", count)
 			} else {
 				head += fmt.Sprintf("  %d in inbox", count)
@@ -333,7 +371,7 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 	case count > 0:
 		raw := strings.TrimSpace(b.NowLine.FromYou)
 		if !isCalmFromYou(raw) {
-			title, primary = redactApproval(raw), raw
+			title = displayLine(raw)
 		}
 		deferred = true
 		head = "In inbox"
@@ -344,14 +382,22 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 			head += fmt.Sprintf("  %d in inbox", count)
 		}
 	default:
-		return nil, ""
+		return nil
 	}
+	return &attentionCard{head, title, detail, deferred}
+}
+
+func (v View) drawCard(card *attentionCard, width, room int) []string {
+	if card == nil {
+		return nil
+	}
+	head, title, deferred := card.head, card.title, card.deferred
 	if width < 18 || room < 3 {
 		style := warn
 		if deferred {
 			style = dim
 		}
-		return []string{v.line(strings.TrimSpace(head+"  "+title), style)}, primary
+		return []string{v.line(strings.TrimSpace(head+"  "+title), style)}
 	}
 	inner := width - 6
 	bar, rule := v.symbol("│", "|"), v.symbol("─", "-")
@@ -361,12 +407,12 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 		topInk = dim
 	}
 	rows := []string{v.line("  "+v.symbol("┌", "+")+rule+" "+head+" "+strings.Repeat(rule, inner-1-uniseg.StringWidth(head))+v.symbol("┐", "+"), topInk)}
-	for i, text := range append([]string{title}, detail...) {
+	for i, text := range append([]string{title}, card.detail...) {
 		if text == "" || len(rows) >= room-1 {
 			continue
 		}
 		if i > 0 { // Titles are already redacted for the compact layout.
-			text = redactApproval(text)
+			text = displayLine(text)
 		}
 		for _, part := range wrap(text, inner) {
 			if len(rows) >= room-1 {
@@ -375,12 +421,27 @@ func (v View) attention(b vm.Board, width, room int) ([]string, string) {
 			rows = append(rows, v.line("  "+bar+" "+pad(part, inner)+" "+bar, normal))
 		}
 	}
-	return append(rows, v.line("  "+v.symbol("└", "+")+strings.Repeat(rule, inner+2)+v.symbol("┘", "+"), dim)), primary
+	return append(rows, v.line("  "+v.symbol("└", "+")+strings.Repeat(rule, inner+2)+v.symbol("┘", "+"), dim))
 }
 
-func redactApproval(s string) string {
-	s = redaction.RedactAll(redaction.StripDiagnosticControls(strings.ReplaceAll(s, "\r", " ")))
-	return strings.Join(strings.Fields(s), " ")
+// Mask whole values before any wrapping, truncation or status fitting.
+func displayText(s string) string {
+	if s == "" {
+		return ""
+	}
+	s = strings.ReplaceAll(s, "\r", " ")
+	stripped := redaction.StripDiagnosticControls(s)
+	masked := redaction.RedactAll(stripped)
+	// Preserve joined emoji only if joiners were the sole controls
+	// removed and their removal did not uncover a secret.
+	if masked == stripped && s != stripped && strings.ReplaceAll(s, "\u200d", "") == stripped {
+		return redaction.RedactAll(s)
+	}
+	return masked
+}
+
+func displayLine(s string) string {
+	return strings.Join(strings.Fields(displayText(s)), " ")
 }
 
 func selectedFromYou(b vm.Board) (string, bool) {
@@ -411,7 +472,7 @@ func optionalInboxDecision(lines []string, title string) bool {
 	want := "keep memory " + strings.TrimSuffix(object, "?")
 	for _, line := range lines {
 		if isOptionalAsk(line) {
-			_, ask, _ := strings.Cut(redactApproval(line), ": ")
+			_, ask, _ := strings.Cut(displayLine(line), ": ")
 			if ask == want || strings.HasSuffix(ask, ": "+want) {
 				return true
 			}
@@ -431,7 +492,7 @@ func isCalmFromYou(s string) bool {
 
 func inboxMatches(lines []string, raw, redacted string) bool {
 	for _, line := range lines {
-		if line == raw || redactApproval(line) == redacted {
+		if line == raw || displayLine(line) == redacted {
 			return true
 		}
 	}
@@ -441,6 +502,9 @@ func inboxMatches(lines []string, raw, redacted string) bool {
 func manualWork(b vm.Board) string {
 	if b.Screen == vm.ScreenReady || b.Top.State == "READY" {
 		return ""
+	}
+	if b.ManualAttemptRunning && b.Top.Workers == 0 && b.Top.Reviewing == 0 {
+		return "Manual attempt running"
 	}
 	if s := strings.TrimSpace(b.NowLine.Work); s != "" && s != "none yet" && s != "none running" {
 		return s

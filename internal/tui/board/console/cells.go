@@ -70,7 +70,7 @@ func (v View) prompt() string {
 		prefix = " " + prefix + " "
 	}
 	room := w - len([]rune(prefix))
-	draft := clean(v.Draft)
+	draft := clean(displayText(v.Draft))
 	if v.Keys {
 		if draft == "" {
 			draft = "tab to type"
@@ -102,7 +102,7 @@ func (v View) status(b vm.Board) string {
 	room := v.Cols - len(focus)
 	var text string
 	if v.Status != nil {
-		text = clean(v.Status(b, room))
+		text = clean(displayText(v.Status(b, room)))
 	} else {
 		mode := b.Top.WorkMode
 		if b.Top.ChooseWorkMode {
@@ -113,7 +113,7 @@ func (v View) status(b vm.Board) string {
 			if part == "" {
 				continue
 			}
-			next := " " + clean(part) + " "
+			next := " " + clean(displayText(part)) + " "
 			if text != "" {
 				next = v.symbol("›", ">") + next
 			}

@@ -623,6 +623,18 @@ func TestStructuredCardRedaction(t *testing.T) {
 }
 
 func TestArchitectureReviewGuidance(t *testing.T) {
+	const next = "The project architecture needs your acceptance. Press w on the Board to open the Web Board, then select Accept under Architecture."
+	b := vm.Board{Decision: &vm.Decision{Kind: "architecture", Title: "Architecture rev 3"}, NowLine: vm.NowLine{FromYou: next}}
+	for _, light := range []bool{false, true} {
+		for _, message := range []string{next, "Separate planning error"} {
+			b.Chat.Error = message
+			s := grid(t, View{Cols: 48, Rows: 16, Light: light}, b)
+			flat := collapseSpaces(strings.ReplaceAll(s, "│", " "))
+			if strings.Count(flat, next) != 1 || strings.Count(flat, message) != 1 || strings.Count(s, "needs your") != 1 {
+				t.Fatal("architecture guidance repeated or separate error lost")
+			}
+		}
+	}
 	const reason = "the review server could not start"
 	for _, tc := range []struct {
 		name, title, from, failure string
@@ -647,5 +659,136 @@ func TestArchitectureReviewGuidance(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNonCardRedaction(t *testing.T) {
+	for name, set := range map[string]func(*vm.Board, *View, string){
+		"activity":        func(b *vm.Board, _ *View, s string) { b.Activity[0].Text = s },
+		"reply":           func(b *vm.Board, _ *View, s string) { b.MarshalSays.Text = s },
+		"chat error":      func(b *vm.Board, _ *View, s string) { b.Chat.Error = s },
+		"command failure": func(b *vm.Board, _ *View, s string) { b.CommandFailure = s },
+		"verification":    func(b *vm.Board, _ *View, s string) { b.NowLine.VerificationNext = s },
+		"work":            func(b *vm.Board, _ *View, s string) { b.NowLine.Work = s },
+		"run":             func(b *vm.Board, _ *View, s string) { b.Top.Run = s },
+		"goal":            func(b *vm.Board, _ *View, s string) { b.Top.Run, b.Plan.Title = "", s },
+		"stage":           func(b *vm.Board, _ *View, s string) { b.Plan.Stages[5].Note = s },
+		"startup":         func(b *vm.Board, _ *View, s string) { b.NowLine.ChatStartup = s },
+		"dialog":          func(b *vm.Board, _ *View, s string) { b.NowLine.ChatPrompt = s },
+		"project":         func(b *vm.Board, _ *View, s string) { b.Top.Project = s },
+		"engine":          func(b *vm.Board, _ *View, s string) { b.Marshal.Model = s },
+		"status":          func(_ *vm.Board, v *View, s string) { v.Status = func(vm.Board, int) string { return s } },
+		"draft":           func(_ *vm.Board, v *View, s string) { v.Draft = s },
+		"recovery": func(b *vm.Board, _ *View, s string) {
+			b.Paused = &vm.Paused{Title: "Stopped", Will: "Retry " + s}
+			b.NowLine.FromYou, b.NowLine.FromYouOK = "Check "+s, false
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, v := range []View{{Plain: true}, {}, {Light: true}} {
+				v.Cols, v.Rows = 96, 24
+				for _, value := range []string{"ya29." + strings.Repeat("synthetic", 12), "postgres://test:" + strings.Repeat("synthetic", 12) + "@example.invalid"} {
+					b := running()
+					set(&b, &v, value)
+					s := grid(t, v, b)
+					want := 1
+					if name == "recovery" {
+						want = 2
+					}
+					raw := strings.Join(v.Render(b), "\n")
+					if strings.Contains(raw, "synthetic") || strings.Contains(s, "synthetic") || strings.Count(s, "[REDACTED secret]") != want {
+						t.Fatal("credential escaped masking or masked value lost")
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestPausedRecovery(t *testing.T) {
+	for _, tc := range []struct{ name, from, will, cause string }{
+		{"fixable", "Final check refused · " + marshal.FinalFixOrder, "In chat, say “" + marshal.FinalFixOrder + "” to add a Final check fix task. Press y to check the same result again.", "Missing evidence"},
+		{"refused", "Final check refused · Deliver anyway / Stop", "Rerun integrated checks and ask you to confirm delivery despite the refusal.", "Missing evidence"},
+		{"owner stop", "run stopped: owner stopped work", "Resume saved work.", "owner stopped work"},
+		{"same guidance", "Choose how to recover", "Choose how to recover", "No capacity"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := running()
+			b.Screen = vm.ScreenPaused
+			b.NowLine.FromYou, b.NowLine.FromYouOK = tc.from, false
+			b.Paused = &vm.Paused{Title: "Paused · recovery", Cause: tc.cause, Will: tc.will}
+			for _, light := range []bool{false, true} {
+				for _, rows := range []int{12, 24} {
+					s := grid(t, View{Cols: 48, Rows: rows, Light: light}, b)
+					flat := collapseSpaces(strings.ReplaceAll(s, "│", " "))
+					if strings.Count(s, "┌") != 1 || strings.Count(flat, tc.from) != 1 {
+						t.Fatalf("lost selected pause guidance at height %d", rows)
+					}
+					if !strings.Contains(flat, strings.Fields(tc.will)[0]) {
+						t.Fatal("lost recovery consequence")
+					}
+					if rows == 24 && (strings.Count(flat, tc.will) != 1 || strings.Count(flat, tc.cause) != 1) {
+						t.Fatal("missing or duplicated pause detail")
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestAutoHeaderEvidence(t *testing.T) {
+	for _, tc := range []struct{ run, plan, want string }{
+		{"run 144061", "3 tasks", "run 144061"},
+		{"", "Preserve whitespace", "Goal  Preserve whitespace"},
+		{"Export text", "3 tasks", "Run  Export text"},
+	} {
+		b := running()
+		b.Top.Run, b.Plan.Title = tc.run, tc.plan
+		for _, light := range []bool{false, true} {
+			s := grid(t, View{Cols: 48, Rows: 12, Light: light}, b)
+			if strings.TrimSpace(strings.Split(s, "\n")[0]) != tc.want || strings.Contains(s, "3 tasks") {
+				t.Fatal("incorrect goal or run identity")
+			}
+		}
+	}
+}
+
+func TestManualConcurrentWork(t *testing.T) {
+	for _, tc := range []struct {
+		work                string
+		building, reviewing int
+		attempt             bool
+		want                string
+	}{
+		{"1 building", 1, 0, false, "1 building"},
+		{"", 0, 1, true, "0 building · 1 reviewing"},
+		{"none running", 0, 0, true, "Manual attempt running"},
+		{"none running", 0, 0, false, ""},
+	} {
+		b := running()
+		b.Top.WorkMode, b.Top.Workers, b.Top.Reviewing = "manual", tc.building, tc.reviewing
+		b.NowLine.Work, b.ManualAttemptRunning = tc.work, tc.attempt
+		for _, light := range []bool{false, true} {
+			s := grid(t, View{Cols: 48, Rows: 12, Light: light}, b)
+			if !strings.Contains(s, b.MarshalSays.Text) || tc.want != "" && strings.Count(s, tc.want) != 1 ||
+				(tc.want == "Manual attempt running") != strings.Contains(s, "Manual attempt running") || strings.Contains(s, "none running") {
+				t.Fatal("incorrect activity beside unanswered reply")
+			}
+		}
+	}
+}
+
+func TestAutoStartupWithDecision(t *testing.T) {
+	const notice = "Chat is starting. Keys typed in the chat pane now are discarded."
+	b := running()
+	b.NowLine.ChatStartup = notice
+	b.Decision = &vm.Decision{Title: "Keep the changes?", Summary: strings.Repeat("Additional detail. ", 40)}
+	for _, light := range []bool{false, true} {
+		s := grid(t, View{Cols: 48, Rows: 12, Light: light}, b)
+		for _, want := range []string{b.Top.Run, "● build", b.NowLine.Work, notice, b.Decision.Title, "›", "TYPE"} {
+			if strings.Count(collapseSpaces(s), want) != 1 {
+				t.Fatalf("missing or repeated %q", want)
+			}
+		}
 	}
 }
