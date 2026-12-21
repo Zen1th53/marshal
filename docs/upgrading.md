@@ -1,5 +1,9 @@
 # Upgrading
 
+## Upgrading to 1.0.6
+
+OpenCode stays available for worker tasks. An old OpenCode Marshal chat cannot resume. Choose Claude Code, Codex or Antigravity with **Ctrl+K → Change the Marshal**. You can still use `/provider use opencode` for ordinary sessions.
+
 ## Upgrading to 1.0.5
 
 Nothing to do. Your projects, settings and memory are kept.

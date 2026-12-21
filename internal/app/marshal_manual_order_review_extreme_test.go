@@ -717,3 +717,29 @@ func TestSavedReviewRequiresNamedProvider(t *testing.T) {
 		t.Fatal("fresh verdict did not authorize the bound merge", err)
 	}
 }
+
+func TestStandaloneReviewRequiresNamedProvider(t *testing.T) {
+	manualReviewStub(t)
+	ctx, r, s, o := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, s, o.RunID, "build", o.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Store().SetMarshalReview(ctx, o.RunID, o.TaskID, 1, marshal.Review{Reviewer: "marshal:claude", Verdict: marshal.VerdictReturn, Reasons: []string{"needs changes"}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx = WithMarshalChatOrder(ctx)
+	reply, err := manualStageAt(t, ctx, r, s, o.RunID, "review", o.TaskID)
+	if err != nil || !strings.Contains(reply, "already reviewed") {
+		t.Fatalf("unnamed: %s %v", reply, err)
+	}
+	reply, err = manualStageAt(t, WithManualReviewProvider(ctx, "codex"), r, s, o.RunID, "review", o.TaskID)
+	if err != nil || !strings.Contains(reply, "Review passed") {
+		t.Fatalf("named: %s %v", reply, err)
+	}
+	for i, provider := range []string{"marshal:claude", "marshal:codex"} {
+		review, err := r.Store().GetMarshalReview(ctx, o.RunID, o.TaskID, i+1)
+		if err != nil || review.Value.Reviewer != provider {
+			t.Fatalf("attempt %d: %+v %v", i+1, review.Value, err)
+		}
+	}
+}

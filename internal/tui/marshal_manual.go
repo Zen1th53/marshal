@@ -406,7 +406,7 @@ func (w *Workspace) withManualPlanner(ctx context.Context, turn bool, run func(*
 			w.runtime.NoteProviderSignedIn(provider, "Manual planning turn")
 			w.picker.selectionMu.Lock()
 			root := w.providerRoot()
-			if root != "" && provider != loadDefaultProvider(root) {
+			if root != "" && provider != project.SavedPlanner(root) {
 				_ = w.savePlannerProvider(root, provider)
 			}
 			w.picker.selectionMu.Unlock()

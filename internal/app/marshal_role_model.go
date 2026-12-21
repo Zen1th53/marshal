@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"os"
 	"slices"
 	"strings"
@@ -221,6 +222,9 @@ func (s *MarshalService) warnRoleModel(role, provider, id string) {
 }
 
 func (r *Runtime) SelectMarshalRoleModel(ctx context.Context, role, provider, explicit, preferred string) (string, error) {
+	if role == "planner" && provider == "opencode" {
+		return "", errors.New(providerspec.OpenCodeWorkerOnly)
+	}
 	s := r.Marshal()
 	if s == nil {
 		return "", model.ErrUnavailable
@@ -345,7 +349,7 @@ func (r *Runtime) ArchitectureDrafter(ctx context.Context) (*MarshalCLI, error) 
 	if err != nil {
 		return nil, err
 	}
-	cli, err := s.strongRoleCLI(ctx, settings, "architecture drafter", MarshalProviders())
+	cli, err := s.strongRoleCLI(ctx, settings, "architecture drafter", PlannerProviders())
 	if err == nil {
 		cli.Dir = s.Repository
 		cli.ProjectContext = r.MarshalArchitectureDiscoveryContext

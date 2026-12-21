@@ -36,6 +36,12 @@ func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
 					base = resumeArgsForProvider(provider, "bound-session")
 				}
 				args, env, dir, err := prepareMarshalLaunch(provider, root, base, protocol, false, "")
+				if provider == "opencode" {
+					if err == nil || !strings.Contains(err.Error(), "OpenCode cannot be the Marshal") || dir != nil || len(args) != 0 || len(env) != 0 {
+						t.Fatalf("unsafe OpenCode launch: %v", err)
+					}
+					return
+				}
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -197,7 +203,13 @@ func TestMarshalRestartRebuildsHiddenDelivery(t *testing.T) {
 				w.tmuxSession = fixtureTmuxNamespace(t, root)
 				a := &activeTmuxAgent{provider: provider, binary: provider, paneID: "%chat", window: "chat", sessionID: "bound-session", args: []string{"MARSHAL PROTOCOL\nlegacy visible kickoff"}}
 				restartErr := w.restartMarshalChat(t.Context(), a, root)
-				if (provider == "opencode" || provider == "antigravity") && !editionExtreme {
+				if provider == "opencode" {
+					if restartErr == nil || !strings.Contains(restartErr.Error(), "OpenCode cannot be the Marshal") || a.briefingDir != nil {
+						t.Fatalf("unsafe restart: %v", restartErr)
+					}
+					return
+				}
+				if provider == "antigravity" && !editionExtreme {
 					// The governed edition needs OS confinement for these
 					// chats; the default edition starts them under their own
 					// permission modes and checks them below like the others.
@@ -461,6 +473,12 @@ func TestMarshalProtocolNeverVisibleInProviderChatTurn(t *testing.T) {
 					}
 				}
 				args, _, dir, err := prepareMarshalLaunch(provider, root, base, protocol, false, "")
+				if provider == "opencode" {
+					if err == nil || !strings.Contains(err.Error(), "OpenCode cannot be the Marshal") || dir != nil || len(args) != 0 {
+						t.Fatalf("unsafe OpenCode launch: %v", err)
+					}
+					return
+				}
 				if dir != nil {
 					defer dir.remove()
 				}
