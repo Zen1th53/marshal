@@ -95,9 +95,10 @@ class ResizeObserver {
     observers.push(this);
   }
   observe(el) { this.targets.push(el); }
+  disconnect() { this.disconnected = true; }
 }
 const script = fs.readFileSync("page/console-thread.js", "utf8");
-const {element, update} = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
+const {element, update, dispose} = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
 const [notice, viewport, jump, live] = element.children;
 const list = viewport.firstChild;
 
@@ -192,7 +193,9 @@ update(snapshot);
 assert.match(notice.textContent, /gap.*omitted/);
 assert.equal(notice.attrs.role, "status");
 assert.equal(list.attrs["aria-busy"], "false");
-assert.equal(live.writes.length, 1);
+// The tool's earlier Running statement is obsolete after the gap.
+assert.equal(live.writes.length, 2);
+assert.equal(live.textContent, "");
 assert.equal(message.getBoundingClientRect().top, top);
 assert.equal(message.classes.has("ct-streaming"), false);
 assert.match(button.textContent, /Outcome unavailable/);
@@ -207,7 +210,7 @@ update(snapshot);
 assert.doesNotMatch(button.textContent, /private-|Complete/);
 assert.match(button.textContent, /Outcome unavailable/);
 assert.equal(selected.node, detailName);
-assert.equal(live.writes.length, 2);
+assert.equal(live.writes.length, 3);
 assert.ok(live.textContent.includes("Tool " + injection + ": Outcome unavailable"));
 assert.doesNotMatch(live.textContent, /private-/);
 
@@ -216,7 +219,7 @@ update(snapshot);
 assert.equal(selected.node, detailName);
 assert.equal(detail.children[1], detailName);
 assert.match(detail.textContent, /Outcome\nFailed/);
-assert.equal(live.writes.length, 3);
+assert.equal(live.writes.length, 4);
 assert.ok(live.textContent.includes("Tool " + injection + ": Failed"));
 
 tool.state = "complete";
@@ -224,12 +227,12 @@ update(snapshot);
 assert.equal(selected.node, detailName);
 assert.equal(detail.children[1], detailName);
 assert.match(detail.textContent, /Outcome\nComplete/);
-assert.equal(live.writes.length, 4);
+assert.equal(live.writes.length, 5);
 assert.ok(live.textContent.includes("Tool " + injection + ": Complete"));
 
 button.key(" ");
 assert.ok(detail.hidden);
-assert.equal(live.writes.length, 4);
+assert.equal(live.writes.length, 5);
 
 jump.focus();
 jump.key("Enter");
@@ -246,13 +249,13 @@ assert.equal(selected.node, text);
 assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
 assert.match(button.textContent, /Failed/);
 assert.equal(list.attrs["aria-busy"], "false");
-assert.equal(live.writes.length, 5);
+assert.equal(live.writes.length, 6);
 assert.ok(live.textContent.includes("Marshal: " + reply.text));
 assert.ok(live.textContent.includes("Tool " + injection + ": Failed"));
 
 // Replay of identical snapshot produces no duplicate announcements.
 update(structuredClone(snapshot));
-assert.equal(live.writes.length, 5);
+assert.equal(live.writes.length, 6);
 
 // Newly appended streaming reply (same final text on completion),
 // newly appended tool (running -> complete), distinct duplicate tool name,
@@ -263,14 +266,14 @@ const followTurn = {id: "t2", state: "running", prompt: "Check", blocks: [liveRe
 snapshot.turns.push(followTurn);
 update(snapshot);
 assert.equal(list.attrs["aria-busy"], "true");
-assert.equal(live.writes.length, 6);
+assert.equal(live.writes.length, 7);
 assert.equal(live.textContent, "Tool read_file: Running");
 
 // Additional streaming update with no completion stays silent.
 liveReply.text = "streamed once, settled";
 update(snapshot);
 update(structuredClone(snapshot));
-assert.equal(live.writes.length, 6);
+assert.equal(live.writes.length, 7);
 
 // Completing with unchanged final text still announces the reply once.
 liveReply.state = "complete";
@@ -278,22 +281,22 @@ liveTool.state = "complete";
 followTurn.state = "complete";
 update(snapshot);
 assert.equal(list.attrs["aria-busy"], "false");
-assert.equal(live.writes.length, 7);
+assert.equal(live.writes.length, 8);
 assert.equal(live.textContent, "Marshal: streamed once, settled. Tool read_file: Complete");
 
 // Replay stays silent.
 update(structuredClone(snapshot));
-assert.equal(live.writes.length, 7);
+assert.equal(live.writes.length, 8);
 
 // A second distinct tool with the same name and outcome still triggers a new write.
 followTurn.blocks.push({id: "12", kind: "tool_use", text: "read_file", state: "complete"});
 update(snapshot);
-assert.equal(live.writes.length, 8);
+assert.equal(live.writes.length, 9);
 assert.equal(live.textContent.trim(), "Tool read_file: Complete");
 const prevLive = live.textContent;
 followTurn.blocks.push({id: "13", kind: "tool_use", text: "read_file", state: "complete"});
 update(snapshot);
-assert.equal(live.writes.length, 9);
+assert.equal(live.writes.length, 10);
 assert.notEqual(live.textContent, prevLive);
 assert.equal(live.textContent.trim(), "Tool read_file: Complete");
 
@@ -367,10 +370,42 @@ update(snapshot);
 assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
 assert.ok(jump.hidden);
 
-// Fallback when ResizeObserver is unavailable uses window resize.
+// A manual scroll whose event is still queued when a streaming update
+// arrives keeps its position; the late event does not resume following.
+const streamTail = {id: "19", kind: "text", text: "streaming tail", state: "streaming"};
+followTurn.blocks.push(streamTail);
+update(snapshot);
+assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+const raceTop = viewport.scrollTop - 30;
+assert.ok(raceTop > 0);
+viewport.offset = raceTop;
+streamTail.text += "\nmore\nlines";
+update(snapshot);
+assert.equal(viewport.scrollTop, raceTop);
+assert.equal(jump.hidden, false);
+viewport.events.scroll();
+assert.equal(viewport.scrollTop, raceTop);
+assert.equal(jump.hidden, false);
+streamTail.text += "\nagain";
+update(snapshot);
+assert.equal(viewport.scrollTop, raceTop);
+assert.equal(jump.hidden, false);
+jump.focus();
+jump.key("Enter");
+assert.ok(jump.hidden);
+streamTail.state = "complete";
+update(snapshot);
+assert.equal(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight);
+
+// Fallback when ResizeObserver is unavailable uses window resize, and
+// disposing a session view releases that listener.
 {
-  const winEvents = {};
-  const win = {addEventListener: (k, fn) => { winEvents[k] = fn; }};
+  const resizeListeners = new Set();
+  const win = {
+    addEventListener: (k, fn) => { if (k === "resize") resizeListeners.add(fn); },
+    removeEventListener: (k, fn) => { if (k === "resize") resizeListeners.delete(fn); },
+  };
+  const winEvents = {resize: () => { for (const fn of [...resizeListeners]) fn(); }};
   const fallback = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, window: win});
   const [, fViewport, fJump] = fallback.element.children;
   fallback.update(structuredClone(snapshot));
@@ -381,6 +416,17 @@ assert.ok(jump.hidden);
   winEvents.resize();
   assert.equal(fViewport.scrollTop, fViewport.scrollHeight - fViewport.clientHeight);
   assert.ok(fJump.hidden);
+  assert.equal(resizeListeners.size, 1);
+  fallback.dispose();
+  assert.equal(resizeListeners.size, 0);
+  for (let i = 0; i < 3; i++) {
+    const view = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, window: win});
+    view.update(structuredClone(snapshot));
+    assert.equal(resizeListeners.size, 1);
+    view.dispose();
+    view.dispose();
+    assert.equal(resizeListeners.size, 0);
+  }
 }
 
 for (const state of ["queued", "running", "refused", "interrupted", "failed", "unavailable"]) {
@@ -397,6 +443,32 @@ assert.equal(document.activeElement, viewport);
 assert.equal(list.children.length, 0);
 assert.equal(list.attrs["aria-busy"], "false");
 assert.match(notice.textContent, /unavailable/);
+// The last statement described rows that are gone.
+assert.equal(live.writes.length, writesBeforeDisconnect + 1);
+assert.equal(live.textContent, "");
 update(structuredClone(snapshot));
-assert.equal(live.writes.length, writesBeforeDisconnect);
+assert.equal(live.writes.length, writesBeforeDisconnect + 1);
+assert.equal(live.textContent, "");
 assert.doesNotMatch(JSON.stringify(element, (k, v) => k === "parentNode" ? undefined : v), /private-|9007199/);
+
+// A proposal-only reply is projected as an empty complete text block while
+// the turn is still running. It gets no row and announces no completion.
+{
+  const view = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
+  const [, pViewport, , pLive] = view.element.children;
+  const pList = pViewport.firstChild;
+  const proposal = {available: true, turns: [{id: "p", state: "running", prompt: "Plan the change",
+    blocks: [{id: "2", kind: "text", text: "", state: "complete"}]}]};
+  view.update(proposal);
+  assert.equal(pList.children.length, 1);
+  assert.equal(pLive.writes.length, 0);
+  proposal.turns[0].blocks.push({id: "3", kind: "tool_use", text: "read_file", state: "running"});
+  view.update(proposal);
+  assert.equal(pList.children.length, 2);
+  assert.equal(pLive.textContent, "Tool read_file: Running");
+  assert.doesNotMatch(pLive.writes.join("\n"), /Marshal/);
+  view.dispose();
+}
+
+dispose();
+assert.ok(observers[0].disconnected);
