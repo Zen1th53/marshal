@@ -19,6 +19,18 @@ type EngineReadiness struct {
 	State    EngineState
 }
 
+// Label distinguishes worker availability from eligibility to run Marshal.
+func (e EngineReadiness) Label() string {
+	spec, ok := provider.Lookup(e.Provider)
+	if !ok || spec.ID != e.Provider {
+		return ""
+	}
+	if spec.ID == "opencode" {
+		return spec.Name + " (worker only)"
+	}
+	return spec.Name
+}
+
 // FirstUse has at most one copy target across all missing engines.
 type FirstUse struct {
 	Engines  []EngineReadiness

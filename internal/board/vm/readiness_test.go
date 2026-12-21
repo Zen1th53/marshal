@@ -97,3 +97,15 @@ func TestFirstUseRejectsUnsafeGuidance(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstUseWorkerLabel(t *testing.T) {
+	for _, state := range []LimitState{LimitUsable, LimitNotInstalled, LimitNotSignedIn} {
+		card := ProjectFirstUse([]ProviderLimits{{Provider: "opencode", Dispatch: true, State: state}}, nil)
+		if len(card.Engines) != 1 || card.Engines[0].Label() != "OpenCode (worker only)" {
+			t.Fatalf("missing role for %s", state)
+		}
+	}
+	if (EngineReadiness{Provider: "codex"}).Label() != "Codex" || (EngineReadiness{Provider: "unknown"}).Label() != "" {
+		t.Fatal("unexpected label")
+	}
+}
