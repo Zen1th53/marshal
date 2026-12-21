@@ -32,6 +32,7 @@
   function loseSession() {
     token = null;
     disposeConsoleFirst();
+    disposeConsoleAttention();
     disposeConsoleConversation();
     disposeConsoleArchitecture();
     arvHanded = "";
@@ -202,6 +203,17 @@
     conversation = null;
   }
 
+  var consoleAttention, attentionModule, attentionLoading, attentionProject, attentionOwner, attentionLaunch;
+  function closeAttentionPreview() {
+    if (commandPreview && commandPreview.anchor === $("console-attention")) closeCommandPreview();
+  }
+  function disposeConsoleAttention() {
+    if (!consoleAttention) return;
+    closeAttentionPreview();
+    consoleAttention.dispose();
+    consoleAttention = attentionLaunch = null;
+  }
+
   var consoleArchitecture, architectureModules, architectureLoading, architectureProject, architectureOwner;
   var architectureOpen = false, architectureOffline = false;
 
@@ -236,6 +248,7 @@
     route = readRoute();
     var inConsole = route.name === "console";
     if (!inConsole) {
+      disposeConsoleAttention();
       if (consoleFirst) consoleFirst.update(frame, {active: false, downAt});
       disposeConsoleConversation();
       disposeConsoleArchitecture();
@@ -1099,6 +1112,65 @@
     return consoleFirst.update(f, {active, downAt});
   }
 
+  function updateConsoleAttention(f) {
+    var slot = $("console-attention");
+    if (!slot || !token || conversationClosed || route.name !== "console") return;
+    if (!f || !$("offline").hidden) {
+      if (consoleAttention) {
+        closeAttentionPreview();
+        consoleAttention.update(null);
+      }
+      return;
+    }
+    if (!consoleAttention && !f.console?.attention) {
+      if (slot.textContent) slot.textContent = "";
+      return;
+    }
+    if (!attentionModule) {
+      if (!attentionLoading) {
+        attentionLoading = import("/console-attention-adapter.js").then(function (module) {
+          attentionModule = module;
+          updateConsoleAttention(frame);
+        }, function () {
+          if (token && !conversationClosed && route.name === "console" && frame?.console?.attention) {
+            setText("console-attention", "Could not load this card. Return to the Board to review it.");
+          }
+        });
+      }
+      return;
+    }
+
+    // Use the conversation's launch binding. A token refresh keeps the thread.
+    var project = f.settingsActions?.projectId;
+    var chat = composerCapabilities(f).find(function (c) {
+      return c.op === "run/chat.send" && c.token && c.attemptId && c.runId && c.runId === c.target.id;
+    });
+    var launch = chat && JSON.stringify([chat.runId, chat.attemptId]);
+    if (consoleAttention && (attentionProject !== project || attentionOwner !== !!f.act ||
+        (launch && attentionLaunch && launch !== attentionLaunch))) disposeConsoleAttention();
+    if (!consoleAttention) {
+      if (!f.console?.attention) return;
+      attentionProject = project;
+      attentionOwner = !!f.act;
+      consoleAttention = attentionModule.mountConsoleAttention(slot, {
+        send: postBoardStatus, refresh, evGet, cardButtons,
+        newWorkRequest, previewSetting, settingReceipt,
+        message: () => $("feedback").textContent,
+        failure: () => $("command-failure").textContent,
+        recovery: () => {
+          var p = $("command-recovery").querySelector("p");
+          return p ? p.textContent : "";
+        }
+      });
+    }
+    if (launch) attentionLaunch = launch;
+    // Confirm refreshes the Board before submitting. Even an unchanged
+    // capability must not carry that confirmation onto a replacement card.
+    var previewCard = commandPreview?.anchor === slot && slot.querySelector(".ca-card");
+    consoleAttention.update(f);
+    if (previewCard && !previewCard.isConnected) closeAttentionPreview();
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var lead = (f && f.top.state) || "Marshal Console";
@@ -1113,7 +1185,7 @@
     var first = updateConsoleFirst(f);
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
     show("console-lead", !first);
-    var dots = !first && empty && !(f.thread && f.thread.turns && f.thread.turns.length) &&
+    var dots = !first && empty && !f.console?.attention && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       !(display && display.preference && display.preference.hideDots === true);
     if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
@@ -5262,6 +5334,7 @@
     renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f); renderManualPlanning(f);
     renderInterruptedReceipts();
     checkCommandPreview();
+    if (route.name === "console") updateConsoleAttention(f);
     if (queuedChatFeedback) showQueuedChatFeedback(f);
     if (buildReceiptWaiting && f.top.workers && $("feedback").textContent === receiptMessage({status: "applying"})) feedback("", "");
   }
@@ -5438,7 +5511,10 @@
   }
 
   function live(state, text) {
-    if (route.name === "console" && state === "down") renderConsole(frame);
+    if (route.name === "console" && state === "down") {
+      updateConsoleAttention(null);
+      renderConsole(frame);
+    }
     var l = $("t-live");
     l.textContent = text || "";
     l.className = "live " + toneClass(state === "live" ? "ok" : state === "down" ? "bad" : "warn");
@@ -5773,6 +5849,7 @@
       if (event.persisted) return;
       conversationClosed = true;
       disposeConsoleFirst();
+      disposeConsoleAttention();
       disposeConsoleArchitecture();
       disposeConsoleConversation();
     });

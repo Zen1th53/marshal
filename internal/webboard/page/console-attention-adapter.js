@@ -28,7 +28,7 @@ export function mountConsoleAttention(slot, board) {
   let asking = null;  // the confirmation of a pause action
   let sending = false; // a card choice whose reply is open
   let origin = null;  // the button a confirmation returns focus to
-  let review = null, reviewKey = "";
+  let review = null, selection = null;
 
   function element(tag, cls, text) {
     const node = doc.createElement(tag);
@@ -266,11 +266,16 @@ export function mountConsoleAttention(slot, board) {
     status.append(check);
   }
 
-  // ---- review evidence. Only an approval names its task, run and attempt in
-  // the frame. Other cards get no evidence: it is never guessed from words.
+  // ---- review evidence. Only the frame can link a card to a task.
 
   function subject(f) {
-    if (f.console?.attention?.kind !== "approval" || !f.act?.card || !board.evGet) return null;
+    const link = f.console?.attention;
+    if (!link || !f.act?.card || !board.evGet) return null;
+    if (link.kind !== "approval") {
+      const {kind, runId: run, taskId: task, attemptId, resultId: result} = link;
+      if (!["decision", "owner", "inbox"].includes(kind) || !run || !task || !attemptId || !result) return null;
+      return {kind, card: f.act.card, revision: f.decision?.revision, run, task, attemptId, result};
+    }
     // The component's own selection.
     const a = (f.approvals || []).find(a => a.awaiting === "owner" && a.status === "requested" &&
       (!a.expiresAt || Date.parse(a.expiresAt) > Date.parse(f.now)));
@@ -281,15 +286,21 @@ export function mountConsoleAttention(slot, board) {
   function selectReview(f) {
     const s = subject(f);
     const key = s ? JSON.stringify([s, (f.tasks || []).find(t => t.id === s.task)?.state]) : "";
-    if (key === reviewKey) return;
-    reviewKey = key;
-    if (!s || review?.card !== s.card || review.task !== s.task || review.attemptId !== s.attemptId) review = null;
+    if (key === selection?.key) return;
+    // Compare by request as well as identity. A withdrawn item can reappear
+    // with the same key while its first details request is still pending.
+    const request = selection = {key};
+    review = null;
     if (!s) return;
     board.evGet("/api/details?run=" + encodeURIComponent(s.run)).then(x => {
-      if (disposed || reviewKey !== key || !frame) return;
-      review = x.ok && x.d.run === s.run ? {card: s.card, task: s.task, attemptId: s.attemptId, details: x.d} : null;
+      if (disposed || selection !== request || !frame || !x.ok || x.d?.run !== s.run) return;
+      if (s.result) {
+        const matches = x.d.tasks?.filter(t => t.task === s.task);
+        if (matches?.length !== 1 || matches[0].result !== s.result) return;
+      }
+      review = {card: s.card, task: s.task, attemptId: s.attemptId, details: x.d};
       view.update(frame, {review});
-    }, () => { if (reviewKey === key) reviewKey = ""; }); // Unreachable: the next frame asks again.
+    }, () => { if (selection === request) selection = null; }); // Retry on the next frame.
   }
 
   function update(next) {
@@ -297,7 +308,7 @@ export function mountConsoleAttention(slot, board) {
     frame = next || null;
     if (asking && (!frame || !sameCard(asking.shown, frame))) asking(false);
     if (!frame) {
-      reviewKey = "";
+      selection = null;
       review = null;
       view.update(null);
       return;

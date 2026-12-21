@@ -915,7 +915,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em;
   text-wrap:balance; padding:12px 0 30px;
 }
-#console-first { flex:none; min-width:0; }
+#console-first, #console-attention { flex:none; min-width:0; }
 #console-offline { color:var(--warn); }
 #console-dots {
   margin:auto 0 0 auto; width:min(62%,760px); height:58%; pointer-events:none;
