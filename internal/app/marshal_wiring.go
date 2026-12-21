@@ -352,6 +352,15 @@ func (s *MarshalService) verifyByChecks(ctx context.Context, run marshal.Run, he
 	return s.verifyByChecksWithProof(ctx, run, head, false, nil)
 }
 
+const skippedFinalTests = "Some integrated tests were not run."
+
+func integratedCheckStatus(record marshal.CommandRecord) verification.Status {
+	if record.CheckSkipped() {
+		return verification.StatusSkipped
+	}
+	return verification.StatusPass
+}
+
 func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marshal.Run, head string, proofRequired bool, efforts map[string]string) (verification.Session, verification.Binding, error) {
 	runID := marshalRunID(run)
 	dir := filepath.Join(s.Worktrees, integrationTaskID(runID, run))
@@ -379,7 +388,7 @@ func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marsha
 			continue
 		}
 		for i, c := range t.Checks {
-			status := verification.StatusPass
+			var status verification.Status
 			var checkErr error
 			var observed *marshal.CommandRecord
 			if governed {
@@ -402,6 +411,8 @@ func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marsha
 			}
 			if checkErr != nil {
 				status = verification.StatusFail
+			} else {
+				status = integratedCheckStatus(*observed)
 			}
 			id := fmt.Sprintf("%s#%d", t.PlanTaskID, i)
 			if err := s.appendMarshalRuntimeCheck(ctx, proof, id, t, c, observed, checkErr); err != nil {

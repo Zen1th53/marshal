@@ -2083,12 +2083,25 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 // recordCommandResultFrom records the result of a command given at from (a
 // commandSource).
 func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
+	w.recordCommandResultAt(from, cmd, resp, err, nil)
+}
+
+func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, expected *uint64) {
 	// Every line of the answer names where the command was really given.
 	// Remove credentials before any surface wraps or clips an answer.
 	resp = redaction.RedactBoardLinks(resp)
 	resp = textForSource(from, resp)
 	privateLink := isWebLinkReply(resp)
 	w.mu.Lock()
+	if expected != nil && w.outputSeq.Load() != *expected {
+		// The launch completed after a newer answer. Discard both halves.
+		s := w.webBoard()
+		s.mu.Lock()
+		delete(s.pendingLinks, resp)
+		s.mu.Unlock()
+		w.mu.Unlock()
+		return
+	}
 	w.outputSeq.Add(1)
 	w.state.LastOutput = resp
 	w.state.LastOutputIsError = err != nil
@@ -2113,6 +2126,7 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
 	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
+	w.bindAnswerLink(w.answer)
 	if receipt, ok := marshal.RefusalOf(err); ok {
 		cp := receipt.Clone()
 		w.lastRefusal = &cp
@@ -2471,6 +2485,7 @@ func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marsh
 	w.state.LastOutput = text
 	w.state.LastOutputIsError = isError
 	w.answer, w.answerIsError = text, isError
+	w.bindAnswerLink(w.answer)
 	w.lastRefusal = refusal
 	failure := ""
 	// The opener already recorded its failure. Keep the selectable answer out of Activity.

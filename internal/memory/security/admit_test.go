@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
@@ -72,6 +73,25 @@ func TestRedactKeepsProviderError(t *testing.T) {
 	for _, input := range []string{want + " token: abc", "token: [REDACTEDfake]", "token: [REDACTED secret]suffix", `password="[REDACTED secret] extra"`} {
 		if fw.ScanText(input) == nil {
 			t.Fatalf("missed a secret in %q", input)
+		}
+	}
+}
+
+func TestWrappedBoardLinkAdmission(t *testing.T) {
+	fw := NewFirewall(FirewallConfig{})
+	link := "http://127.0.0.1:12345/?t=" + strings.Repeat("X", 43) + "#architecture/r=report"
+	const masked = "See http://127.0.0.1:12345/?t=… now"
+	for i := 1; i < len(link); i++ {
+		text := "See " + link[:i] + " │\r\n│ " + link[i:] + " now"
+		for _, record := range []model.MemoryRecordV2{{Body: text}, {ExtMeta: map[string]any{"transcript": text}}} {
+			out, meta, err := fw.AdmitRecord(t.Context(), record)
+			if RedactsSecrets {
+				if err != nil || !meta.Applied() || (out.Body != masked && out.ExtMeta["transcript"] != masked) {
+					t.Errorf("split %d was not masked", i)
+				}
+			} else if err == nil {
+				t.Errorf("split %d admitted", i)
+			}
 		}
 	}
 }

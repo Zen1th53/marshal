@@ -135,6 +135,7 @@ func (s *MarshalService) recoverRuntimeRefusal(ctx context.Context, id string, r
 	next.State, next.Pause = marshal.Verifying, nil
 	next.ChecksOnly, next.CloseAuthorization, next.OwnerDeliveryException = nil, nil, ""
 	next.ManualVerificationCommit = ""
+	next.FinalCheckSkipped = false
 	if !removeFix {
 		return s.save(ctx, id, next, rev)
 	}

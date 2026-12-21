@@ -75,18 +75,29 @@ func IsOwnerSequenceTask(ctx context.Context) bool {
 
 // OwnerSequenceReview reads the recorded verdict for the bound hand-in,
 // including an advisory return whose task is still in HandedIn.
-func (r *Runtime) OwnerSequenceReview(ctx context.Context, runID, taskID string, b OwnerSequenceTask) (line string, accepted bool, err error) {
+func (r *Runtime) OwnerSequenceReview(ctx context.Context, runID, taskID string, b OwnerSequenceTask) (string, bool, error) {
+	line, accepted, _, err := r.OwnerSequenceReviewAttempt(ctx, runID, taskID, b)
+	return line, accepted, err
+}
+
+// OwnerSequenceReviewAttempt returns the exact evidence slot read with the verdict.
+func (r *Runtime) OwnerSequenceReviewAttempt(ctx context.Context, runID, taskID string, b OwnerSequenceTask) (string, bool, int, error) {
 	if b.Reviewer != "" {
 		record, err := r.store.GetMarshalRun(ctx, r.ProjectID(), runID)
 		if err != nil {
-			return "", false, err
+			return "", false, 0, err
 		}
 		i := taskIndex(record.Value, taskID)
 		if i < 0 {
-			return "", false, model.ErrNotFound
+			return "", false, 0, model.ErrNotFound
 		}
 		b.Attempt = b.reviewAttempt(record.Value.Tasks[i])
 	}
+	line, accepted, err := r.ownerSequenceVerdict(ctx, runID, taskID, b)
+	return line, accepted, b.Attempt, err
+}
+
+func (r *Runtime) ownerSequenceVerdict(ctx context.Context, runID, taskID string, b OwnerSequenceTask) (line string, accepted bool, err error) {
 	verdict, err := r.store.GetMarshalReview(ctx, runID, taskID, b.Attempt)
 	if errors.Is(err, model.ErrNotFound) {
 		return "", false, nil
