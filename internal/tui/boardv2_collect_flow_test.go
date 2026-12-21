@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 var flowNow = time.Date(2026, 11, 20, 19, 31, 0, 0, time.UTC)
@@ -1072,5 +1073,125 @@ func TestConsoleSavedAnswerKeepsRunState(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func checkConsoleObligations(t *testing.T, b vm.Board, run vm.RunState, want *vm.Attention) {
+	t.Helper()
+	c := vm.ProjectConsole(b)
+	if c.Run != run || !reflect.DeepEqual(c.Attention, want) {
+		t.Fatalf("got %s %+v, want %s %+v, facts %+v, inbox %+v", c.Run, c.Attention, run, want, b.Home, b.Inbox)
+	}
+	var wire *webboard.Attention
+	if want != nil {
+		wire = &webboard.Attention{Kind: string(want.Kind), Remaining: want.Remaining}
+	}
+	if f := webboard.FromBoard(b).Console; f == nil || f.Run != string(run) || !reflect.DeepEqual(f.Attention, wire) {
+		t.Fatalf("Web console %+v, want %s %+v", f, run, wire)
+	}
+}
+
+func TestConsoleManualPauseRecovery(t *testing.T) {
+	for _, step := range []string{"build", "merge"} {
+		t.Run(step, func(t *testing.T) {
+			w := emptyBoardWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			run := flowRun(marshal.AwaitingUser, 1, 0, 0)
+			run.Settings.WorkMode = marshal.WorkModeManual
+			run.Pause = &marshal.Pause{TaskID: "T01", Code: marshal.CodeGitIdentity, Action: marshal.PauseResume, Reason: "set Git identity"}
+			if step == "merge" {
+				run.Tasks[0].State = marshal.HandedIn
+				run.Pause.Code, run.Pause.Reason = marshal.CodeReviewDisagreement, "review disagreement"
+			}
+			in := flowWith(run, nil, nil)
+			in.manual = true
+			if step == "merge" {
+				in.v.manualMerges = map[string]app.ManualCheckedMerge{"T01": {Attempt: 1}}
+			}
+			in.manualTurn = w.manualTurnNow(in.panel.RunID, run, in.v)
+			if turn := in.manualTurn; turn == nil || !turn.afterPause || turn.step != step {
+				t.Fatalf("missing recovery: %+v", turn)
+			}
+			for independent := range 2 {
+				if independent != 0 {
+					in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})}
+				}
+				b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+				w.collectV2CardsFrom(&b, in)
+				if b.Paused == nil || b.Decision != nil {
+					t.Fatalf("lost selected pause: %+v, decision %+v", b.Paused, b.Decision)
+				}
+				checkConsoleObligations(t, b, vm.RunPaused, &vm.Attention{Kind: vm.AttentionPause, Remaining: new(independent)})
+			}
+		})
+	}
+}
+
+func TestConsoleGuardAssociation(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	alert := &guardAlert{at: flowNow, paths: []string{"file"}}
+	w.guard.alert = alert
+	ask := &askCard{ID: "question", Launch: "launch", Revision: 1, Question: "Keep or undo?",
+		Choices: []askChoice{{Label: "Keep"}, {Label: "Undo"}}, guard: alert}
+	w.ask.card = ask
+	for _, tc := range []struct {
+		name  string
+		guard *guardAlert
+		left  *int
+	}{
+		{"linked keep or undo", alert, nil},
+		{"unrelated", nil, new(1)},
+		{"previous alert", &guardAlert{at: flowNow}, new(1)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ask.guard = tc.guard
+			in := w.flowInputs()
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			if b.Inbox.Count != 2 || b.Decision == nil || b.Decision.Kind != decisionAsk {
+				t.Fatalf("expected question and alert: %+v, %+v", b.Decision, b.Inbox)
+			}
+			checkConsoleObligations(t, b, vm.RunNeedsYou, &vm.Attention{Kind: vm.AttentionDecision, Remaining: tc.left})
+		})
+	}
+}
+
+func TestConsoleLateAnswerReceipt(t *testing.T) {
+	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+		t.Run(state, func(t *testing.T) {
+			w := emptyBoardWorkspace(t)
+			defer w.Close()
+			defer v2Cards.Delete(w)
+			ask := askCard{ID: "question", Launch: "launch", Revision: 1, Question: "Continue?"}
+			saved := ask
+			saved.RequestReceipt = &askRequestReceipt{DeliveryState: state}
+			w.ask.card = &saved
+			in := flowWith(flowRun(marshal.Dispatching, 1, 0, 1), nil, nil)
+			in.v.ask = &ask
+			collect := func() vm.Board {
+				b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in), Screen: vm.ScreenDecision}
+				w.collectV2CardsFrom(&b, in)
+				if b.Top.State != "YOUR TURN" || len(b.Inbox.Lines) != 1+len(in.v.board.Inbox) {
+					t.Fatalf("legacy state changed: %s %+v", b.Top.State, b.Inbox)
+				}
+				return b
+			}
+			b := collect()
+			if b.Decision == nil || !b.Decision.AnswerPending {
+				t.Fatal("missing selected receipt")
+			}
+			checkConsoleObligations(t, b, vm.RunWorking, nil)
+			saved.Revision++
+			checkConsoleObligations(t, collect(), vm.RunNeedsYou, &vm.Attention{Kind: vm.AttentionInbox})
+			saved.Revision--
+			r := permission.Request{Kind: "read", Object: "file"}
+			in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(r)}
+			checkConsoleObligations(t, collect(), vm.RunNeedsYou, &vm.Attention{Kind: vm.AttentionDecision, Remaining: new(0)})
+			w.dismissV2Card(permissionCardKey(r))
+			checkConsoleObligations(t, collect(), vm.RunNeedsYou, &vm.Attention{Kind: vm.AttentionInbox, Remaining: new(0)})
+		})
 	}
 }

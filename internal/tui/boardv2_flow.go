@@ -35,6 +35,7 @@ type flowIn struct {
 	// run word, the inbox count, the stop) are reused so both Boards agree.
 	v                   boardVisual
 	planning, goalGiven bool
+	lateAnswer          bool // matching receipt seen at card selection after inbox capture
 	// ownerGoalSent: the owner's message after a closed run is the turn
 	// the planner runs now (ownerGoalSent in boardv2_collect_flow.go).
 	ownerGoalSent   bool
@@ -746,11 +747,12 @@ func flowRunWork(in flowIn) string {
 // ownerAsk is one thing that waits for the owner. inbox marks the ones the
 // inbox counts.
 type ownerAsk struct {
-	line  string
-	inbox bool
-	kind  string
-	ref   string // the Inbox selection route and the target key
-	turn  bool   // the Manual command outside the inbox
+	line        string
+	inbox       bool
+	kind        string
+	ref         string // the Inbox selection route and the target key
+	turn        bool   // the Manual command outside the inbox
+	blockedChat bool
 }
 
 // The refs of the inbox lines a click reaches (boardv2_mouse.go).
@@ -824,7 +826,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(true, turn.ask())
 	}
 	if in.chatBlocked > 0 {
-		add(false, "send or clear your unsent text in the Marshal chat")
+		out = append(out, ownerAsk{line: homeAskLine("send or clear your unsent text in the Marshal chat"), blockedChat: true})
 	}
 	if m := in.milestone; !in.hasRun && m != nil && m.OwnerTurn && len(out) == 0 {
 		if in.archPending && m.Step == stageArch {
@@ -946,12 +948,13 @@ func (in flowIn) architectureBlocks() bool {
 }
 
 type fromYouItem struct {
-	source vm.AttentionKind
-	rank   fromYouUrgency
-	line   string
-	ok     bool
-	card   bool
-	turn   bool
+	source      vm.AttentionKind
+	rank        fromYouUrgency
+	line        string
+	ok          bool
+	card        bool
+	turn        bool
+	blockedChat bool
 }
 
 func fromYou(in flowIn) (string, bool) {
@@ -1041,7 +1044,7 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	}
 	for _, ask := range ownerAsks(in) {
 		if (b == nil || ask.kind == "") && pick(decisionUrgency(ask.kind, false, archBlocks), ask.line) {
-			best.source, best.turn = vm.AttentionOwner, ask.turn
+			best.source, best.turn, best.blockedChat = vm.AttentionOwner, ask.turn, ask.blockedChat
 			if ask.inbox {
 				best.source = vm.AttentionInbox
 			}

@@ -259,3 +259,24 @@ func TestConsoleFactsSetAside(t *testing.T) {
 		t.Fatalf("state set aside without a saved answer: %+v", c)
 	}
 }
+
+func TestConsoleDeferredArchitecture(t *testing.T) {
+	b := Board{
+		Top:     TopBar{State: "YOUR TURN", Inbox: 1},
+		Inbox:   Inbox{Fallback: true, Count: 1, Lines: []string{"review"}},
+		NowLine: NowLine{ArchitecturePending: true, FromYouArchitecture: true, FromYou: "review"},
+		Home:    HomeFacts{DeferredArchitecture: true, StateAside: "PLANNING"},
+	}
+	if c := ProjectConsole(b); c.Attention != nil || c.Run != RunPlanning {
+		t.Fatalf("deferred gate: %+v", c)
+	}
+	b.Decision = &Decision{Kind: "inbox"}
+	b.Inbox.Fallback = false
+	if a := ProjectConsole(b).Attention; !reflect.DeepEqual(a, &Attention{Kind: AttentionDecision, Remaining: new(0)}) {
+		t.Fatalf("independent decision: %+v", a)
+	}
+	b.Decision, b.Home.DeferredArchitecture, b.Inbox.Fallback = nil, false, true
+	if a := ProjectConsole(b).Attention; a == nil || a.Kind != AttentionOwner {
+		t.Fatalf("eligible gate: %+v", a)
+	}
+}

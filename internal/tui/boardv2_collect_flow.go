@@ -125,7 +125,8 @@ func (w *Workspace) flowInputs() flowIn {
 	v.board.Inbox, v.finalization = w.runBoardInbox(p, in.now)
 	v.gates = w.ownerGates(p)
 	v.ask, v.req, v.change, v.next = w.currentAsk(), w.currentReq(), w.currentChange(), w.currentNext()
-	v.guard, _, _, _ = w.guardPaint()
+	// Flow uses only the alert identity and its immutable opening time.
+	v.guard = w.guardAlertNow()
 	in.v = v
 	in.archPending = w.architectureAcceptPending()
 	if !in.archPending {

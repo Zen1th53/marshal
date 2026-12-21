@@ -117,6 +117,10 @@ type HomeFacts struct {
 	DecisionOutsideInbox       bool
 	UnknownOverlap             bool
 	AnswerPending              bool
+	AnswerInLines              bool // receipt arrived after the inbox was captured
+	DeferredArchitecture       bool
+	MergeResolvesPause         bool
+	BlockedChatAside           bool
 	PlanDuplicates             int
 	// SentGate: the selected plan card's reply was sent and no pending
 	// request it resolves remains, so it waits for the Marshal, not the owner.
@@ -124,7 +128,7 @@ type HomeFacts struct {
 	// TurnAside: a Manual command outside the inbox waits behind another
 	// selected item.
 	TurnAside bool
-	// StateAside is the header state with a pending saved answer set aside.
+	// StateAside is the header beneath a saved answer or deferred gate.
 	StateAside string
 	// Nil when no changed mirror was reported. This never selects a card.
 	ChangedCoreCopy *CoreCopy
@@ -132,11 +136,16 @@ type HomeFacts struct {
 
 func consoleAttention(b Board) *Attention {
 	count := max(b.Inbox.Count, b.Top.Inbox)
-	if b.Home.AnswerPending || b.Decision != nil && b.Decision.AnswerPending {
-		// A saved answer still counts but has no inbox line.
+	lines := len(b.Inbox.Lines)
+	if b.Home.AnswerInLines {
+		lines--
+	}
+	if b.Home.AnswerPending || b.Decision != nil && b.Decision.AnswerPending && !b.Home.UnknownOverlap {
+		// A receipt normally has no line. A late receipt retires both
+		// the captured count and its stale line.
 		count--
 	}
-	count = max(count, len(b.Inbox.Lines)) - b.Home.PlanDuplicates - b.Home.OptionalMemory
+	count = max(count, lines) - b.Home.PlanDuplicates - b.Home.OptionalMemory
 	if b.Inbox.Fallback {
 		count--
 	}
@@ -163,10 +172,7 @@ func consoleAttention(b Board) *Attention {
 		kind = AttentionApproval
 	case count > 0:
 		kind = AttentionInbox
-	case b.Decision == nil && (b.NowLine.FromYouArchitecture || b.NowLine.ArchitecturePending && !b.NowLine.FromYouOK ||
-		!b.NowLine.FromYouOK && b.NowLine.FromYou != "" ||
-		b.Top.State == "YOUR TURN" && !b.Home.AnswerPending && b.Home.OptionalMemory == 0 ||
-		b.Waiting != nil && b.Waiting.Code == WaitOwner):
+	case b.Decision == nil && consoleOwnerTurn(&b):
 		kind = AttentionOwner
 	default:
 		return nil
@@ -179,6 +185,10 @@ func consoleAttention(b Board) *Attention {
 	}
 	remaining := count + approvals
 	switch kind {
+	case AttentionPause:
+		if b.Home.MergeResolvesPause {
+			remaining--
+		}
 	case AttentionDecision:
 		if !b.Home.DecisionOutsideInbox {
 			remaining = max(0, remaining-1)
@@ -196,14 +206,30 @@ func consoleAttention(b Board) *Attention {
 	if b.Home.TurnAside {
 		remaining++
 	}
+	if b.Home.BlockedChatAside {
+		remaining++
+	}
 	a.Remaining = &remaining
 	return a
 }
 
+func consoleOwnerTurn(b *Board) bool {
+	if b.Waiting != nil && b.Waiting.Code == WaitOwner {
+		return true
+	}
+	n := b.NowLine
+	if n.FromYouArchitecture {
+		return !b.Home.DeferredArchitecture
+	}
+	if !n.FromYouOK && n.FromYou != "" {
+		return true
+	}
+	return !b.Home.DeferredArchitecture && (n.ArchitecturePending && !n.FromYouOK ||
+		b.Top.State == "YOUR TURN" && !b.Home.AnswerPending && b.Home.OptionalMemory == 0)
+}
+
 func consoleRun(b Board, attention *Attention) RunState {
-	if b.Top.State == "YOUR TURN" && b.Home.AnswerPending && b.Home.StateAside != "" {
-		// A saved answer is no owner turn, shown or dismissed: the run
-		// state beneath it holds.
+	if b.Top.State == "YOUR TURN" && (b.Home.AnswerPending || b.Home.DeferredArchitecture) && b.Home.StateAside != "" {
 		b.Top.State = b.Home.StateAside
 	}
 	switch {

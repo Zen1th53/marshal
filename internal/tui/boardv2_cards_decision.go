@@ -178,7 +178,10 @@ func coveredByPlanCard(item boardmodel.InboxItem) bool {
 // v2DecisionFrom selects a card using the frame's captured gates and inbox.
 // Esc dismisses a decision while that revision waits.
 func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string, architectureBlocks bool) (v2Decision, bool) {
-	found := w.v2OwnerCards()
+	return w.selectV2Decision(w.v2OwnerCards(), now, p, inbox, gates, preferred, architectureBlocks)
+}
+
+func (w *Workspace) selectV2Decision(found []v2Decision, now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string, architectureBlocks bool) (v2Decision, bool) {
 	if d, ok := providerHomeDecision(w.providerHomeState()); ok {
 		found = append([]v2Decision{d}, found...)
 	}

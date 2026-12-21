@@ -757,3 +757,26 @@ func TestConsoleCoreCopyWire(t *testing.T) {
 		t.Fatalf("notice blocked the run: %+v", c)
 	}
 }
+
+func TestConsoleFrameObligationCounts(t *testing.T) {
+	b := vm.Board{Decision: &vm.Decision{Kind: "guard"}, Inbox: vm.Inbox{Count: 2, Lines: []string{"question", "alert"}}}
+	for _, tc := range []struct {
+		home vm.HomeFacts
+		want string
+	}{
+		{vm.HomeFacts{UnknownOverlap: true}, `{"kind":"decision"}`},
+		{vm.HomeFacts{}, `{"kind":"decision","remaining":1}`},
+		{vm.HomeFacts{BlockedChatAside: true}, `{"kind":"decision","remaining":2}`},
+		{vm.HomeFacts{AnswerPending: true, AnswerInLines: true}, `{"kind":"decision","remaining":0}`},
+	} {
+		b.Home = tc.home
+		c := FromBoard(b).Console
+		if c == nil {
+			t.Fatal("missing Console")
+		}
+		body, err := json.Marshal(c.Attention)
+		if err != nil || string(body) != tc.want {
+			t.Fatalf("facts %+v: got %s, %v, want %s", tc.home, body, err, tc.want)
+		}
+	}
+}

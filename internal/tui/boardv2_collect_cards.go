@@ -31,7 +31,15 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 	if paused, ok := w.v2PauseFrom(b.Now, in.panel, in.v); ok {
 		b.Paused = &paused.card
 	}
-	d, hasDecision := w.v2DecisionFrom(b.Now, in.panel, in.v.board.Inbox, in.v.gates, "", in.architectureBlocks())
+	// Reconcile the same owner cards used for selection, even when a
+	// different request wins or the saved answer has been dismissed.
+	owners := w.v2OwnerCards()
+	if ask := in.v.ask; ask != nil && ask.ID != "" && !ask.answerPending() {
+		in.lateAnswer = slices.ContainsFunc(owners, func(d v2Decision) bool {
+			return d.kind == decisionAsk && d.card.AnswerPending && d.key == ask.decisionKey()
+		})
+	}
+	d, hasDecision := w.selectV2Decision(owners, b.Now, in.panel, in.v.board.Inbox, in.v.gates, "", in.architectureBlocks())
 	if hasDecision {
 		b.Decision = w.boardDecisionCard(d, in.v.gates)
 	}
@@ -62,26 +70,48 @@ func applyFromYou(in flowIn, b *vm.Board) {
 		// Keep the original card, line and keys for legacy selection.
 		rest := *b
 		rest.Decision = nil
+		if b.Home.DeferredArchitecture {
+			in.archPending, in.archReviewFailed = false, ""
+		}
 		if required := selectFromYou(in, &rest); required.rank != fromYouIdle {
 			b.Home.Source = cmp.Or(required.source, vm.AttentionOwner)
 			b.Home.TurnAside = b.Home.TurnAside && !required.turn
+			b.Home.BlockedChatAside = b.Home.BlockedChatAside && !required.blockedChat
 		}
 	}
 }
 
 // homeFacts records what the legacy card and inbox fields cannot distinguish.
 func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts {
-	h := vm.HomeFacts{Source: item.source, AnswerPending: in.v.ask.answerPending(), OwnerGoalSent: in.ownerGoalSent}
-	if h.AnswerPending {
-		// The receipt is no owner turn: keep the header state beneath it.
+	h := vm.HomeFacts{
+		Source: item.source, OwnerGoalSent: in.ownerGoalSent,
+		AnswerPending: in.v.ask.answerPending() || in.lateAnswer, AnswerInLines: in.lateAnswer,
+	}
+	h.DeferredArchitecture = slices.ContainsFunc(in.v.gates, func(g ownerGate) bool {
+		return g.kind == decisionArchitecture && g.next
+	})
+	if h.AnswerPending || h.DeferredArchitecture {
 		rest := in
-		rest.v.ask = nil
+		if h.AnswerPending {
+			rest.v.ask = nil
+		}
+		if h.DeferredArchitecture {
+			rest.archPending = false
+		}
 		h.StateAside, _ = flowState(rest)
 	}
+	h.BlockedChatAside = in.chatBlocked > 0 && !item.blockedChat
 	for _, ask := range ownerAsks(in) {
 		if ask.turn {
 			h.TurnAside = !item.turn
 		}
+	}
+	// A recovery build is outside the inbox, while a recovery merge
+	// already contributes one row. Each settles the selected task pause.
+	if turn := in.manualTurn; item.rank == fromYouPause && !item.card && turn != nil && turn.afterPause &&
+		in.panel != nil && turn.runID == in.panel.RunID && in.run.Pause != nil && turn.task == in.run.Pause.TaskID {
+		h.TurnAside = false
+		h.MergeResolvesPause = turn.step == "merge"
 	}
 	for _, request := range in.v.board.Inbox {
 		if in.optionalMemory(request) {
@@ -100,7 +130,7 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 		case decisionProviderHomes, decisionCrash, decisionTaskApproval:
 			h.DecisionOutsideInbox = true
 		case decisionAsk:
-			h.UnknownOverlap = in.v.ask == nil || h.AnswerPending
+			h.UnknownOverlap = in.v.ask == nil || h.AnswerPending || decision.Revision != in.v.ask.decisionKey()
 		case decisionGuard:
 			h.UnknownOverlap = in.v.guard == nil
 		case decisionNext:
@@ -128,6 +158,14 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 		// pending: the gate waits for the Marshal until it may be sent
 		// again (board_gates.go).
 		h.SentGate = true
+	}
+	// Keep can settle both cards, while Undo leaves the alert open.
+	if ask := in.v.ask; ask != nil && !h.AnswerPending && ask.guard != nil && ask.guard == in.v.guard {
+		h.UnknownOverlap = true
+	}
+	if decision != nil && decision.AnswerPending && !h.AnswerPending {
+		// No matching receipt for the question in the captured count.
+		h.UnknownOverlap = true
 	}
 	return h
 }
