@@ -21646,8 +21646,8 @@
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
-      "sha256": "317c111aae50d25772844cc357d6e3e88d4233d77bd83e39d71d6183dc53e2ea",
-      "bytes": 11497
+      "sha256": "d4f0ab7fd785b4aa79b821f152af039bce736690e9cfef23d7a46abf6ac87ccf",
+      "bytes": 11564
     },
     {
       "path": "internal/webboard/page/console-architecture.css",
@@ -21881,8 +21881,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-architecture-adapter.cjs",
-      "sha256": "e268dd9e1167243add62dde40c5e15f8e1286269204219902882f4dba74617e9",
-      "bytes": 22746
+      "sha256": "bc22a79a9ba04ee8d4152c9f9469f193447b040402b0926eaeedb0bd29733512",
+      "bytes": 23372
     },
     {
       "path": "internal/webboard/testdata/console-architecture.cjs",
