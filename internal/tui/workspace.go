@@ -212,7 +212,8 @@ type Workspace struct {
 
 	// boardUI is the Board's focus, selection and open inspector. Like
 	// inboxView it belongs to the loop that reads keys and paints.
-	boardUI boardUI
+	boardUI      boardUI
+	consoleMount *consoleStatus // last Console attachment painted on the terminal loop
 	// boardFeed caches the run's decisions so the Board reads only new ones.
 	boardFeed boardFeed
 	// beatSource, when set, lists a run's governed workers in place of the
@@ -1027,6 +1028,7 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	defer func() { loopCancel(); w.Close() }()
 	w.startAnimator()
 	defer w.stopAnimator()
+	defer w.mountConsole(nil)
 	// The doctor runs at every start, in the background, so the first paint
 	// and the opening animation are not blocked while it checks the project.
 	w.startBackground(ctx, w.runLaunchCheck)
@@ -1132,6 +1134,9 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 			return nil
 		case now := <-beat.C:
 			w.screen.tickClock(now)
+			if w.refreshConsoleEvidence(ctx) {
+				w.renderFullView()
+			}
 			if w.vitalsDirty.Swap(false) && !w.vitalsInStatus() {
 				w.refreshVitalsRow()
 			}
@@ -1400,7 +1405,18 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	if w.ignoreRepeatedYes(event) {
 		return false
 	}
-	if w.boardTypingKey(event) {
+	// An armed inbox may own a typed ID or return note, including paste.
+	// Otherwise keep the Board typing guard and bind decisions before
+	// holdBoardKey can replay a delayed key on a replacement request.
+	attention := w.focusedConsoleAttention(event)
+	if attention != nil && attention.arm.armed && attention.dock.Target().Kind == decisionInbox {
+		if attention.handleFocused(event) {
+			w.renderFullView()
+			return false
+		}
+		attention = nil
+	}
+	if w.boardTypingKey(event) || attention != nil && attention.handleFocused(event) {
 		w.renderFullView()
 		return false
 	}
@@ -2903,6 +2919,14 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	classic := w.boardClassic
 	home := w.homeBoard
 	w.mu.RUnlock()
+
+	if c := w.consoleMount; c != nil {
+		if w.palette.consoleStatus != c {
+			w.mountConsole(nil)
+		} else if classic || w.diffViewer.IsOpen() || !w.onBoardHome() || w.launchBlocked() || w.pickerOpen() || w.openingAnimating() {
+			c.blurAttention()
+		}
+	}
 
 	// The diff viewer and palette own the screen while open. The vitals row
 	// stays on top of the diff viewer too.

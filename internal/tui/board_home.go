@@ -659,7 +659,13 @@ func (v boardVisual) homeScreenHeader(b vm.Board, cols int) string {
 // It is called without w.mu held: the collectors read the workspace state
 // through its own locked accessors (GetUIState, marshalPanel).
 func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
+	if w.consoleMount != nil && (w.palette == nil || w.palette.consoleStatus != w.consoleMount) {
+		w.mountConsole(nil)
+	}
 	if cols <= 0 || rows <= 0 {
+		if w.consoleMount != nil {
+			w.consoleMount.blurAttention()
+		}
 		return nil
 	}
 	b := w.boardV2()
@@ -697,7 +703,11 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		if w.screen != nil {
 			w.screen.clock = headerClock{}
 		}
+		w.mountConsole(c)
 		return c.render(v, b, cols, rows)
+	}
+	if w.consoleMount != nil {
+		w.consoleMount.blurAttention()
 	}
 	if w.screen != nil {
 		// Cache only the header inputs. Neither an elapsed second nor a

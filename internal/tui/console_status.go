@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"os"
 	"slices"
 
@@ -13,9 +14,12 @@ import (
 // consoleStatus is owned by the terminal loop. The opt-in shell supplies
 // the authenticated actor at attachment and the current focus and draft.
 type consoleStatus struct {
-	editor console.StatusEditor
-	keys   bool
-	draft  string
+	attention consoleAttention
+	focused   bool
+	loaded    console.AttentionID
+	editor    console.StatusEditor
+	keys      bool
+	draft     string
 
 	actor, path string
 	revision    int64
@@ -40,6 +44,51 @@ func (w *Workspace) homeConsoleStatus() *consoleStatus {
 		return nil
 	}
 	return c
+}
+
+// The shell may replace the attachment when the actor changes. Never
+// transfer a painted request, an answer or evidence between sessions.
+func (w *Workspace) mountConsole(c *consoleStatus) {
+	if old := w.consoleMount; old != c {
+		if old != nil {
+			old.attention.dispose()
+			old.focused, old.loaded = false, console.AttentionID{}
+		}
+		w.consoleMount = c
+		if c != nil {
+			c.attention.w = w
+		}
+	}
+}
+
+func (c *consoleStatus) blurAttention() {
+	c.focused = false
+	c.attention.arm = keyArm{}
+	c.attention.dock.Handle(console.AttentionKey{Legacy: true})
+}
+
+// Sample the painted hand-in once on the terminal beat, never during
+// paint. Attaching new files would invalidate an in-progress answer.
+func (w *Workspace) refreshConsoleEvidence(ctx context.Context) bool {
+	c := w.consoleMount
+	if c == nil || c != w.palette.consoleStatus || !c.focused || c.attention.arm.armed {
+		return false
+	}
+	id := c.attention.dock.Target()
+	if id.Tree == "" || id == c.loaded {
+		return false
+	}
+	c.loaded = id
+	item, ok := w.inboxItemFor(id.Revision)
+	if !ok || permissionCardKey(item.Request) != id.Revision {
+		return false
+	}
+	ev := w.loadAttentionEvidence(ctx, item.Request)
+	if ev.tree != id.Tree || ev.revision != id.Revision || len(ev.files) == 0 {
+		return false
+	}
+	c.attention.evidence = ev
+	return true
 }
 
 func (c *consoleStatus) reload() {
@@ -141,8 +190,33 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	panel := status.Panel(b, cols, rows-3)
 	var lines []string
 	if len(panel) == 0 {
-		lines = home.Render(b)
+		a := &c.attention
+		c.focused = c.keys && !status.Open && a.w != nil && a.w.consoleAttentionFree()
+		before := a.dock.Target()
+		card := a.render(console.ThreadView{Cols: cols, Rows: rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}, c.focused)
+		c.focused = c.focused && len(card) > 0
+		if !c.focused || before != a.dock.Target() {
+			a.arm = keyArm{}
+		}
+		if len(card) == 0 {
+			lines = home.Render(b)
+		} else {
+			// Suppress the home summary only in the body copy. The
+			// status line still uses the original snapshot and count.
+			body := b
+			body.Decision, body.Paused, body.Waiting = nil, nil, nil
+			body.NowLine.FromYou, body.NowLine.FromYouOK = "", false
+			body.Inbox.Lines, body.Inbox.Count, body.Top.Inbox = nil, 0, 0
+			home.HideDots = true
+			home.Rows -= len(card)
+			if home.Plain {
+				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
+			}
+			lines = home.Render(body)
+			lines = slices.Insert(lines, len(lines)-3, card...)
+		}
 	} else {
+		c.blurAttention()
 		// Reflow the conversation into the remaining cells. The rule,
 		// prompt and status always span the full viewport.
 		left := cols - uniseg.StringWidth(StripANSI(panel[0]))

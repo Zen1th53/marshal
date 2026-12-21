@@ -837,3 +837,37 @@ func consoleStatusKey(event KeyEvent) string {
 	}
 	return ""
 }
+
+// Check both at paint and at dispatch. A modal can open between frames.
+func (w *Workspace) consoleAttentionFree() bool {
+	return w.onBoardHome() && !w.boardUI.paletteKey && !w.composing() && !w.completionOpen &&
+		!w.nativeChatFocused() && !w.palette.IsOpen() && !w.diffViewer.IsOpen() &&
+		!w.boardHelp.Load() && !w.pickerOpen() && !w.marshalPickerOpen() &&
+		!w.launchBlocked() && !w.openingAnimating() && w.boardAnswerText() == "" &&
+		!w.boardUI.stopArmed && !w.boardConfirmArmed() && !w.inboxView.Inspecting() && w.firstUseArmed() == ""
+}
+
+func (w *Workspace) focusedConsoleAttention(event KeyEvent) *consoleAttention {
+	c := w.consoleMount
+	if c == nil || !c.focused || !c.keys || c.editor.Open || event.settled || w.typing.settle != nil ||
+		c != w.homeConsoleStatus() || !w.consoleAttentionFree() {
+		return nil
+	}
+	return &c.attention
+}
+
+func (a *consoleAttention) handleFocused(event KeyEvent) bool {
+	target := a.dock.Target()
+	// Stop, status editing, Tab, chords and function keys stay with
+	// the shell. A reserved key cancels any pending card answer.
+	reserved := event.Type == KeyCtrlX || event.Type == KeyTab || isRune(event, 'X') || isRune(event, 'S') ||
+		event.Type != KeyRune && attentionKeys[event.Type] == ""
+	if !a.arm.armed && (reserved || event.Type == KeyRune && !strings.ContainsRune("yn123456789d[]jk", event.Rune)) {
+		return false
+	}
+	took := a.handle(event, true, reserved)
+	if !took || event.Type == KeyEsc || target != a.dock.Target() {
+		a.arm = keyArm{}
+	}
+	return took
+}
