@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/rivo/uniseg"
 )
 
@@ -47,11 +48,12 @@ func (v View) Render(b vm.Board) []string {
 
 	width := max(1, w-2)
 	auto := b.Top.WorkMode == "auto" && !b.Top.ChooseWorkMode
+	manual := b.Top.WorkMode == "manual" && !b.Top.ChooseWorkMode
 	cardRoom := len(body)
-	if auto && cardRoom >= 6 {
+	if (auto || b.NowLine.ChatStartup != "" || b.NowLine.ChatPrompt != "") && cardRoom >= 6 {
 		cardRoom -= 3
 	}
-	card := v.attention(b, width, cardRoom)
+	card, primary := v.attention(b, width, cardRoom)
 	if auto {
 		header := v.header(b, width)
 		n := copy(body[:len(body)-len(card)], header)
@@ -64,6 +66,14 @@ func (v View) Render(b vm.Board) []string {
 	add := func(text string, style ink) {
 		if text != "" {
 			chat = append(chat, v.line(text, style))
+		}
+	}
+	addWrapped := func(text string, style ink) {
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		for _, line := range wrap(text, width) {
+			add(line, style)
 		}
 	}
 	if auto {
@@ -81,15 +91,22 @@ func (v View) Render(b vm.Board) []string {
 	}
 	if b.LastRun || b.NowLine.ManualDelivered {
 		add(b.NowLine.Work, normal)
+	} else if manual && len(chat) == 0 {
+		add(manualWork(b), dim)
 	}
-	add(b.NowLine.VerificationNext, warn)
+	if s := strings.TrimSpace(b.NowLine.VerificationNext); s != "" && s != primary {
+		add(s, warn)
+	}
 	add(b.Chat.Error, warn)
 	add(b.CommandFailure, warn)
+	if s := strings.TrimSpace(b.NowLine.ChatStartup); s != "" && s != primary {
+		addWrapped(s, warn)
+	}
+	if s := strings.TrimSpace(b.NowLine.ChatPrompt); s != "" && s != primary && s != strings.TrimSpace(b.NowLine.ChatStartup) && redactApproval(s) != redactApproval(primary) {
+		addWrapped(s, warn)
+	}
 	if b.NowLine.ChatQueued {
 		add("Message queued", dim)
-	}
-	if len(card) == 0 && !b.NowLine.FromYouOK {
-		add(b.NowLine.FromYou, warn)
 	}
 	if len(chat) == 0 && len(card) == 0 && len(body) > 0 && !b.LastRun && (b.Screen == vm.ScreenReady || b.Top.State == "READY") {
 		if b.NowLine.FromYouOK {
@@ -238,49 +255,87 @@ func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string
 	return line.String()
 }
 
-func (v View) attention(b vm.Board, width, room int) []string {
-	title, head := "", "waits on you"
+func (v View) attention(b vm.Board, width, room int) ([]string, string) {
+	title, head, primary := "", "waits on you", ""
+	deferred := false
 	var detail []string
+	count := max(b.Inbox.Count, b.Top.Inbox)
+	from, hasFrom := selectedFromYou(b)
 	switch {
 	case b.Decision != nil:
 		d := b.Decision
-		title = d.Title
+		title, primary = d.Title, d.Title
 		detail = []string{d.SelfApproval, d.ChangedNote, d.Summary}
 		if d.AnswerPending {
 			head = "Answer pending"
+		} else if count > 1 {
+			head += fmt.Sprintf("  %d in inbox", count)
 		}
 	case b.Paused != nil:
 		p := b.Paused
-		head, title = "Paused", p.Title
+		head, title, primary = "Paused", p.Title, p.Title
 		detail = []string{p.Cause, p.Resets}
 		for _, task := range p.Tasks {
 			if task.Kept != "" {
 				detail = append(detail, task.Title+"  "+task.Kept)
 			}
 		}
-	case b.Waiting != nil:
-		head, title = "Waiting", b.Waiting.Label
-	case len(b.Inbox.Lines) > 0:
-		title = b.Inbox.Lines[0]
-	case b.Inbox.Count > 0 || b.Top.Inbox > 0:
-		title = b.NowLine.FromYou
-	default:
-		return nil
-	}
-	if count := max(b.Inbox.Count, b.Top.Inbox); count > 1 && head == "waits on you" {
-		if b.Decision == nil {
-			head += fmt.Sprintf("  1 of %d", count)
-		} else {
+	case hasFrom && !isOptionalAsk(from):
+		title, primary = redactApproval(from), from
+		if count > 1 || (count == 1 && !inboxMatches(b.Inbox.Lines, from, title)) {
 			head += fmt.Sprintf("  %d in inbox", count)
 		}
+	case b.Waiting != nil:
+		head, title, primary = "Waiting", b.Waiting.Label, b.Waiting.Label
+	case hasFrom || len(b.Inbox.Lines) > 0:
+		raw := from
+		if !hasFrom {
+			raw = b.Inbox.Lines[0]
+		}
+		title, primary = redactApproval(raw), raw
+		deferred = true
+		head = "In inbox"
+		if isOptionalAsk(title) {
+			head = "Optional"
+		}
+		if count > 1 {
+			if len(b.Inbox.Lines) > 0 && (b.Inbox.Lines[0] == raw || redactApproval(b.Inbox.Lines[0]) == title) {
+				head += fmt.Sprintf("  1 of %d", count)
+			} else {
+				head += fmt.Sprintf("  %d in inbox", count)
+			}
+		}
+	case count > 0:
+		raw := strings.TrimSpace(b.NowLine.FromYou)
+		if !isCalmFromYou(raw) {
+			title, primary = redactApproval(raw), raw
+		}
+		deferred = true
+		head = "In inbox"
+		if isOptionalAsk(title) {
+			head = "Optional"
+		}
+		if count > 1 {
+			head += fmt.Sprintf("  %d in inbox", count)
+		}
+	default:
+		return nil, ""
 	}
 	if width < 18 || room < 3 {
-		return []string{v.line(strings.TrimSpace(head+"  "+title), warn)}
+		style := warn
+		if deferred {
+			style = dim
+		}
+		return []string{v.line(strings.TrimSpace(head+"  "+title), style)}, primary
 	}
 	inner := width - 6
 	bar, rule := v.symbol("│", "|"), v.symbol("─", "-")
 	head = v.fit(head, inner-1)
-	rows := []string{v.line("  "+v.symbol("┌", "+")+rule+" "+head+" "+strings.Repeat(rule, inner-1-uniseg.StringWidth(head))+v.symbol("┐", "+"), accent)}
+	topInk := accent
+	if deferred {
+		topInk = dim
+	}
+	rows := []string{v.line("  "+v.symbol("┌", "+")+rule+" "+head+" "+strings.Repeat(rule, inner-1-uniseg.StringWidth(head))+v.symbol("┐", "+"), topInk)}
 	for _, text := range append([]string{title}, detail...) {
 		if text == "" || len(rows) >= room-1 {
 			continue
@@ -292,5 +347,61 @@ func (v View) attention(b vm.Board, width, room int) []string {
 			rows = append(rows, v.line("  "+bar+" "+pad(part, inner)+" "+bar, normal))
 		}
 	}
-	return append(rows, v.line("  "+v.symbol("└", "+")+strings.Repeat(rule, inner+2)+v.symbol("┘", "+"), dim))
+	return append(rows, v.line("  "+v.symbol("└", "+")+strings.Repeat(rule, inner+2)+v.symbol("┘", "+"), dim)), primary
+}
+
+func redactApproval(s string) string {
+	s = redaction.RedactAll(redaction.StripDiagnosticControls(strings.ReplaceAll(s, "\r", " ")))
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func selectedFromYou(b vm.Board) (string, bool) {
+	s := strings.TrimSpace(b.NowLine.FromYou)
+	if isCalmFromYou(s) {
+		return "", false
+	}
+	if !b.NowLine.FromYouOK {
+		return s, true
+	}
+	// applyReadiness writes a readiness blocker into NowLine.FromYou while
+	// leaving FromYouOK unchanged when nothing else was waiting.
+	if len(b.Inbox.Lines) > 0 && b.Inbox.Lines[0] == s &&
+		((len(b.Inbox.Refs) > 0 && b.Inbox.Refs[0] == "readiness") || b.Top.State == "YOUR TURN") {
+		return s, true
+	}
+	return "", false
+}
+
+func isOptionalAsk(s string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(s)), "optional:")
+}
+
+func isCalmFromYou(s string) bool {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	return lower == "" || lower == "nothing" || strings.HasPrefix(lower, "nothing ") || strings.HasPrefix(lower, "nothing·")
+}
+
+func inboxMatches(lines []string, raw, redacted string) bool {
+	for _, line := range lines {
+		if line == raw || redactApproval(line) == redacted {
+			return true
+		}
+	}
+	return false
+}
+
+func manualWork(b vm.Board) string {
+	if b.Screen == vm.ScreenReady || b.Top.State == "READY" {
+		return ""
+	}
+	if s := strings.TrimSpace(b.NowLine.Work); s != "" && s != "none yet" && s != "none running" {
+		return s
+	}
+	if b.Top.Workers > 0 || b.Top.Reviewing > 0 {
+		return b.Top.WorkCounts()
+	}
+	if s := strings.TrimSpace(b.NowLine.StallWaiting); s != "" {
+		return s
+	}
+	return ""
 }

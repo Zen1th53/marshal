@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/rivo/uniseg"
 )
 
@@ -163,4 +164,363 @@ func TestIdleAndInbox(t *testing.T) {
 	if !strings.Contains(s, "1 of 2") || !strings.Contains(s, "First item") || strings.Contains(s, "Second item") || strings.Contains(s, "Nothing waits") || strings.Contains(s, "25%") {
 		t.Fatal(s)
 	}
+}
+
+func collapseSpaces(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+func TestInboxFallbackRedactsSecrets(t *testing.T) {
+	cases := []struct {
+		name   string
+		line   string
+		secret string
+		marker string
+	}{
+		{
+			name:   "api-key",
+			line:   "T02: allow credential sk-proj-synthetic0123456789abcdef",
+			secret: "synthetic0123456789abcdef",
+			marker: "[REDACTED secret]",
+		},
+		{
+			name:   "embedded-control-token",
+			line:   "T02: allow credential sk-ant-synth\x00etic0123456789abcd",
+			secret: "etic0123456789abcd",
+			marker: "[REDACTED secret]",
+		},
+		{
+			name:   "bearer-token",
+			line:   "allow tool curl -H 'Authorization: Bearer tok_synthetic_9876543210'",
+			secret: "tok_synthetic_9876543210",
+			marker: "[REDACTED secret]",
+		},
+		{
+			name:   "credential-url",
+			line:   "allow reading https://alice:synthpass99@example.test/export",
+			secret: "synthpass99",
+			marker: "[REDACTED secret]",
+		},
+		{
+			name:   "board-link",
+			line:   "allow network access to http://localhost:8080/?t=abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG",
+			secret: "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG",
+			marker: "?t=…",
+		},
+	}
+	views := []struct {
+		name string
+		v    View
+	}{
+		{"plain", View{Cols: 80, Rows: 12, Plain: true}},
+		{"dark", View{Cols: 80, Rows: 12}},
+		{"light", View{Cols: 80, Rows: 12, Light: true}},
+		{"compact", View{Cols: 16, Rows: 5}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dismissed := vm.Board{
+				Screen:  vm.ScreenRunning,
+				Top:     vm.TopBar{WorkMode: "manual", State: "RUNNING"},
+				NowLine: vm.NowLine{FromYou: "nothing", FromYouOK: true},
+				Inbox:   vm.Inbox{Count: 1, Lines: []string{tc.line}},
+			}
+			active := vm.Board{
+				Screen:  vm.ScreenRunning,
+				Top:     vm.TopBar{WorkMode: "manual", State: "YOUR TURN"},
+				NowLine: vm.NowLine{FromYou: tc.line, FromYouOK: false},
+				Inbox:   vm.Inbox{Count: 1, Lines: []string{tc.line}},
+			}
+			for _, vw := range views {
+				for mode, b := range map[string]vm.Board{"dismissed": dismissed, "active": active} {
+					raw := strings.Join(vw.v.Render(b), "\n")
+					if strings.Contains(raw, tc.secret) {
+						t.Fatalf("%s/%s raw output leaked secret: %q", mode, vw.name, raw)
+					}
+					stripped := grid(t, vw.v, b)
+					if strings.Contains(stripped, tc.secret) {
+						t.Fatalf("%s/%s stripped output leaked secret:\n%s", mode, vw.name, stripped)
+					}
+					if vw.v.Cols >= 48 && !strings.Contains(stripped, tc.marker) {
+						t.Fatalf("%s/%s missing redaction marker %q:\n%s", mode, vw.name, tc.marker, stripped)
+					}
+					if mode == "dismissed" && strings.Contains(strings.ToLower(stripped), "waits on you") {
+						t.Fatalf("%s/%s labeled dismissed inbox item as waits on you:\n%s", mode, vw.name, stripped)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestPromptPriorityAndOptionalSemantics(t *testing.T) {
+	v := View{Cols: 80, Rows: 16, Plain: true}
+
+	t.Run("competing-chat-and-inbox", func(t *testing.T) {
+		b := vm.Board{
+			Screen:  vm.ScreenRunning,
+			Top:     vm.TopBar{WorkMode: "auto", State: "YOUR TURN", Run: "Export job"},
+			NowLine: vm.NowLine{FromYou: vm.ChatAskedLine, FromYouOK: false, ChatAsked: true},
+			Inbox:   vm.Inbox{Count: 1, Lines: []string{"allow network access to example.test"}},
+		}
+		s := grid(t, v, b)
+		if !strings.Contains(s, vm.ChatAskedLine) || !strings.Contains(s, "waits on you") || !strings.Contains(s, "1 in inbox") {
+			t.Fatalf("missing primary chat prompt:\n%s", s)
+		}
+		if strings.Contains(s, "allow network access to example.test") {
+			t.Fatalf("lower-priority inbox line overrode primary chat prompt:\n%s", s)
+		}
+	})
+
+	t.Run("waiting-does-not-suppress-primary", func(t *testing.T) {
+		b := vm.Board{
+			Screen:  vm.ScreenRunning,
+			Top:     vm.TopBar{WorkMode: "auto", State: "YOUR TURN", Run: "Export job"},
+			Waiting: &vm.Waiting{Code: vm.WaitLease, Label: "Waiting for build slot"},
+			NowLine: vm.NowLine{FromYou: vm.ChatAskedLine, FromYouOK: false, ChatAsked: true},
+		}
+		s := grid(t, v, b)
+		if !strings.Contains(s, vm.ChatAskedLine) || !strings.Contains(s, "waits on you") {
+			t.Fatalf("waiting card suppressed primary owner prompt:\n%s", s)
+		}
+	})
+
+	t.Run("readiness-plus-existing-blocker", func(t *testing.T) {
+		b := vm.Board{
+			Screen:  vm.ScreenRunning,
+			Top:     vm.TopBar{WorkMode: "auto", State: "YOUR TURN", Run: "Export job", Inbox: 2},
+			NowLine: vm.NowLine{FromYou: "changed files: keep or undo them", FromYouOK: false},
+			Inbox: vm.Inbox{
+				Count: 2,
+				Lines: []string{"No provider is signed in.", "changed files: keep or undo them"},
+				Refs:  []string{"readiness", "owner:guard"},
+			},
+		}
+		s := grid(t, v, b)
+		if !strings.Contains(s, "changed files: keep or undo them") || !strings.Contains(s, "2 in inbox") {
+			t.Fatalf("existing blocker lost behind readiness inbox entry:\n%s", s)
+		}
+		if strings.Contains(s, "No provider is signed in.") {
+			t.Fatalf("prepended readiness blocker replaced selected owner prompt:\n%s", s)
+		}
+	})
+
+	t.Run("readiness-alone-replaces-idle", func(t *testing.T) {
+		b := vm.Board{
+			Screen:  vm.ScreenReady,
+			Top:     vm.TopBar{WorkMode: "manual", State: "YOUR TURN", Inbox: 1},
+			NowLine: vm.NowLine{FromYou: "No provider is signed in.", FromYouOK: true},
+			Inbox:   vm.Inbox{Count: 1, Lines: []string{"No provider is signed in."}, Refs: []string{"readiness"}},
+		}
+		s := grid(t, v, b)
+		if !strings.Contains(s, "No provider is signed in.") || !strings.Contains(s, "waits on you") {
+			t.Fatalf("readiness blocker not shown as active:\n%s", s)
+		}
+		if strings.Contains(s, "Nothing waits on you.") {
+			t.Fatalf("idle text hid readiness blocker:\n%s", s)
+		}
+	})
+
+	t.Run("dismissed-inbox-stays-deferred", func(t *testing.T) {
+		b := vm.Board{
+			Screen:  vm.ScreenRunning,
+			Top:     vm.TopBar{WorkMode: "auto", State: "RUNNING", Run: "Export job"},
+			NowLine: vm.NowLine{FromYou: "nothing", FromYouOK: true},
+			Inbox:   vm.Inbox{Count: 2, Lines: []string{"allow network access to example.test", "second request"}},
+		}
+		s := grid(t, v, b)
+		if !strings.Contains(s, "In inbox") || !strings.Contains(s, "1 of 2") || !strings.Contains(s, "allow network access to example.test") {
+			t.Fatalf("dismissed inbox missing deferred presentation:\n%s", s)
+		}
+		if strings.Contains(strings.ToLower(s), "waits on you") || strings.Contains(s, "second request") {
+			t.Fatalf("dismissed inbox mislabeled or leaked second item:\n%s", s)
+		}
+	})
+
+	t.Run("manual-memory-edition-semantics", func(t *testing.T) {
+		line := "keep memory MEM-IMPORT-1"
+		if marshal.ManualSafeguardsOptional {
+			line = "optional: " + line
+		}
+		active := vm.Board{
+			Screen:  vm.ScreenReady,
+			Top:     vm.TopBar{WorkMode: "manual", State: "READY"},
+			NowLine: vm.NowLine{FromYou: line, FromYouOK: false},
+			Inbox:   vm.Inbox{Count: 1, Lines: []string{line}},
+		}
+		dismissed := vm.Board{
+			Screen:  vm.ScreenReady,
+			Top:     vm.TopBar{WorkMode: "manual", State: "READY"},
+			NowLine: vm.NowLine{FromYou: "nothing", FromYouOK: true},
+			Inbox:   vm.Inbox{Count: 1, Lines: []string{line}},
+		}
+		gotActive := grid(t, v, active)
+		gotDismissed := grid(t, v, dismissed)
+		if marshal.ManualSafeguardsOptional {
+			for name, s := range map[string]string{"active": gotActive, "dismissed": gotDismissed} {
+				if !strings.Contains(s, "Optional") || !strings.Contains(s, line) {
+					t.Fatalf("%s default Manual memory not labeled Optional:\n%s", name, s)
+				}
+				if strings.Contains(strings.ToLower(s), "waits on you") {
+					t.Fatalf("%s default Manual memory falsely labeled waits on you:\n%s", name, s)
+				}
+			}
+		} else {
+			if !strings.Contains(gotActive, "waits on you") || !strings.Contains(gotActive, line) || strings.Contains(gotActive, "Optional") {
+				t.Fatalf("governed Manual active memory missing waits on you:\n%s", gotActive)
+			}
+			if !strings.Contains(gotDismissed, "In inbox") || !strings.Contains(gotDismissed, line) || strings.Contains(strings.ToLower(gotDismissed), "waits on you") {
+				t.Fatalf("governed Manual dismissed memory missing deferred In inbox:\n%s", gotDismissed)
+			}
+		}
+	})
+}
+
+func TestManualActiveWorkWithoutReply(t *testing.T) {
+	v := View{Cols: 80, Rows: 16, Plain: true}
+
+	base := running()
+	base.Top.WorkMode = "manual"
+	base.MarshalSays.Text = ""
+
+	for _, tc := range []struct {
+		name string
+		edit func(*vm.Board)
+		want string
+	}{
+		{
+			name: "building",
+			edit: func(b *vm.Board) { b.NowLine.Work = "1 building · 0 reviewing" },
+			want: "1 building · 0 reviewing",
+		},
+		{
+			name: "reviewing",
+			edit: func(b *vm.Board) { b.NowLine.Work = "0 building · 1 reviewing" },
+			want: "0 building · 1 reviewing",
+		},
+		{
+			name: "top-counts-fallback",
+			edit: func(b *vm.Board) {
+				b.NowLine.Work = ""
+				b.Top.Workers, b.Top.Reviewing = 1, 2
+			},
+			want: "1 building · 2 reviewing",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := base
+			tc.edit(&b)
+			s := grid(t, v, b)
+			if !strings.Contains(s, tc.want) {
+				t.Fatalf("missing factual Manual work %q:\n%s", tc.want, s)
+			}
+			for _, forbidden := range []string{"Goal", "✓ plan", "● build", "Plan accepted", "Nothing waits on you."} {
+				if strings.Contains(s, forbidden) {
+					t.Fatalf("unexpected Auto or idle chrome %q in Manual home:\n%s", forbidden, s)
+				}
+			}
+		})
+	}
+
+	t.Run("idle-manual-stays-quiet", func(t *testing.T) {
+		b := vm.Board{
+			Screen:  vm.ScreenReady,
+			Top:     vm.TopBar{WorkMode: "manual", State: "READY"},
+			NowLine: vm.NowLine{Work: "none yet", FromYouOK: true},
+		}
+		s := grid(t, v, b)
+		if !strings.Contains(s, "Nothing waits on you.") || strings.Contains(s, "none yet") {
+			t.Fatalf("idle Manual home regressed:\n%s", s)
+		}
+	})
+}
+
+func TestStartupAndProviderDialogGuidance(t *testing.T) {
+	startupNotice := "Chat is starting. Keys typed in the chat pane now are discarded."
+	dialogPrompt := "provider asks whether you trust this folder. In terminal chat (F11 from the Board), choose with the keys shown."
+
+	t.Run("ready-during-startup", func(t *testing.T) {
+		b := vm.Board{
+			Screen:  vm.ScreenReady,
+			Top:     vm.TopBar{WorkMode: "manual", State: "READY"},
+			NowLine: vm.NowLine{FromYouOK: true, ChatStartup: startupNotice},
+		}
+		for _, v := range []View{{Cols: 48, Rows: 16, Plain: true}, {Cols: 80, Rows: 16, Plain: true}} {
+			s := grid(t, v, b)
+			flat := collapseSpaces(s)
+			if !strings.Contains(flat, startupNotice) {
+				t.Fatalf("%dx%d missing startup guidance:\n%s", v.Cols, v.Rows, s)
+			}
+			if strings.Contains(s, "Nothing waits on you.") {
+				t.Fatalf("%dx%d hid startup guidance behind idle line:\n%s", v.Cols, v.Rows, s)
+			}
+		}
+	})
+
+	t.Run("startup-and-queued-message", func(t *testing.T) {
+		b := vm.Board{
+			Screen:  vm.ScreenReady,
+			Top:     vm.TopBar{WorkMode: "manual", State: "READY"},
+			NowLine: vm.NowLine{FromYouOK: true, ChatStartup: startupNotice, ChatQueued: true},
+		}
+		s := grid(t, View{Cols: 80, Rows: 16, Plain: true}, b)
+		if !strings.Contains(collapseSpaces(s), startupNotice) || !strings.Contains(s, "Message queued") {
+			t.Fatalf("missing startup or queued notice:\n%s", s)
+		}
+		if strings.Contains(s, "Nothing waits on you.") {
+			t.Fatalf("idle line shown during startup with queued message:\n%s", s)
+		}
+	})
+
+	t.Run("queued-message-alone", func(t *testing.T) {
+		b := vm.Board{
+			Screen:  vm.ScreenReady,
+			Top:     vm.TopBar{WorkMode: "manual", State: "READY"},
+			NowLine: vm.NowLine{FromYouOK: true, ChatQueued: true},
+		}
+		s := grid(t, View{Cols: 48, Rows: 12, Plain: true}, b)
+		if !strings.Contains(s, "Message queued") || strings.Contains(s, "Nothing waits on you.") {
+			t.Fatalf("queued message lost or replaced by idle line:\n%s", s)
+		}
+	})
+
+	t.Run("manual-action-with-provider-dialog", func(t *testing.T) {
+		manualAction := "T01 is built — review or merge it"
+		b := vm.Board{
+			Screen: vm.ScreenRunning,
+			Top:    vm.TopBar{WorkMode: "manual", State: "YOUR TURN"},
+			NowLine: vm.NowLine{
+				FromYou:    manualAction,
+				FromYouOK:  false,
+				ChatPrompt: dialogPrompt,
+			},
+		}
+		for _, v := range []View{{Cols: 80, Rows: 16, Plain: true}, {Cols: 48, Rows: 12, Plain: true}} {
+			s := grid(t, v, b)
+			flat := collapseSpaces(s)
+			if !strings.Contains(flat, manualAction) || !strings.Contains(s, "waits on you") {
+				t.Fatalf("%dx%d missing Manual primary action:\n%s", v.Cols, v.Rows, s)
+			}
+			if !strings.Contains(flat, "provider asks whether you trust this folder.") || !strings.Contains(flat, "choose with the keys shown.") {
+				t.Fatalf("%dx%d lost provider dialog alongside Manual action:\n%s", v.Cols, v.Rows, s)
+			}
+		}
+	})
+
+	t.Run("provider-dialog-not-duplicated-when-primary", func(t *testing.T) {
+		b := vm.Board{
+			Screen: vm.ScreenReady,
+			Top:    vm.TopBar{WorkMode: "auto", State: "YOUR TURN"},
+			NowLine: vm.NowLine{
+				FromYou:    dialogPrompt,
+				FromYouOK:  false,
+				ChatPrompt: dialogPrompt,
+			},
+		}
+		s := grid(t, View{Cols: 80, Rows: 16, Plain: true}, b)
+		flat := collapseSpaces(s)
+		if got := strings.Count(flat, "trust this folder"); got != 1 {
+			t.Fatalf("provider dialog appeared %d times, want 1:\n%s", got, s)
+		}
+	})
 }
