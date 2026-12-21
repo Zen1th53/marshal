@@ -88,6 +88,7 @@ func (p threadPattern) advance(n int, b byte) int {
 }
 
 type threadFieldMask struct {
+	folded  bool
 	dst     *string
 	source  string
 	marks   threadMarks
@@ -116,6 +117,7 @@ func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[
 		f := &fields[i]
 		f.dst = &blocks[i].Text
 		if blocks[i].Kind == chattransport.EventText {
+			f.folded = blocks[i].ID == 0
 			f.partial = uncertain || t.State != ThreadComplete || blocks[i].State != ThreadComplete
 			reply = append(reply, f)
 		} else {
@@ -123,7 +125,7 @@ func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[
 		}
 	}
 	if len(reply) > 0 {
-		m.groups = append(m.groups, reply)
+		m.addReply(reply)
 	}
 	for _, indices := range messages {
 		if len(indices) < 2 || len(indices) == len(reply) {
@@ -133,7 +135,7 @@ func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[
 		for _, i := range indices {
 			group = append(group, &fields[i])
 		}
-		m.groups = append(m.groups, group)
+		m.addReply(group)
 	}
 	for i := range m.fields {
 		f := &m.fields[i]
@@ -147,6 +149,21 @@ func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[
 		m.scan(group, knownOriginal)
 	}
 	return m
+}
+
+// A value can span the omitted source or be formed by removing it.
+// Check both readings before clipping and again after substitutions.
+func (m *threadTurnMask) addReply(group []*threadFieldMask) {
+	m.groups = append(m.groups, group)
+	var visible []*threadFieldMask
+	for _, f := range group {
+		if !f.folded {
+			visible = append(visible, f)
+		}
+	}
+	if len(visible) > 1 && len(visible) < len(group) {
+		m.groups = append(m.groups, visible)
+	}
 }
 
 type threadMaskPass int

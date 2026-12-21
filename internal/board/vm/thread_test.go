@@ -213,7 +213,11 @@ func TestThreadBounds(t *testing.T) {
 		t.Fatal("block limit")
 	}
 	for i, b := range last.Blocks {
-		if b.ID != uint64(threadTurns+2+i) || !utf8.ValidString(b.Text) || len(b.Text) > threadBytes || strings.Trim(b.Text, "界") != "" || b.Text == "" {
+		wantID := uint64(threadTurns + 2 + i)
+		if i >= threadBlocks/2 {
+			wantID++ // the middle block was folded
+		}
+		if b.ID != wantID || !utf8.ValidString(b.Text) || len(b.Text) > threadBytes || strings.Trim(b.Text, "界") != "" || b.Text == "" {
 			t.Fatal("text limit or identity")
 		}
 	}
@@ -1029,11 +1033,16 @@ func TestThreadBoundedOrder(t *testing.T) {
 			t.Fatalf("invalid prefix, streamed=%t", streamed)
 		}
 		want := ThreadBlock{ID: n, Kind: ct.EventToolUse, State: ThreadComplete, Text: "Read"}
-		if got.Turns[0].Blocks[threadBlocks-1] != want {
-			t.Fatalf("last slot lost tool, streamed=%t", streamed)
+		b := got.Turns[0].Blocks
+		answer := ThreadBlock{ID: next + 1, Kind: ct.EventText, State: ThreadComplete, Text: "final"}
+		if streamed {
+			answer.ID = next
+		}
+		if b[threadBlocks-2] != want || b[threadBlocks-1] != answer {
+			t.Fatalf("lost tool or final answer, streamed=%t", streamed)
 		}
 	}
-	// A separate call can be displaced while the draft remains visible.
+	// A separate call now stays visible after the replaced draft.
 	// Its result must be accepted exactly once, even if already resolved.
 	for _, early := range []bool{false, true} {
 		rs := append(slices.Clone(prefix[:threadBlocks-1]), textRecord(threadBlocks, ct.EventTextDelta, "draft"), tool(next, "other", "hidden"))
@@ -1050,7 +1059,9 @@ func TestThreadBoundedOrder(t *testing.T) {
 			t.Fatal("lost displaced tool correlation")
 		}
 		b := got.Turns[0].Blocks
-		if b[threadBlocks-2].ID != n || b[threadBlocks-2].State != ThreadRunning || b[threadBlocks-1].Text != "final" ||
+		if b[threadBlocks-3].ID != n || b[threadBlocks-3].State != ThreadRunning ||
+			b[threadBlocks-2] != (ThreadBlock{ID: threadBlocks, Kind: ct.EventText, State: ThreadComplete, Text: "final"}) ||
+			b[threadBlocks-1] != (ThreadBlock{ID: next, Kind: ct.EventToolUse, State: ThreadComplete, Text: "Read"}) ||
 			!ProjectThread(append(rs, result(uint64(len(rs)+1), "hidden"))).Resync {
 			t.Fatal("displaced result changed retained blocks or allowed duplicate")
 		}

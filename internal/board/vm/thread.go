@@ -43,7 +43,7 @@ const (
 
 // Thread is a snapshot of one session. The zero value has no source.
 // Resync means only a contiguous prefix was usable. Truncated flags
-// eviction of older turns, omitted trailing blocks or clipped text.
+// eviction of older turns, omitted middle blocks or clipped text.
 type Thread struct {
 	Available bool
 	Resync    bool
@@ -85,6 +85,12 @@ const (
 	resolvedOmittedTool = -2
 )
 
+// Omitted finals borrow replay text solely for the pre-clip safety scan.
+type threadOmission struct {
+	block   ThreadBlock
+	message string
+}
+
 type turnReplay struct {
 	ThreadTurn
 	messageIDs [threadBlocks]string // retained after a final closes its stream
@@ -92,6 +98,8 @@ type turnReplay struct {
 	tools      map[string]int
 	streams    map[int]*strings.Builder // nil entry means provisional overflow
 	order      []int                    // display order, independent of replay indices
+	omitted    []threadOmission         // bounded by threadToolIDs, independent of visible slots
+	incomplete bool                     // omitted source could not be scanned
 	evicted    bool
 }
 
@@ -196,6 +204,18 @@ replay:
 		overflow := false
 		var blocks []ThreadBlock
 		groups := make(map[string][]int)
+		// Text stays in first-observation order even when tools move ahead
+		// of a draft. Restore folded text for detection, never for display.
+		omitted := t.omitted
+		addOmitted := func(before uint64) {
+			for len(omitted) > 0 && (before == 0 || omitted[0].block.ID < before) {
+				o := omitted[0]
+				omitted = omitted[1:]
+				groups[o.message] = append(groups[o.message], len(blocks))
+				o.block.ID = 0 // replay sequence zero is invalid
+				blocks = append(blocks, o.block)
+			}
+		}
 		for _, i := range t.order {
 			b := t.Blocks[i]
 			if stream, pending := t.streams[i]; pending {
@@ -208,14 +228,28 @@ replay:
 				}
 			}
 			if b.Kind == chattransport.EventText {
+				addOmitted(b.ID)
 				id := t.messageIDs[i]
 				groups[id] = append(groups[id], len(blocks))
 			}
 			blocks = append(blocks, b)
 		}
+		addOmitted(0)
+		// Folded fields share the existing per-turn scan budget.
+		budget := threadBlocks * threadScanBytes
+		for _, b := range blocks {
+			if b.Kind != chattransport.EventText || len(t.omitted) == 0 {
+				continue
+			}
+			if len(b.Text) > budget {
+				t.incomplete = true
+				break
+			}
+			budget -= len(b.Text)
+		}
 		var mask *threadTurnMask
 		if known != nil {
-			mask = known.prepare(t, blocks, groups, overflow, out.Resync || out.Truncated)
+			mask = known.prepare(t, blocks, groups, overflow || t.incomplete, out.Resync || out.Truncated)
 		}
 		t.Prompt = out.display(t.Prompt, "")
 		for i := range blocks {
@@ -224,16 +258,51 @@ replay:
 			}
 		}
 		for _, indices := range groups {
-			out.displayMessage(blocks, indices)
+			if t.incomplete {
+				for _, i := range indices {
+					blocks[i].Text = redaction.Marker
+				}
+				continue
+			}
+			out.displayFoldedMessage(blocks, indices)
 		}
 		if mask != nil {
 			mask.apply(&out)
 		}
-		t.Blocks = blocks
+		t.Blocks = slices.DeleteFunc(blocks, func(b ThreadBlock) bool { return b.ID == 0 })
 		out.Turns = append(out.Turns, t.ThreadTurn)
 	}
 	out.Available = len(order) > 0
 	return out
+}
+
+// Scan both readings from the original bytes. Removing a block can
+// create a credential, and sanitizing one reading can erase the evidence
+// needed to detect it in the other.
+func (out *Thread) displayFoldedMessage(blocks []ThreadBlock, indices []int) {
+	visible := make([]int, 0, threadBlocks)
+	for _, i := range indices {
+		if blocks[i].ID != 0 {
+			visible = append(visible, i)
+		}
+	}
+	if len(visible) < 2 || len(visible) == len(indices) {
+		out.displayMessage(blocks, indices)
+		return
+	}
+	var source [threadBlocks]string
+	for n, i := range visible {
+		source[n] = blocks[i].Text
+	}
+	folded := slices.Clone(blocks)
+	out.displayMessage(folded, visible)
+	out.displayMessage(blocks, indices)
+	for n, i := range visible {
+		if folded[i].Text != source[n] && folded[i].Text != blocks[i].Text {
+			// A folded-only edit cannot safely be mapped onto the full scan.
+			blocks[i].Text = redaction.Marker
+		}
+	}
 }
 
 // One message can end in several authoritative text blocks interleaved
@@ -378,7 +447,7 @@ func threadFinishParts(parts []string) {
 		return
 	}
 	// Shared transforms return text without offsets. Re-sanitize only the
-	// prefixes ending at a block edge (at most threadBlocks-1). An edit
+	// prefixes ending at a block edge (including folded finals). An edit
 	// crossing that edge may invalidate the tail of the prefix. Only take
 	// the part confirmed by the full scan, always from its safe output.
 	pos, prev := 0, 0
@@ -1180,18 +1249,13 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		}
 		i, ok := t.messages[e.MessageID]
 		if !ok {
-			if len(t.Blocks) == threadBlocks {
-				out.Truncated = true
-				return true
-			}
-			i = len(t.Blocks)
+			i = t.insert(len(t.order), out)
 			t.messageIDs[i] = strings.Clone(e.MessageID)
 			t.messages[t.messageIDs[i]] = i
-			t.order = append(t.order, i)
 			if !t.evicted && e.Kind == chattransport.EventTextDelta {
 				t.streams[i] = new(strings.Builder)
 			}
-			t.Blocks = append(t.Blocks, ThreadBlock{ID: r.Seq, Kind: chattransport.EventText, State: ThreadStreaming})
+			t.Blocks[i] = ThreadBlock{ID: r.Seq, Kind: chattransport.EventText, State: ThreadStreaming}
 		}
 		b := &t.Blocks[i]
 		if e.Kind == chattransport.EventText {
@@ -1213,27 +1277,15 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		if _, ok := t.tools[e.ToolID]; ok || len(t.tools) == threadToolIDs {
 			return false
 		}
-		// Determine display order before enforcing the bound. A tool
-		// preceding provisional text may displace the last visible block.
 		at := len(t.order)
 		if pending, ok := t.messages[e.MessageID]; ok {
 			at = slices.Index(t.order, pending)
 		}
-		i := len(t.Blocks)
-		if i == threadBlocks {
-			out.Truncated = true
-			if at == threadBlocks {
-				t.tools[strings.Clone(e.ToolID)] = omittedTool
-				return true
-			}
-			i = t.order[threadBlocks-1]
-			t.order = t.order[:threadBlocks-1]
-			t.displace(i)
-		} else {
-			t.Blocks = append(t.Blocks, ThreadBlock{})
-		}
-		t.order = slices.Insert(t.order, at, i)
+		i := t.insert(at, out)
 		t.tools[strings.Clone(e.ToolID)] = i
+		if i == omittedTool {
+			return true
+		}
 		t.Blocks[i] = ThreadBlock{ID: r.Seq, Kind: chattransport.EventToolUse, State: ThreadRunning, Text: e.ToolName}
 	case chattransport.EventToolResult:
 		i, ok := t.tools[e.ToolID]
@@ -1258,9 +1310,51 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 	return true
 }
 
+// Insert in display order first, then fold the middle of the 17 blocks.
+// Prefer a nearby settled slot over breaking an open stream's identity.
+func (t *turnReplay) insert(at int, out *Thread) int {
+	i := len(t.Blocks)
+	t.order = slices.Insert(t.order, at, i)
+	if i < threadBlocks {
+		t.Blocks = append(t.Blocks, ThreadBlock{})
+		return i
+	}
+	out.Truncated = true
+	mid := threadBlocks / 2
+	cut := mid
+search:
+	for d := 0; d < mid; d++ {
+		for _, pos := range []int{mid - d, mid + d} {
+			if pos == at || t.Blocks[t.order[pos]].State != ThreadStreaming {
+				cut = pos
+				break search
+			}
+		}
+	}
+	slot := t.order[cut]
+	t.order[at] = slot
+	t.order = slices.Delete(t.order, cut, cut+1)
+	if cut == at {
+		return omittedTool
+	}
+	t.displace(slot)
+	return slot
+}
+
 // Release only the displaced slot. Results for hidden calls still need
 // correlation, including rejection of a second result after displacement.
 func (t *turnReplay) displace(i int) {
+	if b := t.Blocks[i]; b.Kind == chattransport.EventText {
+		if b.State != ThreadComplete || len(t.omitted) == threadToolIDs {
+			t.incomplete = true
+		} else {
+			pos := len(t.omitted)
+			for pos > 0 && t.omitted[pos-1].block.ID > b.ID {
+				pos--
+			}
+			t.omitted = slices.Insert(t.omitted, pos, threadOmission{b, t.messageIDs[i]})
+		}
+	}
 	delete(t.streams, i)
 	t.messageIDs[i] = ""
 	for id, index := range t.messages {
