@@ -2966,13 +2966,13 @@
     },
     {
       "path": "internal/app/host_session_decisions.go",
-      "sha256": "426e532135d5589c73669614f4c6790c3d36b74374e6510f14e5dbee289e1b79",
-      "bytes": 9467
+      "sha256": "3219d32adab1c73614f6618e1317d9c0393a816b708d348288f40dead56838c1",
+      "bytes": 10389
     },
     {
       "path": "internal/app/host_session_decisions_test.go",
-      "sha256": "35ac23799223d1fba77da5167dc520b2ccaf010cb23c5026389e424460118297",
-      "bytes": 14462
+      "sha256": "558e74823881501e650a89785ec5eb61f158a2b04d9caf4224be30ae172902c7",
+      "bytes": 15723
     },
     {
       "path": "internal/app/host_setting_decision_extreme_test.go",
