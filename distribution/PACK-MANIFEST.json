@@ -21256,8 +21256,8 @@
     },
     {
       "path": "internal/webboard/page/console-runs.js",
-      "sha256": "f50e7efc20cd6125f7e95509b9f84bf98ef1bf63f08f2d9d408b328721f969bf",
-      "bytes": 15037
+      "sha256": "32ef7178f4c46623cd10b0a4c685f196207f0c64b7d968f7639b1414c2df34bf",
+      "bytes": 15052
     },
     {
       "path": "internal/webboard/page/console-thread.css",
