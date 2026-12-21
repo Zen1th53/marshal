@@ -1330,7 +1330,8 @@
     if (f.paused && f.paused.kind === "final_check") next = "The final check needs your attention.";
     if (f.top.finalization === "delivery_ready") {
       var refused = f.decision && String(f.decision.changedNote || "").startsWith("Deliver anyway");
-      next = (refused ? "The final check refused this result. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
+      var skipped = f.decision && String(f.decision.changedNote || "").includes("Some integrated tests were not run.");
+      next = (refused ? "The final check refused this result. " : skipped ? "Some integrated tests were not run. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
     }
     if (f.top.finalization === "delivering") next = "Delivery to " + target + " is in progress.";
     return "Merged work sits on this run's integration branch. " + next;

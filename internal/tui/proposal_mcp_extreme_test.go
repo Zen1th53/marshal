@@ -280,7 +280,7 @@ func nativeMCPChildConfigPath(t *testing.T, provider string, args, env []string,
 	return path
 }
 func TestLiveMCPNativeProviderExplicitChildEnvironmentBinding(t *testing.T) {
-	for _, provider := range []string{"codex", "claude", "opencode"} {
+	for _, provider := range []string{"codex", "claude"} {
 		t.Run(provider, func(t *testing.T) {
 			w, _ := realControlWorkspace(t, "SESSION-launch-environment", false)
 			args, env, dir, err := prepareMarshalLaunch(provider, w.runtime.ProjectRoot(), nil, "MARSHAL PROTOCOL\nTest launch", false, "")

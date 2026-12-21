@@ -118,11 +118,11 @@ func TestWorkingMarshalEvidenceNeverHardensTheVerdict(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := observe()
-		if !r.PlannerRunnable || r.SetupPending || before.Blocker != r.Blocker || before.SetupPending != r.SetupPending || r.FinalCheckEligible != withClaude {
+		if r.PlannerRunnable || !r.SetupPending || before.Blocker != r.Blocker || before.SetupPending != r.SetupPending || r.FinalCheckEligible != withClaude {
 			t.Fatalf("before %+v, after %+v", before, r)
 		}
-		if withClaude && r.Blocker != "" || !withClaude && !strings.Contains(r.Blocker, "opencode: Marshal MCP unavailable") {
-			t.Fatalf("final checker: %+v", r)
+		if !withClaude && r.Blocker != marshal.OpenCodeOnlyBlocker {
+			t.Fatalf("worker-only blocker: %+v", r)
 		}
 	}
 }
@@ -133,18 +133,16 @@ func TestFinalCheckWaitingOnAnUncheckedProviderIsSetup(t *testing.T) {
 		"opencode": {Installed: true, SignedIn: true},
 		"claude":   {Installed: true, AuthUnknown: true},
 	}
-	r := marshal.ComputeReadiness("opencode", providers, marshal.ReviewPolicy{})
-	if r.Blocker != "" || r.SetupPending || !r.FinalCheckEligible {
-		t.Fatalf("%+v", r)
-	}
-	// Claude Code checked: a working OpenCode Marshal has nothing left to do.
-	providers["claude"] = marshal.ProviderReadiness{Installed: true, SignedIn: true}
-	if r := marshal.ComputeReadiness("opencode", providers, marshal.ReviewPolicy{}); r.Blocker != "" || !r.PlannerRunnable {
-		t.Fatalf("OpenCode Marshal with Claude checked: %+v", r)
+	for _, signedIn := range []bool{false, true} {
+		providers["claude"] = marshal.ProviderReadiness{Installed: true, SignedIn: signedIn, AuthUnknown: !signedIn}
+		r := marshal.ComputeReadiness("claude", providers, marshal.ReviewPolicy{})
+		if r.Blocker != "" || r.SetupPending || !r.FinalCheckEligible || !r.PlannerRunnable {
+			t.Fatalf("%+v", r)
+		}
 	}
 	delete(providers, "claude")
-	if r := marshal.ComputeReadiness("opencode", providers, marshal.ReviewPolicy{}); r.SetupPending || r.Blocker == "" {
-		t.Fatalf("no provider could qualify, still a setup step: %+v", r)
+	if r := marshal.ComputeReadiness("opencode", providers, marshal.ReviewPolicy{}); !r.SetupPending || r.Blocker != marshal.OpenCodeOnlyBlocker || r.FinalCheckEligible {
+		t.Fatalf("only a worker installed: %+v", r)
 	}
 }
 

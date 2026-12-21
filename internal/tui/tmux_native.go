@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -420,7 +421,10 @@ func (w *Workspace) ensureMarshalChatAuto(projectRoot string) {
 
 func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (err error) {
 	w.marshalStartWhy.Store(nil)
-	provider, _ := w.chooseMarshalProvider(ctx)
+	provider, note := w.chooseMarshalProvider(ctx)
+	if provider == "" {
+		return errors.New(note)
+	}
 	defer func() { err = w.markMarshalStartFailure(provider, err) }()
 	binaryName := provider
 	if provider == "antigravity" {
@@ -637,8 +641,15 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 	}
 
 	provider := agent.provider
+	if canonicalNeutralProvider(provider) == "opencode" {
+		return marshalNotStarted(provider, errors.New(providerspec.OpenCodeWorkerOnly))
+	}
 	if provider == "" {
-		provider, _ = w.chooseMarshalProvider(ctx)
+		var note string
+		provider, note = w.chooseMarshalProvider(ctx)
+		if provider == "" {
+			return errors.New(note)
+		}
 	}
 
 	home, err := w.plannerCodexHome(ctx, provider, root)
@@ -2942,6 +2953,11 @@ func loadChatBinding(root string) chatBinding {
 		if binding.Project != "" && binding.Project != tmux.ProjectHash(root) {
 			return chatBinding{}
 		}
+	}
+	// Keep the run and other providers' conversations, never the old pane.
+	delete(binding.Sessions, "opencode")
+	if canonicalNeutralProvider(binding.Provider) == "opencode" {
+		return chatBinding{RunID: binding.RunID, Sessions: binding.Sessions}
 	}
 	return binding
 }
