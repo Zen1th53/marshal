@@ -18,6 +18,8 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 	const refused = "The parser refused empty input."
 	const denied = "The server denied a probe."
 	const restricted = "The filter restricted output."
+	const wrapped = "A popup was\nblocked by the browser."
+	const wrappedCRLF = "A popup was\r\n  blocked by the browser."
 	const incidental = "The browser blocked a popup."
 	const task = "The task was blocked by a missing dependency."
 	const direct = "Blocked by a missing dependency."
@@ -55,6 +57,15 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 		{intro + warning + " Blocked because the fixture is missing.", "Blocked because the fixture is missing."},
 		{intro + "Blocked. " + warning, "Blocked."},
 		{intro + "A popup was blocked by the browser. " + absent, absent},
+		{absent + " " + wrapped + strings.Repeat(" I inspected the files.", 25), absent},
+		{wrapped + " " + absent + " " + tail, absent},
+		{absent + " " + wrappedCRLF + " " + tail, absent},
+		{wrappedCRLF + " " + absent + " " + tail, absent},
+		{wrapped + " Status\n" + direct + " " + warning + " " + tail, direct},
+		{"Status\n" + wrapped + " " + absent + " " + tail, absent},
+		{"Status\r\n" + direct + " " + wrappedCRLF + " " + tail, direct},
+		{"A popup was\nblocked by the browser\n## Status\n" + direct + " " + tail, direct},
+		{"Inspection complete\n\n" + direct + " " + warning + " " + tail, direct},
 		{intro + action + " " + absent, absent},
 		{intro + absent + " " + action, absent},
 		{intro + incidental + " " + warning + " " + direct, direct},

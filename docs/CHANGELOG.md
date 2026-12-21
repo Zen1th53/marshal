@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- When a Manual build makes no changes and a check fails, both replies keep the worker’s reason for stopping even if an unrelated sentence wraps before “blocked by”.
+
 - When a Manual build makes no changes and a check fails, both replies keep the blocker even when it follows a heading without punctuation in a long report.
 
 - When a Manual build makes no changes and a check fails, both replies keep a standalone explanation such as “Blocked by a missing dependency” even when a long report also mentions an unrelated warning.

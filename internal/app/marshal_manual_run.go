@@ -1684,7 +1684,9 @@ var (
 	// first-person observation about an unrelated issue.
 	// Match "Blocked by ..." or a status label at the sentence start,
 	// leaving actions like "Blocked a popup" at fallback priority.
-	workerLineBlock = regexp.MustCompile(`(?i)\n` + directWorkerBlock)
+	// A single newline can wrap prose such as "A popup was / blocked by ...".
+	// Only restart after a blank line, a Status label or a Markdown heading.
+	workerLineBlock = regexp.MustCompile(`(?i)(?:^|\n)(?:status:?|#{1,6} [^\n]+)?\n(` + directWorkerBlock + `)`)
 	workerTaskBlock = regexp.MustCompile(`(?i)^` + directWorkerBlock + `|` +
 		`\b(?:(?:` + explicitBlock + `)(?: to)? (?:proceed|continue)|(?:build|task|work|implementation|changes?) (?:is |was |are |were )?(?:` + explicitBlock + `))\b`)
 	workerSelfBlock = regexp.MustCompile(`(?i)\b(?:i|we)(?:['’](?:m|re)| (?:am|are|was|were))? (?:` + explicitBlock + `)\b`)
@@ -1779,8 +1781,8 @@ func blockerSentence(sentence string, topic *regexp.Regexp) string {
 		// A heading can otherwise hide a direct blocker on the next line.
 		joined := strings.Join(strings.Fields(sentence), " ")
 		if !topic.MatchString(joined) {
-			if match := workerLineBlock.FindStringIndex(sentence); match != nil {
-				joined = strings.Join(strings.Fields(sentence[match[0]:]), " ")
+			if match := workerLineBlock.FindStringSubmatchIndex(sentence); match != nil {
+				joined = strings.Join(strings.Fields(sentence[match[2]:]), " ")
 			}
 		}
 		sentence = joined
