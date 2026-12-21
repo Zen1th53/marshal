@@ -823,6 +823,15 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"parameter", "&token=", "QX%2FZ", " after"},
 		{"escaped", "\\u0026t=", "QXZ", " after"},
 		{"wrapped", "https://host.invalid/?\n│ t=", "QX\n│ XZ", " after"},
+		{"escaped authorization", `"Authorization\u003a Basic `, "QXJ", ` after"`},
+		{"escaped header name", `{"h":"\u0041uthor\u0069zation\u003A Basic `, "QXJ", ` after"}`},
+		{"escaped array flag", `["--to\u006ben",`, `"QXZ"`, "]"},
+		{"escaped pretty array", "[\n  \"run\",\n  \"--api\\u002dkey\"\n  ,\n  ", "\"Q\\\" XZ\"", "\n]"},
+		{"escaped open array", `["run","--passwor\u0064","`, "QXZ", ""},
+		{"continued flag name", "run --to\\\nken ", "QXZ", " after"},
+		{"continued flag name CRLF", "run --api-\\\r\nkey=", "QXZ", " after"},
+		{"continued assignment name", "pass\\\nword=", "QXZ", " after"},
+		{"continued env name CRLF", "MARSHAL_MCP_TO" + "\\\r\nKEN=", "QXZ", " after"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sentinels := "QXZqxz7"
@@ -1210,7 +1219,8 @@ func TestThreadRelatedProposals(t *testing.T) {
 
 func TestThreadArgumentProse(t *testing.T) {
 	for _, text := range []string{"task-list", "desk-lamp", "risk-free", "mask-layer", "multitask-list items", "Don't change the user's notes", "Open http://localhost:8080/@scope/pkg.", `"mode\u003dmanual"`, `"see\u003a notes"`,
-		`"password\u003`, `{"cmd":"don't change it"}`, "run '--verbose' \\\n  details"} {
+		`"password\u003`, `{"cmd":"don't change it"}`, "run '--verbose' \\\n  details",
+		"run --to\\\nday-list \\\n  details", "Open http://localhost:8080 now", "See http://[::1]:3000, then"} {
 		checkThreadMask(t, text, "", text, true)
 		for i := 1; i < len(text); i++ {
 			checkThreadFinalSplit(t, text, i, func(left, right string) bool {
@@ -1242,6 +1252,49 @@ func TestThreadArgumentProse(t *testing.T) {
 						!strings.ContainsAny(left+right, "QXZ")
 				})
 			}
+		}
+	}
+}
+
+// A URI fragment withheld while its block was the last one stays hidden
+// when a later block of the same message completes the word with prose.
+func TestThreadPendingURIBlocks(t *testing.T) {
+	const head, value, tail = "see redis://user:", "QXZ", " and more prose"
+	checkThreadMask(t, head, value, redaction.Marker, true)
+	full := head + value + tail
+	for split := len(head); split <= len(head+value); split++ {
+		checkThreadFinalSplit(t, full, split, func(left, right string) bool {
+			return strings.HasPrefix(left, "see ") && strings.HasSuffix(right, tail) &&
+				!strings.ContainsAny(left+right, value)
+		})
+	}
+}
+
+// A complete Board credential has a known length. A terminal wrap after
+// it starts ordinary text, which must stay visible.
+func TestThreadBoardLinkProse(t *testing.T) {
+	link := "http://localhost:12345/?t=" + strings.Repeat("Q", 43)
+	for _, tail := range []string{"\nDone", "\nDone\nRun the checks\nnext", " \n│ Done"} {
+		full := link + tail
+		valid := func(text string) bool { return !strings.Contains(text, "Q") && strings.HasSuffix(text, tail) }
+		start := ownerRecord(1, "a", ThreadRunning)
+		start.Turn.Text = full
+		rs := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, full)}
+		stop := start
+		stop.Seq, stop.State = 3, ThreadInterrupted
+		for n, records := range [][]ThreadRecord{rs, append(rs, stop),
+			append(rs, eventRecord(3, ct.Event{Kind: ct.EventExit, TurnID: "a"})),
+			append(rs, textRecord(4, ct.EventTextDelta, "later")),
+			append(rs, textRecord(3, ct.EventText, full)),
+			{start, textRecord(2, ct.EventText, full)}} {
+			got := ProjectThread(records)
+			if len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 ||
+				!valid(got.Turns[0].Blocks[0].Text) || !valid(got.Turns[0].Prompt) {
+				t.Fatalf("board link consumed prose or exposed value in replay %d", n)
+			}
+		}
+		for split := 1; split < len(full); split++ {
+			checkThreadFinalSplit(t, full, split, func(left, right string) bool { return valid(left + right) })
 		}
 	}
 }
