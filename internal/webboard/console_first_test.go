@@ -15,8 +15,8 @@ func TestConsoleFirstUse(t *testing.T) {
 	}
 	card := firstUseFrame([]vm.ProviderLimits{
 		{Provider: "claude", Dispatch: true, State: vm.LimitUsable},
-		{Provider: "agy", Dispatch: true, State: vm.LimitNotInstalled, Stale: true},
-		{Provider: "codex", Dispatch: true, State: vm.LimitNotInstalled},
+		{Provider: "agy", Dispatch: true, State: vm.LimitUsable, Stale: true},
+		{Provider: "codex", Dispatch: true, State: vm.LimitNotInstalled, Stale: true},
 	}, firstUseSetup{})
 	fixture, err := json.Marshal(card)
 	if err != nil {
