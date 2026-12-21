@@ -976,6 +976,45 @@
     });
   }
 
+  // Advanced is part of the shared Console preference, so the terminal and
+  // every open Board follow one switch. The server decides; the switch shows
+  // only what a frame reports.
+  var advancedRevision;
+  function consolePreferenceAction(f) {
+    var settings = f && f.settingsActions;
+    if (!token || !settings || !settings.console || !settings.console.preference) return;
+    return (settings.capabilities || []).find(function (c) {
+      return c.op === "settings/set" && c.target.kind === "setting" && c.target.id === "console-display" && c.token;
+    });
+  }
+
+  function updateConsoleAdvanced(f) {
+    var button = $("console-advanced"), connected = $("offline").hidden;
+    var capability = consolePreferenceAction(f), display = capability && f.settingsActions.console;
+    // The edit carries the preference's own revision, which can move while
+    // the action's revision stays.
+    if (commandPreview?.trigger === button && (!connected || !capability || display.revision !== advancedRevision)) {
+      closeCommandPreview();
+      if (connected) feedback("bad", "This action changed. Look it over and preview it again.");
+      else feedback("", "");
+    }
+    button.hidden = !capability;
+    button.disabled = !connected;
+    button.setAttribute("aria-checked", String(!!display && display.preference.advanced === true));
+  }
+
+  function toggleConsoleAdvanced() {
+    var button = $("console-advanced"), capability = consolePreferenceAction(frame);
+    if (!capability || button.disabled) return;
+    var display = frame.settingsActions.console, preference = display.preference;
+    advancedRevision = display.revision;
+    var value = JSON.stringify({revision: display.revision, preference: {...preference, advanced: !preference.advanced}});
+    return previewSetting(newSettingRequest(capability, value), button, null, function (state) {
+      if (state === "submitted") button.focus();
+      previewNotRefreshed(state);
+    });
+  }
+
   // These classic scripts only declare factories. Load them once, then use
   // the current route and frame even if either changed during the download.
   function loadConversationScript(src) {
@@ -1275,11 +1314,7 @@
         newWorkRequest, teamPayload,
         previewSetting(body, button) {
           if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
-          return previewSetting(body, button, null, function (state) {
-            if (state === "refused" && $("feedback").className === "feedback wait") {
-              feedback("bad", "Could not refresh this action. Preview it again when connected.");
-            }
-          });
+          return previewSetting(body, button, null, previewNotRefreshed);
         },
         postBoardStatus(body) {
           if (pane !== consoleHealth || architectureOffline) return;
@@ -1307,11 +1342,14 @@
 
   function previewTask(body, button) {
     if (!consoleTasks || !$("console-tasks").contains(button)) return;
-    return previewSetting(body, button, null, function (state) {
-      if (state === "refused" && $("feedback").className === "feedback wait") {
-        feedback("bad", "Could not refresh this action. Preview it again when connected.");
-      }
-    });
+    return previewSetting(body, button, null, previewNotRefreshed);
+  }
+
+  // A preview that could not get a fresh frame ends without its own message.
+  function previewNotRefreshed(state) {
+    if (state === "refused" && $("feedback").className === "feedback wait") {
+      feedback("bad", "Could not refresh this action. Preview it again when connected.");
+    }
   }
 
   var consoleFirst, firstModule, firstLoading, firstWritable, firstBusy, firstSent;
@@ -1541,6 +1579,7 @@
       !f.decision && !f.paused && !f.lastRun && !f.nowLine.chatPrompt && !f.nowLine.chatStartup &&
       !f.nowLine.chatQueued && !(f.marshalSays && f.marshalSays.text);
     var display = f && f.settingsActions && f.settingsActions.console;
+    updateConsoleAdvanced(f);
     updateConsoleStatus(f);
     updateConsoleRuns(f);
     updateConsoleConversation(offline.hidden ? f : null);
@@ -5432,7 +5471,12 @@
     return refresh();
   }
   function commandQuestion(body) {
-    if (body.op === "settings/set" && body.target.id === "console-display") return "Save this Console layout?";
+    if (body.op === "settings/set" && body.target.id === "console-display") {
+      var saved = frame.settingsActions?.console?.preference, next;
+      try { next = JSON.parse(body.payload.value).preference; } catch (e) { /* The server refuses a damaged edit. */ }
+      if (saved && next && next.advanced !== saved.advanced) return "Turn Advanced " + (next.advanced ? "on" : "off") + " in the Console?";
+      return "Save this Console layout?";
+    }
     var p = body.payload, id = body.target.id, capability = commandCapability(body);
     var task = "task " + (capability && capability.taskId || id);
     var buildWorker = capability && capability.worker ? " with " + capability.worker : "";
@@ -6236,6 +6280,7 @@
         event.preventDefault();
       }
     });
+    $("console-advanced").onclick = toggleConsoleAdvanced;
     applyRoute(false);
     window.addEventListener("pagehide", function (event) {
       if (event.persisted) return;

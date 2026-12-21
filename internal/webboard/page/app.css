@@ -951,7 +951,14 @@ main { max-width: none; padding-inline: var(--space-6); }
   color:var(--muted); font:12.5px var(--mono);
 }
 #console-open-runs[aria-expanded="true"] { color:var(--text); }
-#console-edit-status, #console-shell .cs-editor .cs-save button {
+#console-shell .console-dock:has(.command-confirm) { flex-wrap:wrap; }
+#console-advanced::before {
+  content:""; display:inline-block; width:20px; height:10px; margin-right:8px;
+  border:1px solid currentColor; border-radius:4px; box-shadow:inset 9px 0 currentColor;
+}
+#console-advanced[aria-checked="false"] { color:var(--muted); }
+#console-advanced[aria-checked="true"]::before { box-shadow:inset -9px 0 currentColor; }
+#console-edit-status, #console-advanced, #console-shell .cs-editor .cs-save button {
   min-height:44px; padding-inline:8px; color:var(--accent); font:inherit;
 }
 #console-shell .cs-save { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
