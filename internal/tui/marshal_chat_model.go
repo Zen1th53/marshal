@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"os"
 	"strings"
 	"time"
@@ -296,24 +297,8 @@ func (w *Workspace) openCodeSessionEnv(ctx context.Context, env []string, named,
 	if !named {
 		modelName = w.openCodeModel(ctx)
 	}
-	if marshalChat && !named {
-		explicit := w.runtime.ExplicitOpenCodeModel(ctx)
-		for _, entry := range env {
-			if raw, ok := strings.CutPrefix(entry, "OPENCODE_CONFIG_CONTENT="); ok {
-				var config struct{ Model string }
-				if err := json.Unmarshal([]byte(raw), &config); err != nil {
-					return nil, fmt.Errorf("OPENCODE_CONFIG_CONTENT is not a JSON object")
-				}
-				explicit = firstSet(config.Model, explicit)
-			}
-		}
-		var err error
-		modelName, err = w.runtime.SelectMarshalRoleModel(ctx, "planner", "opencode", explicit, modelName)
-		if err != nil {
-			w.RecordActivity(err.Error())
-			return nil, err
-		}
-		w.recordRoleModelWarning("planner", "opencode", explicit)
+	if marshalChat {
+		return nil, fmt.Errorf("%s", providerspec.OpenCodeWorkerOnly)
 	}
 	return openCodeLaunchEnv(env, modelName, marshalChat)
 }

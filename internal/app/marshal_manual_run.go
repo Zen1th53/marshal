@@ -645,12 +645,18 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", err
 		}
 	}
-	if sequenced && stage == "review" && sequence.Reviewer != "" {
-		if ManualReviewProvider(ctx) != sequence.Reviewer {
+	if provider := ManualReviewProvider(ctx); stage == "review" && (provider != "" || sequence.Reviewer != "") {
+		if sequenced && provider != sequence.Reviewer {
 			return "", model.ErrConflict
 		}
 		i := taskIndex(run, taskID)
+		if i < 0 {
+			return "", manualStageReady(run, stage, taskID)
+		}
 		task := run.Tasks[i]
+		if !sequenced {
+			sequence = OwnerSequenceTask{Reviewer: provider, Attempt: MarshalReviewAttempt(task), Commit: task.ResultCommit}
+		}
 		prior, readErr := s.Store.GetMarshalReview(ctx, runID, taskID, sequence.Attempt)
 		if readErr != nil && !errors.Is(readErr, model.ErrNotFound) {
 			return "", readErr
@@ -894,7 +900,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			if unavailable := unavailableCheckCommands(handIn.Value); len(unavailable) > 0 {
 				return "", fmt.Errorf("a check could not run: %s. Make the command available, then run the check again", strings.Join(unavailable, ", "))
 			}
-			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, handInAttempt); err == nil && s.isPrimaryReview(row.Value) {
+			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, handInAttempt); err == nil && s.isPrimaryReview(row.Value) && sequence.acceptsReviewer(row.Value) {
 				attemptOutcome = "already reviewed"
 				if err := s.clearReviewWait(ctx, runID, run, task); err != nil {
 					return "", err
@@ -1134,7 +1140,15 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if result != verification.VerifiedComplete {
 			return fmt.Sprintf("Final check did not pass: %s.", firstNonEmpty(manualCheckWords[result], "the result is not complete")), nil
 		}
-		return "Final check passed. Next: close the run, which puts the work on your branch (" + manualNext("close", "") + ").", nil
+		after, err := s.Snapshot(ctx, runID)
+		if err != nil {
+			return "", err
+		}
+		summary := "Final check passed."
+		if after.FinalCheckSkipped {
+			summary = skippedFinalTests
+		}
+		return summary + " Next: close the run, which puts the work on your branch (" + manualNext("close", "") + ").", nil
 	case "close":
 		if err := s.closeManualRun(ctx, runID, actor); err != nil {
 			return "", err
@@ -1620,6 +1634,9 @@ func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID s
 		return notice
 	}
 	text := prefix + s.manualDeliveredWhere(ctx, run) + "."
+	if run.FinalCheckSkipped {
+		text += " " + skippedFinalTests
+	}
 	if notice == ManualDeliveryCheckWarning {
 		text += " Marshal has no passing final check for this delivery. Marshal cannot run the final check after delivery: run your project's own checks on the delivered commit to verify it."
 	}

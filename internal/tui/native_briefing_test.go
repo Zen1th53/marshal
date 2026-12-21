@@ -393,7 +393,7 @@ func TestMarshalSavedIntakeOpeningAllProviders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+	for _, provider := range []string{"codex", "claude", "antigravity"} {
 		root := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(root, statepath.DirName), 0700); err != nil {
 			t.Fatal(err)

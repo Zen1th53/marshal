@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"github.com/Zen1th53/marshal/internal/project"
 	"os"
 	"os/exec"
 	"reflect"
@@ -110,7 +111,7 @@ var v2ProbeParts = struct {
 	session   func(provider, path string) (usage.Session, bool)
 	current   func(ctx context.Context, provider string) (string, bool)
 }{
-	lead:      loadDefaultProvider,
+	lead:      project.SavedPlanner,
 	lookPath:  func(name string) (string, error) { return lookPath(name) },
 	repo:      defaultV2Repo,
 	platform:  app.WorkerPlatform,
@@ -198,7 +199,7 @@ func cloneStrings(m map[string]string) map[string]string {
 // savePlannerProvider saves a picker choice and updates the Board immediately.
 // The caller holds picker.selectionMu to order saves and cache updates.
 func (w *Workspace) savePlannerProvider(root, provider string) error {
-	if err := saveDefaultProvider(root, provider); err != nil {
+	if err := w.savePlannerChoice(root, provider); err != nil {
 		return err
 	}
 	s := &w.v2m

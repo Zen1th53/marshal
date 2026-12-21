@@ -7,6 +7,9 @@ func TestConditionalCheckReceipt(t *testing.T) {
 	task := Task{Checks: []Check{c}}
 	for output, want := range map[string]string{
 		"[no tests to run]":                     "not run",
+		"? example/pkg [no test files]":         "not run",
+		"running 0 tests":                       "not run",
+		"running 10 tests":                      "verified",
 		"# tests 0":                             "not run",
 		"Skipped: 0":                            "verified",
 		"Skipping browser tests: not installed": "not run",
