@@ -21095,6 +21095,11 @@
       "bytes": 15009
     },
     {
+      "path": "internal/webboard/console_logs_test.go",
+      "sha256": "4a76caf2acb53b227fcc7b0f41a91501bcf90e76a9200f606994e7b2db93afdc",
+      "bytes": 1595
+    },
+    {
       "path": "internal/webboard/console_status_test.go",
       "sha256": "b6383bb7128ab98efe0c38e1844067077cf519f8562b6ea3e008218aafe73df2",
       "bytes": 994
@@ -21188,6 +21193,16 @@
       "path": "internal/webboard/page/app.js",
       "sha256": "821ab1b9a800a517e063abeffa3c7f1f5d8932478b923d69d372cf89e292460f",
       "bytes": 310608
+    },
+    {
+      "path": "internal/webboard/page/console-logs.css",
+      "sha256": "c29b82c596bac89bcc7c9d61a3c77c34456fa2d08c21b9e5685e930ca5466b20",
+      "bytes": 4411
+    },
+    {
+      "path": "internal/webboard/page/console-logs.js",
+      "sha256": "ed9edc4594e935975250543cba0760b85b679abd827f25e2744e059c4cbe2718",
+      "bytes": 11276
     },
     {
       "path": "internal/webboard/page/console-status.css",
@@ -21298,6 +21313,11 @@
       "path": "internal/webboard/testdata/commands.cjs",
       "sha256": "ea227dd7a26ede8f39b4ae15387c865f3854d4d74d8a04a594e9880911dc6ee6",
       "bytes": 5413
+    },
+    {
+      "path": "internal/webboard/testdata/console-logs.cjs",
+      "sha256": "f43d8dc20ffabd06402c55c36203ada58c3e74cf22039e20912176547b2db600",
+      "bytes": 10726
     },
     {
       "path": "internal/webboard/testdata/console-shell.cjs",
