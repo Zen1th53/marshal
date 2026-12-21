@@ -20,14 +20,41 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 	const restricted = "The filter restricted output."
 	const incidental = "The browser blocked a popup."
 	const task = "The task was blocked by a missing dependency."
+	const direct = "Blocked by a missing dependency."
+	const label = "Blocked: the fixture is absent."
+	const stop = "Unable to proceed without the fixture."
+	const action = "Blocked a popup during inspection."
 	const warning = "I cannot reproduce the unrelated warning."
 	secret := "ghp_" + strings.Repeat("a", 36)
 	report := "The task cannot continue without " + secret + "\u202e."
 	const clean = "The task cannot continue without " + redaction.Marker + "."
+	maskedLabel := "Blocked: missing " + secret + "\u202e."
+	const cleanLabel = "Blocked: missing " + redaction.Marker + "."
 	const unable = "We were unable to generate the index."
 	intro := strings.Repeat("I inspected the files. ", 250)
 	tail := strings.Repeat("I inspected the files. ", 25)
 	for _, tc := range []struct{ claim, want string }{
+		{direct + " " + warning + " " + tail, direct},
+		{warning + " " + direct + " " + tail, direct},
+		{intro + direct + " " + warning, direct},
+		{intro + warning + " " + direct, direct},
+		{intro + label + " " + warning, label},
+		{intro + warning + "\n  " + label, label},
+		{intro + stop + " " + warning, stop},
+		{intro + warning + " " + stop, stop},
+		{intro + "Blocked on a missing fixture. " + warning, "Blocked on a missing fixture."},
+		{intro + warning + " Blocked because the fixture is missing.", "Blocked because the fixture is missing."},
+		{intro + "Blocked. " + warning, "Blocked."},
+		{intro + "A popup was blocked by the browser. " + absent, absent},
+		{intro + action + " " + absent, absent},
+		{intro + absent + " " + action, absent},
+		{intro + incidental + " " + warning + " " + direct, direct},
+		{intro + direct + " " + scope, scope},
+		{direct + " " + warning, direct + " " + warning},
+		{warning + " " + direct, warning + " " + direct},
+		{intro + maskedLabel + " " + warning, cleanLabel},
+		{intro + warning + " " + maskedLabel, cleanLabel},
+		{maskedLabel + " " + warning, cleanLabel + " " + warning},
 		{absent + " " + refused + " " + tail, absent},
 		{refused + " " + absent + " " + tail, absent},
 		{intro + denied + " " + unable, unable},

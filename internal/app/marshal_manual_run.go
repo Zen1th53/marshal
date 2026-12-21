@@ -1680,7 +1680,10 @@ var (
 	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t]+|\n+`)
 	// A direct stop or inability to perform the task outweighs a
 	// first-person observation about an unrelated issue.
-	workerTaskBlock = regexp.MustCompile(`(?i)\b(?:(?:` + explicitBlock + `)(?: to)? (?:proceed|continue)|(?:build|task|work|implementation|changes?) (?:is |was |are |were )?(?:` + explicitBlock + `))\b`)
+	// Match "Blocked by ..." or a status label at the sentence start,
+	// leaving actions like "Blocked a popup" at fallback priority.
+	workerTaskBlock = regexp.MustCompile(`(?i)^\s*blocked(?:\s+(?:by|on|because)\b|\s*:|[.!?]?\s*$)|` +
+		`\b(?:(?:` + explicitBlock + `)(?: to)? (?:proceed|continue)|(?:build|task|work|implementation|changes?) (?:is |was |are |were )?(?:` + explicitBlock + `))\b`)
 	workerSelfBlock = regexp.MustCompile(`(?i)\b(?:i|we)(?:['’](?:m|re)| (?:am|are|was|were))? (?:` + explicitBlock + `)\b`)
 	// Keep ambiguous words like "only" tied to a scope or stopping context.
 	workerStopTopic  = regexp.MustCompile(`(?i)\b(?:proceed|continue|missing|` + explicitBlock + `)\b`)
