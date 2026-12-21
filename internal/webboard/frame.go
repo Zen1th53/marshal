@@ -13,6 +13,7 @@ package webboard
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -24,6 +25,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -100,8 +102,56 @@ type Console struct {
 }
 
 type Attention struct {
+	RunID     string `json:"runId,omitempty"`
+	TaskID    string `json:"taskId,omitempty"`
+	AttemptID string `json:"attemptId,omitempty"`
+	ResultID  string `json:"resultId,omitempty"`
 	Kind      string `json:"kind"`
 	Remaining *int   `json:"remaining,omitempty"`
+}
+
+// Only the primary item can name evidence. Inspection can replace a
+// decision while leaving the original Home facts in the same frame.
+func bindAttention(c *Console, b vm.Board) {
+	if c == nil || c.Attention == nil {
+		return
+	}
+	a := c.Attention
+	var id *vm.DecisionIdentity
+	switch vm.AttentionKind(a.Kind) {
+	case vm.AttentionDecision:
+		d := b.Decision
+		if d == nil || d.AnswerPending || d.Identity == nil || d.Revision == "" || d.Revision != d.Identity.Revision {
+			return
+		}
+		id = d.Identity
+	case vm.AttentionOwner, vm.AttentionInbox:
+		if b.OwnerTurn == nil || b.OwnerTurn.Revision != "" || string(b.Home.Source) != a.Kind || b.Inbox.Inspecting {
+			return
+		}
+		id = b.OwnerTurn
+	default:
+		return
+	}
+	// Reject malformed identifiers instead of rewriting them to a different
+	// evidence target. A result, when known, is a full Git object ID.
+	for _, value := range []string{id.RunID, id.TaskID, id.AttemptID} {
+		if !plan.SafeTaskID(value) || redaction.RedactAll(value) != value {
+			return
+		}
+	}
+	if id.ResultID != "" {
+		if len(id.ResultID) != 40 && len(id.ResultID) != 64 {
+			return
+		}
+		if _, err := hex.DecodeString(id.ResultID); err != nil {
+			return
+		}
+	}
+	if id.Revision == "" && id.ResultID == "" {
+		return
+	}
+	a.RunID, a.TaskID, a.AttemptID, a.ResultID = id.RunID, id.TaskID, id.AttemptID, id.ResultID
 }
 
 type TaskProgress struct {
@@ -872,6 +922,7 @@ func FromBoard(b vm.Board) Frame {
 	if f.Settings.Changes == nil {
 		f.Settings.Changes = []settingscatalog.Change{}
 	}
+	bindAttention(f.Console, b)
 	return f
 }
 

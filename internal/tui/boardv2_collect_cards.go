@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/plan"
 )
 
 // collectV2Cards fills the decision card and the paused card of the Board v2 view model. A field left at its zero
@@ -42,7 +43,7 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 	found, _ := w.v2Candidates(owners, b.Now, in.panel, in.v.board.Inbox, in.v.gates, "")
 	d, hasDecision := w.selectV2Decision(found, in.panel, "", in.architectureBlocks())
 	if hasDecision {
-		b.Decision = w.boardDecisionCard(d, in.v.gates)
+		b.Decision = w.boardDecisionCardFrom(d, in.v.gates, in.panel, b.Now)
 	}
 	applyFromYou(in, b)
 	// These two independent questions have no inbox or approval row.
@@ -59,6 +60,7 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 
 func applyFromYou(in flowIn, b *vm.Board) {
 	item := selectFromYou(in, b)
+	b.OwnerTurn = ownerTurnIdentity(in, item, b.Inbox)
 	b.NowLine.FromYou, b.NowLine.FromYouOK = item.line, item.ok
 	b.NowLine.ChatAsked = item.line == vm.ChatAskedLine
 	b.NowLine.FromYouArchitecture = item.rank == fromYouArchitecture || item.rank == fromYouArchitectureBlock
@@ -91,6 +93,7 @@ func applyFromYou(in flowIn, b *vm.Board) {
 		}
 		if required := selectFromYou(in, &rest); required.rank != fromYouIdle {
 			b.Home.Source = cmp.Or(required.source, vm.AttentionOwner)
+			b.OwnerTurn = ownerTurnIdentity(in, required, b.Inbox)
 			b.Home.TurnAside = b.Home.TurnAside && !required.turn
 			b.Home.BlockedChatAside = b.Home.BlockedChatAside && !required.blockedChat
 		}
@@ -227,6 +230,10 @@ func planCardMayOverlap(in flowIn) bool {
 }
 
 func (w *Workspace) boardDecisionCard(d v2Decision, gates []ownerGate) *vm.Decision {
+	return w.boardDecisionCardFrom(d, gates, w.marshalPanel(), time.Now())
+}
+
+func (w *Workspace) boardDecisionCardFrom(d v2Decision, gates []ownerGate, p *MarshalPanel, now time.Time) *vm.Decision {
 	card := d.card
 	if isPlanApprovalCard(d) {
 		for _, gate := range gates {
@@ -237,10 +244,81 @@ func (w *Workspace) boardDecisionCard(d v2Decision, gates []ownerGate) *vm.Decis
 		}
 	}
 	card.Revision, card.Choices = w.decisionRevision(d), decisionChoices(d)
+	card.Identity = w.decisionIdentity(d, p, now)
 	return &card
 }
 
 // isPlanApprovalCard identifies the card that directly precedes architecture.
 func isPlanApprovalCard(d v2Decision) bool {
 	return d.kind == decisionPlan || d.card.Title == reducedPlanTitle
+}
+
+// ownerTurnIdentity follows selectFromYou. A merge is the leading Manual
+// inbox row (manualInboxAsks), while review is a standalone owner turn.
+func ownerTurnIdentity(in flowIn, item fromYouItem, inbox vm.Inbox) *vm.DecisionIdentity {
+	t := in.manualTurn
+	if t == nil || !in.hasRun || in.panel == nil || t.runID == "" || t.runID != in.panel.RunID || t.broken != "" || t.afterPause || in.lastRun {
+		return nil
+	}
+	switch t.step {
+	case "review":
+		if !item.turn || item.source != vm.AttentionOwner {
+			return nil
+		}
+	case "merge":
+		// Console presents the first inbox row. A dismissed request can
+		// still precede the merge there, with its own inspection reference.
+		if item.source != vm.AttentionInbox || len(inbox.Refs) == 0 || inbox.Refs[0] != "" || len(inbox.Lines) == 0 {
+			return nil
+		}
+	default:
+		return nil
+	}
+	task := decisionTask(in.run, t.task)
+	if task == nil || task.ResultCommit == "" {
+		return nil
+	}
+	// A checked merge can refer to the previous hand-in after a return.
+	attempt := app.MarshalReviewAttempt(*task)
+	checked := in.v.manualMerges[t.task].Attempt
+	if task.State != marshal.HandedIn && task.State != marshal.Accepted {
+		attempt--
+		if checked == 0 || attempt <= task.EvidenceAttemptBase {
+			return nil
+		}
+	}
+	if t.step == "review" && task.State != marshal.HandedIn || checked != 0 && checked != attempt {
+		return nil
+	}
+	return taskIdentity(t.runID, *task, "", app.TaskCommandDigest(*task))
+}
+
+func decisionTask(run marshal.Run, id string) *marshal.Task {
+	if run.State == "" || run.State == marshal.Closed || !plan.SafeTaskID(id) {
+		return nil
+	}
+	var found *marshal.Task
+	for i := range run.Tasks {
+		t := &run.Tasks[i]
+		if t.PlanTaskID == id {
+			if found != nil || t.OwnerDropped || t.State == marshal.Cancelled || t.State == marshal.Merged {
+				return nil
+			}
+			found = t
+		}
+	}
+	return found
+}
+
+// Use the same attempt identity as the existing task capabilities. The
+// capability token and the approval decision digest stay separate.
+func taskIdentity(run string, task marshal.Task, revision, digest string) *vm.DecisionIdentity {
+	if task.State == "" {
+		return nil
+	}
+	return &vm.DecisionIdentity{
+		Revision: revision, RunID: run, TaskID: task.PlanTaskID,
+		AttemptID: digest,
+		ResultID:  task.ResultCommit,
+	}
 }

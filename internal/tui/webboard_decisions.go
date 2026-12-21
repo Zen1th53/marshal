@@ -12,7 +12,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -460,4 +462,65 @@ func (w *Workspace) webInboxChoice(d *webboard.Decision, c webboard.Choice, a we
 	}
 	w.requestRepaint()
 	return webboard.Result{Status: "done", Text: c.Label + ": decided."}
+}
+
+// decisionIdentity never treats permission.Request.TaskID as a plan task:
+// for run proposals it holds the plan and record revisions. Only the typed
+// proposal and its frozen task digest identify the reviewed snapshot.
+func (w *Workspace) decisionIdentity(d v2Decision, p *MarshalPanel, now time.Time) *vm.DecisionIdentity {
+	if p == nil || p.RunID == "" || d.card.AnswerPending || d.deliveryDeferred || d.kind != d.card.Kind {
+		return nil
+	}
+	var id, digest string
+	switch d.kind {
+	case decisionTaskApproval:
+		a := d.taskApproval
+		if a == nil || a.run != p.RunID || a.id == "" || a.digest == "" {
+			return nil
+		}
+		matched := false
+		for _, notice := range p.approvals {
+			if notice.ApprovalID != a.id {
+				continue
+			}
+			if matched || notice.Attempt <= 0 || notice.MarshalRunID != p.RunID || notice.TaskID != a.task ||
+				notice.DecisionDigest != a.digest ||
+				notice.Authority != "owner" || notice.Status != execution.ApprovalRequested || notice.Revoked || approvalStatus(notice, now) != "requested" ||
+				taskApprovalDecision(p.RunID, notice, "", a.attempt).key != d.key {
+				return nil
+			}
+			matched = true
+		}
+		if !matched {
+			return nil
+		}
+		id, digest = a.task, a.attempt
+	case decisionInbox:
+		r := d.request
+		if r.Kind != "marshal-command" || r.RunID != p.RunID || r.ApprovalBinding == "" || permissionCardKey(r) != d.key {
+			return nil
+		}
+		w.permissions.mu.Lock()
+		proposal, ok := w.permissions.runProposals[r.Key()]
+		w.permissions.mu.Unlock()
+		if !ok || proposal.occurrence != r.ProposalID || proposal.command() != r.Object {
+			return nil
+		}
+		switch proposal.action {
+		case "accept", "return", "retry", "reassign":
+			id, digest = proposalTarget(proposal), r.ApprovalBinding
+		default:
+			return nil
+		}
+	default:
+		return nil
+	}
+	task := decisionTask(p.run, id)
+	if task == nil || digest != app.TaskCommandDigest(*task) {
+		return nil
+	}
+	if a := d.taskApproval; a != nil && task.Process05WaitApprovalID != "" && task.Process05WaitApprovalID != a.id {
+		return nil
+	}
+	return taskIdentity(p.RunID, *task, w.decisionRevision(d), digest)
 }
