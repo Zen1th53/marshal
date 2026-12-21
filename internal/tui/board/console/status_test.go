@@ -164,15 +164,22 @@ func TestStatusFit(t *testing.T) {
 		last = i
 	}
 	room := uniseg.StringWidth(strings.TrimRight(strings.TrimSuffix(full, " ? keys "), " ")) + 1
-	for _, id := range vm.StatusDropOrder() {
+	for _, id := range vm.TerminalStatusDropOrder(false) {
 		wanted := " " + values[id] + " "
 		if !strings.Contains(v.Line(b, room), wanted) || strings.Contains(v.Line(b, room-1), wanted) {
 			t.Fatalf("drop %s at %d: %q", id, room, v.Line(b, room-1))
 		}
 		room -= uniseg.StringWidth(wanted) + 1
 	}
-	if v.Line(b, room) != " manual " || full != v.Line(b, 200) || !slices.Equal(saved, v.Preference.Layout) {
+	if v.Line(b, room) != " 82°C " || full != v.Line(b, 200) || !slices.Equal(saved, v.Preference.Layout) {
 		t.Fatal("resize changed preference")
+	}
+	v.Preference.Layout = settingscatalog.StatusLayout("host")
+	if got := v.Line(b, 17); got != " manual ⇄ › 82°C " {
+		t.Fatal(got)
+	}
+	if got := v.Line(b, 16); !strings.HasPrefix(got, " manual ⇄ ") {
+		t.Fatal(got)
 	}
 	v.Preference.Layout = settingscatalog.StatusLayout()
 	if got := v.Line(b, 16); !strings.HasPrefix(got, " manual ⇄ ") {

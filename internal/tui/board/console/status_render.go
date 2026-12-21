@@ -114,14 +114,21 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 			width += widths[id]
 		}
 	}
-	for _, id := range vm.StatusDropOrder() {
+	for _, id := range vm.TerminalStatusDropOrder(preview.CompactMode) {
 		if max(0, width)+len(extra) <= room {
 			break
 		}
 		width -= widths[id]
 		delete(widths, id)
 	}
+	if width > room && preview.CompactMode && widths["host"] > 0 {
+		width -= widths["host"]
+		delete(widths, "host")
+	}
 	if width > room {
+		if host := values["host"]; widths["host"] > 0 {
+			return v.paintStatus(v.field(host, room), statusWarn, true)
+		}
 		mode := values["mode"]
 		if preview.CompactMode {
 			mode = strings.TrimSuffix(mode, v.glyph(" ⇄", " <>"))
