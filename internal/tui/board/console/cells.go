@@ -18,6 +18,7 @@ const (
 	warn
 	inverse
 	status
+	backdrop
 )
 
 // Use explicit 256-colour pairs so contrast doesn't depend on the
@@ -34,6 +35,11 @@ func (v View) paint(i ink, text string) string {
 	}
 	attr := ""
 	switch i {
+	case backdrop:
+		fg = "236"
+		if v.Light {
+			fg = "253"
+		}
 	case bold:
 		attr = "1;"
 	case dim:

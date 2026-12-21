@@ -524,3 +524,31 @@ func TestStartupAndProviderDialogGuidance(t *testing.T) {
 		}
 	})
 }
+
+func TestEmptyBackdrop(t *testing.T) {
+	for _, light := range []bool{true, false} {
+		v := View{Cols: 49, Rows: 16, Light: light}
+		b := vm.Board{Screen: vm.ScreenReady, NowLine: vm.NowLine{FromYouOK: true}}
+		b.Marshal.ContextWindow = 100
+		b.Marshal.ContextPct = 17
+		visible := grid(t, v, b)
+		if !strings.Contains(visible, "  · ") {
+			t.Fatal("missing empty backdrop")
+		}
+		v.HideDots = true
+		hidden := grid(t, v, b)
+		if strings.Contains(hidden, "·") || !strings.Contains(hidden, "17%") {
+			t.Fatal(hidden)
+		}
+		for i, line := range strings.Split(visible, "\n") {
+			if strings.Trim(line, " ·") != "" && line != strings.Split(hidden, "\n")[i] {
+				t.Fatalf("changed content row %d", i)
+			}
+		}
+		v.HideDots = false
+		b.MarshalSays.Text = "Existing reply"
+		if strings.Contains(grid(t, v, b), "  · ") {
+			t.Fatal("dots behind chat")
+		}
+	}
+}

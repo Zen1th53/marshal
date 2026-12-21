@@ -16,6 +16,7 @@ import (
 type View struct {
 	Cols, Rows                int
 	Keys, ASCII, Light, Plain bool
+	HideDots                  bool
 	Draft                     string
 	Status                    func(vm.Board, int) string
 }
@@ -109,6 +110,13 @@ func (v View) Render(b vm.Board) []string {
 		add("Message queued", dim)
 	}
 	if len(chat) == 0 && len(card) == 0 && len(body) > 0 && !b.LastRun && (b.Screen == vm.ScreenReady || b.Top.State == "READY") {
+		if !v.HideDots && !v.ASCII && !v.Plain && w >= 4 {
+			// Reserve entire rows for the idle message and context gauge.
+			row := v.paint(backdrop, strings.Repeat("  · ", w/4)+spaces(w%4))
+			for y := 3; y < len(body)-1; y += 2 {
+				body[y] = row
+			}
+		}
 		if b.NowLine.FromYouOK {
 			body[min(1, len(body)-1)] = v.line("Nothing waits on you.", bold)
 			m := b.Marshal
