@@ -57,12 +57,22 @@ func TestConsolePreferenceRoundTrip(t *testing.T) {
 	}
 }
 
+func TestConsolePreferenceTrailingJSONWhitespace(t *testing.T) {
+	valid := Preference(Preferences{}, ConsolePreferenceKey)
+	got, err := decodeConsolePreference(valid + " \t\r\n")
+	if err != nil || !reflect.DeepEqual(got, DefaultConsolePreference()) {
+		t.Fatalf("trailing JSON whitespace: %+v, %v", got, err)
+	}
+}
+
 func TestConsolePreferenceRejectsDamagedRecords(t *testing.T) {
 	valid := Preference(Preferences{}, ConsolePreferenceKey)
 	for name, raw := range map[string]string{
 		"empty":              "",
 		"truncated":          valid[:len(valid)-1],
 		"trailing":           valid + "{}",
+		"trailing NBSP":      valid + "\u00a0",
+		"trailing VT":        valid + "\v",
 		"duplicate version":  strings.Replace(valid, `"version":1`, `"version":2,"version":1`, 1),
 		"duplicate advanced": strings.Replace(valid, `"advanced":false`, `"advanced":true,"advanced":false`, 1),
 		"duplicate layout":   strings.Replace(valid, `"layout":`, `"layout":[],"layout":`, 1),

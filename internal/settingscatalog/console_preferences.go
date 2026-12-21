@@ -82,7 +82,10 @@ func decodeConsoleObject(raw string, fields map[string]any) error {
 		}
 		delete(fields, name)
 	}
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') || len(fields) != 0 || strings.TrimSpace(raw[dec.InputOffset():]) != "" {
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') || len(fields) != 0 {
+		return invalid
+	}
+	if strings.TrimLeft(raw[dec.InputOffset():], " \t\r\n") != "" {
 		return invalid
 	}
 	return nil
