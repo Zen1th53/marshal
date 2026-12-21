@@ -2,6 +2,7 @@ package vm
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -46,6 +47,8 @@ type Thread struct {
 	Turns     []ThreadTurn
 }
 
+// ThreadTurn.ID is an opaque session-local key derived from the first owner
+// observation. Transport IDs are private and only used for correlation.
 type ThreadTurn struct {
 	ID     string
 	State  ThreadState
@@ -102,7 +105,7 @@ func ProjectThread(records []ThreadRecord) Thread {
 	turns := make(map[string]*turnReplay)
 	var order []*turnReplay
 	var last uint64
-	var idleExit bool
+replay:
 	for _, r := range records {
 		if r.SessionID != records[0].SessionID || r.Seq == 0 || r.Seq > last+1 {
 			out.Resync = true
@@ -116,8 +119,14 @@ func ProjectThread(records []ThreadRecord) Thread {
 			if r.Event.Kind == chattransport.EventSession {
 				continue
 			}
-			if r.Event.Kind == chattransport.EventExit && r.Event.TurnID == "" && idleExit {
-				idleExit = false
+			if r.Event.Kind == chattransport.EventExit && r.Event.TurnID == "" {
+				// A provider may exit before a send or after clearing its turn ID.
+				for _, other := range turns {
+					if other.State == ThreadRunning {
+						out.Resync = true
+						break replay
+					}
+				}
 				continue
 			}
 		}
@@ -136,7 +145,7 @@ func ProjectThread(records []ThreadRecord) Thread {
 				break
 			}
 			t = &turnReplay{
-				ThreadTurn: ThreadTurn{ID: strings.Clone(id)},
+				ThreadTurn: ThreadTurn{ID: "t" + strconv.FormatUint(r.Seq, 10)},
 				messages:   make(map[string]int),
 				tools:      make(map[string]int),
 				streams:    make(map[int]*strings.Builder),
@@ -146,26 +155,13 @@ func ProjectThread(records []ThreadRecord) Thread {
 			out.Resync = true
 			break
 		}
-		// Claude clears the correlation ID after a result. Only accept an
-		// idle exit when there is no running turn it could interrupt.
-		switch {
-		case r.Event.Kind == chattransport.EventResult:
-			idleExit = true
-			for _, other := range turns {
-				if other.State == ThreadRunning {
-					idleExit = false
-					break
-				}
-			}
-		case t.State == ThreadRunning || r.Event.Kind == chattransport.EventExit:
-			idleExit = false
-		}
 		if turns[id] != nil {
 			continue
 		}
 		if len(turns) == threadReplayTurns {
 			for key, old := range turns {
-				if old.evicted && old.State != ThreadRunning && old.State != ThreadQueued {
+				// The oldest visible turn leaves the window on this insertion.
+				if (old.evicted || old == order[0]) && old.State != ThreadRunning && old.State != ThreadQueued {
 					delete(turns, key)
 				}
 			}
@@ -180,19 +176,24 @@ func ProjectThread(records []ThreadRecord) Thread {
 			order = order[1:]
 			out.Truncated = true
 		}
-		turns[t.ID] = t
+		turns[strings.Clone(id)] = t
 		order = append(order, t)
 	}
 	for _, t := range order {
 		if out.Resync && (t.State == ThreadRunning || t.State == ThreadQueued) {
 			t.finish(ThreadUnavailable)
 		}
-		t.Prompt = out.display(t.Prompt)
+		t.Prompt = out.display(t.Prompt, "")
 		for i := range t.Blocks {
+			b := &t.Blocks[i]
 			if stream := t.streams[i]; stream != nil {
-				t.Blocks[i].Text = stream.String()
+				b.Text = stream.String()
 			}
-			t.Blocks[i].Text = out.display(t.Blocks[i].Text)
+			var proseState ThreadState
+			if b.Kind == chattransport.EventText {
+				proseState = b.State
+			}
+			b.Text = out.display(b.Text, proseState)
 		}
 		out.Turns = append(out.Turns, t.ThreadTurn)
 	}
@@ -210,17 +211,45 @@ func threadID(s string) bool {
 // shared detectors. Withhold these recognizable unfinished tails as well.
 var threadPartialCredential = regexp.MustCompile(`(?i)(?:\b[a-z][a-z0-9+.-]*://[^:\s/@]+:[^@\s]*|\bAIza[0-9a-z_-]{0,34})$`)
 
-func (out *Thread) display(s string) string {
+// Streaming snapshots can stop inside a short header value or a quoted
+// assignment. Consume escaped delimiters and withhold through the matching
+// quote or end of input before generic assignment redaction loses context.
+var threadAuthorization = regexp.MustCompile(`(?i)\bauthorization\s*:\s*(?:basic|bearer)\s+[^\s,;]+`)
+var threadQuotedSecret = regexp.MustCompile(`(?is)\b(?:[a-z0-9]+[_-])*(?:secret|(?:access|refresh|auth)?token|(?:api|private)?key|credentials?|passwd|password|authorization|auth|clientsecret)(?:[_-][a-z0-9]+)*["']?\s*[:=]\s*(?:"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)`)
+
+func threadProse(s string, partial bool) string {
+	const prefix = "MARSHAL_PROPOSAL"
+	lines := strings.Split(s, "\n")
+	keep := lines[:0]
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, prefix) ||
+			(partial && i == len(lines)-1 && trimmed != "" && strings.HasPrefix(prefix, trimmed)) {
+			continue
+		}
+		keep = append(keep, line)
+	}
+	return strings.Join(keep, "\n")
+}
+
+func (out *Thread) display(s string, proseState ThreadState) string {
 	if len(s) > threadScanBytes || !utf8.ValidString(s) {
 		out.Truncated = true
 		return redaction.Marker
 	}
 	clean := redaction.StripDiagnosticControls(s)
-	protocol := strings.LastIndex(clean, "MARSHAL P")
-	if threadPartialCredential.MatchString(clean) || (protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", clean[protocol:])) {
+	safe := clean
+	if proseState != "" {
+		safe = threadProse(safe, proseState != ThreadComplete)
+	}
+	protocol := strings.LastIndex(safe, "MARSHAL P")
+	if threadPartialCredential.MatchString(safe) || (protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", safe[protocol:])) {
 		return redaction.Marker
 	}
-	safe := redaction.RedactAll(redaction.RedactContent(constitution.HideMarshalProtocol(clean), nil))
+	safe = constitution.HideMarshalProtocol(safe)
+	safe = threadQuotedSecret.ReplaceAllString(safe, redaction.Marker)
+	safe = threadAuthorization.ReplaceAllString(safe, redaction.Marker)
+	safe = redaction.RedactContent(redaction.RedactAll(safe), nil)
 	// Controls still consume the original byte budget. Only use the original
 	// prefix when the entire normalized value passed the scrub unchanged.
 	if len(s) > threadBytes && safe == clean {

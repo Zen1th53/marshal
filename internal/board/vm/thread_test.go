@@ -202,7 +202,7 @@ func TestThreadBounds(t *testing.T) {
 		}))
 	}
 	got := ProjectThread(records)
-	if got.Resync || !got.Truncated || len(got.Turns) != threadTurns || got.Turns[0].ID != "1" {
+	if got.Resync || !got.Truncated || len(got.Turns) != threadTurns || got.Turns[0].ID != "t2" {
 		t.Fatal("turn limit")
 	}
 	last := got.Turns[threadTurns-1]
@@ -285,7 +285,7 @@ func TestThreadEvictedRunning(t *testing.T) {
 	}
 	records = append(records, ownerRecord(uint64(len(records)+1), "0", ThreadRunning))
 	got := ProjectThread(records)
-	if got.Resync || !got.Truncated || len(got.Turns) != threadTurns || got.Turns[0].ID != "0" || got.Turns[0].State != ThreadRunning || got.Turns[1].State != ThreadQueued {
+	if got.Resync || !got.Truncated || len(got.Turns) != threadTurns || got.Turns[0].ID != "t2" || got.Turns[0].State != ThreadRunning || got.Turns[1].State != ThreadQueued {
 		t.Fatal("eviction lost correlation")
 	}
 	for i := threadTurns; i < threadReplayTurns; i++ {
@@ -356,5 +356,112 @@ func TestThreadToolOverflow(t *testing.T) {
 	}
 	if ProjectThread(records).Resync || !ProjectThread(append(records, add(ct.EventToolUse, "extra"))).Resync {
 		t.Fatal("tool correlation bound")
+	}
+}
+
+func TestThreadCredentialSnapshots(t *testing.T) {
+	for _, tc := range []struct{ name, left, middle, end string }{
+		{"basic", "Authorization: Bas", "ic sample", "value=="},
+		{"double", `password="first `, `escaped\" sample`, ` value"`},
+		{"single", `client_secret='first `, `escaped\' sample`, ` value'`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, pad := range []int{0, threadBytes - len(tc.left+tc.middle)} {
+				left := strings.Repeat(" ", pad) + tc.left
+				start := ownerRecord(1, "a", ThreadRunning)
+				start.Turn.Text = left + tc.middle
+				records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, left), textRecord(3, ct.EventTextDelta, tc.middle)}
+				check := func(rs []ThreadRecord, state ThreadState, gap bool) {
+					t.Helper()
+					got := ProjectThread(rs)
+					data, err := json.Marshal(got)
+					if err != nil || bytes.Contains(data, []byte("sample")) || bytes.Contains(data, []byte("escaped")) ||
+						got.Resync != gap || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || got.Turns[0].Blocks[0].State != state {
+						t.Fatal("unsafe or missing credential snapshot")
+					}
+				}
+				check(records, ThreadStreaming, false)
+				check(append(records, eventRecord(4, ct.Event{Kind: ct.EventExit, TurnID: "a"})), ThreadInterrupted, false)
+				check(append(records, textRecord(5, ct.EventTextDelta, tc.end)), ThreadUnavailable, true)
+				check(append(records, textRecord(4, ct.EventTextDelta, tc.end)), ThreadStreaming, false)
+				start.Turn.Text += tc.end
+				check([]ThreadRecord{start, textRecord(2, ct.EventText, start.Turn.Text)}, ThreadComplete, false)
+			}
+		})
+	}
+}
+
+func TestThreadOpaqueID(t *testing.T) {
+	for _, id := range []string{"ordinary", "password=synthetic", "MARSHAL PROTOCOL synthetic"} {
+		records := []ThreadRecord{
+			ownerRecord(1, id, ThreadQueued), ownerRecord(2, id, ThreadRunning),
+			eventRecord(3, ct.Event{Kind: ct.EventResult, TurnID: id}),
+			ownerRecord(4, "t1", ThreadRunning),
+		}
+		first := ProjectThread(records[:1]).Turns[0].ID
+		got := ProjectThread(append(records, records...))
+		data, err := json.Marshal(got)
+		if err != nil || bytes.Contains(data, []byte(id)) || first == "" || got.Resync || len(got.Turns) != 2 ||
+			got.Turns[0].ID != first || got.Turns[0].State != ThreadComplete || got.Turns[1].ID == first {
+			t.Fatal("private turn identity exposed or correlation lost")
+		}
+	}
+}
+
+func TestThreadIdleResume(t *testing.T) {
+	got := ProjectThread([]ThreadRecord{
+		eventRecord(1, ct.Event{Kind: ct.EventSession}),
+		eventRecord(2, ct.Event{Kind: ct.EventExit}),
+		eventRecord(3, ct.Event{Kind: ct.EventExit}),
+		ownerRecord(4, "a", ThreadQueued),
+		eventRecord(5, ct.Event{Kind: ct.EventExit}),
+		ownerRecord(6, "a", ThreadRunning),
+		eventRecord(7, ct.Event{Kind: ct.EventResult, TurnID: "a"}),
+	})
+	if got.Resync || len(got.Turns) != 1 || got.Turns[0].State != ThreadComplete {
+		t.Fatal("idle exit prevented resume")
+	}
+}
+
+func TestThreadReclaimVisibleTerminal(t *testing.T) {
+	var records []ThreadRecord
+	for i := 0; i < threadReplayTurns; i++ {
+		state := ThreadQueued
+		if i >= threadReplayTurns-threadTurns {
+			state = ThreadRefused
+		}
+		records = append(records, ownerRecord(uint64(i+1), fmt.Sprint(i), state))
+	}
+	records = append(records, ownerRecord(threadReplayTurns+1, "new", ThreadRunning),
+		eventRecord(threadReplayTurns+2, ct.Event{Kind: ct.EventResult, TurnID: "new"}),
+		ownerRecord(threadReplayTurns+3, "0", ThreadRunning))
+	got := ProjectThread(records)
+	if got.Resync || !got.Truncated || len(got.Turns) != threadTurns || got.Turns[threadTurns-1].State != ThreadComplete {
+		t.Fatal("lost replay at display eviction")
+	}
+}
+
+func TestThreadProposal(t *testing.T) {
+	const proposal = "MARSHAL_PROPOSAL synthetic"
+	start := ownerRecord(1, "a", ThreadRunning)
+	check := func(rs []ThreadRecord, want string, state ThreadState) {
+		t.Helper()
+		got := ProjectThread(rs)
+		data, err := json.Marshal(got)
+		if err != nil || bytes.Contains(data, []byte("synthetic")) || got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 {
+			t.Fatal("proposal exposed or block lost")
+		}
+		if b := got.Turns[0].Blocks[0]; b.Text != want || b.ID != 2 || b.State != state {
+			t.Fatal("unexpected assistant prose or state")
+		}
+	}
+	check([]ThreadRecord{start, textRecord(2, ct.EventText, proposal)}, "", ThreadComplete)
+	check([]ThreadRecord{start, textRecord(2, ct.EventText, "M")}, "M", ThreadComplete)
+	for i := 1; i < len("MARSHAL_PROPOSAL"); i++ {
+		records := []ThreadRecord{start, textRecord(2, ct.EventTextDelta, "before\n  "+proposal[:i]), textRecord(3, ct.EventTextDelta, proposal[i:])}
+		check(records[:2], "before", ThreadStreaming)
+		check(records, "before", ThreadStreaming)
+		check(append(records, ownerRecord(4, "a", ThreadInterrupted)), "before", ThreadInterrupted)
+		check(append(records, textRecord(4, ct.EventText, "first\n"+proposal+"\nlast")), "first\nlast", ThreadComplete)
 	}
 }

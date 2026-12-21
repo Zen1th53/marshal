@@ -1,7 +1,7 @@
 {"Available":true,"Resync":false,"Truncated":false,"Turns":[
-  {"ID":"a","State":"interrupted","Prompt":"Hello","Blocks":[
+  {"ID":"t1","State":"interrupted","Prompt":"Hello","Blocks":[
     {"ID":3,"Kind":"text","State":"interrupted","Text":"haha"},
     {"ID":5,"Kind":"tool_use","State":"interrupted","Text":"Read"}
   ]},
-  {"ID":"b","State":"refused","Prompt":"Hello","Blocks":null}
+  {"ID":"t6","State":"refused","Prompt":"Hello","Blocks":null}
 ]}
