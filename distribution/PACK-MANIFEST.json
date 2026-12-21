@@ -21201,8 +21201,8 @@
     },
     {
       "path": "internal/webboard/page/console-first.js",
-      "sha256": "b27a88a7f3c0b0f4cf64e5b34f0dc92e23958f450f208eb18ee4426220a8fb7b",
-      "bytes": 4960
+      "sha256": "993009fd2e21e0867b90efea1593ad2504048754d5a00952cbd0360c269b1a16",
+      "bytes": 5575
     },
     {
       "path": "internal/webboard/page/index.html",
@@ -21306,8 +21306,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-first.cjs",
-      "sha256": "1f7c1755612fdd704103c3c75afb8318e28eea6aee1b446874bb94d1db51761a",
-      "bytes": 6060
+      "sha256": "121eea92ac5fba4876089f4a1f8df4d4b880b834d3a2196e49ba20f8f74eafc3",
+      "bytes": 7217
     },
     {
       "path": "internal/webboard/testdata/decisions.cjs",
