@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Continue on the Web Board works in a fresh project and records the request in the project audit log.
+- After a failed check with no changes, Manual build replies keep the worker’s blocking sentence even when a long report ends with “I cannot build because the required fixture is absent.”
+
 - A mistyped chat order such as `/marshal stop #oops` shows usage and leaves running work alone.
 - When a Codex account runs low, Marshal checks whether another account's figures have aged since its last poll before switching.
 - If a Manual build changes nothing and its check fails, the reply keeps the worker's reason even after a long report or when a required file is missing.

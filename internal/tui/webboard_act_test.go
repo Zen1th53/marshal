@@ -1,7 +1,12 @@
 package tui
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,6 +27,11 @@ import (
 // commands its keys run are recorded instead of run.
 func webPausedWorkspace(t *testing.T, pause marshal.Pause) (*Workspace, *[]string) {
 	t.Helper()
+	return pausedWebBoard(t, NewWorkspace(nil, "project", "session"), pause)
+}
+
+func pausedWebBoard(t *testing.T, w *Workspace, pause marshal.Pause) (*Workspace, *[]string) {
+	t.Helper()
 	orig := boardStopHandle
 	t.Cleanup(func() { boardStopHandle = orig })
 	var ran []string
@@ -29,7 +39,6 @@ func webPausedWorkspace(t *testing.T, pause marshal.Pause) (*Workspace, *[]strin
 		ran = append(ran, cmd)
 		return "ok", nil
 	}
-	w := NewWorkspace(nil, "project", "session")
 	w.screen = NewScreen(nil)
 	t.Cleanup(w.Close)
 	t.Cleanup(func() { v2Cards.Delete(w) })
@@ -600,5 +609,74 @@ func TestWorkModeChoiceRestartsAnOpenChat(t *testing.T) {
 				t.Fatalf("the choice was sent to the chat: %q", text)
 			}
 		}
+	}
+}
+
+func TestWebContinueDefaultWorkspace(t *testing.T) {
+	st, _ := webSettingsTestStore(t)
+	w, ran := pausedWebBoard(t, NewWorkspace(st, "project", "default-session"), leasePause)
+	webCard(t, w)
+	srv, err := w.webBoardServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := srv.Link()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := url.Parse(link)
+	if err != nil {
+		t.Fatal("invalid board link")
+	}
+	origin := "http://" + u.Host
+	request := func(method, path, bearer string, body []byte, out any) {
+		t.Helper()
+		req := httptest.NewRequestWithContext(t.Context(), method, origin+path, bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+bearer)
+		req.Header.Set("Origin", origin)
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set("Content-Type", "application/json")
+		resp := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(resp, req)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("%s: HTTP %d", path, resp.Code)
+		}
+		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var auth struct{ Session string }
+	request("POST", "/api/session", u.Query().Get("t"), nil, &auth)
+	var frame webboard.Frame
+	request("GET", "/api/board", auth.Session, nil, &frame)
+	if frame.Paused == nil || frame.Act == nil {
+		t.Fatal("no paused card")
+	}
+	const choice = "pause/continue"
+	card := frame.Act.Card
+	body, err := json.Marshal(map[string]string{"action": "decide", "choice": choice, "card": card, "cardRevision": card, "token": frame.Act.Tokens[webboard.ChoiceToken(choice, "")]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var result webboard.Result
+	request("POST", "/api/act", auth.Session, body, &result)
+	if result.Status != "done" || !slices.Equal(*ran, []string{"/marshal retry T03 fresh-session", "continue"}) {
+		t.Fatalf("Continue status %q, commands %q", result.Status, *ran)
+	}
+	events, err := st.ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, e := range events {
+		if e.Type == "BOARD_CONTINUE_REQUESTED" {
+			count++
+			if e.ProjectID != "project" || e.SessionID != "" || e.Data["source"] != "web" || e.Data["actor"] != "owner" {
+				t.Fatal("wrong Continue audit record")
+			}
+		}
+	}
+	if count != 1 {
+		t.Fatalf("got %d Continue events", count)
 	}
 }

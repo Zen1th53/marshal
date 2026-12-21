@@ -1674,11 +1674,15 @@ func workerReason(h marshal.HandIn) string {
 	return ""
 }
 
+const explicitBlock = `blocked|denied|refused|restricted|cannot|can['’]t|could not|couldn['’]t|unable|not allowed|not permitted|not authorized`
+
 var (
 	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t]+|\n+`)
-	workerStopTopic   = regexp.MustCompile("(?i)\\b(?:proceed|continue|blocked|missing|unable)\\b")
-	workerScopeTopic  = regexp.MustCompile(`(?i)\b(?:scope|permissions?|authori[sz](?:ation|ed?|es)|write access|read-only)\b`)
-	workerBlockWords  = regexp.MustCompile(`(?i)\b(?:outside|blocked|denied|refused|restricted|limited|only|cannot|can['’]t|could not|couldn['’]t|unable|not allowed|not permitted|not authorized)\b`)
+	// On failed checks an explicit blocker needs no topic. Keep ambiguous
+	// words like "only" tied to the original scope or stopping context.
+	workerStopTopic  = regexp.MustCompile(`(?i)\b(?:proceed|continue|missing|` + explicitBlock + `)\b`)
+	workerScopeTopic = regexp.MustCompile(`(?i)\b(?:scope|permissions?|authori[sz](?:ation|ed?|es)|write access|read-only)\b`)
+	workerBlockWords = regexp.MustCompile(`(?i)\b(?:outside|limited|only|` + explicitBlock + `)\b`)
 )
 
 func manualNoChangeBuildDetails(h marshal.HandIn) string {

@@ -53,15 +53,7 @@ func (w *Workspace) auditWebContinue(ctx context.Context) error {
 	if st == nil || project == "" {
 		return model.ErrUnavailable
 	}
-	id, err := model.NewID("board-continue-")
-	if err != nil {
-		return err
-	}
-	return st.AppendEvent(ctx, nil, model.Event{
-		ID: id, Type: "BOARD_CONTINUE_REQUESTED", ProjectID: project,
-		SessionID: session, Timestamp: time.Now().UTC(),
-		Data: map[string]any{"actor": "owner", "source": "web"},
-	})
+	return st.AuditWebContinue(ctx, project, session)
 }
 
 // webBoardAct is the server's Sink: it runs a on the input loop and waits

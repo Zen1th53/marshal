@@ -6,16 +6,21 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 	const scope = "Write permission was denied."
 	const fixture = "I cannot proceed because the required fixture is missing."
+	const absent = "I cannot build because the required fixture is absent."
 	intro := strings.Repeat("I inspected the files. ", 250)
 	for _, tc := range []struct{ claim, want string }{
 		{intro + scope, scope},
 		{fixture, fixture},
 		{intro + fixture, fixture},
+		{intro + absent, absent},
+		{intro + "I cannot build with ghp_" + strings.Repeat("a", 36) + ".", "I cannot build with " + redaction.Marker + "."},
+		{"I only inspected files. " + intro + "I couldn’t build the index.", "I couldn’t build the index."},
 		{"The fixture was absent.", "The fixture was absent."},
 	} {
 		h := marshal.HandIn{
