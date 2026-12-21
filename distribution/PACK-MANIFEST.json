@@ -7350,6 +7350,16 @@
       "bytes": 3993
     },
     {
+      "path": "internal/board/vm/readiness.go",
+      "sha256": "9f1bf634aa31bce3c2cc4b6906ebb7841f88cb122874ca505363ca410dcdb542",
+      "bytes": 2930
+    },
+    {
+      "path": "internal/board/vm/readiness_test.go",
+      "sha256": "41e6d411dff71bc94b39e5a7f41fe577840bec91fd44f59a4a2104299e17357b",
+      "bytes": 5261
+    },
+    {
       "path": "internal/board/vm/vm.go",
       "sha256": "b98ff0909d1de6932da6287662a0d6946ad353ec8c77788fe4e60988b68fbee1",
       "bytes": 31432
