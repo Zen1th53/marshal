@@ -34,8 +34,21 @@ const selection = {
 };
 const window = { getSelection: () => selection };
 const navigator = {};
+const timers = new Set();
+function setTimeout(fn, delay) {
+  assert.equal(delay, 1800);
+  timers.add(fn);
+  return fn;
+}
+function clearTimeout(fn) { timers.delete(fn); }
+function expire() {
+  assert.equal(timers.size, 1);
+  const [fn] = timers;
+  timers.delete(fn);
+  fn();
+}
 vm.runInNewContext(fs.readFileSync(__dirname + '/../page/console-first.js', 'utf8'),
-  { document, window, navigator });
+  { document, window, navigator, setTimeout, clearTimeout });
 
 const verified = process.argv[2] ? JSON.parse(process.argv[2]) : {
   engines: [{ label: 'Claude', state: 'ready' }, { label: 'Antigravity', state: 'unknown' },
@@ -71,6 +84,10 @@ async function test() {
     assert.equal(slot.all('p').length, 0);
   }
 
+  const command = 'example-tool setup <literal>';
+  render({ engines, guidance: { ...guidance, copyCommand: command } });
+  assert.equal(slot.all('code')[0].textContent, command);
+  assert.equal(slot.all('literal').length, 0);
   render(verified);
   assert.equal(slot.hidden, false);
   assert.deepEqual(slot.all('li').map(row => row.textContent),
@@ -84,6 +101,8 @@ async function test() {
   await copy.onclick();
   assert.equal(copy.textContent, 'Selected');
   assert.equal(selected, slot.all('code')[0]);
+  expire();
+  assert.equal(copy.textContent, 'Copy');
   const writes = [];
   navigator.clipboard = { writeText: async text => { writes.push(text); } };
   await copy.onclick();
@@ -93,9 +112,28 @@ async function test() {
   assert.equal(buttons()[0], copy);
   assert.equal(document.activeElement, copy);
 
+  const [oldReset] = timers;
+  await copy.onclick();
+  oldReset();
+  assert.equal(copy.textContent, 'Copied');
+  expire();
+  assert.equal(copy.textContent, 'Copy');
+  await copy.onclick();
+  const [obsolete] = timers;
+  render({ engines });
+  assert.equal(timers.size, 0);
+  render(verified);
+  const replacement = buttons()[0];
+  replacement.focus();
+  await replacement.onclick();
+  obsolete();
+  assert.equal(replacement.textContent, 'Copied');
+  expire();
+  assert.equal(replacement.textContent, 'Copy');
+
   let rejectCopy;
   navigator.clipboard.writeText = () => new Promise((_, reject) => { rejectCopy = reject; });
-  const pending = copy.onclick();
+  const pending = replacement.onclick();
   selected = null;
   render({ engines });
   rejectCopy(new Error('denied'));
@@ -127,6 +165,8 @@ async function test() {
   assert.equal(trigger.textContent, 'Selected');
   assert.equal(selected.textContent, guidance.copyCommand);
   assert.equal(document.activeElement, trigger);
+  expire();
+  assert.equal(trigger.textContent, 'Copy');
   check.focus();
   const checking = check.onclick();
   await check.onclick();

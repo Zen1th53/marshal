@@ -32,7 +32,8 @@
     const matches = rows.filter(row => row.label === g?.label);
     if (matches.length === 1 && matches[0].state === "missing" &&
         typeof g.reason === "string" && g.reason.trim() &&
-        typeof g.copyCommand === "string" && /^npm i -g @[a-z0-9_-]+\/[a-z0-9_-]+$/.test(g.copyCommand)) {
+        typeof g.copyCommand === "string" && g.copyCommand.trim() &&
+        !/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(g.copyCommand)) {
       return { rows, reason: g.reason, command: g.copyCommand };
     }
     return { rows };
@@ -44,11 +45,17 @@
   window.MarshalConsoleFirst = function (slot, checkAgain) {
     let previous;
     let generation = 0;
+    let reset;
+    function cancelFeedback() {
+      if (reset !== undefined) clearTimeout(reset);
+      reset = undefined;
+    }
 
     return function update(firstUse) {
       const data = snapshot(firstUse);
       const key = JSON.stringify(data);
       if (key === previous) return;
+      cancelFeedback();
       previous = key;
       const version = ++generation;
       const active = document.activeElement;
@@ -83,6 +90,10 @@
         node.setAttribute("aria-live", "polite");
         node.onclick = async function () {
           if (version !== generation || node.getAttribute("aria-disabled") === "true") return;
+          if (node === copy) {
+            cancelFeedback();
+            node.textContent = label;
+          }
           node.setAttribute("aria-disabled", "true");
           try {
             const feedback = await action(node);
@@ -91,6 +102,14 @@
             if (version === generation) node.textContent = onFailure(node);
           } finally {
             node.removeAttribute("aria-disabled");
+            if (node === copy && version === generation) {
+              const timer = setTimeout(() => {
+                if (version !== generation || reset !== timer) return;
+                node.textContent = label;
+                reset = undefined;
+              }, 1800);
+              reset = timer;
+            }
           }
         };
         return node;
