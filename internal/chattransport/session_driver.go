@@ -1,0 +1,119 @@
+package chattransport
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/Zen1th53/marshal/internal/usage"
+)
+
+// SessionDriver is one provider conversation as a session host sees it. It is
+// built around the existing Transport, which stays as it is for the Board.
+//
+// Generations. Every provider process of a session has its own generation
+// number. Start launches the first one and each Resume launches the next; a
+// driver never launches a process on its own, so a turn cannot reach a process
+// the host does not know about. Every Observation names the generation it came
+// from. An observation of an older generation can still arrive after Resume:
+// it may be recorded, but it never changes the state of the current one.
+//
+// Refusals. An error that matches ErrRefused promises that nothing reached the
+// provider. After any other error from Send the delivery is uncertain and the
+// message must not be repeated without the owner.
+//
+// Turns. One turn runs at a time. It ends with an EventResult or, without a
+// result, with an EventExit; both name the turn. When Events closes while a
+// turn is running, that turn has no known outcome. Silence is never an outcome:
+// no method and no timer invents a result or answers a permission request.
+//
+// All methods can be called from different goroutines. A driver must keep
+// Events drained; a full channel holds the provider back.
+type SessionDriver interface {
+	// Start launches the first process. Session.SessionID, when set, is the
+	// provider session it continues. A successful Start happens once; after a
+	// Start that launched nothing, it can be tried again.
+	Start(context.Context, Session) error
+	// Capabilities says which optional actions the provider supports. It can
+	// be asked at any time; before Start it is what the driver knows without
+	// asking the provider.
+	Capabilities() Capabilities
+	// Send delivers one owner turn. The turn needs an ID and text.
+	Send(context.Context, Turn, Delivery) error
+	// Interrupt stops the running turn, which still ends with its own event.
+	Interrupt(context.Context, TurnID) error
+	// Decide answers a permission request that this driver put on Events. A
+	// request is answered at most once and dies with its process.
+	Decide(context.Context, PermissionAsk, Decision) error
+	// Events is the single, ordered stream of output and permission requests.
+	// It closes after Close.
+	Events() <-chan Observation
+	// Resume ends the current process, if it still runs, and continues the
+	// given provider session in a new generation. If it fails, no process of
+	// this driver accepts turns and Resume can be tried again.
+	Resume(context.Context, SessionRef) error
+	// Fork copies a provider session and returns the copy.
+	Fork(context.Context, SessionRef) (SessionRef, error)
+	// Limits reads the provider's own usage report.
+	Limits(context.Context) (usage.Quota, error)
+	// Close ends the process and the stream. It can be called repeatedly.
+	Close() error
+}
+
+// TurnID is the ID of an owner turn (Turn.ID).
+type TurnID string
+
+// SessionRef names a session in the provider's own numbering.
+type SessionRef struct{ ID string }
+
+// Delivery says how a turn reaches the provider. The zero value starts a new
+// turn. Steer adds the text to the named turn instead, and is refused when that
+// turn is no longer the running one.
+type Delivery struct{ Steer TurnID }
+
+// Capabilities are the optional actions of a driver. A false field means the
+// matching method refuses with ErrUnsupported.
+type Capabilities struct {
+	Steer       bool // Send with Delivery.Steer
+	Interrupt   bool
+	Permissions bool // permission requests on Events, answered with Decide
+	Resume      bool
+	Fork        bool
+	Limits      bool
+}
+
+// Observation is one thing a provider process did. Exactly one of Event and Ask
+// is set.
+type Observation struct {
+	Generation uint64
+	Turn       TurnID // the owner turn it belongs to, when known
+	Call       string // the provider's tool call ID, when known
+	Event      *Event
+	// Ask carries an ID made by the driver. It is unique for the driver's
+	// generations, so an answer cannot reach another request.
+	Ask *PermissionAsk
+}
+
+var (
+	// ErrRefused marks an action that was refused before anything reached the
+	// provider.
+	ErrRefused = errors.New("refused")
+	// ErrUnsupported marks an action the provider does not offer.
+	ErrUnsupported = errors.New("not supported by this provider")
+	// ErrNotRunning means no provider process can take the action.
+	ErrNotRunning = errors.New("the provider session is not running")
+	// ErrAlreadyStarted refuses a second Start.
+	ErrAlreadyStarted = errors.New("the provider session was already started")
+	// ErrDriverClosed refuses every action after Close.
+	ErrDriverClosed = errors.New("the provider session is closed")
+	// ErrNotPending refuses an answer to a request that is not waiting.
+	ErrNotPending = errors.New("the permission request is not waiting for an answer")
+)
+
+// Refuse marks err as a refusal: nothing reached the provider.
+func Refuse(err error) error { return fmt.Errorf("%w: %w", ErrRefused, err) }
+
+// Unsupported is the refusal of an action a provider does not offer.
+func Unsupported(provider, action string) error {
+	return Refuse(fmt.Errorf("%s: %s is %w", provider, action, ErrUnsupported))
+}

@@ -1,0 +1,490 @@
+package chattransport
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/usage"
+)
+
+const (
+	// claudeStopWait bounds the wait for a stopped process to be reaped.
+	claudeStopWait = 5 * time.Second
+	// claudeCallWait bounds how long a permission request is held back so that
+	// the output before it is seen first. The request arrives over MCP, apart
+	// from the output stream. When the wait ends the request is shown; it is
+	// never answered.
+	claudeCallWait = time.Second
+)
+
+// ClaudeSession is the SessionDriver of Claude Code. It uses one Claude
+// transport per generation and allows each to launch one process, which takes
+// away the transport's own restart on the next message.
+type ClaudeSession struct {
+	runner Runner
+	out    chan Observation
+	life   context.Context // ends with Close
+	end    context.CancelFunc
+	wg     sync.WaitGroup // forwarders
+
+	closeOnce sync.Once
+	closeErr  error
+
+	mu        sync.Mutex
+	session   Session
+	started   bool
+	launching bool
+	closed    bool
+	next      uint64 // number of the next generation
+	cur       *claudeGeneration
+}
+
+// claudeGeneration is one process. ClaudeSession.mu guards the fields after the
+// blank line.
+type claudeGeneration struct {
+	number uint64
+	claude *Claude
+	launch *singleLaunch
+	ctx    context.Context // ends with the generation
+	cancel context.CancelFunc
+
+	ended   bool
+	running TurnID
+	asks    map[string]PermissionAsk // as the transport knows them, by driver ID
+	askSeq  int
+}
+
+// NewClaudeSession returns an unstarted Claude Code driver.
+func NewClaudeSession(o DriverOptions) *ClaudeSession {
+	if o.Runner == nil {
+		o.Runner = ExecRunner{}
+	}
+	if o.Generation == 0 {
+		o.Generation = 1
+	}
+	d := &ClaudeSession{runner: o.Runner, next: o.Generation, out: make(chan Observation, 512)}
+	d.life, d.end = context.WithCancel(context.Background())
+	return d
+}
+
+// Capabilities lists only what the present launch flags are known to give.
+func (d *ClaudeSession) Capabilities() Capabilities {
+	return Capabilities{Permissions: true, Resume: true}
+}
+
+func (d *ClaudeSession) Events() <-chan Observation { return d.out }
+
+func (d *ClaudeSession) Start(ctx context.Context, s Session) error {
+	d.mu.Lock()
+	switch {
+	case d.closed:
+		d.mu.Unlock()
+		return Refuse(ErrDriverClosed)
+	case d.started || d.launching:
+		d.mu.Unlock()
+		return Refuse(ErrAlreadyStarted)
+	}
+	d.launching = true
+	d.mu.Unlock()
+	return d.launch(ctx, s)
+}
+
+// launch starts one process as the next generation. The caller has set
+// launching, which keeps every other launch and every turn out.
+func (d *ClaudeSession) launch(ctx context.Context, s Session) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(d.life, cancel)()
+
+	once := &singleLaunch{Runner: d.runner}
+	claude := NewClaude(once)
+	err := claude.Start(ctx, s)
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.launching = false
+	if d.closed {
+		_ = claude.Close()
+		_ = once.stop(context.Background())
+		return Refuse(ErrDriverClosed)
+	}
+	if err != nil {
+		return Refuse(err)
+	}
+	g := &claudeGeneration{number: d.next, claude: claude, launch: once, asks: map[string]PermissionAsk{}}
+	g.ctx, g.cancel = context.WithCancel(d.life)
+	d.next++
+	d.started, d.session, d.cur = true, s, g
+	d.wg.Add(1)
+	go d.forward(g)
+	return nil
+}
+
+func (d *ClaudeSession) Resume(ctx context.Context, ref SessionRef) error {
+	if strings.TrimSpace(ref.ID) == "" {
+		return Refuse(errors.New("no session to resume"))
+	}
+	d.mu.Lock()
+	switch {
+	case d.closed:
+		d.mu.Unlock()
+		return Refuse(ErrDriverClosed)
+	case !d.started || d.launching:
+		d.mu.Unlock()
+		return Refuse(ErrNotRunning)
+	}
+	d.launching = true
+	old, s := d.cur, d.session
+	old.finish()
+	d.mu.Unlock()
+	// Two processes must never continue one session, so the old one has to be
+	// gone first. What it still says is forwarded under its own number.
+	if err := old.launch.stop(ctx); err != nil {
+		d.mu.Lock()
+		d.launching = false
+		d.mu.Unlock()
+		return Refuse(err)
+	}
+	s.SessionID = ref.ID
+	return d.launch(ctx, s)
+}
+
+// finish ends the generation for new work. The caller holds ClaudeSession.mu.
+func (g *claudeGeneration) finish() {
+	g.ended = true
+	g.running = ""
+	clear(g.asks)
+	g.cancel()
+}
+
+// usable returns the generation that takes work. The caller holds mu.
+func (d *ClaudeSession) usable() (*claudeGeneration, error) {
+	if d.closed {
+		return nil, Refuse(ErrDriverClosed)
+	}
+	if d.launching || d.cur == nil || d.cur.ended {
+		return nil, Refuse(ErrNotRunning)
+	}
+	return d.cur, nil
+}
+
+func (d *ClaudeSession) Send(ctx context.Context, t Turn, how Delivery) error {
+	if how.Steer != "" {
+		return Unsupported("claude", "steering a running turn")
+	}
+	if t.ID == "" || strings.TrimSpace(t.Text) == "" {
+		return Refuse(errors.New("a message needs an ID and text"))
+	}
+	if err := ctx.Err(); err != nil {
+		return Refuse(err)
+	}
+	d.mu.Lock()
+	g, err := d.usable()
+	if err == nil && g.running != "" {
+		err = Refuse(fmt.Errorf("%w: message %s", ErrTurnBusy, g.running))
+	}
+	if err != nil {
+		d.mu.Unlock()
+		return err
+	}
+	g.running = TurnID(t.ID)
+	d.mu.Unlock()
+
+	// A provider that stops reading blocks the write until its process ends,
+	// so the write cannot be tied to ctx. The turn stays the running one.
+	sent := make(chan error, 1)
+	before := g.launch.writes.Load()
+	go func() { sent <- g.claude.Send(ctx, t) }()
+	select {
+	case err = <-sent:
+	case <-ctx.Done():
+		return fmt.Errorf("delivery of message %s is uncertain: %w", t.ID, ctx.Err())
+	}
+	if err == nil {
+		return nil
+	}
+	if g.launch.writes.Load() != before {
+		return fmt.Errorf("delivery of message %s is uncertain: %w", t.ID, err)
+	}
+	d.mu.Lock()
+	if g.running == TurnID(t.ID) {
+		g.running = ""
+	}
+	d.mu.Unlock()
+	return Refuse(err)
+}
+
+func (d *ClaudeSession) Interrupt(context.Context, TurnID) error {
+	return Unsupported("claude", "interrupting a turn")
+}
+
+func (d *ClaudeSession) Fork(context.Context, SessionRef) (SessionRef, error) {
+	return SessionRef{}, Unsupported("claude", "copying a session")
+}
+
+func (d *ClaudeSession) Limits(context.Context) (usage.Quota, error) {
+	return usage.Quota{}, Unsupported("claude", "reading limits from the session")
+}
+
+func (d *ClaudeSession) Decide(ctx context.Context, ask PermissionAsk, answer Decision) error {
+	if err := ctx.Err(); err != nil {
+		return Refuse(err)
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	g, err := d.usable()
+	if err != nil {
+		return err
+	}
+	native, ok := g.asks[ask.ID]
+	if !ok {
+		return Refuse(fmt.Errorf("%w: %s", ErrNotPending, ask.ID))
+	}
+	delete(g.asks, ask.ID)
+	if err := g.claude.Decide(ctx, native, answer); err != nil {
+		return Refuse(fmt.Errorf("%w: %w", ErrNotPending, err))
+	}
+	return nil
+}
+
+// ClaudeAsker takes the permission requests of one generation.
+type ClaudeAsker struct {
+	driver     *ClaudeSession
+	generation uint64
+}
+
+// Asker returns the receiver for the permission tool of one generation. A
+// request of a process that was replaced cannot reach the present one.
+func (d *ClaudeSession) Asker(generation uint64) ClaudeAsker {
+	return ClaudeAsker{driver: d, generation: generation}
+}
+
+// Ask surfaces one tool call and waits for its answer, like Claude.Ask. When
+// the process or the driver ends first, the answer is no.
+func (a ClaudeAsker) Ask(ctx context.Context, ask PermissionAsk) (Decision, error) {
+	a.driver.mu.Lock()
+	g, err := a.driver.usable()
+	a.driver.mu.Unlock()
+	if err != nil {
+		return Decision{}, err
+	}
+	if g.number != a.generation {
+		return Decision{}, Refuse(fmt.Errorf("%w: it belongs to an earlier process", ErrNotPending))
+	}
+	wait, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(g.ctx, cancel)()
+	answer, err := g.claude.Ask(wait, ask)
+	if err != nil && ctx.Err() == nil && g.ctx.Err() != nil {
+		return Decision{Message: "The Marshal process ended before the owner decided."}, nil
+	}
+	return answer, err
+}
+
+func (d *ClaudeSession) Close() error {
+	d.closeOnce.Do(func() {
+		d.mu.Lock()
+		d.closed = true
+		g := d.cur
+		if g != nil {
+			g.finish()
+		}
+		d.end()
+		d.mu.Unlock()
+		if g != nil {
+			_ = g.claude.Close()
+			d.closeErr = g.launch.stop(context.Background())
+		}
+		d.wg.Wait()
+		close(d.out)
+	})
+	return d.closeErr
+}
+
+func (d *ClaudeSession) emit(o Observation) {
+	select {
+	case d.out <- o:
+	case <-d.life.Done():
+	}
+}
+
+// heldAsk is a request whose tool call has not appeared in the output yet.
+type heldAsk struct {
+	ask   PermissionAsk
+	until time.Time
+}
+
+// forward joins the two channels of one generation into the ordered stream. It
+// is the only sender for that generation and stops after its exit event.
+func (d *ClaudeSession) forward(g *claudeGeneration) {
+	defer d.wg.Done()
+	defer g.claude.Close()
+	seen := map[string]bool{} // tool calls of the running turn
+	var held []heldAsk
+	release := func(ready func(heldAsk) bool) {
+		rest := held[:0]
+		for _, h := range held {
+			if ready(h) {
+				d.surface(g, h.ask, seen[h.ask.ID])
+			} else {
+				rest = append(rest, h)
+			}
+		}
+		held = rest
+	}
+	// event forwards one event and reports whether the generation is over.
+	event := func(e Event) bool {
+		switch e.Kind {
+		case EventResult:
+			release(func(heldAsk) bool { return true })
+			clear(seen)
+		case EventToolUse:
+			seen[e.ToolID] = true
+		}
+		d.mu.Lock()
+		if e.Kind == EventExit && !g.ended {
+			g.finish()
+		}
+		if e.Kind == EventResult && g.running == TurnID(e.TurnID) {
+			g.running = ""
+		}
+		d.mu.Unlock()
+		d.emit(Observation{Generation: g.number, Turn: TurnID(e.TurnID), Call: e.ToolID, Event: &e})
+		if e.Kind == EventToolUse {
+			release(func(h heldAsk) bool { return h.ask.ID == e.ToolID })
+		}
+		return e.Kind == EventExit
+	}
+	for {
+		var expired <-chan time.Time
+		if len(held) > 0 {
+			expired = time.After(time.Until(held[0].until))
+		}
+		select {
+		case <-d.life.Done():
+			return
+		case e := <-g.claude.Events():
+			if event(e) {
+				return
+			}
+		case ask := <-g.claude.Permissions():
+			// Output that is already decoded comes first.
+			for more := true; more; {
+				select {
+				case e := <-g.claude.Events():
+					if event(e) {
+						return
+					}
+				default:
+					more = false
+				}
+			}
+			held = append(held, heldAsk{ask, time.Now().Add(claudeCallWait)})
+			release(func(h heldAsk) bool { return seen[h.ask.ID] })
+		case <-expired:
+			now := time.Now()
+			release(func(h heldAsk) bool { return !now.Before(h.until) })
+		}
+	}
+}
+
+// surface gives a request its own ID and puts it on the stream, unless the
+// process it came from is already gone.
+func (d *ClaudeSession) surface(g *claudeGeneration, native PermissionAsk, callSeen bool) {
+	d.mu.Lock()
+	if g.ended {
+		d.mu.Unlock()
+		return
+	}
+	g.askSeq++
+	ask := native
+	ask.ID = fmt.Sprintf("ask-%d-%d", g.number, g.askSeq)
+	g.asks[ask.ID] = native
+	o := Observation{Generation: g.number, Turn: g.running, Ask: &ask}
+	d.mu.Unlock()
+	if callSeen {
+		o.Call = native.ID
+	}
+	d.emit(o)
+}
+
+// singleLaunch lets one Claude transport start one process and keeps hold of it.
+type singleLaunch struct {
+	Runner
+	mu     sync.Mutex
+	proc   *watchedProcess
+	writes atomic.Int64 // attempts to write to the provider
+}
+
+func (l *singleLaunch) Start(ctx context.Context, binary, dir string, args, env []string) (Process, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.proc != nil {
+		return nil, ErrNotRunning
+	}
+	proc, err := l.Runner.Start(ctx, binary, dir, args, env)
+	if err != nil {
+		return nil, err
+	}
+	l.proc = &watchedProcess{Process: proc, writes: &l.writes, reaped: make(chan struct{})}
+	return l.proc, nil
+}
+
+// stop ends the process and waits until it is reaped.
+func (l *singleLaunch) stop(ctx context.Context) error {
+	l.mu.Lock()
+	proc := l.proc
+	l.mu.Unlock()
+	if proc == nil {
+		return nil
+	}
+	select {
+	case <-proc.reaped:
+		return nil
+	default:
+	}
+	_ = proc.Stdin().Close()
+	_ = proc.Kill()
+	timer := time.NewTimer(claudeStopWait)
+	defer timer.Stop()
+	select {
+	case <-proc.reaped:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("the previous Claude Code process has not ended: %w", ctx.Err())
+	case <-timer.C:
+		return errors.New("the Claude Code process has not ended")
+	}
+}
+
+type watchedProcess struct {
+	Process
+	writes *atomic.Int64
+	reaped chan struct{}
+}
+
+// Wait is called once, by the reader of the transport.
+func (p *watchedProcess) Wait() error {
+	defer close(p.reaped)
+	return p.Process.Wait()
+}
+
+func (p *watchedProcess) Stdin() io.WriteCloser { return countedStdin{p.Process.Stdin(), p.writes} }
+
+type countedStdin struct {
+	io.WriteCloser
+	writes *atomic.Int64
+}
+
+func (s countedStdin) Write(b []byte) (int, error) {
+	s.writes.Add(1)
+	return s.WriteCloser.Write(b)
+}
+
+var _ SessionDriver = (*ClaudeSession)(nil)
