@@ -63,7 +63,7 @@ func TestAgentThatDoesNotRead(t *testing.T) {
 	a.mu.Lock()
 	a.block = block
 	a.mu.Unlock()
-	if err := s.Send(timeout(t, 20*time.Millisecond), chattransport.Turn{ID: "t1", Text: "x"}, chattransport.Delivery{}); err == nil {
+	if err := s.Send(timeout(t, 200*time.Millisecond), chattransport.Turn{ID: "t1", Text: "x"}, chattransport.Delivery{}); err == nil {
 		t.Fatal("the blocked message was called sent")
 	}
 	for i := range maxUnsent + 1 {

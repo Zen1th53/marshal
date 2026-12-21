@@ -135,8 +135,8 @@ func (c *client) notify(ctx context.Context, method string, params any, still fu
 }
 
 // answer sends the result of an agent request and waits until it is written.
-func (c *client) answer(ctx context.Context, id json.RawMessage, result any) error {
-	return c.write(ctx, outgoing{ID: id, Result: result}, nil)
+func (c *client) answer(ctx context.Context, id json.RawMessage, result any, still func() bool) error {
+	return c.write(ctx, outgoing{ID: id, Result: result}, still)
 }
 
 // answerLater answers without waiting. It reports false when the agent has not

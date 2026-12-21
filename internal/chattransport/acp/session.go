@@ -230,14 +230,20 @@ func (s *Session) unsupported(action string) error {
 // launch starts one process and opens its session. The caller has set
 // launching, which keeps every other launch and every turn out.
 func (s *Session) launch(ctx context.Context, session chattransport.Session) error {
-	err := s.tryLaunch(ctx, session)
+	return s.launched(s.tryLaunch(ctx, session))
+}
+
+// launched is the end of a launch.
+func (s *Session) launched(err error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.launching = false
-	if err != nil && s.closed {
-		err = chattransport.ErrDriverClosed
-	}
 	if err != nil {
+		// After a success launching was cleared with the first event, and by
+		// now it can belong to the next launch.
+		s.launching = false
+		if s.closed {
+			err = chattransport.ErrDriverClosed
+		}
 		// No turn can have reached a process that has no session.
 		return chattransport.Refuse(err)
 	}
@@ -693,7 +699,12 @@ func (s *Session) Decide(ctx context.Context, ask chattransport.PermissionAsk, a
 	delete(g.asks, ask.ID)
 	s.mu.Unlock()
 
-	err = g.client.answer(ctx, pending.id, reply)
+	interrupted := func() bool { return pending.turn != "" && g.stopping == pending.turn }
+	err = g.client.answer(ctx, pending.id, reply, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !interrupted() // no yes may follow the owner's interrupt
+	})
 	switch {
 	case err == nil:
 		return nil
@@ -701,12 +712,12 @@ func (s *Session) Decide(ctx context.Context, ask chattransport.PermissionAsk, a
 		return fmt.Errorf("the answer to %s is uncertain: %w", ask.ID, err)
 	}
 	s.mu.Lock()
-	interrupted := pending.turn != "" && g.stopping == pending.turn
-	if !g.over && !interrupted {
+	cancel := interrupted()
+	if !g.over && !cancel {
 		g.asks[ask.ID] = pending
 	}
 	s.mu.Unlock()
-	if interrupted {
+	if cancel {
 		g.client.answerLater(pending.id, outcomeCancelled, nil)
 	}
 	return chattransport.Refuse(err)

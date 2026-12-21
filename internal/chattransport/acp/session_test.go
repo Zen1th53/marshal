@@ -807,6 +807,62 @@ func TestInterruptThenPrompt(t *testing.T) {
 	}
 }
 
+// TestNoYesAfterTheInterrupt answers while the interrupt is being written.
+func TestNoYesAfterTheInterrupt(t *testing.T) {
+	a := newAgent(canNone)
+	s := start(t, a)
+	ctx := timeout(t, patience)
+	send(t, s, "t1")
+	a.Ask("c1")
+	ask := askOf(t, s, " session", "t1 tool_use c1 Bash make check", "t1 ask c1 Bash make check")
+	block := make(chan struct{})
+	a.mu.Lock()
+	a.block = block
+	a.mu.Unlock()
+	stopped, decided := make(chan error, 1), make(chan error, 1)
+	go func() { stopped <- s.Interrupt(ctx, "t1") }()
+	eventually(t, "the interrupt was not written", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.cur.stopping == "t1"
+	})
+	go func() { decided <- s.Decide(ctx, ask, chattransport.Decision{Allow: true}) }()
+	eventually(t, "the answer was not taken", func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return len(s.cur.asks) == 0
+	})
+	close(block)
+	if err := <-stopped; err != nil {
+		t.Fatal(err)
+	}
+	refused(t, <-decided, errNotSent)
+	lastSent(t, a, `="ask-1" {"outcome":{"outcome":"cancelled"}}`)
+	if got := a.methods(); len(got) != 5 || got[3] != "session/cancel" {
+		t.Fatalf("Marshal sent %q", got)
+	}
+}
+
+// TestLaunchesDoNotOverlap resumes as soon as the session is on the stream,
+// which can be before Start returns.
+func TestLaunchesDoNotOverlap(t *testing.T) {
+	a := newAgent(canLoad)
+	s := start(t, a)
+	expect(t, s, " session")
+	a.mu.Lock()
+	a.silent["session/load"] = true
+	a.mu.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	resumed := make(chan error, 1)
+	go func() { resumed <- s.Resume(ctx, chattransport.SessionRef{ID: "saved"}) }()
+	eventually(t, "nothing was resumed", func() bool { return slices.Contains(a.methods(), "session/load") })
+	// The end of the first launch must not open the door for another one.
+	s.launched(nil)
+	refused(t, s.Resume(ctx, chattransport.SessionRef{ID: "other"}), chattransport.ErrNotRunning)
+	cancel()
+	refused(t, <-resumed, context.Canceled)
+}
+
 func TestFailedOpeningLeavesNothingBehind(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -823,7 +879,11 @@ func TestFailedOpeningLeavesNothingBehind(t *testing.T) {
 			c.break_(a)
 			s := driver(a, 1)
 			defer s.Close()
-			refused(t, s.Start(timeout(t, 200*time.Millisecond), launch()), c.reason)
+			wait := patience
+			if len(a.silent) > 0 {
+				wait = 200 * time.Millisecond
+			}
+			refused(t, s.Start(timeout(t, wait), launch()), c.reason)
 			select {
 			case <-a.current().gone:
 			default:
