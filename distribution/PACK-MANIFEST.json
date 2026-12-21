@@ -15645,6 +15645,21 @@
       "bytes": 12451
     },
     {
+      "path": "internal/tui/board/console/firstuse.go",
+      "sha256": "51c6819ab4e045db44383e4308eaf9d7b78c215b582e9d43381ac10a796d131c",
+      "bytes": 3282
+    },
+    {
+      "path": "internal/tui/board/console/firstuse_test.go",
+      "sha256": "037e65c5feda71ac12f7f7f65654e5533187ede5deef498199fccdfcb2f5fada",
+      "bytes": 8390
+    },
+    {
+      "path": "internal/tui/board/console/firstuse_view.go",
+      "sha256": "8d52804ac7491ce1c87f7e14e5f5246692a79ef2b920e94c90e21f380e6aa742",
+      "bytes": 3715
+    },
+    {
       "path": "internal/tui/board/layout/layout.go",
       "sha256": "139abe4c2ccc461c4ad71b21d9b78842f4a13eda8d910bf12de2d1bf70e33014",
       "bytes": 6343
@@ -19733,6 +19748,21 @@
       "path": "internal/tui/testdata/board/arch-split-80x25.golden",
       "sha256": "b1b75b6e84ca8353dca8d58e53afd935a20efe493ea35a0204e90ce5cb43ad70",
       "bytes": 2324
+    },
+    {
+      "path": "internal/tui/testdata/board/console/firstuse-ascii-48x30.golden",
+      "sha256": "fdd7df687500f6c7f88f9157230aef9875ffc4c2af5ade1e685cc8996bb4fa6a",
+      "bytes": 624
+    },
+    {
+      "path": "internal/tui/testdata/board/console/firstuse-dark-80x24.golden",
+      "sha256": "0592ff9cd2cd8c792f4c30ca98b0d5e6a498055ae21f3412f27ba87b802ca277",
+      "bytes": 1366
+    },
+    {
+      "path": "internal/tui/testdata/board/console/firstuse-light-120x40.golden",
+      "sha256": "bb345a4f8b98605707543b608aaead514b31bde25edf993df5e3a44a934740df",
+      "bytes": 2046
     },
     {
       "path": "internal/tui/testdata/board/demo-chips-home-200x60.golden",
