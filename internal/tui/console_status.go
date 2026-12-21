@@ -1,0 +1,489 @@
+package tui
+
+import (
+	"context"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/board/setup"
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
+	"github.com/rivo/uniseg"
+)
+
+// consoleStatus is owned by the terminal loop. The opt-in shell supplies
+// the authenticated actor at attachment and the current focus and draft.
+type consoleStatus struct {
+	focus     *consoleFocus
+	thread    *consoleThread
+	firstUse  *consoleFirstUse
+	firstView console.FirstUseView
+	panels    *consolePanels
+	panelHint string
+	attention consoleAttention
+	focused   bool
+	loaded    console.AttentionID
+	editor    console.StatusEditor
+	keys      bool
+	draft     string
+
+	firstCommand string
+
+	actor, path string
+	revision    int64
+	file        os.FileInfo
+	notice      string
+	readable    bool
+	local       bool
+}
+
+func newConsoleStatus(actor string) *consoleStatus {
+	c := &consoleStatus{actor: actor}
+	c.reload()
+	return c
+}
+
+func (w *Workspace) homeConsoleStatus() *consoleStatus {
+	if w.palette == nil || w.boardUI.homePage != "" || w.boardUI.decisionFocus != "" {
+		return nil
+	}
+	c := w.palette.consoleStatus
+	if c == nil || w.stopAsk.Load() || w.interruptArmed || w.keyQuestionOpen() {
+		return nil
+	}
+	return c
+}
+
+// The shell may replace the attachment when the actor changes. Never
+// transfer a painted request, an answer or evidence between sessions.
+func (w *Workspace) mountConsole(c *consoleStatus) {
+	if old := w.consoleMount; old != c {
+		if old != nil {
+			old.closeFirstUse()
+			old.closePanels()
+			old.attention.dispose()
+			old.focused, old.loaded = false, console.AttentionID{}
+		}
+		w.consoleMount = c
+		if c != nil {
+			c.attention.w = w
+		}
+	}
+}
+
+func (c *consoleStatus) closeFirstUse() {
+	if c.firstUse != nil && c.firstView.Cols != 0 {
+		c.firstUse.Close()
+		c.firstView = console.FirstUseView{}
+		c.firstCommand = ""
+	}
+}
+
+// Terminal Home gets its state from flowTop. Screen is set separately for
+// the Web Board. Onboarding questions do not determine program readiness.
+func (w *Workspace) firstUseSlot(b vm.Board) (command string, show bool) {
+	n := b.NowLine
+	if b.Top.State != "READY" || b.Top.Run != "" || b.LastRun || n.ManualDelivered ||
+		b.ManualAttemptRunning || w.manualStage.Load() != nil ||
+		b.Decision != nil || b.Paused != nil || b.Waiting != nil || len(b.Approvals) != 0 || b.Inbox.Count != 0 || b.Top.Inbox != 0 ||
+		n.ChatPrompt != "" || n.ChatStartup != "" || n.ChatQueued || n.ChatAsked || b.MarshalSays.Text != "" || b.Chat.Error != "" {
+		return "", false
+	}
+	// Only use facts already available. The adapter may check PATH on paint.
+	data := vm.ProjectFirstUse(b.Limits, setup.Current())
+	for _, row := range data.Engines {
+		if row.State == vm.EngineMissing {
+			if data.Guidance != nil {
+				command = data.Guidance.CopyCommand
+			}
+			return command, true
+		}
+	}
+	return "", false
+}
+
+func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
+	f := c.firstUse
+	if f == nil || c.editor.Open || !f.w.consoleInputFree() {
+		c.closeFirstUse()
+		return nil
+	}
+	command, show := f.w.firstUseSlot(b)
+	if !show {
+		c.closeFirstUse()
+		return nil
+	}
+	v := console.FirstUseView{Cols: home.Cols, Rows: home.Rows - 3, ASCII: home.ASCII,
+		Light: home.Light, Plain: home.Plain, Focused: home.Keys && !f.w.composing()}
+	// View can start a PATH check. Before the first paint, let the component
+	// measure the Board rows alone so a hidden card never requests a check.
+	if c.firstView.Cols == 0 {
+		var preview console.FirstUseCard
+		preview.Update(b, nil)
+		if len(preview.Render(v, f.actions())) == 0 {
+			return nil
+		}
+	}
+	lines := f.View(v)
+	v.Focused = v.Focused && len(lines) != 0
+	c.firstView, c.firstCommand = v, command
+	return lines
+}
+
+func (c *consoleStatus) blurAttention() {
+	c.focused = false
+	c.attention.arm = keyArm{}
+	c.attention.dock.Handle(console.AttentionKey{Legacy: true})
+}
+
+// Sample the painted hand-in once on the terminal beat, never during
+// paint. Attaching new files would invalidate an in-progress answer.
+func (w *Workspace) refreshConsoleEvidence(ctx context.Context) bool {
+	c := w.consoleMount
+	if c == nil || c != w.palette.consoleStatus || !c.focused || c.attention.arm.armed {
+		return false
+	}
+	id := c.attention.dock.Target()
+	if id.Tree == "" || id == c.loaded {
+		return false
+	}
+	c.loaded = id
+	item, ok := w.inboxItemFor(id.Revision)
+	if !ok || permissionCardKey(item.Request) != id.Revision {
+		return false
+	}
+	ev := w.loadAttentionEvidence(ctx, item.Request)
+	if ev.tree != id.Tree || ev.revision != id.Revision || len(ev.files) == 0 {
+		return false
+	}
+	c.attention.evidence = ev
+	return true
+}
+
+func (c *consoleStatus) reload() {
+	path, err := settingscatalog.PreferencesPath()
+	var p settingscatalog.Preferences
+	if err == nil {
+		// Sample before reading. A concurrent atomic replacement will
+		// then be noticed on the next refresh even if the read raced.
+		c.file, _ = os.Stat(path)
+		p, err = settingscatalog.ReadPreferences(path)
+	}
+	pref, decodeErr := settingscatalog.ConsolePreferenceFor(p)
+	c.path, c.revision = path, p.Revision
+	c.readable = err == nil && decodeErr == nil
+	c.notice = ""
+	if !c.readable {
+		pref = settingscatalog.DefaultConsolePreference()
+		c.notice = "Status settings unavailable. Changes cannot be saved."
+	}
+	// Keep focus on the same segment across a Web reorder.
+	if i := c.editor.Selected; i < len(c.editor.Preference.Layout) {
+		id := c.editor.Preference.Layout[i].ID
+		for j, segment := range pref.Layout {
+			if segment.ID == id {
+				c.editor.Selected = j
+				break
+			}
+		}
+	}
+	c.editor.Preference = pref
+}
+
+// Web commits request a repaint. Never rebase an open editor onto an
+// unseen revision, or decode the preference history on every paint.
+func (c *consoleStatus) refresh() {
+	if c.editor.Open || c.local || c.path == "" {
+		return
+	}
+	file, err := os.Stat(c.path)
+	if os.IsNotExist(err) && c.file == nil {
+		return
+	}
+	if err == nil && c.file != nil && os.SameFile(c.file, file) &&
+		c.file.Size() == file.Size() && c.file.ModTime().Equal(file.ModTime()) {
+		return
+	}
+	c.reload()
+}
+
+func (c *consoleStatus) handleKey(event KeyEvent) bool {
+	if !c.keys || event.Burst {
+		return false
+	}
+	key := consoleStatusKey(event)
+	if key == "S" && !c.editor.Open && !c.local {
+		c.reload()
+	}
+	next, handled, edited := c.editor.Update(c.keys, key)
+	if !edited {
+		c.editor = next
+		return handled
+	}
+	if !c.readable {
+		return true
+	}
+	// A read-only visitor can preview a layout for this attachment.
+	if c.actor == "visitor" {
+		c.local, c.editor, c.notice = true, next, "Status changes apply only to this session."
+		return true
+	}
+	saved, err := settingscatalog.ApplyConsolePreference(c.path, next.Preference, c.actor, c.revision)
+	if err != nil {
+		c.reload()
+		if c.readable {
+			c.notice = "Status not saved. Review the current settings."
+		}
+		return true
+	}
+	c.editor, c.revision, c.notice = next, saved.Revision, ""
+	return true
+}
+
+// Keep both editors intact. Only the focused one owns the prompt, and
+// the controller can return a failed send to the Board editor at any time.
+func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *console.View) []string {
+	secrets := w.consoleThreadSecrets()
+	other := redactChatText(w.consoleThreadDraft(), secrets)
+	home.Draft = redactChatText(home.Draft, secrets)
+	if w.nativeChatFocused() {
+		c.keys, home.Keys = false, false
+		home.Draft, other = other, home.Draft
+	}
+	var lines []string
+	add := func(text, tone string) {
+		lines = append(lines, v.wrapRows(cleanBoard(text), tone, home.Cols, home.Rows)...)
+	}
+	n := c.thread.notice()
+	tone := ""
+	if n.Failed {
+		tone = "failed"
+	}
+	if n.Text != "" {
+		add(n.Text, tone)
+	}
+	if n.Unsent != "" {
+		add("Not sent: "+n.Unsent, "failed")
+	}
+	if v.status != "" && !v.statusInput && v.status != consoleViewNote {
+		add(redactChatText(StripANSI(v.status), secrets), v.statusTone)
+	}
+	if other != "" && other != home.Draft {
+		add("Draft: "+other, "dim")
+	}
+	// Leave room for the transcript, rule, prompt and status.
+	return lines[:min(len(lines), max(0, home.Rows-4))]
+}
+
+func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
+	if thread == nil || home.Rows <= 3 {
+		return home.Render(body)
+	}
+	footer := home
+	footer.Rows = 3
+	var header []string
+	if body.Top.WorkMode == "auto" && !body.Top.ChooseWorkMode {
+		// Retain Home's pinned goal and stages without painting a
+		// second copy of the latest reply from the Board snapshot.
+		top := home
+		top.Rows, top.HideDots = min(6, home.Rows-1), true
+		head := vm.Board{Top: body.Top, Plan: body.Plan, LastRun: body.LastRun, Screen: body.Screen}
+		head.NowLine.Work, head.NowLine.Marshal = body.NowLine.Work, body.NowLine.Marshal
+		for _, line := range top.Render(head)[:top.Rows-3] {
+			if strings.TrimSpace(StripANSI(line)) == "" {
+				break
+			}
+			header = append(header, line)
+		}
+	}
+	lines := append(header, thread.view(home.Cols, home.Rows-3-len(header))...)
+	return append(lines, footer.Render(body)...)
+}
+
+func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []string {
+	c.refresh()
+	home := console.View{Cols: cols, Rows: rows, Keys: c.keys, Draft: c.draft,
+		ASCII: !v.unicode(), HideDots: c.editor.Preference.HideDots}
+	if v.theme != nil {
+		home.Light = v.theme.Mode == ThemeLight
+		home.Plain = v.theme.Mode == ThemeNoColor || v.theme.Mode == ThemeMonochrome
+	}
+	var thread *consoleThread
+	var feedback []string
+	if c.thread != nil {
+		if w := c.thread.workspace(); w != nil && w.homeThread() == c.thread {
+			thread = c.thread
+			c.closeFirstUse()
+			feedback = c.threadFeedback(w, v, &home)
+			home.Rows -= len(feedback)
+		}
+	}
+	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
+		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
+	status.Open = status.Open && home.Keys
+	// The colored line owns the entire last row, including the focus
+	// badge. Use the home callback directly for unstyled output.
+	if home.Plain {
+		home.Status = status.Line
+	}
+	panel := status.Panel(b, cols, home.Rows-3)
+	if p := c.panels; p != nil && p.Open() {
+		if !c.keys || status.Open || b.Decision != nil || b.Paused != nil || b.Top.ChooseWorkMode {
+			c.closePanels()
+		} else {
+			if p.last.Advanced != status.Preference.Advanced || p.last.Host != (p.w.hostWatch.Load() != nil) {
+				p.Controls(context.Background(), true)
+			}
+			panel = p.View(status, cols, home.Rows-3)
+		}
+	}
+	var lines []string
+	if len(panel) == 0 {
+		a := &c.attention
+		c.focused = c.keys && !status.Open && a.w != nil && a.w.consoleAttentionFree()
+		before := a.dock.Target()
+		card := a.render(console.ThreadView{Cols: cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}, c.focused)
+		c.focused = c.focused && len(card) > 0
+		if !c.focused || before != a.dock.Target() {
+			a.arm = keyArm{}
+		}
+		if len(card) == 0 {
+			if thread != nil {
+				lines = renderConsoleBody(home, b, thread)
+			} else if first := c.renderFirstUse(home, b); len(first) == 0 {
+				lines = home.Render(b)
+			} else {
+				// Keep the idle "Nothing waits on you" caption off the setup card.
+				body := b
+				body.NowLine.FromYouOK = false
+				home.Rows -= len(first)
+				lines = home.Render(body)
+				lines = slices.Insert(lines, len(lines)-3, first...)
+			}
+		} else {
+			c.closeFirstUse()
+			// Suppress the home summary only in the body copy. The
+			// status line still uses the original snapshot and count.
+			body := b
+			body.Decision, body.Paused, body.Waiting = nil, nil, nil
+			body.NowLine.FromYou, body.NowLine.FromYouOK = "", false
+			body.Inbox.Lines, body.Inbox.Count, body.Top.Inbox = nil, 0, 0
+			home.HideDots = true
+			home.Rows -= len(card)
+			if home.Plain {
+				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
+			}
+			lines = renderConsoleBody(home, body, thread)
+			lines = slices.Insert(lines, len(lines)-3, card...)
+		}
+	} else {
+		c.blurAttention()
+		c.closeFirstUse()
+		// Reflow the conversation into the remaining cells. The rule,
+		// prompt and status always span the full viewport.
+		left := cols - uniseg.StringWidth(StripANSI(panel[0]))
+		if left > 0 {
+			footer := home
+			footer.Rows = 3
+			home.Cols = left
+			lines = renderConsoleBody(home, b, thread)
+			for i, line := range panel {
+				lines[i] += line
+			}
+			copy(lines[home.Rows-3:], footer.Render(b))
+		} else {
+			home.Rows -= len(panel)
+			lines = renderConsoleBody(home, b, thread)
+			lines = slices.Insert(lines, len(lines)-3, panel...)
+		}
+	}
+	if len(feedback) > 0 {
+		lines = slices.Insert(lines, len(lines)-3, feedback...)
+	}
+	if len(lines) > 0 && !home.Plain {
+		lines[rows-1] = status.RenderLine(b, cols)
+	}
+	if rows >= 3 && status.Open && c.notice != "" {
+		lines[rows-3] = PadCell(c.notice, cols)
+	} else if rows >= 3 && !status.Open && c.keys && c.panelHint != "" {
+		lines[rows-3] = PadCell(c.panelHint, cols)
+	}
+	return lines
+}
+
+// The first panel parks the underlying selection. Switching panels shares
+// this restoration until the last one closes.
+func (c *consoleStatus) capturePanels() func() {
+	focus := *c.focus
+	c.blurAttention()
+	return func() {
+		*c.focus, c.keys = focus, focus.keys
+	}
+}
+
+func (c *consoleStatus) closePanels() {
+	if c.panels != nil {
+		c.panels.Close()
+	}
+	c.panelHint = ""
+}
+
+func (w *Workspace) consolePanelSession() *consoleStatus {
+	c := w.homeConsoleStatus()
+	if c == nil || c != w.consoleMount || c.focus == nil || !c.focus.keys || !c.keys ||
+		c.editor.Open || c.attention.arm.armed || c.attention.dock.Target().Kind != "" ||
+		w.composing() || !w.consoleKeysFree() || !w.consoleBehindMenu() {
+		return nil
+	}
+	return c
+}
+
+func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool {
+	if w.consoleMount == nil || event.Burst || event.Paste != "" || w.palette.IsOpen() || w.boardHelp.Load() {
+		return false
+	}
+	switch event.Type {
+	case KeyRune:
+		switch event.Rune {
+		case 'a':
+			event.Rune = 'A'
+		case 'l':
+			event.Rune = 'L'
+		case 't', 'h', 'o', 'f', 'v', 'j', 'k':
+		default:
+			return false
+		}
+	case KeyEsc, KeyUp, KeyDown, KeyEnter:
+	default:
+		return false
+	}
+	c := w.consolePanelSession()
+	if c == nil || c.actor != "owner" || c.panels == nil {
+		return false
+	}
+	if !c.panels.Open() && (event.Type != KeyRune || !strings.ContainsRune("ALtho", event.Rune)) {
+		return false
+	}
+	handled, hint := c.panels.Key(ctx, true, event)
+	c.panelHint = strings.ReplaceAll(hint, " A ", " a ")
+	return handled
+}
+
+// Keep the original item for Choose, including its internal key.
+func consolePanelLine(item console.PanelItem, th *Theme, width int, selected bool) string {
+	item.Key = strings.ToLower(item.Key)
+	v := console.StatusView{ASCII: !th.Unicode, Light: th.Mode == ThemeLight,
+		Plain: th.Mode == ThemeNoColor || th.Mode == ThemeMonochrome}
+	return item.Line(v, width, selected)
+}
+
+func (c *consoleStatus) panelItems(palette bool, query string) []console.PanelItem {
+	if c.actor != "owner" || c.panels == nil {
+		// Read-only attachments still see the unavailable notice.
+		c.refresh()
+		return console.PanelControls{Advanced: c.editor.Preference.Advanced}.Items(palette, query)
+	}
+	return c.panels.Items(context.Background(), true, palette, query)
+}

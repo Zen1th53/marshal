@@ -13,6 +13,7 @@ package webboard
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -21,8 +22,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -46,6 +49,7 @@ type Frame struct {
 	CommandWaits           []string `json:"commandWaits,omitempty"`
 	CommandFailure         string   `json:"commandFailure,omitempty"`
 	CommandFailureSequence uint64   `json:"commandFailureSequence,omitempty"`
+	CurrentRunID           string   `json:"currentRunId,omitempty"`
 	LastRun                bool     `json:"lastRun"`
 	V                      int      `json:"v"`
 	Screen                 string   `json:"screen"`
@@ -99,8 +103,56 @@ type Console struct {
 }
 
 type Attention struct {
+	RunID     string `json:"runId,omitempty"`
+	TaskID    string `json:"taskId,omitempty"`
+	AttemptID string `json:"attemptId,omitempty"`
+	ResultID  string `json:"resultId,omitempty"`
 	Kind      string `json:"kind"`
 	Remaining *int   `json:"remaining,omitempty"`
+}
+
+// Only the primary item can name evidence. Inspection can replace a
+// decision while leaving the original Home facts in the same frame.
+func bindAttention(c *Console, b vm.Board) {
+	if c == nil || c.Attention == nil {
+		return
+	}
+	a := c.Attention
+	var id *vm.DecisionIdentity
+	switch vm.AttentionKind(a.Kind) {
+	case vm.AttentionDecision:
+		d := b.Decision
+		if d == nil || d.AnswerPending || d.Identity == nil || d.Revision == "" || d.Revision != d.Identity.Revision {
+			return
+		}
+		id = d.Identity
+	case vm.AttentionOwner, vm.AttentionInbox:
+		if b.OwnerTurn == nil || b.OwnerTurn.Revision != "" || string(b.Home.Source) != a.Kind || b.Inbox.Inspecting {
+			return
+		}
+		id = b.OwnerTurn
+	default:
+		return
+	}
+	// Reject malformed identifiers instead of rewriting them to a different
+	// evidence target. A result, when known, is a full Git object ID.
+	for _, value := range []string{id.RunID, id.TaskID, id.AttemptID} {
+		if !plan.SafeTaskID(value) || redaction.RedactAll(value) != value {
+			return
+		}
+	}
+	if id.ResultID != "" {
+		if len(id.ResultID) != 40 && len(id.ResultID) != 64 {
+			return
+		}
+		if _, err := hex.DecodeString(id.ResultID); err != nil {
+			return
+		}
+	}
+	if id.Revision == "" && id.ResultID == "" {
+		return
+	}
+	a.RunID, a.TaskID, a.AttemptID, a.ResultID = id.RunID, id.TaskID, id.AttemptID, id.ResultID
 }
 
 type TaskProgress struct {
@@ -414,8 +466,9 @@ type FirstUse struct {
 }
 
 type EngineReadiness struct {
-	Label string `json:"label"`
-	State string `json:"state"`
+	Label  string `json:"label"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
 }
 
 type SetupGuidance struct {
@@ -431,9 +484,11 @@ func firstUseFrame(limits []vm.ProviderLimits, setup vm.PlatformSetup) *FirstUse
 	}
 	out := &FirstUse{Engines: make([]EngineReadiness, 0, len(card.Engines))}
 	for _, engine := range card.Engines {
-		// ProjectFirstUse accepts only canonical registry entries.
+		// ProjectFirstUse accepts only canonical engines and host prerequisites.
 		label := engine.Label()
-		out.Engines = append(out.Engines, EngineReadiness{Label: label, State: string(engine.State)})
+		out.Engines = append(out.Engines, EngineReadiness{
+			Label: label, State: string(engine.State), Reason: card.RowReason(engine),
+		})
 		if g := card.Guidance; g != nil && g.Provider == engine.Provider {
 			out.Guidance = &SetupGuidance{Label: label, Reason: g.Reason, CopyCommand: g.CopyCommand}
 		}
@@ -755,6 +810,7 @@ func FromBoard(b vm.Board) Frame {
 		Settings:     b.Settings,
 		Architecture: b.Architecture,
 		CommandWaits: b.CommandWaits,
+		CurrentRunID: vm.DisplayRunID(b.CurrentRunID),
 		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Finalization: string(b.Top.Finalization), Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Built: b.Top.Built, Failed: b.Top.Failed, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock), ProviderHomeNotice: b.Top.ProviderHomeNotice},
@@ -773,7 +829,7 @@ func FromBoard(b vm.Board) Frame {
 		Approvals: approvals(b.Approvals, b.Now),
 		Workers:   []Worker{},
 		Limits:    limits(b.Limits),
-		FirstUse:  firstUseFrame(b.Limits, nil),
+		FirstUse:  firstUseFrame(b.Limits, setup.Current()),
 		Inbox:     Inbox{Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
 		Activity:  []Event{},
 		Steps:     Steps{Items: []Step{}, Quiet: secs(b.Steps.Quiet), Model: b.Steps.Model},
@@ -801,13 +857,19 @@ func FromBoard(b vm.Board) Frame {
 		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note, ReviewReady: s.ReviewReady})
 	}
 	for _, l := range b.Lanes.Items {
-		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: l.Name, Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: l.Task, Step: l.Step,
+		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: redaction.Private(l.Name), Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: redaction.Private(l.Task), Step: l.Step,
 			Reviewing: l.Reviewing, Elapsed: secs(l.Elapsed), LastSignal: secs(l.LastSignal), Stale: l.Stale, Selected: l.Selected,
 			Process: l.Process, Turn: l.Turn, ModelWait: secs(l.ModelWait), Note: l.Note,
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
-		row := Task{Returns: t.Returns, ManualAttempts: t.ManualAttempts, ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		row := Task{Returns: t.Returns, ManualAttempts: slices.Clone(t.ManualAttempts), ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		for i := range row.ManualAttempts {
+			a := &row.ManualAttempts[i]
+			a.Stage = redaction.Private(a.Stage)
+			a.Phase = redaction.Private(a.Phase)
+			a.Outcome = redaction.Private(a.Outcome)
+		}
 		if t.ReviewWait != nil {
 			review := *t.ReviewWait
 			review.Description = plain(review.Description, DetailChars)
@@ -828,7 +890,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: redaction.Private(e.Text), Detail: redaction.Private(e.Detail), Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last)})
 	}
 	for _, s := range b.Steps.Items {
-		f.Steps.Items = append(f.Steps.Items, Step{At: stamp(s.At), Kind: s.Kind, Text: s.Text})
+		f.Steps.Items = append(f.Steps.Items, Step{At: stamp(s.At), Kind: s.Kind, Text: redaction.Private(s.Text)})
 	}
 	for _, r := range b.Requests {
 		f.Requests = append(f.Requests, Request{Sent: stamp(r.Sent), What: r.What, Answer: r.Answer, Latency: secs(r.Latency), Tone: string(r.Tone)})
@@ -871,6 +933,7 @@ func FromBoard(b vm.Board) Frame {
 	if f.Settings.Changes == nil {
 		f.Settings.Changes = []settingscatalog.Change{}
 	}
+	bindAttention(f.Console, b)
 	return f
 }
 

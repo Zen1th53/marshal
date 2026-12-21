@@ -891,7 +891,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   --ok:#4cc38a; --bad:#ff6b70; --add-bg:#12291d; --del-bg:#331517; --ok-bg:#143021;
   --radius:6px; --radius-sm:4px; --focus:var(--accent);
   --shadow:0 1px 0 rgba(0,0,0,.05), 0 18px 40px -18px rgba(0,0,0,.45);
-  display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
+  position:relative; display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
   background:var(--bg); color:var(--text); font:15px/1.55 var(--sans);
   -webkit-font-smoothing:antialiased; overflow-wrap:anywhere;
 }
@@ -900,15 +900,39 @@ main { max-width: none; padding-inline: var(--space-6); }
   --text:#14171c; --muted:#586070; --accent:#09608f; --warn:#8a5a00;
   --ok:#17734a; --bad:#c0262c; --add-bg:#e4f5ea; --del-bg:#fbe6e6; --ok-bg:#e1f3e8;
 }
+#console-tasks { flex:1; min-height:0; overflow:auto; }
+#console-health { flex:1; min-height:0; overflow:auto; }
+#console-settings { flex:1; min-height:0; overflow:auto; }
+/* The footer link and the status line editor's preview are styled shell-wide. */
+#console-shell #console-settings a { margin-left:0; }
+#console-shell #console-settings .cs-preview { display:block; padding:0; border:0; background:none; font:inherit; }
+#console-logs:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
+#console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+#console-map #ar-review:not(:has(iframe)) { display:none; }
 #console-shell .console-scroll {
   flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
   display:flex; flex-direction:column;
 }
 #console-shell .console-column { width:100%; max-width:760px; margin:0 auto; padding:28px 20px 20px; }
+#console-shell .console-column:has(#console-thread > *) {
+  display:flex; flex-direction:column; flex:1; min-height:0;
+}
+#console-thread { flex:1; min-height:0; }
 #console-lead {
   font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em;
   text-wrap:balance; padding:12px 0 30px;
 }
+#console-first, #console-attention, #console-auto { flex:none; min-width:0; }
+/* Keep the conversation's feedback and pending recovery reachable. */
+#console-shell:has(#console-auto > .console-auto:not([hidden])) #console-composer .cc-row { display:none; }
+#console-feedback {
+  flex:none; width:100%; max-width:760px; margin:0 auto; padding-inline:14px;
+  max-height:35vh; max-height:35dvh; overflow:auto; overscroll-behavior:contain;
+}
+#console-feedback .feedback, #console-feedback #run-confirm { margin:0; }
+#console-feedback #command-failure { color:var(--bad); border-color:var(--bad); }
+#console-feedback [data-console-repeat] { display:none; }
+#console-feedback button { min-height:44px; max-width:100%; white-space:normal; }
 #console-offline { color:var(--warn); }
 #console-dots {
   margin:auto 0 0 auto; width:min(62%,760px); height:58%; pointer-events:none;
@@ -920,6 +944,29 @@ main { max-width: none; padding-inline: var(--space-6); }
   display:flex; align-items:center; gap:12px; padding:0 12px; border-top:1px solid var(--line);
   color:var(--muted); font:12.5px var(--mono);
 }
+#console-functions { max-height:35dvh; overflow:auto; }
+#console-functions .cf-status:empty { display:none; }
+/* Leave the status line and the Board footer below the sheet. */
+#console-runs { --console-runs-bottom:98px; }
+.console-status-row { display:flex; flex:none; }
+#console-status { flex:1; min-width:0; }
+#console-open-runs {
+  min-width:44px; min-height:44px; padding-inline:12px; border:0; border-top:1px solid var(--line); background:var(--bg);
+  color:var(--muted); font:12.5px var(--mono);
+}
+#console-open-runs[aria-expanded="true"] { color:var(--text); }
+#console-shell .console-dock:has(.command-confirm) { flex-wrap:wrap; }
+#console-advanced::before {
+  content:""; display:inline-block; width:20px; height:10px; margin-right:8px;
+  border:1px solid currentColor; border-radius:4px; box-shadow:inset 9px 0 currentColor;
+}
+#console-advanced[aria-checked="false"] { color:var(--muted); }
+#console-advanced[aria-checked="true"]::before { box-shadow:inset -9px 0 currentColor; }
+#console-edit-status, #console-advanced, #console-shell .cs-editor .cs-save button {
+  min-height:44px; padding-inline:8px; color:var(--accent); font:inherit;
+}
+#console-shell .cs-save { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+#console-shell .cs-save [role="status"] { flex-basis:100%; }
 #console-project { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #console-shell a {
   display:flex; align-items:center; margin-left:auto; padding:0 8px; min-height:44px;

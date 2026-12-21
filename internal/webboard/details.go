@@ -52,6 +52,7 @@ type TaskEvidence struct {
 	Task          string   `json:"task"`
 	Title         string   `json:"title"`
 	State         string   `json:"state"`
+	HandInAttempt int      `json:"handInAttempt,omitempty"` // Retained evidence number, independent of manual attempts.
 	StartEffort   string   `json:"startEffort,omitempty"`
 	RetainedPath  string   `json:"retainedPath,omitempty"`
 	Verdict       string   `json:"verdict,omitempty"`
@@ -308,6 +309,10 @@ func (s *Server) serveDetails(w http.ResponseWriter, q *http.Request) {
 	reply.Tasks = make([]TaskEvidence, 0, len(d.Tasks))
 	for _, t := range d.Tasks {
 		t.Title, t.Task, t.State = plain(t.Title, 300), plain(t.Task, 80), plain(t.State, 80)
+		// The browser must be able to represent the attempt exactly.
+		if t.HandInAttempt < 0 || int64(t.HandInAttempt) > 1<<53-1 {
+			t.HandInAttempt = 0
+		}
 		t.StartEffort = plain(t.StartEffort, 80)
 		t.RetainedPath = plain(t.RetainedPath, DetailChars)
 		t.Verdict, t.Reviewer = plain(t.Verdict, 80), plain(t.Reviewer, 120)

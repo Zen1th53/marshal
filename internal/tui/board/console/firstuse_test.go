@@ -278,3 +278,60 @@ func TestFirstUseGoldens(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstUseReasonOnly(t *testing.T) {
+	b, v, a := firstUseFixture()
+	v.Cols = 40
+	checks := 0
+	a.CheckAgain = func(context.Context) error { checks++; return nil }
+	a.Copy = func(string) (bool, error) { t.Fatal("unexpected clipboard"); return false, nil }
+	var c FirstUseCard
+	c.Update(b, firstUseSetup(true))
+	for id, want := range map[string]string{
+		"claude":   "Claude was not found on PATH.",
+		"agy":      "Antigravity (agy) isn't on PATH.",
+		"opencode": "OpenCode was not found on PATH.",
+	} {
+		b.Limits = []vm.ProviderLimits{{Provider: id, Dispatch: true, State: vm.LimitNotInstalled, Stale: true, Reason: "private"}}
+		c.Update(b, firstUseSetup(true))
+		text := strings.Join(c.Render(v, a), "\n")
+		if strings.Count(text, want) != 1 || !strings.Contains(text, "1 Check again") {
+			t.Fatal(text)
+		}
+		for _, hidden := range []string{"private", "npm", "curl", "http", "copy", "$ ", "Run this", "install"} {
+			if strings.Contains(text, hidden) {
+				t.Fatal(text)
+			}
+		}
+		if job, handled := c.Key(v, 'c', a); handled || job != nil {
+			t.Fatal("claimed copy without a command")
+		}
+		before := checks
+		job, handled := c.Key(v, '1', a)
+		if !handled || job == nil || !job(t.Context())(b.Now) || checks != before+1 {
+			t.Fatal("missing recheck")
+		}
+		b.Limits[0].State = vm.LimitUsable
+		c.Update(b, firstUseSetup(true))
+		text = strings.Join(c.Render(v, a), "\n")
+		if !strings.Contains(text, "unknown") || strings.Contains(text, "PATH") || strings.Contains(text, "Check complete") {
+			t.Fatal(text)
+		}
+	}
+}
+
+func TestFirstUseMixedReasons(t *testing.T) {
+	b, v, a := firstUseFixture()
+	b.Limits = b.Limits[:4]
+	for i := range b.Limits {
+		b.Limits[i].State, b.Limits[i].Err = vm.LimitNotInstalled, ""
+	}
+	var c FirstUseCard
+	c.Update(b, firstUseSetup(true))
+	text := strings.Join(c.Render(v, a), "\n")
+	for _, want := range []string{"Claude was not found", "Antigravity (agy) isn't on PATH.", "OpenCode was not found", "OpenCode (worker only) missing", "codex was not found", "$ ", "c copy", "1 Check again"} {
+		if strings.Count(text, want) != 1 {
+			t.Fatalf("want one %q in %s", want, text)
+		}
+	}
+}

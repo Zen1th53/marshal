@@ -143,6 +143,7 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 			e.Checks = append(e.Checks, w.webSecret(c.Command))
 		}
 		if h, attempt, ok := latestAttempt(ctx, service, runID, t); ok {
+			e.HandInAttempt = attempt
 			e.StartEffort = w.webSecret(app.MarshalHandInStartEffort(h, runID, t.PlanTaskID))
 			e.Changed, e.Base, e.Result = w.webSecrets(h.FilesTouched), h.BaseCommit, h.ResultCommit
 			e.ClaimsRefusal = w.webSecret(handInClaimsRefusal(h))

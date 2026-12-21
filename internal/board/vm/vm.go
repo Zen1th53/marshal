@@ -46,6 +46,8 @@ const (
 type Board struct {
 	Home     HomeFacts `json:"-"`
 	Settings settingscatalog.Snapshot
+	// CurrentRunID identifies the displayed run for evidence reads only.
+	CurrentRunID string
 	// LastRun marks a finished result shown while waiting for a new goal.
 	LastRun     bool
 	Screen      Screen
@@ -73,8 +75,9 @@ type Board struct {
 	Requests  []Request
 	Chat      Chat
 	Ready     Readiness
-	Decision  *Decision // non-nil: the decision card is shown over the Board
-	Paused    *Paused   // non-nil: the paused card is shown
+	Decision  *Decision         // non-nil: the decision card is shown over the Board
+	OwnerTurn *DecisionIdentity // selected Manual turn, without a decision card
+	Paused    *Paused           // non-nil: the paused card is shown
 	Keys      []Key
 	System    System
 	Web       Web
@@ -88,6 +91,19 @@ type Board struct {
 
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
+}
+
+// DisplayRunID keeps the full RUN-<UnixNano> identifier minted by Marshal.
+// Omit other text instead of shortening or repairing it into another scope.
+func DisplayRunID(id string) string {
+	digits, ok := strings.CutPrefix(id, "RUN-")
+	if !ok || len(digits) > 19 {
+		return ""
+	}
+	if _, err := strconv.ParseUint(digits, 10, 63); err != nil {
+		return ""
+	}
+	return id
 }
 
 // RunTasks holds the tasks behind a collapsed row in the terminal Run view.
@@ -814,8 +830,15 @@ type Node struct {
 	Changed   bool
 }
 
+// DecisionIdentity names read-only evidence. Revision ties a decision to
+// its card. A Manual turn instead comes from the same snapshot as Home.
+type DecisionIdentity struct {
+	Revision, RunID, TaskID, AttemptID, ResultID string
+}
+
 // Decision is the card over the Board when the owner must act.
 type Decision struct {
+	Identity     *DecisionIdentity
 	Resume       bool   // this decision is the prerequisite for continuing a pause
 	Binding      string // opaque lifecycle binding for owner actions
 	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard: what the card decides

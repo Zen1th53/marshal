@@ -253,6 +253,8 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	if err != nil {
 		return "", err
 	}
+	// Both launch paths put Durable around the provider.
+	tr = tapConsoleThread(tr)
 	closeBroker := func() {}
 	const key = "MARSHAL_CHAT_PERMISSION_CONFIG"
 	if provider == "claude" {
@@ -1348,7 +1350,7 @@ func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, i
 // native chat docked it splits the window as the tmux dock does: chat on
 // the left, a rule, the Board on the right.
 func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
-	if !w.nativeChatShown() || w.diffViewer.IsOpen() {
+	if !w.nativeChatShown() || w.diffViewer.IsOpen() || w.homeThread() != nil {
 		return w.frameLinesFull(cols, rows)
 	}
 	chatW, boardW, _ := layout.SplitWidths(cols)

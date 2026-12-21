@@ -96,7 +96,7 @@ const frame = {
   activity: [{text: "Started build"}]
 };
 const evidence = {scope: "R", tasks: [
-  {task: "T1", checks: ["unit — not run", "Merge check not run", "lint skipped"], result: "current", diffId: "a/b"},
+  {task: "T1", checks: ["unit — not run", "Merge check not run", "lint skipped"], result: "current", handInAttempt: 7, diffId: "a/b"},
   {task: "old/T1", title: "Old parser", state: "returned", result: "earlier", checks: ["lint — failed"],
     verdict: "returned", reasons: ["Needs work"], changed: ["parser.go"], diffId: "old+page", retainedPath: "do not render"}
 ]};
@@ -119,7 +119,12 @@ async function interactions() {
   assert.equal(first.attrs["aria-expanded"], "true");
   assert.equal(trigger.attrs["aria-expanded"], "true");
   assert.equal(root.attrs["aria-label"], "Runs");
+  const manualRows = () => root.find(n => n.className === "cr-lines" && n.visible.includes("build · finished")).visible;
+  const attempts = manualRows();
   await reply(details, evidence);
+  assert.equal(root.find(n => n.tag === "h4" && n.visible.startsWith("Latest retained")).visible,
+    "Latest retained hand-in · attempt 7");
+  assert.equal(manualRows(), attempts);
   for (const text of ["Worker 1", "Read grammar", "codex", "build · finished · failed", "review · queued",
     "Parser plan", "Started build", "Latest retained hand-in", "current", "unit — not run", "lint skipped"]) {
     assert.ok(root.visible.includes(text), text);
@@ -133,6 +138,8 @@ async function interactions() {
   control("Old parser").click();
   assert.equal(routes.at(-1), "#work/old%2FT1");
   assert.match(root.visible, /earlier/);
+  assert.equal(root.find(n => n.tag === "h4" && n.visible.startsWith("Latest retained")).visible,
+    "Latest retained hand-in");
   assert.match(root.visible, /Needs work/);
   assert.match(root.visible, /lint — failed/);
   assert.doesNotMatch(root.visible, /current|Started build|Parser plan|do not render/);
@@ -188,6 +195,21 @@ async function interactions() {
   assert.ok(root.hidden);
   assert.equal(document.activeElement, composer);
   view.dispose();
+
+  const invalid = ctx.createConsoleRuns({evGet});
+  document.body.append(invalid.element);
+  const heading = () => invalid.element.find(n => n.tag === "h4" && n.visible.startsWith("Latest retained"));
+  invalid.update(frame);
+  invalid.open(trigger, "T1");
+  await reply(details, {scope: "R", tasks: [{task: "old/T1", handInAttempt: 7}, {task: "T1", checks: ["not run"]}]});
+  assert.equal(heading(), undefined);
+  for (const handInAttempt of [undefined, null, 0, -1, 1.5, "7", true, Number.MAX_SAFE_INTEGER + 1]) {
+    invalid.update(frame, {revision: String(handInAttempt)});
+    await reply(details, {scope: "R", tasks: [{task: "T1", result: "legacy", manualAttemptId: "guess", handInAttempt}]});
+    assert.equal(heading().visible, "Latest retained hand-in");
+    assert.doesNotMatch(invalid.element.visible, /guess|attempt [0-9]/i);
+  }
+  invalid.dispose();
 
   const auto = ctx.createConsoleRuns();
   const sheet = auto.element;

@@ -1,10 +1,14 @@
 package vm
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/board/setup"
 )
 
 type setupFixture struct {
@@ -128,5 +132,71 @@ func TestFirstUseMissingWithStaleQuota(t *testing.T) {
 	want = FirstUse{Engines: []EngineReadiness{{"codex", EngineReady}}}
 	if got := ProjectFirstUse(rows, setup); !reflect.DeepEqual(got, want) {
 		t.Fatalf("recheck: %+v", got)
+	}
+}
+
+func TestFirstUseMissingReasons(t *testing.T) {
+	for id, want := range map[string]string{
+		"claude":   "Claude was not found on PATH.",
+		"agy":      "Antigravity (agy) isn't on PATH.",
+		"opencode": "OpenCode was not found on PATH.",
+	} {
+		rows := []ProviderLimits{{Provider: id, Dispatch: true, State: LimitNotInstalled, Stale: true, Reason: "private"}}
+		source := setupFixture{id, provider.Must(id).InstallHint, true}
+		card := ProjectFirstUse(rows, source)
+		if len(card.Engines) != 1 || card.Guidance != nil || card.RowReason(card.Engines[0]) != want {
+			t.Fatalf("%s: %+v", id, card)
+		}
+		rows[0].State = LimitUsable
+		for _, stale := range []bool{true, false} {
+			rows[0].Stale = stale
+			next := ProjectFirstUse(rows, source)
+			if next.Guidance != nil || next.RowReason(next.Engines[0]) != "" {
+				t.Fatalf("stale reason after recheck: %+v", next)
+			}
+		}
+	}
+}
+
+func TestFirstUseHostReasonPriority(t *testing.T) {
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
+		t.Skip("unsupported installer platform")
+	}
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	add := func(name string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), nil, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows := []ProviderLimits{{Provider: "codex", Dispatch: true, State: LimitNotInstalled}}
+	card := ProjectFirstUse(rows, setup.Check())
+	if card.Guidance != nil || len(card.Engines) != 3 {
+		t.Fatalf("no package manager: %+v", card)
+	}
+	for i, name := range []string{"Codex", "Git", "tmux"} {
+		if got := card.RowReason(card.Engines[i]); got != name+" was not found on PATH." {
+			t.Fatalf("%s: %q", name, got)
+		}
+	}
+	add("brew")
+	add("npm")
+	add("node")
+	for _, id := range []string{"git", "tmux", "codex"} {
+		card = ProjectFirstUse(rows, setup.Check())
+		if g := card.Guidance; g == nil || g.Provider != id || g.CopyCommand == "" || g.Reason == "" {
+			t.Fatalf("want %s guidance, got %+v", id, g)
+		}
+		for _, e := range card.Engines {
+			if (card.RowReason(e) == "") != (e.Provider == id) {
+				t.Fatalf("missing or duplicate reason for %s", e.Provider)
+			}
+		}
+		add(id)
+	}
+	card = ProjectFirstUse(rows, setup.Check())
+	if card.Guidance != nil || card.Engines[0].State != EngineUnknown || card.RowReason(card.Engines[0]) != "" {
+		t.Fatalf("delayed missing row after recheck: %+v", card)
 	}
 }

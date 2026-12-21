@@ -1,0 +1,338 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const test = require("node:test");
+const vm = require("node:vm");
+const read = file => fs.readFileSync(file, "utf8");
+const html = read("page/index.html");
+const fixture = read("testdata/console-attention-adapter.cjs");
+const dom = fixture.slice(fixture.indexOf("  const elements ="), fixture.indexOf("  const $ ="));
+const settle = () => new Promise(resolve => setImmediate(resolve));
+const reply = (data, status = 200) => ({status, ok: status === 200,
+  json: async () => data, text: async () => JSON.stringify(data)});
+const choice = "choice:from-you.decide/allow";
+
+// Share the adapter's DOM, including bubbling and focus. Run app startup,
+// routing, render, frame acceptance and both action paths. Skip unrelated paints.
+function page(hash = "#console", legacy = false) {
+  const window = Object.assign(new EventTarget(), {matchMedia: () => new EventTarget(), scrollTo() {}});
+  const events = new EventTarget(), imports = [], posts = [], reads = [];
+  const frame = {v: 1, top: {project: "sample", state: "Waiting"}, nowLine: {},
+    console: {mode: "auto", attention: {kind: "decision", remaining: 1}},
+    act: {card: "card", tokens: {[choice]: "first"}},
+    decision: {title: "Review plan", revision: "rev", plan: {id: "P", version: 1, digest: "plan"},
+      choices: [{id: "from-you.decide", value: "allow", label: "Approve"}]},
+    settingsActions: {projectId: "sample", capabilities: []}};
+  const env = vm.createContext({
+    assert, window, location: {hash, search: ""}, crypto: require("node:crypto").webcrypto, Uint8Array,
+    now: 1, performance: {now: () => env.now}, setTimeout() {}, clearTimeout() {}, setInterval() {},
+    async load(path) {
+      imports.push(path);
+      const source = read("page/console-attention.js") + "\n" + read("page" + path);
+      return vm.runInContext("(() => {" + source.replace(/^import .*$/m, "").replace(/^export /gm, "") +
+        "\nreturn {mountConsoleAttention};})()", env);
+    },
+    async fetch(path, options) {
+      assert.equal(options.headers.Authorization, "Bearer fixture");
+      if (path === "/api/events") return new Promise(() => {});
+      if (path === "/api/report/results") return reply({});
+      if (path === "/api/board") return reply(frame);
+      if (path.startsWith("/api/details") || path.startsWith("/api/act/receipts/")) {
+        reads.push(path);
+        return env.read(path);
+      }
+      assert.equal(path, "/api/act");
+      assert.equal(options.method, "POST");
+      const body = JSON.parse(options.body);
+      posts.push(body);
+      return env.post(body);
+    }
+  });
+  vm.runInContext(dom + "\nObject.assign(globalThis, {elements, stored, document, root, Element});", env);
+  const {document, elements, stored, root, Element} = env;
+  stored.set("marshal-board-session", "fixture");
+  env.sessionStorage = {getItem: k => stored.get(k) ?? null, setItem: (k, v) => stored.set(k, v),
+    removeItem: k => stored.delete(k)};
+  Element.prototype.classList = {toggle() {}};
+  Object.assign(document, {body: root, documentElement: {dataset: {}}, getElementById: id => elements.get(id),
+    addEventListener: events.addEventListener.bind(events), querySelectorAll: () => [],
+    querySelector: () => new Element("a")});
+  for (const [, tag, attrs, id] of html.matchAll(/<(\w+)([^>]*\bid="([^"]+)"[^>]*)>/g)) {
+    if (id === "ar-review-frame" || (legacy && id === "console-attention")) continue;
+    root.append(Object.assign(new Element(tag, id), {hidden: /\bhidden\b/.test(attrs), dataset: {}}));
+  }
+  vm.runInContext(read("page/app.js")
+    .replace('import("/console-attention-adapter.js")', 'load("/console-attention-adapter.js")')
+    .replace(/\}\)\(\);\s*$/, `
+      renderTop = f => { if (route.name === "console") renderConsole(f); };
+      renderReview = renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork =
+        renderArchitecture = renderMemory = renderTeam = renderTeamActions = renderActivity =
+        renderSettings = renderRunControls = renderManualPlanning = function () {};
+      Object.assign(globalThis, {onFrame, disconnected, loseSession});
+    })();`), env);
+  events.dispatchEvent(new Event("DOMContentLoaded"));
+  const slot = elements.get("console-attention");
+  return {frame, slot, env, imports, posts, reads,
+    card: () => slot.querySelector(".ca-card"),
+    button: label => slot.all("button").find(b => b.textContent === label),
+    go(next) { env.location.hash = next; window.dispatchEvent(new Event("hashchange")); },
+    show() { env.onFrame(JSON.stringify(frame)); },
+    async ready() { await settle(); env.now += 500; }};
+}
+
+test("only the opt-in route mounts, using the current frame after import", async () => {
+  assert.match(html, /href="\/app.css"[^]*href="\/console-attention.css"/);
+  assert.match(html, /class="console-column">[^]*id="console-attention"[^]*id="console-thread"/);
+  const p = page("#home");
+  p.show();
+  p.go("#work");
+  assert.deepEqual(p.imports, []);
+  p.go("#console");
+  p.go("#home");
+  await p.ready();
+  assert.ok(!p.slot.firstChild);
+  p.frame.decision.title = "Updated";
+  p.show();
+  p.go("#console");
+  assert.match(p.slot.textContent, /Updated.*1 of 2/);
+  const old = p.button("Approve");
+  p.go("#work");
+  assert.ok(!p.slot.firstChild);
+  old.click();
+  assert.deepEqual(p.posts, []);
+  p.go("#console");
+  assert.deepEqual(p.imports, ["/console-attention-adapter.js"]);
+  assert.equal(p.slot.children.length, 1);
+  p.env.window.dispatchEvent(new Event("pagehide"));
+  assert.ok(!p.slot.firstChild);
+  const legacy = page("#console", true);
+  legacy.show();
+  assert.deepEqual(legacy.imports, []);
+  const empty = page();
+  delete empty.frame.console;
+  empty.show();
+  assert.deepEqual(empty.imports, []);
+});
+
+test("plain Enter is inert, double activation spends only the latest choice token", async () => {
+  const p = page();
+  p.show();
+  await p.ready();
+  const card = p.card(), approve = p.button("Approve");
+  card.focus();
+  card.key("Enter");
+  assert.ok(approve.key("Enter"));
+  card.key("y");
+  p.frame.act.tokens[choice] = "latest";
+  p.frame.console.attention.remaining = 3;
+  p.show();
+  assert.equal(p.card(), card);
+  assert.match(card.textContent, /1 of 4/);
+  card.key("Enter");
+  assert.deepEqual(p.posts, []);
+  p.env.post = () => {
+    p.frame.decision.revision = "replacement";
+    p.frame.decision.title = "Another decision";
+    return reply({status: "stale", text: "Old answer"}, 409);
+  };
+  approve.click();
+  approve.click();
+  await p.ready();
+  assert.deepEqual(p.posts, [{action: "decide", choice: "from-you.decide", value: "allow",
+    card: "card", cardRevision: "rev", planDigest: "plan", token: "latest"}]);
+  assert.match(p.slot.textContent, /Another decision/);
+  assert.doesNotMatch(p.slot.textContent, /Old answer/);
+  p.frame.act.tokens = {};
+  p.show();
+  assert.ok(!p.button("Approve"));
+  delete p.frame.console.attention;
+  p.show();
+  assert.ok(!p.card());
+});
+
+test("thread, project and session changes retire the previous mount", async () => {
+  const p = page();
+  const chat = {op: "run/chat.send", target: {kind: "run", id: "chat"}, runId: "chat", attemptId: "a", token: "one"};
+  p.frame.settingsActions.capabilities.push(chat);
+  p.show();
+  await p.ready();
+  const first = p.slot.firstChild;
+  chat.token = "two";
+  p.show();
+  assert.equal(p.slot.firstChild, first);
+  chat.attemptId = "b";
+  p.show();
+  assert.equal(first.isConnected, false);
+  const next = p.slot.firstChild;
+  p.frame.settingsActions.projectId = "another";
+  p.show();
+  assert.equal(next.isConnected, false);
+  const old = p.button("Approve");
+  p.env.disconnected("Offline");
+  assert.ok(!p.card());
+  p.show();
+  await p.ready();
+  old.click();
+  assert.ok(p.card());
+  p.env.loseSession();
+  p.show();
+  assert.ok(!p.slot.firstChild);
+  assert.deepEqual(p.posts, []);
+});
+
+const result = "a".repeat(40);
+const evidence = title => ({run: "run", tasks: [{task: "T1", result, title, diffId: "signed/page"}]});
+function linked(kind = "owner") {
+  const p = page();
+  if (kind !== "decision") delete p.frame.decision;
+  p.frame.nowLine.fromYou = "Review T1";
+  p.frame.console.attention = {kind, runId: "run", taskId: "T1", attemptId: "one", resultId: result};
+  p.frame.settingsActions.capabilities.push({op: "task/accept", target: {kind: "task", id: "T1"},
+    runId: "run", attemptId: "one", revision: 2, token: "accept"});
+  p.env.read = () => reply(evidence("Checked work"));
+  return p;
+}
+
+test("no guessed links, ambiguous evidence or implicit authority", async () => {
+  for (const key of ["runId", "taskId", "attemptId", "resultId"]) {
+    const p = linked();
+    delete p.frame.console.attention[key];
+    p.show();
+    await p.ready();
+    assert.match(p.slot.textContent, /Review T1/);
+    assert.deepEqual(p.reads, []);
+    assert.equal(p.slot.all("button").length, 0);
+  }
+  const good = evidence("Unrelated");
+  for (const data of [{...good, run: "other"}, {...good, tasks: good.tasks.concat(good.tasks)},
+    {...good, tasks: [{...good.tasks[0], task: "other"}]}, {...good, tasks: [{...good.tasks[0], result: "other"}]}]) {
+    const p = linked("decision");
+    p.env.read = () => reply(data);
+    p.show();
+    await p.ready();
+    assert.ok(p.button("Approve"));
+    assert.doesNotMatch(p.slot.textContent, /Unrelated|Open diff|Accept task/);
+  }
+  const p = linked("inbox");
+  p.frame.settingsActions.capabilities[0].attemptId = "other";
+  p.show();
+  await p.ready();
+  assert.ok(p.button("Open diff"));
+  assert.ok(!p.button("Accept task"));
+});
+
+test("late details cannot follow a changed selection or a withdrawn and restored link", async () => {
+  for (const field of ["runId", "taskId", "attemptId", "resultId", "kind", "revision", "card", "withdraw"]) {
+    const p = linked("decision"), link = p.frame.console.attention;
+    let respond;
+    p.env.read = () => new Promise(resolve => { respond = resolve; });
+    p.show();
+    await p.ready();
+    assert.deepEqual(p.reads, ["/api/details?run=run"]);
+    const old = respond;
+    if (field === "revision") p.frame.decision.revision = "new";
+    else if (field === "card") p.frame.act.card = "new";
+    else if (field === "withdraw") {
+      delete p.frame.console.attention;
+      p.show();
+      p.frame.console.attention = link;
+    } else link[field] = field === "kind" ? "owner" : "new";
+    p.show();
+    assert.equal(p.reads.length, 2, field);
+    old(reply(evidence("Wrong attempt")));
+    await p.ready();
+    assert.doesNotMatch(p.slot.textContent, /Wrong attempt|Open diff|Accept task/, field);
+  }
+});
+
+test("same task and result, new attempt discards open diff and late page", async () => {
+  const p = linked();
+  p.show();
+  await p.ready();
+  assert.ok(p.button("Accept task"));
+  let finish;
+  p.env.read = path => path.includes("/page?") ? new Promise(resolve => { finish = resolve; }) :
+    reply(evidence("Replacement"));
+  p.button("Open diff").click();
+  assert.equal(p.reads[1], "/api/details/page?id=signed%2Fpage");
+  p.frame.console.attention.attemptId = "two";
+  p.show();
+  assert.doesNotMatch(p.slot.textContent, /Checked work|Open diff|Accept task/);
+  await p.ready();
+  finish(reply({text: "Old diff"}));
+  await p.ready();
+  assert.match(p.slot.textContent, /Replacement/);
+  assert.doesNotMatch(p.slot.textContent, /Old diff|Accept task/);
+  delete p.frame.console.attention.resultId;
+  p.show();
+  assert.doesNotMatch(p.slot.textContent, /Replacement|Open diff/);
+});
+
+test("task confirmation uses the existing preview and receipt with refreshed authority", async () => {
+  const p = linked();
+  let receipt;
+  p.env.post = body => {
+    if (body.preview) return reply({status: "preview", confirmation: {digest: "checked"}});
+    receipt = {requestId: body.requestId, status: "applied", result: "Accepted by owner"};
+    return reply(receipt);
+  };
+  p.show();
+  await p.ready();
+  const accept = p.button("Accept task");
+  accept.click();
+  accept.click();
+  await p.ready();
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.posts[0].preview, true);
+  assert.equal(p.posts[0].attemptId, "one");
+  p.frame.settingsActions.capabilities[0].token = "renewed";
+  p.env.read = () => reply(receipt);
+  const confirm = p.button("Confirm");
+  confirm.click();
+  confirm.click();
+  await p.ready();
+  assert.equal(p.posts.length, 2);
+  assert.equal(p.posts[1].token, "renewed");
+  assert.deepEqual(p.posts[1].confirmation, {digest: "checked"});
+  assert.equal(p.posts[1].requestId, p.posts[0].requestId);
+  assert.equal(p.reads.at(-1), "/api/act/receipts/" + p.posts[0].requestId);
+  assert.match(p.slot.textContent, /Accepted by owner/);
+});
+
+test("a stale confirmation cannot submit after authority loss or disconnect", async () => {
+  for (const loss of ["capability", "offline", "session", "route"]) {
+    const p = linked();
+    p.env.post = () => reply({status: "preview", confirmation: {digest: "checked"}});
+    p.show();
+    await p.ready();
+    p.button("Accept task").click();
+    await p.ready();
+    const confirm = p.button("Confirm");
+    if (loss === "session") p.env.loseSession();
+    if (loss === "route") p.go("#home");
+    if (loss === "offline") p.env.disconnected("Offline");
+    if (loss === "capability") {
+      p.frame.settingsActions.capabilities = [];
+      p.show();
+    }
+    assert.equal(confirm.isConnected, false, loss);
+    confirm.click();
+    await p.ready();
+    assert.equal(p.posts.length, 1, loss);
+  }
+});
+
+test("a changed result during the confirmation refresh stops submission", async () => {
+  const p = linked();
+  p.env.post = () => reply({status: "preview", confirmation: {digest: "checked"}});
+  p.show();
+  await p.ready();
+  p.button("Accept task").click();
+  await p.ready();
+  p.frame.console.attention.resultId = "b".repeat(40);
+  await p.button("Confirm").click();
+  await p.ready();
+  assert.equal(p.posts.length, 1);
+  assert.ok(!p.button("Confirm"));
+  assert.ok(!p.button("Accept task"));
+});

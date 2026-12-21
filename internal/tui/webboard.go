@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -408,6 +409,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 			return server, nil
 		}
 	}
+	setup.Publish(setup.Check())
 	srv, err := webBoardStart(w.webBoardFrame, webBoardSink(w))
 	if err != nil {
 		return nil, err

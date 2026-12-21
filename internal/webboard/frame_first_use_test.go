@@ -47,7 +47,7 @@ func TestFrameFirstUseDispatch(t *testing.T) {
 		Account: "private", Email: "private", Label: "untrusted", Model: "/private/model",
 		Reason: provider.Must("codex").InstallHint,
 	}
-	if got := firstUseJSON(t, other, current); got != `{"engines":[{"label":"Codex","state":"missing"}]}` {
+	if got := firstUseJSON(t, other, current); got != `{"engines":[{"label":"Codex","state":"missing","reason":"Codex was not found on PATH."}]}` {
 		t.Fatalf("without platform verification: %s", got)
 	}
 	current.Dispatch, other.Dispatch = false, true
@@ -64,7 +64,7 @@ func TestFrameFirstUseUnknown(t *testing.T) {
 		vm.ProviderLimits{Provider: "opencode", Dispatch: true, State: "untrusted"},
 		vm.ProviderLimits{Provider: "codex", Dispatch: true, State: vm.LimitUsable, Err: "/private/error"},
 	)
-	const want = `{"engines":[{"label":"Antigravity","state":"unknown"},{"label":"Claude","state":"missing"},{"label":"OpenCode (worker only)","state":"unknown"},{"label":"Codex","state":"unknown"}]}`
+	const want = `{"engines":[{"label":"Antigravity","state":"unknown"},{"label":"Claude","state":"missing","reason":"Claude was not found on PATH."},{"label":"OpenCode (worker only)","state":"unknown"},{"label":"Codex","state":"unknown"}]}`
 	if got != want {
 		t.Fatalf("ambiguous or unreliable readiness: %s", got)
 	}
@@ -85,7 +85,7 @@ func TestFrameFirstUseVerifiedCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"engines":[{"label":"Antigravity","state":"missing"},{"label":"Codex","state":"missing"}],"guidance":{"label":"Codex","reason":"codex was not found on PATH.","copyCommand":"npm i -g @openai/codex"}}`
+	const want = `{"engines":[{"label":"Antigravity","state":"missing","reason":"Antigravity (agy) isn't on PATH."},{"label":"Codex","state":"missing"}],"guidance":{"label":"Codex","reason":"codex was not found on PATH.","copyCommand":"npm i -g @openai/codex"}}`
 	if string(got) != want {
 		t.Fatalf("verified guidance: %s", got)
 	}
@@ -105,8 +105,26 @@ func TestFrameFirstUseVerifiedCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const ready = `{"engines":[{"label":"Antigravity","state":"missing"},{"label":"Codex","state":"ready"}]}`
+	const ready = `{"engines":[{"label":"Antigravity","state":"missing","reason":"Antigravity (agy) isn't on PATH."},{"label":"Codex","state":"ready"}]}`
 	if string(got) != ready {
 		t.Fatalf("after recheck: %s", got)
+	}
+}
+
+func TestFrameFirstUseMissingReasons(t *testing.T) {
+	for _, tc := range []struct{ id, label, reason string }{
+		{"claude", "Claude", "Claude was not found on PATH."},
+		{"agy", "Antigravity", "Antigravity (agy) isn't on PATH."},
+		{"opencode", "OpenCode (worker only)", "OpenCode was not found on PATH."},
+	} {
+		row := vm.ProviderLimits{Provider: tc.id, Dispatch: true, State: vm.LimitNotInstalled, Reason: "private"}
+		want := `{"engines":[{"label":"` + tc.label + `","state":"missing","reason":"` + tc.reason + `"}]}`
+		if got := firstUseJSON(t, row); got != want {
+			t.Errorf("missing %s: %s", tc.id, got)
+		}
+		row.State, row.Stale = vm.LimitUsable, true
+		if got := firstUseJSON(t, row); got != `{"engines":[{"label":"`+tc.label+`","state":"unknown"}]}` {
+			t.Errorf("after recheck: %s", got)
+		}
 	}
 }

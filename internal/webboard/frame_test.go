@@ -62,6 +62,9 @@ func TestEncodeEmptyBoard(t *testing.T) {
 	if err := json.Unmarshal(body, &fields); err != nil {
 		t.Fatal(err)
 	}
+	if _, present := fields["currentRunId"]; present {
+		t.Fatal("empty Board must omit currentRunId")
+	}
 	rest, err := json.Marshal(fields)
 	if err != nil {
 		t.Fatal(err)
@@ -113,10 +116,14 @@ var excluded = map[string]bool{
 	// The original Marshal wire type omits this. Console maps it separately.
 	"Marshal.LimitsStale": true,
 	// Home selection and row provenance only inform the projection.
-	"Board.Home":             true,
-	"Decision.MemoryRequest": true,
-	"Decision.UncountedGate": true,
-	"Inbox.Fallback":         true,
+	// These two sources project into the selected Attention only.
+	"Board.OwnerTurn":           true,
+	"Decision.Identity":         true,
+	"DecisionIdentity.Revision": true,
+	"Board.Home":                true,
+	"Decision.MemoryRequest":    true,
+	"Decision.UncountedGate":    true,
+	"Inbox.Fallback":            true,
 	// The delivery evidence is projected into Console.Run only.
 	"NowLine.ManualDeliveryChecked": true,
 }
@@ -126,10 +133,11 @@ var excluded = map[string]bool{
 
 func TestFrameMapsEveryField(t *testing.T) {
 	pairs := map[reflect.Type]reflect.Type{
-		reflect.TypeOf(vm.TaskProgress{}):  reflect.TypeOf(TaskProgress{}),
-		reflect.TypeOf(vm.Console{}):       reflect.TypeOf(Console{}),
-		reflect.TypeOf(vm.Attention{}):     reflect.TypeOf(Attention{}),
-		reflect.TypeOf(vm.ConsoleStatus{}): reflect.TypeOf(ConsoleStatus{}),
+		reflect.TypeOf(vm.TaskProgress{}):     reflect.TypeOf(TaskProgress{}),
+		reflect.TypeOf(vm.Console{}):          reflect.TypeOf(Console{}),
+		reflect.TypeOf(vm.DecisionIdentity{}): reflect.TypeOf(Attention{}),
+		reflect.TypeOf(vm.Attention{}):        reflect.TypeOf(Attention{}),
+		reflect.TypeOf(vm.ConsoleStatus{}):    reflect.TypeOf(ConsoleStatus{}),
 		// These fields use the view model types on the wire.
 		reflect.TypeOf(vm.LimitReset{}):         reflect.TypeOf(vm.LimitReset{}),
 		reflect.TypeOf(vm.Thread{}):             reflect.TypeOf(Thread{}),
@@ -189,6 +197,7 @@ func TestFrameMapsEveryField(t *testing.T) {
 		}
 	}
 	walk(reflect.TypeOf(vm.Board{}))
+	walk(reflect.TypeOf(vm.DecisionIdentity{}))
 	walk(reflect.TypeOf(vm.Console{}))
 	walk(reflect.TypeOf(vm.Thread{}))
 }
@@ -467,10 +476,15 @@ var retained = map[string]string{
 	"Marshal.limit5hResets":        "the standalone status line advances planner usage on the shared clock",
 	"Marshal.weeklyResets":         "the standalone status line advances weekly planner usage independently",
 	"Frame.console":                "optional shared Console projection",
+	"Frame.currentRunId":           "the Console's Tasks and Reviews read it to ask for the displayed run's evidence; omitted when unknown",
 	"Console.mode":                 "active work mode for Console",
 	"Console.run":                  "run outcome for Console",
 	"Console.attention":            "primary item for Console",
 	"Console.status":               "known status facts for Console",
+	"Attention.runId":              "scope for the current review",
+	"Attention.taskId":             "task named by the primary item",
+	"Attention.attemptId":          "discard late evidence for a previous attempt",
+	"Attention.resultId":           "match the reviewed hand-in in run details",
 	"Attention.remaining":          "other pending items when the count is known",
 	"ConsoleStatus.coreCopyNotice": "nonblocking changed project copy notice for Console",
 	"ConsoleStatus.limitsStale":    "freshness of the Marshal's limits for Console",
