@@ -391,6 +391,7 @@ async function testWorkspaceFreshness() {
  const board = vm.createContext({
   consoleStatus: undefined, consoleFirst: undefined, commandPreview: null,
   disposeConsoleAuto(){},
+  disposeConsoleRuns(){},
   $: node, dismissCommandFailure(){}, document: {...document, querySelectorAll: () => []},
   location: {hash:''}, window: {addEventListener(){}}, setTimeout, clearTimeout,
   frame: {top:{run:''}, plan:{accepted:'', stages:[]}, requests:[]},

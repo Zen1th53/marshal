@@ -155,7 +155,7 @@ test("new attempt rejects stale details and preserves the focused row across fra
   p.frame.settingsActions.capabilities = [];
   p.show();
   assert.ok(!sheet.isConnected && p.host.firstChild.hidden);
-  assert.deepEqual(p.posts, []);
+  assert.deepEqual(Array.from(p.posts), []);
 });
 
 test("Auto opens Tasks, outside cancels a scope lookup and session loss retires the sheet", async () => {
