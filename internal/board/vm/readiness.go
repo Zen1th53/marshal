@@ -4,6 +4,7 @@ import (
 	"regexp"
 
 	"github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/board/setup"
 )
 
 type EngineState string
@@ -21,6 +22,12 @@ type EngineReadiness struct {
 
 // Label distinguishes worker availability from eligibility to run Marshal.
 func (e EngineReadiness) Label() string {
+	switch e.Provider {
+	case "git":
+		return "Git"
+	case "tmux":
+		return "tmux"
+	}
 	spec, ok := provider.Lookup(e.Provider)
 	if !ok || spec.ID != e.Provider {
 		return ""
@@ -56,7 +63,7 @@ var scopedInstall = regexp.MustCompile(`^npm i -g @[a-z0-9_-]+/[a-z0-9_-]+$`)
 
 // ProjectFirstUse rebuilds the card from the current dispatch rows. Other
 // accounts do not describe the engine Marshal will use. Never parse diagnostics.
-func ProjectFirstUse(limits []ProviderLimits, setup PlatformSetup) FirstUse {
+func ProjectFirstUse(limits []ProviderLimits, source PlatformSetup) FirstUse {
 	var card FirstUse
 	seen := make(map[string]int)
 	for _, l := range limits {
@@ -85,14 +92,33 @@ func ProjectFirstUse(limits []ProviderLimits, setup PlatformSetup) FirstUse {
 		seen[l.Provider] = len(card.Engines)
 		card.Engines = append(card.Engines, row)
 	}
-	if setup == nil {
+	if source == nil {
 		return card
+	}
+	// Only the concrete host snapshot can add a system prerequisite.
+	// Project dispatch rows cannot name tools or choose command text.
+	if host, ok := source.(*setup.Snapshot); ok {
+		for _, tool := range []struct{ id, reason string }{
+			{"git", "Marshal works inside Git repositories."},
+			{"tmux", "The Marshal TUI runs in tmux."},
+		} {
+			if !host.Missing(tool.id) {
+				continue
+			}
+			card.Engines = append(card.Engines, EngineReadiness{tool.id, EngineMissing})
+			if cmd, verified := host.VerifiedInstallCommand(tool.id); verified && card.Guidance == nil {
+				card.Guidance = &SetupGuidance{tool.id, tool.reason, cmd}
+			}
+		}
+		if card.Guidance != nil {
+			return card
+		}
 	}
 	for _, row := range card.Engines {
 		if row.State != EngineMissing {
 			continue
 		}
-		cmd, verified := setup.VerifiedInstallCommand(row.Provider)
+		cmd, verified := source.VerifiedInstallCommand(row.Provider)
 		spec, _ := provider.Lookup(row.Provider)
 		if verified && cmd == spec.InstallHint && scopedInstall.MatchString(cmd) {
 			card.Guidance = &SetupGuidance{

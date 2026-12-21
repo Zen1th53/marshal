@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
@@ -431,7 +432,7 @@ func firstUseFrame(limits []vm.ProviderLimits, setup vm.PlatformSetup) *FirstUse
 	}
 	out := &FirstUse{Engines: make([]EngineReadiness, 0, len(card.Engines))}
 	for _, engine := range card.Engines {
-		// ProjectFirstUse accepts only canonical registry entries.
+		// ProjectFirstUse accepts only canonical engines and host prerequisites.
 		label := engine.Label()
 		out.Engines = append(out.Engines, EngineReadiness{Label: label, State: string(engine.State)})
 		if g := card.Guidance; g != nil && g.Provider == engine.Provider {
@@ -773,7 +774,7 @@ func FromBoard(b vm.Board) Frame {
 		Approvals: approvals(b.Approvals, b.Now),
 		Workers:   []Worker{},
 		Limits:    limits(b.Limits),
-		FirstUse:  firstUseFrame(b.Limits, nil),
+		FirstUse:  firstUseFrame(b.Limits, setup.Current()),
 		Inbox:     Inbox{Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
 		Activity:  []Event{},
 		Steps:     Steps{Items: []Step{}, Quiet: secs(b.Steps.Quiet), Model: b.Steps.Model},
