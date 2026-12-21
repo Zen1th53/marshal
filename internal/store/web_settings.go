@@ -185,6 +185,9 @@ func (s *Store) RefuseWebSetting(ctx context.Context, i WebIntent, code string) 
 	case "writer_refused":
 		r.Result = "The Board could not apply this change; refresh and preview again."
 	}
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		return r, s.recordConsoleReceipt(ctx, i, "queued", r)
+	}
 	raw, _ := json.Marshal(r)
 	_, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status='refused',receipt=? WHERE project_id=? AND owner=? AND request_id=? AND status='queued'`, string(raw), i.ProjectID, i.Owner, i.RequestID)
 	return r, err
@@ -309,18 +312,12 @@ func (s *Store) UnfinishedWebRequests(ctx context.Context, project string) ([]We
 
 // FinishWebRequest records the outcome of a journaled action.
 func (s *Store) FinishWebRequest(ctx context.Context, i WebIntent, r WebReceipt) error {
+	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
+		return s.recordConsoleReceipt(ctx, i, "applying", r)
+	}
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return err
-	}
-	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
-		key := consoleReceiptKey{i.ProjectID, i.Owner, i.RequestID}
-		outcome := &pendingConsoleReceipt{i.Session, i.Digest, r.Status, string(raw)}
-		if err := s.persistConsoleReceipt(ctx, key, outcome); err != nil {
-			s.consoleReceipts.Store(key, outcome)
-			return err
-		}
-		return nil
 	}
 	_, err = s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=? WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status IN ('applying','interrupted')`, r.Status, string(raw), i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest)
 	return err
@@ -329,12 +326,32 @@ func (s *Store) FinishWebRequest(ctx context.Context, i WebIntent, r WebReceipt)
 // Keep the outcome in this store only. Never retain an executable intent or
 // infer success from a later file revision. A session fence wins over retries.
 type consoleReceiptKey struct{ project, owner, id string }
-type pendingConsoleReceipt struct{ session, digest, status, raw string }
+type pendingConsoleReceipt struct{ session, digest, from, status, raw string }
+
+func (s *Store) recordConsoleReceipt(ctx context.Context, i WebIntent, from string, r WebReceipt) error {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return err
+	}
+	key := consoleReceiptKey{i.ProjectID, i.Owner, i.RequestID}
+	outcome := &pendingConsoleReceipt{i.Session, i.Digest, from, r.Status, string(raw)}
+	err = s.persistConsoleReceipt(ctx, key, outcome)
+	if err != nil {
+		// A fallback refusal must never replace a known post-claim result
+		// or the original reason for refusing a queued request.
+		if from == "queued" {
+			s.consoleReceipts.LoadOrStore(key, outcome)
+		} else {
+			s.consoleReceipts.Store(key, outcome)
+		}
+	}
+	return err
+}
 
 func (s *Store) persistConsoleReceipt(ctx context.Context, key consoleReceiptKey, r *pendingConsoleReceipt) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE web_settings_actions SET status=?,receipt=?
-		WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status='applying'`,
-		r.status, r.raw, key.project, key.owner, key.id, r.session, r.digest)
+		WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status=?`,
+		r.status, r.raw, key.project, key.owner, key.id, r.session, r.digest, r.from)
 	return err
 }
 

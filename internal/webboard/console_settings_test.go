@@ -300,3 +300,51 @@ func TestConsoleSettingsDuplicateFields(t *testing.T) {
 		t.Fatal(p, err)
 	}
 }
+
+func TestConsoleSettingsQueuedRefusalRecovery(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "settings.db")
+	h, path, _ := consoleHarnessAt(t, true, dbPath, filepath.Join(t.TempDir(), "preferences.json"))
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	// Admission succeeds, then both claim and refusal fail until recovery.
+	if _, err := db.Exec(`CREATE TRIGGER fail_queued BEFORE UPDATE OF status ON web_settings_actions
+		WHEN OLD.status='queued' BEGIN SELECT RAISE(ABORT,'journal unavailable'); END`); err != nil {
+		t.Fatal(err)
+	}
+	req := h.preview(t, consoleCommand(t, h.s.settingsForFrame()))
+	origin := "http://" + h.s.addr
+	w := h.send(req, origin)
+	var r store.WebReceipt
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "queued" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if _, err := db.Exec("DROP TRIGGER fail_queued"); err != nil {
+		t.Fatal(err)
+	}
+	q := httptest.NewRequest("GET", origin+"/api/act/receipts/"+req.RequestID, nil)
+	q.Header.Set("Authorization", "Bearer "+h.s.token)
+	w = httptest.NewRecorder()
+	h.s.Handler().ServeHTTP(w, q)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "refused" || r.Code != "writer_refused" {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if duplicate := h.send(req, origin); duplicate.Code != 200 || duplicate.Body.String() != w.Body.String() {
+		t.Fatal(duplicate.Code, duplicate.Body.String())
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Fatal("refusal changed preferences", err)
+	}
+	next := consoleCommand(t, h.s.settingsForFrame())
+	next.RequestID = "11112233445566778899aabbccddeeff"
+	w = h.send(h.preview(t, next), origin)
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Status != "applied" || r.Revision != 2 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+}

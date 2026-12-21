@@ -115,3 +115,54 @@ func TestWebConsoleReceiptAdmissionAndFence(t *testing.T) {
 		}
 	}
 }
+
+func TestWebConsoleQueuedRefusalFence(t *testing.T) {
+	for _, mismatch := range []string{"session", "digest", "fenced", "claimed", "matching"} {
+		t.Run(mismatch, func(t *testing.T) {
+			st := openTestStore(t)
+			marshalTestProject(t, st)
+			ctx := t.Context()
+			i := webTestIntent()
+			i.Key = settingscatalog.ConsolePreferenceKey
+			if _, err := st.AdmitWebSetting(ctx, i); err != nil {
+				t.Fatal(err)
+			}
+			attempt := i
+			switch mismatch {
+			case "session":
+				attempt.Session = "other"
+			case "digest":
+				attempt.Digest = "other"
+			}
+			cancelled, cancel := context.WithCancel(ctx)
+			cancel()
+			if _, err := st.RefuseWebSetting(cancelled, attempt, "authority_changed"); err == nil {
+				t.Fatal("expected cancelled refusal")
+			}
+			want := "queued"
+			switch mismatch {
+			case "fenced":
+				if err := st.FenceWebSettings(ctx, i.ProjectID, "other"); err != nil {
+					t.Fatal(err)
+				}
+				want = "session_changed"
+			case "claimed":
+				if err := st.StartWebRequest(ctx, i, i.Key); err != nil {
+					t.Fatal(err)
+				}
+				want = "request_started"
+			case "matching":
+				next := i
+				next.RequestID = "11112233445566778899aabbccddeeff"
+				if _, err := st.AdmitWebSetting(ctx, next); err != nil {
+					t.Fatal(err)
+				}
+				want = "authority_changed"
+			}
+			got, err := st.WebReceipt(ctx, i.ProjectID, i.Owner, i.RequestID, i.Digest)
+			if err != nil || got.Code != want {
+				t.Fatal(got, err)
+			}
+		})
+	}
+}

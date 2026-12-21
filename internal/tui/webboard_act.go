@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -100,10 +101,8 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) (result 
 			go func() { done <- webActed{res: w.webTeamCommand(a)} }()
 			return
 		}
-		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" && webChoiceKey(a.Command.Key) {
-			// A model-and-effort choice is checked against what the
-			// provider's CLI offers, which asks that CLI: off the input
-			// loop, like the team actions.
+		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" && (webChoiceKey(a.Command.Key) || a.Command.Key == settingscatalog.ConsolePreferenceKey) {
+			// Provider checks and Console journal and file writes can block.
 			go func() { done <- webActed{res: w.webSetting(a)} }()
 			return
 		}

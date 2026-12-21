@@ -73,8 +73,7 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 	return state
 }
 
-// webSetting executes on the input loop, with a final authority check around the
-// short local transaction. Neither the browser nor the queue supplies an actor.
+// webSetting checks authority at commit time. Neither the browser nor the queue supplies an actor.
 func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 	if a.Command == nil || a.Commit == nil {
 		return refused("Settings authority is unavailable.")
@@ -83,12 +82,16 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
 		res := a.Commit(func() webboard.Result {
 			w.mu.RLock()
-			defer w.mu.RUnlock()
+			// Commit holds the same target lock as runtime replacement.
+			// Release the workspace lock before any journal or file I/O.
+			st := w.store
+			current := st != nil && w.settingsProjectLocked() == i.ProjectID && webboard.SettingsEpoch(w.webSettingsFenceLocked()) == i.ProjectEpoch
+			w.mu.RUnlock()
 			path, err := settingscatalog.PreferencesPath()
-			if err != nil || w.store == nil || w.settingsProjectLocked() != i.ProjectID || webboard.SettingsEpoch(w.webSettingsFenceLocked()) != i.ProjectEpoch {
+			if err != nil || !current {
 				return refused("Console settings are unavailable or the project changed.")
 			}
-			return webboard.ApplyConsoleEdit(w.store, path, i)
+			return webboard.ApplyConsoleEdit(st, path, i)
 		})
 		if res.Status == "done" {
 			w.requestRepaint()

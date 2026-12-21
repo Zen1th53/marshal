@@ -1,11 +1,13 @@
 package tui
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -115,5 +117,76 @@ func TestWebConsoleSettingsHistoryProjection(t *testing.T) {
 		if !strings.Contains(c.Old, `"layout"`) || !strings.Contains(c.New, `"layout"`) {
 			t.Fatal("lost durable layout audit")
 		}
+	}
+}
+
+func TestWebConsoleSettingKeepsTerminalResponsive(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	st, dbPath := webSettingsTestStore(t)
+	w := NewWorkspace(st, "project", "session")
+	defer w.Close()
+	w.uiEvents = make(chan func(), 1)
+	w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
+	w.screen = NewScreen(w.terminal)
+	w.homeBoard = true
+	w.openSay()
+	pref := settingscatalog.DefaultConsolePreference()
+	pref.Advanced = true
+	value, err := json.Marshal(map[string]any{"revision": 0, "preference": pref})
+	if err != nil {
+		t.Fatal(err)
+	}
+	action := admitTestSetting(t, w, settingscatalog.ConsolePreferenceKey, string(value), 0)
+	action.Command.TargetKind = "setting"
+	// Hold the SQLite writer until the input loop has handled another key.
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	conn, err := db.Conn(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(t.Context(), "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+	entered := make(chan struct{})
+	action.Commit = func(effect func() webboard.Result) webboard.Result {
+		close(entered)
+		return effect()
+	}
+	ctx := t.Context()
+	done := make(chan webboard.Result, 1)
+	go func() { done <- w.webBoardAct(ctx, action) }()
+	typed := make(chan string, 1)
+	go func() {
+		run := <-w.uiEvents
+		run()
+		<-entered
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'x'})
+		typed <- w.composer.Text()
+	}()
+	select {
+	case text := <-typed:
+		if text != "x" {
+			t.Errorf("composer = %q", text)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("terminal input blocked by Console save")
+	}
+	select {
+	case result := <-done:
+		t.Fatalf("save returned while SQLite was locked: %+v", result)
+	default:
+	}
+	if _, err := conn.ExecContext(ctx, "ROLLBACK"); err != nil {
+		t.Fatal(err)
+	}
+	if result := <-done; result.Status != "done" {
+		t.Fatal(result)
 	}
 }
