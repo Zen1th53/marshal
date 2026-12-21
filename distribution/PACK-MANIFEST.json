@@ -15636,13 +15636,13 @@
     },
     {
       "path": "internal/tui/board/console/home.go",
-      "sha256": "976a7130666018b99b6ec8c6325453b40b31f561321bf240f49df9a81cc5cdb2",
-      "bytes": 14075
+      "sha256": "730f3aa0161ea57f5abceedfa112a58a54a38a5b60415f7c8f093f6455463e34",
+      "bytes": 14162
     },
     {
       "path": "internal/tui/board/console/home_test.go",
-      "sha256": "ad1a6ef76428e1d5a705b30d380ac06b1719caff8151d431ce5a1ef6e828fe38",
-      "bytes": 31196
+      "sha256": "d5c607d7137ed1a2ccc9cc2eae07e37d89d6be3db2941b6350afcba55df6c9b5",
+      "bytes": 31284
     },
     {
       "path": "internal/tui/board/layout/layout.go",
