@@ -21730,6 +21730,31 @@
       "bytes": 1270
     },
     {
+      "path": "internal/workerlog/attempt.go",
+      "sha256": "a8a78ba191507f459aede19e49a79922ea5733a7507a6c771a21bd4984a95eae",
+      "bytes": 19804
+    },
+    {
+      "path": "internal/workerlog/attempt_test.go",
+      "sha256": "f6aba387287b2c427690852e627fd0cdf02d2cc0e98f623d49428fc5ad1f4f18",
+      "bytes": 15259
+    },
+    {
+      "path": "internal/workerlog/load_test.go",
+      "sha256": "0bc78dec73d111eeec7a90a8d9e35e76cc344bb46ba71435247794510ee015d0",
+      "bytes": 8774
+    },
+    {
+      "path": "internal/workerlog/view.go",
+      "sha256": "a0e780aac7acad33123ce75018a431f0b2a7bbb9dfabb2360739aaaad755c586",
+      "bytes": 5366
+    },
+    {
+      "path": "internal/workerlog/view_test.go",
+      "sha256": "6359fe16c231158b7988d46d191faca4c90e9391d33b1de99b24c5b942a88de9",
+      "bytes": 6460
+    },
+    {
       "path": "internal/workerterminal/attach_unix_test.go",
       "sha256": "5441055b4bbb084dae73d5a46fc567093ce4a4fe3e67ea35cd52248ed5c012d1",
       "bytes": 5932
@@ -23006,8 +23031,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "b5944908cae79d4b1aacbb49ea72540b8a308c344b19390513ffbe2126841a8d",
-      "bytes": 677974
+      "sha256": "57894ab16822d97170faaa7d04cc52497f312ef118198c193e024bc30410c382",
+      "bytes": 678545
     },
     {
       "path": "tools/extreme/prq/main_default.go",
