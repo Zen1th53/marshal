@@ -636,3 +636,38 @@ func TestPrivateVerifierDirtySourcePausesActualVerificationAfterReopen(t *testin
 		})
 	}
 }
+
+func TestSkippedRuntimeProofRequiresIndependentVerdict(t *testing.T) {
+	s, run, head, _ := verifierProofFixture(t)
+	run.Tasks[0].Criteria = run.Tasks[0].Checks[0].Criteria
+	s.GovernedCheck = func(_ context.Context, _, _, _, _, command string) marshal.CommandRecord {
+		return marshal.CommandRecord{Command: command, Output: "OK (skipped=1)"}
+	}
+	observed, binding, err := s.verifyByChecks(t.Context(), run, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	binding.ProjectID, binding.GoalID, binding.PlanID, binding.RunID = "project", "goal", "plan", "run"
+	binding.PlanVersion = 1
+	now := s.clock()
+	session, _, err := requiredVerifierSkeleton(model.GoalContract{}, run, observed, binding, "verification", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ev := session.Evidence[0]; ev.Status != verification.StatusSkipped || ev.Passes != 0 || verification.Evaluate(session, binding, now) == verification.VerifiedComplete {
+		t.Fatalf("skip credited: %+v", ev)
+	}
+	claim := &session.Claims[0]
+	claim.EvidenceIDs = append(claim.EvidenceIDs, "independent")
+	session.Evidence = append(session.Evidence, verification.Evidence{ID: "independent", ClaimID: claim.ID, Status: verification.StatusPass, Producer: "reviewer", Provider: "fixture", Oracle: "independent", ClusterID: "review", ContentDigest: "digest", TreeDigest: binding.TreeDigest, EnvironmentDigest: binding.EnvironmentDigest, Attempts: 1, Passes: 1})
+	if got := verification.Evaluate(session, binding, now); got != verification.VerifiedComplete {
+		t.Fatal(got)
+	}
+	if got := verification.ProjectCriteria([]string{claim.CriterionID}, session, binding, now); got[0].Status != verification.StatusSkipped {
+		t.Fatal(got)
+	}
+	session.RuntimeProof.Checks[0].ExitCode = 1
+	if verification.Evaluate(session, binding, now) == verification.VerifiedComplete {
+		t.Fatal("nonzero exit accepted")
+	}
+}

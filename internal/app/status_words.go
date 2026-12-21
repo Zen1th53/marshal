@@ -1,13 +1,11 @@
 package app
 
 import (
-	"os"
+	"github.com/Zen1th53/marshal/internal/project"
 	"path/filepath"
-	"strings"
 
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/projectid"
-	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // Telemetry lines, as /status and the help show them.
@@ -35,18 +33,7 @@ func TelemetryLine(root string) string {
 // MarshalProviderName is the display name of the project's saved Marshal
 // provider, or "" when none is saved yet.
 func MarshalProviderName(root string) string {
-	if root == "" {
-		return ""
-	}
-	path := statepath.Path(root, "default-provider")
-	if statepath.CheckPath(root, path) != nil {
-		return ""
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	name := strings.TrimSpace(string(data))
+	name := project.SavedPlanner(root)
 	if name == "" {
 		return ""
 	}

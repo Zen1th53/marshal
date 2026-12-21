@@ -47,6 +47,7 @@ class InstallTests(unittest.TestCase):
             stub("install", f'''for a in "$@"; do case "$a" in -D*) echo "install: illegal option -- D" >&2; exit 64;; esac; done
 exec {shutil.which("install")} "$@"''')
         tmux = f'echo "tmux {tmux_version}"'
+        stub("sudo", 'echo "$*" >> "$FIXTURES/sudo-calls"')
         if manager:
             # A manager records that it ran and provides what it was asked for.
             stub(manager, f'''echo "$*" >> "$FIXTURES/manager-calls"
@@ -84,11 +85,15 @@ esac''')
         for _ in range(runs):
             result = subprocess.run(["/bin/sh", str(ROOT / "install.sh")], env=environment,
                                     capture_output=True, text=True, stdin=subprocess.DEVNULL)
-            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.returncode, 0 if {"git", "tmux"} <= set(present) else 1, result.stderr)
         self.assertEqual((installed / "marshal").read_bytes(), binary.read_bytes())
         self.assertEqual((installed / "marshal").stat().st_mode & 0o777, 0o755)
-        self.assertIn("Start:\n", result.stderr)
-        self.assertTrue(result.stderr.endswith("  cd /path/to/your/repository && marshal\n"), result.stderr)
+        self.assertFalse((root / "sudo-calls").exists())
+        if result.returncode:
+            self.assertIn("Setup incomplete", result.stderr)
+        else:
+            self.assertIn("Start:\n", result.stderr)
+            self.assertTrue(result.stderr.endswith("  cd /path/to/your/repository && marshal\n"), result.stderr)
         self.assertNotIn("marshal init", result.stderr)
 
         def read(name):
@@ -127,11 +132,27 @@ esac''')
         self.assertIn("is on PATH", out)
         self.assertNotIn("Left to do:", out)
 
-    def test_homebrew_installs_missing_tmux_and_git_without_asking(self):
-        out, read, _ = self.install("brew", (), uname=("Darwin", "arm64"), platform="darwin_arm64")
-        self.assertEqual(read("manager-calls"), "install git\ninstall tmux\n")
-        self.assertIn("tmux 3.4 (installed)", out)
-        self.assertIn("git version 2.50.0 (installed)", out)
+    def test_missing_tools_only_print_commands(self):
+        for system, manager, prefix in (("Darwin", "brew", "brew install"),
+                                        ("Linux", "brew", "brew install"),
+                                        ("Linux", "apt-get", "sudo apt-get install -y")):
+            for env in ({}, {"MARSHAL_INSTALL_DEPS": "1"}, {"MARSHAL_INSTALL_YES": "1"},
+                        {"MARSHAL_INSTALL_DEPS": "1", "MARSHAL_INSTALL_YES": "1"}):
+                with self.subTest(system=system, manager=manager, env=env):
+                    out, read, _ = self.install(manager, uname=(system, "x86_64"),
+                                                platform=system.lower() + "_amd64", env=env)
+                    self.assertEqual(read("manager-calls"), "")
+                    for tool, reason in (("git", "Marshal works inside Git repositories"),
+                                         ("tmux", "the Marshal TUI runs in it")):
+                        self.assertIn(f"{tool} is missing: {reason}", out)
+                        self.assertEqual(out.splitlines().count(f"  {prefix} {tool}"), 1)
+
+    def test_product_does_not_execute_sudo(self):
+        command = re.compile(r'\b(?:Command|CommandContext)\s*\(\s*(?:[^,()]+,\s*)?["`]/?(?:usr/bin/)?sudo["`]')
+        for folder in ("cmd", "internal"):
+            for path in (ROOT / folder).rglob("*.go"):
+                if not path.name.endswith("_test.go"):
+                    self.assertIsNone(command.search(path.read_text()), path)
 
     def test_sudo_managers_are_never_run_without_a_terminal(self):
         for manager, command in (("apt-get", "sudo apt-get install -y tmux"), ("apt", "sudo apt install -y tmux"),
@@ -157,7 +178,7 @@ esac''')
                 out, _, _ = self.install(None, ("git", "tmux"), tmux_version=version)
                 self.assertEqual("too old" in out, not ok, out)
 
-    def test_no_package_manager_is_nonfatal(self):
+    def test_no_package_manager_has_manual_instructions(self):
         out, _, _ = self.install(None, ("git",))
         self.assertIn("install tmux with your system's package manager", out)
 

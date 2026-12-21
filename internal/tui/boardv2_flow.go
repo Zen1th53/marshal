@@ -343,7 +343,8 @@ func flowNowLine(in flowIn) vm.NowLine {
 		n.EarlierRuns = in.earlierRunsSummary()
 	}
 	n.ManualDelivered = manualDeliveryShown(in)
-	n.ManualDeliveryChecked = manualDeliveryChecked(in)
+	// Skipped integrated tests are not a confirmed final check (1.0.6).
+	n.ManualDeliveryChecked = manualDeliveryChecked(in) && !in.run.FinalCheckSkipped
 	n.DeliveryBranch = cleanBoard(strings.TrimPrefix(in.run.TargetRef, "refs/heads/"))
 	n.ArchitecturePending = in.archPending
 	n.NotDeliveredBranch = notDeliveredBranch(in)
@@ -683,15 +684,19 @@ func flowRunWork(in flowIn) string {
 			where += " to " + cleanBoard(branch)
 		}
 		text := fmt.Sprintf("%d of %d tasks %s · %s", c.merged, c.total, completion, where)
+		final := " · final check passed"
+		if in.run.FinalCheckSkipped {
+			final = " · some integrated tests were not run"
+		}
 		if manualDeliveryChecked(in) {
-			text += " · final check passed"
+			text += final
 		}
 		if in.lastRun && in.scopesManualRuns() {
 			if session := sessionMergedWords(in, c.merged, where); session != "" {
 				// Each delivered order closes its run: the session's total, not
 				// the last run's own "1 of 1".
 				if manualDeliveryChecked(in) {
-					session += " · final check passed"
+					session += final
 				}
 				return session
 			}

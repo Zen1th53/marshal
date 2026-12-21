@@ -146,6 +146,9 @@ wait
 				t.Fatalf("running build: %+v", a)
 			}
 			if terminalStop {
+				if !w.stopManualAttemptKey(runeKey('X')) || !w.stopAsk.Load() {
+					t.Fatal("first Shift+X must ask")
+				}
 				if !w.stopManualAttemptKey(runeKey('X')) {
 					t.Fatal("Shift+X did not find the running build")
 				}

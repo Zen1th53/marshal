@@ -698,7 +698,7 @@ func TestMarshalIntakeFilesPersistValidatedPreferences(t *testing.T) {
 	if !w.permissions.queue.Empty() {
 		t.Fatal("intake conferred permission authority")
 	}
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+	for _, provider := range []string{"codex", "claude", "antigravity"} {
 		pArgs, _, dir, err := prepareMarshalLaunch(provider, rt.ProjectRoot(), nil, "protocol", false, "")
 		if dir != nil {
 			defer dir.remove()
