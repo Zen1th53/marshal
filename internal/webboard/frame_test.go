@@ -110,7 +110,7 @@ var excluded = map[string]bool{
 	"Board.EarlierRuns": true,
 	// The terminal stop hint uses this flag. The browser receives Task.ManualAttempts.
 	"Board.ManualAttemptRunning": true,
-	// The Marshal’s home line is terminal-only. The browser gets staleness on Limits.
+	// The original Marshal wire type omits this. Console maps it separately.
 	"Marshal.LimitsStale": true,
 }
 
@@ -119,6 +119,10 @@ var excluded = map[string]bool{
 
 func TestFrameMapsEveryField(t *testing.T) {
 	pairs := map[reflect.Type]reflect.Type{
+		reflect.TypeOf(vm.TaskProgress{}):  reflect.TypeOf(TaskProgress{}),
+		reflect.TypeOf(vm.Console{}):       reflect.TypeOf(Console{}),
+		reflect.TypeOf(vm.Attention{}):     reflect.TypeOf(Attention{}),
+		reflect.TypeOf(vm.ConsoleStatus{}): reflect.TypeOf(ConsoleStatus{}),
 		// Task.ReviewWait is sent as the view model's own type.
 		reflect.TypeOf(vm.ReviewWait{}):         reflect.TypeOf(vm.ReviewWait{}),
 		reflect.TypeOf(vm.ArchitectureStatus{}): reflect.TypeOf(vm.ArchitectureStatus{}),
@@ -174,6 +178,7 @@ func TestFrameMapsEveryField(t *testing.T) {
 		}
 	}
 	walk(reflect.TypeOf(vm.Board{}))
+	walk(reflect.TypeOf(vm.Console{}))
 }
 
 func frameKey(t *testing.T, b vm.Board) []byte {
@@ -447,6 +452,14 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 // state it names, so none is removed until its replacement is on the page
 // and no consumer reads it.
 var retained = map[string]string{
+	"Frame.console":             "optional shared Console projection",
+	"Console.mode":              "active work mode for Console",
+	"Console.run":               "run outcome for Console",
+	"Console.attention":         "primary item for Console",
+	"Console.status":            "known status facts for Console",
+	"Attention.remaining":       "other pending items for Console",
+	"ConsoleStatus.limitsStale": "freshness of the Marshal's limits for Console",
+
 	"TopBar.clock":         "the page keeps its own clock",
 	"Lane.stale":           "the page derives staleness from lastSignal",
 	"Lane.modelWaitSec":    "waiting is told by Lane.waiting",
@@ -574,5 +587,59 @@ func TestFrameCarriesTaskAndLaneWorkerChoice(t *testing.T) {
 	}
 	if lane.Provider != "codex" || lane.Model != "gpt-6.2-sol" || lane.Effort != "high" {
 		t.Fatalf("lane = %+v", lane)
+	}
+}
+
+func TestConsoleFrame(t *testing.T) {
+	b := vm.Board{
+		Top:      vm.TopBar{WorkMode: "manual", Inbox: 3, Built: 2, Failed: 1},
+		Decision: &vm.Decision{Kind: "ask"},
+		Plan:     vm.Plan{Total: 4, TokensKnown: true},
+		Marshal:  vm.Marshal{ContextWindow: 100, ContextPct: 0, LimitsStale: true},
+		System:   vm.System{ThermalGuard: true},
+	}
+	body, err := encodeFrame(FromBoard(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f Frame
+	if err := json.Unmarshal(body, &f); err != nil {
+		t.Fatal(err)
+	}
+	c := f.Console
+	if f.V != 1 || c == nil || c.Mode != "manual" || c.Run != "needs-you" ||
+		c.Attention == nil || *c.Attention != (Attention{Kind: "decision", Remaining: 2}) {
+		t.Fatalf("unexpected Console projection: %+v", c)
+	}
+	s := c.Status
+	if s.Tasks == nil || *s.Tasks != (TaskProgress{Total: 4, Built: 2, Failed: 1}) || s.ContextPct == nil || *s.ContextPct != 0 ||
+		s.Tokens == nil || *s.Tokens != 0 || !s.LimitsStale || !s.ThermalGuard {
+		t.Fatalf("lost status facts: %+v", s)
+	}
+	if FromBoard(vm.Board{}).Console != nil {
+		t.Fatal("empty board has Console data")
+	}
+	var old Frame
+	if err := json.Unmarshal([]byte(`{"v":1}`), &old); err != nil || old.Console != nil {
+		t.Fatal("missing Console data must remain absent")
+	}
+}
+
+func TestConsoleFrameExcludesPrivateValues(t *testing.T) {
+	b := vm.Board{
+		Top: vm.TopBar{WorkMode: "private-mode", Project: "/private/work", Run: "private-run"},
+		Decision: &vm.Decision{Kind: "private-kind", Binding: "private-binding", Revision: "private-revision",
+			Refs: []string{"private-ref"}, Link: "/review?token=private-link", Title: "private-title"},
+		Inbox:   vm.Inbox{Refs: []string{"private-inbox"}},
+		Marshal: vm.Marshal{Provider: "private-provider", Model: "private-model"},
+		Limits:  []vm.ProviderLimits{{Account: "private-account", Email: "private-email", Label: "private-label"}},
+		NowLine: vm.NowLine{DeliveryBranch: "private-branch", FromYou: "private-message"},
+	}
+	body, err := json.Marshal(FromBoard(b).Console)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(body) != `{"run":"needs-you","attention":{"kind":"decision","remaining":0},"status":{}}` {
+		t.Fatal("unexpected fields or private data in Console")
 	}
 }
