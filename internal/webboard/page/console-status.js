@@ -60,22 +60,17 @@ function readings(frame, repository, clock, now) {
   const taskValid = tasks?.total > 0 && count(tasks.done) && tasks.done <= tasks.total;
   const taskFailed = count(tasks?.failed) ? tasks.failed : 0;
 
-  // As in limitPercent, a reported window returns to full at its own
-  // reset. Another family can still limit the same account.
-  function used(window, left) {
+  // Limits rows also include worker models. Only the planner projection
+  // can advance a headline, even if another bucket has the same percentage.
+  function used(left, resets) {
     if (!percent(left)) return null;
-    let before = 100, after = 100;
-    for (const row of account?.rows || []) {
-      const kind = row.window === "wk" ? "weekly" : row.window;
-      if (row.otherModel || kind !== window || !percent(row.percentLeft)) continue;
-      before = Math.min(before, row.percentLeft);
-      if (!(Date.parse(row.resetsAt) <= now)) after = Math.min(after, row.percentLeft);
+    for (const reset of resets || []) {
+      if (Date.parse(reset.at) <= now && percent(reset.percentLeft)) left = reset.percentLeft;
     }
-    // Never apply a reset from an unrelated reading to the headline.
-    return 100 - (before === left ? after : left);
+    return 100 - left;
   }
-  const used5h = used("5h", limit5hPct);
-  const usedWk = used("weekly", weeklyPct);
+  const used5h = used(limit5hPct, frame?.marshal?.limit5hResets);
+  const usedWk = used(weeklyPct, frame?.marshal?.weeklyResets);
   // Match the Board quota deadline even when there is no new frame.
   const stale = Boolean(limitsStale || account?.stale || account?.err ||
     now - Date.parse(account?.asOf) >= (account?.freshForSec || 1800) * 1000);
@@ -268,10 +263,17 @@ export function renderStatus(root, options) {
   root.replaceChildren(dock, editor);
 
   let preference, presets, callbacks, values, drag, ticked, prevSnapshot;
+  let disclosed;
   const items = new Map();
   const rows = new Map();
   const alternate = button("cs-alternate", "Engine", () => callbacks.engine?.(alternate));
   alternate.setAttribute("aria-label", "Switch engine");
+  line.append(alternate);
+
+  function hideInfo() {
+    disclosed = null;
+    info.hidden = true;
+  }
 
   function fit() {
     const focused = document.activeElement;
@@ -301,8 +303,11 @@ export function renderStatus(root, options) {
         if (!alternate.hidden) alternate.textContent = "⚙";
       }
     }
+    if (disclosed?.hidden) hideInfo();
     if (line.contains(focused) && focused.hidden) {
-      (focused === alternate ? (engine || mode) : focused === engine && !alternate.hidden ? alternate : mode).focus();
+      if (focused === alternate && engine && !engine.hidden) engine.focus();
+      else if (focused === engine && !alternate.hidden) alternate.focus();
+      else mode.focus();
     }
   }
 
@@ -322,6 +327,11 @@ export function renderStatus(root, options) {
       const chip = node("span", "cs-chip");
       if (val.provider) chip.append(node("span", "cs-provider", val.provider));
       if (val.model) chip.append(node("span", val.provider ? "cs-model" : "cs-provider", val.model));
+      if (callbacks.engine) {
+        chip.append(svgIcon("cs-chevron", "0 0 12 12", [
+          ["path", { d: "M2 4l4 4 4-4", fill: "none", stroke: "currentColor", "stroke-width": "1.5" }]
+        ]));
+      }
       el.append(chip);
       return;
     }
@@ -386,37 +396,58 @@ export function renderStatus(root, options) {
     el.append(node("span", "cs-val", typeof val === "string" ? val : val.text));
   }
 
+  function createItem(id) {
+    const el = node("button", "cs-item");
+    el.type = "button";
+    el.dataset.id = id;
+    const show = () => {
+      disclosed = el;
+      info.textContent = el.getAttribute("aria-label");
+      info.hidden = false;
+    };
+    el.onfocus = el.onmouseenter = show;
+    el.onblur = el.onmouseleave = () => { if (disclosed === el) hideInfo(); };
+    el.onkeydown = event => { if (event.key === "Escape") hideInfo(); };
+    el.onclick = () => {
+      const action = id === "engine" ? callbacks.engine : callbacks.details?.[id];
+      if (!action || id === "mode") return show();
+      hideInfo();
+      action(el);
+    };
+    return el;
+  }
+
+  function menuHint(el) {
+    if (callbacks.engine) el.setAttribute("aria-haspopup", "menu");
+    else el.removeAttribute("aria-haspopup");
+  }
+
   function paintLine(ids) {
     const focused = document.activeElement;
     const hadFocus = line.contains(focused);
-    info.hidden = true;
-    items.clear();
-    const order = ids.includes("mode") ? ids : ["mode", ...ids];
-    for (const id of order) {
-      const val = values[id];
-      if (!val) continue;
-      const el = node("button", "cs-item");
-      el.type = "button";
-      el.dataset.id = id;
-      const label = itemLabel(id, val);
-      el.setAttribute("aria-label", label);
-      const show = () => { info.textContent = label; info.hidden = false; };
-      const hide = () => { info.hidden = true; };
-      el.onfocus = el.onmouseenter = show;
-      el.onblur = el.onmouseleave = hide;
-      el.onkeydown = event => { if (event.key === "Escape") hide(); };
-      el.onclick = () => {
-        const action = id === "engine" ? callbacks.engine : callbacks.details?.[id];
-        if (!action || id === "mode") return show();
-        hide();
-        action(el);
-      };
-      populateItem(el, id, val);
-      items.set(id, el);
+    const order = (ids.includes("mode") ? ids : ["mode", ...ids]).filter(id => values[id]);
+    for (const [id, el] of items) {
+      if (order.includes(id)) continue;
+      if (disclosed === el) hideInfo();
+      line.removeChild(el);
+      items.delete(id);
     }
-    line.replaceChildren(...items.values(), alternate);
+    menuHint(alternate);
+    order.forEach((id, i) => {
+      const el = items.get(id) || createItem(id);
+      items.set(id, el);
+      if (line.children[i] !== el) line.insertBefore(el, line.children[i]);
+      if (id === "engine") menuHint(el);
+      const label = itemLabel(id, values[id]);
+      el.setAttribute("aria-label", label);
+      if (disclosed === el) info.textContent = label;
+      el.className = "cs-item";
+      delete el.dataset.stale;
+      el.replaceChildren();
+      populateItem(el, id, values[id]);
+    });
     fit();
-    if (hadFocus) {
+    if (hadFocus && !line.contains(document.activeElement)) {
       const next = items.get(focused.dataset.id || "engine");
       if (next && !next.hidden) next.focus();
       else if ((focused === alternate || focused.dataset.id === "engine") && !alternate.hidden) alternate.focus();

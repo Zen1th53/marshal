@@ -36,11 +36,11 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 		q, _ := quotaForDisplay(quotas, b.Marshal.Provider, now)
 		q = providerRowQuota(q, in.providerRowModel(b.Marshal.Provider))
 		if b.Marshal.Limit5hPct < 0 {
-			b.Marshal.Limit5hPct = lastWindowLeft(q, "5h", now)
+			b.Marshal.Limit5hPct, b.Marshal.Limit5hResets = plannerLimit(q, "5h", now, lastWindowLeft)
 			b.Marshal.LimitsStale = b.Marshal.LimitsStale || b.Marshal.Limit5hPct >= 0
 		}
 		if b.Marshal.WeeklyPct < 0 {
-			b.Marshal.WeeklyPct = lastWindowLeft(q, "weekly", now)
+			b.Marshal.WeeklyPct, b.Marshal.WeeklyResets = plannerLimit(q, "weekly", now, lastWindowLeft)
 			b.Marshal.LimitsStale = b.Marshal.LimitsStale || b.Marshal.WeeklyPct >= 0
 		}
 	}
@@ -333,7 +333,7 @@ func windowLeft(q usage.Quota, suffix string, now time.Time) (int, usage.Window)
 	return left, at
 }
 
-func lastWindowLeft(q usage.Quota, window string, now time.Time) int {
+func lastWindowLeft(q usage.Quota, window string, now time.Time) (int, usage.Window) {
 	var best usage.Window
 	for _, win := range q.Windows {
 		win = win.At(now)
@@ -344,9 +344,24 @@ func lastWindowLeft(q usage.Quota, window string, now time.Time) int {
 		}
 	}
 	if best.Known() {
-		return usageLeft(best)
+		return usageLeft(best), best
 	}
-	return -1
+	return -1, usage.Window{}
+}
+
+// plannerLimit follows the binding window through its reported resets.
+// Only the model-filtered quota that supplied the headline participates.
+func plannerLimit(q usage.Quota, kind string, now time.Time, read func(usage.Quota, string, time.Time) (int, usage.Window)) (int, []vm.LimitReset) {
+	left, win := read(q, kind, now)
+	var resets []vm.LimitReset
+	for pct := left; pct >= 0 && pct < 100 && win.ResetsAt.After(now); {
+		now = win.ResetsAt
+		pct, win = read(q, kind, now)
+		if pct >= 0 {
+			resets = append(resets, vm.LimitReset{At: now, PercentLeft: pct})
+		}
+	}
+	return left, resets
 }
 
 // buildV2Marshal is the Marshal pane and the top bar's Marshal segment.
@@ -371,8 +386,8 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 			m.ContextPct = min(100, session.ContextUsed*100/session.ContextWindow)
 		}
 	}
-	m.Limit5hPct, _ = windowLeft(q, "5h", in.Now)
-	m.WeeklyPct, _ = windowLeft(q, "wk", in.Now)
+	m.Limit5hPct, m.Limit5hResets = plannerLimit(q, "5h", in.Now, windowLeft)
+	m.WeeklyPct, m.WeeklyResets = plannerLimit(q, "weekly", in.Now, windowLeft)
 	m.LimitsStale = quotaStale(q, in.Now)
 	m.Doing = v2Doing(in)
 	return m

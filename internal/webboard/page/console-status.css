@@ -32,6 +32,7 @@
 #console-shell .cs-item[data-id="branch"] .cs-chip {
   background:color-mix(in oklab,var(--accent) 13%,transparent); color:var(--text);
 }
+#console-shell .cs-chevron { width:12px; height:12px; opacity:.7; flex:none; }
 #console-shell .cs-model { color:var(--muted); }
 #console-shell .cs-dirty { color:var(--warn); }
 #console-shell .cs-ic { width:13px; height:13px; flex:none; }
@@ -140,6 +141,7 @@
 
 #console-shell .cs-line[data-phone="true"] button:not([data-id="mode"]) { padding-inline:8px; }
 #console-shell .cs-line[data-phone="true"] .cs-chip { padding:5px 7px; }
+#console-shell .cs-line[data-phone="true"] .cs-chevron,
 #console-shell .cs-line[data-phone="true"] .cs-other,
 #console-shell .cs-line[data-phone="true"] .cs-provider + .cs-model,
 #console-shell .cs-line[data-phone="true"] .cs-sk,
@@ -155,6 +157,7 @@
   #console-shell .cs-editor { padding:10px 14px 16px; }
   #console-shell .cs-line button:not([data-id="mode"]) { padding-inline:8px; }
   #console-shell .cs-chip { padding:5px 7px; }
+  #console-shell .cs-chevron,
   #console-shell .cs-other,
   #console-shell .cs-provider + .cs-model,
   #console-shell .cs-sk,

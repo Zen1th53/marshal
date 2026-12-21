@@ -55,6 +55,7 @@ function measureNode(el, ctx) {
   if (hasClass(el, 'cs-other') && (ctx.phone || ctx.compact)) return 0;
   if (hasClass(el, 'cs-swap') && (ctx.narrow || (!ctx.phone && !ctx.compact))) return 0;
   if (hasClass(el, 'cs-model') && ctx.phone && ctx.hasProvider) return 0;
+  if (hasClass(el, 'cs-chevron')) return ctx.phone ? 0 : 12;
   if (hasClass(el, 'cs-sk') && ctx.phone) return 0;
   if (hasClass(el, 'cs-val') && ctx.phone) {
     if (ctx.itemId === 'task') return 0;
@@ -115,6 +116,8 @@ class Element {
   }
   append(...nodes) { this.children.push(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
+  removeChild(node) { this.children.splice(this.children.indexOf(node), 1); }
+  removeAttribute(key) { delete this.attrs[key]; }
   insertBefore(node, before) {
     this.children = this.children.filter(child => child !== node);
     this.children.splice(before ? this.children.indexOf(before) : this.children.length, 0, node);
@@ -363,6 +366,13 @@ test('phone layout collapses model, gauge and stat details before dropping whole
       assert.equal(line.dataset.phone, 'false');
 
       const eng = item('engine');
+      const chevron = find(eng, el => hasClass(el, 'cs-chevron'));
+      assert.equal(eng.getAttribute('aria-haspopup'), hasEngineCap ? 'menu' : null);
+      assert.equal(Boolean(chevron), hasEngineCap);
+      if (chevron) {
+        assert.equal(chevron.getAttribute('aria-hidden'), 'true');
+        assert.equal(measureNode(chevron, { phone: false }), 12);
+      }
       assert.equal(find(eng, el => hasClass(el, 'cs-provider')).textContent, 'engine-a');
       assert.equal(find(eng, el => hasClass(el, 'cs-model')).textContent, longSnapshot.marshal.model);
 
@@ -373,6 +383,11 @@ test('phone layout collapses model, gauge and stat details before dropping whole
       assert.equal(item('mode').dataset.compact, 'true');
       assert.ok(line.scrollWidth <= 390);
       const phoneShown = shown();
+      if (chevron) {
+        assert.equal(measureNode(chevron, { phone: true }), 0);
+        assert.equal(eng.getAttribute('aria-haspopup'), 'menu');
+        assert.match(css, /\.cs-line\[data-phone="true"\] \.cs-chevron[^{]*\{ display:none; \}/);
+      }
       assert.ok(phoneShown.includes('engine'), `${theme}/${hasEngineCap}: engine should stay visible at 390px`);
       assert.ok(!phoneShown.includes('alternate'), `${theme}/${hasEngineCap}: alternate unnecessary while engine fits`);
       assert.ok(phoneShown.includes('host') && phoneShown.includes('limits') && phoneShown.includes('task'),
@@ -393,6 +408,7 @@ test('phone layout collapses model, gauge and stat details before dropping whole
       line.resize();
       assert.ok(!shown().includes('engine'));
       assert.equal(shown().includes('alternate'), hasEngineCap);
+      assert.equal(line.children.at(-1).getAttribute('aria-haspopup'), hasEngineCap ? 'menu' : null);
       assert.ok(line.scrollWidth <= line.clientWidth);
       if (hasEngineCap) {
         line.children.at(-1).click();
@@ -685,7 +701,9 @@ test('a frozen frame resets each known limit at its own deadline', async () => {
   const now = Date.parse('2026-01-01T12:01:00Z');
   const reset = seconds => new Date(now + seconds * 1000).toISOString();
   const { api, item, cards, current } = await mount({}, { now, snapshot: {
-    ...snapshot, marshal: { provider: 'test', limit5hPct: 0, weeklyPct: 20 },
+    ...snapshot, marshal: { provider: 'test', limit5hPct: 0, weeklyPct: 20,
+      limit5hResets: [{ at: reset(5), percentLeft: 100 }],
+      weeklyResets: [{ at: reset(15), percentLeft: 100 }] },
     limits: [{ provider: 'test', asOf: reset(0), rows: [
       { window: '5h', percentLeft: 0, resetsAt: reset(5) },
       { window: 'wk', percentLeft: 20, resetsAt: reset(15) },
@@ -707,4 +725,96 @@ test('a frozen frame resets each known limit at its own deadline', async () => {
   check(0, 80);
   api.tick(now + 15000);
   check(0, 0);
+});
+
+test('frozen planner usage ignores applicable worker buckets and equal percentages', async () => {
+  const now = Date.parse('2026-01-01T12:01:00Z');
+  const at = seconds => new Date(now + seconds * 1000).toISOString();
+  const frame = {
+    ...snapshot,
+    marshal: { provider: 'test', model: 'planner', limit5hPct: 10, weeklyPct: 80,
+      limit5hResets: [{ at: at(5), percentLeft: 100 }],
+      weeklyResets: [{ at: at(15), percentLeft: 100 }] },
+    limits: [{ provider: 'test', dispatch: true, asOf: at(0), rows: [
+      { window: '5h', percentLeft: 10, resetsAt: at(5), otherModel: false },
+      { window: '5h', percentLeft: 40, resetsAt: at(20), otherModel: false },
+      { window: 'weekly', percentLeft: 80, resetsAt: at(15), otherModel: false },
+      { window: 'weekly', percentLeft: 80, resetsAt: at(30), otherModel: false }
+    ] }]
+  };
+  const { api, options, item, cards, current } = await mount({}, { snapshot: frame, now });
+  const limits = item('limits');
+  function check(five, week) {
+    const label = '5h ' + five + '% used · wk ' + week + '% used';
+    assert.equal(item('limits'), limits);
+    assert.equal(find(limits, x => hasClass(x, 'cs-val')).textContent, label);
+    assert.equal(find(limits, x => hasClass(x, 'cs-meter')).firstChild.style.width, Math.max(five, week) + '%');
+    for (const preview of [current, cards[0].children[1], cards[3].children[1]]) {
+      assert.ok(preview.children.some(part => part.textContent === label));
+    }
+  }
+  check(90, 20);
+  api.tick(now + 5000);
+  check(0, 20);
+  api.tick(now + 15000);
+  check(0, 0);
+  api.tick(now + 30000);
+  check(0, 0);
+  // Older frames cannot identify the planner by matching a percentage.
+  api.update({ ...options, snapshot: { ...frame, marshal: { provider: 'test', limit5hPct: 10, weeklyPct: 80 } } });
+  api.tick(now + 30000);
+  check(90, 20);
+});
+
+test('dismissal and action anchors survive refresh and clock ticks', async () => {
+  let menu, panel;
+  const { api, options, item, line, info } = await mount({
+    engine: el => { menu = el; }, details: { limits: el => { panel = el; } }
+  }, { now: '2026-01-01T12:01:00Z' });
+  const mode = item('mode');
+  mode.focus();
+  assert.equal(info.hidden, false);
+  mode.onkeydown({ key: 'Escape' });
+  api.update(options);
+  assert.equal(info.hidden, true);
+  api.tick('2026-01-01T12:02:00Z');
+  assert.equal(document.activeElement, mode);
+  assert.equal(info.hidden, true);
+  mode.click();
+  assert.equal(info.hidden, false);
+
+  item('engine').click();
+  api.update({ ...options, snapshot: { ...snapshot, marshal: { ...snapshot.marshal, model: 'two' } } });
+  api.tick('2026-01-01T12:03:00Z');
+  assert.equal(menu, item('engine'));
+  assert.equal(document.activeElement, menu);
+  assert.match(menu.getAttribute('aria-label'), /two/);
+  assert.equal(info.hidden, true);
+  item('limits').click();
+  api.update(options);
+  api.tick('2026-01-01T12:04:00Z');
+  assert.equal(panel, item('limits'));
+  assert.equal(document.activeElement, panel);
+  assert.equal(info.hidden, true);
+
+  line.clientWidth = 110;
+  line.resize();
+  const alternate = line.children.at(-1);
+  alternate.click();
+  api.update(options);
+  api.tick('2026-01-01T12:05:00Z');
+  assert.equal(menu, alternate);
+  assert.equal(document.activeElement, alternate);
+  assert.equal(alternate.hidden, false);
+  api.update({ ...options, callbacks: {} });
+  assert.equal(alternate.hidden, true);
+  assert.equal(document.activeElement, item('mode'));
+  assert.equal(alternate.getAttribute('aria-haspopup'), null);
+  line.clientWidth = 1440;
+  line.resize();
+  assert.equal(item('engine').getAttribute('aria-haspopup'), null);
+  assert.equal(find(item('engine'), el => hasClass(el, 'cs-chevron')), null);
+  item('engine').click();
+  assert.equal(menu, alternate);
+  assert.equal(info.hidden, false);
 });

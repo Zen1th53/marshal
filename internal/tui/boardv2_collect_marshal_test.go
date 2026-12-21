@@ -314,3 +314,41 @@ func TestFirstUseChipMarshalProviderInUse(t *testing.T) {
 		}
 	}
 }
+
+func TestV2MarshalPlannerResets(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	five, week := now.Add(time.Minute), now.Add(time.Hour)
+	q := usage.Quota{Provider: "codex", Known: true, AsOf: now, Model: "worker", Windows: []usage.Window{
+		{Label: "5h", LeftPercent: 10, ResetsAt: five, LimitID: "named", LimitModel: "planner"},
+		{Label: "5h", LeftPercent: 40, ResetsAt: five.Add(time.Minute)},
+		{Label: "wk", LeftPercent: 80, ResetsAt: week, LimitID: "named", LimitModel: "planner"},
+		{Label: "wk", LeftPercent: 80, ResetsAt: week.Add(time.Hour)},
+	}}
+	in := v2MarshalIn{Now: now, Chat: v2Chat{Live: true, Provider: "codex", Model: "planner"},
+		Quotas: map[string]usage.Quota{"codex": q}}
+	rows := limitsFor(t, buildV2Limits(in), "codex").Rows
+	if len(rows) != 4 {
+		t.Fatalf("expected planner and worker windows, got %+v", rows)
+	}
+	for _, row := range rows {
+		if row.OtherModel {
+			t.Fatalf("expected both models to apply in Limits: %+v", row)
+		}
+	}
+	m := buildV2Marshal(in)
+	if m.Limit5hPct != 10 || len(m.Limit5hResets) != 1 || m.Limit5hResets[0] != (vm.LimitReset{At: five, PercentLeft: 100}) ||
+		m.WeeklyPct != 80 || len(m.WeeklyResets) != 1 || m.WeeklyResets[0] != (vm.LimitReset{At: week, PercentLeft: 100}) {
+		t.Fatalf("planner resets = %+v", m)
+	}
+
+	// A second window for the same model still constrains the headline.
+	q.Windows[1].LimitID, q.Windows[1].LimitModel = "second", "planner"
+	q = providerRowQuota(q, "planner")
+	for _, read := range []func(usage.Quota, string, time.Time) (int, usage.Window){windowLeft, lastWindowLeft} {
+		left, resets := plannerLimit(q, "5h", now, read)
+		if left != 10 || len(resets) != 2 || resets[0] != (vm.LimitReset{At: five, PercentLeft: 40}) ||
+			resets[1] != (vm.LimitReset{At: five.Add(time.Minute), PercentLeft: 100}) {
+			t.Fatalf("overlapping planner windows = %d, %+v", left, resets)
+		}
+	}
+}

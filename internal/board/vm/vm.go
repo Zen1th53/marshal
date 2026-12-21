@@ -231,6 +231,13 @@ type Web struct {
 	LinkReused bool // the browser bearer was revoked after link reuse
 }
 
+// LimitReset is the planner's remaining percentage after a reported
+// deadline, accounting for any tighter windows still in effect.
+type LimitReset struct {
+	At          time.Time `json:"at"`
+	PercentLeft int       `json:"percentLeft"`
+}
+
 // Marshal is the Marshal pane and the Marshal segment of the top bar.
 type Marshal struct {
 	Provider      string // claude, codex, agy, opencode
@@ -244,6 +251,8 @@ type Marshal struct {
 	ContextWindow int
 	Limit5hPct    int // -1 unknown; percent left
 	WeeklyPct     int // -1 unknown; percent left
+	Limit5hResets []LimitReset
+	WeeklyResets  []LimitReset
 	LimitsStale   bool
 	ChatBound     bool
 	InputClear    bool

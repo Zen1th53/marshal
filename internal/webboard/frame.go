@@ -183,6 +183,9 @@ type Marshal struct {
 	ChatBound     bool   `json:"chatBound"`
 	InputClear    bool   `json:"inputClear"`
 	InputKnown    bool   `json:"inputKnown"`
+
+	Limit5hResets []vm.LimitReset `json:"limit5hResets,omitempty"`
+	WeeklyResets  []vm.LimitReset `json:"weeklyResets,omitempty"`
 }
 
 type Stage struct {
@@ -653,6 +656,7 @@ func FromBoard(b vm.Board) Frame {
 		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, DeliveryBranch: b.NowLine.DeliveryBranch, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, StallWaiting: b.NowLine.StallWaiting, EarlierRuns: b.NowLine.EarlierRuns, FromYou: b.NowLine.FromYou, FromYouArchitecture: b.NowLine.FromYouArchitecture, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatStartup: b.NowLine.ChatStartup, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending, NotDeliveredBranch: b.NowLine.NotDeliveredBranch},
 		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, ModelDefault: b.Marshal.ModelDefault, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
 			ContextPct: b.Marshal.ContextPct, ContextUsed: b.Marshal.ContextUsed, ContextWindow: b.Marshal.ContextWindow,
+			Limit5hResets: b.Marshal.Limit5hResets, WeeklyResets: b.Marshal.WeeklyResets,
 			Limit5hPct: b.Marshal.Limit5hPct, WeeklyPct: b.Marshal.WeeklyPct, ChatBound: b.Marshal.ChatBound,
 			InputClear: b.Marshal.InputClear, InputKnown: b.Marshal.InputKnown},
 		Plan: Plan{Title: b.Plan.Title, Accepted: b.Plan.Accepted, Stages: []Stage{}, Done: b.Plan.Done, Active: b.Plan.Active,

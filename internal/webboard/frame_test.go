@@ -119,7 +119,8 @@ var excluded = map[string]bool{
 
 func TestFrameMapsEveryField(t *testing.T) {
 	pairs := map[reflect.Type]reflect.Type{
-		// Task.ReviewWait is sent as the view model's own type.
+		// These fields use the view model types on the wire.
+		reflect.TypeOf(vm.LimitReset{}):         reflect.TypeOf(vm.LimitReset{}),
 		reflect.TypeOf(vm.ReviewWait{}):         reflect.TypeOf(vm.ReviewWait{}),
 		reflect.TypeOf(vm.ArchitectureStatus{}): reflect.TypeOf(vm.ArchitectureStatus{}),
 		reflect.TypeOf(vm.Board{}):              reflect.TypeOf(Frame{}), reflect.TypeOf(vm.TopBar{}): reflect.TypeOf(TopBar{}),
@@ -447,6 +448,9 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 // state it names, so none is removed until its replacement is on the page
 // and no consumer reads it.
 var retained = map[string]string{
+	"Marshal.limit5hResets": "the standalone status line advances planner usage on the shared clock",
+	"Marshal.weeklyResets":  "the standalone status line advances weekly planner usage independently",
+
 	"TopBar.clock":         "the page keeps its own clock",
 	"Lane.stale":           "the page derives staleness from lastSignal",
 	"Lane.modelWaitSec":    "waiting is told by Lane.waiting",
@@ -574,5 +578,26 @@ func TestFrameCarriesTaskAndLaneWorkerChoice(t *testing.T) {
 	}
 	if lane.Provider != "codex" || lane.Model != "gpt-6.2-sol" || lane.Effort != "high" {
 		t.Fatalf("lane = %+v", lane)
+	}
+}
+
+func TestFramePlannerResets(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	b := vm.Board{Marshal: vm.Marshal{
+		Limit5hPct: 10, WeeklyPct: 80,
+		Limit5hResets: []vm.LimitReset{{At: now.Add(time.Minute), PercentLeft: 100}},
+		WeeklyResets:  []vm.LimitReset{{At: now.Add(time.Hour), PercentLeft: 100}},
+	}}
+	body, err := encodeFrame(FromBoard(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{
+		`"limit5hResets":[{"at":"2026-01-01T12:01:00Z","percentLeft":100}]`,
+		`"weeklyResets":[{"at":"2026-01-01T13:00:00Z","percentLeft":100}]`,
+	} {
+		if !strings.Contains(string(body), field) {
+			t.Errorf("missing %s", field)
+		}
 	}
 }
