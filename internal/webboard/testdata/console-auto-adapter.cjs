@@ -211,6 +211,10 @@ const scenarios = {
     assert.equal(preview.op, 'run/stop');
     assert.equal(preview.preview, true);
     assert.equal(preview.runId, 'run');
+    // A live frame redraws Stop itself; its confirmation stays available.
+    const busy = JSON.parse(JSON.stringify(p.board.frame()));
+    busy.activity.unshift({text: 'T1 rebuilt'});
+    p.context.onFrame(JSON.stringify(busy));
     await confirm(p);
     assert.equal(p.requests.at(-1).body.op, 'run/stop');
     assert.equal(p.requests.at(-1).body.preview, undefined);
@@ -230,6 +234,7 @@ const scenarios = {
     p.context.onFrame(JSON.stringify(later));
     assert.ok(p.text().includes('T2 started'));
     assert.notEqual(p.button('Send'), pressed, 'Send was redrawn');
+    assert.equal(p.document.activeElement.textContent, 'Confirm', 'typing Enter still confirms');
     await confirm(p);
     assert.equal(box.value, '', 'the applied note leaves the editor');
     p.show();
@@ -263,6 +268,59 @@ const scenarios = {
     assert.equal(sent.action, 'decide');
     assert.equal(sent.choice, 'requirements.confirm');
     assert.equal(sent.cardRevision, 'req-1');
+    p.view.dispose();
+  },
+
+  async architecture() {
+    const p = await mount(servers[0]);
+    // A review this page already holds opens in place; nothing is sent.
+    const held = JSON.parse(JSON.stringify(p.board.frame()));
+    held.review = {key: 'review-1', readOnly: false};
+    p.context.onFrame(JSON.stringify(held));
+    await p.button('Open review').click();
+    assert.deepEqual(p.hashes, ['#architecture']);
+    assert.equal(p.requests.length, 0);
+    // A read-only one does not count: the Board is asked for the review.
+    held.review.readOnly = true;
+    held.activity.unshift({text: 'Review withdrawn'});
+    p.context.onFrame(JSON.stringify(held));
+    await p.button('Open review').click();
+    assert.equal(p.requests.length, 1);
+    assert.equal(p.requests[0].body.choice, 'architecture.open');
+    assert.equal(p.context.location.hash, '#architecture', 'the page follows the accepted request');
+    p.view.dispose();
+  },
+
+  async delivery() {
+    const p = await mount(servers[0]);
+    assert.equal(p.visible('h2')[0].textContent, 'The result waits on you.');
+    assert.equal(p.button('Return T1'), undefined, 'the delivery card offers no task return');
+    await p.button('Not now').click();
+    assert.equal(p.requests.at(-1).body.value, 'defer');
+    await p.button('Deliver').click();
+    assert.equal(p.requests.at(-1).body.value, 'allow');
+    p.view.dispose();
+  },
+
+  async handin() {
+    const p = await mount(servers[0]);
+    const reason = p.visible('input')[0];
+    reason.value = 'Handle empty input';
+    await p.button('Return T1').click();
+    assert.equal(p.requests.at(-1).body.preview, true);
+    await confirm(p);
+    assert.equal(p.requests.at(-1).body.payload.reason, 'Handle empty input');
+    await p.button('Approve delivery').click();
+    assert.equal(p.requests.at(-1).body.op, 'run/close');
+    await confirm(p);
+    p.view.dispose();
+  },
+
+  async failed() {
+    const p = await mount(servers[0]);
+    assert.equal(p.visible('h2')[0].textContent, 'The run failed.');
+    assert.equal(p.button('Stop'), undefined);
+    assert.doesNotMatch(p.text(), /Done, |passed|accepted\./);
     p.view.dispose();
   },
 

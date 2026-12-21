@@ -35,16 +35,18 @@ export function autoNoteRoute(text, frame) {
 //   navigate(hash), and optionally reviewHanded() (an architecture review
 //   handed to this page by a link).
 export function mountConsoleAutoAdapter(host, board) {
-  let live = true;
+  let live = true, latest = null;
   const bound = run => (...args) => live ? run(...args) : undefined;
   const view = mountConsoleAuto(host, {
     work: bound((cap, payload, button) => board.previewSetting(board.newWorkRequest(cap, payload), button)),
     mode: bound((cap, value, button) => board.previewSetting(board.newSettingRequest(cap, value), button)),
     decide: bound((choice, extra, label, shown) => {
       // An architecture review this page already holds opens in place,
-      // as the Home card does; otherwise the Board hands it over.
+      // as the Home card does; otherwise the Board hands it over. The view
+      // is not redrawn when only the review changes, so ask the last frame.
+      const review = latest && latest.review;
       if (choice.id === "architecture.open" &&
-          ((shown.review && !shown.review.readOnly) || (board.reviewHanded && board.reviewHanded()))) {
+          ((review && !review.readOnly) || (board.reviewHanded && board.reviewHanded()))) {
         board.navigate("#architecture");
         return undefined;
       }
@@ -83,7 +85,8 @@ export function mountConsoleAutoAdapter(host, board) {
     // connected) and pending is true while the page sends an action.
     update(frame, {downAt = 0, pending = false} = {}) {
       if (!live) return;
-      view.update(frame || null, {stale: !!downAt, pending: !!pending});
+      latest = frame || null;
+      view.update(latest, {stale: !!downAt, pending: !!pending});
     },
     // dispose removes the view and drops every later callback. It returns
     // true when focus was inside, so the shell can move focus back.

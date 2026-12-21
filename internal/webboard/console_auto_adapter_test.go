@@ -117,6 +117,19 @@ func TestConsoleAutoAdapter(t *testing.T) {
 		{ID: "inbox.decide", Key: "a", Label: "allow once", Value: "allow"},
 		{ID: "inbox.return", Key: "r", Label: "return with a reason"},
 	}}
+	architecture := working
+	architecture.Decision = &vm.Decision{Kind: "architecture", Title: "Review the architecture", Revision: "arch-1",
+		Choices: []vm.Choice{{ID: "architecture.open", Key: "o", Label: "Open review"}}}
+	delivery := working
+	delivery.Decision = &vm.Decision{Kind: "delivery", Title: "Deliver the result?", Revision: "delivery-1", Choices: []vm.Choice{
+		{ID: "from-you.decide", Value: "allow", Key: "y", Label: "Deliver"},
+		{ID: "from-you.decide", Value: "defer", Key: "n", Label: "Not now"},
+	}}
+	failed := working
+	failed.Top.State = "FAILED"
+	failed.NowLine = vm.NowLine{Work: "The parser build failed."}
+	taskReturn := SettingCapability{Op: "task/return", Target: Target{Kind: "task", ID: "T1"}, RunID: "run", AttemptID: "attempt-2"}
+	closeRun := SettingCapability{Op: "run/close", Target: Target{Kind: "run", ID: "run"}, RunID: "run", AttemptID: "close"}
 	choosing := working
 	choosing.Top.ChooseWorkMode = true
 	sent := Result{Status: "sent", Text: "Sent."}
@@ -152,6 +165,40 @@ func TestConsoleAutoAdapter(t *testing.T) {
 		{"decision", []server{{"project", decision, autoRunCaps, sent}}, func(t *testing.T, got [][]Action) {
 			if len(got[0]) != 1 || got[0][0].Choice != "requirements.confirm" || got[0][0].Revision != "req-1" {
 				t.Fatalf("Board received %+v, want one bound requirements.confirm", got[0])
+			}
+		}},
+		{"architecture", []server{{"project", architecture, autoRunCaps, sent}}, func(t *testing.T, got [][]Action) {
+			if len(got[0]) != 1 || got[0][0].Choice != "architecture.open" || got[0][0].Revision != "arch-1" {
+				t.Fatalf("Board received %+v, want one bound architecture.open", got[0])
+			}
+		}},
+		{"delivery", []server{{"project", delivery, append([]SettingCapability{taskReturn}, autoRunCaps...), sent}}, func(t *testing.T, got [][]Action) {
+			var values []string
+			for _, a := range got[0] {
+				if a.Command != nil || a.Choice != "from-you.decide" || a.Revision != "delivery-1" {
+					t.Fatalf("Board received %+v, want only delivery choices", a)
+				}
+				values = append(values, a.Value)
+			}
+			if strings.Join(values, ",") != "defer,allow" {
+				t.Fatalf("delivery values %v, want defer then allow", values)
+			}
+		}},
+		{"handin", []server{{"project", working, []SettingCapability{taskReturn, closeRun}, sent}}, func(t *testing.T, got [][]Action) {
+			if len(got[0]) != 2 || got[0][0].Command == nil || got[0][1].Command == nil {
+				t.Fatalf("Board received %+v, want a return and a close", got[0])
+			}
+			back, end := got[0][0].Command, got[0][1].Command
+			if back.Op != "task/return" || back.RunID != "run" || back.AttemptID != "attempt-2" || !strings.Contains(back.Value, "Handle empty input") {
+				t.Fatalf("return %+v is not bound to the hand-in and its reason", back)
+			}
+			if end.Op != "run/close" || end.AttemptID != "close" {
+				t.Fatalf("close %+v is not bound to its control", end)
+			}
+		}},
+		{"failed", []server{{"project", failed, autoRunCaps, sent}}, func(t *testing.T, got [][]Action) {
+			if len(got[0]) != 0 {
+				t.Fatalf("Board received %+v from a failed run's view", got[0])
 			}
 		}},
 		{"inbox", []server{{"project", inbox, nil, question}}, func(t *testing.T, got [][]Action) {
