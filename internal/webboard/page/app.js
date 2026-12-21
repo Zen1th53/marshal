@@ -196,6 +196,7 @@
   function applyRoute(focus) {
     route = readRoute();
     var inConsole = route.name === "console";
+    if (!inConsole && consoleStatus) consoleStatus.dismiss();
     if (inConsole && arvFullOn) arvFull(false);
     $("board-shell").hidden = inConsole;
     $("console-shell").hidden = !inConsole;
@@ -789,6 +790,30 @@
       .replace(/ \(y, or tell the Marshal\)/g, "");
   }
 
+  var statusLoading;
+  function updateConsoleStatus(f) {
+    if (consoleStatus) {
+      consoleStatus.update(f, $("offline").hidden);
+      return;
+    }
+    if (statusLoading || !f || !f.settingsActions || !f.settingsActions.console) return;
+    statusLoading = import("/console-status-controller.js").then(function (module) {
+      consoleStatus = module.mountStatus($("console-status"), $("console-edit-status"), {
+        preview: function (cap, value, trigger, notify) {
+          var body = newSettingRequest(cap, value);
+          return previewSetting(body, trigger, null, notify);
+        },
+        cancel: function () {
+          if (commandPreview && commandPreview.notify) closeCommandPreview();
+        }
+      });
+      if (route.name === "console") updateConsoleStatus(frame);
+    }).catch(function () {
+      setText("console-offline", "Could not load the status line. Reload the Board to try again.");
+      show("console-offline", true);
+    });
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var lead = (f && f.top.state) || "Marshal Console";
@@ -797,7 +822,9 @@
       !f.decision && !f.paused && !f.lastRun && !f.nowLine.chatPrompt && !f.nowLine.chatStartup &&
       !f.nowLine.chatQueued && !(f.marshalSays && f.marshalSays.text);
     var display = f && f.settingsActions && f.settingsActions.console;
-    var dots = empty && !(display && display.preference && display.preference.hideDots === true);
+    updateConsoleStatus(f);
+    var dots = empty && !(f.thread && f.thread.turns && f.thread.turns.length) &&
+      !(display && display.preference && display.preference.hideDots === true);
     if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
     setText("console-project", project);
@@ -4235,6 +4262,7 @@
   };
 
   var settingStorage = "marshal-board-setting-request";
+  var consoleStatus;
   var settingSubmitted = settingStorage + "-submitted";
   var interruptedStorage = settingStorage + "-interrupted";
   var settingReceiptTimer = null;
@@ -4645,6 +4673,7 @@
   var buildReceiptWaiting = false;
   function showSettingReceipt(body, r) {
     var waiting = r.status === "queued" || r.status === "applying";
+    if (consoleStatus && body.target.id === "console-display") consoleStatus.receipt(body, r);
     if (r.status === "interrupted") saveInterruptedReceipt(body, r);
     feedback(r.code === "queued_for_chat" ? "wait" : r.status === "applied" ? "ok" : waiting ? "wait" : "bad", receiptMessage(r));
     buildReceiptWaiting = waiting && (body.op === "manual/build" || body.op === "manual/build.skip-tests" || body.op === "manual/build.from-scratch");
@@ -4670,6 +4699,7 @@
     return refresh();
   }
   function commandQuestion(body) {
+    if (body.op === "settings/set" && body.target.id === "console-display") return "Save this Console layout?";
     var p = body.payload, id = body.target.id, capability = commandCapability(body);
     var task = "task " + (capability && capability.taskId || id);
     var buildWorker = capability && capability.worker ? " with " + capability.worker : "";
@@ -4738,6 +4768,7 @@
     return question;
   }
   function closeCommandPreview() {
+    if (commandPreview && commandPreview.notify) commandPreview.notify("closed");
     if (commandPreview && commandPreview.panel) commandPreview.panel.remove();
     commandPreview = null;
   }
@@ -4761,14 +4792,15 @@
       placeCommandPreview(preview);
     }
   }
-  function previewSetting(body, trigger, clearDraft) {
+  function previewSetting(body, trigger, clearDraft, notify) {
     var unresolved = sessionStorage.getItem(settingSubmitted);
     if (unresolved && unresolved !== body.requestId) {
+      if (notify) notify("unresolved");
       feedback("wait", "Checking the previous action…");
       return recoverSetting();
     }
     closeCommandPreview();
-    var preview = {body: body, trigger: trigger, anchor: trigger && trigger.parentElement.closest("[id]"), route: route};
+    var preview = {body: body, notify: notify, trigger: trigger, anchor: trigger && trigger.parentElement.closest("[id]"), route: route};
     feedback("wait", "Preparing confirmation…");
     commandPreview = preview;
     // A newly generated request ID has never been submitted.
@@ -4776,8 +4808,14 @@
     return prior.then(function (receipt) {
       if (commandPreview !== preview) return;
       if (receipt) { closeCommandPreview(); return showSettingReceipt(body, receipt); }
+      var beforePreview = frame;
       return refresh().then(function () {
         if (commandPreview !== preview) return;
+        if (notify && frame === beforePreview) {
+          closeCommandPreview();
+          notify("refused");
+          return;
+        }
         return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})).then(function (r) {
           if (commandPreview !== preview) return;
           body.confirmation = r.confirmation;
@@ -4789,6 +4827,7 @@
           confirm.type = cancel.type = "button";
           panel.appendChild(confirm); panel.appendChild(cancel);
           placeCommandPreview(preview);
+          if (notify) notify("confirm");
           feedback("", "");
           confirm.focus();
           cancel.onclick = function () {
@@ -4800,18 +4839,26 @@
             if (commandPreview !== preview) return;
             confirm.disabled = true;
             feedback("wait", "Sending the action…");
+            var beforeConfirm = frame;
             return refresh().then(function () {
               checkCommandPreview();
               if (commandPreview !== preview) return;
+              if (notify && frame === beforeConfirm) {
+                closeCommandPreview();
+                notify("refused");
+                return;
+              }
               try {
                 rememberSetting(body);
                 sessionStorage.setItem(settingSubmitted, body.requestId);
               } catch (e) {
                 confirm.disabled = false;
+                if (notify) notify("storage");
                 feedback("bad", "Browser storage is unavailable. Enable it before confirming.");
                 return;
               }
               if (clearDraft) submittedComposer = {requestId: body.requestId, clearDraft: clearDraft};
+              if (notify) notify("submitted", body.requestId);
               closeCommandPreview();
               return settingPost(body).then(function (receipt) {
                 return showSettingReceipt(body, receipt);
@@ -4823,6 +4870,7 @@
     }).catch(function (e) {
       if (commandPreview !== preview) return;
       closeCommandPreview();
+      if (notify) notify("refused");
       feedback("bad", e.message, e.commandFailureSequence);
     });
   }
@@ -4839,6 +4887,7 @@
       if (!current || current.requestId !== body.requestId) return;
       if (r) return showSettingReceipt(body, r);
       if (admitted) { scheduleSettingReceipt(true); return; }
+      if (consoleStatus) consoleStatus.uncertain(body);
       if (body.draftLost) {
         // The server never saw it and the draft stayed in the closed page.
         forgetSetting();
@@ -4853,6 +4902,7 @@
     }).catch(function (e) {
       var current = savedSetting();
       if (!current || current.requestId !== body.requestId) return;
+      if (consoleStatus) consoleStatus.uncertain(body);
       if (e.status !== 401 && e.status !== 409) {
         feedback("wait", "Checking the previous action’s outcome…");
         scheduleSettingReceipt(admitted);
@@ -5071,6 +5121,7 @@
 
   function tick() {
     var now = new Date();
+    if (route.name === "console" && consoleStatus) consoleStatus.tick(now);
     var c = $("t-clock");
     c.textContent = pad(now.getHours()) + ":" + pad(now.getMinutes());
     c.setAttribute("datetime", now.toISOString());

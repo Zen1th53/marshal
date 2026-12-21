@@ -458,6 +458,8 @@ var static = map[string]struct{ name, contentType string }{
 	"/app.css":            {"page/app.css", "text/css; charset=utf-8"},
 	"/console-status.js":  {"page/console-status.js", "text/javascript; charset=utf-8"},
 	"/console-status.css": {"page/console-status.css", "text/css; charset=utf-8"},
+
+	"/console-status-controller.js": {"page/console-status-controller.js", "text/javascript; charset=utf-8"},
 }
 
 func deny(w http.ResponseWriter, status int, text string) {

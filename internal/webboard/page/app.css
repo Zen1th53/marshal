@@ -920,6 +920,12 @@ main { max-width: none; padding-inline: var(--space-6); }
   display:flex; align-items:center; gap:12px; padding:0 12px; border-top:1px solid var(--line);
   color:var(--muted); font:12.5px var(--mono);
 }
+#console-status { min-width:0; }
+#console-edit-status, #console-shell .cs-editor .cs-save button {
+  min-height:44px; padding-inline:8px; color:var(--accent); font:inherit;
+}
+#console-shell .cs-save { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+#console-shell .cs-save [role="status"] { flex-basis:100%; }
 #console-project { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #console-shell a {
   display:flex; align-items:center; margin-left:auto; padding:0 8px; min-height:44px;
