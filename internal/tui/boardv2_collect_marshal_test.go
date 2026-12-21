@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // v2Fixture is the readiness screen's machine: claude runs the Marshal
@@ -312,6 +314,28 @@ func TestFirstUseChipMarshalProviderInUse(t *testing.T) {
 		if c.name == "claude" && c.state != "in use" {
 			t.Fatalf("claude chip %+v", c)
 		}
+	}
+}
+
+func TestV2MarshalOversizedPlannerResetFrame(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	oversized := time.Unix(now.UnixMilli(), 0)
+	week := now.Add(time.Hour)
+	q := usage.Quota{Provider: "codex", Known: true, AsOf: now, Windows: []usage.Window{
+		{Label: "5h", LeftPercent: 17, ResetsAt: oversized},
+		{Label: "wk", LeftPercent: 68, ResetsAt: week},
+	}}
+	in := v2MarshalIn{Now: now, Chat: v2Chat{Live: true, Provider: "codex"},
+		Quotas: map[string]usage.Quota{"codex": q}}
+	b := vm.Board{Now: now, Marshal: buildV2Marshal(in), Limits: buildV2Limits(in)}
+	frame := webboard.FromBoard(b)
+	if _, err := json.Marshal(frame); err != nil {
+		t.Fatal(err)
+	}
+	m := frame.Marshal
+	if m.Limit5hPct != 17 || len(m.Limit5hResets) != 0 || m.WeeklyPct != 68 ||
+		len(m.WeeklyResets) != 1 || m.WeeklyResets[0] != (vm.LimitReset{At: week, PercentLeft: 100}) {
+		t.Fatalf("projected planner limits = %+v", m)
 	}
 }
 
