@@ -21126,8 +21126,13 @@
     },
     {
       "path": "internal/webboard/frame.go",
-      "sha256": "8134f8f4aa39b5159aa0562fb9cbb08818b5353a9a93667daa68625bf417fc2f",
-      "bytes": 36293
+      "sha256": "463cd176708441cb3777d56ba84ff7a81a9141eb2f99db56b7b30232720bed66",
+      "bytes": 37561
+    },
+    {
+      "path": "internal/webboard/frame_first_use_test.go",
+      "sha256": "598e9d1785b40368023b22ce7dd5330e8677cd890a5404c3ff1a6b9d3a16fd85",
+      "bytes": 3476
     },
     {
       "path": "internal/webboard/frame_settings.go",
@@ -21141,8 +21146,8 @@
     },
     {
       "path": "internal/webboard/frame_test.go",
-      "sha256": "c38c7de9e2c7a82fa5819415a4fe6f910cce172d1aea7a552b4d21e035622428",
-      "bytes": 24771
+      "sha256": "14174b7527c194ea6ea1ccec06ad9c6ea472e1418ef3381cd7364062163bc4ca",
+      "bytes": 25091
     },
     {
       "path": "internal/webboard/freeze_unix_test.go",
