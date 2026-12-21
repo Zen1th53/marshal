@@ -750,6 +750,7 @@ type ownerAsk struct {
 	inbox bool
 	kind  string
 	ref   string // the Inbox selection route and the target key
+	turn  bool   // the Manual command outside the inbox
 }
 
 // The refs of the inbox lines a click reaches (boardv2_mouse.go).
@@ -837,7 +838,9 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(false, "plan refused "+goalElapsed(in.now.Sub(r.since))+" ago, no fix yet: open the Marshal chat")
 	}
 	if t := in.manualTurn; t != nil && t.broken == "" && t.step != "merge" {
-		add(false, t.ask())
+		if line := homeAskLine(t.ask()); line != "" {
+			out = append(out, ownerAsk{line: line, turn: true})
+		}
 	}
 	for _, line := range manualInboxAsks(in.run, turn) {
 		if !pausedMerge || line != turn.ask() {
@@ -948,6 +951,7 @@ type fromYouItem struct {
 	line   string
 	ok     bool
 	card   bool
+	turn   bool
 }
 
 func fromYou(in flowIn) (string, bool) {
@@ -1037,7 +1041,7 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	}
 	for _, ask := range ownerAsks(in) {
 		if (b == nil || ask.kind == "") && pick(decisionUrgency(ask.kind, false, archBlocks), ask.line) {
-			best.source = vm.AttentionOwner
+			best.source, best.turn = vm.AttentionOwner, ask.turn
 			if ask.inbox {
 				best.source = vm.AttentionInbox
 			}

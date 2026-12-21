@@ -96,6 +96,14 @@ type HomeFacts struct {
 	UnknownOverlap             bool
 	AnswerPending              bool
 	PlanDuplicates             int
+	// SentGate: the selected plan card's reply was sent and no pending
+	// request it resolves remains, so it waits for the Marshal, not the owner.
+	SentGate bool
+	// TurnAside: a Manual command outside the inbox waits behind another
+	// selected item.
+	TurnAside bool
+	// StateAside is the header state with a pending saved answer set aside.
+	StateAside string
 }
 
 func consoleAttention(b Board) *Attention {
@@ -116,7 +124,7 @@ func consoleAttention(b Board) *Attention {
 	}
 	var kind AttentionKind
 	switch {
-	case b.Decision != nil && !b.Decision.AnswerPending && !(b.Decision.MemoryRequest && b.Home.OptionalMemory > 0):
+	case b.Decision != nil && !b.Decision.AnswerPending && !(b.Decision.MemoryRequest && b.Home.OptionalMemory > 0) && !b.Home.SentGate:
 		kind = AttentionDecision
 	case b.Paused != nil:
 		kind = AttentionPause
@@ -158,11 +166,19 @@ func consoleAttention(b Board) *Attention {
 		// A terminal dialog stays alongside the selected Home command.
 		remaining++
 	}
+	if b.Home.TurnAside {
+		remaining++
+	}
 	a.Remaining = &remaining
 	return a
 }
 
 func consoleRun(b Board, attention *Attention) RunState {
+	if b.Top.State == "YOUR TURN" && b.Home.AnswerPending && b.Home.StateAside != "" {
+		// A saved answer is no owner turn, shown or dismissed: the run
+		// state beneath it holds.
+		b.Top.State = b.Home.StateAside
+	}
 	switch {
 	case b.Home.OwnerGoalSent || b.Top.State == "PLANNING":
 		// A new goal can precede retirement of the previous run.

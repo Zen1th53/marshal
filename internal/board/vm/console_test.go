@@ -198,3 +198,51 @@ func TestConsoleHomeSelection(t *testing.T) {
 	b.Inbox.Fallback = true
 	check(b, AttentionChat, new(0))
 }
+
+func TestConsoleFactsSetAside(t *testing.T) {
+	// A sent plan gate waits for the Marshal: an independent request still
+	// asks the owner, the gate alone does not.
+	b := Board{Decision: &Decision{Kind: "plan", UncountedGate: true}, Home: HomeFacts{SentGate: true, DecisionOutsideInbox: true}}
+	if c := ProjectConsole(b); c.Attention != nil || c.Run != "" {
+		t.Fatalf("sent gate: %+v", c)
+	}
+	b.Inbox = Inbox{Count: 1, Lines: []string{"read"}}
+	if a := ProjectConsole(b).Attention; !reflect.DeepEqual(a, &Attention{Kind: AttentionInbox, Remaining: new(0)}) {
+		t.Fatalf("sent gate and request: %+v", a)
+	}
+	b.Home.SentGate = false
+	if a := ProjectConsole(b).Attention; !reflect.DeepEqual(a, &Attention{Kind: AttentionDecision, Remaining: new(1)}) {
+		t.Fatalf("eligible gate and request: %+v", a)
+	}
+
+	// A Manual command outside the inbox behind the selected decision.
+	b = Board{Decision: &Decision{Kind: "inbox"}, Inbox: Inbox{Count: 1, Lines: []string{"keep memory"}}, Home: HomeFacts{TurnAside: true}}
+	if a := ProjectConsole(b).Attention; !reflect.DeepEqual(a, &Attention{Kind: AttentionDecision, Remaining: new(1)}) {
+		t.Fatalf("turn aside: %+v", a)
+	}
+	b.Home.UnknownOverlap = true
+	if a := ProjectConsole(b).Attention; !reflect.DeepEqual(a, &Attention{Kind: AttentionDecision}) {
+		t.Fatalf("unknown overlap: %+v", a)
+	}
+
+	// A saved answer, shown or dismissed, keeps the state beneath it.
+	for _, decision := range []*Decision{{Kind: "ask", AnswerPending: true}, nil} {
+		screen := ScreenDecision
+		if decision == nil {
+			screen = ScreenRunning
+		}
+		b = Board{Top: TopBar{State: "YOUR TURN"}, Screen: screen, Decision: decision, Inbox: Inbox{Count: 1}, Home: HomeFacts{AnswerPending: true, StateAside: "RUNNING"}}
+		if c := ProjectConsole(b); c.Run != RunWorking || c.Attention != nil {
+			t.Fatalf("saved answer %v: %+v", decision, c)
+		}
+		b.Home.StateAside = "NOT RUNNING"
+		if c := ProjectConsole(b); c.Run != RunBlocked || c.Attention != nil {
+			t.Fatalf("saved answer, no worker %v: %+v", decision, c)
+		}
+	}
+	b.Home = HomeFacts{StateAside: "RUNNING"}
+	b.Inbox = Inbox{}
+	if c := ProjectConsole(b); c.Run == RunWorking {
+		t.Fatalf("state set aside without a saved answer: %+v", c)
+	}
+}

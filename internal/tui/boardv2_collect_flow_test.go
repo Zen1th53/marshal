@@ -5,6 +5,7 @@ package tui
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -562,7 +563,7 @@ func TestConsoleCollectedDecisions(t *testing.T) {
 	}
 	in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
 	in.v.gates = []ownerGate{{kind: decisionPlan, title: "plan"}}
-	in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve"})}
+	in.v.board.Inbox = []boardmodel.InboxItem{planApproveRequest("R-1", "PLAN-1", 1)}
 	check(in, decisionPlan, 0)
 	in.v.board.Inbox[0].Request.OwnerConfirmation = true
 	check(in, decisionPlan, 1)
@@ -712,6 +713,43 @@ func TestConsoleOptionalMemory(t *testing.T) {
 			}
 		}
 	}
+	// A Manual command outside the inbox waits whether or not an offer is
+	// shown beside it. The governed edition keeps memory a required decision.
+	for _, step := range []string{"build", "close"} {
+		in := flowWith(flowRun(marshal.Dispatching, 1, 0, 0), nil, nil)
+		in.manual = true
+		in.manualTurn = &manualTurn{step: step, task: "T01"}
+		in.v.board.Inbox = []boardmodel.InboxItem{memory}
+		d := inboxDecision(memory)
+		b := vm.Board{Top: flowTop(in), NowLine: flowNowLine(in), Inbox: flowInbox(in), Decision: &d.card}
+		applyFromYou(in, &b)
+		if b.Top.State != "YOUR TURN" || b.Inbox.Count != 1 || b.Decision == nil || b.NowLine.FromYou != d.card.Title {
+			t.Fatalf("%s: legacy state %q, inbox %+v, from you %q", step, b.Top.State, b.Inbox, b.NowLine.FromYou)
+		}
+		shown := vm.ProjectConsole(b)
+		b.Decision = nil
+		applyFromYou(in, &b)
+		dismissed := vm.ProjectConsole(b)
+		for _, tc := range []struct {
+			name string
+			c    vm.Console
+			kind vm.AttentionKind
+			left int
+		}{
+			{"shown", shown, vm.AttentionOwner, 0},
+			{"dismissed", dismissed, vm.AttentionOwner, 0},
+		} {
+			if !marshal.ManualSafeguardsOptional {
+				tc.left = 1
+				if tc.name == "shown" {
+					tc.kind = vm.AttentionDecision
+				}
+			}
+			if a := tc.c.Attention; tc.c.Run != vm.RunNeedsYou || a == nil || a.Kind != tc.kind || a.Remaining == nil || *a.Remaining != tc.left {
+				t.Fatalf("%s %s: %+v, attention %+v, want %s with %d remaining", step, tc.name, tc.c, a, tc.kind, tc.left)
+			}
+		}
+	}
 }
 
 func TestConsoleClosedManualGoalTurn(t *testing.T) {
@@ -749,29 +787,188 @@ func TestConsoleClosedManualGoalTurn(t *testing.T) {
 	}
 }
 
+func planApproveRequest(runID, planID string, version int64) boardmodel.InboxItem {
+	r := permission.Request{Kind: "marshal-command", Object: "/marshal approve", RunID: runID}
+	if planID != "" {
+		data, _ := json.Marshal(app.PlanApprovalSnapshot{PlanID: planID, PlanVersion: version})
+		r.ApprovalBinding = string(data)
+	}
+	return boardmodel.NewInboxItem(r)
+}
+
+func TestConsolePlanApprovalMembership(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	exact := planApproveRequest("R-1", "PLAN-1", 1)
+	again := exact
+	again.Request.Detail = "asked again"
+	unbound := planApproveRequest("R-1", "", 0)
+	garbled := unbound
+	garbled.Request.ApprovalBinding = "{"
+	read := boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})
+	for _, tc := range []struct {
+		name  string
+		items []boardmodel.InboxItem
+		left  *int
+	}{
+		{"exact match", []boardmodel.InboxItem{exact}, new(0)},
+		{"exact match and request", []boardmodel.InboxItem{read, exact}, new(1)},
+		{"other run", []boardmodel.InboxItem{planApproveRequest("R-2", "PLAN-1", 1)}, new(1)},
+		{"unbound run", []boardmodel.InboxItem{planApproveRequest("", "PLAN-1", 1)}, new(1)},
+		{"other revision", []boardmodel.InboxItem{planApproveRequest("R-1", "PLAN-1", 2)}, new(1)},
+		{"other plan", []boardmodel.InboxItem{planApproveRequest("R-1", "PLAN-2", 1)}, new(1)},
+		{"other run and exact match", []boardmodel.InboxItem{planApproveRequest("R-2", "PLAN-1", 1), exact}, new(1)},
+		{"missing binding", []boardmodel.InboxItem{unbound}, nil},
+		{"unreadable binding", []boardmodel.InboxItem{garbled}, nil},
+		{"missing binding beside exact match", []boardmodel.InboxItem{exact, unbound}, nil},
+		{"two exact matches", []boardmodel.InboxItem{exact, again}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
+			in.v.gates = []ownerGate{{kind: decisionPlan, key: "plan"}}
+			in.v.board.Inbox = tc.items
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			// Legacy: the gate and every request are listed and counted, and
+			// the plan card stays the selected decision.
+			if b.Decision == nil || b.Decision.Kind != decisionPlan || b.Inbox.Count != 1+len(tc.items) || len(b.Inbox.Lines) != b.Inbox.Count {
+				t.Fatalf("decision %+v, inbox %+v", b.Decision, b.Inbox)
+			}
+			a := vm.ProjectConsole(b).Attention
+			if a == nil || a.Kind != vm.AttentionDecision || !reflect.DeepEqual(a.Remaining, tc.left) {
+				t.Fatalf("attention %+v, facts %+v, want %v remaining", a, b.Home, tc.left)
+			}
+		})
+	}
+}
+
 func TestConsoleSentPlanGate(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	defer v2Cards.Delete(w)
 	read := boardmodel.NewInboxItem(permission.Request{Kind: "read", Object: "file"})
-	approve := boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve"})
+	approve := planApproveRequest("R-1", "PLAN-1", 1)
 	for _, tc := range []struct {
+		name  string
 		items []boardmodel.InboxItem
-		left  int
+		kind  vm.AttentionKind
+		left  *int
 	}{
-		{nil, 0}, {[]boardmodel.InboxItem{read}, 1},
-		{[]boardmodel.InboxItem{approve}, 0}, {[]boardmodel.InboxItem{approve, read}, 1},
+		{"sent only", nil, "", nil},
+		{"independent request", []boardmodel.InboxItem{read}, vm.AttentionInbox, new(0)},
+		{"other run's approval", []boardmodel.InboxItem{planApproveRequest("R-2", "PLAN-1", 1)}, vm.AttentionInbox, new(0)},
+		{"matching approval", []boardmodel.InboxItem{approve}, vm.AttentionDecision, new(0)},
+		{"matching approval and request", []boardmodel.InboxItem{approve, read}, vm.AttentionDecision, new(1)},
+		{"unbound approval", []boardmodel.InboxItem{planApproveRequest("R-1", "", 0)}, vm.AttentionDecision, nil},
 	} {
-		in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
-		in.v.gates = []ownerGate{{kind: decisionPlan, key: "plan", sent: true}}
-		in.v.board.Inbox = tc.items
-		b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
-		w.collectV2CardsFrom(&b, in)
-		if b.Decision == nil || b.Decision.Kind != decisionPlan || b.Inbox.Count != len(tc.items) {
-			t.Fatalf("decision %+v, inbox %+v", b.Decision, b.Inbox)
+		t.Run(tc.name, func(t *testing.T) {
+			in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
+			in.v.gates = []ownerGate{{kind: decisionPlan, key: "plan", sent: true}}
+			in.v.board.Inbox = tc.items
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			if b.Decision == nil || b.Decision.Kind != decisionPlan || b.Inbox.Count != len(tc.items) {
+				t.Fatalf("decision %+v, inbox %+v", b.Decision, b.Inbox)
+			}
+			c := vm.ProjectConsole(b)
+			if tc.kind == "" {
+				if c.Attention != nil || c.Run != vm.RunPlanning {
+					t.Fatalf("sent gate is owner work: %+v, facts %+v", c, b.Home)
+				}
+				return
+			}
+			// A drafting run reads planning while the owner is asked.
+			if a := c.Attention; c.Run != vm.RunPlanning || a == nil || a.Kind != tc.kind || !reflect.DeepEqual(a.Remaining, tc.left) {
+				t.Fatalf("%+v, attention %+v, facts %+v, want %s with %v remaining", c, a, b.Home, tc.kind, tc.left)
+			}
+		})
+	}
+}
+
+// After gateResend a sent reply may be sent again: the gate is owner work
+// again. Only the governed build asks the owner to approve each plan.
+func TestConsoleSentPlanGateResend(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	in := flowWith(flowRun(marshal.Drafting, 1, 0, 0), nil, nil)
+	gates := w.ownerGates(in.panel)
+	at := slices.IndexFunc(gates, func(g ownerGate) bool { return g.kind == decisionPlan })
+	if (at >= 0) != ownerPlanGate {
+		t.Fatalf("plan gate %v, ownerPlanGate %t", gates, ownerPlanGate)
+	}
+	if at < 0 {
+		return
+	}
+	key := gates[at].key
+	for _, items := range [][]boardmodel.InboxItem{nil, {planApproveRequest("R-1", "PLAN-1", 1)}} {
+		for _, sentAt := range []time.Time{time.Now(), time.Now().Add(-gateResend - time.Second)} {
+			w.gates.mu.Lock()
+			w.gates.sent = map[string]time.Time{key: sentAt}
+			w.gates.mu.Unlock()
+			in.v.gates = w.ownerGates(in.panel)
+			in.v.board.Inbox = items
+			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+			w.collectV2CardsFrom(&b, in)
+			sent := in.v.gates[at].sent
+			if sent != (time.Since(sentAt) < gateResend) || b.Decision == nil || b.Decision.Kind != decisionPlan {
+				t.Fatalf("sent %t, decision %+v", sent, b.Decision)
+			}
+			c := vm.ProjectConsole(b)
+			if sent && len(items) == 0 {
+				if c.Attention != nil {
+					t.Fatalf("sent gate is owner work: %+v", c.Attention)
+				}
+				continue
+			}
+			if a := c.Attention; a == nil || a.Kind != vm.AttentionDecision || a.Remaining == nil || *a.Remaining != 0 {
+				t.Fatalf("sent %t, %d requests: attention %+v, facts %+v", sent, len(items), a, b.Home)
+			}
 		}
-		if a := vm.ProjectConsole(b).Attention; a == nil || a.Kind != vm.AttentionDecision || a.Remaining == nil || *a.Remaining != tc.left {
-			t.Fatalf("attention %+v, facts %+v, want %d remaining", a, b.Home, tc.left)
+	}
+}
+
+// A saved answer, shown or dismissed, sets nothing aside for the owner and
+// keeps the run's own state while the dispatch goes on.
+func TestConsoleSavedAnswerKeepsRunState(t *testing.T) {
+	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+		for _, dismissed := range []bool{false, true} {
+			name := state + " shown"
+			if dismissed {
+				name = state + " dismissed"
+			}
+			t.Run(name, func(t *testing.T) {
+				w := emptyBoardWorkspace(t)
+				defer w.Close()
+				defer v2Cards.Delete(w)
+				// A recorded probe: readiness adds no row of its own.
+				w.v2m.probe = v2Probe{Lead: "claude", Installed: map[string]bool{"claude": true}}
+				w.v2m.at = time.Now()
+				w.v2m.key = "\x00"
+				w.endOpening()
+				w.setMarshalPanel(newMarshalPanel("R-1", "claude", flowRun(marshal.Dispatching, 2, 0, 1), "working"))
+				if b := w.webBoardFrame(); vm.ProjectConsole(b).Run != vm.RunWorking || vm.ProjectConsole(b).Attention != nil {
+					t.Fatalf("before the answer: %+v, top %+v, inbox %+v, now %+v, facts %+v", vm.ProjectConsole(b).Attention, b.Top, b.Inbox, b.NowLine, b.Home)
+				}
+				ask := &askCard{Question: "Continue?", RequestReceipt: &askRequestReceipt{DeliveryState: state}}
+				w.ask.mu.Lock()
+				w.ask.card = ask
+				w.ask.mu.Unlock()
+				if dismissed {
+					w.dismissV2Card(ask.decisionKey())
+				}
+				b := w.webBoardFrame()
+				if b.Top.State != "YOUR TURN" || !b.Home.AnswerPending || (b.Decision == nil) != dismissed {
+					t.Fatalf("legacy state %q, decision %+v, facts %+v", b.Top.State, b.Decision, b.Home)
+				}
+				if !dismissed && (b.Screen != vm.ScreenDecision || !b.Decision.AnswerPending) {
+					t.Fatalf("saved answer card: screen %v, decision %+v", b.Screen, b.Decision)
+				}
+				if c := vm.ProjectConsole(b); c.Run != vm.RunWorking || c.Attention != nil {
+					t.Fatalf("saved answer: %s %+v, top %+v, inbox %+v, now %+v, facts %+v", c.Run, c.Attention, b.Top, b.Inbox, b.NowLine, b.Home)
+				}
+			})
 		}
 	}
 }

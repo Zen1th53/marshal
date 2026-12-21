@@ -1,8 +1,12 @@
 package tui
 
 import (
+	"cmp"
+	"encoding/json"
+	"slices"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
@@ -45,11 +49,32 @@ func applyFromYou(in flowIn, b *vm.Board) {
 		b.Paused = nil
 	}
 	b.Home = homeFacts(in, item, b.Decision)
+	if d := b.Decision; d != nil && (d.MemoryRequest && b.Home.OptionalMemory > 0 || b.Home.SentGate) {
+		// The selected card owes nothing, so what it outranked or tied
+		// with still waits. Card, line and keys stay as selected.
+		rest := *b
+		rest.Decision = nil
+		if required := selectFromYou(in, &rest); required.rank != fromYouIdle {
+			b.Home.Source = cmp.Or(required.source, vm.AttentionOwner)
+			b.Home.TurnAside = b.Home.TurnAside && !required.turn
+		}
+	}
 }
 
 // homeFacts records what the legacy card and inbox fields cannot distinguish.
 func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts {
 	h := vm.HomeFacts{Source: item.source, AnswerPending: in.v.ask.answerPending(), OwnerGoalSent: in.ownerGoalSent}
+	if h.AnswerPending {
+		// The receipt is no owner turn: keep the header state beneath it.
+		rest := in
+		rest.v.ask = nil
+		h.StateAside, _ = flowState(rest)
+	}
+	for _, ask := range ownerAsks(in) {
+		if ask.turn {
+			h.TurnAside = !item.turn
+		}
+	}
 	for _, request := range in.v.board.Inbox {
 		if in.optionalMemory(request) {
 			h.OptionalMemory++
@@ -87,18 +112,54 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 	// A selected sent gate still covers its approval request, even
 	// though the gate itself no longer contributes to the count.
 	selectedPlan := decision != nil && decision.Kind == decisionPlan
-	for _, gate := range in.v.gates {
-		if gate.kind != decisionPlan || !selectedPlan && (gate.next || gate.sent) {
-			continue
+	if slices.ContainsFunc(in.v.gates, func(g ownerGate) bool {
+		return g.kind == decisionPlan && (selectedPlan || !g.next && !g.sent)
+	}) {
+		if n, known := planCardRequests(in); known && n <= 1 {
+			h.PlanDuplicates = n
+		} else {
+			h.UnknownOverlap = true
 		}
-		for _, request := range in.v.board.Inbox {
-			if coveredByPlanCard(request) {
-				h.PlanDuplicates++
-			}
-		}
-		break
+	}
+	if selectedPlan && decision.UncountedGate && h.PlanDuplicates == 0 && !h.UnknownOverlap {
+		// The reply went to the Marshal and no request it resolves is
+		// pending: the gate waits for the Marshal until it may be sent
+		// again (board_gates.go).
+		h.SentGate = true
 	}
 	return h
+}
+
+// planCardRequests counts the pending /marshal approve requests the plan
+// card resolves: decidePlanFromYou answers one bound to the card's run and
+// its reviewed plan revision. known is false when a request's run or plan
+// revision cannot be read. The store revision, repository and pack digest
+// of a binding are read only when the owner answers, so they are not
+// compared here.
+func planCardRequests(in flowIn) (n int, known bool) {
+	p := in.panel
+	for _, item := range in.v.board.Inbox {
+		r := item.Request
+		if !coveredByPlanCard(item) {
+			continue
+		}
+		if p == nil {
+			return 0, false
+		}
+		if r.RunID != p.RunID || amendmentAwaitsApproval(p) {
+			// Another run's request, or a resume card, which approves
+			// without answering a request.
+			continue
+		}
+		var bound app.PlanApprovalSnapshot
+		if r.ApprovalBinding == "" || json.Unmarshal([]byte(r.ApprovalBinding), &bound) != nil || bound.PlanID == "" {
+			return 0, false
+		}
+		if bound.PlanID == p.run.PlanID && bound.PlanVersion == p.run.PlanVersion {
+			n++
+		}
+	}
+	return n, true
 }
 
 func (w *Workspace) boardDecisionCard(d v2Decision, gates []ownerGate) *vm.Decision {

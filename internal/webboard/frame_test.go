@@ -716,4 +716,12 @@ func TestConsoleFrameHomeFacts(t *testing.T) {
 	if c == nil || c.Run != "planning" || c.Attention == nil || c.Attention.Remaining == nil || *c.Attention.Remaining != 0 {
 		t.Fatalf("unexpected plan projection: %+v", c)
 	}
+	b = vm.Board{Top: vm.TopBar{State: "YOUR TURN", WorkMode: "auto"}, Screen: vm.ScreenDecision, Decision: &vm.Decision{Kind: "ask", AnswerPending: true}, Inbox: vm.Inbox{Count: 1}, Home: vm.HomeFacts{AnswerPending: true, StateAside: "RUNNING"}}
+	if c = FromBoard(b).Console; c == nil || c.Run != "working" || c.Attention != nil {
+		t.Fatalf("unexpected saved answer projection: %+v", c)
+	}
+	b = vm.Board{Top: vm.TopBar{State: "PLANNING", WorkMode: "auto"}, Decision: &vm.Decision{Kind: "plan", UncountedGate: true}, Home: vm.HomeFacts{SentGate: true, DecisionOutsideInbox: true}}
+	if c = FromBoard(b).Console; c == nil || c.Run != "planning" || c.Attention != nil {
+		t.Fatalf("unexpected sent gate projection: %+v", c)
+	}
 }
