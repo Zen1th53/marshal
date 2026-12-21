@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="/console-attention.css">
 <link rel="stylesheet" href="/console-auto.css">
 <link rel="stylesheet" href="/console-status.css">
+<link rel="stylesheet" href="/console-runs.css">
 <link rel="stylesheet" href="/console-thread.css">
 <link rel="stylesheet" href="/console-composer.css">
 <link rel="stylesheet" href="/console-functions.css">
@@ -554,7 +555,11 @@
   <div id="console-composer">
     <div id="console-functions"></div>
   </div>
-  <div id="console-status"></div>
+  <div id="console-runs"></div>
+  <div class="console-status-row">
+    <div id="console-status"></div>
+    <button type="button" id="console-open-runs" aria-controls="console-runs" aria-expanded="false" hidden></button>
+  </div>
   <footer class="console-dock">
     <button type="button" id="console-edit-status" aria-haspopup="dialog" hidden>Status line</button>
     <span id="console-project"></span>

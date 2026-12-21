@@ -37,6 +37,7 @@
     }
     disposeConsoleFirst();
     disposeConsoleAuto();
+    disposeConsoleRuns();
     disposeConsoleAttention();
     disposeConsoleConversation();
     disposeConsoleArchitecture();
@@ -313,6 +314,7 @@
       // Retire a pending preview before its source disposes the trigger.
       if (feedbackHomes && commandPreview) checkCommandPreview();
       disposeConsoleAuto();
+      disposeConsoleRuns();
       disposeConsoleAttention();
       if (consoleFirst) consoleFirst.update(frame, {active: false, downAt});
       disposeConsoleConversation();
@@ -949,6 +951,69 @@
     });
   }
 
+  var consoleRuns, runsModule, runsLoading, runsScope;
+  function disposeConsoleRuns() {
+    if (!consoleRuns) return;
+    var button = $("console-open-runs");
+    var focused = consoleRuns.dispose() || document.activeElement === button;
+    consoleRuns = null;
+    button.hidden = true;
+    if (focused) focusConsoleHeading();
+  }
+
+  function updateConsoleRuns(f) {
+    var host = $("console-runs"), button = $("console-open-runs");
+    if (!host || !button || !token || conversationClosed || route.name !== "console") return;
+    var mode = f?.top.workMode?.toLowerCase();
+    if (f?.top.chooseWorkMode || (mode !== "manual" && mode !== "auto")) {
+      disposeConsoleRuns();
+      return;
+    }
+    if (downAt) {
+      if (consoleRuns) {
+        consoleRuns.update(f, {downAt});
+        // Cancel a pending scope lookup, keeping an already open sheet readable.
+        if (button.getAttribute("aria-expanded") !== "true") {
+          consoleRuns.close();
+          button.setAttribute("aria-disabled", "true");
+        }
+      }
+      return;
+    }
+    if (!runsModule) {
+      if (!runsLoading) {
+        runsLoading = import("/console-runs-adapter.js").then(async function (module) {
+          await loadConversationScript("/console-runs.js");
+          runsModule = module;
+          updateConsoleRuns(frame);
+        }).catch(function () {
+          if (token && !conversationClosed && route.name === "console") {
+            feedback("bad", "Could not load task details. Open Work on the Board.");
+          }
+        });
+      }
+      return;
+    }
+    var scope = JSON.stringify([f.settingsActions?.projectId, f.top.project, !!f.act, mode]);
+    if (consoleRuns && scope !== runsScope) disposeConsoleRuns();
+    if (!consoleRuns) {
+      runsScope = scope;
+      // Task navigation stays in the sheet. A Work hash would exit Console.
+      consoleRuns = runsModule.mountConsoleRunsAdapter(host, {
+        createConsoleRuns, evGet,
+        closed: function () {
+          if (downAt) button.setAttribute("aria-disabled", "true");
+        }
+      });
+      button.textContent = mode === "manual" ? "Runs" : "Tasks";
+      button.hidden = false;
+    }
+    button.removeAttribute("aria-disabled");
+    var inside = host.contains(document.activeElement);
+    consoleRuns.update(f, {downAt});
+    if (inside && button.getAttribute("aria-expanded") === "false") button.focus();
+  }
+
   function consoleFunctionsHook(slot) {
     var adapter;
     function closePreview() {
@@ -968,6 +1033,14 @@
         // Reconcile this preview before the adapter reads its panel and feedback.
         if (!f) closePreview();
         else if (commandPreview && commandPreview.anchor === slot) checkCommandPreview();
+        // Only a reconciled chat receipt dismisses the sheet.
+        var send = state.send;
+        if (send) state.send = async function (text) {
+          var runs = consoleRuns;
+          var result = await send(text);
+          if (result?.accepted) runs?.sent();
+          return result;
+        };
         // The adapter ignores null. Withdraw actions while keeping the draft offline.
         adapter.update(f || {}, state);
       },
@@ -1219,7 +1292,20 @@
       autoProject = project;
       autoOwner = !!f.act;
       consoleAuto = autoModule.mountConsoleAutoAdapter(slot, {
-        previewSetting, newWorkRequest, newSettingRequest, decide, runPausedCard, act, feedback,
+        newWorkRequest, newSettingRequest, decide, runPausedCard, feedback,
+        previewSetting: function (body, trigger, clearDraft) {
+          var runs = consoleRuns;
+          return previewSetting(body, trigger, clearDraft && function () {
+            clearDraft();
+            runs?.sent();
+          });
+        },
+        act: async function (body, label) {
+          var runs = consoleRuns;
+          var accepted = await act(body, label);
+          if (accepted && body.action === "say") runs?.sent();
+          return accepted;
+        },
         navigate: h => { location.hash = h; }, reviewHanded: () => !!arvHanded
       });
     }
@@ -1313,6 +1399,7 @@
       !f.nowLine.chatQueued && !(f.marshalSays && f.marshalSays.text);
     var display = f && f.settingsActions && f.settingsActions.console;
     updateConsoleStatus(f);
+    updateConsoleRuns(f);
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
     var first = updateConsoleFirst(f);
@@ -5991,12 +6078,25 @@
   document.addEventListener("DOMContentLoaded", function () {
     setupTheme();
     $("docs-link").href = docsURL;
+    var runsButton = $("console-open-runs");
+    runsButton?.addEventListener("click", function (event) {
+      if (!consoleRuns) return;
+      if (runsButton.getAttribute("aria-expanded") === "true") consoleRuns.close();
+      else if (!downAt) consoleRuns.open(runsButton, {keyboard: event.detail === 0});
+    });
+    document.addEventListener("pointerdown", function (event) { consoleRuns?.outside(event.target); });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && consoleRuns?.escape()) {
+        event.preventDefault();
+      }
+    });
     applyRoute(false);
     window.addEventListener("pagehide", function (event) {
       if (event.persisted) return;
       conversationClosed = true;
       disposeConsoleFirst();
       disposeConsoleAuto();
+      disposeConsoleRuns();
       disposeConsoleAttention();
       disposeConsoleArchitecture();
       disposeConsoleConversation();

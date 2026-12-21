@@ -891,7 +891,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   --ok:#4cc38a; --bad:#ff6b70; --add-bg:#12291d; --del-bg:#331517; --ok-bg:#143021;
   --radius:6px; --radius-sm:4px; --focus:var(--accent);
   --shadow:0 1px 0 rgba(0,0,0,.05), 0 18px 40px -18px rgba(0,0,0,.45);
-  display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
+  position:relative; display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
   background:var(--bg); color:var(--text); font:15px/1.55 var(--sans);
   -webkit-font-smoothing:antialiased; overflow-wrap:anywhere;
 }
@@ -939,7 +939,15 @@ main { max-width: none; padding-inline: var(--space-6); }
 }
 #console-functions { max-height:35dvh; overflow:auto; }
 #console-functions .cf-status:empty { display:none; }
-#console-status { min-width:0; }
+/* Leave the status line and the Board footer below the sheet. */
+#console-runs { --console-runs-bottom:98px; }
+.console-status-row { display:flex; flex:none; }
+#console-status { flex:1; min-width:0; }
+#console-open-runs {
+  min-width:44px; min-height:44px; padding-inline:12px; border:0; border-top:1px solid var(--line); background:var(--bg);
+  color:var(--muted); font:12.5px var(--mono);
+}
+#console-open-runs[aria-expanded="true"] { color:var(--text); }
 #console-edit-status, #console-shell .cs-editor .cs-save button {
   min-height:44px; padding-inline:8px; color:var(--accent); font:inherit;
 }
