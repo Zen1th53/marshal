@@ -574,7 +574,7 @@ func (h *CommandHandler) helpText() string {
   /quit, /exit             Exit TUI workspace (session remains durable in SQLite)
 
 Board Home:
-  Ctrl+K: Action palette · F11: ` + f11Help + ` · Ctrl+X twice: Stop
+  Ctrl+K: Action palette · F11: ` + f11Help + ` · Ctrl+X or Shift+X twice: Stop
 
 Composer:
   /  or  @                 Opens the command menu as you type

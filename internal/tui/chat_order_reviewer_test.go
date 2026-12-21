@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -64,5 +65,47 @@ func TestSavedOrderKeepsTheNamedReviewer(t *testing.T) {
 	var saved ownerSequence
 	if err := json.Unmarshal(raw, &saved); err != nil || saved.Steps[0].Reviewer != "codex" {
 		t.Fatalf("saved sequence = %s, %v", raw, err)
+	}
+}
+
+func TestNamedReviewRestartAfterMerge(t *testing.T) {
+	ctx := t.Context()
+	w, _ := receiptTestWorkspace(t, "review-restart")
+	target := app.MarshalChatMergeTarget{RunID: "RUN-review", TaskID: "a"}
+	task := marshal.Task{PlanTaskID: "a", State: marshal.HandedIn, ResultCommit: "head"}
+	b := app.OwnerSequenceTask{PlanID: "PLAN-review", PlanVersion: 1, Attempt: 1, Commit: "head", Digest: app.TaskCommandDigest(task), Reviewer: "codex"}
+	seq := ownerSequence{Steps: []ownerSequenceStep{{MarshalChatMergeTarget: target, Binding: b, Stage: "review", Reviewer: "codex"}, {MarshalChatMergeTarget: target, Binding: b, Stage: "merge"}}}
+	task.State, task.EvidenceAttemptBase = marshal.Accepted, 1
+	run := marshal.Run{PlanID: b.PlanID, PlanVersion: 1, State: marshal.Reviewing, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{task}}
+	_, rev := seedMarshalRunForReceiptTest(t, w, target.RunID, run)
+	if _, err := w.store.SetMarshalHandIn(ctx, target.RunID, "a", 2, marshal.HandIn{ResultCommit: "head"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.store.SetMarshalReview(ctx, target.RunID, "a", 2, marshal.Review{Reviewer: "marshal:codex", Verdict: marshal.VerdictAccept}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := w.runOwnerSequenceStep(ctx, seq, 0, false, "review")
+	if err != nil || !result.OK {
+		t.Fatal(result, err)
+	}
+	seq.Results, seq.Running = []ownerSequenceResult{result}, true
+	data, err := json.Marshal(seq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved ownerSequence
+	if err = json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	for _, attempt := range []int{2, 1, 3} {
+		run.Tasks[0].State, run.Tasks[0].EvidenceAttemptBase = marshal.Merged, attempt-1
+		rev, err = w.store.SetMarshalRun(ctx, w.projectID, target.RunID, run, rev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := w.runOwnerSequenceStep(ctx, saved, 1, true, "merge")
+		if err != nil || got.OK != (attempt == 2) {
+			t.Errorf("attempt %d: %+v %v", attempt, got, err)
+		}
 	}
 }

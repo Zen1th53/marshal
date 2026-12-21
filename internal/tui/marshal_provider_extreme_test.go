@@ -4,11 +4,8 @@ package tui
 
 import (
 	"encoding/json"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -18,155 +15,32 @@ import (
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
-func openCodeMarshalWorkspace(t *testing.T) *Workspace {
-	t.Helper()
-	w := recoveryChatWorkspace(t)
-	bin := t.TempDir()
-	// History queries must never reach a real provider or the person's store.
-	if err := os.WriteFile(filepath.Join(bin, "opencode"), []byte("#!/bin/sh\ncase \"$1\" in\n--version) echo 1.18.16;;\nsession) echo '[]';;\n*) exit 1;;\nesac\n"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("XDG_DATA_HOME", t.TempDir())
-	if _, err := w.ExecuteCommand(t.Context(), "/marshal model opencode"); err != nil {
-		t.Fatal(err)
-	}
-	return w
-}
-
 func TestExtremeOpenCodeMarshalAutomaticSelection(t *testing.T) {
-	_ = openCodeMarshalWorkspace(t)
-	binary, err := exec.LookPath("opencode")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", filepath.Dir(binary))
-	provider, _ := marshalRecommend(t.Context())
-	if provider != "opencode" {
-		t.Fatalf("only installed Marshal was excluded: %s", provider)
+	installPickerStubs(t, "opencode")
+	provider, note := marshalRecommend(t.Context())
+	if provider != "" || note != marshal.OpenCodeOnlyBlocker {
+		t.Fatalf("only OpenCode: %q %q", provider, note)
 	}
 }
 
 func TestExtremeOpenCodeMarshalSelectionProtocolKickoffAndResume(t *testing.T) {
 	for _, saved := range []bool{false, true} {
 		t.Run(map[bool]string{false: "fresh", true: "intake"}[saved], func(t *testing.T) {
-			w := openCodeMarshalWorkspace(t)
+			w := recoveryChatWorkspace(t)
 			root := w.providerRoot()
-			if loadDefaultProvider(root) != "opencode" {
-				t.Fatal("selection not saved")
-			}
-			// Reopening must honor the persisted provider, without in-memory selection.
-			m := w.marshalSession()
-			m.mu.Lock()
-			m.provider = ""
-			m.mu.Unlock()
-			service, provider, _, err := w.marshalService(t.Context(), "")
-			if err != nil || provider != "opencode" || service.ModelProvider != "opencode" {
-				t.Fatalf("service: %s %v", provider, err)
-			}
 			if saved {
 				if err := w.saveMarshalIntake(marshalIntake{Language: "Uzbek"}); err != nil {
 					t.Fatal(err)
 				}
 			}
-			t.Setenv("OPENCODE_CONFIG_CONTENT", `{"instructions":["existing.md"],"theme":"system"}`)
-			// The default edition starts OpenCode under its own permission
-			// modes: no OS isolation is needed to open the chat.
-			if err := w.startMarshalChat(t.Context(), root); err != nil {
-				if cause := marshalStartCause(err); cause != nil && strings.Contains(cause.Error(), "read-only launch settings failed") {
-					t.Fatalf("OpenCode launch refused for want of OS confinement: %v (%v)", err, cause)
+			for _, session := range []string{"", "ses-bound"} {
+				args, env, dir, err := prepareMarshalLaunch("opencode", root, marshalResumeArgs("opencode", session), buildRoleAuthority, session != "", marshal.RightsReadOnly)
+				if err == nil || !strings.Contains(err.Error(), "OpenCode cannot be the Marshal") || dir != nil || len(args)+len(env) != 0 {
+					t.Fatalf("launch returned material or no refusal: %v", err)
 				}
 			}
-			// The started chat is stopped here: the checks below install
-			// their own chat agent in its place.
-			w.tmuxMu.Lock()
-			started := w.tmuxActiveWins["marshal-chat"]
-			w.tmuxMu.Unlock()
-			if started != nil {
-				if started.cancel != nil {
-					started.cancel()
-				}
-				if started.handle != nil && started.driver != nil {
-					_ = started.driver.Cancel(started.handle)
-				}
-			}
-			brief, err := w.currentMarshalRoleBriefing(t.Context(), provider)
-			if err != nil {
-				t.Fatal(err)
-			}
-			args, env, dir, err := prepareMarshalLaunch(provider, root, nil, brief, false, marshal.RightsReadOnly)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer dir.remove()
-			a := &activeTmuxAgent{args: args, env: env, briefingDir: dir}
-			// OpenCode opens with no --prompt: the chat waits for the owner.
-			if len(a.args) != 0 {
-				t.Fatalf("launch carries an opening turn: %q", a.args)
-			}
-			checkHidden := func(a *activeTmuxAgent) {
-				t.Helper()
-				data, err := os.ReadFile(a.briefingDir.file())
-				if err != nil {
-					t.Fatal(err)
-				}
-				for _, text := range []string{buildRoleAuthority, statepath.DirName + "/proposals/", `"action":"decide"`} {
-					if !strings.Contains(string(data), text) {
-						t.Fatalf("hidden protocol missing %q", text)
-					}
-				}
-				if saved && !strings.Contains(string(data), `"language":"Uzbek"`) {
-					t.Fatal("intake missing")
-				}
-				var config struct {
-					Instructions []string `json:"instructions"`
-					Theme        string   `json:"theme"`
-				}
-				for _, env := range a.env {
-					if strings.HasPrefix(env, "OPENCODE_CONFIG_CONTENT=") {
-						if err := json.Unmarshal([]byte(strings.TrimPrefix(env, "OPENCODE_CONFIG_CONTENT=")), &config); err != nil {
-							t.Fatal(err)
-						}
-					}
-				}
-				if !reflect.DeepEqual(config.Instructions, []string{"existing.md", a.briefingDir.file()}) || config.Theme != "system" {
-					t.Fatalf("config: %+v", config)
-				}
-				if containsMarshalProtocol(strings.Join(a.args, " ")) {
-					t.Fatal("protocol exposed in argv")
-				}
-			}
-			checkHidden(a)
-			a.provider = provider
-			w.tmuxActiveWins["marshal-chat"] = a
-			if err := w.captureChatConversation(root, "ses-bound", "", nil); err != nil {
-				t.Fatal(err)
-			}
-			if err := w.captureChatConversation(root, "ses-unrelated", "", nil); err != nil {
-				t.Fatal(err)
-			}
-			binding := loadChatBinding(root)
-			if binding.Provider != "opencode" || binding.SessionID != "ses-bound" {
-				t.Fatalf("binding: %+v", binding)
-			}
-			args, env, dir, err = prepareMarshalLaunch(provider, root, marshalResumeArgs(provider, binding.SessionID), brief, true, marshal.RightsReadOnly)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer dir.remove()
-			resumed := &activeTmuxAgent{args: args, env: env, briefingDir: dir}
-			// A resumed conversation already carries its history, so it takes no
-			// opening cue: it is just the session resume, with the rebuilt hidden
-			// briefing delivered out of band.
-			if !reflect.DeepEqual(resumed.args, []string{"--session", "ses-bound"}) {
-				t.Fatalf("resume: %q", resumed.args)
-			}
-			if resumed.briefingDir.file() == a.briefingDir.file() {
-				t.Fatal("hidden protocol not rebuilt")
-			}
-			checkHidden(resumed)
 			if _, err := os.Stat(filepath.Join(root, "AGENTS.md")); !os.IsNotExist(err) {
-				t.Fatalf("project instructions touched: %v", err)
+				t.Fatal("project instructions touched")
 			}
 		})
 	}
@@ -178,7 +52,12 @@ func TestExtremeOpenCodeMarshalProposalAndAuthenticatedDecisions(t *testing.T) {
 	marshalDecidesWork(t)
 	for _, allow := range []bool{true, false} {
 		t.Run(map[bool]string{true: "allow", false: "deny"}[allow], func(t *testing.T) {
-			w := openCodeMarshalWorkspace(t)
+			w := recoveryChatWorkspace(t)
+			// Exercise the authentication boundary with a simulated legacy pane.
+			m := w.marshalSession()
+			m.mu.Lock()
+			m.provider = "opencode"
+			m.mu.Unlock()
 			_, inputLog := setupFakeTmux(t)
 			root := w.providerRoot()
 			pane := ""

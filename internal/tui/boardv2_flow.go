@@ -677,15 +677,19 @@ func flowRunWork(in flowIn) string {
 			where += " to " + cleanBoard(branch)
 		}
 		text := fmt.Sprintf("%d of %d tasks %s · %s", c.merged, c.total, completion, where)
+		final := " · final check passed"
+		if in.run.FinalCheckSkipped {
+			final = " · some integrated tests were not run"
+		}
 		if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
-			text += " · final check passed"
+			text += final
 		}
 		if in.lastRun && in.scopesManualRuns() {
 			if session := sessionMergedWords(in, c.merged, where); session != "" {
 				// Each delivered order closes its run: the session's total, not
 				// the last run's own "1 of 1".
 				if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
-					session += " · final check passed"
+					session += final
 				}
 				return session
 			}
