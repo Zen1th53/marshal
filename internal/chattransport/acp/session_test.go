@@ -42,7 +42,7 @@ type scriptedAgent struct {
 	proc     *agentProcess
 	life     context.Context // of the last process
 	stubborn bool            // new processes ignore being told to stop
-	block    chan struct{}   // when set, a prompt is not read before it closes
+	block    chan struct{}   // when set, nothing is read before it closes
 	nextID   int
 	said     int
 }
@@ -322,7 +322,7 @@ func (s agentStdin) Write(b []byte) (int, error) {
 	a.mu.Lock()
 	block := a.block
 	a.mu.Unlock()
-	if m.Method == "session/prompt" && block != nil {
+	if block != nil {
 		select {
 		case <-block:
 		case <-p.gone:
@@ -907,6 +907,28 @@ func TestBlockedAgentLeavesTheDeliveryUncertain(t *testing.T) {
 	expect(t, s, " session", "t1 result")
 	if slices.Contains(a.methods(), "session/cancel") {
 		t.Fatal("the refused interrupt was sent")
+	}
+}
+
+// TestRefusedMessageLeavesTheSessionFree holds the pipe with another write, so
+// the message is given up before any of it is written.
+func TestRefusedMessageLeavesTheSessionFree(t *testing.T) {
+	a := newAgent(canNone)
+	s := start(t, a)
+	block := make(chan struct{})
+	a.mu.Lock()
+	a.block = block
+	a.mu.Unlock()
+	g := s.cur
+	a.current().write(object{"id": 1, "method": "fs/read_text_file"})
+	eventually(t, "the answer was not written", func() bool { return len(g.client.slot) == 1 })
+	refused(t, s.Send(timeout(t, 50*time.Millisecond), chattransport.Turn{ID: "t1", Text: "given up"}, chattransport.Delivery{}), context.DeadlineExceeded)
+	close(block)
+	send(t, s, "t2")
+	a.Finish()
+	expect(t, s, " session", "t2 result")
+	if got := a.Received(); !slices.Equal(got, []string{"text of t2"}) {
+		t.Fatalf("the agent received %q", got)
 	}
 }
 
