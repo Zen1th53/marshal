@@ -761,6 +761,7 @@ func TestManualConcurrentWork(t *testing.T) {
 		want                string
 	}{
 		{"1 building", 1, 0, false, "1 building"},
+		{"1 building", 0, 0, false, ""},
 		{"", 0, 1, true, "0 building · 1 reviewing"},
 		{"none running", 0, 0, true, "Manual attempt running"},
 		{"none running", 0, 0, false, ""},
@@ -771,6 +772,7 @@ func TestManualConcurrentWork(t *testing.T) {
 		for _, light := range []bool{false, true} {
 			s := grid(t, View{Cols: 48, Rows: 12, Light: light}, b)
 			if !strings.Contains(s, b.MarshalSays.Text) || tc.want != "" && strings.Count(s, tc.want) != 1 ||
+				tc.want == "" && strings.Contains(s, tc.work) ||
 				(tc.want == "Manual attempt running") != strings.Contains(s, "Manual attempt running") || strings.Contains(s, "none running") {
 				t.Fatal("incorrect activity beside unanswered reply")
 			}

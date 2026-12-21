@@ -81,7 +81,7 @@ func (v View) Render(b vm.Board) []string {
 	}
 	if b.LastRun || b.NowLine.ManualDelivered {
 		add(displayLine(b.NowLine.Work), normal)
-	} else if manual {
+	} else if manual && (reply == "" || b.ManualAttemptRunning || b.Top.Workers > 0 || b.Top.Reviewing > 0) {
 		if work := displayLine(manualWork(b)); work != "" && work != strings.TrimSpace(reply) {
 			add(work, dim)
 		}
