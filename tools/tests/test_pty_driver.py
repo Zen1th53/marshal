@@ -197,6 +197,12 @@ class ScreenTests(unittest.TestCase):
         s = self.screen("1\r\n2")
         s.resize(5, 2)
         self.assertEqual(s.text(), "1\n2\n")
+        # The new edge falls on a character with a combining one, and
+        # through a wide one.
+        for text, want in [("abc\u26a0\ufe0fde", "abc\u26a0\ufe0f\n"), ("abc漢\u0301", "abc\n")]:
+            s = self.screen(text, cols=6, rows=1)
+            s.resize(4, 1)
+            self.assertEqual(s.text(), want)
 
     def test_key_names(self):
         for name, want in {"j": "j", "?": "?", "Enter": "\r", "Escape": "\x1b", "BSpace": "\x7f", "C-c": "\x03",

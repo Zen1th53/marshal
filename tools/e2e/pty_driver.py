@@ -162,7 +162,7 @@ class Screen:
         for row in grid:
             if cols < len(row.cells):
                 del row.cells[cols:]
-                if char_width(row.cells[-1][0] or " ") == 2:
+                if char_width(row.cells[-1][0][:1] or " ") == 2:
                     row.cells[-1] = BLANK
             row.cells += [BLANK] * (cols - len(row.cells))
             row.wrapped = False

@@ -73,6 +73,25 @@ func TestCallFromAGrandchildIsRecorded(t *testing.T) {
 	}
 }
 
+// A process ID can come round again: the second call must not end the script
+// or overwrite the first one's record.
+func TestReusedProcessIDKeepsBothRecords(t *testing.T) {
+	shim := Install(t)
+	// The shell claims the record of its own PID, then becomes the fake.
+	cmd := exec.Command("/bin/sh", "-c", `printf '1\0/\0first\0end' >"$1/$$-0"; exec tmux second`, "sh", shim.calls)
+	if err := cmd.Run(); exitCode(err) != ExitCode {
+		t.Fatalf("the fake ended with %v", err)
+	}
+	var args []string
+	for _, call := range shim.Calls() {
+		args = append(args, call.Args...)
+	}
+	slices.Sort(args)
+	if !slices.Equal(args, []string{"first", "second"}) {
+		t.Fatalf("recorded %q", args)
+	}
+}
+
 func TestCallsMadeTogetherAreAllRecorded(t *testing.T) {
 	shim := Install(t)
 	var wg sync.WaitGroup

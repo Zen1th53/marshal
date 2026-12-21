@@ -43,12 +43,13 @@ type Shim struct {
 
 // The script uses only what sh has built in, so it works whatever else PATH
 // holds. Each call gets a file of its own, claimed with noclobber, so calls
-// made at the same time cannot mix. The record is NUL-separated and ends
+// made at the same time cannot mix. (true, not ":": a failed redirection of a
+// special builtin ends some shells.) The record is NUL-separated and ends
 // with a marker, which tells a finished one from one still being written.
 const script = `#!/bin/sh
 set -C
 n=0
-while ! { : >"%[1]s/$$-$n"; } 2>/dev/null; do
+while ! { true >"%[1]s/$$-$n"; } 2>/dev/null; do
 	n=$((n + 1))
 	[ "$n" -lt 10000 ] || break
 done
