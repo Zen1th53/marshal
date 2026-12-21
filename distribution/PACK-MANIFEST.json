@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "ab1e11e6e69b2bcadbafe36d770796d63a8f16be945896b3daf51d030bab72e6",
-      "bytes": 223413
+      "sha256": "43ce2988e201d9e01795fa02f44cc61c21f9320804b50744b75dac248dfab324",
+      "bytes": 223598
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -581,7 +581,7 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "5eee20f10f145950abf103cd8008c0dc2d7b02b9defbd7e9e0c481c6c0e61a05",
+      "sha256": "05dda1942c263034bed748f4e9e1a2a513b71101e4d106de5baa03316c91c568",
       "bytes": 7937
     },
     {
@@ -651,7 +651,7 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "f66f00be76b6cf36ba102bcd176526820fc79b48ced2ca09e78b04af5610de9a",
+      "sha256": "c4e7ca2857a61c6b6082b13537df11adab8ab8991eb689389a1b359c9c4093f2",
       "bytes": 11983
     },
     {
@@ -696,8 +696,8 @@
     },
     {
       "path": "install.sh",
-      "sha256": "3a66d482b2d2940e4c13f224ac62246239b51a39ed74653dba6f2eeda64e8228",
-      "bytes": 11854
+      "sha256": "057dc446f7f585c48b01624ff2d339f2c4ffed47b204355a507e7b672b3be20c",
+      "bytes": 11971
     },
     {
       "path": "internal/adapter/adapter.go",
@@ -22861,7 +22861,7 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "12cfb9bdc8e2633798adc339eb4ce7ac5696ff2b17c38a3fb1a90f8f6975b697",
+      "sha256": "3f533556af621baf29c5b5f306c52ea71bffe0d5e3c08ae0e7c35e80af9ee071",
       "bytes": 3629
     },
     {
@@ -23418,6 +23418,11 @@
       "path": "release/RELEASE_NOTES_1.0.6.md",
       "sha256": "f4033f7db2b15171d9fc856e8b70275a06616b2aaeb853271326550db3c365b3",
       "bytes": 2355
+    },
+    {
+      "path": "release/RELEASE_NOTES_1.0.7.md",
+      "sha256": "b72460e7006b2d832ccb89139422d3e628a4a76f4c40dbc30d499bc33e412b8f",
+      "bytes": 163
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
@@ -24146,8 +24151,8 @@
     },
     {
       "path": "tools/tests/test_install_dependencies.py",
-      "sha256": "55653c571e8c98ae9611ec1511a0b68d2a3d5142136bf44525bdb431dcf0462e",
-      "bytes": 12911
+      "sha256": "201b28f141f0a07cc3a916fdf72e65fa36b40ee9ff98f7db5d8bae582073cc98",
+      "bytes": 15919
     },
     {
       "path": "tools/tests/test_marshal.py",
