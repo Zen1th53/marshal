@@ -832,6 +832,8 @@ func TestThreadCredentialSplits(t *testing.T) {
 		{"continued flag name CRLF", "run --api-\\\r\nkey=", "QXZ", " after"},
 		{"continued assignment name", "pass\\\nword=", "QXZ", " after"},
 		{"continued env name CRLF", "MARSHAL_MCP_TO" + "\\\r\nKEN=", "QXZ", " after"},
+		{"encoded continued flag name", `{"cmd":"run --to\\\nken `, "QXZ", ` after"}`},
+		{"encoded continued CRLF name", `{"cmd":"run --api-\\\r\nkey `, "QXZ", ` after"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sentinels := "QXZqxz7"

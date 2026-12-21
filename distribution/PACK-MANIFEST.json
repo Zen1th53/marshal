@@ -7381,13 +7381,13 @@
     },
     {
       "path": "internal/board/vm/thread.go",
-      "sha256": "355a63b636ed94e72743c1e92a0063701c9e5279b2dcfe73ff75905420d97977",
-      "bytes": 40661
+      "sha256": "21a4ff3b29c73fda42aabffe8c1a5330ed3b78e0f737f9f6385ad1ab73f44e96",
+      "bytes": 40902
     },
     {
       "path": "internal/board/vm/thread_test.go",
-      "sha256": "346f65a34df58100bb45922bcb8ee8a562db42a07ef83aced51ba1db94757885",
-      "bytes": 59358
+      "sha256": "cc5be9550f8122e15d77c5c22b2c56af41e6ede6d869b8c82f54bca0ce8b2526",
+      "bytes": 59526
     },
     {
       "path": "internal/board/vm/vm.go",
