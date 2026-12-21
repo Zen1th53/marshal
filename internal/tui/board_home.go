@@ -707,7 +707,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		}
 	}
 	if c := w.homeConsoleStatus(); c != nil && v.quit == "" && v.inboxPrompt == "" &&
-		(v.status == "" || c.focus != nil && (v.statusInput || v.status == consoleViewNote)) {
+		(v.status == "" || c.focus != nil && (v.statusInput || v.status == consoleViewNote || w.homeThread() != nil)) {
 		if c.focus != nil {
 			c.keys = c.focus.keys && !w.composing()
 			c.draft = w.composer.Text()

@@ -25,6 +25,7 @@ func (w *Workspace) selectTerminalView(ctx context.Context, view string) (string
 		w.detachConsole()
 		c := newConsoleStatus(actor)
 		c.focus = &consoleFocus{}
+		c.thread = w.newConsoleThread()
 		c.firstUse = w.newConsoleFirstUse()
 		// The adapter saves as owner. Never give it an input path for
 		// an anonymous attachment or a different actor.
@@ -49,6 +50,9 @@ func (w *Workspace) detachConsole() {
 		return
 	}
 	c := w.palette.consoleStatus
+	if c.thread != nil {
+		c.thread.dispose()
+	}
 	c.closePanels()
 	if w.palette.IsOpen() {
 		w.palette.Close()
@@ -71,6 +75,7 @@ func (w *Workspace) detachConsole() {
 // with their placeholders, separate from any command typed from KEYS.
 type consoleFocus struct {
 	keys         bool
+	chat         *consoleThreadLog
 	text         string
 	cursor       int
 	pastes       []string
@@ -118,7 +123,11 @@ func (w *Workspace) consoleFocusKey(event KeyEvent) bool {
 		w.boardUI.ack, w.boardUI.ackSeq = w.state.LastOutput, w.outputSeq.Load()
 		w.mu.RUnlock()
 		if c.keys {
+			chat := c.focus.chat
 			w.consoleType(c)
+			if chat != nil && chat == w.consoleThreadCurrent() && !w.composing() {
+				w.focusNativeChat(true)
+			}
 		} else {
 			c.focus.text, c.focus.cursor, c.focus.pastes = w.composer.Text(), w.composer.CursorPos(), w.composer.pastes
 			c.focus.historyIndex, c.focus.savedBuffer = w.composer.historyIndex, w.composer.savedBuffer
@@ -143,4 +152,49 @@ func (w *Workspace) beginConsoleInput(event KeyEvent) {
 	if event.Type == KeyPaste || event.Type == KeyEnter || event.Type == KeyRune && event.Rune != '/' {
 		w.openSay()
 	}
+}
+
+// Only replace the split on Console Home with a replay source. An
+// untapped provider keeps its own pane, input and scroll position.
+func (w *Workspace) homeThread() *consoleThread {
+	c := w.homeConsoleStatus()
+	if c == nil || c.thread == nil || !w.onBoardHome() || w.pickerOpen() ||
+		w.launchBlocked() || w.openingAnimating() || w.consoleThreadCurrent() == nil {
+		return nil
+	}
+	return c.thread
+}
+
+func (w *Workspace) handleDockedChatKey(ctx context.Context, event KeyEvent) bool {
+	if w.palette == nil || w.palette.consoleStatus == nil || !w.nativeChatFocused() || w.consoleThreadCurrent() == nil {
+		return w.handleNativeChatKey(ctx, event)
+	}
+	// Let the normal handlers decide confirmations and modal input before
+	// a focused chat can consume printable keys or scroll behind a popup.
+	if w.stopAsk.Load() || w.keyQuestionOpen() || w.interruptArmed ||
+		w.palette.IsOpen() || w.boardHelp.Load() || w.diffViewer.IsOpen() ||
+		w.completionOpen || w.marshalPickerOpen() || w.pickerOpen() ||
+		w.inboxView.Inspecting() || w.boardConfirmArmed() {
+		return false
+	}
+	thread := w.homeThread()
+	if thread == nil {
+		return w.handleNativeChatKey(ctx, event)
+	}
+	// The native controller already closes an answer on F11 without
+	// leaving the chat. Give the popup its scrolling and dismissal keys.
+	if event.Type != KeyF11 && w.boardAnswerText() != "" && w.handleBoardAnswerKey(event) {
+		return true
+	}
+	if event.Type == KeyTab {
+		// Park the native draft in its own editor. Tab back only restores
+		// focus if this is still the same conversation.
+		c := w.palette.consoleStatus
+		w.focusNativeChat(false)
+		if c.focus.keys || w.consoleFocusKey(event) {
+			c.focus.chat = w.consoleThreadCurrent()
+		}
+		return true
+	}
+	return thread.key(ctx, event)
 }

@@ -1271,7 +1271,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		}
 	}
 	// The native Marshal chat owns typing while its composer is focused.
-	if w.handleNativeChatKey(ctx, event) {
+	if w.handleDockedChatKey(ctx, event) {
 		switch event.Type {
 		case KeyRune, KeyPaste, KeyBackspace, KeyEsc:
 			w.clearCommandFailure()

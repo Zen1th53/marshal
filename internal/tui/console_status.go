@@ -17,6 +17,7 @@ import (
 // the authenticated actor at attachment and the current focus and draft.
 type consoleStatus struct {
 	focus     *consoleFocus
+	thread    *consoleThread
 	firstUse  *consoleFirstUse
 	firstView console.FirstUseView
 	panels    *consolePanels
@@ -241,6 +242,66 @@ func (c *consoleStatus) handleKey(event KeyEvent) bool {
 	return true
 }
 
+// Keep both editors intact. Only the focused one owns the prompt, and
+// the controller can return a failed send to the Board editor at any time.
+func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *console.View) []string {
+	secrets := w.consoleThreadSecrets()
+	other := redactChatText(w.consoleThreadDraft(), secrets)
+	home.Draft = redactChatText(home.Draft, secrets)
+	if w.nativeChatFocused() {
+		c.keys, home.Keys = false, false
+		home.Draft, other = other, home.Draft
+	}
+	var lines []string
+	add := func(text, tone string) {
+		lines = append(lines, v.wrapRows(cleanBoard(text), tone, home.Cols, home.Rows)...)
+	}
+	n := c.thread.notice()
+	tone := ""
+	if n.Failed {
+		tone = "failed"
+	}
+	if n.Text != "" {
+		add(n.Text, tone)
+	}
+	if n.Unsent != "" {
+		add("Not sent: "+n.Unsent, "failed")
+	}
+	if v.status != "" && !v.statusInput && v.status != consoleViewNote {
+		add(redactChatText(StripANSI(v.status), secrets), v.statusTone)
+	}
+	if other != "" && other != home.Draft {
+		add("Draft: "+other, "dim")
+	}
+	// Leave room for the transcript, rule, prompt and status.
+	return lines[:min(len(lines), max(0, home.Rows-4))]
+}
+
+func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
+	if thread == nil || home.Rows <= 3 {
+		return home.Render(body)
+	}
+	footer := home
+	footer.Rows = 3
+	var header []string
+	if body.Top.WorkMode == "auto" && !body.Top.ChooseWorkMode {
+		// Retain Home's pinned goal and stages without painting a
+		// second copy of the latest reply from the Board snapshot.
+		top := home
+		top.Rows, top.HideDots = min(6, home.Rows-1), true
+		head := vm.Board{Top: body.Top, Plan: body.Plan, LastRun: body.LastRun, Screen: body.Screen}
+		head.NowLine.Work, head.NowLine.Marshal = body.NowLine.Work, body.NowLine.Marshal
+		for _, line := range top.Render(head)[:top.Rows-3] {
+			if strings.TrimSpace(StripANSI(line)) == "" {
+				break
+			}
+			header = append(header, line)
+		}
+	}
+	lines := append(header, thread.view(home.Cols, home.Rows-3-len(header))...)
+	return append(lines, footer.Render(body)...)
+}
+
 func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []string {
 	c.refresh()
 	home := console.View{Cols: cols, Rows: rows, Keys: c.keys, Draft: c.draft,
@@ -248,6 +309,16 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	if v.theme != nil {
 		home.Light = v.theme.Mode == ThemeLight
 		home.Plain = v.theme.Mode == ThemeNoColor || v.theme.Mode == ThemeMonochrome
+	}
+	var thread *consoleThread
+	var feedback []string
+	if c.thread != nil {
+		if w := c.thread.workspace(); w != nil && w.homeThread() == c.thread {
+			thread = c.thread
+			c.closeFirstUse()
+			feedback = c.threadFeedback(w, v, &home)
+			home.Rows -= len(feedback)
+		}
 	}
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
@@ -257,7 +328,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	if home.Plain {
 		home.Status = status.Line
 	}
-	panel := status.Panel(b, cols, rows-3)
+	panel := status.Panel(b, cols, home.Rows-3)
 	if p := c.panels; p != nil && p.Open() {
 		if !c.keys || status.Open || b.Decision != nil || b.Paused != nil || b.Top.ChooseWorkMode {
 			c.closePanels()
@@ -265,7 +336,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			if p.last.Advanced != status.Preference.Advanced || p.last.Host != (p.w.hostWatch.Load() != nil) {
 				p.Controls(context.Background(), true)
 			}
-			panel = p.View(status, cols, rows-3)
+			panel = p.View(status, cols, home.Rows-3)
 		}
 	}
 	var lines []string
@@ -273,13 +344,15 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		a := &c.attention
 		c.focused = c.keys && !status.Open && a.w != nil && a.w.consoleAttentionFree()
 		before := a.dock.Target()
-		card := a.render(console.ThreadView{Cols: cols, Rows: rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}, c.focused)
+		card := a.render(console.ThreadView{Cols: cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}, c.focused)
 		c.focused = c.focused && len(card) > 0
 		if !c.focused || before != a.dock.Target() {
 			a.arm = keyArm{}
 		}
 		if len(card) == 0 {
-			if first := c.renderFirstUse(home, b); len(first) == 0 {
+			if thread != nil {
+				lines = renderConsoleBody(home, b, thread)
+			} else if first := c.renderFirstUse(home, b); len(first) == 0 {
 				lines = home.Render(b)
 			} else {
 				// Keep the idle "Nothing waits on you" caption off the setup card.
@@ -302,7 +375,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			if home.Plain {
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
-			lines = home.Render(body)
+			lines = renderConsoleBody(home, body, thread)
 			lines = slices.Insert(lines, len(lines)-3, card...)
 		}
 	} else {
@@ -315,16 +388,19 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			footer := home
 			footer.Rows = 3
 			home.Cols = left
-			lines = home.Render(b)
+			lines = renderConsoleBody(home, b, thread)
 			for i, line := range panel {
 				lines[i] += line
 			}
-			copy(lines[rows-3:], footer.Render(b))
+			copy(lines[home.Rows-3:], footer.Render(b))
 		} else {
 			home.Rows -= len(panel)
-			lines = home.Render(b)
+			lines = renderConsoleBody(home, b, thread)
 			lines = slices.Insert(lines, len(lines)-3, panel...)
 		}
+	}
+	if len(feedback) > 0 {
+		lines = slices.Insert(lines, len(lines)-3, feedback...)
 	}
 	if len(lines) > 0 && !home.Plain {
 		lines[rows-1] = status.RenderLine(b, cols)

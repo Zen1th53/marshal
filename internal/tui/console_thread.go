@@ -350,7 +350,7 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 	if c.shown == key {
 		return c.layout
 	}
-	thread := vm.ProjectThread(snap.records)
+	thread := vm.ProjectThreadWithSecrets(snap.records, secrets)
 	thread.Truncated = thread.Truncated || snap.truncated
 	thread = consoleThreadMask(thread, secrets)
 	view := console.ThreadView{Cols: cols, Rows: rows, ASCII: key.ascii, Light: key.light, Plain: key.plain}
