@@ -15670,6 +15670,21 @@
       "bytes": 12451
     },
     {
+      "path": "internal/tui/board/console/thread.go",
+      "sha256": "cb40fe4dfd220491e54a0af17806d8d2d6f7546680f621907e0b49c5411fec10",
+      "bytes": 5686
+    },
+    {
+      "path": "internal/tui/board/console/thread_rows.go",
+      "sha256": "c6e1f7e929b8d1117650f0f1a94b9e52dc13d3c5a8378cef9fd9691d187de61a",
+      "bytes": 4690
+    },
+    {
+      "path": "internal/tui/board/console/thread_test.go",
+      "sha256": "6b723765f37f52477156b5139c8e80f8efd85d5a2200d69249dfddf7b3c2439c",
+      "bytes": 10554
+    },
+    {
       "path": "internal/tui/board/layout/layout.go",
       "sha256": "139abe4c2ccc461c4ad71b21d9b78842f4a13eda8d910bf12de2d1bf70e33014",
       "bytes": 6343
@@ -19753,6 +19768,21 @@
       "path": "internal/tui/testdata/board/arch-split-80x25.golden",
       "sha256": "b1b75b6e84ca8353dca8d58e53afd935a20efe493ea35a0204e90ce5cb43ad70",
       "bytes": 2324
+    },
+    {
+      "path": "internal/tui/testdata/board/console/manual-thread-ascii-48x30.golden",
+      "sha256": "a4ce073ffe12c4695e9ea811782d9e1cf5e969e258146c54661eb38afeb5e2ed",
+      "bytes": 322
+    },
+    {
+      "path": "internal/tui/testdata/board/console/manual-thread-dark-80x24.golden",
+      "sha256": "139e815b656ac384b3dcf5c417530c6a2d1bac23d49070debabece802c8aabaf",
+      "bytes": 430
+    },
+    {
+      "path": "internal/tui/testdata/board/console/manual-thread-light-120x40.golden",
+      "sha256": "3cbfd69695a30453a2d687cf53f9c8b1e01f2b4680c6858291e847749f879c9a",
+      "bytes": 592
     },
     {
       "path": "internal/tui/testdata/board/demo-chips-home-200x60.golden",
