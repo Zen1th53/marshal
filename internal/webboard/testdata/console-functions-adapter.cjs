@@ -62,17 +62,18 @@ function board() {
     setAttribute(k, v) { this.attrs[k] = String(v); }
     getAttribute(k) { return this.attrs[k]; }
     removeAttribute(k) { delete this.attrs[k]; }
-    addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-    removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(f => f !== fn); }
+    addEventListener(type, fn, capture = false) { (this.listeners[type] ||= []).push([fn, capture]); }
+    removeEventListener(type, fn) { this.listeners[type] = (this.listeners[type] || []).filter(([f]) => f !== fn); }
     dispatchEvent(e) {
       e.target ||= this;
       e.preventDefault ||= function () { this.defaultPrevented = true; };
       const path = [];
       for (let n = this; n; n = e.bubbles ? n.parentNode : null) path.push(n);
       let result;
+      for (const n of [...path].reverse()) for (const [fn, capture] of n.listeners[e.type] || []) if (capture) fn(e);
       for (const n of path) {
         if (e.type === "click" && n.onclick) { const r = n.onclick(e); if (n === this) result = r; }
-        for (const fn of n.listeners[e.type] || []) fn(e);
+        for (const [fn, capture] of n.listeners[e.type] || []) if (!capture) fn(e);
       }
       return e.type === "click" ? result : !!e.defaultPrevented;
     }
@@ -158,7 +159,7 @@ function shell(b, controller) {
     previewSetting: context.previewSetting,
     message: () => $("feedback").textContent,
     failure: () => $("command-failure").textContent,
-    recovery: () => $("command-recovery").children.length > 0,
+    recovery: () => $("command-recovery").querySelector("p")?.textContent || "",
   });
   const functions = adapter.mount(slot, composer);
   const chat = [];
@@ -357,7 +358,7 @@ const cases = {
     await s.button("Confirm").click();
     await flush();
     b.context.deliver();
-    assert.match(s.status.textContent, /outcome of the previous action is unknown/);
+    assert.match(s.status.textContent, /connection lost/);
     const link = s.status.querySelector("a");
     assert.equal(link.getAttribute("href"), "#home");
     b.context.deliver();
@@ -375,6 +376,24 @@ const cases = {
     assert.equal(b.posts.at(-1).requestId, b.posts[1].requestId);
     assert.equal(s.status.textContent, "Merged.");
     assert.equal(s.input.value, "");
+  },
+
+  // The server refused the confirmation itself, so there is no receipt: the
+  // Console shows that reason, not an unknown outcome.
+  async expiredConfirmation() {
+    const b = board(), s = shell(b);
+    b.context.reply = body => body.preview ? b.response(200, {status: "preview"}) :
+      b.response(409, {text: "The confirmation expired or the change differs from its preview."});
+    s.input.type("/marshal merge T2");
+    s.input.key("Enter");
+    await flush();
+    await s.button("Confirm").click();
+    await flush();
+    b.context.deliver();
+    assert.match(s.status.textContent, /confirmation expired/);
+    assert.ok(s.status.querySelector("a"));
+    assert.equal(b.posts.length, 2);
+    assert.equal(s.input.value, "/marshal merge T2");
   },
 
   // A frame without settings while an action is open is not a new project.
@@ -405,8 +424,11 @@ const cases = {
       s.input.type("/marshal build T2");
       s.input.key("Enter");
       if (!early) { await flush(); assert.ok(s.panel()); }
+      const elsewhere = b.$("elsewhere");
+      elsewhere.focus();
       s.adapter.dispose();
       await flush();
+      if (!early) assert.equal(b.document.activeElement, elsewhere, "closing does not take the focus");
       b.run("checkCommandPreview()");
       assert.equal(b.root.querySelectorAll(".command-confirm").length, 0);
       assert.equal(b.posts.filter(p => !p.preview).length, 0);

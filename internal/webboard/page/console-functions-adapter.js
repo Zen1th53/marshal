@@ -11,8 +11,8 @@
 //   previewSetting(body, trigger, clearDraft) and, optionally,
 //   message() returning the Board's current progress line ("#feedback"),
 //   failure() returning its current failure line ("#command-failure"),
-//   recovery() returning true while the Board asks what to do about an
-//   earlier action whose outcome it could not read ("#command-recovery").
+//   recovery() returning the text of the Board's question about an earlier
+//   action that has no receipt ("#command-recovery p"), or "".
 // Call update after the page's own checkCommandPreview for the same frame.
 // The existing preview shows its Confirm/Cancel panel next to this adapter's
 // anchor, so the confirmation, authority and receipt rules stay the
@@ -23,7 +23,7 @@ function createConsoleFunctionsAdapter(board) {
   "use strict";
   var host = null, anchor = null, status = null, functions = null, input = null;
   var composer = null, project = null, pending = null, disposed = false;
-  var staged = "Confirm or cancel below.", check = null;
+  var staged = "Confirm or cancel below.", check = null, asked = "";
 
   function say(text) { if (status && status.textContent !== (text || "")) status.textContent = text || ""; }
   function read(name) {
@@ -58,7 +58,11 @@ function createConsoleFunctionsAdapter(board) {
   // Cancel through the controller's own button, so it forgets the preview too.
   function cancelPanel(panel) {
     var cancel = panel && Array.from(panel.querySelectorAll("button")).find(function (b) { return b.textContent === "Cancel"; });
-    if (cancel) cancel.click();
+    if (!cancel) return;
+    var active = document.activeElement;
+    cancel.click();
+    // That moves focus to its trigger. Leave the owner's place elsewhere alone.
+    if (active && active.isConnected && !panel.contains(active)) active.focus();
   }
 
   // stage runs the controller's preview and reports what happened to it:
@@ -126,12 +130,15 @@ function createConsoleFunctionsAdapter(board) {
   // covers a request left over from before a reload.
   function showRecovery() {
     var shown = check && check.parentNode === status;
-    if (!unresolved() || typeof board.recovery !== "function" || !board.recovery()) {
+    var question = unresolved() ? read("recovery") : "";
+    if (!question) {
       if (shown) say("");
       return;
     }
-    if (shown) return;
-    say("The outcome of the previous action is unknown. ");
+    if (shown && asked === question) return;
+    asked = question;
+    // It can also be the server's reason for a definite refusal.
+    say(question + " ");
     check = document.createElement("a");
     check.setAttribute("href", "#home");
     check.textContent = "Check it on the Board";
