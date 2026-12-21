@@ -514,6 +514,7 @@ func TestStatusSegmentTones(t *testing.T) {
 }
 
 func TestStatusHiddenCredentialsAndFlags(t *testing.T) {
+	wrapped := "?t=" + strings.Repeat("a", 21) + "\n" + strings.Repeat("b", 22)
 	for _, tc := range []struct{ name, input, want string }{
 		{"zero width space", "g\u200bhp_" + strings.Repeat("x", 32), redaction.Marker},
 		{"joiner", "gh\u200dp_" + strings.Repeat("x", 32), redaction.Marker},
@@ -527,6 +528,13 @@ func TestStatusHiddenCredentialsAndFlags(t *testing.T) {
 		{"lost flag boundary", "demo\r--token synthetic-value fixture@example.invalid", redaction.Marker},
 		{"distinct flags", "demo\x00--token synthetic-one --to\u2060ken synthetic-two", redaction.Marker},
 		{"distinct credentials", "g\u200bhp_" + strings.Repeat("x", 32) + " demo\u202e--token synthetic-value", redaction.Marker},
+		{"JSON", `{"token":"fixture123"}`, `{"token":"[redacted]"}`},
+		{"nested JSON", `[{"token":"fixture123"}]`, `[{"token":"[redacted]"}]`},
+		{"hyphenated JSON", `{"token":"synthetic-value"}`, `{"token":"[redacted]"}`},
+		{"mixed flag controls", "demo\r--to\u2060ken synthetic-value", "demo --token [redacted]"},
+		{"mixed with emoji", "👩‍💻\r--to\u2060ken synthetic-value", "👩‍💻 --token [redacted]"},
+		{"wrapped query", wrapped, "?t=…"},
+		{"wrapped query and flag", wrapped + "\r--to\u2060ken synthetic-value", "?t=… --token [redacted]"},
 		{"nested flags", `[["--token","synthetic-value"]]`, `[["--token","[redacted]"]]`},
 		{"graphemes", "cafe\u0301 👩‍💻", "cafe\u0301 👩‍💻"},
 	} {
@@ -539,7 +547,8 @@ func TestStatusHiddenCredentialsAndFlags(t *testing.T) {
 			check := func(surface, output string) {
 				t.Helper()
 				raw := statusSGR.ReplaceAllString(output, "")
-				if !strings.Contains(raw, tc.want) || strings.Contains(raw, "synthetic") || strings.Contains(raw, "xxxx") {
+				if !strings.Contains(raw, tc.want) || strings.Contains(raw, "synthetic") || strings.Contains(raw, "xxxx") ||
+					strings.Contains(raw, "fixture123") || strings.Contains(raw, "aaaa") || strings.Contains(raw, "bbbb") {
 					t.Errorf("%s: unexpected project masking", surface)
 				}
 			}

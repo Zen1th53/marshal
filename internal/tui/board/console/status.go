@@ -83,16 +83,10 @@ func (v StatusView) glyph(s, ascii string) string {
 	return s
 }
 
-func maskStatusText(s string) string {
-	// Also handle quoted and space-separated sensitive flags.
-	if strings.Contains(s, "-") {
-		return redaction.PrivateWithoutHome(s)
-	}
-	return redaction.MaskEmails(redaction.RedactAll(s))
-}
-
 func statusText(s string) string {
-	s = strings.ToValidUTF8(s, "�")
+	// Board query values can wrap across terminal rows. Flattening first
+	// would turn the wrap into a space inside the credential.
+	s = redaction.RedactBoardLinks(strings.ToValidUTF8(s, "�"))
 	singleLine := func(r rune) rune {
 		if unicode.IsControl(r) || unicode.Is(unicode.Bidi_Control, r) || r == '\u2028' || r == '\u2029' {
 			return ' '
@@ -100,24 +94,42 @@ func statusText(s string) string {
 		return r
 	}
 	line := strings.Map(singleLine, s)
-	display := maskStatusText(line)
-	stripped := redaction.StripDiagnosticControls(s)
-	if stripped == s {
-		return strings.TrimSpace(display)
+	// A control can separate a flag from its prefix or interrupt a token.
+	// Strip invisible formatting both with and without those boundaries.
+	// Also check the original rows for independently valid JSON labels.
+	strippedLine := redaction.StripDiagnosticControls(line)
+	forms := []string{line, strippedLine, redaction.StripDiagnosticControls(s), s}
+	result, found := line, false
+	for i, form := range forms {
+		if slices.Contains(forms[:i], form) {
+			continue
+		}
+		masked := redaction.PrivateWithoutHome(form)
+		if masked == form {
+			continue
+		}
+		if found {
+			// Different matches have no reliable shared offsets.
+			if redaction.StripDiagnosticControls(strings.Map(singleLine, masked)) != redaction.StripDiagnosticControls(result) {
+				return redaction.Marker
+			}
+			continue
+		}
+		if strings.ContainsRune(s, '\u200d') && !strings.ContainsRune(form, '\u200d') {
+			source := s
+			if form == strippedLine {
+				source = line
+			}
+			masked = preserveStatusEmoji(source, masked)
+		}
+		result = strings.Map(singleLine, masked)
+		if result != masked {
+			// Flattening a masked row can expose another flag boundary.
+			result = redaction.PrivateWithoutHome(result)
+		}
+		found = true
 	}
-	masked := maskStatusText(stripped)
-	if masked == stripped || masked == redaction.StripDiagnosticControls(display) {
-		return strings.TrimSpace(display)
-	}
-	// Removing controls can both expose a token and erase the boundary
-	// before a flag. Conflicting masks have no reliable shared offsets.
-	if display != line {
-		return redaction.Marker
-	}
-	if strings.ContainsRune(s, '\u200d') {
-		masked = preserveStatusEmoji(s, masked)
-	}
-	return strings.TrimSpace(maskStatusText(strings.Map(singleLine, masked)))
+	return strings.TrimSpace(result)
 }
 
 // Keep joiners inside emoji only if the result agrees with the fully
@@ -133,7 +145,7 @@ func preserveStatusEmoji(s, masked string) string {
 			b.WriteString(redaction.StripDiagnosticControls(cluster))
 		}
 	}
-	if candidate := maskStatusText(b.String()); redaction.StripDiagnosticControls(candidate) == masked {
+	if candidate := redaction.PrivateWithoutHome(b.String()); redaction.StripDiagnosticControls(candidate) == masked {
 		return candidate
 	}
 	return masked
