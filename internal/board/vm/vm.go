@@ -73,8 +73,9 @@ type Board struct {
 	Requests  []Request
 	Chat      Chat
 	Ready     Readiness
-	Decision  *Decision // non-nil: the decision card is shown over the Board
-	Paused    *Paused   // non-nil: the paused card is shown
+	Decision  *Decision         // non-nil: the decision card is shown over the Board
+	OwnerTurn *DecisionIdentity // selected Manual turn, without a decision card
+	Paused    *Paused           // non-nil: the paused card is shown
 	Keys      []Key
 	System    System
 	Web       Web
@@ -814,8 +815,15 @@ type Node struct {
 	Changed   bool
 }
 
+// DecisionIdentity names read-only evidence. Revision ties a decision to
+// its card. A Manual turn instead comes from the same snapshot as Home.
+type DecisionIdentity struct {
+	Revision, RunID, TaskID, AttemptID, ResultID string
+}
+
 // Decision is the card over the Board when the owner must act.
 type Decision struct {
+	Identity     *DecisionIdentity
 	Resume       bool   // this decision is the prerequisite for continuing a pause
 	Binding      string // opaque lifecycle binding for owner actions
 	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard: what the card decides
