@@ -15675,6 +15675,31 @@
       "bytes": 12451
     },
     {
+      "path": "internal/tui/board/console/attention.go",
+      "sha256": "17e75bb6efc55895183aeea13672126b1a2140786dd5cb33bbb07dc03215ca0a",
+      "bytes": 7635
+    },
+    {
+      "path": "internal/tui/board/console/attention_input.go",
+      "sha256": "c8477bbc1bdcc2e3010efdf885b914a5f30e884bbadba404412d737b2eeca79c",
+      "bytes": 3507
+    },
+    {
+      "path": "internal/tui/board/console/attention_test.go",
+      "sha256": "2097347a430f8ddbb4a0ea6497701ab4029a5e71431653daf2d301cb448cd3c1",
+      "bytes": 10352
+    },
+    {
+      "path": "internal/tui/board/console/attention_view.go",
+      "sha256": "7dbefc9184b1b59032e553a3a105887f84a30d7825b57736e750d3d92a60253e",
+      "bytes": 5953
+    },
+    {
+      "path": "internal/tui/board/console/attention_view_test.go",
+      "sha256": "a906000fbfdc8475fa0a70d9da46ccc5f8ddcd8731c674c6e9f66b839e1e61a1",
+      "bytes": 4349
+    },
+    {
       "path": "internal/tui/board/console/thread.go",
       "sha256": "cb40fe4dfd220491e54a0af17806d8d2d6f7546680f621907e0b49c5411fec10",
       "bytes": 5686
@@ -19778,6 +19803,21 @@
       "path": "internal/tui/testdata/board/arch-split-80x25.golden",
       "sha256": "b1b75b6e84ca8353dca8d58e53afd935a20efe493ea35a0204e90ce5cb43ad70",
       "bytes": 2324
+    },
+    {
+      "path": "internal/tui/testdata/board/console/attention-diff-light-120x40.golden",
+      "sha256": "ef1242230554bda58020a6db776122c9ee4c7dc932289229bdbfa8f8d19757a1",
+      "bytes": 1670
+    },
+    {
+      "path": "internal/tui/testdata/board/console/attention-return-ascii-48x30.golden",
+      "sha256": "3ba1de28b68313d54e8b1fcc59b9e51d403125c956ffbd51796241c067662b88",
+      "bytes": 441
+    },
+    {
+      "path": "internal/tui/testdata/board/console/attention-waiting-dark-80x24.golden",
+      "sha256": "4ebe511ad1311e47ae2e2d49e9b7977ffbc82937d3ddea18cda1a1cc169d2d93",
+      "bytes": 940
     },
     {
       "path": "internal/tui/testdata/board/console/manual-thread-ascii-48x30.golden",
