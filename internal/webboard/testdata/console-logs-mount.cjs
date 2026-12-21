@@ -76,9 +76,9 @@ test("Advanced alone offers Logs, with no new route or late mount", async () => 
   assert.match(html, /id="console-shell"[^]*id="console-offline"[^]*id="console-logs" hidden><\/div>\s*<div id="console-chat"/);
   assert.match(read("page/app.css"), /#console-logs:not\(\[hidden\]\).*display:flex.*min-height:0/);
   const p = board("#activity");
+  p.preference.advanced = false;
   p.show();
   assert.equal(p.get("s-activity").hidden, false);
-  p.preference.advanced = false;
   p.go("#console");
   assert.equal(p.imports.length, 0);
   p.preference.advanced = true;
