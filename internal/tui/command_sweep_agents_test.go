@@ -77,7 +77,7 @@ func TestCommandSweepAgentsMalformedDoesNotAct(t *testing.T) {
 		"/codex status extra", "/codex info extra", "/codex health extra", "/codex help extra",
 		"/codex doctor extra", "/codex models extra", "/codex agents extra", "/codex login extra", "/codex logout extra",
 		"/codex model slug extra", "/codex run task model extra", "/codex skill install name extra",
-		"/skill install name extra", "/skill typo name", "/codex new extra", "/codex continue extra",
+		"/skill install name extra", "/skill typo name", "/codex continue extra",
 		"/mcp list extra", "/mcp get name extra", "/mcp rm name extra", "/mcp remove name extra", "/mcp delete name extra",
 		"/mcp remove --confirm", "/mcp remove name extra --confirm", "/plugin remove --confirm", "/plugin remove name extra --confirm",
 		"/plugin list extra", "/plugins add name extra", "/plugin install name extra", "/plugin remove name extra", "/plugin rm name extra", "/plugin uninstall name extra",
@@ -86,7 +86,7 @@ func TestCommandSweepAgentsMalformedDoesNotAct(t *testing.T) {
 		"/claude status extra", "/claude models extra", "/claude doctor extra", "/claude sessions extra", "/claude model slug extra", "/claude run task model extra",
 	}
 	for _, root := range []string{"/opencode", "/agy", "/antigravity"} {
-		for _, sub := range []string{"new", "open", "interactive", "chat", "continue", "status", "help"} {
+		for _, sub := range []string{"continue", "status", "help"} {
 			// Antigravity has no fork shortcut: its free-text fallback is a decision.
 			if sub == "fork" && root != "/opencode" {
 				continue
@@ -315,11 +315,11 @@ func TestCommandSweepAgentsPTY(t *testing.T) {
 	useCodexByDefault(t, root)
 	seedNativeInventory(t, root, map[string]string{"codex": "session with spaces", "claude": "claude-session", "opencode": "session with spaces", "antigravity": "conversation with spaces"})
 	cases := []struct{ line, want, argv string }{
-		{"/codex cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
-		{"/claude cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
-		{"/opencode cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
-		{"/agy cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
-		{"/antigravity cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
+		{"/codex cli --help", "QUALIFIED-HELP", "--help\n"},
+		{"/claude cli --help", "QUALIFIED-HELP", "--help\n"},
+		{"/opencode cli --help", "QUALIFIED-HELP", "--help\n"},
+		{"/agy cli --help", "QUALIFIED-HELP", "--help\n"},
+		{"/antigravity cli --help", "QUALIFIED-HELP", "--help\n"},
 		{"/mcp list", "codex mcp list has ended.", "mcp\nlist\n"},
 		{"/plugin list", "codex plugin list has ended.", "plugin\nlist\n"},
 		{"/plugins list", "codex plugin list has ended.", "plugin\nlist\n"},

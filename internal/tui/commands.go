@@ -559,6 +559,7 @@ func (h *CommandHandler) helpText() string {
   /opencode [subcommand]   Native OpenCode sessions (new, continue, resume, fork, cli, run)
   /agy /antigravity [subcommand] Native Antigravity sessions (new, continue, resume, cli, prompt)
   /view [console|board|classic|chat|worker|show <agent>|hide|takeover] Choose what this terminal shows
+  /focus                   Return to Marshal; the same as F11 in a conversation of your own
   /takeover, /take-over    Stop a worker and go on with its conversation yourself
   /task-model <task>       Choose the model a task runs on
   <prompt...>              Plain text runs nothing; use provider exec/run/prompt or a quoted prompt

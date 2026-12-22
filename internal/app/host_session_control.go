@@ -67,6 +67,9 @@ type hostRules struct {
 
 	ownTools []string // full names, compared as a whole
 
+	// marshal: the Marshal's own conversation, whatever its rights.
+	marshal bool
+
 	// confined: a Marshal that must not change the project outside a run.
 	confined, governed bool
 	inRun              func(context.Context) bool
@@ -90,7 +93,7 @@ type ruling struct {
 }
 
 // rule answers by the rules, in this order: commands as root never run, Marshal's
-// own tools always do, and a confined Marshal changes no file of the project and
+// own tools always do, the Marshal stays out of Marshal's private state, and a confined Marshal changes no file of the project and
 // nothing in Git. The owner decides everything else.
 func (r hostRules) rule(o chattransport.Observation) ruling {
 	if len(o.Questions) > 0 {
@@ -104,6 +107,9 @@ func (r hostRules) rule(o chattransport.Observation) ruling {
 	}
 	if slices.Contains(r.ownTools, o.Ask.ToolName) {
 		return ruling{decided: true, allow: true}
+	}
+	if r.marshal && r.touchesPrivateState(ask) {
+		return ruling{decided: true, reason: privateStateRefusal}
 	}
 	if !r.confined {
 		return ruling{}

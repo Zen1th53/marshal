@@ -156,7 +156,9 @@ func (w *Workspace) openMarshal(ctx context.Context, provider string, args []str
 	if refusal != "" {
 		return refusal, nil
 	}
-	if w.terminal == nil || !w.terminal.IsTerminal() {
+	// The host runs the chat, so a window without a terminal, as behind the Web
+	// Board, can open it too.
+	if w.executionHost == nil && (w.terminal == nil || !w.terminal.IsTerminal()) {
 		return "", fmt.Errorf("native %s requires an interactive terminal; open marshal tui in a terminal, then retry", label)
 	}
 	plannerHome, err := w.plannerCodexHome(ctx, provider, root)

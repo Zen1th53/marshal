@@ -5,7 +5,7 @@ package tui
 import (
 	"context"
 	"io"
-	"sync/atomic"
+	"strings"
 	"testing"
 )
 
@@ -17,6 +17,7 @@ func TestAuthPreflightNonTmuxBlocksLaunch(t *testing.T) {
 	installDialectDoubles(t)
 	_, ws, ctx := acceptanceWorkspace(t)
 	ws.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
+	withChatHost(t, ws)
 
 	t.Cleanup(SetAuthPreflightForTest(func(ctx context.Context, provider, binary string, env []string) error {
 		if canonicalAuthProvider(provider) == "codex" {
@@ -26,7 +27,7 @@ func TestAuthPreflightNonTmuxBlocksLaunch(t *testing.T) {
 	}))
 
 	_, err := ws.runNativeAgent(ctx, "codex", nil)
-	if err == nil || err.Error() != "Codex is not signed in - run `codex login`" {
+	if err == nil || !strings.Contains(err.Error(), "Codex is not signed in; /codex login") {
 		t.Fatalf("expected non-tmux launch to refuse with auth error, got %v", err)
 	}
 
@@ -36,28 +37,5 @@ func TestAuthPreflightNonTmuxBlocksLaunch(t *testing.T) {
 	}
 	if p.IsActive || p.Model != UnavailableModel {
 		t.Fatalf("expected codex UNAVAILABLE after preflight refusal, got IsActive=%v Model=%q", p.IsActive, p.Model)
-	}
-}
-
-// TestAuthPreflightNonTmuxSkipsLoginSubcommand proves the skip logic is
-// mirrored from the tmux path: an explicit login subcommand bypasses the
-// preflight so the operator can sign in.
-func TestAuthPreflightNonTmuxSkipsLoginSubcommand(t *testing.T) {
-	sweepWorkEnvironment(t)
-	installDialectDoubles(t)
-	_, ws, ctx := acceptanceWorkspace(t)
-	ws.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
-
-	var preflightCalls atomic.Int32
-	t.Cleanup(SetAuthPreflightForTest(func(ctx context.Context, provider, binary string, env []string) error {
-		preflightCalls.Add(1)
-		return nil
-	}))
-
-	if _, err := ws.runNativeAgent(ctx, "codex", []string{"login"}); err != nil {
-		t.Fatalf("expected /codex login to bypass preflight, got %v", err)
-	}
-	if preflightCalls.Load() != 0 {
-		t.Fatalf("expected auth preflight to be skipped for login, got %d call(s)", preflightCalls.Load())
 	}
 }

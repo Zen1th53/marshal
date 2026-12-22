@@ -454,6 +454,7 @@ func TestAnswersByRule(t *testing.T) {
 	confined := hostRules{root: root, dir: statepath.Path(root, "marshal"), confined: true, ownTools: []string{"mcp_marshalab12_show"}}
 	governed, session, running := confined, hostRules{root: root, dir: root}, confined
 	governed.governed, governed.ownTools = true, nil
+	marshals := hostRules{root: root, dir: root, marshal: true} // free of the other rules
 	running.inRun = func(context.Context) bool { return true }
 	const owner, yes = "owner", "yes"
 	git, files, asRoot := "Git data", "project files", marshal.RootCommandRefusal
@@ -502,6 +503,23 @@ func TestAnswersByRule(t *testing.T) {
 					t.Errorf("%s, %s %s: %+v", name, c.tool, c.input, got)
 				}
 			}
+		}
+	}
+	for input, refused := range map[string]bool{
+		`{"AbsolutePath":` + jsonText(statepath.Path(root, "state.db")) + `}`:       true,
+		`{"path":"` + statepath.DirName + `/backups/one.db"}`:                       true,
+		`{"command":"cat ` + statepath.DirName + `/state.db-wal | strings"}`:        true,
+		`{"command":"cd /tmp && /usr/bin/sqlite3 x"}`:                               true,
+		`{"command":"tmux capture-pane -p"}`:                                        true,
+		`{"AbsolutePath":` + jsonText(planning) + `}`:                               false,
+		`{"command":"cat ` + statepath.DirName + `/inbox/agy.md docs/state.db.md"}`: false,
+	} {
+		ask := chattransport.Observation{Ask: &chattransport.PermissionAsk{ToolName: "view_file", Input: json.RawMessage(input)}}
+		if got := marshals.rule(ask); got.decided != refused || got.allow {
+			t.Errorf("the Marshal's %s: %+v", input, got)
+		}
+		if got := session.rule(ask); got.decided {
+			t.Errorf("the owner's own conversation, %s: %+v", input, got)
 		}
 	}
 	if got := confined.rule(chattransport.Observation{Ask: &chattransport.PermissionAsk{ToolName: "Write"}, Questions: []chattransport.Question{{ID: "q"}}}); got.decided {

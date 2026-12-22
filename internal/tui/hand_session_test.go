@@ -70,7 +70,7 @@ func TestOwnConversationIsDrawnByMarshal(t *testing.T) {
 	}
 
 	w.handleHandKey(t.Context(), KeyEvent{Type: KeyF11})
-	if w.handShown() != nil || !slices.Contains(w.openProviderSessions(), "Claude Code") {
+	if w.handShown() != nil || !slices.Contains(w.openProviderSessions(), "Claude") {
 		t.Fatalf("after F11: shown=%v open=%q", w.handShown() != nil, w.openProviderSessions())
 	}
 	first := w.hand.open.id

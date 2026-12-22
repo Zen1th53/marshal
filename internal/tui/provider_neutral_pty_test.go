@@ -39,7 +39,7 @@ func TestPTYProviderNeutralCommandsFollowTheChosenProvider(t *testing.T) {
 	run("/provider use claude")
 	s.mustSee("Default provider: Claude")
 	run("/mcp list")
-	s.mustSee("Claude exited.")
+	s.mustSee("claude mcp list has ended.")
 	data, err := os.ReadFile(logPath)
 	if err != nil || !strings.HasSuffix(string(data), "mcp\nlist\n") {
 		t.Fatalf("argv=%q (%v), want Claude's mcp list", data, err)

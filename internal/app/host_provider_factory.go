@@ -518,7 +518,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 	if err != nil {
 		return HostSessionStart{}, err
 	}
-	rules := hostRules{provider: spec.Name, root: root, dir: l.dir, ownTools: ownTools}
+	rules := hostRules{provider: spec.Name, root: root, dir: l.dir, ownTools: ownTools, marshal: l.Role == HostRoleMarshal}
 	if confined {
 		rules.confined, rules.governed = true, edition == hostEditionGoverned
 		rules.safeModes, rules.startMode = cell.safeModes, cell.startMode

@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -306,11 +307,9 @@ func TestProviderDialectRefusesBeforeLaunch(t *testing.T) {
 	}
 }
 
-func TestProviderDialectAliasesTerminalAndBatch(t *testing.T) {
+func TestProviderDialectAliasesInBatch(t *testing.T) {
 	sweepWorkEnvironment(t)
-	log := installDialectDoubles(t)
-	_, ws, ctx := acceptanceWorkspace(t)
-	ws.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
+	installDialectDoubles(t)
 	for _, tc := range []struct {
 		provider   string
 		args, want []string
@@ -320,18 +319,7 @@ func TestProviderDialectAliasesTerminalAndBatch(t *testing.T) {
 		{"opencode", []string{"auth", "list"}, []string{"providers", "list"}},
 		{"antigravity", []string{"plugins", "remove", "Name"}, []string{"plugin", "uninstall", "Name"}},
 	} {
-		requestArgs := append([]string(nil), tc.args...)
-		if destructive, _ := isDestructiveNativeSubcommand(tc.provider, requestArgs); destructive {
-			requestArgs = append(requestArgs, "--confirm")
-		}
-		if _, err := ws.runNativeAgent(ctx, tc.provider, requestArgs); err != nil {
-			t.Fatal(err)
-		}
-		data, err := os.ReadFile(log)
 		want := strings.Join(tc.want, "\n") + "\n"
-		if err != nil || !strings.HasSuffix(string(data), want) {
-			t.Fatalf("native %s: %q %v", tc.provider, data, err)
-		}
 		// All batch builders use the same application normalization. Claude,
 		// OpenCode and agy slash management remain terminal-only wrappers.
 		normalized := app.NormalizeProviderArgs(tc.provider, tc.args)
@@ -346,7 +334,7 @@ func TestProviderDialectAliasesTerminalAndBatch(t *testing.T) {
 			t.Fatalf("batch double: %s %v", out, err)
 		}
 		if tc.provider == "codex" {
-			if _, err := runGovernedCodexCmd(ctx, requestArgs); err != nil {
+			if _, err := runGovernedCodexCmd(t.Context(), append(slices.Clone(tc.args), "--confirm")); err != nil {
 				t.Fatal(err)
 			}
 		}

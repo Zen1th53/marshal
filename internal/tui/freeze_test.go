@@ -435,7 +435,7 @@ func TestDirectTerminalOwnershipOnlyForNativeChildren(t *testing.T) {
 			t.Errorf("ordinary command owns stdin: %s", command)
 		}
 	}
-	for _, command := range []string{"/codex", "/claude cli", "/resume --last", "/doctor codex", "/marshal chat"} {
+	for _, command := range []string{"/codex", "/claude cli", "/resume --last", "/doctor codex"} {
 		if !w.directTerminalCommand(command) {
 			t.Errorf("native child lost stdin ownership: %s", command)
 		}

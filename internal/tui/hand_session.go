@@ -98,6 +98,10 @@ func (w *Workspace) openHandSession(ctx context.Context, provider string, want h
 	if commandSourceOf(ctx) == commandSourceWeb {
 		return "", fmt.Errorf("a conversation with %s opens in Marshal's terminal; type the command there", name)
 	}
+	binary, err := project.FindBinary(provider)
+	if err != nil {
+		return "", fmt.Errorf("%w; Install %s and make %s available on PATH, then retry", err, name, provider)
+	}
 	session, op := "", control.SessionOperation(nil)
 	if want.from == "" && want.worker == "" && !want.fresh && len(want.folders)+len(want.settings) == 0 && want.model == "" {
 		id, err := w.openOwnConversation(ctx, provider)
@@ -109,11 +113,6 @@ func (w *Workspace) openHandSession(ctx context.Context, provider string, want h
 		}
 	}
 	if op == nil {
-		binaryName := provider
-		binary, err := project.FindBinary(binaryName)
-		if err != nil {
-			return "", fmt.Errorf("%w; Install %s and make %s available on PATH, then retry", err, name, binaryName)
-		}
 		if err := w.preflightProviderAuth(ctx, provider, binary, nil); err != nil {
 			if in, _ := app.HostSignIn(provider); in != nil {
 				return "", fmt.Errorf("%s is not signed in; /%s login signs in, in this terminal: %w", name, provider, err)

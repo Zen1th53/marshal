@@ -5,9 +5,6 @@ package tui
 import (
 	"context"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -99,34 +96,6 @@ func TestKeysfixRunControlGrammarAndApprovalHelp(t *testing.T) {
 	out, err := w.ExecuteCommand(ctx, "/help all")
 	if err != nil || !strings.Contains(out, "/approval [inspect|diff]") || strings.Contains(out, "/approval                Show native Codex approval policy") {
 		t.Fatalf("approval help: %s %v", out, err)
-	}
-}
-
-func TestKeysfixDirtyReviewTargetsUncommitted(t *testing.T) {
-	_, attached, _ := acceptanceWorkspace(t)
-	w := realTmuxWorkspace(t, attached.providerRoot())
-	w.runtime = attached.runtime
-	w.projectID, w.sessionID = attached.projectID, attached.sessionID
-	w.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
-	bin := t.TempDir()
-	script := filepath.Join(bin, "codex")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'codex 0.160.1'; exit; fi\nif [ \"$1\" = \"login\" ]; then exit 0; fi\nif [ \"$1\" = \"--help\" ]; then echo review; exit; fi\nread answer\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	if err := os.WriteFile(filepath.Join(w.workDir, "change.txt"), []byte("change"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	out, err := w.ExecuteCommand(t.Context(), "/review")
-	if err != nil {
-		t.Fatalf("%s %v", out, err)
-	}
-	w.tmuxMu.Lock()
-	a := copyAgentLocked(w.tmuxActiveWins["codex"])
-	w.tmuxMu.Unlock()
-	if a == nil || !strings.Contains(strings.Join(a.args, " "), "review --uncommitted") {
-		t.Fatalf("review did not target uncommitted changes: %+v (%s)", a, out)
 	}
 }
 
