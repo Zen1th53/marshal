@@ -108,6 +108,14 @@ func TestConsoleAutoAdapter(t *testing.T) {
 	done.LastRun = true
 	done.NowLine = vm.NowLine{Work: "Delivered to main.", VerificationNext: "Run the parser checks before relying on it."}
 	done.Plan.Stages = autoStages(8, 6)
+	next := done
+	next.LastRun = false
+	next.NowLine = vm.NowLine{Work: "1 of 1 tasks merged · delivered to main"}
+	next.Plan = vm.Plan{Title: "1 task", Done: 1, Total: 1, Stages: autoStages(8)}
+	next.Decision = &vm.Decision{Kind: "next", Title: "What next?", Summary: "Done: 1 of 1 task verified and merged.", Revision: "next:run",
+		Choices: []vm.Choice{{ID: "card.choose", Value: "next:n", Key: "⏎", Label: "new goal"}}}
+	idle := next
+	idle.Decision = nil
 	manual := working
 	manual.Top.WorkMode = "manual"
 	workMode := SettingCapability{Op: "settings/set", Target: Target{Kind: "setting", ID: "work-mode"}, Values: []string{"auto", "manual"}}
@@ -220,6 +228,13 @@ func TestConsoleAutoAdapter(t *testing.T) {
 		{"done", []server{{"project", done, append([]SettingCapability{workMode}, autoRunCaps...), sent}}, func(t *testing.T, got [][]Action) {
 			if len(got[0]) != 0 {
 				t.Fatalf("a mode preview reached the sink: %+v", got[0])
+			}
+		}},
+		{"next", []server{{"project", next, []SettingCapability{workMode}, sent}, {"project", idle, []SettingCapability{workMode}, sent}}, func(t *testing.T, got [][]Action) {
+			for i, g := range got {
+				if len(g) != 1 || g[0].Kind != "say" || g[0].Text != "Add a --version flag" {
+					t.Fatalf("server %d received %+v, want the next goal once", i, g)
+				}
 			}
 		}},
 		{"lifecycle", []server{{"project", working, autoRunCaps, sent}, {"other-project", working, autoRunCaps, sent}, {"project", manual, autoRunCaps, sent}}, func(t *testing.T, got [][]Action) {

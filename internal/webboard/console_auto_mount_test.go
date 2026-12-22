@@ -40,3 +40,14 @@ func TestConsoleAutoMount(t *testing.T) {
 		t.Fatalf("console auto mount: %v\n%s", err, out)
 	}
 }
+
+// TestConsoleAutoMode presses the status line's mode beside a finished goal.
+func TestConsoleAutoMode(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is needed for page interaction checks")
+	}
+	if out, err := exec.Command(node, "testdata/console-auto-mode.cjs").CombinedOutput(); err != nil {
+		t.Fatalf("console auto mode: %v\n%s", err, out)
+	}
+}
