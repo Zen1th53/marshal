@@ -318,7 +318,7 @@ func TestInventoryOnlyPushRunsRequiredGate(t *testing.T) {
 		"conditional package check": {"- name: Validate feature inventory in both editions", "- if: false\n        name: Validate feature inventory in both editions"},
 		"no package check":          {"go test ./tools/feature-inventory/", "go version"},
 		"no governed check":         {"go test -tags governed ./tools/feature-inventory/", "go version"},
-		"not required":              {"needs: [checks, tools, test]", "needs: [tools, test]"},
+		"not required":              {"needs: [checks, tools, test, macos]", "needs: [tools, test, macos]"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := strings.Replace(string(data), replacement[0], replacement[1], 1)
