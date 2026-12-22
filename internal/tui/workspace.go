@@ -3133,8 +3133,6 @@ func (w *Workspace) directTerminalCommand(line string) bool {
 	}
 	root := strings.ToLower(parts[0])
 	switch root {
-	case "/doctor":
-		return false // Marshal's own answer, also for codex
 	case "/resume":
 		return len(parts) > 1 && !strings.HasPrefix(parts[1], "run:") && !strings.EqualFold(parts[1], "all")
 	case "/review":
