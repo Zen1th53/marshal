@@ -13,6 +13,15 @@ type UndeliveredWork struct {
 	Folders []string `json:",omitempty"`
 }
 
+// Short is Place for a line that must never cut a name: without merged work
+// it says only that nothing was merged.
+func (w UndeliveredWork) Short() string {
+	if w.Integration != "" {
+		return "work on " + w.Integration
+	}
+	return "nothing merged"
+}
+
 // Place names the main place of the work in a few words, for a line that has
 // no room for all of them.
 func (w UndeliveredWork) Place() string {

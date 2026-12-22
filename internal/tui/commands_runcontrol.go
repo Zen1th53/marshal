@@ -504,7 +504,11 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 		if err := h.resumeStoppedParts(ctx, cardRun); err != nil {
 			return "", err
 		}
-		return w.marshalResume(ctx)
+		reply, err := w.marshalResume(ctx)
+		if err == nil {
+			h.forgetStop(cardRun)
+		}
+		return reply, err
 	}
 	// The writer's Stop fence also lets an owner recover a stopped run
 	// after reopening the Board.
@@ -654,19 +658,37 @@ func (h *CommandHandler) resumeStoppedParts(ctx context.Context, runID string) e
 	return nil
 }
 
+// forgetStop drops what Stop remembered of runID once the run goes on by
+// another way than Continue. The caller holds workControlMu.
+func (h *CommandHandler) forgetStop(runID string) {
+	if h.stoppedMarshal == runID {
+		h.stoppedMarshal = ""
+	}
+	if h.stoppedDispatch == runID {
+		h.stoppedDispatch = ""
+	}
+}
+
 // resumeAfterDecision resumes the run once the owner retried or moved a task.
 func (w *Workspace) resumeAfterDecision(ctx context.Context) error {
 	m := w.marshalSession()
 	m.mu.Lock()
 	runID := m.runID
 	m.mu.Unlock()
-	if runID != "" && w.cmd != nil {
-		if err := w.cmd.resumeStoppedParts(ctx, runID); err != nil {
-			return err
-		}
+	if runID == "" || w.cmd == nil {
+		_, err := w.marshalResume(ctx)
+		return err
 	}
-	_, err := w.marshalResume(ctx)
-	return err
+	w.cmd.workControlMu.Lock()
+	defer w.cmd.workControlMu.Unlock()
+	if err := w.cmd.resumeStoppedParts(ctx, runID); err != nil {
+		return err
+	}
+	if _, err := w.marshalResume(ctx); err != nil {
+		return err
+	}
+	w.cmd.forgetStop(runID)
+	return nil
 }
 
 // Continue re-admits reversible Manual work from the attempt that Stop

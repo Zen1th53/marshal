@@ -24,9 +24,11 @@ import (
 // Stop interrupts it, as often as blocked says, and then finishes the task.
 type stopContinueRun struct {
 	t       *testing.T
+	base    context.Context // without an owner; restart adds the new one
 	ctx     context.Context
 	s       *MarshalService
 	runtime *Runtime
+	fixture *MarshalService
 	id      string
 	midTurn chan string
 	blocked atomic.Int32
@@ -49,6 +51,7 @@ func newStopContinueRun(t *testing.T, stops int) *stopContinueRun {
 	t.Cleanup(cancel)
 	fixture, _ := marshalFixture(t, 1)
 	runtime := requiredProcess05TestRuntime(t, fixture)
+	base := ctx
 	ctx = requiredTestOwnerContext(t, runtime, ctx)
 	projectRecord, err := runtime.Store().Project(ctx)
 	if err != nil {
@@ -81,8 +84,20 @@ func newStopContinueRun(t *testing.T, stops int) *stopContinueRun {
 	if _, err = runtime.Plans().Approve(ctx, projectid.ID(projectID)); err != nil {
 		t.Fatal(err)
 	}
-	r := &stopContinueRun{t: t, ctx: ctx, runtime: runtime, id: "RUN-stop-continue", midTurn: make(chan string, 1), changed: make(chan struct{})}
+	r := &stopContinueRun{t: t, base: base, ctx: ctx, fixture: fixture, id: "RUN-stop-continue", midTurn: make(chan string, 1), changed: make(chan struct{})}
 	r.blocked.Store(int32(stops))
+	r.wire(runtime)
+	if _, err = r.s.BindApprovedPlan(ctx, r.id); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// wire connects the run's workers and reviewers to an open runtime.
+func (r *stopContinueRun) wire(runtime *Runtime) {
+	t, fixture := r.t, r.fixture
+	t.Helper()
+	r.runtime = runtime
 	requiredRegisterProcess05TestHarness(t, runtime, "codex", func(turn context.Context, task execution.TaskExecution, _ execution.ConstraintPackage, worktree string) (execution.TaskResult, error) {
 		count, _ := r.turns.LoadOrStore(task.TaskID, new(atomic.Int32))
 		count.(*atomic.Int32).Add(1)
@@ -125,10 +140,47 @@ func newStopContinueRun(t *testing.T, stops int) *stopContinueRun {
 	s.HeldTask = func(string, string) bool { r.mu.Lock(); defer r.mu.Unlock(); return r.held }
 	s.HoldChanged = func() <-chan struct{} { r.mu.Lock(); defer r.mu.Unlock(); return r.changed }
 	r.s = s
-	if _, err = s.BindApprovedPlan(ctx, r.id); err != nil {
-		t.Fatal(err)
+}
+
+// restart closes Marshal and opens the project again.
+func (r *stopContinueRun) restart() {
+	r.t.Helper()
+	runtime := reopenProcess05TestRuntime(r.t, r.runtime)
+	r.ctx = requiredTestOwnerContext(r.t, runtime, r.base)
+	r.wire(runtime)
+}
+
+// stopRun is the owner's whole Stop as the Board sends it: the execution is
+// interrupted and the run itself gets the stop command, which fences it and
+// leaves it waiting for the owner.
+func (r *stopContinueRun) stopRun() {
+	r.t.Helper()
+	r.hold(true)
+	r.interrupt()
+	if isExtremeBuild {
+		envelope := CommandEnvelope{ProjectID: r.runtime.ProjectIdentity(), SessionID: r.id, IdempotencyKey: "stop-command"}
+		if _, err := r.s.CommandRun(r.ctx, envelope, RunCommandInput{Operation: "stop"}); err != nil {
+			r.t.Fatal(err)
+		}
 	}
-	return r
+	r.endExecution()
+	if !isExtremeBuild {
+		// This edition's fixture has no local operator to send the command;
+		// this is what the command saves.
+		run, rev, err := r.s.load(r.ctx, r.id)
+		if err != nil {
+			r.t.Fatal(err)
+		}
+		run.CommandFence = "stop"
+		pauseMarshal(&run, marshal.Pause{Reason: "operator requested stop", ResumeState: run.State, Code: marshal.CodeOperatorIntervention, Action: marshal.PauseResume, Resolutions: []string{"resume after inspecting the run"}})
+		if err = r.s.save(r.ctx, r.id, run, rev); err != nil {
+			r.t.Fatal(err)
+		}
+	}
+	run, _, err := r.s.load(r.ctx, r.id)
+	if err != nil || run.State != marshal.AwaitingUser || run.CommandFence != "stop" || run.Pause == nil || run.Pause.Reason != "operator requested stop" {
+		r.t.Fatalf("the stopped run is %s, fence %q, pause %+v: %v", run.State, run.CommandFence, run.Pause, err)
+	}
 }
 
 func (r *stopContinueRun) hold(on bool) {
@@ -235,6 +287,16 @@ func (r *stopContinueRun) stop(collected bool) {
 	if !collected {
 		r.cancel()
 	}
+	r.interrupt()
+	if collected {
+		r.wait("the stopped task was not collected", func() bool { return r.task("convert").State == marshal.Queued })
+	}
+	r.endExecution()
+}
+
+// interrupt stops the running execution at its root.
+func (r *stopContinueRun) interrupt() {
+	r.t.Helper()
 	root, _ := r.parts()
 	engine := r.runtime.Execution().Engine()
 	r.wait("Stop was not recorded", func() bool {
@@ -245,10 +307,14 @@ func (r *stopContinueRun) stop(collected bool) {
 		}
 		return err == nil
 	})
-	if collected {
-		r.wait("the stopped task was not collected", func() bool { return r.task("convert").State == marshal.Queued })
-		r.cancel()
-	}
+}
+
+// endExecution ends the run's collector and waits for its workers to end.
+func (r *stopContinueRun) endExecution() {
+	r.t.Helper()
+	r.cancel()
+	root, _ := r.parts()
+	engine := r.runtime.Execution().Engine()
 	select {
 	case <-r.done:
 	case <-time.After(30 * time.Second):
@@ -398,11 +464,23 @@ func TestRetryStartsATaskAnOlderContinueLeftStuck(t *testing.T) {
 	if !isExtremeBuild {
 		t.Skip("only parallel task lanes were left this way")
 	}
+	for _, c := range []struct {
+		name        string
+		rootStopped bool
+	}{{"root running", false}, {"root stopped again", true}} {
+		t.Run(c.name, func(t *testing.T) { retryStuckTask(t, c.rootStopped) })
+	}
+}
+
+func retryStuckTask(t *testing.T, rootStopped bool) {
 	r := newStopContinueRun(t, 1)
 	r.start()
 	r.waitMidTurn()
 	r.stop(false)
 	r.resumeParts()
+	if rootStopped {
+		r.interrupt()
+	}
 	run, rev, err := r.s.load(r.ctx, r.id)
 	if err != nil {
 		t.Fatal(err)
@@ -421,6 +499,7 @@ func TestRetryStartsATaskAnOlderContinueLeftStuck(t *testing.T) {
 	if err = r.s.RetryTask(r.ctx, r.id, "convert", true); err != nil {
 		t.Fatal(err)
 	}
+	r.resumeParts()
 	r.carryOn()
 	r.finish()
 }
@@ -462,4 +541,32 @@ func TestCloseAfterStopNamesOnlyWorkThatExists(t *testing.T) {
 		return
 	}
 	t.Fatal("the close is not recorded")
+}
+
+// The owner's whole Stop leaves the run waiting for him. Continue finishes it,
+// in the same session and after Marshal was closed and opened again.
+func TestContinueAfterTheStopCommandFinishesTheRun(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		restart bool
+	}{{"same session", false}, {"after a restart", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			r := newStopContinueRun(t, 1)
+			r.start()
+			kept := r.waitMidTurn()
+			r.stopRun()
+			if c.restart {
+				r.restart()
+			}
+			r.resumeParts()
+			r.carryOn()
+			r.finish()
+			if turns := r.turnsOf("convert"); turns != 2 {
+				t.Fatalf("convert ran %d turns, want 2", turns)
+			}
+			if body, err := os.ReadFile(filepath.Join(kept, "convert.txt")); err != nil || string(body) != "half\n" {
+				t.Fatalf("the stopped work is gone: %q %v", body, err)
+			}
+		})
+	}
 }

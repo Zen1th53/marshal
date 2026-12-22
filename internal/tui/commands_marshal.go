@@ -3883,7 +3883,7 @@ func closedUndeliveredNote(work marshal.UndeliveredWork, target string, withdraw
 // closedUndeliveredFooter is the Board's one-line note for that close: short
 // enough that the branch name is never cut.
 func closedUndeliveredFooter(work marshal.UndeliveredWork) string {
-	return "Not delivered; " + work.Place()
+	return "Not delivered; " + work.Short()
 }
 
 // recoveredRunContinues reports whether a run found at start was executing

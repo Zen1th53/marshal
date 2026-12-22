@@ -367,7 +367,7 @@ func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID strin
 	}
 	data := map[string]any{
 		"role": "owner", "reason": OwnerClosedReason, "summary": "The owner closed the run without delivering. " + out.Work.Sentences(),
-		"detail": boundedRedacted(reason, runNoticeDetailLimit), "work_place": out.Work.Place(), "counted": false,
+		"detail": boundedRedacted(reason, runNoticeDetailLimit), "work_place": out.Work.Short(), "counted": false,
 	}
 	if out.Integration != "" {
 		data["integration_branch"] = out.Integration

@@ -134,6 +134,7 @@ func TestDecisionAfterStopResumesTheStoppedRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.marshalSession().holdDispatch("RUN-marshal")
+	w.cmd.stoppedMarshal, w.cmd.stoppedDispatch = "RUN-marshal", "RUN-marshal"
 	if got := runStates(t, w, ctx); got["root"] != execution.RunPaused || got["other"] != execution.RunPaused {
 		t.Fatalf("Stop: %v", got)
 	}
@@ -145,5 +146,14 @@ func TestDecisionAfterStopResumesTheStoppedRun(t *testing.T) {
 	}
 	if w.marshalSession().pausedFor("RUN-marshal") {
 		t.Fatal("the stop still holds new work")
+	}
+	// A later Continue must not look for that stop, on this run or another.
+	w.cmd.forgetStop("RUN-another")
+	if w.cmd.stoppedMarshal != "RUN-marshal" {
+		t.Fatal("another run's decision forgot this stop")
+	}
+	w.cmd.forgetStop("RUN-marshal")
+	if w.cmd.stoppedMarshal != "" || w.cmd.stoppedDispatch != "" {
+		t.Fatalf("the answered stop is remembered: %q %q", w.cmd.stoppedMarshal, w.cmd.stoppedDispatch)
 	}
 }

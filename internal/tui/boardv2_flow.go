@@ -1437,8 +1437,12 @@ func closedStage(in flowIn, i int) (state, note string) {
 	}
 	switch i {
 	case stageArch:
-		if in.archRev > 0 && !in.archAccepted {
+		switch {
+		case in.archAccepted || in.manual && in.archRev == 0:
+		case in.archRev > 0:
 			return "todo", "not accepted"
+		default:
+			return "todo", ""
 		}
 	case stageBuild:
 		return reached(built)

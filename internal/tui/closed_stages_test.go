@@ -61,7 +61,12 @@ func TestClosedRunDoesNotTickAnUnacceptedArchitecture(t *testing.T) {
 	if stage := flowStages(in, countTasks(in.v.board.Tasks))[stageArch]; stage.State != "todo" {
 		t.Fatalf("architecture = %+v", stage)
 	}
-	in.archAccepted = true
+	// Closing withdraws the revision, so none may be proposed any more.
+	in.archRev = 0
+	if stage := flowStages(in, countTasks(in.v.board.Tasks))[stageArch]; stage.State != "todo" {
+		t.Fatalf("withdrawn architecture = %+v", stage)
+	}
+	in.archRev, in.archAccepted = 2, true
 	if stage := flowStages(in, countTasks(in.v.board.Tasks))[stageArch]; stage.State != "done" {
 		t.Fatalf("accepted architecture = %+v", stage)
 	}
@@ -97,6 +102,10 @@ func TestClosedRunSaysWhereUnmergedWorkIs(t *testing.T) {
 		if !strings.Contains(note, want) {
 			t.Fatalf("reply %q lacks %q", note, want)
 		}
+	}
+	lane := marshal.UndeliveredWork{Folders: []string{".marshal/branches/TASK-lane-56c9ef82b9016c1391fe7aea629c6fd7"}}
+	if footer := closedUndeliveredFooter(lane); footer != "Not delivered; nothing merged" {
+		t.Fatalf("footer %q", footer)
 	}
 	if strings.Contains(note, "git merge") {
 		t.Fatalf("reply offers a merge of uncommitted files: %q", note)
