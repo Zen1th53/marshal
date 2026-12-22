@@ -114,13 +114,16 @@ func newHostSessions(ctx context.Context, h *ExecutionHost) (*HostSessions, erro
 	return s, s.sweepPictures(ctx)
 }
 
-// Sessions returns the conversations of this host, or nil when it has none
-// because it ends with its terminal.
+// Sessions returns the conversations of this host, or nil when it has none: a
+// host that ends with its terminal has them once its chat is open.
 func (h *ExecutionHost) Sessions() *HostSessions {
 	if l := hostLifetimeOf(h); l != nil {
 		return l.sessions
 	}
-	return nil
+	n := h.nativeTransport
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.sessions
 }
 
 // Journal returns the open journal. The error is model.ErrNotFound while the
