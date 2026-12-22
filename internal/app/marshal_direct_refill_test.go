@@ -21,6 +21,24 @@ func TestDirectDispatchRefillsClaudeBeforeReview(t *testing.T) {
 	}
 }
 
+// B frees one slot for C. With four tasks, keep B's primary review open
+// until C hands in so D has a free slot before B's cross-review.
+type directRefillModel struct {
+	marshalFakeModel
+	cCollected <-chan struct{}
+}
+
+func (m directRefillModel) Review(ctx context.Context, task marshal.Task, h marshal.HandIn, control marshal.Control) (marshal.Review, error) {
+	if task.PlanTaskID == "b" && m.cCollected != nil {
+		select {
+		case <-m.cCollected:
+		case <-ctx.Done():
+			return marshal.Review{}, ctx.Err()
+		}
+	}
+	return m.marshalFakeModel.Review(ctx, task, h, control)
+}
+
 func directClaudeRefill(t *testing.T, count int) {
 	t.Helper()
 	s, _ := marshalFixture(t, count)
@@ -35,7 +53,11 @@ func directClaudeRefill(t *testing.T, count int) {
 		t.Fatal(err)
 	}
 	fake.draft.Plan.Graph = graph
-	s.Model = fake
+	var cCollected chan struct{}
+	if count == 4 {
+		cCollected = make(chan struct{})
+	}
+	s.Model = directRefillModel{fake, cCollected}
 	release := make(chan struct{})
 	s.Drivers["claude"] = driver.Governed{Provider: "claude",
 		Check: func(ctx context.Context, _ driver.Request, dir, command string) marshal.CommandRecord {
@@ -80,6 +102,7 @@ func directClaudeRefill(t *testing.T, count int) {
 	if _, err := s.Approve(ctx, "run"); err != nil {
 		t.Fatal(err)
 	}
+	next := 1 // A stays blocked, so B and then C free the slots.
 	run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, func(run marshal.Run) {
 		active := 0
 		for _, task := range run.Tasks {
@@ -90,6 +113,17 @@ func directClaudeRefill(t *testing.T, count int) {
 		if active > 2 {
 			t.Errorf("Claude worker cap of two was exceeded: %d dispatched", active)
 		}
+		// Check the first observation after each collection, before its review
+		// can start. Signal on collection even if the refill was missed.
+		if next+1 < count && run.Tasks[next].State == marshal.HandedIn {
+			if replacement := run.Tasks[next+1]; replacement.State != marshal.Dispatched {
+				t.Errorf("after %s handed in, %s is %s, want dispatched", run.Tasks[next].PlanTaskID, replacement.PlanTaskID, replacement.State)
+			}
+			if next == 2 {
+				close(cCollected)
+			}
+			next++
+		}
 		if run.Tasks[0].State == marshal.Dispatched && run.Tasks[1].State == marshal.Dispatched &&
 			run.Tasks[2].State == marshal.Queued {
 			initial = true
@@ -98,8 +132,11 @@ func directClaudeRefill(t *testing.T, count int) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if next != count-1 {
+		t.Errorf("observed %d of %d refills", next-1, count-2)
+	}
 	if !initial || !duringReview {
-		t.Fatalf("initial Claude cap respected: %v, last worker dispatched before b's review: %v (%v)", initial, duringReview, atReview)
+		t.Fatalf("initial Claude cap respected: %v, last worker dispatched before b's cross-review: %v (%v)", initial, duringReview, atReview)
 	}
 	for _, task := range run.Tasks {
 		if task.State != marshal.Merged {
