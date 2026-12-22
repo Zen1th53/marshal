@@ -80,15 +80,17 @@ func (w *Workspace) refreshBoardSettings(parent context.Context) {
 	// The Web Board keeps its frame until something says that it is old.
 	w.requestRepaint()
 	if old.workMode != "" && (old.workMode != next.workMode || old.chooseWorkMode && !next.chooseWorkMode) {
-		w.followWorkMode(parent, next.workMode)
+		w.followWorkMode(parent, next.workMode, old.workMode != next.workMode)
 	}
 }
 
 // followWorkMode takes over a work mode that another process saved, for example
 // a terminal attached to this host. The conversation belongs to the host, so it
 // is started or briefed here and not in that terminal. A change made in this
-// process has the same record and is followed once.
-func (w *Workspace) followWorkMode(ctx context.Context, mode string) {
+// process has the same record and is followed once. The first saved setting of
+// any kind also ends the wait for a choice: then the mode is the same, a chat
+// that runs goes on, and one that waited starts.
+func (w *Workspace) followWorkMode(ctx context.Context, mode string, changed bool) {
 	if w.executionHost == nil || w.store == nil {
 		return
 	}
@@ -103,5 +105,9 @@ func (w *Workspace) followWorkMode(ctx context.Context, mode string) {
 			}
 		}
 	}
-	w.workModeChanged(mode)
+	if changed {
+		w.workModeChanged(mode)
+		return
+	}
+	w.startBackground(context.Background(), func(context.Context) { w.releaseWorkModeHold() })
 }

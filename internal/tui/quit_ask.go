@@ -162,10 +162,7 @@ func (w *Workspace) quitFacts(ctx context.Context) (quitAskKind, quitHold) {
 	h := quitHold{openRun: w.runOpen(), chat: w.v2LiveChat().Live, draft: draft}
 	if w.guestWindow() {
 		h.command = w.commandBusy.Load()
-		h.working, h.unknown = w.workInHost(ctx)
-		if h.working {
-			h.running = manualStepNames(w.runningManualAttempts(ctx), nil)
-		}
+		h.working, h.running, h.unknown = w.workInHost(ctx)
 		return quitAskLeave, h
 	}
 	h.working, h.running, h.sessions = w.quitWouldStopWork(), w.runningManualSteps(), w.openProviderSessions()
@@ -181,24 +178,44 @@ func (w *Workspace) guestWindow() bool {
 	return w.attachedWindow() || w.runtime != nil && !w.runtime.IsLifecycleOwner()
 }
 
-// workInHost asks the host whether work runs in it. No answer is not "no".
-func (w *Workspace) workInHost(ctx context.Context) (working, unknown bool) {
-	if p := w.marshalPanel(); p != nil && !p.Stopped && slices.ContainsFunc(p.Tasks, func(t MarshalTaskRow) bool { return t.State == marshal.Dispatched }) {
-		working = true
-	}
-	if w.executionClient == nil {
-		return working, !working
-	}
+// workInHost asks the host whether work runs in it and names the Manual steps.
+// The host answers for a run that it drives; an ordered step is in the project's
+// records, which this window reads itself. No answer is not "no".
+func (w *Workspace) workInHost(ctx context.Context) (working bool, running []string, unknown bool) {
 	ctx, cancel := context.WithTimeout(ctx, quitHostWait)
 	defer cancel()
+	working, running = w.recordedWork(ctx)
+	if w.executionClient == nil {
+		return working, running, !working
+	}
 	snapshot, err := w.executionClient.Snapshot(ctx, control.MarshalExecution{ID: w.currentRunID()})
-	if errors.Is(err, model.ErrNotFound) {
-		return working, false
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
+		// The records say what was started, not that it still runs.
+		return false, nil, true
 	}
-	if err != nil {
-		return false, true
+	return working || err == nil && snapshot.MarshalExecution.Running, running, false
+}
+
+// recordedWork reads the work that the newest run has under way.
+func (w *Workspace) recordedWork(ctx context.Context) (working bool, running []string) {
+	if w.runtime == nil || w.store == nil {
+		return false, nil
 	}
-	return working || snapshot.MarshalExecution.Running, false
+	id, record, err := w.store.LatestMarshalRun(ctx, w.runtime.ProjectID())
+	if err != nil || record.Value.State == marshal.Closed {
+		return false, nil
+	}
+	var open []marshal.ManualAttempt
+	now := boardNow()
+	for _, a := range w.manualAttempts(ctx, id) {
+		if a.Finished.IsZero() && (a.Deadline.IsZero() || now.Before(a.Deadline)) {
+			open = append(open, a)
+		}
+	}
+	for _, t := range record.Value.Tasks {
+		working = working || t.State == marshal.Dispatched
+	}
+	return working || len(open) > 0, manualStepNames(open, nil)
 }
 
 // quitAsking is the open quit question, quitAskNone for none.
