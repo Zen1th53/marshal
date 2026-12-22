@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -25,11 +26,20 @@ const (
 
 func init() {
 	if len(os.Args) > 3 && os.Args[1] == ownedSupervisorArg {
-		fd, err := strconv.Atoi(os.Args[2])
+		number, millis, custom := strings.Cut(os.Args[2], ",")
+		fd, err := strconv.Atoi(number)
 		if err != nil || fd < 3 {
 			os.Exit(125)
 		}
-		os.Exit(superviseOwned(os.Args[3:], watchLifeline(fd)))
+		grace := workerGrace
+		if custom {
+			n, err := strconv.Atoi(millis)
+			if err != nil || n <= 0 {
+				os.Exit(125)
+			}
+			grace = time.Duration(n) * time.Millisecond
+		}
+		os.Exit(superviseOwned(os.Args[3:], watchLifeline(fd), grace))
 	}
 }
 
@@ -47,7 +57,11 @@ func init() {
 // the pipe, so calling or losing it earlier stops the worker. Stop the command
 // with StopOwned or SIGTERM. SIGKILL on the supervisor alone leaves the
 // worker or its tools running.
-func WrapOwned(cmd *exec.Cmd) (release func(), err error) {
+func WrapOwned(cmd *exec.Cmd) (release func(), err error) { return wrapOwned(cmd, 0) }
+
+// wrapOwned lets the worker finish for grace after it was asked to stop; zero
+// is the usual time of a worker.
+func wrapOwned(cmd *exec.Cmd, grace time.Duration) (release func(), err error) {
 	executable, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -58,7 +72,12 @@ func WrapOwned(cmd *exec.Cmd) (release func(), err error) {
 	}
 	fd := 3 + len(cmd.ExtraFiles)
 	cmd.ExtraFiles = append(append([]*os.File(nil), cmd.ExtraFiles...), reader)
-	cmd.Args = append([]string{executable, ownedSupervisorArg, strconv.Itoa(fd), cmd.Path}, cmd.Args[1:]...)
+	noteWrapped(cmd)
+	lifeline := strconv.Itoa(fd)
+	if grace > 0 {
+		lifeline += "," + strconv.FormatInt(grace.Milliseconds(), 10)
+	}
+	cmd.Args = append([]string{executable, ownedSupervisorArg, lifeline, cmd.Path}, cmd.Args[1:]...)
 	cmd.Path = executable
 	// No parent-death signal: it fires when the starting thread ends, not
 	// only when the process does. The pipe follows the process.
@@ -70,6 +89,7 @@ func WrapOwned(cmd *exec.Cmd) (release func(), err error) {
 	return func() {
 		_ = writer.Close()
 		_ = reader.Close()
+		noteEnded(cmd)
 	}, nil
 }
 

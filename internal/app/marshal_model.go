@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
@@ -384,15 +383,6 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		return err
 	}
 	defer cleanup()
-	waitDelay := cmd.WaitDelay
-	releaseParent, err := processgroup.WrapOwned(cmd)
-	if err != nil {
-		return err
-	}
-	defer releaseParent()
-	cmd.WaitDelay = waitDelay
-	// A session of its own keeps the provider away from the Board's terminal.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if m.beforeReviewLaunch != nil {
 		if err := m.beforeReviewLaunch(ctx); err != nil {
 			return err
@@ -407,7 +397,8 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 			return &ProviderDisabledError{Provider: m.Provider}
 		}
 	}
-	data, err := cmd.Output()
+	// A session of its own keeps the provider away from the Board's terminal.
+	data, err := processgroup.SessionOutput(cmd)
 	timedOut := err != nil && errors.Is(context.Cause(cmdCtx), errMarshalTurnDeadline)
 	if !timedOut && errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
 		// The provider answered and exited; only a lingering descendant

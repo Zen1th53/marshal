@@ -338,7 +338,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		return nil, nil, err
 	}
 	sleepAtStart := worker.HostSleepTime()
-	if err := cmd.Start(); err != nil {
+	if err := processgroup.Start(cmd); err != nil {
 		closeGate()
 		closeTerminal()
 		cancel()
