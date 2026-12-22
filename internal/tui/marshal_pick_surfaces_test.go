@@ -69,7 +69,7 @@ func TestAutomaticMarshalIsTheSameOnEverySurface(t *testing.T) {
 			onlyPickerStubs(t, tc.installed...)
 			for name, w := range surfaces {
 				root := w.providerRoot()
-				if pick := app.PickMarshal(t.Context(), root, nil); pick.Provider != tc.want || pick.Blocker != tc.blocker {
+				if pick := app.PickMarshal(t.Context(), root); pick.Provider != tc.want || pick.Blocker != tc.blocker {
 					t.Fatalf("%s: rule says %+v", name, pick)
 				}
 				got, note := w.chooseMarshalProvider(t.Context())

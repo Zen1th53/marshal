@@ -160,3 +160,19 @@ func TestResumedCodexChatReplacesMarshalMCPOverrides(t *testing.T) {
 		t.Fatalf("resumed argv = %q, want %q", got, want)
 	}
 }
+
+func TestBoardF11FocusesTheDrawnChatFromHelp(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	tr := withDrawnChat(t, w)
+	w.focusNativeChat(false)
+	w.boardHelp.Store(true)
+
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyF11})
+	if w.boardHelp.Load() || !w.nativeChatFocused() {
+		t.Fatalf("F11 did not move from help to the chat: help %t, chat focused %t", w.boardHelp.Load(), w.nativeChatFocused())
+	}
+	if got := tr.sentTurns(); len(got) != 0 {
+		t.Fatalf("F11 sent %q to the chat", got)
+	}
+}

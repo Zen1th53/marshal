@@ -324,7 +324,7 @@ func TestGuardWatchingOnlyWhileTheMarshalPlans(t *testing.T) {
 	if w.guardWatching() {
 		t.Fatal("watching with no Marshal chat")
 	}
-	openQuietChat(w, "claude")
+	withDrawnChat(t, w)
 	if !w.guardWatching() {
 		t.Fatal("not watching with the Marshal chat open and no run")
 	}

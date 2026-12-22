@@ -38,9 +38,14 @@ func MarshalPickOrder() []string {
 
 // PickMarshal is the one answer to "who is the Marshal of this project" for
 // every surface: the provider the project has saved, even while its CLI is
-// missing, otherwise the automatic choice. It writes nothing. canPlan is the
-// caller's readiness check for the automatic choice; see pickInstalled.
-func PickMarshal(ctx context.Context, root string, canPlan func(provider string) bool) MarshalPick {
+// missing, otherwise the automatic choice. It writes nothing.
+func PickMarshal(ctx context.Context, root string) MarshalPick {
+	return PickReadyMarshal(ctx, root, nil)
+}
+
+// PickReadyMarshal is PickMarshal with the caller's readiness check for the
+// automatic choice; see pickInstalled.
+func PickReadyMarshal(ctx context.Context, root string, canPlan func(provider string) bool) MarshalPick {
 	if p := project.SavedPlanner(root); slices.Contains(PlannerProviders(), p) {
 		return MarshalPick{Provider: p, Saved: true}
 	}

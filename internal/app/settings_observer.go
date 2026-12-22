@@ -1,10 +1,13 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
 	"maps"
+	"math"
+	"os"
 	"runtime"
 	"slices"
 	"strconv"
@@ -17,14 +20,15 @@ import (
 	"github.com/Zen1th53/marshal/internal/autolayer/decide"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
-// The settings observer writes down what Marshal would choose for a few
-// settings, and why. It only watches: it changes no setting, start, provider,
+// The settings observer writes down what Marshal would choose for every setting
+// that it may choose, and why. It only watches: it changes no setting, start, provider,
 // model or account, in Auto or in Manual, and nothing reads its records to act.
 //
 // Its facts are those this process already holds. It runs no provider CLI, asks
@@ -44,6 +48,13 @@ const (
 	// settingIntentsEvery rereads whose the settings are although no setting
 	// changed: an answer of the owner leaves the settings revision as it is.
 	settingIntentsEvery = 10 * time.Minute
+	// silencesEvery rereads the measured workers, which change slowly.
+	silencesEvery = 10 * time.Minute
+	// sensorsMaxAge is well above the time between two sensor readings.
+	sensorsMaxAge = 3 * hostwatch.SensorsEvery
+
+	// launchPin marks a value that the launch environment sets.
+	launchPin = "launch-environment"
 
 	// lostWritesInput is on every record: how many decisions could not be saved
 	// since the host started. The number alone makes no new record.
@@ -60,6 +71,11 @@ const (
 	factFromLimits   = "provider-limits"
 	factFromModels   = "model-list"
 	factFromLog      = "decision-log"
+	factFromRun      = "run"
+	factFromSensors  = "host-sensors"
+	factFromMeasures = "local-measurements"
+	factFromPlanner  = "marshal-provider"
+	factFromRule     = "marshal-choice"
 )
 
 // SettingsObservation says how the observer is doing in this host run.
@@ -90,6 +106,9 @@ type settingsObserver struct {
 	begun     bool
 	intents   store.SettingIntents
 	intentsAt time.Time
+	running   decide.Reading[int] // workers at the last look
+	silence   decide.Silence
+	silenceAt time.Time
 
 	mu     sync.Mutex
 	status SettingsObservation
@@ -170,6 +189,7 @@ func (o *settingsObserver) look(ctx context.Context, machine []decide.Machine, n
 		return
 	}
 	o.begun = true
+	o.countWorkers(ctx, machine, now)
 	for _, d := range o.decisions(ctx, record, machine, waiting, now) {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return // The host ends.
@@ -207,9 +227,7 @@ func (o *settingsObserver) read(ctx context.Context, now time.Time) (store.Marsh
 		}
 		o.previous = map[string]store.SettingDecision{}
 		for _, d := range latest {
-			if d.Scope == "project" {
-				o.previous[d.Key] = d
-			}
+			o.previous[d.Key] = d // A rule itself ignores one of another scope.
 		}
 	}
 	if o.intentsAt.IsZero() || o.intents.Revision != record.Revision || now.Sub(o.intentsAt) >= settingIntentsEvery {
@@ -251,20 +269,23 @@ func (o *settingsObserver) decisions(ctx context.Context, record store.MarshalRe
 	for _, r := range settingscatalog.Registry() {
 		policies[r.Key] = r.Policy
 	}
+	asked := func(key string, v heldValue) decide.Setting {
+		return decide.Setting{
+			Policy: policies[key], Previous: o.previous[key],
+			Record: store.SettingDecision{
+				HostEpoch: o.epoch, At: now, Mode: settings.EffectiveWorkMode(), Revision: v.revision,
+				Scope: cmp.Or(v.scope, "project"), Key: key, Pin: v.pin, Stored: v.stored, Effective: v.effective,
+			},
+		}
+	}
 	setting := func(key string) decide.Setting {
 		stored, _ := settingscatalog.Get(settings, key)
 		pin := ""
 		if intent, ok := o.intents.Find(key); ok && intent.Holder == store.SettingHeldByOwner {
 			pin = string(intent.Reason)
 		}
-		return decide.Setting{
-			Policy: policies[key], Previous: o.previous[key],
-			Record: store.SettingDecision{
-				HostEpoch: o.epoch, At: now, Mode: settings.EffectiveWorkMode(), Revision: record.Revision,
-				Scope: "project", Key: key, Pin: pin,
-				Stored: settingValue(stored), Effective: settingValue(settingscatalog.Effective(settings, key)),
-			},
-		}
+		return asked(key, heldValue{revision: record.Revision, pin: pin,
+			stored: settingValue(stored), effective: settingValue(settingscatalog.Effective(settings, key))})
 	}
 
 	var out []store.SettingDecision
@@ -298,7 +319,257 @@ func (o *settingsObserver) decisions(ctx context.Context, record store.MarshalRe
 			candidates = append(candidates, f.provider)
 		}
 	}
-	return append(out, decide.FailoverOrder(order, candidates))
+	out = append(out, decide.FailoverOrder(order, candidates))
+
+	// Who checks work. The room is that of the provider's worker model.
+	ready := func(ids []string) []decide.Provider {
+		var out []decide.Provider
+		for _, id := range ids {
+			if f, ok := facts[id]; ok {
+				f.provider.ID = id
+				out = append(out, f.provider)
+			}
+		}
+		return out
+	}
+	out = append(out,
+		decide.ReviewProvider(setting("review-provider"), ready(handInReviewProviders)),
+		decide.FinalProvider(setting("final-provider"), ready(MarshalProviders())),
+		decide.ReworkLimit(setting("rework-limit")),
+		decide.WorkerStall(setting("worker-stall-minutes"), o.silences(ctx, now)))
+
+	// The Marshal's own model and effort hold only for the provider they were
+	// chosen for.
+	chat, catalog := o.marshalChat(ctx, settings, quotas, facts, now)
+	model, effort := setting(settingscatalog.MarshalModelKey), setting(settingscatalog.MarshalEffortKey)
+	if chat.Provider.Known {
+		none := settingscatalog.MarshalModelInputRule().DefaultAlias
+		chosen, level := settings.MarshalChatChoice(chat.Provider.Value)
+		model.Record.Effective = settingValue(cmp.Or(chosen, none))
+		effort.Record.Effective = settingValue(cmp.Or(level, none))
+		if by := settings.MarshalModelProvider; by != "" && by != chat.Provider.Value {
+			model.Record.Pin, effort.Record.Pin = "", "" // The owner chose nothing for this one.
+		}
+	}
+	out = append(out, decide.MarshalModel(model, chat, catalog), decide.MarshalEffort(effort, chat, catalog))
+
+	// The user's own preferences, and values from a file or the launch.
+	user := userSettings()
+	hold := decide.HoldTemperature(asked("thermal-trigger", user["thermal-trigger"]), o.criticalTemperature(now))
+	limit := decide.Reading[int]{Source: factFromRule, At: now}
+	if n, err := strconv.Atoi(cmp.Or(hold.Proposed.Text, hold.Effective.Text)); err == nil {
+		limit.Value, limit.Known = n, true
+	}
+	out = append(out, hold,
+		decide.ReleaseTemperature(asked("thermal-release", user["thermal-release"]), limit),
+		decide.ThermalWindow(asked("thermal-window", user["thermal-window"])),
+		decide.MemoryChannel(asked("memory-channel", o.memoryChannel())))
+	for _, key := range []string{"manual-build-minutes", "infra-failover-streak", "infra-cooldown-seconds"} {
+		out = append(out, decide.Unmeasured(setting(key)))
+	}
+	return append(out,
+		decide.Unmeasured(asked("display-theme", user["display-theme"])),
+		decide.Unmeasured(asked("display-animation", user["display-animation"])),
+		decide.Unmeasured(asked("role-turn-timeout", roleTurnSetting())))
+}
+
+// heldValue is a setting as it was read. The zero value is a project setting
+// that could not be read.
+type heldValue struct {
+	scope, pin        string
+	revision          int64
+	stored, effective store.SettingDecisionValue
+}
+
+// preferenceHeld reads one saved preference. A default that nobody saved is unset.
+// These values are short words or numbers; other text, which only an edit by hand
+// leaves there, is unknown and is not repeated.
+func preferenceHeld(p settingscatalog.Preferences, key string) heldValue {
+	if v := p.Values[key]; len(v) > 40 || strings.Trim(v, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		return heldValue{revision: p.Revision}
+	}
+	out := heldValue{revision: p.Revision, stored: settingValue(p.Values[key]), effective: settingValue(settingscatalog.Preference(p, key))}
+	if _, saved := p.Values[key]; saved {
+		out.pin = string(store.SettingIntentSaved)
+		for _, c := range p.Changes { // oldest first
+			if c.Key != key {
+				continue
+			}
+			out.pin = string(store.SettingIntentSaved)
+			if c.Actor == "owner" {
+				out.pin = string(store.SettingIntentSet)
+			}
+		}
+	}
+	return out
+}
+
+// userSettings reads the user's preferences. When the file cannot be read, the
+// values are unknown, not the defaults.
+func userSettings() map[string]heldValue {
+	keys := []string{"thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation"}
+	out := map[string]heldValue{}
+	for _, key := range keys {
+		out[key] = heldValue{scope: "user"}
+	}
+	path, err := settingscatalog.PreferencesPath()
+	if err != nil {
+		return out
+	}
+	p, err := settingscatalog.ReadPreferences(path)
+	if err != nil {
+		return out
+	}
+	for _, row := range settingscatalog.UserRows(p, os.Getenv) {
+		if !slices.Contains(keys, row.Key) {
+			continue
+		}
+		v := preferenceHeld(p, row.Key)
+		v.scope = "user"
+		if v.effective.State == store.SettingValueSet {
+			v.effective = settingValue(row.Effective)
+		}
+		if row.Source == "launch environment" {
+			v.pin = launchPin
+		}
+		out[row.Key] = v
+	}
+	return out
+}
+
+func (o *settingsObserver) memoryChannel() heldValue {
+	const key = "memory-channel"
+	root := o.polling.runtime.ProjectRoot()
+	path, ok := controlProjectFileSetting(root, key)
+	if root == "" || !ok {
+		return heldValue{}
+	}
+	p, err := settingscatalog.ReadScopedPreference(path, key)
+	if err != nil {
+		return heldValue{}
+	}
+	return preferenceHeld(p, key)
+}
+
+// roleTurnSetting is the limit of one Marshal turn. Only the launch sets it.
+func roleTurnSetting() heldValue {
+	limit := marshalRoleTurnTimeout()
+	out := heldValue{stored: settingValue(""), effective: settingValue(limit.String())}
+	if limit != defaultMarshalRoleTurnTimeout {
+		out.pin = launchPin
+	}
+	return out
+}
+
+// marshalChat is what the Marshal's chat starts with when its settings name
+// nothing, and what its provider offers, with that model as the default.
+func (o *settingsObserver) marshalChat(ctx context.Context, settings marshal.Settings, quotas []usage.Quota, facts map[string]providerFacts, now time.Time) (decide.MarshalChat, decide.Catalog) {
+	chat := decide.MarshalChat{Provider: decide.Reading[string]{Source: factFromPlanner, At: now}}
+	pick := PickMarshal(ctx, o.polling.runtime.ProjectRoot())
+	if pick.SetupNeeded() {
+		return chat, decide.Catalog{}
+	}
+	id := pick.Provider
+	chat.Provider.Value, chat.Provider.Known = id, true
+	quota, _ := usage.DispatchQuota(quotas, id)
+	listed, _, _ := cachedWorkerCatalog(id)
+	out := facts[id].catalog
+	out.Models.Value = offeredModels(id, listed, quota, now)
+	at := func(name string) int {
+		if name == "" {
+			return -1
+		}
+		if i := slices.IndexFunc(listed.Models, func(m providers.Model) bool { return m.ID == name }); i >= 0 {
+			return i
+		}
+		return slices.IndexFunc(listed.Models, func(m providers.Model) bool { return providers.SameModel(id, m.ID, name) })
+	}
+	chosen, _ := settings.MarshalChatChoice(id)
+	if i := at(chosen); i >= 0 {
+		out.Models.Value[i].InUse = true
+	}
+	const selected, own = "the one selected for this provider", "Marshal's own default"
+	name, from := "", own
+	switch id {
+	case "claude":
+		preferred, _ := o.polling.runtime.ClaudeModelPreference(ctx)
+		if name = strings.TrimSpace(preferred.Model); name != "" {
+			from = selected
+		} else {
+			name = "opus"
+		}
+	case "codex":
+		preferred, _ := o.polling.runtime.CodexModelPreference(ctx)
+		if name = strings.TrimSpace(preferred.Model); name != "" {
+			from = selected
+		} else {
+			name = "gpt-6.2-sol"
+		}
+		chat.Effort, chat.EffortFrom = "high", own
+		if preferred.Effort != "" {
+			chat.Effort, chat.EffortFrom = preferred.Effort, selected
+		}
+	}
+	if i := at(name); i >= 0 {
+		chat.ModelFrom = from
+		for j := range out.Models.Value {
+			out.Models.Value[j].Default = j == i
+		}
+	}
+	return chat, out
+}
+
+// silences is how long workers of this project were silent and still finished.
+func (o *settingsObserver) silences(ctx context.Context, now time.Time) decide.Silence {
+	if age := now.Sub(o.silenceAt); !o.silenceAt.IsZero() && age >= 0 && age < silencesEvery {
+		return o.silence
+	}
+	unread := decide.Silence{Workers: decide.Reading[int]{Source: factFromMeasures}, Longest: decide.Reading[int]{Source: factFromMeasures}}
+	measured, err := o.store.Measurements(ctx, o.project, store.MeasuredWorker, "")
+	if err != nil {
+		slog.Debug("measured workers could not be read", "cause", err)
+		return unread // The next look tries again.
+	}
+	out, n, longest := unread, 0, time.Duration(0)
+	for _, m := range measured {
+		if m.Worker == nil || !m.Worker.Finished || !m.Worker.Printed {
+			continue
+		}
+		n++
+		longest = max(longest, m.Worker.LongestSilence)
+	}
+	out.Workers.Value, out.Workers.Known, out.Workers.At = n, true, now
+	if n > 0 {
+		out.Longest.Value, out.Longest.Known, out.Longest.At = int(math.Ceil(longest.Minutes())), true, now
+	}
+	o.silence, o.silenceAt = out, now
+	return out
+}
+
+// criticalTemperature is what the processor itself calls critical, in °C. It is
+// read from the sensor that the thermal rule measures; of several processors
+// the most careful one counts.
+func (o *settingsObserver) criticalTemperature(now time.Time) decide.Reading[int] {
+	out := decide.Reading[int]{Source: factFromSensors}
+	host, ok := o.polling.host.(interface {
+		Sensors() hostwatch.SensorReadings
+	})
+	if !ok {
+		return out
+	}
+	seen := host.Sensors()
+	if seen.At.IsZero() || now.Sub(seen.At) > sensorsMaxAge {
+		return out
+	}
+	for _, sensor := range seen.Temperatures {
+		if sensor.Chip != "coretemp" || !strings.HasPrefix(sensor.Label, "Package id") || !sensor.CriticalC.Known {
+			continue
+		}
+		if c := int(sensor.CriticalC.Value); !out.Known || c < out.Value {
+			out.Value, out.Known, out.At = c, true, seen.At
+		}
+	}
+	return out
 }
 
 func settingValue(text string) store.SettingDecisionValue {
@@ -328,6 +599,32 @@ func (o *settingsObserver) machine() []decide.Machine {
 		})
 	}
 	return out
+}
+
+// countWorkers puts the number of running workers beside the readings of the
+// machine. When it grew since the last look, the smaller number counts: the
+// earlier readings do not yet show the memory of the workers that started.
+func (o *settingsObserver) countWorkers(ctx context.Context, machine []decide.Machine, now time.Time) {
+	count := decide.Reading[int]{Source: factFromRun, At: now}
+	_, run, err := o.store.LatestMarshalRun(ctx, o.project)
+	if err == nil {
+		count.Known = true
+		for _, task := range run.Value.Tasks {
+			if holdsWorkerSlot(task, marshal.Task{}) {
+				count.Value++
+			}
+		}
+	} else if errors.Is(err, model.ErrNotFound) {
+		count.Known = true // No run, so no worker.
+	}
+	beside := count
+	if o.running.Known && o.running.Value < count.Value {
+		beside.Value = o.running.Value
+	}
+	for i := range machine {
+		machine[i].Workers = beside
+	}
+	o.running = count
 }
 
 // machineCovered reports whether recent readings cover the time the rule needs.
@@ -413,9 +710,21 @@ func (o *settingsObserver) provider(ctx context.Context, settings marshal.Settin
 			inUse = slices.IndexFunc(catalog.Models, func(m providers.Model) bool { return providers.SameModel(id, m.ID, choice.ModelArg) })
 		}
 	}
-	for i, m := range catalog.Models {
+	f.catalog.Models.Value = offeredModels(id, catalog, quota, now)
+	if inUse >= 0 {
+		row := &f.catalog.Models.Value[inUse]
+		row.InUse, row.NameEffort = true, choice.ModelStartEffort(row.ID)
+	}
+	return f
+}
+
+// offeredModels is what is known about each model that the provider lists, in
+// its order.
+func offeredModels(id string, catalog providers.Catalog, quota usage.Quota, now time.Time) []decide.Model {
+	var out []decide.Model
+	for _, m := range catalog.Models {
 		row := decide.Model{
-			ID: m.ID, Efforts: m.Efforts, InUse: i == inUse,
+			ID: m.ID, Efforts: m.Efforts,
 			Default: m.Default || catalog.Default != "" && providers.SameModel(id, m.ID, catalog.Default),
 			Room:    modelRoom(quota, id, m.ID, now),
 		}
@@ -426,12 +735,9 @@ func (o *settingsObserver) provider(ctx context.Context, settings marshal.Settin
 		default:
 			row.Strength = decide.Weak
 		}
-		if row.InUse {
-			row.NameEffort = choice.ModelStartEffort(m.ID)
-		}
-		f.catalog.Models.Value = append(f.catalog.Models.Value, row)
+		out = append(out, row)
 	}
-	return f
+	return out
 }
 
 // observedWorkerModel is the model a worker would run on, blank when that is not

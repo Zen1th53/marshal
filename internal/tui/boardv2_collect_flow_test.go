@@ -580,7 +580,7 @@ func TestConsoleCollectedDecisions(t *testing.T) {
 	check(in, decisionPlan, new(1))
 	in.v.gates = nil
 	check(in, decisionProviderHomes, new(1))
-	in.v.ask = &askCard{RequestReceipt: &askRequestReceipt{DeliveryState: askAnswerPasted}}
+	in.v.ask = &askCard{RequestReceipt: &askRequestReceipt{DeliveryState: app.OwnerAnswerQueued}}
 	check(in, decisionInbox, new(0))
 }
 
@@ -610,7 +610,7 @@ func TestConsoleCollectedManualAndChat(t *testing.T) {
 }
 
 func TestConsoleDismissedSavedAnswer(t *testing.T) {
-	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+	for _, state := range []string{app.OwnerAnswerQueued} {
 		t.Run(state, func(t *testing.T) {
 			w := emptyBoardWorkspace(t)
 			defer w.Close()
@@ -1065,7 +1065,7 @@ func TestConsoleSentPlanGateResend(t *testing.T) {
 // A saved answer, shown or dismissed, sets nothing aside for the owner and
 // keeps the run's own state while the dispatch goes on.
 func TestConsoleSavedAnswerKeepsRunState(t *testing.T) {
-	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+	for _, state := range []string{app.OwnerAnswerQueued} {
 		for _, dismissed := range []bool{false, true} {
 			name := state + " shown"
 			if dismissed {
@@ -1244,7 +1244,7 @@ func TestConsoleGuardAssociation(t *testing.T) {
 
 func TestConsoleLateAnswerReceipt(t *testing.T) {
 	t.Run("goal before first run", func(t *testing.T) { checkConsoleGoalReceipts(t, true) })
-	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+	for _, state := range []string{app.OwnerAnswerQueued} {
 		t.Run(state, func(t *testing.T) {
 			w := emptyBoardWorkspace(t)
 			defer w.Close()
@@ -1377,7 +1377,7 @@ func testConsolePauseMemory(t *testing.T) {
 }
 
 func checkConsoleGoalReceipts(t *testing.T, late bool) {
-	for _, state := range []string{app.OwnerAnswerQueued, askAnswerPasted} {
+	for _, state := range []string{app.OwnerAnswerQueued} {
 		t.Run(state, func(t *testing.T) {
 			w := consoleSnapshotWorkspace(t)
 			defer w.Close()

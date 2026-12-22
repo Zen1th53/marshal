@@ -18,8 +18,8 @@ import (
 )
 
 // TestRealTmuxDockFocusCyclesDoNotLeak moves focus between the Board and the
-// docked Marshal chat 100 times the way the operator does (m through the key
-// path, F11 typed on an attached client) while the reconciler is kicked on
+// docked Marshal chat 100 times (the dock's own focus move, then F11 typed on
+// an attached client) while the reconciler is kicked on
 // every cycle, then checks that nothing accumulated: the tmux server holds
 // the same panes, windows and dock key bindings, the chat is still docked at
 // the same width, and the process has no more goroutines or open files than
@@ -95,8 +95,8 @@ func TestRealTmuxDockFocusCyclesDoNotLeak(t *testing.T) {
 	}
 	cycle := func() {
 		w.kickDock()
-		if w.handleTerminalKey(loopCtx, KeyEvent{Type: KeyF11}) {
-			t.Fatal("F11 asked the workspace to exit")
+		if err := w.focusMarshalChat(loopCtx); err != nil {
+			t.Fatal(err)
 		}
 		waitFor(t, func() bool { return active() == chatPane }, active)
 		if _, err := master.Write([]byte("\x1b[23~")); err != nil { // F11

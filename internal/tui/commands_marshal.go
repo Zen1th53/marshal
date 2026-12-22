@@ -1205,12 +1205,12 @@ func (w *Workspace) closeChatForRestart(ctx context.Context) error {
 	return nil
 }
 
-// chooseMarshalProvider returns the Marshal app.PickMarshal names for this
+// chooseMarshalProvider returns the Marshal app.PickReadyMarshal names for this
 // project. An automatic pick is then written as the project's default provider
 // so every later launch and every other surface agrees on it.
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
-	pick := app.PickMarshal(ctx, root, w.canPlanNow(ctx))
+	pick := app.PickReadyMarshal(ctx, root, w.canPlanNow(ctx))
 	if pick.SetupNeeded() {
 		return "", pick.Blocker
 	}

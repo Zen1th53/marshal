@@ -207,6 +207,29 @@ func resourcesResult(snapshot resources.Snapshot) Result {
 	return Result{Name: "resources", Verdict: verdict, Method: "bounded local inventory", Capability: "Community advisory only", Detail: detail}
 }
 
+// settingsResult is the settings row: which settings something other than
+// Marshal changed, and what Marshal would choose and why. It is advisory and
+// never fails the report; no choice in it is applied.
+func settingsResult(report app.SettingsReport, err error) Result {
+	result := Result{Name: "settings", Verdict: Pass, Method: "read settings and decision log", Capability: "For information only; no setting is changed"}
+	if err != nil {
+		result.Verdict, result.Detail = Warn, "the settings could not be read: "+err.Error()
+		return result
+	}
+	var lines []string
+	if len(report.Outside) > 0 {
+		result.Verdict = Warn
+		lines = append(lines, "changed outside Marshal: "+strings.Join(report.Outside, ", ")+"; set again in Marshal to confirm")
+	}
+	if len(report.Choices) == 0 {
+		lines = append(lines, "Marshal has written down no choices of its own yet")
+	}
+	lines = append(lines, report.Choices...)
+	result.Detail = strings.Join(lines, "; ")
+	result.text = strings.Join(lines, "\n"+strings.Repeat(" ", 12))
+	return result
+}
+
 // acceleratorName is how one accelerator is shown: its vendor and model, with
 // the vendor named once when the model already starts with it.
 func acceleratorName(accelerator resources.Accelerator) string {
@@ -364,6 +387,7 @@ func Check(ctx context.Context, root string, options Options) Report {
 				} else {
 					add(success("security_subsystems", "probe security engines", "capability, cell, gate, and secret engines are operational"))
 				}
+				add(settingsResult(app.ReadSettingsReport(ctx, database, layout.Root)))
 			}
 		}
 	}
