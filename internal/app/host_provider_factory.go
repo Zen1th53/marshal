@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/buildversion"
@@ -261,6 +262,12 @@ func (s *HostSessions) Launch(ctx context.Context, l HostLaunch) (*HostSession, 
 	if err != nil {
 		return nil, err
 	}
+	var fresh atomic.Bool // not set for a conversation that already runs
+	open := start.Driver
+	start.Driver = func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+		fresh.Store(true)
+		return open(o)
+	}
 	session, err := s.Open(ctx, start)
 	if err != nil {
 		return nil, err
@@ -270,8 +277,17 @@ func (s *HostSessions) Launch(ctx context.Context, l HostLaunch) (*HostSession, 
 	if d, ok := session.driver.(*hostedDriver); ok && d.rules.confined != l.confined() {
 		return nil, fmt.Errorf("%w: this conversation runs with the rights of another work mode; close it and open it again", model.ErrConflict)
 	}
-	options := len(l.Args)+len(l.Env)+len(l.Folders) > 0 || l.Instructions != "" || l.Tools != nil
-	return session, s.noteLaunch(ctx, start.ID, hostLaunchedAs{l.Role, l.Free, options})
+	last, err := s.launchedAs(ctx, start.ID)
+	if err != nil {
+		return nil, err
+	}
+	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model,
+		Options: len(l.Args)+len(l.Env)+len(l.Folders) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
+	// A client that joins knows nothing about how the conversation was started.
+	if last == as || !fresh.Load() && last.Role != "" {
+		return session, nil
+	}
+	return session, s.noteLaunch(ctx, start.ID, as)
 }
 
 // hostLaunchKind records what a conversation was opened for.
@@ -280,8 +296,11 @@ const hostLaunchKind = "conversation.launch"
 type hostLaunchedAs struct {
 	Role HostRole `json:"role"`
 	Free bool     `json:"free,omitempty"`
-	// Options: it was given launch options, which are not recorded because they
-	// can hold secrets.
+	// Binary and Model as the client named them, or empty.
+	Binary string `json:"binary,omitempty"`
+	Model  string `json:"model,omitempty"`
+	// Options: it was given launch options or secrets to hide. They are not
+	// recorded.
 	Options bool `json:"options,omitempty"`
 }
 
@@ -301,10 +320,17 @@ func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) 
 	if err != nil {
 		return HostSessionStart{}, err
 	}
-	if as.Role != HostRoleSession || as.Options {
+	l, ok := as.again(c)
+	if !ok {
 		return HostSessionStart{}, fmt.Errorf("%w: this conversation goes on when it is opened", model.ErrUnavailable)
 	}
-	return s.Prepare(ctx, HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession})
+	return s.Prepare(ctx, l)
+}
+
+// again is the same launch, unless something in it was not recorded.
+func (as hostLaunchedAs) again(c HostConversation) (HostLaunch, bool) {
+	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model},
+		as.Role == HostRoleSession && !as.Options
 }
 
 func (s *HostSessions) launchedAs(ctx context.Context, id string) (as hostLaunchedAs, err error) {
@@ -326,9 +352,6 @@ func (s *HostSessions) launchedAs(ctx context.Context, id string) (as hostLaunch
 }
 
 func (s *HostSessions) noteLaunch(ctx context.Context, id string, as hostLaunchedAs) error {
-	if last, err := s.launchedAs(ctx, id); err != nil || last == as {
-		return err
-	}
 	journal, err := s.Journal(ctx)
 	if err != nil {
 		return err

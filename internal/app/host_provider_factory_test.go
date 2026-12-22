@@ -477,6 +477,8 @@ func TestLaunchDoesNotReuseOtherRights(t *testing.T) {
 	}
 	open("bound", hostRules{confined: true})
 	open("free", hostRules{})
+	open("secret", hostRules{})
+	open("mine", hostRules{})
 	governed := hostEdition() == hostEditionGoverned
 	marshalLaunch := HostLaunch{Role: HostRoleMarshal, Provider: "claude", Binary: "/bin/claude", Args: preparedArgs("claude", "", HostRoleMarshal, governed, false)}
 	session := HostLaunch{Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude"}
@@ -493,11 +495,35 @@ func TestLaunchDoesNotReuseOtherRights(t *testing.T) {
 	if role, free, err := h.Sessions().LaunchedAs(t.Context(), "bound"); err != nil || role != HostRoleMarshal || free {
 		t.Errorf("%q %v %v", role, free, err)
 	}
+	// What was recorded at the start is not changed by a client that joins.
+	launch := func(l HostLaunch) {
+		if _, err := h.Sessions().Launch(t.Context(), l); err != nil {
+			t.Fatal(err)
+		}
+	}
+	secret := session
+	secret.ID, secret.Secrets = "secret", func() []string { return nil }
+	launch(secret)
+	secret.Secrets = nil
+	launch(secret)
+	if hostEdition() == hostEditionDefault { // only there is a Marshal free
+		mine := HostLaunch{ID: "mine", Role: HostRoleMarshal, Free: true, Provider: "claude", Binary: "/bin/claude"}
+		launch(mine)
+		mine.Role, mine.Free = HostRoleSession, false
+		launch(mine)
+		if role, free, err := h.Sessions().LaunchedAs(t.Context(), "mine"); err != nil || role != HostRoleMarshal || !free {
+			t.Errorf("%q %v %v", role, free, err)
+		}
+	}
+	if l, ok := (hostLaunchedAs{Role: HostRoleSession, Model: "Some model", Binary: "/opt/agy"}).again(HostConversation{ID: "c", Provider: "agy", ProviderSession: "p"}); !ok ||
+		l.Model != "Some model" || l.Binary != "/opt/agy" || l.ProviderSession != "p" {
+		t.Errorf("%+v %v", l, ok)
+	}
 	// A new host goes on by itself only with what the table alone can start.
 	if start, err := h.Sessions().StartAgain(HostConversation{ID: "free", Provider: "claude"}); err != nil || start.Driver == nil || start.ID != "free" {
 		t.Errorf("%+v %v", start, err)
 	}
-	for _, id := range []string{"bound", "none"} {
+	for _, id := range []string{"bound", "none", "secret", "mine"} {
 		if _, err := h.Sessions().StartAgain(HostConversation{ID: id, Provider: "claude"}); !errors.Is(err, model.ErrUnavailable) {
 			t.Errorf("%s: %v", id, err)
 		}
