@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 )
 
 type syntheticThreadHost struct{ *journalHost }
@@ -51,5 +52,27 @@ func TestConsoleThreadFindAndOpenCall(t *testing.T) {
 	text, count := c.layout.ConversationText()
 	if count != 1 || !strings.Contains(text, "file listing") || strings.Contains(text, "synthetic output") || strings.Contains(screen+text, "hidden-value-4821") {
 		t.Fatal("unexpected conversation copy or unmasked text")
+	}
+}
+
+func TestConsoleThreadFindFromBoardType(t *testing.T) {
+	w := mountThreadChat(t, newFakeChatTransport())
+	w.mu.Lock()
+	w.boardSettings.chooseWorkMode = false
+	w.boardSettings.workMode = "manual"
+	w.mu.Unlock()
+	w.consoleThreadCurrent().ownerTurn(chattransport.Turn{ID: "m", Owner: true, Text: "inspect files"})
+	w.focusNativeChat(false)
+	w.openSay()
+	if !strings.Contains(mountedThreadFrame(w), "inspect files") {
+		t.Fatal("missing transcript above Board input")
+	}
+	for _, r := range "\x06files" {
+		if !w.boardThreadFindKey(ParseKey([]byte(string(r)))) {
+			t.Fatalf("Find missed %q", r)
+		}
+	}
+	if !strings.Contains(mountedThreadFrame(w), "Find 1/1") || w.composer.Text() != "" || w.nativeChatFocused() {
+		t.Fatal("Find did not keep the query in the thread and focus on the Board")
 	}
 }

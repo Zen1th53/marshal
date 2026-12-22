@@ -583,6 +583,30 @@ func (c *consoleThread) view(cols, rows int) []string {
 	return layout.Render(c.scroll)
 }
 
+// Board TYPE can own the empty prompt while the transcript stays on screen.
+// Only Ctrl+F opens Find here. Leave all other editing and focus changes to
+// the Board unless Find is already reading its query.
+func (w *Workspace) boardThreadFindKey(event KeyEvent) bool {
+	c := w.consoleMount
+	if c == nil || c.thread == nil || c.focus == nil || c.keys || c.focus.keys ||
+		c.editor.Open || c.delivery.open || c.attention.dock.Target().Kind != "" || event.settled {
+		return false
+	}
+	thread := c.thread
+	thread.mu.Lock()
+	finding, cols, rows := thread.nav.finding, thread.shown.cols, thread.shown.rows
+	thread.mu.Unlock()
+	if rows <= 0 || (!finding && event.Type != KeyCtrlF) {
+		return false
+	}
+	if w.composer.Text() != "" || w.composer.IsSearchMode() || !w.consoleInputFree() ||
+		w.stopAsk.Load() || w.interruptArmed || w.keyQuestionOpen() || !w.consoleKeysFree() ||
+		w.homeThread() != thread {
+		return false
+	}
+	return thread.threadKey(w, event, cols, rows)
+}
+
 // key routes one key while the Console chat has the keyboard. Transcript
 // scrolling is the Console's; every other key goes to the chat controller
 // exactly as before (typing, paste, Enter, /marshal commands, Ctrl+C, Esc).
