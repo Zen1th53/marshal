@@ -101,6 +101,9 @@ func (d *ClaudeSession) Capabilities() Capabilities {
 	c := Capabilities{Interrupt: true, Permissions: true, Resume: true, Limits: true, Questions: true, Pictures: true}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.cur != nil {
+		c.Questions = d.cur.facts.questions
+	}
 	if g := d.cur; g != nil && !g.ended {
 		c.Interrupt = !g.facts.off[claudeInterrupt]
 		c.Steer = g.claude.takesAdditions()
@@ -679,6 +682,19 @@ func (m *claudeMeter) line(line []byte) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	last, resumed := m.last, m.resumed
+	if now.known && last.known && last.session == now.session && now.duration < last.duration && now.tokens >= last.tokens {
+		if now.tokens == last.tokens {
+			// A command that Claude answers without a model, such as /context,
+			// reports no model time instead of the total. Nothing was used, so
+			// the next turn still counts from the result before.
+			m.turns = append(m.turns, nil)
+			return
+		}
+		now.known = false // tokens went on and the time did not: it is no total
+	}
+	if now.duration == 0 && now.tokens > 0 {
+		now.known = false // likewise, without a result to compare it with
+	}
 	m.last, m.resumed = now, false
 	tokens, duration := now.tokens-last.tokens, now.duration-last.duration
 	measured := now.known && last.known && (last.session == "" || last.session == now.session) && tokens >= 0 && duration >= 0

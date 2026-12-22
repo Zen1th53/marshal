@@ -773,6 +773,8 @@ func TestClaudeSessionUsageUnknown(t *testing.T) {
 		"a model without": {strings.Replace(resultLine("s", 200, 2000), `"outputTokens":5`, `"inputTokens":5`, 1), false},
 		"unreadable":      {strings.Replace(resultLine("s", 200, 2000), `"duration_api_ms":2000`, `"duration_api_ms":"x"`, 1), false},
 		"smaller totals":  {resultLine("s", 50, 500), true},
+		"a time of zero":  {resultLine("s", 200, 0), false},
+		"a smaller time":  {resultLine("s", 200, 500), false},
 		"another session": {resultLine("other", 200, 2000), false},
 		"a failed turn":   {strings.Replace(resultLine("s", 200, 2000), `"is_error":false`, `"is_error":true`, 1), true},
 		"an aborted turn": {strings.Replace(resultLine("s", 200, 2000), `"success"`, `"error_during_execution"`, 1), true},
@@ -805,6 +807,37 @@ func TestClaudeSessionUsageUnknown(t *testing.T) {
 		t.Fatalf("after the restart: %+v", got)
 	}
 	wantUsage(t, "next", turnUsage(t, r, "turn-3", resultLine("s", 230, 2300)), 30, 300)
+}
+
+// A command without a model right after a restart: it uses nothing, and the
+// reply after it is still checked like the first one.
+func TestClaudeSessionUsageAfterACommandWithoutAModel(t *testing.T) {
+	r := startScripted(t)
+	wantUsage(t, "first", turnUsage(t, r, "turn-1", resultLine("s", 100, 1000)), 100, 1000)
+	if err := r.driver.Resume(context.Background(), chattransport.SessionRef{ID: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := turnUsage(t, r, "turn-2", resultLine("s", 100, 0)); got != nil {
+		t.Fatalf("the command: %+v", got)
+	}
+	if got := turnUsage(t, r, "turn-3", resultLine("s", 200, 2000)); got != nil {
+		t.Fatalf("a reply that no count confirms: %+v", got)
+	}
+	wantUsage(t, "next", turnUsage(t, r, "turn-4", resultLine("s", 230, 2300)), 30, 300)
+
+	// Without saved totals the zero must not become the start either.
+	r = newScriptedClaude(t, 1)
+	t.Cleanup(func() { _ = r.driver.Close() })
+	session := launchSession()
+	session.SessionID = "s"
+	if err := r.driver.Start(context.Background(), session); err != nil {
+		t.Fatal(err)
+	}
+	for i, tokens := range []int64{100, 200} {
+		if got := turnUsage(t, r, fmt.Sprint("turn-", i), resultLine("s", tokens, int64(i)*2000)); got != nil {
+			t.Fatalf("turn %d without a known start: %+v", i, got)
+		}
+	}
 }
 
 func TestDriverSelector(t *testing.T) {

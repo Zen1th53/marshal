@@ -87,8 +87,9 @@ type claudeNative struct {
 	Skills   []string       `json:"skills"`
 	Servers  []claudeServer `json:"mcp_servers"`
 
+	Tools []string `json:"tools"`
+
 	Commands []claudeCommand `json:"commands"` // system/commands_changed
-	Content  json.RawMessage `json:"content"`  // system/local_command_output
 
 	// system/task_started and system/task_notification
 	Task        string `json:"task_id"`
@@ -123,10 +124,18 @@ type claudeServer struct {
 	Status string `json:"status"`
 }
 
+// claudeCommand is an entry of the list with descriptions. The line at the start
+// of a turn can call the same command by one of its aliases.
 type claudeCommand struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Aliases     []string `json:"aliases"`
 }
+
+// claudeScreenCommands need Claude's own screen, so they do not work in a
+// message. Claude marks them only when the first turn starts, and its own list
+// then replaces this one.
+var claudeScreenCommands = []string{"doctor", "send-to-project", "color", "focus", "reload-plugins"}
 
 type claudeModel struct {
 	Value    string   `json:"value"`
@@ -204,11 +213,6 @@ func (c *Claude) follow(n *claudeNative, events []Event, gen int) claudeOutput {
 			events = append(events, Event{Kind: EventResult, IsError: true, Text: "interrupted"})
 		}
 	}
-	if n.Type == "system" && n.Subtype == "local_command_output" {
-		if text := resultText(n.Content); strings.TrimSpace(text) != "" {
-			events = append(events, Event{Kind: EventText, Text: text})
-		}
-	}
 	for _, e := range events {
 		if e.TurnID == "" {
 			e.TurnID = c.turnID
@@ -221,7 +225,8 @@ func (c *Claude) follow(n *claudeNative, events []Event, gen int) claudeOutput {
 		case EventText:
 			c.said = c.said || n.Parent == ""
 		case EventResult:
-			// Some commands only answer in the result line.
+			// The result repeats the text of the turn. It counts only when
+			// nothing else brought it.
 			if !e.IsError && !c.said && strings.TrimSpace(n.Result) != "" {
 				o.events = append(o.events, Event{Kind: EventText, TurnID: e.TurnID, Text: n.Result})
 			}
@@ -664,9 +669,12 @@ type claudeFacts struct {
 	signIn                 SignInState
 
 	commands []claudeCommand
-	slash    []string // every command of the present turn
-	terminal []string // those that need Claude's own screen
+	slash    []string // every command, as the last turn started
+	relisted bool     // commands is newer than slash
+	terminal []string // those that need Claude's own screen; nil until it says so
 	skills   []string
+
+	questions bool // Claude has its question tool
 
 	models []claudeModel
 	model  string // as Claude names it
@@ -678,14 +686,8 @@ type claudeFacts struct {
 	context ContextFacts
 	servers []claudeServer
 
-	calls   map[string]claudeBlock // tool calls below that have no result yet
-	todos   []claudeTodo
+	calls   map[string]bool // calls of helpers that have no result yet
 	helpers []claudeHelper
-}
-
-type claudeTodo struct {
-	id string
-	Step
 }
 
 type claudeHelper struct {
@@ -696,10 +698,27 @@ type claudeHelper struct {
 
 func newClaudeFacts(s Session) claudeFacts {
 	return claudeFacts{
-		off: map[string]bool{}, calls: map[string]claudeBlock{},
+		off: map[string]bool{}, calls: map[string]bool{}, questions: claudeLaunchAsks(s.Args),
 		ownModel: slices.ContainsFunc(s.Args, func(a string) bool { return a == "--model" || strings.HasPrefix(a, "--model=") }),
 		ownLevel: claudeEnvironment(s, "CLAUDE_CODE_EFFORT_LEVEL"),
 	}
+}
+
+// claudeLaunchAsks reports whether a launch leaves Claude its question tool. A
+// launch can limit the tools to a list.
+func claudeLaunchAsks(args []string) bool {
+	asks := true
+	for i, a := range args {
+		list, ok := strings.CutPrefix(a, "--tools=")
+		if a == "--tools" && i+1 < len(args) {
+			list, ok = args[i+1], true
+		}
+		if ok {
+			tools := strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' })
+			asks = slices.Contains(tools, claudeQuestionTool) || slices.Contains(tools, "default")
+		}
+	}
+	return asks
 }
 
 func (f *claudeFacts) greeting(a claudeGreeting) {
@@ -738,7 +757,10 @@ func (f *claudeFacts) line(n *claudeNative) {
 			}
 			f.named(n.Model)
 			if n.Slash != nil {
-				f.slash, f.terminal, f.skills = n.Slash, n.Terminal, n.Skills
+				f.slash, f.terminal, f.skills, f.relisted = n.Slash, n.Terminal, n.Skills, false
+			}
+			if n.Tools != nil {
+				f.questions = slices.Contains(n.Tools, claudeQuestionTool)
 			}
 			if n.Servers != nil {
 				f.servers = n.Servers
@@ -747,7 +769,7 @@ func (f *claudeFacts) line(n *claudeNative) {
 			f.helpers = slices.DeleteFunc(f.helpers, func(h claudeHelper) bool { return h.State != HelperRunning })
 		case "commands_changed":
 			if n.Commands != nil {
-				f.commands, f.slash = n.Commands, nil
+				f.commands, f.relisted = n.Commands, true
 			}
 		case "task_started":
 			h := f.helper(n.TaskCall, n.Task)
@@ -773,7 +795,7 @@ func (f *claudeFacts) line(n *claudeNative) {
 		for _, b := range blocks(m.Content) {
 			switch b.Type {
 			case "tool_use":
-				f.called(b, n.Parent)
+				f.called(b)
 			case "tool_result":
 				f.returned(b, n.ToolResult)
 			}
@@ -791,114 +813,48 @@ func (f *claudeFacts) helper(call, task string) *claudeHelper {
 	return &f.helpers[i]
 }
 
-// called notes a tool call that says something about helpers or the to-do list.
-func (f *claudeFacts) called(b claudeBlock, parent string) {
-	switch b.Name {
-	case "Agent", "Task":
-		var in struct {
-			Description string `json:"description"`
-			Kind        string `json:"subagent_type"`
-			Background  bool   `json:"run_in_background"`
-		}
-		_ = json.Unmarshal(b.Input, &in)
-		name := OneLine(in.Description, 120)
-		if name == "" {
-			name = OneLine(in.Kind, 120)
-		}
-		if f.helper(b.ID, "") == nil {
-			f.helpers = append(f.helpers, claudeHelper{background: in.Background, Helper: Helper{Name: name, State: HelperRunning, Call: b.ID}})
-		}
-	case "TodoWrite", "TaskCreate", "TaskUpdate":
-		if parent != "" {
-			return // the list of a helper is not the one of the conversation
-		}
-	default:
+// called notes a tool call that starts a helper.
+func (f *claudeFacts) called(b claudeBlock) {
+	if b.Name != "Agent" && b.Name != "Task" {
 		return
 	}
-	f.calls[b.ID] = b
+	var in struct {
+		Description string `json:"description"`
+		Kind        string `json:"subagent_type"`
+		Background  bool   `json:"run_in_background"`
+	}
+	_ = json.Unmarshal(b.Input, &in)
+	name := OneLine(in.Description, 120)
+	if name == "" {
+		name = OneLine(in.Kind, 120)
+	}
+	if f.helper(b.ID, "") == nil {
+		f.helpers = append(f.helpers, claudeHelper{background: in.Background, Helper: Helper{Name: name, State: HelperRunning, Call: b.ID}})
+	}
+	f.calls[b.ID] = true
 }
 
 // returned takes in the result of such a call.
 func (f *claudeFacts) returned(b claudeBlock, detail json.RawMessage) {
-	call, ok := f.calls[b.ToolUseID]
-	if !ok {
+	if !f.calls[b.ToolUseID] {
 		return
 	}
 	delete(f.calls, b.ToolUseID)
 	var result struct {
 		Status string `json:"status"`
 		Async  bool   `json:"isAsync"`
-		Task   struct {
-			ID string `json:"id"`
-		} `json:"task"`
 	}
 	_ = json.Unmarshal(detail, &result)
-	if call.Name == "Agent" || call.Name == "Task" {
-		h := f.helper(b.ToolUseID, "")
-		switch {
-		case h == nil || h.State != HelperRunning:
-		case b.IsError:
-			h.State = HelperFailed
-		case h.background || result.Async || result.Status == "async_launched":
-			// Only the launch is over. Its end is reported apart.
-		default:
-			h.State = HelperDone
-		}
-		return
+	h := f.helper(b.ToolUseID, "")
+	switch {
+	case h == nil || h.State != HelperRunning:
+	case b.IsError:
+		h.State = HelperFailed
+	case h.background || result.Async || result.Status == "async_launched":
+		// Only the launch is over. Its end is reported apart.
+	default:
+		h.State = HelperDone
 	}
-	if b.IsError {
-		return
-	}
-	var in struct {
-		Todos []struct {
-			Content string `json:"content"`
-			Status  string `json:"status"`
-		} `json:"todos"`
-		Subject string `json:"subject"`
-		Status  string `json:"status"`
-		Task    string `json:"taskId"`
-	}
-	if json.Unmarshal(call.Input, &in) != nil {
-		return
-	}
-	switch call.Name {
-	case "TodoWrite":
-		f.todos = []claudeTodo{}
-		for _, t := range in.Todos {
-			f.todos = append(f.todos, claudeTodo{Step: Step{OneLine(t.Content, 200), claudeStep(t.Status)}})
-		}
-	case "TaskCreate":
-		if in.Subject != "" && result.Task.ID != "" {
-			f.todos = append(f.todos, claudeTodo{result.Task.ID, Step{OneLine(in.Subject, 200), StepPending}})
-		}
-	case "TaskUpdate":
-		i := slices.IndexFunc(f.todos, func(t claudeTodo) bool { return t.id != "" && t.id == in.Task })
-		if i < 0 {
-			return
-		}
-		if in.Status == "deleted" {
-			f.todos = slices.Delete(f.todos, i, i+1)
-			return
-		}
-		if in.Status != "" {
-			f.todos[i].State = claudeStep(in.Status)
-		}
-		if in.Subject != "" {
-			f.todos[i].Text = OneLine(in.Subject, 200)
-		}
-	}
-}
-
-func claudeStep(state string) StepState {
-	switch state {
-	case "pending":
-		return StepPending
-	case "in_progress":
-		return StepRunning
-	case "completed":
-		return StepDone
-	}
-	return StepUnknown
 }
 
 // named takes the model Claude says it uses.
@@ -992,12 +948,8 @@ func (f *claudeFacts) report() Facts {
 	for _, h := range f.helpers {
 		out.Helpers = append(out.Helpers, h.Helper)
 	}
-	if f.todos != nil {
-		out.Steps = []Step{}
-	}
-	for _, t := range f.todos {
-		out.Steps = append(out.Steps, t.Step)
-	}
+	// out.Steps stays unknown: with Marshal's launch the present models are not
+	// offered a to-do tool. Where one is used, its calls are ordinary steps.
 	if f.servers != nil {
 		out.Servers = []ToolServer{}
 	}
@@ -1031,30 +983,69 @@ func claudeModes(auto bool) []ModeOption {
 
 // commandList is every command that works in a message. Those that need Claude's
 // own screen, and internal ones, are left out.
+//
+// Claude sends two lists: one with descriptions, and one of plain names at the
+// start of a turn, which alone tells skills and commands apart. A command keeps
+// the name of the first list all the time. Until a turn started with it, its
+// kind is unknown.
 func (f *claudeFacts) commandList() []ProviderCommand {
-	names := f.slash
-	if names == nil {
-		for _, c := range f.commands {
-			names = append(names, c.Name)
-		}
-	}
-	if names == nil {
+	if f.slash == nil && f.commands == nil {
 		return nil
 	}
-	described := map[string]string{}
+	exact, alias := map[string]claudeCommand{}, map[string]claudeCommand{}
 	for _, c := range f.commands {
-		described[c.Name] = c.Description
+		exact[c.Name] = c
+		for _, a := range c.Aliases {
+			alias[a] = c
+		}
 	}
+	started := map[string]bool{}
+	for _, name := range f.slash {
+		started[name] = true
+	}
+	// entry finds a command by a name of the second list.
+	entry := func(name string) claudeCommand {
+		if c, ok := exact[name]; ok {
+			return c
+		}
+		c, ok := alias[name]
+		if !ok || started[c.Name] { // the short name means another command
+			c.Name = name
+		}
+		return c
+	}
+	names := func(list []string) map[string]bool {
+		out := map[string]bool{}
+		for _, name := range list {
+			out[entry(name).Name] = true
+		}
+		return out
+	}
+	present := f.commands
+	if f.slash != nil && !f.relisted {
+		present = nil
+		for _, name := range f.slash {
+			present = append(present, entry(name))
+		}
+	}
+	terminal := f.terminal
+	if terminal == nil {
+		terminal = claudeScreenCommands
+	}
+	known, skills, screen := names(f.slash), names(f.skills), names(terminal)
 	list := []ProviderCommand{}
-	for _, name := range names {
-		if name == "" || strings.HasPrefix(name, "__") || slices.Contains(f.terminal, name) {
+	for _, c := range present {
+		if c.Name == "" || strings.HasPrefix(c.Name, "__") || screen[c.Name] {
 			continue
 		}
-		c := ProviderCommand{Name: OneLine(name, 120), Description: OneLine(described[name], 300), Kind: CommandProvider}
-		if slices.Contains(f.skills, name) {
-			c.Kind = CommandSkill
+		out := ProviderCommand{Name: OneLine(c.Name, 120), Description: OneLine(c.Description, 300)}
+		switch {
+		case skills[c.Name]:
+			out.Kind = CommandSkill
+		case known[c.Name]:
+			out.Kind = CommandProvider
 		}
-		list = append(list, c)
+		list = append(list, out)
 	}
 	return list
 }
