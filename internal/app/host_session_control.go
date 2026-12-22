@@ -644,9 +644,13 @@ func (d *hostedDriver) Configure(ctx context.Context, c chattransport.Choice) er
 	d.mu.Lock()
 	facts, generation := d.view.Facts()
 	d.mu.Unlock()
-	if err := facts.Offers(c); err != nil {
-		return err
+	if c.Option == chattransport.OptionMode && d.rules.forbids(c.Value) != "" {
+		if err := facts.Offers(c); err != nil {
+			return err // with the reason, when the agent has this mode
+		}
+		return chattransport.Refuse(fmt.Errorf("%w: mode %q", chattransport.ErrNotOffered, c.Value))
 	}
+	// The driver refuses what its provider does not offer.
 	if err := chattransport.Configure(ctx, d.SessionDriver, c); err != nil {
 		return err
 	}
