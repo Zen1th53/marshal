@@ -12,7 +12,8 @@ import (
 
 // What the owner did in a lane he has taken over is in the lane of the next
 // attempt, whether he committed it or not. His own lane stays as he left it, and a
-// conversation he opens again in an older lane counts too.
+// conversation he opens again in an older lane counts too, also when another task
+// has been merged in between.
 func TestOwnerWorkReachesTheNextLane(t *testing.T) {
 	for _, who := range []string{"AUTHOR", "COMMITTER"} {
 		t.Setenv("GIT_"+who+"_NAME", "test")
@@ -88,5 +89,9 @@ func TestOwnerWorkReachesTheNextLane(t *testing.T) {
 	save()
 	write(first, "again.txt", "four\n")
 	save()
-	next("third", map[string]string{"committed.txt": "one\n", "new.txt": "two\n", "later.txt": "three\n", "again.txt": "four\n"})
+	write(repo, "sibling.txt", "five\n")
+	marshalGit(t, repo, "add", "sibling.txt")
+	marshalGit(t, repo, "commit", "-m", "another task")
+	base = marshalGit(t, repo, "rev-parse", "HEAD")
+	next("third", map[string]string{"committed.txt": "one\n", "new.txt": "two\n", "later.txt": "three\n", "again.txt": "four\n", "sibling.txt": "five\n"})
 }

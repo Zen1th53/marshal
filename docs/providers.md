@@ -228,7 +228,7 @@ project's `.codex` folder still count, so open only projects you trust with Code
 in the worker's own folder. The run stops with it. When you are done, close the
 conversation with `/end`; **Continue** then gives the task back to Marshal.
 The next worker starts with the files as you left them, whether you committed
-them or not. In Auto it works in a new folder, and your files stay in the old one
+them or not. It works in a new folder, and your files stay in the old one
 too; files that Git ignores are only there. A task may still change only its own
 files: the worker leaves others out and names them. While your conversation is open,
 Marshal starts no worker on that task. When the worker's
