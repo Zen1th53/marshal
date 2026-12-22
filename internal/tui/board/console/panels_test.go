@@ -35,7 +35,14 @@ func panelFixture() (PanelControls, PanelSnapshot) {
 	}
 }
 
+func panelZone(t *testing.T, zone *time.Location) {
+	old := time.Local
+	time.Local = zone
+	t.Cleanup(func() { time.Local = old })
+}
+
 func TestPanelsGolden(t *testing.T) {
+	panelZone(t, time.UTC)
 	for _, size := range []struct {
 		name                string
 		cols, height, width int
@@ -396,4 +403,104 @@ func TestPanelsProducerIdentityAndLinkBoundary(t *testing.T) {
 	p.Close()
 	s.EventFields = func(vm.Event) PanelFields { t.Fatal("inactive feed"); return PanelFields{} }
 	p.Sync(c, s)
+}
+
+// The Board keeps run events in UTC and notes in the machine's zone. The
+// panel shows one local clock, also past a midnight only one of them saw.
+func TestPanelsLogsOneLocalClock(t *testing.T) {
+	here := time.FixedZone("", 5*3600)
+	panelZone(t, here)
+	c, s := panelFixture()
+	at := func(sec int) time.Time { return time.Date(2026, 1, 1, 20, 32, sec, 0, time.UTC) }
+	s.EventFields = nil
+	s.Board.Activity = []vm.Event{
+		{At: at(16), Last: at(18).In(here), Count: 2, Kind: "note", Text: "note twice"},
+		{At: at(17), Kind: "manual", Text: "build completed"},
+		{At: at(15), Last: at(15), Kind: "credential", Text: "credential used"},
+		{At: at(14).In(here), Kind: "note", Text: "note once"},
+		{At: at(13), Kind: "plan", Text: "plan approved"},
+	}
+	var p Panels
+	p.Key(c, "L")
+	p.Sync(c, s)
+	p.Key(c, "enter")
+	rows := strings.Join(p.Panel(c, StatusView{Plain: true}, 120, 37), "\n")
+	last := 0
+	for _, want := range []string{"01:32:13", "plan approved", "01:32:14", "note once", "01:32:15", "credential used",
+		"01:32:17", "build completed", "01:32:18", "note twice", "2026-01-02 01:32:18"} {
+		i := strings.Index(rows[last:], want)
+		if i < 0 {
+			t.Fatalf("no %q in its place:\n%s", want, rows)
+		}
+		last += i
+	}
+	if strings.Contains(rows, "20:32") {
+		t.Fatalf("a UTC time is on screen:\n%s", rows)
+	}
+}
+
+// An opened line shows all of its text at every width, and one taller than
+// the panel is read with j and k before the cursor moves on.
+func TestPanelsLogsOpenedLineWhole(t *testing.T) {
+	c, s := panelFixture()
+	s.KnownSecrets = []string{"hidden-value"}
+	s.Board.Activity = append(s.Board.Activity, vm.Event{At: s.Board.Activity[1].At.Add(-time.Minute), Kind: "note", Text: "First hidden-value"})
+	var words []string
+	for i := range 90 {
+		words = append(words, "word"+string(rune('a'+i/26))+string(rune('a'+i%26)))
+	}
+	s.Board.Activity[1].Text = "Before"
+	s.Board.Activity[0].Text = strings.Join(words, " ")
+	s.Board.Activity[0].Detail = "detail " + strings.Repeat("界", 60) + " end"
+	for _, size := range [][2]int{{120, 37}, {80, 21}, {48, 27}, {48, 8}, {24, 8}, {120, 5}} {
+		var p Panels
+		p.Key(c, "L")
+		p.Sync(c, s)
+		view := func() string {
+			var out []string
+			for _, row := range p.Panel(c, StatusView{Plain: true}, size[0], size[1]) {
+				if len([]rune(row)) == 0 {
+					t.Fatal("empty row")
+				}
+				out = append(out, strings.Fields(strings.Trim(row, "│ "))...)
+			}
+			return " " + strings.Join(out, " ") + " "
+		}
+		if strings.Contains(view(), words[89]) {
+			t.Fatal(size, "the closed line is not cut")
+		}
+		p.Key(c, "enter")
+		seen := view()
+		if !strings.Contains(seen, words[0]) {
+			t.Fatal(size, "the opened line does not start at its beginning")
+		}
+		for range 200 {
+			at := p.logs.scroll
+			if p.logs.scroll == p.logs.hidden {
+				break
+			}
+			p.Key(c, "j")
+			if !p.logs.expanded || p.logs.scroll != at+1 {
+				t.Fatal(size, "j left the opened line")
+			}
+			seen += view()
+		}
+		for _, word := range append(words, "end", "2026-01-01") {
+			if !strings.Contains(seen, word) {
+				t.Fatalf("%v: %q cannot be read:\n%s", size, word, seen)
+			}
+		}
+		for p.logs.scroll > 0 {
+			p.Key(c, "k")
+			view()
+		}
+		if p.Key(c, "k"); p.logs.expanded || p.logs.shown[p.logs.cursor].text != "Before" {
+			t.Fatal(size, "k does not leave the line at its start")
+		}
+		p.Key(c, "k")
+		p.Key(c, "enter")
+		if masked := view(); !p.logs.expanded || p.logs.cursor != 0 || strings.Contains(masked, "hidden") {
+			t.Fatal(size, "an opened line is not masked")
+		}
+	}
 }

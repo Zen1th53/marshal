@@ -66,20 +66,36 @@ func (w *Workspace) webDetailRun(ctx context.Context) (*app.MarshalService, stri
 		service = w.runtime.Marshal()
 	}
 	if runID == "" {
-		if last := w.lastRun.Load(); last != nil {
-			runID = last.panel.RunID
-		} else if history := w.manualRunHistory.Load(); history != nil && len(*history) != 0 {
-			runID = (*history)[0].panel.RunID
-		}
+		runID = w.finishedRunID()
 	}
 	if service == nil || runID == "" {
 		return nil, "", marshal.Run{}
 	}
 	record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
+	if errors.Is(err, model.ErrNotFound) && w.currentRunID() != runID {
+		// A chat opened after a run closed works under a new ID that has no
+		// record yet. Until that run is on screen the Board shows the
+		// finished one, so its evidence is still the one asked for.
+		if runID = firstNonEmpty(w.currentRunID(), w.finishedRunID()); runID == "" {
+			return nil, "", marshal.Run{}
+		}
+		record, err = service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
+	}
 	if err != nil {
 		return nil, "", marshal.Run{}
 	}
 	return service, runID, record.Value
+}
+
+// finishedRunID is the last finished run, or the newest one retained.
+func (w *Workspace) finishedRunID() string {
+	if last := w.lastRun.Load(); last != nil {
+		return last.panel.RunID
+	}
+	if history := w.manualRunHistory.Load(); history != nil && len(*history) != 0 {
+		return (*history)[0].panel.RunID
+	}
+	return ""
 }
 
 // latestAttempt is the newest stored hand-in of a task and its attempt.

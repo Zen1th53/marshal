@@ -5,6 +5,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -261,6 +262,71 @@ func TestConsolePanelsLogsFromBoard(t *testing.T) {
 	}
 	if ok, _ := cp.Key(ctx, true, KeyEvent{Type: KeyEsc}); !ok || cp.Open() {
 		t.Fatal("last Esc keeps the panel")
+	}
+}
+
+// The run's events come from the store in UTC, the notes of this session in
+// local time: the panel shows both on the local clock. A build result that
+// mentions the architecture is a build line, and Enter shows all of it.
+func TestConsolePanelsLogsClockSourceAndWholeLine(t *testing.T) {
+	old := time.Local
+	time.Local = time.FixedZone("UTC+5", 5*3600)
+	t.Cleanup(func() { time.Local = old })
+	w, cp, path := consolePanelsWorkspace(t)
+	consolePanelsAdvancedOn(t, path)
+	ctx := t.Context()
+	w.addNote("Architecture review opened.", false)
+	const result = "Build finished: order-1 changed roman.py, test_roman.py on branch marshal/order-1 · your check passed. Next: merge it (/marshal merge order-1). A review first is optional. The architecture was not checked at the very end."
+	w.addNote(result, false)
+	b := w.boardV2()
+	utc, whole := false, ""
+	for _, e := range b.Activity {
+		if strings.HasPrefix(e.Text, "Build finished") {
+			whole = strings.Join(strings.Fields(e.Text), " ")
+		}
+		utc = utc || e.At.Location() == time.UTC
+	}
+	if !utc || !strings.HasSuffix(whole, "very end.") {
+		t.Fatalf("fixture: run event in UTC %v, build line %q", utc, whole)
+	}
+	cp.Key(ctx, true, consolePanelsRune('L'))
+	text := consolePanelsText(cp.View(console.StatusView{}, 120, 200))
+	shown := map[string]bool{}
+	for _, m := range regexp.MustCompile(`\d\d:\d\d:\d\d`).FindAllString(text, -1) {
+		shown[m] = true
+	}
+	local := map[string]bool{}
+	for _, e := range b.Activity {
+		at := e.Last
+		if at.IsZero() {
+			at = e.At
+		}
+		local[at.Local().Format("15:04:05")] = true
+	}
+	for clock := range shown {
+		if !local[clock] {
+			t.Errorf("%s is not a local time of any event", clock)
+		}
+	}
+	if len(shown) == 0 || !regexp.MustCompile(`build ─+ \d`).MatchString(text) || !regexp.MustCompile(`arch ─+ \d`).MatchString(text) {
+		t.Fatalf("clocks %v or sources are wrong:\n%s", shown, text)
+	}
+	for range len(b.Activity) {
+		if strings.Contains(text, "› ") && strings.Contains(text[strings.Index(text, "› "):], "Build finished") {
+			break
+		}
+		cp.Key(ctx, true, KeyEvent{Type: KeyUp})
+		text = consolePanelsText(cp.View(console.StatusView{}, 120, 37))
+	}
+	if strings.Contains(text, "very end") {
+		t.Fatal("fixture: the closed line is not cut")
+	}
+	cp.Key(ctx, true, KeyEvent{Type: KeyEnter})
+	for _, cols := range []int{120, 80} {
+		joined := strings.Join(strings.Fields(strings.ReplaceAll(consolePanelsText(cp.View(console.StatusView{}, cols, 37)), "│", " ")), " ")
+		if !strings.Contains(joined, whole) {
+			t.Fatalf("%d columns: the opened line is cut:\n%s", cols, joined)
+		}
 	}
 }
 
