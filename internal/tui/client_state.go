@@ -58,6 +58,7 @@ type hostView struct {
 	Review   hostedReview
 	Contract *gateContract `json:",omitempty"`
 	Faults   hostedFaults
+	Checks   map[string]app.ProviderCheck `json:",omitempty"`
 
 	Notes []hostedNote `json:",omitempty"`
 }
@@ -234,6 +235,7 @@ func (w *Workspace) hostViewNow() hostView {
 	}
 	v.Cards = w.sharedOwnerCards()
 	v.Faults = w.faultsToCarry()
+	v.Checks = w.checksToCarry()
 	if card := w.currentReq(); card != nil {
 		v.ReqEdits = card.edits
 	}

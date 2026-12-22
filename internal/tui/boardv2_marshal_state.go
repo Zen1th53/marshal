@@ -53,6 +53,8 @@ type v2MarshalState struct {
 	running  bool
 	// leadRevision prevents a probe from restoring a previous planner choice.
 	leadRevision uint64
+	// enginesRevision does the same for a look at PATH that the owner asked for.
+	enginesRevision uint64
 	// choosing is set while Marshal picks the planner after an engine was
 	// installed; quietChoice while that is the first try, before the owner is
 	// asked. plannersTried is the engines it last tried, and when.
@@ -384,7 +386,7 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 	}
 	s := &w.v2m
 	s.mu.Lock()
-	leadRevision := s.leadRevision
+	leadRevision, enginesRevision := s.leadRevision, s.enginesRevision
 	s.mu.Unlock()
 	p.Lead = parts.lead(in.Root)
 	p.Installed = map[string]bool{}
@@ -455,6 +457,9 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 		s.key = in.Chat.Provider + "\x00" + in.Chat.History
 	} else {
 		p.Lead = s.probe.Lead
+	}
+	if s.enginesRevision != enginesRevision {
+		p.Installed = s.probe.Installed
 	}
 	if checkRepo {
 		s.repoRoot, s.repoAt = root, time.Now()

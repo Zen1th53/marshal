@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
@@ -68,8 +69,17 @@ func (w *Workspace) loadFirstUse(ctx context.Context) {
 }
 
 // installedProviders is a copy of which providers have an executable on this
-// machine, as loadFirstUse found them; nil before it has run.
+// machine: the Board's latest look, or before its first one what loadFirstUse
+// found. nil before either has run. The Marshal in the background has only the
+// first.
 func (w *Workspace) installedProviders() map[string]bool {
+	w.v2m.mu.Lock()
+	probed := !w.v2m.at.IsZero()
+	latest := maps.Clone(w.v2m.probe.Installed)
+	w.v2m.mu.Unlock()
+	if probed && latest != nil {
+		return latest
+	}
 	w.firstUse.mu.Lock()
 	defer w.firstUse.mu.Unlock()
 	if w.firstUse.installed == nil {

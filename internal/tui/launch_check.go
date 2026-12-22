@@ -300,7 +300,10 @@ func (w *Workspace) retryLaunchCheck() {
 	w.launch.phase = launchChecking
 	w.launch.mu.Unlock()
 	w.requestRepaint()
-	w.startBackground(context.Background(), w.runLaunchCheck)
+	w.startBackground(context.Background(), func(ctx context.Context) {
+		w.lookAgainAtEngines(ctx)
+		w.runLaunchCheck(ctx)
+	})
 }
 
 // afterLaunchCheck runs fn once the check is ready: immediately if it already

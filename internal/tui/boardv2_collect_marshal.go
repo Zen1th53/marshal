@@ -122,12 +122,12 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 	rt := w.runtime
 	w.mu.RUnlock()
 	in.Checks = make(map[string]app.ProviderCheck, len(v2ProviderOrder))
-	in.ChecksOff = !rt.ProviderChecksRun()
+	in.ChecksOff = !w.providerChecksOn(rt)
 	for p := range w.v2AuthUnavailable() {
 		in.SignedOut[p] = notSignedInReason(p)
 	}
 	for _, p := range v2ProviderOrder {
-		in.Checks[p] = rt.ProviderCheckSnapshot(p)
+		in.Checks[p] = w.providerCheck(rt, p)
 		// The provider check read signed in after every failure it knows of
 		// (a failure is newer evidence): the Board's own marks are stale, so
 		// they go and cannot return.
@@ -297,6 +297,10 @@ func (w *Workspace) v2MarshalModelIn(now time.Time) v2MarshalIn {
 			in.Providers[providerWorker(p.Provider)] = p
 		}
 	}
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	in.Checks = map[string]app.ProviderCheck{"codex": w.providerCheck(rt, "codex")}
 	return in
 }
 
@@ -895,7 +899,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		installed++
 		q, _ := in.quota(name)
 		who := name
-		if name == "codex" && q.Label != "" {
+		if name == "codex" && q.Label != "" && severalAccounts(in.QuotaAccounts, name) {
 			who += " " + q.Label
 		}
 		head := who
