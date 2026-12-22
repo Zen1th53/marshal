@@ -697,8 +697,9 @@ func TestApproveTaskDecisionAcrossAKilledHost(t *testing.T) {
 				t.Fatalf("answer: %+v %v", r, err)
 			}
 			_, p := pendingCodexDecision(t, next)
-			if !next.routeBuildPermission(t.Context(), p.request) || !approved(next) {
-				t.Fatal("the answer was not applied")
+			routed := next.routeBuildPermission(t.Context(), p.request)
+			if _, err := next.store.AppliedMCPTransportReview(t.Context(), next.projectID, approvalID); !routed || err != nil {
+				t.Fatalf("the answer was not applied: routed=%v %v\n%+v", routed, err, next.noteList())
 			}
 		})
 	}

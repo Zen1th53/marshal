@@ -283,10 +283,11 @@ func killHost(w *Workspace) {
 	l.cleanupOnce.Do(l.cleanup)
 }
 
-// restartedHost is the next start of Marshal in w's project.
+// restartedHost is the next start of Marshal in w's project, in the same
+// session.
 func restartedHost(t *testing.T, w *Workspace) *Workspace {
 	t.Helper()
-	next := NewWorkspace(w.store, w.projectID, "SESSION-next-start")
+	next := NewWorkspace(w.store, w.projectID, w.sessionID)
 	next.workDir = w.workDir
 	next.AttachRuntime(w.runtime, w.projectIdentity)
 	t.Cleanup(next.Close)
