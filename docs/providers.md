@@ -108,9 +108,11 @@ workers, and an approval on the Board cannot allow them. Codex workers run in
 Codex's own sandbox, which does not let a program switch to root. If you need
 such a command, run it yourself in your own terminal.
 
-In a [conversation of your own](#conversations-of-your-own) Marshal refuses such
-a command when the provider asks for it. A command that the provider runs
-without asking is not held back there; its own settings decide.
+In a [conversation of your own](#conversations-of-your-own), Claude Code, Codex
+and Antigravity get the same rule, also for commands they would run without
+asking. Where it does not hold, Activity says so. For Antigravity the rule is a
+temporary file, `.agents/hooks.json`, which Marshal keeps out of Git and removes
+at the end. A hooks file of your own is never changed.
 
 A Codex Marshal chat that keeps your own Codex approval settings (the Manual
 chat, or any chat in the governed edition) gets the same rule from a temporary file,

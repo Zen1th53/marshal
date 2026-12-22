@@ -24,10 +24,12 @@ import (
 // the provider CLI offers a per-launch rule, the Marshal chat is started so
 // that it cannot read or write them:
 //
-//   - Antigravity: its conversation takes no per-launch rule, so the host
-//     refuses each request that names the private state, sqlite3 or tmux
-//     (app.MarshalPrivateStatePaths). A read that agy does without asking is
-//     held back only by the protocol rule.
+//   - Antigravity: its conversation takes no per-launch rule, but it runs the
+//     hooks of the project. A hook of Marshal's refuses each tool call that
+//     names the private state, sqlite3 or tmux, also one that agy would not ask
+//     about (app.AgyGuardAnswer). It reads the words of a command: one that
+//     hides the name of the file is held back only by agy's question to the
+//     owner. In the governed edition the sandbox hides the files instead.
 //   - Codex: "none" entries in MARSHAL's read-only permission profile
 //     (codexMarshalConfineFlags), which its sandbox applies to every shell
 //     command. Only while that profile is on: with execution rights

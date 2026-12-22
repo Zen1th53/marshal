@@ -244,12 +244,13 @@ for agent in claude codex opencode agy; do
 done
 if [ -n "$agents" ]; then
     ok "Coding agents:$agents"
-    if [ "$agents" = " opencode" ]; then
-        add_todo "OpenCode is worker only. Install Claude Code, Codex or Antigravity to plan."
-    fi
+    case "$agents" in
+        *" claude"*|*" codex"*) ;;
+        *) add_todo "install Claude Code or Codex to plan; Antigravity and OpenCode only work on tasks" ;;
+    esac
 else
-    warn "No coding agent found: install Claude Code (claude), Codex (codex) or Antigravity (agy) to plan"
-    add_todo "install a coding agent: Claude Code, Codex or Antigravity"
+    warn "No coding agent found: install Claude Code (claude) or Codex (codex) to plan"
+    add_todo "install a coding agent: Claude Code or Codex"
 fi
 
 # Check the binary and persist an explicit opt-out locally. The installer

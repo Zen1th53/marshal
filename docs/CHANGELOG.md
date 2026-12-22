@@ -30,8 +30,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The Console's status line can be arranged, in the terminal and on the Web, with one saved layout for both. **Turn time**, off by default, shows how long the current turn has been running.
 - **Advanced** adds pages for architecture, logs, tasks, reviews, limits, the computer and settings to the Console.
 - On a project with no work yet, the Console names a missing program and gives the install command or link. Marshal never installs anything itself.
-- Under `marshal serve`, the terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
-- A terminal attached to `marshal serve` runs your commands and orders in that Marshal and shows its results. It shows every card the Web Board shows, and an answer on one closes it on the other.
+- The terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
+- A second terminal runs your commands and orders in that Marshal and shows its results. It shows every card the Web Board shows, and an answer on one closes it on the other.
 - Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation.
 - `/sessions` lists this project's earlier conversations. You can search them, continue one or start a new one.
 - The message line lists Marshal's commands with `/`, finds project files with `@` and, in the terminal, brings back what you wrote earlier with `↑`.
@@ -47,7 +47,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - New setting `read-claude-limits`, on by default. Turned off, Marshal does not use your Claude sign-in to read your limits.
 - The settings and `marshal doctor --verbose` say what Marshal would choose for a setting and why, and which values you set yourself. Nothing is applied by itself.
 - `marshal doctor` shows the install command for a missing program on your system, or links its page.
-- Under `marshal serve`, a hot computer starts fewer workers for Auto runs (half, never below 2) until it cools. In Manual, one Activity line tells you, and nothing is held back.
+- A hot computer starts fewer workers for Auto runs (half, never below 2) until it cools. In Manual, one Activity line tells you, and nothing is held back.
 - In the Web Console, **Pin this value** keeps a setting as yours, and a value changed outside Marshal is marked. **Read Claude limits with my sign-in** can be switched there too.
 - In Manual, the terminal Console warns when the computer is hot, short of memory or busy.
 - One card says how many memories imported from earlier chats wait for your review.
@@ -60,7 +60,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Fixed
 
-- Leaving a terminal attached to `marshal serve` no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
+- Leaving a terminal no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
 - Approving a plan no longer waits for a busy disk.
 - In Auto, **Restart this worker** on the Web works for workers that run without a window.
 - `Escape` acts at once in the terminal, a broken paste no longer holds up the keyboard, and the terminal is put back to normal when Marshal is stopped.
@@ -115,7 +115,6 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Known limits
 
 - The status line does not show the branch yet.
-- In a conversation of your own, `sudo` and `doas` are refused only when the provider asks before it runs them.
 - After `/takeover`, finish your conversation before you press **Continue**: Marshal does not check that it is still open in the worker's folder.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
 

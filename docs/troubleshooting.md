@@ -267,9 +267,8 @@ back, or Marshal prints an error ending in a line like
    - **open MARSHAL project … failed**: another Marshal may still hold the
      project, or `.marshal/` is damaged. Run `marshal doctor`, and see
      [State folder repair](#state-folder-repair).
-2. If the Board opened and closed again, its error output is kept
-   in `.marshal/logs/tui-child.stderr` in the project. Its last lines usually
-   name the cause.
+2. If the background Marshal did not start or ended, its output is in
+   `.marshal/serve.log` in the project. Its last lines usually name the cause.
 3. If Marshal itself crashed, the next start asks once whether to send an
    anonymous crash report. See
    [Problem reports and crash reports](bug-reports.md#automatic-crash-reports).

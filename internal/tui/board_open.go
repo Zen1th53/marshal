@@ -1,6 +1,9 @@
 package tui
 
-import "github.com/Zen1th53/marshal/internal/statepath"
+import (
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/statepath"
+)
 
 // stateFolderRefusedNote says why nothing starts on a state folder that is not
 // this project's own.
@@ -26,6 +29,7 @@ func (w *Workspace) OpenBoard(root string) {
 	}
 	w.recoverSurvivingWorkers(root)
 	sweepCodexRules(root)
+	app.SweepAgyGuard(root)
 	w.startPermissionQueue()
 	// The Marshal chat starts only after the launch check finished ready (or
 	// ready with warnings): the protocol says the Marshal is started only once

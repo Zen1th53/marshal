@@ -26,6 +26,8 @@ Without a terminal to ask in, nothing is changed.
 
 **If only its chat may still be open**, Marshal does not continue that conversation, because two programs in one conversation would damage it. Start a new conversation, or choose **Not now**, close the old chat and run `marshal` again. Marshal never types into an old window and never closes one.
 
+**The text of chats from 1.0.8 and earlier** is not shown after the upgrade. Settings, runs and task results are.
+
 **If you go back to 1.0.8**, first let the new Marshal end: close every window and browser tab of the project and wait until it has ended by itself, about five minutes after its work is done and nothing waits for your answer. 1.0.8 does not notice that a newer one is still running.
 
 Your status line arrangement, the Advanced switch and the backdrop choice are saved across projects. They change nothing on the Board.
