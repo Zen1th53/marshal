@@ -631,3 +631,24 @@ func (s consoleThreadSnapshot) webConversation(src *webboard.ThreadSource) {
 		src.Conversation, src.Queue, src.Facts = s.session, s.queue, s.facts
 	}
 }
+
+// firstWords fills the live interval until the result records it. The
+// projected turn key is relative to this snapshot until consoleThreadPlaces.
+func (s consoleThreadSnapshot) firstWords(t *vm.Thread) {
+	first := s.clock.times.FirstWords
+	if first == nil || s.clock.id == "" {
+		return
+	}
+	for i := range t.Turns {
+		turn := &t.Turns[i]
+		if turn.FirstWordsMs != nil {
+			continue
+		}
+		seq, err := strconv.Atoi(strings.TrimPrefix(turn.ID, "t"))
+		if err == nil && seq > 0 && seq <= len(s.records) && s.records[seq-1].Turn.ID == s.clock.id {
+			ms := first.Milliseconds()
+			turn.FirstWordsMs = &ms
+			return
+		}
+	}
+}
