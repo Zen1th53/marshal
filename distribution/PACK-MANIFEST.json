@@ -17561,18 +17561,28 @@
     },
     {
       "path": "internal/tui/board/console/thread.go",
-      "sha256": "cb46bf7e304e14fef16bb50cf9bccdec0c0892acbc44837db7cc221442aec17b",
-      "bytes": 7294
+      "sha256": "d41c9ca7afc9b7f31d86d2ddfd24b7292df5f803aba255a1972a8eba5939e8f9",
+      "bytes": 10153
+    },
+    {
+      "path": "internal/tui/board/console/thread_find.go",
+      "sha256": "ba4cf882767f9ccbc363f63b4a6229f06104f31c2b6de43735756d85898143c4",
+      "bytes": 3457
     },
     {
       "path": "internal/tui/board/console/thread_rows.go",
-      "sha256": "c6e1f7e929b8d1117650f0f1a94b9e52dc13d3c5a8378cef9fd9691d187de61a",
-      "bytes": 4690
+      "sha256": "c0b9d2ce41dc3217e9666d8a0bc3a81717fc72c8ff144d683bf2cf3d3c8e8fe3",
+      "bytes": 5110
     },
     {
       "path": "internal/tui/board/console/thread_test.go",
       "sha256": "6b723765f37f52477156b5139c8e80f8efd85d5a2200d69249dfddf7b3c2439c",
       "bytes": 10554
+    },
+    {
+      "path": "internal/tui/board/console/thread_turn.go",
+      "sha256": "84e002429cebbd83ce60083b989f2624573bcfdcc3bb5dbfbb35bddf9bff56f5",
+      "bytes": 3501
     },
     {
       "path": "internal/tui/board/layout/layout.go",
@@ -19176,8 +19186,8 @@
     },
     {
       "path": "internal/tui/console_journal.go",
-      "sha256": "ad75baec3f41ad027f58cfc138963c6da092ca8f2c804fa9281f0abe98ad0b37",
-      "bytes": 19746
+      "sha256": "7a08e8fb73c21a6297a1987c3508791e816b79bcd2571fa87fd6488cac1952b2",
+      "bytes": 20369
     },
     {
       "path": "internal/tui/console_journal_test.go",
@@ -19256,8 +19266,8 @@
     },
     {
       "path": "internal/tui/console_thread.go",
-      "sha256": "7cd41c6698a17f249b5e5453a1badfe335cd46afc3dda10fa6ab7e882243ed96",
-      "bytes": 20115
+      "sha256": "e7653eefeae77d86cd0571996f2c07df099f56c3472fd7c6b452932c1c11b2c8",
+      "bytes": 26072
     },
     {
       "path": "internal/tui/console_thread_mount_test.go",
@@ -19271,8 +19281,8 @@
     },
     {
       "path": "internal/tui/console_turn_time.go",
-      "sha256": "18792e2c434264ff5c74afde3fef5de3a57722ad2c3570676b6971a2a78121c4",
-      "bytes": 3531
+      "sha256": "35c797143e9dbf28006cf5c4af8a9021f3e28a8e9127a4edc6544460b1bcc964",
+      "bytes": 3540
     },
     {
       "path": "internal/tui/console_turn_time_test.go",
@@ -21938,6 +21948,11 @@
       "path": "internal/tui/store_diagnostics_test.go",
       "sha256": "5e12948d4480fc3611e31140ccabe63d9b9583f69fe4a9e529f006610a594b15",
       "bytes": 1372
+    },
+    {
+      "path": "internal/tui/synthetic_thread_navigation_test.go",
+      "sha256": "efdcb7672343edef1106298e75e51ccfd4ca8426baf96bc7861651d824457719",
+      "bytes": 2447
     },
     {
       "path": "internal/tui/take_over.go",
