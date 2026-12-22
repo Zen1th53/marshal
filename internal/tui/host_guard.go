@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -35,11 +36,11 @@ type hostGuardView struct {
 	Temporary int // same number, kept for the vitals row; 0 none
 }
 
-// hostLaneGuard lowers the number of workers Marshal starts to half (never
-// below 2) while the thermal rule is active. The cap lives in memory only:
-// it limits new worker starts through effectiveCap, never stops a running
-// worker, never writes a setting, and clears when the CPU cools, the rule is
-// turned off or the watcher stops. The owner is not asked.
+// hostLaneGuard shows the machine guard on one screen: the lowered number of
+// workers, the Activity lines and the HOST LOG words. The rule and the cap
+// new starts use belong to the runtime (app.HotWorkerCap and
+// app.PollingService.HostLaneCap), so closing this screen lifts nothing.
+// effectiveCap limits starts only in a workspace that samples the host itself.
 type hostLaneGuard struct {
 	sink laneCapSink
 
@@ -57,15 +58,6 @@ func (g *hostLaneGuard) view() hostGuardView {
 	return hostGuardView{Active: g.active, Cap: g.cap, Lowered: g.applied, Temporary: g.applied}
 }
 
-// thermalCapFor is the worker cap the guard asks for when configured workers
-// would start: half, never below 2, never above configured.
-func thermalCapFor(configured int) int {
-	if configured <= 0 {
-		return configured
-	}
-	return min(configured, max(2, configured/2))
-}
-
 // effectiveCap is the worker cap new starts use: the configured cap, or half
 // of it while the machine is hot. It reads and records only; the watcher
 // writes the Activity line (flush), so no workspace lock is taken on the
@@ -79,7 +71,7 @@ func (g *hostLaneGuard) effectiveCap(configured int) int {
 	if !g.active {
 		return configured
 	}
-	to := thermalCapFor(configured)
+	to := app.HotWorkerCap(configured)
 	if to <= 0 || to >= configured {
 		return configured
 	}
@@ -96,11 +88,22 @@ func hotLine(n int) string {
 
 const coolLine = "machine cooled · starting workers at the usual number again"
 
-// flush writes the "machine hot" line once for a cap an admission applied
-// after the rising edge. It runs on the watcher's goroutine.
+// flush follows a run that began on an already hot machine and writes its
+// "machine hot" line once. It runs on the watcher's goroutine.
 func (g *hostLaneGuard) flush() {
 	if g == nil {
 		return
+	}
+	g.mu.Lock()
+	ask := g.active && g.applied == 0
+	g.mu.Unlock()
+	if ask {
+		if cur, why := g.sink.Dispatching(); why == "" {
+			g.effectiveCap(cur)
+			g.mu.Lock()
+			g.cap = cur
+			g.mu.Unlock()
+		}
 	}
 	g.mu.Lock()
 	if !g.active || !g.pending {
@@ -123,7 +126,7 @@ func (g *hostLaneGuard) trigger(_ float64) string {
 		return why + "; nothing lowered now"
 	}
 	g.cap = cur
-	to := thermalCapFor(cur)
+	to := app.HotWorkerCap(cur)
 	if to >= cur {
 		g.mu.Unlock()
 		return fmt.Sprintf("worker limit already %d; nothing to lower", cur)
@@ -198,8 +201,12 @@ func (s workspaceLaneCapSink) Dispatching() (int, string) {
 func (s workspaceLaneCapSink) Activity(msg string) { s.w.RecordActivity(msg) }
 
 // thermalLaneCap is the global worker cap new starts use while the machine
-// is hot.
+// is hot: the runtime's, with or without a screen. A workspace that samples
+// the host itself uses its own guard.
 func (w *Workspace) thermalLaneCap(configured int) int {
+	if w.polling.PublishesHost() {
+		return w.polling.HostLaneCap(configured)
+	}
 	if h := w.hostWatch.Load(); h != nil {
 		return h.guard.effectiveCap(configured)
 	}
