@@ -1,8 +1,8 @@
    ┌─ waits on you ───────────────────────────────────────────────────────────────────────────────────────────────────┐
    │ Engines on this machine                                                                                          │
-   │ ✓ Claude          ready                                                                                          │
-   │ ✗ Codex           missing                                                                                        │
-   │ ? Antigravity     unknown                                                                                        │
+   │ ✓ Claude                 ready                                                                                   │
+   │ ✗ Codex                  missing                                                                                 │
+   │ ? Antigravity            unknown                                                                                 │
    │ ✓ OpenCode (worker only) ready                                                                                   │
    │                                                                                                                  │
    │ codex was not found on PATH.                                                                                     │
