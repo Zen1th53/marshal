@@ -22871,8 +22871,8 @@
     },
     {
       "path": "internal/tui/worker_transport_test.go",
-      "sha256": "467e8f9f91496572c57390fd9a33a842d88b964cd89a7d631d16d1ef067cf842",
-      "bytes": 19283
+      "sha256": "01a4bf515c41d42ecf5f95f06b2be22556aa2e6d4cd4fa994f384af854e6adda",
+      "bytes": 19326
     },
     {
       "path": "internal/tui/workspace.go",
