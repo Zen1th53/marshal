@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -104,19 +105,19 @@ func runConsoleMetricsFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A resumed session needs a baseline, followed by 84 tokens in 2s.
-	fake := newFakeChatTransport()
-	fake.session.SessionID = "metrics"
-	turns := usage.NewClaudeTurns(fake.SessionID())
-	turns.Record([]byte(`{"type":"system","subtype":"init","session_id":"metrics","model":"fixture-model-long"}`))
-	turns.Record([]byte(`{"type":"result","session_id":"metrics","duration_api_ms":1000,"modelUsage":{"m":{"outputTokens":10}}}`))
-	turns.Record([]byte(`{"type":"result","session_id":"metrics","duration_api_ms":3000,"modelUsage":{"m":{"outputTokens":94}}}`))
+	// The host's journal has a reply of 84 tokens in 2s.
+	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one", process: 1}
+	h.add(control.JournalRecord{Generation: 1, Turn: "m1", State: "running", Text: "one"},
+		control.JournalRecord{Generation: 1, Turn: "m1", Kind: "result", Usage: usedBy(84, 2*time.Second)})
+	w.executionClient = h
 	if _, err := w.selectTerminalView(t.Context(), "console"); err != nil {
 		t.Fatal(err)
 	}
 	w.terminal = NewTerminal(os.Stdin, os.Stdout)
 	w.uiEvents = make(chan func(), 64)
-	w.attachNativeChat(tapConsoleThread(fake), root, nil, nil, nil, nil, "", false, "claude", "--model", "fixture-model-long")
+	w.attachNativeChat(journalChat{newFakeChatTransport()}, root, nil, nil, nil, nil, "", false, "claude", "--model", "fixture-model-long")
+	log := w.consoleThreadCurrent()
+	chatWaitFor(t, "the journal", func() bool { return log.place().Seq == 2 })
 	w.refreshV2Marshal(t.Context(), w.v2ProbeInput(w.v2LiveChat()))
 	b := w.boardV2()
 	if rate := vm.ProjectConsole(b).Status.Rate; rate == nil || *rate != 42 {

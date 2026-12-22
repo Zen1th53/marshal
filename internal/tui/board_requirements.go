@@ -275,6 +275,11 @@ func (w *Workspace) forgetReqCard() {
 	}
 }
 
+func readReqCard(path string) (saved reqCardSaved, ok bool) {
+	data, err := os.ReadFile(path)
+	return saved, err == nil && json.Unmarshal(data, &saved) == nil
+}
+
 // restoreReqCard brings back, once after a restart, the card the owner had
 // not confirmed yet; a card confirmed meanwhile (recorded in the store) or
 // one a run already took over from is dropped.
@@ -286,13 +291,8 @@ func (w *Workspace) restoreReqCard() {
 	if path == "" {
 		return
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var saved reqCardSaved
-	if json.Unmarshal(data, &saved) != nil {
-		w.forgetReqCard()
+	saved, ok := readReqCard(path)
+	if !ok {
 		return
 	}
 	card := &reqCard{Lines: saved.Lines, At: saved.At, ProposedAt: saved.ProposedAt}
@@ -368,6 +368,9 @@ func (w *Workspace) confirmRequirements() {
 }
 
 func (w *Workspace) confirmShownRequirements(card *reqCard) bool {
+	if w.attachedWindow() {
+		return w.confirmRequirementsInHost(card)
+	}
 	if !w.settleRequirements(card) {
 		return false
 	}

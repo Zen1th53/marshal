@@ -28,6 +28,7 @@ type journalHost struct {
 
 	mu      sync.Mutex
 	epoch   string
+	process uint64 // the newest of the provider
 	records []control.JournalRecord
 	queue   []control.QueuedMessage
 	answers []control.Ref // the messages said to have arrived
@@ -68,7 +69,7 @@ func (h *journalHost) SessionOperation(_ context.Context, c control.SessionComma
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	head := uint64(len(h.records))
-	page := control.JournalPage{Head: head, Queue: &control.MessageQueue{Messages: slices.Clone(h.queue)}}
+	page := control.JournalPage{Head: head, Generation: h.process, Queue: &control.MessageQueue{Messages: slices.Clone(h.queue)}}
 	from, to := op.After.Seq, min(op.After.Seq+uint64(op.Limit), head)
 	if op.Before != 0 {
 		to = min(op.Before-1, head)

@@ -132,7 +132,10 @@ func (c *Claude) spawnLocked() error {
 	}
 	c.gen++
 	c.proc = proc
-	go c.read(c.ctx, proc, c.gen, usage.NewClaudeTurns(c.sessionID))
+	// The totals of a new session count from zero, those of a continued one
+	// from a number that is not known.
+	resumed := c.sessionID != ""
+	go c.read(c.ctx, proc, c.gen, &claudeMeter{resumed: resumed, last: claudeTotals{known: !resumed}})
 	return nil
 }
 
@@ -328,17 +331,21 @@ func (c *Claude) emit(ctx context.Context, e Event) {
 	}
 }
 
-func (c *Claude) read(ctx context.Context, proc Process, gen int, turns *usage.ClaudeTurns) {
+func (c *Claude) read(ctx context.Context, proc Process, gen int, meter *claudeMeter) {
 	sc := bufio.NewScanner(proc.Stdout())
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	p := claudeParser{turns: turns, thinking: c.native != nil}
+	p := claudeParser{thinking: c.native != nil}
 	for sc.Scan() {
 		events := p.parse(sc.Bytes())
 		if c.native != nil {
 			c.pass(ctx, c.follow(readClaudeNative(sc.Bytes()), events, gen))
 			continue
 		}
+		meter.line(sc.Bytes())
 		for _, e := range events {
+			if e.Kind == EventResult {
+				e.Usage = meter.next()
+			}
 			c.mu.Lock()
 			e.TurnID = c.turnID
 			if e.Kind == EventResult {
@@ -391,7 +398,6 @@ func (c *Claude) read(ctx context.Context, proc Process, gen int, turns *usage.C
 // claudeParser implements the stream-json v1 contract selected by ClaudeRange.
 type claudeParserV1 struct {
 	message string
-	turns   *usage.ClaudeTurns // the process's reply speed; nil measures nothing
 	// thinking passes on the thinking text.
 	thinking bool
 }
@@ -411,7 +417,6 @@ type claudeLine struct {
 	Event     json.RawMessage `json:"event"`
 	Message   json.RawMessage `json:"message"`
 	Detail    json.RawMessage `json:"tool_use_result"`
-	ModelMs   json.RawMessage `json:"duration_api_ms"`
 }
 
 type claudeBlock struct {
@@ -443,12 +448,6 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 	if json.Unmarshal(line, &l) != nil {
 		log.Printf("claude events v1: malformed event")
 		return nil
-	}
-	// The model time counts the whole session, except after a command that
-	// Claude answers without a model, such as /context. That one reports 0 and
-	// must not become the start of the next reply.
-	if l.Type != "result" || string(l.ModelMs) != "0" {
-		p.turns.Record(line)
 	}
 	switch l.Type {
 	case "system":
