@@ -179,7 +179,6 @@ func TestOwnerReassignedManualTaskIsRefusedWhenAgyCannotRun(t *testing.T) {
 		prepare func(*MarshalService)
 		reason  string
 	}{
-		{"out of limit", func(s *MarshalService) { ownerAgyReaders(s, ownerAgyQuota(0)) }, "agy has no limit left for gemini-4-neon-high"},
 		{"not installed", func(s *MarshalService) {
 			ownerAgyReaders(s, ownerAgyQuota(36))
 			s.InstalledVersion = func(_ context.Context, worker string) string {
@@ -311,14 +310,14 @@ func TestWorkerOutOfLimitReadsTheUsedModelGroup(t *testing.T) {
 	}
 }
 
-// The tasks stage never leaves a task on a provider that is spent or that
-// the owner turned off: such a task goes to the next provider that is
-// neither, and a list no provider can take is refused.
-func TestTasksStageNeverAssignsSpentOrExcludedProvider(t *testing.T) {
+// The tasks stage never leaves a task on a provider the owner turned off: such
+// a task goes to the next provider with limit left, and a list no provider can
+// take is refused. A provider without limit keeps its task.
+func TestTasksStageNeverAssignsExcludedProvider(t *testing.T) {
 	defer func(old []string) { workerFallbackOrder = old }(workerFallbackOrder)
 	workerFallbackOrder = []string{"codex", "claude", "agy"}
 	enabled := func(p string) bool { return p != "claude" }
-	spent := func(p, _ string) bool { return p == "codex" }
+	spent := func(p string) bool { return p == "codex" }
 	usable := func(string) bool { return true }
 	draft := MarshalDraft{Tasks: []marshal.Task{
 		{PlanTaskID: "spent", Worker: "codex"},
@@ -329,23 +328,14 @@ func TestTasksStageNeverAssignsSpentOrExcludedProvider(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, task := range draft.Tasks {
-		if task.Worker != "agy" {
-			t.Fatalf("task %s is on %s, a provider that is spent or turned off (moves %v)", task.PlanTaskID, task.Worker, moves)
-		}
+	if draft.Tasks[0].Worker != "codex" || draft.Tasks[1].Worker != "agy" || draft.Tasks[2].Worker != "agy" {
+		t.Fatalf("workers = %s, %s, %s; want only the excluded provider's task moved", draft.Tasks[0].Worker, draft.Tasks[1].Worker, draft.Tasks[2].Worker)
 	}
-	if len(moves) != 2 || !strings.Contains(moves[0], "codex has no limit left") || !strings.Contains(moves[1], "claude is turned off in project settings") {
-		t.Fatalf("moves = %v; want each move with its reason", moves)
+	if len(moves) != 1 || !strings.Contains(moves[0], "claude is turned off in project settings") {
+		t.Fatalf("moves = %v; want the one move with its reason", moves)
 	}
 
-	// Every other provider is spent or turned off: the list is refused,
-	// and no task is given to one of them.
-	spent = func(p, _ string) bool { return p == "codex" || p == "agy" }
-	draft = MarshalDraft{Tasks: []marshal.Task{{PlanTaskID: "only", Worker: "codex"}}}
-	moves, err = moveUnusableDraftWorkers(&draft, enabled, spent, usable)
-	if err == nil || len(moves) != 0 || !strings.Contains(err.Error(), "task only cannot be given to codex") || !strings.Contains(err.Error(), "codex has no limit left") {
-		t.Fatalf("moves %v, err %v; want the list refused with the reason", moves, err)
-	}
+	spent = func(p string) bool { return p == "codex" || p == "agy" }
 	draft = MarshalDraft{Tasks: []marshal.Task{{PlanTaskID: "only", Worker: "claude"}}}
 	if _, err = moveUnusableDraftWorkers(&draft, enabled, spent, usable); err == nil || !strings.Contains(err.Error(), "claude is turned off in project settings") {
 		t.Fatalf("err %v; want the excluded provider refused", err)

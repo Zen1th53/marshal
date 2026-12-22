@@ -129,6 +129,8 @@ func (s *MarshalService) CompletionReport(ctx context.Context, runID string) (Ma
 							skipped = true
 						} else if res.Passed {
 							passedCount++
+						} else if handin.CheckDidNotRun(i) {
+							skipped = true
 						} else {
 							failedCount++
 						}

@@ -119,6 +119,8 @@ func journalRecord(r SessionTranscriptRecord) control.JournalRecord {
 	out.Kind, out.Turn, out.Message, out.Call = string(e.Kind), journalRef(e.TurnID), journalRef(e.MessageID), journalRef(e.ToolID)
 	out.Tool, out.Text, out.Failed, out.OtherModel = e.ToolName, control.Text(e.Text), e.IsError, r.OtherModel
 	out.Usage = usageReading(r.Usage, r.At)
+	out.JournalNote = r.JournalNote
+	out.Output = "" // asked for one at a time
 	return out
 }
 

@@ -2,9 +2,6 @@ package tui
 
 import (
 	"context"
-	"fmt"
-	"regexp"
-	"strconv"
 	"sync"
 	"time"
 
@@ -13,52 +10,6 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
-
-// rerouteActivityRE matches the one plain reroute line the Marshal records,
-// capturing the from provider, the count and the to provider.
-var rerouteActivityRE = regexp.MustCompile(`^(\S+) reached its limit — I moved (\d+) tasks? to (\S+)\.$`)
-
-// rerouteActivityLine is the reroute line for n tasks, in the exact wording
-// the Marshal records, so a collapsed line reads the same.
-func rerouteActivityLine(from string, n int, to string) string {
-	noun := "task"
-	if n != 1 {
-		noun = "tasks"
-	}
-	return fmt.Sprintf("%s reached its limit — I moved %d %s to %s.", from, n, noun, to)
-}
-
-// collapseReroute folds a reroute line into the newest Activity entry when
-// that entry is a reroute of the same provider pair younger than 60 s: it
-// replaces the entry in place with the summed count and returns the new and
-// the previous text. It reports false, and changes nothing, otherwise.
-func (w *Workspace) collapseReroute(msg string) (collapsed, prev string, ok bool) {
-	m := rerouteActivityRE.FindStringSubmatch(msg)
-	if m == nil {
-		return "", "", false
-	}
-	add, _ := strconv.Atoi(m[2])
-	from, to := m[1], m[3]
-	n := &w.notes
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if len(n.list) == 0 {
-		return "", "", false
-	}
-	top := &n.list[0]
-	if top.Err || time.Since(top.At) >= time.Minute {
-		return "", "", false
-	}
-	pm := rerouteActivityRE.FindStringSubmatch(top.Text)
-	if pm == nil || pm[1] != from || pm[3] != to {
-		return "", "", false
-	}
-	had, _ := strconv.Atoi(pm[2])
-	prev = top.Text
-	collapsed = rerouteActivityLine(from, had+add, to)
-	top.Text = collapsed
-	return collapsed, prev, true
-}
 
 // The quota card: the owner card for a run paused because every provider is
 // at its limit. The work is saved; the owner either arms auto-resume with r

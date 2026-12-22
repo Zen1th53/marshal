@@ -142,3 +142,14 @@
   .ca-place[data-enter] { animation: ca-appear var(--motion-fast) var(--motion-ease); }
   .ca-ghost { animation: ca-vanish var(--motion-fast) var(--motion-ease) forwards; }
 }
+
+#notice-options button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding-inline: 26px 10px;
+  background: none;
+  border: 0;
+  font: inherit;
+}
+#notice-options button:hover { background: var(--panel); }

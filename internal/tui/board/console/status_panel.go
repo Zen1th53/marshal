@@ -53,6 +53,18 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 	if uniseg.StringWidth(values["turn"]) > previewWidth {
 		values["turn"] = r.shortTurn
 	}
+	if uniseg.StringWidth(values["branch"]) > previewWidth {
+		values["branch"] = r.branchText(true)
+	}
+	// The line has no room for what the last answer took. The row of the tokens
+	// shows it, or on a wide terminal the line above the keys.
+	answer := ""
+	if r.answer != "" && v.Selected >= 0 && v.Selected < len(layout) && layout[v.Selected].ID == "tokens" {
+		answer = "Last answer: " + r.answer
+		if all := values["tokens"] + v.glyph(" · ", " - ") + r.answer; !side && uniseg.StringWidth(all) <= previewWidth {
+			values["tokens"] = all
+		}
+	}
 	if h < 5 || inside < 6 {
 		title := "Status line"
 		if v.Selected >= 0 && v.Selected < len(layout) {
@@ -109,7 +121,7 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 		lines = append(lines, prefix+row+suffix)
 	}
 	if side {
-		lines = append(lines, prefix+paint(statusSpaces(inside), statusNormal)+suffix)
+		lines = append(lines, prefix+paint(v.field(answer, inside), statusNormal)+suffix)
 	}
 	lines = append(lines, prefix+v.statusFooter(inside)+suffix)
 	if !side {

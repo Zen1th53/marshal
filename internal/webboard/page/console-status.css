@@ -34,7 +34,10 @@
 }
 #console-shell .cs-chevron { width:12px; height:12px; opacity:.7; flex:none; }
 #console-shell .cs-model { color:var(--muted); }
-#console-shell .cs-dirty { color:var(--warn); }
+#console-shell .cs-dirty, #console-shell .cs-workers.cs-full { color:var(--warn); }
+#console-shell .cs-added { color:var(--ok); }
+#console-shell .cs-removed { color:var(--bad); }
+#console-shell .cs-pull { color:var(--accent); }
 #console-shell .cs-ic { width:13px; height:13px; flex:none; }
 #console-shell .cs-br-ic, #console-shell .cs-acct-ic { color:var(--accent); }
 #console-shell .cs-thermo { width:10px; height:16px; color:var(--warn); }
@@ -149,6 +152,7 @@
 
 /* A narrow line gives up the bars, never the number or its label. */
 #console-shell .cs-line[data-bars="false"] .cs-viz { display:none; }
+#console-shell .cs-line[data-more="false"] .cs-more { display:none; }
 #console-shell .cs-line[data-workers="false"] .cs-workers { display:none; }
 #console-shell .cs-line[data-phone="true"] button:not([data-id="mode"]) { padding-inline:8px; }
 #console-shell .cs-line[data-phone="true"] .cs-chip { padding:5px 7px; }

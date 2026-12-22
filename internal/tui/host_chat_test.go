@@ -217,13 +217,24 @@ func TestAttachedTerminalSharesTheConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	host := &attachedHost{hub: control.NewHub("epoch", 16), lose: 1}
-	host.add(control.JournalRecord{Turn: "one", State: "running", Text: "typed elsewhere"},
-		control.JournalRecord{Turn: "one", Kind: "text", Message: "m1", Text: "an answer"},
+	hours := time.Now().Add(-2 * time.Hour).Truncate(time.Second)
+	host.add(control.JournalRecord{Turn: "one", State: "running", Text: "typed elsewhere", At: hours},
+		control.JournalRecord{Turn: "one", Kind: "text", Message: "m1", Text: "an answer", At: hours},
 		control.JournalRecord{Turn: "one", Kind: "result"})
 	w.AttachExecutionClient(host)
 	chatWaitFor(t, "the conversation", func() bool { return len(chatRoles(w, "an answer")) == 1 })
 	if roles := chatRoles(w, "typed elsewhere"); len(roles) != 1 || roles[0] != chat.You {
 		t.Fatalf("the other terminal's message is drawn as %v", roles)
+	}
+	w.chat.mu.Lock()
+	for _, e := range w.chat.view.Entries() {
+		if (e.Text == "typed elsewhere" || e.Text == "an answer") && !e.At.Equal(hours) {
+			t.Errorf("%q is shown with the time %v, not %v", e.Text, e.At, hours)
+		}
+	}
+	w.chat.mu.Unlock()
+	if said := w.marshalSaid.Load(); said == nil || !said.at.Equal(hours) {
+		t.Errorf("the last reply is kept as %+v", said)
 	}
 
 	w.focusNativeChat(true)

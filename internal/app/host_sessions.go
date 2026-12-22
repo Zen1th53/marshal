@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/google/uuid"
@@ -113,6 +114,8 @@ type HostSessionStart struct {
 	Work taskFolder
 	// Secrets returns values to mask in what is kept; it can be nil.
 	Secrets func() []string
+	// Follows is the conversation that this one goes on with, or empty.
+	Follows string
 	// Again is the owner's word to try once more what was refused or cut off
 	// by a crash; see ErrNotContinued. Marshal never sets it by itself.
 	Again bool
@@ -424,6 +427,7 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	c.save(func(ctx context.Context) error {
 		return s.mark(ctx, c.id, conversation.Generation, hostlog.CheckpointRunning, "")
 	})
+	c.goOnFrom(ctx, start.Follows) // before anybody can send a message
 	s.mu.Lock()
 	stopped = s.closed
 	if !stopped {
@@ -620,8 +624,22 @@ func openPictures(ctx context.Context, journal *hostlog.Store, session string) (
 	if err != nil || len(queued) == 0 {
 		return pictures, err
 	}
+	all, err := allPictures(ctx, journal, session)
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range queued {
+		if names := all[m.ID]; len(names) > 0 {
+			pictures[m.ID] = names
+		}
+	}
+	return pictures, nil
+}
+
+// allPictures is openPictures for every message there was.
+func allPictures(ctx context.Context, journal *hostlog.Store, session string) (map[string][]string, error) {
 	all := map[string][]string{}
-	err = eachHostRecord(ctx, journal, session, func(r hostlog.Record) error {
+	return all, eachHostRecord(ctx, journal, session, func(r hostlog.Record) error {
 		if r.Kind != hostPicturesKind {
 			return nil
 		}
@@ -632,15 +650,6 @@ func openPictures(ctx context.Context, journal *hostlog.Store, session string) (
 		all[r.Turn] = names
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range queued {
-		if names := all[m.ID]; len(names) > 0 {
-			pictures[m.ID] = names
-		}
-	}
-	return pictures, nil
 }
 
 // projectTreeDigest covers the commit, the changes against it and the files Git
@@ -786,6 +795,7 @@ type HostSession struct {
 	turn         chattransport.Turn
 	shownAs      string // the ID of the turn in the transcript
 	stopped      string // the turn that the owner has asked to stop
+	diff         *sessionDiff
 	facts        chattransport.FactsView
 	asks         map[string]HostAsk
 	pictures     map[string][]string // by the ID of the message in the queue
@@ -814,6 +824,7 @@ func newHostSession(ctx context.Context, s *HostSessions, journal *hostlog.Store
 	if c.transcript, err = OpenSessionTranscript(ctx, journal, c.id, start.Secrets); err != nil {
 		return nil, err
 	}
+	c.transcript.engine = conversation.Provider
 	if c.pictures, err = openPictures(ctx, journal, c.id); err != nil {
 		return nil, err
 	}
@@ -1316,7 +1327,7 @@ func (c *HostSession) beginTurn(ctx context.Context, generation uint64, turn cha
 		return chattransport.Refuse(fmt.Errorf("%w: %w", chattransport.ErrTurnBusy, err))
 	}
 	c.mu.Lock()
-	c.turn, c.shownAs = turn, shown.ID
+	c.turn, c.shownAs, c.diff = turn, shown.ID, nil
 	c.mu.Unlock()
 	c.publish()
 	return nil
@@ -1458,6 +1469,9 @@ func (c *HostSession) see(seen chattransport.Observation) {
 		})
 		c.publish()
 		return
+	case chattransport.EventDiff:
+		c.keepDiff(seen)
+		return
 	case chattransport.EventThinking, chattransport.EventThinkingDelta:
 		return // the transcript does not know them; followers have them
 	case chattransport.EventText, chattransport.EventTextDelta:
@@ -1541,7 +1555,7 @@ func (c *HostSession) learnTitle() {
 	c.mu.Lock()
 	facts, _ := c.facts.Facts()
 	c.mu.Unlock()
-	title := c.outbox.mask(chattransport.OneLine(facts.Title, sessionTitleRunes))
+	title := c.outbox.mask(chattransport.OneLine(importer.WithoutEarlier(facts.Title), sessionTitleRunes))
 	c.mu.Lock()
 	changed := title != "" && title != c.conversation.Title
 	if changed {

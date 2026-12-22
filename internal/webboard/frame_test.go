@@ -136,6 +136,10 @@ var excluded = map[string]bool{
 	"Marshal.RateSamples": true,
 	// Sent as console.status.turn.
 	"Marshal.Turn": true,
+	// Sent as console.status.answer and console.status.repository.
+	"Marshal.Answer":     true,
+	"Board.Repo":         true,
+	"ConsoleStatus.Repo": true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in
@@ -534,11 +538,16 @@ var retained = map[string]string{
 	"Thread.turns":                       "ordered rows for the optional conversation view",
 	"ThreadTurn.cut":                     "why an answer ends in the middle, in the conversation view",
 	"ThreadTurn.advice":                  "what the owner can do about a cut answer, in the conversation view",
+	"ThreadTurn.after":                   "where another provider went on and what it was told, in the conversation view",
 	"ThreadTurn.blocks":                  "ordered text and tool rows for the optional conversation view",
 	"Frame.firstUse":                     "optional readiness card pending browser integration",
 	"FirstUse.engines":                   "current dispatch readiness for the first-use card",
 	"FirstUse.guidance":                  "optional verified guidance for the first-use card",
 	"SetupGuidance.copyCommand":          "copy target for the first-use card",
+
+	"ConsoleStatus.repository": "drawn by console-status.js in the branch element",
+	"StatusBranch.added":       "drawn by console-status.js in the branch element",
+	"StatusBranch.pullRequest": "drawn by console-status.js in the branch element",
 
 	// The page draws these as its conversation view moves to the host.
 	"Frame.conversation":                  "what the host knows about the conversation, for the page's queue, status line and pickers",

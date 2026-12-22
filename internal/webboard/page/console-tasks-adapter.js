@@ -109,11 +109,30 @@ export function mountConsoleTasks(root, view, controller = {}) {
   let disposed = false;
   const live = fn => typeof fn === "function" ? (...args) => disposed ? undefined : fn(...args) : undefined;
   const work = typeof controller.renderWorkControls === "function" ? keepDrafts(controller.renderWorkControls) : undefined;
+  // The figures of a task and the switch of its diff are a module of their own.
+  // Without it a task has neither.
+  let looks = null, last = null;
+  import("/console-diff.js").then(module => {
+    looks = module;
+    if (last) update(last);
+  }).catch(() => {});
+  function renderDiff(id, box) {
+    if (!looks || typeof controller.evGet !== "function") return controller.renderDiff(id, box);
+    const shown = doc.createElement("div");
+    box.appendChild(looks.diffSwitch(controller.evGet, id, chosen => {
+      shown.replaceChildren();
+      controller.renderDiff(chosen, shown);
+      shown.querySelector("button")?.click();
+    }));
+    box.appendChild(shown);
+    return controller.renderDiff(id, shown);
+  }
   const pane = createConsoleTasks(root, view, {
+    figures: e => looks?.figures(e),
     renderWorkControls: live(work),
     renderReviewWaitActions: live(controller.renderReviewWaitActions),
     renderManualTask: live(controller.renderManualTask),
-    renderDiff: live(controller.renderDiff)
+    renderDiff: typeof controller.renderDiff === "function" ? live(renderDiff) : undefined
   });
   // key: what the last read was for; reply: its answer once settled;
   // pending: the read in flight; retried: a failed read was retried once.
@@ -146,6 +165,7 @@ export function mountConsoleTasks(root, view, controller = {}) {
 
   function update(frame) {
     if (disposed || !frame || !frame.top) return;
+    last = frame;
     const runId = typeof controller.evGet === "function" ? trustedRunId(frame) : "";
     frame = withoutTokens(frame);
     if (!runId) {

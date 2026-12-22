@@ -67,7 +67,7 @@ func ProjectThreadWithSecrets(records []ThreadRecord, known []string) Thread {
 	remaining = threadKnownInput
 	for i := range records {
 		r := &records[i]
-		for _, s := range [...]string{r.Turn.Text, r.Event.Text, r.Event.MessageID, r.Event.ToolID} {
+		for _, s := range [...]string{r.Turn.Text, r.Event.Text, r.Event.MessageID, r.Event.ToolID, r.Detail} {
 			if len(s) > remaining {
 				return closed
 			}
@@ -107,7 +107,8 @@ type threadTurnMask struct {
 // the same message after another one. Check both orders before any edits.
 func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[string][]int, overflow, uncertain bool) *threadTurnMask {
 	m := &threadTurnMask{threadKnown: k, failed: overflow}
-	m.fields = make([]threadFieldMask, len(blocks)+1)
+	// Grown in place below: the groups point into it.
+	m.fields = make([]threadFieldMask, len(blocks)+1, 2*len(blocks)+1)
 	fields := m.fields[:len(blocks)]
 	prompt := &m.fields[len(blocks)]
 	prompt.dst = &t.Prompt
@@ -122,6 +123,10 @@ func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[
 			reply = append(reply, f)
 		} else {
 			m.groups = append(m.groups, []*threadFieldMask{f})
+		}
+		if blocks[i].Detail != "" {
+			m.fields = append(m.fields, threadFieldMask{dst: &blocks[i].Detail})
+			m.groups = append(m.groups, []*threadFieldMask{&m.fields[len(m.fields)-1]})
 		}
 	}
 	if len(reply) > 0 {

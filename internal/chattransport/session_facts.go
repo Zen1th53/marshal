@@ -25,12 +25,19 @@ const (
 	// EventThinking is one complete block of thinking text. It supersedes the
 	// fragments of the same message.
 	EventThinking EventKind = "thinking"
+	// EventDiff is what the turn has changed in the files so far, in Output. It
+	// replaces the one before it. OutputCut says that its end was left out.
+	EventDiff EventKind = "diff"
 )
 
 // Usage is what one owner turn used, on the EventResult that ends the turn.
 // The driver makes it from the provider's own counts and never estimates.
 type Usage struct {
 	OutputTokens *int64
+	// InputTokens leaves out what the two counts of the cache have.
+	InputTokens      *int64
+	CacheReadTokens  *int64
+	CacheWriteTokens *int64
 	// ModelMs is the time the models worked, without the time of tools. A
 	// provider that only knows the two together leaves it unknown.
 	ModelMs *int64
@@ -105,6 +112,9 @@ type ModelFacts struct {
 	Current  string // the ID
 	List     []ModelOption
 	ChosenBy ChosenBy
+	// Exact is the full name of the present model when Current is only a short
+	// name for it, such as "default".
+	Exact string
 }
 
 type ModelOption struct{ ID, Name string }
@@ -150,7 +160,16 @@ type Helper struct {
 	Name  string
 	State HelperState
 	Call  string // the tool call it belongs to, when known
+	Kind  HelperKind
 }
+
+// HelperKind tells an agent from a background job. Empty is not known.
+type HelperKind string
+
+const (
+	HelperAgent      HelperKind = "agent"
+	HelperBackground HelperKind = "background"
+)
 
 type HelperState string
 

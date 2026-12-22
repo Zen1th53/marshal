@@ -2021,6 +2021,10 @@ features:
       - internal/tui/board_keymap.go
       - internal/tui/diff_view.go
       - internal/tui/board_task_diff.go
+      - internal/tui/diff_sources.go
+      - internal/app/diff_sources.go
+      - internal/webboard/diff_sources.go
+      - internal/webboard/page/console-diff.js
       - internal/webboard/page/app.js
     tests: []
     docs:

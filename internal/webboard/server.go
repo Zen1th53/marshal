@@ -80,6 +80,7 @@ type Server struct {
 	settingsTokens map[string]cachedSettingsToken
 	previews       map[string]Confirmation
 	details        detailsPointer
+	diffSources    diffSourcesPointer
 	workerOutput   workerOutputPointer
 	architecture   architecturePointer
 	review         atomic.Pointer[architectureReviewAccess]
@@ -473,7 +474,9 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-status.js":  {"page/console-status.js", "text/javascript; charset=utf-8"},
 	"/console-status.css": {"page/console-status.css", "text/css; charset=utf-8"},
 
-	"/console-marks.js": {"page/console-marks.js", "text/javascript; charset=utf-8"},
+	"/console-thread-turn.js": {"page/console-thread-turn.js", "text/javascript; charset=utf-8"},
+	"/console-thread-find.js": {"page/console-thread-find.js", "text/javascript; charset=utf-8"},
+	"/console-marks.js":       {"page/console-marks.js", "text/javascript; charset=utf-8"},
 
 	"/console-thread.js":       {"page/console-thread.js", "text/javascript; charset=utf-8"},
 	"/console-thread.css":      {"page/console-thread.css", "text/css; charset=utf-8"},
@@ -481,9 +484,11 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-composer.css":    {"page/console-composer.css", "text/css; charset=utf-8"},
 	"/console-conversation.js": {"page/console-conversation.js", "text/javascript; charset=utf-8"},
 	"/console-drafts.js":       {"page/console-drafts.js", "text/javascript; charset=utf-8"},
+	"/console-sessions.js":     {"page/console-sessions.js", "text/javascript; charset=utf-8"},
 	"/console-delivery.js":     {"page/console-delivery.js", "text/javascript; charset=utf-8"},
 	"/console-provider.js":     {"page/console-provider.js", "text/javascript; charset=utf-8"},
 
+	"/console-return.js":        {"page/console-return.js", "text/javascript; charset=utf-8"},
 	"/console-first.js":         {"page/console-first.js", "text/javascript; charset=utf-8"},
 	"/console-first.css":        {"page/console-first.css", "text/css; charset=utf-8"},
 	"/console-first-adapter.js": {"page/console-first-adapter.js", "text/javascript; charset=utf-8"},
@@ -512,6 +517,7 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-logs.css":        {"page/console-logs.css", "text/css; charset=utf-8"},
 	"/console-logs-adapter.js": {"page/console-logs-adapter.js", "text/javascript; charset=utf-8"},
 
+	"/console-diff.js":          {"page/console-diff.js", "text/javascript; charset=utf-8"},
 	"/console-tasks.js":         {"page/console-tasks.js", "text/javascript; charset=utf-8"},
 	"/console-tasks.css":        {"page/console-tasks.css", "text/css; charset=utf-8"},
 	"/console-tasks-adapter.js": {"page/console-tasks-adapter.js", "text/javascript; charset=utf-8"},
@@ -637,7 +643,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath && q.URL.Path != workerOutputPath {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != outputPath && q.URL.Path != diffSourcesPath && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath && q.URL.Path != workerOutputPath {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -682,6 +688,14 @@ func (s *Server) Handler() http.Handler {
 			s.serveEvents(w, q)
 			return
 		}
+		if q.URL.Path == outputPath {
+			s.serveToolOutput(w, q)
+			return
+		}
+		if q.URL.Path == diffSourcesPath {
+			s.serveDiffSources(w, q)
+			return
+		}
 		if q.URL.Path == "/api/details" || q.URL.Path == "/api/details/page" {
 			s.serveDetails(w, q)
 			return
@@ -705,6 +719,9 @@ func (s *Server) serveFile(w http.ResponseWriter, name, contentType string) {
 	if err != nil {
 		deny(w, http.StatusNotFound, "Not found.")
 		return
+	}
+	if name == "page/index.html" {
+		data = withReleaseNote(data)
 	}
 	w.Header().Set("Content-Type", contentType)
 	_, _ = w.Write(data)

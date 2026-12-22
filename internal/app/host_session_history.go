@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 // This file is the list of the project's conversations and what the owner does
@@ -48,6 +49,12 @@ func init() {
 		}
 		return control.SessionReply{Session: entry}, nil
 	}
+	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, op control.LabelSession) (control.SessionReply, error) {
+		if err := h.labelConversation(ctx, c.Session, op); err != nil {
+			return control.SessionReply{}, hostSessionError(err)
+		}
+		return control.SessionReply{}, nil
+	})
 	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, op control.NewSession) (control.SessionReply, error) {
 		return reply(h.newConversation(ctx, c.RequestID, op))
 	})
@@ -110,12 +117,66 @@ func (h *ExecutionHost) EarlierConversation(ctx context.Context, id string) (Hos
 	return HostConversation{}, fmt.Errorf("%w: there is no such conversation in this project; it may have been deleted", model.ErrNotFound)
 }
 
+// A provider-only conversation acquires a journal ID when first continued.
+// Keep using its earlier label if the owner gave it one before that.
+func (h *ExecutionHost) labelKey(c HostConversation, names hostlog.SessionNames) string {
+	if len(names) > 0 && c.ProviderSession != "" {
+		previous := earlierID(NativeConversation{Provider: c.Provider, ID: NativeConversationID(sessionProvider(c.Provider), h.runtime.ProjectRoot(), c.ProviderSession)})
+		if _, ok := names[previous]; ok {
+			return previous
+		}
+	}
+	return c.ID
+}
+
+func (h *ExecutionHost) labelConversation(ctx context.Context, id string, op control.LabelSession) error {
+	c, err := h.EarlierConversation(ctx, id)
+	if err != nil {
+		return err
+	}
+	s := h.Sessions()
+	journal, err := s.openJournal(ctx, true)
+	if err != nil {
+		return err
+	}
+	if c.ID != "" {
+		names := hostlog.SessionNames{}
+		if err := eachHostRecord(ctx, journal, hostSessionIndex, names.Apply); err != nil {
+			return err
+		}
+		id = h.labelKey(c, names)
+	}
+	var entry hostlog.Entry
+	if op.OwnName != nil {
+		name := strings.TrimSpace(*op.OwnName)
+		// Apply the conversation's masks before writing the label, including
+		// when its index key predates its local conversation ID.
+		masked := s.messageOnWire(c.ID, hostlog.QueuedMessage{Text: hostlog.Payload(name)})
+		if masked.Masked || redaction.RedactAll(name) != name {
+			return fmt.Errorf("%w: choose a name without private information", model.ErrPolicyDenied)
+		}
+		entry = hostlog.NameSession(id, hostlog.Payload(name))
+	} else {
+		entry = hostlog.PinSession(id, *op.Pinned)
+	}
+	_, err = journal.Append(ctx, hostSessionIndex, entry)
+	return err
+}
+
 func (h *ExecutionHost) listConversations(ctx context.Context, limit int) (*control.SessionList, error) {
 	if limit == 0 {
 		limit = hostListLimit
 	}
 	sessions, err := h.conversations(ctx)
 	if err != nil {
+		return nil, err
+	}
+	names := hostlog.SessionNames{}
+	journal, err := sessions.Journal(ctx)
+	if err == nil {
+		err = eachHostRecord(ctx, journal, hostSessionIndex, names.Apply)
+	}
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
 		return nil, err
 	}
 	inventory, err := h.runtime.nativeSessions(ctx, "")
@@ -143,6 +204,8 @@ func (h *ExecutionHost) listConversations(ctx context.Context, limit int) (*cont
 		if err != nil {
 			return nil, err
 		}
+		label := names[h.labelKey(c, names)]
+		entry.Pinned, entry.OwnName = label.Pinned, control.Text(label.Name)
 		from := source{c.Provider, c.ProviderSession}
 		if n, ok := kept[from]; ok && c.ProviderSession != "" {
 			delete(kept, from)
@@ -153,17 +216,25 @@ func (h *ExecutionHost) listConversations(ctx context.Context, limit int) (*cont
 				said, entry.UpdatedAt = true, n.UpdatedAt
 			}
 		}
-		// One that was opened and never used is no conversation to go back to.
-		if said || *entry.Open || entry.Recovery.State != "" {
+		// Keep a blank conversation only if it is open, needs recovery or was marked by the owner.
+		if said || *entry.Open || entry.Recovery.State != "" || entry.Pinned || entry.OwnName != "" {
 			list.Sessions = append(list.Sessions, entry)
 		}
 	}
 	for from, n := range kept {
-		list.Sessions = append(list.Sessions, control.SessionEntry{Session: control.Ref(earlierID(n)), Provider: control.Ref(from.provider),
+		id := earlierID(n)
+		label := names[id]
+		list.Sessions = append(list.Sessions, control.SessionEntry{Session: control.Ref(id), Pinned: label.Pinned, OwnName: control.Text(label.Name), Provider: control.Ref(from.provider),
 			Title: control.Text(n.Title), UpdatedAt: n.UpdatedAt})
 	}
 	list.Sessions = slices.DeleteFunc(list.Sessions, func(e control.SessionEntry) bool { return !e.Session.Valid() || !e.Provider.Valid() })
 	slices.SortFunc(list.Sessions, func(a, b control.SessionEntry) int {
+		if a.Pinned != b.Pinned {
+			if a.Pinned {
+				return -1
+			}
+			return 1
+		}
 		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.Session, b.Session))
 	})
 	if len(list.Sessions) > limit {
@@ -256,7 +327,7 @@ func requestedConversation(request string) string {
 // Board opens with its permissions and tools.
 func (h *ExecutionHost) newConversation(ctx context.Context, request string, op control.NewSession) (*control.SessionEntry, error) {
 	if op.Provider == "" {
-		return h.openMarshalChat(ctx, "")
+		return h.openMarshalChat(ctx, "", op.Last)
 	}
 	launch := HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: string(op.Provider), Folders: op.Folders, Settings: op.Settings}
 	if op.Worker != "" {
@@ -348,7 +419,7 @@ func (h *ExecutionHost) continueConversation(ctx context.Context, id string) (*c
 			return h.opened(ctx, id)
 		}
 	}
-	return h.openMarshalChat(ctx, id)
+	return h.openMarshalChat(ctx, id, false)
 }
 
 // turnForker is a driver whose provider can copy a conversation up to the turn
@@ -498,7 +569,7 @@ func cutBefore(shown []hostlog.TranscriptRecord, turn control.Ref) (kept []hostl
 			continue
 		}
 		if p.Carried {
-			return nil, "", fmt.Errorf("%w: this message belongs to the conversation before the work mode changed; go back in that one", model.ErrInvalid)
+			return nil, "", fmt.Errorf("%w: this message was sent before this agent took over; go back in the earlier conversation of /sessions", model.ErrInvalid)
 		}
 		if !slices.Contains(slices.Collect(maps.Values(earlier)), true) {
 			return nil, "", fmt.Errorf("%w: this is the first message; start a new conversation instead", model.ErrInvalid)
