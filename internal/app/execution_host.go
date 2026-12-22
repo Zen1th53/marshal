@@ -721,6 +721,7 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 	h.mu.Lock()
 	if !h.closed {
 		h.closed = true
+		h.manualRequests.endAll()
 		if h.ownerQuestionCancel != nil {
 			h.ownerQuestionCancel()
 		}

@@ -275,4 +275,20 @@ func TestManualStepOutlivesTheTerminalThatAsked(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("the owner's stop did not reach the step")
 	}
+
+	// The end of the host ends a step too; nothing waits for it.
+	go func() {
+		_, err := client.Submit(t.Context(), control.Command{RequestID: "again", IdempotencyKey: "again", SessionID: "s", TargetID: "run", Operation: control.ManualPlanning{Stage: "architecture", Text: "x"}})
+		asked <- err
+	}()
+	select {
+	case <-steps:
+	case err := <-asked:
+		t.Fatalf("the second step did not start: %v", err)
+	}
+	ending, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := host.Shutdown(ending); err != nil {
+		t.Fatalf("the host did not end while a step ran: %v", err)
+	}
 }
