@@ -236,6 +236,9 @@ func (h *CommandHandler) handleCodex(ctx context.Context, args []string, line st
 	case "doctor":
 		report, err := auth.CodexDoctor(ctx)
 		if err != nil {
+			if _, missing := project.FindBinary("codex"); missing != nil {
+				return "Codex doctor did not run: codex is not on PATH. Install Codex and make codex available on PATH, then retry.", nil
+			}
 			return fmt.Sprintf("Codex doctor failed: %v", err), nil
 		}
 		return codexDoctorLine(report) + "\nIn a terminal, /codex doctor --all shows Codex's own report.", nil
