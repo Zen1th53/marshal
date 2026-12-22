@@ -10091,13 +10091,13 @@
     },
     {
       "path": "internal/doctor/doctor_test.go",
-      "sha256": "2d5d656e45a48d04b103a4ca2202f49cc5d7734bdfca2819ed9167f20922d337",
-      "bytes": 42235
+      "sha256": "dbf652d1d4f2a48f99228e1702095c6658f2f959129985269baef391aa17fccf",
+      "bytes": 42305
     },
     {
       "path": "internal/doctor/egm_test.go",
-      "sha256": "561e5830b638e6f015503b736b222affaf30242496df8873d05b33022ac11c18",
-      "bytes": 2179
+      "sha256": "cef84c39fb648973931c4e28a7d3aa0cf866ab639639688356d5d1ec941ef6bc",
+      "bytes": 2199
     },
     {
       "path": "internal/doctor/isolation_default.go",
@@ -10121,8 +10121,8 @@
     },
     {
       "path": "internal/doctor/settings_row_test.go",
-      "sha256": "290d3b48b612b5846711db0ace07d99cc115a8a1e3919aeba046be6765fad77b",
-      "bytes": 3284
+      "sha256": "117ccda1061693423046f60031e9b0eba3e9e3e658ab17a8f09798a7aec379ee",
+      "bytes": 3294
     },
     {
       "path": "internal/egm/EGM.lock.json",
