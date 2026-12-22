@@ -2976,8 +2976,8 @@
     },
     {
       "path": "internal/app/host_lifetime_test.go",
-      "sha256": "e8aba636a0d58d5859866552623c929ba6ca4b009a290ef3b1799f0117c18e7d",
-      "bytes": 17819
+      "sha256": "d394c01818fb02ebb4f8d5e86f1d8821585315054606637b55c69bfc0b77d7ce",
+      "bytes": 17890
     },
     {
       "path": "internal/app/host_memory_decision_extreme_test.go",
@@ -3151,8 +3151,8 @@
     },
     {
       "path": "internal/app/host_sessions.go",
-      "sha256": "3d642dc90d31baa53b47effccf0ecc8ebcd67720743a81cfe65c3e5482130b1f",
-      "bytes": 45907
+      "sha256": "8ae615a22b91fa153eddbac54125c6d3df493c3afc2d4247f98fa5dbc40a535d",
+      "bytes": 46394
     },
     {
       "path": "internal/app/host_sessions_test.go",
@@ -25751,8 +25751,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "f3cde190d00f5d04ccf42f420de96e6484235dcbb2e1ed842c872b41647b6659",
-      "bytes": 709943
+      "sha256": "d40163e52bbb745f573fb2e33e3cfd75ee1a0584668108ae60324165376c45ef",
+      "bytes": 710602
     },
     {
       "path": "tools/extreme/prq/main_default.go",
