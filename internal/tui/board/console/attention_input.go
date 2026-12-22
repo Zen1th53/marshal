@@ -32,6 +32,9 @@ func (a *Attention) Handle(k AttentionKey) bool {
 		return false
 	}
 	if k.Key == "enter" {
+		if a.choice.ID == "" && a.current().chatKey() {
+			return false
+		}
 		if a.shown && a.choice.ID != "" && k.Deliberate && !k.Burst {
 			a.submit()
 		} else {
@@ -63,10 +66,19 @@ func (a *Attention) Handle(k AttentionKey) bool {
 		}
 		a.feedback = ""
 		a.choice = o.choice
+		if o.now {
+			a.submit()
+			return true
+		}
 		a.controller.Arm()
 		return true
 	}
 	switch k.Key {
+	case "y", "n":
+		if a.current().Where == "" {
+			return false
+		}
+		a.feedback = "Nothing was done: " + k.Key + " is not a key of this card."
 	case "left", "right":
 		if len(a.items) < 2 {
 			return false

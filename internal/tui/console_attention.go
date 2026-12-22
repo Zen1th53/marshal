@@ -23,6 +23,7 @@ type consoleAttention struct {
 	dock     console.Attention
 	arm      keyArm
 	evidence attentionEvidence
+	event    KeyEvent // the key being handled
 }
 
 func (a *consoleAttention) dispose() { *a = consoleAttention{} }
@@ -30,13 +31,18 @@ func (a *consoleAttention) dispose() { *a = consoleAttention{} }
 type attentionQueue struct {
 	items     []console.AttentionItem
 	decisions map[console.AttentionID]v2Decision
+	pause     v2Pause
+	turn      manualTurn
 }
 
-func (w *Workspace) attentionQueue() attentionQueue {
-	in := w.flowInputs()
+// attentionQueue is everything that waits for the owner on the Board, in the
+// order the Console offers it. A frame passes the Board it paints.
+func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
+	in, b := w.queueNow(boards)
 	found, preferred := w.v2Candidates(w.v2OwnerCards(), in.now, in.panel, in.v.board.Inbox, in.v.gates, w.preferredDecision())
 	blocks := in.architectureBlocks()
 	selected, _ := w.selectV2Decision(found, in.panel, preferred, blocks)
+	set := map[string]bool{}
 	rank := func(d v2Decision) fromYouUrgency {
 		if d.key == selected.key {
 			return -1
@@ -44,22 +50,37 @@ func (w *Workspace) attentionQueue() attentionQueue {
 		if d.card.Resume {
 			return fromYouPause
 		}
+		if set[d.key] {
+			return fromYouIdle
+		}
 		return decisionUrgency(d.kind, d.card.AnswerPending, blocks)
 	}
-	slices.SortStableFunc(found, func(x, y v2Decision) int { return cmp.Compare(rank(x), rank(y)) })
+	// A card set aside still waits, so it stays in the queue, last.
 	state := w.v2CardState()
 	state.mu.Lock()
-	found = slices.DeleteFunc(found, func(d v2Decision) bool {
-		return d.card.AnswerPending || d.card.UncountedGate || state.dismissed[d.key] && !d.card.Resume && d.key != preferred
-	})
+	for _, d := range found {
+		if state.dismissed[d.key] && !d.card.Resume && d.key != preferred {
+			set[d.key] = true
+		}
+	}
 	state.mu.Unlock()
+	slices.SortStableFunc(found, func(x, y v2Decision) int { return cmp.Compare(rank(x), rank(y)) })
+	found = slices.DeleteFunc(found, func(d v2Decision) bool {
+		return d.card.AnswerPending || d.card.UncountedGate
+	})
 	q := attentionQueue{decisions: make(map[console.AttentionID]v2Decision)}
 	for _, d := range found {
+		if set[d.key] && (d.kind == decisionDelivery || d.kind == decisionPlan) {
+			d = deferredCard(d)
+		}
 		card := w.boardDecisionCard(d, in.v.gates)
 		w.cleanAttentionCard(card)
 		it, ok := console.AttentionDecision(*card, w.inboxItemFor)
 		if !ok {
 			continue
+		}
+		if d.kind == decisionRequirements {
+			it.Where = "s to type a correction"
 		}
 		if d.taskApproval != nil {
 			for _, approval := range in.panel.approvals {
@@ -82,6 +103,7 @@ func (w *Workspace) attentionQueue() attentionQueue {
 		q.decisions[it.ID()] = d
 		q.items = append(q.items, it)
 	}
+	w.addWaiting(&q, in, b)
 	return q
 }
 
@@ -137,8 +159,18 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.fromYou()
 	case "inbox.decide", "inbox.return":
 		return d.kind == decisionInbox && !d.fromYou()
+	case showDeliveryChoice:
+		return d.deliveryDeferred
 	case "card.choose":
-		return d.kind == decisionAsk
+		return d.kind == decisionAsk || d.kind == decisionGuard || d.kind == decisionNext
+	case "requirements.confirm":
+		return d.kind == decisionRequirements
+	case "change.apply", "change.keep", "change.release":
+		return d.kind == decisionChange
+	case "architecture.open":
+		return d.kind == decisionArchitecture
+	case manualTurnChoice, pauseContinueChoice:
+		return d.kind == waitsManual || d.kind == waitsPause
 	}
 	return false
 }
@@ -152,6 +184,9 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 		return stale
 	}
 	d := q.decisions[id]
+	if result, done := a.submitWaiting(q, d, ans.Choice); done {
+		return result
+	}
 	ctx := w.workers.context()
 	var err error
 	var feedback string
@@ -223,9 +258,10 @@ func (w *Workspace) attentionFiles(req permission.Request, h marshal.HandIn) att
 	return ev
 }
 
-func (a *consoleAttention) sync(keys bool, event KeyEvent) {
+func (a *consoleAttention) sync(keys bool, event KeyEvent, boards ...vm.Board) {
 	w := a.w
-	q := w.attentionQueue()
+	a.event = event
+	q := w.attentionQueue(boards...)
 	for i, it := range q.items {
 		if it.Tree != "" && it.Tree == a.evidence.tree && it.Card.Revision == a.evidence.revision {
 			q.items[i].Files = a.evidence.files
@@ -251,11 +287,16 @@ func (a *consoleAttention) sync(keys bool, event KeyEvent) {
 }
 
 // render takes only the space available above the composer.
-func (a *consoleAttention) render(v console.ThreadView, keys bool) []string {
+func (a *consoleAttention) render(v console.ThreadView, keys bool, boards ...vm.Board) []string {
 	if a.w == nil {
 		return nil
 	}
-	a.sync(keys, KeyEvent{})
+	a.sync(keys, KeyEvent{}, boards...)
+	if a.dock.Passive() {
+		// One line with nothing to press is the Board's own summary card.
+		a.dock.Render(console.ThreadView{})
+		return nil
+	}
 	rows := a.dock.Render(v)
 	for i, row := range rows {
 		rows[i] = a.w.redactedLabel(row)
@@ -287,7 +328,7 @@ func (a *consoleAttention) handle(event KeyEvent, keys, reserved bool) bool {
 	if w.stopAsk.Load() && !(key == "X" && w.stopAskShift || key == "ctrl+x" && !w.stopAskShift) {
 		reserved = true
 	}
-	legacy := reserved || key == "" || w.keyQuestionOpen() || w.inboxView.Confirming() || w.boardUI.decisionFocus != ""
+	legacy := reserved || key == "" || w.consoleQuestionOpen() || w.inboxView.Confirming() || w.boardUI.decisionFocus != ""
 	event.Raw = nil
 	paste := event.Paste
 	event.Paste = ""

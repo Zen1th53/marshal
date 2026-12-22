@@ -275,6 +275,7 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 				}
 			}
 		}
+		keys = append(keys, w.manualStepRows(p, "")...)
 		addReturn(p, "")
 		if p != nil {
 			for _, task := range p.Board.Tasks {
@@ -317,12 +318,59 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 		if history := w.manualRunHistory.Load(); history != nil {
 			for _, saved := range *history {
 				if p == nil || saved.panel.RunID != p.RunID {
+					keys = append(keys, w.manualStepRows(saved.panel, saved.panel.RunID+"/")...)
 					addReturn(saved.panel, saved.panel.RunID+"/")
 				}
 			}
 		}
 	}
 	return append(views, keys...)
+}
+
+// manualStepRows are the palette's Build, Review and Merge for the tasks of a
+// Manual run whose typed command MARSHAL would take now. They read memory
+// only; the command checks again when it runs.
+func (w *Workspace) manualStepRows(p *MarshalPanel, prefix string) []PaletteAction {
+	if p == nil || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || p.run.Operation != nil || w.manualBuildRunning(p.RunID) {
+		return nil
+	}
+	run := p.run
+	var rows []PaletteAction
+	add := func(step string, task marshal.Task) {
+		target := prefix + task.PlanTaskID
+		rows = append(rows, PaletteAction{ID: "manual." + step + "/" + target, Category: "MANUAL",
+			Title: strings.ToUpper(step[:1]) + step[1:] + " " + target, Description: task.Title, Command: "/marshal " + step + " " + target})
+	}
+	for _, task := range run.Tasks {
+		_, checked := p.manualMerges[task.PlanTaskID]
+		checked = checked && p.manualMerges[task.PlanTaskID].Attempt != 0
+		switch run.State {
+		case marshal.Drafting:
+			if marshal.ManualSafeguardsOptional && !run.Process05Bound && task.State == marshal.Queued && len(task.DependsOn) == 0 {
+				add("build", task)
+			}
+		case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
+			switch task.State {
+			case marshal.Queued, marshal.Returned, marshal.Reassigned:
+				add("build", task)
+			case marshal.HandedIn:
+				if marshal.ManualSafeguardsOptional {
+					add("build", task)
+				}
+				add("review", task)
+			}
+			legacy := (task.State == marshal.Accepted || marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) &&
+				task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""
+			if checked || legacy {
+				add("merge", task)
+			}
+		case marshal.AwaitingUser:
+			if checked && run.Pause != nil && run.Pause.ResolvesWithOwnerMerge(task.PlanTaskID) {
+				add("merge", task)
+			}
+		}
+	}
+	return rows
 }
 
 const paletteRunChanged = "The run changed. Open Ctrl+K again to see its tasks and workers."
@@ -856,8 +904,14 @@ func (w *Workspace) consoleInputFree() bool {
 }
 
 func (w *Workspace) consoleBehindMenu() bool {
+	return !w.nativeChatFocused() && w.consoleShownFree()
+}
+
+// consoleShownFree is consoleBehindMenu whichever editor has the keys: what
+// the Console shows does not depend on where the owner types.
+func (w *Workspace) consoleShownFree() bool {
 	return w.onBoardHome() && !w.boardUI.paletteKey && !w.completionOpen &&
-		!w.nativeChatFocused() && !w.diffViewer.IsOpen() &&
+		!w.diffViewer.IsOpen() &&
 		!w.pickerOpen() && !w.marshalPickerOpen() &&
 		!w.launchBlocked() && !w.openingAnimating() && w.boardAnswerText() == "" &&
 		!w.boardUI.stopArmed && !w.boardConfirmArmed() && !w.inboxView.Inspecting() && w.firstUseArmed() == ""
@@ -901,7 +955,7 @@ func (a *consoleAttention) handleFocused(event KeyEvent) bool {
 	// the shell. A reserved key cancels any pending card answer.
 	reserved := event.Type == KeyCtrlX || event.Type == KeyTab || isRune(event, 'X') || isRune(event, 'S') ||
 		event.Type != KeyRune && attentionKeys[event.Type] == ""
-	if !a.arm.armed && (reserved || event.Type == KeyRune && !strings.ContainsRune("yn123456789d[]jk", event.Rune)) {
+	if !a.arm.armed && (reserved || event.Type == KeyRune && !strings.ContainsRune("yn123456789d[]jk", event.Rune) && !a.dock.Offers(string(event.Rune))) {
 		return false
 	}
 	took := a.handle(event, true, reserved)

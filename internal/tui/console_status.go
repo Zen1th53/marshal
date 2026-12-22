@@ -45,15 +45,26 @@ func newConsoleStatus(actor string) *consoleStatus {
 	return c
 }
 
+// homeConsoleStatus is the Console while it may take a key. An open question
+// has the keyboard to itself.
 func (w *Workspace) homeConsoleStatus() *consoleStatus {
+	if w.consoleAsking() {
+		return nil
+	}
+	return w.mountedConsole()
+}
+
+// mountedConsole is the Console on screen. It stays while a stop or leave
+// question is asked, which is drawn inside it.
+func (w *Workspace) mountedConsole() *consoleStatus {
 	if w.palette == nil || w.boardUI.homePage != "" || w.boardUI.decisionFocus != "" {
 		return nil
 	}
-	c := w.palette.consoleStatus
-	if c == nil || w.stopAsk.Load() || w.interruptArmed || w.keyQuestionOpen() {
-		return nil
-	}
-	return c
+	return w.palette.consoleStatus
+}
+
+func (w *Workspace) consoleAsking() bool {
+	return w.stopAsk.Load() || w.interruptArmed || w.consoleQuestionOpen()
 }
 
 // The shell may replace the attachment when the actor changes. Never
@@ -106,7 +117,7 @@ func (w *Workspace) firstUseSlot(b vm.Board) (command string, show bool) {
 
 func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 	f := c.firstUse
-	if f == nil || c.editor.Open || !f.w.consoleInputFree() {
+	if f == nil || c.editor.Open || f.w.palette.IsOpen() || f.w.boardHelp.Load() || !f.w.consoleShownFree() {
 		c.closeFirstUse()
 		return nil
 	}
@@ -116,7 +127,7 @@ func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 		return nil
 	}
 	v := console.FirstUseView{Cols: home.Cols, Rows: home.Rows - 3, ASCII: home.ASCII,
-		Light: home.Light, Plain: home.Plain, Focused: home.Keys && !f.w.composing()}
+		Light: home.Light, Plain: home.Plain, Focused: home.Keys && !f.w.consoleAsking() && !f.w.composing() && !f.w.nativeChatFocused()}
 	// View can start a PATH check. Before the first paint, let the component
 	// measure the Board rows alone so a hidden card never requests a check.
 	if c.firstView.Cols == 0 {
@@ -270,6 +281,7 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 	if v.status != "" && !v.statusInput && v.status != consoleViewNote {
 		add(redactChatText(StripANSI(v.status), secrets), v.statusTone)
 	}
+	lines = append(lines, c.quitRows(v, *home)...)
 	if other != "" && other != home.Draft {
 		add("Draft: "+other, "dim")
 	}
@@ -278,6 +290,9 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 }
 
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
+	if thread != nil && thread.quiet() {
+		home.Note, thread = "No messages in this chat yet.", nil
+	}
 	if thread == nil || home.Rows <= 3 {
 		return home.Render(body)
 	}
@@ -304,6 +319,7 @@ func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) 
 
 func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []string {
 	c.refresh()
+	w := c.attention.w
 	home := console.View{Cols: cols, Rows: rows, Keys: c.keys, Draft: c.draft,
 		ASCII: !v.unicode(), HideDots: c.editor.Preference.HideDots}
 	if v.theme != nil {
@@ -314,11 +330,17 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	if c.thread != nil {
 		if w := c.thread.workspace(); w != nil && w.homeThread() == c.thread {
 			thread = c.thread
-			c.closeFirstUse()
+			if !thread.quiet() {
+				c.closeFirstUse()
+			}
 		}
 	}
-	question := c.workModeQuestion(v, b, home, thread != nil)
-	home.Asking = len(question) > 0
+	asking := v.quit != "" || w != nil && w.consoleAsking()
+	var question []string
+	if !asking {
+		question = c.workModeQuestion(v, b, home, thread != nil)
+	}
+	home.Asking = asking || len(question) > 0
 	home.Rows -= len(question)
 	var feedback []string
 	if thread != nil {
@@ -349,24 +371,33 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	var lines []string
 	if len(panel) == 0 {
 		a := &c.attention
-		c.focused = c.keys && !status.Open && a.w != nil && a.w.consoleAttentionFree()
+		c.focused = c.keys && !asking && !status.Open && a.w != nil && a.w.consoleAttentionFree()
 		before := a.dock.Target()
-		card := a.render(console.ThreadView{Cols: cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}, c.focused)
+		card := a.render(console.ThreadView{Cols: cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain, Asking: asking}, c.focused, b)
 		c.focused = c.focused && len(card) > 0
 		if !c.focused || before != a.dock.Target() {
 			a.arm = keyArm{}
 		}
 		if len(card) == 0 {
-			if thread != nil {
+			if thread != nil && !thread.quiet() {
+				// The conversation leaves out the Board's own card.
+				waits := home
+				waits.Rows = max(1, (home.Rows-3)/2)
+				passive := waits.Attention(b)
+				if len(passive) > home.Rows-4 {
+					passive = nil
+				}
+				home.Rows -= len(passive)
 				lines = renderConsoleBody(home, b, thread)
+				lines = slices.Insert(lines, len(lines)-3, passive...)
 			} else if first := c.renderFirstUse(home, b); len(first) == 0 {
-				lines = home.Render(b)
+				lines = renderConsoleBody(home, b, thread)
 			} else {
 				// Keep the idle "Nothing waits on you" caption off the setup card.
 				body := b
 				body.NowLine.FromYouOK = false
 				home.Rows -= len(first)
-				lines = home.Render(body)
+				lines = renderConsoleBody(home, body, thread)
 				lines = slices.Insert(lines, len(lines)-3, first...)
 			}
 		} else {
@@ -438,10 +469,20 @@ func (c *consoleStatus) closePanels() {
 	c.panelHint = ""
 }
 
+// panelsBeside reports whether the shown card leaves the panel keys free: a
+// decision does not, a Manual step or a notice does.
+func (c *consoleStatus) panelsBeside() bool {
+	switch c.attention.dock.Target().Kind {
+	case "", waitsManual, waitsNotice:
+		return true
+	}
+	return false
+}
+
 func (w *Workspace) consolePanelSession() *consoleStatus {
 	c := w.homeConsoleStatus()
 	if c == nil || c != w.consoleMount || c.focus == nil || !c.focus.keys || !c.keys ||
-		c.editor.Open || c.attention.arm.armed || c.attention.dock.Target().Kind != "" ||
+		c.editor.Open || c.attention.arm.armed || !c.panelsBeside() ||
 		w.composing() || !w.consoleKeysFree() || !w.consoleBehindMenu() {
 		return nil
 	}
