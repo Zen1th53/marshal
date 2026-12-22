@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -237,13 +238,17 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	if runCtx.Err() == nil && !result.Stalled && !result.StoppedAfterDone && !result.IdleTimedOut && cmd.ProcessState != nil {
 		result.Interruption = ProcessInterruption(cmd.ProcessState, sleepAtStart)
 	}
-	if errors.Is(waitErr, exec.ErrWaitDelay) {
+	if errors.Is(waitErr, exec.ErrWaitDelay) && runtime.GOOS == "darwin" {
 		// The worker finished. On macOS a tool it left in another session can
-		// still hold its output.
+		// still hold its output. Elsewhere the supervisor stops every tool, so
+		// output still held open is refused below.
 		waitErr = nil
 	}
 	if waitErr != nil {
 		var exitError *exec.ExitError
+		if errors.Is(waitErr, exec.ErrWaitDelay) {
+			return adapter.ProcessResult{}, outputHeldOpenError{waitErr}
+		}
 		if !errors.As(waitErr, &exitError) {
 			return adapter.ProcessResult{}, fmt.Errorf("wait for worker process: %w", waitErr)
 		}
@@ -253,6 +258,16 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	}
 	return result, nil
 }
+
+// outputHeldOpenError reports a worker that ended while its output was still
+// held open, so what it reported may be incomplete and is not used.
+type outputHeldOpenError struct{ cause error }
+
+func (outputHeldOpenError) Error() string {
+	return "the worker ended, but its output stayed open afterwards, so its result could not be read in full and is not used; build the task again"
+}
+
+func (e outputHeldOpenError) Unwrap() error { return e.cause }
 
 // forceStop ends a worker whose supervisor did not finish in time. Killing the
 // supervisor alone would leave the worker's tools running.

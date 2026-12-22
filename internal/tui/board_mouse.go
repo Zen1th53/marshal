@@ -143,7 +143,7 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 		return true
 	}
 	// A click during the opening animation (P2-03) ends it, as any key does.
-	if w.openingAnimating() {
+	if w.openingAnimating() && !w.answerWaitsForOwner() {
 		w.endOpening()
 		return true
 	}
