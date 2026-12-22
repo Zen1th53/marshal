@@ -584,8 +584,8 @@ func (c *consoleThread) view(cols, rows int) []string {
 }
 
 // Board TYPE can own the empty prompt while the transcript stays on screen.
-// Only Ctrl+F opens Find here. Leave all other editing and focus changes to
-// the Board unless Find is already reading its query.
+// Keep the displayed thread shortcuts available after reattaching, without
+// taking editing keys from a draft or changing which editor has focus.
 func (w *Workspace) boardThreadFindKey(event KeyEvent) bool {
 	c := w.consoleMount
 	if c == nil || c.thread == nil || c.focus == nil || c.keys || c.focus.keys ||
@@ -596,13 +596,36 @@ func (w *Workspace) boardThreadFindKey(event KeyEvent) bool {
 	thread.mu.Lock()
 	finding, cols, rows := thread.nav.finding, thread.shown.cols, thread.shown.rows
 	thread.mu.Unlock()
-	if rows <= 0 || (!finding && event.Type != KeyCtrlF) {
+	if rows <= 0 {
 		return false
+	}
+	if !finding {
+		switch event.Type {
+		case KeyCtrlF, KeyCtrlP, KeyCtrlN, KeyCtrlD, KeyCtrlB, KeyEnd:
+		default:
+			return false
+		}
 	}
 	if w.composer.Text() != "" || w.composer.IsSearchMode() || !w.consoleInputFree() ||
 		w.stopAsk.Load() || w.interruptArmed || w.keyQuestionOpen() || !w.consoleKeysFree() ||
 		w.homeThread() != thread {
 		return false
+	}
+	if event.Type == KeyEnd {
+		if finding || w.scrollOffset > 0 {
+			return false
+		}
+		w.chatLine.mu.Lock()
+		menu := w.chatLine.menu != menuNone
+		w.chatLine.mu.Unlock()
+		if menu {
+			return false
+		}
+		thread.mu.Lock()
+		moved := thread.scroll != (console.ThreadScroll{})
+		thread.scroll = console.ThreadScroll{}
+		thread.mu.Unlock()
+		return moved
 	}
 	return thread.threadKey(w, event, cols, rows)
 }
