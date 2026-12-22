@@ -2467,7 +2467,7 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 			w.marshalDraftRejected(m, watchedRunID, provider, "draft import unavailable", targetErr)
 			return false
 		}
-		superseding = target == app.DraftNewRun
+		superseding = snapErr == nil || target == app.DraftNewRun
 	}
 	if superseding {
 		runID = fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
