@@ -96,6 +96,15 @@ func TestProcess05OpenCodeExitZeroProviderFailure(t *testing.T) {
 			if loadErr != nil {
 				t.Fatal(loadErr)
 			}
+			// Of a failed worker the reason is kept as its output, and never as
+			// a finished run.
+			bound := marshal.Run{Process05Bound: true, PlanID: stored.PlanID, PlanVersion: stored.PlanVersion}
+			if out := r.evidenceOutput(ctx, bound, "fix", started); out.stdout != "" || out.stderr == "" || out.exitCode != nil {
+				t.Errorf("output of the failed worker = %+v", out)
+			}
+			if out := r.evidenceOutput(ctx, bound, "fix", time.Now().Add(time.Hour)); out.stderr != "" {
+				t.Errorf("a later worker got the earlier output: %+v", out)
+			}
 			task := stored.Tasks["fix"]
 			if tc.delay > 0 {
 				// The direct execution fixture may remove its failed worker

@@ -94,6 +94,9 @@ type workerBeatRegistry struct {
 	next  uint64
 	beats map[uint64]*workerAttempt
 	ended []*workerAttempt
+	// results holds the last ended worker of each task for as long as its
+	// result stands (worker_results.go).
+	results map[workerResultKey]*endedWorker
 	// now is the liveness clock; nil is the wall clock (a test moves it).
 	now func() time.Time
 }
@@ -138,6 +141,7 @@ func (r *Runtime) trackWorker(ctx context.Context, runID, taskID, worker string)
 	}
 	g.next++
 	id := g.next
+	delete(g.results, workerResultKey{runID, taskID})
 	g.beats[id] = &workerAttempt{WorkerBeat: WorkerBeat{RunID: runID, TaskID: taskID, Worker: worker, Started: now, Beat: now}, attemptID: attemptID, lastAction: "dispatched", lastSignal: now}
 	g.mu.Unlock()
 	var once sync.Once
@@ -148,6 +152,7 @@ func (r *Runtime) trackWorker(ctx context.Context, runID, taskID, worker string)
 				delete(g.beats, id)
 				a.exitedAt, a.waitSince, a.turn, a.lastAction = g.clock(), time.Time{}, TurnGone, "exited"
 				g.ended = append(g.ended, a)
+				g.keepResultLocked(id, a)
 			}
 			g.pruneLocked()
 			g.mu.Unlock()
@@ -361,7 +366,8 @@ func (r *Runtime) WorkerLiveness(runID string) []WorkerLiveness {
 // RunLiveness is the liveness of every task of run that a worker holds or
 // held, one row per task: its latest attempt. A dispatched task whose
 // attempt this process does not hold (Marshal restarted, or the process
-// evidence was lost) is unverifiable, never exited.
+// evidence was lost) is unverifiable, never exited. A worker that ended stays
+// exited until its hand-in is read, however long that takes.
 func (r *Runtime) RunLiveness(runID string, run marshal.Run) []WorkerLiveness {
 	latest := map[string]WorkerLiveness{}
 	live := map[string]bool{}
@@ -370,6 +376,12 @@ func (r *Runtime) RunLiveness(runID string, run marshal.Run) []WorkerLiveness {
 		if l.Process != ProcessExited || !live[l.TaskID] {
 			latest[l.TaskID] = l
 			live[l.TaskID] = live[l.TaskID] || l.Process != ProcessExited
+		}
+	}
+	for _, w := range r.WorkerResults(runID, run) {
+		if _, known := latest[w.TaskID]; !known && !w.Read {
+			ended := w.Ended
+			latest[w.TaskID] = WorkerLiveness{TaskID: w.TaskID, AttemptID: w.AttemptID, Process: ProcessExited, Turn: TurnGone, LastSignalAt: &ended, LastAction: "exited"}
 		}
 	}
 	var out []WorkerLiveness
