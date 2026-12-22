@@ -12,6 +12,7 @@ import (
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -58,7 +59,15 @@ type QuotaJob struct {
 	// whenDisabled, when set, is published instead of a read while the
 	// project turns the provider off, so its CLI never starts then.
 	whenDisabled func(time.Time) usage.Quota
+	// signInOff, when set, reports that the owner turned off reading this
+	// provider's limits with their sign-in. Read then keeps to local reports,
+	// and figures that came from the sign-in are dropped.
+	signInOff func() bool
 }
+
+// readClaudeLive is the only read that uses the owner's Claude sign-in for
+// limits. Tests replace it.
+var readClaudeLive = usage.ReadClaudeLive
 
 func providerQuotaJobs(root string) []QuotaJob {
 	// The owner's saved Codex home is put in use before the homes are listed.
@@ -141,8 +150,9 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 			job.Every, job.Timeout, job.WorkerMinInterval = liveQuotaEvery, liveQuotaTimeout, ProviderQuotaPollEvery
 			// Only follow local reports when the live reader itself chose
 			// those sources. Never substitute another account for a live one.
-			var cached bool
+			var cached, off bool
 			var stamp [2]int64
+			job.signInOff = func() bool { return !settingscatalog.ClaudeLimitsReadAllowed() }
 			localStamp := func() (s [2]int64) {
 				for i, path := range []string{usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache()} {
 					if fi, err := os.Lstat(path); err == nil {
@@ -151,14 +161,24 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 				}
 				return
 			}
-			job.Read = func(ctx context.Context, now time.Time) usage.Quota {
+			live := func(ctx context.Context, now time.Time) usage.Quota {
 				stamp = localStamp()
-				q := usage.ReadClaudeLive(ctx, now, usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache())
-				cached = os.Getenv("MARSHAL_NO_USAGE_PROBES") != "" || q.From == "claude config" || q.From == "claude usage report"
+				if off = job.signInOff(); off {
+					return readClaudeWithoutSignIn(now)
+				}
+				q := readClaudeLive(ctx, now, usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache())
+				cached = os.Getenv("MARSHAL_NO_USAGE_PROBES") != "" || claudeReportedItself(q)
 				return q
 			}
-			job.localChanged = func() bool { return cached && stamp != localStamp() }
-			job.localRead = func(_ context.Context, now time.Time) usage.Quota {
+			job.Read = live
+			job.localChanged = func() bool {
+				return job.signInOff() != off || (off || cached) && stamp != localStamp()
+			}
+			job.localRead = func(ctx context.Context, now time.Time) usage.Quota {
+				if off || job.signInOff() {
+					// Still off, or the owner just turned the switch.
+					return live(ctx, now)
+				}
 				stamp = localStamp()
 				return usage.ReadClaude(now, usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache())
 			}
@@ -196,6 +216,30 @@ func providerQuotaJobsIn(root, userHome string) []QuotaJob {
 		jobs = append(jobs, job)
 	}
 	return jobs
+}
+
+// claudeReportedItself reports whether q's figures come from Claude Code's own
+// reports on this computer, not from a read with the owner's sign-in.
+func claudeReportedItself(q usage.Quota) bool {
+	return q.From == "claude config" || q.From == "claude usage report"
+}
+
+// readClaudeWithoutSignIn is Claude's quota while the owner has the sign-in
+// read turned off: what Claude Code reported on this computer, or unknown. It
+// opens no credential and makes no request.
+func readClaudeWithoutSignIn(now time.Time) usage.Quota {
+	for _, name := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX",
+		"CLAUDE_CODE_USE_FOUNDRY", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE"} {
+		if os.Getenv(name) != "" {
+			// Claude does not run on a subscription, as in the live read.
+			return usage.Unexposed("claude")
+		}
+	}
+	if os.Getenv("CLAUDE_CODE_OAUTH_TOKEN") != "" || os.Getenv("CLAUDE_SECURESTORAGE_CONFIG_DIR") != "" {
+		// The local reports may belong to another account.
+		return usage.Quota{Provider: "claude", ReadAt: now, Reason: usage.ReasonNotReported}
+	}
+	return usage.ReadClaude(now, usage.ClaudeConfigFile(), usage.ClaudeRateLimitCache())
 }
 
 // NewQuotaPollingService lets a standalone workspace use the same quota
@@ -409,6 +453,9 @@ func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob,
 		s.publishQuota(index, job, job.whenDisabled(readAt), readAt)
 		return
 	}
+	if s.dropSignInQuota(index, job, readAt) {
+		return // The next look at the local reports reads them.
+	}
 	readCtx, cancel := context.WithTimeout(ctx, job.Timeout)
 	defer cancel()
 	result := make(chan usage.Quota, 1)
@@ -425,6 +472,8 @@ func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob,
 			q.Err = refreshErr.Error()
 		}
 		s.publishQuota(index, job, q, readAt)
+		// The owner may have turned the switch off during the read.
+		s.dropSignInQuota(index, job, readAt)
 	case <-readCtx.Done():
 		if ctx.Err() != nil {
 			return
@@ -437,6 +486,24 @@ func (s *PollingService) readQuota(ctx context.Context, index int, job QuotaJob,
 		case <-ctx.Done():
 		}
 	}
+}
+
+// dropSignInQuota forgets figures read with the owner's sign-in once they turn
+// that read off, and reports whether there were any. Unknown is published on
+// its own first: local reports are often older or name fewer windows, and must
+// not be completed from the dropped figures.
+func (s *PollingService) dropSignInQuota(index int, job QuotaJob, readAt time.Time) bool {
+	if job.signInOff == nil || !job.signInOff() {
+		return false
+	}
+	s.quotaMu.Lock()
+	held := s.quotas[index]
+	s.quotaMu.Unlock()
+	if !held.Known || claudeReportedItself(held) {
+		return false
+	}
+	s.publishQuota(index, job, usage.Unexposed(job.Provider), readAt)
+	return true
 }
 
 func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota, readAt time.Time) {

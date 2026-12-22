@@ -33,6 +33,26 @@ type PreferenceChange struct {
 
 var preferencesMu sync.Mutex
 
+// ReadClaudeLimitsKey lets the owner stop the Claude limit read that uses
+// their sign-in.
+const ReadClaudeLimitsKey = "read-claude-limits"
+
+const readClaudeLimitsHelp = "on: Marshal uses your Claude sign-in to ask Anthropic how much of your limits is left. " +
+	"This read does nothing else, and Marshal never shows or logs the token. " +
+	"off: Marshal does not make this read; it shows the limits Claude Code itself reports, or none."
+
+// ClaudeLimitsReadAllowed reports whether the owner lets Marshal read the
+// Claude limits with their sign-in. It is on until they turn it off. A saved
+// choice that cannot be read counts as off, so a damaged file never undoes it.
+func ClaudeLimitsReadAllowed() bool {
+	path, err := PreferencesPath()
+	if err != nil {
+		return false
+	}
+	p, err := ReadPreferences(path)
+	return err == nil && Preference(p, ReadClaudeLimitsKey) == "on"
+}
+
 func PreferencesPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -60,6 +80,8 @@ func ReadPreferences(path string) (Preferences, error) {
 func preferenceDefault(key string) (string, bool) {
 	switch key {
 	case "update-check", "thermal-enabled", "notifications", "session-import":
+		return "on", true
+	case ReadClaudeLimitsKey:
 		return "on", true
 	case "web-auto-open":
 		// The browser opens on launch only when the owner turns this on.
@@ -136,6 +158,9 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 	}
 	if actor == "" {
 		return p, fmt.Errorf("missing actor")
+	}
+	if key == ReadClaudeLimitsKey && actor != "owner" {
+		return p, fmt.Errorf("%s is the owner's choice: /marshal settings %s on|off", key, key)
 	}
 	if key == "memory-channel" {
 		if !strings.Contains("|auto|off|system-prompt|project-doc|prompt|developer-instructions|marshal-dir|", "|"+value+"|") {
@@ -234,7 +259,7 @@ func UserPreference(key string) string {
 
 func UserRows(p Preferences, getenv func(string) string) []Row {
 	out := []Row{}
-	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey, CodexHomeKey} {
+	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey, ReadClaudeLimitsKey, CodexHomeKey} {
 		raw := Preference(p, key)
 		eff, source := raw, "user default"
 		if _, ok := p.Values[key]; ok {
@@ -260,6 +285,15 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 				eff, source = "off", "launch environment"
 			}
 		}
+		if key == ReadClaudeLimitsKey {
+			help, applies = readClaudeLimitsHelp, "within a few seconds"
+			if raw != "on" {
+				eff = "off"
+			}
+			if getenv("MARSHAL_NO_USAGE_PROBES") != "" {
+				eff, source = "off", "launch environment"
+			}
+		}
 		if key == CodexHomeKey {
 			help, applies = CodexHomeHelp, "next Codex launch"
 			raw, eff, source = CodexHomePreference(p), CodexHomePreference(p), "user default"
@@ -275,7 +309,7 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 		if key == "thermal-window" {
 			units = "seconds"
 		}
-		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: applies, Help: help})
+		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: applies, Help: help, OwnerOnly: key == ReadClaudeLimitsKey})
 	}
 	return out
 }

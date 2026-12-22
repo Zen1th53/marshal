@@ -190,6 +190,7 @@ func registrations() []Registration {
 	add(PlaceUser, "display-theme", by(DeciderAutoOwner))
 	add(PlaceUser, "display-animation", by(DeciderAutoOwner))
 	add(PlaceUser, CrashReportsKey, by(DeciderOwner))
+	add(PlaceUser, ReadClaudeLimitsKey, by(DeciderOwner))
 	add(PlaceUser, CodexHomeKey, by(DeciderOwner))
 
 	add(PlaceProjectFile, "notifications", by(DeciderOwner))
