@@ -39,6 +39,18 @@ function progress(stages) {
   return result;
 }
 
+// Before a run the plan's title is the goal in its own words. During one it
+// is mostly a task count, which is progress and never the goal.
+function goalLine(plan, result, tasks) {
+  const title = plan.title || "";
+  if (!(plan.total > 0) || !/^\d+ tasks?( across \d+ runs)?$/.test(title)) return title;
+  // The line below a finished run already says what was merged and where.
+  if (result) return "";
+  // As on Home: a finished task with a note was not all merged by this run.
+  const word = tasks.some(t => t.state === "merged" && t.note) ? "complete" : "merged";
+  return (plan.done || 0) + " of " + plan.total + (plan.total === 1 ? " task " : " tasks ") + word;
+}
+
 // Only short, already scrubbed event text belongs here. Drop a whole line
 // containing a link instead of retaining its query or fragment.
 function recent(frame) {
@@ -70,11 +82,11 @@ export function mountConsoleAuto(root, controller = {}) {
   log.setAttribute("aria-label", "Recent activity");
   const card = element("section", "auto-card");
   const rework = element("div");
+  // This field stands in for the page's message box as long as the view
+  // shows: for notes during a goal, then for the next goal.
   const note = element("div", "auto-note");
   const input = element("textarea");
   input.rows = 1;
-  input.placeholder = "Add a note for Marshal";
-  input.setAttribute("aria-label", input.placeholder);
   const mode = element("div", "auto-mode");
   const feedback = element("p", "auto-feedback");
   feedback.setAttribute("role", "status");
@@ -137,9 +149,10 @@ export function mountConsoleAuto(root, controller = {}) {
     const result = (f.lastRun && run !== "planning") || ["done-checked", "done-unchecked", "cancelled", "not-delivered"].includes(run);
     const steps = progress(plan.stages || []);
     const events = recent(f);
-    const key = JSON.stringify([f.settingsActions?.projectId, f.top?.run, goal || (!f.top?.run && plan.title), result]);
+    const key = JSON.stringify([f.settingsActions?.projectId, f.top?.run, goal || (!f.top?.run && plan.title)]);
     unavailable = pending || stale;
-    const next = JSON.stringify([key, stale, pending, f.console, plan.title, steps, events, n,
+    const about = goal || goalLine(plan, result, f.tasks || []);
+    const next = JSON.stringify([key, result, stale, pending, f.console, about, steps, events, n,
       f.waiting?.label, f.inbox?.inspecting, d, p, f.act, caps, f.top?.finalization]);
     if (signature === next) return;
     const focus = doc.activeElement;
@@ -160,12 +173,12 @@ export function mountConsoleAuto(root, controller = {}) {
     const paused = attention === "pause" && p;
     // The page drops an attention whose own words say that nothing waits.
     const idle = run === "needs-you" && !attention;
-    const heading = decision && d.kind === "architecture" ? "The architecture waits on you." :
+    // "What next?" belongs to a closed run, so its result is the headline.
+    const heading = decision && d.kind === "next" && result ? headlines.get(run) :
+      decision && d.kind === "architecture" ? "The architecture waits on you." :
       decision && d.kind === "delivery" ? "The result waits on you." :
       decision ? "Marshal needs you." : idle ? "Nothing waits on you." : headlines.get(run);
     lead.textContent = stale ? "Showing the last known state." : heading || "Run status unknown.";
-    title.textContent = goal || plan.title || "";
-    title.hidden = !title.textContent;
     stages.replaceChildren();
     stages.hidden = !steps.length;
     for (const step of steps) {
@@ -177,6 +190,8 @@ export function mountConsoleAuto(root, controller = {}) {
       stages.append(li);
     }
     const settled = result || run === "failed";
+    title.textContent = about;
+    title.hidden = !title.textContent;
     const line = (settled ? n.work : paused ? p.cause : attention ? n.fromYou : idle ? "" : f.waiting?.label) ||
       n.work || n.marshal || "";
     if (now.textContent !== line) now.textContent = line;
@@ -253,8 +268,10 @@ export function mountConsoleAuto(root, controller = {}) {
     }
     for (const id of reasons.keys()) if (!keep.has(id)) reasons.delete(id);
 
-    const canSend = writable && controller.send && (tokens.say || runCap("run/chat.send"));
+    const canSend = !stale && (result || writable) && controller.send && (tokens.say || runCap("run/chat.send"));
     note.hidden = !canSend;
+    input.placeholder = result ? "Tell Marshal the next goal" : "Add a note for Marshal";
+    input.setAttribute("aria-label", input.placeholder);
     input.disabled = !canSend || pending;
     send?.remove();
     send = null;
@@ -268,10 +285,12 @@ export function mountConsoleAuto(root, controller = {}) {
         return ok;
       });
     }
-    mode.replaceChildren(element("strong", "", "Auto"), element("span", "", "Change mode at the next goal."));
     const setting = caps.find(c => c.target.kind === "setting" && c.target.id === "work-mode" &&
       c.op === "settings/set" && c.token);
-    if (result && !stale && controller.mode && setting) {
+    const choose = result && !stale && controller.mode && setting;
+    mode.replaceChildren(element("strong", "", "Auto"),
+      element("span", "", choose ? "Choose the mode for the next goal." : "Change mode at the next goal."));
+    if (choose) {
       for (const value of setting.values || []) {
         if (value === "manual") action(mode, "Manual", button => controller.mode(setting, value, button, f));
       }
