@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -12,26 +13,19 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
-// A Marshal decision that gets no answer never denies work in this edition.
-// Low-risk kinds apply automatically under runtime authority; every other kind
-// is re-delivered to the Marshal with exponential backoff a bounded number of
-// times, and then waits for the Marshal without a deadline. Protected reads
-// require a separate owner decision and never apply here.
+// A Marshal decision that gets no answer neither grants nor denies the
+// request. It is re-delivered to the Marshal with exponential backoff a
+// bounded number of times. After that a request for memory, reading, network
+// access or a sign-in becomes one owner card (the runtime owns that rule, see
+// app.SettleUnanswered); every other kind waits for the Marshal without a
+// deadline. Protected reads require a separate owner decision.
 const (
 	extremeDecisionRedeliveries = 5
 	extremeRedeliveryBackoff    = 15 * time.Second
 	extremeRedeliveryBackoffMax = 5 * time.Minute
 	extremeAwaitForever         = 100 * 365 * 24 * time.Hour
 	extremeUnansweredActivity   = "The Marshal was busy; sending your message again."
-	extremeUnansweredApplyNote  = "Marshal: the Marshal did not answer in time; this low-risk request applies automatically"
 )
-
-// extremeUnansweredAppliesKinds are request kinds whose unanswered decision
-// applies automatically: they change no code, contract or run plan. Memory is
-// scanned by the firewall (secrets are redacted) before it is retained.
-var extremeUnansweredAppliesKinds = map[string]bool{
-	"memory": true, "read": true, "network": true, "credential": true, "credential-bound": true,
-}
 
 type extremeRedelivery struct {
 	attempts int
@@ -94,9 +88,24 @@ func (w *Workspace) settleUnansweredDecision(ctx context.Context, req permission
 		w.keepUnansweredImportCandidate(ctx, req, id, provider, cause)
 		return
 	}
-	if extremeUnansweredAppliesKinds[req.Kind] {
-		w.finishBuildDecisionAs(ctx, req, id, true, extremeUnansweredApplyNote+" ("+cause+")", provider, marshalRuntimeDecider)
-		return
+	if app.OwnerSettlesUnanswered(req.Kind) {
+		w.permissions.mu.Lock()
+		unanswered := 1
+		if r := w.permissions.build.redeliver[req.Key()]; r != nil {
+			unanswered += r.attempts
+		}
+		w.permissions.mu.Unlock()
+		next := w.runtime.SettleUnanswered(req, unanswered, extremeDecisionRedeliveries)
+		// A proposal ends with the chat that made it: neither a later chat
+		// nor the owner could still answer it.
+		if next == app.AuthorityNothingToDecide || w.settledProposalMCP(req) {
+			w.closeUnansweredRequest(ctx, req, id, provider, cause)
+			return
+		}
+		if next == app.AuthorityWaitsForOwner {
+			w.holdUnansweredForOwner(ctx, req, id, provider, cause, unanswered)
+			return
+		}
 	}
 	// An expired or settled approval ticket stops interactive retries immediately.
 	if req.Kind == "marshal-command" && strings.HasPrefix(req.Object, "/marshal approve-task ") && w.settledProcess05Approval(req) {
@@ -151,6 +160,78 @@ func (w *Workspace) settleUnansweredDecision(ctx context.Context, req permission
 	}
 }
 
+// holdUnansweredForOwner turns a request the Marshal never answered into one
+// owner card. The request itself is unchanged and stays outstanding, so the
+// same request queued again adds no second card, and it leaves the Marshal's
+// pending set, so a late answer from the chat decides nothing.
+func (w *Workspace) holdUnansweredForOwner(ctx context.Context, req permission.Request, id, provider, cause string, unanswered int) {
+	if err := w.runtime.HoldForOwner(context.WithoutCancel(ctx), req, id, provider, cause, unanswered); err != nil {
+		// The card is shown all the same: a missing record never decides.
+		w.logTUIError("record a request waiting for the owner", err)
+	}
+	if w.showOwnerCard(req) {
+		w.RecordActivity("The Marshal did not answer a request " + unansweredRequestWords(req.Kind) + ". It waits for your decision under From you.")
+	}
+}
+
+// showOwnerCard puts req under From you once and reports whether it was new.
+func (w *Workspace) showOwnerCard(req permission.Request) bool {
+	key := req.Key()
+	w.permissions.mu.Lock()
+	delete(w.permissions.build.redeliver, key)
+	delete(w.permissions.build.awaiting, key)
+	if w.permissions.outstanding == nil {
+		w.permissions.outstanding = map[string]bool{}
+	}
+	w.permissions.outstanding[key] = true
+	added := !slices.ContainsFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key })
+	if added {
+		w.permissions.inbox = append(w.permissions.inbox, req)
+	}
+	w.permissions.mu.Unlock()
+	w.requestRepaint()
+	return added
+}
+
+func unansweredRequestWords(kind string) string {
+	switch kind {
+	case "memory":
+		return "to keep a memory"
+	case "read":
+		return "to read outside the project"
+	case "network":
+		return "for network access"
+	}
+	return "to use a provider sign-in"
+}
+
+// closeUnansweredRequest ends a request that no answer could apply any more.
+// Nothing is granted.
+func (w *Workspace) closeUnansweredRequest(ctx context.Context, req permission.Request, id, provider, cause string) {
+	if req.Kind == "network" {
+		w.finishBuildDecisionAs(ctx, req, id, false, extremeNetworkClosedReason, provider, marshalRuntimeDecider)
+		return
+	}
+	w.permissions.mu.Lock()
+	delete(w.permissions.outstanding, req.Key())
+	delete(w.permissions.build.redeliver, req.Key())
+	w.permissions.mu.Unlock()
+	if w.executionHost != nil {
+		w.executionHost.ResolvePermission(req.Key())
+	}
+	w.RecordActivity("A request " + unansweredRequestWords(req.Kind) + " ended without an answer. Nothing was allowed.")
+	if w.store == nil {
+		return
+	}
+	eventID, err := model.NewID("EVENT-PERMISSION-UNANSWERED-")
+	if err != nil {
+		return
+	}
+	_ = w.recordPermissionRequest(context.WithoutCancel(ctx), model.Event{ID: eventID, Type: "PERMISSION_UNANSWERED_CLOSED", ProjectID: w.projectID, Timestamp: time.Now().UTC(), Data: map[string]any{
+		"request_id": id, "kind": req.Kind, "object": req.Object, "cause": cause, "provider": provider, "source": "marshal",
+	}})
+}
+
 // importedHistoryPrefix marks a candidate captured from a provider's own
 // session history (see importer.SessionEpisodeID).
 const importedHistoryPrefix = "MEM-IMPORT-"
@@ -184,11 +265,24 @@ func (w *Workspace) keepUnansweredImportCandidate(ctx context.Context, req permi
 	}})
 }
 
-// redeliveryWaiting keeps a request queued until its backoff elapses.
+// redeliveryWaiting keeps a request queued until its backoff elapses. A
+// request that already waited for the owner before a restart goes straight
+// back to its card instead of to the Marshal.
 func (w *Workspace) redeliveryWaiting(req permission.Request) bool {
 	w.permissions.mu.Lock()
-	defer w.permissions.mu.Unlock()
 	r := w.permissions.build.redeliver[req.Key()]
+	w.permissions.mu.Unlock()
+	if r == nil && w.runtime != nil && app.OwnerSettlesUnanswered(req.Kind) {
+		if held, err := w.runtime.HeldForOwner(context.Background(), req); err != nil {
+			w.logTUIError("read requests waiting for the owner", err)
+		} else if held {
+			w.showOwnerCard(req)
+			return true
+		}
+	}
+	w.permissions.mu.Lock()
+	defer w.permissions.mu.Unlock()
+	r = w.permissions.build.redeliver[req.Key()]
 	if r == nil || !time.Now().Before(r.next) {
 		return false
 	}
@@ -196,8 +290,13 @@ func (w *Workspace) redeliveryWaiting(req permission.Request) bool {
 	return true
 }
 
-// redeliveryExhausted reports whether the bounded re-deliveries are used up.
+// redeliveryExhausted reports whether the bounded re-deliveries are used up
+// and the last one waits for the Marshal without a deadline. A request that
+// ends as an owner card keeps its ordinary deadline to the last one.
 func (w *Workspace) redeliveryExhausted(req permission.Request) bool {
+	if app.OwnerSettlesUnanswered(req.Kind) {
+		return false
+	}
 	w.permissions.mu.Lock()
 	defer w.permissions.mu.Unlock()
 	r := w.permissions.build.redeliver[req.Key()]
