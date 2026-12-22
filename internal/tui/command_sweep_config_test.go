@@ -246,7 +246,7 @@ printf 'CONFIG-DOCTOR-ARGV\n'
 			s.send("\x1b")
 			s.send("\r")
 			s.mustSee("CONFIG-DOCTOR-ARGV")
-			s.mustSee("codex doctor has ended.")
+			s.mustSee("codex doctor --all has ended.")
 			data, err := os.ReadFile(logPath)
 			if err != nil {
 				t.Fatal(err)
