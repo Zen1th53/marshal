@@ -23,3 +23,10 @@ func (w *Workspace) HostNotice(text string) {
 	w.memoryAnswer(text, true)
 	w.requestRepaint()
 }
+
+// markPaused keeps the owner's Stop on a panel that was read again from the
+// stored run, which does not know it. Without it the card with Continue goes.
+func (m *marshalSession) markPaused(p *MarshalPanel) *MarshalPanel {
+	p.Board.Run.UserPaused = m.pausedFor(p.RunID)
+	return p
+}
