@@ -18921,8 +18921,8 @@
     },
     {
       "path": "internal/tui/console_delivery.go",
-      "sha256": "9fb0f806eeda74d19736b119b8d4bfc4babb4d9e50911c18bf2c7e0995c1c3ed",
-      "bytes": 18421
+      "sha256": "5bfaae540bf1c20997341e8ed61b0196fd7624e4e548530192481eca3b65c7ff",
+      "bytes": 18842
     },
     {
       "path": "internal/tui/console_firstuse.go",
@@ -18951,8 +18951,8 @@
     },
     {
       "path": "internal/tui/console_journal_test.go",
-      "sha256": "074e26351641281ad5cfc4e6010d94812c06cea4c5895d2d94eb5dfc9803d81a",
-      "bytes": 9505
+      "sha256": "f87d8d49c0906644f2e15de48d9cd23970d45e1c14c405cddb939156a2d3d4f4",
+      "bytes": 10967
     },
     {
       "path": "internal/tui/console_keys_mount_test.go",
@@ -19021,8 +19021,8 @@
     },
     {
       "path": "internal/tui/console_thread.go",
-      "sha256": "d0109c0b615a4c3c40702dc962f0d4986684f65fb84e01d414ac24623c28fdce",
-      "bytes": 20262
+      "sha256": "e831c929ec6e636c1dce12389011e03db07b605e5577525196164df7f9dc8407",
+      "bytes": 20317
     },
     {
       "path": "internal/tui/console_thread_mount_test.go",
@@ -23596,13 +23596,13 @@
     },
     {
       "path": "internal/webboard/delivery.go",
-      "sha256": "f93335a985ea0d5c6624a143f1238cdfe7b7a4b23c8340ba62026935c448cccd",
-      "bytes": 10941
+      "sha256": "0e24345a14d29c680e455d9484feea3a31e1eb6c749fb70fbfbe1cc2975b7b9e",
+      "bytes": 11561
     },
     {
       "path": "internal/webboard/delivery_test.go",
-      "sha256": "829674813f7079243a74e12afa951e47d20f28a7b06a01af246cebf2b5746c54",
-      "bytes": 3785
+      "sha256": "26a3358d950f4af9faa10474c5fc2aa51f68ec0f2fb8d9ce5e5db1fe72fe9909",
+      "bytes": 4202
     },
     {
       "path": "internal/webboard/demo_test.go",
@@ -23791,8 +23791,8 @@
     },
     {
       "path": "internal/webboard/page/console-delivery.js",
-      "sha256": "376dda805448eafcdc6e6c1718ab33676575d10eeb19fa8dfe433f5dfa4125ce",
-      "bytes": 10447
+      "sha256": "0224f95454fe62f6dad39dfed28ae93de374f715b98ee7112750e6310a1bfc5e",
+      "bytes": 10614
     },
     {
       "path": "internal/webboard/page/console-first-adapter.js",
