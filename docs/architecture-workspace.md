@@ -404,6 +404,10 @@ between directories that cross a part boundary. `marshal architecture check`
 prints the same line. A contract with one huge part, or with parts that
 never meet, can be VERIFIED and still check little.
 
+A client that calls Marshal's tools itself asks for the draft with the proposal
+`{"action":"stage","stage":"architecture"}`. The stage does not change a draft that
+already waits; ask the Marshal in the chat to name and describe its parts.
+
 ### Legacy architectures
 
 An architecture accepted before the compiled mark keeps the released rules,
