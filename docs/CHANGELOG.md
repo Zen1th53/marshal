@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Closing Marshal now stops a check that is still running in the background and removes its temporary checkout first, instead of leaving it to write in your repository.
+
 ## 1.0.7
 
 Released 2026-12-22. The installer finishes on macOS.
