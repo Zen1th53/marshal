@@ -136,7 +136,7 @@ func parseAntigravitySettingsArg(t *testing.T, args []string) (allow, ask, deny 
 
 // The agy Marshal may call MARSHAL's tools and read MARSHAL's own state and
 // briefing paths without per-tool or per-file prompts, keeps remote-machine
-// and sudo commands behind owner approval, and never replaces the person's
+// commands behind owner approval, denies sudo, and never replaces the person's
 // own --settings.
 func TestAntigravityMarshalToolsAreAllowedForTheSession(t *testing.T) {
 	root := t.TempDir()
@@ -150,7 +150,7 @@ func TestAntigravityMarshalToolsAreAllowedForTheSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allow, ask, _ := parseAntigravitySettingsArg(t, args)
+	allow, ask, deny := parseAntigravitySettingsArg(t, args)
 	if !slices.Contains(allow, "mcp(marshal/*)") {
 		t.Fatalf("no session permission for marshal tools: %q", allow)
 	}
@@ -168,10 +168,13 @@ func TestAntigravityMarshalToolsAreAllowedForTheSession(t *testing.T) {
 			t.Fatalf("missing read_file allow rule %q in %q", want, allow)
 		}
 	}
-	for _, want := range []string{"command(ssh)", "command(scp)", "command(sftp)", "command(rsync)", "command(sudo)"} {
+	for _, want := range []string{"command(ssh)", "command(scp)", "command(sftp)", "command(rsync)"} {
 		if !slices.Contains(ask, want) {
 			t.Fatalf("missing ask rule %q in %q", want, ask)
 		}
+	}
+	if slices.Contains(ask, "command(sudo)") || !slices.Contains(deny, "command(sudo)") {
+		t.Fatalf("sudo is not denied: ask %q, deny %q", ask, deny)
 	}
 	own := []string{"--settings", `{"theme":"dark"}`, "--print", "x"}
 	if got := allowMarshalToolsForAntigravity(root, own); strings.Count(strings.Join(got, " "), "--settings") != 1 {
@@ -182,7 +185,7 @@ func TestAntigravityMarshalToolsAreAllowedForTheSession(t *testing.T) {
 // Even when the project already has its own .agents/mcp_config.json (so
 // Marshal does not attach or pre-allow mcp(marshal/*)), agy still gets
 // read_file access to Marshal's own state/briefing paths and ask rules for
-// remote-machine and sudo commands.
+// remote-machine commands, and the sudo denial.
 func TestAntigravitySessionSettingsWithUserOwnedWorkspaceMCP(t *testing.T) {
 	root := t.TempDir()
 	ownMCP := filepath.Join(root, ".agents", "mcp_config.json")
@@ -201,7 +204,7 @@ func TestAntigravitySessionSettingsWithUserOwnedWorkspaceMCP(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	allow, ask, _ := parseAntigravitySettingsArg(t, args)
+	allow, ask, deny := parseAntigravitySettingsArg(t, args)
 	if slices.Contains(allow, "mcp(marshal/*)") {
 		t.Fatalf("pre-allowed mcp(marshal/*) despite user-owned mcp_config.json: %q", allow)
 	}
@@ -209,10 +212,13 @@ func TestAntigravitySessionSettingsWithUserOwnedWorkspaceMCP(t *testing.T) {
 	if !slices.Contains(allow, "read_file("+state+"/inbox/)") || !slices.Contains(allow, "read_file("+state+"/briefing/)") {
 		t.Fatalf("missing Marshal state/briefing read_file rules: %q", allow)
 	}
-	for _, want := range []string{"command(ssh)", "command(scp)", "command(rsync)", "command(sudo)"} {
+	for _, want := range []string{"command(ssh)", "command(scp)", "command(rsync)"} {
 		if !slices.Contains(ask, want) {
 			t.Fatalf("missing ask rule %q in %q", want, ask)
 		}
+	}
+	if slices.Contains(ask, "command(sudo)") || !slices.Contains(deny, "command(sudo)") {
+		t.Fatalf("sudo is not denied: ask %q, deny %q", ask, deny)
 	}
 }
 
@@ -249,7 +255,7 @@ func TestAntigravityMarshalLaunchHasNoAutomaticHelloTurn(t *testing.T) {
 	if !slices.Contains(deny, "command(sqlite3)") {
 		t.Fatalf("fresh agy launch missing private-state deny rules: %q", deny)
 	}
-	if !slices.Contains(ask, "command(ssh)") || !slices.Contains(ask, "command(sudo)") {
+	if !slices.Contains(ask, "command(ssh)") || slices.Contains(ask, "command(sudo)") || !slices.Contains(deny, "command(sudo)") {
 		t.Fatalf("fresh agy launch missing ask rules: %q", ask)
 	}
 }
