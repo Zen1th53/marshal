@@ -132,6 +132,13 @@ type Quota struct {
 	PlanAsOf time.Time
 	// Email is the account email already masked by MaskEmail; never raw.
 	Email string
+	// ResetCredits is how many limit resets the account can still use, as
+	// Codex reports it. Nil is unknown: not sent, or read FreshFor ago or
+	// longer. It is never a guessed 0.
+	ResetCredits *int
+	// UsageAllowed is whether Codex lets the account use its plan now. Nil is
+	// unknown, by the same rule; it is never inferred from Windows.
+	UsageAllowed *bool
 	// From, when set, says where the figures came from, in words a person reads
 	// ("codex app-server", "codex session log", "claude config",
 	// "agy /usage").
