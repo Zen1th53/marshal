@@ -106,6 +106,49 @@ func TestTwoTerminalsSeeOneConversation(t *testing.T) {
 	}
 }
 
+// A window prepares its history between opening the view and reading it. A turn
+// that ends meanwhile is still told; one that was over before is not.
+func TestViewTellsATurnThatEndedBeforeItWasRead(t *testing.T) {
+	hostTestHome(t)
+	h := serveTestHost(t, diffTestRepo(t))
+	driver := newHostChatDriver(chattransport.Capabilities{Resume: true})
+	launch := marshalTestLaunch(t, driver.factory())
+	first, _, err := h.LaunchNativeChat(t.Context(), launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := &hostChat{HostSession: first.Conversation(), t: t, host: h, driver: driver}
+	turn := func(id string) {
+		t.Helper()
+		if err := first.Send(t.Context(), chattransport.Turn{ID: id, Text: "work", Owner: true}); err != nil {
+			t.Fatal(err)
+		}
+		chat.received(id)
+	}
+	turn("one")
+	during, _, err := h.LaunchNativeChat(t.Context(), launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver.Finish()
+	chat.idle()
+	after, _, err := h.LaunchNativeChat(t.Context(), launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, v := range map[string]*HostChat{"the first view": first, "a view made in mid-turn": during} {
+		seen := nextEvents(t, v, chattransport.EventResult)
+		if end := seen[len(seen)-1]; end.TurnID != "one" || !slices.Contains(eventKinds(seen), HostTurnBegan) {
+			t.Errorf("%s saw %+v", name, seen)
+		}
+	}
+	after.Events()
+	turn("two")
+	if seen := nextEvents(t, after, HostTurnBegan); seen[len(seen)-1].TurnID != "two" {
+		t.Errorf("a later view was told an old turn: %+v", seen)
+	}
+}
+
 func TestTurnBelongsToWhoeverWroteIt(t *testing.T) {
 	hostTestHome(t)
 	h := serveTestHost(t, diffTestRepo(t))

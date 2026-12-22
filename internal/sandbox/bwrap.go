@@ -103,6 +103,11 @@ func (b *Bwrap) Wrap(request model.SandboxRequest, command []string) (model.Comm
 		bindMode = "--ro-bind"
 	}
 	args = append(args, bindMode, worktree, worktree)
+	hidden, err := hiddenDirArgs(request, worktree)
+	if err != nil {
+		return model.CommandSpec{}, err
+	}
+	args = append(args, hidden...)
 	if request.ScratchHome != "" {
 		home, err := existingDirectory(request.ScratchHome)
 		if err != nil || home == worktree || pathWithin(worktree, home) || pathWithin(home, worktree) {
@@ -226,6 +231,34 @@ func (b *Bwrap) Wrap(request model.SandboxRequest, command []string) (model.Comm
 			Network: request.NetworkAllowed, Reason: isolationReason,
 		},
 	}, nil
+}
+
+// hiddenDirArgs covers the hidden folder of the worktree with an empty one, so
+// that files which appear in it later stay hidden too, and puts the shown
+// folders back read-only.
+func hiddenDirArgs(request model.SandboxRequest, worktree string) ([]string, error) {
+	if request.HiddenDir == "" {
+		if len(request.ShownDirs) > 0 {
+			return nil, fmt.Errorf("%w: shown folders without a hidden one", model.ErrInvalid)
+		}
+		return nil, nil
+	}
+	hidden := filepath.Join(worktree, request.HiddenDir)
+	if info, err := os.Lstat(hidden); err != nil || !info.IsDir() || !pathWithin(worktree, hidden) {
+		return nil, fmt.Errorf("%w: hidden folder %s is not a folder of the worktree", model.ErrInvalid, request.HiddenDir)
+	}
+	args := []string{"--tmpfs", hidden}
+	for _, name := range request.ShownDirs {
+		shown := filepath.Join(hidden, name)
+		if !pathWithin(hidden, shown) {
+			return nil, fmt.Errorf("%w: shown folder %s is not in the hidden one", model.ErrInvalid, name)
+		}
+		// A link could lead to what is hidden.
+		if info, err := os.Lstat(shown); err == nil && info.IsDir() {
+			args = append(args, "--ro-bind", shown, shown)
+		}
+	}
+	return append(args, "--remount-ro", hidden), nil
 }
 
 // outsideReadArgs mounts each requested outside folder read-only at its own

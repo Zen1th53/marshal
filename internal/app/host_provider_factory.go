@@ -118,8 +118,11 @@ type hostCell struct {
 
 var marshalSwitch = []string{"claude", "codex"}
 
-// agyNotTheMarshal: nothing in the start of its conversation keeps agy out of
-// Marshal's private state. The cell may lose it only with that protection.
+// agyNotTheMarshal: agy takes no rules that deny it a file. The hook that asks
+// Marshal before each tool (AgyGuardAnswer) sees the words of a command, not the
+// files it opens, and behind the governed edition's wall no conversation with the
+// real agy was seen to work. The cell may lose it only with proof that the
+// private state is out of its reach.
 var agyNotTheMarshal = &HostRefusal{Reason: "Antigravity cannot be the Marshal in this version, because Marshal cannot yet keep it out of Marshal's own private files.", SwitchTo: marshalSwitch}
 
 var hostCells = func() map[hostCellKey]hostCell {
@@ -128,15 +131,15 @@ var hostCells = func() map[hostCellKey]hostCell {
 		governed := edition == hostEditionGoverned
 		put := func(role HostRole, provider string, c hostCell) { cells[hostCellKey{edition, role, provider}] = c }
 
-		claude := hostCell{prepare: noExtraPreparation, open: openClaude, folders: claudeFolders,
+		claude := hostCell{prepare: claudeDeniesRoot, open: openClaude, folders: claudeFolders,
 			asks: "the owner, for what Claude Code's own settings do not decide", sandbox: "none"}
-		codex := hostCell{prepare: codexAsksOwner, open: openCodex, folders: codexFolders, settings: codexOwnSettings,
+		codex := hostCell{prepare: codexAsksOwner, open: openOwnCodex, folders: codexFolders, settings: codexOwnSettings,
 			asks: "the owner, for what the sandbox does not allow", sandbox: "the project folder"}
 		if governed {
 			codex.prepare = codexKeepsOwnRules
 			codex.asks, codex.sandbox = "the owner's own Codex configuration decides", "the owner's own Codex configuration decides"
 		}
-		agy := hostCell{prepare: agyTakesNoOptions, open: openAgy, folders: foldersOverProtocol,
+		agy := hostCell{prepare: agyTakesTheGuard, open: openGuardedAgy, folders: foldersOverProtocol,
 			asks: "the owner, for every tool the mode does not allow", sandbox: "none"}
 		openCode := hostCell{prepare: openCodeTakesNoOptions, open: openOpenCode, folders: foldersOverProtocol,
 			asks: "the owner, for what the owner's OpenCode configuration does not allow", sandbox: "none"}
@@ -146,6 +149,8 @@ var hostCells = func() map[hostCellKey]hostCell {
 		put(HostRoleSession, "opencode", openCode)
 
 		claude.folders, codex.folders, agy.folders, codex.settings = nil, nil, nil, nil
+		// The Marshal's launch brings these rules along.
+		claude.prepare, codex.open = noExtraPreparation, openCodex
 		claude.confined, claude.safeModes = claudeArgsConfined, []string{"default", "plan", "dontAsk"}
 		claude.sandbox = "no shell; only Marshal's planning folders can be written"
 		claude.free = "Claude Code's own permission modes, as when the owner runs it"
@@ -159,7 +164,10 @@ var hostCells = func() map[hostCellKey]hostCell {
 		if governed {
 			claude.free, codex.free, agy.free = "", "", ""
 			codex.confined = codexProfileConfined
-			agy.sandbox = "the whole project is read-only"
+			// The wall hides the private state itself, and Marshal's program,
+			// which the hook would need, is not behind it.
+			agy.prepare, agy.open = agyTakesNoOptions, openAgy
+			agy.sandbox = "the whole project is read-only, and Marshal's private state is hidden"
 		}
 		put(HostRoleMarshal, "claude", claude)
 		put(HostRoleMarshal, "codex", codex)
@@ -274,6 +282,8 @@ type HostLaunch struct {
 	root   string // the project
 	dir    string // where the agent starts
 	server string // the name of the tool server
+
+	note func(string) // says something to the owner; may be nil
 }
 
 // ErrOtherRights: the conversation still runs with the rights of the other work
@@ -470,6 +480,13 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 	}
 	root := s.runtime.ProjectRoot()
 	l.root, l.dir, l.Args, l.Env = root, root, slices.Clone(l.Args), slices.Clone(l.Env)
+	if len(l.Env) == 0 {
+		// Rules that go into the environment must not replace all of it.
+		l.Env = NativeChatProcessEnv(nil)
+	}
+	if service := s.runtime.Marshal(); service != nil {
+		l.note = service.RecordActivity
+	}
 	if l.Folder != "" {
 		if info, err := os.Stat(l.Folder); err != nil || !info.IsDir() || l.Role != HostRoleSession {
 			return HostSessionStart{}, &HostRefusal{Reason: "The folder this conversation worked in is gone, so it cannot go on."}
@@ -652,7 +669,8 @@ func hostRunner(r chattransport.Runner) chattransport.Runner {
 	return r
 }
 
-// walledRunner starts the provider with the whole project read-only.
+// walledRunner starts the provider with the whole project read-only and without
+// Marshal's private state.
 type walledRunner struct {
 	chattransport.Runner
 	root string

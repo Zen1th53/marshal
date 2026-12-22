@@ -157,7 +157,11 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 		n.chat.cleanup, n.chat.workMode = l.Cleanup, l.WorkMode
 	}
 	n.mu.Unlock()
-	return newHostChat(session), fresh, nil
+	view := newHostChat(session)
+	if fresh {
+		view.since = 0 // a message that waited may have been answered already
+	}
+	return view, fresh, nil
 }
 
 // conversations are those of the host. A host that ends with its terminal has
