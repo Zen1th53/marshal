@@ -125,3 +125,23 @@ echo diagnostic >&2
 		})
 	}
 }
+
+// A program that exits at once and leaves a child holding its output must be
+// answered within the probe's bound, with what it printed.
+func TestProbeReturnsWhileAChildHoldsItsOutput(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	standIn := filepath.Join(t.TempDir(), "standin")
+	if err := os.WriteFile(standIn, []byte("#!/bin/sh\nsleep 60 &\necho version\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for name, probe := range map[string]func(context.Context, string, ...string) (string, error){
+		"command": commandOutput,
+		"git":     gitProbeOutput,
+	} {
+		started := time.Now()
+		out, err := runBounded(t.Context(), probe, standIn)
+		if err != nil || out != "version\n" || time.Since(started) > 6*time.Second {
+			t.Errorf("%s probe = %q, %v after %s", name, out, err, time.Since(started))
+		}
+	}
+}

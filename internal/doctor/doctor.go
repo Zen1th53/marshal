@@ -758,21 +758,12 @@ func commandOutput(ctx context.Context, path string, args ...string) (string, er
 		return "", err
 	}
 	defer cleanup()
-	if runtime.GOOS == "linux" {
-		if err := processgroup.Wrap(command); err != nil {
-			return "", err
-		}
-	} else {
-		release, err := processgroup.WrapParent(command, true)
-		if err != nil {
-			return "", err
-		}
-		defer release()
+	release, err := superviseProbe(command)
+	if err != nil {
+		return "", err
 	}
-	// A context alone cannot interrupt Wait's pipe copies after the direct
-	// child exits. Allow time for supervised shutdown, then close stale pipes.
-	command.WaitDelay = time.Second
-	err = command.Run()
+	defer release()
+	err = exitedProbe(command, command.Run())
 	if ctx.Err() != nil {
 		err = errors.Join(ctx.Err(), err)
 	} else if context.Cause(probeCtx) == workerlaunch.ErrProviderOutputLimit {
@@ -787,11 +778,46 @@ func commandOutput(ctx context.Context, path string, args ...string) (string, er
 	return stdout.buf.String(), nil
 }
 
+// superviseProbe puts a prepared probe and its helpers under a supervisor and
+// bounds the wait for their output: a context alone ends only the program, not
+// the copying from a pipe that something else keeps open.
+func superviseProbe(command *exec.Cmd) (func(), error) {
+	release := func() {}
+	if runtime.GOOS == "linux" {
+		if err := processgroup.Wrap(command); err != nil {
+			return nil, err
+		}
+	} else {
+		var err error
+		if release, err = processgroup.WrapParent(command, true); err != nil {
+			return nil, err
+		}
+	}
+	// Allow time for supervised shutdown, then close stale pipes.
+	command.WaitDelay = time.Second
+	return release, nil
+}
+
+// exitedProbe keeps the answer of a program that succeeded but whose output
+// pipe had to be closed, so a leftover helper does not read as a broken tool.
+func exitedProbe(command *exec.Cmd, err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) && command.ProcessState.Success() {
+		return nil
+	}
+	return err
+}
+
 // gitProbeOutput runs the fixed version and worktree-list diagnostics as the owner.
 func gitProbeOutput(ctx context.Context, path string, args ...string) (string, error) {
 	command := exec.CommandContext(ctx, path, append([]string{"--no-pager"}, args...)...)
 	command.Env = append(command.Environ(), "GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=")
+	release, err := superviseProbe(command)
+	if err != nil {
+		return "", err
+	}
+	defer release()
 	output, err := command.Output()
+	err = exitedProbe(command, err)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
 		if detail := strings.TrimSpace(string(exit.Stderr)); detail != "" {
@@ -810,8 +836,9 @@ func sandboxProbeOutput(ctx context.Context, path string, args ...string) (strin
 	if err := workerlaunch.PrepareSupervised(command); err != nil {
 		return "", err
 	}
+	command.WaitDelay = time.Second
 	output, err := command.Output()
-	if err != nil {
+	if err = exitedProbe(command, err); err != nil {
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return "", fmt.Errorf("%w: %s", err, msg)
 		}
