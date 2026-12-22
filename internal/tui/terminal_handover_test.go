@@ -22,6 +22,7 @@ if [ "$2" = status ]; then
   if [ -f "$SIGNIN_DIR/in" ]; then echo "Logged in"; exit 0; fi
   echo "Not logged in" >&2; exit 1
 fi
+[ "$1" = login ] || { echo "codex-cli 0.169.0"; exit 0; }
 echo x >> "$SIGNIN_DIR/runs"
 case $(wc -l < "$SIGNIN_DIR/runs" | tr -d ' ') in
 1) stty -echo; echo "CODE PLEASE"; read -r code; stty echo
@@ -75,10 +76,12 @@ func TestSignInProgramHasTheTerminalAlone(t *testing.T) {
 
 	dir = t.TempDir()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(signInStandIn), 0o700); err != nil {
+	const code = "marked-q-7431"
+	// Its own values: a provider's program gets a filtered environment.
+	script := strings.Replace(signInStandIn, "\n", "\nSIGNIN_DIR='"+dir+"' SIGNIN_CODE='"+code+"'\n", 1)
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const code = "marked-q-7431"
 	term := ptyharness.Start(t, ptyharness.Options{Cols: 140, Rows: 40, Timeout: 20 * time.Second,
 		Env: append(os.Environ(), "SIGNIN_DIR="+dir, "SIGNIN_CODE="+code, "MARSHAL_WEB_OPEN=0",
 			"CODEX_HOME="+dir, "SIGNIN_BIN="+bin)},
