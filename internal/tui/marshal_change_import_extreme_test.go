@@ -73,9 +73,13 @@ func TestChangeBeforeDeliveryImportsIntoTheSameRun(t *testing.T) {
 	// The state after the merge: the delivery card waits.
 	run = record.Value
 	run.State, run.ApprovalScopeDigest = marshal.Verifying, "sha256:approved"
-	run.Tasks[0].State, run.Tasks[0].ResultCommit = marshal.Merged, run.BaseCommit
-	if _, err := w.store.SetMarshalRun(ctx, w.projectID, runID, run, record.Revision); err != nil {
-		t.Fatal(err)
+	run.Tasks[0].ResultCommit = run.BaseCommit
+	revision := record.Revision
+	for _, state := range []marshal.TaskState{marshal.Dispatched, marshal.HandedIn, marshal.Accepted, marshal.Merged} {
+		run.Tasks[0].State = state
+		if revision, err = w.store.SetMarshalRun(ctx, w.projectID, runID, run, revision); err != nil {
+			t.Fatal(err)
+		}
 	}
 	m := w.marshalSession()
 	m.mu.Lock()
