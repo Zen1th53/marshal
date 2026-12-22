@@ -44,7 +44,7 @@ func (f taskFolder) meets(worker taskFolder) bool {
 	})
 }
 
-// openOnTask is the owner's conversation that is open on this work, or being
+// openOnTaskLocked is the owner's conversation that is open on this work, or being
 // opened: its provider, or empty. The caller holds mu.
 func (s *HostSessions) openOnTaskLocked(work taskFolder) string {
 	if s.opening != nil && s.opening.Work.meets(work) {
@@ -142,12 +142,16 @@ func (s *MarshalService) claimTask(runID string, t marshal.Task) (release func()
 // OwnerConversationOn refuses when a conversation of the owner's own is open on
 // one of these tasks. It says early what claimTask decides.
 func (s *MarshalService) OwnerConversationOn(runID string, tasks ...marshal.Task) error {
+	sessions := s.hostSessions()
+	if sessions == nil {
+		return nil
+	}
+	sessions.mu.Lock()
+	defer sessions.mu.Unlock()
 	for _, t := range tasks {
-		release, err := s.claimTask(runID, t)
-		if err != nil {
-			return err
+		if provider := sessions.openOnTaskLocked(s.taskFolderOf(runID, t)); provider != "" {
+			return ownerConversationRefusal(t.PlanTaskID, provider)
 		}
-		release()
 	}
 	return nil
 }
