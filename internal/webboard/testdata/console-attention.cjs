@@ -527,6 +527,33 @@ async function codexAccount() {
   v.update({console: {mode: "auto"}, act: {tokens: {}}});
   assert.equal(v.root.all("SECTION").length, 0);
   v.destroy();
+
+  // A click that crossed a moving figure is refused and can be made again,
+  // also when the new frame came before the refusal. An unknown outcome
+  // stays closed: it may have been carried out.
+  for (const early of [false, true]) {
+    const replies = [{status: "stale", text: "The card changed."}, {status: "unknown"}], cards = [];
+    const w = mount({decide(c, extra, label, shown) { cards.push(shown.act.card); return replies.shift(); }});
+    w.update(at("a", "1h05m"));
+    now += 500;
+    const b = w.button("Wait for reset");
+    b.click();
+    if (early) w.update(at("b", "1h04m"));
+    await settle();
+    if (!early) {
+      assert.equal(b.attrs["aria-disabled"], "true");
+      w.update(at("b", "1h04m"));
+    } else w.update(at("b", "1h04m"));
+    assert.equal(b.attrs["aria-disabled"], undefined);
+    b.click();
+    await settle();
+    assert.deepEqual(cards, ["a", "b"]);
+    w.update(at("c", "1h03m"));
+    b.click();
+    assert.equal(cards.length, 2);
+    assert.equal(b.attrs["aria-disabled"], "true");
+    w.destroy();
+  }
 }
 
 async function longDiff() {
