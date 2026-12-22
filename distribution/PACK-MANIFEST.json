@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "f64c095a8f54b936d1eb4725a8e90e2ca26c37477bb37a8c69d067df03429138",
-      "bytes": 229056
+      "sha256": "e37406b02790f7e57b32019991e946c8928d36fc1902f518789dedc52cd7d13d",
+      "bytes": 229646
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "0db1f57d4810bbb6b17dbdd51c8854ca99d5477763768ba59c50507a4c4d25ae",
-      "bytes": 63809
+      "sha256": "a5593ec336c0abb306f2c07c3119055d26fe9e9ff057c2d151bb54cf38148fa2",
+      "bytes": 67720
     },
     {
       "path": "docs/bug-reports.md",
@@ -561,8 +561,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "760bfb7f2b536b1f46c13287dbb5e77a6b57c8ae4a706ec3a3e929558e6a85b4",
-      "bytes": 198222
+      "sha256": "a77d9553de9553e6dd52a208eaf7255ebc8dc66c2eae6d2a81c67487891c9344",
+      "bytes": 200549
     },
     {
       "path": "docs/getting-started.md",
@@ -631,8 +631,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "aa6cd0109792800b97f0abda18643fcbdf7f639dc92adbcfdeb9e6a2a2492b22",
-      "bytes": 32165
+      "sha256": "eb2dc63d6bf7eaaf24cbafb321fd8d845f4fc5836efae093fab40a25c915c073",
+      "bytes": 33797
     },
     {
       "path": "docs/requirements.txt",
