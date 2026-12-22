@@ -147,6 +147,9 @@ func (b *panelBody) taskRows(p *Panels, canOpen bool) {
 			text = b.field(text, b.width-3-w) + " " + b.field(t.worker, w)
 		}
 		b.item(i == p.task, "", text, statusNormal)
+		for _, timing := range t.timing {
+			b.row("  "+strings.ReplaceAll(timing, " · ", b.glyph(" · ", " - ")), statusMuted)
+		}
 	}
 }
 

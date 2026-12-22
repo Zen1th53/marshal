@@ -169,6 +169,36 @@ export function createConsoleTasks(root, view, hooks = {}) {
     return row;
   }
 
+  // tickLanes updates el and sig in place by frame index. Keep those
+  // nodes across idle redraws so they never jump back to the snapshot.
+  function workerMeta(row, text, items, id) {
+    const parts = [];
+    for (const [index, lane] of (items || []).entries()) {
+      if (!lane.task) continue;
+      const subject = lane.reviewing ? lane.task.replace(/^review /, "") : lane.task;
+      if (!id || (subject !== id && !subject.startsWith(id + " "))) continue;
+      const signal = lane.signal;
+      const elapsed = lane.elapsedSec > 0 && signal?.state !== "exited";
+      const beat = signal?.at && ["live", "quiet"].includes(signal.state) && lane.lastSignalSec >= 0;
+      if (!elapsed && !beat) continue;
+      const sep = () => (text || parts.length) ? " · " : "";
+      if (lane.name) parts.push([sep() + lane.name]);
+      if (elapsed) parts.push([sep(), "el", index, lane.elapsedSec]);
+      if (beat) parts.push([sep() + "last signal ", "sig", index, lane.lastSignalSec]);
+    }
+    const key = JSON.stringify([text, parts]);
+    if (row.metaKey === key) return;
+    row.metaKey = key;
+    row.meta.textContent = text;
+    for (const [prefix, cls, index, seconds] of parts) {
+      if (prefix) node(row.meta, "span", "", prefix);
+      if (!cls) continue;
+      const value = (seconds >= 60 ? Math.floor(seconds / 60) + "m " : "") + seconds % 60 + "s";
+      const span = node(row.meta, "span", cls, value + (cls === "sig" ? " ago" : ""));
+      span.setAttribute("data-lane", String(index));
+    }
+  }
+
   function fill(row) {
     const {frame, task, detail, runId} = row;
     const steps = [];
@@ -220,8 +250,9 @@ export function createConsoleTasks(root, view, hooks = {}) {
       if (before !== row.item) list.insertBefore(row.item, before || null);
       Object.assign(row, {frame, task: t, detail: e, runId});
       setText(row.name, [id, reviews ? e.title : t.title].filter(Boolean).join(" "));
-      setText(row.meta, reviews ? e.reviewer || "" : words(t.writer, t.model, t.effort,
-        t.returns && "Sent back " + t.returns + "×", !["building", "review", "waiting"].includes(t.state) && t.state));
+      workerMeta(row, reviews ? e.reviewer || "" : words(t.writer, t.model, t.effort,
+        t.returns && "Sent back " + t.returns + "×", !["building", "review", "waiting"].includes(t.state) && t.state),
+        reviews ? null : frame.lanes?.items, id);
       setText(row.result, reviews ? verdicts.get(e.verdict) || e.verdict || "" : "");
       row.result.className = "ct-result" + (reviews && e.verdict === "accept" ? " ct-ok" :
         reviews && ["return", "reassign", "escalate"].includes(e.verdict) ? " ct-warn" : "");

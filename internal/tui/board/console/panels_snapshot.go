@@ -43,7 +43,40 @@ func (s PanelSnapshot) text(raw string) string {
 	return statusText(redaction.RedactContent(raw, s.KnownSecrets))
 }
 
-type panelTask struct{ id, lane, name, worker string }
+type panelTask struct {
+	id, lane, name, worker string
+	timing                 []string
+}
+
+// A lane carries the task ID followed by its title, with a review prefix
+// for reviewers. Match the whole ID so T1 never picks up T10's clock.
+func (s PanelSnapshot) taskTiming(id string) []string {
+	var rows []string
+	for _, l := range s.Board.Lanes.Items {
+		task := l.Task
+		if l.Reviewing {
+			task = strings.TrimPrefix(task, "review ")
+		}
+		if id == "" || task != id && !strings.HasPrefix(task, id+" ") {
+			continue
+		}
+		var times []string
+		if l.Elapsed >= time.Second && l.Signal.State != vm.SignalExited {
+			times = append(times, l.Elapsed.Truncate(time.Second).String())
+		}
+		if !l.Signal.At.IsZero() && l.LastSignal >= 0 && !l.Signal.At.After(s.Board.Now) {
+			times = append(times, "last signal "+l.LastSignal.Truncate(time.Second).String()+" ago")
+		}
+		if len(times) > 0 {
+			if l.Name != "" {
+				times = append([]string{s.text(l.Name)}, times...)
+			}
+			rows = append(rows, strings.Join(times, " · "))
+		}
+	}
+	return rows
+}
+
 type panelSample struct{ cpu, mem, temp, disk int }
 
 // Sync refreshes just the open panel. Call after opening or switching panels
@@ -75,7 +108,9 @@ func (p *Panels) Sync(c PanelControls, s PanelSnapshot) {
 			if !slices.Contains(lanes, lane) {
 				lanes = append(lanes, lane)
 			}
-			groups[lane] = append(groups[lane], panelTask{t.ID, lane, s.text(t.ID + " " + t.Title), s.text(t.WriterWords())})
+			groups[lane] = append(groups[lane], panelTask{
+				id: t.ID, lane: lane, name: s.text(t.ID + " " + t.Title), worker: s.text(t.WriterWords()), timing: s.taskTiming(t.ID),
+			})
 		}
 		p.tasks = nil
 		p.task = 0
