@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "16abc77fd25a4819c420f2b953ef37eb53e7f5a57bb048ca53670c353ad2e866",
-      "bytes": 27086
+      "sha256": "dc5a0619f3edf65b7910f086ae2722384ba5713e20d0265a1b9ca8afc1e81c7b",
+      "bytes": 27146
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -571,13 +571,13 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "98ea923d523a8020698a2d0b4149cf79fc4a27ba4fcd26b86fd1422e39af74e2",
-      "bytes": 33395
+      "sha256": "c434b892c495affaa3993a603eeb7098ebff1b4efda2e259308090f4701fd1d5",
+      "bytes": 33456
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "bdc7ed08277d83c8a6179e8435df3aa537638f5fcc7f84cf4b48ccd1ccb0b5df",
-      "bytes": 55725
+      "sha256": "112e2b70a26742d7e688ea5d234c82404cd22696ffc102c4bcf0b2c45ca3f04e",
+      "bytes": 55838
     },
     {
       "path": "docs/index.md",
