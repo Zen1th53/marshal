@@ -56,10 +56,7 @@ func text(id, s string) {
 }
 
 func options(model string) []object {
-	variant := ""
-	if base, v, ok := strings.Cut(strings.TrimPrefix(model, "acme/"), "/"); ok {
-		model, variant = "acme/"+base, v
-	}
+	model, variant, _ := strings.Cut(model, "#")
 	return []object{
 		{"id": "model", "category": "model", "currentValue": model},
 		{"id": "effort", "category": "thought_level", "currentValue": variant},
@@ -74,7 +71,7 @@ func syntheticAgent(does string) {
 		os.Exit(9)
 	}
 	fmt.Println("starting up") // not a message
-	prompts, prompt := 0, json.RawMessage(nil)
+	prompts, prompt, chosen := 0, json.RawMessage(nil), ""
 	done := func(reason string) { say(object{"id": prompt, "result": object{"stopReason": reason}}) }
 	fail := func(id json.RawMessage, code int, message string, data object) {
 		say(object{"id": id, "error": object{"code": code, "message": message, "data": data}})
@@ -101,7 +98,7 @@ func syntheticAgent(does string) {
 			ID     json.RawMessage
 			Method string
 			Params struct {
-				Value string
+				ConfigID, Value string
 			}
 		}
 		_ = json.Unmarshal(lines.Bytes(), &m)
@@ -122,14 +119,19 @@ func syntheticAgent(does string) {
 			case "unknown-model":
 				fail(m.ID, -32602, "model not found: "+m.Params.Value, nil)
 			case "other-variant":
-				say(object{"id": m.ID, "result": object{"configOptions": options("acme/chosen/low")}})
+				say(object{"id": m.ID, "result": object{"configOptions": options("acme/chosen#low")}})
 			case "other-model":
 				say(object{"id": m.ID, "result": object{"configOptions": options("acme/default")}})
 			case "nameless-model":
 				say(object{"id": m.ID, "result": object{"configOptions": []object{}}})
 			default:
 				update(object{"sessionUpdate": "available_commands_update"})
-				say(object{"id": m.ID, "result": object{"configOptions": options(m.Params.Value)}})
+				if m.Params.ConfigID == "effort" {
+					chosen += "#" + m.Params.Value
+				} else {
+					chosen = m.Params.Value
+				}
+				say(object{"id": m.ID, "result": object{"configOptions": options(chosen)}})
 			}
 		case "session/prompt":
 			prompts, prompt = prompts+1, m.ID
@@ -434,9 +436,12 @@ func TestWorkerThatOnlyAsksIsStopped(t *testing.T) {
 
 func TestModelIsPinnedBeforeTheFirstMessage(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ model, value string }{
-		{"acme/chosen", "acme/chosen"},
-		{"acme/chosen#high", "acme/chosen/high"},
+	for _, tc := range []struct {
+		model string
+		set   []string
+	}{
+		{"acme/chosen", []string{"model=acme/chosen"}},
+		{"acme/chosen#high", []string{"model=acme/chosen", "effort=high"}},
 	} {
 		req := newRequest(t)
 		req.Model = "ignored/because-resolved"
@@ -446,9 +451,16 @@ func TestModelIsPinnedBeforeTheFirstMessage(t *testing.T) {
 		if err != nil || got.Model != tc.model {
 			t.Fatalf("%s: model %q, %v", tc.model, got.Model, err)
 		}
-		_, messages := a.sent(t)
-		if p := messages[2].Params; p.ConfigID != "model" || p.Value != tc.value || p.SessionID != "ses-1" {
-			t.Fatalf("%s: %+v", tc.model, p)
+		methods, messages := a.sent(t)
+		var set []string
+		for _, m := range messages[2:slices.Index(methods, "session/prompt")] {
+			if m.Method != "session/set_config_option" || m.Params.SessionID != "ses-1" {
+				t.Fatalf("%s: %+v", tc.model, m)
+			}
+			set = append(set, m.Params.ConfigID+"="+m.Params.Value)
+		}
+		if !slices.Equal(set, tc.set) {
+			t.Fatalf("%s: set %q", tc.model, set)
 		}
 	}
 
@@ -470,7 +482,7 @@ func TestAnotherModelNeverGetsTheTask(t *testing.T) {
 	t.Parallel()
 	for does, want := range map[string]string{
 		"unknown-model":  "model not found: acme/chosen",
-		"other-model":    "OpenCode uses model acme/default; the task names acme/chosen",
+		"other-model":    `OpenCode uses model "acme/default"; chosen was "acme/chosen"`,
 		"nameless-model": "does not say which model",
 	} {
 		t.Run(does, func(t *testing.T) {
@@ -488,7 +500,7 @@ func TestAnotherModelNeverGetsTheTask(t *testing.T) {
 	}
 	a := newAgent(t, "other-variant")
 	a.ResolveModel = func(context.Context, driver.Request) (string, error) { return "acme/chosen#high", nil }
-	if _, _, err := a.run(t, newRequest(t)); err == nil || !strings.Contains(err.Error(), `uses variant "low" of model acme/chosen; the task names acme/chosen#high`) {
+	if _, _, err := a.run(t, newRequest(t)); err == nil || !strings.Contains(err.Error(), `OpenCode uses level "low"; chosen was "high"`) {
 		t.Fatalf("%v", err)
 	}
 	if methods, _ := a.sent(t); slices.Contains(methods, "session/prompt") {

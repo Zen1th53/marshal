@@ -184,7 +184,7 @@ func (w *Workspace) storeUsage(qs []usage.Quota) bool {
 	}
 	w.usage.quotas, w.usage.read = qs, true
 	w.usage.mu.Unlock()
-	// A move to another Codex home that MARSHAL made by itself is said once.
+	// The question about a spent Codex home, and the owner's answer, are said once.
 	for _, note := range w.polling.CodexHomeNotes() {
 		w.RecordActivity(note)
 	}

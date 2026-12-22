@@ -14,7 +14,7 @@ import (
 
 const (
 	wantClaudeRootDeny  = `"Bash(sudo:*)","Bash(doas:*)","Bash(/usr/bin/sudo:*)","Bash(/bin/sudo:*)","Bash(/usr/local/bin/sudo:*)","Bash(/opt/homebrew/bin/sudo:*)","Bash(/run/wrappers/bin/sudo:*)","Bash(/usr/bin/doas:*)","Bash(/bin/doas:*)","Bash(/usr/local/bin/doas:*)","Bash(/opt/homebrew/bin/doas:*)","Bash(/run/wrappers/bin/doas:*)"`
-	wantClaudeStateDeny = `"deny":["Read(./.marshal/state.db*)","Edit(./.marshal/state.db*)","Read(./.marshal/knowledge/**)","Edit(./.marshal/knowledge/**)","Read(./.marshal/backups/**)","Edit(./.marshal/backups/**)","Read(./.marshal/architecture/**)","Edit(./.marshal/architecture/**)","Bash(sqlite3:*)","Bash(tmux:*)","WebFetch(domain:127.0.0.1)","WebFetch(domain:localhost)","Read(//proc/**)",` + wantClaudeRootDeny + `]`
+	wantClaudeStateDeny = `"deny":["Read(./.marshal/state.db*)","Edit(./.marshal/state.db*)","Read(./.marshal/host-journal.db*)","Edit(./.marshal/host-journal.db*)","Read(./.marshal/knowledge/**)","Edit(./.marshal/knowledge/**)","Read(./.marshal/backups/**)","Edit(./.marshal/backups/**)","Read(./.marshal/architecture/**)","Edit(./.marshal/architecture/**)","Bash(sqlite3:*)","Bash(tmux:*)","WebFetch(domain:127.0.0.1)","WebFetch(domain:localhost)","Read(//proc/**)",` + wantClaudeRootDeny + `]`
 	// wantClaudeStateSettings is the governed edition's Claude Marshal chat
 	// --settings, and every edition's under small-tasks rights.
 	wantClaudeStateSettings = `{"permissions":{` + wantClaudeStateDeny + `}}`
@@ -127,6 +127,8 @@ func TestCodexMarshalProfileDeniesPrivateState(t *testing.T) {
 		`".marshal/marshal"="write"`, `".marshal/proposals"="write"`,
 		`".marshal/state.db"="none"`, `".marshal/state.db-wal"="none"`, `".marshal/state.db-shm"="none"`,
 		`".marshal/state.db-journal"="none"`, `".marshal/knowledge"="none"`, `".marshal/backups"="none"`, `".marshal/architecture"="none"`,
+		`".marshal/host-journal.db"="none"`, `".marshal/host-journal.db-wal"="none"`, `".marshal/host-journal.db-shm"="none"`,
+		`".marshal/host-journal.db-journal"="none"`, `".marshal/host-journal.db.lock"="none"`,
 	} {
 		if !strings.Contains(filesystem, entry) {
 			t.Fatalf("profile %q lacks %s", filesystem, entry)
@@ -164,6 +166,11 @@ func TestAntigravityMarshalChatDeniesPrivateState(t *testing.T) {
 			"read_file(" + state + "/state.db-wal)", "write_file(" + state + "/state.db-wal)",
 			"read_file(" + state + "/state.db-shm)", "write_file(" + state + "/state.db-shm)",
 			"read_file(" + state + "/state.db-journal)", "write_file(" + state + "/state.db-journal)",
+			"read_file(" + state + "/host-journal.db)", "write_file(" + state + "/host-journal.db)",
+			"read_file(" + state + "/host-journal.db-wal)", "write_file(" + state + "/host-journal.db-wal)",
+			"read_file(" + state + "/host-journal.db-shm)", "write_file(" + state + "/host-journal.db-shm)",
+			"read_file(" + state + "/host-journal.db-journal)", "write_file(" + state + "/host-journal.db-journal)",
+			"read_file(" + state + "/host-journal.db.lock)", "write_file(" + state + "/host-journal.db.lock)",
 			"read_file(" + state + "/knowledge/)", "write_file(" + state + "/knowledge/)",
 			"read_file(" + state + "/backups/)", "write_file(" + state + "/backups/)",
 			"read_file(" + state + "/architecture/)", "write_file(" + state + "/architecture/)",
@@ -195,6 +202,17 @@ func TestAntigravityMarshalChatDeniesPrivateState(t *testing.T) {
 			if strings.Contains(rule, ".marshal"+open) {
 				t.Fatalf("deny rule %q closes a Marshal path", rule)
 			}
+		}
+	}
+}
+
+// The journal of conversations is closed to an OpenCode Marshal chat too.
+func TestOpenCodeRulesCoverTheJournal(t *testing.T) {
+	permission := map[string]any{}
+	openCodeMarshalStateDeny(permission)
+	for _, tool := range []string{"read", "edit", "bash"} {
+		if rules := permission[tool].(map[string]any); rules["*.marshal/host-journal.db*"] != "deny" {
+			t.Errorf("%s rules %v", tool, rules)
 		}
 	}
 }

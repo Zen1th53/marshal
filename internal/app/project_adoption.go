@@ -68,14 +68,22 @@ func adoptProjectState(ctx context.Context, layout project.Layout, database *sto
 	if !found {
 		return projectid.ErrNotBound
 	}
-	// Only project-local process state is discarded. The old socket, tmux
-	// server and provider sessions may still belong to the original checkout.
-	for _, name := range []string{
+	// Only project-local process state is discarded. The old socket, terminal
+	// sessions and provider sessions may still belong to the original checkout.
+	// worker-attempts names processes of the old folder, and tmux-panes and
+	// tmux-outcomes are what earlier versions kept of them.
+	reset := []string{
 		"pid", "runtime.sock", "auth_tokens.json",
 		"runtime/control-centre-instance", "runtime/control-centre-binary",
 		"tmux-chat.json", "tmux-panes", "tmux-outcomes", "briefing", "proposals", "inject-channel",
-		"recovery", "launches", "knowledge/worktrees",
-	} {
+		"recovery", "launches", "knowledge/worktrees", workerAttemptsDir,
+	}
+	if copied {
+		// The original still has the output its workers saved. After a move
+		// this is the only one, so it stays.
+		reset = append(reset, workerOutputDir)
+	}
+	for _, name := range reset {
 		if err := os.RemoveAll(statepath.Path(layout.Root, name)); err != nil {
 			return fmt.Errorf("reset adopted project's %s: %w", name, err)
 		}

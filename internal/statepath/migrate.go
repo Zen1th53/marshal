@@ -106,7 +106,7 @@ func Prepare(root string, repairs ...func(string, string) error) error {
 		return fmt.Errorf("close the running Marshal windows before migrating .marshal-extreme: %w", err)
 	}
 	// The former engine also has native provider sessions outside this lock.
-	// Require their runtime socket to be closed rather than contacting tmux.
+	// Require their runtime socket to be closed rather than contacting them.
 	if _, err := os.Lstat(filepath.Join(source, "runtime.sock")); err == nil {
 		return fmt.Errorf("close the old Marshal runtime before migration; if stopped, remove its stale runtime.sock after backing up .marshal-extreme")
 	} else if !os.IsNotExist(err) {
