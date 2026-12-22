@@ -9,12 +9,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // The Marshal chat reads MARSHAL's state through MARSHAL's tools only. Its
-// state database, the database's journal files, the knowledge index and the
+// state database, the host's journal of conversations (it holds the exact text
+// of waiting messages), the side files of both, the knowledge index and the
 // database backups are MARSHAL's private state: a Marshal that opens them
 // itself (agy once ran sqlite3 on .marshal/state.db to work out a decision)
 // reads around the tools and can act on a half-written or stale state. Where
@@ -53,8 +55,8 @@ import (
 // The architecture review's directory (.marshal/architecture/) is private
 // state as well: its review state is the owner's Accept record, and the
 // Marshal reads the architecture through its tools only. tmux is denied as a
-// command too: the Board runs in a pane of MARSHAL's tmux server, and a
-// Marshal that reads or types into that pane acts as the owner. Codex's
+// command too: the Board can run in a tmux pane, and a Marshal that reads or
+// types into that pane acts as the owner. Codex's
 // read-only profile already refuses the tmux socket (its sandbox has no
 // network), so Claude, agy and OpenCode get a command rule.
 
@@ -66,6 +68,11 @@ func marshalPrivateStatePaths() []string {
 		"state.db-wal",
 		"state.db-shm",
 		"state.db-journal",
+		hostlog.FileName,
+		hostlog.FileName + "-wal",
+		hostlog.FileName + "-shm",
+		hostlog.FileName + "-journal",
+		hostlog.FileName + ".lock",
 		"knowledge/",
 		"backups/",
 		"architecture/",
@@ -85,10 +92,10 @@ func codexMarshalStateFilesystem() []string {
 
 // claudeMarshalStateDenyRules are the Claude Code deny rules for MARSHAL's
 // private state, relative to the project (the launch's working directory).
-// One "state.db*" pattern covers the database and its journal files. The rules
+// One pattern covers a database and all of its side files. The rules
 // that refuse commands run as root go with them.
 func claudeMarshalStateDenyRules() []string {
-	patterns := []string{"./" + statepath.DirName + "/state.db*"}
+	patterns := []string{"./" + statepath.DirName + "/state.db*", "./" + statepath.DirName + "/" + hostlog.FileName + "*"}
 	for _, rel := range marshalPrivateStatePaths() {
 		if strings.HasSuffix(rel, "/") {
 			patterns = append(patterns, "./"+statepath.DirName+"/"+rel+"**")
@@ -103,7 +110,7 @@ func claudeMarshalStateDenyRules() []string {
 
 // claudeMarshalDenyCommands are the shell commands the Claude Marshal chat may
 // never run: sqlite3 reads MARSHAL's state database behind its tools, and
-// tmux reads or types into the owner's Board pane. WebFetch of this
+// tmux reads or types into a pane where the owner has the Board open. WebFetch of this
 // computer's loopback is denied too: the owner's review page and Web Board
 // listen there, and the Marshal has no business with either. So is reading
 // /proc: a browser the opener started keeps the link it was given in its
