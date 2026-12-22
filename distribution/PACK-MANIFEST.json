@@ -2971,8 +2971,8 @@
     },
     {
       "path": "internal/app/host_session_outbox_test.go",
-      "sha256": "de77904c5e383b14bd00da56108af844a15ff8296d12b54fd7044dd157c84eec",
-      "bytes": 26579
+      "sha256": "ca4cac8699fdfaedff9887a889a4262959f1ccdc6cfdd27b35be9d6e16edc50d",
+      "bytes": 26883
     },
     {
       "path": "internal/app/host_setting_decision_extreme_test.go",
