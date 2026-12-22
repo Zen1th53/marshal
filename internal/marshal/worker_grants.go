@@ -56,8 +56,11 @@ func WorkerGrants(raw string, dirs bool) ([]string, error) {
 				}
 				return r
 			}, strings.Fields(p)[0])
-			switch filepath.Base(program) {
-			case "sh", "bash", "zsh", "sudo", "doas", "rm":
+			switch name := filepath.Base(program); name {
+			case "sudo", "doas":
+				// The store refuses the other ways to root in the same words.
+				return nil, fmt.Errorf("worker-allow-commands cannot use %s. Marshal never uses sudo; run that command yourself.", name)
+			case "sh", "bash", "zsh", "rm":
 				return nil, fmt.Errorf("worker-allow-commands: %q cannot be granted to workers.", DisplayWorkerGrant(p))
 			}
 		}

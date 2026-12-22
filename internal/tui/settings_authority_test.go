@@ -63,12 +63,15 @@ func TestOutsideProgramRefusalReadsPlainly(t *testing.T) {
 		t.Skip("this edition has no worker commands")
 	}
 	_, w := settingsWorkspace(t)
-	const line = "/marshal settings worker-allow-commands doas make"
-	_, err := NewCommandHandler(w).Handle(t.Context(), line)
-	if err == nil {
-		t.Fatal("the command was granted")
-	}
-	if got, want := plainCommandError(line, err), "worker-allow-commands cannot use doas. Marshal never uses sudo; run that command yourself."; got != want {
-		t.Fatalf("answer %q, want %q", got, want)
+	// sudo and doas are refused when the list is read, the others by the store.
+	for _, program := range []string{"doas", "sudo", "pkexec"} {
+		line := "/marshal settings worker-allow-commands " + program + " make"
+		_, err := NewCommandHandler(w).Handle(t.Context(), line)
+		if err == nil {
+			t.Fatalf("%s was granted", program)
+		}
+		if got, want := plainCommandError(line, err), "worker-allow-commands cannot use "+program+". Marshal never uses sudo; run that command yourself."; got != want {
+			t.Errorf("answer %q, want %q", got, want)
+		}
 	}
 }
