@@ -250,8 +250,7 @@ func threadSources(snapshot vm.Thread, records []vm.ThreadRecord) map[uint64]*th
 
 // mapThread consumes only the verified projection and its full masking policy.
 func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identities []string, sources map[uint64]*threadSource) *Thread {
-	known := append([]string{source}, identities...)
-	known = append(known, secrets...)
+	known := threadKnown{ids: append([]string{source}, identities...), secrets: secrets}
 	out := &Thread{Resync: snapshot.Resync, Truncated: snapshot.Truncated, Turns: []ThreadTurn{}}
 	if !snapshot.Available || len(snapshot.Turns) == 0 {
 		if snapshot.Resync {
@@ -379,12 +378,6 @@ func threadState(state vm.ThreadState, kind chattransport.EventKind, inactive bo
 	return string(vm.ThreadUnavailable)
 }
 
-// Private masks a home directory but leaves its descendants visible.
-// Withhold path-bearing tokens, including relative and Windows paths.
-var threadQuotedPath = regexp.MustCompile(`"[^"]*[/\\][^"]*(?:"|$)|(?:^|[\s(\[{=,:;|&])('[^']*[/\\][^']*(?:'|$))|` +
-	"`[^`]*[/\\\\][^`]*(?:`|$)")
-var threadPath = regexp.MustCompile(`[^\s/\\]*[/\\]\S*`)
-
 // Mask joined values at their original offsets, including partial links.
 var threadCredentials = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:^|[^a-z0-9_-])--?(?:[a-z0-9]+[-_])*` +
@@ -393,6 +386,23 @@ var threadCredentials = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\bauthorization\s*:\s*(?:basic|bearer)\s+([^\s,;]+)`),
 	regexp.MustCompile(`\?t=(…?[A-Za-z0-9_-]+)`),
 	regexp.MustCompile(regexp.QuoteMeta(redaction.Marker) + `([^\s,;]+)`),
+}
+
+// Private masks a home folder inside one row. One that starts in a row and
+// ends in the next is only visible in the joined text.
+var threadHome = regexp.MustCompile("(?:^|[\\s\"'`=:(\\[,])(/(?:Users|home)/[A-Za-z0-9_.@%+~-]+)")
+
+func threadSplitHomes(text string, rows []string, masked []byte) {
+	for _, span := range threadHome.FindAllStringSubmatchIndex(text, -1) {
+		edge := 0
+		for _, row := range rows {
+			edge += len(row)
+			if span[2] < edge && edge < span[3] {
+				clear(masked[span[2]:span[3]])
+				break
+			}
+		}
+	}
 }
 
 func (out *Thread) normalize(text string) string {
@@ -407,7 +417,7 @@ func (out *Thread) normalize(text string) string {
 
 var threadControlSequence = regexp.MustCompile(`(?:\x1b\[|\x{9b})[0-?]*[ -/]*(?:[@-~]|$)`)
 
-func (out *Thread) maskField(text string, src *threadSource, known, secrets []string, partial bool) string {
+func (out *Thread) maskField(text string, src *threadSource, known threadKnown, secrets []string, partial bool) string {
 	field := out.normalize(text)
 	if src == nil {
 		// Projection-only callers have no original offsets.
@@ -420,7 +430,7 @@ func (out *Thread) maskField(text string, src *threadSource, known, secrets []st
 
 // Detect on both sides of each original boundary before clipping, sanitizing
 // or replacing any matches. Only bytes from the verified display can survive.
-func (out *Thread) maskFields(fields []string, sources []*threadSource, known, secrets []string, partial, clipped bool) {
+func (out *Thread) maskFields(fields []string, sources []*threadSource, known threadKnown, secrets []string, partial, clipped bool) {
 	original := make([]string, len(fields))
 	for i, src := range sources {
 		// A malformed observation can stop the VM before a later delta
@@ -442,6 +452,7 @@ func (out *Thread) maskFields(fields []string, sources []*threadSource, known, s
 			clear(masked[span[2]:span[3]])
 		}
 	}
+	threadSplitHomes(text, original, masked)
 	display := maskThreadText(strings.Join(fields, ""), known, partial)
 	for i, field := range fields {
 		raw := original[i]
@@ -528,9 +539,9 @@ func threadApplyMask(dst []byte, field, raw string, masked []byte) {
 
 // Match against the original text so one replacement cannot hide part of
 // an overlapping value. NUL marks withheld bytes until display splits rows.
-func maskThreadText(text string, known []string, partial bool) []byte {
+func maskThreadText(text string, known threadKnown, partial bool) []byte {
 	masked := []byte(text)
-	for _, value := range known {
+	for _, value := range slices.Concat(known.ids, known.secrets) {
 		if value == "" {
 			continue
 		}
@@ -547,28 +558,29 @@ func maskThreadText(text string, known []string, partial bool) []byte {
 	if partial {
 		clear(masked[len(text)-threadSuffix(text, known):])
 	}
-	for _, span := range threadQuotedPath.FindAllStringSubmatchIndex(text, -1) {
-		if span[2] >= 0 {
-			span = span[2:]
-		}
-		clear(masked[span[0]:span[1]])
-	}
-	for _, span := range threadPath.FindAllStringIndex(text, -1) {
-		if text[span[0]:span[1]] != "/marshal" {
-			clear(masked[span[0]:span[1]])
-		}
-	}
 	return masked
 }
 
 var threadMask = regexp.MustCompile("\x00+")
 
+// threadKnown holds the literals a conversation must not show: the chat's own
+// identities and the project's known secrets.
+type threadKnown struct{ ids, secrets []string }
+
+// The first letters of an identity, such as the "i" of "item_3", are also
+// the end of an ordinary word. They tell nothing until they are this long.
+const threadIDPrefix = 4
+
 // A delta, final block or byte cap can end inside a known value.
-func threadSuffix(text string, known []string) int {
+func threadSuffix(text string, known threadKnown) int {
+	return max(threadCut(text, known.ids, threadIDPrefix), threadCut(text, known.secrets, 1))
+}
+
+func threadCut(text string, values []string, least int) int {
 	cut := 0
-	for _, secret := range known {
-		for n := min(len(text), len(secret)-1); n > cut; n-- {
-			if strings.HasSuffix(text, secret[:n]) {
+	for _, value := range values {
+		for n := min(len(text), len(value)-1); n > cut && n >= least; n-- {
+			if strings.HasSuffix(text, value[:n]) {
 				cut = n
 				break
 			}
@@ -580,12 +592,6 @@ func threadSuffix(text string, known []string) int {
 func (out *Thread) display(masked []byte, secrets []string) string {
 	text := threadMask.ReplaceAllString(string(masked), redaction.Marker)
 	text = redaction.RedactContent(text, secrets)
-	text = threadPath.ReplaceAllStringFunc(text, func(token string) string {
-		if token == "/marshal" {
-			return token
-		}
-		return redaction.Marker
-	})
 	if len(text) > threadDisplayBytes {
 		out.Truncated = true
 		text = strings.ToValidUTF8(text[:threadDisplayBytes], "")

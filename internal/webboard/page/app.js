@@ -204,6 +204,27 @@
     return { name: name, task: name === "work" && parts[1] ? parts[1] : "" };
   }
   var conversation, conversationProject, conversationOwner, conversationLoading, conversationClosed;
+  // An unsent message stays with its project in this tab, across a reload.
+  function consoleDraft(project, text) {
+    var key = "marshal-board-draft-" + project;
+    try {
+      if (text === undefined) return sessionStorage.getItem(key) || "";
+      if (text) sessionStorage.setItem(key, text);
+      else sessionStorage.removeItem(key);
+    } catch (e) { /* Without storage the text is only in the box. */ }
+    return text || "";
+  }
+  // sayFromConsole is Home's own message box for a Console without a chat
+  // launch to bind to. The Board's answer is the composer's.
+  function sayFromConsole(text) {
+    var max = frame && frame.act ? frame.act.sayMax : 0, step = followedRequest;
+    if (max && text.length > max) return Promise.resolve({message: "Too long: at most " + max + " characters."});
+    if (pending) return Promise.resolve({message: "Wait for the previous action to finish."});
+    return act({action: "say", text: text}, "Send").then(function (ok) {
+      if (ok) return {accepted: true, replies: followedRequest === step, message: $("feedback").textContent || "Sent."};
+      return {message: $("command-failure").textContent || "Not sent. Look at the Board and try again."};
+    });
+  }
   function disposeConsoleConversation() {
     if (conversation) conversation.dispose();
     conversation = null;
@@ -1232,7 +1253,7 @@
         composer: withFunctions ? consoleFunctionsHook(slot) : null,
         composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
         settingPost, settingReceipt, settingSubmitted, rememberSetting, savedSetting,
-        forgetSetting, saveInterruptedReceipt, receiptMessage
+        forgetSetting, saveInterruptedReceipt, receiptMessage, draft: consoleDraft, say: sayFromConsole
       });
     }
     conversation.update(f);
@@ -1700,7 +1721,11 @@
     var c = f.console || {}, state = String(f.top.state || "");
     if (c.attention) return c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
       attentionLeads[c.attention.kind] || "Something waits on you.";
-    if (c.run === "working" && workingLeads[state]) return workingLeads[state];
+    // The run's own state still says MERGING while the next task builds.
+    var rows = f.tasks || [];
+    var merged = state === "MERGING" && rows.some(function (t) { return t.state === "building"; }) &&
+      !rows.some(function (t) { return t.note === "merging"; });
+    if (c.run === "working" && workingLeads[state] && !merged) return workingLeads[state];
     if (runLeads[c.run]) return runLeads[c.run];
     var turns = f.thread && f.thread.turns || [], turn = turns[turns.length - 1];
     if (turn && (turn.state === "running" || turn.state === "streaming")) return "Marshal is replying.";
@@ -2111,7 +2136,10 @@
     var ul = $("sum-cards");
     var on = (ph === "run" || ph === "paused") && f.tasks.length > 0;
     var building = f.tasks.filter(function (t) { return matchesFilter(t, "building"); });
-    var back = f.tasks.filter(function (t) { return rework(t) > 0; });
+    // Returned once and since built, merged or dropped needs no rework.
+    var back = f.tasks.filter(function (t) {
+      return rework(t) > 0 && (t.state === "building" || t.state === "waiting" && !/^(built|accepted)$/.test(t.note || ""));
+    });
     var warn = f.workers.filter(function (w) { return w.reason || w.tagTone === "bad" || w.tagTone === "warn"; });
     if (!changed("summary", [on, building.map(function (t) { return t.id; }), back.map(function (t) { return t.id; }),
       warn.map(function (w) { return [w.provider, w.reason, w.tag]; }), f.lanes.items.length])) return;
@@ -5607,6 +5635,11 @@
       clear($("command-recovery"));
       if (waiting) scheduleSettingReceipt(true);
       else forgetSetting();
+    }
+    if (r.status === "applied" && body.op === "run/chat.send" && body.payload) {
+      // After a reload the confirmed message can still be the saved draft.
+      if (conversation) conversation.delivered(body.projectId, body.payload.text);
+      else if (consoleDraft(body.projectId).trim() === body.payload.text) consoleDraft(body.projectId, "");
     }
     if (!waiting && submittedComposer && submittedComposer.requestId === body.requestId) {
       if (r.status === "applied") submittedComposer.clearDraft();

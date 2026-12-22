@@ -104,7 +104,7 @@ function page(hash = '#home', arg = {}) {
       const read = evGet;
       evGet = path => path.startsWith('/api/memory') ? globalThis.readMemory(path) : read(path);
     }
-    globalThis.board = { showReceipt(body, r) { refresh = () => {}; showSettingReceipt(body, r); }, renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
+    globalThis.board = { showReceipt(body, r) { refresh = () => {}; showSettingReceipt(body, r); }, renderHome, renderSummary, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
       renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, marshalModelWords, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback, settingLockText, settingRowsWithApplied, limitStanding, tightestLimit, memBare, ownerWaitingWords, plainText, renderHeaderLimits, tickLimits,
       setFrame(value) { frame = value; },
       routeSettings(value, send) { frame = value; render = renderSettings; postBoardStatus = send; applyRoute(true); },
@@ -502,6 +502,21 @@ test('Sent back counts tasks on Home and Work, not historical returns', () => {
   assert.doesNotMatch(p.get('nums').textContent, /2 sent back/);
   assert.match(p.get('pl-stats').textContent, /^1 sent back|· 1 sent back/);
   assert.equal(p.get('filters').children[3].textContent, 'Sent back1');
+});
+
+test('The Sent back card names only the tasks that still need rework', () => {
+  const p = page();
+  const f = { lanes: { items: [] }, workers: [], tasks: [
+    { id: 'order-1', state: 'merged', returns: 1 }, { id: 'order-2', state: 'waiting', note: 'built', returns: 1 },
+    { id: 'order-3', state: 'waiting', note: 'accepted', returns: 2 }, { id: 'order-4', state: 'review', returns: 1 },
+    { id: 'order-5', state: 'waiting', note: 'rework 1 queued', returns: 1 }, { id: 'order-6', state: 'dropped', returns: 1 },
+    { id: 'order-7', state: 'building', returns: 1 }] };
+  p.renderSummary(f, 'run');
+  const back = () => p.get('sum-cards').children[1].textContent;
+  assert.equal(back(), 'Sent back2order-5, order-7 need rework');
+  f.tasks = f.tasks.slice(0, 4);
+  p.renderSummary(f, 'run');
+  assert.equal(back(), 'Sent back0no task was sent back');
 });
 
 test('Work filters count all task states and select the corresponding rows', () => {

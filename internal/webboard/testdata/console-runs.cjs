@@ -91,7 +91,8 @@ const frame = {
   top: {workMode: "manual", run: "Short title"},
   settingsActions: {capabilities: [{target: {kind: "run"}, runId: "R"}]},
   tasks: [task, {id: "T2", title: "Docs", state: "queued"}],
-  plan: {title: "Parser plan", stages: [{name: "Build", state: "active"}]},
+  plan: {title: "Parser plan", stages: [{name: "reqs", state: "skipped"},
+    {name: "Build", state: "active"}, {name: "review", state: "skipped", note: "accepted without a separate review"}]},
   lanes: {items: [{task: "T1 Parser", name: "Worker 1", step: "Read grammar"}, {task: "T10", name: "wrong lane"}]},
   activity: [{text: "Started build"}]
 };
@@ -125,6 +126,9 @@ async function interactions() {
   assert.equal(root.find(n => n.tag === "h4" && n.visible.startsWith("Latest retained")).visible,
     "Latest retained hand-in · attempt 7");
   assert.equal(manualRows(), attempts);
+  // Manual has no use for the goal's planning stages. What happened stays.
+  assert.doesNotMatch(root.visible, /reqs/);
+  assert.match(root.visible, /review · skipped · accepted without a separate review/);
   for (const text of ["Worker 1", "Read grammar", "codex", "build · finished · failed", "review · queued",
     "Parser plan", "Started build", "Latest retained hand-in", "current", "unit — not run", "lint skipped"]) {
     assert.ok(root.visible.includes(text), text);
@@ -220,6 +224,7 @@ async function interactions() {
   assert.equal(sheet.find(n => n.className === "cr-row").attrs["aria-expanded"], "true");
   assert.equal(sheet.attrs["aria-label"], "Tasks");
   assert.match(sheet.visible, /Stages/);
+  assert.match(sheet.visible, /reqs · skipped/);
   assert.doesNotMatch(sheet.visible, /Attempts|Open diff|Advanced/);
   const leave = () => sheet.fire("pointerleave", {pointerType: "mouse"});
   leave();

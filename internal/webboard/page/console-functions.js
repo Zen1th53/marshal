@@ -158,7 +158,8 @@ function createConsoleFunctions(composer) {
     if (panel === "functions") {
       for (const row of commands) {
         const name = row.verb[0].toUpperCase() + row.verb.slice(1);
-        const detail = row.verb === "return" ? " with a note" : "";
+        const detail = row.verb === "return" ? " with a note" :
+          {"--skip-tests": " without tests", "--from-scratch": " from scratch"}[row.option] || "";
         const warning = row.cap.warning ? " · " + row.cap.warning : "";
         item(name + " task " + row.task + detail + warning, row.line, () => pick(row));
       }
