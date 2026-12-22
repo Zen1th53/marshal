@@ -117,6 +117,41 @@ func (w *Workspace) openProviderSessions() []string {
 	return names
 }
 
+// runningWorkers lists the task workers this workspace shows.
+func (w *Workspace) runningWorkers() []runningWorker {
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	var out []runningWorker
+	for _, a := range w.tmuxActiveWins {
+		if a.role == "task" && a.taskID != "" {
+			out = append(out, runningWorker{ID: a.id, RunID: a.runID, TaskID: a.taskID, Provider: a.provider, State: a.state, Supervisor: a.supervisor})
+		}
+	}
+	return out
+}
+
+// noteAlertLocked gives the sessions and workers an alert is about its state,
+// and names the tasks among them.
+func (w *Workspace) noteAlertLocked(alert app.EgressAlert) (tasks []string) {
+	for _, a := range w.tmuxActiveWins {
+		if a.role != "marshal-chat" && alertMatchesAgent(alert, a) {
+			a.state = alert.State
+			if a.taskID != "" {
+				tasks = append(tasks, a.taskID)
+			}
+		}
+	}
+	return tasks
+}
+
+func alertMatchesAgent(alert app.EgressAlert, a *activeTmuxAgent) bool {
+	scope := alertScope(alert)
+	if alert.TaskID != "" {
+		return (a.taskID == alert.TaskID && a.runID == scope) || (a.canonicalTaskID == alert.TaskID && a.executionRunID == scope)
+	}
+	return a.role == "worker" && a.provider == alert.Worker && a.runID == scope
+}
+
 // Automatic setup uses the same launch pipeline as operator commands, but must
 // never select an agent window. Explicit commands use an unmarked context.
 type tmuxBackgroundLaunchKey struct{}

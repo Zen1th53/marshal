@@ -146,6 +146,8 @@ type Runtime struct {
 
 	// workerBeats are the governed worker attempts in flight (worker_liveness.go).
 	workerBeats workerBeatRegistry
+	// workerOutputs is what those workers print (host_worker_output.go).
+	workerOutputs workerOutputs
 	// limitWaits measures how long provider limits last (measurements.go).
 	limitWaits measure.LimitWaits
 	// launchSupervision is built once per runtime (marshal_launch_supervision.go).
