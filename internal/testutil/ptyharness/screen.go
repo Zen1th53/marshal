@@ -53,7 +53,8 @@ type screen struct {
 	noWrap      bool
 	state       parseState
 	args        []byte
-	partial     []byte // a character cut off at the end of a read
+	partial     []byte          // a character cut off at the end of a read
+	modes       map[string]bool // private modes switched on or off so far
 }
 
 type cursor struct {
@@ -455,6 +456,11 @@ func (s *screen) control(final rune, args string) {
 }
 
 func (s *screen) mode(param string, on bool) {
+	// A visible cursor (25) is the ordinary state, so hidden counts as on.
+	if s.modes == nil {
+		s.modes = map[string]bool{}
+	}
+	s.modes[param] = on != (param == "25")
 	switch param {
 	case "7":
 		s.noWrap = !on
