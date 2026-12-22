@@ -47,7 +47,7 @@ func (c *command) signInHere(ctx context.Context, provider string) (string, erro
 	if _, err := project.FindBinary(argv[0]); err != nil {
 		return "", err
 	}
-	host, err := c.beginSignIn(ctx, provider)
+	host, window, err := c.beginSignIn(ctx, provider)
 	if err != nil {
 		return "", err
 	}
@@ -63,7 +63,11 @@ func (c *command) signInHere(ctx context.Context, provider string) (string, erro
 	if host != nil {
 		host.end(ctx, c, finished && runErr == nil)
 	}
-	return tui.CheckSignIn(context.WithoutCancel(ctx), provider, env, runErr)
+	answer, err := tui.CheckSignIn(context.WithoutCancel(ctx), provider, env, runErr)
+	if err == nil && window {
+		answer += " A Marshal window that is open now can take a quarter of an hour to notice; until then it may still say that " + provider + " is not signed in."
+	}
+	return answer, err
 }
 
 // hostSignIn is a sign-in that a running host knows of.
@@ -75,44 +79,49 @@ type hostSignIn struct {
 
 // beginSignIn tells the project's host, if one runs, and takes over its Codex
 // account. A folder without a project or a host is no reason not to sign in.
-func (c *command) beginSignIn(ctx context.Context, provider string) (*hostSignIn, error) {
+// window reports a Marshal window that has no host to tell: it answers only for
+// its Board, and uses the saved Codex account too.
+func (c *command) beginSignIn(ctx context.Context, provider string) (host *hostSignIn, window bool, err error) {
 	layout, err := project.Discover(c.root)
 	if err != nil {
-		return nil, nil
+		return nil, false, nil
 	}
 	client, err := api.NewOperatorClient(layout.RuntimeDir)
 	if err != nil {
-		return nil, nil
+		return nil, false, nil
 	}
 	ask, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	version, err := client.OperatorVersion(ask)
 	if errors.Is(err, api.ErrRuntimeNotRunning) || err == nil && version.ProjectID == "" {
-		return nil, nil
+		return nil, false, nil
+	}
+	if err == nil && version.Version == api.OperatorBoardOnlyVersion {
+		return nil, true, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if provider == "codex" {
 		account, err := client.OperatorCodexAccount(ask, "")
 		if err != nil {
-			return nil, fmt.Errorf("the running Marshal did not say which Codex account it uses: %w", err)
+			return nil, false, fmt.Errorf("the running Marshal did not say which Codex account it uses: %w", err)
 		}
 		if err := os.Setenv("CODEX_HOME", account.Home); err != nil {
-			return nil, err
+			return nil, false, err
 		}
 	}
 	h := &hostSignIn{client: client, project: version.ProjectID, op: control.EndSignIn{Client: control.Ref(uuid.NewString())}}
 	reply, err := client.SessionOperation(ask, control.SessionCommand{RequestID: uuid.NewString(), ProjectID: h.project,
 		Operation: control.BeginSignIn{Client: h.op.Client, Provider: control.Ref(provider)}})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if reply.SignIn == nil {
-		return nil, errors.New("the running Marshal did not open the sign-in; try again")
+		return nil, false, errors.New("the running Marshal did not open the sign-in; try again")
 	}
 	h.op.Handover = reply.SignIn.ID
-	return h, nil
+	return h, false, nil
 }
 
 func (h *hostSignIn) end(ctx context.Context, c *command, ran bool) {
