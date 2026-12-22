@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -10,7 +8,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestCollectV2ChatRequestsAndState(t *testing.T) {
@@ -158,35 +155,18 @@ func TestResumedCodexChatReplacesMarshalMCPOverrides(t *testing.T) {
 	}
 }
 
-func TestBoardF11FocusesLiveTmuxChatDuringProviderDialog(t *testing.T) {
-	dir := t.TempDir()
-	binary, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
-	t.Setenv("MARSHAL_TEST_TMUX_KEY_LOG", log)
-	script := `#!/bin/sh
-printf '%s\n' "$*" >> "$MARSHAL_TEST_TMUX_KEY_LOG"
-case "$1" in
-  display-message) echo '0 0' ;;
-  select-pane) exit 0 ;;
-  *) exit 1 ;;
-esac
-`
-	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(binary)
-	t.Cleanup(tmux.ResetBinaryPath)
+func TestBoardF11FocusesTheDrawnChatFromHelp(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{provider: "codex", paneID: "%7", state: "running"}
-	w.dock.pane = "%7"
+	tr := withDrawnChat(t, w)
+	w.focusNativeChat(false)
 	w.boardHelp.Store(true)
 
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyF11})
-	calls, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
+	if w.boardHelp.Load() || !w.nativeChatFocused() {
+		t.Fatalf("F11 did not move from help to the chat: help %t, chat focused %t", w.boardHelp.Load(), w.nativeChatFocused())
 	}
-	if w.boardHelp.Load() || !strings.Contains(string(calls), "select-pane -t %7") || strings.Contains(string(calls), "send-keys") {
-		t.Fatalf("F11 did not transfer focus directly to the live chat:\n%s", calls)
+	if got := tr.sentTurns(); len(got) != 0 {
+		t.Fatalf("F11 sent %q to the chat", got)
 	}
 }

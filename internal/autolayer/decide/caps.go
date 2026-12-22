@@ -48,6 +48,8 @@ type Setting struct {
 
 const (
 	ruleVersion = "1"
+	// globalCapVersion 2 counts the workers that already run.
+	globalCapVersion = "2"
 
 	// maxWorkers is the most workers Marshal chooses by itself. More than that
 	// is the owner's choice.
@@ -68,15 +70,21 @@ type Machine struct {
 	CPUs Reading[int] // processors Marshal may use
 	// FreeMemory is the memory available to new programs, in bytes.
 	FreeMemory Reading[uint64]
+	// Workers is how many workers ran at that time. They already hold their
+	// memory, so FreeMemory only says how many more fit beside them.
+	Workers Reading[int]
 	// Critical reports critical pressure. An unknown one lowers nothing.
 	Critical Reading[bool]
 }
 
-// GlobalCap chooses how many workers may run at once: half the processors, 2 GiB
-// of free memory for each, and one worker under lasting critical pressure. It
-// never chooses more than the value in use. The looks may be in any order.
+// GlobalCap chooses how many workers may run at once: half the processors, no
+// more than run already plus one for each 2 GiB of free memory, and one worker
+// under lasting critical pressure. While it is not known how many run, the
+// memory allows at least the number for the free part, and the reason says so.
+// It never chooses more than the value in use. The looks may be in any order.
 func GlobalCap(s Setting, looks []Machine) store.SettingDecision {
 	d := begin(s, "caps.global")
+	d.RuleVersion = globalCapVersion
 	looks = slices.Clone(looks)
 	slices.SortStableFunc(looks, func(a, b Machine) int { return a.At.Compare(b.At) })
 	var latest Machine
@@ -97,6 +105,7 @@ func GlobalCap(s Setting, looks []Machine) store.SettingDecision {
 		input("cpu-effective", latest.CPUs),
 		input("memory-free-bytes", latest.FreeMemory),
 		input("pressure-critical", latest.Critical),
+		input("workers-running", latest.Workers),
 	}
 	approved, ok := number(d.Effective)
 	switch {
@@ -124,6 +133,9 @@ func GlobalCap(s Setting, looks []Machine) store.SettingDecision {
 	// The reason describes the latest look; when that look alone would give
 	// another number, the text says that the choice waits.
 	why := fmt.Sprintf("%d processors and %.1f GiB of free memory", latest.CPUs.Value, float64(latest.FreeMemory.Value)/(1<<30))
+	if running := latest.running(); running > 0 {
+		why += " beside " + workers(running) + " already running"
+	}
 	if latest.Critical.usable() && latest.Critical.Value {
 		why += ", under critical pressure"
 	}
@@ -135,15 +147,33 @@ func GlobalCap(s Setting, looks []Machine) store.SettingDecision {
 	default:
 		why += fmt.Sprintf(" allow %d now; the number changes only when the readings stay there", min(now, approved))
 	}
-	return propose(d, s, strconv.Itoa(n), workers(n)+": "+why+".")
+	why += "."
+	if critical := latest.Critical.usable() && latest.Critical.Value; !critical && !latest.Workers.usable() &&
+		latest.byMemory() < min(latest.CPUs.Value/2, maxWorkers, approved) {
+		why += " It is not known how many workers run now; with some running, there is room for more."
+	}
+	return propose(d, s, strconv.Itoa(n), workers(n)+": "+why)
 }
 
 func (m Machine) workers() int {
 	if m.Critical.usable() && m.Critical.Value {
 		return 1
 	}
-	byMemory := int(min(m.FreeMemory.Value/workerMemory, maxWorkers))
-	return max(1, min(m.CPUs.Value/2, byMemory, maxWorkers))
+	return max(1, min(m.CPUs.Value/2, m.byMemory(), maxWorkers))
+}
+
+// byMemory is how many workers the memory holds in all: those that run and
+// those that still fit.
+func (m Machine) byMemory() int {
+	return m.running() + int(min(m.FreeMemory.Value/workerMemory, maxWorkers))
+}
+
+// running is the known number of running workers, or 0.
+func (m Machine) running() int {
+	if !m.Workers.usable() {
+		return 0
+	}
+	return min(max(m.Workers.Value, 0), maxWorkers)
 }
 
 // ClaudeCap keeps the Claude limit within the limit for all workers. It only

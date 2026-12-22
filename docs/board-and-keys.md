@@ -216,6 +216,23 @@ The Web Board is the Board as a simple web page. It updates live (at most four t
 - One box, **Tell the Marshal…**, with **Send**.
 - Everything else (the card in full, Plan, Lanes, Tasks, Workers, the Marshal, Inbox, Activity, Marshal steps, Requests, readiness) under **Details** sections: closed on a phone, open on a wide screen.
 
+### Status line elements
+
+On **Home**, choose **Open Console**, then **More → Status line**. Pick a preset or switch individual elements on and off. Drag a row or use its arrows to move it. Point at a shortened element to see its full text.
+
+With one account, **Limits** can read `5h 42% used · resets 1h05m (14:05)`. That means the five-hour window resets in an hour and five minutes, at 14:05 local time. With two windows, each gets its own countdown when known. With one account per provider, **Who resets next** shows the reset for the tighter window or the time the account is due back. It stays hidden when Limits already shows the time. See [Limits and resets per account](providers.md#limits-and-resets-per-account).
+
+The **Default** preset includes Limits and Model speed. **Who resets next**, **Tokens in context** and **Context gauge** are off by default. An older layout that exactly matches the previous Default follows the new Default. Other older layouts keep their order and choices, with Model speed and Who resets next added at the end, both off.
+
+Both Console views use the same measurements.
+
+- **Engine and model** adds the effort level, such as `high`, when known.
+- **Tokens in context** shows how many tokens the Marshal chat held in context on its last turn, for example `12.3k tok`. **Context gauge** shows the percentage used only when the model's window size is known. On the Web, point at the gauge to see the counts, such as `82k of 200k tokens`. Claude can report a token count without a window size.
+- **Model speed (t/s)** divides total output tokens by total seconds spent on model calls across the most recent ten measured replies, or fewer if available. This includes subagent calls and excludes time spent running tools. In Marshal's built-in chat, Claude reports running totals for output tokens across all models and for model time. Marshal measures the change in both totals for each reply and hides speed without a valid pair. The first reply after a resume sets a starting point. A new session or model starts a separate average. Codex chat has no measured model time, so speed stays hidden. `<1 t/s` means a measured speed below one token per second.
+- **Task progress** can show `2/5 · workers 3/12` for two tasks done out of five and three workers running out of a total limit of twelve. The worker count appears only while workers run and the maximum is known.
+
+For an individual worker, check the lane on the terminal Run page or expand the task in **Runs** or **Tasks** on the Web. If an idle lane still matches an accepted or merged Claude or agy task with both measurements, `last task 38 t/s` covers that task alone. The figure disappears with the lane. Codex and OpenCode workers supply no matching model time.
+
 ### What you can do from the web
 
 Only what the Board offers right now. Each button acts on the card the page
@@ -333,6 +350,22 @@ governed edition nothing is automatic: the card stays, and `/marshal reassign`
                         Enter chat   w web   s say   ^X stop   q quit                                  ^K more
  <status or composer>
 ```
+
+### Status line elements
+
+In the terminal Console, press `Tab` if needed to reach **KEYS**, then uppercase `S` to edit the line.
+
+| Key | Action |
+| --- | --- |
+| `↑` / `↓` or `k` / `j` | Select a row. |
+| `Space` | Turn the selected element on or off. |
+| `Shift+↑` / `Shift+↓` or `K` / `J` | Move the row up or down. |
+| `1` / `2` / `3` / `4` | Apply Default, Lean, Repository or Everything, respectively. |
+| `Esc` or `S` | Close the editor. |
+
+The [elements and defaults](#status-line-elements) match the Web Console. In the terminal, Task progress and its worker count appear only for the current Manual run. An enabled measurement can be absent until the provider supplies it.
+
+As either view narrows, speed and the clock go first, then the bars and token count. The line drops the worker count, shortens reset details, hides the model name and keeps just the more heavily used limit if needed. With less space it drops plan, folder, branch, context, task progress, reset information, limits and engine in that order. The terminal gives host warnings priority. Widening the view restores what fits without changing your layout.
 
 ---
 

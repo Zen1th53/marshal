@@ -1,0 +1,1559 @@
+package app
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/google/uuid"
+)
+
+const (
+	// hostSessionIndex is the journal session that lists the conversations. It
+	// is not a conversation itself.
+	hostSessionIndex = "marshal.conversations"
+	// hostSessionKind records what is known about a conversation. The newest
+	// record of a conversation replaces the ones before it.
+	hostSessionKind = "conversation"
+	// hostPicturesKind names the pictures of a message, in Entry.Turn.
+	hostPicturesKind = "message.pictures"
+
+	// hostFollowEvents is what a slow follower can lag behind.
+	hostFollowEvents = 512
+	hostSaveTries    = 3
+)
+
+// HostSessions owns the conversations of a host: their provider processes, the
+// messages that wait, the receipts, the displayed transcript and the open
+// questions. No client owns any of it, so a conversation goes on when every
+// terminal is closed.
+//
+// The journal is created with the first conversation. A project without one
+// keeps its files as they are.
+type HostSessions struct {
+	host     *ExecutionHost
+	runtime  *Runtime
+	path     string
+	pictures *PictureStore
+	draining func() bool
+
+	// ctx ends with the host. Provider processes and sends live in it.
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	launch sync.Mutex // one conversation is opened at a time
+
+	mu        sync.Mutex
+	closed    bool
+	journal   *hostlog.Store
+	decisions *HostSessionDecisions
+	known     map[string]HostConversation
+	open      map[string]*HostSession
+}
+
+// HostConversation is what the journal knows about a conversation, also of an
+// earlier host.
+type HostConversation struct {
+	ID       string `json:"id"`
+	Provider string `json:"provider"`
+	// ProviderSession is the provider's own ID, with which it is continued. It
+	// is empty until the provider has said it.
+	ProviderSession string `json:"provider_session,omitempty"`
+	// Generation is the number of its last provider process. It is recorded
+	// before that process starts, so a number is never used twice.
+	Generation uint64    `json:"generation"`
+	At         time.Time `json:"-"` // of the newest record
+}
+
+// HostSessionStart says which conversation to open and how its provider is
+// started.
+type HostSessionStart struct {
+	// ID of the conversation; empty means a new one.
+	ID       string
+	Provider string
+	// Driver builds the driver. Whatever has to be repeated for each new process,
+	// such as the owner's choice of a model, belongs in its Start and Resume.
+	Driver chattransport.DriverFactory
+	// Session is how the provider is launched. SessionID continues a
+	// conversation of the provider. For a known conversation it can be empty:
+	// then the recorded one is continued.
+	Session chattransport.Session
+	// Secrets returns values to mask in what is kept; it can be nil.
+	Secrets func() []string
+}
+
+// newHostSessions opens the journal if the project has one. After an error the
+// host can work without conversations, and Journal tells why there are none.
+func newHostSessions(ctx context.Context, h *ExecutionHost) (*HostSessions, error) {
+	root := h.runtime.ProjectRoot()
+	s := &HostSessions{host: h, runtime: h.runtime, path: statepath.Path(root, hostlog.FileName), pictures: NewPictureStore(root),
+		draining: func() bool { return h.Phase() != HostServing },
+		known:    map[string]HostConversation{}, open: map[string]*HostSession{}}
+	s.ctx, s.cancel = context.WithCancel(context.Background())
+	_, err := s.Journal(ctx)
+	if errors.Is(err, model.ErrNotFound) {
+		return s, nil
+	}
+	if err != nil {
+		return s, err
+	}
+	return s, s.sweepPictures(ctx)
+}
+
+// Sessions returns the conversations of this host, or nil when it has none
+// because it ends with its terminal.
+func (h *ExecutionHost) Sessions() *HostSessions {
+	if l := hostLifetimeOf(h); l != nil {
+		return l.sessions
+	}
+	return nil
+}
+
+// Journal returns the open journal. The error is model.ErrNotFound while the
+// project has no conversation yet. The host closes it.
+func (s *HostSessions) Journal(ctx context.Context) (*hostlog.Store, error) {
+	return s.openJournal(ctx, false)
+}
+
+// Pictures is the project's only picture store.
+func (s *HostSessions) Pictures() *PictureStore { return s.pictures }
+
+func (s *HostSessions) openJournal(ctx context.Context, create bool) (*hostlog.Store, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil, os.ErrClosed
+	}
+	if s.journal != nil {
+		return s.journal, nil
+	}
+	if err := statepath.CheckPath(s.runtime.ProjectRoot(), s.path); err != nil {
+		return nil, err
+	}
+	if _, err := os.Lstat(s.path); err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if !create {
+			return nil, fmt.Errorf("%w: this project has no conversation yet", model.ErrNotFound)
+		}
+	}
+	// The epoch is the one of the live events, so a client compares one value.
+	journal, err := hostlog.Open(ctx, s.path, hostlog.Options{Project: s.runtime.ProjectIdentity(), HostEpoch: s.host.hub.Cursor().HostEpoch})
+	if err != nil {
+		return nil, err
+	}
+	known, err := readHostConversations(ctx, journal)
+	if err == nil {
+		var local *LocalControl
+		if local, err = s.runtime.OpenLocalControl(ctx); err == nil {
+			s.decisions, err = s.runtime.NewHostSessionDecisions(local.Context(ctx), journal, s.facts)
+		}
+	}
+	if err != nil {
+		_ = journal.Close()
+		return nil, err
+	}
+	s.journal, s.known = journal, known
+	return journal, nil
+}
+
+func readHostConversations(ctx context.Context, journal *hostlog.Store) (map[string]HostConversation, error) {
+	known := map[string]HostConversation{}
+	err := eachHostRecord(ctx, journal, hostSessionIndex, func(r hostlog.Record) error {
+		if r.Kind != hostSessionKind {
+			return nil
+		}
+		var c HostConversation
+		if err := json.Unmarshal(r.Payload, &c); err != nil || c.ID == "" {
+			return fmt.Errorf("%w: a conversation in the list cannot be read", hostlog.ErrDamaged)
+		}
+		c.At = r.At
+		known[c.ID] = c
+		return nil
+	})
+	return known, err
+}
+
+func eachHostRecord(ctx context.Context, journal *hostlog.Store, session string, do func(hostlog.Record) error) error {
+	cursor := hostlog.Cursor{Session: session}
+	for {
+		page, err := journal.Read(ctx, cursor, 1000)
+		if errors.Is(err, hostlog.ErrNoSession) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		for _, r := range page.Records {
+			if err := do(r); err != nil {
+				return err
+			}
+		}
+		if cursor = page.Next; cursor.Seq >= page.Head || len(page.Records) == 0 {
+			return nil
+		}
+	}
+}
+
+// note records what is known about a conversation. The caller does not hold mu.
+func (s *HostSessions) note(ctx context.Context, c HostConversation) error {
+	payload, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.journal == nil {
+		return os.ErrClosed
+	}
+	records, err := s.journal.Append(ctx, hostSessionIndex, hostlog.Entry{Generation: c.Generation, Kind: hostSessionKind, Payload: payload})
+	if err != nil {
+		return err
+	}
+	c.At = records[0].At
+	s.known[c.ID] = c
+	return nil
+}
+
+// Conversations lists every conversation in the journal, newest first.
+func (s *HostSessions) Conversations() []HostConversation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	list := make([]HostConversation, 0, len(s.known))
+	for _, c := range s.known {
+		list = append(list, c)
+	}
+	slices.SortFunc(list, func(a, b HostConversation) int {
+		if order := b.At.Compare(a.At); order != 0 {
+			return order
+		}
+		return strings.Compare(a.ID, b.ID)
+	})
+	return list
+}
+
+// Session returns a conversation whose provider this host runs.
+func (s *HostSessions) Session(id string) (*HostSession, error) {
+	if s == nil {
+		return nil, fmt.Errorf("%w: this host has no conversations", model.ErrUnavailable)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if c := s.open[id]; c != nil {
+		return c, nil
+	}
+	if _, ok := s.known[id]; ok {
+		return nil, fmt.Errorf("%w: this conversation is not running", model.ErrUnavailable)
+	}
+	return nil, fmt.Errorf("%w: there is no such conversation", model.ErrNotFound)
+}
+
+// Open starts a conversation, or returns the one that already runs under this ID:
+// a second terminal never starts a second provider. The provider belongs to the
+// host, so it goes on when the caller's context ends.
+func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostSession, error) {
+	if s == nil {
+		return nil, fmt.Errorf("%w: this host has no conversations", model.ErrUnavailable)
+	}
+	if start.ID == "" {
+		start.ID = "chat-" + uuid.NewString()
+	}
+	if !control.Ref(start.ID).Valid() || !transcriptLink(start.ID) || start.ID == hostSessionIndex || start.Provider == "" || start.Driver == nil {
+		return nil, fmt.Errorf("%w: a conversation needs an ID, a provider and its driver", model.ErrInvalid)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	s.launch.Lock()
+	defer s.launch.Unlock()
+
+	s.mu.Lock()
+	running, stopped := s.open[start.ID], s.closed
+	s.mu.Unlock()
+	switch {
+	case stopped:
+		return nil, os.ErrClosed
+	case running != nil && running.provider != start.Provider:
+		return nil, fmt.Errorf("%w: this conversation belongs to another provider", model.ErrConflict)
+	case running != nil:
+		return running, nil
+	case s.draining():
+		return nil, fmt.Errorf("%w: this Marshal host is ending and starts no conversation", model.ErrUnavailable)
+	}
+	journal, err := s.openJournal(ctx, true)
+	if err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	conversation, old := s.known[start.ID]
+	var taken bool
+	if start.Session.SessionID == "" {
+		start.Session.SessionID = conversation.ProviderSession
+	}
+	for id, other := range s.known {
+		taken = taken || s.open[id] != nil && other.Provider == start.Provider &&
+			start.Session.SessionID != "" && other.ProviderSession == start.Session.SessionID
+	}
+	s.mu.Unlock()
+	if old && conversation.Provider != start.Provider {
+		return nil, fmt.Errorf("%w: this conversation belongs to another provider", model.ErrConflict)
+	}
+	if taken {
+		return nil, fmt.Errorf("%w: this conversation is already open", model.ErrConflict)
+	}
+	conversation.ID, conversation.Provider = start.ID, start.Provider
+	conversation.ProviderSession = start.Session.SessionID
+	conversation.Generation++
+	c, err := newHostSession(ctx, s, journal, conversation, start)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.note(ctx, conversation); err != nil {
+		c.cancel()
+		_ = c.driver.Close()
+		return nil, err
+	}
+	// Some providers fill the stream while they start.
+	go c.observe()
+	if err := c.driver.Start(c.ctx, start.Session); err != nil {
+		c.cancel()
+		_ = c.driver.Close()
+		<-c.observed
+		return nil, c.outbox.maskError(err)
+	}
+	s.mu.Lock()
+	stopped = s.closed
+	if !stopped {
+		s.open[start.ID] = c
+		go c.pump()
+	}
+	s.mu.Unlock()
+	if stopped {
+		c.cancel()
+		_ = c.driver.Close()
+		<-c.observed
+		return nil, os.ErrClosed
+	}
+	c.Wake()
+	s.host.hub.Publish(start.ID, 0)
+	return c, nil
+}
+
+// CloseSession ends the provider of a conversation. Its history and the messages
+// that wait stay; a turn that still ran has no known outcome.
+func (s *HostSessions) CloseSession(id string) error {
+	c, err := s.Session(id)
+	if err != nil {
+		return err
+	}
+	err = c.stop()
+	s.mu.Lock()
+	if s.open[id] == c {
+		delete(s.open, id)
+	}
+	s.mu.Unlock()
+	s.host.hub.Publish(id, 0)
+	return err
+}
+
+// stop ends every provider. The journal stays readable until close.
+func (s *HostSessions) stop() error {
+	s.mu.Lock()
+	s.closed = true
+	open := s.open
+	s.open = map[string]*HostSession{}
+	s.mu.Unlock()
+	errs := make([]error, len(open))
+	var wg sync.WaitGroup
+	i := 0
+	for _, c := range open {
+		wg.Add(1)
+		go func(at int) { defer wg.Done(); errs[at] = c.stop() }(i)
+		i++
+	}
+	wg.Wait()
+	s.cancel()
+	s.launch.Lock() // a launch that was under way has ended or seen closed
+	defer s.launch.Unlock()
+	return errors.Join(errs...)
+}
+
+// close closes the journal, after everybody who reads it has ended.
+func (s *HostSessions) close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.closed = true
+	if s.journal == nil {
+		return nil
+	}
+	return s.journal.Close()
+}
+
+// ids lists the known conversations, and the journal if there is one.
+func (s *HostSessions) ids(ctx context.Context) (*hostlog.Store, []string, error) {
+	journal, err := s.Journal(ctx)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil, nil, nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make([]string, 0, len(s.known))
+	for id := range s.known {
+		ids = append(ids, id)
+	}
+	return journal, ids, nil
+}
+
+// unsettled reports a message that waits, is under way, was refused or may not
+// have arrived, in any conversation of the project.
+func (s *HostSessions) unsettled(ctx context.Context) (bool, error) {
+	journal, ids, err := s.ids(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range ids {
+		if queued, err := journal.OpenQueued(ctx, id); err != nil || len(queued) > 0 {
+			return len(queued) > 0, err
+		}
+		if receipts, err := journal.OpenReceipts(ctx, id); err != nil || len(receipts) > 0 {
+			return len(receipts) > 0, err
+		}
+	}
+	return s.turnRunning(), nil
+}
+
+// turnRunning reports that an agent works on a message.
+func (s *HostSessions) turnRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.open {
+		if c.busy() {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *HostSessions) decisionWaits(ctx context.Context) (bool, error) {
+	_, err := s.Journal(ctx)
+	if errors.Is(err, model.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	pending, err := s.Decisions().Pending(ctx, "")
+	return len(pending) > 0, err
+}
+
+// Decisions are the questions to the owner. It is nil while there is no journal.
+func (s *HostSessions) Decisions() *HostSessionDecisions {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.decisions
+}
+
+// facts is the present state that an answer has to fit.
+func (s *HostSessions) facts(ctx context.Context, d hostlog.Decision) (hostlog.DecisionFacts, error) {
+	var now hostlog.DecisionFacts
+	if d.Kind == hostlog.DecisionProvider {
+		// Not running: no generation fits, so the question counts as ended.
+		if c, err := s.Session(d.Session); err == nil {
+			now.Generation = c.running()
+		}
+		return now, nil
+	}
+	var err error
+	now.Revision, now.Tree, err = s.PresentWork(ctx)
+	return now, err
+}
+
+// PresentWork names the present revision of the project's work and the exact
+// content of its files. One of Marshal's own questions to the owner is asked with
+// these two, and its answer counts only while both are unchanged.
+func (s *HostSessions) PresentWork(ctx context.Context) (revision, tree string, err error) {
+	revision = "none"
+	if service := s.runtime.Marshal(); service != nil {
+		id, run, err := service.Store.LatestMarshalRun(ctx, service.ProjectID)
+		switch {
+		case err == nil:
+			revision = id + "@" + strconv.FormatInt(run.Revision, 10)
+		case !errors.Is(err, model.ErrNotFound):
+			return "", "", err
+		}
+	}
+	tree, err = projectTreeDigest(ctx, s.runtime.ProjectRoot())
+	return revision, tree, err
+}
+
+func (s *HostSessions) sweepPictures(ctx context.Context) error {
+	journal, ids, err := s.ids(ctx)
+	if err != nil {
+		return err
+	}
+	used := map[string][]string{}
+	for _, id := range ids {
+		pictures, err := openPictures(ctx, journal, id)
+		if err != nil {
+			return err
+		}
+		for _, names := range pictures {
+			used[id] = append(used[id], names...)
+		}
+	}
+	return s.pictures.RemoveUnused(used)
+}
+
+// openPictures reads which pictures belong to the messages of a conversation
+// that are not closed, by the ID of the message in the queue.
+func openPictures(ctx context.Context, journal *hostlog.Store, session string) (map[string][]string, error) {
+	pictures := map[string][]string{}
+	queued, err := journal.OpenQueued(ctx, session)
+	if err != nil || len(queued) == 0 {
+		return pictures, err
+	}
+	all := map[string][]string{}
+	err = eachHostRecord(ctx, journal, session, func(r hostlog.Record) error {
+		if r.Kind != hostPicturesKind {
+			return nil
+		}
+		var names []string
+		if err := json.Unmarshal(r.Payload, &names); err != nil {
+			return fmt.Errorf("%w: the pictures of a message cannot be read", hostlog.ErrDamaged)
+		}
+		all[r.Turn] = names
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, m := range queued {
+		if names := all[m.ID]; len(names) > 0 {
+			pictures[m.ID] = names
+		}
+	}
+	return pictures, nil
+}
+
+// projectTreeDigest covers the commit, the changes against it and the files Git
+// does not know yet, without the ignored ones.
+func projectTreeDigest(ctx context.Context, root string) (string, error) {
+	var parts [][]byte
+	for _, args := range [][]string{
+		{"rev-parse", "HEAD"},
+		{"diff", "--binary", "--no-ext-diff", "--no-textconv", "HEAD"},
+		{"ls-files", "--others", "--exclude-standard", "-z"},
+	} {
+		out, err := gitMarshalStdout(ctx, root, args...)
+		if err != nil {
+			return "", err
+		}
+		parts = append(parts, []byte(out))
+	}
+	folder, err := os.OpenRoot(root)
+	if err != nil {
+		return "", err
+	}
+	defer folder.Close()
+	names := string(parts[2])
+	parts = parts[:2] // the list has Marshal's own files too
+	for _, name := range strings.Split(names, "\x00") {
+		if name == "" || strings.HasPrefix(name, statepath.DirName+"/") {
+			continue
+		}
+		info, err := folder.Lstat(name)
+		if err != nil {
+			return "", err
+		}
+		sum := sha256.New()
+		switch {
+		case info.Mode()&os.ModeSymlink != 0:
+			target, err := folder.Readlink(name)
+			if err != nil {
+				return "", err
+			}
+			_, _ = io.WriteString(sum, target)
+		case info.Mode().IsRegular():
+			f, err := folder.Open(name)
+			if err != nil {
+				return "", err
+			}
+			_, err = io.Copy(sum, f)
+			_ = f.Close()
+			if err != nil {
+				return "", err
+			}
+		}
+		parts = append(parts, []byte(name+" "+info.Mode().String()), sum.Sum(nil))
+	}
+	return decisionInputDigest(parts...), nil
+}
+
+// HostMessage is a message to the agent of a conversation. The same ID never
+// sends twice, also after a restart of the host.
+type HostMessage struct {
+	ID     string
+	Text   string
+	Notice bool // written by Marshal, not by the owner
+	// Pictures are IDs of the picture store. They were put there for this
+	// conversation.
+	Pictures []string
+}
+
+// HostAsk is a request of the provider that waits for the owner. Seen has the
+// exact request, unmasked, and the questions if it wants answers.
+type HostAsk struct {
+	Decision hostlog.Decision
+	Seen     chattransport.Observation
+}
+
+// HostAnswer is the owner's answer to a HostAsk. ID is Decision.ID, which stands
+// for exactly this request of this provider process.
+type HostAnswer struct {
+	ID      string
+	Allow   bool
+	Message string
+	Answers []chattransport.Answer // when the request has questions
+	Surface string                 // "terminal" or "web"
+}
+
+// HostSessionState is a conversation as it is now.
+type HostSessionState struct {
+	Conversation HostConversation
+	// Running is false when the provider process has ended. The next message of
+	// the owner starts it again.
+	Running bool
+	Turn    chattransport.TurnID // the message the agent works on, or empty
+	Facts   chattransport.Facts
+	// Trouble is the last thing that went wrong, masked, or empty.
+	Trouble string
+}
+
+// HostLive is one step of the live output. It is not masked and stays inside the
+// host's process. Skipped counts the steps before it that a slow follower lost;
+// the transcript has everything that counts.
+type HostLive struct {
+	chattransport.Observation
+	Skipped int
+}
+
+type hostFollower struct {
+	out     chan HostLive
+	skipped int
+}
+
+// HostSession is one conversation with its provider process.
+//
+// Edit, remove and list the messages that wait with Queue. Everything that can
+// start a turn has a method here, because the turn has to be recorded.
+type HostSession struct {
+	sessions *HostSessions
+	id       string
+	provider string
+	driver   chattransport.SessionDriver
+	journal  *hostlog.Store
+
+	outbox     *SessionOutbox
+	queue      *SessionQueue
+	transcript *SessionTranscript
+
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wake     chan struct{}
+	observed chan struct{} // closed when the driver's stream has ended
+	pumped   chan struct{} // closed when nothing is sent any more
+
+	adding   sync.Mutex // one message is accepted at a time
+	resuming sync.Mutex
+
+	mu           sync.Mutex
+	conversation HostConversation
+	exited       uint64 // the newest process known to have ended
+	mayResume    bool   // the owner wants something since the last attempt
+	sending      int    // attempts to send under way
+	turn         chattransport.Turn
+	shownAs      string // the ID of the turn in the transcript
+	facts        chattransport.FactsView
+	asks         map[string]HostAsk
+	pictures     map[string][]string // by the ID of the message in the queue
+	followers    map[*hostFollower]struct{}
+	ended        bool
+	trouble      string
+}
+
+func newHostSession(ctx context.Context, s *HostSessions, journal *hostlog.Store, conversation HostConversation, start HostSessionStart) (*HostSession, error) {
+	var secrets []string
+	if start.Secrets != nil {
+		secrets = start.Secrets()
+	}
+	c := &HostSession{sessions: s, id: conversation.ID, provider: conversation.Provider, journal: journal, conversation: conversation,
+		wake: make(chan struct{}, 1), observed: make(chan struct{}), pumped: make(chan struct{}),
+		asks: map[string]HostAsk{}, followers: map[*hostFollower]struct{}{}}
+	var err error
+	// The outbox comes first: it settles what the host before left under way.
+	if c.outbox, err = OpenSessionOutbox(ctx, journal, c.id, secrets); err != nil {
+		return nil, err
+	}
+	if c.queue, err = OpenSessionQueue(ctx, c.outbox); err != nil {
+		return nil, err
+	}
+	if c.transcript, err = OpenSessionTranscript(ctx, journal, c.id, start.Secrets); err != nil {
+		return nil, err
+	}
+	if c.pictures, err = openPictures(ctx, journal, c.id); err != nil {
+		return nil, err
+	}
+	if c.driver, err = start.Driver(chattransport.DriverOptions{Generation: conversation.Generation}); err != nil {
+		return nil, err
+	}
+	c.ctx, c.cancel = context.WithCancel(s.ctx)
+	return c, nil
+}
+
+func (c *HostSession) ID() string           { return c.id }
+func (c *HostSession) Queue() *SessionQueue { return c.queue }
+
+// Driver is for facts, choices and limits. Messages and answers never go to it
+// directly.
+func (c *HostSession) Driver() chattransport.SessionDriver { return c.driver }
+
+// State returns the conversation as it is now.
+func (c *HostSession) State() HostSessionState {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	facts, _ := c.facts.Facts()
+	return HostSessionState{Conversation: c.conversation, Running: c.runningLocked() != 0, Turn: chattransport.TurnID(c.turn.ID), Facts: facts, Trouble: c.trouble}
+}
+
+// Asks lists the requests that wait for the owner, oldest first.
+func (c *HostSession) Asks() []HostAsk {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	asks := make([]HostAsk, 0, len(c.asks))
+	for _, ask := range c.asks {
+		asks = append(asks, ask)
+	}
+	slices.SortFunc(asks, func(a, b HostAsk) int {
+		if order := a.Decision.OpenedAt.Compare(b.Decision.OpenedAt); order != 0 {
+			return order
+		}
+		return strings.Compare(a.Decision.ID, b.Decision.ID)
+	})
+	return asks
+}
+
+// running is the generation of the process that runs, or zero.
+func (c *HostSession) running() uint64 {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.runningLocked()
+}
+
+func (c *HostSession) runningLocked() uint64 {
+	if c.ended || c.conversation.Generation <= c.exited {
+		return 0
+	}
+	return c.conversation.Generation
+}
+
+func (c *HostSession) busy() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.turn.ID != "" || c.sending > 0
+}
+
+// beginSending makes the conversation count as busy before it looks whether the
+// host is draining. So a host never ends between that look and the message.
+func (c *HostSession) beginSending() (done func()) {
+	c.mu.Lock()
+	c.sending++
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.sending--
+		c.mu.Unlock()
+	}
+}
+
+// Follow returns the live output from now on. It ends with ctx or with the
+// conversation. The provider never waits for a follower.
+func (c *HostSession) Follow(ctx context.Context) <-chan HostLive {
+	f := &hostFollower{out: make(chan HostLive, hostFollowEvents)}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ended {
+		close(f.out)
+		return f.out
+	}
+	c.followers[f] = struct{}{}
+	context.AfterFunc(ctx, func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.unfollowLocked(f)
+	})
+	return f.out
+}
+
+func (c *HostSession) unfollowLocked(f *hostFollower) {
+	if _, ok := c.followers[f]; ok {
+		delete(c.followers, f)
+		close(f.out)
+	}
+}
+
+func (c *HostSession) tellLocked(seen chattransport.Observation) {
+	for f := range c.followers {
+		for {
+			select {
+			case f.out <- HostLive{Observation: seen, Skipped: f.skipped}:
+				f.skipped = 0
+			default:
+				select {
+				case lost := <-f.out:
+					f.skipped += lost.Skipped + 1
+				default:
+				}
+				continue
+			}
+			break
+		}
+	}
+}
+
+func (c *HostSession) publish() { c.sessions.host.hub.Publish(c.id, 0) }
+
+func (c *HostSession) fail(err error) {
+	if err == nil {
+		return
+	}
+	c.mu.Lock()
+	c.trouble = boundedRedacted(c.outbox.mask(redactWorkerDiagnostic(err.Error())), outboxReason)
+	c.mu.Unlock()
+}
+
+// Send saves a message and returns it as it is then. It goes out when the ones
+// before it are done; in a draining host it waits for the next one. The same
+// message again returns its present state.
+func (c *HostSession) Send(ctx context.Context, m HostMessage) (hostlog.QueuedMessage, error) {
+	// A client that leaves now must not leave half of a message behind.
+	if err := ctx.Err(); err != nil {
+		return hostlog.QueuedMessage{}, err
+	}
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
+	c.adding.Lock()
+	defer c.adding.Unlock()
+	old, err := c.journal.Queued(ctx, c.id, m.ID)
+	switch {
+	case errors.Is(err, hostlog.ErrNoMessage):
+		if err := c.addPictures(ctx, m.ID, m.Pictures); err != nil {
+			return hostlog.QueuedMessage{}, err
+		}
+	case err != nil:
+		return hostlog.QueuedMessage{}, err
+	case old.State.Open():
+		if !slices.Equal(c.picturesOf(m.ID), m.Pictures) {
+			return hostlog.QueuedMessage{}, hostlog.ErrMessageConflict
+		}
+	}
+	saved, err := c.queue.Add(ctx, OutboxMessage{ID: m.ID, Text: m.Text, Notice: m.Notice})
+	if err != nil {
+		return saved, err
+	}
+	c.want(!m.Notice)
+	c.publish()
+	return saved, nil
+}
+
+func (c *HostSession) picturesOf(message string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.pictures[message])
+}
+
+// addPictures binds pictures to a message before the message is saved.
+func (c *HostSession) addPictures(ctx context.Context, message string, pictures []string) error {
+	if len(pictures) == 0 {
+		c.mu.Lock()
+		delete(c.pictures, message)
+		c.mu.Unlock()
+		return nil
+	}
+	if !c.driver.Capabilities().Pictures {
+		return fmt.Errorf("%w: this provider takes no pictures here", model.ErrInvalid)
+	}
+	if err := c.sessions.pictures.Check(c.id, pictures); err != nil {
+		return fmt.Errorf("%w: %w", model.ErrInvalid, err)
+	}
+	return c.bindPictures(ctx, message, pictures)
+}
+
+func (c *HostSession) bindPictures(ctx context.Context, message string, pictures []string) error {
+	payload, err := json.Marshal(pictures)
+	if err != nil {
+		return err
+	}
+	if _, err := c.journal.Append(ctx, c.id, hostlog.Entry{Kind: hostPicturesKind, Turn: message, Payload: payload}); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.pictures[message] = slices.Clone(pictures)
+	c.mu.Unlock()
+	return nil
+}
+
+// SendNow sends one waiting message before the others; see SessionQueue.SendNow.
+func (c *HostSession) SendNow(ctx context.Context, id string, revision uint64) (hostlog.QueuedMessage, error) {
+	if err := ctx.Err(); err != nil {
+		return hostlog.QueuedMessage{}, err
+	}
+	defer c.beginSending()()
+	if c.sessions.draining() {
+		return hostlog.QueuedMessage{}, fmt.Errorf("%w: this Marshal host is ending; the message waits for the next one", model.ErrUnavailable)
+	}
+	c.allowResume()
+	generation, err := c.ensureRunning()
+	if err != nil {
+		return hostlog.QueuedMessage{}, err
+	}
+	defer c.publish()
+	return c.queue.SendNow(c.ctx, hostSender{c.driver, c, generation}, generation, id, revision)
+}
+
+// SendAgain is the owner's answer that an uncertain message has to be sent again,
+// as the new message newID with the same pictures.
+func (c *HostSession) SendAgain(ctx context.Context, message, newID string) (hostlog.QueuedMessage, error) {
+	c.adding.Lock()
+	defer c.adding.Unlock()
+	open, err := c.queue.Open(ctx)
+	if err != nil {
+		return hostlog.QueuedMessage{}, err
+	}
+	for _, m := range open {
+		if pictures := c.picturesOf(m.ID); m.Message == message && len(pictures) > 0 {
+			if err := c.bindPictures(ctx, newID, pictures); err != nil {
+				return hostlog.QueuedMessage{}, err
+			}
+		}
+	}
+	m, err := c.queue.SendAgain(ctx, message, newID)
+	if err == nil {
+		c.want(true)
+		c.publish()
+	}
+	return m, err
+}
+
+// Arrived is the owner's answer that an uncertain message did arrive.
+func (c *HostSession) Arrived(ctx context.Context, message string) error {
+	err := c.queue.Arrived(ctx, message)
+	if err == nil {
+		c.want(true)
+		c.publish()
+	}
+	return err
+}
+
+// Stop interrupts the running turn and holds what waits; see SessionQueue.Stop.
+// Requests of the turn can no longer be answered.
+func (c *HostSession) Stop(ctx context.Context) error {
+	c.mu.Lock()
+	turn := chattransport.TurnID(c.turn.ID)
+	c.mu.Unlock()
+	err := c.queue.Stop(ctx, c.driver)
+	if err == nil && turn != "" {
+		c.withdraw(func(o chattransport.Observation) bool { return o.Turn == turn })
+	}
+	c.publish()
+	return err
+}
+
+// Continue lets the held messages go out again.
+func (c *HostSession) Continue(ctx context.Context) error {
+	err := c.queue.Continue(ctx)
+	if err == nil {
+		c.want(true)
+		c.publish()
+	}
+	return err
+}
+
+// Wake makes the conversation look again for a message to send, for example
+// after one that waited was edited.
+func (c *HostSession) Wake() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (c *HostSession) allowResume() {
+	c.mu.Lock()
+	c.mayResume = true
+	c.mu.Unlock()
+}
+
+// want wakes the sender. An action of the owner also allows one new start of a
+// provider that has ended, so a provider that ends at once is not started over
+// and over.
+func (c *HostSession) want(owner bool) {
+	if owner {
+		c.allowResume()
+	}
+	c.Wake()
+}
+
+func (c *HostSession) pump() {
+	defer close(c.pumped)
+	for {
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-c.wake:
+			for c.sendNext() {
+			}
+		}
+	}
+}
+
+// sendNext sends the first message that waits and reports whether to look for
+// another one. After an error it is asked again by the next event.
+func (c *HostSession) sendNext() bool {
+	defer c.beginSending()()
+	if c.ctx.Err() != nil || c.sessions.draining() {
+		return false
+	}
+	open, err := c.queue.Open(c.ctx)
+	if err != nil {
+		c.fail(err)
+		return false
+	}
+	ready, onlyNotices, held := false, true, false
+	for _, m := range open {
+		switch {
+		case m.Held:
+			held = true
+		case m.State == hostlog.MessageIntent:
+			ready = true
+			onlyNotices = onlyNotices && m.Notice
+		case m.State != hostlog.MessageRefused:
+			return false // under way or uncertain
+		}
+	}
+	// After a stop a notice of Marshal does not start the agent again; it waits
+	// until the owner goes on.
+	if !ready || held && onlyNotices {
+		return false
+	}
+	generation, err := c.ensureRunning()
+	if err != nil {
+		c.fail(err)
+		c.publish()
+		return false
+	}
+	m, err := c.queue.Next(c.ctx, hostSender{c.driver, c, generation}, generation)
+	switch {
+	case errors.Is(err, hostlog.ErrNoMessage), errors.Is(err, hostlog.ErrMessageBusy), errors.Is(err, hostlog.ErrMessageHeld):
+		return false
+	case err != nil:
+		c.fail(err)
+	}
+	c.publish()
+	return err == nil && m.State != hostlog.MessageIntent || m.State == hostlog.MessageRefused
+}
+
+// ensureRunning returns the generation of the provider process. One that has
+// ended is started again, once for each action of the owner.
+func (c *HostSession) ensureRunning() (uint64, error) {
+	c.resuming.Lock()
+	defer c.resuming.Unlock()
+	c.mu.Lock()
+	generation, conversation, may, ended := c.runningLocked(), c.conversation, c.mayResume, c.ended
+	c.mayResume = false
+	c.mu.Unlock()
+	switch {
+	case generation != 0:
+		return generation, nil
+	case ended:
+		return 0, fmt.Errorf("%w: this conversation is not running", model.ErrUnavailable)
+	case !may:
+		return 0, fmt.Errorf("%w: the provider has ended; the next message starts it again", model.ErrUnavailable)
+	case conversation.ProviderSession == "" || !c.driver.Capabilities().Resume:
+		return 0, fmt.Errorf("%w: the provider has ended and this conversation cannot be continued", model.ErrUnavailable)
+	}
+	if err := c.outbox.Ended(c.ctx, conversation.Generation); err != nil {
+		return 0, err
+	}
+	next := conversation
+	next.Generation++
+	if err := c.sessions.note(c.ctx, next); err != nil {
+		return 0, err
+	}
+	if err := c.driver.Resume(c.ctx, chattransport.SessionRef{ID: conversation.ProviderSession}); err != nil {
+		return 0, c.outbox.maskError(err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.conversation.Generation = max(c.conversation.Generation, next.Generation)
+	c.trouble = ""
+	if generation = c.runningLocked(); generation == 0 {
+		return 0, fmt.Errorf("%w: the provider ended right after its start", model.ErrUnavailable)
+	}
+	return generation, nil
+}
+
+// hostSender records a turn before the provider gets it and adds its pictures.
+type hostSender struct {
+	chattransport.SessionDriver
+	c          *HostSession
+	generation uint64
+}
+
+func (s hostSender) Send(ctx context.Context, turn chattransport.Turn, how chattransport.Delivery) error {
+	c := s.c
+	pictures, err := c.readPictures(ctx, turn.ID)
+	if err != nil {
+		return err
+	}
+	how.Attachments = append(how.Attachments, pictures...)
+	if how.Steer != "" {
+		return s.SessionDriver.Send(ctx, turn, how)
+	}
+	if c.running() != s.generation {
+		return chattransport.Refuse(chattransport.ErrNotRunning)
+	}
+	if err := c.beginTurn(ctx, s.generation, turn); err != nil {
+		return err
+	}
+	err = s.SessionDriver.Send(ctx, turn, how)
+	if err != nil {
+		// Refused, or without a known outcome: nothing of it will be shown.
+		c.interruptTurn(s.generation, turn.ID)
+	}
+	return err
+}
+
+func (c *HostSession) readPictures(ctx context.Context, sentAs string) ([]chattransport.Attachment, error) {
+	open, err := c.queue.Open(ctx)
+	if err != nil {
+		return nil, chattransport.Refuse(fmt.Errorf("%w: %w", chattransport.ErrTurnBusy, err))
+	}
+	at := slices.IndexFunc(open, func(m hostlog.QueuedMessage) bool { return m.Message == sentAs })
+	if at < 0 {
+		return nil, nil
+	}
+	names := c.picturesOf(open[at].ID)
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if !c.driver.Capabilities().Pictures {
+		return nil, chattransport.Refuse(errors.New("this provider takes no pictures here"))
+	}
+	pictures, err := c.sessions.pictures.Read(c.id, names)
+	if err != nil {
+		return nil, chattransport.Refuse(err)
+	}
+	attachments := make([]chattransport.Attachment, len(pictures))
+	for i, picture := range pictures {
+		attachments[i] = chattransport.Attachment{MediaType: picture.Type, Data: picture.Data}
+	}
+	return attachments, nil
+}
+
+// beginTurn puts the turn into the transcript. A message that went back into the
+// queue after an attempt is shown as a new turn.
+func (c *HostSession) beginTurn(ctx context.Context, generation uint64, turn chattransport.Turn) error {
+	shown := turn
+	var err error
+	for try := 2; ; try++ {
+		if _, err = c.transcript.RecordTurn(ctx, generation, shown, TranscriptRunning); !errors.Is(err, ErrTranscriptTurn) || try > 9 {
+			break
+		}
+		shown.ID = turn.ID + "~" + strconv.Itoa(try)
+	}
+	switch {
+	case errors.Is(err, ErrTranscriptTurn):
+		return chattransport.Refuse(err)
+	case err != nil:
+		// The journal did not take it. That says nothing about the message.
+		return chattransport.Refuse(fmt.Errorf("%w: %w", chattransport.ErrTurnBusy, err))
+	}
+	c.mu.Lock()
+	c.turn, c.shownAs = turn, shown.ID
+	c.mu.Unlock()
+	c.publish()
+	return nil
+}
+
+// interruptTurn closes a turn whose end the provider does not tell.
+func (c *HostSession) interruptTurn(generation uint64, id string) {
+	c.mu.Lock()
+	turn := c.turn
+	if turn.ID == "" || id != "" && turn.ID != id {
+		c.mu.Unlock()
+		return
+	}
+	shown := turn
+	shown.ID = c.shownAs
+	c.turn, c.shownAs = chattransport.Turn{}, ""
+	c.mu.Unlock()
+	c.save(func(ctx context.Context) error {
+		_, err := c.transcript.RecordTurn(ctx, generation, shown, TranscriptInterrupted)
+		if errors.Is(err, ErrTranscriptTurn) {
+			return nil // its end was recorded meanwhile
+		}
+		return err
+	})
+}
+
+// save writes something that already happened. It is not bound to a client or to
+// the end of the host, and tries again when the disk was busy.
+func (c *HostSession) save(write func(context.Context) error) bool {
+	var err error
+	for try := range hostSaveTries {
+		if try > 0 {
+			time.Sleep(time.Duration(try) * 50 * time.Millisecond)
+		}
+		ctx, cancel := saveContext(context.Background())
+		err = write(ctx)
+		cancel()
+		if err == nil {
+			return true
+		}
+	}
+	c.fail(err)
+	return false
+}
+
+func (c *HostSession) observe() {
+	defer close(c.observed)
+	for seen := range c.driver.Events() {
+		c.see(seen)
+	}
+	c.mu.Lock()
+	c.ended = true
+	generation := c.conversation.Generation
+	c.exited = max(c.exited, generation)
+	for f := range c.followers {
+		c.unfollowLocked(f)
+	}
+	c.mu.Unlock()
+	c.processEnded(generation)
+	c.publish()
+}
+
+// see handles one step of the provider, in order.
+func (c *HostSession) see(seen chattransport.Observation) {
+	c.mu.Lock()
+	c.conversation.Generation = max(c.conversation.Generation, seen.Generation)
+	c.facts.Apply(seen)
+	c.tellLocked(seen)
+	c.mu.Unlock()
+	if seen.Ask != nil {
+		c.ask(seen)
+		return
+	}
+	if seen.Event == nil {
+		return
+	}
+	switch seen.Event.Kind {
+	case chattransport.EventFacts:
+		c.publish()
+		return
+	case chattransport.EventAskWithdrawn:
+		c.withdraw(func(o chattransport.Observation) bool {
+			return o.Generation == seen.Generation && o.Ask.ID == seen.Withdrawn
+		})
+		c.publish()
+		return
+	case chattransport.EventThinking, chattransport.EventThinkingDelta:
+		return // the transcript does not know them; followers have them
+	case chattransport.EventText, chattransport.EventTextDelta:
+		if seen.Parent != "" {
+			return // written by a helper, not a reply to the owner
+		}
+	case chattransport.EventSession:
+		c.learnProviderSession(seen)
+	}
+
+	c.save(func(ctx context.Context) error { return c.outbox.Observe(ctx, seen) })
+	var shown []SessionTranscriptRecord
+	c.save(func(ctx context.Context) (err error) {
+		shown, err = c.transcript.Observe(ctx, c.asShown(seen))
+		return err
+	})
+	switch seen.Event.Kind {
+	case chattransport.EventResult:
+		c.finishTurn(seen)
+		c.Wake()
+	case chattransport.EventExit:
+		c.mu.Lock()
+		c.exited = max(c.exited, seen.Generation)
+		current := seen.Generation >= c.conversation.Generation
+		c.mu.Unlock()
+		if current {
+			c.processEnded(seen.Generation)
+		}
+		c.Wake()
+	default:
+		if len(shown) == 0 {
+			return
+		}
+	}
+	c.publish()
+}
+
+// asShown names the turn as the transcript knows it.
+func (c *HostSession) asShown(seen chattransport.Observation) chattransport.Observation {
+	c.mu.Lock()
+	id, shown := c.turn.ID, c.shownAs
+	c.mu.Unlock()
+	if id == "" || id == shown {
+		return seen
+	}
+	if string(seen.Turn) == id {
+		seen.Turn = chattransport.TurnID(shown)
+	}
+	if seen.Event.TurnID == id {
+		event := *seen.Event
+		event.TurnID = shown
+		seen.Event = &event
+	}
+	return seen
+}
+
+func (c *HostSession) learnProviderSession(seen chattransport.Observation) {
+	c.mu.Lock()
+	changed := seen.Event.SessionID != "" && seen.Generation == c.conversation.Generation && c.conversation.ProviderSession != seen.Event.SessionID
+	if changed {
+		c.conversation.ProviderSession = seen.Event.SessionID
+	}
+	conversation := c.conversation
+	c.mu.Unlock()
+	if changed {
+		c.save(func(ctx context.Context) error { return c.sessions.note(ctx, conversation) })
+	}
+}
+
+// finishTurn follows a result. Requests of that turn are over, and so are its
+// pictures: the provider had them.
+func (c *HostSession) finishTurn(seen chattransport.Observation) {
+	turn := string(seen.Turn)
+	if turn == "" {
+		turn = seen.Event.TurnID
+	}
+	c.mu.Lock()
+	mine := turn != "" && c.turn.ID == turn
+	if mine {
+		c.turn, c.shownAs = chattransport.Turn{}, ""
+	}
+	c.mu.Unlock()
+	if !mine {
+		return
+	}
+	c.withdraw(func(o chattransport.Observation) bool { return string(o.Turn) == turn })
+	// An edited message was sent as its own ID with "#" and the revision.
+	names, message := c.picturesOf(turn), turn
+	if at := strings.LastIndexByte(turn, '#'); at > 0 && len(names) == 0 {
+		message = turn[:at]
+		names = c.picturesOf(message)
+	}
+	ctx, cancel := saveContext(context.Background())
+	defer cancel()
+	if receipt, err := c.journal.Receipt(ctx, turn); len(names) == 0 || err != nil || receipt.State != hostlog.MessageCompleted {
+		return
+	}
+	c.mu.Lock()
+	delete(c.pictures, message)
+	c.mu.Unlock()
+	c.fail(c.sessions.pictures.Remove(c.id, names...))
+}
+
+// processEnded settles what ended with a provider process.
+func (c *HostSession) processEnded(generation uint64) {
+	c.save(func(ctx context.Context) error { return c.outbox.Ended(ctx, generation) })
+	c.interruptTurn(generation, "")
+	c.mu.Lock()
+	for id, ask := range c.asks {
+		if ask.Seen.Generation <= generation {
+			delete(c.asks, id)
+		}
+	}
+	c.mu.Unlock()
+	c.save(func(ctx context.Context) error {
+		_, err := c.sessions.Decisions().ProcessEnded(ctx, c.id, generation)
+		return err
+	})
+}
+
+// ask puts a request of the provider to the owner. One that cannot be recorded
+// is turned down, with the reason, because nobody could answer it.
+func (c *HostSession) ask(seen chattransport.Observation) {
+	ctx, cancel := saveContext(context.Background())
+	defer cancel()
+	decision, err := c.sessions.Decisions().AskProvider(ctx, c.id, "", seen)
+	if errors.Is(err, hostlog.ErrDecisionEnded) {
+		return // its process is gone
+	}
+	if err != nil {
+		c.fail(fmt.Errorf("a request of the provider could not be recorded and was refused: %w", err))
+		c.publish()
+		// The driver may need its stream read while it takes the answer.
+		go func() {
+			_ = c.driver.Decide(c.ctx, *seen.Ask, chattransport.Decision{Message: "Marshal could not record this request, so it was not put to the owner."})
+		}()
+		return
+	}
+	if decision.State != hostlog.DecisionOpen {
+		return
+	}
+	c.mu.Lock()
+	c.asks[decision.ID] = HostAsk{Decision: decision, Seen: seen}
+	c.mu.Unlock()
+	c.publish()
+}
+
+// withdraw takes back requests that nobody has answered.
+func (c *HostSession) withdraw(over func(chattransport.Observation) bool) {
+	var ids []string
+	c.mu.Lock()
+	for id, ask := range c.asks {
+		if over(ask.Seen) {
+			ids = append(ids, id)
+			delete(c.asks, id)
+		}
+	}
+	c.mu.Unlock()
+	for _, id := range ids {
+		c.save(func(ctx context.Context) error {
+			_, err := c.sessions.Decisions().Withdraw(ctx, id)
+			if errors.Is(err, hostlog.ErrDecisionAnswered) || errors.Is(err, hostlog.ErrDecisionEnded) || errors.Is(err, hostlog.ErrDecisionWithdrawn) {
+				return nil
+			}
+			return err
+		})
+	}
+}
+
+// Decide records the owner's answer and gives it to the provider, once. ctx
+// carries the owner's identity. It works in a draining host too. After an error
+// from the provider the answer is not given again.
+func (c *HostSession) Decide(ctx context.Context, answer HostAnswer) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := c.sessions.runtime.decisionOwner(ctx); err != nil {
+		return err
+	}
+	// The answer must not get lost between the record and the provider.
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
+	c.mu.Lock()
+	ask, waits := c.asks[answer.ID]
+	c.mu.Unlock()
+	if !waits {
+		return c.whyNotWaiting(ctx, answer.ID)
+	}
+	questions := ask.Seen.Questions
+	kept := answer.Message
+	if len(questions) > 0 && answer.Allow {
+		if err := chattransport.CheckAnswers(questions, answer.Answers); err != nil {
+			return err
+		}
+		kept = "" // an answer can be a secret, and the provider has it
+	}
+	choice := SessionDecisionDeny
+	if answer.Allow {
+		choice = SessionDecisionAllow
+	}
+	if answer.Surface == "" {
+		answer.Surface = "terminal"
+	}
+	if _, err := c.sessions.Decisions().Answer(ctx, SessionDecisionAnswer{
+		ID: answer.ID, Shown: ask.Decision.DecisionBinding, Choice: choice, Message: kept, Surface: answer.Surface,
+	}); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	delete(c.asks, answer.ID)
+	c.mu.Unlock()
+	defer c.publish()
+	var err error
+	if len(questions) > 0 && answer.Allow {
+		err = chattransport.AnswerQuestions(c.ctx, c.driver, *ask.Seen.Ask, answer.Answers)
+	} else {
+		err = c.driver.Decide(c.ctx, *ask.Seen.Ask, chattransport.Decision{Allow: answer.Allow, Message: answer.Message})
+	}
+	return c.outbox.maskError(err)
+}
+
+func (c *HostSession) whyNotWaiting(ctx context.Context, id string) error {
+	d, err := c.sessions.Decisions().log.Get(ctx, id)
+	switch {
+	case err != nil:
+		return err
+	case d.Session != c.id:
+		return hostlog.ErrNoDecision
+	case d.State == hostlog.DecisionAnswered:
+		return hostlog.ErrDecisionAnswered
+	case d.State == hostlog.DecisionWithdrawn:
+		return hostlog.ErrDecisionWithdrawn
+	}
+	return hostlog.ErrDecisionEnded
+}
+
+// stop ends the provider and waits until everything about it is saved.
+func (c *HostSession) stop() error {
+	err := c.driver.Close()
+	<-c.observed
+	c.cancel()
+	<-c.pumped
+	return c.outbox.maskError(err)
+}
+
+// hostSessionError gives an error of a conversation the kind that a client
+// understands.
+func hostSessionError(err error) error {
+	for _, known := range []struct {
+		kind   error
+		causes []error
+	}{
+		{model.ErrInvalid, []error{hostlog.ErrInvalid, hostlog.ErrDecisionChoice, chattransport.ErrBadAnswer}},
+		{model.ErrNotFound, []error{hostlog.ErrNoMessage, hostlog.ErrNoDecision, hostlog.ErrNoSession}},
+		{model.ErrConflict, []error{
+			hostlog.ErrQueueFull, hostlog.ErrQueueChanged, hostlog.ErrMessageConflict, hostlog.ErrMessageState, hostlog.ErrMessageBusy,
+			hostlog.ErrMessageHeld, hostlog.ErrDecisionForeign, hostlog.ErrDecisionStale, hostlog.ErrDecisionAnswered,
+			hostlog.ErrDecisionWithdrawn, hostlog.ErrDecisionEnded, hostlog.ErrDecisionConflict, chattransport.ErrNotPending,
+		}},
+		{model.ErrUnavailable, []error{os.ErrClosed, hostlog.ErrFull, hostlog.ErrNoSpace, chattransport.ErrUnsupported, chattransport.ErrNotRunning, chattransport.ErrDriverClosed}},
+	} {
+		if errors.Is(err, known.kind) {
+			return err
+		}
+		for _, cause := range known.causes {
+			if errors.Is(err, cause) {
+				return fmt.Errorf("%w: %w", known.kind, err)
+			}
+		}
+	}
+	return err
+}
