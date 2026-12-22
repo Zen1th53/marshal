@@ -170,7 +170,7 @@ func (h *CommandHandler) confirmRunCancel(ctx context.Context, args []string, se
 		return "", errors.New("Cancelling a run requires the owner")
 	}
 	const usage = "Type /cancel run:<id> to preview cancellation."
-	preview := h.cancelPreview.Swap(nil)
+	preview := h.asked(ctx).cancelPreview.Swap(nil)
 	if len(args) < 1 || len(args) > 2 || !strings.HasPrefix(args[0], "run:") {
 		return usage, nil
 	}
@@ -190,7 +190,7 @@ func (h *CommandHandler) confirmRunCancel(ctx context.Context, args []string, se
 			continue
 		}
 		if !confirm {
-			h.cancelPreview.Store(&runCancelPreview{id: args[0], version: run.Version, sequence: sequence})
+			h.asked(ctx).cancelPreview.Store(&runCancelPreview{id: args[0], version: run.Version, sequence: sequence})
 			return "Cancel " + args[0] + " and end its work? To confirm, type /cancel " + args[0] + " confirm.", nil
 		}
 		if run.Version != preview.version {

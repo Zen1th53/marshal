@@ -310,6 +310,9 @@ func (w *Workspace) architectureOwnerTurn() bool {
 // pendingReviewReady reports whether the review of the pending contract c is
 // up: a live review session built from exactly c's digest.
 func (w *Workspace) pendingReviewReady(c *gateContract) bool {
+	if c != nil && c.Digest != "" && w.attachedWindow() {
+		return w.attached.review(c.Digest).Ready
+	}
 	return c != nil && c.Digest != "" && w.liveArchitectureReview(ownerGate{kind: decisionArchitecture, contractDigest: c.Digest}) != nil
 }
 
@@ -320,6 +323,9 @@ func (w *Workspace) pendingReviewReady(c *gateContract) bool {
 func (w *Workspace) pendingReviewFailure(c *gateContract) string {
 	if c == nil || c.Digest == "" || w.pendingReviewReady(c) {
 		return ""
+	}
+	if w.attachedWindow() {
+		return w.attached.review(c.Digest).Failed
 	}
 	w.gates.mu.Lock()
 	defer w.gates.mu.Unlock()
