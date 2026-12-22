@@ -270,9 +270,9 @@ marshal --json memory list
 | Variable | Description |
 |---|---|
 | `MARSHAL_ACCEPT_SETUP=1` | Accept the first-launch setup (commit Marshal's three project files) without the question, for launches with no terminal. `marshal init` does the same explicitly. |
-| `MARSHAL_NO_UPDATE_CHECK=1` | Suppress automatic online checks for new Marshal versions. Set when you run `marshal`, it also reaches the Board inside tmux. |
+| `MARSHAL_NO_UPDATE_CHECK=1` | Suppress automatic online checks for new Marshal versions. Set when you start `marshal`, it also reaches the Marshal in the background. A Marshal that already runs keeps the setting it started with. |
 | `MARSHAL_PROVIDER_PATH_ONLY=1` | Restrict agent CLI discovery strictly to directories listed in `$PATH`. |
-| `MARSHAL_CLOUD_ENDPOINT` | Specify the community cloud endpoint (default: `https://marshal.blackhat.uz`), or set to `off` to disable telemetry and cloud communication entirely. Set when you run `marshal`, it also reaches the Board inside tmux; installing with it saves telemetry as off. See [Telemetry](telemetry.md#how-to-opt-out). |
+| `MARSHAL_CLOUD_ENDPOINT` | Specify the community cloud endpoint (default: `https://marshal.blackhat.uz`), or set to `off` to disable telemetry and cloud communication entirely. Set when you start `marshal`, it also reaches the Marshal in the background; a Marshal that already runs keeps the setting it started with. Installing with it saves telemetry as off. See [Telemetry](telemetry.md#how-to-opt-out). |
 | `MARSHAL_INSTALL_DIR` | Target installation folder when running `install.sh` (default: `$HOME/.local/bin`). |
 | `MARSHAL_VERSION` | Specific release tag to install with `install.sh`. |
 | `MARSHAL_NO_MODIFY_PATH` | `1` stops `install.sh` from adding the install folder to a shell startup file. |
@@ -351,17 +351,17 @@ provider's own history, then use `/view chat resolve <message-ID>` to mark it
 as dealt with without sending it again. `/view chat new` starts a new
 conversation. More is under [Marshal chat](board-and-keys.md#marshal-chat).
 
-A background Marshal that a terminal started ends by itself after five minutes
-in which nothing happens; one you start with `marshal serve` runs until you stop
-it. Once a Web Board link was opened it stays. All terminals of a project use
-the same one. An older Marshal does not join a newer one: it names both
-versions and leaves the running one alone. If the running one does not answer,
+A background Marshal that a terminal started ends by itself about five minutes
+after its work is done, nothing waits for your answer, and every window and
+browser tab of the project is closed; one you start with `marshal serve` runs
+until you stop it. All terminals of a project use the same one. An older
+Marshal does not join a newer one: it names both versions and leaves the
+running one alone. If the running one does not answer,
 Marshal says so, leaves it running and starts no second one.
 
-`marshal tui --serve-host` starts a `marshal serve` host, or attaches to the
-one that is running, and opens a Board that only shows and steers that host:
-the host runs the project. Closing that Board leaves the host and the Web
-Board running. Board buttons and Board links need a local secret, which
+Every Board only shows and steers the background Marshal, which runs the
+project. Closing a Board leaves the background Marshal and the Web Board
+running. Board buttons and Board links need a local secret, which
 Marshal creates by itself in a private file in your home folder
 (`~/.marshal-operator/credential`); you do nothing. Marshal never passes that
 secret to a provider, in either edition. The governed edition also tests, when
@@ -466,14 +466,10 @@ Marshal never grants automatic reads of `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.conf
 These boundaries apply to worker launches made through the service, not other
 programs the account starts independently; they do not isolate a compromised host
 or protect against the account owner or administrator.
-By default, plain `marshal` runs everything inside the Board's own process,
-in a tmux session. `marshal tui --legacy-in-tui` asks for that default by
-name (the flag keeps its older name). `marshal tui --execution-host` keeps the
-default and adds a host service inside the Board's process; the next
-paragraph says what it changes.
+`marshal` runs the project in one background Marshal, and every Board is a
+window on it.
 
-With `--execution-host`, a major amendment is stored by the host as a pending
-preview. It survives terminal detach and host restart. `/marshal amend approve`
+A major amendment is stored by the background Marshal as a pending preview. It survives a closed terminal and a host restart. `/marshal amend approve`
 applies that exact proposal and leaves the revised plan awaiting ordinary plan
 approval; `/marshal amend deny` discards it and preserves the active plan.
 Execution stays blocked while a proposal awaits a decision. If the run changes

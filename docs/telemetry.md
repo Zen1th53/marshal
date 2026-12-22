@@ -56,7 +56,7 @@ The request contains the following fields.
 
 **Events** (an app start with a first heartbeat when you open Marshal or run a
 project command, then a heartbeat every 2 minutes while Marshal runs, including
-while its tmux session keeps working after you detach) — over HTTPS, a batched
+while it keeps working in the background after you close the terminal) — over HTTPS, a batched
 array. `marshal version`, `help`, `status`, `doctor`, `update`, `legal`,
 `telemetry` and the MCP server that providers start report no start or
 heartbeat:
@@ -177,9 +177,9 @@ With the variable set, `marshal telemetry status` prints:
 Anonymous telemetry: off (MARSHAL_CLOUD_ENDPOINT=off; nothing is sent).
 ```
 
-You can add the `export` line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to its server: nothing is registered or reported, and a problem report you submit is only saved on your computer. Marshal passes the setting on to the Board it starts inside tmux, even when a tmux server was already running. A Board that is already running keeps the setting it started with; stop it (`/quit`) and run `marshal` again. The value also stays with that project's Marshal tmux session until the session ends, so removing the variable later does not turn the connection back on there. The variable only covers Marshal's server: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (carried into tmux the same way), and your coding agents still connect to their own providers.
+You can add the `export` line to your `~/.bashrc`, `~/.zshrc`, or CI environment. When set to `off`, `none`, `disabled`, `0`, or `false`, Marshal makes no connection to its server: nothing is registered or reported, and a problem report you submit is only saved on your computer. Marshal passes the setting on to the background Marshal it starts. A Marshal that is already running keeps the setting it started with until it ends, so setting or removing the variable later does not reach it. The variable only covers Marshal's server: the update check still asks GitHub for the latest release unless you also set `MARSHAL_NO_UPDATE_CHECK=1` (passed on the same way), and your coding agents still connect to their own providers.
 
-The variable applies to the processes that see it. To keep telemetry off for every later start, run `marshal telemetry disable`, or install with `MARSHAL_CLOUD_ENDPOINT=off`, which saves that choice for you. `marshal telemetry disable` is also the way to turn telemetry off for a Marshal that is already running: its Board reads the saved choice before every report, while setting the variable when you attach to it again does not reach it.
+The variable applies to the processes that see it. To keep telemetry off for every later start, run `marshal telemetry disable`, or install with `MARSHAL_CLOUD_ENDPOINT=off`, which saves that choice for you. `marshal telemetry disable` is also the way to turn telemetry off for a Marshal that is already running: it reads the saved choice before every report, while setting the variable when you open the Board again does not reach it.
 
 ---
 
@@ -238,7 +238,6 @@ no cookies), at most 16 KiB:
   "arch": "arm64",
   "wsl": false,
   "go_version": "go1.26.0",
-  "tmux_version": "3.5a",
   "term_program": "iTerm.app",
   "providers": [{"name": "claude", "version": "2.1.0", "login": "logged_in"}],
   "stack": [

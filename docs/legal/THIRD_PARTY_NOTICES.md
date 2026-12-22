@@ -44,7 +44,7 @@ MARSHAL's own terms and the dependency audit reports it as review-required.
 
 ## 3. External Runtime Tools
 
-Marshal runs separately installed tools: `git`, `tmux` and the provider CLIs
+Marshal runs separately installed tools: `git` and the provider CLIs
 you choose. None of them is linked into Marshal, vendored in this repository,
 or bundled in release archives.
 

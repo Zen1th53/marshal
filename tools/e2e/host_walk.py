@@ -141,7 +141,13 @@ class Walk:
         first = Terminal(self)
         first.wait(r"Set up Marshal here\?", 40)
         first.line("y")
-        first.wait(r"\[Enter\] continue to the Board", 30)
+        # Without any provider the default edition opens the Console at once.
+        first.wait(r"\[Enter\] continue to the Board|choose mode", 30)
+        if "choose mode" in flat(first.screen()):
+            self.leave_text_line(first)
+            first.key("m")
+            first.wait("Work mode set to manual", 10)
+            return
         first.key("m")
         first.wait("Work mode set to manual", 10)
         first.key("Enter")
@@ -197,17 +203,19 @@ class Walk:
     def last_line(window):
         return next((l for l in reversed(window.screen().splitlines()) if l.strip()), "")
 
-    def leave(self):
-        window = self.windows[-1]
-        # In the text line q is a letter. A window plays its opening for some
-        # seconds, and a Tab in that time does not count.
+    def leave_text_line(self, window):
+        # In the text line a letter is text. A window plays its opening for
+        # some seconds, and a Tab in that time does not count.
         for _ in range(10):
             time.sleep(1)
             if not re.search(r"\bTYPE\b", flat(self.last_line(window))):
-                break
+                return
             window.key("Tab")
-        else:
-            raise Failed("Tab does not leave the text line")
+        raise Failed("Tab does not leave the text line")
+
+    def leave(self):
+        window = self.windows[-1]
+        self.leave_text_line(window)
         window.key("q")
         window.wait(r"Leave this terminal\?", 5)
         window.key("Enter")
