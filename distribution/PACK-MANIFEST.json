@@ -6211,8 +6211,8 @@
     },
     {
       "path": "internal/app/settings_observer_test.go",
-      "sha256": "e47c02856db651c971a0e16191a279b89b62e671f30f6d29d0e4ea5a4fec6863",
-      "bytes": 23918
+      "sha256": "16000aef42719a9198960a9792985fb645144f20bcf6cbdd4413b35146e4b782",
+      "bytes": 25205
     },
     {
       "path": "internal/app/settings_policy.go",
