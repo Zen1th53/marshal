@@ -204,6 +204,16 @@ func (s *MarshalService) verifyWithCheckerFailover(ctx context.Context, runID st
 		if !fault {
 			return session, binding, captureStage, err
 		}
+		if manualLimitAsk(run) && reason == "quota or rate limit" {
+			// The limit is noted now, so the choice of a checker answers with
+			// the question. The checker stays usable after its reset.
+			_, choiceErr := s.VerifierProvider(ctx, run)
+			var stopped *LimitAskError
+			if !errors.As(choiceErr, &stopped) {
+				stopped = &LimitAskError{Ask: marshal.LimitAsk{Stage: "check", From: chosen, ResetAt: s.limitReset(chosen, "", time.Now())}}
+			}
+			return session, binding, captureStage, stopped
+		}
 		s.noteCheckFailure(run, chosen, reason, machine)
 		s.recordCheckFailure(ctx, runID, run, chosen, reason, err)
 		next := s.checkProviderOf(ctx, run)

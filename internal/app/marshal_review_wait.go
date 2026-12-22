@@ -21,6 +21,10 @@ func requestedReview(ctx context.Context) bool {
 type reviewStartError struct {
 	wait  marshal.ReviewWait
 	cause error
+	// limit marks a provider or model without limit, so the owner is asked;
+	// fromModel and toModel name a change of model on the same provider.
+	limit              bool
+	fromModel, toModel string
 }
 
 func (e *reviewStartError) Error() string { return e.wait.Provider + ": " + e.wait.Detail() }
@@ -93,7 +97,7 @@ func reviewErrorText(err error) string {
 }
 
 func (r *Runtime) reviewRoomError(provider, modelID string) *reviewStartError {
-	reason, reset := "at its limit", time.Time{}
+	reason, reset, limit := "at its limit", time.Time{}, true
 	if failure, failed := machineCheckFailure(provider); failed {
 		return reviewUnavailable(provider, "cannot start: "+failure, reset, model.ErrUnavailable)
 	}
@@ -138,9 +142,29 @@ func (r *Runtime) reviewRoomError(provider, modelID string) *reviewStartError {
 		}
 		if providerLimitReason([]byte(detail)) == "" {
 			reason = "cannot start: " + manualBuildText(detail, 240)
+			limit = !strings.HasPrefix(detail, "infrastructure failure") && strings.Contains(strings.ToLower(detail), "limit")
 		}
 	}
-	return reviewUnavailable(provider, reason, reset, model.ErrUnavailable)
+	refusal := reviewUnavailable(provider, reason, reset, model.ErrUnavailable)
+	refusal.limit = limit
+	return refusal
+}
+
+// recordReviewLimitAsk asks the owner about a requested review whose provider
+// or model has no limit left.
+func (s *MarshalService) recordReviewLimitAsk(ctx context.Context, runID, taskID string, blocked *reviewStartError) error {
+	ask := marshal.LimitAsk{From: blocked.wait.Provider, FromModel: blocked.fromModel, ResetAt: blocked.wait.ResetAt}
+	if blocked.toModel != "" {
+		ask.To, ask.ToModel = ask.From, blocked.toModel
+	} else if s.runtime != nil {
+		for _, provider := range s.runtime.ReviewProviderOptions(ctx) {
+			if provider != ask.From {
+				ask.To = provider
+				break
+			}
+		}
+	}
+	return s.recordLimitAsk(ctx, runID, taskID, "review", ask)
 }
 
 // ReviewProviderOptions reads current settings and admission facts, without
@@ -162,7 +186,8 @@ func (r *Runtime) ReviewProviderOptions(ctx context.Context) []string {
 // clearReviewWait runs under the run writer and clears the reviewed hand-in’s notice.
 func (s *MarshalService) clearReviewWait(ctx context.Context, runID string, before marshal.Run, task marshal.Task) error {
 	wait := task.PendingReviewWait(MarshalReviewAttempt(task))
-	if wait == nil {
+	asked := task.LimitAsk != nil && task.LimitAsk.Stage == "review"
+	if wait == nil && !asked {
 		return nil
 	}
 	current, revision, err := s.load(ctx, runID)
@@ -176,10 +201,17 @@ func (s *MarshalService) clearReviewWait(ctx context.Context, runID string, befo
 		return model.ErrConflict
 	}
 	// The verdict can change the task state and advance its attempt.
-	if saved := current.Tasks[i].ReviewWait; saved == nil || *saved != *wait {
+	saved := current.Tasks[i].ReviewWait
+	cleared := wait != nil && saved != nil && *saved == *wait
+	if cleared {
+		current.Tasks[i].ReviewWait = nil
+	}
+	if ask := current.Tasks[i].LimitAsk; asked && ask != nil && ask.ID == task.LimitAsk.ID {
+		current.Tasks[i].LimitAsk, cleared = nil, true
+	}
+	if !cleared {
 		return nil
 	}
-	current.Tasks[i].ReviewWait = nil
 	return s.save(ctx, runID, current, revision)
 }
 

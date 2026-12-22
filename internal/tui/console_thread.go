@@ -326,6 +326,9 @@ func (w *Workspace) webThread(snap consoleThreadSnapshot) webboard.ThreadSource 
 	src := webboard.ThreadSource{Session: snap.session, Version: snap.version, Records: snap.records,
 		Truncated: snap.truncated, Secrets: w.consoleThreadSecrets()}
 	snap.webConversation(&src)
+	if len(snap.records) == 0 {
+		src.Note = w.earlierChatNote(snap.session)
+	}
 	return src
 }
 

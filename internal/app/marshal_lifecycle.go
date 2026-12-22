@@ -1730,7 +1730,7 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 	ctx = context.WithValue(ctx, reviewChargeProviderKey{}, reviewer)
 	result := proposal.Verdict
 	eventData := crossReviewData
-	if commands, reasons := reviewPlanCheckFindings(*t, proposal); len(commands) > 0 {
+	if commands, reasons := reviewPlanCheckFindings(*t, h, proposal); len(commands) > 0 {
 		chargeReview := s.Charge
 		if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 			chargeReview = s.recordMarshalCharge
@@ -1749,6 +1749,10 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 	if failure := runtimeReviewFailure(*t, h); failure != "" {
 		proposal.Verdict, result = marshal.VerdictReturn, marshal.VerdictReturn
 		proposal.Reasons = append([]string{failure}, proposal.Reasons...)
+	}
+	if lines := handInChecksNotRun(h); len(lines) > 0 && !marshal.NotRunCheckBlocks {
+		// Said with the verdict, never held against it.
+		proposal.Reasons = append(proposal.Reasons, checksNotRunText(lines))
 	}
 	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		// Manual advice reflects the reviewers' judgment. Harness governance,
@@ -2868,6 +2872,11 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		return err
 	}
 	next.Tasks[i].MergeCheckSkipped = intent.CheckSkipped
+	next.Tasks[i].MergeChecksNotRun = intent.ChecksNotRun
+	if intent.ChecksRun && !intent.CheckSkipped && next.Tasks[i].CheckCouldNotRun() {
+		// It could not run on the hand-in, but did at the merge, and passed.
+		next.Tasks[i].OwnerCheckState, next.Tasks[i].OwnerCheckLine = marshal.OwnerCheckPassed, ""
+	}
 	next.State = marshal.Merging
 	all := true
 	for _, t := range next.Tasks {
@@ -2968,6 +2977,8 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		line := taskID + " merged onto the newer integration head without a conflict"
 		if intent.ThreeWayBuilt {
 			line += "; go build ./... and go build -tags governed ./... pass"
+		} else if len(intent.ChecksNotRun) > 0 {
+			line += "; not run: " + strings.Join(intent.ChecksNotRun, "; ")
 		} else {
 			line += "; the project has no go.mod, so there was no edition build to run"
 		}
@@ -3015,7 +3026,7 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 	manual := run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
 	if manual && run.ManualVerificationCommit != "" {
 		run.ManualVerificationCommit = ""
-		run.FinalCheckSkipped = false
+		setFinalChecks(&run, false, nil)
 		if err := s.save(ctx, runID, run, rev); err != nil {
 			return verification.Blocked, err
 		}
@@ -3057,7 +3068,7 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 		return verification.Blocked, err
 	}
 	result := verification.Evaluate(session, binding, s.clock())
-	run.FinalCheckSkipped = session.HasSkippedChecks()
+	setFinalChecks(&run, session.HasSkippedChecks(), sessionChecksNotRun(session))
 	if err := s.Charge(ctx, runID, "", "verification", charge); err != nil {
 		return result, err
 	}
@@ -3223,7 +3234,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 			return &closeVerificationError{err: errors.New("integrated result is not verified"), result: verification.VerificationFailed, session: checksOnlySession(observed)}
 		}
 		receipt = &observed
-		run.FinalCheckSkipped = observed.HasSkippedChecks()
+		setFinalChecks(&run, observed.HasSkippedChecks(), receiptChecksNotRun(observed))
 	} else {
 		// A checker that cannot produce a verdict for a provider-side reason
 		// is set aside for this run and the check moves to the next one.
@@ -3236,7 +3247,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 			// behind a session that had in fact verified.
 			return closeVerificationStage(fmt.Errorf("integrated result is not verified: %w", s.pauseUnavailableVerifier(ctx, runID, run, rev, err)))
 		}
-		run.FinalCheckSkipped = session.HasSkippedChecks()
+		setFinalChecks(&run, session.HasSkippedChecks(), sessionChecksNotRun(session))
 		if result := verification.Evaluate(session, binding, s.clock()); result != verification.VerifiedComplete {
 			return &closeVerificationError{err: errors.New("integrated result is not verified"), result: result, session: session}
 		}
@@ -3672,7 +3683,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 	// Any amendment invalidates a checks-only receipt; a close takes a fresh one.
 	run.ChecksOnly = nil
 	run.ManualVerificationCommit = ""
-	run.FinalCheckSkipped = false
+	setFinalChecks(&run, false, nil)
 	if major || policyChanged || requirementsChanged || checksChanged || headChanged {
 		run.DesignReview = nil
 		if run.CloseAuthorization != nil {

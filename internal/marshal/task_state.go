@@ -117,6 +117,9 @@ func setTaskState(task *Task, next TaskState, previous *Task, kind taskMoveKind)
 	if next != HandedIn {
 		task.ReviewWait = nil
 	}
+	if next == Dispatched || next != HandedIn && task.LimitAsk != nil && task.LimitAsk.Stage == "review" {
+		task.LimitAsk = nil
+	}
 	if next == Dispatched {
 		task.HandInNote = ""
 	}
