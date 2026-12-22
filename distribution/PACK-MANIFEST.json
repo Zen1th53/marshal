@@ -2986,8 +2986,8 @@
     },
     {
       "path": "internal/app/host_lifetime_test.go",
-      "sha256": "d394c01818fb02ebb4f8d5e86f1d8821585315054606637b55c69bfc0b77d7ce",
-      "bytes": 17890
+      "sha256": "35c01a5875498417afe67996a2f96f278ab10e6e3524c9fc4d7b1c8e3e74bdf4",
+      "bytes": 17896
     },
     {
       "path": "internal/app/host_memory_decision_extreme_test.go",
