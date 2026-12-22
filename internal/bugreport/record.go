@@ -16,7 +16,7 @@ const (
 	SourceError     = "error"      // a reportable error reached the CLI
 	SourceRecover   = "recover"    // a panic recovered at the CLI entry
 	SourceCrashFile = "crash_file" // a crash the Go runtime wrote to the crash file
-	SourceTUIChild  = "tui_child"  // the in-tmux control centre's stderr and status
+	SourceTUIChild  = "tui_child"  // the Board's stderr and status, as versions before 1.1.0 recorded them
 )
 
 // Failure is what a caller knows about a failure when it happens.

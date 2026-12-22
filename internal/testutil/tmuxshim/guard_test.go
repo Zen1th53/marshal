@@ -63,7 +63,7 @@ func TestMainFailsAfterACall(t *testing.T) {
 }
 
 // guarded packages have no test that needs tmux.
-var guarded = []string{"app", "mcp", "permission", "workerlaunch"}
+var guarded = []string{"app", "cli", "integration", "mcp", "permission", "tui", "workerlaunch"}
 
 func TestGuardedPackagesDoNotLookForTmux(t *testing.T) {
 	for _, name := range guarded {

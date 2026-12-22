@@ -28,7 +28,7 @@ import (
 const (
 	// KindPanic is a Go panic or fatal runtime error in a Marshal process.
 	KindPanic = "panic"
-	// KindTUIExit is the in-tmux control centre exiting with a non-zero
+	// KindTUIExit is the Board exiting with a non-zero
 	// status without a Go panic.
 	KindTUIExit = "tui_exit"
 	// KindUpdateFailed is a failed `marshal update install`.
@@ -81,7 +81,7 @@ type Provider struct {
 
 // Payload is version 1 of the automatic crash report. Field order and names
 // are the contract; there is no omitempty, because the server rejects
-// unknown and missing fields alike.
+// unknown fields and reads every other one.
 type Payload struct {
 	Schema        int        `json:"schema"`
 	ReportID      string     `json:"report_id"`
@@ -97,7 +97,6 @@ type Payload struct {
 	Arch          string     `json:"arch"`
 	WSL           bool       `json:"wsl"`
 	GoVersion     string     `json:"go_version"`
-	TmuxVersion   string     `json:"tmux_version"`
 	TermProgram   string     `json:"term_program"`
 	Providers     []Provider `json:"providers"`
 	Stack         []string   `json:"stack"`
@@ -172,7 +171,6 @@ func (p Payload) Validate() error {
 	check(oneOf(p.OS, "darwin", "linux", "windows", "other"), "os")
 	check(oneOf(p.Arch, "amd64", "arm64", "other"), "arch")
 	check(len(p.GoVersion) <= 16 && tokenPattern.MatchString(p.GoVersion), "go_version")
-	check(len(p.TmuxVersion) <= 16 && tokenPattern.MatchString(p.TmuxVersion), "tmux_version")
 	check(oneOf(p.TermProgram, TermPrograms...), "term_program")
 	check(p.Providers != nil && len(p.Providers) <= maxProviders, "providers")
 	for _, provider := range p.Providers {

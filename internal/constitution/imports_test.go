@@ -161,7 +161,6 @@ var ringTable = []ringRow{
 	{path: "sandbox", ring: ringHarness},
 	{path: "sessionmcp", ring: ringHarness},
 	{path: "startup", ring: ringHarness},
-	{path: "tmux", ring: ringHarness},
 	{path: "update", ring: ringHarness},
 	{path: "usage", ring: ringHarness},
 	{path: "verify/quorum", ring: ringHarness},
@@ -193,7 +192,6 @@ var ringTable = []ringRow{
 	{path: "testutil/ptyharness", ring: ringTestOnly},
 	{path: "testutil/testgit", ring: ringTestOnly},
 	{path: "testutil/tmuxshim", ring: ringTestOnly},
-	{path: "tmux/tmuxtest", ring: ringTestOnly},
 
 	{path: "tools/*", ring: ringTools},
 }
@@ -203,7 +201,7 @@ type reachRule struct{ from, never []string }
 
 var reachRules = []reachRule{
 	{from: []string{"@core", "workerlog"}, never: []string{"app/*", "@surface"}},
-	{from: []string{"autolayer/*"}, never: []string{"app/*", "@surface", "tmux"}},
+	{from: []string{"autolayer/*"}, never: []string{"app/*", "@surface"}},
 	{from: []string{"hostlog"}, never: []string{"app/*", "@surface", "adapter/*", "chattransport/*"}},
 }
 
@@ -637,12 +635,12 @@ func TestForbiddenImportsAreRefused(t *testing.T) {
 			"internal/chattransport/acp/a.go":      source("//go:build governed\n\n", in("hostlog"), in("chattransport")),
 			"internal/marshal/driver/openacp/a.go": source("//go:build governed\n\n", in("usage"), in("workerlaunch")),
 			"internal/processgroup/a.go":           source("//go:build governed\n\n", in("usage")),
-			"internal/legacycentre/a.go":           source("//go:build governed\n\n", in("tmux"), in("statepath")),
+			"internal/legacycentre/a.go":           source("//go:build governed\n\n", in("usage"), in("statepath")),
 			"internal/autolayer/decide/a.go":       source("//go:build governed\n\n", in("usage"), in("autolayer/cards")),
 		}, want: []string{
 			"autolayer/decide -> usage (governed): autolayer/decide is in ring 2 and may not use ring 3",
 			"chattransport/acp -> hostlog (governed): chattransport/acp may use only [@core centreproc chattransport/* processgroup usage workerlaunch]",
-			"legacycentre -> tmux (governed): legacycentre may use only [processgroup projectid statepath]",
+			"legacycentre -> usage (governed): legacycentre may use only [processgroup projectid statepath]",
 			"marshal/driver/openacp -> usage (governed): marshal/driver/openacp may use only [@core chattransport/* execution marshal marshal/driver opencodecli worker workerenv workerlaunch]",
 			"processgroup -> usage (governed): processgroup may use only [@core workerlaunch]",
 			"setuphint -> golang.org/x/sys/unix (governed): setuphint may use the standard library only",
@@ -650,18 +648,12 @@ func TestForbiddenImportsAreRefused(t *testing.T) {
 			"workerlog -> processgroup (governed): workerlog may use only [@core]",
 		}},
 		{name: "a listed exception carries nobody to a banned package", files: tree{
-			"internal/autolayer/detect/a.go": source("//go:build !governed\n\n", in("store")),
 			"internal/hostlog/a.go":          source("//go:build !governed\n\n", in("settingscatalog")),
 			"internal/settingscatalog/a.go":  source("//go:build !governed\n\n", in("adapter/provider")),
 			"internal/adapter/provider/a.go": source(""),
-			"internal/store/a.go":            source("//go:build !governed\n\n", in("permission")),
-			"internal/permission/a.go":       source("", in("tmux")),
-			"internal/tmux/a.go":             source(""),
 		}, frozen: []ringException{
 			{"settingscatalog", "adapter/provider", defaultEdition},
-			{"store", "permission", defaultEdition},
 		}, want: []string{
-			"autolayer/detect -> store -> permission -> tmux (default): autolayer/detect may never reach tmux, not even indirectly",
 			"hostlog -> settingscatalog -> adapter/provider (default): hostlog may never reach adapter/provider, not even indirectly",
 		}},
 		{name: "core never reaches app through an exception", files: tree{

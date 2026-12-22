@@ -70,9 +70,6 @@ func TestWebFirstUseClients(t *testing.T) {
 		}
 	}
 	recheck()
-	check("brew install tmux")
-	add("tmux")
-	recheck()
 	check("npm i -g @openai/codex")
 	add("codex")
 	recheck()

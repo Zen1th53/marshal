@@ -76,7 +76,7 @@ wait
 			m.service, m.runID, m.provider = service, result.RunID, "claude"
 			m.mu.Unlock()
 			if terminalStop {
-				w.wrapServiceDriversForTmux(service)
+				w.wrapServiceDrivers(service)
 				run, err := service.Snapshot(ctx, result.RunID)
 				if err != nil {
 					t.Fatal(err)
