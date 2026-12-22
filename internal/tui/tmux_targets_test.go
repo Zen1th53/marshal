@@ -33,7 +33,6 @@ func TestTwoProjectsNeverTargetEachOther(t *testing.T) {
 		target := w.marshalTarget()
 		w.tmuxMu.Unlock()
 		_ = tmux.SelectWindow(ctx, target)
-		_ = w.permissionBusy()
 		_, _ = tmux.ListPanes(ctx, w.tmuxSession)
 		_ = tmux.HasSession(ctx, w.tmuxSession)
 		w.returnFromExitedAgent(ctx, w.tmuxActiveWins["chat"])
