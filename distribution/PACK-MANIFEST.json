@@ -26076,8 +26076,8 @@
     },
     {
       "path": "tools/e2e/extreme-e2e.sh",
-      "sha256": "236b0e46b25a1dab0f5e2a78b73e0bcbd32c1c0892ed215c4c243f6c286dd56e",
-      "bytes": 14533
+      "sha256": "742ea4a9570a08229d88898f2d800e3e7fe7807375d280886a178c8150a32c66",
+      "bytes": 14612
     },
     {
       "path": "tools/e2e/host_walk.py",
