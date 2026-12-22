@@ -108,6 +108,11 @@ type boardTyping struct {
 	lastRune rune
 	lastOff  bool
 	lastNav  bool
+	// word is the letters typed close behind one another up to now, those a
+	// key of the Board took among them (console_type.go).
+	word []rune
+	// boxAt is when typed letters opened the Console's message box.
+	boxAt time.Time
 	// holdUntil ends the typing hold.
 	holdUntil time.Time
 	// settle is the y or q waiting out keySettle.
@@ -337,6 +342,11 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	}
 	now := event.At
 	stamped := !now.IsZero()
+	g.noteWord(event)
+	if w.cardTakesNumber(event, pending != nil) {
+		// The number is the card's: it neither ends nor begins a word.
+		g.holdUntil, g.word = time.Time{}, nil
+	}
 	held := stamped && now.Before(g.holdUntil)
 	// typed: the key itself is typed text; held: it only falls in the hold.
 	typed := false
@@ -380,6 +390,10 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		}
 		g.lastAt, g.lastRune, g.lastOff, g.lastNav = event.At, event.Rune, false, nav
 	case KeyEnter:
+		if w.consoleCardAsks() {
+			// The card judges it, and says so when it came too soon.
+			break
+		}
 		typed = event.Burst || pending != nil
 		// The Enter that ends a word typed on the Board: close behind a
 		// letter the Board took, not j or k moving through a list (on a
@@ -401,9 +415,15 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		}
 		return false
 	}
+	if typed && w.typeFromKeys(event) {
+		return true
+	}
 	// Typed text: a focus its first letter opened closes with it.
 	w.closeTypedFocus()
-	if typed {
+	if typed && event.Type == KeyEnter && w.mountedConsole() != nil {
+		w.typedOnBoard(keyTime(event))
+		w.setOutput(consoleEarlyEnterNote, false)
+	} else if typed {
 		w.typedOnBoard(keyTime(event))
 	} else {
 		// j, k or an Enter inside the hold: dropped, the hold not

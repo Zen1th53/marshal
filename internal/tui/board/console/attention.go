@@ -100,6 +100,8 @@ type AttentionKey struct {
 	Target                    AttentionID
 	Key, Paste                string
 	Burst, Deliberate, Legacy bool
+	// Early marks an Enter that came too soon after the question to answer it.
+	Early bool
 }
 
 // Attention lives on the terminal event loop, one instance per session.
@@ -233,9 +235,44 @@ func (a *Attention) Offers(key string) bool {
 	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.key == key })
 }
 
+// PlannerCard asks which engine is the Marshal's; PlannerChoice is one of them.
+const (
+	PlannerCard   = "planner"
+	PlannerChoice = "planner.choose"
+)
+
+// numbered reports an answer that is chosen by its number.
+func (o attentionOption) numbered() bool {
+	return len(o.key) == 1 && o.key[0] >= '1' && o.key[0] <= '9' && (o.choice.ID == "card.choose" || o.choice.ID == PlannerChoice)
+}
+
+// Numbered reports whether the painted card has an answer with this number.
+func (a *Attention) Numbered(key string) bool {
+	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.numbered() && o.key == key })
+}
+
+// Asks reports whether the painted card waits for the Enter of an answer.
+func (a *Attention) Asks() bool { return a.shown && a.choice.ID != "" }
+
+// Choose gives the numbered answer key, typed as a message while the card with
+// this target was on screen. It reports false when that card is gone.
+func (a *Attention) Choose(target AttentionID, key string) bool {
+	if !a.shown || a.Target() != target {
+		return false
+	}
+	for _, o := range a.options() {
+		if o.numbered() && o.key == key && slices.Contains(a.painted, o) {
+			a.feedback, a.choice = "", o.choice
+			a.submit()
+			return true
+		}
+	}
+	return false
+}
+
 // chatKey reports a card that leaves a plain Enter to the Marshal chat.
 func (it AttentionItem) chatKey() bool {
-	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice"
+	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice" || it.Card.Kind == PlannerCard
 }
 
 // Only offer actions present on the card. A return is distinct from
@@ -270,7 +307,7 @@ func (a *Attention) options() []attentionOption {
 				o.key, o.action = "n", 'd'
 			}
 		case "old-workers.remove", "old-workers.keep", "old-workers.list",
-			"worker-limit.move", "worker-limit.wait", "worker-limit.stop":
+			"worker-limit.move", "worker-limit.wait", "worker-limit.stop", PlannerChoice:
 			o.key = c.Key
 		case "card.choose":
 			switch {

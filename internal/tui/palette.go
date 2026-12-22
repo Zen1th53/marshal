@@ -13,12 +13,13 @@ import (
 // PaletteAction represents a discoverable action in the Command Palette.
 type PaletteAction struct {
 	panel       *console.PanelItem
-	ID          string // e.g. "goal.edit"
-	Category    string // e.g. "GOAL", "TEAM", "POLICY", "SYSTEM"
-	Title       string // e.g. "Edit Goal & Objectives"
-	Description string // e.g. "Modify active goal objective and constraints"
-	Command     string // e.g. "/inspect task"
-	Shortcut    string // e.g. "g" or empty
+	cells       *listCells // the row of a list in columns
+	ID          string     // e.g. "goal.edit"
+	Category    string     // e.g. "GOAL", "TEAM", "POLICY", "SYSTEM"
+	Title       string     // e.g. "Edit Goal & Objectives"
+	Description string     // e.g. "Modify active goal objective and constraints"
+	Command     string     // e.g. "/inspect task"
+	Shortcut    string     // e.g. "g" or empty
 	Disabled    bool
 	Reason      string // reason if disabled
 	// Key is the Board key the entry sends instead of a command; View
@@ -106,6 +107,9 @@ type paletteList struct {
 	title string // instead of ACTIONS
 	hint  string // what Enter does
 	empty string // when nothing matches
+	// columns draws each row in columns over the whole width, and what belongs
+	// to the chosen row under the list (settings_list.go).
+	columns bool
 }
 
 // OpenList shows rows to choose from in place of the actions.
@@ -184,6 +188,9 @@ func (cp *CommandPalette) totalCount() int {
 }
 
 func (cp *CommandPalette) boxWidth(width int) int {
+	if cp.list != nil && cp.list.columns {
+		return max(1, min(width, max(40, min(width-4, 124))))
+	}
 	bw := width - 8
 	if bw > 76 {
 		bw = 76
@@ -208,7 +215,11 @@ func (cp *CommandPalette) coreColumns(width, boxWidth int) int {
 func (cp *CommandPalette) Layout(width, height int) (boxWidth, start, end int) {
 	boxWidth = cp.boxWidth(width)
 	maxItems := 10
-	if height > 0 && maxItems > height-6 {
+	if cp.list != nil && cp.list.columns {
+		// Five rows are the box's own, and five of the screen are outside the
+		// overlay that shows it.
+		maxItems = height - 10 - cp.detailRows(height)
+	} else if height > 0 && maxItems > height-6 {
 		maxItems = height - 6
 	}
 	if maxItems < 3 {
@@ -694,6 +705,10 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			act := cp.filtered[i]
 			isSel := i == cp.selected
 
+			if act.cells != nil {
+				lines = append(lines, cp.theme.BoxVert+" "+cp.columnRow(act, isSel, boxWidth-3)+cp.theme.BoxVert)
+				continue
+			}
 			if act.panel != nil {
 				lines = append(lines, cp.theme.BoxVert+" "+consolePanelLine(*act.panel, cp.theme, boxWidth-3, isSel)+cp.theme.BoxVert)
 				continue
@@ -740,6 +755,13 @@ func (cp *CommandPalette) Render(width, height int) []string {
 
 	if cp.panelNotice != nil {
 		lines = append(lines, cp.theme.BoxVert+" "+consolePanelLine(*cp.panelNotice, cp.theme, boxWidth-3, false)+cp.theme.BoxVert)
+	}
+
+	if cp.list != nil && cp.list.columns {
+		lines = append(lines, sep)
+		for _, line := range cp.columnDetail(boxWidth-4, cp.detailRows(height)) {
+			lines = append(lines, cp.theme.BoxVert+" "+cp.padCell(line, boxWidth-3)+cp.theme.BoxVert)
+		}
 	}
 
 	// Footer: the keys when the selected row can run, or that row's reason
