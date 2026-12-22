@@ -24,7 +24,7 @@ func TestDiffSourcesOfTheProjectAndTheLastTurn(t *testing.T) {
 		if turn == "" {
 			return control.CallOutput{}, model.ErrNotFound
 		}
-		return control.CallOutput{Text: []byte(turn)}, nil
+		return control.CallOutput{Text: control.Text(turn)}, nil
 	}})
 	list := func() []DiffChoice {
 		t.Helper()
