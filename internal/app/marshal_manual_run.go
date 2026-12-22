@@ -469,9 +469,6 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", err
 		}
 	}
-	if stage == "merge" && writer.longStepNow() == "review" {
-		return "", &manualRunBusyError{runID: runID, step: "review"}
-	}
 	if marshal.ManualSafeguardsOptional && stage != "review" {
 		defer writer.setLongStep("")
 		if !manualBuildStageName(stage) {
