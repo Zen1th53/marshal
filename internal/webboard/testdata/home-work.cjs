@@ -1051,6 +1051,25 @@ test('Settings without a writer are read-only, and no rows yet shows a waiting s
   assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*Free Locked Read only on the Web Board/);
 });
 
+test('Settings show an outside edit until the server changes its source', () => {
+  const p = page('#settings');
+  const f = firstRunFrame();
+  f.v = 1; f.plan = {}; f.system = {}; f.ready = { checks: [], defaults: [] };
+  const source = 'changed outside Marshal; set it again to confirm it';
+  const row = { key: 'notifications', value: 'on', scope: 'project file', source };
+  f.settings = { revision: 1, rows: [row] };
+  p.setFrame(f);
+  p.renderSettings(f);
+  const controls = p.get('settings-controls');
+  assert.ok(controls.textContent.includes(source));
+  assert.equal(p.get('set-readonly').hidden, false);
+  assert.equal(p.get('set-bar').hidden, true);
+  row.source = 'project file or default';
+  p.renderSettings(f);
+  assert.doesNotMatch(controls.textContent, /changed outside Marshal/);
+  assert.equal(p.previews.length, 0);
+});
+
 test('Marshal model field matches the catalogue in default Manual mode', () => {
   const find = (node, pred) => pred(node) ? node : node.children.map(c => find(c, pred)).find(Boolean);
   for (const [mode, frame] of Object.entries(modelFixture.frames)) {
