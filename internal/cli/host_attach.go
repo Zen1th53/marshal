@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -188,17 +189,31 @@ var hostLaunchOnlyEnv = []string{
 
 // hostEnvironment is the environment of a host started for root. The folder
 // the terminal was opened in may be deleted while the host runs, so the host
-// knows only the project's own.
+// knows only the project's own. Of the tmux server around the terminal the
+// host learns only the socket's path, which it denies to its workers.
 func hostEnvironment(environ []string, root string, homes workerenv.ProviderHomes) []string {
 	drop := make(map[string]bool, len(hostLaunchOnlyEnv))
 	for _, name := range hostLaunchOnlyEnv {
 		drop[name] = true
 	}
-	env := make([]string, 0, len(environ)+1)
+	env := make([]string, 0, len(environ)+2)
+	deniedSocket := ""
 	for _, entry := range environ {
-		if name, _, _ := strings.Cut(entry, "="); !drop[name] {
+		name, value, _ := strings.Cut(entry, "=")
+		if name == "TMUX" {
+			if socket, _, ok := strings.Cut(value, ","); ok && filepath.IsAbs(socket) {
+				deniedSocket = socket
+			}
+		}
+		if !drop[name] {
 			env = append(env, entry)
 		}
+	}
+	if deniedSocket != "" {
+		env = slices.DeleteFunc(env, func(entry string) bool {
+			return strings.HasPrefix(entry, workerlaunch.DeniedTmuxSocketEnv+"=")
+		})
+		env = append(env, workerlaunch.DeniedTmuxSocketEnv+"="+deniedSocket)
 	}
 	return append(homes.Apply(env), "PWD="+root)
 }
