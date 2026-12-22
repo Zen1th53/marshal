@@ -8131,13 +8131,13 @@
     },
     {
       "path": "internal/chattransport/acp/facts.go",
-      "sha256": "35e2424c11b55ca9958fd15c997de18e8c66f95dfa483eba411c7e20ae14e321",
-      "bytes": 15029
+      "sha256": "24b9ec5f4c1260d2b4cbd7b03e7a4652bea8a33dca02fa360c921b642cee9cfb",
+      "bytes": 15311
     },
     {
       "path": "internal/chattransport/acp/facts_test.go",
-      "sha256": "91658ec5cf5f35f89c5e5d475010997e2a847427bf7e8725f644239ff9e5b9d2",
-      "bytes": 16512
+      "sha256": "e4200ac136fdf45b584da8b0c5f82f719ea9e1eefe6857c366790618244ccd7f",
+      "bytes": 16592
     },
     {
       "path": "internal/chattransport/acp/replay_test.go",
@@ -8146,13 +8146,13 @@
     },
     {
       "path": "internal/chattransport/acp/session.go",
-      "sha256": "03f638705876537c26931b1efd3a650c6af99ba78328f2c14f2d4952d816e5a1",
-      "bytes": 34499
+      "sha256": "59276b972c24e9e23f6c4c7460ec38a5a094e6b4ae4e567baf516c95ae223afc",
+      "bytes": 34565
     },
     {
       "path": "internal/chattransport/acp/session_test.go",
-      "sha256": "34841fc15aeb078c0bc64169eec29803116b340b9d245254a8adb11df0b0bb8a",
-      "bytes": 37812
+      "sha256": "469261f28bd25c6642166539f48c4185eb721ca4ffd780d698f9e628a7db43ab",
+      "bytes": 38013
     },
     {
       "path": "internal/chattransport/acp/testdata/recorded_agy_resumed.jsonl",
