@@ -363,8 +363,13 @@ body.is-down main { opacity: 1; }
   #set-facts dd { margin-bottom: var(--space-3); }
   #manual-planning-controls:not([hidden]), #run-controls:not([hidden]), #run-confirm:not(:empty), #team-confirm:not(:empty) { margin-inline: var(--space-4); }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .bar > span { transition: width .4s ease; }
+/* Older browsers keep the inline percentage as a static fill. */
+@supports (transform: scaleX(attr(aria-valuenow type(<number>), 0))) {
+  .bar { --bar-fill:calc(attr(aria-valuenow type(<number>), 0) / 100); }
+  .bar > span { width:100% !important; transform-origin:left; transform:scaleX(var(--bar-fill)); }
+  @media (prefers-reduced-motion: no-preference) {
+    .bar[aria-valuenow] > span { transition:transform 400ms var(--motion-ease); }
+  }
 }
 
 .ev-pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow: auto; font-size: 13px; }

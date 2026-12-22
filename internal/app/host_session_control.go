@@ -816,7 +816,11 @@ func runProviderCommand(ctx context.Context, h *ExecutionHost, c control.Session
 	if !errors.Is(err, hostlog.ErrNoMessage) {
 		return control.SessionReply{}, hostSessionError(err)
 	}
-	commands := driver.now().Commands
+	facts := driver.now()
+	commands := facts.Commands
+	if slices.Contains(facts.ScreenOnly, string(op.Command)) {
+		return control.SessionReply{}, fmt.Errorf("%w: /%s works only in %s's own terminal", model.ErrUnavailable, op.Command, driver.rules.name())
+	}
 	if commands == nil {
 		return control.SessionReply{}, fmt.Errorf("%w: the agent has not said yet which commands it has", model.ErrUnavailable)
 	}
