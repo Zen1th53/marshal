@@ -3,10 +3,12 @@ package driver
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/workerlog"
 )
 
 // maxTerminalRecord bounds the final record of a worker's stream, which is
@@ -27,6 +29,28 @@ type streamBuffer struct {
 }
 
 func newStreamBuffer(limit int) *streamBuffer { return &streamBuffer{head: capBuffer{limit: limit}} }
+
+// recordedStream is the buffer as it was, or as much of it as the files of an
+// attempt still show, so that saved output is parsed exactly like live output.
+func recordedStream(record workerlog.Record) *streamBuffer {
+	out := record.Stdout
+	b := newStreamBuffer(maxStream)
+	_, _ = b.head.Write(out.Head)
+	b.written = max(out.Written, int64(len(out.Head)))
+	b.head.dropped = b.written - int64(b.head.buf.Len())
+	switch {
+	case record.State == workerlog.Finished && (out.Cut || out.Stopped):
+		// The files lost the end; the final record was stored apart from them.
+		b.tail = append([]byte{'\n'}, record.Final...)
+	case len(out.Tail) == 0:
+		b.tail = out.Head
+	case out.TailOffset == int64(len(out.Head)):
+		b.tail = slices.Concat(out.Head, out.Tail)
+	default:
+		b.tail = out.Tail
+	}
+	return b
+}
 
 func (b *streamBuffer) Write(p []byte) (int, error) {
 	_, _ = b.head.Write(p)
@@ -144,6 +168,14 @@ func parseReplyRecord(provider string, line []byte) string {
 		}
 	}
 	return strings.TrimSpace(reply)
+}
+
+// kept is the head, followed by the final record when the head lacks it.
+func (b *streamBuffer) kept() []byte {
+	if record, inHead, ok := b.terminal(); ok && !inHead {
+		return slices.Concat(b.head.Bytes(), []byte{'\n'}, record)
+	}
+	return b.head.Bytes()
 }
 
 // result parses the worker-reported actions and states any limit reached. A
