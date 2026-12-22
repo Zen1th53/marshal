@@ -50,6 +50,9 @@ const (
 	EventError EventKind = "error"
 	// EventExit reports that the provider process ended.
 	EventExit EventKind = "exit"
+	// EventHandOver is a line of Marshal's own in a kept conversation: from here
+	// on another provider, or another session of the same one, goes on with it.
+	EventHandOver EventKind = "hand_over"
 )
 
 // Event is one structured conversation event. Text fields are provider

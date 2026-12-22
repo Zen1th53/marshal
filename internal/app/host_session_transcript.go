@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -86,7 +85,7 @@ type SessionTranscriptRecord struct {
 	// empty. The agent did not finish that answer.
 	CutBy string
 	// Carried is a record of an earlier conversation, repeated here so that the
-	// owner sees it. The provider of this one knows nothing of it.
+	// owner sees it. The provider of this one was not there; see goOnFrom.
 	Carried    bool
 	OtherModel bool                 // of a session: another model answers from here on
 	Usage      *chattransport.Usage // of a result; nil when it is not known
@@ -110,6 +109,9 @@ type transcriptPayload struct {
 	State     TranscriptTurnState `json:"state,omitempty"`
 	CutBy     string              `json:"cut_by,omitempty"`
 	Carried   bool                `json:"carried,omitempty"`
+	At        *time.Time          `json:"at,omitempty"`       // of a carried record: when it was said
+	Pictures  int                 `json:"pictures,omitempty"` // of a carried turn
+	Left      int                 `json:"left,omitempty"`     // of a hand-over: turns the provider was not told
 	Event     string              `json:"event,omitempty"`
 	Message   string              `json:"message,omitempty"`
 	Tool      string              `json:"tool,omitempty"`
@@ -241,28 +243,6 @@ func (s *SessionTranscript) RecordTurn(ctx context.Context, generation uint64, t
 // mode. What the agent had written stays, and the record says why it ends there.
 func (s *SessionTranscript) CutTurn(ctx context.Context, generation uint64, turn chattransport.Turn, mode string) ([]SessionTranscriptRecord, error) {
 	return s.recordTurn(ctx, generation, turn, TranscriptInterrupted, mode)
-}
-
-// Carry repeats the records of one ended turn of another conversation here.
-func (s *SessionTranscript) Carry(ctx context.Context, generation uint64, records []hostlog.TranscriptRecord) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Ten of the largest records fit into one append.
-	for batch := range slices.Chunk(records, 10) {
-		entries := make([]hostlog.TranscriptEntry, len(batch))
-		for i, r := range batch {
-			p, err := decodeTranscript(r)
-			if err != nil {
-				return err
-			}
-			p.Carried = true
-			entries[i] = transcriptEntry(p, generation, true)
-		}
-		if _, err := s.append(ctx, entries); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 // said reports whether anything was said in this conversation itself.
@@ -745,6 +725,9 @@ func transcriptRecords(stored []hostlog.TranscriptRecord) ([]SessionTranscriptRe
 			return nil, err
 		}
 		record := SessionTranscriptRecord{Session: r.Session, Seq: r.TranscriptSeq, Generation: r.Generation, At: r.At, State: p.State, CutBy: p.CutBy, Carried: p.Carried, OtherModel: p.NewModel, Shortened: p.Shortened}
+		if p.At != nil {
+			record.At = *p.At
+		}
 		if p.State != "" {
 			record.Turn = chattransport.Turn{ID: p.Turn, Text: p.Text, Owner: true}
 		} else {

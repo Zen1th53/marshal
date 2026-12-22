@@ -270,7 +270,7 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		if sessionID != "" {
 			note = "Session " + shortID(sessionID) + " resumed."
 		}
-		history := w.withCutAnswers(ctx, existing.ConversationID(), loadNativeChatHistory(root, sessionID, 200))
+		history := w.withJournalKnows(ctx, existing.ConversationID(), loadNativeChatHistory(root, sessionID, 200))
 		w.attachNativeChat(newHostChatView(existing), root, dir, watch, nil, history, note, false, provider)
 		w.noteOldPendingChat(root)
 		w.kickDock()
@@ -355,10 +355,10 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	}
 	tr := newHostChatView(view)
 	history := loadNativeChatHistory(root, resume, 200)
-	if len(history) == 0 && resume != "" {
+	if len(history) == 0 {
 		history = w.journalChatHistory(ctx, view.ConversationID(), 200)
 	} else {
-		history = w.withCutAnswers(ctx, view.ConversationID(), history)
+		history = w.withJournalKnows(ctx, view.ConversationID(), history)
 	}
 
 	note := ""

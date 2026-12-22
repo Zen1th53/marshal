@@ -521,7 +521,7 @@ func journalThreadRecord(session string, r control.JournalRecord) vm.ThreadRecor
 		if e.ToolName == "" || len(e.ToolName) > 128 {
 			e.ToolName = "tool"
 		}
-	case chattransport.EventToolResult, chattransport.EventResult, chattransport.EventExit, chattransport.EventError:
+	case chattransport.EventToolResult, chattransport.EventResult, chattransport.EventExit, chattransport.EventError, chattransport.EventHandOver:
 	default:
 		e = chattransport.Event{Kind: chattransport.EventSession}
 	}

@@ -81,6 +81,9 @@ type ThreadTurn struct {
 	TurnFigures
 	// Cut is CutOffWords for an interrupted turn, or empty.
 	Cut string `json:",omitempty"`
+	// After is the line between this turn and the next one, where another
+	// provider went on with the conversation, or empty.
+	After string `json:",omitempty"`
 }
 
 // ThreadBlock.ID is the first observation's sequence within this session.
@@ -167,6 +170,12 @@ replay:
 					for _, t := range order {
 						waiting = t.take(waiting, &out)
 					}
+				}
+				continue
+			}
+			if r.Event.Kind == chattransport.EventHandOver {
+				if len(order) > 0 {
+					order[len(order)-1].After = r.Event.Text
 				}
 				continue
 			}
@@ -288,6 +297,9 @@ replay:
 		}
 		t.Prompt = out.display(t.Prompt, "")
 		t.Model = out.display(t.Model, "")
+		if t.After != "" {
+			t.After = out.display(t.After, "")
+		}
 		for i := range blocks {
 			if blocks[i].Detail != "" {
 				blocks[i].Detail = out.display(blocks[i].Detail, "")

@@ -264,7 +264,7 @@ func (w *Workspace) openMarshal(ctx context.Context, provider string, args []str
 		return "", marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
 	}
 	resume, _ := loadChatBinding(root).plannerSessionFor(provider, root, plannerHome, w.marshalChatPolicy(ctx))
-	if err := deliver(w.marshalContinuityBriefing(root, protocol)+chatHandoffBlock(root, provider, resume == ""), hiddenChannel(provider)); err != nil {
+	if err := deliver(w.marshalContinuityBriefing(root, protocol)+w.chatHandoff(ctx, root, provider, resume == ""), hiddenChannel(provider)); err != nil {
 		return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
 	}
 	// No opening turn is appended: the chat opens empty and waits for the
