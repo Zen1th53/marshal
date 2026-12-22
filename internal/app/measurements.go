@@ -70,10 +70,26 @@ type workerMeasure struct {
 	ended chan struct{}
 }
 
+type workerMeasureKey struct{}
+
 // measureWorker measures the worker that is launched with the returned context.
-func (s *MarshalService) measureWorker(ctx context.Context) (context.Context, *workerMeasure) {
+func (s *MarshalService) measureWorker(ctx context.Context, mode marshal.WorkerMode) (context.Context, *workerMeasure) {
 	m := &workerMeasure{Worker: measure.NewWorker(worker.HostSleepTime), ended: make(chan struct{})}
+	if mode == marshal.Governed {
+		// A governed attempt also runs commands of Marshal's own, such as model
+		// discovery. Only its worker process is measured: meterTaskWorker.
+		return context.WithValue(ctx, workerMeasureKey{}, m), m
+	}
 	return workerterminal.WithMeter(ctx, m), m
+}
+
+// meterTaskWorker makes the governed worker process that runs under the
+// returned context be measured. The caller calls exited when it has ended.
+func meterTaskWorker(ctx context.Context) (metered context.Context, exited func()) {
+	if m, _ := ctx.Value(workerMeasureKey{}).(*workerMeasure); m != nil {
+		return workerterminal.WithMeter(ctx, m), m.Exited
+	}
+	return ctx, func() {}
 }
 
 // follow ends the measurement with the worker, not with whatever Marshal does
@@ -172,7 +188,14 @@ func (s *PollingService) measureLimitReading(job QuotaJob, q usage.Quota) {
 			home = activeCodexHomeID()
 		}
 	}
-	for _, r := range s.runtime.limitWaits.Read(job.Provider, home, q.AsOf, momentNow(),
+	// One report can hold figures of different ages: it is as old as the oldest.
+	reported := q.AsOf
+	for _, w := range q.Windows {
+		if w.Known() && !w.ObservedAt.IsZero() && w.ObservedAt.Before(reported) {
+			reported = w.ObservedAt
+		}
+	}
+	for _, r := range s.runtime.limitWaits.Read(job.Provider, home, reported, momentNow(),
 		func(model string) (int, bool) { return q.UsedLeft(model, time.Time{}) },
 		func(left int) bool { return HasDispatchRoom(job.Provider, left) }) {
 		// The caller holds the limit readings' lock.

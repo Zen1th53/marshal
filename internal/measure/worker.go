@@ -103,6 +103,16 @@ func (w *Worker) Output() {
 	w.last, w.printed = now, true
 }
 
+// Exited reports that the latest process ended while the attempt goes on.
+// What Marshal does next is not the worker's silence.
+func (w *Worker) Exited() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !w.ended && !w.last.IsZero() {
+		w.trailing, w.last = w.now().Sub(w.last), time.Time{}
+	}
+}
+
 // End stops measuring. Only the first call counts.
 func (w *Worker) End() {
 	w.mu.Lock()

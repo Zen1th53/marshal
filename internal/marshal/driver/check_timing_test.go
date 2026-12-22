@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,11 +11,11 @@ import (
 )
 
 func TestCheckTiming(t *testing.T) {
-	if !marshal.ManualSafeguardsOptional {
-		t.Skip("this edition runs a check in its sandbox or through its runner: TestGovernedCheckTiming")
-	}
 	_, wt := newTask(t)
 	head := run(t, wt, "git", "rev-parse", "HEAD")
+	if probe := RunCheck(t.Context(), wt, head, "true", time.Minute); !marshal.ManualSafeguardsOptional && strings.Contains(probe.Output, "isolation cannot be enforced") {
+		t.Skip("no sandbox here; TestGovernedCheckTiming covers this edition's runner")
+	}
 	var got []CheckTiming
 	ctx := WithCheckTiming(t.Context(), func(c CheckTiming) { got = append(got, c) })
 	for _, c := range []struct {

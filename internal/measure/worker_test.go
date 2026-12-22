@@ -28,7 +28,9 @@ func TestWorkerSilence(t *testing.T) {
 	w.Output()
 	c.pass(40 * time.Second)
 	w.Output()
+	w.Exited()
 	c.pass(5 * time.Minute) // Marshal's own work between two processes.
+	w.Output()
 	w.Started(processgroup.Reference{})
 	c.pass(time.Second)
 	w.Output()
@@ -36,6 +38,8 @@ func TestWorkerSilence(t *testing.T) {
 		t.Fatal("a running attempt has a result")
 	}
 	c.pass(7 * time.Second)
+	w.Exited()
+	c.pass(time.Minute)
 	w.End()
 	c.pass(time.Hour)
 	w.Output()

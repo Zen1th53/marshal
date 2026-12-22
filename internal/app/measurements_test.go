@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -10,11 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/worker"
 )
 
 func measuredRows(t *testing.T, s *MarshalService, kind store.MeasurementKind) []store.Measurement {
@@ -109,6 +112,40 @@ func TestMeasurementsWithoutAWorkerProcess(t *testing.T) {
 	}
 }
 
+// A governed attempt runs short commands of Marshal's own beside its worker.
+func TestMeasurementsOfAGovernedWorkerProcess(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	ctx, m := s.measureWorker(context.WithValue(t.Context(), providerTurnKey{}, true), marshal.Governed)
+	runner := &taskLaunchRunner{runtime: &Runtime{store: s.Store}, taskID: "TASK-synthetic", base: worker.New(time.Minute, time.Second, 1<<20)}
+	sh := func(script string, beat func()) {
+		t.Helper()
+		res, err := runner.Run(ctx, adapter.Command{Path: "/bin/sh", Args: []string{"-c", script}, Dir: t.TempDir(), Heartbeat: beat, HeartbeatInterval: time.Second})
+		if err != nil || res.ExitCode != 0 {
+			t.Fatalf("%q: %+v, %v", script, res, err)
+		}
+	}
+	sh("echo version 1", nil)
+	sh("sleep 0.6", func() {})
+	time.Sleep(3 * time.Second) // Marshal's own work on the result.
+	sh("echo saved", nil)
+	m.End()
+	if r, ok := m.Result(); !ok || r.Printed || r.Trailing < 500*time.Millisecond || r.Trailing > 3*time.Second {
+		t.Fatalf("a silent worker measured as %+v, %v", r, ok)
+	}
+	ctx, m = s.measureWorker(context.WithValue(t.Context(), providerTurnKey{}, true), marshal.Governed)
+	sh("echo version 1", nil)
+	m.End()
+	if r, ok := m.Result(); ok {
+		t.Fatalf("an attempt whose worker never started was measured: %+v", r)
+	}
+	ctx, m = s.measureWorker(context.WithValue(t.Context(), providerTurnKey{}, true), marshal.Governed)
+	sh("sleep 0.6; echo done", func() {})
+	m.End()
+	if r, ok := m.Result(); !ok || !r.Printed || r.Longest < 500*time.Millisecond {
+		t.Fatalf("a worker measured as %+v, %v", r, ok)
+	}
+}
+
 func TestMeasurementsThatCannotBeSavedChangeNothing(t *testing.T) {
 	collect := func(broken bool) marshal.HandIn {
 		path := filepath.Join(t.TempDir(), "state.db")
@@ -152,7 +189,7 @@ func TestMeasurementsThatCannotBeSavedChangeNothing(t *testing.T) {
 // that has ended.
 func measuredAttempt(t *testing.T, s *MarshalService, provider, model, home string) MarshalDispatch {
 	h := driver.NewHandle(driver.Request{Task: marshal.Task{Worker: provider}, Model: model})
-	_, m := s.measureWorker(t.Context())
+	_, m := s.measureWorker(t.Context(), marshal.Native)
 	m.Started(processgroup.Reference{})
 	h.Complete()
 	m.follow(h)
@@ -215,6 +252,10 @@ func TestMeasurementOfALimitByTheProvidersReadings(t *testing.T) {
 	stale.Stale = true
 	poll.measureLimitReading(jobs[0], stale)
 	poll.measureLimitReading(jobs[0], usage.Quota{AsOf: time.Now(), Err: "no answer"})
+	// A new report that still holds a figure from before the limit.
+	mixed := reading(90, later)
+	mixed.Windows[0].ObservedAt = time.Now().Add(-time.Hour)
+	poll.measureLimitReading(jobs[0], mixed)
 	time.Sleep(200 * time.Millisecond) // Saved beside the reading, not in it.
 	if got := measuredRows(t, s, store.MeasuredLimit); len(got) != 0 {
 		t.Fatalf("measured %+v", got)

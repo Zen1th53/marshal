@@ -44,6 +44,19 @@ func TestLimitProvenOverByAReading(t *testing.T) {
 	}
 }
 
+// A report of no room that is read late shows only when it was written.
+func TestLimitReportReadLate(t *testing.T) {
+	var l LimitWaits
+	l.Hit(key, at(-time.Minute), at(0))
+	report := func(written, now time.Duration, left int) []Recovery {
+		return l.Read("codex", "a", limitStart.Add(written), at(now), func(string) (int, bool) { return left, true }, enough)
+	}
+	report(10*time.Minute, 30*time.Minute, 0)
+	if got := report(time.Hour, time.Hour, 100); len(got) != 1 || got[0].Within != 50*time.Minute {
+		t.Fatalf("recovery %+v", got)
+	}
+}
+
 func TestLimitProvenOverByAWorker(t *testing.T) {
 	var l LimitWaits
 	l.Hit(key, at(-time.Minute), at(0))

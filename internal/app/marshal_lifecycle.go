@@ -718,7 +718,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			codexHomeID = usage.CodexHomeID(home)
 		}
 	}
-	dispatchCtx, measured := s.measureWorker(dispatchCtx)
+	dispatchCtx, measured := s.measureWorker(dispatchCtx, d.Mode())
 	var handle *driver.Handle
 	if s.LaunchSupervisor == nil || t.LaunchKey == "" {
 		handle, err = d.Launch(dispatchCtx, req)

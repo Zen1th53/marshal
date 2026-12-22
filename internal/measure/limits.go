@@ -115,7 +115,10 @@ func (l *LimitWaits) Read(provider, home string, reported time.Time, now Moment,
 		switch {
 		case !known:
 		case !room(percent):
+			// The limit was in force when the report was written, not when it
+			// was read. A report's date counts the computer's sleep.
 			w.spent, w.lastSpent = true, now
+			w.lastSpent.At = now.At.Add(-max(now.At.Round(0).Sub(reported.Round(0)), 0))
 			l.open[key] = w
 		case w.spent:
 			if r, ok := l.closeLocked(key, w, now, RecoveredByReading); ok {
