@@ -944,6 +944,9 @@ func TestSettingsObserverMarshalChoice(t *testing.T) {
 	if m, e = decided(); m.Proposed.Text != "gpt-6.2-sol" || !strings.Contains(m.Why, "Marshal's own default") || !strings.Contains(e.Why, "starts with high, Marshal's own default") {
 		t.Fatalf("codex, nothing chosen: %+v %+v", m, e)
 	}
+	if err := h.store.InitProject(t.Context(), model.Project{ID: localProjectID, Repository: root, DefaultBranch: "main", PackVersion: "test"}); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := h.store.SetExecutionModelPreference(t.Context(), model.ExecutionModelPreference{ProjectID: localProjectID, Adapter: "codex", Model: "gpt-6.2", Effort: "medium"}, 0); err != nil {
 		t.Fatal(err)
 	}
