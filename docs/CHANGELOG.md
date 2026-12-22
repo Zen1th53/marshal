@@ -65,6 +65,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The terminal's tab says what needs you (`● 2 need you · Marshal`) or that Marshal works, and gets its old title back when you leave.
 - In iTerm2, WezTerm, Ghostty, Warp and kitty the terminal itself raises Marshal's notices, so a Mac needs no extra program. The `notifications` setting turns them off.
 - The same state has the same mark and word on the Console home, in Auto, in Logs and in Limits.
+- When both reviews of a hand-in came from the same engine and model, Marshal says so with the review. Each review still runs in a new session.
 
 ### Fixed
 
@@ -111,6 +112,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In Manual, merging, building or dropping one task is no longer refused with "conflict" because another task of the run changed at the same moment.
 - A delivery that was cut off before your branch moved can be delivered again: in Manual merge the task again, in Auto continue the run. If Git left files half updated, Marshal names them and waits.
 - `/codex doctor` no longer says that the doctor did not complete when one of its checks failed.
+- Two orders whose workers finish together are both kept. Before, an order given while another one was building could send finished work back to "ready to build".
+- A Codex reviewer can look things up in the project's knowledge.
 
 ### Governed edition
 
