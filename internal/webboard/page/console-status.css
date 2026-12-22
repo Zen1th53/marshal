@@ -101,7 +101,7 @@
 #console-shell .cs-cards { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-top:16px; }
 #console-shell .cs-editor .cs-card {
   display:grid; grid-template-columns:minmax(0,1fr); gap:9px; padding:11px 12px 12px;
-  text-align:left; border-radius:var(--radius); border:1px solid var(--line); color:var(--text);
+  text-align:left; border-radius:var(--radius); border:1px solid var(--muted); color:var(--text);
 }
 #console-shell .cs-card[aria-pressed="true"] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
 #console-shell .cs-card:focus-visible { outline-offset:2px; }
@@ -137,7 +137,7 @@
 #console-shell .cs-editor .cs-arrow { border-left:1px solid var(--line); border-radius:0; font:14px var(--mono); }
 #console-shell .cs-arrow:disabled { opacity:.3; cursor:default; }
 #console-shell :is(.cs-editor,.cs-line) button:hover:not(:disabled):not(.cs-warn):not(.cs-bad) { color:var(--text); }
-#console-shell .cs-editor .cs-card:hover:not([aria-pressed="true"]) { border-color:var(--muted); }
+#console-shell .cs-editor .cs-card:hover:not([aria-pressed="true"]) { border-color:var(--text); }
 
 #console-shell .cs-line[data-phone="true"] button:not([data-id="mode"]) { padding-inline:8px; }
 #console-shell .cs-line[data-phone="true"] .cs-chip { padding:5px 7px; }

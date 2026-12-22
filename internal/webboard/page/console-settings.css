@@ -30,7 +30,7 @@
 .console-settings form { margin-top: 16px; }
 .console-settings a { display: inline-flex; align-items: center; color: var(--cs-accent); min-height: 44px; }
 .console-settings :is(button,input) {
-  border: 1px solid var(--cs-line);
+  border: 1px solid var(--cs-muted);
   border-radius: 4px;
   background: var(--cs-bg);
   font: inherit;
@@ -100,7 +100,7 @@
 .console-settings :focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 2px; }
 .console-settings .cs-nav button:focus-visible { outline-offset: -3px; }
 @media (hover: hover) {
-  .console-settings button:hover { color: var(--cs-text); border-color: var(--cs-muted); }
+  .console-settings button:hover { color: var(--cs-text); border-color: var(--cs-text); }
 }
 @media (max-width: 760px) {
   .console-settings .cs-wrap, .console-settings .cs-options { grid-template-columns: minmax(0, 1fr); }

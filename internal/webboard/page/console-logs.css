@@ -18,7 +18,7 @@
 #console-shell .cl-sources { gap:6px; }
 #console-shell .cl-bar :is(button,input,select) {
   font:inherit; min-width:0; min-height:36px; padding:0 10px;
-  border:1px solid var(--line); border-radius:var(--radius-sm);
+  border:1px solid var(--muted); border-radius:var(--radius-sm);
   color:var(--text); background:var(--panel);
 }
 #console-shell .cl-bar input { flex:1 1 160px; caret-color:var(--accent); }
@@ -26,7 +26,7 @@
 #console-shell .cl-bar button { background:none; color:var(--muted); }
 #console-shell .cl-bar button[aria-pressed="true"] { color:var(--text); }
 #console-shell .cl-bar .cl-source[aria-pressed="true"] {
-  border-color:color-mix(in oklab,var(--line),var(--text) 45%); background:var(--panel);
+  border-color:var(--text); background:var(--panel);
 }
 #console-shell .cl-source[aria-pressed="false"] { text-decoration:line-through; }
 #console-shell .cl-tail::before {
