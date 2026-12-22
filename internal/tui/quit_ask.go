@@ -97,7 +97,8 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 		note += " The command you started here may end unfinished."
 	}
 	if h.draft {
-		note += " The message you did not send is lost."
+		// First: the line can be cut at its end.
+		note = "The message you did not send is lost. " + note
 	}
 	return "Leave this terminal? ⏎ leaves (ready in a moment) · Esc stays. " + note
 }
@@ -153,10 +154,7 @@ const quitHostWait = 300 * time.Millisecond
 
 // quitFacts reads what leaving this window means now.
 func (w *Workspace) quitFacts(ctx context.Context) (quitAskKind, quitHold) {
-	w.chat.mu.Lock()
-	draft := strings.TrimSpace(w.chat.view.Text()) != ""
-	w.chat.mu.Unlock()
-	h := quitHold{openRun: w.runOpen(), chat: w.v2LiveChat().Live, draft: draft}
+	h := quitHold{openRun: w.runOpen(), chat: w.v2LiveChat().Live, draft: w.unsentText()}
 	if w.guestWindow() {
 		h.command = w.commandBusy.Load()
 		h.working, h.running, h.unknown = w.workInHost(ctx)

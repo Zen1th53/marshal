@@ -37,7 +37,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - On a project with no work yet, the Console names a missing program and gives the install command or link. Marshal never installs anything itself.
 - The terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
 - A second terminal runs your commands and orders in the same Marshal and shows the results. It shows every card the Web Board shows, and an answer on one closes it on the other.
-- Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation.
+- Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation. They are saved at once and go out also after you close the terminal. When you open another conversation, they stay held in the one you left, and `/view chat pending` lists them.
 - `/sessions` lists this project's earlier conversations. You can search them, continue one or start a new one.
 - The message line lists Marshal's commands with `/`, finds project files with `@` and, in the terminal, brings back what you wrote earlier with `↑`.
 - When the provider of the Marshal chat reaches its limit, messages that wait say until when and go out once after the reset. If the reset is not known, they stay until you send one.

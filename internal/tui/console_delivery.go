@@ -694,7 +694,7 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 			say = append(say, strconv.Itoa(n)+" messages wait.")
 		}
 		if held > 0 {
-			say = append(say, "You stopped the agent, so they are held.")
+			say = append(say, "What is held goes out when you let it go on.")
 		}
 		if c.actor == "owner" {
 			if home.Keys {
