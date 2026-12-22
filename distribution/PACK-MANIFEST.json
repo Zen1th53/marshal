@@ -3616,8 +3616,8 @@
     },
     {
       "path": "internal/app/marshal_governed.go",
-      "sha256": "9d67aa973fb2b719953a2b62ce1571eae970598ca3be91adbaca6ee7100fbe07",
-      "bytes": 5879
+      "sha256": "5c93306675656095e25600dfc5328738af003d5b48f2011110e2d32dae3cd885",
+      "bytes": 5901
     },
     {
       "path": "internal/app/marshal_governed_brief.go",
@@ -4126,8 +4126,8 @@
     },
     {
       "path": "internal/app/marshal_operations.go",
-      "sha256": "fd234bccc09ced3fc2e4f5ad79194d30d2607b827ee1442c78221af045ed50ce",
-      "bytes": 28075
+      "sha256": "234fb85efc436f6188f5c5c1c78fe8f4ea8b46b825c28887a5405576086dab28",
+      "bytes": 28155
     },
     {
       "path": "internal/app/marshal_operations_test.go",
@@ -4901,8 +4901,8 @@
     },
     {
       "path": "internal/app/native_identity.go",
-      "sha256": "00f5ad4b19b7c9530936b592687a5e8d3c42823a914f7a1b90f70b906f957684",
-      "bytes": 4574
+      "sha256": "7892227036347a9759bc214c4d95d3dfeb2e6bfaba17504ce747b45493c8c629",
+      "bytes": 4958
     },
     {
       "path": "internal/app/native_models.go",
@@ -4916,8 +4916,8 @@
     },
     {
       "path": "internal/app/native_task_transport.go",
-      "sha256": "ac9b636a07a61d0e1bff1f655ac4a06c7ecc1d47257f47a1322a839fcf3364da",
-      "bytes": 12680
+      "sha256": "78e8f09ce72237aa15b5bb9959c0f31214d8b5403ea67b2cad9030dab9c01b84",
+      "bytes": 19340
     },
     {
       "path": "internal/app/native_task_transport_test.go",
@@ -6440,6 +6440,21 @@
       "bytes": 3578
     },
     {
+      "path": "internal/app/worker_attempts.go",
+      "sha256": "c9b77e4872d906917e238edaca095ea2c8ec824a883e3e2aba5690065271bd28",
+      "bytes": 9758
+    },
+    {
+      "path": "internal/app/worker_attempts_extreme_test.go",
+      "sha256": "f29b1779ed1c2918811af21b8499c0be88fb0b4361d7b6452d203c33fe6adcda",
+      "bytes": 2420
+    },
+    {
+      "path": "internal/app/worker_attempts_unix_test.go",
+      "sha256": "197dded2336da44c95f6f6bc89e6040cb978873dd74d352c125a663cec0143b7",
+      "bytes": 23336
+    },
+    {
       "path": "internal/app/worker_auth.go",
       "sha256": "89ad4775bd7e1176ae53c48c78f64081c60979936847726bbbac6d16843ff641",
       "bytes": 6885
@@ -6521,8 +6536,8 @@
     },
     {
       "path": "internal/app/worker_liveness.go",
-      "sha256": "204b1e98ccb792f6c845304c631172d3fb65fb29475fad2e119152d04a2581af",
-      "bytes": 14874
+      "sha256": "b915a085fbd998dea9e9c6dfa44866ff8a27673d524bb5c37dbb55fd1fa3dd15",
+      "bytes": 14922
     },
     {
       "path": "internal/app/worker_liveness_test.go",
@@ -23476,8 +23491,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "13bd7de0570f269b742a0bb474db5a9f8eaf8ca13dd112f5a5ffc3b234d52194",
-      "bytes": 681073
+      "sha256": "b27f565ab77cc5e6c8732ca49b256029211ca21bbf8b5de3581911e0761bd431",
+      "bytes": 683986
     },
     {
       "path": "tools/extreme/prq/main_default.go",
