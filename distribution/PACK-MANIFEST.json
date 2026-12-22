@@ -10076,8 +10076,8 @@
     },
     {
       "path": "internal/doctor/doctor_test.go",
-      "sha256": "2bba2f2627760efb0486d50d7e83ed2d1b59ba3fad5b4d8151b9dfa805600a74",
-      "bytes": 41922
+      "sha256": "31b68145d1a30bc37ee284c07591c36ffc37df7e0d485165e8860850849f83b9",
+      "bytes": 41954
     },
     {
       "path": "internal/doctor/egm_test.go",
