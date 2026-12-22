@@ -99,7 +99,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 
 ### Stop and Continue
 
-Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board. Stop or `/pause` on a run that is already paused says so and changes nothing else.
+Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here: a task whose worker was stopped starts again in a fresh session, and the stopped worker's files stay in their folder. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board. Stop or `/pause` on a run that is already paused says so and changes nothing else.
 
 When a pause calls for a plan change, review and approve the amendment. Press
 `y` and then `Enter` on the terminal paused card, or click **Resume with amended
@@ -564,7 +564,8 @@ optional)", or "merge it into the run's integration branch" while other tasks
 are open, and the Web Board offers **Integrate** on a hand-in too. To send a
 hand-in back, use the action palette or `/marshal return <task> <reason>`; the
 reason carries into the rework. `/marshal close` on a paused run closes it
-without delivering and keeps the work on the integration branch.
+without delivering, keeps merged work on the integration branch and says where
+unmerged work is.
 
 **No guard and no typed requests.** In Manual no guard card asks you to keep
 or undo changed files. Owner decisions wait under **From you** on the Board.

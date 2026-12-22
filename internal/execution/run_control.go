@@ -170,6 +170,78 @@ func (e *Engine) SettleCompletedRun(ctx context.Context, runID string) (bool, er
 	return true, e.completePendingVerification(ctx, &run)
 }
 
+// OwnerStoppedTask reports whether taskID's last attempt in runID ended
+// without a result because the owner stopped the run while its worker ran.
+// It holds before Continue resumes the run and after: only a stop leaves a
+// waiting task that carries the number of its interrupted attempt.
+func (e *Engine) OwnerStoppedTask(ctx context.Context, runID, taskID string) (bool, error) {
+	e.operationMu.Lock()
+	defer e.operationMu.Unlock()
+	if _, active := e.activeRuns[runID]; active {
+		return false, nil
+	}
+	run, err := e.store.GetRun(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	task, ok := run.Tasks[taskID]
+	if !ok || task.Attempts == 0 || run.State.IsTerminal() {
+		return false, nil
+	}
+	switch task.State {
+	case TaskPending, TaskReady:
+		return run.StoppedByOperator || task.InterruptedAttempt == task.Attempts, nil
+	case TaskRunning:
+		// Stop won the last write before the worker recorded its end.
+		return run.StoppedByOperator, nil
+	}
+	return false, nil
+}
+
+// IdleAttempt is what a task attempt that no executor owns can still do.
+type IdleAttempt int
+
+const (
+	// IdleAttemptOther: none of the below, its own recovery applies.
+	IdleAttemptOther IdleAttempt = iota
+	// IdleAttemptReady: no worker started, and the attempt can go on as it is:
+	// it was being prepared, or waits for its approval.
+	IdleAttemptReady
+	// IdleAttemptCutOff: no worker started, but the lane is recorded as
+	// running or is still marked stopped, so only a next attempt can go on.
+	IdleAttemptCutOff
+	// IdleAttemptCompleted: the worker finished and its result is committed.
+	IdleAttemptCompleted
+)
+
+// IdleTaskAttempt reports what taskID's attempt in runID left when the run
+// stopped.
+func (e *Engine) IdleTaskAttempt(ctx context.Context, runID, taskID string) (IdleAttempt, error) {
+	e.operationMu.Lock()
+	defer e.operationMu.Unlock()
+	if _, active := e.activeRuns[runID]; active {
+		return IdleAttemptOther, nil
+	}
+	run, err := e.store.GetRun(ctx, runID)
+	if err != nil {
+		return IdleAttemptOther, err
+	}
+	task, ok := run.Tasks[taskID]
+	switch {
+	case !ok || task.NativeTurn != nil:
+		return IdleAttemptOther, nil
+	case task.State == TaskCompletedPendingVerify && task.ResultCommit != "":
+		return IdleAttemptCompleted, nil
+	case run.State.IsTerminal():
+		return IdleAttemptOther, nil
+	case task.Attempts != 0 || task.State != TaskPending && task.State != TaskReady && task.State != TaskNeedsApproval:
+		return IdleAttemptOther, nil
+	case run.StoppedByOperator || run.ParentRunID != "" && (run.State == RunRunning || run.State == RunCancelling):
+		return IdleAttemptCutOff, nil
+	}
+	return IdleAttemptReady, nil
+}
+
 // IsExecuting reports whether an executor currently owns the run.
 func (e *Engine) IsExecuting(runID string) bool {
 	e.operationMu.Lock()
