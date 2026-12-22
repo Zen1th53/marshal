@@ -32,8 +32,14 @@ func refusedIntegration(run marshal.Run, head string, session verification.Sessi
 	if len(p.RefusedPoints) == 0 {
 		for _, task := range run.Tasks {
 			for i, check := range task.Checks {
-				if session.RequiredChecks[fmt.Sprintf("%s#%d", task.PlanTaskID, i)] == verification.StatusFail {
-					point := "Not accepted: " + strings.Join(check.Criteria, ", ") + " — the check `" + check.Command + "` did not pass."
+				id := fmt.Sprintf("%s#%d", task.PlanTaskID, i)
+				status := session.RequiredChecks[id]
+				if status == verification.StatusFail || status == verification.StatusCouldNotRun && status.Holds() {
+					why := "the check `" + check.Command + "` did not pass"
+					if status == verification.StatusCouldNotRun {
+						why = "the check was not run: " + strings.TrimSuffix(session.NotRunReasons[id], ".")
+					}
+					point := "Not accepted: " + strings.Join(check.Criteria, ", ") + " — " + why + "."
 					p.RefusedPoints = append(p.RefusedPoints, point)
 					p.Reason += " " + point
 				}
@@ -55,7 +61,7 @@ func verificationShortfalls(session verification.Session) []string {
 		var why []string
 		for _, id := range claim.EvidenceIDs {
 			ev, ok := byID[id]
-			if !ok || ev.Status == verification.StatusPass {
+			if !ok || ev.Status == verification.StatusPass || ev.Status == verification.StatusCouldNotRun && !ev.Status.Holds() {
 				continue
 			}
 			why = append(why, shortfallWhy(ev))
@@ -75,6 +81,9 @@ func verificationShortfalls(session verification.Session) []string {
 func shortfallWhy(ev verification.Evidence) string {
 	if r := strings.Join(strings.Fields(ev.Reason), " "); r != "" {
 		return strings.TrimRight(r, ".")
+	}
+	if len(ev.Command) > 0 && ev.Status == verification.StatusCouldNotRun {
+		return "the check `" + strings.Join(ev.Command, " ") + "` was not run"
 	}
 	if len(ev.Command) > 0 {
 		return "the check `" + strings.Join(ev.Command, " ") + "` did not pass"

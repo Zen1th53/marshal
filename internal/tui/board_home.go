@@ -805,6 +805,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	if b.NowLine.NotDelivered != "" || b.NowLine.ChatStartup != "" {
 		nowMost = 2
 	}
+	if b.NowLine.SaysCheckNotRun() {
+		nowMost = 0 // the reason is said whole
+	}
 	if b.Top.ProviderHomeNotice != "" && !strings.Contains(StripANSI(content[0]), b.Top.ProviderHomeNotice) {
 		content = append(content, v.homeLines("Provider homes", b.Top.ProviderHomeNotice, cols, "needs", 0)...)
 	}

@@ -683,6 +683,9 @@ func (v boardVisual) taskRows(t vm.Task, now time.Time, idW, stW, w int) []strin
 	case t.Note != "" && st != model.TaskQueued && st != "needs" && extra == "":
 		tail = append(tail, v.fg("dim", t.Note))
 	}
+	if t.Check != "" && (t.Waiting == nil || !strings.Contains(t.Waiting.Label, t.Check)) {
+		tail = append(tail, v.fg("waiting", t.Check))
+	}
 	title := strings.TrimSpace(t.Title)
 	room := max(1, w-headW)
 	titles := wrapWords(title, room)

@@ -66,6 +66,7 @@ function evidence(box, e, hooks) {
 function taskFacts(box, t, steps) {
   if (!t) return;
   if (t.note) node(box, "p", "ct-last", t.note);
+  if (t.check && !t.waiting?.label?.includes(t.check)) node(box, "p", "", t.check);
   if (t.wait) node(box, "p", "", t.wait);
   if (t.waiting?.label && t.waiting.label !== t.note) node(box, "p", "", t.waiting.label);
   if (t.reviewWait && t.reviewWait.description !== t.waiting?.label) {
