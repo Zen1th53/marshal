@@ -257,6 +257,78 @@ func TestSessionOperationTwoTerminalsAtOnce(t *testing.T) {
 	}
 }
 
+func TestSessionOperationOutlivesItsTerminal(t *testing.T) {
+	h, owner := sessionOperationHost(t)
+	started, finish := make(chan struct{}, 1), make(chan struct{})
+	setSessionHandlers(t, map[string]sessionOperationHandler{
+		"session/new": func(ctx context.Context, _ *ExecutionHost, _ control.SessionCommand) (control.SessionReply, error) {
+			started <- struct{}{}
+			<-finish
+			return filledReply("done"), ctx.Err()
+		},
+		"session/list": func(ctx context.Context, _ *ExecutionHost, _ control.SessionCommand) (control.SessionReply, error) {
+			started <- struct{}{}
+			<-ctx.Done()
+			return control.SessionReply{}, ctx.Err()
+		},
+	})
+	project := h.runtime.ProjectIdentity()
+	run := func(c control.SessionCommand) error {
+		terminal, closeTerminal := context.WithCancel(owner)
+		defer closeTerminal()
+		done := make(chan error, 1)
+		go func() {
+			_, err := h.SessionOperation(terminal, c)
+			done <- err
+		}()
+		<-started
+		closeTerminal()
+		if !c.Repeatable() {
+			close(finish)
+		}
+		return <-done
+	}
+	c := control.SessionCommand{RequestID: "new", ProjectID: project, Operation: control.NewSession{}}
+	if err := run(c); err != nil {
+		t.Fatalf("the operation ended with its terminal: %v", err)
+	}
+	if reply, err := h.SessionOperation(owner, c); err != nil || reply.State != control.Completed || reply.Session == nil {
+		t.Fatalf("asked from another terminal: %+v %v", reply, err)
+	}
+	if err := run(control.SessionCommand{ProjectID: project, Operation: control.ListSessions{}}); !errors.Is(err, context.Canceled) {
+		t.Fatalf("a read nobody waits for goes on: %v", err)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.nativeCancels) != 0 {
+		t.Fatalf("%d finished operations are still listed", len(h.nativeCancels))
+	}
+}
+
+func TestShutdownEndsARunningSessionOperation(t *testing.T) {
+	h, owner := sessionOperationHost(t)
+	started := make(chan struct{})
+	setSessionHandlers(t, map[string]sessionOperationHandler{"turn/stop": func(ctx context.Context, _ *ExecutionHost, _ control.SessionCommand) (control.SessionReply, error) {
+		close(started)
+		<-ctx.Done()
+		return control.SessionReply{}, ctx.Err()
+	}})
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.SessionOperation(owner, control.SessionCommand{RequestID: "stop", ProjectID: h.runtime.ProjectIdentity(), Session: "chat", Operation: control.StopTurn{Turn: "t"}})
+		done <- err
+	}()
+	<-started
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := h.Shutdown(ctx); err != nil {
+		t.Fatalf("the host waits for a hanging operation: %v", err)
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
 func TestSessionOperationRefusals(t *testing.T) {
 	h, owner := sessionOperationHost(t)
 	calls := 0

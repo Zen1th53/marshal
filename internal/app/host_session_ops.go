@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/authz"
@@ -23,11 +24,16 @@ import (
 // the form of the command are already checked, and an operation that is not
 // repeatable is started once for each request ID.
 //
-// That promise ends with the host. A handler whose effect outlives it uses
+// Such an operation goes on when the client that asked for it closes: ctx ends
+// only when the host stops. For a repeatable one it also ends with the client.
+// A handler must return soon after ctx ends, because the host waits for it.
+//
+// The promise of one start ends with the host. A handler whose effect outlives it uses
 // c.RequestID as the ID of the effect, so that a request repeated after a
 // restart finds it.
 //
-// It fills in only the result of its operation. An error should wrap one of the
+// It fills in only the result of its operation, and leaves out list entries
+// whose Ref is not Valid, because one of them refuses the whole reply. An error should wrap one of the
 // errors in package model, which tells the client what kind of refusal it is.
 type sessionOperationHandler func(ctx context.Context, h *ExecutionHost, c control.SessionCommand) (control.SessionReply, error)
 
@@ -50,6 +56,9 @@ func registerSessionOperation[T control.SessionOperation](handle func(context.Co
 		return handle(ctx, h, c, c.Operation.(T))
 	}
 }
+
+// sessionOperationRuns numbers the running operations, for Shutdown.
+var sessionOperationRuns atomic.Uint64
 
 func sessionOperationHandlerFor(name string) sessionOperationHandler {
 	sessionOperationHandlers.RLock()
@@ -118,9 +127,22 @@ func (h *ExecutionHost) sessionOperation(ctx context.Context, c control.SessionC
 		h.commands[c.RequestID] = claim
 		h.receipts[c.RequestID] = control.Receipt{RequestID: c.RequestID, TargetID: c.Session, State: control.Accepted}
 	}
+	// The work belongs to the host, not to the terminal that asked for it.
+	if claim.Operation != nil {
+		ctx = context.WithoutCancel(ctx)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	running := fmt.Sprintf("session-operation/%d", sessionOperationRuns.Add(1))
+	h.nativeCancels[running] = []context.CancelFunc{cancel}
 	h.wg.Add(1)
 	h.mu.Unlock()
 	defer h.wg.Done()
+	defer func() {
+		cancel()
+		h.mu.Lock()
+		delete(h.nativeCancels, running)
+		h.mu.Unlock()
+	}()
 
 	// The outcome is saved even if the handler panics, so that a repeated
 	// request does not wait for ever.

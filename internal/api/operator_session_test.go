@@ -140,7 +140,7 @@ func TestSessionOperationsRoundTripAndNeedTheCredential(t *testing.T) {
 	}
 }
 
-func TestSessionOperationOnTheRealHostIsNotAvailableYet(t *testing.T) {
+func TestSessionOperationsReachTheRealHost(t *testing.T) {
 	runtime, _ := apiRuntime(t)
 	credential, bearer := operatorSecret(t)
 	host, err := app.NewExecutionHost(runtime)
@@ -151,11 +151,8 @@ func TestSessionOperationOnTheRealHostIsNotAvailableYet(t *testing.T) {
 	client := sessionTestClient(t, NewConfinedOperatorServer(runtime, host, credential).operator, bearer)
 	for _, op := range sessionWireOperations {
 		_, err := client.SessionOperation(t.Context(), control.SessionCommand{RequestID: "request", Session: "chat", Operation: op})
-		// Later versions carry out more of them; none may fail in another way here.
-		if err != nil && errors.Is(err, model.ErrPolicyDenied) {
-			t.Errorf("%s: %v", op.Name(), err)
-		}
-		if op.Name() == "owner/command" && err != nil && !errors.Is(err, model.ErrUnavailable) {
+		// Whether the host can carry it out is not the matter here.
+		if errors.Is(err, model.ErrPolicyDenied) || err != nil && strings.Contains(err.Error(), "earlier version") {
 			t.Errorf("%s: %v", op.Name(), err)
 		}
 	}
