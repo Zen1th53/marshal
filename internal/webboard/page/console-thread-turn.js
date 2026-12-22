@@ -1,6 +1,6 @@
 // The input is the Board's masked thread, including any earlier pages.
 // Keep disclosure and copy feedback with the keyed row across frame updates.
-function createConsoleThreadTurn(node, label, resize, readOutput, mark) {
+function createConsoleThreadTurn(node, label, resize, readOutput) {
   "use strict";
 
   const valid = n => Number.isSafeInteger(n) && n >= 0;
@@ -47,8 +47,9 @@ function createConsoleThreadTurn(node, label, resize, readOutput, mark) {
     }
     if (b.kind !== "note") return detail;
     const title = {model: "Model changed", warning: "Warning", retry: "Retrying", compacted: "Context compacted"}[b.note];
-    if (!title || !detail || detail.startsWith(title) || detail.startsWith("Codex ")) return detail || title || "";
-    return title + " · " + detail;
+    const words = !title || !detail || detail.startsWith(title) || detail.startsWith("Codex ") ?
+      detail || title || "" : title + " · " + detail;
+    return b.count > 1 ? words + " ×" + b.count : words;
   }
 
   function note() {
@@ -85,14 +86,16 @@ function createConsoleThreadTurn(node, label, resize, readOutput, mark) {
         if (b.kind === "text" && b.text) lines.push("Marshal: " + b.text);
         else if (["note", "tool_group", "tool_use"].includes(b.kind)) lines.push(summary(b));
       }
+      if (turn.cut) lines.push(turn.cut, turn.advice || "");
+      if (turn.after) lines.push(turn.after);
     }
     return {text: lines.join("\n\n"), count: turns.length};
   }
 
   function outcome(state) {
-    const key = {Complete: "done", Failed: "failed", Running: "running", Streaming: "running",
-      Interrupted: "interrupted", Queued: "queued", Stopped: "stopped"}[state];
-    return mark(key || "unknown");
+    // Keep specific explanations such as a mode change intact.
+    if (state.startsWith("Cut off") || state === "Refused") return {word: state};
+    return globalThis.consoleMarks?.of?.(state) || {word: state};
   }
 
   function message(who, kind, text) {
@@ -107,7 +110,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, mark) {
     return () => { button.hidden = !text(); };
   }
 
-  function tool(button, icon, detail, status) {
+  function tool(icon, detail, status) {
     const output = node("div", "ct-output");
     detail.append(output);
     let current, requested = false, failed = false;
@@ -116,23 +119,24 @@ function createConsoleThreadTurn(node, label, resize, readOutput, mark) {
       requested = true;
       label(output, "Loading output…");
       try {
-        const text = await readOutput(current.id);
+        const {text, cut} = await readOutput(current.id, current.earlierTurn);
         if (typeof text !== "string") throw new Error();
-        label(output, (current.outputCut ? "Earlier output omitted.\n" : "") + text);
+        label(output, (cut || current.outputCut ? "Earlier output omitted.\n" : "") + text);
       } catch {
         label(output, "Output unavailable. Reopen to try again.");
         failed = true;
       }
       resize();
     }
-    button.addEventListener("click", () => {
+    function toggle() {
       if (failed) requested = failed = false;
       load();
-    });
-    return (block, state) => {
+    }
+    function render(block, state) {
       current = block;
       const item = outcome(state);
-      label(icon, item.glyph);
+      icon.className = item.glyph ? "ct-symbol" : "ct-icon";
+      label(icon, item.glyph || "");
       const start = Date.parse(block.at);
       const live = state === "Running" && !valid(block.tookMs) && Number.isFinite(start);
       function update() {
@@ -142,8 +146,19 @@ function createConsoleThreadTurn(node, label, resize, readOutput, mark) {
       update();
       load();
       return live ? update : null;
-    };
+    }
+    return {toggle, render};
   }
 
   return {footer, summary, note, message, tool, copyButton, transcript, outcome};
+}
+
+// The Board reader supplies the session header. Keep opaque row keys intact.
+async function readConsoleToolOutput(evGet, conversation, block, turn) {
+  if (!conversation || !block) throw new Error("Missing output key");
+  const query = new URLSearchParams({conversation, block});
+  if (turn) query.set("turn", turn);
+  const {ok, d} = await evGet("/api/conversation/output?" + query);
+  if (!ok || d?.status === "refused" || typeof d?.text !== "string") throw new Error("Output unavailable");
+  return d;
 }

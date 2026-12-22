@@ -1,45 +1,53 @@
 "use strict";
-// One loaded, masked turn exercised through the same DOM as the thread.
+// One loaded, masked earlier turn through the real thread and its two helpers.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
+const test = require("node:test");
 const read = name => fs.readFileSync(name, "utf8");
 const dom = read("testdata/console-thread.cjs");
-let copied, requested;
-const context = vm.createContext({assert, navigator: {clipboard: {writeText(text) { copied = text; }}},
-  setTimeout() {}, clearTimeout() {}});
-vm.runInContext(dom.slice(dom.indexOf("let selected;"), dom.indexOf("const script =")) +
-  read("page/console-thread-turn.js") + "\n" + read("page/console-thread-find.js").replace("export ", "") +
-  "\nglobalThis.node = (tag, cls, text) => { const el = document.createElement(tag); el.className = cls; if (text) el.textContent = text; return el; };", context);
-const {node, createConsoleThreadTurn, mountThreadFind} = context;
-const label = (el, text) => { el.textContent = text; };
-const turn = createConsoleThreadTurn(node, label, () => {}, id => { requested = id; return "ok"; },
-  () => ({glyph: "✓", word: "done"}));
-const tool = {id: "a", kind: "tool_use", text: "command", detail: "go test", tookMs: 23000, hasOutput: true};
-const sample = {id: "1", prompt: "Check [masked]", state: "complete", startedAt: "2026-01-01T10:00:00Z",
-  finishedAt: "2026-01-01T10:01:02Z", engine: "claude", model: "small", firstWordsMs: 2100,
-  outputTokens: 6200, modelMs: 50000, blocks: [
-    {kind: "note", note: "retry", detail: "Trying again"},
-    {kind: "tool_group", text: "read 6 files, 2 searches", count: 8}, tool,
-    {kind: "text", text: "Checked"}]};
-assert.match(turn.footer(sample).text, /124 tok\/s/);
-const detail = node("div"), toggle = node("button");
-detail.hidden = true;
-const render = turn.tool(toggle, node("span"), detail, node("span"));
-render(tool, "Complete");
-assert.equal(requested, undefined);
-detail.hidden = false;
-toggle.events.click();
-assert.equal(requested, tool.id);
-const element = node("div"), viewport = node("div"), list = node("ol"), row = node("li");
-element.append(viewport);
-viewport.append(list);
-list.append(row);
-const find = mountThreadFind({element, viewport, node, label, turn, jump() {}});
-find.update({available: true, turns: [sample]}, [{kind: "prompt", view: {row, text: () => sample.prompt}}]);
-const bar = element.firstChild, query = bar.firstChild;
-query.value = "check";
-query.events.input();
-assert.ok(row.classes.has("ct-match"));
-bar.children.find(el => el.className === "ct-copy").events.click();
-assert.match(copied, /\[masked\][^]*go test[^]*Checked/);
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+test("find, copy and disclose a loaded turn", async () => {
+  let copied, requested;
+  const context = vm.createContext({assert, URLSearchParams,
+    navigator: {clipboard: {writeText(text) { copied = text; }}},
+    setTimeout() {}, clearTimeout() {}});
+  vm.runInContext(dom.slice(dom.indexOf("let selected;"), dom.indexOf("const script =")) +
+    '\nElement.prototype.value = "";\n' + read("page/console-thread-turn.js") + "\n" +
+    read("page/console-thread-find.js").replace("export ", "") + "\n" +
+    read("page/console-thread.js").replace('import("./console-thread-find.js")', 'Promise.resolve({mountThreadFind})'), context);
+
+  const view = context.createConsoleThread();
+  context.consoleMarks = {of: () => ({glyph: "✓", word: "done"})};
+  context.createConsoleThread.readOutput = (id, turn) => context.readConsoleToolOutput(path => {
+    requested = path;
+    return {ok: true, d: {text: "masked output", cut: true}};
+  }, "chat", id, turn);
+  view.update({available: true, earlier: 1, turns: [{
+    id: "1", prompt: "Check [masked]", state: "complete", startedAt: "2026-01-01T10:00:00Z",
+    finishedAt: "2026-01-01T10:01:02Z", engine: "claude", model: "small", firstWordsMs: 2100,
+    outputTokens: 6200, modelMs: 50000, blocks: [
+      {id: "n", kind: "note", note: "retry", detail: "Trying again", count: 2},
+      {id: "g", kind: "tool_group", state: "complete", text: "read 6 files, 2 searches", count: 8},
+      {id: "a", kind: "tool_use", state: "complete", text: "command", detail: "go test", tookMs: 23000, hasOutput: true},
+      {id: "r", kind: "text", state: "complete", text: "Checked"}]
+  }]});
+  await settle();
+  const [, bar, viewport] = view.element.children;
+  const list = viewport.firstChild;
+  assert.match(list.textContent, /124 tok\/s/);
+  const query = bar.firstChild;
+  query.value = "check";
+  query.events.input();
+  assert.ok(list.firstChild.classes.has("ct-match"));
+  bar.children.find(el => el.className === "ct-copy").events.click();
+  assert.match(copied, /\[masked\][^]*go test[^]*Checked/);
+  assert.equal(requested, undefined);
+  const tool = list.children[3];
+  tool.firstChild.events.click();
+  await settle();
+  assert.equal(requested, "/api/conversation/output?conversation=chat&block=a&turn=1");
+  assert.match(tool.visibleText(), /masked output/);
+  view.dispose();
+});
