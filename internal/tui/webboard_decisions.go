@@ -211,7 +211,7 @@ func (w *Workspace) webDecide(f webboard.Frame, a webboard.Action) webboard.Resu
 	if !ok || cur.kind != d.Kind || w.decisionRevision(cur) != d.Revision {
 		return staleCard("The card changed since this page showed it; look again.")
 	}
-	if cur.kind != decisionAsk && w.commandBusy.Load() {
+	if cur.kind != decisionAsk && !(cur.kind == decisionInbox && runningStepAsks(cur.request)) && w.commandBusy.Load() {
 		return w.webBusyResult("A command is still running on the Board; try again when it finishes.")
 	}
 	before := w.outputSeq.Load()

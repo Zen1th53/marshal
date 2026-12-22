@@ -496,7 +496,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	i := store.WebIntent{AuthGeneration: claims.Auth, ProjectEpoch: claims.Fence, TargetKind: c.Target.Kind, MarshalProvider: claims.MarshalProvider, RequestID: c.RequestID, ProjectID: c.ProjectID, Owner: "owner", Session: config.Session, Digest: digest, Op: c.Op, Key: key, Value: value, Revision: c.Revision, RunID: c.RunID, AttemptID: c.AttemptID}
 	receipt, err := journal.AdmitWebSetting(q.Context(), i)
 	if err != nil {
-		s.refuseAction(w, q, 409, "The settings queue could not accept this change; refresh and try the same request again.")
+		s.refuseAction(w, q, 409, admissionRefusal(c.Op, err))
 		return
 	}
 	s.commandSpent[claims.Nonce] = claims.Expires
@@ -603,4 +603,22 @@ func validFindingStatusPayload(p SettingPayload) bool {
 		return false
 	}
 	return memoryFieldsEmpty(p) && len(p.Text) <= 8000 && p.Key == "" && p.Enabled == nil && p.Reason == "" && p.Provider == "" && p.Model == "" && p.ApprovalID == "" && ((p.Value != "fixed" && p.Value != "verified") || strings.TrimSpace(p.Text) != "")
+}
+
+// admissionRefusal says why an order from the page was not taken, in the words
+// of what the owner did: an answer to a decision, or a change of a setting.
+func admissionRefusal(op string, err error) string {
+	switch {
+	case errors.Is(err, store.ErrWebQueueFull):
+		return "Too many changes from the Web Board are still waiting. Nothing was changed; try again when they finish."
+	case errors.Is(err, store.ErrWebNudgeRepeated):
+		return "This worker was nudged a moment ago. Wait 30 seconds before nudging it again."
+	case errors.Is(err, marshal.ErrWorkModeLocked):
+		return "The work mode cannot change while a goal or run is open. Nothing was changed."
+	case errors.Is(err, model.ErrConflict) && op == "settings/set":
+		return "This setting changed, or the same change is already being saved, since the page showed it. Nothing was changed by this request; refresh to see the current value."
+	case errors.Is(err, model.ErrConflict):
+		return "This was changed or already answered since the page showed it, so this answer was not used. Refresh to see what is waiting now."
+	}
+	return "Marshal could not save this request, so nothing was changed. Refresh and try again."
 }

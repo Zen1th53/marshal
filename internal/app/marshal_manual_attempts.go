@@ -232,6 +232,8 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		} else {
 			recoveryErr = s.recoverManualAttempt(ctx, a)
 		}
+	} else if a.Stage == "build" && outcome == "failed" {
+		recoveryErr = s.settleFailedManualBuild(ctx, a)
 	}
 	saveErr := r.store.FinishManualAttempt(ctx, r.ProjectID(), a.RequestID, outcome, time.Now())
 	if saveErr != nil {
@@ -538,6 +540,7 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 			return err
 		}
 	}
+	s.freeStrandedManualBuilds(ctx)
 	return nil
 }
 

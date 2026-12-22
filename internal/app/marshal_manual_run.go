@@ -613,6 +613,13 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return reply, nil
 		}
 	}
+	if freed, err := s.freeStrandedManualBuild(ctx, runID, run, taskID); err != nil {
+		return "", err
+	} else if freed {
+		if run, rev, err = s.load(ctx, runID); err != nil {
+			return "", err
+		}
+	}
 	if err := unfinishedMarshalOperation(run); err != nil {
 		return "", err
 	}
@@ -624,7 +631,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	if stage == "drop" {
 		if !standaloneManualRun(run) {
-			return "", errors.New("dropping a task needs an amended plan in this edition: /marshal amend <reason>")
+			return "", errors.New(DropNeedsAmendedPlan)
 		}
 		if err := writer.reviewBlocker(taskID); err != nil {
 			return "", err
