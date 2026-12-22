@@ -19336,8 +19336,8 @@
     },
     {
       "path": "internal/tui/draft_arrival_test.go",
-      "sha256": "b049214806eff046e747edc5f8041c7f53f9b522ae6b8ec59f9fd8947c286d7b",
-      "bytes": 2742
+      "sha256": "26f6ffd4b10763980ae2d01223bd65656bb8ea27cc29d4cf6ee77109ec7e7c0c",
+      "bytes": 3195
     },
     {
       "path": "internal/tui/dynamic_e2e_test.go",
@@ -19521,8 +19521,8 @@
     },
     {
       "path": "internal/tui/host_delivery.go",
-      "sha256": "49e8a8aaf056c6993a24528ecca7eb1ec9d51c812ab7b686168e6f8e1ff84700",
-      "bytes": 3859
+      "sha256": "b63cc831029dd21817b64bb75521e90374b5001840699c6a1fbc1616fba28c20",
+      "bytes": 4225
     },
     {
       "path": "internal/tui/host_delivery_default.go",

@@ -42,10 +42,14 @@ func (h *arrivalHost) SessionOperation(_ context.Context, c control.SessionComma
 }
 
 func TestRestoredDraftAfterTheOwnersAnswer(t *testing.T) {
-	for _, c := range []struct{ name, answer, edit, want string }{
-		{"it arrived", "arrived", "", ""},
-		{"send again", "again", "", "lost words"},
-		{"arrived, draft edited", "arrived", "lost words, and more", "lost words, and more"},
+	for _, c := range []struct {
+		name, answer, edit, want string
+		keys                     bool // the Board's keys are in use at the answer
+	}{
+		{"it arrived", "arrived", "", "", false},
+		{"send again", "again", "", "lost words", false},
+		{"arrived, draft edited", "arrived", "lost words, and more", "lost words, and more", false},
+		{"arrived while the draft is parked", "arrived", "", "", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			w, _, tr := boardWithNativeChat(t)
@@ -80,13 +84,24 @@ func TestRestoredDraftAfterTheOwnersAnswer(t *testing.T) {
 			if c.edit != "" {
 				w.composer.SetText(c.edit)
 			}
+			var parked *consoleFocus
+			if c.keys {
+				// As the Console does on Tab.
+				parked = &consoleFocus{keys: true, text: w.composer.Text()}
+				w.palette.consoleStatus = &consoleStatus{focus: parked}
+				w.composer.SetText("")
+			}
 			h.mu.Lock()
 			h.answer = c.answer
 			h.mu.Unlock()
 			drain(locked(&h.asked))
 			after := time.Now().Add(200 * time.Millisecond)
 			drain(func() bool { return time.Now().After(after) })
-			if got := w.composer.Text(); got != c.want {
+			got := w.composer.Text()
+			if parked != nil {
+				got = parked.text
+			}
+			if got != c.want {
 				t.Fatalf("draft %q, want %q", got, c.want)
 			}
 		})

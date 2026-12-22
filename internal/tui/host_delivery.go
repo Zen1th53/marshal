@@ -108,10 +108,23 @@ func (w *Workspace) dropDraftOnArrival(turn chattransport.Turn) {
 			return
 		}
 		w.postUI(ctx, func() {
-			if w.composer != nil && w.composer.Text() == turn.Text {
-				w.composer.SetText("")
-				w.requestRepaint()
+			if w.composer == nil {
+				return
 			}
+			// While the Board's keys are in use, the Console parks the draft.
+			var parked *consoleFocus
+			if w.palette != nil && w.palette.consoleStatus != nil {
+				parked = w.palette.consoleStatus.focus
+			}
+			switch {
+			case parked != nil && parked.keys && parked.text == turn.Text:
+				parked.text, parked.cursor = "", 0
+			case w.composer.Text() == turn.Text:
+				w.composer.SetText("")
+			default:
+				return
+			}
+			w.requestRepaint()
 		})
 	})
 }
