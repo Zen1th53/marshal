@@ -2621,8 +2621,8 @@
     },
     {
       "path": "internal/app/failover_extreme_test.go",
-      "sha256": "07a3a3bec29c635ab2391af9088f6cec49bc5aa400aec4658a20783b507758ae",
-      "bytes": 28534
+      "sha256": "fe40f2f41d4132fa0f5fda6039324f2206e927414bdaf8e1582a0c6f67fb8fc2",
+      "bytes": 28934
     },
     {
       "path": "internal/app/failover_model_extreme.go",
