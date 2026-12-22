@@ -352,9 +352,16 @@ func (w *Workspace) observeInboxApprovals(ctx context.Context) {
 
 func (w *Workspace) refreshInboxApprovals(ctx context.Context) {
 	inactive := make(map[string]bool)
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
 	for _, req := range w.pendingInboxRequests() {
 		if ctx.Err() != nil {
 			return
+		}
+		if rt.PermissionRequestEnded(req) {
+			w.retireEndedRequest(ctx, req)
+			continue
 		}
 		if w.resumeDecisionStale(ctx, req) || w.approvalRequestExpiredOrSettled(ctx, req) {
 			inactive[req.Key()] = true
@@ -416,7 +423,16 @@ func (w *Workspace) decideBoundInbox(ctx context.Context, d inbox.Decision, expe
 	if d.Action == 'd' {
 		source = credentialDenySource(req, source)
 	}
+	if w.runtime.PermissionRequestEnded(req) {
+		w.retireEndedRequest(ctx, req)
+		return errors.New(endedRequestLine(req))
+	}
 	if err := w.decidePermission(ctx, req, d.Allow, source); err != nil {
+		if w.runtime.PermissionRequestEnded(req) {
+			// It ended while the answer was on its way.
+			w.retireEndedRequest(ctx, req)
+			return errors.New(endedRequestLine(req))
+		}
 		return err
 	}
 	if req.Kind == "marshal-command" && strings.HasPrefix(req.Object, "/marshal approve-task ") && w.runtime != nil {

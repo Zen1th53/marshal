@@ -289,7 +289,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			w.tmuxActiveWins[record.ID] = agent
 			w.tmuxMu.Unlock()
 			_, exitCode, _ := tmux.PaneDeadStatus(agentCtx, p.PaneID)
-			w.setChatFailure(marshalPaneFailure(agentCtx, p.PaneID, exitCode))
+			w.setChatFailure(marshalPaneFailure(agentCtx, p.PaneID, record.Provider, exitCode))
 			continue
 		}
 		var watch *nativeHistoryWatch
@@ -1557,7 +1557,7 @@ func (w *Workspace) monitorAgent(
 							w.chatMCPRecoveryFailed(root, errors.New("the unrecovered chat exited"))
 							return
 						}
-						reason := marshalPaneFailure(agentCtx, snapshot.paneID, exitCode)
+						reason := marshalPaneFailure(agentCtx, snapshot.paneID, snapshot.provider, exitCode)
 						if authExit {
 							if err := w.retainAndCloseAgent(agentCtx, agent, root, "failed"); err != nil {
 								w.RecordActivity(err.Error())
@@ -1700,10 +1700,18 @@ func (w *Workspace) monitorAgent(
 	}
 }
 
-func marshalPaneFailure(ctx context.Context, pane string, exitCode int) string {
+func marshalPaneFailure(ctx context.Context, pane, provider string, exitCode int) string {
 	paneText, _ := tmux.CapturePaneJoined(ctx, pane)
+	return chatExitReason(provider, StripANSI(paneText), exitCode)
+}
+
+// chatExitReason says why a chat ended, from the last line its CLI wrote.
+func chatExitReason(provider, paneText string, exitCode int) string {
 	reason := fmt.Sprintf("Marshal chat failed (exit %d)", exitCode)
-	if line := chattransport.LastDiagnosticLine(StripANSI(paneText)); line != "" {
+	if line := chattransport.LastDiagnosticLine(paneText); line != "" {
+		if refusal := app.EngineBoundaryRefusal(provider, line, ""); refusal != "" {
+			return "The Marshal chat could not start: " + refusal
+		}
 		reason += ": " + line
 	}
 	return reason

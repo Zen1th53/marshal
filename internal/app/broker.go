@@ -110,16 +110,24 @@ func (r *Runtime) providerBroker(ctx context.Context, provider, model string) (*
 			return nil, netpolicy.ErrCredentialBroker
 		}
 		if _, err := r.waitBoundCredential(ctx, scope); err != nil {
+			var use *credentialUseError
+			if errors.As(err, &use) {
+				return nil, use
+			}
 			return nil, fmt.Errorf("%w: bounded %s credential permission unavailable: %w", netpolicy.ErrCredentialBroker, provider, err)
 		}
 		return netpolicy.LoadWorkerCredentialBroker(ctx, provider, model)
 	}
-	granted, err := r.waitCredentialGrant(ctx, provider, 30*time.Second)
+	granted, err := r.waitCredentialGrant(ctx, provider, credentialAnswerWindow)
 	if err != nil {
+		var use *credentialUseError
+		if errors.As(err, &use) {
+			return nil, use
+		}
 		return nil, fmt.Errorf("%w: %s credential permission unavailable: %w", netpolicy.ErrCredentialBroker, provider, err)
 	}
 	if !granted {
-		return nil, fmt.Errorf("%w: %s credential use denied (operator denial or permission timeout)", netpolicy.ErrCredentialBroker, provider)
+		return nil, &credentialUseError{provider: provider, denied: true}
 	}
 	return netpolicy.LoadWorkerCredentialBroker(ctx, provider, model)
 }
@@ -178,6 +186,7 @@ func (r *Runtime) waitCredentialGrant(ctx context.Context, provider string, time
 	if sink == nil {
 		return false, errors.New("no operator decision surface")
 	}
+	defer r.trackCredentialWait(provider)()
 	sink(permission.Request{Kind: "credential", Object: provider, Scope: "this project, until revoked", Who: "MARSHAL"})
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
@@ -189,9 +198,12 @@ func (r *Runtime) waitCredentialGrant(ctx context.Context, provider string, time
 		}
 		select {
 		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return false, &credentialUseError{provider: provider, cause: ctx.Err()}
+			}
 			return false, ctx.Err()
 		case <-timer.C:
-			return false, nil
+			return false, &credentialUseError{provider: provider}
 		case <-ticker.C:
 		}
 	}

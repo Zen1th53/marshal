@@ -462,6 +462,9 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		}
 		return w.manualRunCommand(ctx, "drop", args[1:2])
 	}
+	if manual && sub == "drop" {
+		return "", errors.New(app.DropNeedsAmendedPlan)
+	}
 	if manual {
 		switch sub {
 		case "build", "review", "accept-unreviewed", "merge", "check", "close":
@@ -3873,4 +3876,4 @@ func (w *Workspace) continueRecoveredRun(ctx context.Context, runID string, run 
 // the owner can do instead: a stop with nothing running used to answer only
 // "No Marshal operation is running." to an owner trying to free a stuck
 // task (dogfood D26).
-const marshalNothingToStop = "Nothing is running, so nothing was stopped: no build, review, merge or check is in progress. To end one task, type /marshal drop <task>; to end the run, /marshal close."
+var marshalNothingToStop = "Nothing is running, so nothing was stopped: no build, review, merge or check is in progress. To " + app.DropTaskHint + "; to end the run, /marshal close."
