@@ -393,7 +393,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
 
   function destroy() {
     destroyed = true;
-    clearInterval(ticking);
+    if (ticking) clearInterval(ticking);
     generation++;
     cached = null;
     rows.clear();
