@@ -570,7 +570,7 @@ func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 	}
 	// Shown for Claude Code, the Marshal now.
 	row := webOwnRow(t, w, settingscatalog.MarshalModelKey)
-	if row.Value != "opus" || row.Effective != "opus" || row.Source != "owner choice for Claude Code" || row.LockedReason != "" {
+	if row.Value != "opus" || row.Effective != "opus" || row.Source != "owner choice for Claude Code · model: pinned: you set this value · effort: pinned: you set this value" || row.LockedReason != "" {
 		t.Fatalf("web row for Claude Code = %+v", row)
 	}
 	// default on the page returns that half to the provider's own.
@@ -585,9 +585,14 @@ func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 	// strong model, gpt-6.2-sol when Codex offers it.
 	stubRoleModels(t, w, "codex")
 	w.marshalSession().provider = "codex"
+	// The model's row speaks for both. Its pin holds for every provider.
+	pins := map[string]string{
+		settingscatalog.MarshalModelKey:  "no choice for Codex · model: pinned: you decide this setting · effort: pinned: you decide this setting",
+		settingscatalog.MarshalEffortKey: "no choice for Codex · pinned: you decide this setting",
+	}
 	for key, want := range map[string]string{settingscatalog.MarshalModelKey: "default: gpt-6.2-sol (preferred when offered; otherwise another strong model)", settingscatalog.MarshalEffortKey: "default: high (MARSHAL's default for the Marshal chat)"} {
 		row = webOwnRow(t, w, key)
-		if row.Value != "" || row.Effective != want || row.Next != want || row.Source != "no choice for Codex" {
+		if row.Value != "" || row.Effective != want || row.Next != want || row.Source != pins[key] {
 			t.Fatalf("web %s row after the switch to Codex = %+v", key, row)
 		}
 	}

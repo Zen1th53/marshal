@@ -345,8 +345,12 @@ func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, act
 		w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: "next crash"})
 		return fmt.Sprintf("%s set to %s.", key, value), nil
 	}
-	w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: "next launch"})
-	return fmt.Sprintf("%s set to %s for the next launch.", key, value), nil
+	applies, reply := "next launch", "%s set to %s for the next launch."
+	if key == settingscatalog.ReadClaudeLimitsKey {
+		applies, reply = "within a few seconds", "%s set to %s. It applies within a few seconds."
+	}
+	w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: applies})
+	return fmt.Sprintf(reply, key, value), nil
 }
 
 func (w *Workspace) manualCodexHomeSetting(ctx context.Context) bool {

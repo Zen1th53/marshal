@@ -379,6 +379,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		before := a.dock.Target()
 		card := a.render(console.ThreadView{Cols: cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain, Asking: asking}, c.focused, b)
 		c.focused = c.focused && len(card) > 0
+		home.Rows -= len(a.warning)
 		if !c.focused || before != a.dock.Target() {
 			a.arm = keyArm{}
 		}
@@ -428,6 +429,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			lines = renderConsoleBody(home, body, thread)
 			lines = slices.Insert(lines, len(lines)-3, card...)
 		}
+		lines = slices.Insert(lines, len(lines)-3-len(card), a.warning...)
 	} else {
 		c.blurAttention()
 		c.closeFirstUse()

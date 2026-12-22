@@ -201,6 +201,29 @@ const pauseFrame = (kind, actions, ...tokens) => mint(base("pause", {paused: {ki
   binding: "final-binding", actions, tasks: []}}), ...tokens);
 
 const cases = {
+  async signals() {
+    const b = board();
+    const frame = mint(base("decision", {decision: {title: "2 imported memories to review", kind: "imported-memories",
+      revision: "imported-memories", actions: [], nodes: [], lines: [], choices: [
+        {id: "from-you.decide", value: "allow", label: "Review"}, {id: "from-you.decide", value: "deny", label: "Not now"}]}}), ...names);
+    frame.console.mode = "manual";
+    const hot = {rule: "thermal_package_temp", reason: "The machine is hot", reading: "CPU at 91 °C", suggestion: "Consider fewer workers until it cools"};
+    const warn = warnings => { frame.conversation = {facts: {signals: {warnings}}}; };
+    const list = b.$("mem-view");
+    const s = shell(b, frame), line = () => s.slot.querySelector(".ca-warning").textContent;
+    assert.equal(line(), "");
+    warn([{rule: "", reason: "A note", reading: "", suggestion: ""}, hot]);
+    b.context.deliver();
+    assert.equal(line(), "The machine is hot · CPU at 91 °C · Consider fewer workers until it cools");
+    warn([]);
+    b.context.deliver();
+    assert.equal(line(), "");
+    s.button("Review").click();
+    await flush();
+    assert.equal(b.context.location.hash, "#memory");
+    assert.equal(list.value, "candidate");
+    assert.equal(b.posts.length, 0);
+  },
   // One choice, one request with the shown card's binding and token; the
   // card stays until the next frame replaces it.
   async decideOnce() {
