@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -514,6 +515,10 @@ type sessionOperationSpec struct {
 	// answered reports whether a reply has what the operation promises.
 	answered func(SessionReply) bool
 }
+
+// ErrNoSessionOperations says that the process that holds the project carries
+// out no session operations at all. Nothing was run.
+var ErrNoSessionOperations = errors.New("no session operations")
 
 var sessionOperations = func() map[string]sessionOperationSpec {
 	const inSession, inProject, repeatable, once = true, false, true, false

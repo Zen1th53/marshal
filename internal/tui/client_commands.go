@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -207,6 +208,11 @@ func (h *CommandHandler) inHost(ctx context.Context, line string) (answer string
 	}
 	ctx = w.stampCommandSource(ctx)
 	answer, err = w.askHost(ctx, name, hostCommand{Line: line, Source: commandSourceOf(ctx), Bound: bindingOf(ctx)})
+	if errors.Is(err, control.ErrNoSessionOperations) {
+		// The project is held by a plain window or by a host of an earlier
+		// version. Nothing was run there, and this window does what it can.
+		return "", nil, false
+	}
 	if err == nil && strings.EqualFold(strings.Join(strings.Fields(line), " "), "/marshal architecture") {
 		// The host has the review ready; the browser of this terminal shows it.
 		w.openManualReviewBrowser(ctx, w.marshalSession(), "")
@@ -253,6 +259,7 @@ func (w *Workspace) askHost(ctx context.Context, name string, c hostCommand) (st
 	})()
 	defer context.AfterFunc(w.workers.context(), stop)()
 	var silent time.Time
+	delivered := false // the host may have the command
 	for {
 		reply, err := sessions.SessionOperation(asking, command)
 		switch {
@@ -266,9 +273,14 @@ func (w *Workspace) askHost(ctx context.Context, name string, c hostCommand) (st
 			}
 			return "", plainSentence(text, nil)
 		case err == nil:
-			silent = time.Time{}
+			silent, delivered = time.Time{}, true
 		case asking.Err() != nil:
 			return "", ctx.Err()
+		case errors.Is(err, control.ErrNoSessionOperations):
+			if delivered {
+				return "", errHostCommandUnknown
+			}
+			return "", err
 		case webboard.ConversationRefused(err):
 			return "", err
 		case silent.IsZero():
@@ -276,6 +288,7 @@ func (w *Workspace) askHost(ctx context.Context, name string, c hostCommand) (st
 		case time.Since(silent) > hostSilence:
 			return "", errHostCommandUnknown
 		}
+		delivered = delivered || err != nil && !errors.Is(err, api.ErrNotSent)
 		select {
 		case <-asking.Done():
 			if ctx.Err() == nil {

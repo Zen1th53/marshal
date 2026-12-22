@@ -192,7 +192,11 @@ func (w *Workspace) openArchitectureFrom(ctx context.Context, digest string) {
 	w.memoryAnswer(architectureOpening, false)
 	if w.attachedWindow() && w.sessionID == hostSession {
 		w.startBackground(ctx, func(ctx context.Context) {
-			answer, err, _ := w.cmd.inHost(ctx, "/marshal architecture")
+			answer, err, handled := w.cmd.inHost(ctx, "/marshal architecture")
+			if !handled {
+				w.openArchitectureHere(ctx, digest)
+				return
+			}
 			if err != nil {
 				answer = plainCommandError("/marshal architecture", err)
 			}
@@ -205,6 +209,10 @@ func (w *Workspace) openArchitectureFrom(ctx context.Context, digest string) {
 		})
 		return
 	}
+	w.openArchitectureHere(ctx, digest)
+}
+
+func (w *Workspace) openArchitectureHere(ctx context.Context, digest string) {
 	response, err := w.marshalArchitectureBound(ctx, "", "", digest)
 	if err != nil {
 		w.logTUIError("open architecture", err)

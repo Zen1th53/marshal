@@ -109,6 +109,7 @@ func TestEveryBoardKeyThatChangesSomethingReachesTheHost(t *testing.T) {
 type ownerClient struct {
 	*app.ExecutionHost
 	local *app.LocalControl
+	plain atomic.Bool  // the project is held by a window that takes no commands
 	lose  atomic.Int32 // answers to lose after the host has carried the command out
 	calls atomic.Int32
 }
@@ -119,6 +120,9 @@ func (c *ownerClient) SessionOperation(ctx context.Context, op control.SessionCo
 	}
 	if _, ok := op.Operation.(control.OwnerCommand); ok {
 		c.calls.Add(1)
+	}
+	if c.plain.Load() && c.lose.Load() <= 0 {
+		return control.SessionReply{}, control.ErrNoSessionOperations
 	}
 	reply, err := c.ExecutionHost.SessionOperation(ctx, op)
 	if _, ok := op.Operation.(control.OwnerCommand); ok && err == nil && c.lose.Add(-1) >= 0 {
@@ -234,5 +238,19 @@ func TestHostDoesNotRepeatACommandFromBeforeItStarted(t *testing.T) {
 	}
 	if goal, err := w.manualGoal(t.Context()); err == nil && goal.ID != "" {
 		t.Fatalf("the goal was set: %+v", goal)
+	}
+}
+
+// Two windows opened together: the second one learns only from the refusal that
+// no host has the work. A command that may have arrived is not run again.
+func TestAttachedWindowWithoutAHostRunsItsOwnCommands(t *testing.T) {
+	window, client := attachedWindows(t).open(true)
+	client.plain.Store(true)
+	if _, _, handled := window.cmd.inHost(t.Context(), "/status"); handled {
+		t.Fatal("the command was not left to the window")
+	}
+	client.lose.Store(1)
+	if _, err, handled := window.cmd.inHost(t.Context(), "/status"); !handled || err != errHostCommandUnknown {
+		t.Fatalf("a command that may have run = %v, handled %v", err, handled)
 	}
 }
