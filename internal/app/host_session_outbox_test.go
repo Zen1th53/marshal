@@ -340,6 +340,8 @@ func TestOutboxEventsDuringTheCall(t *testing.T) {
 		return chattransport.Observation{Generation: 1, Turn: "m", Event: &chattransport.Event{Kind: kind}}
 	}
 	result, exit := event(chattransport.EventResult), event(chattransport.EventExit)
+	newer := event(chattransport.EventSession)
+	newer.Generation, newer.Turn = 2, ""
 	for _, c := range []struct {
 		name   string
 		events []chattransport.Observation
@@ -350,6 +352,7 @@ func TestOutboxEventsDuringTheCall(t *testing.T) {
 		{"finished and ended", []chattransport.Observation{result, exit}, nil, hostlog.MessageCompleted},
 		{"finished, then the call failed", []chattransport.Observation{result}, errors.New("pipe"), hostlog.MessageCompleted},
 		{"ended", []chattransport.Observation{exit}, nil, hostlog.MessageUncertain},
+		{"replaced, then finished late", []chattransport.Observation{newer, result}, nil, hostlog.MessageUncertain},
 		{"ended and refused", []chattransport.Observation{exit}, chattransport.Refuse(chattransport.ErrNotRunning), hostlog.MessageRefused},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -664,8 +667,9 @@ func (r *outboxRound) live() (done bool) {
 			return true
 		}
 		message := open[0]
-		if message.State == hostlog.MessageUncertain {
-			for _, waiting := range open[1:] {
+		if i := slices.IndexFunc(open, func(r hostlog.Receipt) bool { return r.State == hostlog.MessageUncertain }); i >= 0 {
+			message = open[i]
+			for _, waiting := range slices.Delete(open, i, i+1) {
 				if _, err := o.Deliver(ctx, driver, generation, waiting.ID); !errors.Is(err, hostlog.ErrMessageHeld) {
 					r.t.Fatalf("%s was not held: %v", waiting.ID, err)
 				}
