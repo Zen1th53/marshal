@@ -22,7 +22,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Conversations of your own no longer get the briefing about other agents' work or Marshal's MCP tools.
 - `/view side-by-side`, `/view follow` and `/view readonly` are gone with the provider windows they arranged.
 - For Claude Code, Marshal links the official setup page instead of showing a script piped into a shell.
-- Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
+- Marshal refuses an agent's request to run a command with `sudo`, `doas`, `sudoedit`, `su`, `pkexec` or `run0`, also inside longer shell lines, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 
 ### Added
 
@@ -57,6 +57,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The Console status line on the Web and in the terminal now shows measured Claude chat speed by default. Both Boards now show the last turn’s context size under **Tokens in context**. Task progress can show running workers and the total worker limit. An idle lane can show the last Claude or agy task's measured speed.
 - Console Limits shows local reset times, countdowns and available Codex limit resets. After a reset, Marshal waits for a fresh reading before showing a new balance. Turn on **Who resets next** in the status line editor to see which limited account is due back first.
 - When closed runs left worker records behind, a card says how many workers and how much space, and offers **Remove them**, **Keep** or **Show the list**. Marshal never removes them by itself.
+- A worker's lane says what the worker is doing and for how long, how far its own to-do list is, how many sub-agents it runs, when its provider tries again and when Codex changed the model. When a running command prints nothing for two minutes, the lane says that it may be waiting for input. Only what the provider reports is shown.
+- The Web shows the live output of a worker: open a task under **Tasks** or **Runs** and press **Live output**.
+- In the Web message box, `↑` in an empty box brings back earlier messages, a long paste is folded, and **Set aside** keeps an unsent message as a draft. A mistyped command is not sent the first time; Marshal asks whether you meant another one.
 
 ### Fixed
 
@@ -99,6 +102,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - An answer in the Web that comes too late says that the decision changed or was already answered.
 - `/status` shows the open run instead of "none yet".
 - A copied project no longer takes over the original's saved conversations and waiting messages. A moved project keeps its own.
+- Marshal keeps up to 256 MiB of saved conversations per project. When that is nearly full, it removes the saved text of the oldest closed ones and tells you which; they stay in `/sessions` and go on from the provider's own history. A full store no longer refuses your answer to a waiting card.
+- In Manual, merging, building or dropping one task is no longer refused with "conflict" because another task of the run changed at the same moment.
+- A delivery that was cut off before your branch moved can be delivered again: in Manual merge the task again, in Auto continue the run. If Git left files half updated, Marshal names them and waits.
 
 ### Governed edition
 
