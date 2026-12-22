@@ -20726,8 +20726,18 @@
     },
     {
       "path": "internal/tui/screen.go",
-      "sha256": "60ffb7133ff20f7f9cf7cc9032d3d38676c15afd04f5223bbc8ffe5b872ee8d9",
-      "bytes": 6817
+      "sha256": "2b44ba90c5775629776cf739f6939fc2e20c9fd389a0cb0d0aa199668043831d",
+      "bytes": 9277
+    },
+    {
+      "path": "internal/tui/screen_sync_linux_test.go",
+      "sha256": "2f92f15a3a46a3674d21a3932c7e307341b927457e0792db70888ef04432cadf",
+      "bytes": 1135
+    },
+    {
+      "path": "internal/tui/screen_sync_test.go",
+      "sha256": "f4fecf85787a28905d09803a20477bf247636668842db9b7b68717c48e3faca0",
+      "bytes": 7694
     },
     {
       "path": "internal/tui/security_view.go",
