@@ -90,10 +90,10 @@ func (s *MarshalService) afterOperationEffect(op *marshal.LifecycleOperation) er
 // for operator resolution rather than advertised as delivered.
 func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run marshal.Run, rev int64) (marshal.Run, int64, error) {
 	op := run.Operation
-	s.announceSavedResults(ctx, runID, run)
 	if op == nil {
 		return run, rev, nil
 	}
+	s.announceSavedResults(ctx, runID, run)
 	request, _ := ctx.Value(activeManualAttemptKey{}).(string)
 	manualAttempt := request != "" || op.Event.Data["manual_request_id"] != nil
 	if err := s.boundMarshalEvent(&op.Event); err != nil {
@@ -436,6 +436,10 @@ func (s *MarshalService) RecoverPendingOperations(ctx context.Context) error {
 		}
 		run, rev, err := s.load(ctx, id)
 		if err == nil {
+			if run.Operation == nil {
+				// Only a start can tell that nobody collects this worker.
+				s.announceSavedResults(ctx, id, run)
+			}
 			run, rev, err = s.recoverOperation(ctx, id, run, rev)
 		}
 		if err == nil {

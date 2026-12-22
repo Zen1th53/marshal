@@ -121,6 +121,7 @@ func (t *NativeTaskDriver) LaunchHeld(ctx context.Context, req driver.Request, k
 	if !ok {
 		return nil, launch.fail(fmt.Errorf("%w: this worker cannot be held before it starts", driver.ErrLaunchUnsupported))
 	}
+	launch.held = true
 	start, err := inner.LaunchHeld(launch.ctx, req, key)
 	if err != nil {
 		return nil, launch.fail(err)
@@ -156,6 +157,9 @@ type nativeTaskLaunch struct {
 	stopHost func() bool
 	// resumed is a launch that continues an attempt recorded before.
 	resumed bool
+	// held is a launch behind the startup barrier: until it is released its
+	// process exists but no worker has run.
+	held bool
 }
 
 func (l *nativeTaskLaunch) end() {
@@ -175,10 +179,10 @@ func (l *nativeTaskLaunch) fail(err error) error {
 	if record.Pane != "" {
 		_ = tmux.KillPane(context.Background(), record.Pane)
 	}
-	if l.resumed || record.Supervisor.PID != 0 {
+	if l.resumed || !l.held && record.Supervisor.PID != 0 {
 		err = errors.Join(err, task.saveAttempt(n, "failed", true))
 	} else {
-		// No process started, so there is no attempt to remember.
+		// No worker ran, so there is no attempt to remember.
 		err = errors.Join(err, task.dropAttempt())
 	}
 	l.end()
