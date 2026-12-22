@@ -22156,7 +22156,7 @@
     },
     {
       "path": "internal/tui/testdata/board/console/paused-ascii-48x12.golden",
-      "sha256": "9150907cd7c34a57909f364bee916a1dcc11754f1ae0706454f10cb36ce0b15e",
+      "sha256": "1e7a4f4c96e434d0c860a0658cfff987aabd5c1239d601e21ab2abe5898c9985",
       "bytes": 490
     },
     {
