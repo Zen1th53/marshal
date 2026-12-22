@@ -1226,8 +1226,8 @@
     },
     {
       "path": "internal/app/agy_signin_keepalive_extreme.go",
-      "sha256": "ac125b148ed95b2c296ba3e6a0f8f47d492c147ee754455689df1e63c6070ee0",
-      "bytes": 8415
+      "sha256": "97f71076b6077bcde4d6e7c37bb47bbf41ce81d43a6b6243d11704b8fb7447a2",
+      "bytes": 8407
     },
     {
       "path": "internal/app/agy_signin_keepalive_extreme_test.go",
@@ -24611,8 +24611,8 @@
     },
     {
       "path": "internal/workerlaunch/provider_read.go",
-      "sha256": "18cec140bf7d248a8f1ab029911c85238c733ead5a1cf2263759b5e081f10646",
-      "bytes": 2965
+      "sha256": "572cb29b9c29892419ce70b55a2eba6dc35aceb53d6e3640dcf098246695c354",
+      "bytes": 3207
     },
     {
       "path": "internal/workerlaunch/provider_read_other.go",
@@ -24631,8 +24631,8 @@
     },
     {
       "path": "internal/workerlaunch/run.go",
-      "sha256": "e49c09d56fc6e9ec55d5ab5a003c02b8348cfeca46c598df5f8e8f50e104fbad",
-      "bytes": 1412
+      "sha256": "edb06afa3b541fe6505f29208a1f27516dbc77d4ac20bdc02d7c7689e57bde7d",
+      "bytes": 1638
     },
     {
       "path": "internal/workerlaunch/sandbox_command.go",
@@ -26026,8 +26026,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "0c5022e5b207e25960d7255188cd529bee8eb4c21394f59e32ecf66b456817b8",
-      "bytes": 634467
+      "sha256": "a7e2387dd280658e6563b988728f03f56ca5632c894567bb3da53e1cc68d3d98",
+      "bytes": 634855
     },
     {
       "path": "tools/extreme/prq/main_default.go",
