@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -444,15 +443,15 @@ func TestConsoleThreadRecoversAfterGap(t *testing.T) {
 	}
 }
 
-// The tap goes where the real launch creates its transport.
+// A launched conversation is recorded for the Console.
 func TestConsoleThreadThroughTheRealLaunch(t *testing.T) {
 	w, runtime := realControlWorkspace(t, "SESSION-console-launch", false)
 	w.screen = NewScreen(nil)
+	withChatHost(t, w)
 	fake := newFakeChatTransport()
 	oldProbe, oldTransport := nativeChatProbe, nativeChatTransport
 	nativeChatProbe = func(context.Context, string, string) error { return nil }
-	tap := tapConsoleThread(fake)
-	nativeChatTransport = func(string) (chattransport.Transport, error) { return tap, nil }
+	nativeChatTransport = func(string) (chattransport.Transport, error) { return fake, nil }
 	t.Cleanup(func() { nativeChatProbe, nativeChatTransport = oldProbe, oldTransport })
 	dir, err := newBriefingDir(runtime.ProjectRoot(), "codex")
 	if err != nil {
@@ -474,14 +473,10 @@ func TestConsoleThreadThroughTheRealLaunch(t *testing.T) {
 	if got := consoleThreadText(c, 80, 21); !strings.Contains(got, "Transcript unavailable") {
 		t.Fatalf("a stopped chat still shows %q", got)
 	}
-	// Closing the chat ends the tap's pump.
-	select {
-	case _, ok := <-tap.Events():
-		if ok {
-			t.Fatal("the tap still delivers events")
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the tap's pump outlived the chat")
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if !fake.closed {
+		t.Fatal("the provider outlived the chat")
 	}
 }
 

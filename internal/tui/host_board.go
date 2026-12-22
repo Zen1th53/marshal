@@ -44,7 +44,7 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 	w.refreshHostBoardRun(ctx)
 	w.resumeDeferredOwnerOrders()
 	// Web actions still pass through one serialized controller loop. It owns
-	// no terminal, input reader, browser opener, or tmux control-center pane.
+	// no terminal, input reader or browser opener.
 	w.startBackground(ctx, func(ctx context.Context) {
 		var changes boardChanges
 		tick := time.NewTicker(2 * time.Second)
@@ -66,6 +66,8 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 	})
 	w.startBackground(ctx, w.observePolling)
 	w.startBackground(ctx, w.observeInboxApprovals)
+	w.startHostWatch(ctx)
+	w.continueHostedChat(ctx)
 	server, err := w.webBoardServer()
 	if err != nil {
 		board.Close()

@@ -38,6 +38,7 @@ func TestConsoleThreadMountLaunchAndExit(t *testing.T) {
 	w.mu.Lock()
 	w.state.Marshal = &MarshalPanel{RunID: "run"}
 	w.mu.Unlock()
+	withChatHost(t, w)
 	fake := newFakeChatTransport()
 	probe, factory := nativeChatProbe, nativeChatTransport
 	nativeChatProbe = func(context.Context, string, string) error { return nil }
@@ -52,18 +53,19 @@ func TestConsoleThreadMountLaunchAndExit(t *testing.T) {
 	}
 	t.Cleanup(w.stopNativeChat)
 	w.chat.mu.Lock()
-	d, ok := w.chat.tr.(*chattransport.Durable)
+	d, ok := w.chat.tr.(*hostChatView)
 	w.chat.mu.Unlock()
 	if !ok || w.consoleThreadCurrent() == nil || w.palette.consoleStatus != nil {
-		t.Fatal("launch must record under Durable without opting in")
+		t.Fatal("launch must record the conversation of the host without opting in")
 	}
 	w.focusNativeChat(true)
 	statusPress(t, w, "a", "\r")
 	chatWaitFor(t, "pre-attachment turn", func() bool { return len(fake.sentTurns()) == 1 })
+	chatWaitFor(t, "the turn in the record", func() bool { return len(consoleThreadTurns(w)) == 1 })
 	id := consoleThreadTurns(w)[0]
-	fake.events <- chattransport.Event{Kind: chattransport.EventTextDelta, TurnID: id, MessageID: "m", Text: "partial reply"}
+	fake.events <- chattransport.Event{Kind: chattransport.EventText, TurnID: id, MessageID: "m", Text: "partial reply"}
 	consoleViewCommand(t, w, t.Context(), "/view console")
-	chatWaitFor(t, "stream in Console", func() bool { return strings.Contains(mountedThreadFrame(w), "partial reply") })
+	chatWaitFor(t, "the reply in Console", func() bool { return strings.Contains(mountedThreadFrame(w), "partial reply") })
 	for _, size := range [][2]int{{48, 30}, {80, 24}, {120, 40}} {
 		lines, _, _ := w.frameLines(size[0], size[1])
 		if len(lines) != size[1] || !strings.Contains(StripANSI(lines[len(lines)-1]), "TYPE") {
