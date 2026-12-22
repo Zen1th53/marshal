@@ -265,7 +265,8 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		return "", marshalNotStarted(provider, errNoChatHost)
 	}
 	const opened = "Marshal chat: native, docked on the left of the Board. m talks to it; Esc returns to the Board."
-	if existing, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
+	// show draws a conversation that the host already runs.
+	show := func(existing *app.HostChat) (string, error) {
 		sessionID := existing.SessionID()
 		if provider == "codex" && watch != nil {
 			if _, err := w.prepareChatHistoryWatch(root, watch, sessionID); err != nil {
@@ -282,6 +283,9 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		w.kickDock()
 		w.requestRepaint()
 		return opened, nil
+	}
+	if existing, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
+		return show(existing)
 	} else if !errors.Is(err, model.ErrNotFound) {
 		return "", err
 	}
@@ -343,12 +347,15 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		closeBroker()
 		return "", chatVersionRefusal(provider, err)
 	}
+	running = true
 	if !fresh {
-		// The host had it open already: what was prepared here is not used.
+		// It was opened meanwhile: what was prepared here is not used, and the
+		// launch it runs with stays the recorded one.
+		_ = setClaudeMCPServerEnv(dir, key, "")
 		closeBroker()
+		return show(view)
 	}
 	tr := newHostedChat(view)
-	running = true
 	history := loadNativeChatHistory(root, resume, 200)
 
 	note := ""

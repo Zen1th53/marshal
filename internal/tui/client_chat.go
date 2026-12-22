@@ -118,6 +118,9 @@ func (c *clientChat) Send(ctx context.Context, turn chattransport.Turn) error {
 
 // sendFromClient sends a message this window has already drawn.
 func (w *Workspace) sendFromClient(ctx context.Context, c *clientChat, turn chattransport.Turn) error {
+	if turn.ID == "" {
+		turn.ID = chattransport.NewTurn("").ID
+	}
 	w.chat.mu.Lock()
 	if w.chat.sent == nil {
 		w.chat.sent = map[string]hostedTurn{}
