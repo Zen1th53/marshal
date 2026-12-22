@@ -15,8 +15,8 @@ Before installing Marshal, make sure your system has:
 
 - **Linux or macOS**: amd64 or arm64 (Apple Silicon) architecture. Workers in `-tags governed` builds need Linux (amd64 or arm64).
 - **Git**: Required for project initialization, branch management, and worktree isolation.
-- **tmux 3.3a or newer**: Required by `marshal` and `marshal tui` for the Board, workers and provider sessions. Check with `tmux -V`; Marshal refuses an older tmux and says so (Ubuntu 22.04 ships 3.2a).
-- **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, the first screen says "No coding CLI is installed", lists the supported ones, and waits for `r` to check again, Enter to go on to the Board, or `q` to quit):
+- **Only for the governed edition on Linux**: `bubblewrap` and `socat`, which its confined workers use.
+- **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, Marshal lists what is missing and how to install it; see [Getting Started](getting-started.md#1-prepare-your-project)):
   - Claude Code (`claude`)
   - OpenAI Codex (`codex`)
 
@@ -31,7 +31,7 @@ Marshal does not bundle provider binaries or manage API subscriptions; it uses t
 The official installer downloads the release binary, verifies its SHA-256 checksum against published release hashes, installs it to your local binary folder, and then sets the machine up so `marshal` works right away:
 
 - **PATH** — if the install folder is not on your `PATH`, it adds one line to your shell's startup file (`~/.zshrc`, `~/.bashrc` or `~/.bash_profile` on macOS, fish's `conf.d`, or `~/.profile`) and tells you which file it changed.
-- **Git and tmux 3.3a+** — If either is missing, the installer explains why, prints the command for your package manager and exits with status 1. Marshal stays installed. Run the suggested command yourself. The installer never runs a package manager or `sudo`.
+- **Git** — If it is missing, the installer explains why, prints the command for your package manager and exits with status 1. Marshal stays installed. Run the suggested command yourself. The installer never runs a package manager or `sudo`.
 - **Coding agents** — lists which of Claude Code, Codex, OpenCode and Antigravity it found. It never installs or signs in to them.
 - **Anonymous telemetry** — the installer sends no registration. Marshal registers the installation once after you answer Yes to “Enable anonymous telemetry?” during setup. No or an unanswered prompt leaves registration off. See [Telemetry](telemetry.md).
 

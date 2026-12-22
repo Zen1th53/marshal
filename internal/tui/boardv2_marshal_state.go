@@ -257,13 +257,13 @@ func (w *Workspace) startPlannerChoice() {
 	}
 }
 
-// launchSettled reports whether the launch check is over and its screen is
-// closed, so the planner choice is no longer its own.
+// launchSettled reports whether the launch check is over, so the planner
+// choice is no longer its own. Its screen may still be open: an engine that
+// can plan by now is found without a key.
 func (w *Workspace) launchSettled() bool {
 	w.launch.mu.Lock()
-	ready := w.launch.phase == launchReady
-	w.launch.mu.Unlock()
-	return ready && !w.pickerOpen()
+	defer w.launch.mu.Unlock()
+	return w.launch.phase == launchReady
 }
 
 // v2ProbeInput gathers, under the workspace's locks, what a probe needs.

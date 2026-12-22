@@ -108,9 +108,11 @@ workers, and an approval on the Board cannot allow them. Codex workers run in
 Codex's own sandbox, which does not let a program switch to root. If you need
 such a command, run it yourself in your own terminal.
 
-In a [conversation of your own](#conversations-of-your-own) Marshal refuses such
-a command when the provider asks for it. A command that the provider runs
-without asking is not held back there; its own settings decide.
+In a [conversation of your own](#conversations-of-your-own), Claude Code, Codex
+and Antigravity get the same rule, also for commands they would run without
+asking. Where it does not hold, Activity says so. For Antigravity the rule is a
+temporary file, `.agents/hooks.json`, which Marshal keeps out of Git and removes
+at the end. A hooks file of your own is never changed.
 
 A Codex Marshal chat that keeps your own Codex approval settings (the Manual
 chat, or any chat in the governed edition) gets the same rule from a temporary file,
@@ -495,9 +497,8 @@ part of one character shows none of it (`…@example.com`).
   whose sign-in names no user, which is read from its session log only.
 - **Provider directories at launch.** On Linux and macOS, Marshal passes its
   non-empty `HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, XDG and other provider
-  directory overrides to new panes, including control centre
-  restarts, and to the Marshal chat. If a directory variable is empty or unset in Marshal, the pane
-  launch clears any value inherited from tmux. Workers, reviewers, final
+  directory overrides to the sessions you open and to the Marshal chat. A
+  directory variable that is empty or unset in Marshal is not passed on. Workers, reviewers, final
   checkers and provider limit readers omit empty values from their process
   environments. Explicit launch choices, such as a selected Codex account or
   a sandbox home, take precedence. Existing provider sessions keep the

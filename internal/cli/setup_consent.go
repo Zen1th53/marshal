@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"golang.org/x/term"
@@ -237,17 +238,23 @@ func readSetupKey(in *os.File, out io.Writer, question string) (yes, keyed bool)
 	}
 	// Drain what was typed with the answer, waiting briefly for an Enter that
 	// follows the key.
-	wait := 300
+	wait := 300 * time.Millisecond
 	if enterAnswered {
 		wait = 0
 	}
-	for {
-		n, err := unix.Poll(fds, wait)
+	for until := time.Now().Add(wait); ; {
+		n, err := unix.Poll(fds, int(max(0, time.Until(until)).Milliseconds()))
+		if err == unix.EINTR {
+			continue // a signal is no answer: the Enter may still come
+		}
 		if n <= 0 || err != nil || fds[0].Revents&unix.POLLIN == 0 {
 			break
 		}
 		var junk [256]byte
 		m, err := unix.Read(fd, junk[:])
+		if err == unix.EAGAIN || err == unix.EINTR {
+			continue
+		}
 		if m <= 0 || err != nil || strings.ContainsAny(string(junk[:m]), "\r\n") {
 			break
 		}
