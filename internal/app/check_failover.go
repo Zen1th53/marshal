@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
@@ -300,6 +301,8 @@ func (s *MarshalService) CloseUndelivered(ctx context.Context, runID string) (in
 type UndeliveredClose struct {
 	// Integration is the run's integration branch: it keeps the merged work.
 	Integration string
+	// Merged reports merged work: only then is there anything on Integration.
+	Merged bool
 	// Target is the branch the run would have delivered to; it is unchanged.
 	Target string
 	// WithdrawnRevision is the architecture revision whose Accept the run's
@@ -319,6 +322,23 @@ const OwnerClosedReason = "run closed without delivery"
 // stays in the proposal history as expired, and the next goal drafts its
 // own revision against the accepted architecture.
 func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID string) (UndeliveredClose, error) {
+	return s.closeUndelivered(ctx, runID, "")
+}
+
+// CloseSupersededRun ends an open run nothing executes, once another goal's
+// run supersededBy took its place, so no run stays open unseen. The waiting
+// architecture revision belongs to the new goal and stays. It reports false
+// for a run with nothing to end.
+func (s *MarshalService) CloseSupersededRun(ctx context.Context, runID, supersededBy string) (UndeliveredClose, bool, error) {
+	run, _, err := s.load(ctx, runID)
+	if err != nil || supersededBy == "" || runID == supersededBy || run.State == marshal.Closed || run.State == marshal.Drafting && !run.AmendmentPendingResume {
+		return UndeliveredClose{}, false, err
+	}
+	closed, err := s.closeUndelivered(ctx, runID, supersededBy)
+	return closed, err == nil, err
+}
+
+func (s *MarshalService) closeUndelivered(ctx context.Context, runID, supersededBy string) (UndeliveredClose, error) {
 	var out UndeliveredClose
 	if id := s.ActiveExecution(runID); id != "" {
 		return out, errors.New("the run is still executing; stop it first, then close it")
@@ -330,7 +350,9 @@ func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID strin
 	if run.State == marshal.Closed {
 		return out, errors.New("this run is already closed")
 	}
-	paused := run.State == marshal.AwaitingUser && run.Pause != nil
+	// A changed plan nobody approved yet waits on a run with its own work.
+	changing := run.State == marshal.Drafting && run.AmendmentPendingResume
+	paused := run.State == marshal.AwaitingUser && run.Pause != nil || changing
 	if !paused && !StoppedRunState(run.State) {
 		return out, errors.New("run is not paused")
 	}
@@ -346,29 +368,62 @@ func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID strin
 	}
 	out.Integration = integrationBranch(runID, run)
 	out.Target = run.TargetRef
+	out.Merged = firstMarshalTask(run, marshal.Merged) != ""
 	reason := "the owner closed the run before delivery"
 	if run.Pause != nil {
 		reason = run.Pause.Reason
 	}
+	draftVersion := run.PlanVersion
+	if changing && run.PendingAmendment != nil {
+		// The run ends on the plan it was built from.
+		run.PlanVersion = run.PendingAmendment.SourcePlanVersion
+	}
 	run.State = marshal.Closed
 	run.Pause = nil
+	run.PendingAmendment, run.AmendmentPendingResume = nil, false
 	run.DeliveryKind = DeliveryNotDelivered
 	ctx = context.WithoutCancel(ctx)
-	if err = s.save(ctx, runID, run, rev); err != nil {
+	if err = s.saveUndeliveredClose(ctx, runID, run, rev, draftVersion); err != nil {
 		return out, err
 	}
 	if s.runtime != nil {
 		_, _ = s.runtime.CloseRunApprovals(ctx, runID, run, "marshal run closed without delivery", s.clock())
 	}
+	summary := "The owner closed the run without delivering. The work stays on " + out.Integration + "."
+	if supersededBy != "" {
+		summary = "The run was closed without delivering because a new goal took its place."
+		if out.Merged {
+			summary += " The merged work stays on " + out.Integration + "."
+		}
+	}
 	data := map[string]any{
-		"role": "owner", "reason": OwnerClosedReason, "summary": "The owner closed the run without delivering. The work stays on " + out.Integration + ".",
+		"role": "owner", "reason": OwnerClosedReason, "summary": summary,
 		"detail": boundedRedacted(reason, runNoticeDetailLimit), "integration_branch": out.Integration, "counted": false,
 	}
 	// Closed at its final check or stopped earlier: the revision drafted
 	// for this run's goal no longer waits for the owner either way.
-	if withdrawn, werr := s.withdrawRevisionOnClose(ctx); werr == nil && withdrawn > 0 {
+	if supersededBy != "" {
+		data["superseded_by"] = supersededBy
+	} else if withdrawn, werr := s.withdrawRevisionOnClose(ctx); werr == nil && withdrawn > 0 {
 		out.WithdrawnRevision = withdrawn
 		data["withdrawn_revision"] = withdrawn
 	}
 	return out, s.record(ctx, runID, "", events.EventTypeMarshalEscalated, data)
+}
+
+// saveUndeliveredClose stores the closed run. The changed plan it had not
+// approved yet (draftVersion) is cancelled in the same write, so it cannot be
+// approved for a closed run; another active plan is left alone.
+func (s *MarshalService) saveUndeliveredClose(ctx context.Context, runID string, run marshal.Run, rev, draftVersion int64) error {
+	if draftVersion != run.PlanVersion {
+		draft, err := s.Store.GetPlan(ctx, run.PlanID, draftVersion)
+		if err != nil {
+			return err
+		}
+		err = s.Store.SaveMarshalPlanState(ctx, s.ProjectID, runID, draft.Cancel(s.clock()), draftVersion, run, rev, nil)
+		if !errors.Is(err, plan.ErrPlanConflict) {
+			return err
+		}
+	}
+	return s.save(ctx, runID, run, rev)
 }

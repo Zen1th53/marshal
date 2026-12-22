@@ -76,6 +76,9 @@ type marshalSession struct {
 	// delivering (marshal_close.go).
 	closeArmRunID string
 	closeArmAt    time.Time
+	// draftWaitSaid is the run and reason the owner was last told that a
+	// published draft waits, so a poll does not repeat it.
+	draftWaitSaid string
 	// stopSource mirrors stopCause for the cancel functions of reserved
 	// steps, which may run without m.mu and name their source as the
 	// context's cause.
@@ -2256,6 +2259,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 	m.approving = true
 	m.mu.Unlock()
 	w.marshalPublish(m, runID, w.marshalPanelWithNote(runID, provider, "approving plan…"))
+	ownerChange := readErr == nil && run.Pause != nil && run.Pause.Code == marshal.CodeOwnerChange
 	w.startMarshalBackground(runCtx, func(runCtx context.Context) {
 		keepNativeTurn := false
 		defer func() {
@@ -2318,6 +2322,11 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		m.mu.Lock()
 		m.amended = false
 		m.mu.Unlock()
+		if ownerChange {
+			// The owner approved the changed plan, so the tasks held for the
+			// change may start. The owner's own holds stay.
+			w.releaseChange()
+		}
 		if run.AmendmentPendingResume || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "plan approved"))
 			return

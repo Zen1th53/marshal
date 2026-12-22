@@ -12,10 +12,6 @@ import (
 	"unicode/utf8"
 )
 
-// chatRunner runs a tmux command and returns its output, matching
-// tmux.RunCommand. It is a seam so delivery can be unit-tested with a fake.
-type chatRunner func(ctx context.Context, args ...string) ([]byte, error)
-
 const (
 	// deliverEnterTries bounds how many times Enter is re-sent while the
 	// composer still holds the pasted-but-unsent text.

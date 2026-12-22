@@ -240,6 +240,8 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	// again from the first attempt, as Continue does.
 	w.resetAutomaticRefusalSuppression(runID, "")
 
+	paused := w.runPausedNow(ctx, m, runID)
+	stopped := false // something was running and this call stopped it
 	a, runs, readErr := h.sessionRuns(ctx)
 	var failures error
 	// Fence new work before interrupting workers. Record only the runs that
@@ -255,6 +257,7 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 				targets = append(targets, run)
 			}
 		}
+		stopped = len(targets) != 0
 		failures = errors.Join(failures, h.controlExecutionRuns(ctx, a, targets, "interrupt", execution.RunRunning))
 	} else {
 		failures = errors.Join(failures, readErr)
@@ -280,12 +283,12 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 			if _, err := w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "stop"}); err != nil {
 				failures = errors.Join(failures, err)
 			} else {
-				h.stoppedMarshal = runID
+				h.stoppedMarshal, stopped = runID, true
 			}
 		}
 	} else if p := w.marshalPanel(); p != nil && p.RunID == runID && w.marshalStepRunning() && runCarriedOut(p.State) &&
 		p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
-		h.stoppedMarshal = runID
+		h.stoppedMarshal, stopped = runID, true
 		w.marshalStop()
 	}
 	// An out-of-limit pause the host recovers by itself has no card, so Stop is
@@ -294,6 +297,7 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	// owner's answer.
 	if runID != "" && service != nil && w.executionHost != nil {
 		if run, err := service.Snapshot(ctx, runID); err == nil && w.executionHost.RecoversLimitPause(runID, run) {
+			stopped = true
 			if _, err := w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "stop"}); err != nil {
 				failures = errors.Join(failures, err)
 			}
@@ -302,13 +306,13 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 
 	if mark := w.manualStage.Load(); mark != nil && w.manualStage.CompareAndSwap(mark, nil) {
 		mark.cancel()
-		h.stoppedPlanning = mark
+		h.stoppedPlanning, stopped = mark, true
 	}
 	attempts := w.runningManualAttempts(ctx)
 	for _, attempt := range attempts {
 		err := w.stopManualAttempt(ctx, attempt.RunID, attempt.RequestID)
 		if err == nil {
-			h.stoppedManual = append(h.stoppedManual, attempt)
+			h.stoppedManual, stopped = append(h.stoppedManual, attempt), true
 		} else if !errors.Is(err, errManualAttemptFinished) {
 			failures = errors.Join(failures, fmt.Errorf("stop %s: %w", attempt.Stage, err))
 		}
@@ -316,6 +320,7 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	for _, build := range w.startingManualBuilds(attempts) {
 		if build.stopped.CompareAndSwap(false, true) {
 			w.cancelStartingBuild(ctx, build)
+			stopped = true
 			h.stoppedManual = append(h.stoppedManual, marshal.ManualAttempt{
 				RunID: build.runID, TaskID: build.task, RequestID: build.request, Stage: "build",
 			})
@@ -339,7 +344,30 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	if failures != nil {
 		return "", failures
 	}
+	if paused && !stopped && len(workers) == 0 {
+		return alreadyPausedAnswer, nil
+	}
 	return "Stop requested. Worktrees, branches and hand-ins are kept.", nil
+}
+
+// alreadyPausedAnswer is Stop and Pause on a run that is paused with nothing
+// left to stop: it must not read as if this command had stopped something.
+const alreadyPausedAnswer = "The run is already paused. Nothing was running; worktrees, branches and hand-ins are kept."
+
+// runPausedNow reports whether the run waits paused with no step of it
+// running, as Stop finds it before it does anything.
+func (w *Workspace) runPausedNow(ctx context.Context, m *marshalSession, runID string) bool {
+	if runID == "" || w.marshalStepRunning() {
+		return false
+	}
+	if m.pausedFor(runID) {
+		return true
+	}
+	if w.runtime == nil {
+		return false
+	}
+	run, err := w.runtime.Marshal().Snapshot(ctx, runID)
+	return err == nil && run.State == marshal.AwaitingUser && run.Pause != nil
 }
 
 // Only the safety decision card can supply consent bound to a limit notice.

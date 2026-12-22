@@ -643,6 +643,7 @@ const (
 	CodeRuntimeIncompatible   = "runtime_incompatible"
 	CodeGovernedRework        = "governed_rework"
 	CodePlanCheckFix          = "plan_check_fix"
+	CodeOwnerChange           = "owner_change" // the owner changed the plan of a run with merged or finished work
 	CodeQuarantine            = "quarantine"
 	CodeSuspension            = "suspension"
 	CodeHoneypot              = "honeypot"
@@ -843,6 +844,11 @@ type Run struct {
 	DeliveryKind string `json:",omitempty"`
 	// FinalCheckSkipped distinguishes a successful exit from full execution.
 	FinalCheckSkipped bool `json:",omitempty"`
+	// FinalCheckCommit is the delivered commit of a closed Auto run whose
+	// final check passed on exactly that commit with nothing left out. Empty
+	// for a run closed without delivery, delivered on the owner's exception
+	// or on checks alone, and for runs stored by older versions.
+	FinalCheckCommit string `json:",omitempty"`
 	// ManualVerificationCommit binds an eligible final check to its head.
 	ManualVerificationCommit string `json:",omitempty"`
 }
