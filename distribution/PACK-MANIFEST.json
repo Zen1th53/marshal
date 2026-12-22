@@ -2911,13 +2911,13 @@
     },
     {
       "path": "internal/app/host_files.go",
-      "sha256": "aaf443deacbb394c343fdbec95493c825472fb8cebeda961d974668a78aef2a5",
-      "bytes": 17426
+      "sha256": "d3ea37d83d67c21ff110db630d97a262fe3de6514e502e9c057875a6dec60c44",
+      "bytes": 17874
     },
     {
       "path": "internal/app/host_files_test.go",
-      "sha256": "cbbc5188d92e8c2e24a7b35e7d4fcc71b492369517d2074033c6eb4a61855717",
-      "bytes": 13592
+      "sha256": "3a9d79c15a79bcb2f8c3c238404847a56f93ef09705f03e0e2e9ff8bc9b4a57f",
+      "bytes": 14488
     },
     {
       "path": "internal/app/host_goal_proposal_extreme.go",
