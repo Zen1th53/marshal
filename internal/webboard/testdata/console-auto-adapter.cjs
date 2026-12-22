@@ -200,7 +200,7 @@ const scenarios = {
     assert.equal(section.querySelector('h2').textContent, 'Marshal is working.');
     assert.equal(section.querySelector('h3').textContent, 'Build the parser');
     assert.deepEqual(p.visible('li').filter(li => li.parentNode.tag === 'ol').map(li => li.textContent),
-      ['Plan✓ done', 'Architecture✓ done', 'Build● 1/3', 'Review○ queued', 'Deliver○ queued']);
+      ['Plan✓ done', 'Architecture✓ done', 'Build● running · 1/3', 'Review○ queued', 'Deliver○ queued']);
     assert.equal(p.host.querySelector('p').textContent, 'Building the parser.');
     assert.ok(p.text().includes('T1 accepted · check not run'));
     assert.equal(p.button('Continue'), undefined, 'a running goal offers Stop, not Continue');

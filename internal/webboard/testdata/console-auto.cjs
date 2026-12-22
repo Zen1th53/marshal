@@ -73,7 +73,7 @@ if (process.argv[2]) test('auto-progress-dark · encoded Board golden', async ()
   assert.equal(p.first('h3').textContent, 'Build the parser');
   const steps = p.first('ol').children;
   assert.deepEqual(steps.map(s => s.textContent), [
-    'Plan✓ done', 'Architecture✓ done', 'Build● 1/3', 'Review○ queued', 'Deliver○ queued'
+    'Plan✓ done', 'Architecture✓ done', 'Build● running · 1/3', 'Review○ queued', 'Deliver○ queued'
   ]);
   assert.equal(steps[2].attributes['aria-current'], 'step');
   assert.equal(p.first('p').textContent, 'Building the parser.');

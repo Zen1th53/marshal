@@ -189,7 +189,7 @@ export function mountConsoleAuto(root, controller = {}) {
       // Skipped is not a state of work, so it has no mark.
       const mark = consoleMarks.of(step.state);
       li.append(element("small", "", step.skipped ? "skipped" :
-        mark.glyph + " " + (step.state === "current" && step.note || mark.word)));
+        [mark.glyph + " " + mark.word, step.state === "current" && step.note].filter(Boolean).join(" · ")));
       stages.append(li);
     }
     const settled = result || run === "failed";
