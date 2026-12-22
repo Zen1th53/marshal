@@ -26016,8 +26016,8 @@
     },
     {
       "path": "tools/e2e/host_walk.py",
-      "sha256": "4298248fd9db8dbbb0a0f9760e99c2a2d77c1cbf0e95025a0197b247393ceccf",
-      "bytes": 10905
+      "sha256": "dd94618af9e031c924ebcee7e24b045ac2192cf3c95a9c2e9c0152e69b565e65",
+      "bytes": 10890
     },
     {
       "path": "tools/e2e/mcp_probe.py",
