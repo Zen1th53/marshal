@@ -53,6 +53,7 @@ type MarshalDraft struct {
 
 type MarshalService struct {
 	ownerDeliveries       *sync.Map
+	backgroundChecks      *backgroundChecks // used when runtime is nil
 	runtime               *Runtime
 	requireOwner          func() error
 	ReservedMergeRequest  func(context.Context, string, string, int64, string, []string)
