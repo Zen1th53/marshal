@@ -642,6 +642,8 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 			}
 		}
 		v.ToolResult(e.ToolID, toolFailure, e.IsError)
+	case chatNote:
+		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text})
 	case chattransport.EventResult:
 		v.EndTurn()
 		if e.IsError {

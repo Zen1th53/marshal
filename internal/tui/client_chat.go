@@ -197,6 +197,9 @@ func (c *clientChat) pause(d time.Duration) bool {
 	}
 }
 
+// chatNote is a line of Marshal's own in the drawn chat, not of the provider.
+const chatNote chattransport.EventKind = "marshal_note"
+
 // events is one record of the journal as the drawn chat knows it.
 func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 	id, text := string(r.Turn), string(r.Text)
@@ -209,7 +212,7 @@ func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 		return []chattransport.Event{{Kind: app.HostTurnBegan, TurnID: id, Text: text}}
 	case "refused", "interrupted":
 		if cut := vm.CutOffWords(r.CutBy); cut != "" {
-			return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id, IsError: true, Text: cut + ". " + vm.CutOffAdvice}}
+			return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}, {Kind: chatNote, TurnID: id, Text: cut + ". " + vm.CutOffAdvice}}
 		}
 		return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}}
 	}
