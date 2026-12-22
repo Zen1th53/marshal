@@ -106,8 +106,8 @@
     },
     {
       "path": ".github/workflows/ci.yml",
-      "sha256": "4aa78e9191136634c118b1329e97a3ad3924a1e2a6e2ea0798cbeec99e01814b",
-      "bytes": 14446
+      "sha256": "36ac609d2fba0ac9cf9f9101ae6de044afd150700aa676ad67dd7439a63c724a",
+      "bytes": 15562
     },
     {
       "path": ".github/workflows/codeql.yml",
@@ -23041,8 +23041,8 @@
     },
     {
       "path": "tools/feature-inventory/main_test.go",
-      "sha256": "5bc9a94c62a7d36fadf8dcd0c0f9371c0544ee46fddfb7272fc52a7c62593c59",
-      "bytes": 16268
+      "sha256": "ddaa12fddf88f0a1faed7dddd673bfad938bc85885a65d38d25b2f62b62724a3",
+      "bytes": 16282
     },
     {
       "path": "tools/install_extreme.sh",
