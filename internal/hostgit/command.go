@@ -49,6 +49,9 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 		}
 	}
 	env = append(env, "GIT_CONFIG_NOSYSTEM=1", "GIT_TERMINAL_PROMPT=0", "GIT_ATTR_NOSYSTEM=1", "GIT_PAGER=cat", "GIT_ALLOW_PROTOCOL=", "GIT_NO_LAZY_FETCH=1")
+	// A read must not lock the index to save what it learned: one that is
+	// cancelled in that moment leaves index.lock behind.
+	env = append(env, "GIT_OPTIONAL_LOCKS=0")
 	if standardExcludes {
 		env = append(env, "LC_ALL=C")
 	}
