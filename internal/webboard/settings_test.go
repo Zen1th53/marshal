@@ -4,15 +4,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -265,8 +268,8 @@ func TestCmdAdmissionRefusalDoesNotSpendCredentials(t *testing.T) {
 	if _, err := h.st.AdmitWebSetting(t.Context(), blocker); err != nil {
 		t.Fatal(err)
 	}
-	if w := h.send(req, "http://"+h.s.addr); w.Code != 409 {
-		t.Fatal(w.Code)
+	if w := h.send(req, "http://"+h.s.addr); w.Code != 409 || !strings.Contains(w.Body.String(), "the same change is already being saved") {
+		t.Fatal(w.Code, w.Body.String())
 	}
 	if _, err := h.st.RefuseWebSetting(t.Context(), blocker, "cancelled"); err != nil {
 		t.Fatal(err)
@@ -469,5 +472,27 @@ func TestContinueAuditsDefaultWorkspaceBeforeDispatch(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].Type != "BOARD_CONTINUE_REQUESTED" || events[0].ProjectID != "project" || events[0].SessionID != "" {
 		t.Fatalf("unexpected audit events: %+v", events)
+	}
+}
+
+// A late answer to a decision hears about the decision, not about settings.
+func TestAdmissionRefusalSaysWhatHappened(t *testing.T) {
+	for _, tc := range []struct {
+		op   string
+		err  error
+		want string
+	}{
+		{"manual/approve", model.ErrConflict, "already answered"},
+		{"architecture/finding.status", model.ErrConflict, "already answered"},
+		{"settings/set", model.ErrConflict, "setting changed"},
+		{"settings/set", marshal.ErrWorkModeLocked, "work mode"},
+		{"manual/build", store.ErrWebQueueFull, "still waiting"},
+		{"lane/nudge", store.ErrWebNudgeRepeated, "nudged a moment ago"},
+		{"manual/approve", errors.New("disk I/O error"), "could not save"},
+	} {
+		got := admissionRefusal(tc.op, tc.err)
+		if !strings.Contains(got, tc.want) || strings.Contains(got, "settings queue") {
+			t.Fatalf("%s, %v: %q", tc.op, tc.err, got)
+		}
 	}
 }

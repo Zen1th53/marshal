@@ -62,6 +62,9 @@ type MarshalCLI struct {
 	TurnModel          func(ctx context.Context, provider string) string
 	beforeReviewLaunch func(context.Context) error
 	roleModel          string
+	// boundary is why the last turn's engine could not use its own tools
+	// inside the governed boundary, or "".
+	boundary string
 }
 
 func (m *MarshalCLI) MarshalConversationID() string {
@@ -408,6 +411,15 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		}
 	}
 	data, err := cmd.Output()
+	m.boundary = ""
+	if m.Provider == "codex" {
+		own, commands := codexDiagnostics(data)
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			own += "\n" + string(exit.Stderr)
+		}
+		m.boundary = EngineBoundaryRefusal(m.Provider, own, commands)
+	}
 	timedOut := err != nil && errors.Is(context.Cause(cmdCtx), errMarshalTurnDeadline)
 	if !timedOut && errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
 		// The provider answered and exited; only a lingering descendant
@@ -424,6 +436,9 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		return marshalTurnTimeoutError(timeout, err)
 	}
 	if err != nil {
+		if m.boundary != "" {
+			return &cliLaunchFailure{cause: err, text: m.boundary}
+		}
 		if m.Provider == "agy" && m.runtime != nil {
 			var exit *exec.ExitError
 			if errors.As(err, &exit) {
@@ -1256,6 +1271,11 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 			if refusal == nil {
 				record.Commit, record.Verdict = verdict.Head, verdict.Verdict
 				refusal = fmt.Errorf("independent verification refused commit %s: verdict=%q findings=%v", head, verdict.Verdict, verdict.Findings)
+				if m.boundary != "" {
+					// The checker could not look for itself: that, and not
+					// the commit, is what the owner has to know first.
+					refusal = fmt.Errorf("The final check did not pass: %s\nThe checker wrote: %s", m.boundary, strings.Join(verdict.Findings, " "))
+				}
 			}
 		}
 	}

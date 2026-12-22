@@ -93,6 +93,12 @@ func WebJournalContext(ctx context.Context) (context.Context, context.CancelFunc
 	return context.WithTimeout(ctx, sqliteBusyWait)
 }
 
+// These refusals are conflicts, but nothing the page showed has changed.
+var (
+	ErrWebQueueFull     = fmt.Errorf("%w: too many Web Board changes are waiting", model.ErrConflict)
+	ErrWebNudgeRepeated = fmt.Errorf("%w: this worker was nudged less than 30 seconds ago", model.ErrConflict)
+)
+
 // AdmitWebSetting commits a bounded durable queue entry before any input-loop wakeup.
 func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, error) {
 	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
@@ -120,14 +126,14 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 		return WebReceipt{}, err
 	}
 	if count >= 64 {
-		return WebReceipt{}, model.ErrConflict
+		return WebReceipt{}, ErrWebQueueFull
 	}
 	if i.Op == "lane/nudge" {
 		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM web_settings_actions WHERE project_id=? AND json_extract(intent,'$.op')=? AND json_extract(intent,'$.key')=? AND created>?`, i.ProjectID, i.Op, i.Key, time.Now().Add(-30*time.Second).Unix()).Scan(&count); err != nil {
 			return WebReceipt{}, err
 		}
 		if count != 0 {
-			return WebReceipt{}, model.ErrConflict
+			return WebReceipt{}, ErrWebNudgeRepeated
 		}
 	}
 	var revision int64

@@ -118,7 +118,7 @@ func TestExtremeStandingCredentialAutoGrantAndPopupDenial(t *testing.T) {
 func TestExtremeTaskCredentialLeaseOutlivesFiveMinutes(t *testing.T) {
 	r := openNetpolRuntime(t)
 	scope := boundCredentialScope{Project: string(r.admittedProjectIdentity), StorageProject: r.ProjectID(), Provider: "claude", Model: "sonnet", Purpose: "task", Run: "RUN-long", Task: "TASK-long", CanonicalTask: "TASK-c", Plan: "PLAN-a", PlanVersion: 1, Attempt: 1}
-	lease, _, err := r.boundCredentialLease(context.Background(), scope)
+	lease, err := r.waitBoundCredential(context.Background(), scope)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestExtremeTaskCredentialLeaseOutlivesFiveMinutes(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	short, _, err := r.boundCredentialLease(ctx, func() boundCredentialScope { c := scope; c.Attempt = 2; return c }())
+	short, err := r.waitBoundCredential(ctx, func() boundCredentialScope { c := scope; c.Attempt = 2; return c }())
 	if err != nil {
 		t.Fatal(err)
 	}

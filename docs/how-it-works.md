@@ -432,8 +432,8 @@ checks, `/marshal accept-unreviewed <task>` to accept a hand-in without merging
 it, or `/marshal merge <task>` to accept and deliver it in one step. Merging the
 last task of a run delivers the run; no final check or close is required. The
 governed edition keeps each order in the goal's open run until earlier tasks
-are reviewed or merged. You can merge a checked hand-in before review or after a
-review returns it. Delivery still requires a passing final check on the
+are reviewed or merged. There, every hand-in needs a review that accepts it
+before you can merge it. Delivery still requires a passing final check on the
 integration commit and your delivery command.
 
 Codex task review uses your selected model when the active account offers it.
