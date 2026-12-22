@@ -3649,6 +3649,12 @@
       arvAccept = data.available ? data : null;
       arvAcceptPending = data.pending === true;
       arvRenderAccept();
+      var mirror = $("ar-review-accept");
+      review.contentWindow.postMessage({
+        type: "marshal-board-review-accept-visible",
+        version: data.version, digest: data.digest,
+        visible: !!mirror && !mirror.hidden && !mirror.disabled
+      }, review.reviewOrigin);
       return;
     }
     if (data.type === "marshal-board-review-fullscreen") {
