@@ -430,7 +430,7 @@ history and a late reply cannot change the accepted revision.
 
 Two guards stay in Manual, and only these. Marshal's own private state: the
 chat is kept off Marshal's database, knowledge, backups and architecture
-folders and off `sqlite3` and `tmux` (the Board and workers run in tmux), and a
+folders and off `sqlite3` and `tmux` (the Board runs in tmux), and a
 worker order that named no files leaves agent and tool configuration
 (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, hook and CI folders) alone unless the
 order names such a file. And the Board's destructive keys: stops, quits,
