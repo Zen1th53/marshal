@@ -1081,8 +1081,8 @@
     },
     {
       "path": "internal/api/operator_session_test.go",
-      "sha256": "585ab082106fa56418ab010148909c5355c91374158f2d1e382999d9977b27a8",
-      "bytes": 10532
+      "sha256": "c5468eedbab84dd7c505c75a2ff8f601b5a6f7938bc709ec859ab9043d3fbe9f",
+      "bytes": 10422
     },
     {
       "path": "internal/api/operator_test.go",
@@ -3061,13 +3061,13 @@
     },
     {
       "path": "internal/app/host_session_ops.go",
-      "sha256": "9248bf36a92f5c5374af46b177f900a0d7a54e5034403ec72144b1be65b8e3d5",
-      "bytes": 9464
+      "sha256": "85e11906a49b54d33d51aab5d007903a22a4ba97fd38d81a4e54f5668ecbebeb",
+      "bytes": 10352
     },
     {
       "path": "internal/app/host_session_ops_test.go",
-      "sha256": "25970a97759e2e6e703e50c65530618768e057f29cf0c1683b4e74dba4d8d06b",
-      "bytes": 15338
+      "sha256": "f9b5f0079bbe172775e3c88eb22d5d189205dc6acb0b0ebc9a22f3968a768a3e",
+      "bytes": 17969
     },
     {
       "path": "internal/app/host_session_outbox.go",
