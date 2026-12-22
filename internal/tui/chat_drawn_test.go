@@ -31,7 +31,6 @@ func marshalSwitchEnvironment(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 }
@@ -162,13 +161,13 @@ func TestOwnerMessageAfterFailedSend(t *testing.T) {
 func oldChatRecord(t *testing.T, w *Workspace, pid int) string {
 	t.Helper()
 	root := w.providerRoot()
-	if err := saveChatBinding(root, chatBinding{Provider: "codex", SessionID: "old-conversation", PaneID: "%41", TmuxSession: w.tmuxSession, RunID: "RUN-1"}); err != nil {
+	if err := saveChatBinding(root, chatBinding{Provider: "codex", SessionID: "old-conversation", PaneID: "%41", TmuxSession: earlierSession(root), RunID: "RUN-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.SaveNativeAgentRecord(root, w.tmuxSession, app.NativeAgentRecord{ID: "marshal-chat", Role: "marshal-chat", Provider: "codex", Pane: "%41", PanePID: pid}); err != nil {
+	if err := app.SaveNativeAgentRecord(root, earlierSession(root), app.NativeAgentRecord{ID: "marshal-chat", Role: "marshal-chat", Provider: "codex", Pane: "%41", PanePID: pid}); err != nil {
 		t.Fatal(err)
 	}
-	data, err := json.Marshal(app.NativeAgentRecord{Namespace: statepath.DirName, Session: w.tmuxSession, ID: "marshal-chat", Role: "marshal-chat", Provider: "codex", Pane: "%41", PanePID: pid})
+	data, err := json.Marshal(app.NativeAgentRecord{Namespace: statepath.DirName, Session: earlierSession(root), ID: "marshal-chat", Role: "marshal-chat", Provider: "codex", Pane: "%41", PanePID: pid})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,9 +243,9 @@ func TestRefusedChatOpensNoWindow(t *testing.T) {
 	if _, err := w.runNativeAgent(t.Context(), "codex", nil, protocol); err == nil || !strings.Contains(err.Error(), "cannot run in Marshal's chat") {
 		t.Fatalf("the refusal was lost: %v", err)
 	}
-	w.tmuxMu.Lock()
-	agents := len(w.tmuxActiveWins)
-	w.tmuxMu.Unlock()
+	w.live.mu.Lock()
+	agents := len(w.live.byID)
+	w.live.mu.Unlock()
 	if agents != 0 || w.nativeChatActive() {
 		t.Fatalf("%d windows opened after a refusal", agents)
 	}
@@ -264,20 +263,17 @@ func TestProviderThatCannotBeTheMarshal(t *testing.T) {
 	}
 }
 
-// The chat starts by itself at launch, in the same window as the Board, and
+// The chat starts by itself at launch, beside the Board, and
 // "stop all workers" leaves it alone.
 func TestDrawnChatStartsAtLaunch(t *testing.T) {
-	_, logFile := setupFakeTmux(t)
-	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
-	t.Setenv("TMUX_PANE", "%0")
+	signedIn(t)
 	t.Setenv("CODEX_HOME", t.TempDir())
 	ws := NewWorkspace(nil, "project", "session")
 	root := readyForChatAtLaunch(t, ws, "codex")
-	cleanupTmuxWorkspace(t, ws)
+	stopWorkspaceWatchers(t, ws)
 	started := drawnChats(t, ws)
-	ws.tmuxSession = fixtureTmuxNamespace(t, root)
 	readyLaunch(ws)
-	ws.InitTmux(root)
+	ws.OpenBoard(root)
 	if !ws.nativeChatActive() || len(started()) != 1 {
 		t.Fatalf("the chat did not start: %s", ws.GetUIState().LastOutput)
 	}
@@ -286,15 +282,6 @@ func TestDrawnChatStartsAtLaunch(t *testing.T) {
 	}
 	if out := ws.StopAllWorkers(t.Context()); strings.Contains(out, "Marshal Chat") || !ws.nativeChatActive() {
 		t.Fatalf("stopping the workers stopped the chat: %s", out)
-	}
-	data, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		if strings.HasPrefix(line, "new-window ") || strings.HasPrefix(line, "respawn-") {
-			t.Fatalf("a window was opened for the chat: %s", line)
-		}
 	}
 }
 
@@ -349,7 +336,6 @@ func TestDrawnChatHidesLaunchingSession(t *testing.T) {
 // With only the Marshal chat open, q asks instead of ending the chat.
 func TestQuitAsksWhileTheMarshalChatIsOpen(t *testing.T) {
 	w := quitTestWorkspace(t)
-	quitFakeTmux(t, w, "")
 	tr := newFakeChatTransport()
 	w.attachNativeChat(tr, t.TempDir(), nil, nil, nil, nil, "", false, "codex")
 	t.Cleanup(w.stopNativeChat)

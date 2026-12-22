@@ -143,9 +143,7 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 				// read-only flags without OS isolation; the default edition
 				// starts it under its own permission modes.
 				if provider == "opencode" {
-					w.tmuxMu.Lock()
-					started := w.tmuxActiveWins["marshal-chat"] != nil
-					w.tmuxMu.Unlock()
+					started := w.nativeChatActive()
 					if launchErr == nil || !strings.Contains(launchErr.Error(), "OpenCode cannot be the Marshal") || started {
 						t.Fatalf("unsafe launch: %v", launchErr)
 					}

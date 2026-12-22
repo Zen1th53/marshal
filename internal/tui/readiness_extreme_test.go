@@ -3,8 +3,9 @@
 package tui
 
 import (
-	"github.com/Zen1th53/marshal/internal/permission"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/permission"
 )
 
 func TestGuaranteeConfirmationAlwaysGoesToOwner(t *testing.T) {

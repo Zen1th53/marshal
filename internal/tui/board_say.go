@@ -485,10 +485,6 @@ func (w *Workspace) sayPane() string { return "" }
 // brings each question as a card. The last caller's change removes it.
 func (w *Workspace) terminalChatPromptKind() (string, bool) { return "", false }
 
-// submitOwnLeftover pressed Enter for text left in that window. The last
-// caller's change removes it.
-func (w *Workspace) submitOwnLeftover(context.Context, string, bool) {}
-
 // chatWait names a provider prompt that only the owner can
 // answer (Marshal never clicks through provider trust or permission prompts).
 type chatWait int

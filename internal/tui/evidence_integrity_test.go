@@ -1,10 +1,11 @@
 package tui
 
 import (
-	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/marshal"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 func TestStatusShowsVerifierFindingsAndMixedEvidence(t *testing.T) {

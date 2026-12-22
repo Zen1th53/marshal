@@ -637,7 +637,7 @@ func (w *Workspace) configureHostWatcher(h *hostWatcher) {
 		}
 		// The vitals row sits on every screen, so a changed figure repaints
 		// whenever a screen is up; the Host view repaints for every sample.
-		if keyChanged && !w.vitalsInStatus() {
+		if keyChanged {
 			w.vitalsDirty.Store(true)
 		}
 		if w.hostView.Load() && w.screenShown() {

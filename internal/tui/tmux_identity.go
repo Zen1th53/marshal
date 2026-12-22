@@ -49,6 +49,4 @@ func (w *Workspace) stopWorker(id string) error {
 
 // The driver's result is kept on disk, so that a replacement workspace can
 // finish observing a session. A closed terminal says nothing about it.
-func agentOutcomePath(root, id string) string         { return app.NativeAgentOutcomePath(root, id) }
-func agentCompletion(root, id string) func(int) error { return app.NativeAgentCompletion(root, id) }
-func resetAgentOutcome(root, id string) error         { return app.ResetNativeAgentOutcome(root, id) }
+func agentOutcomePath(root, id string) string { return app.NativeAgentOutcomePath(root, id) }

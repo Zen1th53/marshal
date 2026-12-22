@@ -76,10 +76,6 @@ const (
 	// KeyMouse carries an SGR mouse report. Mouse input is navigation-only in
 	// the frozen IA; it never bypasses the same confirmation path as a key.
 	KeyMouse
-	// KeyMarshalPick and KeyMarshalSlash came from a chat window Marshal did
-	// not draw. Nothing sends them now; their last reader's change removes them.
-	KeyMarshalPick
-	KeyMarshalSlash
 	KeyUnknown
 )
 

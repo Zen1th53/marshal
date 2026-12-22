@@ -59,19 +59,6 @@ func cliOwnErrorLine(provider, output string) bool {
 	return detectProviderAuthFailure(provider, out)
 }
 
-// statusConfirmedAuthFailure is for a pane that still runs: its text alone
-// never marks a provider, so only the provider CLI's own status check (codex)
-// can confirm it.
-func statusConfirmedAuthFailure(ctx context.Context, provider, binary string, env []string, text string) bool {
-	if canonicalAuthProvider(provider) != "codex" {
-		return false
-	}
-	if detected, _ := providerAuthFailureEvidence(provider, text); !detected {
-		return false
-	}
-	return errors.Is(defaultAuthPreflight(ctx, provider, binary, env), ErrProviderNotSignedIn)
-}
-
 // providerAnswered is a successful launch or answer from provider: it clears
 // a signed-out mark without a restart. It acts only when a mark exists.
 func (w *Workspace) providerAnswered(provider string) {

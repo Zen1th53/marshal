@@ -660,18 +660,6 @@ func newNativeHistoryWatch(dir, root string) *nativeHistoryWatch {
 	return &nativeHistoryWatch{dir: dir, root: filepath.Clean(root), seen: make(map[string]string), resume: nativehistory.NewResume()}
 }
 
-func (w *nativeHistoryWatch) syncLive(ctx context.Context, bound string) (bool, error) {
-	capture, err := w.sharedCapture()
-	if err != nil {
-		return false, err
-	}
-	ran, err := capture.SyncLive(ctx, &w.live, bound)
-	if ran {
-		w.indexSaved, w.indexDirty = capture.IndexState()
-	}
-	return ran, err
-}
-
 func (w *nativeHistoryWatch) sync() error {
 	capture, err := w.sharedCapture()
 	if err != nil {

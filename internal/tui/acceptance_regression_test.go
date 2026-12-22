@@ -4,11 +4,12 @@ package tui
 
 import (
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/memory/importer"
 )
 
 func TestAcceptanceOwnChatWithoutHistoryGrant(t *testing.T) {
@@ -103,7 +104,6 @@ func TestAcceptanceProposalPopupAppliesOnChatClient(t *testing.T) {
 		t.Skip("governed transcript fixture; authenticated MCP raises are covered in the default edition")
 	}
 	w, rt := realControlWorkspace(t, "SESSION-client-popup")
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {role: "marshal-chat", paneID: "%chat"}}
 	w.observeMarshalProposals(importer.SessionTranscript{SessionID: "chat", Messages: []importer.Message{{Role: "assistant", Content: `MARSHAL_PROPOSAL {"action":"setting","key":"rework-limit","value":"3"}`}}})
 	w.runPermissionQueue(t.Context())
 	if settings, err := rt.Store().GetMarshalSettings(t.Context(), rt.ProjectID()); err != nil || settings.Value.ReworkLimit != 2 {

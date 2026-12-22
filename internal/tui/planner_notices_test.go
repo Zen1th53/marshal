@@ -16,7 +16,6 @@ func TestPlannerNoticeShowsLiveCLIError(t *testing.T) {
 	defer w.Close()
 	w.setMarshalPanel(&MarshalPanel{RunID: "draft", State: marshal.Drafting})
 	probedProvidersReady(w, "opencode", "opencode", "codex")
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{paneID: "%80", provider: "opencode", state: "working"}
 	w.setChatFailure("invalid_request_error: This model is hosted outside Europe. Select Global in provider settings.")
 	b := w.boardV2()
 	if b.Top.State != "YOUR TURN" || b.Chat.Stage != "provider error" || !strings.Contains(b.Chat.Error, "Select Global") || !strings.Contains(b.NowLine.FromYou, "Select Global") || !strings.Contains(b.NowLine.FromYou, "(m)") {

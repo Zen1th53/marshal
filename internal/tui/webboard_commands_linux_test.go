@@ -40,7 +40,7 @@ func TestLaneRestartStopsOnlyTheBoundProcess(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 	shim := tmuxshim.Install(t)
 	t.Cleanup(shim.AssertNoCalls)
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"selected": {id: "selected", role: "task", runID: "work", taskID: "one", supervisor: selectedRef, state: "working", readOnly: true}}
+	w.live.byID = map[string]*runningWorker{"selected": {ID: "selected", RunID: "work", TaskID: "one", Supervisor: selectedRef, State: "working"}}
 	for _, c := range w.webWorkCapabilities(t.Context()) {
 		if c.Op == "lane/nudge" {
 			t.Fatal("a worker without input is offered a status request")

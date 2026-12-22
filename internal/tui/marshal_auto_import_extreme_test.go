@@ -5,12 +5,13 @@ package tui
 import (
 	"context"
 	"errors"
-	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"

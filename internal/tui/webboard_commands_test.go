@@ -138,10 +138,10 @@ func testWebTaskApprovalWriter(t *testing.T) {
 func TestWebLaneMutationRechecksAttemptAtDequeue(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "browser-lane")
 	task := marshal.Task{PlanTaskID: "one", Worker: "codex", State: marshal.Dispatched}
-	agent := &activeTmuxAgent{id: "lane", role: "task", runID: "work", taskID: "one", state: "working"}
-	agent.supervisor.PID = 2
-	agent.supervisor.Start = "original"
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"lane": agent}
+	agent := &runningWorker{ID: "lane", RunID: "work", TaskID: "one", State: "working"}
+	agent.Supervisor.PID = 2
+	agent.Supervisor.Start = "original"
+	w.live.byID = map[string]*runningWorker{"lane": agent}
 	i := store.WebIntent{Key: "lane", RunID: "work", AttemptID: webLaneBinding(task, w.runningWorkers()[0])}
 	if _, err := w.webBoundLane(i, marshal.Run{Tasks: []marshal.Task{task}}); err != nil {
 		t.Fatal(err)
@@ -151,13 +151,8 @@ func TestWebLaneMutationRechecksAttemptAtDequeue(t *testing.T) {
 		t.Fatal("new attempt accepted")
 	}
 	task.FreshSessionRetries--
-	agent.supervisor.Start = "replacement"
+	agent.Supervisor.Start = "replacement"
 	if _, err := w.webBoundLane(i, marshal.Run{Tasks: []marshal.Task{task}}); err == nil {
 		t.Fatal("replacement process accepted")
-	}
-	agent.supervisor.Start = "original"
-	agent.role = "marshal-chat"
-	if _, err := w.webBoundLane(i, marshal.Run{Tasks: []marshal.Task{task}}); err == nil {
-		t.Fatal("chat accepted as worker")
 	}
 }
