@@ -293,6 +293,12 @@ func (a *Attention) options() []attentionOption {
 // CodexAccountCard is the kind of the card about a used-up Codex account.
 const CodexAccountCard = "codex-account"
 
+// CodexAccountRevision binds an answer to one exhaustion and the account on
+// offer.
+func CodexAccountRevision(card control.CodexCard) string {
+	return CodexAccountCard + ":" + string(card.ID) + ":" + string(card.Candidate.Label)
+}
+
 // CodexAccountDecision is the question about a used-up Codex account, in the
 // words of both surfaces: each other Codex account with its room and reset
 // time, and the answers "Switch" and "Wait for reset". accounts are the
@@ -330,7 +336,7 @@ func CodexAccountDecision(card control.CodexCard, accounts []vm.AccountRoom, now
 	}
 	d := vm.Decision{
 		Kind:     CodexAccountCard,
-		Revision: CodexAccountCard + ":" + string(card.ID) + ":" + string(card.Candidate.Label),
+		Revision: CodexAccountRevision(card),
 		Title:    "Switch the Codex account?",
 		Summary:  "Codex has " + spent + " on " + from + ".",
 		ChangedNote: "Switch: Codex work started from now on uses " + to + ", and work already running keeps its account. " +
