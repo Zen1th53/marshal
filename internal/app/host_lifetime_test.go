@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
+	"github.com/google/uuid"
 )
 
 // lifetimeTestBoard counts its browsers when open is set.
@@ -160,7 +161,7 @@ func (h *servedHost) returned() {
 }
 
 func (h *servedHost) operation(session string, op control.SessionOperation) (control.SessionReply, error) {
-	return h.SessionOperation(h.owner, control.SessionCommand{RequestID: "r-" + op.Name() + time.Now().String()[11:29], ProjectID: h.runtime.ProjectIdentity(), Session: session, Operation: op})
+	return h.SessionOperation(h.owner, control.SessionCommand{RequestID: "r-" + op.Name() + uuid.NewString(), ProjectID: h.runtime.ProjectIdentity(), Session: session, Operation: op})
 }
 
 func TestHostStartedByATerminalEndsWhenIdle(t *testing.T) {
@@ -304,7 +305,7 @@ func TestHostKnowsWhatKeepsIt(t *testing.T) {
 		}
 		value := marshal.Run{PlanID: "plan", PlanVersion: 1, State: state, Settings: settings, Pause: pause}
 		store, project := h.runtime.Store(), h.runtime.ProjectID()
-		id := "run-" + string(state) + time.Now().String()[11:29]
+		id := "run-" + string(state) + uuid.NewString()
 		revision, err := store.SetMarshalRun(t.Context(), project, id, value, 0)
 		if err != nil {
 			t.Fatal(err)
