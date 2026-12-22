@@ -17976,8 +17976,8 @@
     },
     {
       "path": "internal/tui/board_typing.go",
-      "sha256": "72084ac530f2b71f9fd137772e40557d05712208252969ff3de563b69b4f5fe9",
-      "bytes": 25073
+      "sha256": "739ea043de6b0fc4fb1020bb9ced8b82994ba5dbee365875e231ce1436f182ac",
+      "bytes": 25564
     },
     {
       "path": "internal/tui/board_typing_cards_test.go",
@@ -18896,8 +18896,8 @@
     },
     {
       "path": "internal/tui/console_waiting_test.go",
-      "sha256": "73ffa797ef4ced376272efa3f11594d3ac8be3635a531fe3a2321654dfd5260c",
-      "bytes": 19960
+      "sha256": "fc0644fb187fc7cb227ad5d62ae5a4318888701d2d6f671612b290782fdaa121",
+      "bytes": 21173
     },
     {
       "path": "internal/tui/console_worker_rate.go",
