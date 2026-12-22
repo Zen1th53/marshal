@@ -27,6 +27,7 @@ function page(hash = "#console", legacy = false) {
   const env = vm.createContext({
     assert, window, location: {hash, search: ""}, crypto: require("node:crypto").webcrypto, Uint8Array,
     now: 1, performance: {now: () => env.now}, setTimeout() {}, clearTimeout() {}, setInterval() {},
+    async loadReturn() { return {update() {}}; },
     async load(path) {
       imports.push(path);
       const source = read("page/console-attention.js") + "\n" + read("page" + path);
@@ -35,7 +36,7 @@ function page(hash = "#console", legacy = false) {
     },
     async fetch(path, options) {
       assert.equal(options.headers.Authorization, "Bearer fixture");
-      if (path === "/api/events") return new Promise(() => {});
+      if (path === "/api/events") return new Promise((_, reject) => { env.dropStream = reject; });
       if (path === "/api/report/results") return reply({});
       if (path === "/api/board") return reply(frame);
       if (path.startsWith("/api/details") || path.startsWith("/api/act/receipts/")) {
@@ -63,6 +64,7 @@ function page(hash = "#console", legacy = false) {
     root.append(Object.assign(new Element(tag, id), {hidden: /\bhidden\b/.test(attrs), dataset: {}}));
   }
   vm.runInContext(read("page/app.js")
+    .replace('import("/console-return.js")', 'loadReturn()')
     .replace('import("/console-attention-adapter.js")', 'load("/console-attention-adapter.js")')
     .replace(/\}\)\(\);\s*$/, `
       renderTop = f => { if (route.name === "console") renderConsole(f); };
@@ -73,7 +75,7 @@ function page(hash = "#console", legacy = false) {
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
   const slot = elements.get("console-attention");
-  return {frame, slot, env, imports, posts, reads,
+  return {frame, slot, env, imports, posts, reads, events,
     card: () => slot.querySelector(".ca-card"),
     button: label => slot.all("button").find(b => b.textContent === label),
     go(next) { env.location.hash = next; window.dispatchEvent(new Event("hashchange")); },
@@ -869,4 +871,51 @@ test("a module that failed to load before any card still says so when a card com
   p.show();
   assert.equal(p.slot.textContent, "");
   assert.equal(loads, 1);
+});
+
+test("returning to the Board shows progress and lets the owner retry the stream", async () => {
+  const p = notifying(), {env, frame} = p, get = id => env.elements.get(id);
+  get("console-inbox").append(new env.Element("span"));
+  get("console-return").append(new env.Element("span"), new env.Element("button"));
+  get("console-news").append(new env.Element("strong"), new env.Element("button"));
+  env.loadReturn = async () => {
+    const source = read("page/console-attention.js") + "\n" + read("page/console-return.js");
+    return vm.runInContext("(() => {" + source.replace(/^import .*$/m, "").replace(/^export /gm, "") +
+      "\nreturn {update};})()", env);
+  };
+  frame.top.version = "1.2.3";
+  frame.now = "2026-01-01T12:00:00Z";
+  frame.plan = {done: 0};
+  p.show();
+  await p.ready();
+  assert.equal(get("console-news").hidden, false);
+  get("console-news").querySelector("button").click();
+  p.go("#home");
+  p.hide(true);
+  p.events.dispatchEvent(new Event("visibilitychange"));
+  frame.plan.done++;
+  frame.console.attention = {kind: "decision", remaining: 1};
+  frame.tasks = [{id: "second", state: "waiting", note: "check failed · your call"}];
+  frame.activity = [{kind: "merge", text: "first merged", at: frame.now}];
+  p.show();
+  await p.ready();
+  assert.equal(p.notes.length, 2);
+  p.hide(false);
+  p.events.dispatchEvent(new Event("visibilitychange"));
+  assert.match(get("console-return").textContent, /1 task finished.*1 task failed.*2 decisions wait/);
+  assert.equal(get("activity-waiting").textContent, "2");
+
+  let streams = 0;
+  env.fetch = path => {
+    assert.equal(path, "/api/events");
+    streams++;
+    return new Promise(() => {});
+  };
+  env.setTimeout = () => 1;
+  env.dropStream(new Error("offline"));
+  await p.ready();
+  assert.equal(get("retry-now").hidden, false);
+  get("retry-now").click();
+  assert.equal(streams, 1);
+  assert.equal(get("console-retry-now").hidden, true);
 });
