@@ -80,8 +80,8 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Architecture, Linux distribution, tmux version (`tmux -V`), terminal, and provider CLI versions if known. The problem report already has these.
-      placeholder: "linux/amd64, Arch Linux, tmux 3.5a, kitty, codex 0.167.0, claude 2.x"
+      description: Architecture, Linux distribution, terminal, and provider CLI versions if known. The problem report already has these.
+      placeholder: "linux/amd64, Arch Linux, kitty, codex 0.167.0, claude 2.x"
     validations:
       required: true
   - type: textarea

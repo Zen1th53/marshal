@@ -12,7 +12,7 @@ follow the run and review the architecture on the Board.
 
 ## Quick start
 
-First install and sign in to Claude Code or Codex, one of which leads the work; Marshal needs Git, tmux 3.3a or newer and one of them (see [Installation](installation.md)).
+First install and sign in to Claude Code or Codex, one of which leads the work; Marshal needs Git and one of them (see [Installation](installation.md)).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
@@ -33,8 +33,8 @@ repository unchanged; setup without a terminal needs explicit consent.
    for Manual on the Board, or the Auto and Manual buttons on the Web Board's
    Home. Auto runs the stages and checks in the approved plan. In Manual,
    each stage runs when you ask.
-3. Press `Enter` to open the Marshal chat. Marshal draws it on the left of the
-   Board; `F11` or a click moves the keyboard between the two.
+3. Marshal opens in the [Console](console.md): write to the Marshal in the line
+   at the bottom. `/view board` shows the Board.
 4. In Auto, describe your goal and confirm the requirements (`y`, then `Enter`).
    Press **Ctrl+K**, then `architecture`, to open the Web Board's **Architecture** page and review and accept
    the proposal there. Default Auto approves the imported plan and can start
@@ -70,7 +70,7 @@ caps. Manual builds, reviews, merges, final checks and delivery attempts show
 their status and deadline. Both Boards offer **Stop** and **Continue**.
 
 Press `q` for the quit prompt.
-`Enter` detaches and leaves work running. Task state changes follow enforced transitions; invalid
+`Enter` leaves this terminal and work keeps running. Task state changes follow enforced transitions; invalid
 moves are refused.
 
 Updates show the installed and target versions and ask before installation.

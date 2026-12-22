@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render an ANSI screen capture (tmux capture-pane -e) to a PNG, and put a
+"""Render an ANSI screen capture (the .ans files of button_walk.py) to a PNG, and put a
 render beside a mockup for comparison.
 
   ansi_png.py render CAPTURE.ans OUT.png [--cols N] [--title TEXT]

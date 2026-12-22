@@ -37,6 +37,8 @@ type pickerState struct {
 	cands       []pickerCand
 	sel         int
 	reason      string
+	// paintedAt is when the open screen was first drawn; zero before that.
+	paintedAt time.Time
 }
 
 // pickerCand is one installed provider as the pickers show it. left is the
@@ -111,6 +113,14 @@ func (w *Workspace) noProviderScreen() bool {
 	w.picker.mu.Lock()
 	defer w.picker.mu.Unlock()
 	return w.picker.open
+}
+
+// pickerSeen reports whether ev was pressed with the launch screen already
+// drawn. A key Marshal made itself (a click's key) always is.
+func (w *Workspace) pickerSeen(ev KeyEvent) bool {
+	w.picker.mu.Lock()
+	defer w.picker.mu.Unlock()
+	return ev.At.IsZero() || !w.picker.paintedAt.IsZero() && ev.At.After(w.picker.paintedAt)
 }
 
 // pickerPaint copies the launch screen for one frame.
@@ -467,8 +477,10 @@ func (w *Workspace) canPlanNow(ctx context.Context) func(provider string) bool {
 }
 
 // choosePlannerNow makes the launch check's own choice for an engine that was
-// installed later. It never opens the launch screen over the Board: with no
-// engine that can plan, the Board keeps saying what to do.
+// installed or signed in later. It never opens the launch screen over the
+// Board: with no engine that can plan, the Board keeps saying what to do. A
+// launch screen still open closes once an engine can plan, and the start goes
+// on as if the first check had found it.
 func (w *Workspace) choosePlannerNow(ctx context.Context) {
 	defer func() {
 		w.v2m.mu.Lock()
@@ -478,18 +490,30 @@ func (w *Workspace) choosePlannerNow(ctx context.Context) {
 	}()
 	root := w.providerRoot()
 	cands, _ := w.plannerCandidates(ctx)
+	if w.saveFoundPlanner(ctx, root, cands) && w.closePicker() {
+		w.releaseLaunchPending()
+	}
+}
+
+// saveFoundPlanner saves the first engine that can plan, unless the owner
+// chose one meanwhile; it reports whether it saved one.
+func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []pickerCand) bool {
 	w.picker.selectionMu.Lock()
 	defer w.picker.selectionMu.Unlock()
 	// The owner may have chosen while the candidates were read.
 	if ctx.Err() != nil || project.SavedPlanner(root) != "" {
 		w.noteSavedPlanner(root)
-		return
+		return false
 	}
-	if p := autoPlanner(cands, ""); p != "" {
-		if err := w.savePlannerProvider(root, p); err != nil {
-			w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
-		}
+	p := autoPlanner(cands, "")
+	if p == "" {
+		return false
 	}
+	if err := w.savePlannerProvider(root, p); err != nil {
+		w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
+		return false
+	}
+	return true
 }
 
 // decideMarshalPicker decides who plans and whether the launch screen opens.
@@ -533,6 +557,7 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 func (w *Workspace) openPicker(cands []pickerCand, sel int, reason string) {
 	w.picker.mu.Lock()
 	w.picker.open, w.picker.cands, w.picker.sel, w.picker.reason = true, cands, sel, reason
+	w.picker.paintedAt = time.Time{}
 	w.picker.mu.Unlock()
 	w.requestRepaint()
 }
@@ -578,6 +603,12 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 		w.closePicker()
 		w.retryLaunchCheck()
 		return true
+	case ev.Type == KeyEnter && !w.pickerSeen(ev):
+		// Typed for an earlier screen (the Enter of "y, Enter" at the setup
+		// question): it only ends the opening that covers this one.
+		w.endOpening()
+		w.requestRepaint()
+		return true
 	case ev.Type == KeyEnter:
 		// Enter goes on to the Board without a Marshal chat: there is no
 		// provider to start it on.
@@ -617,6 +648,11 @@ func (v boardVisual) pickerGlyph(provider string) string {
 // paintPicker paints the launch screen in the Board's body, with the Board's
 // header and footer around it, as the first-use card is painted.
 func (w *Workspace) paintPicker(l layout.Layout, th *Theme, v boardVisual) []string {
+	w.picker.mu.Lock()
+	if w.picker.open && w.picker.paintedAt.IsZero() {
+		w.picker.paintedAt = time.Now()
+	}
+	w.picker.mu.Unlock()
 	out := make([]string, l.Rows)
 	place := func(id layout.PaneID) {
 		if p, ok := l.Pane(id); ok {
