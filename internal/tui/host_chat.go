@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -31,6 +30,9 @@ func newHostChatView(view *app.HostChat) *hostChatView { return &hostChatView{vi
 // bound when the owner sends them, and counts from the moment the provider gets
 // the message.
 type hostedTurn struct {
+	// text is what the owner sent. The message can be changed while it waits,
+	// and then the words that go out are the ones that count.
+	text         string
 	dropTarget   string
 	mergeTargets []app.MarshalChatMergeTarget
 }
@@ -69,6 +71,11 @@ func (w *Workspace) hostedTurnBegins(h *hostChatView, turn chattransport.Turn) (
 	if !current {
 		return nil
 	}
+	if mine && turn.Owner && (bound.text != turn.Text || bound.dropTarget == "" && len(bound.mergeTargets) == 0) {
+		// Changed while it waited, or what it names did not exist when it was
+		// written.
+		bound.dropTarget, bound.mergeTargets = w.chatTurnTargets(turn.Text)
+	}
 	if mine {
 		w.setChatTurn(turn.ID, turn.Owner, true, bound.dropTarget, bound.mergeTargets)
 	} else {
@@ -92,7 +99,7 @@ func (w *Workspace) sendHostedTurn(ctx context.Context, h *hostChatView, turn ch
 	if turn.ID == "" {
 		turn.ID = chattransport.NewTurn("").ID
 	}
-	bound := hostedTurn{}
+	bound := hostedTurn{text: turn.Text}
 	if turn.Owner {
 		bound.dropTarget, bound.mergeTargets = w.chatTurnTargets(turn.Text)
 	}
@@ -194,7 +201,9 @@ func (w *Workspace) showBegunTurnLocked(e chattransport.Event, turn chattranspor
 	v := &w.chat.view
 	w.chat.status = "live"
 	v.SetThinking(true)
-	if _, mine := w.chat.sent[e.TurnID]; mine || known && !turn.Owner {
+	bound, mine := w.chat.sent[e.TurnID]
+	changed := mine && known && bound.text != "" && bound.text != turn.Text
+	if mine && !changed || known && !turn.Owner {
 		return
 	}
 	visible := nativeChatVisibleText(e.Text)
@@ -215,55 +224,6 @@ func (w *Workspace) showBegunTurnLocked(e chattransport.Event, turn chattranspor
 		role = chat.Note
 	}
 	v.Append(chat.Entry{Role: role, At: now, Text: visible, MessageID: e.TurnID})
-}
-
-// hostedPending lists the messages that did not reach the Marshal, in words.
-func (w *Workspace) hostedPending(ctx context.Context, h *hostChatView) ([]string, error) {
-	open, err := h.Conversation().Queue().Open(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var lines []string
-	for _, m := range open {
-		what := ""
-		switch m.State {
-		case hostlog.MessageUncertain:
-			what = "may not have arrived"
-		case hostlog.MessageRefused:
-			what = "was refused"
-		case hostlog.MessageIntent:
-			what = "waits"
-		default:
-			continue
-		}
-		lines = append(lines, fmt.Sprintf("Message %s %s: %s", m.ID, what, nativeChatVisibleText(string(m.Text))))
-	}
-	return lines, nil
-}
-
-// resolveHosted is the owner's word about one of them: an uncertain message
-// counts as arrived, any other is taken back. Nothing is sent again.
-func (w *Workspace) resolveHosted(ctx context.Context, h *hostChatView, id string) (found bool, err error) {
-	c := h.Conversation()
-	open, err := c.Queue().Open(ctx)
-	if err != nil {
-		return false, err
-	}
-	for _, m := range open {
-		if m.ID != id {
-			continue
-		}
-		switch m.State {
-		case hostlog.MessageUncertain:
-			return true, c.Arrived(ctx, m.Message)
-		case hostlog.MessageRefused, hostlog.MessageIntent:
-			_, err := c.Queue().Remove(ctx, m.ID, m.Revision)
-			c.Wake()
-			return true, err
-		}
-		return true, errors.New("message is still active; wait for the turn to end, then try again")
-	}
-	return false, nil
 }
 
 // noteOldPendingChat shows a message that an earlier version sent and did not

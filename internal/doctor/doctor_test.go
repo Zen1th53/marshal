@@ -266,17 +266,20 @@ func TestCorruptSQLiteIsFail(t *testing.T) {
 	}
 }
 
-func TestInvalidPolicyIsFail(t *testing.T) {
+func TestMissingPolicyIsFail(t *testing.T) {
 	repo := doctorRepo(t)
 	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo.Path(), "CAPABILITIES.yaml"), []byte("version: 1\n"), 0o600); err != nil {
+	if err := os.Remove(filepath.Join(repo.Path(), "CAPABILITIES.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
 	if report.Verdict != Fail || report.Check("policy").Verdict != Fail {
 		t.Fatalf("report = %#v", report)
+	}
+	if got, want := report.Check("policy").Detail, "CAPABILITIES.yaml is missing. Run marshal init"; got != want {
+		t.Errorf("detail = %q, want %q", got, want)
 	}
 }
 
@@ -284,41 +287,50 @@ func TestChangedCoreCopyIsAWarning(t *testing.T) {
 	for row, name := range map[string]string{
 		"pack": "PACK-VERSION.yaml", "runtime_version": "RUNTIME-VERSION.yaml", "policy": "CAPABILITIES.yaml",
 	} {
-		t.Run(name, func(t *testing.T) {
-			repo := doctorRepo(t)
-			if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(repo.Path(), name)
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			edited := string(data) + "# a note\n"
-			if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
-			if report.Verdict != Pass {
-				t.Errorf("verdict = %s: Marshal works with its own copy, so nothing is broken", report.Verdict)
-			}
-			want := name + " was changed outside Marshal; Marshal uses its own copy"
-			for _, other := range []string{"pack", "runtime_version", "policy"} {
-				got := report.Check(other)
-				if other == row && (got.Verdict != Warn || got.Detail != want) {
-					t.Errorf("%s = %#v, want the warning %q", other, got, want)
+		for kind, broken := range map[string]bool{"note added": false, "does not parse": true} {
+			t.Run(name+" "+kind, func(t *testing.T) {
+				repo := doctorRepo(t)
+				if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
+					t.Fatal(err)
 				}
-				if other != row && got.Verdict != Pass {
-					t.Errorf("%s = %#v, want PASS", other, got)
+				path := filepath.Join(repo.Path(), name)
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
 				}
-			}
-			if text := report.FormattedText(); strings.Count(text, want) != 1 {
-				t.Errorf("the report does not say it once:\n%s", text)
-			}
-			if got, err := os.ReadFile(path); err != nil || string(got) != edited {
-				t.Errorf("doctor changed the copy (err %v)", err)
-			}
-		})
+				edited := string(data) + "# a note\n"
+				if broken {
+					edited = "invalid: ["
+				}
+				if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
+				if report.Verdict != Pass {
+					t.Errorf("verdict = %s: Marshal works with its own copy, so nothing is broken", report.Verdict)
+				}
+				want := name + " was changed outside Marshal; Marshal uses its own copy"
+				if broken {
+					want += "; line 1 does not parse"
+				}
+				want += ". Nothing has to be done; to get Marshal's copy back, move the file away and run marshal init"
+				for _, other := range []string{"pack", "runtime_version", "policy"} {
+					got := report.Check(other)
+					if other == row && (got.Verdict != Warn || got.Detail != want) {
+						t.Errorf("%s = %#v, want the warning %q", other, got, want)
+					}
+					if other != row && got.Verdict != Pass {
+						t.Errorf("%s = %#v, want PASS", other, got)
+					}
+				}
+				if text := report.FormattedText(); strings.Count(text, want) != 1 {
+					t.Errorf("the report does not say it once:\n%s", text)
+				}
+				if got, err := os.ReadFile(path); err != nil || string(got) != edited {
+					t.Errorf("doctor changed the copy (err %v)", err)
+				}
+			})
+		}
 	}
 }
 

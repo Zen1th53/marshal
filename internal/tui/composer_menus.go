@@ -699,7 +699,7 @@ func (w *Workspace) sendWithComposerPictures(ctx context.Context, conversation, 
 		ids[i] = string(p.id)
 	}
 	id := chattransport.NewTurn("").ID
-	bound := hostedTurn{}
+	bound := hostedTurn{text: text}
 	if w.executionHost != nil {
 		bound.dropTarget, bound.mergeTargets = w.chatTurnTargets(text)
 	}
