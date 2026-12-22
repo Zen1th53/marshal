@@ -21990,6 +21990,11 @@
       "bytes": 1595
     },
     {
+      "path": "internal/webboard/console_motion_page_test.go",
+      "sha256": "430a6daa5c46bf3cab55d4e23c479a143239afde71578588c2769a50d322560e",
+      "bytes": 351
+    },
+    {
       "path": "internal/webboard/console_motion_test.go",
       "sha256": "1555129f547cc413c5d0e0c30af919007237c9e2615e5e44237b508bdd1fd71f",
       "bytes": 21238
@@ -22176,13 +22181,13 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "c00818fea8bfe609c40f92b133d685d3ea0cd199af2f9572c1b38c5c52d42cec",
-      "bytes": 75113
+      "sha256": "1b4fd4e71bce62668ca3314315a6f63b700b855bf89ba23e4c1dbfca7e974712",
+      "bytes": 75419
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "50b6568cf8c72c041639b0e4bcea3b55427c97ed84d47ffb447cba9b7375fb21",
-      "bytes": 359005
+      "sha256": "4c9573674fdce2592275ab4a9bbc024295d254ab8f8eb733fa0b46f341d1a9fe",
+      "bytes": 361500
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -22231,13 +22236,13 @@
     },
     {
       "path": "internal/webboard/page/console-composer.css",
-      "sha256": "8b19397e80df44837e21a7edc9cb4bd69ba539b1ac15aa36f6b8148e37195e94",
-      "bytes": 1667
+      "sha256": "32f952e64ca969360cfd6b1be57a1280b9483158250377ed2576a6bc6464fe31",
+      "bytes": 1963
     },
     {
       "path": "internal/webboard/page/console-composer.js",
-      "sha256": "23258874f4c2eeede72fedae6c1dbf9dd1961a0ffd5dd4144de29b6ac6d61aba",
-      "bytes": 4851
+      "sha256": "82f867ada1a29619c55f8687b03c4f1896a8ca179080c99f0bd20ea2fa224cb5",
+      "bytes": 5278
     },
     {
       "path": "internal/webboard/page/console-conversation.js",
@@ -22311,13 +22316,13 @@
     },
     {
       "path": "internal/webboard/page/console-runs.css",
-      "sha256": "88347bf653f33ab962cf34396cccef309e23149a90caefd6ce0b9267c6da267a",
-      "bytes": 4399
+      "sha256": "1ffee8d7caec040afb34438e812e413860edb4c7d33833dd3ee187009965616c",
+      "bytes": 4734
     },
     {
       "path": "internal/webboard/page/console-runs.js",
-      "sha256": "3ef99cad309984c9d13b9abb288396dc561783d3d0b88eeb39f1e436a8910139",
-      "bytes": 15186
+      "sha256": "583e00891d1ba2ce2b1441dd415ce0d7a83b023c7dd169e348dcaf1826962d0f",
+      "bytes": 18131
     },
     {
       "path": "internal/webboard/page/console-settings-adapter.js",
@@ -22356,23 +22361,23 @@
     },
     {
       "path": "internal/webboard/page/console-tasks.css",
-      "sha256": "36a12d00a92c3cea3a27558c0a10f23e95e8b46351cab42c07fad1d846a582aa",
-      "bytes": 4223
+      "sha256": "b4a92e87245e694131b660b4fff4f49fd5b6efd0208a4b752792b19e482c92db",
+      "bytes": 4538
     },
     {
       "path": "internal/webboard/page/console-tasks.js",
-      "sha256": "76bc54d1b0d5f92fa450ad44a94f55521e7f7f1e0fd6f7c35320e2554e7a753b",
-      "bytes": 12148
+      "sha256": "d8a50d81339d761ec8ee3a09200c344d6eb276a882b7d6eba7a4700b92b4bf5a",
+      "bytes": 14772
     },
     {
       "path": "internal/webboard/page/console-thread.css",
-      "sha256": "1e41cabb77c7062f9711a09e157aff7b261403cfb650de5583b1d04394a8ef87",
-      "bytes": 5577
+      "sha256": "327c8bb9e47e21b35ba75a2b2ed22072b2eb3c220d7a11343b56c9c26bd09d52",
+      "bytes": 6853
     },
     {
       "path": "internal/webboard/page/console-thread.js",
-      "sha256": "0cef4981db322e692a516f985b764daa9aa82e48b8eeeb27b65d0ec864af9466",
-      "bytes": 21309
+      "sha256": "6f5a8f66968b5990e15ec69856a0d038d8cba2854ac9b40a990533f47b41e1e0",
+      "bytes": 24264
     },
     {
       "path": "internal/webboard/page/index.html",
@@ -22608,6 +22613,11 @@
       "path": "internal/webboard/testdata/console-logs.cjs",
       "sha256": "88cb8f8255019f1cd81504b1820a8aafb747692f273e15064994d74466a710e1",
       "bytes": 10750
+    },
+    {
+      "path": "internal/webboard/testdata/console-motion.cjs",
+      "sha256": "54f88ea118aca221914b72d51450979fac678f4e19093f9797f7d72a4cdc26c6",
+      "bytes": 23605
     },
     {
       "path": "internal/webboard/testdata/console-runs-adapter.cjs",
