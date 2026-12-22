@@ -12,7 +12,7 @@ import (
 )
 
 func ready(id string, left int) Provider {
-	return Provider{ID: id, Enabled: true, Installed: read(true), SignedIn: read(true), Room: read(true), Left: read(left)}
+	return Provider{ID: id, Enabled: true, Installed: read(true), SignedIn: read(true), Paused: read(false), Room: read(true), Left: read(left)}
 }
 
 // but returns a provider with one fact changed.
@@ -52,6 +52,11 @@ func TestFailoverOrder(t *testing.T) {
 			but(ready("f", 9), func(p *Provider) { p.Room = read(false) }),
 			ready("h", 9)},
 			"h", "", "a:disabled b:install-unknown c:not-installed d:sign-in-unknown e:signed-out f:no-room g:not-checked"},
+		// A pause after failures is not a usage limit, and is not called one.
+		"paused": {"codex,claude,agy", []Provider{
+			but(ready("codex", 90), func(p *Provider) { p.Paused = read(true) }),
+			but(ready("claude", 20), func(p *Provider) { p.Paused = Reading[bool]{} }), ready("agy", 10)},
+			"claude,agy", "20%", "codex:paused"},
 		"nobody": {"codex", []Provider{ready("codex", 0)}, "", "No provider", "codex:no-room"},
 		"a past reset is not room": {"codex", []Provider{but(ready("codex", 0), func(p *Provider) { p.ResetsAt = read(now.Add(-time.Hour)) })},
 			"", "No provider", "codex:no-room"},

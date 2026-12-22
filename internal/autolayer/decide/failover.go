@@ -15,8 +15,11 @@ type Provider struct {
 	Enabled   bool   // the owner's switch
 	Installed Reading[bool]
 	SignedIn  Reading[bool]
+	// Paused reports a pause for any reason, such as repeated failures. An
+	// unknown one leaves nobody out.
+	Paused Reading[bool]
 	// Room reports whether the plan has room for the model that would run, on
-	// the account in use. It is false while a usage limit pauses the provider.
+	// the account in use.
 	Room Reading[bool]
 	// Left is how much of that limit is left, in percent.
 	Left Reading[int]
@@ -53,6 +56,7 @@ func FailoverOrder(s Setting, providers []Provider) store.SettingDecision {
 			d.Inputs = append(d.Inputs,
 				input(id+".installed", p.Installed),
 				input(id+".signed-in", p.SignedIn),
+				input(id+".paused", p.Paused),
 				input(id+".room", p.Room),
 				input(id+".left-percent", p.Left))
 			if p.ResetsAt.Known {
@@ -115,6 +119,8 @@ func unready(p Provider, found bool) string {
 		return "sign-in-unknown"
 	case !p.SignedIn.Value:
 		return "signed-out"
+	case p.Paused.usable() && p.Paused.Value:
+		return "paused"
 	case p.Room.usable() && !p.Room.Value, p.Left.usable() && p.Left.Value <= 0:
 		return "no-room"
 	}

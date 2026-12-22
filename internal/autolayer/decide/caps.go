@@ -163,7 +163,8 @@ func ClaudeCap(s Setting, all Reading[int]) store.SettingDecision {
 
 // ProviderCap keeps the limit of Codex, agy or OpenCode within the limit for all
 // workers, and gives one while a usage limit pauses the provider. That number
-// allows no start: a paused provider still waits for its reset.
+// allows no start: a paused provider still waits for its reset. A pause after
+// failures is not a usage limit and must not be passed as one.
 func ProviderCap(s Setting, all Reading[int], paused Reading[bool]) store.SettingDecision {
 	d := begin(s, "caps.provider")
 	d.Inputs = []store.SettingDecisionInput{input("global-cap", all), input("provider-paused", paused)}
