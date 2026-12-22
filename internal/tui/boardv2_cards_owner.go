@@ -83,7 +83,11 @@ func (w *Workspace) v2OwnerCards() []v2Decision {
 		}
 	}
 	if w.attachedWindow() {
-		out = append(out, w.attached.decisions()...)
+		for _, d := range w.attached.decisions() {
+			if ownerCardKind(d.kind) {
+				out = append(out, d)
+			}
+		}
 	}
 	return out
 }

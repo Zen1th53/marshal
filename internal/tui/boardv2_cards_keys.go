@@ -130,11 +130,8 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 }
 
 func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool, deliverySource string) (string, error) {
-	if w.attachedWindow() {
-		putOff := d.deliveryDeferred || !allow && (d.kind == decisionDelivery || d.kind == decisionPlan)
-		if d.taskApproval != nil || !putOff && (d.kind == decisionPlan || d.kind == decisionDelivery || d.kind == decisionInbox) {
-			return w.decideInHost(d, allow)
-		}
+	if w.answeredInHost(d, allow) {
+		return w.decideInHost(d, allow)
 	}
 	if w.commandBusy.Load() && !(d.kind == decisionInbox && runningStepAsks(d.request)) {
 		return "", errors.New("a command is still running on the Board")
