@@ -236,6 +236,9 @@ The conversation is always drawn by Marshal, on the left of the Board. Its title
 - **Scrolling**: the wheel over the chat, `PgUp` and `PgDn`.
 - **Writing**: `/` lists Marshal's commands, `@` finds a project file, and with an empty line `↑` and `↓` bring back what you wrote earlier. `?` in the empty line lists the keys.
 - **Copying**: `Ctrl+Y` in the chat sends the Marshal's last reply to your terminal. Whether it reaches the clipboard is your terminal's setting.
+- **Long pastes**: a paste of four lines or more shows as `[Pasted 214 lines]` and goes out whole. `Backspace` takes it out as one piece.
+- **Your own editor**: `Ctrl+G` in the chat opens your message in the editor that `VISUAL` or `EDITOR` names. Save and close it, and the text is back in the box; nothing is sent until you press `Enter`.
+- **Mistyped commands**: Marshal names the nearest command and runs nothing. `Enter` completes a command you began, and never takes one that only resembles it.
 - **Earlier conversations**: `/sessions` lists this project's conversations with title and time. Type to search, `Enter` continues one, and the first row starts a new one, like `/view chat new`. After an upgrade from 1.0.x, `/sessions earlier` goes back to the conversation you had there. A conversation of another provider opens after you [change the Marshal](providers.md#choosing-the-marshal) to that provider.
 - **Waiting messages**: a message you write while the Marshal is answering waits, and messages go in order when the answer ends. The Web says "Queued".
 - **A message that was not sent** comes back into the input when the input is empty, with the reason. If Marshal cannot tell whether a message arrived, it says so and never sends it again by itself. `/view chat pending` shows the saved text, also of messages that wait in the project's other conversations. Later messages wait until you answer. Check the last replies first, then use `/view chat resolve <message-ID>` to mark it as dealt with; that never sends it again. The [Console](console.md#waiting-messages-and-earlier-messages) also offers **Send again**.
@@ -285,7 +288,7 @@ The **Default** preset includes Limits and Model speed. **Who resets next**, **T
 
 Both Console views use the same measurements.
 
-- **Engine and model** adds the effort level, such as `high`, when known.
+- **Engine and model** is the model the Marshal's conversation uses now, also after you choose another with `Alt+P`; it is left out while it is not known. The effort level, such as `high`, is added when known.
 - **Tokens in context** shows how many tokens the Marshal chat held in context on its last turn, for example `12.3k tok`. **Context gauge** shows the percentage used only when the model's window size is known. On the Web, point at the gauge to see the counts, such as `82k of 200k tokens`. Claude can report a token count without a window size.
 - **Model speed (t/s)** divides total output tokens by total seconds spent on model calls across the most recent ten measured replies, or fewer if available. This includes subagent calls and excludes time spent running tools. It counts replies to your messages, and every window of the same Marshal shows the same figure. In Marshal's chat, Claude reports running totals for output tokens across all models and for model time. Marshal measures the change in both totals for each reply and hides speed without a valid pair. The first reply after a resume sets a starting point. A new session or model starts a separate average. Codex chat has no measured model time, so speed stays hidden. `<1 t/s` means a measured speed below one token per second.
 - **Task progress** can show `2/5 · workers 3/12` for two tasks done out of five and three workers running out of a total limit of twelve. The worker count appears only while workers run and the maximum is known.
@@ -368,12 +371,12 @@ follows the Manual recovery flow and waits for your next order.
 
 ### Out-of-limit pauses recover by themselves
 
-In the default edition, when a task cannot start because its provider is at its
+In Auto, in the default edition, when a task cannot start because its provider is at its
 limit and no provider has room, the run pauses, and the runtime (the host, so a
 headless host too, not the terminal) recovers it. It moves the task to another
 provider you left enabled that has limit left, or waits until a provider has
 limit left and continues the run, and writes one Activity line saying which, for
-example `codex reached its limit — I moved 1 task to claude.` or
+example `Codex has no limit left: the build of T03 moved to Claude.` or
 `codex reached its limit — I'll resume T03 when it resets (21:10) or when another provider has room.`
 The paused card, its Inbox entry and its **Wait until …** button do not appear
 while the runtime owns the pause, on the terminal Home and on the Web Board's

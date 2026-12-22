@@ -511,8 +511,16 @@
     },
     {
       "path": "docs/CHANGELOG.md",
+<<<<<<< HEAD
       "sha256": "287641880091554edd64d8ed66662721693a2d94298370465598bcec01600d5f",
       "bytes": 244585
+||||||| 397175ba7
+      "sha256": "386f3617401d4a97997100e44d85fdc9490f70e1824c2095fee922abb83d6d8c",
+      "bytes": 244407
+=======
+      "sha256": "264433ca3cdc9eba8f4acdcf674e61d4adb39301305e8649de6344f695ecb810",
+      "bytes": 246753
+>>>>>>> origin/release/next
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -526,8 +534,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "aa5236c7c7f6d0802e3514af25997fe09af0b4a20673a8ea72b8ef19af1b87e3",
-      "bytes": 35747
+      "sha256": "cc6002686e1eb211d864b1740d197150d19af191b05b65de5894a7ed927473df",
+      "bytes": 35987
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -536,8 +544,16 @@
     },
     {
       "path": "docs/board-and-keys.md",
+<<<<<<< HEAD
       "sha256": "533804a7fc9b9563521f6ac0caa31b3f6ef960da34dc2d336aa35fa0e8730232",
       "bytes": 76427
+||||||| 397175ba7
+      "sha256": "d43dc12a5a6ac369e783a9a6d45cd2a110d6129acbd2da61e26a8ab2fea579f0",
+      "bytes": 76362
+=======
+      "sha256": "80c41026225d436880553ac6b006f321bad1af71b923e484d37740b69a390d72",
+      "bytes": 77013
+>>>>>>> origin/release/next
     },
     {
       "path": "docs/bug-reports.md",
@@ -551,8 +567,16 @@
     },
     {
       "path": "docs/console.md",
+<<<<<<< HEAD
       "sha256": "8b1bd4e7bc992752fda8cf9cc9300e9455b920a9784b94076c5de3312afc1ea1",
       "bytes": 18287
+||||||| 397175ba7
+      "sha256": "0afec03dfba602e438e2053bc9188192bda683a49bbc839ba173d41291291d2b",
+      "bytes": 17696
+=======
+      "sha256": "5aa83bf83248de08ad818e2da83b7696a754b71fd4172b7db6ef857adcc118e9",
+      "bytes": 18211
+>>>>>>> origin/release/next
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -636,8 +660,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "96cd258c5ea5db6f9264724525bda4e74a6dcfc401be6a592dd2f582cb891b03",
-      "bytes": 36314
+      "sha256": "14ae53f4986cc9a9134b1bc82334b1cb5529a74891a899c4f8b989ccaa3eacc3",
+      "bytes": 37699
     },
     {
       "path": "docs/requirements.txt",
@@ -3276,8 +3300,8 @@
     },
     {
       "path": "internal/app/host_session_carry_test.go",
-      "sha256": "917b2c40be0a15f7493c85dedbfcf9cc3d9a3b3a4dd68a59e3a6236069390f2f",
-      "bytes": 4951
+      "sha256": "5847b3660fc973fa6a0b18b4153e7b29c21d6bdfc59deed117fd300bfa44923a",
+      "bytes": 4941
     },
     {
       "path": "internal/app/host_session_control.go",
@@ -11901,13 +11925,13 @@
     },
     {
       "path": "internal/marshal/driver/openacp/driver.go",
-      "sha256": "398f7a3f37fa57a8fea4e7a0c78d0a2ebf02d1bcb03a0c6ce23ad77aac2b001a",
-      "bytes": 20115
+      "sha256": "ea6207a27f9845d2a2fb4108d64cf74159ee2a49ffa5a4b9bf2f7c747e132b05",
+      "bytes": 20256
     },
     {
       "path": "internal/marshal/driver/openacp/driver_test.go",
-      "sha256": "9aa1eae6726a5591abf789ecc9276426bd977c56c5198724e3687cced70e2930",
-      "bytes": 35758
+      "sha256": "2487351133ddffa01bc28b1d6f8c8ae8fd9c8e29a2bc3ba9f673a4dcdad6be1e",
+      "bytes": 36057
     },
     {
       "path": "internal/marshal/driver/openacp/held_linux_test.go",

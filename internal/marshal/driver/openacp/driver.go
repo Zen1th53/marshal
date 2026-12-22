@@ -93,6 +93,7 @@ type run struct {
 	observed  []marshal.CommandRecord
 	helpers   int   // sub-agents that work now
 	unstopped error // the process may still be writing to the worktree
+	startedAt time.Time
 }
 
 func (*Driver) Mode() marshal.WorkerMode { return marshal.Native }
@@ -210,13 +211,13 @@ func (d *Driver) start(ctx context.Context, req driver.Request, key string) (*dr
 	if !r.manual {
 		r.command = binary + " " + strings.Join(args, " ")
 	}
-	r.noteStartEffort()
 	session, err := driver.StartWorkerSession(ctx, provider, binary, args, env, req, key)
 	if err != nil {
 		cancel()
 		r.cleanup()
 		return nil, nil, err
 	}
+	r.startedAt = time.Now()
 	r.wire = &wire{session: session}
 	r.record.save = session.Record
 	h := driver.NewHandle(req)
@@ -234,6 +235,7 @@ func (r *run) finish(h *driver.Handle) {
 		Name: "OpenCode", Version: r.version, Choices: acp.OpenCodeChoices(r.req.Model), Helpers: acp.OpenCodeHelpers(),
 	}, chattransport.DriverOptions{Runner: r.wire})
 	record, err := r.work(r.ctx, session, r.launch)
+	r.observe(time.Since(r.startedAt))
 	var interruption model.WorkerInterruption
 	stopped := r.ctx.Err() != nil || r.unstopped != nil || errors.As(err, &interruption)
 	err = errors.Join(err, r.wire.session.Finish(record.ExitCode, stopped))
@@ -442,18 +444,17 @@ func (r *run) refuse(ctx context.Context, session *acp.Session, ask chattranspor
 	go func() { _ = session.Decide(ctx, ask, chattransport.Decision{}) }()
 }
 
-// noteStartEffort records the effort that the chosen model starts with, as
-// today's worker command does.
-func (r *run) noteStartEffort() {
-	choice := r.req.Task.WorkerChoiceFor(provider)
-	if choice == nil || choice.EffortArg != "" {
-		return
+// observe records the effort that the chosen model started with and how long the
+// process ran, as today's worker command does.
+func (r *run) observe(took time.Duration) {
+	effort := ""
+	if choice := r.req.Task.WorkerChoiceFor(provider); choice != nil && choice.EffortArg == "" {
+		effort = choice.ModelStartEffort(r.req.Model)
 	}
-	effort := choice.ModelStartEffort(r.req.Model)
-	if effort == "" {
-		return
+	o := execution.ProviderObservation{
+		Provider: provider, StartEffort: effort, RunID: r.req.RunID, TaskID: r.req.Task.PlanTaskID, TimingBasis: "unknown",
+		Usage: execution.ProviderUsage{DurationMs: took.Milliseconds()},
 	}
-	o := execution.ProviderObservation{Provider: provider, StartEffort: effort, RunID: r.req.RunID, TaskID: r.req.Task.PlanTaskID, TimingBasis: "unknown"}
 	if execution.ValidateProviderObservation(&o) == nil {
 		raw, _ := json.Marshal(o)
 		r.observed = append(r.observed, marshal.CommandRecord{Command: execution.NativeWorkerObservationCommand, Output: string(raw) + execution.ProviderObservationRecordSuffix})
