@@ -7851,8 +7851,8 @@
     },
     {
       "path": "internal/chattransport/process_unix_test.go",
-      "sha256": "909ed6c13fa44ab18ce44c31e8eb10480c41f1045d4e0bc5cbe76446bcad3246",
-      "bytes": 6087
+      "sha256": "444a307a66239fd9612ddc58a4883d82d37625392b1bb874c87e7ee85a372794",
+      "bytes": 6416
     },
     {
       "path": "internal/chattransport/selector.go",
