@@ -112,19 +112,7 @@ func (s *MarshalService) checkRoleProvider(ctx context.Context, settings marshal
 	_, err = s.runtime.VerifyMarshalWorker(ctx, provider, id)
 	message := "Re-checked " + provider + " " + id + " for " + role
 	if err != nil {
-		reason := "did not pass the provider check"
-		switch {
-		case isProviderAuthFailure(err.Error()):
-			reason = "is not signed in"
-		case errors.Is(err, context.DeadlineExceeded), strings.Contains(err.Error(), "timed out"):
-			reason = "timed out"
-		case strings.Contains(err.Error(), "provider limit"):
-			reason = "is at its limit"
-		case errors.Is(err, errHarnessProbeReply):
-			reason = "did not return the expected reply"
-		case reviewModelRejection.MatchString(err.Error()):
-			reason = "does not offer " + id
-		}
+		reason := roleCheckReason(err, id)
 		message += ": " + reason + "."
 		err = fail(reason)
 	} else {
@@ -194,4 +182,25 @@ func (s *MarshalService) builderSelector(ctx context.Context, run marshal.Run, s
 		}
 		return s.workerRoleModel(ctx, run, t, settings, a)
 	}
+}
+
+// roleCheckReason completes "<provider> …" for a check that did not pass.
+func roleCheckReason(err error, id string) string {
+	reason := "did not pass the provider check"
+	var use *credentialUseError
+	switch {
+	case errors.As(err, &use):
+		reason = use.checkReason()
+	case isProviderAuthFailure(err.Error()):
+		reason = "is not signed in"
+	case errors.Is(err, context.DeadlineExceeded), strings.Contains(err.Error(), "timed out"):
+		reason = "timed out"
+	case strings.Contains(err.Error(), "provider limit"):
+		reason = "is at its limit"
+	case errors.Is(err, errHarnessProbeReply):
+		reason = "did not return the expected reply"
+	case reviewModelRejection.MatchString(err.Error()):
+		reason = "does not offer " + id
+	}
+	return reason
 }

@@ -3,6 +3,15 @@
 ## Unreleased
 
 - Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat in Manual keeps your own Codex approval settings, so decline the prompt there.
+- Governed edition: a request to use your sign-in now stays open for the 90 seconds it names, and you can answer it wherever it is shown, also while a command runs or the project is still opening.
+- Governed edition: a request nobody answered in time leaves the list with a line that says it expired, and the step that asked says the same instead of calling the engine signed out.
+- A task whose worker ended without a result no longer stays "dispatched" with nothing running: you can build it again, and tasks left that way by an earlier version are freed when you open the project. In the governed edition the new attempt asks for its own approval, and one failed task no longer blocks the others.
+- `/marshal drop` in the governed edition's Manual mode says that a task is removed through an amended plan and names the command, instead of reading the words as a new goal.
+- An answer in the Web that comes too late says that the decision changed or was already answered.
+- `/status` shows the open run instead of "none yet".
+- Governed edition: a worker's network request leaves the list when the worker ends, and answering it late no longer says "decided".
+- Governed edition on Linux: when Codex cannot start its own sandbox or look up its server inside Marshal's boundary, Marshal says so in one sentence and names what works instead.
+- Governed edition: Home and the guide no longer mention chat orders or merging before a review, which that edition does not have.
 
 ## 1.0.8
 

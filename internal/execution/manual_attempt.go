@@ -73,3 +73,37 @@ func (e *Engine) SettleInterruptedManualTask(ctx context.Context, runID, taskID,
 	}
 	return e.requeueInterruptedTask(ctx, run, task, "Manual worker interrupted")
 }
+
+// RequeueEndedManualTask makes a task whose worker attempt is over available
+// again. A failed attempt stays recorded in the run's failures. A completed
+// attempt is retired only when the caller says its result was not taken over
+// or was sent back; its branch and checkout stay where they are. The new
+// attempt asks for its own approval: an earlier one never carries over.
+func (e *Engine) RequeueEndedManualTask(ctx context.Context, runID, taskID string, completed bool) error {
+	e.operationMu.Lock()
+	defer e.operationMu.Unlock()
+	if _, active := e.activeRuns[runID]; active {
+		return fmt.Errorf("%w: run %s is already executing", ErrRunConflict, runID)
+	}
+	run, err := e.store.GetRun(ctx, runID)
+	if err != nil {
+		return err
+	}
+	task, ok := run.Tasks[taskID]
+	switch {
+	case !ok:
+		return fmt.Errorf("%w: run %s has no task %s", ErrRunConflict, runID, taskID)
+	case task.State == TaskFailed, task.State == TaskRunning, completed && task.State == TaskCompletedPendingVerify:
+	default:
+		return nil
+	}
+	if run.ParentRunID != "" || run.Delivery != DeliveryPreserveBranch || task.NativeTurn != nil || run.RetainedMerges[taskID] != "" ||
+		(run.State != RunRunning && run.State != RunPaused && run.State != RunFailed && run.State != RunDonePendingVerification) {
+		return fmt.Errorf("%w: cannot make task %s available again", ErrRunConflict, taskID)
+	}
+	task.BaseCommit, task.ResultCommit = "", ""
+	task.Alignment, task.RebuildReplay = nil, nil
+	task.OutputArtifacts, task.CheckpointsBefore = nil, nil
+	task.LastFingerprint = ""
+	return e.requeueInterruptedTask(ctx, run, task, "Manual worker attempt ended")
+}

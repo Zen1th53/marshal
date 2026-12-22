@@ -124,12 +124,12 @@ func (r *Runtime) startProviderEgress(ctx context.Context, id, parent, provider,
 		} else if _, hasBound := r.boundCredentialForContext(ctx, provider); hasBound {
 			return "", nil, netpolicy.ErrCredentialBroker
 		} else if r.store != nil && netpolicy.CredentialProfileSupported(provider, modelName) {
-			allowed, err := r.waitCredentialGrant(ctx, provider, 30*time.Second)
+			allowed, err := r.waitCredentialGrant(ctx, provider, credentialAnswerWindow)
 			if err != nil {
 				return "", nil, err
 			}
 			if !allowed {
-				return "", nil, netpolicy.ErrCredentialBroker
+				return "", nil, &credentialUseError{provider: provider, denied: true}
 			}
 		}
 		if err := r.consumeReviewedProviderTransport(ctx, "", id); err != nil {
@@ -493,9 +493,16 @@ func (r *Runtime) socketObserver(socket string) func(context.Context, sandbox.Re
 // EgressRequestPending is true only while the live run still awaits this exact
 // endpoint. Durable refusal notifications are evidence, not grant requests.
 func (r *Runtime) EgressRequestPending(runID, endpoint string) bool {
+	pending, err := r.egressRequestPending(runID, endpoint)
+	return err == nil && pending
+}
+
+// egressRequestPending also tells a request that is over from one whose state
+// could not be read.
+func (r *Runtime) egressRequestPending(runID, endpoint string) (bool, error) {
 	normalized, err := netpolicy.Endpoint(endpoint)
 	if err != nil {
-		return false
+		return false, nil
 	}
 	r.egressMu.Lock()
 	defer r.egressMu.Unlock()
@@ -503,22 +510,22 @@ func (r *Runtime) EgressRequestPending(runID, endpoint string) bool {
 	if scope == nil || scope.socket != "" {
 		rows, err := r.sharedEgressStatus(context.Background())
 		if err != nil {
-			return false
+			return false, err
 		}
 		for _, row := range rows {
 			if row.RunID == runID {
 				for _, pending := range row.Pending {
 					if pending == normalized {
-						return true
+						return true, nil
 					}
 				}
 			}
 		}
-		return false
+		return false, nil
 	}
 	scope.mu.Lock()
 	defer scope.mu.Unlock()
-	return scope.pending[normalized]
+	return scope.pending[normalized], nil
 }
 
 // EgressNotifications is the durable operator inbox, including completed runs.

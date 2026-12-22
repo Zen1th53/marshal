@@ -135,7 +135,13 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 		return profile, errors.New("injected adapters cannot establish harness governance")
 	}
 	ctx = markHarnessVerification(ctx)
-	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	limit := 90 * time.Second
+	if !automaticCredentialDecision {
+		// The owner's time to answer is not taken from the check's own. The
+		// allowed use still ends by itself, counted from the answer.
+		limit += credentialAnswerWindow
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	if err := privateHarnessProbePreflight(ctx, provider); err != nil {
 		return profile, err

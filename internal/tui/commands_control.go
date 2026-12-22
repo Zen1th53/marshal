@@ -23,12 +23,15 @@ func (h *CommandHandler) handleStatus(ctx context.Context) (string, error) {
 	if err := h.ws.RefreshState(ctx); err != nil {
 		return "", fmt.Errorf("refresh status: %w", err)
 	}
+	// Read first: it also loads an open run the Board has not shown yet, so
+	// the lines above it never say there is none.
+	run, err := h.ws.marshalStatus(ctx)
 	out := h.ws.plainStatus()
 	// The Marshal run's own facts (tasks, criteria, what it waits for)
 	// follow the workspace lines: /status is the one status, and
 	// /marshal status is its alias.
-	run, err := h.ws.marshalStatus(ctx)
 	if err != nil {
+		out = strings.Replace(out, noRunLine, "Run: could not be read just now.", 1)
 		// The workspace lines still stand; say what could not be read.
 		return out + "\n\nThe run's tasks could not be read just now (" + firstLine(err.Error()) + "); try /status again.", nil
 	}
@@ -37,6 +40,9 @@ func (h *CommandHandler) handleStatus(ctx context.Context) (string, error) {
 	}
 	return out, nil
 }
+
+// noRunLine is /status's run line when the project has no run.
+const noRunLine = "Run: none yet. Press s and tell the Marshal what to build."
 
 func (w *Workspace) plainStatus() string {
 	w.mu.RLock()
@@ -47,7 +53,7 @@ func (w *Workspace) plainStatus() string {
 	folder := filepath.Base(w.providerRoot())
 	fmt.Fprintf(&out, "Marshal %s · %s\n", BuildVersion, folder)
 	if p == nil {
-		out.WriteString("Run: none yet. Press s and tell the Marshal what to build.")
+		out.WriteString(noRunLine)
 		out.WriteString("\n" + w.telemetryLine())
 		return out.String()
 	}
