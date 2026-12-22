@@ -17,6 +17,7 @@ import (
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/marshal/driver/openacp"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -69,6 +70,8 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		return append([]string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 			"--permission-prompt-tool", "stdio"}, more...)
 	}
+	rules, _ := json.Marshal(marshal.ClaudeRootDenyRules())
+	noRoot := `{"permissions":{"deny":` + string(rules) + `}}`
 	tools := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write"}
 	plannerDir := statepath.Path(root, "marshal")
 	acpAgy, acpOpenCode := []string{"acp", "--stdio"}, []string{"acp"}
@@ -84,7 +87,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		{"default", HostRoleMarshal, "codex"}:     {args: slices.Concat([]string{"app-server", "-c", `sandbox_mode="workspace-write"`, "-c", planner}, asks), dir: plannerDir},
 		{"default", HostRoleMarshal, "agy"}:       {args: acpAgy, dir: root},
 		{"default", HostRoleMarshal, "opencode"}:  {reason: providerspec.OpenCodeWorkerOnly},
-		{"default", HostRoleSession, "claude"}:    {args: claude("--model", "opus"), dir: root},
+		{"default", HostRoleSession, "claude"}:    {args: claude("--model", "opus", "--settings", noRoot), dir: root},
 		{"default", HostRoleSession, "codex"}:     {args: slices.Concat([]string{"app-server", "-c", `sandbox_mode="workspace-write"`}, asks), dir: root},
 		{"default", HostRoleSession, "agy"}:       {args: acpAgy, dir: root},
 		{"default", HostRoleSession, "opencode"}:  {args: acpOpenCode, dir: root},
@@ -92,7 +95,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		{"governed", HostRoleMarshal, "codex"}:    {args: []string{"app-server", "-c", `default_permissions="marshal_planner"`, "-c", "permissions.marshal_planner.filesystem={}"}, dir: root},
 		{"governed", HostRoleMarshal, "agy"}:      {args: acpAgy, dir: root},
 		{"governed", HostRoleMarshal, "opencode"}: {reason: providerspec.OpenCodeWorkerOnly},
-		{"governed", HostRoleSession, "claude"}:   {args: claude("--model", "opus"), dir: root},
+		{"governed", HostRoleSession, "claude"}:   {args: claude("--model", "opus", "--settings", noRoot), dir: root},
 		{"governed", HostRoleSession, "codex"}:    {args: []string{"app-server", "-c", `model="some-model"`}, dir: root},
 		{"governed", HostRoleSession, "agy"}:      {args: acpAgy, dir: root},
 		{"governed", HostRoleSession, "opencode"}: {args: acpOpenCode, dir: root},

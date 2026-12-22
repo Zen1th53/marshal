@@ -33,10 +33,9 @@ func MarshalPrivateStatePaths() []string {
 }
 
 // touchesPrivateState reports that a request names Marshal's private state, or
-// a program that the Marshal could read it or the owner's Board with. A
-// provider with launch rules of its own refuses this before it asks; for agy,
-// whose conversation takes none, this answer is the only one. It covers what
-// the provider asks about, and nothing that it does without asking.
+// a program that the Marshal could read it or the owner's Board with. It covers
+// what the provider asks about. What it does without asking is refused by the
+// rules of its launch, which for agy is a hook (AgyGuardAnswer).
 func (r hostRules) touchesPrivateState(ask hostAskDetails) bool {
 	private := func(text string) bool {
 		text = strings.ToLower(filepath.ToSlash(text))

@@ -147,6 +147,9 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	if isStatesHook(args) {
 		return runStatesHook(args, stdout)
 	}
+	if isAgyGuard(args) {
+		return runAgyGuard(args, stdin, stdout)
+	}
 	ctx = withWorkerHost(ctx)
 	c := command{root: root, stdin: stdin, stdout: stdout, stderr: stderr}
 	if dispatcherHelp(args, stdout) {
