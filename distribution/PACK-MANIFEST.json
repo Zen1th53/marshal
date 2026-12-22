@@ -5361,8 +5361,8 @@
     },
     {
       "path": "internal/app/native_transport.go",
-      "sha256": "af734683fb36fc924f5792f7ae7cb79b3c8461ca86f0e96529b59857008f7921",
-      "bytes": 7994
+      "sha256": "c748f8c785e16c96c8ee22ecd2e1650e612ca291bc0a251d06f88c16949d1a34",
+      "bytes": 8666
     },
     {
       "path": "internal/app/native_transport_test.go",
@@ -18746,8 +18746,8 @@
     },
     {
       "path": "internal/tui/chat_startup.go",
-      "sha256": "189c193c54fb35d2f4c315e4c48d2aaaf42de9c07d923b455a9061780db7b074",
-      "bytes": 22866
+      "sha256": "b375d7eddd7042c66bf2d4d317b196e639359651bb2e8141883c017fbf657afe",
+      "bytes": 24159
     },
     {
       "path": "internal/tui/chat_state_test.go",
@@ -18996,8 +18996,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "4e8521904208ed2eda4f3705d967803529f0c22354c5d1e150833605cd263bdc",
-      "bytes": 144660
+      "sha256": "6a04efa7403d08b4864129d28d359743ef6577d47cdeed17de958b727f654dce",
+      "bytes": 144995
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
@@ -20246,8 +20246,8 @@
     },
     {
       "path": "internal/tui/marshal_manual.go",
-      "sha256": "54241243a59f7ae450665a91e828be9e1ddf75e7c46be331cc9e038fcd1d9a0b",
-      "bytes": 43181
+      "sha256": "83daa60dbffc88f571dcbd45890ea5315f06e2fe1282e68f0049dbb787360e30",
+      "bytes": 43398
     },
     {
       "path": "internal/tui/marshal_manual_attempts.go",
@@ -20796,8 +20796,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "a8697a0ac9e3d5dc4226e93ecb8d91ca8ba1659708deea1839a2d1df48c86084",
-      "bytes": 50489
+      "sha256": "028d207b7f94c34e0948332deb68f6b9a080f713f29ac93984e48f2cf8788f21",
+      "bytes": 50530
     },
     {
       "path": "internal/tui/native_chat_default_test.go",
