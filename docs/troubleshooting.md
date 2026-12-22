@@ -133,6 +133,10 @@ accepting this reset to queued; increasing only the plan version or the run's
 artifact revision cannot reopen terminal work. Prior branches, worktrees and
 hand-in evidence remain available after replacement.
 
+### A Build Was Interrupted
+
+If the background Marshal ended while a worker was building, the order says that the build was interrupted. Nothing is built again by itself: press `y`, or tell the Marshal to build it. It starts afresh, and files the first worker left stay in the folder Marshal names. In Auto, the Board says that the run stopped because a build was interrupted; press `y` and confirm with `Enter` to continue it.
+
 ### How to Resume
 
 For work you stopped on the Board, choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. After a restart, reopen the project to recover its saved run:
