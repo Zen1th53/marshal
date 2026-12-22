@@ -2,37 +2,37 @@
  [1m[38;5;111mMARSHAL[0m[0m[38;5;245m · [0m"MCP memory PoC"                                                 [38;5;111m● [0m[1m[38;5;111mrunning[0m[0m[38;5;245m · [0m[1m12[0m[38;5;245m/53 done[0m[38;5;245m · [0m[38;5;245minbox [0m[38;5;215m2[0m[38;5;245m · [0m[38;5;245m14:02:31[0m 
 [2m                                                                                                                        [0m
 [2m      [0m [38;5;239m╭─[0m[1m KEYS [0m[38;5;239m──────────────────────────────────────────────────────────────────────────────────────────────────╮[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m [1mVIEWS[0m                                                [1mMANUAL[0m                                             [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1m1          [0m back to the Board                        [1m/marshal <step>[0m Manual: build review return merge [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Host view                                           close                             [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Memory view                         [1m/marshal build <task>[0m Rebuild carries the last    [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Providers view                                            hand-in. Hand-in stages     [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Plan view                                                 resolved conflicts.         [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Architecture view                   [1m--from-scratch[0m Add to build to start fresh        [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Verify view                                                                           [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Security view                      [1mBOARD[0m                                              [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open the classic transcript              [1mCtrl+K     [0m Open the working-tree diff            [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Return from the classic transcript to    [1mCtrl+K     [0m open the architecture summary or      [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m              the Board                                            browser review                        [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Show the active worker pane                                                                [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Show the Board and worker side by       [1mIN A VIEW[0m                                          [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m              side                                     [1ma  r  i    [0m memory: a keep/confirm, r reject      [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Focus the Board pane                                 candidates only, i evidence           [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Use Marshal's native chat view           [1mPgUp PgDn  [0m memory: scroll                        [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m                                                       [1mv          [0m providers: verify harness, Enter      [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m [1mHOME[0m                                                  [1mr          [0m providers: route around, then Enter   [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mEnter      [0m open the Marshal chat; with a            [1mo          [0m architecture: open in the browser     [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m              From-you card, answer yes                                                                  [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mw          [0m open the Web Board: every card          [1mMARSHAL[0m                                            [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1ms          [0m say it to the Marshal, Enter             [1mCtrl+K     [0m change the Marshal                    [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+X     [0m Stop (Ctrl+X or Shift+X twice)           [1mF11        [0m Switch focus between chat and Board   [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mq          [0m leave: q asks, then ⏎ leaves this        [1m/          [0m Open command completion               [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m              terminal                                 [1mspace  Ctrl+K[0m all actions; type to filter         [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1my          [0m do the safe step named under From you    [1mCtrl+K     [0m Open the keys help overlay            [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m decide the waiting card                  [1mCtrl+C     [0m interrupt; twice to exit              [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m run: stages, lanes, tasks, Activity                                                        [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m inbox: everything waiting for you       [1mMORE ACTIONS[0m                                       [38;5;239m│[0m[2m      [0m
-[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m readiness: checks, providers, limits     [1mCtrl+K     [0m List palette actions and commands     [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m [1mVIEWS[0m                                                [1mBOARD[0m                                              [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1m1          [0m back to the Board                        [1mCtrl+K     [0m Open the working-tree diff            [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Host view                           [1mCtrl+K     [0m open the architecture summary or      [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Memory view                                     browser review                        [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Providers view                                                                        [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Plan view                          [1mIN A VIEW[0m                                          [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Architecture view                   [1ma  r  i    [0m memory: a keep/confirm, r reject      [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Verify view                                     candidates only, i evidence           [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Security view                       [1mPgUp PgDn  [0m memory: scroll                        [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Open the classic transcript              [1mv          [0m providers: verify harness, Enter      [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Return from the classic transcript to    [1mr          [0m providers: route around, then Enter   [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m              the Board                                [1mo          [0m architecture: open in the browser     [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m Use Marshal's native chat view                                                             [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m                                                      [1mMARSHAL[0m                                            [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m [1mHOME[0m                                                  [1mCtrl+K     [0m change the Marshal                    [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mEnter      [0m open the Marshal chat; with a            [1mF11        [0m Switch focus between chat and Board   [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m              From-you card, answer yes                [1m/          [0m Open command completion               [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mw          [0m open the Web Board: every card           [1mspace  Ctrl+K[0m all actions; type to filter         [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1ms          [0m say it to the Marshal, Enter             [1mCtrl+K     [0m Open the keys help overlay            [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+X     [0m Stop (Ctrl+X or Shift+X twice)           [1mCtrl+C     [0m interrupt; twice to exit              [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mq          [0m leave: q asks, then ⏎ leaves this                                                          [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m              terminal                                [1mMORE ACTIONS[0m                                       [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1my          [0m do the safe step named under From you    [1mCtrl+K     [0m List palette actions and commands     [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m decide the waiting card                  [1mCtrl+K     [0m Review work                           [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m run: stages, lanes, tasks, Activity      [1mCtrl+K     [0m Show run status                       [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m inbox: everything waiting for you        [1mCtrl+K     [0m List models                           [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mCtrl+K     [0m readiness: checks, providers, limits     [1mCtrl+K     [0m Open native Codex                     [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mEsc        [0m close a view, help                       [1mCtrl+K     [0m Open native Claude                    [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1ma/A  m/M   [0m when asked: Auto / Manual                [1mCtrl+K     [0m Open native OpenCode                  [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m  [1mr          [0m on a pause or error card: report this    [1mCtrl+K     [0m Check for updates                     [38;5;239m│[0m[2m      [0m
+[2m      [0m [38;5;239m│[0m              (Report a problem form)                  [1mCtrl+K     [0m Open native Antigravity               [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m                                                                                                         [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m│[0m [38;5;245manonymous telemetry: off[0m                                                                                [38;5;239m│[0m[2m      [0m
 [2m      [0m [38;5;239m╰─[0m[38;5;245m Esc or ? closes · j/k scroll · 8 more lines [0m[38;5;239m───────────────────────────────────────────────────────────╯[0m[2m      [0m

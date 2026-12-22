@@ -1,4 +1,6 @@
+import hashlib
 import json
+import os
 import pathlib
 import shutil
 import signal
@@ -35,10 +37,38 @@ class CleanInstallSmokeTests(unittest.TestCase):
     def tearDownClass(cls):
         shutil.rmtree(cls.bin_dir, ignore_errors=True)
 
+    def setUp(self):
+        # The daemon is a real one. Nothing it keeps may be in the home folder,
+        # or in a folder shared with a Marshal, of whoever runs this test.
+        self.home = pathlib.Path(tempfile.mkdtemp(prefix="mh-")).resolve()
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        (self.home / "tmp").mkdir()
+        inherited = {
+            name: value
+            for name, value in os.environ.items()
+            if not name.startswith(("XDG_", "MARSHAL_", "CODEX_", "CLAUDE", "TMUX"))
+        }
+        self.env = {
+            **inherited,
+            "HOME": str(self.home),
+            "TMPDIR": str(self.home / "tmp"),
+            "MARSHAL_ISOLATE_BY_HOME": "1",
+            "MARSHAL_CLOUD_ENDPOINT": "off",
+            "MARSHAL_WEB_OPEN": "0",
+            "MARSHAL_NO_UPDATE_CHECK": "1",
+            "MARSHAL_NO_USAGE_PROBES": "1",
+        }
+
+    def isolated_folder(self):
+        """The folder this HOME's Marshal has instead of the shared ones."""
+        code = hashlib.sha256(f"{os.geteuid()}\0{self.home}".encode()).hexdigest()[:12]
+        return pathlib.Path("/tmp").resolve() / f"marshal-h{code}"
+
     def run_marshal(self, repo_path, *args, check=True):
         return subprocess.run(
             [str(self.marshal_bin), *args],
             cwd=repo_path,
+            env=self.env,
             capture_output=True,
             text=True,
             check=check,
@@ -74,6 +104,7 @@ class CleanInstallSmokeTests(unittest.TestCase):
         process = subprocess.Popen(
             [str(self.marshal_bin), "daemon"],
             cwd=repo_path,
+            env=self.env,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -125,8 +156,11 @@ class CleanInstallSmokeTests(unittest.TestCase):
                 self.assertTrue("bubblewrap" in doctor.stdout or "bwrap" in doctor.stdout)
             self.assertIn("[NOT_RUN]  codex", doctor.stdout)
 
+            isolated = self.isolated_folder()
+            self.addCleanup(shutil.rmtree, isolated, ignore_errors=True)
             daemon = self.start_daemon(repo_path)
             try:
+                self.assertTrue(isolated.is_dir(), "the daemon used the shared folders")
                 status = self.run_marshal(repo_path, "status")
                 self.assertIn("Run: none yet", status.stdout)
                 self.assertNotIn("tasks=", status.stdout)

@@ -70,7 +70,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		return append([]string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 			"--permission-prompt-tool", "stdio"}, more...)
 	}
-	rules, _ := json.Marshal(marshal.ClaudeRootDenyRules())
+	rules, _ := json.Marshal(append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...))
 	noRoot := `{"permissions":{"deny":` + string(rules) + `}}`
 	tools := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write"}
 	plannerDir := statepath.Path(root, "marshal")

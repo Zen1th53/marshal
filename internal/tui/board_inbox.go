@@ -52,7 +52,9 @@ func (w *Workspace) handleBoardInboxKey(ctx context.Context, event KeyEvent) boo
 			item, _ := w.inboxView.Current()
 			if d, ok := w.inboxView.Confirm(); ok {
 				if err := w.decideInbox(ctx, d); err != nil {
-					w.setOutput("Permission decision failed: "+err.Error(), true)
+					if !w.sayStillInHost(err) {
+						w.setOutput("Permission decision failed: "+err.Error(), true)
+					}
 				} else if item.ReassignTaskID() != "" && w.boardUI.decisionFocus == focusDecision {
 					w.closeDecisionFocus()
 				}

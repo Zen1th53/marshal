@@ -15,6 +15,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
+// OperatorFolder is the folder in the owner's home with the credential.
+const OperatorFolder = ".marshal-operator"
+
 // CredentialPath is deliberately independent of project and provider settings:
 // workers in another project must not inherit access to the operator credential.
 func CredentialPath() (string, error) {
@@ -22,7 +25,7 @@ func CredentialPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".marshal-operator", "credential"), nil
+	return filepath.Join(home, OperatorFolder, "credential"), nil
 }
 
 // DeniedTmuxSocketEnv names the socket of the tmux server around the terminal

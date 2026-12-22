@@ -204,7 +204,7 @@ func deferredCard(d v2Decision) v2Decision {
 // submitWaiting runs the choices that share the Board's own handlers. Their
 // outcome is the Board's answer, shown above the prompt, and the card stays
 // until the Board says the step is settled.
-func (a *consoleAttention) submitWaiting(q attentionQueue, d v2Decision, choice vm.Choice) (console.AttentionResult, bool) {
+func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionID, d v2Decision, choice vm.Choice) (console.AttentionResult, bool) {
 	w := a.w
 	switch choice.ID {
 	case manualTurnChoice, pauseContinueChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm", console.PlannerChoice:
@@ -226,7 +226,9 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, d v2Decision, choice 
 		}
 		w.clickChange(strings.TrimPrefix(choice.ID, "change."))
 	case "requirements.confirm":
-		if err := w.confirmRequirementsCard(d); err != nil {
+		if err := w.confirmRequirementsCard(d); stillInHost(err) != nil {
+			return a.waitForHost(id, stillInHost(err)), true
+		} else if err != nil {
 			return console.AttentionResult{Feedback: err.Error()}, true
 		}
 	case "architecture.open":

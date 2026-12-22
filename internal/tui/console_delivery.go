@@ -218,6 +218,19 @@ type consoleDelivery struct {
 	editor       *Composer
 	editing      control.QueuedMessage
 	exact        bool // the editor has the text word for word from the host's process
+	drawn        deliveryCard
+	drawnAt      time.Time
+}
+
+// deliveryCard is what a key answers in the list, as it is drawn.
+type deliveryCard struct {
+	message  control.Ref
+	state    string
+	removing bool
+}
+
+func (d *consoleDelivery) card(m control.QueuedMessage) deliveryCard {
+	return deliveryCard{message: m.ID, state: string(m.State), removing: d.removing == m.ID}
 }
 
 // limitNote says what the waiting messages wait for when that is a limit.
@@ -330,6 +343,10 @@ func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
 	}
 	if key == 'u' {
 		d.open = false
+		return true
+	}
+	if d.drawn != d.card(m) || !event.At.IsZero() && event.At.Sub(d.drawnAt) < handCardSettles {
+		// Another message took the place of the one that was answered.
 		return true
 	}
 	if m.State == "uncertain" {
@@ -501,6 +518,7 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 	w := thread.workspace()
 	room := home.Rows - 4 - used
 	if w == nil || room <= 0 {
+		c.delivery.drawn = deliveryCard{}
 		return nil
 	}
 	var lines []string
@@ -537,6 +555,13 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 		}
 	}
 	list := d.open && home.Keys && c.actor == "owner"
+	var drawn deliveryCard
+	if list && d.editor == nil && len(messages) > 0 {
+		drawn = d.card(messages[d.selected(messages)])
+	}
+	if drawn != d.drawn {
+		d.drawn, d.drawnAt = drawn, time.Now()
+	}
 	switch {
 	case list && d.editor != nil:
 		add("Edit the waiting message. Enter saves, Ctrl+J starts a new line, Esc leaves it as it was.", "")
