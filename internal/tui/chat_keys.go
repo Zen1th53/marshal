@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"strings"
 	"time"
@@ -27,6 +26,12 @@ func (w *Workspace) nativeChatFocused() bool {
 // handleNativeChatKey owns the keyboard while the chat composer is focused.
 // Keys it does not use (function keys, Ctrl+X, Ctrl+K) pass on.
 func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) bool {
+	if event.PasteCut {
+		w.notePasteCut(event.Paste)
+	}
+	if w.handleSplitKey(ctx, event) {
+		return true
+	}
 	if !w.nativeChatShown() || !w.nativeChatFocused() {
 		return false
 	}
@@ -154,15 +159,26 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 	return handled
 }
 
-// copyChatReply puts the Marshal's last reply on the clipboard through the
-// terminal (OSC 52).
+// copyChatReply sends the Marshal's last reply to the terminal's clipboard. No
+// terminal says whether it took it, so the note does not say so either.
 func (w *Workspace) copyChatReply(text string) {
 	if strings.TrimSpace(text) == "" {
 		w.chatNote(chat.Note, "Nothing to copy yet.")
 		return
 	}
-	if w.terminal != nil && w.terminal.out != nil && w.terminal.IsTerminal() {
-		_, _ = fmt.Fprintf(w.terminal.out, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text)))
+	if err := w.terminal.SendCopy(text); err != nil {
+		w.chatNote(chat.Note, "The last reply could not be sent to your terminal, so nothing was copied.")
+		return
 	}
-	w.chatNote(chat.Note, fmt.Sprintf("Copied the last reply (%d characters).", len([]rune(text))))
+	w.chatNote(chat.Note, fmt.Sprintf("Copy of the last reply sent to your terminal (%d characters).", len([]rune(text))))
+}
+
+// notePasteCut says that only the first part of a paste is in the input.
+func (w *Workspace) notePasteCut(text string) {
+	note := fmt.Sprintf("The paste arrived incomplete: only its first %d characters are here.", len([]rune(text)))
+	if w.nativeChatShown() && w.nativeChatFocused() {
+		w.chatNote(chat.Note, note)
+		return
+	}
+	w.setOutput(note, true)
 }

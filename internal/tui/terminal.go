@@ -3,6 +3,8 @@ package tui
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -72,11 +74,9 @@ const (
 	// KeyMouse carries an SGR mouse report. Mouse input is navigation-only in
 	// the frozen IA; it never bypasses the same confirmation path as a key.
 	KeyMouse
-	// KeyMarshalPick is the private sequence a click on [m] in the docked
-	// chat's title row sends the Board (marshalPickSeq): open the picker.
+	// KeyMarshalPick and KeyMarshalSlash came from a chat window Marshal did
+	// not draw. Nothing sends them now; their last reader's change removes them.
 	KeyMarshalPick
-	// KeyMarshalSlash is the private sequence the chat pane's Enter sends the
-	// Board while its input holds a /marshal line (marshalSlashSeq).
 	KeyMarshalSlash
 	KeyUnknown
 )
@@ -90,7 +90,12 @@ type KeyEvent struct {
 	MouseColumn  int // one-indexed terminal cell
 	MouseRow     int // one-indexed terminal row
 	MouseRelease bool
-	Raw          []byte
+	// Arrow and Alt tell a word move made with Alt and an arrow key from the
+	// other keys that mean the same.
+	Arrow, Alt bool
+	// PasteCut marks a paste of which only the first part arrived.
+	PasteCut bool
+	Raw      []byte
 	// At is when the bytes of a key read from the terminal arrived; zero
 	// for a key Marshal made itself (a click's key, a test). Keys that
 	// arrive together share it.
@@ -106,23 +111,93 @@ type KeyEvent struct {
 
 // Terminal handles raw mode, window sizing, resize signals, and ANSI escape sequences.
 type Terminal struct {
-	writerMu   sync.Mutex
 	in         io.Reader
-	out        io.Writer
+	out        io.Writer // a terminalWriter: the one way to the terminal
 	inFd       int
 	outFd      int
 	isTerm     bool
-	oldState   *term.State
 	resizeChan chan struct{}
 	readErr    error
 	readBuf    []byte
 	// readAt is when readBuf's bytes were read; readBurst marks that a
 	// letter or Enter was already taken from them, readPrev which one.
-	readAt     time.Time
-	readBurst  bool
-	readPrev   KeyEvent
+	readAt    time.Time
+	readBurst bool
+	readPrev  KeyEvent
+	// pasteCut is set once a paste grew over pasteMax; the rest of it is
+	// dropped until it ends.
+	pasteCut bool
+	// quiet is how long a lone ESC or a cut sequence waits for the rest.
+	quiet time.Duration
+
+	mu         sync.Mutex // guards what follows
+	oldState   *term.State
+	modes      terminalMode
+	mouseUsed  bool // reports may still be on their way
 	signals    chan os.Signal
 	signalDone chan struct{}
+	// ended is done once the terminal was handed back because the program was
+	// told to end or the terminal is gone.
+	ended  context.Context
+	endNow context.CancelFunc
+}
+
+// terminalMode is the set of modes Marshal has switched on in the terminal.
+type terminalMode uint8
+
+const (
+	modeAltScreen terminalMode = 1 << iota
+	modePaste
+	modeMouse
+)
+
+const (
+	altScreenOn, altScreenOff = "\x1b[?1049h", "\x1b[?1049l"
+	pasteOn, pasteOff         = "\x1b[?2004h", "\x1b[?2004l"
+	mouseOn, mouseOff         = "\x1b[?1000h\x1b[?1006h", "\x1b[?1006l\x1b[?1000l"
+	cursorOn, cursorOff       = "\x1b[?25h", "\x1b[?25l"
+	pasteStart, pasteEnd      = "\x1b[200~", "\x1b[201~"
+)
+
+// undo is what switches the modes off again, the last one on first.
+func (m terminalMode) undo() string {
+	if m == 0 {
+		return ""
+	}
+	out := ""
+	if m&modeMouse != 0 {
+		out += mouseOff
+	}
+	if m&modePaste != 0 {
+		out += pasteOff
+	}
+	out += "\x1b[0m" + cursorOn
+	if m&modeAltScreen != 0 {
+		out += altScreenOff
+	}
+	return out
+}
+
+// switchMode writes on or off for one mode and keeps the set. A mode counts as
+// on before its bytes are written, and as off only after.
+func (t *Terminal) switchMode(m terminalMode, on bool, seq string) {
+	set := func() {
+		t.mu.Lock()
+		if on {
+			t.modes |= m
+		} else {
+			t.modes &^= m
+		}
+		t.mouseUsed = t.mouseUsed || t.modes&modeMouse != 0
+		t.mu.Unlock()
+	}
+	if on {
+		set()
+	}
+	fmt.Fprint(t.out, seq)
+	if !on {
+		set()
+	}
 }
 
 // NewTerminal creates a terminal wrapper for the given reader and writer.
@@ -133,7 +208,12 @@ func NewTerminal(in io.Reader, out io.Writer) *Terminal {
 		inFd:       -1,
 		outFd:      -1,
 		resizeChan: make(chan struct{}, 4),
+		quiet:      escapeQuiet(os.Getenv),
 	}
+	if out != nil {
+		t.out = &terminalWriter{out: out, lost: t.handBack}
+	}
+	t.ended, t.endNow = context.WithCancel(context.Background())
 
 	if f, ok := in.(*os.File); ok {
 		t.inFd = int(f.Fd())
@@ -145,11 +225,23 @@ func NewTerminal(in io.Reader, out io.Writer) *Terminal {
 	return t
 }
 
-// MakeRaw puts the terminal into raw mode if stdin is a terminal.
+// escapeQuiet is how long nothing may follow an ESC before it is the Escape
+// key. Over a network the bytes of one key can arrive further apart.
+func escapeQuiet(getenv func(string) string) time.Duration {
+	if getenv("SSH_CONNECTION") != "" || getenv("SSH_TTY") != "" {
+		return 100 * time.Millisecond
+	}
+	return 30 * time.Millisecond
+}
+
+// MakeRaw puts the terminal into raw mode if stdin is a terminal. From then on
+// a signal that ends the program first gives the terminal back.
 func (t *Terminal) MakeRaw() error {
 	if !t.isTerm || t.inFd < 0 {
 		return nil
 	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
 	if t.oldState != nil {
 		return nil
 	}
@@ -159,40 +251,110 @@ func (t *Terminal) MakeRaw() error {
 	}
 	t.oldState = state
 
-	// Listen for window resize signals (SIGWINCH)
-	sigChan := make(chan os.Signal, 1)
+	resized := make(chan os.Signal, 1)
+	ending := make(chan os.Signal, 1)
 	done := make(chan struct{})
-	t.signals, t.signalDone = sigChan, done
-	signal.Notify(sigChan, syscall.SIGWINCH)
+	t.signals, t.signalDone = resized, done
+	signal.Notify(resized, syscall.SIGWINCH)
+	signal.Notify(ending, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGQUIT, syscall.SIGINT)
 	go func() {
+		defer signal.Stop(ending)
+		// A resize can go unannounced inside a multiplexer or while the
+		// program was stopped, so the size is also looked at.
+		look := time.NewTicker(time.Second)
+		defer look.Stop()
+		cols, rows := t.GetSize()
 		for {
 			select {
 			case <-done:
 				return
-			case <-sigChan:
-				select {
-				case t.resizeChan <- struct{}{}:
-				default:
+			case <-ending:
+				// A second signal has its ordinary effect.
+				signal.Stop(ending)
+				t.handBack()
+				continue
+			case <-resized:
+				cols, rows = t.GetSize()
+			case <-look.C:
+				c, r := t.GetSize()
+				if c == cols && r == rows {
+					continue
 				}
+				cols, rows = c, r
+			}
+			select {
+			case t.resizeChan <- struct{}{}:
+			default:
 			}
 		}
 	}()
 	return nil
 }
 
-// Restore restores the terminal to its previous state.
+// handBack returns the terminal to its owner at once and ends the reading of
+// keys, so that the workspace leaves in its ordinary way. Nothing painted
+// after it reaches the terminal.
+func (t *Terminal) handBack() {
+	t.mu.Lock()
+	undo, state := t.modes.undo(), t.oldState
+	t.modes, t.oldState = 0, nil
+	t.mu.Unlock()
+	if w, ok := t.out.(*terminalWriter); ok {
+		w.handBack(undo)
+	}
+	if state != nil {
+		_ = term.Restore(t.inFd, state)
+	}
+	if t.endNow != nil {
+		t.endNow()
+	}
+}
+
+// Restore switches off what is still on and returns the terminal to its
+// previous state. Calling it again changes nothing.
 func (t *Terminal) Restore() error {
+	t.mu.Lock()
 	if t.signals != nil {
 		signal.Stop(t.signals)
 		close(t.signalDone)
 		t.signals, t.signalDone = nil, nil
 	}
-	if t.oldState != nil && t.inFd >= 0 {
-		err := term.Restore(t.inFd, t.oldState)
-		t.oldState = nil
-		return err
+	undo, state, mouse := t.modes.undo(), t.oldState, t.mouseUsed
+	t.modes, t.oldState, t.mouseUsed = 0, nil, false
+	t.mu.Unlock()
+	if undo != "" {
+		fmt.Fprint(t.out, undo)
 	}
-	return nil
+	if w, ok := t.out.(*terminalWriter); ok {
+		// Whoever restores has stopped painting; its last words may be read.
+		w.reopen()
+	}
+	if state == nil || t.inFd < 0 {
+		return nil
+	}
+	if mouse {
+		t.dropLateReports()
+	}
+	return term.Restore(t.inFd, state)
+}
+
+// dropLateReports reads away mouse reports the terminal sent before it
+// switched them off: the shell would take them for typed text.
+func (t *Terminal) dropLateReports() {
+	buf := make([]byte, 1024)
+	for end := time.Now().Add(500 * time.Millisecond); time.Now().Before(end); {
+		fds := []unix.PollFd{{Fd: int32(t.inFd), Events: unix.POLLIN}}
+		n, err := unix.Poll(fds, 50)
+		if err == unix.EINTR {
+			continue
+		}
+		if err != nil || n == 0 || fds[0].Revents&unix.POLLIN == 0 {
+			return
+		}
+		if n, err := unix.Read(t.inFd, buf); n <= 0 || err != nil {
+			return
+		}
+	}
 }
 
 // ResizeEvents returns a channel triggered when the terminal window changes dimensions.
@@ -243,22 +405,22 @@ func (t *Terminal) ClearToEndOfLine() {
 // is untouched while the workspace runs, and LeaveAltScreen restores it exactly
 // as it was, so a session leaves no UI fragments behind in the shell.
 func (t *Terminal) EnterAltScreen() {
-	fmt.Fprint(t.out, "\x1b[?1049h")
+	t.switchMode(modeAltScreen, true, altScreenOn)
 }
 
 // LeaveAltScreen returns to the primary screen buffer.
 func (t *Terminal) LeaveAltScreen() {
-	fmt.Fprint(t.out, "\x1b[?1049l")
+	t.switchMode(modeAltScreen, false, altScreenOff)
 }
 
 // EnableBracketedPaste instructs the terminal to frame pasted text in \x1b[200~ ... \x1b[201~.
 func (t *Terminal) EnableBracketedPaste() {
-	fmt.Fprint(t.out, "\x1b[?2004h")
+	t.switchMode(modePaste, true, pasteOn)
 }
 
 // DisableBracketedPaste turns off bracketed paste mode on terminal cleanup.
 func (t *Terminal) DisableBracketedPaste() {
-	fmt.Fprint(t.out, "\x1b[?2004l")
+	t.switchMode(modePaste, false, pasteOff)
 }
 
 // EnableMouse enables SGR mouse reporting. SGR reports full terminal
@@ -266,22 +428,22 @@ func (t *Terminal) DisableBracketedPaste() {
 // navigation surface can offer the same focused controls to keyboard and
 // mouse users without guessing a target.
 func (t *Terminal) EnableMouse() {
-	fmt.Fprint(t.out, "\x1b[?1000h\x1b[?1006h")
+	t.switchMode(modeMouse, true, mouseOn)
 }
 
 // DisableMouse restores the terminal's ordinary mouse behaviour on cleanup.
 func (t *Terminal) DisableMouse() {
-	fmt.Fprint(t.out, "\x1b[?1006l\x1b[?1000l")
+	t.switchMode(modeMouse, false, mouseOff)
 }
 
 // HideCursor hides the terminal text cursor.
 func (t *Terminal) HideCursor() {
-	fmt.Fprint(t.out, "\x1b[?25l")
+	fmt.Fprint(t.out, cursorOff)
 }
 
 // ShowCursor restores the terminal text cursor.
 func (t *Terminal) ShowCursor() {
-	fmt.Fprint(t.out, "\x1b[?25h")
+	fmt.Fprint(t.out, cursorOn)
 }
 
 // GetSize returns current terminal (width, height). Defaults to (100, 30) if non-interactive.
@@ -311,31 +473,39 @@ func (t *Terminal) ReadKey() (KeyEvent, error) { return t.ReadKeyContext(context
 
 // ReadKeyContext waits for file input or a cancellation pipe so cancellation can
 // release the reader without closing the operator's shared stdin descriptor.
+// After the terminal was handed back it returns io.EOF.
 func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
+	if t.ended != nil {
+		// Before the wait, so that the wait ends with either of the two.
+		both, cancel := context.WithCancel(ctx)
+		defer cancel()
+		defer context.AfterFunc(t.ended, cancel)()
+		ctx = both
+	}
+	stopped := func(err error) (KeyEvent, error) {
+		if t.ended != nil && t.ended.Err() != nil {
+			err = io.EOF
+		}
+		return KeyEvent{}, err
+	}
 	empty := 0
-	pasteScan := len("\x1b[200~")
+	pasteScan := len(pasteStart)
 	for {
 		if err := ctx.Err(); err != nil {
-			return KeyEvent{}, err
+			return stopped(err)
 		}
+		// wait is how long the buffered bytes may stay undecided, 0 for as
+		// long as it takes.
+		wait := time.Duration(0)
 		if len(t.readBuf) > 0 {
-			// Search only newly received paste bytes, including the terminator boundary.
-			incompletePaste := false
-			if bytes.HasPrefix(t.readBuf, []byte("\x1b[200~")) {
-				if pasteScan > len(t.readBuf) {
-					pasteScan = len("\x1b[200~")
-				}
-				incompletePaste = bytes.Index(t.readBuf[pasteScan:], []byte("\x1b[201~")) < 0
-				if incompletePaste {
-					pasteScan = len(t.readBuf) - len("\x1b[201~") + 1
-					if pasteScan < len("\x1b[200~") {
-						pasteScan = len("\x1b[200~")
-					}
-				}
-			}
 			var evt KeyEvent
 			consumed := 0
-			if !incompletePaste {
+			if bytes.HasPrefix(t.readBuf, []byte(pasteStart)) {
+				evt, consumed, pasteScan = t.takePaste(pasteScan)
+				wait = t.pasteQuiet()
+			} else if t.timed() && t.readErr == nil && unfinishedEscape(t.readBuf) {
+				wait = max(t.quiet, time.Millisecond)
+			} else {
 				evt, consumed = ParseNextKey(t.readBuf)
 			}
 			if consumed > 0 {
@@ -348,12 +518,23 @@ func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 		if t.readErr != nil {
 			return KeyEvent{}, t.readErr
 		}
-		buf := make([]byte, 4096)
-		if t.inFd >= 0 && ctx.Done() != nil {
-			if err := waitForKey(ctx, t.inFd); err != nil {
-				return KeyEvent{}, err
+		if t.timed() {
+			left := time.Duration(-1)
+			if wait > 0 {
+				left = max(0, wait-time.Since(t.readAt))
+			}
+			ready, err := waitForKey(ctx, t.inFd, left)
+			if err != nil {
+				return stopped(err)
+			}
+			if !ready {
+				evt, consumed := t.decideQuiet()
+				t.readBuf = t.readBuf[consumed:]
+				t.stampKey(&evt)
+				return evt, nil
 			}
 		}
+		buf := make([]byte, 4096)
 		n, err := t.in.Read(buf)
 		t.readErr = err
 		if n == 0 && err == nil {
@@ -372,6 +553,92 @@ func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 		}
 		t.readBuf = append(t.readBuf, buf[:n]...)
 	}
+}
+
+// pasteMax is the most of one paste that is taken.
+const pasteMax = 4 << 20
+
+// pasteQuiet is how long nothing may arrive inside a paste before it counts as
+// ended, a second or three over a network: a lost end marker would swallow
+// every later key.
+func (t *Terminal) pasteQuiet() time.Duration { return max(30*t.quiet, time.Second) }
+
+// timed reports whether the reader can stop waiting for input by itself.
+func (t *Terminal) timed() bool { return t.inFd >= 0 }
+
+// unfinishedEscape reports whether b is a lone ESC or the first part of a
+// sequence: what it is depends on what follows.
+func unfinishedEscape(b []byte) bool {
+	if b[0] != 0x1b {
+		return false
+	}
+	if len(b) == 1 {
+		return true
+	}
+	_, n := ParseNextKey(b)
+	return n == 0
+}
+
+// decideQuiet decides the bytes nothing has followed: a lone ESC is the Escape
+// key, and so is one before a single "[" or "O" that was typed; the rest of a
+// cut sequence means nothing and is dropped, never typed.
+func (t *Terminal) decideQuiet() (KeyEvent, int) {
+	b := t.readBuf
+	if bytes.HasPrefix(b, []byte(pasteStart)) {
+		return t.endPaste(len(b), len(b), true)
+	}
+	if len(b) <= 2 {
+		return KeyEvent{Type: KeyEsc, Raw: b[:1]}, 1
+	}
+	return KeyEvent{Type: KeyUnknown, Raw: b}, len(b)
+}
+
+// takePaste looks for the end of the paste readBuf starts with, from scan on;
+// nothing inside it is read as a key. It returns where to look next time.
+func (t *Terminal) takePaste(scan int) (KeyEvent, int, int) {
+	b := t.readBuf
+	if scan > len(b) || scan < len(pasteStart) {
+		scan = len(pasteStart)
+	}
+	if i := bytes.Index(b[scan:], []byte(pasteEnd)); i >= 0 {
+		evt, n := t.endPaste(scan+i, scan+i+len(pasteEnd), t.pasteCut)
+		return evt, n, 0
+	}
+	// The marker itself may be cut.
+	next := max(len(pasteStart), len(b)-len(pasteEnd)+1)
+	if limit := len(pasteStart) + pasteMax; len(b) > limit+len(pasteEnd) {
+		// Keep the first part, and the end for a marker that begins there.
+		t.pasteCut = true
+		tail := b[len(b)-len(pasteEnd)+1:]
+		t.readBuf = b[:limit+copy(b[limit:], tail)]
+		next = limit
+	}
+	return KeyEvent{}, 0, next
+}
+
+// endPaste is the paste whose text ends at end in readBuf.
+func (t *Terminal) endPaste(end, consumed int, cut bool) (KeyEvent, int) {
+	b := t.readBuf
+	t.pasteCut = false
+	text := b[len(pasteStart):min(end, len(pasteStart)+pasteMax)]
+	if cut {
+		// No half of a character, and no half of an end marker.
+		for i := 1; i < utf8.UTFMax && len(text) >= i; i++ {
+			if tail := text[len(text)-i:]; utf8.RuneStart(tail[0]) {
+				if !utf8.FullRune(tail) {
+					text = text[:len(text)-i]
+				}
+				break
+			}
+		}
+		for i := min(len(text), len(pasteEnd)-1); i > 0; i-- {
+			if bytes.HasPrefix([]byte(pasteEnd), text[len(text)-i:]) {
+				text = text[:len(text)-i]
+				break
+			}
+		}
+	}
+	return KeyEvent{Type: KeyPaste, Paste: string(text), PasteCut: cut, Raw: b[:consumed]}, consumed
 }
 
 // stampKey marks evt, just taken from readBuf, with when it arrived and
@@ -420,6 +687,14 @@ func ParseNextKey(b []byte) (KeyEvent, int) {
 	if b[0] == 0x1b {
 		if len(b) == 1 {
 			return KeyEvent{Type: KeyEsc, Raw: b[:1]}, 1
+		}
+
+		// Alt with an arrow, as some terminals send it: ESC, then the arrow.
+		switch {
+		case bytes.HasPrefix(b, []byte("\x1b\x1b[D")):
+			return KeyEvent{Type: KeyWordLeft, Arrow: true, Alt: true, Raw: b[:4]}, 4
+		case bytes.HasPrefix(b, []byte("\x1b\x1b[C")):
+			return KeyEvent{Type: KeyWordRight, Arrow: true, Alt: true, Raw: b[:4]}, 4
 		}
 
 		// Alt+b, Alt+f, Alt+d
@@ -490,9 +765,9 @@ func ParseNextKey(b []byte) (KeyEvent, int) {
 					case "D":
 						return KeyEvent{Type: KeyLeft, Raw: raw}, consumed
 					case "1;5D", "1;3D", "5D":
-						return KeyEvent{Type: KeyWordLeft, Raw: raw}, consumed
+						return KeyEvent{Type: KeyWordLeft, Arrow: true, Alt: seq == "1;3D", Raw: raw}, consumed
 					case "1;5C", "1;3C", "5C":
-						return KeyEvent{Type: KeyWordRight, Raw: raw}, consumed
+						return KeyEvent{Type: KeyWordRight, Arrow: true, Alt: seq == "1;3C", Raw: raw}, consumed
 					case "H", "1~":
 						return KeyEvent{Type: KeyHome, Raw: raw}, consumed
 					case "F", "4~":
@@ -531,10 +806,6 @@ func ParseNextKey(b []byte) (KeyEvent, int) {
 						return KeyEvent{Type: KeyF11, Raw: raw}, consumed
 					case "24~":
 						return KeyEvent{Type: KeyF12, Raw: raw}, consumed
-					case "9001~":
-						return KeyEvent{Type: KeyMarshalPick, Raw: raw}, consumed
-					case "9002~":
-						return KeyEvent{Type: KeyMarshalSlash, Raw: raw}, consumed
 					default:
 						return KeyEvent{Type: KeyUnknown, Raw: raw}, consumed
 					}
@@ -656,34 +927,50 @@ func ResolveTheme(mode ThemeMode) (ThemeMode, bool) {
 	return mode, IsUTF8()
 }
 
-// Bell rings the terminal under the writer lock.
+// Bell rings the terminal.
 func (t *Terminal) Bell() error {
-	t.writerMu.Lock()
-	defer t.writerMu.Unlock()
 	_, err := io.WriteString(t.out, "\a")
 	return err
 }
 
+// SendCopy asks the terminal to put text on its clipboard (OSC 52). No
+// terminal answers it, so nil means sent, not copied.
+func (t *Terminal) SendCopy(text string) error {
+	if t == nil || t.out == nil || !t.IsTerminal() {
+		return errors.New("no terminal")
+	}
+	_, err := fmt.Fprintf(t.out, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text)))
+	return err
+}
+
+// waitForKey waits until fd has something to read, for at most wait when that
+// is not negative, and reports whether it has.
+//
 // Keep the operator's descriptor blocking and under its owner's control.
 // Closing the private writer wakes poll even if no more keys arrive.
-func waitForKey(ctx context.Context, fd int) error {
+func waitForKey(ctx context.Context, fd int, wait time.Duration) (bool, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer r.Close()
 	defer w.Close()
 	stop := context.AfterFunc(ctx, func() { _ = w.Close() })
 	defer stop()
 	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}, {Fd: int32(r.Fd()), Events: unix.POLLIN}}
+	until := time.Now().Add(wait)
 	for {
-		_, err = unix.Poll(fds, -1)
+		ms := -1
+		if wait >= 0 {
+			ms = int((max(0, time.Until(until)) + time.Millisecond - 1) / time.Millisecond)
+		}
+		n, err := unix.Poll(fds, ms)
 		if err == unix.EINTR {
 			continue
 		}
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
-		return err
+		return n > 0, err
 	}
 }

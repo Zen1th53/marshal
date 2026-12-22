@@ -134,6 +134,8 @@ var excluded = map[string]bool{
 	// The Console status has the speed to show, not the samples behind it.
 	"Marshal.Rate":        true,
 	"Marshal.RateSamples": true,
+	// Sent as console.status.turn.
+	"Marshal.Turn": true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in
@@ -146,6 +148,7 @@ func TestFrameMapsEveryField(t *testing.T) {
 		reflect.TypeOf(vm.DecisionIdentity{}): reflect.TypeOf(Attention{}),
 		reflect.TypeOf(vm.Attention{}):        reflect.TypeOf(Attention{}),
 		reflect.TypeOf(vm.ConsoleStatus{}):    reflect.TypeOf(ConsoleStatus{}),
+		reflect.TypeOf(vm.TurnTime{}):         reflect.TypeOf(TurnStatus{}),
 		reflect.TypeOf(vm.LimitsStatus{}):     reflect.TypeOf(LimitsStatus{}),
 		reflect.TypeOf(vm.ResetsStatus{}):     reflect.TypeOf(ResetsStatus{}),
 		reflect.TypeOf(vm.ResetsBeside{}):     reflect.TypeOf(ResetsBeside{}),
@@ -502,6 +505,9 @@ var retained = map[string]string{
 
 	// The status line draws its own limits text until it reads these.
 	"ConsoleStatus.rate":          "model speed for the Console status line",
+	"TurnStatus.startedAt":        "the standalone status line counts the running turn from it",
+	"TurnStatus.endedAt":          "stops the turn time in the standalone status line",
+	"TurnStatus.firstWords":       "how long the first words took, beside the turn time",
 	"LimitsStatus.medium":         "limits text without reset times, for a narrower line",
 	"LimitsStatus.short":          "the tighter window alone, for the narrowest line",
 	"LimitsStatus.timed":          "whether the full limits text has a reset time, which picks the resets text",

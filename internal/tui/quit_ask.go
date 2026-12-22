@@ -36,10 +36,15 @@ type quitHold struct {
 	running  []string
 	openRun  bool
 	sessions []string
-	others   int
+	// others is how many other terminals show this Marshal, or
+	// othersUnknown.
+	others int
 	// chat is a Marshal chat that is open: quitting ends it.
 	chat bool
 }
+
+// othersUnknown is a count of other terminals nobody could give.
+const othersUnknown = -1
 
 const stillHereAfterStop = "Still here."
 const leaveAfterWork = "This terminal owns running work. Use Stop or let it finish, then leave with q."
@@ -80,6 +85,9 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 		note = "Quitting closes the Marshal chat."
 	default:
 		note = "Nothing is running."
+	}
+	if h.others == othersUnknown {
+		note += " Whether another terminal is open is not known."
 	}
 	return keys + " " + note
 }
@@ -246,7 +254,7 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 // sent what was typed to the Board, which drops it. With another terminal
 // still attached nothing moves: the focus is shared, and it is in use.
 func (w *Workspace) keysBackToChat(ctx context.Context, hold quitHold) {
-	if !hold.chat || hold.others > 0 {
+	if !hold.chat || hold.others != 0 {
 		return
 	}
 	if w.nativeChatShown() {
@@ -407,14 +415,14 @@ func (w *Workspace) tmuxClients(ctx context.Context) ([]string, error) {
 }
 
 // otherClients is how many terminals besides this one show this session;
-// 0 outside tmux or when tmux cannot say.
+// othersUnknown when that cannot be told.
 func (w *Workspace) otherClients(ctx context.Context) int {
 	if !w.isTmuxActive() {
-		return 0
+		return othersUnknown
 	}
 	cs, err := w.tmuxClients(ctx)
-	if err != nil || len(cs) < 2 {
-		return 0
+	if err != nil || len(cs) == 0 {
+		return othersUnknown
 	}
 	return len(cs) - 1
 }
