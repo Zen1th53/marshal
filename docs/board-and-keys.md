@@ -204,7 +204,7 @@ From Home, choose views by name in **Ctrl+K**. The views keep their own keys. Pr
 
 `/view board` leaves the [Console](console.md) for the Board, for this session. `/view console` returns to it.
 
-**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session. Workers run without a window: **Open worker <name>** shows what one prints. Provider sessions use tmux windows. To return from one, use tmux's own window keys: `F11` works only inside Marshal's screen. The **Architecture** browser action is available after choosing a work mode.
+**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session. Workers run without a window: **Open worker <name>** shows what one prints. A provider session is a [conversation of your own](providers.md#conversations-of-your-own) that Marshal draws; `F11` returns from it. The **Architecture** browser action is available after choosing a work mode.
 
 Use `w` to open the Web Board for task evidence. On the completion card, `d` opens the Web Board from the terminal and **View work** opens the Work tab in the browser. Answer approvals under **From you** on either Board. The terminal still accepts `/approve` for a pending authenticated decision.
 
@@ -223,7 +223,7 @@ Below them, **CONFIRMED BY YOU** lists the memory you confirmed, newest first, f
 
 ### Chat toggle and other actions
 
-**F11** switches between the Board and chat. From Home, use **Ctrl+K** to find **Review work**, **Show run status**, **List models**, **Check for updates** or a native provider session (Codex, Claude, OpenCode or Antigravity). The update check reports whether a release is available. To install, type `/update install` and confirm.
+**F11** switches between the Board and chat. From Home, use **Ctrl+K** to find **Review work**, **Show run status**, **List models**, **Check for updates** or a conversation of your own with Codex, Claude, OpenCode or Antigravity. The update check reports whether a release is available. To install, type `/update install` and confirm.
 
 ### Marshal chat
 

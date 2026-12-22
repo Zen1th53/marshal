@@ -248,7 +248,8 @@ The governed edition has no project contract, so these changes never make a cont
   the Marshal. In the governed edition, too, confirmed decisions, requirements and preferences go
   to the binding section, past the ten-record cap of optional recall; other confirmed records are
   optional context there.
-- **Native sessions** that start in the project get a briefing. It opens with a **Project memory
+- **Conversations of your own** (`/claude`, `/codex`, `/agy`, `/opencode`) do not get the briefing described here in 1.1.0, nor Marshal's MCP tools. What you say there still reaches the memory review.
+- **Native sessions** that get a briefing: it opens with a **Project memory
   (confirmed by the owner)** section listing the confirmed decisions, requirements and preferences.
   Then come the other agents' recent sessions: for a conversation episode, its start and its end.
   `/memory inject` chooses how the briefing is delivered (`auto`, `system-prompt`, `prompt` or

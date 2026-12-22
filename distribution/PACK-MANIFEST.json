@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "af5d234c9bba3f85e2f55923eb1448dd151b20dad53ca886b1b4027c88ebe7bf",
-      "bytes": 239681
+      "sha256": "f7ffc1bb850bbc45bfc5ac368eae9440e6a8b461b9d98dc07f4aef407c8b6912",
+      "bytes": 240158
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "c556185e82132028d3938bc47b491561c798ee9a8f6f3f29d3fa7257ee89c976",
-      "bytes": 74734
+      "sha256": "c99ff565af21674405fcb476cb0cdbf22b95f7cc99735e4ca5900b5ec65c12d9",
+      "bytes": 74746
     },
     {
       "path": "docs/bug-reports.md",
@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/console.md",
-      "sha256": "3335a84149c7ad8b90111d2fd753f3575a0cf4e5f2f605252680cbe9604951d1",
-      "bytes": 15505
+      "sha256": "b4f3106d698b95cf17e23ce63cc333ddda78cd3f5f960f1cf5e21da6a3df0c61",
+      "bytes": 16128
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -571,8 +571,8 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "bd0431bb449bf6811b39a3d095a98d58c5b4733ed4d32f33dc7771c4872bc11a",
-      "bytes": 34534
+      "sha256": "5fc3760a6090cc25c95b0f8bc0c7e964478636bac45090132d1bc595ab400d5a",
+      "bytes": 34505
     },
     {
       "path": "docs/how-it-works.md",
@@ -631,13 +631,13 @@
     },
     {
       "path": "docs/memory-and-mcp.md",
-      "sha256": "f351e9e36cf128e48cf3da016e0f3fd0af98afb8d7fd994520eb89d0cfc5dd32",
-      "bytes": 24130
+      "sha256": "b5f1fa95049322f997f571ba7eeb3ba9ea935935af64a637b71cea7e60b77292",
+      "bytes": 24310
     },
     {
       "path": "docs/providers.md",
-      "sha256": "dd72f292292891cbb3e89a686017a0cdfafd588a9e0eb29d27a3be41a604f5e7",
-      "bytes": 34205
+      "sha256": "528282210a125d7a2b355ef8de6c8d19ce67e61ca587d5844f8ddb10798c2f41",
+      "bytes": 33879
     },
     {
       "path": "docs/requirements.txt",
@@ -661,8 +661,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "13d29f4e2e697239a87d24c1c8b5b5caa476d95a05b501189dfbbe503ded6c97",
-      "bytes": 33170
+      "sha256": "2f2f4d7e067e1f592ae144a36b194ff9f9d38fec9a0fb14c5fa7be8a363313b6",
+      "bytes": 33228
     },
     {
       "path": "docs/upgrading.md",
@@ -25566,8 +25566,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_1.1.0.md",
-      "sha256": "205b9215362f30f61503f665074368fe78d03bbac72317f6fbe49daa8f424a21",
-      "bytes": 3279
+      "sha256": "981037ead76fe0c58b24929d315e8cb4b72a9ff4f319df9bbaf74cb190b78761",
+      "bytes": 3463
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
