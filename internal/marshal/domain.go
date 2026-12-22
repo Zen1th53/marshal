@@ -419,6 +419,8 @@ type Task struct {
 	ResultCommit     string
 	// ReviewWait records why a requested review of this hand-in could not start.
 	ReviewWait *ReviewWait `json:",omitempty"`
+	// LimitAsk is the open question about a provider or model without limit.
+	LimitAsk *LimitAsk `json:",omitempty"`
 	// WaitForTask is an observed prerequisite of a returned hand-in.
 	// Approved plan dependencies remain in DependsOn.
 	WaitForTask       string `json:",omitempty"`
@@ -867,6 +869,8 @@ type Run struct {
 	// DeliveredOverCheck says how the final check had ended when the owner of
 	// a Manual run delivered it without a pass.
 	DeliveredOverCheck *FinalCheckOverride `json:",omitempty"`
+	// LimitAsk is that question for the final check of a Manual run.
+	LimitAsk *LimitAsk `json:",omitempty"`
 }
 
 // PausedPlanDraft keeps the proposed scope and the source of existing tasks

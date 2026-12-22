@@ -484,6 +484,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	if stage != "review" {
 		defer writer.mu.Unlock()
+		defer func() {
+			retErr = s.settleLimitAsk(context.WithoutCancel(ctx), runID, taskID, stage, retErr)
+		}()
 	} else {
 		defer func() {
 			if retErr == nil {
@@ -508,6 +511,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			if saveErr != nil {
 				retErr = errors.Join(retErr, fmt.Errorf("could not record the review outcome: %w", saveErr))
 				return
+			}
+			if blocked.limit && !wait.Superseded && ctx.Err() == nil {
+				if err := s.recordReviewLimitAsk(context.WithoutCancel(ctx), runID, taskID, blocked); err != nil {
+					retErr = errors.Join(retErr, fmt.Errorf("could not save the question about the limit: %w", err))
+					return
+				}
 			}
 			if wait.Superseded || (blocked.wait.Provider != "" && ctx.Err() == nil) {
 				reply = taskID + " " + attemptOutcome + "."

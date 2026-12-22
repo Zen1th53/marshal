@@ -134,6 +134,10 @@ func (r *Runtime) agyWorkerDispatch(t marshal.Task, admission providerDispatch, 
 		return admission, false
 	}
 	if selected != admission.model {
+		q, preferred := r.agyQuota(now), usage.UsedModel("agy", admission.model)
+		if _, cooling := providerHealth.Cooling("agy", now); selected != preferred && (cooling || agyModelCooling(q, preferred, now) || q.OutOfLimit(preferred, now)) {
+			admission.spent = preferred
+		}
 		admission.model, admission.choice = selected, nil
 	}
 	return admission, true
