@@ -20,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/autolayer/decide"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -70,6 +71,7 @@ const (
 	factFromLimits   = "provider-limits"
 	factFromModels   = "model-list"
 	factFromLog      = "decision-log"
+	factFromRun      = "run"
 	factFromSensors  = "host-sensors"
 	factFromMeasures = "local-measurements"
 	factFromPlanner  = "marshal-provider"
@@ -104,6 +106,7 @@ type settingsObserver struct {
 	begun     bool
 	intents   store.SettingIntents
 	intentsAt time.Time
+	running   decide.Reading[int] // workers at the last look
 	silence   decide.Silence
 	silenceAt time.Time
 
@@ -186,6 +189,7 @@ func (o *settingsObserver) look(ctx context.Context, machine []decide.Machine, n
 		return
 	}
 	o.begun = true
+	o.countWorkers(ctx, machine, now)
 	for _, d := range o.decisions(ctx, record, machine, waiting, now) {
 		if errors.Is(ctx.Err(), context.Canceled) {
 			return // The host ends.
@@ -595,6 +599,32 @@ func (o *settingsObserver) machine() []decide.Machine {
 		})
 	}
 	return out
+}
+
+// countWorkers puts the number of running workers beside the readings of the
+// machine. When it grew since the last look, the smaller number counts: the
+// earlier readings do not yet show the memory of the workers that started.
+func (o *settingsObserver) countWorkers(ctx context.Context, machine []decide.Machine, now time.Time) {
+	count := decide.Reading[int]{Source: factFromRun, At: now}
+	_, run, err := o.store.LatestMarshalRun(ctx, o.project)
+	if err == nil {
+		count.Known = true
+		for _, task := range run.Value.Tasks {
+			if holdsWorkerSlot(task, marshal.Task{}) {
+				count.Value++
+			}
+		}
+	} else if errors.Is(err, model.ErrNotFound) {
+		count.Known = true // No run, so no worker.
+	}
+	beside := count
+	if o.running.Known && o.running.Value < count.Value {
+		beside.Value = o.running.Value
+	}
+	for i := range machine {
+		machine[i].Workers = beside
+	}
+	o.running = count
 }
 
 // machineCovered reports whether recent readings cover the time the rule needs.

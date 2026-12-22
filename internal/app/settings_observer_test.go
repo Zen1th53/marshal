@@ -14,6 +14,7 @@ import (
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
+	"github.com/Zen1th53/marshal/internal/autolayer/decide"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -953,5 +954,47 @@ func TestSettingsObserverMarshalChoice(t *testing.T) {
 	if m, e = decided(); m.Proposed.Text != "gpt-6.2" || !strings.Contains(m.Why, "selected for this provider") || !strings.Contains(e.Why, "starts with medium, the one selected") {
 		t.Fatalf("codex, selected: %+v %+v", m, e)
 	}
+	h.noCLIRan()
+}
+
+// Running workers already hold their memory, so the overall limit counts them.
+func TestSettingsObserverCountsRunningWorkers(t *testing.T) {
+	s, _ := marshalFixture(t, 2)
+	h := observeHost(t, s.Store, s.ProjectID)
+	count := func(want int) {
+		t.Helper()
+		machine := []decide.Machine{{At: h.trace.at}, {At: h.trace.at}}
+		h.countWorkers(t.Context(), machine, h.trace.at)
+		for _, m := range machine {
+			if !m.Workers.Known || m.Workers.Value != want {
+				t.Fatalf("workers %+v, want %d", m.Workers, want)
+			}
+		}
+	}
+	count(0) // No run.
+	startIntegrityRun(t, s, marshal.Budget{})
+	count(0)
+	setState := func(state marshal.TaskState) {
+		t.Helper()
+		run, revision, err := s.load(t.Context(), "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := range run.Tasks {
+			run.Tasks[i].State = state
+		}
+		if err := s.save(t.Context(), "run", run, revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setState(marshal.Dispatched)
+	count(0) // They just started: the readings are older than their memory use.
+	count(2)
+	h.looks(calmReading(), 5)
+	if in := decisionInput(h.latest("global-cap"), "workers-running"); in.Value.Text != "2" || in.Source != factFromRun {
+		t.Fatalf("recorded %+v", in)
+	}
+	setState(marshal.Queued)
+	count(0)
 	h.noCLIRan()
 }
