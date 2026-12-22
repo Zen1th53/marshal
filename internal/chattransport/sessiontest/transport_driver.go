@@ -37,7 +37,7 @@ type transportDriver struct {
 }
 
 func (d *transportDriver) Capabilities() chattransport.Capabilities {
-	return chattransport.Capabilities{Permissions: true, Resume: true}
+	return chattransport.Capabilities{Permissions: true, Resume: true, Limits: d.provider == "claude"}
 }
 
 func (d *transportDriver) Events() <-chan chattransport.Observation { return d.out }
@@ -167,6 +167,11 @@ func (d *transportDriver) Fork(context.Context, chattransport.SessionRef) (chatt
 }
 
 func (d *transportDriver) Limits(context.Context) (usage.Quota, error) {
+	if d.provider == "claude" {
+		// The transport saves what Claude says about its limits before it passes
+		// on the end of the turn. This reads that file and asks nobody.
+		return usage.ReadClaude(time.Now(), "", usage.ClaudeRateLimitCache()), nil
+	}
 	return usage.Quota{}, chattransport.Unsupported(d.provider, "reading limits")
 }
 

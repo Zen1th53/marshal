@@ -105,6 +105,7 @@ type Conversation struct {
 	// 1, session/journal has the records before it.
 	Oldest uint64             `json:"oldest"`
 	Queue  []QueuedMessage    `json:"queue"`
+	Limit  *QueueLimit        `json:"limit,omitempty"` // what waits, waits for this
 	Facts  *ConversationFacts `json:"facts"`
 }
 
@@ -122,6 +123,11 @@ type QueuedMessage struct {
 	RepeatedBy  string `json:"repeatedBy,omitempty"`
 	Text        string `json:"text"`
 	Shortened   bool   `json:"shortened,omitempty"` // queue/list has the whole text
+}
+
+// QueueLimit is control.QueueLimit for the browser.
+type QueueLimit struct {
+	Until string `json:"until,omitempty"` // not known without it
 }
 
 // ConversationFacts is control.SessionFacts for the browser.
@@ -293,6 +299,9 @@ func conversationForFrame(src ThreadSource) *Conversation {
 			}
 			return q
 		})
+		if limit := src.Queue.Limit; limit != nil {
+			out.Limit = &QueueLimit{Until: when(limit.Until)}
+		}
 	}
 	f := src.Facts
 	if f == nil {
