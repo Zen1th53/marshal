@@ -17366,8 +17366,8 @@
     },
     {
       "path": "internal/tui/board/console/status_test.go",
-      "sha256": "3db68672e18e68e9542c1f16c424bc8bf57b423482d8d20d1bd635d57412c6f6",
-      "bytes": 30678
+      "sha256": "5bd568834ddeae4e7c14980b6b8703da6df437466d69df62db07c91e97177993",
+      "bytes": 30702
     },
     {
       "path": "internal/tui/board/console/thread.go",
