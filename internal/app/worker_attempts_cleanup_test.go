@@ -247,6 +247,12 @@ func TestAdoptedProjectTakesNoOldAttempts(t *testing.T) {
 			}
 			saveTestWorker(t, original, "run", "a", nil)
 			output := saveTestOutput(t, original, "run", "a", "text")
+			journal := []string{"host-journal.db", "host-journal.db-wal", "host-journal.db-shm", "host-journal.db-journal", "host-journal.db.lock"}
+			for _, file := range journal {
+				if err := os.WriteFile(statepath.Path(original, file), []byte("original"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
 			target := filepath.Join(filepath.Dir(original), name+"-"+filepath.Base(original))
 			var err error
 			if copied {
@@ -269,6 +275,16 @@ func TestAdoptedProjectTakesNoOldAttempts(t *testing.T) {
 			}
 			if isGone(filepath.Join(target, rel)) != copied {
 				t.Errorf("saved output removed = %v, want %v", !copied, copied)
+			}
+			// A copy must not open the original's conversations and waiting
+			// messages. After a move this is the only journal.
+			for _, file := range journal {
+				if isGone(statepath.Path(target, file)) != copied {
+					t.Errorf("%s removed = %v, want %v", file, !copied, copied)
+				}
+				if data, err := os.ReadFile(statepath.Path(original, file)); copied && (err != nil || string(data) != "original") {
+					t.Errorf("the original's %s changed: %q %v", file, data, err)
+				}
 			}
 			if copied {
 				if records, err := WorkerAttempts(original); err != nil || len(records) != 1 || isGone(output) {

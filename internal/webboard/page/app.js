@@ -1839,7 +1839,7 @@
     if (f.decision) return "The Marshal is waiting on you: " + sentence(f.decision.title);
     if (n.stallWaiting) return sentence(n.stallWaiting);
     if (f.paused) return "The run waits for your choice." + (n.work ? " Work: " + sentence(n.work) : "");
-    if (n.notDeliveredBranch) return "Closed · not delivered. The merged work stays on the branch " + n.notDeliveredBranch + ". Tell the Marshal a new goal below.";
+    if (n.notDelivered) return "Closed · not delivered. " + n.notDelivered + " Tell the Marshal a new goal below.";
     if (f.lastRun) return n.work + ". Tell the Marshal a new goal below.";
     var ph = phase(f);
     if (ph === "finished") return "Finished: " + plural(merged(f), "task") + " " + completionWord(f) + (endedTaskWords(f) ? ", " + endedTaskWords(f) + "." : ".");
@@ -1918,9 +1918,9 @@
     else if (!blocked && ph === "planning" && !f.decision) emptyBox("home-empty", "The Marshal is planning", "Tasks appear in Work once the plan is ready. Its steps are in Activity.");
     else if (!blocked && ph === "finished") {
       var ended = endedTaskWords(f);
-      if (f.nowLine.notDeliveredBranch) {
-        emptyBox("home-empty", "Closed · not delivered", "The merged work stays on the branch " + f.nowLine.notDeliveredBranch + (f.nowLine.deliveryBranch ? "; " + f.nowLine.deliveryBranch + " was not changed" : "") +
-          ". What next? Tell the Marshal below.");
+      if (f.nowLine.notDelivered) {
+        emptyBox("home-empty", "Closed · not delivered", f.nowLine.notDelivered + (f.nowLine.deliveryBranch ? " " + f.nowLine.deliveryBranch + " was not changed." : "") +
+          " What next? Tell the Marshal below.");
       } else if (f.nowLine.manualDelivered) {
         var next = f.nowLine.verificationNext;
         if (next) emptyBox("home-empty", "Delivery", next);

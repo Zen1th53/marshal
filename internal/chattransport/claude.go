@@ -410,6 +410,8 @@ type claudeLine struct {
 	CostUSD   *float64        `json:"total_cost_usd"`
 	Event     json.RawMessage `json:"event"`
 	Message   json.RawMessage `json:"message"`
+	Detail    json.RawMessage `json:"tool_use_result"`
+	ModelMs   json.RawMessage `json:"duration_api_ms"`
 }
 
 type claudeBlock struct {
@@ -420,6 +422,7 @@ type claudeBlock struct {
 	Name      string          `json:"name"`
 	Input     json.RawMessage `json:"input"`
 	ToolUseID string          `json:"tool_use_id"`
+	ToolName  string          `json:"tool_name"` // of a tool_reference
 	Content   json.RawMessage `json:"content"`
 	IsError   bool            `json:"is_error"`
 }
@@ -436,11 +439,16 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 	}
 	// Claude reports its limits only in this stream now; keep the latest.
 	usage.RecordClaudeRateLimit(line)
-	p.turns.Record(line)
 	var l claudeLine
 	if json.Unmarshal(line, &l) != nil {
 		log.Printf("claude events v1: malformed event")
 		return nil
+	}
+	// The model time counts the whole session, except after a command that
+	// Claude answers without a model, such as /context. That one reports 0 and
+	// must not become the start of the next reply.
+	if l.Type != "result" || string(l.ModelMs) != "0" {
+		p.turns.Record(line)
 	}
 	switch l.Type {
 	case "system":
@@ -504,9 +512,13 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 			return nil
 		}
 		var out []Event
-		for _, b := range blocks(m.Content) {
+		content := blocks(m.Content)
+		for _, b := range content {
 			if b.Type == "tool_result" {
 				text := resultText(b.Content)
+				if report := helperReport(l.Detail); report != "" && len(content) == 1 && !b.IsError {
+					text = report
+				}
 				if !b.IsError {
 					text = OneLine(text, 160)
 				}
@@ -539,18 +551,39 @@ func blocks(raw json.RawMessage) []claudeBlock {
 	return nil
 }
 
+// helperReport is what a helper reported, from the detail that Claude sends
+// beside the result of its call. The result itself wraps the report in a long
+// fixed introduction. It is empty for every other result.
+func helperReport(detail json.RawMessage) string {
+	var d struct {
+		Agent   string          `json:"agentId"`
+		Status  string          `json:"status"`
+		Content json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(detail, &d) != nil || d.Agent == "" || d.Status != "completed" {
+		return ""
+	}
+	return strings.TrimSpace(resultText(d.Content))
+}
+
 // resultText reads a tool_result content, which is a string or a list of
-// text blocks.
+// text blocks. A search for tools answers with their names instead.
 func resultText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s
 	}
-	var parts []string
+	var parts, tools []string
 	for _, b := range blocks(raw) {
-		if b.Type == "text" {
+		switch {
+		case b.Type == "text":
 			parts = append(parts, b.Text)
+		case b.Type == "tool_reference" && b.ToolName != "":
+			tools = append(tools, b.ToolName)
 		}
+	}
+	if len(tools) > 0 {
+		parts = append(parts, strings.Join(tools, ", "))
 	}
 	return strings.Join(parts, " ")
 }

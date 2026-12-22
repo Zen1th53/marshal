@@ -91,9 +91,10 @@ func (r *Runtime) CommandRunControl(ctx context.Context, e CommandEnvelope, oper
 	case "cancel":
 		r.cancelRunTurns(result.Run)
 	case "resume":
-		if current.StoppedByOperator && (current.ParentRunID != "" || len(current.TaskLanes) != 0) {
-			// The Marshal owns task-lane admission and collection. It
-			// resumes these runs under the selected task's binding.
+		if current.StoppedByOperator && (current.ParentRunID != "" || len(current.TaskLanes) != 0 || current.Delivery == execution.DeliveryPreserveBranch) {
+			// The Marshal owns the admission and collection of these
+			// runs. It resumes them under the selected task's binding;
+			// a second executor here would run its tasks behind it.
 			break
 		}
 		start := r.resumeRun

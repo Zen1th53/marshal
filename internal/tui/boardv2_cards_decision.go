@@ -68,6 +68,8 @@ type v2Decision struct {
 	// deliveryDeferred marks a set-aside delivery or plan approval card that
 	// waits behind every active card; its one action brings it back.
 	deliveryDeferred bool
+	// listed marks the old worker records card with its list open.
+	listed bool
 }
 
 // v2Getenv is the environment the display check reads; tests replace it.
@@ -249,6 +251,13 @@ func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPa
 		// chat question or a paused run.
 		if _, paused := w.v2PauseNow(now); !paused {
 			found = append(found, crashDecision(id))
+		}
+	}
+	if !chatAsked && oldWorkersMayAsk(p) {
+		if d, ok := w.oldWorkersNow(); ok {
+			if _, paused := w.v2PauseNow(now); !paused {
+				found = append(found, d)
+			}
 		}
 	}
 	return found, preferred

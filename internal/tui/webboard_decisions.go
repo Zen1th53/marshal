@@ -40,6 +40,7 @@ const acceptWithoutDiagramChoice = "architecture.accept-without-diagram"
 //	inbox.decide, inbox.return  the inbox's own confirmation, on the request
 //	                            the card names, with the typed id of a hard
 //	                            gate and a return's reason
+//	old-workers.remove|keep|list what to do with the records of ended workers
 //	card.choose                 an ask, guard or "what next?" choice
 //	architecture.open           prepare the review for the Architecture section
 
@@ -48,6 +49,9 @@ const acceptWithoutDiagramChoice = "architecture.accept-without-diagram"
 func (w *Workspace) decisionRevision(d v2Decision) string {
 	if d.deliveryDeferred {
 		return d.key + ":deferred"
+	}
+	if d.listed {
+		return d.key + ":list"
 	}
 	if d.kind == decisionRequirements {
 		if c := d.requirements; c != nil {
@@ -106,6 +110,8 @@ func decisionChoices(d v2Decision) []vm.Choice {
 			} else if ref != "" && ref != "next:q" {
 				c.ID, c.Value = "card.choose", ref
 			}
+		case decisionOldWorkers:
+			c.ID = oldWorkersChoice(k.Key)
 		case decisionArchitecture:
 			if k.Key == "o" {
 				c.ID = "architecture.open"
@@ -283,6 +289,19 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 			return refused(err.Error())
 		}
 		done.Text = text
+		return done
+	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
+		text, err := w.decideOldWorkers(d.Revision, c.ID)
+		if errors.Is(err, errOldWorkersChanged) {
+			return staleCard("The old worker records changed. Look at the card again.")
+		}
+		if err != nil {
+			return refused(err.Error())
+		}
+		done.Text = text
+		if c.ID == oldWorkersRemove {
+			done.Status = "started"
+		}
 		return done
 	case "inbox.inspect":
 		if !w.boardInboxAvailable() || (!w.inboxView.Confirming() && w.composing()) {
