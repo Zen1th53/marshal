@@ -43,9 +43,9 @@ func runtimeRecoveryFixture(t *testing.T) (*Workspace, *proposalMCPLease) {
 	w := NewWorkspace(r.Store(), r.ProjectID(), "runtime-regression")
 	w.runtime = r
 	w.workDir = r.ProjectRoot()
-	l := &proposalMCPLease{id: "launch", owner: "owner", provider: "codex", active: true, dir: &briefingDir{}}
+	l := &proposalMCPLease{id: "launch", owner: "owner", provider: "codex", active: true, native: true, dir: &briefingDir{}}
 	w.proposalMCP.active = l
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {provider: "codex", role: "marshal-chat", state: "working", briefingDir: l.dir}}
+	holdChat(w, "codex", "", l.dir)
 	t.Cleanup(func() { w.Close(); _ = r.Close() })
 	if err := w.store.InitMCPProposals(t.Context()); err != nil {
 		t.Fatal(err)

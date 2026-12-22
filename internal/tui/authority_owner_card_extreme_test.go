@@ -51,6 +51,7 @@ func recordedDecisions(t *testing.T, rt *app.Runtime, object string) (decided []
 // expireDelivery lets the answer window of the delivered copy of req pass.
 func expireDelivery(t *testing.T, w *Workspace, req permission.Request) (id string, window time.Duration) {
 	t.Helper()
+	endChatTurn(w) // The Marshal's turn ended without an answer.
 	w.permissions.mu.Lock()
 	defer w.permissions.mu.Unlock()
 	if len(w.permissions.build.pending) != 1 {
@@ -382,7 +383,7 @@ func TestMemoryCardOfAChatEndsWithTheChat(t *testing.T) {
 			case "stopped":
 				w.revokeProposalLease(l)
 			case "restarted":
-				w.retireProposalMCPForResume(w.tmuxActiveWins["marshal-chat"])
+				w.retireProposalMCPForResume(l.dir)
 				w.chatRestarted()
 				bindWorkspaceMCP(t, w)
 			}

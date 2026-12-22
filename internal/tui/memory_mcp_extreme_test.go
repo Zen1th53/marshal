@@ -14,10 +14,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -168,14 +166,8 @@ func authorizeTestMemory(t *testing.T, w *Workspace, cfg proposalmcp.Config, all
 		t.Fatalf("candidate queue=%+v", batch)
 	}
 	req := batch[0]
-	// Test tmux is only a delivery sink. Runtime still mints the decision ID,
-	// and the authenticated parent handles the exact explicit MCP answer.
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(filepath.Join(bin, "tmux"))
-	t.Cleanup(tmux.ResetBinaryPath)
+	// The chat only takes delivery. Runtime still mints the decision ID, and
+	// the authenticated parent handles the exact explicit MCP answer.
 	if req.Kind == "project-contract" {
 		// The project contract is never put to the Marshal: it waits for the
 		// owner's Accept, which applies it. Routing it asks nobody.
@@ -558,7 +550,7 @@ func TestLiveMCPMemoryRecoveryRejectsForgedSourceAndChangedRequest(t *testing.T)
 }
 
 func TestLiveMCPMemoryRecoveryClosedOrChangedNativeOwner(t *testing.T) {
-	for _, boundary := range []string{"closed", "changed-session", "changed-pane-owner"} {
+	for _, boundary := range []string{"closed", "changed-session", "changed-chat"} {
 		t.Run(boundary, func(t *testing.T) {
 			w, _, cfg := liveMCPFixture(t)
 			c := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
@@ -571,13 +563,12 @@ func TestLiveMCPMemoryRecoveryClosedOrChangedNativeOwner(t *testing.T) {
 			if boundary == "closed" {
 				w.closeProposalMCP()
 			} else {
-				w.tmuxMu.Lock()
 				if boundary == "changed-session" {
-					w.tmuxActiveWins["marshal-chat"].sessionID = "foreign-native-session"
+					openedChat(t, w).setSession("foreign-native-session")
 				} else {
-					w.tmuxActiveWins["marshal-chat"].role = "worker"
+					// Another chat runs now, without this launch.
+					openChat(t, w, "codex", "native-session", nil)
 				}
-				w.tmuxMu.Unlock()
 			}
 			if w.recoverBoundMCPMemory(rows[0]) {
 				t.Fatal("inactive owner recovered authenticated request")

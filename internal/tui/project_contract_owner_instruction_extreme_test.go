@@ -21,9 +21,7 @@ import (
 // transcript observer, exactly as the TUI's chat watcher does.
 func ownerTypes(t *testing.T, w *Workspace, text string, at time.Time) importer.SessionTranscript {
 	t.Helper()
-	w.tmuxMu.Lock()
-	session := w.tmuxActiveWins["marshal-chat"].sessionID
-	w.tmuxMu.Unlock()
+	session := openedChat(t, w).SessionID()
 	tr := importer.SessionTranscript{SessionID: session, Messages: []importer.Message{{Role: "user", Content: text, Timestamp: at}}}
 	w.observeAuthenticatedMarshalProposals(tr)
 	return tr
