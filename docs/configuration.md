@@ -62,7 +62,7 @@ A new project (no saved settings and no goal or run history) asks for the work m
 
 ### Who Decides a Setting
 
-Marshal keeps one record of who may choose the value of each setting. The record changes nothing: every setting keeps the value it has, and today Marshal changes no setting on its own from what it measures.
+Marshal keeps one record of who may choose the value of each setting. The record changes nothing: every setting keeps the value it has. Marshal also keeps, on this computer only, how long checks took, how long workers were silent, how much memory they used and how long limits lasted. It changes no setting because of it.
 
 | Who decides | Settings |
 |---|---|
@@ -73,6 +73,10 @@ Marshal keeps one record of who may choose the value of each setting. The record
 - **You**: the choice is yours. Marshal may suggest a value. It changes `acceptance-mode` or `control` only when you ask it to, as described above. `console-display` holds the Console's status line and its Advanced switch; you change it in the Console, not in Settings.
 - **Marshal may, you override**: Marshal may choose the value when you have not set one. A value you set always wins.
 - **Nobody**: fixed by the build and shown for information.
+
+Only you can change your safety limits, checks, work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why. Worker commands and the worker test command cannot be given `sudo`, `doas` or a system package manager. A command you saved earlier stays, but a build refuses a saved `sudo` or `doas`.
+
+**What Marshal would choose.** Settings and `marshal doctor --verbose` can add one line to a setting: what Marshal would choose and why. Nothing is applied. They also say which values are pinned as yours, for example `pinned: you set this value`, and name a settings file that was changed outside Marshal.
 
 In the governed edition, a setting that its table below shows as locked is fixed too.
 
@@ -237,6 +241,8 @@ When Marshal sets up a project (on first open, or with `marshal init`), it creat
 > [!NOTE]
 > Project setup excludes `.marshal/` from Git tracking by appending it to `.git/info/exclude`, leaving your `.gitignore` untouched.
 
+Marshal always works with its own copies of the three `.yaml` files. If you edit one in your project, Marshal leaves your file as it is, does not use it, and warns you which file was changed.
+
 ---
 
 ## Command-Line Flags
@@ -272,9 +278,9 @@ marshal --json memory list
 | `MARSHAL_NO_MODIFY_PATH` | `1` stops `install.sh` from adding the install folder to a shell startup file. |
 | `MARSHAL_INSTALL_DEPS` | Accepted for compatibility. The installer always leaves dependencies to you. |
 | `MARSHAL_INSTALL_YES` | Accepted for compatibility. The installer always leaves dependencies to you. |
-| `MARSHAL_WEB_OPEN` | `1` opens the Web Board in your browser when the Board starts; `0` keeps it closed whatever `web-auto-open` says. `0` also keeps the architecture view from opening a tab. Use `/marshal web copy` to copy the private link. Unset (the default) follows `web-auto-open`, which is `off`: the Web Board still starts, and `w` or `/marshal web` opens it. |
+| `MARSHAL_WEB_OPEN` | `1` opens the Web Board in your browser when the Board starts; `0` keeps it closed whatever `web-auto-open` says. `0` also keeps the architecture view, `marshal architecture serve` and `marshal board --open` from opening a window or tab. Use `/marshal web copy` to copy the private link. Unset (the default) follows `web-auto-open`, which is `off`: the Web Board still starts, and `w` or `/marshal web` opens it. |
 | `MARSHAL_NO_USAGE_PROBES` | Any non-empty value stops Marshal from probing provider usage (the `agy` listing and `/usage` report, and the Codex app-server read the Web Board's Team page asks for); admission usage is then unknown, and unknown usage never bypasses quota. Codex limits are otherwise read from Codex's session log every 30 seconds; opening the Team page or pressing **Refresh limits** also asks `codex app-server`, at most once every 5 minutes per Codex home, for every signed-in home (`~/.codex` and `~/.codex-*`, one per account; an extra home whose sign-in names no user is never asked), shared by every Marshal process. |
-| `MARSHAL_REDUCED_MOTION` | Any value other than empty or `0` turns Board animation off. |
+| `MARSHAL_REDUCED_MOTION` | Any value other than empty or `0` turns Board animation in the terminal off. The Web Board follows your system's Reduce motion setting instead. |
 | `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification and OpenCode sessions opened from the Board, when no model was chosen with `/model select opencode`. It reaches the Board started by `marshal`. |
 | `MARSHAL_CODEX_TRUST_PROFILE` | Default edition: `off` stops Marshal from adding its trust profile to Codex launches. |
 | `BOARD_TRUECOLOR` | `1` draws the Board in 24-bit colour, as `COLORTERM=truecolor` or `24bit` does, for a terminal that takes 24-bit colour but does not set `COLORTERM`. |
@@ -328,31 +334,29 @@ run is never called verified.
 
 ### Chat transport
 
-The Marshal chat has two forms. The chat header shows which one is active.
-
-- **The provider's own interface** (the default, for every provider;
-  `/view chat tmux` selects it). The provider's own program runs in the docked
-  pane. What you send from the Board (for example with `s`) is typed into it.
-- **Marshal's own chat** (`/view chat native` selects it for the project).
-  Marshal shows the messages and replies itself and reads the provider's
-  answers as data. In this command `native` means Marshal's own chat, not the
-  provider's interface. Claude Code's permission asks then come to the Board
-  inbox. Codex can be used this way only when the installed Codex supports it.
-  If Marshal's own chat fails, the chat goes back to the provider's own
-  interface when tmux is available.
+Marshal draws the Marshal chat itself, on the left of the Board, whichever
+provider is the Marshal. It shows the messages and replies and reads the
+provider's answers as data. Claude Code's permission questions come to the
+Board under **From you**. If the installed provider is too old for this, or the
+chat cannot start, Marshal says why and starts nothing in its place.
 
 Each message you send is saved, with an ID, before it is sent, and each reply
 is matched to the message it answers. The same message is never delivered
-twice, also not after a restart. A message that was interrupted is kept and
+twice, also not after a restart. Messages you write while the Marshal is
+answering wait and go in order when the answer ends. A refused message comes
+back into the input. A message that was interrupted is kept and
 not sent again by itself, because the provider may already have received it.
-`/view chat pending` shows its ID and text, in both forms. Check the
+`/view chat pending` shows its ID and text. Check the
 provider's own history, then use `/view chat resolve <message-ID>` to mark it
-as dealt with without sending it again. While a message is still pending, a
-new one typed in Marshal's own chat comes back to the input. Messages waiting
-to be typed into the provider's own interface are kept across a restart too,
-and a network error never types an uncertain message again. In the provider's
-own interface Marshal can only watch the terminal, so it is less sure whether
-a message arrived than in its own chat.
+as dealt with without sending it again. `/view chat new` starts a new
+conversation. More is under [Marshal chat](board-and-keys.md#marshal-chat).
+
+A background Marshal that a terminal started ends by itself after five minutes
+in which nothing happens; one you start with `marshal serve` runs until you stop
+it. Once a Web Board link was opened it stays. All terminals of a project use
+the same one. An older Marshal does not join a newer one: it names both
+versions and leaves the running one alone. If the running one does not answer,
+Marshal says so, leaves it running and starts no second one.
 
 `marshal tui --serve-host` starts a `marshal serve` host, or attaches to the
 one that is running, and opens a Board that only shows and steers that host:

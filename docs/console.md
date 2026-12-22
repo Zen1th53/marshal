@@ -1,6 +1,6 @@
 # The Console
 
-The Console is a quieter view of the Board: what is happening now, the one thing that waits on you, a line to the Marshal and a status line, with the rest of the Board out of the way. It is opt-in, in the terminal and on the Web Board. The Board stays the default on both and is unchanged, and you can go back to it at any time.
+The Console is a quieter view of the Board: the conversation with the Marshal, what is happening now, the one thing that waits on you, and a status line, with the rest of the Board out of the way. It is opt-in, in the terminal and on the Web Board. The Board stays the default on both, and you can go back to it at any time.
 
 Opening the Console changes no project setting and nothing about the run. Work, cards and requests carry on as before, and an answer given in the Console is the same answer as on the Board.
 
@@ -9,7 +9,7 @@ Opening the Console changes no project setting and nothing about the run. Work, 
 | Where | Open | Leave |
 |---|---|---|
 | Terminal | Type `/view console` on the Board | `/view board` |
-| Web Board | **Open Console** next to the **Home** title | **Back to Board** at the bottom |
+| Web Board | **Open Console** next to the **Home** title | **More → Back to Board** |
 
 In the terminal the choice lasts for this session only: the next time you open Marshal, it starts in the Board. `/view classic` also leaves the Console, for the older transcript screen.
 
@@ -28,34 +28,37 @@ The left end of the status line says where your keys go.
 
 ### What you see
 
-- **In Manual**: the Marshal's latest reply and the work in progress.
-- **In Auto**: the goal, its progress through plan, architecture, build, review and deliver, what is happening now, the last three Activity lines and the Marshal's latest reply.
+- **The conversation** fills the Console once it has messages, and you can scroll back through it.
+- **In Auto, before that**: the goal, its progress through plan, architecture, build, review and deliver, what is happening now and the last three Activity lines.
 - **When nothing is going on**: "Nothing waits on you." on a dotted backdrop.
 
-The conversation itself appears here only when you use Marshal's own chat (`/view chat native`). It then fills the Console, and you can scroll back through it. It starts with the messages sent since this chat was launched: earlier history is not shown. A message that could not be delivered is marked "Not sent".
+A one-line answer to a `/` command appears above the prompt and the Console stays on screen. Press `Esc` to take it off. If you were in TYPE, `Esc` may also switch you to KEYS; `Tab` takes you back.
 
-With the provider's own chat, which is the default, the conversation stays in its tmux pane. The Console shows only the Marshal's latest reply, and it does not list messages that are still queued.
-
-The answer to a `/` command can bring the Board's Home back on screen until you dismiss it. Press `Esc` to return to the Console. If you were in TYPE, `Esc` may also switch you to KEYS; `Tab` takes you back.
+A new project asks for its work mode above the prompt: `[a/A] Auto · [m/M] Manual`. In TYPE it says `Tab, then` first, because the letters belong to your message there.
 
 ### What waits on you
 
-One card shows at a time, with "1 of N" when there are more. In KEYS:
+Everything that waits on you is a card above the prompt. One card shows at a time, with "1 of N" when there are more. In KEYS:
 
 - Press the key shown beside a choice (`y`, `n` or a number), then `Enter` a moment later to confirm. `Esc` cancels.
 - `←` and `→` move to the other cards.
 - When the card is about a hand-in with changed files, `d` opens the diff. `[` and `]` move between files, `j` and `k` scroll, and `d` or `Esc` closes it.
 
-Some answers ask for a note first, such as what to change when you return work. When the architecture waits for your review, `a` opens it on the Web Board: the map is shown only there. Any other card that shows no answer keys, such as a paused run, is answered on the Board (`/view board`) or on the Web Board.
+In Manual, `y`, then `Enter` runs the step the card names. **Ctrl+K** also lists Build, Review, Merge and Return for each task that allows them, and Build, Review and Merge ask for a second `Enter`. Some answers ask for a note first, such as what to change when you return work.
+
+When the architecture waits for your review, the card opens it on the Web Board: the map is shown only there. When a card has no key for what you want, it says where to find it, for example under **Ctrl+K**. Stop and leave are asked inside the Console too, and `Esc` returns to the same card and draft.
 
 ## The Console on the Web
 
+### The conversation
+
+The page shows your messages and the Marshal's replies, with bold text, lists, tables and inline code. A reply to a message you send from the Console shows its running time (**Elapsed**) and keeps the total when it ends (**Took**). "Conversation unavailable." means that no Marshal chat is open.
+
 ### The message box
 
-Write to the Marshal in the box at the bottom. `Enter` shows the message for a last look, and **Confirm** sends it. `Shift+Enter` starts a new line. The box can send only while a Marshal chat is open and its run is not closed; otherwise it is read-only.
+Write to the Marshal in the box at the bottom. `Enter` shows the message for a last look, and **Confirm** sends it. `Shift+Enter` starts a new line. In Manual the box also takes your order when no run is open: before the first one, between goals and after a delivery. `Enter` then sends it directly, as the box on Home does.
 
-> [!NOTE]
-> The Web Console does not show the conversation yet. It says "Conversation unavailable." where the messages would be. Read the Marshal's replies in the terminal chat. There is also no button to stop a reply.
+If the Marshal is still answering, your message waits and goes out when the answer ends. When the box cannot send, a line under it says why. Text you have not sent stays in this browser tab when you reload the page. There is no button to stop a single reply.
 
 ### Functions (Manual)
 
@@ -65,13 +68,17 @@ The buttons beside it show the work mode and the engine. You can change the mode
 
 ### An Auto goal
 
-In Auto, one card follows the goal: a headline, the goal, its progress through **Plan**, **Architecture**, **Build**, **Review** and **Deliver**, and the last three Activity lines. **Stop** and **Continue** appear when they apply. At the end the card offers **Approve delivery**, or a return with your reason. While the goal runs, the card's own field, **Add a note for Marshal**, replaces the message box.
+In Auto, one card follows the goal: a headline, the goal, its progress through **Plan**, **Architecture**, **Build**, **Review** and **Deliver**, and the last three Activity lines. **Stop** and **Continue** appear when they apply. While the goal runs, the card's own field, **Add a note for Marshal**, replaces the message box. When the goal has ended, the same field reads **Tell Marshal the next goal**, and you can choose the mode for it.
+
+At the end the delivery card offers **Deliver**, or **Ask for changes** with your reason. The card opens the changes of each merged task, file by file. **Ask for changes** sends your reason to the Marshal; nothing is delivered until you choose Deliver.
 
 ### What waits on you
 
-One card shows at a time, with "1 of N" when there are more. Answer with its buttons. **Open diff** shows the changes behind a hand-in, file by file, on the same card.
+One card shows at a time, with "1 of N" when there are more. **‹** and **›**, or `←` and `→` while the card is focused, show the others. Answer with the card's buttons. **Open diff** shows the changes behind a hand-in on the same card.
 
 With the card focused, a number key answers a question at once. In Auto, `y` or `n` chooses and `Enter` confirms. `Esc` cancels.
+
+The browser tab says what waits, for example "2 need you · Marshal" or "Working · Marshal". **More → Notify me** lets the browser show a silent notice when something new waits for you while the tab is hidden. It is off until you turn it on, and is remembered in that browser.
 
 ### Runs and tasks
 
@@ -79,78 +86,76 @@ The button at the end of the status line, **Runs** in Manual and **Tasks** in Au
 
 ## The status line
 
-The status line is the last line in the terminal and sits above the footer on the Web. Anything Marshal has no reading for is left out. When the line is too narrow, the less important elements go first.
+The status line is the last line in the terminal and on the Web. Anything Marshal has no reading for is left out, so a chosen element can be missing for a while. When the line is too narrow, the less important elements go first.
 
-| Element | In the terminal | On the Web |
-|---|---|---|
-| Mode | Auto, Manual or "choose mode" | Auto or Manual |
-| Engine and model | The Marshal's provider and model | The same |
-| Folder | The project name | Not shown yet |
-| Branch and dirty count | Not shown yet | Not shown yet |
-| Account plan | The plan of the Marshal's account | The same |
-| Task progress | Tasks done of the total, in Manual | Tasks done of the total |
-| Context gauge | How full the Marshal's context is | The same |
-| Tokens | Tokens in the Marshal's context | Tokens the run has used |
-| Limits | What is **left**: the week, or else the 5-hour window | What is **used**: the 5-hour window and the week |
-| CPU and temperature | Only when the computer is hot or busy | CPU while work runs, or the temperature while the thermal guard acts |
-| Time | The time | The same |
+| Element | What it shows |
+|---|---|
+| Mode | Auto, Manual or "choose mode" |
+| Engine and model | The Marshal's provider, model and effort |
+| Folder | The project name, in the terminal. Not shown on the Web yet. |
+| Branch and dirty count | Not shown yet, in either place |
+| Account plan | The plan of the Marshal's account |
+| Task progress | Tasks done of the total, and the running workers. In the terminal only in Manual. |
+| Context gauge | How full the Marshal's context is |
+| Tokens in context | Tokens in the Marshal's context on its last turn |
+| Limits | How much of each window is used and when it resets |
+| Model speed (t/s) | The Marshal's measured output speed |
+| Who resets next | Which limited account is due back first |
+| Turn time | How long the Marshal's current turn has been running. It stays empty in this version. |
+| CPU and temperature | Only when the computer is hot or busy |
+| Time | The time |
 
-The terminal also shows how many requests wait on you, and `adv` while [Advanced](#advanced-on-the-web) is on.
+How each figure is measured is under [Status line elements](board-and-keys.md#status-line-elements).
 
 ### Arranging it
 
-On the Web, choose **Status line** in the footer. Pick an arrangement, switch single elements on or off, and move them with the arrows or by dragging. **Save layout** asks you to confirm.
+On the Web, choose **More → Status line**. In the terminal, press `S` (capital) in KEYS. Pick an arrangement, switch single elements on or off, and move them. On the Web, **Save layout** asks you to confirm; in the terminal each change is saved at once.
 
 | Arrangement | Elements |
 |---|---|
-| Default (Marshal's pick) | Mode, engine and model, folder, branch, plan, task progress, limits, CPU and temperature |
-| Lean | Engine and model, branch, context |
-| Repository | Folder, branch, engine and model, context, tokens |
+| Default (Marshal's pick) | Mode, engine and model, folder, branch, plan, task progress, limits, model speed, CPU and temperature |
+| Lean | Engine and model, branch, context gauge |
+| Repository | Folder, branch, engine and model, context gauge, tokens |
 | Everything | All of them |
 
 The terminal and the Web share one saved arrangement, and it applies to all your projects.
 
-> [!NOTE]
-> Change the arrangement on the Web. In the terminal, `S` (capital) in KEYS opens the same editor, but it cannot save yet: it answers "Status not saved. Review the current settings." and keeps the saved arrangement.
+## Advanced
 
-## Advanced (on the Web)
+Advanced adds the detailed pages to the Console. It is off by default, and the terminal and the Web share the switch. On the Web, choose **More → Advanced** and confirm. In the terminal, press `A` (capital) in KEYS.
 
-Advanced adds the detailed pages to the Console. It is off by default. Choose **Advanced** in the footer of the Web Console and confirm. The same switch turns it off.
+| Page | On the Web | In the terminal |
+|---|---|---|
+| **Chat** | The Console itself | **Ctrl+K**, then `Chat` |
+| **Architecture** | The architecture map, its revisions, the details of each component, your notes and the review | `o` opens it on the Web Board |
+| **Logs** | Log lines by source and level, with search and **Live tail**. `Enter` opens a line and shows all of its text. | `L` |
+| **Tasks** | Tasks as Waiting, Building, Review and Done, with their details, diff and the actions available now | `t` |
+| **Reviews** | Review verdicts, findings and checks. They stay readable after a task is merged, until the next goal. | **Ctrl+K**, then `Reviews` |
+| **Limits** | Each provider account: plan, what is used, when it resets and where the figure comes from, with **Refresh limits** | **Ctrl+K**, then `Limits` |
+| **Host** | CPU, memory and temperature over the last two minutes, disk and jobs | `h` |
+| **Settings** | See [below](#settings-in-the-console) | **Ctrl+K**, then `Settings` |
+| **Security** | Marked **soon** and cannot be opened | The same |
 
-| Page | What it holds |
-|---|---|
-| **Chat** | The Console itself |
-| **Architecture** | The architecture map, its revisions, the details of each component, your notes and the review |
-| **Logs** | Log lines by source and level, with search and **Live tail**. Choose a line to see its fields. Secrets are masked. |
-| **Tasks** | Tasks as Waiting, Building, Review and Done, with their details, diff and the actions available now |
-| **Reviews** | Review verdicts, findings and checks |
-| **Limits** | Each provider account: plan, what is left, when it resets and where the figure comes from, with **Refresh limits** |
-| **Host** | CPU, memory and temperature over the last two minutes, disk and jobs |
-| **Settings** | See [below](#settings-in-the-console) |
-| **Security** | Marked **soon** and cannot be opened |
-
-You cannot switch provider accounts on the **Limits** page, and **Settings** here has no switch for reading your Claude sign-in.
-
-The terminal Console has no Advanced pages yet: with Advanced on, it shows only the `adv` mark and, in the key list and `Ctrl+K`, the unavailable **Security** line. Use the Board's own views there (`/view board`, then `Ctrl+K`), and the Web for the architecture map.
+Log times are local times, and secrets are masked. You cannot switch provider accounts on the **Limits** page.
 
 ### Settings in the Console
 
-With Advanced on, **Settings** shows the same settings as the Web Board's Settings page, with the current value, where it came from and when a change applies. Choosing a value applies it at once, with no separate confirmation. Text values have an **Apply** button. A locked setting says why.
+On the Web, with Advanced on, **Settings** shows the same settings as the Web Board's Settings page, with the current value, where it came from and when a change applies. Choosing a value applies it at once, with no separate confirmation. Text values have an **Apply** button. A locked setting says why.
 
 **Backdrop** turns the dotted background on or off, in the terminal too. **All settings** opens the Web Board's full page. Every setting is described in [Configuration](configuration.md#settings-reference).
 
 ## First use: a missing program
 
-On a project with no work yet, the Console tells you when an engine is missing: Claude Code, Codex, Antigravity (`agy`) or OpenCode. The card also reports a missing Git or tmux. Marshal only looks for the programs on your `PATH`. OpenCode can be a worker only: it cannot be the Marshal.
+On a project with no work yet, the Console tells you when an engine is missing: Claude Code, Codex, Antigravity (`agy`) or OpenCode. The card also reports a missing Git or tmux. Marshal only looks for the programs on your `PATH`.
 
-The card gives one reason in one line and, for Codex, Git and tmux, one command to install it when Marshal knows the command for your computer. For the other engines it gives the reason only; see [Providers](providers.md).
+The card gives each missing program one reason and the install command or link Marshal knows for your computer. Marshal never installs anything itself. Copy the command and run it in your own shell. On Linux it may start with `sudo`, so read it first. Then check again:
 
-Marshal never installs anything and never runs the command itself. Copy it and run it in your own shell. On Linux the command may start with `sudo`, so read it first. Then check again:
-
-| Where | Copy the command | Check again |
+| Where | Copy | Check again |
 |---|---|---|
-| Terminal, in KEYS | `c` | `1` |
-| Web | **Copy** | **Check again** |
+| Terminal, in KEYS | The key beside each command or link (`c`, then `2`, `3`, `4`) | `1` |
+| Web | **Copy** beside each one | **Check again** |
+
+When you install an engine while Marshal is open, Marshal notices it and chooses who plans by itself, as at the start.
 
 ## Themes and narrow screens
 

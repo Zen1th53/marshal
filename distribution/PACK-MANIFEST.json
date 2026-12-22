@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "42ee2f57cee85b20adad900484f3aa531bc066240c980bf0d11b921f8b46da1a",
-      "bytes": 232309
+      "sha256": "233660c8d48a1400b983ebfc960a51426f40af1263fdb5ca0c348f78e1bb7c45",
+      "bytes": 230580
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -526,8 +526,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "1894b951bec16657d2568663eadef779b1e98391a92a51de02a5970dcb645206",
-      "bytes": 35805
+      "sha256": "aa5236c7c7f6d0802e3514af25997fe09af0b4a20673a8ea72b8ef19af1b87e3",
+      "bytes": 35747
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "c94be8e974b429d529848425f8e91c4200b50940d2c99a3ce406c6f02727e1de",
-      "bytes": 70423
+      "sha256": "e06d331bf7ea440df00aa0cb92b25d6aa038ee1e831356844f142e26a44e8f91",
+      "bytes": 72901
     },
     {
       "path": "docs/bug-reports.md",
@@ -546,13 +546,13 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "6415f9cd619343a010e506a73d684d51e92a96cac87e9d977f91aefada349fd8",
-      "bytes": 50756
+      "sha256": "527ff916468f912c3e79b4a33d49dd122603674da85f41f5599dc0aa2a7e8ba1",
+      "bytes": 51739
     },
     {
       "path": "docs/console.md",
-      "sha256": "a1e66b9c3d80bdd1fa136396bcb713301992600d6c8822a5df5ec95662db1612",
-      "bytes": 10896
+      "sha256": "965237b5f7f7c3600594fe99e2d88d7e6f4492cc39fed306853aef545fd22029",
+      "bytes": 11920
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -561,8 +561,8 @@
     },
     {
       "path": "docs/faq.md",
-      "sha256": "ef024880297202dfc00d1a8a41c55405e7da4cf828ba6538808a1065a1fc85f4",
-      "bytes": 5056
+      "sha256": "256da25a3bbdd933c886bab3a068c7d875063fecf2fa3d8bf318942908872a2f",
+      "bytes": 5075
     },
     {
       "path": "docs/features.yaml",
@@ -571,23 +571,23 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "b61a0fc335922f5dadf27ec3b0f7d3d0792da794a9de5cb94e4759b6eabb3425",
-      "bytes": 33446
+      "sha256": "c59fb38badb8b219779bae7ec21302509471fb8663766ceb36e9d97a206c482d",
+      "bytes": 33168
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "09d846feedf27c90fd91ddf7de892ea2c0b901afe49b88c764632c3bd30df313",
-      "bytes": 56071
+      "sha256": "9e638684a4240aa69dcfcf9684a0340e472de96f373373ebcd6074f89f598540",
+      "bytes": 55657
     },
     {
       "path": "docs/index.md",
-      "sha256": "a33c9317c73aa9e1a202fde40a2d7e5d9133b7b2ab16b6438b3b963e9a69a9f6",
-      "bytes": 5198
+      "sha256": "697d51a23723195d2e827fd5f81de15c91ff8552e8f8baa957aa86b22f28cc97",
+      "bytes": 5116
     },
     {
       "path": "docs/installation.md",
-      "sha256": "eeedcf67b711ab4e8955d22a969f4a88385483a654d4af48e70bcc1e4b491f14",
-      "bytes": 7937
+      "sha256": "fdd60bf1403de80d7f629cb3c967a17f75a577342be33ae63607927bf9589261",
+      "bytes": 7959
     },
     {
       "path": "docs/legal/AI-CONTRIBUTION-POLICY.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "eb2dc63d6bf7eaaf24cbafb321fd8d845f4fc5836efae093fab40a25c915c073",
-      "bytes": 33797
+      "sha256": "560deee5a1538390f716ea2a6d901ea879a0129a57416e3501addcded668e158",
+      "bytes": 32672
     },
     {
       "path": "docs/requirements.txt",
@@ -661,13 +661,13 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "a46d242b842610ba5f5718249c089798a77e10f485a89c74bfb44241977a37c6",
-      "bytes": 31853
+      "sha256": "80e0b1a44826d23ccb021bbcd1280203661d3a57422765d7f0d7a7d75960be34",
+      "bytes": 32944
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "0b3ed5ccce2848fb9e81e7386b9485c78f60026cdd656c43873d14fa95143ebb",
-      "bytes": 15418
+      "sha256": "d120b9b2220065fb37f54d93cc2a0e7f93dc99de110fdbcf89709f462c98bc8d",
+      "bytes": 16239
     },
     {
       "path": "examples/01-codex-task.json",
