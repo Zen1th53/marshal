@@ -16796,8 +16796,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_limits.go",
-      "sha256": "0e3fa1cc8a1d05636f4b00bede98c4ccc04cacdce85b42a3cc07f535d0e26097",
-      "bytes": 8412
+      "sha256": "c810d48ed9582200c31683d098a799ec2e7be61c29d4a59f2778a5d04fb8b7df",
+      "bytes": 8474
     },
     {
       "path": "internal/tui/boardv2_collect_limits_test.go",
@@ -17941,8 +17941,8 @@
     },
     {
       "path": "internal/tui/limits_accounts_test.go",
-      "sha256": "83e0f26e917016910750901922a9de0023057de4ab5998c0370855c471f200ce",
-      "bytes": 11792
+      "sha256": "bc98f0fe53f9ae17f9080851b6282e519988752100dcad51ff1c3bd0d583d5fb",
+      "bytes": 13404
     },
     {
       "path": "internal/tui/limits_consistency_test.go",
@@ -21448,6 +21448,11 @@
       "path": "internal/usage/testdata/claude/trailing.json",
       "sha256": "26acaeec0ccd01cbeb7c30625b215036a618b12db7566eab3160029a0b340c98",
       "bytes": 362
+    },
+    {
+      "path": "internal/usage/testdata/codex-ratelimits-read.json",
+      "sha256": "688702378be8fe5d64eb6ebb3269df7db79eab89c411ee9f704d6f14635f7d94",
+      "bytes": 959
     },
     {
       "path": "internal/usage/testdata/fresh.jsonl",
