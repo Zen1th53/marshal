@@ -5985,6 +5985,11 @@
       "bytes": 4012
     },
     {
+      "path": "internal/app/setting_authority_keys_test.go",
+      "sha256": "95732adc7d16315893c5d8dc3b41da4aafca27b11ac6332c4e86997341098307",
+      "bytes": 1127
+    },
+    {
       "path": "internal/app/setting_proposal.go",
       "sha256": "2d87f6cb64797a22fa551875708a9f360db51d02e731e2612bfac6a54292deae",
       "bytes": 3697
@@ -8626,8 +8631,8 @@
     },
     {
       "path": "internal/constitution/constitution_test.go",
-      "sha256": "3242a3294da182836e077447d3b8e4ed31c45fe03f5be6f405137bfe269814ea",
-      "bytes": 12804
+      "sha256": "e2351ade39201dc526bd170e1aff22a481fe9e18baaca73e61779972804c0b6d",
+      "bytes": 12799
     },
     {
       "path": "internal/constitution/document_layout_test.go",
@@ -8666,8 +8671,8 @@
     },
     {
       "path": "internal/constitution/invariant.go",
-      "sha256": "0507c20116d2c56b8f24744c6cc4c06b60b8fa449e840494e2b055f4371f1191",
-      "bytes": 16228
+      "sha256": "8d028f9bb5ffd432cfb20f89b1160b0b96f60fdd6d8dcd39b65e1ea39b61884f",
+      "bytes": 16231
     },
     {
       "path": "internal/constitution/m07_acceptance_test.go",
@@ -15226,13 +15231,23 @@
     },
     {
       "path": "internal/store/settings_audit.go",
-      "sha256": "88dfd41489f7d453a1607363c2fde2e7c2090f2c5738c8c81e526573988e8f13",
-      "bytes": 4776
+      "sha256": "34d917b0e987f5011c5947b2f4ebb988928fb2a0bc2c066cce3e3589a64791a3",
+      "bytes": 4643
     },
     {
       "path": "internal/store/settings_audit_test.go",
       "sha256": "5fbf306337bca036c7523b17c2873b66fb22b0ed59e906d807a02d45ab7d871c",
       "bytes": 2878
+    },
+    {
+      "path": "internal/store/settings_authority.go",
+      "sha256": "1f57f9749a86de9882edb2fc0653c7d3cd85b77bd575ecb9c13d4e856d11f446",
+      "bytes": 6558
+    },
+    {
+      "path": "internal/store/settings_authority_test.go",
+      "sha256": "41d4c58f426733575f32424681cad5971342d0ec15f948bcdcff61cf89ae27d4",
+      "bytes": 12655
     },
     {
       "path": "internal/store/settings_decisions.go",
@@ -17356,8 +17371,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "a48b5e90b3a4f45ae5d56da374c03140ae07d6d2a5226c6798029775909bc42b",
-      "bytes": 147558
+      "sha256": "d4a1a8fffb4208e44abbb8c447f2887d6a6d98012fa1330b38d74e2a89b4cccb",
+      "bytes": 147228
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
@@ -19953,6 +19968,11 @@
       "path": "internal/tui/session_relaunch.go",
       "sha256": "519d44de62e4594dfb709e471a51e83e96a4242b985ef06db691de4ee035cfd9",
       "bytes": 374
+    },
+    {
+      "path": "internal/tui/settings_authority_test.go",
+      "sha256": "d3afedcbce8fdd3bd8d70edcb6c8bbba52841e92ebf6d8ad14058952c6694948",
+      "bytes": 2879
     },
     {
       "path": "internal/tui/settings_default.go",
