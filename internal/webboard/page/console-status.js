@@ -1,9 +1,9 @@
 const labels = {
   mode: "Mode", engine: "Engine and model", path: "Folder", branch: "Branch and dirty count",
-  plan: "Account plan", task: "Task progress", ctx: "Context gauge", tokens: "Tokens",
-  limits: "Limits", host: "CPU and temperature", time: "Time"
+  plan: "Account plan", task: "Task progress", ctx: "Context gauge", tokens: "Tokens in context",
+  limits: "Limits", resets: "Who resets next", rate: "Model speed (t/s)", host: "CPU and temperature", time: "Time"
 };
-const dropOrder = ["time", "tokens", "plan", "path", "branch", "ctx", "task", "limits", "engine", "host"];
+const dropOrder = ["rate", "time", "tokens", "plan", "path", "branch", "ctx", "task", "resets", "limits", "engine", "host"];
 const svgNS = "http://www.w3.org/2000/svg";
 const cpuLevels = [28, 46, 64, 82, 100];
 const enabled = layout => layout.filter(item => item.enabled).map(item => item.id);
@@ -39,19 +39,118 @@ function timestamp(now) {
   return Number.isFinite(ms) ? ms : Date.now();
 }
 
+// 812, 12.3k, 200k, 1.2M.
+function shortCount(n) {
+  if (n < 1000) return String(n);
+  const [size, unit] = n < 999950 ? [n / 1e3, "k"] : [n / 1e6, "M"];
+  return size.toFixed(1).replace(/\.0$/, "") + unit;
+}
+
+// The time until end as the Board writes it: whole units, rounded down.
+function left(end, now) {
+  const secs = Math.floor(end / 1000) - Math.floor(now / 1000);
+  if (secs <= 0) return "now";
+  const days = Math.floor(secs / 86400), hours = Math.floor(secs % 86400 / 3600), minutes = Math.floor(secs % 3600 / 60);
+  if (days) return days + "d" + (hours ? hours + "h" : "");
+  if (hours) return hours + "h" + (minutes ? pad2(minutes) + "m" : "");
+  return minutes ? minutes + "m" : "<1m";
+}
+
+// text with its countdown to end, written at sent, moved on to now.
+function countdown(text, end, sent, now) {
+  if (!Number.isFinite(end) || !Number.isFinite(sent)) return text;
+  const was = left(end, sent), is = left(end, now);
+  return text.includes("(" + was + ")") ? text.replace("(" + was + ")", "(" + is + ")") : text.replace(" " + was, " " + is);
+}
+
+// The Board writes the limits and resets texts, and sends no frame because a
+// minute passed. In between the page moves the countdowns, ages the reading
+// and takes back a figure whose reset has come: that is no fresh limit until
+// the provider reports again.
+function liveLimits(limits, sent, now, aged) {
+  if (!limits?.full) return null;
+  const stale = Boolean(limits.stale || aged);
+  const mark = text => text.replace(/ stale$/, "") + (stale ? " stale" : "");
+  const full = limits.full.replace(/ stale$/, "");
+  const week = full.search(/\bwk /);
+  // Each window apart: both can have the same time left.
+  const windows = [
+    ["5h", week < 0 ? full : full.slice(0, week).replace(/ · $/, ""), limits.reset5h],
+    ["wk", week < 0 ? "" : full.slice(week), limits.resetWk]
+  ].filter(([, text]) => text).map(([name, text, at]) => {
+    const end = Date.parse(at);
+    const used = text.match(/(\d+)% used/);
+    if (end <= now || !used) {
+      const awaiting = name + " reset · awaiting reading";
+      return { full: awaiting, brief: awaiting, used: -1, passed: end <= now };
+    }
+    return { full: countdown(text, end, sent, now), brief: name + " " + used[0], used: Number(used[1]), timed: end > now };
+  });
+  const tighter = windows.reduce((a, b) => b.used > a.used ? b : a);
+  const passed = windows.some(w => w.passed);
+  return {
+    full: mark(windows.map(w => w.full).join(" · ")),
+    medium: mark(passed ? windows.map(w => w.brief).join(" · ") : limits.medium),
+    short: mark(passed ? tighter.brief : limits.short),
+    timed: windows.some(w => w.timed),
+    peak: tighter.used < 0 ? null : tighter.used,
+    stale
+  };
+}
+
+function liveResets(resets, sent, now, aged) {
+  const end = Date.parse(resets?.at);
+  // An old reading says nothing about an only account's reset.
+  if (!resets?.full || end <= now || aged && resets.full.startsWith("resets ")) return null;
+  const move = form => form && {
+    full: countdown(form.full, end, sent, now),
+    medium: countdown(form.medium, end, sent, now),
+    short: countdown(form.short, end, sent, now),
+    tone: form.tone || ""
+  };
+  return { alone: move(resets), beside: move(resets.besideLimits) };
+}
+
+// The form of the resets element next to the limits element as drawn, so that
+// no reset time is on the line twice. Nothing: the element has no more to say.
+function resetsForm(resets, limits, tier) {
+  return limits?.timed && tier === "full" ? resets.beside : resets.alone;
+}
+
+function resetClock(end, now) {
+  const at = new Date(end), clock = formatClock(at);
+  return at.toDateString() === new Date(now).toDateString() ? clock :
+    at.toLocaleString("en-US", { month: "short", day: "numeric" }) + " " + clock;
+}
+
+// One line for each account the resets element counts. Only a provider with
+// several accounts has names for them.
+function accountLines(frame, now) {
+  const named = frame?.limits?.filter(entry => entry.room?.name) || [];
+  const own = named.filter(entry => entry.provider === frame.marshal?.provider);
+  return named.filter(entry => entry.provider === (own[0] || named[0]).provider).map(({ room }) => {
+    const back = Date.parse(room.returnsAt);
+    const state = room.state === "room" ? "has room now" : room.state !== "limited" ? "unknown" :
+      back <= now ? "awaiting reading" :
+      "limit reached" + (back > now ? " · back " + resetClock(back, now) + " (" + left(back, now) + ")" : "");
+    return room.name + " · " + state;
+  });
+}
+
 function readings(options, source = options.now ?? options.clock, fallback) {
   const { snapshot: frame, repository } = options;
   const instant = typeof source === "function" ? source() : source;
   const clock = source === undefined ? displayClock(frame, fallback) : formatClock(instant);
   const now = timestamp(instant);
   const { mode, status = {} } = frame?.console || {};
-  const { tasks, tokens, contextPct, limitsStale } = status;
+  const { tasks, tokens, contextPct, rate } = status;
   const { cpuPct, tempC } = frame?.system || {};
   const thermalGuard = Boolean(status.thermalGuard || frame?.system?.thermalGuard);
-  const { provider, model, modelDefault, weeklyPct, limit5hPct } = frame?.marshal || {};
+  const { provider, model, modelDefault, effort, contextUsed, contextWindow } = frame?.marshal || {};
   const accounts = frame?.limits?.filter(entry => provider && entry.provider === provider) || [];
   const account = accounts.find(entry => entry.dispatch) || accounts[0];
-  const modelLabel = modelDefault ? (model ? model + " (default)" : "default (model unknown)") : (model || "");
+  const modelName = modelDefault ? (model ? model + " (default)" : "default (model unknown)") : (model || "");
+  const modelLabel = [modelName, modelName && effort].filter(Boolean).join(" · ");
   const engineText = [provider, modelLabel].filter(Boolean).join(" ");
 
   const dirty = count(repository?.dirty) && repository.dirty > 0 ? repository.dirty : 0;
@@ -60,25 +159,14 @@ function readings(options, source = options.now ?? options.clock, fallback) {
   const taskValid = tasks?.total > 0 && count(tasks.done) && tasks.done <= tasks.total;
   const taskFailed = count(tasks?.failed) ? tasks.failed : 0;
 
-  // Limits rows also include worker models. Only the planner projection
-  // can advance a headline, even if another bucket has the same percentage.
-  function used(left, resets) {
-    if (!percent(left)) return null;
-    for (const reset of resets || []) {
-      if (Date.parse(reset.at) <= now && percent(reset.percentLeft)) left = reset.percentLeft;
-    }
-    return 100 - left;
-  }
-  const used5h = used(limit5hPct, frame?.marshal?.limit5hResets);
-  const usedWk = used(weeklyPct, frame?.marshal?.weeklyResets);
+  const { workers } = frame?.top || {}, { max } = frame?.lanes || {};
+  const workersText = workers > 0 && max > 0 ? "workers " + workers + "/" + max : "";
+
   // Match the Board quota deadline even when there is no new frame.
-  const stale = Boolean(limitsStale || account?.stale || account?.err ||
-    now - Date.parse(account?.asOf) >= (account?.freshForSec || 1800) * 1000);
-  const limitParts = [];
-  if (used5h !== null) limitParts.push("5h " + used5h + "% used");
-  if (usedWk !== null) limitParts.push("wk " + usedWk + "% used");
-  const limitText = limitParts.length ? limitParts.join(" · ") + (stale ? " stale" : "") : "";
-  const limitPeak = limitParts.length ? Math.max(used5h ?? -1, usedWk ?? -1) : null;
+  const aged = now - Date.parse(account?.asOf) >= (account?.freshForSec || 1800) * 1000;
+  const sent = Date.parse(frame?.now);
+  const limits = liveLimits(status.limits, sent, now, aged);
+  const resets = liveResets(status.resets, sent, now, aged);
 
   const showCpu = percent(cpuPct) && Boolean(frame?.console?.run === "working" || thermalGuard);
   const hostParts = [];
@@ -96,19 +184,17 @@ function readings(options, source = options.now ?? options.clock, fallback) {
       done: tasks.done,
       total: tasks.total,
       failed: taskFailed,
+      workers: workersText,
       text: tasks.done + "/" + tasks.total
     } : null,
-    ctx: percent(contextPct) ? { pct: contextPct, text: "ctx " + contextPct + "%" } : null,
-    tokens: count(tokens) ? { count: tokens, text: String(tokens) } : null,
-    limits: limitText ? {
-      used5h,
-      usedWk,
-      peak: limitPeak,
-      // The tighter window, for the compact line.
-      short: (used5h !== null && used5h === limitPeak ? "5h " : "wk ") + limitPeak + "% used" + (stale ? " stale" : ""),
-      stale,
-      text: limitText
+    ctx: percent(contextPct) ? {
+      pct: contextPct,
+      detail: contextUsed > 0 && contextWindow > 0 ? shortCount(contextUsed) + " of " + shortCount(contextWindow) + " tokens" : ""
     } : null,
+    tokens: count(tokens) && tokens > 0 ? shortCount(tokens) + " tok" : "",
+    limits,
+    resets: resets && { ...resets, accounts: accountLines(frame, now) },
+    rate: count(rate) ? (rate || "<1") + " t/s" : "",
     host: hostParts.length ? {
       cpuPct: showCpu ? cpuPct : null,
       thermalGuard,
@@ -231,8 +317,13 @@ function itemLabel(id, val, change) {
       change === "locked" ? " is fixed for this goal. Finish or close it to choose a mode for the next goal." :
       ". The mode is fixed during a goal and can change between goals.");
   }
-  if (id === "ctx") return labels.ctx + " · " + val.pct + "% used";
-  if (id === "task" && val.failed > 0) return labels.task + " · " + val.text + ", " + val.failed + " failed";
+  if (id === "ctx") return [labels.ctx, val.pct + "% used", val.detail].filter(Boolean).join(" · ");
+  if (id === "task") {
+    return labels.task + " · " + [val.text, val.failed > 0 && val.failed + " failed", val.workers].filter(Boolean).join(", ");
+  }
+  if (id === "limits") return labels.limits + " · " + val.full;
+  if (id === "resets") return [labels.resets + " · " + val.alone.full, ...val.accounts].join("\n");
+  if (id === "rate") return labels.rate + " · " + val + ". Output tokens per second of model time, over the last 10 replies.";
   const text = typeof val === "string" ? val : val.text;
   return labels[id] + " · " + text;
 }
@@ -242,8 +333,8 @@ function itemLabel(id, val, change) {
 // repository?: {path, branch, dirty}, now?: Date|number|string|(() => ...),
 // callbacks: {change?, engine?, mode?, details?}}.
 // Use validated preference JSON and the VM's ID/Name/Suggested/Layout presets.
-// Only pass display-safe repository data when available. Quota values from the VM
-// are remaining percentages and are converted to unambiguous % used everywhere.
+// Only pass display-safe repository data when available. The limits, resets and
+// speed come ready from the Board; between frames only their clock moves here.
 // Pass now on updates or call tick(now) from the page's shared clock (or rely on
 // #t-clock) so idle boards advance the clock without an extra polling loop.
 // Callbacks are capabilities: change(nextPreference) receives local edits,
@@ -296,6 +387,21 @@ export function renderStatus(root, options) {
     info.hidden = true;
   }
 
+  // The limits and resets elements shorten before anything is given up for
+  // them. The resets element depends on the limits form beside it.
+  function shorten(tier) {
+    const { limits, resets } = values;
+    const write = (el, text) => { el.querySelector(".cs-val").textContent = text; };
+    const beside = items.get("limits"), el = items.get("resets");
+    if (beside) write(beside, limits[tier]);
+    if (!el) return;
+    const form = resetsForm(resets, beside && limits, tier);
+    el.hidden = !form;
+    if (!form) return;
+    write(el, form[tier]);
+    el.className = "cs-item" + (form.tone ? " cs-" + form.tone : "");
+  }
+
   function fit() {
     const focused = document.activeElement;
     const mode = items.get("mode");
@@ -305,8 +411,9 @@ export function renderStatus(root, options) {
       mode.dataset.compact = String(on || !enabled(preference.layout).includes("mode"));
     };
     compact(false);
-    line.dataset.bars = "true";
+    line.dataset.bars = line.dataset.workers = "true";
     for (const el of items.values()) el.hidden = false;
+    shorten("full");
     const engine = items.get("engine");
     mode.dataset.narrow = "false";
     alternate.textContent = "Engine";
@@ -314,17 +421,20 @@ export function renderStatus(root, options) {
     // An explicit opt-out leaves engine selection to Functions.
     alternate.hidden = !callbacks.engine || !!engine || !enabled(preference.layout).includes("engine");
     if (width > 0) {
-      // Each step is narrower than the one before, so a narrower line never
-      // brings an item back: the time goes first, then the bars, the tokens
-      // and the longer words, then whole items by priority.
+      // The steps are the same at every width and the first that fits is
+      // taken, so a narrower line never brings an item back: the speed and the
+      // time go first, then the bars, the tokens, the workers, the reset times,
+      // the longer words and the second limit, then whole items by priority.
+      // Only the resets element can appear on the way, when the limits beside
+      // it lose their times.
       for (const id of dropOrder) {
         if (line.scrollWidth <= width) break;
         if (id === "tokens") {
           line.dataset.bars = "false";
           if (line.scrollWidth <= width) break;
-        } else if (id !== "time" && line.dataset.phone === "false") {
-          compact(true);
-          if (line.scrollWidth <= width) break;
+        } else if (id !== "rate" && id !== "time" && line.dataset.phone === "false") {
+          const steps = [() => { line.dataset.workers = "false"; }, () => shorten("medium"), () => compact(true), () => shorten("short")];
+          if (steps.some(step => { step(); return line.scrollWidth <= width; })) break;
         }
         const el = items.get(id);
         if (!el) continue;
@@ -395,6 +505,7 @@ export function renderStatus(root, options) {
       const tone = val.failed > 0 ? "warn" : val.done === val.total ? "ok" : "";
       if (tone) el.className += " cs-" + tone;
       el.append(node("span", "cs-sk", "task"), taskTicks(val.done, val.total, tone), node("span", "cs-val", val.text));
+      if (val.workers) el.append(node("span", "cs-workers", "· " + val.workers));
       return;
     }
     if (id === "ctx") {
@@ -407,8 +518,13 @@ export function renderStatus(root, options) {
       const tone = toneFor(val.peak);
       if (tone) el.className += " cs-" + tone;
       if (val.stale) el.dataset.stale = "true";
-      el.append(node("span", "cs-sk", "limits"), barGauge("cs-meter", val.peak, tone), node("span", "cs-val", val.text),
-        node("span", "cs-short", val.short));
+      el.append(node("span", "cs-sk", "limits"));
+      if (val.peak !== null) el.append(barGauge("cs-meter", val.peak, tone));
+      el.append(node("span", "cs-val", val.full));
+      return;
+    }
+    if (id === "resets") {
+      el.append(node("span", "cs-val", val.alone.full)); // fit() picks the form
       return;
     }
     if (id === "host") {
@@ -497,27 +613,26 @@ export function renderStatus(root, options) {
     }
   }
 
-  function sampleText(id) {
+  function sampleText(id, ids) {
     const val = values[id];
     if (!val) return "";
+    if (id === "limits") return val.full;
+    if (id === "resets") return resetsForm(val, ids.includes("limits") && values.limits, "full")?.full || "";
     if (id === "task") {
       const totalTicks = Math.min(val.total, 5);
       const lit = litTicks(val.done, val.total);
-      return val.text + " " + "█".repeat(lit) + "░".repeat(totalTicks - lit);
+      return val.text + " " + "█".repeat(lit) + "░".repeat(totalTicks - lit) + (val.workers ? " · " + val.workers : "");
     }
     if (id === "ctx") {
       const used = Math.round(6 * val.pct / 100);
       return "━".repeat(used) + val.pct + "%" + "━".repeat(6 - used);
-    }
-    if (id === "tokens") {
-      return val.count >= 1000 && val.count % 1000 === 0 ? val.count / 1000 + "K" : val.text;
     }
     if (id === "mode" && val !== "Mode") return val.toLowerCase();
     return typeof val === "string" ? val : val.text;
   }
 
   function preview(el, ids) {
-    const parts = ids.filter(id => values[id]).map(id => node("span", "", sampleText(id)));
+    const parts = ids.map(id => sampleText(id, ids)).filter(Boolean).map(text => node("span", "", text));
     el.replaceChildren(...(parts.length ? parts : [node("span", "", "Nothing shown")]));
   }
 
@@ -611,7 +726,7 @@ export function renderStatus(root, options) {
   function tick(now) {
     const next = readings(options, now);
     if (now !== undefined) ticked = next.time;
-    if (next.time === values.time && next.limits?.text === values.limits?.text) return;
+    if (JSON.stringify(next) === JSON.stringify(values)) return;
     values = next;
     paint();
   }

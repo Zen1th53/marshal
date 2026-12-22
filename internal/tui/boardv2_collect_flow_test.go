@@ -381,6 +381,9 @@ func TestFlowLanesStaleness(t *testing.T) {
 	if got.Limits != "limit claude 4 · total 12" {
 		t.Fatalf("limits = %q", got.Limits)
 	}
+	if got.Max != 12 {
+		t.Fatalf("most workers at once = %d", got.Max)
+	}
 	if s := limitsText(map[string]int{"claude": 2, "agy": 4}, 12, nil); s != "limit agy 4 · claude 2 · total 12" {
 		t.Fatalf("limits without lanes = %q", s)
 	}

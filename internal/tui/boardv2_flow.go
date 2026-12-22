@@ -1478,7 +1478,7 @@ func throughput(evs []events.Event, runID string, now time.Time) ([]int, int) {
 // flowLanes is the Lanes pane, one row per live worker invocation.
 func flowLanes(in flowIn) vm.Lanes {
 	var out vm.Lanes
-	out.Limits = limitsText(in.limits, in.globalCap, in.v.board.Lanes)
+	out.Limits, out.Max = limitsText(in.limits, in.globalCap, in.v.board.Lanes), in.globalCap
 	if !in.hasRun {
 		return out
 	}
