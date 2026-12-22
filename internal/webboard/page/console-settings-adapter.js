@@ -278,7 +278,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     }
     const next = (frame?.settingsActions?.capabilities || []).find(c => c.token && c.op === capability.op &&
       c.target?.kind === capability.target.kind && c.target?.id === capability.target.id);
-    return next && frame.settingsActions.projectId === projectId && own.includes(next.revision) ? next : capability;
+    return next && frame.settingsActions.projectId === projectId && (own.includes(next.revision) || next.revision === capability.revision) ? next : capability;
   }
 
   function paint() {

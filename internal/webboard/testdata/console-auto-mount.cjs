@@ -82,6 +82,22 @@ test("only an active Auto goal mounts, from the latest frame, and exit restores 
   assert.ok(!p.auto.firstChild);
 });
 
+test("an empty wait is not the owner's turn", async () => {
+  const p = board();
+  p.frame.console = {mode: "auto", run: "needs-you", attention: {kind: "owner"}};
+  p.frame.nowLine = {...p.frame.nowLine, fromYou: "nothing", work: "", marshal: ""};
+  p.frame.waiting = {label: "nothing"};
+  p.show();
+  await p.enter();
+  const text = () => p.auto.querySelector("h2").textContent;
+  assert.equal(text(), "Nothing waits on you.");
+  assert.doesNotMatch(p.auto.querySelector("section").textContent, /needs you|nothing$/);
+  p.frame.nowLine.fromYou = "Choose a database";
+  p.show();
+  assert.equal(text(), "Marshal needs you.");
+  assert.match(p.auto.textContent, /Choose a database/);
+});
+
 test("Stop survives a redraw with Cancel focused, stale authority and disconnect retire it", async () => {
   const p = board();
   await p.enter();

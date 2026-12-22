@@ -421,6 +421,8 @@ test('quota percentages are unambiguous % used across exhausted, full, intermedi
 test('phone layout collapses model, gauge and stat details before dropping whole segments, restoring when wide again', async () => {
   assert.match(css, /\[data-theme="light"\]\s+#console-shell/);
   assert.match(css, /@media\s*\(max-width:640px\)/);
+  // The hint opens over the composer and must not take its clicks.
+  assert.match(css, /\.cs-info \{[^}]*pointer-events:none/);
   assert.match(css, /\.cs-provider\s*\+\s*\.cs-model/);
   // Bars go before numbers; no rule hides a task or CPU number.
   assert.match(css, /\.cs-line\[data-bars="false"\] \.cs-viz \{ display:none; \}/);

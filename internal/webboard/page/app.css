@@ -935,8 +935,9 @@ main { max-width: none; padding-inline: var(--space-6); }
   flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 10px;
 }
 /* The status line shows the mode and the engine and opens both choices. */
-#console-shell:has(#console-status .cs-line) .console-functions > button:is(.cf-mode,.cf-engine) { display:none; }
-#console-shell .auto-mode:not(:has(button)) { display:none; }
+#console-shell:has(#console-status .cs-line) .console-functions > button.cf-mode,
+#console-shell:has(#console-status .cs-line) .auto-mode,
+#console-shell:has(#console-status .cs-line :is(.cs-item[data-id="engine"],.cs-alternate):not([hidden])) .console-functions > button.cf-engine { display:none; }
 /* Keep the conversation's feedback and pending recovery reachable. */
 #console-shell:has(#console-auto > .console-auto:not([hidden])) #console-composer .cc-row { display:none; }
 #console-feedback {

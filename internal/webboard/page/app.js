@@ -1593,7 +1593,7 @@
       closeCommandPreview();
       feedback("bad", "This action changed. Look it over and preview it again.");
     }
-    consoleAuto.update(f, {downAt, pending});
+    consoleAuto.update(withoutEmptyAttention(f), {downAt, pending});
 
     // Attention owns the live question, its keys and its confirmation.
     // Offline it withdraws, leaving Auto's read-only details in place.

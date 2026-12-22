@@ -158,9 +158,11 @@ export function mountConsoleAuto(root, controller = {}) {
     const attention = f.console.attention?.kind;
     const decision = attention === "decision" && d && !d.answerPending;
     const paused = attention === "pause" && p;
+    // The page drops an attention whose own words say that nothing waits.
+    const idle = run === "needs-you" && !attention;
     const heading = decision && d.kind === "architecture" ? "The architecture waits on you." :
       decision && d.kind === "delivery" ? "The result waits on you." :
-      decision ? "Marshal needs you." : headlines.get(run);
+      decision ? "Marshal needs you." : idle ? "Nothing waits on you." : headlines.get(run);
     lead.textContent = stale ? "Showing the last known state." : heading || "Run status unknown.";
     title.textContent = goal || plan.title || "";
     title.hidden = !title.textContent;
@@ -175,7 +177,7 @@ export function mountConsoleAuto(root, controller = {}) {
       stages.append(li);
     }
     const settled = result || run === "failed";
-    const line = (settled ? n.work : paused ? p.cause : attention ? n.fromYou : f.waiting?.label) ||
+    const line = (settled ? n.work : paused ? p.cause : attention ? n.fromYou : idle ? "" : f.waiting?.label) ||
       n.work || n.marshal || "";
     if (now.textContent !== line) now.textContent = line;
     log.replaceChildren(...events.map(text => element("li", "", text)));
