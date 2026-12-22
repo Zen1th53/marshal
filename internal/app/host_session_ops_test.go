@@ -23,6 +23,7 @@ func sessionOperationSamples(t *testing.T, project string) []control.SessionComm
 	t.Helper()
 	ops := []control.SessionOperation{
 		control.ReadJournal{}, control.ListQueue{}, control.EditQueued{Message: "m", Revision: 1, Text: "text"},
+		control.MoveQueued{First: "a", Second: "b", FirstRevision: 1, SecondRevision: 1}, control.LabelSession{Pinned: new(bool)},
 		control.RemoveQueued{Message: "m", Revision: 1}, control.SendQueuedNow{Message: "m", Revision: 1},
 		control.ContinueQueue{Held: []control.Ref{"m"}}, control.MessageArrived{Message: "m"}, control.SendMessageAgain{Message: "m", NewID: "n"}, control.ReadFacts{},
 		control.ChooseModel{Model: "a"}, control.ChooseLevel{Level: "high"}, control.ChooseMode{Mode: "plan"},
