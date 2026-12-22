@@ -29,6 +29,7 @@ func MarshalPrivateStatePaths() []string {
 		"knowledge/",
 		"backups/",
 		"architecture/",
+		"attempts/",
 	}
 }
 
@@ -53,11 +54,46 @@ func (r hostRules) touchesPrivateState(ask hostAskDetails) bool {
 		}
 	}
 	for _, command := range ask.commands {
-		if private(command) {
+		if private(command) || namesPrivateStateApart(command) {
 			return true
 		}
 		for _, part := range strings.FieldsFunc(command, func(c rune) bool { return strings.ContainsRune(";|&\n\r`(){}", c) }) {
 			if words := strings.Fields(part); len(words) > 0 && slices.Contains([]string{"sqlite3", "tmux"}, strings.ToLower(path.Base(strings.Trim(words[0], `"'\`)))) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// namesPrivateStateApart reports a command that names Marshal's folder in one
+// word and private state in it in another, as `cd .marshal && cat state.db` does.
+// The name of a file is enough. The names of the folders are ordinary words and
+// count, like a pattern, only in a command that goes into Marshal's folder.
+func namesPrivateStateApart(command string) bool {
+	words := shellWords(strings.ToLower(command))
+	for i, folder := range words {
+		if !slices.Contains(strings.Split(folder, "/"), statepath.DirName) {
+			continue
+		}
+		before := i - 1
+		for before >= 0 && strings.HasPrefix(words[before], "-") && words[before] != "-c" {
+			before--
+		}
+		enters := before >= 0 && slices.Contains([]string{"cd", "pushd", "-c"}, words[before])
+		for j, word := range words {
+			if j == i || path.IsAbs(word) {
+				continue
+			}
+			_, at, ok := strings.Cut("/"+path.Join(folder, word), "/"+statepath.DirName+"/")
+			if ok && slices.ContainsFunc(MarshalPrivateStatePaths(), func(rel string) bool {
+				name, isFolder := strings.CutSuffix(rel, "/")
+				if !enters {
+					return !isFolder && at == name
+				}
+				fits, err := path.Match(at, name)
+				return at == name || isFolder && strings.HasPrefix(at, rel) || err == nil && fits
+			}) {
 				return true
 			}
 		}

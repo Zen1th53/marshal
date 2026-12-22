@@ -28,14 +28,26 @@ const flagMarker = "[redacted]"
 // secret RedactAll recognises. It is idempotent: Private(Private(s)) == Private(s).
 func Private(text string) string {
 	home, _ := os.UserHomeDir()
-	return private(text, strings.TrimRight(home, "/"), 0)
+	return private(text, homes{dir: strings.TrimRight(home, "/")}, 0)
 }
 
 // PrivateWithoutHome applies Private's rules without consulting the process
 // environment. Standard home paths still match, even in nested JSON strings.
-func PrivateWithoutHome(text string) string { return private(text, "", 0) }
+func PrivateWithoutHome(text string) string { return private(text, homes{}, 0) }
 
-func private(text, home string, depth int) string {
+// SecretsAndEmails applies Private's rules except the one for home folders, for
+// text that a program reads again: its paths keep their meaning. A line of JSON
+// stays valid JSON.
+func SecretsAndEmails(text string) string { return private(text, homes{keep: true}, 0) }
+
+// homes says what happens to home folders: every standard one and dir are
+// masked, or with keep none is.
+type homes struct {
+	dir  string
+	keep bool
+}
+
+func private(text string, home homes, depth int) string {
 	var out, block strings.Builder
 	flush := func() {
 		if block.Len() > 0 {
@@ -57,7 +69,7 @@ func private(text, home string, depth int) string {
 
 // privateJSON masks each string literal of a valid JSON line, keeping the
 // rest of the bytes, so the line stays valid and unchanged when nothing is masked.
-func privateJSON(line, home string, depth int) string {
+func privateJSON(line string, home homes, depth int) string {
 	var b strings.Builder
 	var stack []byte // open containers; the value after a flag is masked only in '['
 	pending := false // the next value belongs to a sensitive key or flag
@@ -122,13 +134,16 @@ func isSensitiveFlag(s string) bool {
 	return (d == 2 || d == 1 && len(name) >= 2) && sensitiveFlagName.MatchString(name)
 }
 
-func maskBlock(block, home string) string {
+func maskBlock(block string, home homes) string {
 	// Scrub URL credentials before the email matcher can mask their host
 	// and leave the credential prefix behind.
 	block = RedactAll(block)
-	if home != "" {
-		block = maskExactHome(block, home)
-		block = maskExactHome(block, strings.ReplaceAll(home, "/", `\/`))
+	if home.keep {
+		return MaskEmails(block)
+	}
+	if home.dir != "" {
+		block = maskExactHome(block, home.dir)
+		block = maskExactHome(block, strings.ReplaceAll(home.dir, "/", `\/`))
 	}
 	homeRepl := func(m string) string {
 		if name := m[strings.LastIndex(m, "/")+1:]; name == "." || name == ".." {
