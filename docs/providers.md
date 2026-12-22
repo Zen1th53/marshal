@@ -100,10 +100,19 @@ provider's own earlier conversation.
 ## Commands as root
 
 Marshal never runs commands as root. The rules it gives Claude Code,
-Antigravity and OpenCode deny `sudo` and `doas`, for the Marshal chat and for
-workers, and an approval on the Board cannot allow them. Codex workers run in
+Antigravity and OpenCode deny `sudo`, `doas`, `sudoedit`, `su`, `pkexec` and
+`run0`, for the Marshal chat and for workers, and an approval on the Board cannot
+allow them. Codex workers run in
 Codex's own sandbox, which does not let a program switch to root. If you need
 such a command, run it yourself in your own terminal.
+
+When an agent asks before it runs a command, Marshal also finds these programs inside
+`if …; then …`, after a redirection, through `env`, `sh -c` or `xargs`, and in
+quotes. When a command's name is only known at run time (`$S`, `$(which sudo)`),
+it is refused if one of these programs is named anywhere in the line. Marshal can
+only judge what is written in the command. It does not see inside a script or
+Makefile, a name put together from several parts, or code for an interpreter
+such as `python -c`.
 
 In a [conversation of your own](#conversations-of-your-own), Claude Code, Codex
 and Antigravity get the same rule, also for commands they would run without
@@ -203,6 +212,17 @@ order to the Marshal.
 - `/search on` or `off`, `/codex sandbox read-only` or `workspace-write` and `/codex approval on-request` or `never` open a new Codex conversation with that setting.
 - `/claude resume <id>` and `/claude continue` go on with an earlier one.
 - `/claude mcp`, `/codex features` and the provider's other programs run in this terminal, and the Board comes back when they end. So does `/claude login`. From a shell, `marshal claude login` (or `codex`, `agy`, `opencode`) signs in without the Board.
+
+A project's own `.codex/config.toml` cannot change the sandbox of a Codex
+conversation in Marshal. A `/codex` conversation may write in its folder and in
+the folders you named, and is read-only if your own Codex configuration says so.
+It never gets full access. In the Manual chat your own Codex configuration
+decides the sandbox and the approvals; a file in the project does not. If your
+configuration uses a permission profile of your own, name the sandbox when you
+open a conversation: `/codex sandbox read-only` or `/codex sandbox workspace-write`.
+When Codex starts with another sandbox than Marshal asked for, the conversation
+does not open and Marshal says what differs. Command rules and MCP servers in a
+project's `.codex` folder still count, so open only projects you trust with Codex.
 
 `/takeover <worker>` stops a worker and goes on with its conversation yourself,
 in the worker's own folder. The run stops with it. When you are done, close the

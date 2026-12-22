@@ -220,7 +220,7 @@ OpenCode can exit with status zero after reporting a failure in its JSON stream.
 
 ### Other Controls
 
-- Attention notifications are the `notifications` project preference above: set it in Web Settings or with `/marshal settings notifications on|off`. The old `/notify on|off|status` still works as an alias that writes the same setting, but it is no longer listed in help.
+- Attention notifications are the `notifications` project preference above: set it in Web Settings or with `/marshal settings notifications on|off`. The old `/notify on|off|status` still works as an alias that writes the same setting, but it is no longer listed in help. The setting also covers the notices that some terminals raise themselves. Inside tmux, screen or Zellij Marshal uses the desktop notice.
 - `/memory inject [channel]` sets how the Marshal chat receives the other agents' work; see [Memory and MCP](memory-and-mcp.md).
 - `marshal telemetry status|enable|disable` controls anonymous usage counts; `MARSHAL_CLOUD_ENDPOINT=off` disables cloud communication entirely.
 - Project setting changes made from the Web Settings page or the command line record the actor, old and new values and revision in the settings change history.

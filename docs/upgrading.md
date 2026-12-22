@@ -12,7 +12,7 @@ These things work differently:
 - **`q` only leaves the terminal.** The question names the work that keeps running, and nothing stops.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
 - **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
-- **`sudo` and `doas`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
+- **`sudo`, `doas`, `sudoedit`, `su`, `pkexec` and `run0`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
 
 **Marshal no longer uses tmux.** It keeps working in the background by itself and opens in your terminal. You can remove tmux if nothing else on your computer needs it. If you use tmux yourself, `marshal` runs inside it like any other program and leaves your sessions alone.
 
