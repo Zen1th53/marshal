@@ -18096,8 +18096,8 @@
     },
     {
       "path": "internal/tui/board_settings.go",
-      "sha256": "827fb9501cfe4980e844fb84ec1893006353bfb15c1399bda9d49bd29f29326a",
-      "bytes": 3384
+      "sha256": "256c50fc416d6912661eeb7773f1c8d5e1a104fea675424417f77ed01d6dbc53",
+      "bytes": 3704
     },
     {
       "path": "internal/tui/board_settings_test.go",
@@ -21481,8 +21481,8 @@
     },
     {
       "path": "internal/tui/quit_ask.go",
-      "sha256": "9dc38d2bc444901294f415455715c07625195d05d65cd2b10eb13acf2d71c5e1",
-      "bytes": 11155
+      "sha256": "5d5bb4d52cf8fe34d482a7088718c30fcfa38ec9e8d73e8918f156ee31be05f2",
+      "bytes": 11935
     },
     {
       "path": "internal/tui/quit_ask_test.go",
