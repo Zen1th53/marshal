@@ -18351,8 +18351,8 @@
     },
     {
       "path": "internal/tui/board_say.go",
-      "sha256": "583b265096ebf50cf40dc867ffae21a1f5576ad505377ed4c4a0a2c0d92358d1",
-      "bytes": 35129
+      "sha256": "bf6a5e01e6977acef4744d76b08a1cb7ca14f94165a18e46c68c867d9cce5975",
+      "bytes": 35239
     },
     {
       "path": "internal/tui/board_say_send_test.go",
@@ -18976,8 +18976,8 @@
     },
     {
       "path": "internal/tui/chat_waiting.go",
-      "sha256": "9b85638d4104a090a2fb5fac62ba7f7c76812117b7f32a0fbdfbfeaa19680b2d",
-      "bytes": 9733
+      "sha256": "143654cf44d4049f5fbc2948cd15e70763acd0c3f3baf2c5f660c9277c00e9a4",
+      "bytes": 9854
     },
     {
       "path": "internal/tui/chat_waiting_test.go",
