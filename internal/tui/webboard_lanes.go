@@ -77,6 +77,18 @@ func startedAgain(root, runID string, a runningWorker) bool {
 	return ok && newest.Supervisor.PID > 0 && newest.Supervisor != a.Supervisor
 }
 
+// waitStartedAgain gives the run the time that is left to start that worker.
+func waitStartedAgain(ctx context.Context, root, runID string, a runningWorker) bool {
+	for !startedAgain(root, runID, a) {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+	return true
+}
+
 func (w *Workspace) webLaneCommand(i store.WebIntent, _ webboard.SettingPayload, service *app.MarshalService, authority *runtimeControlAuthority) webboard.Result {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -161,18 +173,16 @@ func (w *Workspace) webLaneCommand(i store.WebIntent, _ webboard.SettingPayload,
 				}
 			}
 			if err == nil && (task == nil || task.Worker != a.Provider && a.Provider != "" || (task.State != marshal.Escalated && task.State != marshal.Returned)) {
-				err = fmt.Errorf("Worker stopped; retry awaits task reconciliation.")
+				// The run moved the task on by itself.
+				if !waitStartedAgain(ctx, root, i.RunID, a) {
+					err = fmt.Errorf("Worker stopped; retry awaits task reconciliation.")
+				}
 			} else if err == nil {
 				receipt, applyErr := w.submitMarshalRunAction(service, authority.localControl.Context(ctx), app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: a.TaskID, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, app.RunCommandInput{Operation: "retry", TaskID: a.TaskID, TaskDigest: app.TaskCommandDigest(*task), FreshSession: true})
 				err = applyErr
 				// The run was faster: it changed the task between the two.
-				for errors.Is(err, model.ErrConflict) && ctx.Err() == nil {
-					if startedAgain(root, i.RunID, a) {
-						err = nil
-						receipt.State = "applied"
-						break
-					}
-					time.Sleep(20 * time.Millisecond)
+				if errors.Is(err, model.ErrConflict) && waitStartedAgain(ctx, root, i.RunID, a) {
+					err, receipt.State = nil, "applied"
 				}
 				if err == nil && receipt.State != "applied" && receipt.State != "queued" {
 					err = fmt.Errorf("Retry %s: %s", receipt.State, receipt.Detail)

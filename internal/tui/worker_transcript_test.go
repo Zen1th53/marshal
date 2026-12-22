@@ -60,6 +60,17 @@ func TestOpenWorkerShowsLiveOutputAndEnd(t *testing.T) {
 	}
 }
 
+// The count of skipped lines stays in sight however much comes after it.
+func TestWorkerTranscriptKeepsTheSkippedCount(t *testing.T) {
+	view := &workerTranscript{skipped: 7000, state: "The worker is running."}
+	for range 3 * workerTranscriptKept {
+		view.add("line")
+	}
+	if got := view.text(); !strings.HasSuffix(got, "(7000 lines skipped)\nThe worker is running.") {
+		t.Fatalf("%q", got[max(0, len(got)-100):])
+	}
+}
+
 func TestWorkerLineMasksDecodedText(t *testing.T) {
 	// A governed worker prints only its result.
 	if got := workerLine(`{"type":"result","is_error":false,"result":"done"}`); len(got) != 1 || got[0] != "done" {
