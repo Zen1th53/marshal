@@ -318,7 +318,10 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 		w.chat.mu.Lock()
 		tr := w.chat.tr
 		w.chat.mu.Unlock()
-		if tr == nil {
+		if w.chatBinding.modeChanging() {
+			// The message goes to the chat of the new mode, not into one
+			// that is about to close.
+		} else if tr == nil {
 			// The chat closed while the message waited. A provider or mode
 			// change starts another one shortly.
 			if closed.IsZero() {

@@ -39,6 +39,11 @@ func (w *Workspace) sendMarshalChat(ctx context.Context, tr chattransport.Transp
 func (w *Workspace) sendOwnerChat(ctx context.Context, tr chattransport.Transport, text string) {
 	turn := chattransport.NewTurn(text)
 	turn.Owner = true
+	// A chat that closes for a new work mode takes no message: when it is
+	// replaced meanwhile, the words go back into the input.
+	for w.chatBinding.modeChanging() && ctx.Err() == nil {
+		time.Sleep(sayPoll / 4)
+	}
 	receipt := w.sendMarshalChat(ctx, tr, turn)
 	if receipt.State == app.ChatAccepted {
 		return

@@ -106,6 +106,25 @@ func (b *chatBindingState) beginModeWrite() func() {
 	}
 }
 
+// modeChanging reports whether a work mode is being saved or the chat is still
+// being started again for it. The chat that is open then may be about to close.
+func (b *chatBindingState) modeChanging() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.modePending != nil {
+		return true
+	}
+	if b.modeReady == nil {
+		return false
+	}
+	select {
+	case <-b.modeReady:
+		return false
+	default:
+		return true
+	}
+}
+
 func (w *Workspace) waitForAutoMode(ctx context.Context) error {
 	b := &w.chatBinding
 	for {
