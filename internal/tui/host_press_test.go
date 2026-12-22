@@ -95,6 +95,10 @@ func TestUndoInAnAttachedConsoleIsAskedOnTheCard(t *testing.T) {
 	card.Card = d.card
 	a, _, press := hostedCardDock(t, card)
 	s := &a.w.attached
+	a.w.guard.alert = &guardAlert{at: time.Now(), paths: []string{"x.py"}}
+	if a.w.guardLook(t.Context()); a.w.guardAlertNow() != nil {
+		t.Fatal("the window asks beside its host")
+	}
 	press("u\n")
 	if !a.dock.Offers("y") || !a.dock.Offers("n") || a.dock.Offers("u") {
 		t.Fatal("the card does not ask about the undo")
