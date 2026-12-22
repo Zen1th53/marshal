@@ -63,7 +63,6 @@ func (c changeCard) tally(run *marshal.Run) heldTally {
 // and where the other affected tasks are. The runtime writes it from the
 // counts it verified, never the model.
 func changeHoldHeadline(t heldTally) string {
-	t = heldTally{notStarted: t.notStarted, running: t.total() - t.notStarted}
 	total := t.total()
 	if t.notStarted == 0 {
 		tasks, it, will := "tasks are", "they", "them"
