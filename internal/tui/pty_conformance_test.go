@@ -267,10 +267,6 @@ func (s *ptySession) sendLine(line string) {
 	time.Sleep(60 * time.Millisecond)
 }
 
-// ptyWait scales a wait by ptyPatience, so every deadline in this suite moves
-// together when the race detector slows the processes it is waiting on.
-func ptyWait(d time.Duration) time.Duration { return d * ptyPatience }
-
 // waitFor blocks until the substring appears in the terminal output.
 //
 // The timeout is scaled by ptyWait, so callers pass the duration the wait
