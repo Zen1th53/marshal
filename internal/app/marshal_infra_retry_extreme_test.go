@@ -408,7 +408,8 @@ func TestInfraRetryLaunchesUnderANewKey(t *testing.T) {
 		s, _, _ := parallelWaitFixture(t, 1)
 		run, rev := advanceTaskFixture(t, s, "par", 0, marshal.Dispatched)
 		run.Tasks[0].LaunchKey = "launch-1"
-		run.Slots = []marshal.WorkerSlot{{LaunchKey: "launch-1", TaskID: run.Tasks[0].PlanTaskID, Attempt: 1, State: state}}
+		run.Slots = []marshal.WorkerSlot{{LaunchKey: "launch-1", TaskID: run.Tasks[0].PlanTaskID, Attempt: 1, State: state,
+			Exit: &marshal.StagedExit{Proof: marshal.ExitProofExited, ExitDigest: "exit-1"}}}
 		if err := s.returnInfraFailure(t.Context(), "par", run, rev, 0, "worker failed: context canceled"); err != nil {
 			t.Fatal(err)
 		}

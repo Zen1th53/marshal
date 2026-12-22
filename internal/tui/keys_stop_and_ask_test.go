@@ -35,7 +35,7 @@ func TestHomeYesAsksBeforeAManualStep(t *testing.T) {
 // after a reopened window. The next Esc leaves the input.
 func TestConsoleEscStopsWhereverTypeIsShown(t *testing.T) {
 	stop := true
-	facts := control.SessionFacts{Provider: "claude", Turn: &control.TurnFacts{ID: "t1", State: "running"},
+	facts := control.SessionFacts{Provider: "claude", CLIVersion: "9.8.7", Turn: &control.TurnFacts{ID: "t1", State: "running"},
 		Can: control.Abilities{Stop: &stop}}
 	w, h, _ := offeredComposer(t, facts)
 	w.homeBoard = true
@@ -44,8 +44,7 @@ func TestConsoleEscStopsWhereverTypeIsShown(t *testing.T) {
 	w.attachConsole("owner")
 	w.renderFullView()
 	if !w.consoleInputFree() || w.homeConsoleStatus() == nil {
-		t.Fatalf("the Console has no input: home %v, menu %v, launch %v, opening %v, answer %q, armed %q, picker %v, page %q, classic %v",
-			w.onBoardHome(), w.completionOpen, w.launchBlocked(), w.openingAnimating(), w.boardAnswerText(), w.firstUseArmed(), w.pickerOpen() || w.marshalPickerOpen(), w.boardUI.homePage, w.boardClassic)
+		t.Fatal("the Console has no input")
 	}
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEsc})
 	chatWaitFor(t, "the stop", func() bool {
