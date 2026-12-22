@@ -9746,8 +9746,8 @@
     },
     {
       "path": "internal/constitution/imports_test.go",
-      "sha256": "38c2978841f68e6ab760c6d2e3ea527229eb995d29311fd7414ecd03a63fc606",
-      "bytes": 28016
+      "sha256": "2e494cf438373b4234f58259eab378311fe379300dd647fc6b0427a17f48e13f",
+      "bytes": 28070
     },
     {
       "path": "internal/constitution/intelligence.go",

@@ -134,6 +134,7 @@ var ringTable = []ringRow{
 	{path: "marshalsteps", ring: ringHarness},
 	{path: "mcp", ring: ringHarness},
 	{path: "measure", ring: ringHarness, only: []string{"processgroup"}},
+	{path: "memo", ring: ringHarness, only: []string{}},
 	{path: "memory/artifactref", ring: ringHarness},
 	{path: "memory/conflict", ring: ringHarness},
 	{path: "memory/extract", ring: ringHarness},
