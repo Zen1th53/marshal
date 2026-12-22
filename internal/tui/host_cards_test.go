@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"go/ast"
 	"go/parser"
@@ -13,8 +14,10 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -120,6 +123,32 @@ func TestEveryCardReachesAnAttachedWindow(t *testing.T) {
 				t.Errorf("%q is no kind of card, or has no reason", kind)
 			}
 		}
+	}
+}
+
+type toolCardClient struct {
+	control.Client
+	commands []control.SessionCommand
+}
+
+func (c *toolCardClient) SessionOperation(_ context.Context, cmd control.SessionCommand) (control.SessionReply, error) {
+	c.commands = append(c.commands, cmd)
+	return control.SessionReply{State: control.Completed}, nil
+}
+
+func TestAttachedToolCardAnswersBoundPermission(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "terminal")
+	client := &toolCardClient{}
+	w.executionClient = client
+	req := permission.Request{Kind: app.MarshalToolPermissionKind, Object: "Write notes.txt", ApprovalBinding: "ask-1"}
+	w.attached.tools = []permission.Request{req}
+	card := inboxDecision(boardmodel.NewInboxItem(req))
+	if _, err := w.decideFromYou(t.Context(), card, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	want := control.AnswerPermission{ID: "ask-1", Allow: true}
+	if len(client.commands) != 1 || client.commands[0].Operation != want {
+		t.Fatalf("expected one bound answer, got %+v", client.commands)
 	}
 }
 

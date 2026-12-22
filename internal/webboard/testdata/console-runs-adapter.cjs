@@ -144,7 +144,7 @@ function page(server) {
   };
   const context = vm.createContext({
     document, window, location: {hash: '#console', search: ''}, performance, Node: Element, TextEncoder,
-    setInterval() {}, setTimeout(run) { const t = {run}; timers.add(t); return t; }, clearTimeout(t) { timers.delete(t); },
+    setInterval() {}, setTimeout(run) { const t = {run}; timers.add(t); return t; }, clearTimeout(t) { timers.delete(t); }, clearInterval() {},
     fetch: fetchBoard, console,
     sessionStorage: {getItem: k => session.get(k) ?? null, setItem: (k, v) => session.set(k, v), removeItem: k => session.delete(k)},
     localStorage: {getItem: () => null, setItem() {}}, crypto: require('node:crypto').webcrypto

@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,8 +12,8 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 const (
@@ -244,104 +243,6 @@ func (w *Workspace) openLane(worker string) bool {
 	return false
 }
 
-// workerLine is one line of a worker as a person reads it. The providers print
-// one JSON event per line; what is not known here is shown as it is.
-func workerLine(line string) []string {
-	var event map[string]any
-	if !strings.HasPrefix(strings.TrimSpace(line), "{") || json.Unmarshal([]byte(line), &event) != nil {
-		return []string{line}
-	}
-	object := func(v any, key string) map[string]any {
-		m, _ := v.(map[string]any)
-		o, _ := m[key].(map[string]any)
-		return o
-	}
-	text := func(m map[string]any, key string) string { s, _ := m[key].(string); return s }
-	var out []string
-	say := func(s string) {
-		// Masked once more: the escapes of JSON can hide a value.
-		if s = strings.TrimSpace(redaction.RedactAll(redaction.Private(s))); s != "" {
-			out = append(out, strings.Split(s, "\n")...)
-		}
-	}
-	step := func(name string, input any) {
-		detail := ""
-		if fields, _ := input.(map[string]any); fields != nil {
-			for _, key := range []string{"command", "CommandLine", "file_path", "filePath", "path", "pattern", "query", "url", "description"} {
-				if detail = text(fields, key); detail != "" {
-					break
-				}
-			}
-		}
-		say("> " + strings.Join(strings.Fields(name+" "+detail), " "))
-	}
-	part := object(event, "part")
-	switch kind := text(event, "type"); {
-	case kind == "assistant":
-		content, _ := object(event, "message")["content"].([]any)
-		for _, block := range content {
-			b, _ := block.(map[string]any)
-			switch text(b, "type") {
-			case "text":
-				say(text(b, "text"))
-			case "tool_use":
-				step(text(b, "name"), b["input"])
-			}
-		}
-	case kind == "item.completed" && object(event, "item") != nil:
-		item := object(event, "item")
-		switch text(item, "type") {
-		case "agent_message":
-			say(text(item, "text"))
-		case "command_execution":
-			step("run", item)
-			if code, ok := item["exit_code"].(float64); ok && code != 0 {
-				say(fmt.Sprintf("  exit code %d", int(code)))
-			}
-		case "reasoning":
-		default:
-			step(strings.ReplaceAll(text(item, "type"), "_", " "), item)
-		}
-	case kind == "text" && part != nil:
-		say(text(part, "text"))
-	case kind == "tool_use" && part != nil:
-		step(text(part, "tool"), object(part, "state")["input"])
-	case kind == "error":
-		message := text(event, "message")
-		if message == "" {
-			message = text(object(event, "error"), "message")
-		}
-		say("Error: " + message)
-	case kind == "result":
-		if failed, _ := event["is_error"].(bool); failed {
-			say("Error: " + text(event, "result"))
-		} else {
-			say(text(event, "result"))
-		}
-	case text(event, "event") == "step_update":
-		update := object(event, "step_update")
-		if text(update, "state") != "DONE" {
-			return nil
-		}
-		switch name := text(update, "step_type"); name {
-		case "user_input", "agent_response":
-		default:
-			if tool := text(update, "tool_name"); tool != "" {
-				name = tool
-			}
-			fields := object(object(update, "tool_info"), "parameters")
-			if fields == nil {
-				fields = update
-			}
-			step(name, fields)
-		}
-	case text(event, "event") == "result":
-		say(text(object(event, "result"), "response"))
-	case kind == "system", kind == "user", strings.HasPrefix(kind, "thread."), strings.HasPrefix(kind, "turn."),
-		strings.HasPrefix(kind, "item."), strings.HasPrefix(kind, "step_"), kind == "rate_limit_event", kind == "stream_event", text(event, "event") != "":
-		// The provider's own bookkeeping, and results of tools.
-	default:
-		return []string{line}
-	}
-	return out
-}
+// workerLine is one line of a worker as a person reads it, in the words of the
+// lane.
+func workerLine(line string) []string { return driver.WorkerLine(line) }
