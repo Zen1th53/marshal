@@ -170,6 +170,27 @@ func TestClaudeChatAsksOwnerOnItsPipe(t *testing.T) {
 	}
 }
 
+// A question is a request like any other. The owner's answers go back in it.
+func TestClaudeChatQuestionCarriesAnswers(t *testing.T) {
+	chat, p := startPipeChat(t)
+	p.say(t, `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which one?","header":"Pick","options":[{"label":"A","description":"a"},{"label":"B","description":"b"}]}]},"tool_use_id":"toolu_q"}}`)
+	ask := nextAsk(t, chat)
+	if ask.ToolName != "AskUserQuestion" || !strings.Contains(string(ask.Input), "Which one?") {
+		t.Fatalf("ask %+v", ask)
+	}
+	p.quiet(t)
+	if err := chat.Decide(t.Context(), ask, chattransport.Decision{Allow: true, Message: `{"answers":{"Which one?":"B"}}`}); err != nil {
+		t.Fatal(err)
+	}
+	a := p.answer(t).Response
+	var input struct {
+		Answers map[string]string `json:"answers"`
+	}
+	if err := json.Unmarshal(a.Response.UpdatedInput, &input); err != nil || a.Response.Behavior != "allow" || input.Answers["Which one?"] != "B" {
+		t.Fatalf("answer %+v with %s", a, a.Response.UpdatedInput)
+	}
+}
+
 // Two open requests never share one decision, whatever Claude calls them.
 func TestClaudeChatOneDecisionForOneRequest(t *testing.T) {
 	chat, p := startPipeChat(t)

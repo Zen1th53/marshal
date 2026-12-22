@@ -17,8 +17,10 @@ import (
 // This edition has no permission broker: a socket or a file that the chat can
 // reach is also in reach of every other confined process. Claude Code asks on
 // the output pipe that Marshal already reads instead, and gets the answer on
-// its input pipe. Marshal holds both ends, so nothing that Claude or one of its
-// tools can open leads to an answer.
+// its input pipe. No socket, file or grant is added, and other confined
+// processes have no path to these pipes. The pipes carry the owner's messages
+// too, so what runs inside Claude's own process tree is as trusted with an
+// answer as it already is with a message.
 
 const (
 	claudePermissionFlag = "--permission-prompt-tool"
