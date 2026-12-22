@@ -185,7 +185,7 @@ Press **Ctrl+K** or **Space** and type to search. The five Home actions appear f
 
 - **Decide the waiting card** opens the decision, paused card or selected Inbox row and shows its own keys. On the **Accept architecture** card, Enter opens the Web Board at **Architecture**, where you can accept it.
 - **Change the Marshal** opens the provider picker after you choose a work mode. Use the arrows, `j`/`k` or a digit to select a row, then press Enter a moment later. **Change task model for <id>** opens the task's model picker when its state and edition permit it. Use `/model` for the Marshal's model and effort.
-- **Inspect task <id>** opens the task card, including its instructions, check command and latest review. **Open worker <name>** shows the live output of a running worker inside the Board; it follows the end, `k` scrolls back and `Esc` closes it. In the Web Board, select a task under **Work** for its details, diff and transcript when available.
+- **Inspect task <id>** opens the task card, including its instructions, check command and latest review. **Open worker <name>** shows the live output of a running worker inside the Board; it follows the end, `k` scrolls back and `Esc` closes the view, never the worker. `Enter` on a lane of the Run page opens it too. The view holds the last 1,000 lines. In the governed edition a Claude worker prints its result only at the end. In Auto the Web Board offers **Restart this worker**; in Manual you start each step yourself. In the Web Board, select a task under **Work** for its details, diff and transcript when available.
 - **Open command completion** starts a slash command. Multi-line command results open in an answer overlay that scrolls with the arrows, `j`/`k` or the page keys. **Open the working-tree diff** runs `/diff`, and **Inspect MCP failure** opens the failure report when one exists.
 
 ### Views
@@ -204,7 +204,7 @@ From Home, choose views by name in **Ctrl+K**. The views keep their own keys. Pr
 
 `/view board` leaves the [Console](console.md) for the Board, for this session. `/view console` returns to it.
 
-**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session. Workers run without a window: open the task under **Work** on the Web Board to see what a worker does and what it printed. Provider sessions use tmux windows. To return from one, use tmux's own window keys: `F11` works only inside Marshal's screen. The **Architecture** browser action is available after choosing a work mode.
+**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session. Workers run without a window: **Open worker <name>** shows what one prints. Provider sessions use tmux windows. To return from one, use tmux's own window keys: `F11` works only inside Marshal's screen. The **Architecture** browser action is available after choosing a work mode.
 
 Use `w` to open the Web Board for task evidence. On the completion card, `d` opens the Web Board from the terminal and **View work** opens the Work tab in the browser. Answer approvals under **From you** on either Board. The terminal still accepts `/approve` for a pending authenticated decision.
 
@@ -233,7 +233,7 @@ The conversation is always drawn by Marshal, on the left of the Board. Its title
 - **Scrolling**: the wheel over the chat, `PgUp` and `PgDn`.
 - **Writing**: `/` lists Marshal's commands, `@` finds a project file, and with an empty line `↑` and `↓` bring back what you wrote earlier. `?` in the empty line lists the keys.
 - **Copying**: `Ctrl+Y` in the chat sends the Marshal's last reply to your terminal. Whether it reaches the clipboard is your terminal's setting.
-- **A new conversation**: `/view chat new` starts one. The old one stays in the provider's own history.
+- **Earlier conversations**: `/sessions` lists this project's conversations with title and time. Type to search, `Enter` continues one, and the first row starts a new one, like `/view chat new`. A conversation of another provider opens after you [change the Marshal](providers.md#choosing-the-marshal) to that provider.
 - **Waiting messages**: a message you write while the Marshal is answering waits, and messages go in order when the answer ends. The Web says "Queued".
 - **A message that was not sent** comes back into the input when the input is empty, with the reason. If Marshal cannot tell whether a message arrived, it says so and never sends it again by itself. `/view chat pending` shows the saved text. Later messages wait until you answer. Check the last replies first, then use `/view chat resolve <message-ID>` to mark it as dealt with; that never sends it again. The [Console](console.md#waiting-messages-and-earlier-messages) also offers **Send again**.
 - **Text that starts with a path**, such as `/etc/hosts is wrong`, reaches the Marshal as your message, not as a command.
