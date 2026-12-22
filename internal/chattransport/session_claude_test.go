@@ -774,6 +774,7 @@ func TestClaudeSessionUsageUnknown(t *testing.T) {
 		"unreadable":      {strings.Replace(resultLine("s", 200, 2000), `"duration_api_ms":2000`, `"duration_api_ms":"x"`, 1), false},
 		"smaller totals":  {resultLine("s", 50, 500), true},
 		"a time of zero":  {resultLine("s", 200, 0), false},
+		"failed at zero":  {strings.Replace(resultLine("s", 100, 0), `"is_error":false`, `"is_error":true`, 1), false},
 		"a smaller time":  {resultLine("s", 200, 500), false},
 		"another session": {resultLine("other", 200, 2000), false},
 		"a failed turn":   {strings.Replace(resultLine("s", 200, 2000), `"is_error":false`, `"is_error":true`, 1), true},

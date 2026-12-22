@@ -679,18 +679,20 @@ func (m *claudeMeter) line(line []byte) {
 		now.tokens, now.known = counts.Total.output()
 	}
 
+	failed := l.IsError || l.Subtype != "" && l.Subtype != "success"
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	last, resumed := m.last, m.resumed
 	if now.known && last.known && last.session == now.session && now.duration < last.duration && now.tokens >= last.tokens {
-		if now.tokens == last.tokens {
+		if now.tokens == last.tokens && !failed {
 			// A command that Claude answers without a model, such as /context,
 			// reports no model time instead of the total. Nothing was used, so
 			// the next turn still counts from the result before.
 			m.turns = append(m.turns, nil)
 			return
 		}
-		now.known = false // tokens went on and the time did not: it is no total
+		now.known = false // the time is no total, and what it hides is unknown
 	}
 	if now.duration == 0 && now.tokens > 0 {
 		now.known = false // likewise, without a result to compare it with
@@ -705,7 +707,7 @@ func (m *claudeMeter) line(line []byte) {
 		measured = measured && ok && since == tokens
 	}
 	// A turn that failed can have model time without its tokens.
-	if l.IsError || l.Subtype != "" && l.Subtype != "success" {
+	if failed {
 		measured = false
 	}
 	var u *Usage
