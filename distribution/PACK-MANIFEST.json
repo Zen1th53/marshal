@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "264433ca3cdc9eba8f4acdcf674e61d4adb39301305e8649de6344f695ecb810",
-      "bytes": 246753
+      "sha256": "d08c035a3a65d20554890c4bb8d7e36f21b9e73c81369107c9dcd45dc85f0942",
+      "bytes": 246813
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "14ae53f4986cc9a9134b1bc82334b1cb5529a74891a899c4f8b989ccaa3eacc3",
-      "bytes": 37699
+      "sha256": "288cd321690a7e8f9830e96cb6035b0f863b9942b5d3a4e9c5fe1128b8e79c58",
+      "bytes": 38007
     },
     {
       "path": "docs/requirements.txt",
@@ -3431,8 +3431,8 @@
     },
     {
       "path": "internal/app/host_take_over.go",
-      "sha256": "0d8f099c951519012063f83a09c3cd2c8f903596fb1dcaf632f7d3a57feb6574",
-      "bytes": 4156
+      "sha256": "0c17dfc93b96866f9e895a3f66e7ec916c2e590496c7ec5af440862f3af09868",
+      "bytes": 4885
     },
     {
       "path": "internal/app/host_take_over_test.go",
@@ -4081,8 +4081,8 @@
     },
     {
       "path": "internal/app/marshal_governed_brief.go",
-      "sha256": "b76a863b1637987e67eaab5ab81fdfd24d879bda5acee96f21051a526474f0f4",
-      "bytes": 8552
+      "sha256": "46c0b015a0f72661245c4bee38a281dc747a481059aecc04889ad66ef9d38bc0",
+      "bytes": 8558
     },
     {
       "path": "internal/app/marshal_governed_brief_default_test.go",
@@ -4271,8 +4271,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "825d18af4c0a1fef67945ec0e12de9a4fcbbacf8e47ebd161a99ff9aa33f8d06",
-      "bytes": 181224
+      "sha256": "7bb1c5150eb68aea6057dff2a55501754d07cc43c34f8b6f690ab52b1a9d1a42",
+      "bytes": 182472
     },
     {
       "path": "internal/app/marshal_lifecycle_test.go",
@@ -4976,8 +4976,8 @@
     },
     {
       "path": "internal/app/marshal_run_commands.go",
-      "sha256": "e6ff92e8cf8f6154567cecf2ed7194ac7a638dacdcf1e9e10cf65f3ba7cb2335",
-      "bytes": 16333
+      "sha256": "7d3b3eb3ff255b3793d824688dd54289fc43f59c337710e8bfd7daf9a303f669",
+      "bytes": 16406
     },
     {
       "path": "internal/app/marshal_run_commands_test.go",
@@ -5566,13 +5566,23 @@
     },
     {
       "path": "internal/app/owner_folder.go",
-      "sha256": "95d3d62bd57d92d5189214cc2ebaf4115cc7b469aac115a24569bb4c7bac1bc8",
-      "bytes": 8066
+      "sha256": "bfeefa73f0f6ab06a6a230db1a6a2c5244cb9ef1f072b9ba107a0e5ae321c3dc",
+      "bytes": 8187
     },
     {
       "path": "internal/app/owner_folder_test.go",
       "sha256": "0786c3520c55602a8e8c4a8c7057aa40cf5e509ac0556d8cd3cd9a93275e8cf8",
       "bytes": 2157
+    },
+    {
+      "path": "internal/app/owner_work.go",
+      "sha256": "213f1b6bb12a69ac70cbf5bbd1d35db793e5dff89c0d04c38070849ddfd34556",
+      "bytes": 7224
+    },
+    {
+      "path": "internal/app/owner_work_test.go",
+      "sha256": "c8d64539874ef26a318373a16041ee7dfdacfc065955edf03ee0bd6ab51cf31a",
+      "bytes": 3082
     },
     {
       "path": "internal/app/owner_worker.go",
@@ -10346,8 +10356,8 @@
     },
     {
       "path": "internal/execution/engine.go",
-      "sha256": "245579ef4ae5ca99c8c33f6569b6b0330e535cf936cdfd37df40c9ae27b16a01",
-      "bytes": 58310
+      "sha256": "ffcb17fa1100ddc854bdbf7b293869433cfe8551f114a7aef8876f76ad58536a",
+      "bytes": 58614
     },
     {
       "path": "internal/execution/engine_test.go",
@@ -11681,8 +11691,8 @@
     },
     {
       "path": "internal/marshal/domain.go",
-      "sha256": "fc4278ada1689dc0d231c5fb588976848218f7dd8471fc81550ac160683ab5a6",
-      "bytes": 57978
+      "sha256": "5ddad8ffe3cacdb0c66aae72b6d9d072f6069120df05ef476b4aaab519ae4237",
+      "bytes": 58689
     },
     {
       "path": "internal/marshal/domain_test.go",
@@ -22226,8 +22236,8 @@
     },
     {
       "path": "internal/tui/take_over.go",
-      "sha256": "5f3cc871cbccbf329caf7a6673a0e1bdb0826ba7bd17b6602ff800428dd5345f",
-      "bytes": 4456
+      "sha256": "c7a5d617ce6f0e173874ed2497cc6d1434669351b047009c08868887f202b49a",
+      "bytes": 4489
     },
     {
       "path": "internal/tui/task_commands_pty_test.go",
@@ -25411,8 +25421,13 @@
     },
     {
       "path": "internal/worktree/replay.go",
-      "sha256": "ec32adc098307c780fd0fa35a6a644eea3fb5188caf7144a0043cdbbe999684d",
-      "bytes": 3425
+      "sha256": "a5a97447489103447b88ed91c3f5f7bfb9ef6a333ce36bea5de430c50ee110f9",
+      "bytes": 4124
+    },
+    {
+      "path": "internal/worktree/snapshot.go",
+      "sha256": "865e6982f333014b6307382ff0c1d43a731c05cc696bbbc19a3146da1655ed2c",
+      "bytes": 3752
     },
     {
       "path": "legal/CORPORATE-CONTRIBUTOR-ASSIGNMENT.md",
@@ -26596,8 +26611,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "a5ef528f9195dfda0d825310bd8676863cd1cfbab634240790ce04f8db2e57a5",
-      "bytes": 646189
+      "sha256": "7c858b73c0c63c73610d6a6a318c572568eb53d911295894768fc0310b78038f",
+      "bytes": 650362
     },
     {
       "path": "tools/extreme/prq/main_default.go",
