@@ -283,10 +283,11 @@ func (w *Workspace) noteOldPendingChat(root string) {
 }
 
 // continueHostedChat opens the conversation that this project's Marshal host had
-// open, so that its waiting messages go on and every terminal finds it.
+// open, so that its waiting messages go on and every terminal finds it. The one of
+// an earlier version is continued too, as that version did at its start.
 func (w *Workspace) continueHostedChat(ctx context.Context) {
 	root := w.providerRoot()
-	if loadChatBinding(root).Conversation == "" {
+	if saved := loadChatBinding(root); saved.Conversation == "" && saved.SessionID == "" {
 		return
 	}
 	w.startBackground(ctx, func(ctx context.Context) {
@@ -322,8 +323,9 @@ func byOwner(ctx context.Context) context.Context {
 func ownerOpensChat(ctx context.Context) bool { return ctx.Value(ownerOpensChatKey{}) != nil }
 
 // openChatForClient opens the Marshal's conversation that the owner asked for in
-// any terminal: a new one, the last one, or an earlier one of the list.
-func (w *Workspace) openChatForClient(ctx context.Context, conversation string) (app.HostConversation, error) {
+// any terminal: a new one, the last one, or an earlier one of the list. last asks
+// for the one that was open last when the terminal knows no name for it.
+func (w *Workspace) openChatForClient(ctx context.Context, conversation string, last bool) (app.HostConversation, error) {
 	w.chatBinding.launchMu.Lock()
 	defer w.chatBinding.launchMu.Unlock()
 	root := w.providerRoot()
@@ -331,9 +333,10 @@ func (w *Workspace) openChatForClient(ctx context.Context, conversation string) 
 		if loadChatBinding(root).Conversation != conversation {
 			return w.openEarlierChatLocked(ctx, root, conversation)
 		}
-	} else if view := w.hostedView(); view == nil || !view.Blank(ctx) {
+	} else if view := w.hostedView(); !last && (view == nil || !view.Blank(ctx) || loadChatBinding(root).continuesEarlier()) {
 		// A blank conversation is a new one already: two terminals that ask at
 		// the same moment get the same.
+		w.leaveSaidConversation()
 		w.stopNativeChat()
 		if err := forgetChatConversation(root); err != nil {
 			return app.HostConversation{}, err

@@ -402,13 +402,13 @@ func (l *consoleThreadLog) journalRecord(r control.JournalRecord) (start bool) {
 		return false
 	}
 	l.records = append(l.records, journalThreadRecord(l.session, r))
-	l.bytes += len(r.Text)
+	l.bytes += len(r.Text) + len(r.Detail)
 	if len(l.records) > consoleThreadRecords || l.bytes > consoleJournalBytes {
 		size := l.bytes
 		cut, from := 0, 0
 		for _, at := range l.starts {
 			for ; from < at; from++ {
-				size -= len(l.records[from].Turn.Text) + len(l.records[from].Event.Text)
+				size -= journalRecordBytes(l.records[from])
 			}
 			cut = at
 			if len(l.records)-at <= consoleThreadRecords && size <= consoleJournalBytes {
@@ -427,7 +427,7 @@ func (l *consoleThreadLog) trim(at int) {
 	}
 	l.trimmed = true
 	for _, r := range l.records[:at] {
-		l.bytes -= len(r.Turn.Text) + len(r.Event.Text)
+		l.bytes -= journalRecordBytes(r)
 	}
 	l.records, l.base = slices.Clone(l.records[at:]), l.base+uint64(at)
 	l.starts = slices.DeleteFunc(l.starts, func(start int) bool { return start < at })
@@ -488,12 +488,26 @@ func (l *consoleThreadLog) numbered() []vm.ThreadRecord {
 	return records
 }
 
+func journalRecordBytes(r vm.ThreadRecord) int {
+	return len(r.Turn.Text) + len(r.Event.Text) + len(r.Detail)
+}
+
 // journalThreadRecord is a record of the journal as the projection takes it. One
 // that the projection does not know keeps its place without being shown.
 func journalThreadRecord(session string, r control.JournalRecord) vm.ThreadRecord {
 	out := vm.ThreadRecord{SessionID: session}
+	out.RecordDetail = vm.RecordDetail{At: r.At, Note: r.Note, Detail: string(r.Detail), Quiet: r.Quiet, HasOutput: r.HasOutput, OutputCut: r.HasOutput && r.Shortened,
+		Engine: r.Engine, Model: r.Model, FirstWordsMs: r.FirstWordsMs}
+	if u := r.Usage; u != nil {
+		out.Usage = &chattransport.Usage{OutputTokens: u.OutputTokens, InputTokens: u.InputTokens, CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens}
+		if u.ModelTime != nil {
+			ms := u.ModelTime.Milliseconds()
+			out.Usage.ModelMs = &ms
+		}
+	}
 	if r.State != "" {
 		out.Turn, out.State = chattransport.Turn{ID: string(r.Turn), Text: string(r.Text), Owner: true}, vm.ThreadState(r.State)
+		out.CutBy = r.CutBy
 		return out
 	}
 	e := chattransport.Event{Kind: chattransport.EventKind(r.Kind), TurnID: string(r.Turn), MessageID: string(r.Message), ToolID: string(r.Call), Text: string(r.Text), IsError: r.Failed}
@@ -507,7 +521,7 @@ func journalThreadRecord(session string, r control.JournalRecord) vm.ThreadRecor
 		if e.ToolName == "" || len(e.ToolName) > 128 {
 			e.ToolName = "tool"
 		}
-	case chattransport.EventToolResult, chattransport.EventResult, chattransport.EventExit, chattransport.EventError:
+	case chattransport.EventToolResult, chattransport.EventResult, chattransport.EventExit, chattransport.EventError, chattransport.EventHandOver:
 	default:
 		e = chattransport.Event{Kind: chattransport.EventSession}
 	}
@@ -615,5 +629,26 @@ func (s consoleThreadSnapshot) webConversation(src *webboard.ThreadSource) {
 	src.First, src.Delivery = s.mark.n-uint64(s.held), s.delivery
 	if s.hosted {
 		src.Conversation, src.Queue, src.Facts = s.session, s.queue, s.facts
+	}
+}
+
+// firstWords fills the live interval until the result records it. The
+// projected turn key is relative to this snapshot until consoleThreadPlaces.
+func (s consoleThreadSnapshot) firstWords(t *vm.Thread) {
+	first := s.clock.times.FirstWords
+	if first == nil || s.clock.id == "" {
+		return
+	}
+	for i := range t.Turns {
+		turn := &t.Turns[i]
+		if turn.FirstWordsMs != nil {
+			continue
+		}
+		seq, err := strconv.Atoi(strings.TrimPrefix(turn.ID, "t"))
+		if err == nil && seq > 0 && seq <= len(s.records) && s.records[seq-1].Turn.ID == s.clock.id {
+			ms := first.Milliseconds()
+			turn.FirstWordsMs = &ms
+			return
+		}
 	}
 }

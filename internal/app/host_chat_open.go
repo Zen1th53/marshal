@@ -9,9 +9,9 @@ import (
 )
 
 // HostChatOpener opens the Marshal's conversation, because the Board prepares
-// its launch. An empty conversation asks for a new one, any other is continued;
-// EarlierConversation finds it. It returns the conversation that is open then.
-type HostChatOpener func(ctx context.Context, conversation string) (HostConversation, error)
+// its launch. An empty conversation asks for a new one, or with last for the one
+// that was open last; any other is continued, and EarlierConversation finds it. It returns the conversation that is open then.
+type HostChatOpener func(ctx context.Context, conversation string, last bool) (HostConversation, error)
 
 // BindChatOpener installs the opener of the Board that this host serves. A Board
 // that takes over from another one replaces its opener.
@@ -25,14 +25,14 @@ func (h *ExecutionHost) BindChatOpener(open HostChatOpener) error {
 	return nil
 }
 
-func (h *ExecutionHost) openMarshalChat(ctx context.Context, conversation string) (*control.SessionEntry, error) {
+func (h *ExecutionHost) openMarshalChat(ctx context.Context, conversation string, last bool) (*control.SessionEntry, error) {
 	h.mu.Lock()
 	open := h.chatOpener
 	h.mu.Unlock()
 	if open == nil {
 		return nil, fmt.Errorf("%w: this Marshal host opens no conversation", model.ErrUnavailable)
 	}
-	c, err := open(ctx, conversation)
+	c, err := open(ctx, conversation, last)
 	if err != nil {
 		return nil, err
 	}

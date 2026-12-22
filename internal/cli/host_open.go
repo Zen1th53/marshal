@@ -38,14 +38,32 @@ func (c *command) joinProjectHost(ctx context.Context, root string) (proceed boo
 	default:
 		return false, bugreport.Reportable(bugreport.KindStartFailed, "start.host_start", err)
 	}
-	if !host.Older {
+	if !host.Older && (host.Version == "" || host.Version == request.Version) {
 		return true, nil
 	}
-	wait := fmt.Sprintf("This project's background Marshal is still %s; this program is %s. The background one ends by itself about five minutes after its work is done and every window and browser tab of the project is closed.", host.Version, request.Version)
+	version := host.Version
+	if version == "" {
+		version = "an earlier version"
+	}
+	still := "still "
+	if !host.Older {
+		still = "" // neither is known to be the older one
+	}
+	wait := fmt.Sprintf("This project's background Marshal is %s%s; this program is %s.", still, version, request.Version)
+	next := " The next start then uses the new version."
+	if host.ByHand {
+		wait += " It was started with marshal serve and does not end by itself: stop it where it runs, then run marshal again."
+		next = ""
+		if host.Version == "" {
+			next = " Until then this window cannot open the Marshal's conversation."
+		}
+	} else {
+		wait += " The background one ends by itself about five minutes after its work is done and every window and browser tab of the project is closed."
+	}
 	if host.OlderState {
 		return false, fmt.Errorf("%s It keeps the project in an earlier format, so this program cannot show it yet. Nothing was stopped or changed. Run marshal again when it has ended", wait)
 	}
-	c.workspaceNotice = wait + " The next start then uses the new version."
+	c.workspaceNotice = wait + next
 	fmt.Fprintln(c.stderr, wrapForTerminal(c.stderr, c.workspaceNotice))
 	return true, nil
 }

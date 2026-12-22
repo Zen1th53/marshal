@@ -35,12 +35,28 @@ func (w *Workspace) manualAttemptRunning(a marshal.ManualAttempt, now time.Time)
 		return false
 	}
 	if w.executionClient != nil && w.executionHost == nil {
+		if v := w.attached.now(); v.RunID == a.RunID && slices.Contains(v.Attempts, a.RequestID) {
+			return true
+		}
 		// The detached host owns the attempt. An open row alone does not
 		// prove that the host is driving the run.
 		session := w.marshalLive.Load()
 		return session != nil && session.hostRunning.Load() && (a.Deadline.IsZero() || now.Before(a.Deadline))
 	}
 	return w.runtime.ManualAttemptRunning(a.RunID, a.RequestID)
+}
+
+// runningAttempts are the requests of runID's attempts that this process runs.
+func (w *Workspace) runningAttempts(runID string) []string {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var ids []string
+	for _, a := range w.manualAttempts(ctx, runID) {
+		if a.Finished.IsZero() && w.runtime.ManualAttemptRunning(runID, a.RequestID) {
+			ids = append(ids, a.RequestID)
+		}
+	}
+	return ids
 }
 
 // readManualReviewOutcomes loads the durable verdicts alongside a run snapshot.

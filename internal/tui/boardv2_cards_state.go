@@ -52,6 +52,8 @@ type v2CardState struct {
 	preferred string
 	// oldWorkers is the question about old worker records (old_worker_records.go).
 	oldWorkers oldWorkersAsk
+	// limitResumed holds the limit questions whose wait is over (worker_limit_card.go).
+	limitResumed map[string]bool
 	// codexCard is the host's question about a used-up Codex account, in a
 	// terminal attached to one (codex_account_card.go).
 	codexCard *control.CodexCard

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -104,7 +105,7 @@ func usageReading(u *chattransport.Usage, at time.Time) *control.UsageReading {
 	if u == nil {
 		return nil
 	}
-	out := &control.UsageReading{OutputTokens: u.OutputTokens, At: at}
+	out := &control.UsageReading{OutputTokens: u.OutputTokens, InputTokens: u.InputTokens, CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens, At: at}
 	if u.ModelMs != nil {
 		took := time.Duration(*u.ModelMs) * time.Millisecond
 		out.ModelTime = &took
@@ -186,13 +187,23 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 		return control.Choice{ID: control.Ref(m.ID), Name: m.Name, Meaning: control.Text(m.Meaning), Forbidden: m.Forbidden}
 	})
 
+	model, level := cmp.Or(facts.Model.Exact, facts.Model.Current), facts.Level.Current
+	if chosen[chattransport.OptionModel] == "" {
+		// Nobody changed what the conversation was started with.
+		model = cmp.Or(model, driver.started.model)
+		if facts.Level.List == nil {
+			level = cmp.Or(level, driver.started.level)
+		}
+	}
+	out.RunsModel, out.RunsLevel = shownRef(model), shownRef(level)
+
 	if c := facts.Context; c.Used != nil || c.Size != nil {
 		out.Context = &control.ContextReading{Used: c.Used, Size: c.Size, At: c.At}
 	}
 	if facts.Helpers != nil {
 		out.Helpers = make([]control.SessionHelper, 0, len(facts.Helpers))
 		for _, helper := range facts.Helpers {
-			out.Helpers = append(out.Helpers, control.SessionHelper{Name: control.Text(helper.Name), State: string(helper.State), Call: shownRef(helper.Call)})
+			out.Helpers = append(out.Helpers, control.SessionHelper{Name: control.Text(helper.Name), State: string(helper.State), Call: shownRef(helper.Call), Kind: string(helper.Kind)})
 		}
 	}
 	if facts.Servers != nil {

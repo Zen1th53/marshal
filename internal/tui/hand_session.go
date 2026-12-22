@@ -381,10 +381,10 @@ func (s *handSession) readJournal(ctx context.Context) error {
 		s.mu.Lock()
 		if page.Reset != control.JournalContinues && cursor != (control.JournalCursor{}) {
 			// Another run of the host, or a cut: what is shown is read again.
-			draft := s.view.Text()
+			old := s.view
 			s.view, s.cursor, s.turn, s.heard = chat.View{}, control.JournalCursor{}, "", 0
 			s.view.SetFocused(true)
-			s.view.InsertPaste(draft)
+			s.view.KeepDraft(&old)
 			s.mu.Unlock()
 			continue
 		}
@@ -449,8 +449,13 @@ func (s *handSession) recordLocked(r control.JournalRecord) {
 				s.noteAtLocked(chat.Error, at, text)
 			}
 		}
-	case chattransport.EventError:
-		s.noteAtLocked(chat.Error, at, text)
+	case chattransport.EventError, chattransport.EventSession:
+		switch {
+		case r.Note != "":
+			s.noteAtLocked(chat.Note, at, string(r.Detail))
+		case kind == chattransport.EventError:
+			s.noteAtLocked(chat.Error, at, text)
+		}
 	case chattransport.EventExit:
 		s.endLocked()
 		s.noteAtLocked(chat.Note, at, s.name+" has ended here. Your next message starts it again with this conversation.")
@@ -552,7 +557,7 @@ func (s *handSession) say(ctx context.Context, text string) {
 		}
 		if errors.Is(err, chattransport.ErrRefused) {
 			if s.view.Text() == "" {
-				s.view.InsertPaste(text)
+				s.view.SetDraft(text, len([]rune(text)))
 			}
 			s.noteLocked(chat.Error, "Not sent: "+chattransport.OneLine(err.Error(), 300))
 		} else {
@@ -646,6 +651,16 @@ func (s *handSession) order(ctx context.Context, line string) {
 		s.w.runCommand(ctx, line)
 		return
 	}
+	s.w.mu.RLock()
+	names := slices.Concat([]string{"/model", "/effort", "/level", "/mode", "/help", "/end"}, s.w.commandNames)
+	s.w.mu.RUnlock()
+	for _, c := range facts.Commands {
+		names = append(names, "/"+string(c.Name))
+	}
+	if near := nearestCommand(word, names); near != "" {
+		s.note(chat.Error, fmt.Sprintf("Neither %s nor Marshal has a command %s here. Did you mean %s? Nothing was sent.", s.name, word, near))
+		return
+	}
 	s.note(chat.Error, fmt.Sprintf("Neither %s nor Marshal has a command %s here. /help lists what %s offers.", s.name, word, s.name))
 }
 
@@ -676,7 +691,7 @@ func handChoices(provider, command, what string, c control.Choices) string {
 
 func (s *handSession) help(facts *control.SessionFacts) string {
 	var b strings.Builder
-	b.WriteString("Enter sends, Esc stops the answer, Ctrl+Y copies the last answer, F11 returns to Marshal.\n/model, /effort and /mode show and change what this conversation uses.\n/end closes this conversation. It stays in /sessions.")
+	b.WriteString("Enter sends, Esc stops the answer, Ctrl+G opens your message in your editor, Ctrl+Y copies the last answer, F11 returns to Marshal.\n/model, /effort and /mode show and change what this conversation uses.\n/end closes this conversation. It stays in /sessions.")
 	if len(facts.Commands) > 0 {
 		b.WriteString("\n" + s.name + "'s own commands:")
 		for _, c := range facts.Commands {
@@ -706,6 +721,10 @@ func (w *Workspace) handleHandKey(ctx context.Context, event KeyEvent) bool {
 	}
 	if s.cardKey(event) {
 		w.requestRepaint()
+		return true
+	}
+	if editorKey(event) {
+		s.editMessage(ctx)
 		return true
 	}
 	s.mu.Lock()
@@ -918,6 +937,7 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	if rows >= 8 {
 		out = append(out, w.vitalsRow(th, cols))
 	}
+	secrets := w.consoleThreadSecrets()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := chatStyle(th)
@@ -939,9 +959,18 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	if now != s.drawn {
 		s.drawn, s.drawnAt = now, time.Now()
 	}
-	body, _, col := s.view.Render(cols, rows-len(out)-len(card), st)
+	sep := " · "
+	if th != nil && !th.Unicode {
+		sep = " - "
+	}
+	above := slices.Clone(card)
+	if doing := conversationActivity(s.facts, sep); doing != "" && rows-len(out)-len(card) > 5 {
+		doing = redactChatText(cleanBoard(doing), secrets)
+		above = append(above, st.Dim(" "+Truncate(doing, max(1, cols-1))))
+	}
+	body, _, col := s.view.Render(cols, rows-len(out)-len(above), st)
 	if n := len(body); n > 0 {
-		out = append(append(append(out, body[:n-1]...), card...), body[n-1])
+		out = append(append(append(out, body[:n-1]...), above...), body[n-1])
 	}
 	return out, len(out), col
 }

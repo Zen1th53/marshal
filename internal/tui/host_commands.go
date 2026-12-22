@@ -239,6 +239,7 @@ const (
 	pressPause        = "pause"
 	pressOldWorkers   = "old-workers"
 	pressStateCard    = "state-card"
+	pressWorkerLimit  = "worker-limit"
 )
 
 var errCardGone = plainSentence("The card changed since this window showed it. Nothing was done; look at it again.", nil)
@@ -329,6 +330,12 @@ func (w *Workspace) pressNow(ctx context.Context, p hostCardPress) (string, erro
 		choice, value := stateChoice(p.Choice)
 		text, err := w.decideStateCard(p.Key, choice, value)
 		if errors.Is(err, errStateCardGone) {
+			return "", errCardGone
+		}
+		return text, err
+	case pressWorkerLimit:
+		text, err := w.decideWorkerLimit(p.Revision, p.Choice)
+		if errors.Is(err, errWorkerLimitChanged) {
 			return "", errCardGone
 		}
 		return text, err

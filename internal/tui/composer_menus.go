@@ -18,6 +18,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
@@ -71,7 +72,8 @@ type composerState struct {
 	// The rows answer word, which stands in the draft from from to to.
 	word     string
 	from, to int
-	closed   int // where the word begins whose menu Esc closed, plus one
+	moved    bool // the owner went to the selected command
+	closed   int  // where the word begins whose menu Esc closed, plus one
 	note     string
 	search   uint64 // the newest file search; an older answer is dropped
 	pending  bool
@@ -100,7 +102,7 @@ type composerPicture struct {
 }
 
 func (s *composerState) closeLocked() {
-	s.menu, s.rows, s.selected, s.note, s.pending = menuNone, nil, 0, "", false
+	s.menu, s.rows, s.selected, s.note, s.pending, s.moved = menuNone, nil, 0, "", false, false
 	s.search++
 }
 
@@ -175,6 +177,9 @@ func (w *Workspace) composerDraft() (text string, caret int, focused bool) {
 // provider has reported by now.
 func (w *Workspace) composerSync(c composerChat) {
 	text, caret, focused := w.composerDraft()
+	w.chat.mu.Lock()
+	pasted := w.chat.view.FoldEnd()
+	w.chat.mu.Unlock()
 	s := &w.chatLine
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -193,7 +198,13 @@ func (w *Workspace) composerSync(c composerChat) {
 		s.keepLocked(w.composerPicks(c, s.menu))
 		return
 	}
-	menu, word, from, to := composerWord([]rune(text), caret)
+	draft := []rune(text)
+	pasted = min(pasted, caret, len(draft)) // a folded paste has no word to complete
+	menu, word, from, to := composerWord(draft[pasted:], caret-pasted)
+	from, to = from+pasted, to+pasted
+	if pasted > 0 && menu == menuCommands {
+		menu = menuNone
+	}
 	if menu == menuNone {
 		s.closed = 0
 		if s.menu != menuNone {
@@ -241,6 +252,8 @@ func (s *composerState) keepLocked(rows []composerRow) {
 	s.rows = rows
 	if i := slices.IndexFunc(rows, func(r composerRow) bool { return r.text == was.text && r.value == was.value }); i >= 0 && was != (composerRow{}) {
 		s.selected = i
+	} else {
+		s.moved = false // another row is there now
 	}
 	s.selected = min(max(s.selected, 0), max(len(rows)-1, 0))
 }
@@ -458,6 +471,10 @@ func (w *Workspace) composerKey(ctx context.Context, event KeyEvent) bool {
 			return taken
 		}
 	}
+	if editorKey(event) {
+		w.editChatMessage(ctx)
+		return true
+	}
 	text, caret, _ := w.composerDraft()
 	switch event.Type {
 	case KeyAltM:
@@ -509,6 +526,7 @@ func (w *Workspace) composerMenuKey(ctx context.Context, c composerChat, event K
 			s.selected = min(max(s.selected+by, 0), max(len(s.rows)-1, 0))
 		} else if len(s.rows) > 0 {
 			s.moveLocked(by, false)
+			s.moved = true
 		}
 		return true, true
 	}
@@ -544,9 +562,16 @@ func (w *Workspace) composerMenuKey(ctx context.Context, c composerChat, event K
 			return true, true
 		case KeyEnter:
 			s.mu.Lock()
-			whole := menu == menuCommands && s.selected == 0 && w.marshalOwns("/"+s.word)
+			// Enter completes what was begun, or takes the command the owner went
+			// to. One that only resembles the word is never put in its place: the
+			// next Enter would run it.
+			take := menu == menuFiles || s.moved
+			if menu == menuCommands && !take && s.word != "" && s.selected < len(s.rows) {
+				begun := strings.HasPrefix(strings.ToLower(s.rows[s.selected].insert), "/"+strings.ToLower(s.word))
+				take = begun && !w.marshalOwns("/"+s.word)
+			}
 			s.mu.Unlock()
-			if rows > 0 && !pending && !whole && w.acceptRow(true) {
+			if rows > 0 && !pending && take && w.acceptRow(true) {
 				return true, true
 			}
 			s.mu.Lock()
@@ -599,7 +624,7 @@ func (w *Workspace) acceptRow(changed bool) bool {
 	if len(rest) == 0 || !unicode.IsSpace(rest[0]) {
 		insert = append(insert, ' ')
 	}
-	v.SetDraft(string(slices.Concat(text[:from], insert, rest)), from+len(insert))
+	v.Splice(from, to, string(insert))
 	return true
 }
 
@@ -970,6 +995,7 @@ func (w *Workspace) composerHelp(c composerChat) []composerRow {
 	add("Esc", "stops the turn that runs: "+yes(canStop, "offered")+"; otherwise leaves the input")
 	add("paste a picture file", yes(canPictures, "attaches it to your message"))
 	add("Up, Down", "your earlier inputs, while the input is empty")
+	add("Ctrl+G", "opens your message in your editor and brings it back")
 	add("Ctrl+Y", "copies the last reply")
 	agent := no
 	if c.provider == "opencode" {
@@ -1001,12 +1027,58 @@ func (w *Workspace) composerHelp(c composerChat) []composerRow {
 	return rows
 }
 
+// conversationActivity is what goes on beside the answer: the to-do list, the
+// sub-agents and the background commands that the provider reports. It is empty
+// when there is nothing to say.
+func conversationActivity(f *control.SessionFacts, sep string) string {
+	if f == nil {
+		return ""
+	}
+	running := f.Turn != nil && f.Turn.State == "running"
+	var parts []string
+	done, now := 0, -1
+	for i, step := range f.Todo {
+		switch {
+		case step.State == "done":
+			done++
+		case now < 0 || step.State == "running" && f.Todo[now].State != "running":
+			now = i
+		}
+	}
+	if now >= 0 {
+		parts = append(parts, fmt.Sprintf("%d of %d", done, len(f.Todo)), string(f.Todo[now].Step))
+	} else if done > 0 && running {
+		parts = append(parts, fmt.Sprintf("%d of %d done", done, len(f.Todo)))
+	}
+	count := map[string]int{}
+	for _, h := range f.Helpers {
+		if h.State == "running" {
+			count[h.Kind]++
+		}
+	}
+	add := func(kind, name, after string) {
+		if n := count[kind]; n == 1 {
+			parts = append(parts, "1 "+name+after)
+		} else if n > 1 {
+			parts = append(parts, fmt.Sprintf("%d %ss%s", n, name, after))
+		}
+	}
+	add("agent", "sub-agent", "")
+	add("", "helper", " running") // the provider does not say which kind
+	after := " still running"
+	if running {
+		after = " running"
+	}
+	add("background", "background command", after)
+	return strings.Join(parts, sep)
+}
+
 // contextUsed is how full the conversation is, "" when that is not known.
 func contextUsed(c *control.ContextReading) string {
 	if c == nil || c.Used == nil || c.Size == nil || *c.Size <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d%%", *c.Used*100 / *c.Size)
+	return fmt.Sprintf("%d%%", vm.ContextPercent(*c.Used, *c.Size))
 }
 
 // composerFacts is the line about the provider and the place it works in.
@@ -1087,6 +1159,9 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 		above = append(above, row("dim", facts))
 	} else if c.id != "" && c.facts != nil && c.facts.SignedIn != nil && !*c.facts.SignedIn {
 		above = append(above, row("dim", c.name()+" is not signed in"))
+	}
+	if doing := conversationActivity(c.facts, sep); doing != "" {
+		above = append(above, row("dim", doing))
 	}
 	if s.setting != "" {
 		above = append(above, row("accent", "Setting "+s.setting+v.uniOr("…", "...")))

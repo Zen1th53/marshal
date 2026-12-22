@@ -400,6 +400,10 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	if thread != nil {
 		feedback = c.threadFeedback(thread.workspace(), v, &home)
 		feedback = append(feedback, c.deliveryRows(thread, v, home, len(feedback))...)
+		if (b.LastRun || b.NowLine.ManualDelivered) && b.NowLine.SaysCheckNotRun() && home.Rows-len(feedback) > 8 {
+			// The conversation holds no result line of its own.
+			feedback = append(feedback, v.wrapRows(cleanBoard(b.NowLine.Work), "dim", home.Cols, home.Rows)...)
+		}
 	} else if c.focus != nil {
 		feedback = c.answerRows(v, home)
 	}

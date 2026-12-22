@@ -60,7 +60,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	if ownerCardKind(d.kind) {
 		return w.handleV2OwnerKey(event, d)
 	}
-	if d.kind == decisionOldWorkers && w.handleOldWorkersKey(event, w.boardUI.decisionRev) {
+	if (d.kind == decisionOldWorkers || d.kind == decisionWorkerLimit) && w.handleOwnKeyCard(event, w.boardUI.decisionRev) {
 		return true
 	}
 	if quietCard(d.kind) && w.handleStateCardKey(event, d) {

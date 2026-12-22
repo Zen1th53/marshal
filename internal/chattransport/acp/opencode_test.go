@@ -396,7 +396,7 @@ func TestHelpers(t *testing.T) {
 	p := a.current()
 	helpers := func(state chattransport.HelperState, call string) {
 		t.Helper()
-		if o := next(t, s); o.Facts == nil || len(o.Facts.Helpers) != 1 || o.Facts.Helpers[0] != (chattransport.Helper{Name: "Find the tests", State: state, Call: call}) {
+		if o := next(t, s); o.Facts == nil || len(o.Facts.Helpers) != 1 || o.Facts.Helpers[0] != (chattransport.Helper{Name: "Find the tests", State: state, Call: call, Kind: chattransport.HelperAgent}) {
 			t.Fatalf("%+v, want %s %q", o, state, call)
 		}
 	}

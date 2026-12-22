@@ -231,7 +231,7 @@ func providerAction(ctx context.Context, host *ProviderControl, src ThreadSource
 	case "command":
 		op, done.Text = control.RunProviderCommand{Command: req.Value, Arguments: strings.TrimSpace(req.Text)}, "Sent as a command."
 	case "stop":
-		op, done.Text = control.StopTurn{Turn: req.Turn}, "Stopped. Messages that wait are held."
+		op, done.Text = control.StopTurn{Turn: req.Turn}, "The reply was stopped."
 	case "add":
 		op, done.Text = control.AddToTurn{Turn: req.Turn, Message: control.Ref(req.Request), Text: strings.TrimSpace(req.Text)}, "Added to the running turn."
 	default:

@@ -531,6 +531,13 @@ func ManualPlanningProtocol() (string, error) {
 	return text, nil
 }
 
+// HoldsManualPlanningProtocol reports whether text carries the Manual rules of
+// this version or of an earlier one: their first line has never changed.
+func HoldsManualPlanningProtocol(text string) bool {
+	title, _, _ := strings.Cut(manualPlanningProtocol, "\n")
+	return strings.Contains(text, title+"\n")
+}
+
 // ErrMarshalProtocol reports a protocol that does not match its digest.
 var ErrMarshalProtocol = errors.New("constitution: the Marshal protocol does not match its digest")
 

@@ -41,6 +41,7 @@ const acceptWithoutDiagramChoice = "architecture.accept-without-diagram"
 //	                            the card names, with the typed id of a hard
 //	                            gate and a return's reason
 //	old-workers.remove|keep|list what to do with the records of ended workers
+//	worker-limit.move|wait|stop what a Manual step without limit does
 //	card.choose                 an ask, guard or "what next?" choice
 //	architecture.open           prepare the review for the Architecture section
 
@@ -114,6 +115,8 @@ func decisionChoices(d v2Decision) []vm.Choice {
 			c.ID = oldWorkersChoice(k.Key)
 		case decisionLimitLow, decisionFinished:
 			c.ID, c.Value = stateChoice(ref)
+		case decisionWorkerLimit:
+			c.ID = workerLimitChoice(k.Key)
 		case decisionArchitecture:
 			if k.Key == "o" {
 				c.ID = "architecture.open"
@@ -314,6 +317,16 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		if c.ID == oldWorkersRemove {
 			done.Status = "started"
 		}
+		return done
+	case workerLimitMove, workerLimitWait, workerLimitStop:
+		text, err := w.decideWorkerLimit(d.Revision, c.ID)
+		if errors.Is(err, errWorkerLimitChanged) {
+			return staleCard("The question about the limit changed. Look at the card again.")
+		}
+		if err != nil {
+			return refused(err.Error())
+		}
+		done.Text = text
 		return done
 	case "inbox.inspect":
 		if !w.boardInboxAvailable() || (!w.inboxView.Confirming() && w.composing()) {

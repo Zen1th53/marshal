@@ -6,6 +6,7 @@ import (
 	"fmt"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -339,8 +340,8 @@ func sameProviderAsWorker(provider string, workers ...string) bool {
 }
 
 // verifyByChecks verifies the integrated head by re-running every task's
-// approved checks there. A check that fails, cannot run, or changes the
-// tree fails verification.
+// approved checks there. A check that fails or changes the tree fails
+// verification; one that cannot run fails it only where NotRunCheckBlocks.
 func (s *MarshalService) verifyMarshalIntegration(ctx context.Context, id string, run marshal.Run, head string) (verification.Session, verification.Binding, error) {
 	if s.requiredCanonicalVerification != nil && !standaloneManualRun(run) {
 		return s.requiredCanonicalVerification(ctx, id, run, head)
@@ -360,6 +361,54 @@ func (s *MarshalService) verifyByChecks(ctx context.Context, run marshal.Run, he
 }
 
 const skippedFinalTests = "Some integrated tests were not run."
+
+// finalChecksNotRunText names the integrated checks that could not run and
+// why, or says that some tests were skipped.
+func finalChecksNotRunText(run marshal.Run) string {
+	if text := checksNotRunText(run.FinalChecksNotRun); text != "" {
+		return text
+	}
+	return skippedFinalTests
+}
+
+// errCheckDidNotRun marks an integrated check that could not run at all, on an
+// unchanged checkout.
+var errCheckDidNotRun = errors.New("check could not run")
+
+// setFinalChecks records on the run how its integrated checks ran.
+func setFinalChecks(run *marshal.Run, skipped bool, notRun []string) {
+	run.FinalCheckSkipped, run.FinalChecksNotRun = skipped, notRun
+}
+
+// sessionChecksNotRun lists the session's checks that could not run and why.
+func sessionChecksNotRun(session verification.Session) []string {
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(session.NotRunReasons)) {
+		out = append(out, session.NotRunReasons[id])
+	}
+	return out
+}
+
+// receiptChecksNotRun lists the receipt's checks that could not run and why.
+func receiptChecksNotRun(receipt verification.ChecksOnlyReceipt) []string {
+	var out []string
+	for _, o := range receipt.Observations {
+		if o.Status == verification.StatusCouldNotRun {
+			out = append(out, o.Reason)
+		}
+	}
+	return out
+}
+
+// notRunChecksInstruction tells a final checker how to read a check that could
+// not run at all; "" when every check ran.
+func notRunChecksInstruction(session verification.Session) string {
+	lines := sessionChecksNotRun(session)
+	if len(lines) == 0 || marshal.NotRunCheckBlocks {
+		return ""
+	}
+	return "These approved checks could not run at all: " + strings.Join(lines, "; ") + ". That is neither a pass nor a failure and alone is no reason to refuse. Judge the criteria they cover from the current files, and never say that these checks passed. "
+}
 
 func integratedCheckStatus(record marshal.CommandRecord) verification.Status {
 	if record.CheckSkipped() {
@@ -390,6 +439,7 @@ func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marsha
 		proof.WorkerStartEfforts = efforts
 	}
 	checks := map[string]verification.Status{}
+	var notRun map[string]string
 	for _, t := range run.Tasks {
 		if marshal.TaskDropped(run, t) {
 			continue
@@ -416,12 +466,19 @@ func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marsha
 			if errors.Is(checkErr, projectcontext.ErrChanged) {
 				return verification.Session{}, binding, checkErr
 			}
-			if checkErr != nil {
+			id := fmt.Sprintf("%s#%d", t.PlanTaskID, i)
+			switch {
+			case errors.Is(checkErr, errCheckDidNotRun):
+				status = verification.StatusCouldNotRun
+				if notRun == nil {
+					notRun = map[string]string{}
+				}
+				notRun[id] = checkNotRunLine(*observed)
+			case checkErr != nil:
 				status = verification.StatusFail
-			} else {
+			default:
 				status = integratedCheckStatus(*observed)
 			}
-			id := fmt.Sprintf("%s#%d", t.PlanTaskID, i)
 			if err := s.appendMarshalRuntimeCheck(ctx, proof, id, t, c, observed, checkErr); err != nil {
 				return verification.Session{}, binding, fmt.Errorf("check %s: %w", id, err)
 			}
@@ -435,7 +492,7 @@ func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marsha
 		return verification.Session{}, binding, err
 	}
 	now := s.clock()
-	return verification.Session{RuntimeProof: proof, WorkerStartEfforts: efforts, ID: "marshal-" + head, Version: 1, Binding: binding, RequiredChecks: checks, CreatedAt: now, UpdatedAt: now}, binding, nil
+	return verification.Session{RuntimeProof: proof, WorkerStartEfforts: efforts, ID: "marshal-" + head, Version: 1, Binding: binding, RequiredChecks: checks, NotRunReasons: notRun, CreatedAt: now, UpdatedAt: now}, binding, nil
 }
 
 // marshalRunID recovers the run ID from the task branch naming the service
@@ -467,7 +524,11 @@ func runIntegrationCheckObserved(ctx context.Context, dir, head, command string,
 		checkCtx = driver.WithCheckRunner(ctx, runner)
 	}
 	result := driver.RunCheck(checkCtx, dir, head, command, driver.DefaultCheckTimeout)
-	if result.CheckCouldNotRun() {
+	if err := ctx.Err(); err != nil && result.ExitCode != 0 {
+		// Stopped from outside: that says nothing about the check.
+		return result, err
+	}
+	if result.CheckCouldNotRun() && !result.CheckDidNotRun() {
 		return result, fmt.Errorf("check could not run: %s", manualBuildText(command, 200))
 	}
 
@@ -484,6 +545,9 @@ func runIntegrationCheckObserved(ctx context.Context, dir, head, command string,
 	}
 	if current != head {
 		return result, integrationHeadChanged(head, current)
+	}
+	if result.CheckDidNotRun() {
+		return result, fmt.Errorf("%w: %s", errCheckDidNotRun, manualBuildText(command, 200))
 	}
 	if result.ExitCode != 0 {
 		return result, fmt.Errorf("integration check failed: %s", result.Output)

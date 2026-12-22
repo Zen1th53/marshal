@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 // ComposerState tracks the dynamic mode and state of the prompt.
@@ -596,8 +598,8 @@ func (c *Composer) IsSearchMode() bool {
 // multi-line one turns the composer into a wall of text that hides the prompt,
 // so it is shown as a placeholder instead.
 const (
-	pasteCollapseLines = 4
-	pasteCollapseBytes = 800
+	pasteCollapseLines = chat.FoldLines
+	pasteCollapseBytes = chat.FoldBytes
 )
 
 // pastePlaceholder renders the token shown in place of a collapsed paste.

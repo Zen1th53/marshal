@@ -21,6 +21,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/evidence"
+	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -436,7 +437,7 @@ func firstNativeMessage(provider string, line []byte) string {
 // titleOfMessage is one line of a message that a person wrote. A provider's own
 // wrappers and Marshal's notices are no title.
 func titleOfMessage(text string) string {
-	text = strings.TrimSpace(text)
+	text = strings.TrimSpace(importer.WithoutEarlier(text))
 	for _, own := range []string{"<", "[Marshal]", "Decision request (", "Reminder: decision request "} {
 		if strings.HasPrefix(text, own) {
 			return ""
