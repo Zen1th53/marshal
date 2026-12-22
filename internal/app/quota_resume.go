@@ -29,7 +29,7 @@ func DefaultQuotaResumeWait(ctx context.Context, until time.Time) bool {
 }
 
 // AwaitQuotaResume polls for a free provider or the reset time and invokes
-// resume at most once. Its caller owns the goroutine and cancellation scope.
+// resume at most once, and never after ctx has ended. Its caller owns the goroutine and cancellation scope.
 func AwaitQuotaResume(ctx context.Context, until time.Time, now func() time.Time, wait QuotaResumeWait, providerFree func() bool, resume func(context.Context)) bool {
 	if now == nil {
 		now = time.Now
@@ -40,7 +40,12 @@ func AwaitQuotaResume(ctx context.Context, until time.Time, now func() time.Time
 	if providerFree == nil {
 		providerFree = func() bool { return false }
 	}
+	// A clock without the monotonic part goes on while the computer sleeps.
+	until = until.Round(0)
 	for {
+		if ctx.Err() != nil {
+			return false
+		}
 		if providerFree() || (!until.IsZero() && !now().Before(until)) {
 			if resume != nil {
 				resume(ctx)

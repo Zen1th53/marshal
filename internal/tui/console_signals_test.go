@@ -76,7 +76,7 @@ func TestImportedMemoriesCard(t *testing.T) {
 	w.crashAsk.once.Do(func() {})
 	w.v2m.running = true
 	// Only this test reads the count.
-	w.v2CardState().imported.readAt = time.Now().Add(time.Hour)
+	w.v2CardState().imported.following = true
 	read := func() (v2Decision, bool) {
 		w.readImportedMemories(t.Context())
 		found, _ := w.v2Candidates(nil, time.Now(), nil, nil, nil, "")

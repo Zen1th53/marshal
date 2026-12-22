@@ -21,7 +21,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/workerterminal"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
@@ -71,38 +70,34 @@ func TestExtremeActualGovernedApprovalHandleReportsWaitingWithoutFailure(t *test
 		t.Fatal(err)
 	}
 	request := driver.Request{RunID: "RUN-wait-alert", Task: run.Tasks[0], Worktree: prepared.Path, Brief: "execute the exact approved task"}
-	a := &activeTmuxAgent{id: taskAgentID(request), role: "task", runID: request.RunID, taskID: "fix", provider: "codex", state: "working"}
-	w.tmuxActiveWins[a.id] = a
-	ctx = workerterminal.WithIdentity(ctx, func(identity workerterminal.Identity) error {
-		w.tmuxMu.Lock()
-		a.executionRunID, a.canonicalTaskID = identity.ExecutionRunID, identity.CanonicalTaskID
-		w.tmuxMu.Unlock()
-		return nil
-	})
 	governed := s.GovernedDrivers["codex"]
-	h, err := governed.Launch(ctx, request)
+	wrapped := w.workerTransport().TaskDriver(governed, w.workerOptions(s, governed))
+	h, err := wrapped.Launch(ctx, request)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer governed.Cancel(h)
+	defer wrapped.Cancel(h)
 	<-h.Done()
-	record, originalErr, _ := h.Outcome()
+	observed, originalErr, _ := h.Outcome()
+	tasks := w.workerTransport().Tasks()
+	if len(tasks) != 1 {
+		t.Fatalf("tasks = %+v", tasks)
+	}
+	record := tasks[0].Record
 	executionID, taskID, approvalID, pending := app.MarshalApprovalWaitBinding(originalErr)
-	if !pending || executionID != a.executionRunID || taskID != "fix" || approvalID == "" || record.ExitCode == 0 {
-		t.Fatalf("actual handle did not preserve a typed non-success approval wait: %+v %v", record, originalErr)
+	if !pending || executionID != record.ExecutionRunID || taskID != "fix" || approvalID == "" || observed.ExitCode == 0 {
+		t.Fatalf("actual handle did not preserve a typed non-success approval wait: %+v %v", observed, originalErr)
 	}
 	before, err := runtime.Execution().Engine().ApprovalManager().GetApproval(approvalID)
 	if err != nil || before.Status != execution.ApprovalRequested {
 		t.Fatalf("canonical live approval missing: %+v %v", before, err)
 	}
-	w.monitorTaskState(ctx, a, h)
-	if a.state != "waiting" {
-		t.Fatalf("completed orchestration handle misreported task state: %s", a.state)
-	}
-	wrapped := &tmuxTaskDriver{w: w, inner: governed}
 	_, returnedErr := wrapped.Wait(ctx, h)
-	if returnedErr != originalErr || a.cleaned || a.cleaning {
-		t.Fatalf("waiting task lost original cause or closed its continuation: %v %+v", returnedErr, a)
+	if _, _, _, pending := app.MarshalApprovalWaitBinding(returnedErr); !pending || !errors.Is(returnedErr, originalErr) {
+		t.Fatalf("waiting task lost its cause: %v", returnedErr)
+	}
+	if tasks := w.workerTransport().Tasks(); len(tasks) != 1 || tasks[0].Record.Outcome != "waiting" {
+		t.Fatalf("waiting task closed its continuation: %+v", tasks)
 	}
 	data, err := os.ReadFile(filepath.Join(runtime.ProjectRoot(), statepath.DirName, "inbox", "marshal.md"))
 	if err != nil || !strings.Contains(string(data), "Marshal is deciding approval "+approvalID) || !strings.Contains(string(data), "Run: "+request.RunID) || strings.Contains(string(data), "failed") || strings.Contains(string(data), "completed") || strings.Contains(string(data), "worker done") {
@@ -118,23 +113,23 @@ func TestExtremeActualGovernedApprovalHandleReportsWaitingWithoutFailure(t *test
 		t.Fatalf("worker launched before approval: %+v %v", current, err)
 	}
 	for _, mismatch := range []string{"parent", "task", "execution"} {
-		copy := activeTmuxAgent{runID: a.runID, taskID: a.taskID, executionRunID: a.executionRunID}
+		other := app.NativeAgentRecord{RunID: record.RunID, TaskID: record.TaskID, ExecutionRunID: record.ExecutionRunID}
 		switch mismatch {
 		case "parent":
-			copy.runID = "RUN-other"
+			other.RunID = "RUN-other"
 		case "task":
-			copy.taskID = "other"
+			other.TaskID = "other"
 		case "execution":
-			copy.executionRunID = "run-other"
+			other.ExecutionRunID = "run-other"
 		}
-		if _, waiting := taskHandleApprovalWait(&copy, h, originalErr); waiting {
+		if _, waiting := taskHandleApprovalWait(other, h, originalErr); waiting {
 			t.Fatalf("%s mismatch borrowed an unrelated waiting state", mismatch)
 		}
 	}
-	if _, waiting := taskHandleApprovalWait(a, h, errors.New(originalErr.Error())); waiting {
+	if _, waiting := taskHandleApprovalWait(record, h, errors.New(originalErr.Error())); waiting {
 		t.Fatal("an untyped error string masqueraded as a canonical approval wait")
 	}
-	if _, waiting := taskHandleApprovalWait(a, h, errors.New("real worker failure")); waiting {
+	if _, waiting := taskHandleApprovalWait(record, h, errors.New("real worker failure")); waiting {
 		t.Fatal("a real worker error became a waiting state")
 	}
 }

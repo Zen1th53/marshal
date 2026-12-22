@@ -1,0 +1,203 @@
+"use strict";
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const read = name => fs.readFileSync("page/" + name, "utf8");
+const settle = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
+
+class Element {
+  constructor(tag) { Object.assign(this, {tag, children: [], attrs: {}, events: {}, style: {}, own: "", value: "", className: "", selectionStart: 0, selectionEnd: 0, scrollHeight: 44}); }
+  set innerHTML(_) { assert.fail("used HTML rendering"); }
+  get textContent() { return this.own + this.children.map(c => c.textContent).join(" "); }
+  set textContent(v) { this.own = v; this.children = []; }
+  get parentElement() { return this.parent; }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  removeAttribute(k) { delete this.attrs[k]; }
+  addEventListener(k, fn) { (this.events[k] ||= []).push(fn); }
+  dispatchEvent(e) { this.fire(e.type, e); }
+  fire(type, extra = {}) {
+    const e = {type, target: this, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }};
+    for (const k of Object.keys(extra)) if (k !== "isTrusted") e[k] = extra[k];
+    for (let el = this; el; el = el.parent) for (const fn of el.events[type] || []) fn(e);
+    return e;
+  }
+  append(...nodes) { for (const n of nodes) { n.parent = this; this.children.push(n); } }
+  replaceChildren(...nodes) { this.children = []; this.append(...nodes); }
+  insertBefore(n, at) { n.parent = this; this.children.splice(this.children.indexOf(at), 0, n); }
+  after(...nodes) { const at = this.parent.children; for (const n of nodes) n.parent = this.parent; at.splice(at.indexOf(this) + 1, 0, ...nodes); }
+  focus() { document.activeElement = this; }
+  contains(n) { for (; n; n = n.parent) if (n === this) return true; return false; }
+  setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
+  showModal() { this.open = true; }
+  close() { this.open = false; }
+  all() { return this.children.flatMap(c => [c, ...c.all()]); }
+  matches(s) { return s === "[role=listbox]" ? this.attrs.role === "listbox" : s[0] === "." ? this.className.split(" ").includes(s.slice(1)) : this.tag === s; }
+  querySelectorAll(s) { return this.all().filter(e => e.matches(s)); }
+  querySelector(s) { return this.querySelectorAll(s)[0] || null; }
+}
+const document = {createElement: tag => new Element(tag), activeElement: null};
+
+function setup(answer) {
+  const posts = [], uploads = [], sent = [];
+  const env = vm.createContext({document, setTimeout, clearTimeout, Event: class { constructor(type) { this.type = type; } }});
+  vm.runInContext(read("console-composer.js") + read("console-provider.js"), env);
+  const composer = env.createConsoleComposer();
+  let ids = 0;
+  const ui = env.createConsoleProvider(composer, {
+    post: async body => { posts.push(body); return answer(body); },
+    picture: async (conversation, request, file) => { uploads.push({conversation, request, file}); return {status: "done", picture: "pic-" + uploads.length}; },
+    id: () => "id-" + ++ids, again: async () => {}
+  }, text => { sent.push(text); return () => sent.pop(); });
+  const input = composer.element.querySelector("textarea"), plain = [];
+  const show = (facts, more = {}) => {
+    const frame = {act: {}, console: {mode: "manual"}, conversation: {id: "chat-1", queue: [], facts}, ...more};
+    composer.update(ui.update(frame, {mode: "manual", send: async draft => await ui.take(draft) || (plain.push(draft), {accepted: true})}));
+  };
+  return {composer, ui, input, posts, uploads, sent, plain, show,
+    menu: composer.element.querySelector(".cp-menu"), dialog: composer.element.querySelector("dialog"),
+    text: () => composer.element.textContent,
+    type(v) { input.focus(); input.value = v; input.setSelectionRange(v.length, v.length); input.fire("input"); },
+    key(name, extra) { return (document.activeElement || input).fire("keydown", {key: name, ...extra}); },
+    button: name => composer.element.querySelectorAll("button").find(b => b.textContent.startsWith(name))};
+}
+
+const place = {folder: "shop", branch: "main", names: ["status", "goal", "marshal"], commands: [
+  {line: "/goal", hint: "<sentence>", meaning: "Say what this project should reach"},
+  {line: "/marshal build", hint: "<task>", meaning: "Build a task", manual: true}]};
+const evil = '<img src=x onerror="alert(1)">';
+const full = () => ({generation: 1, provider: "claude", cliVersion: "2.1.0", account: "o***@e***", plan: "Max", signedIn: true,
+  commands: [{name: "compact", description: evil, kind: "command"}, {name: "status", description: "Its own", kind: "command"}, {name: "goal", description: "", kind: "skill"}],
+  model: {current: "big", chosenBy: "default", options: [{id: "big", name: "Big " + evil}, {id: "small", name: "Small"}]},
+  level: {current: "high", chosenBy: "default", options: [{id: "high", name: "high"}]},
+  mode: {current: "ask", chosenBy: "default", options: [{id: "ask", name: "Ask"}, {id: "free", name: "Free", forbidden: "It never asks."}]},
+  context: {used: 50000, size: 200000}, usage: null, can: {steer: false, stop: true, pictures: true, permission: true},
+  helpers: null, toolServers: [], todo: null, turn: null, signals: {warnings: [{rule: "message-files", reason: "The message went out without a.txt"}]}});
+const none = () => ({...full(), commands: [], model: {current: "", options: []}, level: {current: "", options: []}, mode: {current: "", options: []},
+  context: null, can: {steer: false, stop: false, pictures: false, permission: false}, turn: {id: "turn-1", state: "running"}, signals: {warnings: null}});
+
+(async () => {
+  // Everything is known; keyboard only.
+  let release;
+  const p = setup(body => body.action === "here" ? {status: "done", place} :
+    body.action === "files" ? new Promise(resolve => { const files = body.text === "a" ? ["old.txt"] : ["docs/a b.md"]; body.text === "a" ? release = () => resolve({status: "done", files}) : resolve({status: "done", files}); }) :
+    body.action === "model" ? body.value === "small" ? {status: "done", current: "small"} : {status: "refused", text: "Not now."} :
+    {status: "done", text: "Sent as a command."});
+  p.show(full());
+  await settle();
+  assert.match(p.text(), /Claude 2\.1\.0 context 25% shop main Max o\*\*\*@e\*\*\*/);
+  assert.match(p.text(), /The message went out without a\.txt/);
+
+  p.type("/");
+  const rows = () => p.menu.children.map(r => r.children[0].textContent);
+  assert.deepEqual(rows(), ["/goal <sentence>", "/marshal build <task>", "/compact", "/claude:status", "/claude:goal"]);
+  assert.equal(p.menu.attrs.role, "listbox");
+  assert.equal(p.input.attrs["aria-activedescendant"], "cp-row-0");
+  p.key("ArrowDown"); p.key("ArrowDown");
+  assert.deepEqual(p.menu.children.map(r => r.attrs["aria-selected"]), ["false", "false", "true", "false", "false"]);
+  assert.ok(p.menu.children[2].textContent.includes(evil), "a description is text");
+  p.key("Enter", {isComposing: true});
+  assert.equal(p.input.value, "/");
+  p.key("Enter");
+  assert.equal(p.input.value, "/compact ");
+  assert.equal(p.plain.length, 0);
+  p.key("Enter");
+  await settle();
+  assert.deepEqual([p.posts.at(-1).action, p.posts.at(-1).value, p.sent.at(-1), p.input.value], ["command", "compact", "/compact", ""]);
+
+  // A bare name is Marshal's; the provider's has its own spelling.
+  p.type("/goal ship it"); p.key("Enter"); await settle();
+  assert.deepEqual(p.plain, ["/goal ship it"]);
+  p.type("/claude:goal ship it"); p.key("Enter"); await settle();
+  assert.deepEqual([p.posts.at(-1).value, p.posts.at(-1).text], ["goal", "ship it"]);
+  p.type("/status "); p.key("Enter"); await settle();
+  assert.match(p.text(), /\/claude:status/);
+  p.type("/claude:nothing "); p.key("Enter"); await settle();
+  assert.match(p.text(), /Claude has no command \/nothing/);
+  assert.equal(p.plain.length, 1);
+
+  // Only the newest search counts, and none after the menu is closed.
+  p.type("read @a"); await settle(80);
+  assert.match(p.text(), /Searching/);
+  p.type("read @ab"); await settle(80);
+  release(); await settle();
+  assert.deepEqual(rows(), ["docs/a b.md"]);
+  p.key("Tab");
+  assert.equal(p.input.value, 'read @"docs/a b.md" ');
+  const before = p.posts.length;
+  p.type("read @x"); p.key("Escape"); await settle(80);
+  assert.equal(p.posts.length, before);
+
+  // A pick needs Enter, shows what the provider says, and a rule stays a rule.
+  p.type("");
+  p.button("Model").fire("click");
+  assert.ok(p.dialog.open && p.dialog.textContent.includes("Big " + evil));
+  p.key("ArrowDown"); p.key("Escape");
+  assert.equal(p.posts.length, before);
+  assert.equal(p.dialog.open, false);
+  p.button("Model").fire("click"); p.key("ArrowDown"); p.key("Enter");
+  assert.match(p.text(), /Model: setting…/);
+  await settle();
+  assert.match(p.text(), /Model: setting…/);
+  p.show({...full(), model: {...full().model, current: "small", chosenBy: "owner"}});
+  assert.match(p.text(), /Model: Small/);
+  p.button("Model").fire("click"); p.key("ArrowUp"); p.key("Enter"); await settle();
+  assert.match(p.text(), /Model: Small.*Model not changed\. Not now\./s);
+  const asked = p.posts.length;
+  p.button("Mode:").fire("click"); p.key("ArrowDown"); p.key("Enter"); await settle();
+  assert.match(p.dialog.textContent, /Not available: It never asks/);
+  assert.equal(p.posts.length, asked);
+  p.key("Escape");
+
+  // Pictures: what does not fit is named, the rest goes with the message.
+  const picture = (name, size = 2048, type = "image/png") => ({name, size, type});
+  p.input.fire("paste", {clipboardData: {files: [picture("big.png", 11 << 20), picture("a.svg", 10, "image/svg+xml"), ...Array.from({length: 9}, (_, i) => picture(i + ".png"))], getData: () => ""}});
+  assert.match(p.text(), /big\.png is larger than 10 MB.*a\.svg is not a PNG.*8\.png is one too many/s);
+  p.type("look"); p.key("Enter"); await settle(20);
+  assert.equal(p.uploads.length, 8);
+  assert.deepEqual([p.posts.at(-1).action, p.posts.at(-1).pictures.length, p.posts.at(-1).text], ["send", 8, "look"]);
+  assert.equal(p.composer.element.querySelector(".cp-pictures").children.length, 0);
+
+  // Esc stops the running turn and no other.
+  p.show({...full(), turn: {id: "turn-9", state: "running"}});
+  p.type("keep me"); p.key("Escape"); await settle();
+  assert.deepEqual([p.posts.at(-1).action, p.posts.at(-1).turn, p.input.value], ["stop", "turn-9", "keep me"]);
+
+  // Nothing is offered: each function says so, and nothing is sent.
+  const n = setup(() => ({status: "done", place}));
+  n.show(none()); await settle();
+  const quiet = n.posts.length;
+  for (const [name, line] of [["Model", "models"], ["Thinking level", "thinking levels"], ["Mode:", "modes"]]) {
+    n.button(name).fire("click");
+    assert.match(n.dialog.textContent, new RegExp("Claude does not offer a choice of " + line));
+    n.key("Escape");
+  }
+  n.button("Add a picture").fire("click");
+  assert.match(n.text(), /Claude does not offer pictures/);
+  n.type("x"); n.key("Escape"); await settle();
+  assert.match(n.text(), /does not offer to stop a turn/);
+  assert.equal(n.posts.length, quiet);
+
+  // Without Marshal's own names, a bare name of the provider goes nowhere.
+  const h = setup(body => { if (body.action === "here") throw new Error("offline"); return {status: "done", text: "Sent as a command."}; });
+  h.show(full()); await settle();
+  h.type("/goal ship it"); h.key("Enter"); await settle();
+  assert.match(h.text(), /Marshal's own commands are not known yet/);
+  assert.deepEqual([h.posts.filter(b => b.action !== "here").length, h.plain.length, h.input.value], [0, 0, "/goal ship it"]);
+  h.type("/claude:goal ship it"); h.key("Enter"); await settle();
+  assert.equal(h.posts.at(-1).value, "goal");
+
+  // Nothing is known: never a zero, never "not offered".
+  const u = setup(() => { throw new Error("offline"); });
+  u.show(null, {marshal: {provider: "Codex"}}); await settle();
+  assert.match(u.text(), /Codex version \? context \? folder \? branch \? plan \?/);
+  u.button("Model").fire("click");
+  assert.match(u.dialog.textContent, /models of Codex are not known yet/);
+  u.key("Escape");
+  u.composer.element.querySelector(".cp-facts").fire("click");
+  assert.doesNotMatch(u.dialog.textContent, /does not offer|\b0\b/);
+  // A chat that the host does not keep has none of this.
+  u.composer.update(u.ui.update({act: {}, console: {mode: "manual"}}, {mode: "manual", send: async () => ({accepted: true})}));
+  assert.equal(u.composer.element.querySelector(".cp-bar").hidden, true);
+  u.ui.update(null, {});
+})().catch(err => { console.error(err); process.exitCode = 1; });

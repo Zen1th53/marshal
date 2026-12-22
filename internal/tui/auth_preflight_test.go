@@ -299,10 +299,7 @@ func TestAuthPreflightBlocksDispatchedTaskLaunch(t *testing.T) {
 		{AgentID: "codex", Harness: "codex", Role: model.RoleDeveloper, Model: UnknownModel, IsActive: true},
 	}
 
-	taskDrv := &tmuxTaskDriver{
-		inner: &testMockDriver{},
-		w:     ws,
-	}
+	taskDrv := workerDriver(ws, &testMockDriver{})
 	req := driver.Request{
 		RunID: "RUN-auth-1",
 		Task: marshal.Task{
@@ -318,6 +315,9 @@ func TestAuthPreflightBlocksDispatchedTaskLaunch(t *testing.T) {
 	logBytes, _ := os.ReadFile(logFile)
 	if strings.Contains(string(logBytes), "new-window") {
 		t.Fatalf("dispatched task opened a window despite failed preflight:\n%s", logBytes)
+	}
+	if len(ws.workerTransport().Tasks()) != 0 {
+		t.Fatal("a refused worker is listed")
 	}
 	assertFrameParticipantState(t, renderPlainFrame(ws), "codex", "UNAVAILABLE")
 }

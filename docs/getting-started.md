@@ -48,7 +48,7 @@ Keep `.marshal/` and the former `.marshal-extreme/` directory local. Marshal ref
 
 Opening Marshal does not read, hash or index your project's files, however large the folder is. The project index and the file digests are built only when a function needs them: drafting or checking the architecture, the planner's project-context read for a goal, a knowledge or search query, and delivery verification. While the index is built, the Board shows its progress (for example `Indexing this project: 1,240 of 5,800 files`) and stays usable. Marshal never sizes or reads a Git project at launch, and a folder that is not a Git project opens a folder Board with no scan.
 
-Marshal opens **the Board** in your terminal. The **Web Board** (the full interface) starts with it, but no browser tab opens by itself: press `w` to open it. On a computer with no display, `w` or `/marshal web` offers to copy a private link. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
+Marshal opens in your terminal. After the first-run screen it shows [the Console](console.md): the conversation with the Marshal, one card for what waits on you, and a status line. The cursor is in the line to the Marshal (**TYPE**), so you can write at once. Where this guide names a single key, such as `w` or `y`, press `Tab` first to go to **KEYS**. `/view board` shows **the Board**, whose screens this guide also shows, and `/view console` returns. The **Web Board** (the full interface) starts with it, but no browser tab opens by itself: press `w` to open it. On a computer with no display, `w` or `/marshal web` offers to copy a private link. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
 
 ## 3. The first-run screen and readiness
 
@@ -73,7 +73,7 @@ There is no "Who plans?" question. Marshal chooses the planner by itself from th
 - Model: `/model select claude <model>`, `/model select codex <model>` or `/model select opencode <provider/model>`. `/model show` shows the choices and `/opencode models` lists what your OpenCode offers. The Marshal chat runs the chosen model from its next start. Details: [Providers](providers.md#model-selection-and-configuration).
 
 The Board shows `CHECKING` until the first probe finishes. It shows `READY` only
-when readiness checks pass; otherwise it names the blocker. A ready home screen looks like this
+when readiness checks pass; otherwise it names the blocker. The Board's home screen, when ready, looks like this
 (after you chose Auto):
 
 ```text
@@ -125,6 +125,8 @@ starts by itself, briefed for that mode.
 A project that already has saved settings, goals or runs keeps Auto and is not
 asked. You can change the mode between goals.
 
+In the Console, press `Tab` before `a` or `m`: the line above the prompt says so.
+
 **Keys on the Board are single presses.** Every letter on the Board is a key. If
 you type a sentence while the Board has the keyboard, nothing stops, quits or
 switches: the text is dropped and the footer says "Typing does nothing on the
@@ -137,6 +139,7 @@ write to the Marshal, press `s` first, or work in the chat (`Enter` or `F11`).
 
 To start work, describe what you want built:
 
+- **In the Console**: type it in the message line and press `Enter`.
 - **From the Board**: press `s`. The composer opens at the bottom of the Board (`to the Marshal › …`). Type your goal and press `Enter`.
 - **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. Marshal draws the chat itself: your messages and the Marshal's replies, on the left of the Board. `F11`, `Alt+→` or a click on the Board brings the keyboard back to it.
 
@@ -448,7 +451,7 @@ filesystem cannot clone the folder. Marshal never installs dependencies for you.
 
 ## Running without a terminal attached
 
-`marshal` starts the project's Marshal in the background and opens the Board in your terminal. Closing the terminal window stops nothing, and running `marshal` again, in any terminal, returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
+`marshal` starts the project's Marshal in the background and opens in your terminal. Closing the terminal window stops nothing, and running `marshal` again, in any terminal, returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
 The background Marshal ends by itself after five minutes in which nothing happens, unless you opened a Web Board link. `marshal serve` starts one that stays until you stop it, also on a computer where you open no Board at all. `marshal tui --serve-host` attaches a Board to it; closing that Board leaves it running, and Board decisions continue. The Marshal's conversation belongs to the host: the terminal and the Web Board show the same one, it goes on when you close the terminal, and it is opened again when the host restarts. In this version a terminal attached this way does not show the Marshal's question cards or the result lines of your orders; answer and follow them on the Web Board. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open. `marshal board` prints a private one-use link without opening a browser, and `marshal board --open` opens the Board. With `--json`, read the `URL` field. Keep this output out of logs. Stop the host with `Ctrl-C` in its terminal.
 

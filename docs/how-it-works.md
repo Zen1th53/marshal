@@ -20,7 +20,7 @@ step-by-step start is in [Working in Manual](getting-started.md#working-in-manua
 
 ## Host mode
 
-`marshal` starts the project's Marshal in the background and opens the Board in your terminal. Closing the terminal window stops nothing: the Marshal, its chat and the workers keep running. Running `marshal` again returns to them. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
+`marshal` starts the project's Marshal in the background and opens in your terminal. Closing the terminal window stops nothing: the Marshal, its chat and the workers keep running. Running `marshal` again returns to them. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
 The background Marshal ends by itself after five minutes in which nothing happens, unless you opened a Web Board link. `marshal serve` starts one that stays until you stop it, with no Board open. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host, the runs and the Web Board running, and Board decisions continue. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open.
 

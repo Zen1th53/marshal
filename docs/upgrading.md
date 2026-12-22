@@ -2,15 +2,18 @@
 
 ## Upgrading to 1.1.0
 
-Marshal opens in the same Board, in the terminal and on the Web. These things work differently:
+These things work differently:
 
+- **Marshal opens in the [Console](console.md)**, in the terminal and on the Web. To see the Board, type `/view board` in the terminal or choose **More → Back to Board** on the Web. The terminal opens the Console again at the next start.
+- **Single keys** such as `w` or `y` need `Tab` first in the Console, because it starts in the line to the Marshal.
 - **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once.
 - **Antigravity cannot be the Marshal in this version.** If a project has it saved, choose Claude Code or Codex with **Ctrl+K → Change the Marshal**. Antigravity workers are not affected.
+- **Workers have no window of their own.** Open the task under **Work** on the Web Board to see what a worker does and what it printed.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
 - **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
 - **`sudo` and `doas`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
 
-**Marshal no longer uses tmux.** It keeps working in the background by itself and opens the Board in your terminal. You can remove tmux if nothing else on your computer needs it. If you use tmux yourself, `marshal` runs inside it like any other program and leaves your sessions alone.
+**Marshal no longer uses tmux.** It keeps working in the background by itself and opens in your terminal. You can remove tmux if nothing else on your computer needs it. If you use tmux yourself, `marshal` runs inside it like any other program and leaves your sessions alone.
 
 **If the older Marshal is still running** when you start the new one in the same project, Marshal asks you:
 
@@ -21,7 +24,7 @@ Without a terminal to ask in, nothing is changed.
 
 **If only its chat may still be open**, Marshal does not continue that conversation, because two programs in one conversation would damage it. Start a new conversation, or choose **Not now**, close the old chat and run `marshal` again. Marshal never types into an old window and never closes one.
 
-The [Console](console.md) is a new, quieter view that you open yourself: `/view console` in the terminal, or **Open Console** on the Web Board's **Home**. The terminal starts in the Board again each time you open Marshal. Your status line arrangement, the Advanced switch and the backdrop choice are saved for the next time you open the Console. They change nothing on the Board.
+Your status line arrangement, the Advanced switch and the backdrop choice are saved across projects. They change nothing on the Board.
 
 ## Upgrading to 1.0.6
 

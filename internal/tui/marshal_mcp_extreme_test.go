@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -321,8 +322,7 @@ func TestExtremeWorkerActualLaunch(t *testing.T) {
 			case "opencode":
 				native = driver.OpenCode(script)
 			}
-			agent := &activeTmuxAgent{canonicalTaskID: "TASK-canonical"}
-			configured := configureWorkerDriverExtreme(native, root, agent)
+			configured := configureHostedWorkerDriver(native, root, func() app.NativeAgentRecord { return app.NativeAgentRecord{CanonicalTaskID: "TASK-canonical"} })
 			h, err := configured.Launch(context.Background(), driver.Request{Task: marshal.Task{Worker: provider, PlanTaskID: "plan-local", BaseCommit: "base"}, Worktree: root, Brief: "work"})
 			if err != nil {
 				t.Fatal(err)
@@ -394,7 +394,7 @@ func TestExtremeWorkerMCPPreservesRuntimeLease(t *testing.T) {
 		called = true
 		return args, append(env, "LEASE=runtime-owned"), func() {}, nil
 	}
-	configured := configureWorkerDriverExtreme(native, t.TempDir(), &activeTmuxAgent{}).(driver.Native)
+	configured := configureHostedWorkerDriver(native, t.TempDir(), func() app.NativeAgentRecord { return app.NativeAgentRecord{} }).(driver.Native)
 	_, env, cleanup, err := configured.ConfigureLaunch(t.Context(), driver.Request{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)

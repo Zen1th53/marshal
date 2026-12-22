@@ -33,8 +33,8 @@ repository unchanged; setup without a terminal needs explicit consent.
    for Manual on the Board, or the Auto and Manual buttons on the Web Board's
    Home. Auto runs the stages and checks in the approved plan. In Manual,
    each stage runs when you ask.
-3. Press `Enter` to open the Marshal chat. Marshal draws it on the left of the
-   Board; `F11` or a click moves the keyboard between the two.
+3. Marshal opens in the [Console](console.md): write to the Marshal in the line
+   at the bottom. `/view board` shows the Board.
 4. In Auto, describe your goal and confirm the requirements (`y`, then `Enter`).
    Press **Ctrl+K**, then `architecture`, to open the Web Board's **Architecture** page and review and accept
    the proposal there. Default Auto approves the imported plan and can start

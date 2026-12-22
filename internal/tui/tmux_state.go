@@ -4,112 +4,59 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
-func taskNativeWaiting(runs []execution.ExecutionRun, project, plan string, version int64, taskID string, boundRun ...string) bool {
-	for _, run := range runs {
-		if len(boundRun) > 0 && boundRun[0] != "" && run.RunID != boundRun[0] {
-			continue
-		}
-		if string(run.ProjectID) != project || run.PlanID != plan || run.PlanVersion != version || run.State != execution.RunNeedsApproval {
-			continue
-		}
-		for _, task := range run.Tasks {
-			if task.TaskID == taskID && task.State == execution.TaskNeedsApproval && task.NativeTurn != nil {
-				return true
-			}
-		}
+// workerChanged follows a worker while it runs: h is nil when its process has
+// just started.
+func (w *Workspace) workerChanged(record app.NativeAgentRecord, h *driver.Handle, cause error) {
+	defer w.syncHostTasks()
+	if h == nil {
+		return
 	}
-	return false
+	if _, _, ended := h.Outcome(); !ended {
+		if record.Outcome == "waiting" {
+			_ = w.deliverEgressAlert(app.EgressAlert{RunID: record.RunID, ParentRunID: record.RunID, TaskID: record.TaskID, Worker: record.Provider, Kind: "task waiting", State: "waiting", Message: "Task " + record.TaskID + " is waiting for your input."})
+			return
+		}
+		w.tmuxMu.Lock()
+		delete(w.tmuxDelivered, record.RunID+":"+record.TaskID+":task waiting:Task "+record.TaskID+" is waiting for your input.")
+		w.endWaitingAlertLocked(record, record.Outcome)
+		w.tmuxMu.Unlock()
+		w.updateTmuxStatusLine(w.workers.context())
+		return
+	}
+	state := record.Outcome
+	if state == "unavailable" {
+		state = "failed" // the provider is marked by the CLI's own failure
+	}
+	approvalID, waiting := taskHandleApprovalWait(record, h, cause)
+	label := fmt.Sprintf("Task %s attempt %d worker", record.TaskID, app.TaskAttempt(h.Request().Task))
+	message := label + " exited; its hand-in waits for review."
+	switch {
+	case waiting:
+		state, message = "waiting", taskApprovalNotice(record.TaskID, approvalID)
+	case state == "failed":
+		message = label + " failed."
+	}
+	w.tmuxMu.Lock()
+	w.endWaitingAlertLocked(record, state)
+	w.tmuxMu.Unlock()
+	if state == "stopped" {
+		return // whoever stopped it knows; what follows for the task is said with its result
+	}
+	_ = w.deliverEgressAlert(app.EgressAlert{RunID: record.RunID, ParentRunID: record.RunID, TaskID: record.TaskID, Worker: record.Provider, Kind: "worker " + state, State: state, Message: message})
 }
-func (w *Workspace) monitorTaskState(ctx context.Context, a *activeTmuxAgent, h *driver.Handle) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-h.Done():
-			record, err, _ := h.Outcome()
-			state := "exited"
-			if err != nil || record.ExitCode != 0 {
-				state = "failed"
-			}
-			w.tmuxMu.Lock()
-			approvalID, waiting := taskHandleApprovalWait(a, h, err)
-			if waiting {
-				state = "waiting"
-			}
-			a.state = state
-			taskID, runID, provider := a.taskID, a.runID, a.provider
-			for key, value := range w.tmuxAlerts {
-				if agentAlertKey(a, key) {
-					if strings.HasSuffix(value, ": waiting") {
-						w.tmuxAlerts[key] = strings.TrimSuffix(value, ": waiting") + ": " + state
-					}
-				}
-			}
-			w.tmuxMu.Unlock()
-			label := fmt.Sprintf("Task %s attempt %d worker", taskID, app.TaskAttempt(h.Request().Task))
-			message := label + " exited; its hand-in waits for review."
-			if state == "failed" {
-				message = label + " failed."
-			}
-			if waiting {
-				message = taskApprovalNotice(taskID, approvalID)
-			}
-			_ = w.deliverEgressAlert(app.EgressAlert{RunID: runID, ParentRunID: runID, TaskID: taskID, Worker: provider, Kind: "worker " + state, State: state, Message: message})
-			return
-		case <-ticker.C:
-			m := w.marshalSession()
-			m.mu.Lock()
-			service, runID := m.service, m.runID
-			m.mu.Unlock()
-			w.tmuxMu.Lock()
-			taskID, boundRun, executionRunID, canonicalTaskID := a.taskID, a.runID, a.executionRunID, a.canonicalTaskID
-			w.tmuxMu.Unlock()
-			if service == nil || runID == "" || runID != boundRun || w.runtime == nil {
-				continue
-			}
-			run, err := service.Snapshot(ctx, runID)
-			if err != nil {
-				continue
-			}
-			runs, err := w.runtime.Execution().ListRuns(ctx)
-			if err != nil {
-				continue
-			}
-			waiting := taskNativeWaiting(runs, string(service.CanonicalPlanProjectID()), run.PlanID, run.PlanVersion, taskID, executionRunID)
-			for _, row := range w.runtime.EgressStatus() {
-				if (row.TaskID == taskID || row.TaskID == canonicalTaskID) && (row.ParentRunID == runID || row.RunID == runID || row.ParentRunID == executionRunID) && len(row.Pending) > 0 {
-					waiting = true
-				}
-			}
-			w.tmuxMu.Lock()
-			previous := a.state
-			if !waiting && previous == "waiting" {
-				a.state = "working"
-				delete(w.tmuxDelivered, runID+":"+taskID+":task waiting:Task "+taskID+" is waiting for your input.")
-				for key, value := range w.tmuxAlerts {
-					if agentAlertKey(a, key) {
-						if strings.HasSuffix(value, ": waiting") {
-							w.tmuxAlerts[key] = strings.TrimSuffix(value, ": waiting") + ": working"
-						}
-					}
-				}
-			}
-			w.tmuxMu.Unlock()
-			if waiting && previous != "waiting" {
-				_ = w.deliverEgressAlert(app.EgressAlert{RunID: runID, ParentRunID: runID, TaskID: taskID, Worker: a.provider, Kind: "task waiting", State: "waiting", Message: "Task " + taskID + " is waiting for your input."})
-			} else if !waiting && previous == "waiting" {
-				w.updateTmuxStatusLine(ctx)
-			}
+
+// endWaitingAlertLocked turns the worker's "waiting" in the status line into
+// its new state. The caller holds tmuxMu.
+func (w *Workspace) endWaitingAlertLocked(record app.NativeAgentRecord, state string) {
+	for key, value := range w.tmuxAlerts {
+		if rest, waiting := strings.CutSuffix(value, ": waiting"); waiting && agentAlertKey(record, key) {
+			w.tmuxAlerts[key] = rest + ": " + state
 		}
 	}
 }
@@ -137,18 +84,18 @@ func taskExitAnnouncement(taskID string, attempt int, approvalID string, waiting
 	return "handed_in", label + " handed in; it waits for review and is not complete yet."
 }
 
-// Caller holds tmuxMu. A wait belongs to this exact orchestration handle and
+// A wait belongs to this exact orchestration handle and
 // reported Process 05 identity; a reused task label cannot reclassify a failure.
-func taskHandleApprovalWait(a *activeTmuxAgent, h *driver.Handle, cause error) (string, bool) {
+func taskHandleApprovalWait(r app.NativeAgentRecord, h *driver.Handle, cause error) (string, bool) {
 	executionID, taskID, approvalID, waiting := app.MarshalApprovalWaitBinding(cause)
 	request := h.Request()
-	if !waiting || a.runID != request.RunID || a.taskID != request.Task.PlanTaskID || taskID != a.taskID || a.executionRunID == "" || executionID != a.executionRunID {
+	if !waiting || r.RunID != request.RunID || r.TaskID != request.Task.PlanTaskID || taskID != r.TaskID || r.ExecutionRunID == "" || executionID != r.ExecutionRunID {
 		return "", false
 	}
 	return approvalID, true
 }
 
-// Replay durable incidents independently of whether their panes still exist.
+// Replay durable incidents independently of whether their workers still run.
 func (w *Workspace) replayWorkerAlerts(ctx context.Context) {
 	if w.runtime != nil {
 		alerts, err := w.runtime.EgressNotifications(ctx)
@@ -179,9 +126,9 @@ func (w *Workspace) replayWorkerAlerts(ctx context.Context) {
 	}
 }
 
-// Caller holds tmuxMu; clear only the two identities owned by this agent.
-func agentAlertKey(a *activeTmuxAgent, key string) bool {
-	return (a.taskID != "" && key == a.runID+":"+a.taskID) || (a.canonicalTaskID != "" && key == a.executionRunID+":"+a.canonicalTaskID)
+// agentAlertKey matches only the two identities of this worker.
+func agentAlertKey(r app.NativeAgentRecord, key string) bool {
+	return (r.TaskID != "" && key == r.RunID+":"+r.TaskID) || (r.CanonicalTaskID != "" && key == r.ExecutionRunID+":"+r.CanonicalTaskID)
 }
 func stringEventData(data map[string]any, key string) string {
 	value, _ := data[key].(string)
