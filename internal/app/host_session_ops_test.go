@@ -24,7 +24,7 @@ func sessionOperationSamples(t *testing.T, project string) []control.SessionComm
 	ops := []control.SessionOperation{
 		control.ReadJournal{}, control.ListQueue{}, control.EditQueued{Message: "m", Revision: 1, Text: "text"},
 		control.RemoveQueued{Message: "m", Revision: 1}, control.SendQueuedNow{Message: "m", Revision: 1},
-		control.MessageArrived{Message: "m"}, control.SendMessageAgain{Message: "m", NewID: "n"}, control.ReadFacts{},
+		control.ContinueQueue{Held: []control.Ref{"m"}}, control.MessageArrived{Message: "m"}, control.SendMessageAgain{Message: "m", NewID: "n"}, control.ReadFacts{},
 		control.ChooseModel{Model: "a"}, control.ChooseLevel{Level: "high"}, control.ChooseMode{Mode: "plan"},
 		control.RunProviderCommand{Command: "compact"}, control.StopTurn{Turn: "t"}, control.AddToTurn{Turn: "t", Message: "m", Text: "text"},
 		control.FindFiles{Query: "a"}, control.PutAttachment{FileName: "a.png", MediaType: "image/png", Data: []byte("x")},

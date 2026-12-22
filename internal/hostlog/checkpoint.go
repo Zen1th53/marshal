@@ -62,7 +62,7 @@ func (c Checkpoint) Unfinished(hostEpoch string) bool {
 	return c.HostEpoch != hostEpoch && (c.State == CheckpointStarting || c.State == CheckpointRunning)
 }
 
-// The table is made with the first checkpoint.
+// A journal that is older than this table gets it with its first checkpoint.
 const createCheckpoints = `
 CREATE TABLE IF NOT EXISTS checkpoints (
 	session    TEXT PRIMARY KEY,

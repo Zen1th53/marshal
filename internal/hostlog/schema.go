@@ -95,7 +95,7 @@ type Record struct {
 // createTables is the complete first format. A table that is added after the
 // first release needs a new SchemaVersion and a migration instead. The parts
 // stand beside the code that uses them; the queue's trigger needs the receipts.
-const createTables = createRecords + createReceipts + createQueue + createDecisions + createTranscript
+const createTables = createRecords + createReceipts + createQueue + createDecisions + createCheckpoints + createTranscript
 
 const createRecords = `
 CREATE TABLE journal (

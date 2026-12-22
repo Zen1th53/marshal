@@ -204,6 +204,34 @@
     var name = h.indexOf("arch-") === 0 ? "architecture" : sections.indexOf(parts[0]) >= 0 ? parts[0] : "home";
     return { name: name, task: name === "work" && parts[1] ? parts[1] : "" };
   }
+  // The waiting messages, "did this arrive?" and earlier parts of the
+  // conversation. Only one that Marshal's host keeps has them.
+  var consoleDelivery, deliveryLoading;
+  function withDelivery(f) {
+    if (consoleDelivery) return consoleDelivery.update(f);
+    if (!f.conversation) return f;
+    if (typeof createConsoleDelivery !== "function") {
+      if (!deliveryLoading) {
+        deliveryLoading = loadConversationScript("/console-delivery.js").then(function () {
+          if ($("offline").hidden) updateConsoleConversation(frame);
+        }).catch(function () { deliveryLoading = null; });
+      }
+      return f;
+    }
+    consoleDelivery = createConsoleDelivery($("console-thread"), {
+      post: function (body) {
+        return boardFetch("/api/conversation", {
+          method: "POST", cache: "no-store", credentials: "omit", body: JSON.stringify(body),
+          headers: Object.assign({ "Content-Type": "application/json" }, auth())
+        }).then(function (r) { return r.json(); });
+      },
+      id: function () { return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2); },
+      again: function () { return new Promise(function (resolve) { setTimeout(resolve, 1000); }); },
+      redraw: function () { if ($("offline").hidden && frame) updateConsoleConversation(frame); }
+    });
+    return consoleDelivery.update(f);
+  }
+
   var conversation, conversationProject, conversationOwner, conversationLoading, conversationClosed;
   // An unsent message stays with its project in this tab, across a reload.
   function consoleDraft(project, text) {
@@ -227,6 +255,8 @@
     });
   }
   function disposeConsoleConversation() {
+    if (consoleDelivery) consoleDelivery.dispose();
+    consoleDelivery = null;
     if (conversation) conversation.dispose();
     conversation = null;
   }
@@ -1216,6 +1246,7 @@
   function updateConsoleConversation(f) {
     if (conversationClosed || route.name !== "console" || !token) return;
     if (!f) {
+      if (consoleDelivery) consoleDelivery.lost();
       if (conversation) conversation.update(null);
       return;
     }
@@ -1257,7 +1288,7 @@
         forgetSetting, saveInterruptedReceipt, receiptMessage, draft: consoleDraft, say: sayFromConsole
       });
     }
-    conversation.update(f);
+    conversation.update(withDelivery(f));
   }
 
   function updateConsoleArchitecture(f, display) {
