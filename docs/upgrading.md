@@ -20,7 +20,7 @@ These things work differently:
 **If the older Marshal is still running** when you start the new one in the same project, Marshal asks you:
 
 - **Finish there.** Nothing is stopped. Marshal prints the command that opens the older one, when it can tell. Run `marshal` again when you have finished.
-- **Stop it and continue here.** Marshal asks once more, then ends the older Marshal. Its chat and any running work stop; what is saved is kept, and work that was cut off is not shown as done: it waits to be built again.
+- **Stop it and continue here.** Marshal asks once more, then ends the older Marshal. Its chat and any running work stop; what is saved is kept, and work that was cut off is not shown as done: it is shown as interrupted and waits to be built again.
 
 Without a terminal to ask in, nothing is changed.
 
