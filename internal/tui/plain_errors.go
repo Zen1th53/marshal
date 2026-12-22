@@ -122,6 +122,9 @@ func plainCommandError(line string, err error) (answer string) {
 		text, _, _ := strings.Cut(err.Error()[loc[0]:], "\n")
 		return strings.TrimSpace(text)
 	}
+	if taken := app.OwnerConversationSentence(err.Error()); taken != "" {
+		return taken
+	}
 	// A build refused because the provider the owner chose cannot run says
 	// why and which providers can: it is shown whole.
 	var chosen *app.OwnerWorkerError
