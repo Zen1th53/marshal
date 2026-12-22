@@ -9056,13 +9056,13 @@
     },
     {
       "path": "internal/doctor/doctor.go",
-      "sha256": "990463314dd27e04ab7fdf0fbcacc08f3f8868b3fc80429a9ac268e691a3a6db",
-      "bytes": 40220
+      "sha256": "677baa06731f217dac4bcb60772eee645bdf26b9846fe6429fbb29bf970ad8fe",
+      "bytes": 40325
     },
     {
       "path": "internal/doctor/doctor_test.go",
-      "sha256": "970918cb935b05a220696401f159cadb3145ed68d515fa8b29859a47c87c6a19",
-      "bytes": 41445
+      "sha256": "33c3dc5c7f3040c8fc6ebc97826308bd86dcd5426c6be356e306c4efecb11008",
+      "bytes": 42326
     },
     {
       "path": "internal/doctor/egm_test.go",
@@ -23761,7 +23761,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "3e9020ae6956c83ad29d854605153abe884c4d912966a84833d58db196418f83",
+      "sha256": "90a19a718d25805c454874f447136c6c33257a6d8e33a013da8696fb797337e0",
       "bytes": 689988
     },
     {
