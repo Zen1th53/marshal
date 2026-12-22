@@ -19271,8 +19271,8 @@
     },
     {
       "path": "internal/tui/console_thread.go",
-      "sha256": "9698c923d0084cad61d5ae8ff203bac4229accfd211a463fd6465cdd59145ff4",
-      "bytes": 28454
+      "sha256": "4c32c6f61decf2e8f5ca1cc1b5b2de8dd65cc1bbf5da092408e25a06d7a0fd1f",
+      "bytes": 29421
     },
     {
       "path": "internal/tui/console_thread_mount_test.go",
@@ -21956,8 +21956,8 @@
     },
     {
       "path": "internal/tui/synthetic_thread_navigation_test.go",
-      "sha256": "efdcb7672343edef1106298e75e51ccfd4ca8426baf96bc7861651d824457719",
-      "bytes": 2447
+      "sha256": "7d4f4ba4047f8439bea62ad40def7ebabbfe9e823f8e13efff5826a18e31bb16",
+      "bytes": 3294
     },
     {
       "path": "internal/tui/take_over.go",
@@ -23021,8 +23021,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "192d235e72fad23707dbdbabc5bf77a5ee08b2aa555f3ced7533aa6a659480b5",
-      "bytes": 111986
+      "sha256": "75ab26bdd6d5a022624c938f2fbd8c1e35bef7708e5f1c8e2924ca5d596e2d7f",
+      "bytes": 112059
     },
     {
       "path": "internal/tui/workspace_activity.go",
