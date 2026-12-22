@@ -207,6 +207,37 @@ function createConsoleRuns(dependencies) {
     return {item, toggle, title, state, meta, detail, body, result};
   }
 
+  // tickLanes updates el and sig in place by frame index. Keep those
+  // nodes across idle redraws so they never jump back to the snapshot.
+  function workerMeta(row, text, items, id) {
+    const parts = [];
+    for (const [index, lane] of (items || []).entries()) {
+      if (!lane.task) continue;
+      const subject = lane.reviewing ? lane.task.replace(/^review /, "") : lane.task;
+      if (!id || (subject !== id && !subject.startsWith(id + " "))) continue;
+      const signal = lane.signal;
+      const elapsed = lane.elapsedSec > 0 && signal?.state !== "exited";
+      const beat = signal?.at && ["live", "quiet"].includes(signal.state) && lane.lastSignalSec >= 0;
+      if (!elapsed && !beat) continue;
+      const sep = () => (text || parts.length) ? " · " : "";
+      if (lane.name) parts.push([sep() + lane.name]);
+      if (elapsed) parts.push([sep(), "el", index, lane.elapsedSec]);
+      if (beat) parts.push([sep() + "last signal ", "sig", index, lane.lastSignalSec]);
+    }
+    const key = JSON.stringify([text, parts]);
+    if (row.metaKey === key) return;
+    row.metaKey = key;
+    row.meta.textContent = text;
+    for (const [prefix, cls, index, seconds] of parts) {
+      if (prefix) row.meta.append(node("span", "", prefix));
+      if (!cls) continue;
+      const value = (seconds >= 60 ? Math.floor(seconds / 60) + "m " : "") + seconds % 60 + "s";
+      const span = node("span", cls, value + (cls === "sig" ? " ago" : ""));
+      row.meta.append(span);
+      span.setAttribute("data-lane", String(index));
+    }
+  }
+
   function render() {
     const tasks = new Map((frame.tasks || []).map(t => [t.id, t]));
     for (const p of frame.paused?.tasks || []) {
@@ -260,7 +291,7 @@ function createConsoleRuns(dependencies) {
         row.result.replaceChildren();
         if (result) showEvidence(row.result, result);
       }
-      row.meta.textContent = join(id, task.writer, task.model, task.effort);
+      workerMeta(row, join(id, task.writer, task.model, task.effort), historical ? null : frame.lanes?.items, id);
     }
     status.textContent = message || (selected && !tasks.has(selected) ? "This task is unavailable." :
       !tasks.size ? (manual ? "No runs." : "No tasks.") : "");

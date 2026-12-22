@@ -246,6 +246,27 @@ async function interactions() {
   assert.ok(sheet.hidden);
   assert.equal(document.activeElement, composer);
   auto.dispose();
+
+  const timed = ctx.createConsoleRuns();
+  document.body.append(timed.element);
+  const lane = {task: "T1 Parser", name: "Builder", elapsedSec: 252, lastSignalSec: 20,
+    signal: {state: "live", at: "2026-01-01T12:00:00Z"}};
+  const snapshot = {...frame, tasks: [task, {id: "old/T1", title: "Old parser"}],
+    lanes: {items: [{task: "T10", elapsedSec: 90}, lane, {...lane, task: "old/T1"}]}};
+  timed.update(snapshot);
+  timed.open(trigger, "");
+  const current = timed.element.find(n => n.className === "cr-meta" && n.textContent.startsWith("T1"));
+  assert.match(current.textContent, /Builder · 4m 12s · last signal 20s ago/);
+  assert.equal(current.find(n => n.className === "el").attrs["data-lane"], "1");
+  const signal = current.find(n => n.className === "sig");
+  assert.equal(signal.attrs["data-lane"], "1");
+  signal.textContent = "21s ago";
+  timed.update(snapshot);
+  assert.match(current.textContent, /21s ago/);
+  assert.doesNotMatch(timed.element.find(n => n.className === "cr-meta" && n.textContent.startsWith("old/")).textContent, /last signal|Builder/);
+  timed.update({...snapshot, lanes: {items: [{task: "T1", elapsedSec: 0, lastSignalSec: 0}]}});
+  assert.doesNotMatch(current.textContent, /last signal|0s|Builder/);
+  timed.dispose();
   assert.equal(requests.length, 0);
 }
 

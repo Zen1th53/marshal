@@ -504,3 +504,28 @@ func TestPanelsLogsOpenedLineWhole(t *testing.T) {
 		}
 	}
 }
+
+func TestPanelTaskTiming(t *testing.T) {
+	c, s := panelFixture()
+	var p Panels
+	p.Key(c, "t")
+	s.Board.Now = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	s.Board.Lanes.Items = []vm.Lane{
+		{Task: "T10 Other", Name: "wrong", Elapsed: time.Hour},
+		{Task: "T1 Build", Name: "builder", Elapsed: 252 * time.Second, LastSignal: 20 * time.Second, Signal: vm.Signal{State: vm.SignalLive, At: s.Board.Now.Add(-20 * time.Second)}},
+		{Task: "review T2 Check", Name: "reviewer", Reviewing: true, Elapsed: 5 * time.Second},
+	}
+	view := func() string {
+		p.Sync(c, s)
+		return strings.Join(p.Panel(c, StatusView{}, 120, 37), "\n")
+	}
+	got := view()
+	if strings.Contains(got, "wrong") || !strings.Contains(got, "4m12s") || !strings.Contains(got, "last signal 20s ago") || !strings.Contains(got, "reviewer") || strings.Count(got, "last signal") != 1 {
+		t.Fatal(got)
+	}
+	s.Board.Lanes.Items[1].Elapsed += time.Second
+	s.Board.Lanes.Items[1].Signal = vm.Signal{}
+	if got := view(); !strings.Contains(got, "4m13s") || strings.Contains(got, "last signal") {
+		t.Fatal(got)
+	}
+}

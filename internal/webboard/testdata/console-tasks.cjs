@@ -222,3 +222,25 @@ test("offline light and dark styles, visible focus and phone layout", () => {
   assert.match(css, /@media \(max-width: 640px\) \{[^@]*\.ct-lanes \{ grid-template-columns: minmax\(0,1fr\)/);
   assert.match(css, /overflow-wrap: anywhere/);
 });
+
+test("worker clocks follow the current lane index without resetting on idle paints", async () => {
+  const {root, update} = await mount();
+  const f = frame({...task, state: "review"});
+  const lane = {task: "review T1 Parse input", reviewing: true, name: "Reviewer", elapsedSec: 252,
+    signal: {state: "live", at: "2026-01-01T12:00:00Z"}, lastSignalSec: 20};
+  f.lanes = {items: [{task: "T10", elapsedSec: 99}, lane]};
+  update(f, "r1");
+  const button = root.one("ct-toggle");
+  assert.match(button.textContent, /Reviewer · 4m 12s · last signal 20s ago/);
+  assert.equal(button.one("el").attrs["data-lane"], "1");
+  assert.equal(button.one("sig").attrs["data-lane"], "1");
+  button.one("sig").textContent = "21s ago";
+  update(f, "r1");
+  assert.match(button.textContent, /21s ago/);
+  f.lanes.items = [lane];
+  update(f, "r1");
+  assert.equal(button.one("sig").attrs["data-lane"], "0");
+  f.lanes.items = [{task: "T1", elapsedSec: 0, lastSignalSec: 0, signal: {state: "none"}}];
+  update(f, "r1");
+  assert.doesNotMatch(button.textContent, /last signal|0s|Reviewer/);
+});
