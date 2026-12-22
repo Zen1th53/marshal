@@ -18491,8 +18491,8 @@
     },
     {
       "path": "internal/tui/board_welcome.go",
-      "sha256": "4b72cf1459f132e6552862cc58adca84b9a95bc6b79bd5a71286d1429785e7de",
-      "bytes": 6060
+      "sha256": "000338fc405a177e219ce977b55accc2738a3c7a898abb4a87562577d4e32774",
+      "bytes": 8433
     },
     {
       "path": "internal/tui/board_welcome_test.go",
@@ -24076,13 +24076,13 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "2c05b2555fc5fac865798692cae2f84ed365f80b8ec58532f6a80154a9d8bd1b",
-      "bytes": 75770
+      "sha256": "ec28f16c1b3f99f3f6a5661d2eb3ca713bebac234da516a37cfa5fd51600a425",
+      "bytes": 76518
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "2ada931845728df86d27a07aaaeded4a1d7c1fc519445ed28c64f47779091d01",
-      "bytes": 368360
+      "sha256": "6e1887c318f2d62ef7a6769c6c6d760058034bbd6c38b3d2efaba9ca2884839e",
+      "bytes": 370081
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -24106,13 +24106,13 @@
     },
     {
       "path": "internal/webboard/page/console-attention.css",
-      "sha256": "2e6faadb10c3f05db9910715cc314acd2942c9ff06eb3cb6d126687971e1a9ee",
-      "bytes": 5890
+      "sha256": "528d3aa5ac18b0e4ce1808bb65e6c87e935c5f15e3dbd27dc5ae6906cdeae137",
+      "bytes": 6111
     },
     {
       "path": "internal/webboard/page/console-attention.js",
-      "sha256": "139d5d9995bb73f84f4c2e1d7bc2c48a1631cc413a58910a366b2d27d0ee6d41",
-      "bytes": 37721
+      "sha256": "ec4eb637543be0ccbc73c871e3e9824a384f350deb59de761e77e18759c858e3",
+      "bytes": 39280
     },
     {
       "path": "internal/webboard/page/console-auto-adapter.js",
@@ -24225,6 +24225,11 @@
       "bytes": 34494
     },
     {
+      "path": "internal/webboard/page/console-return.js",
+      "sha256": "e7b1af8934cf8b720047f45c1aa41d2dbea572c0c61746742683720b937acd52",
+      "bytes": 5523
+    },
+    {
       "path": "internal/webboard/page/console-runs-adapter.js",
       "sha256": "8aa47cee823ef18c0af323cc8058d0e37107cd132d33f50b6c3046ce194e1d3d",
       "bytes": 5646
@@ -24306,8 +24311,8 @@
     },
     {
       "path": "internal/webboard/page/index.html",
-      "sha256": "0d75c1ec4e3db91ac93cf29888e7fb0fb66072413a9379e2076bc0e5bfa7ed24",
-      "bytes": 36784
+      "sha256": "a9c1289510e140dd5765316b8de59a2a6c2368a689ac33e8cca84c72241473e3",
+      "bytes": 37875
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -24366,8 +24371,8 @@
     },
     {
       "path": "internal/webboard/server.go",
-      "sha256": "17a9b9289b406cbecb13f0c25192e4f1b84f057fe217554b371a29211639b25b",
-      "bytes": 32056
+      "sha256": "286c4e98f0d94c834736c7aa510cb3a95a421d27636a4a923b6bd1f5b8f30bc9",
+      "bytes": 32214
     },
     {
       "path": "internal/webboard/server_test.go",
@@ -24441,8 +24446,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-attention-mount.cjs",
-      "sha256": "ccaa9c390a3674dd3a221ffca0bae5f02cb24e6641b164aa669a555492da4a5f",
-      "bytes": 36807
+      "sha256": "59ae2bdff97c4ee92c47dd284a189df02dd4d69ebefb5671c1cc4712b8c24551",
+      "bytes": 38887
     },
     {
       "path": "internal/webboard/testdata/console-attention.cjs",
@@ -24700,6 +24705,11 @@
       "bytes": 8069
     },
     {
+      "path": "internal/webboard/whatsnew.go",
+      "sha256": "2ee33958628fad1dbc7a67cd70531c1b33ad429cf72443a941c0226c44983b44",
+      "bytes": 326
+    },
+    {
       "path": "internal/webboard/worker_output.go",
       "sha256": "78d661c686480320005b7de0a36e02166ef5cb0227594243688f69c1a228b2e9",
       "bytes": 4330
@@ -24708,6 +24718,11 @@
       "path": "internal/webboard/worker_output_test.go",
       "sha256": "29f23c0e226b4e6624c8411f08d02c469530283625d7765087441d2f550888ed",
       "bytes": 2757
+    },
+    {
+      "path": "internal/whatsnew/whatsnew.go",
+      "sha256": "498e6df9451915683ab2f072365e1013f751f7f843978553445e99107d7535b9",
+      "bytes": 318
     },
     {
       "path": "internal/worker/cell_start_default.go",

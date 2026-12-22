@@ -42,7 +42,7 @@
     disposeConsoleConversation();
     disposeConsoleArchitecture();
     arvHanded = "";
-    clearTimeout(retryTimer);
+    cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     disconnected("This session has expired.");
   }
@@ -6121,7 +6121,7 @@
   function refresh() {
     return boardFetch("/api/board", { headers: auth(), cache: "no-store", credentials: "omit" }).then(function (r) {
       if (!r.ok) return null;
-      return r.text().then(onFrame);
+      return r.text().then(function (data) { onFrame(data, true); });
     }).catch(function () { return null; });
   }
 
@@ -6203,6 +6203,7 @@
   }
 
   function tick() {
+    if (retryTimer !== null) paintRetry();
     var now = new Date();
     if (route.name === "console" && consoleStatus) consoleStatus.tick(now);
     var c = $("t-clock");
@@ -6265,6 +6266,28 @@
     document.body.classList.toggle("is-down", state === "down");
   }
 
+  var retryAt = 0, offlineMessage = "";
+  function paintRetry() {
+    var waiting = !!token && retryTimer !== null;
+    var seconds = Math.max(1, Math.ceil((retryAt - performance.now()) / 1000));
+    var text = offlineMessage + (waiting ? " Retrying in " + seconds + "s." : " Reconnecting…");
+    for (var prefix of ["", "console-"]) {
+      $(prefix + "retry-now").hidden = !waiting;
+      var banner = $(prefix + "offline");
+      if (banner.textContent !== text) banner.textContent = text;
+    }
+  }
+
+  function cancelRetry() {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    $("retry-now").hidden = $("console-retry-now").hidden = true;
+  }
+
+  function retryNow() {
+    if (token && retryTimer !== null) connect();
+  }
+
   function disconnected(why, label) {
     if (!downAt) downAt = performance.now();
     arvKey = "";
@@ -6274,20 +6297,39 @@
     var o = $("offline");
     o.hidden = false;
     if (why.indexOf(newLinkMessage) === -1) why += " " + newLinkMessage;
-    o.textContent = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
+    offlineMessage = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
+    if (retryTimer !== null) paintRetry();
+    else o.textContent = offlineMessage;
     live("down", label || "disconnected");
   }
 
-  function onFrame(data) {
-    if (!token) return;
+  function onFrame(data, fromRefresh) {
+    // A late action refresh cannot restore a dropped event stream.
+    if (!token || (fromRefresh && retrying)) return;
     var f;
     try { f = JSON.parse(data); } catch (e) { return; }
-    retrying = false;
     if (!f || f.v !== 1) { disconnected("This page does not read this Board's format; reload it."); return; }
+    retrying = false;
     frame = f; frameAt = performance.now(); lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;
     live("live", "live");
     render(f);
+
+    // Only accepted frames advance the visit, never clock or vitals redraws.
+    if (returnModule) updateReturn();
+    else if (!returnLoading) {
+      returnLoading = import("/console-return.js").then(function (view) {
+        returnModule = view;
+        updateReturn();
+      }).catch(function () { /* The Board works without notices. */ });
+    }
+  }
+
+  var returnModule, returnLoading;
+  function updateReturn() {
+    if (!token || downAt || !frame) return;
+    try { returnModule.update(withoutEmptyAttention(frame)); }
+    catch (e) { /* Optional notices must not interrupt the stream. */ }
   }
 
   // onBlock reads one Server-Sent Event: "event:" and "data:" lines; a
@@ -6321,7 +6363,8 @@
   // connect reads /api/events with fetch, since EventSource cannot send the
   // bearer header, and reconnects with backoff when the stream ends.
   function connect() {
-    retryTimer = null;
+    cancelRetry();
+    if (retrying && token) paintRetry();
     if (!token) { disconnected("Open the link the Board printed."); return; }
     live("wait", retry ? "reconnecting…" : "connecting…");
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
@@ -6337,8 +6380,9 @@
       clearTimeout(watchdog);
       if (!token) return;
       var wait = Math.min(30, Math.pow(2, retry)); retry++; retrying = true;
-      disconnected(why + " Retrying in " + wait + "s.");
+      retryAt = performance.now() + wait * 1000;
       retryTimer = setTimeout(connect, wait * 1000);
+      disconnected(why);
     }
     var opts = { headers: auth(), cache: "no-store", credentials: "omit" };
     if (ctrl) opts.signal = ctrl.signal;
@@ -6634,6 +6678,7 @@
     markAway();
     document.addEventListener("visibilitychange", markAway);
     fadeNotices();
+    $("retry-now").onclick = $("console-retry-now").onclick = retryNow;
     $("docs-link").href = docsURL;
     var runsButton = $("console-open-runs");
     runsButton?.addEventListener("click", function (event) {
