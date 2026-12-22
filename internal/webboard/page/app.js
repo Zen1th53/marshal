@@ -597,6 +597,7 @@
         add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label) : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
       default: add(t.state || "–", /stuck/.test(t.note || "") ? "bad" : taskTone[t.state]);
     }
+    if (t.check) add(t.check, "warn");
     return out;
   }
   // taskElapsed is the running time of a building task; the clock fills it.
@@ -2390,7 +2391,8 @@
     if (f.top.finalization === "delivery_ready") {
       var refused = f.decision && String(f.decision.changedNote || "").startsWith("Deliver anyway");
       var skipped = f.decision && String(f.decision.changedNote || "").includes("Some integrated tests were not run.");
-      next = (refused ? "The final check refused this result. " : skipped ? "Some integrated tests were not run. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
+      var notRun = f.decision && /Check not run: .+/.exec(String(f.decision.changedNote || ""));
+      next = (refused ? "The final check refused this result. " : notRun ? notRun[0] + " " : skipped ? "Some integrated tests were not run. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
     }
     if (f.top.finalization === "delivering") next = "Delivery to " + target + " is in progress.";
     return "Merged work sits on this run's integration branch. " + next;

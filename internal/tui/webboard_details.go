@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -171,7 +172,9 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 			e.Checks = e.Checks[:0]
 			for i, c := range h.CheckResults {
 				verdict := "failed"
-				if c.Passed {
+				if h.CheckDidNotRun(i) {
+					verdict = app.HandInCheckNotRun(h, i)
+				} else if c.Passed {
 					verdict = "passed"
 					if h.CheckSkipped(i) {
 						verdict = "not run"
@@ -190,7 +193,11 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 			}
 		}
 		if t.MergeCheckSkipped {
-			e.Checks = append(e.Checks, "Merge check not run")
+			text := "Merge check not run"
+			if len(t.MergeChecksNotRun) > 0 {
+				text = "Merge " + vm.CheckOf(t).Line()
+			}
+			e.Checks = append(e.Checks, w.webSecret(text))
 		}
 		if hint := app.MarshalChecksHint(t.Checks); hint != "" {
 			e.Checks = append(e.Checks, hint)

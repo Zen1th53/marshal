@@ -193,7 +193,8 @@ func (t Task) CheckPassed() bool {
 	return state == OwnerCheckPassed
 }
 
-// OwnerCheckedMergeEligible identifies a saved result whose own check passed.
+// OwnerCheckedMergeEligible identifies a saved result whose own check passed,
+// or could not run where that holds nothing back.
 // The runtime still verifies that it is an actual hand-in for this attempt.
 func (t Task) OwnerCheckedMergeEligible() bool {
 	// A passing check cannot stand in for required review.
@@ -206,7 +207,7 @@ func (t Task) OwnerCheckedMergeEligible() bool {
 	switch t.State {
 	case HandedIn, Accepted, Returned, Reassigned, Escalated:
 		status, reason := t.resultCheckStatus()
-		return (status == OwnerCheckPassed || status == OwnerCheckNotRun && reason == CheckSkippedReason) && (t.BuildFailure == "" || t.BuildFailureCommit != t.ResultCommit)
+		return (status == OwnerCheckPassed || status == OwnerCheckNotRun && reason == CheckSkippedReason || !NotRunCheckBlocks && t.CheckCouldNotRun()) && (t.BuildFailure == "" || t.BuildFailureCommit != t.ResultCommit)
 	default:
 		return false
 	}
@@ -256,7 +257,7 @@ func (t Task) CheckNotRunAction() string {
 		return "run the check on this result" + retry
 	case strings.HasPrefix(reason, "check timed out"):
 		return "use a faster check" + edit
-	case strings.HasPrefix(reason, "check output too large"):
+	case strings.HasPrefix(reason, CheckOutputTooLargeReason):
 		return "reduce the check output" + edit
 	case strings.Contains(reason, "changed the tested source"):
 		return "use a check that leaves the source unchanged" + edit
@@ -302,6 +303,9 @@ func (t Task) CheckMergeRefusedLine() string {
 	case CheckNoneReason, CheckOmittedByOwner, "no result recorded", "it did not run on this result", CheckSkippedReason:
 		// A check that ran and reported skipped tests exited 0: the
 		// receipt says "not run", and the merge stays the owner's call.
+		return ""
+	}
+	if !NotRunCheckBlocks && t.CheckCouldNotRun() {
 		return ""
 	}
 	return t.checkNotRunLine()

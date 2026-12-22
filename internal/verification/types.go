@@ -30,9 +30,19 @@ const (
 	StatusBlocked Status = "BLOCKED"
 	StatusNotRun  Status = "NOT_RUN"
 	StatusUnknown Status = "UNKNOWN"
+	// StatusCouldNotRun records that the runtime tried a check and it could
+	// not run at all: not found, not started or timed out. It is neither a
+	// pass nor a failure.
+	StatusCouldNotRun Status = "COULD_NOT_RUN"
 )
 
 func (s Status) SuccessfulExit() bool { return s == StatusPass || s == StatusSkipped }
+
+// Holds reports whether a required check with this status holds back
+// completion.
+func (s Status) Holds() bool {
+	return !s.SuccessfulExit() && (s != StatusCouldNotRun || NotRunBlocks)
+}
 
 type Decision string
 
@@ -142,18 +152,20 @@ type RuntimeCheckProof struct {
 }
 
 type Session struct {
-	WorkerStartEfforts   map[string]string `json:"worker_start_efforts,omitempty"`
-	RuntimeProof         *RuntimeProof     `json:"runtime_proof,omitempty"`
-	ID                   string            `json:"verification_id"`
-	Version              int64             `json:"version"`
-	Binding              Binding           `json:"binding"`
-	State                Decision          `json:"state"`
-	Criteria             []Criterion       `json:"criteria"`
-	Claims               []Claim           `json:"claims"`
-	Evidence             []Evidence        `json:"evidence"`
-	Contradictions       []Contradiction   `json:"contradictions,omitempty"`
-	Waivers              []Waiver          `json:"waivers,omitempty"`
-	RequiredChecks       map[string]Status `json:"required_checks"`
+	WorkerStartEfforts map[string]string `json:"worker_start_efforts,omitempty"`
+	RuntimeProof       *RuntimeProof     `json:"runtime_proof,omitempty"`
+	ID                 string            `json:"verification_id"`
+	Version            int64             `json:"version"`
+	Binding            Binding           `json:"binding"`
+	State              Decision          `json:"state"`
+	Criteria           []Criterion       `json:"criteria"`
+	Claims             []Claim           `json:"claims"`
+	Evidence           []Evidence        `json:"evidence"`
+	Contradictions     []Contradiction   `json:"contradictions,omitempty"`
+	Waivers            []Waiver          `json:"waivers,omitempty"`
+	RequiredChecks     map[string]Status `json:"required_checks"`
+	// NotRunReasons says, by check ID, why a check could not run.
+	NotRunReasons        map[string]string `json:"not_run_reasons,omitempty"`
 	KnownBlockers        []string          `json:"known_blockers,omitempty"`
 	Limitations          []string          `json:"limitations,omitempty"`
 	RiskTier             string            `json:"risk_tier"`
@@ -194,6 +206,8 @@ type ChecksOnlyObservation struct {
 	Status       Status `json:"status"`
 	ExitCode     int    `json:"exit_code"`
 	OutputDigest string `json:"output_digest,omitempty"`
+	// Reason is why the check could not run.
+	Reason string `json:"reason,omitempty"`
 }
 
 // ChecksOnlyReceipt is the runtime-owned record of an opted-out run's
@@ -238,18 +252,20 @@ func (r ChecksOnlyReceipt) Passed() bool {
 	return r.DeliveryEligible() && !r.HasSkippedChecks()
 }
 
+// HasSkippedChecks reports a check that did not run in full or at all.
 func (r ChecksOnlyReceipt) HasSkippedChecks() bool {
 	for _, o := range r.Observations {
-		if o.Status == StatusSkipped {
+		if o.Status == StatusSkipped || o.Status == StatusCouldNotRun {
 			return true
 		}
 	}
 	return false
 }
 
+// HasSkippedChecks reports a check that did not run in full or at all.
 func (s Session) HasSkippedChecks() bool {
 	for _, status := range s.RequiredChecks {
-		if status == StatusSkipped {
+		if status == StatusSkipped || status == StatusCouldNotRun {
 			return true
 		}
 	}
@@ -257,12 +273,13 @@ func (s Session) HasSkippedChecks() bool {
 }
 
 // DeliveryEligible requires sealed zero-exit evidence, including reported skips.
+// A check that could not run holds it back only where NotRunBlocks.
 func (r ChecksOnlyReceipt) DeliveryEligible() bool {
 	if r.ID == "" || r.Head == "" || r.Tree == "" || len(r.Observations) == 0 || r.Digest == "" || r.Digest != r.ComputeDigest() {
 		return false
 	}
 	for _, o := range r.Observations {
-		if !o.Status.SuccessfulExit() || o.ExitCode != 0 {
+		if o.Status.Holds() || o.Status.SuccessfulExit() != (o.ExitCode == 0) {
 			return false
 		}
 	}
