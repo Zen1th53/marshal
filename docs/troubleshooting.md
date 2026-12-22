@@ -90,8 +90,8 @@ Marshal requires an initialized, valid Git project before launching the runtime 
 3. **Select a different model**:
    If a specific model is rate-limited, switch to another model using the Board command line (`/`):
    ```text
-   /model select claude claude-3-7-sonnet
-   /model select codex o3-mini
+   /model select claude opus
+   /model select codex gpt-6.2-sol
    /model select agy fast
    ```
 4. **Reduce concurrency**:

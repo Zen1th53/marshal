@@ -265,7 +265,7 @@ Type `/` on the Board to open the command prompt. `/provider check <name> [model
 ```text
 /provider check codex
 /harness verify codex
-/harness verify claude claude-3-7-sonnet
+/harness verify claude opus
 /harness verify-native agy        # auto: the best model agy offers
 /harness verify-native agy fast
 /provider status
@@ -303,8 +303,8 @@ Marshal allows you to configure which models each provider uses:
 /model codex <model> <effort>
 
 # Select a model for a specific harness
-/model select claude claude-3-7-sonnet
-/model select codex o3-mini
+/model select claude opus
+/model select codex gpt-6.2-sol
 /model select agy best
 ```
 
