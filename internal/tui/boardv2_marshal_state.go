@@ -253,6 +253,32 @@ func (w *Workspace) savePlannerProvider(root, provider string) error {
 // again while none can plan.
 const plannerRetryEvery = time.Minute
 
+// The first terminal can save its planner before it chooses a work mode.
+// That file change does not wake the host's store watcher or start a chat.
+func (w *Workspace) followPlannerChoice() {
+	s := &w.v2m
+	s.mu.Lock()
+	missing := s.probe.Lead == ""
+	revision := s.leadRevision
+	s.mu.Unlock()
+	if !missing {
+		return
+	}
+	lead := project.SavedPlanner(w.providerRoot())
+	if lead == "" {
+		return
+	}
+	s.mu.Lock()
+	if s.leadRevision != revision || s.probe.Lead != "" {
+		s.mu.Unlock()
+		return
+	}
+	s.probe.Lead = lead
+	s.leadRevision++
+	s.mu.Unlock()
+	w.requestRepaint()
+}
+
 // noteSavedPlanner shows the saved planner at once, not at the next probe.
 func (w *Workspace) noteSavedPlanner(root string) {
 	lead := project.SavedPlanner(root)

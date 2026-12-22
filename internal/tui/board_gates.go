@@ -292,7 +292,7 @@ func (w *Workspace) pendingRevisionWaiting() (*gateContract, bool) {
 	if p := w.marshalPanel(); p != nil && p.run.ArchitectureProgress == marshal.ArchitectureContinuing {
 		return nil, false
 	}
-	if w.archSnapshotNow().Status.OwnerAccepted {
+	if status := w.archSnapshotNow().Status; status.OwnerAccepted && status.ProposedRevision() == c.Revision {
 		return nil, false
 	}
 	return c, true
@@ -415,8 +415,14 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 	var out []ownerGate
 	status := w.archSnapshotNow().Status
 	answering := status.Answering
-	if contract != nil && status.OwnerAccepted && status.Revision == contract.Revision {
+	if contract != nil && status.OwnerAccepted && status.ProposedRevision() == contract.Revision {
 		contract = nil
+	}
+	// A deferred request only offers to open the review. Once the owner
+	// has answered it, it must not replace the numbered card. A new
+	// contract or a standalone Manual review has its own gate below.
+	if status.Accepted || status.OwnerAccepted {
+		deferred = nil
 	}
 	if p != nil && p.run.ArchitectureProgress == marshal.ArchitectureContinuing {
 		contract, deferred = nil, nil

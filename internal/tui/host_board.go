@@ -66,6 +66,7 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 			case fn := <-w.uiEvents:
 				fn()
 			case <-tick.C:
+				w.followPlannerChoice()
 				if !changes.changed(ctx, runtime.Store()) && !w.workRunning() {
 					continue
 				}

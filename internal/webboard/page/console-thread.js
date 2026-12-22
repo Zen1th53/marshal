@@ -548,7 +548,7 @@ function createConsoleThread() {
     return "";
   }
 
-  function update(snapshot) {
+  function update(snapshot, awaitingMode = false) {
     const next = new Map();
     toolClocks = [];
     function add(turn, id, kind, text, state, past, data) {
@@ -618,7 +618,7 @@ function createConsoleThread() {
 
     const warnings = [];
     if (snapshot.resync) warnings.push("Conversation has a gap. Updates unavailable.");
-    else if (!snapshot.available) warnings.push("Conversation unavailable.");
+    else if (!snapshot.available && !awaitingMode) warnings.push("Conversation unavailable.");
     if (snapshot.truncated) warnings.push("Some content was omitted.");
     if (snapshot.note) warnings.push(snapshot.note);
     label(notice, warnings.join(" "));

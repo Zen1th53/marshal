@@ -271,7 +271,8 @@ type HostLaunch struct {
 	// crash cut off; see ErrNotContinued.
 	Again bool
 	// Follows is another conversation that this one goes on with; see goOnFrom.
-	Follows string
+	Follows      string
+	restartLevel startedWith
 
 	root   string // the project
 	dir    string // where the agent starts
@@ -562,7 +563,8 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 				return nil, err
 			}
 			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, files: files, saved: choices, launch: launchChoices(l), started: launchNames(l),
-				session: func() *HostSession { c, _ := s.Session(id); return c }}), nil
+				restartLevel: l.restartLevel,
+				session:      func() *HostSession { c, _ := s.Session(id); return c }}), nil
 		}}, nil
 }
 

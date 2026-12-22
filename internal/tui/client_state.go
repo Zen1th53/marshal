@@ -143,6 +143,9 @@ func (w *Workspace) followHostArchitecture(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-w.archWake:
+			// Browser acceptance can change the review without a store event.
+			w.refreshArch(ctx)
 		case <-tick.C:
 		}
 	}
