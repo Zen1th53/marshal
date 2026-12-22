@@ -94,6 +94,9 @@ func (c *HostSession) limitRefused(reason string) {
 		return
 	}
 	if until.IsZero() {
+		if known := c.sessions.limit(c.id); known != nil && !known.Until.IsZero() {
+			return // the reset is known from an earlier refusal
+		}
 		// Nothing would end this wait but the owner, so there must be something
 		// that waits. Otherwise the next message is the owner's own try.
 		open, err := c.queue.Open(c.ctx)
