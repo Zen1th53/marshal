@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -295,6 +296,39 @@ func (w *Workspace) denyRootToTrustedCodex(provider, root string, args, env []st
 	if canonicalNeutralProvider(provider) != "codex" || codexSandboxedWithoutAsking(args) || dir != nil && dir.codexRule != "" {
 		return dir
 	}
+	path, note, err := addCodexRootRule(root, args, env, trusted)
+	if err != nil {
+		w.logTUIError("Codex rule against commands run as root", err)
+	}
+	if path != "" {
+		if dir == nil {
+			dir = &briefingDir{provider: provider}
+		}
+		dir.codexRule = path
+	}
+	if note != "" {
+		w.RecordActivity(note)
+	}
+	return dir
+}
+
+// The host adds the same rule to a conversation of the owner's own.
+func init() {
+	app.CodexRootRule = func(dir string, args []string, trusted bool) (func(), string) {
+		if codexSandboxedWithoutAsking(args) {
+			return func() {}, ""
+		}
+		path, note, _ := addCodexRootRule(dir, args, nil, trusted)
+		if path == "" {
+			return func() {}, note
+		}
+		return func() { deleteCodexRule(path) }, note
+	}
+}
+
+// addCodexRootRule writes the rules file for one launch that works in root. note
+// says in one line when the rule does not hold there.
+func addCodexRootRule(root string, args, env []string, trusted bool) (path, note string, err error) {
 	home := codexHomeFromEnv(root, env)
 	if home == "" {
 		home, _ = codexHomeIn(root, os.Getenv("CODEX_HOME"))
@@ -310,25 +344,19 @@ func (w *Workspace) denyRootToTrustedCodex(provider, root string, args, env []st
 	case trust == "untrusted":
 		why = ": Codex does not trust this project"
 	default:
-		path, err := writeCodexRule(root, home)
-		if err != nil {
-			w.logTUIError("Codex rule against commands run as root", err)
+		if path, err = writeCodexRule(root, home); err != nil {
 			why = ": Marshal could not add its rule in .codex/rules"
 			break
 		}
-		if dir == nil {
-			dir = &briefingDir{provider: provider}
-		}
-		dir.codexRule = path
 		if trust != "trusted" {
 			// Codex reads the rule once the person accepts its trust question.
 			why = " unless Codex trusts this project"
 		}
 	}
 	if why != "" {
-		w.RecordActivity("sudo is not blocked in this Codex chat" + why + ". Decline a sudo prompt there.")
+		note = "sudo is not blocked in this Codex chat" + why + ". Decline a sudo prompt there."
 	}
-	return dir
+	return path, note, err
 }
 
 // codexWorksElsewhere reports a launch the person pointed at another folder,

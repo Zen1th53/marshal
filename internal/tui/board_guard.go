@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -311,7 +312,7 @@ func guardStatusAt(ctx context.Context, root string) (guardSnapshot, error) {
 	for p, e := range files {
 		e.stamp = "gone"
 		if fi, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p))); err == nil {
-			if isCodexSessionRule(filepath.Join(top, filepath.FromSlash(p))) {
+			if full := filepath.Join(top, filepath.FromSlash(p)); isCodexSessionRule(full) || app.IsAgyGuardFile(full) {
 				delete(files, p)
 				continue
 			}

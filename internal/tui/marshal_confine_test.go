@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -313,6 +314,9 @@ func TestConfinedClaudeChatCanWritePlanFilesButHasNoShell(t *testing.T) {
 
 func TestConfineMarshalLaunch(t *testing.T) {
 	root := t.TempDir()
+	if err := os.Mkdir(statepath.Path(root), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	const binary = "/providers/codex"
 	args := []string{"/other/program", "--", "two words", ""}
 	policy := marshalChatPolicy{Rights: marshal.RightsReadOnly}

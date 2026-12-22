@@ -63,9 +63,13 @@ type SandboxRequest struct {
 	ScratchHome      string // private runtime-owned HOME outside the repository
 	ReadOnlyWorktree bool
 	Worktree         string
-	WritableDirs     []string
-	WritableTmpfs    []string // sandbox-internal paths mounted as ephemeral tmpfs
-	ReadOnlyBinds    []Bind
+	// HiddenDir is a folder of the worktree, named from there, that the command
+	// finds empty and read-only, but for ShownDirs, which are folders in it.
+	HiddenDir     string
+	ShownDirs     []string
+	WritableDirs  []string
+	WritableTmpfs []string // sandbox-internal paths mounted as ephemeral tmpfs
+	ReadOnlyBinds []Bind
 	// OutsideReads are host folders outside the project mounted read-only at
 	// their own path before the worktree (Extreme only; Community never sets
 	// them). Masks hide credential stores and runtime sockets inside them.
