@@ -2687,7 +2687,7 @@ features:
         anchor: 'function renderReviewWaits(f)'
         kind: view
       - routeOrCommand: "#work"
-        anchor: 'function renderReviewWaitActions(f, t, box)'
+        anchor: 'function renderReviewWaitActions(f, t, box, preview)'
         kind: control
     tui:
       - routeOrCommand: Home
