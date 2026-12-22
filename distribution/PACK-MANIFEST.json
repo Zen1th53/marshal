@@ -2911,8 +2911,8 @@
     },
     {
       "path": "internal/app/host_chat_driver.go",
-      "sha256": "901178d20e8f16c689a6b886e3482435af66842d50e8905f370bb153bbbf351a",
-      "bytes": 5369
+      "sha256": "bfd74417368ab66ad0bc20a770f5b85d9c78a714e217bcd47e3b389bfe891c88",
+      "bytes": 5653
     },
     {
       "path": "internal/app/host_chat_open.go",
