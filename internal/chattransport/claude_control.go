@@ -110,8 +110,14 @@ type claudeNative struct {
 		Windows map[string]claudeWindow `json:"unifiedWindows"`
 	} `json:"rate_limit_info"`
 
-	RequestID string `json:"request_id"` // control_request
-	Response  struct {
+	RequestID string `json:"request_id"` // control_request, control_cancel_request
+	Request   struct {
+		Subtype  string          `json:"subtype"`
+		ToolName string          `json:"tool_name"`
+		Input    json.RawMessage `json:"input"`
+		Call     string          `json:"tool_use_id"`
+	} `json:"request"`
+	Response struct {
 		Subtype   string          `json:"subtype"`
 		RequestID string          `json:"request_id"`
 		Error     string          `json:"error"`
@@ -172,7 +178,7 @@ type claudeOutput struct {
 func (c *Claude) pass(ctx context.Context, o claudeOutput) {
 	if o.native != nil && len(o.events) == 0 {
 		switch o.native.Type {
-		case "control_request", "control_response", "rate_limit_event":
+		case "control_request", "control_cancel_request", "control_response", "rate_limit_event":
 		case "system":
 			switch o.native.Subtype {
 			case "init", "status", "commands_changed", "task_started", "task_notification":
@@ -609,13 +615,20 @@ func (d *ClaudeSession) heed(g *claudeGeneration, n *claudeNative) {
 			d.answered(g, r.RequestID, nil, claudeRefusal{r.Error})
 		}
 	case "control_request":
-		// Nothing this driver asked for makes Claude send one. Without an answer
-		// it would wait for ever, and no answer of ours may allow anything.
+		if n.Request.Subtype == "can_use_tool" && n.Request.ToolName != "" && n.RequestID != "" {
+			d.askedOnPipe(g, n)
+			return
+		}
+		// Without an answer Claude would wait for ever, and no answer of ours may
+		// allow anything.
 		go func() {
 			_ = g.claude.control(map[string]any{"type": "control_response", "response": map[string]any{
 				"subtype": "error", "request_id": n.RequestID, "error": "Marshal does not support this request",
 			}})
 		}()
+	case "control_cancel_request":
+		d.takenBack(g, n.RequestID)
+		return
 	case "rate_limit_event":
 		d.mu.Lock()
 		g.limits.merge(n.Limits.Windows, time.Now())
@@ -628,6 +641,75 @@ func (d *ClaudeSession) heed(g *claudeGeneration, n *claudeNative) {
 		d.mu.Unlock()
 	}
 	d.report(g, false)
+}
+
+// claudePipeAsks are the permission requests that came on the pipe and wait for
+// an answer there. Claude sends them when its launch names "stdio" as the
+// permission tool. ClaudeSession.mu guards them.
+type claudePipeAsks struct {
+	open map[string]string // the ID of the ask by that of the request
+	gone map[string]bool   // asks Claude took back before the owner saw them
+}
+
+// askedOnPipe puts a request before the owner like one of the permission tool.
+// It runs in forward, which also surfaces the request, so it must not wait.
+func (d *ClaudeSession) askedOnPipe(g *claudeGeneration, n *claudeNative) {
+	ask := PermissionAsk{ID: n.Request.Call, ToolName: n.Request.ToolName, Input: n.Request.Input}
+	if ask.ID == "" {
+		ask.ID = "request:" + n.RequestID
+	}
+	d.mu.Lock()
+	_, known := g.pipe.open[n.RequestID]
+	if !known {
+		if g.pipe.open == nil {
+			g.pipe.open = map[string]string{}
+		}
+		g.pipe.open[n.RequestID] = ask.ID
+	}
+	d.mu.Unlock()
+	if known {
+		return // the first one still waits and gets the answer
+	}
+	go func() {
+		answer, err := d.Asker(g.number).Ask(g.ctx, ask)
+		if err != nil {
+			answer = Decision{Message: "Marshal could not ask the owner: " + err.Error()}
+		}
+		d.mu.Lock()
+		_, open := g.pipe.open[n.RequestID]
+		delete(g.pipe.open, n.RequestID)
+		delete(g.pipe.gone, ask.ID)
+		d.mu.Unlock()
+		if !open || g.ctx.Err() != nil {
+			return // Claude took it back, or its process has ended
+		}
+		_ = g.claude.control(map[string]any{"type": "control_response", "response": map[string]any{
+			"subtype": "success", "request_id": n.RequestID, "response": ClaudePermissionResult(ask.Input, answer),
+		}})
+	}()
+}
+
+// takenBack ends a request that Claude no longer waits for. It runs in forward.
+func (d *ClaudeSession) takenBack(g *claudeGeneration, request string) {
+	d.mu.Lock()
+	id, open := g.pipe.open[request]
+	shown := false
+	for _, a := range g.asks {
+		shown = shown || a.native.ID == id
+	}
+	if open {
+		delete(g.pipe.open, request)
+		if !shown {
+			if g.pipe.gone == nil {
+				g.pipe.gone = map[string]bool{}
+			}
+			g.pipe.gone[id] = true
+		}
+	}
+	d.mu.Unlock()
+	if open && shown {
+		d.withdraw(g, func(a claudeAsk) bool { return a.native.ID == id })
+	}
 }
 
 // report puts the facts on the stream when they changed, or always when a choice

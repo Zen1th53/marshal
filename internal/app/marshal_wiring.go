@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/harness"
 	"github.com/Zen1th53/marshal/internal/hostgit"
@@ -119,12 +118,7 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 		path, _ := project.FindBinary(name)
 		return path
 	}
-	s.Drivers = map[string]driver.Driver{
-		"codex":    driver.Codex(binary("codex")),
-		"claude":   driver.Claude(binary("claude")),
-		"agy":      driver.Agy(binary("agy")),
-		"opencode": &openacp.Driver{Binary: binary("opencode"), Version: buildversion.Version},
-	}
+	s.Drivers = hostWorkerDrivers(hostEditionDefault, binary)
 	for provider, d := range s.Drivers {
 		s.Drivers[provider] = configureWorkerLaunch(d, func(ctx context.Context, req driver.Request, args, env []string) ([]string, []string, func(), error) {
 			binding, revoke, err := r.openKnowledgeReadLease(ctx, taskArtifactID(req.RunID, req.Task), req.Worktree)
@@ -149,15 +143,11 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 		})
 	}
 	governedRun := r.marshalGovernedRun(s)
-	s.GovernedDrivers = map[string]driver.Driver{
-		"codex":    driver.Governed{Provider: "codex", Run: governedRun, Check: r.governedHandInCheck, Held: true},
-		"claude":   driver.Governed{Provider: "claude", Run: governedRun, Check: r.governedHandInCheck, Held: true},
-		"opencode": driver.Governed{Provider: "opencode", Run: governedRun, Check: r.governedHandInCheck, Held: true},
-	}
-	// AGY is offered only where its native OAuth source and governed adapter
-	// are supported. Registration itself never supplies a verified profile.
-	if privateAGYEnabled() {
-		s.GovernedDrivers["agy"] = driver.Governed{Provider: "agy", Run: governedRun, Check: r.governedHandInCheck, Held: true}
+	s.GovernedDrivers = hostWorkerDrivers(hostEditionGoverned, func(string) string { return "" })
+	for provider, d := range s.GovernedDrivers {
+		governed := d.(driver.Governed)
+		governed.Run, governed.Check = governedRun, r.governedHandInCheck
+		s.GovernedDrivers[provider] = governed
 	}
 	s.GovernedDrivers["claude-code"] = s.GovernedDrivers["claude"]
 	s.GateState = s.observedGateState
