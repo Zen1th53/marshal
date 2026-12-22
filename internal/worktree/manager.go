@@ -59,6 +59,14 @@ func (m *Manager) Prepare(ctx context.Context, request model.WorktreeRequest) (m
 	if !pathWithin(m.root, target) {
 		return model.Worktree{}, fmt.Errorf("%w: worktree target escapes root", model.ErrInvalid)
 	}
+	release, err := lockTarget(ctx, target)
+	if err != nil {
+		return model.Worktree{}, err
+	}
+	defer release()
+	if err := m.clearUnfinished(ctx, repository, target, request); err != nil {
+		return model.Worktree{}, err
+	}
 	if _, err := os.Lstat(target); err == nil {
 		state, inspectErr := m.Inspect(ctx, target)
 		if inspectErr != nil {
@@ -88,13 +96,7 @@ func (m *Manager) Prepare(ctx context.Context, request model.WorktreeRequest) (m
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return model.Worktree{}, fmt.Errorf("inspect worktree target: %w", err)
 	}
-	if _, err := m.git(ctx, repository, "show-ref", "--verify", "--quiet", "refs/heads/"+request.Branch); err == nil {
-		return model.Worktree{}, fmt.Errorf("%w: branch %s already exists without its task worktree", model.ErrConflict, request.Branch)
-	}
-	if _, err := m.git(ctx, repository, "worktree", "add", "-b", request.Branch, target, request.BaseCommit); err != nil {
-		return model.Worktree{}, fmt.Errorf("create task worktree: %w", err)
-	}
-	if err := hostgit.RecordRepository(repository, target); err != nil {
+	if err := m.create(ctx, repository, target, request); err != nil {
 		return model.Worktree{}, err
 	}
 	state, err := m.Inspect(ctx, target)
@@ -117,15 +119,20 @@ func (m *Manager) Resume(ctx context.Context, request model.WorktreeRequest) (mo
 	if err != nil || branchHead != request.BaseCommit {
 		return model.Worktree{}, fmt.Errorf("%w: task branch moved from recorded commit", model.ErrConflict)
 	}
+	if err := os.MkdirAll(m.root, 0o700); err != nil {
+		return model.Worktree{}, err
+	}
 	target := filepath.Join(m.root, request.TaskID)
+	release, err := lockTarget(ctx, target)
+	if err != nil {
+		return model.Worktree{}, err
+	}
+	defer release()
+	if err := m.clearUnfinished(ctx, repository, target, request); err != nil {
+		return model.Worktree{}, err
+	}
 	if _, err := os.Lstat(target); errors.Is(err, os.ErrNotExist) {
-		if err := os.MkdirAll(m.root, 0o700); err != nil {
-			return model.Worktree{}, err
-		}
-		if _, err := m.git(ctx, repository, "worktree", "add", target, request.Branch); err != nil {
-			return model.Worktree{}, fmt.Errorf("reattach task worktree: %w", err)
-		}
-		if err := hostgit.RecordRepository(repository, target); err != nil {
+		if err := m.create(ctx, repository, target, request); err != nil {
 			return model.Worktree{}, err
 		}
 	} else if err != nil {
@@ -326,6 +333,12 @@ func (m *Manager) GC(ctx context.Context, req GCRequest) (GCResult, error) {
 
 		// 1. Active lease must never be removed
 		if activeLeaseMap[taskID] {
+			result.RetainedPaths = append(result.RetainedPaths, targetPath)
+			continue
+		}
+
+		// A partial checkout that was set aside is a plain folder, kept.
+		if strings.Contains(taskID, asideMark) {
 			result.RetainedPaths = append(result.RetainedPaths, targetPath)
 			continue
 		}

@@ -47,7 +47,13 @@ func TestQuotaCardResumeArmsAndFiresOnce(t *testing.T) {
 	// A poll finds no free provider yet, but the reset time has now arrived:
 	// the loop's next check fires the resume. The fake clock drives it, so
 	// nothing depends on wall time.
+	// It waits until the test has seen the card armed.
+	seen := make(chan struct{})
 	w.quotaCard.waitFn = func(ctx context.Context, _ time.Time) bool {
+		select {
+		case <-seen:
+		case <-ctx.Done():
+		}
 		if ctx.Err() != nil {
 			return false
 		}
@@ -59,10 +65,11 @@ func TestQuotaCardResumeArmsAndFiresOnce(t *testing.T) {
 		resumed <- struct{}{}
 	}
 
-	w.armQuotaResume(context.Background(), until)
+	w.armQuotaResume(t.Context(), until)
 	if !w.quotaCard.isArmed() {
 		t.Fatal("r did not arm auto-resume")
 	}
+	close(seen)
 
 	select {
 	case <-resumed:

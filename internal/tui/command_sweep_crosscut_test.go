@@ -301,7 +301,9 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	s.send("\x1b")
 	// A malformed proxy URL refuses HTTP before any network connection.
 	for _, key := range []struct{ raw, want string }{
-		{"\x1bOP", "Talk to the Marshal: /marshal chat"}, {"\x1bOQ", "Install Codex"},
+		// The answer of /help itself, not words of the header: F2 answers at
+		// once, and a help still on its way would then cover that answer.
+		{"\x1bOP", "/help all lists the full command reference."}, {"\x1bOQ", "Install Codex"},
 		{"\x1bOS", "Run:"},
 		{"\x1b[15~", "Discover models failed"}, {"\x1b[17~", mcpNoFailure}, // F6 shows MCP only on failure
 		{"\x1b[18~", "Install Codex"}, {"\x1b[19~", "Install Claude"},

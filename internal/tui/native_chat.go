@@ -736,6 +736,7 @@ func (w *Workspace) restoreStructuredTurn(turn chattransport.Turn, reason string
 			w.composer.SetText(turn.Text)
 			w.say.open.Store(true)
 			w.focusNativeChat(false)
+			w.dropDraftOnArrival(turn)
 			notice = "Your message is back in the Board input. " + notice
 		}
 		w.RecordActivity(notice)

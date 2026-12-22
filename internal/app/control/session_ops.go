@@ -937,6 +937,8 @@ type Attachment struct {
 type SessionList struct {
 	Sessions []SessionEntry
 	More     bool
+	// Notes say what is not in the list and why, one short line each.
+	Notes []Text `json:",omitempty"`
 }
 
 // SessionEntry is one conversation of the project.
