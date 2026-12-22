@@ -207,6 +207,12 @@ func usageKey(qs []usage.Quota, now time.Time) string {
 			fig = q.Reason
 		}
 		fmt.Fprintf(&b, "%s|%s|%s|%v|%s|%s|%s|%s|%s;", q.Provider, q.Account, fig, quotaStale(q, now), q.AsOf, q.Err, q.Label, q.Plan, q.Email)
+		if q.ResetCredits != nil {
+			fmt.Fprintf(&b, "credits=%d;", *q.ResetCredits)
+		}
+		if q.UsageAllowed != nil {
+			fmt.Fprintf(&b, "allowed=%t;", *q.UsageAllowed)
+		}
 		for _, win := range q.Windows {
 			fmt.Fprintf(&b, "%s|%s|%g|%v|%v;", win.Label, win.LimitID, win.LeftPercent, win.ResetsAt, win.Disabled)
 		}
