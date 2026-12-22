@@ -17656,8 +17656,8 @@
     },
     {
       "path": "internal/tui/board/console/attention_input.go",
-      "sha256": "db447dc9e8689f8528ace800b48a118988e28aa66d5cc796e7b3fe767b009ce5",
-      "bytes": 4615
+      "sha256": "242c88d65fcdf068031b1a03735eda5b00d37c19b2641c4b0d6212e2c6f6ea7e",
+      "bytes": 4791
     },
     {
       "path": "internal/tui/board/console/attention_number_test.go",
@@ -17671,8 +17671,8 @@
     },
     {
       "path": "internal/tui/board/console/attention_view.go",
-      "sha256": "9a3608d0a68b6c68cfcafb1128148674bcb0a6bd77190ee982b8712021e7d21a",
-      "bytes": 15015
+      "sha256": "09145bb149f880a088052a78b8aba03b33cc734b1a5cea3a2478ad4c73121e56",
+      "bytes": 15037
     },
     {
       "path": "internal/tui/board/console/attention_view_test.go",
@@ -19511,8 +19511,8 @@
     },
     {
       "path": "internal/tui/console_status.go",
-      "sha256": "89228300329bb7798120f18d05f33bf871cc5d491c9a60b1c8d4b959362ee40d",
-      "bytes": 20871
+      "sha256": "93d446467faed21b090385ae1a58153b686266f53e84e484d74f0c7b8c64742c",
+      "bytes": 21394
     },
     {
       "path": "internal/tui/console_status_test.go",
@@ -19526,8 +19526,8 @@
     },
     {
       "path": "internal/tui/console_thread.go",
-      "sha256": "55fe1bab08544e8e709ce81e903cc112e652a31209755ed938bfd21ee172e74a",
-      "bytes": 29964
+      "sha256": "c7668a77ba1b52f2db546e6bdd1b782fba6aa34cb1c85a04c55bc1b6d19d58e9",
+      "bytes": 30199
     },
     {
       "path": "internal/tui/console_thread_mount_test.go",
@@ -19556,13 +19556,13 @@
     },
     {
       "path": "internal/tui/console_waiting.go",
-      "sha256": "1b7e07a820ef46f78b7dfa19662c3cdf648ec15789921622b3436e6ab9da0409",
-      "bytes": 9543
+      "sha256": "a3d970bde40d5738b5fa6a913ad1ed5d93314bc4021b501d7cbe3400a33b4840",
+      "bytes": 9889
     },
     {
       "path": "internal/tui/console_waiting_test.go",
-      "sha256": "bc97a3423638c513868220619420981d8c8228fe07cdb150f078fff562fbc13f",
-      "bytes": 21093
+      "sha256": "2210bab98ee36831fdb009734a74cfaac2507bb704dbd0a2deee41e3c6ca66fc",
+      "bytes": 22051
     },
     {
       "path": "internal/tui/console_worker_rate.go",
@@ -20621,8 +20621,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_turn.go",
-      "sha256": "19e6110508862a09d48009ae6de218f2bace5e8d768eadb3123e59fd1345b200",
-      "bytes": 35689
+      "sha256": "2ab9b922a3f988a9a2458785043e1a64a7761ba142ac147714f2a741b0b92072",
+      "bytes": 35825
     },
     {
       "path": "internal/tui/marshal_manual_turn_test.go",
