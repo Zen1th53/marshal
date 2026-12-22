@@ -63,7 +63,7 @@ async function run() {
   const status = () => root.querySelector('[role="status"]')?.textContent || '';
   const secrets = new Set([config.token]);
   const requests = [];
-  let dropNextCommit = false, failReceipts = false, neverSent = false, slowReceipts = null;
+  let dropNextPreview = false, dropNextCommit = false, failReceipts = false, neverSent = false, slowReceipts = null;
   let project = null, ui;
 
   // The browser sends its own origin; Node does not, so add it here.
@@ -72,6 +72,10 @@ async function run() {
     const body = options.body ? JSON.parse(options.body) : null;
     requests.push({path, body});
     const receipt = path.startsWith('/api/act/receipts/'), commit = path === '/api/act' && !body.preview;
+    if (dropNextPreview && path === '/api/act' && body.preview) {
+      dropNextPreview = false;
+      throw new TypeError('Failed to fetch');
+    }
     if ((receipt && failReceipts) || (commit && neverSent)) {
       neverSent = false;
       throw new TypeError('Failed to fetch');
@@ -205,9 +209,18 @@ async function run() {
   assert.match(status(), /^Saved/);
   assert.equal(find('option-1').attrs['aria-checked'], 'true');
 
-  // The server's refusal is what the page shows; the browser adds no rule.
+  // A lost preview leaves the draft editable and no change to reconcile.
   find('row-rework-limit').onclick();
+  const beforePreview = requests.length;
+  dropNextPreview = true;
+  assert.equal(await apply('3'), 'The Board is not answering.');
+  assert.equal(find('value').value, '3');
+  assert.deepEqual(requests.slice(beforePreview).map(r => [r.path, r.body?.preview]), [['/api/act', true]]);
+  assert.equal(storage.get('marshal-board-setting-request'), undefined);
+
+  // The server's refusal is what the page shows; the browser adds no rule.
   const refused = await apply('many');
+  assert.notEqual(refused, 'The Board is not answering.');
   assert.ok(refused && !/^Saved/.test(refused) && !/Checking/.test(refused), refused);
   noSecrets();
 
