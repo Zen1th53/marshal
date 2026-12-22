@@ -1218,10 +1218,7 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 		w.recordBoardCommandFailure("A command is still running; Ctrl+C cancels it.")
 		return
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	w.commandCancelMu.Lock()
-	w.commandCancel = cancel
-	w.commandCancelMu.Unlock()
+	commandCtx, cancel := w.commandContext(ctx, 2*time.Minute)
 	w.workers.start(commandCtx, &w.commandWG, func(workerCtx context.Context) {
 		defer cancel()
 		var cmd, resp string

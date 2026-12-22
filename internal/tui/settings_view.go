@@ -242,7 +242,8 @@ func (w *Workspace) publishSettingChangeIf(c store.SettingChange, currentLocked 
 	}
 	text := settingChangeNotice(c)
 	w.RecordActivity(hideSettingChangeID(text))
-	if rt != nil {
+	// The host of an attached window follows a mode change and notes it itself.
+	if rt != nil && !(c.Key == "work-mode" && w.attachedWindow()) {
 		if inbox, err := openMarshalInbox(rt.ProjectRoot()); err == nil {
 			if err = inbox.write(text + "\n"); err != nil {
 				w.RecordActivity("Settings notice delivery failed: " + err.Error())
