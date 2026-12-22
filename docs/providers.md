@@ -165,9 +165,9 @@ keeps it from doing so differs by provider:
   itself refuses changes to project files and to Git outside a run; other
   questions come to you.
 - **Antigravity** (default edition) starts in the mode in which it asks before
-  each tool. Marshal allows its own tools and refuses changes to project files
-  and to Git outside a run. Everything else comes to you, also each plan file
-  the Marshal writes in `.marshal/marshal`.
+  each tool. Marshal allows its own tools and the plan files the Marshal writes
+  in `.marshal/marshal` and `.marshal/proposals`, and refuses changes to
+  project files and to Git outside a run. Everything else comes to you.
 - The **governed edition** still starts a provider only when Marshal can
   confine it to read-only access, and otherwise offers its CLI tools instead
   of its chat. This holds in Manual too. Claude can be the Marshal there, and its
