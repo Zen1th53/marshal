@@ -511,6 +511,8 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 		result.RunID = c.TargetID
 		if op.Stage == "review" {
 			ctx = app.WithManualReviewTarget(ctx, op.TaskDigest)
+		} else {
+			ctx = app.WithManualTaskTarget(ctx, op.TaskDigest)
 		}
 		result.Text, err = w.saveBoardCommand(ctx, c.TargetID, op.Text, op.Stage, false, nil)
 		if result.Text == "" && err == nil {
@@ -728,13 +730,13 @@ func (w *Workspace) manualRunCommandFor(ctx context.Context, expectedRun, stage 
 			return "", err
 		}
 	}
+	// The stage is bound to the task as this window shows it, so a change of
+	// another task meanwhile does not refuse it.
 	digest := ""
-	if stage == "review" {
-		i := manualTaskIndex(record.Value, task)
-		if i < 0 {
-			return "", fmt.Errorf("there is no task %q in this run", task)
-		}
+	if i := manualTaskIndex(record.Value, task); i >= 0 {
 		digest = app.TaskCommandDigest(record.Value.Tasks[i])
+	} else if stage == "review" {
+		return "", fmt.Errorf("there is no task %q in this run", task)
 	}
 	if stage == "review" && !app.IsMarshalChatOrder(ctx) {
 		if !w.startBackground(context.WithoutCancel(ctx), func(bg context.Context) {
@@ -750,12 +752,8 @@ func (w *Workspace) manualRunCommandFor(ctx context.Context, expectedRun, stage 
 		}
 		return "Review requested for " + task + ". The Board shows queued reviews and their outcomes.", nil
 	}
-	chatBuild := marshal.ManualSafeguardsOptional && manualBuildStage(stage) && app.IsMarshalChatOrder(ctx)
 	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) {
 		w.markChatOrdered(id, task)
-	}
-	if i := manualTaskIndex(record.Value, task); chatBuild && i >= 0 {
-		digest = app.TaskCommandDigest(record.Value.Tasks[i])
 	}
 	return w.runTargetedManualCommand(ctx, id, stage, task, record.Revision, digest)
 }
@@ -784,6 +782,8 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 	}
 	if stage == "review" {
 		ctx = app.WithManualReviewTarget(ctx, digest)
+	} else {
+		ctx = app.WithManualTaskTarget(ctx, digest)
 	}
 	if chatBuild {
 		return w.runManualRunStage(app.WithManualBuildQueue(ctx, digest, nil), id, revision, stage, task)

@@ -102,6 +102,7 @@ SELECT * FROM (
 // same ID with anything else is refused with ErrMessageConflict, and a message
 // more than MaxQueued with ErrQueueFull.
 func (s *Store) AddQueued(ctx context.Context, session string, id string, notice bool, text Payload) (QueuedMessage, error) {
+	ctx = beginning(ctx)
 	return s.changeQueue(ctx, "add to the queue", func(tx *sql.Tx) (QueuedMessage, error) {
 		if err := errors.Join(checkText("session", session, maxID, false), checkQueued(id, text)); err != nil {
 			return QueuedMessage{}, err
@@ -165,6 +166,7 @@ func (s *Store) EditQueued(ctx context.Context, session, id string, revision uin
 
 // RemoveQueued takes back a message that was not sent.
 func (s *Store) RemoveQueued(ctx context.Context, session, id string, revision uint64) (QueuedMessage, error) {
+	ctx = Settling(ctx)
 	return s.changeQueue(ctx, "remove a waiting message", func(tx *sql.Tx) (QueuedMessage, error) {
 		m, err := changeable(ctx, tx, session, id, revision, func(m QueuedMessage) bool { return m.State == MessageWithdrawn })
 		if err != nil || m.State == MessageWithdrawn {
@@ -331,6 +333,7 @@ SELECT EXISTS (SELECT 1 FROM receipts WHERE id = ?1) OR EXISTS (SELECT 1 FROM qu
 // acknowledged addition ends as its turn does: completed with it, or uncertain
 // when the outcome of the turn is lost.
 func (s *Store) SettleSteer(ctx context.Context, session, id string, to MessageState, record Payload) (QueuedMessage, error) {
+	ctx = Settling(ctx)
 	return s.changeQueue(ctx, "save the outcome of an addition", func(tx *sql.Tx) (QueuedMessage, error) {
 		m, err := oneQueued(ctx, tx, "session = ? AND id = ?", session, id)
 		if err != nil {
@@ -371,6 +374,7 @@ func (s *Store) LoseSteer(ctx context.Context, session string, record Payload) e
 // message is the ID it was sent under. If that was no addition, the error is
 // ErrNoMessage.
 func (s *Store) SteerArrived(ctx context.Context, session, message string) (QueuedMessage, error) {
+	ctx = Settling(ctx)
 	return s.changeQueue(ctx, "answer for an addition", func(tx *sql.Tx) (QueuedMessage, error) {
 		m, err := oneQueued(ctx, tx, "session = ? AND message = ? AND turn != ''", session, message)
 		if err != nil || m.State == MessageArrived {
@@ -454,6 +458,7 @@ VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MIN(place), 0) - 1 FROM queue WHERE ses
 // It returns the receipt of the message that is under way at the same moment, if
 // there is one, so the caller can interrupt it.
 func (s *Store) StopQueue(ctx context.Context, session string) (Receipt, bool, error) {
+	ctx = Settling(ctx)
 	var running Receipt
 	_, err := s.changeQueue(ctx, "stop the queue", func(tx *sql.Tx) (QueuedMessage, error) {
 		waiting, err := listQueued(ctx, tx, "session = ? AND held = 0 AND text IS NOT NULL AND state IN ('intent', 'sending', 'refused')", session)

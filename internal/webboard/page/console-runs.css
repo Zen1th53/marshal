@@ -79,6 +79,9 @@
 .console-runs .cr-failed { color: light-dark(#c0262c, #ff6b70); }
 .console-runs .cr-blocked, .console-runs .cr-paused, .console-runs .cr-returned { color: light-dark(#8a5a00, #edaf34); }
 .console-runs .cr-meta { grid-column: 1 / -1; font: 12px/1.5 var(--cr-mono); color: var(--cr-muted); }
+.console-runs .cr-live { grid-column: 1 / -1; font-size: 13px; }
+.console-runs .cr-live-line { display: block; }
+.console-runs .cr-row[aria-expanded="false"] .cr-live-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .console-runs .cr-detail { padding: 8px 10px 14px; font-size: 14px; }
 .console-runs .cr-fact { display: grid; grid-template-columns: 25% minmax(0, 1fr); gap: 8px; padding: 3px 0; }
 .console-runs .cr-label, .console-runs .cr-status { color: var(--cr-muted); }
