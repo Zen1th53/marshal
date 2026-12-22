@@ -19321,8 +19321,8 @@
     },
     {
       "path": "internal/tui/console_attention.go",
-      "sha256": "565c6ff5e87cbd943640c3831d29a6180b2a7206613fb19f1486b5d9c5b88bcc",
-      "bytes": 15122
+      "sha256": "1574724331a5cc3e662606d5e735c41780fbfbee9e287e23a8d9ffa46828882a",
+      "bytes": 15128
     },
     {
       "path": "internal/tui/console_attention_mount_test.go",
@@ -19501,8 +19501,8 @@
     },
     {
       "path": "internal/tui/console_type.go",
-      "sha256": "4e1ccb3e8459070d1b8eeaec35e1ba7218f2175624ee0f88305daccf14b27710",
-      "bytes": 6140
+      "sha256": "328fb6edf6bf8a096bc0dcd78d12feb65a60a75655d434e3c7bd22a7a12dfefd",
+      "bytes": 6414
     },
     {
       "path": "internal/tui/console_waiting.go",
