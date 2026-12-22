@@ -35,6 +35,8 @@ func (w *Workspace) collectV2Flow(b *vm.Board, in flowIn) string {
 		}
 	}
 	b.Plan = flowPlan(in)
+	settleStages(in, b.Plan.Stages)
+	b.Plan.Goal = runGoalText(in)
 	b.Lanes = flowLanes(in)
 	earlier := in.otherManualRuns()
 	hasReviewWait := func(run marshal.Run) bool {
@@ -251,6 +253,7 @@ func (w *Workspace) flowInputs() flowIn {
 			in.v.board.Inbox = inbox
 		}
 	}
+	w.settleRunState(&in)
 	if manualUnverifiedDelivery(in.run) && w.runtime != nil {
 		in.deliveryNotice = app.ManualDeliveryNotice(w.workers.context(), w.store, w.runtime.ProjectID(), in.panel.RunID, in.run)
 	}
