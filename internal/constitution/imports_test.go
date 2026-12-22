@@ -107,9 +107,10 @@ var ringTable = []ringRow{
 	{path: "cell", ring: ringHarness},
 	{path: "centreproc", ring: ringHarness},
 	{path: "chattransport/*", ring: ringHarness, only: []string{
-		"@core", "centreproc", "chattransport/*", "processgroup", "usage", "workerlaunch"}},
+		"@core", "centreproc", "chattransport/*", "codexconfig", "processgroup", "usage", "workerlaunch"}},
 	{path: "cloud", ring: ringHarness},
 	{path: "codeevidence", ring: ringHarness},
+	{path: "codexconfig", ring: ringHarness, only: []string{}},
 	{path: "collaboration", ring: ringHarness},
 	{path: "crashsend", ring: ringHarness},
 	{path: "doctor", ring: ringHarness},

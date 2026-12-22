@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
-	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // With the Marshal chat open the screen is one frame: the vitals row over the
@@ -164,32 +163,14 @@ func (w *Workspace) chatTitle(strip dockStrip, width int) (string, int) {
 	w.chat.mu.Lock()
 	provider := w.chat.provider
 	w.chat.mu.Unlock()
-	qs, read := w.usageQuotas()
-	title, at := dockStripTitle(dockStripFill(strip, provider, nil, qs, read), unicode, width, true)
+	if strip.provider == "" {
+		strip.provider = dockTitleText(provider)
+	}
+	title, at := dockStripTitle(strip, unicode, width, true)
 	if at >= 0 {
 		at += dockMarkerW
 	}
 	return title, at
-}
-
-// dockStripFill gives the strip the chat's own provider and model where the
-// Marshal collector left them empty: the provider the chat runs, and the
-// model it was started with (--model) or its provider's last usage reading
-// names, in its short form ("claude-opus-5-5" is "Opus 5.5").
-func dockStripFill(s dockStrip, provider string, args []string, qs []usage.Quota, read bool) dockStrip {
-	if s.provider == "" {
-		s.provider = dockTitleText(provider)
-	}
-	if s.model == "" && s.provider == dockTitleText(provider) && providerWorker(provider) != "codex" {
-		id := chatModelArg(args)
-		if id == "" && read {
-			if q, ok := usage.DispatchQuota(qs, s.provider); ok {
-				id = q.Model
-			}
-		}
-		_, s.model = modelDisplayName(id)
-	}
-	return s
 }
 
 // chatModelArg is the model the chat was started with (--model/-m), or "".

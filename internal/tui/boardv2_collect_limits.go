@@ -203,7 +203,11 @@ func (in v2MarshalIn) workerModelID(name string) string {
 func (in v2MarshalIn) providerRowModel(name string) string {
 	if name == in.marshalProvider() {
 		if in.Chat.Live && in.Chat.Provider == name {
-			if id := firstNonEmpty(chatModelArg(in.Chat.Args), in.Chat.Model, in.liveSession().Model); id != "" && !internalReviewModel(id) {
+			id, _ := in.Chat.runs()
+			if !in.Chat.Hosted {
+				id = firstNonEmpty(id, in.liveSession().Model)
+			}
+			if id != "" && !internalReviewModel(id) {
 				return id
 			}
 			if name == "agy" {
@@ -211,7 +215,7 @@ func (in v2MarshalIn) providerRowModel(name string) string {
 				return ""
 			}
 		}
-		return firstNonEmpty(marshalChatModelID(name), in.marshalModelID(name))
+		return firstNonEmpty(marshalChatModelID(name), in.marshalModelID(name), in.workerModelID(name))
 	}
 	return firstNonEmpty(in.workerModelID(name), marshalChatModelID(name))
 }

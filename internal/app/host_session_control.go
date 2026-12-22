@@ -322,6 +322,7 @@ type hostedOptions struct {
 	// saved are the owner's choices in this conversation, launch those that came
 	// with its start.
 	saved, launch []chattransport.Choice
+	started       startedWith
 	session       func() *HostSession
 }
 

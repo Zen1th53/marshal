@@ -277,6 +277,9 @@ func (c *Client) receive(line []byte) error {
 	}
 	m := Message{Method: in.Method, Params: in.Params, size: len(line) + messageOverhead}
 	m.ThreadID, m.TurnID = scope(in.Params)
+	if in.Method == turnDiff && len(line) > diffLimit {
+		m.Params, m.size = nil, messageOverhead // every change of a file sends all of it again
+	}
 	if in.ID != nil {
 		m.Request = &ServerRequest{client: c, id: in.ID}
 	}

@@ -132,10 +132,9 @@ func TestDockStripOf(t *testing.T) {
 	}
 }
 
-// TestDockTitleEdition: Board v2 titles the chat with the strip, filled from
-// the chat's own provider and --model while the Marshal collector is empty.
+// TestDockTitleEdition: Board v2 titles the chat with the strip.
 func TestDockTitleEdition(t *testing.T) {
-	strip := dockStripFill(dockStrip{}, "claude", []string{"--model", "claude-opus-5-5"}, nil, false)
+	strip := dockStrip{provider: "claude", model: "Opus 5.5"}
 	if got, want := titleText(dockStripTitle(strip, true, 0, false)), " MARSHAL CHAT  ✳ claude · Opus 5.5    [m] switch  F11 Board "; got != want {
 		t.Errorf("v2:\n got %q\nwant %q", got, want)
 	}

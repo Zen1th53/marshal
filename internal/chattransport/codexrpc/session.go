@@ -17,6 +17,7 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/codexconfig"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -29,10 +30,11 @@ const (
 	stopGrace = time.Second
 	stopWait  = 6 * time.Second
 
-	maxItems      = 256  // tool calls remembered at one time
-	summaryLimit  = 160  // characters of a tool call or a good result
-	failureLimit  = 2000 // characters of a failed result
-	endTextLimit  = 300  // characters of the reason why Codex ended
+	maxItems      = 256      // tool calls remembered at one time
+	summaryLimit  = 160      // characters of a tool call or a good result
+	recordLimit   = 16 << 10 // characters of a tool call for the record
+	failureLimit  = 2000     // characters of a failed result
+	endTextLimit  = 300      // characters of the reason why Codex ended
 	answerTimeout = 10 * time.Second
 	maxLimits     = 32 // named limits remembered at one time
 
@@ -52,8 +54,14 @@ var ErrSignIn = errors.New("Codex needs a sign-in")
 var quietEvents = []string{
 	"item/commandExecution/outputDelta", "item/fileChange/outputDelta",
 	"item/reasoning/textDelta", "item/reasoning/summaryPartAdded",
-	"turn/diff/updated",
 }
+
+const (
+	// turnDiff brings all that a turn has changed in the files so far. One over
+	// diffLimit is dropped before it waits for a slow host.
+	turnDiff  = "turn/diff/updated"
+	diffLimit = 4 << 20
+)
 
 // Options is what a session tells Codex about Marshal.
 type Options struct{ Version string }
@@ -109,7 +117,7 @@ type generation struct {
 
 	// Only the reader of events uses these.
 	items    map[string]item // running tool calls
-	total    *int64          // output tokens of the whole thread, nil when unknown
+	total    *counts         // tokens of the whole thread, nil when unknown
 	thinking struct {
 		item string
 		part int
@@ -129,8 +137,9 @@ type turn struct {
 
 	// Only the reader of events uses these.
 	failure     *TurnError // the last error
-	base, total *int64     // output tokens of the thread before it and now
+	base, total *counts    // tokens of the thread before it and now
 	helped      bool       // helpers worked for it, and they count apart
+	model       string     // the one Codex went over to, when it said so
 }
 
 // NewSession returns an unstarted Codex driver.
@@ -278,7 +287,10 @@ func (s *Session) tryLaunch(ctx context.Context, session chattransport.Session) 
 }
 
 // settings are the launch options whose effect can be checked in the reply.
-type settings struct{ model, sandbox, approval string }
+type settings struct {
+	model, sandbox, approval string
+	write                    map[string]any // of the sandbox workspace-write
+}
 
 // configKeys gives the configuration key of each option that app-server only
 // takes as configuration.
@@ -293,7 +305,7 @@ var configKeys = map[string]string{
 // over refuses the launch: dropping it could remove a limit.
 func serverArgs(args []string) ([]string, settings, error) {
 	out := []string{"app-server"}
-	config := map[string]string{}
+	config, write := map[string]string{}, map[string]any{}
 	for i := 0; i < len(args); i++ {
 		name, value, given := strings.Cut(args[i], "=")
 		key := configKeys[name]
@@ -318,10 +330,19 @@ func serverArgs(args []string) ([]string, settings, error) {
 		out = append(out, name, value)
 		if name == "-c" || name == "--config" {
 			key, text, _ := strings.Cut(value, "=")
-			config[strings.TrimSpace(key)] = plainValue(text)
+			if key = strings.TrimSpace(key); key == workspaceWrite || strings.HasPrefix(key, workspaceWrite+".") {
+				// Its effect has to be checked, so it has to be understood.
+				table, err := codexconfig.Parse(value)
+				details, ok := table[workspaceWrite].(map[string]any)
+				if err != nil || !ok {
+					return nil, settings{}, fmt.Errorf("%w: the launch option %s cannot be read", chattransport.ErrUnqualified, workspaceWrite)
+				}
+				maps.Copy(write, details)
+			}
+			config[key] = plainValue(text)
 		}
 	}
-	return out, settings{config["model"], config["sandbox_mode"], config["approval_policy"]}, nil
+	return out, settings{config["model"], config["sandbox_mode"], config["approval_policy"], write}, nil
 }
 
 // plainValue reads a configuration value that is one word or string. Anything
@@ -343,6 +364,78 @@ func plainValue(text string) string {
 // sandboxNames gives the reply's name of each sandbox mode.
 var sandboxNames = map[string]string{
 	"read-only": "readOnly", "workspace-write": "workspaceWrite", "danger-full-access": "dangerFullAccess",
+}
+
+// workspaceWrite is the configuration table of the sandbox of the same name.
+const workspaceWrite = "sandbox_workspace_write"
+
+// sandboxReply is the sandbox that Codex says a thread has.
+type sandboxReply struct {
+	Type       string   `json:"type"`
+	Roots      []string `json:"writableRoots"`
+	Network    bool     `json:"networkAccess"`
+	NoTmpdir   bool     `json:"excludeTmpdirEnvVar"`
+	NoSlashTmp bool     `json:"excludeSlashTmp"`
+}
+
+// differs says what about the sandbox is not as the launch asked for, or nothing.
+// Codex may always write in dir, the folder of the thread, and does not name it.
+func (r sandboxReply) differs(want settings, dir string) string {
+	if want.sandbox == "" {
+		return ""
+	}
+	if r.Type == "" || r.Type != sandboxNames[want.sandbox] {
+		return fmt.Sprintf("Codex uses the sandbox %q instead of %s", chattransport.OneLine(r.Type, 80), want.sandbox)
+	}
+	if want.sandbox == "read-only" && r.Network {
+		return "Codex lets commands use the network, which was not allowed"
+	}
+	if want.sandbox != "workspace-write" {
+		return ""
+	}
+	for _, option := range []struct {
+		key       string
+		is        bool
+		on, isOff string
+	}{
+		{"network_access", r.Network, "Codex lets commands use the network, which was not allowed", "Codex keeps commands from the network, which was allowed"},
+		{"exclude_tmpdir_env_var", !r.NoTmpdir, "Codex may write in the folder for temporary files, which was not allowed", "Codex may not write in the folder for temporary files, which was allowed"},
+		{"exclude_slash_tmp", !r.NoSlashTmp, "Codex may write in /tmp, which was not allowed", "Codex may not write in /tmp, which was allowed"},
+	} {
+		asked, named := want.write[option.key].(bool)
+		if strings.HasPrefix(option.key, "exclude_") {
+			asked = !asked
+		}
+		switch {
+		case !named || option.is == asked:
+		case option.is:
+			return option.on
+		default:
+			return option.isOff
+		}
+	}
+	roots, named := want.write["writable_roots"].([]any)
+	if !named {
+		return ""
+	}
+	asked := make([]string, len(roots))
+	for i, root := range roots {
+		asked[i], _ = root.(string)
+	}
+	in := func(list []string, folder string) bool {
+		return sameFolder(folder, dir) || slices.ContainsFunc(list, func(f string) bool { return sameFolder(f, folder) })
+	}
+	for _, folder := range r.Roots {
+		if !in(asked, folder) {
+			return "Codex may write in " + chattransport.OneLine(folder, 200) + ", which was not allowed"
+		}
+	}
+	for _, folder := range asked {
+		if !in(r.Roots, folder) {
+			return "Codex may not write in " + chattransport.OneLine(folder, 200) + ", which was allowed"
+		}
+	}
+	return ""
 }
 
 // open greets the server and starts or continues the thread. It returns the
@@ -369,7 +462,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 	// Codex can hand approvals to a model instead of a person, and does so by
 	// default for some accounts. Only the owner approves here.
 	//
-	// The folder of a new thread is that of the process, and the sandbox comes
+	// The folder of a new thread is that of the process, and its sandbox comes
 	// with the launch options. Naming them here as well could make Codex record
 	// the project as trusted in the owner's own configuration.
 	params := map[string]any{"approvalsReviewer": "user"}
@@ -382,6 +475,14 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 		params["threadId"] = session.SessionID
 		params["cwd"] = session.Dir
 		params["excludeTurns"] = true // the host has the history
+		// A continued thread keeps the sandbox and the approvals it was saved
+		// with, whatever the launch options say.
+		if want.sandbox != "" {
+			params["sandbox"] = want.sandbox
+		}
+		if want.approval != "" {
+			params["approvalPolicy"] = want.approval
+		}
 	}
 	raw, err := g.request(ctx, method, params)
 	if err != nil {
@@ -397,10 +498,8 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 		Dir      string          `json:"cwd"`
 		Reviewer string          `json:"approvalsReviewer"`
 		Approval json.RawMessage `json:"approvalPolicy"`
-		Sandbox  struct {
-			Type string `json:"type"`
-		} `json:"sandbox"`
-		Mode struct {
+		Sandbox  sandboxReply    `json:"sandbox"`
+		Mode     struct {
 			Mode string `json:"mode"`
 		} `json:"collaborationMode"`
 	}
@@ -409,6 +508,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 	}
 	var approval string
 	_ = json.Unmarshal(reply.Approval, &approval)
+	other := reply.Sandbox.differs(want, session.Dir)
 	switch {
 	case reply.Thread.ID == "":
 		return "", fmt.Errorf("%w: the reply to %s names no thread", chattransport.ErrUnqualified, method)
@@ -416,8 +516,8 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 		return "", fmt.Errorf("Codex opened session %s instead of %s", chattransport.OneLine(reply.Thread.ID, 80), session.SessionID)
 	case reply.Reviewer != "user":
 		return "", fmt.Errorf("%w: Codex does not leave approvals to the owner (reviewer %q)", chattransport.ErrUnqualified, chattransport.OneLine(reply.Reviewer, 80))
-	case want.sandbox != "" && (reply.Sandbox.Type == "" || reply.Sandbox.Type != sandboxNames[want.sandbox]):
-		return "", fmt.Errorf("%w: Codex uses the sandbox %q instead of %s", chattransport.ErrUnqualified, chattransport.OneLine(reply.Sandbox.Type, 80), want.sandbox)
+	case other != "":
+		return "", fmt.Errorf("%w: %s, so Marshal did not go on with it", chattransport.ErrUnqualified, other)
 	case want.approval != "" && approval != want.approval:
 		return "", fmt.Errorf("%w: Codex uses the approval policy %q instead of %s", chattransport.ErrUnqualified, chattransport.OneLine(string(reply.Approval), 80), want.approval)
 	case !sameFolder(reply.Dir, session.Dir):
@@ -428,7 +528,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 	f.Title = chattransport.OneLine(reply.Thread.Name, nameLimit)
 	f.Model.Current, f.Level.Current, f.Mode.Current = reply.Model, reply.Level, reply.Mode.Mode
 	if session.SessionID == "" {
-		g.total = new(int64)
+		g.total = noCounts()
 		if want.model == "" && reply.Model != "" {
 			f.Model.ChosenBy = chattransport.ChosenByDefault
 		}
@@ -1081,18 +1181,43 @@ func (g *generation) progress(m Message) {
 		if t != nil && !in.Retry {
 			t.failure = &in.Error
 		}
-		text := named(&in.Error).Error()
+		e := chattransport.Event{Kind: chattransport.EventError, IsError: true, Text: named(&in.Error).Error()}
 		if in.Retry {
-			text = "Codex tries again: " + chattransport.OneLine(in.Error.Message, endTextLimit)
+			e.Text, e.Note = "Codex tries again: "+chattransport.OneLine(in.Error.Message, endTextLimit), chattransport.NoteRetry
 		}
-		g.event(t, chattransport.Event{Kind: chattransport.EventError, IsError: true, Text: text})
+		g.event(t, e)
+	case "warning":
+		var in struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(m.Params, &in) == nil && strings.TrimSpace(in.Message) != "" {
+			e := chattransport.Event{Kind: chattransport.EventError, Text: "Codex warns: " + chattransport.OneLine(in.Message, endTextLimit)}
+			e.Note = chattransport.NoteWarning
+			g.event(g.running(m), e)
+		}
+	case turnDiff:
+		var in struct {
+			Diff *string `json:"diff"`
+		}
+		_ = json.Unmarshal(m.Params, &in)
+		if t := g.running(m); t != nil {
+			e := chattransport.Event{Kind: chattransport.EventDiff}
+			if e.OutputCut = true; in.Diff != nil {
+				e.EventRecord = chattransport.DiffRecord(*in.Diff)
+			}
+			g.event(t, e)
+		}
 	case "model/rerouted":
 		var in struct {
 			From string `json:"fromModel"`
 			To   string `json:"toModel"`
 		}
 		_ = json.Unmarshal(m.Params, &in)
-		g.modelChanged(g.running(m), in.From, in.To)
+		t := g.running(m)
+		if t != nil {
+			t.model = in.To
+		}
+		g.modelChanged(t, in.From, in.To)
 	case "turn/completed":
 		g.completed(m)
 	case "account/rateLimits/updated":
@@ -1287,8 +1412,10 @@ func (l *accountLimits) quota(now time.Time) usage.Quota {
 
 // modelChanged tells the owner that another model answers than the chosen one.
 func (g *generation) modelChanged(t *turn, from, to string) {
-	g.event(t, chattransport.Event{Kind: chattransport.EventError, Text: fmt.Sprintf("Codex uses the model %s instead of %s",
-		chattransport.OneLine(to, 80), chattransport.OneLine(from, 80))})
+	e := chattransport.Event{Kind: chattransport.EventError, Text: fmt.Sprintf("Codex uses the model %s instead of %s",
+		chattransport.OneLine(to, 80), chattransport.OneLine(from, 80))}
+	e.Note = chattransport.NoteModel
+	g.event(t, e)
 }
 
 // neverBegan ends a turn that Codex took and then refused to begin. There is no
@@ -1348,6 +1475,9 @@ func (g *generation) completed(m Message) {
 		e.Text = "the turn ended with an unknown status: " + chattransport.OneLine(in.Turn.Status, 80)
 	}
 	g.s.mu.Lock()
+	if e.Answered = t.model; e.Answered == "" {
+		e.Answered = g.known.now.Model.Current
+	}
 	g.turn = nil
 	dropped := t.dropped
 	for _, a := range g.takeAsksLocked(func(a *pendingAsk) bool { return a.own && a.turn == t }) {
@@ -1392,33 +1522,81 @@ type item struct {
 	Error struct {
 		Message string `json:"message"`
 	} `json:"error"`
+	Actions []struct {
+		Type string `json:"type"`
+	} `json:"commandActions"` // what Codex takes a command for
+	Result struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"result"`
 }
 
 // call names a tool call. Other steps give "".
-func (i item) call() (name, input string) {
+func (i item) call() (name, input string) { return i.callWithin(summaryLimit) }
+
+func (i item) callWithin(limit int) (name, input string) {
 	switch i.Type {
 	case "commandExecution":
-		return toolShell, chattransport.OneLine(i.Command, summaryLimit)
+		return toolShell, chattransport.OneLine(i.Command, limit)
 	case "fileChange":
-		return toolPatch, chattransport.OneLine(describeChanges(i.Changes), summaryLimit)
+		return toolPatch, chattransport.OneLine(describeChanges(i.Changes), limit)
 	case "mcpToolCall":
-		return "mcp__" + chattransport.OneLine(i.Server, 80) + "__" + chattransport.OneLine(i.Tool, 80), chattransport.Summarize(i.Arguments, summaryLimit)
+		return "mcp__" + chattransport.OneLine(i.Server, 80) + "__" + chattransport.OneLine(i.Tool, 80), chattransport.Summarize(i.Arguments, limit)
 	case "dynamicToolCall":
-		return "tool " + chattransport.OneLine(i.Tool, 80), chattransport.Summarize(i.Arguments, summaryLimit)
+		return "tool " + chattransport.OneLine(i.Tool, 80), chattransport.Summarize(i.Arguments, limit)
 	case "collabAgentToolCall":
-		return "agent", chattransport.OneLine(i.Tool+" "+i.Prompt, summaryLimit)
+		return "agent", chattransport.OneLine(i.Tool+" "+i.Prompt, limit)
 	case "webSearch":
-		return "web_search", chattransport.OneLine(i.Query, summaryLimit)
+		return "web_search", chattransport.OneLine(i.Query, limit)
 	case "subAgentActivity":
 		if i.Kind == "started" { // the call that made the helper
-			return "agent", chattransport.OneLine(i.helperName(), summaryLimit)
+			return "agent", chattransport.OneLine(i.helperName(), limit)
 		}
 	case "contextCompaction":
 		return commandCompact, ""
 	case "enteredReviewMode": // its findings come as an ordinary answer
-		return commandReview, chattransport.OneLine(i.Review, summaryLimit)
+		return commandReview, chattransport.OneLine(i.Review, limit)
 	}
 	return "", ""
+}
+
+// record is the call without the shortening for a screen. A list of files comes
+// without their contents, as in the summary.
+func (i item) record() chattransport.EventRecord {
+	_, input := i.callWithin(recordLimit)
+	record := chattransport.LineRecord(input)
+	if i.Type == "contextCompaction" {
+		record.Note = chattransport.NoteCompacted
+	}
+	for _, a := range i.Actions {
+		switch a.Type {
+		case "read":
+			if record.Quiet == "" {
+				record.Quiet = chattransport.QuietRead
+			}
+		case "listFiles", "search":
+			record.Quiet = chattransport.QuietSearch
+		default:
+			record.Quiet = ""
+			return record
+		}
+	}
+	return record
+}
+
+// printed is what a call gave back, in full.
+func (i item) printed() string {
+	if i.Type != "mcpToolCall" {
+		return i.Output
+	}
+	var parts []string
+	for _, c := range i.Result.Content {
+		if c.Text != "" {
+			parts = append(parts, c.Text)
+		}
+	}
+	return strings.Join(append(parts, i.Error.Message), "\n")
 }
 
 func (i item) result() (text string, failed bool) {
@@ -1499,11 +1677,11 @@ func (g *generation) item(m Message, own bool) {
 		return
 	}
 	if !seen {
-		show(chattransport.Event{Kind: chattransport.EventToolUse, ToolID: i.ID, ToolName: name, ToolInput: summary})
+		show(chattransport.Event{Kind: chattransport.EventToolUse, ToolID: i.ID, ToolName: name, ToolInput: summary, EventRecord: i.record()})
 	}
 	if done {
 		text, failed := i.result()
-		show(chattransport.Event{Kind: chattransport.EventToolResult, ToolID: i.ID, Text: text, IsError: failed})
+		show(chattransport.Event{Kind: chattransport.EventToolResult, ToolID: i.ID, Text: text, IsError: failed, EventRecord: chattransport.OutputRecord(i.printed())})
 	}
 }
 

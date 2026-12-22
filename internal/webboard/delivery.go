@@ -32,6 +32,9 @@ type ConversationControl struct {
 	Do func(ctx context.Context, conversation, request string, op control.SessionOperation) (control.SessionReply, error)
 	// Earlier reads the turns that end right before a record.
 	Earlier func(ctx context.Context, conversation string, before uint64) (EarlierPart, error)
+	// Output reads the end of what the call of one record printed, or with
+	// record 0 what the newest turn has changed in the files.
+	Output func(ctx context.Context, conversation string, record uint64) (control.CallOutput, error)
 }
 
 // EarlierPart is an earlier part of a conversation. More says that there are

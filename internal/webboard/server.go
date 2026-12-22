@@ -633,7 +633,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != outputPath && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -672,6 +672,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		if q.URL.Path == "/api/events" {
 			s.serveEvents(w, q)
+			return
+		}
+		if q.URL.Path == outputPath {
+			s.serveToolOutput(w, q)
 			return
 		}
 		if q.URL.Path == "/api/details" || q.URL.Path == "/api/details/page" {
