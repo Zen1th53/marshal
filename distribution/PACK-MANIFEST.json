@@ -18361,8 +18361,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_decision.go",
-      "sha256": "1276ec7c460f52d4f8462fb39c318dc9a49c18c8f0b1e0f0a27338e688e6b445",
-      "bytes": 22424
+      "sha256": "4a342a73e56265542065eb4b49ff6be8605a237d526c9dd20456b2c3cadd720e",
+      "bytes": 22492
     },
     {
       "path": "internal/tui/boardv2_cards_governed_test.go",
@@ -18371,13 +18371,13 @@
     },
     {
       "path": "internal/tui/boardv2_cards_keys.go",
-      "sha256": "1c1e14bf0fd179026fac1eba89962111cb59a3e1c1d2878699000b3a6306c86c",
-      "bytes": 19566
+      "sha256": "1527285d0060a215dfe9527c0819d98756dc215ff666b90074375dee0d4d6c80",
+      "bytes": 19345
     },
     {
       "path": "internal/tui/boardv2_cards_owner.go",
-      "sha256": "6d9e6cacb3f0848a18b621d3d59a0890adfbf4ca16b2985433db10e4c1920350",
-      "bytes": 11487
+      "sha256": "2303e06e6f3e91b8ef28782f7e9f213e629f28a6a9345e8cb8cc80f23ee55780",
+      "bytes": 11549
     },
     {
       "path": "internal/tui/boardv2_cards_owner_test.go",
@@ -18786,8 +18786,8 @@
     },
     {
       "path": "internal/tui/client_state.go",
-      "sha256": "cbe4b968ea5cf6f476cf0f20742d7a4385c7d6208cacd28190503362d95ef0ff",
-      "bytes": 24583
+      "sha256": "7fb1ea9d51fd33ea8989c3feb7afa3d48409e490bbf78632ba3eb88899492261",
+      "bytes": 24779
     },
     {
       "path": "internal/tui/closed_stages_test.go",
@@ -19346,8 +19346,8 @@
     },
     {
       "path": "internal/tui/crash_reports.go",
-      "sha256": "89fc0dc5f37ac71fba88b4bce2f14069f9992b5c35a9572116169acee5d0c05a",
-      "bytes": 3309
+      "sha256": "df285aff0a4e61dcb61c7e9075383cb42f966d3690695d7ee39bbb13bbcdce83",
+      "bytes": 3815
     },
     {
       "path": "internal/tui/crash_reports_test.go",
@@ -19605,6 +19605,16 @@
       "bytes": 18135
     },
     {
+      "path": "internal/tui/host_cards.go",
+      "sha256": "8d9c85f0e070ac07afcc83ba66916a8b3feb5e4e97d85eb10f6fb2c621ca8f1e",
+      "bytes": 3423
+    },
+    {
+      "path": "internal/tui/host_cards_test.go",
+      "sha256": "9dfbf963c59272d1ce587086eef41186a19445a14264050d234e81cf8976a5d8",
+      "bytes": 6759
+    },
+    {
       "path": "internal/tui/host_chat.go",
       "sha256": "1748aab4111da8b1c37db9fbf586bd617637323c9ccd74e56d39a1ce9554ff9c",
       "bytes": 11545
@@ -19616,8 +19626,8 @@
     },
     {
       "path": "internal/tui/host_commands.go",
-      "sha256": "1cbc594f3078b73e3e2497a6e0bddc86615a6e5c002a040e3cbff4287b09e23d",
-      "bytes": 12793
+      "sha256": "184c6d30202add2bb790a1673136275e0fa8cba9f7be04632b76a2b3bb4c59e2",
+      "bytes": 12892
     },
     {
       "path": "internal/tui/host_delivery.go",
@@ -20966,8 +20976,8 @@
     },
     {
       "path": "internal/tui/old_worker_records.go",
-      "sha256": "a4f1d278d2f8ac7b98471449cb3db7ada149ed275f26dfd5a35c01880209ed8b",
-      "bytes": 8541
+      "sha256": "fc3f97ee6d22990c45d979ca1a014a4963b9faa137cca39999f1e0a4b59b4a7f",
+      "bytes": 8513
     },
     {
       "path": "internal/tui/old_worker_records_test.go",
