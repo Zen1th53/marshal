@@ -517,9 +517,10 @@ func (w *Workspace) settleKey(event KeyEvent, act func()) {
 }
 
 // paletteStop is a stop or a Manual step the palette chose: its command, when
-// it asked, and the step's words ("merge T1"), empty for a stop.
+// it asked, the question, and the step's words ("merge T1"), empty for a stop.
 type paletteStop struct {
 	command string
+	prompt  string
 	arm     keyArm
 	step    string
 }
@@ -545,7 +546,7 @@ func (w *Workspace) askPaletteStop(event KeyEvent, a PaletteAction) bool {
 	if !ok || a.Inbox != "" || a.View || a.Key != nil {
 		return false
 	}
-	w.paletteStop = paletteStop{command: a.Command, arm: w.armKey(event), step: step}
+	w.paletteStop = paletteStop{command: a.Command, prompt: prompt, arm: w.armKey(event), step: step}
 	w.setOutput(prompt, false)
 	return true
 }
@@ -686,6 +687,9 @@ func (w *Workspace) noteFromYou(line string) bool {
 	w.mu.RUnlock()
 	seq := w.outputSeq.Load()
 	if last != prompt || seq == w.boardUI.ackSeq {
+		// This paint still shows the question; the next one shows the answer
+		// that came while it waited.
+		w.requestRepaint()
 		return false
 	}
 	w.boardUI.ack, w.boardUI.ackSeq = last, seq
