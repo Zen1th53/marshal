@@ -131,6 +131,9 @@ func (w *Workspace) openProviderCommand(ctx context.Context, provider string, ar
 	operation := app.ProviderArgOperation(provider, args)
 	program := len(args) > 0 && !strings.HasPrefix(args[0], "-") && operation != "cli" && operation != "new" &&
 		!(provider == "codex" && (operation == "resume" || operation == "fork")) && !(provider == "opencode" && operation == "run")
+	if hasHelpFlag(args) && oneOf(strings.ToLower(args[0]), "cli", "interactive", "chat", "open", "tui", "new") {
+		args = args[1:] // Marshal's own word, unknown to the provider
+	}
 	if program || hasHelpFlag(args) {
 		return w.runProviderProgram(ctx, provider, args)
 	}
