@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -30,6 +32,7 @@ const (
 	failureLimit  = 2000 // characters of a failed result
 	endTextLimit  = 300  // characters of the reason why Codex ended
 	answerTimeout = 10 * time.Second
+	maxLimits     = 32 // named limits remembered at one time
 )
 
 // ErrSignIn means that Codex itself said its sign-in is not accepted.
@@ -89,6 +92,7 @@ type generation struct {
 	turn   *turn
 	asks   map[string]*pendingAsk
 	askSeq int
+	limits accountLimits
 
 	items map[string]item // running tool calls; only the reader of events uses it
 }
@@ -117,7 +121,7 @@ func NewSession(o Options, d chattransport.DriverOptions) *Session {
 }
 
 func (s *Session) Capabilities() chattransport.Capabilities {
-	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true}
+	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true, Limits: true}
 }
 
 func (s *Session) Events() <-chan chattransport.Observation { return s.out }
@@ -705,8 +709,21 @@ func (s *Session) Fork(context.Context, chattransport.SessionRef) (chattransport
 	return chattransport.SessionRef{}, chattransport.Unsupported("codex", "copying a session")
 }
 
-func (s *Session) Limits(context.Context) (usage.Quota, error) {
-	return usage.Quota{}, chattransport.Unsupported("codex", "reading limits from the session")
+// Limits returns what the running process has reported by itself. It asks Codex
+// for nothing, so it can be called at any time and does not count as a read of
+// the limits. Before the first report they are unknown. The caller knows whose
+// Codex home it is and adds the account's label.
+func (s *Session) Limits(ctx context.Context) (usage.Quota, error) {
+	if err := ctx.Err(); err != nil {
+		return usage.Quota{}, chattransport.Refuse(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, err := s.usableLocked()
+	if err != nil {
+		return usage.Quota{}, err
+	}
+	return g.limits.quota(time.Now()), nil
 }
 
 func (s *Session) Close() error {
@@ -833,11 +850,190 @@ func (g *generation) progress(m Message) {
 		g.modelChanged(g.running(m), in.From, in.To)
 	case "turn/completed":
 		g.completed(m)
+	case "account/rateLimits/updated":
+		var in struct {
+			Limits limitUpdate `json:"rateLimits"`
+		}
+		if json.Unmarshal(m.Params, &in) == nil {
+			g.s.mu.Lock()
+			g.limits.merge(in.Limits, time.Now())
+			g.s.mu.Unlock()
+		}
+	case "account/updated":
+		var in struct {
+			Reason string `json:"reason"`
+		}
+		_ = json.Unmarshal(m.Params, &in)
+		if in.Reason != sameAccount {
+			g.s.mu.Lock()
+			g.limits = accountLimits{foreign: true}
+			g.s.mu.Unlock()
+		}
 	case "thread/closed":
 		if m.ThreadID != "" {
 			g.halt() // nothing more can come from it
 		}
 	}
+}
+
+// sameAccount is the reason of an "account/updated" event that only says that
+// the sign-in is ready. Every other one follows a login, a logout or a switch.
+const sameAccount = "workspaceRoutingReady"
+
+// accountLimits is what one process said about the limits of its account.
+type accountLimits struct {
+	// foreign means that the sign-in changed while the process ran. A report
+	// does not name its account, so none is used from then on.
+	foreign bool
+	windows []limitWindow
+	plan    string
+	planAt  time.Time
+}
+
+// limitWindow is a window and the place it has in Codex's report.
+type limitWindow struct {
+	place string
+	usage.Window
+}
+
+// limitUpdate is a report of one limit. It is sparse: a value that is missing
+// or null is not known at the moment, and does not clear an earlier one.
+type limitUpdate struct {
+	ID        string       `json:"limitId"`
+	Model     string       `json:"normalModelSlug"`
+	Plan      string       `json:"planType"`
+	Primary   *limitValues `json:"primary"`
+	Secondary *limitValues `json:"secondary"`
+}
+
+type limitValues struct {
+	Used     *float64 `json:"usedPercent"`
+	Minutes  int64    `json:"windowDurationMins"`
+	ResetsAt int64    `json:"resetsAt"`
+}
+
+func (l *accountLimits) merge(in limitUpdate, now time.Time) {
+	if l.foreign {
+		return
+	}
+	if usage.PlanLabel("codex", in.Plan) != "" {
+		l.plan, l.planAt = in.Plan, now
+	}
+	id := in.ID
+	switch {
+	case id == "codex":
+		id = "" // the main limit, as in the other readers
+	case id != "" && !plainName(id):
+		return
+	}
+	if !plainName(in.Model) {
+		in.Model = ""
+	}
+	l.mergeWindow(id, in.Model, "primary", in.Primary, now)
+	l.mergeWindow(id, in.Model, "secondary", in.Secondary, now)
+}
+
+func (l *accountLimits) mergeWindow(id, model, place string, in *limitValues, now time.Time) {
+	if in == nil || in.Used == nil || *in.Used < 0 || *in.Used > 100 {
+		return
+	}
+	length := time.Duration(0)
+	if in.Minutes > 0 && in.Minutes <= int64(math.MaxInt64/time.Minute) {
+		length = time.Duration(in.Minutes) * time.Minute
+	}
+	// A window is known by its length, because a plan can have the weekly one
+	// in either place.
+	at := slices.IndexFunc(l.windows, func(w limitWindow) bool {
+		if length > 0 && w.Duration > 0 {
+			return w.LimitID == id && w.Duration == length
+		}
+		return w.LimitID == id && w.place == place
+	})
+	var old limitWindow
+	if at >= 0 {
+		old = l.windows[at]
+	}
+	w := limitWindow{place, usage.Window{
+		LeftPercent: 100 - *in.Used, Duration: length, ObservedAt: now, From: "codex app-server",
+		LimitID: id, LimitModel: model,
+	}}
+	if length == 0 {
+		w.Duration = old.Duration
+	}
+	if w.LimitModel == "" {
+		w.LimitModel = old.LimitModel
+	}
+	switch {
+	case in.ResetsAt > 0:
+		w.ResetsAt = time.Unix(in.ResetsAt, 0)
+	case old.ResetsAt.After(now):
+		w.ResetsAt = old.ResetsAt
+	default:
+		return // without a reset nobody can tell how long the figure holds
+	}
+	// A full window that has not begun does not end a period that still runs.
+	// The other readers of these limits keep to the same rule.
+	if old.LeftPercent < 100 && old.ResetsAt.After(now) && (usage.Quota{}).WindowNotStarted(w.Window, now) {
+		return
+	}
+	w.Label = limitLabel(id, place, w.Duration)
+	for i := range l.windows { // the place now belongs to this window
+		if i != at && l.windows[i].LimitID == id && l.windows[i].place == place {
+			l.windows[i].place = ""
+		}
+	}
+	switch {
+	case at >= 0:
+		l.windows[at] = w
+	case len(l.windows) < 2*maxLimits:
+		l.windows = append(l.windows, w)
+	}
+}
+
+// limitLabel names a window as the other readers do. Codex's free text can
+// contain account data, so it is never used for a label.
+func limitLabel(id, place string, length time.Duration) string {
+	label := place
+	if length > 0 {
+		label = usage.HumaneWindow(fmt.Sprintf("%dm", length/time.Minute))
+	}
+	switch id {
+	case "":
+		return label
+	case "codex_bengalfox":
+		return "GPT-5.3-Codex-Spark · " + label
+	}
+	return "Other Codex limit · " + label
+}
+
+// plainName reports whether text is a short name without spaces or signs that
+// could carry something else.
+func plainName(text string) bool {
+	return text != "" && len(text) <= 64 && !strings.ContainsFunc(text, func(c rune) bool {
+		return !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("-_.", c))
+	})
+}
+
+func (l *accountLimits) quota(now time.Time) usage.Quota {
+	q := usage.Quota{Provider: "codex", ReadAt: now, Reason: usage.ReasonNotReported}
+	if l.foreign {
+		q.Err = "The Codex sign-in changed after this session began"
+		return q
+	}
+	if q.Plan = usage.PlanLabel("codex", l.plan); q.Plan != "" {
+		q.PlanAsOf = l.planAt
+	}
+	for _, w := range l.windows {
+		q.Windows = append(q.Windows, w.At(now))
+		if w.ObservedAt.After(q.AsOf) {
+			q.AsOf = w.ObservedAt
+		}
+	}
+	if len(q.Windows) > 0 {
+		q.Known, q.Reason, q.From = true, "", "codex app-server"
+		q.Stale = q.CodexStaleAt(now)
+	}
+	return q
 }
 
 // modelChanged tells the owner that another model answers than the chosen one.

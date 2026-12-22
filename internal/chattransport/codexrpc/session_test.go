@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/codexrpc"
 	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // patience is only reached by a test that fails.
@@ -1075,6 +1076,173 @@ func TestSessionResumeWaitsForTheOldProcess(t *testing.T) {
 	old.end()
 	if err := d.Resume(testContext(t), chattransport.SessionRef{ID: "saved"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// reports sends a limit report without a thread, as Codex does.
+func (p *codexProcess) reports(limits object) {
+	p.write(object{"method": "account/rateLimits/updated", "params": object{"rateLimits": limits}})
+}
+
+// limitsAfter returns the limits once everything said so far has been read.
+func limitsAfter(t *testing.T, d *codexrpc.Session, p *codexProcess) usage.Quota {
+	t.Helper()
+	p.event("error", object{"willRetry": true, "error": object{"message": "mark"}})
+	for {
+		if o := observe(t, d); o.Event != nil && strings.HasSuffix(o.Event.Text, "mark") {
+			break
+		}
+	}
+	q, err := d.Limits(testContext(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
+func wantWindows(t *testing.T, q usage.Quota, want ...string) {
+	t.Helper()
+	var got []string
+	for _, w := range q.Windows {
+		got = append(got, fmt.Sprintf("%s %v%% until %d", w.Label, w.LeftPercent, w.ResetsAt.Unix()))
+		if !w.Known() || w.ObservedAt.IsZero() {
+			t.Errorf("the window %+v has no date or reset", w)
+		}
+	}
+	if !slices.Equal(got, want) || q.Known != (len(want) > 0) {
+		t.Fatalf("known %v\ngot  %q\nwant %q", q.Known, got, want)
+	}
+}
+
+func wantUnknown(t *testing.T, q usage.Quota) {
+	t.Helper()
+	wantWindows(t, q)
+	if q.Provider != "codex" || q.Reason != usage.ReasonNotReported || q.Plan != "" || !q.AsOf.IsZero() {
+		t.Fatalf("unknown limits read %+v", q)
+	}
+}
+
+func TestSessionLimitsMergeSparseUpdates(t *testing.T) {
+	c := newCodex()
+	d := driver(c, 1)
+	_, err := d.Limits(testContext(t))
+	wantRefused(t, err, chattransport.ErrNotRunning)
+	d = startTurn(t, c)
+	p := c.current()
+	wantUnknown(t, limitsAfter(t, d, p))
+
+	soon, late := time.Now().Add(time.Hour).Unix(), time.Now().Add(48*time.Hour).Unix()
+	short := func(used any) object { return object{"usedPercent": used, "windowDurationMins": 300, "resetsAt": soon} }
+	week := func(used any) object {
+		return object{"usedPercent": used, "windowDurationMins": 10080, "resetsAt": late}
+	}
+	fiveHours := func(left int) string { return fmt.Sprintf("5h %d%% until %d", left, soon) }
+	weekly := func(left int) string { return fmt.Sprintf("wk %d%% until %d", left, late) }
+	p.reports(object{"limitId": "codex", "limitName": nil, "normalModelSlug": nil, "primary": short(20), "secondary": week(40),
+		"credits": object{"hasCredits": false}, "planType": "team", "rateLimitReachedType": nil})
+	q := limitsAfter(t, d, p)
+	wantWindows(t, q, fiveHours(80), weekly(60))
+	if q.Plan != "Team" || q.PlanAsOf.IsZero() || q.AsOf.IsZero() || q.Reason != "" || q.Stale || q.ResetCredits != nil || q.UsageAllowed != nil {
+		t.Fatalf("got %+v", q)
+	}
+
+	for _, step := range []struct {
+		name   string
+		update object
+		want   []string
+	}{
+		{"one window", object{"limitId": "codex", "primary": short(25), "secondary": nil, "planType": nil}, []string{fiveHours(75), weekly(60)}},
+		{"no name", object{"secondary": week(41)}, []string{fiveHours(75), weekly(59)}},
+		{"only the figure", object{"primary": object{"usedPercent": 30, "windowDurationMins": nil, "resetsAt": nil}}, []string{fiveHours(70), weekly(59)}},
+		{"the week in the first place", object{"primary": week(45)}, []string{fiveHours(70), weekly(55)}},
+		{"only the figure of that place", object{"primary": object{"usedPercent": 46}}, []string{fiveHours(70), weekly(54)}},
+		{"back again", object{"primary": short(30), "secondary": week(45)}, []string{fiveHours(70), weekly(55)}},
+		{"nothing", object{}, []string{fiveHours(70), weekly(55)}},
+		{"no figure", object{"primary": short(nil)}, []string{fiveHours(70), weekly(55)}},
+		{"impossible figure", object{"primary": short(101), "secondary": week(-1)}, []string{fiveHours(70), weekly(55)}},
+		{"unreadable", object{"primary": short("40"), "secondary": week(50)}, []string{fiveHours(70), weekly(55)}},
+		{"a period that has not begun", object{"primary": object{"usedPercent": 0, "windowDurationMins": 300, "resetsAt": time.Now().Add(5 * time.Hour).Unix()}}, []string{fiveHours(70), weekly(55)}},
+		{"a new window without its reset", object{"limitId": "codex_new", "primary": object{"usedPercent": 1, "windowDurationMins": 300}}, []string{fiveHours(70), weekly(55)}},
+		{"a name that is no name", object{"limitId": "someone@example.com", "primary": short(1)}, []string{fiveHours(70), weekly(55)}},
+	} {
+		p.reports(step.update)
+		q := limitsAfter(t, d, p)
+		t.Log(step.name)
+		wantWindows(t, q, step.want...)
+		if q.Plan != "Team" {
+			t.Fatalf("the plan became %q", q.Plan)
+		}
+	}
+
+	// The limit of one model stays apart from the main one.
+	p.reports(object{"limitId": "codex_other", "limitName": "private text", "normalModelSlug": "some-model", "primary": short(99)})
+	p.reports(object{"limitId": "codex_other", "primary": short(100)})
+	q = limitsAfter(t, d, p)
+	wantWindows(t, q, fiveHours(70), weekly(55), "Other Codex limit · "+fiveHours(0))
+	if w := q.Windows[2]; w.LimitID != "codex_other" || w.LimitModel != "some-model" {
+		t.Fatalf("got %+v", w)
+	}
+	if w, ok := q.Binding(); !ok || w.Duration != 7*24*time.Hour {
+		t.Fatalf("the limit of one model binds the account: %+v", w)
+	}
+
+	// The updates come by themselves. The session asks for nothing, so it can
+	// never read sooner than the five minutes between two polls allow.
+	if got := c.sent("account/rateLimits/read"); len(got) != 0 {
+		t.Fatalf("the session read the limits itself %d times", len(got))
+	}
+	if err := d.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err = d.Limits(testContext(t))
+	wantRefused(t, err, chattransport.ErrDriverClosed)
+}
+
+func TestSessionIgnoresLimitsOfAnotherAccount(t *testing.T) {
+	report := func(used int) object {
+		return object{"limitId": "codex", "planType": "team", "primary": object{
+			"usedPercent": used, "windowDurationMins": 300, "resetsAt": time.Now().Add(time.Hour).Unix()}}
+	}
+	account := func(p *codexProcess, params object) { p.write(object{"method": "account/updated", "params": params}) }
+	left := func(t *testing.T, q usage.Quota, want float64) {
+		t.Helper()
+		if len(q.Windows) != 1 || q.Windows[0].LeftPercent != want {
+			t.Fatalf("got %+v, want %v%% left", q, want)
+		}
+	}
+	for name, change := range map[string]object{
+		"login or switch": {"authMode": "chatgpt", "planType": "plus", "reason": nil},
+		"logout":          {"authMode": nil, "planType": nil},
+		"unknown reason":  {"authMode": "chatgpt", "reason": "somethingNew"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := newCodex()
+			d := startTurn(t, c)
+			p := c.current()
+			p.reports(report(10))
+			account(p, object{"authMode": "chatgpt", "planType": "team", "reason": "workspaceRoutingReady"})
+			left(t, limitsAfter(t, d, p), 90)
+
+			account(p, change)
+			q := limitsAfter(t, d, p)
+			wantUnknown(t, q)
+			if q.Err == "" {
+				t.Fatal("nothing says why the limits are unknown")
+			}
+			p.reports(report(70))
+			account(p, object{"authMode": "chatgpt", "reason": "workspaceRoutingReady"})
+			p.reports(report(71))
+			wantUnknown(t, limitsAfter(t, d, p))
+
+			// A new process begins with the sign-in of its own start.
+			if err := d.Resume(testContext(t), chattransport.SessionRef{ID: "saved"}); err != nil {
+				t.Fatal(err)
+			}
+			p = c.current()
+			wantUnknown(t, limitsAfter(t, d, p))
+			p.reports(report(30))
+			left(t, limitsAfter(t, d, p), 70)
+		})
 	}
 }
 
