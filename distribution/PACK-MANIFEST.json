@@ -566,8 +566,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "5bfae5252c504d359acc223078ee0f0d39aabdf3483b203a6135e351bf01c5e5",
-      "bytes": 200556
+      "sha256": "671e3365d64b128873d9d755d10722be4a768ca6b1bfb49084182fb529bcd948",
+      "bytes": 200607
     },
     {
       "path": "docs/getting-started.md",
@@ -20666,8 +20666,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "329c67ca92f921e01d2e57c2b44a98be56f50deb5b15c61cebc849fb91fabba9",
-      "bytes": 50328
+      "sha256": "d8436bc72ffbf1d661407ce865c8d8ad9f76483e2fb44db8e08aaa5e41da1045",
+      "bytes": 50437
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
@@ -21736,8 +21736,8 @@
     },
     {
       "path": "internal/tui/session_picker.go",
-      "sha256": "91137a9e6b102b9c45c440d5430d3265459f931a0d3dfa5279dd88d290843344",
-      "bytes": 14847
+      "sha256": "dc1ea0d1d68ddcd33be39ee640786305486b1866bbe3984f6b505d1abcb62dcd",
+      "bytes": 16814
     },
     {
       "path": "internal/tui/session_relaunch.go",
