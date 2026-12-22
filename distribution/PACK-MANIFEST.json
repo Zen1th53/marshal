@@ -8545,6 +8545,16 @@
       "bytes": 929
     },
     {
+      "path": "internal/cli/legacy_choice.go",
+      "sha256": "d1f2c6c0d52f3deca4507c8cb03fb794e6251301a901be55993a963f7fc0f9f5",
+      "bytes": 5949
+    },
+    {
+      "path": "internal/cli/legacy_choice_test.go",
+      "sha256": "b38e031f963d09a1ffca68cc07d0fa3df6e0a17291d134441a98afc4478d9283",
+      "bytes": 6224
+    },
+    {
       "path": "internal/cli/loopback_addr_test.go",
       "sha256": "efad6ca99d48bbd2137a671ba34513688f649b1db547a40a643f777baf889e88",
       "bytes": 613
@@ -10698,6 +10708,21 @@
       "path": "internal/learning/types.go",
       "sha256": "40e48c9024ed3584e57bfaafc12ab41bbcd0bcb09002389ab05d3e368b3b106b",
       "bytes": 1060
+    },
+    {
+      "path": "internal/legacycentre/detect.go",
+      "sha256": "555cb6109940099e36762ce877398ddd864aae3d658703ee4496781c7b1624c2",
+      "bytes": 6538
+    },
+    {
+      "path": "internal/legacycentre/detect_test.go",
+      "sha256": "192d05414b9d3e21e5cc4967804b9a7eaafff472d134382fff49f6a607701a90",
+      "bytes": 17586
+    },
+    {
+      "path": "internal/legacycentre/records.go",
+      "sha256": "85791815507b8450b2d669f7e79afc2aff8926eb50c63160e29fe1d51887a803",
+      "bytes": 8664
     },
     {
       "path": "internal/legal/audit.go",
