@@ -1,6 +1,8 @@
 package marshal
 
 import (
+	"encoding/json"
+	"fmt"
 	"path"
 	"strings"
 )
@@ -44,6 +46,13 @@ func AgyRootDenyRules() []string {
 		rules = append(rules, "command("+program+")")
 	}
 	return rules
+}
+
+// CodexRootDenyRule is the Codex rules-file line for RootCommandPrograms. The
+// strictest matching rule wins in Codex, so it holds over any allow rule.
+func CodexRootDenyRule() string {
+	pattern, _ := json.Marshal([][]string{RootCommandPrograms()})
+	return fmt.Sprintf("prefix_rule(pattern = %s, decision = \"forbidden\", justification = %q)\n", pattern, RootCommandRefusal)
 }
 
 // RunsAsRoot reports a shell command line that starts sudo or doas, alone or

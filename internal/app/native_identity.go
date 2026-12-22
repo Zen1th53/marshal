@@ -45,6 +45,9 @@ type NativeAgentRecord struct {
 	// window. Records of earlier versions have none.
 	AttemptID string    `json:"attempt_id,omitempty"`
 	StartedAt time.Time `json:"started_at,omitzero"`
+	// CodexRule names the rules file Marshal keeps in the project for this
+	// Codex session, so a Marshal that takes the session over removes it.
+	CodexRule string `json:"codex_rule,omitempty"`
 }
 
 func NativeAgentRecordPath(root, pane string) string {

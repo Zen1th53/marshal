@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat in Manual keeps your own Codex approval settings, so decline the prompt there.
+- Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 - When you change the goal or the plan while the finished work waits for Deliver, the same run continues on its merged work after you approve the changed plan once. It used to start a second run from your branch and leave the first one open for ever.
 - Asking for a change to work that is already merged builds the change on top of that work, and a changed plan that would drop merged work is refused with the task's name.
 - After a new goal replaces a run that was never delivered, that run is closed without delivery and Activity names the branch that keeps its merged work.

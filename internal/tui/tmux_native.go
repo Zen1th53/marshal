@@ -173,6 +173,7 @@ func (w *Workspace) InitTmux(root ...string) {
 		w.observeHostTasks()
 	}
 	w.recoverSurvivingWorkers(projectRoot)
+	sweepCodexRules(projectRoot)
 	if tmux.IsInsideTmux() {
 		_ = tmux.SelectWindow(context.Background(), target)
 	}
@@ -274,6 +275,9 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			continue
 		}
 		agent := &activeTmuxAgent{id: record.ID, role: record.Role, taskID: record.TaskID, runID: record.RunID, executionRunID: record.ExecutionRunID, canonicalTaskID: record.CanonicalTaskID, provider: record.Provider, label: record.Label, window: record.Window, windowID: p.WindowID, paneID: p.PaneID, pid: p.PID, state: "working", launchOrigin: record.LaunchOrigin, readOnly: record.LaunchOrigin.ReadOnly(record.Role == "marshal-chat"), supervisor: record.Supervisor, isJoined: p.WindowID == w.tmuxMarshalWinID}
+		if ruleOwner := adoptedCodexRule(projectRoot, record.CodexRule); ruleOwner != nil {
+			agent.briefingDir = ruleOwner
+		}
 		if record.Role == "marshal-chat" && record.PanePID > 1 {
 			// A PID-matched record identifies the private group tmux gave
 			// this chat, even if its pane leader is already gone.
@@ -308,6 +312,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 				decision := w.enforceMarshalLaunchConfinementFor(agentCtx, surfaceWorkspaceNativeReattach, agent.provider, projectRoot, policy)
 				if !decision.Allowed || decision.ToolOnlyFallback || decision.Mechanism == confinementOSBwrap {
 					_ = tmux.KillPane(agentCtx, agent.paneID)
+					agent.briefingDir.remove()
 					cancel()
 					w.RecordActivity("Previous chat retired; a confined launch is required.")
 					continue
@@ -316,6 +321,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			saved = loadChatBinding(projectRoot)
 			if !saved.chatBindingCurrent(agent.provider, policy) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
+				agent.briefingDir.remove()
 				cancel()
 				w.RecordActivity("The previous chat was closed. Its replacement opens with the current work mode.")
 				continue
@@ -323,6 +329,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			checked, checkErr := confineMarshalChatFor(agent.provider, projectRoot, slices.Clone(saved.Args), policy)
 			if checkErr != nil || !slices.Equal(checked, saved.Args) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
+				agent.briefingDir.remove()
 				cancel()
 				w.RecordActivity("Previous chat retired; current read-only settings are required.")
 				continue
@@ -478,6 +485,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 		dir.remove()
 		return err
 	}
+	dir = w.denyRootToCodex(provider, projectRoot, args, env, dir)
 	launched := false
 	defer func() {
 		if !launched {
@@ -709,6 +717,7 @@ func (w *Workspace) respawnMarshalChat(ctx context.Context, agent *activeTmuxAge
 		dir.remove()
 		return err
 	}
+	dir = w.denyRootToCodex(provider, root, resumeArgs, env, dir)
 	launched := false
 	defer func() {
 		if !launched {
@@ -1102,6 +1111,16 @@ func (w *Workspace) runNativeAgentInTmux(
 		}
 	}
 
+	running := false
+	if !shouldSkipAuthPreflight(operatorArgs, args) {
+		dir = w.denyRootToCodex(provider, root, args, briefingEnv, dir)
+		defer func() {
+			if !running {
+				dir.removeCodexRule()
+			}
+		}()
+	}
+
 	// Resume only the conversation bound to this project.
 	var binding chatBinding
 	var policy marshalChatPolicy
@@ -1271,6 +1290,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	w.tmuxMu.Lock()
 	w.tmuxActiveWins[agentID] = agent
 	w.tmuxMu.Unlock()
+	running = true
 	if isChat {
 		w.clearChatFailure()
 		w.activateProposalMCP(agent)
