@@ -74,6 +74,43 @@ func (h *journalHost) turn(n int) {
 		control.JournalRecord{Turn: id, Kind: "result"})
 }
 
+// A short conversation is complete, though the provider's process started before
+// the first message, and a sent message with a path in it is not "not sent".
+func TestShortHostedConversationIsComplete(t *testing.T) {
+	w, runtime := receiptTestWorkspace(t, "hosted-short")
+	t.Cleanup(w.Close)
+	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one"}
+	h.add(control.JournalRecord{Kind: "session"})
+	h.turn(1)
+	w.executionClient = h
+	w.chat.mu.Lock()
+	w.chat.tr = journalChat{newFakeChatTransport()}
+	w.chat.mu.Unlock()
+	c := w.newConsoleThread()
+	painted := w.boardRevision.Load()
+	log := w.consoleThreadCurrent()
+	if c.quiet() || !log.snapshot().truncated && log.place() == (control.JournalCursor{}) {
+		t.Error("a conversation that was not read yet looks empty")
+	}
+	chatWaitFor(t, "a repaint with the history", func() bool {
+		return w.boardRevision.Load() != painted && strings.Contains(consoleThreadText(c, 80, 21), "answer 1")
+	})
+	if got := consoleThreadText(c, 80, 21); strings.Contains(got, "truncated") {
+		t.Errorf("a complete conversation is shown as\n%s", got)
+	}
+	src, ok := w.webThreadSource()
+	if !ok || src.Truncated || src.Conversation != "chat-1" {
+		t.Errorf("the Web gets truncated=%t of %q", src.Truncated, src.Conversation)
+	}
+	mark := log.mark()
+	text := "look at " + runtime.ProjectRoot() + "/main.go"
+	if mark.took(text) {
+		t.Error("nothing was sent yet")
+	}
+	h.add(control.JournalRecord{Turn: "m2", State: "running", Text: "look at main.go"})
+	chatWaitFor(t, "the sent message", func() bool { return mark.took(text) })
+}
+
 type journalChat struct{ chattransport.Transport }
 
 func (journalChat) ConversationID() string { return "chat-1" }

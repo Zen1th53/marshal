@@ -58,6 +58,7 @@ type consoleThreadLog struct {
 	hosted bool
 	next   control.JournalCursor // where to read on
 	base   uint64                // how many records of the journal are before the first here
+	lead   uint64                // how many of them only came before the first message
 	open   map[string]bool       // turns that have not ended
 	starts []int                 // records that start a turn while no other is open
 	bytes  int
@@ -156,6 +157,8 @@ type consoleThreadMark struct {
 	log   *consoleThreadLog
 	epoch uint64
 	n     uint64
+	// waiting is the messages that the host had accepted then.
+	waiting string
 }
 
 func (l *consoleThreadLog) here() consoleThreadMark {
@@ -168,24 +171,22 @@ func (l *consoleThreadLog) mark() consoleThreadMark {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return l.here()
+	m := l.here()
+	m.waiting = l.waiting()
+	return m
 }
 
-// took reports whether an owner turn with this text crossed after m, or waits
-// in the host's queue.
+// took reports whether an owner turn with this text crossed after m. For a
+// conversation that the host keeps it is any message the host accepted since.
 func (m consoleThreadMark) took(text string) bool {
 	m.log.mu.Lock()
 	defer m.log.mu.Unlock()
+	if m.log.hosted {
+		return m.log.tookHosted(m)
+	}
 	from, text := uint64(0), strings.TrimSpace(text)
 	if m.log.epoch == m.epoch && m.n > m.log.base {
 		from = min(m.n-m.log.base, uint64(len(m.log.records)))
-	}
-	if m.log.queue != nil {
-		for _, q := range m.log.queue.Messages {
-			if strings.TrimSpace(string(q.Text)) == text && q.State != "refused" {
-				return true
-			}
-		}
 	}
 	for _, r := range m.log.records[from:] {
 		if r.Turn.Owner && strings.TrimSpace(r.Turn.Text) == text {
@@ -212,7 +213,7 @@ type consoleThreadSnapshot struct {
 func (l *consoleThreadLog) snapshot() consoleThreadSnapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return consoleThreadSnapshot{mark: l.here(), session: l.session, version: l.version, records: l.numbered(), truncated: l.truncated || l.base > 0,
+	return consoleThreadSnapshot{mark: l.here(), session: l.session, version: l.version, records: l.numbered(), truncated: l.incomplete(),
 		held: len(l.records), hosted: l.hosted, delivery: l.deliveries(), queue: l.queue, facts: l.facts}
 }
 

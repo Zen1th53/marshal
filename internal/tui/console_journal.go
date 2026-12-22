@@ -220,6 +220,7 @@ func (j *consoleJournal) catchUp(ctx context.Context, w *Workspace) error {
 			if err := j.start(ctx, w); err != nil {
 				return err
 			}
+			w.requestRepaint()
 			after = j.log.place()
 		}
 		page, err := j.page(ctx, w, control.ReadJournal{After: after})
@@ -290,7 +291,7 @@ func (l *consoleThreadLog) place() control.JournalCursor {
 func (l *consoleThreadLog) replace(next *consoleThreadLog) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.records, l.base, l.next, l.queue = next.records, next.base, next.next, next.queue
+	l.records, l.base, l.lead, l.next, l.queue = next.records, next.base, next.lead, next.next, next.queue
 	l.open, l.starts, l.bytes, l.over = next.open, next.starts, next.bytes, next.over
 	l.version++
 }
@@ -353,6 +354,9 @@ func (l *consoleThreadLog) journalRecord(r control.JournalRecord) (start bool) {
 		delete(l.open, turn)
 	}
 	if len(l.records) == 0 && !start {
+		if r.Seq == l.lead+1 && state == "" && turn == "" {
+			l.lead = r.Seq // before the first message; nothing to show is lost
+		}
 		l.base = r.Seq // the display cannot begin inside a turn
 		return false
 	}
@@ -398,6 +402,42 @@ func (l *consoleThreadLog) trim(at int) {
 	for i := range l.starts {
 		l.starts[i] -= at
 	}
+}
+
+// incomplete reports that there is more than the log holds, or that the host was
+// not read yet. The caller holds mu.
+func (l *consoleThreadLog) incomplete() bool {
+	return l.truncated || l.hosted && (l.next.HostEpoch == "" || l.base > l.lead)
+}
+
+// waiting lists the owner's messages that the host has accepted and not settled.
+// The caller holds mu.
+func (l *consoleThreadLog) waiting() string {
+	out := "\x00"
+	if l.queue != nil {
+		for _, m := range l.queue.Messages {
+			if !m.FromMarshal && m.State != "refused" {
+				out += string(m.ID) + "\x00"
+			}
+		}
+	}
+	return out
+}
+
+// tookHosted reports whether the host accepted a message of the owner after m.
+// It does not compare the text, because the journal has it masked.
+func (l *consoleThreadLog) tookHosted(m consoleThreadMark) bool {
+	for i, r := range l.records {
+		if l.base+uint64(i) >= m.n && (r.State == vm.ThreadQueued || r.State == vm.ThreadRunning) {
+			return true
+		}
+	}
+	for _, id := range strings.Split(l.waiting(), "\x00") {
+		if id != "" && !strings.Contains(m.waiting, "\x00"+id+"\x00") {
+			return true
+		}
+	}
+	return false
 }
 
 // numbered is a copy of the records as the projection takes them: from 1. The

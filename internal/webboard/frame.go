@@ -280,7 +280,10 @@ func conversationForFrame(src ThreadSource) *Conversation {
 		}
 		return at(*t)
 	}
-	out := &Conversation{ID: src.Conversation, Oldest: src.First + 1}
+	out := &Conversation{ID: src.Conversation, Oldest: 1}
+	if src.Truncated {
+		out.Oldest = src.First + 1
+	}
 	if src.Queue != nil {
 		out.Queue = eachWire(append([]control.QueuedMessage{}, src.Queue.Messages...), func(m control.QueuedMessage) QueuedMessage {
 			q := QueuedMessage{ID: string(m.ID), Revision: m.Revision, State: m.State, Held: m.Held, FromMarshal: m.FromMarshal,
