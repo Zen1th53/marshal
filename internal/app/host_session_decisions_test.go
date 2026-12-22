@@ -406,6 +406,9 @@ func TestSessionDecisionDescribesACallWithoutItsSecrets(t *testing.T) {
 		"netrc":        {map[string]string{"command": "cat > n <<E\n" + netrc + "E"}, "cat > n"},
 		"plain value":  {map[string]string{"password": "SYNTHETICpassword"}, "fields: password"},
 		"plain values": {map[string]any{"b": netrc, "a": key, "command": 1}, "fields: a, b, command"},
+		"other fields": {map[string]any{"path": "a.txt", "mode": 1, "content": "SYNTHETICpassword"}, "a.txt (also: content, mode)"},
+		"long command": {map[string]string{"command": strings.Repeat("x", 2*maxDecisionSummary), "cwd": "/"}, "xxx"},
+		"command":      {map[string]string{"command": "make", "description": "Build it"}, "make"},
 		"list":         {[]string{"SYNTHETICpassword"}, "input without named fields"},
 	} {
 		raw, err := json.Marshal(c.input)
