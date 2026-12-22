@@ -62,10 +62,97 @@ type scriptedClaude struct {
 	block    chan struct{} // when set, stdin writes wait for it or the end
 	stubborn bool          // new processes ignore being killed
 	version  string
+	requests []scriptedRequest // control requests nobody answered yet
+	answers  func(scriptedRequest) (reply string, ok bool)
+	inputs   []string // every line that was written
+}
+
+// scriptedRequest is a control request as the provider got it.
+type scriptedRequest struct {
+	ID   string
+	Kind string
+	Body map[string]any
+	proc *scriptedProcess
+}
+
+func (q scriptedRequest) answer(reply string) {
+	_, _ = fmt.Fprintf(q.proc.in, `{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":%s}}`+"\n", q.ID, reply)
+}
+
+func (q scriptedRequest) refuse(text string) {
+	_, _ = fmt.Fprintf(q.proc.in, `{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":%q}}`+"\n", q.ID, text)
+}
+
+// request waits for an unanswered control request of a kind and takes it.
+func (r *scriptedClaude) request(kind string) scriptedRequest {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		r.mu.Lock()
+		i := slices.IndexFunc(r.requests, func(q scriptedRequest) bool { return q.Kind == kind && q.proc == r.proc })
+		if i >= 0 {
+			q := r.requests[i]
+			r.requests = slices.Delete(r.requests, i, i+1)
+			r.mu.Unlock()
+			return q
+		}
+		r.mu.Unlock()
+	}
+	panic("no control request " + kind)
+}
+
+// scriptedAnswers are the requests the provider agrees to by itself.
+func scriptedAnswers(q scriptedRequest) (string, bool) {
+	switch q.Kind {
+	case "set_model", "apply_flag_settings", "set_permission_mode":
+		return "{}", true
+	case "interrupt":
+		return `{"still_queued":[]}`, true
+	}
+	return "", false
+}
+
+// Report answers the first questions of the driver. Claude tells its present
+// model apart from the list, and the context only when it is asked.
+func (r *scriptedClaude) Report(f chattransport.Facts) {
+	if f.Context.Used != nil {
+		r.request("get_context_usage").answer(fmt.Sprintf(`{"totalTokens":%d,"rawMaxTokens":%d}`, *f.Context.Used, *f.Context.Size))
+		return
+	}
+	greeting := r.request("initialize")
+	r.sayModel(f.Model.Current)
+	type model struct {
+		Value  string   `json:"value"`
+		Name   string   `json:"displayName"`
+		Levels []string `json:"supportedEffortLevels"`
+	}
+	var models []model
+	for _, m := range f.Model.List {
+		models = append(models, model{m.ID, m.Name, f.Level.List})
+	}
+	list, _ := json.Marshal(models)
+	greeting.answer(fmt.Sprintf(`{"commands":[],"models":%s,"claude_code_version":"2.1.354"}`, list))
+}
+
+func modelLine(model string) string {
+	return fmt.Sprintf(`{"type":"system","subtype":"init","session_id":"synthetic-session","model":%q}`+"\n", model)
+}
+
+func (r *scriptedClaude) sayModel(model string) {
+	_, _ = io.WriteString(r.current().in, modelLine(model))
+}
+
+func (r *scriptedClaude) LateFacts(f chattransport.Facts) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.late = modelLine(f.Model.Current)
+}
+
+// TakeBack ends the tool call whose request waits, as Claude does after a stop.
+func (r *scriptedClaude) TakeBack() {
+	r.play(sessiontest.StepAsk, "call-1", lineToolResult)
 }
 
 func newScriptedClaude(t *testing.T, generation uint64) *scriptedClaude {
-	r := &scriptedClaude{lines: fixture(t), generation: generation, crash: map[sessiontest.Step]bool{}, version: "2.1.354 (Claude Code)"}
+	r := &scriptedClaude{lines: fixture(t), generation: generation, crash: map[sessiontest.Step]bool{}, answers: scriptedAnswers, version: "2.1.354 (Claude Code)"}
 	r.driver = chattransport.NewClaudeSession(chattransport.DriverOptions{Runner: r, Generation: generation})
 	t.Cleanup(func() {
 		if p := r.current(); p != nil {
@@ -268,6 +355,39 @@ func (s scriptedStdin) Write(b []byte) (int, error) {
 			return 0, io.ErrClosedPipe
 		}
 	}
+	var control struct {
+		Type    string
+		ID      string `json:"request_id"`
+		Request map[string]any
+	}
+	if err := json.Unmarshal(b, &control); err != nil {
+		return 0, err
+	}
+	if control.Type != "user" {
+		select {
+		case <-s.p.gone:
+			return 0, io.ErrClosedPipe
+		default:
+		}
+		if control.Type == "control_request" {
+			kind, _ := control.Request["subtype"].(string)
+			q := scriptedRequest{ID: control.ID, Kind: kind, Body: control.Request, proc: s.p}
+			r.mu.Lock()
+			answers := r.answers
+			reply, ok := answers(q)
+			if !ok {
+				r.requests = append(r.requests, q)
+			}
+			r.mu.Unlock()
+			if ok {
+				go q.answer(reply)
+			}
+		}
+		r.mu.Lock()
+		r.inputs = append(r.inputs, string(b))
+		r.mu.Unlock()
+		return len(b), nil
+	}
 	if r.crashes(sessiontest.StepSend) {
 		s.p.end("")
 		return 0, io.ErrClosedPipe
@@ -286,7 +406,8 @@ func (s scriptedStdin) Write(b []byte) (int, error) {
 		return 0, err
 	}
 	r.mu.Lock()
-	r.received = append(r.received, line.Message.Content[0].Text)
+	r.inputs = append(r.inputs, string(b))
+	r.received = append(r.received, line.Message.Content[len(line.Message.Content)-1].Text)
 	r.mu.Unlock()
 	if r.crashes(sessiontest.StepReceived) {
 		s.p.end("")
