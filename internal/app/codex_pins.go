@@ -164,9 +164,11 @@ func pinCodexSandbox(l *HostLaunch, trust string) (string, error) {
 		if l.note != nil {
 			l.note("Codex does not read this project's own .codex folder in this chat: Marshal cannot hold your Codex permission settings against a file there. Marshal's block on sudo in Codex is part of that folder, so decline a sudo prompt.")
 		}
-		if err == nil && own.approval == "" && trust != "" && len(codexSetting(l.Args, "approval_policy", "-a", "--ask-for-approval")) == 0 {
-			l.Args = append(l.Args, "-c", `approval_policy="on-request"`) // as for a trusted project
+		approval := own.approval
+		if err == nil && approval == "" && trust != "" {
+			approval = `"on-request"` // as for a trusted project
 		}
+		pinCodexApproval(l, approval)
 		return codexDistrust(l.root, l.dir), nil
 	case l.Free:
 		approval := `"on-request"` // what Codex takes for a trusted project
@@ -181,9 +183,7 @@ func pinCodexSandbox(l *HostLaunch, trust string) (string, error) {
 				approval = own.approval
 			}
 		}
-		if approval != "" && len(codexSetting(l.Args, "approval_policy", "-a", "--ask-for-approval")) == 0 {
-			l.Args = append(l.Args, "-c", "approval_policy="+approval)
-		}
+		pinCodexApproval(l, approval)
 		if own.mode != "" {
 			mode = own.mode
 		}
@@ -202,9 +202,9 @@ func pinCodexSandbox(l *HostLaunch, trust string) (string, error) {
 			own = codexOwn{noTmpdir: true, noSlashTmp: true}
 		}
 	case err != nil:
-		return "", &HostRefusal{Reason: "Marshal cannot read your Codex configuration, so it cannot keep to the sandbox you set there. Name the sandbox for this conversation: /codex sandbox read-only or /codex sandbox workspace-write."}
+		return "", &HostRefusal{Reason: "Marshal cannot read your Codex configuration, so it cannot keep to the sandbox you set there. " + codexNameTheSandbox(l)}
 	case own.profile != "":
-		return "", &HostRefusal{Reason: fmt.Sprintf("Your Codex configuration uses the permission profile %q, which Marshal cannot hold against a file of the project. Name the sandbox for this conversation instead: /codex sandbox read-only or /codex sandbox workspace-write.", chattransport.OneLine(own.profile, 80))}
+		return "", &HostRefusal{Reason: fmt.Sprintf("Your Codex configuration uses the permission profile %q, which Marshal cannot hold against a file of the project. ", chattransport.OneLine(own.profile, 80)) + codexNameTheSandbox(l)}
 	case own.mode == "read-only":
 		mode = own.mode
 	}
@@ -218,6 +218,21 @@ func pinCodexSandbox(l *HostLaunch, trust string) (string, error) {
 		l.Args = append(l.Args, "-c", setting)
 	}
 	return trust, nil
+}
+
+func pinCodexApproval(l *HostLaunch, approval string) {
+	if approval != "" && len(codexSetting(l.Args, "approval_policy", "-a", "--ask-for-approval")) == 0 {
+		l.Args = append(l.Args, "-c", "approval_policy="+approval)
+	}
+}
+
+// codexNameTheSandbox is the way on after a refusal. Launch settings are only for
+// a new conversation.
+func codexNameTheSandbox(l *HostLaunch) string {
+	if l.ProviderSession != "" {
+		return "So this conversation cannot go on with that configuration. A new one opens when you name the sandbox: /codex sandbox read-only or /codex sandbox workspace-write."
+	}
+	return "Name the sandbox for this conversation: /codex sandbox read-only or /codex sandbox workspace-write."
 }
 
 // codexDistrust makes Codex leave the files of the project alone in one process,

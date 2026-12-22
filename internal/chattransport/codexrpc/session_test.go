@@ -707,6 +707,14 @@ func TestSessionOpening(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, d, " session | new-thread | synthetic-model", " error | Codex uses the model synthetic-model instead of gpt-x")
+	own := newCodex()
+	other := driver(own, 1)
+	defer other.Close()
+	listed := session()
+	listed.Args = []string{"-c", "sandbox_mode=workspace-write", "-c", `sandbox_workspace_write={writable_roots=["` + listed.Dir + `"]}`}
+	if err := other.Start(testContext(t), listed); err != nil {
+		t.Errorf("Codex does not name the thread's own folder among the writable ones: %v", err)
+	}
 	want := []string{"app-server", "-c", `mcp_servers.marshal.command="marshal"`, "-c", `model="gpt-x"`, "-c", `sandbox_mode="read-only"`,
 		"-c", `approval_policy="on-request"`, "--enable", "goals", "--strict-config"}
 	if !slices.Equal(c.args[0], want) {

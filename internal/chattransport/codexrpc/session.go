@@ -371,7 +371,8 @@ type sandboxReply struct {
 }
 
 // differs says what about the sandbox is not as the launch asked for, or nothing.
-func (r sandboxReply) differs(want settings) string {
+// Codex may always write in dir, the folder of the thread, and does not name it.
+func (r sandboxReply) differs(want settings, dir string) string {
 	if want.sandbox == "" {
 		return ""
 	}
@@ -414,7 +415,7 @@ func (r sandboxReply) differs(want settings) string {
 		asked[i], _ = root.(string)
 	}
 	in := func(list []string, folder string) bool {
-		return slices.ContainsFunc(list, func(f string) bool { return sameFolder(f, folder) })
+		return sameFolder(folder, dir) || slices.ContainsFunc(list, func(f string) bool { return sameFolder(f, folder) })
 	}
 	for _, folder := range r.Roots {
 		if !in(asked, folder) {
@@ -499,7 +500,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 	}
 	var approval string
 	_ = json.Unmarshal(reply.Approval, &approval)
-	other := reply.Sandbox.differs(want)
+	other := reply.Sandbox.differs(want, session.Dir)
 	switch {
 	case reply.Thread.ID == "":
 		return "", fmt.Errorf("%w: the reply to %s names no thread", chattransport.ErrUnqualified, method)
