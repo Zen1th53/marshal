@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
 )
 
 // ThemeMode specifies the visual style mode.
@@ -174,8 +176,9 @@ type Theme struct {
 	GlyphDotFull  string
 	GlyphDotHalf  string
 	GlyphDotEmpty string
-	GlyphWarn     string // ▲ / !
-	GlyphNeeds    string // ◆ / >
+	GlyphFailed   string // ▲ / x
+	GlyphNeeds    string // !
+	GlyphStopped  string // ■ / #
 	GlyphPause    string // ‖ / =
 	GlyphArrowR   string
 	GlyphArrowD   string
@@ -279,13 +282,8 @@ func NewTheme(mode ThemeMode, unicode bool, animation bool) *Theme {
 		t.BoxTLeft = "┤"
 		t.BoxCross = "┼"
 
-		t.GlyphCheck = "✓"
 		t.GlyphCross = "✕"
-		t.GlyphDotFull = "●"
 		t.GlyphDotHalf = "◐"
-		t.GlyphDotEmpty = "○"
-		t.GlyphWarn = "▲"
-		t.GlyphNeeds = "◆"
 		t.GlyphPause = "‖"
 		t.GlyphArrowR = "►"
 		t.GlyphArrowD = "▼"
@@ -303,18 +301,20 @@ func NewTheme(mode ThemeMode, unicode bool, animation bool) *Theme {
 		t.BoxTLeft = "+"
 		t.BoxCross = "+"
 
-		t.GlyphCheck = "v"
 		t.GlyphCross = "x"
-		t.GlyphDotFull = "*"
 		t.GlyphDotHalf = "~"
-		t.GlyphDotEmpty = "."
-		t.GlyphWarn = "!"
-		t.GlyphNeeds = ">"
 		t.GlyphPause = "="
 		t.GlyphArrowR = ">"
 		t.GlyphArrowD = "v"
 		t.GlyphSpinner = []string{"|", "/", "-", "\\"}
 	}
+	// The states every view shares, from the one table.
+	t.GlyphDotEmpty = vm.MarkQueued.Sign(!unicode)
+	t.GlyphDotFull = vm.MarkRunning.Sign(!unicode)
+	t.GlyphCheck = vm.MarkDone.Sign(!unicode)
+	t.GlyphFailed = vm.MarkFailed.Sign(!unicode)
+	t.GlyphNeeds = vm.MarkNeedsYou.Sign(!unicode)
+	t.GlyphStopped = vm.MarkStopped.Sign(!unicode)
 
 	return t
 }
@@ -334,16 +334,26 @@ func (t *Theme) RenderBadge(state string) string {
 	case "VERIFIED", "SUCCESS", "PASS", "READY", "ACTIVE", "AUTHENTICATED", "AVAILABLE", "CLEAN":
 		return t.Colorize(t.Success, fmt.Sprintf("%s %s", t.GlyphCheck, stateUpper))
 	case "WARNING":
-		return t.Colorize(t.Warning, fmt.Sprintf("%s %s", t.GlyphWarn, stateUpper))
-	case "SUPPORTED", "VERIFYING", "PENDING", "THINKING", "PLANNING", "EXECUTING", "EDITING":
+		return t.Colorize(t.Warning, fmt.Sprintf("%s %s", t.GlyphNeeds, stateUpper))
+	case "PENDING":
+		return t.Colorize(t.Warning, fmt.Sprintf("%s %s", t.GlyphDotEmpty, stateUpper))
+	case "VERIFYING", "THINKING", "PLANNING", "EXECUTING", "EDITING":
+		return t.Colorize(t.Warning, fmt.Sprintf("%s %s", t.GlyphDotFull, stateUpper))
+	case "SUPPORTED":
 		return t.Colorize(t.Warning, fmt.Sprintf("%s %s", t.GlyphDotHalf, stateUpper))
 	case "CONTESTED", "CHALLENGE", "HANDOFF":
 		return t.Colorize(t.Accent, fmt.Sprintf("%s %s", t.GlyphArrowR, stateUpper))
-	case "INVALIDATED", "BLOCKED", "FAILED", "CRITICAL", "BLOCKED_BY_POLICY", "CANCELLED":
+	case "FAILED":
+		return t.Colorize(t.Danger, fmt.Sprintf("%s %s", t.GlyphFailed, stateUpper))
+	case "CANCELLED":
+		return t.Colorize(t.Danger, fmt.Sprintf("%s %s", t.GlyphStopped, stateUpper))
+	case "INVALIDATED", "BLOCKED", "CRITICAL", "BLOCKED_BY_POLICY":
 		return t.Colorize(t.Danger, fmt.Sprintf("%s %s", t.GlyphCross, stateUpper))
 	case "PAUSED":
 		return t.Colorize(t.Muted, fmt.Sprintf("%s %s", t.GlyphPause, stateUpper))
-	case "STALE", "UNSUPPORTED", "IDLE", "WAITING", "DONE":
+	case "DONE":
+		return t.Colorize(t.Muted, fmt.Sprintf("%s %s", t.GlyphCheck, stateUpper))
+	case "STALE", "UNSUPPORTED", "IDLE", "WAITING":
 		return t.Colorize(t.Muted, fmt.Sprintf("%s %s", t.GlyphDotEmpty, stateUpper))
 	case "UNAVAILABLE", "NOT_AVAILABLE", "NOT_RUN", "UNKNOWN", "UNRESOLVED":
 		return t.Colorize(t.Muted, fmt.Sprintf("? %s", stateUpper))

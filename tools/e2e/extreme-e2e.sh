@@ -4,10 +4,11 @@
 # Exercises a fresh Marshal build in fresh scratch projects: the offline CLI
 # (A) and Marshal on terminals of its own (B, through host_walk.py). Prints
 # PASS/FAIL/SKIP/INFO per check, writes results.tsv and a summary, and exits
-# non-zero on any FAIL. It gives no work to a provider; opening Marshal in B
-# can start the Marshal chat when a provider CLI is signed in (--skip-tui).
+# non-zero on any FAIL. It gives no work to a provider.
 #
-# It never touches ~/.local/bin/marshal or the source checkout's working tree.
+# Marshal runs with a HOME of its own below the work area, so it sees no
+# provider sign-in and shares nothing with the Marshal you use. It never touches
+# ~/.local/bin/marshal or the source checkout's working tree.
 set -uo pipefail
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -175,6 +176,19 @@ case "$(readlink -f "$BIN")" in "$(readlink -f "$HOME/.local/bin/marshal" 2>/dev
 	exit 2
 	;;
 esac
+
+# From here on HOME is the run's own. The Go caches and the installed provider
+# CLIs stay where they are.
+if command -v go >/dev/null 2>&1; then
+	GOPATH=$(go env GOPATH) GOCACHE=$(go env GOCACHE) GOMODCACHE=$(go env GOMODCACHE)
+	export GOPATH GOCACHE GOMODCACHE
+fi
+export PATH="$PATH:$HOME/.local/bin"
+unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR CODEX_HOME CLAUDE_CONFIG_DIR
+export HOME=$E2E_HOME/home MARSHAL_ISOLATE_BY_HOME=1
+mkdir -p "$HOME"
+git config --global user.name e2e
+git config --global user.email e2e@localhost
 
 CLI_PROJ=$E2E_HOME/cli-$RUN_ID
 TUI_PROJ=$E2E_HOME/proj-$RUN_ID

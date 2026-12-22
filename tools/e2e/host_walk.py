@@ -11,7 +11,8 @@ still be there. A failing tmux stands first on PATH: any call to it fails the
 walk.
 
 The order needs a provider CLI that is installed and signed in, named with
---engine, and spends its limits; without the option those steps are skipped.
+--engine, and spends its limits; without the option those steps are skipped and
+Marshal gets a HOME of its own in DIR, apart from the Marshal you use.
 Each step prints PASS, FAIL or SKIP and leaves its screen in DIR. The exit
 status is 1 when a step failed.
 
@@ -94,6 +95,11 @@ class Walk:
         (shim / "tmux").write_text('#!/bin/sh\necho "$PPID $*" >>"%s"\nexit 97\n' % self.calls)
         (shim / "tmux").chmod(0o700)
         self.env = dict(os.environ, PATH="%s:%s" % (shim, os.environ.get("PATH", "")), MARSHAL_WEB_OPEN="0")
+        if not self.engine:  # an engine needs the sign-in in the real HOME
+            home = self.out / "home"
+            home.mkdir(exist_ok=True)
+            self.env = {k: v for k, v in self.env.items() if not k.startswith("XDG_") and k not in ("CODEX_HOME", "CLAUDE_CONFIG_DIR")}
+            self.env.update(HOME=str(home), MARSHAL_ISOLATE_BY_HOME="1")
 
     def step(self, name, action):
         start, status, why = time.monotonic(), "PASS", ""

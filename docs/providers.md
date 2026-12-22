@@ -16,7 +16,7 @@ Marshal supports four runtime providers out of the box:
 | **Claude Code** | `claude` | Marshal, Worker, Reviewer, or final checker | Run `claude` and sign in |
 | **OpenAI Codex** | `codex` | Marshal, Worker, Reviewer, or final checker | Run `codex login` |
 | **OpenCode** | `opencode` | Worker and hand-in reviewer | Sign in with `opencode auth login` |
-| **Antigravity** | `agy` | Worker (Linux only), Reviewer, or final checker. Not the Marshal in this version. | Run `agy` and sign in |
+| **Antigravity** | `agy` | Marshal, Worker (Linux only), Reviewer, or final checker | Run `agy` and sign in |
 
 Marshal uses the CLIs already installed on your system. It does not bundle agent binaries, proxy credentials, or manage API billing.
 
@@ -73,19 +73,16 @@ if no provider qualifies, the run pauses with the reason.
 
 ## Choosing the Marshal
 
-The Marshal is the provider you talk to. Claude Code or Codex
+The Marshal is the provider you talk to. Claude Code, Codex or Antigravity
 can be the Marshal. OpenCode remains available for worker tasks and hand-in reviews.
 
 > [!IMPORTANT]
-> Antigravity cannot be the Marshal in this version. If your project has it
-> saved as the Marshal, its chat does not start and Marshal says so. Choose
-> Claude Code or Codex with **Ctrl+K → Change the Marshal** or
-> `/marshal model claude`. Antigravity workers, reviews and final checks are
-> not affected.
+> As the Marshal, Antigravity has so far run only with a stand-in engine and in
+> one short live probe of its structured mode, not in a full real session.
 
 - **At first start**, nobody is asked. Marshal chooses the Marshal by itself
   from the providers that are installed, switched on in the project's settings,
-  signed in and not out of limit: Claude Code first, then Codex. It keeps the one you chose earlier while that one can plan. With only Antigravity installed it picks Antigravity, whose chat cannot start in this version; install Claude Code or Codex. The
+  signed in and not out of limit: Claude Code first, then Codex, then Antigravity. It keeps the one you chose earlier while that one can plan. The
   first-run screen shows each provider's sign-in state and how to sign in, and
   does not show this choice. Claude Code plans on `opus` and Codex on
   `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
@@ -103,16 +100,31 @@ provider's own earlier conversation.
 ## Commands as root
 
 Marshal never runs commands as root. The rules it gives Claude Code,
-Antigravity and OpenCode deny `sudo` and `doas`, for the Marshal chat and for
-workers, and an approval on the Board cannot allow them. Codex workers run in
+Antigravity and OpenCode deny `sudo`, `doas`, `sudoedit`, `su`, `pkexec` and
+`run0`, for the Marshal chat and for workers, and an approval on the Board cannot
+allow them. Codex workers run in
 Codex's own sandbox, which does not let a program switch to root. If you need
 such a command, run it yourself in your own terminal.
+
+When an agent asks before it runs a command, Marshal also finds these programs inside
+`if …; then …`, after a redirection, through `env`, `sh -c` or `xargs`, and in
+quotes. When a command's name is only known at run time (`$S`, `$(which sudo)`),
+it is refused if one of these programs is named anywhere in the line. Marshal can
+only judge what is written in the command. It does not see inside a script or
+Makefile, a name put together from several parts, or code for an interpreter
+such as `python -c`.
 
 In a [conversation of your own](#conversations-of-your-own), Claude Code, Codex
 and Antigravity get the same rule, also for commands they would run without
 asking. Where it does not hold, Activity says so. For Antigravity the rule is a
 temporary file, `.agents/hooks.json`, which Marshal keeps out of Git and removes
 at the end. A hooks file of your own is never changed.
+
+In the default edition the Marshal chat with Antigravity uses the same temporary
+file. It also refuses tool calls that name Marshal's private files; a script that
+opens one without naming it is stopped only by Antigravity's own question to you.
+If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the
+Marshal there, and Marshal says so.
 
 A Codex Marshal chat that keeps your own Codex approval settings (the Manual
 chat, or any chat in the governed edition) gets the same rule from a temporary file,
@@ -161,10 +173,16 @@ keeps it from doing so differs by provider:
 - When **Codex** in the default edition needs more than that, it asks. Marshal
   itself refuses changes to project files and to Git outside a run; other
   questions come to you.
+- **Antigravity** (default edition) starts in the mode in which it asks before
+  each tool. Marshal allows its own tools and the plan files the Marshal writes
+  in `.marshal/marshal` and `.marshal/proposals`, and refuses changes to
+  project files and to Git outside a run. Everything else comes to you.
 - The **governed edition** still starts a provider only when Marshal can
   confine it to read-only access, and otherwise offers its CLI tools instead
   of its chat. This holds in Manual too. Claude can be the Marshal there, and its
-  questions before it uses a tool come as cards.
+  questions before it uses a tool come as cards. Antigravity can be chosen
+  there too, but its chat does not start yet: Marshal cannot confirm
+  Antigravity inside its boundary.
 
 Switching the work mode restarts an open chat, so it starts with the new
 mode's settings.
@@ -194,6 +212,17 @@ order to the Marshal.
 - `/search on` or `off`, `/codex sandbox read-only` or `workspace-write` and `/codex approval on-request` or `never` open a new Codex conversation with that setting.
 - `/claude resume <id>` and `/claude continue` go on with an earlier one.
 - `/claude mcp`, `/codex features` and the provider's other programs run in this terminal, and the Board comes back when they end. So does `/claude login`. From a shell, `marshal claude login` (or `codex`, `agy`, `opencode`) signs in without the Board.
+
+A project's own `.codex/config.toml` cannot change the sandbox of a Codex
+conversation in Marshal. A `/codex` conversation may write in its folder and in
+the folders you named, and is read-only if your own Codex configuration says so.
+It never gets full access. In the Manual chat your own Codex configuration
+decides the sandbox and the approvals; a file in the project does not. If your
+configuration uses a permission profile of your own, name the sandbox when you
+open a conversation: `/codex sandbox read-only` or `/codex sandbox workspace-write`.
+When Codex starts with another sandbox than Marshal asked for, the conversation
+does not open and Marshal says what differs. Command rules and MCP servers in a
+project's `.codex` folder still count, so open only projects you trust with Codex.
 
 `/takeover <worker>` stops a worker and goes on with its conversation yourself,
 in the worker's own folder. The run stops with it. When you are done, close the
