@@ -129,5 +129,10 @@ func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op con
 	if filepath.Dir(launch.Folder) != filepath.Clean(service.Worktrees) {
 		launch.Folder = filepath.Join(service.Worktrees, taskArtifactID(worker.RunID, run.Tasks[task]))
 	}
-	return nil
+	// The task can have a newer base by now than this folder.
+	base, err := gitMarshal(ctx, launch.Folder, "merge-base", "HEAD", run.Tasks[task].BaseCommit)
+	if err != nil {
+		return fmt.Errorf("the folder of this worker cannot be read: %w", err)
+	}
+	return service.keepOwnerFolder(ctx, worker.RunID, worker.TaskID, marshal.OwnerFolder{Path: launch.Folder, BaseCommit: base})
 }

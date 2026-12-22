@@ -17,10 +17,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
-// In Auto every attempt of a task has a folder of its own, its lane. What the
-// owner does in a lane he has taken over is saved when the next attempt is
-// dispatched, and every attempt from then on starts with it, until the task is
-// merged. The lane itself stays as the owner left it.
+// In Auto every attempt of a task has a folder of its own, its lane, and in
+// Manual a stopped build starts again in a new worktree. What the owner does in a
+// folder he has taken over is saved when the next attempt is dispatched, and every
+// new folder from then on starts with it, until the task is merged. The folder
+// itself stays as the owner left it.
 
 func laneRoot(repository string) string {
 	return filepath.Join(repository, statepath.DirName, "branches")
@@ -49,7 +50,7 @@ func (r *Runtime) workerLane(ctx context.Context, worker NativeAgentRecord) (mar
 	return lane, nil
 }
 
-// keepOwnerFolder records that the owner works in this lane of the task.
+// keepOwnerFolder records that the owner works in this folder of the task.
 func (s *MarshalService) keepOwnerFolder(ctx context.Context, runID, taskID string, lane marshal.OwnerFolder) error {
 	for try := 0; ; try++ {
 		run, rev, err := s.load(ctx, runID)
@@ -116,7 +117,6 @@ func (s *MarshalService) saveOwnerWork(ctx context.Context, runID string, run ma
 func (s *MarshalService) snapshotOwnerWork(ctx context.Context, runID string, t marshal.Task) (marshal.OwnerWork, error) {
 	work := *t.OwnerWork
 	work.Folders = slices.Clone(work.Folders)
-	lanes := worktree.New(s.Repository, laneRoot(s.Repository))
 	// A lane taken over since the last attempt started with everything saved
 	// until then, so it replaces that. A change in an older one is added to it.
 	order := func(f marshal.OwnerFolder) int {
@@ -138,7 +138,12 @@ func (s *MarshalService) snapshotOwnerWork(ctx context.Context, runID string, t 
 			}
 			continue
 		}
-		commit, err := lanes.Snapshot(ctx, f.Path, f.BaseCommit, f.Commit)
+		root := s.Worktrees
+		if realDir(filepath.Dir(f.Path)) == realDir(laneRoot(s.Repository)) {
+			root = laneRoot(s.Repository)
+		}
+		folders := worktree.New(s.Repository, root)
+		commit, err := folders.Snapshot(ctx, f.Path, f.BaseCommit, f.Commit)
 		if err != nil {
 			return work, err
 		}
@@ -150,7 +155,7 @@ func (s *MarshalService) snapshotOwnerWork(ctx context.Context, runID string, t 
 		case work.Commit:
 			work.Commit = commit
 		default:
-			if work.Commit, err = lanes.Join(ctx, work.BaseCommit, work.Commit, f.Commit, commit); err != nil {
+			if work.Commit, err = folders.Join(ctx, work.BaseCommit, work.Commit, f.Commit, commit); err != nil {
 				return work, err
 			}
 		}

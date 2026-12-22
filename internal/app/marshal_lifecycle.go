@@ -433,6 +433,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	// the task's worktree: this build continues there, on the same base.
 	continueInterrupted := interruptedRetry && !fresh && !rebuildWorkspace
 	continueKept := !rebuildWorkspace && standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
+	// A stopped Manual build that was taken over starts in a new folder with
+	// the owner's work. A governed driver puts it into its own checkout.
+	ownerStart := carried != nil && carried.Owner && !rebuildWorkspace && standaloneManualRun(run) && d.Mode() != marshal.Governed &&
+		!continueInterrupted && !continueKept && t.ResultCommit == "" && t.FailedAttemptCommit == ""
 	if continueInterrupted && t.BaseCommit != prevTaskBase {
 		return MarshalDispatch{}, fmt.Errorf("task %s: the approved base changed before its retained work could be resumed", taskID)
 	}
@@ -478,6 +482,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	finishProviderFailoverDispatch(&next.Tasks[i])
 	next.Tasks[i].OwnerRebuildPending = false
 	next.Tasks[i].WaitForTask = ""
+	if ownerStart {
+		next.Tasks[i].Branch = marshalTaskBranch(runID, taskID, rev+1)
+	}
 	if rebuildWorkspace {
 		next.Tasks[i].Branch = marshalTaskBranch(runID, taskID, rev+1)
 		next.Tasks[i].RebuildSeed = nil
@@ -597,6 +604,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 				err = wt.ApplyReplay(ctx, tree.Path, *replay)
 			}
 		}
+	} else if ownerStart {
+		if tree, err = wt.Prepare(ctx, request); err == nil {
+			err = wt.ApplyReplay(ctx, tree.Path, *carried)
+		}
 	} else if continueInterrupted {
 		request.Continue = true
 		request.BaseCommit = firstNonEmpty(t.FailedAttemptCommit, firstNonEmpty(t.ResultCommit, t.BaseCommit))
@@ -650,7 +661,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		keptBrief += checkNote
 	}
 	conflictBrief := ""
-	if keptMerge || replay != nil && !governedDriver {
+	if keptMerge || ownerStart || replay != nil && !governedDriver {
 		conflictBrief, err = worktree.ConflictBrief(ctx, tree.Path)
 		if err != nil {
 			return MarshalDispatch{}, err
