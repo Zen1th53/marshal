@@ -141,7 +141,7 @@ function createConsoleProvider(composer, board, sent) {
       const rest = name.slice(prefix.length);
       if (find(rest)) return {name: rest, text};
       if (find(name)) return {name, text};
-      return {reason: facts?.commands ? who() + " has no command /" + rest + "." : "The commands of " + who() + " are not known yet. They come with its first answer."};
+      return {reason: facts?.commands ? who() + " has no command /" + rest + "." : "The commands of " + who() + " are not known yet."};
     }
     const command = find(name);
     if (!(place?.names || []).some(n => n.toLowerCase() === low)) return command ? {name, text} : null;
@@ -425,7 +425,7 @@ function createConsoleProvider(composer, board, sent) {
   function why(kind) {
     const options = facts?.[kind]?.options;
     const many = {model: "models", level: "thinking levels", mode: "modes"}[kind];
-    if (!options) return "The " + many + " of " + who() + " are not known yet. They come with its first answer.";
+    if (!options) return "The " + many + " of " + who() + " are not known yet.";
     if (!options.length) return who() + " does not offer a choice of " + many + " here.";
     return "";
   }
