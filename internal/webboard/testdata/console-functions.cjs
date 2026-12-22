@@ -196,6 +196,12 @@ async function check() {
   assert.equal(calls.at(-1).cap, option);
   trigger.focus();
   trigger.click();
+  // Two ways to build one task have two names.
+  const skip = {...option, op:"manual/build.skip-tests", attemptId:"third"}, plain = {...option, op:"manual/build", attemptId:"fourth"};
+  update([plain, option, skip]);
+  assert.equal(dialog.querySelectorAll("button").map(b => b.text).filter(text => /T2/.test(text)).join(),
+    "Build task T2,Build task T2 from scratch,Build task T2 without tests");
+  update([option]);
   const stale = find("Build");
   stale.focus();
   update([]);

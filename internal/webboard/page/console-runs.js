@@ -106,7 +106,7 @@ function createConsoleRuns(dependencies) {
     if (!historical) {
       const plan = frame.plan;
       fact(box, "Run plan", join(plan?.title, plan?.accepted));
-      group(box, "Stages", plan?.stages?.map(s => join(s.name, s.state, s.note)));
+      group(box, "Stages", plan?.stages?.filter(s => !manual || s.state !== "skipped" || s.note).map(s => join(s.name, s.state, s.note)));
       group(box, "Board activity", frame.activity?.map(a => join(a.at, a.text, a.detail)));
     }
     return box;
