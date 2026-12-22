@@ -8746,13 +8746,13 @@
     },
     {
       "path": "internal/cli/host_attach.go",
-      "sha256": "192c255d8cc01fd8c0c2b15016e4645b93853cc84e42e1fad4d9176d00e6cdfe",
-      "bytes": 7654
+      "sha256": "aa977dbc8f7e3ebb26b08810062ddcef6e84988f3923dc029b70d58dc01fdb54",
+      "bytes": 8173
     },
     {
       "path": "internal/cli/host_attach_test.go",
-      "sha256": "d4b71332a550ad7ac6e76bd1e5e58cdabed4eed2918c65f48bbf279f457717da",
-      "bytes": 15226
+      "sha256": "72f9165cb25b0860f35b8eeb116384b592ef7c3c0d4fa4a2842a32dde455ae17",
+      "bytes": 16527
     },
     {
       "path": "internal/cli/host_notice.go",
@@ -24276,8 +24276,8 @@
     },
     {
       "path": "internal/workerlaunch/credential.go",
-      "sha256": "fea2243839cf5b4d6953714d2bca967f096df53c6a5edbacfd586d09a9483117",
-      "bytes": 15962
+      "sha256": "a8622c25010c5b158c19a7339a46fe10ca1539c9f1ab08e025153ec84d21e4cf",
+      "bytes": 16509
     },
     {
       "path": "internal/workerlaunch/credential_darwin_test.go",
@@ -24298,6 +24298,11 @@
       "path": "internal/workerlaunch/credential_unix.go",
       "sha256": "7de0562c99424e58acc95c14d967173bd1c49d25f472b115fe12e58f9591b53b",
       "bytes": 645
+    },
+    {
+      "path": "internal/workerlaunch/denied_tmux_test.go",
+      "sha256": "c3571095428e216fae21d55be7df83ba8aa0cd43d9c08ce12f9b4750a41e6ade",
+      "bytes": 4320
     },
     {
       "path": "internal/workerlaunch/environment_unix.go",

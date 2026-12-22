@@ -416,7 +416,8 @@ func TestAttachFromInsideTmuxAndClaudeCode(t *testing.T) {
 			t.Setenv(name, "launching-terminal")
 		}
 	}
-	t.Setenv("TMUX", filepath.Join(t.TempDir(), "owner")+",1,0")
+	ownerSocket := filepath.Join(t.TempDir(), "owner's own server")
+	t.Setenv("TMUX", ownerSocket+",1,0")
 	t.Setenv("CODEX_HOME", "/ambient")
 	request := testHostRequest("1.1.0")
 	request.Homes["CODEX_HOME"] = filepath.Join(os.Getenv("HOME"), "requested")
@@ -438,6 +439,9 @@ func TestAttachFromInsideTmuxAndClaudeCode(t *testing.T) {
 		if !slices.Contains(env, "CODEX_HOME="+request.Homes["CODEX_HOME"]) || slices.Contains(env, "CODEX_HOME=/ambient") {
 			t.Error("the host does not use the requested provider folder")
 		}
+		if !slices.Contains(env, workerlaunch.DeniedTmuxSocketEnv+"="+ownerSocket) {
+			t.Error("the host does not know which tmux socket it must deny to its workers")
+		}
 	}
 	shim.AssertNoCalls()
 }
@@ -457,5 +461,31 @@ func TestHostEnvironment(t *testing.T) {
 		"MARSHAL_OPENCODE_MODEL=kept", "PATH=/bin", "PWD=/project", "TMUX_TMPDIR=/kept"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
+	}
+}
+
+// The host keeps the owner's tmux socket path to deny it to its workers.
+func TestHostEnvironmentDeniedTmuxSocket(t *testing.T) {
+	const name = workerlaunch.DeniedTmuxSocketEnv
+	for _, tc := range []struct {
+		label string
+		input []string
+		want  []string
+	}{
+		{"outside tmux", nil, nil},
+		{"inside tmux", []string{"TMUX=/own/server,12,0"}, []string{name + "=/own/server"}},
+		{"path with spaces", []string{"TMUX=/my own/tmux server,12,0"}, []string{name + "=/my own/tmux server"}},
+		{"empty", []string{"TMUX="}, nil},
+		{"no path", []string{"TMUX=,12,0"}, nil},
+		{"relative", []string{"TMUX=own/server,12,0"}, nil},
+		{"another server than before", []string{name + "=/old/server", "TMUX=/own/server,12,0"}, []string{name + "=/own/server"}},
+		{"outside tmux, already known", []string{name + "=/old/server"}, []string{name + "=/old/server"}},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			got := hostEnvironment(tc.input, "/project", nil)
+			if want := append(slices.Clone(tc.want), "PWD=/project"); !slices.Equal(got, want) {
+				t.Fatalf("got  %q\nwant %q", got, want)
+			}
+		})
 	}
 }
