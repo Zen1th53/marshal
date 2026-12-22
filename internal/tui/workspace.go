@@ -69,6 +69,7 @@ type Workspace struct {
 	proposalMCP        proposalMCPState
 	chat               nativeChatState
 	hand               handState
+	chatLine           composerState
 	workers            workerLifecycle
 	permissions        permissionState
 	inboxView          inbox.View

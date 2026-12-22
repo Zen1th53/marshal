@@ -55,6 +55,8 @@ const (
 	KeyWordLeft
 	KeyWordRight
 	KeyWordDeleteAfter
+	KeyAltM
+	KeyAltP
 	KeyCtrlJ
 	KeyCtrlY
 	KeyPaste
@@ -719,6 +721,12 @@ func ParseNextKey(b []byte) (KeyEvent, int) {
 		}
 		if b[1] == 'd' || b[1] == 'D' {
 			return KeyEvent{Type: KeyWordDeleteAfter, Raw: b[:2]}, 2
+		}
+		if b[1] == 'm' || b[1] == 'M' {
+			return KeyEvent{Type: KeyAltM, Raw: b[:2]}, 2
+		}
+		if b[1] == 'p' || b[1] == 'P' {
+			return KeyEvent{Type: KeyAltP, Raw: b[:2]}, 2
 		}
 
 		// SGR mouse: ESC [ < button ; column ; row M/m. Parse it before the

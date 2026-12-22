@@ -1389,6 +1389,7 @@ func chatStyle(th *Theme) chat.Style {
 
 // nativeChatFrame paints the chat in cols×rows.
 func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, int, bool) {
+	above := w.composerRows(boardVisual{theme: th}, cols, min(12, rows-5))
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
 	state := w.chat.status
@@ -1396,7 +1397,10 @@ func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, i
 		state = w.chat.model
 	}
 	w.chat.view.SetHeader(chat.Header{Provider: w.chat.provider, Role: "structured", State: state})
-	lines, r, c := w.chat.view.Render(cols, rows, chatStyle(th))
+	lines, r, c := w.chat.view.Render(cols, rows-len(above), chatStyle(th))
+	if len(above) > 0 {
+		lines, r = slices.Insert(lines, len(lines)-1, above...), r+len(above)
+	}
 	return lines, r, c, w.chat.view.Focused()
 }
 

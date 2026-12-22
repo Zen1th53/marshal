@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 // takeOverStops is how long an ordered stop may take before the take-over gives
@@ -89,5 +90,9 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	if anew {
 		how = "is a new conversation"
 	}
-	return fmt.Sprintf("You have taken over task %s: %s %s, in the worker's own folder. The run is stopped. Continue gives the task back to Marshal; finish here first.", worker.TaskID, name, how), nil
+	told := fmt.Sprintf("You have taken over task %s: %s %s, in the worker's own folder. The run is stopped. Continue gives the task back to Marshal; finish here first.", worker.TaskID, name, how)
+	if s := w.handShown(); s != nil {
+		s.note(chat.Note, told)
+	}
+	return told, nil
 }

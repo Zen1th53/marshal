@@ -22,9 +22,7 @@ const reducedFadeCap = 150
 
 // motionExceptions may animate one more property. An entry that no longer
 // matches a rule fails the test, so it leaves together with its rule.
-var motionExceptions = map[string]string{
-	"page/app.css|.bar > span|width": "the progress bar of the old Board",
-}
+var motionExceptions = map[string]string{}
 
 func TestStylesheetMotionIsGuardedAndCheap(t *testing.T) {
 	unused := map[string]bool{}

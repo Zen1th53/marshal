@@ -230,6 +230,17 @@ func (v *View) Scrolled() int { return v.scroll }
 
 func (v *View) Text() string { return string(v.input) }
 
+// Cursor is the caret's place in Text, counted in runes.
+func (v *View) Cursor() int { return v.cursor }
+
+// SetDraft replaces the composer's text and puts the caret at cursor.
+func (v *View) SetDraft(text string, cursor int) {
+	v.input, v.cursor = nil, 0
+	v.insert(text, true)
+	v.cursor = min(len(v.input), max(0, cursor))
+	v.touch()
+}
+
 func (v *View) Insert(s string) {
 	v.insert(s, false)
 }
