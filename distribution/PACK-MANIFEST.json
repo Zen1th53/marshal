@@ -19036,8 +19036,8 @@
     },
     {
       "path": "internal/tui/console_thread_mount_test.go",
-      "sha256": "ba296639d062db0ede193a2b9a885e41ea6c9d744ca76f7b33bb31da341d2be9",
-      "bytes": 8898
+      "sha256": "8d347ef46d8248d76452d391f10deb954671a399fa70e4f6939b105c7e2fc330",
+      "bytes": 8894
     },
     {
       "path": "internal/tui/console_thread_test.go",
