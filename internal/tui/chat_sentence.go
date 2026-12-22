@@ -316,6 +316,13 @@ func normalizeChatSentence(text string) string {
 	}
 }
 
+// A trailing task and build request changes only the receipt. Everything
+// after the goal prefix remains data, including any command-like examples.
+var goalTaskBuildTail = sentenceRule(`.+[.!?;]\s+(?:(?:please|then)\s+)?(?:make|create|add)\s+(?:(?:one|a)\s+)?(?:single\s+)?tasks?` +
+	`(?:\s+for\s+(?:it|this|(?:the|this|that)\s+goal))?\s+and\s+(?:then\s+)?build\s+(?:it|them)(?:\s+with\s+[\w.-]+)?[.!?]*`)
+
+type goalTaskBuildKey struct{}
+
 // terminalSentence handles local guidance and Manual steps typed at the terminal.
 // Other text goes to the Marshal as a message.
 func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply string, err error, handled bool) {
@@ -335,6 +342,12 @@ func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply st
 	}
 	line, refusal, handled := w.terminalSentenceCommand(ctx, s)
 	if line != "" {
+		if s.op == "manual/goal" && goalTaskBuildTail.MatchString(s.text) {
+			// Bind this to creation even if a queued duplicate runs after
+			// the first save. The short form could edit the new goal.
+			line = "/goal create " + s.text
+			ctx = context.WithValue(ctx, goalTaskBuildKey{}, true)
+		}
 		w.runCommand(ctx, line)
 	}
 	if refusal != "" {

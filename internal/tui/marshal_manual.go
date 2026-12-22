@@ -80,16 +80,27 @@ func (w *Workspace) manualOwner(ctx context.Context) (context.Context, error) {
 	return a.localControl.Context(ctx), nil
 }
 
+const manualGoalSaved = "Goal saved. Use /marshal plan to draft requirements and design."
+
 // manualPlanningCommand is used by the terminal and the Web Board. The
 // browser passes the exact goal it advertised, including an empty binding
 // when the command was offered before goal intake.
-func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text string, expected *model.GoalContract) (_ string, err error) {
+func (w *Workspace) manualPlanningCommand(ctx context.Context, stage, text string, expected *model.GoalContract) (reply string, err error) {
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
 	}
 	if !manual {
 		return "", marshal.ErrManualWorkModeUnavailable
+	}
+	// Both local and hosted saves return here. Keep refusals and pending
+	// replies intact, and never interpret goal text as authority to build.
+	if stage == "goal" && ctx.Value(goalTaskBuildKey{}) == true {
+		defer func() {
+			if err == nil && reply == manualGoalSaved {
+				reply = "Goal saved. Everything after “:” is goal text. No task created or build started. Request both in a new message."
+			}
+		}()
 	}
 	if strings.HasPrefix(stage, manualChatStagePrefix) {
 		ctx = context.WithValue(ctx, commandSourceKey{}, commandSourceChat)
@@ -223,7 +234,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		w.wakeArch()
 		w.requestRepaint()
 		if stage == "goal" || !fromChat && !marshal.ManualSafeguardsOptional {
-			return "Goal saved. Use /marshal plan to draft requirements and design.", nil
+			return manualGoalSaved, nil
 		}
 	} else if goal.ID != "" && !fromChat && stage != "tasks" && text != "" && text != goal.DesiredOutcome && text != goal.OriginalRequest {
 		return "", plainSentence("This command applies to the active goal.\nUse /goal edit to change the goal, or run /marshal "+stage+" without a new outcome.", model.ErrGoalConflict)
