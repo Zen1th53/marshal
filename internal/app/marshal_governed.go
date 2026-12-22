@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -46,8 +47,11 @@ func (r *Runtime) marshalGovernedRun(s *MarshalService) driver.GovernedRunner {
 		// not by the task driver, because only this run sees them.
 		ctx, untrack := r.trackWorker(ctx, req.RunID, req.Task.PlanTaskID, req.Task.Worker)
 		defer untrack()
+		started := time.Now()
 		if run.Process05Bound {
-			return r.marshalProcess05Run(s)(ctx, req)
+			records, err := r.marshalProcess05Run(s)(ctx, req)
+			r.saveGovernedOutput(s, req, started, r.evidenceOutput(context.WithoutCancel(ctx), run, req.Task.PlanTaskID, started))
+			return records, err
 		}
 		head := ""
 		sourceWorktree := ""
@@ -80,6 +84,7 @@ func (r *Runtime) marshalGovernedRun(s *MarshalService) driver.GovernedRunner {
 			if err != nil {
 				return nil, err
 			}
+			r.saveGovernedOutput(s, req, started, r.artifactOutput(result))
 			if result.Status != "success" || result.ExitStatus != 0 || result.Isolation.Level != model.IsolationBwrap {
 				if cause := result.interruption; cause != 0 {
 					return nil, cause

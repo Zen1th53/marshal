@@ -5,12 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os/exec"
-	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 )
 
@@ -20,30 +21,26 @@ const (
 	codeSignIn = -32000
 )
 
-// wire starts the agent for the session driver and stands between their pipes
-// for what the generic protocol driver does not do: it keeps the details of an
-// error reply, such as the time until a limit ends.
+// wire gives the started agent to the session driver and stands between their
+// pipes for what the generic protocol driver does not do: it keeps the details
+// of an error reply, such as the time until a limit ends.
 type wire struct {
-	inner   chattransport.Runner
-	started chan error
+	session *driver.WorkerSession
 
 	mu     sync.Mutex
 	failed *opencodecli.StreamError
 	killed bool
 	exit   *exec.ExitError
+	shells map[string]bool // background commands; true when already told
 }
 
-func (w *wire) Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
-	return w.inner.Output(ctx, binary, args...)
+func (*wire) Output(context.Context, string, ...string) ([]byte, error) {
+	return nil, errors.New("a worker runs one command only")
 }
 
-func (w *wire) Start(ctx context.Context, binary, dir string, args, env []string) (chattransport.Process, error) {
-	inner, err := w.inner.Start(ctx, binary, dir, args, env)
-	w.started <- err
-	if err != nil {
-		return nil, err
-	}
-	p := &process{Process: inner, wire: w}
+// Start hands over the process, which already runs with these arguments.
+func (w *wire) Start(context.Context, string, string, []string, []string) (chattransport.Process, error) {
+	p := &process{WorkerSession: w.session, wire: w}
 	p.out, p.in = io.Pipe()
 	go p.relay()
 	return p, nil
@@ -56,6 +53,32 @@ func (w *wire) failure() *opencodecli.StreamError {
 	return w.failed
 }
 
+// left notes a command that OpenCode moved to the background. The protocol says
+// when that happens, but not when the command ends.
+func (w *wire) left(shell string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.shells == nil {
+		w.shells = map[string]bool{}
+	}
+	if shell != "" && !w.shells[shell] {
+		w.shells[shell] = false
+	}
+}
+
+// newShells says whether commands were left in the background since it was last
+// asked.
+func (w *wire) newShells() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	found := false
+	for shell, told := range w.shells {
+		found = found || !told
+		w.shells[shell] = true
+	}
+	return found
+}
+
 // exited returns how the process ended. ended is false when it ended well, or
 // because Marshal stopped it.
 func (w *wire) exited() (exit *exec.ExitError, ended bool) {
@@ -65,7 +88,7 @@ func (w *wire) exited() (exit *exec.ExitError, ended bool) {
 }
 
 type process struct {
-	chattransport.Process
+	*driver.WorkerSession
 	wire *wire
 	out  *io.PipeReader
 	in   *io.PipeWriter
@@ -77,15 +100,18 @@ func (p *process) Kill() error {
 	p.wire.mu.Lock()
 	p.wire.killed = true
 	p.wire.mu.Unlock()
-	return p.Process.Kill()
+	return p.WorkerSession.Kill()
 }
 
 func (p *process) Wait() error {
-	err := p.Process.Wait()
+	err := p.WorkerSession.Wait()
 	_ = p.out.Close() // nobody reads any more
 	p.wire.mu.Lock()
 	defer p.wire.mu.Unlock()
 	errors.As(err, &p.wire.exit)
+	if detail := chattransport.LastDiagnosticLine(p.Stderr()); err != nil && detail != "" {
+		return fmt.Errorf("%w: %s", err, detail)
+	}
 	return err
 }
 
@@ -103,38 +129,39 @@ type reply struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
 	Error  json.RawMessage `json:"error"`
+	Params struct {
+		Update struct {
+			Status string `json:"status"`
+			Output struct {
+				Metadata struct {
+					Status string `json:"status"`
+					Shell  string `json:"shellID"`
+				} `json:"metadata"`
+			} `json:"rawOutput"`
+		} `json:"update"`
+	} `json:"params"`
 }
 
 // relay passes the agent's messages on, in their order.
 func (p *process) relay() {
-	lines := bufio.NewScanner(p.Process.Stdout())
+	lines := bufio.NewScanner(p.WorkerSession.Stdout())
 	lines.Buffer(make([]byte, 64<<10), maxLine)
 	for lines.Scan() {
 		line := lines.Bytes()
 		var m reply
-		if json.Unmarshal(line, &m) == nil && m.Method == "" && len(m.ID) > 0 {
-			p.wire.note(m.Error)
+		if json.Unmarshal(line, &m) == nil {
+			switch update := m.Params.Update; {
+			case m.Method == "" && len(m.ID) > 0:
+				p.wire.note(m.Error)
+			case m.Method == "session/update" && update.Status == "completed" && update.Output.Metadata.Status == "running":
+				p.wire.left(update.Output.Metadata.Shell)
+			}
 		}
 		if _, err := p.in.Write(append(line[:len(line):len(line)], '\n')); err != nil {
 			return
 		}
 	}
 	_ = p.in.CloseWithError(lines.Err()) // nil is the ordinary end
-}
-
-// choices are the settings of a task's model, which is "provider/model" or
-// "provider/model#variant". `opencode acp` has no launch option for it, and a
-// configured default would lose to a model that the owner's agent names.
-func choices(model string) []chattransport.Choice {
-	model, variant, _ := strings.Cut(strings.TrimSpace(model), "#")
-	if model == "" {
-		return nil
-	}
-	out := []chattransport.Choice{{Option: chattransport.OptionModel, Value: model}}
-	if variant != "" {
-		out = append(out, chattransport.Choice{Option: chattransport.OptionLevel, Value: variant})
-	}
-	return out
 }
 
 // note keeps an error reply in the form today's worker command reports it.
