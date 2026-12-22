@@ -56,6 +56,56 @@ function createConsoleRuns(dependencies) {
   let generation = 0, signature, evidence = [], message = "";
   let timer, keyboardFocus, disposed = false;
   const rows = new Map();
+  // What the open sheet has shown: each task's state, and the order of the
+  // rows. The first list of an open sheet is where motion starts from.
+  let seen = null, order = [], ghost = null;
+
+  // Motion follows a row that is new or changed, never a repaint. The system's
+  // Reduce motion setting keeps a short fade and drops every movement.
+  function calm() {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function moves(el) { return !document.hidden && typeof el.animate === "function"; }
+  function appear(el) {
+    if (moves(el)) el.animate({opacity: [0, 1]}, {duration: calm() ? 150 : 180, easing: "ease-out"});
+  }
+  function blink(el) {
+    if (moves(el)) el.animate({opacity: [1, 0]}, {duration: calm() ? 150 : 300, easing: "ease-out", pseudoElement: "::after"});
+  }
+
+  // places notes where the rows stand if the next list puts them in another
+  // order. A long list jumps, and so does everything under Reduce motion.
+  function places(next) {
+    const kept = order.filter(id => next.includes(id)), after = next.filter(id => kept.includes(id));
+    order = next;
+    if (next.length > 20 || kept.every((id, i) => id === after[i]) || calm()) return [];
+    return kept.map(id => rows.get(id)).filter(row => row && moves(row.item))
+      .map(row => ({row, was: row.item.getBoundingClientRect()}));
+  }
+  function slide(from) {
+    for (const {row} of from) row.slide?.cancel();
+    const now = from.map(({row}) => row.item.getBoundingClientRect());
+    from.forEach(({row, was}, i) => {
+      const y = was.top - now[i].top;
+      if (y) row.slide = row.item.animate({transform: [`translateY(${y}px)`, "none"]}, {duration: 180, easing: "ease-out"});
+    });
+  }
+
+  // The sheet itself closes at once. A picture of it, which nobody can reach,
+  // sinks away in its place.
+  function sink() {
+    if (!moves(element) || calm()) return;
+    ghost?.remove();
+    const picture = ghost = element.cloneNode(true);
+    picture.classList.add("cr-ghost");
+    picture.inert = true;
+    picture.setAttribute("aria-hidden", "true");
+    element.after(picture);
+    picture.scrollTop = element.scrollTop;
+    const leave = picture.animate({opacity: [1, 0], transform: ["none", "translateY(16px)"]},
+      {duration: 180, easing: "ease-out", fill: "forwards"});
+    leave.onfinish = () => picture.remove();
+  }
 
   function update(next, config = {}) {
     if (disposed) return;
@@ -63,7 +113,7 @@ function createConsoleRuns(dependencies) {
     const current = config.runId || caps.find(c => c.target.kind === "run" && c.runId)?.runId;
     const mode = next.top.workMode?.toLowerCase() === "manual";
     if (frame && (run !== current || manual !== mode || next.top.project !== frame.top.project)) {
-      close(false);
+      close(false, true);
     }
     frame = next;
     options = config;
@@ -213,6 +263,7 @@ function createConsoleRuns(dependencies) {
       const id = p.title.split(" ")[0];
       if (id && !tasks.has(id)) tasks.set(id, {id, title: p.title, state: "paused", note: join(p.progress, p.kept)});
     }
+    const current = new Set(tasks.keys());
     const byID = new Map();
     for (const e of evidence) {
       byID.set(e.task, e);
@@ -222,6 +273,9 @@ function createConsoleRuns(dependencies) {
     }
     const active = document.activeElement;
     const inside = element.contains(active);
+    const from = places([...tasks.keys()]);
+    const known = seen;
+    seen ||= new Map();
     for (const [id, row] of rows) {
       if (!tasks.has(id)) {
         row.item.remove();
@@ -242,6 +296,13 @@ function createConsoleRuns(dependencies) {
       row.title.textContent = task.title || id;
       row.state.textContent = state;
       row.state.className = "cr-state " + (["failed", "blocked", "building", "working", "paused", "returned"].includes(state) ? "cr-" + state : "");
+      // Earlier runs come and go with the details read. They are never news.
+      if (known && !known.has(id)) {
+        if (current.has(id)) appear(row.item);
+      } else if (known && known.get(id) !== state) {
+        blink(row.toggle);
+      }
+      seen.set(id, state);
       row.toggle.setAttribute("aria-expanded", String(expanded));
       row.detail.hidden = !expanded;
       if (expanded) {
@@ -262,6 +323,7 @@ function createConsoleRuns(dependencies) {
       }
       row.meta.textContent = join(id, task.writer, task.model, task.effort);
     }
+    slide(from);
     status.textContent = message || (selected && !tasks.has(selected) ? "This task is unavailable." :
       !tasks.size ? (manual ? "No runs." : "No tasks.") : "");
     if (inside && !element.contains(document.activeElement)) {
@@ -316,6 +378,7 @@ function createConsoleRuns(dependencies) {
     if (trigger !== from) trigger?.setAttribute("aria-expanded", "false");
     trigger = from;
     trigger?.setAttribute("aria-expanded", "true");
+    ghost?.remove();
     keyboardFocus = keyboard;
     element.hidden = false;
     refresh();
@@ -326,13 +389,16 @@ function createConsoleRuns(dependencies) {
       select(id, keyboard);
     }
   }
-  function close(restore) {
+  function close(restore, now) {
     if (element.hidden) return;
     cancel();
+    if (!now) sink();
     generation++;
     signature = undefined;
     selected = "";
     evidence = [];
+    seen = null;
+    order = [];
     rows.clear();
     list.replaceChildren();
     element.hidden = true;
@@ -370,5 +436,10 @@ function createConsoleRuns(dependencies) {
     }, 1400);
   });
   return {element, update, open, outside, escape, sent: () => close(false),
-    close: () => close(true), dispose() { disposed = true; close(false); element.remove(); }};
+    close: () => close(true), dispose() {
+      disposed = true;
+      close(false, true);
+      ghost?.remove();
+      element.remove();
+    }};
 }

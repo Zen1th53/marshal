@@ -12,3 +12,9 @@
 #console-shell .cc-item span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #console-shell .cc-feedback, #console-shell .cc-reason, #console-shell .cc-item { color:var(--muted); font:13px/1.5 var(--sans); }
 #console-shell .console-compose [hidden] { display:none; }
+#console-shell .cc-submit { transition:transform var(--motion-fast) var(--motion-ease); }
+#console-shell .cc-submit:active { transform:scale(.94); }
+@media (prefers-reduced-motion:reduce) {
+  #console-shell .cc-submit { transition:none; }
+  #console-shell .cc-submit:active { transform:none; }
+}

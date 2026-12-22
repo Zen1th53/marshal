@@ -96,7 +96,13 @@ function createConsoleComposer() {
     }
   });
 
-  let queueKey;
+  // A message that joins the queue fades in once. The queue is drawn anew on
+  // every change, so the messages it already showed stay as they are.
+  function appear(el) {
+    if (!document.hidden && typeof el.animate === "function") el.animate({opacity: [0, 1]}, {duration: 120, easing: "ease-out"});
+  }
+
+  let queueKey, queued = null;
   function update(next) {
     state = next;
     input.placeholder = state.mode === "auto" ? "Add a note for Marshal" : "Message Marshal";
@@ -114,7 +120,9 @@ function createConsoleComposer() {
         if (state.edit) chip.append(button("Edit", () => state.edit(item.id)));
         if (state.remove) chip.append(button("Remove", () => invoke(() => state.remove(item.id))));
         queue.append(chip);
+        if (queued && !queued.has(item.id)) appear(chip);
       }
+      queued = new Set(items.map(x => x.id));
     }
     controls();
   }

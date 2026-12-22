@@ -55,11 +55,22 @@
   grid-template-columns: minmax(0, 1fr) fit-content(42%);
   gap: 2px 12px;
   align-items: center;
+  position: relative;
   width: 100%;
   min-height: 56px;
   text-align: left;
   padding: 9px 10px;
   color: inherit;
+}
+/* Shown for a moment when the task's state changes. */
+.console-runs .cr-row::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--cr-accent) 22%, transparent);
+  opacity: 0;
+  pointer-events: none;
 }
 .console-runs .cr-title { font-weight: 500; }
 .console-runs .cr-row[aria-expanded="false"] .cr-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -94,6 +105,6 @@
   .console-runs .cr-row { column-gap: 6px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .console-runs { animation: cr-rise .2s ease-out; }
+  .console-runs:not(.cr-ghost) { animation: cr-rise var(--motion-panel) var(--motion-ease); }
   @keyframes cr-rise { from { opacity: 0; transform: translateY(16px); } }
 }
