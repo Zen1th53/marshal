@@ -6281,8 +6281,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "a420fc586f1455c68f38d3f4ad64e0bf2d7d7a71f0f6351f99fd2f2b57e1fd6f",
-      "bytes": 102134
+      "sha256": "2f5d04be9dea8d628a0bf4f8358f371b6ff352a28e7423753aa28ca5ac3e9061",
+      "bytes": 102237
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -6576,8 +6576,13 @@
     },
     {
       "path": "internal/app/task_states_now.go",
-      "sha256": "e38a267a9a2161e9d4571d5896bccc9db995cc79c52175f50ce13abf8e71d4b6",
-      "bytes": 5256
+      "sha256": "9af6a4de69fcc8a40a9d2792bb9bb29a223743ddc27c5fb7fb5219dcb76d4dfa",
+      "bytes": 6396
+    },
+    {
+      "path": "internal/app/task_states_now_test.go",
+      "sha256": "79be7054c30049c771528400fa5a3d286e09ae3cdc822a7a2d7fa434b6f69581",
+      "bytes": 981
     },
     {
       "path": "internal/app/testdata/agy_four_provider_marshal_draft.json",
@@ -26051,7 +26056,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "3c782132a7ceb1aa22e1a4bd73d82d175d5a43211c6929e93c9b034794dcaf0f",
+      "sha256": "c4880a95f790a7a27e9bd5e984514cc68aec917407018f420eb934849d8748a6",
       "bytes": 672944
     },
     {
