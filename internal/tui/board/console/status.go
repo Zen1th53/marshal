@@ -256,22 +256,6 @@ func preserveStatusEmoji(s, masked string, strip func(string) string) string {
 	return masked
 }
 
-// displayedLimit returns the status-line limit text and remaining percentage
-// for the active window (weekly when reported, otherwise the 5-hour fallback).
-// Marshal uses -1 for unknown.
-func displayedLimit(m vm.Marshal) (string, int, bool) {
-	if m.Provider == "" || m.LimitsStale {
-		return "", -1, false
-	}
-	if m.WeeklyPct >= 0 && m.WeeklyPct <= 100 {
-		return fmt.Sprintf("wk %d%% left", m.WeeklyPct), m.WeeklyPct, true
-	}
-	if m.Limit5hPct >= 0 && m.Limit5hPct <= 100 {
-		return fmt.Sprintf("5h %d%% left", m.Limit5hPct), m.Limit5hPct, true
-	}
-	return "", -1, false
-}
-
 // statusLinkMarker is the indicator RedactBoardLinks leaves for a hidden
 // Board credential.
 const statusLinkMarker = "?t=…"
@@ -286,16 +270,75 @@ func (v StatusView) label(s string) string {
 	return s
 }
 
+func statusTokens(n int64) string {
+	if n < 1000 {
+		return strconv.FormatInt(n, 10) + " tok"
+	}
+	unit, step := "k", int64(100)
+	if n >= 999950 {
+		unit, step = "M", 100000
+	}
+	tenths := n / step
+	if n%step >= step/2 {
+		tenths++
+	}
+	return strings.TrimSuffix(fmt.Sprintf("%d.%d", tenths/10, tenths%10), ".0") + unit + " tok"
+}
+
+type statusReadings struct {
+	text               map[string]string
+	status             vm.ConsoleStatus
+	shortTask, workers string
+}
+
+// The projection already selected the account, masked its name and checked
+// access and freshness. Only translate generated glyphs for ASCII terminals.
+func (v StatusView) quotaText(s string) string {
+	if v.ASCII {
+		return strings.NewReplacer(" · ", " - ", "·", " ", "…", "~").Replace(s)
+	}
+	return s
+}
+
+func (v StatusView) quota(status vm.ConsoleStatus, tier vm.StatusTier, beside bool) (limits, resets string, tone vm.Tone) {
+	l, r := status.Limits, status.Resets
+	if l != nil {
+		limits = v.quotaText([...]string{l.Full, l.Medium, l.Short}[tier])
+	}
+	if r == nil {
+		return limits, "", vm.ToneNone
+	}
+	if beside && l != nil && l.Timed && tier == vm.StatusFull {
+		if alt := r.BesideLimits; alt != nil {
+			return limits, v.quotaText(alt.Full), alt.Tone
+		}
+		return limits, "", vm.ToneNone
+	}
+	return limits, v.quotaText([...]string{r.Full, r.Medium, r.Short}[tier]), r.Tone
+}
+
 // values is shared by the editor previews and the fitted line.
-func (v StatusView) values(b vm.Board) map[string]string {
+func (v StatusView) values(b vm.Board) statusReadings {
+	r := statusReadings{status: vm.ProjectConsole(b).Status}
 	m, p, h := b.Marshal, b.Plan, b.System
 	// Each field can be structured JSON. Check the join too, since a
 	// flag in the provider can take its value from the model.
 	engine := statusText(m.Provider) + " " + statusText(m.Model)
+	if strings.TrimSpace(m.Model) != "" && strings.TrimSpace(m.Effort) != "" {
+		engine += v.glyph(" · ", " - ") + statusText(m.Effort)
+	}
 	out := map[string]string{
 		"engine": v.label(engine),
 		"path":   v.label(b.Top.Project),
 		"branch": v.label(v.Branch),
+	}
+	r.text = out
+	out["limits"], out["resets"], _ = v.quota(r.status, vm.StatusFull, false)
+	if rate := r.status.Rate; rate != nil {
+		out["rate"] = fmt.Sprintf("%d t/s", *rate)
+		if *rate == 0 {
+			out["rate"] = "<1 t/s"
+		}
 	}
 	if out["branch"] != "" && v.Dirty != nil && *v.Dirty > 0 {
 		out["branch"] += fmt.Sprintf(" ?%d", *v.Dirty)
@@ -306,39 +349,35 @@ func (v StatusView) values(b vm.Board) map[string]string {
 		out["mode"] = b.Top.WorkMode
 	}
 	if m.Provider != "" {
-		limit, _, _ := displayedLimit(m)
 		for _, l := range b.Limits {
 			if l.Provider == m.Provider && l.Dispatch {
-				if l.State == vm.LimitNotSignedIn || l.State == vm.LimitNotInstalled {
-					limit = ""
-				} else if !l.Stale && l.Err == "" {
+				if l.State != vm.LimitNotSignedIn && l.State != vm.LimitNotInstalled && !l.Stale && l.Err == "" {
 					out["plan"] = v.label(l.Plan)
 				}
 				break
 			}
 		}
-		if limit != "" {
-			out["limits"] = limit
-		}
 	}
-	if out["mode"] == "manual" && !b.LastRun && p.Total > 0 && p.Done >= 0 && p.Done <= p.Total {
+	if out["mode"] == "manual" && !b.LastRun && r.status.Tasks != nil {
 		_, short := b.Top.DoneCounts(p.Done, p.Total)
+		r.shortTask = short
 		out["task"] = short
 		if b.Top.Built == 0 && b.Top.Failed == 0 {
 			n := int(math.Round(5 * float64(p.Done) / float64(p.Total)))
 			out["task"] += " " + strings.Repeat(v.glyph("█", "#"), n) + strings.Repeat(v.glyph("░", "-"), 5-n)
 		}
+		if b.Top.Workers > 0 && b.Lanes.Max > 0 {
+			r.workers = v.glyph(" · ", " - ") + fmt.Sprintf("workers %d/%d", b.Top.Workers, b.Lanes.Max)
+			out["task"] += r.workers
+		}
 	}
-	if m.ContextWindow > 0 && m.ContextPct >= 0 && m.ContextPct <= 100 {
+	if r.status.ContextPct != nil {
 		n := (6*m.ContextPct + 50) / 100
 		bar := v.glyph("━", "-")
 		out["ctx"] = fmt.Sprintf("%s%d%%%s", strings.Repeat(bar, n), m.ContextPct, strings.Repeat(bar, 6-n))
 	}
-	if m.ContextUsed > 0 {
-		out["tokens"] = strconv.Itoa(m.ContextUsed)
-		if m.ContextUsed >= 1000 && m.ContextUsed%1000 == 0 {
-			out["tokens"] = fmt.Sprintf("%dK", m.ContextUsed/1000)
-		}
+	if r.status.Tokens != nil {
+		out["tokens"] = statusTokens(*r.status.Tokens)
 	}
 	// Use the host view's warm range. A guard without a reading is not
 	// a temperature measurement.
@@ -355,5 +394,5 @@ func (v StatusView) values(b vm.Board) map[string]string {
 	if !clock.IsZero() {
 		out["time"] = clock.Format("15:04")
 	}
-	return out
+	return r
 }

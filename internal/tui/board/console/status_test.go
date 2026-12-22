@@ -22,6 +22,7 @@ func statusFixture() (StatusView, vm.Board) {
 	dirty := 2
 	v := StatusView{StatusEditor: StatusEditor{Preference: settingscatalog.DefaultConsolePreference(), Open: true}, Keys: true, Branch: "topic", Dirty: &dirty}
 	b := vm.Board{
+		Now:     time.Date(2026, 1, 1, 12, 45, 0, 0, time.UTC),
 		Screen:  vm.ScreenRunning,
 		Top:     vm.TopBar{WorkMode: "manual", Project: "src", Clock: time.Date(2026, 1, 1, 12, 45, 0, 0, time.UTC)},
 		Marshal: vm.Marshal{Provider: "codex", Model: "model", ContextPct: 34, ContextUsed: 68000, ContextWindow: 200000, WeeklyPct: 51, Limit5hPct: -1},
@@ -56,6 +57,8 @@ func TestStatusGolden(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			v, b := statusFixture()
 			v.Light = tc.light
+			b.Marshal.Rate = new(41.8)
+			b.Limits[0].Rows = []vm.LimitRow{{Window: "weekly", PercentLeft: 51, ResetsAt: b.Now.Add(65 * time.Minute)}}
 			panel := v.Panel(b, tc.cols, tc.rows-3)
 			if len(panel) != tc.ph {
 				t.Fatalf("height %d", len(panel))
@@ -154,11 +157,11 @@ func TestStatusFit(t *testing.T) {
 	b.System.TempC = 82
 	slices.Reverse(v.Preference.Layout)
 	saved := slices.Clone(v.Preference.Layout)
-	values := v.values(b)
+	values := v.values(b).text
 	full := v.Line(b, 200)
 	last := -1
 	for _, s := range saved {
-		// Nothing measures these yet, so they must take no room at all.
+		// This fixture has no speed or reset measurements.
 		if s.ID == "rate" || s.ID == "resets" {
 			if values[s.ID] != "" {
 				t.Fatalf("%s shows %q", s.ID, values[s.ID])
@@ -175,6 +178,15 @@ func TestStatusFit(t *testing.T) {
 	for _, id := range vm.TerminalStatusDropOrder(false) {
 		if values[id] == "" {
 			continue // Checked above.
+		}
+		// Bars and the model name give way before the next whole segment.
+		if id == "tokens" {
+			room -= 12
+			values["ctx"], values["task"] = "34%", "2/5"
+		}
+		if id == "plan" {
+			room -= 6
+			values["engine"] = "codex"
 		}
 		wanted := " " + values[id] + " "
 		if !strings.Contains(v.Line(b, room), wanted) || strings.Contains(v.Line(b, room-1), wanted) {
@@ -203,8 +215,10 @@ func TestStatusFit(t *testing.T) {
 
 func TestStatusAvailability(t *testing.T) {
 	v, b := statusFixture()
-	if got := (StatusView{}).values(vm.Board{}); got["mode"] != "" || got["limits"] != "" || got["host"] != "" {
-		t.Fatal(got)
+	for id, value := range (StatusView{}).values(vm.Board{}).text {
+		if value != "" {
+			t.Fatalf("empty board shows %s: %q", id, value)
+		}
 	}
 	b.Marshal.ContextWindow = 0
 	b.Marshal.ContextUsed = 0
@@ -214,7 +228,7 @@ func TestStatusAvailability(t *testing.T) {
 	b.System.ThermalGuard = true
 	b.System.TempC = -1
 	v.Branch = ""
-	values := v.values(b)
+	values := v.values(b).text
 	for _, id := range []string{"branch", "ctx", "limits", "plan", "task", "host", "tokens"} {
 		if values[id] != "" {
 			t.Errorf("unexpected %s %q", id, values[id])
@@ -225,15 +239,15 @@ func TestStatusAvailability(t *testing.T) {
 	b.Top.WorkMode = "manual"
 	b.Top.Failed = 1
 	b.Plan.Done = 0
-	values = v.values(b)
-	if values["limits"] != "5h 0% left" || values["host"] != "cpu 75%" || values["task"] != "1 failed" {
+	values = v.values(b).text
+	if values["limits"] != "5h 100% used" || values["host"] != "cpu 75%" || values["task"] != "1 failed" {
 		t.Fatal(values)
 	}
 	b.Marshal.LimitsStale = true
 	b.System = vm.System{TempC: 69, CPUPct: 74}
 	b.Top.Failed, b.Top.Built = 0, 1
-	values = v.values(b)
-	if values["host"] != "" || values["limits"] != "" || values["task"] != "1 built" {
+	values = v.values(b).text
+	if values["host"] != "" || values["limits"] != "5h 100% used stale" || values["task"] != "1 built" {
 		t.Fatal(values)
 	}
 }
@@ -330,19 +344,19 @@ func TestStatusTokensMeasurement(t *testing.T) {
 	b.Marshal.ContextPct = 34
 	b.Plan.TokensKnown = true
 	b.Plan.Tokens = 12000
-	if got := v.values(b)["tokens"]; got != "68K" {
-		t.Fatalf("distinct context/run totals: got %q, want %q", got, "68K")
+	if got := v.values(b).text["tokens"]; got != "68k tok" {
+		t.Fatalf("distinct context/run totals: got %q, want %q", got, "68k tok")
 	}
 
 	b.Marshal.ContextUsed = 64600
-	if got := v.values(b)["tokens"]; got != "64600" {
-		t.Fatalf("non-round context tokens: got %q, want %q", got, "64600")
+	if got := v.values(b).text["tokens"]; got != "64.6k tok" {
+		t.Fatalf("non-round context tokens: got %q, want %q", got, "64.6k tok")
 	}
 
 	b.Marshal.ContextUsed = 82000
 	b.Marshal.ContextWindow = 0
 	b.Marshal.ContextPct = -1
-	if vals := v.values(b); vals["tokens"] != "82K" || vals["ctx"] != "" {
+	if vals := v.values(b).text; vals["tokens"] != "82k tok" || vals["ctx"] != "" {
 		t.Fatalf("context used without window: tokens=%q ctx=%q", vals["tokens"], vals["ctx"])
 	}
 
@@ -352,7 +366,7 @@ func TestStatusTokensMeasurement(t *testing.T) {
 		b.Marshal.ContextPct = 34
 		b.Plan.TokensKnown = true
 		b.Plan.Tokens = 95000
-		if got := v.values(b)["tokens"]; got != "" {
+		if got := v.values(b).text["tokens"]; got != "" {
 			t.Fatalf("missing context (%d) with run total: got %q, want empty", missing, got)
 		}
 	}
@@ -363,11 +377,11 @@ func TestStatusTokensMeasurement(t *testing.T) {
 	b.Plan.TokensKnown = true
 	b.Plan.Tokens = 95000
 	b.Marshal.ContextUsed = 0
-	if vals := v.values(b); vals["tokens"] != "" || vals["task"] != "" {
+	if vals := v.values(b).text; vals["tokens"] != "" || vals["task"] != "" {
 		t.Fatalf("previous run without live context: tokens=%q task=%q", vals["tokens"], vals["task"])
 	}
 	b.Marshal.ContextUsed = 68000
-	if vals := v.values(b); vals["tokens"] != "68K" || vals["task"] != "" {
+	if vals := v.values(b).text; vals["tokens"] != "68k tok" || vals["task"] != "" {
 		t.Fatalf("previous run with live context: tokens=%q task=%q", vals["tokens"], vals["task"])
 	}
 }
@@ -379,14 +393,14 @@ func TestStatusLimitsWarning(t *testing.T) {
 		wantText       string
 		wantWarn       bool
 	}{
-		{"weekly-26", 26, -1, "wk 26% left", false},
-		{"weekly-25", 25, -1, "wk 25% left", true},
-		{"weekly-0", 0, -1, "wk 0% left", true},
-		{"5h-26", -1, 26, "5h 26% left", false},
-		{"5h-25", -1, 25, "5h 25% left", true},
-		{"5h-0", -1, 0, "5h 0% left", true},
-		{"weekly-independent-of-low-5h", 26, 10, "wk 26% left", false},
-		{"weekly-warn-independent-of-high-5h", 25, 90, "wk 25% left", true},
+		{"weekly-26", 26, -1, "wk 74% used", false},
+		{"weekly-25", 25, -1, "wk 75% used", true},
+		{"weekly-0", 0, -1, "wk 100% used", true},
+		{"5h-26", -1, 26, "5h 74% used", false},
+		{"5h-25", -1, 25, "5h 75% used", true},
+		{"5h-0", -1, 0, "5h 100% used", true},
+		{"weekly-independent-of-low-5h", 26, 10, "5h 90% used · wk 74% used", false},
+		{"weekly-warn-independent-of-high-5h", 25, 90, "5h 10% used · wk 75% used", true},
 	}
 	for _, light := range []bool{false, true} {
 		theme := "dark"
@@ -432,7 +446,7 @@ func TestStatusPlanAccountState(t *testing.T) {
 				{Provider: "codex", State: tc.state, Plan: "Team", Dispatch: true},
 				{Provider: "codex", State: vm.LimitUsable, Plan: "Pro", Dispatch: false},
 			}
-			if got := v.values(b)["plan"]; got != tc.wantPlan {
+			if got := v.values(b).text["plan"]; got != tc.wantPlan {
 				t.Fatalf("state %q: got plan %q, want %q", tc.state, got, tc.wantPlan)
 			}
 			line := statusSGR.ReplaceAllString(v.RenderLine(b, 120), "")
@@ -451,25 +465,29 @@ func TestStatusPlanAccountState(t *testing.T) {
 				weekly, fiveHr int
 				text           string
 			}{
-				{51, 12, "wk 51% left"},
-				{-1, 12, "5h 12% left"},
-				{0, 12, "wk 0% left"},
-				{-1, 0, "5h 0% left"},
+				{51, 12, "5h 88% used · wk 49% used"},
+				{-1, 12, "5h 88% used"},
+				{0, 12, "5h 88% used · wk 100% used"},
+				{-1, 0, "5h 100% used"},
 			} {
 				b.Marshal.WeeklyPct, b.Marshal.Limit5hPct = window.weekly, window.fiveHr
 				want := window.text
 				if tc.wantPlan == "" {
 					want = ""
 				}
-				if got := v.values(b)["limits"]; got != want {
+				if got := v.values(b).text["limits"]; got != want {
 					t.Errorf("quota %q, want %q", got, want)
+				}
+				smallPanel := statusSGR.ReplaceAllString(strings.Join(v.Panel(b, 120, 37), "\n"), "")
+				if want == "" && strings.Contains(smallPanel, "% used") || want != "" && !strings.Contains(smallPanel, vm.ProjectConsole(b).Status.Limits.Short) {
+					t.Errorf("unexpected narrow quota preview: %q", smallPanel)
 				}
 				for surface, output := range map[string]string{
 					"line":  v.RenderLine(b, 120),
-					"panel": strings.Join(v.Panel(b, 120, 37), "\n"),
+					"panel": strings.Join(v.Panel(b, 160, 37), "\n"),
 				} {
 					raw := statusSGR.ReplaceAllString(output, "")
-					if (want == "" && strings.Contains(raw, "% left")) || (want != "" && !strings.Contains(raw, want)) {
+					if (want == "" && strings.Contains(raw, "% used")) || (want != "" && !strings.Contains(raw, want)) {
 						t.Errorf("%s: expected quota %q in %q", surface, want, raw)
 					}
 				}
@@ -624,7 +642,7 @@ func TestStatusEngineRedaction(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			v, b := statusFixture()
 			b.Marshal.Provider, b.Marshal.Model = tc.provider, tc.model
-			if v.values(b)["engine"] != tc.want {
+			if v.values(b).text["engine"] != tc.want {
 				t.Error("unexpected engine label")
 			}
 			check := func(surface, output string) {
@@ -713,6 +731,104 @@ func TestStatusFooterTones(t *testing.T) {
 					}
 				})
 			}
+		}
+	}
+}
+
+func TestStatusQuotaResize(t *testing.T) {
+	v, b := statusFixture()
+	v.Preference.Layout = settingscatalog.StatusLayout("resets", "mode", "limits")
+	saved := slices.Clone(v.Preference.Layout)
+	b.Marshal.Limit5hPct, b.Marshal.WeeklyPct = 58, 20
+	b.Limits[0].Label = "~/.codex"
+	b.Limits[0].Rows = []vm.LimitRow{
+		{Window: "5h", PercentLeft: 58, ResetsAt: b.Now.Add(65 * time.Minute)},
+		{Window: "weekly", PercentLeft: 20, ResetsAt: b.Now.Add(51 * time.Hour)},
+	}
+	for _, several := range []bool{false, true} {
+		if several {
+			b.Limits[0].Rows[1].PercentLeft = 0
+			b.Marshal.WeeklyPct = 0
+			b.Limits[0].State = vm.LimitOut
+			b.Limits[0].Email = "dev…@example.com"
+			b.Limits = append(b.Limits, vm.ProviderLimits{Provider: "codex", Label: "~/.codex-2", State: vm.LimitUsable, Rows: []vm.LimitRow{{Window: "5h", PercentLeft: 60}}})
+		}
+		for _, ascii := range []bool{false, true} {
+			v.ASCII = ascii
+			wide := statusRow(t, v.RenderLine(b, 120), 120)
+			if several {
+				if !strings.Contains(wide, v.glyph("next dev…@example.com", "next dev~@example.com")) || !strings.Contains(wide, "room 1/2") {
+					t.Fatal(wide)
+				}
+			} else if !strings.Contains(wide, "5h 42% used (1h05m)"+v.glyph(" · ", " - ")+"wk 80% used (2d3h)") || strings.Contains(wide, "resets") {
+				t.Fatal(wide)
+			}
+			medium, short := false, false
+			for w := 120; w >= 1; w-- {
+				line := statusRow(t, v.RenderLine(b, w), w)
+				if strings.Count(line, "2d3h") > 1 || strings.Count(line, "1h05m") > 1 || strings.Contains(line, ".codex") ||
+					!several && strings.Contains(line, "room ") || ascii && strings.ContainsAny(line, "·…›") {
+					t.Fatalf("at %d: %q", w, line)
+				}
+				if !several {
+					medium = medium || strings.Contains(line, "resets 2d3h"+v.glyph(" › ", " > ")+"manual"+v.glyph(" › ", " > ")+"5h 42% used") && !strings.Contains(line, "1h05m")
+					short = short || strings.Contains(line, "resets 2d3h") && strings.Contains(line, "wk 80% used") && !strings.Contains(line, "5h")
+				}
+			}
+			if !several && (!medium || !short) {
+				t.Fatalf("missing tiers: medium=%v short=%v", medium, short)
+			}
+			if got := statusRow(t, v.RenderLine(b, 120), 120); got != wide || !slices.Equal(saved, v.Preference.Layout) {
+				t.Fatal(got)
+			}
+		}
+	}
+}
+
+func TestStatusMeasuredInputs(t *testing.T) {
+	v, b := statusFixture()
+	v.Preference.Layout = settingscatalog.StatusLayout("mode", "rate", "task", "engine", "tokens", "resets")
+	b.Marshal.Effort = "high"
+	b.Marshal.Rate = new(0.6)
+	b.Top.Workers, b.Lanes.Max = 3, 12
+	b.Limits[0].Rows = []vm.LimitRow{{Window: "weekly", PercentLeft: 51, ResetsAt: b.Now.Add(65 * time.Minute)}}
+	for _, ascii := range []bool{false, true} {
+		v.ASCII = ascii
+		sep := v.glyph(" · ", " - ")
+		line := statusRow(t, v.RenderLine(b, 120), 120)
+		panel := statusSGR.ReplaceAllString(strings.Join(v.Panel(b, 160, 37), "\n"), "")
+		for _, want := range []string{"<1 t/s", "codex model" + sep + "high", "workers 3/12", "68k tok", "resets 1h05m (13:50)"} {
+			if !strings.Contains(line, want) || !strings.Contains(panel, want) {
+				t.Fatalf("missing %q: %q\n%s", want, line, panel)
+			}
+		}
+	}
+	b.Marshal.Rate = nil
+	b.Top.WorkMode = "auto"
+	if line := v.Line(b, 120); !strings.Contains(line, "auto") || !strings.Contains(line, "resets 1h05m") || strings.Contains(line, "t/s") || strings.Contains(line, "workers") {
+		t.Fatal(line)
+	}
+	b.Limits[0].Rows[0].ResetsAt = b.Now.Add(-time.Minute)
+	if got := v.values(b).text; got["limits"] != "wk reset - awaiting reading" || got["resets"] != "" {
+		t.Fatal(got)
+	}
+	b.Marshal.Model = ""
+	b.Lanes.Max = 0
+	b.Limits[0].State = vm.LimitNotSignedIn
+	if got := v.values(b).text; got["rate"] != "" || got["task"] != "" || got["engine"] != "codex" || got["limits"] != "" || got["resets"] != "" {
+		t.Fatal(got)
+	}
+	b.Top.WorkMode = "manual"
+	for _, counts := range [][2]int{{0, 12}, {3, 0}} {
+		b.Top.Workers, b.Lanes.Max = counts[0], counts[1]
+		if strings.Contains(v.values(b).text["task"], "workers") {
+			t.Fatal(counts)
+		}
+	}
+	for n, want := range map[int]string{812: "812 tok", 1000: "1k tok", 12345: "12.3k tok", 999949: "999.9k tok", 999950: "1M tok", 1200000: "1.2M tok"} {
+		b.Marshal.ContextUsed = n
+		if got := v.values(b).text["tokens"]; got != want {
+			t.Errorf("%d: %q", n, got)
 		}
 	}
 }

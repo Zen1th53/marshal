@@ -2,6 +2,7 @@ package console
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -89,7 +90,8 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	if room <= 0 {
 		return ""
 	}
-	values := v.values(b)
+	r := v.values(b)
+	values := r.text
 	preview := vm.PreviewStatus(v.Preference.Layout)
 	ids := preview.Enabled
 	if preview.CompactMode {
@@ -106,21 +108,69 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		waits = fmt.Sprintf(" %d waits ", b.Top.Inbox)
 	}
 	extra := len(advanced) + len(waits)
-	// Count one separator per present segment except the first.
+	// Each segment has two spaces and shares a separator with its neighbour.
 	widths := make(map[string]int, len(ids))
 	width := -1
-	for _, id := range ids {
-		if s := values[id]; s != "" {
-			widths[id] = uniseg.StringWidth(s) + 3
+	set := func(id, text string) {
+		width -= widths[id]
+		widths[id] = 0
+		values[id] = text
+		if text != "" {
+			widths[id] = uniseg.StringWidth(text) + 3
 			width += widths[id]
 		}
 	}
+	showLimits, showResets := slices.Contains(ids, "limits"), slices.Contains(ids, "resets")
+	var resetTone vm.Tone
+	refit := func(tier vm.StatusTier) {
+		limits, resets, tone := v.quota(r.status, tier, showLimits)
+		if showLimits {
+			set("limits", limits)
+		}
+		if showResets {
+			set("resets", resets)
+			resetTone = tone
+		}
+	}
+	for _, id := range ids {
+		if id != "limits" && id != "resets" {
+			set(id, values[id])
+		}
+	}
+	refit(vm.StatusFull)
+	fits := func() bool { return max(0, width)+extra <= room }
 	for _, id := range vm.TerminalStatusDropOrder(preview.CompactMode) {
-		if max(0, width)+extra <= room {
+		if fits() {
 			break
 		}
-		width -= widths[id]
-		delete(widths, id)
+		// Follow the Web fit sequence. Bars yield before tokens, then
+		// workers, countdowns, model and the second window before plan.
+		switch id {
+		case "tokens":
+			if widths["task"] > 0 {
+				set("task", r.shortTask+r.workers)
+			}
+			if widths["ctx"] > 0 {
+				set("ctx", fmt.Sprintf("%d%%", b.Marshal.ContextPct))
+			}
+		case "plan":
+			if widths["task"] > 0 {
+				set("task", r.shortTask)
+			}
+			if !fits() {
+				refit(vm.StatusMedium)
+			}
+			if !fits() && widths["engine"] > 0 && b.Marshal.Provider != "" {
+				set("engine", v.label(b.Marshal.Provider))
+			}
+			if !fits() {
+				refit(vm.StatusShort)
+			}
+		}
+		if fits() {
+			break
+		}
+		set(id, "")
 	}
 	if width > room && preview.CompactMode && widths["host"] > 0 {
 		width -= widths["host"]
@@ -147,7 +197,7 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if line.Len() > 0 {
 			line.WriteString(v.paintStatus(v.glyph("›", ">"), statusMuted, true))
 		}
-		line.WriteString(v.renderSegment(id, values[id], b.Marshal))
+		line.WriteString(v.renderSegment(id, values[id], b.Marshal, r.status.Limits, resetTone))
 	}
 	left := room - max(0, width)
 	if extra <= left {
@@ -167,7 +217,7 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 }
 
 // renderSegment adds color only after the whole plain segment fits.
-func (v StatusView) renderSegment(id, value string, m vm.Marshal) string {
+func (v StatusView) renderSegment(id, value string, m vm.Marshal, limits *vm.LimitsStatus, resetTone vm.Tone) string {
 	paint := func(s string, tone statusTone) string { return v.paintStatus(s, tone, true) }
 	tone := statusNormal
 	switch id {
@@ -176,7 +226,15 @@ func (v StatusView) renderSegment(id, value string, m vm.Marshal) string {
 	case "plan", "time":
 		tone = statusMuted
 	case "limits":
-		if _, pct, ok := displayedLimit(m); ok && pct <= 25 {
+		pct := m.WeeklyPct
+		if pct < 0 || pct > 100 {
+			pct = m.Limit5hPct
+		}
+		if limits != nil && !limits.Stale && pct >= 0 && pct <= 25 {
+			tone = statusWarn
+		}
+	case "resets":
+		if resetTone == vm.ToneBad || resetTone == vm.ToneWarn {
 			tone = statusWarn
 		}
 	case "host":
