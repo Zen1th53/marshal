@@ -41,46 +41,73 @@ func (f *nativeTransportFixture) Send(context.Context, chattransport.Turn) error
 }
 func (f *nativeTransportFixture) SessionID() string { return f.session.SessionID }
 
-func TestNativeTransportReattachKeepsProcessAndPendingTurn(t *testing.T) {
-	n := NewNativeTransport()
-	defer n.Close()
+func (f *nativeTransportFixture) Permissions() <-chan chattransport.PermissionAsk { return nil }
+
+func (f *nativeTransportFixture) launch(session chattransport.Session, cleanup func()) HostChatLaunch {
+	return HostChatLaunch{Provider: "provider", Session: session, Cleanup: cleanup,
+		Driver: TransportDriver("provider", func(string) (chattransport.Transport, error) { return f, nil })}
+}
+
+func nativeTestHost(t *testing.T) *ExecutionHost {
+	t.Helper()
+	rt, err := Open(t.Context(), diffTestRepo(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = rt.Close() })
+	h, err := NewExecutionHost(rt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = h.Shutdown(context.Background()) })
+	return h
+}
+
+func TestNativeChatHasOneProcessForEveryView(t *testing.T) {
+	h := nativeTestHost(t)
+	n := h.NativeTransport()
 	fixture := &nativeTransportFixture{events: make(chan chattransport.Event, 8)}
 	session := chattransport.Session{Binary: "/provider", Dir: t.TempDir(), Args: []string{"--model", "selected", "literal argument"}, Env: []string{"ENV=value", "EXTRA=literal value"}, SessionID: "saved-session"}
 	var cleanup atomic.Int32
+	launch := fixture.launch(session, func() { cleanup.Add(1) })
 	caller, cancel := context.WithCancel(t.Context())
-	durable, fresh, err := n.LaunchNativeChat(caller, "provider", fixture, session, func() { cleanup.Add(1) })
+	first, fresh, err := h.LaunchNativeChat(caller, launch)
 	if err != nil || !fresh {
 		t.Fatalf("launch: fresh=%v err=%v", fresh, err)
 	}
 	if !reflect.DeepEqual(fixture.session, session) {
 		t.Fatalf("changed launch envelope: %#v", fixture.session)
 	}
-	turn := chattransport.Turn{ID: "stable-turn", Text: "operator message"}
-	if err := durable.Send(t.Context(), turn); err != nil {
+	turn := chattransport.Turn{ID: "stable-turn", Text: "operator message", Owner: true}
+	if err := first.Send(t.Context(), turn); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
-	if fixture.ctx.Err() != nil {
-		t.Fatal("client cancellation stopped the host process")
+	if err := first.Close(); err != nil || fixture.ctx.Err() != nil || fixture.closes.Load() != 0 {
+		t.Fatal("closing a view stopped the host process")
 	}
-	// Repeated and concurrent reattachments must retain uncertain delivery.
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
-			other, fresh, err := n.LaunchNativeChat(t.Context(), "provider", fixture, session, nil)
-			if err != nil || fresh || other != durable {
+			other, fresh, err := h.LaunchNativeChat(t.Context(), launch)
+			if err != nil || fresh || other.ConversationID() != first.ConversationID() {
 				t.Errorf("reattach: fresh=%v err=%v", fresh, err)
+				return
+			}
+			if err := other.Send(t.Context(), turn); err != nil {
+				t.Errorf("the same message again: %v", err)
 			}
 		})
 	}
 	wg.Wait()
-	if pending := durable.Pending(); pending == nil || *pending != turn {
-		t.Fatalf("pending turn changed: %+v", pending)
+	for deadline := time.Now().Add(10 * time.Second); fixture.sends.Load() == 0 && time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
 	}
 	if fixture.starts.Load() != 1 || fixture.sends.Load() != 1 {
-		t.Fatal("reattachment relaunched or resent")
+		t.Fatalf("%d starts and %d sends", fixture.starts.Load(), fixture.sends.Load())
 	}
-	if _, _, err := n.LaunchNativeChat(t.Context(), "other", fixture, session, nil); !errors.Is(err, model.ErrConflict) {
+	other := launch
+	other.Provider = "other"
+	if _, _, err := h.LaunchNativeChat(t.Context(), other); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("provider replacement: %v", err)
 	}
 	if err := n.Close(); err != nil {
@@ -95,18 +122,18 @@ func TestNativeTransportReattachKeepsProcessAndPendingTurn(t *testing.T) {
 }
 
 func TestNativeTransportShutdownCancelsInFlightLaunch(t *testing.T) {
-	n := NewNativeTransport()
+	h := nativeTestHost(t)
 	entered := make(chan struct{})
 	fixture := &nativeTransportFixture{events: make(chan chattransport.Event), start: func(ctx context.Context) error { close(entered); <-ctx.Done(); return ctx.Err() }}
 	result := make(chan error, 1)
-	root := t.TempDir()
+	launch := fixture.launch(chattransport.Session{Dir: t.TempDir()}, nil)
 	go func() {
-		_, _, err := n.LaunchNativeChat(t.Context(), "provider", fixture, chattransport.Session{Dir: root}, nil)
+		_, _, err := h.LaunchNativeChat(t.Context(), launch)
 		result <- err
 	}()
 	<-entered
 	closed := make(chan struct{})
-	go func() { _ = n.Close(); close(closed) }()
+	go func() { _ = h.NativeTransport().Close(); close(closed) }()
 	select {
 	case <-closed:
 	case <-time.After(5 * time.Second):
@@ -118,12 +145,11 @@ func TestNativeTransportShutdownCancelsInFlightLaunch(t *testing.T) {
 }
 
 func TestNativeTransportCanceledAdmissionDoesNotLaunch(t *testing.T) {
-	n := NewNativeTransport()
-	defer n.Close()
+	h := nativeTestHost(t)
 	fixture := &nativeTransportFixture{}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := n.LaunchNativeChat(ctx, "provider", fixture, chattransport.Session{}, nil); !errors.Is(err, context.Canceled) {
+	if _, _, err := h.LaunchNativeChat(ctx, fixture.launch(chattransport.Session{}, nil)); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if fixture.starts.Load() != 0 {

@@ -38,6 +38,7 @@ func TestConsoleThreadMountLaunchAndExit(t *testing.T) {
 	w.mu.Lock()
 	w.state.Marshal = &MarshalPanel{RunID: "run"}
 	w.mu.Unlock()
+	withChatHost(t, w)
 	fake := newFakeChatTransport()
 	probe, factory := nativeChatProbe, nativeChatTransport
 	nativeChatProbe = func(context.Context, string, string) error { return nil }
@@ -52,10 +53,10 @@ func TestConsoleThreadMountLaunchAndExit(t *testing.T) {
 	}
 	t.Cleanup(w.stopNativeChat)
 	w.chat.mu.Lock()
-	d, ok := w.chat.tr.(*chattransport.Durable)
+	d, ok := w.chat.tr.(*hostedChat)
 	w.chat.mu.Unlock()
 	if !ok || w.consoleThreadCurrent() == nil || w.palette.consoleStatus != nil {
-		t.Fatal("launch must record under Durable without opting in")
+		t.Fatal("launch must record the conversation of the host without opting in")
 	}
 	w.focusNativeChat(true)
 	statusPress(t, w, "a", "\r")

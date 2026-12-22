@@ -52,6 +52,7 @@ func confinedChatArgs(t *testing.T, w *Workspace, provider, root string) []strin
 // returns the ones started so far.
 func drawnChats(t *testing.T, w *Workspace) func() []*fakeChatTransport {
 	t.Helper()
+	withChatHost(t, w)
 	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
 	t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
 	var mu sync.Mutex
@@ -216,6 +217,7 @@ func chatsUnderTest() []chatUnderTest {
 
 func openPipedChat(t *testing.T, w *Workspace, provider string) *pipeRunner {
 	t.Helper()
+	withChatHost(t, w)
 	r := &pipeRunner{version: "2.1.354 (Claude Code)"}
 	probe, transport := nativeChatProbe, nativeChatTransport
 	nativeChatProbe = func(ctx context.Context, provider, binary string) error {

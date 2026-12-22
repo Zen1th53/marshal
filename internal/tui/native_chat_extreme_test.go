@@ -69,6 +69,7 @@ func mcpServerEnv(t *testing.T, dir *briefingDir) map[string]any {
 // and records the provider's new session id for the next launch.
 func TestNativeChatLaunchResumesBoundSession(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
+	withChatHost(t, w)
 	if err := saveChatBinding(root, chatBinding{Provider: "claude", SessionID: "sess-old", RunID: "RUN-1"}); err != nil {
 		t.Fatal(err)
 	}
@@ -124,6 +125,7 @@ func TestNativeChatFreshSessionSendsNoOpening(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, root, dir, tr := nativeChatLaunchFixture(t)
+			withChatHost(t, w)
 			if _, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", args, nil, dir, nil); err != nil {
 				t.Fatal(err)
 			}
@@ -153,6 +155,7 @@ func TestNativeChatFreshSessionSendsNoOpening(t *testing.T) {
 // Outside the qualified range nothing changes and the reason is said.
 func TestNativeChatUnqualifiedChangesNothing(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
+	withChatHost(t, w)
 	nativeChatProbe = func(context.Context, string, string) error {
 		return chattransport.ErrUnqualified
 	}
@@ -174,6 +177,7 @@ func TestNativeChatUnqualifiedChangesNothing(t *testing.T) {
 // inbox, and the inbox decision is the tool's answer.
 func TestNativeChatPermissionBrokerRoundTrip(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
+	withChatHost(t, w)
 	if _, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", nil, nil, dir, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -381,6 +385,7 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 		}
 	}
 	w, root, dir, _ := nativeChatLaunchFixture(t)
+	withChatHost(t, w)
 	args, env, _, err := w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -478,6 +483,7 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 
 func TestNativeChatTurnConsumesAskFile(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
+	withChatHost(t, w)
 	if _, err := w.launchNativeChat(t.Context(), "claude", root, "claude", nil, nil, dir, nil); err != nil {
 		t.Fatal(err)
 	}

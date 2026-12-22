@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -10,11 +11,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
-// NativeTransport owns provider processes independently of terminal clients.
+// NativeTransport owns provider processes independently of terminals. The
+// Marshal's own is a conversation of HostSessions, which every surface shares.
 // The composition root closes it after execution has stopped.
 type NativeTransport struct {
 	modelProbes   map[string]*nativeModelProbe
@@ -33,12 +34,30 @@ type NativeTransport struct {
 	observers     sync.WaitGroup
 	tasks         map[string]*nativeTask
 	chat          *nativeConversation
+	sessions      *HostSessions // of a host that has none of its own
 }
 
+// nativeConversation is the Marshal's conversation of this host.
 type nativeConversation struct {
-	provider  string
-	transport *chattransport.Durable
-	cleanup   func()
+	provider string
+	sessions *HostSessions
+	session  *HostSession
+	cleanup  func()
+}
+
+// HostChatLaunch is a prepared start of the Marshal's conversation.
+type HostChatLaunch struct {
+	// Conversation is the host's ID of the conversation that was open last, or
+	// empty. It is continued only when Session continues the same session of the
+	// provider, or when that conversation has no session yet.
+	Conversation string
+	Provider     string
+	Driver       chattransport.DriverFactory
+	Session      chattransport.Session
+	Secrets      func() []string // values to mask in what is kept; can be nil
+	// Cleanup removes what the provider process was started with. It is called
+	// once, after the conversation has ended.
+	Cleanup func()
 }
 
 func NewNativeTransport() *NativeTransport {
@@ -46,80 +65,139 @@ func NewNativeTransport() *NativeTransport {
 	return &NativeTransport{ctx: ctx, cancel: cancel, tasks: map[string]*nativeTask{}, windows: map[*driver.Handle]struct{}{}, paneProcesses: map[string]int{}, modelProbes: map[string]*nativeModelProbe{}, modelProber: NativeCurrentModel, closeDone: make(chan struct{})}
 }
 
-// NativeChat returns a borrowed transport. Closing a view does not close the
-// conversation. There is one terminal event consumer at a time.
-func (n *NativeTransport) NativeChat(provider string) (*chattransport.Durable, error) {
+// NativeChat returns a new view of the Marshal's conversation. Any number of
+// views can be open, and closing one does not close the conversation.
+func (n *NativeTransport) NativeChat(provider string) (*HostChat, error) {
 	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.closed {
+	closed, chat := n.closed, n.chat
+	n.mu.Unlock()
+	if closed {
 		return nil, os.ErrClosed
 	}
-	if n.chat == nil {
+	if chat == nil {
 		return nil, model.ErrNotFound
 	}
-	if n.chat.provider != provider {
+	if open, err := chat.sessions.Session(chat.session.ID()); err != nil || open != chat.session {
+		// It was closed as a conversation of the host.
+		n.forget(chat)
+		return nil, model.ErrNotFound
+	}
+	if chat.provider != provider {
 		return nil, model.ErrConflict
 	}
-	return n.chat.transport, nil
+	return newHostChat(chat.session), nil
 }
 
-// LaunchNativeChat transfers ownership of a prepared transport only after it
-// starts successfully. Reattachment returns the same outbox and process.
-func (n *NativeTransport) LaunchNativeChat(ctx context.Context, provider string, tr chattransport.Transport, session chattransport.Session, cleanup func()) (*chattransport.Durable, bool, error) {
+// forget drops a conversation that has ended.
+func (n *NativeTransport) forget(chat *nativeConversation) {
+	n.mu.Lock()
+	mine := n.chat == chat
+	if mine {
+		n.chat = nil
+	}
+	n.mu.Unlock()
+	if mine && chat.cleanup != nil {
+		chat.cleanup()
+	}
+}
+
+// LaunchNativeChat opens the Marshal's conversation in this host and returns a
+// view of it. While it is open, another launch returns a view of the same one and
+// starts nothing. l.Cleanup is taken over only when fresh is true. The provider
+// belongs to the host and goes on when ctx ends.
+func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) (chat *HostChat, fresh bool, err error) {
+	n := h.nativeTransport
 	n.chatMu.Lock()
 	defer n.chatMu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
-	n.mu.Lock()
-	if n.closed {
-		n.mu.Unlock()
-		return nil, false, os.ErrClosed
+	if open, err := n.NativeChat(l.Provider); !errors.Is(err, model.ErrNotFound) {
+		return open, false, err
 	}
-	if n.chat != nil {
-		chat := n.chat
-		n.mu.Unlock()
-		if chat.provider != provider {
-			return nil, false, model.ErrConflict
-		}
-		return chat.transport, false, nil
+	if l.Driver == nil {
+		return nil, false, fmt.Errorf("%w: the conversation has no provider driver", model.ErrInvalid)
 	}
-	n.launches.Add(1)
-	n.mu.Unlock()
-	defer n.launches.Done()
-	outbox := statepath.Path(session.Dir, "chat-outbox.json")
-	if err := statepath.CheckPath(session.Dir, outbox); err != nil {
-		return nil, false, err
-	}
-	// Admission belongs to the caller; process cancellation belongs to the host.
-	if err := tr.Start(n.ctx, session); err != nil {
-		return nil, false, err
-	}
-	durable, err := chattransport.Persisted(tr, outbox)
+	sessions, err := n.conversations(ctx, h)
 	if err != nil {
-		_ = tr.Close()
+		return nil, false, err
+	}
+	session, err := sessions.Open(ctx, HostSessionStart{
+		ID: sessions.continued(l), Provider: l.Provider, Session: l.Session, Secrets: l.Secrets,
+		Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+			fresh = true // not called for a conversation that already runs
+			return l.Driver(o)
+		},
+	})
+	if err != nil {
 		return nil, false, err
 	}
 	n.mu.Lock()
-	n.chat = &nativeConversation{provider: provider, transport: durable, cleanup: cleanup}
+	n.chat = &nativeConversation{provider: l.Provider, sessions: sessions, session: session}
+	if fresh {
+		n.chat.cleanup = l.Cleanup
+	}
 	n.mu.Unlock()
-	return durable, true, nil
+	return newHostChat(session), fresh, nil
 }
 
+// conversations are those of the host. A host that ends with its terminal has
+// none, so its chat gets its own, which end with this transport.
+func (n *NativeTransport) conversations(ctx context.Context, h *ExecutionHost) (*HostSessions, error) {
+	if sessions := h.Sessions(); sessions != nil {
+		return sessions, nil
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if n.closed {
+		return nil, os.ErrClosed
+	}
+	if n.sessions == nil {
+		sessions, err := newHostSessions(ctx, h)
+		if err != nil {
+			_ = sessions.close()
+			return nil, err
+		}
+		n.sessions = sessions
+	}
+	return n.sessions, nil
+}
+
+// continued is the ID of the conversation that a launch goes on with, or empty
+// for a new one.
+func (s *HostSessions) continued(l HostChatLaunch) string {
+	id := ""
+	for _, c := range s.Conversations() {
+		if c.Provider != l.Provider || c.ProviderSession != l.Session.SessionID {
+			continue
+		}
+		if c.ID == l.Conversation {
+			return c.ID
+		}
+		// Without a session of the provider only the named one can be meant.
+		if id == "" && c.ProviderSession != "" {
+			id = c.ID
+		}
+	}
+	return id
+}
+
+// StopNativeChat ends the Marshal's conversation: its provider process and what
+// that was started with. The history and the waiting messages stay.
 func (n *NativeTransport) StopNativeChat() error {
 	n.chatMu.Lock()
 	defer n.chatMu.Unlock()
 	n.mu.Lock()
 	chat := n.chat
-	n.chat = nil
 	n.mu.Unlock()
 	if chat == nil {
 		return nil
 	}
-	err := chat.transport.Close()
-	if chat.cleanup != nil {
-		chat.cleanup()
+	var err error
+	if open, gone := chat.sessions.Session(chat.session.ID()); gone == nil && open == chat.session {
+		err = chat.sessions.CloseSession(chat.session.ID())
 	}
+	n.forget(chat)
 	return err
 }
 func (n *NativeTransport) Close() error {
@@ -132,7 +210,13 @@ func (n *NativeTransport) Close() error {
 	}
 	n.closed = true
 	n.cancel()
+	sessions := n.sessions
 	n.mu.Unlock()
+	var err error
+	if sessions != nil {
+		// This also ends a launch that is under way.
+		err = sessions.stop()
+	}
 	n.launches.Wait()
 	n.mu.Lock()
 	tasks := make([]*nativeTask, 0, len(n.tasks))
@@ -144,7 +228,7 @@ func (n *NativeTransport) Close() error {
 		windows = append(windows, handle)
 	}
 	n.mu.Unlock()
-	err := n.StopNativeChat()
+	err = errors.Join(err, n.StopNativeChat())
 	for _, handle := range windows {
 		err = errors.Join(err, (driver.Native{}).Cancel(handle))
 	}
@@ -156,6 +240,9 @@ func (n *NativeTransport) Close() error {
 		}
 	}
 	n.observers.Wait()
+	if sessions != nil {
+		err = errors.Join(err, sessions.close())
+	}
 	n.mu.Lock()
 	n.closeErr = err
 	close(n.closeDone)
@@ -171,7 +258,8 @@ func NewNativeChatTransport(provider string) (chattransport.Transport, error) {
 	return chattransport.New(provider, nil)
 }
 
-// NativeChatProcessEnv preserves briefing variables and removes terminal access.
+// NativeChatProcessEnv preserves briefing variables. A provider must not reach
+// the terminal program that Marshal was started in, so its variables are removed.
 func NativeChatProcessEnv(extra []string) []string {
 	var env []string
 	for _, e := range os.Environ() {

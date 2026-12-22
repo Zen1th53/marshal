@@ -264,6 +264,9 @@ func (w *Workspace) consoleThreadCurrent() *consoleThreadLog {
 	if tap, ok := tr.(*consoleThreadTap); ok {
 		return tap.log
 	}
+	if hosted, ok := tr.(interface{ consoleLog() *consoleThreadLog }); ok {
+		return hosted.consoleLog()
+	}
 	return nil
 }
 

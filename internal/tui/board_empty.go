@@ -184,6 +184,14 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 	if _, running := w.nativeChatDecisionTarget(); running {
 		return nil
 	}
+	if w.executionHost != nil && !w.chatCanBeShown() {
+		// The Web Board's own controller has no terminal.
+		err := w.startHostedChat(ctx)
+		if err != nil {
+			w.reportMarshalStartFailure(err)
+		}
+		return err
+	}
 	_, err := w.marshalChat(context.WithValue(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true), retryMarshalChatKey{}, true))
 	if err != nil {
 		w.reportMarshalStartFailure(err)
