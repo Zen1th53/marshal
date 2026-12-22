@@ -4491,8 +4491,8 @@
     },
     {
       "path": "internal/app/marshal_stop_continue_test.go",
-      "sha256": "8e16c6af9476494a4928c215bc6360d61c982052ca42c7fdde1ad4a921b23462",
-      "bytes": 19453
+      "sha256": "5627e0f300ac952c09910ce90fb2c56e060ff10f7b435218dd3ca2091dd2db45",
+      "bytes": 19860
     },
     {
       "path": "internal/app/marshal_task_base.go",

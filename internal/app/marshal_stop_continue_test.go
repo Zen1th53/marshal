@@ -206,7 +206,11 @@ func (r *stopContinueRun) execute(ctx context.Context) (marshal.Run, error) {
 	service := r.runtime.Execution()
 	for {
 		run, err := executeUntilOwnerCard(ctx, r.s, r.id, func(marshal.Task, BriefContext) string { return "do the approved task" })
-		if err != nil || run.State != marshal.AwaitingUser || run.Pause == nil || run.Pause.Code != marshal.CodeApprovalWait {
+		// The governed edition returns the wait for a task's approval as an
+		// error, the default edition as a pause.
+		approval := err != nil && strings.Contains(err.Error(), "use /approve") ||
+			err == nil && run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeApprovalWait
+		if !approval || ctx.Err() != nil {
 			return run, err
 		}
 		runs, err := service.ListRuns(ctx)
@@ -418,6 +422,9 @@ func TestStopDuringBuildThenContinueFinishesTheRun(t *testing.T) {
 		t.Fatalf("the owner's stops used up automatic retries: %+v", convert)
 	}
 	for worktree := range kept {
+		if !isExtremeBuild {
+			break // a serial run builds on in the task's one worktree
+		}
 		if body, err := os.ReadFile(filepath.Join(worktree, "convert.txt")); err != nil || string(body) != "half\n" {
 			t.Fatalf("the stopped work in %s is gone: %q %v", worktree, body, err)
 		}
@@ -564,7 +571,8 @@ func TestContinueAfterTheStopCommandFinishesTheRun(t *testing.T) {
 			if turns := r.turnsOf("convert"); turns != 2 {
 				t.Fatalf("convert ran %d turns, want 2", turns)
 			}
-			if body, err := os.ReadFile(filepath.Join(kept, "convert.txt")); err != nil || string(body) != "half\n" {
+			// A serial run builds on in the task's one worktree.
+			if body, err := os.ReadFile(filepath.Join(kept, "convert.txt")); isExtremeBuild && err != nil || isExtremeBuild && string(body) != "half\n" {
 				t.Fatalf("the stopped work is gone: %q %v", body, err)
 			}
 		})
