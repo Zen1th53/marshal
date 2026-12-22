@@ -79,6 +79,8 @@ type Worker struct {
 type WorkerLiveness struct {
 	Process, Turn, LastAction, Note string
 	ModelWaitSince                  time.Time
+	// What a live worker does now, from its own output.
+	marshal.LaneActivity
 }
 
 // Board is the read model. Fields that come from the snapshot change only

@@ -80,6 +80,7 @@ type Server struct {
 	settingsTokens map[string]cachedSettingsToken
 	previews       map[string]Confirmation
 	details        detailsPointer
+	workerOutput   workerOutputPointer
 	architecture   architecturePointer
 	review         atomic.Pointer[architectureReviewAccess]
 	memory         memoryPointer
@@ -472,6 +473,8 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-status.js":  {"page/console-status.js", "text/javascript; charset=utf-8"},
 	"/console-status.css": {"page/console-status.css", "text/css; charset=utf-8"},
 
+	"/console-marks.js": {"page/console-marks.js", "text/javascript; charset=utf-8"},
+
 	"/console-thread.js":       {"page/console-thread.js", "text/javascript; charset=utf-8"},
 	"/console-thread.css":      {"page/console-thread.css", "text/css; charset=utf-8"},
 	"/console-composer.js":     {"page/console-composer.js", "text/javascript; charset=utf-8"},
@@ -489,6 +492,8 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-runs.js":              {"page/console-runs.js", "text/javascript; charset=utf-8"},
 	"/console-runs.css":             {"page/console-runs.css", "text/css; charset=utf-8"},
 	"/console-runs-adapter.js":      {"page/console-runs-adapter.js", "text/javascript; charset=utf-8"},
+	"/console-worker.js":            {"page/console-worker.js", "text/javascript; charset=utf-8"},
+	"/console-worker.css":           {"page/console-worker.css", "text/css; charset=utf-8"},
 	"/console-auto.js":              {"page/console-auto.js", "text/javascript; charset=utf-8"},
 	"/console-auto.css":             {"page/console-auto.css", "text/css; charset=utf-8"},
 	"/console-auto-adapter.js":      {"page/console-auto-adapter.js", "text/javascript; charset=utf-8"},
@@ -633,7 +638,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != outputPath && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != outputPath && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath && q.URL.Path != workerOutputPath {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -668,6 +673,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		if q.URL.Path == problemResultsPath {
 			s.serveProblemResults(w, q)
+			return
+		}
+		if q.URL.Path == workerOutputPath {
+			s.serveWorkerOutput(w, q)
 			return
 		}
 		if q.URL.Path == "/api/events" {

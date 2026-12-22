@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/workerlog"
@@ -57,6 +58,8 @@ type workerOutputLog struct {
 	exit    *int
 	endedAt time.Time
 	changed chan struct{}
+	// activity is what the lines say the worker does now.
+	activity driver.WorkerActivity
 }
 
 func (l *workerOutputLog) notifyLocked() {
@@ -71,12 +74,14 @@ func (l *workerOutputLog) add(text string) {
 	if l == nil || text == "" {
 		return
 	}
+	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	for line := range strings.SplitSeq(strings.TrimSuffix(text, "\n"), "\n") {
 		if line == maskedTextLost {
 			continue // counted by skip
 		}
+		l.activity.Line(line, now)
 		l.lines = append(l.lines, strings.Clone(line))
 		l.size += len(line) + workerLineCost
 		l.last++
@@ -114,6 +119,7 @@ func (l *workerOutputLog) open() {
 	l.writers++
 	l.ended, l.exit = false, nil
 	l.mu.Unlock()
+	l.activity.Reset()
 }
 
 // end is called after the last line. over is false for a worker that stopped

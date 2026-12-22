@@ -424,6 +424,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	srv.ConfigureDisplay(w.webDisplaySource(settingsRev))
 	srv.ConfigureActionFailure(w.OperatorBoardFailure)
 	srv.ConfigureDetails(w.webDetailsSource())
+	srv.ConfigureWorkerOutput(w.webWorkerOutput())
 	srv.ConfigureThread(w.webThreadSource)
 	srv.ConfigureConversation(w.webSessions())
 	srv.ConfigureProvider(w.webProviderControl())

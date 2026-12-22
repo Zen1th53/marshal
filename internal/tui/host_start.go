@@ -15,7 +15,14 @@ func (w *Workspace) beginNewChatIfAsked() error {
 	if !asked {
 		return nil
 	}
-	return forgetChatConversation(w.providerRoot())
+	root := w.providerRoot()
+	if err := forgetChatConversation(root); err != nil {
+		return err
+	}
+	if e := loadChatBinding(root).Earlier; e != nil {
+		w.RecordActivity("Your earlier conversation with " + providerDisplayName(e.Provider) + " is kept. It may still be open in the older Marshal; when that is closed, type /sessions earlier to go on with it.")
+	}
+	return nil
 }
 
 // HostNotice tells the owner of an open Board what happened to its host.

@@ -578,6 +578,7 @@ function createConsoleThread() {
     if (snapshot.resync) warnings.push("Conversation has a gap. Updates unavailable.");
     else if (!snapshot.available) warnings.push("Conversation unavailable.");
     if (snapshot.truncated) warnings.push("Some content was omitted.");
+    if (snapshot.note) warnings.push(snapshot.note);
     label(notice, warnings.join(" "));
 
     for (const [key, {row}] of rows) {
