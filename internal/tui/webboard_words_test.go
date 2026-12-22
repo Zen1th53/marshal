@@ -36,7 +36,12 @@ func TestWebWordsTerminalPrompt(t *testing.T) {
 				}
 				return []byte(pane + " 0 0\n"), nil
 			}
-			w.observeChatInput(pane, tc.provider, tc.prompt)
+			setPrompt := func(wait chatWait) {
+				w.tmuxMu.Lock()
+				w.tmuxActiveWins["marshal-chat"].chatPrompt = wait
+				w.tmuxMu.Unlock()
+			}
+			setPrompt(chatWaitingFor(tc.prompt))
 			board := w.webBoardFrame()
 			want := tc.name + tc.words
 			if line, needs := homeFromYou(board, homePrimary{}); !needs || !strings.Contains(line, want) {
@@ -49,7 +54,7 @@ func TestWebWordsTerminalPrompt(t *testing.T) {
 			if res := w.webDeliverChat("hello"); res.Status != "queued" || !strings.Contains(res.Text, "Your message will wait until you answer.") {
 				t.Fatalf("queue does not explain the block: %+v", res)
 			}
-			w.observeChatInput(pane, tc.provider, tc.prompt+"\nWelcome\n❯ ")
+			setPrompt(chatWaitNone)
 			if got := webboard.FromBoard(w.webBoardFrame()).NowLine; got.ChatPrompt != "" {
 				t.Fatalf("stale prompt: %+v", got)
 			}

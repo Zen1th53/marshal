@@ -135,7 +135,7 @@ func TestConsoleThreadMountInput(t *testing.T) {
 		(<-w.uiEvents)()
 	}
 	frame := mountedThreadFrame(w)
-	if w.composer.Text() != "b" || !strings.Contains(frame, "Not sent: b") || !strings.Contains(frame, "still running") || len(fake.sentTurns()) != 1 {
+	if w.consoleThreadDraft() != "b" || !strings.Contains(frame, "Not sent: b") || !strings.Contains(frame, "still running") || len(fake.sentTurns()) != 1 {
 		t.Fatalf("missing refusal or restored draft:\n%s", frame)
 	}
 }

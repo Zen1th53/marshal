@@ -307,3 +307,11 @@ func TestConcurrentRunsKeepSameTaskIDsSeparate(t *testing.T) {
 		}
 	}
 }
+
+func assertNativePaneInput(t *testing.T, ctx context.Context, pane, want string) {
+	t.Helper()
+	out, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", pane, "#{pane_input_off}")
+	if err != nil || strings.TrimSpace(string(out)) != want {
+		t.Fatalf("pane_input_off = %q, want %s: %v", out, want, err)
+	}
+}

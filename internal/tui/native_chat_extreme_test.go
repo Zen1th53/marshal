@@ -65,8 +65,7 @@ func mcpServerEnv(t *testing.T, dir *briefingDir) map[string]any {
 	return cfg.MCPServers["marshal"].Env
 }
 
-// The native chat resumes the session the chat binding holds (shared with
-// the tmux chat), shows that session's transcript from the native history,
+// The chat resumes the session the chat binding holds, shows that session's transcript from the native history,
 // and records the provider's new session id for the next launch.
 func TestNativeChatLaunchResumesBoundSession(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
@@ -151,7 +150,7 @@ func TestNativeChatFreshSessionSendsNoOpening(t *testing.T) {
 	}
 }
 
-// Outside the qualified range nothing changes and the caller keeps tmux.
+// Outside the qualified range nothing changes and the reason is said.
 func TestNativeChatUnqualifiedChangesNothing(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
 	nativeChatProbe = func(context.Context, string, string) error {
@@ -159,15 +158,15 @@ func TestNativeChatUnqualifiedChangesNothing(t *testing.T) {
 	}
 	before, _ := os.ReadFile(filepath.Join(dir.path, "claude_mcp.json"))
 	_, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", nil, nil, dir, nil)
-	if !errors.Is(err, chattransport.ErrUnqualified) {
-		t.Fatalf("want ErrUnqualified, got %v", err)
+	if err == nil || !strings.Contains(err.Error(), "cannot run in Marshal's chat") {
+		t.Fatalf("want a plain refusal, got %v", err)
 	}
 	after, _ := os.ReadFile(filepath.Join(dir.path, "claude_mcp.json"))
 	if string(before) != string(after) || w.nativeChatActive() || tr.started {
 		t.Fatal("an unqualified launch changed the MCP config or started a transport")
 	}
-	if _, err := w.launchNativeChat(t.Context(), "codex", root, "/opt/codex", nil, nil, dir, nil); !errors.Is(err, chattransport.ErrUnqualified) {
-		t.Fatalf("codex: want ErrUnqualified, got %v", err)
+	if _, err := w.launchNativeChat(t.Context(), "codex", root, "/opt/codex", nil, nil, dir, nil); err == nil || !strings.Contains(err.Error(), "cannot run in Marshal's chat") {
+		t.Fatalf("codex: want a plain refusal, got %v", err)
 	}
 }
 

@@ -143,18 +143,14 @@ func TestAutomaticNativeMarshalLaunchUsesCompiledOpening(t *testing.T) {
 	readyForChatAtLaunch(t, w, "codex")
 	cleanupTmuxWorkspace(t, w)
 	fixtureTmuxNamespace(t, w.workDir)
+	drawnChats(t, w)
 	readyLaunch(w)
 	w.InitTmux(w.workDir)
-	w.tmuxMu.Lock()
-	a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	w.tmuxMu.Unlock()
-	if a == nil || len(a.args) == 0 {
-		t.Fatal("automatic native Marshal has no launch")
+	args := launchedMarshalArgs(t, w)
+	if turn := openingTurnArg(args); turn != "" {
+		t.Fatalf("automatic launch carries an opening turn %q: %q", turn, args)
 	}
-	if turn := openingTurnArg(a.args); turn != "" {
-		t.Fatalf("automatic launch carries an opening turn %q: %q", turn, a.args)
-	}
-	if !strings.Contains(strings.Join(a.args, "\n"), "MARSHAL PROTOCOL") {
+	if !strings.Contains(strings.Join(args, "\n"), "MARSHAL PROTOCOL") {
 		t.Fatal("automatic launch lost hidden instructions")
 	}
 }

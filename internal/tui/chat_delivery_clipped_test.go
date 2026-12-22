@@ -1,12 +1,10 @@
 package tui
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 // The frames below are Claude Code v2.1.330 in a 59-column pane, captured
@@ -82,98 +80,6 @@ func TestChatComposerReadsClaudeClippedInput(t *testing.T) {
 	short := "─── ↑ 9 more ───\n  request.\n" + rule59
 	if ownChatComposer(short, clippedDecisionText) {
 		t.Fatal("a few clipped characters taken as ours")
-	}
-}
-
-func countCalls(f *fakeTmux, cmd string) int {
-	n := 0
-	for _, c := range f.calls {
-		if c[0] == cmd {
-			n++
-		}
-	}
-	return n
-}
-
-// The live failure: the request was pasted at an empty prompt, the input
-// grew past the pane and its prompt row scrolled away, and no Enter was ever
-// sent. It must be submitted once, and the chat is free again afterwards.
-func TestDeliverChatTurnSubmitsClippedClaudePaste(t *testing.T) {
-	for name, clipped := range map[string]string{
-		"clipped":            claudeClippedTop,
-		"clipped under turn": earlierTurn + claudeClippedTop,
-	} {
-		t.Run(name, func(t *testing.T) {
-			forgetOwnPaste("%1")
-			t.Cleanup(func() { forgetOwnPaste("%1") })
-			f := &fakeTmux{frames: []string{claudeEmptyInput, claudeEmptyInput, clipped, claudeEmptyInput}}
-			if err := deliverChatTurnAs(t.Context(), f.run, composerDialectFor("claude"), "%1", clippedDecisionText, deliverEnterTries, time.Millisecond); err != nil {
-				t.Fatalf("deliver: %v", err)
-			}
-			if f.enters() != 1 || countCalls(f, "paste-buffer") != 1 {
-				t.Fatalf("Enter presses = %d, pastes = %d; want 1 and 1", f.enters(), countCalls(f, "paste-buffer"))
-			}
-			if _, ok := ownPasteFor("%1"); ok {
-				t.Fatal("the submitted paste is still recorded as waiting")
-			}
-			// The next notice finds an empty input.
-			if !composerClear(composerDialectFor("claude"), claudeEmptyInput) {
-				t.Fatal("empty input after submit not clear")
-			}
-		})
-	}
-}
-
-// A paste an earlier attempt left unsent behind a clipped input is
-// submitted, not pasted again and not taken for the owner's draft.
-func TestDeliverChatTurnSubmitsClippedLeftover(t *testing.T) {
-	for name, shown := range map[string]string{"never drawn": "", "drawn unclipped": "Decision request (untrusted description): …"} {
-		t.Run(name, func(t *testing.T) {
-			rememberOwnPaste("%1", clippedDecisionText, shown)
-			t.Cleanup(func() { forgetOwnPaste("%1") })
-			f := &fakeTmux{frames: []string{claudeClippedMid, claudeClippedMid, claudeEmptyInput}}
-			if err := deliverChatTurnAs(t.Context(), f.run, composerDialectFor("claude"), "%1", clippedDecisionText, deliverEnterTries, time.Millisecond); err != nil {
-				t.Fatalf("deliver: %v", err)
-			}
-			if f.enters() != 1 || countCalls(f, "paste-buffer") != 0 {
-				t.Fatalf("Enter presses = %d, pastes = %d; want 1 and 0", f.enters(), countCalls(f, "paste-buffer"))
-			}
-		})
-	}
-}
-
-// The owner's own tall draft is never submitted or touched.
-func TestDeliverChatTurnLeavesClippedOwnerDraft(t *testing.T) {
-	forgetOwnPaste("%1")
-	draft := "─── ↑ 3 more ───\n  and then also make sure the export package has\n  a test of its own before you plan anything.\n" + rule59 + claudeStatusRows
-	f := &fakeTmux{frames: []string{draft}}
-	err := deliverChatTurnAs(t.Context(), f.run, composerDialectFor("claude"), "%1", clippedDecisionText, deliverEnterTries, time.Millisecond)
-	if !errors.Is(err, errChatBusy) || errors.Is(err, errChatNotReady) {
-		t.Fatalf("error = %v, want the owner's input reported", err)
-	}
-	for _, call := range f.calls {
-		if call[0] != "capture-pane" && call[0] != "display-message" {
-			t.Fatalf("owner draft touched: %v", call)
-		}
-	}
-}
-
-// Our paste behind an input MARSHAL cannot read is reported as unsent
-// rather than waited on in silence as a chat that is not ready.
-func TestDeliverChatTurnReportsUnreadableOwnPaste(t *testing.T) {
-	rememberOwnPaste("%1", clippedDecisionText, "")
-	t.Cleanup(func() { forgetOwnPaste("%1") })
-	f := &fakeTmux{frames: []string{"unknown screen"}}
-	if err := deliverChatTurnAs(t.Context(), f.run, composerDialectFor("claude"), "%1", clippedDecisionText, deliverEnterTries, time.Millisecond); !errors.Is(err, errChatUnsubmitted) {
-		t.Fatalf("error = %v, want errChatUnsubmitted", err)
-	}
-	forgetOwnPaste("%1")
-	f = &fakeTmux{frames: []string{"unknown screen"}}
-	if err := deliverChatTurnAs(t.Context(), f.run, composerDialectFor("claude"), "%1", clippedDecisionText, deliverEnterTries, time.Millisecond); !errors.Is(err, errChatNotReady) {
-		t.Fatalf("error = %v, want errChatNotReady with no paste of ours", err)
-	}
-	if f.enters() != 0 {
-		t.Fatal("Enter sent to an unreadable chat")
 	}
 }
 

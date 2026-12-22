@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -18,6 +19,11 @@ import (
 // again on {"pending":true}, so a decision with no timeout in Board mode
 // never meets the transport's own deadline.
 var chatPermissionPoll = 20 * time.Second
+
+// newNativeChatTransport returns the provider's transport.
+func newNativeChatTransport(provider string) (chattransport.Transport, error) {
+	return app.NewNativeChatTransport(provider)
+}
 
 // startChatPermissionBroker listens on a private socket for the permission
 // tool of the native chat's MCP child and returns the config path that

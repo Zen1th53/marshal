@@ -375,18 +375,18 @@ func TestNativeChatDocksLeftOfBoard(t *testing.T) {
 	w.setBoardView(false)
 }
 
-func TestViewChatTmuxStopsNativeChat(t *testing.T) {
+func TestViewChatTmuxChangesNothing(t *testing.T) {
 	w, runtime, tr := boardWithNativeChat(t)
 	out, err := w.handleViewCommand(t.Context(), []string{"chat"})
-	if err != nil || !strings.Contains(out, "native widget") {
+	if err != nil || !strings.Contains(out, "The chat is open") {
 		t.Fatalf("status: %q %v", out, err)
 	}
 	out, err = w.handleViewCommand(t.Context(), []string{"chat", "tmux"})
-	if err != nil || !strings.HasPrefix(out, "Chat view: tmux") {
+	if err != nil || !strings.Contains(out, "always drawn by Marshal") {
 		t.Fatalf("tmux: %q %v", out, err)
 	}
-	if w.nativeChatActive() || !tr.closed || loadChatView(runtime.ProjectRoot()) != "tmux" {
-		t.Fatal("/view chat tmux did not stop the native chat and save the setting")
+	if !w.nativeChatActive() || tr.closed || retiredChatView(runtime.ProjectRoot()) {
+		t.Fatal("/view chat tmux stopped the chat or saved a setting")
 	}
 }
 
@@ -556,7 +556,7 @@ func TestHarnessVerifyRecordsChatTransportRange(t *testing.T) {
 	}
 }
 
-func TestChatPendingSurvivesFallbackSwitch(t *testing.T) {
+func TestChatPendingSurvivesClosedChat(t *testing.T) {
 	w, runtime, fake := boardWithNativeChat(t)
 	path := statepath.Path(runtime.ProjectRoot(), "chat-outbox.json")
 	durable, err := chattransport.Persisted(fake, path)
@@ -570,12 +570,10 @@ func TestChatPendingSurvivesFallbackSwitch(t *testing.T) {
 	if err := durable.Send(t.Context(), turn); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.handleViewCommand(t.Context(), []string{"chat", "tmux"}); err != nil {
-		t.Fatal(err)
-	}
+	w.stopNativeChat()
 	out, err := w.handleViewCommand(t.Context(), []string{"chat", "pending"})
 	if err != nil || !strings.Contains(out, turn.ID) || !strings.Contains(out, turn.Text) {
-		t.Fatalf("pending after fallback: %q %v", out, err)
+		t.Fatalf("pending after the chat closed: %q %v", out, err)
 	}
 	if _, err := w.handleViewCommand(t.Context(), []string{"chat", "resolve", turn.ID}); err != nil {
 		t.Fatal(err)
@@ -587,7 +585,7 @@ func TestChatPendingSurvivesFallbackSwitch(t *testing.T) {
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
 	if len(fake.sent) != 1 {
-		t.Fatalf("fallback replayed message: %v", fake.sent)
+		t.Fatalf("the message was sent again: %v", fake.sent)
 	}
 }
 

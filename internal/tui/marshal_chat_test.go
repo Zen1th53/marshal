@@ -185,6 +185,7 @@ func TestMarshalChatReopenClosedRunStartsFreshDraftAndApproval(t *testing.T) {
 	ws.tmuxMarshalWin = statepath.Name
 	ws.tmuxPath = "tmux"
 	ws.tmuxActiveWins = make(map[string]*activeTmuxAgent)
+	drawnChats(t, ws)
 
 	if err := saveDefaultProvider(root, "codex"); err != nil {
 		t.Fatal(err)
@@ -312,6 +313,7 @@ func TestMarshalChatReopenNonTerminalRunKeepsRecovery(t *testing.T) {
 	ws.tmuxMarshalWin = statepath.Name
 	ws.tmuxPath = "tmux"
 	ws.tmuxActiveWins = make(map[string]*activeTmuxAgent)
+	drawnChats(t, ws)
 
 	if err := saveDefaultProvider(root, "codex"); err != nil {
 		t.Fatal(err)
