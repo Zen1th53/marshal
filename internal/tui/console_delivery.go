@@ -1,0 +1,583 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
+	"github.com/Zen1th53/marshal/internal/webboard"
+	"github.com/google/uuid"
+)
+
+// What the owner does here with messages of a hosted conversation that are not
+// settled, and how its earlier parts are read. The Web Board has the same in
+// webboard/delivery.go. The host decides, and both read the queue again after.
+
+const (
+	// consolePastTurns is how many earlier turns the terminal keeps.
+	consolePastTurns = 400
+	consoleListed    = 5 // waiting messages shown at once
+	consoleAskAgain  = time.Second
+)
+
+// conversationOperation carries out one operation of the owner in the host that
+// keeps the conversation.
+func (w *Workspace) conversationOperation(ctx context.Context, conversation, request string, op control.SessionOperation) (control.SessionReply, error) {
+	client := w.journalClient()
+	if client == nil {
+		return control.SessionReply{}, fmt.Errorf("%w: this Board has no Marshal host", model.ErrUnavailable)
+	}
+	return client.SessionOperation(w.hostOwnerContext(ctx), control.SessionCommand{
+		RequestID: request, ProjectID: w.runtime.ProjectIdentity(), Session: conversation, Operation: op,
+	})
+}
+
+// settleConversation is conversationOperation for one press of a key: a lost
+// answer is asked for again under the same ID and never becomes a second action.
+func (w *Workspace) settleConversation(ctx context.Context, conversation string, op control.SessionOperation) (control.SessionReply, error) {
+	request := uuid.NewString()
+	for try := 0; ; try++ {
+		reply, err := w.conversationOperation(ctx, conversation, request, op)
+		refused := false
+		for _, kind := range []error{model.ErrInvalid, model.ErrNotFound, model.ErrConflict, model.ErrPolicyDenied, model.ErrUnavailable} {
+			refused = refused || errors.Is(err, kind)
+		}
+		if err == nil && reply.State != control.Accepted || refused {
+			return reply, err
+		}
+		if try == 20 {
+			return reply, errors.New("not known whether this was done; look at the conversation before you try again")
+		}
+		select {
+		case <-ctx.Done():
+			return reply, ctx.Err()
+		case <-time.After(consoleAskAgain):
+		}
+	}
+}
+
+// earlierConversation reads the turns that end right before a record.
+func (w *Workspace) earlierConversation(ctx context.Context, conversation string, before uint64) (consoleThreadSnapshot, journalWindow, error) {
+	client := w.journalClient()
+	if client == nil || conversation == "" || before == 0 {
+		return consoleThreadSnapshot{}, journalWindow{}, fmt.Errorf("%w: this conversation has no earlier part here", model.ErrUnavailable)
+	}
+	part, err := (&consoleJournal{id: conversation, client: client}).window(w.hostOwnerContext(ctx), w, before)
+	if err != nil {
+		return consoleThreadSnapshot{}, part, err
+	}
+	return part.log.snapshot(), part, nil
+}
+
+// webConversationControl lends the Web Board the same two.
+func (w *Workspace) webConversationControl() webboard.ConversationControl {
+	return webboard.ConversationControl{
+		Do: w.conversationOperation,
+		Earlier: func(ctx context.Context, conversation string, before uint64) (webboard.EarlierPart, error) {
+			snap, part, err := w.earlierConversation(ctx, conversation, before)
+			if err != nil {
+				return webboard.EarlierPart{}, err
+			}
+			return webboard.EarlierPart{ThreadSource: w.webThread(snap), More: !part.begins, Cut: part.cut}, nil
+		},
+	}
+}
+
+// consolePast is the earlier turns of one terminal, beside the live ones.
+type consolePast struct {
+	turns, live []vm.ThreadTurn
+	first       uint64 // the record at which the oldest shown turn starts
+	begins      string // what is before it, once that is known
+	note        string
+	loading     bool
+	version     int
+	more        bool // the live part does not begin the conversation
+}
+
+// join puts the earlier turns before the live ones. A turn that leaves the live
+// window joins them, so there is no gap between the two. After a jump the
+// earlier ones do not fit any more.
+func (p *consolePast) join(t *vm.Thread, hosted bool) {
+	if !hosted || !t.Available || t.Resync || len(t.Turns) == 0 {
+		p.first = 0
+		return
+	}
+	index := func(in []vm.ThreadTurn) int {
+		return slices.IndexFunc(in, func(turn vm.ThreadTurn) bool { return turn.ID == t.Turns[0].ID })
+	}
+	left, back := index(p.live), index(p.turns)
+	switch {
+	case left == 0 || len(p.live) == 0:
+	case len(p.turns) == 0:
+		p.begins = ""
+	case left > 0:
+		p.turns = slices.Concat(p.turns, p.live[:left])
+	case back >= 0:
+		p.turns = slices.Clone(p.turns[:back])
+	default:
+		p.turns, p.begins = nil, ""
+	}
+	if extra := len(p.turns) - consolePastTurns; extra > 0 {
+		p.turns, p.begins = slices.Clone(p.turns[extra:]), ""
+	}
+	p.live, p.more = t.Turns, t.Truncated
+	t.Turns = slices.Concat(p.turns, t.Turns)
+	p.first, _ = strconv.ParseUint(strings.TrimPrefix(t.Turns[0].ID, "t"), 10, 64)
+}
+
+// loadEarlier reads what comes before the oldest turn on screen. The owner asks
+// for it by scrolling on at the top.
+func (c *consoleThread) loadEarlier(w *Workspace) {
+	log := w.consoleThreadCurrent()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := &c.past
+	if log == nil || !log.hosted || p.loading || p.first == 0 || p.begins != "" || !p.more && len(p.turns) == 0 {
+		return
+	}
+	first, version := p.first, p.version
+	p.loading, p.note = true, "Loading earlier messages…"
+	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
+		snap, part, err := w.earlierConversation(ctx, log.session, first)
+		secrets := w.consoleThreadSecrets()
+		var older vm.Thread
+		if err == nil && len(snap.records) > 0 {
+			older = consoleThreadPlaces(consoleThreadMask(vm.ProjectThreadWithSecrets(snap.records, secrets), secrets), snap.mark.n-uint64(snap.held))
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		defer w.requestRepaint()
+		p := &c.past
+		if p.version != version {
+			return // another conversation, or it was read anew
+		}
+		p.loading, p.note = false, ""
+		switch {
+		case err != nil:
+			p.note = webboard.ConversationRefusal(err)
+			return
+		case p.first != first:
+			return // the window moved; the owner scrolls again
+		}
+		p.turns = slices.Concat(older.Turns, p.turns)
+		// The projection can leave out turns of this part.
+		whole := len(older.Turns) == 0 || older.Turns[0].ID == "t"+strconv.FormatUint(snap.mark.n-uint64(snap.held)+1, 10)
+		if part.begins && whole {
+			p.begins = "The conversation begins here."
+			if part.cut {
+				p.begins = "Cut here: earlier history is not kept."
+			}
+		}
+		p.version++
+	}) {
+		p.loading, p.note = false, ""
+	}
+}
+
+// pastNote is one line about earlier messages while the owner looks back.
+func (c *consoleThread) pastNote() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := &c.past
+	switch {
+	case p.note != "":
+		return p.note
+	case c.scroll == (console.ThreadScroll{}):
+		return ""
+	case p.begins != "":
+		return p.begins
+	case p.first != 0 && (p.more || len(p.turns) > 0):
+		return "Page Up at the top loads earlier messages."
+	}
+	return ""
+}
+
+// consoleDelivery is the list of messages that are not settled, in KEYS. The
+// terminal loop owns it.
+type consoleDelivery struct {
+	open         bool
+	conversation string
+	at           control.Ref
+	removing     control.Ref
+	busy         bool
+	note         string
+	editor       *Composer
+	editing      control.QueuedMessage
+	exact        bool // the editor has the text word for word from the host's process
+}
+
+// unsettled lists the messages that the owner can do something about: first the
+// one whose arrival is not known, then those that wait.
+func (l *consoleThreadLog) unsettled() (conversation string, messages []control.QueuedMessage) {
+	if l == nil {
+		return "", nil
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.hosted || l.queue == nil {
+		return "", nil
+	}
+	for _, m := range l.queue.Messages {
+		if m.State == "uncertain" && !m.FromMarshal {
+			messages = append(messages, m)
+		}
+	}
+	for _, m := range l.queue.Messages {
+		if m.State == "intent" || m.State == "refused" {
+			messages = append(messages, m)
+		}
+	}
+	return l.session, messages
+}
+
+func (d *consoleDelivery) selected(messages []control.QueuedMessage) int {
+	return max(0, slices.IndexFunc(messages, func(m control.QueuedMessage) bool { return m.ID == d.at }))
+}
+
+// consoleDeliveryKey takes the keys of the list and of its editor.
+func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
+	c := w.homeConsoleStatus()
+	if c == nil || c.actor != "owner" || c.thread == nil || !c.keys || c.editor.Open ||
+		w.homeThread() != c.thread || !w.consoleInputFree() || w.composing() {
+		return false
+	}
+	d := &c.delivery
+	conversation, messages := w.consoleThreadCurrent().unsettled()
+	if d.conversation != conversation {
+		*d = consoleDelivery{conversation: conversation}
+	}
+	if d.editor != nil {
+		return w.consoleDeliveryEdit(c, event)
+	}
+	if !d.open {
+		if event.Type != KeyRune || event.Rune != 'u' || event.Burst || len(messages) == 0 {
+			return false
+		}
+		w.settleKey(event, func() { d.open, d.note, d.at = true, "", messages[0].ID })
+		return true
+	}
+	if len(messages) == 0 {
+		d.open = false
+		return event.Type == KeyEsc
+	}
+	at := d.selected(messages)
+	m := messages[at]
+	switch event.Type {
+	case KeyTab:
+		d.open = false
+		return false
+	case KeyEsc:
+		if d.removing != "" {
+			d.removing = ""
+		} else {
+			d.open = false
+		}
+		return true
+	case KeyUp, KeyDown:
+		step := 1
+		if event.Type == KeyUp {
+			step = -1
+		}
+		d.at, d.removing, d.note = messages[min(max(0, at+step), len(messages)-1)].ID, "", ""
+		return true
+	case KeyRune:
+	default:
+		return false
+	}
+	if event.Burst || d.busy {
+		return true
+	}
+	key := event.Rune
+	if key != 'd' {
+		d.removing = ""
+	}
+	if key == 'u' {
+		d.open = false
+		return true
+	}
+	if m.State == "uncertain" {
+		switch key {
+		case 'y':
+			w.settleKey(event, func() {
+				w.deliver(c, control.MessageArrived{Message: m.ID}, "Noted: it arrived.")
+			})
+		case 'a':
+			w.settleKey(event, func() {
+				w.deliver(c, control.SendMessageAgain{Message: m.ID, NewID: control.Ref("again-" + uuid.NewString())}, "It goes out again, first in the queue.")
+			})
+		}
+		return true
+	}
+	switch key {
+	case 'n':
+		if !m.FromMarshal && m.State == "intent" {
+			w.settleKey(event, func() { w.deliver(c, control.SendQueuedNow{Message: m.ID, Revision: m.Revision}, "Sent.") })
+		}
+	case 'e':
+		if !m.FromMarshal {
+			w.settleKey(event, func() { w.openDeliveryEditor(c, m) })
+		}
+	case 'd':
+		if d.removing != m.ID {
+			d.removing = m.ID
+			return true
+		}
+		d.removing = ""
+		w.settleKey(event, func() { w.deliver(c, control.RemoveQueued{Message: m.ID, Revision: m.Revision}, "Removed.") })
+	case 'c':
+		var held []control.Ref
+		for _, m := range messages {
+			if m.Held {
+				held = append(held, m.ID)
+			}
+		}
+		if len(held) > 0 {
+			w.settleKey(event, func() {
+				w.deliver(c, control.ContinueQueue{Held: held}, "The held messages wait for their turn again.")
+			})
+		}
+	}
+	return true
+}
+
+// deliver carries out one press and says what came of it.
+func (w *Workspace) deliver(c *consoleStatus, op control.SessionOperation, done string) {
+	w.deliverWith(c, done, func(ctx context.Context, conversation string) (string, error) {
+		reply, err := w.settleConversation(ctx, conversation, op)
+		if _, now := op.(control.SendQueuedNow); now && err == nil && reply.Message != nil {
+			return webboard.SentNowText(reply.Message.State), nil
+		}
+		return "", err
+	}, nil)
+}
+
+// deliverWith runs do off the terminal loop. then runs on it after a success.
+func (w *Workspace) deliverWith(c *consoleStatus, done string, do func(context.Context, string) (string, error), then func(*consoleDelivery)) {
+	d := &c.delivery
+	if d.busy {
+		return
+	}
+	conversation := d.conversation
+	d.busy, d.note = true, "Waiting for Marshal…"
+	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
+		say, err := do(ctx, conversation)
+		w.postUI(ctx, func() {
+			if d.conversation != conversation || !d.busy {
+				return
+			}
+			d.busy, d.note = false, done
+			if say != "" {
+				d.note = say
+			}
+			if err != nil {
+				d.note = webboard.ConversationRefusal(err)
+			} else if then != nil {
+				then(d)
+			}
+		})
+		w.requestRepaint()
+	}) {
+		d.busy, d.note = false, ""
+	}
+}
+
+// openDeliveryEditor loads the message into an editor of its own. In the host's
+// process the owner gets the exact text. A terminal that is connected to the
+// host gets it masked, and a text with something masked is not edited there,
+// because the mask would be saved.
+func (w *Workspace) openDeliveryEditor(c *consoleStatus, m control.QueuedMessage) {
+	host := w.executionHost
+	text, revision := "", uint64(0)
+	w.deliverWith(c, "", func(ctx context.Context, conversation string) (say string, err error) {
+		if host != nil {
+			text, revision, err = host.ExactWaiting(w.hostOwnerContext(ctx), conversation, m.ID)
+			return "", err
+		}
+		reply, err := w.conversationOperation(ctx, conversation, "", control.ListQueue{})
+		if err != nil {
+			return "", err
+		}
+		if reply.Queue != nil {
+			for _, now := range reply.Queue.Messages {
+				if now.ID != m.ID {
+					continue
+				}
+				if now.Masked {
+					return "", fmt.Errorf("%w: this message has parts that are hidden here, and saving it would lose them; edit it in the terminal that runs Marshal's host, or remove it and write it again", model.ErrPolicyDenied)
+				}
+				text, revision = string(now.Text), now.Revision
+				return "", nil
+			}
+		}
+		return "", fmt.Errorf("%w: this message does not wait any more", model.ErrConflict)
+	}, func(d *consoleDelivery) {
+		if !d.open {
+			return
+		}
+		d.editor, d.editing, d.exact = NewComposer(w.theme), m, host != nil
+		d.editing.Revision = revision
+		d.editor.SetText(text)
+	})
+}
+
+func (w *Workspace) consoleDeliveryEdit(c *consoleStatus, event KeyEvent) bool {
+	d := &c.delivery
+	switch event.Type {
+	case KeyEsc:
+		if !d.busy {
+			d.editor, d.note = nil, "Not changed."
+		}
+	case KeyTab, KeyUp, KeyDown, KeyCtrlR:
+		// The history and the other editor belong to the prompt.
+	case KeyEnter:
+		if d.busy || event.Burst {
+			return true
+		}
+		text := d.editor.expandPastes(d.editor.Text())
+		if strings.TrimSpace(text) == "" {
+			d.note = "A message needs text. Esc leaves it as it was."
+			return true
+		}
+		m, host, exact := d.editing, w.executionHost, d.exact
+		// A text that was not saved stays in the editor.
+		w.deliverWith(c, "Saved.", func(ctx context.Context, conversation string) (string, error) {
+			if exact && host != nil {
+				return "", host.EditExactWaiting(w.hostOwnerContext(ctx), conversation, m.ID, m.Revision, text)
+			}
+			_, err := w.settleConversation(ctx, conversation, control.EditQueued{Message: m.ID, Revision: m.Revision, Text: text})
+			return "", err
+		}, func(d *consoleDelivery) { d.editor = nil })
+	default:
+		if event.Type >= KeyF1 && event.Type <= KeyF12 || event.Type == KeyMouse || event.Type == KeyCtrlC || event.Type == KeyCtrlX {
+			return false
+		}
+		if !d.busy {
+			d.editor.HandleKey(event)
+		}
+	}
+	return true
+}
+
+// deliveryRows draws what waits under the conversation: one line, or the list
+// while the owner has it open. used is how many rows are taken there already.
+func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home console.View, used int) []string {
+	w := thread.workspace()
+	room := home.Rows - 4 - used
+	if w == nil || room <= 0 {
+		return nil
+	}
+	var lines []string
+	add := func(text, tone string) {
+		lines = append(lines, v.wrapRows(cleanBoard(text), tone, home.Cols, home.Rows)...)
+	}
+	secrets := w.consoleThreadSecrets()
+	short := func(text control.Text) string {
+		return redactChatText(chattransport.OneLine(string(text), max(20, home.Cols-24)), secrets)
+	}
+	if note := thread.pastNote(); note != "" {
+		add(note, "dim")
+	}
+	d := &c.delivery
+	conversation, messages := w.consoleThreadCurrent().unsettled()
+	if d.conversation != conversation {
+		*d = consoleDelivery{conversation: conversation}
+	}
+	lost, held := 0, 0
+	for _, m := range messages {
+		if m.State == "uncertain" {
+			lost++
+		}
+		if m.Held {
+			held++
+		}
+	}
+	list := d.open && home.Keys && c.actor == "owner"
+	switch {
+	case list && d.editor != nil:
+		add("Edit the waiting message. Enter saves, Ctrl+J starts a new line, Esc leaves it as it was.", "")
+		rows, _, _ := d.editor.RenderWrapped(home.Cols)
+		most := max(1, room-len(lines)-1)
+		if len(rows) > most {
+			rows = rows[len(rows)-most:]
+		}
+		lines = append(lines, rows...)
+	case list && len(messages) > 0:
+		at := d.selected(messages)
+		from := max(0, min(at-consoleListed/2, len(messages)-consoleListed))
+		for i := from; i < min(from+consoleListed, len(messages)); i++ {
+			m, mark, tone := messages[i], "  ", "dim"
+			if i == at {
+				mark, tone = "> ", ""
+			}
+			what := "waits: "
+			switch {
+			case m.State == "uncertain":
+				what = "Did this arrive? "
+			case m.State == "refused":
+				what = "refused by the provider: "
+			case m.FromMarshal:
+				what = "Marshal's note waits: "
+			case m.Held:
+				what = "held: "
+			}
+			add(mark+what+short(m.Text), tone)
+		}
+		m := messages[at]
+		keys := []string{}
+		switch {
+		case m.State == "uncertain":
+			keys = append(keys, "y it arrived", "a send again")
+		case d.removing == m.ID:
+			keys = append(keys, "d remove for good", "Esc keep it")
+		default:
+			if !m.FromMarshal {
+				if m.State == "intent" {
+					keys = append(keys, "n send now")
+				}
+				keys = append(keys, "e edit")
+			}
+			keys = append(keys, "d remove")
+			if held > 0 {
+				keys = append(keys, "c let the held ones go on")
+			}
+		}
+		if len(messages) > 1 {
+			keys = append(keys, "up/down choose")
+		}
+		add(strings.Join(append(keys, "u close"), " / "), "")
+	case len(messages) > 0:
+		var say []string
+		if lost > 0 {
+			say = append(say, "Later messages wait until you say whether it arrived.")
+		}
+		if n := len(messages) - lost; n == 1 {
+			say = append(say, "1 message waits.")
+		} else if n > 1 {
+			say = append(say, strconv.Itoa(n)+" messages wait.")
+		}
+		if held > 0 {
+			say = append(say, "You stopped the agent, so they are held.")
+		}
+		if c.actor == "owner" {
+			if home.Keys {
+				say = append(say, "Press u.")
+			} else {
+				say = append(say, "Press Tab, then u.")
+			}
+		}
+		add(strings.Join(say, " "), "dim")
+	}
+	if d.note != "" && home.Keys {
+		add(redactChatText(d.note, secrets), "")
+	}
+	return lines[:min(len(lines), room)]
+}

@@ -26,6 +26,7 @@ type journalHost struct {
 	epoch   string
 	records []control.JournalRecord
 	queue   []control.QueuedMessage
+	answers []control.Ref // the messages said to have arrived
 }
 
 func (h *journalHost) Snapshot(context.Context, control.Query) (control.Snapshot, error) {
@@ -37,6 +38,13 @@ func (h *journalHost) Subscribe(ctx context.Context, c control.Cursor) (control.
 }
 
 func (h *journalHost) SessionOperation(_ context.Context, c control.SessionCommand) (control.SessionReply, error) {
+	if answer, ok := c.Operation.(control.MessageArrived); ok && c.Session == "chat-1" {
+		h.mu.Lock()
+		h.queue, h.answers = nil, append(h.answers, answer.Message)
+		h.mu.Unlock()
+		h.hub.Publish("chat-1", 0)
+		return control.SessionReply{State: control.Completed}, nil
+	}
 	op, ok := c.Operation.(control.ReadJournal)
 	if !ok || c.Session != "chat-1" {
 		return control.SessionReply{}, model.ErrUnavailable
@@ -190,5 +198,69 @@ func TestHostedConversationIsTheSameInTerminalAndWeb(t *testing.T) {
 	}
 	if n := c.notice(); !n.Failed || !strings.Contains(n.Text, "Not known whether your message arrived: question 3010") {
 		t.Errorf("the terminal says %+v", n)
+	}
+}
+
+// The owner answers for a lost message with two keys, and the card closes in the
+// terminal and on the Web. Scrolling on at the top loads what came before.
+func TestDeliveryKeysAndEarlierTurns(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "hosted-delivery")
+	t.Cleanup(w.Close)
+	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one"}
+	for n := range 40 {
+		h.turn(n)
+	}
+	h.queue = []control.QueuedMessage{{ID: "m40", Revision: 1, State: "uncertain", Text: "question 40"}}
+	h.add(control.JournalRecord{Turn: "m40", State: "interrupted", Text: "question 40"})
+	w.executionClient = h
+	w.boardSettings.workMode = "manual"
+	w.chat.mu.Lock()
+	w.chat.tr = journalChat{newFakeChatTransport()}
+	w.chat.mu.Unlock()
+	page := openWebThreadPage(t, w)
+	if _, err := w.handleCommand(t.Context(), "/view console"); err != nil {
+		t.Fatal(err)
+	}
+	shows := func(what, text string) {
+		t.Helper()
+		chatWaitFor(t, what, func() bool { return strings.Contains(mountedThreadFrame(w), text) })
+	}
+	shows("the card", "Not known whether your message arrived: question 40")
+	w.focusNativeChat(false)
+	if c := w.mountedConsole(); !c.keys {
+		statusPress(t, w, "\t")
+	}
+	statusPress(t, w, "u")
+	shows("the choice", "y it arrived / a send again")
+	statusPress(t, w, "y")
+	chatWaitFor(t, "the card to close on both", func() bool {
+		raw, _ := page.connect()
+		return !strings.Contains(mountedThreadFrame(w), "Not known whether") && strings.Contains(string(raw), `"queue":[]`)
+	})
+	h.mu.Lock()
+	answers := slices.Clone(h.answers)
+	h.mu.Unlock()
+	if !slices.Equal(answers, []control.Ref{"m40"}) {
+		t.Errorf("the host was told %q", answers)
+	}
+
+	w.focusNativeChat(true)
+	c := w.homeThread()
+	chatWaitFor(t, "the beginning of the conversation", func() bool {
+		c.key(t.Context(), KeyEvent{Type: KeyPgUp})
+		return strings.Contains(consoleThreadText(c, 80, 40), "question 0")
+	})
+	if got := c.pastNote(); got != "The conversation begins here." {
+		t.Errorf("at the top the terminal says %q", got)
+	}
+	seen := map[string]bool{}
+	for _, turn := range c.past.turns {
+		if seen[turn.ID] || slices.ContainsFunc(c.past.live, func(l vm.ThreadTurn) bool { return l.ID == turn.ID }) {
+			t.Errorf("turn %s is shown twice", turn.ID)
+		}
+		seen[turn.ID] = true
+	}
+	if n := len(c.past.turns) + len(c.past.live); n != 41 {
+		t.Errorf("%d of 41 turns are shown", n)
 	}
 }
