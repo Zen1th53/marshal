@@ -1986,8 +1986,8 @@
     },
     {
       "path": "internal/app/codex_home.go",
-      "sha256": "c59c99ed34a1442a43221f941edc71046a3ec8c67ed42eaaaa83ade45d76e5a8",
-      "bytes": 23705
+      "sha256": "4cd6f40d351580eb803256fe6a93934696146b9d2d9cd643dc00758a1e7daa37",
+      "bytes": 24381
     },
     {
       "path": "internal/app/codex_home_poll_test.go",
@@ -2016,8 +2016,8 @@
     },
     {
       "path": "internal/app/codex_switch_card_test.go",
-      "sha256": "10e37b6c7915affc36c278db921c25b317c45999d9f4f1af56b5c38a1d083b3d",
-      "bytes": 11920
+      "sha256": "14c631efd6dc66592b038beb2d5756753af6e9a025c1a13f800a2c3abc83822c",
+      "bytes": 13056
     },
     {
       "path": "internal/app/collaboration_commands.go",
