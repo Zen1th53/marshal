@@ -256,6 +256,14 @@ func fakeHost(t *testing.T, layout project.Layout, version string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Every host makes the account's credential before it listens.
+	credential, err := workerlaunch.CredentialPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(credential, []byte(strings.Repeat("ab", 32)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
