@@ -130,6 +130,9 @@ func (h *CommandHandler) handleSessions(ctx context.Context, args []string) (str
 // changeConversation carries out an operation after which a conversation is
 // open, and returns when this window draws it.
 func (w *Workspace) changeConversation(ctx context.Context, session string, op control.SessionOperation, done string) (string, error) {
+	if w.attachedWindow() {
+		defer w.holdSaidForChoice()()
+	}
 	reply, err := w.sessionOperation(ctx, session, op)
 	if err != nil {
 		return "", err
@@ -465,6 +468,7 @@ func (w *Workspace) openEarlierChatLocked(ctx context.Context, root, id string) 
 	if err := saveChatBinding(root, next); err != nil {
 		return none, err
 	}
+	w.leaveSaidConversation()
 	w.stopNativeChat()
 	err = w.startHostedChatLocked(byOwner(ctx))
 	opened := w.hostedView()

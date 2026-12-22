@@ -115,9 +115,10 @@ func (b chatBinding) chatBindingCurrent(provider string, policy marshalChatPolic
 		return !editionExtreme || b.Confinement != chatFree
 	}
 	// The rules for Codex change with nearly every version. That is no reason to
-	// drop the conversation the owner had when this version took over.
+	// drop the conversation the owner had when this version took over, as long as
+	// it was given the rules of its own version.
 	return b.hasProviderPermissions(provider) &&
-		(canonicalNeutralProvider(provider) != "codex" || b.withoutJournal() || manualCodexProtocol(b.Args) != "")
+		(canonicalNeutralProvider(provider) != "codex" || manualCodexProtocol(b.Args) != "" || b.withoutJournal() && codexHadManualRules(b.Args))
 }
 
 // plannerSessionFor keeps a Codex resume attached to its original home.
@@ -210,6 +211,13 @@ func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, 
 		return "", ""
 	}
 	return prev.SessionID, prev.HistoryPath
+}
+
+// codexHadManualRules reports a launch with the Manual rules of any version.
+func codexHadManualRules(args []string) bool {
+	return slices.ContainsFunc(args, func(arg string) bool {
+		return strings.HasPrefix(arg, "developer_instructions=") && constitution.HoldsManualPlanningProtocol(arg)
+	})
 }
 
 func manualCodexProtocol(args []string) string {
