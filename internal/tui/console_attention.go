@@ -27,6 +27,8 @@ type consoleAttention struct {
 	// warning is the machine warning of the last paint. It is not a card: it
 	// has nothing to press and hides nothing.
 	warning []string
+	// late are the answers that the host is still carrying out, by card.
+	late map[console.AttentionID]*latePress
 }
 
 func (a *consoleAttention) dispose() { *a = consoleAttention{} }
@@ -180,6 +182,29 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 	return false
 }
 
+// waitForHost takes the keys off the card while the host carries the answer out.
+func (a *consoleAttention) waitForHost(id console.AttentionID, late *latePress) console.AttentionResult {
+	if a.late == nil {
+		a.late = map[console.AttentionID]*latePress{}
+	}
+	a.late[id] = late
+	return console.AttentionResult{Sent: true, Feedback: late.Error()}
+}
+
+// settleLate gives a card its keys back when the host refused its answer.
+func (a *consoleAttention) settleLate() {
+	for id, late := range a.late {
+		answer := late.outcome.Load()
+		if answer == nil {
+			continue
+		}
+		delete(a.late, id)
+		if answer.err != nil {
+			a.dock.Reopen(id, a.w.redactedLabel(plainCommandError("That", answer.err)))
+		}
+	}
+}
+
 func (a *consoleAttention) submit(ans console.AttentionAnswer) console.AttentionResult {
 	w := a.w
 	q := w.attentionQueue()
@@ -189,7 +214,7 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 		return stale
 	}
 	d := q.decisions[id]
-	if result, done := a.submitWaiting(q, d, ans.Choice); done {
+	if result, done := a.submitWaiting(q, id, d, ans.Choice); done {
 		return result
 	}
 	ctx := w.workers.context()
@@ -237,6 +262,9 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 	if errors.Is(err, errPlanCardChanged) {
 		return stale
 	}
+	if late := stillInHost(err); late != nil {
+		return a.waitForHost(id, late)
+	}
 	if err != nil {
 		return console.AttentionResult{Feedback: w.redactedLabel(err.Error())}
 	}
@@ -277,6 +305,7 @@ func (w *Workspace) attentionFiles(req permission.Request, h marshal.HandIn) att
 func (a *consoleAttention) sync(keys bool, event KeyEvent, boards ...vm.Board) {
 	w := a.w
 	a.event = event
+	a.settleLate()
 	q := w.attentionQueue(boards...)
 	for i, it := range q.items {
 		if it.Tree != "" && it.Tree == a.evidence.tree && it.Card.Revision == a.evidence.revision {
