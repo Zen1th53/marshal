@@ -2527,6 +2527,7 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	}
 	if runtime != nil {
 		runtime.SetEgressAlertSink(w.deliverEgressAlert)
+		runtime.SetActivitySink(w.RecordActivity)
 		runtime.SetPermissionSink(w.queuePermission)
 		if runtime.IsLifecycleOwner() && !runtime.ExecutionHostActive() {
 			runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
@@ -2821,6 +2822,7 @@ func (w *Workspace) controlSource() *ControlSource {
 				w.runtime = reopened
 				w.beatRuntime.Store(reopened)
 				reopened.SetEgressAlertSink(w.deliverEgressAlert)
+				reopened.SetActivitySink(w.RecordActivity)
 				reopened.SetPermissionSink(w.queuePermission)
 				w.store = reopened.Store()
 			},
