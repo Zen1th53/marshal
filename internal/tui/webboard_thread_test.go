@@ -212,3 +212,40 @@ func TestWebMessageDuringAReplySaysWhy(t *testing.T) {
 		t.Fatalf("a refused message was kept: %v", got)
 	}
 }
+
+// The Console's message box opens in Manual on these three fields. The Board
+// sends them without a run, with a saved goal and after a delivery.
+func TestManualWebFrameTakesAnOrderBetweenRuns(t *testing.T) {
+	for _, state := range []string{"no run", "saved goal", "delivered"} {
+		t.Run(state, func(t *testing.T) {
+			w, _ := receiptTestWorkspace(t, "web-manual-order")
+			t.Cleanup(w.Close)
+			enableManualPlanningForTest(t, w)
+			switch state {
+			case "saved goal":
+				if _, err := w.manualPlanningCommand(t.Context(), "goal", "Document the interface", nil); err != nil {
+					t.Fatal(err)
+				}
+			case "delivered":
+				settings := marshal.DefaultSettings()
+				settings.WorkMode = marshal.WorkModeManual
+				seedMarshalRunForReceiptTest(t, w, "work", marshal.Run{State: marshal.Closed, Settings: settings, PlanID: "plan-1", PlanVersion: 1,
+					Tasks: []marshal.Task{{PlanTaskID: "one", Title: "One", Worker: "codex", State: marshal.Merged}}})
+			}
+			body, _ := openWebThreadPage(t, w).connect()
+			var f webboard.Frame
+			if err := json.Unmarshal(body, &f); err != nil {
+				t.Fatal(err)
+			}
+			if f.Console == nil || f.Console.Mode != "manual" || f.Act == nil || f.Act.Tokens["say"] == "" ||
+				f.SettingsActions == nil || f.SettingsActions.ProjectID == "" {
+				t.Fatalf("console %+v, settings %t, act %t", f.Console, f.SettingsActions != nil, f.Act != nil)
+			}
+			for _, c := range f.SettingsActions.Capabilities {
+				if c.Op == "run/chat.send" {
+					t.Fatalf("a chat capability without an open run: %+v", c)
+				}
+			}
+		})
+	}
+}

@@ -181,7 +181,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     // run/stop controls work, not an individual reply. There is no queue
     // mutation capability. Streaming and queued turns come from Thread only.
     const state = {mode: frame?.console?.mode, send: (cap || view.say) && view.send,
-      reason: closedReason(frame)};
+      reason: closedReason(frame), cleared: () => board.draft?.(view.project, "")};
     if (board.composer) board.composer.update(frame, state);
     else view.composer.update(state);
   }

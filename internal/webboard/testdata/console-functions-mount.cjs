@@ -172,13 +172,15 @@ test("preview is withdrawn before the same frame updates Functions", async () =>
 });
 
 test("palette stages once, preserves preview identity across rotation and clears only on apply", async () => {
-  const p = page();
+  const stored = new Map([["marshal-board-session", "fixture"]]), p = page("#console", false, stored);
   p.show();
   await p.load();
   p.button("Functions").click();
   p.button("Build task").click();
   p.input().key("Enter");
   await settle();
+  const draft = [...stored.keys()].find(key => key.startsWith("marshal-board-draft-"));
+  assert.equal(stored.get(draft), "/marshal build run/T2");
   assert.equal(p.posts.length, 1);
   assert.equal(p.posts[0].op, "manual/build");
   assert.equal(p.input().value, "/marshal build run/T2");
@@ -193,6 +195,7 @@ test("palette stages once, preserves preview identity across rotation and clears
   assert.equal(p.posts[1].confirmation.nonce, "confirmed");
   assert.equal(p.posts[1].token, "rotated");
   assert.equal(p.input().value, "");
+  assert.equal(stored.get(draft), undefined, "a reload offers the finished command again");
   assert.equal(p.dock.querySelector(".cf-status").textContent, "Done");
 });
 

@@ -253,6 +253,26 @@ test("every counted row can be reached, by button and by key, with its own actio
   assert.match(p.card().textContent, /1 of 3/);
 });
 
+test("the next step in Manual is counted once, beside its own row", async () => {
+  const p = queue();
+  const typed = "order-1 is accepted and is not merged yet · say “merge order-1” in chat";
+  p.frame.console.attention.kind = "owner";
+  p.frame.nowLine.fromYou = typed;
+  p.frame.inbox = {lines: [typed, "order-2 waits for your merge", "order-3: its check did not run"]};
+  p.show();
+  await p.ready();
+  assert.match(p.card().textContent, /order-1 is accepted and is not merged yet/);
+  assert.match(p.card().textContent, /1 of 3/);
+  assert.equal(p.labels(), "Merge order-1");
+  p.move("Next");
+  assert.match(p.card().textContent, /order-2 waits.*/);
+  assert.equal(p.labels(), "Merge order-2");
+  p.move("Next");
+  assert.match(p.card().textContent, /order-3: its check did not run/);
+  p.move("Next");
+  assert.match(p.card().textContent, /1 of 3/);
+});
+
 test("a row's action names its own task and request", async () => {
   const p = queue();
   p.env.post = body => reply(body.preview ? {confirmation: {nonce: "n"}} : {status: "done", text: "Opened."});

@@ -64,8 +64,7 @@ function createConsoleComposer() {
     try {
       const result = await action(text);
       if (result?.accepted === true && text !== undefined && generation === sentAt) {
-        input.value = "";
-        fit();
+        clear();
       }
       feedback.textContent = result?.message ||
         (result?.accepted === true ? "Confirmed" : "Check the result before trying again.");
@@ -119,8 +118,11 @@ function createConsoleComposer() {
     }
     controls();
   }
+  // Whoever keeps the draft hears that it is gone: a message, or a task
+  // command that was carried out.
   function clear() {
     input.value = "";
+    state.cleared?.();
     fit();
     controls();
   }
