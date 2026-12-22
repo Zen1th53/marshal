@@ -18546,8 +18546,8 @@
     },
     {
       "path": "internal/tui/native_chat_extreme_test.go",
-      "sha256": "e3b5368e981b130b3a4fc368662cc701f6fed92bf58280d23b33f45111e37fd8",
-      "bytes": 18093
+      "sha256": "e3e6c4d425972f7956452fe88ca93f9b07ae01653c40a11211b1113aa7952b13",
+      "bytes": 19495
     },
     {
       "path": "internal/tui/native_chat_test.go",
