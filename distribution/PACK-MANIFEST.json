@@ -19405,6 +19405,11 @@
       "bytes": 2293
     },
     {
+      "path": "internal/tui/draft_arrival_test.go",
+      "sha256": "26f6ffd4b10763980ae2d01223bd65656bb8ea27cc29d4cf6ee77109ec7e7c0c",
+      "bytes": 3195
+    },
+    {
       "path": "internal/tui/dynamic_e2e_test.go",
       "sha256": "d5a89b9f7b9879261f45cfd7e83656e55ef74d4060fabedd15093f7764e47cd4",
       "bytes": 9465
@@ -19591,8 +19596,8 @@
     },
     {
       "path": "internal/tui/host_delivery.go",
-      "sha256": "3f2f971aa593df28d746240d303b3ee44190bf73ecc4ffa7b6f8a5013268e23d",
-      "bytes": 2013
+      "sha256": "b63cc831029dd21817b64bb75521e90374b5001840699c6a1fbc1616fba28c20",
+      "bytes": 4225
     },
     {
       "path": "internal/tui/host_delivery_default.go",
@@ -20731,8 +20736,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "806c56813efd321760207916b95356055e9c9cd20fae7aa02892a4cc73648ecf",
-      "bytes": 50305
+      "sha256": "7441ef77aa50e077c9a32ae32ea1112477282ccac658f95307dc8d28ec83ae96",
+      "bytes": 50335
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
