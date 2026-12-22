@@ -511,16 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-<<<<<<< HEAD
-      "sha256": "287641880091554edd64d8ed66662721693a2d94298370465598bcec01600d5f",
-      "bytes": 244585
-||||||| 397175ba7
-      "sha256": "386f3617401d4a97997100e44d85fdc9490f70e1824c2095fee922abb83d6d8c",
-      "bytes": 244407
-=======
-      "sha256": "264433ca3cdc9eba8f4acdcf674e61d4adb39301305e8649de6344f695ecb810",
-      "bytes": 246753
->>>>>>> origin/release/next
+      "sha256": "7d65f7a87f01bdb91d6c80d7d38a3b8c0ba75f0eb0bea09ba146afde845853e6",
+      "bytes": 246931
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -544,16 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-<<<<<<< HEAD
-      "sha256": "533804a7fc9b9563521f6ac0caa31b3f6ef960da34dc2d336aa35fa0e8730232",
-      "bytes": 76427
-||||||| 397175ba7
-      "sha256": "d43dc12a5a6ac369e783a9a6d45cd2a110d6129acbd2da61e26a8ab2fea579f0",
-      "bytes": 76362
-=======
-      "sha256": "80c41026225d436880553ac6b006f321bad1af71b923e484d37740b69a390d72",
-      "bytes": 77013
->>>>>>> origin/release/next
+      "sha256": "11bf8e692efcb458ef335f530391ba4615c3f7a10ceba46ad35a990f0193d695",
+      "bytes": 77078
     },
     {
       "path": "docs/bug-reports.md",
@@ -567,16 +551,8 @@
     },
     {
       "path": "docs/console.md",
-<<<<<<< HEAD
-      "sha256": "8b1bd4e7bc992752fda8cf9cc9300e9455b920a9784b94076c5de3312afc1ea1",
-      "bytes": 18287
-||||||| 397175ba7
-      "sha256": "0afec03dfba602e438e2053bc9188192bda683a49bbc839ba173d41291291d2b",
-      "bytes": 17696
-=======
-      "sha256": "5aa83bf83248de08ad818e2da83b7696a754b71fd4172b7db6ef857adcc118e9",
-      "bytes": 18211
->>>>>>> origin/release/next
+      "sha256": "ffac64378ab0124704b0c2d57b1e70e9cc41c1deab5836a047349a14ddf0885f",
+      "bytes": 18802
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -19045,8 +19021,8 @@
     },
     {
       "path": "internal/tui/client_chat.go",
-      "sha256": "24a62c8d9fea2ae0e92d22435f8276d3b2249079117616d947a5d53f96e179c9",
-      "bytes": 13280
+      "sha256": "c05093b4d23034759a91488071379cc788bdb8c412273d30ff7e3bbb963e8f86",
+      "bytes": 13615
     },
     {
       "path": "internal/tui/client_commands.go",
