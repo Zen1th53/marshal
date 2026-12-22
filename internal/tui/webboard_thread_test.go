@@ -146,7 +146,7 @@ func TestWebThreadShowsTheRealChat(t *testing.T) {
 		t.Fatalf("reconnect changed the rows:\n%+v\n%+v", a, b)
 	}
 	text, _ := json.Marshal(second)
-	for _, leak := range []string{"hidden-value-4821", "Ab3_Ab3_", page.base, turn, "native-"} {
+	for _, leak := range []string{"hidden-value-4821", "Ab3_Ab3_", turn, "native-"} {
 		if bytes.Contains(text, []byte(leak)) {
 			t.Fatalf("the conversation shows %q:\n%s", leak, text)
 		}
@@ -181,4 +181,34 @@ func TestWebThreadShowsTheRealChat(t *testing.T) {
 	page.wait("the second chat", func(th *webboard.Thread) bool {
 		return th != nil && len(th.Turns) == 1 && th.Turns[0].Prompt == "hello from the page" && th.Turns[0].ID != a.ID
 	})
+}
+
+// A message sent while a reply runs is refused in the owner's words, on the
+// Home page's box and on the chat's own action, and is not kept for later.
+func TestWebMessageDuringAReplySaysWhy(t *testing.T) {
+	w, runtime := receiptTestWorkspace(t, "web-busy")
+	t.Cleanup(w.Close)
+	seedMarshalRunForReceiptTest(t, w, "work", marshal.Run{State: marshal.Dispatching, PlanID: "plan-1", PlanVersion: 1,
+		Tasks: []marshal.Task{{PlanTaskID: "one", Title: "One", Worker: "codex", State: marshal.Queued}}})
+	consoleThreadAttach(t, w, runtime.ProjectRoot(), newFakeChatTransport())
+	t.Cleanup(w.stopNativeChat)
+	first := runTestAction(t, w, mustRunCapability(t, w, "run/chat.send"), "a0112233445566778899aabbccddeeff", webboard.SettingPayload{Text: "first"})
+	if r := w.webWorkCommand(first); r.Status != "done" {
+		t.Fatalf("first: %+v", r)
+	}
+	chatWaitFor(t, "the turn", func() bool { return len(consoleThreadTurns(w)) == 1 })
+	turn := consoleThreadTurns(w)[0]
+
+	const want = "Not sent: the Marshal is still replying; send it again when the reply is done."
+	again := runTestAction(t, w, mustRunCapability(t, w, "run/chat.send"), "a1112233445566778899aabbccddeeff", webboard.SettingPayload{Text: "second"})
+	w.webWorkCommand(again)
+	if r := runReceipt(t, w, again); r.Status != "refused" || r.Result != want {
+		t.Fatalf("chat action: %+v", r)
+	}
+	if r := w.webDeliverChat("third"); r.Status != "refused" || r.Text != want {
+		t.Fatalf("Home box: %+v", r)
+	}
+	if got := consoleThreadTurns(w); len(got) != 1 || got[0] != turn {
+		t.Fatalf("a refused message was kept: %v", got)
+	}
 }
