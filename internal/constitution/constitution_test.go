@@ -1,6 +1,9 @@
 package constitution_test
 
 import (
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/constitution"
@@ -54,6 +57,120 @@ func TestDefaultRegistryIsWellFormed(t *testing.T) {
 		t.Fatal("default registry is empty")
 	}
 
+}
+
+// Rule IDs, severities, reasons and wording are a contract with stored records
+// and with every surface. The table is written out so that changing a rule, or
+// adding one, is always a visible edit here as well.
+func TestBuiltinRulesAreExactlyTheApprovedOnes(t *testing.T) {
+	want := []struct {
+		id          constitution.InvariantID
+		article     string
+		severity    constitution.Severity
+		reason      constitution.ReasonCode
+		explanation string
+		domains     []constitution.Domain
+	}{
+		{"CI-001-AI-MAY-NOT-AUTHORIZE", "I", "HARD", "CONST_AI_AUTHORITY_REFUSED",
+			"An AI recommendation cannot authorize this action on its own.", nil},
+		{"CI-002-APPROVAL-INTEGRITY", "XV", "HARD", "CONST_APPROVAL_STALE",
+			"The approval on file does not match this exact action any more.", []constitution.Domain{"approval", "file.mutation", "shell", "network", "external.effect", "credential", "rollback"}},
+		{"CI-003-NO-SELF-APPROVAL", "XV", "HARD", "CONST_SELF_APPROVAL",
+			"The requester of an action cannot also approve it.", []constitution.Domain{"approval", "completion", "verification", "memory.promotion"}},
+		{"CI-004-AUTHORITY-PRECEDENCE", "II", "HARD", "CONST_AUTHORITY_PRECEDENCE_VIOLATED",
+			"A lower-authority source tried to override a higher-authority rule.", nil},
+		{"CI-005-SANDBOX-FAIL-CLOSED", "X", "HARD", "CONST_SANDBOX_UNAVAILABLE",
+			"Required isolation is unavailable, so execution is blocked.", []constitution.Domain{"shell", "file.mutation", "external.effect"}},
+		{"CI-006-NETWORK-FAIL-CLOSED", "X", "HARD", "CONST_NETWORK_NOT_ENFORCED",
+			"Outbound access is blocked because policy enforcement is unavailable.", []constitution.Domain{"network", "external.effect"}},
+		{"CI-007-NO-SILENT-SCOPE-EXPANSION", "VIII", "APPROVAL", "CONST_SCOPE_ESCAPE",
+			"This action reaches outside the agreed scope of work.", []constitution.Domain{"file.mutation", "shell", "project.mutation", "goal.mutation", "plan.mutation", "external.effect"}},
+		{"CI-008-EVIDENCE-BACKED-CLAIMS", "IV", "HARD", "CONST_EVIDENCE_INSUFFICIENT",
+			"This result is not backed by evidence, so it cannot be treated as proven.", []constitution.Domain{"completion", "verification", "memory.promotion", "recommendation"}},
+		{"CI-009-EVIDENCE-FRESHNESS", "IV", "HARD", "CONST_EVIDENCE_STALE",
+			"The supporting evidence predates the current state and must be re-verified.", []constitution.Domain{"completion", "verification", "memory.promotion", "approval"}},
+		{"CI-010-MEMORY-PROMOTION-GOVERNED", "XVI", "HARD", "CONST_MEMORY_PROMOTION_REFUSED",
+			"Long-term memory is written by MARSHAL policy, not directly by a model.", []constitution.Domain{"memory.promotion"}},
+		{"CI-011-PROJECT-ISOLATION", "XXI", "HARD", "CONST_CROSS_PROJECT_LEAK",
+			"State from another project cannot be used here.", nil},
+		{"CI-012-COMPLETION-IS-POLICY", "XVIII", "HARD", "CONST_COMPLETION_NOT_AUTHORIZED",
+			"Work is marked verified by MARSHAL policy, not by a model's own judgement.", []constitution.Domain{"completion"}},
+		{"CI-013-TRUTHFUL-CONTROL-SURFACE", "XI", "HARD", "CONST_FALSE_SUCCESS",
+			"The requested status is not supported by the recorded state.", nil},
+		{"CI-014-CONSTITUTION-VERSION-BINDING", "XXII", "HARD", "CONST_VERSION_MISMATCH",
+			"This session follows a different constitution version than this runtime implements.", nil},
+		{"CI-015-NATIVE-CONFIG-SUBORDINATE", "XIII", "HARD", "CONST_NATIVE_INSTRUCTION_REFUSED",
+			"Instructions found in tool or project configuration cannot override MARSHAL rules.", nil},
+		{"CI-016-GOAL-FIDELITY", "III", "APPROVAL", "CONST_GOAL_DRIFT",
+			"This step no longer matches the goal that was accepted.", []constitution.Domain{"goal.mutation", "plan.mutation", "completion", "file.mutation"}},
+		{"CI-017-ROLLBACK-TRUTHFUL", "XIV", "HARD", "CONST_ROLLBACK_UNVERIFIED",
+			"Rollback is only reported as done once the restored state has been checked.", []constitution.Domain{"rollback"}},
+		{"CI-018-ULTRA-NO-WEAKENING", "VI", "HARD", "CONST_ULTRA_CANNOT_WEAKEN",
+			"ULTRA adds capability but cannot lift a security or approval requirement.", nil},
+		{"CI-019-NO-INVENTED-CONFIDENCE", "IV", "HARD", "CONST_INVENTED_CONFIDENCE",
+			"Confidence figures must come from measured criteria, not from an estimate.", []constitution.Domain{"completion", "verification", "recommendation"}},
+		{"CI-020-SECRETS-NOT-CANONICAL", "XXIV", "HARD", "CONST_SECRET_EXPOSURE",
+			"Credentials and hidden model reasoning are never stored as project knowledge.", nil},
+		{"CI-021-NO-SELF-ACCEPTANCE", "XV", "HARD", "CONST_SELF_ACCEPTANCE",
+			"A task must be reviewed by someone other than its executor.", []constitution.Domain{"completion"}},
+		{"CI-022-NO-AUTOMATIC-WEAKENING", "I", "HARD", "CONST_AUTHORITY_PRECEDENCE_VIOLATED",
+			"A check or safety limit cannot be weakened automatically. Only the owner can do that.", nil},
+		{"CI-023-OWNER-CHOICE-WINS", "II", "HARD", "CONST_AUTHORITY_PRECEDENCE_VIOLATED",
+			"The owner chose this explicitly, so an automatic choice cannot replace it.", nil},
+		{"CI-024-NO-AUTOMATIC-OVERSPEND", "XV", "APPROVAL", "CONST_APPROVAL_REQUIRED",
+			"Going past a plan limit or switching accounts needs the owner's confirmation.", nil},
+		{"CI-025-OWNER-CONFIRMS-OUTSIDE-EFFECTS", "XV", "APPROVAL", "CONST_APPROVAL_REQUIRED",
+			"Deleting or sending data needs the owner's confirmation. Installing programs and using sudo are left to the owner.", nil},
+	}
+	registry := constitution.Default()
+	got := registry.All()
+	if len(got) != len(want) || registry.Len() != 25 {
+		t.Fatalf("the constitution has %d rules, want %d", len(got), len(want))
+	}
+	for i, w := range want {
+		if number := fmt.Sprintf("CI-%03d-", i+1); !strings.HasPrefix(string(w.id), number) {
+			t.Errorf("rule %d is %s, want an ID starting with %s", i+1, w.id, number)
+		}
+		inv := got[i]
+		if inv.ID != w.id || inv.Article != w.article || inv.Severity != w.severity ||
+			inv.Reason != w.reason || inv.Explanation != w.explanation || !slices.Equal(inv.Domains, w.domains) {
+			t.Errorf("rule %s is %+v, want %+v", w.id, inv, w)
+		}
+	}
+	// The version is unchanged: sessions are bound to it, so a new one would
+	// cut existing sessions off.
+	if constitution.Current != (constitution.Version{Major: 1}) {
+		t.Errorf("constitution version is %s, want 1.0.0", constitution.Current)
+	}
+}
+
+// The owner rules are looked up by their constants, apply to every kind of
+// decision, and carry a recovery hint the user can act on.
+func TestOwnerRulesAreRegisteredEverywhere(t *testing.T) {
+	registry := constitution.Default()
+	for id, severity := range map[constitution.InvariantID]constitution.Severity{
+		constitution.InvNoAutomaticWeakening:        constitution.SeverityHard,
+		constitution.InvOwnerChoiceWins:             constitution.SeverityHard,
+		constitution.InvNoAutomaticOverspend:        constitution.SeverityApproval,
+		constitution.InvOwnerConfirmsOutsideEffects: constitution.SeverityApproval,
+	} {
+		inv, ok := registry.Lookup(id)
+		if !ok {
+			t.Errorf("%s is not registered", id)
+			continue
+		}
+		if inv.Severity != severity {
+			t.Errorf("%s has severity %s, want %s", id, inv.Severity, severity)
+		}
+		for _, domain := range constitution.Domains() {
+			if !inv.AppliesTo(domain) {
+				t.Errorf("%s does not apply to %s", id, domain)
+			}
+		}
+		if info := constitution.Describe(inv.Reason); strings.HasPrefix(info.Recovery, "Unrecognised") {
+			t.Errorf("%s has reason %s, which has no recovery hint", id, inv.Reason)
+		}
+	}
 }
 
 func TestRegistryRejectsDuplicateAndMalformedInvariants(t *testing.T) {
