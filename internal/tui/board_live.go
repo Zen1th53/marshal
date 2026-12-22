@@ -582,6 +582,7 @@ type boardUI struct {
 	// decisionKey is the key of the decision card the focus is bound to.
 	decisionKey  string
 	decisionStop bool
+	stopPrompt   string // the question decisionStop waits on
 	// stopArm is when the armed stop was asked, and inboxArm when a
 	// permission decision was (board_typing.go).
 	stopArm, inboxArm keyArm
@@ -793,7 +794,10 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		ui.ack, ui.ackSeq, ui.answerScroll = answer, seq, 0
 		overlayAnswer = ""
 	}
-	if p.Note != ui.note {
+	// A note never takes a question that waits for a key off the footer, and
+	// an answer that came meanwhile is still new once the question is gone.
+	question := w.waitingQuestion()
+	if question == "" && p.Note != ui.note {
 		ui.note = p.Note
 		// A command that also republished the run (/view chat native
 		// starting the chat) leaves both at once: the answer wins then.
@@ -805,7 +809,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 			ui.ack, ui.ackSeq = state.LastOutput, seq
 		}
 	}
-	if seq != ui.outSeq {
+	if question == "" && seq != ui.outSeq {
 		ui.outSeq, ui.outAt = seq, time.Now()
 	}
 	cursorRow, cursorCol := rows, 1
@@ -826,6 +830,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		cursorCol = min(cols, 2+VisibleLen(prefix)+VisibleLen(string(runes[:min(len(runes), w.composer.CursorPos())])))
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
+	case question != "":
+		v.status = cleanBoard(question)
 	case openWorker && ui.worker.note != "":
 		v.status = cleanBoard(strings.TrimSpace(ui.worker.note))
 	case answer != "" && seq != ui.ackSeq && overlayAnswer == "":
@@ -1146,6 +1152,9 @@ func (w *Workspace) strayBoardKey(event KeyEvent) bool {
 	if event.Type != KeyRune || event.Rune == '/' || !w.boardVisible() || w.composing() || w.completionOpen ||
 		w.palette.IsOpen() || w.pickerOpen() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
 		return false
+	}
+	if typingLetter(event.Rune) && w.typeFromKeys(event) {
+		return true
 	}
 	key := string(event.Rune)
 	if event.Rune == ' ' {

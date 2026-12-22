@@ -20,15 +20,6 @@ func noticePanel(state marshal.RunState) *MarshalPanel {
 	return p
 }
 
-// withDrawnChat opens a running Marshal chat on a fake provider.
-func withDrawnChat(t *testing.T, w *Workspace) *fakeChatTransport {
-	t.Helper()
-	tr := newFakeChatTransport()
-	w.attachNativeChat(tr, w.providerRoot(), nil, nil, nil, nil, "", false, "codex")
-	t.Cleanup(w.stopNativeChat)
-	return tr
-}
-
 // runtimeNotices is the run-closed notices sent so far, and whether each is
 // labelled as from the runtime.
 func runtimeNotices(w *Workspace) (texts []string, runtime []bool) {

@@ -251,8 +251,8 @@ func TestBoardCtrlXAsksBeforeStoppingAllWorkers(t *testing.T) {
 
 // The second Ctrl+X stops only as a deliberate press: not a repeat of a held
 // key or a bounce right behind the first, not one read in the same burst,
-// not one long after the question was asked or after another line replaced
-// it in the footer, and not after a click.
+// not one long after the question was asked, and not after a click. An
+// answer that comes meanwhile does not take the question off the footer.
 func TestBoardCtrlXSecondPressMustBeDeliberate(t *testing.T) {
 	stopped := func(w *Workspace) bool {
 		out := quitOutput(w)
@@ -275,10 +275,10 @@ func TestBoardCtrlXSecondPressMustBeDeliberate(t *testing.T) {
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyMouse, MouseButton: 35, At: at.Add(time.Minute)})
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(time.Hour)})
 		}, false, true},
-		{"after another line took the footer", func(w *Workspace, at time.Time) {
+		{"after another answer came while it waited", func(w *Workspace, at time.Time) {
 			w.setOutput("A task finished.", false)
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(2 * time.Second)})
-		}, false, true},
+		}, true, false},
 		{"after a click", func(w *Workspace, at time.Time) {
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyMouse, MouseButton: 0, At: at.Add(time.Second)})
 			if w.stopAsk.Load() {

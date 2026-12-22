@@ -89,6 +89,12 @@ func formatSettingsView(rows []settingscatalog.Row, changes []store.SettingChang
 	return strings.TrimSpace(out.String())
 }
 
+// The names of the joined rows.
+const (
+	marshalChoiceRow = "marshal model and effort"
+	workerChoiceRow  = " workers: model and effort"
+)
+
 // foldChoiceRows shows a model and its effort as ONE row, the way the Web
 // Board does: <provider>-worker-model with <provider>-worker-effort, and the
 // Marshal's own model with its effort. The row says how to set both. The keys
@@ -126,10 +132,10 @@ func foldChoiceRows(rows []settingscatalog.Row) []settingscatalog.Row {
 		joined.Effective = pair(r.Effective, effort.Effective)
 		joined.Next = pair(firstNonEmpty(r.Next, r.Effective), firstNonEmpty(effort.Next, effort.Effective))
 		if r.Key == settingscatalog.MarshalModelKey {
-			joined.Key = "marshal model and effort"
+			joined.Key = marshalChoiceRow
 			joined.Applies = "next chat start · m picker"
 		} else {
-			joined.Key = strings.TrimSuffix(prefix, "-worker") + " workers: model and effort"
+			joined.Key = strings.TrimSuffix(prefix, "-worker") + workerChoiceRow
 			joined.Applies = "next choice · /model " + strings.TrimSuffix(prefix, "-worker") + " <model> <effort>"
 		}
 		if joined.LockedReason == "" {

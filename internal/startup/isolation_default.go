@@ -2,6 +2,20 @@
 
 package startup
 
+import "runtime"
+
+// MacIsolationLimit is why this edition runs no work on a Mac, and what does.
+const MacIsolationLimit = "This edition cannot run work on a Mac, because the sandbox it needs for its workers (bubblewrap) exists only on Linux; the default edition of Marshal works on this Mac."
+
+// sandboxRemedy is what to do about the missing isolation. On a Mac there is
+// nothing to install.
+func sandboxRemedy(goos string) string {
+	if goos == "darwin" {
+		return MacIsolationLimit
+	}
+	return Describe(ReasonSandboxUnavailable).Remedy
+}
+
 const networkReadySummary = "Outbound access is limited to approved destinations."
 
 // probeIsolation reports sandbox and network enforcement.
@@ -25,7 +39,7 @@ func probeIsolation(env Environment) []Check {
 			Required: true, Reason: ReasonSandboxUnavailable,
 			Summary:      "Sandbox isolation is not available.",
 			Impact:       "Work is blocked rather than run without isolation.",
-			Remedy:       Describe(ReasonSandboxUnavailable).Remedy,
+			Remedy:       sandboxRemedy(runtime.GOOS),
 			Capabilities: []Capability{CapProjectExecution, CapProviderExecution},
 		})
 	}

@@ -15,7 +15,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - A request that nobody answered is no longer granted by a timer. Marshal asks its chat again up to five times and then shows you one card. A memory nobody reviewed stays unreviewed and becomes a card after 20 minutes.
 - Only you can change safety limits, checks, the work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why.
 - Worker commands and the worker test command can no longer be set to a system package manager or to a way of becoming root.
-- Marshal uses its own copies of `CAPABILITIES.yaml`, `PACK-VERSION.yaml` and `RUNTIME-VERSION.yaml`. A copy you edited in the project is left alone and not used, and `marshal doctor` names it.
+- Marshal uses its own copies of `CAPABILITIES.yaml`, `PACK-VERSION.yaml` and `RUNTIME-VERSION.yaml`. A copy you edited in the project is left alone and not used, and `marshal doctor` names it. A copy that does not parse no longer blocks the terminal; `marshal doctor` also names the line. For a missing or unreadable copy it gives the command that helps.
 - Marshal no longer uses tmux, and the installer asks for Git only. `marshal` keeps the project working in the background and opens in your terminal; closing the terminal stops nothing. If a Marshal of an older version is still running in the project, you choose whether to finish there or to stop it. See [Upgrading](upgrading.md#upgrading-to-110).
 - `/claude`, `/codex`, `/agy` and `/opencode` open a conversation of your own that Marshal draws, not a window of the provider. `F11` leaves it running and returns to Marshal; the same command comes back to it. Name one more folder with `/claude new --add-dir <folder>`. Options of the provider that Marshal cannot pass on are refused, not ignored.
 - `/takeover <worker>` stops the worker and goes on with its conversation yourself, in the worker's own folder. Where that conversation is not known, the worker keeps running until you add `new`. While your conversation is open, Marshal starts no worker on that task: **Continue** and a build tell you to finish or close it first. `/end` closes it.
@@ -28,6 +28,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - A key pressed twice, or held down, no longer answers the next card before you could read it. A permission card names the other fields of the call.
 - A check that could not run no longer blocks review, merge or delivery in the default edition; every screen says why it did not run, and it is never counted as passed. In the governed edition every approved check must still run.
 - When an engine has no limit left, Marshal moves the work by itself only in Auto. In Manual a card asks you: move, wait for the reset, or stop.
+- In the terminal Console a word you start to type goes into the message box, also when it was listening to keys. A numbered card takes its number, then `Enter`.
+- `/marshal settings` in the terminal is a list you can search. The chosen row says where its value comes from, and `Enter` writes the command for you.
 
 ### Added
 
@@ -80,6 +82,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The status line shows the branch with its changed files, added and removed lines and, through your own `gh`, its open pull request. The tokens open to what the last answer took: input, cache and output.
 - In a conversation, in the terminal and on the Web, you can search, copy, and open the details of a turn.
 - The Web Console says what finished while you were away, and its More menu lets you choose which browser notices you get.
+- While no Marshal is chosen, the terminal Console asks which installed engine it should be.
 
 ### Fixed
 
@@ -136,6 +139,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - When Codex tries again by itself, your own conversation says "Codex tries again" and no longer shows an error.
 - A waiting message stays with the conversation it was written for.
 - A client that checks tool arguments before calling Marshal now names the missing key of the action it was given. A stage without `stage` was reported as a broken order.
+- A question that waits for a key, such as "Press Ctrl+X again to stop", stays in the footer while a build reports.
+- On a Mac, Marshal starts Git directly and less often, so the final check in Auto should take less time.
+- `marshal doctor` in the governed edition says that it cannot run work on a Mac and that the default edition can.
 
 ### Governed edition
 
