@@ -50,10 +50,10 @@ func preparedArgs(provider, root string, role HostRole, governed, free bool) []s
 	case provider == "claude":
 		return []string{"--model", "opus"}
 	case provider == "codex" && governed && role == HostRoleMarshal:
-		return []string{"-c", `default_permissions="marshal_planner"`}
+		return []string{"-c", `default_permissions="marshal_planner"`, "-c", "permissions.marshal_planner.filesystem={}"}
 	case provider == "codex" && role == HostRoleMarshal && !free:
 		return []string{"--sandbox", "workspace-write", "--cd", planner, "-c", `approval_policy="never"`,
-			"-c", "sandbox_workspace_write={network_access=false}", "-p", "marshal-trust-0123456789abcdef"}
+			"-c", `sandbox_workspace_write={writable_roots=["` + statepath.Path(root, "proposals") + `"],network_access=false}`, "-p", "marshal-trust-0123456789abcdef"}
 	case provider == "codex" && free, provider == "codex" && governed:
 		return []string{"-m", "some-model"}
 	case provider == "codex":
@@ -71,7 +71,8 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 	tools := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write"}
 	plannerDir := statepath.Path(root, "marshal")
 	acpAgy, acpOpenCode := []string{"acp", "--stdio"}, []string{"acp"}
-	asks := []string{"-c", `approval_policy="on-request"`}
+	asks := []string{"-c", codexTrust(root), "-c", `approval_policy="on-request"`}
+	planner := `sandbox_workspace_write={writable_roots=["` + statepath.Path(root, "proposals") + `"],network_access=false}`
 	type want struct {
 		args   []string // the end of the launch options, without the driver's own
 		dir    string
@@ -79,7 +80,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 	}
 	cells := map[hostCellKey]want{
 		{"default", HostRoleMarshal, "claude"}:    {args: claude(append([]string{"--permission-mode", "dontAsk"}, tools...)...), dir: root},
-		{"default", HostRoleMarshal, "codex"}:     {args: slices.Concat([]string{"app-server", "-c", `sandbox_mode="workspace-write"`, "-c", "sandbox_workspace_write={network_access=false}"}, asks), dir: plannerDir},
+		{"default", HostRoleMarshal, "codex"}:     {args: slices.Concat([]string{"app-server", "-c", `sandbox_mode="workspace-write"`, "-c", planner}, asks), dir: plannerDir},
 		{"default", HostRoleMarshal, "agy"}:       {args: acpAgy, dir: root},
 		{"default", HostRoleMarshal, "opencode"}:  {reason: providerspec.OpenCodeWorkerOnly},
 		{"default", HostRoleSession, "claude"}:    {args: claude("--model", "opus"), dir: root},
@@ -87,7 +88,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		{"default", HostRoleSession, "agy"}:       {args: acpAgy, dir: root},
 		{"default", HostRoleSession, "opencode"}:  {args: acpOpenCode, dir: root},
 		{"governed", HostRoleMarshal, "claude"}:   {args: claude(append([]string{"--permission-mode", "manual"}, tools...)...), dir: root},
-		{"governed", HostRoleMarshal, "codex"}:    {args: []string{"app-server", "-c", `default_permissions="marshal_planner"`}, dir: root},
+		{"governed", HostRoleMarshal, "codex"}:    {args: []string{"app-server", "-c", `default_permissions="marshal_planner"`, "-c", "permissions.marshal_planner.filesystem={}"}, dir: root},
 		{"governed", HostRoleMarshal, "agy"}:      {args: acpAgy, dir: root},
 		{"governed", HostRoleMarshal, "opencode"}: {reason: providerspec.OpenCodeWorkerOnly},
 		{"governed", HostRoleSession, "claude"}:   {args: claude("--model", "opus"), dir: root},
@@ -124,8 +125,13 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 					if wall := edition == hostEditionGoverned && role == HostRoleMarshal && provider == "agy"; cell.wall != wall {
 						t.Errorf("behind the wall: %v", cell.wall)
 					}
-					l := HostLaunch{Provider: provider, Args: preparedArgs(provider, root, role, edition == hostEditionGoverned, false), dir: root}
+					l := HostLaunch{Provider: provider, Args: preparedArgs(provider, root, role, edition == hostEditionGoverned, false), root: root, dir: root}
 					got, dir := launchOptions(t, cell, l)
+					if cell.confined != nil {
+						if err := cell.prepare(&l); err != nil || !cell.confined(l) {
+							t.Errorf("today's launch does not count as confined: %v", err)
+						}
+					}
 					if !slices.Equal(got, want.args) || dir != want.dir {
 						t.Errorf("started with\n%q in %s\nwant\n%q in %s", got, dir, want.args, want.dir)
 					}
@@ -196,9 +202,14 @@ func TestFreeMarshalKeepsTheOwnersRules(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, _ := launchOptions(t, cell, HostLaunch{Provider: "codex", Free: true, dir: t.TempDir(), Args: []string{"-m", "some-model", "-a", "untrusted", "-p", "marshal-trust-1"}})
-	if want := []string{"app-server", "-c", `model="some-model"`, "-c", `approval_policy="untrusted"`}; !slices.Equal(got, want) {
+	root := t.TempDir()
+	got, _ := launchOptions(t, cell, HostLaunch{Provider: "codex", Free: true, root: root, dir: root, Args: []string{"-m", "some-model", "-a", "untrusted", "-p", "marshal-trust-1"}})
+	if want := []string{"app-server", "-c", `model="some-model"`, "-c", `approval_policy="untrusted"`, "-c", codexTrust(root)}; !slices.Equal(got, want) {
 		t.Errorf("%q", got)
+	}
+	// Codex reads Marshal's rule against commands as root only in a trusted project.
+	if trust := codexTrust("/a/b.c \"d"); !strings.HasPrefix(trust, `projects={"/a/b.c \"d"={trust_level="trusted"}`) {
+		t.Errorf("%s", trust)
 	}
 	for _, args := range [][]string{{"-p", "mine"}, {"--cd"}} {
 		if err := codexConversation(&HostLaunch{Args: args}, "on-request"); !errors.Is(err, model.ErrInvalid) {
@@ -401,5 +412,82 @@ func TestSignInProgramsAreMarshalsOwn(t *testing.T) {
 				t.Errorf("%s runs %q", provider, program)
 			}
 		}
+	}
+}
+
+// Each of these launches would let the Marshal write the project.
+func TestCodexLaunchThatIsNotConfined(t *testing.T) {
+	root := t.TempDir()
+	good := func() []string {
+		return []string{"--sandbox", "workspace-write", "--cd", statepath.Path(root, "marshal"), "-c", "sandbox_workspace_write={network_access=false}"}
+	}
+	profile := []string{"-c", `default_permissions="marshal_planner"`, "-c", "permissions.marshal_planner.filesystem={}"}
+	for name, c := range map[string]struct {
+		edition string
+		args    []string
+		want    bool
+	}{
+		"as prepared":        {hostEditionDefault, good(), true},
+		"in the project":     {hostEditionDefault, slices.Delete(good(), 2, 4), false},
+		"in another folder":  {hostEditionDefault, append(good(), "--cd", root), false},
+		"another sandbox":    {hostEditionDefault, append([]string{"--sandbox", "danger-full-access"}, good()[2:]...), false},
+		"a second sandbox":   {hostEditionDefault, append(good(), "-c", `sandbox_mode="danger-full-access"`), false},
+		"no sandbox":         {hostEditionDefault, good()[2:], false},
+		"more to write":      {hostEditionDefault, append(good(), "-c", `sandbox_workspace_write.writable_roots=["/"]`), false},
+		"the project itself": {hostEditionDefault, append(good()[:4], "-c", `sandbox_workspace_write={writable_roots=["`+root+`"]}`), false},
+		"a profile too":      {hostEditionDefault, append(good(), profile...), false},
+		"the profile":        {hostEditionGoverned, profile, true},
+		"another profile":    {hostEditionGoverned, []string{"-c", `default_permissions="mine"`, "-c", "permissions.marshal_planner.filesystem={}"}, false},
+		"an empty profile":   {hostEditionGoverned, profile[:2], false},
+		"profile, sandbox":   {hostEditionGoverned, append([]string{"-s", "workspace-write"}, profile...), false},
+	} {
+		cell, err := hostCellFor(c.edition, HostRoleMarshal, "codex")
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := HostLaunch{Args: c.args, root: root, dir: root}
+		if err := cell.prepare(&l); err != nil {
+			t.Fatal(err)
+		}
+		if got := cell.confined(l); got != c.want {
+			t.Errorf("%s: confined %v", name, got)
+		}
+	}
+}
+
+// A conversation keeps the rights of its process, so another work mode needs a
+// new one.
+func TestLaunchDoesNotReuseOtherRights(t *testing.T) {
+	hostTestHome(t)
+	h := serveTestHost(t, diffTestRepo(t))
+	open := func(id string, rules hostRules) {
+		script := newHostChatDriver(chattransport.Capabilities{Resume: true})
+		if _, err := h.Sessions().Open(t.Context(), HostSessionStart{ID: id, Provider: "claude", Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+			inner, err := script.factory()(o)
+			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules}), err
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	open("bound", hostRules{confined: true})
+	open("free", hostRules{})
+	governed := hostEdition() == hostEditionGoverned
+	marshalLaunch := HostLaunch{Role: HostRoleMarshal, Provider: "claude", Binary: "/bin/claude", Args: preparedArgs("claude", "", HostRoleMarshal, governed, false)}
+	session := HostLaunch{Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude"}
+	for _, c := range []struct {
+		id     string
+		launch HostLaunch
+		kind   error
+	}{{"bound", marshalLaunch, nil}, {"bound", session, model.ErrConflict}, {"free", session, nil}, {"free", marshalLaunch, model.ErrConflict}} {
+		c.launch.ID = c.id
+		if _, err := h.Sessions().Launch(t.Context(), c.launch); !errors.Is(err, c.kind) {
+			t.Errorf("%s as %s: %v", c.id, c.launch.Role, err)
+		}
+	}
+	if role, free, err := h.Sessions().LaunchedAs(t.Context(), "bound"); err != nil || role != HostRoleMarshal || free {
+		t.Errorf("%q %v %v", role, free, err)
+	}
+	if role, _, err := h.Sessions().LaunchedAs(t.Context(), "none"); err != nil || role != "" {
+		t.Errorf("%q %v", role, err)
 	}
 }

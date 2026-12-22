@@ -54,7 +54,7 @@ var marshalWritableDirs = app.MarshalPlanningFolders
 
 // codexMarshalProfile names MARSHAL's Codex permission profile for the
 // Marshal chat.
-const codexMarshalProfile = "marshal_planner"
+const codexMarshalProfile = app.CodexPlannerProfile
 
 // marshalWriteMode is what stops the Marshal chat writing project files.
 type marshalWriteMode uint8

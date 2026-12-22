@@ -136,12 +136,24 @@ func (r hostRules) planning(files []string) bool {
 		if !filepath.IsAbs(file) {
 			file = filepath.Join(r.dir, file)
 		}
-		rel, err := filepath.Rel(r.root, file)
-		if err != nil || !MarshalPlanningPath(rel) {
+		if !planningPath(r.root, file) {
 			return false
 		}
 	}
 	return len(files) > 0
+}
+
+// planningPath reports a full path in one of the planning folders of the project,
+// also when the project was opened through a link.
+func planningPath(root, file string) bool {
+	roots := []string{root}
+	if real, err := filepath.EvalSymlinks(root); err == nil {
+		roots = append(roots, real)
+	}
+	return slices.ContainsFunc(roots, func(root string) bool {
+		rel, err := filepath.Rel(root, file)
+		return err == nil && MarshalPlanningPath(rel)
+	})
 }
 
 // hostAskDetails is what a request says about commands and files, whichever provider
