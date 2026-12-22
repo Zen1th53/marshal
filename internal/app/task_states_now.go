@@ -191,6 +191,12 @@ func WriteTaskStatesCache(root, runID, line string) error {
 	}
 	name := tmp.Name()
 	_, werr := tmp.Write(data)
+	if werr == nil {
+		// The disk is waited for here. A rename over the old file would
+		// otherwise do it while it holds the state folder, and whoever lists
+		// that folder would wait too.
+		werr = tmp.Sync()
+	}
 	cerr := tmp.Close()
 	if werr != nil || cerr != nil {
 		_ = os.Remove(name)
