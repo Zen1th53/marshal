@@ -240,6 +240,15 @@ async function run() {
   ui.dispose();
   assert.equal(slot.textContent, '');
 
+  // Continuing dismisses only the optional guidance for this project.
+  ui = mountConsoleFirstAdapter(slot);
+  assert.equal(ui.update(live), true);
+  slot.all('button').find(b => b.className === 'first-continue').onclick();
+  assert.equal(ui.update(live), false);
+  assert.equal(ui.update(notice), true);
+  assert.ok(!slot.all('button').some(b => b.className === 'first-continue'));
+  ui.dispose();
+
   // Phones: the panel uses the full width and the buttons stay easy to hit.
   const css = read('console-first.css');
   assert.match(css, /@media \(max-width: 640px\) \{\s*\.console-first > div \{ margin-left: 0; \}/);

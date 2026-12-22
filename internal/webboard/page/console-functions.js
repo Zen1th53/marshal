@@ -62,6 +62,7 @@ function createConsoleFunctions(composer) {
   // from a task state, a visible worker or another operation on the same run.
   function taskCommands(caps) {
     const rows = [];
+    const hints = new Map();
     for (const cap of caps) {
       if (!cap.runId || !cap.attemptId) continue;
       const returning = cap.op === "task/return";
@@ -81,8 +82,12 @@ function createConsoleFunctions(composer) {
       }
       const target = cap.runId + "/" + task;
       const line = ["/marshal", verb, target, option].filter(Boolean).join(" ");
-      rows.push({cap, task, target, verb, option, line});
+      const short = ["/marshal", verb, task, option].filter(Boolean).join(" ");
+      hints.set(short, (hints.get(short) || 0) + 1);
+      rows.push({cap, task, target, verb, option, line, short});
     }
+    // Keep ambiguous targets qualified. Selection always stages the full line.
+    for (const row of rows) row.hint = hints.get(row.short) === 1 ? row.short : row.line;
     return rows;
   }
 
@@ -176,7 +181,23 @@ function createConsoleFunctions(composer) {
         const detail = row.verb === "return" ? " with a note" :
           {"--skip-tests": " without tests", "--from-scratch": " from scratch"}[row.option] || "";
         const warning = row.cap.warning ? " · " + row.cap.warning : "";
-        item(name + " task " + row.task + detail + warning, row.line, () => pick(row));
+        item(name + " task " + row.task + detail + warning, row.hint, () => pick(row), row.line);
+      }
+      if (catalog.streaming && catalog.stop && !submit.disabled && submit.getAttribute("aria-label") === "Stop reply") {
+        item("Stop the answer", "Esc", () => {
+          dismiss();
+          if (!submit.disabled && submit.getAttribute("aria-label") === "Stop reply") submit.click();
+        });
+      }
+      if (!modeButton.hidden) item("Work mode", modeButton.textContent, () => open("mode"));
+      const tools = catalog.tools?.() || [];
+      const primary = ["Runs", "Tasks", "Open diff", "Status line", "Advanced"];
+      function tool([label, hint, run, extra]) {
+        item(label, hint, () => { dismiss(); run(); }, extra);
+      }
+      for (const name of primary) {
+        const entry = tools.find(([label]) => label === name);
+        if (entry) tool(entry);
       }
       for (const [label, control] of catalog.pickers?.() || []) {
         item(label, control.textContent === label ? "" : control.textContent, () => {
@@ -185,10 +206,7 @@ function createConsoleFunctions(composer) {
         });
       }
       if (!engineButton.hidden) item("Engine and model", marshal.provider, () => open("engine"));
-      if (!modeButton.hidden) item("Work mode", modeButton.textContent, () => open("mode"));
-      for (const [label, hint, run, extra] of catalog.tools?.() || []) {
-        item(label, hint, () => { dismiss(); run(); }, extra);
-      }
+      for (const entry of tools) if (!primary.includes(entry[0])) tool(entry);
       const drafts = composer.tools?.querySelector("button[aria-controls=cc-drafts]");
       if (drafts && !drafts.hidden) item("Drafts", drafts.textContent, () => { dismiss(); drafts.click(); });
       if (!input.readOnly && catalog.commands) {
