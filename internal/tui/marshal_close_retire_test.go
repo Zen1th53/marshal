@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +14,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/startup"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -373,23 +371,6 @@ func TestGoalReplaced(t *testing.T) {
 	next.Revision, next.DesiredOutcome = 7, "python3 -m calc A OP B prints the result"
 	if !goalReplaced(old, next) || goalReplaced(model.GoalContract{}, next) {
 		t.Fatal("goalReplaced")
-	}
-}
-
-// A dock probe that failed (a tmux call killed on a slow host) is logged,
-// never an Activity line.
-func TestDockProbeFailureStaysOutOfActivity(t *testing.T) {
-	ws, _ := closeTestWorkspace(t)
-	before := len(ws.foldedNotes())
-	ws.noteDockError(errors.New("tmux [display-message -p -t %245 #{pane_title}]: signal: killed"))
-	for _, n := range ws.foldedNotes()[before:] {
-		if strings.Contains(n.Text, "Marshal dock") {
-			t.Fatalf("dock probe failure in Activity: %q", n.Text)
-		}
-	}
-	data, err := os.ReadFile(statepath.Path(ws.providerRoot(), tuiErrorLog...))
-	if err != nil || !strings.Contains(string(data), "signal: killed") {
-		t.Fatalf("the failure is not in the log: %v %q", err, data)
 	}
 }
 

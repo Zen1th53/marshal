@@ -169,7 +169,7 @@ func TestRealClientReturnKeyAndInputStayWindowScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Since v0.9.4 ("One screen, few keys") the control centre's table
-	// never jumps straight to a provider pane (tmux_keys.go
+	// never jumps straight to a provider pane (board_statusline.go
 	// bindBoardKeyTable): F7 reaches the Board, which routes it itself.
 	if _, err := master.Write([]byte("\x1b[18~")); err != nil {
 		t.Fatal(err)

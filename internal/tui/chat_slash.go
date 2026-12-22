@@ -10,18 +10,11 @@ import (
 // it was typed (handleNativeChatKey): one that starts with "/" is a command,
 // anything else is for the Marshal.
 
-// bindChatEnter diverted Enter in a chat window Marshal did not draw. The
-// last caller's change removes it.
-func bindChatEnter(context.Context, string, string, string) error { return nil }
-
-// releaseChatKeys ended that diversion. The last caller's change removes it.
-func releaseChatKeys(context.Context, string, ...string) {}
-
-// releaseChat goes with releaseChatKeys.
+// releaseChat released the keys of a chat window Marshal did not draw. The last
+// caller's change removes it.
 func (w *Workspace) releaseChat() {}
 
-// submitChatSlash read the command out of that window. The last caller's
-// change removes it.
+// submitChatSlash read a command out of that window; it goes the same way.
 func (w *Workspace) submitChatSlash(context.Context) {}
 
 // chatTypedKey marks a command context as a line the owner typed in the
