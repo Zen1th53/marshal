@@ -16,6 +16,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -251,7 +252,11 @@ func liveSockets() []string {
 	if dir := os.Getenv("TMUX_TMPDIR"); dir != "" {
 		paths = append(paths, filepath.Join(dir, server))
 	}
-	for _, base := range []string{os.TempDir(), "/tmp", "/var/tmp"} {
+	bases := []string{os.TempDir(), "/tmp", "/var/tmp"}
+	if isolatedhome.On() {
+		bases = []string{isolatedhome.Path("/tmp")} // never the user's own server
+	}
+	for _, base := range bases {
 		paths = append(paths, filepath.Join(base, own, server))
 	}
 	var live []string

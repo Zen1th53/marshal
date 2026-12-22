@@ -386,7 +386,7 @@ func (w *Workspace) followGuard(ctx context.Context) {
 			w.requestRepaint()
 		}
 		on := w.guardWatching()
-		if w.manualChatFree(ctx) {
+		if w.guardElsewhere(ctx) {
 			w.guardStandDown()
 			on = false
 		}
@@ -406,12 +406,19 @@ func (w *Workspace) followGuard(ctx context.Context) {
 // before the switch is dropped so no stale undo/keep decision stays on the
 // Board.
 func (w *Workspace) guardLook(ctx context.Context) {
-	if w.manualChatFree(ctx) {
+	if w.guardElsewhere(ctx) {
 		w.guardStandDown()
 		w.guardTick(ctx, false)
 		return
 	}
 	w.guardTick(ctx, w.guardWatching())
+}
+
+// guardElsewhere reports a window that keeps no guard: in the default edition's
+// Manual mode nobody does, and an attached window shows the card of its host. A
+// second alert here would ask twice, and the answer would settle only one.
+func (w *Workspace) guardElsewhere(ctx context.Context) bool {
+	return w.followsHost() || w.manualChatFree(ctx)
 }
 
 // guardStandDown drops a pending guard alert and its armed undo.

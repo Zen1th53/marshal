@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/hostgit"
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -239,6 +240,9 @@ func SocketPath(root string) string {
 	sum := sha256.Sum256([]byte(statepath.Path(root)))
 	name := hex.EncodeToString(sum[:8]) + ".sock"
 	uid := os.Geteuid()
+	if isolatedhome.On() {
+		return filepath.Join(isolatedhome.Path("/tmp"), fmt.Sprintf("marshal-%d", uid), name)
+	}
 	var candidates []string
 	if x := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(x) {
 		candidates = append(candidates, filepath.Join(x, "marshal"))

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -22,7 +23,11 @@ import (
 func StartCodexRelay(binary string, args, env []string) (string, func(), error) {
 	noop := func() {}
 	// macOS Unix-domain addresses are limited to 103 bytes.
-	dir, err := os.MkdirTemp("/private/tmp", "marshal-codex-mcp-")
+	parent, err := isolatedhome.Prepare("/private/tmp")
+	if err != nil {
+		return "", noop, err
+	}
+	dir, err := os.MkdirTemp(parent, "marshal-codex-mcp-")
 	if err != nil {
 		return "", noop, err
 	}

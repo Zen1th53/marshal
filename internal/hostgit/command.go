@@ -90,7 +90,11 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 	}
 	config := exec.CommandContext(ctx, binary, append(append([]string(nil), flags...), "config", "--null", "--name-only", "--get-regexp", "^(filter|diff|merge)\\.")...)
 	config.Env = env
+	config.WaitDelay = time.Second
 	output, err := config.Output()
+	if errors.Is(err, exec.ErrWaitDelay) && config.ProcessState.Success() {
+		err = nil
+	}
 	var exit *exec.ExitError
 	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
 		return nil, fmt.Errorf("inspect Git helper configuration: %w", err)
