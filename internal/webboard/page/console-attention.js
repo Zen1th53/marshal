@@ -588,9 +588,9 @@ function selection(f, kind, review, controller) {
   }
 
   // What makes it another card for a notice: not its tokens, its review or
-  // a sentence that is reworded while it waits.
-  const about = d ? [d.kind, d.binding, d.revision, title] :
-    kind === "pause" && f.paused ? [f.paused.kind, f.paused.binding, f.paused.revision, title] :
+  // words that move while it waits, such as a title's "2 of 5".
+  const about = d ? [d.kind, d.binding, d.revision || title] :
+    kind === "pause" && f.paused ? [f.paused.kind, f.paused.binding || title] :
     subject ? [subject] : lines.some(Boolean) ? lines : null;
   const key = about && JSON.stringify([f.settingsActions?.projectId, kind, about]);
 

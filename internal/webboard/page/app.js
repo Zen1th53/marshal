@@ -209,7 +209,7 @@
     conversation = null;
   }
 
-  var consoleAttention, attentionModule, attentionLoading, attentionProject, attentionOwner, attentionLaunch;
+  var consoleAttention, attentionModule, attentionLoading, attentionFailed, attentionProject, attentionOwner, attentionLaunch;
   function closeAttentionPreview() {
     if (commandPreview && commandPreview.anchor === $("console-attention")) closeCommandPreview();
   }
@@ -1644,10 +1644,12 @@
           attentionModule = module;
           updateConsoleAttention(frame);
         }, function () {
-          if (token && !conversationClosed && route.name === "console" && frame?.console?.attention) {
-            setText("console-attention", "Could not load this card. Return to the Board to review it.");
-          }
+          attentionFailed = true;
+          updateConsoleAttention(frame);
         });
+      }
+      if (attentionFailed) {
+        setText("console-attention", f.console.attention ? "Could not load this card. Return to the Board to review it." : "");
       }
       return;
     }

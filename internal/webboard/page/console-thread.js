@@ -270,6 +270,12 @@ function createConsoleThread() {
 
   function sent(text) {
     const mark = {text: plain(text), at: Date.now()};
+    // The same words again, with the first still not here: whichever turn
+    // comes could be either, so neither gets a time.
+    if (outgoing.some(m => m.text === mark.text)) {
+      outgoing = outgoing.filter(m => m.text !== mark.text);
+      return () => {};
+    }
     outgoing.push(mark);
     return () => { outgoing = outgoing.filter(m => m !== mark); };
   }
@@ -299,17 +305,19 @@ function createConsoleThread() {
     return turn.state === "running" || turn.state === "streaming";
   }
 
-  // Bind each new turn to the message that started it. A new turn with other
-  // words is somebody else's, and then the order is no longer known.
+  // Bind each new turn to the message that started it. Messages before that
+  // one never became a turn. A turn with other words is somebody else's, and
+  // then the order is no longer known.
   function match(turns) {
     // Without an earlier view, only the last turn can be the new one.
     const fresh = known ? turns.filter(t => !known.has(t.id)) :
       turns.slice(-1).filter(t => !clocks.has(t.id) && (t.state === "queued" || replying(t)));
     for (const turn of fresh) {
       if (!outgoing.length) break;
-      const mark = outgoing.shift();
-      if (plain(turn.prompt || "") === mark.text) clocks.set(turn.id, mark);
-      else outgoing = [];
+      const words = plain(turn.prompt || "");
+      const i = outgoing.findIndex(m => m.text === words);
+      if (i >= 0) clocks.set(turn.id, outgoing[i]);
+      outgoing = i >= 0 ? outgoing.slice(i + 1) : [];
     }
     known = new Set(turns.map(t => t.id));
     for (const id of clocks.keys()) if (!known.has(id)) clocks.delete(id);

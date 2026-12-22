@@ -57,7 +57,11 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
           if (receipt.status === "interrupted") board.saveInterruptedReceipt(body, {status: receipt.status});
           board.forgetSetting();
           board.refresh();
-          return {accepted, message: accepted && receipt.code === "queued_for_chat" ?
+          // Marshal can take a message as a step of its own. No reply follows.
+          const effects = receipt.effects;
+          const replies = accepted && (!Array.isArray(effects) || effects.includes("owner-message") &&
+            !effects.some(e => /^manual-request:/.test(e)));
+          return {accepted, replies, message: accepted && receipt.code === "queued_for_chat" ?
             "Queued for chat." : board.receiptMessage({status: receipt.status})};
         }
         const check = await new Promise(resolve => {
@@ -111,7 +115,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
           receipt = await board.settingReceipt(body).catch(() => null);
         }
         const result = await reconcile(body, receipt);
-        if (!result.accepted) withdraw();
+        if (!result.replies) withdraw();
         return result;
       } finally {
         session.cancelPreview = null;

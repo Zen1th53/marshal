@@ -319,6 +319,20 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
   assert.equal(time(), "Took 00:05");
   assert.deepEqual(b.timers, []);
 
+  // A message Marshal took as a step has no reply. Its words, sent again
+  // later as a message, are timed from then.
+  const m = board();
+  m.show(manual);
+  for (const effects of [["owner-message", "manual-request:" + "a".repeat(32)], ["credential-revoked"], [], ["owner-message"]]) {
+    m.apply = async body => ({requestId: body.requestId, status: "applied", effects});
+    await m.preview("go on");
+    m.button("Confirm").onclick();
+    await settle();
+    m.now += 5000;
+  }
+  m.show(withTurn("running", "go on"));
+  assert.match(m.history.textContent, /Elapsed 00:05/);
+
   const r = board();
   r.show(manual);
   r.apply = async body => ({requestId: body.requestId, status: "refused"});

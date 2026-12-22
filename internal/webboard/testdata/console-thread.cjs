@@ -592,6 +592,23 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
   t.turns.push(say("4", "token ***"));
   t.show();
   assert.deepEqual(t.times(), []);
+  // A message that never became a turn does not cost the next one its time.
+  t.sent("a step");
+  t.pass(100);
+  t.sent("plain");
+  t.pass(1);
+  t.turns.push(say("5", "plain", "complete"));
+  t.show();
+  assert.deepEqual(t.times(), ["Took 00:01"]);
+  t.turns.pop();
+  t.show();
+  // The same words twice, the first still missing: either could be it.
+  t.sent("again");
+  t.pass(100);
+  t.sent("again")();
+  t.turns.push(say("6", "again"));
+  t.show();
+  assert.deepEqual(t.times(), []);
   // Refused, or an outcome that is not known.
   for (const state of ["refused", "unavailable"]) {
     t.sent(state);

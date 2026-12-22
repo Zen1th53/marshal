@@ -487,6 +487,8 @@ test("a new card in a hidden tab gives one notice, and a click opens the card", 
   p.frame.act.tokens[choice] = "second";
   p.frame.decision.summary = "Changed words";
   p.show();
+  p.frame.decision.title = "Review plan · 2 of 5";
+  p.show();
   p.env.disconnected("Offline");
   p.show();
   p.frame.settingsActions.capabilities.push({op: "run/chat.send", target: {kind: "run", id: "c"}, runId: "c", attemptId: "a", token: "t"});
@@ -550,4 +552,39 @@ test("a notice carries one line and the title, never a link or the card's conten
   p.ask("Fourth", "4");
   p.show();
   assert.match(p.card().textContent, /Fourth/);
+});
+
+test("a pause is told once, whatever its words do", async () => {
+  const p = notifying();
+  p.hide(true);
+  p.frame.decision = null;
+  p.frame.paused = {kind: "limit", binding: "run/1", title: "Paused", revision: "1", actions: []};
+  p.frame.console.attention = {kind: "pause", remaining: 0};
+  p.show();
+  await p.ready();
+  Object.assign(p.frame.paused, {title: "Paused · 4 min", revision: "2", cause: "later"});
+  p.show();
+  assert.equal(p.notes.length, 1);
+  p.frame.paused.binding = "run/2";
+  p.show();
+  assert.equal(p.notes.length, 2);
+});
+
+test("a module that failed to load before any card still says so when a card comes", async () => {
+  const p = page();
+  let loads = 0;
+  p.env.load = async () => { loads++; throw new Error("offline"); };
+  const {attention} = p.frame.console;
+  delete p.frame.console.attention;
+  p.show();
+  await p.ready();
+  assert.equal(p.slot.textContent, "");
+  p.frame.console.attention = attention;
+  p.show();
+  p.show();
+  assert.match(p.slot.textContent, /Could not load this card/);
+  delete p.frame.console.attention;
+  p.show();
+  assert.equal(p.slot.textContent, "");
+  assert.equal(loads, 1);
 });
