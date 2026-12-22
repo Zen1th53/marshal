@@ -526,7 +526,7 @@ func TestClaudeSessionHelpers(t *testing.T) {
 		}
 	}
 	say(r, call("null", "h1", "Agent", `{"description":"Look around","subagent_type":"Explore"}`))
-	helpers(chattransport.Helper{Name: "Look around", State: chattransport.HelperRunning, Call: "h1"})
+	helpers(chattransport.Helper{Name: "Look around", State: chattransport.HelperRunning, Call: "h1", Kind: chattransport.HelperAgent})
 	// Its own steps and requests name it.
 	say(r, call(`"h1"`, "read-1", "Read", `{"file_path":"/p/a"}`))
 	if o := next(t, r, isKind(chattransport.EventToolUse)); o.Parent != "h1" || o.Call != "read-1" {
@@ -537,15 +537,15 @@ func TestClaudeSessionHelpers(t *testing.T) {
 		t.Fatalf("request %+v", o)
 	}
 	say(r, result("h1", `{"status":"completed"}`, false))
-	helpers(chattransport.Helper{Name: "Look around", State: chattransport.HelperDone, Call: "h1"})
+	helpers(chattransport.Helper{Name: "Look around", State: chattransport.HelperDone, Call: "h1", Kind: chattransport.HelperAgent})
 	// The result of a launch in the background is not the end of the helper.
 	say(r, call("null", "h2", "Agent", `{"description":"Long work"}`),
 		`{"type":"system","subtype":"task_started","task_id":"t2","tool_use_id":"h2","description":"Long work"}`,
 		result("h2", `{"isAsync":true,"status":"async_launched"}`, false),
 		`{"type":"system","subtype":"task_notification","task_id":"t2","status":"failed"}`)
-	done := chattransport.Helper{Name: "Look around", State: chattransport.HelperDone, Call: "h1"}
-	helpers(done, chattransport.Helper{Name: "Long work", State: chattransport.HelperRunning, Call: "h2"})
-	helpers(done, chattransport.Helper{Name: "Long work", State: chattransport.HelperFailed, Call: "h2"})
+	done := chattransport.Helper{Name: "Look around", State: chattransport.HelperDone, Call: "h1", Kind: chattransport.HelperAgent}
+	helpers(done, chattransport.Helper{Name: "Long work", State: chattransport.HelperRunning, Call: "h2", Kind: chattransport.HelperAgent})
+	helpers(done, chattransport.Helper{Name: "Long work", State: chattransport.HelperFailed, Call: "h2", Kind: chattransport.HelperAgent})
 }
 
 func TestClaudeSessionThinkingAndCommandOutput(t *testing.T) {

@@ -472,6 +472,8 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-status.js":  {"page/console-status.js", "text/javascript; charset=utf-8"},
 	"/console-status.css": {"page/console-status.css", "text/css; charset=utf-8"},
 
+	"/console-thread-turn.js":  {"page/console-thread-turn.js", "text/javascript; charset=utf-8"},
+	"/console-thread-find.js":  {"page/console-thread-find.js", "text/javascript; charset=utf-8"},
 	"/console-thread.js":       {"page/console-thread.js", "text/javascript; charset=utf-8"},
 	"/console-thread.css":      {"page/console-thread.css", "text/css; charset=utf-8"},
 	"/console-composer.js":     {"page/console-composer.js", "text/javascript; charset=utf-8"},
@@ -631,7 +633,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != outputPath && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -670,6 +672,10 @@ func (s *Server) Handler() http.Handler {
 		}
 		if q.URL.Path == "/api/events" {
 			s.serveEvents(w, q)
+			return
+		}
+		if q.URL.Path == outputPath {
+			s.serveToolOutput(w, q)
 			return
 		}
 		if q.URL.Path == "/api/details" || q.URL.Path == "/api/details/page" {

@@ -67,7 +67,7 @@ func DecodeAntigravityConversation(conversationID string, steps []AntigravitySte
 
 		switch step.Type {
 		case antigravityStepUserInput:
-			if text := payload.path(19, 2); strings.TrimSpace(text) != "" {
+			if text := WithoutEarlier(payload.path(19, 2)); strings.TrimSpace(text) != "" {
 				tr.Messages = append(tr.Messages, Message{Role: "user", Content: text, Timestamp: at})
 			}
 		case antigravityStepPlannerResponse:

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -198,7 +199,7 @@ func (s *HostSessions) entry(ctx context.Context, c HostConversation) (entry con
 		return entry, false, err
 	}
 	for _, r := range first.Records {
-		if r.State == "" {
+		if r.State == "" || r.Carried {
 			continue
 		}
 		said = true
@@ -481,10 +482,13 @@ func cutBefore(shown []hostlog.TranscriptRecord, turn control.Ref) (kept []hostl
 			continue
 		}
 		if journalRef(p.Turn) != turn {
-			earlier[p.Turn] = true
+			earlier[p.Turn] = earlier[p.Turn] || !p.Carried
 			continue
 		}
-		if len(earlier) == 0 {
+		if p.Carried {
+			return nil, "", fmt.Errorf("%w: this message was sent before this agent took over; go back in the earlier conversation of /sessions", model.ErrInvalid)
+		}
+		if !slices.Contains(slices.Collect(maps.Values(earlier)), true) {
 			return nil, "", fmt.Errorf("%w: this is the first message; start a new conversation instead", model.ErrInvalid)
 		}
 		message = p.Turn

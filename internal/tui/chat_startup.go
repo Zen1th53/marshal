@@ -190,7 +190,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 	if err != nil {
 		return marshalNotStarted(provider, err)
 	}
-	args, env, dir, err := prepareMarshalLaunchFor(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief)+chatHandoffBlock(projectRoot, provider, !resume), resume, policy)
+	args, env, dir, err := prepareMarshalLaunchFor(provider, projectRoot, base, w.marshalContinuityBriefing(projectRoot, brief)+w.chatHandoff(ctx, projectRoot, provider, !resume), resume, policy)
 	if err == nil {
 		env = plannerCodexEnv(append(providerHomeEnv(os.Getenv), env...), home)
 		w.noteMarshalWritesFor(provider, policy)

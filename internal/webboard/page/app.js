@@ -1050,7 +1050,7 @@
   var statusLoading;
   function updateConsoleStatus(f) {
     if (typeof consoleStatus !== "undefined" && consoleStatus) {
-      consoleStatus.update(f, $("offline").hidden);
+      consoleStatus.update(f, $("offline").hidden, downAt && Date.now() - (performance.now() - downAt));
       return;
     }
     if (statusLoading || !f || !f.settingsActions || !f.settingsActions.console) return;
@@ -1297,7 +1297,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
             if (loadFunctions) return loadConversationScript("/console-functions.js")
@@ -1315,6 +1315,9 @@
     if (!conversation) {
       conversationProject = project;
       conversationOwner = !!f.act;
+      if (typeof readConsoleToolOutput !== "function") return;
+      createConsoleThread.readOutput = (block, turn) =>
+        readConsoleToolOutput(evGet, frame?.conversation?.id, block, turn);
       conversation = mountConsoleConversation($("console-thread"), dock, {
         composer: withFunctions ? consoleFunctionsHook(slot) : null,
         composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,

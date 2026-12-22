@@ -335,6 +335,7 @@ func (CopySession) sessionOperation()        {}
 func (EndSession) sessionOperation()         {}
 func (RewindSession) sessionOperation()      {}
 func (ReadWorkerOutput) sessionOperation()   {}
+func (ReadOutput) sessionOperation()         {}
 func (OwnerCommand) sessionOperation()       {}
 func (AnswerCodexCard) sessionOperation()    {}
 func (BeginSignIn) sessionOperation()        {}
@@ -368,6 +369,7 @@ func (CopySession) Name() string        { return "session/copy" }
 func (EndSession) Name() string         { return "session/end" }
 func (RewindSession) Name() string      { return "session/rewind" }
 func (ReadWorkerOutput) Name() string   { return "worker/output" }
+func (ReadOutput) Name() string         { return "session/output" }
 func (OwnerCommand) Name() string       { return "owner/command" }
 func (AnswerCodexCard) Name() string    { return "codex/answer" }
 func (BeginSignIn) Name() string        { return "sign-in/begin" }
@@ -575,6 +577,7 @@ var sessionOperations = func() map[string]sessionOperationSpec {
 	}
 	add(ReadJournal{}, inSession, repeatable, func(r SessionReply) bool { return r.Journal != nil })
 	add(ListQueue{}, inSession, repeatable, queue)
+	add(ReadOutput{}, inSession, repeatable, func(r SessionReply) bool { return r.Output != nil })
 	add(EditQueued{}, inSession, once, message)
 	add(RemoveQueued{}, inSession, once, message)
 	add(SendQueuedNow{}, inSession, once, message)
@@ -689,6 +692,7 @@ type SessionReply struct {
 	Sessions   *SessionList        `json:",omitempty"` // session/list
 	Session    *SessionEntry       `json:",omitempty"` // session/new, resume, copy, rewind
 	Worker     *WorkerOutput       `json:",omitempty"` // worker/output
+	Output     *CallOutput         `json:",omitempty"` // session/output
 	Command    *OwnerCommandResult `json:",omitempty"` // owner/command
 	SignIn     *SignInHandover     `json:",omitempty"` // sign-in/begin
 	Lease      *ClientLease        `json:",omitempty"` // client/joined
@@ -730,6 +734,12 @@ type JournalRecord struct {
 	At         time.Time
 	Turn       Ref    `json:",omitempty"`
 	State      string `json:",omitempty"` // queued, running, refused, interrupted
+	// CutBy is on an interrupted turn that a change of the work mode ended: the
+	// new mode, "manual" or "auto". Nobody finishes that answer.
+	CutBy string `json:",omitempty"`
+	// Carried is on a record that is repeated from an earlier conversation. The
+	// agent of this one knows nothing of it.
+	Carried    bool   `json:",omitempty"`
 	Kind       string `json:",omitempty"` // text, text_delta (a part of a text), tool_use, tool_result, result, error, exit, session (nothing to show), thinking, plan
 	Message    Ref    `json:",omitempty"`
 	Call       Ref    `json:",omitempty"` // the tool call
@@ -744,6 +754,7 @@ type JournalRecord struct {
 	OtherModel bool `json:",omitempty"`
 	// Usage is on a result: what that turn took. Nil when it is not known.
 	Usage *UsageReading `json:",omitempty"`
+	JournalNote
 }
 
 // PlanStep is one step of the provider's plan or to-do list.
@@ -805,6 +816,12 @@ type SessionFacts struct {
 	Model    Choices
 	Level    Choices // for the current model
 	Mode     Choices
+	// RunsModel and RunsLevel are what every surface names as the model and the
+	// level of the conversation: what the provider last said, the model by its
+	// full name, and until it has said it, what the conversation was started
+	// with. Empty is unknown.
+	RunsModel Ref `json:",omitempty"`
+	RunsLevel Ref `json:",omitempty"`
 
 	Context *ContextReading
 	Usage   *UsageReading
@@ -864,8 +881,12 @@ type ContextReading struct {
 // UsageReading is what the last answer took.
 type UsageReading struct {
 	OutputTokens *int64
-	ModelTime    *time.Duration
-	At           time.Time
+	// InputTokens is what was sent and read anew: neither read from the
+	// provider's cache nor written to it, which the next two are.
+	InputTokens, CacheReadTokens, CacheWriteTokens *int64 `json:",omitempty"`
+
+	ModelTime *time.Duration
+	At        time.Time
 }
 
 // Abilities is what the provider offers in this conversation.
@@ -879,6 +900,9 @@ type SessionHelper struct {
 	Name  Text
 	State string
 	Call  Ref
+	// Kind is agent or background (a command that runs on), empty when the
+	// provider does not tell them apart.
+	Kind string `json:",omitempty"`
 }
 
 // ToolServer is a tool server of the provider.

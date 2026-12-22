@@ -207,8 +207,8 @@ func decodeCodexJSONL(data []byte, captureTools bool) (SessionTranscript, error)
 				wantType = "output_text"
 			}
 			for _, content := range item.Content {
-				if content.Type == wantType && strings.TrimSpace(content.Text) != "" {
-					tr.Messages = append(tr.Messages, Message{Role: item.Role, Content: content.Text, Timestamp: envelope.Timestamp})
+				if text := written(item.Role, content.Text); content.Type == wantType && strings.TrimSpace(text) != "" {
+					tr.Messages = append(tr.Messages, Message{Role: item.Role, Content: text, Timestamp: envelope.Timestamp})
 				}
 			}
 		}
@@ -265,7 +265,7 @@ func decodeClaudeJSONL(data []byte, captureTools bool) (SessionTranscript, error
 		role := entry.Type
 		var plain string
 		if err := json.Unmarshal(entry.Message.Content, &plain); err == nil {
-			if strings.TrimSpace(plain) != "" {
+			if plain = written(role, plain); strings.TrimSpace(plain) != "" {
 				tr.Messages = append(tr.Messages, Message{Role: role, Content: plain, Timestamp: entry.Timestamp})
 			}
 			return nil
@@ -277,8 +277,8 @@ func decodeClaudeJSONL(data []byte, captureTools bool) (SessionTranscript, error
 		for _, block := range blocks {
 			switch block.Type {
 			case "text":
-				if strings.TrimSpace(block.Text) != "" {
-					tr.Messages = append(tr.Messages, Message{Role: role, Content: block.Text, Timestamp: entry.Timestamp})
+				if text := written(role, block.Text); strings.TrimSpace(text) != "" {
+					tr.Messages = append(tr.Messages, Message{Role: role, Content: text, Timestamp: entry.Timestamp})
 				}
 			case "tool_use":
 				// Thinking blocks stay excluded by construction regardless of

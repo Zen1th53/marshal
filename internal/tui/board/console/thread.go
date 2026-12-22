@@ -80,11 +80,11 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 			case chattransport.EventText:
 				l.space(key)
 				l.message(key, b.Text, false, b.State == vm.ThreadStreaming)
-				if b.State != vm.ThreadStreaming && b.State != vm.ThreadComplete {
+				if b.State != vm.ThreadStreaming && b.State != vm.ThreadComplete && turn.Cut == "" {
 					l.state(key, b.State)
 				}
 				tool = false
-			case chattransport.EventToolUse:
+			case chattransport.EventToolUse, vm.BlockToolGroup:
 				if !tool {
 					l.space(key)
 				}
@@ -92,8 +92,18 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 				tool = true
 			}
 		}
-		if turn.State != vm.ThreadComplete || len(turn.Blocks) == 0 {
+		if turn.Cut != "" {
+			key = ThreadScroll{turn: turn.ID, outcome: true}
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + turn.Cut, tone: threadWarn},
+				threadRow{ThreadScroll: key, text: "  " + vm.CutOffAdvice, tone: threadDim})
+		} else if turn.State != vm.ThreadComplete || len(turn.Blocks) == 0 {
 			l.state(ThreadScroll{turn: turn.ID}, turn.State)
+		}
+		if turn.After != "" {
+			key = ThreadScroll{turn: turn.ID, outcome: true}
+			l.space(key)
+			line := strings.ReplaceAll(v.glyph("──", "--")+" "+turn.After, "·", v.glyph("·", "-"))
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: v.fit("  "+line, v.width()), tone: threadDim})
 		}
 	}
 	return l
