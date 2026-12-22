@@ -19301,8 +19301,8 @@
     },
     {
       "path": "internal/tui/execution_host.go",
-      "sha256": "2f74dce5e5ba4768446f24372826f567fe5b45c2fc306803fd849bc571f5ba50",
-      "bytes": 8087
+      "sha256": "ac0ba502cab114398915570d8310a85ead4b2eefc1a507d74f21004b103ca245",
+      "bytes": 8589
     },
     {
       "path": "internal/tui/execution_host_test.go",
