@@ -8136,8 +8136,8 @@
     },
     {
       "path": "internal/chattransport/acp/facts_test.go",
-      "sha256": "e4200ac136fdf45b584da8b0c5f82f719ea9e1eefe6857c366790618244ccd7f",
-      "bytes": 16592
+      "sha256": "2f4d768a8588d206d0e67b10a6008d3d657c3a8518462d0ec932a1ae8b002895",
+      "bytes": 18319
     },
     {
       "path": "internal/chattransport/acp/replay_test.go",
