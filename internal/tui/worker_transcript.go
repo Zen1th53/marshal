@@ -51,6 +51,8 @@ type workerTranscript struct {
 	// The rest belongs to the goroutine that reads.
 	lines []string
 	left  int
+	// skipped is how many lines were gone before this view could read them.
+	skipped uint64
 	state string
 }
 
@@ -72,7 +74,12 @@ func (t *workerTranscript) text() string {
 		out = append(out, "("+count(t.left, "earlier line is", "earlier lines are")+" not shown here)")
 	}
 	out = append(out, t.lines...)
-	return strings.Join(append(out, "", t.state), "\n")
+	out = append(out, "")
+	if t.skipped > 0 {
+		// At the end, which the view follows: above it would scroll away.
+		out = append(out, "("+count(int(t.skipped), "line", "lines")+" skipped)")
+	}
+	return strings.Join(append(out, t.state), "\n")
 }
 
 // openWorker shows the live output of the task's newest worker. It belongs to
@@ -143,16 +150,14 @@ func (w *Workspace) followWorker(ctx context.Context, t *workerTranscript, runID
 			return
 		case errors.Is(err, model.ErrConflict) && op.After != 0:
 			// The host that numbered the lines is gone.
-			op.After, t.lines, t.left = 0, nil, 0
+			op.After, t.lines, t.left, t.skipped = 0, nil, 0, 0
 			t.add("(shown again from the start of what is kept)")
 			wait = workerTranscriptRetry
 		case err != nil:
 			t.state = "The output cannot be read now: " + providerDiagnostic(err.Error(), nil) + ". Trying again."
 			wait = workerTranscriptRetry
 		default:
-			if page.Skipped > 0 {
-				t.add("(" + count(int(page.Skipped), "line", "lines") + " skipped)")
-			}
+			t.skipped += page.Skipped
 			for _, line := range page.Lines {
 				read := workerLine(string(line))
 				// A provider that streams says its answer once more in the result.
