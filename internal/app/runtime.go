@@ -105,6 +105,7 @@ type Runtime struct {
 	continuationCandidates     map[string]model.MemoryRecordV2
 	permissionSink             func(permission.Request)
 	ownerDeliveries            sync.Map
+	backgroundChecks           backgroundChecks
 	layout                     project.Layout
 	admittedProjectIdentity    projectid.ID
 	store                      *store.Store
@@ -983,6 +984,8 @@ func (r *Runtime) PrepareCell(ctx context.Context, spec cell.Spec) (cell.Record,
 
 func (r *Runtime) Close() error {
 	if r != nil {
+		// Joined before ownerMu is taken: a check may need it to finish.
+		checksErr := r.backgroundChecks.stop(backgroundCheckStopLimit)
 		r.ownerMu.Lock()
 		defer r.ownerMu.Unlock()
 		if r.closed {
@@ -996,9 +999,11 @@ func (r *Runtime) Close() error {
 		// A refused close retains ownership and can be retried.
 		if err := closeApprovedCellWorkers(r); err != nil {
 			r.closeErr = err
+			r.backgroundChecks.reopen()
 			return err
 		}
 		r.closed = true
+		r.closeErr = errors.Join(r.closeErr, checksErr)
 		if r.harnessReverifyCancel != nil {
 			r.harnessReverifyCancel()
 			r.harnessReverifyCancel = nil

@@ -504,10 +504,18 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 	}
 	defer os.RemoveAll(dir)
 	checkout := filepath.Join(dir, "tree")
-	if _, err := git(ctx, wt, "worktree", "add", "--detach", checkout, result); err != nil {
+	if err := ctx.Err(); err != nil {
+		return marshal.CommandRecord{Command: command, ExitCode: -1, Output: "prepare check checkout: " + err.Error()}
+	}
+	// Never killed halfway: Git would leave an entry it calls locked, which
+	// neither a removal nor a later prune takes out of the repository.
+	if _, err := git(context.WithoutCancel(ctx), wt, "worktree", "add", "--detach", checkout, result); err != nil {
 		return marshal.CommandRecord{Command: command, ExitCode: -1, Output: "prepare check checkout: " + err.Error()}
 	}
 	defer func() { _, _ = git(context.WithoutCancel(ctx), wt, "worktree", "remove", "--force", checkout) }()
+	if err := ctx.Err(); err != nil {
+		return marshal.CommandRecord{Command: command, ExitCode: -1, Output: "prepare check checkout: " + err.Error()}
+	}
 
 	defer func() {
 		// Files the repository ignores, and untracked interpreter or tool
