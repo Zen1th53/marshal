@@ -744,6 +744,7 @@ type JournalRecord struct {
 	OtherModel bool `json:",omitempty"`
 	// Usage is on a result: what that turn took. Nil when it is not known.
 	Usage *UsageReading `json:",omitempty"`
+	JournalNote
 }
 
 // PlanStep is one step of the provider's plan or to-do list.
@@ -864,8 +865,12 @@ type ContextReading struct {
 // UsageReading is what the last answer took.
 type UsageReading struct {
 	OutputTokens *int64
-	ModelTime    *time.Duration
-	At           time.Time
+	// InputTokens is what was sent and read anew: neither read from the
+	// provider's cache nor written to it, which the next two are.
+	InputTokens, CacheReadTokens, CacheWriteTokens *int64 `json:",omitempty"`
+
+	ModelTime *time.Duration
+	At        time.Time
 }
 
 // Abilities is what the provider offers in this conversation.
@@ -879,6 +884,9 @@ type SessionHelper struct {
 	Name  Text
 	State string
 	Call  Ref
+	// Kind is agent or background (a command that runs on), empty when the
+	// provider does not tell them apart.
+	Kind string `json:",omitempty"`
 }
 
 // ToolServer is a tool server of the provider.
