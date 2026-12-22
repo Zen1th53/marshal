@@ -24036,8 +24036,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "b7fb2137cdcf82b5a42077a3deca50d9d27e3846f63605397215cd5975e5062f",
-      "bytes": 380070
+      "sha256": "d485c8ed6e1f68a2162d48c8d5fe244619be67b54d3ab0916e443696d68c3530",
+      "bytes": 380216
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
