@@ -9741,13 +9741,13 @@
     },
     {
       "path": "internal/hostgit/command.go",
-      "sha256": "230fce4d7061e5cff22c651006ae792b72966c3a9f23c3bc5af50ee2425578ba",
-      "bytes": 10490
+      "sha256": "81ee73640ed992e2fe21b52414cee5e1d8e960da7db03032e5d253415657ca50",
+      "bytes": 10660
     },
     {
       "path": "internal/hostgit/command_test.go",
-      "sha256": "d341e35b577ddb61c300c59bed5c48d30c451c8c67f152b42151cc0ecace9171",
-      "bytes": 8604
+      "sha256": "da6fa50de324ded240ce46324cf40b99f1c5bbf259f990ad3469fb9b8e7915bd",
+      "bytes": 9684
     },
     {
       "path": "internal/hostgit/identity.go",
@@ -23211,7 +23211,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "9c7d2559fefe694bf0b954146b9e0e44ca162c0ef0cb1ee298a2803987894b2a",
+      "sha256": "ad3d98947d9f5970fcd502d9b9b4fe2f213dd657f48f2a2196f832c8ff4e7957",
       "bytes": 689316
     },
     {
