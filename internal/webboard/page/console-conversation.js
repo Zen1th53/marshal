@@ -4,7 +4,8 @@
 // board.say(text) sends as the Home page's own message box does. It serves
 // Manual while no chat launch is offered: before the first order, between
 // goals and after a delivery. board.draft(project[, text]) reads or keeps the
-// unsent text of a project.
+// unsent text of a project. board.provider reaches the provider's own functions
+// for createConsoleProvider.
 function mountConsoleConversation(historySlot, dockSlot, board) {
   "use strict";
   let view, disposed = false;
@@ -17,6 +18,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     old.cancelCheck?.();
     if (board.composer) board.composer.dispose();
     else old.composer.update({});
+    old.provider?.dispose();
     old.thread.dispose();
     old.thread.element.remove();
     old.composer.element.remove();
@@ -93,6 +95,12 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     }
 
     async function send(draft) {
+      // A command of the provider, or a message with pictures.
+      const own = session.provider && await session.provider.take(draft);
+      if (own) {
+        if (own.accepted) delivered(project, draft.trim());
+        return own;
+      }
       if (view === session && !session.cap && session.say) return say(draft);
       if (view !== session || !session.cap || sessionStorage.getItem(board.settingSubmitted)) {
         return {message: "Check the previous action on the Board."};
@@ -178,10 +186,15 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     } else {
       view.thread.lost();
     }
-    // run/stop controls work, not an individual reply. There is no queue
-    // mutation capability. Streaming and queued turns come from Thread only.
+    // run/stop controls work, not an individual reply. A reply is stopped by
+    // the provider's part, which only a conversation of the host has. The
+    // messages that wait are drawn above this box, with their own buttons.
     const state = {mode: frame?.console?.mode, send: (cap || view.say) && view.send,
       reason: closedReason(frame), cleared: () => board.draft?.(view.project, "")};
+    if (!view.provider && frame?.conversation && board.provider && typeof createConsoleProvider === "function") {
+      view.provider = createConsoleProvider(view.composer, board.provider, view.thread.sent);
+    }
+    view.provider?.update(frame, state);
     if (board.composer) board.composer.update(frame, state);
     else view.composer.update(state);
   }

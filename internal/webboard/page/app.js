@@ -207,6 +207,8 @@
   // The waiting messages, "did this arrive?" and earlier parts of the
   // conversation. Only one that Marshal's host keeps has them.
   var consoleDelivery, deliveryLoading;
+  function conversationRequestID() { return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2); }
+  function conversationPause() { return new Promise(function (resolve) { setTimeout(resolve, 1000); }); }
   function withDelivery(f) {
     if (consoleDelivery) return consoleDelivery.update(f);
     if (!f.conversation) return f;
@@ -225,12 +227,36 @@
           headers: Object.assign({ "Content-Type": "application/json" }, auth())
         }).then(function (r) { return r.json(); });
       },
-      id: function () { return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2); },
-      again: function () { return new Promise(function (resolve) { setTimeout(resolve, 1000); }); },
+      id: conversationRequestID,
+      again: conversationPause,
       redraw: function () { if ($("offline").hidden && frame) updateConsoleConversation(frame); }
     });
+    // What waits is next to the box it was written in.
+    $("console-composer").prepend(document.querySelector(".console-delivery"));
     return consoleDelivery.update(f);
   }
+
+  // The provider's commands, pickers and pictures, for the same conversations.
+  var providerLoading;
+  function loadConsoleProvider() {
+    if (typeof createConsoleProvider === "function" || providerLoading) return;
+    providerLoading = loadConversationScript("/console-provider.js").then(function () {
+      if ($("offline").hidden && frame) updateConsoleConversation(frame);
+    }).catch(function () { providerLoading = null; });
+  }
+  function providerFetch(path, type, body) {
+    return boardFetch(path, {
+      method: "POST", cache: "no-store", credentials: "omit", body: body, headers: Object.assign({ "Content-Type": type }, auth())
+    }).then(function (r) { return r.json(); });
+  }
+  var providerFunctions = {
+    post: function (body) { return providerFetch("/api/conversation/provider", "application/json", JSON.stringify(body)); },
+    picture: function (id, request, file) {
+      return providerFetch("/api/conversation/picture?" + new URLSearchParams({ conversation: id, request: request }), file.type, file);
+    },
+    id: conversationRequestID,
+    again: conversationPause
+  };
 
   var conversation, conversationProject, conversationOwner, conversationLoading, conversationClosed;
   // An unsent message stays with its project in this tab, across a reload.
@@ -1291,9 +1317,10 @@
         composer: withFunctions ? consoleFunctionsHook(slot) : null,
         composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
         settingPost, settingReceipt, settingSubmitted, rememberSetting, savedSetting,
-        forgetSetting, saveInterruptedReceipt, receiptMessage, draft: consoleDraft, say: sayFromConsole
+        forgetSetting, saveInterruptedReceipt, receiptMessage, draft: consoleDraft, say: sayFromConsole, provider: providerFunctions
       });
     }
+    if (f.conversation) loadConsoleProvider();
     conversation.update(withDelivery(f));
   }
 
