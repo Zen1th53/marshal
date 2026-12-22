@@ -31,6 +31,7 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 	}
 	in := w.v2MarshalInput(now)
 	b.Marshal = buildV2Marshal(in)
+	b.Marshal.Rate, b.Marshal.RateSamples = w.structuredChatRate()
 	if b.Marshal.Provider != "" {
 		quotas, _ := w.displayUsageQuotas(now)
 		q, _ := quotaForDisplay(quotas, b.Marshal.Provider, now)
@@ -79,6 +80,27 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 	}
 	w.addSessionSettings(&b.Settings)
 	w.addV2ReadyActions(&b.Ready)
+}
+
+// structuredChatRate is the model speed of the live structured Claude chat and
+// how many replies it covers; nil for a chat in a provider's own terminal and
+// for a provider that does not report its model time.
+func (w *Workspace) structuredChatRate() (*float64, int) {
+	w.tmuxMu.Lock()
+	a := w.tmuxActiveWins["marshal-chat"]
+	pane := a != nil && a.state != "done" && a.state != "failed"
+	w.tmuxMu.Unlock()
+	w.chat.mu.Lock()
+	tr, provider := w.chat.tr, canonicalNeutralProvider(w.chat.provider)
+	w.chat.mu.Unlock()
+	if pane || tr == nil || provider != "claude" {
+		return nil, 0
+	}
+	rate, samples, ok := usage.ClaudeTurnRate(tr.SessionID())
+	if !ok {
+		return nil, 0
+	}
+	return &rate, samples
 }
 
 // v2MarshalIn is everything the builders read, gathered from memory.

@@ -7796,8 +7796,8 @@
     },
     {
       "path": "internal/chattransport/claude.go",
-      "sha256": "ba1509784a405d6df4d04b107f2ab2a653e19f32a6f64e5721bf3b16c53afc2b",
-      "bytes": 14548
+      "sha256": "d9b75d75d033573269ed972ff9404b89a826e355d2f10f95c53510731239e13f",
+      "bytes": 14725
     },
     {
       "path": "internal/chattransport/claude_test.go",
@@ -16806,8 +16806,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_marshal.go",
-      "sha256": "7ef1ccdc8d0ab82379291abb658513ea4fc188c0fdb5c9e2bb7ef1a56eee4a6d",
-      "bytes": 37169
+      "sha256": "bb2276fdc3da5ed058720124d4cb93753f771c28820500ddff5c77a13e78e53d",
+      "bytes": 37932
     },
     {
       "path": "internal/tui/boardv2_collect_marshal_test.go",
