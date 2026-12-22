@@ -1475,8 +1475,8 @@ func (g *generation) completed(m Message) {
 		e.Text = "the turn ended with an unknown status: " + chattransport.OneLine(in.Turn.Status, 80)
 	}
 	g.s.mu.Lock()
-	if e.Model = t.model; e.Model == "" {
-		e.Model = g.known.now.Model.Current
+	if e.Answered = t.model; e.Answered == "" {
+		e.Answered = g.known.now.Model.Current
 	}
 	g.turn = nil
 	dropped := t.dropped

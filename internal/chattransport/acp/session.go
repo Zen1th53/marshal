@@ -881,7 +881,7 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	refusal := g.refused == turn && g.stopping != turn
 	silent := g.refused == turn && !e.IsError
 	g.refused = ""
-	e.Model = g.known.facts.Model.Current
+	e.Answered = g.known.facts.Model.Current
 	g.s.mu.Unlock()
 	line := g.s.options.Refused
 	if line != "" && refusal && err == nil && reply.Reason == "cancelled" {

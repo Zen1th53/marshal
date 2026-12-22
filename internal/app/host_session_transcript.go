@@ -334,10 +334,7 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 	}
 	shown := running
 	var before []hostlog.TranscriptEntry
-	model := ""
-	if e.Model != "" {
-		model = transcriptLine(s.mask, e.Model, transcriptIDBytes)
-	}
+	model := transcriptLine(s.mask, e.Model+e.Answered, transcriptIDBytes) // an event has one of them
 	switch e.Kind {
 	case chattransport.EventSession:
 		p.Turn, shown, p.Model = "", current, model

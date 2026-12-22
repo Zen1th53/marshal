@@ -89,6 +89,8 @@ type EventRecord struct {
 	OutputCut bool
 	// Quiet is of a call that only looks at something: QuietRead or QuietSearch.
 	Quiet string
+	// Answered is the model that answered, on an EventResult. Empty is not known.
+	Answered string
 }
 
 // The values of EventRecord.Quiet.

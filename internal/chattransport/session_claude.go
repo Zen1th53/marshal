@@ -426,7 +426,7 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 				o.Usage = g.launch.meter.next()
 			}
 			d.mu.Lock()
-			e.Model = g.facts.model
+			e.Answered = g.facts.model
 			d.mu.Unlock()
 		case EventToolUse:
 			seen[e.ToolID] = o.Parent

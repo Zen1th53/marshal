@@ -201,8 +201,8 @@ func TestClaudeStreamsATurn(t *testing.T) {
 		{Kind: EventTextDelta, MessageID: "msg_1", Text: "T-023 "},
 		{Kind: EventTextDelta, MessageID: "msg_1", Text: "waits."},
 		{Kind: EventText, MessageID: "msg_1", Text: "T-023 waits."},
-		{Kind: EventToolUse, MessageID: "msg_1", ToolID: "tu_1", ToolName: "Bash", ToolInput: "go test ./internal/app/..."},
-		{Kind: EventToolResult, ToolID: "tu_1", Text: "ok pkg 0.3s"},
+		{Kind: EventToolUse, MessageID: "msg_1", ToolID: "tu_1", ToolName: "Bash", ToolInput: "go test ./internal/app/...", EventRecord: EventRecord{Detail: "go test ./internal/app/..."}},
+		{Kind: EventToolResult, ToolID: "tu_1", Text: "ok pkg 0.3s", EventRecord: EventRecord{Output: "ok\n  pkg 0.3s"}},
 	}
 	for i, w := range want {
 		if got := next(t, c.Events()); got != w {
