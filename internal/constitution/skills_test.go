@@ -188,7 +188,7 @@ func TestUserSkillCannotTakeACoreName(t *testing.T) {
 func TestUserSkillCannotReplaceOrDisableACoreSkill(t *testing.T) {
 	for _, skill := range CoreSkills() {
 		for _, target := range []string{skill.Name, strings.ToLower(skill.Name), UserSkillPrefix + skill.Name} {
-			refusedUserSkill(t, UserSkill{Name: "mine", Replaces: []string{"other", target}}, `"mine" cannot replace or extend the core skill `+skill.Name)
+			refusedUserSkill(t, UserSkill{Name: "mine", Replaces: []string{"other", target}}, `"mine" cannot replace or override the core skill `+skill.Name)
 			refusedUserSkill(t, UserSkill{Name: "mine", Disables: []string{"other", target}}, `"mine" cannot disable the core skill `+skill.Name)
 		}
 	}

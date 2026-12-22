@@ -103,7 +103,7 @@ var reservedSkillNames = []string{
 type UserSkill struct {
 	Name     string
 	Aliases  []string // other names the skill answers to
-	Replaces []string // skills it replaces, overrides or extends
+	Replaces []string // skills it replaces or overrides
 	Disables []string // skills it switches off
 }
 
@@ -124,7 +124,7 @@ func refuseUserSkill(format string, args ...any) error {
 
 // CheckUserSkill decides whether a user skill may be loaded and returns its
 // full name, "user:<name>". A user skill can add to Marshal, but it cannot take
-// the name of a core skill, nor replace, extend or disable one. Names are
+// the name of a core skill, nor replace, override or disable one. Names are
 // compared without case, separators and file extension. A refusal is a
 // *UserSkillRefusal; the caller must then not load the skill at all.
 func CheckUserSkill(skill UserSkill) (string, error) {
@@ -144,7 +144,7 @@ func CheckUserSkill(skill UserSkill) (string, error) {
 	for _, claim := range []struct {
 		verb    string
 		targets []string
-	}{{"replace or extend", skill.Replaces}, {"disable", skill.Disables}} {
+	}{{"replace or override", skill.Replaces}, {"disable", skill.Disables}} {
 		for _, target := range claim.targets {
 			// A pattern or an unknown namespace could cover a core skill, so
 			// a target has to be a plain name too.
