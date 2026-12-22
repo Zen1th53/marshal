@@ -179,7 +179,7 @@ In the default edition's Auto and Manual modes, open an unmerged task card
 and press **D**, then confirm with **Enter**. On the Web Board, open the task
 in Work and choose **Drop task**. The task ends and its branch is kept.
 
-When no provider can plan, the first-run **sign-in screen** owns the keyboard until you leave it, even when text was left in the composer. It takes only `g` (sign in to the provider it names), `r` (check again), `Enter` (go on to the Board without a Marshal chat), `q` (quit), `y` and `t` (the usage-counts question) and `a`/`m` (Auto or Manual). It has nothing to choose, and it does not show `/marshal model`.
+When no provider can plan, the first-run **sign-in screen** (a project you have just set up with no provider installed opens in the [Console](console.md#first-use-a-missing-program) instead, except in the governed edition) owns the keyboard until you leave it, even when text was left in the composer. It takes only `g` (sign in to the provider it names), `r` (check again), `Enter` (go on to the Board without a Marshal chat), `q` (quit), `y` and `t` (the usage-counts question) and `a`/`m` (Auto or Manual). It has nothing to choose, and it does not show `/marshal model`.
 
 ### The action palette
 

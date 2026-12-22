@@ -9,7 +9,7 @@ This guide walks you through your first project with Marshal: from a fresh Git r
 
 ## 1. Prepare your Project
 
-Before the first run, install and sign in to at least one coding CLI that can be the Marshal: Claude Code (`claude`) or Codex (`codex`). Antigravity (`agy`) and OpenCode can do worker tasks. Marshal does not install them. With none installed, the first screen lists each supported CLI as "not installed" with its install command (for example `npm i -g @openai/codex` for Codex) and waits: install one, then press `r` to check again, Enter to go on to the Board without one, or `q` to quit. It shows the same screen on every start until one can plan. You also need Git (see [Installation](installation.md)).
+Before the first run, install and sign in to at least one coding CLI that can be the Marshal: Claude Code (`claude`) or Codex (`codex`). Antigravity (`agy`) and OpenCode can do worker tasks. Marshal does not install them. With none installed, a project you have just set up opens in the Console: [one card](console.md#first-use-a-missing-program) names each missing CLI with its install command or link (for example `npm i -g @openai/codex` for Codex). Install one, then press `Tab` and `1` to check again. On later starts, and always in the governed edition, a screen lists them and waits: press `r` to check again, Enter to go on without one, or `q` to quit. You also need Git (see [Installation](installation.md)).
 
 Marshal works inside any standard Git repository. Navigate to an existing project or create a fresh one:
 

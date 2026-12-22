@@ -16,7 +16,7 @@ Before installing Marshal, make sure your system has:
 - **Linux or macOS**: amd64 or arm64 (Apple Silicon) architecture. Workers in `-tags governed` builds need Linux (amd64 or arm64).
 - **Git**: Required for project initialization, branch management, and worktree isolation.
 - **Only for the governed edition on Linux**: `bubblewrap` and `socat`, which its confined workers use.
-- **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, the first screen says "No coding CLI is installed", lists the supported ones, and waits for `r` to check again, Enter to go on to the Board, or `q` to quit):
+- **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, Marshal lists what is missing and how to install it; see [Getting Started](getting-started.md#1-prepare-your-project)):
   - Claude Code (`claude`)
   - OpenAI Codex (`codex`)
 
