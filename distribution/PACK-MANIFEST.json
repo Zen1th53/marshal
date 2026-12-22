@@ -18901,8 +18901,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "86e54185c91650ed616bf8776601b837126269e9d6a2173edd2a140616d185d9",
-      "bytes": 145100
+      "sha256": "6db7bf003659791c79b46344e4f35df4ee3158dd773d93ff50fa0059b8127326",
+      "bytes": 145201
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
