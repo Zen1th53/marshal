@@ -229,6 +229,8 @@ func (a *Attention) options() []attentionOption {
 			case c.Value == "deny":
 				o.key, o.action = "n", 'd'
 			}
+		case "old-workers.remove", "old-workers.keep", "old-workers.list":
+			o.key = c.Key
 		case "card.choose":
 			if it.Card.Kind == "ask" && len(c.Key) == 1 && c.Key[0] >= '1' && c.Key[0] <= '9' {
 				o.key = c.Key

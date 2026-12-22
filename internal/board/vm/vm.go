@@ -860,7 +860,7 @@ type Decision struct {
 	Identity     *DecisionIdentity
 	Resume       bool   // this decision is the prerequisite for continuing a pause
 	Binding      string // opaque lifecycle binding for owner actions
-	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard: what the card decides
+	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard, old-workers: what the card decides
 	Title        string // "Accept architecture · rev 1"
 	Corner       string // the card's top-right note; empty: "esc later"
 	Summary      string
