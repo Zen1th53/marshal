@@ -24101,8 +24101,8 @@
     },
     {
       "path": "internal/webboard/page/console-worker.js",
-      "sha256": "d8b99d7c0c2e698c5271d23a9f349ce561079f87fadc9cc348bfce7fa7d96ab9",
-      "bytes": 6102
+      "sha256": "0cda0b73f1b47ae2ef53f2f5707e71ccb78c52d21fdbf856dc8cc8ed8fca73e3",
+      "bytes": 6427
     },
     {
       "path": "internal/webboard/page/index.html",
