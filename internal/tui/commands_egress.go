@@ -61,7 +61,7 @@ func (h *CommandHandler) handleEgress(ctx context.Context, args []string) (strin
 		b.WriteString("Durable refusal inbox (including completed runs):\n")
 	}
 	for _, alert := range alerts {
-		fmt.Fprintf(&b, "  %s: %s\n", alert.RunID, alert.Message)
+		fmt.Fprintf(&b, "  %s: %s\n", alert.RunID, h.ws.maskReported(alert.Message))
 	}
 	if egressReportsEnforcement || len(rows) > 0 || len(alerts) > 0 {
 		// The grants only mean something where network access is
@@ -70,6 +70,15 @@ func (h *CommandHandler) handleEgress(ctx context.Context, args []string) (strin
 		b.WriteString(egressUsage)
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+// maskReported masks what a worker reported: its own words can carry a secret
+// that it saw. The inbox, the permission card and the screen take the result.
+func (w *Workspace) maskReported(text string) string {
+	w.mu.Lock()
+	secrets := w.state.KnownSecrets
+	w.mu.Unlock()
+	return redaction.Private(RedactContent(text, secrets))
 }
 
 // deliverEgressAlert renders a refused request in the TUI and in the Marshal's
@@ -85,12 +94,7 @@ func (w *Workspace) deliverEgressAlert(alert app.EgressAlert) error {
 	if alert.State == "" {
 		alert.State = "waiting"
 	}
-	// A worker's own words are part of these messages: mask them once here,
-	// before the inbox, the permission card and the screen take them.
-	w.mu.Lock()
-	secrets := w.state.KnownSecrets
-	w.mu.Unlock()
-	alert.Message = redaction.Private(RedactContent(alert.Message, secrets))
+	alert.Message = w.maskReported(alert.Message)
 	key := alert.RunID + ":" + alert.TaskID + ":" + alert.Kind + ":" + alert.Message
 	w.live.mu.Lock()
 	told := w.live.told[key]

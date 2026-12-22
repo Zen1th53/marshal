@@ -75,19 +75,24 @@ func TestAlertsAndClearingStayWithinRun(t *testing.T) {
 }
 
 // A worker's reported status can carry a secret it saw. It is masked in the
-// Marshal's inbox and on the screen.
+// Marshal's inbox, on the permission card and on the screen.
 func TestSecretInAWorkersReportedStatusIsMasked(t *testing.T) {
 	w := NewWorkspace(nil, "project", "session")
 	w.workDir = t.TempDir()
 	secret := "ghp_" + strings.Repeat("a1B2", 9)
-	if err := w.deliverEgressAlert(app.EgressAlert{RunID: "run", TaskID: "task", Kind: "task waiting", State: "waiting", Message: "The worker stopped: login with " + secret + " failed"}); err != nil {
+	w.permissions.running = true // Hold the queue for inspection.
+	if err := w.deliverEgressAlert(app.EgressAlert{RunID: "run", TaskID: "task", Endpoint: "example.test:443", Kind: "task waiting", State: "waiting", Message: "The worker stopped: login with " + secret + " failed"}); err != nil {
 		t.Fatal(err)
 	}
 	inbox, err := os.ReadFile(filepath.Join(w.workDir, statepath.DirName, "inbox", "marshal.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for place, text := range map[string]string{"inbox": string(inbox), "screen": w.state.LastOutput} {
+	card := ""
+	for _, request := range w.permissions.queue.Take(false) {
+		card += request.Reason
+	}
+	for place, text := range map[string]string{"inbox": string(inbox), "permission card": card, "screen": w.state.LastOutput} {
 		if strings.Contains(text, secret) || !strings.Contains(text, "The worker stopped") {
 			t.Errorf("%s: %q", place, text)
 		}
