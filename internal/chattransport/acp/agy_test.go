@@ -258,8 +258,13 @@ func TestAgyNames(t *testing.T) {
 		t.Error(got)
 	}
 	all := AgyNotReported(chattransport.Facts{})
-	some := AgyNotReported(chattransport.Facts{Plan: "Gold", Steps: []chattransport.Step{}})
-	if !strings.Contains(all, "limits") || !strings.Contains(all, "plan") || strings.Contains(some, "plan") || strings.Contains(some, "to-do") || strings.Contains(all, "\n") {
-		t.Errorf("%q, %q", all, some)
+	for _, part := range []string{"the limits of the account, the account, the name of its plan", "tool servers", "to-do list", "thinking text", "going back"} {
+		if !strings.Contains(all, part) {
+			t.Errorf("%q does not say %q", all, part)
+		}
+	}
+	some := AgyNotReported(chattransport.Facts{Account: "a…@b", Plan: "Gold", Steps: []chattransport.Step{}, Servers: []chattransport.ToolServer{}})
+	if want := "agy does not report the limits of the account. It does not always send its thinking text, and it does not offer going back to an earlier message."; some != want {
+		t.Errorf("%q", some)
 	}
 }

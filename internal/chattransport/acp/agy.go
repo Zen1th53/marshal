@@ -137,10 +137,13 @@ func AgyChoices(model string) []chattransport.Choice {
 // beginning alone also fits a server whose name only starts in the same way.
 func AgyToolName(server, tool string) string { return "mcp_" + server + "_" + tool }
 
-// AgyNotReported says in one line what these facts of a session lack because
-// agy does not report it.
+// AgyNotReported says in one line what agy does not offer and what these facts
+// of a session lack because agy does not report it.
 func AgyNotReported(f chattransport.Facts) string {
 	missing := []string{"the limits of the account"}
+	if f.Account == "" {
+		missing = append(missing, "the account")
+	}
 	if f.Plan == "" {
 		missing = append(missing, "the name of its plan")
 	}
@@ -150,5 +153,5 @@ func AgyNotReported(f chattransport.Facts) string {
 	if f.Steps == nil {
 		missing = append(missing, "a to-do list")
 	}
-	return "agy does not report " + strings.Join(missing, ", ") + "; it does not always send its thinking text."
+	return "agy does not report " + strings.Join(missing, ", ") + ". It does not always send its thinking text, and it does not offer going back to an earlier message."
 }
