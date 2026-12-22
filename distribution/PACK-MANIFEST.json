@@ -19026,8 +19026,8 @@
     },
     {
       "path": "internal/tui/client_commands.go",
-      "sha256": "a9b02a453c00863156a93ebbd13d14e626c2e584e1c8d814006ff92a399682a9",
-      "bytes": 12711
+      "sha256": "3129d54820f89ba1abe8d4811c8a3d4c0b3dfd36c87943850ecdab188f72e5ee",
+      "bytes": 12846
     },
     {
       "path": "internal/tui/client_commands_test.go",
