@@ -235,7 +235,7 @@ func (h *ExecutionHost) newConversation(ctx context.Context, request string, op 
 	if op.Provider == "" {
 		return h.openMarshalChat(ctx, "")
 	}
-	launch := HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: string(op.Provider), Folders: op.Folders}
+	launch := HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: string(op.Provider), Folders: op.Folders, Settings: op.Settings}
 	if op.Worker != "" {
 		if err := h.takeOver(ctx, &launch, op); err != nil {
 			return nil, err
@@ -249,8 +249,8 @@ func (h *ExecutionHost) newConversation(ctx context.Context, request string, op 
 			return nil, fmt.Errorf("%w: this conversation is with another provider", model.ErrInvalid)
 		case from.ID != "" && from.Role != HostRoleSession:
 			return nil, fmt.Errorf("%w: this is the Marshal's own conversation; /sessions opens it", model.ErrConflict)
-		case from.ID != "" && len(op.Folders) > 0:
-			return nil, fmt.Errorf("%w: more folders can be named only when a conversation is opened for the first time", model.ErrInvalid)
+		case from.ID != "" && len(op.Folders)+len(op.Settings) > 0:
+			return nil, fmt.Errorf("%w: more folders and launch settings can be named only when a conversation is opened for the first time", model.ErrInvalid)
 		case from.ID != "":
 			return h.continueConversation(ctx, from.ID)
 		}

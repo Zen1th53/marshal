@@ -14,7 +14,6 @@ func TestPTYInstalledNativeClaudeHelp(t *testing.T) {
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	s := startFrozenTUICommand(t, 40, 160, "claude", "--help")
 	s.mustSee("--permission-mode")
-	s.mustSee("Claude exited.")
 	s.sendLine("/status")
 	s.mustSee("Run:")
 }

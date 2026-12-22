@@ -210,6 +210,9 @@ type NewSession struct {
 	// Folders are more folders, with their full paths, that the agent may work
 	// in. The launch is refused when the provider cannot be given them.
 	Folders []string `json:",omitempty"`
+	// Settings are the provider's own launch settings, such as search=on. The
+	// launch is refused for one that the provider's row does not name.
+	Settings []string `json:",omitempty"`
 	// Worker is the attempt of a worker that has ended. Its provider goes on with
 	// its conversation in the worker's own folder. Anew starts a new conversation
 	// there instead.

@@ -77,6 +77,13 @@ func providerOpening(provider string, args []string) (want handOpen, resume stri
 			want.model = v
 			continue
 		}
+		if provider == "codex" {
+			if setting, taken := codexOpening(args[i:]); setting != "" {
+				want.settings = append(want.settings, setting)
+				i += taken - 1
+				continue
+			}
+		}
 		if v, ok := one(&i, sessions...); ok {
 			resume = v
 			continue
@@ -93,6 +100,26 @@ func providerOpening(provider string, args []string) (want handOpen, resume stri
 		return
 	}
 	return
+}
+
+// codexOpening reads a launch option of Codex that /search, /codex sandbox or
+// /codex approval uses, and says how many words it takes.
+func codexOpening(args []string) (setting string, taken int) {
+	if args[0] == "--search" {
+		return "search=on", 1
+	}
+	if len(args) < 2 {
+		return "", 0
+	}
+	switch name, value := args[0], args[1]; {
+	case name == "-c" && value == `web_search="disabled"`:
+		return "search=off", 2
+	case (name == "--sandbox" || name == "-s") && oneOf(value, "read-only", "workspace-write"):
+		return "sandbox=" + value, 2
+	case (name == "--ask-for-approval" || name == "-a") && oneOf(value, "on-request", "never"):
+		return "approval=" + value, 2
+	}
+	return "", 0
 }
 
 // openProviderCommand carries out a provider command of the owner. args are the

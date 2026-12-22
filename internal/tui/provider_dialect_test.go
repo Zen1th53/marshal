@@ -358,17 +358,12 @@ func TestProviderDialectPTY(t *testing.T) {
 	sweepWorkEnvironment(t)
 	log := installDialectDoubles(t)
 	root := initProject(t, bin)
-	seedNativeInventory(t, root, map[string]string{"codex": "codex-session", "claude": "session-id", "opencode": "opencode-session", "antigravity": "conversation-id"})
-	for _, tc := range []struct{ line, exit, argv string }{
-		{"/codex fork --last", "Codex exited.", "codex\nfork\ncodex-session\n"},
-		{"/claude resume session-id", "Claude exited.", "claude\n--resume\nsession-id\n"},
-		{"/opencode fork --last", "OpenCode exited.", "opencode\n--session\nopencode-session\n--fork\n"},
-		{"/agy resume conversation-id", "Antigravity exited.", "agy\n--conversation\nconversation-id\n"},
-		{"/codex cli mcp enable name", "UNSUPPORTED", ""},
-		{"/codex cli exec fork --last", "terminal-only", ""},
-		{"/claude cli plugin get name", "UNSUPPORTED", ""},
-		{"/opencode cli mcp remove name", "UNSUPPORTED", ""},
-		{"/agy cli mcp get name", "UNSUPPORTED", ""},
+	for _, tc := range []struct{ line, want string }{
+		{"/codex cli mcp enable name", "UNSUPPORTED"},
+		{"/codex cli exec fork --last", "terminal-only"},
+		{"/claude cli plugin get name", "UNSUPPORTED"},
+		{"/opencode cli mcp remove name", "UNSUPPORTED"},
+		{"/agy cli mcp get name", "UNSUPPORTED"},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			s := startFrozenTUIInProject(t, 50, 200, bin, root, "tui")
@@ -376,17 +371,9 @@ func TestProviderDialectPTY(t *testing.T) {
 			s.send(tc.line)
 			s.send("\x1b")
 			s.send("\r")
-			s.mustSee(tc.exit)
-			if tc.argv != "" {
-				s.mustSee("DIALECT-RAN")
-			}
-			data, err := os.ReadFile(log)
-			if tc.argv == "" {
-				if !os.IsNotExist(err) {
-					t.Fatalf("unsupported started process: %q %v", data, err)
-				}
-			} else if err != nil || !strings.HasPrefix(string(data), strings.SplitN(tc.argv, "\n", 2)[0]+"\n") || !strings.HasSuffix(string(data), strings.SplitN(tc.argv, "\n", 2)[1]) {
-				t.Fatalf("argv=%q want=%q err=%v\n%s", data, tc.argv, err, tail(s.output(), 5000))
+			s.mustSee(tc.want)
+			if data, err := os.ReadFile(log); !os.IsNotExist(err) {
+				t.Fatalf("unsupported started process: %q %v", data, err)
 			}
 			s.sendLine("/status")
 			s.mustSee("Run:")

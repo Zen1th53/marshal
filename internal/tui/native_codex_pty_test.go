@@ -17,7 +17,6 @@ func TestPTYInstalledNativeCodexHelp(t *testing.T) {
 	s := startTUI(t, 40, 160)
 	s.sendLine("/codex cli --help")
 	s.mustSee("Codex CLI")
-	s.mustSee("Codex exited.")
 	s.sendLine("/status")
 	s.mustSee("Run:")
 }

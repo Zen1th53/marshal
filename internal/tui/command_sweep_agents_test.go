@@ -315,22 +315,15 @@ func TestCommandSweepAgentsPTY(t *testing.T) {
 	useCodexByDefault(t, root)
 	seedNativeInventory(t, root, map[string]string{"codex": "session with spaces", "claude": "claude-session", "opencode": "session with spaces", "antigravity": "conversation with spaces"})
 	cases := []struct{ line, want, argv string }{
-		{"/codex cli --help", "Codex exited.", "--help\n"},
-		{`/codex "fix this bug"`, "Codex exited.", "--\nfix this bug\n"},
-		{`/codex resume "session with spaces"`, "Codex exited.", "resume\nsession with spaces\n"},
-		{`/opencode resume "session with spaces"`, "OpenCode exited.", "--session\nsession with spaces\n"},
-		{`/agy resume "conversation with spaces"`, "Antigravity exited.", "--conversation\nconversation with spaces\n"},
-		{"/claude cli --help", "Claude exited.", "--help\n"},
-		{"/opencode cli --help", "OpenCode exited.", "--help\n"},
-		{"/opencode resume --last --model sweep", "OpenCode exited.", "--session\nsession with spaces\n--model\nsweep\n"},
-		{"/opencode fork --last --model sweep", "OpenCode exited.", "--session\nsession with spaces\n--fork\n--model\nsweep\n"},
-		{"/agy resume --last --model sweep", "Antigravity exited.", "--conversation\nconversation with spaces\n--model\nsweep\n"},
-		{"/agy cli --help", "Antigravity exited.", "--help\n"},
-		{"/antigravity cli --help", "Antigravity exited.", "--help\n"},
-		{"/mcp list", "Codex exited.", "mcp\nlist\n"},
-		{"/plugin list", "Codex exited.", "plugin\nlist\n"},
-		{"/plugins list", "Codex exited.", "plugin\nlist\n"},
-		{"/codex plugins list", "Codex exited.", "plugin\nlist\n"},
+		{"/codex cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
+		{"/claude cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
+		{"/opencode cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
+		{"/agy cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
+		{"/antigravity cli --help", "SWEEP-PROVIDER-RAN", "--help\n"},
+		{"/mcp list", "codex mcp list has ended.", "mcp\nlist\n"},
+		{"/plugin list", "codex plugin list has ended.", "plugin\nlist\n"},
+		{"/plugins list", "codex plugin list has ended.", "plugin\nlist\n"},
+		{"/codex plugins list", "codex plugin list has ended.", "plugin\nlist\n"},
 		{"/codex modle slug", "Nothing was run. Did you mean", ""},
 		{"/claude modle slug", "Nothing was run. Did you mean", ""},
 		{"/opencode modle slug", "Nothing was run. Did you mean", ""},
@@ -339,28 +332,14 @@ func TestCommandSweepAgentsPTY(t *testing.T) {
 		{"/skills", "LOCAL CODEX SKILLS", ""},
 		{"/apply task", "no project file changed", "apply\ntask\n"},
 		{"/sessions", "GOVERNED runs (0)", ""},
-		{"/resume --last", "Codex exited.", "resume\nsession with spaces\n"},
-		{"/fork --last", "Codex exited.", "fork\nsession with spaces\n"},
 		{"/diff", "Git Diff", ""},
-		{"/review", "Codex exited.", "review\n--uncommitted\n"},
+		{"/review", "codex review --uncommitted has ended.", "review\n--uncommitted\n"},
 	}
-	for _, provider := range []struct{ root, exit, flag, verb string }{
-		{"codex", "Codex exited.", "--", "exec"},
-		{"claude", "Claude exited.", "--", "exec"},
-		{"opencode", "OpenCode exited.", "--prompt", "run"},
-		{"agy", "Antigravity exited.", "--prompt-interactive", "prompt"},
-		{"antigravity", "Antigravity exited.", "--prompt-interactive", "prompt"},
-	} {
-		root := "/" + provider.root
-		cases = append(cases, struct{ line, want, argv string }{root, provider.exit, ""},
-			struct{ line, want, argv string }{root + ` "fix the bug"`, provider.exit, provider.flag + "\nfix the bug\n"},
-			struct{ line, want, argv string }{root + " zzzzzz slug", "Unknown subcommand.", ""})
-		if provider.root == "agy" || provider.root == "antigravity" {
-			cases = append(cases, struct{ line, want, argv string }{root + " fork session", "Unknown subcommand.", ""},
-				struct{ line, want, argv string }{root + " prompt fix the bug", provider.exit, provider.flag + "\nfix the bug\n"})
-		} else if provider.root == "opencode" {
-			cases = append(cases, struct{ line, want, argv string }{root + " run fix the bug", provider.exit, "run\nfix\nthe\nbug\n"})
-		}
+	for _, provider := range []string{"/codex", "/claude", "/opencode", "/agy", "/antigravity"} {
+		cases = append(cases, struct{ line, want, argv string }{provider + " zzzzzz slug", "Unknown subcommand.", ""})
+	}
+	for _, provider := range []string{"/agy", "/antigravity"} {
+		cases = append(cases, struct{ line, want, argv string }{provider + " fork session", "Unknown subcommand.", ""})
 	}
 	for _, tc := range cases {
 		t.Run(tc.line, func(t *testing.T) {

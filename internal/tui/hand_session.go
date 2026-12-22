@@ -64,14 +64,15 @@ type handSession struct {
 
 // handOpen is what the owner asked for.
 type handOpen struct {
-	from    string   // an earlier conversation of the list
-	folders []string // more folders
-	model   string
-	text    string // the first message
-	fresh   bool   // a new one, even when one is open
-	copy    bool   // a copy of from
-	worker  string // the attempt of a worker that has ended, to go on in its folder
-	anew    bool   // with a new conversation there
+	from     string   // an earlier conversation of the list
+	folders  []string // more folders
+	settings []string // launch settings of the provider, such as search=on
+	model    string
+	text     string // the first message
+	fresh    bool   // a new one, even when one is open
+	copy     bool   // a copy of from
+	worker   string // the attempt of a worker that has ended, to go on in its folder
+	anew     bool   // with a new conversation there
 }
 
 const (
@@ -97,7 +98,7 @@ func (w *Workspace) openHandSession(ctx context.Context, provider string, want h
 		return "", fmt.Errorf("a conversation with %s opens in Marshal's terminal; type the command there", name)
 	}
 	session, op := "", control.SessionOperation(nil)
-	if want.from == "" && want.worker == "" && !want.fresh && len(want.folders) == 0 && want.model == "" {
+	if want.from == "" && want.worker == "" && !want.fresh && len(want.folders)+len(want.settings) == 0 && want.model == "" {
 		id, err := w.openOwnConversation(ctx, provider)
 		if err != nil {
 			return "", err
@@ -118,7 +119,7 @@ func (w *Workspace) openHandSession(ctx context.Context, provider string, want h
 			}
 			return "", err
 		}
-		op = control.NewSession{Provider: control.Ref(provider), From: control.Ref(want.from), Folders: want.folders,
+		op = control.NewSession{Provider: control.Ref(provider), From: control.Ref(want.from), Folders: want.folders, Settings: want.settings,
 			Worker: control.Ref(want.worker), Anew: want.anew}
 	}
 	reply, err := w.sessionOperation(ctx, session, op)

@@ -101,6 +101,9 @@ type hostCell struct {
 	// folders hands more folders to the provider; nil means that it takes none
 	// in this conversation.
 	folders func(*HostLaunch) error
+	// settings are the launch settings the owner may name, with what each one
+	// is for the provider.
+	settings map[string]string
 	// confined reports whether a prepared launch has the settings that keep the
 	// Marshal from changing the project.
 	confined func(HostLaunch) bool
@@ -121,7 +124,7 @@ var hostCells = func() map[hostCellKey]hostCell {
 
 		claude := hostCell{prepare: noExtraPreparation, open: openClaude, folders: claudeFolders,
 			asks: "the owner, for what Claude Code's own settings do not decide", sandbox: "none"}
-		codex := hostCell{prepare: codexAsksOwner, open: openCodex, folders: codexFolders,
+		codex := hostCell{prepare: codexAsksOwner, open: openCodex, folders: codexFolders, settings: codexOwnSettings,
 			asks: "the owner, for what the sandbox does not allow", sandbox: "the project folder"}
 		if governed {
 			codex.prepare = codexKeepsOwnRules
@@ -136,7 +139,7 @@ var hostCells = func() map[hostCellKey]hostCell {
 		put(HostRoleSession, "agy", agy)
 		put(HostRoleSession, "opencode", openCode)
 
-		claude.folders, codex.folders, agy.folders = nil, nil, nil
+		claude.folders, codex.folders, agy.folders, codex.settings = nil, nil, nil, nil
 		claude.confined, claude.safeModes = claudeArgsConfined, []string{"default", "plan", "dontAsk"}
 		claude.sandbox = "no shell; only Marshal's planning folders can be written"
 		claude.free = "Claude Code's own permission modes, as when the owner runs it"
@@ -251,7 +254,9 @@ type HostLaunch struct {
 	Tools        *HostOwnTools
 	// Folders are more folders the agent may work in.
 	Folders []string
-	Secrets func() []string
+	// Settings are launch settings of the provider that the owner named.
+	Settings []string
+	Secrets  func() []string
 	// Folder is where the agent starts when that is not the project, as for the
 	// work of a worker that the owner has taken over.
 	Folder string
@@ -317,7 +322,7 @@ func (s *HostSessions) start(ctx context.Context, l HostLaunch) (session *HostSe
 	if err != nil {
 		return session, fresh.Load(), err
 	}
-	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders, Folder: l.Folder,
+	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders, Folder: l.Folder, Settings: l.Settings,
 		Options: len(l.Args)+len(l.Env) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
 	// A client that joins knows nothing about how the conversation was started.
 	if reflect.DeepEqual(last, as) || !fresh.Load() && last.Role != "" {
@@ -347,8 +352,9 @@ type hostLaunchedAs struct {
 	Binary string `json:"binary,omitempty"`
 	Model  string `json:"model,omitempty"`
 	// Folders are the owner's own words, kept for the next start.
-	Folders []string `json:"folders,omitempty"`
-	Folder  string   `json:"folder,omitempty"`
+	Folders  []string `json:"folders,omitempty"`
+	Folder   string   `json:"folder,omitempty"`
+	Settings []string `json:"settings,omitempty"`
 	// Options: it was given launch options or secrets to hide. They are not
 	// recorded.
 	Options bool `json:"options,omitempty"`
@@ -379,7 +385,7 @@ func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) 
 
 // again is the same launch, unless something in it was not recorded.
 func (as hostLaunchedAs) again(c HostConversation) (HostLaunch, bool) {
-	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders, Folder: as.Folder},
+	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders, Folder: as.Folder, Settings: as.Settings},
 		as.Role == HostRoleSession && !as.Options
 }
 
@@ -478,6 +484,9 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 	if err := cell.addFolders(&l); err != nil {
 		return HostSessionStart{}, err
 	}
+	if err := cell.addSettings(&l); err != nil {
+		return HostSessionStart{}, err
+	}
 	if err := cell.prepare(&l); err != nil {
 		return HostSessionStart{}, err
 	}
@@ -546,6 +555,28 @@ func (c hostCell) addFolders(l *HostLaunch) error {
 	}
 	if len(l.Folders) > 0 {
 		return c.folders(l)
+	}
+	return nil
+}
+
+// codexOwnSettings are the launch settings of /search, /codex sandbox and
+// /codex approval. None of them takes Codex out of its sandbox.
+var codexOwnSettings = map[string]string{
+	"search=on":               `web_search="live"`,
+	"search=off":              `web_search="disabled"`,
+	"sandbox=read-only":       `sandbox_mode="read-only"`,
+	"sandbox=workspace-write": `sandbox_mode="workspace-write"`,
+	"approval=on-request":     `approval_policy="on-request"`,
+	"approval=never":          `approval_policy="never"`,
+}
+
+func (c hostCell) addSettings(l *HostLaunch) error {
+	for _, name := range l.Settings {
+		setting, ok := c.settings[name]
+		if !ok {
+			return &HostRefusal{Reason: fmt.Sprintf("%s has no launch setting %s in a conversation of Marshal.", providerspec.Must(l.Provider).Name, chattransport.OneLine(name, 80))}
+		}
+		l.Args = append(l.Args, "-c", setting)
 	}
 	return nil
 }
@@ -813,7 +844,7 @@ func HostTrustsCodexProject() bool {
 // Marshal's rule against commands as root.
 func codexAsksOwner(l *HostLaunch) error {
 	approval := "on-request"
-	if l.Free {
+	if l.Free || slices.ContainsFunc(l.Settings, func(s string) bool { return strings.HasPrefix(s, "approval=") }) {
 		approval = ""
 	}
 	if err := codexConversation(l, approval); err != nil {
