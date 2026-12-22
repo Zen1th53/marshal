@@ -57,6 +57,22 @@ Use `/marshal draft discard stored` to abandon the current stored draft. Marshal
 
 A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `[a/A] Auto · [m/M] Manual`: press `a` or `A` for Auto, `m` or `M` for Manual. The keys also work while the startup planner picker is open. The Web Board's Home shows Auto and Manual buttons. `/marshal settings work-mode <auto|manual>` sets it too. Existing projects keep Auto and are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`); `y` on Home, then `Enter` a moment later, runs the next one. A chat that is running when you change the mode restarts with the new mode's briefing.
 
+### Who Decides a Setting
+
+Marshal keeps one record of who may choose the value of each setting. The record changes nothing: every setting keeps the value it has, and today Marshal changes no setting on its own from what it measures.
+
+| Who decides | Settings |
+|---|---|
+| You | `work-mode`, `acceptance-mode`, `control`, `cross-review`, `design-review`, `architecture-conformance`, `codex-enabled`, `claude-enabled`, `agy-enabled`, `opencode-enabled`, `infra-retry-limit`, `fresh-session-retry-limit`, `verification-timeout-seconds`, `worker-test-command`, `worker-allow-commands`, `worker-read-dirs`, `codex-home`, `thermal-enabled`, `web-auto-open`, `update-check`, `crash-reports`, `telemetry`, `notifications`, `session-import` |
+| Marshal may, you override | `review-provider`, `final-provider`, `marshal-model`, `marshal-effort`, `claude-worker-model`, `claude-worker-effort`, `codex-worker-model`, `codex-worker-effort`, `agy-worker-model`, `agy-worker-effort`, `opencode-worker-model`, `opencode-worker-effort`, `global-cap`, `codex-limit`, `claude-limit`, `agy-limit`, `opencode-limit`, `failover-order`, `rework-limit`, `worker-stall-minutes`, `manual-build-minutes`, `role-turn-timeout`, `infra-failover-streak`, `infra-cooldown-seconds`, `thermal-trigger`, `thermal-release`, `thermal-window`, `display-theme`, `display-animation`, `memory-channel` |
+| Nobody | `independent-verifier`, `design-conformance`, `scheduler`, `preset`, `worker-memory-writes` |
+
+- **You**: the choice is yours. Marshal may suggest a value. It changes `acceptance-mode` or `control` only when you ask it to, as described above. In the default edition, `codex-home` also names the home Marshal leaves when its limit runs out; its row below says when.
+- **Marshal may, you override**: Marshal may choose the value when you have not set one. A value you set always wins.
+- **Nobody**: fixed by the build and shown for information.
+
+In the governed edition, a setting that its table below shows as locked is fixed too.
+
 ### Settings Reference
 
 The tables below are generated from the settings catalogue (`go run ./tools/feature-inventory/cmd/settingsdocs -write docs/configuration.md`, once for each edition) and are checked in CI. Defaults are the effective values a new project uses. Two editions are built from this repository: the **default** edition, and the **governed** edition (`-tags governed`).
