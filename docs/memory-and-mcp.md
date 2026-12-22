@@ -86,6 +86,12 @@ agent authority until you confirm them. Session history (scope `session`, import
 episodes) and task memory are never confirmed directly: save the decision as its own memory. They
 are not listed as awaiting your confirmation. You can still tombstone durable task memory.
 
+### Memories that wait for a review
+
+A memory that the Marshal proposed for review and did not answer about stays unreviewed; it is never kept by itself. After 20 minutes it becomes a card under **From you**.
+
+Memories imported from earlier chats share one card, for example `12 imported memories to review`. **Review** opens the memory list and decides nothing. **Not now** puts the card aside until more arrive or Marshal starts again. On the Web Board you can edit or reject an imported memory; keep one from the terminal's **Memory** view.
+
 ### Confirming memory
 
 When nothing else waits for you, the Board's **From you** row says how many saved rules wait for

@@ -46,7 +46,9 @@ Everything that waits on you is a card above the prompt. One card shows at a tim
 
 In Manual, `y`, then `Enter` runs the step the card names. **Ctrl+K** also lists Build, Review, Merge and Return for each task that allows them, and Build, Review and Merge ask for a second `Enter`. Some answers ask for a note first, such as what to change when you return work.
 
-When the architecture waits for your review, the card opens it on the Web Board: the map is shown only there. When a card has no key for what you want, it says where to find it, for example under **Ctrl+K**. Stop and leave are asked inside the Console too, and `Esc` returns to the same card and draft.
+When the architecture waits for your review, the card opens it on the Web Board: the map is shown only there. When a card has no key for what you want, it says where to find it, for example under **Ctrl+K**. In Manual, a line above the prompt warns when the computer is hot, short of memory or busy. It holds nothing back.
+
+Stop and leave are asked inside the Console too, and `Esc` returns to the same card and draft.
 
 ## The Console on the Web
 
@@ -158,7 +160,7 @@ Log times are local times, and secrets are masked. You cannot switch provider ac
 
 ### Settings in the Console
 
-On the Web, with Advanced on, **Settings** shows the same settings as the Web Board's Settings page, with the current value, where it came from and when a change applies. Choosing a value applies it at once, with no separate confirmation. Text values have an **Apply** button. A locked setting says why.
+On the Web, with Advanced on, **Settings** shows the same settings as the Web Board's Settings page, with the current value, where it came from and when a change applies. Choosing a value applies it at once, with no separate confirmation. Text values have an **Apply** button. A locked setting says why. **Pin this value** keeps a value as yours, so that Marshal does not change it. A value that was changed outside Marshal is marked; set it again to confirm it.
 
 **Backdrop** turns the dotted background on or off, in the terminal too. **All settings** opens the Web Board's full page. Every setting is described in [Configuration](configuration.md#settings-reference).
 

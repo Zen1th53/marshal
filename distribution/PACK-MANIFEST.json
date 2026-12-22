@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "c3b650d488f32205f875e6d7b38e73a9fbdb49ad355bc402426da287d3bcbddf",
-      "bytes": 236939
+      "sha256": "d9e20ae84a1c4c97187cb0d62ca6d12999aa9ff719727a300a28300d219517b0",
+      "bytes": 237294
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "9307a4eaf4beb48ba975209023a6e126a5585acfe24897a9850dbadaf8a87842",
-      "bytes": 73135
+      "sha256": "3caf91d8991373078c05fd27fa2c4af56670008268c14cf0bc6370d1c269729c",
+      "bytes": 73212
     },
     {
       "path": "docs/bug-reports.md",
@@ -546,13 +546,13 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "527ff916468f912c3e79b4a33d49dd122603674da85f41f5599dc0aa2a7e8ba1",
-      "bytes": 51739
+      "sha256": "7526fde7919ea09a91679c85bc94fecc51052225a31124b4f99d244acc52b62f",
+      "bytes": 52005
     },
     {
       "path": "docs/console.md",
-      "sha256": "c064e58d1726e9ed719608632f80286c42aee65a16d61b12becd9b7d507c991a",
-      "bytes": 13218
+      "sha256": "54c91f209b15109383acdc18641003f56b265504d73ea3e51f26b1f430d16b95",
+      "bytes": 13493
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -631,8 +631,8 @@
     },
     {
       "path": "docs/memory-and-mcp.md",
-      "sha256": "307e0f632c88f4a6bd62db7d29ca7ae3e19d362cece820806d83b01a8fba3a73",
-      "bytes": 23390
+      "sha256": "f458d218092099aac3ce5dac67e283142ea54c37c68968469776d995473a262f",
+      "bytes": 23935
     },
     {
       "path": "docs/providers.md",
@@ -25458,6 +25458,11 @@
       "path": "release/RELEASE_NOTES_1.0.8.md",
       "sha256": "4574d8eed05d45e79bfe0746cfcef0dbd9f917d6120cab8c5c3669823db2fbb6",
       "bytes": 358
+    },
+    {
+      "path": "release/RELEASE_NOTES_1.1.0.md",
+      "sha256": "f2513d56990d72b6cd35c2775f050ab347aa94555e4c95260a29c16bcc96165b",
+      "bytes": 2825
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",

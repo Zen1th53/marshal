@@ -35,6 +35,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The settings and `marshal doctor --verbose` say what Marshal would choose for a setting and why, and which values you set yourself. Nothing is applied by itself.
 - `marshal doctor` shows the install command for a missing program on your system, or links its page.
 - Under `marshal serve`, a hot computer starts fewer workers for Auto runs (half, never below 2) until it cools. In Manual, one Activity line tells you, and nothing is held back.
+- In the Web Console, **Pin this value** keeps a setting as yours, and a value changed outside Marshal is marked. **Read Claude limits with my sign-in** can be switched there too.
+- In Manual, the terminal Console warns when the computer is hot, short of memory or busy.
+- One card says how many memories imported from earlier chats wait for your review.
 - On the Mac, the Host view shows the heat level.
 - Marshal keeps measurements of checks, workers and limits on this computer only. No setting changes because of them.
 - The project's background Marshal ends after five minutes in which nothing happens, unless you started it with `marshal serve` or opened a Web link. An older Marshal does not join a newer one and names both versions.
