@@ -92,6 +92,7 @@ function board() {
     }
   }
   document.createElement = tag => new Element(tag);
+  document.getElementById = id => elements.get(id) || null;
   const root = new Element("div", "root");
   const $ = id => elements.get(id) || root.appendChild(new Element("div", id));
   const response = (status, value) => ({status, ok: status < 400, json: async () => value});

@@ -27,13 +27,14 @@ const [legacy, manual, auto] = process.argv.includes("--frames") ? JSON.parse(fs
 function board() {
   const storage = new Map([["marshal-board-session", "fixture"]]);
   const posts = [], reads = [], requests = [], timers = [];
-  const state = {posts, reads, requests, storage, timers, frame: manual};
+  const state = {posts, reads, requests, storage, timers, now: 0, frame: manual};
   function response(value) {
     return {status: value ? 200 : 204, ok: true, json: async () => value, text: async () => JSON.stringify(value)};
   }
   const env = vm.createContext({
     assert, performance, URLSearchParams, crypto: require("node:crypto").webcrypto,
     window: {addEventListener() {}}, location: {hash: "#console", search: ""},
+    Date: class extends Date { static now() { return state.now; } }, clearInterval: () => timers.pop(),
     setInterval: () => timers.push("interval"), setTimeout: () => timers.push("timeout"), clearTimeout() {},
     sessionStorage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
     fetch: async (path, options) => {
@@ -286,4 +287,61 @@ test("a changed launch during confirmation and a refused receipt never clear a l
   assert.match(b.dock.textContent, /refused/);
   assert.doesNotMatch(b.dock.textContent, /private-value/);
   assert.equal(b.storage.has(b.env.settingSubmitted), false);
+});
+
+test("a reply is timed from the confirmed send, and not when it was refused", async () => {
+  const b = board();
+  b.show(manual);
+  const withTurn = (state, prompt) => {
+    const f = structuredClone(manual);
+    f.thread.turns.push({id: "sent", prompt, state, blocks: []});
+    return f;
+  };
+  const time = () => /(Elapsed|Took) [\d:]+/.exec(b.history.textContent)?.[0];
+  let finish;
+  b.apply = body => new Promise(resolve => { finish = status => resolve({requestId: body.requestId, status}); });
+  await b.preview("build it");
+  b.now += 60000; // reading the confirmation is not the reply's time
+  b.button("Confirm").onclick();
+  await settle();
+  b.now += 2000;
+  b.show(withTurn("running", "build it")); // before the receipt
+  assert.equal(time(), "Elapsed 00:02");
+  finish("applied");
+  await settle();
+  assert.equal(time(), "Elapsed 00:02");
+  b.env.api.update(null);
+  assert.equal(time(), undefined);
+  assert.deepEqual(b.timers, []);
+  b.show(withTurn("running", "build it"));
+  b.now += 3000;
+  b.show(withTurn("complete", "build it"));
+  assert.equal(time(), "Took 00:05");
+  assert.deepEqual(b.timers, []);
+
+  // A message Marshal took as a step has no reply. Its words, sent again
+  // later as a message, are timed from then.
+  const m = board();
+  m.show(manual);
+  for (const effects of [["owner-message", "manual-request:" + "a".repeat(32)], ["credential-revoked"], [], ["owner-message"]]) {
+    m.apply = async body => ({requestId: body.requestId, status: "applied", effects});
+    await m.preview("go on");
+    m.button("Confirm").onclick();
+    await settle();
+    m.now += 5000;
+  }
+  m.show(withTurn("running", "go on"));
+  assert.match(m.history.textContent, /Elapsed 00:05/);
+
+  const r = board();
+  r.show(manual);
+  r.apply = async body => ({requestId: body.requestId, status: "refused"});
+  await r.preview("no");
+  r.button("Confirm").onclick();
+  await settle();
+  const f = structuredClone(manual);
+  f.thread.turns.push({id: "later", prompt: "no", state: "running", blocks: []});
+  r.show(f);
+  assert.doesNotMatch(r.history.textContent, /Elapsed/);
+  assert.deepEqual(r.timers, []);
 });

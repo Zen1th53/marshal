@@ -64,6 +64,13 @@
   vertical-align: -3px;
   background: var(--ct-accent);
 }
+.console-thread li + .ct-time { margin-top: 6px; }
+.console-thread .ct-time {
+  padding-left: 76px;
+  color: var(--ct-muted);
+  font: 12px/1.5 var(--ct-mono);
+  font-variant-numeric: tabular-nums;
+}
 .console-thread li + .ct-tool { margin-top: 10px; }
 .console-thread .ct-tool + .ct-tool { margin-top: 0; }
 .console-thread .ct-tool { padding-left: 76px; }
@@ -131,6 +138,6 @@
 @media (max-width: 640px) {
   .console-thread .ct-list { padding: 18px 14px 20px; }
   .console-thread .ct-message { grid-template-columns: minmax(0, 1fr); }
-  .console-thread .ct-tool { padding-left: 0; }
+  .console-thread :is(.ct-tool, .ct-time) { padding-left: 0; }
   .console-thread .ct-state { display: inline; margin-left: 8px; }
 }
