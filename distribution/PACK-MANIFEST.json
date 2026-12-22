@@ -19246,8 +19246,8 @@
     },
     {
       "path": "internal/tui/console_delivery.go",
-      "sha256": "c2c663c6956b79f0ef34cd864b3944b02dc7630bd98d196a772d84bdce98a599",
-      "bytes": 20430
+      "sha256": "4cbb376b37f7aa07f3bd0d510fbaa658f6e36521ad8d352ec56d352666e43bd2",
+      "bytes": 22697
     },
     {
       "path": "internal/tui/console_firstuse.go",
@@ -21951,8 +21951,8 @@
     },
     {
       "path": "internal/tui/session_picker.go",
-      "sha256": "97282215b741867e8233263e601f24807548fc027341f751271424a2585eaf1b",
-      "bytes": 17252
+      "sha256": "aa84e99a47dd1fd177f6a99203856974959ea4ea4f7cc1884ecf9de14a34fc4f",
+      "bytes": 18697
     },
     {
       "path": "internal/tui/session_relaunch.go",
