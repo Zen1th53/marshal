@@ -120,7 +120,7 @@ func TestBuiltinRulesAreExactlyTheApprovedOnes(t *testing.T) {
 		{"CI-024-NO-AUTOMATIC-OVERSPEND", "XV", "APPROVAL", "CONST_APPROVAL_REQUIRED",
 			"Going past a plan limit or switching accounts needs the owner's confirmation.", nil},
 		{"CI-025-OWNER-CONFIRMS-OUTSIDE-EFFECTS", "XV", "APPROVAL", "CONST_APPROVAL_REQUIRED",
-			"Deleting or sending data needs the owner's confirmation. Installing programs and using sudo are left to the owner.", nil},
+			"Deleting or sending data needs the owner's confirmation. Marshal never installs programs and never uses sudo.", nil},
 	}
 	registry := constitution.Default()
 	got := registry.All()
