@@ -236,10 +236,12 @@ func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 	p = w.withManualFlowGoal(context.Background(), p)
 	if p != nil {
 		// Every window, and the background Marshal that serves the Web, gets
-		// its run here.
-		shown := *p
-		shown.cutOffs = w.readCutOffs(context.Background(), &shown)
-		p = &shown
+		// its run here. p may be on a screen already: change a copy.
+		if cut := w.readCutOffs(context.Background(), p); len(cut) > 0 || len(p.cutOffs) > 0 {
+			shown := *p
+			shown.cutOffs = cut
+			p = &shown
+		}
 	}
 	w.mu.Lock()
 	prior := w.state.Marshal
