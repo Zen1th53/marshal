@@ -29,8 +29,9 @@ var infraFailureKinds = []struct {
 	// The worker's stdio connection to Marshal's own MCP server broke. Like
 	// a lease expiry it is not the provider's fault.
 	{marshalToolsLost, []string{marshalToolsLostMarker}},
-	// Marshal's own terminal (a tmux command that ran past its deadline on
-	// a slow host) is not the provider crashing or its network failing.
+	// Versions before 1.1.0 showed workers in tmux. Their stored failures name
+	// a tmux command that ran past its deadline on a slow host, which is not
+	// the provider crashing or its network failing.
 	{terminalHostSlow, []string{"tmux ["}},
 	{"provider quota or rate limit", []string{"usage limit", "rate limit", "rate-limit", "quota", "hit your limit", "5-hour limit", "too many requests", "resource_exhausted", "out of credits", "insufficient credits"}},
 	{"provider cooldown or failover refusal", []string{"provider cooldown", "provider failover", "not limited by its provider", "provider execution failure"}},
@@ -74,8 +75,8 @@ const (
 // Marshal's MCP tools broke.
 const marshalToolsLost = "connection to Marshal's tools lost"
 
-// terminalHostSlow is the failure kind of an attempt cut short by Marshal's
-// own terminal host (tmux) rather than by the provider.
+// terminalHostSlow is the failure kind of an attempt that a version before
+// 1.1.0 cut short because its own terminal host was slow.
 const terminalHostSlow = "Marshal's terminal was slow"
 
 // infraKindCoolsProvider reports whether a failure streak of this kind says

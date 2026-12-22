@@ -351,39 +351,6 @@ func mutate() {
 	}
 }
 
-func TestChatPaneStopIsMaterial(t *testing.T) {
-	root := t.TempDir()
-	fixture(t, root, "internal/tui/switch.go", `package tui
-import "github.com/Zen1th53/marshal/internal/tmux"
-func switchModel() { tmux.KillPane(nil, "%chat") }
-`)
-	sites, err := discover(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sites) != 1 || sites[0].Effect != "program-wrapper" || sites[0].SupportReason != "" {
-		t.Fatalf("pane stop not material: %+v", sites)
-	}
-	if _, _, err := validate(sites, nil); err == nil {
-		t.Fatal("unreviewed chat stop passed")
-	}
-}
-
-func TestContextTmuxAttachmentIsMaterial(t *testing.T) {
-	root := t.TempDir()
-	fixture(t, root, "internal/cli/attach.go", `package cli
-import "github.com/Zen1th53/marshal/internal/tmux"
-func attach() { tmux.AttachSessionContext(nil,"session",nil,nil,nil) }
-`)
-	sites, err := discover(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(sites) != 1 || sites[0].Effect != "program-wrapper" {
-		t.Fatalf("context attachment escaped inventory: %#v", sites)
-	}
-}
-
 func TestRootedProposalClaimInventoried(t *testing.T) {
 	root := t.TempDir()
 	fixture(t, root, "internal/claim.go", `package claim

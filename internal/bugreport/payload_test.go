@@ -60,7 +60,7 @@ func samplePayload() Payload {
 		Schema: 1, ReportID: "MR-ABCD2345", Sig: Sig("panic", "runtime.nil_deref", stack), Kind: "panic",
 		ErrorClass: "runtime.nil_deref", Version: "v0.6.2", Commit: "77ab4434c323f7ca5146b4ee737a8436670457aa",
 		BuildDate: "2026-12-01T10:00:00Z", Edition: "default", SchemaVersion: "57", OS: "darwin", Arch: "arm64",
-		GoVersion: "go1.26.11", TmuxVersion: "3.5a", TermProgram: "ghostty",
+		GoVersion: "go1.26.11", TermProgram: "ghostty",
 		Providers:  []Provider{{Name: "claude", Version: "2.1.0", Login: "logged_in"}},
 		Stack:      stack,
 		OccurredAt: "2026-12-07T10:11:00Z",
@@ -244,4 +244,4 @@ func TestSchemaFileMatchesContract(t *testing.T) {
 	}
 }
 
-var payloadKeys = []string{"schema", "report_id", "sig", "kind", "error_class", "version", "commit", "build_date", "edition", "schema_version", "os", "arch", "wsl", "go_version", "tmux_version", "term_program", "providers", "stack", "occurred_at"}
+var payloadKeys = []string{"schema", "report_id", "sig", "kind", "error_class", "version", "commit", "build_date", "edition", "schema_version", "os", "arch", "wsl", "go_version", "term_program", "providers", "stack", "occurred_at"}

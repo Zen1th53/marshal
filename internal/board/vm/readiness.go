@@ -23,11 +23,8 @@ type EngineReadiness struct {
 
 // Label distinguishes worker availability from eligibility to run Marshal.
 func (e EngineReadiness) Label() string {
-	switch e.Provider {
-	case "git":
+	if e.Provider == "git" {
 		return "Git"
-	case "tmux":
-		return "tmux"
 	}
 	spec, ok := provider.Lookup(e.Provider)
 	if !ok || spec.ID != e.Provider {
@@ -40,7 +37,7 @@ func (e EngineReadiness) Label() string {
 }
 
 // Required reports a program Marshal itself needs, which is no engine.
-func (e EngineReadiness) Required() bool { return e.Provider == "git" || e.Provider == "tmux" }
+func (e EngineReadiness) Required() bool { return e.Provider == "git" }
 
 // FirstUse has at most one command checked against this host. RowInstall
 // covers the other missing engines.
@@ -140,16 +137,10 @@ func ProjectFirstUse(limits []ProviderLimits, source PlatformSetup) FirstUse {
 	// Only the concrete host snapshot can add a system prerequisite.
 	// Project dispatch rows cannot name tools or choose command text.
 	if host != nil {
-		for _, tool := range []struct{ id, reason string }{
-			{"git", "Marshal works inside Git repositories."},
-			{"tmux", "The Marshal TUI runs in tmux."},
-		} {
-			if !host.Missing(tool.id) {
-				continue
-			}
-			card.Engines = append(card.Engines, EngineReadiness{tool.id, EngineMissing})
-			if cmd, verified := host.VerifiedInstallCommand(tool.id); verified && card.Guidance == nil {
-				card.Guidance = &SetupGuidance{tool.id, tool.reason, cmd}
+		if host.Missing("git") {
+			card.Engines = append(card.Engines, EngineReadiness{"git", EngineMissing})
+			if cmd, verified := host.VerifiedInstallCommand("git"); verified {
+				card.Guidance = &SetupGuidance{"git", "Marshal works inside Git repositories.", cmd}
 			}
 		}
 		if card.Guidance != nil {

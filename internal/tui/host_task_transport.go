@@ -49,10 +49,10 @@ func (w *Workspace) workerTransport() *app.NativeTransport {
 	return l.transport
 }
 
-// wrapServiceDriversForTmux gives every worker of service its duties: sign-in
+// wrapServiceDrivers gives every worker of service its duties: sign-in
 // check, identity on disk, notices, evidence and its place among the running
 // workers. No worker opens a window.
-func (w *Workspace) wrapServiceDriversForTmux(service *app.MarshalService) {
+func (w *Workspace) wrapServiceDrivers(service *app.MarshalService) {
 	if service == nil {
 		return
 	}

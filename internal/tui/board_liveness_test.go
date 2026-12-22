@@ -14,7 +14,7 @@ import (
 )
 
 // governedWorkspace is a Board on a run whose only worker is a governed
-// codex process: no tmux window, only the runtime's heartbeats.
+// codex process: only the runtime's heartbeats.
 func governedWorkspace(t *testing.T, state marshal.TaskState, beats func() []app.WorkerBeat) (*Workspace, *fakeDecisions, *MarshalPanel) {
 	t.Helper()
 	w := NewWorkspace(nil, "project", "session")
