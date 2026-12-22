@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -84,6 +85,12 @@ func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest strin
 	return r, nil
 }
 
+// These refusals are conflicts, but nothing the page showed has changed.
+var (
+	ErrWebQueueFull     = fmt.Errorf("%w: too many Web Board changes are waiting", model.ErrConflict)
+	ErrWebNudgeRepeated = fmt.Errorf("%w: this worker was nudged less than 30 seconds ago", model.ErrConflict)
+)
+
 // AdmitWebSetting commits a bounded durable queue entry before any input-loop wakeup.
 func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -96,14 +103,14 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 		return WebReceipt{}, err
 	}
 	if count >= 64 {
-		return WebReceipt{}, model.ErrConflict
+		return WebReceipt{}, ErrWebQueueFull
 	}
 	if i.Op == "lane/nudge" {
 		if err = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM web_settings_actions WHERE project_id=? AND json_extract(intent,'$.op')=? AND json_extract(intent,'$.key')=? AND created>?`, i.ProjectID, i.Op, i.Key, time.Now().Add(-30*time.Second).Unix()).Scan(&count); err != nil {
 			return WebReceipt{}, err
 		}
 		if count != 0 {
-			return WebReceipt{}, model.ErrConflict
+			return WebReceipt{}, ErrWebNudgeRepeated
 		}
 	}
 	var revision int64
