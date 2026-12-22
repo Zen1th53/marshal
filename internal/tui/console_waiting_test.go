@@ -140,7 +140,7 @@ func TestConsoleWaitingCardInBothChats(t *testing.T) {
 // A chat nobody has written in is not an unavailable one.
 func TestConsoleOpenChatWithoutMessages(t *testing.T) {
 	w, _ := waitingConsole(t, true)
-	if text := waitingFrame(w, 100, 30); !strings.Contains(text, "TYPE") || strings.Contains(text, "Transcript unavailable") {
+	if text := waitingFrame(w, 100, 30); !strings.Contains(text, "KEYS") || strings.Contains(text, "Transcript unavailable") {
 		t.Fatalf("empty chat:\n%s", text)
 	}
 }
