@@ -26,6 +26,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/capability"
 	"github.com/Zen1th53/marshal/internal/cell"
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/dag"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/evidence"
@@ -75,7 +76,8 @@ type Runtime struct {
 	// acceptedContractMu serializes architecture acceptance with Auto delivery.
 	acceptedContractMu sync.Mutex
 	// statePermissionNote is what opening repaired in the state folder's
-	// permissions, "" for nothing (StatePermissionNote).
+	// permissions and which core copies it did not use, "" for nothing
+	// (StatePermissionNote).
 	statePermissionNote string
 	noticeDeliveryMu    sync.Mutex
 	proposalJournalMu   sync.Mutex
@@ -173,7 +175,8 @@ func (r *Runtime) SetWorkspaceRecoveryHooks(h SessionRecoveryHooks) {
 
 type Options struct {
 	adoptProject bool
-	// StatePermissionNotice receives the repair notice. It defaults to stderr.
+	// StatePermissionNotice receives the repair notice and a line for each
+	// changed core copy. It defaults to stderr.
 	StatePermissionNotice io.Writer
 	// ClientOnly never acquires lifecycle ownership, even if the host exits while opening.
 	ClientOnly bool
@@ -311,7 +314,11 @@ func BootstrapWithOptions(ctx context.Context, root string, options BootstrapOpt
 	if err := ensureProjectDefaults(layout.Root); err != nil {
 		return project.Layout{}, err
 	}
-	version, err := loadPackVersion(filepath.Join(layout.Root, "PACK-VERSION.yaml"))
+	pack, err := embeddedCoreFile(constitution.CorePackVersion)
+	if err != nil {
+		return project.Layout{}, err
+	}
+	version, err := decodePackVersion(bytes.NewReader(pack))
 	if err != nil {
 		return project.Layout{}, err
 	}
@@ -358,8 +365,9 @@ func BootstrapWithOptions(ctx context.Context, root string, options BootstrapOpt
 }
 
 // StatePermissionNote is the line opening wrote about the state folder's
-// permissions: what it restored to owner-only and what it had to leave. ""
-// when every entry was already private.
+// permissions: what it restored to owner-only and what it had to leave. It
+// also names each core file whose project copy was changed and is not used.
+// "" when every entry was already private and no copy was changed.
 func (r *Runtime) StatePermissionNote() string {
 	if r == nil {
 		return ""
@@ -392,10 +400,13 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	if notice == nil {
 		notice = os.Stderr
 	}
-	// The repair notice is kept as well, for the Board's Activity: the
-	// writer is a terminal the owner may never see (a TUI child's log).
-	var repaired strings.Builder
-	layout, err := validateProject(ctx, root, io.MultiWriter(notice, &repaired))
+	if err := verifyEmbeddedCore(); err != nil {
+		return nil, err
+	}
+	// The notices are kept as well, for the Board's Activity: the writer is
+	// a terminal the owner may never see (a TUI child's log).
+	var kept strings.Builder
+	layout, err := validateProject(ctx, root, io.MultiWriter(notice, &kept))
 	if err != nil {
 		return nil, err
 	}
@@ -449,16 +460,19 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		}
 		identity.Repository = layout.Root
 	}
-	engine, err := policy.Load(filepath.Join(layout.Root, "CAPABILITIES.yaml"))
+	engine, err := embeddedPolicy()
 	if err != nil {
 		return nil, err
+	}
+	for _, name := range ChangedCoreCopies(layout.Root) {
+		fmt.Fprintln(io.MultiWriter(notice, &kept), CoreCopyNotice(name)+".")
 	}
 	instanceID, err := model.NewID("INSTANCE-")
 	if err != nil {
 		return nil, err
 	}
 	rt := &Runtime{
-		statePermissionNote:     strings.TrimSpace(repaired.String()),
+		statePermissionNote:     strings.ReplaceAll(strings.TrimSpace(kept.String()), "\n", " "),
 		ownerLock:               ownerLock,
 		layout:                  layout,
 		admittedProjectIdentity: admission.Identity,
@@ -2344,8 +2358,12 @@ func loadPackVersion(path string) (string, error) {
 		return "", fmt.Errorf("open pack version: %w", err)
 	}
 	defer file.Close()
+	return decodePackVersion(file)
+}
+
+func decodePackVersion(source io.Reader) (string, error) {
 	var doc versionDocument
-	decoder := yaml.NewDecoder(file)
+	decoder := yaml.NewDecoder(source)
 	if err := decoder.Decode(&doc); err != nil {
 		return "", fmt.Errorf("decode pack version: %w", err)
 	}
