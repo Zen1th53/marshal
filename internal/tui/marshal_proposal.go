@@ -1413,7 +1413,7 @@ func (w *Workspace) rejectMarshalProposalFile(fs *os.Root, name string, cause er
 // Recovery queues the original bound request. Reconstructing a fresh binding
 // would authorize a different plan/result than the one originally displayed.
 func (w *Workspace) recoverMarshalProposals() {
-	if w.store == nil || w.projectID == "" {
+	if w.store == nil || w.projectID == "" || w.attachedWindow() {
 		return
 	}
 	pending, err := w.store.PendingMarshalProposals(context.Background(), w.projectID)

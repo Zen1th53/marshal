@@ -376,6 +376,8 @@ func (w *Workspace) pendingInboxRequests() []permission.Request {
 				requests = append(requests, req)
 			}
 		}
+	} else if w.attachedWindow() {
+		requests = w.attached.requests()
 	} else if w.runtime != nil {
 		requests = w.runtime.PendingOwnerDeliveries()
 	}
@@ -474,6 +476,9 @@ func (w *Workspace) observeInboxApprovals(ctx context.Context) {
 }
 
 func (w *Workspace) refreshInboxApprovals(ctx context.Context) {
+	if w.attachedWindow() {
+		return // the host retires its own requests
+	}
 	w.shareChatAsks()
 	inactive := make(map[string]bool)
 	w.mu.RLock()
@@ -515,6 +520,9 @@ func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
 }
 
 func (w *Workspace) decideBoundInbox(ctx context.Context, d inbox.Decision, expected *permission.Request) error {
+	if w.attachedWindow() {
+		return w.decideInboxInHost(ctx, d, expected)
+	}
 	var req permission.Request
 	found := false
 	for _, pending := range w.pendingInboxRequests() {
