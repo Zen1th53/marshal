@@ -179,7 +179,8 @@ func leftovers(root, id string, board int) []Process {
 			}
 		}
 		if !settled {
-			alive = mayBePane(record.PanePID)
+			info, err := entry.Info()
+			alive = mayBePane(record.PanePID) && (err != nil || !processgroup.StartedAfter(record.PanePID, info.ModTime()))
 		}
 		seen[record.PanePID] = true
 		if alive && !seenProcess(found, process.PID) {
@@ -205,7 +206,8 @@ func seenProcess(processes []Process, pid int) bool {
 
 // mayBePane says whether pid can still be the program of a recorded pane.
 // Such a record has no start time, so this is a suspicion and never a reason
-// to signal. A pane's program always leads its own session, which rules out
+// to signal. After a restart of the computer another program can have the number;
+// it began after the record was written, which the caller checks. A pane's program always leads its own session, which rules out
 // most processes that got the number later. When the leader has ended, its
 // group can go on; the kernel does not reuse a number while it names a group.
 func mayBePane(pid int) bool {

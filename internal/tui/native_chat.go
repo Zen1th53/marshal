@@ -375,6 +375,12 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	if err := saveChatBinding(root, chatBinding{Conversation: view.ConversationID(), Provider: provider, Binary: binary, Args: args, Env: plannerCodexEnv(nil, codexHomeFromEnv(root, env)), SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
 		w.RecordActivity("Marshal chat binding: " + err.Error())
 	}
+	if told := w.earlierChatNote(view.ConversationID()); told != "" {
+		note = told
+		if saved.Conversation == "" {
+			w.RecordActivity(told)
+		}
+	}
 	view.Announce()
 	w.clearChatFailure()
 	// Nothing is sent on the person's behalf: the model's first turn is the

@@ -27,7 +27,7 @@ func TestEarlierConversations(t *testing.T) {
 	h := serveTestHost(t, diffTestRepo(t))
 	driver := newHostChatDriver(chattransport.Capabilities{Resume: true, Fork: true})
 	var asked string
-	open := func(ctx context.Context, id string) (HostConversation, error) {
+	open := func(ctx context.Context, id string, _ bool) (HostConversation, error) {
 		c, err := h.EarlierConversation(ctx, id)
 		if err != nil {
 			return c, err

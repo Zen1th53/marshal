@@ -219,6 +219,9 @@ type NewSession struct {
 	// there instead.
 	Worker Ref  `json:",omitempty"`
 	Anew   bool `json:",omitempty"`
+	// Last continues the Marshal's last conversation instead, if there is one. A
+	// window asks so for one of an earlier version, which has no ID here.
+	Last bool `json:",omitempty"`
 }
 
 // ResumeSession continues an earlier conversation.
@@ -442,6 +445,9 @@ func (o ListSessions) Validate() error { return validLimit(o.Limit) }
 func (o NewSession) Validate() error {
 	if o.Provider == "" && (o.From != "" || o.Worker != "" || len(o.Folders) > 0) {
 		return invalidOperation("a conversation of the owner's own names its provider")
+	}
+	if o.Last && o.Provider != "" {
+		return invalidOperation("only the Marshal's last conversation is continued without its ID")
 	}
 	if o.Worker != "" && o.From != "" || o.Anew && o.Worker == "" {
 		return invalidOperation("a conversation goes on with one thing")

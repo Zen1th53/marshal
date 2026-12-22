@@ -282,7 +282,7 @@ func (w *Workspace) followHostedChat(client control.Client) {
 				}
 				view = newClientChat(client, sessions, w.runtime.ProjectIdentity(), binding.Conversation, binding.Provider)
 				ended = make(chan error, 1)
-				w.attachNativeChat(view, "", nil, nil, nil, nil, "", false, binding.Provider)
+				w.attachNativeChat(view, "", nil, nil, nil, nil, w.earlierChatNote(binding.Conversation), false, binding.Provider)
 				go func(view *clientChat, ended chan<- error) { ended <- view.read(ctx); close(ended) }(view, ended)
 			}
 			look()
@@ -324,7 +324,7 @@ func (w *Workspace) openHostChat(ctx context.Context, fresh bool) (string, error
 	if !fresh && w.nativeChatActive() {
 		return opened, nil
 	}
-	command := control.SessionCommand{RequestID: uuid.NewString(), ProjectID: w.runtime.ProjectIdentity(), Operation: control.NewSession{}}
+	command := control.SessionCommand{RequestID: uuid.NewString(), ProjectID: w.runtime.ProjectIdentity(), Operation: control.NewSession{Last: !fresh}}
 	if saved := loadChatBinding(w.providerRoot()).Conversation; saved != "" && !fresh {
 		command.Session, command.Operation = saved, control.ResumeSession{}
 	}
@@ -339,7 +339,7 @@ func (w *Workspace) openHostChat(ctx context.Context, fresh bool) (string, error
 	if err := w.waitForConversation(ctx, string(reply.Session.Session)); err != nil {
 		return "", err
 	}
-	if command.Session == "" {
+	if command.Session == "" && w.earlierChatNote(string(reply.Session.Session)) == "" {
 		w.chatNote(chat.Note, "Session opened.") // as in the host's own window
 	}
 	return opened, nil
