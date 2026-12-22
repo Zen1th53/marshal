@@ -196,7 +196,7 @@
   var sections = ["home", "work", "architecture", "memory", "team", "activity", "settings"];
   var route = { name: "home", task: "" };
   function readRoute() {
-    if (location.hash === "#console") return { name: "console", task: "" };
+    if (!location.hash || location.hash === "#console") return { name: "console", task: "" };
     var h;
     try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); }
     catch (_) { return { name: "home", task: "" }; }
@@ -664,7 +664,7 @@
   document.addEventListener("keydown", function (event) {
     if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
         (event.target && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(event.target.tagName)))) return;
-    if (location.hash && location.hash !== "#home") return;
+    if (location.hash !== "#home") return;
     if (!frame || pending || $("card").hidden || !$("card").getClientRects().length) return;
     var d = frame.decision;
     if (confirmStep && confirmStep.pauseLabel) {
