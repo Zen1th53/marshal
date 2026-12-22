@@ -120,8 +120,19 @@ function createConsoleThread() {
     return out;
   }
 
+  // A fade says that something is new. It is short enough for Reduce motion,
+  // and none starts on a page nobody sees.
+  function moves(el) { return !document.hidden && typeof el.animate === "function"; }
+  function appear(el) { return el.animate({opacity: [0, 1]}, {duration: 120, easing: "ease-out"}); }
+
+  function size(tree) {
+    return tree.reduce((n, piece) => n + (piece.children ? size(piece.children) : piece.text.length), 0);
+  }
+
   // paint writes a tree into el, keeping the nodes of the unchanged start.
-  function paint(el, parts, next) {
+  // Text from the character at news.from on is new. It waits in a span beside
+  // the text it belongs to, noted in news.fresh, until settle joins the two.
+  function paint(el, parts, next, news) {
     next.forEach((piece, i) => {
       let part = parts[i];
       if (!part || part.tag !== piece.tag || !part.parts !== !piece.children) {
@@ -136,8 +147,14 @@ function createConsoleThread() {
         parts.push(part);
       }
       if (piece.tag && part.node.className !== piece.cls) part.node.className = piece.cls;
-      if (part.parts) paint(part.node, part.parts, piece.children);
-      else write(part.content, piece.text);
+      if (part.parts) return paint(part.node, part.parts, piece.children, news);
+      const old = Math.max(0, Math.min(piece.text.length, news.from - news.at));
+      news.at += piece.text.length;
+      write(part.content, piece.text.slice(0, old));
+      if (old === piece.text.length) return;
+      const span = node("span", "", piece.text.slice(old));
+      part.content.parentNode.insertBefore(span, part.content.nextSibling);
+      news.fresh.push({content: part.content, span});
     });
     for (const old of parts.splice(next.length)) old.node.remove();
   }
@@ -161,17 +178,38 @@ function createConsoleThread() {
     const status = node("span", "ct-state");
     const body = node(kind === "prompt" ? "p" : "div", "ct-body");
     const parts = [];
-    let shown = "", content;
+    let shown = "", content, length = 0, fresh = [], fading = null;
+    // Text that has faded in joins the node before it, so a selection and the
+    // next chunk find one run of text.
+    function settle() {
+      for (const {content, span} of fresh) {
+        write(content, content.data + span.textContent);
+        span.remove();
+      }
+      fresh = [];
+      if (fading) fading.onfinish = null;
+      fading = null;
+    }
     if (kind === "prompt") {
       content = document.createTextNode("");
       body.append(content);
     }
     who.append(status);
     row.append(who, body);
-    return { row, text() { return shown; }, render(text, state) {
-      shown = text;
+    return { row, text() { return shown; }, render(text, state, grows) {
+      settle();
       if (content) write(content, text);
-      else paint(body, parts, blocks(text));
+      else {
+        // Only what was added at the end is new. Markdown can redraw what
+        // stood before it, and that stays still.
+        const tree = blocks(text), total = size(tree);
+        const from = grows && moves(body) && text.startsWith(shown) ? Math.max(length, total - (text.length - shown.length)) : total;
+        paint(body, parts, tree, {from, at: 0, fresh});
+        length = total;
+        for (const {span} of fresh) fading = appear(span);
+        if (fading) fading.onfinish = settle;
+      }
+      shown = text;
       label(status, state);
       status.classList.toggle("ct-complete", state === "Complete");
       row.classList.toggle("ct-streaming", state === "Streaming");
@@ -182,6 +220,9 @@ function createConsoleThread() {
     const row = node("li", "ct-tool");
     const button = node("button", "ct-toggle");
     button.type = "button";
+    // A turning ring, then a check or a cross. The words beside it say the same.
+    const icon = node("span", "ct-icon");
+    icon.setAttribute("aria-hidden", "true");
     const name = node("span", "ct-name");
     const nameText = document.createTextNode("");
     name.append(nameText);
@@ -204,7 +245,7 @@ function createConsoleThread() {
       button.setAttribute("aria-expanded", String(!detail.hidden));
       onResize();
     });
-    button.append(name, status);
+    button.append(icon, name, status);
     row.append(button, detail);
     return { row, text() { return nameText.data; }, render(text, state) {
       write(nameText, text);
@@ -212,6 +253,7 @@ function createConsoleThread() {
       write(detailName, text);
       write(detailState, state);
       button.classList.toggle("ct-ok", state === "Complete");
+      button.classList.toggle("ct-failed", state === "Failed");
       button.classList.toggle("ct-active", state === "Running");
     }};
   }
@@ -352,6 +394,8 @@ function createConsoleThread() {
 
   function lost() {
     for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
+    whole = false;
+    lead([]);
     if (!running.length) return;
     for (const {key, view} of running) {
       view.row.remove();
@@ -416,7 +460,19 @@ function createConsoleThread() {
     return {state: "", text: "Took " + duration(c.took)};
   }
 
+  // One caret and one ring move at a time: those of the last text and the last
+  // tool still at work. None moves on what may be out of date.
+  let leading = [];
+  function lead(next) {
+    for (const row of leading) row.classList.toggle("ct-lead", false);
+    for (const row of next) row.classList.toggle("ct-lead", true);
+    leading = next;
+  }
+
   const rows = new Map();
+  // Whether the rows on screen are a whole conversation. Only then is what
+  // comes next new, and not history.
+  let whole = false;
   const spoken = new Map();
   // Rows whose state the live region currently describes.
   let voiced = new Map();
@@ -513,13 +569,16 @@ function createConsoleThread() {
     let cursor = list.firstChild;
     const announcements = [];
     const announced = new Map();
-    let busy = false;
+    let busy = false, caret, ring;
     for (const [key, {view, kind, text, state}] of next) {
       if (state === "Streaming" || state === "Running" || state === "Queued") busy = true;
       const existed = rows.has(key);
       const prevText = existed ? view.text() : "";
       const prevSpoken = spoken.get(key);
-      view.render(text, state);
+      view.render(text, state, whole && existed);
+      if (whole && !existed && moves(view.row)) appear(view.row);
+      if (state === "Streaming") caret = view.row;
+      if (state === "Running" && kind === "tool_use") ring = view.row;
       if (cursor !== view.row) list.insertBefore(view.row, cursor);
       cursor = view.row.nextSibling;
       rows.set(key, view);
@@ -535,6 +594,8 @@ function createConsoleThread() {
       }
     }
     tick();
+    lead([caret, ring].filter(Boolean));
+    whole = !!snapshot.available && !snapshot.resync;
     if (busy !== wasBusy) {
       wasBusy = busy;
       list.setAttribute("aria-busy", String(busy));

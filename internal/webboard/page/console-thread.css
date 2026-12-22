@@ -114,9 +114,13 @@
   background: transparent;
   color: var(--ct-muted);
 }
-.console-thread .ct-toggle::before { content: ""; width: 16px; flex: none; text-align: center; }
-.console-thread .ct-ok::before { content: "✓"; color: light-dark(#17734a, #4cc38a); }
-.console-thread .ct-active::before { content: "…"; color: var(--ct-accent); }
+/* Two layers, so that one can fade into the other: a dot while the tool runs, then its outcome. */
+.console-thread .ct-icon { position: relative; width: 16px; height: 16px; flex: none; }
+.console-thread .ct-icon::before, .console-thread .ct-icon::after { position: absolute; inset: 0; opacity: 0; }
+.console-thread .ct-icon::before { content: ""; box-sizing: border-box; margin: 5px; border-radius: 50%; background: var(--ct-accent); }
+.console-thread .ct-icon::after { content: "✓"; line-height: 16px; text-align: center; color: light-dark(#17734a, #4cc38a); }
+.console-thread .ct-failed .ct-icon::after { content: "✕"; color: light-dark(#c0262c, #ff6b70); }
+.console-thread .ct-active .ct-icon::before, .console-thread :is(.ct-ok, .ct-failed) .ct-icon::after { opacity: 1; }
 .console-thread .ct-name {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -162,3 +166,12 @@
   .console-thread :is(.ct-tool, .ct-time) { padding-left: 0; }
   .console-thread .ct-state { display: inline; margin-left: 8px; }
 }
+/* The page marks itself while it is hidden; nothing endless runs then. */
+@media (prefers-reduced-motion: no-preference) {
+  .console-thread .ct-icon::before { margin: 2px; border: 1.5px solid var(--ct-accent); border-right-color: transparent; background: none; }
+  .console-thread .ct-icon::before, .console-thread .ct-icon::after { transition: opacity var(--motion-base) var(--motion-ease); }
+  :root:not([data-away]) .console-thread .ct-lead .ct-active .ct-icon::before { animation: ct-turn 1s linear infinite; }
+  :root:not([data-away]) .console-thread .ct-lead.ct-streaming .ct-body::after { animation: ct-caret .5s ease-in-out infinite alternate; }
+}
+@keyframes ct-turn { to { transform: rotate(1turn); } }
+@keyframes ct-caret { to { opacity: .25; } }
