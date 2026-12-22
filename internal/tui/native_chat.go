@@ -37,6 +37,7 @@ import (
 )
 
 type nativeChatState struct {
+	left             *leftTyping // until the loop has taken it
 	launch           string
 	launchGeneration uint64
 	mu               sync.Mutex
@@ -464,6 +465,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	}
 	w.chat.view.SetThinking(thinking)
 	w.chat.mu.Unlock()
+	w.followTypingSoon()
 	if hosted, ok := tr.(*hostChatView); ok {
 		w.observeHostedChat(hosted)
 	}
@@ -583,6 +585,10 @@ func failedToolReason(text string, knownSecrets []string) string {
 // widget changed: an idle chat costs no frames.
 func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattransport.Transport) {
 	now := time.Now()
+	if e.Kind == chattransport.EventResult && e.IsError && e.Text == "interrupted" {
+		// Stopped in the middle: no failure, and the message has arrived.
+		e.IsError, e.Text = false, ""
+	}
 	if !e.At.IsZero() {
 		now = e.At.Local() // told again, from the journal
 	}
@@ -1240,8 +1246,16 @@ func (w *Workspace) chosenWorkMode(ctx context.Context) string {
 	return saved.mode
 }
 
-func (w *Workspace) closeNativeChat(detach bool, mode string) {
+func (w *Workspace) closeNativeChat(detach bool, mode string) { w.endNativeChat(detach, mode, false) }
+
+// endNativeChat is closeNativeChat. With replaced, another chat follows and the
+// owner types on (chat_keep_typing.go).
+func (w *Workspace) endNativeChat(detach bool, mode string, replaced bool) {
 	w.chat.mu.Lock()
+	typing := replaced && w.chat.tr != nil && w.chat.view.Focused()
+	if typing {
+		w.chat.left = &leftTyping{text: w.chat.view.Text(), caret: w.chat.view.Cursor()}
+	}
 	tr, cancel, cleanup, dir, watch := w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch
 	keys := make(map[string]bool, len(w.chat.asks))
 	for k := range w.chat.asks {
@@ -1261,6 +1275,9 @@ func (w *Workspace) closeNativeChat(detach bool, mode string) {
 	}
 	w.chat.view.SetFocused(false)
 	w.chat.mu.Unlock()
+	if typing {
+		w.followTypingSoon()
+	}
 	switch view := tr.(type) {
 	case *hostChatView:
 		_ = view.Close() // the view; the conversation ends below, if at all

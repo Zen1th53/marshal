@@ -530,11 +530,11 @@ var retained = map[string]string{
 	"AccountRoom.returnsAt":       "when a limited account is back, for the Limits page",
 	"AccountRoom.resetsNext":      "which of several accounts is back first, for the Limits page",
 
+	"Frame.thread":                       "optional conversation snapshot pending an authorized replay source",
+	"Thread.resync":                      "warn the conversation view about gaps in replay",
 	"ConversationUsage.inputTokens":      "the token split of the status line",
 	"ConversationUsage.cacheReadTokens":  "the token split of the status line",
 	"ConversationUsage.cacheWriteTokens": "the token split of the status line",
-	"Frame.thread":                       "optional conversation snapshot pending an authorized replay source",
-	"Thread.resync":                      "warn the conversation view about gaps in replay",
 	"Thread.turns":                       "ordered rows for the optional conversation view",
 	"ThreadTurn.cut":                     "why an answer ends in the middle, in the conversation view",
 	"ThreadTurn.advice":                  "what the owner can do about a cut answer, in the conversation view",

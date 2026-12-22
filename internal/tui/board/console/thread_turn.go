@@ -130,7 +130,7 @@ func (l ThreadLayout) ConversationText() (string, int) {
 			}
 		}
 		if t.Cut != "" {
-			lines = append(lines, t.Cut, vm.CutOffAdvice)
+			lines = append(lines, strings.TrimSpace(t.Cut+"\n\n"+vm.CutOffAdviceFor(t.Cut)))
 		}
 		lines = append(lines, l.view.Merges[t.ID]...)
 		if t.After != "" {

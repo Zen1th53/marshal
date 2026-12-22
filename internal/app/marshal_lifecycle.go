@@ -1129,6 +1129,12 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		// stopping every other lane of the run.
 		if run, rev, loadErr := s.load(ctx, runID); loadErr == nil {
 			if i := taskIndex(run, dispatch.TaskID); i >= 0 && run.Tasks[i].State == marshal.Dispatched && infraRetryApplies(run, run.Tasks[i]) {
+				if errors.Is(err, context.Canceled) && s.ownerStopped(ctx, run, run.Tasks[i]) {
+					// The owner stopped the run, and its worker with it. That
+					// is no failure: Continue starts the task again
+					// (restartStoppedTask).
+					return handin, err
+				}
 				if laneRefused {
 					return marshal.HandIn{}, s.escalateTaskLaneAdmission(context.WithoutCancel(ctx), runID, run, rev, i, err)
 				}
