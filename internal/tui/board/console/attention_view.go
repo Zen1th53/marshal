@@ -165,14 +165,32 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 	}
 	options := a.options()
 	a.painted = options
+	if !a.keys && v.Asking {
+		return rows
+	}
+	where := attentionText(a.current().Where)
 	if !a.keys {
+		if where != "" {
+			l := ThreadLayout{view: ThreadView{Cols: width + 2}}
+			l.wrap(ThreadScroll{}, where, "", threadDim)
+			rows = append(rows, l.rows...)
+		}
 		if len(options) > 0 || len(a.current().Files) > 0 || len(a.items) > 1 {
 			add("tab keys", threadAccent)
 		}
 		return rows
 	}
 	for _, o := range options {
+		if o.now {
+			add(o.key+" "+attentionText(o.choice.Label), threadAccent)
+			continue
+		}
 		add(o.key+" enter "+attentionText(o.choice.Label), threadAccent)
+	}
+	if where != "" {
+		l := ThreadLayout{view: ThreadView{Cols: width + 2}}
+		l.wrap(ThreadScroll{}, where, "", threadDim)
+		rows = append(rows, l.rows...)
 	}
 	var nav []string
 	if len(a.items) > 1 {

@@ -389,6 +389,20 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 	return c.layout
 }
 
+// quiet reports an open chat in which nothing has been said yet.
+func (c *consoleThread) quiet() bool {
+	w := c.workspace()
+	if w == nil {
+		return false
+	}
+	log := w.consoleThreadCurrent()
+	if log == nil {
+		return false
+	}
+	snap := log.snapshot()
+	return len(snap.records) == 0 && !snap.truncated
+}
+
 // view paints the transcript area alone: cols×rows cells, without the rule,
 // the composer or the status line.
 func (c *consoleThread) view(cols, rows int) []string {

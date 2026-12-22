@@ -1115,19 +1115,15 @@ func TestThreadProtocolPunctuation(t *testing.T) {
 			t.Fatal("protocol unavailable")
 		}
 		checked := 0
-		for _, line := range strings.Split(source, "\n") {
-			line = threadSpaces(line)
-			if len(line) < threadProtocolLine {
-				continue
-			}
-			prefix := line[:threadProtocolPrefix]
+		// Lines that are only words for the owner have no private excerpt.
+		for _, prefix := range constitution.ProtocolExcerpts(source, threadProtocolLine, threadProtocolPrefix) {
 			for _, suffix := range []string{"…", `"`, " with commentary"} {
 				checkThreadMask(t, "Note: "+prefix, suffix, redaction.Marker, true)
 			}
 			checked++
 		}
-		if checked == 0 {
-			t.Fatalf("no instruction cases for source %d", sourceIndex)
+		if checked < 5 {
+			t.Fatalf("too few instruction cases for source %d", sourceIndex)
 		}
 	}
 }

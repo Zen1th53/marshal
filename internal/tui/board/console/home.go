@@ -20,6 +20,8 @@ type View struct {
 	// Asking leaves out the idle line: the caller shows a question itself.
 	Asking bool
 	Draft  string
+	// Note stands where the conversation would while it is empty.
+	Note   string
 	Status func(vm.Board, int) string
 }
 
@@ -127,10 +129,18 @@ func (v View) Render(b vm.Board) []string {
 	}
 	if len(chat) == 0 && len(cardRows) == 0 && len(body) > 0 && !b.LastRun && (b.Screen == vm.ScreenReady || b.Top.State == "READY") {
 		v.idleBackdrop(body)
+		row := min(1, len(body)-1)
 		if b.NowLine.FromYouOK && !v.Asking {
-			body[min(1, len(body)-1)] = v.line("Nothing waits on you.", bold)
+			body[row] = v.line("Nothing waits on you.", bold)
+			row++
+		}
+		if v.Note != "" && row < len(body) {
+			body[row] = v.line(v.Note, dim)
 		}
 		return lines
+	}
+	if len(chat) == 0 {
+		add(v.Note, dim)
 	}
 	if len(chat) > room {
 		chat = chat[len(chat)-room:]
@@ -282,6 +292,12 @@ func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string
 	}
 	line.WriteString(v.paint(normal, spaces(v.Cols-size-1)))
 	return line.String()
+}
+
+// Attention is the Board's summary of what waits, for a body that does not
+// draw it itself. It has no keys. Nil means nothing waits.
+func (v View) Attention(b vm.Board) []string {
+	return v.drawCard(attention(b), max(1, v.Cols-2), v.Rows)
 }
 
 type attentionCard struct {
