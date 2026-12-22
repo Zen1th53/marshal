@@ -74,6 +74,7 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 						blocked.wait.ResetAt = now.Add(delay)
 					}
 				}
+				blocked.limit = true
 				blocked.cause, err = err, blocked
 			}
 		}

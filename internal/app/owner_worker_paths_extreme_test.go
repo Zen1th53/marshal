@@ -17,7 +17,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -267,11 +266,9 @@ func TestMissingGeminiReadingKeepsAgyUsable(t *testing.T) {
 	}
 }
 
-// The tasks stage judges each task on the model its own route names: a task
-// routed to agy's spent Claude and GPT group is moved although agy has limit
-// left for the Gemini model it would otherwise use, and its neighbours on
-// agy stay.
-func TestTasksStageMovesASpentExplicitRoute(t *testing.T) {
+// A model the plan names is judged on its own group: agy's spent Claude and
+// GPT group is out of limit although the Gemini model it would use is not.
+func TestSpentExplicitModelIsOutOfLimit(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	defer func(old []string) { workerFallbackOrder = old }(workerFallbackOrder)
@@ -301,31 +298,6 @@ func TestTasksStageMovesASpentExplicitRoute(t *testing.T) {
 	}
 	if !r.workerOutOfLimitFor("agy", spentModel, now) {
 		t.Fatal("agy is not out of limit for a model of its spent Claude and GPT group")
-	}
-	draft := MarshalDraft{Tasks: []marshal.Task{
-		{PlanTaskID: "routed", Worker: "agy"},
-		{PlanTaskID: "plain", Worker: "agy"},
-		{PlanTaskID: "gemini", Worker: "agy"},
-	}}
-	draft.Plan.Routes = map[string]plan.Route{
-		"routed": {Provider: "agy", Model: spentModel},
-		"gemini": {Provider: "agy", Model: "gemini-4-neon-high"},
-	}
-	moves, err := moveUnusableDraftWorkers(&draft, nil, func(provider, model string) bool { return r.workerOutOfLimitFor(provider, model, now) }, func(string) bool { return true })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if draft.Tasks[0].Worker != "codex" || draft.Tasks[1].Worker != "agy" || draft.Tasks[2].Worker != "agy" {
-		t.Fatalf("workers = %s, %s, %s; want only the task routed to the spent group moved to codex", draft.Tasks[0].Worker, draft.Tasks[1].Worker, draft.Tasks[2].Worker)
-	}
-	if len(moves) != 1 || !strings.Contains(moves[0], "routed goes to codex (agy has no limit left for "+spentModel+")") {
-		t.Fatalf("moves = %q; want the one move with its model", moves)
-	}
-	if route := draft.Plan.Routes["routed"]; route.Provider != "codex" || route.Model != "" {
-		t.Fatalf("route of the moved task = %+v; want codex with no model of agy", route)
-	}
-	if route := draft.Plan.Routes["gemini"]; route.Provider != "agy" || route.Model != "gemini-4-neon-high" {
-		t.Fatalf("route of a task that stayed = %+v", route)
 	}
 }
 

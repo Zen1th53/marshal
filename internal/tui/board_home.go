@@ -894,8 +894,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		actionRows := v.homeLines("", actions, cols, "accent", 1)
 		cardEnd = actionRows[len(actionRows)-1]
 		content = append(content, actionRows...)
-	} else if d != nil && d.Kind == decisionOldWorkers {
-		content = append(content, v.homeLines("From you", d.Title+" "+d.Summary, cols, "accent", 2)...)
+	} else if d != nil && (d.Kind == decisionOldWorkers || d.Kind == decisionWorkerLimit) {
+		title, rows := d.Title+" ", 1
+		if d.Kind == decisionWorkerLimit {
+			title, rows = d.Title+". ", 2 // three choices, all of them in view
+		}
+		content = append(content, v.homeLines("From you", title+d.Summary, cols, "accent", 2)...)
 		var actions []string
 		for _, k := range d.Actions {
 			actions = append(actions, k.Key+" "+k.Label)
@@ -904,11 +908,11 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		if v.chatKeys {
 			line = "F11 to the Board, then " + line
 		}
-		actionRows := v.homeLines("", line, cols, "accent", 1)
+		actionRows := v.homeLines("", line, cols, "accent", rows)
 		cardEnd = actionRows[len(actionRows)-1]
 		cardAnswers = -1 // Enter stays the chat's key
 		content = append(content, actionRows...)
-		content = append(content, v.homeLines("", d.ChangedNote, cols, "dim", 2)...)
+		content = append(content, v.homeLines("", d.ChangedNote, cols, "dim", rows+1)...)
 		for _, l := range d.Lines {
 			content = append(content, v.homeLines("", strings.TrimSpace(l.Label+"  "+l.Text), cols, "dim", 1)...)
 		}
@@ -1115,10 +1119,10 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 			return true
 		}
 	}
-	if rev := w.boardUI.decisionRev; strings.HasPrefix(rev, decisionOldWorkers+":") {
+	if rev := w.boardUI.decisionRev; strings.HasPrefix(rev, decisionOldWorkers+":") || strings.HasPrefix(rev, decisionWorkerLimit+":") {
 		// A key pressed before the card was drawn is not for it.
 		early := !event.At.IsZero() && event.At.Before(w.boardUI.homeYesAt)
-		if early && event.Type == KeyRune && oldWorkersChoice(string(event.Rune)) != "" || w.handleOldWorkersKey(event, rev) {
+		if early && event.Type == KeyRune && ownKeyChoice(rev, string(event.Rune)) != "" || w.handleOwnKeyCard(event, rev) {
 			return true
 		}
 	} else if rev != "" && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {
