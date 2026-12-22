@@ -518,11 +518,11 @@ func TestServiceOutsideTmuxWrapsWorkerDrivers(t *testing.T) {
 	t.Setenv("TMUX", "")
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
 	_, w := settingsWorkspace(t)
-	service, err := w.marshalServiceForProvider("")
+	service, err := w.marshalServiceForProvider("claude")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(service.Drivers) == 0 {
+	if len(service.Drivers) == 0 || len(service.GovernedDrivers) == 0 {
 		t.Fatal("the service has no drivers; the test proves nothing")
 	}
 	for _, drivers := range []map[string]driver.Driver{service.Drivers, service.GovernedDrivers} {
