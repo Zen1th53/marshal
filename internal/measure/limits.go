@@ -23,10 +23,11 @@ type Moment struct {
 
 // since is the real time from earlier to m, or false when it is unknown.
 func (m Moment) since(earlier Moment) (time.Duration, bool) {
-	if m.Slept < 0 || earlier.Slept < 0 || m.Slept < earlier.Slept {
+	if m.Slept < 0 || earlier.Slept < 0 {
 		return 0, false
 	}
-	d := m.At.Sub(earlier.At) + m.Slept - earlier.Slept
+	// The total never falls, but two readings of it differ by some nanoseconds.
+	d := m.At.Sub(earlier.At) + max(m.Slept-earlier.Slept, 0)
 	return d, d >= 0
 }
 

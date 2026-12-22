@@ -59,8 +59,18 @@ func (s *MarshalService) timeChecks(ctx context.Context, purpose string) context
 	})
 }
 
+// hostSlept is worker.HostSleepTime, asked again when a busy computer made the
+// sample unreliable.
+func hostSlept() time.Duration {
+	slept := worker.HostSleepTime()
+	for try := 0; slept < 0 && try < 2; try++ {
+		slept = worker.HostSleepTime()
+	}
+	return slept
+}
+
 func momentNow() measure.Moment {
-	return measure.Moment{At: time.Now(), Slept: worker.HostSleepTime()}
+	return measure.Moment{At: time.Now(), Slept: hostSlept()}
 }
 
 // workerMeasure measures one worker attempt. An attempt that this Marshal did
@@ -74,7 +84,7 @@ type workerMeasureKey struct{}
 
 // measureWorker measures the worker that is launched with the returned context.
 func (s *MarshalService) measureWorker(ctx context.Context, mode marshal.WorkerMode) (context.Context, *workerMeasure) {
-	m := &workerMeasure{Worker: measure.NewWorker(worker.HostSleepTime), ended: make(chan struct{})}
+	m := &workerMeasure{Worker: measure.NewWorker(hostSlept), ended: make(chan struct{})}
 	if mode == marshal.Governed {
 		// A governed attempt also runs commands of Marshal's own, such as model
 		// discovery. Only its worker process is measured: meterTaskWorker.

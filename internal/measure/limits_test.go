@@ -100,6 +100,11 @@ func TestLimitCountsTheComputersSleep(t *testing.T) {
 	if r, ok := l.Worked(key, later); !ok || r.Waited != 4*time.Hour+time.Minute {
 		t.Fatalf("recovery %+v, %v", r, ok)
 	}
+	// Readings of the same total differ slightly.
+	l.Hit(key, at(-time.Minute), Moment{At: limitStart, Slept: 150})
+	if r, ok := l.Worked(key, Moment{At: limitStart.Add(time.Minute), Slept: 20}); !ok || r.Waited != time.Minute {
+		t.Fatalf("recovery %+v, %v", r, ok)
+	}
 	l.Hit(key, at(-time.Minute), at(0))
 	later.Slept = -1
 	if r, ok := l.Worked(key, later); ok {
