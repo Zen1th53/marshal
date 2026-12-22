@@ -3,9 +3,11 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,4 +124,49 @@ func TestHeldBuildLeavesTheNeighboursResult(t *testing.T) {
 		t.Errorf("the mismatched result was not held: %q", one)
 	}
 	expectTwoBuildsKept(t, m, second, two)
+}
+
+// The sentence appears only when both reviews are known to have run on one
+// engine and model, and a model's own answer cannot name that model.
+func TestSameReviewModelIsSaid(t *testing.T) {
+	review := func(reviewer, model string) marshal.Review { return marshal.Review{Reviewer: reviewer, Model: model} }
+	want := "Both reviews ran on the same engine and model (Codex, gpt-6.3-astra), each in a new session."
+	if got := sameReviewModelNote(review("marshal:codex", "gpt-6.3-astra"), review("cross-review:codex", "gpt-6.3-astra")); got != want {
+		t.Fatalf("note = %q", got)
+	}
+	for _, other := range []marshal.Review{review("cross-review:claude", "gpt-6.3-astra"), review("cross-review:codex", "gpt-6.2-sol"), review("cross-review:codex", "")} {
+		if got := sameReviewModelNote(review("marshal:codex", "gpt-6.3-astra"), other); got != "" {
+			t.Fatalf("note for %+v = %q", other, got)
+		}
+	}
+	var claimed marshal.Review
+	if err := json.Unmarshal([]byte(`{"Verdict":"accept","Model":"other"}`), &claimed); err != nil || claimed.Model != "" {
+		t.Fatalf("a model named its own model: %q, %v", claimed.Model, err)
+	}
+}
+
+// A reviewer turn may read the project's knowledge without an approval. No
+// other tool of Marshal's server is approved with it.
+func TestCodexReviewerMayReadProjectKnowledge(t *testing.T) {
+	ctx, r, service, _ := manualOrderFixture(t, func() bool { return true })
+	args, _, cleanup, err := service.ConfigureKnowledgeMCP(ctx, "codex", r.ProjectRoot(), []string{"exec", "--json", "-s", "read-only", "-"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	var approved []string
+	for _, arg := range args {
+		if name, ok := strings.CutPrefix(arg, "mcp_servers.marshal.tools."); ok {
+			approved = append(approved, name)
+		} else if strings.Contains(arg, "approval") {
+			t.Fatalf("the launch carries another approval: %q", arg)
+		}
+	}
+	var want []string
+	for _, name := range []string{"project_context", "project_overview", "find_symbol", "references", "related_files", "project_search"} {
+		want = append(want, name+`.approval_mode="approve"`)
+	}
+	if !slices.Equal(approved, want) || args[len(args)-1] != "-" || !slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "mcp_servers.marshal.command=") }) {
+		t.Fatalf("reviewer launch = %q", args)
+	}
 }
