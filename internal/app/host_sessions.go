@@ -51,6 +51,9 @@ type HostSessions struct {
 	path     string
 	pictures *PictureStore
 	draining func() bool
+	// now and limitWait are the clock of a wait for a limit.
+	now       func() time.Time
+	limitWait QuotaResumeWait
 
 	// ctx ends with the host. Provider processes and sends live in it.
 	ctx    context.Context
@@ -79,6 +82,8 @@ type HostConversation struct {
 	// before that process starts, so a number is never used twice.
 	Generation uint64    `json:"generation"`
 	At         time.Time `json:"-"` // of the newest record
+	// Limit is the provider's limit that its messages wait for, if there is one.
+	Limit *HostLimit `json:"limit,omitempty"`
 	// Recovery says what a crash or a refused start left to decide.
 	Recovery HostRecovery `json:"-"`
 }
@@ -108,8 +113,8 @@ type HostSessionStart struct {
 func newHostSessions(ctx context.Context, h *ExecutionHost) (*HostSessions, error) {
 	root := h.runtime.ProjectRoot()
 	s := &HostSessions{host: h, runtime: h.runtime, path: statepath.Path(root, hostlog.FileName), pictures: NewPictureStore(root),
-		draining: func() bool { return h.Phase() != HostServing },
-		known:    map[string]HostConversation{}, open: map[string]*HostSession{}}
+		draining: func() bool { return h.Phase() != HostServing }, now: time.Now, limitWait: DefaultQuotaResumeWait,
+		known: map[string]HostConversation{}, open: map[string]*HostSession{}}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	_, err := s.Journal(ctx)
 	if errors.Is(err, model.ErrNotFound) {
@@ -221,14 +226,19 @@ func eachHostRecord(ctx context.Context, journal *hostlog.Store, session string,
 
 // note records what is known about a conversation. The caller does not hold mu.
 func (s *HostSessions) note(ctx context.Context, c HostConversation) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.noteLocked(ctx, c)
+}
+
+func (s *HostSessions) noteLocked(ctx context.Context, c HostConversation) error {
+	if s.journal == nil {
+		return os.ErrClosed
+	}
+	c.Limit = s.known[c.ID].Limit // only setLimit changes it
 	payload, err := json.Marshal(c)
 	if err != nil {
 		return err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.journal == nil {
-		return os.ErrClosed
 	}
 	records, err := s.journal.Append(ctx, hostSessionIndex, hostlog.Entry{Generation: c.Generation, Kind: hostSessionKind, Payload: payload})
 	if err != nil {
@@ -382,6 +392,7 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	stopped = s.closed
 	if !stopped {
 		s.open[start.ID] = c
+		c.armLimit(s.known[start.ID].Limit)
 		go c.pump()
 	}
 	s.mu.Unlock()
@@ -742,6 +753,7 @@ type HostSession struct {
 	followers    map[*hostFollower]struct{}
 	ended        bool
 	trouble      string
+	limitWait    context.CancelFunc
 }
 
 func newHostSession(ctx context.Context, s *HostSessions, journal *hostlog.Store, conversation HostConversation, start HostSessionStart) (*HostSession, error) {
@@ -1108,7 +1120,7 @@ func (c *HostSession) sendNext() bool {
 	}
 	// After a stop a notice of Marshal does not start the agent again; it waits
 	// until the owner goes on.
-	if !ready || held && onlyNotices {
+	if !ready || held && onlyNotices || c.sessions.limit(c.id) != nil {
 		return false
 	}
 	generation, err := c.ensureRunning()
@@ -1123,6 +1135,9 @@ func (c *HostSession) sendNext() bool {
 		return false
 	case err != nil:
 		c.fail(err)
+		if m.State == hostlog.MessageRefused {
+			c.limitRefused(err.Error())
+		}
 	}
 	c.publish()
 	return err == nil && m.State != hostlog.MessageIntent || m.State == hostlog.MessageRefused
@@ -1351,6 +1366,8 @@ func (c *HostSession) see(seen chattransport.Observation) {
 		}
 	case chattransport.EventSession:
 		c.learnProviderSession(seen)
+	case chattransport.EventResult:
+		c.followLimit(seen)
 	}
 
 	c.save(func(ctx context.Context) error { return c.outbox.Observe(ctx, seen) })
