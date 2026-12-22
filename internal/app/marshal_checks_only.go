@@ -104,8 +104,9 @@ func (s *MarshalService) validateChecksOnlyMandatoryReviews(ctx context.Context,
 
 // runChecksOnlyReceipt reruns every approved check, in approved order, on
 // the integration worktree at head and seals what the runtime observed. A
-// check that fails, cannot run or changes the checkout is recorded as not
-// passing, so the receipt blocks delivery.
+// check that fails or changes the checkout is recorded as not passing, so the
+// receipt blocks delivery. One that cannot run is recorded with its reason and
+// blocks delivery only where NotRunCheckBlocks.
 func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string, run marshal.Run, head, authority string) (receiptOut verification.ChecksOnlyReceipt, retErr error) {
 	ctx, cancel := s.verificationScope(ctx, run)
 	defer cancel()
@@ -173,6 +174,8 @@ func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string,
 			switch {
 			case checkErr == nil && record.ExitCode == 0:
 				observation.Status = integratedCheckStatus(record)
+			case errors.Is(checkErr, errCheckDidNotRun):
+				observation.Status, observation.Reason = verification.StatusCouldNotRun, checkNotRunLine(record)
 			case record.ExitCode != 0:
 				observation.Status = verification.StatusFail
 			default:
@@ -223,7 +226,11 @@ func checksOnlySession(receipt verification.ChecksOnlyReceipt) verification.Sess
 	var session verification.Session
 	for _, o := range receipt.Observations {
 		session.Claims = append(session.Claims, verification.Claim{ID: o.ID, CriterionID: o.ID, SemanticScope: []string{o.Command}, EvidenceIDs: []string{o.ID}})
-		session.Evidence = append(session.Evidence, verification.Evidence{ID: o.ID, ClaimID: o.ID, Status: o.Status, Command: []string{o.Command}})
+		reason := ""
+		if o.Status == verification.StatusCouldNotRun {
+			reason = "the check was not run: " + o.Reason
+		}
+		session.Evidence = append(session.Evidence, verification.Evidence{ID: o.ID, ClaimID: o.ID, Status: o.Status, Command: []string{o.Command}, Reason: reason})
 	}
 	return session
 }
@@ -262,7 +269,7 @@ func (s *MarshalService) verifyChecksOnly(ctx context.Context, runID string, run
 	if err := s.Charge(ctx, runID, "", "verification", charge); err != nil {
 		return result, err
 	}
-	run.FinalCheckSkipped = receipt.HasSkippedChecks()
+	setFinalChecks(&run, receipt.HasSkippedChecks(), receiptChecksNotRun(receipt))
 	if result != verification.VerificationFailed {
 		run.ChecksOnly = &receipt
 		if run.Compatibility != nil {

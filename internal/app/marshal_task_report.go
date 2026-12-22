@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -105,7 +106,11 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		}
 	}
 	if t.MergeCheckSkipped {
-		rep.Checks = append(rep.Checks, "Merge check not run")
+		text := "Merge check not run"
+		if len(t.MergeChecksNotRun) > 0 {
+			text += ": " + strings.Join(t.MergeChecksNotRun, "; ")
+		}
+		rep.Checks = append(rep.Checks, text)
 	}
 	if rep.HandInAttempt > 0 {
 		for i := len(hand.Claims) - 1; i >= 0; i-- {
@@ -122,7 +127,8 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 					if record.CheckSkipped() {
 						text = "check not run: " + text
 					} else if record.CheckCouldNotRun() {
-						text = "check could not run: " + text
+						_, reason := classifyCheck(record, driver.DefaultCheckTimeout)
+						text = "check not run: " + text + ": " + reason
 					}
 					rep.Checks = append(rep.Checks, text)
 				}

@@ -972,12 +972,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		handInAttempt := MarshalReviewAttempt(task)
 		advisory := marshal.ManualSafeguardsOptional
 		if advisory && !task.PlanCheckRecheck {
-			handIn, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, handInAttempt)
+			_, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, handInAttempt)
 			if err != nil {
 				return "", err
-			}
-			if unavailable := unavailableCheckCommands(handIn.Value); len(unavailable) > 0 {
-				return "", fmt.Errorf("a check could not run: %s. Make the command available, then run the check again", strings.Join(unavailable, ", "))
 			}
 			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, handInAttempt); err == nil && s.isPrimaryReview(row.Value) && sequence.acceptsReviewer(row.Value) {
 				attemptOutcome = "already reviewed"
@@ -1055,7 +1052,13 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		attemptOutcome = ManualReviewOutcome(verdict, state)
 		if mergeWarning != "" && (state == marshal.Returned || state == marshal.Reassigned || state == marshal.Escalated) {
-			return mergeWarning + "\nYour check passed. You can merge this hand-in with /marshal merge " + taskID + ".", nil
+			check := "Your check passed."
+			if s, err := s.Snapshot(ctx, runID); err == nil {
+				if i := taskIndex(s, taskID); i >= 0 && s.Tasks[i].CheckCouldNotRun() {
+					check = "Your check was not run: " + strings.TrimSuffix(s.Tasks[i].OwnerCheckLine, ".") + "."
+				}
+			}
+			return mergeWarning + "\n" + check + " You can merge this hand-in with /marshal merge " + taskID + ".", nil
 		}
 		return manualReviewReply(taskID, verdict, state, reasons), nil
 	case "accept-unreviewed":
@@ -1223,7 +1226,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		summary := "Final check passed."
 		if after.FinalCheckSkipped {
-			summary = skippedFinalTests
+			summary = finalChecksNotRunText(after)
 		}
 		return summary + " Next: close the run, which puts the work on your branch (" + manualNext("close", "") + ").", nil
 	case "close":
@@ -1464,12 +1467,16 @@ const (
 // handInChecks is how the task's checks ended on hand-in h: passed only
 // when every check ran and exited zero.
 func handInChecks(h marshal.HandIn) string {
-	if len(h.CheckResults) == 0 || len(unavailableCheckCommands(h)) > 0 {
+	if len(h.CheckResults) == 0 {
 		return AcceptedChecksNotRun
 	}
 	status := AcceptedChecksPassed
 	start := len(h.RuntimeObserved) - len(h.CheckResults)
 	for i, check := range h.CheckResults {
+		if h.CheckDidNotRun(i) {
+			status = AcceptedChecksNotRun
+			continue
+		}
 		if !check.Passed {
 			return AcceptedChecksFailed
 		}
@@ -1697,6 +1704,19 @@ func manualOverCheckText(o marshal.FinalCheckOverride) string {
 	return text + " Run your project's own checks on the delivered commit."
 }
 
+// mergeReceiptReason says why the checks of the run's last merges could not
+// run, to follow "was not run"; "" when no merge recorded a reason.
+func mergeReceiptReason(run marshal.Run) string {
+	var lines []string
+	for _, t := range run.Tasks {
+		lines = append(lines, t.MergeChecksNotRun...)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return ": " + strings.TrimSuffix(strings.Join(lines, "; "), ".")
+}
+
 func mergeReceiptCheck(task marshal.Task) string {
 	if task.MergeCheckSkipped {
 		return marshal.OwnerCheckNotRun
@@ -1716,7 +1736,7 @@ func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID s
 		}
 		setup := manualFinalCheckSetup
 		if check == marshal.OwnerCheckNotRun {
-			notice += " Your check was not run."
+			notice += " Your check was not run" + mergeReceiptReason(run) + "."
 		} else if check == marshal.OwnerCheckPassed {
 			notice += " " + manualTaskCheckPassedAtMerge
 			setup = manualFinalCheckOptional
@@ -1731,7 +1751,7 @@ func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID s
 	}
 	text := prefix + s.manualDeliveredWhere(ctx, run) + "."
 	if run.FinalCheckSkipped {
-		text += " " + skippedFinalTests
+		text += " " + finalChecksNotRunText(run)
 	}
 	if o := run.DeliveredOverCheck; o != nil && notice != "" {
 		text += manualOverCheckText(*o)
@@ -2044,7 +2064,7 @@ func observedCheckExits(h marshal.HandIn) string {
 		text = ". Approved checks recorded " + strings.Join(exits, ", ")
 	}
 	if unavailable := unavailableCheckCommands(h); len(unavailable) > 0 {
-		text += ". A check could not run: " + strings.Join(unavailable, ", ")
+		text += ". Check not run: " + strings.Join(unavailable, ", ")
 	}
 	return text
 }

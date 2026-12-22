@@ -45,13 +45,14 @@ func applyCheckEvidenceRule(review *marshal.Review, task marshal.Task, h marshal
 		return
 	}
 	skipped := false
+	notRun := handInChecksNotRun(h)
 	var refs []string
 	for _, check := range task.Checks {
 		passed := false
 		for i, result := range h.CheckResults {
 			if result.MatchesCheck(check, h) {
 				skipped = skipped || h.CheckSkipped(i)
-				if !result.Passed {
+				if !result.Passed && (marshal.NotRunCheckBlocks || !h.CheckDidNotRun(i)) {
 					return
 				}
 				passed = true
@@ -67,6 +68,10 @@ func applyCheckEvidenceRule(review *marshal.Review, task marshal.Task, h marshal
 	if skipped {
 		review.Reasons = []string{"Runtime checks exited successfully. Some tests were not run."}
 	}
+	if len(notRun) > 0 {
+		// The note that names them follows with the verdict.
+		review.Reasons = []string{"No check failed on the hand-in, and not every check ran."}
+	}
 	for _, ref := range refs {
 		if !slices.Contains(review.EvidenceRefs, ref) {
 			review.EvidenceRefs = append(review.EvidenceRefs, ref)
@@ -75,6 +80,7 @@ func applyCheckEvidenceRule(review *marshal.Review, task marshal.Task, h marshal
 }
 
 // runtimeReviewFailure uses the runtime record paired with the failed result.
+// A check that could not run is a failure only where NotRunCheckBlocks.
 func runtimeReviewFailure(task marshal.Task, h marshal.HandIn) string {
 	start := len(h.RuntimeObserved) - len(h.CheckResults)
 	for i, result := range h.CheckResults {
@@ -86,13 +92,16 @@ func runtimeReviewFailure(task marshal.Task, h marshal.HandIn) string {
 		command := manualBuildText(result.Command, 200)
 		if start >= 0 {
 			record := h.RuntimeObserved[start+i]
+			if h.CheckDidNotRun(i) && !marshal.NotRunCheckBlocks {
+				continue
+			}
 			if record.Command == result.Command {
 				state, line := classifyCheck(record, driver.DefaultCheckTimeout)
 				switch state {
 				case marshal.OwnerCheckFailed:
 					return fmt.Sprintf("Runtime check %s failed (exit %d): %s", command, record.ExitCode, line)
 				case marshal.OwnerCheckNotRun:
-					return fmt.Sprintf("Runtime check %s could not run: %s", command, line)
+					return fmt.Sprintf("Runtime check %s was not run: %s", command, line)
 				}
 			}
 		}
