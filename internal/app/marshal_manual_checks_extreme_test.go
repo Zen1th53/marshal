@@ -290,14 +290,23 @@ func TestManualReviewAgainAndAResumedChatOrderReviewOnce(t *testing.T) {
 			answers <- answer{reply, err}
 		}()
 	}
+	already := 0
 	for range 2 {
-		if a := <-answers; a.err != nil {
+		a := <-answers
+		if a.err != nil {
 			t.Errorf("review = %q, %v", a.reply, a.err)
 		}
+		if strings.Contains(a.reply, "already reviewed; no new review ran") {
+			already++
+		}
 	}
+	if already != 1 {
+		t.Errorf("%d of two orders were answered with the existing review, want one", already)
+	}
+	// One review is the Marshal's turn and the cross-review's.
 	turns, err := os.ReadFile(calls)
-	if err != nil || strings.Count(string(turns), "turn") != 1 {
-		t.Fatalf("reviewer turns = %q, %v; want one", turns, err)
+	if err != nil || strings.Count(string(turns), "turn") != 2 {
+		t.Fatalf("model turns = %q, %v; want those of one review", turns, err)
 	}
 	if after := manualTaskOf(t, ctx, service, order.RunID, order.TaskID); after.PendingReviewWait(MarshalReviewAttempt(after)) != nil {
 		t.Fatal("the finished review still shows as stopped")
