@@ -386,3 +386,39 @@ func TestPicturesAndFilesInAMessage(t *testing.T) {
 		t.Fatalf("the agent received %q", got)
 	}
 }
+
+// An update of the agent can change any of these answers. That switches off what
+// they are for and nothing else.
+func TestUnreadableAnswersDoNotHarmTheConversation(t *testing.T) {
+	a := newAgent(object{"loadSession": true, "promptCapabilities": 7})
+	a.info = object{"version": 7}
+	a.extra = object{"models": 7, "modes": "x", "configOptions": "x", "_meta": 3}
+	s := start(t, a)
+	expect(t, s, " session")
+	if caps := s.Capabilities(); caps.Pictures || caps.EmbeddedFiles || caps.Compact || !caps.Resume {
+		t.Fatalf("%+v", caps)
+	}
+	ctx := timeout(t, patience)
+	refused(t, s.Configure(ctx, chattransport.Choice{Option: chattransport.OptionModel, Value: "m1"}), chattransport.ErrNotOffered)
+	refused(t, s.Send(ctx, chattransport.Turn{ID: "t1", Text: "x"}, chattransport.Delivery{Attachments: []chattransport.Attachment{{MediaType: "image/png", Data: []byte("x")}}}), chattransport.ErrUnsupported)
+	send(t, s, "t1")
+	p := a.current()
+	for _, u := range []object{
+		{"sessionUpdate": "usage_update", "used": "many", "size": 100},
+		{"sessionUpdate": "plan", "entries": "later"},
+		{"sessionUpdate": "plan", "plan": object{}},
+		{"sessionUpdate": "available_commands_update", "availableCommands": []any{7}},
+		{"sessionUpdate": "session_info_update", "title": 7},
+		{"sessionUpdate": "current_mode_update", "currentModeId": 7},
+		{"sessionUpdate": "config_option_update"},
+		{"sessionUpdate": "agent_thought_chunk", "content": 7},
+		{"sessionUpdate": "something_new"},
+	} {
+		p.update(u)
+	}
+	p.update(a.chunk("Still here."))
+	p.finish(object{"stopReason": "end_turn", "usage": "none"})
+	if o := expect(t, s, "t1 text_delta m1 Still here.", "t1 text m1 Still here.", "t1 result"); o.Usage != nil {
+		t.Fatalf("%+v", o.Usage)
+	}
+}
