@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
-const source = fs.readFileSync('page/console-auto.js', 'utf8');
+const source = fs.readFileSync('page/console-auto.js', 'utf8').replace('import "./console-marks.js";', fs.readFileSync('page/console-marks.js', 'utf8'));
 const css = fs.readFileSync('page/console-auto.css', 'utf8');
 const moduleReady = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
@@ -73,7 +73,7 @@ if (process.argv[2]) test('auto-progress-dark · encoded Board golden', async ()
   assert.equal(p.first('h3').textContent, 'Build the parser');
   const steps = p.first('ol').children;
   assert.deepEqual(steps.map(s => s.textContent), [
-    'PlanDone', 'ArchitectureDone', 'Build1/3', 'ReviewPending', 'DeliverPending'
+    'Plan✓ done', 'Architecture✓ done', 'Build● 1/3', 'Review○ queued', 'Deliver○ queued'
   ]);
   assert.equal(steps[2].attributes['aria-current'], 'step');
   assert.equal(p.first('p').textContent, 'Building the parser.');
@@ -221,7 +221,7 @@ test('delivery and return keep their own bindings, skipped checks neither pass n
   f.act = {card: 'one', tokens: {'choice:from-you.decide/allow': 'fixture'}};
   f.plan.stages = [{name: 'review', state: 'skipped'}, {name: 'merge', state: 'current'}];
   p.update(f);
-  assert.match(p.root.textContent, /Skipped/);
+  assert.match(p.root.textContent, /skipped/);
   assert.match(p.root.textContent, /not run/);
   assert.doesNotMatch(p.root.textContent, /passed|checked/);
   assert.deepEqual(p.all('button').map(b => b.textContent), ['Deliver']);

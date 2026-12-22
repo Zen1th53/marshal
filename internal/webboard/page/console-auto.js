@@ -7,6 +7,8 @@
 // only on acceptance, false on refusal, void for an open preview. decide and
 // runPausedCard use the Board signatures. mode opens the settings preview.
 // Omit callbacks owned by the surrounding attention card to avoid duplicates.
+import "./console-marks.js";
+
 const phases = [
   ["Plan", ["goal", "reqs", "design"]],
   ["Architecture", ["arch"]],
@@ -184,9 +186,10 @@ export function mountConsoleAuto(root, controller = {}) {
     for (const step of steps) {
       const li = element("li", step.state, step.label);
       if (step.state === "current") li.setAttribute("aria-current", "step");
-      const status = step.skipped ? "Skipped" : step.state === "done" ? "Done" :
-        step.state === "current" ? step.note || "Current" : step.state === "todo" ? "Pending" : "Unknown";
-      li.append(element("small", "", status));
+      // Skipped is not a state of work, so it has no mark.
+      const mark = consoleMarks.of(step.state);
+      li.append(element("small", "", step.skipped ? "skipped" :
+        mark.glyph + " " + (step.state === "current" && step.note || mark.word)));
       stages.append(li);
     }
     const settled = result || run === "failed";

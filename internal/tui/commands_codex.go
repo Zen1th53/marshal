@@ -133,6 +133,9 @@ func (h *CommandHandler) handleCodex(ctx context.Context, args []string, line st
 		if h.ws.terminal != nil && h.ws.terminal.IsTerminal() {
 			switch sub {
 			case "mcp", "plugin", "features", "agents", "login", "logout", "review", "doctor":
+				if sub == "doctor" && len(args) == 1 {
+					break // Marshal's own summary; with arguments, Codex's report
+				}
 				argv, err := nativeArgs(line)
 				if err != nil {
 					return "", err
@@ -235,8 +238,7 @@ func (h *CommandHandler) handleCodex(ctx context.Context, args []string, line st
 		if err != nil {
 			return fmt.Sprintf("Codex doctor failed: %v", err), nil
 		}
-		return fmt.Sprintf("CODEX DOCTOR DIAGNOSTICS:\n  Overall Status: %s\n  Total Checks:   %d checks reported\n  Inspection:     Bounded and sanitized (no host credentials leaked)",
-			strings.ToUpper(report.OverallStatus), report.CheckCount), nil
+		return codexDoctorLine(report) + "\nIn a terminal, /codex doctor --all shows Codex's own report.", nil
 
 	case "models":
 		catalog, err := auth.ProviderModels(ctx, "codex")
@@ -657,4 +659,30 @@ func safeCodexDisplay(value, fallback string) string {
 		return fallback
 	}
 	return value
+}
+
+// codexDoctorLine says which of Codex's own checks need attention.
+func codexDoctorLine(r codex.DoctorReport) string {
+	if r.CheckCount == 0 {
+		return "Codex doctor: " + r.OverallStatus + ", no checks reported."
+	}
+	if r.NeedAttention == 0 {
+		if oneOf(r.OverallStatus, "ok", "pass", "passed") {
+			return fmt.Sprintf("Codex doctor: %d checks, none needs attention.", r.CheckCount)
+		}
+		return fmt.Sprintf("Codex doctor: %s; none of its %d checks says why.", r.OverallStatus, r.CheckCount)
+	}
+	verb := "need"
+	if r.NeedAttention == 1 {
+		verb = "needs"
+	}
+	line := fmt.Sprintf("Codex doctor: %d of %d %s attention", r.NeedAttention, r.CheckCount, verb)
+	if len(r.Attention) == 0 {
+		return line + "; Marshal does not know their names."
+	}
+	line += ": " + strings.Join(r.Attention, ", ")
+	if r.OtherAttention > 0 {
+		line += fmt.Sprintf(", and %d Marshal does not know", r.OtherAttention)
+	}
+	return line
 }

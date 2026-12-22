@@ -3133,8 +3133,6 @@ func (w *Workspace) directTerminalCommand(line string) bool {
 	}
 	root := strings.ToLower(parts[0])
 	switch root {
-	case "/doctor":
-		return len(parts) > 1 && oneOf(strings.ToLower(parts[1]), "codex", "provider")
 	case "/resume":
 		return len(parts) > 1 && !strings.HasPrefix(parts[1], "run:") && !strings.EqualFold(parts[1], "all")
 	case "/review":
@@ -3150,6 +3148,9 @@ func (w *Workspace) directTerminalCommand(line string) bool {
 		return true
 	}
 	sub := strings.ToLower(parts[1])
+	if root == "/codex" && sub == "doctor" && len(parts) == 2 {
+		return false
+	}
 	if strings.HasPrefix(sub, "\"") || strings.HasPrefix(sub, "'") {
 		return true
 	}
