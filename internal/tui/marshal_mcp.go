@@ -6,6 +6,7 @@ import (
 	"fmt"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/mcp"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/projectid"
@@ -360,6 +361,9 @@ func configureMarshalMCPWith(provider, root string, args, env []string, dir *bri
 				return nil, nil, dir, err
 			}
 		}
+		if !marshalChat && role != "worker" {
+			args = denyRootToClaudeSession(root, args)
+		}
 		args, err = configureClaudeMCP(dir, root, args, role, taskID)
 		if err != nil {
 			return nil, nil, dir, err
@@ -648,11 +652,11 @@ func gitCommonDir(root string) string {
 // for the session avoids those prompts without opening the rest of the disk.
 var antigravityMarshalReadableDirs = []string{"inbox", "briefing", "marshal", "proposals"}
 
-// antigravityMarshalAskCommands keep commands that reach other machines or use
-// sudo behind the owner's approval even when agy runs in auto mode. agy
+// antigravityMarshalAskCommands keep commands that reach other machines
+// behind the owner's approval even when agy runs in auto mode. agy
 // evaluates permissions as deny > ask > allow, so placing these in ask leaves
 // Marshal's own MCP tools and read_file rules allowed while requiring approval
-// before ssh, scp, sftp, rsync or sudo runs. Using literal command(rsync)
+// before ssh, scp, sftp or rsync runs. Using literal command(rsync)
 // covers every remote form (host:path, rsync://, -e/--rsh, compound commands)
 // without depending on regex edge cases.
 var antigravityMarshalAskCommands = []string{
@@ -660,14 +664,14 @@ var antigravityMarshalAskCommands = []string{
 	"command(scp)",
 	"command(sftp)",
 	"command(rsync)",
-	"command(sudo)",
 }
 
 // antigravitySessionSettings builds the session-only --settings JSON for an
 // agy Marshal launch (never saved by agy). It allows Marshal's own MCP tools
 // when Marshal's workspace MCP config is attached, allows reading Marshal's
 // own state/briefing paths so agy does not ask per-file access prompts, and
-// keeps remote-machine and sudo commands behind the owner's approval. For the
+// keeps remote-machine commands behind the owner's approval. Commands run as
+// root are denied in every agy session (marshal.AgyRootDenyRules). For the
 // Marshal chat (marshalChat) it also denies the files only MARSHAL's tools
 // read (marshalPrivateStatePaths) and sqlite3.
 //
@@ -723,11 +727,11 @@ func antigravitySessionSettings(root, briefingPath string, allowMCP, marshalChat
 		"allow": allow,
 		"ask":   antigravityMarshalAskCommands,
 	}
+	var deny []string
 	if marshalChat {
-		if deny := antigravityMarshalStateDeny(roots); len(deny) > 0 {
-			permissions["deny"] = deny
-		}
+		deny = antigravityMarshalStateDeny(roots)
 	}
+	permissions["deny"] = append(deny, marshal.AgyRootDenyRules()...)
 	data, _ := json.Marshal(map[string]any{"permissions": permissions})
 	return string(data)
 }

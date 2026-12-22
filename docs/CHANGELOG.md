@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat in Manual keeps your own Codex approval settings, so decline the prompt there.
+
 ## 1.0.8
 
 Released 2026-12-22. Safer shutdown and two more masked secret forms.

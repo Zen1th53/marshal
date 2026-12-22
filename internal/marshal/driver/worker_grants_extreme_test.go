@@ -49,11 +49,11 @@ func TestWorkerGrantRules(t *testing.T) {
 				t.Errorf("expected one %s", rule)
 			}
 		}
-		if slices.Contains(a.Allow, "list_dir("+d+"/)") || slices.Contains(a.Allow, "write_file("+d+"/)") || !slices.Equal(a.Deny, []string{"command(php -v)"}) {
+		if slices.Contains(a.Allow, "list_dir("+d+"/)") || slices.Contains(a.Allow, "write_file("+d+"/)") || !slices.Equal(a.Deny, append(marshal.AgyRootDenyRules(), "command(php -v)")) {
 			t.Fatal("unexpected agy write or deny rules")
 		}
 		c := grantRules(t, claudeWorkerArgs(r))
-		if !slices.Contains(c.Allow, "Read(/"+d+"/**)") || !slices.Contains(c.Allow, "Bash(php:*)") || !slices.Equal(c.Deny, []string{"Edit(/" + d + "/**)", "Write(/" + d + "/**)"}) {
+		if !slices.Contains(c.Allow, "Read(/"+d+"/**)") || !slices.Contains(c.Allow, "Bash(php:*)") || !slices.Equal(c.Deny, append(marshal.ClaudeRootDenyRules(), "Edit(/"+d+"/**)", "Write(/"+d+"/**)")) {
 			t.Fatal("unexpected Claude permissions")
 		}
 	}
