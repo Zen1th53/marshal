@@ -1384,7 +1384,7 @@
         renderDiff(id, box) {
           var status = box.appendChild(el("p", "muted"));
           status.setAttribute("role", "status");
-          evMore("Show the diff", id, box, evDiff, text => { status.textContent = text; });
+          evMore("Show the diff", id, box, drawDiffFiles, text => { status.textContent = text; });
         }
       });
     }
@@ -6411,6 +6411,43 @@
         line[0] === "+" ? "diff-added" : line[0] === "-" ? "diff-removed" : "";
       pre.appendChild(el("span", cls, line + (i < lines.length - 1 ? "\n" : "")));
     });
+  }
+  // drawDiffFiles shows one page of a diff, one file at a time.
+  function drawDiffFiles(d, into, status) {
+    if (d.note) into.appendChild(el("p", "muted", d.note));
+    if (d.text) {
+      var box = into.appendChild(el("div", "dr-diff"));
+      var files = d.text.split(/\n(?=diff --git )/);
+      if (files.length > 1) {
+        var pick = box.appendChild(el("select"));
+        pick.setAttribute("aria-label", "Changed file");
+        files.forEach(function (file, i) {
+          var name = /^diff --git .* b\/(.+)/.exec(file);
+          var option = pick.appendChild(el("option", "", name ? name[1] : "File " + (i + 1)));
+          option.value = String(i);
+        });
+        pick.value = "0";
+        pick.onchange = function () { show(files[pick.value]); };
+      }
+      var pre = box.appendChild(el("pre", "dr-diff-text"));
+      pre.setAttribute("tabindex", "0");
+      pre.setAttribute("aria-label", "Reviewed diff");
+      var all = box.appendChild(el("button", "ghost", "Show all"));
+      all.type = "button";
+      show(files[0]);
+    }
+    if (d.next) evMore("Next files", d.next, into, drawDiffFiles, status);
+    function show(text) {
+      var preview = text.slice(0, 16000).split("\n", 400).join("\n");
+      drawDiffLines(pre, preview);
+      pre.scrollTop = 0;
+      all.hidden = preview.length === text.length;
+      all.onclick = function () {
+        drawDiffLines(pre, text);
+        all.hidden = true;
+        pre.focus();
+      };
+    }
   }
   function evMore(label, id, into, draw, status = evStatus) {
     var b = el("button", null, label);
