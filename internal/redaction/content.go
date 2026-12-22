@@ -9,7 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/auth"
 )
 
-const secretAssignmentNames = `api[_-]?key|secret|token|password|passwd|access[_-]?token|refresh[_-]?token|client[_-]?secret|authorization|auth[_-]?token|private[_-]?key|aws_secret_access_key|aws_access_key_id|oauth_token|github_token|openai_api_key|secret_key|secret_access_key|api_token|credential|credentials|app_secret|master_key|private_token|deploy_token`
+const secretAssignmentNames = `api[_-]?key|secret|token|db_password|password|passwd|access[_-]?token|refresh[_-]?token|client[_-]?secret|authorization|auth[_-]?token|private[_-]?key|aws_secret_access_key|aws_access_key_id|oauth_token|github_token|openai_api_key|secret_key|secret_access_key|api_token|credential|credentials|app_secret|master_key|private_token|deploy_token`
 
 // Prefer a complete quoted value. Keep the unquoted form for logs that cut off
 // a value or leave off its closing quote.
@@ -19,6 +19,10 @@ const secretAssignmentValue = `("(?:[^"\\\r\n]|\\[^\r\n])+"|'[^'\r\n]+'|["']?[^"
 const boardBorder = `(?:[ \t│┃║|]|\\t|(?:\x1b|\\u001[bB])\[[0-9;]*m)*`
 
 var (
+	// Match curl's user option, not unrelated uses of -u. Keep the command
+	// and its options, and remove the entire pair, including quoted spaces.
+	curlUserPattern = regexp.MustCompile(`(\bcurl(?:[ \t]+-[^\s;|&]+)*?[ \t]+(?:-u[ \t]*|--user(?:[ \t]+|=)))(?:"(?:[^"\\\r\n]|\\.)*:(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*:[^'\r\n]*'|[^\s:'";|&]*:[^\s;|&]+)`)
+
 	// Redact before wrapping or truncating. Also handle pasted terminal
 	// output with hard line breaks and incomplete loopback credentials.
 	boardLinkPattern   = regexp.MustCompile(`(?:(https?://(?:127\.0\.0\.1|localhost):[0-9]+/)\?t=[A-Za-z0-9_-]{1,43}|\?t=[A-Za-z0-9_-]{43})(?:#architecture/r=[A-Za-z0-9_-]+)?`)
@@ -128,6 +132,9 @@ func detectSecret(input string, assignments bool) string {
 	}
 	if credentialFilePattern.MatchString(input) {
 		return "credential file content"
+	}
+	if curlUserPattern.MatchString(input) {
+		return "curl user credentials"
 	}
 	if !assignments {
 		return ""
@@ -246,6 +253,7 @@ func isBearerToken(match string) bool {
 
 // RedactContent scrubs sensitive tokens, keys, and patterns from text before rendering in TUI.
 func RedactContent(input string, knownSecrets []string) string {
+	input = curlUserPattern.ReplaceAllString(input, "${1}"+Marker)
 	input = RedactBoardLinks(input)
 	if len(knownSecrets) > 0 {
 		b := auth.RedactSecrets([]byte(input), knownSecrets)
@@ -330,6 +338,7 @@ const Marker = "[REDACTED secret]"
 // still recognizes afterwards is redacted further by the caller, line by line;
 // see security.Firewall.Redact.
 func RedactAll(input string) string {
+	input = curlUserPattern.ReplaceAllString(input, "${1}"+Marker)
 	input = RedactBoardLinks(input)
 	input = redactPrivateKeyBlocks(input, Marker)
 	for _, p := range []*regexp.Regexp{netrcPattern, credentialFilePattern, skPattern, githubTokenPattern, awsKeyPattern, slackTokenPattern, googleApiKeyPattern, dbConnStringPattern, jwtPattern, sessionCookiePattern, oauthTokenPattern} {
