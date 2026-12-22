@@ -97,10 +97,14 @@ esac
 	w.tmuxMu.Unlock()
 
 	agentCtx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	view := &inboxView{}
 	w.monitorAgent(agentCtx, agent, root, nil, nil, nil, nil, view)
+	defer func() {
+		// Stopping the pane tap still invokes fake tmux, which can recreate
+		// tmux.log. Join the monitor before TempDir cleanup removes it.
+		cancel()
+		<-agent.doneChan
+	}()
 
 	var st liveStatus
 	var err error
