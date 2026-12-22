@@ -183,6 +183,22 @@ func TestSettledRequestOutranksDone(t *testing.T) {
 	}
 }
 
+// The same after the finished run became the last one, which reads READY.
+func TestSettledRequestOutranksLastRun(t *testing.T) {
+	w := consoleSnapshotWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	run := flowRun(marshal.Closed, 1, 1, 0)
+	w.lastRun.Store(&finishedRun{panel: newMarshalPanel(settledRunID, "claude", run, ""), revision: 1})
+	if b := w.boardV2(); !b.LastRun || vm.ProjectConsole(b).Run != vm.RunDoneUnchecked {
+		t.Fatalf("last run %t, %+v", b.LastRun, vm.ProjectConsole(b))
+	}
+	w.ask.card = &askCard{ID: "question", Launch: "launch", Revision: 1, Question: "Continue?"}
+	if b := w.boardV2(); !b.LastRun || vm.ProjectConsole(b).Run != vm.RunNeedsYou {
+		t.Fatalf("a question over the last run: %t, %+v", b.LastRun, vm.ProjectConsole(b))
+	}
+}
+
 // Two cards wait: the same number in the inbox, on the Web and in Waiting.
 func TestSettledWaitingCount(t *testing.T) {
 	b := settledBoard(t, flowRun(marshal.Verifying, 1, 1, 0), nil, func(w *Workspace) {

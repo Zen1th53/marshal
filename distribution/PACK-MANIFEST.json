@@ -16930,6 +16930,16 @@
       "bytes": 16117
     },
     {
+      "path": "internal/tui/boardv2_collect_state.go",
+      "sha256": "0b3a4543f0f2707aa8266b3e52bfd145a80328d31119251e201eac5ec95d8666",
+      "bytes": 5236
+    },
+    {
+      "path": "internal/tui/boardv2_collect_state_test.go",
+      "sha256": "af58ffce46d43fae05d47ede6ba3e7834daf116f55e65f308dc23af237d77c39",
+      "bytes": 10801
+    },
+    {
       "path": "internal/tui/boardv2_collect_system.go",
       "sha256": "ea9f5884ec0a455d68bb927ed7b431bbc903b959427a35ac347180286356e9a8",
       "bytes": 1303
