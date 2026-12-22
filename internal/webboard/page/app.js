@@ -621,6 +621,12 @@
     shown = shown || frame;
     var d = shown && shown.decision;
     if (!d) return Promise.resolve();
+    if (d.kind === "imported-memories" && c.value === "allow") {
+      // Opens the list and decides nothing.
+      memState.view = $("mem-view").value = "candidate";
+      location.hash = "#memory";
+      return Promise.resolve();
+    }
     var body = Object.assign({ action: "decide", choice: c.id, value: c.value || "" }, cardBinding(shown));
     Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
     return act(body, label || c.label);
@@ -4679,12 +4685,15 @@
       // A choice with a stated meaning shows that meaning below; the value line is for numbers and free text.
       if (!(meta.opts && entry.kind !== "none")) {
         state.appendChild(el("span", "sval", settingWords(row, meta, row.effective !== undefined ? row.effective : row.value)));
-        if (row.source === "runtime default" || row.source === "catalogue default") state.appendChild(el("span", "", " · default"));
+        if (/^(runtime|catalogue) default( · |$)/.test(row.source || "")) state.appendChild(el("span", "", " · default"));
       }
     }
-    if (row.source === "changed outside Marshal" || (row.source || "").startsWith("changed outside Marshal;")) {
-      state.appendChild(el("span", "tone-warn", " · " + row.source));
-    }
+    // Behind the source comes who decides the setting. A change made outside
+    // Marshal is said on every row.
+    (row.source || "").split(" · ").forEach(function (part, i) {
+      var outside = /^changed outside Marshal(;|$)/.test(part);
+      if (outside || i > 0) state.appendChild(el("span", outside ? "tone-warn" : "", " · " + part));
+    });
     var opt = entry.opt; clear(opt);
     if (meta.opts && !entry.locked) { var o = settingOption(meta, value); if (o.meaning) opt.textContent = o.label + ": " + o.meaning; }
     if (entry.kind === "seg") {
@@ -4788,7 +4797,7 @@
     $("set-none").hidden = any || !q;
   }
   function settingLockText(row, serverReason) {
-    if (row.source === "launch environment") return "Set by the launch configuration. Change it there and restart Marshal.";
+    if (/^launch environment( · |$)/.test(row.source || "")) return "Set by the launch configuration. Change it there and restart Marshal.";
     if (row.key === "role-turn-timeout") return "Set by MARSHAL_ROLE_TURN_TIMEOUT before launch. For builds, use Manual build timeout in Settings.";
     if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes between goals. Finish or close the current goal first.";
     var reason = String(serverReason || "").trim();

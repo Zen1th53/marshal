@@ -3,13 +3,15 @@ package tui
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 // The host watcher follows samples as long as the TUI runs. A standalone
@@ -201,6 +203,18 @@ func (h *hostWatcher) observe(ctx context.Context, observation hostwatch.Sample,
 	if h.changed != nil {
 		h.changed(changed)
 	}
+}
+
+// observation is the last reading with the rules it broke. A reading that is no
+// longer renewed says nothing about the machine now.
+func (h *hostWatcher) observation() control.HostObservation {
+	all := h.ring.Samples()
+	if len(all) == 0 || h.now().Sub(all[len(all)-1].At) > hostPolicyWindow {
+		return control.HostObservation{}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return control.HostObservation{Sample: all[len(all)-1], State: hostwatch.State{ActiveRules: maps.Clone(h.state.ActiveRules)}}
 }
 
 // window is the samples of the last hostPolicyWindow, oldest first.

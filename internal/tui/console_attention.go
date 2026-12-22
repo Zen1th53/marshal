@@ -24,6 +24,9 @@ type consoleAttention struct {
 	arm      keyArm
 	evidence attentionEvidence
 	event    KeyEvent // the key being handled
+	// warning is the machine warning of the last paint. It is not a card: it
+	// has nothing to press and hides nothing.
+	warning []string
 }
 
 func (a *consoleAttention) dispose() { *a = consoleAttention{} }
@@ -224,6 +227,9 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 		}
 	default:
 		feedback, err = w.decideFromYou(ctx, d, ans.Choice.Value == "allow", "operator delivery card")
+		if err == nil && d.kind == decisionImportedMemories && ans.Choice.Value == "allow" {
+			w.openMemoryView()
+		}
 	}
 	if errors.Is(err, errPlanCardChanged) {
 		return stale
@@ -293,11 +299,43 @@ func (a *consoleAttention) sync(keys bool, event KeyEvent, boards ...vm.Board) {
 	})
 }
 
+// hostWarning is the machine's most urgent warning in Manual mode, in the words
+// and the order of the Web Board. In Auto mode Marshal lowers the number of
+// workers itself, so neither screen shows it there.
+func (w *Workspace) hostWarning(b vm.Board) (console.AttentionWarning, bool) {
+	h := w.hostWatch.Load()
+	if h == nil || b.Top.ChooseWorkMode || b.Top.WorkMode != string(marshal.WorkModeManual) {
+		return console.AttentionWarning{}, false
+	}
+	warnings := app.HostGuardStateOf(h.observation()).Warnings
+	if len(warnings) == 0 {
+		return console.AttentionWarning{}, false
+	}
+	first := warnings[0]
+	return console.AttentionWarning{Reason: first.Reason + " · " + first.Reading, Suggestion: first.Suggestion}, true
+}
+
+// hostWarningRows leaves the warning out of a window with no room for it.
+func (w *Workspace) hostWarningRows(v console.ThreadView, boards ...vm.Board) []string {
+	if len(boards) == 0 || v.Rows < 8 {
+		return nil
+	}
+	warning, ok := w.hostWarning(boards[0])
+	if !ok {
+		return nil
+	}
+	var notice console.Attention
+	notice.Sync(nil, time.Now(), false, warning, console.AttentionController{})
+	return notice.Render(v)
+}
+
 // render takes only the space available above the composer.
 func (a *consoleAttention) render(v console.ThreadView, keys bool, boards ...vm.Board) []string {
 	if a.w == nil {
 		return nil
 	}
+	a.warning = a.w.hostWarningRows(v, boards...)
+	v.Rows -= len(a.warning)
 	a.sync(keys, KeyEvent{}, boards...)
 	if a.dock.Passive() {
 		// One line with nothing to press is the Board's own summary card.

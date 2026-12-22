@@ -1067,6 +1067,9 @@ test('Settings show an outside edit until the server changes its source', () => 
   row.source = 'project file or default';
   p.renderSettings(f);
   assert.doesNotMatch(controls.textContent, /changed outside Marshal/);
+  row.source = 'runtime default · pinned: you set this value';
+  p.renderSettings(f);
+  assert.match(controls.textContent, / · default · pinned: you set this value/);
   assert.equal(p.previews.length, 0);
 });
 
