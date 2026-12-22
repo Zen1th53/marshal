@@ -242,7 +242,7 @@ func TestConsoleAttentionEvidence(t *testing.T) {
 	w.permissions.inbox = []permission.Request{req}
 	w.state.KnownSecrets = []string{"private-diff-value"}
 	h := marshal.HandIn{BaseCommit: "base", ResultCommit: "result", Diff: "diff --git a/one b/one\n+private-diff-value\ndiff --git a/two b/two\n+second\n"}
-	a := consoleAttention{w: w, evidence: w.attentionFiles(req, h)}
+	a := consoleAttention{w: w, evidence: w.attentionFiles(permissionCardKey(req), h)}
 	v := console.ThreadView{Cols: 120, Rows: 32, Plain: true, Light: true}
 	draw := func() string { return strings.Join(a.render(v, true), "\n") }
 	if s := draw(); !strings.Contains(s, "d diff") {

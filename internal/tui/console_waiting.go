@@ -44,8 +44,13 @@ func waitingIdentity(parts ...string) string {
 }
 
 func (q *attentionQueue) add(w *Workspace, card vm.Decision, where string) {
+	q.addTree(w, card, where, "")
+}
+
+// addTree adds a card about the hand-in tree, whose diff the card can open.
+func (q *attentionQueue) addTree(w *Workspace, card vm.Decision, where, tree string) {
 	w.cleanAttentionCard(&card)
-	it := console.AttentionItem{Card: card, Where: w.redactedLabel(where)}
+	it := console.AttentionItem{Card: card, Where: w.redactedLabel(where), Tree: tree}
 	if q.has(it.ID()) {
 		return
 	}
@@ -112,7 +117,7 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			if turn.cut && turn.refused == "" && turn.cutOff.Kept != "" {
 				card.Lines = append(card.Lines, vm.CardLine{Text: turn.cutOff.KeptLine(), Tone: vm.ToneMuted})
 			}
-			q.add(w, card, where)
+			q.addTree(w, card, where, in.manualTree(turn))
 		}
 	}
 	keys := map[string]bool{}

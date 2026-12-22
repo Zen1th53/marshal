@@ -312,11 +312,11 @@ func (w *Workspace) loadAttentionEvidence(ctx context.Context, req permission.Re
 	if !ok || h.ResultCommit != task.ResultCommit || h.BaseCommit != task.BaseCommit {
 		return attentionEvidence{}
 	}
-	return w.attentionFiles(req, h)
+	return w.attentionFiles(permissionCardKey(req), h)
 }
 
-func (w *Workspace) attentionFiles(req permission.Request, h marshal.HandIn) attentionEvidence {
-	ev := attentionEvidence{revision: permissionCardKey(req), tree: h.ResultCommit}
+func (w *Workspace) attentionFiles(revision string, h marshal.HandIn) attentionEvidence {
+	ev := attentionEvidence{revision: revision, tree: h.ResultCommit}
 	for _, file := range splitDiffFiles(w.redactedLabel(h.Diff)) {
 		ev.files = append(ev.files, console.AttentionFile{Name: diffFileName(file), Diff: file})
 	}

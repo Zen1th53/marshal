@@ -194,7 +194,7 @@ func TestConsoleAttentionMountEvidence(t *testing.T) {
 	if w.refreshConsoleEvidence(t.Context()) || c.loaded.Tree != "result" {
 		t.Fatal("unexpected evidence without retained hand-in")
 	}
-	c.attention.evidence = w.attentionFiles(req, marshal.HandIn{BaseCommit: "base", ResultCommit: "result", Diff: "diff --git a/example b/example\n+reviewed line\n"})
+	c.attention.evidence = w.attentionFiles(permissionCardKey(req), marshal.HandIn{BaseCommit: "base", ResultCommit: "result", Diff: "diff --git a/example b/example\n+reviewed line\n"})
 	v := boardVisual{theme: NewTheme(ThemeLight, true, false)}
 	w.paintHome(v, 120, 40)
 	statusPress(t, w, "d")
