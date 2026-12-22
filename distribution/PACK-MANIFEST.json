@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "8227f0a02126c4947c0f533dcb6c899ecd3aadc3407caad91486ad2fa10bbf61",
-      "bytes": 240318
+      "sha256": "0165b15b55fa1015993137d116e29932d76a76ac293306d3bd189e2ffa237ab0",
+      "bytes": 241722
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "cdda234b19c699854632c91707b937160600662123245bdf82da52bd5bdd52f1",
-      "bytes": 74552
+      "sha256": "19305ea18ea891ec560a9d01e775e1a217822da0585c380cdeb7bded73027991",
+      "bytes": 74588
     },
     {
       "path": "docs/bug-reports.md",
@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/console.md",
-      "sha256": "08c42fe479f3814b577984609d3ac33e1d9f0c1ddfa0887d4b5cdf2a07612167",
-      "bytes": 16259
+      "sha256": "0afec03dfba602e438e2053bc9188192bda683a49bbc839ba173d41291291d2b",
+      "bytes": 17696
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "4895cf88b4b8c571ecfd3c26e6ff9d85c8e74b35ee1efcd5e080259f5c451e45",
-      "bytes": 34449
+      "sha256": "5094cc6ed8e3aba99e762bd02b14e6e5adb92f1182dd479ca33449d2ec8757f0",
+      "bytes": 35791
     },
     {
       "path": "docs/requirements.txt",
@@ -661,13 +661,13 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "503c212d43f57bb7a62b71d6df0b12692115d57a8e0a9c7368beb8029c94d6cf",
-      "bytes": 33389
+      "sha256": "19c8218bed6f87f6ebd2b44a24cddce792d07b4d589dee7568fdd955c4ba3999",
+      "bytes": 33818
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "77f5d9b189c314b69ae7007a034c98a1b5f7cf66b69834a0549f49187395ce53",
-      "bytes": 18124
+      "sha256": "527e55246fc528c1523727d244c01d48474eb6fd3d7849989b000734d72338b6",
+      "bytes": 18160
     },
     {
       "path": "examples/01-codex-task.json",
