@@ -9,6 +9,9 @@
 #console-shell .console-compose .cc-submit { font-size:22px; color:var(--bg); background:var(--text); border:6px solid var(--panel); }
 #console-shell .cc-queue { display:flex; gap:6px; flex-wrap:wrap; }
 #console-shell .cc-item { display:flex; align-items:center; max-width:100%; padding-inline-start:10px; border:1px dashed var(--line); border-radius:4px; margin-bottom:8px; }
+#console-shell .cc-drafts { flex-direction:column; align-items:flex-start; max-height:30dvh; overflow-y:auto; }
+#console-shell .cc-drafts .cc-item { flex:none; }
+#console-shell .cc-tools { display:flex; flex-wrap:wrap; }
 #console-shell .cc-item span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #console-shell .cc-feedback, #console-shell .cc-reason, #console-shell .cc-item { color:var(--muted); font:13px/1.5 var(--sans); }
 #console-shell .console-compose [hidden] { display:none; }
@@ -34,7 +37,8 @@
 #console-shell .console-compose .cp-pick:disabled { opacity:.6; }
 /* A part that has no room goes as a whole, the last one first. */
 #console-shell .console-compose .cp-facts { flex:1 1 100%; display:flex; flex-wrap:wrap; justify-content:flex-start; align-content:flex-start; gap:0 14px; height:44px; overflow:hidden; text-align:start; font:12px/44px var(--mono); }
-#console-shell .cp-facts > span { white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
+#console-shell .console-compose .cp-doing:not([hidden]) { display:flex; flex-wrap:wrap; gap:0 14px; max-width:100%; text-align:start; font:13px/1.5 var(--sans); }
+#console-shell :is(.cp-facts,.cp-doing) > span { white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 #console-shell .cp-filling { color:var(--warn); }
 #console-shell .cp-full { color:var(--bad); }
 #console-shell .cp-notes p { margin:2px 0; }
