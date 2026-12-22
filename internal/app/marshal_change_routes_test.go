@@ -172,9 +172,17 @@ func TestCloseWhileTheChangedPlanWaits(t *testing.T) {
 	if err != nil || run.State != marshal.Closed || run.PendingAmendment != nil || run.AmendmentPendingResume || run.PlanVersion != before.PlanVersion {
 		t.Fatalf("closed run: %+v %v", run, err)
 	}
-	p, err := s.Store.GetPlan(ctx, pending.PlanID, pending.PlanVersion)
-	if err != nil || p.State != plan.StateCancelled {
-		t.Fatalf("the unapproved plan survives its run: %s %v", p.State, err)
+	draft, err := s.Store.GetPlan(ctx, pending.PlanID, pending.PlanVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Plan versions are never rewritten: the cancellation is the next one.
+	p, err := s.Store.GetActivePlan(ctx, draft.ProjectID)
+	if err != nil || p.ID != draft.ID || p.State != plan.StateCancelled {
+		t.Fatalf("the unapproved plan survives its run: %s@%d %s %v", p.ID, p.Version, p.State, err)
+	}
+	if _, err := s.Approve(ctx, "run"); err == nil {
+		t.Fatal("the changed plan of a closed run was approved")
 	}
 }
 

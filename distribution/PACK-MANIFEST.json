@@ -3346,8 +3346,8 @@
     },
     {
       "path": "internal/app/marshal_change_routes_test.go",
-      "sha256": "6ba55a8c1784e77ea30a21ca9c02aa14da8da03fa76337ce76293a8f26161de1",
-      "bytes": 8145
+      "sha256": "7dda44ab02aa35a8a78e513d2caba9e9ed42265034e9fe892d4886fcdcd77a0f",
+      "bytes": 8467
     },
     {
       "path": "internal/app/marshal_chat_draft_test.go",
