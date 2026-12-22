@@ -279,12 +279,13 @@ func TestManualReviewAgainAndAResumedChatOrderReviewOnce(t *testing.T) {
 		t.Fatal("the closed review left no notice")
 	}
 	resumed := WithOwnerSequenceTask(WithMarshalChatOrder(ctx), OwnerSequenceTask{PlanID: run.PlanID, PlanVersion: run.PlanVersion, Digest: TaskCommandDigest(task), Attempt: 1, Commit: task.ResultCommit})
+	again := WithManualReviewTarget(ctx, TaskCommandDigest(task)) // as the Boards order it
 	type answer struct {
 		reply string
 		err   error
 	}
 	answers := make(chan answer, 2)
-	for _, c := range []context.Context{resumed, ctx} {
+	for _, c := range []context.Context{resumed, again} {
 		go func() {
 			reply, err := r.ManualRunStage(c, service, order.RunID, rev, "review", order.TaskID)
 			answers <- answer{reply, err}
@@ -298,6 +299,9 @@ func TestManualReviewAgainAndAResumedChatOrderReviewOnce(t *testing.T) {
 		}
 		if strings.Contains(a.reply, "already reviewed; no new review ran") {
 			already++
+			if !strings.Contains(a.reply, "is accepted") {
+				t.Errorf("the second order's answer hides the acceptance: %q", a.reply)
+			}
 		}
 	}
 	if already != 1 {

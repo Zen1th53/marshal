@@ -488,13 +488,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		return "", err
 	}
 	sequence, sequenced := ctx.Value(ownerSequenceTaskKey{}).(OwnerSequenceTask)
+	reviewed := false // another review accepted this hand-in while the order waited
 	if sequenced {
 		i := taskIndex(run, taskID)
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if i < 0 || !sequence.Matches(run, run.Tasks[i], stage) &&
-			!(stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], sequence.Digest, sequence)) {
+		reviewed = i >= 0 && stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], sequence.Digest, sequence)
+		if i < 0 || !reviewed && !sequence.Matches(run, run.Tasks[i], stage) {
 			return "", fmt.Errorf("%w: the saved order's plan or task changed", model.ErrConflict)
 		}
 		if stage == "merge" && !sequence.DirectMerge {
@@ -513,8 +514,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		// is then bound to its own task: it stands when that task is still
 		// exactly as the owner saw it. Every save stays compare-and-swap.
 		i := taskIndex(run, taskID)
-		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 ||
-			TaskCommandDigest(run.Tasks[i]) != seen && !(stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], seen, sequence)) {
+		reviewed = i >= 0 && stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], seen, OwnerSequenceTask{Reviewer: ManualReviewProvider(ctx)})
+		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 || !reviewed && TaskCommandDigest(run.Tasks[i]) != seen {
 			return "", model.ErrConflict
 		}
 	}
@@ -695,7 +696,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			seen = TaskCommandDigest(run.Tasks[i])
 		}
 	}
-	if checkedMerge.Attempt == 0 {
+	if checkedMerge.Attempt == 0 && !reviewed {
 		if err := manualStageReady(run, stage, taskID); err != nil {
 			return "", err
 		}
@@ -914,7 +915,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 					return "", err
 				}
 				reasons := s.manualReviewReplyReasons(ctx, runID, taskID, handInAttempt, row.Value)
-				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, marshal.HandedIn, reasons), nil
+				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, task.State, reasons), nil
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 				return "", err
 			}
