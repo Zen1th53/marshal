@@ -3286,12 +3286,13 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 	if ownerDelivery {
 		op.Event.Data["owner_delivery"] = true
 	}
-	if manual && run.ManualVerificationCommit != head {
+	if manual && (run.ManualVerificationCommit != head || override != nil) {
 		next.DeliveryKind = "manual_unverified"
 		op.Event.Data["delivery_kind"] = next.DeliveryKind
 	}
 	if override != nil {
-		next.Pause, next.DeliveredOverCheck = nil, override
+		// A pass from before the check was run again no longer counts.
+		next.Pause, next.DeliveredOverCheck, next.ManualVerificationCommit = nil, override, ""
 		op.Event.Data["final_check"] = "not finished"
 		if override.Refused {
 			op.Event.Data["final_check"] = "not accepted"

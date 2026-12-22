@@ -106,6 +106,27 @@ func TestManualDeliveryAfterARefusedFinalCheck(t *testing.T) {
 	}
 }
 
+// A check that passed once and then refused the same commit on a rerun counts
+// as refused: the earlier pass does not make the delivery look checked.
+func TestManualDeliveryAfterAPassThenARefusal(t *testing.T) {
+	ctx, r, service, kept, _, refuse := manualFinalCheckRun(t)
+	if reply, err := manualStageAt(t, ctx, r, service, kept.RunID, "check", ""); err != nil || !strings.Contains(reply, "Final check passed") {
+		t.Fatalf("first final check = %q, %v", reply, err)
+	}
+	if err := os.WriteFile(refuse, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := manualStageAt(t, ctx, r, service, kept.RunID, "check", ""); err != nil || !strings.Contains(reply, marshal.VerificationNotAccepted) {
+		t.Fatalf("second final check = %q, %v", reply, err)
+	}
+	if reply, err := manualStageAt(t, ctx, r, service, kept.RunID, "close", ""); err != nil || !strings.Contains(reply, "the final check did not accept") {
+		t.Fatalf("delivery = %q, %v", reply, err)
+	}
+	if run, err := service.Snapshot(ctx, kept.RunID); err != nil || run.DeliveryKind != "manual_unverified" || run.ManualVerificationCommit != "" {
+		t.Fatalf("the delivery reads as checked: kind %q, verified %q, %v", run.DeliveryKind, run.ManualVerificationCommit, err)
+	}
+}
+
 // A check that stopped before a verdict is not called a refusal.
 func TestManualDeliveryAfterAStoppedFinalCheck(t *testing.T) {
 	ctx, r, service, kept, _, _ := manualFinalCheckRun(t)

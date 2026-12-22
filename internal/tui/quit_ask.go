@@ -265,7 +265,7 @@ func (w *Workspace) quitWouldStopWork() bool {
 	w.mu.RLock()
 	dispatching := len(w.governedDispatches) > 0
 	w.mu.RUnlock()
-	return dispatching || w.runPausable.Load() > 0 || w.workRunning() || w.manualStage.Load() != nil || len(w.startingManualBuilds(nil)) > 0
+	return dispatching || w.runPausable.Load() > 0 || w.workRunning() || w.manualStage.Load() != nil || len(w.startingManualBuilds(nil)) > 0 || len(w.runningManualSteps()) > 0
 }
 
 // workRunning reports whether quitting would stop work in progress: a

@@ -965,6 +965,9 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		pause = "Final check refused"
 		if in.run.CanFixFinalCheck() {
 			pause += " · " + marshal.FinalFixOrder
+			if in.run.FinalCheckOverride() != nil {
+				pause += " or deliver the run"
+			}
 		} else if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
 			pause += " · Deliver anyway / Stop"
 		} else if in.run.FinalCheckOverride() != nil {
