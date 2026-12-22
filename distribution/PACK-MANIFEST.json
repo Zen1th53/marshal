@@ -3101,8 +3101,8 @@
     },
     {
       "path": "internal/app/hostguard_test.go",
-      "sha256": "ed267e7c52f2026ea31f23417f825d55fa7be079cb7f62f5e1761a8ecb78f852",
-      "bytes": 11972
+      "sha256": "7a5a12240f85d16852af1c9a8fc8f85dc373d668b8052201d73492d9ac2462d0",
+      "bytes": 11974
     },
     {
       "path": "internal/app/infra_failure.go",
@@ -18091,13 +18091,13 @@
     },
     {
       "path": "internal/tui/host_guard.go",
-      "sha256": "b3445fa983eb715209054a01c69b8708a33989ee6d7ba19c45d24d29561ee98f",
-      "bytes": 6203
+      "sha256": "31e90518d19cdd8359d73b400448299f27bcd5d0accb3086cd190a418360f59c",
+      "bytes": 6447
     },
     {
       "path": "internal/tui/host_guard_runtime_test.go",
-      "sha256": "fae361d8f104fee383fd47393bab6fcf50fa689e1c83e3ddf490673191ceb13e",
-      "bytes": 4144
+      "sha256": "1240615341a9f738f1dbf4800b0ad08c0a56590583b284c43f38f02050ec79ba",
+      "bytes": 5293
     },
     {
       "path": "internal/tui/host_guard_test.go",
