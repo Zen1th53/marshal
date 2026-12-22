@@ -11021,8 +11021,8 @@
     },
     {
       "path": "internal/hostgit/command.go",
-      "sha256": "2a1be0733ace21fe933faea658fa5f9d5bdc44853d6e4c44716926585a23dcad",
-      "bytes": 11483
+      "sha256": "b185c1ddd8751d7aa2cf71de1b8afcc966a438134e0b9b172f0e38eb5865ff2e",
+      "bytes": 11862
     },
     {
       "path": "internal/hostgit/command_test.go",
@@ -26626,8 +26626,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "b431c0e86bd77ee902bca0e918302a2d7899f10d551c40620fd77b682436840c",
-      "bytes": 646514
+      "sha256": "4e3c817cfb6c7728b111f9265923e3f9b7c2912a9d7190ab3baabb77d5602352",
+      "bytes": 646536
     },
     {
       "path": "tools/extreme/prq/main_default.go",
