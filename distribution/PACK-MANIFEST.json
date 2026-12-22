@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "ba525ccb99058ca7e601beffc1ea11af256ff79a3a2262ffa198b8ee3f3a9190",
-      "bytes": 50579
+      "sha256": "fd095db453f8de7b92526c79dddeeca1e264bdb31a02a5bb1898491dd3818439",
+      "bytes": 50497
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -631,8 +631,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "41ae27cf037eb1be098b00dc0dd38df38500b0756e1f3480d2195886adf5e74f",
-      "bytes": 31956
+      "sha256": "aa6cd0109792800b97f0abda18643fcbdf7f639dc92adbcfdeb9e6a2a2492b22",
+      "bytes": 32165
     },
     {
       "path": "docs/requirements.txt",
@@ -5216,8 +5216,8 @@
     },
     {
       "path": "internal/app/owner_worker_extreme.go",
-      "sha256": "e5f3c7faa1ad43d2ca8ebe4f9e0443e7f123471d3cef8941900479604c8c418b",
-      "bytes": 5878
+      "sha256": "99100a2185c1be47e456a95e3be5c0d7a4c38786a60cfe245597ef0fe8880780",
+      "bytes": 5885
     },
     {
       "path": "internal/app/owner_worker_extreme_test.go",
@@ -5866,8 +5866,8 @@
     },
     {
       "path": "internal/app/provider_limit_extreme.go",
-      "sha256": "8b112940b87619a776097589cc316e4ee23a8dc4ba137c664791d22cd9a839ce",
-      "bytes": 922
+      "sha256": "9b00c9a66a429d27e4590ec5d06fe3e813a7d137f772e2a87f2e540518636cb6",
+      "bytes": 917
     },
     {
       "path": "internal/app/provider_limit_text.go",
@@ -14136,13 +14136,13 @@
     },
     {
       "path": "internal/settingscatalog/codex_home_help_extreme.go",
-      "sha256": "8a690df01418e7f5664fb542f0dc8e09df8cee138560f43ff5c2046f905f0743",
-      "bytes": 192
+      "sha256": "968e8c2878fda1024f88b3bad92d1fee11d7c0f5febbf629d335e267f43d9d6c",
+      "bytes": 232
     },
     {
       "path": "internal/settingscatalog/codex_home_help_test.go",
-      "sha256": "236d8af405f87c58ab52cb3e3a1323ad6b24a72147ba2b84293c75650eed9ee0",
-      "bytes": 516
+      "sha256": "c109317c87d1d154fc89ecd6c72f02af32bf80e8da759a7f76edb135cf6fc256",
+      "bytes": 542
     },
     {
       "path": "internal/settingscatalog/codex_home_test.go",
@@ -17746,8 +17746,8 @@
     },
     {
       "path": "internal/tui/board_usage.go",
-      "sha256": "1dc91dd33efdb1a03328e9349f554a544a4a1e961e042c8c99fd8cddfb585849",
-      "bytes": 6629
+      "sha256": "aca4510907fcb9a5a9b42459ea57819f1b45f4b020b113e71cec96e0d81beb53",
+      "bytes": 6636
     },
     {
       "path": "internal/tui/board_usage_test.go",

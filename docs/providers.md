@@ -391,7 +391,10 @@ The top row shows what each provider reports, never a guess:
   refreshed, it asks the local `codex app-server` (`account/rateLimits/read`)
   when you press **Refresh limits**. It also asks automatically for the home
   in use, and for another home whose figures are old when the home in use
-  runs low (10% left or less), so it can switch to an account with room.
+  runs low (10% left or less), so it has current figures for an account with
+  room. When the home in use has no limit left, the default edition asks you
+  whether to switch to that account or wait for the reset. It never switches
+  by itself.
   Codex handles the sign-in and the request to its servers. Marshal reads only
   the new lines of the session logs, and skips a log that has not changed.
 - **Claude** — % left of the 5-hour and weekly windows and when they reset.
@@ -489,8 +492,9 @@ part of one character shows none of it (`…@example.com`).
   providers when Marshal can identify them.
 - **Account limits.** The Web header, Team page, `l` Providers view and
   Readiness page list every account. The terminal vitals row and Team's
-  "Limits readable" describe the dispatch account. Automatic account
-  selection checks the tightest applicable window of each eligible home.
+  "Limits readable" describe the dispatch account. To choose the account it
+  offers in the switch question, Marshal checks the tightest applicable window
+  of each eligible home.
 - **Codex plan.** The newest of three local sources: the plan
   `codex app-server` named on the last refresh, the `plan_type` in the newest
   session log, and the `chatgpt_plan_type` in the home's sign-in (dated by its
