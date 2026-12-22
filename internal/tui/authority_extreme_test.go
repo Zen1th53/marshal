@@ -42,26 +42,19 @@ func TestExtremeFallbackAndTimeout(t *testing.T) {
 	if w.routeBuildPermission(t.Context(), req) {
 		t.Fatal("no chat must fall back")
 	}
-	// An unanswered low-risk request applies under runtime authority instead
-	// of the former "decision timeout" denial.
+	// An unanswered request is neither applied nor denied: it is asked again.
 	w.permissions.build.pending = map[string]*buildPendingDecision{"expired": {request: req, deadline: time.Now().Add(-time.Second), provider: "claude"}}
-	if !w.routeBuildPermission(t.Context(), req) || !explicitReadGrant(rt, req.Object) {
-		t.Fatal("unanswered low-risk request must apply")
+	if !w.routeBuildPermission(t.Context(), req) || explicitReadGrant(rt, req.Object) || w.permissions.queue.Empty() {
+		t.Fatal("an unanswered request must stay open without a grant")
 	}
-	events, _ := rt.Store().ListEvents(t.Context())
-	found := false
+	events, err := rt.Store().ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, e := range events {
-		if e.Type != "PERMISSION_DECIDED" || e.Data["object"] != req.Object {
-			continue
+		if e.Type == "PERMISSION_DECIDED" && e.Data["object"] == req.Object {
+			t.Fatalf("an unanswered request was decided: %+v", e.Data)
 		}
-		reason, _ := e.Data["decision_reason"].(string)
-		if e.Data["allow"] != true || e.Data["decided_by"] != marshalRuntimeDecider || !strings.HasPrefix(reason, extremeUnansweredApplyNote) {
-			t.Fatalf("unexpected decision evidence: %+v", e.Data)
-		}
-		found = true
-	}
-	if !found {
-		t.Fatal("missing audited automatic application")
 	}
 }
 
@@ -226,7 +219,7 @@ func TestExtremeStartupAndFinalBriefing(t *testing.T) {
 }
 
 func TestExtremeQueueAndOperatorStop(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, rt := realControlWorkspace(t, "SESSION-extreme-queue", false)
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "tmux")
@@ -290,7 +283,7 @@ func TestExtremeQueueAndOperatorStop(t *testing.T) {
 }
 
 func TestExtremeStatusListsDecisions(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, rt := realControlWorkspace(t, "SESSION-extreme-status", false)
 	dir := t.TempDir()
 	log := filepath.Join(dir, "input")
