@@ -8331,13 +8331,13 @@
     },
     {
       "path": "internal/chattransport/session_claude.go",
-      "sha256": "c618620a29d7bb5b7d78eaa532d288a5f8dbb04b9a938049c648768946961497",
-      "bytes": 21528
+      "sha256": "12bde72063512709f26a7fd2c826d9b7fbb61058837dba029f14acfaf90bb919",
+      "bytes": 21557
     },
     {
       "path": "internal/chattransport/session_claude_test.go",
-      "sha256": "c4f7f29d2754e824150ead0b33e0ab26c634c44920ee43c4549cf5b36fd2c9aa",
-      "bytes": 28555
+      "sha256": "162234448a03b1e9f32bf2cb03acc9941e70fdf9ed4429922bdc957a7f73d04b",
+      "bytes": 28669
     },
     {
       "path": "internal/chattransport/session_driver.go",
