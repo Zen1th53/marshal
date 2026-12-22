@@ -1028,10 +1028,8 @@ func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 	w.requestRepaint()
 	if !w.startBackground(context.Background(), func(ctx context.Context) {
 		defer close(ready)
-		// Only a chat that ran before the change is restarted; the held
-		// launch released below already starts with the new briefing. The
-		// chat is looked at under the launch lock, so a launch in flight
-		// (which read the old mode) registers first and is restarted too.
+		// The chat is looked at under the launch lock, so a launch in flight
+		// (which may have read the old mode) registers first.
 		w.chatBinding.launchMu.Lock()
 		live := w.nativeChatActive()
 		w.chatBinding.launchMu.Unlock()
@@ -1059,11 +1057,19 @@ func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 // provider switch does, so everything the chat's start decides by the work
 // mode (its protocol, and the Auto draft watcher) is decided again. The
 // chat learns the mode from its setup, never from a message in the owner's
-// chat.
+// chat. A chat that was started for this mode already goes on.
 func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string) {
 	// The old chat is closed first, whatever happens next: a chat started
-	// free must not go on once the mode confines it.
-	if err := w.closeChatForRestart(ctx); err != nil {
+	// free must not go on once the mode confines it. No launch comes between
+	// the look at its mode and its end.
+	w.chatBinding.launchMu.Lock()
+	if w.executionHost != nil && w.nativeChatActive() && w.executionHost.NativeTransport().ChatWorkMode() == mode {
+		w.chatBinding.launchMu.Unlock()
+		return
+	}
+	stopped := w.stopChatForRestart()
+	w.chatBinding.launchMu.Unlock()
+	if err := stopped(ctx); err != nil {
 		return
 	}
 	if err := w.ensureMarshalChat(ctx); err != nil {
