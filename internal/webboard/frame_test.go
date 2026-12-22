@@ -539,8 +539,6 @@ var retained = map[string]string{
 	"FirstUse.engines":                   "current dispatch readiness for the first-use card",
 	"FirstUse.guidance":                  "optional verified guidance for the first-use card",
 	"SetupGuidance.copyCommand":          "copy target for the first-use card",
-	"ThreadTurn.cut":                     "why an answer ends in the middle, in the conversation view",
-	"ThreadTurn.advice":                  "what the owner can do about a cut answer, in the conversation view",
 	"ThreadTurn.after":                   "where another provider went on and what it was told, in the conversation view",
 
 	// The page draws these as its conversation view moves to the host.

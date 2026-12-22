@@ -23921,8 +23921,8 @@
     },
     {
       "path": "internal/webboard/frame_test.go",
-      "sha256": "cc9b94dbe292e568efa3d3d62ad4e2c1351daa2aed4575d739a76184ebcf9d4a",
-      "bytes": 43871
+      "sha256": "a7f7db35a7f4dfc57206df5c2e2b6e1babb1c89834daf909b4bde56b5375d170",
+      "bytes": 43661
     },
     {
       "path": "internal/webboard/freeze_unix_test.go",
