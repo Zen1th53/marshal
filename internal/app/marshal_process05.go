@@ -211,6 +211,25 @@ func (r *Runtime) marshalProcess05Run(s *MarshalService) driver.GovernedRunner {
 		if req.Model != "" && task.AssignedModel != req.Model {
 			return nil, admissionMismatch("bound builder model", req.Model, task.AssignedModel)
 		}
+		// The owner's order to build is the order for a new attempt: tasks
+		// whose attempt is over become available again, and the new attempt
+		// asks for its own approval below.
+		// An interrupted attempt has its own requeue, which checks the cause
+		// against the run as the interruption left it.
+		if req.Task.InterruptedRetry == 0 {
+			how := endedAttemptUnknown
+			if ownerRebuildWorkspace(ctx, req.Task) {
+				how = endedAttemptRebuild
+			}
+			if err := s.requeueEndedProcess05Tasks(ctx, run, req.Task.PlanTaskID, how); err != nil {
+				return nil, err
+			}
+		}
+		if observed, err := service.GetRun(ctx, p05.RunID); err != nil {
+			return nil, err
+		} else {
+			p05, task = &observed, observed.Tasks[req.Task.PlanTaskID]
+		}
 		if task.State == execution.TaskCompletedPendingVerify && ownerRebuildWorkspace(ctx, req.Task) {
 			return nil, fmt.Errorf("%w: rebuilding %s needs fresh execution authorization for the completed Process 05 task", ErrProcess05Admission, req.Task.PlanTaskID)
 		}

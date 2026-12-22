@@ -56,8 +56,10 @@ func TestAcceptanceCredentialWaitTimeout(t *testing.T) {
 	r := openNetpolRuntime(t)
 	r.SetPermissionSink(func(permission.Request) {})
 	start := time.Now()
-	if allowed, err := r.waitCredentialGrant(t.Context(), "codex", 30*time.Millisecond); err != nil || allowed {
-		t.Fatal("timeout allowed")
+	allowed, err := r.waitCredentialGrant(t.Context(), "codex", 30*time.Millisecond)
+	var unanswered *credentialUseError
+	if allowed || !errors.As(err, &unanswered) || unanswered.denied {
+		t.Fatalf("timeout = %v, %v; want the request to expire unanswered", allowed, err)
 	}
 	if time.Since(start) < 30*time.Millisecond {
 		t.Fatal("did not wait for timeout")

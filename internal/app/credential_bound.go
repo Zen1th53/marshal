@@ -27,10 +27,12 @@ type boundCredentialScope struct {
 }
 
 type boundCredentialLease struct {
-	id                                 string
-	scope                              boundCredentialScope
-	request                            permission.Request
-	created, expires                   time.Time
+	id      string
+	scope   boundCredentialScope
+	request permission.Request
+	// expires is when an unanswered request ends; an Allow moves it to the
+	// end of the use it grants. until is the invocation's own deadline.
+	created, answerBy, expires, until  time.Time
 	deciding, decided, allowed, closed bool
 	decisionID                         string
 	egressID, socket                   string
@@ -43,6 +45,9 @@ type boundCredentialState struct {
 	mu      sync.Mutex
 	byID    map[string]*boundCredentialLease
 	byScope map[string]*boundCredentialLease
+	// standing counts, per provider, the launches waiting for the project's
+	// standing grant.
+	standing map[string]int
 }
 
 type boundCredentialContextKey struct{}
@@ -106,19 +111,19 @@ func (r *Runtime) boundCredentialLease(ctx context.Context, scope boundCredentia
 	if err != nil {
 		return nil, false, err
 	}
-	duration := boundTaskCredentialWindow
-	if scope.Purpose == "probe" {
-		duration = 90 * time.Second
-	}
 	created := time.Now().UTC()
-	expires := created.Add(duration)
-	if deadline, ok := ctx.Deadline(); ok && deadline.Before(expires) {
-		expires = deadline.UTC()
+	expires := created.Add(credentialAnswerWindow)
+	var until time.Time
+	if deadline, ok := ctx.Deadline(); ok {
+		until = deadline.UTC()
+		if until.Before(expires) {
+			expires = until
+		}
 	}
 	if !expires.After(time.Now()) {
 		return nil, false, context.DeadlineExceeded
 	}
-	textScope := fmt.Sprintf("one %s invocation for %s %s, expires %s UTC", scope.Purpose, scope.Provider, scope.Model, expires.Format(time.RFC3339))
+	textScope := fmt.Sprintf("one %s invocation for %s %s; answer by %s UTC", scope.Purpose, scope.Provider, scope.Model, expires.Format("15:04:05"))
 	if scope.Purpose == "probe" {
 		textScope += "; probe " + scope.Probe
 	} else {
@@ -129,7 +134,7 @@ func (r *Runtime) boundCredentialLease(ctx context.Context, scope boundCredentia
 	if scope.Purpose == "probe" {
 		req.RunID = scope.Probe
 	}
-	lease := &boundCredentialLease{id: id, scope: scope, request: req, created: created, expires: expires}
+	lease := &boundCredentialLease{id: id, scope: scope, request: req, created: created, answerBy: expires, expires: expires, until: until}
 	if r.boundCredentials.byID == nil {
 		r.boundCredentials.byID = map[string]*boundCredentialLease{}
 		r.boundCredentials.byScope = map[string]*boundCredentialLease{}
@@ -188,6 +193,9 @@ func (r *Runtime) checkBoundCredentialDecision(ctx context.Context, req permissi
 		return nil, errors.New("bound credential request is absent, changed, answered or expired")
 	}
 	lease.deciding = true
+	if allow {
+		lease.expires = lease.useEnd(time.Now().UTC())
+	}
 	return lease, nil
 }
 
@@ -196,6 +204,9 @@ func (r *Runtime) abortBoundCredentialDecision(lease *boundCredentialLease) {
 	defer r.boundCredentials.mu.Unlock()
 	if r.boundCredentials.byID[lease.id] == lease {
 		lease.deciding = false
+		if !lease.decided {
+			lease.expires = lease.answerBy
+		}
 	}
 }
 
@@ -292,7 +303,8 @@ func (r *Runtime) waitBoundCredential(ctx context.Context, scope boundCredential
 		}
 		sink(lease.request)
 	}
-	timer := time.NewTimer(30 * time.Second)
+	// The request, its text and this wait share one end.
+	timer := time.NewTimer(time.Until(lease.answerBy))
 	defer timer.Stop()
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
@@ -304,23 +316,36 @@ func (r *Runtime) waitBoundCredential(ctx context.Context, scope boundCredential
 			if allowed && r.boundCredentialApproved(ctx, lease, "", "") {
 				return lease, nil
 			}
-			return nil, errors.New("bounded credential use denied or expired")
+			if !allowed {
+				return nil, &credentialUseError{provider: scope.Provider, denied: true}
+			}
+			return nil, errors.New("bounded credential use expired or was revoked")
 		}
 		select {
 		case <-ctx.Done():
 			r.boundCredentials.mu.Lock()
+			unanswered := !lease.decided && !lease.deciding
 			if !lease.decided && lease.egressID == "" {
 				lease.closed = true
 			}
 			r.boundCredentials.mu.Unlock()
+			if unanswered && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, &credentialUseError{provider: scope.Provider, cause: ctx.Err()}
+			}
 			return nil, ctx.Err()
 		case <-timer.C:
 			r.boundCredentials.mu.Lock()
-			if !lease.decided && lease.egressID == "" {
+			if lease.deciding || lease.decided {
+				// An answer given in time is being recorded.
+				r.boundCredentials.mu.Unlock()
+				timer.Reset(20 * time.Millisecond)
+				continue
+			}
+			if lease.egressID == "" {
 				lease.closed = true
 			}
 			r.boundCredentials.mu.Unlock()
-			return nil, errors.New("bounded credential decision timed out")
+			return nil, &credentialUseError{provider: scope.Provider}
 		case <-ticker.C:
 		}
 	}
