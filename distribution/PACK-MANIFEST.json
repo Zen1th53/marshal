@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/console.md",
-      "sha256": "0daf46191fdac62ea61acada4b49fc5d4080abc34974fca7a0c451f9f455a86c",
-      "bytes": 18075
+      "sha256": "8b1bd4e7bc992752fda8cf9cc9300e9455b920a9784b94076c5de3312afc1ea1",
+      "bytes": 18287
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -18986,8 +18986,8 @@
     },
     {
       "path": "internal/tui/chat_waiting.go",
-      "sha256": "143654cf44d4049f5fbc2948cd15e70763acd0c3f3baf2c5f660c9277c00e9a4",
-      "bytes": 9854
+      "sha256": "e15c0538a29a565d1fda957b52262a3ca78295e860d13eb0c1be5186d10b228a",
+      "bytes": 9853
     },
     {
       "path": "internal/tui/chat_waiting_test.go",
@@ -19381,8 +19381,8 @@
     },
     {
       "path": "internal/tui/console_delivery.go",
-      "sha256": "4cbb376b37f7aa07f3bd0d510fbaa658f6e36521ad8d352ec56d352666e43bd2",
-      "bytes": 22697
+      "sha256": "e254dcdd4a100b4bafe12e6e9540a352ee14321987083cec94743297f7f80359",
+      "bytes": 22701
     },
     {
       "path": "internal/tui/console_firstuse.go",
@@ -21081,8 +21081,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "7bf0cc1e15803f535c6aa49a018830adbc88c18f237cdd442dc6fb58fb9e7b97",
-      "bytes": 52337
+      "sha256": "04d2ebfd243e3446b947bab69fe849e8b86fa24f93cae9c24f423238215719c3",
+      "bytes": 52596
     },
     {
       "path": "internal/tui/native_chat_default_test.go",
@@ -22126,8 +22126,8 @@
     },
     {
       "path": "internal/tui/session_picker.go",
-      "sha256": "b38390a9d1e7e0580cd302b565f79394f70ca04a42c778096c130f209f1584d3",
-      "bytes": 18874
+      "sha256": "4bee3f1eec31b0289d3406240c715b5f96ee8cba586409375cc3d7b1bed9483a",
+      "bytes": 18904
     },
     {
       "path": "internal/tui/session_relaunch.go",
@@ -24261,8 +24261,8 @@
     },
     {
       "path": "internal/webboard/page/console-delivery.js",
-      "sha256": "d1ca23dce536cc600a526ba8c0a057daf79e3468f8ef51d6830ecc2013a38d9a",
-      "bytes": 14185
+      "sha256": "c1c98e6f4975ba4ac7f74fda7199245aba41aaeb627edef1feaf14a7be641045",
+      "bytes": 14183
     },
     {
       "path": "internal/webboard/page/console-diff.js",
