@@ -18296,8 +18296,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_decision.go",
-      "sha256": "9f0fd6710c2b3be412408be077163706b8755f2c20fd6a0c23393e7032f5e8ff",
-      "bytes": 22427
+      "sha256": "1276ec7c460f52d4f8462fb39c318dc9a49c18c8f0b1e0f0a27338e688e6b445",
+      "bytes": 22424
     },
     {
       "path": "internal/tui/boardv2_cards_governed_test.go",
@@ -19101,8 +19101,8 @@
     },
     {
       "path": "internal/tui/console_signals_test.go",
-      "sha256": "043f549e798ad4b52538c1ba21f818c3e0d47f133bd53969b432e68accbe94ab",
-      "bytes": 7120
+      "sha256": "499f136df3e420e1ee570c805efdc1283ceb3d9fb01c1b51c6f15d105ecd51f9",
+      "bytes": 7102
     },
     {
       "path": "internal/tui/console_status.go",
@@ -19616,8 +19616,8 @@
     },
     {
       "path": "internal/tui/imported_memories_card.go",
-      "sha256": "70e2914d744e4fd8b44139dcac33edf8b0b61254f6c8423020c8179f46a6bd51",
-      "bytes": 3797
+      "sha256": "332261844d7034df137beaffcf3cb8446fab50d2da270d53f3b1e07327ac1701",
+      "bytes": 4044
     },
     {
       "path": "internal/tui/interrupt_tmux_pty_test.go",
