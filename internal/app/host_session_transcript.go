@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -74,6 +75,12 @@ type SessionTranscriptRecord struct {
 	Turn       chattransport.Turn
 	State      TranscriptTurnState
 	Event      chattransport.Event
+	// CutBy is of an interrupted turn: the work mode whose choice ended it, or
+	// empty. The agent did not finish that answer.
+	CutBy string
+	// Carried is a record of an earlier conversation, repeated here so that the
+	// owner sees it. The provider of this one knows nothing of it.
+	Carried    bool
 	OtherModel bool                 // of a session: another model answers from here on
 	Usage      *chattransport.Usage // of a result; nil when it is not known
 	Shortened  bool                 // the end of the text was left out
@@ -93,6 +100,8 @@ type SessionTranscriptPage struct {
 type transcriptPayload struct {
 	Turn      string              `json:"turn,omitempty"`
 	State     TranscriptTurnState `json:"state,omitempty"`
+	CutBy     string              `json:"cut_by,omitempty"`
+	Carried   bool                `json:"carried,omitempty"`
 	Event     string              `json:"event,omitempty"`
 	Message   string              `json:"message,omitempty"`
 	Tool      string              `json:"tool,omitempty"`
@@ -137,6 +146,7 @@ type transcriptTurn struct {
 	digest     *[sha256.Size]byte
 	tools      map[string]bool // true while the call has no result
 	drafts     []*transcriptDraft
+	carried    bool
 }
 
 // transcriptDraft is a streamed message without its final text.
@@ -201,6 +211,50 @@ func ReadSessionTranscript(ctx context.Context, journal *hostlog.Store, cursor h
 // state twice changes nothing. A running turn whose outcome is lost is closed
 // by its caller with TranscriptInterrupted.
 func (s *SessionTranscript) RecordTurn(ctx context.Context, generation uint64, turn chattransport.Turn, state TranscriptTurnState) ([]SessionTranscriptRecord, error) {
+	return s.recordTurn(ctx, generation, turn, state, "")
+}
+
+// CutTurn closes the running turn of the owner because the work mode changed to
+// mode. What the agent had written stays, and the record says why it ends there.
+func (s *SessionTranscript) CutTurn(ctx context.Context, generation uint64, turn chattransport.Turn, mode string) ([]SessionTranscriptRecord, error) {
+	return s.recordTurn(ctx, generation, turn, TranscriptInterrupted, mode)
+}
+
+// Carry repeats the records of one ended turn of another conversation here.
+func (s *SessionTranscript) Carry(ctx context.Context, generation uint64, records []hostlog.TranscriptRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	// Ten of the largest records fit into one append.
+	for batch := range slices.Chunk(records, 10) {
+		entries := make([]hostlog.TranscriptEntry, len(batch))
+		for i, r := range batch {
+			p, err := decodeTranscript(r)
+			if err != nil {
+				return err
+			}
+			p.Carried = true
+			entries[i] = transcriptEntry(p, generation, true)
+		}
+		if _, err := s.append(ctx, entries); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// said reports whether anything was said in this conversation itself.
+func (s *SessionTranscript) said() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, t := range s.turns {
+		if !t.carried {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *SessionTranscript) recordTurn(ctx context.Context, generation uint64, turn chattransport.Turn, state TranscriptTurnState, cutBy string) ([]SessionTranscriptRecord, error) {
 	if !turn.Owner {
 		return nil, nil
 	}
@@ -242,7 +296,7 @@ func (s *SessionTranscript) RecordTurn(ctx context.Context, generation uint64, t
 		stored = t.stored
 		entries = s.flush(turn.ID, t, generation)
 	}
-	stored.Turn, stored.State = turn.ID, state
+	stored.Turn, stored.State, stored.CutBy = turn.ID, state, cutBy
 	records, err := s.append(ctx, append(entries, transcriptEntry(stored, generation, true)))
 	if err == nil {
 		s.turns[turn.ID].digest = &digest
@@ -354,7 +408,9 @@ func (s *SessionTranscript) apply(p transcriptPayload, generation uint64) {
 	s.generation = max(s.generation, generation)
 	if p.State != "" {
 		s.enter(p.Turn, p.State, generation)
-		if t := s.turns[p.Turn]; t.state == TranscriptQueued || t.state == TranscriptRunning {
+		t := s.turns[p.Turn]
+		t.carried = p.Carried
+		if t.state == TranscriptQueued || t.state == TranscriptRunning {
 			t.stored = transcriptPayload{Text: p.Text, Shortened: p.Shortened}
 		}
 		return
@@ -600,7 +656,7 @@ func transcriptRecords(stored []hostlog.TranscriptRecord) ([]SessionTranscriptRe
 		if err != nil {
 			return nil, err
 		}
-		record := SessionTranscriptRecord{Session: r.Session, Seq: r.TranscriptSeq, Generation: r.Generation, At: r.At, State: p.State, OtherModel: p.NewModel, Shortened: p.Shortened}
+		record := SessionTranscriptRecord{Session: r.Session, Seq: r.TranscriptSeq, Generation: r.Generation, At: r.At, State: p.State, CutBy: p.CutBy, Carried: p.Carried, OtherModel: p.NewModel, Shortened: p.Shortened}
 		if p.State != "" {
 			record.Turn = chattransport.Turn{ID: p.Turn, Text: p.Text, Owner: true}
 		} else {

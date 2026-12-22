@@ -27,7 +27,26 @@ type ThreadRecord struct {
 	State     ThreadState
 	Event     chattransport.Event
 	RecordDetail
+	// CutBy is of an interrupted Turn: the work mode, "manual" or "auto", whose
+	// choice ended it.
+	CutBy string
 }
+
+// CutOffWords says why an answer ends in the middle. mode is ThreadRecord.CutBy;
+// the words are empty for anything else.
+func CutOffWords(mode string) string {
+	switch mode {
+	case "manual":
+		return "Cut off by the change to Manual"
+	case "auto":
+		return "Cut off by the change to Auto"
+	}
+	return ""
+}
+
+// CutOffAdvice goes with CutOffWords. Marshal never sends a message again by
+// itself: the agent may have done part of the work.
+const CutOffAdvice = "Send your message again if you still want an answer."
 
 type ThreadState string
 
@@ -60,6 +79,8 @@ type ThreadTurn struct {
 	Prompt string
 	Blocks []ThreadBlock
 	TurnFigures
+	// Cut is CutOffWords for an interrupted turn, or empty.
+	Cut string
 }
 
 // ThreadBlock.ID is the first observation's sequence within this session.
@@ -1222,7 +1243,9 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		} else if t.State != ThreadQueued && !(t.State == ThreadRunning && r.State == ThreadInterrupted) {
 			return false
 		}
-		t.finish(r.State)
+		if t.finish(r.State); r.State == ThreadInterrupted {
+			t.Cut = CutOffWords(r.CutBy)
+		}
 		return true
 	}
 	if r.Turn != (chattransport.Turn{}) || r.State != "" {

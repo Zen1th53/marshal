@@ -123,7 +123,7 @@ func (w *Workspace) Close() {
 	w.noteMarshalShutdown()
 	w.workers.stop()
 	w.cmd.closeOperatorMemoryReads()
-	w.closeNativeChat(true)
+	w.closeNativeChat(true, "")
 	w.closeProposalMCP()
 	w.closeWebBoard()
 	w.closeWebTeamReview()
