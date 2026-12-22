@@ -1,6 +1,6 @@
   +- waits on you  1 of 2 ---------------------+
   | Review the export                          |
-  | File 1 of 2  output.go                     |
+  | output.go  +1 -1  1 of 2                   |
   | -write(text)                               |
   | +write(text + newline)                     |
   |                                            |

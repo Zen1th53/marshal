@@ -206,7 +206,7 @@ func TestAttentionFocusAndPrecedence(t *testing.T) {
 	h := newAttentionHarness()
 	it := attentionHome()
 	h.Sync([]AttentionItem{it}, time.Time{}, false, AttentionWarning{}, h.hooks)
-	if !strings.Contains(h.draw(), "tab keys") {
+	if !strings.Contains(h.draw(), "tab y enter") {
 		t.Fatal("no focus hint")
 	}
 	for _, k := range []string{"y", "n", "enter", "d", "tab"} {
@@ -353,5 +353,20 @@ func TestAttentionNextCardNeedsItsOwnEnter(t *testing.T) {
 	h.press("y", "y")
 	if len(h.answers) != 1 || h.answers[0].ID.Revision == "next" {
 		t.Fatalf("%+v", h.answers)
+	}
+}
+
+func TestNewQuestionComesBeforeAQuietCard(t *testing.T) {
+	h := newAttentionHarness()
+	quiet := AttentionItem{Card: vm.Decision{Kind: "finished", Revision: "finished:1", Title: "Done"}}
+	h.Sync([]AttentionItem{quiet}, time.Time{}, false, AttentionWarning{}, h.hooks)
+	h.Sync([]AttentionItem{attentionHome(), quiet}, time.Time{}, false, AttentionWarning{}, h.hooks)
+	if h.current().Card.Kind == "finished" {
+		t.Fatal("the new question is hidden behind the quiet card")
+	}
+	h.selectItem(1)
+	h.Sync([]AttentionItem{attentionHome(), quiet}, time.Time{}, false, AttentionWarning{}, h.hooks)
+	if h.current().Card.Kind != "finished" {
+		t.Fatal("the owner's own choice of card did not hold")
 	}
 }

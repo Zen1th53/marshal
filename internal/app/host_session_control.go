@@ -94,7 +94,8 @@ type ruling struct {
 
 // rule answers by the rules, in this order: commands as root never run, Marshal's
 // own tools always do, nobody opens the owner's credential, the Marshal stays out of Marshal's private state, and a confined Marshal changes no file of the project and
-// nothing in Git. The owner decides everything else.
+// nothing in Git. In the default edition it writes its own plan files without a
+// question. The owner decides everything else.
 func (r hostRules) rule(o chattransport.Observation) ruling {
 	if len(o.Questions) > 0 {
 		return ruling{}
@@ -123,6 +124,9 @@ func (r hostRules) rule(o chattransport.Observation) ruling {
 	}
 	for _, file := range ask.files {
 		git = git || ask.edits && slices.Contains(strings.Split(filepath.ToSlash(file), "/"), ".git")
+	}
+	if ask.edits && !git && !writes && !r.governed && len(ask.commands) == 0 {
+		return ruling{decided: true, allow: true}
 	}
 	if !git && (!writes || r.governed) {
 		return ruling{}

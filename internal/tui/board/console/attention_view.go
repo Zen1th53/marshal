@@ -312,7 +312,7 @@ func (o attentionOption) words(tab string) string {
 
 // diffCount counts the added and removed lines of one file's diff.
 func diffCount(diff string) (plus, minus int) {
-	inside := false
+	inside := !strings.Contains("\n"+diff, "\n@@") // git's own lines come before the first change
 	for line := range strings.SplitSeq(diff, "\n") {
 		switch {
 		case strings.HasPrefix(line, "@@"):

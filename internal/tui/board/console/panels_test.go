@@ -101,7 +101,7 @@ func TestPanelsKeysAndWebOnly(t *testing.T) {
 	}
 	c.Keys = true
 	c.Advanced = false
-	for _, key := range []string{"o", "t", "s", "S", "8", "ctrl+k", "ctrl+x", "X", "?"} {
+	for _, key := range []string{"o", "s", "S", "8", "ctrl+k", "ctrl+x", "X", "?"} {
 		if ok, _ := p.Key(c, key); ok {
 			t.Fatal("legacy", key)
 		}

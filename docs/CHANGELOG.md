@@ -10,7 +10,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Workers have no window of their own. **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints, inside the Board.
 - `q` and `/quit` only leave the terminal. The question names the work that keeps running, and nothing stops.
 - The Marshal chat is always drawn by Marshal, on the left of the Board. The view in the provider's own window (`/view chat tmux`) is gone; a saved choice is ignored, and Activity says so once.
-- Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex. Antigravity workers and reviews are not affected.
+- Antigravity can still be the Marshal, now in the chat that Marshal draws. As the Marshal, Antigravity has so far run only with a stand-in engine and in one short live probe of its structured mode, not in a full real session. In a project with its own `.agents/hooks.json` it cannot be the Marshal, and Marshal says so.
 - When the Codex account in use runs out and another one has room, Marshal asks whether to switch or to wait for the reset. It no longer switches by itself.
 - A request that nobody answered is no longer granted by a timer. Marshal asks its chat again up to five times and then shows you one card. A memory nobody reviewed stays unreviewed and becomes a card after 20 minutes.
 - Only you can change safety limits, checks, the work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why.
@@ -60,6 +60,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The Console status line on the Web and in the terminal now shows measured Claude chat speed by default. Both Boards now show the last turn’s context size under **Tokens in context**. Task progress can show running workers and the total worker limit. An idle lane can show the last Claude or agy task's measured speed.
 - Console Limits shows local reset times, countdowns and available Codex limit resets. After a reset, Marshal waits for a fresh reading before showing a new balance. Turn on **Who resets next** in the status line editor to see which limited account is due back first.
 - When closed runs left worker records behind, a card says how many workers and how much space, and offers **Remove them**, **Keep** or **Show the list**. Marshal never removes them by itself.
+- When the disk is almost full, that card comes up by itself, once, and says how much space removing the old records would free. It also asks about records you chose to keep before.
 - A worker's lane says what the worker is doing and for how long, how far its own to-do list is, how many sub-agents it runs, when its provider tries again and when Codex changed the model. When a running command prints nothing for two minutes, the lane says that it may be waiting for input. Only what the provider reports is shown.
 - The Web shows the live output of a worker: open a task under **Tasks** or **Runs** and press **Live output**.
 - In the Web message box, `↑` in an empty box brings back earlier messages, a long paste is folded, and **Set aside** keeps an unsent message as a draft. A mistyped command is not sent the first time; Marshal asks whether you meant another one.
@@ -132,6 +133,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 - The status line does not show the branch yet.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
+- Governed edition: Antigravity can be chosen as the Marshal, but its chat does not start there yet, because Marshal cannot confirm Antigravity inside its boundary.
 
 ## 1.0.8
 

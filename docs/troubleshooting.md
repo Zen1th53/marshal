@@ -414,7 +414,7 @@ From 1.1.0 Marshal always draws the Marshal chat itself, on the left of the Boar
 
 ## Antigravity Does Not Start as the Marshal
 
-Antigravity cannot be the Marshal in this version, also in a project that used it before. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working.
+If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the Marshal there: Marshal needs that file for its own rules and never changes yours. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working. For any other reason, the message in the chat says what is missing, such as the sign-in or a check.
 
 ## "Did This Message Arrive?"
 

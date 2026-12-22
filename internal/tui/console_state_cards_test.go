@@ -51,7 +51,7 @@ func TestFinishedCardUntilSeen(t *testing.T) {
 	defer w.Close()
 	run := marshal.Run{GoalBinding: "Rate limiting", State: marshal.Closed, TargetRef: "refs/heads/main",
 		Settings: marshal.Settings{WorkMode: marshal.WorkModeManual}, Tasks: []marshal.Task{{PlanTaskID: "T1", State: marshal.Merged}}}
-	w.openFinished(run, "RUN-1")
+	w.openFinished(run, w.marshalPanel().RunID)
 	open := func() (console.AttentionItem, bool) {
 		q := w.attentionQueue()
 		i := slices.IndexFunc(q.items, func(it console.AttentionItem) bool { return it.Card.Kind == decisionFinished })
