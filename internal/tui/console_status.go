@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"slices"
@@ -294,7 +295,7 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
 	if thread != nil && thread.quiet() {
-		home.Note, thread = "No messages in this chat yet.", nil
+		home.Note, thread = cmp.Or(home.Note, "No messages in this chat yet."), nil
 	}
 	if thread == nil || home.Rows <= 3 {
 		return home.Render(body)
@@ -401,6 +402,12 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				lines = renderConsoleBody(home, b, thread)
 				lines = slices.Insert(lines, len(lines)-3, passive...)
 			} else if first := c.renderFirstUse(home, b); len(first) == 0 {
+				if provider := homeSignIn(b); w != nil && homeKeyShown(b, homePrimaryOf(b, w.homeIn()), 'g') {
+					home.Note = provider + " is not signed in · g signs in here"
+					if !c.keys {
+						home.Note = provider + " is not signed in · Tab, then g signs in here"
+					}
+				}
 				lines = renderConsoleBody(home, b, thread)
 			} else {
 				// Keep the idle "Nothing waits on you" caption off the setup card.
