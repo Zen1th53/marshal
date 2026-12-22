@@ -1281,48 +1281,27 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	return answer, nil
 }
 
-// marshalRecommend chooses the Marshal provider when the project has no
-// default provider: the first installed CLI in plannerRank (claude, codex,
-// then the rest of app.PlannerProviders()), or a setup blocker when none is found. The
-// choice is deterministic for a given host; it never depends on usage history
-// and never probes a provider (probing Claude opens a billed session). The
-// notes never name the chosen provider: the person works with the Marshal, not
-// with the model behind it.
-func marshalRecommend(ctx context.Context) (string, string) {
-	installed := installedNeutralProviders(ctx)
-	order := plannerRank(app.PlannerProviders())
-	for _, p := range order {
-		if slices.Contains(installed, p) {
-			return p, "Marshal model selected automatically (first installed in the order " + strings.Join(order, ", ") + ")."
-		}
-	}
-	if slices.Contains(installed, "opencode") {
-		return "", marshal.OpenCodeOnlyBlocker
-	}
-	return "", marshal.NoProviderBlocker
-}
-
-// chooseMarshalProvider returns the project's default provider when it names
-// a Marshal provider, otherwise the deterministic automatic choice, which is
-// then written as the project's default provider so every later launch and
-// every other surface agrees on it.
+// chooseMarshalProvider returns the Marshal app.PickMarshal names for this
+// project. An automatic pick is then written as the project's default provider
+// so every later launch and every other surface agrees on it.
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
-	if p := project.SavedPlanner(root); slices.Contains(app.PlannerProviders(), p) {
-		return p, "Marshal model: the default provider."
+	pick := app.PickMarshal(ctx, root)
+	if pick.SetupNeeded() {
+		return "", pick.Blocker
 	}
-	provider, note := marshalRecommend(ctx)
-	if provider == "" {
-		return "", note
+	if pick.Saved {
+		return pick.Provider, "Marshal model: the default provider."
 	}
+	note := "Marshal model selected automatically (first installed in the order " + strings.Join(app.MarshalPickOrder(), ", ") + ")."
 	if root != "" {
-		if err := w.savePlannerChoice(root, provider); err != nil {
+		if err := w.savePlannerChoice(root, pick.Provider); err != nil {
 			note += " The choice was not saved: " + err.Error()
 		} else {
 			note = "Marshal model selected automatically."
 		}
 	}
-	return provider, note
+	return pick.Provider, note
 }
 
 func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.MarshalService, string, string, error) {

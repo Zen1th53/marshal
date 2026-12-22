@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -17,9 +18,9 @@ import (
 
 func TestExtremeOpenCodeMarshalAutomaticSelection(t *testing.T) {
 	installPickerStubs(t, "opencode")
-	provider, note := marshalRecommend(t.Context())
-	if provider != "" || note != marshal.OpenCodeOnlyBlocker {
-		t.Fatalf("only OpenCode: %q %q", provider, note)
+	pick := app.PickInstalledMarshal(t.Context())
+	if pick.Provider != "" || pick.Blocker != marshal.OpenCodeOnlyBlocker {
+		t.Fatalf("only OpenCode: %+v", pick)
 	}
 }
 
