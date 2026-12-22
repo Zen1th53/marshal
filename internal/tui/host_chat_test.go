@@ -142,6 +142,20 @@ func TestWindowWithItsOwnHostTalksToTheMarshal(t *testing.T) {
 	}
 }
 
+// Both editions: a turn may end the moment the chat is open. The window acts on
+// it then, for example on a question that the turn left for the owner.
+func TestWindowSeesATurnThatEndsAtOnce(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-ends-at-once", false)
+	w.screen = NewScreen(nil)
+	withChatHost(t, w)
+	fake := hostedFake(t, w)
+	if err := launchHostedFake(t, w); err != nil {
+		t.Fatal(err)
+	}
+	fake.events <- chattransport.Event{Kind: chattransport.EventResult, IsError: true, Text: "the limit is reached"}
+	chatWaitFor(t, "the end of the turn", func() bool { return len(chatRoles(w, "the limit is reached")) == 1 })
+}
+
 // attachedHost plays the host of an attached terminal.
 type attachedHost struct {
 	control.Client

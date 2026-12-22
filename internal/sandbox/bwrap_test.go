@@ -256,3 +256,29 @@ func TestReadOnlyCheckSourceCannotBeOverlaidWritable(t *testing.T) {
 		}
 	}
 }
+
+// A read-only project shows nothing of the hidden folder but the named ones, also
+// when a file appears in it later.
+func TestHiddenFolderOfAReadOnlyProject(t *testing.T) {
+	tree, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden, shown := filepath.Join(tree, ".state"), filepath.Join(tree, ".state", "plans")
+	if err := os.MkdirAll(shown, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	request := model.SandboxRequest{Worktree: tree, ReadOnlyWorktree: true, HiddenDir: ".state", ShownDirs: []string{"plans", "missing"}}
+	spec, err := NewBwrap("bwrap").Wrap(request, []string{"/bin/true"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join([]string{"--ro-bind", tree, tree, "--tmpfs", hidden, "--ro-bind", shown, shown, "--remount-ro", hidden}, " ")
+	if !strings.Contains(strings.Join(spec.Args, " "), want) {
+		t.Fatalf("%q lacks %q", spec.Args, want)
+	}
+	request.HiddenDir = "gone"
+	if _, err := NewBwrap("bwrap").Wrap(request, []string{"/bin/true"}); err == nil {
+		t.Fatal("started without hiding anything")
+	}
+}

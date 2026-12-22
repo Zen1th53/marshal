@@ -17,6 +17,7 @@ import (
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/marshal/driver/openacp"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -69,10 +70,13 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		return append([]string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 			"--permission-prompt-tool", "stdio"}, more...)
 	}
+	rules, _ := json.Marshal(marshal.ClaudeRootDenyRules())
+	noRoot := `{"permissions":{"deny":` + string(rules) + `}}`
 	tools := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write"}
 	plannerDir := statepath.Path(root, "marshal")
 	acpAgy, acpOpenCode := []string{"acp", "--stdio"}, []string{"acp"}
-	asks := []string{"-c", `approval_policy="on-request"`, "-c", codexTrust(root)}
+	t.Setenv("MARSHAL_CODEX_TRUST_PROFILE", "")
+	asks := append([]string{"-c", `approval_policy="on-request"`}, trustedByThisBuild(root)...)
 	planner := `sandbox_workspace_write={writable_roots=["` + statepath.Path(root, "proposals") + `"],network_access=false}`
 	type want struct {
 		args   []string // the end of the launch options, without the driver's own
@@ -84,7 +88,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		{"default", HostRoleMarshal, "codex"}:     {args: slices.Concat([]string{"app-server", "-c", `sandbox_mode="workspace-write"`, "-c", planner}, asks), dir: plannerDir},
 		{"default", HostRoleMarshal, "agy"}:       {args: acpAgy, dir: root},
 		{"default", HostRoleMarshal, "opencode"}:  {reason: providerspec.OpenCodeWorkerOnly},
-		{"default", HostRoleSession, "claude"}:    {args: claude("--model", "opus"), dir: root},
+		{"default", HostRoleSession, "claude"}:    {args: claude("--model", "opus", "--settings", noRoot), dir: root},
 		{"default", HostRoleSession, "codex"}:     {args: slices.Concat([]string{"app-server", "-c", `sandbox_mode="workspace-write"`}, asks), dir: root},
 		{"default", HostRoleSession, "agy"}:       {args: acpAgy, dir: root},
 		{"default", HostRoleSession, "opencode"}:  {args: acpOpenCode, dir: root},
@@ -92,7 +96,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		{"governed", HostRoleMarshal, "codex"}:    {args: []string{"app-server", "-c", `default_permissions="marshal_planner"`, "-c", "permissions.marshal_planner.filesystem={}"}, dir: root},
 		{"governed", HostRoleMarshal, "agy"}:      {args: acpAgy, dir: root},
 		{"governed", HostRoleMarshal, "opencode"}: {reason: providerspec.OpenCodeWorkerOnly},
-		{"governed", HostRoleSession, "claude"}:   {args: claude("--model", "opus"), dir: root},
+		{"governed", HostRoleSession, "claude"}:   {args: claude("--model", "opus", "--settings", noRoot), dir: root},
 		{"governed", HostRoleSession, "codex"}:    {args: []string{"app-server", "-c", `model="some-model"`}, dir: root},
 		{"governed", HostRoleSession, "agy"}:      {args: acpAgy, dir: root},
 		{"governed", HostRoleSession, "opencode"}: {args: acpOpenCode, dir: root},
@@ -197,15 +201,27 @@ func checkWorkerCell(t *testing.T, edition, provider string, cell hostCell, err 
 	}
 }
 
+// trustedByThisBuild is how the launch options of a cell that asks the owner
+// end. A governed build never marks a project as trusted for Codex, whichever
+// edition's cell is asked.
+func trustedByThisBuild(root string) []string {
+	if hostEdition() != hostEditionDefault {
+		return nil
+	}
+	return []string{"-c", codexTrust(root)}
+}
+
 // A Marshal in Manual mode of the default edition has the provider's own rules.
 func TestFreeMarshalKeepsTheOwnersRules(t *testing.T) {
 	cell, err := hostCellFor(hostEditionDefault, HostRoleMarshal, "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("MARSHAL_CODEX_TRUST_PROFILE", "")
 	root := t.TempDir()
 	got, _ := launchOptions(t, cell, HostLaunch{Provider: "codex", Free: true, root: root, dir: root, Args: []string{"-m", "some-model", "-a", "untrusted", "-p", "marshal-trust-1"}})
-	if want := []string{"app-server", "-c", `model="some-model"`, "-c", `approval_policy="untrusted"`, "-c", codexTrust(root)}; !slices.Equal(got, want) {
+	want := append([]string{"app-server", "-c", `model="some-model"`, "-c", `approval_policy="untrusted"`}, trustedByThisBuild(root)...)
+	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 	// Codex reads Marshal's rule against commands as root only in a trusted project.
@@ -257,7 +273,7 @@ func TestLaunchRefusals(t *testing.T) {
 		t.Errorf("a free Marshal: %v", err)
 	}
 	start, err := h.Sessions().Prepare(t.Context(), HostLaunch{Role: HostRoleSession, Provider: "Claude", Binary: "/bin/claude", Folders: []string{outside}})
-	if err != nil || start.Provider != "claude" || start.ID == "" || start.Session.Dir == "" || !slices.Equal(start.Session.Args, []string{"--add-dir", outside}) {
+	if err != nil || start.Provider != "claude" || start.ID == "" || start.Session.Dir == "" || len(start.Session.Args) != 4 || !slices.Equal(start.Session.Args[:3], []string{"--add-dir", outside, "--settings"}) {
 		t.Errorf("%+v %v", start, err)
 	}
 	start, err = h.Sessions().Prepare(t.Context(), HostLaunch{Role: HostRoleSession, Provider: "codex", Binary: "/bin/codex", Settings: []string{"approval=never", "sandbox=read-only"}})

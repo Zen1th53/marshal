@@ -3,8 +3,10 @@ package tui
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -88,5 +90,24 @@ func TestNotInstalledProviderShowsNoLimitReadFailure(t *testing.T) {
 	l := limitsFor(t, buildV2Limits(in), "codex")
 	if string(l.State) != "not installed" || len(l.Rows) != 0 || l.Err != "" {
 		t.Fatalf("codex = %#v", l)
+	}
+}
+
+// The Enter of "y, Enter" at the setup question can arrive after the launch
+// screen opened but before it was drawn: it must not answer that screen.
+func TestNoProviderScreenKeepsAnEnterTypedBeforeItShowed(t *testing.T) {
+	w := noProviderWorkspace(t)
+	w.decideMarshalPicker(t.Context())
+	enter := func(at time.Time) { w.handlePickerKey(KeyEvent{Type: KeyEnter, At: at}) }
+	early := time.Now()
+	if enter(early); !w.pickerOpen() {
+		t.Fatal("an Enter typed before the screen was drawn closed it")
+	}
+	w.paintPicker(layout.Compute(120, 40, layout.Home), NewTheme(ThemeDefault, true, false), boardVisual{})
+	if enter(early); !w.pickerOpen() {
+		t.Fatal("an Enter older than the drawn screen closed it")
+	}
+	if enter(time.Now().Add(time.Second)); w.pickerOpen() {
+		t.Fatal("Enter on the drawn screen did not go on to the Board")
 	}
 }
