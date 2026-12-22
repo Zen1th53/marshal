@@ -5,6 +5,8 @@
 // Optional evidence(row) supplies only published facts, never inferred picks.
 // The retained router owns Memory, report preview, explicit Send and Back.
 const displayKey = "console-display";
+const claudeLimitsKey = "read-claude-limits";
+const pinKey = "setting-pin";
 
 function hasValue(value) {
   return value != null && String(value).trim() !== "";
@@ -25,9 +27,17 @@ function settingsRows(frame, host) {
   }
   return rows.map(row => {
     const dots = row.key === displayKey;
-    const claude = row.key === host.claudeLimitsKey;
+    const claude = row.key === (host.claudeLimitsKey || claudeLimitsKey);
     const cap = actions.capabilities?.find(c => c.op === "settings/set" &&
       c.target.kind === "setting" && c.target.id === row.key);
+    // Marshal may change these by itself until the owner pins the value.
+    // A model and its effort are one row, and each half has its own pin.
+    const source = String(row.source || "");
+    const pinned = /-choice$/.test(row.key) ? /model: pinned: /.test(source) && /effort: pinned: /.test(source) : /pinned: /.test(source);
+    const pin = pinned ? null : actions.capabilities?.find(c =>
+      c.op === "settings/set" && c.target.kind === "setting" && c.target.id === pinKey &&
+      c.token && host.submit && c.values?.includes(row.key));
+    const outside = /changed outside Marshal[^·]*/.exec(source)?.[0].trim() || "";
     const meta = dots ? {label: "Backdrop"} : host.settingMeta?.(row);
     const facts = dots ? {pick: "on", overridden: row.value === "off"} : host.evidence?.(row) || {};
     const values = dots ? ["on", "off"] : cap?.values || [];
@@ -41,7 +51,7 @@ function settingsRows(frame, host) {
       reason = row.lockedReason?.trim() || facts.reason?.trim() ||
         (hasValue(value) ? "No reason provided." : "No value reported.");
     }
-    return {row, cap, lock, facts, values, dots, claude, current, reason, label: meta?.label || row.key,
+    return {row, cap, pin, outside, lock, facts, values, dots, claude, current, reason, label: meta?.label || row.key,
       help: facts.reason || row.help || meta?.help, project: actions.projectId,
       display: dots ? display : null};
   });
@@ -78,8 +88,8 @@ export function mountConsoleSettings(root, host) {
     root.querySelector('[role="status"]').textContent = visible(message);
   }
 
-  async function submit(item, value) {
-    if (disposed || !items.includes(item) || item.lock || item.row.key !== selected) return;
+  async function submit(item, value, pin) {
+    if (disposed || !items.includes(item) || !pin && item.lock || item.row.key !== selected) return;
     if (pending) {
       notify("Wait for the previous change to finish.");
       return;
@@ -91,7 +101,7 @@ export function mountConsoleSettings(root, host) {
     const request = pending = {key: selected, draft};
     notify("Checking change…");
     try {
-      const receipt = await host.submit(item.cap, value, item.project);
+      const receipt = await host.submit(pin ? item.pin : item.cap, value, item.project);
       if (disposed || pending !== request) return;
       if (receipt?.status === "applied" && selected === request.key && draft === request.draft) draft = null;
       feedback = {key: request.key, message: receipt?.result || receipt?.text ||
@@ -123,7 +133,8 @@ export function mountConsoleSettings(root, host) {
         facts.previews?.[value] || [value, row.units, row.applies].filter(Boolean).join(" · ");
       const b = button(group, null, "option-" + index, () => {
         reset();
-        if (!checked || (pick && facts.overridden && facts.restoreValue !== undefined)) {
+        // A value changed outside Marshal is confirmed by setting it again.
+        if (!checked || item.outside || (pick && facts.overridden && facts.restoreValue !== undefined)) {
           submit(item, pick && facts.restoreValue !== undefined ? facts.restoreValue : value);
         }
       });
@@ -234,6 +245,7 @@ export function mountConsoleSettings(root, host) {
       b.setAttribute("aria-pressed", String(entry === item));
       add(b, "code", entry.current);
       if (entry.reason) add(b, "span", entry.reason, "cs-reason");
+      if (entry.outside) add(b, "span", "Changed outside Marshal", "cs-reason");
     }
     if (host.editStatus) button(nav, "Status line", "status-line", host.editStatus);
     nav.scrollTop = top;
@@ -252,10 +264,15 @@ export function mountConsoleSettings(root, host) {
     if (hasValue(row.effective) || hasValue(row.next)) add(panel, "p", [
       hasValue(row.effective) && "Effective · " + row.effective,
       hasValue(row.next) && "Next · " + row.next].filter(Boolean).join(" / "));
+    if (item.outside) add(panel, "p", item.outside.replace(/^c/, "C").replace(/[.]?$/, "."), "cs-reason");
     if (item.cap?.warning) add(panel, "p", item.cap.warning);
     if (lock) add(panel, "p", "Locked · " + lock);
     else if (item.values.length) cards(panel, item);
     else editor(panel, item);
+    if (item.pin) {
+      button(panel, "Pin this value", "pin", () => submit(item, item.row.key, true));
+      add(panel, "p", "Marshal will not change a pinned setting by itself.");
+    }
     const status = add(panel, "p", feedback?.key === selected ? feedback.message : "");
     status.setAttribute("role", "status");
     const target = Array.from(view.querySelectorAll("[data-focus]")).find(el => el.dataset.focus === focus);
@@ -271,9 +288,9 @@ export function mountConsoleSettings(root, host) {
       const updated = settingsRows(frame, host);
       // Passive frames can rotate the command token during typing. Refresh
       // authority without replacing the input, caret or keyboard preview.
-      const layout = JSON.stringify(updated.map(({cap, ...rest}) => [rest, cap?.revision, cap?.warning]));
+      const layout = JSON.stringify(updated.map(({cap, pin, ...rest}) => [rest, cap?.revision, cap?.warning, pin?.revision]));
       if (layout === signature) {
-        updated.forEach((entry, i) => { items[i].cap = entry.cap; });
+        updated.forEach((entry, i) => { items[i].cap = entry.cap; items[i].pin = entry.pin; });
         return;
       }
       signature = layout;
