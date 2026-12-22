@@ -37,7 +37,7 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		return true
 	}
 	if len(event.Raw) == 2 && event.Raw[0] == 0x1b && w.boardVisible() && w.boardAnswerText() != "" &&
-		(event.Type == KeyWordLeft || event.Type == KeyWordRight || event.Type == KeyWordDeleteAfter) {
+		(event.Type == KeyWordLeft || event.Type == KeyWordRight || event.Type == KeyWordDeleteAfter || event.Type == KeyAltM || event.Type == KeyAltP) {
 		// Esc closing the ANSWER popup, then a letter typed at once, reach us
 		// as one Alt+letter key: close the popup and keep the letter.
 		w.closeBoardAnswer()
@@ -45,6 +45,14 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 		w.chat.view.Insert(string(rune(event.Raw[1])))
 		w.chat.mu.Unlock()
 		return true
+	}
+	if w.composerKey(ctx, event) {
+		return true
+	}
+	if event.Type == KeyEnter {
+		if text, _, _ := w.composerDraft(); credentialRevokeCommand(text) == "" {
+			w.composerSaid(text)
+		}
 	}
 	w.chat.mu.Lock()
 	v := &w.chat.view
