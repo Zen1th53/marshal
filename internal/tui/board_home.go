@@ -721,6 +721,13 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		w.boardUI.decisionRev, w.boardUI.homePauseRev = "", ""
 		w.cardPainted(boardCard{})
 		w.typing.deliveryRev, w.typing.manualShown = "", manualTurn{}
+		// Continue in the palette acts on what this Console shows.
+		if b.Paused != nil {
+			w.boardUI.shownContinue.pause = b.Paused.Revision
+		}
+		if b.Decision != nil && (b.Decision.Resume || b.Decision.Kind == decisionRequirements) {
+			w.boardUI.shownContinue.decision = b.Decision.Revision
+		}
 		if w.screen != nil {
 			w.screen.clock = headerClock{}
 		}
@@ -763,7 +770,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	}
 	var revision, pauseRevision string
 	lines := renderHome(v, b, p, cols, rows, &revision, &pauseRevision)
-	// Retry delivery advertises y alone. Enter still opens chat.
+	// Enter alone still opens the chat; y asks first.
 	w.typing.deliveryRev = ""
 	if p.kind == "delivery" {
 		w.typing.deliveryRev, pauseRevision = pauseRevision, ""
@@ -1129,7 +1136,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		if !event.Burst && !w.cardTooNew(event) {
 			w.settleKey(event, func() {
 				if w.boardUI.decisionRev == rev {
-					w.answerFromYouKey(event, rev)
+					w.answerCardKey(event, rev)
 				} else {
 					w.reofferOwnerCard()
 				}
@@ -1339,8 +1346,8 @@ func (w *Workspace) homeYesReady() bool {
 	return homePrimaryOf(w.boardV2(), w.homeIn()).kind != ""
 }
 
-// homeYesKey runs a named Manual action on the settled owner key.
-// Other steps keep their own confirmation or decision card.
+// homeYesKey asks about the step that From you names; Enter a moment later does
+// it. A decision card keeps its own confirmation.
 func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 	p := homePrimaryOf(w.boardV2(), w.homeIn())
 	if w.waitingAnswerNote(p.kind) {
@@ -1351,10 +1358,12 @@ func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 		return
 	}
 	if p.kind == "delivery" {
-		if !event.Burst && w.typing.deliveryRev != "" {
-			if z, ok := w.currentPause(w.typing.deliveryRev); ok {
-				w.runPauseAction("pause/continue", z)
-			}
+		if rev := w.typing.deliveryRev; !event.Burst && rev != "" {
+			w.askKeyStep(event, p.label, func() {
+				if z, ok := w.currentPause(rev); ok {
+					w.runPauseAction("pause/continue", z)
+				}
+			})
 		}
 		return
 	}
@@ -1368,7 +1377,14 @@ func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 			if event.Burst || (!event.At.IsZero() && w.typing.manualShown != *p.manual) {
 				return
 			}
-			w.homeYesPrimary(ctx, p)
+			w.askKeyStep(event, p.label, func() {
+				now := homePrimaryOf(w.boardV2(), w.homeIn())
+				if now.kind != p.kind || now.manual == nil || *now.manual != *p.manual {
+					w.setOutput(homeStepChangedNote, true)
+					return
+				}
+				w.homeYesPrimary(ctx, now)
+			})
 			return
 		}
 	}
@@ -1378,12 +1394,15 @@ func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 	}
 	w.askKeyStep(event, p.label, func() {
 		if now := homePrimaryOf(w.boardV2(), w.homeIn()); now.kind != p.kind || now.label != p.label {
-			w.setOutput("That changed on the Board, so nothing was done; look again.", true)
+			w.setOutput(homeStepChangedNote, true)
 			return
 		}
 		w.homeYes(ctx)
 	})
 }
+
+// homeStepChangedNote answers an Enter for a step that is not offered any more.
+const homeStepChangedNote = "That changed on the Board, so nothing was done; look again."
 
 // homeYes is y: the safe action the From-you line names, once. A second y
 // within homeYesQuiet does nothing more; with no safe action y says where

@@ -69,7 +69,7 @@ func (l ThreadLayout) Find(query string) []ThreadScroll {
 			}
 		}
 		if t.Cut != "" {
-			check(ThreadScroll{turn: t.ID, outcome: true}, t.Cut+" "+vm.CutOffAdvice)
+			check(ThreadScroll{turn: t.ID, outcome: true}, t.Cut+" "+vm.CutOffAdviceFor(t.Cut))
 		}
 		for i, line := range l.view.Merges[t.ID] {
 			check(ThreadScroll{turn: t.ID, outcome: true, section: mergeRow, offset: i}, line)

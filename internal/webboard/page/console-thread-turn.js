@@ -86,7 +86,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput) {
         if (b.kind === "text" && b.text) lines.push("Marshal: " + b.text);
         else if (["note", "tool_group", "tool_use"].includes(b.kind)) lines.push(summary(b));
       }
-      if (turn.cut) lines.push(turn.cut, turn.advice || "");
+      if (turn.cut) lines.push(turn.cut, ...(turn.advice ? [turn.advice] : []));
       if (turn.after) lines.push(turn.after);
     }
     return {text: lines.join("\n\n"), count: turns.length};

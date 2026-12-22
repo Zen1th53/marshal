@@ -261,6 +261,17 @@ func (s *MarshalService) stoppedAttemptOf(ctx context.Context, run marshal.Run, 
 	return attemptNotStopped
 }
 
+// ownerStopped reports whether the owner's Stop, not a failure, ended the
+// worker of an Auto task. Either the run or its execution records the stop
+// first. In Manual a stopped build has its own Continue.
+func (s *MarshalService) ownerStopped(ctx context.Context, run marshal.Run, task marshal.Task) bool {
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return false
+	}
+	return run.Pause != nil && strings.HasPrefix(run.Pause.Reason, "operator requested stop") ||
+		s.stoppedAttemptOf(ctx, run, task) == attemptWorkerEnded
+}
+
 // restartStoppedTask sends a task whose attempt the stop ended back to be
 // dispatched, once the run continues. That is no failure and no rework, and
 // starting again uses up no automatic retry. The stopped attempt keeps its
