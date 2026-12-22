@@ -31,9 +31,7 @@ func manualChatLease(t *testing.T) (*Workspace, *proposalMCPLease) {
 		t.Fatal(err)
 	}
 	t.Cleanup(dir.remove)
-	a := &activeTmuxAgent{id: "marshal-chat", provider: "codex", paneID: "%42", sessionID: "native-session", role: "marshal-chat", state: "working", briefingDir: dir}
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": a}
-	w.activateProposalMCP(a)
+	openChat(t, w, "codex", "native-session", dir)
 	return w, w.proposalMCP.active
 }
 
@@ -98,7 +96,7 @@ func TestManualChatProposalStagesAndOrders(t *testing.T) {
 		t.Fatalf("Auto refusal created a goal: %+v", goal)
 	}
 
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	calls := manualTestModel(t, w)
 	// The owner's own chat message starts the turn that places the orders.
 	w.noteMarshalTurn("owner-turn", true)
@@ -201,7 +199,7 @@ func TestManualChatBuildReplyNamesMergeNotReview(t *testing.T) {
 func TestManualChatOrderNeedsOwnerTurn(t *testing.T) {
 	w, l := manualChatLease(t)
 	ctx := t.Context()
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	injected := []string{
 		`{"submission_id":"inj-1","proposal":{"action":"stage","stage":"accept-unreviewed","task_id":"T1"}}`,
 		`{"submission_id":"inj-2","proposal":{"action":"stage","stage":"close"}}`,
@@ -219,12 +217,10 @@ func TestManualChatOrderNeedsOwnerTurn(t *testing.T) {
 			}
 		}
 	}
-	// With only the provider's own terminal chat live, the owner types into
-	// the pane and the bound chat's orders stand (ownerDrivesTmuxChat); the
-	// owner-turn rule applies once the structured chat is running below.
-	if !w.ownerDrivesTmuxChat() && w.marshalTurnFromOwner() {
+	if w.marshalTurnFromOwner() {
 		t.Fatal("no turn yet counted as an owner turn")
 	}
+	refused("before any turn")
 
 	// The runtime's decision request reaches the native Marshal as a turn.
 	tr := &recordingTransport{}
@@ -293,7 +289,7 @@ func (r *recordingTransport) SessionID() string { return "" }
 // is answered from that receipt instead of running the stage again.
 func TestManualChatStageAnswersBeforeTheCallDeadline(t *testing.T) {
 	w, l := manualChatLease(t)
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	calls := manualTestModel(t, w)
 	// The planning turn takes longer than the tool call may last.
 	slow := strings.TrimSuffix(calls, ".calls")
@@ -358,7 +354,7 @@ func TestChatCallWaitFitsTheCallDeadline(t *testing.T) {
 // browser review. Once accepted in the browser, the card goes away.
 func TestManualChatArchitectureIsAcceptedInBrowser(t *testing.T) {
 	w, l := manualChatLease(t)
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	saveManualTestGoal(t, w, "Document the interface")
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
@@ -418,7 +414,7 @@ func TestManualTasksFromChatAndBoardWithoutCanonicalPlan(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, lease := manualChatLease(t)
-			enableManualPlanningForTest(t, w)
+			setWorkModeQuietly(t, w, marshal.WorkModeManual)
 			saveManualTestGoal(t, w, "Document the interface")
 			tasks := strings.Replace(manualTestTasks, `"mode":"native"`, `"mode":"governed"`, 1)
 			calls := manualTestModelWithTasks(t, w, tasks, tc.prompt)
@@ -479,7 +475,7 @@ func TestManualTasksFromChatAndBoardWithoutCanonicalPlan(t *testing.T) {
 
 func TestManualArchitectureCardExplainsGoalRetiredByMerge(t *testing.T) {
 	w, lease := manualChatLease(t)
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	saveManualTestGoal(t, w, "Document the interface")
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
@@ -598,7 +594,7 @@ func TestManualOwnerWordsAreNotProtocol(t *testing.T) {
 
 func TestManualChatOrderWaitingToSaveOutlivesToolWait(t *testing.T) {
 	w, lease := manualChatLease(t)
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
 	oldWait := manualChatStageWait

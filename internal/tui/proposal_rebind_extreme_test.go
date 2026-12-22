@@ -59,9 +59,8 @@ func TestRestartedMarshalChatRebindsOpenRequests(t *testing.T) {
 	}
 
 	// The Board restarts the chat in place: the old lease retires, a new
-	// one is minted and bound to the same marshal-chat window.
-	a := w.tmuxActiveWins["marshal-chat"]
-	w.retireProposalMCPForResume(a)
+	// one is minted and bound to the chat that replaces it.
+	w.retireProposalMCPForResume(old.dir)
 	w.chatRestarted()
 	newCfg := bindWorkspaceMCP(t, w)
 	live := w.proposalMCP.active
@@ -117,7 +116,6 @@ func TestRestartedMarshalChatRebindsOpenRequests(t *testing.T) {
 		t.Fatalf("carried submission not applied: %+v %v", settings, err)
 	}
 
-	openQuietChat(w, "codex")
 	var b vm.Board
 	w.collectV2Chat(&b)
 	if !b.Chat.Bound || b.Chat.Restarts != 1 || b.Chat.Resent != 1 || b.Chat.ReboundAt.IsZero() || !b.Marshal.ChatBound {
@@ -132,7 +130,7 @@ func TestLateDeliveredRequestStillAnswerable(t *testing.T) {
 	w, l, cfg := liveMCPFixture(t)
 	req := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "session", Reason: "inspect"}
 	registered := time.Now().Add(-10 * time.Minute)
-	p := &buildPendingDecision{request: req, provider: "claude", paneID: nativeChatPane, launchID: l.id, deadline: registered.Add(time.Minute), window: time.Minute, text: "Decision request"}
+	p := &buildPendingDecision{request: req, provider: "claude", launchID: l.id, deadline: registered.Add(time.Minute), window: time.Minute, text: "Decision request"}
 	w.permissions.build.pending = map[string]*buildPendingDecision{"late": p}
 
 	// Still undelivered past its deadline: polling keeps it open.
@@ -193,7 +191,6 @@ func TestQuitKeepsMarshalChatSubmissionsForNextStart(t *testing.T) {
 	if stored, err = next.store.MCPProposal(t.Context(), next.projectID, waiting.OccurrenceID); err != nil || stored.State != "admitted" {
 		t.Fatalf("start-up recovery expired the kept submission: %+v %v", stored, err)
 	}
-	next.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", provider: old.provider, paneID: "%43", sessionID: "native-session"}}
 	bindWorkspaceMCP(t, next)
 	live := next.proposalMCP.active
 	if live == nil || live.id == old.id {

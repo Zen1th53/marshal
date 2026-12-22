@@ -146,11 +146,7 @@ func TestNativePlanningLaunchPacketCannotReplaceFreshMCPRead(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := &activeTmuxAgent{id: "marshal-chat", provider: "codex", paneID: "%42", sessionID: "second-native-session", role: "marshal-chat", state: "working", briefingDir: dir}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = a
-	w.tmuxMu.Unlock()
-	w.activateProposalMCP(a)
+	openChat(t, w, "codex", "second-native-session", dir)
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
@@ -375,9 +371,7 @@ func TestNativePlanningLeaseReadRevalidatedOneShotBeforeDraftEffect(t *testing.T
 					t.Fatal(err)
 				}
 			case "foreign-session":
-				w.tmuxMu.Lock()
-				w.tmuxActiveWins["marshal-chat"].sessionID = "foreign-session"
-				w.tmuxMu.Unlock()
+				openedChat(t, w).setSession("foreign-session")
 			case "revoked-lease":
 				w.revokeProposalLease(lease)
 			}

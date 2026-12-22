@@ -16,7 +16,6 @@ import (
 func TestProcess05AnsweredBatchSettlesOnceWithoutRenewingTransportQuestions(t *testing.T) {
 	w, original := process05QuestionFixture(t)
 	cfg := bindWorkspaceMCP(t, w)
-	fakeCodexDecisionPane(t, "pasted")
 	for _, req := range original {
 		if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: strings.TrimPrefix(req.Object, "/marshal approve-task "), who: "MARSHAL runtime"}); err != nil {
 			t.Fatal(err)
