@@ -362,27 +362,7 @@ func (w *Workspace) journalChatHistory(ctx context.Context, conversation string,
 	if err != nil || reply.Journal == nil {
 		return nil
 	}
-	var v chat.View
-	for _, r := range reply.Journal.Records {
-		at, id, text := r.At.Local(), string(r.Message), string(r.Text)
-		switch {
-		case r.State == "running":
-			visible, role := nativeChatVisibleText(text), chat.You
-			if visible != text {
-				role = chat.Note
-			}
-			v.Append(chat.Entry{Role: role, At: at, Text: visible, MessageID: string(r.Turn)})
-		case r.ParentCall != "":
-		case r.Kind == string(chattransport.EventTextDelta):
-			v.Delta(at, id, text)
-		case r.Kind == string(chattransport.EventText):
-			v.Final(at, id, text)
-		case r.Kind == string(chattransport.EventResult):
-			v.EndTurn()
-		}
-	}
-	v.EndTurn()
-	entries := v.Entries()
+	entries, _ := journalChatEntries(reply.Journal.Records)
 	return entries[max(0, len(entries)-limit):]
 }
 

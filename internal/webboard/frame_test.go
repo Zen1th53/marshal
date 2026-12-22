@@ -527,6 +527,8 @@ var retained = map[string]string{
 	"Frame.thread":              "optional conversation snapshot pending an authorized replay source",
 	"Thread.resync":             "warn the conversation view about gaps in replay",
 	"Thread.turns":              "ordered rows for the optional conversation view",
+	"ThreadTurn.cut":            "why an answer ends in the middle, in the conversation view",
+	"ThreadTurn.advice":         "what the owner can do about a cut answer, in the conversation view",
 	"ThreadTurn.blocks":         "ordered text and tool rows for the optional conversation view",
 	"Frame.firstUse":            "optional readiness card pending browser integration",
 	"FirstUse.engines":          "current dispatch readiness for the first-use card",

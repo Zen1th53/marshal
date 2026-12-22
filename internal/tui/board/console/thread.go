@@ -80,7 +80,7 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 			case chattransport.EventText:
 				l.space(key)
 				l.message(key, b.Text, false, b.State == vm.ThreadStreaming)
-				if b.State != vm.ThreadStreaming && b.State != vm.ThreadComplete {
+				if b.State != vm.ThreadStreaming && b.State != vm.ThreadComplete && turn.Cut == "" {
 					l.state(key, b.State)
 				}
 				tool = false
@@ -91,6 +91,12 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 				l.tool(key, b, v.Expanded[b.ID])
 				tool = true
 			}
+		}
+		if turn.Cut != "" {
+			key = ThreadScroll{turn: turn.ID, outcome: true}
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + turn.Cut, tone: threadWarn},
+				threadRow{ThreadScroll: key, text: "  " + vm.CutOffAdvice, tone: threadDim})
+			continue
 		}
 		if turn.State != vm.ThreadComplete || len(turn.Blocks) == 0 {
 			l.state(ThreadScroll{turn: turn.ID}, turn.State)

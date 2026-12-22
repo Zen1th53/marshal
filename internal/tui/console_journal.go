@@ -494,6 +494,7 @@ func journalThreadRecord(session string, r control.JournalRecord) vm.ThreadRecor
 	out := vm.ThreadRecord{SessionID: session}
 	if r.State != "" {
 		out.Turn, out.State = chattransport.Turn{ID: string(r.Turn), Text: string(r.Text), Owner: true}, vm.ThreadState(r.State)
+		out.CutBy = r.CutBy
 		return out
 	}
 	e := chattransport.Event{Kind: chattransport.EventKind(r.Kind), TurnID: string(r.Turn), MessageID: string(r.Message), ToolID: string(r.Call), Text: string(r.Text), IsError: r.Failed}
