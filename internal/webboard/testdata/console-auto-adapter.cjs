@@ -370,7 +370,7 @@ const scenarios = {
     assert.deepEqual(stages, ['PlanDone', 'ArchitectureDone', 'BuildDone', 'ReviewSkipped', 'DeliverDone']);
     assert.ok(p.text().includes('Run the parser checks before relying on it.'));
     assert.equal(p.button('Stop'), undefined);
-    assert.equal(p.visible('textarea').length, 0, 'no note after the result');
+    assert.equal(p.visible('textarea').length, 1, 'the next goal has a field');
     // The mode changes only through the settings preview, after the result.
     await p.button('Manual').click();
     const sent = p.requests.at(-1).body;
@@ -378,6 +378,25 @@ const scenarios = {
     assert.equal(sent.preview, true);
     assert.deepEqual(sent.payload, {key: 'work-mode', value: 'manual'});
     p.view.dispose();
+  },
+
+  // With and without the "What next?" card: a closed run binds no chat, so
+  // the goal goes as Home's own message does.
+  async next() {
+    for (const server of servers) {
+      const p = await mount(server);
+      assert.equal(p.visible('h2')[0].textContent, 'Done, unchecked.');
+      assert.doesNotMatch(p.text(), /needs you/);
+      const box = p.visible('textarea')[0];
+      assert.ok(box, 'no field for the next goal');
+      assert.equal(box.placeholder, 'Tell Marshal the next goal');
+      box.value = 'Add a --version flag';
+      await p.button('Send').click();
+      const sent = p.requests.at(-1).body;
+      assert.deepEqual([sent.action, sent.text], ['say', 'Add a --version flag']);
+      assert.equal(box.value, '');
+      p.view.dispose();
+    }
   },
 
   async lifecycle() {
