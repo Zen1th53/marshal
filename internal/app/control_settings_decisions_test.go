@@ -123,10 +123,10 @@ func TestSettingsSayWhatMarshalWouldChoose(t *testing.T) {
 	)
 	want := map[string]string{
 		// Settings shows a model and its effort as one row.
-		"opencode-worker-model":   " · model: " + model + " · effort: " + effort,
-		"opencode-worker-effort":  " · " + effort,
-		"agy-worker-model":  " · effort: " + open,
-		"agy-worker-effort": " · " + open,
+		"opencode-worker-model":  " · model: " + model + " · effort: " + effort,
+		"opencode-worker-effort": " · " + effort,
+		"agy-worker-model":       " · effort: " + open,
+		"agy-worker-effort":      " · " + open,
 	}
 	lines := []string{"opencode-worker-effort", "opencode-worker-model", "agy-worker-effort"}
 	// The governed edition fixes the limits, so nothing is said about them.
@@ -227,5 +227,28 @@ func TestSettingsWithANewerOrBrokenLog(t *testing.T) {
 				t.Error(err)
 			}
 		})
+	}
+}
+
+// The Marshal's own model may be saved for another provider: it is not in use,
+// and that is not a change since the last look.
+func TestSettingsReasonForTheMarshalsOwnModel(t *testing.T) {
+	const key = settingscatalog.MarshalModelKey
+	stored := store.SettingDecisionValue{State: store.SettingValueSet, Text: "synthetic-model"}
+	d := store.SettingDecision{Key: key, Edition: "governed", Stored: stored, Effective: settingValue("provider default"), Proposed: settingValue("provider default")}
+	if marshal.ManualSafeguardsOptional {
+		d.Edition = "default"
+	}
+	row := settingscatalog.Row{Key: key, Value: "synthetic-model", Effective: "synthetic-model"}
+	if c := settingChoice(d, row); c.State != control.SettingChoiceMade || !c.Same {
+		t.Errorf("saved for another provider: %+v", c)
+	}
+	d.Effective = stored
+	if c := settingChoice(d, row); c.State != control.SettingChoiceMade || c.Same || c.Value != "" {
+		t.Errorf("left to the provider: %+v", c)
+	}
+	row.Value, row.Effective = "another", "another"
+	if c := settingChoice(d, row); c.State != control.SettingChoiceOutdated {
+		t.Errorf("changed since: %+v", c)
 	}
 }

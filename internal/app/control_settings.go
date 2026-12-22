@@ -139,7 +139,13 @@ func settingChoice(d store.SettingDecision, row settingscatalog.Row) control.Set
 	if marshal.ManualSafeguardsOptional {
 		edition = "default"
 	}
-	if d.Edition != edition || d.Effective.State != store.SettingValueUnknown && d.Effective.Text != row.Effective {
+	same := d.Effective.State == store.SettingValueUnknown || d.Effective.Text == row.Effective
+	ownModel := row.Key == settingscatalog.MarshalModelKey || row.Key == settingscatalog.MarshalEffortKey
+	if ownModel && d.Stored.State != store.SettingValueUnknown {
+		// A choice made for another provider is saved but not in use.
+		same = d.Stored.Text == row.Value
+	}
+	if d.Edition != edition || !same {
 		c.State = control.SettingChoiceOutdated
 		return c
 	}
@@ -147,7 +153,7 @@ func settingChoice(d store.SettingDecision, row settingscatalog.Row) control.Set
 	if d.Proposed.State == store.SettingValueSet || d.Proposed.State == store.SettingValueUnset {
 		c.State, c.Value = control.SettingChoiceMade, d.Proposed.Text
 		c.Same = d.Proposed == d.Effective
-		if settingscatalog.IsWorkerDefaultKey(d.Key) && c.Value == "none" {
+		if settingscatalog.IsWorkerDefaultKey(d.Key) && c.Value == "none" || ownModel && c.Value == "provider default" {
 			c.Value = ""
 			c.Same = c.Same || d.Effective.State == store.SettingValueUnset
 		}

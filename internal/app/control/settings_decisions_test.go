@@ -44,7 +44,7 @@ func TestSettingReasonsInWords(t *testing.T) {
 			t.Errorf("no text for %s", code)
 		}
 	}
-	for _, code := range []string{"owner-kept", "owner-set", "saved-value", "unreadable-history"} {
+	for _, code := range []string{"owner-kept", "owner-set", "saved-value", "unreadable-history", "launch-environment"} {
 		if _, ok := settingOwnerWords[code]; !ok {
 			t.Errorf("no text for %s", code)
 		}

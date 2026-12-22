@@ -110,6 +110,7 @@ var settingPassedOverWords = map[string]string{
 }
 
 var settingOwnerWords = map[string]string{
+	"launch-environment": "this launch sets the value in use",
 	"owner-kept":         "you chose to keep the value in use",
 	"owner-set":          "you set the value in use",
 	"saved-value":        "the project has its own saved value",
