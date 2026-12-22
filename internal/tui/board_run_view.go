@@ -1883,6 +1883,9 @@ func (w *Workspace) handleHomePageKey(event KeyEvent) bool {
 // with nothing on the page changing, so the next key was typed into the
 // chat unseen.
 func (w *Workspace) enterPageRow(page, sel string) {
+	if worker, lane := strings.CutPrefix(sel, "lane:"); lane && w.openLane(worker) {
+		return
+	}
 	b := w.boardV2()
 	if page == homePageRun {
 		b = terminalWorkerRates(b, w.palette)

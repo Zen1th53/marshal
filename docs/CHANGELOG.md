@@ -27,6 +27,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - **Advanced** adds pages for architecture, logs, tasks, reviews, limits, the computer and settings to the Console.
 - On a project with no work yet, the Console names a missing program and gives the install command or link. Marshal never installs anything itself.
 - Under `marshal serve`, the terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
+- A terminal attached to `marshal serve` runs your commands and orders in that Marshal and shows its cards and results.
 - Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation.
 - The message line lists Marshal's commands with `/`, finds project files with `@` and, in the terminal, brings back what you wrote earlier with `↑`.
 - When the provider of the Marshal chat reaches its limit, messages that wait say until when and go out once after the reset. If the reset is not known, they stay until you send one.
@@ -78,6 +79,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Pausing a run that is already paused answers that it is already paused, not "Stop requested."
 - A delivered Auto run records that its final check passed on the delivered commit, so the Board can say so.
 - After you stop a run while a worker builds, Continue starts the stopped task again in a fresh session and the goal goes on. It no longer ends in “previous task lane attempt is READY”. A stop uses up no automatic retry, the stopped worker's files stay in their folder, and a task that an earlier version left stuck this way starts with Retry.
+- Continue also works when Stop came at the moment a task's worktree was being made. The task no longer stays blocked with “branch … already exists without its task worktree”. Marshal lets the worktree finish, and it repairs one that a crash or an earlier version left half made, as long as it holds nothing but the project's own files. A half-made folder is moved aside, not deleted, and a branch with commits is never touched.
+- Stop no longer hangs when it comes at the moment Marshal asks a provider's CLI for its version.
 - A run closed without delivery ticks only the stages that every task went through. It no longer shows build, review and merge as done.
 - Closing a run without delivery names a branch only when that branch holds the work. If nothing was merged, Marshal says so and names the branch or folder that holds the unfinished work.
 - In Manual, orders written behind “Save the goal: …” are no longer saved as part of the goal. “Save the goal: a tide command. Make one task for it and build it.” saves the goal, says what it saved, and passes the message on to the Marshal. If the goal and the orders cannot be told apart, the Marshal gets the whole message and nothing is saved.
@@ -103,7 +106,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Known limits
 
 - tmux is still required.
-- A terminal attached to `marshal serve` does not show the Marshal's question cards or the results of your orders. The Web Board does.
+- A terminal attached to `marshal serve` does not show the card about old worker records. The Web Board does.
 - Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
 - The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.

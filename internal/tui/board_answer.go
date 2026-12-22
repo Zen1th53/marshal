@@ -314,6 +314,9 @@ func answerTaskDropped(text string, b model.Board) bool {
 func (v boardVisual) answerOverlay(text string, isError bool, w, h, scroll int) ([]string, int) {
 	inner := max(1, w-4-boxInset(w))
 	title := " ANSWER "
+	if name, output, ok := strings.Cut(text, "\n"); ok && strings.HasPrefix(name, workerTranscriptTitle) {
+		title, text = " "+strings.TrimPrefix(name, workerTranscriptTitle)+" ", output
+	}
 	privateLink := isWebLinkReply(text)
 	if privateLink {
 		title = " WEB BOARD LINK "

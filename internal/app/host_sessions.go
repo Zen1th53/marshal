@@ -80,8 +80,10 @@ type HostConversation struct {
 	ProviderSession string `json:"provider_session,omitempty"`
 	// Generation is the number of its last provider process. It is recorded
 	// before that process starts, so a number is never used twice.
-	Generation uint64    `json:"generation"`
-	At         time.Time `json:"-"` // of the newest record
+	Generation uint64 `json:"generation"`
+	// Title is the provider's own title of the conversation, masked, or empty.
+	Title string    `json:"title,omitempty"`
+	At    time.Time `json:"-"` // of the newest record
 	// Limit is the provider's limit that its messages wait for, if there is one.
 	Limit *HostLimit `json:"limit,omitempty"`
 	// Recovery says what a crash or a refused start left to decide.
@@ -237,6 +239,9 @@ func (s *HostSessions) note(ctx context.Context, c HostConversation) error {
 func (s *HostSessions) noteLocked(ctx context.Context, c HostConversation) error {
 	if s.journal == nil {
 		return os.ErrClosed
+	}
+	if c.Title == "" {
+		c.Title = s.known[c.ID].Title
 	}
 	c.Limit = s.known[c.ID].Limit // only setLimit changes it
 	payload, err := json.Marshal(c)
@@ -1356,6 +1361,7 @@ func (c *HostSession) see(seen chattransport.Observation) {
 	}
 	switch seen.Event.Kind {
 	case chattransport.EventFacts:
+		c.learnTitle()
 		c.publish()
 		return
 	case chattransport.EventAskWithdrawn:
@@ -1427,6 +1433,25 @@ func (c *HostSession) learnProviderSession(seen chattransport.Observation) {
 	changed := seen.Event.SessionID != "" && seen.Generation == c.conversation.Generation && c.conversation.ProviderSession != seen.Event.SessionID
 	if changed {
 		c.conversation.ProviderSession = seen.Event.SessionID
+	}
+	conversation := c.conversation
+	c.mu.Unlock()
+	if changed {
+		c.save(func(ctx context.Context) error { return c.sessions.note(ctx, conversation) })
+	}
+}
+
+// learnTitle keeps the provider's title, so that the list has it when the
+// conversation is not open.
+func (c *HostSession) learnTitle() {
+	c.mu.Lock()
+	facts, _ := c.facts.Facts()
+	c.mu.Unlock()
+	title := c.outbox.mask(chattransport.OneLine(facts.Title, sessionTitleRunes))
+	c.mu.Lock()
+	changed := title != "" && title != c.conversation.Title
+	if changed {
+		c.conversation.Title = title
 	}
 	conversation := c.conversation
 	c.mu.Unlock()

@@ -874,11 +874,20 @@ func (s *Session) Interrupt(ctx context.Context, owner chattransport.TurnID) err
 // Fork copies a conversation. The copy stays with no process: whoever wants to
 // go on with it resumes it.
 func (s *Session) Fork(ctx context.Context, ref chattransport.SessionRef) (chattransport.SessionRef, error) {
+	g, err := s.copier(ctx, ref)
+	if err != nil {
+		return chattransport.SessionRef{}, err
+	}
+	return g.fork(ctx, ref, "")
+}
+
+// copier returns the process that can copy a session now.
+func (s *Session) copier(ctx context.Context, ref chattransport.SessionRef) (*generation, error) {
 	if strings.TrimSpace(ref.ID) == "" {
-		return chattransport.SessionRef{}, chattransport.Refuse(errors.New("no session to copy"))
+		return nil, chattransport.Refuse(errors.New("no session to copy"))
 	}
 	if err := ctx.Err(); err != nil {
-		return chattransport.SessionRef{}, chattransport.Refuse(err)
+		return nil, chattransport.Refuse(err)
 	}
 	s.mu.Lock()
 	g, err := s.usableLocked()
@@ -886,12 +895,16 @@ func (s *Session) Fork(ctx context.Context, ref chattransport.SessionRef) (chatt
 		err = chattransport.Refuse(fmt.Errorf("%w: message %s", chattransport.ErrTurnBusy, g.turn.owner))
 	}
 	s.mu.Unlock()
-	if err != nil {
-		return chattransport.SessionRef{}, err
+	return g, err
+}
+
+// fork copies a session up to and including the turn last, or all of it.
+func (g *generation) fork(ctx context.Context, ref chattransport.SessionRef, last string) (chattransport.SessionRef, error) {
+	params := map[string]any{"threadId": ref.ID, "cwd": g.dir, "approvalsReviewer": "user", "excludeTurns": true}
+	if last != "" {
+		params["lastTurnId"] = last
 	}
-	raw, err := g.request(ctx, "thread/fork", map[string]any{
-		"threadId": ref.ID, "cwd": g.dir, "approvalsReviewer": "user", "excludeTurns": true,
-	})
+	raw, err := g.request(ctx, "thread/fork", params)
 	var reply struct {
 		Thread struct {
 			ID string `json:"id"`

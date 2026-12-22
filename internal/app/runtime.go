@@ -109,6 +109,7 @@ type Runtime struct {
 	permissionSink             func(permission.Request)
 	ownerDeliveries            sync.Map
 	backgroundChecks           backgroundChecks
+	taskStates                 taskStatesRefresh
 	layout                     project.Layout
 	admittedProjectIdentity    projectid.ID
 	store                      *store.Store
@@ -146,6 +147,8 @@ type Runtime struct {
 
 	// workerBeats are the governed worker attempts in flight (worker_liveness.go).
 	workerBeats workerBeatRegistry
+	// workerOutputs is what those workers print (host_worker_output.go).
+	workerOutputs workerOutputs
 	// limitWaits measures how long provider limits last (measurements.go).
 	limitWaits measure.LimitWaits
 	// launchSupervision is built once per runtime (marshal_launch_supervision.go).
@@ -1060,6 +1063,7 @@ func (r *Runtime) Close() error {
 		}
 		r.honeypotMu.Unlock()
 		if r.store != nil {
+			r.taskStates.stop() // its last write reads the store
 			r.closeErr = errors.Join(r.closeErr, r.store.Close())
 			return r.closeErr
 		}
