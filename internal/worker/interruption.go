@@ -21,10 +21,10 @@ func ProcessInterruption(state *os.ProcessState, sleepAtStart time.Duration) mod
 	}
 	signal := status.Signal()
 	if !status.Signaled() {
-		if runtime.GOOS != "linux" {
+		if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 			return 0
 		}
-		// The Linux process supervisor reaps its child and returns the
+		// The process supervisor reaps its child and returns the
 		// child's signal as a conventional 128+signal exit status.
 		signal = syscall.Signal(state.ExitCode() - 128)
 		switch signal {

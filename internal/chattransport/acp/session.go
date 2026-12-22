@@ -1,0 +1,1026 @@
+package acp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/usage"
+)
+
+const (
+	protocolVersion = 1
+
+	// stopGrace is how long an agent may use to end by itself after its input
+	// closed; stopWait bounds the wait for a killed one to be reaped.
+	stopGrace = time.Second
+	stopWait  = 5 * time.Second
+
+	maxAsks      = 64       // permission requests waiting at one time
+	maxTools     = 256      // tool calls remembered at one time
+	maxToolBytes = 64 << 20 // bytes of their input; past either, all are forgotten
+	maxText      = 1 << 20  // bytes collected before a text block is cut
+)
+
+var (
+	// ErrSignIn means that the agent wants the owner to sign in first. The
+	// session never signs in by itself.
+	ErrSignIn = errors.New("the provider needs a sign-in")
+	// errChoice refuses an answer the agent gave no option for.
+	errChoice = errors.New("the provider offers no permission for this one time only")
+)
+
+// Options is what an adapter knows about its provider.
+type Options struct {
+	// Name is the provider's name for messages and permission requests.
+	Name string
+	// Command are the arguments that start the protocol. They come before
+	// the arguments of the chattransport.Session.
+	Command []string
+	// Version is Marshal's version, which the agent is told.
+	Version string
+	// MCPServers are the servers the agent connects to in every session.
+	MCPServers []MCPServer
+	// KnownResume says that this provider can continue a saved session. It
+	// only answers Capabilities before the agent runs; then what the agent
+	// advertises replaces it.
+	KnownResume bool
+}
+
+// MCPServer is a tool server that the agent starts on its own pipes.
+type MCPServer struct {
+	Name    string
+	Command string
+	Args    []string
+	Env     []EnvVar
+}
+
+// EnvVar is one variable of an MCPServer.
+type EnvVar struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// MarshalJSON writes empty lists as lists, which the protocol requires.
+func (m MCPServer) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Name    string   `json:"name"`
+		Command string   `json:"command"`
+		Args    []string `json:"args"`
+		Env     []EnvVar `json:"env"`
+	}{m.Name, m.Command, append([]string{}, m.Args...), append([]EnvVar{}, m.Env...)})
+}
+
+// Session is the SessionDriver of any agent that speaks the protocol. Each
+// generation is one agent process with one session in it.
+//
+// Assistant text arrives in pieces without an end mark. Each piece is an
+// EventTextDelta, and the whole is an EventText as soon as the agent goes on to
+// something else: another message, a thought, a tool call or the end of the
+// turn.
+type Session struct {
+	options Options
+	runner  chattransport.Runner
+	out     chan chattransport.Observation
+	life    context.Context // ends with Close
+	end     context.CancelFunc
+
+	closeOnce sync.Once
+	closeErr  error
+
+	emitMu sync.Mutex // orders the stream and guards closing it
+	shut   bool
+
+	mu        sync.Mutex
+	session   chattransport.Session
+	caps      chattransport.Capabilities
+	started   bool
+	launching bool
+	closed    bool
+	next      uint64      // number of the next generation
+	cur       *generation // the last one that got a session
+	last      *generation // the last process, with or without a session
+}
+
+// generation is one agent process.
+type generation struct {
+	s      *Session
+	proc   chattransport.Process
+	client *client
+	reaped chan struct{}
+	ended  error // why it ended; read it after reaped is closed
+
+	// Set once, on the reading goroutine, before ready.
+	number uint64
+	id     string // the agent's session ID
+
+	// Session.mu guards these.
+	ready     bool // it has a session
+	abandoned bool // it must not get one any more
+	over      bool // it takes no more work
+	running   chattransport.TurnID
+	sent      bool                 // the running turn is on its way to the agent
+	stopping  chattransport.TurnID // the turn the owner interrupted
+	asks      map[string]pendingAsk
+	askSeq    int
+
+	// Only the reading goroutine uses these.
+	text      textBlock
+	texts     int
+	tools     map[string]*toolCall
+	toolBytes int
+}
+
+type textBlock struct {
+	open  bool
+	agent string // the agent's message ID, which it may leave out
+	id    string
+	turn  chattransport.TurnID
+	text  strings.Builder
+}
+
+// pendingAsk is a permission request the agent waits for.
+type pendingAsk struct {
+	id     json.RawMessage
+	turn   chattransport.TurnID
+	allow  string // the option for this one time; "" when there is none
+	reject string
+}
+
+// New returns an unstarted session driver.
+func New(o Options, d chattransport.DriverOptions) *Session {
+	if d.Runner == nil {
+		d.Runner = chattransport.ExecRunner{}
+	}
+	if d.Generation == 0 {
+		d.Generation = 1
+	}
+	s := &Session{
+		options: o, runner: d.Runner, next: d.Generation,
+		out:  make(chan chattransport.Observation, 512),
+		caps: capabilities(o.KnownResume),
+	}
+	s.life, s.end = context.WithCancel(context.Background())
+	return s
+}
+
+// capabilities are the actions of the protocol: interrupting and permission
+// requests belong to every agent, continuing a session has to be advertised.
+func capabilities(resume bool) chattransport.Capabilities {
+	return chattransport.Capabilities{Interrupt: true, Permissions: true, Resume: resume}
+}
+
+func (s *Session) Capabilities() chattransport.Capabilities {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.caps
+}
+
+func (s *Session) Events() <-chan chattransport.Observation { return s.out }
+
+func (s *Session) Start(ctx context.Context, session chattransport.Session) error {
+	s.mu.Lock()
+	switch {
+	case s.closed:
+		s.mu.Unlock()
+		return chattransport.Refuse(chattransport.ErrDriverClosed)
+	case s.started || s.launching:
+		s.mu.Unlock()
+		return chattransport.Refuse(chattransport.ErrAlreadyStarted)
+	}
+	s.launching = true
+	s.mu.Unlock()
+	return s.launch(ctx, session)
+}
+
+func (s *Session) Resume(ctx context.Context, ref chattransport.SessionRef) error {
+	if strings.TrimSpace(ref.ID) == "" {
+		return chattransport.Refuse(errors.New("no session to resume"))
+	}
+	s.mu.Lock()
+	switch {
+	case s.closed:
+		s.mu.Unlock()
+		return chattransport.Refuse(chattransport.ErrDriverClosed)
+	case !s.started || s.launching:
+		s.mu.Unlock()
+		return chattransport.Refuse(chattransport.ErrNotRunning)
+	case !s.caps.Resume:
+		s.mu.Unlock()
+		return s.unsupported("resuming a session")
+	}
+	s.launching = true
+	s.cur.finishLocked()
+	session := s.session
+	s.mu.Unlock()
+	session.SessionID = ref.ID
+	return s.launch(ctx, session)
+}
+
+func (s *Session) unsupported(action string) error {
+	return chattransport.Unsupported(s.options.Name, action)
+}
+
+// launch starts one process and opens its session. The caller has set
+// launching, which keeps every other launch and every turn out.
+func (s *Session) launch(ctx context.Context, session chattransport.Session) error {
+	return s.launched(s.tryLaunch(ctx, session))
+}
+
+// launched is the end of a launch.
+func (s *Session) launched(err error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		// After a success launching was cleared with the first event, and by
+		// now it can belong to the next launch.
+		s.launching = false
+		if s.closed {
+			err = chattransport.ErrDriverClosed
+		}
+		// No turn can have reached a process that has no session.
+		return chattransport.Refuse(err)
+	}
+	return nil
+}
+
+func (s *Session) tryLaunch(ctx context.Context, session chattransport.Session) error {
+	if strings.TrimSpace(session.Binary) == "" {
+		return fmt.Errorf("%w: no %s binary", chattransport.ErrUnqualified, s.options.Name)
+	}
+	if !filepath.IsAbs(session.Dir) {
+		return errors.New("the session needs an absolute folder")
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	defer context.AfterFunc(s.life, cancel)()
+
+	// Two processes must never continue one session, so the one before has to
+	// be gone. What it still says is passed on under its own number.
+	s.mu.Lock()
+	before := s.last
+	s.mu.Unlock()
+	if before != nil {
+		if err := before.stop(ctx, stopGrace); err != nil {
+			return err
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	// The process outlives this call, so it does not get the caller's ctx.
+	life, release := context.WithCancel(context.WithoutCancel(ctx))
+	args := append(append([]string{}, s.options.Command...), session.Args...)
+	proc, err := s.runner.Start(life, session.Binary, session.Dir, args, session.Env)
+	if err != nil {
+		release()
+		return fmt.Errorf("start %s: %w", s.options.Name, err)
+	}
+	g := &generation{
+		s: s, proc: proc, reaped: make(chan struct{}),
+		asks: map[string]pendingAsk{}, tools: map[string]*toolCall{},
+	}
+	g.client = newClient(proc.Stdin(), func() { _ = g.stop(context.Background(), stopGrace) })
+	s.mu.Lock()
+	s.last = g
+	s.mu.Unlock()
+	go g.run(release)
+
+	err = g.open(ctx, session)
+	if err == nil {
+		return nil
+	}
+	s.mu.Lock()
+	ready := g.ready
+	g.abandoned = true
+	s.mu.Unlock()
+	if ready {
+		return nil // the session was opened at the same moment
+	}
+	if stopErr := g.stop(context.Background(), 0); stopErr != nil {
+		return errors.Join(err, stopErr)
+	}
+	if errors.Is(err, errLost) && g.ended != nil {
+		return fmt.Errorf("%s ended before it opened a session: %w", s.options.Name, g.ended)
+	}
+	return err
+}
+
+type sessionReply struct {
+	SessionID string `json:"sessionId"`
+	Options   []struct {
+		Category string `json:"category"`
+		Value    any    `json:"currentValue"`
+	} `json:"configOptions"`
+}
+
+// open agrees on the protocol and creates or continues the session.
+func (g *generation) open(ctx context.Context, session chattransport.Session) error {
+	name := g.s.options.Name
+	raw, err := g.client.call(ctx, "initialize", map[string]any{
+		"protocolVersion": protocolVersion,
+		"clientCapabilities": map[string]any{
+			"fs":       map[string]bool{"readTextFile": false, "writeTextFile": false},
+			"terminal": false,
+		},
+		"clientInfo": map[string]string{"name": "marshal", "title": "Marshal", "version": g.s.options.Version},
+	})
+	if err != nil {
+		return g.failed("initialize", err)
+	}
+	var hello struct {
+		Version int `json:"protocolVersion"`
+		Agent   struct {
+			Load     bool `json:"loadSession"`
+			Sessions struct {
+				Resume json.RawMessage `json:"resume"`
+			} `json:"sessionCapabilities"`
+		} `json:"agentCapabilities"`
+	}
+	if err := json.Unmarshal(raw, &hello); err != nil {
+		return fmt.Errorf("%w: %s sent an unreadable greeting", chattransport.ErrUnqualified, name)
+	}
+	if hello.Version != protocolVersion {
+		return fmt.Errorf("%w: %s speaks version %d of the protocol, Marshal version %d", chattransport.ErrUnqualified, name, hello.Version, protocolVersion)
+	}
+
+	resume := !absent(hello.Agent.Sessions.Resume)
+	caps := capabilities(resume || hello.Agent.Load)
+	method := "session/new"
+	params := map[string]any{"cwd": session.Dir, "mcpServers": append([]MCPServer{}, g.s.options.MCPServers...)}
+	if session.SessionID != "" {
+		params["sessionId"] = session.SessionID
+		switch {
+		case resume:
+			method = "session/resume"
+		case hello.Agent.Load:
+			// It repeats the whole conversation before its reply. The host
+			// has it already, so nothing is passed on before ready.
+			method = "session/load"
+		default:
+			// A new session instead would silently lose the conversation.
+			return fmt.Errorf("%s: resuming a session is %w", name, chattransport.ErrUnsupported)
+		}
+	}
+	opened := make(chan error, 1)
+	err = g.client.start(ctx, method, params, nil, func(raw json.RawMessage, err error) {
+		opened <- g.opened(session, caps, raw, err)
+	})
+	if err != nil {
+		return g.failed(method, err)
+	}
+	select {
+	case err = <-opened:
+	case <-ctx.Done():
+		err = ctx.Err()
+	case <-g.client.lost:
+		select {
+		case err = <-opened:
+		default:
+			err = errLost
+		}
+	}
+	return g.failed(method, err)
+}
+
+func (g *generation) failed(method string, err error) error {
+	var refused *rpcError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &refused) && refused.Code == codeSignIn:
+		return fmt.Errorf("%s: %w: %w", g.s.options.Name, ErrSignIn, err)
+	}
+	return fmt.Errorf("%s: %s: %w", g.s.options.Name, method, err)
+}
+
+// opened makes this the current generation. It runs on the reading goroutine,
+// so the first thing on the stream is the session.
+func (g *generation) opened(session chattransport.Session, caps chattransport.Capabilities, raw json.RawMessage, err error) error {
+	if err != nil {
+		return err
+	}
+	var reply sessionReply
+	if json.Unmarshal(raw, &reply) != nil {
+		return errors.New("the reply is unreadable")
+	}
+	id := session.SessionID
+	if id == "" {
+		id = reply.SessionID
+	}
+	if id == "" {
+		return errors.New("the reply names no session")
+	}
+	model := ""
+	for _, o := range reply.Options {
+		if v, ok := o.Value.(string); ok && o.Category == "model" && model == "" {
+			model = v
+		}
+	}
+	s := g.s
+	s.mu.Lock()
+	if s.closed || g.abandoned {
+		s.mu.Unlock()
+		return context.Canceled
+	}
+	g.id, g.number, g.ready = id, s.next, true
+	s.next++
+	s.cur, s.caps, s.session = g, caps, session
+	s.started, s.launching = true, false
+	s.mu.Unlock()
+	g.event("", chattransport.Event{Kind: chattransport.EventSession, SessionID: id, Model: model})
+	return nil
+}
+
+// run reads the process to its end and reaps it.
+func (g *generation) run(release context.CancelFunc) {
+	err := g.client.read(g.proc.Stdout(), g)
+	g.s.mu.Lock()
+	turn, ready := g.running, g.ready
+	if !g.sent {
+		turn = "" // its sender is told that it never left
+	}
+	g.finishLocked()
+	g.s.mu.Unlock()
+	// Without output there is no conversation left to wait for.
+	_ = g.proc.Stdin().Close()
+	grace := stopGrace
+	if err != nil {
+		grace = 0
+	}
+	kill := time.AfterFunc(grace, func() { _ = g.proc.Kill() })
+	g.ended = errors.Join(err, g.proc.Wait())
+	kill.Stop()
+	release()
+	close(g.reaped)
+	if !ready {
+		return
+	}
+	g.closeText()
+	text := g.s.options.Name + " exited"
+	if turn != "" {
+		text += " before completing message " + string(turn)
+	}
+	if g.ended != nil {
+		text += ": " + chattransport.OneLine(g.ended.Error(), 160)
+	}
+	g.event(turn, chattransport.Event{Kind: chattransport.EventExit, Text: text, IsError: turn != "" || g.ended != nil})
+}
+
+// stop ends the process and waits until it is reaped.
+func (g *generation) stop(ctx context.Context, grace time.Duration) error {
+	_ = g.proc.Stdin().Close()
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+	select {
+	case <-g.reaped:
+		return nil
+	case <-ctx.Done():
+	case <-timer.C:
+	}
+	_ = g.proc.Kill()
+	timer.Reset(stopWait)
+	select {
+	case <-g.reaped:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("the previous %s process has not ended: %w", g.s.options.Name, ctx.Err())
+	case <-timer.C:
+		return fmt.Errorf("the %s process has not ended", g.s.options.Name)
+	}
+}
+
+// finishLocked ends the generation for new work. The turn it leaves open is
+// named by its last event.
+func (g *generation) finishLocked() {
+	g.over = true
+	clear(g.asks)
+}
+
+// usableLocked returns the generation that takes work.
+func (s *Session) usableLocked() (*generation, error) {
+	if s.closed {
+		return nil, chattransport.Refuse(chattransport.ErrDriverClosed)
+	}
+	if s.launching || s.cur == nil || s.cur.over {
+		return nil, chattransport.Refuse(chattransport.ErrNotRunning)
+	}
+	return s.cur, nil
+}
+
+func (s *Session) Send(ctx context.Context, t chattransport.Turn, how chattransport.Delivery) error {
+	if how.Steer != "" {
+		return s.unsupported("steering a running turn")
+	}
+	if t.ID == "" || strings.TrimSpace(t.Text) == "" {
+		return chattransport.Refuse(errors.New("a message needs an ID and text"))
+	}
+	if err := ctx.Err(); err != nil {
+		return chattransport.Refuse(err)
+	}
+	turn := chattransport.TurnID(t.ID)
+	s.mu.Lock()
+	g, err := s.usableLocked()
+	if err == nil && g.running != "" {
+		err = chattransport.Refuse(fmt.Errorf("%w: message %s", chattransport.ErrTurnBusy, g.running))
+	}
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	g.running, g.sent = turn, false
+	s.mu.Unlock()
+
+	err = g.client.start(ctx, "session/prompt", map[string]any{
+		"sessionId": g.id,
+		"prompt":    []map[string]string{{"type": "text", "text": t.Text}},
+	}, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		g.sent = !g.over
+		return g.sent
+	}, func(raw json.RawMessage, err error) { g.turnEnded(turn, raw, err) })
+	switch {
+	case err == nil:
+		return nil
+	case !errors.Is(err, errNotSent):
+		return fmt.Errorf("delivery of message %s is uncertain: %w", t.ID, err)
+	}
+	s.mu.Lock()
+	if g.running == turn {
+		g.running = ""
+	}
+	s.mu.Unlock()
+	return chattransport.Refuse(err)
+}
+
+// turnEnded handles the reply to a prompt, which is the end of its turn.
+func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, err error) {
+	g.closeText()
+	g.forgetTools()
+	var reply struct {
+		Reason string `json:"stopReason"`
+	}
+	if err == nil && json.Unmarshal(raw, &reply) != nil {
+		err = errors.New("the agent ended the turn with an unreadable reply")
+	}
+	e := chattransport.Event{Kind: chattransport.EventResult, SessionID: g.id, IsError: true}
+	var refused *rpcError
+	switch {
+	case errors.As(err, &refused) && refused.Code == codeSignIn:
+		e.Text = ErrSignIn.Error() + ": " + refused.Error()
+	case err != nil:
+		e.Text = err.Error()
+	case reply.Reason == "end_turn":
+		e.IsError = false
+	case reply.Reason == "cancelled":
+		e.Text = "interrupted"
+	case reply.Reason == "max_tokens":
+		e.Text = "the answer reached the model's length limit"
+	case reply.Reason == "max_turn_requests":
+		e.Text = "the turn reached the provider's limit of model requests"
+	case reply.Reason == "refusal":
+		e.Text = "the model refused to continue"
+	default:
+		e.Text = "the turn stopped without a known reason: " + chattransport.OneLine(reply.Reason, 80)
+	}
+	g.s.mu.Lock()
+	if g.running == turn {
+		g.running, g.stopping = "", ""
+	}
+	g.s.mu.Unlock()
+	g.event(turn, e)
+}
+
+func (s *Session) Interrupt(ctx context.Context, turn chattransport.TurnID) error {
+	refusal := chattransport.Refuse(fmt.Errorf("%w: turn %s", chattransport.ErrNotRunning, turn))
+	s.mu.Lock()
+	g, err := s.usableLocked()
+	if err == nil && (turn == "" || g.running != turn) {
+		err = refusal
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	// The protocol cancels whatever runs, not a named turn. So the turn is
+	// checked again when nothing else can be written in between.
+	stale := false
+	err = g.client.notify(ctx, "session/cancel", map[string]string{"sessionId": g.id}, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		stale = g.over || g.running != turn || !g.sent
+		if !stale {
+			g.stopping = turn
+		}
+		return !stale
+	})
+	switch {
+	case stale:
+		return refusal
+	case errors.Is(err, errNotSent):
+		return chattransport.Refuse(err)
+	}
+	// The protocol wants the requests of the turn answered as cancelled.
+	s.mu.Lock()
+	var waiting []json.RawMessage
+	for id, ask := range g.asks {
+		if ask.turn == turn {
+			waiting = append(waiting, ask.id)
+			delete(g.asks, id)
+		}
+	}
+	s.mu.Unlock()
+	for _, id := range waiting {
+		g.client.answerLater(id, outcomeCancelled, nil)
+	}
+	if err != nil {
+		return fmt.Errorf("the interrupt of turn %s is uncertain: %w", turn, err)
+	}
+	return nil
+}
+
+func (s *Session) Fork(context.Context, chattransport.SessionRef) (chattransport.SessionRef, error) {
+	return chattransport.SessionRef{}, s.unsupported("copying a session")
+}
+
+func (s *Session) Limits(context.Context) (usage.Quota, error) {
+	return usage.Quota{}, s.unsupported("reading limits from the session")
+}
+
+type outcome struct {
+	Outcome struct {
+		Kind   string `json:"outcome"`
+		Option string `json:"optionId,omitempty"`
+	} `json:"outcome"`
+}
+
+func selected(option string) (o outcome) {
+	o.Outcome.Kind, o.Outcome.Option = "selected", option
+	return o
+}
+
+var outcomeCancelled = func() (o outcome) { o.Outcome.Kind = "cancelled"; return o }()
+
+// Decide answers for this one time only: an option that the agent would
+// remember is never chosen. The protocol cannot carry Decision.Message.
+func (s *Session) Decide(ctx context.Context, ask chattransport.PermissionAsk, answer chattransport.Decision) error {
+	if err := ctx.Err(); err != nil {
+		return chattransport.Refuse(err)
+	}
+	s.mu.Lock()
+	g, err := s.usableLocked()
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
+	pending, ok := g.asks[ask.ID]
+	if !ok {
+		s.mu.Unlock()
+		return chattransport.Refuse(fmt.Errorf("%w: %s", chattransport.ErrNotPending, ask.ID))
+	}
+	reply := outcomeCancelled
+	switch {
+	case answer.Allow && pending.allow == "":
+		s.mu.Unlock()
+		return chattransport.Refuse(errChoice) // it stays open for a no
+	case answer.Allow:
+		reply = selected(pending.allow)
+	case pending.reject != "":
+		reply = selected(pending.reject)
+	}
+	delete(g.asks, ask.ID)
+	s.mu.Unlock()
+
+	interrupted := func() bool { return pending.turn != "" && g.stopping == pending.turn }
+	err = g.client.answer(ctx, pending.id, reply, func() bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return !interrupted() // no yes may follow the owner's interrupt
+	})
+	switch {
+	case err == nil:
+		return nil
+	case !errors.Is(err, errNotSent):
+		return fmt.Errorf("the answer to %s is uncertain: %w", ask.ID, err)
+	}
+	s.mu.Lock()
+	cancel := interrupted()
+	if !g.over && !cancel {
+		g.asks[ask.ID] = pending
+	}
+	s.mu.Unlock()
+	if cancel {
+		g.client.answerLater(pending.id, outcomeCancelled, nil)
+	}
+	return chattransport.Refuse(err)
+}
+
+func (s *Session) Close() error {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.closed = true
+		g := s.last
+		if g != nil {
+			g.finishLocked()
+		}
+		s.mu.Unlock()
+		s.end()
+		if g != nil {
+			s.closeErr = g.stop(context.Background(), stopGrace)
+		}
+		s.emitMu.Lock()
+		s.shut = true
+		close(s.out)
+		s.emitMu.Unlock()
+	})
+	return s.closeErr
+}
+
+func (s *Session) emit(o chattransport.Observation) {
+	s.emitMu.Lock()
+	defer s.emitMu.Unlock()
+	if s.shut {
+		return
+	}
+	select {
+	case s.out <- o:
+	case <-s.life.Done():
+	}
+}
+
+func (g *generation) event(turn chattransport.TurnID, e chattransport.Event) {
+	e.TurnID = string(turn)
+	g.s.emit(chattransport.Observation{Generation: g.number, Turn: turn, Call: e.ToolID, Event: &e})
+}
+
+func (g *generation) turn() chattransport.TurnID {
+	g.s.mu.Lock()
+	defer g.s.mu.Unlock()
+	return g.running
+}
+
+// request serves the agent's requests. Files, terminals and questions are not
+// offered to it, so permission is the only one.
+func (g *generation) request(id json.RawMessage, method string, params json.RawMessage) *rpcError {
+	if method != "session/request_permission" {
+		return &rpcError{Code: codeMethodNotFound, Message: "unsupported method: " + chattransport.OneLine(method, 80)}
+	}
+	var in struct {
+		SessionID string          `json:"sessionId"`
+		ToolCall  json.RawMessage `json:"toolCall"`
+		Options   []struct {
+			ID   string `json:"optionId"`
+			Kind string `json:"kind"`
+		} `json:"options"`
+	}
+	var update toolUpdate
+	if json.Unmarshal(params, &in) != nil || json.Unmarshal(in.ToolCall, &update) != nil || update.ID == "" {
+		return &rpcError{Code: codeInvalidParams, Message: "unreadable permission request"}
+	}
+	if !g.ready || in.SessionID != g.id {
+		return &rpcError{Code: codeInvalidParams, Message: "unknown session"}
+	}
+	pending := pendingAsk{id: append(json.RawMessage{}, id...)}
+	for _, o := range in.Options {
+		switch {
+		case o.Kind == "allow_once" && pending.allow == "":
+			pending.allow = o.ID
+		case o.Kind == "reject_once" && pending.reject == "":
+			pending.reject = o.ID
+		}
+	}
+	g.closeText()
+	tool := g.tool(update, true)
+	input := tool.input
+	if len(input) == 0 {
+		input = append(json.RawMessage{}, in.ToolCall...) // what the agent did say
+	}
+
+	s := g.s
+	s.mu.Lock()
+	pending.turn = g.running
+	switch {
+	case pending.turn != "" && g.stopping == pending.turn:
+		s.mu.Unlock()
+		g.client.answerLater(pending.id, outcomeCancelled, nil)
+		return nil
+	case g.over || len(g.asks) >= maxAsks:
+		s.mu.Unlock()
+		return &rpcError{Code: codeInvalidParams, Message: "no permission can be asked now"}
+	}
+	g.askSeq++
+	ask := chattransport.PermissionAsk{
+		ID: fmt.Sprintf("ask-%d-%d", g.number, g.askSeq), Provider: s.options.Name,
+		ToolName: tool.name(), Input: input, Summary: tool.summary(),
+	}
+	g.asks[ask.ID] = pending
+	s.mu.Unlock()
+	s.emit(chattransport.Observation{Generation: g.number, Turn: pending.turn, Call: update.ID, Ask: &ask})
+	return nil
+}
+
+func (g *generation) notification(method string, params json.RawMessage) {
+	if !g.ready {
+		return
+	}
+	switch method {
+	case "$/cancel_request":
+		var in struct {
+			ID json.RawMessage `json:"requestId"`
+		}
+		if json.Unmarshal(params, &in) == nil {
+			g.withdraw(in.ID)
+		}
+	case "session/update":
+		var in struct {
+			SessionID string          `json:"sessionId"`
+			Update    json.RawMessage `json:"update"`
+		}
+		if json.Unmarshal(params, &in) == nil && in.SessionID == g.id {
+			g.update(in.Update)
+		}
+	}
+}
+
+// withdraw closes a permission request that the agent took back.
+func (g *generation) withdraw(id json.RawMessage) {
+	g.s.mu.Lock()
+	found := false
+	for key, ask := range g.asks {
+		if string(ask.id) == string(id) {
+			delete(g.asks, key)
+			found = true
+		}
+	}
+	g.s.mu.Unlock()
+	if found {
+		g.client.answerLater(append(json.RawMessage{}, id...), outcomeCancelled, nil)
+	}
+}
+
+func (g *generation) update(raw json.RawMessage) {
+	var kind struct {
+		Kind string `json:"sessionUpdate"`
+	}
+	if json.Unmarshal(raw, &kind) != nil {
+		return
+	}
+	switch kind.Kind {
+	case "agent_message_chunk":
+		var chunk struct {
+			Message string `json:"messageId"`
+			Content struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		}
+		if json.Unmarshal(raw, &chunk) == nil && chunk.Content.Type == "text" && chunk.Content.Text != "" {
+			g.say(chunk.Message, chunk.Content.Text)
+		}
+	case "agent_thought_chunk", "user_message_chunk":
+		g.closeText()
+	case "tool_call", "tool_call_update":
+		var t toolUpdate
+		if json.Unmarshal(raw, &t) == nil && t.ID != "" {
+			g.tool(t, kind.Kind == "tool_call")
+		}
+	}
+}
+
+// say adds one piece to the open text, or opens the next one.
+func (g *generation) say(message, text string) {
+	turn := g.turn()
+	b := &g.text
+	if b.open && (b.agent != message || b.turn != turn) {
+		g.closeText()
+	}
+	if !b.open {
+		id := message
+		if id == "" {
+			g.texts++
+			id = fmt.Sprintf("text-%d-%d", g.number, g.texts)
+		}
+		b.open, b.agent, b.id, b.turn = true, message, id, turn
+	}
+	b.text.WriteString(text)
+	g.event(turn, chattransport.Event{Kind: chattransport.EventTextDelta, MessageID: b.id, Text: text})
+	if b.text.Len() >= maxText {
+		g.closeText()
+	}
+}
+
+func (g *generation) closeText() {
+	b := &g.text
+	if !b.open {
+		return
+	}
+	text := b.text.String()
+	b.open = false
+	b.text.Reset()
+	if strings.TrimSpace(text) != "" {
+		g.event(b.turn, chattransport.Event{Kind: chattransport.EventText, MessageID: b.id, Text: text})
+	}
+}
+
+// toolUpdate is a tool call or a change to one. Fields left out keep what was
+// said before.
+type toolUpdate struct {
+	ID      string          `json:"toolCallId"`
+	Name    string          `json:"name"`
+	Title   string          `json:"title"`
+	Kind    string          `json:"kind"`
+	Status  string          `json:"status"`
+	Input   json.RawMessage `json:"rawInput"`
+	Content []struct {
+		Content struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"content"`
+}
+
+// toolCall is what the agent has said about one call.
+type toolCall struct {
+	tool, title, kind string
+	input             json.RawMessage
+	done              bool
+}
+
+func (t *toolCall) name() string {
+	for _, name := range []string{t.tool, t.kind} {
+		if name != "" {
+			return chattransport.OneLine(name, 80)
+		}
+	}
+	return "tool"
+}
+
+// summary prefers the real input to the agent's own description of it.
+func (t *toolCall) summary() string {
+	if len(t.input) > 0 {
+		return chattransport.Summarize(t.input, 160)
+	}
+	return chattransport.OneLine(t.title, 160)
+}
+
+func (g *generation) forgetTools() {
+	clear(g.tools)
+	g.toolBytes = 0
+}
+
+// tool merges an update and puts what is new on the stream: the call itself
+// once, and its result once. announce is false for a change to a call that
+// should have been seen already.
+func (g *generation) tool(u toolUpdate, announce bool) *toolCall {
+	final := u.Status == "completed" || u.Status == "failed"
+	t := g.tools[u.ID]
+	fresh := t == nil
+	if fresh {
+		if len(g.tools) >= maxTools || g.toolBytes >= maxToolBytes {
+			g.forgetTools()
+		}
+		t = &toolCall{}
+		g.tools[u.ID] = t
+	}
+	for _, f := range []struct {
+		to   *string
+		from string
+	}{{&t.tool, u.Name}, {&t.title, u.Title}, {&t.kind, u.Kind}} {
+		if f.from != "" {
+			*f.to = f.from
+		}
+	}
+	if !absent(u.Input) && string(u.Input) != "{}" {
+		g.toolBytes += len(u.Input) - len(t.input)
+		t.input = append(json.RawMessage{}, u.Input...)
+	}
+	turn := g.turn()
+	if fresh && (announce || !final) {
+		g.closeText()
+		g.event(turn, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: u.ID, ToolName: t.name(), ToolInput: t.summary()})
+	}
+	if final && !t.done {
+		t.done = true
+		var parts []string
+		for _, c := range u.Content {
+			if c.Content.Text != "" {
+				parts = append(parts, c.Content.Text)
+			}
+		}
+		text := strings.Join(parts, " ")
+		if u.Status == "completed" {
+			text = chattransport.OneLine(text, 160)
+		}
+		g.event(turn, chattransport.Event{Kind: chattransport.EventToolResult, ToolID: u.ID, Text: text, IsError: u.Status == "failed"})
+	}
+	return t
+}
+
+var _ chattransport.SessionDriver = (*Session)(nil)

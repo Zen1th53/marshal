@@ -3,8 +3,6 @@ package tmux
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/processgroup"
@@ -14,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,7 +20,9 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/Zen1th53/marshal/internal/setuphint"
 	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -255,91 +254,12 @@ func CurrentPaneID(ctx context.Context) (string, error) {
 // detected OS distribution.
 func DetectInstallCommand() string { return InstallCommandFor("tmux") }
 
-// InstallCommandFor returns a one-line install command for pkg on the detected
-// OS distribution, using the same distro logic DetectInstallCommand does.
-func InstallCommandFor(pkg string) string {
-	if runtime.GOOS == "darwin" {
-		return "brew install " + pkg
-	}
+// InstallCommandFor is setuphint.InstallCommandFor.
+func InstallCommandFor(pkg string) string { return setuphint.InstallCommandFor(pkg) }
 
-	distroID := ""
-	for _, releaseFile := range []string{"/etc/os-release", "/usr/lib/os-release"} {
-		data, err := os.ReadFile(releaseFile)
-		if err == nil {
-			distroID = parseOsReleaseID(string(data))
-			if distroID != "" {
-				break
-			}
-		}
-	}
-
-	return installCommandFor(pkg, distroID, func(name string) error {
-		_, err := exec.LookPath(name)
-		return err
-	})
-}
-
-// installCommandFor is the pure core of InstallCommandFor: it maps an
-// os-release ID (and, failing that, which package manager look finds) to an
-// install command for pkg. look reports whether a binary is on PATH.
-func installCommandFor(pkg, distroID string, look func(string) error) string {
-	switch {
-	case strings.Contains(distroID, "arch") || strings.Contains(distroID, "manjaro") || strings.Contains(distroID, "endeavouros"):
-		return "sudo pacman -S " + pkg
-	case strings.Contains(distroID, "ubuntu") || strings.Contains(distroID, "debian") || strings.Contains(distroID, "pop") || strings.Contains(distroID, "mint"):
-		return "sudo apt install " + pkg
-	case strings.Contains(distroID, "fedora") || strings.Contains(distroID, "rhel") || strings.Contains(distroID, "centos") || strings.Contains(distroID, "rocky") || strings.Contains(distroID, "alma"):
-		return "sudo dnf install " + pkg
-	case strings.Contains(distroID, "suse") || strings.Contains(distroID, "opensuse") || strings.Contains(distroID, "sles"):
-		return "sudo zypper install " + pkg
-	}
-
-	if look("pacman") == nil {
-		return "sudo pacman -S " + pkg
-	}
-	if look("apt") == nil {
-		return "sudo apt install " + pkg
-	}
-	if look("apt-get") == nil {
-		return "sudo apt-get install " + pkg
-	}
-	if look("dnf") == nil {
-		return "sudo dnf install " + pkg
-	}
-	if look("zypper") == nil {
-		return "sudo zypper install " + pkg
-	}
-	if look("brew") == nil {
-		return "brew install " + pkg
-	}
-
-	return "sudo apt install " + pkg
-}
-
-func parseOsReleaseID(content string) string {
-	var id, idLike string
-	lines := strings.Split(content, "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "ID=") {
-			id = strings.ToLower(strings.Trim(strings.TrimPrefix(line, "ID="), `"'`))
-		} else if strings.HasPrefix(line, "ID_LIKE=") {
-			idLike = strings.ToLower(strings.Trim(strings.TrimPrefix(line, "ID_LIKE="), `"'`))
-		}
-	}
-	return id + " " + idLike
-}
-
-// ProjectHash computes a stable, short 8-character hexadecimal hash of the canonical project root.
-func ProjectHash(projectRoot string) string {
-	resolved := projectRoot
-	if r, err := filepath.EvalSymlinks(projectRoot); err == nil {
-		resolved = r
-	}
-	cleaned := filepath.Clean(resolved)
-	h := sha256.Sum256([]byte(cleaned))
-	return hex.EncodeToString(h[:4])
-}
+// ProjectHash is projectid.PathHash: the short hash of the canonical project
+// root that session, window and key table names carry.
+func ProjectHash(projectRoot string) string { return projectid.PathHash(projectRoot) }
 
 // SessionName returns the dedicated tmux session name for a project.
 func SessionName(projectRoot string) string {

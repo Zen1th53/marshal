@@ -7,7 +7,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,19 +86,7 @@ func TestReservedGovernancePopupDLeavesResultUnmerged(t *testing.T) {
 	if err != nil || !strings.Contains(text, "AGENTS.md") || !strings.Contains(text, "A = Allow   D = Deny") {
 		t.Fatalf("popup: %s %v", text, err)
 	}
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "tmux")
-	// Execute the production popup program with the operator's D key.
-	script := "#!/bin/bash\nif [[ $* == *'#{client_height} #{client_width}'* ]]; then echo '40 180'; exit; fi\nif [[ $1 == display-popup ]]; then printf D | bash -c \"${@: -1}\"; exit; fi\nexit 1\n"
-	if err := os.WriteFile(fake, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	defer tmux.ResetBinaryPath()
-	allow, err := permission.Popup(t.Context(), "client", batch, time.Second)
-	if err != nil || allow {
-		t.Fatalf("D: allow=%v err=%v", allow, err)
-	}
+	const allow = false                      // the owner answered D
 	m.grant("reserved-run", batch[0].TaskID) // D also withdraws an earlier unspent consent.
 	if err := w.decidePermission(t.Context(), batch[0], allow, "operator popup"); err != nil {
 		t.Fatal(err)

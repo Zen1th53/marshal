@@ -2,13 +2,14 @@ package tmux
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/setuphint"
 )
 
 func TestProjectNamingAndCollisionAvoidance(t *testing.T) {
@@ -56,39 +57,33 @@ func TestDetectInstallCommand(t *testing.T) {
 	}
 }
 
-func TestInstallCommandFor(t *testing.T) {
-	never := func(string) error { return errors.New("not found") }
-	cases := []struct {
-		name     string
-		pkg      string
-		distroID string
-		look     func(string) error
-		want     string
-	}{
-		{"arch git", "git", "arch", never, "sudo pacman -S git"},
-		{"manjaro bubblewrap", "bubblewrap", "manjaro", never, "sudo pacman -S bubblewrap"},
-		{"ubuntu git", "git", "ubuntu", never, "sudo apt install git"},
-		{"fedora git", "git", "fedora", never, "sudo dnf install git"},
-		{"opensuse git", "git", "opensuse suse", never, "sudo zypper install git"},
-		{"unknown falls back to pacman on PATH", "git", "", func(name string) error {
-			if name == "pacman" {
-				return nil
-			}
-			return errors.New("not found")
-		}, "sudo pacman -S git"},
-		{"unknown with nothing on PATH", "git", "", never, "sudo apt install git"},
+// The names below were recorded before the hash moved to projectid. A running
+// session is found again by its name, so none of them may change.
+func TestSessionNamesOfExistingProjectsAreUnchanged(t *testing.T) {
+	for _, tc := range []struct{ root, session, chat string }{
+		{"/synthetic/marshal/project", "marshal-project-d9ac5d06", "marshal-chat-d9ac5d06"},
+		{"/synthetic/marshal/project/", "marshal-project-d9ac5d06", "marshal-chat-d9ac5d06"},
+		{"/synthetic/My Project (2)", "marshal-My-Project--2-0fcbbd9d", "marshal-chat-0fcbbd9d"},
+		{"/synthetic/проект", "marshal-proj-b7e711cb", "marshal-chat-b7e711cb"},
+		{"/", "marshal-proj-8a5edab2", "marshal-chat-8a5edab2"},
+	} {
+		if got := SessionName(tc.root); got != tc.session {
+			t.Errorf("SessionName(%q) = %q, want %q", tc.root, got, tc.session)
+		}
+		if got := ChatWindowName(tc.root); got != tc.chat {
+			t.Errorf("ChatWindowName(%q) = %q, want %q", tc.root, got, tc.chat)
+		}
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := installCommandFor(tc.pkg, tc.distroID, tc.look); got != tc.want {
-				t.Fatalf("installCommandFor(%q, %q) = %q, want %q", tc.pkg, tc.distroID, got, tc.want)
-			}
-		})
-	}
+}
 
-	// DetectInstallCommand must stay a thin delegate for tmux.
-	if got := InstallCommandFor("tmux"); got != DetectInstallCommand() {
-		t.Fatalf("DetectInstallCommand() = %q, InstallCommandFor(\"tmux\") = %q; must match", DetectInstallCommand(), got)
+func TestInstallCommandWrappersMatchSetupHint(t *testing.T) {
+	for _, pkg := range []string{"tmux", "git"} {
+		if got, want := InstallCommandFor(pkg), setuphint.InstallCommandFor(pkg); got != want {
+			t.Errorf("InstallCommandFor(%q) = %q, want %q", pkg, got, want)
+		}
+	}
+	if got, want := DetectInstallCommand(), setuphint.InstallCommandFor("tmux"); got != want {
+		t.Errorf("DetectInstallCommand() = %q, want %q", got, want)
 	}
 }
 

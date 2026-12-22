@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/redaction"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // ScrubCounts says what scrubbing changed, for the preview.
@@ -376,7 +376,7 @@ func NewAnonymiser(in AnonymiserInput) *Anonymiser {
 		if resolved, err := filepath.EvalSymlinks(clean); err == nil && resolved != clean {
 			a.prefixes = append(a.prefixes, prefix{resolved, "<project>"})
 		}
-		a.hashes = append(a.hashes, tmux.ProjectHash(clean))
+		a.hashes = append(a.hashes, projectid.PathHash(clean))
 		a.addWord(filepath.Base(clean), "<project>")
 	}
 	if filepath.IsAbs(in.Home) && filepath.Clean(in.Home) != "/" {
