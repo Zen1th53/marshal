@@ -72,6 +72,17 @@ func validateHostHarnessProbe(result adapter.Result) error {
 	return nil
 }
 
+// harnessProbeFailure adds detail after the provider limit check.
+func harnessProbeFailure(provider string, result adapter.Result, err error) error {
+	if provider == "opencode" && errors.Is(err, errHarnessProbeReply) && openCodeTransportDenied(result, openCodeFailure(result.Events)) {
+		return fmt.Errorf("%w: %s", err, openCodeTransportAdvice)
+	}
+	if stderr := strings.TrimSpace(string(result.Stderr)); stderr != "" {
+		return fmt.Errorf("%w: stderr: %s", err, stderr)
+	}
+	return err
+}
+
 // VerifyMarshalWorker qualifies a governed provider with edition-specific
 // process evidence.
 // Native agy qualification uses the separate VerifyNativeAgyWorker entry point.
@@ -217,10 +228,7 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 				return profile, fmt.Errorf("%w: provider limit: %s", err, limit)
 			}
 		}
-		if stderr := strings.TrimSpace(string(result.Stderr)); stderr != "" {
-			return profile, fmt.Errorf("%w: stderr: %s", err, stderr)
-		}
-		return profile, err
+		return profile, harnessProbeFailure(provider, result, err)
 	}
 	status, err := gitMarshal(ctx, dir, "status", "--porcelain")
 	if err != nil || status != "" {
