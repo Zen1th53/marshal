@@ -8,9 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
-	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -232,21 +232,19 @@ func ownSettingValue(s marshal.Settings, key string) string {
 	if err != nil {
 		return ""
 	}
-	for _, provider := range providerspec.WorkerIDs() {
+	if settingscatalog.IsWorkerDefaultKey(key) {
 		// A worker choice has an entry of its own even when it names the
 		// built-in model or none.
-		reset, was, is := s, "", ""
-		switch key {
-		case provider + "-worker-model":
+		var saved bool
+		reset := s
+		if provider, ok := strings.CutSuffix(key, "-worker-model"); ok {
 			err = reset.SetWorkerDefaultModel(provider, "default")
-			was, is = s.WorkerModels, reset.WorkerModels
-		case provider + "-worker-effort":
-			err = reset.SetWorkerDefaultEffort(provider, "default")
-			was, is = s.WorkerEfforts, reset.WorkerEfforts
-		default:
-			continue
+			saved = reset.WorkerModels != s.WorkerModels
+		} else {
+			err = reset.SetWorkerDefaultEffort(strings.TrimSuffix(key, "-worker-effort"), "default")
+			saved = reset.WorkerEfforts != s.WorkerEfforts
 		}
-		if err == nil && was == is {
+		if err == nil && !saved {
 			return ""
 		}
 		return raw
