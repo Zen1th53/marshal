@@ -19121,8 +19121,8 @@
     },
     {
       "path": "internal/tui/marshal_confine_test.go",
-      "sha256": "8a4e37b70db15882e5769def95091ea036f7d6794af75699063fea6e319e939a",
-      "bytes": 14523
+      "sha256": "119301b4dacaf0f2fd190ddd722c26093155bb72323f813c37bfb5a3a636c48a",
+      "bytes": 14719
     },
     {
       "path": "internal/tui/marshal_dock.go",
