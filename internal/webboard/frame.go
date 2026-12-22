@@ -22,6 +22,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -88,9 +89,263 @@ type Frame struct {
 	MarshalSays MarshalSays `json:"marshalSays"`
 	// Thread is optional in v1. Neither Chat nor MarshalSays proves a replay.
 	Thread *Thread `json:"thread,omitempty"`
+	// Conversation is what the host knows about the conversation of Thread.
+	// Absent for a chat that the host does not keep.
+	Conversation *Conversation `json:"conversation,omitempty"`
 	// Act is the owner actions the page may send now (phase 2); nil on a
 	// read-only server. It is minted by the server, not read from vm.
 	Act *Act `json:"act,omitempty"`
+}
+
+// Conversation is a conversation that the host keeps. Everywhere in it null and
+// "" mean "not known", never zero or none; a known empty list is [].
+type Conversation struct {
+	ID string `json:"id"`
+	// Oldest is the number of the oldest record behind Thread. When it is above
+	// 1, session/journal has the records before it.
+	Oldest uint64             `json:"oldest"`
+	Queue  []QueuedMessage    `json:"queue"`
+	Facts  *ConversationFacts `json:"facts"`
+}
+
+// QueuedMessage is a message that waits or whose fate is not settled, in order.
+type QueuedMessage struct {
+	ID       string `json:"id"`
+	Revision uint64 `json:"revision"` // what an answer about it must name
+	// State is intent (waits), sending, acknowledged, uncertain, refused and the
+	// other words of control.QueuedMessage.
+	State       string `json:"state"`
+	Held        bool   `json:"held"`
+	FromMarshal bool   `json:"fromMarshal"`
+	Turn        string `json:"turn,omitempty"`
+	Repeats     string `json:"repeats,omitempty"`
+	RepeatedBy  string `json:"repeatedBy,omitempty"`
+	Text        string `json:"text"`
+	Shortened   bool   `json:"shortened,omitempty"` // queue/list has the whole text
+}
+
+// ConversationFacts is control.SessionFacts for the browser.
+type ConversationFacts struct {
+	Generation     uint64                 `json:"generation"`
+	Provider       string                 `json:"provider"`
+	CLIVersion     string                 `json:"cliVersion"`
+	Account        string                 `json:"account"`
+	Plan           string                 `json:"plan"`
+	SignedIn       *bool                  `json:"signedIn"`
+	Title          string                 `json:"title"`
+	ConversationID string                 `json:"conversationId"`
+	Todo           []ConversationStep     `json:"todo"`
+	Commands       []ConversationCommand  `json:"commands"`
+	Model          ConversationChoices    `json:"model"`
+	Level          ConversationChoices    `json:"level"`
+	Mode           ConversationChoices    `json:"mode"`
+	Context        *ConversationContext   `json:"context"`
+	Usage          *ConversationUsage     `json:"usage"`
+	Can            ConversationAbilities  `json:"can"`
+	Helpers        []ConversationHelper   `json:"helpers"`
+	ToolServers    []ConversationToolHost `json:"toolServers"`
+	Turn           *ConversationTurn      `json:"turn"`
+	Signals        ConversationSignals    `json:"signals"`
+}
+
+type ConversationStep struct {
+	Step  string `json:"step"`
+	State string `json:"state"`
+}
+
+type ConversationCommand struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Kind        string `json:"kind"` // command or skill
+}
+
+type ConversationChoices struct {
+	Current  string               `json:"current"`
+	ChosenBy string               `json:"chosenBy"` // owner or default
+	Options  []ConversationChoice `json:"options"`
+}
+
+type ConversationChoice struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Meaning   string `json:"meaning"`
+	Forbidden string `json:"forbidden,omitempty"` // why Marshal does not allow it
+}
+
+type ConversationContext struct {
+	Used *int64 `json:"used"`
+	Size *int64 `json:"size"`
+	At   string `json:"at"`
+}
+
+type ConversationUsage struct {
+	OutputTokens *int64 `json:"outputTokens"`
+	ModelTime    *int64 `json:"modelTime"` // milliseconds
+	At           string `json:"at"`
+}
+
+type ConversationAbilities struct {
+	Steer         *bool `json:"steer"`
+	Stop          *bool `json:"stop"`
+	Permission    *bool `json:"permission"`
+	Question      *bool `json:"question"`
+	Resume        *bool `json:"resume"`
+	Copy          *bool `json:"copy"`
+	Compact       *bool `json:"compact"`
+	Pictures      *bool `json:"pictures"`
+	EmbeddedFiles *bool `json:"embeddedFiles"`
+}
+
+type ConversationHelper struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+	Call  string `json:"call"`
+}
+
+type ConversationToolHost struct {
+	Name      string `json:"name"`
+	Connected *bool  `json:"connected"`
+}
+
+type ConversationTurn struct {
+	ID           string `json:"id"`
+	State        string `json:"state"`
+	StartedAt    string `json:"startedAt"`
+	FirstWordsAt string `json:"firstWordsAt"`
+}
+
+type ConversationSignals struct {
+	Warnings     []ConversationWarning  `json:"warnings"`
+	ReadsLimits  *bool                  `json:"readsLimits"`
+	OutsideEdits []string               `json:"outsideEdits"`
+	CodexCard    *ConversationCodexCard `json:"codexCard"`
+}
+
+type ConversationWarning struct {
+	Rule       string `json:"rule"`
+	Reason     string `json:"reason"`
+	Reading    string `json:"reading"`
+	Suggestion string `json:"suggestion"`
+}
+
+type ConversationCodexCard struct {
+	ID        string                   `json:"id"`
+	Account   ConversationCodexAccount `json:"account"`
+	Candidate ConversationCodexAccount `json:"candidate"`
+	Model     string                   `json:"model"`
+	ResetsAt  string                   `json:"resetsAt"`
+	OpenedAt  string                   `json:"openedAt"`
+}
+
+type ConversationCodexAccount struct {
+	Label string `json:"label"`
+	Plan  string `json:"plan"`
+	Left  *int   `json:"left"` // percent
+}
+
+// conversationText bounds one waiting message in a frame.
+const conversationText = 32 << 10
+
+// eachWire maps a list and keeps "not known" apart from "none".
+func eachWire[A, B any](in []A, do func(A) B) []B {
+	if in == nil {
+		return nil
+	}
+	out := make([]B, 0, len(in))
+	for _, v := range in {
+		out = append(out, do(v))
+	}
+	return out
+}
+
+// conversationForFrame masks once more what the host already masked, now with
+// the workspace's known secrets. IDs go out as they are: the page gives them
+// back.
+func conversationForFrame(src ThreadSource) *Conversation {
+	if src.Conversation == "" {
+		return nil
+	}
+	mask := func(text string) string {
+		return redaction.Private(redaction.RedactContent(redaction.StripDiagnosticControls(text), src.Secrets))
+	}
+	at := func(t time.Time) string {
+		if t.IsZero() {
+			return ""
+		}
+		return t.Format(time.RFC3339Nano)
+	}
+	when := func(t *time.Time) string {
+		if t == nil {
+			return ""
+		}
+		return at(*t)
+	}
+	out := &Conversation{ID: src.Conversation, Oldest: 1}
+	if src.Truncated {
+		out.Oldest = src.First + 1
+	}
+	if src.Queue != nil {
+		out.Queue = eachWire(append([]control.QueuedMessage{}, src.Queue.Messages...), func(m control.QueuedMessage) QueuedMessage {
+			q := QueuedMessage{ID: string(m.ID), Revision: m.Revision, State: m.State, Held: m.Held, FromMarshal: m.FromMarshal,
+				Turn: string(m.Turn), Repeats: string(m.Repeats), RepeatedBy: string(m.RepeatedBy), Text: mask(string(m.Text))}
+			if len(q.Text) > conversationText {
+				q.Text, q.Shortened = strings.ToValidUTF8(q.Text[:conversationText], ""), true
+			}
+			return q
+		})
+	}
+	f := src.Facts
+	if f == nil {
+		return out
+	}
+	choices := func(c control.Choices) ConversationChoices {
+		return ConversationChoices{Current: string(c.Current), ChosenBy: string(c.ChosenBy), Options: eachWire(c.Options, func(o control.Choice) ConversationChoice {
+			return ConversationChoice{ID: string(o.ID), Name: mask(o.Name), Meaning: mask(string(o.Meaning)), Forbidden: mask(o.Forbidden)}
+		})}
+	}
+	out.Facts = &ConversationFacts{
+		Generation: f.Generation, Provider: string(f.Provider), CLIVersion: mask(f.CLIVersion), Account: mask(f.Account), Plan: mask(f.Plan), SignedIn: f.SignedIn,
+		Title: mask(string(f.Title)), ConversationID: string(f.ConversationID),
+		Todo: eachWire(f.Todo, func(s control.PlanStep) ConversationStep {
+			return ConversationStep{Step: mask(string(s.Step)), State: s.State}
+		}),
+		Commands: eachWire(f.Commands, func(c control.ProviderCommand) ConversationCommand {
+			return ConversationCommand{Name: string(c.Name), Description: mask(string(c.Description)), Kind: string(c.Kind)}
+		}),
+		Model: choices(f.Model), Level: choices(f.Level), Mode: choices(f.Mode),
+		Can: ConversationAbilities(f.Can),
+		Helpers: eachWire(f.Helpers, func(h control.SessionHelper) ConversationHelper {
+			return ConversationHelper{Name: mask(string(h.Name)), State: h.State, Call: string(h.Call)}
+		}),
+		ToolServers: eachWire(f.ToolServers, func(t control.ToolServer) ConversationToolHost {
+			return ConversationToolHost{Name: mask(string(t.Name)), Connected: t.Connected}
+		}),
+		Signals: ConversationSignals{ReadsLimits: f.Signals.ReadsLimits, OutsideEdits: eachWire(f.Signals.OutsideEdits, mask),
+			Warnings: eachWire(f.Signals.Warnings, func(w control.HostWarning) ConversationWarning {
+				return ConversationWarning{Rule: string(w.Rule), Reason: mask(string(w.Reason)), Reading: mask(w.Reading), Suggestion: mask(string(w.Suggestion))}
+			})},
+	}
+	if c := f.Context; c != nil {
+		out.Facts.Context = &ConversationContext{Used: c.Used, Size: c.Size, At: at(c.At)}
+	}
+	if u := f.Usage; u != nil {
+		out.Facts.Usage = &ConversationUsage{OutputTokens: u.OutputTokens, At: at(u.At)}
+		if u.ModelTime != nil {
+			ms := u.ModelTime.Milliseconds()
+			out.Facts.Usage.ModelTime = &ms
+		}
+	}
+	if t := f.Turn; t != nil {
+		out.Facts.Turn = &ConversationTurn{ID: string(t.ID), State: t.State, StartedAt: when(t.StartedAt), FirstWordsAt: when(t.FirstWordsAt)}
+	}
+	if c := f.Signals.CodexCard; c != nil {
+		account := func(a control.CodexCardAccount) ConversationCodexAccount {
+			return ConversationCodexAccount{Label: string(a.Label), Plan: a.Plan, Left: a.Left}
+		}
+		out.Facts.Signals.CodexCard = &ConversationCodexCard{ID: string(c.ID), Account: account(c.Account), Candidate: account(c.Candidate),
+			Model: c.Model, ResetsAt: at(c.ResetsAt), OpenedAt: at(c.OpenedAt)}
+	}
+	return out
 }
 
 // Console adds classifications, measurements and fixed status notices.
