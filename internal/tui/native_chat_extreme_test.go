@@ -361,6 +361,26 @@ func TestNativeChatHostReattachDoesNotLaunchOrSendAgain(t *testing.T) {
 }
 
 func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
+	// Register first so the fixture cancels and joins review workers before
+	// these hooks are restored. Simulate a local desktop for both opens.
+	start, getenv := architectureContractReviewStart, v2Getenv
+	t.Cleanup(func() { architectureContractReviewStart, v2Getenv = start, getenv })
+	v2Getenv = func(key string) string {
+		switch key {
+		case "MARSHAL_WEB_OPEN", "SSH_CONNECTION", "SSH_TTY", "SSH_CLIENT":
+			return ""
+		}
+		return getenv(key)
+	}
+	release := make(chan struct{})
+	architectureContractReviewStart = func(w *Workspace, ctx context.Context, rt *app.Runtime, digest string) (*app.ArchitectureReviewSession, error) {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-release:
+			return w.startManualContractReview(ctx, rt, digest)
+		}
+	}
 	w, root, dir, _ := nativeChatLaunchFixture(t)
 	args, env, _, err := w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
 	if err != nil {
@@ -384,8 +404,9 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 		t.Fatalf("architecture source = %q, want native launch %q", got, launch)
 	}
 	child := memoryChild(t, root, &cfg)
-	draft := submitBrowserContract(t, w, child, "architecture-native", "native-contract")
 
+	// Contract submission can start quiet preparation and capture the opener
+	// before it replies. Hold that review until the first owner command joins.
 	opened := make(chan string, 2)
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -394,24 +415,47 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 		return nil
 	}
 	m.mu.Unlock()
-	for _, emission := range []string{"first-review", "reopen-review"} {
+	draft := submitBrowserContract(t, w, child, "architecture-native", "native-contract")
+	for i, emission := range []string{"first-review", "reopen-review"} {
 		raw := strings.ReplaceAll(`{"submission_id":"EMISSION","proposal":{"action":"architecture","reason":"Show the project architecture"}}`, "EMISSION", emission)
 		receipt := submitMCP(t, cfg, raw)
-		// The Marshal's request only offers the view: no draft starts and no
-		// browser opens until the owner opens the architecture.
-		chatWaitFor(t, "the architecture request to be held", w.hasDeferredArchitecture)
+		// The contract can prepare quietly, but the proposal only offers the view.
+		chatWaitFor(t, emission+" to be held during review", func() bool {
+			w.gates.mu.Lock()
+			d := w.gates.deferredArch
+			held := d != nil && slices.Contains(d.occurrences, receipt.OccurrenceID)
+			w.gates.mu.Unlock()
+			if i != 0 || !held {
+				return held
+			}
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.architectureOpenWanted {
+				t.Fatal("the proposal requested a browser before the owner's command")
+			}
+			return m.architectureStarting
+		})
 		select {
-		case url := <-opened:
-			t.Fatalf("the Marshal's request opened the owner's browser: %s", url)
+		case <-opened:
+			t.Fatal("the Marshal's request opened the owner's browser")
 		default:
 		}
 		// The owner's step: open the architecture.
 		if _, err := w.cmd.handleMarshal(t.Context(), []string{"architecture"}); err != nil {
 			t.Fatal(err)
 		}
-		chatWaitFor(t, "the applied architecture receipt", func() bool {
+		if i == 0 {
+			close(release)
+		}
+		chatWaitFor(t, emission+" receipt to be applied", func() bool {
 			p, err := w.store.MCPProposal(t.Context(), w.projectID, receipt.OccurrenceID)
-			return err == nil && p.State == "applied"
+			if err != nil {
+				t.Fatalf("read %s receipt: %v", emission, err)
+			}
+			if p.State == "rejected" {
+				t.Fatalf("%s rejected: %s", emission, p.Reason)
+			}
+			return p.State == "applied"
 		})
 		if _, _, ok := w.webArchitectureReview(); !ok {
 			t.Fatalf("architecture review was not prepared: %+v", receipt)
