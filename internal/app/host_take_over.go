@@ -121,7 +121,9 @@ func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op con
 	}
 	if lane.Path == "" {
 		lane = marshal.OwnerFolder{Path: worker.Worktree, BaseCommit: run.Tasks[task].BaseCommit}
-		if filepath.Dir(lane.Path) != filepath.Clean(service.Worktrees) {
+		if worker.CanonicalTaskID != "" {
+			lane.Path = filepath.Join(service.Worktrees, worker.CanonicalTaskID)
+		} else if filepath.Dir(lane.Path) != filepath.Clean(service.Worktrees) {
 			lane.Path = filepath.Join(service.Worktrees, taskArtifactID(worker.RunID, run.Tasks[task]))
 		}
 	}
