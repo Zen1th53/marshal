@@ -4746,8 +4746,8 @@
     },
     {
       "path": "internal/app/measurements.go",
-      "sha256": "5f626c93754250bd6572c5548c363f841429d4919748fd6be43f57add856a53d",
-      "bytes": 7786
+      "sha256": "f9649cc14a87ea81c257f621bb4e227b75b6e4651d98a01cd483107097929f37",
+      "bytes": 8030
     },
     {
       "path": "internal/app/measurements_test.go",
@@ -11651,13 +11651,13 @@
     },
     {
       "path": "internal/measure/limits.go",
-      "sha256": "b351705073c25651b3206f02bbc1cec52866cfac4d0116743fb79080bce8e147",
-      "bytes": 4803
+      "sha256": "01bdea98e9b9ded7f582addcc1dd30a768e083979c7882cdea159dbf67ee2757",
+      "bytes": 4860
     },
     {
       "path": "internal/measure/limits_test.go",
-      "sha256": "ec38bf46800f86e1ff93df8cf2c417f907bd090491f316d1ffa9b92cd65568d1",
-      "bytes": 4162
+      "sha256": "38f8509756702360793553e5a6003aeef1b9782fc5fa1a887c25afaea1e31589",
+      "bytes": 4430
     },
     {
       "path": "internal/measure/memory.go",
