@@ -2996,13 +2996,13 @@
     },
     {
       "path": "internal/app/host_session_queue.go",
-      "sha256": "dbdf645edbc68322f464406081650b0a07509e32c45595ac4265b473ca632a5c",
-      "bytes": 9742
+      "sha256": "a18052a7643939c92d77337be6873a0886ea38141c3a0895d8b700aece3f0c02",
+      "bytes": 9784
     },
     {
       "path": "internal/app/host_session_queue_test.go",
-      "sha256": "91a15f9ffc9352f2e7a5c4fd17b964c3a747bb27f346f46db8cfd0021528f5e5",
-      "bytes": 17978
+      "sha256": "4655be62ba63177fe139d5c8ef207007123f445d540612da6620c653878ef489",
+      "bytes": 19009
     },
     {
       "path": "internal/app/host_session_transcript.go",
@@ -9781,13 +9781,13 @@
     },
     {
       "path": "internal/hostlog/queue.go",
-      "sha256": "ff0f8d9a20f01422cb5f334de1f92e8dc74b41d3bad7282c96fc0fe2a46c67f9",
-      "bytes": 25163
+      "sha256": "f6f0bad042e724706aaeb1339c4c7434e9a5ab06cb8e5939b95319e30c5685f8",
+      "bytes": 25321
     },
     {
       "path": "internal/hostlog/queue_test.go",
-      "sha256": "e0893efbcbad2500386d71a6f5014129f5268b3a2c82910ca60ff297e66baf6d",
-      "bytes": 29865
+      "sha256": "b9fe1b4e54171e3e5dfef9aedca02f5a8db7579a52d593013850b7bcd20b59df",
+      "bytes": 29892
     },
     {
       "path": "internal/hostlog/receipt.go",
