@@ -8956,8 +8956,8 @@
     },
     {
       "path": "internal/cli/control_centre_supervision.go",
-      "sha256": "b7e6088c3121067583e6da32f8c22320d36079fca2206cd5a537f987d522ef9f",
-      "bytes": 17249
+      "sha256": "2c9e5e066ce88c040c63b66b3cb0d8a53c1408a40dfdf34784726e01f76cc1ce",
+      "bytes": 17508
     },
     {
       "path": "internal/cli/control_centre_supervision_test.go",
@@ -21481,8 +21481,8 @@
     },
     {
       "path": "internal/tui/quit_ask.go",
-      "sha256": "5d5bb4d52cf8fe34d482a7088718c30fcfa38ec9e8d73e8918f156ee31be05f2",
-      "bytes": 11935
+      "sha256": "1a509540a6d1834a8ff1fb9be4589c914cdc9368a1d0ee498596ca512ace20c4",
+      "bytes": 11943
     },
     {
       "path": "internal/tui/quit_ask_test.go",
@@ -22901,7 +22901,7 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "e9f08f35539e9af6ab63afecc78ac33858d40be7fe33467e356fdece15666437",
+      "sha256": "588d6be6dd460ab80997d2c63409261dc0dacb7dfee9e3ee6e0189a91214ae5d",
       "bytes": 113541
     },
     {
