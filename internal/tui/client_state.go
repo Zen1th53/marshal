@@ -258,21 +258,11 @@ func (w *Workspace) hostViewNow() hostView {
 // sharedOwnerCards are the cards that the attached windows get from the host. An
 // undo that one window has begun is that window's own, so it is never in here.
 func (w *Workspace) sharedOwnerCards() (cards []hostedCard) {
-	add := func(d v2Decision) {
-		w.cleanAttentionCard(&d.card)
-		cards = append(cards, hostedCard{Kind: d.kind, Key: d.key, Card: d.card, Listed: d.listed})
-	}
-	if alert, prefix, _, _ := w.guardPaint(); alert != nil {
-		add(guardDecision(alert, prefix, false, guardUndo{}))
-	}
-	if next := w.currentNext(); next != nil {
-		add(nextDecision(*next))
-	}
-	if change := w.currentChange(); change != nil {
-		add(changeDecision(*change, w.changeRun(change.runID), "⏎"))
-	}
-	for _, d := range w.otherCardsToCarry() {
-		add(d)
+	for _, d := range append(w.ownOwnerCards("⏎", false), w.otherCardsToCarry()...) {
+		if carriedCard(d.kind) {
+			w.cleanAttentionCard(&d.card)
+			cards = append(cards, hostedCard{Kind: d.kind, Key: d.key, Card: d.card, Listed: d.listed})
+		}
 	}
 	return cards
 }

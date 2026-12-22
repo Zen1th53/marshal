@@ -48,7 +48,7 @@ func (w *Workspace) otherCardsToCarry() []v2Decision {
 	requests, _ := w.runBoardInbox(p, now)
 	gates := slices.DeleteFunc(slices.Clone(w.ownerGates(p)), func(g ownerGate) bool { return g.kind == decisionArchitecture })
 	found, _ := w.v2Candidates(nil, now, p, requests, gates, "")
-	return slices.DeleteFunc(found, func(d v2Decision) bool { return !carriedCard(d.kind) })
+	return found
 }
 
 // withHostCards puts the host's cards in the place of the ones this window
