@@ -26,6 +26,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Leaving Marshal prints the name of the conversation and whether work goes on in the background.
 - `/codex doctor` answers in Marshal and names which of Codex's own checks need attention. Codex's full report is `/codex doctor --all`.
 - A key pressed twice, or held down, no longer answers the next card before you could read it. A permission card names the other fields of the call.
+- A check that could not run no longer blocks review, merge or delivery in the default edition; every screen says why it did not run, and it is never counted as passed. In the governed edition every approved check must still run.
+- When an engine has no limit left, Marshal moves the work by itself only in Auto. In Manual a card asks you: move, wait for the reset, or stop.
 
 ### Added
 
@@ -44,6 +46,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In the Marshal chat you can stop a single answer, choose the model, thinking level and mode, use the provider's own commands and, on the Web, add pictures, where the provider offers them.
 - A permission question from the Marshal chat shows in the terminal and on the Web Board. One answer is enough.
 - The Web Board opens in its own window when Chrome, Edge, Brave or Chromium is installed, and in a browser tab otherwise. `marshal board --open` opens it from a shell.
+- A finished task says how long it took, how many files and lines it changed and how many tokens the model wrote, for Claude and Antigravity also how fast.
+- The diff of a task can be switched, on the Web and in the terminal (`/diff`, then `s`): the task, the working tree, the branch, a recent commit and, with Codex, the last turn of the chat.
+- The Tasks page shows what each worker does now, like the Runs sheet.
 - The browser tab says when something needs you, and **More → Notify me** in the Console turns on browser notifications.
 - On the Web, the delivery card opens the changes of each merged task, and **Ask for changes** sends your reason to the Marshal.
 - Desktop notices also work on the Mac. When the tool for them is missing, the Board says so once and names the install command.
@@ -68,9 +73,17 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In iTerm2, WezTerm, Ghostty, Warp and kitty the terminal itself raises Marshal's notices, so a Mac needs no extra program. The `notifications` setting turns them off.
 - The same state has the same mark and word on the Console home, in Auto, in Logs and in Limits.
 - When both reviews of a hand-in came from the same engine and model, Marshal says so with the review. Each review still runs in a new session.
+- When you change the Marshal's provider, the conversation goes on: the new provider gets the earlier turns, and the chat shows where it took over.
+- The conversation keeps notes about model changes, warnings, new tries and shortening, together with the times, the model and the tokens of each turn.
+- Long pastes are one line in the terminal's message box and go out whole. `Ctrl+G` opens your message in your own editor. A mistyped command answers "Did you mean …?", and `Enter` no longer takes a command that only resembles what you typed.
+- A line at the terminal's message box shows the to-do list, sub-agents and background commands that the provider reports.
+- The status line shows the branch with its changed files, added and removed lines and, through your own `gh`, its open pull request. The tokens open to what the last answer took: input, cache and output.
+- In a conversation, in the terminal and on the Web, you can search, copy, and open the details of a turn.
+- The Web Console says what finished while you were away, and its More menu lets you choose which browser notices you get.
 
 ### Fixed
 
+- The Web says that a review is running while it runs and offers no merge until it ends. A run whose tasks were all reviewed no longer reads "accepted without a separate review", and its heading says "Done and reviewed, no final check."
 - Leaving a terminal no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
 - Approving a plan no longer waits for a busy disk.
 - In Auto, **Restart this worker** on the Web works for workers that run without a window.
@@ -116,6 +129,13 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - `/codex doctor` no longer says that the doctor did not complete when one of its checks failed.
 - Two orders whose workers finish together are both kept. Before, an order given while another one was building could send finished work back to "ready to build".
 - A Codex reviewer can look things up in the project's knowledge.
+- Long answers are shown whole in the terminal and on the Web Board; before, both stopped at 4,096 characters. An answer appears while it is written, also inside a long paragraph.
+- The names of Marshal's own tools are no longer shown as "[REDACTED secret]".
+- The terminal could show a worker's model as the Marshal's, and neither screen showed a model you had changed in the conversation. A newly opened window gave old messages the present time.
+- When you change the work mode while the Marshal is answering, the conversation says that the answer was cut off.
+- When Codex tries again by itself, your own conversation says "Codex tries again" and no longer shows an error.
+- A waiting message stays with the conversation it was written for.
+- A client that checks tool arguments before calling Marshal now names the missing key of the action it was given. A stage without `stage` was reported as a broken order.
 
 ### Governed edition
 
@@ -131,7 +151,6 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Known limits
 
-- The status line does not show the branch yet.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
 - Governed edition: Antigravity can be chosen as the Marshal, but its chat does not start there yet, because Marshal cannot confirm Antigravity inside its boundary.
 

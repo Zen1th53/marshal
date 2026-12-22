@@ -77,11 +77,27 @@ function createConsoleProvider(composer, board, sent) {
   let conversation = "", facts = null, owner = false, online = false, disposed = false;
   let most = 0, hinted = "";    // the Board's limit for a message; a draft that was questioned once
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]", listed = "";
+  let catalog;
   let setting = null;          // the pick that waits for the provider
   let pictures = [];           // {file, id, request, conversation}
   let unsure = null;           // a message whose answer was lost: {key, id}
   let rows = [], active = 0, from = 0, search = 0, timer = null, left = null, moved = false;
-  let shown = "", shownFor = "", opener = null, at = 0, about = "";
+  let shown = "", shownFor = "", opener = null, about = "";
+  const positions = {};
+  const modelFilter = make("input", "cp-filter");
+  modelFilter.type = "search";
+  modelFilter.placeholder = "Find a model";
+  modelFilter.setAttribute("aria-label", modelFilter.placeholder);
+  modelFilter.addEventListener("input", () => {
+    positions.model = 0;
+    paint();
+  });
+  function optionsFor(kind) {
+    const options = facts?.[kind]?.options || [];
+    const query = modelFilter.value.trim().toLowerCase();
+    return kind !== "model" || !query ? options :
+      options.filter(o => [o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
+  }
 
   const who = () => names[provider] || (provider ? provider[0].toUpperCase() + provider.slice(1) : "The provider");
   const running = () => facts?.turn?.state === "running" && facts.turn.id ? facts.turn.id : "";
@@ -111,6 +127,7 @@ function createConsoleProvider(composer, board, sent) {
       placing = null;
       if (disposed || !answer?.place) return;
       place = answer.place;
+      catalog?.refreshCommands?.();
       draw();
       if (menuKind() === "command") look();
     }, () => { placing = null; });
@@ -461,12 +478,16 @@ function createConsoleProvider(composer, board, sent) {
     shut();
     shown = what;
     opener = source;
-    at = Math.max(0, (facts?.[what]?.options || []).findIndex(o => o.id === facts[what].current));
+    modelFilter.value = "";
+    for (const kind of Object.keys(kinds)) {
+      positions[kind] = Math.max(0, optionsFor(kind).findIndex(o => o.id === facts[kind].current));
+    }
     about = "";
     if (what === "about") here();
     paint();
     if (!dialog.open) dialog.showModal();
-    (dialog.querySelector("[role=listbox]") || dialog.querySelector("button")).focus();
+    (dialog.querySelector(".cp-list-" + what) || dialog.querySelector("[role=listbox]") || dialog.querySelector("button")).focus();
+    document.activeElement?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
   }
   function close() {
     if (!shown) return;
@@ -506,43 +527,65 @@ function createConsoleProvider(composer, board, sent) {
 
   function paint() {
     if (!shown) return;
-    const key = JSON.stringify([shown, facts, place, at, owner, online, setting?.kind]);
+    const combined = shown === "model" || shown === "level";
+    const key = JSON.stringify([shown, facts, place, positions, modelFilter.value, owner, online, setting?.kind]);
     if (key === about) return;
     about = key;
-    const inList = dialog.contains(document.activeElement) && document.activeElement.getAttribute("role") === "listbox";
-    const head = make("div", "cp-head"), title = shown === "about" ? "This conversation" : kinds[shown] + " of this conversation";
+    const activeElement = dialog.contains(document.activeElement) && document.activeElement;
+    const focused = activeElement && activeElement.getAttribute("data-choice");
+    const head = make("div", "cp-head");
+    const title = shown === "about" ? "This conversation" :
+      combined ? "Model and thinking" : kinds[shown] + " of this conversation";
     const x = button("", "×", close);
     x.setAttribute("aria-label", "Close");
     head.append(make("h2", "", title), x);
     dialog.setAttribute("aria-label", title);
-    const body = shown === "about" ? everything() : choices(shown);
+    const body = [];
+    if (shown === "about") body.push(...everything());
+    else {
+      for (const kind of combined ? ["model", "level"] : [shown]) {
+        if (combined) body.push(make("h3", "", kinds[kind]));
+        if (kind === "model" && facts?.model?.options?.length > 1) body.push(modelFilter);
+        body.push(...choices(kind));
+      }
+      body.push(make("p", "cp-meaning", !online ? "Disconnected." : owner ?
+        "Enter chooses. It counts for this conversation only." : "This Board is read-only."));
+    }
     dialog.replaceChildren(head, ...body);
-    if (inList) dialog.querySelector("[role=listbox]")?.focus();
+    if (activeElement) {
+      const target = activeElement === modelFilter && body.includes(modelFilter) ? modelFilter :
+        focused && dialog.querySelector(".cp-list-" + focused);
+      (target || x).focus();
+      target?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
+    }
   }
 
   function choices(kind) {
     const reason = why(kind);
     if (reason) return [make("p", "", reason)];
-    const c = facts[kind], list = make("div", "cp-list");
+    const options = optionsFor(kind);
+    if (!options.length) return [make("p", "", "No matching models.")];
+    const c = facts[kind], list = make("div", "cp-list cp-list-" + kind);
+    list.setAttribute("data-choice", kind);
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-label", kinds[kind]);
     list.tabIndex = 0;
-    at = Math.min(at, c.options.length - 1);
-    list.setAttribute("aria-activedescendant", "cp-option-" + at);
-    c.options.forEach((o, i) => {
+    const at = positions[kind] = Math.min(positions[kind], options.length - 1);
+    list.setAttribute("aria-activedescendant", "cp-" + kind + "-" + at);
+    options.forEach((o, i) => {
       const el = make("div", "cp-row" + (i === at ? " cp-at" : ""));
-      el.id = "cp-option-" + i;
+      el.id = "cp-" + kind + "-" + i;
       el.setAttribute("role", "option");
       el.setAttribute("aria-selected", String(o.id === c.current));
-      if (o.forbidden) el.setAttribute("aria-disabled", "true");
+      if (!online || !owner || o.forbidden) el.setAttribute("aria-disabled", "true");
       el.append(make("strong", "", o.name || o.id));
       if (o.id === c.current) el.append(make("span", "cp-of", c.chosenBy === "owner" ? "in use, chosen by you" : "in use"));
       if (o.forbidden) el.append(make("span", "cp-meaning", "Not available: " + o.forbidden));
       else if (o.meaning) el.append(make("span", "cp-meaning", o.meaning));
-      el.addEventListener("click", () => { at = i; choose(kind, o); });
+      el.addEventListener("click", () => { if (dialog.open && dialog.contains(el)) choose(kind, o); });
       list.append(el);
     });
-    return [list, make("p", "cp-meaning", owner ? "Enter chooses. It counts for this conversation only." : "This Board is read-only.")];
+    return [list];
   }
 
   async function choose(kind, option) {
@@ -622,25 +665,35 @@ function createConsoleProvider(composer, board, sent) {
       e.preventDefault();
       return close();
     }
-    const options = facts?.[shown]?.options;
+    if (e.target === modelFilter && e.key === "ArrowDown") {
+      e.preventDefault();
+      dialog.querySelector(".cp-list-model")?.focus();
+      return;
+    }
+    const kind = e.target.getAttribute("data-choice");
+    const options = optionsFor(kind), at = positions[kind];
     if (!options?.length || e.target.getAttribute("role") !== "listbox") return;
     const to = {ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: options.length - 1}[e.key];
     if (to !== undefined) {
       e.preventDefault();
-      at = (to + options.length) % options.length;
+      positions[kind] = (to + options.length) % options.length;
       paint();
-      dialog.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
     } else if (e.key === "Enter" && !e.repeat) {
       e.preventDefault();
-      choose(shown, options[at]);
+      choose(kind, options[at]);
     }
   });
 
   // The line under the message box.
 
-  let mode = "";
+  let mode = "", statusPct = null;
+  function contextPercent() {
+    const c = facts?.context;
+    return Number.isFinite(c?.used) && c.used >= 0 && c.size > 0 ? Math.round(100 * c.used / c.size) : null;
+  }
+
   function draw() {
-    const c = facts?.context, full = c && c.used != null && c.size > 0 ? Math.round(100 * c.used / c.size) : null;
+    const full = contextPercent() ?? statusPct;
     // The first ones stay longest when there is no room.
     const parts = [
       provider ? who() + " " + (facts?.cliVersion || "version ?") : "Provider ?",
@@ -650,13 +703,18 @@ function createConsoleProvider(composer, board, sent) {
     ];
     if (facts?.account) parts.push(facts.account);
     const writes = owner && !!input.value.trim() && !/^\s*\//.test(composer.text()) && !pictures.length;
-    const key = JSON.stringify([parts, setting?.kind, owner, online, Object.keys(kinds).map(chosen), running(), facts?.can?.steer, writes]);
+    const labels = Object.keys(kinds).map(kind => {
+      const count = facts?.[kind]?.options?.length;
+      const unknown = count ? "? (" + count + " to choose from)" : count === 0 ? "not offered" : "?";
+      return [kind, setting?.kind === kind ? "setting…" : chosen(kind) || unknown];
+    });
+    const key = JSON.stringify([parts, setting?.kind, owner, online, labels, running(), facts?.can?.steer, writes]);
     if (key !== drawnBar) {
       drawnBar = key;
       line.replaceChildren(...parts.map((text, i) => make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "", text)));
       line.setAttribute("aria-label", "About this conversation: " + parts.join(", "));
-      for (const kind of Object.keys(kinds)) {
-        label(pick[kind], kinds[kind] + ": " + (setting?.kind === kind ? "setting…" : chosen(kind) || (facts?.[kind]?.options ? "not offered" : "?")));
+      for (const [kind, value] of labels) {
+        label(pick[kind], kinds[kind] + ": " + value);
         pick[kind].disabled = !online || !!setting;
       }
       picture.hidden = !owner;
@@ -699,6 +757,8 @@ function createConsoleProvider(composer, board, sent) {
     provider = (facts?.provider || frame.marshal?.provider || "").trim().toLowerCase();
     owner = !!frame.act;
     mode = frame.console?.mode || "";
+    const pct = frame.console?.status?.contextPct;
+    statusPct = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;
     most = frame.act?.sayMax || 0;
     // The composer's own buttons stand in this bar while there is one.
     if (conversation && composer.tools.parentElement !== bar) bar.insertBefore(composer.tools, line);
@@ -717,6 +777,18 @@ function createConsoleProvider(composer, board, sent) {
       listed = list;
       if (document.activeElement === input && input.value.startsWith("/")) look();
     }
+    state.contextPct = contextPercent() ?? statusPct;
+    catalog = state;
+    if (owner) {
+      state.commands = lines;
+      state.terminalCommands = () => (place?.names || []).filter(name =>
+        !place.commands?.some(command => word(command.line) === name.toLowerCase()));
+    }
+    state.pickers = () => [
+      ...Object.keys(kinds).map(kind => [kinds[kind], pick[kind]]),
+      ["About this conversation", line],
+      ...(owner && facts?.can?.pictures !== false ? [["Add a picture", picture]] : [])
+    ].filter(([, control]) => !control.disabled && !control.hidden);
     state.key = owner ? key : null;
     state.streaming = !!running();
     state.stop = owner && running() && facts.can?.stop !== false ? stop : null;

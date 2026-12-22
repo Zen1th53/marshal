@@ -38,7 +38,7 @@ The home shows only the header, a faint rule, **Now**, **From you** and one key 
   - in Auto, pending architecture acceptance can appear as `Accept the architecture (rev N) · building continues; delivery waits for your Accept` while tasks build. Choose **Open Architecture in the Web Board** on the Web Home **From you** card to reach **Accept revision N** above the review diagram. The terminal palette's **architecture** action leads to the same review. With automatic browser opening disabled, open the Architecture link shown in the terminal.
   - after the final check in default Auto, both Boards change to **READY TO DELIVER** and show one `Deliver to <branch>` card. Press `Enter` or `y` on the terminal card, or **Deliver** on Web Home. Press `n` or click **Not now** to set the card aside while the verified work waits for you. When the other cards are cleared, **Show delivery actions** brings back the choices on Home. In the terminal, press `Enter` or `y` when that action appears.
   - the Marshal asked you something in its chat and waits: `⏎ open chat`;
-  - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
+  - anonymous usage counts that you turned on and Marshal has not yet told you about: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
   - a provider is not signed in: `g` runs its own sign-in program in this terminal and comes back to the Board when it ends; the Web Board shows the command to type;
   - the Codex account in use has no limit left and another listed account has room: one card lists the other accounts with their room and reset time and asks **Switch** or **Wait for reset**. Marshal never switches the account by itself, and work already running keeps its account;
   - a request to read, reach the network or use a provider sign-in that the Marshal did not answer: Marshal asks it again up to five times and then waits for you. An unanswered request is never granted;
@@ -189,7 +189,7 @@ Press **Ctrl+K** or **Space** and type to search. The five Home actions appear f
 - **Decide the waiting card** opens the decision, paused card or selected Inbox row and shows its own keys. On the **Accept architecture** card, Enter opens the Web Board at **Architecture**, where you can accept it.
 - **Change the Marshal** opens the provider picker after you choose a work mode. Use the arrows, `j`/`k` or a digit to select a row, then press Enter a moment later. **Change task model for <id>** opens the task's model picker when its state and edition permit it. Use `/model` for the Marshal's model and effort.
 - **Inspect task <id>** opens the task card, including its instructions, check command and latest review. **Open worker <name>** shows the live output of a running worker inside the Board; it follows the end, `k` scrolls back and `Esc` closes the view, never the worker. `Enter` on a lane of the Run page opens it too. The view holds the last 1,000 lines; when no output was kept, it says so. In the governed edition a Claude worker prints its result only at the end. In Auto the Web Board offers **Restart this worker**; in Manual you start each step yourself. In the Web Board, select a task under **Work** for its details, diff and transcript when available.
-- **Open command completion** starts a slash command. Multi-line command results open in an answer overlay that scrolls with the arrows, `j`/`k` or the page keys. **Open the working-tree diff** runs `/diff`, and **Inspect MCP failure** opens the failure report when one exists.
+- **Open command completion** starts a slash command. Multi-line command results open in an answer overlay that scrolls with the arrows, `j`/`k` or the page keys. **Open the working-tree diff** runs `/diff`. In that view `s` goes to the next diff and `S` to the one before: the working tree, this branch against the main one, what the last turn of the chat changed (Codex reports that; other engines have no such entry), and the last 20 commits. `/diff branch`, `/diff turn`, `/diff <task>` and `/diff <commit>` open one directly. **Inspect MCP failure** opens the failure report when one exists.
 
 ### Views
 
@@ -236,6 +236,9 @@ The conversation is always drawn by Marshal, on the left of the Board. Its title
 - **Scrolling**: the wheel over the chat, `PgUp` and `PgDn`.
 - **Writing**: `/` lists Marshal's commands, `@` finds a project file, and with an empty line `↑` and `↓` bring back what you wrote earlier. `?` in the empty line lists the keys.
 - **Copying**: `Ctrl+Y` in the chat sends the Marshal's last reply to your terminal. Whether it reaches the clipboard is your terminal's setting.
+- **Long pastes**: a paste of four lines or more shows as `[Pasted 214 lines]` and goes out whole. `Backspace` takes it out as one piece.
+- **Your own editor**: `Ctrl+G` in the chat opens your message in the editor that `VISUAL` or `EDITOR` names. Save and close it, and the text is back in the box; nothing is sent until you press `Enter`.
+- **Mistyped commands**: Marshal names the nearest command and runs nothing. `Enter` completes a command you began, and never takes one that only resembles it.
 - **Earlier conversations**: `/sessions` lists this project's conversations with title and time. Type to search, `Enter` continues one, and the first row starts a new one, like `/view chat new`. After an upgrade from 1.0.x, `/sessions earlier` goes back to the conversation you had there. A conversation of another provider opens after you [change the Marshal](providers.md#choosing-the-marshal) to that provider.
 - **Waiting messages**: a message you write while the Marshal is answering waits, and messages go in order when the answer ends. The Web says "Queued".
 - **A message that was not sent** comes back into the input when the input is empty, with the reason. If Marshal cannot tell whether a message arrived, it says so and never sends it again by itself. `/view chat pending` shows the saved text. Later messages wait until you answer. Check the last replies first, then use `/view chat resolve <message-ID>` to mark it as dealt with; that never sends it again. The [Console](console.md#waiting-messages-and-earlier-messages) also offers **Send again**.
@@ -285,10 +288,12 @@ The **Default** preset includes Limits and Model speed. **Who resets next**, **T
 
 Both Console views use the same measurements.
 
-- **Engine and model** adds the effort level, such as `high`, when known.
+- **Engine and model** is the model the Marshal's conversation uses now, also after you choose another with `Alt+P`; it is left out while it is not known. The effort level, such as `high`, is added when known.
 - **Tokens in context** shows how many tokens the Marshal chat held in context on its last turn, for example `12.3k tok`. **Context gauge** shows the percentage used only when the model's window size is known. On the Web, point at the gauge to see the counts, such as `82k of 200k tokens`. Claude can report a token count without a window size.
 - **Model speed (t/s)** divides total output tokens by total seconds spent on model calls across the most recent ten measured replies, or fewer if available. This includes subagent calls and excludes time spent running tools. It counts replies to your messages, and every window of the same Marshal shows the same figure. In Marshal's chat, Claude reports running totals for output tokens across all models and for model time. Marshal measures the change in both totals for each reply and hides speed without a valid pair. The first reply after a resume sets a starting point. A new session or model starts a separate average. Codex chat has no measured model time, so speed stays hidden. `<1 t/s` means a measured speed below one token per second.
 - **Task progress** can show `2/5 · workers 3/12` for two tasks done out of five and three workers running out of a total limit of twelve. The worker count appears only while workers run and the maximum is known.
+
+A finished task says what it took: `3m 10s · 4 files +80 −12 · 6.2k tokens · 33 tok/s`, on its card in the terminal and in **Runs** or **Tasks** on the Web. The time is that of the worker's program, the lines are those between the start of the task and its result, and the tokens are the ones the model wrote. What was not reported is left out: Codex reports no model time, so its tasks show no speed.
 
 For an individual worker, check the lane on the terminal Run page or expand the task in **Runs** or **Tasks** on the Web. If an idle lane still matches an accepted or merged Claude or agy task with both measurements, `last task 38 t/s` covers that task alone. The figure disappears with the lane. Codex and OpenCode workers supply no matching model time.
 
@@ -366,12 +371,12 @@ follows the Manual recovery flow and waits for your next order.
 
 ### Out-of-limit pauses recover by themselves
 
-In the default edition, when a task cannot start because its provider is at its
+In Auto, in the default edition, when a task cannot start because its provider is at its
 limit and no provider has room, the run pauses, and the runtime (the host, so a
 headless host too, not the terminal) recovers it. It moves the task to another
 provider you left enabled that has limit left, or waits until a provider has
 limit left and continues the run, and writes one Activity line saying which, for
-example `codex reached its limit — I moved 1 task to claude.` or
+example `Codex has no limit left: the build of T03 moved to Claude.` or
 `codex reached its limit — I'll resume T03 when it resets (21:10) or when another provider has room.`
 The paused card, its Inbox entry and its **Wait until …** button do not appear
 while the runtime owns the pause, on the terminal Home and on the Web Board's

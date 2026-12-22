@@ -11,9 +11,10 @@ import (
 
 const (
 	threadKnownValues  = 256
-	threadKnownRecords = 8193 // two recorder windows and the gap sentinel
+	threadKnownBytes   = 32 << 10 // of all values together
+	threadKnownRecords = 8193     // two recorder windows and the gap sentinel
 	threadKnownInput   = 16 << 20
-	threadKnownWork    = 32 << 20 // bytes visited across patterns and passes
+	threadKnownWork    = 128 << 20 // bytes visited across patterns and passes
 )
 
 type threadPattern struct {
@@ -41,7 +42,7 @@ func ProjectThreadWithSecrets(records []ThreadRecord, known []string) Thread {
 	k := &threadKnown{left: threadKnownWork}
 	// Withholding a whole turn must also be safe across block boundaries.
 	fallback := strings.Repeat(redaction.Marker, threadBlocks)
-	remaining := threadScanBytes
+	remaining := threadKnownBytes
 	for _, value := range known {
 		if value == "" {
 			continue
@@ -93,6 +94,7 @@ type threadFieldMask struct {
 	source  string
 	marks   threadMarks
 	partial bool
+	limit   int // bytes that are shown
 }
 
 type threadTurnMask struct {
@@ -118,6 +120,7 @@ func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[
 		f := &fields[i]
 		f.dst = &blocks[i].Text
 		if blocks[i].Kind == chattransport.EventText {
+			f.limit = threadTextBytes
 			f.folded = blocks[i].ID == 0
 			f.partial = uncertain || t.State != ThreadComplete || blocks[i].State != ThreadComplete
 			reply = append(reply, f)
@@ -144,7 +147,7 @@ func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[
 	}
 	for i := range m.fields {
 		f := &m.fields[i]
-		f.source = *f.dst
+		f.source, f.limit = *f.dst, max(f.limit, threadBytes)
 		if len(f.source) > threadScanBytes || !utf8.ValidString(f.source) {
 			m.failed = true
 			return m
@@ -236,7 +239,7 @@ func (m *threadTurnMask) match(group []*threadFieldMask, parts []string, pass th
 					n = p.fallback[n-1]
 				}
 			}
-			clipped := pass == knownDisplay && len(s) > threadBytes-utf8.UTFMax
+			clipped := pass == knownDisplay && len(s) > group[i].limit-utf8.UTFMax
 			if pass != knownVerify && n > 0 && (group[i].partial || clipped) {
 				hide()
 			}
@@ -285,7 +288,7 @@ func (m *threadTurnMask) apply(out *Thread) {
 	if !m.failed {
 		for _, f := range m.fields {
 			if f.marks != nil {
-				*f.dst = out.prefix(f.marks.render(*f.dst))
+				*f.dst = out.prefix(f.marks.render(*f.dst), f.limit)
 			}
 		}
 		for _, group := range m.groups {

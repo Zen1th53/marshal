@@ -201,22 +201,15 @@ func ProposalSchema() map[string]any {
 	for k, v := range proposalFields {
 		props[k] = v.schema()
 	}
-	// Actions taking the same keys share one branch.
+	// One branch per action, tagged with const: a client that checks the schema
+	// before the call can then tell which action was meant, and names that
+	// action's missing keys.
 	var branches []any
-	index := map[string]int{}
 	for _, action := range LiveProposalActions {
 		required, optional, _ := ProposalActionKeys(action)
 		names := append(append([]string{"action"}, required...), optional...)
-		sig := strings.Join(required, ",") + "|" + strings.Join(optional, ",") + "|" + strings.Join(proposalProviderStages[action], ",")
-		if i, ok := index[sig]; ok {
-			b := branches[i].(map[string]any)
-			e := b["properties"].(map[string]any)["action"].(map[string]any)
-			e["enum"] = append(e["enum"].([]string), action)
-			continue
-		}
-		index[sig] = len(branches)
 		b := map[string]any{
-			"properties":    map[string]any{"action": map[string]any{"enum": []string{action}}},
+			"properties":    map[string]any{"action": map[string]any{"const": action}},
 			"propertyNames": map[string]any{"enum": names},
 		}
 		if field := proposalProviderFields[action]; field != nil {

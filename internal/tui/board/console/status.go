@@ -73,7 +73,8 @@ func (e StatusEditor) Update(keys bool, key string) (next StatusEditor, handled,
 type StatusView struct {
 	StatusEditor
 	Keys, ASCII, Light, Plain bool
-	// Checkout facts, when available. The delivery target may differ.
+	// Checkout facts that replace those of the Board, when given. The delivery
+	// target may differ.
 	Branch string
 	Dirty  *int
 }
@@ -270,26 +271,49 @@ func (v StatusView) label(s string) string {
 	return s
 }
 
-func statusTokens(n int64) string {
-	if n < 1000 {
-		return strconv.FormatInt(n, 10) + " tok"
-	}
-	unit, step := "k", int64(100)
-	if n >= 999950 {
-		unit, step = "M", 100000
-	}
-	tenths := n / step
-	if n%step >= step/2 {
-		tenths++
-	}
-	return strings.TrimSuffix(fmt.Sprintf("%d.%d", tenths/10, tenths%10), ".0") + unit + " tok"
-}
-
 type statusReadings struct {
 	text               map[string]string
 	status             vm.ConsoleStatus
 	shortTask, workers string
 	shortTurn          string
+	// The branch element: its name, then the parts that give way first.
+	branch, dirty, added, removed, pull string
+	answer                              string // what the last answer took
+	atCap                               bool   // no worker place is free
+}
+
+// branchText joins the parts of the branch element.
+func (r statusReadings) branchText(short bool) string {
+	s := r.branch + r.dirty
+	if !short {
+		s += r.added + r.removed + r.pull
+	}
+	return s
+}
+
+// checkout reads the branch element. A figure that is not known, or that is
+// nothing, is left out.
+func (v StatusView) checkout(r *statusReadings) {
+	var repo vm.RepoStatus
+	if r.status.Repo != nil {
+		repo = *r.status.Repo
+	}
+	if v.Branch != "" {
+		repo = vm.RepoStatus{Branch: v.Branch, Dirty: v.Dirty}
+	}
+	if r.branch = v.label(repo.Branch); r.branch == "" {
+		return
+	}
+	figure := func(sign string, n *int) string {
+		if n == nil || *n <= 0 {
+			return ""
+		}
+		return fmt.Sprintf(" %s%d", sign, *n)
+	}
+	r.dirty, r.added, r.removed = figure("?", repo.Dirty), figure("+", repo.Added), figure(v.glyph("−", "-"), repo.Removed)
+	if repo.PullRequest > 0 {
+		r.pull = v.glyph(" · ", " - ") + fmt.Sprintf("PR #%d", repo.PullRequest)
+	}
 }
 
 // The projection already selected the account, masked its name and checked
@@ -328,10 +352,11 @@ func (v StatusView) values(b vm.Board) statusReadings {
 	if strings.TrimSpace(m.Model) != "" && strings.TrimSpace(m.Effort) != "" {
 		engine += v.glyph(" · ", " - ") + statusText(m.Effort)
 	}
+	v.checkout(&r)
 	out := map[string]string{
 		"engine": v.label(engine),
 		"path":   v.label(b.Top.Project),
-		"branch": v.label(v.Branch),
+		"branch": r.branchText(false),
 	}
 	r.text = out
 	out["limits"], out["resets"], _ = v.quota(r.status, vm.StatusFull, false)
@@ -344,9 +369,6 @@ func (v StatusView) values(b vm.Board) statusReadings {
 	if t := r.status.Turn; t != nil && !b.Now.IsZero() {
 		full, short := vm.TurnText(*t, b.Now)
 		out["turn"], r.shortTurn = v.quotaText(full), short
-	}
-	if out["branch"] != "" && v.Dirty != nil && *v.Dirty > 0 {
-		out["branch"] += fmt.Sprintf(" ?%d", *v.Dirty)
 	}
 	if b.Top.ChooseWorkMode {
 		out["mode"] = "choose mode"
@@ -374,6 +396,7 @@ func (v StatusView) values(b vm.Board) statusReadings {
 		if b.Top.Workers > 0 && b.Lanes.Max > 0 {
 			r.workers = v.glyph(" · ", " - ") + fmt.Sprintf("workers %d/%d", b.Top.Workers, b.Lanes.Max)
 			out["task"] += r.workers
+			r.atCap = b.Top.Workers >= b.Lanes.Max
 		}
 	}
 	if r.status.ContextPct != nil {
@@ -382,7 +405,8 @@ func (v StatusView) values(b vm.Board) statusReadings {
 		out["ctx"] = fmt.Sprintf("%s%d%%%s", strings.Repeat(bar, n), m.ContextPct, strings.Repeat(bar, 6-n))
 	}
 	if r.status.Tokens != nil {
-		out["tokens"] = statusTokens(*r.status.Tokens)
+		out["tokens"] = vm.TokenCount(*r.status.Tokens) + " tok"
+		r.answer = v.quotaText(r.status.Answer)
 	}
 	// Use the host view's warm range. A guard without a reading is not
 	// a temperature measurement.

@@ -193,6 +193,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (!frame) return "Not connected to the Board.";
     if (!frame.act) return "This Board is read-only.";
     if (!frame.console?.mode) return "Choose Auto or Manual first.";
+    if (frame.conversation || frame.thread?.available || frame.marshal?.inUse || frame.marshal?.chatBound) return "Sending is unavailable for this conversation.";
     return "No Marshal chat is open here. Write in “Tell the Marshal” on the Board’s Home.";
   }
 
@@ -202,17 +203,23 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     const cap = project && board.composerCapabilities(frame).find(c =>
       c.op === "run/chat.send" && c.token && c.attemptId && c.runId && c.runId === c.target.id);
     const launch = cap && JSON.stringify([cap.runId, cap.attemptId]);
-    if (view && project && (view.project !== project || (launch && view.launch && view.launch !== launch))) detach();
+    // A work-mode restart can replace the conversation while neither
+    // launch offers chat.send. Its receipts belong to the previous box.
+    const conversation = frame?.conversation?.id;
+    if (view && project && (view.project !== project ||
+        (conversation && view.conversation && view.conversation !== conversation) ||
+        (launch && view.launch && view.launch !== launch))) detach();
     if (!view && project) view = create(project);
     if (!view) return;
     if (launch) view.launch = launch;
+    if (conversation) view.conversation = conversation;
     view.cap = cap;
     view.say = !cap && !!board.say && ["manual", "auto"].includes(frame?.console?.mode) && !!frame.act?.tokens?.say;
     if (!cap) view.cancelPreview?.();
     if (frame) {
       view.turns = frame.thread?.turns;
       view.thread.element.hidden = view.composer.element.hidden = !project;
-      if (project) view.thread.update(frame.thread || {available: false});
+      if (project) view.thread.update(frame.thread || {available: false}, !frame.console?.mode && !frame.conversation);
     } else {
       view.thread.lost();
     }

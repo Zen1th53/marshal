@@ -14,6 +14,7 @@ func TestSessionOperationsAreRefusedWhenMalformed(t *testing.T) {
 	long := strings.Repeat("a", MaxSessionText+1)
 	// At least one refusal for each operation that has a payload.
 	refused := []SessionOperation{
+		MoveQueued{}, LabelSession{},
 		ReadJournal{Limit: MaxSessionPage + 1},
 		ReadJournal{Before: 4, After: JournalCursor{HostEpoch: "e", Seq: 2}},
 		EditQueued{Message: "m", Text: "no revision"},

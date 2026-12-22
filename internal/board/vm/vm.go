@@ -55,6 +55,7 @@ type Board struct {
 	Top         TopBar
 	NowLine     NowLine
 	Marshal     Marshal
+	Repo        RepoStatus
 	Plan        Plan
 	Lanes       Lanes
 	Tasks       []Task
@@ -286,6 +287,8 @@ type Marshal struct {
 	// RateSamples replies; nil when the provider did not report both.
 	Rate        *float64
 	RateSamples int
+	// Answer is what the chat's last answer took.
+	Answer TokenSplit
 	// Turn is the times of the chat's newest turn; nil when they are not known.
 	Turn *TurnTime
 }

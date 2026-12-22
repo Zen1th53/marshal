@@ -35,6 +35,8 @@ type taskDetail struct {
 	startEffort string
 	claims      string
 	evidence    string
+	figures     string
+	diff        bool
 }
 
 // lines are the card's extra lines, section by section.
@@ -62,6 +64,9 @@ func (d taskDetail) lines(now time.Time) []string {
 		if model != "" {
 			out = append(out, "model: "+model)
 		}
+	}
+	if d.figures != "" {
+		out = append(out, d.figures)
 	}
 	if d.startEffort != "" {
 		out = append(out, "Worker start effort: "+d.startEffort)
@@ -105,6 +110,9 @@ func (d taskDetail) lines(now time.Time) []string {
 	}
 	if t.ResultCommit != "" {
 		where = append(where, "hand-in commit: "+shortCommit(t.ResultCommit))
+	}
+	if d.diff {
+		where = append(where, "diff: /diff "+t.PlanTaskID)
 	}
 	section("Where the work is", where...)
 	if a := d.attempt; a != nil {
@@ -256,6 +264,7 @@ func (w *Workspace) taskDetailFor(id string, rowAttempts []marshal.ManualAttempt
 		}
 		if h, _, ok := latestAttempt(ctx, service, p.RunID, d.task); ok && h.ResultCommit == d.task.ResultCommit {
 			d.claims = w.webSecret(handInClaimsRefusal(h))
+			d.figures, d.diff = w.taskFigures(ctx, h, p.RunID, id).Line(), h.Diff != ""
 		}
 		if r, err := service.Store.GetMarshalReview(ctx, p.RunID, id, attempt); err == nil {
 			review := r.Value

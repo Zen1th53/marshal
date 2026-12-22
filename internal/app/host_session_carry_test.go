@@ -87,7 +87,7 @@ func TestNextProviderIsToldTheConversation(t *testing.T) {
 			shown = append(shown, r.Event.Text)
 		}
 	}
-	want := "one|continued with Claude Code · 1 earlier turn given to it|two|three|continued with Claude Code in its own session · 2 turns since then given to it|four"
+	want := "one|continued with Claude · 1 earlier turn given to it|two|three|continued with Claude in its own session · 2 turns since then given to it|four"
 	if strings.Join(shown, "|") != want {
 		t.Errorf("the owner reads %q", shown)
 	}

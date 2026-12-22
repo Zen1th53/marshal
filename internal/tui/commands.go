@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -319,8 +320,11 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.ws.notifyCommand(parts[1:]), nil
 
 	case "/diff":
-		if len(parts) > 2 || (len(parts) == 2 && parts[1] != "staged" && parts[1] != "unstaged" && parts[1] != "untracked") {
-			return "Usage: /diff [staged|unstaged|untracked]", nil
+		if len(parts) > 2 {
+			return diffUsage, nil
+		}
+		if len(parts) == 2 && parts[1] != "staged" && parts[1] != "unstaged" && parts[1] != "untracked" {
+			return h.handleDiffSource(ctx, parts[1])
 		}
 		scope := ""
 		if len(parts) == 2 {
@@ -412,6 +416,12 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		}
 		if strings.EqualFold(cmd, "/settings") {
 			return "There is no /settings command. Use /marshal settings to see and change the settings.", nil
+		}
+		h.ws.mu.RLock()
+		names := slices.Concat(h.ws.commandNames, marshalAliases)
+		h.ws.mu.RUnlock()
+		if near := nearestCommand(cmd, names); near != "" {
+			return fmt.Sprintf("Unknown command %q. Did you mean %s? Nothing was run.", cmd, near), nil
 		}
 		return fmt.Sprintf("Unknown command %q. Type /help for available commands.", cmd), nil
 	}
@@ -533,6 +543,7 @@ func (h *CommandHandler) helpText() string {
   /review [instructions]   Native review (Codex only); governed commit review takes no instructions
   /approval [inspect|diff] <id>  Inspect an approval; /codex approval for native policy
   /diff [staged|unstaged|untracked]  Open the working-tree diff (also in Ctrl+K); default: combined
+  /diff branch|turn|<task>|<commit>  Open the diff of this branch, of the chat's last turn, of a task or of a recent commit; s goes to the next one
   /models [provider]       List models of the default provider, or of each installed provider
   /model [show]            Show execution model preferences and saved harness defaults
   /model <slug>            Select a model of the default provider (Codex, Claude)

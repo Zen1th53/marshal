@@ -31,9 +31,10 @@ func TestClaudeDeniedShellStillRunsApprovedChecks(t *testing.T) {
 	if out.ResultCommit != task.BaseCommit || len(out.FilesTouched) != 0 || !slices.Equal(out.Claims, []string{denial}) {
 		t.Fatalf("denial hand-in = %+v", out)
 	}
-	if len(out.RuntimeObserved) != 3 || out.RuntimeObserved[0].ExitCode != 0 ||
-		out.RuntimeObserved[1].Command != task.Checks[0].Command || out.RuntimeObserved[1].ExitCode != 0 ||
-		out.RuntimeObserved[2].Command != task.Checks[1].Command || out.RuntimeObserved[2].ExitCode != 7 {
+	// The launch, the time it took, then the checks.
+	if len(out.RuntimeObserved) != 4 || out.RuntimeObserved[0].ExitCode != 0 ||
+		out.RuntimeObserved[2].Command != task.Checks[0].Command || out.RuntimeObserved[2].ExitCode != 0 ||
+		out.RuntimeObserved[3].Command != task.Checks[1].Command || out.RuntimeObserved[3].ExitCode != 7 {
 		t.Fatalf("observed commands = %+v", out.RuntimeObserved)
 	}
 	if len(out.CheckResults) != 2 || !out.CheckResults[0].Passed || out.CheckResults[1].Passed {

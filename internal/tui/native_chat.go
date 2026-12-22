@@ -1395,10 +1395,12 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		return "The Marshal chat is always drawn by Marshal, on the left of the Board. Nothing was changed.", nil
 	case "new":
 		if w.attachedWindow() {
+			defer w.holdSaidForChoice()()
 			return w.openHostChat(ctx, true)
 		}
 		// The owner asked for a new conversation: the old one stays in the
 		// provider's own history, and an old window keeps it.
+		w.leaveSaidConversation()
 		w.stopNativeChat()
 		if err := forgetChatConversation(root); err != nil {
 			return "", err

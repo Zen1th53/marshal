@@ -58,9 +58,15 @@ type sayState struct {
 	pending []sayItem // oldest first
 	running bool      // a deliverSaid goroutine owns pending
 	next    int       // last message id
+
+	// Protected by chat.mu so a delivery sees the boundary and transport
+	// together. Only an explicit conversation choice sets this boundary.
+	firstLaunch uint64
+	switching   int // attached windows waiting for the host's choice
 }
 
 type sayItem struct {
+	launch     uint64
 	messageID  string
 	outboxPath string // where the owner's text is saved until the chat has it
 	id         int
@@ -195,13 +201,16 @@ func (w *Workspace) sayTurn(_ context.Context, turn chattransport.Turn, delivery
 	if delivery != nil && delivery.Err() != nil {
 		return 0
 	}
+	w.chat.mu.Lock()
+	tr, launch := w.chat.tr, w.chat.launchGeneration
+	w.chat.mu.Unlock()
 	text, runtime := turn.Text, !turn.Owner
 	w.say.mu.Lock()
 	w.say.next++
 	id := w.say.next
 	w.say.mu.Unlock()
 	now := time.Now()
-	item := sayItem{id: id, messageID: turn.ID, turn: turn, at: now, delivery: delivery}
+	item := sayItem{id: id, launch: launch, messageID: turn.ID, turn: turn, at: now, delivery: delivery}
 
 	// A runtime notice is not a chat message: it is one Activity line. Only a
 	// notice whose line was really written stays out of the chat.
@@ -209,9 +218,6 @@ func (w *Workspace) sayTurn(_ context.Context, turn chattransport.Turn, delivery
 	if !runtime {
 		w.markMarshalAnswered()
 	}
-	w.chat.mu.Lock()
-	tr := w.chat.tr
-	w.chat.mu.Unlock()
 	if tr == nil {
 		w.sayNote(item.echo(sayFailed, "no Marshal chat is open"))
 		if runtime {
@@ -253,10 +259,12 @@ func (w *Workspace) sayTurn(_ context.Context, turn chattransport.Turn, delivery
 			role, visible = chat.Note, nativeChatVisibleText(text)
 		}
 		w.chat.mu.Lock()
-		w.chat.view.ScrollEnd()
-		w.chat.view.Append(chat.Entry{Role: role, At: now, Text: visible})
-		if !runtime {
-			w.drawSavedGoalLocked(text, now)
+		if runtime || item.launch >= w.say.firstLaunch && w.say.switching == 0 {
+			w.chat.view.ScrollEnd()
+			w.chat.view.Append(chat.Entry{Role: role, At: now, Text: visible})
+			if !runtime {
+				w.drawSavedGoalLocked(text, now)
+			}
 		}
 		w.chat.mu.Unlock()
 	}
@@ -299,6 +307,35 @@ func (w *Workspace) marshalAnswering(tr chattransport.Transport) bool {
 	return ok && durable.InFlight()
 }
 
+// leaveSaidConversation retires the current launch before closing it. The
+// deliverer alone settles the queue: a send already in progress may succeed.
+func (w *Workspace) leaveSaidConversation() {
+	w.chat.mu.Lock()
+	w.say.firstLaunch = w.chat.launchGeneration + 1
+	w.chat.mu.Unlock()
+}
+
+// An attached window can learn of a switch before its command returns.
+// Hold delivery across that gap. A refused choice leaves the queue alone.
+func (w *Workspace) holdSaidForChoice() func() {
+	w.chat.mu.Lock()
+	launch := w.chat.launchGeneration
+	view, _ := w.chat.tr.(*clientChat)
+	w.say.switching++
+	w.chat.mu.Unlock()
+	return func() {
+		// The host may have switched even if this window timed out
+		// waiting for the replacement view.
+		changed := view != nil && loadChatBinding(w.providerRoot()).Conversation != view.conversation
+		w.chat.mu.Lock()
+		if changed || w.chat.launchGeneration != launch {
+			w.say.firstLaunch = max(w.say.firstLaunch, launch+1)
+		}
+		w.say.switching--
+		w.chat.mu.Unlock()
+	}
+}
+
 // deliverSaid sends the queued messages, oldest first, each when the Marshal
 // is free, and ends with the queue.
 func (w *Workspace) deliverSaid(ctx context.Context) {
@@ -320,10 +357,17 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 		}
 		w.chat.mu.Lock()
 		tr := w.chat.tr
+		stale := item.turn.Owner && item.launch < w.say.firstLaunch
+		held := item.turn.Owner && w.say.switching != 0
 		w.chat.mu.Unlock()
-		if w.chatBinding.modeChanging() {
-			// The message goes to the chat of the new mode, not into one
-			// that is about to close.
+		if stale {
+			w.popSaid(item)
+			w.saidRefused(item, "you changed conversations")
+			continue
+		}
+		if held || w.chatBinding.modeChanging() {
+			// Wait for the choice to settle. A mode change carries the
+			// message forward, an explicit conversation switch does not.
 		} else if tr == nil {
 			// The chat closed while the message waited. A provider or mode
 			// change starts another one shortly.
@@ -359,7 +403,7 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			case ctx.Err() != nil && receipt.State == app.ChatRefused:
 				w.dropSaid()
 				return
-			case errors.Is(receipt.Err, chattransport.ErrTurnBusy), errors.Is(receipt.Err, errChatClosed):
+			case receipt.State == app.ChatRefused && (errors.Is(receipt.Err, chattransport.ErrTurnBusy) || errors.Is(receipt.Err, errChatClosed)):
 				// Another message was faster, or the chat was replaced.
 			case receipt.State == app.ChatRefused:
 				w.popSaid(item)
@@ -426,7 +470,12 @@ func (w *Workspace) saidRefused(item sayItem, why string) {
 			return
 		}
 		where := "/view chat pending shows its saved text."
-		if w.composer != nil && w.composer.Text() == "" {
+		// Keep a previous conversation's text out of the new input. It
+		// stays in the outbox until the owner explicitly resolves it.
+		w.chat.mu.Lock()
+		stale := item.launch < w.say.firstLaunch
+		w.chat.mu.Unlock()
+		if !stale && w.composer != nil && w.composer.Text() == "" {
 			w.composer.SetText(item.turn.Text)
 			w.say.open.Store(true)
 			w.settleSaid(item)
