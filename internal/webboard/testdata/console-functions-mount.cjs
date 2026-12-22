@@ -363,6 +363,7 @@ test("a box that cannot send says why in one line", async () => {
   p.env.disconnected("Offline");
   assert.equal(why(), "Not connected to the Board.");
   p.frame.console.mode = "auto";
+  delete p.frame.act.tokens.say;
   p.show();
   assert.match(why(), /^No Marshal chat is open here\. Write in “Tell the Marshal”/);
   delete p.frame.console.mode;
