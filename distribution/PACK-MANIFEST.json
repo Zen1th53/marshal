@@ -18891,8 +18891,8 @@
     },
     {
       "path": "internal/tui/chat_waiting.go",
-      "sha256": "891d7d7aab999aabb9ae1327099142644e74d93a02ae990b5a82c95ebebd06fb",
-      "bytes": 9651
+      "sha256": "9b85638d4104a090a2fb5fac62ba7f7c76812117b7f32a0fbdfbfeaa19680b2d",
+      "bytes": 9733
     },
     {
       "path": "internal/tui/chat_waiting_test.go",
