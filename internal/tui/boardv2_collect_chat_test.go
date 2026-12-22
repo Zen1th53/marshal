@@ -1,20 +1,19 @@
 package tui
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestCollectV2ChatRequestsAndState(t *testing.T) {
-	w := &Workspace{tmuxActiveWins: map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", role: "marshal-chat", provider: "claude", paneID: "%77", state: "working"}}}
+	w := &Workspace{}
+	openQuietChat(w, "claude")
 	sent := time.Now().Add(-time.Minute)
 	w.chatRequestSent("d1", permission.Request{Kind: "project-contract", Object: "C1"}, sent)
 	w.chatRequestSent("d2", permission.Request{Kind: "marshal-command", Object: "/marshal approve"}, sent.Add(time.Second))
@@ -25,7 +24,6 @@ func TestCollectV2ChatRequestsAndState(t *testing.T) {
 	w.chatRequestExpired("d2")
 	w.chatRestarted()
 	w.chatRebound(time.Now(), 2)
-	noteChatInput("%77", true)
 
 	var b vm.Board
 	w.collectV2Chat(&b)
@@ -68,7 +66,6 @@ func TestCollectV2ChatRequestsAndState(t *testing.T) {
 		t.Fatalf("repeated delivery note logged %d times", n)
 	}
 	w.chatDeliveryUnblocked()
-	w.tmuxActiveWins["marshal-chat"].state = "starting"
 	w.chatRestarted()
 	b = vm.Board{}
 	w.collectV2Chat(&b)
@@ -134,7 +131,8 @@ func TestMarshalChatCrashLoop(t *testing.T) {
 func TestFailedMarshalChatHeader(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	reason := "thread/start failed: " + strings.Repeat("full error detail ", 40) + "exit 71"
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%1", state: "failed"}}
+	openQuietChat(w, "codex")
+	w.applyChatEvent(chattransport.Event{Kind: chattransport.EventExit, IsError: true, Text: "exit 71"})
 	w.setChatFailure(reason)
 	var b vm.Board
 	w.collectV2Chat(&b)
@@ -155,38 +153,5 @@ func TestResumedCodexChatReplacesMarshalMCPOverrides(t *testing.T) {
 		"--", "-c", `mcp_servers.marshal.command="literal prompt"`)
 	if got := replaceCodexMarshalMCP(t.TempDir(), args, flags); !slices.Equal(got, want) {
 		t.Fatalf("resumed argv = %q, want %q", got, want)
-	}
-}
-
-func TestBoardF11FocusesLiveTmuxChatDuringProviderDialog(t *testing.T) {
-	dir := t.TempDir()
-	binary, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
-	t.Setenv("MARSHAL_TEST_TMUX_KEY_LOG", log)
-	script := `#!/bin/sh
-printf '%s\n' "$*" >> "$MARSHAL_TEST_TMUX_KEY_LOG"
-case "$1" in
-  display-message) echo '0 0' ;;
-  select-pane) exit 0 ;;
-  *) exit 1 ;;
-esac
-`
-	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(binary)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w := emptyBoardWorkspace(t)
-	defer w.Close()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{provider: "codex", paneID: "%7", state: "running"}
-	w.dock.pane = "%7"
-	w.boardHelp.Store(true)
-
-	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyF11})
-	calls, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if w.boardHelp.Load() || !strings.Contains(string(calls), "select-pane -t %7") || strings.Contains(string(calls), "send-keys") {
-		t.Fatalf("F11 did not transfer focus directly to the live chat:\n%s", calls)
 	}
 }

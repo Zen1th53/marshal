@@ -15,10 +15,10 @@ func TestChatHeaderWhilePlannerHoldsLeaseLock(t *testing.T) {
 	lease := &proposalMCPLease{id: "launch", provider: "codex", dir: dir, active: true}
 	w := &Workspace{
 		proposalMCP: proposalMCPState{active: lease},
-		tmuxActiveWins: map[string]*activeTmuxAgent{
-			"marshal-chat": {role: "marshal-chat", state: "working", provider: "codex", paneID: "%7", briefingDir: dir},
-		},
 	}
+	openQuietChat(w, "codex")
+	w.chat.dir = dir
+	lease.native = true
 	var board vm.Board
 	w.collectV2Chat(&board)
 	if !board.Chat.Bound {
