@@ -574,7 +574,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			if err != nil {
 				return nil, err
 			}
-			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, files: files, saved: choices, launch: launchChoices(l),
+			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, files: files, saved: choices, launch: launchChoices(l), started: launchNames(l),
 				session: func() *HostSession { c, _ := s.Session(id); return c }}), nil
 		}}, nil
 }
@@ -668,6 +668,33 @@ func launchChoices(l HostLaunch) []chattransport.Choice {
 		return acp.OpenCodeChoices(l.Model)
 	}
 	return nil
+}
+
+// startedWith is the model and the level that the launch names.
+type startedWith struct{ model, level string }
+
+func launchNames(l HostLaunch) startedWith {
+	named := startedWith{model: l.Model}
+	if l.Provider != "claude" {
+		return named // the others say what they use when they open a session
+	}
+	fixed := slices.ContainsFunc(l.Env, func(entry string) bool { return strings.HasPrefix(entry, "CLAUDE_CODE_EFFORT_LEVEL=") })
+	for i, arg := range l.Args {
+		if arg == "--" {
+			break
+		}
+		name, value, joined := strings.Cut(arg, "=")
+		if !joined && i+1 < len(l.Args) {
+			value = l.Args[i+1]
+		}
+		switch {
+		case name == "--model":
+			named.model = value
+		case name == "--effort" && !fixed: // the environment comes first
+			named.level = value
+		}
+	}
+	return named
 }
 
 func hostRunner(r chattransport.Runner) chattransport.Runner {

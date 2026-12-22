@@ -65,6 +65,7 @@ type Event struct {
 	ToolName  string
 	ToolInput string // bounded, single-line summary of the tool input
 	IsError   bool
+	At        time.Time // when it happened, on an event read from a journal; else zero
 	CostUSD   *float64
 	// Usage is what the turn used, on the result of a transport without a
 	// session driver. A driver has it in its Observation.
