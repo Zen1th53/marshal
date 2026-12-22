@@ -7536,8 +7536,8 @@
     },
     {
       "path": "internal/autolayer/decide/caps.go",
-      "sha256": "f8884074c7908fccb5b4d8ce183b65b6fb8559557fabcb82ce915385625b6d30",
-      "bytes": 9874
+      "sha256": "53de4c8b746658546bb98cd27265acd09ba8683336435870fa8fb73fdbf591b9",
+      "bytes": 9952
     },
     {
       "path": "internal/autolayer/decide/caps_test.go",
@@ -7546,13 +7546,13 @@
     },
     {
       "path": "internal/autolayer/decide/failover.go",
-      "sha256": "79b7ea676890288525eed3a1bc4722b65078f863bde10fff1940a8ee94927166",
-      "bytes": 5234
+      "sha256": "02c364ce4c5790fc6ffa573a9215aeb8580b37107c3b48d05201e73466563476",
+      "bytes": 5407
     },
     {
       "path": "internal/autolayer/decide/failover_test.go",
-      "sha256": "ca68c279a48f6f8622b0b5bf222912847f6ec80924f53c15007bcc67e0727894",
-      "bytes": 6400
+      "sha256": "be797355951e3cf3565afc65e4a09930e97fcf81bf9c185c2a59f3905cb71d48",
+      "bytes": 6751
     },
     {
       "path": "internal/autolayer/decide/worker.go",
