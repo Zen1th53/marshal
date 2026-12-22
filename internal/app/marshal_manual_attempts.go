@@ -524,7 +524,13 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 				return errors.Join(err, readErr)
 			}
 		}
-		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, s.settledManualOutcome(ctx, a), time.Now()); err != nil {
+		outcome := s.settledManualOutcome(ctx, a)
+		if a.Stage == "review" && outcome == "interrupted" {
+			if err := s.recordClosedReview(ctx, a); err != nil {
+				return err
+			}
+		}
+		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, outcome, time.Now()); err != nil {
 			return err
 		}
 	}

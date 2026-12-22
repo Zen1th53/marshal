@@ -200,6 +200,17 @@ branch (merge it yourself with `git merge <branch>` later, or start a new goal
 that builds on it). In the terminal action palette this is **close the
 paused run without delivering**.
 
+In the default edition's Manual mode the final check is your choice, so it
+never holds a delivery back. If the check did not accept the result, or
+stopped before a verdict, you can run it again, or deliver the run as it is:
+say "deliver the run", choose **Deliver run** on the Web Board, or type
+`/marshal close`. The reply, both Boards and the run's history then say that
+the final check did not accept the result (or did not finish), and why. The
+delivery is never shown as checked. A run paused for any other reason is not
+delivered this way. The governed edition still requires a passing final check.
+The final check judges the tasks that are in the run: a task you dropped is
+left out of it.
+
 `/marshal close` always answers in one line:
 
 - Nothing to close: "Nothing to close: the last run is already closed.", or,
@@ -428,12 +439,18 @@ Codex task review uses your selected model when the active account offers it.
 If the catalog no longer offers that model, Marshal selects one the account
 lists. In the default edition's Auto mode, Marshal can try another eligible
 provider when an independent reviewer rejects a model or is otherwise
-unavailable. Manual reviews on one run share its configured concurrency.
+unavailable. In the default edition's Manual mode a hand-in without a check
+result, because it has no check or was built with `--skip-tests`, can still be
+reviewed. The reviewer is told that no check was run. Manual reviews on one run share its configured concurrency.
 Additional requests queue and start when a slot opens. Both Boards include
 queued requests in the reviewing count. A Manual review request that cannot
 start leaves the hand-in
 and its reason on both Boards. The task card offers a switch to an enabled
 review provider with room and, when eligible, a merge on your own checks.
+A review that was running when Marshal closed is not a provider problem: after
+the restart the task says "review stopped: Marshal was closed while it ran" and
+offers the review again. Before that, the question on leaving the terminal names
+what still runs, for example the review of order-1.
 The chat receipt reports the blocker once known. For an older run paused on a failed review,
 use **Accept without review** for the named task on the Web Board or type
 `/marshal accept-unreviewed <task>` on the Terminal Board. This clears that
@@ -477,7 +494,7 @@ Once approved, eligible tasks run in parallel within the global and per-provider
 - **Scope Enforcement**: Workers are assigned specific files or directories and tasked with fulfilling the acceptance criteria.
 - **Hand-in**: When the worker completes its code edits, it submits a hand-in containing commit digests, modified files, and initial check results.
 - **Final hand-in claims**: The worker's final claims fit within **16 KiB (16,384 bytes) as JSON**, including pasted evidence such as terminal render rows. The worker brief asks for a trimmed report within this limit. Marshal returns an oversized submission for rework with the measured size and trim instruction. The terminal task card and Web Board evidence show the reason.
-- **Task checks**: A task's check is one runnable shell command line, for example `python3 -B app.py | grep -qx 5`; when you describe a check in plain words, the Marshal writes the command form and keeps your words as the task's goal. Marshal itself runs the check when the task is handed in and again when you merge it, and says how it ended on the task card, in the built line and in the chat: **your check passed**; **check failed: `<first line>`**, which is never offered for merge (fix it with `/marshal build`, change the check with `/marshal edit <task> check ...`, or drop the task; a merge you still type runs the check again and is refused while it fails); or **check not run: `<reason>`**, such as no check set, checks skipped (`--skip-tests`), a check that timed out or printed too much, or a command in it that was not found. A check that did not run is not a pass, and the merge runs it again.
+- **Task checks**: A task's check is one runnable shell command line, for example `python3 -B app.py | grep -qx 5`; when you describe a check in plain words, the Marshal writes the command form and keeps your words as the task's goal. Marshal itself runs the check when the task is handed in and again when you merge it, and says how it ended on the task card, in the built line and in the chat: **your check passed**; **check failed: `<first line>`**, which is never offered for merge (fix it with `/marshal build`, change the check with `/marshal edit <task> check ...`, or drop the task; a merge you still type runs the check again and is refused while it fails); or **check not run: `<reason>`**, such as no check set, checks skipped (`--skip-tests`), a check that timed out or printed too much, or a command in it that was not found. A check that did not run is not a pass, and the merge runs it again. In the default edition's Manual mode the card also says when such a hand-in can be merged as it is; with no check set, the merge has none to run. A merge refused for a failed check leaves the task as it was: a hand-in nobody reviewed is not marked as accepted, and `/marshal build` works on it.
 
 ---
 

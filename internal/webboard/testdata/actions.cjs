@@ -77,6 +77,7 @@ function board() {
   const slices = [
     ['  function el(', '  function toneClass('],
     ['  var terminalOnly', '  // renderEdit'],
+    ['  function reviewTaskCapability(', '  function modelChoiceNotice('],
     ['  var settingStorage', '  // ---- render'],
     ['  function postBoardStatus(', '  function refreshLimits('],
     ['  var boardFailureSequence', '  // refresh reads'],
@@ -324,6 +325,27 @@ const cases = {
     assert.equal(reads.length, 0);
     assert.equal(posts.length, 1);
     assert.equal(posts[0].preview, true);
+  },
+  async stoppedReviewIsOfferedAgain() {
+    const {context, posts, flush, visibleText, findButton, toolbar} = board();
+    const task = {id: 'order-1', reviewWait: {description: 'review stopped: Marshal was closed while it ran', runId: 'run', again: true}};
+    context.renderReviewWaitActions(context.frame, task, toolbar);
+    assert.match(visibleText(toolbar), /Review it again: \/marshal review order-1/);
+    assert.doesNotMatch(visibleText(toolbar), /provider/);
+    toolbar.children.slice().forEach(child => child.remove());
+    context.frame.settingsActions.capabilities = [
+      cap('manual/review', 'run', 'run', {runId: 'run', attemptId: 'order-2', taskId: 'order-2'}),
+      cap('manual/review', 'run', 'run', {runId: 'run', attemptId: 'order-1', taskId: 'order-1'}),
+    ];
+    context.renderReviewWaitActions(context.frame, task, toolbar);
+    findButton('Review again', toolbar).click(); await flush();
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0].op, 'manual/review');
+    assert.equal(posts[0].attemptId, 'order-1');
+    // A provider that could not take the review keeps its own answer.
+    toolbar.children.slice().forEach(child => child.remove());
+    context.renderReviewWaitActions(context.frame, {id: 'order-1', reviewWait: {runId: 'run'}}, toolbar);
+    assert.match(visibleText(toolbar), /No other enabled review provider has room/);
   },
   async manualReview() {
     const {$, context} = board();

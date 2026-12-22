@@ -140,6 +140,9 @@ func pauseMarshal(run *marshal.Run, p marshal.Pause) {
 	run.State = marshal.AwaitingUser
 	p.Resolutions = p.DisplayResolutions()
 	run.Pause = &p
+	if run.FinalCheckOverride() != nil {
+		p.Resolutions = append(p.Resolutions, marshal.FinalCheckDeliverNext)
+	}
 }
 
 // Cancellation leaves approved criteria unresolved, including on runs written

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- The final check no longer judges a task you dropped; it looks only at the work that is in the run.
+- In Manual, a final check that refuses the result or stops no longer blocks delivery: say “deliver the run” or type `/marshal close`, and the run's record says that the check did not accept the result or did not finish.
+- In Manual, a merge refused for a failed check no longer marks the task as accepted, so the `/marshal build` it suggests works.
+- In Manual, a hand-in built with `--skip-tests` or without a check can be reviewed; the reviewer is told that no check was run.
+- The question on leaving the terminal names the Manual work that is still running, such as the review of order-1.
+- A review cut off because Marshal was closed says so after the restart and offers the same review again instead of another provider.
+- In Manual, the card of a hand-in whose check was not run also says that you can merge it as it is.
+
 ## 1.0.8
 
 Released 2026-12-22. Safer shutdown and two more masked secret forms.
