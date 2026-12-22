@@ -49,12 +49,13 @@ type registration struct {
 }
 
 func (m *Manager) registrations(ctx context.Context, repository string) ([]registration, error) {
-	out, err := m.git(ctx, repository, "worktree", "list", "--porcelain", "-z")
+	// Without -z, which Git has only since 2.36.
+	out, err := m.git(ctx, repository, "worktree", "list", "--porcelain")
 	if err != nil {
 		return nil, err
 	}
 	var list []registration
-	for _, field := range strings.Split(out, "\x00") {
+	for _, field := range strings.Split(out, "\n") {
 		key, value, _ := strings.Cut(field, " ")
 		if key == "worktree" {
 			list = append(list, registration{path: value})
@@ -103,7 +104,7 @@ func (m *Manager) create(ctx context.Context, repository, target string, request
 			return err
 		}
 		if head != request.BaseCommit {
-			return fmt.Errorf("%w: branch %s already exists without its task worktree and has moved from the task's base commit", model.ErrConflict, request.Branch)
+			return fmt.Errorf("%w: branch %s already exists without its task worktree and is not at the task's base commit", model.ErrConflict, request.Branch)
 		}
 		args = append(args, target, request.Branch)
 	} else {

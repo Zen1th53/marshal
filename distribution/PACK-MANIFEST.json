@@ -22001,8 +22001,8 @@
     },
     {
       "path": "internal/worktree/create.go",
-      "sha256": "6ffde70d9c956ba54a0865a16ff833868ef12f34e4e5ae0a7467461b101cbe7f",
-      "bytes": 7129
+      "sha256": "6fde6f14beca316c7cd5479f587ee6adc6e90f9a7363d91bf26225f7f04ffbea",
+      "bytes": 7163
     },
     {
       "path": "internal/worktree/create_test.go",
@@ -23211,7 +23211,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "fa3bdc0f3724a37c016ab12da350b9bc0bb5ebf1e3e3d715b724be37c99aace9",
+      "sha256": "9c7d2559fefe694bf0b954146b9e0e44ca162c0ef0cb1ee298a2803987894b2a",
       "bytes": 689316
     },
     {
