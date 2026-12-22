@@ -204,7 +204,7 @@ func TestFirstUseHostReasonPriority(t *testing.T) {
 // Each missing engine offers the provider table's own command or link, the
 // text Home lists, whether or not the host could verify one.
 func TestFirstUseRowInstall(t *testing.T) {
-	for id, command := range map[string]bool{"claude": true, "codex": true, "agy": false, "opencode": false} {
+	for id, command := range map[string]bool{"claude": false, "codex": true, "agy": false, "opencode": false} {
 		rows := []ProviderLimits{{Provider: id, Dispatch: true, State: LimitNotInstalled, Reason: "npm i -g private"}}
 		card := ProjectFirstUse(rows, nil)
 		if text, isCommand := card.RowInstall(card.Engines[0]); text != provider.Must(id).InstallHint || isCommand != command {

@@ -104,3 +104,16 @@ func TestAllReturnsCopies(t *testing.T) {
 		t.Fatal("All exposes aliases")
 	}
 }
+
+// A hint is shown as it is, so it is one plain command or a page: nothing that
+// runs a downloaded script or needs administrator rights.
+func TestInstallHintIsOneCommandOrAPage(t *testing.T) {
+	for _, s := range All() {
+		if strings.HasPrefix(s.InstallHint, "https://") && !strings.ContainsAny(s.InstallHint, " |") {
+			continue
+		}
+		if !strings.HasPrefix(s.InstallHint, "npm i -g ") || strings.ContainsAny(s.InstallHint, "|&;<>$`\n") {
+			t.Errorf("%s: hint %q", s.ID, s.InstallHint)
+		}
+	}
+}

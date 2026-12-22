@@ -102,6 +102,53 @@ const evidence = {scope: "R", tasks: [
     verdict: "returned", reasons: ["Needs work"], changed: ["parser.go"], diffId: "old+page", retainedPath: "do not render"}
 ]};
 
+function workerRates() {
+  const view = ctx.createConsoleRuns();
+  document.body.append(view.element);
+  const tasks = [{id: "T1", state: "merged"}, {id: "old/T1", state: "merged"}];
+  const lane = {name: "Builder", task: "T1 Parser", step: "idle", signal: {state: "none"}};
+  const finished = {...lane, rate: 38};
+  const show = (items, lastRun = false) => view.update({...frame, tasks, lastRun, lanes: {items}});
+  const absent = () => assert.doesNotMatch(view.element.visible, /last task|t\/s/);
+  const expect = value => {
+    const fact = view.element.find(n => n.className === "cr-fact" && n.firstChild.textContent === "Lane");
+    assert.equal(fact.children[1].textContent, "Builder · idle · last task " + value + " t/s");
+  };
+  show([lane]);
+  view.open(null, "T1");
+  absent();
+  show([finished]);
+  expect("38");
+  show([{...lane, rate: 0}]);
+  expect("<1");
+  show([{...lane, rate: 1e6}]);
+  expect("1000000");
+  for (const rate of [null, -1, 1.5, 1000001, NaN, Infinity, "38", true]) {
+    show([{...lane, rate}]);
+    absent();
+  }
+  for (const change of [{step: "working"}, {step: "waiting on model"}, {waiting: {label: "Approval"}},
+    {modelWaitSec: 5}, {process: "running"}, {signal: {state: "live"}}, {signal: {state: "stale"}},
+    {stale: true}, {reviewing: true}, {task: "T10"}, {name: "Replacement", rate: undefined}]) {
+    show([finished]);
+    expect("38");
+    show([{...finished, ...change}]);
+    absent();
+  }
+  show([finished]);
+  show([]);
+  absent();
+  show([finished]);
+  show([finished], true);
+  absent();
+  show([finished, {...finished, task: "old/T1"}]);
+  expect("38");
+  view.open(null, "old/T1");
+  absent();
+  view.dispose();
+}
+workerRates();
+
 async function interactions() {
   const trigger = new Element("button"), composer = new Element("textarea");
   const routes = [];
@@ -149,17 +196,34 @@ async function interactions() {
   assert.doesNotMatch(root.visible, /current|Started build|Parser plan|do not render/);
   control("Open diff").click();
   composer.focus();
-  await reply(page + "old%2Bpage", {text: "+<script>", next: "second"});
+  const fileA = "diff --git a/one b/one\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n-old\n+<script>\n";
+  const fileB = "diff --git a/two words b/two words\n@@ -1 +1 @@\n-original\n+replacement";
+  await reply(page + "old%2Bpage", {text: fileA + fileB, next: "second"});
   assert.equal(document.activeElement, composer);
   assert.match(root.visible, /\+<script>/);
+  const pick = root.find(n => n.attrs["aria-label"] === "Changed file");
+  const reviewed = root.find(n => n.attrs["aria-label"] === "Reviewed diff");
+  assert.deepEqual(pick.children.map(n => n.textContent), ["one", "two words"]);
+  assert.equal(reviewed.textContent, fileA);
+  assert.equal(reviewed.children[2].className, "cr-meta-line");
+  assert.equal(reviewed.children[4].className, "cr-del");
+  assert.equal(reviewed.children[5].className, "cr-add");
+  pick.value = "1";
+  pick.fire("change");
+  assert.equal(reviewed.textContent, fileB);
+  assert.equal(requests.length, 0);
   control("Next page").click();
   control("Next page").click();
   assert.equal(requests.length, 1);
   await reply(page + "second", {text: "-removed"});
   assert.doesNotMatch(root.visible, /<script>|Next page/);
+  assert.equal(pick.hidden, true);
+  assert.equal(reviewed.textContent, "-removed");
   control("Previous page").click();
   await reply(page + "old%2Bpage", {text: "private error"}, 409);
   assert.match(root.visible, /Diff changed/);
+  assert.equal(pick.children.length, 0);
+  assert.equal(reviewed.textContent, "");
   assert.doesNotMatch(root.visible, /private error|removed|Previous page/);
   control("Back").click();
   assert.equal(document.activeElement, control("Old parser"));

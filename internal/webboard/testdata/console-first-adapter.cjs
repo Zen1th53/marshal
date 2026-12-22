@@ -118,7 +118,7 @@ async function run() {
   assert.deepEqual(rows(), ['×Claudemissing', '×Codexmissing', '?Antigravityunknown', '✓OpenCode (worker only)ready']);
   // Each missing engine has its reason and Marshal's own install text. The
   // host offers no check, so there is no such button.
-  const known = {Claude: 'curl -fsSL https://claude.ai/install.sh | bash', Codex: 'npm i -g @openai/codex'};
+  const known = {Claude: 'https://code.claude.com/docs/en/setup', Codex: 'npm i -g @openai/codex'};
   assert.deepEqual(slot.all('code').map(x => x.textContent), Object.values(known));
   assert.deepEqual(slot.all('button').map(x => x.textContent), ['Copy', 'Copy']);
   const [first, second] = slot.all('button');

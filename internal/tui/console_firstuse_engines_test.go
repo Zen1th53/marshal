@@ -36,7 +36,7 @@ func TestConsoleFirstUseNoEngine(t *testing.T) {
 	statusPress(t, w, "\t")
 	for _, size := range [][2]int{{120, 40}, {80, 24}, {48, 30}} {
 		text := firstUseSized(w, size[0], size[1])
-		for _, want := range []string{"Engines on this machine", "https://claude.ai/install.sh", "https://antigravity.google",
+		for _, want := range []string{"Engines on this machine", "https://code.claude.com/docs/en/setup", "https://antigravity.google",
 			consoleFirstUseCodex, "https://opencode.ai", "c copy", "2 copy", "3 copy", "4 copy", "1 Check again"} {
 			if strings.Count(text, want) != 1 {
 				t.Fatalf("%v: want one %q:\n%s", size, want, text)
@@ -55,7 +55,7 @@ func TestConsoleFirstUseNoEngine(t *testing.T) {
 	}
 	for _, id := range []string{"claude", "agy", "codex", "opencode"} {
 		hint := provider.Must(id).InstallHint
-		row := consoleFirstUseRow(text, strings.TrimPrefix(hint, "curl -fsSL "))
+		row := consoleFirstUseRow(text, hint)
 		key, _, ok := strings.Cut(row[strings.Index(row, " copy")-1:], " ")
 		if !ok {
 			t.Fatalf("no copy key: %q", row)
@@ -83,7 +83,7 @@ func TestConsoleFirstUseNoEngine(t *testing.T) {
 	text = firstUseSized(w, 80, 24)
 	if !strings.Contains(text, "Programs on this machine") || strings.Count(text, " missing") != 5 ||
 		!strings.Contains(consoleFirstUseRow(text, "install tmux")+consoleFirstUseRow(text, "install -y tmux"), "c copy") ||
-		!strings.Contains(text, "https://claude.ai/install.sh") {
+		!strings.Contains(text, "https://code.claude.com/docs/en/setup") {
 		t.Fatalf("tmux missing too:\n%s", text)
 	}
 }
@@ -120,7 +120,7 @@ func TestConsoleFirstUseOnlyOpenCode(t *testing.T) {
 	w, _ := firstUseShellWith(t, "opencode")
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	text := firstUseSized(w, 80, 24)
-	if strings.Count(text, " missing") != 3 || !strings.Contains(text, "OpenCode (worker only)") || !strings.Contains(text, "https://claude.ai/install.sh") {
+	if strings.Count(text, " missing") != 3 || !strings.Contains(text, "OpenCode (worker only)") || !strings.Contains(text, "https://code.claude.com/docs/en/setup") {
 		t.Fatalf("only OpenCode:\n%s", text)
 	}
 }

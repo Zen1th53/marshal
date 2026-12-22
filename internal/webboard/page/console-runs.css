@@ -79,6 +79,10 @@
 .console-runs .cr-advanced::before { content: ""; display: inline-block; width: 20px; height: 10px; margin-right: 8px; border: 1px solid currentColor; border-radius: 4px; box-shadow: inset 9px 0 currentColor; }
 .console-runs .cr-advanced[aria-checked="false"] { color: var(--cr-muted); }
 .console-runs .cr-advanced[aria-checked="true"]::before { box-shadow: inset -9px 0 currentColor; }
+.console-runs .cr-files { max-width: 100%; border-radius: 4px; }
+.console-runs .cr-meta-line { color: var(--cr-muted); }
+.console-runs .cr-add { color: light-dark(#17734a, #4cc38a); background: light-dark(#e4f5ea, #12291d); }
+.console-runs .cr-del { color: light-dark(#c0262c, #ff6b70); background: light-dark(#fbe6e6, #331517); }
 .console-runs pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -40,6 +41,13 @@ func readProcessTable(root string) ([]processEntry, error) {
 		}
 	}
 	return table, nil
+}
+
+// BootID names this start of the machine. A PID and a start value prove a
+// process only within the same one: start ticks begin again at every boot.
+func BootID() (string, error) {
+	data, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	return strings.TrimSpace(string(data)), err
 }
 
 // statEntry reads the fields after the command name, which may itself hold

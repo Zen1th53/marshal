@@ -305,12 +305,13 @@ func TestFirstUseKnownInstall(t *testing.T) {
 			}
 		}
 		hint := provider.Must(id).InstallHint
-		for _, word := range strings.Fields(hint) {
-			if !strings.Contains(text, word) {
-				t.Fatalf("missing %q in %s", word, text)
+		for part, rest := "", hint; rest != ""; {
+			part, rest = rest[:min(v.Cols-8, len(rest))], rest[min(v.Cols-8, len(rest)):]
+			if !strings.Contains(text, part) {
+				t.Fatalf("missing %q in %s", part, text)
 			}
 		}
-		if strings.Contains(text, "$ ") != (id == "claude") {
+		if strings.Contains(text, "$ ") {
 			t.Fatalf("a link is no command: %s", text)
 		}
 		// Copy takes the whole text, however the narrow card breaks it.

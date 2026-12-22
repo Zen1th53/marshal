@@ -16,9 +16,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
@@ -135,18 +137,23 @@ type Runner interface {
 type ExecRunner struct{}
 
 type execProcess struct {
-	cmd         *exec.Cmd
-	cleanup     func()
+	session     *processgroup.Session
 	stdin       io.WriteCloser
-	stdout      io.Reader
+	stdout      *processOutput
 	diagnostics boundedDiagnostics
+	reaped      chan struct{}
 }
 
 func (p *execProcess) Stdin() io.WriteCloser { return p.stdin }
 func (p *execProcess) Stdout() io.Reader     { return p.stdout }
+
+// Wait returns the outcome of the process. The process is reaped without it, and
+// it leaves the output open: what was written before the end can still be read.
 func (p *execProcess) Wait() error {
-	defer p.cleanup()
-	if err := p.cmd.Wait(); err != nil {
+	<-p.reaped
+	// A tool left behind can still hold the error output of a process that ended
+	// well.
+	if err := p.session.Wait(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if detail := LastDiagnosticLine(p.diagnostics.String()); detail != "" {
 			return fmt.Errorf("%w: %s", err, detail)
 		}
@@ -154,12 +161,79 @@ func (p *execProcess) Wait() error {
 	}
 	return nil
 }
+
+// Kill stops the process and everything it started. It does not wait for the
+// end: a caller may hold what the reader of the output needs.
 func (p *execProcess) Kill() error {
-	if p.cmd.Process == nil {
-		return nil
-	}
-	return p.cmd.Cancel()
+	go func() { _ = p.session.Stop() }()
+	return nil
 }
+
+const (
+	// outputQuiet is how long the output of an ended process may stay silent
+	// before it counts as finished.
+	outputQuiet = 200 * time.Millisecond
+	// outputSettle is how long after the end the reader still waits that long.
+	// Later it takes little more than what is already there, which a slow reader
+	// must still get in full.
+	outputSettle = 5 * time.Second
+	outputRest   = 50 * time.Millisecond
+	// outputLate bounds what is read after the end. It is more than a pipe
+	// holds, so everything the process itself wrote fits.
+	outputLate = 1 << 20
+)
+
+// processOutput reads the output of a process to its end. A tool that the
+// process left behind can hold the pipe open for ever; then the output ends
+// with the process. It has one reader.
+type processOutput struct {
+	file  *os.File
+	ended atomic.Pointer[time.Time]
+	late  int
+	eof   bool
+}
+
+// finish says that the process has ended.
+func (o *processOutput) finish() {
+	now := time.Now()
+	o.ended.Store(&now)
+	_ = o.file.SetReadDeadline(now.Add(outputQuiet))
+}
+
+func (o *processOutput) Read(p []byte) (int, error) {
+	if o.eof {
+		return 0, io.EOF
+	}
+	// The time may have run out while the reader was busy elsewhere, with
+	// output still waiting. Only a full quiet period of its own ends a read.
+	for retried := false; ; retried = true {
+		n, err := o.file.Read(p)
+		if ended := o.ended.Load(); ended != nil {
+			o.late += n
+			if errors.Is(err, os.ErrDeadlineExceeded) && !retried {
+				quiet := outputQuiet
+				if time.Since(*ended) > outputSettle {
+					quiet = outputRest
+				}
+				_ = o.file.SetReadDeadline(time.Now().Add(quiet))
+				continue
+			}
+			if errors.Is(err, os.ErrDeadlineExceeded) || o.late > outputLate {
+				err = io.EOF
+			}
+		}
+		if err == io.EOF {
+			o.eof = true
+			_ = o.file.Close()
+			if n > 0 {
+				err = nil
+			}
+		}
+		return n, err
+	}
+}
+
+func (o *processOutput) Close() error { return o.file.Close() }
 
 // LastDiagnosticLine returns the last substantive line of provider stderr
 // or a dead pane capture, with joined terminal wraps supplied by the caller.
@@ -199,39 +273,37 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 	if err != nil {
 		return nil, err
 	}
-	releaseParent, err := processgroup.WrapParent(cmd, true)
+	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cleanup()
 		return nil, err
 	}
-	cleanupLaunch := cleanup
-	cleanup = func() {
-		releaseParent()
-		cleanupLaunch()
-	}
-	started := false
-	defer func() {
-		if !started {
-			cleanup()
-		}
-	}()
-	stdin, err := cmd.StdinPipe()
+	output, childOutput, err := os.Pipe()
 	if err != nil {
+		_ = stdin.Close()
+		cleanup()
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
+	cmd.Stdout = childOutput
 	// Bound diagnostics and surface rejection text through events, never directly
 	// through the Board's terminal.
-	process := &execProcess{cmd: cmd, cleanup: cleanup, stdin: stdin, stdout: stdout}
+	process := &execProcess{stdin: stdin, stdout: &processOutput{file: output}, reaped: make(chan struct{})}
 	cmd.Stderr = &process.diagnostics
-	if err := cmd.Start(); err != nil {
+	process.session, err = processgroup.StartSession(cmd, processgroup.SessionOptions{Stdin: stdin})
+	_ = childOutput.Close()
+	if err != nil {
+		_ = stdin.Close()
+		_ = output.Close()
+		cleanup()
 		return nil, err
 	}
-	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
-	started = true
+	centreproc.Record(process.session.PID(), cmd.Dir, nil)
+	go func() {
+		<-process.session.Ended()
+		process.stdout.finish()
+		cleanup()
+		close(process.reaped)
+	}()
 	return process, nil
 }
 

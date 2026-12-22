@@ -106,7 +106,7 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 		}
 	}
 	sleepAtStart := HostSleepTime()
-	if err := cmd.Start(); err != nil {
+	if err := processgroup.Start(cmd); err != nil {
 		if observe != nil {
 			stopObserver()
 			_ = observe()

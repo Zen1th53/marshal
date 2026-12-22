@@ -77,6 +77,14 @@ function createConsoleRuns(dependencies) {
     if (!element.hidden) refresh();
   }
 
+  function laneRate(l) {
+    if (frame.lastRun || l.step !== "idle" || l.reviewing || l.stale || l.waiting || l.modelWaitSec ||
+        (l.process && l.process !== "exited") || (l.signal?.state && l.signal.state !== "none")) return "";
+    // RateFigure can round a speed just below one million up to it.
+    if (!Number.isInteger(l.rate) || l.rate < 0 || l.rate > 1e6) return "";
+    return "last task " + (l.rate === 0 ? "<1" : l.rate) + " t/s";
+  }
+
   // Keep run-wide facts out of earlier runs. Events have no task identity.
   function describe(task, historical) {
     const lanes = historical ? [] : (frame.lanes?.items || []).filter(l =>
@@ -87,7 +95,7 @@ function createConsoleRuns(dependencies) {
     fact(box, "Worker", worker);
     fact(box, "Reviewer", task.reviewer);
     for (const l of lanes) {
-      fact(box, l.reviewing ? "Review" : "Lane", join(l.name, l.step, l.process, l.note));
+      fact(box, l.reviewing ? "Review" : "Lane", join(l.name, l.step, l.process, l.note, laneRate(l)));
     }
     fact(box, "Files", task.files);
     fact(box, "Note", task.note);
@@ -145,7 +153,27 @@ function createConsoleRuns(dependencies) {
     const back = button("", "Previous page", () => load(index - 1));
     const forward = button("", "Open diff", () => load(index + 1));
     back.hidden = true;
-    panel.append(note, pre, back, forward);
+    const pick = node("select", "cr-files");
+    pick.setAttribute("aria-label", "Changed file");
+    pick.hidden = true;
+    let files = [];
+    pick.addEventListener("change", () => show(Number(pick.value)));
+    panel.append(note, pick, pre, back, forward);
+
+    // show draws one file of the page, at most 2000 lines as elements.
+    function show(at) {
+      pre.textContent = "";
+      const lines = files[at].split("\n");
+      let hunk = false;
+      for (const [i, line] of lines.slice(0, 2000).entries()) {
+        const head = line.startsWith("@@");
+        if (head) hunk = true;
+        const cls = head || !hunk ? "cr-meta-line" : line.startsWith("+") ? "cr-add" : line.startsWith("-") ? "cr-del" : "";
+        pre.append(node("span", cls, line + (i + 1 < lines.length ? "\n" : "")));
+      }
+      if (lines.length > 2000) pre.append(node("span", "", lines.slice(2000).join("\n")));
+      pre.scrollTop = 0;
+    }
 
     async function load(to) {
       if (busy || !element.contains(panel)) return;
@@ -165,7 +193,9 @@ function createConsoleRuns(dependencies) {
         if (reply?.code === 409) {
           note.textContent = "Diff changed. Reopen the sheet.";
           pre.textContent = "";
-          pre.hidden = back.hidden = forward.hidden = true;
+          files = [];
+          pick.textContent = "";
+          pick.hidden = pre.hidden = back.hidden = forward.hidden = true;
           if (panel.contains(document.activeElement)) rows.get(selected)?.toggle.focus();
         } else {
           note.textContent = "Diff page unavailable.";
@@ -178,9 +208,17 @@ function createConsoleRuns(dependencies) {
       pages.length = index + 1;
       next = reply.d.next;
       note.textContent = join("Page " + (index + 1), reply.d.note);
-      pre.textContent = reply.d.text;
+      files = reply.d.text.split(/(?<=\n)(?=diff --git )/);
+      pick.textContent = "";
+      files.forEach((file, i) => {
+        const option = node("option", "", /^diff --git .* b\/(.+)/.exec(file)?.[1] || "File " + (i + 1));
+        option.value = String(i);
+        pick.append(option);
+      });
+      pick.value = "0";
+      pick.hidden = files.length < 2;
+      show(0);
       pre.hidden = false;
-      pre.scrollTop = 0;
       back.hidden = !index;
       forward.textContent = "Next page";
       forward.hidden = !next;
@@ -277,7 +315,8 @@ function createConsoleRuns(dependencies) {
       row.detail.hidden = !expanded;
       if (expanded) {
         const key = JSON.stringify([task, historical ? null : [frame.plan, frame.activity,
-          frame.lanes?.items?.map(l => [l.task, l.name, l.reviewing, l.provider, l.model, l.effort, l.step, l.process, l.note])]]);
+          frame.lanes?.items?.map(l => [l.task, l.name, l.reviewing, l.provider, l.model, l.effort,
+            l.step, l.process, l.note, laneRate(l)])]]);
         if (key !== row.key) {
           row.key = key;
           row.body.replaceChildren(describe(task, historical));
