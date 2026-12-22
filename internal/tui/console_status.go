@@ -311,15 +311,22 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		home.Plain = v.theme.Mode == ThemeNoColor || v.theme.Mode == ThemeMonochrome
 	}
 	var thread *consoleThread
-	var feedback []string
 	if c.thread != nil {
 		if w := c.thread.workspace(); w != nil && w.homeThread() == c.thread {
 			thread = c.thread
 			c.closeFirstUse()
-			feedback = c.threadFeedback(w, v, &home)
-			home.Rows -= len(feedback)
 		}
 	}
+	question := c.workModeQuestion(v, b, home, thread != nil)
+	home.Asking = len(question) > 0
+	home.Rows -= len(question)
+	var feedback []string
+	if thread != nil {
+		feedback = c.threadFeedback(thread.workspace(), v, &home)
+	} else if c.focus != nil {
+		feedback = c.answerRows(v, home)
+	}
+	home.Rows -= len(feedback)
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
 	status.Open = status.Open && home.Keys
@@ -399,7 +406,8 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			lines = slices.Insert(lines, len(lines)-3, panel...)
 		}
 	}
-	if len(feedback) > 0 {
+	// The question keeps its place above the prompt when an answer comes.
+	if feedback = append(feedback, question...); len(feedback) > 0 {
 		lines = slices.Insert(lines, len(lines)-3, feedback...)
 	}
 	if len(lines) > 0 && !home.Plain {

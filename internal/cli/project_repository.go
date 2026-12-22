@@ -405,7 +405,7 @@ func (c *command) prepareProjectRepository(ctx context.Context) (firstCommit, er
 func (c *command) reportStartedRepository(commit firstCommit, second []string) {
 	if commit.Started {
 		c.startedRepository = startedRepositoryLine(c.root, commit, second)
-		fmt.Fprintln(c.stderr, c.startedRepository)
+		fmt.Fprintln(c.stderr, wrapForTerminal(c.stderr, c.startedRepository))
 	}
 }
 

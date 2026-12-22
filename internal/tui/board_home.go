@@ -707,7 +707,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		}
 	}
 	if c := w.homeConsoleStatus(); c != nil && v.quit == "" && v.inboxPrompt == "" &&
-		(v.status == "" || c.focus != nil && (v.statusInput || v.status == consoleViewNote || w.homeThread() != nil)) {
+		(v.status == "" || c.focus != nil) {
 		if c.focus != nil {
 			c.keys = c.focus.keys && !w.composing()
 			c.draft = w.composer.Text()
@@ -1156,7 +1156,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 			return true
 		}
 	}
-	if event.Rune == '?' && !event.Burst && w.consolePanelSession() != nil {
+	if event.Rune == '?' && !event.Burst && w.consoleOwnsKeys() {
 		w.openBoardHelp()
 		return true
 	}
@@ -1384,13 +1384,14 @@ func (w *Workspace) homeYesPrimary(ctx context.Context, p homePrimary) {
 	}
 }
 
+const workModeKeys = "[a/A] Auto · [m/M] Manual — Auto runs every stage. Manual waits for you at each stage."
+
 // workModePrompt is the focused first-start choice on Home.
 func (v boardVisual) workModePrompt() string {
-	const prompt = "[a/A] Auto · [m/M] Manual — Auto runs every stage. Manual waits for you at each stage."
 	if v.chatKeys {
-		return "F11 to the Board, then " + prompt
+		return "F11 to the Board, then " + workModeKeys
 	}
-	return prompt
+	return workModeKeys
 }
 
 // workModeChoicePending reports whether this project still has to pick a
