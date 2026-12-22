@@ -27,6 +27,7 @@ type consoleStatus struct {
 	delivery  consoleDelivery
 	focused   bool
 	loaded    console.AttentionID
+	listHits  []boardHit // rows of the open Functions list
 	editor    console.StatusEditor
 	keys      bool
 	draft     string
@@ -367,7 +368,8 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	}
 	home.Rows -= len(feedback)
 	var typing []string
-	if thread != nil && !home.Asking {
+	listing := w != nil && w.consoleListOpen()
+	if thread != nil && !home.Asking && !listing {
 		typing = thread.workspace().composerRows(v, cols, min(12, home.Rows-6))
 		home.Rows -= len(typing)
 	}
@@ -380,7 +382,10 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		home.Status = status.Line
 	}
 	panel := status.Panel(b, cols, home.Rows-3)
-	if p := c.panels; p != nil && p.Open() {
+	c.listHits = nil
+	if listing {
+		panel = c.listPanel(status, b, cols, home.Rows-3)
+	} else if p := c.panels; p != nil && p.Open() {
 		if !c.keys || status.Open || b.Decision != nil || b.Paused != nil || b.Top.ChooseWorkMode {
 			c.closePanels()
 		} else {
@@ -530,13 +535,10 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 	}
 	switch event.Type {
 	case KeyRune:
-		switch event.Rune {
-		case 'a':
+		if event.Rune == 'a' {
 			event.Rune = 'A'
-		case 'l':
-			event.Rune = 'L'
-		case 't', 'h', 'o', 'f', 'v', 'j', 'k':
-		default:
+		}
+		if !strings.ContainsRune("AlLrthofvjkmpd", event.Rune) {
 			return false
 		}
 	case KeyEsc, KeyUp, KeyDown, KeyEnter:
@@ -547,17 +549,19 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 	if c == nil || c.actor != "owner" || c.panels == nil {
 		return false
 	}
-	if !c.panels.Open() && (event.Type != KeyRune || !strings.ContainsRune("ALtho", event.Rune)) {
+	if !c.panels.Open() && w.consoleKey(ctx, c, event) {
+		return true
+	}
+	if !c.panels.Open() && (event.Type != KeyRune || !strings.ContainsRune("AlLrtho", event.Rune)) {
 		return false
 	}
 	handled, hint := c.panels.Key(ctx, true, event)
-	c.panelHint = strings.ReplaceAll(hint, " A ", " a ")
+	c.panelHint = hint
 	return handled
 }
 
 // Keep the original item for Choose, including its internal key.
 func consolePanelLine(item console.PanelItem, th *Theme, width int, selected bool) string {
-	item.Key = strings.ToLower(item.Key)
 	v := console.StatusView{ASCII: !th.Unicode, Light: th.Mode == ThemeLight,
 		Plain: th.Mode == ThemeNoColor || th.Mode == ThemeMonochrome}
 	return item.Line(v, width, selected)

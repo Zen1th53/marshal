@@ -1105,6 +1105,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 		if c.focus != nil && c.keys && !c.editor.Open && !event.Burst &&
 			(isRune(event, 'i') || isRune(event, 's')) && w.consoleInputFree() {
+			if event.Rune == 's' && w.consoleStopKey(c, event) {
+				return true
+			}
 			w.consoleType(c)
 			if event.Rune == 's' {
 				w.openSay()

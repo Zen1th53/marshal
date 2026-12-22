@@ -901,7 +901,11 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		lines = w.paintHome(v, cols, l.Rows)
 	}
 	var overlayHits []boardHit
-	if len(popup) == 0 && w.boardHelp.Load() {
+	consoleList := w.consoleListOpen()
+	if consoleList {
+		overlayHits = w.palette.consoleStatus.listHits
+	}
+	if len(popup) == 0 && w.boardHelp.Load() && !consoleList {
 		r := l.Overlay(0)
 		var helpHits []boardHit
 		v.telemetry = w.telemetryLine()
@@ -918,7 +922,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// popup; its visible entries are clickable. Cells gives the same
 	// box-relative regions Render drew, for both the two-column core grid and
 	// the search list.
-	if w.palette.IsOpen() {
+	if w.palette.IsOpen() && !consoleList {
 		r := l.Overlay(0)
 		for _, c := range w.palette.Cells(cols, rows) {
 			overlayHits = append(overlayHits, boardHit{row: r.Y + c.Row, x0: r.X + c.X0, x1: r.X + c.X1, kind: hitPaletteRow, id: strconv.Itoa(c.Index)})
@@ -936,7 +940,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// Only the answer to the operator's own command opens the overlay: a
 	// background message is never one (RecordActivity leaves answer and
 	// outputSeq alone).
-	if len(popup) == 0 && quitKind == quitAskNone && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && overlayAnswer != "" {
+	if len(popup) == 0 && !consoleList && quitKind == quitAskNone && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && overlayAnswer != "" {
 		r := l.Overlay(0)
 		if isWebLinkReply(overlayAnswer) {
 			overlayAnswer = restoreBoardLink(overlayAnswer, w.answerDestination(overlayAnswer, seq))

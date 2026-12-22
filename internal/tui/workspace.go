@@ -2935,7 +2935,9 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	}
 
 	var popup []string
-	if w.palette.IsOpen() {
+	if w.consoleListOpen() {
+		// The Console draws its own Functions and Keys.
+	} else if w.palette.IsOpen() {
 		popup = w.palette.Render(cols, rows)
 	} else if w.completionOpen && len(w.completions) > 0 {
 		popup = renderCompletionPopup(w.completions, w.completionIndex, th, cols, w.completer.descriptionsFor(w.composer.Text(), w.composer.CursorPos()))
@@ -2944,14 +2946,6 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	// The Board is the screen, a run or not, unless /view classic chose
 	// the classic screen: with no run it shows the first-use card.
 	if (state.Marshal != nil || home) && !classic {
-		if len(popup) == 0 && w.boardHelp.Load() {
-			if c := w.consolePanelSession(); c != nil {
-				help, hits := w.consoleHelp(th, cols, rows, outside, c)
-				lines, row, col := w.boardFrameVitals(state, th, help, cols, rows, outside)
-				w.boardHits.set(hits)
-				return lines, row, col
-			}
-		}
 		return w.boardFrameVitals(state, th, popup, cols, rows, outside)
 	}
 
