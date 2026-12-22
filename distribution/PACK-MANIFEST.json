@@ -3106,13 +3106,13 @@
     },
     {
       "path": "internal/app/host_provider_factory.go",
-      "sha256": "99cb24933e35d5bd229c2c1c1d16de662efed6b8330d09b6a3f88168696261aa",
-      "bytes": 28050
+      "sha256": "5bcbd617db826d27a5c348520ef4d8e89a240c6d85146951ac3000dd30795c03",
+      "bytes": 28856
     },
     {
       "path": "internal/app/host_provider_factory_test.go",
-      "sha256": "f07698ff87674c29505021464ee19beddffb15a221c5281741f24a3014f2afee",
-      "bytes": 22534
+      "sha256": "c2dc12f6075df56c3ae1b02df4b8923f8fac5650d0d21c72488c62b596b4aeef",
+      "bytes": 23662
     },
     {
       "path": "internal/app/host_read_decision_extreme.go",
