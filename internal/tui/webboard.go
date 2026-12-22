@@ -235,8 +235,8 @@ func webOpenAtStart() bool {
 // autoStartWebBoard starts the Web Board as the Board opens and, where
 // there is a display, opens it in the browser. With no display the home
 // screen's Web line says so and /marshal web (or w) offers to copy the link. It runs
-// off the input loop (Run starts it in the background); the link is never
-// written anywhere.
+// off the input loop (Run starts it in the background); the link is
+// written nowhere but the app window's private launcher page (package browser).
 func (w *Workspace) autoStartWebBoard(ctx context.Context) {
 	url, err := w.webBoardLink()
 	if err != nil {

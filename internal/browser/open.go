@@ -18,7 +18,17 @@ func Open(ctx context.Context, url string) error {
 		return err
 	}
 	command, args := opener(url)
+	return launch(ctx, false, command, args...)
+}
+
+// launch starts a browser or its launcher. ownSession keeps a browser started
+// directly out of this terminal's session, so Ctrl-C or a closed terminal does
+// not end it.
+func launch(ctx context.Context, ownSession bool, command string, args ...string) error {
 	process := exec.Command(command, args...)
+	if ownSession {
+		detach(process)
+	}
 	if err := process.Start(); err != nil {
 		return fmt.Errorf("open browser: %w", err)
 	}
@@ -40,7 +50,7 @@ func Open(ctx context.Context, url string) error {
 }
 
 // openWait is how long a browser launcher may take to fail.
-const openWait = 3 * time.Second
+var openWait = 3 * time.Second
 
 // opener names the platform's URL opener by absolute path where the system
 // installs it, so a program earlier on PATH cannot stand in for it and receive

@@ -6,15 +6,43 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/url"
+	"os"
+	"runtime"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/api"
+	"github.com/Zen1th53/marshal/internal/browser"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 )
 
-func (c command) board(ctx context.Context) error {
+// Variables so tests never start a browser and need no display.
+var (
+	boardOpenBrowser = browser.OpenApp
+	boardLinkNote    = browser.LinkNote
+	boardCanOpen     = func() bool {
+		if os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CLIENT") != "" {
+			return false
+		}
+		return runtime.GOOS != "linux" || os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
+	}
+)
+
+// board prints a fresh one-use link. With --open it opens the Board instead,
+// and prints the link only when nothing could be opened. What the owner should
+// know about the link goes to stderr, so the output stays the link alone.
+func (c command) board(ctx context.Context, args []string) error {
+	open := false
+	if len(args) > 0 {
+		set := flag.NewFlagSet("board", flag.ContinueOnError)
+		set.SetOutput(io.Discard)
+		set.BoolVar(&open, "open", false, "open the Board in its own window or a browser tab")
+		if err := set.Parse(args); err != nil || set.NArg() != 0 {
+			return fmt.Errorf("%w: usage: marshal board [--open]", model.ErrInvalid)
+		}
+	}
 	layout, err := project.Discover(c.root)
 	if err != nil {
 		return err
@@ -34,6 +62,24 @@ func (c command) board(ctx context.Context) error {
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.User != nil {
 		return errors.New("invalid Web Board address")
+	}
+	if open {
+		reason := "There is no display here."
+		if boardCanOpen() {
+			err := boardOpenBrowser(ctx, link)
+			if err == nil {
+				return c.print(struct{ Opened bool }{true}, "Web Board: opening in your browser.")
+			}
+			reason = "Your browser could not be opened."
+			if errors.Is(err, browser.ErrKeptClosed) {
+				reason = "Automatic browser opening is disabled."
+			}
+		}
+		fmt.Fprintln(c.stderr, reason+" Open this one-use link yourself:")
+	} else if boardCanOpen() {
+		if note := boardLinkNote(ctx, link); note != "" {
+			fmt.Fprintln(c.stderr, note)
+		}
 	}
 	return c.print(struct{ URL string }{link}, link)
 }

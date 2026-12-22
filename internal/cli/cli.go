@@ -63,7 +63,7 @@ Commands:
   report --send [--message TEXT | --message-file PATH | -] [--contact TEXT] [--no-report] [--id MR-XXXXXXXX] [--security]
   init
   doctor [--probe-providers] [--deep] [--verbose]
-  board
+  board [--open]
   egm status [--provider X] | install --provider X | record --stage X --provider X --egm-version X --file PATH
   status
   agent register --name NAME --role ROLE [--provider PROVIDER] [--model MODEL]
@@ -251,7 +251,7 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 	case "serve", "daemon":
 		err = c.daemon(ctx)
 	case "board":
-		err = c.board(ctx)
+		err = c.board(ctx, args[1:])
 	case "status":
 		err = c.status(ctx)
 	case "agent":
