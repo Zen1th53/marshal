@@ -264,6 +264,7 @@ func (s *PollingService) Stop() {
 
 func (s *PollingService) runHostPoller(ctx context.Context) {
 	defer s.wg.Done()
+	defer s.clearHostGuard()
 	ticker := time.NewTicker(s.hostEvery)
 	defer ticker.Stop()
 	for {
@@ -296,6 +297,7 @@ func (s *PollingService) pollHost(ctx context.Context) {
 		first++
 	}
 	next, actions := s.policy.Evaluate(all[first:], s.state)
+	next.ActiveRules[HostRuleBusy] = hostBusy(all, s.state.ActiveRules[HostRuleBusy])
 	s.state = next
 	observation := &control.HostObservation{
 		Sample:        sample,
