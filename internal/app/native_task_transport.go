@@ -341,6 +341,16 @@ func (l *nativeTaskLaunch) adopt(h *driver.Handle) {
 		beat = func() { noteWorkerBeat(tracked) }
 		beat()
 	}
+	// end records how the worker ended, for the live view and its record.
+	end := func(state, ended string) {
+		n.mu.Lock()
+		if state != "" {
+			task.view.Record.Outcome = state
+		}
+		task.ended = ended
+		n.mu.Unlock()
+		_ = task.saveAttempt(n, ended, false)
+	}
 	go func() {
 		defer close(task.monitorDone)
 		defer l.stopHost()
@@ -350,17 +360,18 @@ func (l *nativeTaskLaunch) adopt(h *driver.Handle) {
 		for {
 			select {
 			case <-n.ctx.Done():
+				if _, _, done := h.Outcome(); done {
+					untrack()
+					end(l.ended(h))
+					return
+				}
 				// The host is closing and stops this worker.
-				_ = task.saveAttempt(n, "stopped", false)
+				end("", "stopped")
 				go func() { <-h.Done(); untrack() }()
 				return
 			case <-h.Done():
 				untrack()
-				state, ended := l.ended(h)
-				n.mu.Lock()
-				task.view.Record.Outcome, task.ended = state, ended
-				n.mu.Unlock()
-				_ = task.saveAttempt(n, ended, false)
+				end(l.ended(h))
 				return
 			case <-ticker.C:
 				if time.Since(lastBeat) >= workerBeatInterval {
