@@ -43,8 +43,12 @@ const (
 	// longer, which still fits a journal payload.
 	transcriptTextBytes = 128 << 10
 	// transcriptDraftBytes is how much new text a streamed message gathers
-	// before a part of it is stored.
+	// before a part of it is stored, and transcriptDraftPause how long a smaller
+	// part waits: the first words show at once, and the next ones soon after. The
+	// pause grows with the message, because each part is checked together with
+	// all that is before it and is a write to the disk.
 	transcriptDraftBytes = 1024
+	transcriptDraftPause = 250 * time.Millisecond
 	// A display follows a bounded number of open turns and of tool calls in a
 	// turn. A record past that would hide the rest of the conversation.
 	transcriptOpenTurns = 40
@@ -142,7 +146,7 @@ type transcriptPayload struct {
 // Everything else a provider says is kept in the journal without a number, or,
 // for stray fragments of streamed text, not at all.
 //
-// A streamed message is stored in parts of whole lines, and only while nothing
+// A streamed message is stored in parts of whole words, and only while nothing
 // in it looks like a secret. Otherwise it is stored once it is complete. A host
 // that dies loses the part not stored yet. Clients that want every fragment at
 // once follow the driver's live output.
@@ -182,6 +186,13 @@ type transcriptDraft struct {
 	sent    int  // bytes of the cleaned text already stored
 	held    bool // nothing more is stored before the message ends
 	lost    bool // its beginning went with an earlier host
+	stored  time.Time
+}
+
+// due reports whether enough is new since the last part.
+func (d *transcriptDraft) due(now time.Time) bool {
+	return len(d.text)-d.scanned >= max(transcriptDraftBytes, len(d.text)/8) ||
+		now.Sub(d.stored) >= transcriptDraftPause*time.Duration(1+len(d.text)>>13)
 }
 
 // OpenSessionTranscript continues the transcript of a session, or starts one.
@@ -539,9 +550,30 @@ func (t *transcriptTurn) draft(message string) *transcriptDraft {
 	return nil
 }
 
-// stream gathers a fragment and stores the whole lines gathered so far when
-// there is enough of them. The last line waits, because a secret may still be
-// growing in it. The caller holds mu.
+// transcriptLineOnly finds what can begin a secret of several words that the
+// detectors know only by its end. Such a line is stored when it is whole.
+var transcriptLineOnly = regexp.MustCompile(`(?i)\bcurl\b|cookie|-----BEGIN`)
+
+// transcriptWordEnds end a word, also in a script without spaces.
+const transcriptWordEnds = " \t。、，！？；："
+
+// transcriptReady is the length of the text that can be stored while more of it
+// is coming: whole words, because a secret may still be growing in the last one.
+func transcriptReady(text []byte) int {
+	line := bytes.LastIndexByte(text, '\n') + 1
+	if transcriptLineOnly.Match(text[line:]) {
+		return line
+	}
+	if end := bytes.LastIndexAny(text, transcriptWordEnds); end >= line {
+		_, size := utf8.DecodeRune(text[end:])
+		return end + size
+	}
+	return line
+}
+
+// stream gathers a fragment and stores the whole words gathered so far when
+// there is enough of them or the last ones are some time ago. The caller holds
+// mu.
 func (s *SessionTranscript) stream(ctx context.Context, id string, t *transcriptTurn, e chattransport.Event, generation uint64) ([]SessionTranscriptRecord, error) {
 	if e.IsError || e.Text == "" {
 		return nil, nil
@@ -561,25 +593,31 @@ func (s *SessionTranscript) stream(ctx context.Context, id string, t *transcript
 	gathered := len(d.text)
 	d.text = append(d.text, e.Text...)
 	// The step grows with the message, so all scans together stay linear.
-	if d.held || len(d.text)-d.scanned < max(transcriptDraftBytes, len(d.text)/8) {
+	now := time.Now()
+	if d.held || !d.due(now) {
 		return nil, nil
 	}
-	lines := cleanTranscript(string(d.text[:bytes.LastIndexByte(d.text, '\n')+1]))
-	if len(lines) > transcriptTextBytes || !s.plain(lines) {
+	ready := cleanTranscript(string(d.text[:transcriptReady(d.text)]))
+	if len(ready) == d.sent {
+		d.scanned, d.stored = len(d.text), now // a word or a line is not whole yet
+		return nil, nil
+	}
+	// A control sequence that ended later can change what was stored.
+	if len(ready) < d.sent || len(ready) > transcriptTextBytes || !s.plain(ready) {
 		d.held = true
 		return nil, nil
 	}
-	if len(lines) == d.sent {
-		d.scanned = len(d.text)
+	if s.begins(ready) {
+		d.scanned, d.stored = len(d.text), now
 		return nil, nil
 	}
-	p := transcriptPayload{Turn: id, Event: string(chattransport.EventTextDelta), Message: message, Text: lines[d.sent:]}
+	p := transcriptPayload{Turn: id, Event: string(chattransport.EventTextDelta), Message: message, Text: ready[d.sent:]}
 	records, err := s.append(ctx, []hostlog.TranscriptEntry{transcriptEntry(p, generation, true)})
 	if err != nil {
 		d.text = d.text[:gathered]
 		return nil, err
 	}
-	d.scanned, d.sent = len(d.text), len(lines)
+	d.scanned, d.sent, d.stored = len(d.text), len(ready), now
 	return records, nil
 }
 
@@ -636,17 +674,29 @@ func (s *SessionTranscript) maskWithin(text string, limit int) (string, bool) {
 	return cutTranscript(text, limit), true
 }
 
-// plain reports whether whole lines of an unfinished message can be stored:
-// there is nothing to mask in them, nor the beginning of a known value that
-// goes on in the next line.
-func (s *SessionTranscript) plain(lines string) bool {
+// begins reports whether the text ends inside a known value of several words.
+func (s *SessionTranscript) begins(text string) bool {
+	for _, secret := range s.known() {
+		for n := min(len(secret)-1, len(text)); n > 0; n-- {
+			if strings.HasSuffix(text, secret[:n]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// plain reports whether whole words of an unfinished message can be stored:
+// there is nothing to mask in them, nor can they be a part of a known value of
+// several lines.
+func (s *SessionTranscript) plain(words string) bool {
 	for _, secret := range s.known() {
 		if strings.Contains(secret, "\n") {
 			return false
 		}
 	}
-	masked, _ := s.mask(lines)
-	return masked == lines
+	masked, _ := s.mask(words)
+	return masked == words
 }
 
 func cutTranscript(text string, limit int) string {

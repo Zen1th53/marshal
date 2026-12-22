@@ -217,7 +217,7 @@ func TestThreadBounds(t *testing.T) {
 		if i >= threadBlocks/2 {
 			wantID++ // the middle block was folded
 		}
-		if b.ID != wantID || !utf8.ValidString(b.Text) || len(b.Text) > threadBytes || strings.Trim(b.Text, "界") != "" || b.Text == "" {
+		if b.ID != wantID || !utf8.ValidString(b.Text) || len(b.Text) > threadTextBytes || strings.Trim(b.Text, "界") != "" || b.Text == "" {
 			t.Fatal("text limit or identity")
 		}
 	}
@@ -235,7 +235,7 @@ func TestThreadPrivacy(t *testing.T) {
 		{"url", "https://sample:synthetic", "@sample", "synthetic"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			for _, pad := range []int{0, threadBytes - len(test.left), threadScanBytes} {
+			for _, pad := range []int{0, threadBytes - len(test.left), threadTextBytes - len(test.left), threadScanBytes} {
 				left := strings.Repeat(" ", pad) + test.left
 				start := ownerRecord(1, "a", ThreadRunning)
 				start.Turn.Text = left + test.right
@@ -261,7 +261,7 @@ func TestThreadPrivacy(t *testing.T) {
 }
 
 func TestThreadStreamPrefix(t *testing.T) {
-	prefix := strings.Repeat("x", threadBytes-1)
+	prefix := strings.Repeat("x", threadTextBytes-1)
 	for _, tail := range []string{"界", strings.Repeat("x", threadScanBytes)} {
 		records := []ThreadRecord{ownerRecord(1, "a", ThreadRunning), textRecord(2, ct.EventTextDelta, prefix+tail), textRecord(3, ct.EventTextDelta, "z")}
 		got := ProjectThread(append(records, ownerRecord(4, "a", ThreadInterrupted)))
@@ -687,7 +687,7 @@ func checkThreadMask(t *testing.T, left, right, want string, complete bool) {
 		}
 		turn := got.Turns[0]
 		block := turn.Blocks[0]
-		if block.State != state || block.Text != want || (complete && turn.Prompt != want) {
+		if block.State != state || block.Text != want || (complete && turn.Prompt != want[:min(len(want), threadBytes)]) {
 			t.Fatalf("mask or state mismatch for %s at split %d", state, len(left))
 		}
 	}
@@ -716,10 +716,10 @@ func TestThreadTokenEndingHyphen(t *testing.T) {
 	} {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			checkThreadMask(t, token[:5], token[5:], redaction.Marker, true)
-			for _, pad := range []int{0, threadBytes - len(token) + 1} {
+			for _, pad := range []int{0, threadBytes - len(token) + 1, threadTextBytes - len(token) + 1} {
 				before := strings.Repeat(" ", pad)
 				want := before + redaction.Marker + " after"
-				checkThreadMask(t, before+token, " after", want[:min(len(want), threadBytes)], true)
+				checkThreadMask(t, before+token, " after", want[:min(len(want), threadTextBytes)], true)
 			}
 		})
 	}
@@ -738,8 +738,10 @@ func TestThreadAccountEmail(t *testing.T) {
 	checkThreadMask(t, "Sample", "@", redaction.Marker, false)
 	checkThreadMask(t, "Sample@", "Ex", "sam…@ex", false)
 	checkThreadMask(t, "X@", "Example.invalid", "…@example.invalid", true)
-	pad := strings.Repeat(" ", threadBytes-6)
+	pad := strings.Repeat(" ", threadTextBytes-6)
 	checkThreadMask(t, pad+"Sample", "@Example.invalid", pad+"sam…", true)
+	pad = strings.Repeat(" ", threadBytes-6)
+	checkThreadMask(t, pad+"Sample", "@Example.invalid", pad+"sam…@example.invalid", true)
 	got := ProjectThread([]ThreadRecord{ownerRecord(1, "a", ThreadRunning),
 		eventRecord(2, ct.Event{Kind: ct.EventToolUse, TurnID: "a", ToolID: "tool", ToolName: address})})
 	if got.Resync || len(got.Turns) != 1 || len(got.Turns[0].Blocks) != 1 || got.Turns[0].Blocks[0].Text != masked {
