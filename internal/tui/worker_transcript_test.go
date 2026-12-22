@@ -1,0 +1,61 @@
+package tui
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/projectid"
+)
+
+// An open worker shows what it prints now and how it ended, and closing it
+// ends the reading.
+func TestOpenWorkerShowsLiveOutputAndEnd(t *testing.T) {
+	w := workerWorkspace(t)
+	runtime, err := app.Open(t.Context(), w.workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = runtime.Close() })
+	w.AttachRuntime(runtime, projectid.ID(runtime.ProjectIdentity()))
+	gate := filepath.Join(t.TempDir(), "go")
+	d := workerDriver(w, shellWorker(`echo '{"type":"assistant","message":{"content":[{"type":"text","text":"first words"},{"type":"tool_use","name":"Bash","input":{"command":"make test"}}]}}'; while [ ! -e "`+gate+`" ]; do sleep 0.05; done; echo '{"type":"assistant","message":{"content":[{"type":"text","text":"last words"}]}}'; exit 4`))
+	h, err := d.Launch(t.Context(), workerRequest(t, w, "RUN", "one"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := func() string {
+		w.mu.RLock()
+		defer w.mu.RUnlock()
+		return w.answer
+	}
+	w.openWorker("RUN", "one", "test-1")
+	open := w.boardUI.worker
+	waitForWorker(t, "its live output", func() bool {
+		s := answer()
+		return strings.Contains(s, "first words\n> Bash make test") && strings.Contains(s, "The worker is running.")
+	})
+	if err := os.WriteFile(gate, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = d.Wait(t.Context(), h)
+	waitForWorker(t, "its end", func() bool {
+		s := answer()
+		return strings.Contains(s, "last words") && strings.Contains(s, "The worker has ended (exit code 4).")
+	})
+	// Esc: the box is acknowledged, and the next paint ends the reading.
+	w.boardUI.ackSeq = open.seq
+	if w.syncWorkerTranscript(w.outputSeq.Load()) || w.boardUI.worker != nil {
+		t.Fatal("the closed worker is still followed")
+	}
+}
+
+func TestWorkerLineMasksDecodedText(t *testing.T) {
+	secret := "ghp_" + strings.Repeat("a1B2", 9)
+	line := `{"type":"assistant","message":{"content":[{"type":"text","text":"gh\u0070_` + secret[4:] + `"}]}}`
+	if got := strings.Join(workerLine(line), "\n"); got == "" || strings.Contains(got, secret) {
+		t.Fatalf("%q", got)
+	}
+}
