@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 )
 
 // OperatorEndpoint locates the private owner socket even when the next
@@ -17,11 +19,20 @@ type OperatorEndpoint struct {
 }
 
 // stableOperatorDir is also covered by the worker socket exclusions.
+// It does not follow HOME: a launch with another HOME finds the running host
+// through it. Only an isolated test run has one of its own.
 func stableOperatorDir() string {
-	return filepath.Join("/tmp", fmt.Sprintf("marshal-operator-%d", os.Geteuid()))
+	return filepath.Join(isolatedhome.Path("/tmp"), operatorDirName())
+}
+
+func operatorDirName() string {
+	return fmt.Sprintf("marshal-operator-%d", os.Geteuid())
 }
 
 func ensureOperatorEndpointDir() error {
+	if _, err := isolatedhome.Prepare("/tmp"); err != nil {
+		return err
+	}
 	dir := stableOperatorDir()
 	if err := os.Mkdir(dir, 0700); err != nil && !os.IsExist(err) {
 		return err

@@ -46,7 +46,7 @@ function board(hash) {
     p.imports.push(path);
     const adapter = path.endsWith("-adapter.js");
     const name = adapter ? "mountConsoleLogsView" : "mountConsoleLogs";
-    const source = read("page" + path).replace(/^export /gm, "");
+    const source = read("page" + path).replace('import "./console-marks.js";', read("page/console-marks.js")).replace(/^export /gm, "");
     const mount = vm.runInContext("(() => {" + source + "\nreturn " + name + ";})()", env);
     if (!adapter) return {mountConsoleLogs: mount};
     return {mountConsoleLogsView(...args) {

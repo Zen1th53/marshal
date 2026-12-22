@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 )
 
 // WorkerEnvironment gives each worker private runtime state and a PTY socket.
@@ -13,7 +15,11 @@ func WorkerEnvironment(env []string) ([]string, func(), error) {
 	parent := os.TempDir()
 	// Leave room for the provider's socket name under the Unix socket path limit.
 	if len(filepath.Join(parent, "marshal-oc-0123456789", "00000000-0000-0000-0000-000000000000.sock")) > 100 && filepath.IsAbs("/tmp") {
-		parent = "/tmp"
+		short, err := isolatedhome.Prepare("/tmp")
+		if err != nil {
+			return nil, nil, err
+		}
+		parent = short
 	}
 	dir, err := os.MkdirTemp(parent, "marshal-oc-")
 	if err != nil {
