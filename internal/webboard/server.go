@@ -776,7 +776,7 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, vitals Vita
 	f := FromBoard(b)
 	f.SettingsActions = s.frameSettings(&revision)
 	f.Review = s.reviewForFrame()
-	f.Thread = s.frameThread()
+	f.Thread, f.Conversation = s.frameConversation()
 	if s.sink != nil {
 		f.Act = s.mint(f, epoch)
 	}
@@ -841,6 +841,14 @@ func (s *Server) subscribe() (chan struct{}, bool) {
 		go s.produce()
 	}
 	return ch, true
+}
+
+// OpenBrowsers is the number of pages that show the Board now. A page that is
+// hidden keeps its stream; one that reloads has none for a moment.
+func (s *Server) OpenBrowsers() int {
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	return len(s.subs)
 }
 
 func (s *Server) unsubscribe(ch chan struct{}) {
