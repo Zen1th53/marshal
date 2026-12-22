@@ -148,7 +148,12 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(worktree, "README.md"), []byte("fixed\n"), 0600); err != nil {
 			return execution.TaskResult{}, err
 		}
-		return execution.TaskResult{TaskID: task.TaskID, Success: true, EvidenceList: process05ObservedTestEvidence(task)}, nil
+		evidence := process05ObservedTestEvidence(task)
+		if len(evidence) == 0 {
+			evidence = []execution.ExecutionEvidence{{EvidenceID: "printed-" + task.TaskID, TaskID: task.TaskID, ToolName: worker, Status: execution.EvidenceValid}}
+		}
+		evidence[0].StdoutSummary = "synthetic governed output\n"
+		return execution.TaskResult{TaskID: task.TaskID, Success: true, EvidenceList: evidence}, nil
 	})
 	providerContext := captureProcess05ProviderContext(t, runtime, worker)
 	s, err := runtime.MarshalWired(MarshalWiring{Provider: "codex", Approver: func(context.Context, string, string) (string, error) { return "operator", nil }})
@@ -202,6 +207,10 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 	}
 	if executions.Load() != 1 {
 		t.Fatalf("provider executed %d times, want one", executions.Load())
+	}
+	// What the worker printed stays readable after its run.
+	if saved, ok, err := driver.LastAttempt(driver.Request{Repository: s.Repository, RunID: "run", Task: run.Tasks[0], Worktree: t.TempDir()}); err != nil || !ok || saved.ExitCode == nil || *saved.ExitCode != 0 {
+		t.Errorf("saved output of the governed worker = %+v, %v, %v", saved, ok, err)
 	}
 	got, _ := delivered.Load().(string)
 	architecture, required := s.taskArchitecture(ctx, run.Tasks[0])

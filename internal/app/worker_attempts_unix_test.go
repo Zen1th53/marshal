@@ -475,7 +475,9 @@ func savedReplyWorker(reply string) driver.Native {
 
 // Marshal stopped after the worker had ended and before it recorded the
 // result, at each point where that can happen. The next start tells the owner
-// what the worker left, once, and recovery itself goes on as before.
+// what the worker left, once. Opening the project decides nothing about the
+// task; only a hand-in that was being collected is no longer given up when its
+// worker's result is on disk.
 func TestRecoveryNamesTheSavedResult(t *testing.T) {
 	saved := func(s *MarshalService) (driver.RecoveredAttempt, bool) {
 		run, _, err := s.load(t.Context(), "run")
@@ -559,6 +561,12 @@ func TestRecoveryNamesTheSavedResult(t *testing.T) {
 					t.Fatal(err)
 				}
 				after = append(after, run)
+			}
+			if name == "while collecting" {
+				if a, b := after[0], after[1]; a.Pause != nil || a.Tasks[0].State != marshal.Dispatched || b.Pause == nil || b.Tasks[0].State != marshal.Escalated {
+					t.Errorf("interrupted hand-in: with a saved result %s/%s, without one %s/%s", a.State, a.Tasks[0].State, b.State, b.Tasks[0].State)
+				}
+				return
 			}
 			if a, b := after[0], after[1]; a.State != b.State || a.Tasks[0].State != b.Tasks[0].State || (a.Pause == nil) != (b.Pause == nil) || (a.Operation == nil) != (b.Operation == nil) || !maps.Equal(a.Tasks[0].ReturnsByAgent, b.Tasks[0].ReturnsByAgent) {
 				t.Errorf("the saved result changed recovery: %s/%s and %s/%s", a.State, a.Tasks[0].State, b.State, b.Tasks[0].State)
