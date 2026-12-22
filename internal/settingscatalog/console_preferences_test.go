@@ -260,3 +260,104 @@ func TestConsolePreferenceBackdrop(t *testing.T) {
 		}
 	}
 }
+
+// Records as saved before the speed and reset elements existed.
+const (
+	olderDefaultLayout = `[{"id":"mode","enabled":true},{"id":"engine","enabled":true},{"id":"path","enabled":true},{"id":"branch","enabled":true},{"id":"plan","enabled":true},{"id":"task","enabled":true},{"id":"limits","enabled":true},{"id":"host","enabled":true},{"id":"ctx","enabled":false},{"id":"tokens","enabled":false},{"id":"time","enabled":false}]`
+	olderCustomLayout  = `[{"id":"time","enabled":true},{"id":"mode","enabled":false},{"id":"engine","enabled":true},{"id":"limits","enabled":true},{"id":"path","enabled":false},{"id":"branch","enabled":true},{"id":"plan","enabled":false},{"id":"task","enabled":false},{"id":"ctx","enabled":true},{"id":"tokens","enabled":false},{"id":"host","enabled":true}]`
+)
+
+func olderRecord(layout string) string {
+	return `{"version":1,"advanced":true,"hideDots":true,"layout":` + layout + `}`
+}
+
+func layoutText(layout []StatusSegment) string {
+	var out []string
+	for _, s := range layout {
+		if s.Enabled {
+			out = append(out, "+"+s.ID)
+		} else {
+			out = append(out, s.ID)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
+func TestConsolePreferenceOlderLayouts(t *testing.T) {
+	const newDefault = "+mode +engine +path +branch +plan +task +limits +resets +rate +host ctx tokens time"
+	swapped := strings.Replace(olderDefaultLayout, `{"id":"ctx","enabled":false},{"id":"tokens","enabled":false}`, `{"id":"tokens","enabled":false},{"id":"ctx","enabled":false}`, 1)
+	turnedOff := strings.TrimSuffix(olderDefaultLayout, "]") + `,{"id":"rate","enabled":false},{"id":"resets","enabled":false}]`
+	oneAdded := strings.TrimSuffix(olderDefaultLayout, "]") + `,{"id":"resets","enabled":true}]`
+	const kept = "+mode +engine +path +branch +plan +task +limits +host "
+	for _, tc := range []struct{ name, layout, want string }{
+		{"custom", olderCustomLayout, "+time mode +engine +limits path +branch plan task +ctx tokens +host rate resets"},
+		{"exact earlier default", olderDefaultLayout, newDefault},
+		{"default with moved hidden rows", swapped, kept + "tokens ctx time rate resets"},
+		{"both elements switched off", turnedOff, kept + "ctx tokens time rate resets"},
+		{"one element present", oneAdded, kept + "ctx tokens time +resets rate"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			data, err := json.Marshal(Preferences{Revision: 4, Values: map[string]string{ConsolePreferenceKey: olderRecord(tc.layout)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(t.TempDir(), "preferences.json")
+			if err := os.WriteFile(path, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			p, err := ReadPreferences(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c, err := ConsolePreferenceFor(p)
+			if err != nil || !c.Advanced || !c.HideDots || layoutText(c.Layout) != tc.want {
+				t.Fatalf("%+v %q, %v", c, layoutText(c.Layout), err)
+			}
+			assertConsoleFile(t, path, string(data))
+
+			// The next edit writes every segment and reads back the same.
+			c.Advanced = false
+			saved, err := ApplyConsolePreference(path, c, "owner", 4)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := strings.Count(saved.Values[ConsolePreferenceKey], `"id":`); n != 13 || !strings.Contains(saved.Values[ConsolePreferenceKey], `"version":1`) {
+				t.Fatalf("saved %d segments: %s", n, saved.Values[ConsolePreferenceKey])
+			}
+			again, err := ConsolePreferenceFor(saved)
+			if err != nil || !reflect.DeepEqual(again, c) {
+				t.Fatalf("reread: %+v, %v", again, err)
+			}
+			changes := saved.DisplayChanges()
+			if last := changes[len(changes)-1]; last.Old != "Advanced on" || last.New != "Advanced off" {
+				t.Fatalf("receipt: %+v", last)
+			}
+		})
+	}
+}
+
+func TestConsolePreferenceOlderLayoutsRefused(t *testing.T) {
+	for name, layout := range map[string]string{
+		"duplicate":            strings.Replace(olderCustomLayout, `"id":"host"`, `"id":"time"`, 1),
+		"unknown":              strings.Replace(olderCustomLayout, `"id":"host"`, `"id":"cost"`, 1),
+		"missing":              strings.Replace(olderCustomLayout, `,{"id":"host","enabled":true}`, "", 1),
+		"new one replaces old": strings.Replace(olderCustomLayout, `"id":"host"`, `"id":"rate"`, 1),
+		"new one repeated":     strings.TrimSuffix(olderCustomLayout, "]") + `,{"id":"rate","enabled":true},{"id":"rate","enabled":true}]`,
+		"empty":                "[]",
+	} {
+		c, err := ConsolePreferenceFor(Preferences{Values: map[string]string{ConsolePreferenceKey: olderRecord(layout)}})
+		if err == nil || !reflect.DeepEqual(c, DefaultConsolePreference()) {
+			t.Errorf("%s: %+v, %v", name, c, err)
+		}
+	}
+}
+
+// History describes what the owner changed at the time. The current default
+// must not appear in receipts written before it existed.
+func TestConsoleDisplayChangesOlderRecords(t *testing.T) {
+	withCtx := strings.Replace(olderDefaultLayout, `{"id":"ctx","enabled":false}`, `{"id":"ctx","enabled":true}`, 1)
+	p := Preferences{Changes: []PreferenceChange{{Key: ConsolePreferenceKey, Old: olderRecord(olderDefaultLayout), New: olderRecord(withCtx)}}}
+	if got := p.DisplayChanges()[0]; got.Old != "Position 9: ctx off" || got.New != "Position 9: ctx on" {
+		t.Fatalf("receipt: %+v", got)
+	}
+}

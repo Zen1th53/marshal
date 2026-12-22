@@ -158,6 +158,13 @@ func TestStatusFit(t *testing.T) {
 	full := v.Line(b, 200)
 	last := -1
 	for _, s := range saved {
+		// Nothing measures these yet, so they must take no room at all.
+		if s.ID == "rate" || s.ID == "resets" {
+			if values[s.ID] != "" {
+				t.Fatalf("%s shows %q", s.ID, values[s.ID])
+			}
+			continue
+		}
 		i := strings.Index(full, " "+values[s.ID]+" ")
 		if i <= last || values[s.ID] == "" {
 			t.Fatalf("%s order in %q", s.ID, full)
@@ -166,6 +173,9 @@ func TestStatusFit(t *testing.T) {
 	}
 	room := uniseg.StringWidth(strings.TrimRight(strings.TrimSuffix(full, " ? keys "), " ")) + 1
 	for _, id := range vm.TerminalStatusDropOrder(false) {
+		if values[id] == "" {
+			continue // Checked above.
+		}
 		wanted := " " + values[id] + " "
 		if !strings.Contains(v.Line(b, room), wanted) || strings.Contains(v.Line(b, room-1), wanted) {
 			t.Fatalf("drop %s at %d: %q", id, room, v.Line(b, room-1))

@@ -27,7 +27,18 @@ type StatusSegment struct {
 
 // StatusIDs returns the canonical editor order before applying a preset.
 func StatusIDs() []string {
-	return []string{"mode", "engine", "path", "branch", "plan", "task", "ctx", "tokens", "limits", "host", "time"}
+	return []string{"mode", "engine", "path", "branch", "plan", "task", "ctx", "tokens", "limits", "rate", "resets", "host", "time"}
+}
+
+// addedStatusIDs are the segments that older version 1 records do not hold.
+// Reading such a record appends them switched off.
+var addedStatusIDs = []string{"rate", "resets"}
+
+// firstDefaultLayout is the default from before addedStatusIDs. It is a
+// record of saved data, so never derive it from the current segments.
+var firstDefaultLayout = []StatusSegment{
+	{"mode", true}, {"engine", true}, {"path", true}, {"branch", true}, {"plan", true}, {"task", true},
+	{"limits", true}, {"host", true}, {"ctx", false}, {"tokens", false}, {"time", false},
 }
 
 // StatusLayout puts enabled segments first, followed by the remaining
@@ -46,22 +57,35 @@ func StatusLayout(enabled ...string) []StatusSegment {
 }
 
 func DefaultConsolePreference() ConsolePreference {
-	return ConsolePreference{Version: 1, Layout: StatusLayout("mode", "engine", "path", "branch", "plan", "task", "limits", "host")}
+	return ConsolePreference{Version: 1, Layout: StatusLayout("mode", "engine", "path", "branch", "plan", "task", "limits", "resets", "rate", "host")}
 }
 
 // ConsolePreferenceFor returns a fresh, editable copy. On damaged or newer
 // records it returns safe display defaults and an error. Do not save that
 // fallback over the original. Visitors keep edits in their local copy only.
+// Reading never rewrites an older record. The next edit saves all segments.
 func ConsolePreferenceFor(p Preferences) (ConsolePreference, error) {
 	raw, ok := p.Values[ConsolePreferenceKey]
 	if !ok {
 		return DefaultConsolePreference(), nil
 	}
-	c, err := decodeConsolePreference(raw)
+	c, older, err := decodeConsoleRecord(raw)
 	if err != nil {
 		return DefaultConsolePreference(), err
 	}
+	if older {
+		c = followDefault(c)
+	}
 	return c, nil
+}
+
+// followDefault gives an older record the current default only when its layout
+// is exactly the earlier default. Every other saved layout keeps its choices.
+func followDefault(c ConsolePreference) ConsolePreference {
+	if slices.Equal(c.Layout[:len(firstDefaultLayout)], firstDefaultLayout) {
+		c.Layout = DefaultConsolePreference().Layout
+	}
+	return c
 }
 
 // decodeConsoleObject consumes each required field exactly once. The standard
@@ -96,6 +120,13 @@ func decodeConsoleObject(raw string, fields map[string]any, optional ...string) 
 }
 
 func decodeConsolePreference(raw string) (ConsolePreference, error) {
+	c, _, err := decodeConsoleRecord(raw)
+	return c, err
+}
+
+// decodeConsoleRecord always returns every segment. older reports a record
+// from before addedStatusIDs. Those segments are then last and switched off.
+func decodeConsoleRecord(raw string) (c ConsolePreference, older bool, err error) {
 	var version int
 	var advanced *bool
 	var hideDots json.RawMessage
@@ -103,37 +134,49 @@ func decodeConsolePreference(raw string) (ConsolePreference, error) {
 	if err := decodeConsoleObject(raw, map[string]any{
 		"version": &version, "advanced": &advanced, "layout": &layout, "hideDots": &hideDots,
 	}, "hideDots"); err != nil {
-		return ConsolePreference{}, err
+		return ConsolePreference{}, false, err
 	}
 	if version != 1 {
-		return ConsolePreference{}, fmt.Errorf("unsupported console preference version %d", version)
+		return ConsolePreference{}, false, fmt.Errorf("unsupported console preference version %d", version)
 	}
 	ids := StatusIDs()
-	if advanced == nil || len(layout) != len(ids) {
-		return ConsolePreference{}, errors.New("incomplete console preference")
+	if advanced == nil {
+		return ConsolePreference{}, false, errors.New("incomplete console preference")
 	}
-	c := ConsolePreference{Version: version, Advanced: *advanced}
+	c = ConsolePreference{Version: version, Advanced: *advanced}
 	switch string(hideDots) {
 	case "", "false": // Older records show dots by default.
 	case "true":
 		c.HideDots = true
 	default:
-		return ConsolePreference{}, errors.New("invalid backdrop preference")
+		return ConsolePreference{}, false, errors.New("invalid backdrop preference")
 	}
 	seen := make(map[string]bool)
 	for _, rawSegment := range layout {
 		var id string
 		var enabled *bool
 		if err := decodeConsoleObject(string(rawSegment), map[string]any{"id": &id, "enabled": &enabled}); err != nil {
-			return ConsolePreference{}, err
+			return ConsolePreference{}, false, err
 		}
 		if enabled == nil || !slices.Contains(ids, id) || seen[id] {
-			return ConsolePreference{}, errors.New("invalid status segment")
+			return ConsolePreference{}, false, errors.New("invalid status segment")
 		}
 		seen[id] = true
 		c.Layout = append(c.Layout, StatusSegment{id, *enabled})
 	}
-	return c, nil
+	older = true
+	for _, id := range ids {
+		added := slices.Contains(addedStatusIDs, id)
+		if seen[id] {
+			older = older && !added
+			continue
+		}
+		if !added {
+			return ConsolePreference{}, false, errors.New("incomplete console preference")
+		}
+		c.Layout = append(c.Layout, StatusSegment{id, false})
+	}
+	return c, older, nil
 }
 
 // ApplyConsolePreference saves an explicit owner edit at the revision from
@@ -151,22 +194,32 @@ func ApplyConsolePreference(path string, c ConsolePreference, actor string, expe
 func (p Preferences) DisplayChanges() []Change {
 	// Adjacent edits usually share an endpoint. Decode each distinct layout
 	// only once per snapshot, including when Advanced is toggled repeatedly.
-	cache := make(map[string]ConsolePreference)
-	lookup := func(raw string) ConsolePreference {
-		if c, ok := cache[raw]; ok {
-			return c
+	type record struct {
+		ConsolePreference
+		older bool
+	}
+	cache := make(map[string]record)
+	lookup := func(raw string) record {
+		if r, ok := cache[raw]; ok {
+			return r
 		}
-		c, err := decodeConsolePreference(raw)
+		c, older, err := decodeConsoleRecord(raw)
 		if err != nil {
 			c = ConsolePreference{}
 		}
-		cache[raw] = c
-		return c
+		cache[raw] = record{c, older}
+		return cache[raw]
 	}
 	out := make([]Change, 0, len(p.Changes))
 	for _, c := range p.Changes {
 		if c.Key == ConsolePreferenceKey {
-			c.Old, c.New = consoleChangeSummary(lookup(c.Old), lookup(c.New))
+			old, next := lookup(c.Old), lookup(c.New)
+			// The first edit of an older record started from what the editor
+			// showed. Receipts between two older records stay as they were.
+			if old.older && !next.older {
+				old.ConsolePreference = followDefault(old.ConsolePreference)
+			}
+			c.Old, c.New = consoleChangeSummary(old.ConsolePreference, next.ConsolePreference)
 		}
 		out = append(out, Change{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At})
 	}

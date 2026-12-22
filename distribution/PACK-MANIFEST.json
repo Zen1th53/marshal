@@ -7391,13 +7391,13 @@
     },
     {
       "path": "internal/board/vm/status.go",
-      "sha256": "32e46615060b55e4a33c0c618a10d943b762be1fc5c4bb9ddac9b096433f72c0",
-      "bytes": 2872
+      "sha256": "e6780f0572ee33d910fb60581143767e4deacb24b333a79605f66f8d0eab0c75",
+      "bytes": 2965
     },
     {
       "path": "internal/board/vm/status_test.go",
-      "sha256": "ac7e35cb39c3d6ad1992d92ca1522b6501086cade73d7d571d52e38ea94ae1d9",
-      "bytes": 3725
+      "sha256": "00a4fa36e2ed7c86e06f721f54ee51eac6b3355a3b9ad8d93f248afc27b55270",
+      "bytes": 5156
     },
     {
       "path": "internal/board/vm/testdata/console/changed-core-copy.json",
@@ -13236,13 +13236,13 @@
     },
     {
       "path": "internal/settingscatalog/console_preferences.go",
-      "sha256": "4674f5b579da1d4a900f2628d1859d4cbf30415e7f451079c3f04498606eb6bb",
-      "bytes": 6773
+      "sha256": "7db28d79a88628b97f64bb6652de351993bfa359595d58b4c2f434b4f4f681d5",
+      "bytes": 8825
     },
     {
       "path": "internal/settingscatalog/console_preferences_test.go",
-      "sha256": "af274cd7f14220b834bc71c880ac09a5fe7be839a261974cb3354c4e0b2ea404",
-      "bytes": 9619
+      "sha256": "01246bb5c182d07d55ffbdda42f85954ce067d8a5c64eae77ede85d31325ad5a",
+      "bytes": 14768
     },
     {
       "path": "internal/settingscatalog/crash_reports.go",
@@ -15931,8 +15931,8 @@
     },
     {
       "path": "internal/tui/board/console/status_test.go",
-      "sha256": "3fc12103ff96bb3214e190b54a011a457c492c4904fdd4585592fe0d40ff7a51",
-      "bytes": 25230
+      "sha256": "b512a7a74b6160a18457f2a26f0dcf4e51655fe6be5e72e72d0a2f29a1441d63",
+      "bytes": 25493
     },
     {
       "path": "internal/tui/board/console/thread.go",
@@ -20186,8 +20186,8 @@
     },
     {
       "path": "internal/tui/testdata/board/console/editor-dark-48x30.golden",
-      "sha256": "518a8fb0755d85f7a6768a0d0e01bd811ca3630db8981c6f935002c29a102442",
-      "bytes": 1122
+      "sha256": "0b9fc50cca969e1850c50625c2b4304626e44c18a62feae720e9b07539e19649",
+      "bytes": 1110
     },
     {
       "path": "internal/tui/testdata/board/console/editor-dark-80x24.golden",
@@ -20196,8 +20196,8 @@
     },
     {
       "path": "internal/tui/testdata/board/console/editor-light-120x40.golden",
-      "sha256": "74f26c420700bb18eac9823c585b483967a77bf95c49a1e36cd0b5739dc13e65",
-      "bytes": 701
+      "sha256": "397cbada287d84652c6f166c73608a59def3be27c10936469f8dc185af91b7a5",
+      "bytes": 747
     },
     {
       "path": "internal/tui/testdata/board/console/firstuse-ascii-48x30.golden",
@@ -22461,7 +22461,7 @@
     },
     {
       "path": "internal/webboard/testdata/console-status-controller.cjs",
-      "sha256": "0040504428808f6eb6cf0c162225dea0bd59b23de42178f2fdd1e70df838c495",
+      "sha256": "aa5c54781b22f707cdd7a553ff868049d7612562da3624bd0911cc303e881484",
       "bytes": 10070
     },
     {

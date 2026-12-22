@@ -65,8 +65,10 @@ func StatusLabels() map[string]string {
 		"plan":   "Account plan",
 		"task":   "Task progress",
 		"ctx":    "Context gauge",
-		"tokens": "Tokens",
+		"tokens": "Tokens in context",
 		"limits": "Limits",
+		"rate":   "Model speed (t/s)",
+		"resets": "Who resets next",
 		"host":   "CPU and temperature",
 		"time":   "Time",
 	}
@@ -89,5 +91,5 @@ func TerminalStatusDropOrder(compactMode bool) []string {
 }
 
 func statusDropPrefix() []string {
-	return []string{"time", "tokens", "plan", "path", "branch", "ctx", "task", "limits", "engine"}
+	return []string{"rate", "time", "tokens", "plan", "path", "branch", "ctx", "task", "resets", "limits", "engine"}
 }
