@@ -137,25 +137,10 @@ func (w *Workspace) InitTmux(root ...string) {
 		}
 		_ = w.bindWorkspaceKeys(context.Background(), pane, projectRoot)
 	}
-	if w.executionHost != nil {
-		w.observeHostTasks()
-	}
-	w.recoverSurvivingWorkers(projectRoot)
-	sweepCodexRules(projectRoot)
 	if tmux.IsInsideTmux() {
 		_ = tmux.SelectWindow(context.Background(), target)
 	}
-	w.startPermissionQueue()
-	// The Marshal chat starts only after the launch check finished ready (or
-	// ready with warnings): the protocol says the Marshal is started only once
-	// the doctor passed. afterLaunchCheck runs this once then, immediately if
-	// the check is already ready, and never while the project is blocked.
-	// A new project's chat also waits for the work-mode choice, so it starts
-	// briefed for the mode the owner picks (afterWorkModeChoice).
-	w.afterLaunchCheck(func() { w.startChatAfterWorkModeChoice(projectRoot) })
-	if err := w.reconcileStartupDock(context.Background()); err != nil {
-		w.noteDockError(err)
-	}
+	w.OpenBoard(projectRoot)
 }
 
 // isTmuxActive reports whether tmux is available and MARSHAL is connected to it.
@@ -303,4 +288,37 @@ func (w *Workspace) endOwnedSession() {
 	w.tmuxMu.Lock()
 	clear(w.tmuxActiveWins)
 	w.tmuxMu.Unlock()
+}
+
+// Caller holds tmuxMu. Targets are immutable pane IDs when known.
+func (w *Workspace) marshalTarget() string {
+	if w.tmuxMarshalPaneID != "" {
+		return w.tmuxMarshalPaneID
+	}
+	if w.tmuxMarshalWinID != "" {
+		return w.tmuxMarshalWinID
+	}
+	if win, ok := strings.CutPrefix(w.tmuxMarshalWin, w.tmuxSession+":"); ok {
+		return tmux.SessionWindow(w.tmuxSession, win)
+	}
+	// Exact session and window: a bare name may match another project's.
+	return tmux.SessionWindow(w.tmuxSession, w.tmuxMarshalWin)
+}
+
+// workspaceKeyTable is the key table of the project's agent panes.
+func workspaceKeyTable(root string) string {
+	return statepath.Name + "-keys-" + tmux.ProjectHash(root)
+}
+
+// A snapshot has its own zero mutex; mutable fields are read under tmuxMu.
+func copyAgentLocked(a *activeTmuxAgent) *activeTmuxAgent {
+	if a == nil {
+		return nil
+	}
+	return &activeTmuxAgent{hostOwned: a.hostOwned, launchOrigin: a.launchOrigin, canonicalTaskID: a.canonicalTaskID, executionRunID: a.executionRunID, id: a.id, role: a.role, provider: a.provider, taskID: a.taskID, label: a.label, window: a.window, windowID: a.windowID, paneID: a.paneID, pid: a.pid, pgid: a.pgid, state: a.state, readOnly: a.readOnly, isJoined: a.isJoined, cancel: a.cancel, briefingDir: a.briefingDir, doneChan: a.doneChan, binary: a.binary, args: a.args, env: a.env, codexHomeID: a.codexHomeID, sessionID: a.sessionID, mcpLaunchID: a.mcpLaunchID, historyPath: a.historyPath, historyBaseline: a.historyBaseline, chatWatch: a.chatWatch, chatConfinement: a.chatConfinement, runID: a.runID, driver: a.driver, handle: a.handle, supervisor: a.supervisor}
+}
+
+// holdMarshalChatTitle named a chat's own window; the frame draws the title.
+func (w *Workspace) holdMarshalChatTitle(context.Context, *activeTmuxAgent, dockStrip) error {
+	return nil
 }

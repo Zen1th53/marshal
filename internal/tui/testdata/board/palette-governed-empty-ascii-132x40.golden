@@ -1,8 +1,8 @@
-+- ACTIONS  type to search all 88 -----------------------------------------+|
++- ACTIONS  type to search all 87 -----------------------------------------+|
 | > _                                                                      ||
 +--------------------------------------------------------------------------+|
 | > Enter   open the Marshal chat        Ctrl+X  Stop                      ||
 |   w       open the Web Board           q       quit                      ||
 |   s       say to the Marshal                                             ||
-|   83 more . type a word, e.g. "retry", "approve", "telemetry"            ||
+|   82 more . type a word, e.g. "retry", "approve", "telemetry"            ||
 +- Enter run . Up/Dn choose . type to filter . Esc close ------------------+|
