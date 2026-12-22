@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -237,13 +238,17 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	if runCtx.Err() == nil && !result.Stalled && !result.StoppedAfterDone && !result.IdleTimedOut && cmd.ProcessState != nil {
 		result.Interruption = ProcessInterruption(cmd.ProcessState, sleepAtStart)
 	}
-	if errors.Is(waitErr, exec.ErrWaitDelay) {
-		// The worker finished. On macOS a tool it left in another session can
-		// still hold its output.
+	if runtime.GOOS == "darwin" && errors.Is(waitErr, exec.ErrWaitDelay) {
+		// The worker finished, and a tool it left in another session still
+		// holds its output. On Linux the supervisor ends such tools first, so
+		// output held open there has no known cause and is refused below.
 		waitErr = nil
 	}
 	if waitErr != nil {
 		var exitError *exec.ExitError
+		if errors.Is(waitErr, exec.ErrWaitDelay) {
+			return adapter.ProcessResult{}, outputHeldOpenError{waitErr}
+		}
 		if !errors.As(waitErr, &exitError) {
 			return adapter.ProcessResult{}, fmt.Errorf("wait for worker process: %w", waitErr)
 		}
@@ -267,6 +272,16 @@ func forceStop(cmd *exec.Cmd) {
 	}
 	_ = processgroup.Kill(cmd)
 }
+
+// outputHeldOpenError reports a worker that ended while its output was still
+// held open, so what it reported may be incomplete and is not used.
+type outputHeldOpenError struct{ cause error }
+
+func (outputHeldOpenError) Error() string {
+	return "the worker ended, but its output stayed open afterwards, so its result could not be read in full and is not used; build the task again"
+}
+
+func (e outputHeldOpenError) Unwrap() error { return e.cause }
 
 func exitCode(cmd *exec.Cmd, waitErr error) int {
 	if cmd.ProcessState == nil {
