@@ -276,20 +276,6 @@ func TestWaitingExecutionApprovalIsNotAFailedBuild(t *testing.T) {
 	f.approve()
 }
 
-// The other task builds on its own; the case below differs only by the failure
-// before it.
-func TestSecondGovernedManualTaskAsksForItsApproval(t *testing.T) {
-	launched := 0
-	f := newFailedBuildFixture(t, func(execution.TaskExecution, string) (execution.TaskResult, error) {
-		launched++
-		return execution.TaskResult{}, errPipesHeldOpen
-	}, plan.Task{ID: "note", Title: "add a note", Mutating: true, Weight: 1, Paths: []string{"note.txt"}, Criteria: []string{"the note exists"}})
-	if err := f.buildTask("build", "note"); err == nil || !strings.Contains(err.Error(), "approval") || launched != 0 {
-		t.Fatalf("Build = %v after %d launches, want its approval request", err, launched)
-	}
-	f.approveTask("note")
-}
-
 // Only an attempt that is known to be over is made available again.
 func TestEndedAttemptSelection(t *testing.T) {
 	task := func(state execution.TaskExecutionState) execution.TaskExecution {
@@ -322,8 +308,9 @@ func TestEndedAttemptSelection(t *testing.T) {
 	}
 }
 
-// One failed worker does not end the other tasks of the plan.
-func TestFailedGovernedManualBuildLeavesTheOtherTaskBuildable(t *testing.T) {
+// This edition builds in plan order. A failed task keeps its place: the later
+// task still waits for it, and it can itself be built again.
+func TestFailedGovernedManualBuildKeepsItsPlaceInThePlan(t *testing.T) {
 	launched := map[string]int{}
 	f := newFailedBuildFixture(t, func(task execution.TaskExecution, _ string) (execution.TaskResult, error) {
 		launched[task.TaskID]++
@@ -332,18 +319,20 @@ func TestFailedGovernedManualBuildLeavesTheOtherTaskBuildable(t *testing.T) {
 	if err := f.build("build"); err == nil {
 		t.Fatal("the first Build did not ask for approval")
 	}
-	f.approve()
+	first := f.approve()
 	_ = f.build("build")
-	if launched[failedBuildTask] != 1 {
-		t.Fatalf("launches = %v", launched)
+	if err := f.buildTask("build", "note"); err == nil || !strings.Contains(err.Error(), "earlier governed task must be merged") {
+		t.Fatalf("Build of the later task = %v, want it to wait for the failed one", err)
 	}
-	if err := f.buildTask("build", "note"); err == nil || !strings.Contains(err.Error(), "approval") || launched["note"] != 0 {
-		t.Fatalf("Build of the other task = %v after %v, want its approval request", err, launched)
+	if err := f.build("build"); err == nil {
+		t.Fatal("building the failed task again did not ask for approval")
 	}
-	f.approveTask("note")
-	_ = f.buildTask("build", "note")
-	if launched["note"] != 1 {
-		t.Fatalf("launches = %v, want the other task's worker to start", launched)
+	if second := f.approve(); second == first {
+		t.Fatal("the earlier approval was used again")
+	}
+	_ = f.build("build")
+	if launched[failedBuildTask] != 2 || launched["note"] != 0 {
+		t.Fatalf("launches = %v, want the failed task twice and the later one never", launched)
 	}
 }
 

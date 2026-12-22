@@ -111,5 +111,5 @@ func nodeScriptRefusal(provider, binary string, path, visible []string) error {
 	if node && packages {
 		return nil
 	}
-	return confinedCommandError("the installed " + provider + " command is a Node.js script, and the governed edition's boundary does not show a task the Node.js files it needs; use " + provider + "'s native program instead, or the default edition")
+	return confinedCommandError("the installed " + provider + " command is a Node.js script, and the governed edition's boundary does not show a task the Node.js files it needs; use the native " + provider + " program instead, or the default edition")
 }

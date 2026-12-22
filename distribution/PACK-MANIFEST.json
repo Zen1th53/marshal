@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "c0d57194d4bfb7da9ce0bd6943332637682128c21d77d90a580904331687b450",
-      "bytes": 225992
+      "sha256": "45955d27690ebfdd5261a9579b52f791f2d597969dc243c61af307f51f772b5f",
+      "bytes": 225943
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -2141,8 +2141,8 @@
     },
     {
       "path": "internal/app/credential_auto_extreme_test.go",
-      "sha256": "caf3c919c13188058f6917301d299f1909cc19078685b51575d37dd157a37c5a",
-      "bytes": 8881
+      "sha256": "2fbdc5d9311af143fc9394cecceaa2391af52a25a896af06249e63cbfcbdbaac",
+      "bytes": 8873
     },
     {
       "path": "internal/app/credential_bound.go",
@@ -2331,8 +2331,8 @@
     },
     {
       "path": "internal/app/engine_boundary.go",
-      "sha256": "c75b65cfd4f70ddbef5536d46e38516431d714a3b514610a9bdaf6793a3571be",
-      "bytes": 4560
+      "sha256": "ed6b61566840239fd67a62c17cb0a581ce8efef1b7847a445f3e6678434c6c73",
+      "bytes": 4562
     },
     {
       "path": "internal/app/engine_boundary_test.go",
@@ -3916,8 +3916,8 @@
     },
     {
       "path": "internal/app/marshal_manual_failed_default_test.go",
-      "sha256": "228485ab459721cd21611b18b45ce9d77a2c5ac663e4a092f960dbf57d3d140e",
-      "bytes": 16208
+      "sha256": "628a805ef314594751c6a5a87e2b9bbcb80051fda171d2de5ebb79c8f0bf8c01",
+      "bytes": 15713
     },
     {
       "path": "internal/app/marshal_manual_failed_extreme_test.go",
