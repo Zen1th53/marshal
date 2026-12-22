@@ -757,6 +757,7 @@ type claudeFacts struct {
 	skills   []string
 
 	questions bool // Claude has its question tool
+	tools     *int
 
 	models []claudeModel
 	model  string // as Claude names it
@@ -842,6 +843,8 @@ func (f *claudeFacts) line(n *claudeNative) {
 				f.slash, f.terminal, f.skills, f.relisted = n.Slash, n.Terminal, n.Skills, false
 			}
 			if n.Tools != nil {
+				tools := len(n.Tools)
+				f.tools = &tools
 				f.questions = slices.Contains(n.Tools, claudeQuestionTool)
 			}
 			if n.Servers != nil {
@@ -998,6 +1001,10 @@ func (f *claudeFacts) current() *claudeModel {
 // report builds a full report. Nothing in it is shared with a later one.
 func (f *claudeFacts) report() Facts {
 	out := Facts{CLIVersion: OneLine(f.version, 40), Account: f.account, Plan: f.plan, SignIn: f.signIn, Context: f.context, Commands: f.commandList()}
+	if out.Commands != nil {
+		out.ScreenOnly = f.screenCommands()
+	}
+	out.Tools = f.tools
 	entry := f.current()
 	out.Model.Current = OneLine(f.model, 120)
 	if entry != nil {
@@ -1063,6 +1070,14 @@ func claudeModes(auto bool) []ModeOption {
 	return append(modes, ModeOption{ID: "dontAsk", Name: "Don't ask", Meaning: "refuses what is not already allowed"})
 }
 
+// screenCommands are the commands that need Claude's own screen.
+func (f *claudeFacts) screenCommands() []string {
+	if f.terminal == nil {
+		return slices.Clone(claudeScreenCommands)
+	}
+	return slices.Clone(f.terminal)
+}
+
 // commandList is every command that works in a message. Those that need Claude's
 // own screen, and internal ones, are left out.
 //
@@ -1110,11 +1125,7 @@ func (f *claudeFacts) commandList() []ProviderCommand {
 			present = append(present, entry(name))
 		}
 	}
-	terminal := f.terminal
-	if terminal == nil {
-		terminal = claudeScreenCommands
-	}
-	known, skills, screen := names(f.slash), names(f.skills), names(terminal)
+	known, skills, screen := names(f.slash), names(f.skills), names(f.screenCommands())
 	list := []ProviderCommand{}
 	for _, c := range present {
 		if c.Name == "" || strings.HasPrefix(c.Name, "__") || screen[c.Name] {
