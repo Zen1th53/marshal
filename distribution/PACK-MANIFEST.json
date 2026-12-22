@@ -17401,8 +17401,8 @@
     },
     {
       "path": "internal/tui/console_keys_mount_test.go",
-      "sha256": "c0749ce84e97501e8fada47dd99162535745da3136c571eca7e07c717c8ce91b",
-      "bytes": 6342
+      "sha256": "8e0f2771e6a063d457a312ebf0277874d626558e0b29ef455d43db6892cfa6ef",
+      "bytes": 6475
     },
     {
       "path": "internal/tui/console_manual_delivery_test.go",
@@ -17471,8 +17471,8 @@
     },
     {
       "path": "internal/tui/console_waiting_test.go",
-      "sha256": "c5b98656b9d6771d91ffaf9aecb6d3d545b570f71599744141118a86235730c7",
-      "bytes": 19846
+      "sha256": "73ffa797ef4ced376272efa3f11594d3ac8be3635a531fe3a2321654dfd5260c",
+      "bytes": 19960
     },
     {
       "path": "internal/tui/control_build_default.go",

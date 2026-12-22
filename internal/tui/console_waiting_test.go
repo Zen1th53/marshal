@@ -20,6 +20,9 @@ import (
 func waitingConsole(t *testing.T, structured bool) (*Workspace, *fakeChatTransport) {
 	t.Helper()
 	w, runtime := realControlWorkspace(t, "SESSION-waiting")
+	w.v2m.mu.Lock()
+	w.v2m.running = true // no engine check: its result is one more waiting line
+	w.v2m.mu.Unlock()
 	w.homeBoard = true
 	w.theme = NewTheme(ThemeNoColor, true, false)
 	fake := newFakeChatTransport()
