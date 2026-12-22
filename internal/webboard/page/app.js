@@ -5518,7 +5518,7 @@
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "team"; });
   }
   // Team actions: each button previews and confirms its bound request. A
-  // provider's sign-in only opens the provider's own terminal window; no
+  // provider's sign-in only shows the command to type in a terminal; no
   // credential is typed on this page.
   var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Show the sign-in command", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Show the accepted architecture map (read only)"};
   function teamPayload(c, value) {

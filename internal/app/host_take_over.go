@@ -118,7 +118,10 @@ func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op con
 	if task < 0 {
 		return fmt.Errorf("%w: the task of this worker is not in its run", model.ErrNotFound)
 	}
-	launch.Folder = filepath.Join(service.Worktrees, taskArtifactID(worker.RunID, run.Tasks[task]))
+	launch.Folder = worker.Worktree
+	if filepath.Dir(launch.Folder) != filepath.Clean(service.Worktrees) {
+		launch.Folder = filepath.Join(service.Worktrees, taskArtifactID(worker.RunID, run.Tasks[task]))
+	}
 	if op.Anew {
 		return nil
 	}

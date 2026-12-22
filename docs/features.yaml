@@ -2148,7 +2148,7 @@ features:
 
   - id: TUI-KEY-first-run-prompts
     status: unknown
-    name: First-run screen without a quiz (provider sign-in rows, usage counts y/t keys, g agy sign-in; Auto or Manual once per project)
+    name: First-run screen without a quiz (provider sign-in rows, usage counts y/t keys, g provider sign-in; Auto or Manual once per project)
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
