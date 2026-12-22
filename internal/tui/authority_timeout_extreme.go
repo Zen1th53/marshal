@@ -24,7 +24,12 @@ const (
 	extremeRedeliveryBackoff    = 15 * time.Second
 	extremeRedeliveryBackoffMax = 5 * time.Minute
 	extremeAwaitForever         = 100 * 365 * 24 * time.Hour
-	extremeUnansweredActivity   = "The Marshal was busy; sending your message again."
+	// extremeMemoryReviewWindow is how long a memory review waits in the
+	// Marshal's inbox before it becomes an owner card. Nothing prompts the
+	// chat to read the inbox, so sending the review again would not help. It
+	// is about as long as all deliveries of another request take together.
+	extremeMemoryReviewWindow = 20 * time.Minute
+	extremeUnansweredActivity = "The Marshal was busy; sending your message again."
 )
 
 type extremeRedelivery struct {
@@ -188,9 +193,73 @@ func (w *Workspace) showOwnerCard(req permission.Request) bool {
 	if added {
 		w.permissions.inbox = append(w.permissions.inbox, req)
 	}
+	if req.Kind == "memory" && req.SourceLaunch != "" && req.SourceOccurrence != "" {
+		if w.permissions.build.chatCards == nil {
+			w.permissions.build.chatCards = map[string]permission.Request{}
+		}
+		w.permissions.build.chatCards[req.SourceOccurrence] = req
+		w.permissions.queue.Add(req)
+	}
 	w.permissions.mu.Unlock()
 	w.requestRepaint()
 	return added
+}
+
+// ownerSettlesMemory reports whether req is a memory review that becomes an
+// owner card when the Marshal does not answer it. Imported session history
+// does not: it stays a candidate in the memory review.
+func ownerSettlesMemory(req permission.Request) bool {
+	return req.Kind == "memory" && !strings.HasPrefix(req.Object, importedHistoryPrefix)
+}
+
+// holdUnansweredMemory ends the Marshal's review of a memory with one owner
+// card, or closes it when the chat that proposed it is over.
+func (w *Workspace) holdUnansweredMemory(ctx context.Context, req permission.Request, id, provider string) {
+	const cause = "decision timeout"
+	if w.settledProposalMCP(req) {
+		w.closeUnansweredRequest(ctx, req, id, provider, cause)
+		return
+	}
+	w.holdUnansweredForOwner(ctx, req, id, provider, cause, 1)
+}
+
+// chatCardPolled handles the queued copy of an owner card for a memory the
+// Marshal chat itself proposed, and reports whether req is one. Such a
+// proposal ends with its chat, and no answer applies afterwards, so the card
+// is closed then instead of staying without a working answer. The occurrence
+// identifies the card, because a chat restart renames the queued copy.
+func (w *Workspace) chatCardPolled(ctx context.Context, req permission.Request) bool {
+	if req.Kind != "memory" || req.SourceOccurrence == "" {
+		return false
+	}
+	w.permissions.mu.Lock()
+	card, ok := w.permissions.build.chatCards[req.SourceOccurrence]
+	w.permissions.mu.Unlock()
+	if !ok {
+		return false
+	}
+	ended := false
+	if w.store != nil {
+		p, err := w.store.MCPProposal(ctx, w.projectID, req.SourceOccurrence)
+		ended = err == nil && (p.State == "expired" || p.State == "uncertain")
+	}
+	key := card.Key()
+	w.permissions.mu.Lock()
+	open := slices.ContainsFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key })
+	if open && !ended {
+		w.permissions.queue.Add(req)
+		w.permissions.mu.Unlock()
+		return true
+	}
+	delete(w.permissions.build.chatCards, req.SourceOccurrence)
+	delete(w.permissions.outstanding, req.Key())
+	w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key })
+	w.permissions.mu.Unlock()
+	if open {
+		w.closeUnansweredRequest(ctx, card, "", "", "the chat that proposed it ended")
+		w.requestRepaint()
+	}
+	return true
 }
 
 func unansweredRequestWords(kind string) string {

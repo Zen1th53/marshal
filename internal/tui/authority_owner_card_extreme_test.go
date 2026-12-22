@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 )
 
@@ -70,18 +72,12 @@ func TestUnansweredRequestBecomesOneOwnerCard(t *testing.T) {
 	marshalDecidesReads(t)
 	marshalChatWorkingOverride = func() bool { return false }
 	t.Cleanup(func() { marshalChatWorkingOverride = nil })
-	for _, kind := range []string{"memory", "read", "network", "credential"} {
+	for _, kind := range []string{"read", "network", "credential"} {
 		t.Run(kind, func(t *testing.T) {
 			w, rt, _ := boardWithNativeChat(t)
 			var req permission.Request
 			applied := func() bool { return false }
 			switch kind {
-			case "memory":
-				req = permission.Request{Kind: kind, Object: ownerCardMemory(t, w), Scope: "this project", Who: "worker-1", Reason: "keep the convention"}
-				applied = func() bool {
-					rec, err := rt.Store().GetMemoryV2(t.Context(), w.projectID, req.Object)
-					return err == nil && rec.Lifecycle == model.MemoryDurable
-				}
 			case "read":
 				req = permission.Request{Kind: kind, Object: t.TempDir(), Scope: "this project, until revoked, read-only", Who: "worker-1", Reason: "compare a file"}
 				applied = func() bool { return explicitReadGrant(rt, req.Object) }
@@ -103,7 +99,7 @@ func TestUnansweredRequestBecomesOneOwnerCard(t *testing.T) {
 					t.Fatal("not delivered to the Marshal")
 				}
 				id, window := expireDelivery(t, w, req)
-				if kind != "memory" && window > time.Hour {
+				if window > time.Hour {
 					t.Fatalf("delivery %d never comes due: %v", delivery, window)
 				}
 				lastID = id
@@ -163,6 +159,219 @@ func TestUnansweredRequestBecomesOneOwnerCard(t *testing.T) {
 				t.Fatal("the answered card is still waiting")
 			}
 		})
+	}
+}
+
+func ownerAnswer(card boardmodel.InboxItem, allow bool) inbox.Decision {
+	d := inbox.Decision{RequestKey: card.Request.Key(), Canonical: card.Canonical, Blast: inbox.Blast(card), Action: 'd'}
+	if allow {
+		d.Action, d.Allow = 'a', true
+	}
+	return d
+}
+
+// A memory review waits in the Marshal's inbox. A chat that runs but never
+// answers leaves it to the owner as one card after one finite window, with
+// one notice in the inbox. Time grants nothing.
+func TestSilentChatLeavesMemoryReviewToTheOwner(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		allow, chatGone bool
+	}{{name: "owner keeps it", allow: true}, {name: "owner refuses it"}, {name: "chat stopped meanwhile", allow: true, chatGone: true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, rt, tr := boardWithNativeChat(t)
+			// A chat busy with other work does not prolong the review.
+			marshalChatWorkingOverride = func() bool { return true }
+			t.Cleanup(func() { marshalChatWorkingOverride = nil })
+			req := permission.Request{Kind: "memory", Object: ownerCardMemory(t, w), Scope: "this project", Who: "worker-1", Reason: "keep the convention"}
+			w.permissions.outstanding = map[string]bool{req.Key(): true}
+			for range 3 {
+				if !w.routeBuildPermission(t.Context(), req) {
+					t.Fatal("not handled")
+				}
+			}
+			if len(w.boardInbox()) != 0 {
+				t.Fatal("owner card before the Marshal had its time to answer")
+			}
+			if tc.chatGone {
+				w.stopNativeChat()
+			}
+			id, window := expireDelivery(t, w, req)
+			if window <= 0 || window > extremeMemoryReviewWindow {
+				t.Fatalf("the review comes due in %v", window)
+			}
+			if !w.routeBuildPermission(t.Context(), req) {
+				t.Fatal("unanswered review not handled")
+			}
+			w.permissions.queue.Take(false)
+			// The same request arriving again adds nothing.
+			if err := w.queuePermissionChecked(req); err != nil {
+				t.Fatal(err)
+			}
+			cards := w.boardInbox()
+			if len(cards) != 1 || cards[0].Request != req || !w.permissions.queue.Empty() || len(w.permissions.build.pending) != 0 || !w.permissions.outstanding[req.Key()] {
+				t.Fatalf("want one owner card and nothing left with the Marshal: %+v", cards)
+			}
+			data, err := os.ReadFile(inboxPath(rt.ProjectRoot(), marshalInboxReader))
+			if err != nil || strings.Count(string(data), req.Object) != 1 || !strings.Contains(string(data), id) || len(tr.sentTurns()) != 0 {
+				t.Fatalf("want one inbox notice and no chat turn: %q %v", data, err)
+			}
+			rec, err := rt.Store().GetMemoryV2(t.Context(), w.projectID, req.Object)
+			if decided, waits := recordedDecisions(t, rt, req.Object); err != nil || rec.Lifecycle != model.MemoryCandidate || len(decided) != 0 || waits != 1 {
+				t.Fatalf("time decided the memory: %+v, %d decisions, %d waits, %v", rec, len(decided), waits, err)
+			}
+			w.mu.RLock()
+			activity := w.state.LastOutput
+			w.mu.RUnlock()
+			if strings.Count(activity, "The Marshal did not answer a request to keep a memory. It waits for your decision under From you.") != 1 {
+				t.Fatalf("the wait is not explained once: %q", activity)
+			}
+			answer := ownerAnswer(cards[0], tc.allow)
+			if err := w.decideInbox(t.Context(), answer); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.decideInbox(t.Context(), answer); err == nil {
+				t.Fatal("the owner's answer applied twice")
+			}
+			want := model.MemoryRejected
+			if tc.allow {
+				want = model.MemoryDurable
+			}
+			rec, err = rt.Store().GetMemoryV2(t.Context(), w.projectID, req.Object)
+			if decided, _ := recordedDecisions(t, rt, req.Object); err != nil || rec.Lifecycle != want || len(decided) != 1 || decided[0].Data["allow"] != tc.allow {
+				t.Fatalf("owner's answer: %+v, %+v, %v", rec, decided, err)
+			}
+		})
+	}
+}
+
+// The Marshal can answer until the review becomes a card, and not afterwards.
+func TestMemoryReviewAnswerOfTheChat(t *testing.T) {
+	for _, late := range []bool{false, true} {
+		t.Run(map[bool]string{false: "in time", true: "late"}[late], func(t *testing.T) {
+			w, _, cfg := liveMCPFixture(t)
+			req := permission.Request{Kind: "memory", Object: ownerCardMemory(t, w), Scope: "this project", Who: "worker-1", Reason: "keep the convention"}
+			w.permissions.outstanding = map[string]bool{req.Key(): true}
+			if !w.routeBuildPermission(t.Context(), req) {
+				t.Fatal("not handled")
+			}
+			id := ""
+			for key := range w.permissions.build.pending {
+				id = key
+			}
+			if late {
+				expireDelivery(t, w, req)
+				if !w.routeBuildPermission(t.Context(), req) || len(w.boardInbox()) != 1 {
+					t.Fatal("no owner card")
+				}
+			}
+			receipt, err := decideMCP(cfg, "answer", id)
+			if late {
+				rec, readErr := w.store.GetMemoryV2(t.Context(), w.projectID, req.Object)
+				if err == nil || readErr != nil || rec.Lifecycle != model.MemoryCandidate || len(w.boardInbox()) != 1 {
+					t.Fatalf("a late answer reached the owner's card: %+v %v, %+v %v", receipt, err, rec, readErr)
+				}
+				return
+			}
+			if err != nil || receipt.State != "answer_accepted" {
+				t.Fatalf("answer refused: %+v %v", receipt, err)
+			}
+			w.routeBuildPermission(t.Context(), req)
+			rec, err := w.store.GetMemoryV2(t.Context(), w.projectID, req.Object)
+			if err != nil || rec.Lifecycle != model.MemoryDurable || len(w.boardInbox()) != 0 {
+				t.Fatalf("the Marshal's answer did not apply: %+v %v", rec, err)
+			}
+		})
+	}
+}
+
+// A memory the chat itself proposed ends with that chat. Its card works while
+// the chat lives and is closed afterwards, never left without an answer that
+// applies.
+func TestMemoryCardOfAChatEndsWithTheChat(t *testing.T) {
+	for _, ending := range []string{"answered", "stopped", "restarted"} {
+		t.Run(ending, func(t *testing.T) {
+			w, l, cfg := liveMCPFixture(t)
+			object := ownerCardMemory(t, w)
+			receipt := submitMCP(t, cfg, `{"submission_id":"keep-it","proposal":{"action":"memory","id":"`+object+`"}}`)
+			batch := w.permissions.queue.Take(false)
+			if receipt.State != "admitted" || len(batch) != 1 || batch[0].SourceLaunch != l.id {
+				t.Fatalf("fixture: %+v %+v", receipt, batch)
+			}
+			req := batch[0]
+			if !w.routeBuildPermission(t.Context(), req) {
+				t.Fatal("not handled")
+			}
+			expireDelivery(t, w, req)
+			poll := func() {
+				t.Helper()
+				for _, queued := range w.permissions.queue.Take(false) {
+					if !w.routeBuildPermission(t.Context(), queued) {
+						t.Fatal("queued copy fell through to a second card")
+					}
+				}
+			}
+			poll()
+			poll()
+			cards := w.boardInbox()
+			if len(cards) != 1 || cards[0].Request != req || len(w.permissions.build.pending) != 0 {
+				t.Fatalf("want one owner card: %+v", cards)
+			}
+			lifecycle, decisions := model.MemoryCandidate, 0
+			switch ending {
+			case "answered":
+				if err := w.decideInbox(t.Context(), ownerAnswer(cards[0], true)); err != nil {
+					t.Fatal(err)
+				}
+				lifecycle, decisions = model.MemoryDurable, 1
+			case "stopped":
+				w.revokeProposalLease(l)
+			case "restarted":
+				w.retireProposalMCPForResume(w.tmuxActiveWins["marshal-chat"])
+				w.chatRestarted()
+				bindWorkspaceMCP(t, w)
+			}
+			poll()
+			poll()
+			if len(w.boardInbox()) != 0 || !w.permissions.queue.Empty() || len(w.permissions.outstanding) != 0 || len(w.permissions.build.pending) != 0 || len(w.permissions.build.chatCards) != 0 {
+				t.Fatalf("left behind: cards %+v, outstanding %v", w.boardInbox(), w.permissions.outstanding)
+			}
+			rec, err := w.store.GetMemoryV2(t.Context(), w.projectID, object)
+			if decided, _ := recordedDecisions(t, w.runtime, object); err != nil || rec.Lifecycle != lifecycle || len(decided) != decisions {
+				t.Fatalf("%+v, decisions %+v, %v", rec, decided, err)
+			}
+		})
+	}
+}
+
+// A project saved before this change: its kept memory stays kept, and a
+// memory review that was already waiting for the owner comes back as its card.
+func TestSavedMemoryAndWaitingReviewSurvive(t *testing.T) {
+	w, rt, tr := boardWithNativeChat(t)
+	object := ownerCardMemory(t, w)
+	kept, err := rt.Store().GetMemoryV2(t.Context(), w.projectID, object)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept.ID, kept.Title, kept.Lifecycle = "MEM-kept-earlier", "Kept earlier", model.MemoryDurable
+	kept.ContentDigest = ""
+	if err := rt.Store().WriteMemoryV2(t.Context(), kept); err != nil {
+		t.Fatal(err)
+	}
+	req := permission.Request{Kind: "memory", Object: object, Scope: "this project", Who: "worker-1", Reason: "keep the convention"}
+	if err := rt.HoldForOwner(t.Context(), req, "decision-before", "claude", "decision timeout", 1); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if !w.routeBuildPermission(t.Context(), req) {
+			t.Fatal("not handled")
+		}
+	}
+	if cards := w.boardInbox(); len(cards) != 1 || cards[0].Request != req || len(w.permissions.build.pending) != 0 || len(tr.sentTurns()) != 0 {
+		t.Fatalf("the waiting review did not come back as its card: %+v", cards)
+	}
+	if rec, err := rt.Store().GetMemoryV2(t.Context(), w.projectID, kept.ID); err != nil || rec.Lifecycle != model.MemoryDurable {
+		t.Fatalf("kept memory changed: %+v %v", rec, err)
 	}
 }
 
