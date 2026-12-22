@@ -178,7 +178,7 @@ func (r *Runtime) RefreshTaskStatesCache(ctx context.Context) {
 }
 
 // WriteTaskStatesCache writes the cache file atomically (temp file, then
-// rename), stamped with the time of writing.
+// replaceTaskStates), stamped with the time of writing.
 func WriteTaskStatesCache(root, runID, line string) error {
 	path := statepath.Path(root, TaskStatesCacheFile)
 	data, err := json.Marshal(TaskStatesCache{RunID: runID, At: time.Now().UnixMilli(), Line: line})
@@ -191,12 +191,6 @@ func WriteTaskStatesCache(root, runID, line string) error {
 	}
 	name := tmp.Name()
 	_, werr := tmp.Write(data)
-	if werr == nil {
-		// The disk is waited for here. A rename over the old file would
-		// otherwise do it while it holds the state folder, and whoever lists
-		// that folder would wait too.
-		werr = tmp.Sync()
-	}
 	cerr := tmp.Close()
 	if werr != nil || cerr != nil {
 		_ = os.Remove(name)
@@ -206,7 +200,7 @@ func WriteTaskStatesCache(root, runID, line string) error {
 		_ = os.Remove(name)
 		return err
 	}
-	if err := os.Rename(name, path); err != nil {
+	if err := replaceTaskStates(name, path); err != nil {
 		_ = os.Remove(name)
 		return err
 	}
