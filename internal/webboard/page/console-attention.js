@@ -456,7 +456,17 @@ function selection(f, kind, review, controller) {
       actions.push({name, label: "Inspect request", run: shown => controller.openInbox(subject, shown)});
     }
   } else if (kind === "chat" || kind === "owner") {
-    lines.push(kind === "chat" && f.nowLine?.chatPrompt || f.nowLine?.fromYou || f.waiting?.label);
+    const words = kind === "chat" && f.nowLine?.chatPrompt || f.nowLine?.fromYou || f.waiting?.label || "";
+    // The terminal says what to type for the merge. Here it is a button, and
+    // without the action the sentence stands without the instruction.
+    const typed = / · say “merge ([^”]+)” in chat/.exec(words);
+    lines.push(typed ? words.replace(typed[0], "") : words);
+    if (typed) {
+      const {runId} = f.console.attention;
+      const merges = caps.filter(c => c.op === "manual/merge" && c.target.kind === "run" &&
+        c.taskId === typed[1] && c.runId === c.target.id && (!runId || c.runId === runId));
+      if (merges.length === 1) work(merges[0], "Merge " + typed[1], false);
+    }
   }
 
   const details = review?.card && review.card === f.act?.card && review.details;

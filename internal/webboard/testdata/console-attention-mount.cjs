@@ -221,6 +221,54 @@ test("no guessed links, ambiguous evidence or implicit authority", async () => {
   assert.ok(!p.button("Accept task"));
 });
 
+test("nothing to wait for is no card, and an accepted task offers its merge", async () => {
+  const p = page();
+  const caps = p.frame.settingsActions.capabilities;
+  p.frame.decision = null;
+  p.frame.console = {mode: "manual", run: "needs-you", attention: {kind: "owner", remaining: 0, runId: "R1", taskId: "order-1"}};
+  p.frame.nowLine.fromYou = "order-1 is accepted and is not merged yet · say “merge order-1” in chat";
+  p.show();
+  await p.ready();
+  // Without the action, the card does not ask for typing either.
+  assert.match(p.slot.textContent, /order-1 is accepted and is not merged yet/);
+  assert.doesNotMatch(p.slot.textContent, /in chat|say “/);
+  assert.ok(!p.button("Merge order-1"));
+
+  const merge = {op: "manual/merge", target: {kind: "run", id: "R1"}, runId: "R1", taskId: "order-1",
+    attemptId: "own", revision: 3, token: "merge-token"};
+  caps.push({...merge, taskId: "order-2", attemptId: "other"}, {...merge, runId: "R2", target: {kind: "run", id: "R2"}}, merge);
+  p.env.post = body => reply(body.preview ? {confirmation: {nonce: "n"}} : {requestId: body.requestId, status: "applied", result: "Merged."});
+  p.env.read = () => reply({}, 404);
+  p.show();
+  await p.ready();
+  assert.equal(p.slot.all("button").filter(b => /^Merge/.test(b.textContent)).length, 1);
+  p.button("Merge order-1").click();
+  await settle();
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.posts[0].preview, true, "merged without a confirmation");
+  assert.deepEqual([p.posts[0].op, p.posts[0].runId, p.posts[0].attemptId, p.posts[0].token], ["manual/merge", "R1", "own", "merge-token"]);
+  assert.match(p.slot.textContent, /Integrate task order-1\?/);
+  p.button("Confirm").click();
+  await settle();
+  assert.equal(p.posts.length, 2);
+  assert.ok(!p.posts[1].preview && p.posts[1].confirmation);
+
+  // For a moment after the merge the frame names the owner and says nothing.
+  caps.length = 0;
+  for (const kind of ["owner", "chat"]) {
+    p.frame.console.attention.kind = kind;
+    p.frame.nowLine.fromYou = "nothing";
+    p.show();
+    await p.ready();
+    assert.ok(!p.card());
+    assert.doesNotMatch(p.slot.textContent, /Waiting on you|nothing/i);
+  }
+  p.frame.nowLine.fromYou = "order-2 is ready to build";
+  p.show();
+  await p.ready();
+  assert.match(p.card().textContent, /order-2 is ready to build/);
+});
+
 test("late details cannot follow a changed selection or a withdrawn and restored link", async () => {
   for (const field of ["runId", "taskId", "attemptId", "resultId", "kind", "revision", "card", "withdraw"]) {
     const p = linked("decision"), link = p.frame.console.attention;

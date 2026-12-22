@@ -11,7 +11,12 @@
   background: var(--cs-bg);
   color: var(--cs-text);
   overflow-wrap: anywhere;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1180px;
   min-width: 0;
+  margin: 0 auto;
+  padding: 22px 24px 28px;
 }
 [data-theme="light"] .console-settings {
   --cs-bg: #f5f6f8;
@@ -103,6 +108,7 @@
   .console-settings button:hover { color: var(--cs-text); border-color: var(--cs-text); }
 }
 @media (max-width: 760px) {
+  .console-settings { padding: 16px 12px; }
   .console-settings .cs-wrap, .console-settings .cs-options { grid-template-columns: minmax(0, 1fr); }
   .console-settings .cs-nav {
     display: grid;
