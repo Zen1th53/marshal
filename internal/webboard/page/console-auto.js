@@ -41,12 +41,14 @@ function progress(stages) {
 
 // Before a run the plan's title is the goal in its own words. During one it
 // is mostly a task count, which is progress and never the goal.
-function goalLine(plan, result) {
+function goalLine(plan, result, tasks) {
   const title = plan.title || "";
   if (!(plan.total > 0) || !/^\d+ tasks?( across \d+ runs)?$/.test(title)) return title;
   // The line below a finished run already says what was merged and where.
   if (result) return "";
-  return (plan.done || 0) + " of " + plan.total + (plan.total === 1 ? " task merged" : " tasks merged");
+  // As on Home: a finished task with a note was not all merged by this run.
+  const word = tasks.some(t => t.state === "merged" && t.note) ? "complete" : "merged";
+  return (plan.done || 0) + " of " + plan.total + (plan.total === 1 ? " task " : " tasks ") + word;
 }
 
 // Only short, already scrubbed event text belongs here. Drop a whole line
@@ -149,7 +151,8 @@ export function mountConsoleAuto(root, controller = {}) {
     const events = recent(f);
     const key = JSON.stringify([f.settingsActions?.projectId, f.top?.run, goal || (!f.top?.run && plan.title)]);
     unavailable = pending || stale;
-    const next = JSON.stringify([key, result, stale, pending, f.console, plan.title, plan.done, plan.total, steps, events, n,
+    const about = goal || goalLine(plan, result, f.tasks || []);
+    const next = JSON.stringify([key, result, stale, pending, f.console, about, steps, events, n,
       f.waiting?.label, f.inbox?.inspecting, d, p, f.act, caps, f.top?.finalization]);
     if (signature === next) return;
     const focus = doc.activeElement;
@@ -187,7 +190,7 @@ export function mountConsoleAuto(root, controller = {}) {
       stages.append(li);
     }
     const settled = result || run === "failed";
-    title.textContent = goal || goalLine(plan, result);
+    title.textContent = about;
     title.hidden = !title.textContent;
     const line = (settled ? n.work : paused ? p.cause : attention ? n.fromYou : idle ? "" : f.waiting?.label) ||
       n.work || n.marshal || "";

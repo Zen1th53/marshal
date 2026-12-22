@@ -348,6 +348,11 @@ test("a task count is progress, never the goal", async () => {
   const name = p.auto.querySelector("h3");
   assert.equal(name.textContent, "1 of 3 tasks merged");
   assert.match(p.auto.querySelector("ol").textContent, /^DeliverPending$/);
+  // A task that needed no merge of its own: the words follow at once.
+  p.frame.tasks = [{id: "T1", state: "merged", note: "already on the branch"}];
+  p.show();
+  assert.equal(name.textContent, "1 of 3 tasks complete");
+  p.frame.tasks = [];
   p.frame.plan.title = "3 tasks across 2 runs";
   p.frame.plan.done = 2;
   p.show();
