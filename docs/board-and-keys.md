@@ -679,8 +679,8 @@ interpreter and the like); a file outside the project, in MARSHAL's state
 folder, or an agent, tool or hook configuration file. A command whose second
 word is an option, or that runs whatever comes after it (`go run`, `npx`), is
 covered only when the same command comes again. A grant never refuses
-anything: what it does not cover is asked. A command that runs `sudo` or `doas`
-is never offered for approval: Marshal refuses it and says so in Activity.
+anything: what it does not cover is asked. A command that runs `sudo`, `doas`,
+`sudoedit`, `su`, `pkexec` or `run0` is never offered for approval: Marshal refuses it and says so in Activity.
 
 **Long steps.** A step you order in the chat that takes long keeps running:
 the Marshal is told that it still runs, and the result then appears in the
