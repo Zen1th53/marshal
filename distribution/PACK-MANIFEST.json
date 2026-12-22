@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "233660c8d48a1400b983ebfc960a51426f40af1263fdb5ca0c348f78e1bb7c45",
-      "bytes": 230580
+      "sha256": "42ee2f57cee85b20adad900484f3aa531bc066240c980bf0d11b921f8b46da1a",
+      "bytes": 232309
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "a5593ec336c0abb306f2c07c3119055d26fe9e9ff057c2d151bb54cf38148fa2",
-      "bytes": 67720
+      "sha256": "c94be8e974b429d529848425f8e91c4200b50940d2c99a3ce406c6f02727e1de",
+      "bytes": 70423
     },
     {
       "path": "docs/bug-reports.md",
@@ -546,8 +546,13 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "fd095db453f8de7b92526c79dddeeca1e264bdb31a02a5bb1898491dd3818439",
-      "bytes": 50497
+      "sha256": "6415f9cd619343a010e506a73d684d51e92a96cac87e9d977f91aefada349fd8",
+      "bytes": 50756
+    },
+    {
+      "path": "docs/console.md",
+      "sha256": "a1e66b9c3d80bdd1fa136396bcb713301992600d6c8822a5df5ec95662db1612",
+      "bytes": 10896
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -576,8 +581,8 @@
     },
     {
       "path": "docs/index.md",
-      "sha256": "e42293968117038c2c45092c6cce5968b377eb000018dff7ba59f8a2e72547aa",
-      "bytes": 5170
+      "sha256": "a33c9317c73aa9e1a202fde40a2d7e5d9133b7b2ab16b6438b3b963e9a69a9f6",
+      "bytes": 5198
     },
     {
       "path": "docs/installation.md",
@@ -661,8 +666,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "6eae7fc0995f600a1a6dd1d613142b35fc4f9eeac2ab3a5cebd50a90a8ddc186",
-      "bytes": 14777
+      "sha256": "0b3ed5ccce2848fb9e81e7386b9485c78f60026cdd656c43873d14fa95143ebb",
+      "bytes": 15418
     },
     {
       "path": "examples/01-codex-task.json",
@@ -24831,8 +24836,8 @@
     },
     {
       "path": "mkdocs.yml",
-      "sha256": "394f1c0a13da515f1886035ffd579b2f73175d8474297cba7114506e3884ece7",
-      "bytes": 2237
+      "sha256": "77b9e45009608c4487d9c4e130aaf6c4c4ffd2295bad920775dc4bcc9e3ed10a",
+      "bytes": 2280
     },
     {
       "path": "release/INSTALL.md",

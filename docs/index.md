@@ -84,6 +84,7 @@ existing binary.
 - [Installation](installation.md)
 - [Getting started](getting-started.md)
 - [The Board and keys](board-and-keys.md)
+- [The Console](console.md)
 - [Providers](providers.md)
 - [How a run works](how-it-works.md)
 - [Memory and MCP](memory-and-mcp.md)
