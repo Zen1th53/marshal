@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -93,6 +94,9 @@ type PollingService struct {
 	policy        hostwatch.Policy
 	state         hostwatch.State
 	thermalNotice string
+
+	// observer writes down what Marshal would choose (settings_observer.go).
+	observer atomic.Pointer[settingsObserver]
 
 	projectionMu sync.Mutex
 	warned       map[string]LimitWarned
@@ -249,6 +253,7 @@ func (s *PollingService) Start(parent context.Context) {
 		s.wg.Add(1)
 		go s.runHostPoller(ctx)
 	}
+	s.startSettingsObserver(ctx)
 }
 
 func (s *PollingService) Stop() {
