@@ -8246,13 +8246,13 @@
     },
     {
       "path": "internal/chattransport/codexrpc/approvals.go",
-      "sha256": "296b57acbe78cf6eefceb17bde360c7ee2660150cd955bef9881689da272d14d",
-      "bytes": 10368
+      "sha256": "1ca0eb2ab97e4a9a1d15134403d9029aadb57dce1c38f8696dd9202aba5c1ac1",
+      "bytes": 14781
     },
     {
       "path": "internal/chattransport/codexrpc/approvals_test.go",
-      "sha256": "aca1016917ff564f6d83624466dba66781868d1f2e2978f9c180db86e5899db1",
-      "bytes": 13991
+      "sha256": "37af11a773f548f6c6aa23eaa45dace600b03a886f9c72be299bc9a26be49f4b",
+      "bytes": 18625
     },
     {
       "path": "internal/chattransport/codexrpc/client.go",
@@ -8265,9 +8265,19 @@
       "bytes": 19107
     },
     {
+      "path": "internal/chattransport/codexrpc/facts.go",
+      "sha256": "9e7404c33129d99d456f035beb282fd43adf0c85a89f536d562f4f66487dc341",
+      "bytes": 26385
+    },
+    {
+      "path": "internal/chattransport/codexrpc/facts_test.go",
+      "sha256": "9676a198f379b8cf81215c121d3fc65db66e757967c0b24ad2fe45108d2cb93e",
+      "bytes": 36886
+    },
+    {
       "path": "internal/chattransport/codexrpc/messages.go",
-      "sha256": "5df908345530072da9a6ea9ab7c9a694fb02d58a597957a189947143adf9021b",
-      "bytes": 5435
+      "sha256": "6d243e79faadf4f2bbe66a504735b65b77f216f0016e7978865b949c62f33fec",
+      "bytes": 5629
     },
     {
       "path": "internal/chattransport/codexrpc/messages_test.go",
@@ -8276,13 +8286,23 @@
     },
     {
       "path": "internal/chattransport/codexrpc/session.go",
-      "sha256": "2fc9a5a8f952decb0427ca97167c4c5cbdb85104adf82433b205e3d375fb8184",
-      "bytes": 36142
+      "sha256": "10c6d2db3bd6c91882b4bf188b65b062b4c7d07a4c34fa2460e987bc0a74a609",
+      "bytes": 47152
     },
     {
       "path": "internal/chattransport/codexrpc/session_test.go",
-      "sha256": "dda49f1f1eaeb0ca723ee52796c58b9957775107808114e68f2f5faa3c32dcdb",
-      "bytes": 45063
+      "sha256": "f410b991f3d5d77b59fbbae1957de1cda9950930f7db3dac1c011cef663ab20e",
+      "bytes": 48122
+    },
+    {
+      "path": "internal/chattransport/codexrpc/testdata/recorded_codex_four_turns.jsonl",
+      "sha256": "0674c965d5c3f3e58476a4f197435e178483200044047e2a30398f031376ff15",
+      "bytes": 46783
+    },
+    {
+      "path": "internal/chattransport/codexrpc/testdata/recorded_codex_resumed.jsonl",
+      "sha256": "ef817d81513ce9aadd1bab1c81fd66d6025285593450e2cbbf4eee6e23722df2",
+      "bytes": 10264
     },
     {
       "path": "internal/chattransport/durable.go",

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +79,8 @@ func TestApprovalCards(t *testing.T) {
 		// Neither may pass for the plain command.
 		"network": {nil, askCommand, object{"itemId": "i", "command": "curl x", "networkApprovalContext": object{"host": "example.org", "protocol": "https"}},
 			"network access", "connect to example.org (https) for: curl x", "command", "-", accept, decline},
+		"command with more permissions": {nil, askCommand, object{"itemId": "i", "command": "make check", "additionalPermissions": profile},
+			"command with more permissions", `with more permissions {"network":{"enabled":true}}: make check`, "command", "-", accept, decline},
 		"terminal input": {nil, askCommand, object{"itemId": "i", "command": "sudo x", "kind": "writeStdin"},
 			"terminal input", "type into a running command: sudo x", "command", "-", accept, decline},
 		"unknown kind": {nil, askCommand, object{"itemId": "i", "command": "x", "kind": "humanCommand"},
@@ -194,6 +198,106 @@ func TestApprovalThatNeedsAForm(t *testing.T) {
 	}
 }
 
+func ask(t *testing.T, p *codexProcess, questions ...object) <-chan json.RawMessage {
+	t.Helper()
+	return p.ask(askQuestions, object{"itemId": "q", "isBlocking": true, "questions": questions})
+}
+
+var (
+	colour = object{"id": "colour", "header": "Colour", "question": "Which colour?", "isOther": true,
+		"options": []object{{"label": "Red", "description": "warm"}, {"label": "Blue", "description": "cold"}}}
+	token = object{"id": "token", "header": "Token", "question": "Your token?", "isSecret": true, "options": nil}
+	fixed = object{"id": "fixed", "header": "", "question": "Go on?", "options": []object{{"label": "Yes"}}}
+)
+
+func TestQuestionIsAnswered(t *testing.T) {
+	c := newCodex()
+	d := startTurn(t, c)
+	answer := ask(t, c.current(), colour, token, fixed)
+	o := nextAsk(t, d)
+	if show(o) != "one ask q [question] 3 questions: Which colour?" {
+		t.Fatalf("got %s", show(o))
+	}
+	want := []chattransport.Question{
+		{ID: "colour", Header: "Colour", Text: "Which colour?", FreeText: true, Options: []chattransport.QuestionOption{{Label: "Red", Description: "warm"}, {Label: "Blue", Description: "cold"}}},
+		{ID: "token", Header: "Token", Text: "Your token?", FreeText: true, Secret: true},
+		{ID: "fixed", Text: "Go on?", Options: []chattransport.QuestionOption{{Label: "Yes"}}},
+	}
+	if !reflect.DeepEqual(o.Questions, want) {
+		t.Fatalf("got %+v", o.Questions)
+	}
+	fits := []chattransport.Answer{{Question: "fixed", Values: []string{"Yes"}}, {Question: "token", Values: []string{" abc "}}, {Question: "colour", Values: []string{"Blue"}}}
+	bad := slices.Clone(fits)
+	bad[0].Values = []string{"No"}
+	// What does not answer the questions leaves them waiting.
+	wantRefused(t, d.Decide(testContext(t), *o.Ask, chattransport.Decision{Allow: true}), chattransport.ErrBadAnswer)
+	wantRefused(t, d.Answer(testContext(t), *o.Ask, bad), chattransport.ErrBadAnswer)
+	unanswered(t, answer)
+	if err := chattransport.AnswerQuestions(testContext(t), d, *o.Ask, fits); err != nil {
+		t.Fatal(err)
+	}
+	if got := reply(t, answer); got != `{"answers":{"colour":{"answers":["Blue"]},"fixed":{"answers":["Yes"]},"token":{"answers":["user_note: abc"]}}}` {
+		t.Fatalf("got %s", got)
+	}
+	wantRefused(t, d.Answer(testContext(t), *o.Ask, fits), chattransport.ErrNotPending)
+}
+
+func TestQuestionIsTurnedDown(t *testing.T) {
+	const nothing = `{"answers":{}}`
+	c := newCodex()
+	d := startTurn(t, c)
+	answer := ask(t, c.current(), colour)
+	if err := d.Decide(testContext(t), *nextAsk(t, d).Ask, chattransport.Decision{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := reply(t, answer); got != nothing {
+		t.Fatalf("got %s", got)
+	}
+	// The owner's interrupt turns it down too.
+	answer = ask(t, c.current(), colour)
+	open := *nextAsk(t, d).Ask
+	if err := d.Interrupt(testContext(t), "one"); err != nil {
+		t.Fatal(err)
+	}
+	if got := reply(t, answer); got != nothing {
+		t.Fatalf("got %s", got)
+	}
+	wantRefused(t, d.Answer(testContext(t), open, []chattransport.Answer{{Question: "colour", Values: []string{"Red"}}}), chattransport.ErrNotPending)
+}
+
+func TestQuestionLeftOpen(t *testing.T) {
+	red := []chattransport.Answer{{Question: "colour", Values: []string{"Red"}}}
+	c := newCodex()
+	d := startTurn(t, c)
+	p := c.current()
+	ask(t, p, colour)
+	taken := *nextAsk(t, d).Ask
+	p.write(object{"method": "serverRequest/resolved", "params": object{"threadId": "new-thread", "requestId": "ask-1"}})
+	expect(t, d, "one ask_withdrawn")
+	wantRefused(t, d.Answer(testContext(t), taken, red), chattransport.ErrNotPending)
+	ask(t, p, colour)
+	open := *nextAsk(t, d).Ask
+	p.end()
+	expect(t, d, "one exit | Codex exited before completing message one: exit status 1 | error")
+	if err := d.Answer(testContext(t), open, red); !errors.Is(err, chattransport.ErrRefused) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestQuestionThatCannotBeRead(t *testing.T) {
+	c := newCodex()
+	d := startTurn(t, c)
+	for name, questions := range map[string][]object{
+		"none": {}, "no name": {{"question": "What?"}}, "no text": {{"id": "a", "question": " "}}, "twice": {fixed, fixed},
+	} {
+		answer := ask(t, c.current(), questions...)
+		expect(t, d, " error | Codex asked a question that Marshal cannot read, so it got no answer | error")
+		if got := reply(t, answer); !strings.Contains(got, "-32602") {
+			t.Fatalf("%s: got %s", name, got)
+		}
+	}
+}
+
 func TestApprovalThatCannotBeRead(t *testing.T) {
 	c := newCodex()
 	d := startTurn(t, c)
@@ -236,7 +340,7 @@ func TestApprovalAfterTheInterrupt(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 	p.complete("interrupted", nil)
-	expect(t, d, "one result | new-thread | interrupted | error")
+	expect(t, d, "one ask_withdrawn", "one result | new-thread | interrupted | error")
 }
 
 // The same when both come at once: whatever wins, no yes follows the interrupt
@@ -324,11 +428,19 @@ func TestApprovalIsWithdrawn(t *testing.T) {
 	second := *nextAsk(t, d).Ask
 	p.write(object{"method": "serverRequest/resolved", "params": object{"threadId": "new-thread", "requestId": "ask-1"}})
 	p.say("on")
+	gone := observe(t, d)
+	if show(gone) != "one ask_withdrawn" || gone.Withdrawn != first.ID {
+		t.Fatalf("got %s of %q, want the end of %q", show(gone), gone.Withdrawn, first.ID)
+	}
 	expect(t, d, "one text_delta | codex-turn-1:message-1 | on")
 	yes := chattransport.Decision{Allow: true}
 	wantRefused(t, d.Decide(testContext(t), first, yes), chattransport.ErrNotPending)
 	p.complete("completed", nil)
-	expect(t, d, "one text | codex-turn-1:message-1 | on", "one result | new-thread")
+	expect(t, d, "one text | codex-turn-1:message-1 | on")
+	if gone = observe(t, d); show(gone) != "one ask_withdrawn" || gone.Withdrawn != second.ID {
+		t.Fatalf("got %s of %q, want the end of %q", show(gone), gone.Withdrawn, second.ID)
+	}
+	expect(t, d, "one result | new-thread")
 	wantRefused(t, d.Decide(testContext(t), second, yes), chattransport.ErrNotPending)
 }
 
@@ -336,18 +448,9 @@ func TestApprovalIsWithdrawn(t *testing.T) {
 func TestOtherQuestionsAreRefused(t *testing.T) {
 	c := newCodex()
 	startTurn(t, c)
-	for _, method := range []string{"item/tool/requestUserInput", "item/tool/call", "account/chatgptAuthTokens/refresh", "execCommandApproval"} {
+	for _, method := range []string{"item/tool/call", "account/chatgptAuthTokens/refresh", "execCommandApproval"} {
 		if got := reply(t, c.current().ask(method, object{"itemId": "i"})); !strings.Contains(got, "-32601") {
 			t.Fatalf("%s got %s", method, got)
 		}
-	}
-}
-
-func TestForkIsNotOffered(t *testing.T) {
-	d := start(t, newCodex())
-	_, err := d.Fork(testContext(t), chattransport.SessionRef{ID: "x"})
-	wantRefused(t, err, chattransport.ErrUnsupported)
-	if caps := d.Capabilities(); caps.Fork || !errors.Is(err, chattransport.ErrRefused) {
-		t.Fatalf("%+v", caps)
 	}
 }

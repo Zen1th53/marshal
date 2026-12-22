@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -30,6 +31,7 @@ const (
 	askFiles       = "item/fileChange/requestApproval"
 	askPermissions = "item/permissions/requestApproval"
 	askServer      = "mcpServer/elicitation/request"
+	askQuestions   = "item/tool/requestUserInput"
 )
 
 // syntheticCodex is a Runner whose processes speak the app-server protocol as
@@ -56,6 +58,9 @@ type syntheticCodex struct {
 	exit     error
 	nextID   int
 	said     int
+	agent    string                                // its name and version
+	preset   map[string]func(params object) object // answers of new processes
+	play     func(*codexProcess, message) bool     // takes a message instead of the rest
 }
 
 type message struct {
@@ -70,7 +75,7 @@ func newCodex() *syntheticCodex {
 	return &syntheticCodex{
 		opened: object{}, refuse: map[string]object{}, silent: map[string]bool{},
 		hold: map[string]chan object{}, crash: map[sessiontest.Step]bool{}, exit: errors.New("exit status 1"),
-		blocked: make(chan struct{}, 1),
+		blocked: make(chan struct{}, 1), agent: "synthetic",
 	}
 }
 
@@ -79,7 +84,8 @@ func (c *syntheticCodex) Output(context.Context, string, ...string) ([]byte, err
 }
 
 func (c *syntheticCodex) Start(ctx context.Context, _, dir string, args, _ []string) (chattransport.Process, error) {
-	p := &codexProcess{codex: c, dir: dir, lines: make(chan string, 4096), gone: make(chan struct{}), asks: map[string]chan json.RawMessage{}}
+	p := &codexProcess{codex: c, dir: dir, lines: make(chan string, 4096), gone: make(chan struct{}), asks: map[string]chan json.RawMessage{},
+		answers: map[string]func(object) object{}, waiting: map[string][]message{}}
 	p.out, p.in = io.Pipe()
 	go func() {
 		for line := range p.lines {
@@ -96,6 +102,7 @@ func (c *syntheticCodex) Start(ctx context.Context, _, dir string, args, _ []str
 	}
 	c.launches, c.args = append(c.launches, ""), append(c.args, args)
 	c.proc, c.life = p, ctx
+	maps.Copy(p.answers, c.preset)
 	c.mu.Unlock()
 	if c.crashes(step) {
 		p.end()
@@ -207,6 +214,48 @@ type codexProcess struct {
 	turn   string
 	turns  int
 	asks   map[string]chan json.RawMessage
+
+	// What this process says about Codex itself. A question waits until the
+	// test gives its answer: a result, or an error as object{"error": ...}.
+	answers map[string]func(params object) object
+	waiting map[string][]message
+	output  int64 // tokens of the thread
+
+	settings map[string]string
+	last     func() // its last words, when it is told to stop
+}
+
+// tells answers a question about Codex, also one that waits already.
+func (p *codexProcess) tells(method string, answer func(params object) object) {
+	p.mu.Lock()
+	p.answers[method] = answer
+	waiting := p.waiting[method]
+	delete(p.waiting, method)
+	p.mu.Unlock()
+	for _, m := range waiting {
+		p.about(m)
+	}
+}
+
+// about answers a question about Codex, or lets it wait.
+func (p *codexProcess) about(m message) {
+	p.mu.Lock()
+	answer := p.answers[m.Method]
+	if answer == nil {
+		p.waiting[m.Method] = append(p.waiting[m.Method], m)
+	}
+	p.mu.Unlock()
+	if answer == nil {
+		return
+	}
+	params := object{}
+	_ = json.Unmarshal(m.Params, &params)
+	reply := answer(params)
+	if reply["error"] != nil {
+		p.write(object{"id": m.ID, "error": reply["error"]})
+		return
+	}
+	p.write(object{"id": m.ID, "result": reply})
 }
 
 func (p *codexProcess) raw(line string) {
@@ -292,6 +341,13 @@ func (p *codexProcess) told() {
 		p.say(late)
 		p.complete("completed", nil)
 	}
+	p.mu.Lock()
+	last := p.last
+	p.last = nil
+	p.mu.Unlock()
+	if last != nil {
+		last()
+	}
 	p.end()
 }
 
@@ -339,7 +395,14 @@ func (s codexStdin) Write(b []byte) (int, error) {
 	c.mu.Lock()
 	c.wire = append(c.wire, m)
 	refusal, silent, hold := c.refuse[m.Method], c.silent[m.Method], c.hold[m.Method]
+	play := c.play
 	c.mu.Unlock()
+	if play != nil {
+		if !play(p, m) && m.ID != nil && m.Method != "" {
+			p.write(object{"id": m.ID, "error": object{"code": -32601, "message": "not recorded"}})
+		}
+		return len(b), nil
+	}
 	switch {
 	case m.Method == "":
 		p.answered(m)
@@ -386,7 +449,7 @@ func (p *codexProcess) serve(m message) {
 	_ = json.Unmarshal(m.Params, &in)
 	switch m.Method {
 	case "initialize":
-		p.write(object{"id": m.ID, "result": object{"userAgent": "synthetic"}})
+		p.write(object{"id": m.ID, "result": object{"userAgent": c.agent}})
 	case "thread/start", "thread/resume":
 		id := "new-thread"
 		if in.ThreadID != "" {
@@ -430,6 +493,24 @@ func (p *codexProcess) serve(m message) {
 	case "turn/interrupt":
 		p.write(object{"id": m.ID, "result": object{}})
 		p.complete("interrupted", nil)
+	case "initialized":
+	case "thread/fork":
+		p.write(object{"id": m.ID, "result": object{"thread": object{"id": "copy-of-" + in.ThreadID}}})
+	case "thread/unsubscribe":
+		p.write(object{"id": m.ID, "result": object{"status": "unsubscribed"}})
+	case "thread/compact/start":
+		if c.preset[m.Method] != nil {
+			p.about(m)
+			return
+		}
+		p.write(object{"id": m.ID, "result": object{}})
+		p.write(object{"method": "turn/started", "params": object{"threadId": in.ThreadID, "turn": object{"id": p.open()}}})
+	case "review/start":
+		id := p.open()
+		p.write(object{"id": m.ID, "result": object{"turn": object{"id": id}, "reviewThreadId": in.ThreadID}})
+		p.write(object{"method": "turn/started", "params": object{"threadId": in.ThreadID, "turn": object{"id": id}}})
+	default:
+		p.about(m)
 	}
 }
 
@@ -458,6 +539,7 @@ func TestSessionConforms(t *testing.T) {
 			}
 		})
 		c := newCodex()
+		c.opened["model"], c.opened["reasoningEffort"] = "model-a", "low" // as in the suite's facts
 		return sessiontest.Subject{Driver: driver(c, generation), Session: session(), Control: c}
 	})
 }
@@ -533,10 +615,15 @@ func show(o chattransport.Observation) string {
 	return s
 }
 
+// expect reads past the facts, which come whenever Codex has answered.
 func expect(t *testing.T, d *codexrpc.Session, want ...string) {
 	t.Helper()
 	for _, w := range want {
-		if got := show(observe(t, d)); got != w {
+		o := observe(t, d)
+		for o.Facts != nil {
+			o = observe(t, d)
+		}
+		if got := show(o); got != w {
 			t.Fatalf("got\n %s\nwant\n %s", got, w)
 		}
 	}
@@ -579,6 +666,7 @@ func TestSessionConversation(t *testing.T) {
 	p.event("item/started", object{"item": object{"type": "mcpToolCall", "id": "m1", "server": "marshal", "tool": "status", "arguments": object{"query": "runs"}, "status": "inProgress"}})
 	p.event("item/completed", object{"item": object{"type": "mcpToolCall", "id": "m1", "server": "marshal", "tool": "status", "arguments": object{}, "status": "failed", "error": object{"message": "no run"}}})
 	p.event("item/completed", object{"item": object{"type": "webSearch", "id": "w1", "query": "go"}})
+	p.event("item/completed", object{"item": object{"type": "userMessage", "id": "u", "content": []any{object{"type": "text", "text": "hi"}}}})
 	p.event("item/completed", object{"item": object{"type": "imageGeneration", "id": "i1", "result": 5, "text": object{}}})
 	p.event("item/started", object{"threadId": "sub-agent", "item": object{"type": "commandExecution", "id": "x", "command": "hidden"}})
 	p.event("item/agentMessage/delta", object{"threadId": "sub-agent", "itemId": "x", "delta": "hidden"})
@@ -586,6 +674,7 @@ func TestSessionConversation(t *testing.T) {
 	p.event("model/rerouted", object{"fromModel": "big", "toModel": "small", "reason": "highRiskCyberActivity"})
 	p.complete("completed", nil)
 	expect(t, d,
+		"one thinking | codex-turn-1:r | hm",
 		"one text_delta | codex-turn-1:message-1 | I will look.",
 		"one text | codex-turn-1:message-1 | I will look.",
 		"one tool_use | c1 | shell | ls -la",
