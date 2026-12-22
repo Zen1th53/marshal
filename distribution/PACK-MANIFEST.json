@@ -17901,8 +17901,8 @@
     },
     {
       "path": "internal/tui/board_live.go",
-      "sha256": "36a853c093d573b80769fd56beb808e6a442b9ec3a304d380b834ae83470cde5",
-      "bytes": 51053
+      "sha256": "630c626a60557999b5d8b297ee466b0610d93c96a7ae95f9a72452afdb09c158",
+      "bytes": 51151
     },
     {
       "path": "internal/tui/board_live_regression_test.go",
@@ -22901,13 +22901,13 @@
     },
     {
       "path": "internal/tui/worker_transcript.go",
-      "sha256": "7e426fd5431165c4cc511d6cae671bd305940234362866fa97f87ecbc74c30a9",
-      "bytes": 10526
+      "sha256": "0aacd19b14e52d9e51b5202a0bb20cff4929587812519240ba3266675715139a",
+      "bytes": 11018
     },
     {
       "path": "internal/tui/worker_transcript_test.go",
-      "sha256": "cf842b7add4b4fa529834e6f6b72c44e1b980f49b8e5e7b8a7c69efa20ec85c2",
-      "bytes": 2504
+      "sha256": "1a592c528ca13b632e699fb955e64cda7f6532b406ac63bd13d681f7a5194515",
+      "bytes": 2785
     },
     {
       "path": "internal/tui/worker_transport_test.go",
