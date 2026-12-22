@@ -561,16 +561,8 @@
     },
     {
       "path": "docs/features.yaml",
-<<<<<<< HEAD
-      "sha256": "85782e6bf29c9871be2cbd3855607e6858ad9dd12f671c1100a7f01078c6ca22",
-      "bytes": 198211
-||||||| 10c9de952
-      "sha256": "760bfb7f2b536b1f46c13287dbb5e77a6b57c8ae4a706ec3a3e929558e6a85b4",
-      "bytes": 198222
-=======
-      "sha256": "a77d9553de9553e6dd52a208eaf7255ebc8dc66c2eae6d2a81c67487891c9344",
-      "bytes": 200549
->>>>>>> origin/release/next
+      "sha256": "dc985af0502de4f94345c7974c06d1933adfe1406b1024fcbf36e9e42aa5db4d",
+      "bytes": 200538
     },
     {
       "path": "docs/getting-started.md",
@@ -20004,16 +19996,8 @@
     },
     {
       "path": "internal/tui/marshal_outside_run_test.go",
-<<<<<<< HEAD
-      "sha256": "bc85f1465102cbb8f34c177a47958189545775cd5af18622a2b333ce1e67ecc8",
-      "bytes": 42402
-||||||| 10c9de952
-      "sha256": "f1207a26b5bf4634211dc07cb3170900f775b4ee68408d293009aed21e732894",
-      "bytes": 43291
-=======
-      "sha256": "d06b9f4cf7287a8ae2885fc2b35300aa31e5576c29d0361214e2acdf9864664d",
-      "bytes": 43281
->>>>>>> origin/release/next
+      "sha256": "0613dcaa946405d8ef6f360e32900d1c2c782c2fc44e40586ca06b32065e49b7",
+      "bytes": 42347
     },
     {
       "path": "internal/tui/marshal_own_model.go",
@@ -25827,16 +25811,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-<<<<<<< HEAD
-      "sha256": "374734d44c6c7ee8d948e1296e43ea84b3be4ef370d643f57f05287aeaf498ce",
-      "bytes": 695868
-||||||| 10c9de952
-      "sha256": "071ed9b80e6b9dadccd26157ffacb4722dacb7a94b39a41f618b66ff98041528",
-      "bytes": 711718
-=======
-      "sha256": "1d794b6086ff475a0f004007005d8adddce0122281012a7ec633f2e203c8da69",
-      "bytes": 711728
->>>>>>> origin/release/next
+      "sha256": "f043863e0559b9e22970fa7e497cc13547201e97e318245e5f54e4220a42a868",
+      "bytes": 695874
     },
     {
       "path": "tools/extreme/prq/main_default.go",
@@ -26045,16 +26021,8 @@
     },
     {
       "path": "tools/tmux-allowlist/files.txt",
-<<<<<<< HEAD
-      "sha256": "4b2f24f8684ab4419fc805ff30bde3548e5e8c561f6b532f395093d568470195",
-      "bytes": 1942
-||||||| 10c9de952
-      "sha256": "56312a9f9b864b53111e1c14c77211e23cd651bf1371fb0db4e3931ef68dff84",
-      "bytes": 2217
-=======
-      "sha256": "9e62e321d90ada3578cea41291200c2524f430b68f952fcf06686df94e79618c",
-      "bytes": 2110
->>>>>>> origin/release/next
+      "sha256": "f253448fa6f2ffe797ef81e099ffb8fa614052ec6fbca193b5900a8a1d43313a",
+      "bytes": 1835
     },
     {
       "path": "tools/tmux-allowlist/main.go",
