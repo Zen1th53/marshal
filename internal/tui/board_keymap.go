@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -109,9 +108,6 @@ var boardKeymap = []boardKey{
 	{Group: "VIEWS", What: "Security and permission details", View: "Security", Class: KeyOpen, ID: "view.security", When: func(w *Workspace) bool { return w.boardVisible() && w.hasRun() && w.securitySrc() != nil }, Why: runViewOff("Security", "Security details are unavailable.")},
 	{Group: "VIEWS", What: "Open the classic transcript", Command: "/view classic", Class: KeyOpen, ID: "view.classic"},
 	{Group: "VIEWS", What: "Return from the classic transcript to the Board", Command: "/view board", Class: KeyOpen, ID: "view.from-classic", When: func(w *Workspace) bool { return !w.boardVisible() }, Why: reason("The Board is already open.")},
-	{Group: "VIEWS", What: "Show the active worker pane", Command: "/view worker", Class: KeyOpen, ID: "view.worker"},
-	{Group: "VIEWS", What: "Show the Board and worker side by side", Command: "/view side-by-side", Class: KeyOpen, ID: "view.split"},
-	{Group: "VIEWS", What: "Focus the Board pane", Command: "/view focus", Class: KeyOpen, ID: "view.focus"},
 	{Group: "VIEWS", What: "Use Marshal's native chat view", Command: "/view chat native", Class: KeyOpen, ID: "view.chat-native"},
 
 	// Home has five keys, the Core rows of the palette: Enter, w, s, Ctrl+X, q.
@@ -729,7 +725,7 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 // scroll lines. It returns the lines, the furthest useful scroll, and the
 // click regions of the clickable key lines, placed box-relative (row 0 is
 // the box's top border, column 0 its left border) for the paint to offset.
-func (v boardVisual) helpOverlay(w, h, scroll int, items ...console.PanelItem) ([]string, int, []boardHit) {
+func (v boardVisual) helpOverlay(w, h, scroll int) ([]string, int, []boardHit) {
 	inner := max(1, w-4-boxInset(w))
 	cols := 1
 	if inner >= 86 {
@@ -737,13 +733,6 @@ func (v boardVisual) helpOverlay(w, h, scroll int, items ...console.PanelItem) (
 	}
 	colW := (inner - 3*(cols-1)) / cols
 	groups := v.boardHelpRows(colW)
-	if len(items) > 0 {
-		group := []helpLine{{text: v.strong("CONSOLE")}}
-		for _, item := range items {
-			group = append(group, helpLine{text: consolePanelLine(item, v.theme, colW, false)})
-		}
-		groups = slices.Insert(groups, 0, group)
-	}
 	var col [2][]helpLine
 	total := 0
 	for _, g := range groups {
@@ -967,24 +956,4 @@ func (a *consoleAttention) handleFocused(event KeyEvent) bool {
 		a.arm = keyArm{}
 	}
 	return took
-}
-
-// Supply Console rows to the existing help layout and retain the Board's
-// clickable key lines. Console instructions themselves carry no action ID.
-func (w *Workspace) consoleHelp(th *Theme, cols, rows int, outside bool, c *consoleStatus) ([]string, []boardHit) {
-	l := layout.Compute(cols, rows, w.boardLayoutMode())
-	if outside {
-		l = layout.Compute(cols, rows+1, w.boardLayoutMode()).WithoutVitals()
-	}
-	r := l.Overlay(0)
-	v := boardVisual{theme: th, telemetry: w.telemetryLine(), viewNoRun: w.currentRunID() == "",
-		mcpFailed: w.mcpFailure() != "", chooseWorkMode: !w.boardWorkModeChosen()}
-	lines, most, hits := v.helpOverlay(r.W, r.H, w.boardUI.helpScroll, c.panelItems(false, "")...)
-	w.boardUI.helpMax, w.boardUI.helpScroll = most, min(most, w.boardUI.helpScroll)
-	for i := range hits {
-		hits[i].row += r.Y
-		hits[i].x0 += r.X
-		hits[i].x1 += r.X
-	}
-	return lines, hits
 }

@@ -27,6 +27,8 @@ type consoleAttention struct {
 	// warning is the machine warning of the last paint. It is not a card: it
 	// has nothing to press and hides nothing.
 	warning []string
+	// late are the answers that the host is still carrying out, by card.
+	late map[console.AttentionID]*latePress
 }
 
 func (a *consoleAttention) dispose() { *a = consoleAttention{} }
@@ -36,6 +38,27 @@ type attentionQueue struct {
 	decisions map[console.AttentionID]v2Decision
 	pause     v2Pause
 	turn      manualTurn
+}
+
+// hostedPermissionDecision follows the Board copy back to the original ask.
+// Use the holder's conversation and full provider ID, as HostChat.Decide does.
+// The displayed request may have a shortened ID and masked text.
+func (w *Workspace) hostedPermissionDecision(req permission.Request) string {
+	key := req.Key()
+	holder := w.chatAskHolder(key)
+	holder.chat.mu.Lock()
+	view, _ := holder.chat.tr.(*hostChatView)
+	ask, ok := holder.chat.asks[key]
+	holder.chat.mu.Unlock()
+	if view == nil || !ok || ask.ID == "" {
+		return ""
+	}
+	for _, open := range view.Conversation().Asks() {
+		if open.Seen.Ask.ID == ask.ID {
+			return open.Decision.ID
+		}
+	}
+	return ""
 }
 
 // attentionQueue is everything that waits for the owner on the Board, in the
@@ -98,6 +121,9 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		}
 		if task, ok := attentionTask(d.request, in.panel.RunID, in.run); ok {
 			it.Tree = task.ResultCommit
+		}
+		if d.kind == decisionFinished {
+			it.Tree = d.card.Binding // the run: its delivered tasks have the changes
 		}
 		if _, duplicate := q.decisions[it.ID()]; duplicate {
 			continue
@@ -168,6 +194,8 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionAsk || d.kind == decisionGuard || d.kind == decisionNext
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		return d.kind == decisionOldWorkers
+	case limitLowContinue, limitLowWait, finishedSeen:
+		return quietCard(d.kind)
 	case "requirements.confirm":
 		return d.kind == decisionRequirements
 	case "change.apply", "change.keep", "change.release":
@@ -180,6 +208,29 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 	return false
 }
 
+// waitForHost takes the keys off the card while the host carries the answer out.
+func (a *consoleAttention) waitForHost(id console.AttentionID, late *latePress) console.AttentionResult {
+	if a.late == nil {
+		a.late = map[console.AttentionID]*latePress{}
+	}
+	a.late[id] = late
+	return console.AttentionResult{Sent: true, Feedback: late.Error()}
+}
+
+// settleLate gives a card its keys back when the host refused its answer.
+func (a *consoleAttention) settleLate() {
+	for id, late := range a.late {
+		answer := late.outcome.Load()
+		if answer == nil {
+			continue
+		}
+		delete(a.late, id)
+		if answer.err != nil {
+			a.dock.Reopen(id, a.w.redactedLabel(plainCommandError("That", answer.err)))
+		}
+	}
+}
+
 func (a *consoleAttention) submit(ans console.AttentionAnswer) console.AttentionResult {
 	w := a.w
 	q := w.attentionQueue()
@@ -189,7 +240,7 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 		return stale
 	}
 	d := q.decisions[id]
-	if result, done := a.submitWaiting(q, d, ans.Choice); done {
+	if result, done := a.submitWaiting(q, id, d, ans.Choice); done {
 		return result
 	}
 	ctx := w.workers.context()
@@ -220,6 +271,11 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 			return console.AttentionResult{Sent: true, Feedback: askAnswerWaiting}
 		}
 		err = result.Err
+	case limitLowContinue, limitLowWait, finishedSeen:
+		feedback, err = w.decideStateCard(d.key, ans.Choice.ID, ans.Choice.Value)
+		if errors.Is(err, errStateCardGone) {
+			return stale
+		}
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		feedback, err = w.decideOldWorkers(id.Revision, ans.Choice.ID)
 		if errors.Is(err, errOldWorkersChanged) {
@@ -236,6 +292,9 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 	}
 	if errors.Is(err, errPlanCardChanged) {
 		return stale
+	}
+	if late := stillInHost(err); late != nil {
+		return a.waitForHost(id, late)
 	}
 	if err != nil {
 		return console.AttentionResult{Feedback: w.redactedLabel(err.Error())}
@@ -263,11 +322,11 @@ func (w *Workspace) loadAttentionEvidence(ctx context.Context, req permission.Re
 	if !ok || h.ResultCommit != task.ResultCommit || h.BaseCommit != task.BaseCommit {
 		return attentionEvidence{}
 	}
-	return w.attentionFiles(req, h)
+	return w.attentionFiles(permissionCardKey(req), h)
 }
 
-func (w *Workspace) attentionFiles(req permission.Request, h marshal.HandIn) attentionEvidence {
-	ev := attentionEvidence{revision: permissionCardKey(req), tree: h.ResultCommit}
+func (w *Workspace) attentionFiles(revision string, h marshal.HandIn) attentionEvidence {
+	ev := attentionEvidence{revision: revision, tree: h.ResultCommit}
 	for _, file := range splitDiffFiles(w.redactedLabel(h.Diff)) {
 		ev.files = append(ev.files, console.AttentionFile{Name: diffFileName(file), Diff: file})
 	}
@@ -277,6 +336,7 @@ func (w *Workspace) attentionFiles(req permission.Request, h marshal.HandIn) att
 func (a *consoleAttention) sync(keys bool, event KeyEvent, boards ...vm.Board) {
 	w := a.w
 	a.event = event
+	a.settleLate()
 	q := w.attentionQueue(boards...)
 	for i, it := range q.items {
 		if it.Tree != "" && it.Tree == a.evidence.tree && it.Card.Revision == a.evidence.revision {

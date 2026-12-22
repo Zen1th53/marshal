@@ -571,8 +571,8 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		Agents:      agentIDs,
 		Subcommands: make(map[string][]string),
 	}
-	compCtx.Subcommands["/view chat"] = []string{"native"}
-	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "worker", "show", "hide", "takeover", "console"}
+	compCtx.Subcommands["/view chat"] = []string{"new", "closed", "pending", "resolve"}
+	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "show", "hide", "takeover", "console"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
 	compCtx.Subcommands["/report"] = []string{"--terminal", "--id", "g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
@@ -590,7 +590,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/memory peers"] = []string{"participants", "claude", "codex", "opencode", "agy", "antigravity"}
 	compCtx.Subcommands["/memory inject"] = []string{"auto", "system-prompt", "project-doc", "prompt", "off", "preview", "clear"}
 	compCtx.Subcommands["/memory inject preview"] = []string{"claude", "codex", "opencode", "agy", "antigravity"}
-	compCtx.Subcommands["/harness"] = []string{"probe", "status", "select"}
+	compCtx.Subcommands["/harness"] = []string{"probe", "status", "verify"}
 	compCtx.Subcommands["/provider"] = []string{"status", "use", "check", "config"}
 	compCtx.Subcommands["/providers"] = compCtx.Subcommands["/provider"]
 	compCtx.Subcommands["/alignment"] = []string{"scope", "violations", "blast", "deletions", "resolve", "status"}
@@ -906,6 +906,7 @@ func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error 
 		w.startBackground(ctx, w.refreshProviderHomes)
 	}
 	w.startBackground(ctx, w.observeInboxApprovals)
+	w.startBackground(ctx, w.followLimitLow)
 	defer w.Close()
 	w.out = out
 	if w.terminal != nil && w.terminal.IsTerminal() && in == os.Stdin && out == os.Stdout {
@@ -982,21 +983,19 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	// seam keeps the classic screen for the classic composer's PTY tests.
 	w.homeBoard = os.Getenv("MARSHAL_TEST_CLASSIC_SCREEN") != "1"
 	w.mu.Unlock()
+	leaving := ""
 	defer func() {
 		w.terminal.DisableMouse()
 		w.terminal.DisableBracketedPaste()
 		w.terminal.ShowCursor()
 		w.terminal.LeaveAltScreen()
 		w.terminal.Restore()
-		if w.attachedWindow() {
-			fmt.Fprintln(w.out, LeftHostNote)
-		} else {
-			fmt.Fprintln(w.out, "Exiting MARSHAL terminal workspace. Any durable session data is preserved.")
-		}
+		fmt.Fprintln(w.out, leaving)
 	}()
 	loopCtx, loopCancel := context.WithCancel(ctx)
 	ctx = loopCtx
 	defer func() { loopCancel(); w.Close() }()
+	defer func() { leaving = w.leavingNote() }()
 	w.startAnimator()
 	defer w.stopAnimator()
 	defer w.detachConsole()
@@ -2527,6 +2526,7 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	}
 	if runtime != nil {
 		runtime.SetEgressAlertSink(w.deliverEgressAlert)
+		runtime.SetActivitySink(w.RecordActivity)
 		runtime.SetPermissionSink(w.queuePermission)
 		if runtime.IsLifecycleOwner() && !runtime.ExecutionHostActive() {
 			runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
@@ -2821,6 +2821,7 @@ func (w *Workspace) controlSource() *ControlSource {
 				w.runtime = reopened
 				w.beatRuntime.Store(reopened)
 				reopened.SetEgressAlertSink(w.deliverEgressAlert)
+				reopened.SetActivitySink(w.RecordActivity)
 				reopened.SetPermissionSink(w.queuePermission)
 				w.store = reopened.Store()
 			},
@@ -2937,7 +2938,9 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	}
 
 	var popup []string
-	if w.palette.IsOpen() {
+	if w.consoleListOpen() {
+		// The Console draws its own Functions and Keys.
+	} else if w.palette.IsOpen() {
 		popup = w.palette.Render(cols, rows)
 	} else if w.completionOpen && len(w.completions) > 0 {
 		popup = renderCompletionPopup(w.completions, w.completionIndex, th, cols, w.completer.descriptionsFor(w.composer.Text(), w.composer.CursorPos()))
@@ -2946,14 +2949,6 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	// The Board is the screen, a run or not, unless /view classic chose
 	// the classic screen: with no run it shows the first-use card.
 	if (state.Marshal != nil || home) && !classic {
-		if len(popup) == 0 && w.boardHelp.Load() {
-			if c := w.consolePanelSession(); c != nil {
-				help, hits := w.consoleHelp(th, cols, rows, outside, c)
-				lines, row, col := w.boardFrameVitals(state, th, help, cols, rows, outside)
-				w.boardHits.set(hits)
-				return lines, row, col
-			}
-		}
 		return w.boardFrameVitals(state, th, popup, cols, rows, outside)
 	}
 
@@ -3133,8 +3128,6 @@ func (w *Workspace) directTerminalCommand(line string) bool {
 	}
 	root := strings.ToLower(parts[0])
 	switch root {
-	case "/doctor":
-		return len(parts) > 1 && oneOf(strings.ToLower(parts[1]), "codex", "provider")
 	case "/resume":
 		return len(parts) > 1 && !strings.HasPrefix(parts[1], "run:") && !strings.EqualFold(parts[1], "all")
 	case "/review":
@@ -3150,6 +3143,9 @@ func (w *Workspace) directTerminalCommand(line string) bool {
 		return true
 	}
 	sub := strings.ToLower(parts[1])
+	if root == "/codex" && sub == "doctor" && len(parts) == 2 {
+		return false
+	}
 	if strings.HasPrefix(sub, "\"") || strings.HasPrefix(sub, "'") {
 		return true
 	}

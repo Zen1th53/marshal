@@ -17,6 +17,7 @@ import (
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/hostgit"
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 )
 
 var ErrHoneypot = errors.New("honeypot token detected; task stopped and must not be merged")
@@ -35,7 +36,11 @@ type Honeypot struct {
 }
 
 func NewHoneypot(worktree string) (*Honeypot, error) {
-	root, err := os.MkdirTemp("/tmp", "marshal-honeypot-")
+	parent, err := isolatedhome.Prepare("/tmp")
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.MkdirTemp(parent, "marshal-honeypot-")
 	if err != nil {
 		return nil, err
 	}

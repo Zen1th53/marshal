@@ -945,6 +945,7 @@ const (
 	fromYouDecision
 	fromYouArchitecture
 	fromYouSavedAnswer
+	fromYouQuiet // nothing is held back by it
 	fromYouIdle
 )
 
@@ -962,6 +963,8 @@ func decisionUrgency(kind string, answerPending, architectureBlocks bool) fromYo
 		return fromYouArchitectureBlock
 	case kind == decisionArchitecture:
 		return fromYouArchitecture
+	case quietCard(kind):
+		return fromYouQuiet
 	default:
 		return fromYouDecision
 	}

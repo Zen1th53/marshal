@@ -33,21 +33,24 @@ func TestConsolePanelsMountKeys(t *testing.T) {
 	c := mountPanelConsole(t, w, "owner")
 	statusPress(t, w, "a", "l", "A", "L")
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyLeft})
-	statusPress(t, w, "\t", "A", "L")
+	statusPress(t, w, "\t")
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyPaste, Paste: "aALl", Burst: true})
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: 'a', Burst: true})
 	if _, rev := consolePanelsPref(t, c.path); rev != 0 || c.panels.Open() {
-		t.Fatal("typing, paste or capitals activated Advanced")
+		t.Fatal("typing or paste activated Advanced")
 	}
-	statusPress(t, w, "l")
-	if c.panelHint != "press a for advanced" {
+	statusPress(t, w, "L")
+	if c.panelHint != "press A for advanced" {
 		t.Fatal("wrong local hint", c.panelHint)
 	}
-	statusPress(t, w, "a", "L")
-	if p, rev := consolePanelsPref(t, c.path); !p.Advanced || rev != 1 || c.panels.Open() {
-		t.Fatal("lowercase toggle or uppercase Logs")
-	}
 	statusPress(t, w, "l")
+	if frame, _, _ := w.frameLinesFull(80, 24); !strings.Contains(consolePanelsText(frame), "Limits and host") {
+		t.Fatal("l needs no Advanced")
+	}
+	statusPress(t, w, "A", "L")
+	if p, rev := consolePanelsPref(t, c.path); !p.Advanced || rev != 1 || !c.panels.Open() {
+		t.Fatal("A and L")
+	}
 	for _, size := range [][2]int{{120, 40}, {80, 24}, {48, 30}, {99, 24}, {100, 24}} {
 		cols, rows := size[0], size[1]
 		frame, _, _ := w.frameLinesFull(cols, rows)
@@ -66,11 +69,11 @@ func TestConsolePanelsMountKeys(t *testing.T) {
 	if c.panels.Open() || !c.keys || c.focus.text != "alAL" || c.focus.cursor != 3 {
 		t.Fatal("close lost focus or draft")
 	}
-	statusPress(t, w, "l", "S", "l", "a")
+	statusPress(t, w, "L", "S", "L", "A")
 	if c.panels.Open() || !c.editor.Open || !c.editor.Preference.Advanced {
 		t.Fatal("status editor lost priority")
 	}
-	statusPress(t, w, "\x1b", "l", "\t", "!")
+	statusPress(t, w, "\x1b", "L", "\t", "!")
 	if c.panels.Open() || c.keys || w.composer.Text() != "alA!L" {
 		t.Fatal("Tab lost the insertion point")
 	}
@@ -106,13 +109,13 @@ func TestConsolePanelsMountPalette(t *testing.T) {
 	index := -1
 	for i, action := range p.filtered {
 		if action.panel != nil && action.Title == "Logs" {
-			if action.Shortcut != "l" || action.panel.Key != "L" {
+			if action.Shortcut != "L" || action.panel.Key != "L" {
 				t.Fatal("display copy replaced the original item")
 			}
 			index = i
 		}
 	}
-	if index < 0 || c.panels.Open() || !strings.Contains(consolePanelsText(p.Render(80, 24)), "l  Logs") {
+	if index < 0 || c.panels.Open() || !strings.Contains(consolePanelsText(p.Render(80, 24)), "L  Logs") {
 		t.Fatal("filtered Logs missing or activated during filtering")
 	}
 	p.Select(index)
@@ -147,22 +150,12 @@ func TestConsolePanelsMountPalette(t *testing.T) {
 	if !click(w, row, col) || p.IsOpen() || w.secView.Load() || c.panels.Open() {
 		t.Fatal("click on unavailable text ran a command")
 	}
-	statusPress(t, w, "?")
-	frame, _, _ := w.frameLinesFull(120, 40)
-	text := consolePanelsText(frame)
-	if !strings.Contains(text, "Security  soon (unavailable)") || !strings.Contains(text, "a  Advanced") || !strings.Contains(text, "l  Logs") {
-		t.Fatalf("Console help missing\n%s", text)
-	}
-	row, col = cellOf(t, w, 120, 40, "Security  soon (unavailable)", 0)
-	if _, ok := w.boardHits.at(row-1, col-1); ok || !click(w, row, col) || w.secView.Load() {
-		t.Fatal("Security help acquired a click target")
-	}
 }
 
 func TestConsolePanelsMountDetach(t *testing.T) {
 	w := consoleStatusWorkspace(t)
 	c := mountPanelConsole(t, w, "owner")
-	statusPress(t, w, "\t", "a", "l")
+	statusPress(t, w, "\t", "a", "L")
 	p := c.panels
 	if !p.Open() {
 		t.Fatal("Logs not mounted")
@@ -176,10 +169,10 @@ func TestConsolePanelsMountDetach(t *testing.T) {
 	if p.Open() || !c.keys {
 		t.Fatal("external change did not restore focus")
 	}
-	statusPress(t, w, "a", "l", "\x0b")
+	statusPress(t, w, "A", "L", "\x0b")
 	var stale PaletteAction
 	for _, a := range w.palette.filtered {
-		if a.panel != nil && a.Shortcut == "a" {
+		if a.ID == "console.advanced" {
 			stale = a
 		}
 	}

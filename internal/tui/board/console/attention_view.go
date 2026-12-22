@@ -74,9 +74,16 @@ func (a *Attention) Render(v ThreadView) []string {
 	}
 	var out []string
 	if w := a.warning; w.Suggestion != "" && (w.Reading != "" || w.Reason != "") {
-		for _, s := range []string{strings.TrimSpace(w.Reading + " " + w.Reason), w.Suggestion} {
+		// One line of the conversation, not a card: there is nothing to press.
+		l := ThreadLayout{view: ThreadView{Cols: v.Cols - 2}}
+		l.wrap(ThreadScroll{}, attentionText(strings.TrimSpace(w.Reading+" "+w.Reason)+". "+w.Suggestion), "", threadWarn)
+		for i, r := range l.rows {
 			if len(out) < v.Rows {
-				out = append(out, v.line(threadRow{text: attentionText(s), tone: threadWarn}))
+				mark := "  "
+				if i == 0 {
+					mark = v.glyph("· ", "- ")
+				}
+				out = append(out, v.line(threadRow{text: "  " + mark + r.text, tone: threadWarn}))
 			}
 		}
 	}
@@ -91,7 +98,7 @@ func (a *Attention) Render(v ThreadView) []string {
 		}
 		return out
 	}
-	body := a.body(width)
+	body := a.body(v, width)
 	foot := a.footer(v, width)
 	a.page = max(1, room-len(foot))
 	a.limit = max(0, len(body)-a.page)
@@ -114,7 +121,10 @@ func (a *Attention) Render(v ThreadView) []string {
 		return v.paint(s, t)
 	}
 	bar, side := v.glyph("─", "-"), v.glyph("│", "|")
-	head := fmt.Sprintf("waits on you  %d of %d", a.index+1, len(a.items))
+	head := "waits on you"
+	if len(a.items) > 1 {
+		head += fmt.Sprintf("  %d of %d", a.index+1, len(a.items))
+	}
 	if uniseg.StringWidth(head+wait) <= width-1 {
 		head += wait
 	}
@@ -138,7 +148,7 @@ func attentionText(s string) string {
 	return strings.ReplaceAll(threadClean(redaction.Private(s)), "\n", " ")
 }
 
-func (a *Attention) body(width int) []threadRow {
+func (a *Attention) body(v ThreadView, width int) []threadRow {
 	l := ThreadLayout{view: ThreadView{Cols: width + 2}}
 	add := func(s string, tone threadTone) {
 		if s != "" {
@@ -147,10 +157,19 @@ func (a *Attention) body(width int) []threadRow {
 	}
 	it := a.current()
 	d := it.Card
-	add(d.Title, threadPrompt)
+	title := d.Title
+	if d.Kind == "ask" {
+		// The question is the title; the lines around it say it again.
+		if _, asked, ok := strings.Cut(title, " · "); ok {
+			title = asked
+		}
+		d.Summary = ""
+	}
+	add(title, threadPrompt)
 	if a.diff {
 		f := it.Files[a.file]
-		add(fmt.Sprintf("File %d of %d  %s", a.file+1, len(it.Files), attentionText(f.Name)), threadAccent)
+		plus, minus := diffCount(f.Diff)
+		add(fmt.Sprintf("%s  +%d %s%d  %d of %d", attentionText(f.Name), plus, v.glyph("−", "-"), minus, a.file+1, len(it.Files)), threadAccent)
 		// Scrolling and note edits should not reprocess an entire file.
 		if a.diffRows == nil || a.diffWidth != width {
 			a.diffWidth = width
@@ -159,10 +178,24 @@ func (a *Attention) body(width int) []threadRow {
 		return a.diffRows
 	}
 	add(d.Summary, threadNormal)
-
+	if (d.Kind == "manual" || d.Kind == "finished") && len(it.Files) > 0 {
+		plus, minus := 0, 0
+		for _, f := range it.Files {
+			p, m := diffCount(f.Diff)
+			plus, minus = plus+p, minus+m
+		}
+		files := "1 file changed"
+		if n := len(it.Files); n > 1 {
+			files = fmt.Sprintf("%d files changed", n)
+		}
+		add(fmt.Sprintf("%s, +%d %s%d.", files, plus, v.glyph("−", "-"), minus), threadNormal)
+	}
 	add(d.ChangedNote, threadDim)
 	add(d.SelfApproval, threadWarn)
 	for _, line := range d.Lines {
+		if line.Label == "" && line.Note == "" && strings.TrimSpace(line.Text) == strings.TrimSpace(title) {
+			continue
+		}
 		tone := threadNormal
 		switch line.Tone {
 		case vm.ToneWarn:
@@ -227,17 +260,19 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 			l.wrap(ThreadScroll{}, where, "", threadDim)
 			rows = append(rows, l.rows...)
 		}
-		if len(options) > 0 || len(a.current().Files) > 0 || len(a.items) > 1 {
-			add("tab keys", threadAccent)
+		for _, o := range options {
+			add(o.words("tab "), threadAccent)
+		}
+		if len(a.current().Files) > 0 {
+			add("tab d open diff", threadAccent)
+		}
+		if len(a.items) > 1 {
+			add("tab left/right pending", threadDim)
 		}
 		return rows
 	}
 	for _, o := range options {
-		if o.now {
-			add(o.key+" "+attentionText(o.choice.Label), threadAccent)
-			continue
-		}
-		add(o.key+" enter "+attentionText(o.choice.Label), threadAccent)
+		add(o.words(""), threadAccent)
 	}
 	if where != "" {
 		l := ThreadLayout{view: ThreadView{Cols: width + 2}}
@@ -254,7 +289,7 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 		}
 		nav = append(nav, "esc close")
 	} else if len(a.current().Files) > 0 {
-		nav = append(nav, "d diff")
+		add("d open diff", threadAccent)
 	}
 	if len(nav) > 0 {
 		add(strings.Join(nav, "  "), threadAccent)
@@ -262,9 +297,43 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 	return rows
 }
 
+// words are the option as the card lists it: its key, then what it does. tab
+// comes before a key that works only in KEYS.
+func (o attentionOption) words(tab string) string {
+	label := attentionText(o.choice.Label)
+	switch {
+	case o.key >= "1" && o.key <= "9":
+		return o.key + " " + label
+	case o.now:
+		return tab + o.key + " " + label
+	}
+	return tab + o.key + " enter " + label
+}
+
+// diffCount counts the added and removed lines of one file's diff.
+func diffCount(diff string) (plus, minus int) {
+	inside := false
+	for line := range strings.SplitSeq(diff, "\n") {
+		switch {
+		case strings.HasPrefix(line, "@@"):
+			inside = true
+		case inside && strings.HasPrefix(line, "+"):
+			plus++
+		case inside && strings.HasPrefix(line, "-"):
+			minus++
+		}
+	}
+	return plus, minus
+}
+
 func attentionDiffRows(diff string, width int) []threadRow {
 	l := ThreadLayout{view: ThreadView{Cols: width + 2}}
+	head := true // git's own lines before the first change of the file
 	for line := range strings.SplitSeq(strings.TrimSuffix(threadClean(redaction.Private(diff)), "\n"), "\n") {
+		head = head && !strings.HasPrefix(line, "@@")
+		if head && (strings.HasPrefix(line, "diff --git ") || strings.HasPrefix(line, "index ") || strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ ")) {
+			continue
+		}
 		tone := threadDim
 		if strings.HasPrefix(line, "+") {
 			tone = threadOK

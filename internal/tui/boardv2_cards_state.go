@@ -57,6 +57,8 @@ type v2CardState struct {
 	codexCard *control.CodexCard
 	// imported is the question about imported memories (imported_memories_card.go).
 	imported importedMemoriesAsk
+	// state is a low limit and a finished run (console_state_cards.go).
+	state stateCards
 	// shown is the v2 screen the last Board paint drew; "" when the
 	// classic Board or a view drew it (boardv2_paint.go).
 	shown vm.Screen

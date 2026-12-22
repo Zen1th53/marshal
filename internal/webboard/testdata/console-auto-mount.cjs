@@ -21,7 +21,7 @@ function board() {
   env.load = async path => {
     if (path !== "/console-auto-adapter.js") return load(path);
     p.imports.push(path);
-    const source = read("page/console-auto.js") + "\n" + read("page" + path);
+    const source = read("page/console-auto.js").replace('import "./console-marks.js";', read("page/console-marks.js")) + "\n" + read("page" + path);
     return vm.runInContext("(() => {" + source.replace(/^import .*$/m, "").replace(/^export /gm, "") +
       "\nreturn {mountConsoleAutoAdapter};})()", env);
   };
@@ -271,7 +271,7 @@ test("missing sources, skipped review and session loss never expose active contr
   p.frame.plan.stages = [{name: "review", state: "skipped"}];
   p.show();
   assert.match(p.auto.textContent, /Done, unchecked/);
-  assert.match(p.auto.textContent, /ReviewSkipped/);
+  assert.match(p.auto.textContent, /Reviewskipped/);
   assert.doesNotMatch(p.auto.textContent, /passed/i);
   p.env.loseSession();
   assert.ok(!p.auto.firstChild);
@@ -348,7 +348,7 @@ test("a task count is progress, never the goal", async () => {
   await p.enter();
   const name = p.auto.querySelector("h3");
   assert.ok(name.hidden);
-  assert.match(p.auto.querySelector("ol").textContent, /^DeliverPending$/);
+  assert.match(p.auto.querySelector("ol").textContent, /^Deliver○ queued$/);
   p.frame.plan.goal = "Build the parser";
   p.frame.activity = [{text: "Told the Marshal: read the inbox"}, {text: "Plan approved"}];
   p.show();

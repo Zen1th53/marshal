@@ -1069,7 +1069,10 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 	c := w.composerChat()
 	w.composerSync(c)
 	view := console.ThreadView{Cols: cols - 1, ASCII: !v.unicode()}
-	facts := w.composerFacts(c, view)
+	inConsole, facts := w.mountedConsole() != nil && w.mountedConsole().focus != nil, ""
+	if !inConsole {
+		facts = w.composerFacts(c, view)
+	}
 	hint := w.composerHint()
 	sep := v.uniOr(" · ", " - ")
 
@@ -1080,7 +1083,12 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 		return v.fg(tone, PadCell(" "+Truncate(w.composerSafe(text), cols-1), cols))
 	}
 	var above, menu []string
-	above = append(above, row("dim", facts))
+	if !inConsole {
+		// The Console says the same on its status line.
+		above = append(above, row("dim", facts))
+	} else if c.id != "" && c.facts != nil && c.facts.SignedIn != nil && !*c.facts.SignedIn {
+		above = append(above, row("dim", c.name()+" is not signed in"))
+	}
 	if s.setting != "" {
 		above = append(above, row("accent", "Setting "+s.setting+v.uniOr("…", "...")))
 	}

@@ -148,12 +148,11 @@ func TestPanelsPaletteParity(t *testing.T) {
 	var called string
 	c.Chat = func() { called = "Chat" }
 	c.Reviews = func() { called = "Reviews" }
-	c.Limits = func() { called = "Limits" }
 	c.Settings = func() { called = "Settings" }
 	c.OpenArchitectureWeb = func() { called = "Architecture in the Web" }
 	// The Web feature list, excluding only the disabled label. Local
 	// destinations must work without the Web opener.
-	want := []string{"Chat", "Architecture in the Web", "Logs", "Tasks and lanes", "Reviews", "Limits", "Host", "Settings"}
+	want := []string{"Limits and host", "Runs", "Chat", "Architecture in the Web", "Logs", "Tasks and lanes", "Reviews", "Host", "Settings"}
 	var got []string
 	for _, item := range c.Items(true, "") {
 		if !item.Focusable() {
@@ -164,7 +163,7 @@ func TestPanelsPaletteParity(t *testing.T) {
 		if !p.Choose(c, "", item) {
 			t.Fatal(item)
 		}
-		if local := map[string]panelAction{"Logs": showLogs, "Tasks and lanes": showTasks, "Host": showHost}[item.Label]; local != noAction {
+		if local := map[string]panelAction{"Logs": showLogs, "Tasks and lanes": showTasks, "Host": showHost, "Runs": showRuns, "Limits and host": showLimits}[item.Label]; local != noAction {
 			if p.active != local || called != "" {
 				t.Fatal(item)
 			}

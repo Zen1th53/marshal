@@ -247,7 +247,7 @@ func TestOldWorkersWaitBehindWhatNext(t *testing.T) {
 	}
 	w.dismissV2Card("next:one")
 	_, rev := shownOldWorkers(t, w)
-	w.boardUI.decisionRev, w.boardUI.homeYesAt = rev, time.Now()
+	w.boardUI.decisionRev, w.boardUI.cardAt = rev, time.Now()
 	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'n', At: time.Now().Add(-time.Second)}) {
 		t.Error("the early key went elsewhere")
 	}

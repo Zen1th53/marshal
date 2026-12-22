@@ -65,7 +65,7 @@ func TestCodexSlashCommands_WithAttachedAuthority(t *testing.T) {
 	if err != nil {
 		t.Fatalf("/codex doctor: %v", err)
 	}
-	if !strings.Contains(docOut, "CODEX DOCTOR DIAGNOSTICS") || !strings.Contains(docOut, "Overall Status:") {
+	if !strings.Contains(docOut, "Codex doctor: 2 checks, none needs attention.") {
 		t.Fatalf("unexpected /codex doctor output:\n%s", docOut)
 	}
 

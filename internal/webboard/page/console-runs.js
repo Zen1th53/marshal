@@ -151,8 +151,10 @@ function createConsoleRuns(dependencies) {
   }
 
   // The shared mark and word of a state. States of a task that the table does
-  // not have, such as review, keep their own word.
+  // not have, such as review, keep their own word. So does waiting: a built task
+  // that waits for its merge is not queued.
   function marked(state) {
+    if (state === "waiting") return state;
     const mark = globalThis.consoleMarks?.of(state);
     return mark && (mark.word !== "unknown" || state === "unknown") ? mark.glyph + " " + mark.word : state;
   }

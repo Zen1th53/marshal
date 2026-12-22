@@ -89,18 +89,16 @@ func TestConsoleOwnerTypedAttachment(t *testing.T) {
 	statusPress(t, w, "\x0b")
 	var rows []string
 	for _, action := range w.palette.filtered {
-		if action.panel != nil {
-			rows = append(rows, strings.TrimSpace(action.Shortcut+" "+action.Title))
-		}
+		rows = append(rows, strings.TrimSpace(action.Shortcut+" "+action.Title))
 	}
-	for _, want := range []string{"a Advanced on or off", "Chat", "o Architecture in the Web", "l Logs", "t Tasks and lanes", "Limits", "h Host", "Settings"} {
+	for _, want := range []string{"A Turn Advanced off", "o Architecture in the Web", "L Logs", "t Tasks and lanes", "h Host"} {
 		if !slices.Contains(rows, want) {
 			t.Errorf("Ctrl+K lacks %q: %q", want, rows)
 		}
 	}
 	statusPress(t, w, "\x1b", "?")
 	help := strings.Join(consoleOwnerFrame(w), "\n")
-	for _, want := range []string{"a  Advanced on or off", "l  Logs", "t  Tasks and lanes", "h  Host", "o  Architecture in the Web"} {
+	for _, want := range []string{"Keys", "advanced on or off", "logs, lanes, host", "architecture, in the Web"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help lacks %q\n%s", want, help)
 		}

@@ -44,8 +44,13 @@ func waitingIdentity(parts ...string) string {
 }
 
 func (q *attentionQueue) add(w *Workspace, card vm.Decision, where string) {
+	q.addTree(w, card, where, "")
+}
+
+// addTree adds a card about the hand-in tree, whose diff the card can open.
+func (q *attentionQueue) addTree(w *Workspace, card vm.Decision, where, tree string) {
 	w.cleanAttentionCard(&card)
-	it := console.AttentionItem{Card: card, Where: w.redactedLabel(where)}
+	it := console.AttentionItem{Card: card, Where: w.redactedLabel(where), Tree: tree}
 	if q.has(it.ID()) {
 		return
 	}
@@ -112,7 +117,7 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			if turn.cut && turn.refused == "" && turn.cutOff.Kept != "" {
 				card.Lines = append(card.Lines, vm.CardLine{Text: turn.cutOff.KeptLine(), Tone: vm.ToneMuted})
 			}
-			q.add(w, card, where)
+			q.addTree(w, card, where, in.manualTree(turn))
 		}
 	}
 	keys := map[string]bool{}
@@ -195,7 +200,7 @@ func deferredCard(d v2Decision) v2Decision {
 // submitWaiting runs the choices that share the Board's own handlers. Their
 // outcome is the Board's answer, shown above the prompt, and the card stays
 // until the Board says the step is settled.
-func (a *consoleAttention) submitWaiting(q attentionQueue, d v2Decision, choice vm.Choice) (console.AttentionResult, bool) {
+func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionID, d v2Decision, choice vm.Choice) (console.AttentionResult, bool) {
 	w := a.w
 	switch choice.ID {
 	case manualTurnChoice, pauseContinueChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm":
@@ -215,7 +220,9 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, d v2Decision, choice 
 		}
 		w.clickChange(strings.TrimPrefix(choice.ID, "change."))
 	case "requirements.confirm":
-		if err := w.confirmRequirementsCard(d); err != nil {
+		if err := w.confirmRequirementsCard(d); stillInHost(err) != nil {
+			return a.waitForHost(id, stillInHost(err)), true
+		} else if err != nil {
 			return console.AttentionResult{Feedback: err.Error()}, true
 		}
 	case "architecture.open":

@@ -49,9 +49,6 @@ const stillHereAfterStop = "Still here."
 const leaveAfterWork = "This terminal owns running work. Use Stop or let it finish, then leave with q."
 const stopEverythingAsk = "Leave this terminal? Press Enter a moment later, or Esc to stay."
 
-// LeftHostNote is the last line in a terminal that left a Marshal host.
-const LeftHostNote = "You left Marshal. Nothing was stopped: running work goes on in the background. Run marshal in this folder to come back."
-
 // leaveAfterRunning is leaveAfterWork with the running steps named.
 func leaveAfterRunning(running []string) string {
 	if len(running) == 0 {

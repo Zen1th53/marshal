@@ -154,6 +154,7 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 	old := a.current()
 	had := len(a.items) > 0
 	wasSent := a.sent[old.ID()]
+	answering := a.choice.ID != "" || a.input.WantsText()
 	a.warning, a.controller = warning, c
 	a.items = slices.DeleteFunc(slices.Clone(items), func(it AttentionItem) bool {
 		return !it.Expires.IsZero() && !now.Before(it.Expires)
@@ -166,7 +167,8 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 	i := a.find(old.ID())
 	if i < 0 || !had {
 		a.selectItem(min(a.index, max(0, len(a.items)-1)))
-		if had && !wasSent && old.Card.Revision != "" && !old.Card.AnswerPending {
+		// Say it only to an owner who was answering the old request.
+		if had && answering && !wasSent && old.Card.Revision != "" && !old.Card.AnswerPending {
 			a.feedback = "Request changed or closed."
 		}
 	} else {
@@ -186,6 +188,18 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		a.cancel()
 	}
 	a.keys = keys
+}
+
+// Reopen withdraws the "sent" mark of a card whose answer was refused later, so
+// that it can be answered again. why is said on the card when it is the one shown.
+func (a *Attention) Reopen(id AttentionID, why string) {
+	if !a.sent[id] {
+		return
+	}
+	delete(a.sent, id)
+	if len(a.items) > 0 && a.current().ID() == id {
+		a.shown, a.feedback = false, why
+	}
 }
 
 func (a *Attention) find(id AttentionID) int {
@@ -223,7 +237,7 @@ func (a *Attention) Offers(key string) bool {
 
 // chatKey reports a card that leaves a plain Enter to the Marshal chat.
 func (it AttentionItem) chatKey() bool {
-	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice"
+	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice" || it.Card.Kind == "limit-low" || it.Card.Kind == "finished"
 }
 
 // Only offer actions present on the card. A return is distinct from
@@ -257,7 +271,7 @@ func (a *Attention) options() []attentionOption {
 			case c.Value == "deny":
 				o.key, o.action = "n", 'd'
 			}
-		case "old-workers.remove", "old-workers.keep", "old-workers.list":
+		case "old-workers.remove", "old-workers.keep", "old-workers.list", "limit-low.continue", "limit-low.wait", "finished.seen":
 			o.key = c.Key
 		case "card.choose":
 			switch {

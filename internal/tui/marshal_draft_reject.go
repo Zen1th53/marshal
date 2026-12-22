@@ -57,6 +57,9 @@ func (w *Workspace) clearDraftRejected() {
 }
 
 func (w *Workspace) draftRejectedNow() *draftRejectMark {
+	if w.followsHost() {
+		return w.attached.now().Faults.refusal()
+	}
 	d := &w.draftReject
 	d.mu.Lock()
 	defer d.mu.Unlock()
