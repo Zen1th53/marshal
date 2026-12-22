@@ -80,8 +80,8 @@ type Provider struct {
 }
 
 // Payload is version 1 of the automatic crash report. Field order and names
-// are the contract; there is no omitempty, because the server rejects
-// unknown fields and reads every other one.
+// are the contract: every field is always sent, and the server rejects any
+// other.
 type Payload struct {
 	Schema        int        `json:"schema"`
 	ReportID      string     `json:"report_id"`

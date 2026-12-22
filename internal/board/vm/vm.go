@@ -1,6 +1,6 @@
 // Package vm is the Board's view model: everything the Board v2 screens show,
-// as plain data. Renderers read a Board and never reach into the store, the
-// runtime; collectors fill a Board from those sources. A zero value
+// as plain data. Renderers read a Board and never reach into the store or
+// the runtime; collectors fill a Board from those sources. A zero value
 // means "not known yet" and renders as a dash, so a screen can be drawn before
 // every collector is wired.
 package vm
