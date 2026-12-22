@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/tui"
-	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
 // `marshal <provider> login` signs in without the Board: the provider's own
@@ -55,7 +54,7 @@ func (c *command) signInHere(ctx context.Context, provider string) (string, erro
 	if host == nil {
 		app.UseSavedCodexHome()
 	}
-	env := workerenv.Host(os.Environ())
+	env := tui.SignInEnvironment()
 	fmt.Fprintf(c.stderr, "%s's own program follows. Leave it when you are signed in.\n", provider)
 	finished, runErr := tui.RunTerminalProgram(ctx, argv, env, c.canonicalRoot(ctx))
 	if finished && len(argv) == 1 {

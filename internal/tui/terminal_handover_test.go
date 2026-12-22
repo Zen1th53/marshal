@@ -19,14 +19,15 @@ import (
 // and dies with the terminal in disorder the third.
 const signInStandIn = `#!/bin/sh
 if [ "$2" = status ]; then
-  if [ -f "$SIGNIN_DIR/in" ]; then echo "Logged in"; exit 0; fi
+  if [ -f "@DIR/in" ]; then echo "Logged in"; exit 0; fi
   echo "Not logged in" >&2; exit 1
 fi
-echo x >> "$SIGNIN_DIR/runs"
-case $(wc -l < "$SIGNIN_DIR/runs" | tr -d ' ') in
+[ "$*" = login ] || exit 1
+echo x >> "@DIR/runs"
+case $(wc -l < "@DIR/runs" | tr -d ' ') in
 1) stty -echo; echo "CODE PLEASE"; read -r code; stty echo
-   [ "$code" = "$SIGNIN_CODE" ] || exit 3
-   touch "$SIGNIN_DIR/in";;
+   [ "$code" = "@CODE" ] || exit 3
+   touch "@DIR/in";;
 2) echo "WAITING HERE"; sleep 60;;
 3) stty raw -echo; printf '\033[?1049h\033[?1000hBROKEN'; kill -9 $$;;
 esac
@@ -38,6 +39,8 @@ esac
 func TestSignInProgramHasTheTerminalAlone(t *testing.T) {
 	dir := os.Getenv("SIGNIN_DIR")
 	if dir != "" {
+		// Set here: the test program takes the providers off its PATH first.
+		t.Setenv("PATH", filepath.Join(dir, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 		w := emptyBoardWorkspace(t)
 		w.terminal = NewTerminal(os.Stdin, os.Stdout)
 		w.uiEvents = make(chan func(), 64)
@@ -72,14 +75,16 @@ func TestSignInProgramHasTheTerminalAlone(t *testing.T) {
 	}
 
 	dir = t.TempDir()
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(signInStandIn), 0o700); err != nil {
+	const code = "marked-q-7431"
+	if err := os.Mkdir(filepath.Join(dir, "bin"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	const code = "marked-q-7431"
+	if err := os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte(strings.NewReplacer("@DIR", dir, "@CODE", code).Replace(signInStandIn)), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	term := ptyharness.Start(t, ptyharness.Options{Cols: 140, Rows: 40, Timeout: 20 * time.Second,
 		Env: append(os.Environ(), "SIGNIN_DIR="+dir, "SIGNIN_CODE="+code, "MARSHAL_WEB_OPEN=0",
-			"CODEX_HOME="+dir, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))},
+			"CODEX_HOME="+dir)},
 		os.Args[0], "-test.run=^TestSignInProgramHasTheTerminalAlone$")
 	boardUp := func(screen string) bool {
 		return strings.Contains(screen, "MARSHAL") && !strings.Contains(screen, "own program")
@@ -100,7 +105,12 @@ func TestSignInProgramHasTheTerminalAlone(t *testing.T) {
 	}
 
 	run("1")
-	term.WaitText("CODE PLEASE")
+	term.WaitFor("the program's question", func(screen string) bool {
+		if early, err := os.ReadFile(filepath.Join(dir, "answer1")); err == nil {
+			t.Fatalf("the sign-in ended without its program: %s", early)
+		}
+		return strings.Contains(screen, "CODE PLEASE")
+	})
 	if on := term.ModesOn(); len(on) != 0 {
 		t.Fatalf("the program found the terminal with %v switched on", on)
 	}
