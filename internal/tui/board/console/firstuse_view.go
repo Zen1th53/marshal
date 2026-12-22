@@ -105,6 +105,11 @@ func (c *FirstUseCard) lines(v FirstUseView, actions FirstUseActions, compact bo
 		if actions.Copy != nil {
 			hint = "  " + string(t.Key) + " copy"
 		}
+		// A link has no space to break at. Copy takes it whole.
+		for !t.Command && len(text) > width {
+			line(text[:width], fuNormal)
+			text = text[width:]
+		}
 		if uniseg.StringWidth(text+hint) <= width {
 			row(text, fuNormal, hint, fuAccent)
 			return

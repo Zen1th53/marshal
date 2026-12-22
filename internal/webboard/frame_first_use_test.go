@@ -66,7 +66,7 @@ func TestFrameFirstUseUnknown(t *testing.T) {
 		vm.ProviderLimits{Provider: "opencode", Dispatch: true, State: "untrusted"},
 		vm.ProviderLimits{Provider: "codex", Dispatch: true, State: vm.LimitUsable, Err: "/private/error"},
 	)
-	const want = `{"engines":[{"label":"Antigravity","state":"unknown"},{"label":"Claude","state":"missing","reason":"Claude was not found on PATH.","install":"curl -fsSL https://claude.ai/install.sh | bash"},{"label":"OpenCode (worker only)","state":"unknown"},{"label":"Codex","state":"unknown"}]}`
+	const want = `{"engines":[{"label":"Antigravity","state":"unknown"},{"label":"Claude","state":"missing","reason":"Claude was not found on PATH.","install":"https://code.claude.com/docs/en/setup"},{"label":"OpenCode (worker only)","state":"unknown"},{"label":"Codex","state":"unknown"}]}`
 	if got != want {
 		t.Fatalf("ambiguous or unreliable readiness: %s", got)
 	}
