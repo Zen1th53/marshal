@@ -326,54 +326,31 @@ func TestCodexProjectTrust(t *testing.T) {
 	}
 }
 
-// Opening Codex, and asking for it again while it runs, leaves one rule; it
-// survives Marshal's restart with the session and goes when that ends.
-func TestCodexRuleFollowsTmuxSession(t *testing.T) {
-	w := realTmuxWorkspace(t)
+// A Codex session of an earlier Marshal that still runs keeps its rule, though
+// nothing takes the session over. The rule goes once the session has ended.
+func TestCodexRuleStaysWhileItsSessionRuns(t *testing.T) {
+	root := t.TempDir()
 	t.Setenv("CODEX_HOME", t.TempDir())
-	panes, err := tmux.ListPanes(t.Context(), w.tmuxSession)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(w.workDir, ".codex", "rules", codexRulePrefix+"1.rules")
+	path := filepath.Join(root, ".codex", "rules", codexRulePrefix+"1.rules")
 	ruleWrite(t, path, fmt.Sprintf("%s# marshal-pid=%d folders=2\n%s", codexRuleMarker, deadPID(t), marshal.CodexRootDenyRule()))
-	if err := saveAgentRecord(w.workDir, w.tmuxSession, &activeTmuxAgent{id: "codex", role: "worker", provider: "codex", paneID: panes[0].PaneID, pid: panes[0].PID, briefingDir: &briefingDir{codexRule: path}}); err != nil {
+	record := &activeTmuxAgent{id: "codex", role: "worker", provider: "codex", paneID: "%7", pid: os.Getpid(), briefingDir: &briefingDir{codexRule: path}}
+	if err := saveAgentRecord(root, tmux.SessionName(root), record); err != nil {
 		t.Fatal(err)
 	}
-	w.recoverSurvivingWorkers(w.workDir)
-	sweepCodexRules(w.workDir)
-	w.tmuxMu.Lock()
-	a := w.tmuxActiveWins["codex"]
-	w.tmuxMu.Unlock()
-	if a == nil || a.briefingDir == nil || a.briefingDir.codexRule != path {
-		t.Fatalf("the surviving session's rule was not taken over: %+v", a)
-	}
+	w := NewWorkspace(nil, "project", "session")
+	w.workDir = root
+	defer w.Close()
+	w.recoverSurvivingWorkers(root)
+	sweepCodexRules(root)
 	if _, _, exact, ok := readCodexRule(path); !ok || !exact {
-		t.Fatal("the surviving session lost its rule")
+		t.Fatal("the running session lost its rule")
 	}
-	a.cancel()
-	<-a.doneChan
-	cleanupMarshalMCP(a.briefingDir)
-	ruleGone(t, filepath.Join(w.workDir, ".codex"))
-}
-
-// A chat that cannot be taken over is closed, and its rule goes with it.
-func TestCodexRuleGoesWithRetiredChat(t *testing.T) {
-	w := realTmuxWorkspace(t)
-	t.Setenv("CODEX_HOME", t.TempDir())
-	if err := saveChatBinding(w.workDir, chatBinding{Provider: "codex", Binary: "/bin/true"}); err != nil {
+	record.pid = deadPID(t)
+	if err := saveAgentRecord(root, tmux.SessionName(root), record); err != nil {
 		t.Fatal(err)
 	}
-	recordedCodexRule(t, w, "marshal-chat")
-	w.recoverSurvivingWorkers(w.workDir)
-	w.tmuxMu.Lock()
-	adopted := w.tmuxActiveWins["marshal-chat"]
-	w.tmuxMu.Unlock()
-	if adopted != nil {
-		adopted.cancel()
-		t.Fatal("the chat was adopted")
-	}
-	ruleGone(t, filepath.Join(w.workDir, ".codex"))
+	sweepCodexRules(root)
+	ruleGone(t, filepath.Join(root, ".codex"))
 }
 
 // With a shared execution host quitting leaves the chat open. Its rule stays

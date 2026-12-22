@@ -1,24 +1,35 @@
 package tui
 
 import (
-	"context"
 	"encoding/json"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"io"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
 )
 
+// relayLatestPath is the file that holds the end of what the worker shown as id
+// printed, or "". The ID joins its run and task (taskEvidenceIdentifier), and
+// both can hold a dash.
 func relayLatestPath(root, id string) string {
-	return filepath.Join(root, statepath.DirName, "evidence", id+"-relay-latest.txt")
+	name, ok := strings.CutPrefix(id, "task-")
+	for i := 0; ok && i < len(name); i++ {
+		if name[i] == '-' {
+			if path := app.WorkerOutputFile(root, name[:i], name[i+1:], time.Time{}); path != "" {
+				return path
+			}
+		}
+	}
+	return ""
 }
 
-// relayTail is how much of a relay file's end providerWait reads.
-const relayTail = 16 << 10
+// workerOutputTail is how much of the end of a worker's output providerWait reads.
+const workerOutputTail = 16 << 10
 
-// providerWait is the notice the end of the worker's relay output at path
+// providerWait is the notice the end of the worker's saved output at path
 // gives when its provider is retrying, out of capacity or rate limited: ""
 // when the latest event shows progress or the file cannot be read. It reads
 // on the Board's refresh, never while painting.
@@ -32,7 +43,7 @@ func providerWait(provider, path string) string {
 	if err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
-	buf := make([]byte, min(st.Size(), relayTail))
+	buf := make([]byte, min(st.Size(), workerOutputTail))
 	if _, err := f.ReadAt(buf, st.Size()-int64(len(buf))); err != nil && err != io.EOF {
 		return ""
 	}
@@ -90,31 +101,4 @@ func providerWaitText(provider, out string) string {
 		return text
 	}
 	return ""
-}
-
-type taskRelayView struct{ root, id string }
-type taskRelayViewKey struct{}
-
-// The relay is only a view: raw provider output remains evidence, and its
-// exit cannot certify task success. The driver publishes the outcome separately.
-func taskRelayCommand(relay, socket, root, id string) []string {
-	evidence := filepath.Join(root, statepath.DirName, "evidence", id+"-relay-latest.txt")
-	return []string{"/bin/sh", "-c", `
-printf 'Task worker running. Result pending.\nF11: Control centre\n'
-"$1" STDIO "UNIX-CONNECT:$2" >> "$3" 2>&1
-while [ ! -s "$4" ]; do sleep 0.1; done
-code=$(cat "$4")
-printf '\033[2J\033[H'
-if [ "$code" = 0 ]; then
-  printf 'Status: completed (worker exit 0)\nSummary: Worker finished; review and verification determine acceptance.\n'
-else
-  printf 'Status: failed (worker exit %s)\nSummary: Worker did not complete successfully.\n' "$code"
-fi
-printf 'Full output: %s\nF11: Control centre\n' "$3"
-exec sleep 2147483647
-`, "marshal-task-view", relay, socket, evidence, agentOutcomePath(root, id)}
-}
-
-func withTaskRelayView(ctx context.Context, root, id string) context.Context {
-	return context.WithValue(ctx, taskRelayViewKey{}, taskRelayView{root, id})
 }

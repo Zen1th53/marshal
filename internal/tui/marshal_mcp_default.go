@@ -11,10 +11,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-func configureWorkerDriverExtreme(d driver.Driver, _ string, _ *activeTmuxAgent) driver.Driver {
-	return d
-}
-
 // nativeMarshalAuthority is false in the default edition: interactive
 // Marshal sessions use the token-scoped session memory server.
 const nativeMarshalAuthority = false
