@@ -23,6 +23,9 @@ const ownerPlanGate = false
 // that waits for the owner's browser Accept, nil when none does. Without a
 // live Marshal launch nothing can bind the owner's Accept, so nothing waits.
 func (w *Workspace) readPendingContract(ctx context.Context) (*gateContract, error) {
+	if w.attachedWindow() {
+		return w.attached.now().Contract, nil // the planner's launch is the host's
+	}
 	w.mu.RLock()
 	rt := w.runtime
 	w.mu.RUnlock()

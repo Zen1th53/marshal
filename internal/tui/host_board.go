@@ -23,12 +23,16 @@ type HostBoard struct {
 	once      sync.Once
 }
 
+// hostSession is the session of the host's Board, and of every window that was
+// not opened by the name of another one.
+const hostSession = "default-session"
+
 func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost) (*HostBoard, error) {
 	if runtime == nil || host == nil || !runtime.IsLifecycleOwner() {
 		return nil, model.ErrUnavailable
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	w := NewWorkspace(runtime.Store(), runtime.ProjectID(), "default-session")
+	w := NewWorkspace(runtime.Store(), runtime.ProjectID(), hostSession)
 	w.workDir = runtime.ProjectRoot()
 	w.out = io.Discard
 	w.uiEvents = make(chan func(), 64)
@@ -40,8 +44,14 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 		board.Close()
 		return nil, err
 	}
+	w.hostCommands.started = time.Now()
+	if err := host.BindOwnerCommands(w.runOwnerCommand); err != nil {
+		board.Close()
+		return nil, err
+	}
 	_ = w.RefreshState(ctx)
 	w.refreshHostBoardRun(ctx)
+	w.startHostView(ctx)
 	w.resumeDeferredOwnerOrders()
 	// Web actions still pass through one serialized controller loop. It owns
 	// no terminal, input reader or browser opener.
