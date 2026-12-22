@@ -33,6 +33,7 @@ type ExecutionHost struct {
 	proposalDispatches     map[string]*hostProposalDispatch
 	proposalControl        *LocalControl
 	manualPlanning         func(context.Context, control.Command, control.ManualPlanning) (control.ManualPlanningResult, error)
+	chatOpener             HostChatOpener
 	brokers                HostBrokers
 	permissions            map[string]permission.Request
 	latest                 string

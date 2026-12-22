@@ -462,6 +462,7 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
+			withChatHost(t, w)
 			fake := &fakeChat{sent: make(chan string, 4), events: make(chan chattransport.Event, 4)}
 			probe, transport := nativeChatProbe, nativeChatTransport
 			nativeChatProbe = func(context.Context, string, string) error { return nil }
@@ -511,6 +512,7 @@ func (c *workModeChatFixture) Start(_ context.Context, s chattransport.Session) 
 
 func installWorkModeChats(t *testing.T, w *Workspace, root string) func() []*workModeChatFixture {
 	t.Helper()
+	withChatHost(t, w)
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.171.0")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
