@@ -16681,8 +16681,8 @@
     },
     {
       "path": "internal/tui/board/console/firstuse_test.go",
-      "sha256": "54c523787478cf9e2650eb5d3f2dda62d30434fe4a067f4a6b9136fa24cd5f61",
-      "bytes": 11058
+      "sha256": "aa5293dbb8b8aa40b708c03f00c207a1d93934eae05129b9ee65b1e0009387d6",
+      "bytes": 11089
     },
     {
       "path": "internal/tui/board/console/firstuse_view.go",

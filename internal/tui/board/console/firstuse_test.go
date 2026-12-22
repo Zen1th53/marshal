@@ -341,7 +341,7 @@ func TestFirstUseMixedReasons(t *testing.T) {
 	var c FirstUseCard
 	c.Update(b, firstUseSetup(true))
 	text := strings.Join(c.Render(v, a), "\n")
-	for _, want := range []string{"Claude was not found", "Antigravity (agy) isn't on PATH.", "OpenCode was not found", "OpenCode (worker only) missing", "codex was not found", "$ npm", "$ curl", "https://antigravity.google", "https://opencode.ai", "c copy", "2 copy", "3 copy", "4 copy", "1 Check again"} {
+	for _, want := range []string{"Claude was not found", "Antigravity (agy) isn't on PATH.", "OpenCode was not found", "OpenCode (worker only) missing", "codex was not found", "$ npm", "https://code.claude.com/docs/en/setup", "https://antigravity.google", "https://opencode.ai", "c copy", "2 copy", "3 copy", "4 copy", "1 Check again"} {
 		if strings.Count(text, want) != 1 {
 			t.Fatalf("want one %q in %s", want, text)
 		}
