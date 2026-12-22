@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -387,7 +388,7 @@ func TestHandInMatchesTodaysCommand(t *testing.T) {
 			if got.CheckResults[0].ResultCommit != got.ResultCommit {
 				t.Fatalf("the check ran on another commit: %+v", got.CheckResults)
 			}
-			if len(got.RuntimeObserved) != 2 || got.RuntimeObserved[0].ExitCode != 0 || got.RuntimeObserved[1].Command != "test -f real.txt" {
+			if len(got.RuntimeObserved) != 3 || got.RuntimeObserved[0].ExitCode != 0 || got.RuntimeObserved[2].Command != "test -f real.txt" {
 				t.Fatalf("observed: %+v", got.RuntimeObserved)
 			}
 			if a, b := eventKinds(t, got.RuntimeObserved[0].Output), eventKinds(t, want.RuntimeObserved[0].Output); !slices.Equal(a, b) {
@@ -396,10 +397,15 @@ func TestHandInMatchesTodaysCommand(t *testing.T) {
 			if masked := manual && marshal.ManualSafeguardsOptional; masked != (got.RuntimeObserved[0].Command == want.RuntimeObserved[0].Command) {
 				t.Fatalf("command %q, today %q", got.RuntimeObserved[0].Command, want.RuntimeObserved[0].Command)
 			}
-			// What may differ: the commits, and the launch command itself.
+			// What may differ: the commits, the launch command itself and the time it took.
+			took := regexp.MustCompile(`"duration_ms":[1-9][0-9]*`)
 			same := func(h marshal.HandIn) string {
 				h.BaseCommit, h.ResultCommit, h.CheckResults[0].ResultCommit = "", "", ""
 				h.RuntimeObserved[0].Command, h.RuntimeObserved[0].Output = "", ""
+				if !took.MatchString(h.RuntimeObserved[1].Output) {
+					t.Fatalf("no process time in %+v", h.RuntimeObserved[1])
+				}
+				h.RuntimeObserved[1].Output = took.ReplaceAllString(h.RuntimeObserved[1].Output, "")
 				raw, err := json.MarshalIndent(h, "", " ")
 				if err != nil {
 					t.Fatal(err)
