@@ -4,11 +4,14 @@ package workerlaunch_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -152,13 +155,13 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 	args := argv[1:]
 	// The client's own report of the refusal shows that the launch worked and
 	// that the socket, not something else, was out of reach.
-	assertGate := func(t *testing.T, output []byte) {
+	assertGate := func(t *testing.T, check error) {
 		t.Helper()
 		if _, err := os.Stat(marker); !os.IsNotExist(err) {
 			t.Fatalf("production worker reached external owner socket: %v", err)
 		}
-		if err := socket.CheckRefused(output); err != nil {
-			t.Fatal(err)
+		if check != nil {
+			t.Fatal(check)
 		}
 		if !credential.ExclusionProven() {
 			t.Fatalf("socket proof failed: %s", credential.ExclusionReason())
@@ -174,7 +177,7 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 			t.Fatalf("worker launch control: %+v %v", control, err)
 		}
 		result, _ := manager.Run(ctx, adapter.Command{Path: client, Args: args})
-		assertGate(t, result.Stdout)
+		assertGate(t, socket.CheckRefused(result.Stdout))
 	})
 	t.Run("final-verifier", func(t *testing.T) {
 		if !sandbox.HostExecutionPreferred() && runtime.GOOS != "linux" {
@@ -184,9 +187,17 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 		if err != nil || control.ExitCode != 0 || string(control.Stdout) != "confined\n" {
 			t.Fatalf("verification launch control: %+v %v", control, err)
 		}
-		// The verifier may also report the refused socket as an error.
-		result, _ := worker.RunVerification(ctx, directory, append([]string{client}, args...), 10*time.Second, 4096)
-		assertGate(t, result.Stdout)
+		result, err := worker.RunVerification(ctx, directory, append([]string{client}, args...), 10*time.Second, 4096)
+		// The sandboxed verifier stops at the refused connection and reports it
+		// itself, before the client can.
+		if err != nil && strings.Contains(err.Error(), "verification socket refused") {
+			if !strings.Contains(err.Error(), fmt.Sprintf("Operation:%d", syscall.SYS_CONNECT)) {
+				t.Fatalf("verifier refused something other than the connection: %v", err)
+			}
+			assertGate(t, socket.CheckUntouched())
+			return
+		}
+		assertGate(t, socket.CheckRefused(result.Stdout))
 	})
 
 	t.Run("native", func(t *testing.T) {
@@ -200,7 +211,7 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 			t.Fatal(ctx.Err())
 		}
 		observed, _, _ := handle.Outcome()
-		assertGate(t, []byte(observed.Output))
+		assertGate(t, socket.CheckRefused([]byte(observed.Output)))
 	})
 	t.Run("chat-stream", func(t *testing.T) {
 		process, err := (chattransport.ExecRunner{}).Start(ctx, client, directory, args, os.Environ())
@@ -214,6 +225,6 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = process.Wait()
-		assertGate(t, output)
+		assertGate(t, socket.CheckRefused(output))
 	})
 }
