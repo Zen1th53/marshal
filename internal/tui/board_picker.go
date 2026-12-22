@@ -155,8 +155,9 @@ func firstRunText(wk vm.Worker) string {
 // firstRunView is what the launch screen reads of the Board for its first-run
 // parts.
 type firstRunView struct {
-	rows []firstRunRow
-	ask  bool
+	rows   []firstRunRow
+	ask    bool
+	signIn string // the provider g signs in to, "" for none
 }
 
 // firstRunAsking is whether the first-run screen still waits on the usage
@@ -551,8 +552,8 @@ func (w *Workspace) closePicker() bool {
 }
 
 // handlePickerKey answers the launch screen. It has nothing to choose, so it
-// takes the keys of the sign-in screen: r checks again, Enter goes on to the
-// Board without a Marshal chat, and q goes to the global quit. y and t answer
+// takes the keys of the sign-in screen: g signs in to a provider in this
+// terminal, r checks again, Enter goes on to the Board without a Marshal chat, and q goes to the global quit. y and t answer
 // the usage counts question (handleFirstRunKey); the Board's other single keys
 // are swallowed. Function keys and Ctrl chords go on to the global keys.
 func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
@@ -567,6 +568,11 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 		// q asks before quitting even while the screen waits.
 		w.requestQuitKey(context.Background(), ev)
 		return true
+	case ev.Type == KeyRune && ev.Rune == 'g':
+		if homeSignIn(w.boardV2()) != "" {
+			w.settleKey(ev, w.openSignIn)
+		}
+		return true
 	case ev.Type == KeyRune && ev.Rune == 'r':
 		w.closePicker()
 		w.retryLaunchCheck()
@@ -579,7 +585,7 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 		w.requestRepaint()
 		return true
 	}
-	// The screen takes only r, y, t, Enter and q among the keys.
+	// The screen takes only g, r, y, t, Enter and q among the keys.
 	return ev.Type == KeyRune || ev.Type == KeyEsc
 }
 
@@ -662,6 +668,9 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 	}
 	out = append(out, "")
 	keys := "[r] check again · [Enter] continue to the Board · [q] quit"
+	if v.first.signIn != "" {
+		keys = "[g] sign in to " + v.first.signIn + " · " + keys
+	}
 	if v.first.ask {
 		keys = "[y] keep usage counts on · [t] turn them off · " + keys
 	}
