@@ -5171,8 +5171,8 @@
     },
     {
       "path": "internal/app/native_task_transport.go",
-      "sha256": "0f233956fac0db6af7dce5d512f57630990f784025d58b07b865e95d123db5e5",
-      "bytes": 17776
+      "sha256": "af321efda64d891a0d5e0928418b49b45e4f1d6c6c031d07fc5157fe22b5d5d7",
+      "bytes": 18086
     },
     {
       "path": "internal/app/native_task_transport_test.go",
@@ -18541,8 +18541,8 @@
     },
     {
       "path": "internal/tui/codex_root_rule_test.go",
-      "sha256": "9e93964209b69bcdc4aecef75e46f712050a65e47f7e736a933d4f480bbf0921",
-      "bytes": 15565
+      "sha256": "14a912e31f06ee14aa41527bb84d15c15e138ae2bc1c8b128a0c0b1d1f907b26",
+      "bytes": 16729
     },
     {
       "path": "internal/tui/collaboration_pty_test.go",
@@ -19321,8 +19321,8 @@
     },
     {
       "path": "internal/tui/host_task_transport.go",
-      "sha256": "a4fb35e6d574b4f5d8e7ee048f8825b5bf005e12764b6f7d843d943582d4d94f",
-      "bytes": 9181
+      "sha256": "b8b2769f15900a22556bdfe18905988f8298567a307b90afd69117c424f6206f",
+      "bytes": 9380
     },
     {
       "path": "internal/tui/host_thermal_repair.go",
@@ -22676,8 +22676,8 @@
     },
     {
       "path": "internal/tui/worker_transport_test.go",
-      "sha256": "23f0325e7ba61da3ab7d3cddf4bfeaa8ca1e0cf8057192042670ae7372b6cffd",
-      "bytes": 17773
+      "sha256": "22c4a274fb1bdbbbf62faacb5beafc6c11b4642b9d8449fc2701e7c4ac8b0845",
+      "bytes": 18105
     },
     {
       "path": "internal/tui/workspace.go",

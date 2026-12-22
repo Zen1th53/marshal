@@ -230,6 +230,9 @@ func TestStopEndsWorkersByTheirProcess(t *testing.T) {
 			t.Errorf("evidence of %s = %q", run, text)
 		}
 	}
+	if text := workerInboxText(w); strings.Contains(text, "failed") {
+		t.Errorf("a stop is told as a failure:\n%s", text)
+	}
 	w.syncHostTasks()
 	if len(w.boardWorkers("first"))+len(w.boardWorkers("second")) != 0 {
 		t.Error("a stopped worker is still listed")
@@ -363,6 +366,12 @@ func TestWorkerIsTheSameInAnotherTerminal(t *testing.T) {
 		return w
 	}
 	first := open("first")
+	req := workerRequest(t, first, "RUN", "a")
+	// Opened in a folder below the project: everything still goes to the project.
+	first.workDir = filepath.Join(first.workDir, "below")
+	if err := os.Mkdir(first.workDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	gate, launches := filepath.Join(t.TempDir(), "release"), filepath.Join(t.TempDir(), "launches")
 	inner := shellWorker("echo started >> '" + launches + "'; while [ ! -e '" + gate + "' ]; do sleep .02; done; echo synthetic end")
 	service := &app.MarshalService{Drivers: map[string]driver.Driver{"test": inner}, GovernedDrivers: map[string]driver.Driver{"test": inner}}
@@ -373,7 +382,6 @@ func TestWorkerIsTheSameInAnotherTerminal(t *testing.T) {
 		}
 	}
 	d := service.Drivers["test"]
-	req := workerRequest(t, first, "RUN", "a")
 	h, err := d.Launch(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)

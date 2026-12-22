@@ -70,7 +70,8 @@ func (w *Workspace) wrapServiceDriversForTmux(service *app.MarshalService) {
 }
 
 func (w *Workspace) workerOptions(service *app.MarshalService, d driver.Driver) app.NativeTaskOptions {
-	root, binary := w.workDir, ""
+	// The project's folder: Marshal can be opened in a folder below it.
+	root, binary := w.providerRoot(), ""
 	if native, ok := d.(driver.Native); ok {
 		binary = native.Binary
 	}
@@ -144,6 +145,9 @@ func (w *Workspace) workerFinished(ctx context.Context, binary string, h *driver
 	defer w.syncHostTasks()
 	if app.IsManualAttemptStopped(context.Cause(ctx)) && (err == nil || errors.Is(err, context.Canceled)) {
 		return nil
+	}
+	if record.Outcome == app.NativeStoppedByOperator {
+		return nil // the owner stopped it: that is no failure to report
 	}
 	request := h.Request()
 	taskID, worker := request.Task.PlanTaskID, request.Task.Worker

@@ -42,6 +42,9 @@ type NativeTaskView struct {
 	Driver driver.Driver
 }
 
+// NativeStoppedByOperator is the outcome of a worker that StopTask ended.
+const NativeStoppedByOperator = "stopped by operator"
+
 type nativeTask struct {
 	view        NativeTaskView
 	options     NativeTaskOptions
@@ -53,8 +56,9 @@ type nativeTask struct {
 	cancel      context.CancelFunc
 	// ended is how the worker ended, once it did (guarded by the transport).
 	ended string
-	// stopping is a stop that was ordered (guarded by the transport).
-	stopping bool
+	// stopping is a stop that was ordered, and ownerStopped one that came
+	// through StopTask (guarded by the transport).
+	stopping, ownerStopped bool
 	// attemptMu orders the writes of the attempt record; nothing is written
 	// after the final one.
 	attemptMu    sync.Mutex
@@ -398,6 +402,9 @@ func (t *NativeTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.
 	n := t.transport
 	n.mu.Lock()
 	record := task.view.Record
+	if task.ownerStopped && err != nil {
+		record.Outcome = NativeStoppedByOperator
+	}
 	n.mu.Unlock()
 	executionID, taskID, _, waiting := MarshalApprovalWaitBinding(err)
 	waiting = waiting && record.RunID == h.Request().RunID && record.TaskID == h.Request().Task.PlanTaskID && taskID == record.TaskID && record.ExecutionRunID != "" && executionID == record.ExecutionRunID
@@ -490,13 +497,13 @@ func (n *NativeTransport) StopTask(ctx context.Context, id string) (bool, error)
 	}
 	if task.view.Handle != nil {
 		n.mu.Lock()
-		task.stopping = true
+		task.stopping, task.ownerStopped = true, true
 		n.mu.Unlock()
 		if err := task.view.Driver.Cancel(task.view.Handle); err != nil {
 			return true, err
 		}
 	}
-	return true, n.finishTask(task, "stopped by operator")
+	return true, n.finishTask(task, NativeStoppedByOperator)
 }
 
 func (t *NativeTaskDriver) Cancel(h *driver.Handle) error {
@@ -509,7 +516,7 @@ func (t *NativeTaskDriver) Cancel(h *driver.Handle) error {
 	if value, ok := t.monitors.LoadAndDelete(h); ok {
 		task := value.(*nativeTask)
 		<-task.monitorDone
-		return errors.Join(err, t.transport.finishTask(task, "stopped by operator"))
+		return errors.Join(err, t.transport.finishTask(task, NativeStoppedByOperator))
 	}
 	return err
 }
