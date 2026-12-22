@@ -105,6 +105,7 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 	h := vm.HomeFacts{
 		Source: item.source, OwnerGoalSent: in.ownerGoalSent,
 		AnswerPending: in.v.ask.answerPending() || in.lateAnswer, AnswerInLines: in.lateAnswer,
+		Undelivered: runUndelivered(in), DeliveryChecked: autoDeliveryChecked(in),
 	}
 	h.DeferredArchitecture = slices.ContainsFunc(in.v.gates, func(g ownerGate) bool {
 		return g.kind == decisionArchitecture && g.next

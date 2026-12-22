@@ -7431,8 +7431,8 @@
     },
     {
       "path": "internal/board/vm/console.go",
-      "sha256": "3ea73ceb486cc88762a28a096c11dacfba7cf42387d74ec200ff3bd671e119f7",
-      "bytes": 14057
+      "sha256": "83ce57a0ec4c96af50dc78ef5f98a0c1d367e15158de7f0bb7da7422571ff222",
+      "bytes": 15116
     },
     {
       "path": "internal/board/vm/console_status_test.go",
@@ -7441,8 +7441,8 @@
     },
     {
       "path": "internal/board/vm/console_test.go",
-      "sha256": "f2e84c43409a090644bdb3d5f5107a9ec412fd1928ae7d92227d06cb9c87d218",
-      "bytes": 12917
+      "sha256": "4ae572b815512a462561edd508ccd227421ee4bada2e25858295e281ad0c97ef",
+      "bytes": 13364
     },
     {
       "path": "internal/board/vm/provider_headline_test.go",
@@ -7551,8 +7551,8 @@
     },
     {
       "path": "internal/board/vm/vm.go",
-      "sha256": "a4444e804153a122b9619ddad2e6ba71dade2bf54f753f912e59c0c779695415",
-      "bytes": 33588
+      "sha256": "c76082a7f321dd6930c96488eda61b1080b7a40f847559a1415a6bed80d1bd05",
+      "bytes": 33677
     },
     {
       "path": "internal/boardevents/boardevents.go",
@@ -16881,13 +16881,13 @@
     },
     {
       "path": "internal/tui/boardv2_collect.go",
-      "sha256": "3f3c2423a48e885fb6461efdc613da35d1843fdb1e896f39ad945456d9c3fdae",
-      "bytes": 1934
+      "sha256": "7a068e5b0542dfb3e67be4be05fada1a452a6ff63499bc944308d25385414fdc",
+      "bytes": 1957
     },
     {
       "path": "internal/tui/boardv2_collect_cards.go",
-      "sha256": "26a70176b39390908e9cc70e18438457e08e5253d24527254a02c85c7d0d8e41",
-      "bytes": 11763
+      "sha256": "541825f372061dbe6006273edde162e883e0b83db19a69b518b6073e04534eac",
+      "bytes": 11840
     },
     {
       "path": "internal/tui/boardv2_collect_chat.go",
@@ -16901,8 +16901,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_flow.go",
-      "sha256": "77c425441a828bea589da47ebf80aa5017485fe451f6e52f6f5120f83696eb5d",
-      "bytes": 14449
+      "sha256": "d9dc76ee68dd785d8da459fecc2fd2968b4ebdfc53a1137a4a808ea3f6c1983d",
+      "bytes": 14536
     },
     {
       "path": "internal/tui/boardv2_collect_flow_test.go",
@@ -22136,8 +22136,8 @@
     },
     {
       "path": "internal/webboard/frame_test.go",
-      "sha256": "f1c3ac166570b0d3d7d87083ac5f1e1913d16fc98dce423e342fd3b36593818c",
-      "bytes": 38881
+      "sha256": "381ef95d7c1fd00bff4d2b123f73288b34779ac8a822d11af1dfc0bcf1d8444c",
+      "bytes": 38977
     },
     {
       "path": "internal/webboard/freeze_unix_test.go",

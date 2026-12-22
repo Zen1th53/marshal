@@ -50,6 +50,19 @@ type Attention struct {
 	Remaining *int // nil when sources may overlap
 }
 
+// Waiting is how many things wait for the owner, the selected one included.
+// Every surface that shows this count takes it from here. exact is false when
+// the sources may overlap: at least n things wait then.
+func (a *Attention) Waiting() (n int, exact bool) {
+	switch {
+	case a == nil:
+		return 0, true
+	case a.Remaining == nil:
+		return 1, false
+	}
+	return *a.Remaining + 1, true
+}
+
 type TaskProgress struct {
 	Done, Total   int
 	Built, Failed int
@@ -268,6 +281,12 @@ type HomeFacts struct {
 	TurnAside bool
 	// StateAside is the header beneath a saved answer or deferred gate.
 	StateAside string
+	// Undelivered: the owner closed the run without delivering it, with or
+	// without merged work on a branch.
+	Undelivered bool
+	// DeliveryChecked: the record of this Auto delivery says that its final
+	// check passed.
+	DeliveryChecked bool
 	// Nil when no changed mirror was reported. This never selects a card.
 	ChangedCoreCopy *CoreCopy
 }
@@ -377,6 +396,15 @@ func consoleOwnerTurn(b *Board) bool {
 		b.Top.State == "YOUR TURN" && !b.Home.AnswerPending && b.Home.OptionalMemory == 0)
 }
 
+// requestWaits reports a real request to the owner, which outranks a finished
+// run. "What next?" and notices about the result belong to that run.
+func requestWaits(b Board, a *Attention) bool {
+	if a == nil || a.Kind == AttentionOwner {
+		return false
+	}
+	return a.Kind != AttentionDecision || b.Decision == nil || b.Decision.Kind != "next"
+}
+
 func consoleRun(b Board, attention *Attention) RunState {
 	if b.Top.State == "YOUR TURN" && (b.Home.AnswerPending || b.Home.DeferredArchitecture) && b.Home.StateAside != "" {
 		b.Top.State = b.Home.StateAside
@@ -392,12 +420,12 @@ func consoleRun(b Board, attention *Attention) RunState {
 	case b.Top.State == "CANCELLED" || b.Top.State == "CLOSED · NOTHING DELIVERED" ||
 		len(b.Plan.Stages) == 1 && b.Plan.Stages[0].State == "cancelled":
 		return RunCancelled
-	case b.NowLine.NotDeliveredBranch != "" || b.Top.State == "CLOSED · NOT DELIVERED":
+	case b.Home.Undelivered || b.NowLine.NotDeliveredBranch != "" || b.Top.State == "CLOSED · NOT DELIVERED":
 		return RunUndelivered
 	case b.Top.State == "FAILED":
 		return RunFailed
-	case b.LastRun || b.Top.State == "DONE" || b.NowLine.ManualDelivered:
-		if b.NowLine.ManualDelivered && b.NowLine.ManualDeliveryChecked {
+	case (b.LastRun || b.Top.State == "DONE" || b.NowLine.ManualDelivered) && !requestWaits(b, attention):
+		if b.Home.DeliveryChecked || b.NowLine.ManualDelivered && b.NowLine.ManualDeliveryChecked {
 			return RunDoneChecked
 		}
 		return RunDoneUnchecked
