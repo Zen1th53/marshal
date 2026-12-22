@@ -31,8 +31,9 @@ function board() {
   const ids = ["command-failure", "run-confirm", "feedback", "command-recovery", "command-receipts"];
   get("main").append(...ids.map(get));
   get("board-shell").append(get("main"));
-  get("console-chat").append(get("console-lead"), p.slot, auto, get("console-thread"));
-  shell.append(get("console-chat"), feedback, get("console-composer"));
+  get("console-chat").append(get("console-lead"), auto, get("console-thread"), p.slot);
+  const dock = get("console-auto-dock");
+  shell.append(get("console-chat"), dock, feedback, get("console-composer"));
   frame.console = {mode: "auto", run: "working"};
   frame.top.run = "run";
   frame.act = {card: "card", sayMax: 100, tokens: {say: "note"}};
@@ -43,13 +44,13 @@ function board() {
   const buttons = label => shell.all("button").filter(b => !b.closest("[hidden]") && b.textContent === label);
   // The attention module loads with the Console, card or no card.
   const autoImports = () => p.imports.filter(path => path === "/console-auto-adapter.js").length;
-  return Object.assign(p, {autoImports, get, auto, feedback, ids, buttons, button: label => buttons(label)[0],
+  return Object.assign(p, {autoImports, get, auto, dock, feedback, ids, buttons, button: label => buttons(label)[0],
     async enter() { p.go("#console"); await p.ready(); }});
 }
 
 test("only an active Auto goal mounts, from the latest frame, and exit restores the Board", async () => {
   assert.match(html, /href="\/console-auto.css"/);
-  assert.match(html, /id="console-chat"[^]*id="console-auto"><\/div>[^]*id="console-thread"/);
+  assert.match(html, /id="console-chat"[^]*id="console-auto"><\/div>[^]*id="console-thread"[^]*id="console-attention"[^]*id="console-auto-dock"[^]*id="console-composer"/);
   const p = board();
   p.go("#work");
   p.frame.console.mode = "manual";
@@ -118,7 +119,7 @@ test("Stop survives a redraw with Cancel focused, stale authority and disconnect
   confirm.click();
   assert.ok(!confirm.isConnected);
   assert.match(p.feedback.textContent, /action changed/);
-  const box = p.auto.querySelector("textarea");
+  const box = p.dock.querySelector("textarea");
   box.value = "Keep this";
   await p.button("Stop").click();
   const old = p.button("Confirm");
@@ -134,7 +135,7 @@ test("Stop survives a redraw with Cancel focused, stale authority and disconnect
   p.frame.console.mode = "manual";
   p.show();
   stale.click();
-  assert.ok(!p.auto.firstChild && !stale.isConnected);
+  assert.ok(!p.auto.firstChild && !p.dock.firstChild && !stale.isConnected);
   assert.equal(p.posts.length, 3);
 });
 
@@ -153,14 +154,14 @@ test("a withdrawn action cannot reopen from a late preview reply or cross projec
   assert.match(p.feedback.textContent, /action changed/);
   p.frame.settingsActions.capabilities[0].token = "fresh";
   p.show();
-  p.auto.querySelector("textarea").value = "Private draft";
+  p.dock.querySelector("textarea").value = "Private draft";
   p.env.post = preview;
   await p.button("Stop").click();
   const confirm = p.button("Confirm");
   p.frame.settingsActions.projectId = "other";
   p.show();
   confirm.click();
-  assert.equal(p.auto.querySelector("textarea").value, "");
+  assert.equal(p.dock.querySelector("textarea").value, "");
   assert.equal(p.posts.length, 2);
   assert.ok(!confirm.isConnected);
 });
@@ -170,7 +171,7 @@ test("typed commands use say, notes require preview and a receipt before clearin
   p.frame.settingsActions.capabilities.push({...run("run/chat.send"), attemptId: "chat"});
   p.show();
   await p.enter();
-  const box = p.auto.querySelector("textarea");
+  const box = p.dock.querySelector("textarea");
   let finish;
   p.env.post = () => new Promise(resolve => { finish = resolve; });
   box.value = "/msg hello";
@@ -265,7 +266,7 @@ test("missing sources, skipped review and session loss never expose active contr
   p.frame.act.tokens = {};
   p.show();
   await p.enter();
-  assert.equal(p.auto.all("button").length, 0);
+  assert.equal(p.auto.all("button").length + p.dock.all("button").length, 0);
   p.frame.console.run = "done-unchecked";
   p.frame.plan.stages = [{name: "review", state: "skipped"}];
   p.show();
@@ -292,11 +293,11 @@ function delivered(p) {
 test("a delivered Auto goal keeps a message box for the next one, also after a reload", async () => {
   const p = board();
   await p.enter();
-  const box = p.auto.querySelector("textarea");
+  const box = p.dock.querySelector("textarea");
   box.value = "Half a thought";
   delivered(p);
   p.show();
-  const fields = () => p.auto.all("textarea").filter(b => !b.closest("[hidden]"));
+  const fields = () => p.dock.all("textarea").filter(b => !b.closest("[hidden]"));
   assert.ok(fields().length === 1 && fields()[0] === box, "no field on the What next? card");
   assert.equal(box.value, "Half a thought", "the words typed during the delivery were lost");
   assert.equal(p.auto.querySelector("h2").textContent, "Done, unchecked.");
@@ -330,14 +331,14 @@ test("a delivered Auto goal keeps a message box for the next one, also after a r
   delete again.frame.console.attention;
   again.show();
   await again.enter();
-  assert.equal(again.auto.all("textarea").filter(b => !b.closest("[hidden]")).length, 1, "no field after a reload");
+  assert.equal(again.dock.all("textarea").filter(b => !b.closest("[hidden]")).length, 1, "no field after a reload");
 
   // The next goal is a run again: the same field takes notes.
   again.frame.top.state = "RUNNING";
   again.frame.top.run = "run-2";
   again.frame.console.run = "working";
   again.show();
-  assert.equal(again.auto.querySelector("textarea").getAttribute("aria-label"), "Add a note for Marshal");
+  assert.equal(again.dock.querySelector("textarea").getAttribute("aria-label"), "Add a note for Marshal");
 });
 
 test("a task count is progress, never the goal", async () => {
@@ -346,17 +347,13 @@ test("a task count is progress, never the goal", async () => {
   p.show();
   await p.enter();
   const name = p.auto.querySelector("h3");
-  assert.equal(name.textContent, "1 of 3 tasks merged");
+  assert.ok(name.hidden);
   assert.match(p.auto.querySelector("ol").textContent, /^DeliverPending$/);
-  // A task that needed no merge of its own: the words follow at once.
-  p.frame.tasks = [{id: "T1", state: "merged", note: "already on the branch"}];
+  p.frame.plan.goal = "Build the parser";
+  p.frame.activity = [{text: "Told the Marshal: read the inbox"}, {text: "Plan approved"}];
   p.show();
-  assert.equal(name.textContent, "1 of 3 tasks complete");
-  p.frame.tasks = [];
-  p.frame.plan.title = "3 tasks across 2 runs";
-  p.frame.plan.done = 2;
-  p.show();
-  assert.equal(name.textContent, "2 of 3 tasks merged");
+  assert.equal(name.textContent, "Build the parser");
+  assert.equal(p.auto.querySelector("ul").textContent, "Plan approved");
   delivered(p);
   p.show();
   assert.ok(name.hidden, "the line below already says what was delivered");
