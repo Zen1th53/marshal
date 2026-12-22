@@ -14,6 +14,9 @@ import (
 // ends the reading.
 func TestOpenWorkerShowsLiveOutputAndEnd(t *testing.T) {
 	w := workerWorkspace(t)
+	if _, err := app.Bootstrap(t.Context(), w.workDir); err != nil {
+		t.Fatal(err)
+	}
 	runtime, err := app.Open(t.Context(), w.workDir)
 	if err != nil {
 		t.Fatal(err)
