@@ -163,7 +163,7 @@ func (c *command) consentToSetup(ctx context.Context) (bool, error) {
 	if !setupConsentInteractive(c) {
 		return false, fmt.Errorf("%w: Marshal is not set up in this project yet, and there is no terminal to ask before it commits %s. Run `marshal init` here, or set %s=1 to accept", model.ErrApprovalRequired, joinNamesOr(preview.Files, "its files"), acceptSetupEnv)
 	}
-	fmt.Fprint(c.stderr, "\n"+preview.Render())
+	fmt.Fprint(c.stderr, "\n"+wrapForTerminal(c.stderr, preview.Render()))
 	reader := bufio.NewReader(c.stdin)
 	const setupQuestion = "Set up Marshal here? [y/N] "
 	yes, keyed := false, false
@@ -175,7 +175,7 @@ func (c *command) consentToSetup(ctx context.Context) (bool, error) {
 		yes = askYesNo(c.stderr, reader, setupQuestion, false)
 	}
 	if !yes {
-		fmt.Fprintln(c.stderr, setupDeclinedLine)
+		fmt.Fprintln(c.stderr, wrapForTerminal(c.stderr, setupDeclinedLine))
 		return false, nil
 	}
 	if preview.Telemetry {

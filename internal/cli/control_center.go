@@ -103,7 +103,7 @@ func (c *command) startControlCenter(ctx context.Context, args []string) error {
 			return setupErr
 		}
 		c.startedRepository = setUpProjectLine(committed)
-		fmt.Fprintln(c.stderr, c.startedRepository)
+		fmt.Fprintln(c.stderr, wrapForTerminal(c.stderr, c.startedRepository))
 		layout, err = app.ValidateProject(ctx, c.root)
 	}
 	if err != nil {
@@ -205,7 +205,7 @@ func (c *command) startControlCenter(ctx context.Context, args []string) error {
 		// than at the first failed run. Printed on this outer launch only, so it
 		// does not land on the terminal the in-tmux TUI child then takes over.
 		if h, ok := assessment.Check("env.harness"); ok && h.Status == startup.StatusMissing {
-			fmt.Fprintf(c.stderr, "Warning: %s\n  %s\n  Run `marshal doctor` for details.\n", h.Impact, h.Remedy)
+			fmt.Fprint(c.stderr, wrapForTerminal(c.stderr, fmt.Sprintf("Warning: %s\n  %s\n  Run `marshal doctor` for details.\n", h.Impact, h.Remedy)))
 		}
 		if c.workspaceNotice != "" {
 			args = append([]string{workspaceNoticeArg + "=" + c.workspaceNotice}, args...)
