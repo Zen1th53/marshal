@@ -2936,8 +2936,8 @@
     },
     {
       "path": "internal/app/host_chat_view_test.go",
-      "sha256": "4f341170849eb6a7a1bbf765f0ede349e5069de911f6b091a73c9b3a83c7e385",
-      "bytes": 9052
+      "sha256": "abdb2b5184bce5c6da761d1ed6965f291b977ddf9de6cb2201eeba5ed46367c2",
+      "bytes": 9178
     },
     {
       "path": "internal/app/host_children.go",
@@ -19031,8 +19031,8 @@
     },
     {
       "path": "internal/tui/console_thread_mount_test.go",
-      "sha256": "f39f390dda2c1a1f983cfcc5c0e0c2191bd739f9c3356e0c032671b8a94953be",
-      "bytes": 8798
+      "sha256": "ba296639d062db0ede193a2b9a885e41ea6c9d744ca76f7b33bb31da341d2be9",
+      "bytes": 8898
     },
     {
       "path": "internal/tui/console_thread_test.go",
