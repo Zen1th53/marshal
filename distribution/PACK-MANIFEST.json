@@ -6226,13 +6226,13 @@
     },
     {
       "path": "internal/app/settings_observer.go",
-      "sha256": "0dd67ed59513c0c2bafb41294d8cd0cc3e540f283d7ceb92f6d304eda1ed146c",
-      "bytes": 29954
+      "sha256": "5f203845820c03b2ddc87db4238aaf29cb3fae7962fdaaeed9ab3f31a4d09d70",
+      "bytes": 30291
     },
     {
       "path": "internal/app/settings_observer_test.go",
-      "sha256": "e2056ee6110d33a9b1280716afbcdd07ae7713cf90e6cc3ed49b248d25551f48",
-      "bytes": 33750
+      "sha256": "0be4cfc8eef365e27e0a7c147c2221149816aafdc24e3feb882806f395177b80",
+      "bytes": 34169
     },
     {
       "path": "internal/app/settings_policy.go",
