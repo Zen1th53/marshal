@@ -37,7 +37,7 @@
 #console-shell .console-compose .cp-pick:disabled { opacity:.6; }
 /* A part that has no room goes as a whole, the last one first. */
 #console-shell .console-compose .cp-facts { flex:1 1 100%; display:flex; flex-wrap:wrap; justify-content:flex-start; align-content:flex-start; gap:0 14px; height:44px; overflow:hidden; text-align:start; font:12px/44px var(--mono); }
-#console-shell .console-compose .cp-doing { display:flex; flex-wrap:wrap; gap:0 14px; max-width:100%; text-align:start; font:13px/1.5 var(--sans); }
+#console-shell .console-compose .cp-doing:not([hidden]) { display:flex; flex-wrap:wrap; gap:0 14px; max-width:100%; text-align:start; font:13px/1.5 var(--sans); }
 #console-shell :is(.cp-facts,.cp-doing) > span { white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis; }
 #console-shell .cp-filling { color:var(--warn); }
 #console-shell .cp-full { color:var(--bad); }
