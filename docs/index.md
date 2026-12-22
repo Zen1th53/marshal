@@ -27,7 +27,8 @@ repository unchanged; setup without a terminal needs explicit consent.
 1. Check provider readiness. The Board says **CHECKING** until checks finish and
    shows a reason when something is not ready. Marshal chooses who plans by
    itself from the signed-in providers with room; Claude Code, Codex or Antigravity
-   can be the Marshal. OpenCode can run worker tasks. To switch later, choose
+   can be the Marshal (in the governed edition Antigravity's chat does not start
+   yet). OpenCode can run worker tasks. To switch later, choose
    **Change the Marshal** from **Ctrl+K**.
 2. Choose the work mode once for the project: `a` or `A` for Auto or `m` or `M`
    for Manual on the Board, or the Auto and Manual buttons on the Web Board's
