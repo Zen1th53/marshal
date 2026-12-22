@@ -15526,13 +15526,13 @@
     },
     {
       "path": "internal/store/settings_intent.go",
-      "sha256": "d24373ed4196820c0ceaadf8077e336b1380698dfae6bb9905ced0283e508ed5",
-      "bytes": 15532
+      "sha256": "e83e6a2bf4dd14744872747f6f30cbfd3659d7b9f472b0a1a71268fd022fd212",
+      "bytes": 16197
     },
     {
       "path": "internal/store/settings_intent_test.go",
-      "sha256": "36b712d4900aa6e313f856fa16a4f85137eddf2040816268fe4014e2d9d13743",
-      "bytes": 16728
+      "sha256": "c15c8f28662011ab5415b5811f968408fef4764bef26a707a2d26ae888dadddf",
+      "bytes": 17968
     },
     {
       "path": "internal/store/simulator_persistence_a02_test.go",
