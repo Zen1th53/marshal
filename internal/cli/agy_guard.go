@@ -38,7 +38,7 @@ func runAgyGuard(args []string, stdin io.Reader, stdout io.Writer) (code int) {
 	if err != nil || len(payload) > maxAgyGuardInput {
 		return 1
 	}
-	if _, err := io.WriteString(stdout, app.AgyGuardAnswer(*root, *dir, os.Getenv(app.AgyGuardRoleVar), payload)+"\n"); err != nil {
+	if _, err := io.WriteString(stdout, app.AgyGuardAnswer(*root, *dir, os.Getenv(app.AgyGuardRoleVar), os.Getenv(app.AgyGuardToolsVar), payload)+"\n"); err != nil {
 		return 1
 	}
 	return 0
