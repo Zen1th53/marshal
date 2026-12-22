@@ -10076,13 +10076,13 @@
     },
     {
       "path": "internal/doctor/doctor.go",
-      "sha256": "946688c434f4600149a05ab8d99575984a37400453580d7984f593109b1b3bb3",
-      "bytes": 42711
+      "sha256": "362d51b93f02ce325bed020e4b89647e24db94c6ff4cbe1557fd72156d963b49",
+      "bytes": 44859
     },
     {
       "path": "internal/doctor/doctor_test.go",
-      "sha256": "927b582b1c41cb136b428c74bb34374ff25674282551296dc97fa3e1c27c309f",
-      "bytes": 41438
+      "sha256": "2bba2f2627760efb0486d50d7e83ed2d1b59ba3fad5b4d8151b9dfa805600a74",
+      "bytes": 41922
     },
     {
       "path": "internal/doctor/egm_test.go",
@@ -20081,8 +20081,8 @@
     },
     {
       "path": "internal/tui/launch_check.go",
-      "sha256": "9bacd26672e725e1415906667500efdbf82b63d151363aae5cd8dfeefce7ffdb",
-      "bytes": 16929
+      "sha256": "69aabb17f3284298adfb3d04047fe8bab0397bbffdd6810f2a49929984e88861",
+      "bytes": 16894
     },
     {
       "path": "internal/tui/launch_check_remedy_test.go",
@@ -20091,8 +20091,8 @@
     },
     {
       "path": "internal/tui/launch_check_test.go",
-      "sha256": "a35177bb87c25b2c40428226ab0f5e608665c1bdd7f720be3e6a726a64cc2c96",
-      "bytes": 10313
+      "sha256": "ad9f5d2ebfe983cdc7f340f3bbc6217e13865ba32c052883ddca833ad5c11496",
+      "bytes": 10670
     },
     {
       "path": "internal/tui/launch_safe_fix_test.go",

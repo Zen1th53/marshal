@@ -236,6 +236,15 @@ func TestLaunchLinesCoverEveryDoctorFailure(t *testing.T) {
 			if blockers[0] == fallback {
 				t.Fatalf("%s fell through to the fallback line: %q", name, blockers[0])
 			}
+			switch name {
+			case "pack", "runtime_version", "policy":
+				// The doctor names the file and the command that works for
+				// it, so its text is the line.
+				if want := "I can't fix this safely: DISTINCT-DETAIL-" + name + ", then press r."; blockers[0] != want {
+					t.Fatalf("%s line = %q, want %q", name, blockers[0], want)
+				}
+				return
+			}
 			if strings.Contains(blockers[0], "DISTINCT-DETAIL-"+name) {
 				t.Fatalf("%s reused its raw detail instead of a table line: %q", name, blockers[0])
 			}
