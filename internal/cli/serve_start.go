@@ -14,6 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/tui"
 )
 
 // hostEndingWait is how long a terminal waits for a host that is ending. One
@@ -152,6 +153,9 @@ func startHost(layout project.Layout, request hostRequest, logPath string) (int,
 	child := exec.Command(exe, "serve")
 	child.Dir = layout.Root
 	child.Env = hostEnvironment(os.Environ(), layout.Root, request.Homes)
+	if request.NewConversation {
+		child.Env = append(child.Env, tui.NewConversationEnv+"=1")
+	}
 	child.Stdout, child.Stderr = log, log
 	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := child.Start(); err != nil {

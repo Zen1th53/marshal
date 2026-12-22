@@ -7,11 +7,6 @@
 # go run ./tools/tmux-allowlist -list
 internal/bugreport/collect.go
 internal/bugreport/env.go
-internal/cli/control_center.go
-internal/cli/control_centre_binary.go
-internal/cli/control_centre_supervision.go
-internal/cli/tui_cli.go
-internal/doctor/doctor.go
 internal/tui/auth_preflight.go
 internal/tui/board_live.go
 internal/tui/boardv2_ready_keys.go

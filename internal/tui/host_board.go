@@ -71,6 +71,10 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 	w.startBackground(ctx, w.observePolling)
 	w.startBackground(ctx, w.observeInboxApprovals)
 	w.startHostWatch(ctx)
+	if err := w.beginNewChatIfAsked(); err != nil {
+		board.Close()
+		return nil, err
+	}
 	w.continueHostedChat(ctx)
 	server, err := w.webBoardServer()
 	if err != nil {
