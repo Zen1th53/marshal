@@ -162,7 +162,7 @@ func TestArchitectureCardPreparesItsReviewWithoutReopening(t *testing.T) {
 				t.Fatalf("the card does not say its review is being prepared:\n%s", pane)
 			}
 			// Enter requests the browser while the review is being prepared.
-			ev := KeyEvent{Type: KeyEnter, At: time.Now()}
+			ev := KeyEvent{Type: KeyEnter, At: time.Now().Add(handCardSettles)}
 			w.countKey(ev)
 			w.handleBoardKey(ev)
 			if w.v2PlanArmed() != "" || dvOutput(w) != architectureOpening {

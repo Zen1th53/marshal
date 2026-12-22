@@ -722,6 +722,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		}
 		// A legacy card that is no longer drawn cannot take an answer.
 		w.boardUI.decisionRev, w.boardUI.homePauseRev = "", ""
+		w.cardPainted(boardCard{})
 		w.typing.deliveryRev, w.typing.manualShown = "", manualTurn{}
 		// Continue in the palette acts on what this Console shows.
 		if b.Paused != nil {
@@ -760,6 +761,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		return w.paintDecisionPane(v, b, cols, rows)
 	} else if ui.homePage != "" {
 		ui.decisionRev = ""
+		w.cardPainted(boardCard{})
 		return renderHomePage(v, b, ui.homePage, &ui.homePageState, cols, rows)
 	}
 	v.pauseConfirm = w.typing.ask != nil && w.typing.ask.pauseBound
@@ -785,6 +787,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		w.boardUI.decisionRev = revision
 		w.boardUI.homeYesAt = time.Now()
 	}
+	w.cardPainted(boardCard{decision: revision, pause: pauseRevision, delivery: w.typing.deliveryRev, manual: w.typing.manualShown})
 	return lines
 }
 
@@ -1120,15 +1123,13 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 	}
 	if rev := w.boardUI.decisionRev; strings.HasPrefix(rev, decisionOldWorkers+":") {
-		// A key pressed before the card was drawn is not for it.
-		early := !event.At.IsZero() && event.At.Before(w.boardUI.homeYesAt)
-		if early && event.Type == KeyRune && oldWorkersChoice(string(event.Rune)) != "" || w.handleOldWorkersKey(event, rev) {
+		if w.cardTooNew(event) && event.Type == KeyRune && oldWorkersChoice(string(event.Rune)) != "" || w.handleOldWorkersKey(event, rev) {
 			return true
 		}
 	} else if rev != "" && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {
 		// Re-check the exact card drawn before acting, including after
 		// the normal typing delay. A burst must not answer either card.
-		if !event.Burst && (event.At.IsZero() || !event.At.Before(w.boardUI.homeYesAt)) {
+		if !event.Burst && !w.cardTooNew(event) {
 			w.settleKey(event, func() {
 				if w.boardUI.decisionRev == rev {
 					w.answerFromYouKey(event, rev)
@@ -1140,7 +1141,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	}
 	if rev := w.boardUI.homePauseRev; rev != "" && (event.Type == KeyEnter || isRune(event, 'y')) {
-		if event.Burst {
+		if event.Burst || w.cardTooNew(event) {
 			return true
 		}
 		act := func() {
@@ -1215,6 +1216,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	}
 	switch event.Rune {
 	case 'y':
+		if w.cardTooNew(event) {
+			return true
+		}
 		// y waits out keySettle: in a typed word it does nothing.
 		w.settleKey(event, func() {
 			w.homeYesKey(ctx, event)
