@@ -184,9 +184,7 @@ func TestMarshalArchitectureBoundNativeFileWaitsForOwnerAndPersistsResolution(t 
 		return &app.ArchitectureReviewSession{URL: "http://127.0.0.1:12345/?token=fixture-only", Done: make(chan struct{})}, nil
 	}
 	m.architectureBrowser = func(ctx context.Context, url string) error { opened <- url; return nil }
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", state: "working", sessionID: "fixture-bound-session"}
-	w.tmuxMu.Unlock()
+	openChat(t, w, "claude", "fixture-bound-session", nil)
 	directory := filepath.Join(rt.ProjectRoot(), statepath.DirName, "proposals")
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		t.Fatal(err)
@@ -247,7 +245,7 @@ func TestMarshalArchitectureBoundNativeFileWaitsForOwnerAndPersistsResolution(t 
 func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 	t.Run("while requirements card is open", func(t *testing.T) {
 		w, rt := realControlWorkspace(t, "SESSION-arch-held-card", false)
-		w.attachNativeChat(newFakeChatTransport(), rt.ProjectRoot(), nil, nil, nil, nil, "", false)
+		openChat(t, w, "claude", "fixture-bound-session", nil)
 		opened := make(chan string, 2)
 		var starts atomic.Int32
 		m := w.marshalSession()
@@ -256,9 +254,6 @@ func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 			return &app.ArchitectureReviewSession{URL: "http://127.0.0.1:12345/?token=fixture-only", Done: make(chan struct{})}, nil
 		}
 		m.architectureBrowser = func(ctx context.Context, url string) error { opened <- url; return nil }
-		w.tmuxMu.Lock()
-		w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", state: "working", sessionID: "fixture-bound-session"}
-		w.tmuxMu.Unlock()
 		if _, err := w.webBoardServer(); err != nil {
 			t.Fatalf("start the test Web Board: %v", err)
 		}
@@ -313,7 +308,7 @@ func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 
 	t.Run("before the requirements card opens", func(t *testing.T) {
 		w, rt := realControlWorkspace(t, "SESSION-arch-held-goal", false)
-		w.attachNativeChat(newFakeChatTransport(), rt.ProjectRoot(), nil, nil, nil, nil, "", false)
+		openChat(t, w, "claude", "fixture-bound-session", nil)
 		opened := make(chan string, 2)
 		var goalReady atomic.Bool
 		m := w.marshalSession()
@@ -324,9 +319,6 @@ func TestMarshalArchitectureHeldUntilRequirementsConfirmed(t *testing.T) {
 			return &app.ArchitectureReviewSession{URL: "http://127.0.0.1:12345/?token=fixture-only", Done: make(chan struct{})}, nil
 		}
 		m.architectureBrowser = func(ctx context.Context, url string) error { opened <- url; return nil }
-		w.tmuxMu.Lock()
-		w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", state: "working", sessionID: "fixture-bound-session"}
-		w.tmuxMu.Unlock()
 		if _, err := w.webBoardServer(); err != nil {
 			t.Fatalf("start the test Web Board: %v", err)
 		}

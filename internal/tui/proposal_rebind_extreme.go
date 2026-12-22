@@ -22,22 +22,25 @@ type proposalMCPRebind struct {
 	moved    []string
 }
 
-// retireProposalMCPForResume ends the lease of a Marshal chat the Board is
-// about to restart in place. The lease stops answering at once, exactly as a
-// revoke; only its open submissions are kept, for the launch that replaces
-// it (takeRebindSourceLocked). Anything else is an ordinary revoke.
-func (w *Workspace) retireProposalMCPForResume(a *activeTmuxAgent) {
-	if a == nil {
-		return
-	}
+// retireProposalMCPForResume ends the lease of a Marshal chat that another
+// launch is about to continue. The lease stops answering at once, exactly as a
+// revoke; only its open submissions are kept, for the launch that replaces it
+// (takeRebindSourceLocked). Anything else is an ordinary revoke.
+func (w *Workspace) retireProposalMCPForResume(dir *briefingDir) {
 	w.proposalMCP.mu.Lock()
-	l := w.proposalMCP.leases[a.briefingDir]
-	if l == nil || l.revoked || !l.active || w.proposalMCP.active != l || a.role != "marshal-chat" {
+	l := w.proposalMCP.leases[dir]
+	if l == nil || l.revoked || l.kept || !l.active || w.proposalMCP.active != l || w.executionHost != nil {
 		w.proposalMCP.mu.Unlock()
 		if l != nil {
 			w.revokeProposalLease(l)
 		}
 		return
+	}
+	if l.planningCancel != nil {
+		l.planningCancel()
+	}
+	for _, job := range l.designReviews {
+		job.cancel()
 	}
 	l.planning = nil
 	l.revoked = true
@@ -59,7 +62,7 @@ func (w *Workspace) retireProposalMCPForResume(a *activeTmuxAgent) {
 // store, so the restarted chat sees them as its own. A superseded live
 // lease, another provider, or a retirement too long ago expires as before.
 // Authority moves by lease identity only: l was minted by the Board for the
-// bound Marshal chat window, and the old lease is revoked before this runs.
+// bound Marshal chat, and the old lease is revoked before this runs.
 func (w *Workspace) takeRebindSourceLocked(l *proposalMCPLease) (superseded *proposalMCPLease, rb *proposalMCPRebind) {
 	var from *proposalMCPPredecessor
 	expire := func(id string) {
@@ -113,7 +116,8 @@ func (w *Workspace) takeRebindSourceLocked(l *proposalMCPLease) (superseded *pro
 // rebindMarshalChatRequests moves the Board's open requests from the
 // restarted chat's launch to the new one: same request IDs, so the resumed
 // conversation can answer what it already saw, and each request it had been
-// sent is sent once more. Answers are still checked against the live lease;
+// sent is sent once more under that ID, which adds no right. One that may
+// already have arrived is not. Answers are still checked against the live lease;
 // the old launch can answer nothing, and its unapplied answers are dropped.
 func (w *Workspace) rebindMarshalChatRequests(rb proposalMCPRebind) {
 	now := time.Now()
@@ -143,11 +147,10 @@ func (w *Workspace) rebindMarshalChatRequests(rb proposalMCPRebind) {
 			p.answer, p.reason, p.occurrence = nil, "", ""
 		}
 		open++
-		if p.delivered {
+		if p.delivered && !p.uncertain {
 			p.delivered = false
 			resent++
 		}
-		p.blocked = false
 		p.extendForDelivery(now)
 	}
 	rekeyMap(w.permissions.outstanding, marker, rekey)
@@ -196,7 +199,7 @@ func (w *Workspace) boardChatAuthorityBound() (bound, known bool) {
 		return false, false
 	}
 	defer w.proposalMCP.mu.Unlock()
-	return w.liveProposalLaunchIDLocked(false) != "", true
+	return w.proposalLaunchIDLocked() != "", true
 }
 
 // chatPredecessorFile keeps the Marshal chat's lease across a quit. Quitting

@@ -38,9 +38,6 @@ func TestArchitectureWithoutContractOpensTheStructureDraft(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"].paneID = "%4243"
-	w.tmuxMu.Unlock()
 	ownerCtx, err := w.marshalOperationOwnerContext(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -61,8 +58,9 @@ func TestArchitectureWithoutContractOpensTheStructureDraft(t *testing.T) {
 		t.Fatal("a model turn ran to draft the structure")
 	}
 	named, summary := 0, 0
-	for _, e := range w.sayEchoList() {
-		switch e.Text {
+	sent := sentToChat(t, w, 1)
+	for _, text := range sent {
+		switch text {
 		case structureNamingNudge:
 			named++
 		case projectSummaryRequest:
@@ -70,7 +68,7 @@ func TestArchitectureWithoutContractOpensTheStructureDraft(t *testing.T) {
 		}
 	}
 	if named != 1 || summary != 0 {
-		t.Fatalf("named %d, summary %d: %+v", named, summary, w.sayEchoList())
+		t.Fatalf("named %d, summary %d: %q", named, summary, sent)
 	}
 	inbox, err := os.ReadFile(filepath.Join(root, marshalInboxFile))
 	if err != nil || !strings.Contains(string(inbox), "## architecture structure draft") || !strings.Contains(string(inbox), `"paths":["store"]`) {

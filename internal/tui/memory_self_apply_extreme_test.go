@@ -4,8 +4,6 @@ package tui
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -13,7 +11,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // The Marshal approves memory in this edition, so asking the same model to
@@ -22,12 +19,6 @@ import (
 // a candidate from any other author still asks the Marshal for a Decision.
 func TestExtremeMarshalAuthoredMemoryAppliesWithoutSelfDecision(t *testing.T) {
 	w, _, cfg := liveMCPFixture(t)
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(filepath.Join(bin, "tmux"))
-	t.Cleanup(tmux.ResetBinaryPath)
 	c := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
 	r := decodeMemoryReceipt(t, c.call(t, "memory_remember", map[string]any{"submission_id": "self-apply", "title": "Marshal telemetry rule", "body": "Marshal builds keep ULTRA local and send no telemetry."}, true))
 	if r.Persisted || r.State != "pending_permission" {

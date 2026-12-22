@@ -5,14 +5,11 @@ package tui
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestLiveMCPRefusesAutoDeliveryAndClose(t *testing.T) {
@@ -49,6 +46,10 @@ func TestCurrentMarshalChatRunBindingPreservesAuthenticatedGeneration(t *testing
 		t.Fatal(err)
 	}
 	w.marshalSession().runID = "RUN-current-process05"
+	// The run is recorded for a chat window only.
+	w.tmuxMu.Lock()
+	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", state: "working"}
+	w.tmuxMu.Unlock()
 	if err := w.bindCurrentMarshalChatRun(w.runtime.ProjectRoot(), "RUN-current-process05"); err != nil {
 		t.Fatal(err)
 	}
@@ -87,12 +88,6 @@ func TestRuntimeRunQuestionKeepsExactProposalAfterLiveMCPDecision(t *testing.T) 
 			if _, err := service.Store.SetMarshalHandIn(t.Context(), m.runID, "T.1", 1, marshal.HandIn{ResultCommit: "result"}); err != nil {
 				t.Fatal(err)
 			}
-			fake := filepath.Join(t.TempDir(), "tmux")
-			if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			tmux.SetBinaryPath(fake)
-			t.Cleanup(tmux.ResetBinaryPath)
 			if err := w.queueMarshalRunProposal(marshalProposal{action: "accept", id: "T.1"}); err != nil {
 				t.Fatal(err)
 			}

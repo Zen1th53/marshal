@@ -51,7 +51,7 @@ func TestBoundRuntimeMarshalProposalAttribution(t *testing.T) {
 	if !w.permissions.queue.Empty() {
 		t.Fatal("unbound channel admitted a Marshal request")
 	}
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{sessionID: tr.SessionID}
+	openChat(t, w, "claude", tr.SessionID, nil)
 	w.observeAuthenticatedMarshalProposals(tr)
 	batch := w.permissions.queue.Take(false)
 	if len(batch) != 1 || !batch[0].IsSettingRaise() || batch[0].Who != "Marshal" {

@@ -75,9 +75,7 @@ func TestExtremeReadsApplyAutomatically(t *testing.T) {
 		t.Fatal("worker proposal applied without a Marshal decision")
 	}
 	// Once the Marshal chat is live the waiting request is delivered to it.
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: "claude", state: "working"}}
-	w.tmuxMu.Unlock()
+	openChat(t, w, "claude", "", nil)
 	delivered := false
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !delivered; time.Sleep(20 * time.Millisecond) {
 		w.permissions.mu.Lock()

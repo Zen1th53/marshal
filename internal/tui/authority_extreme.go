@@ -20,7 +20,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // launchEarlierWorkThroughQueue: the launch scan loads earlier sessions by
@@ -60,9 +59,14 @@ type marshalDecisionRecord struct {
 	binding   string
 }
 type buildPendingDecision struct {
-	paneID     string
-	text       string
-	delivered  bool
+	text      string
+	delivered bool
+	// uncertain: it is not known whether the request reached the chat. It is
+	// never sent again to the same chat.
+	uncertain bool
+	// retryAt holds the next attempt back after the chat was busy.
+	retryAt time.Time
+	// blocked is never set any more; the Board's counters still read it.
 	blocked    bool
 	launchID   string
 	occurrence string
@@ -75,7 +79,7 @@ type buildPendingDecision struct {
 	bound bool
 	// window is how long the Marshal has to answer once the request is in
 	// its chat; zero keeps the deadline as set. A request whose delivery
-	// waits (an unsent paste, a busy chat, a restart) is not dead on arrival.
+	// waits (a busy chat, a restart) is not dead on arrival.
 	window time.Duration
 }
 
@@ -149,8 +153,8 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		return w.manualDecisionToOwner(ctx, req)
 	}
 	launch := w.proposalLaunchID()
-	// The chat pane is read only when a decision for this request is due,
-	// and before the lock.
+	// Whether the chat can take the request is read before the lock.
+	target, reachable := w.decisionTarget()
 	w.permissions.mu.Lock()
 	due := false
 	for _, p := range w.permissions.build.pending {
@@ -161,7 +165,7 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		}
 	}
 	w.permissions.mu.Unlock()
-	working := due && w.marshalChatWorking(ctx)
+	working := due && w.marshalChatWorking()
 	w.permissions.mu.Lock()
 	for id, p := range w.permissions.build.pending {
 		if p.request.Key() != req.Key() {
@@ -178,21 +182,15 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 			p.deadline = time.Now().Add(marshalBusyDecisionGrace)
 		}
 		// A request the chat has not been given yet cannot have been
-		// answered late: its clock starts on delivery.
-		// (Codex questions keep their own audited expiry and re-delivery.)
-		if p.answer == nil && !relaunched && !p.delivered && p.request.Kind != "memory" && p.provider != "codex" && !time.Now().Before(p.deadline) {
+		// answered late: its clock starts on delivery. Without a chat to
+		// give it to, it expires and is routed again.
+		if p.answer == nil && !relaunched && reachable && !p.delivered && p.request.Kind != "memory" && !time.Now().Before(p.deadline) {
 			p.extendForDelivery(time.Now())
 		}
 		if p.answer == nil && time.Now().Before(p.deadline) && !relaunched {
 			w.permissions.mu.Unlock()
-			if p.request.Kind != "memory" {
-				if p.provider == "codex" {
-					if !deferPrivateDecisionDelivery(ctx) {
-						w.deliverCodexDecision(ctx, id, p)
-					}
-				} else if p.paneID != nativeChatPane {
-					w.deliverQueuedChatDecision(ctx, id, p)
-				}
+			if p.request.Kind != "memory" && !deferPrivateDecisionDelivery(ctx) {
+				w.deliverDecision(ctx, id, p)
 			}
 			w.queuePendingDecision(id, p)
 			return true
@@ -204,6 +202,10 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 			w.chatRequestExpired(id)
 			if ownerSettlesMemory(req) && !relaunched {
 				w.holdUnansweredMemory(ctx, req, id, p.provider)
+				return true
+			}
+			if p.uncertain && !relaunched {
+				w.holdUncertainForOwner(ctx, req, id, p.provider)
 				return true
 			}
 			w.settleUnansweredDecision(ctx, req, id, p, "decision timeout")
@@ -232,20 +234,7 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		return true
 	}
 	w.permissions.mu.Unlock()
-	w.tmuxMu.Lock()
-	chat := w.tmuxActiveWins["marshal-chat"]
-	pane, provider := "", ""
-	if chat != nil && chat.state != "done" && chat.state != "failed" {
-		pane, provider = chat.paneID, chat.provider
-	}
-	w.tmuxMu.Unlock()
-	// The native chat is the live Marshal when no tmux chat runs: decisions
-	// go to it as a message turn instead of waiting for a pane.
-	if pane == "" {
-		if native, ok := w.nativeChatDecisionTarget(); ok {
-			pane, provider = nativeChatPane, native
-		}
-	}
+	provider, live := w.nativeChatDecisionTarget()
 	// The Marshal is the approver of memory in this edition. Asking the same
 	// model to approve its own write is a self-approval turn that provider
 	// safety layers refuse, which left candidates pending until expiry. Its own
@@ -263,7 +252,7 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 	}
 	// Bound model emissions already express approval. Runtime-generated reserved
 	// merge requests still require an explicit answer, even about the Marshal.
-	if pane != "" && req.ProposalID != "" && req.Kind != "memory" && req.Kind != "project-contract" {
+	if live && req.ProposalID != "" && req.Kind != "memory" && req.Kind != "project-contract" {
 		if req.SourceLaunch != "" {
 			w.finishBuildDecision(ctx, req, req.ProposalID, true, "Apply exact live MCP proposal: "+req.Reason, provider)
 			return true
@@ -277,7 +266,7 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		// are never auto-applied in extreme mode. The Marshal decides them below,
 		// rather than an operator popup.
 	}
-	if pane == "" {
+	if !live {
 		// Cross-actor decisions wait for the Marshal; only owner-only kinds
 		// (project contract, credentials) can still reach the operator.
 		return w.awaitMarshalDecision(req)
@@ -288,7 +277,7 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 	}
 	registered := time.Now().UTC()
 	deadline, boundReview := w.privateProcess05ReviewDeadline(ctx, req, registered)
-	// The same request already in this Marshal chat is not pasted again
+	// The same request already in this Marshal chat is not sent again
 	// under a new id: it keeps its id and the chat gets a one-line reminder.
 	id, reused := "", false
 	if !boundReview {
@@ -334,7 +323,7 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		// without a deadline (a relaunch still re-delivers it).
 		deadline = registered.Add(extremeAwaitForever)
 	}
-	p := &buildPendingDecision{request: req, provider: provider, paneID: pane, deadline: deadline, launchID: w.proposalLaunchID(), bound: boundReview}
+	p := &buildPendingDecision{request: req, provider: provider, deadline: deadline, launchID: target.launch, bound: boundReview}
 	if !boundReview && req.Kind != "memory" && deadline.Sub(registered) < extremeAwaitForever {
 		p.window = deadline.Sub(registered)
 	}
@@ -372,31 +361,9 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		}
 		return true
 	}
-	if provider == "codex" {
-		if !deferPrivateDecisionDelivery(ctx) {
-			w.deliverCodexDecision(ctx, id, p)
-		}
-		w.queuePendingDecision(id, p)
-		return true
-	}
-	if pane != nativeChatPane {
-		w.deliverQueuedChatDecision(ctx, id, p)
-		w.queuePendingDecision(id, p)
-		return true
-	}
-	err := w.deliverNativeChatTurn(ctx, p.text)
-	if err != nil {
-		w.permissions.mu.Lock()
-		delete(w.permissions.build.pending, id)
-		w.permissions.mu.Unlock()
-		w.settleUnansweredDecision(ctx, req, id, p, "decision delivery failed")
-	} else {
-		w.permissions.mu.Lock()
-		p.markDelivered(time.Now())
-		w.permissions.mu.Unlock()
-		w.chatRequestSent(id, req, time.Now())
-		w.RecordActivity("Marshal decision requested: " + id + " " + req.Kind + " " + req.Object)
-		w.permissions.queue.Add(req)
+	w.queuePendingDecision(id, p)
+	if !deferPrivateDecisionDelivery(ctx) {
+		w.deliverDecision(ctx, id, p)
 	}
 	return true
 }
@@ -434,11 +401,6 @@ func (w *Workspace) manualDecisionToOwner(ctx context.Context, req permission.Re
 	delete(w.permissions.build.awaiting, req.Key())
 	w.permissions.mu.Unlock()
 	provider, _ := w.nativeChatDecisionTarget()
-	w.tmuxMu.Lock()
-	if chat := w.tmuxActiveWins["marshal-chat"]; chat != nil && chat.state != "done" && chat.state != "failed" {
-		provider = chat.provider
-	}
-	w.tmuxMu.Unlock()
 	if w.routeAutomaticRunAction(ctx, req, provider) {
 		return true
 	}
@@ -460,68 +422,6 @@ func (w *Workspace) manualDecisionToOwner(ctx context.Context, req permission.Re
 		}
 	}
 	return false
-}
-
-// Retain the original decision while an owner's draft or an unknown screen
-// blocks delivery. Polling retries this same request without changing its ID.
-func (w *Workspace) deliverQueuedChatDecision(ctx context.Context, id string, p *buildPendingDecision) {
-	w.chatTypeMu.Lock()
-	defer w.chatTypeMu.Unlock()
-	w.permissions.mu.Lock()
-	ready := w.permissions.build.pending[id] == p && !p.delivered && p.answer == nil && p.paneID != "" && p.text != ""
-	w.permissions.mu.Unlock()
-	if !ready {
-		return
-	}
-	run := func(ctx context.Context, args ...string) ([]byte, error) { return tmux.RunCommand(ctx, args...) }
-	revert := w.noteMarshalTurn("decision:"+id, false)
-	err := errChatNotReady
-	if !w.chatStartupBlocksDelivery(p.paneID) {
-		err = deliverChatTurnAs(ctx, run, composerDialectFor(p.provider), p.paneID, p.text, deliverEnterTries, deliverEnterWait)
-	}
-	if err != nil {
-		revert()
-	}
-	w.permissions.mu.Lock()
-	if w.permissions.build.pending[id] != p {
-		w.permissions.mu.Unlock()
-		return
-	}
-	if errors.Is(err, errChatNotReady) {
-		// The chat is mid-turn over an empty input, or has not drawn its
-		// input yet: nothing for the owner to send or clear. The request
-		// waits for the chat to be ready.
-		p.blocked = false
-		p.extendForDelivery(time.Now())
-		w.permissions.mu.Unlock()
-		return
-	}
-	if errors.Is(err, errChatBusy) || errors.Is(err, errChatUnsubmitted) {
-		// Waiting on the chat is not the Marshal being slow.
-		p.blocked = true
-		p.extendForDelivery(time.Now())
-		w.permissions.mu.Unlock()
-		if errors.Is(err, errChatBusy) {
-			w.noteChatOnce(chatQueuedOwnerInput)
-		} else {
-			w.noteChatOnce(chatQueuedUnsent)
-		}
-		return
-	}
-	if err == nil {
-		p.markDelivered(time.Now())
-	}
-	if err != nil {
-		delete(w.permissions.build.pending, id)
-	}
-	w.permissions.mu.Unlock()
-	if err != nil {
-		w.settleUnansweredDecision(ctx, p.request, id, p, "decision delivery failed")
-		return
-	}
-	w.chatDeliveryUnblocked()
-	w.chatRequestSent(id, p.request, time.Now())
-	w.RecordActivity("Marshal decision requested: " + id + " " + p.request.Kind + " " + p.request.Object)
 }
 
 // Only consume the new action here. All other proposals keep their existing
@@ -825,36 +725,17 @@ func parseRunProposalBinding(binding string) (planVersion, revision int64, ok bo
 // falls due while the Marshal chat is still working.
 const marshalBusyDecisionGrace = time.Minute
 
-// marshalChatWorking reports whether the Marshal chat is in the middle of a
-// turn (its pane is not idle at an empty prompt).
-func (w *Workspace) marshalChatWorking(ctx context.Context) bool {
+// marshalChatWorking reports whether the Marshal is in the middle of a turn.
+func (w *Workspace) marshalChatWorking() bool {
 	if marshalChatWorkingOverride != nil {
 		return marshalChatWorkingOverride()
 	}
-	pane := w.sayPane()
-	if pane == "" {
-		return false
-	}
-	// Only a pane that is really there and shows a turn running counts:
-	// one that cannot be read must not hold a decision back.
-	status, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", pane, "#{pane_id} #{pane_dead}")
-	if err != nil || strings.TrimSpace(string(status)) != pane+" 0" {
-		return false
-	}
-	frame, err := tmux.RunCommand(ctx, "capture-pane", "-p", "-t", pane)
-	if err != nil {
-		return false
-	}
-	lower := strings.ToLower(string(frame))
-	for _, word := range []string{"esc to interrupt", "esc to cancel", "ctrl+c to interrupt"} {
-		if strings.Contains(lower, word) {
-			return true
-		}
-	}
-	return false
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	return w.nativeChatLiveLocked() && w.chat.turnRunning
 }
 
-// marshalChatWorkingOverride replaces the pane check in tests.
+// marshalChatWorkingOverride replaces the check in tests.
 var marshalChatWorkingOverride func() bool
 
 func (w *Workspace) recordPermissionRequest(ctx context.Context, event model.Event) error {

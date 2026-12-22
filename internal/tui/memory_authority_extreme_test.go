@@ -6,12 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/memory/importer"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func tryMemoryChildCall(t *testing.T, c *memoryTestChild, name string, args any) (string, error) {
@@ -120,12 +117,6 @@ func TestLiveMCPBrokerCandidateCannotUseGenericMemoryOccurrence(t *testing.T) {
 					t.Fatal(batch)
 				}
 				req := batch[0]
-				dir := t.TempDir()
-				if err = os.WriteFile(filepath.Join(dir, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-					t.Fatal(err)
-				}
-				tmux.SetBinaryPath(filepath.Join(dir, "tmux"))
-				t.Cleanup(tmux.ResetBinaryPath)
 				if !w.routeBuildPermission(t.Context(), req) {
 					t.Fatal("memory alias not routed")
 				}
