@@ -43,7 +43,7 @@ func (r *Runtime) workerLane(ctx context.Context, worker NativeAgentRecord) (mar
 		return marshal.OwnerFolder{}, fmt.Errorf("the folder of this worker is not known: %w", err)
 	}
 	task := run.Tasks[worker.TaskID]
-	lane := marshal.OwnerFolder{Path: task.WorktreePath, BaseCommit: cmp.Or(task.BaseCommit, run.BaseCommit)}
+	lane := marshal.OwnerFolder{Path: cmp.Or(task.WorktreePath, task.LastWorktree), BaseCommit: cmp.Or(task.BaseCommit, run.BaseCommit)}
 	if lane.Path == "" || lane.BaseCommit == "" || realDir(filepath.Dir(lane.Path)) != realDir(laneRoot(r.ProjectRoot())) {
 		return marshal.OwnerFolder{}, fmt.Errorf("%w: the folder of this worker is not known", model.ErrNotFound)
 	}

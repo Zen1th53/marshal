@@ -119,20 +119,18 @@ func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op con
 	if err != nil {
 		return err
 	}
-	if lane.Path != "" {
-		// The next worker gets a folder of its own. Kept before the conversation
-		// opens, so that nothing written there can be forgotten.
-		launch.Folder = lane.Path
-		return service.keepOwnerFolder(ctx, worker.RunID, worker.TaskID, lane)
-	}
-	launch.Folder = worker.Worktree
-	if filepath.Dir(launch.Folder) != filepath.Clean(service.Worktrees) {
-		launch.Folder = filepath.Join(service.Worktrees, taskArtifactID(worker.RunID, run.Tasks[task]))
+	if lane.Path == "" {
+		lane = marshal.OwnerFolder{Path: worker.Worktree, BaseCommit: run.Tasks[task].BaseCommit}
+		if filepath.Dir(lane.Path) != filepath.Clean(service.Worktrees) {
+			lane.Path = filepath.Join(service.Worktrees, taskArtifactID(worker.RunID, run.Tasks[task]))
+		}
 	}
 	// The task can have a newer base by now than this folder.
-	base, err := gitMarshal(ctx, launch.Folder, "merge-base", "HEAD", run.Tasks[task].BaseCommit)
-	if err != nil {
+	if lane.BaseCommit, err = gitMarshal(ctx, lane.Path, "merge-base", "HEAD", lane.BaseCommit); err != nil {
 		return fmt.Errorf("the folder of this worker cannot be read: %w", err)
 	}
-	return service.keepOwnerFolder(ctx, worker.RunID, worker.TaskID, marshal.OwnerFolder{Path: launch.Folder, BaseCommit: base})
+	launch.Folder = lane.Path
+	// The next worker can get another folder. Kept before the conversation opens,
+	// so that nothing written there can be forgotten.
+	return service.keepOwnerFolder(ctx, worker.RunID, worker.TaskID, lane)
 }

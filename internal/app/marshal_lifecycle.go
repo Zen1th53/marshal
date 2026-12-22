@@ -375,12 +375,13 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, err
 		}
 	}
-	carried := replay
-	if carried == nil && (!rebuildWorkspace || movedLane) {
-		carried = ownerReplay(*t, pin.AdmittedBaseCommit)
-	}
 	fresh := !rebuildWorkspace && (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
 		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, *t, buildHead))
+	// Work that goes on from a hand-in has the owner's work in it already.
+	carried, fromBase := replay, fresh || t.ResultCommit == "" && t.FailedAttemptCommit == "" || run.Process05Bound && run.Process05Parallel
+	if carried == nil && fromBase && (!rebuildWorkspace || movedLane) {
+		carried = ownerReplay(*t, pin.AdmittedBaseCommit)
+	}
 	t.BaseCommit = pin.AdmittedBaseCommit
 	testSettings := run.Settings
 	var commands, readDirs []string
@@ -433,10 +434,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	// the task's worktree: this build continues there, on the same base.
 	continueInterrupted := interruptedRetry && !fresh && !rebuildWorkspace
 	continueKept := !rebuildWorkspace && standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
-	// A stopped Manual build that was taken over starts in a new folder with
-	// the owner's work. A governed driver puts it into its own checkout.
-	ownerStart := carried != nil && carried.Owner && !rebuildWorkspace && standaloneManualRun(run) && d.Mode() != marshal.Governed &&
-		!continueInterrupted && !continueKept && t.ResultCommit == "" && t.FailedAttemptCommit == ""
+	// A Manual build that starts from the base gets the owner's work here, a
+	// stopped one in a new folder. A governed driver puts it into its own checkout.
+	ownerApply := carried != nil && carried.Owner && !rebuildWorkspace && standaloneManualRun(run) && d.Mode() != marshal.Governed &&
+		!continueInterrupted && !continueKept
+	ownerStart := ownerApply && t.ResultCommit == "" && t.FailedAttemptCommit == ""
 	if continueInterrupted && t.BaseCommit != prevTaskBase {
 		return MarshalDispatch{}, fmt.Errorf("task %s: the approved base changed before its retained work could be resumed", taskID)
 	}
@@ -548,13 +550,14 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if replay != nil {
 		eventData["prior_result"] = replay.Result
 		eventData["prior_result_ref"] = priorResultRef(runID, taskID, replay.Result)
-	} else if carried != nil {
-		eventData["owner_work"] = carried.Result
 	} else if rebuildWorkspace {
 		eventData["from_scratch"] = true
 	} else if !fresh && t.State == marshal.Returned && t.ResultCommit != "" && t.FailedAttemptCommit == "" {
 		eventData["prior_result"] = t.ResultCommit
 		eventData["prior_result_ref"] = priorResultRef(runID, t.PlanTaskID, t.ResultCommit)
+	}
+	if carried != nil && carried.Owner {
+		eventData["owner_work"] = carried.Result
 	}
 	op := &marshal.LifecycleOperation{
 		Kind:       "launch",
@@ -627,6 +630,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		if err == nil && fresh {
 			err = restartTaskBranch(ctx, s.Repository, runID, t, tree.Path)
+			if err == nil && ownerApply {
+				err = wt.ApplyReplay(ctx, tree.Path, *carried)
+			}
 		}
 	} else {
 		dependent := len(pin.MergedDependencyHeads) > 0
@@ -661,7 +667,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		keptBrief += checkNote
 	}
 	conflictBrief := ""
-	if keptMerge || ownerStart || replay != nil && !governedDriver {
+	if keptMerge || ownerApply || replay != nil && !governedDriver {
 		conflictBrief, err = worktree.ConflictBrief(ctx, tree.Path)
 		if err != nil {
 			return MarshalDispatch{}, err

@@ -425,6 +425,9 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 		if replay != nil && replay.Owner && task.NativeTurn == nil && task.InterruptedAttempt == task.Attempts {
 			// No worker of this attempt has started, and it gets a worktree of its
 			// own. The owner may have changed the work since the last one.
+			if task.WorktreePath != "" {
+				task.LastWorktree = task.WorktreePath
+			}
 			task.RebuildReplay, task.WorktreePath = nil, ""
 		}
 		if replay != nil && (replay.Onto != taskBase || task.RebuildReplay != nil && *task.RebuildReplay != *replay) {

@@ -94,6 +94,9 @@ func (e *Engine) requeueInterruptedTask(ctx context.Context, run ExecutionRun, t
 	}
 	task.State = TaskPending
 	task.ApprovalRequired = true
+	if task.WorktreePath != "" {
+		task.LastWorktree = task.WorktreePath
+	}
 	task.ApprovalID, task.LeaseID, task.WorktreePath = "", "", ""
 	task.StartedAt, task.CompletedAt = nil, nil
 	task.CollectedEvidence = nil
