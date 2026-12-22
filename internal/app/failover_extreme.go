@@ -756,9 +756,11 @@ func (s *MarshalService) manualLimitAdmission(ctx context.Context, runID string,
 		if t.Mode == marshal.Governed && s.GovernedDrivers != nil {
 			drivers = s.GovernedDrivers
 		}
-		if next, err := s.selectFailoverWorkerFor(ctx, worker, t.Mode, drivers, GetEffectiveFailoverOrder(policy), modelFor, func(worker string) bool {
-			return models[worker].modelErr == nil
-		}); err == nil && marshalHarnessName(next) != marshalHarnessName(worker) {
+		if next, err := s.selectFailoverWorkerFor(ctx, worker, t.Mode, drivers, GetEffectiveFailoverOrder(policy), modelFor, func(other string) bool {
+			// Judging the spent worker again would record a cooldown for it,
+			// which outlasts a limit that comes back early.
+			return marshalHarnessName(other) != marshalHarnessName(worker) && models[other].modelErr == nil
+		}); err == nil {
 			ask.To = next
 		}
 	}
