@@ -4,6 +4,10 @@ const labels = {
   limits: "Limits", resets: "Who resets next", rate: "Model speed (t/s)", turn: "Turn time", host: "CPU and temperature", time: "Time"
 };
 const dropOrder = ["rate", "time", "turn", "tokens", "plan", "path", "branch", "ctx", "task", "resets", "limits", "engine", "host"];
+const changingText = {
+  task: [".cs-val", ".cs-workers"], ctx: [".cs-val"], tokens: [".cs-val"],
+  limits: [".cs-val"], host: [".cs-cpu-val", ".cs-temp-val"]
+};
 const svgNS = "http://www.w3.org/2000/svg";
 const cpuLevels = [28, 46, 64, 82, 100];
 const enabled = layout => layout.filter(item => item.enabled).map(item => item.id);
@@ -283,7 +287,7 @@ function barGauge(className, pct, tone) {
   const track = node("span", className + (tone ? " cs-" + tone : ""));
   track.setAttribute("aria-hidden", "true");
   const fill = node("i");
-  fill.style.width = pct + "%";
+  fill.style.transform = "scaleX(" + pct / 100 + ")";
   track.append(fill);
   wrap.append(track);
   return wrap;
@@ -301,7 +305,11 @@ function taskTicks(done, total, tone) {
   const ticks = node("span", "cs-ticks" + (tone ? " cs-" + tone : ""));
   ticks.setAttribute("aria-hidden", "true");
   for (let i = 0; i < totalTicks; i++) {
-    ticks.append(node("i", i < lit ? "cs-tick cs-on" : "cs-tick"));
+    const tick = node("i", i < lit ? "cs-tick cs-on" : "cs-tick");
+    const fill = node("span");
+    fill.style.transform = i < lit ? "scaleX(1)" : "scaleX(0)";
+    tick.append(fill);
+    ticks.append(tick);
   }
   wrap.append(ticks);
   return wrap;
@@ -608,9 +616,50 @@ export function renderStatus(root, options) {
     else el.removeAttribute("aria-haspopup");
   }
 
+  // Animate from the previous reading only. The new values and labels
+  // are already in place, and the previous text takes no space in fit().
+  function showChange(el, id, previous, val, oldText) {
+    if (el.hidden || document.hidden || globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    const limits = id === "limits";
+    if (limits && (previous.peak === null || val.peak === null || previous.medium === val.medium)) return;
+    for (const [selector, before] of oldText) {
+      if (selector === ".cs-workers" && line.dataset.workers === "false") continue;
+      const current = el.querySelector(selector);
+      if (!current || !before || before === current.textContent) continue;
+      el.dataset.changed = "true";
+      if (limits && toneFor(previous.peak) !== toneFor(val.peak)) el.dataset.crossed = "true";
+      const layer = node("span", "cs-change");
+      layer.dataset.before = before;
+      current.replaceWith(layer);
+      layer.append(current);
+      current.onanimationend = current.onanimationcancel = () => {
+        if (el.contains(layer)) {
+          layer.replaceWith(current);
+          delete el.dataset.changed;
+          delete el.dataset.crossed;
+        }
+      };
+    }
+
+    if (line.dataset.bars === "false") return;
+    function fillFrom(fill, from) {
+      const transform = "scaleX(" + from + ")";
+      if (fill.style.transform !== transform) {
+        fill.animate?.([{ transform }, { transform: fill.style.transform }], { duration: 400, easing: "ease-out" });
+      }
+    }
+    if (id === "ctx" || limits) {
+      fillFrom(el.querySelector(limits ? ".cs-meter" : ".cs-gauge").firstChild, (limits ? previous.peak : previous.pct) / 100);
+    } else if (id === "task") {
+      const lit = litTicks(previous.done, previous.total);
+      Array.from(el.querySelector(".cs-ticks").children).forEach((tick, i) => fillFrom(tick.firstChild, i < lit ? 1 : 0));
+    }
+  }
+
   function paintLine(ids) {
     const focused = document.activeElement;
     const hadFocus = line.contains(focused);
+    const changes = [];
     const order = (ids.includes("mode") ? ids : ["mode", ...ids]).filter(id => values[id]);
     for (const [id, el] of items) {
       if (order.includes(id)) continue;
@@ -639,14 +688,22 @@ export function renderStatus(root, options) {
       const content = id === "engine" ? [val, Boolean(callbacks.engine)] :
         id === "ctx" ? val.pct : id === "resets" ? [val.alone, val.beside] : val;
       const key = JSON.stringify(content);
-      if (painted.get(el) === key) return;
-      painted.set(el, key);
+      const previous = painted.get(el);
+      if (previous?.key === key) return;
+      painted.set(el, { key, val });
+      delete el.dataset.changed;
+      delete el.dataset.crossed;
+      if (previous && !el.hidden && changingText[id]) {
+        const oldText = changingText[id].map(selector => [selector, el.querySelector(selector)?.textContent]);
+        changes.push(() => showChange(el, id, previous.val, val, oldText));
+      }
       el.className = "cs-item";
       delete el.dataset.stale;
       el.replaceChildren();
       populateItem(el, id, val);
     });
     fit();
+    for (const change of changes) change();
     if (hadFocus && !line.contains(document.activeElement)) {
       const next = items.get(focused.dataset.id || "engine");
       if (next && !next.hidden) next.focus();
