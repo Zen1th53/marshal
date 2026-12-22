@@ -18426,8 +18426,8 @@
     },
     {
       "path": "internal/tui/chat_drawn_test.go",
-      "sha256": "a9b82cbab77a2174e901955bd3e240d071b6f0c9c9b0ed404c5609bb6793a2a0",
-      "bytes": 21899
+      "sha256": "ed7e184ec812dae2ee594467370c1e59772789d9e896c458c66881a44efbac9d",
+      "bytes": 22478
     },
     {
       "path": "internal/tui/chat_focus_hint_test.go",
