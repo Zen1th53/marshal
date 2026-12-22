@@ -51,8 +51,9 @@ const (
 var agyRemoteCommands = []string{"ssh", "scp", "sftp", "rsync"}
 
 // AgyGuardAnswer is what the hook answers agy about one tool call. root is the
-// project, role the value of AgyGuardRoleVar.
-func AgyGuardAnswer(root, role string, payload []byte) string {
+// project, dir the folder with the hooks file, which for the work of a worker
+// taken over is another one, and role the value of AgyGuardRoleVar.
+func AgyGuardAnswer(root, dir, role string, payload []byte) string {
 	answer := func(decision, reason string) string {
 		out, _ := json.Marshal(map[string]string{"decision": decision, "reason": reason})
 		return string(out)
@@ -64,7 +65,7 @@ func AgyGuardAnswer(root, role string, payload []byte) string {
 			Args json.RawMessage `json:"args"`
 		} `json:"toolCall"`
 	}
-	if json.Unmarshal(payload, &in) != nil || in.ToolCall.Name == "" || root == "" {
+	if json.Unmarshal(payload, &in) != nil || in.ToolCall.Name == "" || root == "" || dir == "" {
 		return answer("deny", agyGuardBroken)
 	}
 	var args any
@@ -82,12 +83,12 @@ func AgyGuardAnswer(root, role string, payload []byte) string {
 			return answer("deny", marshal.RootCommandRefusal)
 		}
 	}
-	at := agyGuardPlace{root: root, dirs: []string{in.Cwd}, search: strings.Contains(tool, "grep")}
+	at := agyGuardPlace{root: root, guard: dir, dirs: []string{in.Cwd, dir}, search: strings.Contains(tool, "grep")}
 	if in.Cwd == "" {
-		at.dirs[0] = root
+		at.dirs[0] = dir
 	}
 	named := at.names(args, ask.commands)
-	if slices.ContainsFunc(named, at.isGuard) {
+	if slices.ContainsFunc(named, at.isGuard) || len(ask.commands) > 0 && slices.ContainsFunc(named, at.isGuardFolder) {
 		return answer("deny", agyGuardOwn)
 	}
 	if role != string(HostRoleSession) {
@@ -109,6 +110,7 @@ func AgyGuardAnswer(root, role string, payload []byte) string {
 // agyGuardPlace finds the files that a tool call names.
 type agyGuardPlace struct {
 	root   string
+	guard  string   // the folder with Marshal's hooks file
 	dirs   []string // where a relative name may start
 	search bool     // the tool reads everything below a folder
 }
@@ -172,12 +174,12 @@ func (p *agyGuardPlace) names(args any, commands []string) []string {
 	return paths
 }
 
-// is reports that a path, or the file its links lead to, is one of the project's
+// is reports that a path, or the file its links lead to, is the one of a folder
 // at rel, or below it when below is set. Case does not count: on some systems it
 // makes no difference to the file. A path with a pattern is every file that fits.
-func (p *agyGuardPlace) is(path, rel string, below bool) bool {
+func (p *agyGuardPlace) is(path, folder, rel string, below bool) bool {
 	forms := []string{path, resolvedPath(path)}
-	for _, root := range []string{p.root, resolvedPath(p.root)} {
+	for _, root := range []string{folder, resolvedPath(folder)} {
 		want := strings.ToLower(filepath.Join(root, filepath.FromSlash(rel)))
 		for _, form := range forms {
 			form = strings.ToLower(form)
@@ -192,14 +194,20 @@ func (p *agyGuardPlace) is(path, rel string, below bool) bool {
 	return false
 }
 
-func (p *agyGuardPlace) isGuard(path string) bool { return p.is(path, agyHooksFile, false) }
+func (p *agyGuardPlace) isGuard(path string) bool { return p.is(path, p.guard, agyHooksFile, false) }
+
+// isGuardFolder: a command that moves, removes or enters the folder reaches the
+// file without its name. A bare * is no such name, a shell leaves .agents out.
+func (p *agyGuardPlace) isGuardFolder(path string) bool {
+	return !strings.HasPrefix(filepath.Base(path), "*") && p.is(path, p.guard, filepath.Dir(agyHooksFile), false)
+}
 
 func (p *agyGuardPlace) isPrivate(path string) bool {
-	if p.search && p.is(path, statepath.DirName, false) {
+	if p.search && p.is(path, p.root, statepath.DirName, false) {
 		return true
 	}
 	return slices.ContainsFunc(MarshalPrivateStatePaths(), func(rel string) bool {
-		return p.is(path, statepath.DirName+"/"+strings.TrimSuffix(rel, "/"), strings.HasSuffix(rel, "/"))
+		return p.is(path, p.root, statepath.DirName+"/"+strings.TrimSuffix(rel, "/"), strings.HasSuffix(rel, "/"))
 	})
 }
 
@@ -225,7 +233,7 @@ var agyGuards = map[string]int{}
 // errOwnAgyHooks: the owner has a hooks file there, which Marshal never changes.
 var errOwnAgyHooks = errors.New("this project has its own " + agyHooksFile)
 
-func agyGuardCommand(root string) string {
+func agyGuardCommand(root, dir string) string {
 	binary := os.Getenv("MARSHAL_MCP_BINARY")
 	if binary == "" {
 		binary, _ = os.Executable()
@@ -236,7 +244,7 @@ func agyGuardCommand(root string) string {
 	quote := func(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 	broken, _ := json.Marshal(map[string]string{"decision": "deny", "reason": agyGuardBroken})
 	// A hook that fails counts as none, so the shell answers when Marshal cannot.
-	return fmt.Sprintf("%s mcp agy-guard --project %s --owner-pid %d || echo %s", quote(binary), quote(root), os.Getpid(), quote(string(broken)))
+	return fmt.Sprintf("%s mcp agy-guard --project %s --dir %s --owner-pid %d || echo %s", quote(binary), quote(root), quote(dir), os.Getpid(), quote(string(broken)))
 }
 
 var agyGuardOwner = regexp.MustCompile(` mcp agy-guard --project .* --owner-pid (\d+) \|\| echo `)
@@ -315,7 +323,7 @@ func holdAgyGuard(ctx context.Context, dir, root string) (release func(), err er
 		return releaseAgyGuard(path), nil
 	}
 	data, err := json.MarshalIndent(map[string]any{agyGuardName: map[string]any{"PreToolUse": []any{map[string]any{
-		"matcher": "*", "hooks": []any{map[string]any{"type": "command", "command": agyGuardCommand(root), "timeout": 10}}}}}}, "", "  ")
+		"matcher": "*", "hooks": []any{map[string]any{"type": "command", "command": agyGuardCommand(root, dir), "timeout": 10}}}}}}, "", "  ")
 	if err != nil {
 		return nil, err
 	}

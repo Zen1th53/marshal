@@ -117,6 +117,7 @@ func TestAgyGuardAnswers(t *testing.T) {
 		data, _ := json.Marshal(map[string]any{"cwd": root, "toolCall": map[string]any{"name": tool, "args": args}})
 		return string(data)
 	}
+	worker := t.TempDir() // the folder of a worker taken over, with the hooks file
 	run := func(command string) string { return call("run_command", map[string]any{"CommandLine": command}) }
 	const nothing, deny, ask = "", "deny", "force_ask"
 	for _, c := range []struct{ payload, marshal, own string }{
@@ -126,7 +127,12 @@ func TestAgyGuardAnswers(t *testing.T) {
 		{call("grep_search", map[string]any{"SearchPath": state, "Query": "x"}), deny, nothing},
 		{call("view_file", map[string]any{"AbsolutePath": filepath.Join(state, "marshal", "plan.md")}), nothing, nothing},
 		{call("write_to_file", map[string]any{"TargetFile": filepath.Join(state, "marshal", "plan.md"), "CodeContent": "Keep .marshal/state.db small.\n"}), nothing, nothing},
-		{call("write_to_file", map[string]any{"TargetFile": filepath.Join(root, ".agents/hooks.json"), "CodeContent": "{}"}), deny, deny},
+		{call("write_to_file", map[string]any{"TargetFile": ".agents/hooks.json", "CodeContent": "{}"}), deny, deny},
+		{call("write_to_file", map[string]any{"TargetFile": filepath.Join(worker, ".agents/hooks.json"), "CodeContent": "{}"}), deny, deny},
+		{run("rm -rf .agents"), deny, deny},
+		{run("rm -rf " + worker + "/.agents/"), deny, deny},
+		{run("cd .agents && rm hooks.json"), deny, deny},
+		{run("cat .agents/skills/x *"), nothing, nothing},
 		{run("cd .marshal && cat state.db"), deny, nothing},
 		{run("cat .marshal/st*"), deny, nothing},
 		{run("sqlite3 x.db"), deny, nothing},
@@ -139,7 +145,7 @@ func TestAgyGuardAnswers(t *testing.T) {
 		// Without a role the Marshal's rules hold.
 		for role, want := range map[string]string{string(HostRoleMarshal): c.marshal, "": c.marshal, string(HostRoleSession): c.own} {
 			var got struct{ Decision string }
-			if answer := AgyGuardAnswer(root, role, []byte(c.payload)); json.Unmarshal([]byte(answer), &got) != nil || got.Decision != want {
+			if answer := AgyGuardAnswer(root, worker, role, []byte(c.payload)); json.Unmarshal([]byte(answer), &got) != nil || got.Decision != want {
 				t.Errorf("role %q: %s answered %s, want %q", role, c.payload, answer, want)
 			}
 		}
@@ -149,7 +155,7 @@ func TestAgyGuardAnswers(t *testing.T) {
 // The words in the hooks file say no when Marshal's program cannot.
 func TestAgyGuardFailsClosed(t *testing.T) {
 	t.Setenv("MARSHAL_MCP_BINARY", "/nowhere/marshal")
-	out, _ := exec.Command("sh", "-c", agyGuardCommand("/a b/it's")).Output()
+	out, _ := exec.Command("sh", "-c", agyGuardCommand("/a b/it's", "/c d")).Output()
 	if !strings.Contains(string(out), `"decision":"deny"`) {
 		t.Fatalf("%q", out)
 	}

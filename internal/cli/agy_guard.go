@@ -29,6 +29,7 @@ func runAgyGuard(args []string, stdin io.Reader, stdout io.Writer) (code int) {
 	flags := flag.NewFlagSet("mcp agy-guard", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	root := flags.String("project", "", "")
+	dir := flags.String("dir", "", "")
 	flags.Int("owner-pid", 0, "") // read by Marshal, to find a file that was left behind
 	if flags.Parse(args[2:]) != nil {
 		return 1
@@ -37,7 +38,7 @@ func runAgyGuard(args []string, stdin io.Reader, stdout io.Writer) (code int) {
 	if err != nil || len(payload) > maxAgyGuardInput {
 		return 1
 	}
-	if _, err := io.WriteString(stdout, app.AgyGuardAnswer(*root, os.Getenv(app.AgyGuardRoleVar), payload)+"\n"); err != nil {
+	if _, err := io.WriteString(stdout, app.AgyGuardAnswer(*root, *dir, os.Getenv(app.AgyGuardRoleVar), payload)+"\n"); err != nil {
 		return 1
 	}
 	return 0
