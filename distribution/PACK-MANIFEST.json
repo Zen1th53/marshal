@@ -5326,8 +5326,8 @@
     },
     {
       "path": "internal/app/polling.go",
-      "sha256": "1933eaabc7f3693f765e27de78fe3b5f67e6bcf066cffe5bb9dfd49b6fa2f6e8",
-      "bytes": 10381
+      "sha256": "2fe9a7c81356be9af50c242455019f2be90aedc6bafa2a4753f483962d86f458",
+      "bytes": 10545
     },
     {
       "path": "internal/app/polling_test.go",
@@ -6203,6 +6203,16 @@
       "path": "internal/app/setting_proposal_extreme_test.go",
       "sha256": "bb8495c78047d8d5ecfec638514262f0bb73d2a186136cdd24c8ba83bec7e219",
       "bytes": 5583
+    },
+    {
+      "path": "internal/app/settings_observer.go",
+      "sha256": "c19fdc091f2a7a63cc34812697e295c0da1d90a12ef66b8ba4c5d3ae579bec2c",
+      "bytes": 20376
+    },
+    {
+      "path": "internal/app/settings_observer_test.go",
+      "sha256": "e47c02856db651c971a0e16191a279b89b62e671f30f6d29d0e4ea5a4fec6863",
+      "bytes": 23918
     },
     {
       "path": "internal/app/settings_policy.go",
