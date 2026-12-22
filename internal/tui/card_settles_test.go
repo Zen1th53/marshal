@@ -67,6 +67,7 @@ func TestOwnConversationCardSettles(t *testing.T) {
 	s.handFrame(100, 30)
 	press(one, late-1)
 	waits("second question, just drawn", 1, 1)
+	w.Close() // there is no host to take the answers
 	press(one, late)
 	waits("second question, read", 0, 0)
 }
