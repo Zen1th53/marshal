@@ -18786,8 +18786,8 @@
     },
     {
       "path": "internal/tui/command_sweep_crosscut_test.go",
-      "sha256": "dcdf57a32ac391de253f69460cf683c8e2e51377a12184799a0559915463f324",
-      "bytes": 32622
+      "sha256": "90b43a6c5703b2781559d44f8e8fd0254f67ada50456b41e38d4592b7162fa01",
+      "bytes": 32772
     },
     {
       "path": "internal/tui/command_sweep_work_test.go",
