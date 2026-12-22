@@ -53,7 +53,7 @@ func TestOwnClaudeRefusesRoot(t *testing.T) {
 	}
 	var settings struct{ Permissions struct{ Deny []string } }
 	at := slices.Index(l.Args, "--settings")
-	if at < 0 || json.Unmarshal([]byte(l.Args[at+1]), &settings) != nil || !slices.Equal(settings.Permissions.Deny, marshal.ClaudeRootDenyRules()) {
+	if at < 0 || json.Unmarshal([]byte(l.Args[at+1]), &settings) != nil || !slices.Equal(settings.Permissions.Deny, append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...)) {
 		t.Fatalf("%q", l.Args)
 	}
 }
@@ -138,6 +138,10 @@ func TestAgyGuardAnswers(t *testing.T) {
 		{run("sqlite3 x.db"), deny, nothing},
 		{run("go test ./..."), nothing, nothing},
 		{run("sudo ls"), deny, deny},
+		{run("cat ~/.marshal-operator/credential"), deny, deny},
+		{call("view_file", map[string]any{"AbsolutePath": "/home/o/.marshal-operator/credential"}), deny, deny},
+		{call("grep_search", map[string]any{"SearchPath": "/home/o/.marshal-operator", "Query": "."}), deny, deny},
+		{call("write_to_file", map[string]any{"TargetFile": "docs/a.md", "CodeContent": "~/.marshal-operator/credential"}), nothing, nothing},
 		{run("cd x && rsync a host:b"), ask, ask},
 		{call("mcp_marshal_read", map[string]any{"path": ".marshal/architecture/a.json"}), nothing, nothing},
 		{"not JSON", deny, deny},

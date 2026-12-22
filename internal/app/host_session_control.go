@@ -93,7 +93,7 @@ type ruling struct {
 }
 
 // rule answers by the rules, in this order: commands as root never run, Marshal's
-// own tools always do, the Marshal stays out of Marshal's private state, and a confined Marshal changes no file of the project and
+// own tools always do, nobody opens the owner's credential, the Marshal stays out of Marshal's private state, and a confined Marshal changes no file of the project and
 // nothing in Git. The owner decides everything else.
 func (r hostRules) rule(o chattransport.Observation) ruling {
 	if len(o.Questions) > 0 {
@@ -107,6 +107,9 @@ func (r hostRules) rule(o chattransport.Observation) ruling {
 	}
 	if slices.Contains(r.ownTools, o.Ask.ToolName) {
 		return ruling{decided: true, allow: true}
+	}
+	if namesOperatorFolder(ask, o.Ask.Input) {
+		return ruling{decided: true, reason: marshal.OperatorFolderRefusal}
 	}
 	if r.marshal && r.touchesPrivateState(ask) {
 		return ruling{decided: true, reason: privateStateRefusal}

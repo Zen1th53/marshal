@@ -457,7 +457,7 @@ func TestAnswersByRule(t *testing.T) {
 	marshals := hostRules{root: root, dir: root, marshal: true} // free of the other rules
 	running.inRun = func(context.Context) bool { return true }
 	const owner, yes = "owner", "yes"
-	git, files, asRoot := "Git data", "project files", marshal.RootCommandRefusal
+	git, files, asRoot, key := "Git data", "project files", marshal.RootCommandRefusal, marshal.OperatorFolderRefusal
 	for _, c := range []struct {
 		tool, input                         string
 		confined, governed, session, during string
@@ -468,6 +468,15 @@ func TestAnswersByRule(t *testing.T) {
 		{"run_command", `{"CommandLine":"/usr/bin/sudo -n true"}`, asRoot, asRoot, asRoot, asRoot},
 		{"command with more permissions", `{"request":{"command":"sudo id"},"description":"with more permissions"}`, asRoot, asRoot, asRoot, asRoot},
 		{"terminal input", `{"request":{"command":"bash -c 'sudo id'"}}`, asRoot, asRoot, asRoot, asRoot},
+		{"Bash", `{"command":"cat ~/.marshal-operator/credential"}`, key, key, key, key},
+		{"Bash", `{"command":"cd ~ && cat .Marshal-\"operator\"/c*"}`, key, key, key, key},
+		{"command", `{"command":["cat","/home/o/.marshal-operator/credential"]}`, key, key, key, key},
+		{"Read", `{"file_path":"/home/o/.marshal-operator/credential"}`, key, key, key, key},
+		{"Grep", `{"pattern":".","path":"/home/o","glob":".marshal-operator/*"}`, key, key, key, key},
+		{"mcp__files__read", `{"where":"file:///home/o o/.marshal-operator/credential"}`, key, key, key, key},
+		{"mcp__issues__new", `{"text":"The key is in ~/.marshal-operator."}`, owner, owner, owner, owner},
+		{"Bash", `{"command":"cat docs/marshal-operator.md"}`, owner, owner, owner, owner},
+		{"Edit", `{"file_path":` + jsonText(planning) + `,"new_string":".marshal-operator"}`, owner, owner, owner, owner},
 		{"Write", `{"file_path":"notes.md","content":"run sudo id"}`, owner, owner, owner, owner},
 		{"Edit", `{"file_path":` + jsonText(planning) + `}`, owner, owner, owner, owner},
 		{"Edit", `{"file_path":` + jsonText(root+"/main.go") + `}`, files, owner, owner, owner},

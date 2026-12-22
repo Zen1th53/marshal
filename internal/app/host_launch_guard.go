@@ -19,12 +19,12 @@ import (
 // one that goes on in a new host, and the work of a worker taken over.
 
 // claudeDeniesRoot gives a conversation of the owner's own the deny rules against
-// commands as root. The Marshal's launch comes with them.
+// commands as root and against reading the owner's credential. The Marshal's launch comes with them.
 func claudeDeniesRoot(l *HostLaunch) error {
 	if slices.ContainsFunc(l.Args, func(a string) bool { return a == "--settings" || strings.HasPrefix(a, "--settings=") }) {
 		return fmt.Errorf("%w: a conversation with Claude Code takes no settings of its own here", model.ErrInvalid)
 	}
-	settings, err := json.Marshal(map[string]any{"permissions": map[string]any{"deny": marshal.ClaudeRootDenyRules()}})
+	settings, err := json.Marshal(map[string]any{"permissions": map[string]any{"deny": append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...)}})
 	l.Args = append(l.Args, "--settings", string(settings))
 	return err
 }

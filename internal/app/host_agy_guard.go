@@ -83,6 +83,9 @@ func AgyGuardAnswer(root, dir, role string, payload []byte) string {
 			return answer("deny", marshal.RootCommandRefusal)
 		}
 	}
+	if namesOperatorFolder(ask, in.ToolCall.Args) {
+		return answer("deny", marshal.OperatorFolderRefusal)
+	}
 	at := agyGuardPlace{root: root, guard: dir, dirs: []string{in.Cwd, dir}, search: strings.Contains(tool, "grep")}
 	if in.Cwd == "" {
 		at.dirs[0] = dir
