@@ -228,7 +228,8 @@ func (w *Workspace) leftWaiting(ctx context.Context, conversation string) string
 	}
 	n := 0
 	for _, m := range reply.Queue.Messages {
-		if !m.FromMarshal && (m.State == "intent" || m.State == "refused" || m.State == "uncertain") {
+		// An uncertain one is the message whose answer ended with the switch.
+		if !m.FromMarshal && (m.State == "intent" || m.State == "refused") {
 			n++
 		}
 	}
@@ -241,10 +242,10 @@ func (w *Workspace) leftWaiting(ctx context.Context, conversation string) string
 	return told
 }
 
-// withLeftWaiting adds that to the answer of the command that changed the
-// conversation.
+// withLeftWaiting puts that before the answer of the command that changed the
+// conversation: a one-line place cuts the end.
 func (w *Workspace) withLeftWaiting(ctx context.Context, answer, before string) string {
-	return strings.TrimSpace(answer + " " + w.leftWaiting(ctx, before))
+	return strings.TrimSpace(w.leftWaiting(ctx, before) + " " + answer)
 }
 
 // leftoverWait gives a message that another window is sending now the time to
