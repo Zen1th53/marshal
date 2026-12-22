@@ -3,6 +3,7 @@ package console
 
 import (
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -19,11 +20,19 @@ type ThreadView struct {
 	// Asking hides the key hint while another question has the keyboard.
 	Asking   bool
 	Expanded map[uint64]bool
+	// Interactive adds the Console's navigation, marks and pinned prompt.
+	Interactive bool
+	Merges      map[string][]string // masked merge lines by preceding turn
+	Now         time.Time
+	Output      string
+	OutputID    uint64
+	help        []string
 }
 
 // ThreadScroll is the top visible source position. Its zero value follows
 // the tail. Assign ThreadScroll{} to jump to the latest observation.
 type ThreadScroll struct {
+	section threadSection
 	turn    string
 	block   uint64 // zero for the prompt
 	outcome bool
@@ -36,6 +45,7 @@ type ThreadLayout struct {
 	view   ThreadView
 	rows   []threadRow
 	notice string
+	turns  []vm.ThreadTurn
 }
 
 type threadRow struct {
@@ -51,6 +61,7 @@ type threadRow struct {
 func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 	l := ThreadLayout{view: v}
 	l.view.Expanded = nil
+	l.view.Output = ""
 	if v.Cols <= 0 || v.Rows <= 0 {
 		return l
 	}
@@ -69,10 +80,21 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 		}
 		return l
 	}
+	l.turns = t.Turns
 	for _, turn := range t.Turns {
 		key := ThreadScroll{turn: turn.ID}
 		l.space(key)
 		l.message(key, turn.Prompt, true, false)
+		if at := turn.StartedAt; at != nil && !at.IsZero() {
+			r := &l.rows[len(l.rows)-1]
+			stamp := "  " + at.Local().Format("15:04")
+			if uniseg.StringWidth(r.text+r.suffix+stamp) <= v.width() {
+				r.suffix += stamp
+			} else {
+				key.offset = len(threadClean(turn.Prompt)) + 1
+				l.rows = append(l.rows, threadRow{ThreadScroll: key, text: stamp, tone: threadDim})
+			}
+		}
 		tool := false
 		for _, b := range turn.Blocks {
 			key = ThreadScroll{turn: turn.ID, block: b.ID}
@@ -80,20 +102,48 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 			case chattransport.EventText:
 				l.space(key)
 				l.message(key, b.Text, false, b.State == vm.ThreadStreaming)
-				if b.State != vm.ThreadStreaming && b.State != vm.ThreadComplete {
+				if b.State != vm.ThreadStreaming && b.State != vm.ThreadComplete && turn.Cut == "" {
 					l.state(key, b.State)
 				}
 				tool = false
-			case chattransport.EventToolUse:
+			case vm.BlockNote:
+				tone := threadDim
+				if b.Note == vm.NoteWarning || b.Note == vm.NoteModel {
+					tone = threadWarn
+				}
+				if b.Note == vm.NoteRetry {
+					tone = threadAccent
+				}
+				l.wrap(key, noteText(b), "  ", tone)
+				tool = false
+			case chattransport.EventToolUse, vm.BlockToolGroup:
 				if !tool {
 					l.space(key)
 				}
-				l.tool(key, b, v.Expanded[b.ID])
+				l.tool(key, b, v.Expanded[b.ID], v.OutputID, v.Output)
 				tool = true
 			}
 		}
-		if turn.State != vm.ThreadComplete || len(turn.Blocks) == 0 {
+		if turn.Cut != "" {
+			key = ThreadScroll{turn: turn.ID, outcome: true}
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + turn.Cut, tone: threadWarn},
+				threadRow{ThreadScroll: ThreadScroll{turn: turn.ID, outcome: true, section: adviceRow}, text: "  " + vm.CutOffAdvice, tone: threadDim})
+		} else if turn.State != vm.ThreadComplete || len(turn.Blocks) == 0 {
 			l.state(ThreadScroll{turn: turn.ID}, turn.State)
+			if v.Interactive && turn.State == vm.ThreadRunning {
+				l.running(turn)
+			}
+		}
+		l.footer(turn)
+		for i, line := range v.Merges[turn.ID] {
+			key = ThreadScroll{turn: turn.ID, outcome: true, section: mergeRow, offset: i}
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + threadClean(line), tone: threadOK})
+		}
+		if turn.After != "" {
+			key = ThreadScroll{turn: turn.ID, outcome: true, section: afterRow}
+			l.space(key)
+			line := strings.ReplaceAll(v.glyph("──", "--")+" "+turn.After, "·", v.glyph("·", "-"))
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: v.fit("  "+line, v.width()), tone: threadDim})
 		}
 	}
 	return l
@@ -110,26 +160,54 @@ func (l *ThreadLayout) state(key ThreadScroll, state vm.ThreadState) {
 	// Keep a turn outcome distinct from its prompt and any block outcome.
 	key.outcome = true
 	name, tone := threadState(state)
+	subject := "Text "
 	if key.block == 0 {
-		name = "Turn " + name
+		subject = "Turn "
+	}
+	if l.view.Interactive {
+		mark := vm.MarkOf(string(state))
+		name = mark.Sign(l.view.ASCII) + " " + subject + mark.Word
+		if state == vm.ThreadRefused {
+			name += " (refused)"
+		}
 	} else {
-		name = "Text " + name
+		name = subject + name
 	}
 	l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + name, tone: tone})
 }
 
 func (l ThreadLayout) room() int {
+	n := l.view.Rows - l.helpRows()
 	if l.notice != "" {
-		return max(0, l.view.Rows-1)
+		n--
 	}
-	return max(0, l.view.Rows)
+	return max(0, n)
+}
+
+func (l ThreadLayout) pin(i int) bool {
+	if !l.view.Interactive || l.room() < 3 || i >= len(l.rows) {
+		return false
+	}
+	r := l.rows[i]
+	return r.block != 0 || r.outcome || r.offset > 0
+}
+
+func (l ThreadLayout) tail() int {
+	i := max(0, len(l.rows)-l.room())
+	if l.pin(i) {
+		i++
+	}
+	return i
 }
 
 func (l ThreadLayout) start(s ThreadScroll) int {
-	tail := max(0, len(l.rows)-l.room())
 	if s.turn == "" {
-		return tail
+		return l.tail()
 	}
+	return min(l.position(s), l.tail())
+}
+
+func (l ThreadLayout) position(s ThreadScroll) int {
 	// Find the line containing the anchored byte after reflow. If history
 	// evicted the anchor, stay at the oldest available observation.
 	best := 0
@@ -139,21 +217,20 @@ func (l ThreadLayout) start(s ThreadScroll) int {
 		}
 		// Completion can remove the turn outcome. Keep its position at
 		// the end of the same turn, even when more turns are queued.
-		if s.outcome && s.block == 0 {
+		if s.outcome && s.section == bodyRow && r.section == bodyRow && !r.outcome && (s.block == 0 || s.block == r.block) {
 			best = i
+		}
+		if s.section != r.section || s.block != r.block || s.outcome != r.outcome {
 			continue
 		}
-		if s.block != r.block {
-			continue
+		if s.offset == r.offset {
+			return i
 		}
-		if r.ThreadScroll == s {
-			return min(i, tail)
-		}
-		if !r.outcome && (s.outcome || r.offset <= s.offset) {
+		if r.offset < s.offset {
 			best = i
 		}
 	}
-	return min(best, tail)
+	return best
 }
 
 // Scroll moves by visual lines (positive toward newer observations).
@@ -166,7 +243,7 @@ func (l ThreadLayout) Scroll(s ThreadScroll, delta int) ThreadScroll {
 	if top == 0 && delta < 0 {
 		return s
 	}
-	if delta >= len(l.rows)-l.room()-top {
+	if delta >= l.tail()-top {
 		return ThreadScroll{}
 	}
 	return l.rows[max(0, top+delta)].ThreadScroll
@@ -185,20 +262,45 @@ func (l ThreadLayout) Render(s ThreadScroll) []string {
 	}
 	start, n := l.start(s), l.room()
 	more := start+n < len(l.rows) && n > 1
+	if l.pin(start) {
+		prompt := l.turns[l.current(l.rows[start].ThreadScroll)].Prompt
+		out = append(out, v.line(threadRow{text: v.glyph("› ", "> ") + strings.Join(strings.Fields(threadClean(prompt)), " "), tone: threadPrompt}))
+		n--
+		more = start+n < len(l.rows)
+	}
 	if more {
 		n--
 	}
-	for _, r := range l.rows[start:min(start+n, len(l.rows))] {
+	selected := -1
+	if v.Interactive && s.turn != "" {
+		selected = l.position(s)
+	}
+	for i, r := range l.rows[start:min(start+n, len(l.rows))] {
+		if start+i == selected {
+			if r.text == v.glyph("› ", "> ") {
+				r.text = v.glyph("» ", "* ")
+			} else if strings.HasPrefix(r.text, " ") {
+				r.text = v.glyph("›", ">") + r.text[1:]
+			}
+			r.tone = threadAccent
+		}
 		out = append(out, v.line(r))
 	}
 	if more {
 		out = append(out, v.line(threadRow{text: v.glyph("↓ more", "v more"), tone: threadDim}))
 	}
 	blank := v.line(threadRow{})
-	for len(out) < v.Rows {
+	for len(out) < v.Rows-l.helpRows() {
 		out = append(out, blank)
 	}
+	for _, line := range v.help[:l.helpRows()] {
+		out = append(out, v.line(threadRow{text: threadClean(line), tone: threadAccent}))
+	}
 	return out
+}
+
+func (l ThreadLayout) helpRows() int {
+	return min(len(l.view.help), max(0, l.view.Rows-2))
 }
 
 func (v ThreadView) width() int { return max(1, v.Cols-2) }
@@ -257,3 +359,16 @@ func (v ThreadView) FactsLine(parts []FactsPart) string {
 		kept = append(kept[:drop], kept[drop+1:]...)
 	}
 }
+
+// WithHelp changes the keyboard hints without reprojecting the journal.
+func (l ThreadLayout) WithHelp(lines []string) ThreadLayout {
+	if !l.Empty() {
+		l.view.help = lines
+	}
+	return l
+}
+
+// PageSize keeps the pinned prompt and more indicator from hiding skipped lines.
+func (l ThreadLayout) PageSize() int { return max(1, l.room()-2) }
+
+func (l ThreadLayout) Empty() bool { return len(l.turns) == 0 }

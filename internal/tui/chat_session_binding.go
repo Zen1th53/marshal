@@ -77,6 +77,9 @@ type chatBinding struct {
 	// conversations. The next start continues exactly this one or fails; it
 	// never begins a new conversation instead.
 	Chosen string `json:"chosen,omitempty"`
+	// Earlier is the conversation that an earlier version left. saveChatBinding
+	// keeps it, so no writer can lose its name.
+	Earlier *earlierChat `json:"earlier,omitempty"`
 }
 
 // chatProviderSession is one provider's Marshal conversation.
@@ -111,8 +114,11 @@ func (b chatBinding) chatBindingCurrent(provider string, policy marshalChatPolic
 	if !policy.ManualFree {
 		return !editionExtreme || b.Confinement != chatFree
 	}
+	// The rules for Codex change with nearly every version. That is no reason to
+	// drop the conversation the owner had when this version took over, as long as
+	// it was given the rules of its own version.
 	return b.hasProviderPermissions(provider) &&
-		(canonicalNeutralProvider(provider) != "codex" || manualCodexProtocol(b.Args) != "")
+		(canonicalNeutralProvider(provider) != "codex" || manualCodexProtocol(b.Args) != "" || b.withoutJournal() && codexHadManualRules(b.Args))
 }
 
 // plannerSessionFor keeps a Codex resume attached to its original home.
@@ -121,6 +127,9 @@ func (b chatBinding) plannerSessionFor(provider, root, home string, policy marsh
 		return b.SessionID, b.HistoryPath
 	}
 	id, history = b.sessionFor(provider, policy)
+	if b.withoutJournal() && id == b.SessionID && canonicalNeutralProvider(provider) == "claude" && claudeDeleted(root, id) {
+		return "", ""
+	}
 	if id == "" || canonicalNeutralProvider(provider) != "codex" {
 		return id, history
 	}
@@ -204,6 +213,13 @@ func (b chatBinding) sessionFor(provider string, policy marshalChatPolicy) (id, 
 	return prev.SessionID, prev.HistoryPath
 }
 
+// codexHadManualRules reports a launch with the Manual rules of any version.
+func codexHadManualRules(args []string) bool {
+	return slices.ContainsFunc(args, func(arg string) bool {
+		return strings.HasPrefix(arg, "developer_instructions=") && constitution.HoldsManualPlanningProtocol(arg)
+	})
+}
+
 func manualCodexProtocol(args []string) string {
 	protocol, err := constitution.ManualPlanningProtocol()
 	if err != nil || !slices.ContainsFunc(args, func(arg string) bool {
@@ -233,8 +249,10 @@ func saveChatBinding(root string, binding chatBinding) error {
 	}
 	// Every provider's last conversation is kept across saves: a binding
 	// built for the current provider carries only its own.
+	before := loadChatBinding(root)
+	binding.Earlier = before.earlierAfter(binding)
 	sessions := map[string]chatProviderSession{}
-	for k, v := range loadChatBinding(root).Sessions {
+	for k, v := range before.Sessions {
 		sessions[k] = v
 	}
 	for k, v := range binding.Sessions {

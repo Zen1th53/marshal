@@ -65,8 +65,16 @@ type TaskEvidence struct {
 	ClaimsRefusal string   `json:"claimsRefusal,omitempty"`
 	Base          string   `json:"base,omitempty"`
 	Result        string   `json:"result,omitempty"`
-	DiffSubject   string   `json:"-"`
-	DiffID        string   `json:"diffId,omitempty"`
+	// What the task took and changed. Nil is unknown and never zero; the time
+	// of the process is not the model's.
+	DurationMs   *int64 `json:"durationMs,omitempty"`
+	OutputTokens *int64 `json:"outputTokens,omitempty"`
+	ModelMs      *int64 `json:"modelMs,omitempty"`
+	Files        *int   `json:"files,omitempty"`
+	Added        *int   `json:"added,omitempty"`
+	Removed      *int   `json:"removed,omitempty"`
+	DiffSubject  string `json:"-"`
+	DiffID       string `json:"diffId,omitempty"`
 }
 
 // RunDetails is what the source knows of the run now. Scope names the run
@@ -183,6 +191,14 @@ func plainCode(text string, max int) string {
 		return string(r[:max]) + "…"
 	}
 	return text
+}
+
+// exact is n when it can be true and the browser can hold it, else unknown.
+func exact[T int | int64](n *T, least T) *T {
+	if n == nil || *n < least || int64(*n) > 1<<53-1 {
+		return nil
+	}
+	return n
 }
 
 func plainAll(in []string) []string {
@@ -320,6 +336,8 @@ func (s *Server) serveDetails(w http.ResponseWriter, q *http.Request) {
 		t.Changed, t.Limits = plainAll(t.Changed), plainAll(t.Limits)
 		t.ClaimsRefusal = plain(t.ClaimsRefusal, DetailChars)
 		t.Base, t.Result = plain(t.Base, 80), plain(t.Result, 80)
+		t.DurationMs, t.OutputTokens, t.ModelMs = exact(t.DurationMs, 1), exact(t.OutputTokens, 1), exact(t.ModelMs, 1)
+		t.Files, t.Added, t.Removed = exact(t.Files, 0), exact(t.Added, 0), exact(t.Removed, 0)
 		if t.DiffSubject != "" && scope != "" {
 			t.DiffID = s.signPage(pageClaims{Scope: scope, Kind: "diff", Subject: t.DiffSubject})
 		}
@@ -345,6 +363,9 @@ func (s *Server) serveDetailsPage(w http.ResponseWriter, q *http.Request, src *D
 	c, ok := s.readPage(q.URL.Query().Get("id"))
 	if !ok || c.Scope == "" {
 		s.detailsFail(w, http.StatusBadRequest, "That page is not one this Board gave out.")
+		return
+	}
+	if s.serveDiffSource(w, q, c) {
 		return
 	}
 	if c.Scope != scope {

@@ -131,7 +131,7 @@ func (w *Workspace) openMarshal(ctx context.Context, provider string, args []str
 			if !w.manualChatFree(ctx) || loadChatBinding(root).hasProviderPermissions(provider) {
 				return w.launchNativeChat(ctx, provider, root, "", nil, nil, nil, nil)
 			}
-			if err := w.executionHost.NativeTransport().StopNativeChat(); err != nil {
+			if err := w.endHostedChat(w.chosenWorkMode(ctx)); err != nil {
 				return "", err
 			}
 		} else if !errors.Is(err, model.ErrNotFound) {
@@ -259,7 +259,7 @@ func (w *Workspace) openMarshal(ctx context.Context, provider string, args []str
 		return "", marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
 	}
 	resume, _ := loadChatBinding(root).plannerSessionFor(provider, root, plannerHome, w.marshalChatPolicy(ctx))
-	if err := deliver(w.marshalContinuityBriefing(root, protocol)+chatHandoffBlock(root, provider, resume == ""), hiddenChannel(provider)); err != nil {
+	if err := deliver(w.marshalContinuityBriefing(root, protocol)+w.chatHandoff(ctx, root, provider, resume == ""), hiddenChannel(provider)); err != nil {
 		return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
 	}
 	// No opening turn is appended: the chat opens empty and waits for the

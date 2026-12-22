@@ -110,7 +110,7 @@ func (s *HostSessions) waiting(ctx context.Context, id string) (*control.Message
 // journalRecord gives a transcript record its wire form. Every record is sent,
 // because a missing number would look like a loss.
 func journalRecord(r SessionTranscriptRecord) control.JournalRecord {
-	out := control.JournalRecord{Seq: r.Seq, Generation: r.Generation, At: r.At, State: string(r.State), Shortened: r.Shortened}
+	out := control.JournalRecord{Seq: r.Seq, Generation: r.Generation, At: r.At, State: string(r.State), CutBy: r.CutBy, Carried: r.Carried, Shortened: r.Shortened}
 	if r.State != "" {
 		out.Turn, out.Text = journalRef(r.Turn.ID), control.Text(r.Turn.Text)
 		return out
@@ -119,6 +119,8 @@ func journalRecord(r SessionTranscriptRecord) control.JournalRecord {
 	out.Kind, out.Turn, out.Message, out.Call = string(e.Kind), journalRef(e.TurnID), journalRef(e.MessageID), journalRef(e.ToolID)
 	out.Tool, out.Text, out.Failed, out.OtherModel = e.ToolName, control.Text(e.Text), e.IsError, r.OtherModel
 	out.Usage = usageReading(r.Usage, r.At)
+	out.JournalNote = r.JournalNote
+	out.Output = "" // asked for one at a time
 	return out
 }
 

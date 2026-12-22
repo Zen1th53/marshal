@@ -9,6 +9,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -19,21 +21,46 @@ import (
 // is written atomically and read best-effort, so a missing or bad file simply
 // drops the "since you left" clause.
 type boardSeen struct {
-	Run  string `json:"run"`
-	Done int    `json:"done"`
-	At   string `json:"at"`
+	Run  string           `json:"run"`
+	Done int              `json:"done"`
+	At   string           `json:"at"`
+	Seq  *events.Sequence `json:"seq,omitempty"`
 }
 
 // welcomeLine is the single plain-English sentence shown when a run is resumed.
 // It is built from the Board so the store, not the Marshal, decides what it
 // says, and it never carries a run, plan or instance id.
 func welcomeLine(b boardmodel.Board, seen *boardSeen) string {
+	return welcomeWithInbox(b, seen, len(b.Inbox), nil)
+}
+
+func welcomeWithInbox(b boardmodel.Board, seen *boardSeen, waiting int, tasks []marshal.Task) string {
 	var sb strings.Builder
 	sb.WriteString("Welcome back.")
 
 	if seen != nil && seen.Run == b.Run.ID {
-		if k := b.Run.Done - seen.Done; k > 0 {
-			fmt.Fprintf(&sb, " %d more %s finished since you left;", k, plural(k, "task", "tasks"))
+		done := b.Run.Done - seen.Done
+		// Older visits have no event cursor. Keep their snapshot comparison.
+		if seen.Seq == nil {
+			if done > 0 {
+				fmt.Fprintf(&sb, " %d more %s finished since you left;", done, plural(done, "task", "tasks"))
+			}
+		} else if !b.Stale {
+			failed := failedSince(b, tasks, *seen.Seq)
+			var parts []string
+			if done > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s finished", done, plural(done, "task", "tasks")))
+			}
+			if failed > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s failed", failed, plural(failed, "task", "tasks")))
+			}
+			if waiting > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s", waiting, plural(waiting, "decision waits", "decisions wait")))
+			}
+			if len(parts) > 0 {
+				sb.Reset()
+				sb.WriteString("While you were away: " + strings.Join(parts, ", ") + ".")
+			}
 		}
 	}
 
@@ -42,6 +69,29 @@ func welcomeLine(b boardmodel.Board, seen *boardSeen) string {
 	sb.WriteString(welcomeClause(b))
 	sb.WriteString(".")
 	return sb.String()
+}
+
+// Count each task once, even if the same build failed on multiple attempts.
+// A skipped check and a pause for the owner are not failures.
+func failedSince(b boardmodel.Board, tasks []marshal.Task, seq events.Sequence) int {
+	broken := make(map[string]bool)
+	for _, task := range tasks {
+		if task.DoesNotCompile() != "" || task.CheckFailedLine() != "" {
+			broken[task.PlanTaskID] = true
+		}
+	}
+	failed := make(map[string]bool)
+	for _, e := range b.Events {
+		if e.Sequence <= seq || e.TaskID == "" {
+			continue
+		}
+		reason, _ := e.Data[app.ManualBuildFailureKey].(string)
+		if reason != "" || (e.Type == events.EventTypeMarshalEscalated && e.Data["counted"] == true) ||
+			(e.Type == events.EventTypeMarshalTaskHandedIn && broken[e.TaskID]) {
+			failed[e.TaskID] = true
+		}
+	}
+	return len(failed)
 }
 
 // welcomeClause is the first matching detail about where the run stands, in the
@@ -153,7 +203,7 @@ func loadBoardSeen(root string) *boardSeen {
 // writeBoardSeen records the Board's current run atomically (temp + rename),
 // mode 0600, so the next launch can tell what finished since.
 func writeBoardSeen(root string, b boardmodel.Board) error {
-	seen := boardSeen{Run: b.Run.ID, Done: b.Run.Done, At: time.Now().UTC().Format(time.RFC3339)}
+	seen := boardSeen{Run: b.Run.ID, Done: b.Run.Done, Seq: &b.Seq, At: time.Now().UTC().Format(time.RFC3339)}
 	data, err := json.Marshal(seen)
 	if err != nil {
 		return err
@@ -191,7 +241,19 @@ func (w *Workspace) showWelcome(root string, b boardmodel.Board) {
 	if !w.welcomeShown.CompareAndSwap(false, true) {
 		return
 	}
-	line := welcomeLine(b, loadBoardSeen(root))
+	seen := loadBoardSeen(root)
+	var line string
+	if p := w.marshalPanel(); seen != nil && seen.Run == b.Run.ID && seen.Seq != nil && p != nil && p.RunID == b.Run.ID {
+		v := w.stopVisual(p)
+		v.board.Inbox = w.boardInbox()
+		v.manualWaits = len(manualInboxAsks(p.run, w.manualTurnNow(p.RunID, p.run, v)))
+		v.ask, v.req, v.change, v.next = w.currentAsk(), w.currentReq(), w.currentChange(), w.currentNext()
+		v.gates = w.ownerGates(p)
+		v.guard, _, _, _ = w.guardPaint()
+		line = welcomeWithInbox(b, seen, v.inboxCount(), p.run.Tasks)
+	} else {
+		line = welcomeLine(b, seen)
+	}
 	w.memoryAnswer(line, false)
 	w.RecordActivity(line)
 }

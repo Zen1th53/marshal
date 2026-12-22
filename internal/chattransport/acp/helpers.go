@@ -80,7 +80,7 @@ func (g *generation) helper(child childSession) *helper {
 	if title == "" {
 		title = "helper"
 	}
-	h := &helper{child: child.ID, Helper: chattransport.Helper{Name: title}}
+	h := &helper{child: child.ID, Helper: chattransport.Helper{Name: title, Kind: chattransport.HelperAgent}}
 	h.voice = voice{helper: h, tools: map[string]*toolCall{}}
 	g.helpers = append(g.helpers, h)
 	g.reportHelpers()

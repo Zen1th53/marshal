@@ -21,6 +21,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -220,8 +221,8 @@ func TestAttachVersionPairs(t *testing.T) {
 			t.Errorf("%s: %+v, %v", tc.name, found, err)
 		}
 	}
-	// A host of a version that left no record, or one started by hand, speaks
-	// the same protocol and is attached to with its version unknown.
+	// A host without a record, for example one started by hand, says itself
+	// which version it is.
 	path := hostProgramPath(layout, host.PID)
 	program, err := loadHostProgram(path)
 	if err != nil {
@@ -241,7 +242,7 @@ func TestAttachVersionPairs(t *testing.T) {
 		if err := change(); err != nil {
 			t.Fatal(err)
 		}
-		if found, err := attach("1.0.8", schema); err != nil || found.Version != "" || found.PID != host.PID {
+		if found, err := attach("1.0.8", schema); err != nil || found.Version != buildversion.Version || !found.ByHand || found.Older || found.PID != host.PID {
 			t.Errorf("%s: %+v, %v", name, found, err)
 		}
 	}
@@ -335,7 +336,7 @@ func TestAttachProtocolPairs(t *testing.T) {
 			root, layout := hostTestProject(t)
 			fakeHost(t, layout, tc.wire)
 			found, err := attachHost(t.Context(), root, testHostRequest("1.1.0"))
-			if tc.want == "" && (err != nil || found != hostAttachment{}) || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+			if tc.want == "" && (err != nil || found != hostAttachment{Older: true, ByHand: true}) || tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
 				t.Fatalf("%+v, %v", found, err)
 			}
 			if _, err := os.Stat(filepath.Join(layout.RuntimeDir, "serve.log")); !os.IsNotExist(err) {

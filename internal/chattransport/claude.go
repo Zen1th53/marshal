@@ -454,6 +454,9 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 		if l.Subtype == "init" && l.SessionID != "" {
 			return []Event{{Kind: EventSession, SessionID: l.SessionID, Model: l.Model}}
 		}
+		if l.Subtype == "compact_boundary" {
+			return []Event{{Kind: EventError, Text: "Claude shortened the conversation", EventRecord: EventRecord{Note: NoteCompacted}}}
+		}
 	case "stream_event":
 		var se struct {
 			Type    string `json:"type"`
@@ -501,7 +504,7 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 					out = append(out, Event{Kind: EventThinking, MessageID: m.ID, Text: b.Thinking})
 				}
 			case "tool_use":
-				out = append(out, Event{Kind: EventToolUse, MessageID: m.ID, ToolID: b.ID, ToolName: b.Name, ToolInput: Summarize(b.Input, 160)})
+				out = append(out, Event{Kind: EventToolUse, MessageID: m.ID, ToolID: b.ID, ToolName: b.Name, ToolInput: Summarize(b.Input, 160), EventRecord: claudeCallRecord(b)})
 			}
 		}
 		return out
@@ -518,10 +521,11 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 				if report := helperReport(l.Detail); report != "" && len(content) == 1 && !b.IsError {
 					text = report
 				}
+				record := OutputRecord(text)
 				if !b.IsError {
 					text = OneLine(text, 160)
 				}
-				out = append(out, Event{Kind: EventToolResult, ToolID: b.ToolUseID, Text: text, IsError: b.IsError})
+				out = append(out, Event{Kind: EventToolResult, ToolID: b.ToolUseID, Text: text, IsError: b.IsError, EventRecord: record})
 			}
 		}
 		return out
@@ -540,6 +544,17 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 		log.Printf("claude events v1: ignored type %q", OneLine(l.Type, 80))
 	}
 	return nil
+}
+
+func claudeCallRecord(b claudeBlock) EventRecord {
+	record := CallRecord(b.Input)
+	switch b.Name {
+	case "Read", "NotebookRead":
+		record.Quiet = QuietRead
+	case "Grep", "Glob", "LS":
+		record.Quiet = QuietSearch
+	}
+	return record
 }
 
 func blocks(raw json.RawMessage) []claudeBlock {

@@ -177,6 +177,7 @@ func TaskCommandDigest(t marshal.Task) string {
 	// and must not make a command that read the task before it stale.
 	t.OwnerCheckCommand, t.OwnerCheckCommit, t.OwnerCheckState, t.OwnerCheckLine = "", "", "", ""
 	t.ReviewWait = nil // A review admission notice does not change the hand-in.
+	t.LimitAsk = nil   // Nor does the question about a limit change the task.
 	data, _ := json.Marshal(t)
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }

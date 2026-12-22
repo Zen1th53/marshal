@@ -79,18 +79,36 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, _ string, 
 		}
 	}
 	if s.runtime != nil && t.ImportedResult == nil {
-		id, err := s.builderSelector(ctx,*run,policy)(t,admission)
+		id, spent, err := s.builderSelector(ctx, *run, policy)(t, admission)
 		if err != nil {
 			return providerDispatch{}, err
 		}
-		admission.model = id
-		return admission, nil
+		admission.model, admission.spent = id, spent
+		return s.admitWorkerModel(marshalRunID(*run), *run, t, admission)
 	}
 	admission, ok := s.runtime.agyWorkerDispatch(t, admission, nil, s.clock())
 	if !ok {
 		return admission, errAgyGroupLimit
 	}
-	return admission, nil
+	return s.admitWorkerModel(marshalRunID(*run), *run, t, admission)
+}
+
+// admitWorkerModel lets Auto run a task on another model than the one without
+// limit and says so. In Manual that is the owner's answer.
+func (s *MarshalService) admitWorkerModel(runID string, run marshal.Run, t marshal.Task, admission providerDispatch) (providerDispatch, error) {
+	if admission.spent == "" {
+		return admission, nil
+	}
+	ask := marshal.LimitAsk{Stage: "build", From: t.Worker, FromModel: admission.spent, To: t.Worker, ToModel: admission.model}
+	if !manualLimitAsk(run) {
+		s.noteModelMoved(runID, t.Worker, admission.spent, admission.model, ask.Step(t.PlanTaskID))
+		return admission, nil
+	}
+	if answer := limitMoveAnswered(t.LimitAsk, true); answer != nil && answer.SameProvider() && answer.ToModel == admission.model {
+		return admission, nil
+	}
+	ask.ResetAt = s.limitReset(t.Worker, admission.spent, s.clock())
+	return providerDispatch{}, &LimitAskError{Ask: ask, Task: t.PlanTaskID}
 }
 
 func providerFailoverPending(marshal.Task) bool { return false }

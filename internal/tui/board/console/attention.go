@@ -306,7 +306,8 @@ func (a *Attention) options() []attentionOption {
 			case c.Value == "deny":
 				o.key, o.action = "n", 'd'
 			}
-		case "old-workers.remove", "old-workers.keep", "old-workers.list", PlannerChoice:
+		case "old-workers.remove", "old-workers.keep", "old-workers.list",
+			"worker-limit.move", "worker-limit.wait", "worker-limit.stop", PlannerChoice:
 			o.key = c.Key
 		case "card.choose":
 			switch {
