@@ -176,9 +176,9 @@ func TestStatusGlyphWidths(t *testing.T) {
 	u, a := NewTheme(ThemeDefault, true, true), NewTheme(ThemeDefault, false, true)
 	for name, pair := range map[string][2]string{
 		"dot": {u.GlyphDotFull, a.GlyphDotFull}, "half": {u.GlyphDotHalf, a.GlyphDotHalf},
-		"empty": {u.GlyphDotEmpty, a.GlyphDotEmpty}, "warn": {u.GlyphWarn, a.GlyphWarn},
+		"empty": {u.GlyphDotEmpty, a.GlyphDotEmpty}, "failed": {u.GlyphFailed, a.GlyphFailed},
 		"cross": {u.GlyphCross, a.GlyphCross}, "check": {u.GlyphCheck, a.GlyphCheck},
-		"needs": {u.GlyphNeeds, a.GlyphNeeds}, "pause": {u.GlyphPause, a.GlyphPause},
+		"needs": {u.GlyphNeeds, a.GlyphNeeds}, "stopped": {u.GlyphStopped, a.GlyphStopped}, "pause": {u.GlyphPause, a.GlyphPause},
 	} {
 		for i, g := range pair {
 			if len([]rune(g)) != 1 || VisibleLen(g) != 1 {
@@ -189,7 +189,7 @@ func TestStatusGlyphWidths(t *testing.T) {
 			t.Errorf("%s ASCII form %q is not one byte", name, pair[1])
 		}
 	}
-	if u.GlyphCross != "✕" || a.GlyphWarn != "!" || a.GlyphNeeds != ">" || a.GlyphPause != "=" {
+	if u.GlyphCross != "✕" || u.GlyphFailed != "▲" || a.GlyphNeeds != "!" || a.GlyphPause != "=" {
 		t.Errorf("glyph set drifted from the design")
 	}
 }

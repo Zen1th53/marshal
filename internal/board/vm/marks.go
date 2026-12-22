@@ -49,7 +49,7 @@ func MarkOf(state string) Mark {
 		return MarkFailed
 	case "needs you", "needs-you":
 		return MarkNeedsYou
-	case "stopped", "cancelled", "canceled":
+	case "stopped", "stopped by owner", "cancelled", "canceled":
 		return MarkStopped
 	case "interrupted":
 		return MarkInterrupted

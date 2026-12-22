@@ -312,12 +312,10 @@ func (w *Workspace) denyRootToTrustedCodex(provider, root string, args, env []st
 	return dir
 }
 
-// The host adds the same rule to a conversation of the owner's own.
+// The host adds the same rule to a conversation of the owner's own, also where
+// Codex asks nobody: a rule of the project can take a command out of the sandbox.
 func init() {
 	app.CodexRootRule = func(dir string, args []string, trusted bool) (func(), string) {
-		if codexSandboxedWithoutAsking(args) {
-			return func() {}, ""
-		}
 		path, note, _ := addCodexRootRule(dir, args, nil, trusted)
 		if path == "" {
 			return func() {}, note

@@ -43,6 +43,10 @@ func TestConsoleEscStopsWhereverTypeIsShown(t *testing.T) {
 	w.focusNativeChat(false)
 	w.attachConsole("owner")
 	w.renderFullView()
+	if !w.consoleInputFree() || w.homeConsoleStatus() == nil {
+		t.Fatalf("the Console has no input: home %v, menu %v, launch %v, opening %v, answer %q, armed %q, picker %v, page %q, classic %v",
+			w.onBoardHome(), w.completionOpen, w.launchBlocked(), w.openingAnimating(), w.boardAnswerText(), w.firstUseArmed(), w.pickerOpen() || w.marshalPickerOpen(), w.boardUI.homePage, w.boardClassic)
+	}
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEsc})
 	chatWaitFor(t, "the stop", func() bool {
 		return slices.Contains(h.operations(), control.SessionOperation(control.StopTurn{Turn: "t1"}))

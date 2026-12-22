@@ -33,8 +33,18 @@ func (w *Workspace) marshalMCPLaunchFailed(ctx context.Context, provider string,
 	return err
 }
 
+// mcpFaultNow is the last failure, of the host in a window that is attached.
+func (w *Workspace) mcpFaultNow() *mcpFault {
+	if w.followsHost() {
+		if fault := w.attached.now().Faults.mcpFault(); fault != nil {
+			return fault
+		}
+	}
+	return w.mcpFault.Load()
+}
+
 func (w *Workspace) marshalMCPLaunchFailure() string {
-	if fault := w.mcpFault.Load(); fault != nil && fault.launch {
+	if fault := w.mcpFaultNow(); fault != nil && fault.launch {
 		return fault.text
 	}
 	return ""
@@ -42,14 +52,14 @@ func (w *Workspace) marshalMCPLaunchFailure() string {
 
 // mcpFailure is the last MCP failure, or "" while MCP works.
 func (w *Workspace) mcpFailure() string {
-	if p := w.mcpFault.Load(); p != nil {
+	if p := w.mcpFaultNow(); p != nil {
 		return p.text
 	}
 	return ""
 }
 
 // mcpFailed reports whether MCP has failed in this session.
-func (w *Workspace) mcpFailed() bool { return w.mcpFault.Load() != nil }
+func (w *Workspace) mcpFailed() bool { return w.mcpFaultNow() != nil }
 
 // mcpNoFailure is what F6 and its palette row say while MCP works.
 const mcpNoFailure = "MCP is working; there is no failure to show."
