@@ -12,11 +12,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/harness"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/marshal/driver/openacp"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
@@ -121,11 +123,10 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 		"codex":    driver.Codex(binary("codex")),
 		"claude":   driver.Claude(binary("claude")),
 		"agy":      driver.Agy(binary("agy")),
-		"opencode": driver.OpenCode(binary("opencode")),
+		"opencode": &openacp.Driver{Binary: binary("opencode"), Version: buildversion.Version},
 	}
 	for provider, d := range s.Drivers {
-		native := d.(driver.Native)
-		native.ConfigureLaunch = func(ctx context.Context, req driver.Request, args, env []string) ([]string, []string, func(), error) {
+		s.Drivers[provider] = configureWorkerLaunch(d, func(ctx context.Context, req driver.Request, args, env []string) ([]string, []string, func(), error) {
 			binding, revoke, err := r.openKnowledgeReadLease(ctx, taskArtifactID(req.RunID, req.Task), req.Worktree)
 			if err != nil {
 				return nil, nil, nil, err
@@ -145,8 +146,7 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 				}
 			}
 			return args, env, func() { closeTransport(); revoke() }, nil
-		}
-		s.Drivers[provider] = native
+		})
 	}
 	governedRun := r.marshalGovernedRun(s)
 	s.GovernedDrivers = map[string]driver.Driver{
@@ -165,6 +165,19 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 	r.wirePrivateProcess05Wait(s)
 	r.wireCodeEvidence(s)
 	return s, nil
+}
+
+// configureWorkerLaunch gives a worker driver Marshal's settings for each
+// launch. A driver that starts no provider CLI of its own takes none.
+func configureWorkerLaunch(d driver.Driver, configure func(context.Context, driver.Request, []string, []string) ([]string, []string, func(), error)) driver.Driver {
+	switch d := d.(type) {
+	case driver.Native:
+		d.ConfigureLaunch = configure
+		return d
+	case *openacp.Driver:
+		d.ConfigureLaunch = configure
+	}
+	return d
 }
 
 // stagedBuilderKey is scoped to the pre-commit gate for a provider switch.

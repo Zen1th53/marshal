@@ -21,6 +21,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
+	"github.com/Zen1th53/marshal/internal/processgroup"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerlog"
+	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
 type object = map[string]any
@@ -425,37 +429,31 @@ func TestSubAgentDoesNotSpeakForTheWorker(t *testing.T) {
 	}
 }
 
-// noLaunch keeps the environment and starts nothing.
-type noLaunch struct{ env []string }
-
-func (n *noLaunch) Start(_ context.Context, _, _ string, _, env []string) (chattransport.Process, error) {
-	n.env = env
-	return nil, errors.New("not started")
-}
-
-func (*noLaunch) Output(context.Context, string, ...string) ([]byte, error) {
-	return nil, errors.New("not started")
-}
-
 // A worker cannot run commands as root, as with today's command. The rule is
 // added to what the launch was configured with.
 func TestRootCommandsAreDenied(t *testing.T) {
 	t.Parallel()
-	kept := &noLaunch{}
+	dir := t.TempDir()
+	seen, script := filepath.Join(dir, "seen"), filepath.Join(dir, "opencode")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\nprintf %s \"$OPENCODE_CONFIG_CONTENT\" > '"+seen+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	configured, undone := `{"theme":"dark"}`, 0
-	d := &Driver{Runner: kept, ConfigureLaunch: func(_ context.Context, _ driver.Request, args, env []string) ([]string, []string, func(), error) {
+	d := &Driver{Binary: script, ConfigureLaunch: func(_ context.Context, _ driver.Request, args, env []string) ([]string, []string, func(), error) {
 		return args, append(env, "OPENCODE_CONFIG_CONTENT="+configured), func() { undone++ }, nil
 	}}
-	if _, err := d.Launch(t.Context(), newRequest(t)); err == nil {
-		t.Fatal("it started")
+	h, err := d.Launch(t.Context(), newRequest(t))
+	if err != nil {
+		t.Fatal(err)
 	}
+	<-h.Done()
 	var config struct {
 		Theme      string
 		Permission struct{ Bash map[string]string }
 	}
-	i := slices.IndexFunc(kept.env, func(e string) bool { return strings.HasPrefix(e, "OPENCODE_CONFIG_CONTENT=") })
-	if i < 0 || json.Unmarshal([]byte(strings.TrimPrefix(kept.env[i], "OPENCODE_CONFIG_CONTENT=")), &config) != nil {
-		t.Fatalf("no readable configuration in %q", kept.env)
+	raw, err := os.ReadFile(seen)
+	if err != nil || json.Unmarshal(raw, &config) != nil {
+		t.Fatalf("configuration %q: %v", raw, err)
 	}
 	if config.Theme != "dark" || config.Permission.Bash["sudo *"] != "deny" || undone != 1 {
 		t.Fatalf("%+v, undone %d times", config, undone)
@@ -463,6 +461,70 @@ func TestRootCommandsAreDenied(t *testing.T) {
 	configured = "not JSON"
 	if _, err := d.Launch(t.Context(), newRequest(t)); err == nil || undone != 2 {
 		t.Fatalf("%v, undone %d times", err, undone)
+	}
+}
+
+// The host learns the worker's supervisor and its exit, and the output is on
+// disk for a Marshal that has to continue after a crash.
+func TestWorkerIsRecordedLikeTodaysCommand(t *testing.T) {
+	t.Parallel()
+	for does, want := range map[string]struct {
+		exit  int
+		reply string
+	}{"works": {0, "The work is done."}, "delegates": {0, "The work is done."}, "dies": {3, ""}} {
+		t.Run(does, func(t *testing.T) {
+			t.Parallel()
+			req := newRequest(t)
+			req.Repository = t.TempDir()
+			if err := os.Mkdir(statepath.Path(req.Repository), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			var supervisor processgroup.Reference
+			exits := []int{}
+			ctx := workerterminal.WithLifecycle(t.Context(), func(ref processgroup.Reference) error { supervisor = ref; return nil })
+			ctx = workerterminal.WithCompletion(ctx, func(code int) error { exits = append(exits, code); return nil })
+			a := newAgent(t, does)
+			h, err := a.Launch(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-h.Done()
+			if supervisor.PID == 0 || !slices.Equal(exits, []int{want.exit}) {
+				t.Fatalf("supervisor %+v, exits %v", supervisor, exits)
+			}
+			last, ok, err := driver.LastAttempt(req)
+			if err != nil || !ok || last.Provider != "opencode" || last.State != workerlog.Finished || last.ExitCode == nil || *last.ExitCode != want.exit || last.Reply != want.reply {
+				t.Fatalf("%+v, %t, %v", last, ok, err)
+			}
+		})
+	}
+
+	// A host that cannot note the worker gets none.
+	a := newAgent(t, "hangs")
+	ctx := workerterminal.WithLifecycle(t.Context(), func(processgroup.Reference) error { return errors.New("not noted") })
+	if _, err := a.Launch(ctx, newRequest(t)); err == nil || !strings.Contains(err.Error(), "not noted") {
+		t.Fatal(err)
+	}
+}
+
+// A stopped worker has no result that could be taken for finished work.
+func TestStoppedWorkerSavesNoResult(t *testing.T) {
+	t.Parallel()
+	req := newRequest(t)
+	req.Repository = t.TempDir()
+	if err := os.Mkdir(statepath.Path(req.Repository), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := newAgent(t, "hangs")
+	h, err := a.Launch(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Cancel(h); err != nil {
+		t.Fatal(err)
+	}
+	if last, ok, err := driver.LastAttempt(req); err != nil || !ok || last.State == workerlog.Finished || last.ExitCode != nil {
+		t.Fatalf("%+v, %t, %v", last, ok, err)
 	}
 }
 

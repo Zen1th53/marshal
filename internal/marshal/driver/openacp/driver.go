@@ -52,8 +52,8 @@ const (
 // model by then. It is a variable for tests.
 var openWait = 2 * time.Minute
 
-// Driver runs tasks on OpenCode workers. It implements driver.Driver. Its
-// fields are set before the first Launch.
+// Driver runs tasks on OpenCode workers. It implements driver.Driver and
+// driver.SupervisedLauncher. Its fields are set before the first Launch.
 type Driver struct {
 	// Binary is the OpenCode CLI; empty means "opencode".
 	Binary string
@@ -62,22 +62,28 @@ type Driver struct {
 	// ResolveModel and ConfigureLaunch are those of driver.Native.
 	ResolveModel    func(context.Context, driver.Request) (string, error)
 	ConfigureLaunch func(context.Context, driver.Request, []string, []string) ([]string, []string, func(), error)
-	// Runner starts the process; nil starts a real one.
-	Runner chattransport.Runner
 
 	mu   sync.Mutex
 	runs map[weak.Pointer[driver.Handle]]*run
 }
 
-var _ driver.Driver = (*Driver)(nil)
+var (
+	_ driver.Driver             = (*Driver)(nil)
+	_ driver.SupervisedLauncher = (*Driver)(nil)
+)
 
 // run is one launched worker. The fields below the blank line belong to its
 // goroutine until the handle is done.
 type run struct {
-	req    driver.Request
-	wire   *wire
-	cancel context.CancelFunc
-	manual bool
+	req     driver.Request
+	version string
+	launch  chattransport.Session
+	handle  *driver.Handle
+	wire    *wire
+	ctx     context.Context
+	cancel  context.CancelFunc
+	cleanup func()
+	manual  bool
 
 	command   string
 	session   string
@@ -123,6 +129,46 @@ func (d *Driver) prepare(ctx context.Context, req driver.Request) (driver.Reques
 // Launch starts OpenCode in the task's worktree and returns once its process
 // runs. Opening the session and the work itself go on by themselves.
 func (d *Driver) Launch(ctx context.Context, req driver.Request) (*driver.Handle, error) {
+	r, err := d.start(ctx, req, "")
+	if err != nil {
+		return nil, err
+	}
+	go r.finish()
+	return r.handle, nil
+}
+
+// LaunchHeld starts OpenCode behind a startup barrier: it does nothing until
+// the returned Release, and a closed barrier makes it exit unstarted.
+func (d *Driver) LaunchHeld(ctx context.Context, req driver.Request, key string) (*driver.HeldStart, error) {
+	r, err := d.start(ctx, req, key)
+	if err != nil {
+		return nil, err
+	}
+	abort := func() error {
+		r.wire.session.Abort()
+		r.cancel()
+		r.cleanup()
+		return nil
+	}
+	identity, err := r.wire.session.Identity()
+	if err != nil {
+		_ = abort()
+		return nil, err
+	}
+	return &driver.HeldStart{
+		Process: identity, SessionID: key, Abort: abort,
+		Release: func() (*driver.Handle, error) {
+			if err := r.wire.session.Release(); err != nil {
+				return nil, err
+			}
+			go r.finish()
+			return r.handle, nil
+		},
+	}, nil
+}
+
+// start starts the process. A key holds it behind the startup barrier.
+func (d *Driver) start(ctx context.Context, req driver.Request, key string) (*run, error) {
 	req, err := d.prepare(ctx, req)
 	if err != nil {
 		return nil, err
@@ -152,50 +198,46 @@ func (d *Driver) Launch(ctx context.Context, req driver.Request) (*driver.Handle
 	if strings.TrimSpace(binary) == "" {
 		binary = provider
 	}
-	runner := d.Runner
-	if runner == nil {
-		runner = chattransport.ExecRunner{}
-	}
 
-	runCtx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(ctx)
 	r := &run{
-		req: req, cancel: cancel, manual: req.Manual && marshal.ManualSafeguardsOptional,
-		wire: &wire{inner: runner, started: make(chan error, 1)},
+		req: req, version: d.Version, launch: chattransport.Session{Binary: binary, Dir: req.Worktree, Args: args, Env: env},
+		ctx: ctx, cancel: cancel, manual: req.Manual && marshal.ManualSafeguardsOptional,
+		cleanup: func() { removeState(); cleanup() },
 	}
 	r.command = provider + " (headless worker)"
 	if !r.manual {
 		r.command = binary + " " + strings.Join(args, " ")
 	}
 	r.noteStartEffort()
-	h := driver.NewHandle(req)
-	h.SetCancel(cancel)
-	d.remember(h, r)
-
-	session := acp.New(acp.Options{Name: "OpenCode", Version: d.Version, Choices: acp.OpenCodeChoices(req.Model), Helpers: acp.OpenCodeWorkerHelpers()}, chattransport.DriverOptions{Runner: r.wire})
-	go func() {
-		defer h.Complete()
-		defer cancel()
-		defer func() { removeState(); cleanup() }()
-		record, err := r.work(runCtx, session, chattransport.Session{Binary: binary, Dir: req.Worktree, Args: args, Env: env})
-		h.SetObserved(record)
-		h.SetRunErr(err)
-	}()
-	select {
-	case err = <-r.wire.started:
-	case <-h.Done():
-		// The process may have started and ended already.
-		select {
-		case err = <-r.wire.started:
-		default:
-			_, err, _ = h.Outcome()
-		}
-	}
+	session, err := driver.StartWorkerSession(ctx, provider, binary, args, env, req, key)
 	if err != nil {
 		cancel()
-		<-h.Done()
-		return nil, fmt.Errorf("start %s: %w", provider, err)
+		r.cleanup()
+		return nil, err
 	}
-	return h, nil
+	r.wire = &wire{session: session}
+	r.record.save = session.Record
+	r.handle = driver.NewHandle(req)
+	r.handle.SetCancel(cancel)
+	d.remember(r.handle, r)
+	return r, nil
+}
+
+// finish does the work of a started process and hands in its outcome.
+func (r *run) finish() {
+	defer r.handle.Complete()
+	defer r.cancel()
+	defer r.cleanup()
+	session := acp.New(acp.Options{
+		Name: "OpenCode", Version: r.version, Choices: acp.OpenCodeChoices(r.req.Model), Helpers: acp.OpenCodeWorkerHelpers(),
+	}, chattransport.DriverOptions{Runner: r.wire})
+	record, err := r.work(r.ctx, session, r.launch)
+	var interruption model.WorkerInterruption
+	stopped := r.ctx.Err() != nil || r.unstopped != nil || errors.As(err, &interruption)
+	err = errors.Join(err, r.wire.session.Finish(record.ExitCode, stopped))
+	r.handle.SetObserved(record)
+	r.handle.SetRunErr(err)
 }
 
 // work runs the task to its end and stops the process.
@@ -302,10 +344,13 @@ func (r *run) follow(ctx context.Context, session *acp.Session) error {
 		case chattransport.EventSession:
 			r.session = e.SessionID
 		case chattransport.EventText:
-			if o.Parent == "" { // a sub-agent's words are not the worker's reply
+			kind := "text"
+			if o.Parent == "" {
 				r.reply = strings.TrimSpace(e.Text)
+			} else {
+				kind = "subagent_text" // it is not the worker's reply
 			}
-			r.record.event("text", map[string]any{"sessionID": r.session, "part": map[string]string{"type": "text", "text": e.Text}})
+			r.record.event(kind, map[string]any{"sessionID": r.session, "part": map[string]string{"type": "text", "text": e.Text}})
 		case chattransport.EventToolUse:
 			r.tool(e, "running", e.ToolInput)
 		case chattransport.EventToolResult:
@@ -490,6 +535,7 @@ func failure(detail map[string]any) *opencodecli.StreamError {
 type transcript struct {
 	kept  []byte
 	total int
+	save  func([]byte) // gets every event, for the saved output of the worker
 }
 
 func (t *transcript) event(kind string, fields map[string]any) {
@@ -498,10 +544,14 @@ func (t *transcript) event(kind string, fields map[string]any) {
 	if err != nil {
 		return
 	}
+	line = append(line, '\n')
+	if t.save != nil {
+		t.save(line)
+	}
 	full := t.total > len(t.kept)
-	t.total += len(line) + 1
+	t.total += len(line)
 	if !full && t.total <= maxOutput {
-		t.kept = append(append(t.kept, line...), '\n')
+		t.kept = append(t.kept, line...)
 	}
 }
 
