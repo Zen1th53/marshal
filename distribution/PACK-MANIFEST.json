@@ -3191,8 +3191,8 @@
     },
     {
       "path": "internal/app/host_provider_factory_test.go",
-      "sha256": "a6798f4a4258f23c967fbcf4c6b5257aeb5077f19fd91ca31bc5bf44cffa33d9",
-      "bytes": 25098
+      "sha256": "55b9e0db4ad0bfd08ec1e864cdb6340fa7889c0eaf25ed9f02ad10eb30378c33",
+      "bytes": 25549
     },
     {
       "path": "internal/app/host_queue_ops.go",
