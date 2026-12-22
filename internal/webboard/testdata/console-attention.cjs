@@ -5,7 +5,7 @@ const vm = require("node:vm");
 const read = name => fs.readFileSync(__dirname + "/../page/" + name, "utf8");
 let now = 0;
 const context = {performance: {now: () => now}};
-vm.runInNewContext(read("console-attention.js").replace("export function", "function"), context);
+vm.runInNewContext(read("console-attention.js").replace(/^export /gm, ""), context);
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {

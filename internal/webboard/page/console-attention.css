@@ -32,7 +32,23 @@
   --ca-del-bg: #fbe6e6;
   color-scheme: light;
 }
+/* In the More menu, beside Advanced and drawn like it. */
+#console-shell .ca-notify { min-height: 44px; color: var(--accent); }
+#console-shell .ca-notify:is([aria-checked="false"], [aria-disabled="true"]) { color: var(--muted); }
+#console-shell .ca-notify[aria-disabled="true"] { cursor: default; }
+.ca-notify::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 10px;
+  margin-right: 8px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  box-shadow: inset 9px 0 currentColor;
+}
+.ca-notify[aria-checked="true"]::before { box-shadow: inset -9px 0 currentColor; }
 .ca-warning { color: var(--ca-warn); margin: 8px 0; }
+.ca-outcome:empty { margin: 0; }
 .ca-warning:empty, .ca-card :empty:is(div, p, span.ca-count) { display: none; }
 .ca-card, .ca-card * { box-sizing: border-box; min-width: 0; max-width: 100%; }
 .ca-card {

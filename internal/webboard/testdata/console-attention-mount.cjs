@@ -384,3 +384,207 @@ test("a changed result during the confirmation refresh stops submission", async 
   assert.ok(!p.button("Confirm"));
   assert.ok(!p.button("Accept task"));
 });
+
+// ---- browser notices.
+function notifying(permission = "granted", stored = "on") {
+  const p = page(), {env} = p, storage = new Map(stored ? [["marshal-board-notify", stored]] : []);
+  const notes = [], asked = [];
+  Object.defineProperty(env.Element.prototype, "lastElementChild", {get() { return this.children.at(-1); }});
+  env.localStorage = {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)};
+  env.window.focus = () => { p.focused = true; };
+  env.Notification = class {
+    static permission = permission;
+    static requestPermission() {
+      asked.push(true);
+      return new Promise(resolve => { p.answer = value => { env.Notification.permission = value; resolve(value); }; });
+    }
+    constructor(title, options) { notes.push(Object.assign(this, {title}, options)); }
+    close() { this.closed = true; }
+  };
+  const menu = env.elements.get("console-menu"), back = new env.Element("a");
+  menu.append(back);
+  delete p.frame.console.attention;
+  const ask = (title, revision) => {
+    p.frame.console.attention = {kind: "decision", remaining: 0};
+    Object.assign(p.frame.decision, {title, revision});
+  };
+  return Object.assign(p, {storage, notes, asked, menu, back, ask,
+    hide(value) { env.document.hidden = value; },
+    toggle: () => menu.querySelector(".ca-notify")});
+}
+
+test("the switch is there before any card, asks only on a click and never again after a refusal", async () => {
+  const p = notifying("default", "");
+  p.show();
+  await p.ready();
+  const toggle = p.toggle();
+  assert.equal(toggle.tagName, "BUTTON");
+  assert.equal(toggle.nextSibling, p.back);
+  assert.equal(toggle.getAttribute("role"), "switch");
+  assert.equal(toggle.getAttribute("aria-checked"), "false");
+  p.hide(true);
+  p.ask("Plan", "1");
+  p.show();
+  p.go("#home");
+  p.go("#console");
+  assert.equal(p.menu.all("button").length, 1);
+  assert.deepEqual([p.asked.length, p.notes.length], [0, 0]);
+  toggle.click();
+  toggle.click();
+  assert.equal(p.asked.length, 1);
+  p.answer("denied");
+  await settle();
+  assert.equal(toggle.getAttribute("aria-disabled"), "true");
+  assert.match(toggle.textContent, /blocked by the browser/);
+  toggle.click();
+  p.ask("Plan", "2");
+  p.show();
+  assert.deepEqual([p.asked.length, p.notes.length, p.storage.size], [1, 0, 0]);
+
+  // Allowed again in the browser's own settings, then on and off.
+  p.env.Notification.permission = "granted";
+  toggle.click();
+  assert.equal(toggle.getAttribute("aria-checked"), "true");
+  assert.equal(toggle.getAttribute("aria-disabled"), undefined);
+  assert.equal(p.storage.get("marshal-board-notify"), "on");
+  toggle.click();
+  assert.equal(toggle.getAttribute("aria-checked"), "false");
+  p.ask("Plan", "3");
+  p.show();
+  assert.deepEqual([p.asked.length, p.notes.length, p.storage.size], [1, 0, 0]);
+
+  // A closed question is no answer and stores nothing. No support, no switch.
+  const closed = notifying("default", "");
+  closed.show();
+  await closed.ready();
+  closed.toggle().click();
+  closed.answer("default");
+  await settle();
+  assert.equal(closed.toggle().getAttribute("aria-checked"), "false");
+  assert.equal(closed.storage.size, 0);
+  const none = page();
+  none.show();
+  await none.ready();
+  assert.ok(none.card());
+  assert.equal(none.env.elements.get("console-menu").all("button").length, 0);
+});
+
+test("a new card in a hidden tab gives one notice, and a click opens the card", async () => {
+  const p = notifying();
+  p.hide(true);
+  p.show();
+  await p.ready();
+  p.ask("Review plan", "1");
+  p.show();
+  assert.equal(p.notes.length, 1);
+  const [first] = p.notes;
+  assert.equal(first.title, "sample: Marshal waits for your answer");
+  assert.equal(first.body, "Review plan");
+  assert.equal(first.silent, true);
+  assert.match(first.tag, /^marshal-[a-z0-9]+$/);
+
+  // Fresh tokens, reworded facts, a new chat or a reconnect: the same card.
+  p.frame.act.tokens[choice] = "second";
+  p.frame.decision.summary = "Changed words";
+  p.show();
+  p.frame.decision.title = "Review plan · 2 of 5";
+  p.show();
+  p.env.disconnected("Offline");
+  p.show();
+  p.frame.settingsActions.capabilities.push({op: "run/chat.send", target: {kind: "run", id: "c"}, runId: "c", attemptId: "a", token: "t"});
+  p.show();
+  p.frame.settingsActions.capabilities[0].attemptId = "b";
+  p.show();
+  assert.equal(p.notes.length, 1);
+
+  // The conversation can be covered by another view.
+  const views = p.env.elements.get("console-views"), chat = new p.env.Element("button");
+  chat.textContent = "Chat";
+  chat.onclick = () => { p.slot.hidden = false; };
+  views.append(chat);
+  p.slot.hidden = true;
+  p.hide(false);
+  first.onclick();
+  assert.ok(p.focused && first.closed && !p.slot.hidden);
+  assert.equal(p.env.document.activeElement, p.card());
+
+  // Seen on the screen first, then hidden: not new.
+  p.ask("Seen", "2");
+  p.show();
+  p.hide(true);
+  p.show();
+  assert.equal(p.notes.length, 1);
+  p.ask("Next", "3");
+  p.show();
+  assert.equal(p.notes.length, 2);
+  // Answered elsewhere: the notice goes, and the same card later is new again.
+  delete p.frame.console.attention;
+  p.show();
+  assert.ok(p.notes[1].closed);
+  p.ask("Next", "3");
+  p.show();
+  assert.equal(p.notes.length, 3);
+  p.frame.decision.answerPending = true;
+  p.show();
+  assert.equal(p.notes.length, 3, "an answered decision is not a card");
+});
+
+test("a notice carries one line and the title, never a link or the card's contents", async () => {
+  const p = notifying();
+  p.hide(true);
+  p.frame.top.project = "two\nlines";
+  p.frame.decision.summary = "file contents";
+  p.ask("Open http://127.0.0.1:1/#key", "1");
+  p.show();
+  await p.ready();
+  p.frame.top.project = "";
+  p.ask("x".repeat(500), "2");
+  p.show();
+  assert.deepEqual(p.notes.map(n => [n.title, n.body.length]),
+    [["two lines: Marshal waits for your answer", 0], ["Marshal waits for your answer", 120]]);
+  assert.doesNotMatch(JSON.stringify(p.notes), /http|key|contents|first/);
+  // A browser without page notices, or without storage, keeps the card.
+  p.env.Notification = class { static permission = "granted"; constructor() { throw new TypeError("Illegal constructor"); } };
+  p.ask("Third", "3");
+  p.show();
+  assert.match(p.card().textContent, /Third/);
+  p.env.localStorage = {getItem() { throw new Error("denied"); }};
+  p.ask("Fourth", "4");
+  p.show();
+  assert.match(p.card().textContent, /Fourth/);
+});
+
+test("a pause is told once, whatever its words do", async () => {
+  const p = notifying();
+  p.hide(true);
+  p.frame.decision = null;
+  p.frame.paused = {kind: "limit", binding: "run/1", title: "Paused", revision: "1", actions: []};
+  p.frame.console.attention = {kind: "pause", remaining: 0};
+  p.show();
+  await p.ready();
+  Object.assign(p.frame.paused, {title: "Paused · 4 min", revision: "2", cause: "later"});
+  p.show();
+  assert.equal(p.notes.length, 1);
+  p.frame.paused.binding = "run/2";
+  p.show();
+  assert.equal(p.notes.length, 2);
+});
+
+test("a module that failed to load before any card still says so when a card comes", async () => {
+  const p = page();
+  let loads = 0;
+  p.env.load = async () => { loads++; throw new Error("offline"); };
+  const {attention} = p.frame.console;
+  delete p.frame.console.attention;
+  p.show();
+  await p.ready();
+  assert.equal(p.slot.textContent, "");
+  p.frame.console.attention = attention;
+  p.show();
+  p.show();
+  assert.match(p.slot.textContent, /Could not load this card/);
+  delete p.frame.console.attention;
+  p.show();
+  assert.equal(p.slot.textContent, "");
+  assert.equal(loads, 1);
+});

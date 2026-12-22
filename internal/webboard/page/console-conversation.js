@@ -57,7 +57,11 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
           if (receipt.status === "interrupted") board.saveInterruptedReceipt(body, {status: receipt.status});
           board.forgetSetting();
           board.refresh();
-          return {accepted, message: accepted && receipt.code === "queued_for_chat" ?
+          // Marshal can take a message as a step of its own. No reply follows.
+          const effects = receipt.effects;
+          const replies = accepted && (!Array.isArray(effects) || effects.includes("owner-message") &&
+            !effects.some(e => /^manual-request:/.test(e)));
+          return {accepted, replies, message: accepted && receipt.code === "queued_for_chat" ?
             "Queued for chat." : board.receiptMessage({status: receipt.status})};
         }
         const check = await new Promise(resolve => {
@@ -104,11 +108,15 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
         board.rememberSetting(body);
         sessionStorage.setItem(board.settingSubmitted, body.requestId);
         session.cancelPreview = null;
-        const receipt = await board.settingPost(body).catch(() => null);
+        // The message leaves the page here, so its reply is timed from here.
+        const withdraw = thread.sent(draft);
+        let receipt = await board.settingPost(body).catch(() => null);
         if (receipt?.requestId !== body.requestId && owns(body)) {
-          return await reconcile(body, await board.settingReceipt(body).catch(() => null));
+          receipt = await board.settingReceipt(body).catch(() => null);
         }
-        return await reconcile(body, receipt);
+        const result = await reconcile(body, receipt);
+        if (!result.replies) withdraw();
+        return result;
       } finally {
         session.cancelPreview = null;
       }
@@ -135,6 +143,8 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (frame) {
       view.thread.element.hidden = view.composer.element.hidden = !project;
       if (project) view.thread.update(frame.thread || {available: false});
+    } else {
+      view.thread.lost();
     }
     // run/stop controls work, not an individual reply. There is no queue
     // mutation capability. Streaming and queued turns come from Thread only.
