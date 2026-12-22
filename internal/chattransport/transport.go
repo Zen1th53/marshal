@@ -115,7 +115,7 @@ type Transport interface {
 }
 
 // ErrUnqualified refuses a provider (or a provider version) whose structured
-// mode is not qualified. The caller falls back to the tmux-docked chat.
+// mode is not qualified. The chat is then not started and says why.
 var ErrUnqualified = errors.New("structured chat transport is not qualified")
 
 // Process is one running provider process with piped stdio.
@@ -325,8 +325,7 @@ func New(provider string, runner Runner) (Transport, error) {
 	case "codex":
 		return NewCodex(runner), nil
 	default:
-		// Other providers keep the explicit tmux paste fallback.
-		return nil, fmt.Errorf("%w: %s has no qualified structured chat mode; the tmux-docked chat stays in use", ErrUnqualified, provider)
+		return nil, fmt.Errorf("%w: %s has no qualified structured chat mode", ErrUnqualified, provider)
 	}
 }
 

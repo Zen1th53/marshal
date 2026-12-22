@@ -107,6 +107,9 @@ func countArg(args []string, flag string) int {
 // /model select claude sonnet saved.
 func marshalChatLaunchForTest(t *testing.T) (*Workspace, string) {
 	t.Helper()
+	if !editionExtreme {
+		t.Skip("a Claude Marshal cannot start in this edition yet")
+	}
 	w := recoveryChatWorkspace(t)
 	fakeClaudeCLI(t)
 	checkRoleFixture(t, w, "claude", "0.159.2")
@@ -129,13 +132,12 @@ func marshalChatLaunchForTest(t *testing.T) (*Workspace, string) {
 
 func launchedMarshalArgs(t *testing.T, w *Workspace) []string {
 	t.Helper()
-	w.tmuxMu.Lock()
-	a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	w.tmuxMu.Unlock()
-	if a == nil {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	if w.chat.tr == nil {
 		t.Fatal("no Marshal launch")
 	}
-	return a.args
+	return w.chat.args
 }
 
 // P1 (native_codex.go:238,855). With /model select claude sonnet and
@@ -193,10 +195,7 @@ func TestMarshalChatLaunchOwnModelBeforeModelSelect(t *testing.T) {
 		if cause := marshalStartCause(err); cause == nil || !errors.Is(cause, errMarshalOwnUnread) {
 			t.Fatalf("launch with unreadable settings = %v (%v)", err, cause)
 		}
-		w.tmuxMu.Lock()
-		started := w.tmuxActiveWins["marshal-chat"] != nil
-		w.tmuxMu.Unlock()
-		if started {
+		if w.nativeChatActive() {
 			t.Fatal("the chat was started although its model setting could not be read")
 		}
 	})

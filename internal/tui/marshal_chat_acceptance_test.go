@@ -236,52 +236,46 @@ func TestMarshalNativeLaunchConfiguresMarshalMCPOnce(t *testing.T) {
 	}
 }
 
-// A Marshal launch that resumes a saved chat in the tmux dock, directly or
-// after the native chat falls back to it, carries no opening cue: the saved
-// conversation already has its history and must not get a fresh turn.
+// A Marshal launch that resumes a saved chat carries no opening cue: the
+// saved conversation already has its history and must not get a fresh turn.
 func TestMarshalNativeLaunchResumedChatHasNoCue(t *testing.T) {
-	for _, tc := range []struct {
-		provider string
-		native   bool
-	}{{"codex", false}, {"codex", true}, {"claude", false}} {
-		t.Run(tc.provider+map[bool]string{false: "/tmux", true: "/native-fallback"}[tc.native], func(t *testing.T) {
+	for _, provider := range []string{"codex", "claude"} {
+		t.Run(provider, func(t *testing.T) {
+			if provider == "claude" && !editionExtreme {
+				t.Skip("a Claude Marshal cannot start in this edition yet")
+			}
 			w := recoveryChatWorkspace(t)
 			stubRoleModels(t, w, "codex", "claude")
+			started := drawnChats(t, w)
 			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 			root := w.providerRoot()
-			if tc.native {
-				if err := saveChatView(root, "native"); err != nil {
-					t.Fatal(err)
-				}
-			}
 			setLaunchActiveRun(root, true) // a fresh opening here is Continue.
 			t.Cleanup(func() { setLaunchActiveRun(root, false) })
-			if err := saveChatBinding(root, chatBinding{Provider: tc.provider, SessionID: "saved-conversation"}); err != nil {
+			if err := saveChatBinding(root, chatBinding{Provider: provider, SessionID: "saved-conversation"}); err != nil {
 				t.Fatal(err)
 			}
 			protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.runNativeAgent(t.Context(), tc.provider, nil, protocol); err != nil {
+			if _, err := w.runNativeAgent(t.Context(), provider, nil, protocol); err != nil {
 				t.Fatal(err)
 			}
-			w.tmuxMu.Lock()
-			a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-			w.tmuxMu.Unlock()
-			if a == nil || len(a.args) == 0 {
-				t.Fatal("no Marshal launch")
+			chats := started()
+			if len(chats) != 1 || chats[0].session.SessionID != "saved-conversation" {
+				t.Fatalf("saved chat not resumed: %d chats", len(chats))
 			}
-			if !strings.HasPrefix(strings.Join(a.args, "\x00"), strings.Join(marshalResumeArgs(tc.provider, "saved-conversation"), "\x00")) {
-				t.Fatalf("saved chat not resumed: %q", a.args)
-			}
-			for _, arg := range a.args {
+			args := chats[0].session.Args
+			for _, arg := range args {
 				if arg == marshalKickoff || arg == marshalKickoffContinue {
-					t.Fatalf("resumed chat carried a cue %q: %q", arg, a.args)
+					t.Fatalf("resumed chat carried a cue %q: %q", arg, args)
 				}
 			}
-			if last := a.args[len(a.args)-1]; last == "--" {
-				t.Fatalf("resumed chat ends with a dangling separator: %q", a.args)
+			if len(args) > 0 && args[len(args)-1] == "--" {
+				t.Fatalf("resumed chat ends with a dangling separator: %q", args)
+			}
+			if sent := chats[0].sentTurns(); len(sent) != 0 {
+				t.Fatalf("resumed chat was sent %q", sent)
 			}
 		})
 	}

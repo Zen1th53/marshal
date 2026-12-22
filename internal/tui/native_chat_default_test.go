@@ -1,41 +1,41 @@
 package tui
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
 
-func TestViewChatSettingPersists(t *testing.T) {
-	root := t.TempDir()
-	if loadChatView(root) != "tmux" {
-		t.Fatal("default chat view is not the provider terminal")
-	}
-	if err := saveChatView(root, "native"); err != nil {
-		t.Fatal(err)
-	}
-	if loadChatView(root) != "native" {
-		t.Fatal("explicit native choice not persisted")
-	}
-	if err := saveChatView(root, "tmux"); err != nil {
-		t.Fatal(err)
-	}
-	if loadChatView(root) != "tmux" {
-		t.Fatal("tmux not persisted")
-	}
-}
+	"github.com/Zen1th53/marshal/internal/statepath"
+)
 
-func TestMarshalChatDefaultsToProviderTerminalForClaudeAndCodex(t *testing.T) {
-	for _, provider := range []string{"claude", "codex"} {
-		t.Run(provider, func(t *testing.T) {
-			root := t.TempDir()
-			w := &Workspace{workDir: root}
-			if w.nativeChatWanted() {
-				t.Fatal("default selected structured chat")
-			}
-			if err := saveChatView(root, "native"); err != nil {
+// A project that saved the provider's own terminal as its chat view opens
+// the drawn chat; the owner is told once that the saved choice is ignored.
+func TestRetiredChatViewIsExplainedOnce(t *testing.T) {
+	for saved, lines := range map[string]int{"tmux\n": 1, "native\n": 0, "": 0} {
+		w := emptyBoardWorkspace(t)
+		root := w.providerRoot()
+		if saved != "" {
+			path := statepath.Path(root, chatViewSetting)
+			if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 				t.Fatal(err)
 			}
-			w = &Workspace{workDir: root}
-			if !w.nativeChatWanted() {
-				t.Fatal("explicit native choice was ignored")
+			if err := os.WriteFile(path, []byte(saved), 0o600); err != nil {
+				t.Fatal(err)
 			}
-		})
+		}
+		if !w.nativeChatWanted() {
+			t.Fatalf("saved view %q turned the drawn chat off", saved)
+		}
+		w.explainRetiredChatView(root)
+		if got := strings.Count(w.GetUIState().LastOutput, retiredChatViewLine); got != lines {
+			t.Fatalf("saved view %q: explained %d times, want %d", saved, got, lines)
+		}
+		w.RecordActivity("later")
+		w.explainRetiredChatView(root)
+		if got := w.GetUIState().LastOutput; got != "later" {
+			t.Fatalf("saved view %q explained again: %q", saved, got)
+		}
+		w.Close()
 	}
 }

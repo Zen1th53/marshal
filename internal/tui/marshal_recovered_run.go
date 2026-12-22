@@ -37,7 +37,7 @@ func (w *Workspace) continueRecovered(ctx context.Context, runID string, run mar
 
 // continueStoredRunAtStart takes on the project's latest run at launch when
 // it was executing when Marshal stopped, whether or not the Marshal chat
-// starts: a chat that cannot start, or a launch outside tmux, used to leave
+// starts: a chat that cannot start, or a launch without a screen, used to leave
 // the run standing without a word.
 func (w *Workspace) continueStoredRunAtStart(ctx context.Context) {
 	if w.runtime == nil || w.runtime.Store() == nil || ctx.Err() != nil {

@@ -185,92 +185,52 @@ func TestMarshalProtocolWithheldFromHistoricalSurfaces(t *testing.T) {
 }
 
 func TestMarshalRestartRebuildsHiddenDelivery(t *testing.T) {
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+	providers := []string{"codex", "claude"}
+	if !editionExtreme {
+		providers = providers[:1] // Claude cannot be this edition's Marshal yet.
+	}
+	for _, provider := range providers {
 		for _, saved := range []bool{false, true} {
 			t.Run(provider+map[bool]string{false: "/fresh", true: "/saved_intake"}[saved], func(t *testing.T) {
-				_, log := setupFakeTmux(t)
-				root := t.TempDir()
+				w := NewWorkspace(nil, "project", "session")
+				stubRoleModels(t, w, "codex", "claude")
+				started := drawnChats(t, w)
+				root := w.providerRoot()
 				if saved {
-					if err := os.MkdirAll(filepath.Join(root, statepath.DirName), 0700); err != nil {
-						t.Fatal(err)
-					}
 					if err := os.WriteFile(filepath.Join(root, statepath.DirName, "marshal-intake.json"), []byte(`{"language":"Uzbek"}`), 0600); err != nil {
 						t.Fatal(err)
 					}
 				}
-				w := NewWorkspace(nil, "project", "session")
-				stubRoleModels(t, w, "codex", "claude", "agy", "opencode")
-				w.tmuxSession = fixtureTmuxNamespace(t, root)
-				a := &activeTmuxAgent{provider: provider, binary: provider, paneID: "%chat", window: "chat", sessionID: "bound-session", args: []string{"MARSHAL PROTOCOL\nlegacy visible kickoff"}}
-				restartErr := w.restartMarshalChat(t.Context(), a, root)
-				if provider == "opencode" {
-					if restartErr == nil || !strings.Contains(restartErr.Error(), "OpenCode cannot be the Marshal") || a.briefingDir != nil {
-						t.Fatalf("unsafe restart: %v", restartErr)
-					}
-					return
+				if err := saveDefaultProvider(root, provider); err != nil {
+					t.Fatal(err)
 				}
-				if provider == "antigravity" && !editionExtreme {
-					// The governed edition needs OS confinement for these
-					// chats; the default edition starts them under their own
-					// permission modes and checks them below like the others.
-					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
-						if cause := marshalStartCause(restartErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
-							t.Fatalf("restart without OS confinement: %v (%v)", restartErr, cause)
-						}
-						return
-					}
+				if err := saveChatBinding(root, chatBinding{Provider: provider, SessionID: "bound-session", Args: []string{"MARSHAL PROTOCOL\nlegacy visible kickoff"}}); err != nil {
+					t.Fatal(err)
 				}
-				if restartErr != nil {
-					t.Fatalf("restart: %v (%v)", restartErr, marshalStartCause(restartErr))
+				if err := w.startMarshalChat(t.Context(), root); err != nil {
+					t.Fatalf("start: %v (%v)", err, marshalStartCause(err))
 				}
-				if len(a.args) == 0 {
-					t.Fatal("restart produced no arguments")
+				session := started()[0].session
+				if session.SessionID != "bound-session" {
+					t.Fatalf("start lost the bound conversation: %q", session.SessionID)
 				}
 				// The bound conversation is resumed: it takes no opening cue,
 				// and the legacy visible kickoff is never reused.
-				for _, arg := range a.args {
-					if arg == "MARSHAL PROTOCOL\nlegacy visible kickoff" {
-						t.Fatal("restart reused legacy visible kickoff")
-					}
-					if arg == marshalKickoff || arg == marshalKickoffContinue {
-						t.Fatalf("resumed restart carried an opening cue: %q", a.args)
+				for _, arg := range session.Args {
+					if arg == "MARSHAL PROTOCOL\nlegacy visible kickoff" || arg == marshalKickoff || arg == marshalKickoffContinue {
+						t.Fatalf("a resumed chat carried an opening cue: %q", session.Args)
 					}
 				}
-				if !strings.Contains(strings.Join(a.args, "\n"), "bound-session") {
-					t.Fatal("restart lost bound conversation")
+				flag, prefix := "-c", "developer_instructions="
+				if provider == "claude" {
+					flag, prefix = "--append-system-prompt", ""
 				}
-				var hidden string
-				switch provider {
-				// With no opening cue to insert before, the MCP options are
-				// global options placed first, so the hidden instructions are
-				// found by flag rather than by position.
-				case "codex":
-					hidden = hiddenFlagValue(a.args, "-c", "developer_instructions=")
-					if !strings.Contains(hidden, "MARSHAL PROTOCOL") {
-						t.Fatalf("restart lost developer instructions: %q", a.args)
-					}
-				case "claude":
-					hidden = hiddenFlagValue(a.args, "--append-system-prompt", "")
-					if !strings.Contains(hidden, "MARSHAL PROTOCOL") {
-						t.Fatal("restart lost system prompt")
-					}
-				default:
-					defer a.briefingDir.remove()
-					data, err := os.ReadFile(a.briefingDir.file())
-					if err != nil || !strings.Contains(string(data), "MARSHAL PROTOCOL") {
-						t.Fatal("restart lost instruction file")
-					}
-					hidden = string(data)
-					data, err = os.ReadFile(log)
-					if err != nil {
-						t.Fatal(err)
-					}
-					if provider == "opencode" && (!strings.Contains(string(data), "OPENCODE_CONFIG_CONTENT=") || !strings.Contains(string(data), a.briefingDir.file())) {
-						t.Fatal("respawn lost instructions environment")
-					}
+				hidden := hiddenFlagValue(session.Args, flag, prefix)
+				if !strings.Contains(hidden, "MARSHAL PROTOCOL") {
+					t.Fatalf("start lost the hidden instructions: %q", session.Args)
 				}
 				if saved && (strings.Count(hidden, "\nPROJECT INTAKE (saved preference data): ") != 1 || !strings.Contains(hidden, `{"language":"Uzbek"}`)) {
-					t.Fatal("restart lost or duplicated saved intake")
+					t.Fatal("start lost or duplicated saved intake")
 				}
 			})
 		}
@@ -285,32 +245,6 @@ func hiddenFlagValue(args []string, flag, prefix string) string {
 		}
 	}
 	return ""
-}
-
-func TestMarshalRestartRefusesFailedHiddenDelivery(t *testing.T) {
-	_, log := setupFakeTmux(t)
-	t.Setenv("OPENCODE_CONFIG_CONTENT", "invalid")
-	w := NewWorkspace(nil, "project", "session")
-	defer w.Close()
-	w.tmuxSession = "test-session"
-	a := &activeTmuxAgent{provider: "opencode", binary: "opencode", paneID: "%chat", window: "chat"}
-	root := t.TempDir()
-	w.workDir = root
-	restartErr := w.restartMarshalChat(context.Background(), a, root)
-	data, err := os.ReadFile(log)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(data), "respawn-window") || strings.Contains(string(data), "respawn-pane") || strings.Contains(string(data), "new-window") {
-		t.Fatal("restart launched after failed hidden delivery")
-	}
-	if restartErr == nil || !strings.Contains(restartErr.Error(), "chat could not start") ||
-		!strings.Contains(w.state.LastOutput, "Why the Marshal didn't start:") {
-		t.Fatalf("no operator refusal: %v, activity: %s", restartErr, w.state.LastOutput)
-	}
-	if logData, _ := os.ReadFile(statepath.Path(root, "logs", "tui-errors.log")); containsMarshalProtocol(string(logData)) {
-		t.Fatal("error log leaked protocol text")
-	}
 }
 
 func TestMarshalHiddenInstructionsSurviveLastProviderOverride(t *testing.T) {

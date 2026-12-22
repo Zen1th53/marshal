@@ -1,9 +1,7 @@
 package tui
 
-// The provider terminal is the default for Marshal chat.
-// /view chat native explicitly selects structured chat. The native chat is
-// docked at the left edge exactly where the tmux dock sits, so the owner
-// rule "the Marshal chat is always docked and visible" holds in both modes.
+// The Marshal's conversation is always drawn by Marshal, in a column at the
+// left edge of the Board. No other program's screen holds it.
 //
 // The provider binary is launched with flags only (chattransport). Its
 // permission prompts reach the operator only through the Board inbox and
@@ -13,7 +11,6 @@ package tui
 import (
 	"bufio"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,9 +30,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
@@ -77,7 +72,12 @@ type nativeChatState struct {
 	// rootTool is the latest tool call whose command would run as root.
 	rootTool string
 
-	wanted atomic.Bool // /view chat native, cached from the project setting
+	// retiredView: the saved view of an earlier version was looked at, and
+	// explained if it named a view that no longer exists.
+	retiredView atomic.Bool
+	// startFailed is why the last start failed, until the next one. It stops
+	// a caller that would open the chat somewhere else instead.
+	startFailed atomic.Pointer[chatStartFailure]
 
 	// turnID and turnOwner name the message that started the Marshal's
 	// current turn and whether the owner wrote it. A chat order or stage
@@ -92,8 +92,9 @@ type nativeChatState struct {
 	// requests waiting for that turn to end.
 	turnRunning bool
 	held        []heldNativeNotice
-	loaded      atomic.Bool
 }
+
+type chatStartFailure struct{ err error }
 
 // Seams: tests replace the probe and the transport with fakes so no real
 // provider session ever starts.
@@ -105,42 +106,30 @@ var (
 	}
 )
 
-// chatViewSetting is the per-project setting key: "native" or "tmux".
+// chatViewSetting is the project setting in which earlier versions kept the
+// owner's choice between two chat views. There is one view now.
 const chatViewSetting = "tui-chat-view"
 
-func loadChatView(root string) string {
+// retiredChatView reports a saved choice of the view that no longer exists.
+func retiredChatView(root string) bool {
 	if root == "" || statepath.CheckPath(root, statepath.Path(root, chatViewSetting)) != nil {
-		return "tmux"
+		return false
 	}
 	data, err := os.ReadFile(statepath.Path(root, chatViewSetting))
-	if err == nil && strings.TrimSpace(string(data)) == "native" {
-		return "native"
-	}
-	return "tmux"
+	return err == nil && strings.TrimSpace(string(data)) == "tmux"
 }
 
-func saveChatView(root, mode string) error {
-	if root == "" {
-		return errors.New("no project is open")
+const retiredChatViewLine = "The Marshal chat is always drawn by Marshal now: the saved setting \"/view chat tmux\" is ignored."
+
+func (w *Workspace) explainRetiredChatView(root string) {
+	if w.chat.retiredView.CompareAndSwap(false, true) && retiredChatView(root) {
+		w.RecordActivity(retiredChatViewLine)
 	}
-	path := statepath.Path(root, chatViewSetting)
-	if err := statepath.CheckPath(root, path); err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(path, []byte(mode+"\n"), 0o600)
 }
 
-// nativeChatWanted reports the operator's chat view choice.
-func (w *Workspace) nativeChatWanted() bool {
-	if !w.chat.loaded.Load() {
-		w.chat.wanted.Store(loadChatView(w.providerRoot()) == "native")
-		w.chat.loaded.Store(true)
-	}
-	return w.chat.wanted.Load()
-}
+// nativeChatWanted is always true: Marshal draws the chat itself. The last
+// caller's change removes it.
+func (w *Workspace) nativeChatWanted() bool { return true }
 
 func (w *Workspace) nativeChatActive() bool {
 	w.chat.mu.Lock()
@@ -222,14 +211,43 @@ func setClaudeMCPServerEnv(dir *briefingDir, key, value string) error {
 }
 
 // chatProcessEnv is the provider's environment: the TUI's own without the
-// tmux client variables (the Marshal must never reach MARSHAL's tmux), plus
-// the launch's briefing variables.
-func chatProcessEnv(extra []string) []string { return app.NativeChatProcessEnv(extra) }
+// variables of marshalChatHiddenVars, plus the launch's briefing variables.
+func chatProcessEnv(extra []string) []string {
+	env := slices.DeleteFunc(app.NativeChatProcessEnv(nil), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return slices.Contains(marshalChatHiddenVars, name) || name == noPromptSuggestionVar
+	})
+	return append(append(env, noPromptSuggestionVar+"=false"), extra...)
+}
 
-// launchNativeChat starts the native chat with the launch runNativeAgent
-// prepared. An ErrUnqualified error means nothing was changed and the
-// caller keeps the tmux chat.
+// chatRefusal is a chat start Marshal refused, in words for the owner.
+type chatRefusal struct{ reason string }
+
+func (e *chatRefusal) Error() string { return e.reason }
+
+// launchNativeChat starts the Marshal's chat with a prepared launch. It is
+// the only way a chat starts. On an error nothing runs and the reason is
+// kept, so no caller opens the conversation in another place instead.
 func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary string, args, env []string, dir *briefingDir, watch *nativeHistoryWatch) (string, error) {
+	w.chat.startFailed.Store(nil)
+	w.explainRetiredChatView(root)
+	out, err := w.openNativeChat(ctx, provider, root, binary, args, env, dir, watch)
+	if err != nil {
+		w.chat.startFailed.Store(&chatStartFailure{err})
+	}
+	return out, err
+}
+
+// chatVersionRefusal says why the installed provider cannot run the chat.
+func chatVersionRefusal(provider string, err error) error {
+	if !errors.Is(err, chattransport.ErrUnqualified) {
+		return marshalNotStarted(provider, err)
+	}
+	detail := strings.TrimPrefix(err.Error(), chattransport.ErrUnqualified.Error()+": ")
+	return marshalNotStarted(provider, &chatRefusal{"the installed " + providerDisplayName(provider) + " cannot run in Marshal's chat (" + chattransport.OneLine(RedactContent(detail, nil), 200) + ")"})
+}
+
+func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary string, args, env []string, dir *briefingDir, watch *nativeHistoryWatch) (string, error) {
 	provider = canonicalNeutralProvider(provider)
 	if w.executionHost != nil {
 		if existing, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
@@ -249,12 +267,20 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 			return "", err
 		}
 	}
+	if provider != "claude" && provider != "codex" {
+		return "", marshalNotStarted(provider, &chatRefusal{providerDisplayName(provider) + " cannot be the Marshal yet; choose Claude or Codex with /marshal model"})
+	}
+	// Before anything starts: an earlier version's chat window may still hold
+	// this conversation.
+	if err := oldChatStillOpen(root); err != nil {
+		return "", marshalNotStarted(provider, err)
+	}
 	if err := nativeChatProbe(ctx, provider, binary); err != nil {
-		return "", err
+		return "", chatVersionRefusal(provider, err)
 	}
 	tr, err := nativeChatTransport(provider)
 	if err != nil {
-		return "", err
+		return "", chatVersionRefusal(provider, err)
 	}
 	// Both launch paths put Durable around the provider.
 	tr = tapConsoleThread(tr)
@@ -270,13 +296,6 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 			closeBroker()
 			return "", err
 		}
-	}
-	// From here the launch belongs to the native chat; the tmux chat, if a
-	// surviving one is still running, must not answer as a second Marshal.
-	if err := w.stopTmuxChat(ctx); err != nil {
-		_ = setClaudeMCPServerEnv(dir, key, "")
-		closeBroker()
-		return "", marshalNotStarted(provider, fmt.Errorf("the tmux chat could not be closed: %w", err))
 	}
 	// The chat opens with no turn of its own: an opening cue a saved launch
 	// of an earlier version still carries is dropped, never sent.
@@ -305,10 +324,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		if err := tr.Start(ctx, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}); err != nil {
 			_ = setClaudeMCPServerEnv(dir, key, "")
 			closeBroker()
-			if errors.Is(err, chattransport.ErrUnqualified) {
-				return "", err
-			}
-			return "", marshalNotStarted(provider, fmt.Errorf("%w", err))
+			return "", chatVersionRefusal(provider, err)
 		}
 		outboxPath := statepath.Path(root, "chat-outbox.json")
 		if err := statepath.CheckPath(root, outboxPath); err != nil {
@@ -327,7 +343,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	if err != nil {
 		_ = setClaudeMCPServerEnv(dir, key, "")
 		closeBroker()
-		return "", err
+		return "", chatVersionRefusal(provider, err)
 	}
 	running = true
 	tr = durable
@@ -348,7 +364,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		m.mu.Unlock()
 	}
 	// Save the launch before pumping events that bind its new conversation ID.
-	if err := saveChatBinding(root, chatBinding{Provider: provider, Binary: binary, Env: plannerCodexEnv(nil, codexHomeFromEnv(root, env)), SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
+	if err := saveChatBinding(root, chatBinding{Provider: provider, Binary: binary, Args: args, Env: plannerCodexEnv(nil, codexHomeFromEnv(root, env)), SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
 		w.RecordActivity("Marshal chat binding: " + err.Error())
 	}
 	w.clearChatFailure()
@@ -591,11 +607,11 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		turnEnded = true
 		w.chat.turnRunning = false
 	case chattransport.EventError:
-		w.chat.status = "provider error; /view chat tmux for paste fallback"
+		w.chat.status = "provider error; send your message again"
 		v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
 	case chattransport.EventExit:
 		v.EndTurn()
-		w.chat.status = "exited; /view chat tmux for paste fallback"
+		w.chat.status = "exited; the next message resumes it"
 		if e.IsError {
 			w.chat.status = "failed · " + e.Text
 		}
@@ -624,6 +640,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 			if saved.Provider != provider || saved.PaneID != "" {
 				saved = chatBinding{RunID: saved.RunID}
 			}
+			// The path follows when the history file is read at the turn's end.
 			saved.Provider, saved.SessionID, saved.HistoryPath = provider, e.SessionID, ""
 			bindingErr = saveChatBinding(root, saved)
 		}
@@ -650,14 +667,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		}
 	}
 	if e.Kind == chattransport.EventExit && e.IsError {
-		w.setChatFailure("Structured chat failed: " + e.Text)
-		w.startBackground(w.workers.context(), func(ctx context.Context) {
-			if w.isTmuxActive() {
-				if _, err := w.fallbackNativeChat(ctx); err != nil {
-					w.setChatFailure("Structured chat failed: " + e.Text + ". Paste fallback could not start: " + err.Error())
-				}
-			}
-		})
+		w.setChatFailure("The Marshal chat stopped: " + e.Text + ".")
 	}
 	if e.Kind == chattransport.EventText {
 		w.noteMarshalText(e.Text, now) // the Web Board's "The Marshal says"
@@ -666,8 +676,8 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		w.observeMarshalProposalFiles(root)
 	}
 	if turnEnded && watch != nil && w.chat.syncing.CompareAndSwap(false, true) {
-		// The provider wrote the turn to its native history; capture it the
-		// way the tmux chat's monitor does, once per turn, never on a timer.
+		// The provider wrote the turn to its native history; capture it once
+		// per turn, never on a timer.
 		go func() {
 			defer w.chat.syncing.Store(false)
 			if err := watch.sync(); err != nil {
@@ -750,8 +760,8 @@ func (w *Workspace) chatAskRequest(ask chattransport.PermissionAsk) permission.R
 	}
 }
 
-// nativeChatPane names the native chat where a decision request records the
-// tmux pane it was typed into.
+// nativeChatPane names the chat where a decision request records the place
+// it was delivered to.
 const nativeChatPane = "native:marshal-chat"
 
 // nativeChatDecisionTarget is the provider of the running native chat.
@@ -821,7 +831,7 @@ type heldNativeNotice struct {
 
 // holdNativeNotice keeps a runtime notice for the docked chat while a turn
 // runs, for Manual mode or an architecture request. The notice is sent
-// when the running turn ends, as the tmux chat waits for its idle prompt.
+// when the running turn ends.
 func (w *Workspace) holdNativeNotice(ctx context.Context, turn chattransport.Turn, delivery context.Context) bool {
 	if turn.Owner || delivery == nil && !w.manualChatFree(ctx) {
 		return false
@@ -846,9 +856,8 @@ func (w *Workspace) releaseHeldNotice(tr chattransport.Transport, notice heldNat
 		if notice.delivery != nil && notice.delivery.Err() != nil {
 			return
 		}
-		if err := w.sendNativeTurn(ctx, tr, notice.turn); err != nil {
-			w.nativeChatSendFailed(tr)
-			w.memoryAnswer("The Marshal chat did not take Marshal's notice: "+err.Error(), true)
+		if receipt := w.sendMarshalChat(ctx, tr, notice.turn); receipt.State != app.ChatAccepted {
+			w.memoryAnswer("The Marshal chat did not take Marshal's notice: "+receipt.Err.Error(), true)
 		}
 	})
 }
@@ -883,7 +892,7 @@ func (w *Workspace) ownerTurnMergeTarget(name string) (app.MarshalChatMergeTarge
 	return match, match.RunID != ""
 }
 
-// endMarshalMergeTurn clears the merge binding when a pasted chat turn ends.
+// endMarshalMergeTurn clears the merge binding when a chat turn ends.
 func (w *Workspace) endMarshalMergeTurn(id string) {
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
@@ -897,7 +906,7 @@ func (w *Workspace) nativeChatLiveLocked() bool {
 }
 
 // deliverNativeChatTurn sends a runtime message (a decision request) to the
-// native chat as one user turn, where the tmux chat would have it typed.
+// chat as one user turn.
 func (w *Workspace) deliverNativeChatTurn(ctx context.Context, text string) error {
 	w.chat.mu.Lock()
 	tr := w.chat.tr
@@ -910,11 +919,7 @@ func (w *Workspace) deliverNativeChatTurn(ctx context.Context, text string) erro
 	}
 	w.RecordActivity("Marshal is reviewing a request.")
 	w.requestRepaint()
-	err := w.sendNativeTurn(ctx, tr, chattransport.NewTurn(text))
-	if err != nil {
-		w.nativeChatSendFailed(tr)
-	}
-	return err
+	return w.sendMarshalChat(ctx, tr, chattransport.NewTurn(text)).Err
 }
 
 func runGrantKey(runID, tool string) string { return runID + "\x00" + tool }
@@ -1135,7 +1140,7 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 	return w.sendNativeDecision(ctx, tr, ask, chattransport.Decision{Allow: allow, Message: msg})
 }
 
-// stopNativeChat ends the native chat and withdraws its open inbox asks.
+// stopNativeChat ends the chat and withdraws its open inbox asks.
 func (w *Workspace) stopNativeChat() { w.closeNativeChat(false) }
 
 func (w *Workspace) closeNativeChat(detach bool) {
@@ -1196,106 +1201,22 @@ func (w *Workspace) closeNativeChat(detach bool) {
 	w.requestRepaint()
 }
 
-func (w *Workspace) stopTmuxChatGroup(ctx context.Context, chat *activeTmuxAgent) error {
-	if w.executionHost != nil || chat.pid <= 1 || chat.pgid != chat.pid {
-		return nil
-	}
-	panes, err := tmux.ListPanes(ctx, w.tmuxSession)
-	if err != nil {
-		return err
-	}
-	for _, pane := range panes {
-		if pane.PaneID == chat.paneID && pane.PID != chat.pid {
-			return errors.New("Marshal chat pane process changed")
-		}
-	}
-	// tmux gives each launched pane its own session and process group.
-	// Its recorded group remains ours while any of its members survive.
-	return processgroup.StopOwnedGroup(chat.pgid, 500*time.Millisecond)
-}
+// stopTmuxChatGroup leaves the processes of an earlier version's chat window
+// alone: they are the owner's to close. The last caller's change removes it.
+func (w *Workspace) stopTmuxChatGroup(context.Context, any) error { return nil }
 
-// stopTmuxChat closes the tmux chat the way /marshal model does when it
-// replaces the provider: the monitor is joined first so recovery cannot
-// respawn it.
-func (w *Workspace) stopTmuxChat(ctx context.Context) error {
-	w.tmuxMu.Lock()
-	chatAgent := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	w.tmuxMu.Unlock()
-	if chatAgent == nil {
-		return nil
-	}
-	if chatAgent.cancel != nil {
-		chatAgent.cancel()
-	}
-	if chatAgent.doneChan != nil {
-		select {
-		case <-chatAgent.doneChan:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-	// A recovery already in progress may have updated the pane and PGID.
-	w.tmuxMu.Lock()
-	chatAgent = copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	w.tmuxMu.Unlock()
-	if chatAgent == nil {
-		return nil
-	}
-	if isPaneID(chatAgent.paneID) {
-		if err := w.stopTmuxChatGroup(ctx, chatAgent); err != nil {
-			return err
-		}
-		if err := tmux.KillPane(ctx, chatAgent.paneID); err != nil {
-			panes, listErr := tmux.ListPanes(ctx, w.tmuxSession)
-			if listErr != nil || slices.ContainsFunc(panes, func(p tmux.PaneInfo) bool { return p.PaneID == chatAgent.paneID }) {
-				return err
-			}
-		}
-	}
-	if chatAgent.chatWatch != nil {
-		if err := chatAgent.chatWatch.sync(); err != nil {
-			w.logTUIError("save Marshal chat history", err)
-		}
-	}
-	w.tmuxMu.Lock()
-	delete(w.tmuxActiveWins, "marshal-chat")
-	w.tmuxMu.Unlock()
-	// The closed chat leaves no Enter or Escape waiting for the Board.
-	releaseChatKeys(ctx, chatAgent.paneID, workspaceKeyTable(w.providerRoot()), dockKeyTable(w.providerRoot()))
-	w.revokeProposalMCP(chatAgent)
-	chatAgent.briefingDir.remove()
-	w.kickDock()
-	return nil
-}
+// stopTmuxChat leaves an earlier version's chat window alone, as
+// stopTmuxChatGroup does. The last caller's change removes it.
+func (w *Workspace) stopTmuxChat(context.Context) error { return nil }
 
-// fallbackNativeChat changes the active transport without turning an automatic
-// failure into a permanent project preference. No pending turn is resent.
-func (w *Workspace) fallbackNativeChat(ctx context.Context) (string, error) {
-	w.stopNativeChat()
-	w.chat.wanted.Store(false)
-	defer w.chat.wanted.Store(true)
-	if w.runtime != nil && w.isTmuxActive() {
-		if _, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)); err != nil {
-			return "", err
-		}
-	}
-	w.kickDock()
-	return "Transport: tmux paste fallback.", nil
-}
-
-// handleViewChat is /view chat [native|tmux].
+// handleViewChat is /view chat [new|closed|pending|resolve].
 func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, error) {
 	root := w.providerRoot()
 	if len(args) == 0 {
-		mode := "tmux"
-		if w.nativeChatWanted() {
-			mode = "native"
-		}
-		active := "tmux pane"
 		if w.nativeChatActive() {
-			active = "native widget"
+			return "Marshal draws its chat on the left of the Board. The chat is open.", nil
 		}
-		return fmt.Sprintf("Chat view: %s (now showing the %s). /view chat native|tmux switches.", mode, active), nil
+		return "Marshal draws its chat on the left of the Board. No chat is open; /marshal chat starts it.", nil
 	}
 	switch strings.ToLower(args[0]) {
 	case "pending", "resolve":
@@ -1357,44 +1278,36 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		return "Pending message acknowledged; no message resent.", nil
 
 	case "native":
-		if err := saveChatView(root, "native"); err != nil {
-			return "", fmt.Errorf("chat view not saved: %w", err)
-		}
-		w.chat.wanted.Store(true)
-		w.chat.loaded.Store(true)
 		if w.nativeChatActive() {
-			return "Chat view: native (already running).", nil
+			return "Marshal draws its chat on the left of the Board. The chat is open.", nil
 		}
-		if w.runtime == nil {
-			return "Chat view saved as native. It starts with the next Marshal launch in an initialized project.", nil
-		}
-		out, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
-		if err != nil {
+		return w.startViewedChat(ctx)
+	case "tmux":
+		return "The Marshal chat is always drawn by Marshal, on the left of the Board. Nothing was changed.", nil
+	case "new":
+		// The owner asked for a new conversation: the old one stays in the
+		// provider's own history, and an old window keeps it.
+		w.stopNativeChat()
+		if err := forgetChatConversation(root); err != nil {
 			return "", err
 		}
-		if !w.nativeChatActive() {
-			return "Chat view saved as native, but the native chat is not qualified here; the tmux-docked chat stays. " + out, nil
+		return w.startViewedChat(ctx)
+	case "closed":
+		// The owner's word that the old window is gone: the conversation may
+		// be resumed.
+		if err := forgetOldChatWindow(root); err != nil {
+			return "", err
 		}
-		return "Chat view: native. " + out, nil
-	case "tmux":
-		if err := saveChatView(root, "tmux"); err != nil {
-			return "", fmt.Errorf("chat view not saved: %w", err)
-		}
-		w.chat.wanted.Store(false)
-		w.chat.loaded.Store(true)
-		if !w.nativeChatActive() {
-			return "Chat view: tmux (already).", nil
-		}
-		w.stopNativeChat()
-		if w.runtime != nil && w.isTmuxActive() {
-			if _, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)); err != nil {
-				return "", fmt.Errorf("chat view saved as tmux, but the tmux chat did not start: %w", err)
-			}
-		}
-		w.kickDock()
-		return "Chat view: tmux. The provider's own terminal is docked on the left.", nil
+		return w.startViewedChat(ctx)
 	}
-	return "Usage: /view chat [native|tmux]", nil
+	return "Usage: /view chat [new|closed|pending|resolve <message-ID>]", nil
+}
+
+func (w *Workspace) startViewedChat(ctx context.Context) (string, error) {
+	if w.runtime == nil {
+		return "The Marshal chat starts with the next Marshal launch in an initialized project.", nil
+	}
+	return w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
 }
 
 // chatStyle colours the widget with the Board palette.
@@ -1421,9 +1334,8 @@ func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, i
 	return lines, r, c, w.chat.view.Focused()
 }
 
-// frameLines composes the frame paint draws, with its cursor. With the
-// native chat docked it splits the window as the tmux dock does: chat on
-// the left, a rule, the Board on the right.
+// frameLines composes the frame paint draws, with its cursor. With the chat
+// open it splits the window: chat on the left, a rule, the Board on the right.
 func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
 	if !w.nativeChatShown() || w.diffViewer.IsOpen() || w.homeThread() != nil {
 		return w.frameLinesFull(cols, rows)
@@ -1436,7 +1348,7 @@ func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
 	th := w.theme
 	w.mu.RUnlock()
 	// The vitals row spans the whole terminal, above both the chat and the
-	// Board, unless the tmux status line already carries it.
+	// Board, unless a status line already carries it.
 	var top []string
 	if !w.vitalsInStatus() && rows >= 2 {
 		top = []string{w.vitalsRow(th, cols)}
@@ -1476,175 +1388,6 @@ func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
 		return out, lr + len(top), lc
 	}
 	return out, cr + len(top), cc + chatW + 1
-}
-
-// focusNativeChat moves the keyboard to (or away from) the chat composer.
-func (w *Workspace) focusNativeChat(on bool) {
-	w.chat.mu.Lock()
-	w.chat.view.SetFocused(on)
-	w.chat.mu.Unlock()
-	w.requestRepaint()
-}
-
-func (w *Workspace) nativeChatFocused() bool {
-	w.chat.mu.Lock()
-	defer w.chat.mu.Unlock()
-	return w.chat.tr != nil && w.chat.view.Focused()
-}
-
-// handleNativeChatKey owns the keyboard while the chat composer is focused.
-// Keys it does not use (function keys, Ctrl+X, Ctrl+K) pass on.
-func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) bool {
-	if !w.nativeChatShown() || !w.nativeChatFocused() {
-		return false
-	}
-	if (event.Type == KeyEsc || event.Type == KeyF11) && w.boardVisible() && w.boardAnswerText() != "" {
-		// An open ANSWER popup closes first, as the chat's own focus would
-		// otherwise swallow the key and leave the popup over the Board.
-		w.closeBoardAnswer()
-		return true
-	}
-	if len(event.Raw) == 2 && event.Raw[0] == 0x1b && w.boardVisible() && w.boardAnswerText() != "" &&
-		(event.Type == KeyWordLeft || event.Type == KeyWordRight || event.Type == KeyWordDeleteAfter) {
-		// Esc closing the ANSWER popup, then a letter typed at once, reach us
-		// as one Alt+letter key: close the popup and keep the letter.
-		w.closeBoardAnswer()
-		w.chat.mu.Lock()
-		w.chat.view.Insert(string(rune(event.Raw[1])))
-		w.chat.mu.Unlock()
-		return true
-	}
-	w.chat.mu.Lock()
-	v := &w.chat.view
-	tr := w.chat.tr
-	handled := true
-	var send, command, copied string
-	switch event.Type {
-	case KeyCtrlC:
-		if v.Text() == "" {
-			handled = false
-		}
-		v.Clear()
-	case KeyEsc, KeyF11:
-		v.SetFocused(false)
-	case KeyEnter:
-		text := v.Take()
-		if revoke := credentialRevokeCommand(text); revoke != "" {
-			text = revoke
-		}
-		switch {
-		case text == "":
-		case !strings.ContainsAny(text, "\r\n") && strings.HasPrefix(text, "/"):
-			command = text
-		default:
-			v.ScrollEnd()
-			v.Append(chat.Entry{Role: chat.You, At: time.Now(), Text: text})
-			v.SetThinking(true)
-			send = text
-		}
-	case KeyRune:
-		v.Insert(string(event.Rune))
-	case KeyPaste:
-		v.InsertPaste(event.Paste)
-	case KeyBackspace:
-		v.Backspace()
-	case KeyDelete:
-		v.Delete()
-	case KeyLeft:
-		v.Move(-1)
-	case KeyRight:
-		v.Move(1)
-	case KeyHome, KeyCtrlA:
-		v.Home()
-	case KeyEnd, KeyCtrlE:
-		if v.Scrolled() > 0 && v.Text() == "" {
-			v.ScrollEnd()
-		} else {
-			v.End()
-		}
-	case KeyCtrlU:
-		v.Clear()
-	case KeyUp:
-		v.Scroll(1)
-	case KeyDown:
-		v.Scroll(-1)
-	case KeyPgUp:
-		v.Scroll(10)
-	case KeyPgDn:
-		v.Scroll(-10)
-	case KeyMouse:
-		// The wheel scrolls the transcript; clicks stay with the Board.
-		switch event.MouseButton {
-		case 64:
-			v.Scroll(3)
-		case 65:
-			v.Scroll(-3)
-		default:
-			handled = false
-		}
-	case KeyCtrlY:
-		copied = v.LastReply()
-	default:
-		handled = false
-	}
-	w.chat.mu.Unlock()
-	if send != "" && !strings.ContainsAny(send, "\r\n") {
-		// A Manual step said in words: the typed command its button stands for.
-		if reply, err, handled := w.terminalSentence(context.WithValue(ctx, chatTypedKey{}, true), send); handled {
-			w.nativeChatSendFailed(tr)
-			if err != nil {
-				w.chatNote(chat.Note, providerDiagnostic(err.Error(), w.GetUIState().KnownSecrets))
-			} else if reply != "" {
-				w.chatNote(chat.Note, reply)
-			}
-			return true
-		}
-	}
-	if send != "" && tr != nil {
-		w.confirmRequirementsFromChat(send, time.Now())
-		w.startBackground(ctx, func(ctx context.Context) {
-			turn := chattransport.NewTurn(send)
-			turn.Owner = true
-			if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
-				w.nativeChatSendFailed(tr)
-				reason := providerDiagnostic(err.Error(), w.GetUIState().KnownSecrets)
-				w.restoreStructuredTurn(turn, reason)
-				w.chatNote(chat.Error, reason)
-			}
-		})
-	}
-	if command != "" {
-		if strings.HasPrefix(command, "/marshal ") {
-			w.focusNativeChat(false)
-		}
-		switch strings.Join(strings.Fields(command), " ") {
-		case "/marshal web", "/marshal web copy":
-			ctx = context.WithValue(ctx, chatTypedKey{}, true)
-		}
-		w.runCommand(ctx, command)
-	}
-	if event.Type == KeyCtrlY {
-		w.copyChatReply(ctx, copied)
-	}
-	return handled
-}
-
-// copyChatReply puts the Marshal's last reply on the clipboard: OSC 52 for
-// the terminal, and tmux's paste buffer when MARSHAL runs inside tmux.
-func (w *Workspace) copyChatReply(ctx context.Context, text string) {
-	if strings.TrimSpace(text) == "" {
-		w.chatNote(chat.Note, "Nothing to copy yet.")
-		return
-	}
-	if w.terminal != nil && w.terminal.out != nil && w.terminal.IsTerminal() {
-		_, _ = fmt.Fprintf(w.terminal.out, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text)))
-	}
-	if w.isTmuxActive() {
-		w.startBackground(ctx, func(ctx context.Context) {
-			_, _ = tmux.RunCommand(ctx, "set-buffer", "--", text)
-		})
-	}
-	w.chatNote(chat.Note, fmt.Sprintf("Copied the last reply (%d characters).", len([]rune(text))))
 }
 
 // chatTransportQualifiedEvent records, at /harness verify, whether the
