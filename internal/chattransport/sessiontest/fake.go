@@ -31,6 +31,7 @@ const (
 	StepInterrupt Step = "interrupt" // an interrupt is on its way
 	StepFork      Step = "fork"
 	StepLimits    Step = "limits"
+	StepConfigure Step = "configure" // a choice of the owner is on its way
 )
 
 // Fault is what goes wrong at a step.
@@ -127,8 +128,9 @@ func (p *Provider) take(step Step) Fault {
 	return queue[0]
 }
 
-// Driver is the session driver of the fake provider. Say, Ask, Finish and Late
-// play the provider's side; nothing happens on its own.
+// Driver is the session driver of the fake provider. Say, Think, Ask, TakeBack,
+// Report, Finish, FinishUsing, Late and LateFacts play the provider's side;
+// nothing happens on its own.
 type Driver struct {
 	provider *Provider
 	out      chan chattransport.Observation
@@ -146,6 +148,8 @@ type Driver struct {
 	running   chattransport.TurnID
 	session   string
 	late      string
+	lateFacts *chattransport.Facts
+	facts     chattransport.Facts // of the present process
 	message   int
 	asked     int
 	asks      map[string]chan chattransport.Decision // waiting requests by ID
@@ -208,6 +212,7 @@ func (d *Driver) sleep(ctx context.Context, wait time.Duration) error {
 }
 
 func (d *Driver) emit(o chattransport.Observation) {
+	o.At = time.Now()
 	d.emitMu.Lock()
 	defer d.emitMu.Unlock()
 	if d.shut {
@@ -283,6 +288,7 @@ func (d *Driver) launch(ctx context.Context, step Step, session string) error {
 	}
 	d.provider.mu.Unlock()
 	d.started, d.live, d.session = true, true, session
+	d.facts = chattransport.Facts{}
 	d.gen = d.next
 	d.next++
 	gen := d.gen
@@ -308,18 +314,24 @@ func (d *Driver) Resume(ctx context.Context, ref chattransport.SessionRef) error
 		return chattransport.Refuse(chattransport.ErrNotRunning)
 	}
 	d.launching = true
-	wasLive, late := d.live, d.late
-	d.late = ""
+	wasLive, late, facts := d.live, d.late, d.lateFacts
+	d.late, d.lateFacts = "", nil
 	gen, turn := d.endLocked()
 	d.mu.Unlock()
-	if wasLive && late == "" {
+	heard := late != "" || facts != nil
+	if wasLive && !heard {
 		d.exit(gen, turn)
 	}
 	err := d.launch(ctx, StepResume, ref.ID)
-	if wasLive && late != "" {
+	if wasLive && heard {
 		// The old process is heard after the new one has started.
-		d.event(gen, turn, chattransport.Event{Kind: chattransport.EventText, MessageID: "late", Text: late})
-		d.event(gen, turn, chattransport.Event{Kind: chattransport.EventResult})
+		if facts != nil {
+			d.report(gen, *facts)
+		}
+		if late != "" {
+			d.event(gen, turn, chattransport.Event{Kind: chattransport.EventText, MessageID: "late", Text: late})
+			d.event(gen, turn, chattransport.Event{Kind: chattransport.EventResult})
+		}
 		d.exit(gen, turn)
 	}
 	return err
@@ -502,6 +514,84 @@ func (d *Driver) Limits(ctx context.Context) (usage.Quota, error) {
 	return d.provider.quota, nil
 }
 
+// Configure takes a choice from the lists of the last Report.
+func (d *Driver) Configure(ctx context.Context, c chattransport.Choice) error {
+	if err := ctx.Err(); err != nil {
+		return chattransport.Refuse(err)
+	}
+	d.mu.Lock()
+	err := d.usableLocked()
+	if err == nil {
+		err = d.facts.Offers(c)
+	}
+	gen := d.gen
+	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := d.reach(ctx, StepConfigure); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	if d.gen != gen || !d.live {
+		d.mu.Unlock()
+		return ErrCrashed
+	}
+	switch c.Option {
+	case chattransport.OptionModel:
+		d.facts.Model.Current, d.facts.Model.ChosenBy = c.Value, chattransport.ChosenByOwner
+	case chattransport.OptionLevel:
+		d.facts.Level.Current = c.Value
+	case chattransport.OptionMode:
+		d.facts.Mode.Current = c.Value
+	}
+	facts := d.facts
+	d.mu.Unlock()
+	d.report(gen, facts)
+	return nil
+}
+
+func (d *Driver) report(gen uint64, f chattransport.Facts) {
+	d.emit(chattransport.Observation{Generation: gen, Event: &chattransport.Event{Kind: chattransport.EventFacts}, Facts: &f})
+}
+
+// Report makes the present process say these facts about its session.
+func (d *Driver) Report(f chattransport.Facts) {
+	d.mu.Lock()
+	gen, live := d.gen, d.live
+	if live {
+		d.facts = f
+	}
+	d.mu.Unlock()
+	if live {
+		d.report(gen, f)
+	}
+}
+
+// LateFacts makes the present process say these facts only while the next
+// Resume replaces it.
+func (d *Driver) LateFacts(f chattransport.Facts) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.lateFacts = &f
+}
+
+// TakeBack makes the provider take back every request that waits.
+func (d *Driver) TakeBack() {
+	d.mu.Lock()
+	gen, turn := d.gen, d.running
+	var taken []string
+	for id := range d.asks {
+		taken = append(taken, id)
+		delete(d.asks, id)
+	}
+	d.mu.Unlock()
+	for _, id := range taken {
+		d.emit(chattransport.Observation{Generation: gen, Turn: turn, Withdrawn: id,
+			Event: &chattransport.Event{Kind: chattransport.EventAskWithdrawn, TurnID: string(turn)}})
+	}
+}
+
 func (d *Driver) Close() error {
 	d.mu.Lock()
 	if d.closed {
@@ -590,17 +680,31 @@ func (d *Driver) Ask(call string) <-chan chattransport.Decision {
 	return answer
 }
 
-// Finish ends the running turn with a result.
-func (d *Driver) Finish() {
+// Think writes one piece of thinking text.
+func (d *Driver) Think(text string) {
+	if gen, turn, refused, ok := d.speak(StepOutput); ok && !refused {
+		d.event(gen, turn, chattransport.Event{Kind: chattransport.EventThinking, Text: text})
+	}
+}
+
+// Finish ends the running turn with a result that has no usage.
+func (d *Driver) Finish() { d.finish(nil) }
+
+// FinishUsing ends the running turn with a result and what the turn used.
+func (d *Driver) FinishUsing(outputTokens, modelMs int64) {
+	d.finish(&chattransport.Usage{OutputTokens: &outputTokens, ModelMs: &modelMs})
+}
+
+func (d *Driver) finish(used *chattransport.Usage) {
 	gen, turn, refused, ok := d.speak(StepResult)
 	if !ok || !d.finishTurn(gen, turn) {
 		return
 	}
-	e := chattransport.Event{Kind: chattransport.EventResult}
+	e := chattransport.Event{Kind: chattransport.EventResult, TurnID: string(turn)}
 	if refused {
-		e.Text, e.IsError = ErrInjected.Error(), true
+		e.Text, e.IsError, used = ErrInjected.Error(), true, nil
 	}
-	d.event(gen, turn, e)
+	d.emit(chattransport.Observation{Generation: gen, Turn: turn, Event: &e, Usage: used})
 }
 
 // Late makes the present process say text and finish its turn only while the
@@ -611,4 +715,7 @@ func (d *Driver) Late(text string) {
 	d.late = text
 }
 
-var _ chattransport.SessionDriver = (*Driver)(nil)
+var (
+	_ chattransport.SessionDriver = (*Driver)(nil)
+	_ chattransport.Configurer    = (*Driver)(nil)
+)
