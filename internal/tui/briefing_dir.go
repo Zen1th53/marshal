@@ -25,9 +25,12 @@ type briefingDir struct {
 	// workspaceMCPAttached: MARSHAL's server is attached to this agy session
 	// through the workspace file (this session's or another MARSHAL one's).
 	workspaceMCPAttached bool
-	provider             string
-	path                 string
-	size                 int
+	// codexRule is the rules file this Codex session keeps in the project
+	// (codex_root_rule.go); it is removed with the session.
+	codexRule string
+	provider  string
+	path      string
+	size      int
 }
 
 // newBriefingDir creates the directory. The briefing directory ignores itself
@@ -112,6 +115,7 @@ func (d *briefingDir) remove() {
 		if d.workspaceMCP != "" {
 			_ = os.Remove(d.workspaceMCP)
 		}
+		d.removeCodexRule()
 		_ = os.RemoveAll(d.path)
 	}
 }
