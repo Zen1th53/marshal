@@ -480,6 +480,7 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-delivery.js":     {"page/console-delivery.js", "text/javascript; charset=utf-8"},
 	"/console-provider.js":     {"page/console-provider.js", "text/javascript; charset=utf-8"},
 
+	"/console-return.js":        {"page/console-return.js", "text/javascript; charset=utf-8"},
 	"/console-first.js":         {"page/console-first.js", "text/javascript; charset=utf-8"},
 	"/console-first.css":        {"page/console-first.css", "text/css; charset=utf-8"},
 	"/console-first-adapter.js": {"page/console-first-adapter.js", "text/javascript; charset=utf-8"},
@@ -695,6 +696,9 @@ func (s *Server) serveFile(w http.ResponseWriter, name, contentType string) {
 	if err != nil {
 		deny(w, http.StatusNotFound, "Not found.")
 		return
+	}
+	if name == "page/index.html" {
+		data = withReleaseNote(data)
 	}
 	w.Header().Set("Content-Type", contentType)
 	_, _ = w.Write(data)

@@ -45,7 +45,7 @@
       <span class="nl">Team</span><span class="dot" hidden><span class="sr"> (needs you)</span></span></a></li>
     <li><a id="n-activity" class="nav" href="#activity" data-route="activity">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
-      <span class="nl">Activity</span><span class="dot" hidden><span class="sr"> (needs you)</span></span></a></li>
+      <span class="nl">Activity</span><span id="activity-waiting" class="waiting-count" hidden></span><span class="dot" hidden><span class="sr"> (needs you)</span></span></a></li>
   </ul>
   <a id="n-settings" class="nav settings" href="#settings" data-route="settings">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
@@ -72,6 +72,7 @@
 <div id="team-confirm" role="status"></div>
 
 <div id="offline" class="offline" role="alert" hidden></div>
+<button type="button" id="retry-now" class="retry-now" hidden>Retry now</button>
 
 <main id="main" tabindex="-1">
   <p id="feedback" class="feedback" role="status" aria-live="polite" hidden></p>
@@ -545,6 +546,7 @@
   <div id="console-views"></div>
   <div id="console-map" hidden></div>
   <p id="console-offline" role="alert" hidden></p>
+  <button type="button" id="console-retry-now" class="retry-now" hidden>Retry now</button>
   <div id="console-tasks" hidden></div>
   <div id="console-health" hidden></div>
   <div id="console-settings" hidden></div>
@@ -553,6 +555,12 @@
     <div class="console-column">
       <h1 id="console-lead" tabindex="-1">Marshal Console</h1>
       <div id="console-first" hidden></div>
+      <div id="console-return" class="return-note" role="status" hidden>
+        <span></span><button type="button" aria-label="Dismiss summary">Dismiss</button>
+      </div>
+      <div id="console-news" class="return-note" hidden>
+        <span><strong></strong> <!-- release note --></span><button type="button" aria-label="Dismiss update">Dismiss</button>
+      </div>
       <div id="console-attention"></div>
       <div id="console-auto"></div>
       <div id="console-thread"></div>
@@ -572,6 +580,13 @@
       <span id="console-project"></span>
       <button type="button" id="console-advanced" role="switch" aria-checked="false" hidden>Advanced</button>
       <button type="button" id="console-edit-status" aria-haspopup="dialog" hidden>Status line</button>
+      <button id="console-inbox" type="button" hidden>Inbox <span class="waiting-count"></span></button>
+      <div id="notice-options" hidden>
+        <button type="button" role="switch" data-notice="decision">Needs you</button>
+        <button type="button" role="switch" data-notice="done">Finished</button>
+        <button type="button" role="switch" data-notice="error">Errors</button>
+        <button type="button" role="switch" data-notice="sound">Sound</button>
+      </div>
       <a href="#home">Back to Board</a>
     </div>
   </div>
