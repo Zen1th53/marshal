@@ -19,6 +19,8 @@ type providerDispatch struct {
 	modelErr error
 	choice   *marshal.WorkerChoice
 	commit   func(int64) (int64, error)
+	// spent is the model this provider would run if it had limit left.
+	spent string
 }
 
 // admitProviderDispatch records a provider change immediately for ordinary dispatch.

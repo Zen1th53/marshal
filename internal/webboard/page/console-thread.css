@@ -189,3 +189,55 @@
 }
 @keyframes ct-turn { to { transform: rotate(1turn); } }
 @keyframes ct-caret { to { opacity: .25; } }
+
+.console-thread .ct-find:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  box-sizing: border-box;
+  padding: 4px 14px;
+  border-bottom: 1px solid var(--ct-line);
+  color: var(--ct-muted);
+  font: 12px/1.5 var(--ct-mono);
+}
+.console-thread .ct-query {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 7px;
+  font: inherit;
+  color: var(--ct-text);
+  background: var(--ct-panel);
+  border: 1px solid var(--ct-line);
+  border-radius: 4px;
+}
+.console-thread :is(.ct-nav,.ct-copy,.ct-pinned) {
+  background: transparent;
+  color: var(--ct-muted);
+  border: 0;
+  padding: 0 5px;
+}
+.console-thread .ct-nav { min-width: 34px; }
+.console-thread .ct-nav:disabled { opacity: .55; cursor: default; }
+.console-thread .ct-pinned {
+  flex: 1 0 100%;
+  min-width: 0;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: var(--ct-text);
+}
+.console-thread .ct-match { outline: 2px solid var(--ct-accent); border-radius: 4px; }
+.console-thread .ct-symbol { flex: none; }
+.console-thread .ct-start, .console-thread .ct-output:not(:empty) { display: block; margin-top: 4px; }
+.console-thread .ct-copied { color: var(--ct-accent); }
+@media (max-width: 640px) {
+  .console-thread .ct-start { display: inline; margin-left: 8px; }
+  .console-thread .ct-query { flex-basis: calc(100% - 160px); }
+  .console-thread .ct-find { gap: 0 2px; padding: 0 6px; }
+  .console-thread .ct-find button { font-size: 12px; }
+}

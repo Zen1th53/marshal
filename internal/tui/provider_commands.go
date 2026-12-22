@@ -194,6 +194,10 @@ func nearestCommand(typed string, names []string) string {
 	names = slices.Clone(names)
 	slices.Sort(names) // a name given twice would count as two
 	names = slices.Compact(names)
+	// Of two that are equally near, the one as long as the typed word comes
+	// first: letters are swapped more often than left out.
+	away := func(name string) int { return max(len(name)-1-len(typed), len(typed)-len(name)+1) }
+	slices.SortStableFunc(names, func(a, b string) int { return cmp.Compare(away(a), away(b)) })
 	bare := make([]string, len(names))
 	for i, name := range names {
 		bare[i] = strings.ToLower(strings.TrimPrefix(name, "/"))

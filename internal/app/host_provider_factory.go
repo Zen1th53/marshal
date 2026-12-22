@@ -80,8 +80,6 @@ type hostCellKey struct {
 // hostCell is one place of the table: a provider that starts, or a refusal.
 type hostCell struct {
 	refusal *HostRefusal
-	// closed keeps a provider whose driver is complete from being started.
-	closed *HostRefusal
 
 	// asks and sandbox say in words what holds the provider back. Where that is
 	// the owner's own configuration of the provider, they say so. free is the
@@ -116,14 +114,7 @@ type hostCell struct {
 	startMode string
 }
 
-var marshalSwitch = []string{"claude", "codex"}
-
-// agyNotTheMarshal: agy takes no rules that deny it a file. The hook that asks
-// Marshal before each tool (AgyGuardAnswer) sees the words of a command, not the
-// files it opens, and behind the governed edition's wall no conversation with the
-// real agy was seen to work. The cell may lose it only with proof that the
-// private state is out of its reach.
-var agyNotTheMarshal = &HostRefusal{Reason: "Antigravity cannot be the Marshal in this version, because Marshal cannot yet keep it out of Marshal's own private files.", SwitchTo: marshalSwitch}
+var marshalSwitch = []string{"claude", "codex", "agy"}
 
 var hostCells = func() map[hostCellKey]hostCell {
 	cells := map[hostCellKey]hostCell{}
@@ -159,7 +150,6 @@ var hostCells = func() map[hostCellKey]hostCell {
 		codex.free = "the owner's own Codex configuration decides"
 		agy.safeModes, agy.startMode = []string{"default", "plan"}, "default"
 		agy.ownTools, agy.wall = !governed, governed
-		agy.closed = agyNotTheMarshal
 		agy.free = "agy's own permission modes, as when the owner runs it"
 		if governed {
 			claude.free, codex.free, agy.free = "", "", ""
@@ -281,7 +271,8 @@ type HostLaunch struct {
 	// crash cut off; see ErrNotContinued.
 	Again bool
 	// Follows is another conversation that this one goes on with; see goOnFrom.
-	Follows string
+	Follows      string
+	restartLevel startedWith
 
 	root   string // the project
 	dir    string // where the agent starts
@@ -470,9 +461,6 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 	if err != nil {
 		return HostSessionStart{}, err
 	}
-	if cell.closed != nil {
-		return HostSessionStart{}, cell.closed
-	}
 	if cell.open == nil {
 		return HostSessionStart{}, fmt.Errorf("%w: a %s is not a conversation", model.ErrInvalid, l.Role)
 	}
@@ -575,7 +563,8 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 				return nil, err
 			}
 			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, files: files, saved: choices, launch: launchChoices(l), started: launchNames(l),
-				session: func() *HostSession { c, _ := s.Session(id); return c }}), nil
+				restartLevel: l.restartLevel,
+				session:      func() *HostSession { c, _ := s.Session(id); return c }}), nil
 		}}, nil
 }
 

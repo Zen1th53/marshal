@@ -94,7 +94,8 @@ type ruling struct {
 
 // rule answers by the rules, in this order: commands as root never run, Marshal's
 // own tools always do, nobody opens the owner's credential, the Marshal stays out of Marshal's private state, and a confined Marshal changes no file of the project and
-// nothing in Git. The owner decides everything else.
+// nothing in Git. In the default edition it writes its own plan files without a
+// question. The owner decides everything else.
 func (r hostRules) rule(o chattransport.Observation) ruling {
 	if len(o.Questions) > 0 {
 		return ruling{}
@@ -123,6 +124,9 @@ func (r hostRules) rule(o chattransport.Observation) ruling {
 	}
 	for _, file := range ask.files {
 		git = git || ask.edits && slices.Contains(strings.Split(filepath.ToSlash(file), "/"), ".git")
+	}
+	if ask.edits && !git && !writes && !r.governed && len(ask.commands) == 0 {
+		return ruling{decided: true, allow: true}
 	}
 	if !git && (!writes || r.governed) {
 		return ruling{}
@@ -341,6 +345,7 @@ type hostedOptions struct {
 	// with its start.
 	saved, launch []chattransport.Choice
 	started       startedWith
+	restartLevel  startedWith
 	session       func() *HostSession
 }
 
@@ -535,6 +540,17 @@ func (d *hostedDriver) Resume(ctx context.Context, ref chattransport.SessionRef)
 	return d.settle(ctx)
 }
 
+// ownerLevel returns a choice only while the provider still reports it.
+func (d *hostedDriver) ownerLevel() startedWith {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	f, _ := d.view.Facts()
+	if level := d.wanted[chattransport.OptionLevel]; level != "" && level == f.Level.Current {
+		return startedWith{model: f.Model.Current, level: level}
+	}
+	return startedWith{}
+}
+
 // settle makes the choices again in a process that has just started. A choice
 // that is gone leaves the agent's own with a note; only a mode the rules need
 // holds the conversation back.
@@ -545,6 +561,8 @@ func (d *hostedDriver) settle(ctx context.Context) error {
 	generation := d.next
 	d.next++
 	d.unfit = false
+	restart := d.restartLevel
+	d.restartLevel = startedWith{}
 	choices := map[chattransport.Option]string{}
 	for _, c := range d.launch {
 		choices[c.Option] = c.Value
@@ -554,6 +572,11 @@ func (d *hostedDriver) settle(ctx context.Context) error {
 	}
 	for option, value := range d.wanted {
 		choices[option] = value
+	}
+	if restart.level != "" && choices[chattransport.OptionLevel] == "" {
+		choices[chattransport.OptionLevel] = restart.level
+	} else {
+		restart = startedWith{}
 	}
 	d.mu.Unlock()
 	needsMode := d.rules.confined && d.rules.startMode != ""
@@ -574,8 +597,17 @@ func (d *hostedDriver) settle(ctx context.Context) error {
 		wait, cancel := context.WithTimeout(ctx, hostListWait)
 		facts := d.await(wait, generation, func(f chattransport.Facts) bool { return currentChoice(f, option) == value || choiceListed(f, option) })
 		cancel()
+		carry := option == chattransport.OptionLevel && restart.level != ""
+		if carry && restart.model != "" && facts.Model.Current != restart.model {
+			continue
+		}
 		if currentChoice(facts, option) != value {
 			facts = d.choose(ctx, generation, chattransport.Choice{Option: option, Value: value})
+		}
+		if carry && facts.Level.Current == value {
+			d.mu.Lock()
+			d.wanted[option] = value
+			d.mu.Unlock()
 		}
 		d.noteChoice(option, value, currentChoice(facts, option))
 		if now := currentChoice(facts, option); option == chattransport.OptionMode && needsMode && (now == "" || d.rules.forbids(now) != "") {

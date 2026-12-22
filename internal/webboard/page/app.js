@@ -42,7 +42,7 @@
     disposeConsoleConversation();
     disposeConsoleArchitecture();
     arvHanded = "";
-    clearTimeout(retryTimer);
+    cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     disconnected("This session has expired.");
   }
@@ -597,6 +597,7 @@
         add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label) : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
       default: add(t.state || "–", /stuck/.test(t.note || "") ? "bad" : taskTone[t.state]);
     }
+    if (t.check) add(t.check, "warn");
     return out;
   }
   // taskElapsed is the running time of a building task; the clock fills it.
@@ -1297,7 +1298,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-marks.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-marks.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
             if (loadFunctions) return loadConversationScript("/console-functions.js")
@@ -1315,6 +1316,9 @@
     if (!conversation) {
       conversationProject = project;
       conversationOwner = !!f.act;
+      if (typeof readConsoleToolOutput !== "function") return;
+      createConsoleThread.readOutput = (block, turn) =>
+        readConsoleToolOutput(evGet, frame?.conversation?.id, block, turn);
       conversation = mountConsoleConversation($("console-thread"), dock, {
         composer: withFunctions ? consoleFunctionsHook(slot) : null,
         composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
@@ -1804,6 +1808,11 @@
     var merged = state === "MERGING" && rows.some(function (t) { return t.state === "building"; }) &&
       !rows.some(function (t) { return t.note === "merging"; });
     if (c.run === "working" && workingLeads[state] && !merged) return workingLeads[state];
+    var notRun = /^done-/.test(c.run) && /check not run: .+/.exec(String(f.nowLine.work || ""));
+    if (notRun) return "Done. " + sentence(notRun[0]);
+    // A review of every task is not the final check of the result.
+    if (c.run === "done-unchecked" && (f.plan?.stages || []).some(function (s) { return s.name === "review" && s.state === "done"; }))
+      return "Done and reviewed, no final check.";
     if (runLeads[c.run]) return runLeads[c.run];
     var turns = f.thread && f.thread.turns || [], turn = turns[turns.length - 1];
     if (turn && (turn.state === "running" || turn.state === "streaming")) return "Marshal is replying.";
@@ -2390,7 +2399,8 @@
     if (f.top.finalization === "delivery_ready") {
       var refused = f.decision && String(f.decision.changedNote || "").startsWith("Deliver anyway");
       var skipped = f.decision && String(f.decision.changedNote || "").includes("Some integrated tests were not run.");
-      next = (refused ? "The final check refused this result. " : skipped ? "Some integrated tests were not run. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
+      var notRun = f.decision && /Check not run: .+/.exec(String(f.decision.changedNote || ""));
+      next = (refused ? "The final check refused this result. " : notRun ? notRun[0] + " " : skipped ? "Some integrated tests were not run. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
     }
     if (f.top.finalization === "delivering") next = "Delivery to " + target + " is in progress.";
     return "Merged work sits on this run's integration branch. " + next;
@@ -6117,7 +6127,7 @@
   function refresh() {
     return boardFetch("/api/board", { headers: auth(), cache: "no-store", credentials: "omit" }).then(function (r) {
       if (!r.ok) return null;
-      return r.text().then(onFrame);
+      return r.text().then(function (data) { onFrame(data, true); });
     }).catch(function () { return null; });
   }
 
@@ -6199,6 +6209,7 @@
   }
 
   function tick() {
+    if (retryTimer !== null) paintRetry();
     var now = new Date();
     if (route.name === "console" && consoleStatus) consoleStatus.tick(now);
     var c = $("t-clock");
@@ -6261,6 +6272,28 @@
     document.body.classList.toggle("is-down", state === "down");
   }
 
+  var retryAt = 0, offlineMessage = "";
+  function paintRetry() {
+    var waiting = !!token && retryTimer !== null;
+    var seconds = Math.max(1, Math.ceil((retryAt - performance.now()) / 1000));
+    var text = offlineMessage + (waiting ? " Retrying in " + seconds + "s." : " Reconnecting…");
+    for (var prefix of ["", "console-"]) {
+      $(prefix + "retry-now").hidden = !waiting;
+      var banner = $(prefix + "offline");
+      if (banner.textContent !== text) banner.textContent = text;
+    }
+  }
+
+  function cancelRetry() {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    $("retry-now").hidden = $("console-retry-now").hidden = true;
+  }
+
+  function retryNow() {
+    if (token && retryTimer !== null) connect();
+  }
+
   function disconnected(why, label) {
     if (!downAt) downAt = performance.now();
     arvKey = "";
@@ -6270,20 +6303,39 @@
     var o = $("offline");
     o.hidden = false;
     if (why.indexOf(newLinkMessage) === -1) why += " " + newLinkMessage;
-    o.textContent = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
+    offlineMessage = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
+    if (retryTimer !== null) paintRetry();
+    else o.textContent = offlineMessage;
     live("down", label || "disconnected");
   }
 
-  function onFrame(data) {
-    if (!token) return;
+  function onFrame(data, fromRefresh) {
+    // A late action refresh cannot restore a dropped event stream.
+    if (!token || (fromRefresh && retrying)) return;
     var f;
     try { f = JSON.parse(data); } catch (e) { return; }
-    retrying = false;
     if (!f || f.v !== 1) { disconnected("This page does not read this Board's format; reload it."); return; }
+    retrying = false;
     frame = f; frameAt = performance.now(); lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;
     live("live", "live");
     render(f);
+
+    // Only accepted frames advance the visit, never clock or vitals redraws.
+    if (returnModule) updateReturn();
+    else if (!returnLoading) {
+      returnLoading = import("/console-return.js").then(function (view) {
+        returnModule = view;
+        updateReturn();
+      }).catch(function () { /* The Board works without notices. */ });
+    }
+  }
+
+  var returnModule, returnLoading;
+  function updateReturn() {
+    if (!token || downAt || !frame) return;
+    try { returnModule.update(withoutEmptyAttention(frame)); }
+    catch (e) { /* Optional notices must not interrupt the stream. */ }
   }
 
   // onBlock reads one Server-Sent Event: "event:" and "data:" lines; a
@@ -6317,7 +6369,8 @@
   // connect reads /api/events with fetch, since EventSource cannot send the
   // bearer header, and reconnects with backoff when the stream ends.
   function connect() {
-    retryTimer = null;
+    cancelRetry();
+    if (retrying && token) paintRetry();
     if (!token) { disconnected("Open the link the Board printed."); return; }
     live("wait", retry ? "reconnecting…" : "connecting…");
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
@@ -6333,8 +6386,9 @@
       clearTimeout(watchdog);
       if (!token) return;
       var wait = Math.min(30, Math.pow(2, retry)); retry++; retrying = true;
-      disconnected(why + " Retrying in " + wait + "s.");
+      retryAt = performance.now() + wait * 1000;
       retryTimer = setTimeout(connect, wait * 1000);
+      disconnected(why);
     }
     var opts = { headers: auth(), cache: "no-store", credentials: "omit" };
     if (ctrl) opts.signal = ctrl.signal;
@@ -6630,6 +6684,7 @@
     markAway();
     document.addEventListener("visibilitychange", markAway);
     fadeNotices();
+    $("retry-now").onclick = $("console-retry-now").onclick = retryNow;
     $("docs-link").href = docsURL;
     var runsButton = $("console-open-runs");
     runsButton?.addEventListener("click", function (event) {

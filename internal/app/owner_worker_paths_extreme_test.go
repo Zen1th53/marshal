@@ -17,7 +17,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -123,44 +122,6 @@ func TestSignedOutEvidenceRefusesTheBuild(t *testing.T) {
 	}
 }
 
-// The not-checked notice is given only after the limits admission of the
-// same dispatch: a task nobody pinned that is moved off a spent provider is
-// never announced as building there, and the one notice names the provider
-// it was moved to.
-func TestNotCheckedNoticeFollowsQuotaAdmission(t *testing.T) {
-	ctx, r, service, result, launches := ownerWorkerProject(t)
-	// agy's Gemini group, the one Marshal would use, is spent.
-	ownerAgyReaders(service, ownerAgyQuota(0))
-	run, rev, err := service.load(ctx, result.RunID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Planned on agy; nobody chose it.
-	run.Tasks[taskIndex(run, result.TaskID)].Worker = "agy"
-	if err := service.saveMarshalState(ctx, result.RunID, run, rev, nil, nil, 0); err != nil {
-		t.Fatal(err)
-	}
-	var notes []string
-	hooked := WithManualBuildHooks(ctx, nil, func(note string) { notes = append(notes, note) })
-	reply, err := manualStageAt(t, hooked, r, service, result.RunID, "build", result.TaskID)
-	if err != nil || !strings.Contains(reply, "Build finished") {
-		t.Fatalf("build of the moved task = %q, %v", reply, err)
-	}
-	task := ownerWorkerTask(t, ctx, service, result.RunID, result.TaskID)
-	moved := providerHealthKey(task.Worker)
-	if moved == "agy" || launches.of("agy") != 0 || launches.of(task.Worker) != 1 {
-		t.Fatalf("worker after the build = %q (agy builds %d); want the task moved off spent agy and built once", task.Worker, launches.of("agy"))
-	}
-	for _, note := range notes {
-		if strings.Contains(note, "builds with agy") {
-			t.Fatalf("a notice said agy builds before admission moved the task: %q", note)
-		}
-	}
-	if len(notes) != 1 || !strings.Contains(notes[0], "builds with "+moved) || !strings.Contains(notes[0], "type /provider check "+moved) {
-		t.Fatalf("notices = %q; want one notice naming %s, the provider that builds", notes, moved)
-	}
-}
-
 // A provider-wide cooldown (agy reported a limit) does not override a
 // positive reading of the group the task would use taken after it: agy with
 // Gemini read at 36% after the limit still builds a Gemini task. A reading
@@ -195,9 +156,9 @@ func TestProviderCooldownYieldsToFreshGroupQuota(t *testing.T) {
 		t.Fatal("the tasks stage would assign agy during its cooldown on a reading from before the limit")
 	}
 	_, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID)
-	var refusal *OwnerWorkerError
-	if !errors.As(err, &refusal) || launches.of("agy") != 0 {
-		t.Fatalf("build during the cooldown = %v (agy builds %d); want it refused", err, launches.of("agy"))
+	var stopped *LimitAskError
+	if !errors.As(err, &stopped) || launches.of("agy") != 0 {
+		t.Fatalf("build during the cooldown = %v (agy builds %d); want the question about the limit", err, launches.of("agy"))
 	}
 
 	// The reading was taken after the limit and shows Gemini at 36%.
@@ -267,11 +228,9 @@ func TestMissingGeminiReadingKeepsAgyUsable(t *testing.T) {
 	}
 }
 
-// The tasks stage judges each task on the model its own route names: a task
-// routed to agy's spent Claude and GPT group is moved although agy has limit
-// left for the Gemini model it would otherwise use, and its neighbours on
-// agy stay.
-func TestTasksStageMovesASpentExplicitRoute(t *testing.T) {
+// A model the plan names is judged on its own group: agy's spent Claude and
+// GPT group is out of limit although the Gemini model it would use is not.
+func TestSpentExplicitModelIsOutOfLimit(t *testing.T) {
 	ResetProviderCooldowns()
 	t.Cleanup(ResetProviderCooldowns)
 	defer func(old []string) { workerFallbackOrder = old }(workerFallbackOrder)
@@ -302,36 +261,11 @@ func TestTasksStageMovesASpentExplicitRoute(t *testing.T) {
 	if !r.workerOutOfLimitFor("agy", spentModel, now) {
 		t.Fatal("agy is not out of limit for a model of its spent Claude and GPT group")
 	}
-	draft := MarshalDraft{Tasks: []marshal.Task{
-		{PlanTaskID: "routed", Worker: "agy"},
-		{PlanTaskID: "plain", Worker: "agy"},
-		{PlanTaskID: "gemini", Worker: "agy"},
-	}}
-	draft.Plan.Routes = map[string]plan.Route{
-		"routed": {Provider: "agy", Model: spentModel},
-		"gemini": {Provider: "agy", Model: "gemini-4-neon-high"},
-	}
-	moves, err := moveUnusableDraftWorkers(&draft, nil, func(provider, model string) bool { return r.workerOutOfLimitFor(provider, model, now) }, func(string) bool { return true })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if draft.Tasks[0].Worker != "codex" || draft.Tasks[1].Worker != "agy" || draft.Tasks[2].Worker != "agy" {
-		t.Fatalf("workers = %s, %s, %s; want only the task routed to the spent group moved to codex", draft.Tasks[0].Worker, draft.Tasks[1].Worker, draft.Tasks[2].Worker)
-	}
-	if len(moves) != 1 || !strings.Contains(moves[0], "routed goes to codex (agy has no limit left for "+spentModel+")") {
-		t.Fatalf("moves = %q; want the one move with its model", moves)
-	}
-	if route := draft.Plan.Routes["routed"]; route.Provider != "codex" || route.Model != "" {
-		t.Fatalf("route of the moved task = %+v; want codex with no model of agy", route)
-	}
-	if route := draft.Plan.Routes["gemini"]; route.Provider != "agy" || route.Model != "gemini-4-neon-high" {
-		t.Fatalf("route of a task that stayed = %+v", route)
-	}
 }
 
-// A refused rebuild leaves the hand-in as it is, and the choices it offers
-// work for a handed-in task: the merge of that hand-in, never a
-// reassignment (which a handed-in task refuses).
+// A rebuild on a provider without limit leaves the hand-in as it is and asks.
+// The refusal offers no reassignment, which a handed-in task refuses; the
+// owner's answer moves the rebuild.
 func TestRefusedRebuildOfOwnerTaskOffersNoReassign(t *testing.T) {
 	ctx, r, service, result, launches := ownerWorkerProject(t)
 	ownerAgyReaders(service, ownerAgyQuota(36))
@@ -346,15 +280,12 @@ func TestRefusedRebuildOfOwnerTaskOffersNoReassign(t *testing.T) {
 	// The group the rebuild would use is spent now.
 	ownerAgyReaders(service, ownerAgyQuota(0))
 	_, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID)
-	var refusal *OwnerWorkerError
-	if err == nil || !errors.As(err, &refusal) {
-		t.Fatalf("rebuild on spent agy = %v; want the owner's-choice refusal", err)
-	}
-	if refusal.Fixed != marshal.HandedIn {
-		t.Fatalf("refusal names the task as %q; want handed in", refusal.Fixed)
+	var stopped *LimitAskError
+	if !errors.As(err, &stopped) {
+		t.Fatalf("rebuild on spent agy = %v; want the question about the limit", err)
 	}
 	text := err.Error()
-	for _, want := range []string{"rebuild of " + result.TaskID + " did not start", "agy has no limit left for gemini-4-neon-high", "MARSHAL did not move it", "/marshal merge " + result.TaskID} {
+	for _, want := range []string{"rebuild of " + result.TaskID + " did not start", "has no limit left", "Nothing was moved", "/marshal merge " + result.TaskID} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("rebuild refusal %q lacks %q", text, want)
 		}
@@ -368,6 +299,16 @@ func TestRefusedRebuildOfOwnerTaskOffersNoReassign(t *testing.T) {
 	}
 	if launches.of("agy") != 1 || launches.of("claude")+launches.of("codex") != 0 {
 		t.Fatalf("builds: agy %d, claude %d, codex %d; want only the first build", launches.of("agy"), launches.of("claude"), launches.of("codex"))
+	}
+	ask := after.OpenLimitAsk()
+	if ask == nil || ask.To == "" {
+		t.Fatalf("question after the refused rebuild = %+v", ask)
+	}
+	if _, err := r.AnswerLimitAsk(ctx, service, result.RunID, result.TaskID, ask.ID, marshal.LimitMove); err != nil {
+		t.Fatal(err)
+	}
+	if reply, err := manualStageAt(t, ctx, r, service, result.RunID, ask.Stage, result.TaskID); err != nil || launches.of(ask.To) != 1 {
+		t.Fatalf("rebuild after the answer = %q, %v (%s builds %d)", reply, err, ask.To, launches.of(ask.To))
 	}
 }
 
@@ -557,8 +498,8 @@ func TestOwnerWorkerKeptThroughLimitRetryAndRework(t *testing.T) {
 
 // The upgrade path through the real commands: the owner's reassignment was
 // accepted by a build that did not store the choice on the task. The run is
-// loaded with its pin, and the spent provider refuses the build instead of
-// being replaced.
+// loaded with its pin, and a spent provider asks the owner instead of being
+// replaced.
 func TestReassignmentFromBeforeUpgradeIsNotReplaced(t *testing.T) {
 	ctx, r, service, result, launches := ownerWorkerProject(t)
 	service.ProbeWorker = func(context.Context, string) error { return nil }
@@ -581,12 +522,12 @@ func TestReassignmentFromBeforeUpgradeIsNotReplaced(t *testing.T) {
 	if task := ownerWorkerTask(t, ctx, service, result.RunID, result.TaskID); task.OwnerWorker != "agy" || !ownerChoseWorker(task) {
 		t.Fatalf("the run loaded with worker %q and owner's choice %q; want the recorded reassignment to pin it", task.Worker, task.OwnerWorker)
 	}
-	// agy's group is spent now: refused with the reason, not moved.
+	// agy's group is spent now: the owner is asked, nothing is moved.
 	ownerAgyReaders(service, ownerAgyQuota(0))
 	_, err = manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID)
-	var refusal *OwnerWorkerError
-	if !errors.As(err, &refusal) {
-		t.Fatalf("build = %v; want the owner's-choice refusal", err)
+	var stopped *LimitAskError
+	if !errors.As(err, &stopped) {
+		t.Fatalf("build = %v; want the question about the limit", err)
 	}
 	if n := launches.of("agy") + launches.of("claude") + launches.of("codex"); n != 0 {
 		t.Fatalf("%d worker(s) started; the reassignment from before the upgrade was replaced", n)

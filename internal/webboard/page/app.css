@@ -1026,3 +1026,34 @@ main { max-width: none; padding-inline: var(--space-6); }
   #console-shell a { transition:none; }
   #console-shell a:active { transform:none; }
 }
+
+.waiting-count {
+  margin-inline-start: 6px;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  font: 12px var(--mono);
+}
+#console-shell .waiting-count { color: var(--warn); }
+.return-note:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+.return-note button, .retry-now {
+  flex: none;
+  color: var(--accent);
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  min-height: 36px;
+  padding-inline: 10px;
+}
+.retry-now { align-self: flex-start; margin: 4px 12px; }

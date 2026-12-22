@@ -588,6 +588,33 @@ function want(on) {
   } catch { /* Without storage it stays off. */ }
 }
 
+// Sound is an explicit opt-in. The browser and OS may still silence it.
+function enabled(kind) {
+  try {
+    const value = localStorage.getItem(notifyKey + "-" + kind);
+    return kind === "sound" ? value === "on" : value !== "off";
+  } catch { return kind !== "sound"; }
+}
+
+function mayNotify(doc, kind) {
+  return doc.hidden && wanted() && permission() === "granted" && enabled(kind);
+}
+
+// Activity notices never carry a task, command, link or error text.
+export function notifyActivity(kind, key, message) {
+  if (!mayNotify(document, kind)) return;
+  try {
+    const notice = new Notification("Marshal", {
+      body: message, tag: "marshal-" + kind + "-" + digest(key), silent: !enabled("sound")
+    });
+    notice.onclick = () => {
+      window.focus();
+      notice.close();
+      location.hash = "#activity";
+    };
+  } catch { /* Page notices are unavailable in some browsers. */ }
+}
+
 function closeNote() {
   note?.close();
   note = null;
@@ -604,7 +631,7 @@ function arrived(doc, frame, model) {
   // An answered decision can still hold its place for a moment.
   if (!model.key || model.key === seen) return;
   seen = model.key;
-  if (!doc.hidden || !wanted() || permission() !== "granted") return;
+  if (!mayNotify(doc, "decision")) return;
   const line = text => String(text || "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
   const project = line(frame.top?.project), title = line(model.title);
   try {
@@ -612,7 +639,7 @@ function arrived(doc, frame, model) {
       // A title is masked already. One with an address in it stays out.
       body: /:\/\//.test(title) ? "" : Array.from(title).slice(0, 120).join(""),
       // Two tabs of one Board show one notice.
-      tag: "marshal-" + digest(model.key), silent: true
+      tag: "marshal-" + digest(model.key), silent: !enabled("sound")
     });
     mine.onclick = () => {
       window.focus();
@@ -639,10 +666,25 @@ export function mountNotify(menu) {
   control.type = "button";
   control.className = "ca-notify";
   control.setAttribute("role", "switch");
+  const options = menu.querySelector("#notice-options");
+  const switches = options?.querySelectorAll("[data-notice]") || [];
+  for (const button of switches) {
+    button.classList.add("ca-notify");
+    const kind = button.dataset.notice;
+    button.onclick = () => {
+      try { localStorage.setItem(notifyKey + "-" + kind, enabled(kind) ? "off" : "on"); }
+      catch { /* Keep the stored choice. */ }
+      sync();
+    };
+  }
   let asking = false;
   function sync() {
+    const active = wanted() && permission() === "granted";
+    if (options) options.hidden = !active;
+    for (const button of switches) button.setAttribute("aria-checked", String(enabled(button.dataset.notice)));
+    if (!active || !enabled("decision")) closeNote();
     const blocked = permission() === "denied";
-    control.setAttribute("aria-checked", String(wanted() && permission() === "granted"));
+    control.setAttribute("aria-checked", String(active));
     if (blocked) control.setAttribute("aria-disabled", "true");
     else control.removeAttribute("aria-disabled");
     control.textContent = blocked ? "Notify me: blocked by the browser" : "Notify me";
@@ -666,7 +708,7 @@ export function mountNotify(menu) {
   window.addEventListener("storage", sync);
   doc.addEventListener("visibilitychange", sync);
   sync();
-  menu.insertBefore(control, menu.lastElementChild);
+  menu.insertBefore(control, options || menu.lastElementChild);
 }
 
 // others lists the waiting rows behind the card, in the Board's order. The
