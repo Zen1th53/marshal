@@ -982,21 +982,19 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	// seam keeps the classic screen for the classic composer's PTY tests.
 	w.homeBoard = os.Getenv("MARSHAL_TEST_CLASSIC_SCREEN") != "1"
 	w.mu.Unlock()
+	leaving := ""
 	defer func() {
 		w.terminal.DisableMouse()
 		w.terminal.DisableBracketedPaste()
 		w.terminal.ShowCursor()
 		w.terminal.LeaveAltScreen()
 		w.terminal.Restore()
-		if w.attachedWindow() {
-			fmt.Fprintln(w.out, LeftHostNote)
-		} else {
-			fmt.Fprintln(w.out, "Exiting MARSHAL terminal workspace. Any durable session data is preserved.")
-		}
+		fmt.Fprintln(w.out, leaving)
 	}()
 	loopCtx, loopCancel := context.WithCancel(ctx)
 	ctx = loopCtx
 	defer func() { loopCancel(); w.Close() }()
+	defer func() { leaving = w.leavingNote() }()
 	w.startAnimator()
 	defer w.stopAnimator()
 	defer w.detachConsole()
