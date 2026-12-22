@@ -173,9 +173,11 @@ const (
 	// outputQuiet is how long the output of an ended process may stay silent
 	// before it counts as finished.
 	outputQuiet = 200 * time.Millisecond
-	// outputSettle is how long after the end the reader still waits for output.
-	// Later it takes only what is already there.
+	// outputSettle is how long after the end the reader still waits that long.
+	// Later it takes little more than what is already there, which a slow reader
+	// must still get in full.
 	outputSettle = 5 * time.Second
+	outputRest   = 50 * time.Millisecond
 	// outputLate bounds what is read after the end. It is more than a pipe
 	// holds, so everything the process itself wrote fits.
 	outputLate = 1 << 20
@@ -211,7 +213,7 @@ func (o *processOutput) Read(p []byte) (int, error) {
 			if errors.Is(err, os.ErrDeadlineExceeded) && !retried {
 				quiet := outputQuiet
 				if time.Since(*ended) > outputSettle {
-					quiet = time.Millisecond
+					quiet = outputRest
 				}
 				_ = o.file.SetReadDeadline(time.Now().Add(quiet))
 				continue

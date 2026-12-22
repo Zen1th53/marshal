@@ -106,7 +106,7 @@ func TestSessionEndsWithItsContext(t *testing.T) {
 func TestSessionLetsTheProviderFinish(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	cmd := exec.Command("/bin/sh", "-c", `trap 'sleep 0.1; echo saved > saved; exit 3' TERM; echo ready > ready; while :; do sleep 0.02; done`)
+	cmd := exec.Command("/bin/sh", "-c", `trap 'sleep 0.05; echo saved > saved; exit 3' TERM; echo ready > ready; while :; do sleep 0.02; done`)
 	cmd.Dir = dir
 	s := startTestSession(t, cmd, SessionOptions{})
 	waitFile(t, filepath.Join(dir, "ready"))

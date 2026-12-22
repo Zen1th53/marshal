@@ -116,6 +116,59 @@ func TestWaitKeepsTheOutput(t *testing.T) {
 	}
 }
 
+// A reader that is far behind still gets everything that was written before the
+// end, and only a tool that keeps writing is cut off.
+func TestLateReaderGetsTheWholeOutput(t *testing.T) {
+	open := func() (*processOutput, *os.File) {
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = r.Close(); _ = w.Close() }) // the tool holds it until then
+		o := &processOutput{file: r}
+		o.finish()
+		long := time.Now().Add(-2 * outputSettle)
+		o.ended.Store(&long)
+		time.Sleep(outputQuiet + 20*time.Millisecond)
+		return o, w
+	}
+	o, w := open()
+	text := strings.Repeat("0123456789abcde\n", 1000)
+	if _, err := w.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+	var got strings.Builder
+	small := make([]byte, 1000)
+	for {
+		n, err := o.Read(small)
+		got.Write(small[:n])
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(outputRest + 10*time.Millisecond) // the time runs out between two reads
+	}
+	if got.String() != text {
+		t.Errorf("%d of %d bytes", got.Len(), len(text))
+	}
+
+	o, w = open()
+	go func() {
+		for {
+			if _, err := w.WriteString(text); err != nil {
+				return
+			}
+		}
+	}()
+	within(t, 20*time.Second, "the output of a tool that never stops", func() {
+		if n, err := io.Copy(io.Discard, o); err != nil || n < outputLate {
+			t.Errorf("%d bytes, %v", n, err)
+		}
+	})
+}
+
 // A provider that ignores the end of its input and SIGTERM still ends, with its
 // tools, however often and from wherever it is stopped.
 func TestHungProviderIsStopped(t *testing.T) {
