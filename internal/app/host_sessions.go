@@ -1535,7 +1535,7 @@ func (c *HostSession) processEnded(generation uint64, why string) {
 func (c *HostSession) ask(seen chattransport.Observation) {
 	ctx, cancel := saveContext(context.Background())
 	defer cancel()
-	decision, err := c.sessions.Decisions().AskProvider(ctx, c.id, "", seen)
+	decision, err := c.sessions.Decisions().Masking(c.outbox.mask).AskProvider(ctx, c.id, "", seen)
 	if errors.Is(err, hostlog.ErrDecisionEnded) {
 		return // its process is gone
 	}
@@ -1613,7 +1613,7 @@ func (c *HostSession) Decide(ctx context.Context, answer HostAnswer) error {
 	if answer.Surface == "" {
 		answer.Surface = "terminal"
 	}
-	if _, err := c.sessions.Decisions().Answer(ctx, SessionDecisionAnswer{
+	if _, err := c.sessions.Decisions().Masking(c.outbox.mask).Answer(ctx, SessionDecisionAnswer{
 		ID: answer.ID, Shown: ask.Decision.DecisionBinding, Choice: choice, Message: kept, Surface: answer.Surface,
 	}); err != nil {
 		return err
