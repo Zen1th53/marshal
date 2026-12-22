@@ -1930,6 +1930,10 @@ CREATE TRIGGER IF NOT EXISTS task_snapshots_no_delete BEFORE DELETE ON task_comm
 	if err := ddlMigration(manualAttemptSchema)(ctx, tx); err != nil {
 		return fmt.Errorf("create Manual attempt storage: %w", err)
 	}
+	// The decision log is additive in the same way.
+	if err := ddlMigration(settingDecisionSchema)(ctx, tx); err != nil {
+		return fmt.Errorf("create setting decision storage: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit migration: %w", err)
 	}
