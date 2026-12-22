@@ -94,7 +94,7 @@ else (the Run, Inbox and Readiness pages, the views, the architecture).
 
 The readiness checklist (the Marshal's provider, the workers, the platform, the repository, the browser) is on the Readiness page (**Ctrl+K**, then `readiness`) and on the Web Board. If something needs you there:
 
-- **A provider that is not signed in**: for agy, *From you* says so and `g` opens agy in this terminal to sign in (or run `agy` in any other terminal). For Claude Code run `claude` and sign in; for Codex run `codex login`; for OpenCode run `opencode auth login`.
+- **A provider that is not signed in**: *From you* names it, and `g` runs its own sign-in program in this terminal; the Board comes back when it ends. Or run `marshal claude login` (or `codex`, `agy`, `opencode`) in another terminal.
 - **A provider that is not checked yet**: nothing to do. MARSHAL checks a provider by itself, with one model call, the first time a plan routes work to it, and writes one line in Activity with the result. If the check fails, only the task that needed that provider stops, with a *From you* card that names the cause; sign in to the provider and retry the task, and it is checked again. To check one now, type `/provider check <name>`.
 - **Repo** with changes: workers start from the last commit, so commit what they should see.
 

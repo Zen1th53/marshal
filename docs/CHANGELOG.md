@@ -18,6 +18,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Marshal uses its own copies of `CAPABILITIES.yaml`, `PACK-VERSION.yaml` and `RUNTIME-VERSION.yaml`. A copy you edited in the project is left alone and not used, and `marshal doctor` names it.
 - `/claude`, `/codex`, `/agy` and `/opencode` open a conversation of your own that Marshal draws, not a window of the provider. `F11` leaves it running and returns to Marshal; the same command comes back to it. Name one more folder with `/claude new --add-dir <folder>`. Options of the provider that Marshal cannot pass on are refused, not ignored.
 - `/takeover <worker>` stops the worker and goes on with its conversation yourself, in the worker's own folder. Where that conversation is not known, the worker keeps running until you add `new`.
+- Conversations of your own no longer get the briefing about other agents' work or Marshal's MCP tools.
 - `/view side-by-side`, `/view follow` and `/view readonly` are gone with the provider windows they arranged.
 - For Claude Code, Marshal links the official setup page instead of showing a script piped into a shell.
 - Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
@@ -35,6 +36,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The message line lists Marshal's commands with `/`, finds project files with `@` and, in the terminal, brings back what you wrote earlier with `↑`.
 - When the provider of the Marshal chat reaches its limit, messages that wait say until when and go out once after the reset. If the reset is not known, they stay until you send one.
 - When Marshal cannot tell whether a message arrived, it asks you once, and never sends the message again by itself.
+- Sign in without leaving Marshal: `g` runs the provider's own sign-in program in this terminal, and `marshal <provider> login` does it from a shell. The Web Board shows the command.
+- In the Marshal chat you can stop a single answer, choose the model, thinking level and mode, use the provider's own commands and, on the Web, add pictures, where the provider offers them.
 - A permission question from the Marshal chat shows in the terminal and on the Web Board. One answer is enough.
 - The Web Board opens in its own window when Chrome, Edge, Brave or Chromium is installed, and in a browser tab otherwise. `marshal board --open` opens it from a shell.
 - The browser tab says when something needs you, and **More → Notify me** in the Console turns on browser notifications.
@@ -111,8 +114,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Known limits
 
 - tmux is still required.
-- Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
-- The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
+- The status line does not show the branch yet.
+- In a conversation of your own, `sudo` and `doas` are refused only when the provider asks before it runs them.
+- After `/takeover`, finish your conversation before you press **Continue**: Marshal does not check that it is still open in the worker's folder.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
 
 ## 1.0.8
