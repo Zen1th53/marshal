@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
 	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -341,7 +342,7 @@ func TestModeChangeCutsAnAnswerOffAndSaysSo(t *testing.T) {
 	driver.Say("a whole answer")
 	driver.Finish()
 	now.idle()
-	if got := driver.script.Received(); len(got) != 2 || got[1].Text != "text of waits" {
+	if got := driver.script.Received(); len(got) != 2 || importer.WithoutEarlier(got[1].Text) != "text of waits" || !strings.Contains(got[1].Text, "half an answer") {
 		t.Errorf("the agents got %+v", got)
 	}
 	if open := old.open(); len(open) != 0 {

@@ -267,6 +267,13 @@ function createConsoleThread() {
     return { row, text() { return content.data; }, render(text) { write(content, text); }};
   }
 
+  // The line where another provider went on with the conversation.
+  function divide() {
+    const view = clock();
+    view.row.className = "ct-after";
+    return view;
+  }
+
   function duration(ms) {
     const seconds = Math.max(0, Math.floor(ms / 1000));
     const pad = n => String(n).padStart(2, "0");
@@ -539,6 +546,10 @@ function createConsoleThread() {
           const view = rows.get(key) || clock();
           next.set(key, {view, kind: "time", text: time.text, state: time.state});
           if (time.state) running.push({key, view, at: time.at});
+        }
+        if (turn.after) {
+          const key = JSON.stringify([turn.id, null, "after"]);
+          next.set(key, {view: rows.get(key) || divide(), kind: "after", text: turn.after, state: ""});
         }
       }
     }

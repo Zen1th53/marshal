@@ -225,6 +225,8 @@ func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 	case chattransport.EventToolUse:
 		e.ToolInput, e.Text = text, ""
 	case chattransport.EventToolResult, chattransport.EventResult, chattransport.EventError, chattransport.EventExit:
+	case chattransport.EventHandOver:
+		e.Kind = chatNote
 	default:
 		return nil
 	}
