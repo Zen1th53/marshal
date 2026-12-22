@@ -275,6 +275,8 @@ type HostLaunch struct {
 	// Folder is where the agent starts when that is not the project, as for the
 	// work of a worker that the owner has taken over.
 	Folder string
+	// RunID and TaskID name the task whose work this conversation goes on with.
+	RunID, TaskID string
 	// Again is the owner's word to try once more what the provider refused or a
 	// crash cut off; see ErrNotContinued.
 	Again bool
@@ -339,7 +341,7 @@ func (s *HostSessions) start(ctx context.Context, l HostLaunch) (session *HostSe
 	if err != nil {
 		return session, fresh.Load(), err
 	}
-	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders, Folder: l.Folder, Settings: l.Settings,
+	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders, Folder: l.Folder, RunID: l.RunID, TaskID: l.TaskID, Settings: l.Settings,
 		Options: len(l.Args)+len(l.Env) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
 	// A client that joins knows nothing about how the conversation was started.
 	if reflect.DeepEqual(last, as) || !fresh.Load() && last.Role != "" {
@@ -371,6 +373,8 @@ type hostLaunchedAs struct {
 	// Folders are the owner's own words, kept for the next start.
 	Folders  []string `json:"folders,omitempty"`
 	Folder   string   `json:"folder,omitempty"`
+	RunID    string   `json:"run_id,omitempty"`
+	TaskID   string   `json:"task_id,omitempty"`
 	Settings []string `json:"settings,omitempty"`
 	// Options: it was given launch options or secrets to hide. They are not
 	// recorded.
@@ -402,7 +406,7 @@ func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) 
 
 // again is the same launch, unless something in it was not recorded.
 func (as hostLaunchedAs) again(c HostConversation) (HostLaunch, bool) {
-	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders, Folder: as.Folder, Settings: as.Settings},
+	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders, Folder: as.Folder, RunID: as.RunID, TaskID: as.TaskID, Settings: as.Settings},
 		as.Role == HostRoleSession && !as.Options
 }
 
@@ -552,7 +556,11 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 		rules.inRun = s.runtime.marshalRunActive
 	}
 	id := l.ID
-	return HostSessionStart{ID: id, Provider: l.Provider, Secrets: l.Secrets, Again: l.Again,
+	work := taskFolder{RunID: l.RunID, TaskID: l.TaskID, Folders: slices.Clone(l.Folders)}
+	if l.Folder != "" {
+		work.Folders = append(work.Folders, l.Folder)
+	}
+	return HostSessionStart{ID: id, Provider: l.Provider, Work: work, Secrets: l.Secrets, Again: l.Again,
 		Session: chattransport.Session{Binary: l.Binary, Dir: l.dir, Args: l.Args, Env: l.Env, SessionID: l.ProviderSession},
 		Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 			if cell.wall {

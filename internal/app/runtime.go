@@ -71,6 +71,9 @@ type Runtime struct {
 	// ownerWorkers is what was read of each run's recorded reassignments by
 	// the owner (owner_worker.go).
 	ownerWorkers ownerWorkerRecord
+	// hostSessions are the conversations that the host of this runtime has open
+	// (owner_folder.go); nil without a host.
+	hostSessions atomic.Pointer[HostSessions]
 	// architectureReports keeps recent whole-tree checks by commit and
 	// contract, so an unchanged HEAD is not read again on every request.
 	architectureReports architectureReportCache
