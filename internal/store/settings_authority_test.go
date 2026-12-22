@@ -229,7 +229,7 @@ func TestOutsideProgramsAreRefusedForEveryone(t *testing.T) {
 	for command, reason := range map[string]string{
 		"doas make": "never uses sudo", "/usr/bin/sudo make": "never uses sudo", "env sudo make": "never uses sudo",
 		"env -u SYNTHETIC /usr/bin/pkexec make": "never uses sudo", `"sudo" make`: "never uses sudo",
-		"brew": "never installs programs", "apt-get install make": "never installs programs", "timeout 5 dnf": "never installs programs",
+		"brew": "never installs programs", "apt-get install make": "never installs programs", "timeout 5 dnf": "never installs programs", "env CI=1 nice -n 5 apt install make": "never installs programs",
 	} {
 		for field, change := range map[string]func(*marshal.Settings){
 			settingscatalog.WorkerCommandsKey:    func(s *marshal.Settings) { s.WorkerAllowCommands = "make, " + command },
@@ -247,7 +247,7 @@ func TestOutsideProgramsAreRefusedForEveryone(t *testing.T) {
 		t.Error(err)
 	}
 	// A project's own dependencies and files are not system programs.
-	for _, command := range []string{"npm install", "make install", "go test ./sudo", "env GOFLAGS=-v go test ./port", "./brew", "vendor/bin/sudo-check"} {
+	for _, command := range []string{"npm install", "make install", "go test ./sudo", "env GOFLAGS=-v go test ./port", "timeout 600 make rpm", "env CI=1 make snap", "time -p go test port", "./brew", "vendor/bin/sudo-check"} {
 		if err := try("owner", func(s *marshal.Settings) { s.WorkerAllowCommands, s.WorkerTestCommand = command, command }); err != nil {
 			t.Errorf("%q: %v", command, err)
 		}

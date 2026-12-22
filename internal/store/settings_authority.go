@@ -163,19 +163,28 @@ func refuseOutsideProgram(key string, words []string) error {
 	return nil
 }
 
-// startedProgram is the program a command starts. Behind a wrapper such as env
-// it is the refused program named among the arguments, if there is one.
+// startedProgram is the program a command starts, looking behind wrappers such
+// as env and their options. What that program is told to do is its own affair:
+// "env CI=1 make rpm" starts make.
 func startedProgram(words []string) string {
+	optionValue := false
 	for i, word := range words {
 		word = strings.NewReplacer(`'`, "", `"`, "", `\`, "").Replace(word)
 		program := filepath.Base(word)
 		if strings.Contains(word, "/") && !filepath.IsAbs(word) {
 			program = "" // a file of the project, not a program on PATH
 		}
-		if i == 0 && !slices.Contains(wrappingPrograms, program) {
+		if slices.Contains(raisingPrograms, program) || slices.Contains(installingPrograms, program) {
 			return program
 		}
-		if slices.Contains(raisingPrograms, program) || slices.Contains(installingPrograms, program) {
+		switch {
+		case slices.Contains(wrappingPrograms, program):
+			optionValue = false
+		case i > 0 && strings.HasPrefix(word, "-"):
+			optionValue = len(word) == 2 // -u NAME
+		case i > 0 && (optionValue || strings.Contains(word, "=") || word != "" && word[0] >= '0' && word[0] <= '9'):
+			optionValue = false
+		default:
 			return program
 		}
 	}
