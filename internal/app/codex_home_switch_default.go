@@ -2,6 +2,6 @@
 
 package app
 
-// codexHomeAutoSwitch: this edition has no automatic failover, so it never
-// changes the Codex home by itself; the owner chooses it (codex-home).
-const codexHomeAutoSwitch = false
+// codexHomeSwitchCards: this edition neither changes the Codex home nor asks
+// about it; the owner chooses it (codex-home).
+const codexHomeSwitchCards = false

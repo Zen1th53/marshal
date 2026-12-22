@@ -79,8 +79,8 @@ func userHomeDir() string {
 // home: the home its workers use (CODEX_HOME, else ~/.codex) with Account
 // "", then every other signed-in ~/.codex-* home under userHome (one per
 // account), each keyed by its label and shown only; dispatch never reads
-// them until the owner (codex-home) or MARSHAL itself (the home in use is
-// spent) puts one in use; that one is then the dispatch account. Only a home usage.CodexHomes marks Refresh gets the app-server
+// them until the owner puts one in use (codex-home, or the answer to the card
+// about a spent home); that one is then the dispatch account. Only a home usage.CodexHomes marks Refresh gets the app-server
 // refresh. The homes are listed once, here: a home signed in later shows
 // after a restart.
 func providerQuotaJobsIn(root, userHome string) []QuotaJob {
@@ -289,8 +289,8 @@ func (s *PollingService) quotaJobInUse(index int) bool {
 }
 
 // refreshCodexCandidatesLocked asks the other Codex homes for an app-server
-// refresh, at most every CodexAppServerEvery, so a switch away from a home
-// in use that runs low has current readings to choose from. Only a home a
+// refresh, at most every CodexAppServerEvery, so the owner's card about a
+// home in use that runs low has current readings to offer. Only a home a
 // refresh could make a candidate is asked: one whose reading is missing,
 // stale or failed. A home read as without room for model stays so until its
 // window resets, and a current reading needs no refresh.
@@ -488,8 +488,8 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 	s.quotas[index] = next
 	if job.Provider == "codex" {
 		// The home in use just read as spent, or another home just read
-		// with limit left: move before Codex is taken to be out of limit.
-		s.autoSwitchCodexHomeLocked("", readAt)
+		// with limit left: ask the owner, once.
+		s.askCodexSwitchLocked("", readAt)
 	}
 	s.hub.PublishObservation(control.Observation{Quotas: s.quotaSnapshotLocked()})
 }

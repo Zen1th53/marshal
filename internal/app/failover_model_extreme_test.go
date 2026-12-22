@@ -187,6 +187,16 @@ func TestCodexModelBucketSwitchKeepsInfrastructureCooldown(t *testing.T) {
 		left, known := codexHomeLeft(q, model, now)
 		return left, known, q.HasModelSpecificWindows(model)
 	}}
+	if !ms.markKnownEmptyFor("codex", model, now) || service.CodexHomeLabel() != jobs[0].Label {
+		t.Fatal("the spent account was left without the owner's answer")
+	}
+	card, ok := service.CodexSwitchCard()
+	if !ok || card.Model != model || card.Account.Left != 0 || card.Candidate.Left != 53 {
+		t.Fatalf("card = %+v, %v", card, ok)
+	}
+	if _, err := service.AnswerCodexSwitch(card.ID, card.Candidate.Label, CodexSwitchHome); err != nil {
+		t.Fatal(err)
+	}
 	if ms.markKnownEmptyFor("codex", model, now) {
 		t.Fatal("Auto still sees the spent account’s model quota")
 	}
@@ -199,7 +209,7 @@ func TestCodexModelBucketSwitchKeepsInfrastructureCooldown(t *testing.T) {
 	if reason, cooling := providerHealth.Cooling("codex", now); !cooling || reason != "infrastructure failure (timeout)" {
 		t.Fatalf("provider cooldown = %q, %v", reason, cooling)
 	}
-	if notes := service.CodexHomeNotes(); len(notes) != 1 || !strings.Contains(notes[0], model) {
+	if notes := service.CodexHomeNotes(); len(notes) != 2 || !strings.Contains(notes[0], model) {
 		t.Fatalf("model switch Activity = %q", notes)
 	}
 	// New readings of the main bucket must not immediately undo this model switch.
@@ -207,5 +217,8 @@ func TestCodexModelBucketSwitchKeepsInfrastructureCooldown(t *testing.T) {
 	service.publishQuota(0, jobs[0], a, a.ReadAt)
 	if got := service.CodexHomeLabel(); got != jobs[1].Label {
 		t.Fatalf("main bucket undid model switch: %s", got)
+	}
+	if card, ok := service.CodexSwitchCard(); ok {
+		t.Fatalf("main bucket asked to undo the model switch: %+v", card)
 	}
 }

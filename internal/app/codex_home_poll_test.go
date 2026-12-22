@@ -60,7 +60,7 @@ func TestCodexHomeNotInUseIsReadSlowlyWithoutAppServer(t *testing.T) {
 		countedCodexHome(&b, QuotaJob{Account: "~/.codex-5", Label: "~/.codex-5", Home: "/homes/b", Every: 5 * time.Millisecond}, 60),
 	}
 	off := false
-	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, CodexAutoSwitch: &off,
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, CodexSwitchCards: &off,
 		SetCodexHome: func(string) {}})
 	service.Start(t.Context())
 	t.Cleanup(service.Stop)
@@ -114,7 +114,7 @@ func TestCodexCandidateAgesBetweenPolls(t *testing.T) {
 
 // When the home in use runs low, the other homes that a refresh could make a
 // candidate (here a stale reading with room) are refreshed from app-server
-// once, so an automatic switch has current readings to choose from; not
+// once, so the owner's card has current readings to offer; not
 // again within usage.CodexAppServerEvery. A home read as spent until its
 // reset, and a home with a current reading, are not refreshed.
 func TestLowCodexHomeRefreshesTheOtherHomes(t *testing.T) {
@@ -132,7 +132,7 @@ func TestLowCodexHomeRefreshesTheOtherHomes(t *testing.T) {
 		countedCodexHome(&current, QuotaJob{Account: "~/.codex-4", Label: "~/.codex-4", Home: "/homes/d", Every: time.Hour}, 50),
 	}
 	on := true
-	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, CodexAutoSwitch: &on,
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, CodexSwitchCards: &on,
 		SetCodexHome: func(string) {}})
 	service.Start(t.Context())
 	t.Cleanup(service.Stop)
