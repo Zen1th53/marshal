@@ -60,6 +60,41 @@ func TestKeptWorkerRecordsAreNotAskedAboutAgain(t *testing.T) {
 	}
 }
 
+// A nearly full disk asks once more about what was kept, and the answer holds
+// until the disk was fine again.
+func TestLowDiskAsksOnceMoreAboutKeptWorkerRecords(t *testing.T) {
+	r, owner := cleanupRuntime(t)
+	putTestRun(t, r, "run", marshal.Closed, "a")
+	output := saveTestOutput(t, r.layout.Root, "run", "a", "text")
+	shown := []string{listOldRecords(t, r)["run"].Revision}
+	asked := func(want int) {
+		t.Helper()
+		list, err := r.OldWorkerRecordsOnLowDisk(t.Context())
+		if err != nil || len(list) != want {
+			t.Fatalf("asked about %+v, %v; want %d", list, err, want)
+		}
+	}
+	if err := r.KeepOldWorkerRecords(owner, shown); err != nil {
+		t.Fatal(err)
+	}
+	asked(1)
+	if err := r.KeepOldWorkerRecordsOnLowDisk(t.Context(), shown); !errors.Is(err, authz.ErrDenied) {
+		t.Errorf("without the owner: %v", err)
+	}
+	asked(1)
+	if err := r.KeepOldWorkerRecordsOnLowDisk(owner, shown); err != nil {
+		t.Fatal(err)
+	}
+	asked(0)
+	if err := r.EndLowDiskPeriod(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	asked(1)
+	if list, err := r.OldWorkerRecordsToDecide(t.Context()); err != nil || len(list) != 0 || isGone(output) {
+		t.Fatalf("without a full disk: %+v, %v, output gone %v", list, err, isGone(output))
+	}
+}
+
 // A window that may not remove anything does not ask.
 func TestOnlyTheLifecycleOwnerAsksAboutOldRecords(t *testing.T) {
 	r, owner := cleanupRuntime(t)

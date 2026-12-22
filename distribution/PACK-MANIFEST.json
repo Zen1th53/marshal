@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "0b67ca7ed3b0ebcea36357dfac60e0a0c5b79f3e59b1562087082f0a2bb1812c",
-      "bytes": 242980
+      "sha256": "1b99bab5395a5062c6a91c0c0c9e47880fbd048ef46298602ff23e989efb6f1a",
+      "bytes": 243162
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "075a5d1f1f33f8723caff40905e0f8a67780edb08862c32dde1a4742e2c9588a",
-      "bytes": 75198
+      "sha256": "9983ff03514baa584f59c3bd1031fa6b18d1de6363391e080cecfaf2c76db364",
+      "bytes": 75541
     },
     {
       "path": "docs/bug-reports.md",
@@ -7146,13 +7146,13 @@
     },
     {
       "path": "internal/app/worker_records_card.go",
-      "sha256": "ccfebc3b1d4dd3e8be376e25450f9974f76dc730ddb1e4e8f7fb75a9845a7169",
-      "bytes": 2291
+      "sha256": "8168799cc2b28130eb53518ac3e27200046d4480db49a4b659eea3e0519a6b6a",
+      "bytes": 4385
     },
     {
       "path": "internal/app/worker_records_card_test.go",
-      "sha256": "0771c7c230fe71f37c162f31b614a77c4232ef97e1637a60e59696fd23b21536",
-      "bytes": 2294
+      "sha256": "af2edc2ba3faeaf244ac7d8a4d2a9591c53ccd303ba6cd48e6085b86aba41295",
+      "bytes": 3501
     },
     {
       "path": "internal/app/worker_results.go",
@@ -18541,8 +18541,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_system.go",
-      "sha256": "ea9f5884ec0a455d68bb927ed7b431bbc903b959427a35ac347180286356e9a8",
-      "bytes": 1303
+      "sha256": "09af83eec98446abab15e73395b66c516833fe47a0c424540cba8ef1bfe4a8f0",
+      "bytes": 2341
     },
     {
       "path": "internal/tui/boardv2_collect_system_test.go",
@@ -21041,8 +21041,8 @@
     },
     {
       "path": "internal/tui/old_worker_records.go",
-      "sha256": "33f0a31e84fefa1e3bd9dd4aab181590e6614cf16a27d8bc46ad383a98d0699d",
-      "bytes": 8502
+      "sha256": "e8301103e438a00814a0461e4830dfbe5aaa79a011873d0923c54d6f9db0ebe5",
+      "bytes": 10556
     },
     {
       "path": "internal/tui/old_worker_records_test.go",
