@@ -470,3 +470,12 @@ func TestDelayedBrowserFailurePreservesReportAnswer(t *testing.T) {
 		t.Error("c did not copy the report destination")
 	}
 }
+
+// displaySeams sets the platform and environment the display check reads.
+func displaySeams(t *testing.T, goos string, env map[string]string) {
+	t.Helper()
+	origOS, origEnv := v2GOOS, v2Getenv
+	t.Cleanup(func() { v2GOOS, v2Getenv = origOS, origEnv })
+	v2GOOS = goos
+	v2Getenv = func(k string) string { return env[k] }
+}
