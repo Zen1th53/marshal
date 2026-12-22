@@ -15946,18 +15946,18 @@
     },
     {
       "path": "internal/tui/board/console/panels_render.go",
-      "sha256": "c5b05399a194f4b03874619a61d3cffe350c159bc70bd6c9272e7cb497e42d5a",
-      "bytes": 8028
+      "sha256": "48de328a592c63e73de76800daf8f972af50364d9476f02c383c0db91be78049",
+      "bytes": 8155
     },
     {
       "path": "internal/tui/board/console/panels_snapshot.go",
-      "sha256": "c101e5a171b29833ed95a038e8af0f7b9cb75df61f68c484b65c318ceee71e97",
-      "bytes": 6728
+      "sha256": "d53018a6d461609d62fb37b1e86ca28cb8c879b1073be3009c66dac4d8cb7b06",
+      "bytes": 7775
     },
     {
       "path": "internal/tui/board/console/panels_test.go",
-      "sha256": "d4a1d1f0a58222f82a8fc57ca7638410d41e5c59a6111c76285133c4b3ecca0c",
-      "bytes": 15609
+      "sha256": "9a3ff177be18ff36aab4ea12d6d0cbbe03da8c29c5b858a9c9bee854a438a348",
+      "bytes": 16672
     },
     {
       "path": "internal/tui/board/console/status.go",
@@ -16556,8 +16556,13 @@
     },
     {
       "path": "internal/tui/board_run_view.go",
-      "sha256": "fd08b321eb9df8b71eab1cb9b6b5451aed7ae1a33c9f0d6f3c428759acd1a52c",
-      "bytes": 58255
+      "sha256": "c99362a3a444ff1575678de6c58eafabf79e7066fa087f372be4f7e5eee92d3f",
+      "bytes": 62726
+    },
+    {
+      "path": "internal/tui/board_run_view_limits_test.go",
+      "sha256": "9cde0b707c65e7bf798962d65aa0270101c1c9ca6dcf672242f7f1f5d92ccc3d",
+      "bytes": 4484
     },
     {
       "path": "internal/tui/board_run_view_test.go",
@@ -16706,8 +16711,8 @@
     },
     {
       "path": "internal/tui/board_usage.go",
-      "sha256": "27430ee51b040ebd01aa59a7138ea5f77c108f87baf1e697324f9cb87e8f9169",
-      "bytes": 6461
+      "sha256": "1dc91dd33efdb1a03328e9349f554a544a4a1e961e042c8c99fd8cddfb585849",
+      "bytes": 6629
     },
     {
       "path": "internal/tui/board_usage_test.go",
@@ -20310,6 +20315,16 @@
       "bytes": 217
     },
     {
+      "path": "internal/tui/testdata/board/console/limits-120x40.golden",
+      "sha256": "8015a151d1a5a28676c87ebf2210a28b23f2c6078d6a3ea82dc2d42e7f5df195",
+      "bytes": 417
+    },
+    {
+      "path": "internal/tui/testdata/board/console/limits-80x24.golden",
+      "sha256": "2b9209c8be79e856a71e3dc0f872d0aa64e5ae2020144d4725e2ceb22ea11a59",
+      "bytes": 417
+    },
+    {
       "path": "internal/tui/testdata/board/console/manual-thread-ascii-48x30.golden",
       "sha256": "a4ce073ffe12c4695e9ea811782d9e1cf5e969e258146c54661eb38afeb5e2ed",
       "bytes": 322
@@ -22246,8 +22261,8 @@
     },
     {
       "path": "internal/webboard/page/console-runs.js",
-      "sha256": "042d8db0ce80b67082e0a6d834bb43865ccd8b2c0e6ff42a488145a1b80dcc0c",
-      "bytes": 15130
+      "sha256": "fde38d1a06021ae19794c444e02d79b2cee6fd39173e23e84454ee2bed720dd7",
+      "bytes": 16712
     },
     {
       "path": "internal/webboard/page/console-settings-adapter.js",
@@ -22291,8 +22306,8 @@
     },
     {
       "path": "internal/webboard/page/console-tasks.js",
-      "sha256": "76bc54d1b0d5f92fa450ad44a94f55521e7f7f1e0fd6f7c35320e2554e7a753b",
-      "bytes": 12148
+      "sha256": "26a5dcde030d14a9ab16feb5fd10ba11af47dec3723fe84fa4faead85a13c863",
+      "bytes": 13713
     },
     {
       "path": "internal/webboard/page/console-thread.css",
@@ -22546,8 +22561,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-runs.cjs",
-      "sha256": "f3f71d7738ad6cfcda441d40b5c0bb1816a2079bf714e46b9faf187b341a989b",
-      "bytes": 11691
+      "sha256": "99de6939f3bb45a6615e4b33cd361028fed0f1329b427c3daac135e8a68e2904",
+      "bytes": 12952
     },
     {
       "path": "internal/webboard/testdata/console-settings-adapter.cjs",
@@ -22591,8 +22606,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-tasks.cjs",
-      "sha256": "8098c7f353aed55b482098b5fd4264163f039366a5dc13907c81f4deec76376e",
-      "bytes": 10920
+      "sha256": "e88fa2ef091c5aefba5e72281b5d3371d49780891ec90b61b80e918caa9d66bf",
+      "bytes": 12000
     },
     {
       "path": "internal/webboard/testdata/console-thread-source.cjs",
