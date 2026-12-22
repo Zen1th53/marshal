@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -74,6 +75,11 @@ func TestProviderEndIsSeenDespiteHeldOutput(t *testing.T) {
 	})
 	if err := p.Wait(); err != nil {
 		t.Errorf("a provider that ended well reports %v", err)
+	}
+	// Linux has ended the tool with the provider. macOS leaves the tools of a
+	// provider that ended by itself, so this test ends its own.
+	if runtime.GOOS != "darwin" {
+		return
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "tool"))
 	if err != nil {
@@ -172,20 +178,19 @@ func TestLateReaderGetsTheWholeOutput(t *testing.T) {
 // A provider that ignores the end of its input and SIGTERM still ends, with its
 // tools, however often and from wherever it is stopped.
 func TestHungProviderIsStopped(t *testing.T) {
-	dir := t.TempDir()
-	p := startProcess(t, dir, "/bin/sh", "-c", `trap '' TERM; sleep 120 & echo $! > tool; echo ready; while :; do sleep 1; done`)
+	p := startProcess(t, t.TempDir(), "/bin/sh", "-c", `trap '' TERM; sleep 120 & echo ready; while :; do sleep 1; done`)
 	line := make([]byte, 6)
 	if _, err := io.ReadFull(p.Stdout(), line); err != nil || string(line) != "ready\n" {
 		t.Fatalf("%q, %v", line, err)
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "tool"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
-	tool, alive, err := processgroup.ReferenceOf(pid)
+	// Seen from outside a sandbox: the provider and its tool.
+	supervisor, alive, err := processgroup.ReferenceOf(p.(*execProcess).session.PID())
 	if err != nil || !alive {
-		t.Fatalf("tool: %v", err)
+		t.Fatalf("supervisor: %v", err)
+	}
+	below, err := processgroup.Descendants(supervisor)
+	if err != nil || len(below) < 2 {
+		t.Fatalf("below the supervisor: %+v, %v", below, err)
 	}
 	begun := time.Now()
 	for range 5 {
@@ -205,8 +210,8 @@ func TestHungProviderIsStopped(t *testing.T) {
 			t.Errorf("%q, %v", out, err)
 		}
 	})
-	if alive, err := processgroup.RunningReference(tool); alive || err != nil {
-		t.Errorf("the tool still runs (%v)", err)
+	if left, err := processgroup.RunningOf(processgroup.ChildRecord{Supervisor: supervisor, Below: below}); err != nil || len(left) != 0 {
+		t.Errorf("still running: %+v (%v)", left, err)
 	}
 	if err := errors.Join(p.Kill(), p.Kill()); err != nil {
 		t.Errorf("Kill after the end: %v", err)
