@@ -9,7 +9,7 @@ These things work differently:
 - **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once. Close an old chat window that is still open before you continue its conversation, then type `/view chat closed`. `/view chat new` starts a new one instead.
 - **Antigravity cannot be the Marshal in this version.** If a project has it saved, choose Claude Code or Codex with **Ctrl+K → Change the Marshal**. Antigravity workers are not affected.
 - **Workers run without a tmux window.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
-- **`q` no longer detaches.** In a terminal that itself runs the work, it says what is running and stays. Closing the terminal window still leaves the work running.
+- **`q` no longer detaches.** In a terminal that itself runs the work, it says what is running and stays. As in earlier versions, closing the terminal window ends a Marshal that runs in it. To leave work running, detach with tmux's own key (`Ctrl+B`, then `d` unless you changed it), or run `marshal serve`.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
 - **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
 - **`sudo` and `doas`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
