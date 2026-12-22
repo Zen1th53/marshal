@@ -380,6 +380,11 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	if err := saveChatBinding(root, chatBinding{Conversation: view.ConversationID(), Provider: provider, Binary: binary, Args: args, Env: plannerCodexEnv(nil, codexHomeFromEnv(root, env)), SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
 		w.RecordActivity("Marshal chat binding: " + err.Error())
 	}
+	// A held message is not carried into the conversation that follows a mode or
+	// provider change.
+	if told := w.leftWaiting(ctx, saved.Conversation); told != "" {
+		w.memoryAnswer(told, false)
+	}
 	if told := w.earlierChatNote(view.ConversationID()); told != "" {
 		note = told
 		if saved.Conversation == "" {
@@ -1319,7 +1324,6 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		w.chat.mu.Lock()
 		tr := w.chat.tr
 		w.chat.mu.Unlock()
-		hosted, _ := tr.(*hostChatView)
 		d, ok := tr.(*chattransport.Durable)
 		if !ok {
 			path := statepath.Path(root, "chat-outbox.json")
@@ -1339,12 +1343,7 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 			return "", err
 		}
 		if args[0] == "pending" {
-			var lines []string
-			if hosted != nil {
-				if lines, err = w.hostedPending(ctx, hosted); err != nil {
-					return "", err
-				}
-			}
+			lines := w.waitingLines(ctx)
 			if pending != nil {
 				lines = append(lines, "Pending message "+pending.ID+": "+pending.Text)
 			}
@@ -1359,19 +1358,17 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		if len(args) != 2 || !nativeSessionID.MatchString(args[1]) {
 			return "Usage: /view chat resolve <message-ID> (acknowledge after checking provider history; never resends)", nil
 		}
-		if hosted != nil {
-			if found, err := w.resolveHosted(ctx, hosted, args[1]); err != nil {
-				return "", err
-			} else if found {
-				return "Message acknowledged; it is not sent again.", nil
-			}
+		found, unread := w.resolveWaiting(ctx, args[1])
+		if found && unread != nil {
+			return "", unread
+		} else if found {
+			return "Message acknowledged; it is not sent again.", nil
 		}
 		if pending != nil && pending.ID == args[1] {
 			if err := d.Resolve(args[1]); err != nil {
 				return "", err
 			}
 		} else {
-			found := false
 			for _, turn := range pastes {
 				if turn.ID == args[1] {
 					found = true
@@ -1379,6 +1376,9 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 						return "", err
 					}
 				}
+			}
+			if !found && unread != nil {
+				return "", unread
 			}
 			if !found {
 				return "", errors.New("pending message ID does not match")
@@ -1396,8 +1396,15 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 	case "new":
 		if w.attachedWindow() {
 			defer w.holdSaidForChoice()()
-			return w.openHostChat(ctx, true)
+			before := loadChatBinding(root).Conversation
+			out, err := w.openHostChat(ctx, true)
+			if err != nil {
+				w.leftWaiting(ctx, before)
+				return out, err
+			}
+			return w.withLeftWaiting(ctx, out, before), nil
 		}
+		before := loadChatBinding(root).Conversation
 		// The owner asked for a new conversation: the old one stays in the
 		// provider's own history, and an old window keeps it.
 		w.leaveSaidConversation()
@@ -1405,7 +1412,12 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		if err := forgetChatConversation(root); err != nil {
 			return "", err
 		}
-		return w.startViewedChat(ctx)
+		out, err := w.startViewedChat(ctx)
+		if err != nil {
+			w.leftWaiting(ctx, before)
+			return out, err
+		}
+		return w.withLeftWaiting(ctx, out, before), nil
 	case "closed":
 		// The owner's word that the old window is gone: the conversation may
 		// be resumed.

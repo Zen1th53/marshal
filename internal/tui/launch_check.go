@@ -421,6 +421,10 @@ func blockLine(name, detail string, layout project.Layout) string {
 		// A corrupt or unreadable state is not something a command restores;
 		// the owner is asked only to capture it for a bug report, untouched.
 		return prefix + "this project's MARSHAL state can't be read. Nothing was changed. Run marshal doctor --json > marshal-doctor.json and send it with a bug report, then press r."
+	case "pack", "runtime_version", "policy":
+		// The doctor names the file and the command that works for what is
+		// wrong with it: marshal init never rewrites a file that is there.
+		return prefix + detail + ", then press r."
 	}
 	if what, command, ok := launchTable(name, layout); ok {
 		return prefix + what + ". Run " + command + ", then press r."
@@ -436,10 +440,6 @@ func launchTable(name string, layout project.Layout) (what, command string, ok b
 		return "Git is missing or not working", setuphint.InstallCommandFor("git"), true
 	case "repository":
 		return "this folder is not a Git repository with a first commit", `git init && git add -A && git commit -m "first commit"`, true
-	case "pack", "runtime_version", "policy":
-		// marshal setup reports an initialized project as ready and will not
-		// rewrite these files, but marshal init regenerates all of them.
-		return "MARSHAL's project files are missing or damaged", "marshal init", true
 	case "permissions":
 		// Never a recursive chmod: the checkpoints' integrity digest covers
 		// each saved file's mode, so one would make every rollback fail.
