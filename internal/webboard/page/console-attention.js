@@ -18,6 +18,15 @@
 export function createAttention(root, controller) {
   const doc = root.ownerDocument;
   let current;
+  // The frame identifies requests but does not date every kind. Count only
+  // the time this view has observed the same request in the queue.
+  const observed = new Map();
+  let ticker;
+  function clearWait() {
+    observed.clear();
+    if (ticker != null) clearInterval(ticker);
+    ticker = null;
+  }
   let first, at = ""; // the card's own key, and the other waiting row in view
   let move = null;    // steps from the row in view to another one
   let ghost = null;   // the picture of a card that has just left
@@ -76,6 +85,7 @@ export function createAttention(root, controller) {
       ? [warning.reason, warning.reading, warning.suggestion].join(" · ") : "";
     const attention = projection?.attention;
     if (!attention) {
+      clearWait();
       if (projection) arrived(doc, frame, null);
       if (projection) leave();
       else vanish();
@@ -90,6 +100,9 @@ export function createAttention(root, controller) {
     const fresh = !!primary.key && primary.key !== seen;
     arrived(doc, frame, primary);
     const rows = [primary.key, ...others(frame, attention, primary)];
+    for (const key of observed.keys()) if (!rows.includes(key)) observed.delete(key);
+    for (const key of rows) if (key && !observed.has(key)) observed.set(key, performance.now());
+    if (ticker == null && typeof setInterval === "function") ticker = setInterval(() => current?.tick(), 1000);
     // Another card takes the first place, and the view goes back to it.
     if (first !== primary.key) at = "";
     first = primary.key;
@@ -105,6 +118,7 @@ export function createAttention(root, controller) {
     // A token rotation alone is not resolution. Keep the same editor, selection
     // and scroll position. Invalidate a partially typed shortcut on rotation.
     if (current && current.identity === model.identity) {
+      current.shown = rows[row];
       current.refresh(frame, count, model);
       return;
     }
@@ -140,7 +154,15 @@ export function createAttention(root, controller) {
       b.onclick = () => { if (live() && go(step)) current.nav(step).focus(); };
       return b;
     });
-    head.append(element("h2", "", model.title), nav);
+    const wait = element("span", "ca-count ca-wait");
+    head.append(element("h2", "", model.title), wait, nav);
+    function tick() {
+      const since = observed.get(current?.shown);
+      const seconds = Math.floor((performance.now() - since) / 1000);
+      const label = seconds >= 0 ? "Waiting here " +
+        (seconds < 60 ? seconds + " s" : Math.floor(seconds / 60) + " min") : "";
+      if (wait.textContent !== label) wait.textContent = label;
+    }
     const facts = element("div", "ca-facts");
     let told;
     function tell(lines) {
@@ -227,6 +249,7 @@ export function createAttention(root, controller) {
         tell(updated.lines);
         measure();
       }
+      tick();
       count.textContent = remaining;
       if (!remaining) nav.replaceChildren();
       else if (!nav.firstChild) nav.append(back, count, onward);
@@ -397,6 +420,10 @@ export function createAttention(root, controller) {
       if (look) button(actions, "Open diff", () => load(0, [model.diffs[0].id]), !model.delivery);
       model.actions.forEach((action, i) => {
         action.button = button(actions, action.label, () => choose(action), !i && (!look || model.delivery));
+        if (action.key && model.actions.filter(a => a.key === action.key).length === 1) {
+          const keys = action.key + (/^[1-9]$/.test(action.key) ? "" : " then Enter");
+          action.button.setAttribute("data-hint", "On the card, " + keys);
+        }
       });
       if (page) button(actions, "Close diff", closeDiff);
     }
@@ -554,10 +581,11 @@ export function createAttention(root, controller) {
       }
     };
     drawActions();
-    return {card, identity: model.identity, refresh, measure, nav: step => step < 0 ? back : onward};
+    return {card, tick, identity: model.identity, refresh, measure, nav: step => step < 0 ? back : onward};
   }
 
   return {update, destroy() {
+    clearWait();
     if (front === show) front = null;
     current = move = null;
     vanish();

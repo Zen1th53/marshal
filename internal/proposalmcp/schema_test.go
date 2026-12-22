@@ -42,7 +42,7 @@ func TestProposalSchemaMatchesLiveAcceptedActions(t *testing.T) {
 	var described []string
 	for _, b := range schema["oneOf"].([]any) {
 		branch := b.(map[string]any)
-		described = append(described, branch["properties"].(map[string]any)["action"].(map[string]any)["enum"].([]string)...)
+		described = append(described, branch["properties"].(map[string]any)["action"].(map[string]any)["const"].(string))
 		for _, name := range branch["propertyNames"].(map[string]any)["enum"].([]string) {
 			if schema["properties"].(map[string]any)[name] == nil {
 				t.Errorf("key %q has no type", name)
@@ -231,6 +231,9 @@ func schemaAccepts(t *testing.T, schema map[string]any, m map[string]any) bool {
 	}
 	inEnum := func(prop any, v any) bool {
 		p, _ := prop.(map[string]any)
+		if c, ok := p["const"]; ok {
+			return c == v
+		}
 		enum, ok := p["enum"].([]any)
 		return !ok || slices.Contains(enum, v)
 	}
