@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "fa712d3a1031dbffa88f0f6c8237e533c7ecc039d613cb15f69a5f04cac3a83b",
-      "bytes": 27225
+      "sha256": "a761b73e9c74a9a489db01bfd88631b0721615901e2c35ee700acb8fa9b37b99",
+      "bytes": 27228
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -511,13 +511,13 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "e4eb27b2f3c858b7d135754cab030f003c67a86cab6eb357b0c59baffbcccd34",
-      "bytes": 240514
+      "sha256": "d2717805786edd70b4e8218958b64b46bbad82617b048c51cd910dca7ac1f8d0",
+      "bytes": 240307
     },
     {
       "path": "docs/SETUP-PROMPT.md",
-      "sha256": "94aeb9cd8d1c1b784d4d7d543a8373412c6b39843047e402c5edb37ecc2c2ca5",
-      "bytes": 4729
+      "sha256": "ecdfd05c024b2fe302b4effe729189dc3df7739dbba07f491483df82445972f1",
+      "bytes": 4732
     },
     {
       "path": "docs/architecture-accuracy.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "48ea426b27c214554e3edc1c85a5e9653963c69e2770294bb0c834c12b7ee0c0",
-      "bytes": 34083
+      "sha256": "06faf4e4a6057f2ab4cc57d18a99cdaf2b64bf1e66b1dedfcc00586db677ea76",
+      "bytes": 34236
     },
     {
       "path": "docs/requirements.txt",
@@ -661,13 +661,13 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "5ca1249deca135bccaca4f93674d13b40a698a220b0510c9774cddd1706235b9",
-      "bytes": 33403
+      "sha256": "503c212d43f57bb7a62b71d6df0b12692115d57a8e0a9c7368beb8029c94d6cf",
+      "bytes": 33389
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "f778368062d8af51c8e1d52d0ecbfd70c4b775e94436cc449ca877b0b1395004",
-      "bytes": 17981
+      "sha256": "92549b885834b88abbff023d52f13cb3febd55692b6cde7188962decd8f32ac4",
+      "bytes": 18096
     },
     {
       "path": "examples/01-codex-task.json",
@@ -701,8 +701,8 @@
     },
     {
       "path": "install.sh",
-      "sha256": "326e4904b74b819e461a4f1fde54f77482b203c4f240dbae82c79d0939cb416c",
-      "bytes": 11163
+      "sha256": "811e1a8ab8dc92881cd1733cd0d0f7e535ac20118423a38f63595c90b347e260",
+      "bytes": 11161
     },
     {
       "path": "internal/adapter/adapter.go",
@@ -25476,8 +25476,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_1.1.0.md",
-      "sha256": "dd2a6442e879ff97c94dd09893116a2aceb7bae4714ef7aa6bf82d56a7560c86",
-      "bytes": 3470
+      "sha256": "2850aa87e4422f52e7e4c010c626c3a1accea20a59acd8359bb0b4dd62e3b8d1",
+      "bytes": 3591
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
@@ -26031,8 +26031,8 @@
     },
     {
       "path": "tools/e2e/host_walk.py",
-      "sha256": "dd94618af9e031c924ebcee7e24b045ac2192cf3c95a9c2e9c0152e69b565e65",
-      "bytes": 10890
+      "sha256": "5501074ec882df7145495016e566c8f766bb0cc37087eb9904fcf52013622411",
+      "bytes": 11233
     },
     {
       "path": "tools/e2e/mcp_probe.py",
