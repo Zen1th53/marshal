@@ -144,6 +144,8 @@ function createConsoleProvider(composer, board, sent) {
       return {reason: facts?.commands ? who() + " has no command /" + rest + "." : "The commands of " + who() + " are not known yet."};
     }
     const command = find(name);
+    // The name could be Marshal's.
+    if (command && !place?.names?.length) return {reason: "Marshal's own commands are not known yet, so /" + name + " was not sent. Try again, or type /" + prefix + name + " for " + who() + "'s."};
     if (!(place?.names || []).some(n => n.toLowerCase() === low)) return command ? {name, text} : null;
     if (command && !(place.commands || []).some(c => word(c.line) === low)) {
       return {reason: "/" + name + " is Marshal's command and works in the terminal. For " + who() + "'s own, type /" + prefix + name + "."};

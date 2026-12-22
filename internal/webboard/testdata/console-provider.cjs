@@ -178,6 +178,15 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.match(n.text(), /does not offer to stop a turn/);
   assert.equal(n.posts.length, quiet);
 
+  // Without Marshal's own names, a bare name of the provider goes nowhere.
+  const h = setup(body => { if (body.action === "here") throw new Error("offline"); return {status: "done", text: "Sent as a command."}; });
+  h.show(full()); await settle();
+  h.type("/goal ship it"); h.key("Enter"); await settle();
+  assert.match(h.text(), /Marshal's own commands are not known yet/);
+  assert.deepEqual([h.posts.filter(b => b.action !== "here").length, h.plain.length, h.input.value], [0, 0, "/goal ship it"]);
+  h.type("/claude:goal ship it"); h.key("Enter"); await settle();
+  assert.equal(h.posts.at(-1).value, "goal");
+
   // Nothing is known: never a zero, never "not offered".
   const u = setup(() => { throw new Error("offline"); });
   u.show(null, {marshal: {provider: "Codex"}}); await settle();

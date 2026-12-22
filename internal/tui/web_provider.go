@@ -19,17 +19,17 @@ import (
 // webProviderControl lends the Web Board the provider's functions of the
 // conversation that the host keeps.
 func (w *Workspace) webProviderControl() webboard.ProviderControl {
-	var names []string
-	if w.completer != nil {
-		for _, command := range w.completer.ctx.Commands {
-			names = append(names, strings.TrimPrefix(command, "/"))
-		}
-	}
 	branch := w.webBranch()
 	return webboard.ProviderControl{
 		Do: w.conversationOperation, Send: w.sendWithPictures,
 		Here: func(ctx context.Context) webboard.ProviderPlace {
-			return webboard.ProviderPlace{Folder: w.providerRoot(), Branch: branch(ctx), Commands: webMarshalCommands, Names: slices.Clone(names)}
+			w.mu.Lock()
+			names := slices.Clone(w.commandNames)
+			w.mu.Unlock()
+			for i, name := range names {
+				names[i] = strings.TrimPrefix(name, "/")
+			}
+			return webboard.ProviderPlace{Folder: w.providerRoot(), Branch: branch(ctx), Commands: webMarshalCommands, Names: names}
 		},
 	}
 }
