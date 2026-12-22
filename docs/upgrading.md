@@ -261,8 +261,8 @@ Nothing to do.
   none is left, the paused card lists what you can do (wait, enable a provider,
   or `/marshal settings cross-review off` with your approval). See
   [provider limits](providers.md#handling-provider-limits-and-failover).
-- `/marshal close` on a paused run closes it without delivering and keeps the
-  work on the run's integration branch. `/marshal web copy` copies a fresh
+- `/marshal close` on a paused run closes it without delivering and keeps
+  merged work on the run's integration branch. `/marshal web copy` copies a fresh
   Web Board link. If a used Board link is refused, press `w` in the terminal
   and open the fresh link.
 - If you moved the whole project and the old location is gone, run `marshal` in

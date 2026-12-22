@@ -204,10 +204,11 @@ The reason you give with a return stays visible on the task and carries into the
 rework. A task that was accepted must be returned before it can be built again.
 
 `/marshal close` delivers the integrated result. On a run that is paused, it
-closes the run without delivering instead: the finished work stays on the run's
-integration branch, your branch is not changed, and the reply names that
-branch (merge it yourself with `git merge <branch>` later, or start a new goal
-that builds on it). In the terminal action palette this is **close the
+closes the run without delivering instead: your branch is not changed, and the
+merged work stays on the run's integration branch, which the reply names (merge
+it yourself with `git merge <branch>` later, or start a new goal that builds on
+it). If nothing was merged, the reply says so and names the branch or folder
+that holds the unfinished work, if there is any. In the terminal action palette this is **close the
 paused run without delivering**.
 
 `/marshal close` always answers in one line:

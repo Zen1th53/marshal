@@ -345,6 +345,9 @@ func flowNowLine(in flowIn) vm.NowLine {
 	n.DeliveryBranch = cleanBoard(strings.TrimPrefix(in.run.TargetRef, "refs/heads/"))
 	n.ArchitecturePending = in.archPending
 	n.NotDeliveredBranch = notDeliveredBranch(in)
+	if work, ok := notDeliveredWork(in); ok {
+		n.NotDelivered = cleanBoard(work.Sentences())
+	}
 	if manualUnverifiedDelivery(in.run) {
 		n.VerificationNext = firstSet(in.deliveryNotice, manualVerifyDelivered)
 	}
@@ -632,13 +635,21 @@ func droppedRunStage(run marshal.Run) string {
 	return "run closed: every task was dropped"
 }
 
-// notDeliveredBranch is the branch holding the merged work of the run
-// shown when the owner closed it without delivering, "" otherwise.
-func notDeliveredBranch(in flowIn) string {
+// notDeliveredWork is where the work of the run shown is when the owner
+// closed it without delivering; ok is false for any other run.
+func notDeliveredWork(in flowIn) (work marshal.UndeliveredWork, ok bool) {
 	if !in.hasRun || in.panel == nil || !ownerClosedUndelivered(in.run) || cancelledTaskRun(in.run) {
-		return ""
+		return work, false
 	}
-	return cleanBoard(app.IntegrationBranch(in.panel.RunID, in.run))
+	return app.UndeliveredWork(in.panel.RunID, in.run), true
+}
+
+// notDeliveredBranch is the branch holding the merged work of the run
+// shown when the owner closed it without delivering, "" when nothing was
+// merged and for any other run.
+func notDeliveredBranch(in flowIn) string {
+	work, _ := notDeliveredWork(in)
+	return cleanBoard(work.Integration)
 }
 
 func flowRunWork(in flowIn) string {
@@ -651,8 +662,8 @@ func flowRunWork(in flowIn) string {
 		if droppedLastTask(in.run, in.v.board.Events) {
 			text = droppedRunWords(in.run)
 		}
-		if branch := notDeliveredBranch(in); branch != "" {
-			text += " · work on " + branch
+		if work, ok := notDeliveredWork(in); ok {
+			text += " · " + cleanBoard(work.Place())
 		}
 		if in.lastRun {
 			text = "Last run: " + text
@@ -1285,6 +1296,7 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 	}
 	cur, note := -1, ""
 	allDone := false
+	closed := in.hasRun && in.run.State == marshal.Closed && ownerClosedUndelivered(in.run)
 	if !in.hasRun {
 		switch m := in.milestone; {
 		case m != nil && m.Step >= 0 && m.Step < len(app.PlanningMilestoneSteps):
@@ -1365,6 +1377,9 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 		case i == cur:
 			s.State, s.Note = "current", note
 		}
+		if closed {
+			s.State, s.Note = closedStage(in, i)
+		}
 		if s.State == "done" {
 			switch {
 			case i == stageRev && in.hasRun && in.scopesManualRuns() && c.merged > 0:
@@ -1391,6 +1406,55 @@ func flowStages(in flowIn, c taskCounts) []vm.Stage {
 		out[i] = s
 	}
 	return out
+}
+
+// closedStage is stage i of a run the owner closed without delivering. The
+// plan was approved, or there would be no run; each later stage is done only
+// when every task of the run went through it, and nothing was delivered.
+func closedStage(in flowIn, i int) (state, note string) {
+	var total, built, accepted, merged int
+	for _, t := range in.v.board.Tasks {
+		if t.State == boardmodel.TaskCancelled {
+			continue
+		}
+		total++
+		switch t.State {
+		case boardmodel.TaskMerged:
+			merged++
+			fallthrough
+		case boardmodel.TaskAccepted:
+			accepted++
+			fallthrough
+		case boardmodel.TaskReview:
+			built++
+		}
+	}
+	reached := func(n int) (string, string) {
+		if total > 0 && n == total {
+			return "done", ""
+		}
+		return "todo", fmt.Sprintf("%d/%d", n, total)
+	}
+	switch i {
+	case stageArch:
+		switch {
+		case in.archAccepted || in.manual && in.archRev == 0:
+		case in.archRev > 0:
+			return "todo", "not accepted"
+		default:
+			return "todo", ""
+		}
+	case stageBuild:
+		return reached(built)
+	case stageRev:
+		return reached(accepted)
+	case stageMerge:
+		if merged == 0 {
+			return "todo", ""
+		}
+		return "todo", fmt.Sprintf("%d/%d merged, not delivered", merged, total)
+	}
+	return "done", ""
 }
 
 func reviewNote(reviewing int) string {

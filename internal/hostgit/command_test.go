@@ -1,11 +1,13 @@
 package hostgit
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 )
@@ -202,5 +204,42 @@ func TestHostGitRejectsSignatureRequiredMerges(t *testing.T) {
 		if cmd, err := Command(t.Context(), repo.Path(), args...); err == nil || cmd != nil || !strings.Contains(err.Error(), "required signature verification") {
 			t.Fatalf("explicit verification was not refused: %v %v", cmd, err)
 		}
+	}
+}
+
+// Stop cancels Git at any moment. It must not leave its index lock behind:
+// every later command in that worktree would fail.
+func TestHostGitCancelledCommandLeavesNoLock(t *testing.T) {
+	repo := testgit.New(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	// It holds the index lock while it reads its input, which never ends.
+	cmd, err := Command(ctx, repo.Path(), "update-index", "--index-info")
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer input.Close()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lock := filepath.Join(repo.Path(), ".git", "index.lock")
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, err := os.Stat(lock); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("Git did not lock the index")
+		}
+	}
+	cancel()
+	if err := cmd.Wait(); err == nil {
+		t.Fatal("the cancelled command succeeded")
+	}
+	if _, err := os.Stat(lock); !os.IsNotExist(err) {
+		t.Fatalf("the index lock is still there: %v", err)
 	}
 }

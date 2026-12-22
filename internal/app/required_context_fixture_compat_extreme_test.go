@@ -109,6 +109,28 @@ func requiredProcess05TestRuntime(t *testing.T, fixture *MarshalService) *Runtim
 	return r
 }
 
+// reopenProcess05TestRuntime closes the fixture's runtime and opens the same
+// project again, as a restart of Marshal does.
+func reopenProcess05TestRuntime(t *testing.T, old *Runtime) *Runtime {
+	t.Helper()
+	clients := map[string]adapter.Adapter{}
+	for name, client := range old.adapters {
+		if owned, ok := client.(*requiredOwnedFixtureAdapter); ok {
+			clients[name] = &requiredOwnedFixtureAdapter{provider: name, required: owned.required}
+		}
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+	r, err := OpenWithOptions(t.Context(), old.ProjectRoot(), Options{Adapters: clients})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { r.Close() })
+	strongFixtureProviders(t, r, r.Marshal(), "claude", "codex", "agy")
+	return r
+}
+
 func requiredProcess05TestProjectID(r *Runtime, _ string) string { return r.ProjectIdentity() }
 
 func requiredTestOwnerContext(t *testing.T, r *Runtime, ctx context.Context) context.Context {
