@@ -738,6 +738,14 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 		return d
 
 	case surfacePermissionAdapter:
+		if isShellPermissionTool(req.ToolName) && commandRunsAsRoot(req.Command) {
+			// Before every grant and answer below: no mode, edition or click
+			// lets an agent's command run as root.
+			d.Mechanism = confinementRefused
+			d.Allowed = false
+			d.Reason = marshal.RootCommandRefusal
+			return d
+		}
 		if req.ManualFree && edition == "default" && req.OwnerAnswer {
 			// The owner's own answer to the chat's permission ask stands,
 			// as in the provider's own CLI: a commit, a project edit or a
@@ -1059,6 +1067,9 @@ func isExplicitOperatorPermissionSource(source string) bool {
 func (w *Workspace) evaluatePermissionToolBoundary(ctx context.Context, req permission.Request, source string) marshalConfinementDecision {
 	policy := w.marshalChatPolicy(ctx)
 	toolName, command := splitPermissionToolObject(req.Object)
+	if w.pendingAskRunsAsRoot(req.Key()) {
+		return marshalConfinementDecision{Surface: surfacePermissionAdapter, Mechanism: confinementRefused, Reason: marshal.RootCommandRefusal}
+	}
 	inRun := w.isMarshalRunExecuting()
 	ownerAnswer := isExplicitOperatorPermissionSource(source)
 	explicitGrant := ownerAnswer || (req.RunID != "" && strings.HasPrefix(source, runGrantSource))

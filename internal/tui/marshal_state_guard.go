@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -84,7 +85,8 @@ func codexMarshalStateFilesystem() []string {
 
 // claudeMarshalStateDenyRules are the Claude Code deny rules for MARSHAL's
 // private state, relative to the project (the launch's working directory).
-// One "state.db*" pattern covers the database and its journal files.
+// One "state.db*" pattern covers the database and its journal files. The rules
+// that refuse commands run as root go with them.
 func claudeMarshalStateDenyRules() []string {
 	patterns := []string{"./" + statepath.DirName + "/state.db*"}
 	for _, rel := range marshalPrivateStatePaths() {
@@ -96,7 +98,7 @@ func claudeMarshalStateDenyRules() []string {
 	for _, p := range patterns {
 		rules = append(rules, "Read("+p+")", "Edit("+p+")")
 	}
-	return append(rules, claudeMarshalDenyCommands...)
+	return append(append(rules, claudeMarshalDenyCommands...), marshal.ClaudeRootDenyRules()...)
 }
 
 // claudeMarshalDenyCommands are the shell commands the Claude Marshal chat may
@@ -112,6 +114,11 @@ var claudeMarshalDenyCommands = []string{"Bash(sqlite3:*)", "Bash(tmux:*)", "Web
 // Code --settings JSON object (empty for none) and returns it, or false when
 // the value is not a JSON object (a settings file the person named).
 func claudeMarshalStateSettings(value string) (string, bool) {
+	return claudeDenySettings(value, claudeMarshalStateDenyRules())
+}
+
+// claudeDenySettings is claudeMarshalStateSettings for any deny rules.
+func claudeDenySettings(value string, denied []string) (string, bool) {
 	settings := map[string]any{}
 	if strings.TrimSpace(value) != "" {
 		if err := json.Unmarshal([]byte(value), &settings); err != nil || settings == nil {
@@ -134,7 +141,7 @@ func claudeMarshalStateSettings(value string) (string, bool) {
 		}
 		deny = list
 	}
-	for _, rule := range claudeMarshalStateDenyRules() {
+	for _, rule := range denied {
 		if !slices.Contains(deny, any(rule)) {
 			deny = append(deny, rule)
 		}
@@ -153,6 +160,11 @@ func claudeMarshalStateSettings(value string) (string, bool) {
 // a --settings of its own before the opening cue. A --settings naming a file
 // is the person's and is left as it is; the protocol rule then holds alone.
 func denyMarshalStateToClaude(args []string) []string {
+	return denyToClaude(args, claudeMarshalStateDenyRules())
+}
+
+// denyToClaude adds deny rules to a Claude Code launch.
+func denyToClaude(args, denied []string) []string {
 	for i, a := range args {
 		if a == "--" {
 			break
@@ -166,7 +178,7 @@ func denyMarshalStateToClaude(args []string) []string {
 		default:
 			continue
 		}
-		merged, ok := claudeMarshalStateSettings(value)
+		merged, ok := claudeDenySettings(value, denied)
 		if !ok {
 			return args
 		}
@@ -178,12 +190,24 @@ func denyMarshalStateToClaude(args []string) []string {
 		}
 		return out
 	}
-	settings, _ := claudeMarshalStateSettings("")
+	settings, _ := claudeDenySettings("", denied)
 	at := len(args) - len(trailingMarshalCue("claude", args))
 	if at > 0 && args[at-1] == "--" {
 		at--
 	}
 	return slices.Concat(args[:at], []string{"--settings", settings}, args[at:])
+}
+
+// denyRootToClaudeSession denies commands run as root to a Claude Code session
+// opened from the Board. The Marshal chat gets these rules with its
+// private-state ones (denyMarshalStateFiles). The option goes ahead of the
+// person's own subcommand, or into the --settings they gave.
+func denyRootToClaudeSession(root string, args []string) []string {
+	if codexArgsHave(args, "--settings") {
+		return denyToClaude(args, marshal.ClaudeRootDenyRules())
+	}
+	settings, _ := claudeDenySettings("", marshal.ClaudeRootDenyRules())
+	return insertBeforeKickoff("claude", root, args, []string{"--settings", settings})
 }
 
 // marshalProcessStart is when this Marshal process started: a task-states

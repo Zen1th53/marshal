@@ -13,7 +13,8 @@ import (
 )
 
 const (
-	wantClaudeStateDeny = `"deny":["Read(./.marshal/state.db*)","Edit(./.marshal/state.db*)","Read(./.marshal/knowledge/**)","Edit(./.marshal/knowledge/**)","Read(./.marshal/backups/**)","Edit(./.marshal/backups/**)","Read(./.marshal/architecture/**)","Edit(./.marshal/architecture/**)","Bash(sqlite3:*)","Bash(tmux:*)","WebFetch(domain:127.0.0.1)","WebFetch(domain:localhost)","Read(//proc/**)"]`
+	wantClaudeRootDeny  = `"Bash(sudo:*)","Bash(doas:*)","Bash(/usr/bin/sudo:*)","Bash(/bin/sudo:*)","Bash(/usr/local/bin/sudo:*)","Bash(/opt/homebrew/bin/sudo:*)","Bash(/run/wrappers/bin/sudo:*)","Bash(/usr/bin/doas:*)","Bash(/bin/doas:*)","Bash(/usr/local/bin/doas:*)","Bash(/opt/homebrew/bin/doas:*)","Bash(/run/wrappers/bin/doas:*)"`
+	wantClaudeStateDeny = `"deny":["Read(./.marshal/state.db*)","Edit(./.marshal/state.db*)","Read(./.marshal/knowledge/**)","Edit(./.marshal/knowledge/**)","Read(./.marshal/backups/**)","Edit(./.marshal/backups/**)","Read(./.marshal/architecture/**)","Edit(./.marshal/architecture/**)","Bash(sqlite3:*)","Bash(tmux:*)","WebFetch(domain:127.0.0.1)","WebFetch(domain:localhost)","Read(//proc/**)",` + wantClaudeRootDeny + `]`
 	// wantClaudeStateSettings is the governed edition's Claude Marshal chat
 	// --settings, and every edition's under small-tasks rights.
 	wantClaudeStateSettings = `{"permissions":{` + wantClaudeStateDeny + `}}`
@@ -198,12 +199,12 @@ func TestAntigravityMarshalChatDeniesPrivateState(t *testing.T) {
 	}
 }
 
-// The deny rules are the Marshal chat's: an operator's own agy session gets
-// none, and the Marshal chat keeps them when its MCP role is narrowed.
+// The private-state deny rules are the Marshal chat's: an operator's own agy
+// session is only refused commands run as root, and the Marshal chat keeps them when its MCP role is narrowed.
 func TestAntigravityStateDenyOnlyForTheMarshalChat(t *testing.T) {
 	root := t.TempDir()
-	if _, _, deny := parseAntigravitySettingsArg(t, configureAntigravitySessionSettings(root, "", true, false, []string{"x"})); len(deny) != 0 {
-		t.Fatalf("operator session got deny rules: %q", deny)
+	if _, _, deny := parseAntigravitySettingsArg(t, configureAntigravitySessionSettings(root, "", true, false, []string{"x"})); !slices.Equal(deny, marshal.AgyRootDenyRules()) {
+		t.Fatalf("operator session deny rules: %q", deny)
 	}
 	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
 	args, _, dir, err := configureMarshalMCP("antigravity", root, []string{"--print", "x"}, nil, nil, "marshal", "")
