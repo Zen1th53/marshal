@@ -1021,8 +1021,8 @@
     },
     {
       "path": "internal/api/client.go",
-      "sha256": "f4550a761eee77049c0e1252953e18c57c3e491a94b3fcc0e46bc64498a70069",
-      "bytes": 7220
+      "sha256": "e52180baa67dd1a7f11c032fb9cb09d85448ebddcf88f5444fec7058dc7e809a",
+      "bytes": 7584
     },
     {
       "path": "internal/api/connection_limit.go",
@@ -1071,8 +1071,8 @@
     },
     {
       "path": "internal/api/operator_control.go",
-      "sha256": "6c892709cc2b0b38af17a13831e1ff84d2f806389023e88bd69785f49397959f",
-      "bytes": 6275
+      "sha256": "818d85b059dedb24dfc7cd4a20e16613cd92b572710558a9c243251771022de0",
+      "bytes": 6311
     },
     {
       "path": "internal/api/operator_control_test.go",
@@ -2131,8 +2131,8 @@
     },
     {
       "path": "internal/app/control/session_ops.go",
-      "sha256": "76e1d7f7a46b01d7cb9725bf21f20ebd095110f9dfe603c61a9bdbd369899c5e",
-      "bytes": 33747
+      "sha256": "916832e591e293685c7238dd632d3be6fcd669c10bd729960793a3fe0fb503e4",
+      "bytes": 33956
     },
     {
       "path": "internal/app/control/session_ops_test.go",
@@ -17151,8 +17151,8 @@
     },
     {
       "path": "internal/tui/architecture_browser_accept.go",
-      "sha256": "8d7716df67dca04dacdd5178b41f2b3abe9c79cd2def5bcd7e7d24deb66b355d",
-      "bytes": 13567
+      "sha256": "7a5c5f53b9c26e2bd4f07fed4702f67f88960661cdec53bf3e19226530e1057d",
+      "bytes": 13765
     },
     {
       "path": "internal/tui/architecture_browser_accept_default.go",
@@ -18711,13 +18711,13 @@
     },
     {
       "path": "internal/tui/client_commands.go",
-      "sha256": "327d5d595d34ac2fc13a861399e0e00980ab5ddf4df5f1e5e97ef95c62bd3efb",
-      "bytes": 12109
+      "sha256": "4aa029e87b84279f395dd1b8e637f06b593e3b95fab5d82313caf6bb0f9e33f4",
+      "bytes": 12650
     },
     {
       "path": "internal/tui/client_commands_test.go",
-      "sha256": "548d2199288aa548979b26ff026c3ba00c97c1a5714ada9e0d3dff00ca51f3a7",
-      "bytes": 7300
+      "sha256": "7a271312018e7f7578401bbd6ed2f83701aadb01232118920d51a92ece116cf5",
+      "bytes": 8128
     },
     {
       "path": "internal/tui/client_state.go",
