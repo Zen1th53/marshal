@@ -1950,6 +1950,11 @@
       "bytes": 1937
     },
     {
+      "path": "internal/app/cli_version_stop_test.go",
+      "sha256": "52ede19ba0c7270eb1c9a8d3642a70fefc65a90c2c95cf46c36b3c3da89444bf",
+      "bytes": 1133
+    },
+    {
       "path": "internal/app/close_owner_wait_extreme_test.go",
       "sha256": "c75da8068c4b4049e3a87f86910af11dae20c8410f6700d084ca61542d45878c",
       "bytes": 5693
