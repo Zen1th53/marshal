@@ -52,6 +52,9 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 			}
 		}
 	}
+	if err := host.BindPermissionRules(w.hostPermissionRules()); err != nil {
+		panic(err)
+	}
 	w.executionHost = host
 	w.runtime.SetPermissionSink(func(req permission.Request) { _ = host.QueuePermission(req) })
 	w.executionClient = host
@@ -66,6 +69,7 @@ func (w *Workspace) AttachExecutionClient(client control.Client) {
 	w.executionClient = client
 	w.hostCodexAccount, _ = client.(codexAccountClient)
 	w.watchExecutionClient(client)
+	w.followHostedChat(client)
 }
 
 func (w *Workspace) watchExecutionClient(client control.Client) {

@@ -292,8 +292,7 @@ func (l *hostLifetime) connected(context.Context) (bool, error) {
 	return len(l.clients) > 0 || l.requests > 0, nil
 }
 
-// working covers runs, workers, the Marshal's own calls and turns of a chat that
-// is not a conversation of HostSessions.
+// working covers runs, workers and the Marshal's own calls.
 func (l *hostLifetime) working(ctx context.Context) (bool, error) {
 	h := l.host
 	h.mu.Lock()
@@ -328,11 +327,12 @@ func (l *hostLifetime) working(ctx context.Context) (bool, error) {
 	return false, nil
 }
 
-// busy reports a worker, a window or a chat of the older kind.
+// busy reports a worker or a window. The Marshal's conversation is one of
+// HostSessions: it counts while the agent works, not while it is only open.
 func (n *NativeTransport) busy() bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	if n.chat != nil || len(n.windows) > 0 {
+	if len(n.windows) > 0 {
 		return true
 	}
 	for _, task := range n.tasks {
