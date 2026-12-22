@@ -1,0 +1,157 @@
+//go:build linux
+
+package tui
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/webboard"
+)
+
+// journalHost is a host behind a socket that keeps one conversation.
+type journalHost struct {
+	control.Client
+	hub *control.Hub
+
+	mu      sync.Mutex
+	epoch   string
+	records []control.JournalRecord
+	queue   []control.QueuedMessage
+}
+
+func (h *journalHost) Snapshot(context.Context, control.Query) (control.Snapshot, error) {
+	return control.Snapshot{}, model.ErrUnavailable
+}
+
+func (h *journalHost) Subscribe(ctx context.Context, c control.Cursor) (control.Subscription, error) {
+	return h.hub.Subscribe(ctx, c)
+}
+
+func (h *journalHost) SessionOperation(_ context.Context, c control.SessionCommand) (control.SessionReply, error) {
+	op, ok := c.Operation.(control.ReadJournal)
+	if !ok || c.Session != "chat-1" {
+		return control.SessionReply{}, model.ErrUnavailable
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	head := uint64(len(h.records))
+	page := control.JournalPage{Head: head, Queue: &control.MessageQueue{Messages: slices.Clone(h.queue)}}
+	from, to := op.After.Seq, min(op.After.Seq+uint64(op.Limit), head)
+	if op.Before != 0 {
+		to = min(op.Before-1, head)
+		from = to - min(to, uint64(op.Limit))
+	} else if op.After.HostEpoch != h.epoch {
+		page.Reset, from, to = control.JournalResetEpoch, 0, min(uint64(op.Limit), head)
+	}
+	page.Records = slices.Clone(h.records[from:to])
+	page.Next = control.JournalCursor{HostEpoch: h.epoch, Seq: to}
+	return control.SessionReply{Journal: &page}, nil
+}
+
+func (h *journalHost) add(records ...control.JournalRecord) {
+	h.mu.Lock()
+	for _, r := range records {
+		r.Seq = uint64(len(h.records)) + 1
+		h.records = append(h.records, r)
+	}
+	h.mu.Unlock()
+	h.hub.Publish("chat-1", 0)
+}
+
+func (h *journalHost) turn(n int) {
+	id := control.Ref(fmt.Sprintf("m%d", n))
+	h.add(control.JournalRecord{Turn: id, State: "running", Text: control.Text(fmt.Sprintf("question %d", n))},
+		control.JournalRecord{Turn: id, Kind: "text", Message: "reply-" + id, Text: control.Text(fmt.Sprintf("answer %d", n))},
+		control.JournalRecord{Turn: id, Kind: "result"})
+}
+
+type journalChat struct{ chattransport.Transport }
+
+func (journalChat) ConversationID() string { return "chat-1" }
+
+// A long conversation has the same end in the terminal and on the Web, goes on
+// after another run of the host, and says when a message may not have arrived.
+func TestHostedConversationIsTheSameInTerminalAndWeb(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "hosted-thread")
+	t.Cleanup(w.Close)
+	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one"}
+	for n := range 3000 {
+		h.turn(n)
+	}
+	w.executionClient = h
+	w.chat.mu.Lock()
+	w.chat.tr = journalChat{newFakeChatTransport()}
+	w.chat.mu.Unlock()
+	page := openWebThreadPage(t, w)
+	c := w.newConsoleThread()
+
+	same := func(what, last string) *webboard.Thread {
+		t.Helper()
+		var web *webboard.Thread
+		var terminal vm.Thread
+		var a, b []string
+		chatWaitFor(t, what, func() bool {
+			_, web = page.connect()
+			terminal = vm.ProjectThread(w.consoleThreadCurrent().snapshot().records)
+			a, b = nil, nil
+			if web != nil {
+				for _, turn := range web.Turns {
+					a = append(a, turn.Prompt)
+					for _, block := range turn.Blocks {
+						a = append(a, block.Text)
+					}
+				}
+			}
+			for _, turn := range terminal.Turns {
+				b = append(b, turn.Prompt)
+				for _, block := range turn.Blocks {
+					b = append(b, block.Text)
+				}
+			}
+			return slices.Equal(a, b) && len(a) > 0 && a[len(a)-1] == last
+		})
+		if len(web.Turns) != 16 || !web.Truncated || web.Resync || terminal.Resync {
+			t.Fatalf("%s: %d turns, truncated %t, resync %t %t", what, len(web.Turns), web.Truncated, web.Resync, terminal.Resync)
+		}
+		if got := consoleThreadText(c, 80, 40); !strings.Contains(got, last) {
+			t.Fatalf("%s: the terminal shows\n%s", what, got)
+		}
+		return web
+	}
+	before := same("the end of 9000 records", "answer 2999")
+	log := w.consoleThreadCurrent()
+
+	// More than the window holds: old rows leave, the others keep their names.
+	for n := 3000; n < 3010; n++ {
+		h.turn(n)
+	}
+	after := same("what followed", "answer 3009")
+	if before.Turns[15].ID != after.Turns[5].ID || before.Turns[15].Blocks[0].ID != after.Turns[5].Blocks[0].ID {
+		t.Error("a row got another key when older ones left")
+	}
+
+	h.mu.Lock()
+	h.epoch = "two"
+	h.queue = []control.QueuedMessage{{ID: "m3010", Revision: 1, State: "uncertain", Text: "question 3010"}}
+	h.mu.Unlock()
+	h.add(control.JournalRecord{Turn: "m3010", State: "running", Text: "question 3010"}, control.JournalRecord{Turn: "m3010", State: "interrupted", Text: "question 3010"})
+	lost := same("the conversation in another host", "question 3010")
+	if w.consoleThreadCurrent() != log {
+		t.Error("the terminal lost its place")
+	}
+	if last := lost.Turns[15]; last.State != "interrupted" || last.Delivery != "uncertain" {
+		t.Errorf("the lost message is %+v", last)
+	}
+	if n := c.notice(); !n.Failed || !strings.Contains(n.Text, "Not known whether your message arrived: question 3010") {
+		t.Errorf("the terminal says %+v", n)
+	}
+}
