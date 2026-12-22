@@ -21,7 +21,7 @@
 // calls after an applied receipt, and only if the draft is unchanged.
 function createConsoleFunctionsAdapter(board) {
   "use strict";
-  var host = null, anchor = null, status = null, functions = null, input = null;
+  var host = null, anchor = null, status = null, functions = null;
   var composer = null, project = null, pending = null, disposed = false;
   var staged = "Confirm or cancel below.", check = null, asked = "";
 
@@ -83,10 +83,7 @@ function createConsoleFunctionsAdapter(board) {
     var clearDraft = function () {
       if (disposed || pending !== p) return;
       p.applied = true;
-      if (line !== undefined && input.value === line) {
-        input.value = "";
-        input.dispatchEvent(new Event("input", {bubbles: true}));
-      }
+      if (line !== undefined && composer.text() === line) composer.fill("");
     };
     return Promise.resolve(board.previewSetting(body, anchor, clearDraft)).then(function () {
       if (disposed) {
@@ -176,7 +173,6 @@ function createConsoleFunctionsAdapter(board) {
     if (host) dispose();
     disposed = false;
     composer = nextComposer;
-    input = composer.element.querySelector(".cc-input");
     functions = createConsoleFunctions(composer);
     host = document.createElement("div");
     host.className = "console-functions-host";
@@ -219,7 +215,7 @@ function createConsoleFunctionsAdapter(board) {
       host.removeEventListener("click", onClick, true);
       host.remove();
     }
-    host = anchor = status = functions = input = composer = null;
+    host = anchor = status = functions = composer = null;
     project = check = null;
   }
 

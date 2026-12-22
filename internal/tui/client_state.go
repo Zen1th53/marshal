@@ -202,7 +202,8 @@ func (w *Workspace) hostViewNow() hostView {
 			// be a change to write.
 			v.Workers[i].Beat = v.Workers[i].Beat.Truncate(hostBeatEvery)
 			v.Workers[i].Pane = ""
-			for _, text := range []*string{&v.Workers[i].Last, &v.Workers[i].Wait, &v.Workers[i].Liveness.LastAction, &v.Workers[i].Liveness.Note} {
+			for _, text := range []*string{&v.Workers[i].Last, &v.Workers[i].Wait, &v.Workers[i].Liveness.LastAction, &v.Workers[i].Liveness.Note,
+				&v.Workers[i].Liveness.Doing, &v.Workers[i].Liveness.TodoNow, &v.Workers[i].Liveness.Notice} {
 				*text = w.redactedLabel(*text)
 			}
 		}

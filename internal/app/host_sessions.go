@@ -179,7 +179,7 @@ func (s *HostSessions) openJournal(ctx context.Context, create bool) (*hostlog.S
 		}
 	}
 	// The epoch is the one of the live events, so a client compares one value.
-	journal, err := hostlog.Open(ctx, s.path, hostlog.Options{Project: s.runtime.ProjectIdentity(), HostEpoch: s.host.hub.Cursor().HostEpoch})
+	journal, err := hostlog.Open(ctx, s.path, hostlog.Options{Project: s.runtime.ProjectIdentity(), HostEpoch: s.host.hub.Cursor().HostEpoch, MaxBytes: hostJournalBytes})
 	if err != nil {
 		return nil, err
 	}
@@ -226,6 +226,16 @@ func eachHostRecord(ctx context.Context, journal *hostlog.Store, session string,
 		}
 		if err != nil {
 			return err
+		}
+		// What the host needs of a removed history comes first.
+		left, err := readCutSnapshot(page.Snapshot)
+		if err != nil {
+			return err
+		}
+		for _, n := range left.Notes {
+			if err := do(hostlog.Record{Session: session, Generation: n.Generation, Kind: n.Kind, Payload: hostlog.Payload(n.Payload)}); err != nil {
+				return err
+			}
 		}
 		for _, r := range page.Records {
 			if err := do(r); err != nil {
@@ -350,6 +360,7 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	if err != nil {
 		return nil, err
 	}
+	s.makeRoom(ctx, start.ID)
 
 	s.mu.Lock()
 	conversation, old := s.known[start.ID]
@@ -395,7 +406,7 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	if err != nil {
 		c.cancel()
 		_ = c.driver.Close()
-		return nil, err
+		return nil, fullHelp(err)
 	}
 	if continued {
 		c.continuing(conversation.Generation)
@@ -944,6 +955,7 @@ func (c *HostSession) Send(ctx context.Context, m HostMessage) (hostlog.QueuedMe
 	if err := ctx.Err(); err != nil {
 		return hostlog.QueuedMessage{}, err
 	}
+	c.sessions.tryMakeRoom(ctx)
 	ctx, cancel := saveContext(ctx)
 	defer cancel()
 	c.adding.Lock()
@@ -952,7 +964,7 @@ func (c *HostSession) Send(ctx context.Context, m HostMessage) (hostlog.QueuedMe
 	switch {
 	case errors.Is(err, hostlog.ErrNoMessage):
 		if err := c.addPictures(ctx, m.ID, m.Pictures); err != nil {
-			return hostlog.QueuedMessage{}, err
+			return hostlog.QueuedMessage{}, fullHelp(err)
 		}
 	case err != nil:
 		return hostlog.QueuedMessage{}, err
@@ -963,7 +975,7 @@ func (c *HostSession) Send(ctx context.Context, m HostMessage) (hostlog.QueuedMe
 	}
 	saved, err := c.queue.Add(ctx, OutboxMessage{ID: m.ID, Text: m.Text, Notice: m.Notice})
 	if err != nil {
-		return saved, err
+		return saved, fullHelp(err)
 	}
 	c.want(!m.Notice)
 	c.publish()
@@ -1316,7 +1328,7 @@ func (c *HostSession) interruptTurn(generation uint64, id string) bool {
 	c.turn, c.shownAs = chattransport.Turn{}, ""
 	c.mu.Unlock()
 	return c.save(func(ctx context.Context) error {
-		_, err := c.transcript.RecordTurn(ctx, generation, shown, TranscriptInterrupted)
+		_, err := c.transcript.RecordTurn(hostlog.Settling(ctx), generation, shown, TranscriptInterrupted)
 		if errors.Is(err, ErrTranscriptTurn) {
 			return nil // its end was recorded meanwhile
 		}
@@ -1403,6 +1415,9 @@ func (c *HostSession) see(seen chattransport.Observation) {
 	c.save(func(ctx context.Context) error { return c.outbox.Observe(ctx, seen) })
 	var shown []SessionTranscriptRecord
 	c.save(func(ctx context.Context) (err error) {
+		if seen.Event.Kind == chattransport.EventResult || seen.Event.Kind == chattransport.EventExit {
+			ctx = hostlog.Settling(ctx) // the end of a turn
+		}
 		shown, err = c.transcript.Observe(ctx, c.asShown(seen))
 		return err
 	})
@@ -1410,6 +1425,8 @@ func (c *HostSession) see(seen chattransport.Observation) {
 	case chattransport.EventResult:
 		c.finishTurn(seen)
 		c.Wake()
+		// Not here: the provider's stream must be read on.
+		go c.sessions.tryMakeRoom(context.Background())
 	case chattransport.EventExit:
 		c.mu.Lock()
 		c.exited = max(c.exited, seen.Generation)
