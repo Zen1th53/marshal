@@ -722,6 +722,12 @@ type JournalRecord struct {
 	At         time.Time
 	Turn       Ref    `json:",omitempty"`
 	State      string `json:",omitempty"` // queued, running, refused, interrupted
+	// CutBy is on an interrupted turn that a change of the work mode ended: the
+	// new mode, "manual" or "auto". Nobody finishes that answer.
+	CutBy string `json:",omitempty"`
+	// Carried is on a record that is repeated from an earlier conversation. The
+	// agent of this one knows nothing of it.
+	Carried    bool   `json:",omitempty"`
 	Kind       string `json:",omitempty"` // text, text_delta (a part of a text), tool_use, tool_result, result, error, exit, session (nothing to show), thinking, plan
 	Message    Ref    `json:",omitempty"`
 	Call       Ref    `json:",omitempty"` // the tool call
