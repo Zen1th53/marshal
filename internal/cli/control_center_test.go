@@ -258,10 +258,35 @@ func assertNoInternalLeak(t *testing.T, output string) {
 func TestPlannerReadinessDoesNotHideControlCenter(t *testing.T) {
 	r := marshal.ComputeReadiness("codex", map[string]marshal.ProviderReadiness{"codex": {Installed: true}}, marshal.ReviewPolicy{})
 	a := startup.Summarize([]startup.Check{{ID: "execution.readiness", Dimension: startup.DimensionExecution, Required: true, Status: startup.StatusNeedsAttention, Summary: r.Blocker}}, startup.SummaryOptions{})
-	if a.ExecutionPermitted() || !onlyReadinessBlocks(a) {
+	if a.ExecutionPermitted() || !canOpenWithExecutionBlocked(a) {
 		t.Fatalf("%+v", a)
 	}
 	if got := renderAssessment(a); !strings.Contains(got, r.Blocker) || strings.Contains(got, "Readiness: READY") {
 		t.Fatal(got)
+	}
+}
+
+func TestControlCenterRequiresSeatbeltForBlockedWorkers(t *testing.T) {
+	worker := startup.Check{ID: "env.sandbox", Required: true, Status: startup.StatusMissing, Reason: startup.ReasonSandboxUnavailable}
+	probe := startup.Check{ID: "env.seatbelt", Required: true, Status: startup.StatusReady}
+	readiness := startup.Check{ID: "execution.readiness", Required: true, Status: startup.StatusNeedsAttention}
+	other := startup.Check{ID: "project.identity", Required: true, Status: startup.StatusBroken}
+	failed := probe
+	failed.Status = startup.StatusMissing
+	for _, tc := range []struct {
+		name   string
+		checks []startup.Check
+		open   bool
+	}{
+		{"missing bubblewrap", []startup.Check{worker}, false},
+		{"failed Seatbelt", []startup.Check{worker, failed}, false},
+		{"planning", []startup.Check{worker, probe}, true},
+		{"provider setup", []startup.Check{worker, probe, readiness}, true},
+		{"project blocked", []startup.Check{worker, probe, other}, false},
+	} {
+		a := startup.Summarize(tc.checks, startup.SummaryOptions{})
+		if a.ExecutionPermitted() || canOpenWithExecutionBlocked(a) != tc.open {
+			t.Errorf("%s: %+v", tc.name, a)
+		}
 	}
 }

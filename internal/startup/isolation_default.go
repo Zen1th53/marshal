@@ -11,6 +11,9 @@ const networkReadySummary = "Outbound access is limited to approved destinations
 // when isolation is unavailable, execution is blocked rather than allowed to
 // proceed unprotected, which is the behaviour Process 00 requires.
 func probeIsolation(env Environment) []Check {
+	if env.Darwin {
+		return darwinIsolation(env.SeatbeltAvailable)
+	}
 	var checks []Check
 
 	if env.SandboxEnforced {
@@ -50,4 +53,39 @@ func probeIsolation(env Environment) []Check {
 		})
 	}
 	return checks
+}
+
+// Seatbelt protects planner and review launches. It supplies neither the
+// worker sandbox nor the destination policy required for governed tasks.
+func darwinIsolation(seatbelt bool) []Check {
+	planning := Check{
+		ID: "env.seatbelt", Dimension: DimensionEnvironment, Required: true,
+		Status: StatusReady, Reason: ReasonOK,
+		Summary: "The macOS sandbox probe succeeded for planning and review.",
+	}
+	if !seatbelt {
+		planning.Status = StatusMissing
+		planning.Reason = ReasonSandboxUnavailable
+		planning.Summary = "The macOS sandbox could not start."
+		planning.Impact = "Planning and review are blocked."
+		planning.Remedy = "Start Marshal from a regular terminal outside any other sandbox."
+	}
+	return []Check{
+		planning,
+		{
+			ID: "env.sandbox", Dimension: DimensionEnvironment, Status: StatusMissing,
+			Required: true, Reason: ReasonSandboxUnavailable,
+			Summary:      "Governed worker isolation requires Linux.",
+			Impact:       "Worker tasks are blocked on macOS.",
+			Remedy:       "Run governed worker tasks on Linux with bubblewrap.",
+			Capabilities: []Capability{CapProjectExecution, CapProviderExecution},
+		},
+		{
+			ID: "env.network", Dimension: DimensionEnvironment, Status: StatusMissing,
+			Reason:       ReasonNetworkUnenforced,
+			Summary:      "Marshal cannot restrict outbound access to approved destinations on macOS.",
+			Impact:       "Planning and review tools can share the provider's network access.",
+			Capabilities: []Capability{CapNetworkEgress},
+		},
+	}
 }

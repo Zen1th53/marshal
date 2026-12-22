@@ -184,8 +184,9 @@ func (c *command) startControlCenter(ctx context.Context, args []string) error {
 		return bugreport.Reportable(bugreport.KindStartFailed, "start.core_failure", errCoreFailure)
 	}
 
-	// Provider setup must not hide the control center needed to fix it.
-	if !assessment.ExecutionPermitted() && !onlyReadinessBlocks(assessment) {
+	// Opening for provider setup or confined planning does not grant
+	// permission to execute worker tasks.
+	if !assessment.ExecutionPermitted() && !canOpenWithExecutionBlocked(assessment) {
 		fmt.Fprint(c.stderr, startup.BuildLanding(assessment).Render())
 		return fmt.Errorf("MARSHAL project %q cannot start; run `marshal doctor` for details", canonicalRoot)
 	}
@@ -423,7 +424,13 @@ func (c *command) startupEnvironment() startup.Environment {
 	}
 	verdict := startup.ObserveReadiness(context.Background(), startup.NewSystemProber(), c.canonicalRoot(context.Background()), marshal.ReviewPolicy{}, false)
 	env.Readiness = &verdict
-	if !sandbox.HostExecutionPreferred() {
+	if sandbox.HostExecutionPreferred() {
+		return env
+	}
+	if runtime.GOOS == "darwin" {
+		env.Darwin = true
+		env.SeatbeltAvailable = app.SeatbeltAvailable()
+	} else {
 		env.SandboxEnforced = app.SandboxEnforcementAvailable()
 		env.NetworkEnforced = app.EgressEnforcementAvailable()
 	}
@@ -435,9 +442,23 @@ func (c *command) startupEnvironment() startup.Environment {
 // control center never opened.
 var errCoreFailure = fmt.Errorf("marshal cannot start in this directory")
 
-func onlyReadinessBlocks(a startup.Assessment) bool {
+func canOpenWithExecutionBlocked(a startup.Assessment) bool {
+	seatbelt, ok := a.Check("env.seatbelt")
 	blocking := a.Blocking()
-	return len(blocking) == 1 && blocking[0].ID == "execution.readiness"
+	for _, check := range blocking {
+		switch check.ID {
+		case "execution.readiness":
+			continue
+		case "env.sandbox":
+			if !ok || seatbelt.Status != startup.StatusReady ||
+				check.Status != startup.StatusMissing || check.Reason != startup.ReasonSandboxUnavailable {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return len(blocking) > 0
 }
 
 // adoptSlowAfter is how long adopting a moved project may stay silent before
