@@ -409,6 +409,30 @@ func TestPrivateBoardLinkOnlyInOwnerOverlay(t *testing.T) {
 	}
 }
 
+func TestWebEvidenceRetainedHandInAttempt(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "retained-evidence")
+	const id = "RUN-retained"
+	run := marshal.Run{State: marshal.Reviewing, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{
+		{PlanTaskID: "a", State: marshal.HandedIn, EvidenceAttemptBase: 3},
+		{PlanTaskID: "b", State: marshal.HandedIn, EvidenceAttemptBase: 3},
+	}}
+	s, _ := seedMarshalRunForReceiptTest(t, w, id, run)
+	for attempt, result := range map[int]string{4: "older", 7: "latest"} {
+		if _, err := w.store.SetMarshalHandIn(t.Context(), id, "a", attempt, marshal.HandIn{ResultCommit: result}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A hand-in from before the task's current evidence window cannot identify it.
+	if _, err := w.store.SetMarshalHandIn(t.Context(), id, "b", 3, marshal.HandIn{ResultCommit: "prior"}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.webTaskEvidence(t.Context(), s, id, run, id+"/")
+	if len(got) != 2 || got[0].Task != id+"/a" || got[0].HandInAttempt != 7 || got[0].Result != "latest" ||
+		got[1].HandInAttempt != 0 || got[1].Result != "" {
+		t.Fatalf("retained evidence = %+v", got)
+	}
+}
+
 func TestWebEvidenceSkippedExit(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "skipped-evidence")
 	const id = "RUN-skip"

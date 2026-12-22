@@ -96,3 +96,21 @@ func TestDiagnosticStripsControlsBeforeMasking(t *testing.T) {
 		t.Fatalf("diagnostic = %q", got)
 	}
 }
+
+func TestPrivateWithoutHome(t *testing.T) {
+	const input = `{"nested":"[\"/srv/test-home/src\",\"--token\",\"synthetic-value\",\"/home/example/src\"]"}`
+	const want = `{"nested":"[\"/srv/test-home/src\",\"--token\",\"[redacted]\",\"~/src\"]"}`
+	for _, home := range []string{"/srv/test-home/", "/srv/other"} {
+		t.Setenv("HOME", home)
+		if redaction.PrivateWithoutHome(input) != want {
+			t.Error("nested masking must be independent of HOME")
+		}
+		exact := want
+		if home == "/srv/test-home/" {
+			exact = strings.Replace(want, "/srv/test-home", "~", 1)
+		}
+		if redaction.Private(input) != exact {
+			t.Error("Private must still mask the exact home in nested strings")
+		}
+	}
+}

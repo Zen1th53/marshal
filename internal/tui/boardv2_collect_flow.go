@@ -54,6 +54,12 @@ func (w *Workspace) collectV2Flow(b *vm.Board, in flowIn) string {
 			in.reviewProviders = w.runtime.ReviewProviderOptions(w.workers.context())
 		}
 	}
+	b.CurrentRunID = ""
+	// A drafting placeholder can already have an ID before it has a run.
+	if in.hasRun && in.panel != nil && in.panel.run.State != "" && !in.v.board.Stale &&
+		in.panel.RunID == in.v.board.Run.ID && (!in.lastRun || in.panel.run.State == marshal.Closed) {
+		b.CurrentRunID = vm.DisplayRunID(in.panel.RunID)
+	}
 	b.Tasks = flowTasks(in)
 	ids := make([]string, 0, len(earlier))
 	for _, saved := range earlier {
@@ -125,7 +131,8 @@ func (w *Workspace) flowInputs() flowIn {
 	v.board.Inbox, v.finalization = w.runBoardInbox(p, in.now)
 	v.gates = w.ownerGates(p)
 	v.ask, v.req, v.change, v.next = w.currentAsk(), w.currentReq(), w.currentChange(), w.currentNext()
-	v.guard, _, _, _ = w.guardPaint()
+	// Flow uses only the alert identity and its immutable opening time.
+	v.guard = w.guardAlertNow()
 	in.v = v
 	in.archPending = w.architectureAcceptPending()
 	if !in.archPending {

@@ -15,7 +15,12 @@ var (
 )
 
 type frameSettingsRead struct {
-	revision uint64
+	// Store activity can change the source revision on every repaint.
+	// Reuse the user snapshot independently until an action or timeout.
+	consoleUntil time.Time
+	consolePath  string
+	console      *ConsoleSettings
+	revision     uint64
 	// source is the settings source's revision when the read started.
 	source uint64
 	// until is when the read is too old to reuse.
@@ -51,6 +56,9 @@ func (s *Server) frameSettings(revision *uint64) *SettingsState {
 		return s.mintSettingsFrame(*state)
 	}
 	if read.done == nil {
+		if revision == nil || *revision != read.revision {
+			read.consoleUntil = time.Time{}
+		}
 		if revision != nil {
 			read.revision, read.source = *revision, source
 			read.until = time.Now().Add(frameSettingsEvery)
@@ -107,6 +115,9 @@ func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 			state.ProjectID != read.state.ProjectID || state.Fence != read.state.Fence)
 		if accepted {
 			read.state = state
+			if state.consolePath != "" && read.consoleUntil.Before(read.until) {
+				read.until = read.consoleUntil
+			}
 		}
 		if (!accepted || state.Capabilities == nil) && time.Now().Add(frameSettingsEvery).Before(read.until) {
 			// An incomplete read is retried after frameSettingsEvery, as
@@ -117,5 +128,13 @@ func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 		read.done = nil
 	}()
 	next := read.config.readState(s.ctx)
+	if next.consolePath != "" {
+		if read.consolePath != next.consolePath || !time.Now().Before(read.consoleUntil) {
+			read.console = readConsoleSettings(next.consolePath)
+			read.consolePath = next.consolePath
+			read.consoleUntil = time.Now().Add(frameSettingsMaxAge)
+		}
+		next.attachConsole(read.console, s.sink != nil)
+	}
 	state = &next
 }

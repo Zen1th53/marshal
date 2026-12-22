@@ -1,0 +1,12 @@
+{
+  "Mode": "manual",
+  "Run": "ready",
+  "Attention": null,
+  "Status": {
+    "Tasks": null,
+    "ContextPct": null,
+    "Tokens": null,
+    "LimitsStale": false,
+    "ThermalGuard": false
+  }
+}

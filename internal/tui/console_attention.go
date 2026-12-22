@@ -1,0 +1,297 @@
+package tui
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
+)
+
+// Keep one per Console session on the terminal event loop. The shell owns
+// focus, including Tab and returning to the composer after closing a panel.
+type consoleAttention struct {
+	w        *Workspace
+	dock     console.Attention
+	arm      keyArm
+	evidence attentionEvidence
+}
+
+func (a *consoleAttention) dispose() { *a = consoleAttention{} }
+
+type attentionQueue struct {
+	items     []console.AttentionItem
+	decisions map[console.AttentionID]v2Decision
+}
+
+func (w *Workspace) attentionQueue() attentionQueue {
+	in := w.flowInputs()
+	found, preferred := w.v2Candidates(w.v2OwnerCards(), in.now, in.panel, in.v.board.Inbox, in.v.gates, w.preferredDecision())
+	blocks := in.architectureBlocks()
+	selected, _ := w.selectV2Decision(found, in.panel, preferred, blocks)
+	rank := func(d v2Decision) fromYouUrgency {
+		if d.key == selected.key {
+			return -1
+		}
+		if d.card.Resume {
+			return fromYouPause
+		}
+		return decisionUrgency(d.kind, d.card.AnswerPending, blocks)
+	}
+	slices.SortStableFunc(found, func(x, y v2Decision) int { return cmp.Compare(rank(x), rank(y)) })
+	state := w.v2CardState()
+	state.mu.Lock()
+	found = slices.DeleteFunc(found, func(d v2Decision) bool {
+		return d.card.AnswerPending || d.card.UncountedGate || state.dismissed[d.key] && !d.card.Resume && d.key != preferred
+	})
+	state.mu.Unlock()
+	q := attentionQueue{decisions: make(map[console.AttentionID]v2Decision)}
+	for _, d := range found {
+		card := w.boardDecisionCard(d, in.v.gates)
+		w.cleanAttentionCard(card)
+		it, ok := console.AttentionDecision(*card, w.inboxItemFor)
+		if !ok {
+			continue
+		}
+		if d.taskApproval != nil {
+			for _, approval := range in.panel.approvals {
+				if approval.ApprovalID == d.taskApproval.id && approval.ExpiresAt != nil {
+					it.Expires = *approval.ExpiresAt
+					break
+				}
+			}
+		}
+		if d.kind == decisionDelivery {
+			it.Call = d.request.SourceOccurrence
+		}
+		if task, ok := attentionTask(d.request, in.panel.RunID, in.run); ok {
+			it.Tree = task.ResultCommit
+		}
+		if _, duplicate := q.decisions[it.ID()]; duplicate {
+			continue
+		}
+		d.card.Choices = card.Choices
+		q.decisions[it.ID()] = d
+		q.items = append(q.items, it)
+	}
+	return q
+}
+
+// Only a task proposal carrying the command digest binds a hand-in.
+// Request.TaskID here is a run revision, not the task being reviewed.
+func attentionTask(r permission.Request, runID string, run marshal.Run) (marshal.Task, bool) {
+	if r.Kind != "marshal-command" || r.RunID == "" || r.RunID != runID || r.ApprovalBinding == "" {
+		return marshal.Task{}, false
+	}
+	fields := strings.Fields(r.Object)
+	if len(fields) < 3 || fields[0] != "/marshal" || (fields[1] != "accept" && fields[1] != "return") {
+		return marshal.Task{}, false
+	}
+	for _, t := range run.Tasks {
+		if t.PlanTaskID == fields[2] && t.ResultCommit != "" && app.TaskCommandDigest(t) == r.ApprovalBinding {
+			return t, true
+		}
+	}
+	return marshal.Task{}, false
+}
+
+func (w *Workspace) cleanAttentionCard(c *vm.Decision) {
+	clean := w.redactedLabel
+	c.Title, c.Summary, c.ChangedNote, c.SelfApproval = clean(c.Title), clean(c.Summary), clean(c.ChangedNote), clean(c.SelfApproval)
+	c.Link = ""
+	c.Lines = slices.Clone(c.Lines)
+	for i := range c.Lines {
+		l := &c.Lines[i]
+		l.Label, l.Text, l.Note = clean(l.Label), clean(l.Text), clean(l.Note)
+	}
+	for i := range c.Choices {
+		c.Choices[i].Label = clean(c.Choices[i].Label)
+	}
+	if c.Plan != nil {
+		plan := *c.Plan
+		plan.Tasks = slices.Clone(plan.Tasks)
+		for i := range plan.Tasks {
+			t := &plan.Tasks[i]
+			t.ID, t.Title = clean(t.ID), clean(t.Title)
+			t.DependsOn, t.Files, t.Criteria, t.Checks = w.webSecrets(t.DependsOn), w.webSecrets(t.Files), w.webSecrets(t.Criteria), w.webSecrets(t.Checks)
+		}
+		c.Plan = &plan
+	}
+}
+
+func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
+	d, ok := q.decisions[id]
+	if !ok || c.Local || !slices.Contains(d.card.Choices, c) {
+		return false
+	}
+	switch c.ID {
+	case fromYouChoice, settingRaiseChoice:
+		return d.fromYou()
+	case "inbox.decide", "inbox.return":
+		return d.kind == decisionInbox && !d.fromYou()
+	case "card.choose":
+		return d.kind == decisionAsk
+	}
+	return false
+}
+
+func (a *consoleAttention) submit(ans console.AttentionAnswer) console.AttentionResult {
+	w := a.w
+	q := w.attentionQueue()
+	stale := console.AttentionResult{Stale: true}
+	id := ans.ID
+	if !q.supports(id, ans.Choice) || !id.Expires.IsZero() && !time.Now().Before(id.Expires) {
+		return stale
+	}
+	d := q.decisions[id]
+	ctx := w.workers.context()
+	var err error
+	var feedback string
+	switch ans.Choice.ID {
+	case "inbox.decide", "inbox.return":
+		if ans.Expected == nil || *ans.Expected != d.request || ans.Inbox == nil {
+			return stale
+		}
+		decision := *ans.Inbox
+		if ans.Choice.ID == "inbox.return" && decision.Action != 'r' || ans.Choice.ID == "inbox.decide" && (decision.Action == 'r' || decision.Allow != (ans.Choice.Value == "allow")) {
+			return stale
+		}
+		decision.Reason = w.redactedLabel(decision.Reason)
+		err = w.decideBoundInbox(ctx, decision, ans.Expected)
+	case "card.choose":
+		ask := w.currentAsk()
+		n, e := strconv.Atoi(strings.TrimPrefix(ans.Choice.Value, "ask:"))
+		if e != nil || ask == nil || ask.decisionKey() != d.key || n < 0 || n >= len(ask.Choices) || ask.answerPending() {
+			return stale
+		}
+		result := w.answerAskBound(ctx, askAnswerBinding{Project: ask.Project, ID: ask.ID, Launch: ask.Launch, Revision: ask.Revision, Actor: "owner:tui", Choice: n})
+		switch result.Status {
+		case "stale":
+			return stale
+		case app.OwnerAnswerQueued:
+			return console.AttentionResult{Sent: true, Feedback: askAnswerWaiting}
+		}
+		err = result.Err
+	default:
+		feedback, err = w.decideFromYou(ctx, d, ans.Choice.Value == "allow", "operator delivery card")
+	}
+	if errors.Is(err, errPlanCardChanged) {
+		return stale
+	}
+	if err != nil {
+		return console.AttentionResult{Feedback: w.redactedLabel(err.Error())}
+	}
+	return console.AttentionResult{Sent: true, Feedback: w.redactedLabel(feedback)}
+}
+
+// attentionEvidence is collected off the paint path. Use the same retained
+// hand-in as task details, never the current checkout or an unrelated task.
+type attentionEvidence struct {
+	revision, tree string
+	files          []console.AttentionFile
+}
+
+func (w *Workspace) loadAttentionEvidence(ctx context.Context, req permission.Request) attentionEvidence {
+	service, runID, run := w.webDetailRun(ctx)
+	if service == nil {
+		return attentionEvidence{}
+	}
+	task, ok := attentionTask(req, runID, run)
+	if !ok {
+		return attentionEvidence{}
+	}
+	h, _, ok := latestAttempt(ctx, service, runID, task)
+	if !ok || h.ResultCommit != task.ResultCommit || h.BaseCommit != task.BaseCommit {
+		return attentionEvidence{}
+	}
+	return w.attentionFiles(req, h)
+}
+
+func (w *Workspace) attentionFiles(req permission.Request, h marshal.HandIn) attentionEvidence {
+	ev := attentionEvidence{revision: permissionCardKey(req), tree: h.ResultCommit}
+	for _, file := range splitDiffFiles(w.redactedLabel(h.Diff)) {
+		ev.files = append(ev.files, console.AttentionFile{Name: diffFileName(file), Diff: file})
+	}
+	return ev
+}
+
+func (a *consoleAttention) sync(keys bool, event KeyEvent) {
+	w := a.w
+	q := w.attentionQueue()
+	for i, it := range q.items {
+		if it.Tree != "" && it.Tree == a.evidence.tree && it.Card.Revision == a.evidence.revision {
+			q.items[i].Files = a.evidence.files
+		}
+	}
+	a.dock.Sync(q.items, time.Now(), keys, console.AttentionWarning{}, console.AttentionController{
+		Supports: q.supports, Submit: a.submit,
+		Arm: func() { a.arm = w.armKey(event) },
+		RouteStop: func(k console.AttentionKey) bool {
+			if k.Key != "ctrl+x" && k.Key != "X" {
+				return false
+			}
+			if !event.Burst || w.stopAsk.Load() {
+				if event.Type == KeyCtrlX {
+					w.confirmStopKey(w.workers.context(), event, "Ctrl+X")
+				} else {
+					w.stopManualAttemptKey(event)
+				}
+			}
+			return true
+		},
+	})
+}
+
+// render takes only the space available above the composer.
+func (a *consoleAttention) render(v console.ThreadView, keys bool) []string {
+	if a.w == nil {
+		return nil
+	}
+	a.sync(keys, KeyEvent{})
+	rows := a.dock.Render(v)
+	for i, row := range rows {
+		rows[i] = a.w.redactedLabel(row)
+	}
+	return rows
+}
+
+var attentionKeys = map[KeyType]string{
+	KeyEnter: "enter", KeyEsc: "esc", KeyBackspace: "backspace", KeyTab: "tab",
+	KeyLeft: "left", KeyRight: "right", KeyUp: "up", KeyDown: "down",
+	KeyPgUp: "pgup", KeyPgDn: "pgdown", KeyCtrlX: "ctrl+x", KeyPaste: "paste",
+}
+
+// handle runs after countKey and the terminal's stop-question cancellation
+// check. Reserve legacy modal, editor and global bindings before dispatch.
+// A false return leaves the original event with the shell.
+func (a *consoleAttention) handle(event KeyEvent, keys, reserved bool) bool {
+	w := a.w
+	if w == nil {
+		return false
+	}
+	target := a.dock.Target()
+	key := attentionKeys[event.Type]
+	if event.Type == KeyRune {
+		key = string(event.Rune)
+	}
+	// A different shortcut cannot confirm a pending Stop, even if the
+	// parent is still routing its cancellation.
+	if w.stopAsk.Load() && !(key == "X" && w.stopAskShift || key == "ctrl+x" && !w.stopAskShift) {
+		reserved = true
+	}
+	legacy := reserved || key == "" || w.keyQuestionOpen() || w.inboxView.Confirming() || w.boardUI.decisionFocus != ""
+	event.Raw = nil
+	paste := event.Paste
+	event.Paste = ""
+	a.sync(keys, event)
+	return a.dock.Handle(console.AttentionKey{Target: target, Key: key, Paste: paste,
+		Burst: event.Burst, Legacy: legacy, Deliberate: w.deliberateConfirm(a.arm, event)})
+}

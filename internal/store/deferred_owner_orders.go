@@ -63,7 +63,7 @@ func (s *Store) CancelOwnerSequence(ctx context.Context, project string, seq int
 // OwnerSequences supplies active progress and the most recent settled results
 // to both Boards, including results written in an earlier process.
 func (s *Store) OwnerSequences(ctx context.Context, project string) ([]DeferredOwnerOrder, error) {
-	if err := s.initDeferredOwnerOrders(ctx); err != nil {
+	if ok, err := s.deferredOwnerOrdersExist(ctx); err != nil || !ok {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT seq, payload, state, at FROM extreme_deferred_owner_orders
@@ -90,6 +90,16 @@ func (s *Store) OwnerSequences(ctx context.Context, project string) ([]DeferredO
 func (s *Store) initDeferredOwnerOrders(ctx context.Context) error {
 	_, err := s.db.ExecContext(ctx, deferredOwnerOrdersTable)
 	return err
+}
+
+// deferredOwnerOrdersExist lets a read run without the table's lazy CREATE:
+// that DDL needs the SQLite writer lock, and a Board repaint must never wait
+// for it. The first write creates the table, so an absent table means no
+// orders.
+func (s *Store) deferredOwnerOrdersExist(ctx context.Context) (bool, error) {
+	var ok bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='extreme_deferred_owner_orders')`).Scan(&ok)
+	return ok, err
 }
 
 // QueueDeferredOwnerOrder saves the order behind the ones already waiting on
@@ -172,7 +182,7 @@ func (s *Store) StartDeferredOwnerOrder(ctx context.Context, project string, seq
 // PendingDeferredOwnerOrders counts the orders of the run that wait or are
 // being applied.
 func (s *Store) PendingDeferredOwnerOrders(ctx context.Context, project, run string) (int, error) {
-	if err := s.initDeferredOwnerOrders(ctx); err != nil {
+	if ok, err := s.deferredOwnerOrdersExist(ctx); err != nil || !ok {
 		return 0, err
 	}
 	var n int
@@ -195,7 +205,7 @@ func (s *Store) RequeueDeferredOwnerOrder(ctx context.Context, project string, s
 
 // DeferredOwnerOrderRuns lists the runs that have orders waiting.
 func (s *Store) DeferredOwnerOrderRuns(ctx context.Context, project string) ([]string, error) {
-	if err := s.initDeferredOwnerOrders(ctx); err != nil {
+	if ok, err := s.deferredOwnerOrdersExist(ctx); err != nil || !ok {
 		return nil, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT run_id FROM extreme_deferred_owner_orders WHERE project_id=? AND kind NOT LIKE 'board/%' AND state='queued' ORDER BY run_id`, project)
@@ -263,7 +273,7 @@ func (s *Store) RecoverDeferredOwnerOrders(ctx context.Context, project string) 
 // The same query supplies the Boards and checks for an earlier command on a
 // given task during admission.
 func (s *Store) WaitingBoardOrders(ctx context.Context, project, run, task string) ([]DeferredOwnerOrder, error) {
-	if err := s.initDeferredOwnerOrders(ctx); err != nil {
+	if ok, err := s.deferredOwnerOrdersExist(ctx); err != nil || !ok {
 		return nil, err
 	}
 	query := `SELECT run_id,kind,task_id,command FROM extreme_deferred_owner_orders

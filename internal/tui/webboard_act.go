@@ -84,6 +84,24 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) (result 
 		if !claimed.CompareAndSwap(false, true) {
 			return
 		}
+		if a.Kind == webboard.FirstUseRecheck {
+			f := webboard.FromBoard(w.webBoardFrame())
+			if a.Revision == "" || a.Revision != webboard.FirstUseBinding(f) || a.Card != webboard.CardID(f) {
+				done <- webActed{res: staleCard("Setup changed. Check the current Board.")}
+				return
+			}
+			go func() {
+				switch err := w.recheckFirstUse(ctx); err {
+				case nil:
+					done <- webActed{res: webboard.Result{Status: "done", Text: "Checked the programs on PATH."}}
+				case errFirstUseBusy:
+					done <- webActed{res: w.webBusyResult(err.Error())}
+				default:
+					done <- webActed{res: refused(err.Error())}
+				}
+			}()
+			return
+		}
 		if a.Kind == "cmd" && a.Command != nil && (a.Command.Op == "architecture/note.add" || a.Command.Op == "architecture/finding.status") {
 			go func() { done <- webActed{res: w.webArchitectureNote(a)} }()
 			return
@@ -100,10 +118,9 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) (result 
 			go func() { done <- webActed{res: w.webTeamCommand(a)} }()
 			return
 		}
-		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" && webChoiceKey(a.Command.Key) {
-			// A model-and-effort choice is checked against what the
-			// provider's CLI offers, which asks that CLI: off the input
-			// loop, like the team actions.
+		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" {
+			// Even an ordinary edit can wait for another writer to release
+			// the admission lock during the commit-time authority check.
 			go func() { done <- webActed{res: w.webSetting(a)} }()
 			return
 		}

@@ -1,0 +1,167 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const test = require('node:test');
+const vm = require('node:vm');
+
+const html = fs.readFileSync('page/index.html', 'utf8');
+const css = fs.readFileSync('page/app.css', 'utf8');
+const script = fs.readFileSync('page/app.js', 'utf8');
+
+function page(hash = '', theme) {
+  const document = new EventTarget();
+  const system = new EventTarget();
+  const window = Object.assign(new EventTarget(), { matchMedia: () => system, scrollTo() {} });
+  const location = { hash, search: '' };
+  const nodes = new Map();
+  for (const [, attrs, id] of html.matchAll(/<\w+([^>]*\bid="([^"]+)"[^>]*)>/g)) {
+    if (id === 'ar-review-frame') continue; // inside a template
+    nodes.set(id, Object.assign(new EventTarget(), {
+      hidden: /\bhidden\b/.test(attrs), dataset: {}, textContent: '', value: '',
+      setAttribute() {}, focus() { document.activeElement = this; }
+    }));
+  }
+  const get = id => nodes.get(id);
+  Object.assign(document, {
+    getElementById: get, documentElement: { dataset: {} }, querySelectorAll: () => [],
+    querySelector: () => new EventTarget(), body: { classList: { toggle() {} } }
+  });
+  const context = { fetch: async () => ({ ok: false }), document, window, location, performance, setTimeout() {}, clearTimeout() {}, setInterval() {},
+    localStorage: { getItem: key => key === 'marshal-board-theme' ? theme : null } };
+  vm.runInNewContext(script.replace(/\}\)\(\);\s*$/, 'globalThis.renderConsole = renderConsole; })();'), context);
+  document.dispatchEvent(new Event('DOMContentLoaded'));
+  return { document, system, get, render: context.renderConsole,
+    go(next) { location.hash = next; window.dispatchEvent(new Event('hashchange')); assert.equal(location.hash, next); }
+  };
+}
+
+test('Console is explicit, local to the hash and reversible by keyboard', () => {
+  const p = page();
+  assert.equal(p.get('s-home').hidden, false);
+  assert.equal(p.get('console-shell').hidden, true);
+  assert.match(html, /id="s-home"[^>]*>\s*<div[^>]*>.*href="#console"/);
+  assert.match(html, /id="console-shell"[\s\S]*id="console-menu"[\s\S]*<a href="#home">Back to Board<\/a>/);
+  p.go('#console');
+  assert.equal(p.get('board-shell').hidden, true);
+  assert.equal(p.get('console-shell').hidden, false);
+  assert.equal(p.document.activeElement, p.get('console-lead'));
+  for (const key of ['y', 'n', 'Enter', '?']) {
+    assert.ok(p.document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key })));
+  }
+  p.go('#home');
+  assert.equal(p.document.activeElement, p.get('main'));
+  assert.equal(p.document.title, 'Marshal Board');
+  for (const hash of ['', '#home', '#work', '#work/T%201', '#architecture', '#arch-node',
+    '#architecture/r=review', '#team', '#activity', '#memory', '#settings', '#settings/report',
+    '#console/extra', '#%63onsole', '#work/%ZZ']) {
+    p.go('#console');
+    p.go(hash);
+    const section = hash.startsWith('#arch') ? 'architecture' :
+      ['', '#console/extra', '#%63onsole', '#work/%ZZ'].includes(hash) ? 'home' : hash.slice(1).split('/')[0];
+    assert.equal(p.get('s-' + section).hidden, false, hash);
+    assert.equal(p.get('board-shell').hidden, false);
+    assert.equal(p.get('console-shell').hidden, true);
+  }
+});
+
+test('Direct entry follows the Board theme and shows only frame data', () => {
+  const p = page('#console');
+  assert.equal(p.get('console-shell').hidden, false);
+  assert.match(p.get('console-offline').textContent, /Disconnected/);
+  assert.equal(p.document.documentElement.dataset.theme, 'dark');
+  p.system.matches = true;
+  p.system.dispatchEvent(new Event('change'));
+  assert.equal(p.document.documentElement.dataset.theme, 'light');
+  for (const choice of ['light', 'dark']) {
+    assert.equal(page('#console', choice).document.documentElement.dataset.theme, choice);
+  }
+  const f = { screen: 'ready', top: { state: 'Ready', project: '<text>' }, nowLine: {} };
+  p.render(f);
+  assert.equal(p.get('console-dots').hidden, true);
+  p.get('offline').hidden = true;
+  p.render(f);
+  assert.equal(p.get('console-project').textContent, '<text>');
+  assert.equal(p.get('console-lead').textContent, 'Nothing waits on you.');
+  assert.equal(p.get('console-dots').hidden, false);
+  f.settingsActions = { console: { preference: { hideDots: true } } };
+  p.render(f);
+  assert.equal(p.get('console-dots').hidden, true);
+  delete f.settingsActions.console.preference.hideDots;
+  p.render(f);
+  assert.equal(p.get('console-dots').hidden, false);
+  p.render({ ...f, marshalSays: { text: 'reply' } });
+  assert.equal(p.get('console-dots').hidden, true);
+  p.render({ ...f, screen: 'running', top: { state: 'Running' } });
+  assert.equal(p.get('console-lead').textContent, 'Running.');
+  assert.equal(p.get('console-dots').hidden, true);
+});
+
+test('The heading is one sentence on what waits, else on what Marshal does', () => {
+  const p = page('#console');
+  const frame = { screen: 'running', top: { state: 'RUNNING', project: 'p' }, nowLine: {}, console: { run: 'working' } };
+  p.render(frame);
+  assert.equal(p.get('console-lead').textContent, 'Showing the last known state.');
+  p.get('offline').hidden = true;
+  const lead = (console, more = {}) => {
+    p.render({ ...frame, ...more, top: { ...frame.top, ...more.top }, console });
+    const text = p.get('console-lead').textContent;
+    assert.match(text, /^[A-Z][^A-Z]{2,}.*\.$/, 'not a sentence: ' + text);
+    return text;
+  };
+  assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' } }), 'Nothing waits on you.');
+  assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' }, thread: { turns: [{ state: 'running' }] } }), 'Marshal is replying.');
+  assert.equal(lead({ run: 'working' }), 'Marshal is working.');
+  assert.equal(lead({ run: 'working' }, { top: { state: 'REVIEWING' } }), 'Marshal is reviewing.');
+  assert.equal(lead({ run: 'limit-paused' }), 'A limit has paused the run.');
+  for (const run of ['planning', 'paused', 'blocked', 'failed', 'cancelled', 'not-delivered', 'done-checked', 'done-unchecked']) lead({ run });
+  assert.equal(lead({ run: 'needs-you', attention: { kind: 'decision' } }, { decision: { kind: 'architecture' } }), 'The architecture waits on you.');
+  assert.equal(lead({ run: 'needs-you', attention: { kind: 'chat' } }, { nowLine: { chatPrompt: 'Keep it?' } }), 'One question waits on you.');
+  // The frame still names the owner, but nothing waits.
+  assert.equal(lead({ run: 'needs-you', attention: { kind: 'owner' } }, { nowLine: { fromYou: 'nothing' } }), 'Nothing waits on you.');
+  lead({}, { top: { state: 'NOT RUNNING' } });
+});
+
+test('One menu holds what the footer row held; the column, Settings and Save layout keep their place', () => {
+  assert.doesNotMatch(html, /console-dock/);
+  const row = html.slice(html.indexOf('class="console-status-row"'), html.indexOf('</main>', html.indexOf('class="console-status-row"')));
+  for (const id of ['console-status', 'console-open-runs', 'console-more', 'console-menu', 'console-project', 'console-advanced', 'console-edit-status']) {
+    assert.ok(row.includes('id="' + id + '"'), id);
+  }
+  const p = page('#console'), menu = p.get('console-menu'), more = p.get('console-more');
+  menu.contains = more.contains = () => false;
+  assert.equal(menu.hidden, true);
+  more.dispatchEvent(new Event('click'));
+  assert.equal(menu.hidden, false);
+  p.document.querySelector = () => null;
+  p.document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+  assert.equal(menu.hidden, true);
+  assert.equal(p.document.activeElement, more);
+  more.dispatchEvent(new Event('click'));
+  p.document.dispatchEvent(new Event('pointerdown'));
+  assert.equal(menu.hidden, true);
+  more.dispatchEvent(new Event('click'));
+  p.go('#home');
+  assert.equal(menu.hidden, true);
+
+  const width = selector => new RegExp(selector.replace(/[.#]/g, '\\$&') + ' \\{[^}]*max-width:760px; margin:0 auto; padding[^}]*20px').test(css);
+  for (const selector of ['#console-shell .console-column', '#console-composer', '#console-feedback']) assert.ok(width(selector), selector);
+  assert.match(css, /:has\(#console-status \.cs-line\) \.console-functions > button\.cf-mode,\n#console-shell:has\(#console-status \.cs-line\) \.auto-mode,/);
+  // The engine choice goes only while the status line really offers it.
+  assert.match(css, /:has\(#console-status \.cs-line :is\(\.cs-item\[data-id="engine"\],\.cs-alternate\):not\(\[hidden\]\)\) \.console-functions > button\.cf-engine \{ display:none; \}/);
+  const settings = fs.readFileSync('page/console-settings.css', 'utf8'), status = fs.readFileSync('page/console-status.css', 'utf8');
+  assert.match(settings, /^\.console-settings \{[^}]*max-width: 1180px;[^}]*margin: 0 auto;\s*padding: 22px 24px 28px;/m);
+  assert.match(status, /\.cs-editor \.cs-save \{\s*position:sticky;/);
+});
+
+test('Console palette, offline assets, focus and narrow layout stay scoped', () => {
+  const shell = css.slice(css.indexOf('#console-shell {'));
+  assert.match(shell, /^#console-shell \{\s*--bg:#0b0d11;/);
+  assert.match(shell, /\[data-theme="light"\] #console-shell \{\s*--bg:#f5f6f8;/);
+  assert.match(shell, /--radius:6px; --radius-sm:4px/);
+  assert.match(shell, /#console-shell :focus-visible \{ outline:2px solid var\(--accent\)/);
+  assert.match(shell, /prefers-reduced-motion:reduce[\s\S]*transition:none/);
+  assert.match(shell, /overflow-wrap:anywhere/);
+  assert.match(shell, /#console-project \{[^}]*text-overflow:ellipsis/);
+  assert.match(shell, /#console-shell a \{[^}]*min-height:44px/);
+  assert.doesNotMatch(shell, /@import|url\(/);
+  assert.doesNotMatch(html, /<(?:script|link|img)\b[^>]*(?:src|href)="(?:https?:)?\/\//);
+});

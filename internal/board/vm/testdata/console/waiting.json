@@ -1,0 +1,20 @@
+{
+  "Mode": "auto",
+  "Run": "needs-you",
+  "Attention": {
+    "Kind": "decision",
+    "Remaining": 1
+  },
+  "Status": {
+    "Tasks": {
+      "Done": 1,
+      "Total": 3,
+      "Built": 0,
+      "Failed": 0
+    },
+    "ContextPct": 20,
+    "Tokens": 450,
+    "LimitsStale": false,
+    "ThermalGuard": false
+  }
+}

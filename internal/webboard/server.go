@@ -82,6 +82,7 @@ type Server struct {
 	architecture   architecturePointer
 	review         atomic.Pointer[architectureReviewAccess]
 	memory         memoryPointer
+	thread         threadFeed
 	limitsRefresh  limitsRefreshPointer
 	// report builds the Settings view's problem report; reportBusy lets
 	// one build run at a time.
@@ -453,9 +454,57 @@ func (s *Server) hostAllowed(host string) bool {
 
 // static is the page: it holds no Board data, so it needs no token.
 var static = map[string]struct{ name, contentType string }{
-	"/":        {"page/index.html", "text/html; charset=utf-8"},
-	"/app.js":  {"page/app.js", "text/javascript; charset=utf-8"},
-	"/app.css": {"page/app.css", "text/css; charset=utf-8"},
+	"/":                   {"page/index.html", "text/html; charset=utf-8"},
+	"/app.js":             {"page/app.js", "text/javascript; charset=utf-8"},
+	"/app.css":            {"page/app.css", "text/css; charset=utf-8"},
+	"/console-status.js":  {"page/console-status.js", "text/javascript; charset=utf-8"},
+	"/console-status.css": {"page/console-status.css", "text/css; charset=utf-8"},
+
+	"/console-thread.js":       {"page/console-thread.js", "text/javascript; charset=utf-8"},
+	"/console-thread.css":      {"page/console-thread.css", "text/css; charset=utf-8"},
+	"/console-composer.js":     {"page/console-composer.js", "text/javascript; charset=utf-8"},
+	"/console-composer.css":    {"page/console-composer.css", "text/css; charset=utf-8"},
+	"/console-conversation.js": {"page/console-conversation.js", "text/javascript; charset=utf-8"},
+
+	"/console-first.js":         {"page/console-first.js", "text/javascript; charset=utf-8"},
+	"/console-first.css":        {"page/console-first.css", "text/css; charset=utf-8"},
+	"/console-first-adapter.js": {"page/console-first-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-runs.js":              {"page/console-runs.js", "text/javascript; charset=utf-8"},
+	"/console-runs.css":             {"page/console-runs.css", "text/css; charset=utf-8"},
+	"/console-runs-adapter.js":      {"page/console-runs-adapter.js", "text/javascript; charset=utf-8"},
+	"/console-auto.js":              {"page/console-auto.js", "text/javascript; charset=utf-8"},
+	"/console-auto.css":             {"page/console-auto.css", "text/css; charset=utf-8"},
+	"/console-auto-adapter.js":      {"page/console-auto-adapter.js", "text/javascript; charset=utf-8"},
+	"/console-attention.js":         {"page/console-attention.js", "text/javascript; charset=utf-8"},
+	"/console-attention.css":        {"page/console-attention.css", "text/css; charset=utf-8"},
+	"/console-attention-adapter.js": {"page/console-attention-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-functions.js":         {"page/console-functions.js", "text/javascript; charset=utf-8"},
+	"/console-functions.css":        {"page/console-functions.css", "text/css; charset=utf-8"},
+	"/console-functions-adapter.js": {"page/console-functions-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-architecture.js":         {"page/console-architecture.js", "text/javascript; charset=utf-8"},
+	"/console-architecture.css":        {"page/console-architecture.css", "text/css; charset=utf-8"},
+	"/console-architecture-adapter.js": {"page/console-architecture-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-logs.js":         {"page/console-logs.js", "text/javascript; charset=utf-8"},
+	"/console-logs.css":        {"page/console-logs.css", "text/css; charset=utf-8"},
+	"/console-logs-adapter.js": {"page/console-logs-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-tasks.js":         {"page/console-tasks.js", "text/javascript; charset=utf-8"},
+	"/console-tasks.css":        {"page/console-tasks.css", "text/css; charset=utf-8"},
+	"/console-tasks-adapter.js": {"page/console-tasks-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-health.js":         {"page/console-health.js", "text/javascript; charset=utf-8"},
+	"/console-health.css":        {"page/console-health.css", "text/css; charset=utf-8"},
+	"/console-health-adapter.js": {"page/console-health-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-settings.js":         {"page/console-settings.js", "text/javascript; charset=utf-8"},
+	"/console-settings.css":        {"page/console-settings.css", "text/css; charset=utf-8"},
+	"/console-settings-adapter.js": {"page/console-settings-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-status-controller.js": {"page/console-status-controller.js", "text/javascript; charset=utf-8"},
 }
 
 func deny(w http.ResponseWriter, status int, text string) {
@@ -717,6 +766,7 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, vitals Vita
 	f := FromBoard(b)
 	f.SettingsActions = s.frameSettings(&revision)
 	f.Review = s.reviewForFrame()
+	f.Thread = s.frameThread()
 	if s.sink != nil {
 		f.Act = s.mint(f, epoch)
 	}

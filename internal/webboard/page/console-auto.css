@@ -1,0 +1,129 @@
+.console-auto {
+  color-scheme: light dark;
+  --bg: light-dark(#f5f6f8, #0b0d11);
+  --surface: light-dark(#fff, #111318);
+  --raised: light-dark(#fff, #181a1e);
+  --line: light-dark(#dcdfe5, #24272e);
+  --text: light-dark(#14171c, #dfe5ec);
+  --muted: light-dark(#586070, #9ba0aa);
+  --accent: light-dark(#09608f, #41b8ee);
+  --warn: light-dark(#8a5a00, #edaf34);
+  --sans: -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono: ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  min-width: 0;
+  margin: auto;
+  padding: 20px;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  background: var(--bg);
+  font: 15px/1.55 var(--sans);
+}
+[data-theme="dark"] .console-auto { color-scheme: dark; }
+[data-theme="light"] .console-auto { color-scheme: light; }
+.console-auto * { box-sizing: border-box; min-width: 0; }
+.console-auto :is(p, h2, h3, ol, ul) { margin: 0; }
+.console-auto h2 {
+  font: 600 clamp(26px, 3.5vw, 38px)/1.15 var(--sans);
+  letter-spacing: -.035em;
+  text-wrap: balance;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.console-auto > h3 { margin-top: 14px; font: 500 16px/1.4 var(--sans); }
+.console-auto ol {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  margin-top: 12px;
+  padding: 0;
+  list-style: none;
+  font: 12px/1.5 var(--mono);
+}
+.console-auto ol li { color: var(--muted); border-top: 2px solid var(--line); padding: 8px 3px 0 0; }
+.console-auto ol small { display: block; font: inherit; }
+.console-auto ol .done { border-color: var(--text); }
+.console-auto ol .current { border-color: var(--accent); color: var(--accent); }
+.console-auto ol .skipped, .console-auto .auto-feedback { color: var(--warn); }
+.console-auto :is(.auto-row, .auto-actions, .auto-note, .auto-mode, .auto-return) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.console-auto .auto-row {
+  min-height: 44px;
+  margin-top: 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line);
+}
+.console-auto p, .console-auto ul { color: var(--muted); font-size: 14px; }
+.console-auto .auto-row p { flex: 1 1 180px; }
+.console-auto ul { padding: 0 0 0 18px; margin: 18px 0; }
+.console-auto li + li { margin: 0; }
+.console-auto ul li { padding-block: 3px; }
+.console-auto .auto-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 18px 40px -18px rgb(0 0 0 / .45);
+  margin-top: 20px;
+  padding: 16px 18px;
+}
+.console-auto .auto-card h3 { font: 600 19px/1.2 var(--sans); letter-spacing: -.02em; }
+.console-auto .auto-card > * + * { margin-top: 8px; }
+.console-auto button {
+  min-height: 36px;
+  min-width: 44px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--muted);
+  border-radius: 4px;
+  color: var(--text);
+  background: var(--raised);
+  white-space: normal;
+  font: 500 14px var(--sans);
+  cursor: pointer;
+}
+.console-auto button:disabled { color: var(--muted); cursor: wait; }
+.console-auto button:enabled:hover:not(.auto-note button) { border-color: var(--accent); color: var(--accent); }
+.console-auto .auto-note {
+  flex-wrap: nowrap;
+  margin: 16px 0 6px;
+  background: var(--surface);
+  border: 1px solid var(--muted);
+  border-radius: 6px;
+  padding: 4px 4px 4px 12px;
+}
+.console-auto textarea, .console-auto input {
+  flex: 1 1 180px;
+  min-height: 44px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 4px;
+  padding: 10px 0;
+  background: transparent;
+  color: var(--text);
+  caret-color: var(--accent);
+  font: 16px/1.5 var(--mono);
+  resize: vertical;
+}
+.console-auto input { border: 1px solid var(--muted); padding-inline: 8px; }
+.console-auto ::placeholder { color: var(--muted); opacity: 1; }
+.console-auto .auto-note button { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.console-auto .auto-mode { color: var(--muted); font: 12px/1.5 var(--mono); margin-top: 12px; }
+.console-auto .auto-mode strong { color: var(--accent); border-bottom: 2px solid currentColor; }
+.console-auto :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.console-auto .auto-note:focus-within { border-color: var(--accent); }
+@media (max-width: 640px) {
+  .console-auto { padding: 12px; }
+  .console-auto button { min-height: 44px; }
+  .console-auto ol { grid-auto-flow: row; }
+  .console-auto ol li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; }
+  .console-auto ol small { text-align: right; }
+  .console-auto .auto-note { flex-wrap: wrap; }
+}
+.console-auto[hidden], .console-auto [hidden] { display: none; }

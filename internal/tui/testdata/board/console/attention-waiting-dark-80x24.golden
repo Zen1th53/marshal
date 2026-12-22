@@ -1,0 +1,8 @@
+  ┌─ waits on you  1 of 2 ─────────────────────────────────────────────────────┐
+  │ Review the export                                                          │
+  │ Keep the final newline.                                                    │
+  │                                                                            │
+  │ y enter Allow                                                              │
+  │ n enter Return with a reason                                               │
+  │ left/right pending  d diff                                                 │
+  └────────────────────────────────────────────────────────────────────────────┘

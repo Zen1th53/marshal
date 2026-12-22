@@ -30,6 +30,9 @@ type chatBindingState struct {
 	// blocked is the delivery note logged for the current blockage ("" when
 	// delivery is not blocked); repeats only update that note.
 	blocked string
+
+	modePending chan struct{}
+	modeWriters int
 }
 
 // A long-lived chat earns a fresh restart budget. An immediate crash backs

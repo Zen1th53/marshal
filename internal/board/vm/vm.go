@@ -44,7 +44,10 @@ const (
 
 // Board is one frame of data.
 type Board struct {
+	Home     HomeFacts `json:"-"`
 	Settings settingscatalog.Snapshot
+	// CurrentRunID identifies the displayed run for evidence reads only.
+	CurrentRunID string
 	// LastRun marks a finished result shown while waiting for a new goal.
 	LastRun     bool
 	Screen      Screen
@@ -72,8 +75,9 @@ type Board struct {
 	Requests  []Request
 	Chat      Chat
 	Ready     Readiness
-	Decision  *Decision // non-nil: the decision card is shown over the Board
-	Paused    *Paused   // non-nil: the paused card is shown
+	Decision  *Decision         // non-nil: the decision card is shown over the Board
+	OwnerTurn *DecisionIdentity // selected Manual turn, without a decision card
+	Paused    *Paused           // non-nil: the paused card is shown
 	Keys      []Key
 	System    System
 	Web       Web
@@ -87,6 +91,19 @@ type Board struct {
 
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
+}
+
+// DisplayRunID keeps the full RUN-<UnixNano> identifier minted by Marshal.
+// Omit other text instead of shortening or repairing it into another scope.
+func DisplayRunID(id string) string {
+	digits, ok := strings.CutPrefix(id, "RUN-")
+	if !ok || len(digits) > 19 {
+		return ""
+	}
+	if _, err := strconv.ParseUint(digits, 10, 63); err != nil {
+		return ""
+	}
+	return id
 }
 
 // RunTasks holds the tasks behind a collapsed row in the terminal Run view.
@@ -196,8 +213,9 @@ func (t TopBar) DoneCounts(done, total int) (full, short string) {
 // NowLine is row 1: what the Marshal does, what the work does, what is
 // needed from the owner. FromYou is never empty: "nothing" is an answer.
 type NowLine struct {
-	ManualDelivered  bool
-	VerificationNext string
+	ManualDelivered       bool
+	ManualDeliveryChecked bool // final check confirmed for this run’s delivery
+	VerificationNext      string
 	// DeliveryBranch is the branch the run delivers to (its target), "" unknown.
 	DeliveryBranch      string
 	Marshal             string
@@ -231,6 +249,13 @@ type Web struct {
 	LinkReused bool // the browser bearer was revoked after link reuse
 }
 
+// LimitReset is the planner's remaining percentage after a reported
+// deadline, accounting for any tighter windows still in effect.
+type LimitReset struct {
+	At          time.Time `json:"at"`
+	PercentLeft int       `json:"percentLeft"`
+}
+
 // Marshal is the Marshal pane and the Marshal segment of the top bar.
 type Marshal struct {
 	Provider      string // claude, codex, agy, opencode
@@ -244,6 +269,8 @@ type Marshal struct {
 	ContextWindow int
 	Limit5hPct    int // -1 unknown; percent left
 	WeeklyPct     int // -1 unknown; percent left
+	Limit5hResets []LimitReset
+	WeeklyResets  []LimitReset
 	LimitsStale   bool
 	ChatBound     bool
 	InputClear    bool
@@ -720,6 +747,7 @@ func limitResetClock(at, now time.Time) string {
 
 // Inbox is the Inbox pane.
 type Inbox struct {
+	Fallback   bool     `json:"-"` // synthetic row for the current owner turn
 	Open       []string // Web decision IDs aligned with Lines
 	Inspecting bool
 	Count      int
@@ -802,8 +830,15 @@ type Node struct {
 	Changed   bool
 }
 
+// DecisionIdentity names read-only evidence. Revision ties a decision to
+// its card. A Manual turn instead comes from the same snapshot as Home.
+type DecisionIdentity struct {
+	Revision, RunID, TaskID, AttemptID, ResultID string
+}
+
 // Decision is the card over the Board when the owner must act.
 type Decision struct {
+	Identity     *DecisionIdentity
 	Resume       bool   // this decision is the prerequisite for continuing a pause
 	Binding      string // opaque lifecycle binding for owner actions
 	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard: what the card decides
@@ -829,6 +864,8 @@ type Decision struct {
 	Plan *PlanPreview
 
 	AnswerPending bool // a saved answer is awaiting delivery
+	MemoryRequest bool `json:"-"` // selected inbox request is a memory offer
+	UncountedGate bool `json:"-"` // sent or upcoming gate, excluded by waitingGates
 }
 
 // Choice is one action of a decision card: ID is the typed action

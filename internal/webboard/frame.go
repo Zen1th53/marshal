@@ -13,6 +13,7 @@ package webboard
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -21,8 +22,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -34,6 +37,7 @@ const Version = 1
 // Frame is one Board frame as the browser reads it. Times are RFC 3339 with
 // their zone ("" when unknown), durations whole seconds (0 when unknown).
 type Frame struct {
+	Console           *Console                        `json:"console,omitempty"`
 	SettingsActions   *SettingsState                  `json:"settingsActions,omitempty"`
 	MarshalModelRule  *settingscatalog.ModelInputRule `json:"marshalModelRule,omitempty"`
 	ManualMergeAction string                          `json:"manualMergeAction,omitempty"`
@@ -45,6 +49,7 @@ type Frame struct {
 	CommandWaits           []string `json:"commandWaits,omitempty"`
 	CommandFailure         string   `json:"commandFailure,omitempty"`
 	CommandFailureSequence uint64   `json:"commandFailureSequence,omitempty"`
+	CurrentRunID           string   `json:"currentRunId,omitempty"`
 	LastRun                bool     `json:"lastRun"`
 	V                      int      `json:"v"`
 	Screen                 string   `json:"screen"`
@@ -63,6 +68,7 @@ type Frame struct {
 	Approvals []Approval `json:"approvals"`
 
 	Settings settingscatalog.Snapshot `json:"settings"`
+	FirstUse *FirstUse                `json:"firstUse,omitempty"`
 	// Limits is every provider's limit rows and dispatch state; added in
 	// version 1 without a version change (a reader that ignores it is
 	// unaffected).
@@ -80,9 +86,111 @@ type Frame struct {
 	// MarshalSays is the Marshal's last chat turn to the owner, scrubbed
 	// and capped (marshalSays).
 	MarshalSays MarshalSays `json:"marshalSays"`
+	// Thread is optional in v1. Neither Chat nor MarshalSays proves a replay.
+	Thread *Thread `json:"thread,omitempty"`
 	// Act is the owner actions the page may send now (phase 2); nil on a
 	// read-only server. It is minted by the server, not read from vm.
 	Act *Act `json:"act,omitempty"`
+}
+
+// Console adds classifications, measurements and fixed status notices.
+// Bound actions remain on the original frame.
+type Console struct {
+	Mode      string        `json:"mode,omitempty"`
+	Run       string        `json:"run,omitempty"`
+	Attention *Attention    `json:"attention,omitempty"`
+	Status    ConsoleStatus `json:"status"`
+}
+
+type Attention struct {
+	RunID     string `json:"runId,omitempty"`
+	TaskID    string `json:"taskId,omitempty"`
+	AttemptID string `json:"attemptId,omitempty"`
+	ResultID  string `json:"resultId,omitempty"`
+	Kind      string `json:"kind"`
+	Remaining *int   `json:"remaining,omitempty"`
+}
+
+// Only the primary item can name evidence. Inspection can replace a
+// decision while leaving the original Home facts in the same frame.
+func bindAttention(c *Console, b vm.Board) {
+	if c == nil || c.Attention == nil {
+		return
+	}
+	a := c.Attention
+	var id *vm.DecisionIdentity
+	switch vm.AttentionKind(a.Kind) {
+	case vm.AttentionDecision:
+		d := b.Decision
+		if d == nil || d.AnswerPending || d.Identity == nil || d.Revision == "" || d.Revision != d.Identity.Revision {
+			return
+		}
+		id = d.Identity
+	case vm.AttentionOwner, vm.AttentionInbox:
+		if b.OwnerTurn == nil || b.OwnerTurn.Revision != "" || string(b.Home.Source) != a.Kind || b.Inbox.Inspecting {
+			return
+		}
+		id = b.OwnerTurn
+	default:
+		return
+	}
+	// Reject malformed identifiers instead of rewriting them to a different
+	// evidence target. A result, when known, is a full Git object ID.
+	for _, value := range []string{id.RunID, id.TaskID, id.AttemptID} {
+		if !plan.SafeTaskID(value) || redaction.RedactAll(value) != value {
+			return
+		}
+	}
+	if id.ResultID != "" {
+		if len(id.ResultID) != 40 && len(id.ResultID) != 64 {
+			return
+		}
+		if _, err := hex.DecodeString(id.ResultID); err != nil {
+			return
+		}
+	}
+	if id.Revision == "" && id.ResultID == "" {
+		return
+	}
+	a.RunID, a.TaskID, a.AttemptID, a.ResultID = id.RunID, id.TaskID, id.AttemptID, id.ResultID
+}
+
+type TaskProgress struct {
+	Built  int `json:"built,omitempty"`
+	Failed int `json:"failed,omitempty"`
+	Done   int `json:"done"`
+	Total  int `json:"total"`
+}
+
+type ConsoleStatus struct {
+	Tasks          *TaskProgress `json:"tasks,omitempty"`
+	ContextPct     *int          `json:"contextPct,omitempty"`
+	Tokens         *int64        `json:"tokens,omitempty"`
+	LimitsStale    bool          `json:"limitsStale,omitempty"`
+	ThermalGuard   bool          `json:"thermalGuard,omitempty"`
+	CoreCopyNotice string        `json:"coreCopyNotice,omitempty"`
+}
+
+func consoleFrame(c vm.Console) *Console {
+	if c == (vm.Console{}) {
+		return nil
+	}
+	s := c.Status
+	out := &Console{
+		Mode: string(c.Mode), Run: string(c.Run),
+		Status: ConsoleStatus{
+			ContextPct: s.ContextPct, Tokens: s.Tokens,
+			LimitsStale: s.LimitsStale, ThermalGuard: s.ThermalGuard,
+			CoreCopyNotice: s.CoreCopyNotice,
+		},
+	}
+	if t := s.Tasks; t != nil {
+		out.Status.Tasks = &TaskProgress{Done: t.Done, Total: t.Total, Built: t.Built, Failed: t.Failed}
+	}
+	if a := c.Attention; a != nil {
+		out.Attention = &Attention{Kind: string(a.Kind), Remaining: a.Remaining}
+	}
+	return out
 }
 
 // MarshalSays is the Marshal's last chat turn to the owner: Text is at most
@@ -183,6 +291,9 @@ type Marshal struct {
 	ChatBound     bool   `json:"chatBound"`
 	InputClear    bool   `json:"inputClear"`
 	InputKnown    bool   `json:"inputKnown"`
+
+	Limit5hResets []vm.LimitReset `json:"limit5hResets,omitempty"`
+	WeeklyResets  []vm.LimitReset `json:"weeklyResets,omitempty"`
 }
 
 type Stage struct {
@@ -345,6 +456,44 @@ type ProviderFacts struct {
 	AuthSource   string `json:"authSource,omitempty"`
 	VerifiedAt   string `json:"verifiedAt,omitempty"`
 	VerifiedTill string `json:"verifiedTill,omitempty"`
+}
+
+// FirstUse contains only display labels and dispatch readiness. Guidance
+// is absent until a trusted host can verify a copy target for this check.
+type FirstUse struct {
+	Engines  []EngineReadiness `json:"engines"`
+	Guidance *SetupGuidance    `json:"guidance,omitempty"`
+}
+
+type EngineReadiness struct {
+	Label  string `json:"label"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+}
+
+type SetupGuidance struct {
+	Label       string `json:"label"`
+	Reason      string `json:"reason"`
+	CopyCommand string `json:"copyCommand"`
+}
+
+func firstUseFrame(limits []vm.ProviderLimits, setup vm.PlatformSetup) *FirstUse {
+	card := vm.ProjectFirstUse(limits, setup)
+	if len(card.Engines) == 0 {
+		return nil
+	}
+	out := &FirstUse{Engines: make([]EngineReadiness, 0, len(card.Engines))}
+	for _, engine := range card.Engines {
+		// ProjectFirstUse accepts only canonical engines and host prerequisites.
+		label := engine.Label()
+		out.Engines = append(out.Engines, EngineReadiness{
+			Label: label, State: string(engine.State), Reason: card.RowReason(engine),
+		})
+		if g := card.Guidance; g != nil && g.Provider == engine.Provider {
+			out.Guidance = &SetupGuidance{Label: label, Reason: g.Reason, CopyCommand: g.CopyCommand}
+		}
+	}
+	return out
 }
 
 // ProviderLimits is one provider's limits. State is "usable", "out", "not
@@ -640,19 +789,35 @@ func limits(in []vm.ProviderLimits) []ProviderLimits {
 	return out
 }
 
+// A provider can report milliseconds as Unix seconds. Keep the measured
+// headline and only send deadlines that time.Time can encode as RFC 3339.
+func plannerResets(resets []vm.LimitReset) []vm.LimitReset {
+	var valid []vm.LimitReset
+	var buf [40]byte
+	for _, reset := range resets {
+		if _, err := reset.At.AppendText(buf[:0]); err == nil {
+			valid = append(valid, reset)
+		}
+	}
+	return valid
+}
+
 // FromBoard is b in its wire form. Every slice is non-nil, so the page reads
 // an empty list, never null.
 func FromBoard(b vm.Board) Frame {
 	f := Frame{
+		Console:      consoleFrame(vm.ProjectConsole(b)),
 		Settings:     b.Settings,
 		Architecture: b.Architecture,
 		CommandWaits: b.CommandWaits,
+		CurrentRunID: vm.DisplayRunID(b.CurrentRunID),
 		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Finalization: string(b.Top.Finalization), Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Built: b.Top.Built, Failed: b.Top.Failed, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock), ProviderHomeNotice: b.Top.ProviderHomeNotice},
 		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, DeliveryBranch: b.NowLine.DeliveryBranch, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, StallWaiting: b.NowLine.StallWaiting, EarlierRuns: b.NowLine.EarlierRuns, FromYou: b.NowLine.FromYou, FromYouArchitecture: b.NowLine.FromYouArchitecture, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatStartup: b.NowLine.ChatStartup, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending, NotDeliveredBranch: b.NowLine.NotDeliveredBranch},
 		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, ModelDefault: b.Marshal.ModelDefault, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
 			ContextPct: b.Marshal.ContextPct, ContextUsed: b.Marshal.ContextUsed, ContextWindow: b.Marshal.ContextWindow,
+			Limit5hResets: plannerResets(b.Marshal.Limit5hResets), WeeklyResets: plannerResets(b.Marshal.WeeklyResets),
 			Limit5hPct: b.Marshal.Limit5hPct, WeeklyPct: b.Marshal.WeeklyPct, ChatBound: b.Marshal.ChatBound,
 			InputClear: b.Marshal.InputClear, InputKnown: b.Marshal.InputKnown},
 		Plan: Plan{Title: b.Plan.Title, Accepted: b.Plan.Accepted, Stages: []Stage{}, Done: b.Plan.Done, Active: b.Plan.Active,
@@ -664,6 +829,7 @@ func FromBoard(b vm.Board) Frame {
 		Approvals: approvals(b.Approvals, b.Now),
 		Workers:   []Worker{},
 		Limits:    limits(b.Limits),
+		FirstUse:  firstUseFrame(b.Limits, setup.Current()),
 		Inbox:     Inbox{Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
 		Activity:  []Event{},
 		Steps:     Steps{Items: []Step{}, Quiet: secs(b.Steps.Quiet), Model: b.Steps.Model},
@@ -691,13 +857,19 @@ func FromBoard(b vm.Board) Frame {
 		f.Plan.Stages = append(f.Plan.Stages, Stage{Name: s.Name, State: s.State, Note: s.Note, ReviewReady: s.ReviewReady})
 	}
 	for _, l := range b.Lanes.Items {
-		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: l.Name, Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: l.Task, Step: l.Step,
+		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: redaction.Private(l.Name), Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: redaction.Private(l.Task), Step: l.Step,
 			Reviewing: l.Reviewing, Elapsed: secs(l.Elapsed), LastSignal: secs(l.LastSignal), Stale: l.Stale, Selected: l.Selected,
 			Process: l.Process, Turn: l.Turn, ModelWait: secs(l.ModelWait), Note: l.Note,
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
-		row := Task{Returns: t.Returns, ManualAttempts: t.ManualAttempts, ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		row := Task{Returns: t.Returns, ManualAttempts: slices.Clone(t.ManualAttempts), ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		for i := range row.ManualAttempts {
+			a := &row.ManualAttempts[i]
+			a.Stage = redaction.Private(a.Stage)
+			a.Phase = redaction.Private(a.Phase)
+			a.Outcome = redaction.Private(a.Outcome)
+		}
 		if t.ReviewWait != nil {
 			review := *t.ReviewWait
 			review.Description = plain(review.Description, DetailChars)
@@ -718,7 +890,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: redaction.Private(e.Text), Detail: redaction.Private(e.Detail), Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last)})
 	}
 	for _, s := range b.Steps.Items {
-		f.Steps.Items = append(f.Steps.Items, Step{At: stamp(s.At), Kind: s.Kind, Text: s.Text})
+		f.Steps.Items = append(f.Steps.Items, Step{At: stamp(s.At), Kind: s.Kind, Text: redaction.Private(s.Text)})
 	}
 	for _, r := range b.Requests {
 		f.Requests = append(f.Requests, Request{Sent: stamp(r.Sent), What: r.What, Answer: r.Answer, Latency: secs(r.Latency), Tone: string(r.Tone)})
@@ -761,6 +933,7 @@ func FromBoard(b vm.Board) Frame {
 	if f.Settings.Changes == nil {
 		f.Settings.Changes = []settingscatalog.Change{}
 	}
+	bindAttention(f.Console, b)
 	return f
 }
 

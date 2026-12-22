@@ -659,7 +659,14 @@ func (v boardVisual) homeScreenHeader(b vm.Board, cols int) string {
 // It is called without w.mu held: the collectors read the workspace state
 // through its own locked accessors (GetUIState, marshalPanel).
 func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
+	if w.consoleMount != nil && (w.palette == nil || w.palette.consoleStatus != w.consoleMount) {
+		w.mountConsole(nil)
+	}
 	if cols <= 0 || rows <= 0 {
+		if w.consoleMount != nil {
+			w.consoleMount.closeFirstUse()
+			w.consoleMount.blurAttention()
+		}
 		return nil
 	}
 	b := w.boardV2()
@@ -689,6 +696,37 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		w.closeDecisionFocus()
 		w.memoryAnswer(cardGoneNote, false)
 		v.status = cardGoneNote
+	}
+	// The legacy footer normally gives a draft priority over a one-line
+	// reply. A pending Stop must still show the confirmation in its place.
+	if v.statusInput && w.stopAsk.Load() && w.outputSeq.Load() == w.stopAskSeq &&
+		w.palette != nil && w.palette.consoleStatus != nil && w.palette.consoleStatus.focus != nil {
+		v.status, v.statusInput = stopAskNote, false
+		if w.stopAskShift {
+			v.status = strings.ReplaceAll(v.status, "Ctrl+X", "Shift+X")
+		}
+	}
+	if c := w.homeConsoleStatus(); c != nil && v.quit == "" && v.inboxPrompt == "" &&
+		(v.status == "" || c.focus != nil && (v.statusInput || v.status == consoleViewNote || w.homeThread() != nil)) {
+		if c.focus != nil {
+			c.keys = c.focus.keys && !w.composing()
+			c.draft = w.composer.Text()
+			if c.keys {
+				c.draft = c.focus.text
+			}
+		}
+		// A legacy card that is no longer drawn cannot take an answer.
+		w.boardUI.decisionRev, w.boardUI.homePauseRev = "", ""
+		w.typing.deliveryRev, w.typing.manualShown = "", manualTurn{}
+		if w.screen != nil {
+			w.screen.clock = headerClock{}
+		}
+		w.mountConsole(c)
+		return c.render(v, b, cols, rows)
+	}
+	if w.consoleMount != nil {
+		w.consoleMount.closeFirstUse()
+		w.consoleMount.blurAttention()
 	}
 	if w.screen != nil {
 		// Cache only the header inputs. Neither an elapsed second nor a
@@ -1031,6 +1069,21 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if w.handleHomePageKey(event) {
 		return true
 	}
+	if c := w.homeConsoleStatus(); c != nil && !w.boardUI.paletteKey {
+		c.panelHint = ""
+		if c.handleKey(event) {
+			c.closePanels()
+			return true
+		}
+		if c.focus != nil && c.keys && !c.editor.Open && !event.Burst &&
+			(isRune(event, 'i') || isRune(event, 's')) && w.consoleInputFree() {
+			w.consoleType(c)
+			if event.Rune == 's' {
+				w.openSay()
+			}
+			return true
+		}
+	}
 	if rev := w.boardUI.decisionRev; rev != "" && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {
 		// Re-check the exact card drawn before acting, including after
 		// the normal typing delay. A burst must not answer either card.
@@ -1064,11 +1117,14 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 		return true
 	}
+	// A repeated confirmation Enter belongs to the Board.
+	if at := w.typing.confirmEnterAt; event.Type == KeyEnter && !at.IsZero() && !event.At.Before(at) && event.At.Sub(at) < keySettle {
+		return true
+	}
+	if event.Type != KeyRune && w.consolePanelInput(ctx, event) {
+		return true
+	}
 	if event.Type == KeyEnter {
-		// A repeated confirmation Enter belongs to the Board.
-		if at := w.typing.confirmEnterAt; !at.IsZero() && !event.At.Before(at) && event.At.Sub(at) < keySettle {
-			return true
-		}
 		w.openChatFromBoard(ctx)
 		return true
 	}
@@ -1081,6 +1137,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	if !w.boardUI.paletteKey && event.Rune == 'a' {
 		d, ok := w.v2DecisionNow(time.Now())
 		if !ok || d.kind != decisionArchitecture {
+			if w.consolePanelInput(ctx, event) {
+				return true
+			}
 			return w.strayBoardKey(event)
 		}
 		w.settleKey(event, func() {
@@ -1096,6 +1155,16 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 			w.settleKey(event, func() { w.homeReportKey(ref) })
 			return true
 		}
+	}
+	if event.Rune == '?' && !event.Burst && w.consolePanelSession() != nil {
+		w.openBoardHelp()
+		return true
+	}
+	if event.Rune != 't' && w.consolePanelInput(ctx, event) {
+		return true
+	}
+	if w.consoleFirstUseInput(event) {
+		return true
 	}
 	if !w.boardUI.paletteKey && homeStrayRune(event.Rune) {
 		// Home has five keys. These live in the Ctrl+K palette and as typed
@@ -1115,7 +1184,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		b := w.boardV2()
 		p := homePrimaryOf(b, w.homeIn())
 		if !homeKeyShown(b, p, event.Rune) {
-			return false
+			return event.Rune == 't' && w.consolePanelInput(ctx, event)
 		}
 		switch event.Rune {
 		case 't':

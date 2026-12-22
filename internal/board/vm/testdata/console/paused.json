@@ -1,0 +1,15 @@
+{
+  "Mode": "auto",
+  "Run": "limit-paused",
+  "Attention": {
+    "Kind": "pause",
+    "Remaining": 0
+  },
+  "Status": {
+    "Tasks": null,
+    "ContextPct": null,
+    "Tokens": null,
+    "LimitsStale": true,
+    "ThermalGuard": false
+  }
+}

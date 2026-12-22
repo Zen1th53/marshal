@@ -1,0 +1,208 @@
+package console
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/rivo/uniseg"
+)
+
+// Render returns the dock's natural height, bounded by v.Rows. Reserve
+// these rows above the composer and give the remainder to ThreadView.
+// The caller applies its known-secret policy before supplying snapshots.
+func (a *Attention) Render(v ThreadView) []string {
+	a.shown = false
+	a.painted = nil
+	defer func() {
+		if !a.shown && !a.input.WantsText() {
+			a.cancel()
+		}
+	}()
+	if v.Cols <= 0 || v.Rows <= 0 {
+		return nil
+	}
+	var out []string
+	if w := a.warning; w.Suggestion != "" && (w.Reading != "" || w.Reason != "") {
+		for _, s := range []string{strings.TrimSpace(w.Reading + " " + w.Reason), w.Suggestion} {
+			if len(out) < v.Rows {
+				out = append(out, v.line(threadRow{text: attentionText(s), tone: threadWarn}))
+			}
+		}
+	}
+	if len(a.items) == 0 {
+		return out
+	}
+	width := v.Cols - 6
+	room := v.Rows - len(out) - 2
+	if width < 12 || room < 2 {
+		if len(out) < v.Rows {
+			out = append(out, v.line(threadRow{text: "waits on you", tone: threadAccent}))
+		}
+		return out
+	}
+	body := a.body(width)
+	foot := a.footer(v, width)
+	a.page = max(1, room-len(foot))
+	a.limit = max(0, len(body)-a.page)
+	a.offset = min(a.offset, a.limit)
+	end := min(len(body), a.offset+a.page)
+	rows := body[a.offset:end:end]
+	if len(rows)+len(foot) > room {
+		rows = append(rows, threadRow{text: "More space needed", tone: threadWarn})
+	} else {
+		a.shown = len(body) > 0 && a.current().Card.Title != ""
+		if len(rows)+len(foot) < room {
+			rows = append(rows, threadRow{})
+		}
+		rows = append(rows, foot...)
+	}
+	paint := func(s string, t threadTone) string {
+		if v.Plain {
+			return s
+		}
+		return v.paint(s, t)
+	}
+	bar, side := v.glyph("─", "-"), v.glyph("│", "|")
+	head := fmt.Sprintf("waits on you  %d of %d", a.index+1, len(a.items))
+	head = v.fit(head, width-1)
+	out = append(out, paint("  "+v.glyph("┌", "+")+bar+" ", threadDim)+paint(head, threadAccent)+
+		paint(" "+strings.Repeat(bar, width-1-uniseg.StringWidth(head))+v.glyph("┐", "+"), threadDim))
+	for _, r := range rows {
+		s := v.fit(r.text, width)
+		right := strings.Repeat(" ", width-uniseg.StringWidth(s)) + " " + side
+		out = append(out, paint("  "+side+" ", threadDim)+paint(s, r.tone)+paint(right, threadDim))
+	}
+	scroll := ""
+	if a.limit > 0 {
+		scroll = " j/k more "
+	}
+	out = append(out, paint("  "+v.glyph("└", "+")+strings.Repeat(bar, width+2-len(scroll))+scroll+v.glyph("┘", "+"), threadDim))
+	return out
+}
+
+func attentionText(s string) string {
+	return strings.ReplaceAll(threadClean(redaction.Private(s)), "\n", " ")
+}
+
+func (a *Attention) body(width int) []threadRow {
+	l := ThreadLayout{view: ThreadView{Cols: width + 2}}
+	add := func(s string, tone threadTone) {
+		if s != "" {
+			l.wrap(ThreadScroll{}, threadClean(redaction.Private(s)), "", tone)
+		}
+	}
+	it := a.current()
+	d := it.Card
+	add(d.Title, threadPrompt)
+	if a.diff {
+		f := it.Files[a.file]
+		add(fmt.Sprintf("File %d of %d  %s", a.file+1, len(it.Files), attentionText(f.Name)), threadAccent)
+		// Scrolling and note edits should not reprocess an entire file.
+		if a.diffRows == nil || a.diffWidth != width {
+			a.diffWidth = width
+			a.diffRows = append(l.rows, attentionDiffRows(f.Diff, width)...)
+		}
+		return a.diffRows
+	}
+	add(d.Summary, threadNormal)
+
+	add(d.ChangedNote, threadDim)
+	add(d.SelfApproval, threadWarn)
+	for _, line := range d.Lines {
+		tone := threadNormal
+		switch line.Tone {
+		case vm.ToneWarn:
+			tone = threadWarn
+		case vm.ToneBad:
+			tone = threadBad
+		case vm.ToneMuted:
+			tone = threadDim
+		case vm.ToneInfo:
+			tone = threadAccent
+		}
+		add(strings.TrimSpace(strings.Join([]string{line.Label, line.Text, line.Note}, " ")), tone)
+	}
+	if d.Plan != nil {
+		for _, task := range d.Plan.Tasks {
+			add(task.ID+" "+task.Title, threadPrompt)
+			for _, group := range [][]string{task.DependsOn, task.Files, task.Criteria, task.Checks} {
+				for _, s := range group {
+					add(s, threadDim)
+				}
+			}
+		}
+	}
+	return l.rows
+}
+
+func (a *Attention) footer(v ThreadView, width int) []threadRow {
+	var rows []threadRow
+	add := func(s string, t threadTone) { rows = append(rows, threadRow{text: s, tone: t}) }
+	if a.feedback != "" {
+		add(attentionText(a.feedback), threadWarn)
+	}
+	if a.input.WantsText() {
+		prompt := attentionText(a.input.Prompt())
+		if size := uniseg.StringWidth(prompt); size >= width {
+			g := uniseg.NewGraphemes(prompt)
+			end := 0
+			for size >= width-1 && g.Next() {
+				_, end = g.Positions()
+				size -= g.Width()
+			}
+			prompt = prompt[end:]
+			prompt = v.glyph("…", "~") + prompt
+		}
+		add(prompt+v.glyph("▍", "|"), threadAccent)
+		add("enter confirm  esc cancel", threadDim)
+		return rows
+	}
+	if a.choice.ID != "" {
+		add("enter "+attentionText(a.choice.Label)+"  esc cancel", threadAccent)
+		return rows
+	}
+	options := a.options()
+	a.painted = options
+	if !a.keys {
+		if len(options) > 0 || len(a.current().Files) > 0 || len(a.items) > 1 {
+			add("tab keys", threadAccent)
+		}
+		return rows
+	}
+	for _, o := range options {
+		add(o.key+" enter "+attentionText(o.choice.Label), threadAccent)
+	}
+	var nav []string
+	if len(a.items) > 1 {
+		nav = append(nav, "left/right pending")
+	}
+	if a.diff {
+		if len(a.current().Files) > 1 {
+			nav = append(nav, "[ ] files")
+		}
+		nav = append(nav, "esc close")
+	} else if len(a.current().Files) > 0 {
+		nav = append(nav, "d diff")
+	}
+	if len(nav) > 0 {
+		add(strings.Join(nav, "  "), threadAccent)
+	}
+	return rows
+}
+
+func attentionDiffRows(diff string, width int) []threadRow {
+	l := ThreadLayout{view: ThreadView{Cols: width + 2}}
+	for line := range strings.SplitSeq(strings.TrimSuffix(threadClean(redaction.Private(diff)), "\n"), "\n") {
+		tone := threadDim
+		if strings.HasPrefix(line, "+") {
+			tone = threadOK
+		}
+		if strings.HasPrefix(line, "-") {
+			tone = threadBad
+		}
+		l.wrap(ThreadScroll{}, line, "", tone)
+	}
+	return l.rows
+}

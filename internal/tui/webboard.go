@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -408,6 +409,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 			return server, nil
 		}
 	}
+	setup.Publish(setup.Check())
 	srv, err := webBoardStart(w.webBoardFrame, webBoardSink(w))
 	if err != nil {
 		return nil, err
@@ -419,6 +421,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	srv.ConfigureDisplay(w.webDisplaySource(settingsRev))
 	srv.ConfigureActionFailure(w.OperatorBoardFailure)
 	srv.ConfigureDetails(w.webDetailsSource())
+	srv.ConfigureThread(w.webThreadSource)
 	// The Team page asks for an explicit limits read when it opens and on
 	// Refresh limits; the polling service runs it off this request.
 	srv.ConfigureLimitsRefresh(w.polling.RefreshLimits)

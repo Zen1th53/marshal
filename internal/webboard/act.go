@@ -1,6 +1,7 @@
 package webboard
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -21,6 +22,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -247,6 +249,9 @@ func (s *Server) mint(f Frame, epoch uint64) *Act {
 	for _, k := range ActionKeys(f) {
 		a.Tokens[k] = s.actToken(card, epoch, k)
 	}
+	if binding := FirstUseBinding(f); binding != "" {
+		a.Tokens[FirstUseRecheck] = s.actToken(card, epoch, FirstUseRecheck+":"+binding)
+	}
 	a.Tokens[sayKey] = s.actToken(card, epoch, sayKey)
 	return a
 }
@@ -357,7 +362,8 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	var req actRequest
-	dec := json.NewDecoder(http.MaxBytesReader(w, q.Body, maxActBody))
+	var body bytes.Buffer
+	dec := json.NewDecoder(io.TeeReader(http.MaxBytesReader(w, q.Body, maxActBody), &body))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&req); err != nil {
 		var tooBig *http.MaxBytesError
@@ -370,6 +376,10 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
 		s.refuseAction(w, q, http.StatusBadRequest, "The action could not be read.")
+		return
+	}
+	if req.Op == "settings/set" && req.Payload.Key == settingscatalog.ConsolePreferenceKey && !uniqueConsoleFields(json.NewDecoder(&body)) {
+		s.refuseAction(w, q, http.StatusBadRequest, "Invalid Console request.")
 		return
 	}
 	if req.Action == refreshLimitsAction {
@@ -407,6 +417,12 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	a := Action{Card: req.Card, Text: req.Text, Confirmed: req.Confirmed}
 	name := req.Key
 	switch req.Action {
+	case FirstUseRecheck:
+		if req != (actRequest{Action: FirstUseRecheck, Card: req.Card, Token: req.Token}) {
+			s.refuseAction(w, q, http.StatusBadRequest, "Check again takes no arguments.")
+			return
+		}
+		a.Kind, name = FirstUseRecheck, FirstUseRecheck
 	case "key":
 		s.refuseAction(w, q, http.StatusBadRequest, "Key actions are no longer supported. Refresh the page and use a named action.")
 		return
@@ -471,6 +487,9 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 	case len(req.Token) != len(want) || !hmac.Equal([]byte(req.Token), []byte(want)):
 		s.refuseAction(w, q, http.StatusConflict, "This action was already sent or the page is out of date; look again.")
 		return
+	}
+	if a.Kind == FirstUseRecheck {
+		a.Revision = FirstUseBinding(f)
 	}
 	s.spend()
 	s.actMu.Unlock()

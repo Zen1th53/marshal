@@ -6,10 +6,13 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
 // PaletteAction represents a discoverable action in the Command Palette.
 type PaletteAction struct {
+	panel       *console.PanelItem
 	ID          string // e.g. "goal.edit"
 	Category    string // e.g. "GOAL", "TEAM", "POLICY", "SYSTEM"
 	Title       string // e.g. "Edit Goal & Objectives"
@@ -74,6 +77,12 @@ const (
 
 // CommandPalette manages the actions palette modal (Space / Ctrl+K).
 type CommandPalette struct {
+	// Installed only by the Console shell. Like the palette, the editor
+	// belongs to one workspace and survives closing the overlay.
+	consoleStatus *consoleStatus
+	panelNotice   *console.PanelItem
+	panelCount    int
+
 	theme    *Theme
 	active   bool
 	query    []rune
@@ -154,7 +163,7 @@ func (cp *CommandPalette) coreMode() bool {
 }
 
 func (cp *CommandPalette) totalCount() int {
-	return len(cp.actions) + len(cp.ctx.Selection) + len(cp.ctx.Others)
+	return cp.panelCount + len(cp.actions) + len(cp.ctx.Selection) + len(cp.ctx.Others)
 }
 
 func (cp *CommandPalette) boxWidth(width int) int {
@@ -285,7 +294,7 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 	case KeyEnter:
 		if len(cp.filtered) > 0 && cp.selected >= 0 && cp.selected < len(cp.filtered) {
 			action := cp.filtered[cp.selected]
-			if action.ID == "run.resume" && k.Burst {
+			if (action.ID == "run.resume" || action.panel != nil) && k.Burst {
 				return nil, false
 			}
 			if !action.Disabled {
@@ -304,6 +313,9 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 		return nil, false
 
 	case KeyDown:
+		if cp.panelNotice != nil && len(cp.filtered) == 0 {
+			return nil, false
+		}
 		if cp.selected < len(cp.filtered)-1 {
 			cp.selected++
 		} else {
@@ -335,6 +347,11 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 // other inbox actions), then core actions first on ties, then enabled before
 // disabled. The sort is stable, so one state always gives one order.
 func (cp *CommandPalette) filter() {
+	cp.panelNotice, cp.panelCount = nil, 0
+	if c := cp.consoleStatus; cp.active && c != nil && c.attention.w != nil && c.attention.w.consolePanelSession() == c {
+		defer cp.filterPanels(c)
+	}
+
 	raw := strings.TrimSpace(string(cp.query))
 	query := strings.ToLower(raw)
 	if query == "" && cp.coreCount() > 0 {
@@ -507,6 +524,9 @@ func (cp *CommandPalette) selMarker() string {
 }
 
 func (cp *CommandPalette) formatCoreCell(act PaletteAction, isSel bool, colW int) string {
+	if act.panel != nil {
+		return consolePanelLine(*act.panel, cp.theme, colW, isSel)
+	}
 	const keyW = 6
 	labelW := max(1, colW-2-keyW-2)
 	key := cp.padCell(act.coreKey(), keyW)
@@ -633,7 +653,7 @@ func (cp *CommandPalette) Render(width, height int) []string {
 				cp.theme.BoxVert,
 			))
 		}
-	} else if len(cp.filtered) == 0 {
+	} else if len(cp.filtered) == 0 && cp.panelNotice == nil {
 		emptyMsg := "  " + cp.theme.Colorize(cp.theme.Muted, "no matching actions")
 		lines = append(lines, fmt.Sprintf("%s %s%s",
 			cp.theme.BoxVert,
@@ -645,6 +665,10 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			act := cp.filtered[i]
 			isSel := i == cp.selected
 
+			if act.panel != nil {
+				lines = append(lines, cp.theme.BoxVert+" "+consolePanelLine(*act.panel, cp.theme, boxWidth-3, isSel)+cp.theme.BoxVert)
+				continue
+			}
 			catBadge := fmt.Sprintf("[%s]", act.Category)
 			title := cp.cleanText(act.Title)
 			// The right column shows the row's key; a row with none shows
@@ -685,6 +709,10 @@ func (cp *CommandPalette) Render(width, height int) []string {
 		}
 	}
 
+	if cp.panelNotice != nil {
+		lines = append(lines, cp.theme.BoxVert+" "+consolePanelLine(*cp.panelNotice, cp.theme, boxWidth-3, false)+cp.theme.BoxVert)
+	}
+
 	// Footer: the keys when the selected row can run, or that row's reason
 	// when it cannot.
 	var footerText string
@@ -692,6 +720,12 @@ func (cp *CommandPalette) Render(width, height int) []string {
 		footerText = " Enter run · ↑↓ choose · type to filter · Esc close "
 	} else {
 		footerText = " Enter run . Up/Dn choose . type to filter . Esc close "
+	}
+	if cp.panelNotice != nil && cp.selected < 0 {
+		footerText = " Esc close "
+		if len(cp.filtered) > 0 {
+			footerText = " Up/Dn choose action . Esc close "
+		}
 	}
 	if cp.selected >= 0 && cp.selected < len(cp.filtered) && cp.filtered[cp.selected].Disabled && cp.filtered[cp.selected].Reason != "" {
 		footerText = " " + cp.cleanText(cp.filtered[cp.selected].Reason) + " "
@@ -713,4 +747,39 @@ func (cp *CommandPalette) Render(width, height int) []string {
 	lines = append(lines, footer)
 
 	return lines
+}
+
+// Keep unavailable text outside the action and mouse lists. The legacy
+// Security view remains a separate Board action with its own permissions.
+func (cp *CommandPalette) filterPanels(c *consoleStatus) {
+	query := strings.TrimSpace(string(cp.query))
+	for _, item := range c.panelItems(true, query) {
+		if !item.Focusable() {
+			cp.panelNotice = &item
+			continue
+		}
+		if len(query) == 1 && query != strings.ToLower(query) {
+			continue
+		}
+		action := PaletteAction{Title: item.Label, Shortcut: strings.ToLower(item.Key), panel: &item}
+		action.Run = func(w *Workspace, ctx context.Context) {
+			if w.consolePanelSession() != c || c.actor != "owner" || c.panels == nil || !w.consoleAttentionFree() {
+				return
+			}
+			_, hint := c.panels.Choose(ctx, true, query, item)
+			c.panelHint = strings.ReplaceAll(hint, " A ", " a ")
+		}
+		if strings.EqualFold(query, item.Label) {
+			cp.filtered = slices.Insert(cp.filtered, 0, action)
+		} else {
+			cp.filtered = append(cp.filtered, action)
+		}
+		cp.panelCount++
+	}
+	if cp.panelNotice != nil && (len(cp.filtered) == 0 || strings.EqualFold(query, "security")) {
+		// Require deliberate navigation to any matching legacy command.
+		cp.selected = -1
+	} else if cp.selected < 0 {
+		cp.selected = 0
+	}
 }

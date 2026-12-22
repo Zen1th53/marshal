@@ -1,0 +1,17 @@
+{
+  "Mode": "manual",
+  "Run": "done-checked",
+  "Attention": null,
+  "Status": {
+    "Tasks": {
+      "Done": 1,
+      "Total": 1,
+      "Built": 0,
+      "Failed": 0
+    },
+    "ContextPct": null,
+    "Tokens": null,
+    "LimitsStale": false,
+    "ThermalGuard": false
+  }
+}

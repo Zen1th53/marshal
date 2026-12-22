@@ -35,6 +35,7 @@ type flowIn struct {
 	// run word, the inbox count, the stop) are reused so both Boards agree.
 	v                   boardVisual
 	planning, goalGiven bool
+	lateAnswer          bool // matching receipt seen at card selection after inbox capture
 	// ownerGoalSent: the owner's message after a closed run is the turn
 	// the planner runs now (ownerGoalSent in boardv2_collect_flow.go).
 	ownerGoalSent   bool
@@ -342,6 +343,8 @@ func flowNowLine(in flowIn) vm.NowLine {
 		n.EarlierRuns = in.earlierRunsSummary()
 	}
 	n.ManualDelivered = manualDeliveryShown(in)
+	// Skipped integrated tests are not a confirmed final check (1.0.6).
+	n.ManualDeliveryChecked = manualDeliveryChecked(in) && !in.run.FinalCheckSkipped
 	n.DeliveryBranch = cleanBoard(strings.TrimPrefix(in.run.TargetRef, "refs/heads/"))
 	n.ArchitecturePending = in.archPending
 	n.NotDeliveredBranch = notDeliveredBranch(in)
@@ -641,6 +644,10 @@ func notDeliveredBranch(in flowIn) string {
 	return cleanBoard(app.IntegrationBranch(in.panel.RunID, in.run))
 }
 
+func manualDeliveryChecked(in flowIn) bool {
+	return manualDeliveryShown(in) && !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != ""
+}
+
 func flowRunWork(in flowIn) string {
 	completion := "merged"
 	if slices.ContainsFunc(in.v.board.Events, marshal.IntegrationReusedHead) {
@@ -681,14 +688,14 @@ func flowRunWork(in flowIn) string {
 		if in.run.FinalCheckSkipped {
 			final = " · some integrated tests were not run"
 		}
-		if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
+		if manualDeliveryChecked(in) {
 			text += final
 		}
 		if in.lastRun && in.scopesManualRuns() {
 			if session := sessionMergedWords(in, c.merged, where); session != "" {
 				// Each delivered order closes its run: the session's total, not
 				// the last run's own "1 of 1".
-				if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
+				if manualDeliveryChecked(in) {
 					session += final
 				}
 				return session
@@ -745,10 +752,12 @@ func flowRunWork(in flowIn) string {
 // ownerAsk is one thing that waits for the owner. inbox marks the ones the
 // inbox counts.
 type ownerAsk struct {
-	line  string
-	inbox bool
-	kind  string
-	ref   string // the Inbox selection route and the target key
+	line        string
+	inbox       bool
+	kind        string
+	ref         string // the Inbox selection route and the target key
+	turn        bool   // the Manual command outside the inbox
+	blockedChat bool
 }
 
 // The refs of the inbox lines a click reaches (boardv2_mouse.go).
@@ -774,7 +783,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 	for _, it := range planApprovalFirst(v.board.Inbox, v.gates) {
 		ref, kind = v2RefInbox+it.Request.Key(), decisionInbox
 		line := inboxAskLine(it)
-		if in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory {
+		if in.optionalMemory(it) {
 			// Manual (default edition): the owner asked for no memory
 			// decision, and nothing waits on it. It is offered, never
 			// presented as a step the owner owes.
@@ -822,7 +831,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(true, turn.ask())
 	}
 	if in.chatBlocked > 0 {
-		add(false, "send or clear your unsent text in the Marshal chat")
+		out = append(out, ownerAsk{line: homeAskLine("send or clear your unsent text in the Marshal chat"), blockedChat: true})
 	}
 	if m := in.milestone; !in.hasRun && m != nil && m.OwnerTurn && len(out) == 0 {
 		if in.archPending && m.Step == stageArch {
@@ -836,7 +845,9 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(false, "plan refused "+goalElapsed(in.now.Sub(r.since))+" ago, no fix yet: open the Marshal chat")
 	}
 	if t := in.manualTurn; t != nil && t.broken == "" && t.step != "merge" {
-		add(false, t.ask())
+		if line := homeAskLine(t.ask()); line != "" {
+			out = append(out, ownerAsk{line: line, turn: true})
+		}
 	}
 	for _, line := range manualInboxAsks(in.run, turn) {
 		if !pausedMerge || line != turn.ask() {
@@ -849,6 +860,10 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(false, stallAsk(s, in.now))
 	}
 	return out
+}
+
+func (in flowIn) optionalMemory(it boardmodel.InboxItem) bool {
+	return in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory
 }
 
 // inboxAskLine is one permission request in a few words.
@@ -938,10 +953,13 @@ func (in flowIn) architectureBlocks() bool {
 }
 
 type fromYouItem struct {
-	rank fromYouUrgency
-	line string
-	ok   bool
-	card bool
+	source      vm.AttentionKind
+	rank        fromYouUrgency
+	line        string
+	ok          bool
+	card        bool
+	turn        bool
+	blockedChat bool
 }
 
 func fromYou(in flowIn) (string, bool) {
@@ -953,10 +971,12 @@ func fromYou(in flowIn) (string, bool) {
 // cards, so dismissed cards remain in the Inbox without taking over Home.
 func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	best := fromYouItem{rank: fromYouIdle, line: "nothing", ok: true}
-	pick := func(rank fromYouUrgency, line string, card ...bool) {
+	pick := func(rank fromYouUrgency, line string, card ...bool) bool {
 		if line != "" && rank < best.rank {
 			best = fromYouItem{rank: rank, line: line, card: len(card) > 0 && card[0]}
+			return true
 		}
+		return false
 	}
 	pause := in.pauseLine()
 	if in.run.FinalCheckRefused() {
@@ -984,8 +1004,8 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	pick(fromYouPause, pause, needsReview)
 	// A provider dialog cannot take the owner's Manual key. Home
 	// shows the dialog alongside the command in that case.
-	if in.manualTurn == nil {
-		pick(fromYouQuestion, in.chatPrompt)
+	if in.manualTurn == nil && pick(fromYouQuestion, in.chatPrompt) {
+		best.source = vm.AttentionChat
 	}
 	archBlocks := in.architectureBlocks()
 	if b != nil && b.Decision != nil {
@@ -1002,8 +1022,8 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		}
 		pick(decisionUrgency(d.Kind, d.AnswerPending, archBlocks), line, true)
 	}
-	if in.chatAsked && in.chatBlocked == 0 {
-		pick(fromYouQuestion, vm.ChatAskedLine)
+	if in.chatAsked && in.chatBlocked == 0 && pick(fromYouQuestion, vm.ChatAskedLine) {
+		best.source = vm.AttentionChat
 	}
 	if in.plannerError == marshalChatEndedLine && !in.chatBlocksPlanning() {
 		// A run goes on without the chat, but the owner is told it ended and
@@ -1028,8 +1048,11 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		pick(decisionUrgency(decisionArchitecture, false, archBlocks), in.archReviewFailed, archCard)
 	}
 	for _, ask := range ownerAsks(in) {
-		if b == nil || ask.kind == "" {
-			pick(decisionUrgency(ask.kind, false, archBlocks), ask.line)
+		if (b == nil || ask.kind == "") && pick(decisionUrgency(ask.kind, false, archBlocks), ask.line) {
+			best.source, best.turn, best.blockedChat = vm.AttentionOwner, ask.turn, ask.blockedChat
+			if ask.inbox {
+				best.source = vm.AttentionInbox
+			}
 		}
 	}
 	if best.rank == fromYouIdle && in.run.FinalFixTask != "" && in.run.State != marshal.Closed {
@@ -1213,6 +1236,7 @@ func flowInbox(in flowIn) vm.Inbox {
 		if clear {
 			line = "Check the run for the next action"
 		}
+		ib.Fallback = true
 		ib.Count = 1
 		ib.Lines = append(ib.Lines, line)
 		ib.Refs = append(ib.Refs, "")

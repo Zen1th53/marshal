@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -39,6 +40,8 @@ func waitSQLiteRetry(ctx context.Context, attempt int) error {
 }
 
 type Store struct {
+	// Only known terminal outcomes whose journal update failed.
+	consoleReceipts  sync.Map // consoleReceiptKey -> *pendingConsoleReceipt
 	db               *sql.DB
 	architectureFile *architectureSQLiteFile
 	sanitizer        evidence.Sanitizer

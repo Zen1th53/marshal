@@ -26,20 +26,27 @@ const flagMarker = "[redacted]"
 // Private masks personal values in worker-originated text: values of
 // sensitive command-line flags, the home folder, e-mail addresses, and every
 // secret RedactAll recognises. It is idempotent: Private(Private(s)) == Private(s).
-func Private(text string) string { return private(text, 0) }
+func Private(text string) string {
+	home, _ := os.UserHomeDir()
+	return private(text, strings.TrimRight(home, "/"), 0)
+}
 
-func private(text string, depth int) string {
+// PrivateWithoutHome applies Private's rules without consulting the process
+// environment. Standard home paths still match, even in nested JSON strings.
+func PrivateWithoutHome(text string) string { return private(text, "", 0) }
+
+func private(text, home string, depth int) string {
 	var out, block strings.Builder
 	flush := func() {
 		if block.Len() > 0 {
-			out.WriteString(maskBlock(block.String()))
+			out.WriteString(maskBlock(block.String(), home))
 			block.Reset()
 		}
 	}
 	for _, line := range strings.SplitAfter(text, "\n") {
 		if t := strings.TrimSpace(line); depth < 4 && (strings.HasPrefix(t, "{") || strings.HasPrefix(t, "[")) && json.Valid([]byte(t)) {
 			flush()
-			out.WriteString(privateJSON(line, depth))
+			out.WriteString(privateJSON(line, home, depth))
 			continue
 		}
 		block.WriteString(maskFlags(line))
@@ -50,7 +57,7 @@ func private(text string, depth int) string {
 
 // privateJSON masks each string literal of a valid JSON line, keeping the
 // rest of the bytes, so the line stays valid and unchanged when nothing is masked.
-func privateJSON(line string, depth int) string {
+func privateJSON(line, home string, depth int) string {
 	var b strings.Builder
 	var stack []byte // open containers; the value after a flag is masked only in '['
 	pending := false // the next value belongs to a sensitive key or flag
@@ -92,7 +99,7 @@ func privateJSON(line string, depth int) string {
 		if pending && !isKey && (!inArray || !strings.HasPrefix(dec, "--")) {
 			m = maskedValue(dec)
 		} else {
-			m = private(dec, depth+1)
+			m = private(dec, home, depth+1)
 		}
 		pending = inArray && isSensitiveFlag(dec) || isKey && keyNamePattern.MatchString(dec)
 		if m == dec {
@@ -115,12 +122,11 @@ func isSensitiveFlag(s string) bool {
 	return (d == 2 || d == 1 && len(name) >= 2) && sensitiveFlagName.MatchString(name)
 }
 
-func maskBlock(block string) string {
+func maskBlock(block, home string) string {
 	// Scrub URL credentials before the email matcher can mask their host
 	// and leave the credential prefix behind.
 	block = RedactAll(block)
-	if home, _ := os.UserHomeDir(); strings.TrimRight(home, "/") != "" {
-		home = strings.TrimRight(home, "/")
+	if home != "" {
 		block = maskExactHome(block, home)
 		block = maskExactHome(block, strings.ReplaceAll(home, "/", `\/`))
 	}

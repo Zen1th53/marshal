@@ -1,0 +1,13 @@
+   ┌─ waits on you ───────────────────────────────────────────────────────────┐
+   │ Engines on this machine                                                  │
+   │ ✓ Claude          ready                                                  │
+   │ ✗ Codex           missing                                                │
+   │ ? Antigravity     unknown                                                │
+   │ ✓ OpenCode (worker only) ready                                           │
+   │                                                                          │
+   │ codex was not found on PATH.                                             │
+   │ Run this yourself in a shell.                                            │
+   │ $ npm i -g @openai/codex  c copy                                         │
+   │                                                                          │
+   │ 1 Check again                                                            │
+   └──────────────────────────────────────────────────────────────────────────┘
