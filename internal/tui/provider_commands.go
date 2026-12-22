@@ -191,6 +191,9 @@ func nearestCommand(typed string, names []string) string {
 	if typed == "" {
 		return ""
 	}
+	names = slices.Clone(names)
+	slices.Sort(names) // a name given twice would count as two
+	names = slices.Compact(names)
 	bare := make([]string, len(names))
 	for i, name := range names {
 		bare[i] = strings.ToLower(strings.TrimPrefix(name, "/"))

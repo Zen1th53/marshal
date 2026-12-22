@@ -937,6 +937,7 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	if rows >= 8 {
 		out = append(out, w.vitalsRow(th, cols))
 	}
+	secrets := w.consoleThreadSecrets()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := chatStyle(th)
@@ -951,13 +952,6 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	s.view.SetHint(hint)
 	card := s.cardLocked(cols, st)
 	card = card[:min(len(card), max(0, rows-len(out)-4))]
-	sep := " · "
-	if th != nil && !th.Unicode {
-		sep = " - "
-	}
-	if doing := conversationActivity(s.facts, sep); doing != "" && rows-len(out)-len(card) > 5 {
-		card = append(card, st.Dim(" "+Truncate(w.composerSafe(doing), max(1, cols-1))))
-	}
 	var now handCard
 	if len(card) > 0 {
 		now = s.cardNowLocked()
@@ -965,9 +959,18 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	if now != s.drawn {
 		s.drawn, s.drawnAt = now, time.Now()
 	}
-	body, _, col := s.view.Render(cols, rows-len(out)-len(card), st)
+	sep := " · "
+	if th != nil && !th.Unicode {
+		sep = " - "
+	}
+	above := slices.Clone(card)
+	if doing := conversationActivity(s.facts, sep); doing != "" && rows-len(out)-len(card) > 5 {
+		doing = redactChatText(cleanBoard(doing), secrets)
+		above = append(above, st.Dim(" "+Truncate(doing, max(1, cols-1))))
+	}
+	body, _, col := s.view.Render(cols, rows-len(out)-len(above), st)
 	if n := len(body); n > 0 {
-		out = append(append(append(out, body[:n-1]...), card...), body[n-1])
+		out = append(append(append(out, body[:n-1]...), above...), body[n-1])
 	}
 	return out, len(out), col
 }
