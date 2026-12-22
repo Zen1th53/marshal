@@ -64,7 +64,8 @@ type Options struct {
 	Meta map[string]any
 	// Choices are set in every new process before its session is handed over.
 	// The launch fails unless the agent confirms each of them. A later
-	// Configure of the same option replaces the choice here.
+	// Configure of the same option replaces the choice here; after another
+	// model, the level is the one the agent then has.
 	Choices []chattransport.Choice
 	// Accept, when set, can refuse the version the agent names. "" means that
 	// it names none.

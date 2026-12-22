@@ -186,7 +186,7 @@ func TestLaunchChoices(t *testing.T) {
 	set := []string{"session/set_config_option", "session/set_config_option", "session/set_config_option"}
 
 	a := newAgent(canBoth)
-	a.options = synthOptions("m1", "low", "ask")
+	a.options, a.plain = synthOptions("m1", "low", "ask"), "m3"
 	s, err := open(a, choices)
 	if err != nil {
 		t.Fatal(err)
@@ -196,19 +196,20 @@ func TestLaunchChoices(t *testing.T) {
 	}
 	sameJSON(t, a.params(t, "session/new"), `{"cwd":"/project","mcpServers":[],"_meta":{"vendor":{"append":"Be brief."}}}`)
 	sameJSON(t, a.params(t, "session/set_config_option"), `{"sessionId":"new-session","configId":"model","value":"m2"}`)
-	chosen := func(model string) {
+	chosen := func(model, level string) {
 		t.Helper()
 		if o := expect(t, s, " session"); o.Event.Model != model {
 			t.Fatalf("handed over with model %q", o.Event.Model)
 		}
-		if f := facts(t, s, ""); f.Model.Current != model || f.Model.ChosenBy != chattransport.ChosenByOwner || f.Level.Current != "high" || f.Mode.Current != "auto" {
+		if f := facts(t, s, ""); f.Model.Current != model || f.Model.ChosenBy != chattransport.ChosenByOwner || f.Level.Current != level || f.Mode.Current != "auto" {
 			t.Fatalf("%+v", f)
 		}
 	}
-	chosen("m2")
+	chosen("m2", "high")
 
 	// A new process starts with its own settings, so all are sent again. The
-	// owner's later choice counts, not the first one.
+	// owner's later choice counts, not the first one, and its model has no level
+	// to ask for.
 	ctx := timeout(t, patience)
 	if err := s.Configure(ctx, chattransport.Choice{Option: chattransport.OptionModel, Value: "m3"}); err != nil {
 		t.Fatal(err)
@@ -220,12 +221,12 @@ func TestLaunchChoices(t *testing.T) {
 	if err := s.Resume(ctx, chattransport.SessionRef{ID: "saved"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := a.methods()[before:]; !slices.Equal(got, append([]string{"initialize", "session/resume"}, set...)) {
+	if got := a.methods()[before:]; !slices.Equal(got, append([]string{"initialize", "session/resume"}, set[:2]...)) {
 		t.Fatalf("Marshal sent %q", got)
 	}
 	sameJSON(t, a.params(t, "session/resume"), `{"sessionId":"saved","cwd":"/project","mcpServers":[]}`)
 	expect(t, s, " exit synthetic exited: exit status 1 (error)")
-	chosen("m3")
+	chosen("m3", "")
 
 	// Nothing is handed over unless the agent confirms the choice.
 	for name, c := range map[string]struct {

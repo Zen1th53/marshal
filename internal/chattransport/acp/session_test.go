@@ -37,6 +37,7 @@ type scriptedAgent struct {
 	extra    object               // more fields of the reply that opens a session
 	info     object               // agentInfo
 	stuck    bool                 // it accepts choices and keeps its own
+	plain    string               // a model that has no levels
 	facts    *chattransport.Facts // said while the next Resume replaces the process
 	crash    map[sessiontest.Step]bool
 	launches []string
@@ -409,6 +410,9 @@ func (p *agentProcess) serve(m message) {
 			if o["id"] == in.ConfigID && !a.stuck {
 				o["currentValue"] = in.Value
 			}
+		}
+		if in.Value == a.plain {
+			p.options = slices.DeleteFunc(p.options, func(o object) bool { return o["category"] == "thought_level" })
 		}
 		now := copyOptions(p.options)
 		p.mu.Unlock()

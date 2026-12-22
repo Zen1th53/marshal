@@ -439,12 +439,18 @@ func (s *Session) Configure(ctx context.Context, c chattransport.Choice) error {
 	}, func(now chattransport.Facts) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		// The next process must not go back to the choice before this one.
+		if current(now, c.Option) != c.Value {
+			return nil
+		}
+		// The next process must not go back to the choice before this one, nor
+		// be asked for a level that the new model does not have.
 		for i := range s.choices {
-			if s.choices[i].Option == c.Option && current(now, c.Option) == c.Value {
-				s.choices[i].Value = c.Value
+			o := s.choices[i].Option
+			if o == c.Option || o == chattransport.OptionLevel && c.Option == chattransport.OptionModel {
+				s.choices[i].Value = current(now, o)
 			}
 		}
+		s.choices = slices.DeleteFunc(s.choices, func(c chattransport.Choice) bool { return c.Value == "" })
 		return nil
 	})
 	if errors.Is(err, errNotSent) {
