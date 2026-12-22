@@ -35,6 +35,10 @@ function createConsoleProvider(composer, board, sent) {
 
   const input = composer.element.querySelector("textarea"), row = input.parentElement;
   const above = make("div", "cp-above");
+  // What goes on beside the answer: the to-do list, sub-agents, commands.
+  const doing = button("cp-doing", "", () => open("about", doing));
+  doing.setAttribute("aria-haspopup", "dialog");
+  doing.hidden = true;
   const menu = make("div", "cp-menu");
   menu.id = "cp-menu";
   menu.hidden = true;
@@ -44,7 +48,7 @@ function createConsoleProvider(composer, board, sent) {
   menuSaid.setAttribute("role", "status");
   menuSaid.hidden = true;
   const chips = make("div", "cc-queue cp-pictures");
-  above.append(menu, menuSaid, chips);
+  above.append(doing, menu, menuSaid, chips);
   const bar = make("div", "cp-bar");
   const pick = {};
   for (const kind of Object.keys(kinds)) {
@@ -57,7 +61,7 @@ function createConsoleProvider(composer, board, sent) {
   file.multiple = true;
   file.hidden = true;
   const picture = button("cp-pick", "Add a picture", () => canPicture() && file.click());
-  const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, input.value));
+  const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
   bar.append(pick.model, pick.level, pick.mode, picture, add, file, line);
@@ -71,7 +75,8 @@ function createConsoleProvider(composer, board, sent) {
   input.setAttribute("aria-autocomplete", "list");
 
   let conversation = "", facts = null, owner = false, online = false, disposed = false;
-  let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", listed = "";
+  let most = 0, hinted = "";    // the Board's limit for a message; a draft that was questioned once
+  let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]", listed = "";
   let setting = null;          // the pick that waits for the provider
   let pictures = [];           // {file, id, request, conversation}
   let unsure = null;           // a message whose answer was lost: {key, id}
@@ -153,6 +158,38 @@ function createConsoleProvider(composer, board, sent) {
     return null;
   }
 
+  // The nearest command to a mistyped one, by Marshal's rule in the terminal: a
+  // beginning that fits only one, else at most two wrong letters.
+  function meant(name) {
+    const low = name.toLowerCase(), prefix = provider + ":";
+    const all = new Set((place?.names || []).map(n => n.toLowerCase()));
+    if (!all.size) return "";
+    for (const c of facts?.commands || []) {
+      const own = c.name.toLowerCase();
+      all.add(all.has(own) ? prefix + own : own);
+      if (low === own || low === prefix + own) return "";
+    }
+    if (all.has(low)) return "";
+    const starts = [...all].filter(n => low.length > 2 && n.startsWith(low));
+    if (starts.length === 1) return starts[0];
+    let near = "", best = low.length < 4 ? 2 : 3;
+    for (const n of all) {
+      const d = Math.abs(n.length - low.length) < best ? distance(low, n) : best;
+      if (d < best) [near, best] = [n, d];
+    }
+    return near;
+  }
+  // Wrong, missing, extra and swapped letters.
+  function distance(a, b) {
+    const d = Array.from({length: a.length + 1}, (_, i) => [i]);
+    for (let j = 1; j <= b.length; j++) d[0][j] = j;
+    for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+    return d[a.length][b.length];
+  }
+
   // Names what a repeated press means: the same words and pictures are the same
   // message as long as nobody knows whether it arrived.
   async function once(key, send) {
@@ -168,13 +205,27 @@ function createConsoleProvider(composer, board, sent) {
     if (pictures.length) {
       return command ? {message: "Pictures go with a message, not with a command. Remove them first."} : sendPictures(draft);
     }
-    if (!command) return null;
+    // The Board's own way takes short messages only. This one takes them whole.
+    if (!command) return owner && most && draft.length > most ? sendWhole(draft) : null;
     if (!place) await here();
     const call = called(draft);
-    if (!call) return null;
+    if (!call) {
+      // A path is no command. The same line a second time is meant as it is.
+      const name = /^\/([a-z][\w:.-]*)(?:\s|$)/i.exec(draft.trim())?.[1];
+      const near = name && hinted !== draft ? meant(name) : "";
+      hinted = near ? draft : "";
+      return near ? {message: "Not sent: there is no /" + name + ". Did you mean /" + near + "? Send it again to send it as it is."} : null;
+    }
     if (call.reason) return {message: call.reason};
     const back = sent("/" + call.name + (call.text ? " " + call.text : ""));
     const answer = await once(JSON.stringify([conversation, draft]), id => request({action: "command", value: call.name, text: call.text}, id));
+    if (answer.status !== "done") back();
+    return result(answer);
+  }
+
+  async function sendWhole(draft) {
+    const back = sent(draft);
+    const answer = await once(JSON.stringify([conversation, draft, []]), id => request({action: "send", text: draft}, id));
     if (answer.status !== "done") back();
     return result(answer);
   }
@@ -432,6 +483,27 @@ function createConsoleProvider(composer, board, sent) {
     return "";
   }
 
+  // The line above the box, only with what the provider said.
+  function drawDoing() {
+    const todo = facts?.todo || [], done = todo.filter(t => t.state === "done").length;
+    const now = todo.find(t => t.state === "running") || todo.find(t => t.state !== "done");
+    const parts = [];
+    if (todo.length && (now || running())) parts.push(done + " of " + todo.length + (now ? " · " + now.step : " done"));
+    // A provider that does not say which kind it is has helpers.
+    const count = {agent: 0, background: 0, "": 0};
+    for (const h of facts?.helpers || []) if (h.state === "running") count[h.kind in count ? h.kind : ""]++;
+    const many = (n, one) => n + " " + one + (n === 1 ? "" : "s");
+    if (count.agent) parts.push(many(count.agent, "sub-agent"));
+    if (count[""]) parts.push(many(count[""], "helper") + " running");
+    if (count.background) parts.push(many(count.background, "background command") + (running() ? " running" : " still running"));
+    const key = JSON.stringify(parts);
+    if (key === drawnDoing) return;
+    drawnDoing = key;
+    doing.hidden = !parts.length;
+    doing.replaceChildren(...parts.map(text => make("span", "", text)));
+    doing.setAttribute("aria-label", "About this conversation: " + parts.join(", "));
+  }
+
   function paint() {
     if (!shown) return;
     const key = JSON.stringify([shown, facts, place, at, owner, online, setting?.kind]);
@@ -577,7 +649,7 @@ function createConsoleProvider(composer, board, sent) {
       facts?.signedIn === false ? "not signed in" : facts?.plan || "plan ?"
     ];
     if (facts?.account) parts.push(facts.account);
-    const writes = owner && !!input.value.trim() && !/^\s*\//.test(input.value) && !pictures.length;
+    const writes = owner && !!input.value.trim() && !/^\s*\//.test(composer.text()) && !pictures.length;
     const key = JSON.stringify([parts, setting?.kind, owner, online, Object.keys(kinds).map(chosen), running(), facts?.can?.steer, writes]);
     if (key !== drawnBar) {
       drawnBar = key;
@@ -617,6 +689,7 @@ function createConsoleProvider(composer, board, sent) {
     if ((now?.id || "") !== conversation) {
       conversation = now?.id || "";
       setting = place = unsure = left = null;
+      hinted = "";
       asked = 0;
       said.textContent = "";
       shut();
@@ -626,6 +699,10 @@ function createConsoleProvider(composer, board, sent) {
     provider = (facts?.provider || frame.marshal?.provider || "").trim().toLowerCase();
     owner = !!frame.act;
     mode = frame.console?.mode || "";
+    most = frame.act?.sayMax || 0;
+    // The composer's own buttons stand in this bar while there is one.
+    if (conversation && composer.tools.parentElement !== bar) bar.insertBefore(composer.tools, line);
+    else if (!conversation && composer.tools.parentElement === bar) composer.element.append(composer.tools);
     above.hidden = bar.hidden = said.hidden = notes.hidden = !conversation;
     if (!conversation) return state;
     // The agent can have changed the branch.
@@ -633,6 +710,7 @@ function createConsoleProvider(composer, board, sent) {
     wasRunning = !!running();
     settle();
     draw();
+    drawDoing();
     drawNotes();
     const list = JSON.stringify(facts?.commands || null);
     if (list !== listed) {
@@ -645,7 +723,12 @@ function createConsoleProvider(composer, board, sent) {
     return state;
   }
 
-  const onInput = () => { left = null; look(); draw(); };
+  const onInput = e => {
+    // The page itself put an earlier message or a draft there: no menu for it.
+    left = e?.recalled ? input.value.slice(0, input.selectionStart) : null;
+    look();
+    draw();
+  };
   const onCaret = e => { if (e.type === "click" || /^(Arrow(Left|Right)|Home|End)$/.test(e.key)) look(); };
   const onBlur = () => shut();
   const onPaste = e => {

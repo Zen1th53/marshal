@@ -344,6 +344,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		cancel()
 		return nil, nil, fmt.Errorf("start %s: %w", n.Provider, err)
 	}
+	startedAt := time.Now()
 	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
 	if err := workerterminal.Started(runCtx, cmd); err != nil {
 		_ = processgroup.Stop(cmd)
@@ -366,6 +367,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		defer cleanup()
 		defer closeScratch()
 		err := cmd.Wait()
+		took := time.Since(startedAt)
 		closeGate()
 		if runCtx.Err() == nil {
 			if cause := worker.ProcessInterruption(cmd.ProcessState, sleepAtStart); cause != 0 {
@@ -422,7 +424,11 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			}
 		}
 		// One record holds both: a second one would make the effort ambiguous.
-		if usage := nativeUsage(n.Provider, stdout, &agyCalls); startEffort != "" || usage.Reported && req.Task.PlanTaskID != "" {
+		usage := nativeUsage(n.Provider, stdout, &agyCalls)
+		if req.Task.PlanTaskID != "" {
+			usage.DurationMs = took.Milliseconds()
+		}
+		if startEffort != "" || req.Task.PlanTaskID != "" {
 			observation := execution.ProviderObservation{Provider: n.Provider, StartEffort: startEffort, RunID: req.RunID, TaskID: req.Task.PlanTaskID, TimingBasis: "unknown", Usage: usage}
 			if err := execution.ValidateProviderObservation(&observation); err == nil {
 				raw, _ := json.Marshal(observation)

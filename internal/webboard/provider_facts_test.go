@@ -3,6 +3,7 @@ package webboard
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os/exec"
@@ -31,7 +32,7 @@ func TestProviderFunctionsAreTheOwnersAlone(t *testing.T) {
 			return control.SessionReply{State: control.Completed, Facts: &control.SessionFacts{Model: control.Choices{Current: "other"}}}, nil
 		},
 		Send: func(_ context.Context, conversation, request, text string, pictures []control.Ref) error {
-			sent = append(sent, conversation+" "+request+" "+text+" "+string(pictures[0]))
+			sent = append(sent, conversation+" "+request+" "+text+" "+fmt.Sprint(pictures))
 			return nil
 		},
 		Here: func(context.Context) ProviderPlace {
@@ -79,6 +80,7 @@ func TestProviderFunctionsAreTheOwnersAlone(t *testing.T) {
 		"a picture too large":  first(post(s, picturePath+"?conversation=chat-1&request=r2", own(s), s.token, "image/png", strings.NewReader(strings.Repeat("x", control.MaxAttachmentBytes+1)))),
 		"no picture":           first(post(s, picturePath+"?conversation=chat-1&request=r2", own(s), s.token, "text/html", strings.NewReader("x"))),
 		"no words":             first(post(s, providerPath, own(s), s.token, plain, body("chat-1", "send", map[string]any{"pictures": []string{"pic-1"}}))),
+		"a command":            first(post(s, providerPath, own(s), s.token, plain, body("chat-1", "send", map[string]any{"text": "/goal x"}))),
 	} {
 		if code < 400 {
 			t.Errorf("%s was answered with %d", what, code)
@@ -102,7 +104,7 @@ func TestProviderFunctionsAreTheOwnersAlone(t *testing.T) {
 			t.Errorf("%s: %d %s, want %s", c.path, code, got, c.want)
 		}
 	}
-	if len(sent) != 1 || sent[0] != "chat-1 r1 look pic-1" {
+	if len(sent) != 1 || sent[0] != "chat-1 r1 look [pic-1]" {
 		t.Errorf("the message with a picture was sent as %q", sent)
 	}
 }
