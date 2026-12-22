@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,7 +48,7 @@ func StartWorkerSession(ctx context.Context, provider, binary string, args, env 
 		env = append(env[:len(env):len(env)], LaunchKeyEnv+"="+key)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	s := &WorkerSession{ctx: ctx, cancel: cancel, record: io.Discard, release: func() error { return nil }, ended: make(chan struct{})}
+	s := &WorkerSession{ctx: ctx, cancel: cancel, release: func() error { return nil }, ended: make(chan struct{})}
 	undo := []func(){cancel}
 	fail := func(err error) (*WorkerSession, error) {
 		for i := len(undo) - 1; i >= 0; i-- {
@@ -72,11 +73,13 @@ func StartWorkerSession(ctx context.Context, provider, binary string, args, env 
 	s.attempt = recordAttempt(provider, req)
 	undo = append(undo, s.attempt.discard)
 	cmd.Stdout = untilClosed{out}
-	if s.attempt == nil {
-		cmd.Stderr = &s.tail
-	} else {
-		s.record = s.attempt.log.Stdout()
-		cmd.Stderr = io.MultiWriter(s.attempt.log.Stderr(), &s.tail)
+	// What the worker says to Marshal is a protocol. The host's window, meter
+	// and filter get the worker's record of its work in its place, which is
+	// what the command of a Native worker prints.
+	shown := &exec.Cmd{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &s.tail}
+	if s.attempt != nil {
+		shown.Stdout = s.attempt.log.Stdout()
+		shown.Stderr = io.MultiWriter(s.attempt.log.Stderr(), &s.tail)
 	}
 	if key != "" {
 		s.release, s.close, err = wrapHeld(cmd)
@@ -92,11 +95,12 @@ func StartWorkerSession(ctx context.Context, provider, binary string, args, env 
 	if req.Manual && marshal.ManualSafeguardsOptional {
 		terminal = workerterminal.WithOutputFilter(ctx, redaction.Private)
 	}
-	closeTerminal, err := workerterminal.Attach(terminal, cmd)
+	closeTerminal, err := workerterminal.Attach(terminal, shown)
 	if err != nil {
 		return fail(err)
 	}
 	undo = append(undo, closeTerminal)
+	s.record, cmd.Stderr = shown.Stdout, shown.Stderr
 	s.clean = func() { closeTerminal(); closeScratch() }
 	if err := processgroup.Start(cmd); err != nil {
 		return fail(fmt.Errorf("start %s: %w", provider, err))
@@ -176,9 +180,9 @@ func (s *WorkerSession) Kill() error {
 	return nil
 }
 
-// Record takes the worker's own record of its work, one JSON event per line,
-// which LastAttempt can read after a crash of Marshal. Writing to it never
-// fails.
+// Record takes the worker's own record of its work, one JSON event per line.
+// The host shows it, and LastAttempt can read it after a crash of Marshal.
+// Writing to it never fails.
 func (s *WorkerSession) Record(line []byte) { _, _ = s.record.Write(line) }
 
 // Release opens the startup barrier.

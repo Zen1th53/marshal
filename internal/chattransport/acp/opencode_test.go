@@ -460,11 +460,11 @@ func TestHelpers(t *testing.T) {
 	expect(t, s, "t2 result")
 }
 
-// TestWorkerHelpers reads the form that OpenCode uses when nobody asked for
-// more: marked updates of the conversation.
-func TestWorkerHelpers(t *testing.T) {
+// TestMarkedHelpers reads the form that OpenCode uses when it does not know the
+// request for more: marked updates of the conversation.
+func TestMarkedHelpers(t *testing.T) {
 	a := syntheticOpenCode()
-	s := New(Options{Name: "OpenCode", Helpers: OpenCodeWorkerHelpers()}, chattransport.DriverOptions{Runner: a})
+	s := New(Options{Name: "OpenCode", Helpers: &Helpers{Mark: openCodeChild, Made: openCodeMade}}, chattransport.DriverOptions{Runner: a})
 	t.Cleanup(func() { _ = s.Close() })
 	if err := s.Start(timeout(t, patience), launch()); err != nil {
 		t.Fatal(err)

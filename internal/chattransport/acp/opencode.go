@@ -54,17 +54,18 @@ func NewOpenCode(o OpenCodeOptions, d chattransport.DriverOptions) chattransport
 		Questions:   true,
 		OwnAnswer:   "_custom",
 		Steer:       &Steering{Method: "_session/steering", Offered: openCodeSteers, Taken: openCodeTook},
-		Helpers: &Helpers{
-			Capability: openCodeChildren, Method: "opencode/session/child_update",
-			Mark: openCodeChild, Made: openCodeMade,
-		},
+		Helpers:     OpenCodeHelpers(),
 	}, d)
 }
 
-// OpenCodeWorkerHelpers reads the sub-agents of a worker. It asks for nothing,
-// so OpenCode reports only what they do during the turn.
-func OpenCodeWorkerHelpers() *Helpers {
-	return &Helpers{Mark: openCodeChild, Made: openCodeMade}
+// OpenCodeHelpers reads OpenCode's sub-agents. Their call returns at once and
+// they work on after the turn, so OpenCode is asked to report them for as long
+// as they run.
+func OpenCodeHelpers() *Helpers {
+	return &Helpers{
+		Capability: openCodeChildren, Method: "opencode/session/child_update",
+		Mark: openCodeChild, Made: openCodeMade,
+	}
 }
 
 func openCodeSteers(meta json.RawMessage) bool {

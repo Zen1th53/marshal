@@ -6,12 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -175,6 +178,27 @@ func syntheticAgent(does string) {
 				update(object{"sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed", "rawOutput": object{"metadata": object{"sessionID": "ses-2"}}})
 				finish("The work is done.")
 				continue
+			case "delegates-on":
+				if prompts > 1 {
+					finish("All parts are done.")
+					continue
+				}
+				child := func(params object) {
+					params["rootSessionId"], params["childSessionId"], params["title"] = "ses-1", "ses-2", "Second part"
+					say(object{"method": "opencode/session/child_update", "params": params})
+				}
+				child(object{"type": "status", "status": "created"})
+				update(object{"sessionUpdate": "tool_call", "toolCallId": "call-1", "name": "subagent", "rawInput": object{"agent": "build"}})
+				update(object{"sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed", "rawOutput": object{"metadata": object{"sessionID": "ses-2"}}})
+				text("m-1", "A helper works on it.")
+				done("end_turn")
+				time.Sleep(300 * time.Millisecond)
+				if os.WriteFile("second.txt", []byte("helper\n"), 0o644) != nil {
+					os.Exit(8)
+				}
+				child(object{"type": "update", "update": object{"sessionUpdate": "agent_message_chunk", "messageId": "c-1", "content": object{"type": "text", "text": "I am the helper."}}})
+				child(object{"type": "status", "status": "completed"})
+				text("m-2", "The helper has ended.")
 			case "talks":
 				for i := range 40 {
 					text(fmt.Sprintf("m-%d", i), strings.Repeat("é", 2000))
@@ -429,6 +453,27 @@ func TestSubAgentDoesNotSpeakForTheWorker(t *testing.T) {
 	}
 }
 
+// A sub-agent works on after the turn that started it. The worker is not ended
+// before it, and has the last word.
+func TestSubAgentsFinishTheirWork(t *testing.T) {
+	t.Parallel()
+	a := newAgent(t, "delegates-on")
+	req := newRequest(t)
+	req.Task.Files = append(req.Task.Files, "second.txt")
+	h, got, err := a.run(t, req)
+	if err != nil || !slices.Equal(got.Claims, []string{"All parts are done."}) || !slices.Equal(got.FilesTouched, []string{"real.txt", "second.txt"}) {
+		t.Fatalf("%v, %+v", err, got)
+	}
+	methods, messages := a.sent(t)
+	if !slices.Equal(methods[3:], []string{"session/prompt", "session/prompt"}) || !strings.Contains(messages[4].Params.Prompt[0].Text, "sub-agents have ended") {
+		t.Fatalf("sent %v", methods)
+	}
+	record, _, _ := h.Outcome()
+	if !strings.Contains(record.Output, `"subagent_text"`) || !strings.Contains(record.Output, "The helper has ended.") {
+		t.Fatal(record.Output)
+	}
+}
+
 // A worker cannot run commands as root, as with today's command. The rule is
 // added to what the launch was configured with.
 func TestRootCommandsAreDenied(t *testing.T) {
@@ -504,6 +549,39 @@ func TestWorkerIsRecordedLikeTodaysCommand(t *testing.T) {
 	ctx := workerterminal.WithLifecycle(t.Context(), func(processgroup.Reference) error { return errors.New("not noted") })
 	if _, err := a.Launch(ctx, newRequest(t)); err == nil || !strings.Contains(err.Error(), "not noted") {
 		t.Fatal(err)
+	}
+}
+
+type meter struct{ outputs atomic.Int32 }
+
+func (*meter) Started(processgroup.Reference) {}
+func (m *meter) Output()                      { m.outputs.Add(1) }
+
+// The host's window and meter follow the work, not the protocol.
+func TestTheWindowShowsTheWork(t *testing.T) {
+	t.Parallel()
+	shown, seen := make(chan string, 1), &meter{}
+	ctx := workerterminal.WithMeter(t.Context(), seen)
+	ctx = workerterminal.WithHost(ctx, func(_ context.Context, socket string) error {
+		conn, err := net.Dial("unix", socket)
+		if err == nil {
+			go func() {
+				raw, _ := io.ReadAll(conn)
+				shown <- string(raw)
+			}()
+		}
+		return err
+	})
+	h, err := newAgent(t, "works").Launch(ctx, newRequest(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-h.Done()
+	if window := <-shown; !strings.Contains(window, "The work is done.") || !strings.Contains(window, `"tool_use"`) || strings.Contains(window, "jsonrpc") {
+		t.Fatalf("window %q", window)
+	}
+	if record, _, _ := h.Outcome(); int(seen.outputs.Load()) != strings.Count(record.Output, "\n") {
+		t.Fatalf("%d outputs of %q", seen.outputs.Load(), record.Output)
 	}
 }
 
@@ -663,7 +741,7 @@ func TestProviderFailures(t *testing.T) {
 				t.Fatalf("%+v, %v", failed, err)
 			}
 			record, runErr, done := h.Outcome()
-			if !done || !errors.As(runErr, &failed) || record.ExitCode != 0 || !strings.Contains(record.Output, tc.want) {
+			if !done || !errors.As(runErr, &failed) || record.ExitCode != 1 || !strings.Contains(record.Output, tc.want) {
 				t.Fatalf("outcome %+v, %v", record, runErr)
 			}
 			if strings.Contains(record.Output+err.Error(), "sk-example") {
@@ -872,24 +950,20 @@ func TestSavedOpenCodeModelIsKept(t *testing.T) {
 }
 
 func TestTheRecordIsForgottenWithItsHandle(t *testing.T) {
-	d := &Driver{}
-	h := driver.NewHandle(driver.Request{})
-	d.remember(h, &run{})
-	if d.find(h) == nil {
-		t.Fatal("the run is not found")
+	t.Parallel()
+	a := newAgent(t, "works")
+	left := func() int {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return len(a.runs)
 	}
-	runtime.KeepAlive(h)
-	h = nil
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		runtime.GC()
-		d.mu.Lock()
-		left := len(d.runs)
-		d.mu.Unlock()
-		if left == 0 {
-			return
+	if h, _, err := a.run(t, newRequest(t)); err != nil || a.find(h) == nil || left() != 1 {
+		t.Fatalf("the run is not found: %v", err)
+	}
+	for deadline := time.Now().Add(10 * time.Second); left() > 0; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("finished runs pile up")
 		}
-		time.Sleep(10 * time.Millisecond)
+		runtime.GC()
 	}
-	t.Fatal("finished runs pile up")
 }
