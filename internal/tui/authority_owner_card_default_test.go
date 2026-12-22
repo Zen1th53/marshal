@@ -21,7 +21,9 @@ func TestGovernedRequestsWaitForTheOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	read := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "this project, until revoked, read-only", Who: "worker-1", Reason: "compare a file"}
+	network, _ := liveNetworkRequest(t, rt)
 	requests := []permission.Request{
+		network,
 		{Kind: "memory", Object: rec.ID, Scope: "this project", Who: "worker-1", Reason: "keep the convention"},
 		read,
 		{Kind: "credential", Object: "claude", Scope: "this project, until revoked", Who: "MARSHAL", Reason: "worker sign-in"},

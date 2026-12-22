@@ -272,7 +272,9 @@ func (w *Workspace) redeliveryWaiting(req permission.Request) bool {
 	w.permissions.mu.Lock()
 	r := w.permissions.build.redeliver[req.Key()]
 	w.permissions.mu.Unlock()
-	if r == nil && w.runtime != nil && app.OwnerSettlesUnanswered(req.Kind) {
+	// An unanswered import review never becomes a card, so it needs no lookup.
+	imported := req.Kind == "memory" && strings.HasPrefix(req.Object, importedHistoryPrefix)
+	if r == nil && w.runtime != nil && !imported && app.OwnerSettlesUnanswered(req.Kind) {
 		if held, err := w.runtime.HeldForOwner(context.Background(), req); err != nil {
 			w.logTUIError("read requests waiting for the owner", err)
 		} else if held {
