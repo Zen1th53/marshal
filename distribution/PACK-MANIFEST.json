@@ -6226,13 +6226,13 @@
     },
     {
       "path": "internal/app/settings_observer.go",
-      "sha256": "c19fdc091f2a7a63cc34812697e295c0da1d90a12ef66b8ba4c5d3ae579bec2c",
-      "bytes": 20376
+      "sha256": "0dd67ed59513c0c2bafb41294d8cd0cc3e540f283d7ceb92f6d304eda1ed146c",
+      "bytes": 29954
     },
     {
       "path": "internal/app/settings_observer_test.go",
-      "sha256": "16000aef42719a9198960a9792985fb645144f20bcf6cbdd4413b35146e4b782",
-      "bytes": 25205
+      "sha256": "e2056ee6110d33a9b1280716afbcdd07ae7713cf90e6cc3ed49b248d25551f48",
+      "bytes": 33750
     },
     {
       "path": "internal/app/settings_policy.go",
@@ -7733,6 +7733,16 @@
       "path": "internal/autolayer/decide/caps_test.go",
       "sha256": "066475d901ac2528888e01340ba3030cbd16b4cb012dd49a4e78e08d4aff2dc0",
       "bytes": 14549
+    },
+    {
+      "path": "internal/autolayer/decide/checks.go",
+      "sha256": "bbcc5cbcc96c6c6dbfebc4f84c029560ec210986e5637250856d954b2b4ccb37",
+      "bytes": 11646
+    },
+    {
+      "path": "internal/autolayer/decide/checks_test.go",
+      "sha256": "03caa876c0c79514916d7078f3e913179d1d40683b53534f111488dea69b0255",
+      "bytes": 11424
     },
     {
       "path": "internal/autolayer/decide/failover.go",
