@@ -10586,13 +10586,13 @@
     },
     {
       "path": "internal/hostwatch/notifyutil_darwin_test.go",
-      "sha256": "74078491feeb723afb38746c680943eaca796a93835fa3503be8e102030ee71e",
-      "bytes": 5356
+      "sha256": "9291243aeba4f3d6a7ce92ee8b177c3292adddedc87b4250c88993f1d606ecc5",
+      "bytes": 5469
     },
     {
       "path": "internal/hostwatch/platform_darwin.go",
-      "sha256": "ab66c7cc1794d409c14acbb25751b3e3eddcf6dc08d0e0ec54da6cd58abc7e0a",
-      "bytes": 10373
+      "sha256": "08ea780e845537f6a5caf5c759abe91dd96412b97bb546052902104cffaf9311",
+      "bytes": 10409
     },
     {
       "path": "internal/hostwatch/platform_darwin.s",
@@ -10616,8 +10616,18 @@
     },
     {
       "path": "internal/hostwatch/sampler.go",
-      "sha256": "66b7723fa96afb8dcdf51a936f8ccc84feda254ffb729a13fb7f5a3637f877cd",
-      "bytes": 13185
+      "sha256": "5b99ff69780489ca98adcc543e184b742149181c80ce71e169d041cd75fff519",
+      "bytes": 13328
+    },
+    {
+      "path": "internal/hostwatch/sensors.go",
+      "sha256": "ceccfc3d5192c8be05802a334121415efe215576dcb82deb247b4bf6bf1422cf",
+      "bytes": 7062
+    },
+    {
+      "path": "internal/hostwatch/sensors_test.go",
+      "sha256": "502d8063957aca8022cccaacb3f39f59eddab6ba1df27fbe94114347c145a9ed",
+      "bytes": 11265
     },
     {
       "path": "internal/hostwatch/settings_test.go",
@@ -10653,6 +10663,11 @@
       "path": "internal/hostwatch/testdata/proc/stat",
       "sha256": "59b9e5d4a94a3938dd9957d210db4da7022e6642bf1d47a1507dd11c1015045c",
       "bytes": 76
+    },
+    {
+      "path": "internal/hostwatch/testdata/sensors/recorded_linux_laptop.txt",
+      "sha256": "5307d92ac2787d2fd13cc258cc802d547666acd221a6dfc4103457d8069d22e9",
+      "bytes": 2346
     },
     {
       "path": "internal/hostwatch/testdata/sys/class/hwmon/hwmon0/name",
@@ -10731,8 +10746,8 @@
     },
     {
       "path": "internal/hostwatch/types.go",
-      "sha256": "280d4490de27994d06ab0b2c48e4e0be9176826e29dbc7ab3ddc113d6a8cd9df",
-      "bytes": 2591
+      "sha256": "4ed65c86d81956d12cd49dfb1e330896d3580d7d6d413efeb17bdfab4ca072f6",
+      "bytes": 2701
     },
     {
       "path": "internal/httpsrv/server.go",
@@ -19035,6 +19050,11 @@
       "bytes": 1181
     },
     {
+      "path": "internal/tui/host_heat_view_test.go",
+      "sha256": "3daf109bb5f64204f38860f97293a2b4b4b799474b83d48c7d5092b5f82e444b",
+      "bytes": 1237
+    },
+    {
       "path": "internal/tui/host_mutations_test.go",
       "sha256": "cda5293ca66ed98e4cd621cf3d556f49a9cef1485537fe4f1481dc0a25fe8c15",
       "bytes": 17127
@@ -19081,8 +19101,8 @@
     },
     {
       "path": "internal/tui/host_view.go",
-      "sha256": "8c11545c66882b0c44541c4566cb8f9b7be0edc93625e86997e2ce51679d5ff2",
-      "bytes": 23932
+      "sha256": "6b98bb9386c303beee7be25b1f652fb15f2802e764f7c7c5a655cf67491a38eb",
+      "bytes": 24100
     },
     {
       "path": "internal/tui/host_watch.go",
@@ -25596,8 +25616,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "eec3cd71483ddc7eee52f0118f89bc2606dfc3f1ee0ed2be92562dd302711910",
-      "bytes": 707012
+      "sha256": "a9da67622915448a2039dac6b087569a6f0257d141f832f2e3422087764da007",
+      "bytes": 707375
     },
     {
       "path": "tools/extreme/prq/main_default.go",

@@ -23,6 +23,7 @@ type Sample struct {
 	CPUPackageTempC         float64
 	CPUPackageTempCKnown    bool
 	CPUCoreTempC            map[string]float64 // core label -> temp in C
+	ThermalPressure         string             // heat level as a word where the system gives one; "" is unknown
 
 	// CPUTicksTotal and CPUTicksIdle are /proc/stat's cumulative "cpu" line:
 	// total is user+nice+system+idle+iowait+irq+softirq+steal (guest is
