@@ -21121,8 +21121,8 @@
     },
     {
       "path": "internal/tui/proposal_rebind_extreme_test.go",
-      "sha256": "01b873a203fff881d6e03d524b05f50fb730bb308ee352c25d8240d5c745c7e1",
-      "bytes": 9558
+      "sha256": "d8ccfea88afcf2e16c6b96a1e854e476c95363dc920a807f310a0834dfcaa54c",
+      "bytes": 9531
     },
     {
       "path": "internal/tui/proposal_refusal_extreme_test.go",
