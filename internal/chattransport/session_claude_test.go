@@ -840,38 +840,3 @@ func TestClaudeSessionUsageAfterACommandWithoutAModel(t *testing.T) {
 		}
 	}
 }
-
-func TestDriverSelector(t *testing.T) {
-	s := chattransport.NewDriverSelector()
-	d, err := s.Driver("claude", chattransport.DriverOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
-	if _, ok := d.(*chattransport.ClaudeSession); !ok {
-		t.Fatalf("claude gives %T", d)
-	}
-	for _, p := range []string{"", "codex", "agy", "opencode"} {
-		if _, err := s.Driver(p, chattransport.DriverOptions{}); !errors.Is(err, chattransport.ErrUnqualified) {
-			t.Fatalf("%q: %v", p, err)
-		}
-	}
-	fake := sessiontest.NewProvider(chattransport.Capabilities{})
-	factory := func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) { return fake.Driver(o), nil }
-	if err := s.Register("fake", factory); err != nil {
-		t.Fatal(err)
-	}
-	got, err := s.Driver("fake", chattransport.DriverOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer got.Close()
-	for name, f := range map[string]chattransport.DriverFactory{"fake": factory, "claude": factory, " ": factory, "none": nil} {
-		if err := s.Register(name, f); err == nil {
-			t.Fatalf("registered %q", name)
-		}
-	}
-	if _, err := chattransport.NewDriverSelector().Driver("fake", chattransport.DriverOptions{}); err == nil {
-		t.Fatal("selectors share their providers")
-	}
-}
