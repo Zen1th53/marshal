@@ -1,0 +1,204 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/api"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/processgroup"
+	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/Zen1th53/marshal/internal/update"
+	"github.com/Zen1th53/marshal/internal/workerenv"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
+)
+
+// hostWire is the operator protocol this program speaks.
+const hostWire = 1
+
+var (
+	// errNewerHost means a newer Marshal runs the project. It is never
+	// stopped or replaced by an older one.
+	errNewerHost = errors.New("a newer Marshal is running this project")
+	// errHostRefused means the host does not accept this account's credential.
+	errHostRefused = errors.New("the Marshal running this project did not accept this terminal's credential")
+	// errHostSilent means another process owns the project and does not answer.
+	errHostSilent = errors.New("another Marshal is running this project but does not answer")
+)
+
+// hostRequest is what the opening terminal asks of the host.
+type hostRequest struct {
+	Version string
+	Schema  int
+	// Homes are the provider folders a host started by this request uses. A
+	// host that already runs keeps its own; the owner decides about a change.
+	Homes workerenv.ProviderHomes
+}
+
+func currentHostRequest() hostRequest {
+	return hostRequest{Version: Version, Schema: store.LatestSchemaVersion, Homes: workerenv.ReadProviderHomes(os.Getenv)}
+}
+
+// hostAttachment describes the host that answered.
+type hostAttachment struct {
+	PID     int    // zero when the host did not publish it
+	Started bool   // this request started the host
+	Version string // empty when unknown, for example a host started by hand
+	Older   bool   // the host is known to be older than this program
+}
+
+// hostProgram records which Marshal started a host. The process identity ties
+// it to one process, so a reused process number is never mistaken for it.
+type hostProgram struct {
+	Version string                 `json:"version"`
+	Schema  int                    `json:"schema"`
+	Process processgroup.Reference `json:"process"`
+}
+
+func hostProgramPath(layout project.Layout, pid int) string {
+	return filepath.Join(layout.RuntimeDir, "runtime", fmt.Sprintf("host-%d.json", pid))
+}
+
+// recordHostProgram is called by the terminal that started the host, before
+// the host answers anyone. Records of hosts that ended are removed.
+func recordHostProgram(layout project.Layout, program hostProgram) error {
+	path := hostProgramPath(layout, program.Process.PID)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	old, _ := filepath.Glob(filepath.Join(filepath.Dir(path), "host-*.json"))
+	for _, name := range old {
+		if previous, err := loadHostProgram(name); err == nil {
+			if running, err := processgroup.RunningReference(previous.Process); err != nil || running {
+				continue
+			}
+		}
+		_ = os.Remove(name)
+	}
+	data, err := json.Marshal(program)
+	if err != nil {
+		return err
+	}
+	temp := path + ".new"
+	if err := os.WriteFile(temp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(temp, path)
+}
+
+func loadHostProgram(path string) (hostProgram, error) {
+	var program hostProgram
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return program, err
+	}
+	err = json.Unmarshal(data, &program)
+	return program, err
+}
+
+// runningHostPID is the process number the host published before it listened.
+func runningHostPID(layout project.Layout) int {
+	data, err := os.ReadFile(layout.PID)
+	if err != nil {
+		return 0
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 0 {
+		return 0
+	}
+	return pid
+}
+
+func runningHostProgram(layout project.Layout, pid int) (hostProgram, bool) {
+	program, err := loadHostProgram(hostProgramPath(layout, pid))
+	if err != nil || program.Process.PID != pid {
+		return hostProgram{}, false
+	}
+	running, err := processgroup.RunningReference(program.Process)
+	return program, err == nil && running
+}
+
+// findHost asks the project's host who it is. It starts, stops and changes
+// nothing. api.ErrRuntimeNotRunning means that no host answered.
+func findHost(ctx context.Context, client *api.Client, layout project.Layout, request hostRequest) (hostAttachment, error) {
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	reply, err := client.OperatorVersion(probe)
+	if err != nil {
+		return hostAttachment{}, err
+	}
+	if reply.Version == api.OperatorBoardOnlyVersion {
+		return hostAttachment{}, fmt.Errorf("the project's TUI owns its lifecycle. Use `marshal board` for a fresh Web Board link")
+	}
+	if wire, err := strconv.Atoi(strings.TrimPrefix(reply.Version, "v")); err != nil || wire < hostWire || reply.ProjectID == "" {
+		return hostAttachment{}, fmt.Errorf("incompatible serve endpoint")
+	} else if wire > hostWire {
+		return hostAttachment{}, newerHost("", request.Version)
+	}
+	found := hostAttachment{PID: runningHostPID(layout)}
+	if program, ok := runningHostProgram(layout, found.PID); ok {
+		if program.Schema > request.Schema || update.Newer(request.Version, program.Version) {
+			return hostAttachment{}, newerHost(program.Version, request.Version)
+		}
+		found.Version = program.Version
+		found.Older = program.Schema < request.Schema || update.Newer(program.Version, request.Version)
+	}
+	// Reading the provider homes needs the owner's credential and changes
+	// nothing. A host that does not offer them is an older one.
+	_, err = client.OperatorProviderHomes(probe)
+	switch {
+	case errors.Is(err, api.ErrRuntimeNotRunning):
+		return hostAttachment{}, err
+	case errors.Is(err, model.ErrPolicyDenied) && !strings.Contains(err.Error(), workerlaunch.ExclusionUnavailable):
+		// A host without proven worker exclusion refuses every change but can
+		// still be watched, so only a wrong credential ends the attempt.
+		return hostAttachment{}, fmt.Errorf("%w. It was left running. Open Marshal from the account and home folder that started it", errHostRefused)
+	}
+	return found, nil
+}
+
+func newerHost(host, own string) error {
+	if host != "" {
+		host = " (" + host + ")"
+	}
+	return fmt.Errorf("%w%s; this program is %s. It was left running and nothing was changed. Run `marshal update install`, then open the project again", errNewerHost, host, own)
+}
+
+// hostLaunchOnlyEnv names what belongs to the terminal that starts the host.
+// The host outlives that terminal. With its tmux variables a program under
+// the host could reach the owner's panes, and with the markers of a Claude
+// Code session a provider would act as that session's child.
+var hostLaunchOnlyEnv = []string{
+	centreInstanceEnv,
+	"TMUX", "TMUX_PANE",
+	"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID",
+	"CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_CHILD_NOTES_DIR",
+	"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
+	"CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_PID",
+	"PWD", "OLDPWD",
+}
+
+// hostEnvironment is the environment of a host started for root. The folder
+// the terminal was opened in may be deleted while the host runs, so the host
+// knows only the project's own.
+func hostEnvironment(environ []string, root string, homes workerenv.ProviderHomes) []string {
+	drop := make(map[string]bool, len(hostLaunchOnlyEnv))
+	for _, name := range hostLaunchOnlyEnv {
+		drop[name] = true
+	}
+	env := make([]string, 0, len(environ)+1)
+	for _, entry := range environ {
+		if name, _, _ := strings.Cut(entry, "="); !drop[name] {
+			env = append(env, entry)
+		}
+	}
+	return append(homes.Apply(env), "PWD="+root)
+}
