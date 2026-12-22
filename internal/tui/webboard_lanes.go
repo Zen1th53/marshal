@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -74,6 +76,13 @@ func (w *Workspace) webBoundLane(i store.WebIntent, run marshal.Run) (runningWor
 	return runningWorker{}, fmt.Errorf("The worker task attempt changed.")
 }
 
+// startedAgain reports whether the task of a got a newer worker, which may have
+// ended already.
+func startedAgain(root, runID string, a runningWorker) bool {
+	newest, ok := app.NewestWorkerAttempt(root, runID, a.TaskID)
+	return ok && newest.Supervisor.PID > 0 && newest.Supervisor != a.Supervisor
+}
+
 func (w *Workspace) webLaneCommand(i store.WebIntent, _ webboard.SettingPayload, service *app.MarshalService, authority *runtimeControlAuthority) webboard.Result {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -116,10 +125,16 @@ func (w *Workspace) webLaneCommand(i store.WebIntent, _ webboard.SettingPayload,
 			err = fmt.Errorf("Worker exit is not proven.")
 		}
 	}
+	// In Auto the run often starts the next worker by itself. Then nothing is
+	// left to ask for.
+	root, again := authority.runtime.ProjectRoot(), false
 	if err == nil {
 		// Collection follows process exit on the run writer. Wait for that
 		// exact attempt to settle before asking the writer to retry it.
 		for {
+			if again = startedAgain(root, i.RunID, a); again {
+				break
+			}
 			run, err = service.Snapshot(ctx, i.RunID)
 			settling := false
 			if err == nil {
@@ -141,7 +156,7 @@ func (w *Workspace) webLaneCommand(i store.WebIntent, _ webboard.SettingPayload,
 				break
 			}
 		}
-		if err == nil {
+		if err == nil && !again {
 			if run.PlanID != original.PlanID || run.PlanVersion != original.PlanVersion || run.ApprovalScopeDigest != original.ApprovalScopeDigest {
 				err = fmt.Errorf("The approved plan changed while the worker stopped.")
 			}
@@ -156,6 +171,15 @@ func (w *Workspace) webLaneCommand(i store.WebIntent, _ webboard.SettingPayload,
 			} else if err == nil {
 				receipt, applyErr := w.submitMarshalRunAction(service, authority.localControl.Context(ctx), app.CommandEnvelope{ProjectID: authority.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: a.TaskID, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, app.RunCommandInput{Operation: "retry", TaskID: a.TaskID, TaskDigest: app.TaskCommandDigest(*task), FreshSession: true})
 				err = applyErr
+				// The run was faster: it changed the task between the two.
+				for errors.Is(err, model.ErrConflict) && ctx.Err() == nil {
+					if startedAgain(root, i.RunID, a) {
+						err = nil
+						receipt.State = "applied"
+						break
+					}
+					time.Sleep(20 * time.Millisecond)
+				}
 				if err == nil && receipt.State != "applied" && receipt.State != "queued" {
 					err = fmt.Errorf("Retry %s: %s", receipt.State, receipt.Detail)
 				}

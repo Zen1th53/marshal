@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -145,7 +146,12 @@ func (w *Workspace) followWorker(ctx context.Context, t *workerTranscript, runID
 				t.add("(" + count(int(page.Skipped), "line", "lines") + " skipped)")
 			}
 			for _, line := range page.Lines {
-				t.add(workerLine(string(line))...)
+				read := workerLine(string(line))
+				// A provider that streams says its answer once more in the result.
+				if n := len(t.lines) - len(read); n >= 0 && strings.Contains(string(line), `"type":"result"`) && slices.Equal(t.lines[n:], read) {
+					continue
+				}
+				t.add(read...)
 			}
 			op.After = page.Next
 			t.state = "The worker is running."
@@ -302,6 +308,8 @@ func workerLine(line string) []string {
 	case kind == "result":
 		if failed, _ := event["is_error"].(bool); failed {
 			say("Error: " + text(event, "result"))
+		} else {
+			say(text(event, "result"))
 		}
 	case text(event, "event") == "step_update":
 		update := object(event, "step_update")
@@ -323,7 +331,7 @@ func workerLine(line string) []string {
 	case text(event, "event") == "result":
 		say(text(object(event, "result"), "response"))
 	case kind == "system", kind == "user", strings.HasPrefix(kind, "thread."), strings.HasPrefix(kind, "turn."),
-		strings.HasPrefix(kind, "item."), strings.HasPrefix(kind, "step_"), kind == "rate_limit_event", text(event, "event") != "":
+		strings.HasPrefix(kind, "item."), strings.HasPrefix(kind, "step_"), kind == "rate_limit_event", kind == "stream_event", text(event, "event") != "":
 		// The provider's own bookkeeping, and results of tools.
 	default:
 		return []string{line}

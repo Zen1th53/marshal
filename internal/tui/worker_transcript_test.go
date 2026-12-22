@@ -24,7 +24,7 @@ func TestOpenWorkerShowsLiveOutputAndEnd(t *testing.T) {
 	t.Cleanup(func() { _ = runtime.Close() })
 	w.AttachRuntime(runtime, projectid.ID(runtime.ProjectIdentity()))
 	gate := filepath.Join(t.TempDir(), "go")
-	d := workerDriver(w, shellWorker(`echo '{"type":"assistant","message":{"content":[{"type":"text","text":"first words"},{"type":"tool_use","name":"Bash","input":{"command":"make test"}}]}}'; while [ ! -e "`+gate+`" ]; do sleep 0.05; done; echo '{"type":"assistant","message":{"content":[{"type":"text","text":"last words"}]}}'; exit 4`))
+	d := workerDriver(w, shellWorker(`echo '{"type":"assistant","message":{"content":[{"type":"text","text":"first words"},{"type":"tool_use","name":"Bash","input":{"command":"make test"}}]}}'; while [ ! -e "`+gate+`" ]; do sleep 0.05; done; echo '{"type":"assistant","message":{"content":[{"type":"text","text":"last words"}]}}'; echo '{"type":"result","result":"last words"}'; exit 4`))
 	h, err := d.Launch(t.Context(), workerRequest(t, w, "RUN", "one"))
 	if err != nil {
 		t.Fatal(err)
@@ -46,7 +46,7 @@ func TestOpenWorkerShowsLiveOutputAndEnd(t *testing.T) {
 	_, _ = d.Wait(t.Context(), h)
 	waitForWorker(t, "its end", func() bool {
 		s := answer()
-		return strings.Contains(s, "last words") && strings.Contains(s, "The worker has ended (exit code 4).")
+		return strings.Count(s, "last words") == 1 && strings.Contains(s, "The worker has ended (exit code 4).")
 	})
 	// Esc: the box is acknowledged, and the next paint ends the reading.
 	w.boardUI.ackSeq = open.seq
@@ -56,6 +56,10 @@ func TestOpenWorkerShowsLiveOutputAndEnd(t *testing.T) {
 }
 
 func TestWorkerLineMasksDecodedText(t *testing.T) {
+	// A governed worker prints only its result.
+	if got := workerLine(`{"type":"result","is_error":false,"result":"done"}`); len(got) != 1 || got[0] != "done" {
+		t.Fatalf("%q", got)
+	}
 	secret := "ghp_" + strings.Repeat("a1B2", 9)
 	line := `{"type":"assistant","message":{"content":[{"type":"text","text":"gh\u0070_` + secret[4:] + `"}]}}`
 	if got := strings.Join(workerLine(line), "\n"); got == "" || strings.Contains(got, secret) {
