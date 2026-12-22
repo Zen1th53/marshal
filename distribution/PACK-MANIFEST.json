@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "e875ac6bd14744e9909005dc80ad80bb951c0ade7ff4eb31bcd1b25cfd538557",
-      "bytes": 223783
+      "sha256": "57650a099841ba15b63a14a0b38ce55e4ea79782d5b3815a594ca7a1c483bf29",
+      "bytes": 223978
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -581,7 +581,7 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "05dda1942c263034bed748f4e9e1a2a513b71101e4d106de5baa03316c91c568",
+      "sha256": "eeedcf67b711ab4e8955d22a969f4a88385483a654d4af48e70bcc1e4b491f14",
       "bytes": 7937
     },
     {
@@ -651,7 +651,7 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "c4e7ca2857a61c6b6082b13537df11adab8ab8991eb689389a1b359c9c4093f2",
+      "sha256": "26c97d73f697e86334b197bb0746f41ba1ea08a4c74af03c2dbf7946175c7a27",
       "bytes": 11983
     },
     {
@@ -21831,7 +21831,7 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "3f533556af621baf29c5b5f306c52ea71bffe0d5e3c08ae0e7c35e80af9ee071",
+      "sha256": "b2c67a999666ecf189b0afddfdf6b587a5826ae2a8e9d6a05af42acb59e062bc",
       "bytes": 3629
     },
     {
@@ -22393,6 +22393,11 @@
       "path": "release/RELEASE_NOTES_1.0.7.md",
       "sha256": "b72460e7006b2d832ccb89139422d3e628a4a76f4c40dbc30d499bc33e412b8f",
       "bytes": 163
+    },
+    {
+      "path": "release/RELEASE_NOTES_1.0.8.md",
+      "sha256": "4574d8eed05d45e79bfe0746cfcef0dbd9f917d6120cab8c5c3669823db2fbb6",
+      "bytes": 358
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
