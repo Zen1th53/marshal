@@ -2696,8 +2696,8 @@
     },
     {
       "path": "internal/app/governed_parallel_extreme_test.go",
-      "sha256": "f34117586879d168d31ebbe2d979c719286525905d2c27dcbef4e93210f3bc58",
-      "bytes": 29538
+      "sha256": "45940878a1cf459a14a9d4e04c4e10e747793f0b2b37f127e52deefa58703fbf",
+      "bytes": 30080
     },
     {
       "path": "internal/app/handin_identity.go",
@@ -3686,8 +3686,8 @@
     },
     {
       "path": "internal/app/marshal_governed_brief_test.go",
-      "sha256": "22fffe474783d57c8a17f23cdfa6c350be48abde3b55824290ddd414c07a9227",
-      "bytes": 11523
+      "sha256": "07b10ca6a135613d8749ff5c0131d5c400c465178d9196637545a149be76dbb3",
+      "bytes": 11522
     },
     {
       "path": "internal/app/marshal_governed_held_linux_extreme_test.go",
@@ -6681,8 +6681,8 @@
     },
     {
       "path": "internal/app/worker_results_unix_test.go",
-      "sha256": "71d5ddace13a164af06a468ad9000971552f163fa7daa4221096cd065dbe81b1",
-      "bytes": 14906
+      "sha256": "ba1de5106cfd14c0e2b74efc0f2868c20b280c6e14f6d55bda591083733d2b71",
+      "bytes": 14854
     },
     {
       "path": "internal/app/worker_signal_test.go",
