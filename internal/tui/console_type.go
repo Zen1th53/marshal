@@ -112,11 +112,20 @@ func (a *consoleAttention) tooEarly(event KeyEvent) bool {
 	if event.Type != KeyEnter || event.At.IsZero() || !a.arm.armed || w.typing.keys-a.arm.keys > 1 {
 		return false
 	}
-	if !event.Burst && event.At.Sub(a.arm.at) >= confirmPause && (a.early.IsZero() || event.At.Sub(a.early) >= yesPause) {
+	if !event.Burst && event.At.Sub(a.arm.at) >= a.pause() && (a.early.IsZero() || event.At.Sub(a.early) >= yesPause) {
 		return false
 	}
 	a.early, a.arm.keys = event.At, w.typing.keys
 	return true
+}
+
+// pause is how long after its question an Enter answers the card. Once the card
+// has asked for the Enter once more, that one need not wait as long.
+func (a *consoleAttention) pause() time.Duration {
+	if a.early.After(a.arm.at) {
+		return yesPause
+	}
+	return confirmPause
 }
 
 // typedNumber is a number typed into the empty message box while a card offered
