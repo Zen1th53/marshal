@@ -69,6 +69,7 @@ type WorkerLiveness struct {
 	ModelWaitSince *time.Time `json:"modelWaitSince,omitempty"`
 	Stale          bool       `json:"stale"`
 	Note           string     `json:"note,omitempty"`
+	marshal.LaneActivity
 }
 
 // workerAttempt is the registry's record of one attempt.

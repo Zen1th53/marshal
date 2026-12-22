@@ -678,6 +678,7 @@ type Lane struct {
 	// ticks its age, and its state as the server judged it.
 	Signal  Signal   `json:"signal"`
 	Waiting *Waiting `json:"waiting"`
+	vm.LaneActivity
 }
 
 // Signal is a lane's last worker signal. State is live, quiet, stale,
