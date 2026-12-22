@@ -18961,8 +18961,8 @@
     },
     {
       "path": "internal/tui/commands_egress.go",
-      "sha256": "c743cf7f99471b9d1b0497bed622784effa04d8c472555bf7bc27f94e52b3cc3",
-      "bytes": 5892
+      "sha256": "9d396561c4a3dce3b86dbaf4d103fcb74961655fab0113fae9956d80b71f2264",
+      "bytes": 6014
     },
     {
       "path": "internal/tui/commands_evidence.go",
@@ -22921,8 +22921,8 @@
     },
     {
       "path": "internal/tui/worker_alerts_test.go",
-      "sha256": "fb43e891c40ba4f6ad7024f222a94dea84cee8fbb301a80876cdbf18f5087503",
-      "bytes": 4095
+      "sha256": "11d2be58891e74a520d4f90a6be1a443af04bfa39bd529ab4a8c37bccad486d0",
+      "bytes": 4337
     },
     {
       "path": "internal/tui/worker_approval_wait_extreme_test.go",
