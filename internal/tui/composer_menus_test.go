@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -290,7 +291,7 @@ func TestPictureMessageWithLostAnswers(t *testing.T) {
 		composerPress(t, w, KeyEvent{Type: KeyEnter})
 	}
 	send(1)
-	chatWaitFor(t, "the second try", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.lose == 0 && len(h.sent) == 1 })
+	chatWaitFor(t, "the second try", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return slices.Contains(slices.Collect(maps.Values(h.tries)), 2) })
 	send(composerTries)
 	chatWaitFor(t, "the note", func() bool { return strings.Contains(composerChatText(w), "It is not known whether your message") })
 	h.mu.Lock()
