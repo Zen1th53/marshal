@@ -56,6 +56,7 @@ type hostView struct {
 	Cards    []hostedCard `json:",omitempty"`
 	ReqEdits int          `json:",omitempty"`
 	Review   hostedReview
+	Contract *gateContract `json:",omitempty"`
 
 	Notes []hostedNote `json:",omitempty"`
 }
@@ -106,6 +107,7 @@ type hostViewWriter struct {
 
 func (w *Workspace) startHostView(ctx context.Context) {
 	w.hostWriter = &hostViewWriter{soon: make(chan struct{}, 1), id: uuid.NewString()}
+	w.startBackground(ctx, w.followHostArchitecture)
 	w.startBackground(ctx, func(ctx context.Context) {
 		tick := time.NewTicker(hostViewEvery)
 		defer tick.Stop()
@@ -119,6 +121,28 @@ func (w *Workspace) startHostView(ctx context.Context) {
 			}
 		}
 	})
+}
+
+// followHostArchitecture prepares the review of an architecture that waits for
+// the owner. No screen asks for it in the host; it is apart from the view above
+// because this read may wait for the planner.
+func (w *Workspace) followHostArchitecture(ctx context.Context) {
+	var changes boardChanges
+	tick := time.NewTicker(archRefreshEvery)
+	defer tick.Stop()
+	for {
+		w.gates.mu.Lock()
+		waits := w.gates.contract != nil
+		w.gates.mu.Unlock()
+		if changes.changed(ctx, w.store) || waits {
+			w.refreshArch(ctx)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 func (w *Workspace) publishHostBoardSoon() {
@@ -208,6 +232,7 @@ func (w *Workspace) hostViewNow() hostView {
 	if contract != nil && contract.Digest != "" {
 		st := w.architectureReviewState(ownerGate{kind: decisionArchitecture, contractDigest: contract.Digest})
 		v.Review = hostedReview{Digest: contract.Digest, Ready: st.ready, Failed: st.failed}
+		v.Contract = contract
 	}
 	if key, summary, ok := w.manualArchitectureGate(); ok {
 		v.Review.OrderedKey, v.Review.Ordered = key, summary
@@ -338,7 +363,7 @@ func (w *Workspace) readHostView(ctx context.Context, client control.Client) {
 	w.readHostRequirements(v.ReqEdits)
 	w.readHostStage(v)
 	w.readHostRun(ctx, client, v)
-	w.refreshGates(ctx)
+	w.refreshArch(ctx) // also reads what waits for the owner
 	w.showHostNotes(v)
 	w.requestRepaint()
 }
