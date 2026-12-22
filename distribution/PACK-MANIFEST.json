@@ -2871,8 +2871,8 @@
     },
     {
       "path": "internal/app/host_agy_guard.go",
-      "sha256": "345220e7fff325a349ad6cf901ac092483c020efc93c0ef1dceace7fbf375a53",
-      "bytes": 13383
+      "sha256": "c29bb0541cfbe8efb409f4376c108fa94b3b7efc74bc201a0de700e5817719d4",
+      "bytes": 14044
     },
     {
       "path": "internal/app/host_amendment.go",
@@ -3041,8 +3041,8 @@
     },
     {
       "path": "internal/app/host_launch_guard_test.go",
-      "sha256": "9350b44b1cb59aba1c55d7d7585e23dcb543291ec99b25f8ec33181fef0baa44",
-      "bytes": 6310
+      "sha256": "07486bac5bcaff22b22ee12beefd5304d09126391a686cb6ba493431820ebcbe",
+      "bytes": 6720
     },
     {
       "path": "internal/app/host_lifetime.go",
@@ -8881,8 +8881,8 @@
     },
     {
       "path": "internal/cli/agy_guard.go",
-      "sha256": "62d80b699a8396ca869100fbcf7cc191cf6b5ab10dafb1afe6aed327cd841529",
-      "bytes": 1346
+      "sha256": "99cd1fbb7167b255c285f8b75cc53c1d1bc30373f0762a6981f1779a047ec0c6",
+      "bytes": 1388
     },
     {
       "path": "internal/cli/architecture.go",
@@ -26126,7 +26126,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "370cb3f68d5dd47e90976473cb23188f96098e07a7888b98806ee84b20544d61",
+      "sha256": "1147804f5b33346825eb170c33b44c8358a1563bd849a82668e1dca568d564c3",
       "bytes": 653114
     },
     {
