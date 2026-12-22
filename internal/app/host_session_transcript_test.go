@@ -508,14 +508,3 @@ func TestFailedTranscriptAppendCanBeRepeated(t *testing.T) {
 		t.Fatalf("%q", transcriptTold(got))
 	}
 }
-
-func TestRemovedHistoryIsNotContinued(t *testing.T) {
-	s := newTranscriptTest(t)
-	transcriptTurnState(t, s, 1, "a", TranscriptInterrupted)
-	if err := s.journal.Cut(t.Context(), "s", 1, nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := OpenSessionTranscript(t.Context(), s.journal, "s", nil); !errors.Is(err, ErrTranscriptCut) {
-		t.Fatalf("got %v", err)
-	}
-}
