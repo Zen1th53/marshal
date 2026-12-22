@@ -52,7 +52,7 @@ func ReadProvider(ctx context.Context, env []string, combined bool, binary strin
 func ProbeOutput(cmd *exec.Cmd) ([]byte, error) {
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout
-	err := RunProviderProbe(cmd)
+	err := RunProbe(cmd)
 	return stdout.Bytes(), err
 }
 
@@ -60,19 +60,24 @@ func ProbeOutput(cmd *exec.Cmd) ([]byte, error) {
 func ProbeCombinedOutput(cmd *exec.Cmd) ([]byte, error) {
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
-	err := RunProviderProbe(cmd)
+	err := RunProbe(cmd)
 	return output.Bytes(), err
 }
 
 // RunProviderProbe runs a short-lived probe and cleans up its process group
 // even when the leader exits successfully with helpers still running. The wait
 // for the output is bounded too; a successful exit stays a success.
-func RunProviderProbe(cmd *exec.Cmd) error {
+func RunProviderProbe(cmd *exec.Cmd) error { return runProbe(cmd, Start) }
+
+// RunProbe is RunProviderProbe for a probe that needs no launch record.
+func RunProbe(cmd *exec.Cmd) error { return runProbe(cmd, startUnrecorded) }
+
+func runProbe(cmd *exec.Cmd, start func(*exec.Cmd) (func(), error)) error {
 	configureProviderGroup(cmd)
 	if cmd.WaitDelay == 0 {
 		cmd.WaitDelay = providerWaitDelay
 	}
-	cleanup, err := Start(cmd)
+	cleanup, err := start(cmd)
 	if err != nil {
 		return err
 	}

@@ -145,7 +145,7 @@ func (r *Runtime) refreshAgySignin(ctx context.Context, now time.Time) {
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	runErr := workerlaunch.RunProviderProbe(cmd)
+	runErr := workerlaunch.RunProbe(cmd)
 	exitCode := 0
 	if runErr != nil {
 		var exitErr *exec.ExitError
