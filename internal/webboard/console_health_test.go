@@ -18,6 +18,7 @@ func TestConsoleHealth(t *testing.T) {
 	}
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	left := 0.9
+	credits := 2
 	frame, err := encodeFrame(FromBoard(vm.Board{
 		Now:    now,
 		System: vm.System{CPUPct: 0, MemPct: 56, DiskPct: -1, TempC: -1},
@@ -26,6 +27,7 @@ func TestConsoleHealth(t *testing.T) {
 		}}},
 		Limits: []vm.ProviderLimits{{
 			Provider: "codex", Dispatch: true, Plan: "Team", Email: usage.MaskEmail("sample@example.invalid"),
+			State: vm.LimitUsable, ResetCredits: &credits, ReadAt: now.Add(-2 * time.Minute),
 			AsOf: now, From: "codex app-server", Rows: []vm.LimitRow{
 				{Window: "5h", ExactLeft: &left, ResetsAt: now.Add(time.Hour)},
 				{Window: "weekly", PercentLeft: -1},

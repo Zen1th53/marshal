@@ -29,6 +29,9 @@
 #console-shell .ch-account + .ch-account, #console-shell .ch-card .ch-week {
   margin-top:16px; padding-top:12px; border-top:1px solid var(--line);
 }
+#console-shell .ch-next { color:var(--accent); font-weight:600; }
+#console-shell .ch-credits { color:var(--text); }
+#console-shell .ch-credits:empty, #console-shell .ch-next:empty { display:none; }
 #console-shell .ch-reading { margin-top:12px; }
 #console-shell .ch-reading p { font-size:11.5px; color:var(--muted); }
 #console-shell .ch-row { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }

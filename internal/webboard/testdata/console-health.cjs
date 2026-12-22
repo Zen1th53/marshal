@@ -64,16 +64,87 @@ if (process.argv.includes("--frame")) {
   test("Board wire frame carries masked identity, verification, fractional limits and missing sensors", async () => {
     const {slot, tick} = await mount("limits", frame);
     assert.match(slot.textContent, /Team · sam…@example.invalid/);
-    assert.match(slot.textContent, /0.9% left/);
+    assert.match(slot.textContent, /Updated 2m ago/);
+    assert.match(slot.textContent, /Dispatch · Has room now.*99\.1% used/);
+    assert.match(slot.textContent, /2 limit resets available\. Use one in Codex with \/usage\./);
+    assert.equal(slot.all("button").length, 0);
     assert.match(slot.textContent, /codex app-server/);
     assert.match(slot.textContent, /Harness verification · current/);
     tick(now + 1800000);
-    assert.match(slot.textContent, /Stale · 0.9% left/);
+    assert.match(slot.textContent, /Unknown: stale, read 32m ago.*Stale · 99\.1% used/);
     const host = await mount("host", frame);
     assert.match(host.slot.textContent, /CPU 0%/);
     assert.match(host.slot.textContent, /Temperature unknown/);
   });
 }
+
+test("one account shows local resets, dated sources and only reported Codex credits", async () => {
+  const window = {window: "5h", percentLeft: 58, resetsAt: iso(3900), drives: true};
+  const quota = {provider: "codex", room: {state: "room"}, plan: "Team", label: ".codex",
+    email: "ab…@example.invalid", readAt: iso(-60), asOf: iso(0), from: "codex app-server",
+    rows: [window], resetCredits: 1};
+  const {slot, update, tick} = await mount("limits", {limits: [quota]});
+  assert.match(slot.textContent, /Updated 1m ago.*Team · ab…@example.invalid Has room now 5h 42% used/);
+  assert.doesNotMatch(slot.textContent, /Account|\.codex|Resets next|Runs out first/);
+  assert.match(slot.textContent, /1 limit reset available\. Use it in Codex with \/usage\./);
+  assert.equal(slot.all("button").length, 0);
+  const reset = new Date(iso(3900));
+  const clock = reset.toTimeString().slice(0, 5);
+  const date = reset.toDateString() === new Date(now).toDateString() ? "" :
+    reset.toLocaleDateString("en-US", {month: "short", day: "numeric"}) + " ";
+  const line = slot.all("p").find(p => p.textContent.startsWith("Resets "));
+  assert.equal(line.textContent, "Resets " + date + clock + " (in 1h 05m)");
+  assert.ok(slot.all("p").some(p => p.textContent ===
+    "codex app-server · 2026-12-01 12:00:00 UTC · Reset 2026-12-01 13:05:00 UTC"));
+  tick(now + 60000);
+  assert.equal(line.textContent, "Resets " + date + clock + " (in 1h 04m)");
+  assert.match(slot.textContent, /Updated 2m ago/);
+  for (const change of [{resetCredits: undefined}, {resetCredits: null}, {resetCredits: 0},
+    {resetCredits: -1}, {provider: "claude"}, {stale: true}]) {
+    update({limits: [{...quota, ...change}]}, now);
+    assert.doesNotMatch(slot.textContent, /limit resets? available|\/usage/);
+  }
+  update({limits: [{...quota, room: {state: "unknown"}, readAt: "", rows: [
+    {...window, notStarted: true, resetsAt: "", percentLeft: 100}
+  ]}]}, now);
+  assert.match(slot.textContent, /Unknown: awaiting new reading/);
+  assert.doesNotMatch(slot.textContent, /% used|Updated|Has room now/);
+});
+
+test("only comparable live windows show the Board's driving mark", async () => {
+  const five = {window: "5h", percentLeft: 21, drives: true, resetsAt: iso(59)};
+  const week = {window: "weekly", percentLeft: 70, resetsAt: iso(273600)};
+  const frame = (row, first = five) => ({limits: [{provider: "codex", room: {state: "room"}, rows: [first, row]}]});
+  const {slot, update, tick} = await mount("limits", frame(week));
+  assert.match(slot.textContent, /5h 79% used Runs out first Resets .*\(in <1m\)/);
+  assert.match(slot.textContent, /weekly 30% used Resets Dec \d+ \d\d:\d\d \(in 3d 4h\)/);
+  tick(now + 59000);
+  assert.match(slot.textContent, /Unknown: awaiting new reading/);
+  assert.doesNotMatch(slot.textContent, /Runs out first|79% used|Has room now/);
+  for (const change of [{otherModel: true}, {percentLeft: 21}, {percentLeft: -1}, {notStarted: true}, {resetsAt: iso(0)}]) {
+    update(frame({...week, ...change}), now);
+    assert.doesNotMatch(slot.textContent, /Runs out first/);
+  }
+  update(frame(week, {...five, drives: false}), now);
+  assert.doesNotMatch(slot.textContent, /Runs out first/);
+});
+
+test("several accounts use only masked names and the supplied return and next flag", async () => {
+  const first = {provider: "codex", dispatch: true, label: ".codex", readAt: iso(-480),
+    room: {state: "limited", returnsAt: iso(3900), resetsNext: true, name: "Codex 1"},
+    rows: [{window: "weekly", percentLeft: 0, resetsAt: iso(60)}]};
+  const second = {provider: "codex", email: "raw@example.invalid", readAt: iso(-180),
+    room: {state: "unknown", name: "raw@example.invalid"}, label: "/private/home"};
+  const {slot, tick, update} = await mount("limits", {limits: [second, first]});
+  assert.match(slot.textContent, /Updated 3m ago.*Codex 1 Dispatch · Limit reached · back .*\(in 1h 05m\).*Resets next/);
+  assert.doesNotMatch(slot.textContent, /raw@|private|Runs out first/);
+  tick(now + 60000);
+  assert.match(slot.textContent, /Limit reached · back .*\(in 1h 04m\)/);
+  tick(now + 3900000);
+  assert.doesNotMatch(slot.textContent, /Resets next|Limit reached|Has room now/);
+  update({limits: [first, {...second, provider: "claude"}]}, now);
+  assert.doesNotMatch(slot.textContent, /Resets next|Codex 1|\.codex/);
+});
 
 test("P29 keeps every agy group and expires only the spent window", async () => {
   const frame = { marshal: {provider: "agy", inUse: true}, limits: [{
@@ -87,7 +158,7 @@ test("P29 keeps every agy group and expires only the spent window", async () => 
   const {slot, tick, update} = await mount("limits", frame);
   assert.match(slot.textContent, /in use/);
   assert.match(slot.textContent, /Claude and GPT · weekly out of limit/);
-  assert.match(slot.textContent, /Resets in 1m · 2026-12-01 12:01:30 UTC/);
+  assert.match(slot.textContent, /Resets .*\d\d:\d\d \(in 1m\).*Reset 2026-12-01 12:01:30 UTC/);
   assert.match(slot.textContent, /Gemini · weekly unknown/);
   assert.match(slot.textContent, /agy \/usage/);
   assert.equal(slot.all("button").length, 0);
