@@ -827,7 +827,10 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 		}
 		// The model and its effort are one choice: the choices come with the
 		// current selection.
-		models, err := h.handleNeutral(ctx, "models", nil, "/models")
+		models, err := h.lookupModels(ctx, nil, "/models")
+		if err == context.Canceled {
+			return "", err
+		}
 		if err != nil {
 			return current, nil
 		}
@@ -836,11 +839,11 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 	if strings.EqualFold(args[0], "list") {
 		// /models is an alias of /model list.
 		rest := args[1:]
-		return h.handleNeutral(ctx, "models", rest, strings.TrimSpace("/models "+strings.Join(rest, " ")))
+		return h.lookupModels(ctx, rest, strings.TrimSpace("/models "+strings.Join(rest, " ")))
 	}
 	if canonicalNeutralProvider(args[0]) != "" && len(args) == 1 {
 		// /model <provider> lists that provider's models with their efforts.
-		return h.handleNeutral(ctx, "models", args, "/models "+args[0])
+		return h.lookupModels(ctx, args, "/models "+args[0])
 	}
 	if strings.EqualFold(args[0], "effort") {
 		if len(args) < 2 {
@@ -894,11 +897,29 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 		return fmt.Sprintf("Model selection was NOT applied: %v", err), nil
 	}
 	if adapter == "opencode" {
-		// The checked model is the one workers run; a check made on another
-		// model is out of date now.
-		return fmt.Sprintf("OpenCode will use %s (preference revision %d): the Marshal chat and OpenCode sessions from its next start, workers once it is checked (MARSHAL checks it by itself when a plan first uses it, or type /provider check opencode). Runs already started keep their model.", preference.Model, preference.Revision), nil
+		return openCodeSelectionReply(preference), nil
 	}
 	return fmt.Sprintf("Future governed %s runs will use %s (preference revision %d). Runs already started keep their model.", adapter, preference.Model, preference.Revision), nil
+}
+
+func openCodeSelectionReply(preference model.ExecutionModelPreference) string {
+	return fmt.Sprintf("%s New OpenCode sessions will use %s (preference revision %d). Workers use it after a check. Marshal checks it when a plan first uses it, or you can run /provider check opencode now. Runs already started keep their model.", openCodeRole, preference.Model, preference.Revision)
+}
+
+func (h *CommandHandler) lookupModels(ctx context.Context, args []string, line string) (string, error) {
+	// Only an interactive Board command has a pending answer to replace.
+	if h.ws.uiEvents == nil || ctx.Value(commandSourceKey{}) != commandSourceBoard {
+		return h.handleNeutral(ctx, "models", args, line)
+	}
+	h.ws.publishBoardAnswer("Looking up models… Ctrl+C to cancel.", false, nil)
+	h.ws.requestRepaint()
+	result, err := h.handleNeutral(ctx, "models", args, line)
+	// A provider may turn cancellation into timeout text. Return the lane's
+	// cancellation so it can deliver the answer after the context ends.
+	if ctx.Err() == context.Canceled {
+		return "", context.Canceled
+	}
+	return result, err
 }
 
 // setWorkerModelDefaults validates the model and effort together, then
@@ -988,7 +1009,7 @@ func (h *CommandHandler) renderModelSelections(ctx context.Context) (string, err
 		case "":
 			fmt.Fprintln(&b, "  No Marshal provider is chosen yet.")
 		case "opencode":
-			fmt.Fprintf(&b, "  %s · %s · no effort setting\n", own.name, workerDefaultText(h.ws.openCodeModel(ctx)))
+			fmt.Fprintln(&b, "  "+openCodeRole)
 		case "agy":
 			fmt.Fprintln(&b, "  Antigravity · Gemini 4 Neon · high effort when available")
 		default:

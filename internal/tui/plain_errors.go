@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -91,6 +92,11 @@ func plainCommandError(line string, err error) (answer string) {
 		if len(fields) >= 3 && !strings.HasPrefix(fields[2], "-") && len(fields[2]) <= 80 {
 			subject += " " + fields[2]
 		}
+	}
+	// The worker-only refusal exceeds the plain sentence length limit.
+	// Only the complete known message is safe to show.
+	if err.Error() == providerspec.OpenCodeWorkerOnly {
+		return providerspec.OpenCodeWorkerOnly
 	}
 	var folder *marshal.WorkerReadDirError
 	if errors.As(err, &folder) {
