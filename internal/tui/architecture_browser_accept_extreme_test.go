@@ -318,9 +318,7 @@ func TestBrowserAcceptWakesMarshalChatOnce(t *testing.T) {
 	w, _, cfg := liveMCPFixture(t)
 	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
 	submitBrowserContract(t, w, child, "wake", "wake-contract")
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"].paneID = "%4242"
-	w.tmuxMu.Unlock()
+	withDrawnChat(t, w)
 	state := browserAcceptState(1)
 	if err := w.beforeBrowserAccept()(t.Context(), state); err != nil {
 		t.Fatal(err)
@@ -354,7 +352,7 @@ func TestBrowserAcceptWithoutChatSendsNoNudge(t *testing.T) {
 	w.tmuxMu.Lock()
 	delete(w.tmuxActiveWins, "marshal-chat")
 	w.tmuxMu.Unlock()
-	if w.sayPane() != "" || w.nativeChatShown() {
+	if w.nativeChatShown() {
 		t.Fatal("a Marshal chat is still open")
 	}
 	w.browserAccepted(state)
@@ -436,8 +434,8 @@ func TestArchitectureWithoutContractAsksMarshalForSummary(t *testing.T) {
 	w.tmuxMu.Lock()
 	checkRoleFixture(t, w, "codex", "1.0.0")
 	checkRoleFixture(t, w, "claude", "1.0.0")
-	w.tmuxActiveWins["marshal-chat"].paneID = "%4243"
 	w.tmuxMu.Unlock()
+	withDrawnChat(t, w)
 	ownerCtx, err := w.marshalOperationOwnerContext(t.Context())
 	if err != nil {
 		t.Fatal(err)

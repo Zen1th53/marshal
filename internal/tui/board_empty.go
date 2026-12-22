@@ -11,7 +11,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/startup"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
@@ -185,17 +184,6 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 	if _, running := w.nativeChatDecisionTarget(); running {
 		return nil
 	}
-	w.tmuxMu.Lock()
-	agent := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	w.tmuxMu.Unlock()
-	if agent != nil {
-		if agent.state == "restarting" {
-			return fmt.Errorf("Marshal chat is restarting.")
-		}
-		if w.hasHealthyMarshalChatWindow(ctx, agent.provider) {
-			return nil
-		}
-	}
 	_, err := w.marshalChat(context.WithValue(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true), retryMarshalChatKey{}, true))
 	if err != nil {
 		w.reportMarshalStartFailure(err)
@@ -204,14 +192,8 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 }
 
 func (w *Workspace) openChatFromBoard(ctx context.Context) {
-	// A live pane can be focused even while the provider owns its input
-	// for a dialog or a turn. Startup and delivery checks are for a new chat.
-	if pane := w.sayPane(); pane != "" {
-		if dead, err := tmux.IsPaneDead(ctx, pane); err == nil && !dead {
-			w.focusChatFromBoard(ctx)
-			return
-		}
-	}
+	// A running chat takes the keyboard even while a turn runs. Startup checks
+	// are for a new chat.
 	if _, live := w.nativeChatDecisionTarget(); live && w.nativeChatShown() {
 		w.focusNativeChat(true)
 		return
@@ -235,9 +217,7 @@ func (w *Workspace) openChatFromBoard(ctx context.Context) {
 			w.focusChatFromBoard(ctx)
 		}
 	}
-	// A standalone provider that takes over the terminal needs exclusive
-	// input. Its launch briefing does not scan the workspace.
-	if w.uiEvents == nil || w.directTerminalCommand("/marshal chat") {
+	if w.uiEvents == nil {
 		finish(w.ensureMarshalChat(ctx))
 		return
 	}
@@ -255,20 +235,12 @@ func (w *Workspace) openChatFromBoard(ctx context.Context) {
 	}
 }
 
-func (w *Workspace) focusChatFromBoard(ctx context.Context) {
+func (w *Workspace) focusChatFromBoard(context.Context) {
 	if w.nativeChatShown() {
 		w.focusNativeChat(true)
 		return
 	}
-	if err := w.focusMarshalChat(ctx); err != nil {
-		// A surviving undocked chat can be opened in its own window.
-		if pane := w.sayPane(); pane != "" {
-			if selectErr := tmux.SelectWindow(ctx, pane); selectErr == nil {
-				return
-			}
-		}
-		w.setOutput(err.Error(), true)
-	}
+	w.setOutput("No Marshal chat is open; /marshal chat starts it.", true)
 }
 
 // firstUseStateColor is the theme colour of a provider's readiness.

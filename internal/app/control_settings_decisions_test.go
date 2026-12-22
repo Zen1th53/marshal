@@ -239,16 +239,20 @@ func TestSettingsReasonForTheMarshalsOwnModel(t *testing.T) {
 	if marshal.ManualSafeguardsOptional {
 		d.Edition = "default"
 	}
-	row := settingscatalog.Row{Key: key, Value: "synthetic-model", Effective: "synthetic-model"}
-	if c := settingChoice(d, row); c.State != control.SettingChoiceMade || !c.Same {
-		t.Errorf("saved for another provider: %+v", c)
+	saved := settingscatalog.Row{Key: key, Value: "synthetic-model", Effective: "synthetic-model"}
+	check := func(name string, d store.SettingDecision, row settingscatalog.Row, want string) {
+		t.Helper()
+		if got := settingChoice(d, row).Text(); got != want {
+			t.Errorf("%s: %q, want %q", name, got, want)
+		}
 	}
+	check("saved for another provider", d, saved, "Marshal would leave this to the provider")
 	d.Effective = stored
-	if c := settingChoice(d, row); c.State != control.SettingChoiceMade || c.Same || c.Value != "" {
-		t.Errorf("left to the provider: %+v", c)
-	}
-	row.Value, row.Effective = "another", "another"
-	if c := settingChoice(d, row); c.State != control.SettingChoiceOutdated {
-		t.Errorf("changed since: %+v", c)
-	}
+	check("in use", d, saved, "Marshal would leave this to the provider")
+	d.Proposed = stored
+	check("in use and chosen", d, saved, "Marshal would choose the same")
+	check("changed since", d, settingscatalog.Row{Key: key, Value: "another", Effective: "another"},
+		"Marshal's own choice: unknown, it has not looked at this value yet")
+	d.Stored, d.Effective, d.Proposed = settingValue(""), settingValue("provider default"), settingValue("provider default")
+	check("nothing chosen", d, settingscatalog.Row{Key: key, Effective: "provider default"}, "Marshal would choose the same")
 }
