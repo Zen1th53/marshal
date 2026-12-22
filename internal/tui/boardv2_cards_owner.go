@@ -264,8 +264,8 @@ func changeDecision(c changeCard, run *marshal.Run, enter string) v2Decision {
 // ("later") while it waits, and the inbox still lists it.
 func (w *Workspace) handleV2OwnerKey(event KeyEvent, d v2Decision) bool {
 	var took bool
-	if w.attachedWindow() && carriedCard(d.kind) {
-		took = w.handleHostedCardKey(event, d)
+	if w.attachedWindow() && carriedCard(d.kind) && w.handleHostedCardKey(event, d) {
+		return true
 	}
 	switch d.kind {
 	case decisionGuard:
