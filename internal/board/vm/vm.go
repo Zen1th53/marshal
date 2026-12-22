@@ -69,6 +69,7 @@ type Board struct {
 	Approvals []Approval
 	Workers   []Worker
 	Limits    []ProviderLimits
+	Accounts  []AccountRoom // which account has room and which resets next, from Limits
 	Inbox     Inbox
 	Activity  []Event
 	Steps     Steps
@@ -277,6 +278,10 @@ type Marshal struct {
 	// InputKnown is set once the chat's input box was looked at; until
 	// then the input is shown as nothing, neither clear nor waiting.
 	InputKnown bool
+	// Rate is output tokens per second of model time over the chat's last
+	// RateSamples replies; nil when the provider did not report both.
+	Rate        *float64
+	RateSamples int
 }
 
 // Stage is one step of the plan pipeline.
@@ -324,6 +329,9 @@ type Lane struct {
 	// the lane does not move, nil while it works.
 	Signal  Signal
 	Waiting *Waiting
+	// Rate is output tokens per second of model time of the lane's last
+	// finished task; nil when the provider did not report both.
+	Rate *float64
 }
 
 // Signal states. Quiet is known quiet past a minute (amber); stale is a
@@ -492,6 +500,12 @@ type ProviderLimits struct {
 	ReadAt   time.Time
 	Err      string
 	Stale    bool
+	// ResetCredits is how many limit resets the account can still use; nil
+	// when the provider did not say, which is not zero.
+	ResetCredits *int
+	// UsageAllowed is whether the provider says ordinary use is allowed now;
+	// nil when it did not say.
+	UsageAllowed *bool
 }
 
 // LimitRow is one limit window as the provider reported it. Nothing is
