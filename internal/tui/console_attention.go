@@ -139,6 +139,8 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionInbox && !d.fromYou()
 	case "card.choose":
 		return d.kind == decisionAsk
+	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
+		return d.kind == decisionOldWorkers
 	}
 	return false
 }
@@ -180,6 +182,11 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 			return console.AttentionResult{Sent: true, Feedback: askAnswerWaiting}
 		}
 		err = result.Err
+	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
+		feedback, err = w.decideOldWorkers(id.Revision, ans.Choice.ID)
+		if errors.Is(err, errOldWorkersChanged) {
+			return stale
+		}
 	default:
 		feedback, err = w.decideFromYou(ctx, d, ans.Choice.Value == "allow", "operator delivery card")
 	}

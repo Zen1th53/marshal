@@ -548,6 +548,7 @@ func (s *PollingService) publishQuota(index int, job QuotaJob, next usage.Quota,
 	if !next.Known && next.Reason == "" && next.Err != "" {
 		next.Reason = usage.ReasonQuotaFailed
 	}
+	s.measureLimitReading(job, next)
 	if reflect.DeepEqual(s.quotas[index], next) {
 		return
 	}

@@ -869,7 +869,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			}
 
 			e.operationMu.Lock()
-			stoppedTurn := e.stoppingTurns[runID]
+			stoppedTurn := e.stoppingTurns[runID] || run.StoppedByOperator && run.State == RunPaused
 			delete(e.stoppingTurns, runID)
 			e.operationMu.Unlock()
 
@@ -982,7 +982,11 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 				}
 				// Success: reconcile changes to project root
 				if run.Delivery == DeliveryPreserveBranch {
-					commit, err := commitTaskWorktree(ctx, wtPath, t.TaskID, t.Description)
+					// The worker finished: a stop that comes now must not turn
+					// its work into a failure halfway through recording it.
+					recordCtx, recorded := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+					commit, err := commitTaskWorktree(recordCtx, wtPath, t.TaskID, t.Description)
+					recorded()
 					if err != nil {
 						t.State = TaskFailed
 						t.LastFailureReason = err.Error()

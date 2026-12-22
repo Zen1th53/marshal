@@ -414,7 +414,7 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	approveAndResume := d.Kind == decisionPlan && d.Resume
 	for _, k := range d.Actions {
 		note := typed[k.Key].ID
-		if d.Kind == decisionAsk || approveAndResume {
+		if d.Kind == decisionAsk || d.Kind == decisionOldWorkers || approveAndResume {
 			note = ""
 		} else if c := typed[k.Key]; c.Value != "" {
 			note += " " + c.Value

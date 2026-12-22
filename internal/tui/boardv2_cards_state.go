@@ -49,6 +49,8 @@ type v2CardState struct {
 	// preferred is the decision the owner chose to focus (o on its Inbox
 	// row): the card shows it while it waits, not the first in line.
 	preferred string
+	// oldWorkers is the question about old worker records (old_worker_records.go).
+	oldWorkers oldWorkersAsk
 	// shown is the v2 screen the last Board paint drew; "" when the
 	// classic Board or a view drew it (boardv2_paint.go).
 	shown vm.Screen

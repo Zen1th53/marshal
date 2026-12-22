@@ -33,6 +33,7 @@ The home shows only the header, a faint rule, **Now**, **From you** and one key 
   - the Auto/Manual question of a new project, the usage-counts question and the first-run sign-in rows show here too, not as extra rows.
   - in the governed edition, a drafted plan is one `Approve plan` card (`⏎ or y Approve the plan n Not now`; on Web Home, **Approve the plan** or **Not now**). It approves exactly the plan revision it shows, and the Web card lists the plan's tasks. If the plan changed first, nothing is approved and the card says so. `n` sets it aside until **Show plan approval** brings it back. `/marshal approve` stays as the typed alias. In default Auto, initial planning usually proceeds automatically. A plan that reduces guarantees or an amendment needed to resume a paused run asks for your approval.
   - the one-time crash-report question, asked at the first crash: `Send crash reports?` (`⏎ or y Always send n Never send`; on Web Home, **Always send** or **Never send**). Nothing is sent until you answer. The answer is kept, so it is not asked again; `/marshal settings crash-reports always|never|ask` changes it later.
+  - records and saved output of workers whose runs are closed: `Remove old worker records?`, with how many workers and how much space (`y Remove them · n Keep · l Show the list`; on the Web Board, the same three buttons). In a terminal that is attached to another running Marshal, answer it on the Web Board. Marshal looks for them once at each start, asks only while no run is open, and removes nothing unless you choose it. On the terminal, `y` asks for `Enter` first, and `Enter` alone never removes. **Keep** is remembered for exactly those records. A line in Activity says what was removed or kept.
   - for a plan review or paused run, **Ctrl+K**, then `decide` opens its details. For architecture acceptance, **Ctrl+K**, then `architecture` opens the review in the Web Board.
   - in Auto, pending architecture acceptance can appear as `Accept the architecture (rev N) · building continues; delivery waits for your Accept` while tasks build. Choose **Open Architecture in the Web Board** on the Web Home **From you** card to reach **Accept revision N** above the review diagram. The terminal palette's **architecture** action leads to the same review. With automatic browser opening disabled, open the Architecture link shown in the terminal.
   - after the final check in default Auto, both Boards change to **READY TO DELIVER** and show one `Deliver to <branch>` card. Press `Enter` or `y` on the terminal card, or **Deliver** on Web Home. Press `n` or click **Not now** to set the card aside while the verified work waits for you. When the other cards are cleared, **Show delivery actions** brings back the choices on Home. In the terminal, press `Enter` or `y` when that action appears.
@@ -99,7 +100,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 
 ### Stop and Continue
 
-Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board. Stop or `/pause` on a run that is already paused says so and changes nothing else.
+Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here: a task whose worker was stopped starts again in a fresh session, and the stopped worker's files stay in their folder. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board. Stop or `/pause` on a run that is already paused says so and changes nothing else.
 
 When a pause calls for a plan change, review and approve the amendment. Press
 `y` and then `Enter` on the terminal paused card, or click **Resume with amended
@@ -564,7 +565,8 @@ optional)", or "merge it into the run's integration branch" while other tasks
 are open, and the Web Board offers **Integrate** on a hand-in too. To send a
 hand-in back, use the action palette or `/marshal return <task> <reason>`; the
 reason carries into the rework. `/marshal close` on a paused run closes it
-without delivering and keeps the work on the integration branch.
+without delivering, keeps merged work on the integration branch and says where
+unmerged work is.
 
 **No guard and no typed requests.** In Manual no guard card asks you to keep
 or undo changed files. Owner decisions wait under **From you** on the Board.

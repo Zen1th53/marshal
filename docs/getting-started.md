@@ -400,7 +400,8 @@ Board toolbar.
 `/marshal return <task> <reason>` sends a hand-in back to its worker with your
 reason (also in the action palette on the terminal Board); the reason carries
 into the rework. On a paused run, `/marshal close` closes the run without
-delivering: the finished work stays on the run's integration branch.
+delivering: the merged work stays on the run's integration branch. If nothing
+was merged, the reply says so and names where unfinished work is.
 
 See [Manual planning](how-it-works.md#manual-planning) for Manual commands.
 

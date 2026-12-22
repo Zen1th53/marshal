@@ -46,11 +46,11 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 		b.Decision = w.boardDecisionCardFrom(d, in.v.gates, in.panel, b.Now)
 	}
 	applyFromYou(in, b)
-	// These two independent questions have no inbox or approval row.
+	// These independent questions have no inbox or approval row.
 	// Putting one off hides its card but leaves the question open.
 	for _, candidate := range found {
 		switch candidate.kind {
-		case decisionProviderHomes, decisionCrash:
+		case decisionProviderHomes, decisionCrash, decisionOldWorkers:
 			if b.Decision == nil || candidate.kind != d.kind || candidate.key != d.key {
 				b.Home.OtherDecisions++
 			}
@@ -158,7 +158,7 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 		// Owner cards are read again during selection. A card that arrived
 		// after the inbox snapshot cannot safely be subtracted from it.
 		switch decision.Kind {
-		case decisionProviderHomes, decisionCrash, decisionTaskApproval:
+		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionTaskApproval:
 			h.DecisionOutsideInbox = true
 		case decisionAsk:
 			h.UnknownOverlap = in.v.ask == nil || h.AnswerPending || decision.Revision != in.v.ask.decisionKey()

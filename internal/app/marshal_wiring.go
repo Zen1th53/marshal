@@ -396,14 +396,14 @@ func (s *MarshalService) verifyByChecksWithProof(ctx context.Context, run marsha
 					checkErr = errors.New("governed integration sandbox runner unavailable")
 				} else {
 					var record marshal.CommandRecord
-					record, checkErr = runIntegrationCheckObserved(ctx, dir, head, c.Command, func(ctx context.Context, dir, command string) marshal.CommandRecord {
+					record, checkErr = runIntegrationCheckObserved(s.timeChecks(ctx, "integration"), dir, head, c.Command, func(ctx context.Context, dir, command string) marshal.CommandRecord {
 						return s.GovernedCheck(ctx, runID, t.PlanTaskID, t.Worker, dir, command)
 					})
 					observed = &record
 				}
 			} else {
 				var record marshal.CommandRecord
-				record, checkErr = runIntegrationCheckObserved(ctx, dir, head, c.Command, nil)
+				record, checkErr = runIntegrationCheckObserved(s.timeChecks(ctx, "integration"), dir, head, c.Command, nil)
 				observed = &record
 			}
 			if errors.Is(checkErr, projectcontext.ErrChanged) {

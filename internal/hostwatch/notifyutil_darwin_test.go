@@ -101,6 +101,9 @@ func TestDarwinSamplerThermalPressure(t *testing.T) {
 	if p.thermal != "trapping" {
 		t.Fatalf("heat = %q, want trapping", p.thermal)
 	}
+	if hot.ThermalPressure != "trapping" {
+		t.Errorf("published heat = %q, want trapping", hot.ThermalPressure)
+	}
 	if hot.CPUPackageTempCKnown || hot.CPUPackageTempC != 0 || len(hot.CPUCoreTempC) != 0 {
 		t.Errorf("a level became degrees: %+v", hot)
 	}

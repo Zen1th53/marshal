@@ -94,7 +94,7 @@ var boardRetry = func(w *Workspace, ctx context.Context, id string) (string, err
 	if strings.Contains(answer, "queued (") || strings.Contains(answer, " waits for the review of ") {
 		return answer, nil
 	}
-	return retryContinuation(w, id, func() error { _, err := w.marshalResume(ctx); return err })
+	return retryContinuation(w, id, func() error { return w.resumeAfterDecision(ctx) })
 }
 
 // retryAndContinue runs the retry on the ordinary command lane, with the same

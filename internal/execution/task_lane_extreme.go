@@ -229,6 +229,13 @@ func (e *Engine) openTaskLane(ctx context.Context, parentID, taskID, base string
 			if err := e.pauseOrphanTaskLane(ctx, lane, taskID, "interrupted task lane superseded by a later attempt"); err != nil {
 				return nil, err
 			}
+		} else if !active && stoppedTaskLane(lane, taskID) {
+			// The run stopped during this attempt and its worker has ended.
+			// Continue moved the task on, so the attempt closes with its
+			// worktree and evidence retained, and the next one opens.
+			if err := e.pauseOrphanTaskLane(ctx, lane, taskID, "stopped task lane superseded by a later attempt"); err != nil {
+				return nil, err
+			}
 		} else if active || (lane.State != RunDonePendingVerification && lane.State != RunFailed && lane.State != RunPaused) {
 			return nil, fmt.Errorf("%w: previous task lane attempt is %s", ErrRunBlocked, lane.State)
 		}
@@ -543,26 +550,32 @@ func (e *Engine) controlTaskLanes(ctx context.Context, parent ExecutionRun, oper
 	}
 	var result error
 	for _, id := range parent.TaskLanes {
-		run, err := e.store.GetRun(ctx, id)
-		if err != nil {
-			result = errors.Join(result, err)
-			continue
+		err := e.controlTaskLane(ctx, parent.RunID, id, operation)
+		// A lane saves its own progress meanwhile. The parent already carries
+		// the order, so the lane may not miss it: read it again.
+		for try := 0; try < 50 && errors.Is(err, ErrRunConflict); try++ {
+			err = e.controlTaskLane(ctx, parent.RunID, id, operation)
 		}
-		if run.ParentRunID != parent.RunID {
-			result = errors.Join(result, ErrRunConflict)
-			continue
-		}
-		if run.State.IsTerminal() || run.State == RunDonePendingVerification {
-			continue
-		}
-		if operation == "interrupt" && run.State != RunRunning ||
-			operation == "pause" && run.State != RunRunning && run.State != RunNeedsApproval {
-			continue
-		}
-		_, err = e.controlRunLocked(ctx, id, operation, run.Version)
 		result = errors.Join(result, err)
 	}
 	return result
+}
+
+func (e *Engine) controlTaskLane(ctx context.Context, parentID, id, operation string) error {
+	run, err := e.store.GetRun(ctx, id)
+	if err != nil {
+		return err
+	}
+	if run.ParentRunID != parentID {
+		return ErrRunConflict
+	}
+	if run.State.IsTerminal() || run.State == RunDonePendingVerification ||
+		operation == "interrupt" && run.State != RunRunning ||
+		operation == "pause" && run.State != RunRunning && run.State != RunNeedsApproval {
+		return nil
+	}
+	_, err = e.controlRunLocked(ctx, id, operation, run.Version)
+	return err
 }
 
 func (e *Engine) SetTaskLaneParent(ctx context.Context, id, base string) error {
@@ -782,6 +795,18 @@ func orphanTaskLane(lane ExecutionRun, taskID string) bool {
 	return ok && (lane.State == RunRunning || lane.State == RunCancelling) && task.NativeTurn == nil
 }
 
+// stoppedTaskLane reports a lane whose attempt ended without a result because
+// the run stopped: still paused, or made ready again by Continue. A lane
+// stopped while its task was being prepared is paused without the operator's
+// mark, so the mark is not asked for. The caller has already checked that no
+// executor of this runtime owns it. A lane that waits for a reviewed recovery
+// (TaskPaused) or an approval is not one.
+func stoppedTaskLane(lane ExecutionRun, taskID string) bool {
+	task, ok := lane.Tasks[taskID]
+	return ok && (lane.State == RunReady || lane.State == RunPaused) && task.NativeTurn == nil &&
+		(task.State == TaskPending || task.State == TaskReady || task.State == TaskRunning)
+}
+
 // pauseOrphanTaskLane pauses an interrupted lane as ReconcileTaskLane does; it
 // claims no result and keeps the lane's worktree and evidence. The caller
 // holds laneCommitMu, so the lane is written to the store directly.
@@ -797,6 +822,8 @@ func (e *Engine) pauseOrphanTaskLane(ctx context.Context, lane ExecutionRun, tas
 	lane.Tasks[taskID] = task
 	lane.State = RunPaused
 	lane.CurrentPhase = PhasePaused
+	// Continue resumes only what is still stopped, never a closed attempt.
+	lane.StoppedByOperator = false
 	return e.store.UpdateRun(ctx, lane)
 }
 
