@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "a0e681a82720ad2ebbe73732efa152dd88da0b3bda9eb43ec8050faea486772d",
-      "bytes": 34948
+      "sha256": "9da2febff8cf939999a11fb575b8c293fcad54a48c497fed5c7c242ed1d96bd7",
+      "bytes": 34972
     },
     {
       "path": "docs/requirements.txt",
@@ -3231,13 +3231,13 @@
     },
     {
       "path": "internal/app/host_session_control.go",
-      "sha256": "ee6d356989aa0293f022259ba7606ccb533bee5dc495bb0c1de5fd4a5c1dee39",
-      "bytes": 34856
+      "sha256": "a8d928ee4a3ce21bae581a1e2c810ca8b45e0fdef11f1b8d64cc55033302b77d",
+      "bytes": 35054
     },
     {
       "path": "internal/app/host_session_control_test.go",
-      "sha256": "bf5a83338954fbc6b9d28b44733f949efb7cc2fd6933872af74ec9bbdb1f8c42",
-      "bytes": 25777
+      "sha256": "ed9f1242e8f996fccc133d7df10b3bd0c2f139e23fa4daed4058d5d82a653dc9",
+      "bytes": 25952
     },
     {
       "path": "internal/app/host_session_decisions.go",
@@ -19566,8 +19566,8 @@
     },
     {
       "path": "internal/tui/host_cards.go",
-      "sha256": "b06e95e7cf45ddb9265f8f803ac023d091d339c083d75e32fff03aea92f582ed",
-      "bytes": 3549
+      "sha256": "171102289f07e74079d3223c9bc9d1712d03ed97e89592584bcfed6045c2e576",
+      "bytes": 3347
     },
     {
       "path": "internal/tui/host_cards_test.go",
