@@ -17,10 +17,6 @@ import (
 // marshalDock is what the last frame showed of the chat beside the Board.
 type marshalDock struct {
 	docked atomic.Bool // the chat is in the frame
-	// chatKeys and chatSlash belong to a chat window Marshal did not draw;
-	// nothing sets them, and their last readers' change removes them.
-	chatKeys  atomic.Bool
-	chatSlash atomic.Bool
 	// strip is what the chat's title said at the last paint of the home.
 	strip atomic.Pointer[dockStrip]
 	split atomic.Pointer[splitFrame]
@@ -40,6 +36,13 @@ type splitFrame struct {
 // frameLines composes the frame paint draws, with its cursor. With the chat
 // open it splits the window: chat on the left, a rule, the Board on the right.
 func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
+	if s := w.handShown(); s != nil {
+		w.dock.docked.Store(false)
+		w.dock.split.Store(nil)
+		w.dock.strip.Store(nil)
+		w.boardHits.set(nil)
+		return s.handFrame(cols, rows)
+	}
 	chatW, boardW, _ := layout.SplitWidths(cols)
 	if !w.nativeChatShown() || w.diffViewer.IsOpen() || w.homeThread() != nil || chatW < 1 || boardW < 1 {
 		w.dock.docked.Store(false)
@@ -110,10 +113,6 @@ func (w *Workspace) boardLayoutMode() layout.Mode {
 	}
 	return layout.Home
 }
-
-// vitalsInStatus reports whether something outside the frame carries the
-// vitals row. Marshal draws the whole screen, so nothing does.
-func (w *Workspace) vitalsInStatus() bool { return false }
 
 // boxVert is the rule between the chat and the Board.
 func (v boardVisual) boxVert() string {

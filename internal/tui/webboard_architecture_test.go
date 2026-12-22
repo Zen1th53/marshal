@@ -1,10 +1,11 @@
 package tui
 
 import (
+	"testing"
+
 	aw "github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/webboard"
-	"testing"
 )
 
 func TestWebArchitectureNoteRevisionAndReceipt(t *testing.T) {

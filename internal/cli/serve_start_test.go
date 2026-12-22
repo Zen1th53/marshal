@@ -77,7 +77,7 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 	if err != nil || group != pid {
 		t.Fatalf("serve shares the terminal process group: %d %d %v", pid, group, err)
 	}
-	runtime, err := openWorkspaceRuntime(ctx, root, []string{"--serve-host"})
+	runtime, err := openWindowRuntime(ctx, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 		t.Fatal("terminal owns the lifecycle")
 	}
 	terminal := &command{root: root, stdin: strings.NewReader("/quit\n"), stdout: io.Discard, stderr: io.Discard}
-	if err := terminal.runWorkspace(ctx, runtime, []string{"--execution-host"}); err != nil {
+	if err := terminal.runWorkspace(ctx, runtime, nil); err != nil {
 		t.Fatalf("attached terminal: %v", err)
 	}
 	if runtime.IsLifecycleOwner() {
@@ -132,12 +132,12 @@ func TestServeAutoStartAndClientDetach(t *testing.T) {
 	assertBoard()
 	// Reattach a terminal after the detached Board/mutation attempts. It must
 	// observe the same host and leave the persisted run awaiting host recovery.
-	reattached, err := openWorkspaceRuntime(t.Context(), root, []string{"--serve-host"})
+	reattached, err := openWindowRuntime(t.Context(), root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	terminal.stdin = strings.NewReader("/quit\n")
-	if err := terminal.runWorkspace(t.Context(), reattached, []string{"--execution-host"}); err != nil {
+	if err := terminal.runWorkspace(t.Context(), reattached, nil); err != nil {
 		reattached.Close()
 		t.Fatal(err)
 	}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -23,9 +24,10 @@ import (
 // the provider CLI offers a per-launch rule, the Marshal chat is started so
 // that it cannot read or write them:
 //
-//   - Antigravity: deny rules in the session-only --settings
-//     (antigravityMarshalStateDeny), for its file tools and, through its
-//     terminal sandbox, for shell commands; sqlite3 is denied outright.
+//   - Antigravity: its conversation takes no per-launch rule, so the host
+//     refuses each request that names the private state, sqlite3 or tmux
+//     (app.MarshalPrivateStatePaths). A read that agy does without asking is
+//     held back only by the protocol rule.
 //   - Codex: "none" entries in MARSHAL's read-only permission profile
 //     (codexMarshalConfineFlags), which its sandbox applies to every shell
 //     command. Only while that profile is on: with execution rights
@@ -62,22 +64,7 @@ import (
 
 // marshalPrivateStatePaths are the paths under .marshal/ only MARSHAL's tools
 // read or write. A path ending in "/" is a directory.
-func marshalPrivateStatePaths() []string {
-	return []string{
-		"state.db",
-		"state.db-wal",
-		"state.db-shm",
-		"state.db-journal",
-		hostlog.FileName,
-		hostlog.FileName + "-wal",
-		hostlog.FileName + "-shm",
-		hostlog.FileName + "-journal",
-		hostlog.FileName + ".lock",
-		"knowledge/",
-		"backups/",
-		"architecture/",
-	}
-}
+func marshalPrivateStatePaths() []string { return app.MarshalPrivateStatePaths() }
 
 // codexMarshalStateFilesystem are the permission-profile entries that take
 // every access to MARSHAL's private state from the Codex Marshal chat, in

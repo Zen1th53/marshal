@@ -19,7 +19,6 @@ func TestNewScreenOnATerminalFollowsTheEnvironment(t *testing.T) {
 			_, slave := openPTY(t)
 			t.Setenv("STY", "")
 			t.Setenv("ZELLIJ", "")
-			t.Setenv("TMUX", "/tmp/not-a-server,1,0")
 			t.Setenv("TERM", "tmux-256color")
 			t.Setenv("TERM_PROGRAM", tc.program)
 			t.Setenv("TERM_PROGRAM_VERSION", tc.version)

@@ -4,15 +4,12 @@ package cli
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/unix"
 
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui"
 )
 
@@ -20,7 +17,6 @@ import (
 // setup question with key and returns what the terminal showed.
 func terminalLaunch(t *testing.T, dir, key string, cols uint16) []string {
 	t.Helper()
-	t.Setenv("TMUX", "")
 	t.Setenv(acceptSetupEnv, "")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -28,14 +24,7 @@ func terminalLaunch(t *testing.T, dir, key string, cols uint16) []string {
 	t.Setenv("GIT_AUTHOR_EMAIL", "test@example.invalid")
 	t.Setenv("GIT_COMMITTER_NAME", "Marshal Test")
 	t.Setenv("GIT_COMMITTER_EMAIL", "test@example.invalid")
-	stubLiveCentre(t)
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH", "1")
-	fake := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 1\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	t.Cleanup(tmux.ResetBinaryPath)
+	refuseHost(t)
 	previous := setupConsentInteractive
 	setupConsentInteractive = func(*command) bool { return true }
 	t.Cleanup(func() { setupConsentInteractive = previous })
@@ -83,8 +72,8 @@ func TestSetupPromptWrapsBetweenWords(t *testing.T) {
 			lines := terminalLaunch(t, dirtyGitDirectory(t), key, cols)
 			text := strings.Join(lines, "\n")
 			for _, line := range lines {
-				// The stand-in tmux fails with its own error line.
-				if len(line) > int(cols) && !strings.HasPrefix(line, "start tmux session:") {
+				// The refused host has its own error line.
+				if len(line) > int(cols) && !strings.HasPrefix(line, errHostSilent.Error()) {
 					t.Errorf("the terminal would break a word at %d columns: %q", cols, line)
 				}
 			}

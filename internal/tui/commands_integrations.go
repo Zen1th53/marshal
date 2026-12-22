@@ -51,7 +51,7 @@ func governedAgentUsage(provider string, args []string, interactive bool) string
 		max, tail = 2, " [on|off]"
 	case "apply":
 		max, tail = 2, " [task_id]"
-	case "new", "continue":
+	case "continue":
 		if provider == "codex" {
 			max = 1
 		}
@@ -95,10 +95,7 @@ func nativeSessionUsage(provider string, args []string) string {
 	}
 	sub := strings.ToLower(args[0])
 	switch sub {
-	case "new", "open", "tui", "interactive", "chat", "continue", "status", "help":
-		if provider == "agy" && sub == "tui" {
-			return ""
-		}
+	case "continue", "status", "help":
 		if len(args) > 1 {
 			return fmt.Sprintf("Usage: /%s %s", provider, sub)
 		}

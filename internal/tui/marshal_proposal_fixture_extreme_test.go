@@ -17,7 +17,7 @@ import (
 )
 
 func TestAutoPlanApprovalDoesNotQueueDelivery(t *testing.T) {
-	setupFakeTmux(t)
+	signedIn(t)
 	fixture := newMarshalPopupFixture(t, true, true)
 	w, service := fixture.w, fixture.service
 	if fixture.run.Settings.EffectiveWorkMode() != marshal.WorkModeAuto || fixture.run.Settings.AcceptanceMode != marshal.AcceptMarshal {

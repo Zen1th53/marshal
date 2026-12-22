@@ -16,11 +16,6 @@ func claudeMarshalToolAllowFlags() []string { return nil }
 // as the provider draws it.
 const chatTrustDefaultsToYes = false
 
-// codexMarshalConfineEnforced is false here: approvals stay the operator's,
-// so a Codex write outside the Marshal's directories asks the person rather
-// than being refused outright.
-const codexMarshalConfineEnforced = false
-
 // claudeMarshalConfineFlags keep every Claude Code edit behind the person's
 // own approval: "manual" overrides an acceptEdits, auto or bypass default.
 // Community pre-allows no tool, so a rule that let the Marshal write even its

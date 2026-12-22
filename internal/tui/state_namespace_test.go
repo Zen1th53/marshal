@@ -5,8 +5,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestNativeStateDoesNotAdoptForeignVariant(t *testing.T) {
@@ -49,17 +50,17 @@ func TestNativeStateDoesNotAdoptForeignVariant(t *testing.T) {
 	}
 }
 
-func TestNativeStateTmuxBindingRefusesOtherVariant(t *testing.T) {
+func TestEarlierRecordRefusesOtherVariant(t *testing.T) {
 	root := t.TempDir()
 	otherName := "marshal-extreme"
-	a := &activeTmuxAgent{id: "worker", provider: "codex", paneID: "%777", role: "worker"}
-	if err := saveAgentRecord(root, otherName+"-project-"+tmux.ProjectHash(root), a); err == nil {
-		t.Fatal("foreign tmux session binding accepted")
+	a := agentRecord{ID: "worker", Provider: "codex", Pane: "%777", Role: "worker"}
+	if err := app.SaveNativeAgentRecord(root, otherName+"-project-"+projectid.PathHash(root), a); err == nil {
+		t.Fatal("foreign session record accepted")
 	}
-	if err := saveAgentRecord(root, tmux.SessionName(root), a); err != nil {
+	if err := saveEarlierRecord(root, earlierSession(root), a); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadAgentRecord(root, a.paneID); err != nil {
+	if _, err := loadAgentRecord(root, a.Pane); err != nil {
 		t.Fatal(err)
 	}
 }

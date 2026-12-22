@@ -87,7 +87,7 @@ func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
 					// The test project has no .agents/mcp_config.json of its
 					// own, so the session attaches MARSHAL's server there;
 					// the agy Marshal is also told its tools load lazily.
-					wantHidden += "\n\n" + agyMarshalToolsNote + "\n\n" + antigravityWorkspaceMCPNote
+					wantHidden += "\n\n" + agyMarshalToolsNote
 				}
 				if hidden != wantHidden {
 					t.Fatalf("hidden channel lost or changed protocol:\nGOT  %q\nWANT %q", hidden, wantHidden)
@@ -284,31 +284,6 @@ func TestMarshalHiddenDeliveryRejectsNullOpenCodeConfig(t *testing.T) {
 	// v0.8.14: "The Marshal chat could not start: …" (marshalStartError).
 	if err == nil || len(args) != 0 || len(env) != 0 || dir != nil || !strings.Contains(err.Error(), "The Marshal chat could not start") {
 		t.Fatalf("null config did not refuse hidden delivery: %v", err)
-	}
-}
-
-func TestMarshalProtocolWithheldFromStatus(t *testing.T) {
-	_, log := setupFakeTmux(t)
-	w := NewWorkspace(nil, "project", "session")
-	w.tmuxPath = "tmux"
-	w.tmuxSession = "test-session"
-	w.tmuxMarshalWinID = "@0"
-	w.tmuxAlerts = map[string]string{"private": "MARSHAL PROTOCOL\nprivate instructions"}
-	w.updateTmuxStatusLine(context.Background())
-	data, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if containsMarshalProtocol(string(data)) || !strings.Contains(string(data), "[REDACTED]") {
-		t.Fatal("status line leaked protocol")
-	}
-	root := t.TempDir()
-	if err := writeLiveStatus(root, "codex", liveStatus{Error: "MARSHAL PROTOCOL\nprivate instructions"}); err != nil {
-		t.Fatal(err)
-	}
-	status, err := readLiveStatus(root, "codex")
-	if err != nil || status.Error != "[REDACTED]" {
-		t.Fatal("capture status leaked protocol")
 	}
 }
 

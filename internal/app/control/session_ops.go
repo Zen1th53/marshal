@@ -24,6 +24,7 @@ const (
 	MaxSessionText       = 512 << 10
 	MaxAttachmentBytes   = 10 << 20
 	MaxSessionPage       = 1000
+	MaxSessionFolders    = 16
 	MaxOwnerCommandInput = 512 << 10
 	maxSessionRef        = 200
 )
@@ -200,9 +201,24 @@ type ListSessions struct {
 	Limit int `json:",omitempty"`
 }
 
-// NewSession starts a conversation. An empty provider means the chosen one.
+// NewSession starts a conversation. Without a provider it is the Marshal's; with
+// one it is a conversation of the owner's own, beside the Marshal's.
 type NewSession struct {
 	Provider Ref `json:",omitempty"`
+	// From is an earlier conversation of the list that the provider goes on with
+	// here, as one of the owner's own. The provider has to be named too.
+	From Ref `json:",omitempty"`
+	// Folders are more folders, with their full paths, that the agent may work
+	// in. The launch is refused when the provider cannot be given them.
+	Folders []string `json:",omitempty"`
+	// Settings are the provider's own launch settings, such as search=on. The
+	// launch is refused for one that the provider's row does not name.
+	Settings []string `json:",omitempty"`
+	// Worker is the attempt of a worker that has ended. Its provider goes on with
+	// its conversation in the worker's own folder. Anew starts a new conversation
+	// there instead.
+	Worker Ref  `json:",omitempty"`
+	Anew   bool `json:",omitempty"`
 }
 
 // ResumeSession continues an earlier conversation.
@@ -417,9 +433,25 @@ func (o PutAttachment) Validate() error {
 	return nil
 }
 func (o ListSessions) Validate() error { return validLimit(o.Limit) }
-func (o NewSession) Validate() error   { return validOptionalRefs(o.Provider) }
-func (ResumeSession) Validate() error  { return nil }
-func (CopySession) Validate() error    { return nil }
+func (o NewSession) Validate() error {
+	if o.Provider == "" && (o.From != "" || o.Worker != "" || len(o.Folders) > 0) {
+		return invalidOperation("a conversation of the owner's own names its provider")
+	}
+	if o.Worker != "" && o.From != "" || o.Anew && o.Worker == "" {
+		return invalidOperation("a conversation goes on with one thing")
+	}
+	if len(o.Folders) > MaxSessionFolders {
+		return invalidOperation("too many folders")
+	}
+	for _, f := range o.Folders {
+		if !path.IsAbs(f) || len(f) > 4096 || !utf8.ValidString(f) || strings.ContainsFunc(f, unicode.IsControl) {
+			return invalidOperation("a folder is named with its full path")
+		}
+	}
+	return validOptionalRefs(o.Provider, o.From, o.Worker)
+}
+func (ResumeSession) Validate() error { return nil }
+func (CopySession) Validate() error   { return nil }
 func (o RewindSession) Validate() error {
 	return validRefs(o.Turn)
 }
@@ -917,6 +949,8 @@ type SessionEntry struct {
 	UpdatedAt time.Time
 	// Open means that the conversation runs now.
 	Open *bool
+	// Own marks a conversation that the owner opened beside the Marshal's.
+	Own bool `json:",omitempty"`
 	// Copy and Rewind say whether this conversation offers them.
 	Copy, Rewind *bool
 	Recovery     SessionRecovery

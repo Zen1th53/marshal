@@ -69,7 +69,6 @@ func TestHeadlessPermissionProposalsDoNotStartTerminalReaders(t *testing.T) {
 	}
 	// Terminal identity may be initialized after proposals arrive; no reader
 	// exists before initialization, so this reproduces the gate's write order.
-	w.tmuxPath, w.tmuxSession = "initialized-later", "session"
 }
 
 func TestEndedRunAlertIsEvidenceWithoutPermission(t *testing.T) {
@@ -111,18 +110,15 @@ func TestSystemRecordsClearlyLabelledInMemoryViewAndBrief(t *testing.T) {
 }
 
 func TestAutomaticNativeMarshalLaunchUsesCompiledOpening(t *testing.T) {
-	setupFakeTmuxWithDeadFile(t)
-	t.Setenv("TMUX", "/tmp/fake-marshal/default,1,0")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
+	signedIn(t)
 	w := NewWorkspace(nil, "project", "session")
 	// Since v0.9.13 the chat starts only on a checked strong model, and a
 	// new project's chat waits for the work-mode choice.
 	readyForChatAtLaunch(t, w, "codex")
-	cleanupTmuxWorkspace(t, w)
-	fixtureTmuxNamespace(t, w.workDir)
+	stopWorkspaceWatchers(t, w)
 	drawnChats(t, w)
 	readyLaunch(w)
-	w.InitTmux(w.workDir)
+	w.OpenBoard(w.workDir)
 	args := launchedMarshalArgs(t, w)
 	if turn := openingTurnArg(args); turn != "" {
 		t.Fatalf("automatic launch carries an opening turn %q: %q", turn, args)

@@ -76,10 +76,6 @@ const (
 	// KeyMouse carries an SGR mouse report. Mouse input is navigation-only in
 	// the frozen IA; it never bypasses the same confirmation path as a key.
 	KeyMouse
-	// KeyMarshalPick and KeyMarshalSlash came from a chat window Marshal did
-	// not draw. Nothing sends them now; their last reader's change removes them.
-	KeyMarshalPick
-	KeyMarshalSlash
 	KeyUnknown
 )
 
@@ -138,6 +134,7 @@ type Terminal struct {
 	mouseUsed  bool // reports may still be on their way
 	signals    chan os.Signal
 	signalDone chan struct{}
+	loan       terminalLoan
 	// ended is done once the terminal was handed back because the program was
 	// told to end or the terminal is gone.
 	ended  context.Context
@@ -520,16 +517,27 @@ func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 		if t.readErr != nil {
 			return KeyEvent{}, t.readErr
 		}
+		done := func() {}
 		if t.timed() {
 			left := time.Duration(-1)
 			if wait > 0 {
 				left = max(0, wait-time.Since(t.readAt))
 			}
-			ready, err := waitForKey(ctx, t.inFd, left)
+			turn, release, err := t.loan.read(ctx)
 			if err != nil {
 				return stopped(err)
 			}
+			ready, err := waitForKey(turn, t.inFd, left)
+			if err != nil {
+				release()
+				if turn.Err() != nil && ctx.Err() == nil {
+					continue // another program has the terminal now
+				}
+				return stopped(err)
+			}
+			done = release
 			if !ready {
+				release()
 				evt, consumed := t.decideQuiet()
 				t.readBuf = t.readBuf[consumed:]
 				t.stampKey(&evt)
@@ -538,6 +546,7 @@ func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 		}
 		buf := make([]byte, 4096)
 		n, err := t.in.Read(buf)
+		done()
 		t.readErr = err
 		if n == 0 && err == nil {
 			empty++

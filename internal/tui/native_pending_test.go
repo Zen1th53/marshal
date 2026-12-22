@@ -2,11 +2,12 @@ package tui
 
 import (
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 )

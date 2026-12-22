@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -597,10 +596,9 @@ type boardUI struct {
 	// answerScroll and answerMax are the same for a command answer of
 	// several lines (board_answer.go).
 	answerScroll, answerMax int
-	// worker is the worker whose output the answer box shows, and waitingTask
-	// the task of a worker that began to wait (worker_transcript.go).
+	// worker is the worker whose output the answer box shows
+	// (worker_transcript.go).
 	worker                       *workerTranscript
-	waitingTask                  atomic.Pointer[string]
 	taskDropCard, taskDropTarget string
 	// outSeq is the workspace's output sequence at the last paint, so a
 	// run note and a command answer arriving together keep the answer.
@@ -678,14 +676,13 @@ func (w *Workspace) fillVitals(v *boardVisual, state UIState) {
 }
 
 // boardFrame paints the run on the Board with the composer, the inbox's
-// confirmation and any popup, and returns the frame with its cursor. The
-// vitals row is left out while Marshal's tmux status line carries it.
+// confirmation and any popup, and returns the frame with its cursor.
 func (w *Workspace) boardFrame(state UIState, th *Theme, popup []string, cols, rows int) ([]string, int, int) {
-	return w.boardFrameVitals(state, th, popup, cols, rows, w.vitalsInStatus())
+	return w.boardFrameVitals(state, th, popup, cols, rows, false)
 }
 
 // boardFrameVitals is boardFrame; outside says the vitals row is painted
-// elsewhere (the tmux status line, or full width above a native chat), so
+// elsewhere (full width above the chat), so
 // the Board lays out without it.
 func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, cols, rows int, outside bool) ([]string, int, int) {
 	p := state.Marshal
@@ -701,7 +698,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	w.inboxView.Update(items)
 	b.Inbox = items
 	ui := &w.boardUI
-	ui.selectWaitingWorker(b)
 	ui.clamp(b)
 	sv := w.stopVisual(p)
 	sv.board = b
@@ -721,8 +717,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	v.marshalLeads = editionExtreme && accMode == marshal.AcceptMarshal
 	v.empty, v.docked, v.notes = empty, w.dock.docked.Load(), w.noteList()
-	v.chatKeys = v.docked && w.dock.chatKeys.Load() || w.nativeChatShown() && w.nativeChatFocused()
-	v.chatSlash = v.chatKeys && w.dock.chatSlash.Load()
+	v.chatKeys = w.nativeChatShown() && w.nativeChatFocused()
 	v.manualChatSaves = !empty && p.run.StandaloneManual()
 	v.planning = w.planningNow(empty, state.Goal)
 	if goal, ok := w.activeGoalNow(empty, state.Goal); ok {
@@ -844,7 +839,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if pickerOpen {
 		v.pick = w.pickerPaint()
 		b := w.boardV2()
-		v.first = firstRunView{rows: firstRunRowsOf(b.Workers), ask: firstRunAsking(b)}
+		v.first = firstRunView{rows: firstRunRowsOf(b.Workers), ask: firstRunAsking(b), signIn: homeSignIn(b)}
 	}
 	l := layout.Compute(cols, rows, w.boardLayoutMode())
 	if outside {
@@ -956,7 +951,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	// The docked chat sends Esc to the Board while ANSWER is open.
 	if v.docked {
-		w.armChatPopup(answerOpen)
 	}
 	if len(popup) > 0 {
 		if answerOpen {

@@ -35,6 +35,8 @@ type AgyOptions struct {
 	Instructions string
 	// MCPServers are the servers agy connects to in every session.
 	MCPServers []MCPServer
+	// Folders are more folders the agent may work in.
+	Folders []string
 	// Choices are set in every new process; see Options.Choices.
 	Choices []chattransport.Choice
 }
@@ -48,6 +50,7 @@ func NewAgy(o AgyOptions, d chattransport.DriverOptions) (chattransport.SessionD
 	options := Options{
 		Name: "agy", Command: []string{"acp", "--stdio"}, Version: o.Version,
 		MCPServers:  o.MCPServers,
+		Folders:     o.Folders,
 		KnownResume: true,
 		ResumeOnly:  true, // its session/load reports success for any ID
 		Choices:     o.Choices,

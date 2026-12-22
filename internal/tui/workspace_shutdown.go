@@ -124,9 +124,6 @@ func (w *Workspace) Close() {
 	w.workers.stop()
 	w.cmd.closeOperatorMemoryReads()
 	w.closeNativeChat(true)
-	// After the chat's undock, which binds its keys again: no Enter, Escape or
-	// option is left that waits for a Board that is gone.
-	w.releaseChat()
 	w.closeProposalMCP()
 	w.closeWebBoard()
 	w.closeWebTeamReview()
@@ -135,9 +132,6 @@ func (w *Workspace) Close() {
 	w.cancelCommand()
 	w.cancelGovernedDispatches()
 	w.workers.wg.Wait()
-	if c := w.tmuxControl.Swap(nil); c != nil {
-		c.Close()
-	}
 	// Every Board-updating worker has stopped and joined, so this is the final
 	// snapshot; the caller closes the runtime and store only after Close.
 	w.saveBoardSeen()

@@ -94,7 +94,6 @@ func TestBoundMarshalArchitectureRefusalsSayWhatIsMissing(t *testing.T) {
 // launched itself can propose or accept.
 func TestAChatWindowOfAnEarlierVersionIsNotBound(t *testing.T) {
 	w := &Workspace{}
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", role: "marshal-chat", provider: "claude", state: "working", sessionID: "conv-1"}}
 	if source, err := w.boundMarshalArchitectureBinding(); source != "" || err == nil {
 		t.Fatalf("an old window is bound: %q %v", source, err)
 	}

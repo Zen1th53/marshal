@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // reportTUI is a workspace whose /report saves into a temp folder, with no
@@ -26,8 +25,6 @@ func newReportTUI(t *testing.T, goos string) *reportTUI {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
 	t.Setenv("HTTPS_PROXY", "://invalid")
-	tmux.SetBinaryMissing(true)
-	t.Cleanup(tmux.ResetBinaryPath)
 	r := &reportTUI{dir: t.TempDir(), project: t.TempDir()}
 	prevDir, prevOpen, prevClip, prevOS := reportStateDir, reportBrowserOpen, reportClipboard, v2GOOS
 	t.Cleanup(func() {

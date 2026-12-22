@@ -55,7 +55,16 @@ func TestExtremeCodexMarshalLaunchApprovesOwnToolsKeepsSandboxAndTrustsProject(t
 	if err := os.Mkdir(filepath.Join(root, ".git"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	for _, role := range []string{"marshal", "session"} {
+	// The host asks and trusts for the Marshal itself.
+	args, _, dir, err := configureMarshalMCP("codex", root, nil, nil, nil, "marshal", "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir.remove()
+	if _, profile := flagValue(args, "-p"); profile || codexConfigOverrides(args, "approval_policy") || !slices.Contains(configValues(args), codexMarshalToolApproval) {
+		t.Fatalf("the Marshal's launch: %v", args)
+	}
+	for _, role := range []string{"session"} {
 		t.Run(role, func(t *testing.T) {
 			kickoff := legacyCueArgs("codex", root)
 			args, _, dir, err := configureMarshalMCP("codex", root, kickoff, nil, nil, role, "session-1")
@@ -148,7 +157,16 @@ func TestExtremeCodexLaunchKeepsOperatorChoices(t *testing.T) {
 
 func TestExtremeClaudeLaunchPreAllowsMarshalMCPTools(t *testing.T) {
 	root := t.TempDir()
-	for _, role := range []string{"marshal", "session"} {
+	// The host asks and trusts for the Marshal itself.
+	args, _, dir, err := configureMarshalMCP("codex", root, nil, nil, nil, "marshal", "session-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir.remove()
+	if _, profile := flagValue(args, "-p"); profile || codexConfigOverrides(args, "approval_policy") || !slices.Contains(configValues(args), codexMarshalToolApproval) {
+		t.Fatalf("the Marshal's launch: %v", args)
+	}
+	for _, role := range []string{"session"} {
 		t.Run(role, func(t *testing.T) {
 			kickoff := legacyCueArgs("claude", root)
 			args, _, dir, err := configureMarshalMCP("claude", root, kickoff, nil, nil, role, "s")

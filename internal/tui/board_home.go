@@ -157,10 +157,15 @@ func homePrimaryOf(b vm.Board, in homeIn) homePrimary {
 	return homePrimary{}
 }
 
-// homeSignIn reports whether agy waits for its sign-in: g opens its
-// window (openAgySignIn), as the readiness checklist's button did.
-func homeSignIn(b vm.Board) bool {
-	return slices.ContainsFunc(b.Ready.Actions, func(k vm.Key) bool { return k.Key == "g" })
+// homeSignIn is the provider that waits for its sign-in, "" for none: g runs
+// its own program in this terminal (openSignIn).
+func homeSignIn(b vm.Board) string {
+	for _, k := range b.Ready.Actions {
+		if k.Key == "g" {
+			return strings.TrimPrefix(k.Label, "sign in to ")
+		}
+	}
+	return ""
 }
 
 // pausePrimaryLabel is the paused card's y action.
@@ -265,8 +270,8 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 		case "retry":
 			return p.task + " is stuck — " + key("y") + " " + p.label, true
 		case "":
-			if homeSignIn(b) {
-				return "agy is not signed in — " + key("g") + " opens its sign-in window", true
+			if provider := homeSignIn(b); provider != "" {
+				return provider + " is not signed in — " + key("g") + " signs in here", true
 			}
 		}
 	}
@@ -964,7 +969,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 			dash = "-"
 		}
 		keys = v.chatKeysNote(dash)
-		if b.Top.Run != "" && !v.chatSlash {
+		if b.Top.Run != "" {
 			keys = "F11 to the Board, then ^K for more"
 		}
 	}
@@ -1219,7 +1224,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		case 't':
 			w.settleKey(event, func() { w.chooseTelemetry(ctx, false) })
 		case 'g':
-			w.settleKey(event, func() { w.openAgySignIn(ctx) })
+			w.settleKey(event, func() { w.openSignIn() })
 		}
 		return true
 	case 'r', 'i', 'c':
@@ -1306,14 +1311,14 @@ func homeAskLine(line string) string {
 const askCells = 600
 
 // homeKeyShown reports whether a home key's prompt is on the From-you line
-// now: t only with the usage counts, g only with agy's sign-in. A key whose
+// now: t only with the usage counts, g only with a provider's sign-in. A key whose
 // prompt is not drawn does nothing.
 func homeKeyShown(b vm.Board, p homePrimary, r rune) bool {
 	switch r {
 	case 't':
 		return p.kind == "telemetry"
 	case 'g':
-		return p.kind == "" && b.NowLine.FromYouOK && homeSignIn(b)
+		return p.kind == "" && b.NowLine.FromYouOK && homeSignIn(b) != ""
 	}
 	return false
 }

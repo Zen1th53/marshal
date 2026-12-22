@@ -3,10 +3,11 @@
 package tui
 
 import (
-	"github.com/Zen1th53/marshal/internal/model"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 func TestDefaultMemoryCommandsKeepExistingInspectionContract(t *testing.T) {

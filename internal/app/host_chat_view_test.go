@@ -44,7 +44,7 @@ func TestTwoTerminalsSeeOneConversation(t *testing.T) {
 	hostTestHome(t)
 	h := serveTestHost(t, diffTestRepo(t))
 	driver := newHostChatDriver(chattransport.Capabilities{Resume: true})
-	launch := HostChatLaunch{Provider: "fake", Driver: driver.factory()}
+	launch := marshalTestLaunch(t, driver.factory())
 	first, fresh, err := h.LaunchNativeChat(t.Context(), launch)
 	if err != nil || !fresh {
 		t.Fatalf("%v %v", fresh, err)
@@ -110,7 +110,7 @@ func TestTurnBelongsToWhoeverWroteIt(t *testing.T) {
 	hostTestHome(t)
 	h := serveTestHost(t, diffTestRepo(t))
 	driver := newHostChatDriver(chattransport.Capabilities{Resume: true})
-	view, _, err := h.LaunchNativeChat(t.Context(), HostChatLaunch{Provider: "fake", Driver: driver.factory()})
+	view, _, err := h.LaunchNativeChat(t.Context(), marshalTestLaunch(t, driver.factory()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestAnswerOnOneSurfaceClosesTheOther(t *testing.T) {
 	hostTestHome(t)
 	h := serveTestHost(t, diffTestRepo(t))
 	driver := newHostChatDriver(chattransport.Capabilities{Permissions: true})
-	launch := HostChatLaunch{Provider: "fake", Driver: driver.factory()}
+	launch := marshalTestLaunch(t, driver.factory())
 	closed := make(chan string, 2)
 	views := make([]*HostChat, 2)
 	for i := range views {
@@ -202,7 +202,9 @@ func TestNextLaunchContinuesTheConversation(t *testing.T) {
 	open := func(conversation, session string) string {
 		t.Helper()
 		driver := newHostChatDriver(chattransport.Capabilities{Resume: true})
-		view, fresh, err := h.LaunchNativeChat(t.Context(), HostChatLaunch{Conversation: conversation, Provider: "fake", Driver: driver.factory(), Session: chattransport.Session{SessionID: session}})
+		launch := marshalTestLaunch(t, driver.factory())
+		launch.Conversation, launch.ProviderSession = conversation, session
+		view, fresh, err := h.LaunchNativeChat(t.Context(), launch)
 		if err != nil || !fresh {
 			t.Fatalf("%v %v", fresh, err)
 		}
@@ -210,7 +212,7 @@ func TestNextLaunchContinuesTheConversation(t *testing.T) {
 		if err := h.NativeTransport().StopNativeChat(); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.NativeTransport().NativeChat("fake"); !errors.Is(err, model.ErrNotFound) {
+		if _, err := h.NativeTransport().NativeChat("claude"); !errors.Is(err, model.ErrNotFound) {
 			t.Fatalf("after the stop: %v", err)
 		}
 		return id
@@ -231,7 +233,7 @@ func TestUncertainMessageIsReportedOnce(t *testing.T) {
 	hostTestHome(t)
 	h := serveTestHost(t, diffTestRepo(t))
 	driver := newHostChatDriver(chattransport.Capabilities{Resume: true})
-	view, _, err := h.LaunchNativeChat(t.Context(), HostChatLaunch{Provider: "fake", Driver: driver.factory()})
+	view, _, err := h.LaunchNativeChat(t.Context(), marshalTestLaunch(t, driver.factory()))
 	if err != nil {
 		t.Fatal(err)
 	}

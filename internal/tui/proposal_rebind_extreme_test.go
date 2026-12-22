@@ -185,7 +185,6 @@ func TestQuitKeepsMarshalChatSubmissionsForNextStart(t *testing.T) {
 	next := NewWorkspace(w.store, w.projectID, "SESSION-after-quit")
 	next.workDir = w.workDir
 	next.AttachRuntime(w.runtime, w.projectIdentity)
-	next.tmuxSession = w.tmuxSession
 	t.Cleanup(next.Close)
 	next.recoverMarshalProposals()
 	if stored, err = next.store.MCPProposal(t.Context(), next.projectID, waiting.OccurrenceID); err != nil || stored.State != "admitted" {

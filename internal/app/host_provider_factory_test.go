@@ -72,7 +72,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 	tools := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write"}
 	plannerDir := statepath.Path(root, "marshal")
 	acpAgy, acpOpenCode := []string{"acp", "--stdio"}, []string{"acp"}
-	asks := []string{"-c", codexTrust(root), "-c", `approval_policy="on-request"`}
+	asks := []string{"-c", `approval_policy="on-request"`, "-c", codexTrust(root)}
 	planner := `sandbox_workspace_write={writable_roots=["` + statepath.Path(root, "proposals") + `"],network_access=false}`
 	type want struct {
 		args   []string // the end of the launch options, without the driver's own
@@ -115,7 +115,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 					}
 					if want.reason != "" {
 						refusal, ok := errors.AsType[*HostRefusal](err)
-						if !ok || refusal.Reason != want.reason || !slices.Equal(refusal.SwitchTo, []string{"claude", "codex", "agy"}) || !errors.Is(err, chattransport.ErrUnqualified) {
+						if !ok || refusal.Reason != want.reason || !slices.Equal(refusal.SwitchTo, []string{"claude", "codex"}) || !errors.Is(err, chattransport.ErrUnqualified) {
 							t.Fatalf("%#v", err)
 						}
 						return
@@ -230,6 +230,8 @@ func TestLaunchRefusals(t *testing.T) {
 		says   string
 	}{
 		"saved OpenCode Marshal": {HostLaunch{Role: HostRoleMarshal, Provider: "opencode"}, chattransport.ErrUnqualified, providerspec.OpenCodeWorkerOnly},
+		"agy as the Marshal":     {HostLaunch{Role: HostRoleMarshal, Provider: "agy", Binary: "/bin/agy"}, chattransport.ErrUnqualified, "Antigravity cannot be the Marshal in this version"},
+		"free agy Marshal":       {HostLaunch{Role: HostRoleMarshal, Provider: "agy", Binary: "/bin/agy", Free: true}, chattransport.ErrUnqualified, "Antigravity cannot be the Marshal in this version"},
 		"unknown provider":       {HostLaunch{Role: HostRoleMarshal, Provider: "other"}, chattransport.ErrUnqualified, "other"},
 		"a worker":               {HostLaunch{Role: HostRoleWorker, Provider: "claude"}, model.ErrInvalid, "not a conversation"},
 		"asks nobody":            {HostLaunch{Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude", Args: []string{"--dangerously-skip-permissions"}}, model.ErrPolicyDenied, "asks nobody"},
@@ -237,7 +239,9 @@ func TestLaunchRefusals(t *testing.T) {
 		"Codex not confined":     {HostLaunch{Role: HostRoleMarshal, Provider: "codex", Binary: "/bin/codex"}, model.ErrPolicyDenied, "changing the project"},
 		"free session":           {HostLaunch{Role: HostRoleSession, Provider: "claude", Free: true}, model.ErrPolicyDenied, "Manual mode"},
 		"agy options":            {HostLaunch{Role: HostRoleSession, Provider: "agy", Binary: "/bin/agy", Args: []string{"--model", "x"}}, model.ErrInvalid, "protocol"},
-		"folder for Codex":       {HostLaunch{Role: HostRoleSession, Provider: "codex", Binary: "/bin/codex", Folders: []string{outside}}, chattransport.ErrUnqualified, "more folders"},
+		"folder for the Marshal": {HostLaunch{Role: HostRoleMarshal, Provider: "codex", Binary: "/bin/codex", Folders: []string{outside}}, chattransport.ErrUnqualified, "more folders"},
+		"no such setting":        {HostLaunch{Role: HostRoleSession, Provider: "codex", Binary: "/bin/codex", Settings: []string{"sandbox=danger-full-access"}}, chattransport.ErrUnqualified, "no launch setting"},
+		"setting for Claude":     {HostLaunch{Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude", Settings: []string{"search=on"}}, chattransport.ErrUnqualified, "no launch setting"},
 		"no such folder":         {HostLaunch{Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude", Folders: []string{filepath.Join(outside, "none")}}, model.ErrInvalid, "has to exist"},
 	} {
 		if _, err := h.Sessions().Prepare(t.Context(), c.launch); !errors.Is(err, c.kind) || !strings.Contains(err.Error(), c.says) {
@@ -255,6 +259,10 @@ func TestLaunchRefusals(t *testing.T) {
 	start, err := h.Sessions().Prepare(t.Context(), HostLaunch{Role: HostRoleSession, Provider: "Claude", Binary: "/bin/claude", Folders: []string{outside}})
 	if err != nil || start.Provider != "claude" || start.ID == "" || start.Session.Dir == "" || !slices.Equal(start.Session.Args, []string{"--add-dir", outside}) {
 		t.Errorf("%+v %v", start, err)
+	}
+	start, err = h.Sessions().Prepare(t.Context(), HostLaunch{Role: HostRoleSession, Provider: "codex", Binary: "/bin/codex", Settings: []string{"approval=never", "sandbox=read-only"}})
+	if args := strings.Join(start.Session.Args, " "); err != nil || !strings.Contains(args, `approval_policy="never" -c sandbox_mode="read-only"`) || strings.Contains(args, "on-request") {
+		t.Errorf("%q %v", args, err)
 	}
 }
 

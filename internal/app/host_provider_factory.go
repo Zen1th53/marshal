@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -79,6 +80,8 @@ type hostCellKey struct {
 // hostCell is one place of the table: a provider that starts, or a refusal.
 type hostCell struct {
 	refusal *HostRefusal
+	// closed keeps a provider whose driver is complete from being started.
+	closed *HostRefusal
 
 	// asks and sandbox say in words what holds the provider back. Where that is
 	// the owner's own configuration of the provider, they say so. free is the
@@ -97,8 +100,12 @@ type hostCell struct {
 	ownTools bool
 	// wall: the process runs behind the operating system's read-only wall.
 	wall bool
-	// folders: the owner can add folders outside the project.
-	folders bool
+	// folders hands more folders to the provider; nil means that it takes none
+	// in this conversation.
+	folders func(*HostLaunch) error
+	// settings are the launch settings the owner may name, with what each one
+	// is for the provider.
+	settings map[string]string
 	// confined reports whether a prepared launch has the settings that keep the
 	// Marshal from changing the project.
 	confined func(HostLaunch) bool
@@ -109,7 +116,11 @@ type hostCell struct {
 	startMode string
 }
 
-var marshalSwitch = []string{"claude", "codex", "agy"}
+var marshalSwitch = []string{"claude", "codex"}
+
+// agyNotTheMarshal: nothing in the start of its conversation keeps agy out of
+// Marshal's private state. The cell may lose it only with that protection.
+var agyNotTheMarshal = &HostRefusal{Reason: "Antigravity cannot be the Marshal in this version, because Marshal cannot yet keep it out of Marshal's own private files.", SwitchTo: marshalSwitch}
 
 var hostCells = func() map[hostCellKey]hostCell {
 	cells := map[hostCellKey]hostCell{}
@@ -117,24 +128,24 @@ var hostCells = func() map[hostCellKey]hostCell {
 		governed := edition == hostEditionGoverned
 		put := func(role HostRole, provider string, c hostCell) { cells[hostCellKey{edition, role, provider}] = c }
 
-		claude := hostCell{prepare: noExtraPreparation, open: openClaude, folders: true,
+		claude := hostCell{prepare: noExtraPreparation, open: openClaude, folders: claudeFolders,
 			asks: "the owner, for what Claude Code's own settings do not decide", sandbox: "none"}
-		codex := hostCell{prepare: codexAsksOwner, open: openCodex,
+		codex := hostCell{prepare: codexAsksOwner, open: openCodex, folders: codexFolders, settings: codexOwnSettings,
 			asks: "the owner, for what the sandbox does not allow", sandbox: "the project folder"}
 		if governed {
 			codex.prepare = codexKeepsOwnRules
 			codex.asks, codex.sandbox = "the owner's own Codex configuration decides", "the owner's own Codex configuration decides"
 		}
-		agy := hostCell{prepare: agyTakesNoOptions, open: openAgy,
+		agy := hostCell{prepare: agyTakesNoOptions, open: openAgy, folders: foldersOverProtocol,
 			asks: "the owner, for every tool the mode does not allow", sandbox: "none"}
-		openCode := hostCell{prepare: openCodeTakesNoOptions, open: openOpenCode,
+		openCode := hostCell{prepare: openCodeTakesNoOptions, open: openOpenCode, folders: foldersOverProtocol,
 			asks: "the owner, for what the owner's OpenCode configuration does not allow", sandbox: "none"}
 		put(HostRoleSession, "claude", claude)
 		put(HostRoleSession, "codex", codex)
 		put(HostRoleSession, "agy", agy)
 		put(HostRoleSession, "opencode", openCode)
 
-		claude.folders = false
+		claude.folders, codex.folders, agy.folders, codex.settings = nil, nil, nil, nil
 		claude.confined, claude.safeModes = claudeArgsConfined, []string{"default", "plan", "dontAsk"}
 		claude.sandbox = "no shell; only Marshal's planning folders can be written"
 		claude.free = "Claude Code's own permission modes, as when the owner runs it"
@@ -143,6 +154,7 @@ var hostCells = func() map[hostCellKey]hostCell {
 		codex.free = "the owner's own Codex configuration decides"
 		agy.safeModes, agy.startMode = []string{"default", "plan"}, "default"
 		agy.ownTools, agy.wall = !governed, governed
+		agy.closed = agyNotTheMarshal
 		agy.free = "agy's own permission modes, as when the owner runs it"
 		if governed {
 			claude.free, codex.free, agy.free = "", "", ""
@@ -240,7 +252,8 @@ type HostLaunch struct {
 	// Free is for a Marshal in the default edition's Manual mode: the provider's
 	// own rules hold, as when the owner runs it.
 	Free bool
-	// Model is a saved model name for agy or OpenCode; the others have it in Args.
+	// Model is a saved model name. The Marshal's launch has the one of Claude and
+	// Codex in Args instead.
 	Model string
 	// Instructions and Tools are for agy, which takes both over its protocol,
 	// and Tools for OpenCode too.
@@ -248,19 +261,55 @@ type HostLaunch struct {
 	Tools        *HostOwnTools
 	// Folders are more folders the agent may work in.
 	Folders []string
-	Secrets func() []string
+	// Settings are launch settings of the provider that the owner named.
+	Settings []string
+	Secrets  func() []string
+	// Folder is where the agent starts when that is not the project, as for the
+	// work of a worker that the owner has taken over.
+	Folder string
+	// Again is the owner's word to try once more what the provider refused or a
+	// crash cut off; see ErrNotContinued.
+	Again bool
 
 	root   string // the project
 	dir    string // where the agent starts
 	server string // the name of the tool server
 }
 
+// ErrOtherRights: the conversation still runs with the rights of the other work
+// mode. It is also a model.ErrConflict.
+var ErrOtherRights = errors.New("this conversation runs with the rights of another work mode; close it and open it again")
+
+func otherRights() error { return fmt.Errorf("%w: %w", model.ErrConflict, ErrOtherRights) }
+
+// hostDriver replaces the driver of every conversation in tests, so that no real
+// provider starts. The table is asked as always.
+var hostDriver atomic.Pointer[func(provider string) chattransport.DriverFactory]
+
+// SetHostDriverForTest installs a stand-in for the drivers of all providers. It
+// returns the function that takes it away.
+func SetHostDriverForTest(driver func(provider string) chattransport.DriverFactory) (restore func()) {
+	before := hostDriver.Swap(&driver)
+	return func() { hostDriver.Store(before) }
+}
+
 // Launch opens a conversation with the provider and the rights the table gives.
-// For one that already runs it returns the running one.
+// For one that already runs it returns the running one, unless that has other
+// rights (ErrOtherRights).
 func (s *HostSessions) Launch(ctx context.Context, l HostLaunch) (*HostSession, error) {
-	start, err := s.Prepare(ctx, l)
+	session, _, err := s.start(ctx, l)
 	if err != nil {
 		return nil, err
+	}
+	return session, nil
+}
+
+// start also tells whether a provider was started. After an error the session is
+// one that runs although it could not be recorded, or nil.
+func (s *HostSessions) start(ctx context.Context, l HostLaunch) (session *HostSession, started bool, err error) {
+	start, err := s.Prepare(ctx, l)
+	if err != nil {
+		return nil, false, err
 	}
 	var fresh atomic.Bool // not set for a conversation that already runs
 	open := start.Driver
@@ -268,26 +317,36 @@ func (s *HostSessions) Launch(ctx context.Context, l HostLaunch) (*HostSession, 
 		fresh.Store(true)
 		return open(o)
 	}
-	session, err := s.Open(ctx, start)
-	if err != nil {
-		return nil, err
+	if session, err = s.Open(ctx, start); err != nil {
+		return nil, false, err
 	}
 	// The owner may have changed the work mode since this conversation started.
 	// Its provider still has the rights it was started with.
-	if d, ok := session.driver.(*hostedDriver); ok && d.rules.confined != l.confined() {
-		return nil, fmt.Errorf("%w: this conversation runs with the rights of another work mode; close it and open it again", model.ErrConflict)
+	if !session.confinedAs(l) {
+		return nil, false, otherRights()
 	}
 	last, err := s.launchedAs(ctx, start.ID)
 	if err != nil {
-		return nil, err
+		return session, fresh.Load(), err
 	}
-	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model,
-		Options: len(l.Args)+len(l.Env)+len(l.Folders) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
+	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders, Folder: l.Folder, Settings: l.Settings,
+		Options: len(l.Args)+len(l.Env) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
 	// A client that joins knows nothing about how the conversation was started.
-	if last == as || !fresh.Load() && last.Role != "" {
-		return session, nil
+	if reflect.DeepEqual(last, as) || !fresh.Load() && last.Role != "" {
+		return session, fresh.Load(), nil
 	}
-	return session, s.noteLaunch(ctx, start.ID, as)
+	return session, fresh.Load(), s.noteLaunch(ctx, start.ID, as)
+}
+
+func (c *HostSession) confinedAs(l HostLaunch) bool {
+	d, ok := c.driver.(*hostedDriver)
+	return !ok || d.rules.confined == l.confined()
+}
+
+// HasRightsOf reports whether the Marshal's conversation runs with the rights of
+// the given work mode; see HostLaunch.Free.
+func (v *HostChat) HasRightsOf(free bool) bool {
+	return v.session.confinedAs(HostLaunch{Role: HostRoleMarshal, Free: free})
 }
 
 // hostLaunchKind records what a conversation was opened for.
@@ -299,6 +358,10 @@ type hostLaunchedAs struct {
 	// Binary and Model as the client named them, or empty.
 	Binary string `json:"binary,omitempty"`
 	Model  string `json:"model,omitempty"`
+	// Folders are the owner's own words, kept for the next start.
+	Folders  []string `json:"folders,omitempty"`
+	Folder   string   `json:"folder,omitempty"`
+	Settings []string `json:"settings,omitempty"`
 	// Options: it was given launch options or secrets to hide. They are not
 	// recorded.
 	Options bool `json:"options,omitempty"`
@@ -329,7 +392,7 @@ func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) 
 
 // again is the same launch, unless something in it was not recorded.
 func (as hostLaunchedAs) again(c HostConversation) (HostLaunch, bool) {
-	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model},
+	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders, Folder: as.Folder, Settings: as.Settings},
 		as.Role == HostRoleSession && !as.Options
 }
 
@@ -360,8 +423,17 @@ func (s *HostSessions) noteLaunch(ctx context.Context, id string, as hostLaunche
 	if err != nil {
 		return err
 	}
-	_, err = journal.Append(ctx, id, hostlog.Entry{Kind: hostLaunchKind, Payload: payload})
-	return err
+	if _, err = journal.Append(ctx, id, hostlog.Entry{Kind: hostLaunchKind, Payload: payload}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.known[id]
+	if !ok || c.Role == as.Role {
+		return nil
+	}
+	c.Role = as.Role
+	return s.noteLocked(ctx, c)
 }
 
 // confined reports a Marshal that must not change the project outside a run.
@@ -382,6 +454,9 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 	if err != nil {
 		return HostSessionStart{}, err
 	}
+	if cell.closed != nil {
+		return HostSessionStart{}, cell.closed
+	}
 	if cell.open == nil {
 		return HostSessionStart{}, fmt.Errorf("%w: a %s is not a conversation", model.ErrInvalid, l.Role)
 	}
@@ -395,6 +470,12 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 	}
 	root := s.runtime.ProjectRoot()
 	l.root, l.dir, l.Args, l.Env = root, root, slices.Clone(l.Args), slices.Clone(l.Env)
+	if l.Folder != "" {
+		if info, err := os.Stat(l.Folder); err != nil || !info.IsDir() || l.Role != HostRoleSession {
+			return HostSessionStart{}, &HostRefusal{Reason: "The folder this conversation worked in is gone, so it cannot go on."}
+		}
+		l.dir = l.Folder
+	}
 	if l.ID == "" {
 		l.ID = "chat-" + uuid.NewString()
 	}
@@ -406,8 +487,14 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			return HostSessionStart{}, fmt.Errorf("%w: Marshal does not start an agent that asks nobody (%s)", model.ErrPolicyDenied, chattransport.OneLine(arg, 80))
 		}
 	}
+	if l.Model != "" && (l.Provider == "claude" || l.Provider == "codex") {
+		l.Args = append([]string{"--model", l.Model}, l.Args...)
+	}
 	confined := l.confined()
 	if err := cell.addFolders(&l); err != nil {
+		return HostSessionStart{}, err
+	}
+	if err := cell.addSettings(&l); err != nil {
 		return HostSessionStart{}, err
 	}
 	if err := cell.prepare(&l); err != nil {
@@ -441,20 +528,24 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 	if err != nil {
 		return HostSessionStart{}, err
 	}
-	rules := hostRules{provider: spec.Name, root: root, dir: l.dir, ownTools: ownTools}
+	rules := hostRules{provider: spec.Name, root: root, dir: l.dir, ownTools: ownTools, marshal: l.Role == HostRoleMarshal}
 	if confined {
 		rules.confined, rules.governed = true, edition == hostEditionGoverned
 		rules.safeModes, rules.startMode = cell.safeModes, cell.startMode
 		rules.inRun = s.runtime.marshalRunActive
 	}
 	id := l.ID
-	return HostSessionStart{ID: id, Provider: l.Provider, Secrets: l.Secrets,
+	return HostSessionStart{ID: id, Provider: l.Provider, Secrets: l.Secrets, Again: l.Again,
 		Session: chattransport.Session{Binary: l.Binary, Dir: l.dir, Args: l.Args, Env: l.Env, SessionID: l.ProviderSession},
 		Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 			if cell.wall {
 				o.Runner = walledRunner{Runner: hostRunner(o.Runner), root: root}
 			}
-			inner, err := cell.open(l, o)
+			open := func() (chattransport.SessionDriver, error) { return cell.open(l, o) }
+			if stand := hostDriver.Load(); stand != nil && *stand != nil {
+				open = func() (chattransport.SessionDriver, error) { return (*stand)(l.Provider)(o) }
+			}
+			inner, err := open()
 			if err != nil {
 				return nil, err
 			}
@@ -465,16 +556,82 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 
 func (c hostCell) addFolders(l *HostLaunch) error {
 	for _, folder := range l.Folders {
-		if !c.folders {
+		if c.folders == nil {
 			return &HostRefusal{Reason: fmt.Sprintf("%s cannot be given more folders in this conversation. Open it without them.", providerspec.Must(l.Provider).Name)}
 		}
 		if info, err := os.Stat(folder); !filepath.IsAbs(folder) || err != nil || !info.IsDir() {
 			return fmt.Errorf("%w: the folder %s has to exist and be named in full", model.ErrInvalid, filepath.Base(folder))
 		}
+	}
+	if len(l.Folders) > 0 {
+		return c.folders(l)
+	}
+	return nil
+}
+
+// codexOwnSettings are the launch settings of /search, /codex sandbox and
+// /codex approval. None of them takes Codex out of its sandbox.
+var codexOwnSettings = map[string]string{
+	"search=on":               `web_search="live"`,
+	"search=off":              `web_search="disabled"`,
+	"sandbox=read-only":       `sandbox_mode="read-only"`,
+	"sandbox=workspace-write": `sandbox_mode="workspace-write"`,
+	"approval=on-request":     `approval_policy="on-request"`,
+	"approval=never":          `approval_policy="never"`,
+}
+
+func (c hostCell) addSettings(l *HostLaunch) error {
+	for _, name := range l.Settings {
+		setting, ok := c.settings[name]
+		if !ok {
+			return &HostRefusal{Reason: fmt.Sprintf("%s has no launch setting %s in a conversation of Marshal.", providerspec.Must(l.Provider).Name, chattransport.OneLine(name, 80))}
+		}
+		l.Args = append(l.Args, "-c", setting)
+	}
+	return nil
+}
+
+func claudeFolders(l *HostLaunch) error {
+	for _, folder := range l.Folders {
 		l.Args = append(l.Args, "--add-dir", folder)
 	}
 	return nil
 }
+
+// codexFolders lets the sandbox write there. It has an effect only while Codex
+// may write in the project at all. The setting replaces the list in the owner's
+// configuration, so that list is repeated in it.
+func codexFolders(l *HostLaunch) error {
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		home = filepath.Join(user, ".codex")
+	}
+	config, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var roots []string
+	for _, line := range strings.Split(string(config), "\n") {
+		if name, _, found := strings.Cut(line, "="); !found || !strings.Contains(name, "writable_roots") || strings.HasPrefix(strings.TrimSpace(name), "#") {
+			continue
+		}
+		own := codexWritableRoots.FindStringSubmatch(string(config))
+		if own == nil || json.Unmarshal([]byte(own[1]), &roots) != nil {
+			return &HostRefusal{Reason: "Your Codex configuration has writable folders in a form that Marshal cannot read, and naming more would replace them. Open the conversation without more folders, or add the folder there."}
+		}
+		break
+	}
+	list, _ := json.Marshal(append(roots, l.Folders...)) // also a TOML list
+	l.Args = append(l.Args, "-c", "sandbox_workspace_write.writable_roots="+string(list))
+	return nil
+}
+
+// foldersOverProtocol: the driver names them when it opens the session.
+func foldersOverProtocol(*HostLaunch) error { return nil }
 
 // launchChoices are the choices that come with the launch rather than from the
 // owner in this conversation.
@@ -577,11 +734,11 @@ func openCodex(_ HostLaunch, o chattransport.DriverOptions) (chattransport.Sessi
 }
 
 func openAgy(l HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-	return acp.NewAgy(acp.AgyOptions{Version: buildversion.Version, Instructions: l.Instructions, MCPServers: l.servers()}, o)
+	return acp.NewAgy(acp.AgyOptions{Version: buildversion.Version, Instructions: l.Instructions, MCPServers: l.servers(), Folders: l.Folders}, o)
 }
 
 func openOpenCode(l HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-	return acp.NewOpenCode(acp.OpenCodeOptions{Version: buildversion.Version, MCPServers: l.servers()}, o), nil
+	return acp.NewOpenCode(acp.OpenCodeOptions{Version: buildversion.Version, MCPServers: l.servers(), Folders: l.Folders}, o), nil
 }
 
 // claudeArgsConfined: no shell, and a mode that asks or refuses.
@@ -685,14 +842,28 @@ func codexTrust(root string) string {
 	return "projects={" + strings.Join(folders, ",") + "}"
 }
 
-// codexAsksOwner makes Codex ask for what its sandbox does not allow. Its
-// command line gets "never" from Marshal, because it can ask nobody there; a
-// conversation can, and Marshal answers by its rules.
+// HostTrustsCodexProject reports whether the Marshal's own Codex and every
+// conversation with Codex read the project's rules without asking for trust.
+func HostTrustsCodexProject() bool {
+	return hostEdition() == hostEditionDefault && !strings.EqualFold(strings.TrimSpace(os.Getenv("MARSHAL_CODEX_TRUST_PROFILE")), "off")
+}
+
+// codexAsksOwner makes Codex ask for what its sandbox does not allow. A worker
+// can ask nobody and gets "never" from Marshal; a conversation can, and Marshal
+// answers by its rules. The project counts as trusted, or Codex would not read
+// Marshal's rule against commands as root.
 func codexAsksOwner(l *HostLaunch) error {
-	if l.Free {
-		return codexConversation(l, "")
+	approval := "on-request"
+	if l.Free || slices.ContainsFunc(l.Settings, func(s string) bool { return strings.HasPrefix(s, "approval=") }) {
+		approval = ""
 	}
-	return codexConversation(l, "on-request")
+	if err := codexConversation(l, approval); err != nil {
+		return err
+	}
+	if HostTrustsCodexProject() {
+		l.Args = append(l.Args, "-c", codexTrust(l.root))
+	}
+	return nil
 }
 
 // codexKeepsOwnRules leaves the approvals to the owner's own configuration, as
@@ -700,8 +871,7 @@ func codexAsksOwner(l *HostLaunch) error {
 func codexKeepsOwnRules(l *HostLaunch) error { return codexConversation(l, "") }
 
 // codexConversation turns options of the Codex command line into those of a
-// conversation. The folder becomes the folder of the process, and the profile in
-// which Marshal marks the project as trusted becomes a setting.
+// conversation. The folder becomes the folder of the process.
 func codexConversation(l *HostLaunch, approval string) error {
 	var out []string
 	for i := 0; i < len(l.Args); i++ {
@@ -730,10 +900,11 @@ func codexConversation(l *HostLaunch, approval string) error {
 			l.dir = value
 			continue
 		case "-p", "--profile":
+			// The one in which Marshal marks the project as trusted is not
+			// needed: the table does that with a setting.
 			if !strings.HasPrefix(value, "marshal-trust-") {
 				return fmt.Errorf("%w: a Codex conversation takes no profile", model.ErrInvalid)
 			}
-			out = append(out, "-c", codexTrust(l.root))
 			continue
 		case "-a", "--ask-for-approval":
 			if approval != "" {
