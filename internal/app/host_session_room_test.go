@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -19,6 +20,9 @@ func TestOldConversationMakesRoom(t *testing.T) {
 	t.Cleanup(func() { hostJournalBytes = 0 })
 	h := serveTestHost(t, diffTestRepo(t))
 	s := h.Sessions()
+	var mu sync.Mutex
+	var told []string
+	h.runtime.SetActivitySink(func(line string) { mu.Lock(); told = append(told, line); mu.Unlock() })
 	caps := chattransport.Capabilities{Resume: true}
 	drivers := map[string]*hostChatDriver{}
 	talk := func(id string, bytes int) *hostChat {
@@ -77,6 +81,11 @@ func TestOldConversationMakesRoom(t *testing.T) {
 			t.Errorf("%s was cut: %v, want %v", id, got, want)
 		}
 	}
+	mu.Lock()
+	if len(told) != 1 || !strings.Contains(told[0], `removed the saved text of an old conversation ("text of old-1")`) {
+		t.Errorf("the owner was told %q", told)
+	}
+	mu.Unlock()
 	entry, said, err := s.entry(t.Context(), mustKnow(t, s, "old"))
 	if err != nil || !said || entry.Title != "text of old-1" || entry.UpdatedAt.IsZero() {
 		t.Errorf("in the list it is %+v, %v, %v", entry, said, err)

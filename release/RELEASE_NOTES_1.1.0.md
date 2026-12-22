@@ -20,7 +20,7 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 - `q` only leaves the terminal. Work keeps running in the background.
 - The chat in the provider's own window (`/view chat tmux`) is gone. A saved choice is ignored.
 - `/claude`, `/codex`, `/agy` and `/opencode` open a conversation that Marshal draws, not a window of the provider. `/takeover <worker>` goes on with a worker's conversation yourself.
-- Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex.
+- Antigravity can still be the Marshal. In a project with its own `.agents/hooks.json` it cannot, and Marshal says so.
 - When a Codex account runs out, Marshal asks before it switches to another.
 - A request nobody answered is never granted. It waits for you as a card.
 - Every agent's `sudo` or `doas` command is refused, and no approval can allow it.
@@ -37,7 +37,9 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 
 ## Known limits
 
+- As the Marshal, Antigravity has so far run only with a stand-in engine and in one short live probe of its structured mode, not in a full real session.
 - The status line does not show the branch yet.
 - After `/takeover`, finish your conversation before you press **Continue**: Marshal does not check that it is still open in the worker's folder.
 - With a snap, flatpak or unknown browser, the Board's one-use link shows in the process list for a moment.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
+- Governed edition: Antigravity can be chosen as the Marshal, but its chat does not start there yet, because Marshal cannot confirm Antigravity inside its boundary.

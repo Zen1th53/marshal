@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/rivo/uniseg"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
 )
 
 type panelBody struct {
@@ -139,7 +141,14 @@ func (b *panelBody) taskRows(p *Panels, canOpen bool) {
 			for i+n < len(p.tasks) && p.tasks[i+n].lane == t.lane {
 				n++
 			}
-			b.row(fmt.Sprintf("%s  %d", t.lane, n), statusBold)
+			// A state that the shared table does not have, such as review,
+			// keeps its own word. So does waiting: a built task that waits for
+			// its merge is not queued.
+			state := t.lane
+			if mark := vm.MarkOf(state); state != "waiting" && mark != vm.MarkUnknown || state == vm.MarkUnknown.Word {
+				state = mark.Sign(b.ASCII) + " " + mark.Word
+			}
+			b.row(fmt.Sprintf("%s  %d", state, n), statusBold)
 		}
 		text := t.name
 		if t.worker != "" {

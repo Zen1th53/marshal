@@ -1807,7 +1807,11 @@ func manualAdviceReasons(r marshal.Review) []string {
 func (s *MarshalService) manualReviewReplyReasons(ctx context.Context, runID, taskID string, attempt int, review marshal.Review) []string {
 	returns, err := readMarshalReviewReturns(ctx, s.Store, runID)
 	if returned := returns[taskID]; err == nil && returned != nil && returned.Attempt == attempt {
-		return []string{returned.Reviewer + ": " + returned.Reason}
+		reasons := []string{returned.Reviewer + ": " + returned.Reason}
+		if note := storedSameReviewModelNote(review); note != "" {
+			reasons = append(reasons, "Review note · "+note)
+		}
+		return reasons
 	}
 	reasons := manualAdviceReasons(review)
 	if review.Verdict == marshal.VerdictAccept {

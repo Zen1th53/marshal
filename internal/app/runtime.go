@@ -74,6 +74,8 @@ type Runtime struct {
 	// hostSessions are the conversations that the host of this runtime has open
 	// (owner_folder.go); nil without a host.
 	hostSessions atomic.Pointer[HostSessions]
+	// activity takes a line for the owner to Activity (SetActivitySink).
+	activity atomic.Pointer[func(string)]
 	// architectureReports keeps recent whole-tree checks by commit and
 	// contract, so an unchanged HEAD is not read again on every request.
 	architectureReports architectureReportCache
