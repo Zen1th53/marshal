@@ -22735,9 +22735,19 @@
       "bytes": 3961
     },
     {
+      "path": "internal/tui/web_worker_output.go",
+      "sha256": "18b70de3d80fa128a17d5dc9354bfc1e0f97774a8e0f752ffd892c48f10d437c",
+      "bytes": 2195
+    },
+    {
+      "path": "internal/tui/web_worker_output_test.go",
+      "sha256": "e3a0344f4a84482635f600ee98b6ee604eeacf217129729fb4f5a0aa23463216",
+      "bytes": 1734
+    },
+    {
       "path": "internal/tui/webboard.go",
-      "sha256": "1b5a121564d4e9a3a456c666d7e6f1438ee33fefa1919226b57b080c64913dc6",
-      "bytes": 21459
+      "sha256": "f4a3d78e02603b1056f92681bcc27faa32ef2646755a93936859a298c4a2e0f9",
+      "bytes": 21507
     },
     {
       "path": "internal/tui/webboard_act.go",
@@ -24065,9 +24075,19 @@
       "bytes": 24640
     },
     {
+      "path": "internal/webboard/page/console-worker.css",
+      "sha256": "16a5b600f839e48ec80548da7edfdd1abd55007bf89fc76e0171ee2445b020ea",
+      "bytes": 1531
+    },
+    {
+      "path": "internal/webboard/page/console-worker.js",
+      "sha256": "d8b99d7c0c2e698c5271d23a9f349ce561079f87fadc9cc348bfce7fa7d96ab9",
+      "bytes": 6102
+    },
+    {
       "path": "internal/webboard/page/index.html",
-      "sha256": "08755fa43f8c3bb7d975b1706124a4cb7f699aa9baf5be65d306100ae3de1de6",
-      "bytes": 36733
+      "sha256": "0d75c1ec4e3db91ac93cf29888e7fb0fb66072413a9379e2076bc0e5bfa7ed24",
+      "bytes": 36784
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -24126,8 +24146,8 @@
     },
     {
       "path": "internal/webboard/server.go",
-      "sha256": "7803266f664297d96f8990da2d0e4fe4704d1e0ac321ba04988442bc4dcc0ef7",
-      "bytes": 31618
+      "sha256": "82bd529b3ad1d3f4ba1bed6cd19fb4e0f4808bf7402b951ded5d0a1d6c35288f",
+      "bytes": 31955
     },
     {
       "path": "internal/webboard/server_test.go",
@@ -24453,6 +24473,16 @@
       "path": "internal/webboard/vitals_test.go",
       "sha256": "ab935e89abc7bfdcb92fbd75aaf0874c31e6be2e8a421034c2f18fcdec018ece",
       "bytes": 8069
+    },
+    {
+      "path": "internal/webboard/worker_output.go",
+      "sha256": "78d661c686480320005b7de0a36e02166ef5cb0227594243688f69c1a228b2e9",
+      "bytes": 4330
+    },
+    {
+      "path": "internal/webboard/worker_output_test.go",
+      "sha256": "29f23c0e226b4e6624c8411f08d02c469530283625d7765087441d2f550888ed",
+      "bytes": 2757
     },
     {
       "path": "internal/worker/cell_start_default.go",
