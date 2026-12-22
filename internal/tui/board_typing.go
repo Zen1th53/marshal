@@ -242,19 +242,25 @@ func tooSoonNote(notDone, again string) string {
 // deliberate Enter answers: that Enter is judged by deliberateConfirm,
 // which refuses one that came too soon and says so.
 func (w *Workspace) keyQuestionOpen() bool {
-	if kind, _ := w.quitAsking(); kind != quitAskNone {
-		return true
-	}
-	if w.paletteStop.command != "" || w.boardUI.decisionStop || w.v2PlanArmed() != "" || w.typing.ask != nil {
-		return true
-	}
-	if w.inboxView.Confirming() && !w.inboxView.WantsText() {
+	if w.consoleQuestionOpen() {
 		return true
 	}
 	g := &w.guard
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.armed
+}
+
+// consoleQuestionOpen is keyQuestionOpen without the changed-files undo,
+// which the Console asks and answers on its own card.
+func (w *Workspace) consoleQuestionOpen() bool {
+	if kind, _ := w.quitAsking(); kind != quitAskNone {
+		return true
+	}
+	if w.paletteStop.command != "" || w.boardUI.decisionStop || w.v2PlanArmed() != "" || w.typing.ask != nil {
+		return true
+	}
+	return w.inboxView.Confirming() && !w.inboxView.WantsText()
 }
 
 // navigationKey reports whether r moves through a list: j and k.

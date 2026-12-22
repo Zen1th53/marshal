@@ -88,7 +88,7 @@ func (d *Durable) Resolve(id string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.active != "" || d.prepared != "" {
-		return errors.New("message is still active; switch to tmux before reconciling")
+		return errors.New("message is still active; wait for the turn to end, then try again")
 	}
 	if d.state.Pending == nil || d.state.Pending.ID != id {
 		return errors.New("pending message ID does not match")
@@ -138,7 +138,7 @@ func (d *Durable) Prepare(t Turn) error {
 }
 func (d *Durable) prepare(t Turn) error {
 	if t.ID == "" {
-		return errors.New("owner message requires an ID")
+		return Refuse(errors.New("owner message requires an ID"))
 	}
 	for _, id := range d.state.Completed {
 		if id == t.ID {
@@ -148,7 +148,7 @@ func (d *Durable) prepare(t Turn) error {
 	if d.state.Pending != nil {
 		if d.state.Pending.ID == t.ID && (d.active == t.ID || d.prepared == t.ID) {
 			if d.state.Pending.Text != t.Text {
-				return errors.New("message ID already belongs to different text")
+				return Refuse(errors.New("message ID already belongs to different text"))
 			}
 			return nil
 		}
@@ -163,7 +163,7 @@ func (d *Durable) prepare(t Turn) error {
 		d.state.Abandoned = append(append([]Turn(nil), d.state.Abandoned...), abandoned)
 		if err := d.complete(abandoned.ID); err != nil {
 			d.state = old
-			return err
+			return Refuse(err)
 		}
 		if d.OnAbandon != nil {
 			d.OnAbandon(abandoned)
@@ -172,7 +172,7 @@ func (d *Durable) prepare(t Turn) error {
 	d.state.Pending = &t
 	if err := d.save(); err != nil {
 		d.state.Pending = nil
-		return err
+		return Refuse(err)
 	}
 	d.prepared = t.ID
 	return nil
@@ -196,6 +196,18 @@ func (d *Durable) Send(ctx context.Context, t Turn) error {
 		d.mu.Lock()
 		if d.active == t.ID {
 			d.active = ""
+		}
+		if errors.Is(err, ErrRefused) && d.state.Pending != nil && d.state.Pending.ID == t.ID {
+			// Nothing reached the provider: the message is not pending and
+			// may be sent again.
+			d.state.Pending = nil
+			saveErr := d.save()
+			if saveErr != nil {
+				d.state.Pending = &t
+				err = fmt.Errorf("message %s was not sent, but is still saved as pending: %w", t.ID, saveErr)
+			}
+			d.mu.Unlock()
+			return err
 		}
 		d.mu.Unlock()
 		return fmt.Errorf("message %s retained in outbox; delivery uncertain: %w", t.ID, err)

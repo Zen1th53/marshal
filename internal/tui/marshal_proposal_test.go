@@ -224,7 +224,7 @@ func TestMarshalProposalBoundNativeHistory(t *testing.T) {
 	root := rt.ProjectRoot()
 	dir := t.TempDir()
 	watch := newNativeHistoryWatch(dir, root)
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", role: "marshal-chat", sessionID: "chat", provider: "codex", chatWatch: watch}}
+	followDrawnChat(t, w, watch, "chat")
 	if _, err := w.prepareChatHistoryWatch(root, watch, "chat", []string{}); err != nil {
 		t.Fatal(err)
 	}

@@ -1004,7 +1004,8 @@ var threadBlockEnd = regexp.MustCompile(`(?i)-----END[ A-Z0-9_-]* PRIVATE KEY---
 
 // Excerpts of both private protocols, the Manual one included, compared with
 // whitespace collapsed so a re-wrapped or indented echo is still recognized.
-// HideMarshalProtocol only knows the Marshal protocol's long lines.
+// HideMarshalProtocol only knows the Marshal protocol's long lines. Sentences
+// Marshal is told to say to the owner are not excerpts.
 var threadProtocolLines = func() []string {
 	var lines []string
 	for _, load := range []func() (string, error){constitution.MarshalProtocol, constitution.ManualPlanningProtocol} {
@@ -1012,11 +1013,7 @@ var threadProtocolLines = func() []string {
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(text, "\n") {
-			if line = threadSpaces(line); len(line) >= threadProtocolLine {
-				lines = append(lines, line)
-			}
-		}
+		lines = append(lines, constitution.ProtocolExcerpts(text, threadProtocolLine, threadProtocolPrefix)...)
 	}
 	return lines
 }()
@@ -1037,7 +1034,7 @@ func threadProtocolExcerpt(s string) bool {
 		flat += " "
 	}
 	for _, line := range threadProtocolLines {
-		if strings.Contains(flat, line[:threadProtocolPrefix]) {
+		if strings.Contains(flat, line) {
 			return true
 		}
 	}

@@ -162,7 +162,7 @@ func (w *Workspace) beginConsoleInput(event KeyEvent) {
 // Only replace the split on Console Home with a replay source. An
 // untapped provider keeps its own pane, input and scroll position.
 func (w *Workspace) homeThread() *consoleThread {
-	c := w.homeConsoleStatus()
+	c := w.mountedConsole()
 	if c == nil || c.thread == nil || !w.onBoardHome() || w.pickerOpen() ||
 		w.launchBlocked() || w.openingAnimating() || w.consoleThreadCurrent() == nil {
 		return nil

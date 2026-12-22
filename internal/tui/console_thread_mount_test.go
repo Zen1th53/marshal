@@ -26,7 +26,7 @@ func mountThreadChat(t *testing.T, fake *fakeChatTransport) *Workspace {
 	consoleThreadAttach(t, w, runtime.ProjectRoot(), fake)
 	t.Cleanup(w.stopNativeChat)
 	consoleViewCommand(t, w, t.Context(), "/view console")
-	if frame := mountedThreadFrame(w); !strings.Contains(frame, "Transcript unavailable") || !strings.Contains(frame, "TYPE") {
+	if frame := mountedThreadFrame(w); !strings.Contains(frame, "No messages in this chat yet.") || !strings.Contains(frame, "TYPE") {
 		t.Fatalf("missing empty transcript or prompt:\n%s", frame)
 	}
 	return w
@@ -135,7 +135,7 @@ func TestConsoleThreadMountInput(t *testing.T) {
 		(<-w.uiEvents)()
 	}
 	frame := mountedThreadFrame(w)
-	if w.composer.Text() != "b" || !strings.Contains(frame, "Not sent: b") || !strings.Contains(frame, "still running") || len(fake.sentTurns()) != 1 {
+	if w.consoleThreadDraft() != "b" || !strings.Contains(frame, "Not sent: b") || !strings.Contains(frame, "still running") || len(fake.sentTurns()) != 1 {
 		t.Fatalf("missing refusal or restored draft:\n%s", frame)
 	}
 }

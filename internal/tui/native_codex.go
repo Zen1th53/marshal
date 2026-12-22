@@ -572,15 +572,10 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			dir = nil
 			return out, nil
 		}
-		if !w.isTmuxActive() && !errors.Is(err, chattransport.ErrUnqualified) {
-			return "", err
-		}
-		// Startup failed before any owner message was sent. Use visible paste fallback.
-		fallback := "provider terminal fallback"
-		if w.isTmuxActive() {
-			fallback = "tmux paste fallback"
-		}
-		w.RecordActivity("Structured chat unavailable; transport: " + fallback + ": " + err.Error())
+		// The Marshal's chat is drawn by Marshal or not at all: no window and
+		// no terminal of the provider's own opens in its place.
+		dir.remove()
+		return "", err
 	}
 	if w.isTmuxActive() {
 		isChat := len(marshalBrief) > 0

@@ -158,60 +158,6 @@ func TestResumedCodexChatReplacesMarshalMCPOverrides(t *testing.T) {
 	}
 }
 
-func TestBoardF11RetriesDeadDockedChat(t *testing.T) {
-	dir := t.TempDir()
-	binary, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")
-	t.Setenv("MARSHAL_TEST_TMUX_KEY_LOG", log)
-	script := `#!/bin/sh
-printf '%s\n' "$*" >> "$MARSHAL_TEST_TMUX_KEY_LOG"
-case "$1:$5" in
-	display-message:'#{session_id}') echo '$0';;
-	display-message:'#{pane_id}') echo '%7';;
-esac
-`
-	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(binary)
-	t.Cleanup(tmux.ResetBinaryPath)
-	// Since v0.8.4 a Board with no coding CLI installed says so instead of
-	// opening a chat; the failed chat's provider is installed here.
-	codex := filepath.Join(dir, "codex")
-	if err := os.WriteFile(codex, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	w := emptyBoardWorkspace(t)
-	defer w.Close()
-	w.tmuxSession = tmux.SessionName(w.providerRoot())
-	w.tmuxMarshalPaneID = "%0"
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{provider: "codex", paneID: "%7", state: "failed"}
-
-	if err := w.bindBoardDockKeys(t.Context(), "%0", "%7", w.providerRoot()); err != nil {
-		t.Fatal(err)
-	}
-	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyF11})
-	// The retry may run off the input loop: wait for the dead pane's kill.
-	var calls []byte
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		var err error
-		if calls, err = os.ReadFile(log); err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(calls), "kill-pane -t %7") || time.Now().After(deadline) {
-			break
-		}
-	}
-	for _, want := range []string{
-		"if-shell -F -t %7 '#{pane_dead}' 'send-keys -t %0 F11' 'select-pane -t %7'",
-		"kill-pane -t %7",
-	} {
-		if !strings.Contains(string(calls), want) {
-			t.Errorf("missing tmux call %q:\n%s", want, calls)
-		}
-	}
-}
-
 func TestBoardF11FocusesLiveTmuxChatDuringProviderDialog(t *testing.T) {
 	dir := t.TempDir()
 	binary, log := filepath.Join(dir, "tmux"), filepath.Join(dir, "calls")

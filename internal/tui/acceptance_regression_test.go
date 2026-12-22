@@ -32,12 +32,12 @@ func TestAcceptanceOwnChatWithoutHistoryGrant(t *testing.T) {
 	if !w.permissions.queue.Empty() {
 		t.Fatal("unsolicited startup history request")
 	}
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", provider: "codex", role: "marshal-chat", chatWatch: watch}}
+	followDrawnChat(t, w, watch, "chat")
 	if _, err := w.prepareChatHistoryWatch(root, watch, ""); err != nil {
 		t.Fatal(err)
 	}
 	data := fmt.Sprintf("{\"type\":\"session_meta\",\"payload\":{\"id\":\"chat\",\"cwd\":%q}}\n{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":%q}]}}\n", root, `MARSHAL_PROPOSAL {"action":"setting","key":"rework-limit","value":"3"}`)
-	if err := os.WriteFile(filepath.Join(dir, "current.jsonl"), []byte(data), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "chat.jsonl"), []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := watch.sync(); err != nil {
@@ -55,7 +55,7 @@ func TestAcceptanceOwnChatWithoutHistoryGrant(t *testing.T) {
 	}
 	// Reopen with a durable identity and a filename independent of that ID.
 	saved := loadChatBinding(root)
-	if saved.HistoryPath != filepath.Join(dir, "current.jsonl") {
+	if saved.HistoryPath != filepath.Join(dir, "chat.jsonl") {
 		t.Fatal("current transcript path not retained")
 	}
 	resumed := newNativeHistoryWatch(dir, root)

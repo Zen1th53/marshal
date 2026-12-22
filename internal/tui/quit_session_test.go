@@ -62,7 +62,8 @@ func TestQuitFromNextCardEndsOwnedSession(t *testing.T) {
 	}
 }
 
-// In an owner session only the Marshal chat pane is closed.
+// In the owner's own session no window is closed, a chat window of an earlier
+// version included.
 func TestQuitLeavesSessionNotOwned(t *testing.T) {
 	f := newDockFake(t, 200)
 	w, _ := dockWorkspace(t)
@@ -72,9 +73,5 @@ func TestQuitLeavesSessionNotOwned(t *testing.T) {
 	w.Close()
 	w.endOwnedSession()
 	log := f.take()
-	mustContain(t, log, "kill-pane -t %7")
-	if strings.Count(log, "kill-pane") != 1 {
-		t.Fatalf("unexpected pane cleanup: %s", log)
-	}
-	mustNotContain(t, log, "kill-session", "remain-on-exit off")
+	mustNotContain(t, log, "kill-pane", "kill-session", "remain-on-exit off")
 }

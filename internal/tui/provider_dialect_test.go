@@ -406,6 +406,7 @@ func TestUnknownDialectChatOpeningOmitsQualificationLabel(t *testing.T) {
 			_, ws, _ := acceptanceWorkspace(t)
 			checkRoleFixture(t, ws, provider, "999.0.0")
 			ws.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
+			drawnChats(t, ws)
 			out, err := ws.runNativeAgent(context.Background(), provider, nil, brief...)
 			if err != nil || out == "" || strings.Contains(out, "UNKNOWN — unqualified pass-through") {
 				t.Fatalf("%s opening: %s (%v)", provider, out, err)

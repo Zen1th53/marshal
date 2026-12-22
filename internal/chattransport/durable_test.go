@@ -328,3 +328,37 @@ func TestDurableNewMessageRetiresUncertainWithoutReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+type answeringTransport struct {
+	*Claude
+	err  error
+	sent []string
+}
+
+func (a *answeringTransport) Send(_ context.Context, t Turn) error {
+	a.sent = append(a.sent, t.ID)
+	return a.err
+}
+
+// A refused message never reached the provider, so it is not pending and may
+// be sent again. One whose delivery is unknown is kept and never repeated.
+func TestDurableRefusedIsFreeAndUncertainIsKept(t *testing.T) {
+	tr := &answeringTransport{Claude: NewClaude(newFakeRunner("")), err: Refuse(errors.New("not running"))}
+	d, err := Persisted(tr, filepath.Join(t.TempDir(), "outbox.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	turn := NewTurn("hello")
+	if err := d.Send(t.Context(), turn); !errors.Is(err, ErrRefused) || d.Pending() != nil || d.InFlight() {
+		t.Fatalf("refused: %v, pending %+v", err, d.Pending())
+	}
+	tr.err = errors.New("broken pipe")
+	if err := d.Send(t.Context(), turn); err == nil || errors.Is(err, ErrRefused) || d.Pending() == nil {
+		t.Fatalf("uncertain: %v, pending %+v", err, d.Pending())
+	}
+	tr.err = nil
+	if err := d.Send(t.Context(), turn); err == nil || len(tr.sent) != 2 {
+		t.Fatalf("an uncertain message was sent again: %v, %q", err, tr.sent)
+	}
+}
