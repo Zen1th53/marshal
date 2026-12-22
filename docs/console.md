@@ -38,7 +38,7 @@ The left end of the status line says where your keys go.
 
 ### What you see
 
-- **The conversation** fills the Console once it has messages, and you can scroll back through it.
+- **The conversation** fills the Console once it has messages, and you can scroll back through it. It also says when the provider changed the model, warned, tried again or shortened the conversation. Several reads and searches in a row are one line. For a command, Marshal keeps one line of what it did and the last 4 KB of what it printed, with secrets hidden. These notes and times are still there after a reload or a restart. If you change the work mode while the Marshal is answering, that answer is cut off and the conversation says so; your message stays there, so send it again if you still want an answer.
 - **In Auto, before that**: the goal, its progress through plan, architecture, build, review and deliver, what is happening now and the last three Activity lines.
 - **When nothing is going on**: "Nothing waits on you." on a dotted backdrop.
 

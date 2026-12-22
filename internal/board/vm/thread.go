@@ -125,11 +125,16 @@ type ThreadBlock struct {
 const (
 	threadTurns   = 16
 	threadBlocks  = 16
-	threadBytes   = 4096
+	threadBytes   = 4096 // of a prompt, a tool name or a line of detail
 	threadIDBytes = 128
 
+	// threadTextBytes is the longest answer the host's journal keeps, so an
+	// answer is shown whole.
+	threadTextBytes = 128 << 10
+
 	// Keep extra context for detection, never publish a partially scanned value.
-	threadScanBytes     = 8 * threadBytes
+	threadScanBytes     = threadTextBytes + 8*threadBytes
+	threadTurnScan      = 1 << 20
 	threadReplayTurns   = 4 * threadTurns
 	threadToolIDs       = 4 * threadBlocks
 	omittedTool         = -1
@@ -303,7 +308,7 @@ replay:
 		}
 		addOmitted(0)
 		// Folded fields share the existing per-turn scan budget.
-		budget := threadBlocks * threadScanBytes
+		budget := threadTurnScan
 		for _, b := range blocks {
 			if b.Kind != chattransport.EventText || len(t.omitted) == 0 {
 				continue
@@ -327,7 +332,11 @@ replay:
 			if blocks[i].Detail != "" {
 				blocks[i].Detail = out.display(blocks[i].Detail, "")
 			}
-			if blocks[i].Kind != chattransport.EventText {
+			switch blocks[i].Kind {
+			case chattransport.EventText:
+			case chattransport.EventToolUse:
+				blocks[i].Text = out.displayTool(blocks[i].Text)
+			default:
 				blocks[i].Text = out.display(blocks[i].Text, "")
 			}
 		}
@@ -388,6 +397,24 @@ func (out *Thread) displayMessage(blocks []ThreadBlock, indices []int) {
 		b.Text = out.display(b.Text, b.State)
 		return
 	}
+	input := []string{string(blocks[indices[len(indices)-1]].State)}
+	for _, i := range indices {
+		input = append(input, blocks[i].Text)
+	}
+	shown := remember(out, input, func(out *Thread) []string {
+		out.maskMessage(blocks, indices)
+		texts := make([]string, len(indices))
+		for n, i := range indices {
+			texts[n] = blocks[i].Text
+		}
+		return texts
+	})
+	for n, i := range indices {
+		blocks[i].Text = shown[n]
+	}
+}
+
+func (out *Thread) maskMessage(blocks []ThreadBlock, indices []int) {
 	parts := make([]string, len(indices))
 	for n, i := range indices {
 		s := blocks[i].Text
@@ -499,9 +526,9 @@ func (out *Thread) displayMessage(blocks []ThreadBlock, indices []int) {
 		// Do not reinterpret a cut through a safe URL, email or quoted
 		// argument as the end of that value.
 		if parts[n] == redaction.StripDiagnosticControls(b.Text) && !threadCSI.MatchString(b.Text) {
-			b.Text = redaction.StripDiagnosticControls(out.prefix(b.Text))
+			b.Text = redaction.StripDiagnosticControls(out.prefix(b.Text, threadTextBytes))
 		} else {
-			b.Text = out.prefix(parts[n])
+			b.Text = out.prefix(parts[n], threadTextBytes)
 		}
 	}
 }
@@ -1186,7 +1213,32 @@ func (m threadMarks) boundaries(raw, clean string, labels threadMarks) {
 	}
 }
 
+// display masks one text for the owner. Only an answer has a state.
 func (out *Thread) display(s string, proseState ThreadState) string {
+	if s == "" {
+		return ""
+	}
+	return remember(out, []string{string(proseState), s}, func(out *Thread) []string {
+		return []string{out.mask(s, proseState)}
+	})[0]
+}
+
+// A name of this form is one word, so it cannot tell anything of Marshal's
+// private instructions, which name some of Marshal's own tools.
+var threadToolName = regexp.MustCompile(`^[A-Za-z0-9_.:-]+$`)
+
+func (out *Thread) displayTool(name string) string {
+	if !threadToolName.MatchString(name) {
+		return out.display(name, "")
+	}
+	return out.prefix(threadFinish(threadScan(name).render(name)), threadBytes)
+}
+
+func (out *Thread) mask(s string, proseState ThreadState) string {
+	limit := threadBytes
+	if proseState != "" {
+		limit = threadTextBytes
+	}
 	var marks threadMarks
 	if len(s) > threadScanBytes || !utf8.ValidString(s) {
 		out.Truncated = true
@@ -1203,10 +1255,10 @@ func (out *Thread) display(s string, proseState ThreadState) string {
 		return redaction.Marker
 	}
 	// Controls still consume the original byte budget.
-	if len(s) > threadBytes && safe == clean && !threadCSI.MatchString(s) {
-		return redaction.StripDiagnosticControls(out.prefix(s))
+	if len(s) > limit && safe == clean && !threadCSI.MatchString(s) {
+		return redaction.StripDiagnosticControls(out.prefix(s, limit))
 	}
-	return out.prefix(safe)
+	return out.prefix(safe, limit)
 }
 
 // A removed control can either join a split credential or erase the word
@@ -1264,10 +1316,10 @@ func threadFinish(safe string) string {
 	return strings.ReplaceAll(safe, "\x00", "@")
 }
 
-func (out *Thread) prefix(s string) string {
-	if len(s) > threadBytes {
+func (out *Thread) prefix(s string, limit int) string {
+	if len(s) > limit {
 		out.Truncated = true
-		s = s[:threadBytes]
+		s = s[:limit]
 		for !utf8.ValidString(s) {
 			s = s[:len(s)-1]
 		}
