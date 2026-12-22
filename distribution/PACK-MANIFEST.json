@@ -15246,8 +15246,8 @@
     },
     {
       "path": "internal/store/web_settings.go",
-      "sha256": "67b1dc31c2e0b57add13e07bdb018becd4721a379135929015517cd5cb995422",
-      "bytes": 19808
+      "sha256": "7c488676ffcaf96044ca5aa1c21d0875b0b82677e78fd44b983b86216328e920",
+      "bytes": 23294
     },
     {
       "path": "internal/store/web_settings_memory_test.go",
@@ -15256,8 +15256,8 @@
     },
     {
       "path": "internal/store/web_settings_test.go",
-      "sha256": "23209ec125e764112951fee3705f1c17cb05c66008e204d79d84deef038a6769",
-      "bytes": 5115
+      "sha256": "039ab6bb8763e2de40e6a742ab62d8440de8a0634ce9fe8d55b471d3d6f06f6a",
+      "bytes": 7212
     },
     {
       "path": "internal/store/work_mode.go",
@@ -21061,13 +21061,13 @@
     },
     {
       "path": "internal/tui/webboard_settings.go",
-      "sha256": "1eb94d5318b762c84950e79313770264f4d50f6d62b2bc565ba90817b56a064a",
-      "bytes": 12191
+      "sha256": "c9e0b9bc82ff824986dafa8ea8d61c18f07542d87324bfbcb99d771170e0851f",
+      "bytes": 12268
     },
     {
       "path": "internal/tui/webboard_settings_test.go",
-      "sha256": "2a7ffe56c54c49560d602dca6042a76289d3c7e61ba36c20cc236287ab1e35f5",
-      "bytes": 12163
+      "sha256": "b9dfe302e0bbc586c7c546ab990b6415cd8a04aaf235426fc20725bb3828f85a",
+      "bytes": 14950
     },
     {
       "path": "internal/tui/webboard_team.go",
@@ -24136,7 +24136,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "6bc680c12a0fd163167b076213e20d3e0f4faa67f0052c6fb10013883ea6994a",
+      "sha256": "1eb6eb905918296da9ba3d10d207503477b9af9152dedf3c43fbf7f40d262cd6",
       "bytes": 681880
     },
     {
