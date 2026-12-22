@@ -9,10 +9,6 @@ import (
 // this project's own.
 const stateFolderRefusedNote = "Marshal can't use this folder's state directory. Run marshal doctor in a terminal to see why."
 
-// InitTmux is OpenBoard under its old name, for the one caller that still uses
-// it. That caller's change removes it.
-func (w *Workspace) InitTmux(root string) { w.OpenBoard(root) }
-
 // OpenBoard starts what belongs to an open Board of the project at root: the
 // workers that still run are found again, the owner's decisions are queued,
 // and the Marshal chat starts once the launch check is ready. It does this

@@ -176,8 +176,8 @@ func (s *Sender) SetConsent(value, actor string) error {
 }
 
 // Sendable reports whether a failure record is one an automatic report is
-// for. A missing tmux is the person's setup, with its own install hint, not
-// a fault in Marshal.
+// for. Versions before 1.1.0 recorded a missing tmux: that was the person's
+// setup, not a fault in Marshal.
 func Sendable(rec bugreport.FailureRecord) bool {
 	if rec.AutoReportBlocked || !bugreport.ValidKind(rec.Kind) || !bugreport.ValidReportID(rec.ID) {
 		return false

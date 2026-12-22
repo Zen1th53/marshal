@@ -3,6 +3,6 @@
 package cli
 
 // The PTY harness owns the controlling terminal and tests native input directly.
-// Only its explicitly tagged binary bypasses tmux session launch; tmux must
-// still be installed. Release builds always launch through tmux.
+// Only its explicitly tagged binary keeps the project in this process. Release
+// builds always open the Board as a window of the background Marshal.
 const directPTYTest = true

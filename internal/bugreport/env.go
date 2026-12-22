@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // BuildInfo is the build identity the CLI hands over at start (the CLI owns
@@ -57,7 +56,6 @@ type Environment struct {
 	Arch          string     `json:"arch"`
 	WSL           bool       `json:"wsl"`
 	GoVersion     string     `json:"go_version"`
-	TmuxVersion   string     `json:"tmux_version"`
 	TermProgram   string     `json:"term_program"`
 	Providers     []Provider `json:"providers"`
 }
@@ -139,7 +137,7 @@ func normaliseProviders(in []Provider) []Provider {
 }
 
 // CurrentEnvironment snapshots this process. It reads only cached or static
-// values: it never runs tmux or a provider.
+// values: it never runs a provider.
 func CurrentEnvironment() Environment {
 	root, _ := os.Getwd()
 	return environmentFor(root)
@@ -157,7 +155,6 @@ func environmentFor(root string) Environment {
 		Arch:          normaliseArch(runtime.GOARCH),
 		WSL:           isWSL(),
 		GoVersion:     normaliseGoVersion(runtime.Version()),
-		TmuxVersion:   token(tmux.CachedVersion(), 16),
 		TermProgram:   termProgram(os.Getenv("TERM_PROGRAM")),
 		Providers:     normaliseProviders(lookPathProviders(root)),
 	}

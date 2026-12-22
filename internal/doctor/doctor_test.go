@@ -711,7 +711,7 @@ func mustDo(t *testing.T, errs ...error) {
 }
 
 // Without any provider CLI, a missing optional one is NOT_INSTALLED (neutral,
-// never PASS), the expected ones say how to install, and tmux is checked.
+// never PASS), the expected ones say how to install, and tmux is not asked for.
 func TestDoctorMissingProvidersAndTmux(t *testing.T) {
 	repo := doctorRepo(t)
 	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {

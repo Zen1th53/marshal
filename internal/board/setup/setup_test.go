@@ -8,24 +8,23 @@ import (
 
 func TestFirstUseManagers(t *testing.T) {
 	for _, tt := range []struct {
-		platform        string
-		uid             int
-		path, git, tmux string
+		platform  string
+		uid       int
+		path, git string
 	}{
-		{"darwin", 501, "brew apt-get xcode-select", "brew install git", "brew install tmux"},
-		{"darwin", 501, "xcode-select", "xcode-select --install", ""},
-		{"darwin", 501, "apt sudo", "", "sudo apt install -y tmux"},
-		{"linux", 0, "brew pacman apt-get apt dnf zypper", "pacman -S --needed --noconfirm git", "pacman -S --needed --noconfirm tmux"},
-		{"linux", 1, "brew apt-get apt dnf zypper sudo", "sudo apt-get install -y git", "sudo apt-get install -y tmux"},
-		{"linux", 0, "apt dnf zypper", "apt install -y git", "apt install -y tmux"},
-		{"linux", 1, "dnf zypper sudo", "sudo dnf install -y git", "sudo dnf install -y tmux"},
-		{"linux", 0, "zypper brew", "zypper install -y git", "zypper install -y tmux"},
-		{"linux", 1, "brew", "brew install git", "brew install tmux"},
-		{"linux", 1, "brew apt-get", "", ""},
-		{"linux", 0, "", "", ""},
-		{"linux", 0, "git tmux apt-get", "", ""},
-		{"linux", 0, "git pacman", "", "pacman -S --needed --noconfirm tmux"},
-		{"freebsd", 0, "brew apt-get", "", ""},
+		{"darwin", 501, "brew apt-get xcode-select", "brew install git"},
+		{"darwin", 501, "xcode-select", "xcode-select --install"},
+		{"darwin", 501, "apt sudo", ""},
+		{"linux", 0, "brew pacman apt-get apt dnf zypper", "pacman -S --needed --noconfirm git"},
+		{"linux", 1, "brew apt-get apt dnf zypper sudo", "sudo apt-get install -y git"},
+		{"linux", 0, "apt dnf zypper", "apt install -y git"},
+		{"linux", 1, "dnf zypper sudo", "sudo dnf install -y git"},
+		{"linux", 0, "zypper brew", "zypper install -y git"},
+		{"linux", 1, "brew", "brew install git"},
+		{"linux", 1, "brew apt-get", ""},
+		{"linux", 0, "", ""},
+		{"linux", 0, "git apt-get", ""},
+		{"freebsd", 0, "brew apt-get", ""},
 	} {
 		s := inspect(tt.platform, tt.uid, func(name string) presence {
 			if slices.Contains(strings.Fields(tt.path), name) {
@@ -33,10 +32,8 @@ func TestFirstUseManagers(t *testing.T) {
 			}
 			return absent
 		})
-		for name, want := range map[string]string{"git": tt.git, "tmux": tt.tmux} {
-			if got, ok := s.VerifiedInstallCommand(name); got != want || ok != (want != "") {
-				t.Errorf("%+v: %s got %q, %v", tt, name, got, ok)
-			}
+		if got, ok := s.VerifiedInstallCommand("git"); got != tt.git || ok != (tt.git != "") {
+			t.Errorf("%+v: git got %q, %v", tt, got, ok)
 		}
 	}
 }

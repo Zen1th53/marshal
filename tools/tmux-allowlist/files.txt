@@ -1,9 +1,0 @@
-# Production files that use tmux. The list only shrinks: when a file stops
-# using tmux, delete its line. Do not add a file; do the new work without tmux.
-# The one addition expected is internal/legacycentre, which reads the records
-# of older versions and never runs tmux.
-#
-# Checked by "go test ./tools/tmux-allowlist". To see how each file uses tmux:
-# go run ./tools/tmux-allowlist -list
-internal/bugreport/collect.go
-internal/bugreport/env.go

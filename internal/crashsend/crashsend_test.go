@@ -105,7 +105,7 @@ func record(t *testing.T, at time.Time, class string) bugreport.FailureRecord {
 		ProjectRoot: "/Users/alice/secret-project",
 		Env: bugreport.Environment{
 			Version: "0.7.0", Commit: "abcdef1", BuildDate: "2026-12-01T00:00:00Z", Edition: "default",
-			SchemaVersion: "112", OS: "darwin", Arch: "arm64", GoVersion: "go1.26.0", TmuxVersion: "3.5a",
+			SchemaVersion: "112", OS: "darwin", Arch: "arm64", GoVersion: "go1.26.0",
 			TermProgram: "iTerm.app", Providers: []bugreport.Provider{{Name: "claude", Version: "2.1.0", Login: "logged_in"}},
 		},
 	}
@@ -542,7 +542,7 @@ func TestCatchupNeverSendsCrashesRecordedUnderOptOut(t *testing.T) {
 
 func TestCrashQuestionDisclosesPayloadCategories(t *testing.T) {
 	question := Question([]bugreport.FailureRecord{record(t, time.Now(), "runtime.nil_deref")})
-	for _, want := range []string{"error class", "commit", "build date", "edition", "state schema", "CPU", "WSL", "Go and tmux", "terminal", "provider CLIs", "signed-in", "Marshal function", "time to the minute"} {
+	for _, want := range []string{"error class", "commit", "build date", "edition", "state schema", "CPU", "WSL", "Go version", "terminal", "provider CLIs", "signed-in", "Marshal function", "time to the minute"} {
 		if !strings.Contains(question, want) {
 			t.Errorf("question omits %q", want)
 		}
