@@ -13,7 +13,8 @@ import (
 
 func wrapWorkerProcess(ctx context.Context, cmd *exec.Cmd) (func() error, func(), error) {
 	if !workerterminal.HeldCellStart(ctx) {
-		return func() error { return nil }, func() {}, processgroup.Wrap(cmd)
+		lifeline, err := processgroup.WrapOwned(cmd)
+		return func() error { return nil }, lifeline, err
 	}
 	release, cleanup, err := processgroup.WrapHeld(cmd)
 	if err != nil {

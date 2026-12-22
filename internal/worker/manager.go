@@ -81,6 +81,8 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	if err != nil {
 		return adapter.ProcessResult{}, err
 	}
+	// This also closes the worker's lifeline, so it must stay open until the
+	// process has been waited for.
 	defer closeProcessGate()
 
 	closeTerminal, err := workerterminal.Attach(runCtx, cmd)
@@ -174,7 +176,7 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 		case waitErr = <-wait:
 			timer.Stop()
 		case <-timer.C:
-			_ = processgroup.Kill(cmd)
+			forceStop(cmd)
 			waitErr = <-wait
 		}
 		finished = true
@@ -212,9 +214,9 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 				}
 			case <-timer.C:
 				// The grace period elapsed without the supervisor exiting.
-				// Force-kill it so Wait returns rather than leaking an
-				// orphaned subreaper and its descendants.
-				_ = processgroup.Kill(cmd)
+				// Force it so Wait returns rather than leaking an orphaned
+				// subreaper and its descendants.
+				forceStop(cmd)
 				waitErr = <-wait
 			}
 			finished = true
@@ -235,6 +237,11 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	if runCtx.Err() == nil && !result.Stalled && !result.StoppedAfterDone && !result.IdleTimedOut && cmd.ProcessState != nil {
 		result.Interruption = ProcessInterruption(cmd.ProcessState, sleepAtStart)
 	}
+	if errors.Is(waitErr, exec.ErrWaitDelay) {
+		// The worker finished. On macOS a tool it left in another session can
+		// still hold its output.
+		waitErr = nil
+	}
 	if waitErr != nil {
 		var exitError *exec.ExitError
 		if !errors.As(waitErr, &exitError) {
@@ -245,6 +252,20 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 		return result, errors.New(result.StallReason)
 	}
 	return result, nil
+}
+
+// forceStop ends a worker whose supervisor did not finish in time. Killing the
+// supervisor alone would leave the worker's tools running.
+func forceStop(cmd *exec.Cmd) {
+	supervisor, err := processgroup.Identify(cmd)
+	// The command still accepts a signal after its identity was read, so the
+	// identity is its own and not that of a reused PID.
+	if err == nil && supervisor.PID > 0 && cmd.Process.Signal(syscall.Signal(0)) == nil {
+		if _, err := processgroup.StopOwned(supervisor, processgroup.StopOptions{Grace: time.Second}); err == nil {
+			return
+		}
+	}
+	_ = processgroup.Kill(cmd)
 }
 
 func exitCode(cmd *exec.Cmd, waitErr error) int {

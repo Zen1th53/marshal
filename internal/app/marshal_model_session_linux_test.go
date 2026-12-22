@@ -6,33 +6,32 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 )
 
 // TestMarshalProviderDiesWithAbortedOwner: a provider started for a Marshal
-// turn runs in its own session, so a kill of the owner's process group never
-// reaches it. When the owner dies abruptly (SIGKILL, a check timeout, a
-// go test -timeout panic) the provider must die too instead of looping
-// under init.
+// turn runs outside the owner's session, so a kill of the owner's process
+// group never reaches it. When the owner dies abruptly (SIGKILL, a check
+// timeout, a go test -timeout panic) the provider must die too, with a tool it
+// started in another session, instead of looping under init.
 func TestMarshalProviderDiesWithAbortedOwner(t *testing.T) {
 	const ownerEnv = "MARSHAL_PROVIDER_ORPHAN_OWNER"
 	if dir := os.Getenv(ownerEnv); dir != "" {
-		cmd := exec.Command("/bin/sh", "-c", `echo $$ > "$0/provider.pid"; while :; do sleep 0.05; done`, dir)
-		release, err := processgroup.WrapParent(cmd, true)
-		if err != nil {
+		binary := filepath.Join(dir, "claude")
+		script := "#!/bin/sh\n/usr/bin/setsid /bin/sleep 120 &\necho ready > '" + dir + "/ready'\nwhile :; do /bin/sleep 0.05; done\n"
+		if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		defer release()
-		if err := cmd.Start(); err != nil {
-			t.Fatal(err)
-		}
-		_ = cmd.Wait()
+		cli := &MarshalCLI{Provider: "claude", Binary: binary, Dir: dir}
+		_, err := cli.Review(requiredMarshalTestContext(t, cli), marshal.Task{PlanTaskID: "a", Criteria: []string{"output exists"}}, marshal.HandIn{}, marshal.ControlFree)
+		t.Fatalf("the turn ended before its owner: %v", err)
 		return
 	}
 	dir := t.TempDir()
@@ -41,31 +40,58 @@ func TestMarshalProviderDiesWithAbortedOwner(t *testing.T) {
 	if err := owner.Start(); err != nil {
 		t.Fatal(err)
 	}
-	pidFile := filepath.Join(dir, "provider.pid")
-	var pid int
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
-		if b, err := os.ReadFile(pidFile); err == nil && strings.TrimSpace(string(b)) != "" {
-			pid, _ = strconv.Atoi(strings.TrimSpace(string(b)))
+	joined := false
+	t.Cleanup(func() {
+		if !joined {
+			_ = owner.Process.Kill()
+			_ = owner.Wait()
+		}
+	})
+	ownerRef, ok, err := processgroup.ReferenceOf(owner.Process.Pid)
+	if err != nil || !ok {
+		t.Fatalf("owner has no identity: %v", err)
+	}
+	var refs []processgroup.Reference
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		// Supervisor, provider and the provider's tool, seen from outside.
+		refs, err = processgroup.Descendants(ownerRef)
+		if _, ready := os.Stat(filepath.Join(dir, "ready")); err == nil && ready == nil && len(refs) >= 3 {
 			break
 		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the turn has %d processes (%v)", len(refs), err)
+		}
 	}
-	if pid == 0 {
-		_ = owner.Process.Kill()
-		_ = owner.Wait()
-		t.Fatal("provider did not start")
+	t.Cleanup(func() {
+		_, _ = processgroup.StopOwned(refs[0], processgroup.StopOptions{Known: refs, Grace: 50 * time.Millisecond})
+	})
+	// Outside the owner's session the provider cannot reach the terminal.
+	ownerSession, err := unix.Getsid(owner.Process.Pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range refs {
+		if session, err := unix.Getsid(ref.PID); err == nil && session == ownerSession {
+			t.Errorf("process %d of the turn is in the owner's session", ref.PID)
+		}
 	}
 	if err := owner.Process.Signal(syscall.SIGKILL); err != nil {
 		t.Fatal(err)
 	}
 	_ = owner.Wait()
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if syscall.Kill(pid, 0) != nil {
-			return
-		}
-		if b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat"); err == nil && strings.Contains(string(b), ") Z ") {
-			return
+	joined = true
+	for _, ref := range refs {
+		for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			alive, err := processgroup.RunningReference(ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !alive {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("process %d survived its owner's SIGKILL", ref.PID)
+			}
 		}
 	}
-	_ = syscall.Kill(pid, syscall.SIGKILL)
-	t.Fatalf("provider %d survived its owner's SIGKILL", pid)
 }
