@@ -8,7 +8,7 @@ const vm = require('node:vm');
 
 const html = fs.readFileSync('page/index.html', 'utf8');
 const script = fs.readFileSync('page/app.js', 'utf8');
-const component = fs.readFileSync('page/console-auto.js', 'utf8');
+const component = fs.readFileSync('page/console-auto.js', 'utf8').replace('import "./console-marks.js";', fs.readFileSync('page/console-marks.js', 'utf8'));
 const adapter = fs.readFileSync('page/console-auto-adapter.js', 'utf8');
 const dataURL = source => 'data:text/javascript;base64,' + Buffer.from(source).toString('base64');
 assert.match(adapter, /from "\.\/console-auto\.js";/);
@@ -200,7 +200,7 @@ const scenarios = {
     assert.equal(section.querySelector('h2').textContent, 'Marshal is working.');
     assert.equal(section.querySelector('h3').textContent, 'Build the parser');
     assert.deepEqual(p.visible('li').filter(li => li.parentNode.tag === 'ol').map(li => li.textContent),
-      ['PlanDone', 'ArchitectureDone', 'Build1/3', 'ReviewPending', 'DeliverPending']);
+      ['Plan✓ done', 'Architecture✓ done', 'Build● 1/3', 'Review○ queued', 'Deliver○ queued']);
     assert.equal(p.host.querySelector('p').textContent, 'Building the parser.');
     assert.ok(p.text().includes('T1 accepted · check not run'));
     assert.equal(p.button('Continue'), undefined, 'a running goal offers Stop, not Continue');
@@ -367,7 +367,7 @@ const scenarios = {
     const p = await mount(servers[0]);
     assert.equal(p.visible('h2')[0].textContent, 'Done, unchecked.');
     const stages = p.visible('li').filter(li => li.parentNode.tag === 'ol').map(li => li.textContent);
-    assert.deepEqual(stages, ['PlanDone', 'ArchitectureDone', 'BuildDone', 'ReviewSkipped', 'DeliverDone']);
+    assert.deepEqual(stages, ['Plan✓ done', 'Architecture✓ done', 'Build✓ done', 'Reviewskipped', 'Deliver✓ done']);
     assert.ok(p.text().includes('Run the parser checks before relying on it.'));
     assert.equal(p.button('Stop'), undefined);
     assert.equal(p.visible('textarea').length, 1, 'the next goal has a field');
