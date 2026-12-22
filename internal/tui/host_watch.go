@@ -7,8 +7,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -622,7 +624,17 @@ func (w *Workspace) configureHostWatcher(h *hostWatcher) {
 	if h.guard == nil {
 		h.guard = &hostLaneGuard{sink: workspaceLaneCapSink{w}}
 	}
+	var warned atomic.Value
 	h.changed = func(keyChanged bool) {
+		// The Console shows the warning itself, wherever the figures are, and
+		// the figures leave out some of its rules.
+		warning := ""
+		if active := app.HostGuardStateOf(h.observation()).Warnings; len(active) > 0 {
+			warning = active[0].Reason + active[0].Reading
+		}
+		if before, _ := warned.Swap(warning).(string); before != warning && w.screenShown() {
+			w.requestRepaint()
+		}
 		// The vitals row sits on every screen, so a changed figure repaints
 		// whenever a screen is up; the Host view repaints for every sample.
 		if keyChanged && !w.vitalsInStatus() {

@@ -228,7 +228,10 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 	default:
 		feedback, err = w.decideFromYou(ctx, d, ans.Choice.Value == "allow", "operator delivery card")
 		if err == nil && d.kind == decisionImportedMemories && ans.Choice.Value == "allow" {
+			// The question stays open, so the card must stay usable: it is
+			// not marked as answered.
 			w.openMemoryView()
+			return console.AttentionResult{}
 		}
 	}
 	if errors.Is(err, errPlanCardChanged) {

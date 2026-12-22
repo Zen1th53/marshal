@@ -20,6 +20,8 @@ func TestMachineWarningOnTheConsole(t *testing.T) {
 	defer w.Close()
 	h := newHostWatcher(nil)
 	w.hostWatch.Store(h)
+	w.configureHostWatcher(h)
+	w.repaint = make(chan struct{}, 1)
 	b := vm.Board{Top: vm.TopBar{WorkMode: string(marshal.WorkModeManual)}}
 	at := time.Now()
 	paint := func(hot bool) string {
@@ -47,6 +49,18 @@ func TestMachineWarningOnTheConsole(t *testing.T) {
 		}
 		last = i
 	}
+	// An idle screen is painted again when only the warning changes.
+	for _, low := range []bool{true, false} {
+		h.mu.Lock()
+		h.state.ActiveRules = map[string]bool{ruleMemory: low}
+		h.mu.Unlock()
+		h.changed(false)
+		select {
+		case <-w.repaint:
+		default:
+			t.Fatalf("no repaint for low memory %t", low)
+		}
+	}
 	b.Top.WorkMode = string(marshal.WorkModeAuto)
 	if got := paint(true); got != "" {
 		t.Fatalf("the warning shows in Auto mode: %q", got)
@@ -60,6 +74,9 @@ func TestMachineWarningOnTheConsole(t *testing.T) {
 func TestImportedMemoriesCard(t *testing.T) {
 	w, rt := receiptTestWorkspace(t, "imported-memories")
 	w.crashAsk.once.Do(func() {})
+	w.v2m.running = true
+	// Only this test reads the count.
+	w.v2CardState().imported.readAt = time.Now().Add(time.Hour)
 	read := func() (v2Decision, bool) {
 		w.readImportedMemories(t.Context())
 		found, _ := w.v2Candidates(nil, time.Now(), nil, nil, nil, "")
@@ -91,8 +108,32 @@ func TestImportedMemoriesCard(t *testing.T) {
 	if !ok || d.card.Title != "2 imported memories to review" || len(decisionChoices(d)) != 2 {
 		t.Fatalf("two imports: %+v", d.card)
 	}
-	if _, err := w.decideFromYou(t.Context(), d, false, ""); err != nil {
-		t.Fatal(err)
+	a := consoleAttention{w: w}
+	paint := func() string {
+		return strings.Join(a.render(console.ThreadView{Cols: 80, Rows: 20, Plain: true}, true), "\n")
+	}
+	choose := func(value string) console.AttentionResult {
+		t.Helper()
+		if card := paint(); !strings.Contains(card, "2 imported memories to review") {
+			t.Fatalf("no card:\n%s", card)
+		}
+		q := w.attentionQueue()
+		for id, item := range q.decisions {
+			for _, c := range item.card.Choices {
+				if item.kind == decisionImportedMemories && c.Value == value {
+					return a.submit(console.AttentionAnswer{ID: id, Choice: c})
+				}
+			}
+		}
+		t.Fatalf("no choice %s", value)
+		return console.AttentionResult{}
+	}
+	if got := choose("allow"); got.Sent || got.Stale || !w.memView.Load() {
+		t.Fatalf("Review must open Memory and leave the card usable: %+v", got)
+	}
+	w.closeMemoryView()
+	if got := choose("deny"); !got.Sent {
+		t.Fatalf("Not now after Review: %+v", got)
 	}
 	if _, ok := read(); ok {
 		t.Fatal("the card stays after Not now")
