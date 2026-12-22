@@ -18,6 +18,8 @@ const (
 	threadOK
 	threadWarn
 	threadBad
+	threadAdded // a line of a diff, on its own ground
+	threadRemoved
 )
 
 func threadState(state vm.ThreadState) (string, threadTone) {
@@ -179,11 +181,18 @@ func (v ThreadView) line(r threadRow) string {
 }
 
 func (v ThreadView) paint(text string, tone threadTone) string {
-	fg := [...]string{"253", "253", "247", "75", "78", "215", "210"}
+	fg := [...]string{"253", "253", "247", "75", "78", "215", "210", "78", "210"}
 	bg := "232"
 	if v.Light {
-		fg = [...]string{"233", "233", "240", "24", "29", "94", "124"}
+		fg = [...]string{"233", "233", "240", "24", "29", "94", "124", "29", "124"}
 		bg = "231"
+	}
+	if tone == threadAdded || tone == threadRemoved {
+		grounds := [...]string{"22", "52"}
+		if v.Light {
+			grounds = [...]string{"194", "224"}
+		}
+		bg = grounds[tone-threadAdded]
 	}
 	attr := ""
 	if tone == threadPrompt {

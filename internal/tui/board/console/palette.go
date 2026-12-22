@@ -21,6 +21,8 @@ var darkShades = []shade{
 	{215, "edaf34"}, // warning
 	{78, "4cc38a"},  // ok
 	{210, "ff6b70"}, // failed
+	{22, "12291d"},  // added line
+	{52, "331517"},  // removed line
 }
 
 var lightShades = []shade{
@@ -32,6 +34,8 @@ var lightShades = []shade{
 	{94, "8a5a00"},
 	{29, "17734a"},
 	{124, "c0262c"},
+	{194, "e4f5ea"},
+	{224, "fbe6e6"},
 }
 
 func exactColours(shades []shade) *strings.Replacer {

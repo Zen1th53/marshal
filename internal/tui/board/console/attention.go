@@ -106,6 +106,10 @@ type AttentionKey struct {
 
 // Attention lives on the terminal event loop, one instance per session.
 type Attention struct {
+	// Aside leaves an open diff out of the card: the caller draws it with Diff.
+	// Render clears it when the card needs the room itself.
+	Aside bool
+
 	items                     []AttentionItem
 	index                     int
 	keys, shown, diff         bool
@@ -113,6 +117,7 @@ type Attention struct {
 	painted                   []attentionOption
 	diffRows                  []threadRow
 	diffWidth                 int
+	diffNamed                 bool
 	choice                    vm.Choice
 	input                     inbox.View
 	feedback                  string
@@ -259,6 +264,9 @@ func (o attentionOption) numbered() bool {
 func (a *Attention) Numbered(key string) bool {
 	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.numbered() && o.key == key })
 }
+
+// DiffOpen reports whether the owner is looking at a diff of the card.
+func (a *Attention) DiffOpen() bool { return a.diff }
 
 // Asks reports whether the painted card waits for the Enter of an answer.
 func (a *Attention) Asks() bool { return a.shown && a.choice.ID != "" }

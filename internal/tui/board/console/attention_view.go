@@ -99,11 +99,34 @@ func (a *Attention) Render(v ThreadView) []string {
 		}
 		return out
 	}
+	head := "waits on you"
+	if len(a.items) > 1 {
+		head += fmt.Sprintf("  %d of %d", a.index+1, len(a.items))
+	}
+	if uniseg.StringWidth(head+wait) <= width-1 {
+		head += wait
+	}
+	title := threadRow{text: head, tone: threadAccent}
+	if a.diff {
+		body, foot := a.body(v, width), a.footer(v, width, false)
+		left := room - len(body) - 1 - len(foot)
+		if a.Aside && left >= 0 || left >= attentionDiffLeast {
+			// The whole card stays in sight, and the diff has a frame of its own.
+			a.shown = a.current().Card.Title != ""
+			out = append(out, v.frame("  ", title, append(append(body, threadRow{}), foot...), width, false)...)
+			if !a.Aside {
+				out = append(out, a.diffFrame(v, left)...)
+			}
+			return out
+		}
+		a.Aside = false
+	}
 	body := a.body(v, width)
-	foot := a.footer(v, width)
-	a.page = max(1, room-len(foot))
-	a.limit = max(0, len(body)-a.page)
-	a.offset = min(a.offset, a.limit)
+	if a.diff {
+		body = append(slices.Clip(body[:len(a.titleRows(width))]), a.diffBody(v, width, true)...)
+	}
+	foot := a.footer(v, width, a.diff)
+	a.scroll(len(body), room-len(foot))
 	end := min(len(body), a.offset+a.page)
 	rows := body[a.offset:end:end]
 	if len(rows)+len(foot) > room {
@@ -115,42 +138,131 @@ func (a *Attention) Render(v ThreadView) []string {
 		}
 		rows = append(rows, foot...)
 	}
-	paint := func(s string, t threadTone) string {
-		if v.Plain {
-			return s
-		}
-		return v.paint(s, t)
+	return append(out, v.frame("  ", title, rows, width, a.limit > 0)...)
+}
+
+// attentionDiffLeast is the least height of the diff's own frame: its border,
+// three lines of the diff and its keys.
+const attentionDiffLeast = 6
+
+func (a *Attention) scroll(rows, page int) {
+	a.page = max(1, page)
+	a.limit = max(0, rows-a.page)
+	a.offset = min(a.offset, a.limit)
+}
+
+// Diff is the open diff as a pane at the right of the conversation, for a card
+// that was just rendered with Aside. It has v.Rows lines of v.Cols cells.
+func (a *Attention) Diff(v ThreadView) []string {
+	if !a.diff || !a.Aside || v.Cols < 20 || v.Rows < attentionDiffLeast {
+		return nil
 	}
+	width := v.Cols - 3
+	body := a.diffBody(v, width, false)
+	page := v.Rows - 4
+	a.scroll(len(body), page)
+	rows := append([]threadRow{{text: a.diffName(v, width), tone: threadPrompt}, {}}, body[a.offset:min(len(body), a.offset+page)]...)
+	for len(rows) < v.Rows-1 {
+		rows = append(rows, threadRow{})
+	}
+	rows = append(rows, a.diffKeys(a.limit > 0))
+	out := make([]string, len(rows))
+	for i, r := range rows {
+		out[i] = v.tinted(v.glyph("│", "|")+" ", threadDim) + v.cells(r, width) + v.tinted(" ", threadDim)
+	}
+	return out
+}
+
+func (a *Attention) diffFrame(v ThreadView, rows int) []string {
+	width := v.Cols - 4
+	body := a.diffBody(v, width, false)
+	a.scroll(len(body), rows-3)
+	lines := append(slices.Clone(body[a.offset:min(len(body), a.offset+a.page)]), a.diffKeys(false))
+	return v.frame("", threadRow{text: a.diffName(v, width), tone: threadPrompt}, lines, width, a.limit > 0)
+}
+
+func (a *Attention) diffKeys(more bool) threadRow {
+	keys := "esc close"
+	if len(a.current().Files) > 1 {
+		keys = "[ ] files  " + keys
+	}
+	if more {
+		keys = "j/k more  " + keys
+	}
+	return threadRow{text: keys, tone: threadAccent}
+}
+
+func (v ThreadView) tinted(s string, t threadTone) string {
+	if v.Plain {
+		return s
+	}
+	return v.paint(s, t)
+}
+
+// cells is one row cut or filled to width.
+func (v ThreadView) cells(r threadRow, width int) string {
+	s := v.fit(r.text+r.suffix, width)
+	text := v.tinted(s, r.tone)
+	if r.suffix != "" && len(s) > len(r.text) {
+		text = v.tinted(s[:len(r.text)], r.tone) + v.tinted(s[len(r.text):], r.suffixTone)
+	}
+	return text + v.tinted(strings.Repeat(" ", width-uniseg.StringWidth(s)), threadDim)
+}
+
+// frame is a box around rows of width cells, with margin at its left.
+func (v ThreadView) frame(margin string, title threadRow, rows []threadRow, width int, more bool) []string {
 	bar, side := v.glyph("─", "-"), v.glyph("│", "|")
-	head := "waits on you"
-	if len(a.items) > 1 {
-		head += fmt.Sprintf("  %d of %d", a.index+1, len(a.items))
-	}
-	if uniseg.StringWidth(head+wait) <= width-1 {
-		head += wait
-	}
-	head = v.fit(head, width-1)
-	out = append(out, paint("  "+v.glyph("┌", "+")+bar+" ", threadDim)+paint(head, threadAccent)+
-		paint(" "+strings.Repeat(bar, width-1-uniseg.StringWidth(head))+v.glyph("┐", "+"), threadDim))
+	head := v.fit(title.text, width-1)
+	out := []string{v.tinted(margin+v.glyph("┌", "+")+bar+" ", threadDim) + v.tinted(head, title.tone) +
+		v.tinted(" "+strings.Repeat(bar, width-1-uniseg.StringWidth(head))+v.glyph("┐", "+"), threadDim)}
 	for _, r := range rows {
-		s := v.fit(r.text+r.suffix, width)
-		right := strings.Repeat(" ", width-uniseg.StringWidth(s)) + " " + side
-		text := paint(s, r.tone)
-		if r.suffix != "" && len(s) > len(r.text) {
-			text = paint(s[:len(r.text)], r.tone) + paint(s[len(r.text):], r.suffixTone)
-		}
-		out = append(out, paint("  "+side+" ", threadDim)+text+paint(right, threadDim))
+		out = append(out, v.tinted(margin+side+" ", threadDim)+v.cells(r, width)+v.tinted(" "+side, threadDim))
 	}
 	scroll := ""
-	if a.limit > 0 {
+	if more {
 		scroll = " j/k more "
 	}
-	out = append(out, paint("  "+v.glyph("└", "+")+strings.Repeat(bar, width+2-len(scroll))+scroll+v.glyph("┘", "+"), threadDim))
-	return out
+	return append(out, v.tinted(margin+v.glyph("└", "+")+strings.Repeat(bar, width+2-len(scroll))+scroll+v.glyph("┘", "+"), threadDim))
 }
 
 func attentionText(s string) string {
 	return strings.ReplaceAll(threadClean(redaction.Private(s)), "\n", " ")
+}
+
+func (a *Attention) title() string {
+	d := a.current().Card
+	if _, asked, ok := strings.Cut(d.Title, " · "); ok && d.Kind == "ask" {
+		return asked
+	}
+	return d.Title
+}
+
+func (a *Attention) titleRows(width int) []threadRow {
+	l := ThreadLayout{view: ThreadView{Cols: width + 2}}
+	if title := a.title(); title != "" {
+		l.wrap(ThreadScroll{}, threadClean(redaction.Private(title)), "", threadPrompt)
+	}
+	return l.rows
+}
+
+func (a *Attention) diffName(v ThreadView, width int) string {
+	f := a.current().Files[a.file]
+	plus, minus := diffCount(f.Diff)
+	counts := fmt.Sprintf("  +%d %s%d  %d of %d", plus, v.glyph("−", "-"), minus, a.file+1, len(a.current().Files))
+	return v.fit(attentionText(f.Name), max(1, width-1-uniseg.StringWidth(counts))) + counts
+}
+
+// diffBody is the open file's diff, below its name when named is set. Scrolling
+// and note edits should not process the entire file again.
+func (a *Attention) diffBody(v ThreadView, width int, named bool) []threadRow {
+	if a.diffRows == nil || a.diffWidth != width || a.diffNamed != named {
+		a.diffWidth, a.diffNamed, a.diffRows = width, named, nil
+		if named {
+			a.diffRows = []threadRow{{text: a.diffName(v, width), tone: threadAccent}}
+		}
+		a.diffRows = append(a.diffRows, attentionDiffRows(a.current().Files[a.file].Diff, width, v.glyph("−", "-"))...)
+	}
+	return a.diffRows
 }
 
 func (a *Attention) body(v ThreadView, width int) []threadRow {
@@ -162,26 +274,11 @@ func (a *Attention) body(v ThreadView, width int) []threadRow {
 	}
 	it := a.current()
 	d := it.Card
-	title := d.Title
+	title := a.title()
 	if d.Kind == "ask" {
-		// The question is the title; the lines around it say it again.
-		if _, asked, ok := strings.Cut(title, " · "); ok {
-			title = asked
-		}
-		d.Summary = ""
+		d.Summary = "" // the lines around the question say it again
 	}
 	add(title, threadPrompt)
-	if a.diff {
-		f := it.Files[a.file]
-		plus, minus := diffCount(f.Diff)
-		add(fmt.Sprintf("%s  +%d %s%d  %d of %d", attentionText(f.Name), plus, v.glyph("−", "-"), minus, a.file+1, len(it.Files)), threadAccent)
-		// Scrolling and note edits should not reprocess an entire file.
-		if a.diffRows == nil || a.diffWidth != width {
-			a.diffWidth = width
-			a.diffRows = append(l.rows, attentionDiffRows(f.Diff, width)...)
-		}
-		return a.diffRows
-	}
 	add(d.Summary, threadNormal)
 	if (d.Kind == "manual" || d.Kind == "finished") && len(it.Files) > 0 {
 		plus, minus := 0, 0
@@ -227,7 +324,8 @@ func (a *Attention) body(v ThreadView, width int) []threadRow {
 	return l.rows
 }
 
-func (a *Attention) footer(v ThreadView, width int) []threadRow {
+// footer lists the keys of the card, and those of a diff that is shown inside it.
+func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	var rows []threadRow
 	add := func(s string, t threadTone) { rows = append(rows, threadRow{text: s, tone: t}) }
 	key := func(k, does string) {
@@ -305,12 +403,9 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 	if len(a.items) > 1 {
 		nav = append(nav, "left/right pending")
 	}
-	if a.diff {
-		if len(a.current().Files) > 1 {
-			nav = append(nav, "[ ] files")
-		}
-		nav = append(nav, "esc close")
-	} else if len(a.current().Files) > 0 {
+	if inside {
+		nav = append(nav, a.diffKeys(false).text)
+	} else if len(a.current().Files) > 0 && !a.diff {
 		key("d", "open diff")
 	}
 	if len(nav) > 0 {
@@ -345,22 +440,39 @@ func diffCount(diff string) (plus, minus int) {
 	return plus, minus
 }
 
-func attentionDiffRows(diff string, width int) []threadRow {
+// attentionDiffRows is a file's diff without git's own lines. A change further
+// down in the file says at which line it is.
+func attentionDiffRows(diff string, width int, less string) []threadRow {
 	l := ThreadLayout{view: ThreadView{Cols: width + 2}}
 	head := true // git's own lines before the first change of the file
 	for line := range strings.SplitSeq(strings.TrimSuffix(threadClean(redaction.Private(diff)), "\n"), "\n") {
-		head = head && !strings.HasPrefix(line, "@@")
-		if head && (strings.HasPrefix(line, "diff --git ") || strings.HasPrefix(line, "index ") || strings.HasPrefix(line, "--- ") || strings.HasPrefix(line, "+++ ")) {
+		if strings.HasPrefix(line, "@@") {
+			head = false
+			if at := diffHunkLine(line); at > 1 {
+				l.wrap(ThreadScroll{}, fmt.Sprintf("line %d", at), "", threadDim)
+			}
 			continue
 		}
-		tone := threadDim
-		if strings.HasPrefix(line, "+") {
-			tone = threadOK
+		if head && slices.ContainsFunc([]string{"diff --git ", "index ", "--- ", "+++ ", "new file mode 100644", "deleted file mode 100644"},
+			func(own string) bool { return strings.HasPrefix(line, own) }) {
+			continue
 		}
-		if strings.HasPrefix(line, "-") {
-			tone = threadBad
+		switch {
+		case strings.HasPrefix(line, "+"):
+			l.wrap(ThreadScroll{}, "+ "+line[1:], "", threadAdded)
+		case strings.HasPrefix(line, "-"):
+			l.wrap(ThreadScroll{}, less+" "+line[1:], "", threadRemoved)
+		default:
+			l.wrap(ThreadScroll{}, " "+line, "", threadDim)
 		}
-		l.wrap(ThreadScroll{}, line, "", tone)
 	}
 	return l.rows
+}
+
+// diffHunkLine is the line of the new file at which a hunk begins, 0 if unknown.
+func diffHunkLine(hunk string) (line int) {
+	if _, at, ok := strings.Cut(hunk, " +"); ok {
+		fmt.Sscanf(at, "%d", &line)
+	}
+	return line
 }

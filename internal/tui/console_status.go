@@ -441,7 +441,20 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		a := &c.attention
 		c.focused = c.keys && !asking && !status.Open && a.w != nil && a.w.consoleAttentionFree()
 		before := a.dock.Target()
-		card := a.render(console.ThreadView{Cols: cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain, Asking: asking}, c.focused, b)
+		view := console.ThreadView{Cols: cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain, Asking: asking}
+		full, side := home, 0
+		if a.dock.DiffOpen() && cols >= 100 && view.Rows >= 12 {
+			// A wide window shows the diff beside the conversation.
+			side = min(62, cols*48/100)
+			view.Cols -= side
+		}
+		a.dock.Aside = side > 0
+		card := a.render(view, c.focused, b)
+		if side > 0 && (!a.dock.Aside || !a.dock.DiffOpen()) {
+			view.Cols, side, a.dock.Aside = cols, 0, false
+			card = a.render(view, c.focused, b)
+		}
+		home.Cols -= side
 		c.focused = c.focused && len(card) > 0
 		home.Rows -= len(a.warning)
 		if !c.focused || before != a.dock.Target() {
@@ -500,6 +513,15 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		}
 		if len(card) == 0 {
 			lines = afterConversation(lines, a.warning)
+		}
+		if side > 0 {
+			view.Cols, view.Rows = side, len(lines)-3
+			for i, line := range a.dock.Diff(view) {
+				lines[i] += a.w.redactedLabel(line)
+			}
+			full.Rows = 3
+			copy(lines[len(lines)-3:], full.Render(b))
+			home.Cols = full.Cols
 		}
 	} else {
 		c.blurAttention()
