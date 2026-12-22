@@ -2900,6 +2900,11 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 	if pending {
 		return "", errors.New("decide the proposed amendment before resuming")
 	}
+	if run, readErr := service.Snapshot(ctx, runID); readErr == nil {
+		if err := service.OwnerConversationIn(runID, run); err != nil {
+			return "", err
+		}
+	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, "")
 	}

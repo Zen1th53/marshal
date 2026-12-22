@@ -41,6 +41,9 @@ const (
 	// running, or kept by an approval with a live worker) fill the cap new
 	// admissions use, including a temporary host lane cap.
 	AdmissionCapacity DispatchAdmissionCode = "capacity"
+	// AdmissionOwnerConversation refuses a launch because the owner has taken the
+	// task over and that conversation is still open.
+	AdmissionOwnerConversation DispatchAdmissionCode = "owner_conversation"
 )
 
 // DispatchAdmission describes whether a candidate task may launch now or which
