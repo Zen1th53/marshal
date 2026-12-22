@@ -200,6 +200,41 @@ func TestChooseModelLevelAndMode(t *testing.T) {
 	}
 }
 
+func TestModeRestartKeepsOwnerLevel(t *testing.T) {
+	hostTestHome(t)
+	h := serveTestHost(t, diffTestRepo(t))
+	launch := marshalTestLaunch(t, func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+		d := newHostChatDriver(allAbilities)
+		d.Driver = d.script.Driver(o)
+		offers := someOffers()
+		offers.Level.Current = "high"
+		return &hostedFake{hostChatDriver: d, offers: offers}, nil
+	})
+	launch.WorkMode = "manual"
+	first, _, err := h.LaunchNativeChat(t.Context(), launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.operation(first.ConversationID(), control.ChooseLevel{Level: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.NativeTransport().StopNativeChatForMode("auto"); err != nil {
+		t.Fatal(err)
+	}
+	launch.WorkMode = "auto"
+	next, _, err := h.LaunchNativeChat(t.Context(), launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, err := h.operation(next.ConversationID(), control.ReadFacts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if level := reply.Facts.Level; level.Current != "low" || level.ChosenBy != control.ChosenByOwner {
+		t.Fatalf("level after restart: %+v", level)
+	}
+}
+
 // A new process of the provider forgets everything, so it is told again.
 func TestChoicesHoldInEachProcess(t *testing.T) {
 	chat, fake := startHosted(t, allAbilities)

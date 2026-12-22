@@ -170,7 +170,7 @@ func guardDecision(a *guardAlert, prefix string, armed bool, u guardUndo) v2Deci
 func nextDecision(c nextCard) v2Decision {
 	d := v2Decision{kind: decisionNext, key: "next:" + c.RunID, card: vm.Decision{
 		Kind: decisionNext, Title: "What next?", Corner: "run done", Summary: c.line(),
-		Lines: []vm.CardLine{{Text: "The Marshal's report on this run is in the chat. Nothing starts until you give the next goal.", Tone: vm.ToneMuted}},
+		Lines: []vm.CardLine{{Text: "Nothing starts until you give the next goal.", Tone: vm.ToneMuted}},
 	}}
 	d.setActions(ownerAction{"⏎", "new goal", "next:n"}, ownerAction{"d", "details on Web", "next:d"}, ownerAction{"q", "quit", "next:q"})
 	return d
