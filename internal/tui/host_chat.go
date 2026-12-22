@@ -321,15 +321,15 @@ func byOwner(ctx context.Context) context.Context {
 
 func ownerOpensChat(ctx context.Context) bool { return ctx.Value(ownerOpensChatKey{}) != nil }
 
-// openChatForClient opens the Marshal's conversation for an attached terminal
-// whose owner asked for it.
+// openChatForClient opens the Marshal's conversation that the owner asked for in
+// any terminal: a new one, the last one, or an earlier one of the list.
 func (w *Workspace) openChatForClient(ctx context.Context, conversation string) (app.HostConversation, error) {
 	w.chatBinding.launchMu.Lock()
 	defer w.chatBinding.launchMu.Unlock()
 	root := w.providerRoot()
 	if conversation != "" {
 		if loadChatBinding(root).Conversation != conversation {
-			return app.HostConversation{}, fmt.Errorf("%w: this is not the Marshal's conversation any more", model.ErrNotFound)
+			return w.openEarlierChatLocked(ctx, root, conversation)
 		}
 	} else if view := w.hostedView(); view == nil || !view.Blank(ctx) {
 		// A blank conversation is a new one already: two terminals that ask at

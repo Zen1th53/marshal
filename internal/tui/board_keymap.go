@@ -301,14 +301,14 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 			}
 			for _, lane := range p.Board.Lanes {
 				worker, runID := lane.Worker, p.RunID
-				if lane.Pane == "" {
+				if lane.TaskID == "" {
 					continue
 				}
 				keys = append(keys, PaletteAction{
-					ID: "worker.pane/" + worker, Category: "WORKERS", Title: "Open worker pane " + worker, Description: lane.TaskID,
+					ID: "worker.pane/" + worker, Category: "WORKERS", Title: "Open worker " + worker, Description: lane.TaskID,
 					Run: func(w *Workspace, _ context.Context) {
 						if w.paletteRunCurrent(runID) {
-							w.openWorkerPaneFromPalette(worker)
+							w.openWorkerFromPalette(worker)
 						}
 					},
 				})
@@ -644,7 +644,7 @@ func paletteHelp() string {
 	out.WriteString("\nTASKS AND WORKERS\n")
 	out.WriteString("  Inspect task <id> · task details, instructions and review evidence\n")
 	out.WriteString("  Change task model for <id> · /task-model <id>\n")
-	out.WriteString("  Open worker pane <name> · available while the worker's terminal is live\n")
+	out.WriteString("  Open worker <name> · its live output, while it runs\n")
 	out.WriteString("\n  Continue · /continue\n  Type / to open command completion. Commands can open a scrollable answer.\n")
 	return out.String()
 }

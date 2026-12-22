@@ -365,6 +365,9 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	}
 	tr := newHostChatView(view)
 	history := loadNativeChatHistory(root, resume, 200)
+	if len(history) == 0 && resume != "" {
+		history = w.journalChatHistory(ctx, view.ConversationID(), 200)
+	}
 
 	note := ""
 	if resume != "" {
@@ -746,6 +749,7 @@ func (w *Workspace) restoreStructuredTurn(turn chattransport.Turn, reason string
 			w.composer.SetText(turn.Text)
 			w.say.open.Store(true)
 			w.focusNativeChat(false)
+			w.dropDraftOnArrival(turn)
 			notice = "Your message is back in the Board input. " + notice
 		}
 		w.RecordActivity(notice)

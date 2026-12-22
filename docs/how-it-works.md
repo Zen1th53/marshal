@@ -20,7 +20,7 @@ step-by-step start is in [Working in Manual](getting-started.md#working-in-manua
 
 ## Host mode
 
-Plain `marshal` runs the Board in tmux. Closing the terminal window detaches and the Marshal, its chat and the workers keep running. Running `marshal` again returns to them. Press `q` or type `/quit` to open the leave confirmation; while work runs in this terminal's own Marshal, it says so and stays. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
+Plain `marshal` runs the Board in tmux. Closing the terminal window ends a Marshal that runs in it, with its chat and workers; saved work is kept. To leave work running, detach with tmux's own key (`Ctrl+B`, then `d` unless you changed it), or run `marshal serve`. Running `marshal` again then returns to them. Press `q` or type `/quit` to open the leave confirmation; while work runs in this terminal's own Marshal, it says so and stays. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
 `marshal serve` starts a host that runs the project by itself, with no Board open. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host, the runs and the Web Board running, and Board decisions continue. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open.
 

@@ -61,10 +61,11 @@ type hostView struct {
 	Notes []hostedNote `json:",omitempty"`
 }
 
-// hostedCard is a card whose facts only the host has.
+// hostedCard is a card that the host raised (host_cards.go).
 type hostedCard struct {
 	Kind, Key string
 	Card      vm.Decision
+	Listed    bool `json:",omitempty"`
 }
 
 func (c hostedCard) revision() string {
@@ -108,6 +109,7 @@ type hostViewWriter struct {
 func (w *Workspace) startHostView(ctx context.Context) {
 	w.hostWriter = &hostViewWriter{soon: make(chan struct{}, 1), id: uuid.NewString()}
 	w.startBackground(ctx, w.followHostArchitecture)
+	w.startBackground(ctx, w.followCrashQuestion)
 	w.startBackground(ctx, func(ctx context.Context) {
 		tick := time.NewTicker(hostViewEvery)
 		defer tick.Stop()
@@ -253,21 +255,14 @@ func (w *Workspace) hostViewNow() hostView {
 	return v
 }
 
-// sharedOwnerCards are the owner's cards that no record holds. An undo that one
-// window has begun is that window's own, so it is never in here.
+// sharedOwnerCards are the cards that the attached windows get from the host. An
+// undo that one window has begun is that window's own, so it is never in here.
 func (w *Workspace) sharedOwnerCards() (cards []hostedCard) {
-	add := func(d v2Decision) {
-		w.cleanAttentionCard(&d.card)
-		cards = append(cards, hostedCard{Kind: d.kind, Key: d.key, Card: d.card})
-	}
-	if alert, prefix, _, _ := w.guardPaint(); alert != nil {
-		add(guardDecision(alert, prefix, false, guardUndo{}))
-	}
-	if next := w.currentNext(); next != nil {
-		add(nextDecision(*next))
-	}
-	if change := w.currentChange(); change != nil {
-		add(changeDecision(*change, w.changeRun(change.runID), "⏎"))
+	for _, d := range append(w.ownOwnerCards("⏎", false), w.otherCardsToCarry()...) {
+		if carriedCard(d.kind) {
+			w.cleanAttentionCard(&d.card)
+			cards = append(cards, hostedCard{Kind: d.kind, Key: d.key, Card: d.card, Listed: d.listed})
+		}
 	}
 	return cards
 }
@@ -330,7 +325,7 @@ func (s *attachedState) delivery(runID string) (permission.Request, bool) {
 
 func (s *attachedState) decisions() (out []v2Decision) {
 	for _, c := range s.now().Cards {
-		out = append(out, v2Decision{kind: c.Kind, key: c.Key, card: c.Card})
+		out = append(out, v2Decision{kind: c.Kind, key: c.Key, card: c.Card, listed: c.Listed})
 	}
 	return out
 }

@@ -48,6 +48,7 @@ func NewOpenCode(o OpenCodeOptions, d chattransport.DriverOptions) chattransport
 		Name: "OpenCode", Command: []string{"acp"}, Version: o.Version,
 		MCPServers:  o.MCPServers,
 		KnownResume: true,
+		Copies:      true,
 		Choices:     o.Choices,
 		Refused:     openCodeRefused,
 		SignIn:      openCodeSignIn,

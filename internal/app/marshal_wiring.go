@@ -260,7 +260,11 @@ func installedCLIVersion(ctx context.Context, worker string) string {
 	}
 	versionCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, err := workerlaunch.Output(exec.CommandContext(versionCtx, binary, "--version"))
+	cmd := exec.CommandContext(versionCtx, binary, "--version")
+	// A child that outlives the command keeps its output open. Without a limit
+	// a Stop would wait for that child for ever.
+	cmd.WaitDelay = time.Second
+	out, err := workerlaunch.Output(cmd)
 	if err != nil {
 		return ""
 	}

@@ -418,8 +418,11 @@ const (
 
 // governedRecorder saves what a governed worker prints while it runs. The text
 // is masked before it reaches the disk. Recording never holds up, stops or
-// fails the worker. A nil recorder records nothing.
+// fails the worker. A nil recorder records nothing. One without a group only
+// feeds the viewers.
 type governedRecorder struct {
+	live *workerOutputLog
+
 	group, worker string
 	started       time.Time
 
@@ -452,10 +455,11 @@ func (r *Runtime) recordGovernedWorker(ctx context.Context) *governedRecorder {
 	// What cannot be saved here is tried again, and reported, at the end of
 	// the run (saveGovernedOutput).
 	group, err := savedOutputGroup(r.layout.Root, runID, taskID)
-	if err != nil || group == "" {
+	live := r.workerOutput(workerAttemptID(ctx), false)
+	if (err != nil || group == "") && live == nil {
 		return nil
 	}
-	g := &governedRecorder{group: group, worker: worker, started: time.Now(), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	g := &governedRecorder{live: live, group: group, worker: worker, started: time.Now(), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
 	go g.run()
 	return g
 }
@@ -513,8 +517,17 @@ func (g *governedRecorder) save(last bool) {
 	now := time.Now()
 	g.mu.Lock()
 	stdout, stderr := g.stdout.take(now, last), g.stderr.take(now, last)
+	lost := g.stdout.lost + g.stderr.lost
+	g.stdout.lost, g.stderr.lost = 0, 0
 	g.mu.Unlock()
-	if stdout == "" && stderr == "" || g.failed {
+	g.live.skip(lost)
+	if stdout == "" && stderr == "" {
+		return
+	}
+	stdout, stderr = maskWorkerOutput(stdout), maskWorkerOutput(stderr)
+	g.live.add(stdout)
+	g.live.add(stderr)
+	if g.group == "" || g.failed {
 		return
 	}
 	if g.log == nil {
@@ -526,10 +539,10 @@ func (g *governedRecorder) save(last bool) {
 		g.log = log
 	}
 	if stdout != "" {
-		_, _ = g.log.Stdout().Write([]byte(maskWorkerOutput(stdout)))
+		_, _ = g.log.Stdout().Write([]byte(stdout))
 	}
 	if stderr != "" {
-		_, _ = g.log.Stderr().Write([]byte(maskWorkerOutput(stderr)))
+		_, _ = g.log.Stderr().Write([]byte(stderr))
 	}
 }
 
@@ -540,7 +553,11 @@ type maskedText struct {
 	at   time.Time
 	// skip leaves out the rest of a line that is too long.
 	skip bool
+	// lost counts the lines that maskedTextLost stands for.
+	lost uint64
 }
+
+const maskedTextLost = "[Some output is left out here: there was too much at once.]"
 
 func (m *maskedText) add(data []byte) {
 	m.at = time.Now()
@@ -555,7 +572,15 @@ func (m *maskedText) add(data []byte) {
 	line := len(m.text) - 1 - bytes.LastIndexByte(m.text, '\n')
 	switch {
 	case len(m.text) > maskedWaiting:
-		m.text, m.skip = []byte("[Some output is left out here: there was too much at once.]\n"), line > 0
+		// The mark of an earlier loss is no line of the worker.
+		m.lost += uint64(bytes.Count(m.text, []byte{'\n'}))
+		if bytes.HasPrefix(m.text, []byte(maskedTextLost)) {
+			m.lost--
+		}
+		if line > 0 {
+			m.lost++
+		}
+		m.text, m.skip = []byte(maskedTextLost+"\n"), line > 0
 	case line > maskedLineMax:
 		m.text, m.skip = append(m.text[:len(m.text)-line], "[A line is left out here: it was too long.]\n"...), true
 	}

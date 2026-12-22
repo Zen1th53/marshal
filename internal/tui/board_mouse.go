@@ -250,7 +250,7 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 		// The same paths the inspector's keys take: a decision button
 		// opens the inbox's confirmation, never decides; o shows the pane.
 		if h.action == 'o' {
-			w.inspectorWorkerPane(p.Board, h.id)
+			w.inspectorWorker(h.id)
 		} else {
 			w.inspectorDecision(h.id, h.action)
 		}

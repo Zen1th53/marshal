@@ -905,6 +905,8 @@ type Attachment struct {
 type SessionList struct {
 	Sessions []SessionEntry
 	More     bool
+	// Notes say what is not in the list and why, one short line each.
+	Notes []Text `json:",omitempty"`
 }
 
 // SessionEntry is one conversation of the project.
@@ -917,6 +919,17 @@ type SessionEntry struct {
 	Open *bool
 	// Copy and Rewind say whether this conversation offers them.
 	Copy, Rewind *bool
+	Recovery     SessionRecovery
+}
+
+// SessionRecovery says why a conversation did not go on by itself. State is
+// empty when nothing is wrong. "lost": the host died and nobody continued it
+// yet. "cut-off": the host died while the provider started. "refused": the
+// provider did not continue it. "unreadable": what the dead host left could not
+// be settled.
+type SessionRecovery struct {
+	State  string
+	Reason Text
 }
 
 // WorkerOutput is a part of a worker's output.
