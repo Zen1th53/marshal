@@ -23,13 +23,16 @@ function createConsoleComposer() {
   input.rows = 1;
   const feedback = make("div", "cc-feedback");
   feedback.setAttribute("role", "status");
+  // Why the box takes no text, while it takes none.
+  const reason = make("div", "cc-reason");
+  reason.hidden = true;
   let state = {}, busy = false, composing = false, generation = 0;
   const functions = button("Functions", () => state.functions?.());
   functions.className = "cc-functions";
   const submit = button("", () => stopping() ? invoke(state.stop) : send());
   submit.className = "cc-submit";
   row.append(input, functions, submit);
-  element.append(queue, row, feedback);
+  element.append(queue, row, feedback, reason);
 
   function stopping() {
     return state.mode === "manual" && state.streaming && typeof state.stop === "function";
@@ -47,6 +50,9 @@ function createConsoleComposer() {
     submit.setAttribute("aria-label", stop ? "Stop reply" : "Send");
     functions.disabled = busy;
     input.readOnly = !state.send;
+    const why = !state.send && state.reason || "";
+    if (reason.textContent !== why) reason.textContent = why;
+    reason.hidden = !why;
     for (const action of queue.querySelectorAll("button")) action.disabled = busy;
   }
   async function invoke(action, text) {
@@ -58,8 +64,7 @@ function createConsoleComposer() {
     try {
       const result = await action(text);
       if (result?.accepted === true && text !== undefined && generation === sentAt) {
-        input.value = "";
-        fit();
+        clear();
       }
       feedback.textContent = result?.message ||
         (result?.accepted === true ? "Confirmed" : "Check the result before trying again.");
@@ -113,5 +118,13 @@ function createConsoleComposer() {
     }
     controls();
   }
-  return {element, update, focus: () => input.focus(), fit};
+  // Whoever keeps the draft hears that it is gone: a message, or a task
+  // command that was carried out.
+  function clear() {
+    input.value = "";
+    state.cleared?.();
+    fit();
+    controls();
+  }
+  return {element, update, focus: () => input.focus(), fit, clear};
 }

@@ -130,3 +130,15 @@ func TestWebWordsArchitectureAcceptDuringFeedback(t *testing.T) {
 		t.Fatal("acceptance still pending after the owner accepted")
 	}
 }
+
+func TestWebChatRefusalNamesNoMessage(t *testing.T) {
+	for why, want := range map[string]string{
+		"another chat turn is still running: message 4f1c-77 is still active":                                                                                  "still replying",
+		"message 4f1c-77 has uncertain or pending delivery; /view chat pending shows its saved text; check provider history before /view chat resolve 4f1c-77": "not known whether your last message",
+		"the chat closed": "the chat closed.",
+	} {
+		if got := webChatRefusal(why); !strings.Contains(got, want) || strings.Contains(got, "4f1c") {
+			t.Errorf("%q became %q", why, got)
+		}
+	}
+}

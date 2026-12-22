@@ -77,6 +77,7 @@ function decision(kind, choices, extra = {}) {
   return {
     console: {mode: "auto", attention: {kind: "decision", remaining: 1}},
     act: {card: kind, tokens},
+    inbox: {open: ["", ""], lines: ["Review", "check the requirements"]},
     decision: {kind, title: "Review", summary: "Changes", revision: kind + ":1", choices, ...extra}
   };
 }
@@ -132,7 +133,7 @@ async function keyboard() {
   v.key("y"); v.key("Enter");
   assert.equal(sent.length, 2);
   assert.doesNotMatch(v.root.textContent, /1 of/);
-  v.update({...plan, act: null});
+  v.update({...plan, act: null, inbox: {lines: []}});
   assert.equal(v.root.all("BUTTON").length, 0);
   v.destroy();
 }

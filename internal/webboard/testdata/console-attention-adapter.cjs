@@ -188,7 +188,7 @@ function mint(f, ...names) {
 const base = (kind, extra) => ({v: 1, now: "2026-01-02T10:00:00Z", top: {}, nowLine: {}, inbox: {open: [], lines: []}, approvals: [], tasks: [],
   console: {mode: "auto", attention: {kind, remaining: 1}}, settingsActions: {projectId: "demo", capabilities: []}, ...extra});
 const names = ["from-you.decide/allow", "from-you.decide/deny"];
-const planFrame = () => mint(base("decision", {decision: {
+const planFrame = () => mint(base("decision", {inbox: {open: ["", ""], lines: ["Approve plan?", "check the requirements"]}, decision: {
   title: "Approve plan?", kind: "plan", revision: "plan:1", summary: "Two tasks", actions: [], nodes: [], lines: [],
   plan: {id: "P", version: 1, digest: "digest-1", tasks: [{id: "T1", title: "Docs", checks: ["Check links"]}]},
   choices: [{id: "from-you.decide", value: "allow", label: "Approve"}, {id: "from-you.decide", value: "deny", label: "Not now"}]}}), ...names);

@@ -10,5 +10,5 @@
 #console-shell .cc-queue { display:flex; gap:6px; flex-wrap:wrap; }
 #console-shell .cc-item { display:flex; align-items:center; max-width:100%; padding-inline-start:10px; border:1px dashed var(--line); border-radius:4px; margin-bottom:8px; }
 #console-shell .cc-item span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
-#console-shell .cc-feedback, #console-shell .cc-item { color:var(--muted); font:13px/1.5 var(--sans); }
+#console-shell .cc-feedback, #console-shell .cc-reason, #console-shell .cc-item { color:var(--muted); font:13px/1.5 var(--sans); }
 #console-shell .console-compose [hidden] { display:none; }

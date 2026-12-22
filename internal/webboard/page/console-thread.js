@@ -35,39 +35,109 @@ function createConsoleThread() {
     el.replaceData(i, old.length - i, text.slice(i));
   }
 
-  // pieces splits a reply at its inline code. Fenced blocks, longer runs of
-  // backticks and an unmatched one stay as written.
-  function pieces(text) {
+  // A reply is a tree of {text} and {tag, cls, text | children}, read from
+  // the Markdown a reply uses: inline code, bold, lists and tables. Anything
+  // else, fenced blocks included, stays as written.
+  const codeOrBold = /```[^]*?(?:```|$)|(?<!`)`(?!`)([^`\n]+)`(?!`)|\*\*(?=\S)((?:`[^`\n]+`|[^*\n`]|\*(?!\*))+?)(?<=\S)\*\*/g;
+  function inline(text) {
     const out = [];
     let from = 0;
     const plain = to => { if (to > from) out.push({text: text.slice(from, to)}); };
-    for (const m of text.matchAll(/```[^]*?(?:```|$)|(?<!`)`(?!`)([^`\n]+)`(?!`)/g)) {
-      if (m[1] === undefined) continue;
+    for (const m of text.matchAll(codeOrBold)) {
+      if (m[1] === undefined && m[2] === undefined) continue;
       plain(m.index);
-      out.push({code: true, text: m[1]});
+      out.push(m[1] !== undefined ? {tag: "code", cls: "ct-code", text: m[1]} :
+        {tag: "strong", cls: "", children: inline(m[2])});
       from = m.index + m[0].length;
     }
     plain(text.length);
     return out;
   }
 
-  // reply writes a reply into el, keeping the nodes of the unchanged start.
-  function reply(el, parts, text) {
-    const next = pieces(text);
+  // The cells of a table row. A bar inside code or after a backslash is text.
+  function cells(line) {
+    const out = [""];
+    for (const [part] of line.trim().replace(/^\|/, "").matchAll(/`[^`]*`|\\\||[^]/g)) {
+      if (part === "|") out.push("");
+      else out[out.length - 1] += part === "\\|" ? "|" : part;
+    }
+    if (out.length > 1 && !out[out.length - 1].trim()) out.pop();
+    return out.map(c => c.trim());
+  }
+  const item = /^([ \t]*)(?:[-+*]|(\d{1,9})[.)])[ \t]+(\S.*)$/;
+  const rule = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+  function blocks(text) {
+    const lines = text.split("\n"), out = [];
+    let prose = [], fenced = false;
+    // The line breaks next to a list or a table are its own margins.
+    function flush(last) {
+      if (out.length) while (prose.length && !prose[0].trim()) prose.shift();
+      if (!last) while (prose.length && !prose[prose.length - 1].trim()) prose.pop();
+      if (prose.length) out.push(...inline(prose.join("\n")));
+      prose = [];
+    }
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^[ \t]*```/.test(line)) fenced = !fenced;
+      const found = !fenced && item.exec(line);
+      if (found) {
+        flush();
+        const list = {tag: found[2] ? "ol" : "ul", cls: "ct-items", children: []};
+        // Deeper items keep their place in the one list, set in by a step.
+        for (let next = found; next; next = item.exec(lines[i + 1] ?? "")) {
+          if (next !== found) i++;
+          const depth = Math.min(3, Math.floor(next[1].replace(/\t/g, "  ").length / 2));
+          let body = next[3];
+          while (/^[ \t]+\S/.test(lines[i + 1] ?? "") && !item.test(lines[i + 1])) body += "\n" + lines[++i].trim();
+          list.children.push({tag: "li", cls: depth ? "ct-in" + depth : "",
+            children: [{tag: "span", cls: "ct-mark", text: next[2] ? next[2] + "." : "•"},
+              {tag: "span", cls: "ct-item", children: inline(body)}]});
+        }
+        out.push(list);
+        continue;
+      }
+      if (!fenced && line.includes("|") && (lines[i + 1] ?? "").includes("|") && rule.test(lines[i + 1])) {
+        const head = cells(line);
+        if (head.length === cells(lines[i + 1]).length) {
+          flush();
+          const row = (tag, texts) => ({tag: "tr", cls: "",
+            children: head.map((_, n) => ({tag, cls: "", children: inline(texts[n] || "")}))});
+          const body = [];
+          for (i++; (lines[i + 1] ?? "").includes("|"); i++) body.push(row("td", cells(lines[i + 1])));
+          out.push({tag: "div", cls: "ct-table", children: [{tag: "table", cls: "", children: [
+            {tag: "thead", cls: "", children: [row("th", head)]}, {tag: "tbody", cls: "", children: body}]}]});
+          continue;
+        }
+      }
+      prose.push(line);
+    }
+    flush(true);
+    // CSS cannot see that text stands before or after a list or a table.
+    const first = out[0], last = out[out.length - 1];
+    if (/^ct-(items|table)/.test(first?.cls)) first.cls += " ct-first";
+    if (/^ct-(items|table)/.test(last?.cls)) last.cls += " ct-last";
+    return out;
+  }
+
+  // paint writes a tree into el, keeping the nodes of the unchanged start.
+  function paint(el, parts, next) {
     next.forEach((piece, i) => {
       let part = parts[i];
-      if (!part || part.code !== !!piece.code) {
+      if (!part || part.tag !== piece.tag || !part.parts !== !piece.children) {
         for (const old of parts.splice(i)) old.node.remove();
-        const content = document.createTextNode("");
-        part = {code: !!piece.code, content, node: content};
-        if (part.code) {
-          part.node = node("code", "ct-code");
-          part.node.append(content);
+        part = {tag: piece.tag, parts: piece.children && []};
+        if (!part.parts) part.node = part.content = document.createTextNode("");
+        if (piece.tag) {
+          part.node = node(piece.tag, piece.cls);
+          if (part.content) part.node.append(part.content);
         }
         el.append(part.node);
         parts.push(part);
       }
-      write(part.content, piece.text);
+      if (piece.tag && part.node.className !== piece.cls) part.node.className = piece.cls;
+      if (part.parts) paint(part.node, part.parts, piece.children);
+      else write(part.content, piece.text);
     });
     for (const old of parts.splice(next.length)) old.node.remove();
   }
@@ -89,7 +159,7 @@ function createConsoleThread() {
     const row = node("li", "ct-message ct-" + kind);
     const who = node("span", "ct-who", kind === "prompt" ? "you" : "marshal");
     const status = node("span", "ct-state");
-    const body = node("p", "ct-body");
+    const body = node(kind === "prompt" ? "p" : "div", "ct-body");
     const parts = [];
     let shown = "", content;
     if (kind === "prompt") {
@@ -101,7 +171,7 @@ function createConsoleThread() {
     return { row, text() { return shown; }, render(text, state) {
       shown = text;
       if (content) write(content, text);
-      else reply(body, parts, text);
+      else paint(body, parts, blocks(text));
       label(status, state);
       status.classList.toggle("ct-complete", state === "Complete");
       row.classList.toggle("ct-streaming", state === "Streaming");

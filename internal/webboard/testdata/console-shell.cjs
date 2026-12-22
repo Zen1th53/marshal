@@ -111,6 +111,12 @@ test('The heading is one sentence on what waits, else on what Marshal does', () 
   assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' }, thread: { turns: [{ state: 'running' }] } }), 'Marshal is replying.');
   assert.equal(lead({ run: 'working' }), 'Marshal is working.');
   assert.equal(lead({ run: 'working' }, { top: { state: 'REVIEWING' } }), 'Marshal is reviewing.');
+  // The run still says MERGING after a merge, while the next task builds.
+  const building = { state: 'building' }, state = { state: 'MERGING' };
+  assert.equal(lead({ run: 'working' }, { top: state, tasks: [{ state: 'review', note: 'merging' }, building] }), 'Marshal is merging.');
+  assert.equal(lead({ run: 'working' }, { top: state, tasks: [{ state: 'merged' }] }), 'Marshal is merging.');
+  assert.equal(lead({ run: 'working' }, { top: state, tasks: [{ state: 'merged' }, building] }), 'Marshal is working.');
+  assert.equal(lead({ run: 'ready', attention: { kind: 'chat' } }, { top: { state: 'READY' }, nowLine: { chatPrompt: 'Allow?' } }), 'One question waits on you.');
   assert.equal(lead({ run: 'limit-paused' }), 'A limit has paused the run.');
   for (const run of ['planning', 'paused', 'blocked', 'failed', 'cancelled', 'not-delivered', 'done-checked', 'done-unchecked']) lead({ run });
   assert.equal(lead({ run: 'needs-you', attention: { kind: 'decision' } }, { decision: { kind: 'architecture' } }), 'The architecture waits on you.');
