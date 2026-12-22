@@ -371,7 +371,6 @@ func TestDoctorWithoutProjectCollapsesUncheckedLines(t *testing.T) {
 // nothing: the Board opens with a notice and `marshal init` remains the way
 // to have Marshal start the repository.
 func TestControlCenterLeavesHomeRepositorySubfolderAlone(t *testing.T) {
-	stubLiveCentre(t)
 	home := fakeHome(t, true)
 	before := homeState(t, home)
 	dir := filepath.Join(home, "Desktop", "testM")

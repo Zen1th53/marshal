@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/crashsend"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
 )
 
@@ -32,11 +31,12 @@ func TestMain(m *testing.M) {
 		s.PreferencesPath = func() (string, error) { return crashPrefs, nil }
 		return s
 	}
-	// Subprocess fixture for the real tmux child command line.
+	// This binary is also the host that a test starts.
 	if os.Getenv("MARSHAL_TEST_TUI_PROCESS") == "1" {
-		tmux.SetBinaryPath(os.Getenv("MARSHAL_TEST_TMUX_BINARY"))
 		os.Exit(Run(context.Background(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	// Only a test that wants a real host starts one; see realHost.
+	connectHost = func(context.Context, string, hostRequest) (hostAttachment, error) { return hostAttachment{}, nil }
 	if os.Getenv("MARSHAL_CLOUD_ENDPOINT") == "" {
 		_ = os.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
 	}

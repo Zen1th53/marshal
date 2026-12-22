@@ -17,3 +17,9 @@ func (w *Workspace) beginNewChatIfAsked() error {
 	}
 	return forgetChatConversation(w.providerRoot())
 }
+
+// HostNotice tells the owner of an open Board what happened to its host.
+func (w *Workspace) HostNotice(text string) {
+	w.memoryAnswer(text, true)
+	w.requestRepaint()
+}

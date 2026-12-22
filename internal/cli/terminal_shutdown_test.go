@@ -22,25 +22,7 @@ func TestLifelineCancelsOnHangup(t *testing.T) {
 	select {
 	case <-ctx.Done():
 	case <-time.After(5 * time.Second):
-		t.Fatal("SIGHUP did not end the control centre")
-	}
-}
-
-func TestLifelineCancelsWhenParentDies(t *testing.T) {
-	var parent atomic.Int64
-	parent.Store(4242)
-	ctx, stop := watchLifeline(context.Background(), nil, func() int { return int(parent.Load()) }, 10*time.Millisecond, time.Hour, func() {})
-	defer stop()
-	select {
-	case <-ctx.Done():
-		t.Fatal("cancelled while the parent lives")
-	case <-time.After(50 * time.Millisecond):
-	}
-	parent.Store(1) // reparented: the pane's shell is gone
-	select {
-	case <-ctx.Done():
-	case <-time.After(5 * time.Second):
-		t.Fatal("a dead parent did not end the control centre")
+		t.Fatal("SIGHUP did not end the wait")
 	}
 }
 
@@ -57,13 +39,15 @@ func TestLifelineForcesExitWhenShutdownOverruns(t *testing.T) {
 	}
 }
 
-// The helper is the control centre stand-in: it watches its lifeline and
+// The helper is a window: it watches its terminal and
 // reports whether its context ended.
-func TestTUIChildLifelineHelper(t *testing.T) {
+func TestWindowLifelineHelper(t *testing.T) {
 	if os.Getenv("MARSHAL_LIFELINE_HELPER") != "1" {
 		t.Skip("helper process")
 	}
-	ctx, stop := watchTUIChildLifeline(context.Background())
+	ctx, release := withTerminalShutdown(context.Background())
+	defer release()
+	ctx, stop := endWithTerminal(ctx)
 	defer stop()
 	os.Stdout.WriteString("ready\n")
 	select {
@@ -76,12 +60,12 @@ func TestTUIChildLifelineHelper(t *testing.T) {
 
 func lifelineHelper(t *testing.T) *exec.Cmd {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestTUIChildLifelineHelper$")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestWindowLifelineHelper$")
 	cmd.Env = append(os.Environ(), "MARSHAL_LIFELINE_HELPER=1")
 	return cmd
 }
 
-func TestTUIChildExitsOnRealHangup(t *testing.T) {
+func TestWindowExitsOnRealHangup(t *testing.T) {
 	cmd := lifelineHelper(t)
 	out, err := cmd.StdoutPipe()
 	if err != nil {
@@ -106,47 +90,8 @@ func TestTUIChildExitsOnRealHangup(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		_ = cmd.Process.Kill()
-		t.Fatal("the control centre survived SIGHUP")
+		t.Fatal("the window survived SIGHUP")
 	}
-}
-
-func TestTUIChildExitsWhenPaneShellDies(t *testing.T) {
-	helper := lifelineHelper(t)
-	// The pane's shell starts the child in the background and reports its pid.
-	shell := exec.Command("/bin/sh", "-c", `"$@" & echo $!; wait`, "pane", helper.Path)
-	shell.Args = append(shell.Args, helper.Args[1:]...)
-	shell.Env = helper.Env
-	out, err := shell.StdoutPipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := shell.Start(); err != nil {
-		t.Fatal(err)
-	}
-	r := bufio.NewReader(out)
-	pidLine, _ := r.ReadString('\n')
-	pid, err := strconv.Atoi(strings.TrimSpace(pidLine))
-	if err != nil {
-		_ = shell.Process.Kill()
-		t.Fatalf("no child pid: %q", pidLine)
-	}
-	if line, _ := r.ReadString('\n'); line != "ready\n" {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-		_ = shell.Process.Kill()
-		t.Fatalf("helper did not start: %q", line)
-	}
-	// SIGKILL the shell so no hangup reaches the child: only the parent check can end it.
-	_ = shell.Process.Kill()
-	_ = shell.Wait()
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	_ = syscall.Kill(pid, syscall.SIGKILL)
-	t.Fatal("the control centre outlived its pane's shell")
 }
 
 // The stdio MCP server ends with the Marshal session that started it even

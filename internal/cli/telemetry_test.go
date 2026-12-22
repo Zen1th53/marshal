@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/cloud"
 )
 
@@ -225,7 +226,7 @@ func TestTelemetryRegisterWithEndpointOffPersistsOptOut(t *testing.T) {
 	}
 }
 
-func TestTUIChildDoesNotStartInstallationTelemetry(t *testing.T) {
+func TestHostOfATerminalReportsNoSecondStart(t *testing.T) {
 	config := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", config)
 	if _, _, err := cloud.NewStore(filepath.Join(config, "marshal")).SetTelemetryEnabled(t.Context(), true); err != nil {
@@ -238,11 +239,15 @@ func TestTUIChildDoesNotStartInstallationTelemetry(t *testing.T) {
 	}))
 	defer server.Close()
 	t.Setenv(cloud.EnvEndpoint, server.URL)
-	c := command{tuiChild: true}
-	_, stop := c.startTelemetry(t.Context(), []string{"tui"})
+	reopened := command{reopened: true}
+	_, stop := reopened.startTelemetry(t.Context(), []string{"tui"})
+	stop()
+	t.Setenv(app.HostStartedByClientEnv, "1")
+	host := command{}
+	_, stop = host.startTelemetry(t.Context(), []string{"serve"})
 	stop()
 	if got := requests.Load(); got != 0 {
-		t.Fatalf("TUI child sent %d startup requests", got)
+		t.Fatalf("%d startup requests beside the terminal's own", got)
 	}
 }
 

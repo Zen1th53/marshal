@@ -53,6 +53,9 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		cancel()
 		if version.Version != api.OperatorBoardOnlyVersion {
 			remote = client
+			watch, stop := context.WithCancel(ctx)
+			defer stop()
+			go watchHost(watch, layout, client, workspace.HostNotice)
 		}
 	}
 	if owner {
