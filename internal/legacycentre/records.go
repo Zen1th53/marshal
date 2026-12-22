@@ -206,10 +206,11 @@ func seenProcess(processes []Process, pid int) bool {
 
 // mayBePane says whether pid can still be the program of a recorded pane.
 // Such a record has no start time, so this is a suspicion and never a reason
-// to signal. After a restart of the computer another program can have the number;
-// it began after the record was written, which the caller checks. A pane's program always leads its own session, which rules out
-// most processes that got the number later. When the leader has ended, its
-// group can go on; the kernel does not reuse a number while it names a group.
+// to signal. After a restart of the computer another program can have the
+// number; it began after the record was written, which the caller checks. A
+// pane's program always leads its own session, which rules out most processes
+// that got the number later. When the leader has ended, its group can go on;
+// the kernel does not reuse a number while it names a group.
 func mayBePane(pid int) bool {
 	if pid <= 1 {
 		return false
