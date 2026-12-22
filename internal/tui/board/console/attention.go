@@ -237,7 +237,7 @@ func (a *Attention) Offers(key string) bool {
 
 // chatKey reports a card that leaves a plain Enter to the Marshal chat.
 func (it AttentionItem) chatKey() bool {
-	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice"
+	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice" || it.Card.Kind == "limit-low" || it.Card.Kind == "finished"
 }
 
 // Only offer actions present on the card. A return is distinct from
@@ -271,7 +271,7 @@ func (a *Attention) options() []attentionOption {
 			case c.Value == "deny":
 				o.key, o.action = "n", 'd'
 			}
-		case "old-workers.remove", "old-workers.keep", "old-workers.list":
+		case "old-workers.remove", "old-workers.keep", "old-workers.list", "limit-low.continue", "limit-low.wait", "finished.seen":
 			o.key = c.Key
 		case "card.choose":
 			switch {

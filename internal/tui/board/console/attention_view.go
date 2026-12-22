@@ -126,7 +126,7 @@ func (a *Attention) body(v ThreadView, width int) []threadRow {
 		return a.diffRows
 	}
 	add(d.Summary, threadNormal)
-	if d.Kind == "manual" && len(it.Files) > 0 {
+	if (d.Kind == "manual" || d.Kind == "finished") && len(it.Files) > 0 {
 		plus, minus := 0, 0
 		for _, f := range it.Files {
 			p, m := diffCount(f.Diff)

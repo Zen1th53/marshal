@@ -122,6 +122,9 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		if task, ok := attentionTask(d.request, in.panel.RunID, in.run); ok {
 			it.Tree = task.ResultCommit
 		}
+		if d.kind == decisionFinished {
+			it.Tree = d.card.Binding // the run: its delivered tasks have the changes
+		}
 		if _, duplicate := q.decisions[it.ID()]; duplicate {
 			continue
 		}
@@ -191,6 +194,8 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionAsk || d.kind == decisionGuard || d.kind == decisionNext
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		return d.kind == decisionOldWorkers
+	case limitLowContinue, limitLowWait, finishedSeen:
+		return quietCard(d.kind)
 	case "requirements.confirm":
 		return d.kind == decisionRequirements
 	case "change.apply", "change.keep", "change.release":
@@ -266,6 +271,11 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 			return console.AttentionResult{Sent: true, Feedback: askAnswerWaiting}
 		}
 		err = result.Err
+	case limitLowContinue, limitLowWait, finishedSeen:
+		feedback, err = w.decideStateCard(d.key, ans.Choice.ID, ans.Choice.Value)
+		if errors.Is(err, errStateCardGone) {
+			return stale
+		}
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		feedback, err = w.decideOldWorkers(id.Revision, ans.Choice.ID)
 		if errors.Is(err, errOldWorkersChanged) {

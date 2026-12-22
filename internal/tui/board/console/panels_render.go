@@ -222,30 +222,31 @@ func (b *panelBody) limitRows(p *Panels) {
 	b.title = "Limits and host"
 }
 
-// window is one limit window: its name, how much is left and when it resets.
+// window is one limit window: its name, how much is used, as the status line
+// says it, and when it resets.
 func (b *panelBody) window(w panelWindow, width int) string {
 	if w.left < 0 || w.left > 100 {
 		return b.paint(b.field(w.name+" unknown", width), statusMuted)
 	}
 	const cells = 10
-	full := (w.left*cells + 50) / 100
+	full := ((100-w.left)*cells + 50) / 100
 	tone, bar := statusNormal, statusNormal
 	if w.left <= 25 {
 		tone, bar = statusWarn, statusWarn
 	}
 	label := b.field(w.name, max(3, uniseg.StringWidth(w.name)+1))
-	left := fmt.Sprintf(" %d%% left", w.left)
+	used := fmt.Sprintf(" %d%% used", 100-w.left)
 	rest := ""
 	if w.resets != "" {
 		rest = "  resets " + w.resets
 	}
-	used := uniseg.StringWidth(label) + cells
-	if room := width - used; room < 10 {
-		return b.paint(b.field(label+strings.TrimSpace(left), width), tone)
+	taken := uniseg.StringWidth(label) + cells
+	if room := width - taken; room < 10 {
+		return b.paint(b.field(label+strings.TrimSpace(used), width), tone)
 	}
 	return b.paint(label, statusMuted) + b.paint(strings.Repeat(b.glyph("█", "#"), full), bar) +
 		b.paint(strings.Repeat(b.glyph("░", "-"), cells-full), statusMuted) +
-		b.paint(b.field(left, 10), tone) + b.paint(b.field(rest, width-used-10), statusMuted)
+		b.paint(b.field(used, 10), tone) + b.paint(b.field(rest, width-taken-10), statusMuted)
 }
 
 func (b *panelBody) taskRows(p *Panels, canOpen bool) {

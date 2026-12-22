@@ -906,6 +906,7 @@ func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error 
 		w.startBackground(ctx, w.refreshProviderHomes)
 	}
 	w.startBackground(ctx, w.observeInboxApprovals)
+	w.startBackground(ctx, w.followLimitLow)
 	defer w.Close()
 	w.out = out
 	if w.terminal != nil && w.terminal.IsTerminal() && in == os.Stdin && out == os.Stdout {

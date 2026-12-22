@@ -177,8 +177,12 @@ func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 		return false
 	}
 	c.loaded = id
-	if id.Kind == waitsManual {
-		ev := w.loadManualEvidence(ctx, id)
+	if id.Kind == waitsManual || id.Kind == decisionFinished {
+		load := w.loadManualEvidence
+		if id.Kind == decisionFinished {
+			load = w.loadFinishedEvidence
+		}
+		ev := load(ctx, id)
 		if len(ev.files) == 0 {
 			return false
 		}
@@ -552,7 +556,7 @@ func (c *consoleStatus) closePanels() {
 // panelsBeside reports whether what waits leaves the panel keys free: a
 // decision does not, shown or not; a Manual step or a notice does.
 func (c *consoleStatus) panelsBeside() bool {
-	return !c.attention.dock.Holds(func(kind string) bool { return kind != waitsManual && kind != waitsNotice })
+	return !c.attention.dock.Holds(func(kind string) bool { return kind != waitsManual && kind != waitsNotice && !quietCard(kind) })
 }
 
 func (w *Workspace) consolePanelSession() *consoleStatus {
