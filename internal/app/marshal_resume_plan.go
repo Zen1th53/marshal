@@ -133,6 +133,16 @@ func takesPlanChange(run marshal.Run) bool {
 		run.State != marshal.Closed && run.State != marshal.Drafting
 }
 
+// deliveredFinalCheck is the commit an Auto close records its passed final
+// check on, "" when that check did not run in full. The close guard derives
+// the closed run from the same rule.
+func deliveredFinalCheck(run marshal.Run, checksOnly bool, head string) string {
+	if checksOnly || run.FinalCheckSkipped || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return ""
+	}
+	return head
+}
+
 // changesMergedWork reports an amendment that changes or removes a merged
 // task: it is built on the merged work, never by starting over from the base.
 func changesMergedWork(run marshal.Run, tasks []marshal.Task) bool {

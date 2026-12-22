@@ -3258,9 +3258,8 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 	if ownerDelivery {
 		op.Event.Data["owner_delivery"] = true
 	}
-	if !manual && !checksOnly && !run.FinalCheckSkipped {
-		// This close verified head above; the delivery carries that fact.
-		next.FinalCheckCommit = head
+	// This close verified head above; the delivery carries that fact.
+	if next.FinalCheckCommit = deliveredFinalCheck(run, checksOnly, head); next.FinalCheckCommit != "" {
 		op.Event.Data["final_check"] = "passed"
 	}
 	if manual && run.ManualVerificationCommit != head {

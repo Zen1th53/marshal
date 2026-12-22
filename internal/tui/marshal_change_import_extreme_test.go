@@ -35,8 +35,8 @@ func changeDraft(tasks ...string) []byte {
 }
 
 const (
-	changeTaskOne = `{"id":"T1","title":"task 1","criteria":["c1"],"paths":["a.txt"],"depends_on":[],"worker":"codex","mode":"governed","checks":[{"command":"true","criteria":["c1"]}],"instructions":"write a"}`
-	changeTaskTwo = `{"id":"T2","title":"task 2","criteria":["c2"],"paths":["b.txt"],"depends_on":["T1"],"worker":"codex","mode":"governed","checks":[{"command":"true","criteria":["c2"]}],"instructions":"write b"}`
+	changeTaskOne = `{"id":"T1","title":"task 1","criteria":["Every required policy is loaded"],"paths":["src/policy.txt"],"depends_on":[],"worker":"codex","mode":"governed","checks":[{"command":"true","criteria":["Every required policy is loaded"]}],"instructions":"write a"}`
+	changeTaskTwo = `{"id":"T2","title":"task 2","criteria":["Every required policy is loaded"],"paths":["src/change.txt"],"depends_on":["T1"],"worker":"codex","mode":"governed","checks":[{"command":"true","criteria":["Every required policy is loaded"]}],"instructions":"write b"}`
 )
 
 // The owner changes the goal while the merged work waits for Deliver. The
