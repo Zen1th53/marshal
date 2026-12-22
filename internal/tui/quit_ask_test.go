@@ -157,12 +157,6 @@ func TestQuitDetachReturnsKeysToTheOpenChat(t *testing.T) {
 			addQuitTestWorker(w)
 			if tc.chat {
 				openQuietChat(w, "codex")
-				w.tmuxMu.Lock()
-				w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%7", state: "working"}
-				w.tmuxMu.Unlock()
-				w.dock.mu.Lock()
-				w.dock.pane, w.dock.board = "%7", "%1"
-				w.dock.mu.Unlock()
 			}
 			ctx := context.Background()
 			w.handleTerminalKey(ctx, runeKey('q'))
@@ -171,16 +165,11 @@ func TestQuitDetachReturnsKeysToTheOpenChat(t *testing.T) {
 			}
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter})
 			got := readLog(t, log)
-			detach := strings.Index(got, "detach-client -t ")
-			focus := strings.Index(got, "select-pane -t %7")
-			if detach < 0 {
+			if !strings.Contains(got, "detach-client -t ") {
 				t.Fatalf("no detach:\n%s", got)
 			}
-			if tc.want && focus < detach {
-				t.Fatalf("the keys were not returned to the chat after the detach:\n%s", got)
-			}
-			if !tc.want && strings.Contains(got, "select-pane") {
-				t.Fatalf("the focus moved:\n%s", got)
+			if focused := w.nativeChatFocused(); focused != tc.want {
+				t.Fatalf("chat has the keys after the detach: %v, want %v", focused, tc.want)
 			}
 		})
 	}
