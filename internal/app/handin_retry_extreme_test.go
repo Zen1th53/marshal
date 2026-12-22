@@ -48,6 +48,14 @@ func TestManualHandInRecordingRetry(t *testing.T) {
 				if err := os.WriteFile(lock, content, 0o600); err != nil {
 					return nil, err
 				}
+				if wantPause {
+					// What the worker printed is on disk when recording fails.
+					code, saved := 0, req
+					saved.Task.Worker = "codex"
+					if err := writeGovernedOutput(saved, time.Now(), governedOutput{exitCode: &code, stdout: `{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"synthetic reply"}}` + "\n" + `{"type":"turn.completed"}` + "\n"}); err != nil {
+						return nil, err
+					}
+				}
 				if route == "stale lock" {
 					old := time.Now().Add(-time.Minute)
 					return reported, os.Chtimes(lock, old, old)
@@ -111,6 +119,9 @@ func TestManualHandInRecordingRetry(t *testing.T) {
 			h, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, TaskAttempt(task))
 			if err != nil || h.Value.ResultCommit != task.ResultCommit || !strings.Contains(h.Value.Diff, "+done") {
 				t.Fatalf("expected the original edits to be recorded, got %+v, %v", h.Value, err)
+			}
+			if wantPause && (len(h.Value.Claims) != 1 || h.Value.Claims[0] != "synthetic reply") {
+				t.Fatalf("the worker's saved words are missing: %+v", h.Value.Claims)
 			}
 		})
 	}
