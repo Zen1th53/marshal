@@ -707,6 +707,14 @@ func TestSessionOpening(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, d, " session | new-thread | synthetic-model", " error | Codex uses the model synthetic-model instead of gpt-x")
+	own := newCodex()
+	other := driver(own, 1)
+	defer other.Close()
+	listed := session()
+	listed.Args = []string{"-c", "sandbox_mode=workspace-write", "-c", `sandbox_workspace_write={writable_roots=["` + listed.Dir + `"]}`}
+	if err := other.Start(testContext(t), listed); err != nil {
+		t.Errorf("Codex does not name the thread's own folder among the writable ones: %v", err)
+	}
 	want := []string{"app-server", "-c", `mcp_servers.marshal.command="marshal"`, "-c", `model="gpt-x"`, "-c", `sandbox_mode="read-only"`,
 		"-c", `approval_policy="on-request"`, "--enable", "goals", "--strict-config"}
 	if !slices.Equal(c.args[0], want) {
@@ -724,7 +732,7 @@ func TestSessionOpening(t *testing.T) {
 	if err := d.Resume(testContext(t), chattransport.SessionRef{ID: "saved"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.sent("thread/resume"); len(got) != 1 || got[0] != `{"approvalsReviewer":"user","cwd":"/project","excludeTurns":true,"model":"gpt-x","threadId":"saved"}` {
+	if got := c.sent("thread/resume"); len(got) != 1 || got[0] != `{"approvalPolicy":"on-request","approvalsReviewer":"user","cwd":"/project","excludeTurns":true,"model":"gpt-x","sandbox":"read-only","threadId":"saved"}` {
 		t.Fatalf("thread/resume %s", got)
 	}
 	if !slices.Equal(c.args[1], want) {
@@ -737,7 +745,7 @@ func TestSessionRefusesOptionsItCannotCarry(t *testing.T) {
 	for _, args := range [][]string{
 		{"-p", "profile"}, {"--approve-for-me"}, {"--dangerously-bypass-approvals-and-sandbox"}, {"--add-dir", "/x"},
 		{"-mgpt"}, {"a prompt"}, {"--"}, {"--strict-config=1"},
-		{"--model"}, {"-c"},
+		{"--model"}, {"-c"}, {"-c", "sandbox_workspace_write.writable_roots=[/x]"},
 	} {
 		c := newCodex()
 		d := driver(c, 1)
@@ -745,7 +753,7 @@ func TestSessionRefusesOptionsItCannotCarry(t *testing.T) {
 		s.Args = args
 		err := d.Start(testContext(t), s)
 		wantRefused(t, err, chattransport.ErrUnqualified)
-		if name, _, _ := strings.Cut(args[0], "="); !strings.Contains(err.Error(), name) {
+		if name, _, _ := strings.Cut(args[0], "="); len(args) == 1 && !strings.Contains(err.Error(), name) {
 			t.Errorf("%q: the reason names no option: %v", args, err)
 		}
 		if len(c.Launches()) != 0 {
@@ -758,6 +766,7 @@ func TestSessionRefusesOptionsItCannotCarry(t *testing.T) {
 // Whatever Codex opens instead of what was asked is closed again, and the
 // launch can be repeated.
 func TestSessionRefusesAnotherOpening(t *testing.T) {
+	wide := []string{"-c", "sandbox_mode=workspace-write", "-c", `sandbox_workspace_write.writable_roots=["/own"]`, "-c", "sandbox_workspace_write.network_access=false"}
 	for name, tc := range map[string]struct {
 		opened object
 		args   []string
@@ -770,6 +779,13 @@ func TestSessionRefusesAnotherOpening(t *testing.T) {
 		"reviewer unknown":   {object{"approvalsReviewer": nil}, nil, "", "does not leave approvals to the owner"},
 		"other sandbox":      {object{}, []string{"-c", "sandbox_mode='read-only'"}, "", "instead of read-only"},
 		"no sandbox":         {object{"sandbox": nil}, []string{"-c", "sandbox_mode=read-only"}, "", "instead of read-only"},
+		"more folders":       {object{"sandbox": object{"type": "workspaceWrite", "writableRoots": []string{"/own", "/"}}}, wide, "", "may write in /, which was not allowed"},
+		"more folders saved": {object{"sandbox": object{"type": "workspaceWrite", "writableRoots": []string{"/own", "/"}}}, wide, "saved", "may write in /, which was not allowed"},
+		"fewer folders":      {object{}, wide, "", "may not write in /own"},
+		"network":            {object{"sandbox": object{"type": "workspaceWrite", "networkAccess": true}}, []string{"-c", "sandbox_mode=workspace-write", "-c", "sandbox_workspace_write={network_access=false}"}, "", "use the network"},
+		"network to read":    {object{"sandbox": object{"type": "readOnly", "networkAccess": true}}, []string{"-c", "sandbox_mode=read-only"}, "", "use the network"},
+		"temporary files":    {object{}, []string{"-c", "sandbox_mode=workspace-write", "-c", "sandbox_workspace_write.exclude_slash_tmp=true"}, "", "write in /tmp"},
+		"full access":        {object{"sandbox": object{"type": "dangerFullAccess"}}, wide, "saved", `"dangerFullAccess" instead of workspace-write`},
 		"other approval":     {object{}, []string{"-c", `approval_policy="never"`}, "", "instead of never"},
 		"approval is object": {object{"approvalPolicy": object{"granular": object{}}}, []string{"-a", "never"}, "", "instead of never"},
 		"other folder":       {object{"cwd": "/elsewhere"}, nil, "", "another folder: /elsewhere"},
