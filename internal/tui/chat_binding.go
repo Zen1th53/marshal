@@ -64,15 +64,6 @@ func (w *Workspace) setChatFailure(reason string) {
 // command that starts it again.
 const marshalChatEndedLine = "The Marshal chat ended: type /marshal chat on the Board to start it again."
 
-// setChatEnded marks the Marshal chat as ended, so the Board says so instead
-// of offering a chat that no longer exists. Activity already has its line.
-func (w *Workspace) setChatEnded() {
-	w.chatBinding.mu.Lock()
-	w.chatBinding.failure = marshalChatEndedLine
-	w.chatBinding.mu.Unlock()
-	w.requestRepaint()
-}
-
 func (w *Workspace) clearChatFailure() {
 	w.chatBinding.mu.Lock()
 	w.chatBinding.failure = ""

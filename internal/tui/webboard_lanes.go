@@ -18,12 +18,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
-// runningWorker is a worker the workspace shows, with the exact process it is.
-type runningWorker struct {
-	ID, RunID, TaskID, Provider, State string
-	Supervisor                         processgroup.Reference
-}
-
 // webLaneBinding names the task attempt together with the exact process.
 func webLaneBinding(task marshal.Task, a runningWorker) string {
 	raw, _ := json.Marshal(struct {

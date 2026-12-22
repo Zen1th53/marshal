@@ -829,6 +829,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	defer w.chatBinding.launchMu.Unlock()
 	w.marshalStartWhy.Store(nil)
 	retryingMCP := w.marshalMCPLaunchFailure() != ""
+	ctx = w.withLaunchWorkMode(ctx)
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
@@ -1165,12 +1166,11 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		}
 	}
 	if replace {
-		background := context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)
 		var err error
 		if w.runtime != nil {
-			_, err = w.marshalChat(background)
+			_, err = w.marshalChat(ctx)
 		} else {
-			err = w.startMarshalChat(background, root)
+			err = w.startMarshalChat(ctx, root)
 		}
 		if err != nil {
 			if w.reportMarshalStartFailure(err) {
@@ -1190,22 +1190,30 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 // next chat starts. The only error is ctx ending first; the chat is closed
 // then too.
 func (w *Workspace) closeChatForRestart(ctx context.Context) error {
+	return w.stopChatForRestart()(ctx)
+}
+
+// stopChatForRestart closes the chat. The returned function ends its draft
+// watcher and waits for it; it is called without launchMu.
+func (w *Workspace) stopChatForRestart() func(context.Context) error {
 	w.stopNativeChat()
 	m := w.marshalSession()
 	m.mu.Lock()
 	cancel, done := m.draftCancel, m.draftDone
 	m.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	if done != nil {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return ctx.Err()
+	return func(ctx context.Context) error {
+		if cancel != nil {
+			cancel()
 		}
+		if done != nil {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
 	}
-	return nil
 }
 
 // chooseMarshalProvider returns the Marshal app.PickReadyMarshal names for this

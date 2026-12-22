@@ -22,10 +22,10 @@ func TestWorkerCountsAgreeBetweenHeaderAndRunPage(t *testing.T) {
 		{PlanTaskID: "T3", Title: "three", Worker: "codex", State: marshal.Merged},
 	}}
 	p := newMarshalPanel("R-1", "claude", run, "")
-	w.tmuxMu.Lock()
+	w.live.mu.Lock()
 	// Only T1 has a worker; T2's window is gone.
-	w.tmuxActiveWins["task-T1"] = &activeTmuxAgent{id: "task-T1", role: "task", runID: "R-1", taskID: "T1", provider: "claude", paneID: "%5", state: "working"}
-	w.tmuxMu.Unlock()
+	w.live.byID["task-T1"] = &runningWorker{ID: "task-T1", RunID: "R-1", TaskID: "T1", Provider: "claude", State: "working"}
+	w.live.mu.Unlock()
 	p.Board = w.projectBoard(p, nil)
 	w.setMarshalPanel(p)
 

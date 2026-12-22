@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"github.com/Zen1th53/marshal/internal/project"
 	"os"
 	"os/exec"
 	"reflect"
@@ -11,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/project"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"

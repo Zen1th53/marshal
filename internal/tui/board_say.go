@@ -318,7 +318,10 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 		w.chat.mu.Lock()
 		tr := w.chat.tr
 		w.chat.mu.Unlock()
-		if tr == nil {
+		if w.chatBinding.modeChanging() {
+			// The message goes to the chat of the new mode, not into one
+			// that is about to close.
+		} else if tr == nil {
 			// The chat closed while the message waited. A provider or mode
 			// change starts another one shortly.
 			if closed.IsZero() {
@@ -484,10 +487,6 @@ func (w *Workspace) sayPane() string { return "" }
 // terminalChatPromptKind was the question open in that window: the drawn chat
 // brings each question as a card. The last caller's change removes it.
 func (w *Workspace) terminalChatPromptKind() (string, bool) { return "", false }
-
-// submitOwnLeftover pressed Enter for text left in that window. The last
-// caller's change removes it.
-func (w *Workspace) submitOwnLeftover(context.Context, string, bool) {}
 
 // chatWait names a provider prompt that only the owner can
 // answer (Marshal never clicks through provider trust or permission prompts).

@@ -17,10 +17,6 @@ import (
 // marshalDock is what the last frame showed of the chat beside the Board.
 type marshalDock struct {
 	docked atomic.Bool // the chat is in the frame
-	// chatKeys and chatSlash belong to a chat window Marshal did not draw;
-	// nothing sets them, and their last readers' change removes them.
-	chatKeys  atomic.Bool
-	chatSlash atomic.Bool
 	// strip is what the chat's title said at the last paint of the home.
 	strip atomic.Pointer[dockStrip]
 	split atomic.Pointer[splitFrame]
@@ -117,10 +113,6 @@ func (w *Workspace) boardLayoutMode() layout.Mode {
 	}
 	return layout.Home
 }
-
-// vitalsInStatus reports whether something outside the frame carries the
-// vitals row. Marshal draws the whole screen, so nothing does.
-func (w *Workspace) vitalsInStatus() bool { return false }
 
 // boxVert is the rule between the chat and the Board.
 func (v boardVisual) boxVert() string {

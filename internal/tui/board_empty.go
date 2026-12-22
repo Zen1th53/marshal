@@ -190,7 +190,7 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 		}
 		return err
 	}
-	_, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
+	_, err := w.marshalChat(ctx)
 	if err != nil {
 		w.reportMarshalStartFailure(err)
 	}

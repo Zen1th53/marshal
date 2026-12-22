@@ -7,5 +7,3 @@
 # go run ./tools/tmux-allowlist -list
 internal/bugreport/collect.go
 internal/bugreport/env.go
-internal/tui/tmux_native.go
-internal/tui/workspace.go

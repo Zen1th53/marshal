@@ -40,8 +40,6 @@ func firstUseShellWith(t *testing.T, programs ...string) (*Workspace, string) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
-	t.Setenv("TMUX", "")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
 	w, _, dir := consoleFirstUseWorkspace(t, programs...)
 	w.workDir = t.TempDir()
 	w.homeBoard = true

@@ -115,7 +115,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 					}
 					if want.reason != "" {
 						refusal, ok := errors.AsType[*HostRefusal](err)
-						if !ok || refusal.Reason != want.reason || !slices.Equal(refusal.SwitchTo, []string{"claude", "codex", "agy"}) || !errors.Is(err, chattransport.ErrUnqualified) {
+						if !ok || refusal.Reason != want.reason || !slices.Equal(refusal.SwitchTo, []string{"claude", "codex"}) || !errors.Is(err, chattransport.ErrUnqualified) {
 							t.Fatalf("%#v", err)
 						}
 						return
@@ -230,6 +230,8 @@ func TestLaunchRefusals(t *testing.T) {
 		says   string
 	}{
 		"saved OpenCode Marshal": {HostLaunch{Role: HostRoleMarshal, Provider: "opencode"}, chattransport.ErrUnqualified, providerspec.OpenCodeWorkerOnly},
+		"agy as the Marshal":     {HostLaunch{Role: HostRoleMarshal, Provider: "agy", Binary: "/bin/agy"}, chattransport.ErrUnqualified, "Antigravity cannot be the Marshal in this version"},
+		"free agy Marshal":       {HostLaunch{Role: HostRoleMarshal, Provider: "agy", Binary: "/bin/agy", Free: true}, chattransport.ErrUnqualified, "Antigravity cannot be the Marshal in this version"},
 		"unknown provider":       {HostLaunch{Role: HostRoleMarshal, Provider: "other"}, chattransport.ErrUnqualified, "other"},
 		"a worker":               {HostLaunch{Role: HostRoleWorker, Provider: "claude"}, model.ErrInvalid, "not a conversation"},
 		"asks nobody":            {HostLaunch{Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude", Args: []string{"--dangerously-skip-permissions"}}, model.ErrPolicyDenied, "asks nobody"},

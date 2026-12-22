@@ -4,62 +4,16 @@ package tui
 
 import (
 	"context"
-	"os"
-	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
-// Board design rule: while the Board is on screen a
-// permission request goes to the attention inbox and never opens a tmux
-// popup. These tests drive the real permission queue against a fake tmux
-// that records every command it is asked to run and would happily open a
-// popup, so the only thing keeping one closed is the Board path itself.
-// They run in both editions: Extreme applies reads automatically, so the
-// request that reaches the inbox there is an owner-only kind.
-
-// popupRecorder installs a fake tmux that logs each command's verb to a file
-// and answers as an attached client in session "session" would. A popup it
-// is asked to open is answered with key (A allow, D deny).
-func popupRecorder(t *testing.T, w *Workspace, key string) func() []string {
-	t.Helper()
-	dir := t.TempDir()
-	calls := filepath.Join(dir, "calls")
-	fake := filepath.Join(dir, "tmux")
-	script := "#!/bin/bash\nprintf '%s\\n' \"$1\" >> '" + calls + "'\n" +
-		"if [[ $* == *'#{client_height} #{client_width}'* ]]; then echo '40 120'; exit; fi\n" +
-		"if [[ $1 == list-clients ]]; then printf 'client|%%marshal|session\\n'; exit; fi\n" +
-		"if [[ $1 == display-message ]]; then printf '%%marshal\\n'; exit; fi\n" +
-		"if [[ $1 == display-popup ]]; then printf '" + key + "' | bash -c \"${@: -1}\"; exit; fi\n" +
-		"exit 0\n"
-	if err := os.WriteFile(fake, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxPath, w.tmuxSession = fake, "session"
-	w.tmuxMarshalPaneID = "%marshal"
-	return func() []string {
-		data, _ := os.ReadFile(calls)
-		return strings.Split(strings.TrimSpace(string(data)), "\n")
-	}
-}
-
-// popupOpened reports the popup-shaped commands among the recorded verbs:
-// display-popup, or the new-window review tmux 3.2a falls back to.
-func popupOpened(verbs []string) []string {
-	var out []string
-	for _, v := range verbs {
-		if v == "display-popup" || v == "new-window" {
-			out = append(out, v)
-		}
-	}
-	return out
-}
+// A permission request goes to the attention inbox and is never decided without
+// the owner. These tests drive the real permission queue. They run in both
+// editions: one applies reads automatically, so the request that reaches the
+// inbox there is an owner-only kind.
 
 // boardPermissionRequests are the requests the test raises. Extreme applies
 // reads on its own and leaves a worker's command proposal waiting for the
@@ -77,9 +31,8 @@ func boardPermissionRequests(t *testing.T) (inbox []permission.Request, other []
 	return []permission.Request{contract, read, command}, nil
 }
 
-func TestBoardPermissionRequestNeverOpensPopup(t *testing.T) {
+func TestBoardPermissionRequestWaitsInTheInbox(t *testing.T) {
 	w, runtime := realControlWorkspace(t, "SESSION-board-no-popup", false)
-	verbs := popupRecorder(t, w, "A")
 	w.screen = NewScreen(nil)
 	w.mu.Lock()
 	w.state.Marshal = &MarshalPanel{RunID: "run"}
@@ -91,15 +44,10 @@ func TestBoardPermissionRequestNeverOpensPopup(t *testing.T) {
 	for _, req := range append(append([]permission.Request(nil), inboxReqs...), otherReqs...) {
 		w.permissions.queue.Add(req)
 	}
-	// Longer than one popup round trip: a popup, had one been chosen, would
-	// have been issued and answered within this window.
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	w.runPermissionQueue(ctx)
 
-	if popups := popupOpened(verbs()); len(popups) != 0 {
-		t.Fatalf("a popup was opened with the Board visible (%s); tmux calls: %v", Edition(), verbs())
-	}
 	got := map[string]bool{}
 	for _, item := range w.boardInbox() {
 		got[item.Request.Key()] = true
@@ -126,9 +74,8 @@ func TestBoardPermissionRequestNeverOpensPopup(t *testing.T) {
 }
 
 // Classic view also leaves owner requests in the Inbox.
-func TestBoardPermissionPopupRecorderSeesClassicPopup(t *testing.T) {
+func TestClassicViewPermissionRequestWaitsInTheInbox(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-board-popup-control", false)
-	verbs := popupRecorder(t, w, "D")
 	w.screen = NewScreen(nil)
 	w.mu.Lock()
 	w.state.Marshal = &MarshalPanel{RunID: "run"}
@@ -142,9 +89,6 @@ func TestBoardPermissionPopupRecorderSeesClassicPopup(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	w.runPermissionQueue(ctx)
-	if calls := verbs(); len(popupOpened(calls)) != 0 {
-		t.Fatalf("classic view intercepted owner input: %v", calls)
-	}
 	if items := w.boardInbox(); len(items) != 1 || items[0].Request.Key() != inboxReqs[0].Key() {
 		t.Fatalf("classic view lost the owner request: %+v", items)
 	}

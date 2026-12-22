@@ -3,13 +3,14 @@ package tui
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/model"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/model"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 )
@@ -115,14 +116,12 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 		make func(t *testing.T) (*Workspace, func(all bool) string)
 	}
 	setups := []setup{
-		{"work running in tmux", func(t *testing.T) (*Workspace, func(bool) string) {
+		{"work running", func(t *testing.T) (*Workspace, func(bool) string) {
 			w := quitTestWorkspace(t)
-			log := quitFakeTmux(t, w, `100\t/dev/ttys001\n`)
 			addQuitTestWorker(w)
 			return w, func(bool) string {
-				got := readLog(t, log)
-				if strings.Contains(got, "kill-") {
-					return "tmux: " + got
+				if len(w.runningWorkers()) != 1 && !w.workerShown() {
+					return "the worker is gone"
 				}
 				return ""
 			}
@@ -131,11 +130,8 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 			w := quitTestWorkspace(t)
 			// A sentence that starts with s writes to the Marshal; its
 			// delivery runs as a worker, stopped with the test so it does
-			// not reach a later test's tmux.
+			// not reach a later test.
 			t.Cleanup(func() { w.workers.stop(); w.workers.wg.Wait() })
-			w.tmuxMu.Lock()
-			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
-			w.tmuxMu.Unlock()
 			return w, func(bool) string { return "" }
 		}},
 		{"paused run, card in focus", func(t *testing.T) (*Workspace, func(bool) string) {
@@ -144,9 +140,6 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 			w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
 			// A paused run's Marshal chat stays open; with nothing open at
 			// all q quits at once, which loses nothing.
-			w.tmuxMu.Lock()
-			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
-			w.tmuxMu.Unlock()
 			dvWaitPaused(t, w)
 			// Since v0.9.4 (one screen, few keys) Decide is in Ctrl+K;
 			// a bare o on Home is a stray key.
@@ -473,9 +466,6 @@ func TestTypedWordOfBoardKeysRunsNoCardAction(t *testing.T) {
 					ran := dvStopRecorder(t)
 					w, _ := dvPausedWorkspace(t)
 					w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
-					w.tmuxMu.Lock()
-					w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
-					w.tmuxMu.Unlock()
 					dvWaitPaused(t, w)
 					if focused {
 						w.runBoardAction(t.Context(), "home.decide")

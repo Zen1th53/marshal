@@ -10,13 +10,6 @@ import (
 // it was typed (handleNativeChatKey): one that starts with "/" is a command,
 // anything else is for the Marshal.
 
-// releaseChat released the keys of a chat window Marshal did not draw. The last
-// caller's change removes it.
-func (w *Workspace) releaseChat() {}
-
-// submitChatSlash read a command out of that window; it goes the same way.
-func (w *Workspace) submitChatSlash(context.Context) {}
-
 // chatTypedKey marks a command context as a line the owner typed in the
 // Marshal chat: its answer must not send the owner "to the Board".
 type chatTypedKey struct{}

@@ -146,8 +146,6 @@ func TestConsoleOwnerStatusReachesWeb(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
-	t.Setenv("TMUX", "")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
 	st, _ := webSettingsTestStore(t)
 	w := NewWorkspace(st, "project", "session")
 	t.Cleanup(w.Close)

@@ -39,7 +39,7 @@ func TestSafetyCommandsBypassBusyLane(t *testing.T) {
 }
 
 func TestStopAllBusyLaneStopsRealWorker(t *testing.T) {
-	w := realTmuxWorkspace(t)
+	w := workerWorkspace(t)
 	ctx := context.Background()
 	_, done := recordedWorker(t, w.providerRoot(), "T01")
 	w.uiEvents = make(chan func(), 64)

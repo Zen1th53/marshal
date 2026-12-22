@@ -287,31 +287,6 @@ func TestMarshalHiddenDeliveryRejectsNullOpenCodeConfig(t *testing.T) {
 	}
 }
 
-func TestMarshalProtocolWithheldFromStatus(t *testing.T) {
-	_, log := setupFakeTmux(t)
-	w := NewWorkspace(nil, "project", "session")
-	w.tmuxPath = "tmux"
-	w.tmuxSession = "test-session"
-	w.tmuxMarshalWinID = "@0"
-	w.tmuxAlerts = map[string]string{"private": "MARSHAL PROTOCOL\nprivate instructions"}
-	w.updateTmuxStatusLine(context.Background())
-	data, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if containsMarshalProtocol(string(data)) || !strings.Contains(string(data), "[REDACTED]") {
-		t.Fatal("status line leaked protocol")
-	}
-	root := t.TempDir()
-	if err := writeLiveStatus(root, "codex", liveStatus{Error: "MARSHAL PROTOCOL\nprivate instructions"}); err != nil {
-		t.Fatal(err)
-	}
-	status, err := readLiveStatus(root, "codex")
-	if err != nil || status.Error != "[REDACTED]" {
-		t.Fatal("capture status leaked protocol")
-	}
-}
-
 func TestMarshalProtocolCannotUseVisibleOrDisabledChannels(t *testing.T) {
 	for _, provider := range []string{"codex", "claude", "opencode", "antigravity", "unknown"} {
 		for _, channel := range []injectChannel{injectPrompt, injectProjectDoc, injectOff} {

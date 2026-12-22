@@ -2,7 +2,6 @@ package tui
 
 import (
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -16,14 +15,6 @@ func TestTypedMarshalCommandInChat(t *testing.T) {
 		if got := typedMarshalCommand(input); got != want {
 			t.Errorf("typedMarshalCommand(%q) = %v", input, got)
 		}
-	}
-	v := boardVisual{chatKeys: true, chatSlash: true}
-	note := v.chatKeysNote("-")
-	if !strings.Contains(note, "Enter runs the /marshal line on the Board") || strings.Contains(note, "keys go to the chat") || len(note) > 78 {
-		t.Errorf("note = %q", note)
-	}
-	if line, _ := v.footerSpans(80); strings.Contains(line, "…") || !strings.Contains(line, "Enter runs the /marshal line on the Board") {
-		t.Errorf("footer = %q", line)
 	}
 	if note := (boardVisual{chatKeys: true}).chatKeysNote("-"); note != "keys go to the chat - F11 for the Board" {
 		t.Errorf("note without a typed command = %q", note)

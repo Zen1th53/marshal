@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/netpolicy"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
 const egressUsage = "Usage: /egress [status | allow <run-id> <host[:port]> | revoke <run-id> <host[:port]>] (omitted port means 443)"
@@ -60,7 +61,7 @@ func (h *CommandHandler) handleEgress(ctx context.Context, args []string) (strin
 		b.WriteString("Durable refusal inbox (including completed runs):\n")
 	}
 	for _, alert := range alerts {
-		fmt.Fprintf(&b, "  %s: %s\n", alert.RunID, alert.Message)
+		fmt.Fprintf(&b, "  %s: %s\n", alert.RunID, h.ws.maskReported(alert.Message))
 	}
 	if egressReportsEnforcement || len(rows) > 0 || len(alerts) > 0 {
 		// The grants only mean something where network access is
@@ -69,6 +70,15 @@ func (h *CommandHandler) handleEgress(ctx context.Context, args []string) (strin
 		b.WriteString(egressUsage)
 	}
 	return strings.TrimRight(b.String(), "\n"), nil
+}
+
+// maskReported masks what a worker reported: its own words can carry a secret
+// that it saw. The inbox, the permission card and the screen take the result.
+func (w *Workspace) maskReported(text string) string {
+	w.mu.Lock()
+	secrets := w.state.KnownSecrets
+	w.mu.Unlock()
+	return redaction.Private(RedactContent(text, secrets))
 }
 
 // deliverEgressAlert renders a refused request in the TUI and in the Marshal's
@@ -84,16 +94,14 @@ func (w *Workspace) deliverEgressAlert(alert app.EgressAlert) error {
 	if alert.State == "" {
 		alert.State = "waiting"
 	}
+	alert.Message = w.maskReported(alert.Message)
 	key := alert.RunID + ":" + alert.TaskID + ":" + alert.Kind + ":" + alert.Message
-	w.tmuxMu.Lock()
-	if w.tmuxDelivered == nil {
-		w.tmuxDelivered = make(map[string]bool)
-	}
-	if w.tmuxDelivered[key] {
-		w.tmuxMu.Unlock()
+	w.live.mu.Lock()
+	told := w.live.told[key]
+	w.live.mu.Unlock()
+	if told {
 		return nil
 	}
-	w.tmuxMu.Unlock()
 	view, err := openMarshalInbox(w.workDir)
 	if err != nil {
 		return err
@@ -112,22 +120,13 @@ func (w *Workspace) deliverEgressAlert(alert app.EgressAlert) error {
 	if err := view.trim(); err != nil {
 		return err
 	}
-	w.tmuxMu.Lock()
-	w.tmuxDelivered[key] = true
-	if w.tmuxAlerts == nil {
-		w.tmuxAlerts = make(map[string]string)
+	w.live.mu.Lock()
+	if w.live.told == nil {
+		w.live.told = make(map[string]bool)
 	}
-	w.tmuxAlerts[alertScope(alert)+":"+alert.TaskID] = alert.Kind + ": " + alert.State
-	if tasks := w.noteAlertLocked(alert); w.tmuxFollowActive && alert.State == "waiting" && len(tasks) > 0 {
-		// The Board selects its lane at the next paint.
-		w.boardUI.waitingTask.Store(&tasks[0])
-	}
-	session := w.tmuxSession
-	path := w.tmuxPath
-	w.tmuxMu.Unlock()
-	if path != "" && session != "" {
-		w.updateTmuxStatusLine(context.Background())
-	}
+	w.live.told[key] = true
+	w.live.mu.Unlock()
+	w.noteAlert(alert)
 	w.mu.Lock()
 	if w.lastCommandError != "" && strings.HasPrefix(w.state.LastOutput, w.lastCommandError) {
 		// The failed command's error is still on screen: keep it above the
