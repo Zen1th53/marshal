@@ -16236,8 +16236,8 @@
     },
     {
       "path": "internal/tui/authority_extreme.go",
-      "sha256": "9d5159f6f3f19a31b7997fba40a2bc0a2b483809a290694d0c9d74a871e54a13",
-      "bytes": 32716
+      "sha256": "f7db4d75e784f432bb55c1adf698a6a3911cc1a9b83a23cf815b9faba9f74a6d",
+      "bytes": 33361
     },
     {
       "path": "internal/tui/authority_extreme_test.go",
@@ -16256,13 +16256,13 @@
     },
     {
       "path": "internal/tui/authority_owner_card_default_test.go",
-      "sha256": "21a9d97827096421fc4135cb2b4b3076392f7cf54c84edd561ea1338a7097c9c",
-      "bytes": 3003
+      "sha256": "bca42ac51fa04e6f98a193b8d3e3329e7d8d68524a0353abb42039503ca24e8a",
+      "bytes": 5205
     },
     {
       "path": "internal/tui/authority_owner_card_extreme_test.go",
-      "sha256": "957b2d9e3317deb43c581bc2b5949808f1622ad0acd83f3a2b8a0dbd7266d1eb",
-      "bytes": 12251
+      "sha256": "441b98aa1a69b9de0cfb89d99fce0d62e94817f7d408ba9ee58a90b473c665c7",
+      "bytes": 20988
     },
     {
       "path": "internal/tui/authority_redelivery_dedupe_extreme_test.go",
@@ -16271,8 +16271,8 @@
     },
     {
       "path": "internal/tui/authority_timeout_extreme.go",
-      "sha256": "8b139a9424eeef68377b82efd1436a4f0603d6972e7e7709327ab00577ce2501",
-      "bytes": 12305
+      "sha256": "34af8676e4309b2065a11efd5759b08ecfcd1808a9bc4fb8670c46608930298e",
+      "bytes": 15504
     },
     {
       "path": "internal/tui/authority_timeout_extreme_test.go",
