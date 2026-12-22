@@ -21256,13 +21256,13 @@
     },
     {
       "path": "internal/usage/codex_app_server.go",
-      "sha256": "256150c5c140f4c7a6fa8e2889db2241ad2b222fa7e0844065021933986baaeb",
-      "bytes": 9683
+      "sha256": "3df3dcad585b748870a34cc80ea69292361140be7301e98160172b63c72f1737",
+      "bytes": 10552
     },
     {
       "path": "internal/usage/codex_app_server_test.go",
-      "sha256": "464660c9401f413d35fecdcd57794dfea892a0cc288ca0af53538bf6078f3464",
-      "bytes": 6991
+      "sha256": "f9d101247969ff24f660e6ef8afa208b9c81282ef4d7df35bbf8f72871f5714b",
+      "bytes": 12091
     },
     {
       "path": "internal/usage/codex_home_label_test.go",
@@ -21286,8 +21286,8 @@
     },
     {
       "path": "internal/usage/codex_limits.go",
-      "sha256": "5f421d8d278af873c15411be4c351c7b4e2a2c09dcdd8a88571842d6789fe84a",
-      "bytes": 12518
+      "sha256": "33ee5b235897238040db99bca224f8a4abeef34b0ee4d16f6904aa4eca64dc4d",
+      "bytes": 13075
     },
     {
       "path": "internal/usage/codex_limits_test.go",
@@ -21486,8 +21486,8 @@
     },
     {
       "path": "internal/usage/usage.go",
-      "sha256": "5f448fdfe84e2db93c57fd2b39c75656b185c1b4b0fd0d404cb10695b2779c9c",
-      "bytes": 8303
+      "sha256": "8996c815dc6131dc36e4a411d4964773bf28742614d9c2bb7d29b46d66e37f09",
+      "bytes": 8665
     },
     {
       "path": "internal/usage/usage_test.go",

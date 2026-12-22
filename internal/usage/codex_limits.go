@@ -55,6 +55,10 @@ type codexLimitsRecord struct {
 	WindowAsOf map[string]map[string]time.Time `json:"windowAsOf,omitempty"`
 	Plan       string                          `json:"plan,omitempty"`
 	PlanAsOf   time.Time                       `json:"planAsOf,omitzero"`
+	// ResetCredits and UsageAllowed are from the answer dated AsOf; nil when
+	// that answer did not give them.
+	ResetCredits *int  `json:"resetCredits,omitempty"`
+	UsageAllowed *bool `json:"usageAllowed,omitempty"`
 }
 
 // ReadCodexLimits reads the session logs and cached app-server reports for
@@ -138,6 +142,11 @@ func (w *CodexLimitWatch) Read(now time.Time, codexHome string) Quota {
 	q.Plan, q.PlanAsOf, q.Email = PlanLabel("codex", raw), at, acct.Email
 	if q.Plan == "" {
 		q.PlanAsOf = time.Time{}
+	}
+	// Only app-server reports these. A newer session log can keep the
+	// windows current, so they are dated by their own answer.
+	if now.Sub(rec.AsOf) < FreshFor {
+		q.ResetCredits, q.UsageAllowed = rec.ResetCredits, rec.UsageAllowed
 	}
 	return q
 }
@@ -297,6 +306,7 @@ func RefreshCodexLimitsWithStatus(ctx context.Context, codexHome string, now tim
 		} else {
 			refresh.record.Err = ""
 			refresh.record.update(windows, now)
+			refresh.record.ResetCredits, refresh.record.UsageAllowed = result.resetCredits(), result.usageAllowed()
 			if plan == "" {
 				refresh.record.Plan, refresh.record.PlanAsOf = "", time.Time{}
 			}
