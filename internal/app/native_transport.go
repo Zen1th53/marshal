@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/workerenv"
@@ -33,7 +36,8 @@ type NativeTransport struct {
 	observers     sync.WaitGroup
 	tasks         map[string]*nativeTask
 	chat          *nativeConversation
-	sessions      *HostSessions // of a host that has none of its own
+	left          *leftConversation // for the next conversation
+	sessions      *HostSessions     // of a host that has none of its own
 }
 
 // nativeConversation is the Marshal's conversation of this host.
@@ -43,6 +47,12 @@ type nativeConversation struct {
 	session  *HostSession
 	workMode string // HostChatLaunch.WorkMode of the launch it runs with
 	cleanup  func()
+}
+
+// leftConversation is the conversation that a change of the work mode ended.
+type leftConversation struct {
+	session *HostSession
+	turn    string // the turn that was cut off, as the transcript has it, or empty
 }
 
 // HostChatLaunch is a prepared start of the Marshal's conversation. The table of
@@ -143,7 +153,12 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 	if err != nil {
 		return nil, false, err
 	}
-	l.ID = sessions.continued(l)
+	n.mu.Lock()
+	left := n.left
+	n.mu.Unlock()
+	if l.ID = sessions.continued(l); left != nil && l.ID == left.session.ID() && l.ProviderSession == "" {
+		l.ID = "" // the provider never named it, so it cannot go on
+	}
 	session, fresh, err := sessions.start(ctx, l.HostLaunch)
 	if err != nil {
 		if session != nil && fresh {
@@ -156,7 +171,11 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 	if fresh {
 		n.chat.cleanup, n.chat.workMode = l.Cleanup, l.WorkMode
 	}
+	n.left = nil
 	n.mu.Unlock()
+	if fresh && left != nil && left.session.ID() != session.ID() {
+		session.takeOverFrom(ctx, left)
+	}
 	view := newHostChat(session)
 	if fresh {
 		view.since = 0 // a message that waited may have been answered already
@@ -208,21 +227,76 @@ func (s *HostSessions) continued(l HostChatLaunch) string {
 // StopNativeChat ends the Marshal's conversation: its provider process and what
 // that was started with. The history and the waiting messages stay.
 func (n *NativeTransport) StopNativeChat() error {
+	_, err := n.stopChat("")
+	return err
+}
+
+// StopNativeChatForMode is StopNativeChat because the work mode changed to mode.
+// An answer to the owner that is being written is cut off, and the journal says
+// so. The conversation that is opened next shows it too, and takes the messages
+// that waited. cut reports that there was such an answer.
+func (n *NativeTransport) StopNativeChatForMode(mode string) (cut bool, err error) {
+	return n.stopChat(mode)
+}
+
+func (n *NativeTransport) stopChat(mode string) (cut bool, err error) {
 	n.chatMu.Lock()
 	defer n.chatMu.Unlock()
 	n.mu.Lock()
 	chat := n.chat
+	if mode == "" {
+		n.left = nil
+	}
 	n.mu.Unlock()
 	if chat == nil {
-		return nil
+		return false, nil
 	}
-	var err error
 	if open, gone := chat.sessions.Session(chat.session.ID()); gone == nil && open == chat.session {
+		if mode != "" {
+			left := &leftConversation{session: chat.session, turn: chat.session.cutOff(mode)}
+			cut = left.turn != ""
+			n.mu.Lock()
+			n.left = left
+			n.mu.Unlock()
+		}
 		err = chat.sessions.CloseSession(chat.session.ID())
 	}
 	n.forget(chat)
-	return err
+	return cut, err
 }
+
+// takeOverFrom brings what the owner would miss of the conversation before: the
+// answer that was cut off, and the messages that never went out. The agent gets
+// only those messages.
+func (c *HostSession) takeOverFrom(ctx context.Context, left *leftConversation) {
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
+	if left.turn != "" {
+		shown, err := c.sessions.shown(ctx, left.session.ID())
+		if err == nil {
+			shown = slices.DeleteFunc(shown, func(r hostlog.TranscriptRecord) bool { return r.Turn != left.turn })
+			err = c.transcript.Carry(ctx, c.State().Conversation.Generation, shown)
+		}
+		c.fail(err)
+	}
+	waiting, err := left.session.queue.Open(ctx)
+	c.fail(err)
+	for _, m := range waiting {
+		if m.Notice || m.Held || m.State != hostlog.MessageIntent || len(left.session.picturesOf(m.ID)) > 0 {
+			continue // it stays in the conversation it was written in
+		}
+		// Saved here first, so that it cannot get lost. The other conversation
+		// is closed and sends nothing.
+		if _, err := c.Send(ctx, HostMessage{ID: chattransport.NewTurn("").ID, Text: string(m.Text)}); err != nil {
+			c.fail(err)
+			break
+		}
+		_, err := left.session.queue.Remove(ctx, m.ID, m.Revision)
+		c.fail(err)
+	}
+	c.publish()
+}
+
 func (n *NativeTransport) Close() error {
 	n.mu.Lock()
 	if n.closed {

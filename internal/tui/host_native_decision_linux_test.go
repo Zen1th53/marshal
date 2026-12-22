@@ -308,7 +308,7 @@ func TestHostNativeInboxDecisionUsesRetainedReceiver(t *testing.T) {
 	if got, ok := tr.decision(ask.ID); !ok || !got.Allow {
 		t.Fatalf("provider did not receive Board decision: %+v %v", got, ok)
 	}
-	w.closeNativeChat(true)
+	w.closeNativeChat(true, "")
 	ask.ID = "detached-call"
 	if err := w.sendNativeDecision(t.Context(), tr, ask, chattransport.Decision{Allow: true}); err != nil {
 		t.Fatal(err)
