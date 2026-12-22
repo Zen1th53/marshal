@@ -536,9 +536,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			return HostSessionStart{}, err
 		}
 		if cell.ownTools {
-			for _, tool := range l.Tools.Names {
-				ownTools = append(ownTools, acp.AgyToolName(l.server, tool))
-			}
+			ownTools = l.agyOwnTools()
 		}
 	}
 	files, err := projectMessageFiles(root)
