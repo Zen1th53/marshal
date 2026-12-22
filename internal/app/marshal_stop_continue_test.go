@@ -49,7 +49,7 @@ func newStopContinueRun(t *testing.T, stops int) *stopContinueRun {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	t.Cleanup(cancel)
-	fixture, _ := marshalFixture(t, 1)
+	fixture, _ := marshalUserCloseFixture(t, 1)
 	runtime := requiredProcess05TestRuntime(t, fixture)
 	base := ctx
 	ctx = requiredTestOwnerContext(t, runtime, ctx)
@@ -134,7 +134,7 @@ func (r *stopContinueRun) wire(runtime *Runtime) {
 	s.CrossReview = func(_ context.Context, task marshal.Task, _ marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
 		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:" + task.Checks[0].Command}}, "review-test", nil
 	}
-	s.Verify = fixture.Verify
+	s.Verify, s.IndependentVerify = fixture.Verify, fixture.IndependentVerify
 	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier-test")
 	// The terminal's hold: while the run is stopped nothing new launches.
 	s.HeldTask = func(string, string) bool { r.mu.Lock(); defer r.mu.Unlock(); return r.held }
@@ -288,7 +288,10 @@ func (r *stopContinueRun) wait(what string, ok func() bool) {
 func (r *stopContinueRun) stop(collected bool) {
 	r.t.Helper()
 	r.hold(true)
-	if !collected {
+	if !collected && isExtremeBuild {
+		// The root only routes lanes, so it still runs when its collector
+		// ended first. A serial root is the worker's own run: there, as in
+		// the product, the interrupt comes before the collector ends.
 		r.cancel()
 	}
 	r.interrupt()
@@ -408,7 +411,7 @@ func TestStopDuringBuildThenContinueFinishesTheRun(t *testing.T) {
 			r.wait("tests was not accepted", func() bool { s := r.task("tests").State; return s == marshal.Accepted || s == marshal.Merged })
 		}
 		r.stop(false)
-		if state := r.task("convert").State; state != marshal.Dispatched {
+		if state := r.task("convert").State; isExtremeBuild && state != marshal.Dispatched {
 			t.Fatalf("stop %d left convert %s, want the uncollected attempt", i+1, state)
 		}
 		r.resumeParts()

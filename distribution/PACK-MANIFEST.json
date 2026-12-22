@@ -4491,8 +4491,8 @@
     },
     {
       "path": "internal/app/marshal_stop_continue_test.go",
-      "sha256": "5627e0f300ac952c09910ce90fb2c56e060ff10f7b435218dd3ca2091dd2db45",
-      "bytes": 19860
+      "sha256": "c1075b8b19027a24ed117b62f4679ff75b626fef9944794e1024986086fb8c1e",
+      "bytes": 20157
     },
     {
       "path": "internal/app/marshal_task_base.go",
@@ -17906,8 +17906,8 @@
     },
     {
       "path": "internal/tui/marshal_close_test.go",
-      "sha256": "08fc8db3c2897760f18d25b3f1e227f6d3cc4f9d354af55bff8afcb1483fdfe1",
-      "bytes": 8500
+      "sha256": "22a4c1cbb1ffd7f0a6797c52b7b518bd0f696c8ac90f321f50e9504de16bc566",
+      "bytes": 8872
     },
     {
       "path": "internal/tui/marshal_confine.go",
