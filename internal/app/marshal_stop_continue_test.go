@@ -610,7 +610,7 @@ func (r *stopContinueRun) noRetryUsed() {
 	r.t.Helper()
 	for _, id := range []string{"convert", "tests"} {
 		if task := r.task(id); task.AutomaticFreshRetries != 0 {
-			r.t.Fatalf("the stop used up %d automatic retries of %s", task.AutomaticFreshRetries, id)
+			r.t.Fatalf("the stop used up %d automatic retries of %s%s", task.AutomaticFreshRetries, id, r.attempts())
 		}
 	}
 }

@@ -166,3 +166,26 @@ func TestExtremeStopReachesALaneThatSavesMeanwhile(t *testing.T) {
 		t.Fatalf("the lane went on: %s stopped=%v", got.State, got.StoppedByOperator)
 	}
 }
+
+// A stop that lands as the worker finishes does not lose the finished work:
+// it is recorded, not booked as a failure.
+func TestExtremeStopWhileTheResultIsRecordedKeepsIt(t *testing.T) {
+	e, parent, base := laneFixture(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	e.RegisterHarness(NewMockHarness("mock", func(_ context.Context, task TaskExecution, _ ConstraintPackage, path string) (TaskResult, error) {
+		if err := os.WriteFile(filepath.Join(path, task.TargetFiles[0]), []byte("done"), 0600); err != nil {
+			return TaskResult{}, err
+		}
+		cancel()
+		return TaskResult{TaskID: task.TaskID, Success: true}, nil
+	}))
+	lane, err := e.OpenTaskLane(t.Context(), parent.RunID, "task-1", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = e.ExecuteTaskBound(ctx, lane.RunID, "task-1", base)
+	if task := mustRun(t, e, lane.RunID).Tasks["task-1"]; task.State != TaskCompletedPendingVerify || task.ResultCommit == "" {
+		t.Fatalf("the finished work is %s, commit %q: %s", task.State, task.ResultCommit, task.LastFailureReason)
+	}
+}
