@@ -60,7 +60,8 @@ func (s *securityViewState) clampLocked() {
 	if slices.ContainsFunc(es, func(e viewdata.SecurityEgress) bool { return securityRowID(e) == s.selected }) {
 		return
 	}
-	s.selected = ""
+	// The answer was for the row that is gone.
+	s.selected, s.armed = "", 0
 	if len(es) > 0 {
 		s.selected = securityRowID(es[0])
 	}

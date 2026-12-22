@@ -129,7 +129,7 @@ func maskDecisionText(text string) string {
 }
 
 // describeToolInput is the saved description of a tool call: the one field that
-// says what the call does, masked. Without such a field it names the fields and
+// says what the call does, masked, and the names of the others. Without such a field it names the fields and
 // not their values, because a bare value gives the mask nothing to recognize.
 func describeToolInput(input json.RawMessage) string {
 	var fields map[string]any
@@ -140,11 +140,28 @@ func describeToolInput(input json.RawMessage) string {
 		if text, ok := fields[name].(string); ok && strings.TrimSpace(text) != "" {
 			// Mask before lines are joined and the end is cut off: a secret
 			// that lost its shape is not recognized.
-			return chattransport.OneLine(maskDecisionText(text), maxDecisionSummary)
+			also := otherToolFields(fields, name)
+			return chattransport.OneLine(maskDecisionText(text), maxDecisionSummary-len([]rune(also))) + also
 		}
 	}
 	names := strings.Join(slices.Sorted(maps.Keys(fields)), ", ")
 	return chattransport.OneLine(maskDecisionText("fields: "+names), maxDecisionSummary)
+}
+
+// otherToolFields names what a described call has besides the field shown, so
+// that the owner does not take that one for the whole call.
+func otherToolFields(fields map[string]any, shown string) string {
+	var others []string
+	for _, name := range slices.Sorted(maps.Keys(fields)) {
+		// Next to a command its description says nothing about what runs.
+		if name != shown && !(shown == "command" && name == "description") {
+			others = append(others, name)
+		}
+	}
+	if len(others) == 0 {
+		return ""
+	}
+	return " (also: " + chattransport.OneLine(maskDecisionText(strings.Join(others, ", ")), 200) + ")"
 }
 
 // maskToolInput applies mask to every text in a tool's input, for a description

@@ -12,7 +12,7 @@ follow the run and review the architecture on the Board.
 
 ## Quick start
 
-First install and sign in to Claude Code or Codex, one of which leads the work; Marshal needs Git and one of them (see [Installation](installation.md)).
+First install and sign in to Claude Code, Codex or Antigravity, one of which leads the work; Marshal needs Git and one of them (see [Installation](installation.md)).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
@@ -26,8 +26,8 @@ repository unchanged; setup without a terminal needs explicit consent.
 
 1. Check provider readiness. The Board says **CHECKING** until checks finish and
    shows a reason when something is not ready. Marshal chooses who plans by
-   itself from the signed-in providers with room; Claude Code or Codex
-   can be the Marshal. Antigravity and OpenCode can run worker tasks. To switch later, choose
+   itself from the signed-in providers with room; Claude Code, Codex or Antigravity
+   can be the Marshal. OpenCode can run worker tasks. To switch later, choose
    **Change the Marshal** from **Ctrl+K**.
 2. Choose the work mode once for the project: `a` or `A` for Auto or `m` or `M`
    for Manual on the Board, or the Auto and Manual buttons on the Web Board's

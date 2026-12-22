@@ -70,7 +70,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		return append([]string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
 			"--permission-prompt-tool", "stdio"}, more...)
 	}
-	rules, _ := json.Marshal(marshal.ClaudeRootDenyRules())
+	rules, _ := json.Marshal(append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...))
 	noRoot := `{"permissions":{"deny":` + string(rules) + `}}`
 	tools := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write"}
 	plannerDir := statepath.Path(root, "marshal")
@@ -121,7 +121,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 					}
 					if want.reason != "" {
 						refusal, ok := errors.AsType[*HostRefusal](err)
-						if !ok || refusal.Reason != want.reason || !slices.Equal(refusal.SwitchTo, []string{"claude", "codex"}) || !errors.Is(err, chattransport.ErrUnqualified) {
+						if !ok || refusal.Reason != want.reason || !slices.Equal(refusal.SwitchTo, []string{"claude", "codex", "agy"}) || !errors.Is(err, chattransport.ErrUnqualified) {
 							t.Fatalf("%#v", err)
 						}
 						return
@@ -252,8 +252,6 @@ func TestLaunchRefusals(t *testing.T) {
 		says   string
 	}{
 		"saved OpenCode Marshal": {HostLaunch{Role: HostRoleMarshal, Provider: "opencode"}, chattransport.ErrUnqualified, providerspec.OpenCodeWorkerOnly},
-		"agy as the Marshal":     {HostLaunch{Role: HostRoleMarshal, Provider: "agy", Binary: "/bin/agy"}, chattransport.ErrUnqualified, "Antigravity cannot be the Marshal in this version"},
-		"free agy Marshal":       {HostLaunch{Role: HostRoleMarshal, Provider: "agy", Binary: "/bin/agy", Free: true}, chattransport.ErrUnqualified, "Antigravity cannot be the Marshal in this version"},
 		"unknown provider":       {HostLaunch{Role: HostRoleMarshal, Provider: "other"}, chattransport.ErrUnqualified, "other"},
 		"a worker":               {HostLaunch{Role: HostRoleWorker, Provider: "claude"}, model.ErrInvalid, "not a conversation"},
 		"asks nobody":            {HostLaunch{Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude", Args: []string{"--dangerously-skip-permissions"}}, model.ErrPolicyDenied, "asks nobody"},
@@ -277,6 +275,24 @@ func TestLaunchRefusals(t *testing.T) {
 	_, err := h.Sessions().Prepare(t.Context(), HostLaunch{Role: HostRoleMarshal, Provider: "claude", Binary: "/bin/claude", Free: true})
 	if governed != errors.Is(err, model.ErrPolicyDenied) {
 		t.Errorf("a free Marshal: %v", err)
+	}
+	// Antigravity starts as the Marshal. In the governed edition it does so only
+	// behind the wall, and never free of Marshal's rules.
+	for _, free := range []bool{false, true} {
+		start, err := h.Sessions().Prepare(t.Context(), HostLaunch{Role: HostRoleMarshal, Provider: "agy", Binary: "/bin/agy", Free: free})
+		_, walls := ProbeNativeSandbox(t.Context())
+		switch refusal, refused := errors.AsType[*HostRefusal](err); {
+		case governed && free:
+			if !errors.Is(err, model.ErrPolicyDenied) {
+				t.Errorf("a free governed agy Marshal: %v", err)
+			}
+		case governed && !walls:
+			if !refused || !strings.Contains(refusal.Reason, "bubblewrap") {
+				t.Errorf("agy as the Marshal without a wall: %v", err)
+			}
+		case err != nil || start.Provider != "agy" || start.Driver == nil:
+			t.Errorf("agy as the Marshal, free %v: %+v %v", free, start, err)
+		}
 	}
 	start, err := h.Sessions().Prepare(t.Context(), HostLaunch{Role: HostRoleSession, Provider: "Claude", Binary: "/bin/claude", Folders: []string{outside}})
 	if err != nil || start.Provider != "claude" || start.ID == "" || start.Session.Dir == "" || len(start.Session.Args) != 4 || !slices.Equal(start.Session.Args[:3], []string{"--add-dir", outside, "--settings"}) {
