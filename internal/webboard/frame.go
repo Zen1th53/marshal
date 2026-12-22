@@ -162,13 +162,56 @@ type TaskProgress struct {
 	Total  int `json:"total"`
 }
 
+// ConsoleStatus is what the status line shows. An absent field is not
+// known or has nothing to show, which is not zero.
 type ConsoleStatus struct {
-	Tasks          *TaskProgress `json:"tasks,omitempty"`
-	ContextPct     *int          `json:"contextPct,omitempty"`
-	Tokens         *int64        `json:"tokens,omitempty"`
+	Tasks      *TaskProgress `json:"tasks,omitempty"`
+	ContextPct *int          `json:"contextPct,omitempty"`
+	// Tokens is the context size of the Marshal chat's last turn. The run's
+	// own total is plan.tokens.
+	Tokens *int64 `json:"tokens,omitempty"`
+	// Rate is the Marshal chat's output tokens per second of model time;
+	// 0 is a measured speed below one ("<1 t/s").
+	Rate           *int          `json:"rate,omitempty"`
+	Limits         *LimitsStatus `json:"limits,omitempty"`
+	Resets         *ResetsStatus `json:"resets,omitempty"`
 	LimitsStale    bool          `json:"limitsStale,omitempty"`
 	ThermalGuard   bool          `json:"thermalGuard,omitempty"`
 	CoreCopyNotice string        `json:"coreCopyNotice,omitempty"`
+}
+
+// LimitsStatus is the limits element at three widths. timed is whether full
+// has a reset time in it; medium and short never do. reset5h and resetWk are
+// the times full counts down to, the 5-hour one first. A countdown moving on
+// is no change of the frame (changeKey): the page moves it from these times.
+type LimitsStatus struct {
+	Full    string `json:"full"`
+	Medium  string `json:"medium"`
+	Short   string `json:"short"`
+	Stale   bool   `json:"stale,omitempty"`
+	Timed   bool   `json:"timed,omitempty"`
+	Reset5h string `json:"reset5h,omitempty"`
+	ResetWk string `json:"resetWk,omitempty"`
+}
+
+// ResetsStatus is the resets element at three widths. While the limits
+// element is drawn at full width and is timed, besideLimits replaces these
+// texts and tone, and its absence hides the element. at is the one time the
+// texts count down to.
+type ResetsStatus struct {
+	Full         string        `json:"full"`
+	Medium       string        `json:"medium"`
+	Short        string        `json:"short"`
+	Tone         string        `json:"tone,omitempty"`
+	BesideLimits *ResetsBeside `json:"besideLimits,omitempty"`
+	At           string        `json:"at,omitempty"`
+}
+
+type ResetsBeside struct {
+	Full   string `json:"full"`
+	Medium string `json:"medium"`
+	Short  string `json:"short"`
+	Tone   string `json:"tone,omitempty"`
 }
 
 func consoleFrame(c vm.Console) *Console {
@@ -179,13 +222,25 @@ func consoleFrame(c vm.Console) *Console {
 	out := &Console{
 		Mode: string(c.Mode), Run: string(c.Run),
 		Status: ConsoleStatus{
-			ContextPct: s.ContextPct, Tokens: s.Tokens,
+			ContextPct: s.ContextPct, Tokens: s.Tokens, Rate: s.Rate,
 			LimitsStale: s.LimitsStale, ThermalGuard: s.ThermalGuard,
 			CoreCopyNotice: s.CoreCopyNotice,
 		},
 	}
 	if t := s.Tasks; t != nil {
 		out.Status.Tasks = &TaskProgress{Done: t.Done, Total: t.Total, Built: t.Built, Failed: t.Failed}
+	}
+	if l := s.Limits; l != nil {
+		out.Status.Limits = &LimitsStatus{Full: l.Full, Medium: l.Medium, Short: l.Short, Stale: l.Stale, Timed: l.Timed,
+			Reset5h: stamp(l.Reset5h), ResetWk: stamp(l.ResetWk)}
+	}
+	if r := s.Resets; r != nil {
+		out.Status.Resets = &ResetsStatus{Full: plain(r.Full, DetailChars), Medium: plain(r.Medium, DetailChars), Short: plain(r.Short, DetailChars),
+			Tone: string(r.Tone), At: stamp(r.At)}
+		if b := r.BesideLimits; b != nil {
+			out.Status.Resets.BesideLimits = &ResetsBeside{Full: plain(b.Full, DetailChars), Medium: plain(b.Medium, DetailChars),
+				Short: plain(b.Short, DetailChars), Tone: string(b.Tone)}
+		}
 	}
 	if a := c.Attention; a != nil {
 		out.Attention = &Attention{Kind: string(a.Kind), Remaining: a.Remaining}
@@ -335,6 +390,9 @@ type Lane struct {
 	Turn       string `json:"turn,omitempty"`
 	ModelWait  int64  `json:"modelWaitSec,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Rate is the lane's last finished task in output tokens per second of
+	// model time, absent when not reported; 0 is a speed below one.
+	Rate *int `json:"rate,omitempty"`
 	// Signal is the last worker signal: its observed time, so the page
 	// ticks its age, and its state as the server judged it.
 	Signal  Signal   `json:"signal"`
@@ -516,6 +574,24 @@ type ProviderLimits struct {
 	Err         string     `json:"err,omitempty"`
 	Stale       bool       `json:"stale,omitempty"`
 	FreshForSec int64      `json:"freshForSec,omitempty"`
+	// ResetCredits is how many limit resets the account can still use, and
+	// UsageAllowed whether the provider allows ordinary use now. Both are
+	// absent when the provider did not say.
+	ResetCredits *int  `json:"resetCredits,omitempty"`
+	UsageAllowed *bool `json:"usageAllowed,omitempty"`
+	// Room is absent for a provider that has no account limits to read.
+	Room *AccountRoom `json:"room,omitempty"`
+}
+
+// AccountRoom is whether the account can take work: "room", "limited" or
+// "unknown". returnsAt is when a limited account is back, absent when that
+// is not known. name and resetsNext are sent only when the provider has
+// several accounts: a masked email or "Codex 2", never a folder.
+type AccountRoom struct {
+	State      string `json:"state"`
+	ReturnsAt  string `json:"returnsAt,omitempty"`
+	ResetsNext bool   `json:"resetsNext,omitempty"`
+	Name       string `json:"name,omitempty"`
 }
 
 // LimitRow is one limit window. percentLeft is -1 when the provider does not
@@ -767,12 +843,21 @@ func CardButtonLabel(label string) string {
 	return string(unicode.ToUpper(first)) + label[size:]
 }
 
-func limits(in []vm.ProviderLimits) []ProviderLimits {
+func limits(in []vm.ProviderLimits, now time.Time) []ProviderLimits {
 	out := make([]ProviderLimits, 0, len(in))
+	type account struct{ provider, id string }
+	rooms := map[account]*AccountRoom{}
+	if !now.IsZero() { // without a clock nothing can be told of a reset
+		for _, a := range vm.Accounts(in, now) {
+			rooms[account{a.Provider, a.Account}] = &AccountRoom{State: string(a.State), ReturnsAt: stamp(a.ReturnsAt),
+				ResetsNext: a.ResetsNext, Name: plain(a.Label, 120)}
+		}
+	}
 	for _, p := range in {
 		l := ProviderLimits{Provider: p.Provider, Model: p.Model, State: string(p.State), Reason: p.Reason, Rows: make([]LimitRow, 0, len(p.Rows))}
 		l.Account, l.From, l.AsOf, l.ReadAt, l.Err, l.Stale = plain(p.Account, DetailChars), plain(p.From, DetailChars), stamp(p.AsOf), stamp(p.ReadAt), plain(p.Err, DetailChars), p.Stale
 		l.Label, l.Plan, l.Email, l.Dispatch = plain(p.Label, 80), plain(p.Plan, 40), plain(p.Email, 120), p.Dispatch
+		l.ResetCredits, l.UsageAllowed, l.Room = p.ResetCredits, p.UsageAllowed, rooms[account{p.Provider, p.Account}]
 		if l.AsOf != "" {
 			l.FreshForSec = secs(usage.FreshFor)
 		}
@@ -828,7 +913,7 @@ func FromBoard(b vm.Board) Frame {
 		Waiting:   waiting(b.Waiting),
 		Approvals: approvals(b.Approvals, b.Now),
 		Workers:   []Worker{},
-		Limits:    limits(b.Limits),
+		Limits:    limits(b.Limits, b.StatusNow()),
 		FirstUse:  firstUseFrame(b.Limits, setup.Current()),
 		Inbox:     Inbox{Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
 		Activity:  []Event{},
@@ -859,7 +944,7 @@ func FromBoard(b vm.Board) Frame {
 	for _, l := range b.Lanes.Items {
 		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: redaction.Private(l.Name), Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: redaction.Private(l.Task), Step: l.Step,
 			Reviewing: l.Reviewing, Elapsed: secs(l.Elapsed), LastSignal: secs(l.LastSignal), Stale: l.Stale, Selected: l.Selected,
-			Process: l.Process, Turn: l.Turn, ModelWait: secs(l.ModelWait), Note: l.Note,
+			Process: l.Process, Turn: l.Turn, ModelWait: secs(l.ModelWait), Note: l.Note, Rate: vm.RateFigure(l.Rate),
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
@@ -945,13 +1030,13 @@ func encodeFrame(f Frame) ([]byte, error) {
 
 // encodeFrameKeyed is encodeFrame and f's change key from one encode of the
 // frame. The key is a hash of the body without what changes on its own:
-// the clock (now, top.clock), the approvals' ages and the seconds since the
-// last tool call (the page ticks both from the frame's time; only whether
-// there was a tool call stays) and the host gauges (sent apart as vitals).
-// Everything
-// else, the action tokens included, is in it, so spending a token or any
-// other change wakes the stream. When a part cannot be found the key is
-// the whole body: the frame counts as changed, never as unchanged.
+// the clock (now, top.clock), the time left in the status line's texts, the
+// approvals' ages and the seconds since the last tool call (the page ticks
+// them from the frame's times; only whether there was a tool call stays) and
+// the host gauges (sent apart as vitals). Everything else, the action tokens
+// included, is in it, so spending a token or any other change wakes the
+// stream. When a part cannot be found the key is the whole body: the frame
+// counts as changed, never as unchanged.
 func encodeFrameKeyed(f Frame) (body, key []byte, err error) {
 	raw, err := json.Marshal(f)
 	if err != nil {
@@ -968,10 +1053,14 @@ func encodeFrameKeyed(f Frame) (body, key []byte, err error) {
 func changeKey(body []byte, f Frame) (key []byte, ok bool) {
 	blankTop := f.Top
 	blankTop.Clock = ""
-	parts := [][2][]byte{{
+	var parts [][2][]byte
+	if blank := withoutCountdowns(f); blank != nil {
+		parts = append(parts, [2][]byte{jsonFields("console", f.Console), jsonFields("console", blank)})
+	}
+	parts = append(parts, [2][]byte{
 		jsonFields("now", f.Now, "top", f.Top),
 		jsonFields("now", "", "top", blankTop),
-	}}
+	})
 	if slices.ContainsFunc(f.Approvals, func(a Approval) bool { return a.AgeSec != 0 }) {
 		blank := slices.Clone(f.Approvals)
 		for n := range blank {
@@ -1002,6 +1091,47 @@ func changeKey(body []byte, f Frame) (key []byte, ok bool) {
 	}
 	h.Write(rest)
 	return h.Sum(nil), true
+}
+
+// withoutCountdowns is f's Console with the time left cut out of the limits
+// and resets texts; nil without a Console or a clock. Everything else in them stays,
+// so another percentage, account or reset is a change.
+func withoutCountdowns(f Frame) *Console {
+	if f.Console == nil {
+		return nil
+	}
+	now, err := time.Parse(time.RFC3339, f.Now)
+	if err != nil {
+		return nil
+	}
+	cut := func(at string, texts ...*string) {
+		reset, err := time.Parse(time.RFC3339, at)
+		if err != nil {
+			return
+		}
+		left := vm.Left(reset, now)
+		for _, s := range texts {
+			*s = strings.Replace(strings.Replace(*s, "("+left+")", "()", 1), " "+left, " ", 1)
+		}
+	}
+	out := *f.Console
+	if l := out.Status.Limits; l != nil {
+		c := *l
+		cut(c.Reset5h, &c.Full)
+		cut(c.ResetWk, &c.Full)
+		out.Status.Limits = &c
+	}
+	if r := out.Status.Resets; r != nil {
+		c := *r
+		cut(c.At, &c.Full, &c.Medium, &c.Short)
+		if c.BesideLimits != nil {
+			b := *c.BesideLimits
+			cut(c.At, &b.Full, &b.Medium, &b.Short)
+			c.BesideLimits = &b
+		}
+		out.Status.Resets = &c
+	}
+	return &out
 }
 
 // jsonFields is how a frame's body writes consecutive fields: name, value
