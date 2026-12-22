@@ -291,7 +291,11 @@ func TestPictureMessageWithLostAnswers(t *testing.T) {
 		composerPress(t, w, KeyEvent{Type: KeyEnter})
 	}
 	send(1)
-	chatWaitFor(t, "the second try", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return slices.Contains(slices.Collect(maps.Values(h.tries)), 2) })
+	chatWaitFor(t, "the second try", func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return slices.Contains(slices.Collect(maps.Values(h.tries)), 2)
+	})
 	send(composerTries)
 	chatWaitFor(t, "the note", func() bool { return strings.Contains(composerChatText(w), "It is not known whether your message") })
 	h.mu.Lock()
