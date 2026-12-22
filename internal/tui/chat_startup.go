@@ -81,7 +81,7 @@ func (w *Workspace) launchMarshalChatAtStart(ctx context.Context, projectRoot st
 	if w.runtime == nil {
 		w.ensureMarshalChatAuto(projectRoot)
 	}
-	if w.runtime != nil && w.chatCanBeShown() {
+	if w.runtime != nil && w.chatCanBeShown() && !w.attachedWindow() {
 		if _, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)); err != nil && ctx.Err() == nil && !isProviderAuthError(err) {
 			if busyResuming(err) {
 				// The run is already being continued (the chat's own resume
@@ -289,7 +289,7 @@ func forgetChatConversation(root string) error {
 		saved.Sessions[provider] = chatProviderSession{}
 	}
 	saved.PaneID, saved.TmuxSession, saved.MCPLaunchID = "", "", ""
-	saved.SessionID, saved.HistoryPath, saved.HistoryBaseline = "", "", nil
+	saved.SessionID, saved.HistoryPath, saved.HistoryBaseline, saved.Conversation = "", "", nil, ""
 	return saveChatBinding(root, saved)
 }
 

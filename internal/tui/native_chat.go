@@ -91,6 +91,9 @@ type nativeChatState struct {
 	// requests waiting for that turn to end.
 	turnRunning bool
 	held        []heldNativeNotice
+	// sent are the messages this window gave to the host whose turn has not
+	// ended, by ID.
+	sent map[string]hostedTurn
 }
 
 type chatStartFailure struct{ err error }
@@ -98,8 +101,13 @@ type chatStartFailure struct{ err error }
 // Seams: tests replace the probe and the transport with fakes so no real
 // provider session ever starts.
 var (
-	nativeChatProbe      = app.ProbeNativeChat
-	nativeChatTransport  = newNativeChatTransport
+	nativeChatProbe     = app.ProbeNativeChat
+	nativeChatTransport = newNativeChatTransport
+	// nativeChatDriver is the one place that chooses how the host talks to the
+	// Marshal's provider.
+	nativeChatDriver = func(provider string) (chattransport.DriverFactory, error) {
+		return app.TransportDriver(provider, func(provider string) (chattransport.Transport, error) { return nativeChatTransport(provider) }), nil
+	}
 	nativeChatHistoryDir = func(root string) (string, error) {
 		return nativehistory.HistoryDir(nativehistory.Claude, root)
 	}
@@ -224,8 +232,9 @@ type chatRefusal struct{ reason string }
 
 func (e *chatRefusal) Error() string { return e.reason }
 
-// launchNativeChat starts the Marshal's chat with a prepared launch. It is
-// the only way a chat starts. On an error nothing runs and the reason is
+// launchNativeChat asks the Marshal host to start the conversation with a
+// prepared launch, or draws the one it has open. It is the only way a chat
+// starts, and this window never starts a provider itself. On an error nothing runs and the reason is
 // kept, so no caller opens the conversation in another place instead.
 func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary string, args, env []string, dir *briefingDir, watch *nativeHistoryWatch) (string, error) {
 	w.chat.startFailed.Store(nil)
@@ -240,6 +249,14 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 // chatVersionRefusal says why the installed provider cannot run the chat.
 func chatVersionRefusal(provider string, err error) error {
 	if !errors.Is(err, chattransport.ErrUnqualified) {
+		if errors.Is(err, app.ErrNotContinued) {
+			_, reason, _ := strings.Cut(err.Error(), " The reason: ")
+			text := "the earlier conversation was not continued; it stays readable. Press Enter to try again, or type /view chat new to begin a new one"
+			if reason != "" {
+				text += " (" + chattransport.OneLine(RedactContent(reason, nil), 200) + ")"
+			}
+			return marshalNotStarted(provider, &chatRefusal{text})
+		}
 		return marshalNotStarted(provider, err)
 	}
 	detail := strings.TrimPrefix(err.Error(), chattransport.ErrUnqualified.Error()+": ")
@@ -248,23 +265,36 @@ func chatVersionRefusal(provider string, err error) error {
 
 func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary string, args, env []string, dir *briefingDir, watch *nativeHistoryWatch) (string, error) {
 	provider = canonicalNeutralProvider(provider)
-	if w.executionHost != nil {
-		if existing, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
-			sessionID := existing.SessionID()
-			if provider == "codex" && watch != nil {
-				if _, err := w.prepareChatHistoryWatch(root, watch, sessionID); err != nil {
-					w.RecordActivity("Marshal chat history: " + err.Error())
-				}
+	if w.attachedWindow() {
+		return "", marshalNotStarted(provider, errAttachedChat)
+	}
+	if w.executionHost == nil {
+		return "", marshalNotStarted(provider, errNoChatHost)
+	}
+	const opened = "Marshal chat: native, docked on the left of the Board. m talks to it; Esc returns to the Board."
+	// show draws a conversation that the host already runs.
+	show := func(existing *app.HostChat) (string, error) {
+		sessionID := existing.SessionID()
+		if provider == "codex" && watch != nil {
+			if _, err := w.prepareChatHistoryWatch(root, watch, sessionID); err != nil {
+				w.RecordActivity("Marshal chat history: " + err.Error())
 			}
-			w.clearChatFailure()
-			w.attachNativeChat(existing, root, dir, watch, nil, loadNativeChatHistory(root, sessionID, 200), "Session "+shortID(sessionID)+" resumed.", false, provider)
-			w.notePendingNativeChat(existing)
-			w.kickDock()
-			w.requestRepaint()
-			return "Marshal chat: native, docked on the left of the Board. m talks to it; Esc returns to the Board.", nil
-		} else if !errors.Is(err, model.ErrNotFound) {
-			return "", err
 		}
+		w.clearChatFailure()
+		note := "Conversation opened."
+		if sessionID != "" {
+			note = "Session " + shortID(sessionID) + " resumed."
+		}
+		w.attachNativeChat(newHostChatView(existing), root, dir, watch, nil, loadNativeChatHistory(root, sessionID, 200), note, false, provider)
+		w.noteOldPendingChat(root)
+		w.kickDock()
+		w.requestRepaint()
+		return opened, nil
+	}
+	if existing, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
+		return show(existing)
+	} else if !errors.Is(err, model.ErrNotFound) {
+		return "", err
 	}
 	if provider != "claude" && provider != "codex" {
 		return "", marshalNotStarted(provider, &chatRefusal{providerDisplayName(provider) + " cannot be the Marshal yet; choose Claude or Codex with /marshal model"})
@@ -277,12 +307,10 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	if err := nativeChatProbe(ctx, provider, binary); err != nil {
 		return "", chatVersionRefusal(provider, err)
 	}
-	tr, err := nativeChatTransport(provider)
+	driver, err := nativeChatDriver(provider)
 	if err != nil {
 		return "", chatVersionRefusal(provider, err)
 	}
-	// Both launch paths put Durable around the provider.
-	tr = tapConsoleThread(tr)
 	closeBroker := func() {}
 	const key = "MARSHAL_CHAT_PERMISSION_CONFIG"
 	if provider == "claude" {
@@ -315,37 +343,27 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 			dir.removeCodexRule()
 		}
 	}()
-	var durable *chattransport.Durable
-	if w.executionHost != nil {
-		cleanup := func() { closeBroker(); dir.remove() }
-		durable, _, err = w.executionHost.NativeTransport().LaunchNativeChat(ctx, provider, tr, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}, cleanup)
-	} else {
-		if err := tr.Start(ctx, chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume}); err != nil {
-			_ = setClaudeMCPServerEnv(dir, key, "")
-			closeBroker()
-			return "", chatVersionRefusal(provider, err)
-		}
-		outboxPath := statepath.Path(root, "chat-outbox.json")
-		if err := statepath.CheckPath(root, outboxPath); err != nil {
-			_ = tr.Close()
-			closeBroker()
-			return "", err
-		}
-		durable, err = chattransport.Persisted(tr, outboxPath)
-		if err != nil {
-			_ = tr.Close()
-			closeBroker()
-			return "", err
-		}
-
-	}
+	view, fresh, err := w.executionHost.LaunchNativeChat(ctx, app.HostChatLaunch{
+		Conversation: saved.Conversation, Provider: provider, Driver: driver,
+		Session: chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume},
+		Again:   ownerOpensChat(ctx),
+		Secrets: func() []string { return w.GetUIState().KnownSecrets },
+		Cleanup: func() { closeBroker(); dir.remove() },
+	})
 	if err != nil {
 		_ = setClaudeMCPServerEnv(dir, key, "")
 		closeBroker()
 		return "", chatVersionRefusal(provider, err)
 	}
 	running = true
-	tr = durable
+	if !fresh {
+		// It was opened meanwhile: what was prepared here is not used, and the
+		// launch it runs with stays the recorded one.
+		_ = setClaudeMCPServerEnv(dir, key, "")
+		closeBroker()
+		return show(view)
+	}
+	tr := newHostChatView(view)
 	history := loadNativeChatHistory(root, resume, 200)
 
 	note := ""
@@ -363,18 +381,19 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		m.mu.Unlock()
 	}
 	// Save the launch before pumping events that bind its new conversation ID.
-	if err := saveChatBinding(root, chatBinding{Provider: provider, Binary: binary, Args: args, Env: plannerCodexEnv(nil, codexHomeFromEnv(root, env)), SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
+	if err := saveChatBinding(root, chatBinding{Conversation: view.ConversationID(), Provider: provider, Binary: binary, Args: args, Env: plannerCodexEnv(nil, codexHomeFromEnv(root, env)), SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
 		w.RecordActivity("Marshal chat binding: " + err.Error())
 	}
+	view.Announce()
 	w.clearChatFailure()
 	// Nothing is sent on the person's behalf: the model's first turn is the
 	// answer to the first message they type.
-	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, false, append([]string{provider}, args...)...)
-	w.notePendingNativeChat(durable)
+	w.attachNativeChat(tr, root, dir, watch, nil, history, note, false, append([]string{provider}, args...)...)
+	w.noteOldPendingChat(root)
 	w.activateNativeProposalMCP(dir)
 	w.kickDock()
 	w.requestRepaint()
-	return "Marshal chat: native, docked on the left of the Board. m talks to it; Esc returns to the Board.", nil
+	return opened, nil
 }
 
 func (w *Workspace) notePendingNativeChat(durable *chattransport.Durable) {
@@ -420,7 +439,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
 	w.chat.turnID, w.chat.turnOwner, w.chat.turnMergeTargets = "", false, nil
-	w.chat.turnRunning, w.chat.held = false, nil
+	w.chat.turnRunning, w.chat.held, w.chat.sent = false, nil, nil
 	w.chat.hostSend = nil
 	w.chat.hostDecide = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
@@ -442,6 +461,9 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	}
 	w.chat.view.SetThinking(thinking)
 	w.chat.mu.Unlock()
+	if hosted, ok := tr.(*hostChatView); ok {
+		w.observeHostedChat(hosted)
+	}
 	w.startBackground(pumps, func(ctx context.Context) { w.pumpChatEvents(ctx, tr) })
 	w.startBackground(pumps, func(ctx context.Context) { w.pumpChatPermissions(ctx, tr) })
 }
@@ -564,17 +586,41 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 			e.Text = providerDiagnostic(e.Text, knownSecrets)
 		}
 	}
+	var turn chattransport.Turn // of a conversation in the host
+	var known, hosted, client bool
+	if len(source) > 0 {
+		switch view := source[0].(type) {
+		case *hostChatView:
+			hosted = true
+			turn, known = view.Turn(e.TurnID)
+		case *clientChat:
+			client = true
+			turn, known = view.turn(e.TurnID)
+		}
+	}
 	w.chat.mu.Lock()
 	if w.chat.tr == nil || len(source) > 0 && source[0] != w.chat.tr {
 		w.chat.mu.Unlock()
 		return
 	}
+	// The host may hand over the next message before this window has drawn the
+	// end of the turn before it.
+	over := !hosted || e.TurnID == "" || e.TurnID == w.chat.turnID || !w.chat.turnRunning
+	_, sentHere := w.chat.sent[e.TurnID]
 	v := &w.chat.view
 	before := v.Version()
 	turnEnded, rootRefused := false, false
 	switch e.Kind {
+	case app.HostTurnBegan:
+		w.showBegunTurnLocked(e, turn, known, now)
+		if client {
+			w.chat.turnID, w.chat.turnOwner, w.chat.turnRunning = e.TurnID, false, true
+		}
 	case chattransport.EventSession:
-		w.chat.model, w.chat.status = e.Model, "live"
+		if e.Model != "" || !hosted {
+			w.chat.model = e.Model
+		}
+		w.chat.status = "live"
 	case chattransport.EventTextDelta:
 		v.SetThinking(true)
 		v.Delta(now, e.MessageID, e.Text)
@@ -603,7 +649,6 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 			v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
 		}
 		turnEnded = true
-		w.chat.turnRunning = false
 	case chattransport.EventError:
 		w.chat.status = "provider error; send your message again"
 		v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
@@ -615,13 +660,16 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		}
 		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text + "; the next message resumes the session."})
 		turnEnded = true
-		w.chat.turnRunning = false
 	}
 	if turnEnded {
+		delete(w.chat.sent, e.TurnID)
+	}
+	if turnEnded && over {
+		w.chat.turnRunning = false
 		w.chat.turnMergeTargets = nil
 	}
 	var release *heldNativeNotice
-	for turnEnded && len(w.chat.held) > 0 {
+	for turnEnded && over && len(w.chat.held) > 0 {
 		next := w.chat.held[0]
 		w.chat.held = w.chat.held[1:]
 		if next.delivery == nil || next.delivery.Err() == nil {
@@ -636,7 +684,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		saved := loadChatBinding(root)
 		if saved.SessionID != e.SessionID || saved.Provider != provider {
 			if saved.Provider != provider || saved.PaneID != "" {
-				saved = chatBinding{RunID: saved.RunID}
+				saved = chatBinding{RunID: saved.RunID, Conversation: saved.Conversation}
 			}
 			// The path follows when the history file is read at the turn's end.
 			saved.Provider, saved.SessionID, saved.HistoryPath = provider, e.SessionID, ""
@@ -658,6 +706,9 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		w.architectureRequests.turnEnded(e.TurnID)
 	}
 	if e.IsError && (e.Kind == chattransport.EventExit || e.Kind == chattransport.EventResult) {
+		if hosted && known && sentHere && turn.Owner {
+			w.restoreStructuredTurn(turn, e.Text)
+		}
 		if durable, ok := tr.(*chattransport.Durable); ok {
 			if pending := durable.Pending(); pending != nil && pending.ID == e.TurnID && pending.Owner {
 				w.restoreStructuredTurn(*pending, e.Text)
@@ -789,14 +840,19 @@ func (w *Workspace) noteChatTurn(id string, owner, native bool, text []string) (
 	dropTarget := ""
 	var mergeTargets []app.MarshalChatMergeTarget
 	if owner && len(text) > 0 {
-		if sentence, ok := parseManualSentence(text[0]); ok && sentence.op == "manual/drop" {
-			if panel := w.marshalPanel(); panel != nil {
-				dropTarget = panel.RunID + "/" + sentence.task
-			}
-		}
-		mergeTargets = w.chatTurnMergeTargets(text[0])
+		dropTarget, mergeTargets = w.chatTurnTargets(text[0])
 	}
 	return w.setChatTurn(id, owner, native, dropTarget, mergeTargets)
+}
+
+// chatTurnTargets are the tasks that the owner's own words name.
+func (w *Workspace) chatTurnTargets(text string) (dropTarget string, mergeTargets []app.MarshalChatMergeTarget) {
+	if sentence, ok := parseManualSentence(text); ok && sentence.op == "manual/drop" {
+		if panel := w.marshalPanel(); panel != nil {
+			dropTarget = panel.RunID + "/" + sentence.task
+		}
+	}
+	return dropTarget, w.chatTurnMergeTargets(text)
 }
 
 func (w *Workspace) setChatTurn(id string, owner, native bool, dropTarget string, mergeTargets []app.MarshalChatMergeTarget) (revert func()) {
@@ -1162,6 +1218,12 @@ func (w *Workspace) closeNativeChat(detach bool) {
 	}
 	w.chat.view.SetFocused(false)
 	w.chat.mu.Unlock()
+	switch view := tr.(type) {
+	case *hostChatView:
+		_ = view.Close() // the view; the conversation ends below, if at all
+	case *clientChat:
+		_ = view.Close()
+	}
 	if tr == nil {
 		if w.executionHost != nil && !detach {
 			_ = w.executionHost.NativeTransport().StopNativeChat()
@@ -1221,6 +1283,7 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		w.chat.mu.Lock()
 		tr := w.chat.tr
 		w.chat.mu.Unlock()
+		hosted, _ := tr.(*hostChatView)
 		d, ok := tr.(*chattransport.Durable)
 		if !ok {
 			path := statepath.Path(root, "chat-outbox.json")
@@ -1241,6 +1304,11 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		}
 		if args[0] == "pending" {
 			var lines []string
+			if hosted != nil {
+				if lines, err = w.hostedPending(ctx, hosted); err != nil {
+					return "", err
+				}
+			}
 			if pending != nil {
 				lines = append(lines, "Pending message "+pending.ID+": "+pending.Text)
 			}
@@ -1254,6 +1322,13 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		}
 		if len(args) != 2 || !nativeSessionID.MatchString(args[1]) {
 			return "Usage: /view chat resolve <message-ID> (acknowledge after checking provider history; never resends)", nil
+		}
+		if hosted != nil {
+			if found, err := w.resolveHosted(ctx, hosted, args[1]); err != nil {
+				return "", err
+			} else if found {
+				return "Message acknowledged; it is not sent again.", nil
+			}
 		}
 		if pending != nil && pending.ID == args[1] {
 			if err := d.Resolve(args[1]); err != nil {
@@ -1283,6 +1358,9 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 	case "tmux":
 		return "The Marshal chat is always drawn by Marshal, on the left of the Board. Nothing was changed.", nil
 	case "new":
+		if w.attachedWindow() {
+			return w.openHostChat(ctx, true)
+		}
 		// The owner asked for a new conversation: the old one stays in the
 		// provider's own history, and an old window keeps it.
 		w.stopNativeChat()
@@ -1305,7 +1383,7 @@ func (w *Workspace) startViewedChat(ctx context.Context) (string, error) {
 	if w.runtime == nil {
 		return "The Marshal chat starts with the next Marshal launch in an initialized project.", nil
 	}
-	return w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
+	return w.marshalChat(byOwner(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)))
 }
 
 // chatStyle colours the widget with the Board palette.
@@ -1365,7 +1443,7 @@ func hideSettingChangeID(text string) string {
 
 // nativeChatSendFailed clears an unstarted spinner while preserving an active turn.
 func (w *Workspace) nativeChatSendFailed(tr chattransport.Transport) {
-	if durable, ok := tr.(*chattransport.Durable); ok && durable.InFlight() {
+	if busy, ok := tr.(interface{ InFlight() bool }); ok && busy.InFlight() {
 		return
 	}
 	w.chat.mu.Lock()

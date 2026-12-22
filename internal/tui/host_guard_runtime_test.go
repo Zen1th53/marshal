@@ -49,11 +49,12 @@ func TestHotMachineLowersStartsWithoutAScreen(t *testing.T) {
 	waitGuard(t, "the cap stayed after cooling", func() bool { return service.LaneCap(12) == 12 })
 }
 
-// The workspace serve opens gets the runtime's readings.
+// The workspace serve opens shows the runtime's readings and takes none itself.
 func TestServedWorkspaceUsesTheRuntimeGuard(t *testing.T) {
 	w := servedWorkspace(t)
-	if w.hostWatch.Load() != nil || !w.polling.PublishesHost() {
-		t.Fatalf("served workspace: own host view %v, runtime readings %v", w.hostWatch.Load() != nil, w.polling.PublishesHost())
+	h := w.hostWatch.Load()
+	if h == nil || h.sampler != nil || !w.polling.PublishesHost() {
+		t.Fatalf("served workspace: host view %v, runtime readings %v", h, w.polling.PublishesHost())
 	}
 }
 
