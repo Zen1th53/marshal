@@ -566,9 +566,15 @@ func laneItems(v boardVisual, l vm.Lane, now time.Time) []string {
 		}
 		items = append(items, "last task "+speed+" t/s")
 	}
+	activity := l.LaneActivity
 	if l.Waiting != nil {
 		items = append(items, "waits: "+waitText(*l.Waiting, now))
-	} else if l.Note != "" {
+		if activity.RetryAt != nil {
+			activity.RetryAt, activity.Notice = nil, "" // said in why it waits
+		}
+	}
+	items = append(items, activity.Words(now)...)
+	if l.Waiting == nil && l.Note != "" {
 		items = append(items, l.Note)
 	}
 	return items

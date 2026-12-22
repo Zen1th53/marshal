@@ -678,6 +678,13 @@ type Lane struct {
 	// ticks its age, and its state as the server judged it.
 	Signal  Signal   `json:"signal"`
 	Waiting *Waiting `json:"waiting"`
+	vm.LaneActivity
+}
+
+// laneActivity is a for the page: its texts are the worker's.
+func laneActivity(a vm.LaneActivity) vm.LaneActivity {
+	a.Doing, a.TodoNow, a.Notice = plain(a.Doing, DetailChars), plain(a.TodoNow, DetailChars), plain(a.Notice, DetailChars)
+	return a
 }
 
 // Signal is a lane's last worker signal. State is live, quiet, stale,
@@ -1235,7 +1242,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: redaction.Private(l.Name), Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: redaction.Private(l.Task), Step: l.Step,
 			Reviewing: l.Reviewing, Elapsed: secs(l.Elapsed), LastSignal: secs(l.LastSignal), Stale: l.Stale, Selected: l.Selected,
 			Process: l.Process, Turn: l.Turn, ModelWait: secs(l.ModelWait), Note: l.Note, Rate: vm.RateFigure(l.Rate),
-			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
+			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting), LaneActivity: laneActivity(l.LaneActivity)})
 	}
 	for _, t := range b.Tasks {
 		row := Task{Returns: t.Returns, ManualAttempts: slices.Clone(t.ManualAttempts), ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Check: plain(t.Check, DetailChars), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}

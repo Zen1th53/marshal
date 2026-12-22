@@ -1608,7 +1608,8 @@ func flowLanes(in flowIn) vm.Lanes {
 			row.Step = "working"
 		}
 		laneLiveness(&row, l, in.now)
-		if l.Wait != "" {
+		row.LaneActivity = l.Liveness.LaneActivity
+		if l.Wait != "" && row.Notice == "" {
 			row.Note = l.Wait
 		}
 		laneSignal(&row, l, in.now)
@@ -2429,6 +2430,9 @@ func laneWaiting(row vm.Lane, l boardmodel.Lane, now time.Time) *vm.Waiting {
 	switch row.Signal.State {
 	case vm.SignalStale, vm.SignalUnverifiable:
 		return &vm.Waiting{Code: vm.WaitSignal, Label: row.Signal.Label, BlockerID: l.Worker, Source: "heartbeat", Inspect: inspectStatus}
+	}
+	if at := l.Liveness.RetryAt; at != nil {
+		return &vm.Waiting{Code: vm.WaitProvider, Label: l.Liveness.Notice, BlockerID: l.Provider, RetryAt: *at, Source: "provider", Inspect: inspectStatus}
 	}
 	if since := l.Liveness.ModelWaitSince; !since.IsZero() && now.Sub(since) >= app.ModelWaitNoticeAfter {
 		return &vm.Waiting{Code: vm.WaitProvider, Label: "waiting on its model for " + quietFor(now.Sub(since)), BlockerID: l.Provider, Source: "heartbeat", Inspect: inspectStatus}
