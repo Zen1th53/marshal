@@ -375,7 +375,12 @@ type heldValue struct {
 }
 
 // preferenceHeld reads one saved preference. A default that nobody saved is unset.
+// These values are short words or numbers; other text, which only an edit by hand
+// leaves there, is unknown and is not repeated.
 func preferenceHeld(p settingscatalog.Preferences, key string) heldValue {
+	if v := p.Values[key]; len(v) > 40 || strings.Trim(v, "abcdefghijklmnopqrstuvwxyz0123456789-") != "" {
+		return heldValue{revision: p.Revision}
+	}
 	out := heldValue{revision: p.Revision, stored: settingValue(p.Values[key]), effective: settingValue(settingscatalog.Preference(p, key))}
 	if _, saved := p.Values[key]; saved {
 		out.pin = string(store.SettingIntentSaved)
@@ -413,7 +418,10 @@ func userSettings() map[string]heldValue {
 			continue
 		}
 		v := preferenceHeld(p, row.Key)
-		v.scope, v.effective = "user", settingValue(row.Effective)
+		v.scope = "user"
+		if v.effective.State == store.SettingValueSet {
+			v.effective = settingValue(row.Effective)
+		}
 		if row.Source == "launch environment" {
 			v.pin = launchPin
 		}

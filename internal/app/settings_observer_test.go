@@ -817,7 +817,14 @@ func TestSettingsObserverNamesTheOwnersPreferences(t *testing.T) {
 	if err := os.WriteFile(prefs, []byte("{synthetic"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	channel, _ := controlProjectFileSetting(h.polling.runtime.ProjectRoot(), "memory-channel")
+	if err := os.WriteFile(channel, []byte("/synthetic/private file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	h.looks(calmReading(), 1)
+	if d := h.latest("memory-channel"); d.Effective.State != store.SettingValueUnknown || h.polling.SettingsObservation().Lost != 0 {
+		t.Errorf("text that is no channel: %+v, %+v", d, h.polling.SettingsObservation())
+	}
 	if d := h.latest("thermal-window"); d.Effective.State != store.SettingValueUnknown || d.Proposed.State != store.SettingValueUnknown {
 		t.Errorf("out of a damaged file: %+v", d)
 	}
