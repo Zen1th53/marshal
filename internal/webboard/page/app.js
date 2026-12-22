@@ -1810,6 +1810,9 @@
     if (c.run === "working" && workingLeads[state] && !merged) return workingLeads[state];
     var notRun = /^done-/.test(c.run) && /check not run: .+/.exec(String(f.nowLine.work || ""));
     if (notRun) return "Done. " + sentence(notRun[0]);
+    // A review of every task is not the final check of the result.
+    if (c.run === "done-unchecked" && (f.plan?.stages || []).some(function (s) { return s.name === "review" && s.state === "done"; }))
+      return "Done and reviewed, no final check.";
     if (runLeads[c.run]) return runLeads[c.run];
     var turns = f.thread && f.thread.turns || [], turn = turns[turns.length - 1];
     if (turn && (turn.state === "running" || turn.state === "streaming")) return "Marshal is replying.";

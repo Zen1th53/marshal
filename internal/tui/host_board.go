@@ -128,7 +128,7 @@ func (w *Workspace) refreshHostBoardRun(ctx context.Context) {
 				m.runID = snapshot.MarshalExecution.RunID
 			}
 			m.mu.Unlock()
-			w.setMarshalPanel(m.markPaused(hostMarshalPanel(snapshot.MarshalExecution, provider)))
+			w.showHostRun(ctx, m.markPaused(hostMarshalPanel(snapshot.MarshalExecution, provider)))
 			return
 		}
 	}
@@ -143,7 +143,7 @@ func (w *Workspace) refreshHostBoardRun(ctx context.Context) {
 		m.runID = id
 	}
 	m.mu.Unlock()
-	w.setMarshalPanel(m.markPaused(newMarshalPanel(id, provider, record.Value, "stored Marshal run")))
+	w.showHostRun(ctx, m.markPaused(newMarshalPanel(id, provider, record.Value, "stored Marshal run")))
 }
 
 // Link mints a one-use browser link. Only the authenticated operator transport

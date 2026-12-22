@@ -18,8 +18,8 @@ import (
 
 // The Web Board's run details are read from what the run retained: the
 // pause, the MCP failure, each task's latest hand-in and review, and the
-// project's recent conversation. Nothing here runs a command or touches Git;
-// a diff is the one the hand-in kept, paged by pageTaskDiff. The page's run
+// project's recent conversation. The one thing asked of Git is how many lines a
+// result changed, once per result; a diff is the one the hand-in kept, paged by pageTaskDiff. The page's run
 // scope is the run id; a diff is bound to its task and result commit.
 
 // maxDetailAttempts bounds the hand-in attempts read per task.
@@ -153,6 +153,10 @@ func (w *Workspace) webRunDetails(ctx context.Context) webboard.RunDetails {
 
 func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalService, runID string, run marshal.Run, prefix string) []webboard.TaskEvidence {
 	tasks := make([]webboard.TaskEvidence, 0, len(run.Tasks))
+	// Counting the lines of many results must not hold the page; the next read
+	// goes on from here.
+	counting, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	for _, t := range run.Tasks {
 		e := webboard.TaskEvidence{Task: prefix + t.PlanTaskID, Title: w.webSecret(t.Title), State: string(t.State), Scope: w.webSecrets(t.Files)}
 		e.RetainedPath = retainedTaskEvidencePath(w.workDir, runID, t.PlanTaskID)
@@ -182,6 +186,9 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 				}
 				e.Checks = append(e.Checks, w.webSecret(c.Command)+" — "+verdict)
 			}
+			f := w.taskFigures(counting, h, runID, t.PlanTaskID)
+			e.DurationMs, e.OutputTokens, e.ModelMs = f.DurationMs, f.OutputTokens, f.ModelMs
+			e.Files, e.Added, e.Removed = f.Files, f.Added, f.Removed
 			if h.ResultCommit != "" {
 				e.DiffSubject = prefix + t.PlanTaskID + "@" + h.ResultCommit
 			}
