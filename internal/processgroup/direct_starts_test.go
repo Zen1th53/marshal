@@ -18,7 +18,7 @@ var directStarts = map[string]string{
 	"internal/app/architecture_cites_extreme.go architectureBlobLines":     "git, read to its end on the spot",
 	"internal/archtree/archtree.go visitBlobs":                             "git, read to its end on the spot",
 	"internal/browser/open.go launch":                                      "hands a link to the user's browser, which must outlive Marshal",
-	"internal/cli/serve_start.go ensureServe":                              "starts the host itself, which must outlive the terminal",
+	"internal/cli/serve_start.go startHost":                                "starts the host itself, which must outlive the terminal",
 	"internal/codeevidence/materialize.go openCatFile":                     "git, stopped by the reader that opened it",
 	"internal/execution/workspace_files.go gitFiles":                       "git, read to its end on the spot",
 	"internal/processgroup/parent_unix.go superviseGroup":                  "a supervisor starts its one child; its own thread lasts",

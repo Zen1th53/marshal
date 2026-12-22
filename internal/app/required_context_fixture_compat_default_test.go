@@ -46,6 +46,12 @@ func requiredProcess05TestRuntime(t *testing.T, fixture *MarshalService) *Runtim
 	return runtime
 }
 
+// reopenProcess05TestRuntime is a new runtime on the same project and store,
+// as a restart of Marshal leaves it.
+func reopenProcess05TestRuntime(_ *testing.T, old *Runtime) *Runtime {
+	return &Runtime{store: old.store, eventEngine: events.NewEngine(old.store), evidenceSanitizer: evidence.NewStrictSanitizer(evidence.SanitizerConfig{}), layout: old.layout}
+}
+
 func requiredProcess05TestProjectID(r *Runtime, _ string) string { return r.ProjectIdentity() }
 
 func requiredTestOwnerContext(_ *testing.T, _ *Runtime, ctx context.Context) context.Context {

@@ -200,7 +200,7 @@ func homeNow(b vm.Board) string {
 	if b.Top.State == "CONTINUING" {
 		return marshal.ArchitectureContinuing
 	}
-	if b.NowLine.NotDeliveredBranch != "" {
+	if b.NowLine.NotDelivered != "" {
 		return b.NowLine.Work
 	}
 	if b.Top.Run != "" {
@@ -797,7 +797,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	}
 	// Allow room for startup guidance and the branch of a closed run.
 	nowMost := 1
-	if b.NowLine.NotDeliveredBranch != "" || b.NowLine.ChatStartup != "" {
+	if b.NowLine.NotDelivered != "" || b.NowLine.ChatStartup != "" {
 		nowMost = 2
 	}
 	if b.Top.ProviderHomeNotice != "" && !strings.Contains(StripANSI(content[0]), b.Top.ProviderHomeNotice) {

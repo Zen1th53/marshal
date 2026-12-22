@@ -7,113 +7,149 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
-	"strings"
 	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/api"
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/project"
 )
 
-// ensureServe attaches to a ready host or starts one outside the terminal's
-// process group. The kernel owner lock in serve remains the lifecycle authority;
-// this separate lock only serializes simultaneous client startup attempts.
+// ensureServe attaches to a ready host or starts one for this program.
 func ensureServe(ctx context.Context, root string) error {
+	_, err := attachHost(ctx, root, currentHostRequest())
+	return err
+}
+
+// attachHost attaches to a ready host or starts one outside the terminal's
+// process group. The kernel owner lock in serve remains the lifecycle authority;
+// a separate lock only serializes simultaneous client startup attempts. A
+// running host is never stopped or replaced, whatever its version.
+func attachHost(ctx context.Context, root string, request hostRequest) (hostAttachment, error) {
 	layout, err := project.Discover(root)
 	if err != nil {
-		return err
+		return hostAttachment{}, err
 	}
 	client, err := api.NewOperatorClient(layout.RuntimeDir)
 	if err != nil {
-		return err
+		return hostAttachment{}, err
 	}
-	defer client.HTTP().CloseIdleConnections()
-	ready := func() error {
-		probe, cancel := context.WithTimeout(ctx, time.Second)
-		defer cancel()
-		version, err := client.OperatorVersion(probe)
-		if err == nil && version.Version == api.OperatorBoardOnlyVersion {
-			return fmt.Errorf("the project's TUI owns its lifecycle. Use `marshal board` for a fresh Web Board link")
-		}
-		if err == nil && (version.Version != "v1" || version.ProjectID == "") {
-			return fmt.Errorf("incompatible serve endpoint")
-		}
-		return err
+	defer func() { client.HTTP().CloseIdleConnections() }()
+	if found, err := findHost(ctx, client, layout, request); !errors.Is(err, api.ErrRuntimeNotRunning) {
+		return found, err
 	}
-	if err := ready(); err == nil {
-		return nil
-	} else if !errors.Is(err, api.ErrRuntimeNotRunning) {
-		return err
-	}
-	lock, err := os.OpenFile(filepath.Join(layout.RuntimeDir, "serve-start.lock"), os.O_CREATE|os.O_RDWR, 0600)
-	if err != nil {
-		return err
-	}
-	defer lock.Close()
 	deadline, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	unlock, err := lockHostStart(deadline, layout)
+	if err != nil {
+		return hostAttachment{}, err
+	}
+	defer unlock()
+
+	logPath := filepath.Join(layout.RuntimeDir, "serve.log")
+	var child int
+	var exited <-chan error
+	var exitErr error
+	held := false
+	for {
+		found, err := findHost(deadline, client, layout, request)
+		if !errors.Is(err, api.ErrRuntimeNotRunning) {
+			found.Started = err == nil && child != 0 && found.PID == child
+			return found, err
+		}
+		if err := deadline.Err(); err != nil {
+			if held {
+				return hostAttachment{}, fmt.Errorf("%w (%w). It was left running. Close it, or wait until it answers, then try again", errHostSilent, err)
+			}
+			return hostAttachment{}, fmt.Errorf("wait for serve: %w; see %s", err, logPath)
+		}
+		pause := 25 * time.Millisecond
+		if exited == nil {
+			// The kernel lock says whether another process owns the project,
+			// even one that does not answer yet. It is not asked while our own
+			// host is starting: the question itself holds the lock for a moment.
+			held = app.ProjectHeldElsewhere(layout.Root)
+			switch {
+			case held:
+				pause = 250 * time.Millisecond
+			case child != 0:
+				return hostAttachment{}, fmt.Errorf("serve exited before becoming ready: %v; see %s", exitErr, logPath)
+			default:
+				child, exited, err = startHost(layout, request, logPath)
+				if err != nil {
+					return hostAttachment{}, err
+				}
+			}
+		}
+		select {
+		case exitErr = <-exited:
+			// Another independently started host may have won the owner lock.
+			exited = nil
+		case <-deadline.Done():
+		case <-time.After(pause):
+		}
+	}
+}
+
+// lockHostStart lets one client at a time look for a host and start it. The
+// kernel releases the lock when that client ends, however it ends.
+func lockHostStart(ctx context.Context, layout project.Layout) (func(), error) {
+	lock, err := os.OpenFile(filepath.Join(layout.RuntimeDir, "serve-start.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
 	for {
 		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 		if err == nil {
-			break
+			return func() {
+				_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
+				_ = lock.Close()
+			}, nil
 		}
 		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
-			return err
+			_ = lock.Close()
+			return nil, err
 		}
 		select {
-		case <-deadline.Done():
-			return deadline.Err()
+		case <-ctx.Done():
+			_ = lock.Close()
+			return nil, ctx.Err()
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
-	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
-	if err := ready(); err == nil {
-		return nil
-	} else if !errors.Is(err, api.ErrRuntimeNotRunning) {
-		return err
-	}
+}
+
+// startHost starts the same program as the project's host. The channel
+// receives the result when that process ends.
+func startHost(layout project.Layout, request hostRequest, logPath string) (int, <-chan error, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return err
+		return 0, nil, err
 	}
-	logPath := filepath.Join(layout.RuntimeDir, "serve.log")
 	log, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
-		return err
+		return 0, nil, err
 	}
 	defer log.Close()
 	// This is a trusted operator host, not a worker. It needs the operator
 	// credential and must outlive both this context and its terminal client.
 	child := exec.Command(exe, "serve")
 	child.Dir = layout.Root
-	// The separately owned serve host survives a terminal instance.
-	child.Env = slices.DeleteFunc(os.Environ(), func(e string) bool {
-		return strings.HasPrefix(e, centreInstanceEnv+"=")
-	})
+	child.Env = hostEnvironment(os.Environ(), layout.Root, request.Homes)
 	child.Stdout, child.Stderr = log, log
 	child.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := child.Start(); err != nil {
-		return fmt.Errorf("start serve: %w", err)
+		return 0, nil, fmt.Errorf("start serve: %w", err)
+	}
+	// Without the record the host's version is unknown to later terminals,
+	// which is no reason to give up the host.
+	if process, err := processgroup.Identify(child); err == nil && process.PID != 0 {
+		if err := recordHostProgram(layout, hostProgram{Version: request.Version, Schema: request.Schema, Process: process}); err != nil {
+			fmt.Fprintf(log, "The host's version was not recorded: %v\n", err)
+		}
 	}
 	exited := make(chan error, 1)
 	go func() { exited <- child.Wait() }()
-	for {
-		if err := ready(); err == nil {
-			return nil
-		} else if !errors.Is(err, api.ErrRuntimeNotRunning) {
-			return err
-		}
-		select {
-		case err := <-exited:
-			// Another independently started host may have won the owner lock.
-			if ready() == nil {
-				return nil
-			}
-			return fmt.Errorf("serve exited before becoming ready: %v; see %s", err, logPath)
-		case <-deadline.Done():
-			return fmt.Errorf("wait for serve: %w; see %s", deadline.Err(), logPath)
-		case <-time.After(25 * time.Millisecond):
-		}
-	}
+	return child.Process.Pid, exited, nil
 }

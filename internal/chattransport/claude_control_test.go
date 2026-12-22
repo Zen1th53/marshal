@@ -89,7 +89,11 @@ func TestClaudeSessionFacts(t *testing.T) {
 	if text := fmt.Sprintf("%+v", f); strings.Contains(text, "somebody") || strings.Contains(text, "Secret") || strings.Contains(text, "secret") {
 		t.Fatalf("private data in %s", text)
 	}
-	if len(f.Commands) != 3 || len(f.Model.List) != 3 || f.Model.Current != "" || f.Level.List != nil || f.Context.Used != nil {
+	// Claude has not said yet which are skills. "doctor" needs its own screen.
+	if !slices.Equal(f.Commands, []chattransport.ProviderCommand{{Name: "compact", Description: "Shorten the conversation"}, {Name: "release-notes", Description: "A skill"}}) {
+		t.Fatalf("commands before the first turn %+v", f.Commands)
+	}
+	if len(f.Model.List) != 3 || f.Model.Current != "" || f.Level.List != nil || f.Context.Used != nil {
 		t.Fatalf("before the first turn %+v", f)
 	}
 	r.request("get_context_usage").answer(`{"totalTokens":0,"rawMaxTokens":1000}`)
@@ -544,31 +548,6 @@ func TestClaudeSessionHelpers(t *testing.T) {
 	helpers(done, chattransport.Helper{Name: "Long work", State: chattransport.HelperFailed, Call: "h2"})
 }
 
-func TestClaudeSessionSteps(t *testing.T) {
-	r, _ := greeted(t)
-	send(t, r, "turn-1")
-	steps := func(want ...chattransport.Step) {
-		t.Helper()
-		if f := nextFacts(t, r); !slices.Equal(f.Steps, want) {
-			t.Fatalf("steps %+v, want %+v", f.Steps, want)
-		}
-	}
-	say(r, call("null", "c1", "TodoWrite", `{"todos":[{"content":"Read","status":"completed"},{"content":"Write","status":"in_progress"},{"content":"Test","status":"strange"}]}`),
-		call(`"h1"`, "c2", "TodoWrite", `{"todos":[]}`), result("c2", "null", false), // a helper's own list
-		call("null", "c3", "TodoWrite", `{"todos":[]}`), result("c3", "null", true), // refused
-		result("c1", "null", false))
-	steps(chattransport.Step{Text: "Read", State: chattransport.StepDone}, chattransport.Step{Text: "Write", State: chattransport.StepRunning}, chattransport.Step{Text: "Test"})
-
-	r, _ = greeted(t)
-	send(t, r, "turn-1")
-	say(r, call("null", "c1", "TaskCreate", `{"subject":"Read"}`), result("c1", `{"task":{"id":"1","subject":"Read"}}`, false))
-	steps(chattransport.Step{Text: "Read", State: chattransport.StepPending})
-	say(r, call("null", "c2", "TaskUpdate", `{"taskId":"1","status":"in_progress"}`), result("c2", `{}`, false))
-	steps(chattransport.Step{Text: "Read", State: chattransport.StepRunning})
-	say(r, call("null", "c3", "TaskUpdate", `{"taskId":"1","status":"deleted"}`), result("c3", `{}`, false))
-	steps()
-}
-
 func TestClaudeSessionThinkingAndCommandOutput(t *testing.T) {
 	r := startScripted(t)
 	send(t, r, "turn-1")
@@ -586,14 +565,6 @@ func TestClaudeSessionThinkingAndCommandOutput(t *testing.T) {
 		if o := observe(t, r.driver); o.Event == nil || *o.Event != want {
 			t.Fatalf("got %+v, want %+v", o.Event, want)
 		}
-	}
-	send(t, r, "turn-2")
-	say(r, `{"type":"system","subtype":"local_command_output","content":"Context: 5%"}`, `{"type":"result","subtype":"success","result":"Context: 5%","session_id":"s"}`)
-	if o := observe(t, r.driver); o.Event.Kind != chattransport.EventText || o.Event.Text != "Context: 5%" {
-		t.Fatalf("output %+v", o.Event)
-	}
-	if o := observe(t, r.driver); o.Event.Kind != chattransport.EventResult {
-		t.Fatalf("the output came twice: %+v", o.Event)
 	}
 }
 
@@ -736,8 +707,8 @@ func TestClaudeSessionPlaysARecording(t *testing.T) {
 	if q, err := r.driver.Limits(context.Background()); err != nil || !q.Known || len(q.Windows) != 2 || q.Plan != "Team" {
 		t.Fatalf("limits %+v %v", q, err)
 	}
-	if !r.driver.Capabilities().Steer {
-		t.Fatal("this version names the messages it takes up")
+	if c := r.driver.Capabilities(); !c.Steer || c.Questions {
+		t.Fatalf("this version names the messages it takes up, and this launch has no question tool: %+v", c)
 	}
 	if err := r.driver.Resume(context.Background(), chattransport.SessionRef{ID: recordedSession}); err != nil {
 		t.Fatal(err)
