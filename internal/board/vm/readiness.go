@@ -2,6 +2,7 @@ package vm
 
 import (
 	"regexp"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/board/setup"
@@ -38,7 +39,11 @@ func (e EngineReadiness) Label() string {
 	return spec.Name
 }
 
-// FirstUse has at most one copy target across all missing engines.
+// Required reports a program Marshal itself needs, which is no engine.
+func (e EngineReadiness) Required() bool { return e.Provider == "git" || e.Provider == "tmux" }
+
+// FirstUse has at most one command checked against this host. RowInstall
+// covers the other missing engines.
 type FirstUse struct {
 	Engines  []EngineReadiness
 	Guidance *SetupGuidance
@@ -60,6 +65,20 @@ func (f FirstUse) RowReason(e EngineReadiness) string {
 		return name + " was not found on PATH."
 	}
 	return ""
+}
+
+// RowInstall is the install command or link the provider table knows for a
+// missing engine, the same text Home lists. It is empty when none is known
+// or the guidance already shows it. Never build it from project data.
+func (f FirstUse) RowInstall(e EngineReadiness) (text string, command bool) {
+	if e.State != EngineMissing || (f.Guidance != nil && f.Guidance.Provider == e.Provider) {
+		return "", false
+	}
+	spec, ok := provider.Lookup(e.Provider)
+	if !ok || spec.ID != e.Provider {
+		return "", false
+	}
+	return spec.InstallHint, spec.InstallHint != "" && !strings.HasPrefix(spec.InstallHint, "https://")
 }
 
 type SetupGuidance struct {
@@ -99,15 +118,18 @@ func ProjectFirstUse(limits []ProviderLimits, source PlatformSetup) FirstUse {
 			continue
 		}
 		row := EngineReadiness{Provider: l.Provider, State: EngineUnknown}
+		switch {
+		// A quota or a running chat outlives the program. Only the host
+		// check says whether it is still on PATH.
+		case host.Missing(l.Provider):
+			row.State = EngineMissing
+		case l.Err != "":
 		// Stale describes the cached quota, not the installation probe.
-		if l.Err == "" {
-			switch {
-			case l.State == LimitUsable && !l.Stale:
-				row.State = EngineReady
-			// A recheck may have superseded a delayed missing row.
-			case l.State == LimitNotInstalled && (host == nil || host.Missing(l.Provider)):
-				row.State = EngineMissing
-			}
+		case l.State == LimitUsable && !l.Stale:
+			row.State = EngineReady
+		// A recheck may have superseded a delayed missing row.
+		case l.State == LimitNotInstalled && host == nil:
+			row.State = EngineMissing
 		}
 		seen[l.Provider] = len(card.Engines)
 		card.Engines = append(card.Engines, row)

@@ -187,7 +187,13 @@ func (h *CommandHandler) handleProviderUse(ctx context.Context, args []string) (
 			return "", err
 		}
 	}
-	if err := saveDefaultProvider(root, p); err != nil {
+	h.ws.picker.selectionMu.Lock()
+	err := saveDefaultProvider(root, p)
+	if err == nil {
+		h.ws.noteSavedPlanner(root)
+	}
+	h.ws.picker.selectionMu.Unlock()
+	if err != nil {
 		return fmt.Sprintf("Default provider was NOT saved: %v", err), nil
 	}
 	reply := fmt.Sprintf("Default provider: %s. Commands such as /models, /mcp and /resume now use it.", neutralProviderNames[p])

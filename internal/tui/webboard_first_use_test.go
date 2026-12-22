@@ -55,7 +55,7 @@ func TestWebFirstUseClients(t *testing.T) {
 			}
 			return
 		}
-		if g == nil || g.CopyCommand != want || g.Reason == "" || strings.Count(text, g.Reason) != 1 || strings.Count(text, "$ ") != 1 || !strings.Contains(text, "$ "+want) {
+		if g == nil || g.CopyCommand != want || g.Reason == "" || strings.Count(text, g.Reason) != 1 || strings.Count(text, "$ "+want) != 1 {
 			t.Fatal(g, text)
 		}
 	}

@@ -32,12 +32,17 @@ func saveFirstUsePlanner(t *testing.T, w *Workspace) {
 
 func firstUseShellWithoutPlanner(t *testing.T) (*Workspace, string) {
 	t.Helper()
+	return firstUseShellWith(t, "claude", "opencode")
+}
+
+func firstUseShellWith(t *testing.T, programs ...string) (*Workspace, string) {
+	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_CONFIG_HOME", home)
 	t.Setenv("TMUX", "")
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
-	w, _, dir := consoleFirstUseWorkspace(t, "claude", "opencode")
+	w, _, dir := consoleFirstUseWorkspace(t, programs...)
 	w.workDir = t.TempDir()
 	w.homeBoard = true
 	w.boardSettings.chooseWorkMode = true
@@ -138,8 +143,8 @@ func TestConsoleFirstUseMountUnpaintedCopy(t *testing.T) {
 	statusPress(t, w, "\t")
 	verified := setup.Current()
 	setup.Publish(nil)
-	if text := firstUseFrame(w); !c.firstView.Focused || strings.Contains(text, "c copy") {
-		t.Fatalf("expected only Check again:\n%s", text)
+	if text := firstUseFrame(w); !c.firstView.Focused || !strings.Contains(consoleFirstUseRow(text, "https://antigravity.google"), "c copy") {
+		t.Fatalf("expected the first link on c:\n%s", text)
 	}
 	setup.Publish(verified)
 	if w.consoleFirstUseInput(ParseKey([]byte("c"))) || c.firstUse.ctx != nil {
@@ -241,7 +246,7 @@ func TestConsoleFirstUseMountKeys(t *testing.T) {
 	statusPress(t, w, "1")
 	w.workers.wg.Wait()
 	text := firstUseFrame(w)
-	if strings.Contains(text, "$ ") || !strings.Contains(consoleFirstUseRow(text, "Codex"), "unknown") || !strings.Contains(text, "KEYS") {
+	if strings.Contains(text, "$ ") || !strings.Contains(text, "Open the link to install.") || !strings.Contains(consoleFirstUseRow(text, "Codex"), "unknown") || !strings.Contains(text, "KEYS") {
 		t.Fatalf("recheck without sign-in evidence:\n%s", text)
 	}
 	statusPress(t, w, "\t")
@@ -250,8 +255,13 @@ func TestConsoleFirstUseMountKeys(t *testing.T) {
 	}
 	statusPress(t, w, "\t", "c")
 	w.workers.wg.Wait()
-	if len(copied) != 1 || !strings.Contains(w.GetUIState().LastOutput, "c does nothing here") {
-		t.Fatal("card without guidance took Copy")
+	if len(copied) != 2 || copied[1] != "https://antigravity.google" {
+		t.Fatalf("copied %q", copied)
+	}
+	statusPress(t, w, "2")
+	w.workers.wg.Wait()
+	if len(copied) != 2 || !strings.Contains(w.GetUIState().LastOutput, "2 does nothing here") {
+		t.Fatal("card took a key it does not show")
 	}
 }
 

@@ -1519,7 +1519,10 @@
       if (!firstLoading && f && f.firstUse && !downAt) {
         firstLoading = import("/console-first-adapter.js").then(function (module) {
           firstModule = module;
-          if (route.name === "console" && token && !conversationClosed) renderConsole(frame);
+          if (route.name === "console" && token && !conversationClosed) {
+            renderConsole(frame);
+            updateConsoleAttention(frame);
+          }
         }, function () {
           if (route.name === "console" && token && !downAt && !conversationClosed) {
             setText("console-offline", "Could not load engine readiness. Reload the Board to try again.");
@@ -1644,10 +1647,18 @@
     return Object.assign({}, f, {console: Object.assign({}, c, {attention: undefined})});
   }
 
+  // The engine card already says what this notice says. Where the card is not
+  // on screen the notice stays.
+  function setupShown(f) {
+    var slot = $("console-first");
+    return !!(slot && !slot.hidden && f?.inbox?.setup && f.console?.attention?.kind === "inbox");
+  }
+
   function updateConsoleAttention(f) {
     f = withoutEmptyAttention(f);
     var slot = $("console-attention");
     if (!slot || !token || conversationClosed || route.name !== "console") return;
+    if (setupShown(f)) f = null;
     if (!f || !$("offline").hidden) {
       if (consoleAttention) {
         closeAttentionPreview();

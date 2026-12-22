@@ -1,7 +1,9 @@
 package webboard
 
 import (
+	"bytes"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/adapter/provider"
@@ -41,13 +43,13 @@ func TestFrameFirstUseDispatch(t *testing.T) {
 		t.Fatalf("no canonical dispatch rows: %s", got)
 	}
 
-	// Even a real install hint in collector text cannot authorize a command.
+	// The command is the provider table's own. Collector text supplies nothing.
 	current := vm.ProviderLimits{
 		Provider: "codex", Dispatch: true, State: vm.LimitNotInstalled,
 		Account: "private", Email: "private", Label: "untrusted", Model: "/private/model",
-		Reason: provider.Must("codex").InstallHint,
+		Reason: "npm i -g untrusted",
 	}
-	if got := firstUseJSON(t, other, current); got != `{"engines":[{"label":"Codex","state":"missing","reason":"Codex was not found on PATH."}]}` {
+	if got := firstUseJSON(t, other, current); got != `{"engines":[{"label":"Codex","state":"missing","reason":"Codex was not found on PATH.","install":"npm i -g @openai/codex"}]}` {
 		t.Fatalf("without platform verification: %s", got)
 	}
 	current.Dispatch, other.Dispatch = false, true
@@ -64,7 +66,7 @@ func TestFrameFirstUseUnknown(t *testing.T) {
 		vm.ProviderLimits{Provider: "opencode", Dispatch: true, State: "untrusted"},
 		vm.ProviderLimits{Provider: "codex", Dispatch: true, State: vm.LimitUsable, Err: "/private/error"},
 	)
-	const want = `{"engines":[{"label":"Antigravity","state":"unknown"},{"label":"Claude","state":"missing","reason":"Claude was not found on PATH."},{"label":"OpenCode (worker only)","state":"unknown"},{"label":"Codex","state":"unknown"}]}`
+	const want = `{"engines":[{"label":"Antigravity","state":"unknown"},{"label":"Claude","state":"missing","reason":"Claude was not found on PATH.","install":"curl -fsSL https://claude.ai/install.sh | bash"},{"label":"OpenCode (worker only)","state":"unknown"},{"label":"Codex","state":"unknown"}]}`
 	if got != want {
 		t.Fatalf("ambiguous or unreliable readiness: %s", got)
 	}
@@ -85,7 +87,7 @@ func TestFrameFirstUseVerifiedCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"engines":[{"label":"Antigravity","state":"missing","reason":"Antigravity (agy) isn't on PATH."},{"label":"Codex","state":"missing"}],"guidance":{"label":"Codex","reason":"codex was not found on PATH.","copyCommand":"npm i -g @openai/codex"}}`
+	const want = `{"engines":[{"label":"Antigravity","state":"missing","reason":"Antigravity (agy) isn't on PATH.","install":"https://antigravity.google"},{"label":"Codex","state":"missing"}],"guidance":{"label":"Codex","reason":"codex was not found on PATH.","copyCommand":"npm i -g @openai/codex"}}`
 	if string(got) != want {
 		t.Fatalf("verified guidance: %s", got)
 	}
@@ -105,7 +107,7 @@ func TestFrameFirstUseVerifiedCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const ready = `{"engines":[{"label":"Antigravity","state":"missing","reason":"Antigravity (agy) isn't on PATH."},{"label":"Codex","state":"ready"}]}`
+	const ready = `{"engines":[{"label":"Antigravity","state":"missing","reason":"Antigravity (agy) isn't on PATH.","install":"https://antigravity.google"},{"label":"Codex","state":"ready"}]}`
 	if string(got) != ready {
 		t.Fatalf("after recheck: %s", got)
 	}
@@ -118,7 +120,13 @@ func TestFrameFirstUseMissingReasons(t *testing.T) {
 		{"opencode", "OpenCode (worker only)", "OpenCode was not found on PATH."},
 	} {
 		row := vm.ProviderLimits{Provider: tc.id, Dispatch: true, State: vm.LimitNotInstalled, Reason: "private"}
-		want := `{"engines":[{"label":"` + tc.label + `","state":"missing","reason":"` + tc.reason + `"}]}`
+		var install bytes.Buffer
+		enc := json.NewEncoder(&install)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(provider.Must(tc.id).InstallHint); err != nil {
+			t.Fatal(err)
+		}
+		want := `{"engines":[{"label":"` + tc.label + `","state":"missing","reason":"` + tc.reason + `","install":` + strings.TrimSpace(install.String()) + `}]}`
 		if got := firstUseJSON(t, row); got != want {
 			t.Errorf("missing %s: %s", tc.id, got)
 		}

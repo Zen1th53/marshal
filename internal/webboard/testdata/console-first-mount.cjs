@@ -39,6 +39,11 @@ function page(hash = "#console", legacy = false) {
     },
     async load(path) {
       imports.push(path);
+      if (path === "/console-attention-adapter.js") {
+        const plain = name => read("page/" + name).replace(/^import .*$/gm, "").replace(/^export /gm, "");
+        return vm.runInContext("(() => {" + plain("console-attention.js") + "\n" + plain("console-attention-adapter.js") +
+          "\nreturn {mountConsoleAttention};})()", env);
+      }
       const source = read("page" + path).replace('import "./console-first.js";', () => read("page/console-first.js"))
         .replace("export function", "function");
       return vm.runInContext("(() => {" + source + "\nreturn {mountConsoleFirstAdapter};})()", env);
@@ -49,6 +54,9 @@ function page(hash = "#console", legacy = false) {
   const get = id => elements.get(id);
   const events = new EventTarget();
   Element.prototype.classList = {toggle() {}};
+  Element.prototype.ownerDocument = document;
+  const empty = Element.prototype.replaceChildren;
+  Element.prototype.replaceChildren = function (...nodes) { empty.call(this); this.append(...nodes); };
   document.createTextNode = data => Object.assign(new Element("text"), {
     data, replaceData(start, count, value) {
       this.data = this.data.slice(0, start) + value + this.data.slice(start + count);
@@ -64,10 +72,11 @@ function page(hash = "#console", legacy = false) {
   }
   for (const name of ["thread", "composer", "conversation"]) vm.runInContext(read("page/console-" + name + ".js"), env);
   vm.runInContext(read("page/app.js").replace('import("/console-first-adapter.js")', 'load("/console-first-adapter.js")')
+    .replace('import("/console-attention-adapter.js")', 'load("/console-attention-adapter.js")')
     .replace(/\}\)\(\);\s*$/, `
       updateConsoleStatus = function () {};
       render = function (f) { if (route.name === "console") renderConsole(f); };
-      Object.assign(globalThis, {onFrame, disconnected, loseSession});
+      Object.assign(globalThis, {onFrame, disconnected, loseSession, updateConsoleAttention});
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
   const slot = get("console-first");
@@ -226,4 +235,43 @@ test("stale refresh never replays, refusal and transport failure never claim suc
   assert.match(p.check().textContent, /failed/);
   assert.deepEqual(p.posts.map(body => body.token), ["initial", "next", "last"]);
   assert.equal(p.reads.length, 1);
+});
+
+test("the engine card replaces the missing-program notice, not another item", async () => {
+  const p = page(), {frame} = p, card = p.get("console-attention");
+  const notice = "No coding CLI is installed";
+  const draw = async () => {
+    p.show();
+    p.env.updateConsoleAttention(frame);
+    await settle();
+    await settle();
+  };
+  frame.top.inbox = 1;
+  frame.inbox = {setup: true, count: 1, lines: [notice], open: [""]};
+  frame.console = {mode: "manual", attention: {kind: "inbox"}};
+  // After a run the card cannot show, so the notice does, with no button for
+  // a request that does not exist.
+  frame.lastRun = true;
+  await draw();
+  assert.ok(p.slot.hidden);
+  assert.match(card.textContent, new RegExp(notice));
+  assert.doesNotMatch(card.textContent, /Inspect request/);
+  frame.lastRun = false;
+  await draw();
+  assert.ok(!p.slot.hidden && p.check());
+  assert.doesNotMatch(card.textContent, new RegExp(notice), "the notice stayed beside the card");
+  frame.top.inbox = 2;
+  await draw();
+  assert.ok(p.slot.hidden);
+  assert.match(card.textContent, new RegExp(notice));
+
+  // The cards load late: a notice that came first must not stay either.
+  const late = page();
+  Object.assign(late.frame, frame, {top: {...frame.top, inbox: 1}});
+  late.show();
+  late.env.updateConsoleAttention(late.frame);
+  await settle();
+  await settle();
+  assert.ok(!late.slot.hidden);
+  assert.doesNotMatch(late.get("console-attention").textContent, new RegExp(notice));
 });

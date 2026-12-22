@@ -66,6 +66,9 @@ type Readiness struct {
 	// SetupPending marks a blocker that is a setup step not taken yet (no
 	// planner chosen) rather than an observed failure.
 	SetupPending bool
+	// ProgramMissing marks the blocker that no installed program can be the
+	// Marshal. It names nothing that the list of missing programs does not.
+	ProgramMissing bool
 }
 
 // NoProviderBlocker is the blocker while no coding CLI is installed.
@@ -107,10 +110,10 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 	case noneInstalled:
 		// Nothing to choose or sign in to yet: a setup step not taken, with
 		// one thing to do, whichever planner was saved or assumed.
-		r.SetupPending = true
+		r.SetupPending, r.ProgramMissing = true, true
 		r.Blocker = NoProviderBlocker
 	case !hasPlanner && providers["opencode"].Installed:
-		r.SetupPending = true
+		r.SetupPending, r.ProgramMissing = true, true
 		r.Blocker = OpenCodeOnlyBlocker
 	case planner == "":
 		r.Blocker = "Choose your planner: run `/provider use <name>`."

@@ -135,7 +135,7 @@ func NoProviderBlockerFor(blocker, after string) string {
 // Where the no-coding-CLI blocker is shown, and what works there.
 const (
 	NoProviderAfterShell     = "run this command again."
-	NoProviderAfterBoard     = "open Readiness (press c): it checks again by itself."
+	NoProviderAfterBoard     = "wait a moment: Marshal checks again by itself."
 	NoProviderAfterReadiness = "wait a moment: this page checks again by itself."
 )
 

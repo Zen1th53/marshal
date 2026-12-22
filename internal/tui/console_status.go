@@ -29,7 +29,7 @@ type consoleStatus struct {
 	keys      bool
 	draft     string
 
-	firstCommand string
+	firstTargets []console.FirstUseTarget
 
 	actor, path string
 	revision    int64
@@ -77,31 +77,33 @@ func (c *consoleStatus) closeFirstUse() {
 	if c.firstUse != nil && c.firstView.Cols != 0 {
 		c.firstUse.Close()
 		c.firstView = console.FirstUseView{}
-		c.firstCommand = ""
+		c.firstTargets = nil
 	}
 }
 
 // Terminal Home gets its state from flowTop. Screen is set separately for
 // the Web Board. Onboarding questions do not determine program readiness.
-func (w *Workspace) firstUseSlot(b vm.Board) (command string, show bool) {
+// The notice that a program is missing says what the card says, so on its own
+// it does not hide the card.
+func (w *Workspace) firstUseSlot(b vm.Board) (targets []console.FirstUseTarget, show bool) {
 	n := b.NowLine
-	if b.Top.State != "READY" || b.Top.Run != "" || b.LastRun || n.ManualDelivered ||
+	waits := max(b.Inbox.Count, b.Top.Inbox)
+	ready := b.Top.State == "READY" && waits == 0 ||
+		b.Inbox.Setup && waits == 1 && (b.Top.State == "READY" || b.Top.State == "YOUR TURN")
+	if !ready || b.Top.Run != "" || b.LastRun || n.ManualDelivered ||
 		b.ManualAttemptRunning || w.manualStage.Load() != nil ||
-		b.Decision != nil || b.Paused != nil || b.Waiting != nil || len(b.Approvals) != 0 || b.Inbox.Count != 0 || b.Top.Inbox != 0 ||
+		b.Decision != nil || b.Paused != nil || b.Waiting != nil || len(b.Approvals) != 0 ||
 		n.ChatPrompt != "" || n.ChatStartup != "" || n.ChatQueued || n.ChatAsked || b.MarshalSays.Text != "" || b.Chat.Error != "" {
-		return "", false
+		return nil, false
 	}
 	// Only use facts already available. The adapter may check PATH on paint.
 	data := vm.ProjectFirstUse(b.Limits, setup.Current())
 	for _, row := range data.Engines {
 		if row.State == vm.EngineMissing {
-			if data.Guidance != nil {
-				command = data.Guidance.CopyCommand
-			}
-			return command, true
+			return console.FirstUseTargets(data), true
 		}
 	}
-	return "", false
+	return nil, false
 }
 
 func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
@@ -110,7 +112,7 @@ func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 		c.closeFirstUse()
 		return nil
 	}
-	command, show := f.w.firstUseSlot(b)
+	targets, show := f.w.firstUseSlot(b)
 	if !show {
 		c.closeFirstUse()
 		return nil
@@ -128,7 +130,7 @@ func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 	}
 	lines := f.View(v)
 	v.Focused = v.Focused && len(lines) != 0
-	c.firstView, c.firstCommand = v, command
+	c.firstView, c.firstTargets = v, targets
 	return lines
 }
 
@@ -365,6 +367,14 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				// Keep the idle "Nothing waits on you" caption off the setup card.
 				body := b
 				body.NowLine.FromYouOK = false
+				if b.Inbox.Setup {
+					// The card replaces the notice. The status line keeps it.
+					body.NowLine.FromYou = ""
+					body.Inbox.Lines, body.Inbox.Count, body.Top.Inbox = nil, 0, 0
+					if home.Plain {
+						home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
+					}
+				}
 				home.Rows -= len(first)
 				lines = home.Render(body)
 				lines = slices.Insert(lines, len(lines)-3, first...)

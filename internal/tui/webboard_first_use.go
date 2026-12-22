@@ -9,6 +9,19 @@ import (
 
 var errFirstUseBusy = errors.New("Readiness is still being checked. Try again shortly.")
 
+// refreshHostSetup repeats the host's program check when the regular look at
+// PATH disagrees with it, so an engine added or removed between two explicit
+// checks shows. Without an earlier check there is nothing to correct.
+func refreshHostSetup(installed map[string]bool) {
+	host := setup.Current()
+	for name, found := range installed {
+		if got, known := host.Installed(name); known && got != found {
+			setup.Publish(setup.Check())
+			return
+		}
+	}
+}
+
 // recheckFirstUse runs off the input loop for an explicit Check again.
 // Replace only the installation facts. A full Marshal probe may run CLIs,
 // read credentials or refresh quotas and is deliberately not requested.
@@ -41,10 +54,15 @@ func (w *Workspace) recheckFirstUse(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	settled := w.launchSettled()
 	s.mu.Lock()
 	s.probe.Installed = installed
 	setup.Publish(snapshot)
+	choose := settled && s.beginPlannerChoice()
 	s.mu.Unlock()
+	if choose {
+		w.startPlannerChoice()
+	}
 	w.requestRepaint()
 	return nil
 }
