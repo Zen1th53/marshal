@@ -182,6 +182,23 @@ func savedOutputs(group string, since time.Time) (number int, dir string, err er
 	return number, dir, nil
 }
 
+// savedOutputBetween is the folder of the newest attempt in group that was
+// started at from or later, and before to.
+func savedOutputBetween(group string, from, to time.Time) (dir string, err error) {
+	entries, err := os.ReadDir(group)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	newest := 0
+	for _, entry := range entries {
+		n, ms, ok := attemptStart(entry.Name())
+		if ok && entry.IsDir() && n > newest && ms >= from.UnixMilli() && ms < to.UnixMilli() {
+			newest, dir = n, filepath.Join(group, entry.Name())
+		}
+	}
+	return dir, nil
+}
+
 // WorkerOutputFile is the file that holds the end of what the newest worker of
 // a task printed since the given time, or "" when nothing was saved. It can be
 // read while the worker runs. The text of a native worker in it is not masked.
@@ -229,6 +246,12 @@ func WorkerOutput(root, runID, taskID string, since time.Time, limit int) (strin
 	if err != nil {
 		return "", err
 	}
+	return savedOutputText(record, limit), nil
+}
+
+// savedOutputText is the masked end of a saved output, at most limit bytes of
+// it and then its error output.
+func savedOutputText(record workerlog.Record, limit int) string {
 	end := func(out workerlog.Output) string {
 		kept, left := out.Head, false
 		if len(out.Tail) > 0 {
@@ -261,7 +284,7 @@ func WorkerOutput(root, runID, taskID string, since time.Time, limit int) (strin
 		}
 		text += "Error output:\n" + failure
 	}
-	return text, nil
+	return text
 }
 
 func maskWorkerOutput(text string) string {
