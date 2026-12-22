@@ -212,7 +212,7 @@ func (w *Workspace) handleOldWorkersKey(event KeyEvent, revision string) bool {
 		if errors.Is(err, errOldWorkersChanged) {
 			w.reofferOwnerCard()
 		} else if err != nil {
-			w.memoryAnswer("Decision failed: "+err.Error(), true)
+			w.sayPressFailed("Decision failed: ", err)
 		} else if text != "" {
 			w.memoryAnswer(text, false)
 		} else if d, ok := w.oldWorkersNow(); ok && w.boardUI.decisionRev == revision {

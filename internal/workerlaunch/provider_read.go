@@ -47,11 +47,37 @@ func ReadProvider(ctx context.Context, env []string, combined bool, binary strin
 	return output.buffer.Bytes(), err
 }
 
+// ProbeOutput is Output for a short-lived probe made with CommandContext: a
+// helper the program leaves holding the pipe cannot keep the caller waiting.
+func ProbeOutput(cmd *exec.Cmd) ([]byte, error) {
+	var stdout bytes.Buffer
+	cmd.Stdout = &stdout
+	err := RunProbe(cmd)
+	return stdout.Bytes(), err
+}
+
+// ProbeCombinedOutput is ProbeOutput with the error output included.
+func ProbeCombinedOutput(cmd *exec.Cmd) ([]byte, error) {
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	err := RunProbe(cmd)
+	return output.Bytes(), err
+}
+
 // RunProviderProbe runs a short-lived probe and cleans up its process group
-// even when the leader exits successfully with helpers still running.
-func RunProviderProbe(cmd *exec.Cmd) error {
+// even when the leader exits successfully with helpers still running. The wait
+// for the output is bounded too; a successful exit stays a success.
+func RunProviderProbe(cmd *exec.Cmd) error { return runProbe(cmd, Start) }
+
+// RunProbe is RunProviderProbe for a probe that needs no launch record.
+func RunProbe(cmd *exec.Cmd) error { return runProbe(cmd, startUnrecorded) }
+
+func runProbe(cmd *exec.Cmd, start func(*exec.Cmd) (func(), error)) error {
 	configureProviderGroup(cmd)
-	cleanup, err := Start(cmd)
+	if cmd.WaitDelay == 0 {
+		cmd.WaitDelay = providerWaitDelay
+	}
+	cleanup, err := start(cmd)
 	if err != nil {
 		return err
 	}
@@ -59,6 +85,9 @@ func RunProviderProbe(cmd *exec.Cmd) error {
 	err = cmd.Wait()
 	if cmd.Cancel != nil {
 		_ = cmd.Cancel()
+	}
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+		return nil
 	}
 	return err
 }

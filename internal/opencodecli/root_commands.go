@@ -39,7 +39,8 @@ func DenyRootCommands(config map[string]any) {
 		return
 	}
 	for pattern := range rules {
-		if marshal.RunsAsRoot(pattern, nil) {
+		// "sudo*" names the program too, "*" and "/usr/bin/*" name none.
+		if marshal.RunsAsRoot(strings.NewReplacer("*", " ", "?", " ").Replace(pattern), nil) {
 			rules[pattern] = "deny"
 		}
 	}

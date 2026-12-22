@@ -80,6 +80,9 @@ CREATE TABLE IF NOT EXISTS checkpoints (
 // Starting is a claim, so its failure is an error: there may be no process yet
 // that this host still runs, and a generation is not started twice.
 func (s *Store) SaveCheckpoint(ctx context.Context, session string, generation uint64, state CheckpointState, reason string) (Checkpoint, bool, error) {
+	if state != CheckpointStarting {
+		ctx = Settling(ctx)
+	}
 	var saved Checkpoint
 	moved := false
 	err := s.write(ctx, func(tx *sql.Tx) error {
@@ -136,6 +139,7 @@ func (s *Store) allows(old, next Checkpoint) bool {
 // changes nothing when there is nothing to settle. The second result is false
 // when the session never had a checkpoint.
 func (s *Store) LoseProcess(ctx context.Context, session, reason string) (Checkpoint, bool, error) {
+	ctx = Settling(ctx)
 	var c Checkpoint
 	err := s.write(ctx, func(tx *sql.Tx) error {
 		if len(reason) > maxCheckpointReason {

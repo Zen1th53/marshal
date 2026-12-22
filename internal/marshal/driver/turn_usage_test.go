@@ -146,9 +146,9 @@ func TestNativeHandInCarriesReportedUsage(t *testing.T) {
 			{"Claude", "claude", "", "synthetic_claude_subagent.jsonl", 2400, 30000, 0, 1},
 			{"Claude with an effort", "claude", "high", "synthetic_claude_subagent.jsonl", 2400, 30000, 0, 1},
 			{"Claude with an effort and unknown usage", "claude", "high", "agy-print.jsonl", 0, 0, 0, 1},
-			{"Claude with unknown usage", "claude", "", "agy-print.jsonl", 0, 0, 0, 0},
+			{"Claude with unknown usage", "claude", "", "agy-print.jsonl", 0, 0, 0, 1},
 			{"Antigravity", "agy", "", "synthetic_agy_multistep.jsonl", 1200, 15000, 3, 1},
-			{"Codex", "codex", "", "codex-exec.jsonl", 0, 0, 0, 0},
+			{"Codex", "codex", "", "codex-exec.jsonl", 0, 0, 0, 1},
 			{"Codex with an effort", "codex", "high", "codex-exec.jsonl", 0, 0, 0, 1},
 		} {
 			name := tc.name
@@ -178,12 +178,13 @@ func TestNativeHandInCarriesReportedUsage(t *testing.T) {
 				if last := out.RuntimeObserved[len(out.RuntimeObserved)-1]; last.Command != "test -f README" {
 					t.Fatalf("last record is %q, want the check", last.Command)
 				}
-				if tc.records == 0 {
-					return
-				}
 				if got[0].Provider != tc.provider || got[0].RunID != "RUN-1" || got[0].TaskID != "T1" || got[0].StartEffort != tc.effort || got[0].TimingBasis != "unknown" {
 					t.Fatalf("observation = %+v", got[0])
 				}
+				if got[0].Usage.DurationMs <= 0 {
+					t.Fatalf("no process time in %+v", got[0].Usage)
+				}
+				got[0].Usage.DurationMs = 0
 				if tc.tokens == 0 {
 					wantUnknown(t, got[0].Usage)
 					return

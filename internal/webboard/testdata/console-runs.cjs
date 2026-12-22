@@ -66,7 +66,8 @@ let timer, selection;
 const document = {body: new Element("body"), createElement: tag => new Element(tag), getSelection: () => selection};
 const ctx = vm.createContext({document,
   setTimeout(fn, ms) { assert.equal(ms, 1400); timer = fn; return fn; },
-  clearTimeout(id) { if (timer === id) timer = null; }
+  clearTimeout(id) { if (timer === id) timer = null; },
+  setInterval() {}, clearInterval() {}
 });
 vm.runInContext(asset("js"), ctx);
 const requests = [];

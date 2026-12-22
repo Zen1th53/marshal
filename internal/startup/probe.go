@@ -76,9 +76,17 @@ func (systemProber) Run(ctx context.Context, dir, name string, args ...string) (
 	// otherwise hang startup waiting for input the user cannot see.
 	cmd.Stdin = nil
 	if name == "git" {
-		return cmd.CombinedOutput()
+		// Git runs unconfined; hostgit.Command has already set its WaitDelay.
+		if cmd.WaitDelay == 0 || cmd.WaitDelay > time.Second {
+			cmd.WaitDelay = time.Second
+		}
+		output, err := cmd.CombinedOutput()
+		if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+			err = nil
+		}
+		return output, err
 	}
-	return workerlaunch.CombinedOutput(cmd)
+	return workerlaunch.ProbeCombinedOutput(cmd)
 }
 
 func (systemProber) Writable(path string) bool {
