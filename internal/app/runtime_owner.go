@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/project"
 )
@@ -27,7 +28,18 @@ func acquireRuntimeOwner(stateDir string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open runtime owner lock: %w", err)
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	// Someone who only asks who owns the project shares the lock for a moment.
+	// That is no owner: an owner's lock cannot be shared.
+	for try := 0; try < 100 && errors.Is(err, syscall.EWOULDBLOCK); try++ {
+		if syscall.Flock(int(file.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) != nil {
+			break
+		}
+		_ = syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+		time.Sleep(time.Millisecond)
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err != nil {
 		_ = file.Close()
 		if errors.Is(err, syscall.EWOULDBLOCK) || errors.Is(err, syscall.EAGAIN) {
 			return nil, ErrRuntimeOwned

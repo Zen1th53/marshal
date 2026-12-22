@@ -104,7 +104,9 @@ Commands:
   version
 `
 
-const telemetryChildFlag = "--marshal-internal-telemetry-child"
+// reopenedFlag marks a Board that replaces the one before it on the same
+// terminal, for another session. The first start was reported already.
+const reopenedFlag = "--marshal-internal-telemetry-child"
 
 type command struct {
 	root   string
@@ -114,25 +116,19 @@ type command struct {
 	stderr io.Writer
 	// stopTelemetry ends this process's telemetry; a session relaunch
 	// calls it before the exec that skips the deferred call.
-	stopTelemetry   func()
-	crashReports    *crashsend.Sender
-	supervisedCrash bool
-	failureID       string
+	stopTelemetry func()
+	crashReports  *crashsend.Sender
+	failureID     string
 	// startedRepository is the "Started a new Git repository …" line this
 	// launch printed, for the control centre's first Activity line: the
 	// terminal line is covered by the TUI as soon as it opens.
 	startedRepository string
 	workspaceNotice   string
-	// tuiChild is the in-tmux control centre a launcher started; its
-	// launcher records a failed exit, so the child does not record it again.
-	tuiChild  bool
-	tuiOpened bool
+	// reopened is set by reopenedFlag.
+	reopened bool
 }
 
 func Run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) == 2 && args[0] == tuiDiagnosticFlag {
-		return filterTUIDiagnostic(stdin, stdout, args[1])
-	}
 	ctx, stop := withTerminalShutdown(ctx)
 	defer stop()
 	root, err := os.Getwd()
@@ -153,7 +149,9 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		return 0
 	}
 	args, c.json = globalJSON(args)
-	c.tuiChild = len(args) > 1 && args[0] == "tui" && args[1] == telemetryChildFlag
+	if c.reopened = len(args) > 1 && args[0] == "tui" && args[1] == reopenedFlag; c.reopened {
+		args = append([]string{"tui"}, args[2:]...)
+	}
 	// Automatic crash reports: the failure hook queues a new record under
 	// always. It is registered before the recover below so a recovered
 	// panic's record is queued too.
@@ -177,9 +175,6 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 			if len(args) == 0 || args[0] == "tui" {
 				_ = tui.ShowFolderBoard(ctx, stdin, stdout, err.Error())
 			}
-			if c.tuiChild {
-				return bugreport.TUIChildRefused
-			}
 			return 1
 		}
 		if showsHostNotice(args) {
@@ -189,12 +184,12 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 			}
 		}
 	}
-	if !c.machineFacing(args) && startsSession(args) {
+	if !c.reopened && !c.machineFacing(args) && startsSession(args) {
 		if !startsControlCenter(args) {
 			c.crashNotices(ctx)
 		}
 		c.startCrashReports(ctx, crashReports, args)
-		if !c.tuiChild && crashPromptTerminal(&c) {
+		if crashPromptTerminal(&c) {
 			c.offerProblemReports(ctx)
 		}
 	}
@@ -203,14 +198,6 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		ctx, stopTelemetry = c.startTelemetry(ctx, args)
 		c.stopTelemetry = sync.OnceFunc(stopTelemetry)
 		defer c.stopTelemetry()
-	}
-	if c.tuiChild {
-		args = append(args[:1], args[2:]...)
-		// The in-tmux control centre ends with its pane (SIGHUP or a dead
-		// parent shell) instead of holding the project and the Web port.
-		var stopLifeline func()
-		ctx, stopLifeline = watchTUIChildLifeline(ctx)
-		defer stopLifeline()
 	}
 	if len(args) == 0 {
 		// No arguments follows the same validated startup path as `marshal tui`.
@@ -329,14 +316,6 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		}
 		c.reportFailure(args, err)
 		c.afterFailure(ctx, crashReports, args, err)
-		if c.tuiChild && ctx.Err() != nil {
-			return 0
-		}
-		if c.tuiChild && !c.tuiOpened {
-			if _, reportable := bugreport.AsReportable(err); !reportable {
-				return bugreport.TUIChildRefused
-			}
-		}
 		return exitCode(err)
 	}
 	return 0
@@ -423,7 +402,7 @@ func (c command) daemon(ctx context.Context) error {
 		if exclusionWarning != "" {
 			fmt.Fprintln(c.stderr, exclusionWarning)
 		}
-		fmt.Fprintln(c.stderr, "Marshal host is running for this project. Open the Board with `marshal board`, attach with `marshal tui --serve-host`, stop with Ctrl-C.")
+		fmt.Fprintln(c.stderr, "Marshal host is running for this project. Open it with `marshal` in another terminal or with `marshal board` in a browser. Stop it with Ctrl-C.")
 	}
 	err := app.ServeHost(run, c.root, app.HostAdapters{
 		StartBoard: func(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost) (app.HostBoard, error) {

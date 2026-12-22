@@ -10,23 +10,13 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // consentLaunch opens Marshal with no arguments in dir, answering the
 // consent screen with input; interactive says whether a terminal is there.
 func consentLaunch(t *testing.T, dir, input string, interactive bool) (stderr string, code int) {
 	t.Helper()
-	t.Setenv("TMUX", "")
-	stubLiveCentre(t)
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH", "1")
-	// tmux fails, so a launch that gets past setup stops right after it.
-	fake := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	t.Cleanup(tmux.ResetBinaryPath)
+	refuseHost(t)
 	previous := setupConsentInteractive
 	setupConsentInteractive = func(*command) bool { return interactive }
 	t.Cleanup(func() { setupConsentInteractive = previous })

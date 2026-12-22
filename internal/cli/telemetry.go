@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
@@ -18,9 +20,9 @@ func (c *command) machineCloudDir() (string, error) {
 
 func (c *command) startTelemetry(ctx context.Context, args []string) (context.Context, context.CancelFunc) {
 	noop := func() {}
-	// A control-center launcher owns this user-visible start. Its tmux child
-	// keeps reporting heartbeats after the terminal detaches.
-	child := c.tuiChild
+	// A terminal reports the start the owner made. The host it started, and a
+	// Board that reopens for another session, only keep the heartbeat.
+	reported := c.reopened || os.Getenv(app.HostStartedByClientEnv) == "1"
 	if len(args) > 0 && !reportsStart(args[0]) {
 		return ctx, noop
 	}
@@ -39,9 +41,7 @@ func (c *command) startTelemetry(ctx context.Context, args []string) (context.Co
 	if err != nil || (!st.TelemetryEnabled() && !st.TelemetryDisabled) {
 		return ctx, noop
 	}
-	if child {
-		// The child outlives the launcher once the terminal detaches, so it
-		// keeps the installation's heartbeat; the start is not reported twice.
+	if reported {
 		return ctx, cloud.StartInstallationHeartbeat(ctx, cfg, dir, cloudClientVersion(Version))
 	}
 	if !c.json && c.isInteractiveTerminal() && store.TakeTelemetryNotice(ctx) {
