@@ -183,33 +183,40 @@ func TestWebThreadShowsTheRealChat(t *testing.T) {
 	})
 }
 
-// A message sent while a reply runs is refused in the owner's words, on the
-// Home page's box and on the chat's own action, and is not kept for later.
-func TestWebMessageDuringAReplySaysWhy(t *testing.T) {
+// A message sent while a reply runs waits, on the Home page's box and on the
+// chat's own action: both say so, and it goes in when the reply is done.
+func TestWebMessageDuringAReplyWaitsAndSaysSo(t *testing.T) {
 	w, runtime := receiptTestWorkspace(t, "web-busy")
 	t.Cleanup(w.Close)
 	seedMarshalRunForReceiptTest(t, w, "work", marshal.Run{State: marshal.Dispatching, PlanID: "plan-1", PlanVersion: 1,
 		Tasks: []marshal.Task{{PlanTaskID: "one", Title: "One", Worker: "codex", State: marshal.Queued}}})
-	consoleThreadAttach(t, w, runtime.ProjectRoot(), newFakeChatTransport())
+	tr := newFakeChatTransport()
+	consoleThreadAttach(t, w, runtime.ProjectRoot(), tr)
 	t.Cleanup(w.stopNativeChat)
 	first := runTestAction(t, w, mustRunCapability(t, w, "run/chat.send"), "a0112233445566778899aabbccddeeff", webboard.SettingPayload{Text: "first"})
 	if r := w.webWorkCommand(first); r.Status != "done" {
 		t.Fatalf("first: %+v", r)
 	}
 	chatWaitFor(t, "the turn", func() bool { return len(consoleThreadTurns(w)) == 1 })
-	turn := consoleThreadTurns(w)[0]
 
-	const want = "Not sent: the Marshal is still replying; send it again when the reply is done."
+	const want = "Queued: the Marshal gets it when the current answer ends; Activity shows when it is in."
 	again := runTestAction(t, w, mustRunCapability(t, w, "run/chat.send"), "a1112233445566778899aabbccddeeff", webboard.SettingPayload{Text: "second"})
 	w.webWorkCommand(again)
-	if r := runReceipt(t, w, again); r.Status != "refused" || r.Result != want {
+	if r := runReceipt(t, w, again); r.Status != "applied" || r.Code != "queued_for_chat" || r.Result != want {
 		t.Fatalf("chat action: %+v", r)
 	}
-	if r := w.webDeliverChat("third"); r.Status != "refused" || r.Text != want {
+	if r := w.webDeliverChat("third"); r.Status != "queued" || r.Text != want {
 		t.Fatalf("Home box: %+v", r)
 	}
-	if got := consoleThreadTurns(w); len(got) != 1 || got[0] != turn {
-		t.Fatalf("a refused message was kept: %v", got)
+	if got := tr.sentTurns(); len(got) != 1 {
+		t.Fatalf("a message was sent into the running reply: %q", got)
+	}
+	for n := 2; n <= 3; n++ {
+		endTurn(w, tr)
+		chatWaitFor(t, "the next message", func() bool { return len(tr.sentTurns()) == n })
+	}
+	if got := tr.sentTurns(); !strings.HasSuffix(got[1], "second") || !strings.HasSuffix(got[2], "third") {
+		t.Fatalf("order: %q", got)
 	}
 }
 
