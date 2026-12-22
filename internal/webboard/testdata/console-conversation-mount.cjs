@@ -52,6 +52,7 @@ function page(hash) {
     Object.assign(Element.prototype, {
       value: "",
       removeAttribute(name) { delete this.attrs[name]; },
+      removeEventListener(name) { delete this.events[name]; },
       addEventListener(name, fn) {
         const prev = this.events[name];
         this.events[name] = event => { prev?.(event); fn(event); };
