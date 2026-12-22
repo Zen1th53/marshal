@@ -9,12 +9,12 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/memory/security"
@@ -53,6 +53,11 @@ const (
 	// The final text of a message past it is still displayed.
 	transcriptOpenDrafts = 8
 	transcriptIDBytes    = 128
+
+	// What a tool call does, the words of a note, and the end of an output.
+	transcriptDetailBytes = 200
+	transcriptNoteBytes   = 400
+	transcriptOutputBytes = 4096
 )
 
 var (
@@ -65,7 +70,8 @@ var (
 
 // SessionTranscriptRecord is one displayed step of a conversation. It has
 // either a Turn with a State or an Event. Seq starts at 1 in each session and
-// has no holes. Text is masked. Tool arguments and output, provider
+// has no holes. Text is masked. Of a tool call there is one line of what it does
+// and the end of what it printed, both masked first. Other provider
 // diagnostics, the provider's session identity and costs are never in it.
 type SessionTranscriptRecord struct {
 	Session    string
@@ -79,11 +85,12 @@ type SessionTranscriptRecord struct {
 	// empty. The agent did not finish that answer.
 	CutBy string
 	// Carried is a record of an earlier conversation, repeated here so that the
-	// owner sees it. The provider of this one knows nothing of it.
+	// owner sees it. The provider of this one was not there; see goOnFrom.
 	Carried    bool
 	OtherModel bool                 // of a session: another model answers from here on
 	Usage      *chattransport.Usage // of a result; nil when it is not known
-	Shortened  bool                 // the end of the text was left out
+	Shortened  bool                 // the end of the text was left out; of a tool result, the beginning of the output
+	control.JournalNote
 }
 
 // SessionTranscriptPage is what a reader needs to catch up; see
@@ -102,6 +109,9 @@ type transcriptPayload struct {
 	State     TranscriptTurnState `json:"state,omitempty"`
 	CutBy     string              `json:"cut_by,omitempty"`
 	Carried   bool                `json:"carried,omitempty"`
+	At        *time.Time          `json:"at,omitempty"`       // of a carried record: when it was said
+	Pictures  int                 `json:"pictures,omitempty"` // of a carried turn
+	Left      int                 `json:"left,omitempty"`     // of a hand-over: turns the provider was not told
 	Event     string              `json:"event,omitempty"`
 	Message   string              `json:"message,omitempty"`
 	Tool      string              `json:"tool,omitempty"`
@@ -109,9 +119,21 @@ type transcriptPayload struct {
 	Text      string              `json:"text,omitempty"`
 	Failed    bool                `json:"failed,omitempty"`
 	Shortened bool                `json:"shortened,omitempty"`
-	NewModel  bool                `json:"other_model,omitempty"` // its name is not kept
+	NewModel  bool                `json:"other_model,omitempty"`
 	Output    *int64              `json:"output_tokens,omitempty"`
 	ModelMs   *int64              `json:"model_ms,omitempty"`
+
+	// Records from before these existed have none of them.
+	Input        *int64 `json:"input_tokens,omitempty"`
+	CacheRead    *int64 `json:"cache_read_tokens,omitempty"`
+	CacheWrite   *int64 `json:"cache_write_tokens,omitempty"`
+	FirstWordsMs *int64 `json:"first_words_ms,omitempty"`
+	Engine       string `json:"engine,omitempty"`
+	Model        string `json:"model,omitempty"` // of a session or a result
+	Note         string `json:"note,omitempty"`
+	Detail       string `json:"detail,omitempty"`
+	Quiet        string `json:"quiet,omitempty"`
+	ToolOutput   string `json:"tool_output,omitempty"`
 }
 
 // SessionTranscript records the displayed conversation of one session. It
@@ -130,10 +152,11 @@ type SessionTranscript struct {
 	journal *hostlog.Store
 	session string
 	secrets func() []string
+	engine  string // the provider that answers here; set before the first record
 
 	mu         sync.Mutex
 	generation uint64 // the newest one seen
-	model      string // the last one a provider process named; never stored
+	model      string // the last one a provider process named, masked
 	open       int    // queued and running turns
 	running    int
 	turns      map[string]*transcriptTurn
@@ -147,6 +170,8 @@ type transcriptTurn struct {
 	tools      map[string]bool // true while the call has no result
 	drafts     []*transcriptDraft
 	carried    bool
+
+	began, spoke time.Time // zero when this host did not see it
 }
 
 // transcriptDraft is a streamed message without its final text.
@@ -218,28 +243,6 @@ func (s *SessionTranscript) CutTurn(ctx context.Context, generation uint64, turn
 	return s.recordTurn(ctx, generation, turn, TranscriptInterrupted, mode)
 }
 
-// Carry repeats the records of one ended turn of another conversation here.
-func (s *SessionTranscript) Carry(ctx context.Context, generation uint64, records []hostlog.TranscriptRecord) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	// Ten of the largest records fit into one append.
-	for batch := range slices.Chunk(records, 10) {
-		entries := make([]hostlog.TranscriptEntry, len(batch))
-		for i, r := range batch {
-			p, err := decodeTranscript(r)
-			if err != nil {
-				return err
-			}
-			p.Carried = true
-			entries[i] = transcriptEntry(p, generation, true)
-		}
-		if _, err := s.append(ctx, entries); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // said reports whether anything was said in this conversation itself.
 func (s *SessionTranscript) said() bool {
 	s.mu.Lock()
@@ -297,7 +300,10 @@ func (s *SessionTranscript) recordTurn(ctx context.Context, generation uint64, t
 	stored.Turn, stored.State, stored.CutBy = turn.ID, state, cutBy
 	records, err := s.append(ctx, append(entries, transcriptEntry(stored, generation, true)))
 	if err == nil {
-		s.turns[turn.ID].digest = &digest
+		t = s.turns[turn.ID]
+		if t.digest = &digest; state == TranscriptRunning {
+			t.began = time.Now()
+		}
 	}
 	return records, err
 }
@@ -326,10 +332,13 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 	}
 	shown := running
 	var before []hostlog.TranscriptEntry
+	model := transcriptLine(s.mask, e.Model+e.Answered, transcriptIDBytes) // an event has one of them
 	switch e.Kind {
 	case chattransport.EventSession:
-		p.Turn, shown = "", current
-		p.NewModel = current && s.model != "" && e.Model != "" && e.Model != s.model
+		p.Turn, shown, p.Model = "", current, model
+		if p.NewModel = current && s.model != "" && model != "" && model != s.model; p.NewModel {
+			p.Note, p.Detail = control.NoteModel, "The model changed: "+s.model+" → "+model
+		}
 	case chattransport.EventExit:
 		if !running {
 			// An idle process ended. While another turn runs, an exit without
@@ -340,12 +349,28 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		p.Failed = e.IsError
 		if u := o.Usage; u != nil {
 			p.Output, p.ModelMs = u.OutputTokens, u.ModelMs
+			p.Input, p.CacheRead, p.CacheWrite = u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens
+		}
+		if running {
+			p.Engine, p.Model = s.engine, model
+			if took := t.spoke.Sub(t.began).Milliseconds(); !t.began.IsZero() && !t.spoke.IsZero() && took >= 0 {
+				p.FirstWordsMs = &took
+			}
 		}
 	case chattransport.EventError:
+		if e.Note != "" {
+			p.Note, p.Detail = e.Note, transcriptLine(s.mask, e.Text, transcriptNoteBytes)
+			if !running && current {
+				// It is about the conversation. An error without a running turn
+				// would stop a display, and a session record does not.
+				p.Event, p.Turn, shown = string(chattransport.EventSession), "", true
+			}
+		}
 	case chattransport.EventTextDelta:
 		if !running {
 			return nil, nil
 		}
+		t.speaks(o.At, e.Text)
 		return s.stream(ctx, id, t, *e, o.Generation)
 	case chattransport.EventText:
 		if e.IsError {
@@ -355,27 +380,60 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		}
 		p.Message = transcriptID(e.MessageID)
 		p.Text, p.Shortened = s.mask(e.Text)
-		shown = shown && p.Text != ""
+		if shown = shown && p.Text != ""; shown {
+			t.speaks(o.At, p.Text)
+		}
 	case chattransport.EventToolUse:
 		p.Tool, p.ToolName, p.Message = transcriptID(e.ToolID), transcriptName(e.ToolName), transcriptID(e.MessageID)
 		if shown {
 			_, known := t.tools[p.Tool]
 			shown = !known && len(t.tools) < transcriptTurnTools
 		}
+		p.Note, p.Quiet, p.Detail = e.Note, e.Quiet, transcriptLine(s.mask, e.Detail, transcriptDetailBytes)
 	case chattransport.EventToolResult:
 		p.Tool, p.Failed = transcriptID(e.ToolID), e.IsError
 		shown = shown && t.tools[p.Tool]
+		p.ToolOutput, p.Shortened = s.tail(e.EventRecord)
 	default:
 		p.Event, shown = "unknown", false
 	}
 	if running && (e.Kind == chattransport.EventExit || e.Kind == chattransport.EventResult) {
 		before = s.flush(id, t, o.Generation)
 	}
-	records, err := s.append(ctx, append(before, transcriptEntry(p, o.Generation, shown)))
-	if err == nil && e.Kind == chattransport.EventSession && current && e.Model != "" {
-		s.model = e.Model
+	return s.append(ctx, append(before, transcriptEntry(p, o.Generation, shown)))
+}
+
+// speaks notes when the first words of an answer came.
+func (t *transcriptTurn) speaks(at time.Time, text string) {
+	if at.IsZero() {
+		at = time.Now()
 	}
-	return records, err
+	if t.spoke.IsZero() && text != "" {
+		t.spoke = at
+	}
+}
+
+// tail is the end of an output for the record. All of it is masked first: a cut
+// could leave half of a secret, which nothing recognizes.
+func (s *SessionTranscript) tail(r chattransport.EventRecord) (text string, cut bool) {
+	text, _ = s.mask(r.Output)
+	if over := len(text) - transcriptOutputBytes; over > 0 {
+		for over < len(text) && !utf8.RuneStart(text[over]) {
+			over++
+		}
+		return text[over:], true
+	}
+	return text, r.OutputCut
+}
+
+// transcriptLine masks a whole text and then makes one short line of it.
+func transcriptLine(mask func(string) (string, bool), text string, limit int) string {
+	text, _ = mask(strings.ToValidUTF8(text, ""))
+	text = chattransport.OneLine(text, 0)
+	if len(text) > limit {
+		text = strings.TrimSpace(cutTranscript(text, limit-len("…"))) + "…"
+	}
+	return text
 }
 
 // append stores entries and only then moves the state. The caller holds mu.
@@ -412,6 +470,9 @@ func (s *SessionTranscript) apply(p transcriptPayload, generation uint64) {
 			t.stored = transcriptPayload{Text: p.Text, Shortened: p.Shortened}
 		}
 		return
+	}
+	if p.Event == string(chattransport.EventSession) && p.Model != "" && !p.Carried {
+		s.model = p.Model
 	}
 	t := s.turns[p.Turn]
 	if t == nil {
@@ -561,12 +622,16 @@ func (s *SessionTranscript) known() []string {
 
 // mask cleans a complete text, replaces secrets and then bounds it.
 func (s *SessionTranscript) mask(text string) (string, bool) {
+	return s.maskWithin(text, transcriptTextBytes)
+}
+
+func (s *SessionTranscript) maskWithin(text string, limit int) (string, bool) {
 	firewall := security.NewFirewall(security.FirewallConfig{CanarySecrets: s.known()})
 	text, _ = firewall.Redact(redaction.RedactBoardLinks(cleanTranscript(text)))
-	if len(text) <= transcriptTextBytes {
+	if len(text) <= limit {
 		return text, false
 	}
-	return cutTranscript(text, transcriptTextBytes), true
+	return cutTranscript(text, limit), true
 }
 
 // plain reports whether whole lines of an unfinished message can be stored:
@@ -655,6 +720,9 @@ func transcriptRecords(stored []hostlog.TranscriptRecord) ([]SessionTranscriptRe
 			return nil, err
 		}
 		record := SessionTranscriptRecord{Session: r.Session, Seq: r.TranscriptSeq, Generation: r.Generation, At: r.At, State: p.State, CutBy: p.CutBy, Carried: p.Carried, OtherModel: p.NewModel, Shortened: p.Shortened}
+		if p.At != nil {
+			record.At = *p.At
+		}
 		if p.State != "" {
 			record.Turn = chattransport.Turn{ID: p.Turn, Text: p.Text, Owner: true}
 		} else {
@@ -662,8 +730,14 @@ func transcriptRecords(stored []hostlog.TranscriptRecord) ([]SessionTranscriptRe
 				TurnID: p.Turn, Kind: chattransport.EventKind(p.Event), MessageID: p.Message, Text: p.Text,
 				ToolID: p.Tool, ToolName: p.ToolName, IsError: p.Failed,
 			}
-			if p.Output != nil || p.ModelMs != nil {
-				record.Usage = &chattransport.Usage{OutputTokens: p.Output, ModelMs: p.ModelMs}
+			record.JournalNote = control.JournalNote{Note: p.Note, Detail: control.Text(p.Detail), Quiet: p.Quiet,
+				Output: control.Text(p.ToolOutput), HasOutput: p.ToolOutput != "", Engine: p.Engine, FirstWordsMs: p.FirstWordsMs}
+			if p.Event == string(chattransport.EventResult) {
+				record.Model = p.Model
+			}
+			used := chattransport.Usage{OutputTokens: p.Output, ModelMs: p.ModelMs, InputTokens: p.Input, CacheReadTokens: p.CacheRead, CacheWriteTokens: p.CacheWrite}
+			if used != (chattransport.Usage{}) {
+				record.Usage = &used
 			}
 		}
 		out = append(out, record)

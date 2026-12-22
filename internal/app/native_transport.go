@@ -4,13 +4,10 @@ import (
 	"context"
 	"errors"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
-	"github.com/Zen1th53/marshal/internal/chattransport"
-	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/workerenv"
@@ -61,7 +58,9 @@ type HostChatLaunch struct {
 	HostLaunch
 	// Conversation is the host's ID of the conversation that was open last, or
 	// empty. It is continued only when ProviderSession continues the same session
-	// of the provider, or when that conversation has no session yet.
+	// of the provider, or when that conversation has no session yet. Otherwise the
+	// one that opens goes on with it: it repeats its turns and the provider is
+	// told about them.
 	Conversation string
 	// WorkMode is the project's work mode that everything in this launch was
 	// prepared for, or empty when that is not certain; see ChatWorkMode.
@@ -159,6 +158,10 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 	if l.ID = sessions.continued(l); left != nil && l.ID == left.session.ID() && l.ProviderSession == "" {
 		l.ID = "" // the provider never named it, so it cannot go on
 	}
+	l.Follows = sessions.followed(l)
+	if l.Follows == "" && left != nil && l.ID != left.session.ID() {
+		l.Follows = left.session.ID()
+	}
 	session, fresh, err := sessions.start(ctx, l.HostLaunch)
 	if err != nil {
 		if session != nil && fresh {
@@ -173,8 +176,8 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 	}
 	n.left = nil
 	n.mu.Unlock()
-	if fresh && left != nil && left.session.ID() != session.ID() {
-		session.takeOverFrom(ctx, left)
+	if fresh && l.Follows != "" {
+		session.takeWaiting(ctx, l.Follows)
 	}
 	view := newHostChat(session)
 	if fresh {
@@ -224,6 +227,17 @@ func (s *HostSessions) continued(l HostChatLaunch) string {
 	return id
 }
 
+// followed is the Marshal's conversation that was open last, when the launch goes
+// on with it in another one: the provider changed, or it cannot continue its own
+// session. It is empty when the launch names none, as for a new conversation.
+func (s *HostSessions) followed(l HostChatLaunch) string {
+	before, ok := s.conversation(l.Conversation)
+	if !ok || before.ID == l.ID || before.Role == HostRoleSession || s.isOpen(before.ID) {
+		return ""
+	}
+	return before.ID
+}
+
 // StopNativeChat ends the Marshal's conversation: its provider process and what
 // that was started with. The history and the waiting messages stay.
 func (n *NativeTransport) StopNativeChat() error {
@@ -263,38 +277,6 @@ func (n *NativeTransport) stopChat(mode string) (cut bool, err error) {
 	}
 	n.forget(chat)
 	return cut, err
-}
-
-// takeOverFrom brings what the owner would miss of the conversation before: the
-// answer that was cut off, and the messages that never went out. The agent gets
-// only those messages.
-func (c *HostSession) takeOverFrom(ctx context.Context, left *leftConversation) {
-	ctx, cancel := saveContext(ctx)
-	defer cancel()
-	if left.turn != "" {
-		shown, err := c.sessions.shown(ctx, left.session.ID())
-		if err == nil {
-			shown = slices.DeleteFunc(shown, func(r hostlog.TranscriptRecord) bool { return r.Turn != left.turn })
-			err = c.transcript.Carry(ctx, c.State().Conversation.Generation, shown)
-		}
-		c.fail(err)
-	}
-	waiting, err := left.session.queue.Open(ctx)
-	c.fail(err)
-	for _, m := range waiting {
-		if m.Notice || m.Held || m.State != hostlog.MessageIntent || len(left.session.picturesOf(m.ID)) > 0 {
-			continue // it stays in the conversation it was written in
-		}
-		// Saved here first, so that it cannot get lost. The other conversation
-		// is closed and sends nothing.
-		if _, err := c.Send(ctx, HostMessage{ID: chattransport.NewTurn("").ID, Text: string(m.Text)}); err != nil {
-			c.fail(err)
-			break
-		}
-		_, err := left.session.queue.Remove(ctx, m.ID, m.Revision)
-		c.fail(err)
-	}
-	c.publish()
 }
 
 func (n *NativeTransport) Close() error {

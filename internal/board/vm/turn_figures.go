@@ -54,6 +54,7 @@ type RecordDetail struct {
 	At           time.Time // zero when it is not known
 	Note         string
 	Detail       string
+	Quiet        string // read or search
 	HasOutput    bool
 	OutputCut    bool
 	Engine       string

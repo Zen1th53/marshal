@@ -635,3 +635,15 @@ func TestChoiceWaitsForTheList(t *testing.T) {
 		t.Errorf("%v %+v", err, d.now().Model)
 	}
 }
+
+// The model of a conversation has one name for every surface: the launch's until
+// the provider says its own, then the full one of the provider.
+func TestSessionFactsNameTheModel(t *testing.T) {
+	got := launchNames(HostLaunch{Provider: "claude", Args: []string{"--model", "opus", "--effort=high", "--", "--model", "no"}})
+	if got != (startedWith{"opus", "high"}) {
+		t.Fatalf("the launch names %+v", got)
+	}
+	if got := launchNames(HostLaunch{Provider: "claude", Args: []string{"--effort", "high"}, Env: []string{"CLAUDE_CODE_EFFORT_LEVEL=low"}}); got != (startedWith{}) {
+		t.Fatalf("a level that the environment replaces is named: %+v", got)
+	}
+}

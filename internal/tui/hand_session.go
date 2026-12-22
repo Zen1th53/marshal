@@ -449,8 +449,13 @@ func (s *handSession) recordLocked(r control.JournalRecord) {
 				s.noteAtLocked(chat.Error, at, text)
 			}
 		}
-	case chattransport.EventError:
-		s.noteAtLocked(chat.Error, at, text)
+	case chattransport.EventError, chattransport.EventSession:
+		switch {
+		case r.Note != "":
+			s.noteAtLocked(chat.Note, at, string(r.Detail))
+		case kind == chattransport.EventError:
+			s.noteAtLocked(chat.Error, at, text)
+		}
 	case chattransport.EventExit:
 		s.endLocked()
 		s.noteAtLocked(chat.Note, at, s.name+" has ended here. Your next message starts it again with this conversation.")
