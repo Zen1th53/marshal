@@ -1019,7 +1019,7 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 		w.terminal.Restore()
 		w.reportActiveTmuxSessions()
 		if w.attachedWindow() {
-			fmt.Fprintln(w.out, leftHostNote)
+			fmt.Fprintln(w.out, LeftHostNote)
 		} else {
 			fmt.Fprintln(w.out, "Exiting MARSHAL terminal workspace. Any durable session data is preserved.")
 		}

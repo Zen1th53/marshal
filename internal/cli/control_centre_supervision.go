@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -485,6 +486,12 @@ func (c *command) controlCentreExit(root, instance string, result error, recorde
 	}
 	if result != nil {
 		return result
+	}
+	if recorded && app.ProjectHeldElsewhere(root) {
+		// Only this window ended. Another process still holds the project: the
+		// Marshal host with its work.
+		fmt.Fprintln(c.stderr, tui.LeftHostNote)
+		return nil
 	}
 	if recorded {
 		fmt.Fprintln(c.stderr, "Marshal stopped; nothing is left running. Your work is kept. Run marshal here to start again.")
