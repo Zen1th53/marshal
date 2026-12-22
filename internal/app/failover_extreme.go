@@ -470,6 +470,12 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	t.ProviderFailovers++
 	t.ProviderFailoverPending = true
 	t.FailoverBrief = dispatch.Handle.Request().Brief
+	// The moved build is a new launch: under the old key it is refused,
+	// because that worker already ran. A worker whose exit is not proven
+	// keeps its key, so no second one starts beside it.
+	if j := run.SlotIndex(t.LaunchKey); j < 0 || !run.Slots[j].Active() {
+		t.LaunchKey = ""
+	}
 	run.Operation = nil
 	if run.CloseAuthorization != nil {
 		run.CloseAuthorization.Voided = true
