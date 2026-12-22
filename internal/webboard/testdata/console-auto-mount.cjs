@@ -275,3 +275,98 @@ test("missing sources, skipped review and session loss never expose active contr
   p.env.loseSession();
   assert.ok(!p.auto.firstChild);
 });
+
+// What the Board shows once an Auto goal is delivered: the closed run stays,
+// its stages are done and the "What next?" card asks for the next goal.
+function delivered(p) {
+  const f = p.frame;
+  f.top.state = "DONE";
+  f.console = {mode: "auto", run: "done-unchecked", attention: {kind: "decision"}};
+  f.nowLine = {work: "1 of 1 tasks merged · delivered to main"};
+  f.plan = {title: "1 task", done: 1, total: 1, stages: [{name: "merge", state: "done"}]};
+  f.decision = {kind: "next", title: "What next?", summary: "Done: 1 of 1 task verified and merged.", revision: "next:run", choices: [{id: "card.choose", value: "next:n", key: "⏎", label: "New goal"}]};
+  f.act.tokens["choice:card.choose/next:n"] = "new-goal";
+  f.settingsActions.capabilities = [];
+}
+
+test("a delivered Auto goal keeps a message box for the next one, also after a reload", async () => {
+  const p = board();
+  await p.enter();
+  const box = p.auto.querySelector("textarea");
+  box.value = "Half a thought";
+  delivered(p);
+  p.show();
+  const fields = () => p.auto.all("textarea").filter(b => !b.closest("[hidden]"));
+  assert.ok(fields().length === 1 && fields()[0] === box, "no field on the What next? card");
+  assert.equal(box.value, "Half a thought", "the words typed during the delivery were lost");
+  assert.equal(p.auto.querySelector("h2").textContent, "Done, unchecked.");
+  assert.doesNotMatch(p.auto.textContent, /needs you/);
+  assert.ok(p.card().contains(p.button("New goal")));
+  assert.ok(!p.button("Stop"));
+
+  // New goal puts the card away. The field stays and takes the goal.
+  p.env.post = () => reply({status: "done"});
+  await p.ready();
+  p.button("New goal").click();
+  await p.ready();
+  assert.deepEqual([p.posts[0].choice, p.posts[0].value], ["card.choose", "next:n"]);
+  delete p.frame.decision;
+  delete p.frame.console.attention;
+  p.show();
+  assert.ok(fields().length === 1 && fields()[0] === box);
+  assert.equal(box.getAttribute("aria-label"), "Tell Marshal the next goal");
+  assert.ok(!box.disabled);
+  p.env.post = () => reply({status: "sent"});
+  box.value = "Add a --version flag";
+  box.key("Enter");
+  await p.ready();
+  assert.equal(p.posts.length, 2);
+  assert.deepEqual([p.posts[1].action, p.posts[1].text, p.posts[1].token], ["say", "Add a --version flag", "note"]);
+  assert.equal(box.value, "");
+
+  const again = board();
+  delivered(again);
+  delete again.frame.decision;
+  delete again.frame.console.attention;
+  again.show();
+  await again.enter();
+  assert.equal(again.auto.all("textarea").filter(b => !b.closest("[hidden]")).length, 1, "no field after a reload");
+
+  // The next goal is a run again: the same field takes notes.
+  again.frame.top.state = "RUNNING";
+  again.frame.top.run = "run-2";
+  again.frame.console.run = "working";
+  again.show();
+  assert.equal(again.auto.querySelector("textarea").getAttribute("aria-label"), "Add a note for Marshal");
+});
+
+test("a task count is progress, never the goal", async () => {
+  const p = board();
+  p.frame.plan = {title: "3 tasks", done: 1, total: 3, stages: [{name: "merge", state: "todo"}]};
+  p.show();
+  await p.enter();
+  const name = p.auto.querySelector("h3");
+  assert.equal(name.textContent, "1 of 3 tasks merged");
+  assert.match(p.auto.querySelector("ol").textContent, /^DeliverPending$/);
+  // A task that needed no merge of its own: the words follow at once.
+  p.frame.tasks = [{id: "T1", state: "merged", note: "already on the branch"}];
+  p.show();
+  assert.equal(name.textContent, "1 of 3 tasks complete");
+  p.frame.tasks = [];
+  p.frame.plan.title = "3 tasks across 2 runs";
+  p.frame.plan.done = 2;
+  p.show();
+  assert.equal(name.textContent, "2 of 3 tasks merged");
+  delivered(p);
+  p.show();
+  assert.ok(name.hidden, "the line below already says what was delivered");
+  assert.match(p.auto.querySelector("p").textContent, /1 of 1 tasks merged · delivered to main/);
+  // Before a run the plan carries the goal's own words.
+  delete p.frame.decision;
+  p.frame.top.run = "";
+  p.frame.console = {mode: "auto", run: "planning"};
+  p.frame.plan = {title: "Add a --version flag", stages: []};
+  p.show();
+  assert.equal(name.textContent, "Add a --version flag");
+  assert.ok(!name.hidden);
+});
