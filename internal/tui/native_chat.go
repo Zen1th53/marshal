@@ -461,6 +461,9 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	if hosted, ok := tr.(*hostChatView); ok {
 		w.observeHostedChat(hosted)
 	}
+	if hostedConversation(tr) != "" {
+		w.consoleThreadCurrent() // every surface names the model from it
+	}
 	// From here on nothing is missed: a turn that ended before the pump runs
 	// would leave the question it asked unread.
 	events := tr.Events()
@@ -574,6 +577,9 @@ func failedToolReason(text string, knownSecrets []string) string {
 // widget changed: an idle chat costs no frames.
 func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattransport.Transport) {
 	now := time.Now()
+	if !e.At.IsZero() {
+		now = e.At.Local() // told again, from the journal
+	}
 	var toolFailure string
 	if e.IsError || e.Kind == chattransport.EventError || e.Kind == chattransport.EventExit {
 		w.mu.RLock()
@@ -1423,11 +1429,16 @@ func chatStyle(th *Theme) chat.Style {
 // nativeChatFrame paints the chat in cols×rows.
 func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, int, bool) {
 	above := w.composerRows(boardVisual{theme: th}, cols, min(12, rows-5))
+	live := w.v2LiveChat()
+	model := live.Model
+	if live.Hosted {
+		model, _ = live.runs()
+	}
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
 	state := w.chat.status
-	if state == "live" && w.chat.model != "" {
-		state = w.chat.model
+	if state == "live" && model != "" {
+		state = model
 	}
 	w.chat.view.SetHeader(chat.Header{Provider: w.chat.provider, Role: "structured", State: state})
 	lines, r, c := w.chat.view.Render(cols, rows-len(above), chatStyle(th))

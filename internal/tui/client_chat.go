@@ -200,8 +200,17 @@ func (c *clientChat) pause(d time.Duration) bool {
 // chatNote is a line of Marshal's own in the drawn chat, not of the provider.
 const chatNote chattransport.EventKind = "marshal_note"
 
-// events is one record of the journal as the drawn chat knows it.
+// events is one record of the journal as the drawn chat knows it, with the time
+// at which it was written.
 func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
+	events := c.drawn(r)
+	for i := range events {
+		events[i].At = r.At
+	}
+	return events
+}
+
+func (c *clientChat) drawn(r control.JournalRecord) []chattransport.Event {
 	id, text := string(r.Turn), string(r.Text)
 	switch r.State {
 	case "running":

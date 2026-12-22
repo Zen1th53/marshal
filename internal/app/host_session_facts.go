@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"time"
@@ -185,6 +186,16 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 	out.Mode = shownChoices(facts.Mode.Current, chosen[chattransport.OptionMode], facts.Mode.List, func(m chattransport.ModeOption) control.Choice {
 		return control.Choice{ID: control.Ref(m.ID), Name: m.Name, Meaning: control.Text(m.Meaning), Forbidden: m.Forbidden}
 	})
+
+	model, level := cmp.Or(facts.Model.Exact, facts.Model.Current), facts.Level.Current
+	if chosen[chattransport.OptionModel] == "" {
+		// Nobody changed what the conversation was started with.
+		model = cmp.Or(model, driver.started.model)
+		if facts.Level.List == nil {
+			level = cmp.Or(level, driver.started.level)
+		}
+	}
+	out.RunsModel, out.RunsLevel = shownRef(model), shownRef(level)
 
 	if c := facts.Context; c.Used != nil || c.Size != nil {
 		out.Context = &control.ContextReading{Used: c.Used, Size: c.Size, At: c.At}

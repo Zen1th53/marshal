@@ -112,6 +112,9 @@ type ModelFacts struct {
 	Current  string // the ID
 	List     []ModelOption
 	ChosenBy ChosenBy
+	// Exact is the full name of the present model when Current is only a short
+	// name for it, such as "default".
+	Exact string
 }
 
 type ModelOption struct{ ID, Name string }

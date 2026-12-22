@@ -816,6 +816,12 @@ type SessionFacts struct {
 	Model    Choices
 	Level    Choices // for the current model
 	Mode     Choices
+	// RunsModel and RunsLevel are what every surface names as the model and the
+	// level of the conversation: what the provider last said, the model by its
+	// full name, and until it has said it, what the conversation was started
+	// with. Empty is unknown.
+	RunsModel Ref `json:",omitempty"`
+	RunsLevel Ref `json:",omitempty"`
 
 	Context *ContextReading
 	Usage   *UsageReading

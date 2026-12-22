@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -376,5 +377,32 @@ func TestV2MarshalPlannerResets(t *testing.T) {
 			resets[1] != (vm.LimitReset{At: five.Add(time.Minute), PercentLeft: 100}) {
 			t.Fatalf("overlapping planner windows = %d, %+v", left, resets)
 		}
+	}
+}
+
+// A conversation in the host is named by what the host says, never by the model
+// a worker was checked with or by the launch.
+func TestHostedMarshalIsNamedByTheHost(t *testing.T) {
+	now := time.Now()
+	in := v2MarshalIn{Now: now, Probed: true, Probe: v2Probe{Lead: "claude"},
+		Chat:      v2Chat{Live: true, Hosted: true, Provider: "claude", Args: []string{"--model", "opus", "--effort", "high"}},
+		Providers: map[string]store.ProviderStatus{"claude": {Provider: "claude", Model: "claude-sonnet-5-5", VerifiedAt: now}},
+		Quotas:    map[string]usage.Quota{"claude": {Provider: "claude", Model: "claude-sonnet-5-5"}}}
+	if m := buildV2Marshal(in); m.Model != "" || m.Effort != "" || m.ContextPct != -1 {
+		t.Fatalf("before the host said anything: %+v", m)
+	}
+	used, size := int64(50_000), int64(200_000)
+	in.Chat.Facts = &control.SessionFacts{RunsModel: "claude-opus-5-5", RunsLevel: "medium", Context: &control.ContextReading{Used: &used, Size: &size}}
+	if m := buildV2Marshal(in); m.Model != "Opus 5.5" || m.Effort != "medium" || m.ContextUsed != 50_000 || m.ContextWindow != 200_000 || m.ContextPct != 25 {
+		t.Fatalf("with the host's facts: %+v", m)
+	}
+	// The owner chose another model in the conversation.
+	in.Chat.Facts = &control.SessionFacts{RunsModel: "claude-haiku-5-5"}
+	if m := buildV2Marshal(in); m.Model != "Haiku 5.5" || m.Effort != "" {
+		t.Fatalf("after a choice: %+v", m)
+	}
+	in.Chat = v2Chat{}
+	if got := in.marshalModel("claude"); got != "" {
+		t.Fatalf("with no chat and no choice the Marshal is named %q", got)
 	}
 }
