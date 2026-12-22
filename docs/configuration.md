@@ -365,7 +365,7 @@ project. Closing a Board leaves the background Marshal and the Web Board
 running. Board buttons and Board links need a local secret, which
 Marshal creates by itself in a private file in your home folder
 (`~/.marshal-operator/credential`); you do nothing. Marshal never passes that
-secret to a provider, in either edition. The governed edition also tests, when
+secret to a provider, in either edition. It refuses agents' requests that name the folder. The default edition does not contain a hostile agent; the governed edition does close the folder to workers. The governed edition also tests, when
 the host starts, that workers cannot reach its control sockets, and accepts
 the secret only after that test has passed. If the test fails or cannot run,
 you can still watch the run, and the host says why buttons are off.

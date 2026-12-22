@@ -688,9 +688,11 @@ func (w *Workspace) deliverAskAnswer(ctx context.Context, rec askRecord, label s
 		}
 		return w.persistAskAdmission(rec)
 	}
-	w.chat.mu.Lock()
-	tr := w.chat.tr
-	w.chat.mu.Unlock()
+	if w.chatBinding.modeChanging() {
+		// The chat is about to close; the answer waits for the next one.
+		return chattransport.ErrTurnBusy
+	}
+	tr := w.chatNow()
 	if tr == nil {
 		return errors.New("no Marshal chat is open")
 	}
@@ -1064,28 +1066,58 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 }
 
 // startQueuedLocalAsk sends a queued answer once the Marshal is free. The
-// receipt stays bound to the chat it was given in.
+// receipt stays bound to the chat it was given in. Only when a change of the
+// work mode replaced that chat meanwhile does the answer go to the new one.
 func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding) {
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		tick := time.NewTicker(sayPoll)
 		defer tick.Stop()
+		changed := false
 		for {
+			if w.chatBinding.modeChanging() {
+				changed = true
+			}
 			select {
 			case <-ctx.Done():
 				return
 			case <-tick.C:
 			}
-			w.chat.mu.Lock()
-			tr := w.chat.tr
-			w.chat.mu.Unlock()
-			if w.marshalAnswering(tr) {
+			tr := w.chatNow()
+			if w.chatBinding.modeChanging() || w.marshalAnswering(tr) {
 				continue
+			}
+			if changed && tr != nil {
+				if _, same := w.assignedAskReceiver(req.Launch); !same {
+					w.answerNextChat(ctx, req)
+					return
+				}
 			}
 			if w.answerLocalAsk(ctx, req, true).Status != app.OwnerAnswerQueued {
 				return
 			}
 		}
 	})
+}
+
+// answerNextChat gives a queued answer to the chat that a change of the work mode
+// put in the place of the one that asked. The new chat does not know the
+// question, so it comes along. The message is a note of Marshal: the question is
+// not the owner's words and gives no authority.
+func (w *Workspace) answerNextChat(ctx context.Context, req askAnswerBinding) {
+	ledger := w.askLedger()
+	ledger.answerMu.Lock()
+	defer ledger.answerMu.Unlock()
+	ledger.mu.Lock()
+	rec := ledger.records[req.ID]
+	if rec == nil || rec.Status != askStatusOpen || !rec.RequestReceipt.IsQueued() {
+		ledger.mu.Unlock()
+		return
+	}
+	question, label := rec.Question, rec.RequestReceipt.Label
+	ledger.mu.Unlock()
+	if w.sayAs(ctx, fmt.Sprintf("Before the work mode changed, the owner was asked %q and answered %q.", question, label), true) != 0 {
+		w.admitAskAnswered(ledger, rec, label)
+	}
 }
 
 // admitAskAnswered marks rec answered once the receiver durably admitted
@@ -1164,6 +1196,9 @@ func (w *Workspace) answerAskChoice(card *askCard, i int) {
 		Actor:    "owner:tui",
 		Choice:   i,
 	})
+	if w.sayStillInHost(r.Err) {
+		return
+	}
 	if r.Status != app.OwnerAnswerQueued && r.Err != nil && w.outputSeq.Load() == seq {
 		// Never leave the owner at a card that did nothing.
 		w.setOutput("The answer was not sent: "+r.Err.Error(), true)

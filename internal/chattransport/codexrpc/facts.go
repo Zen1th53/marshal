@@ -126,7 +126,7 @@ func (g *generation) learned(p part, apply func(*knowledge)) {
 	k.listLocked()
 	g.s.mu.Unlock()
 	if lost != "" {
-		g.event(nil, chattransport.Event{Kind: chattransport.EventError, Text: "Codex no longer offers the model " + lost + ", so it is not used"})
+		g.event(nil, chattransport.Event{Kind: chattransport.EventError, Text: "Codex no longer offers the model " + lost + ", so it is not used", EventRecord: chattransport.EventRecord{Note: chattransport.NoteModel}})
 	}
 	g.publish(false)
 }
@@ -488,10 +488,8 @@ func (g *generation) signedOver() {
 func (g *generation) counted(m Message) {
 	var in struct {
 		Usage struct {
-			Total struct {
-				Output *int64 `json:"outputTokens"`
-			} `json:"total"`
-			Last struct {
+			Total counts `json:"total"`
+			Last  struct {
 				All *int64 `json:"totalTokens"`
 			} `json:"last"`
 			Size *int64 `json:"modelContextWindow"`
@@ -500,7 +498,7 @@ func (g *generation) counted(m Message) {
 	if json.Unmarshal(m.Params, &in) != nil {
 		return
 	}
-	if total := in.Usage.Total.Output; total != nil {
+	if total := &in.Usage.Total; total.Output != nil {
 		if t := g.running(m); t != nil {
 			if t.total == nil {
 				t.base = g.total
@@ -524,11 +522,44 @@ func (g *generation) counted(m Message) {
 // used is what a completed turn used. Codex does not count an answer that was
 // cut off, and gives no time of the model alone.
 func (t *turn) used() *chattransport.Usage {
-	if t.total == nil || t.base == nil || t.helped || *t.total < *t.base {
+	if t.total == nil || t.base == nil || t.helped || *t.total.Output < *t.base.Output {
 		return nil
 	}
-	n := *t.total - *t.base
-	return &chattransport.Usage{OutputTokens: &n}
+	return t.total.since(t.base)
+}
+
+// counts are the tokens of a whole thread. Codex counts what comes from the
+// cache, and what goes into it, as input too.
+type counts struct {
+	Output *int64 `json:"outputTokens"`
+	Input  *int64 `json:"inputTokens"`
+	Cached *int64 `json:"cachedInputTokens"`
+	Stored *int64 `json:"cacheWriteInputTokens"` // an older Codex does not give it
+}
+
+// noCounts are those of a new thread.
+func noCounts() *counts {
+	return &counts{Output: new(int64), Input: new(int64), Cached: new(int64), Stored: new(int64)}
+}
+
+func (c *counts) since(base *counts) *chattransport.Usage {
+	more := func(now, before *int64) *int64 {
+		if now == nil || before == nil || *now < *before {
+			return nil
+		}
+		n := *now - *before
+		return &n
+	}
+	out := &chattransport.Usage{OutputTokens: more(c.Output, base.Output), CacheReadTokens: more(c.Cached, base.Cached), CacheWriteTokens: more(c.Stored, base.Stored)}
+	if input := more(c.Input, base.Input); input != nil && out.CacheReadTokens != nil {
+		if *input -= *out.CacheReadTokens; out.CacheWriteTokens != nil {
+			*input -= *out.CacheWriteTokens
+		}
+		if *input >= 0 {
+			out.InputTokens = input
+		}
+	}
+	return out
 }
 
 // pick is a choice in the words of Codex. An empty field is not chosen.
@@ -725,7 +756,7 @@ func (g *generation) helper(thread string) *helper {
 		old := max(0, slices.IndexFunc(k.helpers, func(h helper) bool { return h.State != chattransport.HelperRunning }))
 		k.helpers = slices.Delete(k.helpers, old, old+1)
 	}
-	k.helpers = append(k.helpers, helper{thread: thread, Helper: chattransport.Helper{Name: "helper"}})
+	k.helpers = append(k.helpers, helper{thread: thread, Helper: chattransport.Helper{Name: "helper", Kind: chattransport.HelperAgent}})
 	return &k.helpers[len(k.helpers)-1]
 }
 

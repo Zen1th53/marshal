@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -152,9 +153,7 @@ func guardDecision(a *guardAlert, prefix string, armed bool, u guardUndo) v2Deci
 		if n := len(u.restore); n > 0 {
 			what = append(what, fmt.Sprintf("restore %d to HEAD", n))
 		}
-		d.card.Lines = append(d.card.Lines, vm.CardLine{Text: "undo: " + strings.Join(what, ", ") + ", nothing else?", Tone: vm.ToneWarn})
-		d.card.Corner = "esc cancel"
-		d.setActions(ownerAction{"⏎", "undo", "guard:u"}, ownerAction{"esc", "cancel", "guard:n"})
+		d.askUndo("undo: " + strings.Join(what, ", ") + ", nothing else?")
 		return d
 	}
 	undo := "undo"
@@ -165,12 +164,19 @@ func guardDecision(a *guardAlert, prefix string, armed bool, u guardUndo) v2Deci
 	return d
 }
 
+// askUndo turns the changed-files card into the question whether to undo.
+func (d *v2Decision) askUndo(question string) {
+	d.card.Lines = append(slices.Clone(d.card.Lines), vm.CardLine{Text: question, Tone: vm.ToneWarn})
+	d.card.Corner = "esc cancel"
+	d.setActions(ownerAction{"⏎", "undo", "guard:u"}, ownerAction{"esc", "cancel", "guard:n"})
+}
+
 // nextDecision is the "what next?" card of a closed run: the runtime's
 // counts and the keys for the next goal.
 func nextDecision(c nextCard) v2Decision {
 	d := v2Decision{kind: decisionNext, key: "next:" + c.RunID, card: vm.Decision{
 		Kind: decisionNext, Title: "What next?", Corner: "run done", Summary: c.line(),
-		Lines: []vm.CardLine{{Text: "The Marshal's report on this run is in the chat. Nothing starts until you give the next goal.", Tone: vm.ToneMuted}},
+		Lines: []vm.CardLine{{Text: "Nothing starts until you give the next goal.", Tone: vm.ToneMuted}},
 	}}
 	d.setActions(ownerAction{"⏎", "new goal", "next:n"}, ownerAction{"d", "details on Web", "next:d"}, ownerAction{"q", "quit", "next:q"})
 	return d
@@ -278,7 +284,7 @@ func (w *Workspace) handleV2OwnerKey(event KeyEvent, d v2Decision) bool {
 		if event.Type == KeyEnter || isRune(event, 'y') {
 			if !event.Burst {
 				if err := w.confirmRequirementsCard(d); err != nil {
-					w.memoryAnswer(err.Error(), true)
+					w.sayPressFailed("", err)
 				}
 			}
 			return true

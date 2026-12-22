@@ -188,6 +188,18 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 	a.keys = keys
 }
 
+// Reopen withdraws the "sent" mark of a card whose answer was refused later, so
+// that it can be answered again. why is said on the card when it is the one shown.
+func (a *Attention) Reopen(id AttentionID, why string) {
+	if !a.sent[id] {
+		return
+	}
+	delete(a.sent, id)
+	if len(a.items) > 0 && a.current().ID() == id {
+		a.shown, a.feedback = false, why
+	}
+}
+
 func (a *Attention) find(id AttentionID) int {
 	return slices.IndexFunc(a.items, func(it AttentionItem) bool { return it.ID() == id })
 }
@@ -257,7 +269,8 @@ func (a *Attention) options() []attentionOption {
 			case c.Value == "deny":
 				o.key, o.action = "n", 'd'
 			}
-		case "old-workers.remove", "old-workers.keep", "old-workers.list":
+		case "old-workers.remove", "old-workers.keep", "old-workers.list",
+			"worker-limit.move", "worker-limit.wait", "worker-limit.stop":
 			o.key = c.Key
 		case "card.choose":
 			switch {

@@ -50,16 +50,23 @@ type handSession struct {
 	turn   control.Ref // the message the agent works on, or empty
 	facts  *control.SessionFacts
 	asks   []control.PermissionRequest
-	// asked is the request whose card is drawn, and since when. told are the
+	// asked is the request that answers and picked belong to. told are the
 	// requests that were mentioned on the Board while this was not shown.
 	asked   control.Ref
-	askedAt time.Time
 	told    map[control.Ref]bool
+	drawn   handCard // the card on the screen, since drawnAt
+	drawnAt time.Time
 	answers []chattransport.Answer
 	picked  []string // of the question that takes several answers
 	heard   int      // entries already offered to the memory
 	imports func(importer.SessionTranscript) error
 	silent  bool // the host could not be read
+}
+
+// handCard is what a key answers: one request, or one of its questions.
+type handCard struct {
+	ask      control.Ref
+	question int
 }
 
 // handOpen is what the owner asked for.
@@ -239,6 +246,19 @@ func (w *Workspace) hideHandSession() {
 	w.requestRepaint()
 }
 
+// handNotDrawn is a frame without the conversation: hidden, or behind a question
+// of the Board. Its card has to be read anew when it is back.
+func (w *Workspace) handNotDrawn() {
+	w.hand.mu.Lock()
+	s := w.hand.open
+	w.hand.mu.Unlock()
+	if s != nil {
+		s.mu.Lock()
+		s.drawn = handCard{}
+		s.mu.Unlock()
+	}
+}
+
 // leaveHandSession is for a conversation that the owner has closed.
 func (w *Workspace) leaveHandSession(s *handSession) {
 	w.hand.mu.Lock()
@@ -315,12 +335,7 @@ func (s *handSession) refresh(ctx context.Context) {
 	}
 	if listErr == nil && list.Permissions != nil {
 		s.asks = slices.DeleteFunc(slices.Clone(list.Permissions.Requests), func(r control.PermissionRequest) bool { return string(r.Session) != s.id })
-		if len(s.asks) == 0 || s.asks[0].ID != s.asked {
-			s.asked, s.askedAt, s.answers, s.picked = "", time.Time{}, nil, nil
-			if len(s.asks) > 0 {
-				s.asked, s.askedAt = s.asks[0].ID, time.Now()
-			}
-		}
+		s.firstAskLocked()
 		for _, r := range s.asks {
 			if !shown && !s.told[r.ID] {
 				s.told[r.ID] = true
@@ -339,6 +354,17 @@ func (s *handSession) refresh(ctx context.Context) {
 	s.w.requestRepaint()
 }
 
+// firstAskLocked follows a change of the request that waits first.
+func (s *handSession) firstAskLocked() {
+	first := control.Ref("")
+	if len(s.asks) > 0 {
+		first = s.asks[0].ID
+	}
+	if first == "" || first != s.asked {
+		s.asked, s.answers, s.picked = first, nil, nil
+	}
+}
+
 func (s *handSession) readJournal(ctx context.Context) error {
 	for {
 		s.mu.Lock()
@@ -355,10 +381,10 @@ func (s *handSession) readJournal(ctx context.Context) error {
 		s.mu.Lock()
 		if page.Reset != control.JournalContinues && cursor != (control.JournalCursor{}) {
 			// Another run of the host, or a cut: what is shown is read again.
-			draft := s.view.Text()
+			old := s.view
 			s.view, s.cursor, s.turn, s.heard = chat.View{}, control.JournalCursor{}, "", 0
 			s.view.SetFocused(true)
-			s.view.InsertPaste(draft)
+			s.view.KeepDraft(&old)
 			s.mu.Unlock()
 			continue
 		}
@@ -423,8 +449,13 @@ func (s *handSession) recordLocked(r control.JournalRecord) {
 				s.noteAtLocked(chat.Error, at, text)
 			}
 		}
-	case chattransport.EventError:
-		s.noteAtLocked(chat.Error, at, text)
+	case chattransport.EventError, chattransport.EventSession:
+		switch {
+		case r.Note != "":
+			s.noteAtLocked(chat.Note, at, string(r.Detail))
+		case kind == chattransport.EventError:
+			s.noteAtLocked(chat.Error, at, text)
+		}
 	case chattransport.EventExit:
 		s.endLocked()
 		s.noteAtLocked(chat.Note, at, s.name+" has ended here. Your next message starts it again with this conversation.")
@@ -526,7 +557,7 @@ func (s *handSession) say(ctx context.Context, text string) {
 		}
 		if errors.Is(err, chattransport.ErrRefused) {
 			if s.view.Text() == "" {
-				s.view.InsertPaste(text)
+				s.view.SetDraft(text, len([]rune(text)))
 			}
 			s.noteLocked(chat.Error, "Not sent: "+chattransport.OneLine(err.Error(), 300))
 		} else {
@@ -620,6 +651,16 @@ func (s *handSession) order(ctx context.Context, line string) {
 		s.w.runCommand(ctx, line)
 		return
 	}
+	s.w.mu.RLock()
+	names := slices.Concat([]string{"/model", "/effort", "/level", "/mode", "/help", "/end"}, s.w.commandNames)
+	s.w.mu.RUnlock()
+	for _, c := range facts.Commands {
+		names = append(names, "/"+string(c.Name))
+	}
+	if near := nearestCommand(word, names); near != "" {
+		s.note(chat.Error, fmt.Sprintf("Neither %s nor Marshal has a command %s here. Did you mean %s? Nothing was sent.", s.name, word, near))
+		return
+	}
 	s.note(chat.Error, fmt.Sprintf("Neither %s nor Marshal has a command %s here. /help lists what %s offers.", s.name, word, s.name))
 }
 
@@ -650,7 +691,7 @@ func handChoices(provider, command, what string, c control.Choices) string {
 
 func (s *handSession) help(facts *control.SessionFacts) string {
 	var b strings.Builder
-	b.WriteString("Enter sends, Esc stops the answer, Ctrl+Y copies the last answer, F11 returns to Marshal.\n/model, /effort and /mode show and change what this conversation uses.\n/end closes this conversation. It stays in /sessions.")
+	b.WriteString("Enter sends, Esc stops the answer, Ctrl+G opens your message in your editor, Ctrl+Y copies the last answer, F11 returns to Marshal.\n/model, /effort and /mode show and change what this conversation uses.\n/end closes this conversation. It stays in /sessions.")
 	if len(facts.Commands) > 0 {
 		b.WriteString("\n" + s.name + "'s own commands:")
 		for _, c := range facts.Commands {
@@ -680,6 +721,10 @@ func (w *Workspace) handleHandKey(ctx context.Context, event KeyEvent) bool {
 	}
 	if s.cardKey(event) {
 		w.requestRepaint()
+		return true
+	}
+	if editorKey(event) {
+		s.editMessage(ctx)
 		return true
 	}
 	s.mu.Lock()
@@ -783,7 +828,10 @@ func (s *handSession) cardKey(event KeyEvent) bool {
 	if len(s.asks) == 0 || event.Type != KeyRune && event.Type != KeyEnter {
 		return false
 	}
-	card, settled := s.asks[0], time.Since(s.askedAt) >= handCardSettles
+	card := s.asks[0]
+	// The next card is there at once after an answer, and a key that is
+	// pressed twice or held down is not for it.
+	settled := s.drawn == s.cardNowLocked() && keyTime(event).Sub(s.drawnAt) >= handCardSettles
 	question := s.questionLocked()
 	if question == nil {
 		if s.view.Text() != "" || event.Type != KeyRune || event.Rune != 'y' && event.Rune != 'n' {
@@ -796,6 +844,7 @@ func (s *handSession) cardKey(event KeyEvent) bool {
 				return true
 			}
 			s.asks = s.asks[1:]
+			s.firstAskLocked()
 			s.do(control.AnswerPermission{ID: card.ID, Allow: allow}, nil)
 		}
 		return true
@@ -803,12 +852,18 @@ func (s *handSession) cardKey(event KeyEvent) bool {
 	var values []string
 	switch {
 	case event.Type == KeyEnter && s.view.Text() != "":
+		if !settled {
+			return true // the text was for the agent, and stays
+		}
 		if !question.FreeText {
 			s.noteLocked(chat.Note, "Choose one of the numbers.")
 			return true
 		}
 		values = append(slices.Clone(s.picked), s.view.Take())
 	case event.Type == KeyEnter && question.Multiple && len(s.picked) > 0:
+		if !settled {
+			return true
+		}
 		values = s.picked
 	case event.Type == KeyRune && s.view.Text() == "" && event.Rune >= '1' && event.Rune <= '9' && int(event.Rune-'0') <= len(question.Options):
 		if !settled {
@@ -837,7 +892,8 @@ func (s *handSession) cardKey(event KeyEvent) bool {
 		s.noteLocked(chat.Error, err.Error())
 		return true
 	}
-	s.answers, s.asks = nil, s.asks[1:]
+	s.asks = s.asks[1:]
+	s.firstAskLocked()
 	s.w.startBackground(s.w.workers.context(), func(ctx context.Context) {
 		id := chattransport.NewTurn("").ID
 		_, err := s.w.executionClient.Submit(s.w.hostOwnerContext(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: s.w.runtime.ProjectIdentity(), TargetID: s.id,
@@ -847,6 +903,14 @@ func (s *handSession) cardKey(event KeyEvent) bool {
 		}
 	})
 	return true
+}
+
+// cardNowLocked is the card that waits, drawn or not.
+func (s *handSession) cardNowLocked() handCard {
+	if len(s.asks) == 0 {
+		return handCard{}
+	}
+	return handCard{ask: s.asks[0].ID, question: len(s.answers)}
 }
 
 // questionLocked is the question of the card that is asked now, or nil for a card
@@ -873,6 +937,7 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	if rows >= 8 {
 		out = append(out, w.vitalsRow(th, cols))
 	}
+	secrets := w.consoleThreadSecrets()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := chatStyle(th)
@@ -887,9 +952,25 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	s.view.SetHint(hint)
 	card := s.cardLocked(cols, st)
 	card = card[:min(len(card), max(0, rows-len(out)-4))]
-	body, _, col := s.view.Render(cols, rows-len(out)-len(card), st)
+	var now handCard
+	if len(card) > 0 {
+		now = s.cardNowLocked()
+	}
+	if now != s.drawn {
+		s.drawn, s.drawnAt = now, time.Now()
+	}
+	sep := " · "
+	if th != nil && !th.Unicode {
+		sep = " - "
+	}
+	above := slices.Clone(card)
+	if doing := conversationActivity(s.facts, sep); doing != "" && rows-len(out)-len(card) > 5 {
+		doing = redactChatText(cleanBoard(doing), secrets)
+		above = append(above, st.Dim(" "+Truncate(doing, max(1, cols-1))))
+	}
+	body, _, col := s.view.Render(cols, rows-len(out)-len(above), st)
 	if n := len(body); n > 0 {
-		out = append(append(append(out, body[:n-1]...), card...), body[n-1])
+		out = append(append(append(out, body[:n-1]...), above...), body[n-1])
 	}
 	return out, len(out), col
 }

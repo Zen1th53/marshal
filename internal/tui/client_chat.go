@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/authz"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -196,8 +197,20 @@ func (c *clientChat) pause(d time.Duration) bool {
 	}
 }
 
-// events is one record of the journal as the drawn chat knows it.
+// chatNote is a line of Marshal's own in the drawn chat, not of the provider.
+const chatNote chattransport.EventKind = "marshal_note"
+
+// events is one record of the journal as the drawn chat knows it, with the time
+// at which it was written.
 func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
+	events := c.drawn(r)
+	for i := range events {
+		events[i].At = r.At
+	}
+	return events
+}
+
+func (c *clientChat) drawn(r control.JournalRecord) []chattransport.Event {
 	id, text := string(r.Turn), string(r.Text)
 	switch r.State {
 	case "running":
@@ -207,9 +220,15 @@ func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 		c.mu.Unlock()
 		return []chattransport.Event{{Kind: app.HostTurnBegan, TurnID: id, Text: text}}
 	case "refused", "interrupted":
+		if cut := vm.CutOffWords(r.CutBy); cut != "" {
+			return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}, {Kind: chatNote, TurnID: id, Text: cut + ". " + vm.CutOffAdvice}}
+		}
 		return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}}
 	}
 	e := chattransport.Event{Kind: chattransport.EventKind(r.Kind), TurnID: id, MessageID: string(r.Message), ToolID: string(r.Call), ToolName: r.Tool, Text: text, IsError: r.Failed}
+	if r.Note != "" && e.Kind != chattransport.EventToolUse {
+		return []chattransport.Event{{Kind: chatNote, TurnID: id, Text: string(r.Detail)}}
+	}
 	switch e.Kind {
 	case chattransport.EventText, chattransport.EventTextDelta:
 		if r.ParentCall != "" {
@@ -218,10 +237,27 @@ func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 	case chattransport.EventToolUse:
 		e.ToolInput, e.Text = text, ""
 	case chattransport.EventToolResult, chattransport.EventResult, chattransport.EventError, chattransport.EventExit:
+	case chattransport.EventHandOver:
+		e.Kind = chatNote
 	default:
 		return nil
 	}
+	if e.Text == "" {
+		e.Text = unsaidEnding(e)
+	}
 	return []chattransport.Event{e}
+}
+
+// unsaidEnding says what happened when the journal has no words for it: it keeps
+// none of an ended process or of a provider's error.
+func unsaidEnding(e chattransport.Event) string {
+	switch {
+	case e.Kind == chattransport.EventExit:
+		return "The provider process ended"
+	case e.Kind == chattransport.EventError, e.Kind == chattransport.EventResult && e.IsError:
+		return "The provider reported an error"
+	}
+	return ""
 }
 
 var (
@@ -250,7 +286,7 @@ func (w *Workspace) followHostedChat(client control.Client) {
 			_ = view.Close()
 			<-ended
 			if w.drawsChat(view) {
-				w.closeNativeChat(false)
+				w.closeNativeChat(false, "")
 			}
 			view, ended = nil, nil
 		}
@@ -282,7 +318,7 @@ func (w *Workspace) followHostedChat(client control.Client) {
 				}
 				view = newClientChat(client, sessions, w.runtime.ProjectIdentity(), binding.Conversation, binding.Provider)
 				ended = make(chan error, 1)
-				w.attachNativeChat(view, "", nil, nil, nil, nil, "", false, binding.Provider)
+				w.attachNativeChat(view, "", nil, nil, nil, nil, w.earlierChatNote(binding.Conversation), false, binding.Provider)
 				go func(view *clientChat, ended chan<- error) { ended <- view.read(ctx); close(ended) }(view, ended)
 			}
 			look()
@@ -324,7 +360,7 @@ func (w *Workspace) openHostChat(ctx context.Context, fresh bool) (string, error
 	if !fresh && w.nativeChatActive() {
 		return opened, nil
 	}
-	command := control.SessionCommand{RequestID: uuid.NewString(), ProjectID: w.runtime.ProjectIdentity(), Operation: control.NewSession{}}
+	command := control.SessionCommand{RequestID: uuid.NewString(), ProjectID: w.runtime.ProjectIdentity(), Operation: control.NewSession{Last: !fresh}}
 	if saved := loadChatBinding(w.providerRoot()).Conversation; saved != "" && !fresh {
 		command.Session, command.Operation = saved, control.ResumeSession{}
 	}
@@ -339,7 +375,7 @@ func (w *Workspace) openHostChat(ctx context.Context, fresh bool) (string, error
 	if err := w.waitForConversation(ctx, string(reply.Session.Session)); err != nil {
 		return "", err
 	}
-	if command.Session == "" {
+	if command.Session == "" && w.earlierChatNote(string(reply.Session.Session)) == "" {
 		w.chatNote(chat.Note, "Session opened.") // as in the host's own window
 	}
 	return opened, nil

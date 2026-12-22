@@ -951,7 +951,8 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	if manualBuildStage(stage) {
 		reply = w.redactedLabel(reply)
 		var review *app.ManualReviewWait
-		if err != nil && !errors.Is(err, app.ErrManualRunBusy) && !errors.As(err, &review) {
+		var limit *app.LimitAskError // its card says it
+		if err != nil && !errors.Is(err, app.ErrManualRunBusy) && !errors.As(err, &review) && !errors.As(err, &limit) {
 			if text := w.redactedLabel(err.Error()); text != err.Error() {
 				err = plainSentence(text, err)
 			}
@@ -1067,7 +1068,7 @@ func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string) 
 		w.chatBinding.launchMu.Unlock()
 		return
 	}
-	stopped := w.stopChatForRestart()
+	stopped := w.stopChatForRestart(mode)
 	w.chatBinding.launchMu.Unlock()
 	if err := stopped(ctx); err != nil {
 		return

@@ -202,8 +202,9 @@ func (w *Workspace) flowInputs() flowIn {
 	in.notes = w.foldedNotes()
 	in.steps, in.lastCall, in.stepsProvider = w.stepsLog().snapshot()
 	w.chat.mu.Lock()
-	in.chatProvider, in.chatModel = w.chat.provider, w.chat.model
+	in.chatProvider = w.chat.provider
 	w.chat.mu.Unlock()
+	in.chatModel, _ = w.v2LiveChat().runs()
 	in.stepsModel = marshalModelLabel(firstSet(in.chatProvider, in.stepsProvider), in.chatModel)
 	in.marshalProvider = firstSet(in.chatProvider, p.Provider, in.stepsProvider)
 	// The NOW line names the Marshal as the top bar does: from the live

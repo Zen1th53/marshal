@@ -84,7 +84,8 @@ func (w *Workspace) earlierConversation(ctx context.Context, conversation string
 // webConversationControl lends the Web Board the same two.
 func (w *Workspace) webConversationControl() webboard.ConversationControl {
 	return webboard.ConversationControl{
-		Do: w.conversationOperation,
+		Do:     w.conversationOperation,
+		Output: w.toolOutput,
 		Earlier: func(ctx context.Context, conversation string, before uint64) (webboard.EarlierPart, error) {
 			snap, part, err := w.earlierConversation(ctx, conversation, before)
 			if err != nil {
@@ -218,6 +219,19 @@ type consoleDelivery struct {
 	editor       *Composer
 	editing      control.QueuedMessage
 	exact        bool // the editor has the text word for word from the host's process
+	drawn        deliveryCard
+	drawnAt      time.Time
+}
+
+// deliveryCard is what a key answers in the list, as it is drawn.
+type deliveryCard struct {
+	message  control.Ref
+	state    string
+	removing bool
+}
+
+func (d *consoleDelivery) card(m control.QueuedMessage) deliveryCard {
+	return deliveryCard{message: m.ID, state: string(m.State), removing: d.removing == m.ID}
 }
 
 // limitNote says what the waiting messages wait for when that is a limit.
@@ -332,6 +346,10 @@ func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
 		d.open = false
 		return true
 	}
+	if d.drawn != d.card(m) || !event.At.IsZero() && event.At.Sub(d.drawnAt) < handCardSettles {
+		// Another message took the place of the one that was answered.
+		return true
+	}
 	if m.State == "uncertain" {
 		switch key {
 		case 'y':
@@ -346,6 +364,25 @@ func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
 		return true
 	}
 	switch key {
+	case '[', ']':
+		first := at
+		if key == '[' {
+			first--
+		}
+		if first >= 0 && first+1 < len(messages) && messages[first].State != "uncertain" {
+			a, b := messages[first], messages[first+1]
+			w.settleKey(event, func() {
+				if d.conversation == conversation {
+					w.deliver(c, control.MoveQueued{First: a.ID, Second: b.ID, FirstRevision: a.Revision, SecondRevision: b.Revision}, "Moved.")
+				}
+			})
+		}
+	case 'p':
+		w.settleKey(event, func() {
+			if d.conversation == conversation && w.canPullMessage(conversation, m) {
+				w.pullMessage(c, m)
+			}
+		})
 	case 'n':
 		if !m.FromMarshal && m.State == "intent" {
 			w.settleKey(event, func() { w.deliver(c, control.SendQueuedNow{Message: m.ID, Revision: m.Revision}, "Sent.") })
@@ -375,6 +412,45 @@ func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
 		}
 	}
 	return true
+}
+
+func (w *Workspace) canPullMessage(conversation string, m control.QueuedMessage) bool {
+	text := string(m.Text)
+	return !m.FromMarshal && !m.Masked && strings.TrimSpace(text) != "" && redactChatText(text, w.consoleThreadSecrets()) == text && hostedConversation(w.chatNow()) == conversation
+}
+
+// The queue carries the full masked message. Only the exact revision the
+// owner saw can be withdrawn, and the chat draft changes only on success.
+func (w *Workspace) pullMessage(c *consoleStatus, m control.QueuedMessage) {
+	w.deliverWith(c, "Back in the message box.", func(ctx context.Context, conversation string) (string, error) {
+		if !w.canPullMessage(conversation, m) {
+			return "", model.ErrConflict
+		}
+		reply, err := w.settleConversation(ctx, conversation, control.RemoveQueued{Message: m.ID, Revision: m.Revision})
+		if err == nil && (reply.Message == nil || reply.Message.State != "withdrawn") {
+			err = model.ErrConflict
+		}
+		return "", err
+	}, func(d *consoleDelivery) {
+		w.chat.mu.Lock()
+		if hostedConversation(w.chat.tr) != d.conversation {
+			w.chat.mu.Unlock()
+			return
+		}
+		text := string(m.Text)
+		if draft := w.chat.view.Text(); draft != "" {
+			text = draft + "\n\n" + text
+		}
+		w.chat.view.SetDraft(text, len([]rune(text)))
+		w.chat.mu.Unlock()
+		d.open = false
+		if c.focus != nil && c.keys && !w.composing() && w.consoleInputFree() {
+			w.consoleType(c)
+			if !w.composing() {
+				w.focusNativeChat(true)
+			}
+		}
+	})
 }
 
 // deliver carries out one press and says what came of it.
@@ -501,6 +577,7 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 	w := thread.workspace()
 	room := home.Rows - 4 - used
 	if w == nil || room <= 0 {
+		c.delivery.drawn = deliveryCard{}
 		return nil
 	}
 	var lines []string
@@ -537,6 +614,13 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 		}
 	}
 	list := d.open && home.Keys && c.actor == "owner"
+	var drawn deliveryCard
+	if list && d.editor == nil && len(messages) > 0 {
+		drawn = d.card(messages[d.selected(messages)])
+	}
+	if drawn != d.drawn {
+		d.drawn, d.drawnAt = drawn, time.Now()
+	}
 	switch {
 	case list && d.editor != nil:
 		add("Edit the waiting message. Enter saves, Ctrl+J starts a new line, Esc leaves it as it was.", "")
@@ -580,6 +664,15 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 					keys = append(keys, "n send now")
 				}
 				keys = append(keys, "e edit")
+			}
+			if at > 0 && messages[at-1].State != "uncertain" {
+				keys = append(keys, "[ move up")
+			}
+			if at+1 < len(messages) {
+				keys = append(keys, "] move down")
+			}
+			if w.canPullMessage(conversation, m) {
+				keys = append(keys, "p pull back")
 			}
 			keys = append(keys, "d remove")
 			if held > 0 {

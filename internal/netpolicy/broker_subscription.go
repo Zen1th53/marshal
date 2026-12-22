@@ -152,6 +152,8 @@ func (s *subscriptionSource) runRefresh(ctx context.Context) error {
 	cmd.Env = []string{"HOME=" + s.home, "CODEX_HOME=" + filepath.Dir(s.path), "PATH=" + os.Getenv("PATH")}
 	cmd.Dir = filepath.Dir(s.path)
 	cmd.Stderr = io.Discard
+	// A helper left holding a pipe must not outlast the refresh deadline.
+	cmd.WaitDelay = time.Second
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return ErrCredentialBroker

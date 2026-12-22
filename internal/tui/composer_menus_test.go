@@ -324,3 +324,25 @@ func TestMarshalOwnsItsCommands(t *testing.T) {
 		t.Fatalf("only %d commands were found", n)
 	}
 }
+
+// Enter never puts a command that only resembles the typed one in its place: the
+// next Enter would run it.
+func TestComposerEnterRunsNoOtherCommand(t *testing.T) {
+	w, h, tr := offeredComposer(t, control.SessionFacts{Provider: "claude", CLIVersion: "9.8.7",
+		Commands: []control.ProviderCommand{{Name: "openai-templates:artifact-template-three-statement-forecast"}, {Name: "compact"}}})
+	composerType(t, w, "/theme")
+	if got := composerText(w); !strings.Contains(got, "/openai-templates:") {
+		t.Fatalf("the menu offers no loose match:\n%s", got)
+	}
+	composerPress(t, w, KeyEvent{Type: KeyEnter})
+	chatWaitFor(t, "one question to the host", func() bool { return len(h.operations()) == 1 })
+	if op, ok := h.operations()[0].(control.RunProviderCommand); !ok || op.Command != "theme" || len(tr.sentTurns()) != 0 {
+		t.Errorf("Enter asked for %+v and sent %v", h.operations(), tr.sentTurns())
+	}
+	names := append(w.composerCommands(w.composerChat()), "/mode", "/model")
+	for typed, want := range map[string]string{"statsu": "/status", "compcat": "/compact", "modle": "/model", "theme": ""} {
+		if got := nearestCommand(typed, names); got != want {
+			t.Errorf("/%s is near %q, want %q", typed, got, want)
+		}
+	}
+}

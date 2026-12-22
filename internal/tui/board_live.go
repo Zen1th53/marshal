@@ -531,7 +531,7 @@ func (w *Workspace) refreshBoardFrom(ctx context.Context, src decisionReader, p 
 	recheck := !slices.Equal(checking, p.Board.Run.Checking)
 	moved, _ := w.boardFeed.noteWorkers(p.RunID, w.boardWorkers(p.RunID), marshalOwnWork(p.run) || boardOwnWork(p.Board), boardNow())
 	paused := w.marshalSession().pausedFor(p.RunID)
-	if len(fresh) == 0 && !moved && !recheck && paused == p.Board.Run.UserPaused {
+	if len(fresh) == 0 && !moved && !recheck && p.Board.Seq == before && paused == p.Board.Run.UserPaused {
 		return false
 	}
 	next := *p
@@ -561,6 +561,9 @@ type boardUI struct {
 	stopArmed bool
 	// homeYesAt is when y last ran the home screen's safe action (homeYes).
 	homeYesAt time.Time
+	// card is what a key on the Board answers now, on the screen since cardAt.
+	card   boardCard
+	cardAt time.Time
 	// paletteKey is set while the Ctrl+K palette sends a key through the
 	// Board's handlers (pressBoardKey): r, i, c, o, a, the digits, b and h
 	// act then and nowhere else on Home, where they are stray keys.

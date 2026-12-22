@@ -650,13 +650,18 @@ function createConsoleProvider(composer, board, sent) {
     ];
     if (facts?.account) parts.push(facts.account);
     const writes = owner && !!input.value.trim() && !/^\s*\//.test(composer.text()) && !pictures.length;
-    const key = JSON.stringify([parts, setting?.kind, owner, online, Object.keys(kinds).map(chosen), running(), facts?.can?.steer, writes]);
+    const labels = Object.keys(kinds).map(kind => {
+      const count = facts?.[kind]?.options?.length;
+      const unknown = count ? "? (" + count + " to choose from)" : count === 0 ? "not offered" : "?";
+      return [kind, setting?.kind === kind ? "setting…" : chosen(kind) || unknown];
+    });
+    const key = JSON.stringify([parts, setting?.kind, owner, online, labels, running(), facts?.can?.steer, writes]);
     if (key !== drawnBar) {
       drawnBar = key;
       line.replaceChildren(...parts.map((text, i) => make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "", text)));
       line.setAttribute("aria-label", "About this conversation: " + parts.join(", "));
-      for (const kind of Object.keys(kinds)) {
-        label(pick[kind], kinds[kind] + ": " + (setting?.kind === kind ? "setting…" : chosen(kind) || (facts?.[kind]?.options ? "not offered" : "?")));
+      for (const [kind, value] of labels) {
+        label(pick[kind], kinds[kind] + ": " + value);
         pick[kind].disabled = !online || !!setting;
       }
       picture.hidden = !owner;

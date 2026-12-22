@@ -113,7 +113,15 @@ func TestPermissionsOverTheWire(t *testing.T) {
 		t.Fatalf("without the Board's rules: %v", err)
 	}
 	var decided []string
+	var mirror permission.Request
+	var decisionID string
 	if err := h.BindPermissionRules(HostPermissionRules{
+		SessionDecision: func(req permission.Request) string {
+			if req == mirror {
+				return decisionID
+			}
+			return ""
+		},
 		Decide: func(_ context.Context, req permission.Request, allow bool, source string) error {
 			if !allow || !strings.HasPrefix(source, "operator") {
 				t.Errorf("answer %t from %q", allow, source)
@@ -138,6 +146,14 @@ func TestPermissionsOverTheWire(t *testing.T) {
 	chat.received("one")
 	answer := chat.driver.Ask("call")
 	asked := chat.ask()
+	// The Board mirrors the session ask. The independent request with the
+	// same command must still have its own card.
+	mirror = held
+	mirror.ApprovalBinding = asked.Seen.Ask.ID
+	decisionID = asked.Decision.ID
+	h.mu.Lock()
+	h.permissions[mirror.Key()] = mirror
+	h.mu.Unlock()
 	chat.see(chattransport.Observation{Generation: 1, Turn: "one", Call: "call-2",
 		Ask: &chattransport.PermissionAsk{ID: "ask-root", Provider: "fake", ToolName: "Bash", Input: json.RawMessage(`{"command":"sudo reboot"}`)}})
 	chat.until("both requests wait", func() bool { return len(chat.Asks()) == 2 })
@@ -155,6 +171,13 @@ func TestPermissionsOverTheWire(t *testing.T) {
 	text, _ := json.Marshal(reply.Permissions)
 	if len(reply.Permissions.Requests) != 2 || strings.Contains(string(text), "sudo") || strings.Contains(string(text), "never shown") {
 		t.Fatalf("offered: %s", text)
+	}
+	ids := map[control.Ref]bool{}
+	for _, r := range reply.Permissions.Requests {
+		ids[r.ID] = true
+	}
+	if !ids[PermissionRef(held)] || !ids[control.Ref(asked.Decision.ID)] {
+		t.Fatalf("wrong permission identities: %v", ids)
 	}
 	for _, id := range []control.Ref{PermissionRef(root), asRoot, "ask-unknown"} {
 		if _, err := h.operation("", control.AnswerPermission{ID: id, Allow: true}); !errors.Is(err, model.ErrNotFound) {

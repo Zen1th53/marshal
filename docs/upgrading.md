@@ -8,7 +8,6 @@ These things work differently:
 - **Single keys** such as `w` or `y` need `Tab` first in the Console, because it starts in the line to the Marshal.
 - **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once.
 - **`/claude`, `/codex`, `/agy` and `/opencode` open no provider window.** Marshal draws the [conversation](providers.md#conversations-of-your-own). It does not get the briefing or Marshal's MCP tools. `/view side-by-side`, `/view follow` and `/view readonly` are gone.
-- **Antigravity cannot be the Marshal in this version.** If a project has it saved, choose Claude Code or Codex with **Ctrl+K → Change the Marshal**. Antigravity workers are not affected.
 - **Workers have no window of their own.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
 - **`q` only leaves the terminal.** The question names the work that keeps running, and nothing stops.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
@@ -24,11 +23,13 @@ These things work differently:
 
 Without a terminal to ask in, nothing is changed.
 
-**If only its chat may still be open**, Marshal does not continue that conversation, because two programs in one conversation would damage it. Start a new conversation, or choose **Not now**, close the old chat and run `marshal` again. Marshal never types into an old window and never closes one.
+**If only its chat may still be open**, Marshal does not continue that conversation, because two programs in one conversation would damage it. Start a new conversation, or choose **Not now**, close the old chat and run `marshal` again. If you started a new one, `/sessions earlier` goes back to the old conversation once its window is closed. Marshal never types into an old window and never closes one.
 
-**The text of chats from 1.0.8 and earlier** is not shown after the upgrade. Settings, runs and task results are.
+**Your conversation with the Marshal goes on.** When you open the project, Marshal continues the conversation you had in the earlier version, where the provider can continue it, and says so. The provider still has all of it; Marshal does not show the older text. If the conversation is not continued, Marshal says that it opened a new one and who still has the earlier one: type `/sessions earlier` to go on with that. Settings, runs and task results are shown as before.
 
-**If you go back to 1.0.8**, first let the new Marshal end: close every window and browser tab of the project and wait until it has ended by itself, about five minutes after its work is done and nothing waits for your answer. 1.0.8 does not notice that a newer one is still running.
+**If you started `marshal serve` by hand**, stop it before you upgrade, or when the new window tells you that it has another version. It does not end by itself.
+
+**If you go back to 1.0.8**, first let the new Marshal end: close every window and browser tab of the project and wait until it has ended by itself, about five minutes after its work is done and nothing waits for your answer. 1.0.8 does not notice that a newer one is still running, and both would then write in the same conversation.
 
 Your status line arrangement, the Advanced switch and the backdrop choice are saved across projects. They change nothing on the Board.
 

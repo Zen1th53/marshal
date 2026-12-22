@@ -722,6 +722,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		}
 		// A legacy card that is no longer drawn cannot take an answer.
 		w.boardUI.decisionRev, w.boardUI.homePauseRev = "", ""
+		w.cardPainted(boardCard{})
 		w.typing.deliveryRev, w.typing.manualShown = "", manualTurn{}
 		if w.screen != nil {
 			w.screen.clock = headerClock{}
@@ -753,6 +754,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		return w.paintDecisionPane(v, b, cols, rows)
 	} else if ui.homePage != "" {
 		ui.decisionRev = ""
+		w.cardPainted(boardCard{})
 		return renderHomePage(v, b, ui.homePage, &ui.homePageState, cols, rows)
 	}
 	v.pauseConfirm = w.typing.ask != nil && w.typing.ask.pauseBound
@@ -778,6 +780,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		w.boardUI.decisionRev = revision
 		w.boardUI.homeYesAt = time.Now()
 	}
+	w.cardPainted(boardCard{decision: revision, pause: pauseRevision, delivery: w.typing.deliveryRev, manual: w.typing.manualShown})
 	return lines
 }
 
@@ -804,6 +807,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	nowMost := 1
 	if b.NowLine.NotDelivered != "" || b.NowLine.ChatStartup != "" {
 		nowMost = 2
+	}
+	if b.NowLine.SaysCheckNotRun() {
+		nowMost = 0 // the reason is said whole
 	}
 	if b.Top.ProviderHomeNotice != "" && !strings.Contains(StripANSI(content[0]), b.Top.ProviderHomeNotice) {
 		content = append(content, v.homeLines("Provider homes", b.Top.ProviderHomeNotice, cols, "needs", 0)...)
@@ -891,8 +897,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		actionRows := v.homeLines("", actions, cols, "accent", 1)
 		cardEnd = actionRows[len(actionRows)-1]
 		content = append(content, actionRows...)
-	} else if d != nil && d.Kind == decisionOldWorkers {
-		content = append(content, v.homeLines("From you", d.Title+" "+d.Summary, cols, "accent", 2)...)
+	} else if d != nil && (d.Kind == decisionOldWorkers || d.Kind == decisionWorkerLimit) {
+		title, rows := d.Title+" ", 1
+		if d.Kind == decisionWorkerLimit {
+			title, rows = d.Title+". ", 2 // three choices, all of them in view
+		}
+		content = append(content, v.homeLines("From you", title+d.Summary, cols, "accent", 2)...)
 		var actions []string
 		for _, k := range d.Actions {
 			actions = append(actions, k.Key+" "+k.Label)
@@ -901,11 +911,11 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		if v.chatKeys {
 			line = "F11 to the Board, then " + line
 		}
-		actionRows := v.homeLines("", line, cols, "accent", 1)
+		actionRows := v.homeLines("", line, cols, "accent", rows)
 		cardEnd = actionRows[len(actionRows)-1]
 		cardAnswers = -1 // Enter stays the chat's key
 		content = append(content, actionRows...)
-		content = append(content, v.homeLines("", d.ChangedNote, cols, "dim", 2)...)
+		content = append(content, v.homeLines("", d.ChangedNote, cols, "dim", rows+1)...)
 		for _, l := range d.Lines {
 			content = append(content, v.homeLines("", strings.TrimSpace(l.Label+"  "+l.Text), cols, "dim", 1)...)
 		}
@@ -1112,16 +1122,14 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 			return true
 		}
 	}
-	if rev := w.boardUI.decisionRev; strings.HasPrefix(rev, decisionOldWorkers+":") {
-		// A key pressed before the card was drawn is not for it.
-		early := !event.At.IsZero() && event.At.Before(w.boardUI.homeYesAt)
-		if early && event.Type == KeyRune && oldWorkersChoice(string(event.Rune)) != "" || w.handleOldWorkersKey(event, rev) {
+	if rev := w.boardUI.decisionRev; strings.HasPrefix(rev, decisionOldWorkers+":") || strings.HasPrefix(rev, decisionWorkerLimit+":") {
+		if w.cardTooNew(event) && event.Type == KeyRune && ownKeyChoice(rev, string(event.Rune)) != "" || w.handleOwnKeyCard(event, rev) {
 			return true
 		}
 	} else if rev != "" && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {
 		// Re-check the exact card drawn before acting, including after
 		// the normal typing delay. A burst must not answer either card.
-		if !event.Burst && (event.At.IsZero() || !event.At.Before(w.boardUI.homeYesAt)) {
+		if !event.Burst && !w.cardTooNew(event) {
 			w.settleKey(event, func() {
 				if w.boardUI.decisionRev == rev {
 					w.answerFromYouKey(event, rev)
@@ -1133,7 +1141,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		return true
 	}
 	if rev := w.boardUI.homePauseRev; rev != "" && (event.Type == KeyEnter || isRune(event, 'y')) {
-		if event.Burst {
+		if event.Burst || w.cardTooNew(event) {
 			return true
 		}
 		act := func() {
@@ -1208,6 +1216,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 	}
 	switch event.Rune {
 	case 'y':
+		if w.cardTooNew(event) {
+			return true
+		}
 		// y waits out keySettle: in a typed word it does nothing.
 		w.settleKey(event, func() {
 			w.homeYesKey(ctx, event)

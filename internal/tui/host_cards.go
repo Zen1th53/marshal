@@ -23,6 +23,7 @@ var cardsWithOwnWay = map[string]string{
 	decisionAsk:           "the question is in the store",
 	decisionRequirements:  "the lines are in the project",
 	decisionProviderHomes: "asked from the host, and answered there",
+	decisionWorkerLimit:   "the run is in the store",
 	decisionCodexAccount:  "comes with the host's account reading, and is answered there",
 }
 

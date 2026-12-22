@@ -136,34 +136,15 @@ function createConsoleRuns(dependencies) {
   }
 
   // The shared mark and word of a state. States of a task that the table does
-  // not have, such as review, keep their own word.
+  // not have, such as review, keep their own word. So does waiting: a built task
+  // that waits for its merge is not queued.
   function marked(state) {
+    if (state === "waiting") return state;
     const mark = globalThis.consoleMarks?.of(state);
     return mark && (mark.word !== "unknown" || state === "unknown") ? mark.glyph + " " + mark.word : state;
   }
 
-  function ago(seconds) {
-    const s = Math.max(0, Math.floor(seconds));
-    return (s >= 60 ? Math.floor(s / 60) + "m " : "") + s % 60 + "s";
-  }
-
-  // What a lane's worker does now, one entry per line. A line with a clock is
-  // [text before, moment, text after]; what is not reported is not said.
-  function activity(l) {
-    const out = [];
-    if (l.doing) out.push([l.doing, l.doingSince || "", ""]);
-    if (l.mayWaitForInput) out.push(["No output for over 2 min; the command may be waiting for input", "", ""]);
-    if (l.retryAt) out.push(["retry", l.retryAt, l.notice ? " · " + l.notice : ""]);
-    else if (l.notice) out.push([l.notice, "", ""]);
-    if (l.todoTotal) out.push([`${l.todoDone || 0} of ${l.todoTotal}` + (l.todoNow ? " · " + l.todoNow : " to-dos done"), "", ""]);
-    if (l.helpers) out.push([l.helpers + (l.helpers === 1 ? " sub-agent" : " sub-agents"), "", ""]);
-    return out;
-  }
-  function clock(before, at) {
-    const now = Date.now(), then = Date.parse(at);
-    if (before === "retry") return then > now ? "retrying in " + ago(Math.ceil((then - now) / 1000)) : "retrying now";
-    return now - then >= 1000 ? " · " + ago((now - then) / 1000) : "";
-  }
+  const {activity, clock} = createConsoleRuns.live;
   function lanesOf(id) {
     return (frame.lanes?.items || []).filter(l => {
       const subject = l.reviewing ? (l.task || "").replace(/^review /, "") : l.task || "";
@@ -171,8 +152,9 @@ function createConsoleRuns(dependencies) {
     });
   }
   // Under the task's title, so that a folded row says it too.
-  function liveLines(row, lanes) {
+  function liveLines(row, lanes, took) {
     const lines = lanes.flatMap(activity);
+    if (took) lines.push([took, "", ""]);
     const key = JSON.stringify(lines);
     if (row.liveKey === key) return;
     row.liveKey = key;
@@ -195,12 +177,17 @@ function createConsoleRuns(dependencies) {
     }
   }
 
-  // The live output is a module of its own, read with the first open sheet.
-  // Without it there is no button.
-  let output = null, asked = false;
+  // The live output and the switch of a diff are modules of their own, read
+  // with the first open sheet. Without them there is no button and no switch.
+  let output = null, looks = null, asked = false;
   function findOutput() {
     if (asked) return;
     asked = true;
+    import("/console-diff.js").then(module => {
+      looks = module;
+      for (const row of rows.values()) row.evidence = undefined; // drawn again, with the switch
+      if (frame && !element.hidden) render();
+    }).catch(() => {});
     import("/console-worker.js").then(module => {
       output = module;
       if (frame && !element.hidden) render();
@@ -282,7 +269,7 @@ function createConsoleRuns(dependencies) {
     pre.setAttribute("aria-label", "Reviewed diff");
     pre.hidden = true;
     const pages = [first];
-    let index = -1, next, busy = false;
+    let index = -1, next, busy = false, turn = 0;
     const back = button("", "Previous page", () => load(index - 1));
     const forward = button("", "Open diff", () => load(index + 1));
     back.hidden = true;
@@ -291,6 +278,17 @@ function createConsoleRuns(dependencies) {
     pick.hidden = true;
     let files = [];
     pick.addEventListener("change", () => show(Number(pick.value)));
+    if (looks) {
+      panel.append(looks.diffSwitch(evGet, first, id => {
+        turn++;
+        busy = false;
+        pages.length = 0;
+        pages.push(id);
+        next = undefined;
+        index = -1;
+        load(0);
+      }, "cr-files"));
+    }
     panel.append(note, pick, pre, back, forward);
 
     // show draws one file of the page, at most 2000 lines as elements.
@@ -315,11 +313,11 @@ function createConsoleRuns(dependencies) {
       busy = true;
       panel.setAttribute("aria-busy", "true");
       note.textContent = "Loading diff…";
-      const ticket = generation;
+      const ticket = generation, mine = turn;
       let reply;
       try { reply = await evGet("/api/details/page?id=" + encodeURIComponent(id)); }
       catch (_) { /* Keep transport errors out of the view. */ }
-      if (ticket !== generation || !element.contains(panel)) return;
+      if (ticket !== generation || mine !== turn || !element.contains(panel)) return;
       busy = false;
       panel.setAttribute("aria-busy", "false");
       if (!reply?.ok || typeof reply.d?.text !== "string") {
@@ -479,7 +477,7 @@ function createConsoleRuns(dependencies) {
       }
       workerMeta(row, join(id, task.writer, task.model, task.effort), historical ? null : frame.lanes?.items, id);
       const lanes = historical ? [] : lanesOf(id);
-      liveLines(row, lanes);
+      liveLines(row, lanes, state !== "building" && e && looks?.figures(e));
       outputButtons(row, id, lanes);
     }
     slide(from);
@@ -606,3 +604,31 @@ function createConsoleRuns(dependencies) {
       element.remove();
     }};
 }
+
+// The live line of a worker, which the Tasks view shows as well.
+createConsoleRuns.live = (() => {
+  "use strict";
+  function ago(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    return (s >= 60 ? Math.floor(s / 60) + "m " : "") + s % 60 + "s";
+  }
+
+  // What a lane's worker does now, one entry per line. A line with a clock is
+  // [text before, moment, text after]; what is not reported is not said.
+  function activity(l) {
+    const out = [];
+    if (l.doing) out.push([l.doing, l.doingSince || "", ""]);
+    if (l.mayWaitForInput) out.push(["No output for over 2 min; the command may be waiting for input", "", ""]);
+    if (l.retryAt) out.push(["retry", l.retryAt, l.notice ? " · " + l.notice : ""]);
+    else if (l.notice) out.push([l.notice, "", ""]);
+    if (l.todoTotal) out.push([`${l.todoDone || 0} of ${l.todoTotal}` + (l.todoNow ? " · " + l.todoNow : " to-dos done"), "", ""]);
+    if (l.helpers) out.push([l.helpers + (l.helpers === 1 ? " sub-agent" : " sub-agents"), "", ""]);
+    return out;
+  }
+  function clock(before, at) {
+    const now = Date.now(), then = Date.parse(at);
+    if (before === "retry") return then > now ? "retrying in " + ago(Math.ceil((then - now) / 1000)) : "retrying now";
+    return now - then >= 1000 ? " · " + ago((now - then) / 1000) : "";
+  }
+  return {activity, clock};
+})();

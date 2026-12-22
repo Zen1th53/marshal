@@ -61,6 +61,7 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 		review, err := cli.Review(ctx, task, handin, control)
 		review.Reviewer = role + ":" + provider
 		review.SessionID, review.FreshSession = cli.ConversationID, true
+		review.Model = modelID
 		if requestedReview(ctx) {
 			var disabled *ProviderDisabledError
 			switch {
@@ -74,6 +75,7 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 						blocked.wait.ResetAt = now.Add(delay)
 					}
 				}
+				blocked.limit = true
 				blocked.cause, err = err, blocked
 			}
 		}

@@ -465,9 +465,9 @@ func TestClaudeSessionKeepsTheStream(t *testing.T) {
 		{Kind: chattransport.EventSession, SessionID: "synthetic-session", Model: "synthetic-model"},
 		{Kind: chattransport.EventTextDelta, MessageID: "synthetic-message", Text: "x"},
 		{Kind: chattransport.EventText, MessageID: "synthetic-message", Text: "x"},
-		{Kind: chattransport.EventToolUse, MessageID: "synthetic-message", ToolID: "x", ToolName: "Bash", ToolInput: "make check"},
-		{Kind: chattransport.EventToolResult, ToolID: "x", Text: "ok"},
-		{Kind: chattransport.EventResult, SessionID: "synthetic-session"},
+		{Kind: chattransport.EventToolUse, MessageID: "synthetic-message", ToolID: "x", ToolName: "Bash", ToolInput: "make check", EventRecord: chattransport.EventRecord{Detail: "make check"}},
+		{Kind: chattransport.EventToolResult, ToolID: "x", Text: "ok", EventRecord: chattransport.EventRecord{Output: "ok"}},
+		{Kind: chattransport.EventResult, SessionID: "synthetic-session", EventRecord: chattransport.EventRecord{Answered: "synthetic-model"}},
 	}
 	for i, w := range want {
 		w.TurnID = "turn-1"

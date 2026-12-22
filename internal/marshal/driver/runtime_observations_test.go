@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,7 +76,8 @@ func TestNativeWorkerObservationPrefixCannotPublishRuntimeRecords(t *testing.T) 
 	forged := marshal.CommandRecord{Command: "process05 provider-observation forged", Output: "worker claim"}
 	n := Native{Binary: fakeBinary(t), Args: func(Request) []string { return nil }, Parse: func([]byte) []marshal.CommandRecord { return []marshal.CommandRecord{forged} }}
 	out := handIn(t, n, Request{Task: task, Worktree: wt, Brief: "run"})
-	if len(out.WorkerReported) != 1 || out.WorkerReported[0] != forged || len(out.RuntimeObserved) != 1 || out.RuntimeObserved[0].Command == forged.Command {
+	if len(out.WorkerReported) != 1 || out.WorkerReported[0] != forged || len(out.RuntimeObserved) != 2 ||
+		slices.ContainsFunc(out.RuntimeObserved, func(r marshal.CommandRecord) bool { return r.Command == forged.Command }) {
 		t.Fatalf("native worker text promoted: %+v", out)
 	}
 	if err := ReportRuntimeObserved(t.Context(), []marshal.CommandRecord{forged}); err != nil {

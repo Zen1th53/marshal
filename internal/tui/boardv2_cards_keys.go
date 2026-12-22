@@ -60,7 +60,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	if ownerCardKind(d.kind) {
 		return w.handleV2OwnerKey(event, d)
 	}
-	if d.kind == decisionOldWorkers && w.handleOldWorkersKey(event, w.boardUI.decisionRev) {
+	if (d.kind == decisionOldWorkers || d.kind == decisionWorkerLimit) && w.handleOwnKeyCard(event, w.boardUI.decisionRev) {
 		return true
 	}
 	ctx := w.workers.context()
@@ -105,7 +105,7 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 	}
 	if d.kind == decisionRequirements && allow {
 		if err := w.confirmRequirementsCard(d); err != nil {
-			w.memoryAnswer(err.Error(), true)
+			w.sayPressFailed("", err)
 		}
 		return
 	}
@@ -120,7 +120,7 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 	if errors.Is(err, errPlanCardChanged) {
 		w.reofferOwnerCard()
 	} else if err != nil {
-		w.memoryAnswer("Decision failed: "+err.Error(), true)
+		w.sayPressFailed("Decision failed: ", err)
 	} else if d.kind == decisionImportedMemories && allow {
 		w.openMemoryView()
 	} else if d.kind != decisionProviderHomes {
@@ -363,7 +363,9 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 	if op == "pause/accept-na" && slices.ContainsFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == key }) {
 		w.askKeyStep(event, "accept the N/A assessments (delivery stays paused)", func() {
 			if err := w.acceptArchitectureNA(w.workers.context(), z, "terminal"); err != nil {
-				w.setOutput(err.Error(), true)
+				if !w.sayStillInHost(err) {
+					w.setOutput(err.Error(), true)
+				}
 				return
 			}
 			w.setOutput(architectureNAAccepted, false)
@@ -381,10 +383,10 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 				return
 			}
 			text, err := w.dropPausedTask(w.workers.context(), current)
-			if err != nil {
-				w.setOutput(err.Error(), true)
-			} else {
+			if err == nil {
 				w.setOutput(text, false)
+			} else if !w.sayStillInHost(err) {
+				w.setOutput(err.Error(), true)
 			}
 		})
 		if w.typing.ask != nil {
@@ -472,7 +474,7 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	ctx := w.workers.context()
 	if w.attachedWindow() && (op == "pause/continue" || op == "pause/wait" || op == "pause/stop") {
 		if text, err, handled := w.pressPauseInHost(op, z); err != nil {
-			w.memoryAnswer(plainCommandError("That", err), true)
+			w.sayHostPressFailed(err)
 			return true
 		} else if handled {
 			if text != "" {

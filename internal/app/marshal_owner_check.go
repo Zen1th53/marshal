@@ -120,7 +120,9 @@ func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t mars
 
 // handInCheckOutcome reads how the task's checks ended from the runs the
 // driver already made at hand-in (the observed records), never from a second
-// run: the first failure takes precedence over skipped tests; all passing is a pass.
+// run. A check that failed comes first, whatever else could not run: a check
+// that could not run must never hide it. Then one whose result does not count,
+// one that could not run, skipped tests; all passing is a pass.
 func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (command, state, line string) {
 	if len(t.Checks) == 0 {
 		return "", "", ""
@@ -129,7 +131,8 @@ func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (co
 	if skipped {
 		return command, marshal.OwnerCheckNotRun, marshal.CheckOmittedByOwner
 	}
-	var skippedCommand string
+	type outcome struct{ command, state, line string }
+	var uncounted, notRun, skippedTests outcome
 	for _, c := range t.Checks {
 		var record *marshal.CommandRecord
 		for i := len(handin.RuntimeObserved) - 1; i >= 0; i-- {
@@ -139,19 +142,32 @@ func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (co
 			}
 		}
 		if record == nil {
-			return c.Command, marshal.OwnerCheckNotRun, "it did not run on this result"
-		}
-		state, line = classifyCheck(*record, driver.DefaultCheckTimeout)
-		if state == marshal.OwnerCheckNotRun && line == marshal.CheckSkippedReason {
-			skippedCommand = c.Command
+			if uncounted.state == "" {
+				uncounted = outcome{c.Command, marshal.OwnerCheckNotRun, "it did not run on this result"}
+			}
 			continue
 		}
-		if state != marshal.OwnerCheckPassed {
+		state, line = classifyCheck(*record, driver.DefaultCheckTimeout)
+		if state == marshal.OwnerCheckFailed {
 			return c.Command, state, line
 		}
+		if state != marshal.OwnerCheckNotRun {
+			continue
+		}
+		into := &uncounted
+		if line == marshal.CheckSkippedReason {
+			into = &skippedTests
+		} else if record.CheckDidNotRun() {
+			into = &notRun
+		}
+		if into.state == "" {
+			*into = outcome{c.Command, state, line}
+		}
 	}
-	if skippedCommand != "" {
-		return skippedCommand, marshal.OwnerCheckNotRun, marshal.CheckSkippedReason
+	for _, o := range []outcome{uncounted, notRun, skippedTests} {
+		if o.state != "" {
+			return o.command, o.state, o.line
+		}
 	}
 	return command, marshal.OwnerCheckPassed, ""
 }
@@ -174,11 +190,11 @@ func classifyCheck(record marshal.CommandRecord, limit time.Duration) (string, s
 		}
 		return marshal.OwnerCheckNotRun, "check timed out"
 	case marshal.CheckCutOutputTooLarge:
-		return marshal.OwnerCheckNotRun, "check output too large (stopped at " + strconv.Itoa(driver.CheckOutputLimit>>10) + " KB)"
+		return marshal.OwnerCheckNotRun, marshal.CheckOutputTooLargeReason + " (stopped at " + strconv.Itoa(driver.CheckOutputLimit>>10) + " KB)"
 	case marshal.CheckCutChangedSource:
 		// The run overwrote the exit code: it may have exited 0, so it is not
 		// reported as a failure of the code.
-		return marshal.OwnerCheckNotRun, "the check changed the tested source, so its result does not count"
+		return marshal.OwnerCheckNotRun, marshal.CheckChangedSourceReason
 	}
 	if record.ExitCode == checkNotACommand {
 		if word := checkFirstWord(record.Command); checkWordNotOnPath(word) {
@@ -198,6 +214,43 @@ func classifyCheck(record marshal.CommandRecord, limit time.Duration) (string, s
 		line = "exit " + strconv.Itoa(record.ExitCode)
 	}
 	return marshal.OwnerCheckFailed, line
+}
+
+// checkNotRunLine says why a check that could not run at all did not, as
+// "<command>: <reason>"; "" for any other record.
+func checkNotRunLine(record marshal.CommandRecord) string {
+	if !record.CheckDidNotRun() {
+		return ""
+	}
+	_, reason := classifyCheck(record, driver.DefaultCheckTimeout)
+	return manualBuildText(redactWorkerDiagnostic(record.Command), 200) + ": " + reason
+}
+
+// HandInCheckNotRun is "not run: <reason>" for check result i of h.
+func HandInCheckNotRun(h marshal.HandIn, i int) string {
+	record := h.RuntimeObserved[len(h.RuntimeObserved)-len(h.CheckResults)+i]
+	_, reason := classifyCheck(record, driver.DefaultCheckTimeout)
+	return marshal.OwnerCheckNotRun + ": " + reason
+}
+
+// handInChecksNotRun lists the hand-in's checks that could not run and why.
+func handInChecksNotRun(h marshal.HandIn) []string {
+	var out []string
+	start := len(h.RuntimeObserved) - len(h.CheckResults)
+	for i := range h.CheckResults {
+		if h.CheckDidNotRun(i) {
+			out = append(out, checkNotRunLine(h.RuntimeObserved[start+i]))
+		}
+	}
+	return out
+}
+
+// checksNotRunText is one sentence for lines of checks that could not run.
+func checksNotRunText(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Check not run: " + strings.TrimSuffix(strings.Join(lines, "; "), ".") + "."
 }
 
 // checkNotACommand is the exit code a shell gives for a command not found.

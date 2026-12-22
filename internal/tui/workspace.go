@@ -571,8 +571,8 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		Agents:      agentIDs,
 		Subcommands: make(map[string][]string),
 	}
-	compCtx.Subcommands["/view chat"] = []string{"native"}
-	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "worker", "show", "hide", "takeover", "console"}
+	compCtx.Subcommands["/view chat"] = []string{"new", "closed", "pending", "resolve"}
+	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "show", "hide", "takeover", "console"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
 	compCtx.Subcommands["/report"] = []string{"--terminal", "--id", "g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
@@ -583,14 +583,14 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/task"] = []string{"create", "assign", "pause", "resume", "cancel", "retry"}
 
 	compCtx.Subcommands["/inspect"] = []string{"claim", "evidence", "checkpoint", "task", "handoff", "approval", "agent"}
-	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked"}
+	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked", "branch", "turn"}
 	compCtx.Subcommands["/memory"] = operatorMemoryReviewSubcommands([]string{"list", "search", "provenance", "inject", "peers", "review", "request", "allow", "deny"})
 	// Second level: the agents a channel line can name, plus the keywords.
 	// Offer both the short agent command and the canonical provider name.
 	compCtx.Subcommands["/memory peers"] = []string{"participants", "claude", "codex", "opencode", "agy", "antigravity"}
 	compCtx.Subcommands["/memory inject"] = []string{"auto", "system-prompt", "project-doc", "prompt", "off", "preview", "clear"}
 	compCtx.Subcommands["/memory inject preview"] = []string{"claude", "codex", "opencode", "agy", "antigravity"}
-	compCtx.Subcommands["/harness"] = []string{"probe", "status", "select"}
+	compCtx.Subcommands["/harness"] = []string{"probe", "status", "verify"}
 	compCtx.Subcommands["/provider"] = []string{"status", "use", "check", "config"}
 	compCtx.Subcommands["/providers"] = compCtx.Subcommands["/provider"]
 	compCtx.Subcommands["/alignment"] = []string{"scope", "violations", "blast", "deletions", "resolve", "status"}
@@ -1382,6 +1382,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
+	if w.boardThreadFindKey(event) {
+		w.renderFullView()
+		return false
+	}
 	// An armed inbox may own a typed ID or return note, including paste.
 	// Otherwise keep the Board typing guard and bind decisions before
 	// holdBoardKey can replay a delayed key on a replacement request.
@@ -1523,7 +1527,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 
 	// Handle Diff Viewer (d / Esc)
 	if w.diffViewer.IsOpen() {
-		if w.diffViewer.HandleKey(event) {
+		if w.switchDiffSource(ctx, event) || w.diffViewer.HandleKey(event) {
 			w.renderFullView()
 			return false
 		}
@@ -2357,7 +2361,11 @@ func (w *Workspace) completionShouldSubmit() bool {
 			return true
 		}
 	}
-	return false
+	// A command that only resembles the word is offered, but Enter does not put
+	// it in the word's place.
+	return strings.HasPrefix(word, "/") && !slices.ContainsFunc(w.completions, func(c string) bool {
+		return strings.HasPrefix(strings.ToLower(c), strings.ToLower(word))
+	})
 }
 
 // completingWord returns the word the cursor sits in, which is what a
@@ -2525,6 +2533,7 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	}
 	if runtime != nil {
 		runtime.SetEgressAlertSink(w.deliverEgressAlert)
+		runtime.SetActivitySink(w.RecordActivity)
 		runtime.SetPermissionSink(w.queuePermission)
 		if runtime.IsLifecycleOwner() && !runtime.ExecutionHostActive() {
 			runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
@@ -2819,6 +2828,7 @@ func (w *Workspace) controlSource() *ControlSource {
 				w.runtime = reopened
 				w.beatRuntime.Store(reopened)
 				reopened.SetEgressAlertSink(w.deliverEgressAlert)
+				reopened.SetActivitySink(w.RecordActivity)
 				reopened.SetPermissionSink(w.queuePermission)
 				w.store = reopened.Store()
 			},

@@ -3,16 +3,15 @@
 // discard the view; it releases the resize listener or observer.
 // The wire adapter supplies ordered, bounded, display-safe vm.Thread snapshots
 // after validation and secret masking, never provider records or deltas:
-//   {available, resync, truncated, turns: [{id, state, prompt,
-//     blocks: [{id, kind: "text" | "tool_use", state, text}]}]}
+//   {available, resync, truncated, turns: [{id, state, prompt, cut, advice, after,
+//     blocks: [{id, kind: "text" | "tool_use" | "tool_group" | "note", state, text}]}]}
 // Keys are opaque strings (encode uint64 block IDs losslessly). On a gap
 // supply the projected prefix with resync until an authoritative rebuild.
 // {earlier: n} says that the first n turns are history that was asked for: a
 // row of theirs that comes in is not news, so it is neither read out nor faded.
-// Only a message sent from this page has a clock: call sent(text) as it
-// leaves, and the function it returns if it was not taken. Call lost() when
-// the connection drops. A turn from elsewhere, or from before a reload, has
-// no known start and shows no time.
+// Journal times survive reload. For turns without them call sent(text) as
+// the message leaves, and the function it returns if it was not taken.
+// Call lost() when the connection drops to stop the live clocks.
 function createConsoleThread() {
   "use strict";
 
@@ -161,7 +160,11 @@ function createConsoleThread() {
     for (const old of parts.splice(next.length)) old.node.remove();
   }
 
+  const turnsUI = typeof createConsoleThreadTurn === "function" ?
+    createConsoleThreadTurn(node, label, onResize, (id, turn) => createConsoleThread.readOutput?.(id, turn)) : null;
+
   function outcome(state, kind, gap) {
+    if (state === "stopped") return "Stopped";
     if (state === "interrupted") return "Interrupted";
     if (state === "complete") return "Complete";
     if (kind !== "text" && state === "failed") return "Failed";
@@ -198,7 +201,8 @@ function createConsoleThread() {
     }
     who.append(status);
     row.append(who, body);
-    return { row, text() { return shown; }, render(text, state, grows) {
+    const extras = turnsUI?.message(who, kind, () => shown);
+    return { row, text() { return shown; }, render(text, state, grows, data) {
       settle();
       if (content) write(content, text);
       else {
@@ -212,7 +216,9 @@ function createConsoleThread() {
         if (fading) fading.onfinish = settle;
       }
       shown = text;
-      label(status, state);
+      extras?.(data);
+      const item = turnsUI?.outcome(state);
+      label(status, item?.glyph ? item.glyph + " " + item.word : state);
       status.classList.toggle("ct-complete", state === "Complete");
       row.classList.toggle("ct-streaming", state === "Streaming");
     }};
@@ -245,15 +251,20 @@ function createConsoleThread() {
     button.addEventListener("click", () => {
       detail.hidden = !detail.hidden;
       button.setAttribute("aria-expanded", String(!detail.hidden));
+      extras?.toggle();
       onResize();
     });
     button.append(icon, name, status);
     row.append(button, detail);
-    return { row, text() { return nameText.data; }, render(text, state) {
+    const extras = turnsUI?.tool(icon, detail, status);
+    return { row, text() { return nameText.data; }, render(text, state, grows, data) {
       write(nameText, text);
-      write(statusText, state);
-      write(detailName, text);
-      write(detailState, state);
+      if (!extras) write(statusText, state);
+      const name = data?.kind === "tool_group" && data.count ? data.count + " calls" : data?.text;
+      write(detailName, name && name !== text ? name + "\n" + text : text);
+      write(detailState, extras ? turnsUI.outcome(state).word : state);
+      const timer = extras?.render(data, state);
+      if (timer) toolClocks.push(timer);
       button.classList.toggle("ct-ok", state === "Complete");
       button.classList.toggle("ct-failed", state === "Failed");
       button.classList.toggle("ct-active", state === "Running");
@@ -265,6 +276,13 @@ function createConsoleThread() {
     const content = document.createTextNode("");
     row.append(content);
     return { row, text() { return content.data; }, render(text) { write(content, text); }};
+  }
+
+  // The line where another provider went on with the conversation.
+  function divide() {
+    const view = clock();
+    view.row.className = "ct-after";
+    return view;
   }
 
   function duration(ms) {
@@ -298,6 +316,24 @@ function createConsoleThread() {
   live.setAttribute("aria-atomic", "true");
   element.append(notice, viewport, jump, live);
 
+  let find, pendingFind, disposed = false;
+  if (turnsUI) {
+    import("./console-thread-find.js").then(({mountThreadFind}) => {
+      if (disposed) return;
+      find = mountThreadFind({element, viewport, node, label, turn: turnsUI, jump(delta) {
+        viewport.scrollTop += delta;
+        following = atEnd() && viewport.scrollHeight > viewport.clientHeight && delta > 0;
+        lastTop = viewport.scrollTop;
+        syncJump();
+      }});
+      if (pendingFind) find.update(pendingFind.snapshot, pendingFind.next);
+      pendingFind = null;
+      onResize();
+    }).catch(() => {
+      if (!disposed) element.insertBefore(node("div", "ct-notice", "Conversation search unavailable. Reload to retry."), viewport);
+    });
+  }
+
   let following = true;
   let lastTop = 0;
 
@@ -309,6 +345,7 @@ function createConsoleThread() {
     const latest = atEnd();
     if (latest && document.activeElement === jump) viewport.focus({preventScroll: true});
     jump.hidden = latest;
+    find?.scroll();
   }
 
   function pin() {
@@ -362,6 +399,9 @@ function createConsoleThread() {
   }
 
   function dispose() {
+    disposed = true;
+    pendingFind = null;
+    toolClocks = [];
     if (observer) observer.disconnect();
     if (resizeTarget) resizeTarget.removeEventListener("resize", onResize);
     observer = resizeTarget = null;
@@ -376,6 +416,7 @@ function createConsoleThread() {
   let known = null;   // the turns shown last, or null when that is unknown
   let running = [];   // the clocks on screen that still move
   let ticker = null;
+  let toolClocks = [];
 
   // The chat takes line breaks and other controls as spaces.
   function plain(text) {
@@ -398,7 +439,8 @@ function createConsoleThread() {
     for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
     whole = false;
     lead([]);
-    if (!running.length) return;
+    toolClocks = [];
+    if (!running.length) return tick();
     for (const {key, view} of running) {
       view.row.remove();
       rows.delete(key);
@@ -409,9 +451,11 @@ function createConsoleThread() {
   }
 
   function tick() {
-    for (const {view, at} of running) view.render("Elapsed " + duration(Date.now() - at));
-    if (running.length && ticker === null) ticker = setInterval(tick, 1000);
-    else if (!running.length && ticker !== null) {
+    for (const {view, at, suffix} of running) view.render("Elapsed " + duration(Date.now() - at) + (suffix || ""));
+    for (const update of toolClocks) update();
+    const active = running.length || toolClocks.length;
+    if (active && ticker === null) ticker = setInterval(tick, 1000);
+    else if (!active && ticker !== null) {
       clearInterval(ticker);
       ticker = null;
     }
@@ -493,25 +537,28 @@ function createConsoleThread() {
       if (state === "Complete") return text ? "Marshal: " + text : "Marshal: Complete";
       return text ? "Marshal, " + state + ": " + text : "Marshal: " + state;
     }
+    if (kind === "note" || kind === "tool_group") return text;
     if (kind === "tool_use") {
       if (state === "Outcome unavailable" && resync) return "";
       return "Tool " + text + ": " + state;
     }
-    if (state === "Failed" || state === "Refused" || state === "Interrupted" || (state === "Unavailable" && !resync)) {
+    if (state === "Failed" || state === "Refused" || state === "Interrupted" || state.startsWith("Cut off") || (state === "Unavailable" && !resync)) {
       return "Prompt: " + state;
     }
     return "";
   }
 
-  function update(snapshot) {
+  function update(snapshot, awaitingMode = false) {
     const next = new Map();
-    function add(turn, id, kind, text, state, past) {
+    toolClocks = [];
+    function add(turn, id, kind, text, state, past, data) {
       // A reply whose whole text was withheld has nothing to show. Its
       // block completing says nothing about the turn.
       if (kind === "text" && state === "complete" && !text) return;
-      const key = JSON.stringify([turn, id, kind]);
-      const view = rows.get(key) || (kind === "tool_use" ? tool() : message(kind));
-      next.set(key, {view, kind, text, past, state: outcome(state, kind, snapshot.resync)});
+      const key = JSON.stringify([turn.id, id, kind]);
+      const view = rows.get(key) || (kind === "note" ? turnsUI.note() :
+        kind === "tool_use" || kind === "tool_group" ? tool() : message(kind));
+      next.set(key, {view, kind, text, past, data, state: state === "interrupted" && turn.cut || outcome(state, kind, snapshot.resync)});
     }
     running = [];
     if (!snapshot.available || snapshot.resync) {
@@ -523,18 +570,30 @@ function createConsoleThread() {
     if (snapshot.available) {
       for (const [at, turn] of (snapshot.turns || []).entries()) {
         const past = at < (snapshot.earlier || 0);
-        add(turn.id, null, "prompt", turn.prompt, turn.state, past);
+        add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
         for (const block of turn.blocks || []) {
-          if (block.kind === "text" || block.kind === "tool_use") {
-            add(turn.id, block.id, block.kind, block.text, block.state, past);
+          if (turnsUI && ["note", "tool_group", "tool_use"].includes(block.kind)) {
+            const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
+            add(turn, block.id, block.kind, turnsUI.summary(block), block.state, past, data);
+          } else if (block.kind === "text" || block.kind === "tool_use") {
+            add(turn, block.id, block.kind, block.text, block.state, past, block);
           }
         }
-        const time = timing(turn, snapshot.resync);
+        if (turn.cut && turn.advice) {
+          const key = JSON.stringify([turn.id, null, "cut"]);
+          next.set(key, {view: rows.get(key) || clock(), kind: "time", text: turn.advice, state: ""});
+        }
+        const local = timing(turn, snapshot.resync);
+        const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;
         if (time) {
           const key = JSON.stringify([turn.id, null, "time"]);
           const view = rows.get(key) || clock();
-          next.set(key, {view, kind: "time", text: time.text, state: time.state});
-          if (time.state) running.push({key, view, at: time.at});
+          next.set(key, {view, kind: "time", text: time.text || "", state: time.state});
+          if (time.state) running.push({key, view, at: time.at, suffix: time.suffix});
+        }
+        if (turn.after) {
+          const key = JSON.stringify([turn.id, null, "after"]);
+          next.set(key, {view: rows.get(key) || divide(), kind: "after", text: turn.after, state: ""});
         }
       }
     }
@@ -559,8 +618,9 @@ function createConsoleThread() {
 
     const warnings = [];
     if (snapshot.resync) warnings.push("Conversation has a gap. Updates unavailable.");
-    else if (!snapshot.available) warnings.push("Conversation unavailable.");
+    else if (!snapshot.available && !awaitingMode) warnings.push("Conversation unavailable.");
     if (snapshot.truncated) warnings.push("Some content was omitted.");
+    if (snapshot.note) warnings.push(snapshot.note);
     label(notice, warnings.join(" "));
 
     for (const [key, {row}] of rows) {
@@ -573,12 +633,12 @@ function createConsoleThread() {
     const announcements = [];
     const announced = new Map();
     let busy = false, caret, ring;
-    for (const [key, {view, kind, text, state, past}] of next) {
+    for (const [key, {view, kind, text, state, past, data}] of next) {
       if (state === "Streaming" || state === "Running" || state === "Queued") busy = true;
       const existed = rows.has(key);
       const prevText = existed ? view.text() : "";
       const prevSpoken = spoken.get(key);
-      view.render(text, state, whole && existed);
+      if (kind !== "time" || !state) view.render(text, state, whole && existed, data);
       if (whole && !existed && !past && moves(view.row)) appear(view.row);
       if (state === "Streaming") caret = view.row;
       if (state === "Running" && kind === "tool_use") ring = view.row;
@@ -619,6 +679,8 @@ function createConsoleThread() {
         }
       }
     }
+    if (find) find.update(snapshot, next);
+    else if (turnsUI && !disposed) pendingFind = {snapshot, next};
     if (follow) {
       pin();
     } else {
