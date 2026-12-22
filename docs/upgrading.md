@@ -431,5 +431,6 @@ Keep the original database and the export until the new project is checked.
 
 ## Telemetry
 
-Anonymous telemetry is on by default and goes to `https://marshal.blackhat.uz`.
-See [telemetry](telemetry.md) to inspect or disable it.
+Anonymous telemetry is off unless you turn it on; it then goes to
+`https://marshal.blackhat.uz`. See [telemetry](telemetry.md) to turn it on,
+inspect it or turn it off.
