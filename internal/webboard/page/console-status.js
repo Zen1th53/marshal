@@ -70,6 +70,8 @@ function turnLength(ms) {
 
 // A running turn goes on from the frame's own time by what has passed on this
 // page since the frame came, so the clock of another device does not matter.
+// Once the connection is lost nobody knows whether it still runs: now is then
+// the time of the disconnect.
 function turnReading(turn, sent, now, received) {
   const start = Date.parse(turn?.startedAt), end = Date.parse(turn?.endedAt);
   if (!Number.isFinite(start) || turn.endedAt && !Number.isFinite(end)) return null;
@@ -216,7 +218,7 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
     tokens: count(tokens) && tokens > 0 ? shortCount(tokens) + " tok" : "",
     limits,
     resets: resets && { ...resets, accounts: accountLines(frame, now) },
-    turn: turnReading(status.turn, sent, now, received ?? now),
+    turn: turnReading(status.turn, sent, options.lost ? Math.min(now, options.lost) : now, received ?? now),
     rate: count(rate) ? (rate || "<1") + " t/s" : "",
     host: hostParts.length ? {
       cpuPct: showCpu ? cpuPct : null,

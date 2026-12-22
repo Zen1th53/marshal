@@ -15,6 +15,7 @@ import (
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -95,6 +96,8 @@ type v2Probe struct {
 	Session           usage.Session
 	HasSession        bool
 	CodexModelDefault bool
+	// ChosenModel is the model the owner chose for the Marshal on ChosenFor.
+	ChosenFor, ChosenModel string
 }
 
 // v2ProbeInput is what a probe reads besides the workspace's own state.
@@ -136,16 +139,55 @@ type v2Chat struct {
 	Model    string // the model the session reported, or ""
 	Args     []string
 	History  string
+	// Hosted is a conversation that the Marshal host keeps. What is known about
+	// it is in Facts, the same for every surface, and nil until the host has
+	// told it. Model, Args and the saved settings then say nothing about it: an
+	// attached window has none of them, and the owner can choose another model.
+	Hosted bool
+	Facts  *control.SessionFacts
+}
+
+// runs is the model and the level the conversation uses, "" while unknown.
+func (c v2Chat) runs() (model, level string) {
+	switch {
+	case !c.Hosted:
+		return firstNonEmpty(chatModelArg(c.Args), c.Model), chatEffortArg(c.Args)
+	case c.Facts == nil:
+		return "", ""
+	}
+	return string(c.Facts.RunsModel), string(c.Facts.RunsLevel)
+}
+
+// context is how full the conversation in the host is, in tokens; size is 0
+// while the window is unknown.
+func (c v2Chat) context() (used, size int, ok bool) {
+	if c.Facts == nil || c.Facts.Context == nil || c.Facts.Context.Used == nil || *c.Facts.Context.Used <= 0 {
+		return 0, 0, false
+	}
+	if s := c.Facts.Context.Size; s != nil {
+		size = int(max(0, *s))
+	}
+	return int(*c.Facts.Context.Used), size, true
 }
 
 // v2LiveChat is the Marshal chat now open.
 func (w *Workspace) v2LiveChat() v2Chat {
 	w.chat.mu.Lock()
-	defer w.chat.mu.Unlock()
 	if w.chat.tr == nil {
+		w.chat.mu.Unlock()
 		return v2Chat{}
 	}
-	return v2Chat{Live: true, Provider: canonicalNeutralProvider(w.chat.provider), Model: w.chat.model, Args: slices.Clone(w.chat.args), History: w.chat.historyPath}
+	chat := v2Chat{Live: true, Provider: canonicalNeutralProvider(w.chat.provider), Model: w.chat.model, Args: slices.Clone(w.chat.args), History: w.chat.historyPath,
+		Hosted: hostedConversation(w.chat.tr) != ""}
+	w.chat.mu.Unlock()
+	if chat.Hosted {
+		if log := w.followedThread(); log != nil {
+			log.mu.Lock()
+			chat.Facts = log.facts // replaced as a whole, never changed
+			log.mu.Unlock()
+		}
+	}
+	return chat
 }
 
 // chatInProviderPane is always false: Marshal draws the chat itself. The
@@ -310,6 +352,7 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 			// The Marshal's own model and effort are shown for the
 			// provider that is the Marshal now (marshal_own_model.go).
 			own := describeOwnRowsForWeb(w, ctx, &p.SettingsView)
+			p.ChosenFor, p.ChosenModel = own.provider, firstNonEmpty(own.model, own.prefModel)
 			p.CodexModelDefault = own.provider == "codex" && !own.unread && own.model == "" && own.prefModel == ""
 		}
 	}

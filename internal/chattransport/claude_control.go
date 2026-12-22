@@ -1005,6 +1005,7 @@ func (f *claudeFacts) report() Facts {
 	out.Tools = f.tools
 	entry := f.current()
 	out.Model.Current = OneLine(f.model, 120)
+	out.Model.Exact = out.Model.Current
 	if entry != nil {
 		out.Model.Current = entry.Value
 	}

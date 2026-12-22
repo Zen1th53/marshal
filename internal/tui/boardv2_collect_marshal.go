@@ -8,6 +8,7 @@ import (
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -201,11 +202,15 @@ func (in v2MarshalIn) liveSession() usage.Session {
 	return in.Probe.Session
 }
 
-// marshalModel is the displayed model. The model the owner configured for the
+// marshalModel is the displayed model. A conversation in the host has only what
+// the host tells about it. Otherwise the model the owner configured for the
 // chat (its --model) wins; otherwise a running Codex chat uses its own
 // rollout or native report, as the harness and quota can reflect another
 // session.
 func (in v2MarshalIn) marshalModel(prov string) string {
+	if in.Chat.Live && in.Chat.Hosted {
+		return v2ModelName(prov, in.marshalModelID(prov))
+	}
 	if prov == "codex" && in.Chat.Live {
 		for _, id := range []string{chatModelArg(in.Chat.Args), in.liveSession().Model, in.Chat.Model} {
 			if id != "" && !internalReviewModel(id) {
@@ -218,6 +223,9 @@ func (in v2MarshalIn) marshalModel(prov string) string {
 }
 
 func (in v2MarshalIn) marshalModelDefault(prov string) bool {
+	if in.Chat.Live && in.Chat.Hosted {
+		return prov == "codex" && in.Chat.Facts != nil && in.Chat.Facts.RunsModel != "" && in.Chat.Facts.Model.ChosenBy == control.ChosenByDefault
+	}
 	return prov == "codex" && in.Chat.Live && in.Probe.CodexModelDefault &&
 		!argsNameModel(in.Chat.Args) && !codexArgsHave(in.Chat.Args, "-p", "--profile") &&
 		!codexConfigOverrides(in.Chat.Args, "model")
@@ -238,12 +246,21 @@ func marshalModelWords(model string, defaulted bool) string {
 }
 
 func (in v2MarshalIn) marshalModelID(prov string) string {
-	// The configured model wins: the chat's own arguments or record, then
-	// the model its harness was verified on. The probed session is only a
-	// fallback, because the provider's newest session may be a worker's or
-	// the provider's internal reviewer ("codex-auto-review"), and reading it
-	// first made the label flip between models.
-	return firstNonReviewModel(chatModelArg(in.Chat.Args), in.Chat.Model, in.Providers[prov].Model, in.liveSession().Model, in.Quotas[prov].Model, in.Current[prov])
+	model, _ := in.Chat.runs()
+	switch {
+	case in.Chat.Live && in.Chat.Hosted:
+		return firstNonReviewModel(model)
+	case in.Chat.Live:
+		// The probed session comes last, because the provider's newest session
+		// may be a worker's or the provider's internal reviewer
+		// ("codex-auto-review").
+		return firstNonReviewModel(model, in.liveSession().Model)
+	case in.Probe.ChosenFor == marshalOwnProvider(prov):
+		return firstNonReviewModel(in.Probe.ChosenModel)
+	}
+	// The model a worker was checked with, or the one the provider's own program
+	// would take, says nothing about the Marshal.
+	return ""
 }
 
 func firstNonReviewModel(ids ...string) string {
@@ -380,8 +397,16 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	q = providerRowQuota(q, in.providerRowModel(prov))
 	m.Model = in.marshalModel(prov)
 	m.ModelDefault = in.marshalModelDefault(prov)
-	m.Effort = firstNonEmpty(session.Effort, chatEffortArg(in.Chat.Args))
-	if session.ContextUsed > 0 {
+	_, m.Effort = in.Chat.runs()
+	if !in.Chat.Hosted {
+		m.Effort = firstNonEmpty(session.Effort, m.Effort)
+	}
+	if used, size, ok := in.Chat.context(); ok {
+		m.ContextUsed, m.ContextWindow = used, size
+		if size > 0 {
+			m.ContextPct = min(100, used*100/size)
+		}
+	} else if session.ContextUsed > 0 {
 		m.ContextUsed = session.ContextUsed
 		if session.ContextWindow > 0 {
 			m.ContextWindow = session.ContextWindow
