@@ -3191,8 +3191,8 @@
     },
     {
       "path": "internal/app/host_provider_factory_test.go",
-      "sha256": "a6798f4a4258f23c967fbcf4c6b5257aeb5077f19fd91ca31bc5bf44cffa33d9",
-      "bytes": 25098
+      "sha256": "55b9e0db4ad0bfd08ec1e864cdb6340fa7889c0eaf25ed9f02ad10eb30378c33",
+      "bytes": 25549
     },
     {
       "path": "internal/app/host_queue_ops.go",
@@ -9316,8 +9316,8 @@
     },
     {
       "path": "internal/cli/setup_consent.go",
-      "sha256": "c69192119cbc38e70f5fae51cbb5bedf3236810f541517540121abbb8882a17a",
-      "bytes": 10156
+      "sha256": "ef8975af413c4735f14fd64ad720374e74bcd623eb29661beabf61b7854e7dcb",
+      "bytes": 10412
     },
     {
       "path": "internal/cli/setup_consent_test.go",
@@ -18001,8 +18001,8 @@
     },
     {
       "path": "internal/tui/board_picker.go",
-      "sha256": "a0f1e00629550aa9463b1e5c17c48e3cb1f62b2ebc71fdb1577e0166a7f5d27b",
-      "bytes": 26692
+      "sha256": "d7c5e1381e8f0e102207851ee6efc633b82559a8ffe2548c3ce7a5bb1f4e8afa",
+      "bytes": 28022
     },
     {
       "path": "internal/tui/board_picker_test.go",
@@ -18436,8 +18436,8 @@
     },
     {
       "path": "internal/tui/boardv2_marshal_state.go",
-      "sha256": "638b4de3e66a91f3cc2e1d7391594ea89eb84bb5b864a45bc40f49b41aa7ab24",
-      "bytes": 18053
+      "sha256": "6f110af0c0e1689765a75bfef7492d0e8a1769a6d35d48f404ff7942bbfa8d4f",
+      "bytes": 18087
     },
     {
       "path": "internal/tui/boardv2_mouse.go",
@@ -20871,8 +20871,8 @@
     },
     {
       "path": "internal/tui/no_provider_screen_test.go",
-      "sha256": "40e91fb4c7c1c52b0c4df4dbe57ca994e7df79f2ecf7e360767409d5fe85603a",
-      "bytes": 3127
+      "sha256": "9ce280dad948b5b85e10c8e060b842d9a9613c125db456e65e61bdcf225be899",
+      "bytes": 4025
     },
     {
       "path": "internal/tui/old_worker_records.go",
@@ -23756,8 +23756,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "c0ac7b3a2590cee76cb0771fcbdd96a09bac690f7a247072fae7431b234c87e7",
-      "bytes": 367655
+      "sha256": "d6c2e99e7f116c558218d5cbc73b70291bf87e02c6f646983765cbac81163804",
+      "bytes": 367966
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
