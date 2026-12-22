@@ -175,7 +175,7 @@ func TestHomeUndrawnPromptsTakeNoKeys(t *testing.T) {
 	if !homeKeyShown(ready, homePrimaryOf(ready, homeIn{}), 't') {
 		t.Error("t does not act while the usage counts are on the line")
 	}
-	signIn := vm.Board{NowLine: vm.NowLine{FromYou: "nothing", FromYouOK: true}, Ready: vm.Readiness{Actions: []vm.Key{{Key: "g"}}}}
+	signIn := vm.Board{NowLine: vm.NowLine{FromYou: "nothing", FromYouOK: true}, Ready: vm.Readiness{Actions: []vm.Key{{Key: "g", Label: "sign in to agy"}}}}
 	if !homeKeyShown(signIn, homePrimaryOf(signIn, homeIn{}), 'g') || homeKeyShown(signIn, homePrimaryOf(signIn, homeIn{}), 't') {
 		t.Error("g and t do not follow agy's sign-in line")
 	}

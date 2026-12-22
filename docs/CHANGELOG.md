@@ -48,7 +48,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - One card says how many memories imported from earlier chats wait for your review.
 - On the Mac, the Host view shows the heat level.
 - Marshal keeps measurements of checks, workers and limits on this computer only. No setting changes because of them.
-- The project's background Marshal ends after five minutes in which nothing happens, unless you started it with `marshal serve` or opened a Web link. An older Marshal does not join a newer one and names both versions.
+- The project's background Marshal ends by itself about five minutes after its work is done, nothing waits for your answer, and every window and browser tab of the project is closed. One you start with `marshal serve` runs until you stop it. An older Marshal does not join a newer one and names both versions.
 - The Console status line on the Web and in the terminal now shows measured Claude chat speed by default. Both Boards now show the last turn’s context size under **Tokens in context**. Task progress can show running workers and the total worker limit. An idle lane can show the last Claude or agy task's measured speed.
 - Console Limits shows local reset times, countdowns and available Codex limit resets. After a reset, Marshal waits for a fresh reading before showing a new balance. Turn on **Who resets next** in the status line editor to see which limited account is due back first.
 - When closed runs left worker records behind, a card says how many workers and how much space, and offers **Remove them**, **Keep** or **Show the list**. Marshal never removes them by itself.

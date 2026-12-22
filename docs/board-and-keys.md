@@ -39,7 +39,7 @@ The home shows only the header, a faint rule, **Now**, **From you** and one key 
   - after the final check in default Auto, both Boards change to **READY TO DELIVER** and show one `Deliver to <branch>` card. Press `Enter` or `y` on the terminal card, or **Deliver** on Web Home. Press `n` or click **Not now** to set the card aside while the verified work waits for you. When the other cards are cleared, **Show delivery actions** brings back the choices on Home. In the terminal, press `Enter` or `y` when that action appears.
   - the Marshal asked you something in its chat and waits: `⏎ open chat`;
   - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
-  - agy not signed in: `g` runs its sign-in in this terminal and returns to the Board;
+  - a provider is not signed in: `g` runs its own sign-in program in this terminal and comes back to the Board when it ends; the Web Board shows the command to type;
   - the Codex account in use has no limit left and another listed account has room: one card lists the other accounts with their room and reset time and asks **Switch** or **Wait for reset**. Marshal never switches the account by itself, and work already running keeps its account;
   - a request to read, reach the network or use a provider sign-in that the Marshal did not answer: Marshal asks it again up to five times and then waits for you. An unanswered request is never granted;
   - a memory that waited 20 minutes for the Marshal's review: it is kept only if you say so. Memories imported from earlier chats share one card that [opens their list](memory-and-mcp.md#memories-that-wait-for-a-review).
@@ -95,7 +95,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `Ctrl+K` (`^K more` on the home) or `Space` | Open the action palette to find views, inspectors and other actions by name. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Alerts are the `notifications` setting: `/marshal settings notifications on\|off` (the old `/notify` still works as an alias). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
-| `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Work keeps running in the background; run `marshal` in the project to return. A terminal that itself runs the work (`marshal tui --execution-host`) stays open until the work ends or you use **Stop**. |
+| `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Work keeps running in the background; run `marshal` in the project to return. |
 | `Ctrl+X` or `Shift+X` twice | **Stop**. Press again a moment after the question, within ten seconds. |
 | `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 

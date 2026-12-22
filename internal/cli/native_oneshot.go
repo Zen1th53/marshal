@@ -36,6 +36,9 @@ const oneShotCaptureDrain = time.Second
 // no terminal required — and MARSHAL exits with the provider's exit code.
 // Anything else opens the interactive workspace exactly as it always has.
 func (c *command) nativeProvider(ctx context.Context, provider string, args []string) int {
+	if signInArgs(provider, args) {
+		return c.signIn(ctx, provider)
+	}
 	if oneShotProviderArgs(provider, args) {
 		return c.runNativeOneShot(ctx, provider, args)
 	}

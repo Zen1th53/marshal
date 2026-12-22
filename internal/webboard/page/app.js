@@ -5518,9 +5518,9 @@
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "team"; });
   }
   // Team actions: each button previews and confirms its bound request. A
-  // provider's sign-in only opens the provider's own terminal window; no
+  // provider's sign-in only shows the command to type in a terminal; no
   // credential is typed on this page.
-  var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Open its sign-in window", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Show the accepted architecture map (read only)"};
+  var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Show the sign-in command", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Show the accepted architecture map (read only)"};
   function teamPayload(c, value) {
     if (c.op === "team/telemetry.choose" || c.op === "team/crash-reports.choose" || c.op === "team/architecture.sync") return {value: value};
     return c.op.indexOf("team/provider.") === 0 ? {provider: c.target.id} : {};
@@ -5787,7 +5787,7 @@
       "manual/merge": frame.manualMergeAction ? "For " + task + ", " + frame.manualMergeAction : "Integrate " + task,
       "manual/drop": "Drop " + task + " from this run and keep its branch", "manual/check": "Run the final check", "manual/close": "Deliver the run",
       "team/provider.verify": "Recheck " + id, "team/provider.route-around": "Move pending tasks away from " + id,
-      "team/provider.signin.start": "Open the sign-in window for " + id,
+      "team/provider.signin.start": "Show the command that signs in to " + id,
       "team/session.import.request": "Request access to this earlier session",
       "team/architecture.open": "Show the accepted architecture map",
       "team/architecture.sync": p.value === "allow" ? "Draft an architecture revision that allows the new dependencies" :

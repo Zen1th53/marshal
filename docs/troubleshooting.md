@@ -221,8 +221,8 @@ account owns, are in
 `marshal status` and `marshal tasks` read the project directly. `marshal logs`, `marshal events`, `marshal artifacts`, `marshal agents`, `marshal run`, `marshal verify`, `marshal reconcile`, `marshal cancel` and `marshal task show|claim|release|import` work only through Marshal's background service: start it with `marshal daemon` in another terminal in the project first. If Marshal is already open for the project in another window, use that window instead.
 
 `marshal serve` starts a host that runs the project by itself, with no Board
-open. `marshal tui --serve-host` starts that host or attaches to it; closing
-that Board leaves the host running. Board buttons and the links `marshal board`
+open. Run `marshal` in another terminal to open a Board on it; closing that
+Board leaves the host running. Board buttons and the links `marshal board`
 makes need a local secret, which Marshal creates by itself; you do nothing. In
 the governed edition they also stay off until Marshal has tested, when the host
 starts, that workers cannot reach its control sockets. If that test fails, you
@@ -335,7 +335,9 @@ For this requirement, open the project with Marshal on a Linux machine, amd64 or
 
 ## Marshal Was Updated but Still Behaves the Old Way
 
-Marshal keeps running in the background after you close the terminal, so an update is not loaded until it restarts. When you start `marshal` after an update it now asks **"Restart it now to load the update? [Y/n]"**. Without a terminal it prints how to do it: type `/quit` on the Board, then run `marshal` again.
+Marshal keeps running in the background after you close the terminal, and the background one stays on its version until it ends. It ends by itself about five minutes after its work is done, nothing waits for your answer, and every window and browser tab of the project is closed. The next `marshal` then uses the new version. To load an update sooner, let the work finish or use **Stop**, answer what waits for you, close every window and browser tab of the project, and start `marshal` again after five minutes. If you started `marshal serve` yourself, press `Ctrl-C` there and start it again.
+
+Until then the new program opens the Board with the older background Marshal and names both versions. If it cannot show that project yet, it says so. Nothing is stopped or changed. If the background Marshal is the newer one, run `marshal update install`.
 
 ## Known Issues in 0.4.12
 
@@ -454,7 +456,7 @@ Every Marshal chat is bound to the run it was started for. A restarted chat is a
 ### How to Fix It
 
 - **0.3.5 or newer**: a restarted or resumed Marshal chat is rebound to the run by itself, and open requests carry over. Activity says `Marshal chat restarted and rebound to this project: N open requests re-sent, …`, and the Run page shows the restarts. An answer the old chat gave but the Board had not applied yet is asked again under the same request.
-- **If it stays `not bound`**, or on an older version: type `/quit` on the Board and run `marshal` again in the project. The Board starts a new chat bound to the run; open decisions come back in the inbox.
+- **If it stays `not bound`**, or on an older version: type `/view chat new`. Marshal starts a new chat bound to the run. The old conversation stays in the provider's own history.
 
 ## The Provider Couldn't Reconnect to Marshal
 

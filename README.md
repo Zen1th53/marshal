@@ -326,8 +326,9 @@ where you can inspect, comment on, and accept the proposal.
 Marshal works in the background. Closing the terminal window stops nothing: the chat and
 workers keep running. Run `marshal` again from the same repository to return.
 
-The background Marshal ends after five minutes in which nothing happens. Use `marshal serve`
-to keep it running until you stop it. From another terminal in the same project, attach the terminal Board with `marshal tui --serve-host` or open the Web
+The background Marshal ends by itself about five minutes after its work is done, nothing waits
+for your answer, and every window and browser tab of the project is closed. Use `marshal serve`
+to keep it running until you stop it. From another terminal in the same project, open the terminal Board with `marshal` or open the Web
 Board with `marshal board`. A governed host issues links only after its worker socket
 isolation test passes. Work continues while the host runs, even with both Boards closed.
 [Host mode](docs/getting-started.md#running-without-a-terminal-attached)

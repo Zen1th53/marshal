@@ -351,17 +351,17 @@ provider's own history, then use `/view chat resolve <message-ID>` to mark it
 as dealt with without sending it again. `/view chat new` starts a new
 conversation. More is under [Marshal chat](board-and-keys.md#marshal-chat).
 
-A background Marshal that a terminal started ends by itself after five minutes
-in which nothing happens; one you start with `marshal serve` runs until you stop
-it. Once a Web Board link was opened it stays. All terminals of a project use
-the same one. An older Marshal does not join a newer one: it names both
-versions and leaves the running one alone. If the running one does not answer,
+A background Marshal that a terminal started ends by itself about five minutes
+after its work is done, nothing waits for your answer, and every window and
+browser tab of the project is closed; one you start with `marshal serve` runs
+until you stop it. All terminals of a project use the same one. An older
+Marshal does not join a newer one: it names both versions and leaves the
+running one alone. If the running one does not answer,
 Marshal says so, leaves it running and starts no second one.
 
-`marshal tui --serve-host` starts a `marshal serve` host, or attaches to the
-one that is running, and opens a Board that only shows and steers that host:
-the host runs the project. Closing that Board leaves the host and the Web
-Board running. Board buttons and Board links need a local secret, which
+Every Board only shows and steers the background Marshal, which runs the
+project. Closing a Board leaves the background Marshal and the Web Board
+running. Board buttons and Board links need a local secret, which
 Marshal creates by itself in a private file in your home folder
 (`~/.marshal-operator/credential`); you do nothing. Marshal never passes that
 secret to a provider, in either edition. The governed edition also tests, when
@@ -466,13 +466,10 @@ Marshal never grants automatic reads of `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.conf
 These boundaries apply to worker launches made through the service, not other
 programs the account starts independently; they do not isolate a compromised host
 or protect against the account owner or administrator.
-By default, plain `marshal` runs the project in one background Marshal, and
-every Board is a window on it. `marshal tui --execution-host` runs the host
-service inside the Board's own process instead; the next paragraph says what
-that changes.
+`marshal` runs the project in one background Marshal, and every Board is a
+window on it.
 
-With `--execution-host`, a major amendment is stored by the host as a pending
-preview. It survives a closed terminal and a host restart. `/marshal amend approve`
+A major amendment is stored by the background Marshal as a pending preview. It survives a closed terminal and a host restart. `/marshal amend approve`
 applies that exact proposal and leaves the revised plan awaiting ordinary plan
 approval; `/marshal amend deny` discards it and preserves the active plan.
 Execution stays blocked while a proposal awaits a decision. If the run changes
