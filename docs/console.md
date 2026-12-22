@@ -136,6 +136,8 @@ The status line is the last line in the terminal and on the Web. Anything Marsha
 | CPU and temperature | Only when the computer is hot or busy |
 | Time | The time |
 
+On the Web, a value that changes fades in and its gauge moves to the new level; with Reduce motion they change at once.
+
 How each figure is measured is under [Status line elements](board-and-keys.md#status-line-elements).
 
 ### Arranging it

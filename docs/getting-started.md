@@ -226,7 +226,7 @@ When all tasks pass review and the final check:
 - The top line says `DONE`.
 - The chat receives a `[Marshal] The run closed: …` message that names the branch.
 - You can review the completed commits with standard Git commands (`git log`, `git diff HEAD~1`).
-- Press `q` or type `/quit` to leave the Board. Both ask for confirmation. Under tmux, `Enter` or `d` detaches and work keeps running. Outside tmux, the Board stays open while leaving would interrupt work. Use **Stop** to stop work and **Continue** to resume it.
+- Press `q` or type `/quit` to leave the Board. Both ask for confirmation. Leaving stops nothing that runs in Marshal's background host (`marshal serve`), and the question names what keeps running. A terminal that itself runs the work stays open until the work ends or you use **Stop**, and says why. Use **Stop** to stop work and **Continue** to resume it.
 
 All keys and screens: [The Board and keys](board-and-keys.md).
 
@@ -407,14 +407,9 @@ See [Manual planning](how-it-works.md#manual-planning) for Manual commands.
 
 ### 6. Quit and come back
 
-Go to the Board (`F11`) and press `q` or type `/quit`. Under tmux, the confirmation offers two choices.
+Type `/quit`, or press `q` on the Board, then `Enter` a moment later. Leaving stops nothing that runs in Marshal's background host (`marshal serve`), and the question names what keeps running. A terminal that itself runs the work stays open until the work ends or you use **Stop**, and says why. The question also warns when you typed a message and did not send it.
 
-- `Enter` (or `d`) **detaches**: only this terminal leaves. The Marshal, its
-  chat and every worker keep running. The terminal prints "Marshal keeps
-  running — run `marshal` to return."
-- `Esc` stays.
-
-To come back, run `marshal` in the project folder again. After a detach you
+To come back, run `marshal` in the project folder again. After closing the window you
 are back on the same Board and chat. After a restart, Marshal opens the project
 again: an order that was built still waits for your merge, and the chat
 continues its saved conversation when the provider kept one.
@@ -451,7 +446,7 @@ filesystem cannot clone the folder. Marshal never installs dependencies for you.
 
 ## Running without a terminal attached
 
-Plain `marshal` runs the Board in tmux. Closing the terminal window detaches, and running `marshal` again returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
+Plain `marshal` runs the Board in tmux. Closing the terminal window detaches, and running `marshal` again returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation; while work runs in this terminal's own Marshal, it says so and stays. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
 `marshal serve` goes one step further. It starts a host that runs the project by itself, so runs and the Web Board keep going with no Board open at all. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host running, and Board decisions continue. The Marshal's conversation belongs to the host: the terminal and the Web Board show the same one, it goes on when you close the terminal, and it is opened again when the host restarts. In this version a terminal attached this way does not show the Marshal's question cards or the result lines of your orders; answer and follow them on the Web Board. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open. `marshal board` prints a private one-use link without opening a browser, and `marshal board --open` opens the Board. With `--json`, read the `URL` field. Keep this output out of logs. Stop the host with `Ctrl-C` in its terminal.
 

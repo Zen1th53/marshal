@@ -20,6 +20,10 @@ import (
 // on the project's runtime socket, so a plain message can be shown for it.
 var ErrRuntimeNotRunning = errors.New("marshal runtime is not running")
 
+// ErrNotSent is ErrRuntimeNotRunning when there was no connection at all, so
+// that the request cannot have had any effect.
+var ErrNotSent = fmt.Errorf("%w", ErrRuntimeNotRunning)
+
 type Client struct {
 	http       *http.Client
 	operator   bool
@@ -193,6 +197,9 @@ func (c *Client) do(ctx context.Context, method, path string, input, output any)
 	}
 	response, err := client.Do(request)
 	if err != nil {
+		if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "dial" {
+			return "", fmt.Errorf("%w: %w: connect to local runtime: %v", model.ErrUnavailable, ErrNotSent, err)
+		}
 		return "", fmt.Errorf("%w: %w: connect to local runtime: %v", model.ErrUnavailable, ErrRuntimeNotRunning, err)
 	}
 	defer response.Body.Close()

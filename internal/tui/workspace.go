@@ -54,8 +54,14 @@ type Workspace struct {
 	deferredRecover  sync.Once
 	executionClient  control.Client
 	hostCodexAccount codexAccountClient
-	hostCodexMu      sync.Mutex
-	hostCodexNotice  string
+	// A window attached to a host (client_state.go), and the host's side of it.
+	hostClientOnce  sync.Once
+	hostClient      control.Ref
+	attached        attachedState
+	hostCommands    hostCommands
+	hostWriter      *hostViewWriter
+	hostCodexMu     sync.Mutex
+	hostCodexNotice string
 
 	settingNotices map[string]bool
 	// marshalLive is marshal once it exists, for lock-free readers.

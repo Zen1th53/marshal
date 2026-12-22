@@ -82,6 +82,9 @@ func (w *Workspace) v2OwnerCards() []v2Decision {
 			out = append(out, changeDecision(*change, w.changeRun(change.runID), enter))
 		}
 	}
+	if w.attachedWindow() {
+		out = append(out, w.attached.decisions()...)
+	}
 	return out
 }
 
@@ -247,6 +250,10 @@ func changeDecision(c changeCard, run *marshal.Run, enter string) v2Decision {
 // ("later") while it waits, and the inbox still lists it.
 func (w *Workspace) handleV2OwnerKey(event KeyEvent, d v2Decision) bool {
 	var took bool
+	switch {
+	case w.attachedWindow() && (d.kind == decisionGuard || d.kind == decisionNext || d.kind == decisionChange):
+		took = w.handleHostedCardKey(event, d)
+	}
 	switch d.kind {
 	case decisionGuard:
 		took = w.handleGuardKey(event)

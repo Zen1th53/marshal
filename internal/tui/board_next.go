@@ -258,6 +258,9 @@ func (w *Workspace) handleNextKey(event KeyEvent) bool {
 func (w *Workspace) clickNext(id string) {
 	switch id {
 	case "n":
+		if w.attachedWindow() {
+			w.pressOwnerCardInHost(decisionNext, decisionNext+":n")
+		}
 		w.clearNext()
 		w.openChatFromBoard(w.workers.context())
 	case "d":
