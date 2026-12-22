@@ -260,7 +260,7 @@ func TestLaunchRefusals(t *testing.T) {
 		t.Errorf("a free Marshal: %v", err)
 	}
 	start, err := h.Sessions().Prepare(t.Context(), HostLaunch{Role: HostRoleSession, Provider: "Claude", Binary: "/bin/claude", Folders: []string{outside}})
-	if err != nil || start.Provider != "claude" || start.ID == "" || start.Session.Dir == "" || !slices.Equal(start.Session.Args, []string{"--add-dir", outside}) {
+	if err != nil || start.Provider != "claude" || start.ID == "" || start.Session.Dir == "" || len(start.Session.Args) != 4 || !slices.Equal(start.Session.Args[:3], []string{"--add-dir", outside, "--settings"}) {
 		t.Errorf("%+v %v", start, err)
 	}
 	start, err = h.Sessions().Prepare(t.Context(), HostLaunch{Role: HostRoleSession, Provider: "codex", Binary: "/bin/codex", Settings: []string{"approval=never", "sandbox=read-only"}})
