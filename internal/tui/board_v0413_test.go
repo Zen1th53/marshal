@@ -176,11 +176,11 @@ func boardQuestions() []struct{ name, text, key string } {
 	hold := func(h quitHold) quitHold { return h }
 	sessions := []string{"claude", "codex", "opencode"}
 	q := []struct{ name, text, key string }{
-		{"quit, work running", quitAskStatus(quitAskDetach, hold(quitHold{working: true})), "⏎ or d detaches"},
+		{"quit, work running", quitAskStatus(quitAskLeave, hold(quitHold{working: true})), "⏎ leaves"},
 		{"quit, run open", quitAskStatus(quitAskQuit, hold(quitHold{openRun: true})), "⏎ leaves"},
 		{"quit, chat open", quitAskStatus(quitAskQuit, hold(quitHold{chat: true})), "⏎ leaves"},
-		{"quit, three sessions and another terminal", quitAskStatus(quitAskDetach, hold(quitHold{sessions: sessions, others: 1})), "⏎ or d detaches"},
-		{"quit outside tmux", quitAskStatus(quitAskStop, hold(quitHold{working: true})), "Esc stays"},
+		{"quit, three sessions", quitAskStatus(quitAskStop, hold(quitHold{sessions: sessions})), "Esc stays"},
+		{"quit, the window owns the work", quitAskStatus(quitAskStop, hold(quitHold{working: true})), "Esc stays"},
 		{"quit, nothing open", quitAskStatus(quitAskQuit, quitHold{}), "⏎ leaves"},
 		{"palette Stop", paletteStops["/stop"], "Press Enter in a moment"},
 		{"Ctrl+X", stopAskNote, "Ctrl+X again in a moment"},

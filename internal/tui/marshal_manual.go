@@ -427,11 +427,12 @@ func (w *Workspace) manualTasksError(err error) error {
 }
 
 func (w *Workspace) submitManualPlanning(ctx context.Context, e app.CommandEnvelope, stage, text string, taskDigest ...string) (control.ManualPlanningResult, error) {
-	// The host runs the stage on this request's context: the command lane's
-	// deadline must not end it there either, only the owner's stop (ownerStop).
+	// The host runs the stage on its own. The command lane's deadline does not
+	// end the wait for it (ownerStop), and only the owner's Ctrl+C stops it
+	// there; closing this window does not.
 	submitCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
+	stop := context.AfterFunc(ctx, ownerStop(ctx, w.hostStageStop(ctx, e, cancel)))
 	defer stop()
 	op := control.ManualPlanning{Stage: stage, Text: text, Source: sourceOfContext(ctx)}
 	if stage == "review" || stage == orderedChatStagePrefix+"review" {
@@ -1045,7 +1046,8 @@ func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 			return
 		}
 		w.releaseWorkModeHold()
-		if live {
+		// An attached window only shows the conversation; the host briefs it.
+		if live && !w.attachedWindow() {
 			w.rebriefMarshalChatForMode(ctx, mode)
 		}
 	}) {
