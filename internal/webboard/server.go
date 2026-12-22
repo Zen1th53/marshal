@@ -472,6 +472,8 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-status.js":  {"page/console-status.js", "text/javascript; charset=utf-8"},
 	"/console-status.css": {"page/console-status.css", "text/css; charset=utf-8"},
 
+	"/console-thread-turn.js":  {"page/console-thread-turn.js", "text/javascript; charset=utf-8"},
+	"/console-thread-find.js":  {"page/console-thread-find.js", "text/javascript; charset=utf-8"},
 	"/console-thread.js":       {"page/console-thread.js", "text/javascript; charset=utf-8"},
 	"/console-thread.css":      {"page/console-thread.css", "text/css; charset=utf-8"},
 	"/console-composer.js":     {"page/console-composer.js", "text/javascript; charset=utf-8"},
