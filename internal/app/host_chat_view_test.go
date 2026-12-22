@@ -73,6 +73,9 @@ func TestTwoTerminalsSeeOneConversation(t *testing.T) {
 	driver.Say("rest")
 	driver.Finish()
 	seen := nextEvents(t, second, chattransport.EventResult)
+	if seen[0].Kind == chattransport.EventSession { // the start of the provider
+		seen = seen[1:]
+	}
 	if seen[0].Kind != HostTurnBegan || seen[0].Text != "work" || !slices.Contains(eventKinds(seen), chattransport.EventText) {
 		t.Errorf("the second terminal saw %+v", seen)
 	}
