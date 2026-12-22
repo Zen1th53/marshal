@@ -223,7 +223,8 @@ func (s *PollingService) codexJobLocked(account string) int {
 // answers it; without an answer the home in use stays. The labels are the
 // masked ones usage.CodexHomes gives, never a path or an e-mail.
 type CodexSwitchCard struct {
-	// ID names one exhaustion. It stays the same while the figures change.
+	// ID names one exhaustion. It stays the same while the figures change; a
+	// reset that moves later is a new one.
 	ID string
 	// Account is the spent home in use, Candidate the listed home with the
 	// most limit left.
@@ -347,15 +348,11 @@ func (s *PollingService) askCodexSwitchLocked(model string, now time.Time) bool 
 		return changed
 	}
 	if !asked {
-		s.codexCards++
-		if s.codexExhausted == nil {
-			s.codexExhausted = map[string]codexExhaustion{}
-		}
-		s.codexExhausted[key] = codexExhaustion{id: fmt.Sprintf("codex-switch:%s:%d", s.Cursor().HostEpoch, s.codexCards)}
+		s.newCodexExhaustionLocked(key)
 	}
 	s.codexNoEligibleHome = false
 	card := &codexOpenCard{key: key, model: model, candidate: to.Account}
-	card.ID, card.OpenedAt = s.codexExhausted[key].id, now
+	card.OpenedAt = now
 	if bucket != "" {
 		card.Model = model
 	}
@@ -364,12 +361,27 @@ func (s *PollingService) askCodexSwitchLocked(model string, now time.Time) bool 
 	card.Candidate = CodexSwitchAccount{Label: to.Label, Plan: to.Plan, Left: left}
 	s.codexCard = card
 	s.setCodexCardResetLocked(until)
-	if ex := s.codexExhausted[key]; ex.candidate != to.Label {
-		ex.candidate = to.Label
-		s.codexExhausted[key] = ex
+	s.noteCodexCardLocked(now)
+	return true
+}
+
+func (s *PollingService) newCodexExhaustionLocked(key string) {
+	if s.codexExhausted == nil {
+		s.codexExhausted = map[string]codexExhaustion{}
+	}
+	s.codexCards++
+	s.codexExhausted[key] = codexExhaustion{id: fmt.Sprintf("codex-switch:%s:%d", s.Cursor().HostEpoch, s.codexCards)}
+}
+
+// noteCodexCardLocked writes the open card's Activity line, once per
+// exhaustion and candidate.
+func (s *PollingService) noteCodexCardLocked(now time.Time) {
+	card := s.codexCard
+	if ex := s.codexExhausted[card.key]; ex.candidate != card.Candidate.Label {
+		ex.candidate = card.Candidate.Label
+		s.codexExhausted[card.key] = ex
 		s.noteCodexHomeLocked(codexSwitchQuestion(card.CodexSwitchCard, now))
 	}
-	return true
 }
 
 // codexAskedLocked reports whether the exhaustion of bucket, read now as
@@ -381,8 +393,8 @@ func (s *PollingService) codexAskedLocked(bucket string, until, now time.Time) b
 }
 
 func (s *PollingService) setCodexCardResetLocked(until time.Time) {
-	s.codexCard.ResetsAt = until
 	ex := s.codexExhausted[s.codexCard.key]
+	s.codexCard.ID, s.codexCard.ResetsAt = ex.id, until
 	ex.until = until
 	s.codexExhausted[s.codexCard.key] = ex
 }
@@ -428,7 +440,17 @@ func (s *PollingService) refreshCodexCardLocked(now time.Time) bool {
 	}
 	card.Account.Plan = active.Plan
 	card.Account.Left, _ = codexHomeLeft(active, card.model, now)
+	later := until.After(card.ResetsAt.Add(codexResetDrift))
+	if later {
+		// A longer window ran out too. That is another question: an answer
+		// to the shorter wait must not count for this one.
+		s.newCodexExhaustionLocked(card.key)
+		card.OpenedAt = now
+	}
 	s.setCodexCardResetLocked(until)
+	if later {
+		s.noteCodexCardLocked(now)
+	}
 	return card.CodexSwitchCard != before
 }
 

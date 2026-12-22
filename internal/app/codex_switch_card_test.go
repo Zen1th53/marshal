@@ -137,6 +137,34 @@ func TestCodexSwitchCardShowsWhenEverySpentWindowHasReset(t *testing.T) {
 	}
 }
 
+// A longer window that runs out while the card is open is a new question: the
+// owner who agreed to the short wait has not agreed to the long one.
+func TestCodexSwitchCardAsksAgainWhenTheResetMovesLater(t *testing.T) {
+	f := newCodexCardFixture(t)
+	f.read(1, 53, 60, 90)
+	f.read(0, 0, 40, 90)
+	first := f.card()
+	f.at = f.at.Add(time.Minute)
+	f.read(0, 0, 1, 90)
+	second := f.card()
+	if second.ID == first.ID || !second.ResetsAt.Equal(codexWeekReset) {
+		t.Fatalf("card = %+v, want a new one to %s", second, codexWeekReset)
+	}
+	if notes := f.CodexHomeNotes(); len(notes) != 2 || !strings.Contains(notes[1], "resets Dec 4 09:00") {
+		t.Fatalf("Activity lines = %q", notes)
+	}
+	if _, err := f.AnswerCodexSwitch(first.ID, first.Candidate.Label, CodexSwitchWait); !errors.Is(err, ErrCodexSwitchStale) {
+		t.Fatalf("the answer to the shorter wait was taken: %v", err)
+	}
+	if got := f.card(); got.ID != second.ID {
+		t.Fatalf("the refused answer closed the card: %+v", got)
+	}
+	if _, err := f.AnswerCodexSwitch(second.ID, second.Candidate.Label, CodexSwitchWait); err != nil {
+		t.Fatal(err)
+	}
+	f.noCard("waiting for the weekly reset")
+}
+
 // The labels on the card are the masked ones, also for a home named after an
 // account.
 func TestCodexSwitchCardMasksAccounts(t *testing.T) {
