@@ -199,9 +199,9 @@ class Walk:
 
     def leave(self):
         window = self.windows[-1]
-        # In the text line q is a letter. A window that has just opened may
-        # still change its screen, and a Tab in that moment does not count.
-        for _ in range(4):
+        # In the text line q is a letter. A window plays its opening for some
+        # seconds, and a Tab in that time does not count.
+        for _ in range(10):
             time.sleep(1)
             if not re.search(r"\bTYPE\b", flat(self.last_line(window))):
                 break
