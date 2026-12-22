@@ -48,6 +48,7 @@ func recoveryChatWorkspace(t *testing.T) *Workspace {
 	if err := saveDefaultProvider(w.providerRoot(), "codex"); err != nil {
 		t.Fatal(err)
 	}
+	drawnChats(t, w)
 	return w
 }
 

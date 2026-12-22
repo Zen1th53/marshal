@@ -1079,7 +1079,7 @@ features:
 
   - id: TUI-CMD-marshal-chat
     status: unknown
-    name: Open or retry provider terminal chat by default or structured chat by choice, with proposal files, retained input, bounded recovery and scoped macOS Codex writes
+    name: Open or retry the chat Marshal draws, with proposal files, retained input, bounded recovery and scoped macOS Codex writes
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -1107,21 +1107,21 @@ features:
       - internal/chattransport.TestDurableRetryAndRestart
       - internal/chattransport.TestDurableCompletionDeduplicatesAcrossRestart
       - internal/chattransport.TestCodexRuntimeQualificationAndResume
-      - internal/tui.TestChatPendingSurvivesFallbackSwitch
+      - internal/tui.TestChatPendingSurvivesClosedChat
       - internal/tui.TestStructuredChatFailureRestoresOwnerInput
       - internal/tui.TestNativeChatTurnConsumesAskFile
-      - internal/tui.TestMarshalChatDefaultsToProviderTerminalForClaudeAndCodex
+      - internal/tui.TestDrawnChatStartResumeAndExit
       - internal/tui.TestMarshalChatCrashLoop
       - internal/tui.TestFailedMarshalChatHeader
       - internal/workerlaunch.TestCodexOuterSandboxArgv
       - internal/workerlaunch.TestCodexRuntimeWriteRules
       - internal/workerlaunch.TestCodexAuthWriteRules
       - internal/workerlaunch.TestCodexWorkspaceWriteRootsProtectMetadata
-      - internal/tui.TestBoardF11RetriesDeadDockedChat
+      - internal/tui.TestRefusedChatOpensNoWindow
       - internal/tui.TestResumedCodexChatReplacesMarshalMCPOverrides
       - internal/workerlaunch.TestDarwinCodexUsesMarshalProfile
       - internal/tui.TestPasteOutboxRecovery
-      - internal/tui.TestBoardSayDoesNotReplayNetworkErrorAndKeepsQueued
+      - internal/tui.TestOwnerMessageAfterFailedSend
     docs:
       - docs/board-and-keys.md
       - docs/configuration.md
@@ -1142,7 +1142,7 @@ features:
 
   - id: TUI-marshal-chat-startup-trust
     status: unknown
-    name: Hold startup keystrokes and guide the owner through provider startup dialogs, including folder trust
+    name: Guide the owner through provider startup dialogs, including folder trust
     editions: [default, governed]
     sources:
       - internal/tui/chat_startup.go
@@ -1162,9 +1162,6 @@ features:
         anchor: 'if (n.chatPrompt) return n.chatPrompt;'
         kind: view
     tui:
-      - routeOrCommand: /marshal chat
-        anchor: 'Chat is starting. Keys typed in the chat pane now are discarded.'
-        kind: view
       - routeOrCommand: /marshal chat
         anchor: 'asks whether you trust this folder.'
         kind: view
@@ -1270,7 +1267,7 @@ features:
       - internal/tui/commands_marshal.go
       - internal/tui/board_marshal_picker.go
     tests:
-      - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
+      - internal/tui.TestMarshalProviderSwitchCarriesActiveGoalHandoff
     docs:
       - docs/providers.md#choosing-the-marshal
     web: []
@@ -2431,7 +2428,7 @@ features:
       - internal/webboard/page/index.html
       - internal/tui/board_task_model.go
     tests:
-      - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
+      - internal/tui.TestMarshalProviderSwitchCarriesActiveGoalHandoff
     docs:
       - docs/board-and-keys.md
     web:
@@ -4325,7 +4322,7 @@ features:
       - internal/tui/board_picker.go
       - internal/tui/marshal_own_model.go
     tests:
-      - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
+      - internal/tui.TestMarshalProviderSwitchCarriesActiveGoalHandoff
       - internal/tui.TestMarshalModelSettlesLaunchPicker
     docs:
       - docs/board-and-keys.md

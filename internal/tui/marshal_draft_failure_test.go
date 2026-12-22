@@ -35,14 +35,7 @@ func TestMarshalDraftWatcherReportsRejectedDraftAndPreservesBytes(t *testing.T) 
 				t.Fatal(err)
 			}
 			// The watcher lives as long as the Marshal chat it serves.
-			w.tmuxMu.Lock()
-			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat"}
-			w.tmuxMu.Unlock()
-			defer func() {
-				w.tmuxMu.Lock()
-				delete(w.tmuxActiveWins, "marshal-chat")
-				w.tmuxMu.Unlock()
-			}()
+			followDrawnChat(t, w, nil, "chat")
 			w.watchMarshalDraft(m, watchID, root, "codex", "")
 			defer stopRecoveryDraftWatcher(w)
 			m.mu.Lock()
