@@ -435,7 +435,7 @@ func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 		add("current-effort", firstNonEmpty(chatEffortArg(chat.Args), "provider default"), "", "launch", "role picker", "chat restart", "")
 	}
 	add("usage-probes", map[bool]string{true: "suppressed; admission usage unknown", false: "enabled"}[os.Getenv("MARSHAL_NO_USAGE_PROBES") != ""], "", "launch", "environment", "this launch", "Unknown usage does not bypass quota.")
-	for _, key := range []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_CHAT_PERMISSION_CONFIG", "MARSHAL_OPENCODE_DB", "MARSHAL_MCP_BINARY", "MARSHAL_MCP_TOKEN", "MARSHAL_PROPOSAL_MCP_CONFIG", "MARSHAL_PROVIDER_PATH_ONLY", "MARSHAL_CODEX_TRUST_PROFILE"} {
+	for _, key := range []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_OPENCODE_DB", "MARSHAL_MCP_BINARY", "MARSHAL_MCP_TOKEN", "MARSHAL_PROPOSAL_MCP_CONFIG", "MARSHAL_PROVIDER_PATH_ONLY", "MARSHAL_CODEX_TRUST_PROFILE"} {
 		value := "not configured"
 		if os.Getenv(key) != "" {
 			value = "configured (redacted)"

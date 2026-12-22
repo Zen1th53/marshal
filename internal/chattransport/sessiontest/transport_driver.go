@@ -1,8 +1,7 @@
-package app
+package sessiontest
 
 import (
 	"context"
-	"errors"
 	"sync"
 	"time"
 
@@ -10,14 +9,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
-// chatAsks is a provider whose permission tool Marshal answers.
-type chatAsks interface {
-	Ask(context.Context, chattransport.PermissionAsk) (chattransport.Decision, error)
-}
-
-// TransportDriver makes a driver of a chat transport, for a provider whose
-// session driver is not in use yet. It can do what the transport can: messages,
-// permission requests and continuing a session.
+// TransportDriver makes a driver of a chat transport that a test scripts. It can
+// do what the transport can: messages, permission requests and continuing a
+// session.
 func TransportDriver(provider string, open func(string) (chattransport.Transport, error)) chattransport.DriverFactory {
 	return func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 		tr, err := open(provider)
@@ -151,13 +145,6 @@ func (d *transportDriver) Interrupt(context.Context, chattransport.TurnID) error
 
 func (d *transportDriver) Decide(ctx context.Context, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
 	return d.tr.Decide(ctx, ask, decision)
-}
-
-func (d *transportDriver) Ask(ctx context.Context, ask chattransport.PermissionAsk) (chattransport.Decision, error) {
-	if broker, ok := d.tr.(chatAsks); ok {
-		return broker.Ask(ctx, ask)
-	}
-	return chattransport.Decision{}, errors.New("provider has no structured permission broker")
 }
 
 func (d *transportDriver) Resume(ctx context.Context, ref chattransport.SessionRef) error {

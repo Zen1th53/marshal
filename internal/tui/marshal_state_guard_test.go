@@ -36,7 +36,7 @@ func TestClaudeMarshalChatDeniesPrivateState(t *testing.T) {
 		}
 		args = denyMarshalStateFiles("claude", args)
 		want := wantClaudeStateSettings
-		if codexMarshalConfineEnforced && rights != marshal.RightsSmallTasks {
+		if editionExtreme && rights != marshal.RightsSmallTasks {
 			want = wantClaudeConfinedStateSettings
 		}
 		if !hasPair(args, "--settings", want) {

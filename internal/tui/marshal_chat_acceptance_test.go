@@ -159,12 +159,6 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 						return
 					}
 				}
-				if provider == "antigravity" {
-					if launchErr == nil || !strings.Contains(launchErr.Error(), "Antigravity cannot be the Marshal yet") || w.nativeChatActive() {
-						t.Fatalf("launch: %v", launchErr)
-					}
-					return
-				}
 				if launchErr != nil {
 					t.Fatalf("launch: %v (%v)", launchErr, marshalStartCause(launchErr))
 				}
@@ -176,6 +170,13 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 					t.Fatalf("%s saved chat record carries an opening turn: %q", provider, record.Args)
 				}
 				hidden := strings.Join(args, "\n")
+				if provider == "antigravity" {
+					data, err := os.ReadFile(w.chat.dir.file())
+					if err != nil {
+						t.Fatal(err)
+					}
+					hidden = string(data)
+				}
 				if !strings.Contains(hidden, strings.TrimSpace(protocol)) || !strings.Contains(hidden, "How the chat opens") || strings.Contains(hidden, `"Hello."`) {
 					t.Fatal("hidden protocol lost in native launch")
 				}

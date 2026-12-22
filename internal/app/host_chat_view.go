@@ -212,15 +212,6 @@ func (v *HostChat) Decide(ctx context.Context, ask chattransport.PermissionAsk, 
 	return chattransport.Refuse(fmt.Errorf("the Marshal no longer waits for this permission: %w", chattransport.ErrNotPending))
 }
 
-// Ask puts a request of the provider's permission tool to the owner and waits for
-// the answer.
-func (v *HostChat) Ask(ctx context.Context, ask chattransport.PermissionAsk) (chattransport.Decision, error) {
-	if broker, ok := v.session.Driver().(chatAsks); ok {
-		return broker.Ask(ctx, ask)
-	}
-	return chattransport.Decision{}, errors.New("provider has no structured permission broker")
-}
-
 // Events is the live output from the first call on. It closes with the view or
 // the conversation. It has one reader.
 func (v *HostChat) Events() <-chan chattransport.Event {

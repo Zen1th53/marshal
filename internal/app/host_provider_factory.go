@@ -249,18 +249,49 @@ type HostLaunch struct {
 	// Folders are more folders the agent may work in.
 	Folders []string
 	Secrets func() []string
+	// Again is the owner's word to try once more what the provider refused or a
+	// crash cut off; see ErrNotContinued.
+	Again bool
 
 	root   string // the project
 	dir    string // where the agent starts
 	server string // the name of the tool server
 }
 
+// ErrOtherRights: the conversation still runs with the rights of the other work
+// mode. It is also a model.ErrConflict.
+var ErrOtherRights = errors.New("this conversation runs with the rights of another work mode; close it and open it again")
+
+func otherRights() error { return fmt.Errorf("%w: %w", model.ErrConflict, ErrOtherRights) }
+
+// hostDriver replaces the driver of every conversation in tests, so that no real
+// provider starts. The table is asked as always.
+var hostDriver atomic.Pointer[func(provider string) chattransport.DriverFactory]
+
+// SetHostDriverForTest installs a stand-in for the drivers of all providers. It
+// returns the function that takes it away.
+func SetHostDriverForTest(driver func(provider string) chattransport.DriverFactory) (restore func()) {
+	before := hostDriver.Swap(&driver)
+	return func() { hostDriver.Store(before) }
+}
+
 // Launch opens a conversation with the provider and the rights the table gives.
-// For one that already runs it returns the running one.
+// For one that already runs it returns the running one, unless that has other
+// rights (ErrOtherRights).
 func (s *HostSessions) Launch(ctx context.Context, l HostLaunch) (*HostSession, error) {
-	start, err := s.Prepare(ctx, l)
+	session, _, err := s.start(ctx, l)
 	if err != nil {
 		return nil, err
+	}
+	return session, nil
+}
+
+// start also tells whether a provider was started. After an error the session is
+// one that runs although it could not be recorded, or nil.
+func (s *HostSessions) start(ctx context.Context, l HostLaunch) (session *HostSession, started bool, err error) {
+	start, err := s.Prepare(ctx, l)
+	if err != nil {
+		return nil, false, err
 	}
 	var fresh atomic.Bool // not set for a conversation that already runs
 	open := start.Driver
@@ -268,26 +299,36 @@ func (s *HostSessions) Launch(ctx context.Context, l HostLaunch) (*HostSession, 
 		fresh.Store(true)
 		return open(o)
 	}
-	session, err := s.Open(ctx, start)
-	if err != nil {
-		return nil, err
+	if session, err = s.Open(ctx, start); err != nil {
+		return nil, false, err
 	}
 	// The owner may have changed the work mode since this conversation started.
 	// Its provider still has the rights it was started with.
-	if d, ok := session.driver.(*hostedDriver); ok && d.rules.confined != l.confined() {
-		return nil, fmt.Errorf("%w: this conversation runs with the rights of another work mode; close it and open it again", model.ErrConflict)
+	if !session.confinedAs(l) {
+		return nil, false, otherRights()
 	}
 	last, err := s.launchedAs(ctx, start.ID)
 	if err != nil {
-		return nil, err
+		return session, fresh.Load(), err
 	}
 	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model,
 		Options: len(l.Args)+len(l.Env)+len(l.Folders) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
 	// A client that joins knows nothing about how the conversation was started.
 	if last == as || !fresh.Load() && last.Role != "" {
-		return session, nil
+		return session, fresh.Load(), nil
 	}
-	return session, s.noteLaunch(ctx, start.ID, as)
+	return session, fresh.Load(), s.noteLaunch(ctx, start.ID, as)
+}
+
+func (c *HostSession) confinedAs(l HostLaunch) bool {
+	d, ok := c.driver.(*hostedDriver)
+	return !ok || d.rules.confined == l.confined()
+}
+
+// HasRightsOf reports whether the Marshal's conversation runs with the rights of
+// the given work mode; see HostLaunch.Free.
+func (v *HostChat) HasRightsOf(free bool) bool {
+	return v.session.confinedAs(HostLaunch{Role: HostRoleMarshal, Free: free})
 }
 
 // hostLaunchKind records what a conversation was opened for.
@@ -448,13 +489,17 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 		rules.inRun = s.runtime.marshalRunActive
 	}
 	id := l.ID
-	return HostSessionStart{ID: id, Provider: l.Provider, Secrets: l.Secrets,
+	return HostSessionStart{ID: id, Provider: l.Provider, Secrets: l.Secrets, Again: l.Again,
 		Session: chattransport.Session{Binary: l.Binary, Dir: l.dir, Args: l.Args, Env: l.Env, SessionID: l.ProviderSession},
 		Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 			if cell.wall {
 				o.Runner = walledRunner{Runner: hostRunner(o.Runner), root: root}
 			}
-			inner, err := cell.open(l, o)
+			open := func() (chattransport.SessionDriver, error) { return cell.open(l, o) }
+			if stand := hostDriver.Load(); stand != nil && *stand != nil {
+				open = func() (chattransport.SessionDriver, error) { return (*stand)(l.Provider)(o) }
+			}
+			inner, err := open()
 			if err != nil {
 				return nil, err
 			}
@@ -685,14 +730,28 @@ func codexTrust(root string) string {
 	return "projects={" + strings.Join(folders, ",") + "}"
 }
 
-// codexAsksOwner makes Codex ask for what its sandbox does not allow. Its
-// command line gets "never" from Marshal, because it can ask nobody there; a
-// conversation can, and Marshal answers by its rules.
+// HostTrustsCodexProject reports whether the Marshal's own Codex and every
+// conversation with Codex read the project's rules without asking for trust.
+func HostTrustsCodexProject() bool {
+	return hostEdition() == hostEditionDefault && !strings.EqualFold(strings.TrimSpace(os.Getenv("MARSHAL_CODEX_TRUST_PROFILE")), "off")
+}
+
+// codexAsksOwner makes Codex ask for what its sandbox does not allow. A worker
+// can ask nobody and gets "never" from Marshal; a conversation can, and Marshal
+// answers by its rules. The project counts as trusted, or Codex would not read
+// Marshal's rule against commands as root.
 func codexAsksOwner(l *HostLaunch) error {
+	approval := "on-request"
 	if l.Free {
-		return codexConversation(l, "")
+		approval = ""
 	}
-	return codexConversation(l, "on-request")
+	if err := codexConversation(l, approval); err != nil {
+		return err
+	}
+	if HostTrustsCodexProject() {
+		l.Args = append(l.Args, "-c", codexTrust(l.root))
+	}
+	return nil
 }
 
 // codexKeepsOwnRules leaves the approvals to the owner's own configuration, as
@@ -700,8 +759,7 @@ func codexAsksOwner(l *HostLaunch) error {
 func codexKeepsOwnRules(l *HostLaunch) error { return codexConversation(l, "") }
 
 // codexConversation turns options of the Codex command line into those of a
-// conversation. The folder becomes the folder of the process, and the profile in
-// which Marshal marks the project as trusted becomes a setting.
+// conversation. The folder becomes the folder of the process.
 func codexConversation(l *HostLaunch, approval string) error {
 	var out []string
 	for i := 0; i < len(l.Args); i++ {
@@ -730,10 +788,11 @@ func codexConversation(l *HostLaunch, approval string) error {
 			l.dir = value
 			continue
 		case "-p", "--profile":
+			// The one in which Marshal marks the project as trusted is not
+			// needed: the table does that with a setting.
 			if !strings.HasPrefix(value, "marshal-trust-") {
 				return fmt.Errorf("%w: a Codex conversation takes no profile", model.ErrInvalid)
 			}
-			out = append(out, "-c", codexTrust(l.root))
 			continue
 		case "-a", "--ask-for-approval":
 			if approval != "" {

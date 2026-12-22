@@ -72,7 +72,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 	tools := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write"}
 	plannerDir := statepath.Path(root, "marshal")
 	acpAgy, acpOpenCode := []string{"acp", "--stdio"}, []string{"acp"}
-	asks := []string{"-c", codexTrust(root), "-c", `approval_policy="on-request"`}
+	asks := []string{"-c", `approval_policy="on-request"`, "-c", codexTrust(root)}
 	planner := `sandbox_workspace_write={writable_roots=["` + statepath.Path(root, "proposals") + `"],network_access=false}`
 	type want struct {
 		args   []string // the end of the launch options, without the driver's own

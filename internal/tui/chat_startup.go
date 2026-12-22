@@ -161,7 +161,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 	if err == nil {
 		env = plannerCodexEnv(append(providerHomeEnv(os.Getenv), env...), home)
 		w.noteMarshalWritesFor(provider, policy)
-		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, projectRoot, policy)
+		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceMarshalProcess, provider, projectRoot, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {

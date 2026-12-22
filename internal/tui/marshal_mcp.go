@@ -248,6 +248,12 @@ func configureAntigravityMCP(dir *briefingDir, root string, args, env []string, 
 // configureAntigravityMCPFor is configureAntigravityMCP for a launch that is
 // (marshalChat) or is not the Marshal chat, whatever MCP role it runs in.
 func configureAntigravityMCPFor(dir *briefingDir, root string, args, env []string, role, taskID string, marshalChat bool) ([]string, []string, error) {
+	if marshalChat {
+		// The host gives the Marshal its instructions and tools over agy's
+		// protocol (agyConversation), so nothing is written into the project.
+		dir.workspaceMCPAttached = true
+		return args, env, nil
+	}
 	note := antigravityShellMCPNote
 	// Workers keep their own sealed MCP binding; only the person-facing
 	// chats get the workspace file.
@@ -263,7 +269,7 @@ func configureAntigravityMCPFor(dir *briefingDir, root string, args, env []strin
 			dir.workspaceMCPAttached = true
 			note = antigravityWorkspaceMCPNote
 		}
-		args = configureAntigravitySessionSettings(root, dir.path, ours, marshalChat, args)
+		args = configureAntigravitySessionSettings(root, dir.path, ours, false, args)
 	}
 	if _, err := dir.add(note); err != nil {
 		return nil, nil, err
@@ -303,7 +309,7 @@ func configureMarshalMCPWith(provider, root string, args, env []string, dir *bri
 	if !nativeMarshalAuthority && role == "marshal" {
 		role = "session"
 	}
-	if role == "session" && provider != "antigravity" && provider != "agy" {
+	if role == "session" && (marshalChat || canonicalNeutralProvider(provider) != "agy") {
 		var err error
 		if dir == nil {
 			dir, err = newBriefingDir(root, provider)

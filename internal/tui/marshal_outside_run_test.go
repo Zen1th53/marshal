@@ -791,7 +791,7 @@ func TestUnsupportedConfinementFallsBackToToolOnly(t *testing.T) {
 				for _, surface := range []marshalBoundarySurface{
 					surfaceWorkspaceNativeLaunch,
 					surfaceWorkspaceNativeReattach,
-					surfaceTmuxExecution,
+					surfaceMarshalProcess,
 					surfaceCLIHeadlessStart,
 				} {
 					d := evaluateMarshalConfinement(marshalConfinementRequest{
@@ -833,7 +833,7 @@ func TestUnsupportedConfinementFallsBackToToolOnly(t *testing.T) {
 	w, _, root := outsideRunWorkspaceFixture(t, "SESSION-tool-only-fallback")
 	w.noteMarshalWrites("opencode", marshal.RightsReadOnly)
 	if runtime.GOOS != "linux" {
-		d := w.enforceMarshalLaunchConfinement(context.Background(), surfaceTmuxExecution, "opencode", root, marshal.RightsReadOnly)
+		d := w.enforceMarshalLaunchConfinement(context.Background(), surfaceMarshalProcess, "opencode", root, marshal.RightsReadOnly)
 		switch {
 		case editionExtreme && (!d.Allowed || d.ToolOnlyFallback || d.Mechanism != confinementProviderOwn):
 			t.Fatalf("default-edition workspace launch was not started under the provider's own permissions: %+v", d)
@@ -869,7 +869,7 @@ func TestDefaultEditionStartsUnprovedProviderChat(t *testing.T) {
 	bFalse := false
 	for _, platform := range []string{"linux", "darwin"} {
 		for _, provider := range []string{"opencode", "antigravity", "agy"} {
-			for _, surface := range []marshalBoundarySurface{surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceTmuxExecution, surfaceCLIHeadlessStart} {
+			for _, surface := range []marshalBoundarySurface{surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceMarshalProcess, surfaceCLIHeadlessStart} {
 				d := evaluateMarshalConfinement(marshalConfinementRequest{Edition: "default", Platform: platform, OSSandboxAvailable: &bFalse, Surface: surface, Provider: provider, Rights: marshal.RightsReadOnly})
 				if !d.Allowed || d.ToolOnlyFallback || d.Mechanism != confinementProviderOwn {
 					t.Fatalf("default/%s/%s/%s: chat refused: %+v", platform, provider, surface, d)
