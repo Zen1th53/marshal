@@ -37,6 +37,9 @@ const (
 	// AgyGuardRoleVar tells the hook whose conversation it is. Without it the
 	// stricter rules hold.
 	AgyGuardRoleVar = "MARSHAL_AGY_GUARD"
+	// AgyGuardToolsVar has the full names of Marshal's own tools, with commas.
+	// Without it no tool is exempt.
+	AgyGuardToolsVar = "MARSHAL_AGY_GUARD_TOOLS"
 
 	agyGuardBroken = "Marshal could not check this tool call, so it does not run."
 	agyGuardOwn    = "This file is Marshal's guard for this conversation."
@@ -52,8 +55,9 @@ var agyRemoteCommands = []string{"ssh", "scp", "sftp", "rsync"}
 
 // AgyGuardAnswer is what the hook answers agy about one tool call. root is the
 // project, dir the folder with the hooks file, which for the work of a worker
-// taken over is another one, and role the value of AgyGuardRoleVar.
-func AgyGuardAnswer(root, dir, role string, payload []byte) string {
+// taken over is another one, role the value of AgyGuardRoleVar and ownTools that of
+// AgyGuardToolsVar.
+func AgyGuardAnswer(root, dir, role, ownTools string, payload []byte) string {
 	answer := func(decision, reason string) string {
 		out, _ := json.Marshal(map[string]string{"decision": decision, "reason": reason})
 		return string(out)
@@ -73,15 +77,15 @@ func AgyGuardAnswer(root, dir, role string, payload []byte) string {
 		return answer("deny", agyGuardBroken)
 	}
 	tool := strings.ToLower(in.ToolCall.Name)
-	if strings.HasPrefix(tool, "mcp") || strings.HasPrefix(tool, "call_mcp") {
-		// Marshal's own tools name its folders. The host answers for them.
-		return agyGuardNothing
-	}
 	ask := readHostAsk(chattransport.PermissionAsk{ToolName: in.ToolCall.Name, Input: in.ToolCall.Args})
 	for _, command := range ask.commands {
 		if marshal.RunsAsRoot(command, func(program string) bool { return MarshalWrapperCommands[program] }) {
 			return answer("deny", marshal.RootCommandRefusal)
 		}
+	}
+	if slices.Contains(strings.Split(ownTools, ","), in.ToolCall.Name) {
+		// Marshal's own tools name its folders. The host answers for them.
+		return agyGuardNothing
 	}
 	at := agyGuardPlace{root: root, guard: dir, dirs: []string{in.Cwd, dir}, search: strings.Contains(tool, "grep")}
 	if in.Cwd == "" {

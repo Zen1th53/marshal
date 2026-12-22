@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/adapter/provider"
@@ -56,10 +57,12 @@ func WorkerGrants(raw string, dirs bool) ([]string, error) {
 				}
 				return r
 			}, strings.Fields(p)[0])
-			switch name := filepath.Base(program); name {
-			case "sudo", "doas":
-				// The store refuses the other ways to root in the same words.
+			name := filepath.Base(program)
+			if slices.Contains(rootCommandNames, name) {
+				// The store refuses them in the same words.
 				return nil, fmt.Errorf("worker-allow-commands cannot use %s. Marshal never uses sudo; run that command yourself.", name)
+			}
+			switch name {
 			case "sh", "bash", "zsh", "rm":
 				return nil, fmt.Errorf("worker-allow-commands: %q cannot be granted to workers.", DisplayWorkerGrant(p))
 			}

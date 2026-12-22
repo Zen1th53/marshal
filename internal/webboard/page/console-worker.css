@@ -1,0 +1,14 @@
+/* A worker's live output. The dialog and its head are those of the provider's. */
+#console-shell .cw-dialog[open] { display:flex; flex-direction:column; width:min(860px,calc(100vw - 24px)); height:min(620px,calc(100dvh - 24px)); overflow:hidden; }
+#console-shell .cw-dialog h2 { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#console-shell .cw-dialog button { min-width:44px; min-height:44px; padding:0 10px; border:0; border-radius:4px; background:transparent; color:var(--accent); font:13px var(--sans); }
+#console-shell .cw-dialog .cw-close { color:var(--muted); font-size:21px; }
+#console-shell .cw-dialog button:hover { background:var(--panel); }
+#console-shell .cw-dialog :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+#console-shell .cw-lines { flex:1; min-height:0; overflow:auto; overflow-anchor:none; overscroll-behavior:contain; scrollbar-width:thin; padding:8px 12px; border:1px solid var(--line); border-radius:4px; background:var(--bg); font:12.5px/1.6 var(--mono); }
+#console-shell .cw-lines > div { min-height:1.6em; white-space:pre-wrap; overflow-wrap:anywhere; }
+#console-shell :is(.cw-note,.cw-lines > .cw-step,.cw-state) { color:var(--muted); }
+#console-shell :is(.cw-note,.cw-state) { margin:0; font:13px/1.5 var(--sans); }
+#console-shell p.cw-note:not(:empty) { padding:4px 0; }
+#console-shell .cw-foot { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:44px; }
+#console-shell .cw-dialog [hidden] { display:none; }

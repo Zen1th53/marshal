@@ -15,14 +15,13 @@ import (
 // journal record.
 //
 // When to Cut. A cut removes displayed records too, and a reader of the
-// conversation cannot rebuild them from a snapshot yet. So an open session is
-// never cut. A closed session may be cut only as a whole, through its head, and
-// only when none of its messages or decisions is still unsettled; the oldest
+// conversation cannot rebuild them from a snapshot. So an open session is never
+// cut. A closed session may be cut only as a whole, with CutSettled; the oldest
 // closed session goes first, and only when the journal is short of space. This
 // package cannot know which sessions are closed, so the host makes that choice.
 //
-// A row is written in the transaction of its record. Rows outlive a cut, so
-// the numbering goes on after it.
+// A row is written in the transaction of its record. The last row before a cut
+// outlives it, so the numbering goes on after it.
 const createTranscript = `
 CREATE TABLE IF NOT EXISTS transcript (
 	session        TEXT NOT NULL,
