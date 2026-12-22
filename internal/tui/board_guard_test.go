@@ -324,9 +324,7 @@ func TestGuardWatchingOnlyWhileTheMarshalPlans(t *testing.T) {
 	if w.guardWatching() {
 		t.Fatal("watching with no Marshal chat")
 	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%1"}
-	w.tmuxMu.Unlock()
+	withDrawnChat(t, w)
 	if !w.guardWatching() {
 		t.Fatal("not watching with the Marshal chat open and no run")
 	}

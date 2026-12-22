@@ -33,6 +33,19 @@ func composerSent(t *testing.T, c *fakeChat) string {
 	return ""
 }
 
+// composerTurnEnds waits until the last message is in and ends its turn, so
+// the next one finds the Marshal free.
+func composerTurnEnds(t *testing.T, w *Workspace) {
+	t.Helper()
+	chatWaitFor(t, "the message to be in", func() bool {
+		echo := w.sayEchoList()
+		return len(echo) > 0 && echo[0].State == saySent
+	})
+	w.chat.mu.Lock()
+	w.chat.turnRunning = false
+	w.chat.mu.Unlock()
+}
+
 func composerNothingSent(t *testing.T, c *fakeChat) {
 	t.Helper()
 	time.Sleep(100 * time.Millisecond)
@@ -140,6 +153,7 @@ func TestLegacySayAndTypedChatShareOutbox(t *testing.T) {
 	if r := runReceipt(t, w, typed); r.Status != "applied" || r.Effects[0] != "owner-message" {
 		t.Fatalf("typed receipt: %+v", r)
 	}
+	composerTurnEnds(t, w)
 	f := webboard.FromBoard(w.webBoardFrame())
 	legacy := w.webBoardAct(t.Context(), webboard.Action{Kind: "say", Card: webboard.CardID(f), Text: "/marshal stop"})
 	if legacy.Status != "sent" {
@@ -148,6 +162,7 @@ func TestLegacySayAndTypedChatShareOutbox(t *testing.T) {
 	if got := composerSent(t, c); got != "/marshal stop" {
 		t.Fatalf("legacy message: %q", got)
 	}
+	composerTurnEnds(t, w)
 	// Both entered the one journal and neither is left unfinished.
 	left, err := w.store.UnfinishedWebRequests(t.Context(), w.settingsProjectLocked())
 	if err != nil || len(left) != 0 {

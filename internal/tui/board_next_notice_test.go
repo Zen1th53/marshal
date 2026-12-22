@@ -20,11 +20,13 @@ func noticePanel(state marshal.RunState) *MarshalPanel {
 	return p
 }
 
-// withTmuxChat opens a tmux Marshal chat pane for the say path.
-func withTmuxChat(w *Workspace) {
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%4242"}
-	w.tmuxMu.Unlock()
+// withDrawnChat opens a running Marshal chat on a fake provider.
+func withDrawnChat(t *testing.T, w *Workspace) *fakeChatTransport {
+	t.Helper()
+	tr := newFakeChatTransport()
+	w.attachNativeChat(tr, w.providerRoot(), nil, nil, nil, nil, "", false, "codex")
+	t.Cleanup(w.stopNativeChat)
+	return tr
 }
 
 // runtimeNotices is the run-closed notices sent so far, and whether each is
@@ -57,7 +59,7 @@ func TestRunClosedNoticeSentOnceOnClose(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := emptyBoardWorkspace(t)
 			defer w.Close()
-			withTmuxChat(w)
+			withDrawnChat(t, w)
 			m := &marshalSession{runID: "RUN-1"}
 			publishPanel(w, m, noticePanel(tc.prev))
 			publishPanel(w, m, noticePanel(marshal.Closed))
@@ -88,7 +90,7 @@ func TestRunClosedNoticeSentOnceOnClose(t *testing.T) {
 func TestRunClosedNoticeNotSentOnStoppedRun(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
-	withTmuxChat(w)
+	withDrawnChat(t, w)
 	m := &marshalSession{runID: "RUN-1"}
 	publishPanel(w, m, noticePanel(marshal.Verifying))
 	stopped := noticePanel(marshal.AwaitingUser)

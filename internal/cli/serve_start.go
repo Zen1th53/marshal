@@ -16,6 +16,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/project"
 )
 
+// hostEndingWait is how long a terminal waits for a host that is ending. One
+// that still works then, perhaps because it waits for the owner's answer, is
+// used as it is.
+var hostEndingWait = 10 * time.Second
+
 // ensureServe attaches to a ready host or starts one for this program.
 func ensureServe(ctx context.Context, root string) error {
 	_, err := attachHost(ctx, root, currentHostRequest())
@@ -36,9 +41,11 @@ func attachHost(ctx context.Context, root string, request hostRequest) (hostAtta
 		return hostAttachment{}, err
 	}
 	defer func() { client.HTTP().CloseIdleConnections() }()
-	if found, err := findHost(ctx, client, layout, request); !errors.Is(err, api.ErrRuntimeNotRunning) {
+	found, err := findHost(ctx, client, layout, request)
+	if !errors.Is(err, api.ErrRuntimeNotRunning) && !found.Ending {
 		return found, err
 	}
+	ends := found.Ending
 	deadline, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	unlock, err := lockHostStart(deadline, layout)
@@ -52,9 +59,15 @@ func attachHost(ctx context.Context, root string, request hostRequest) (hostAtta
 	var exited <-chan error
 	var exitErr error
 	held := false
+	ending := time.Now().Add(hostEndingWait)
 	for {
 		found, err := findHost(deadline, client, layout, request)
-		if !errors.Is(err, api.ErrRuntimeNotRunning) {
+		if ends && err != nil && deadline.Err() == nil {
+			err = api.ErrRuntimeNotRunning // it ended while it answered
+		}
+		ends = found.Ending
+		wait := err == nil && found.Ending && time.Now().Before(ending)
+		if !errors.Is(err, api.ErrRuntimeNotRunning) && !wait {
 			found.Started = err == nil && child != 0 && found.PID == child
 			return found, err
 		}
@@ -65,7 +78,9 @@ func attachHost(ctx context.Context, root string, request hostRequest) (hostAtta
 			return hostAttachment{}, fmt.Errorf("wait for serve: %w; see %s", err, logPath)
 		}
 		pause := 25 * time.Millisecond
-		if exited == nil {
+		if wait {
+			pause = 100 * time.Millisecond
+		} else if exited == nil {
 			// The kernel lock says whether another process owns the project,
 			// even one that does not answer yet. It is not asked while our own
 			// host is starting: the question itself holds the lock for a moment.

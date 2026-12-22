@@ -10,7 +10,9 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -38,7 +40,21 @@ func (s *Server) WithBoardFailure(failure func(*app.CommandFailureUpdate) app.Co
 // OperatorBoardOnlyVersion identifies a TUI publishing Board links without a serve host.
 const OperatorBoardOnlyVersion = "v1-board"
 
-func (s *Server) operatorBoardRoutes(mux *http.ServeMux, credential *workerlaunch.Credential, version string) {
+// OperatorVersionReply says which Marshal answers and whether it takes new work.
+// A client compares Build and StateFormat with its own before it attaches.
+type OperatorVersionReply struct {
+	Version, ProjectID string
+	// Build is the version of the running program.
+	Build string
+	// StateFormat is the newest format of the project's state that the program
+	// reads and writes.
+	StateFormat int
+	// Draining is true when this host finishes its work and ends. A client waits
+	// for its end and then starts a new host.
+	Draining bool `json:",omitempty"`
+}
+
+func (s *Server) operatorBoardRoutes(mux *http.ServeMux, credential *workerlaunch.Credential, host control.Client, version string) {
 	s.providerHomeRoutes(mux, credential)
 	mux.HandleFunc("POST /v1/operator/board/link", s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
@@ -83,8 +99,12 @@ func (s *Server) operatorBoardRoutes(mux *http.ServeMux, credential *workerlaunc
 	})
 	mux.HandleFunc("GET "+operatorBoardFailurePath, failure)
 	mux.HandleFunc("POST "+operatorBoardFailurePath, failure)
-	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
-		return struct{ Version, ProjectID string }{version, s.runtime.ProjectIdentity()}, nil
+	mux.HandleFunc("GET /v1/operator/version", s.handle(func(context.Context, *http.Request) (any, error) {
+		reply := OperatorVersionReply{Version: version, ProjectID: s.runtime.ProjectIdentity(), Build: buildversion.Version, StateFormat: store.LatestSchemaVersion}
+		if host, ok := host.(interface{ Phase() app.HostPhase }); ok {
+			reply.Draining = host.Phase() != app.HostServing
+		}
+		return reply, nil
 	}))
 }
 
@@ -129,7 +149,7 @@ func (s *Server) sessionOperation(host control.Client, credential *workerlaunch.
 func NewBoardOperatorServer(runtime *app.Runtime, credential *workerlaunch.Credential) *Server {
 	s := NewServer(runtime)
 	mux := http.NewServeMux()
-	s.operatorBoardRoutes(mux, credential, OperatorBoardOnlyVersion)
+	s.operatorBoardRoutes(mux, credential, nil, OperatorBoardOnlyVersion)
 	s.operator = mux
 	return s
 }
@@ -141,7 +161,7 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 	s := NewServer(runtime)
 	s.operatorStreamLifetime = 5 * time.Minute
 	mux := http.NewServeMux()
-	s.operatorBoardRoutes(mux, credential, "v1")
+	s.operatorBoardRoutes(mux, credential, host, "v1")
 	codexAccount := s.handle(func(ctx context.Context, r *http.Request) (any, error) {
 		if !credential.Authorizes(r.Header.Get("Authorization")) {
 			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
@@ -255,6 +275,19 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 			}
 		}
 	})
-	s.operator = mux
+	s.operator = countedRequests(host, mux)
 	return s
+}
+
+// countedRequests tells the host about each open request, so that it does not end
+// while a client reads its events or waits for a reply.
+func countedRequests(host control.Client, next http.Handler) http.Handler {
+	counter, ok := host.(interface{ ClientRequest() func() })
+	if !ok {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer counter.ClientRequest()()
+		next.ServeHTTP(w, r)
+	})
 }
