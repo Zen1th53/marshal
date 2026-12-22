@@ -23,14 +23,6 @@ func closeTestRun(t *testing.T, ws *Workspace, ctx context.Context, id string, s
 	bare := ws.runtime.Marshal()
 	run := marshal.Run{PlanID: "PLAN-close", PlanVersion: 1, State: state, Settings: marshal.DefaultSettings(),
 		Repository: ws.workDir, BaseCommit: "initial", TargetRef: "refs/heads/main"}
-	if state == marshal.Verifying {
-		// A run at its final check has merged its work.
-		run.Tasks = []marshal.Task{{PlanTaskID: "T1", State: marshal.Merged}}
-		branch := app.IntegrationBranch(id, run)
-		if out, err := exec.Command("git", "-C", ws.workDir, "branch", branch).CombinedOutput(); err != nil {
-			t.Fatalf("create %s: %v\n%s", branch, err, out)
-		}
-	}
 	if _, err := bare.Store.SetMarshalRun(ctx, bare.ProjectID, id, run, 0); err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +83,12 @@ func TestMarshalCloseWhileWaitingForAccept(t *testing.T) {
 		t.Fatal(err)
 	}
 	record.Value.Settings.WorkMode = marshal.WorkModeManual
+	// At its final check the run has merged its work.
+	record.Value.Tasks = []marshal.Task{{PlanTaskID: "T1", State: marshal.Merged}}
+	branch := app.IntegrationBranch(id, record.Value)
+	if out, err := exec.Command("git", "-C", ws.workDir, "branch", branch).CombinedOutput(); err != nil {
+		t.Fatalf("create %s: %v\n%s", branch, err, out)
+	}
 	if _, err := svc.Store.SetMarshalRun(ctx, svc.ProjectID, id, record.Value, record.Revision); err != nil {
 		t.Fatal(err)
 	}

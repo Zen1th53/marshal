@@ -4223,8 +4223,8 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			if j := run.SlotIndex(t.LaunchKey); j >= 0 && run.Slots[j].Active() {
 				return run, errWorkerExitHeld
 			}
-			if s.ownerStoppedAttempt(ctx, run, *t) {
-				if err = s.restartOwnerStoppedTask(ctx, runID, run, rev, i); err != nil {
+			if how := s.stoppedAttemptOf(ctx, run, *t); how != attemptNotStopped {
+				if err = s.restartStoppedTask(ctx, runID, run, rev, i, how); err != nil {
 					return run, err
 				}
 				run, rev, err = s.load(ctx, runID)

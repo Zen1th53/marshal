@@ -198,6 +198,24 @@ func (e *Engine) OwnerStoppedTask(ctx context.Context, runID, taskID string) (bo
 	return false, nil
 }
 
+// AttemptNeverStarted reports whether taskID was handed to runID but no worker
+// started on it: the run stopped while the task was still being prepared. A
+// task that waits for an approval is not one.
+func (e *Engine) AttemptNeverStarted(ctx context.Context, runID, taskID string) (bool, error) {
+	e.operationMu.Lock()
+	defer e.operationMu.Unlock()
+	if _, active := e.activeRuns[runID]; active {
+		return false, nil
+	}
+	run, err := e.store.GetRun(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	task, ok := run.Tasks[taskID]
+	return ok && !run.State.IsTerminal() && task.Attempts == 0 && task.NativeTurn == nil && task.ApprovalID == "" &&
+		(task.State == TaskPending || task.State == TaskReady), nil
+}
+
 // IsExecuting reports whether an executor currently owns the run.
 func (e *Engine) IsExecuting(runID string) bool {
 	e.operationMu.Lock()

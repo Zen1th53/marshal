@@ -204,35 +204,61 @@ func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID s
 	return s.record(ctx, runID, t.PlanTaskID, events.EventTypeMarshalTaskReturned, map[string]any{"reason": machine, "summary": summary, "counted": false, "retry": true, "interrupted_lane_closed": true})
 }
 
-// ownerStoppedAttempt reports whether the task's current attempt ended
-// because the owner stopped the run while its worker ran. In Manual a stopped
-// build has its own Continue, which works on in the same attempt's order.
-func (s *MarshalService) ownerStoppedAttempt(ctx context.Context, run marshal.Run, task marshal.Task) bool {
+// stoppedAttempt says how the current attempt of a task ended when the run
+// stopped before the worker handed anything in.
+type stoppedAttempt int
+
+const (
+	attemptNotStopped   stoppedAttempt = iota
+	attemptOwnerStopped                // the owner stopped its worker
+	attemptNotStarted                  // it was still being prepared
+	attemptNotOpened                   // it has no task lane yet
+)
+
+// stoppedAttemptOf reports whether the task's current attempt ended because
+// the run stopped, not because its worker failed. In Manual a stopped build
+// has its own Continue, which works on in the same attempt's order.
+func (s *MarshalService) stoppedAttemptOf(ctx context.Context, run marshal.Run, task marshal.Task) stoppedAttempt {
 	if s.runtime == nil || !run.Process05Bound || task.Mode != marshal.Governed || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
-		return false
+		return attemptNotStopped
 	}
 	parts, err := s.runtime.process05Runs(ctx, run)
-	if err != nil || len(parts) == 0 {
-		return false
+	if err != nil {
+		return attemptNotStopped
+	}
+	if len(parts) == 0 {
+		if reworkFailedLaneWorker(run, task) {
+			return attemptNotOpened
+		}
+		return attemptNotStopped
 	}
 	id := taskExecutionID(parts[0], run, task)
 	if id == "" {
-		return false
+		return attemptNotOpened
 	}
-	stopped, err := s.runtime.Execution().Engine().OwnerStoppedTask(ctx, id, task.PlanTaskID)
-	return err == nil && stopped
+	engine := s.runtime.Execution().Engine()
+	if stopped, err := engine.OwnerStoppedTask(ctx, id, task.PlanTaskID); err == nil && stopped {
+		return attemptOwnerStopped
+	}
+	if fresh, err := engine.AttemptNeverStarted(ctx, id, task.PlanTaskID); err == nil && fresh {
+		return attemptNotStarted
+	}
+	return attemptNotStopped
 }
 
-// restartOwnerStoppedTask sends a task whose worker the owner stopped back to
-// be dispatched, once he continues the run. The stop is his own order: it is
-// no failure and no rework, and starting again uses up no automatic retry.
-// The stopped attempt keeps its worktree.
-func (s *MarshalService) restartOwnerStoppedTask(ctx context.Context, runID string, run marshal.Run, rev int64, i int) error {
+// restartStoppedTask sends a task whose attempt ended with the stopped run
+// back to be dispatched, once the run continues. That is no failure and no
+// rework, and starting again uses up no automatic retry. The stopped attempt
+// keeps its worktree.
+func (s *MarshalService) restartStoppedTask(ctx context.Context, runID string, run marshal.Run, rev int64, i int, how stoppedAttempt) error {
 	t := &run.Tasks[i]
 	run.Operation = nil
-	if reworkFailedLaneWorker(run, *t) {
+	switch {
+	case how == attemptNotOpened:
+		// The attempt has no lane, so it is still the next one to open.
+	case reworkFailedLaneWorker(run, *t):
 		retireInterruptedLane(t)
-	} else {
+	default:
 		t.EvidenceAttemptBase++
 	}
 	if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
@@ -241,9 +267,13 @@ func (s *MarshalService) restartOwnerStoppedTask(ctx context.Context, runID stri
 	t.OwnerRetryCredit = true
 	t.LaunchKey = ""
 	reviewUnlessPaused(&run)
-	summary := firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID) + ": You stopped this task's worker; Marshal starts the task again in a fresh session. The stopped attempt keeps its worktree."
+	name := firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID)
+	reason, summary := "the owner stopped the worker", name+": You stopped this task's worker; Marshal starts the task again in a fresh session. The stopped attempt keeps its worktree."
+	if how != attemptOwnerStopped {
+		reason, summary = "the run stopped before the worker started", name+": The run stopped before this task's worker started; Marshal starts it now."
+	}
 	event, err := s.decisionEvent(runID, t.PlanTaskID, events.EventTypeMarshalTaskReturned, map[string]any{
-		"reason": "the owner stopped the worker", "summary": summary, "counted": false, "retry": true, "fresh_session": true, "owner_stop": true,
+		"reason": reason, "summary": summary, "counted": false, "retry": true, "fresh_session": true, "owner_stop": how == attemptOwnerStopped,
 	})
 	if err != nil {
 		return err

@@ -122,7 +122,7 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 		t.Fatalf("first close: %q %v", reply, err)
 	}
 	reply, err := ws.marshalClose(ctx)
-	if err != nil || !strings.HasPrefix(reply, "Run closed without delivering.") || !strings.Contains(reply, id+"/integration") {
+	if err != nil || !strings.HasPrefix(reply, "Run closed without delivering. Nothing was merged.") || strings.Contains(reply, "integration") {
 		t.Fatalf("confirmed close: %q %v", reply, err)
 	}
 	<-done

@@ -88,3 +88,37 @@ func TestExtremeTaskLaneAfterAStoppedAttemptOpens(t *testing.T) {
 		})
 	}
 }
+
+// A stop can land while a task is still being prepared: its lane is running or
+// paused, but no worker started. That is no attempt of the worker, and the
+// next lane of the task opens and finishes it.
+func TestExtremeTaskLaneStoppedBeforeItsWorkerStartedOpensAgain(t *testing.T) {
+	for _, state := range []RunState{RunReady, RunPaused, RunRunning} {
+		t.Run(string(state), func(t *testing.T) {
+			e, parent, base := laneFixture(t)
+			registerWritingHarness(e)
+			lane, err := e.OpenTaskLane(t.Context(), parent.RunID, "task-1", base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prepared := mustRun(t, e, lane.RunID)
+			task := prepared.Tasks["task-1"]
+			task.WorktreePath, task.BaseCommit = t.TempDir(), base
+			prepared.Tasks["task-1"], prepared.State = task, state
+			if err := e.store.UpdateRun(t.Context(), prepared); err != nil {
+				t.Fatal(err)
+			}
+			if fresh, err := e.AttemptNeverStarted(t.Context(), lane.RunID, "task-1"); err != nil || !fresh {
+				t.Fatalf("the attempt counts as started: %v %v", fresh, err)
+			}
+			next, err := e.OpenTaskLaneRework(t.Context(), parent.RunID, "task-1", base, 1)
+			if err != nil {
+				t.Fatalf("the next attempt was refused: %v", err)
+			}
+			executeLane(t, e, next, base)
+			if again, err := e.AttemptNeverStarted(t.Context(), next.RunID, "task-1"); err != nil || again {
+				t.Fatalf("a finished attempt counts as never started: %v %v", again, err)
+			}
+		})
+	}
+}

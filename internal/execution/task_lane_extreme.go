@@ -230,7 +230,7 @@ func (e *Engine) openTaskLane(ctx context.Context, parentID, taskID, base string
 				return nil, err
 			}
 		} else if !active && stoppedTaskLane(lane, taskID) {
-			// The owner stopped this attempt and its worker has ended.
+			// The run stopped during this attempt and its worker has ended.
 			// Continue moved the task on, so the attempt closes with its
 			// worktree and evidence retained, and the next one opens.
 			if err := e.pauseOrphanTaskLane(ctx, lane, taskID, "stopped task lane superseded by a later attempt"); err != nil {
@@ -790,12 +790,14 @@ func orphanTaskLane(lane ExecutionRun, taskID string) bool {
 }
 
 // stoppedTaskLane reports a lane whose attempt ended without a result because
-// the owner stopped it: still paused, or made ready again by Continue. The
-// caller has already checked that no executor of this runtime owns it. A lane
-// that waits for a reviewed recovery (TaskPaused) or an approval is not one.
+// the run stopped: still paused, or made ready again by Continue. A lane
+// stopped while its task was being prepared is paused without the operator's
+// mark, so the mark is not asked for. The caller has already checked that no
+// executor of this runtime owns it. A lane that waits for a reviewed recovery
+// (TaskPaused) or an approval is not one.
 func stoppedTaskLane(lane ExecutionRun, taskID string) bool {
 	task, ok := lane.Tasks[taskID]
-	return ok && (lane.State == RunReady || lane.State == RunPaused && lane.StoppedByOperator) &&
+	return ok && (lane.State == RunReady || lane.State == RunPaused) && task.NativeTurn == nil &&
 		(task.State == TaskPending || task.State == TaskReady || task.State == TaskRunning)
 }
 

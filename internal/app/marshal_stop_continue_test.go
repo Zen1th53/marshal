@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -177,8 +178,10 @@ func (r *stopContinueRun) stopRun() {
 			r.t.Fatal(err)
 		}
 	}
+	// The collector may end before it carried the command out. The fence is
+	// saved then, and the command is carried out as the run continues.
 	run, _, err := r.s.load(r.ctx, r.id)
-	if err != nil || run.State != marshal.AwaitingUser || run.CommandFence != "stop" || run.Pause == nil || run.Pause.Reason != "operator requested stop" {
+	if err != nil || run.CommandFence != "stop" || run.State == marshal.AwaitingUser && (run.Pause == nil || run.Pause.Reason != "operator requested stop") {
 		r.t.Fatalf("the stopped run is %s, fence %q, pause %+v: %v", run.State, run.CommandFence, run.Pause, err)
 	}
 }
@@ -371,7 +374,7 @@ func (r *stopContinueRun) finish() marshal.Run {
 		r.t.Fatal("the continued run did not finish")
 	}
 	if got.err != nil || got.run.State != marshal.Verifying && got.run.State != marshal.Closed || got.run.Pause != nil {
-		r.t.Fatalf("the continued run ended %s %+v: %v", got.run.State, got.run.Pause, got.err)
+		r.t.Fatalf("the continued run ended %s %+v: %v%s", got.run.State, got.run.Pause, got.err, r.attempts())
 	}
 	for _, task := range got.run.Tasks {
 		if task.State != marshal.Merged || len(task.ReturnsByAgent) != 0 {
@@ -379,6 +382,22 @@ func (r *stopContinueRun) finish() marshal.Run {
 		}
 	}
 	return got.run
+}
+
+// attempts describes every recorded execution attempt, for a failure.
+func (r *stopContinueRun) attempts() string {
+	runs, err := r.runtime.Execution().ListRuns(r.ctx)
+	if err != nil {
+		return "\n" + err.Error()
+	}
+	var out strings.Builder
+	for _, run := range runs {
+		fmt.Fprintf(&out, "\n%s lane of %q %s stopped=%t", run.RunID, run.LaneTaskID, run.State, run.StoppedByOperator)
+		for id, task := range run.Tasks {
+			fmt.Fprintf(&out, " [%s %s attempts=%d interrupted=%d %s]", id, task.State, task.Attempts, task.InterruptedAttempt, task.LastFailureReason)
+		}
+	}
+	return out.String()
 }
 
 func (r *stopContinueRun) turnsOf(task string) int32 {
@@ -514,6 +533,72 @@ func retryStuckTask(t *testing.T, rootStopped bool) {
 	r.resumeParts()
 	r.carryOn()
 	r.finish()
+}
+
+// Stop can land while the tasks are only being started: before a task's lane
+// opened, while it is prepared, or as its worker begins. Continue finishes the
+// run all the same, and no automatic retry is used up.
+func TestStopWhileTasksStartThenContinueFinishesTheRun(t *testing.T) {
+	for _, delay := range []time.Duration{0, 15 * time.Millisecond, 60 * time.Millisecond, 150 * time.Millisecond} {
+		t.Run(delay.String(), func(t *testing.T) {
+			r := newStopContinueRun(t, 1)
+			r.start()
+			r.wait("the execution did not start", func() bool {
+				run, _, err := r.s.load(r.ctx, r.id)
+				if err != nil {
+					t.Fatal(err)
+				}
+				parts, err := r.runtime.process05Runs(r.ctx, run)
+				return err == nil && len(parts) > 0 && parts[0].State == execution.RunRunning
+			})
+			time.Sleep(delay)
+			r.stop(false)
+			r.blocked.Store(0)
+			r.resumeParts()
+			r.carryOn()
+			r.finish()
+			r.noRetryUsed()
+		})
+	}
+}
+
+// An attempt that was handed out but has no lane yet is still the next one to
+// open: Continue does not number past it.
+func TestContinueOpensTheLaneAStopPrevented(t *testing.T) {
+	if !isExtremeBuild {
+		t.Skip("only parallel plans open task lanes")
+	}
+	r := newStopContinueRun(t, 1)
+	r.start()
+	r.waitMidTurn()
+	r.stop(false)
+	run, rev, err := r.s.load(r.ctx, r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := taskIndex(run, "convert")
+	retireInterruptedLane(&run.Tasks[i])
+	run.Tasks[i].State = marshal.Dispatched
+	next := taskReturns(run.Tasks[i])
+	if err = r.s.save(r.ctx, r.id, run, rev); err != nil {
+		t.Fatal(err)
+	}
+	r.resumeParts()
+	r.carryOn()
+	r.finish()
+	r.noRetryUsed()
+	if got := taskReturns(r.task("convert")); got != next {
+		t.Fatalf("convert finished in attempt %d, want %d", got+1, next+1)
+	}
+}
+
+func (r *stopContinueRun) noRetryUsed() {
+	r.t.Helper()
+	for _, id := range []string{"convert", "tests"} {
+		if task := r.task(id); task.AutomaticFreshRetries != 0 {
+			r.t.Fatalf("the stop used up %d automatic retries of %s", task.AutomaticFreshRetries, id)
+		}
+	}
 }
 
 // Closing a stopped run never names a branch that does not exist, and says
