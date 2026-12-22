@@ -3351,13 +3351,13 @@
     },
     {
       "path": "internal/app/host_session_room.go",
-      "sha256": "fd817b557810d6498cc993fbf1e0090b78f8e3e608f255a47282d06bd202d905",
-      "bytes": 8087
+      "sha256": "27b0ac9f00fe16ca3f2efb8253d69fa596c94a10a0ec78826c05a61a9286ed99",
+      "bytes": 8244
     },
     {
       "path": "internal/app/host_session_room_test.go",
-      "sha256": "6110404f3bd4fdb063da4b2516912a34cf364d60bf0dab3bc6e79716bc5a96de",
-      "bytes": 3773
+      "sha256": "e442212488a6909c94572616f1dc1e8800bd61280ea53338e2139042342224ab",
+      "bytes": 4106
     },
     {
       "path": "internal/app/host_session_transcript.go",
@@ -6386,8 +6386,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "3042b0fa7dd7810fc115cce8d5ee9fb5a023469a810713400d1ac109380eef0b",
-      "bytes": 102501
+      "sha256": "3d43f4fe8be22537756885cf44e012df8947c4ee1f885f7fe7ea09ec819bc3dd",
+      "bytes": 102611
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -23076,8 +23076,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "2f64c599f3756ed3ec64e776727ded47713b6be01286c2cecd0d4713e699ce95",
-      "bytes": 111918
+      "sha256": "9132f02a76ee6b764893d27bb9bb936060a86deaabeac8fe32d2b73f99eaab91",
+      "bytes": 112009
     },
     {
       "path": "internal/tui/workspace_activity.go",
