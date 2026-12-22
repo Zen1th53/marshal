@@ -49,6 +49,12 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 		return settingscatalog.Snapshot{}, err
 	}
 	userRows := settingscatalog.UserRows(prefs, os.Getenv)
+	for i := range userRows {
+		// A value set for this launch is not the one in the file.
+		if userRows[i].Source != "launch environment" {
+			nameOutsideChange(&userRows[i], prefs)
+		}
+	}
 	if dir, err := bugreport.Dir(); err == nil {
 		for i := range userRows {
 			if userRows[i].Key == settingscatalog.CrashReportsKey {
@@ -70,6 +76,7 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 			help = "Launch preference only; provider history still requires its read grant."
 		}
 		rows = append(rows, settingscatalog.Row{Key: key, Value: value, Effective: value, Next: value, Scope: "project file", Source: "project file or default", Applies: "next chat or launch", Help: help})
+		nameOutsideChange(&rows[len(rows)-1], p)
 		for _, c := range p.Changes {
 			changes = append(changes, store.SettingChange{ID: c.ID, Revision: c.Revision, Key: key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At})
 		}
@@ -80,6 +87,14 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 	}
 	return settingscatalog.Snapshot{Revision: rec.Revision, Preset: settingscatalog.PresetFor(rec.Value), Rows: rows, Changes: changes}, nil
 }
+
+// nameOutsideChange says where a value came from when Marshal did not save it.
+func nameOutsideChange(row *settingscatalog.Row, saved settingscatalog.Preferences) {
+	if store.CheckSavedSetting(saved, row.Key) == store.SettingChangedOutside {
+		row.Source = string(store.SettingChangedOutside) + "; set it again to confirm it"
+	}
+}
+
 func controlProjectFileSetting(root, key string) (string, bool) {
 	switch key {
 	case "notifications":
