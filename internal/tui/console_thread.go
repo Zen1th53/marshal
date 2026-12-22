@@ -3,12 +3,12 @@ package tui
 import (
 	"context"
 	"errors"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/redaction"
@@ -19,11 +19,15 @@ import (
 
 // The Console transcript of the docked structured chat. The chat controller
 // (native_chat.go) stays the only authority: it owns the composer, sending,
-// commands, permissions and Stop. This file observes what crosses the
-// transport and projects it with vm.ProjectThread, whose masking is used as
-// is, before console.ThreadLayout paints it.
+// commands, permissions and Stop. The records of the conversation are projected
+// with vm.ProjectThread, whose masking is used as is, before
+// console.ThreadLayout paints them.
 //
-// The recorder sits below chattransport.Durable, so it sees exactly the
+// They come from the host's journal when the host keeps the conversation
+// (console_journal.go). For a chat that Marshal still starts itself this file
+// observes what crosses the transport.
+//
+// That recorder sits below chattransport.Durable, so it sees exactly the
 // owner turns handed to the provider and the provider's events for them.
 // Turns Marshal sends itself (notices, wakes) are not the owner's and stay
 // out of the transcript together with their events.
@@ -49,6 +53,18 @@ type consoleThreadLog struct {
 	owner     map[string]bool // owner turn IDs of this replay
 	running   string          // the owner turn not yet ended; Durable sends one at a time
 	truncated bool
+
+	// Of a conversation that the host keeps (console_journal.go):
+	hosted bool
+	next   control.JournalCursor // where to read on
+	base   uint64                // how many records of the journal are before the first here
+	lead   uint64                // how many of them only came before the first message
+	open   map[string]bool       // turns that have not ended
+	starts []int                 // records that start a turn while no other is open
+	bytes  int
+	over   bool // the end of an endless turn is left out
+	queue  *control.MessageQueue
+	facts  *control.SessionFacts
 }
 
 // consoleThreadLogs numbers the logs, so that two chat launches never share
@@ -136,11 +152,17 @@ func (l *consoleThreadLog) event(e chattransport.Event) {
 	l.add(vm.ThreadRecord{Event: e})
 }
 
-// consoleThreadMark is a position in a replay.
+// consoleThreadMark is a position in a replay: n records are before it.
 type consoleThreadMark struct {
 	log   *consoleThreadLog
 	epoch uint64
-	n     int
+	n     uint64
+	// waiting is the messages that the host had accepted then.
+	waiting string
+}
+
+func (l *consoleThreadLog) here() consoleThreadMark {
+	return consoleThreadMark{log: l, epoch: l.epoch, n: l.base + uint64(len(l.records))}
 }
 
 func (l *consoleThreadLog) mark() consoleThreadMark {
@@ -149,16 +171,22 @@ func (l *consoleThreadLog) mark() consoleThreadMark {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return consoleThreadMark{log: l, epoch: l.epoch, n: len(l.records)}
+	m := l.here()
+	m.waiting = l.waiting()
+	return m
 }
 
-// took reports whether an owner turn with this text crossed after m.
+// took reports whether an owner turn with this text crossed after m. For a
+// conversation that the host keeps it is any message the host accepted since.
 func (m consoleThreadMark) took(text string) bool {
 	m.log.mu.Lock()
 	defer m.log.mu.Unlock()
-	from, text := m.n, strings.TrimSpace(text)
-	if m.log.epoch != m.epoch {
-		from = 0
+	if m.log.hosted {
+		return m.log.tookHosted(m)
+	}
+	from, text := uint64(0), strings.TrimSpace(text)
+	if m.log.epoch == m.epoch && m.n > m.log.base {
+		from = min(m.n-m.log.base, uint64(len(m.log.records)))
 	}
 	for _, r := range m.log.records[from:] {
 		if r.Turn.Owner && strings.TrimSpace(r.Turn.Text) == text {
@@ -174,12 +202,19 @@ type consoleThreadSnapshot struct {
 	version   uint64
 	records   []vm.ThreadRecord
 	truncated bool
+
+	held     int // records, without a mark for what is left out
+	hosted   bool
+	delivery map[uint64]string
+	queue    *control.MessageQueue
+	facts    *control.SessionFacts
 }
 
 func (l *consoleThreadLog) snapshot() consoleThreadSnapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return consoleThreadSnapshot{mark: consoleThreadMark{log: l, epoch: l.epoch, n: len(l.records)}, session: l.session, version: l.version, records: slices.Clone(l.records), truncated: l.truncated}
+	return consoleThreadSnapshot{mark: l.here(), session: l.session, version: l.version, records: l.numbered(), truncated: l.incomplete(),
+		held: len(l.records), hosted: l.hosted, delivery: l.deliveries(), queue: l.queue, facts: l.facts}
 }
 
 // consoleThreadTap passes every call through unchanged and records what
@@ -252,32 +287,48 @@ func tapConsoleThread(tr chattransport.Transport) chattransport.Transport {
 	return &consoleThreadTap{Transport: tr, log: newConsoleThreadLog(), events: make(chan chattransport.Event, 64), done: make(chan struct{})}
 }
 
-// consoleThreadCurrent is the replay of the transport the chat controller
-// has docked now. A chat attached without the tap has no transcript source.
+// consoleThreadCurrent is the history of the chat that the controller has docked
+// now: from the host's journal when the host keeps the conversation. A chat
+// attached with neither the journal nor the tap has no transcript source.
 func (w *Workspace) consoleThreadCurrent() *consoleThreadLog {
 	w.chat.mu.Lock()
 	tr := w.chat.tr
 	w.chat.mu.Unlock()
-	if d, ok := tr.(*chattransport.Durable); ok {
-		tr = d.Transport
-	}
-	if tap, ok := tr.(*consoleThreadTap); ok {
-		return tap.log
+	for range 2 {
+		if hosted, ok := tr.(hostedChat); ok && hosted.ConversationID() != "" {
+			return w.hostedThread(hosted.ConversationID())
+		}
+		if tap, ok := tr.(*consoleThreadTap); ok {
+			return tap.log
+		}
+		if d, ok := tr.(*chattransport.Durable); ok {
+			tr = d.Transport
+		}
 	}
 	return nil
 }
 
-// webThreadSource is the same replay for the Web Board, which masks it again
-// for the browser. A chat attached without the tap, such as a provider in a
-// tmux pane, has no replay.
+// webThreadSource is the same history for the Web Board, which masks it again
+// for the browser. While no chat is open, the page keeps showing the
+// conversation that was used last. Without either there is nothing to show.
 func (w *Workspace) webThreadSource() (webboard.ThreadSource, bool) {
 	log := w.consoleThreadCurrent()
+	if log == nil {
+		w.chat.mu.Lock()
+		open := w.chat.tr != nil
+		w.chat.mu.Unlock()
+		if !open {
+			log = w.hostedThread(w.newestHostedConversation())
+		}
+	}
 	if log == nil {
 		return webboard.ThreadSource{}, false
 	}
 	snap := log.snapshot()
-	return webboard.ThreadSource{Session: snap.session, Version: snap.version, Records: snap.records,
-		Truncated: snap.truncated, Secrets: w.consoleThreadSecrets()}, true
+	src := webboard.ThreadSource{Session: snap.session, Version: snap.version, Records: snap.records,
+		Truncated: snap.truncated, Secrets: w.consoleThreadSecrets()}
+	snap.webConversation(&src)
+	return src, true
 }
 
 // consoleThread is one Console session's transcript: the client's scroll
@@ -373,7 +424,7 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 	}
 	thread := vm.ProjectThreadWithSecrets(snap.records, secrets)
 	thread.Truncated = thread.Truncated || snap.truncated
-	thread = consoleThreadMask(thread, secrets)
+	thread = consoleThreadPlaces(consoleThreadMask(thread, secrets), snap.mark.n-uint64(snap.held))
 	view := console.ThreadView{Cols: cols, Rows: rows, ASCII: key.ascii, Light: key.light, Plain: key.plain}
 	if c.expand {
 		view.Expanded = map[uint64]bool{}
@@ -546,6 +597,12 @@ func (c *consoleThread) notice() consoleThreadNotice {
 			n.Text, n.Failed = mask(e.Text), e.Role == chat.Error
 		}
 		failed = failed || e.Role == chat.Error
+	}
+	if log := w.consoleThreadCurrent(); log != nil {
+		// Later messages wait until the owner knows about this one.
+		if text := log.uncertainMessage(); text != "" {
+			n.Text, n.Failed = "Not known whether your message arrived: "+mask(chattransport.OneLine(text, 80)), true
+		}
 	}
 	c.mu.Lock()
 	sent, mark := c.sent, c.sentMark

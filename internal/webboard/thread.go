@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/constitution"
@@ -32,6 +33,10 @@ type ThreadTurn struct {
 	State  string        `json:"state"`
 	Prompt string        `json:"prompt"`
 	Blocks []ThreadBlock `json:"blocks"`
+	// Delivery is how far the message got while that is not settled, in the
+	// words of QueuedMessage.State. "uncertain" means that nobody knows whether
+	// it arrived; State is "interrupted" then, which alone does not say so.
+	Delivery string `json:"delivery,omitempty"`
 }
 
 type ThreadBlock struct {
@@ -58,6 +63,19 @@ type ThreadSource struct {
 	Records   []vm.ThreadRecord
 	Truncated bool
 	Secrets   []string
+
+	// First is how many records of the conversation are before Records. With it
+	// a row keeps its key when older ones leave.
+	First uint64
+	// Delivery is the unsettled delivery of messages, by the number of the first
+	// record of their turn in the whole conversation.
+	Delivery map[uint64]string
+
+	// Conversation is the ID of a conversation that the host keeps, empty for
+	// any other chat. Queue and Facts belong to it; nil is not known.
+	Conversation string
+	Queue        *control.MessageQueue
+	Facts        *control.SessionFacts
 }
 
 // threadFeed keeps the last snapshot. Masking a long replay is expensive, so
@@ -66,7 +84,8 @@ type ThreadSource struct {
 type threadFeed struct {
 	mu      sync.Mutex
 	read    func() (ThreadSource, bool)
-	last    *Thread // never modified once published
+	last    *Thread       // never modified once published
+	about   *Conversation // what the host knows, of the same moment as last
 	session string
 	version uint64
 	secrets []string
@@ -79,28 +98,45 @@ type threadFeed struct {
 func (s *Server) ConfigureThread(read func() (ThreadSource, bool)) {
 	s.thread.mu.Lock()
 	defer s.thread.mu.Unlock()
-	s.thread.read, s.thread.last = read, nil
+	s.thread.read, s.thread.last, s.thread.about = read, nil, nil
 }
 
 // frameThread is the open chat's conversation, nil without one. An open chat
 // whose replay cannot be masked safely is reported as omitted content, never
 // as a missing conversation.
-func (s *Server) frameThread() (out *Thread) {
+func (s *Server) frameThread() *Thread {
+	thread, _ := s.frameConversation()
+	return thread
+}
+
+// frameConversation is frameThread together with what the host knows about the
+// same conversation, both of one moment.
+func (s *Server) frameConversation() (*Thread, *Conversation) {
 	t := &s.thread
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	thread := s.readThread()
+	if thread == nil {
+		return nil, nil
+	}
+	return thread, t.about
+}
+
+// readThread needs t.mu.
+func (s *Server) readThread() (out *Thread) {
+	t := &s.thread
 	if t.read == nil {
 		return nil
 	}
 	// Like the Board source, a failure here must not end the process.
 	defer func() {
 		if recover() != nil {
-			t.last, out = nil, nil
+			t.last, t.about, out = nil, nil, nil
 		}
 	}()
 	src, ok := t.read()
 	if !ok {
-		t.last = nil
+		t.last, t.about = nil, nil
 		return nil
 	}
 	start := time.Now()
@@ -110,12 +146,13 @@ func (s *Server) frameThread() (out *Thread) {
 	}
 	if len(src.Records) == 0 {
 		out = &Thread{Available: true, Turns: []ThreadTurn{}}
-	} else if out = s.threadForFrame(src.Session, src.Records, append([]string{}, src.Secrets...)); out == nil {
+	} else if out = s.threadWindow(src, append([]string{}, src.Secrets...)); out == nil {
 		out = &Thread{Available: true, Truncated: true, Turns: []ThreadTurn{}}
 	}
 	out.Truncated = out.Truncated || src.Truncated
 	out.fit()
 	t.last, t.session, t.version, t.secrets = out, src.Session, src.Version, slices.Clone(src.Secrets)
+	t.about = conversationForFrame(src)
 	end := time.Now()
 	t.next = end.Add(4 * end.Sub(start))
 	return out
@@ -142,6 +179,12 @@ func (out *Thread) fit() {
 // A projected snapshot alone has lost the provider IDs that prose may echo.
 // Supply a non-nil workspace secret list, even when checked and empty.
 func (s *Server) threadForFrame(authorized string, records []vm.ThreadRecord, known []string) *Thread {
+	return s.threadWindow(ThreadSource{Session: authorized, Records: records}, known)
+}
+
+// threadWindow is threadForFrame for a part of a longer conversation.
+func (s *Server) threadWindow(src ThreadSource, known []string) *Thread {
+	authorized, records := src.Session, src.Records
 	if len(s.actKey) == 0 || known == nil || !threadIdentity(authorized) || len(records) == 0 {
 		return nil
 	}
@@ -165,7 +208,7 @@ func (s *Server) threadForFrame(authorized string, records []vm.ThreadRecord, kn
 		}
 	}
 	snapshot := vm.ProjectThread(records)
-	return s.mapThread(authorized, snapshot, known, private, threadSources(snapshot, records))
+	return s.mapThreadWindow(src, snapshot, known, private, threadSources(snapshot, records))
 }
 
 // Keep detection inputs private and bounded to the VM's visible window.
@@ -250,6 +293,11 @@ func threadSources(snapshot vm.Thread, records []vm.ThreadRecord) map[uint64]*th
 
 // mapThread consumes only the verified projection and its full masking policy.
 func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identities []string, sources map[uint64]*threadSource) *Thread {
+	return s.mapThreadWindow(ThreadSource{Session: source}, snapshot, secrets, identities, sources)
+}
+
+func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, identities []string, sources map[uint64]*threadSource) *Thread {
+	source := src.Session
 	known := threadKnown{ids: append([]string{source}, identities...), secrets: secrets}
 	out := &Thread{Resync: snapshot.Resync, Truncated: snapshot.Truncated, Turns: []ThreadTurn{}}
 	if !snapshot.Available || len(snapshot.Turns) == 0 {
@@ -278,11 +326,18 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 		if sources != nil && sources[seq] == nil {
 			return nil
 		}
+		name := t.ID
+		if src.First > 0 && seq != 0 {
+			name = "t" + strconv.FormatUint(src.First+seq, 10)
+		}
 		row := ThreadTurn{
-			ID:     s.threadKey(source, t.ID, ""),
+			ID:     s.threadKey(source, name, ""),
 			State:  threadState(t.State, "", out.Resync),
 			Prompt: out.maskField(t.Prompt, sources[seq], known, secrets, snapshot.Truncated),
 			Blocks: []ThreadBlock{},
+		}
+		if seq != 0 {
+			row.Delivery = src.Delivery[src.First+seq]
 		}
 		blocks := make(map[uint64]bool)
 		partial := snapshot.Truncated || out.Resync || t.State != vm.ThreadComplete
@@ -303,26 +358,26 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 				continue
 			}
 			blocks[b.ID] = true
-			src := sources[b.ID]
-			if sources != nil && src == nil {
+			origin := sources[b.ID]
+			if sources != nil && origin == nil {
 				return nil
 			}
 			var text string
-			if b.Kind == chattransport.EventText && src != nil {
-				g := groups[src.message]
+			if b.Kind == chattransport.EventText && origin != nil {
+				g := groups[origin.message]
 				if g == nil {
 					g = &group{}
-					groups[src.message] = g
+					groups[origin.message] = g
 				}
 				g.indices = append(g.indices, len(row.Blocks))
 				g.fields = append(g.fields, out.normalize(b.Text))
-				g.inputs = append(g.inputs, src)
-				g.pending = g.pending || !src.complete
+				g.inputs = append(g.inputs, origin)
+				g.pending = g.pending || !origin.complete
 			} else {
-				text = out.maskField(b.Text, src, known, secrets, b.Kind == chattransport.EventText && partial)
+				text = out.maskField(b.Text, origin, known, secrets, b.Kind == chattransport.EventText && partial)
 			}
 			row.Blocks = append(row.Blocks, ThreadBlock{
-				ID:    s.threadKey(source, t.ID, strconv.FormatUint(b.ID, 10)),
+				ID:    s.threadKey(source, name, strconv.FormatUint(src.First+b.ID, 10)),
 				Kind:  string(b.Kind),
 				State: threadState(b.State, b.Kind, out.Resync || row.State != "running"),
 				Text:  text,
