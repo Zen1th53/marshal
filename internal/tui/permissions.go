@@ -520,7 +520,7 @@ func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
 }
 
 func (w *Workspace) decideBoundInbox(ctx context.Context, d inbox.Decision, expected *permission.Request) error {
-	if w.attachedWindow() {
+	if w.attachedWindow() && !w.asksItself(d.RequestKey) {
 		return w.decideInboxInHost(ctx, d, expected)
 	}
 	var req permission.Request
