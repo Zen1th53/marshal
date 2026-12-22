@@ -71,8 +71,7 @@ To do it by hand instead:
    captured as project candidate memory when the OpenCode process exits.
 
 Workers run on the host without a sandbox. Use a dedicated project directory;
-`/` and `$HOME` itself are refused. The TUI requires tmux 3.3a or newer
-(check with `tmux -V`; Marshal refuses an older one and says so). Provider
+`/` and `$HOME` itself are refused. Marshal needs Git. Provider
 CLIs are not bundled; you need at least one to do work. Use
 `marshal doctor --probe-providers` to probe installed providers.
 

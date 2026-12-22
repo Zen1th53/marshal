@@ -12,7 +12,7 @@ follow the run and review the architecture on the Board.
 
 ## Quick start
 
-First install and sign in to Claude Code or Codex, one of which leads the work; Marshal needs Git, tmux 3.3a or newer and one of them (see [Installation](installation.md)).
+First install and sign in to Claude Code or Codex, one of which leads the work; Marshal needs Git and one of them (see [Installation](installation.md)).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
