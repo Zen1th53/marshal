@@ -522,6 +522,9 @@ type ProviderLimits struct {
 	// UsageAllowed is whether the provider says ordinary use is allowed now;
 	// nil when it did not say.
 	UsageAllowed *bool
+	// OnlyAccount is set when the provider has no other account: then no
+	// surface names this one.
+	OnlyAccount bool
 }
 
 // LimitRow is one limit window as the provider reported it. Nothing is

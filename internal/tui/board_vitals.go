@@ -113,6 +113,10 @@ var compactLimitReason = strings.NewReplacer(" to Claude", "", "OpenCode ", "", 
 // vitalsQuota is the display reading shared by the vitals row and launch picker.
 func (v boardVisual) vitalsQuota(provider string) (usage.Quota, bool) {
 	q, found := quotaForDisplay(v.vitals.quotas, provider, v.now)
+	if found && provider == "codex" {
+		// Signed out is the reason that its limits cannot be read.
+		q = quotaAfterCodexAuth(q, v.vitals.models.Checks[provider], v.now)
+	}
 	return providerRowQuota(q, v.vitals.models.providerRowModel(provider)), found
 }
 
@@ -144,7 +148,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		}
 		mk := v.mark(p, glyphColor)
 		account := ""
-		if label := codexAccountName(q.Label); label != "" {
+		if label := codexAccountName(q.Label); label != "" && severalAccounts(v.vitals.quotas, p) {
 			account = " " + label
 		}
 		compact := mk + v.fg("dim", strings.TrimSpace(account))

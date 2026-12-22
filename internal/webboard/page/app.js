@@ -494,6 +494,7 @@
 
   function webHint(text) {
     return String(text || "")
+      .replace(/No engine is your Marshal yet\. Marshal takes[^;]*; `?\/marshal model`? chooses one yourself\./g, "Marshal chooses the planner once a provider is signed in.")
       .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Marshal chooses the planner once a provider is signed in.")
       .replace(/`?(\/provider use) <name>`?/gi, "$1 and a provider name")
       .replace(/\bMARSHAL cannot check it from here: type \/provider check (\S+?)[,.]? then retry the task\./gi, "MARSHAL could not check it. Retry the task and it is checked again.");
@@ -3818,7 +3819,7 @@
   // Codex accounts are named by their home label.
   function accountText(quota) { return [quota.label, quota.plan, quota.provider === "codex" ? "" : quota.email].filter(Boolean).join(" · "); }
   function codexHomeText(quota) {
-    if (quota.provider !== "codex") return "";
+    if (quota.provider !== "codex" || quota.onlyAccount) return "";
     var label = quota.label || quota.account || "";
     return label && quota.dispatch ? label + " (in use)" : label;
   }
@@ -3903,7 +3904,7 @@
     var box = el("div", "quota");
     var info = el("p", "quota-info muted");
     var account = quota.provider === "codex" ? [codexHomeText(quota), quota.plan].filter(Boolean).join(" · ") :
-      accountText(quota) || (quota.account ? "Account " + quota.account : "");
+      accountText(quota) || (quota.account && !quota.onlyAccount ? "Account " + quota.account : "");
     if (account) info.appendChild(el("span", "", account));
     if (quota.from) info.appendChild(el("span", "", quota.from));
     var stale = el("span");
