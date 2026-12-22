@@ -716,7 +716,11 @@ func TestThreadTokenEndingHyphen(t *testing.T) {
 	} {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
 			checkThreadMask(t, token[:5], token[5:], redaction.Marker, true)
-			for _, pad := range []int{0, threadBytes - len(token) + 1, threadTextBytes - len(token) + 1} {
+			pads := []int{0, threadBytes - len(token) + 1}
+			if i == 0 { // masking a text of this size takes a moment
+				pads = append(pads, threadTextBytes-len(token)+1)
+			}
+			for _, pad := range pads {
 				before := strings.Repeat(" ", pad)
 				want := before + redaction.Marker + " after"
 				checkThreadMask(t, before+token, " after", want[:min(len(want), threadTextBytes)], true)

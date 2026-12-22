@@ -8271,8 +8271,8 @@
     },
     {
       "path": "internal/board/vm/thread_test.go",
-      "sha256": "507331d745b5b43294e0def57a98e638e5f41119f281d1d59f956a86ec8f0c26",
-      "bytes": 60237
+      "sha256": "7f5eb447c7239cc1483d1039f17e914f8e7f516c954dbd985cca76387df42e82",
+      "bytes": 60339
     },
     {
       "path": "internal/board/vm/turn_figures.go",
