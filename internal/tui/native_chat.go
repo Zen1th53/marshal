@@ -327,6 +327,7 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 			Secrets: func() []string { return w.GetUIState().KnownSecrets },
 		},
 		Conversation: saved.Conversation,
+		WorkMode:     w.launchedWorkMode(ctx),
 		Cleanup:      dir.remove,
 	}
 	if provider == "agy" {

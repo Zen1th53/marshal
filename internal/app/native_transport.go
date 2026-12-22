@@ -41,6 +41,7 @@ type nativeConversation struct {
 	provider string
 	sessions *HostSessions
 	session  *HostSession
+	workMode string // HostChatLaunch.WorkMode of the launch it runs with
 	cleanup  func()
 }
 
@@ -52,6 +53,9 @@ type HostChatLaunch struct {
 	// empty. It is continued only when ProviderSession continues the same session
 	// of the provider, or when that conversation has no session yet.
 	Conversation string
+	// WorkMode is the project's work mode that everything in this launch was
+	// prepared for, or empty when that is not certain; see ChatWorkMode.
+	WorkMode string
 	// Cleanup removes what the provider process was started with. It is called
 	// once, after the conversation has ended.
 	Cleanup func()
@@ -83,6 +87,21 @@ func (n *NativeTransport) NativeChat(provider string) (*HostChat, error) {
 		return nil, model.ErrConflict
 	}
 	return newHostChat(chat.session), nil
+}
+
+// ChatWorkMode is the work mode that the Marshal's open conversation was started
+// for. It is empty when none is open or the mode is not known.
+func (n *NativeTransport) ChatWorkMode() string {
+	n.mu.Lock()
+	chat := n.chat
+	n.mu.Unlock()
+	if chat == nil {
+		return ""
+	}
+	if open, err := chat.sessions.Session(chat.session.ID()); err != nil || open != chat.session {
+		return ""
+	}
+	return chat.workMode
 }
 
 // forget drops a conversation that has ended.
@@ -135,7 +154,7 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 	n.mu.Lock()
 	n.chat = &nativeConversation{provider: l.Provider, sessions: sessions, session: session}
 	if fresh {
-		n.chat.cleanup = l.Cleanup
+		n.chat.cleanup, n.chat.workMode = l.Cleanup, l.WorkMode
 	}
 	n.mu.Unlock()
 	return newHostChat(session), fresh, nil
