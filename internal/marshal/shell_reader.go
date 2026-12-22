@@ -48,6 +48,9 @@ var (
 	// shellPrograms run the text on their input.
 	shellPrograms = wordSet("sh bash zsh fish dash ksh csh tcsh ash source . ssh parallel at batch")
 
+	commandShells = wordSet("sh bash zsh dash ksh ash")
+	shellOption   = regexp.MustCompile(`^-[a-z]+$`)
+
 	// textPrograms start nothing that their arguments say. A line of only these
 	// can hold any text.
 	textPrograms = wordSet("echo printf grep egrep fgrep rg cat head tail uniq wc cut ls cd true false test [ [[ : for case select function")
@@ -210,6 +213,32 @@ func (s *rootScan) script(text string, piped bool, depth int) {
 	}
 }
 
+// shellScript is the script of a line that is nothing but a shell with a quoted
+// one: Codex sends every command as /bin/zsh -lc '…'.
+func shellScript(command string) (string, bool) {
+	scan := newRootScan(command, nil)
+	r := shellReader{scan: &scan, src: command}
+	var words []shellWord
+	for r.pos < len(r.src) {
+		if r.at(0) == ' ' {
+			r.pos++
+			continue
+		}
+		start := r.pos
+		w := r.word()
+		if r.pos == start || w.runtime || scan.hit || scan.broken {
+			return "", false
+		}
+		words = append(words, w)
+	}
+	last := len(words) - 1
+	if last < 2 || !words[last].quoted || !strings.HasSuffix(words[last-1].text, "c") || !commandShells[programName(words[0].text)] ||
+		slices.ContainsFunc(words[1:last], func(w shellWord) bool { return !shellOption.MatchString(w.text) }) {
+		return "", false
+	}
+	return words[last].text, true
+}
+
 type shellBody struct {
 	end          string
 	tabs, quoted bool
@@ -250,13 +279,19 @@ func (r *shellReader) commands(end byte, piped bool) {
 	defer leave()
 	var words []shellWord
 	given, cases := false, 0
-	finish := func(pipe bool) {
+	// open counts the cases in which a ) ends a pattern, with the words so far.
+	open := func() int {
 		first := slices.IndexFunc(words, func(w shellWord) bool { return !shellKeywords[w.text] || w.text == "esac" })
-		if first >= 0 && words[first].text == "case" {
-			cases++
-		} else if first >= 0 && words[first].text == "esac" {
-			cases--
+		switch {
+		case first >= 0 && words[first].text == "case":
+			return cases + 1
+		case first >= 0 && words[first].text == "esac":
+			return cases - 1
 		}
+		return cases
+	}
+	finish := func(pipe bool) {
+		cases = open()
 		r.scan.command(words, piped, given, r.depth)
 		words, given, piped = nil, false, pipe
 	}
@@ -277,7 +312,7 @@ func (r *shellReader) commands(end byte, piped bool) {
 			for r.pos < len(r.src) && r.at(0) != '\n' {
 				r.pos++
 			}
-		case c == ')' && end == ')' && cases <= 0:
+		case c == ')' && end == ')' && open() <= 0:
 			finish(false)
 			r.pos++
 			return

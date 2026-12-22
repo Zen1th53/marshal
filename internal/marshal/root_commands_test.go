@@ -23,9 +23,10 @@ func TestRunsAsRoot(t *testing.T) {
 		"S=sudo; $S ls", "S=/usr/bin/sudo; $S ls", `S="sudo -n"; ${S} ls`, "$(which sudo) ls", "`which sudo` ls", "$SUDO make install", `"$(command -v sudo)" ls`,
 		"S=sudo; env $S ls", "S=sudo; timeout -k 5 5 $S ls", "S='su'do; if x; then $S ls; fi",
 		// Substitutions run wherever they are.
-		"echo $(sudo id)", "echo `sudo id`", `echo "$(if x; then sudo id; fi)"`, "diff <(sudo cat x) y", "tee >(! sudo cat)", "echo ${x:-$(! sudo id)}", "echo $((1 + $(! sudo id)))",
+		"echo $(sudo id)", "echo `sudo id`", `echo "$(if x; then sudo id; fi)"`, "diff <(sudo cat x) y", "echo $(case a in a) ! sudo ls;; esac)", "echo $(case a in a) ls;; esac) $(! sudo ls)", "tee >(! sudo cat)", "echo ${x:-$(! sudo id)}", "echo $((1 + $(! sudo id)))",
 		// Programs that run another one.
 		"env A=1 sudo ls", "bash -c 'sudo ls'", `bash -lc "cd x; sudo ls"`, `sh -c 'if x; then s"u"do ls; fi'`, "bash -c A=1 sudo id", "/bin/sh -c 'sh -c \"sudo ls\"'",
+		"/bin/zsh -lc 'if x; then sudo ls; fi'", "/bin/zsh -lc 'S=sudo; $S ls'", `/bin/zsh -lc "echo 's\"u\"do' | sh"`, "bash -l -c 'sudo ls'", "bash -c 'ls' && sudo ls", "bash -c 'ls' sudo",
 		"command sudo ls", "builtin command sudo ls", "exec sudo ls", "nice -n 5 sudo ls", "time sudo ls", "nohup sudo ls &", "echo ls | xargs sudo", "eval 'sudo ls'", `eval "su""do ls"`,
 		"find . -exec sudo rm {} +", "trap 'sudo ls' EXIT", "alias s=sudo", "docker run x sudo ls", "timeout 5 su -c ls",
 		// Text that a shell runs.
@@ -44,7 +45,8 @@ func TestRunsAsRoot(t *testing.T) {
 		`git commit -m "sudo"`, `git commit -m "a; sudo b"`, "git commit -F - <<'E'\nRefuse it\n\nsudo is refused, if sudo is typed\nE", "git log --grep sudo",
 		`grep -rE "sudo|doas" .`, "rg 'x|sudo' | head -5", "command -v sudo", "if command -v sudo >/dev/null; then echo yes; fi",
 		"$(go env GOPATH)/bin/lint run", "$CC -o x x.c", "bash -c 'go test ./...'", "bash test.sh 2>&1 | grep sudo", "grep -rl sudo . | xargs sed -n 1p",
-		"cat > x.sh <<'E'\nsudo ls\nE", "make test # no sudo here", "what's sudo", "printf '%s\\n' \"$x\" sudo", "[ -f sudo ] && echo sudo",
+		"cat > x.sh <<'E'\nsudo ls\nE", "/bin/zsh -lc 'grep sudo README.md'", `/bin/zsh -lc "git commit -m 'a; sudo b'"`, "/bin/zsh -lc 'go test -run sudo ./...'", "bash -lc 'man sudo'",
+		"make test # no sudo here", "what's sudo", "printf '%s\\n' \"$x\" sudo", "[ -f sudo ] && echo sudo",
 	} {
 		if RunsAsRoot(command, wraps) {
 			t.Errorf("refused: %q", command)

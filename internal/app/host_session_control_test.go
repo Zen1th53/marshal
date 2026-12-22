@@ -465,6 +465,7 @@ func TestAnswersByRule(t *testing.T) {
 		{"Bash", `{"command":"make check"}`, owner, owner, owner, owner},
 		{"Bash", `{"command":"cd /tmp && sudo make install"}`, asRoot, asRoot, asRoot, asRoot},
 		{"Bash", `{"command":"if true; then sudo ls; fi"}`, asRoot, asRoot, asRoot, asRoot},
+		{"Bash", `{"command":"/bin/zsh -lc 'grep sudo README.md'"}`, owner, owner, owner, owner},
 		{"shell", `{"command":["env","doas","ls"]}`, asRoot, asRoot, asRoot, asRoot},
 		{"run_command", `{"CommandLine":"/usr/bin/sudo -n true"}`, asRoot, asRoot, asRoot, asRoot},
 		{"command with more permissions", `{"request":{"command":"sudo id"},"description":"with more permissions"}`, asRoot, asRoot, asRoot, asRoot},

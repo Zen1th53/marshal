@@ -70,6 +70,9 @@ func CodexRootDenyRule() string {
 // seen: a script or Makefile that uses one, a name put together from parts, code
 // for an interpreter such as python -c.
 func RunsAsRoot(command string, wraps func(program string) bool) bool {
+	if script, ok := shellScript(command); ok {
+		return RunsAsRoot(script, wraps)
+	}
 	scan := newRootScan(command, wraps)
 	scan.script(command, false, 0)
 	if scan.runsRoot() {
