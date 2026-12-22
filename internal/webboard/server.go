@@ -477,6 +477,7 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-composer.js":     {"page/console-composer.js", "text/javascript; charset=utf-8"},
 	"/console-composer.css":    {"page/console-composer.css", "text/css; charset=utf-8"},
 	"/console-conversation.js": {"page/console-conversation.js", "text/javascript; charset=utf-8"},
+	"/console-drafts.js":       {"page/console-drafts.js", "text/javascript; charset=utf-8"},
 	"/console-delivery.js":     {"page/console-delivery.js", "text/javascript; charset=utf-8"},
 	"/console-provider.js":     {"page/console-provider.js", "text/javascript; charset=utf-8"},
 

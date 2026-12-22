@@ -163,6 +163,47 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   p.type("keep me"); p.key("Escape"); await settle();
   assert.deepEqual([p.posts.at(-1).action, p.posts.at(-1).turn, p.input.value], ["stop", "turn-9", "keep me"]);
 
+  // A long paste is one line in the box and goes out whole, past the Board's limit.
+  const w = setup(body => body.action === "here" ? {status: "done", place} : {status: "done", text: "Sent."});
+  const more = {act: {sayMax: 2000}};
+  w.show({...full(), todo: [{step: "Read", state: "done"}, {step: "Write the parser test", state: "running"}, {step: "Ship", state: "pending"}],
+    helpers: [{name: "a", state: "running", kind: "agent"}, {name: "b", state: "running", kind: "agent"}, {name: "c", state: "running", kind: "background"}, {name: "d", state: "done", kind: "agent"}]}, more);
+  await settle();
+  assert.match(w.composer.element.querySelector(".cp-doing").textContent, /^\s*1 of 3 · Write the parser test 2 sub-agents 1 background command still running$/);
+  const pasted = Array.from({length: 214}, (_, i) => "line " + i + " $& [Pasted 214 lines]").join("\r\n");
+  w.type("Look: ");
+  w.input.fire("paste", {clipboardData: {files: [], getData: () => pasted}});
+  assert.equal(w.input.value, "Look: [Pasted 214 lines]");
+  w.key("Enter"); await settle();
+  const whole = "Look: " + pasted.replace(/\r/g, "");
+  assert.deepEqual([w.posts.at(-1).action, w.posts.at(-1).text, w.posts.at(-1).pictures, w.input.value, w.plain.length], ["send", whole, undefined, "", 0]);
+  // Backspace takes a fold as one piece.
+  w.type("");
+  w.input.fire("paste", {clipboardData: {files: [], getData: () => pasted}});
+  w.key("Backspace");
+  assert.deepEqual([w.input.selectionStart, w.input.selectionEnd], [0, w.input.value.length]);
+  // A mistyped command is held once. The second time it goes as it is.
+  w.type("/statsu"); w.key("Enter"); await settle();
+  assert.match(w.text(), /no \/statsu\. Did you mean \/status\?/);
+  assert.deepEqual([w.plain.length, w.input.value], [0, "/statsu"]);
+  w.key("Enter"); await settle();
+  assert.deepEqual(w.plain, ["/statsu"]);
+  w.type("/usr/bin/env is missing"); w.key("Enter"); await settle();
+  assert.equal(w.plain.length, 2);
+  // Up in an empty box brings earlier messages, Down comes back.
+  w.composer.update({mode: "manual", send: async () => ({accepted: true}), earlier: () => ["first", "/second", "/second"]});
+  assert.ok(w.key("ArrowUp").defaultPrevented);
+  assert.equal(w.input.value, "/second");
+  assert.ok(w.menu.hidden, "no menu opens for an earlier message");
+  w.key("ArrowUp"); w.key("ArrowUp");
+  assert.equal(w.input.value, "first");
+  w.key("ArrowDown"); w.key("ArrowDown");
+  assert.equal(w.input.value, "");
+  w.type("mine");
+  assert.equal(w.key("ArrowUp").defaultPrevented, false);
+  w.composer.add("given back");
+  assert.equal(w.input.value, "mine\n\ngiven back");
+
   // Nothing is offered: each function says so, and nothing is sent.
   const n = setup(() => ({status: "done", place}));
   n.show(none()); await settle();

@@ -9,6 +9,17 @@
 function mountConsoleConversation(historySlot, dockSlot, board) {
   "use strict";
   let view, disposed = false;
+  const said = new Map(); // by project, what was sent from this page
+
+  // The terminal, or another part of the page, gives a message back for editing.
+  // It is added to the box; what is there stays.
+  function takeDraft(e) {
+    const text = e.detail?.text;
+    if (!view || typeof text !== "string" || !text.trim()) return;
+    view.composer.add(text);
+    view.composer.focus();
+  }
+  dockSlot.addEventListener("marshal-draft", takeDraft);
 
   function detach() {
     if (!view) return;
@@ -21,7 +32,25 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     old.provider?.dispose();
     old.thread.dispose();
     old.thread.element.remove();
+    old.composer.dispose();
     old.composer.element.remove();
+    dockSlot.removeAttribute("data-takes-draft");
+  }
+
+  // The messages before, oldest first. The page shows a prompt masked and cut at
+  // 4096 bytes. Such a one is left out: sent again it would be another message.
+  // What this page sent itself is known word for word.
+  function earlier(project) {
+    const own = said.get(project) || [], plain = text => text.replace(/\s+/g, " ").trim(), out = [];
+    let next = 0;
+    for (const turn of view?.turns || []) {
+      const prompt = turn.prompt || "", at = own.findIndex((text, i) => i >= next && plain(text) === plain(prompt));
+      if (at >= 0) {
+        out.push(...own.slice(next, at + 1));
+        next = at + 1;
+      } else if (prompt.trim() && !/\[redacted\]|\[REDACTED secret\]/.test(prompt) && new Blob([prompt]).size < 4090) out.push(prompt);
+    }
+    return out.concat(own.slice(next));
   }
 
   function create(project) {
@@ -35,7 +64,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     const session = {project, thread, composer, send, input};
     input.value = board.draft?.(project) || "";
     composer.fit();
-    input.addEventListener("input", () => board.draft?.(project, input.value));
+    input.addEventListener("input", () => board.draft?.(project, composer.text()));
 
     function button(label, click) {
       const el = document.createElement("button");
@@ -107,7 +136,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
       }
       const body = board.newWorkRequest(session.cap, {text: draft.trim()});
       const current = () => view === session && session.cap && body.projectId === project &&
-        input.value === draft && board.commandCapability(body) && !sessionStorage.getItem(board.settingSubmitted);
+        composer.text() === draft && board.commandCapability(body) && !sessionStorage.getItem(board.settingSubmitted);
       if (!current()) return;
       let cancelled = false;
       session.cancelPreview = () => { cancelled = true; };
@@ -157,7 +186,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
   // another editor holds its text, which must not be sent a second time.
   function delivered(project, text) {
     if (board.draft?.(project).trim() === text) board.draft(project, "");
-    if (view?.project === project && view.input.value.trim() === text) view.composer.clear();
+    if (view?.project === project && view.composer.text().trim() === text) view.composer.clear();
   }
 
   function closedReason(frame) {
@@ -181,6 +210,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     view.say = !cap && !!board.say && frame?.console?.mode === "manual" && !!frame.act?.tokens?.say;
     if (!cap) view.cancelPreview?.();
     if (frame) {
+      view.turns = frame.thread?.turns;
       view.thread.element.hidden = view.composer.element.hidden = !project;
       if (project) view.thread.update(frame.thread || {available: false});
     } else {
@@ -190,14 +220,22 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     // the provider's part, which only a conversation of the host has. The
     // messages that wait are drawn above this box, with their own buttons.
     const state = {mode: frame?.console?.mode, send: (cap || view.say) && view.send,
-      reason: closedReason(frame), cleared: () => board.draft?.(view.project, "")};
+      reason: closedReason(frame), cleared: () => board.draft?.(view.project, ""),
+      project: view.project, earlier: () => earlier(view.project),
+      submitted: text => said.set(view.project, [...(said.get(view.project) || []), text].slice(-100))};
     if (!view.provider && frame?.conversation && board.provider && typeof createConsoleProvider === "function") {
       view.provider = createConsoleProvider(view.composer, board.provider, view.thread.sent);
     }
+    if (frame?.act) dockSlot.setAttribute("data-takes-draft", "true");
+    else dockSlot.removeAttribute("data-takes-draft");
     view.provider?.update(frame, state);
     if (board.composer) board.composer.update(frame, state);
     else view.composer.update(state);
   }
 
-  return {update, delivered, dispose() { disposed = true; detach(); }};
+  return {update, delivered, dispose() {
+    disposed = true;
+    detach();
+    dockSlot.removeEventListener("marshal-draft", takeDraft);
+  }};
 }
