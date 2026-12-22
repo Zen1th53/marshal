@@ -264,7 +264,7 @@ func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPa
 			}
 		}
 		// The least urgent question of all comes last.
-		if d, ok := w.importedMemoriesNow(now); ok {
+		if d, ok := w.importedMemoriesNow(); ok {
 			if _, paused := w.v2PauseNow(now); !paused {
 				found = append(found, d)
 			}
