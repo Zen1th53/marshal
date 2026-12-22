@@ -19566,13 +19566,13 @@
     },
     {
       "path": "internal/tui/host_cards.go",
-      "sha256": "171102289f07e74079d3223c9bc9d1712d03ed97e89592584bcfed6045c2e576",
-      "bytes": 3347
+      "sha256": "d19913ddbdf6a0e1f53e07dec757a35ebe12d28b282ee1cc06f03abd85bfd308",
+      "bytes": 3530
     },
     {
       "path": "internal/tui/host_cards_test.go",
-      "sha256": "c31566b770b915a0cb6291c0986ef94c9371c51e31cafcf50b8f3dc00be27c74",
-      "bytes": 6949
+      "sha256": "3691de2c6624b0a534cd44591566022e9fdd35233b8c4aea737c6b837bd63aca",
+      "bytes": 8045
     },
     {
       "path": "internal/tui/host_chat.go",
