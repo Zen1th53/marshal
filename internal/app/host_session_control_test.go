@@ -329,6 +329,10 @@ func TestStopTurn(t *testing.T) {
 	if f := chat.facts(); f.Turn == nil || f.Turn.ID != "one" || f.Turn.State != hostedTurnInterrupted {
 		t.Errorf("%+v", f.Turn)
 	}
+	page, err := ReadSessionTranscript(t.Context(), chat.journal, hostlog.TranscriptCursor{Session: chat.id}, 100)
+	if last := len(page.Records) - 1; err != nil || last < 0 || page.Records[last].State != TranscriptInterrupted || page.Records[last].CutBy != stoppedByOwner {
+		t.Errorf("the transcript does not say who stopped it: %+v, %v", page.Records, err)
+	}
 	if open := chat.open(); len(open) != 1 || !open[0].Held {
 		t.Errorf("what waits: %+v", open)
 	}
