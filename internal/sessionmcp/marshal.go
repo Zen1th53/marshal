@@ -105,3 +105,22 @@ func CodexServerFlags(command string, args []string) []string {
 		"-c", "mcp_servers.marshal.startup_timeout_sec=8",
 	}
 }
+
+// knowledgeTools are Marshal's own tools that only read the project's
+// knowledge.
+var knowledgeTools = []string{"project_context", "project_overview", "find_symbol", "references", "related_files", "project_search"}
+
+// AllowCodexKnowledgeTools lets one Codex launch that nobody can answer call
+// Marshal's read-only knowledge tools. Codex refuses a tool that would need an
+// approval there. Every other tool of the server keeps Codex's own rule.
+func AllowCodexKnowledgeTools(args []string) []string {
+	at := len(args)
+	if at > 0 && args[at-1] == "-" {
+		at--
+	}
+	out := append([]string(nil), args[:at]...)
+	for _, name := range knowledgeTools {
+		out = append(out, "-c", "mcp_servers.marshal.tools."+name+`.approval_mode="approve"`)
+	}
+	return append(out, args[at:]...)
+}

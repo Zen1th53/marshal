@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectknowledge"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
@@ -197,7 +198,17 @@ func (r *Runtime) openKnowledgeReadLease(ctx context.Context, taskID, root strin
 	return b, cleanup, nil
 }
 
+// configureKnowledgeMCP gives a reviewer, checker or planner turn Marshal's own
+// tools. The governed edition's launches carry no tool approval.
 func (r *Runtime) configureKnowledgeMCP(ctx context.Context, provider, root string, args, env []string) ([]string, []string, func(), error) {
+	args, env, cleanup, err := r.attachKnowledgeMCP(ctx, provider, root, args, env)
+	if err == nil && provider == "codex" && marshal.ManualSafeguardsOptional {
+		args = sessionmcp.AllowCodexKnowledgeTools(args)
+	}
+	return args, env, cleanup, err
+}
+
+func (r *Runtime) attachKnowledgeMCP(ctx context.Context, provider, root string, args, env []string) ([]string, []string, func(), error) {
 	if root == r.layout.Root {
 		return sessionmcp.ConfigureMarshal(provider, root, args, env)
 	}
