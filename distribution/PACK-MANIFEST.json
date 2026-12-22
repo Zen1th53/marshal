@@ -8181,8 +8181,8 @@
     },
     {
       "path": "internal/board/vm/vm.go",
-      "sha256": "b0c65f913b89bfd525bc3fdb18bf3251f38b14493c58ac4ebfa56410c8abbab7",
-      "bytes": 34277
+      "sha256": "e3be866509d5eb8d1dbc69ce7a50e6065aad2733a7c008971a356c5707851723",
+      "bytes": 34279
     },
     {
       "path": "internal/boardevents/boardevents.go",
@@ -8316,8 +8316,8 @@
     },
     {
       "path": "internal/bugreport/payload.go",
-      "sha256": "35a92822776d879ec6cd1fe66f7db616fba44d0b61589c06d161fe7fa0aa9c4a",
-      "bytes": 8977
+      "sha256": "2e704b3c38212c79e87573ed31d63f5a2fff4261281518080a2d1c2a51be85d3",
+      "bytes": 8947
     },
     {
       "path": "internal/bugreport/payload_test.go",
