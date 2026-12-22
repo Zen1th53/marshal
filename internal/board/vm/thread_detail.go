@@ -33,7 +33,12 @@ func between(from, to *time.Time) *int64 {
 
 // figures takes what the record of a result says about its turn.
 func (t *turnReplay) figures(r ThreadRecord) {
-	t.FinishedAt, t.FirstWordsMs, t.Engine, t.Model = recordTime(r), r.FirstWordsMs, r.Engine, r.Model
+	t.FirstWordsMs, t.Engine, t.Model = r.FirstWordsMs, r.Engine, r.Model
+	if r.Engine != "" {
+		// A host that finds a lost end later writes it with its own time, and
+		// without the engine.
+		t.FinishedAt = recordTime(r)
+	}
 	if r.Usage != nil {
 		t.OutputTokens, t.ModelMs = r.Usage.OutputTokens, r.Usage.ModelMs
 	}
