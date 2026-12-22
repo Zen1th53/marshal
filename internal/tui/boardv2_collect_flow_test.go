@@ -1159,8 +1159,13 @@ func TestConsoleManualPauseRecovery(t *testing.T) {
 }
 
 func TestConsoleRecoveryCheckAdvice(t *testing.T) {
-	// Omitted checks and skipped tests are said inside the merge row itself;
-	// a check that could not run on the result still has its own row.
+	// Omitted checks and skipped tests are said inside the merge row itself.
+	// So is a check that could not run, unless the edition holds the merge for
+	// it: then it has its own row.
+	ownRow := 3
+	if marshal.NotRunCheckBlocks {
+		ownRow = 4
+	}
 	for _, tc := range []struct {
 		name     string
 		omitted  bool
@@ -1171,7 +1176,7 @@ func TestConsoleRecoveryCheckAdvice(t *testing.T) {
 	}{
 		{"check omitted", true, "", false, 3, "check not run: checks skipped (--skip-tests)"},
 		{"command reported skipped tests", false, marshal.CheckSkippedReason, false, 3, ""},
-		{"check could not start", false, "the check could not start", true, 4, ""},
+		{"check could not start", false, "the check could not start", marshal.NotRunCheckBlocks, ownRow, "check not run: the check could not start"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := emptyBoardWorkspace(t)

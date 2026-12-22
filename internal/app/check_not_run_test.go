@@ -17,7 +17,7 @@ func TestFinalCheckThatCouldNotRunIsNotAFailure(t *testing.T) {
 	s, repo := marshalFixture(t, 1)
 	head := marshalGit(t, repo, "rev-parse", "HEAD")
 	marshalGit(t, repo, "worktree", "add", "--detach", filepath.Join(s.Worktrees, "TASK-plan-integration"), head)
-	run := marshal.Run{BaseCommit: head, Tasks: []marshal.Task{{PlanTaskID: "task", Branch: statepath.RefName + "/plan/task",
+	run := marshal.Run{BaseCommit: head, GoalBinding: "goal", PlanID: "plan", PlanVersion: 1, Tasks: []marshal.Task{{PlanTaskID: "task", Branch: statepath.RefName + "/plan/task",
 		Checks: []marshal.Check{{Command: "no-such-tool-xyz"}}}}}
 	session, binding, err := s.verifyByChecks(t.Context(), run, head)
 	if err != nil {
