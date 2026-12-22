@@ -7,6 +7,7 @@ These things work differently:
 - **Marshal opens in the [Console](console.md)**, in the terminal and on the Web. To see the Board, type `/view board` in the terminal or choose **More → Back to Board** on the Web. The terminal opens the Console again at the next start.
 - **Single keys** such as `w` or `y` need `Tab` first in the Console, because it starts in the line to the Marshal.
 - **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once.
+- **`/claude`, `/codex`, `/agy` and `/opencode` open no provider window.** Marshal draws the [conversation](providers.md#conversations-of-your-own). It does not get the briefing or Marshal's MCP tools. `/view side-by-side`, `/view follow` and `/view readonly` are gone.
 - **Antigravity cannot be the Marshal in this version.** If a project has it saved, choose Claude Code or Codex with **Ctrl+K → Change the Marshal**. Antigravity workers are not affected.
 - **Workers have no window of their own.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
 - **`q` only leaves the terminal.** The question names the work that keeps running, and nothing stops.

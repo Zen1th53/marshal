@@ -19,6 +19,7 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 - Workers have no window of their own. **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
 - `q` only leaves the terminal. Work keeps running in the background.
 - The chat in the provider's own window (`/view chat tmux`) is gone. A saved choice is ignored.
+- `/claude`, `/codex`, `/agy` and `/opencode` open a conversation that Marshal draws, not a window of the provider. `/takeover <worker>` goes on with a worker's conversation yourself.
 - Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex.
 - When a Codex account runs out, Marshal asks before it switches to another.
 - A request nobody answered is never granted. It waits for you as a card.
@@ -35,7 +36,8 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 
 ## Known limits
 
-- Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
-- The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
+- The status line does not show the branch yet.
+- In a conversation of your own, `sudo` and `doas` are refused only when the provider asks before it runs them.
+- After `/takeover`, finish your conversation before you press **Continue**: Marshal does not check that it is still open in the worker's folder.
 - With a snap, flatpak or unknown browser, the Board's one-use link shows in the process list for a moment.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.

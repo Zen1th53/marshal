@@ -108,9 +108,12 @@ workers, and an approval on the Board cannot allow them. Codex workers run in
 Codex's own sandbox, which does not let a program switch to root. If you need
 such a command, run it yourself in your own terminal.
 
-A Codex chat or session that keeps your own Codex approval settings (the Manual
-chat, any chat in the governed edition, or a session with your own approval or
-sandbox flags) gets the same rule from a temporary file,
+In a [conversation of your own](#conversations-of-your-own) Marshal refuses such
+a command when the provider asks for it. A command that the provider runs
+without asking is not held back there; its own settings decide.
+
+A Codex Marshal chat that keeps your own Codex approval settings (the Manual
+chat, or any chat in the governed edition) gets the same rule from a temporary file,
 `.codex/rules/marshal-session-*.rules` in the project. Marshal keeps it out of Git and removes it when the session ends, or at
 the next start after a crash. Your own rules files are never changed. While the
 file is there, it also applies to a Codex you start yourself in that project.
@@ -140,8 +143,9 @@ into it on its own.
   words), but every Git command that is not a plain read, and a command that
   chains or wraps others, still ask each time. The full rule is in
   [Manual planning controls](board-and-keys.md#manual-planning-controls).
-- **Codex** cannot ask you for an approval in this chat. It works within its
-  sandbox settings, and what they do not allow fails.
+- **Codex** works within its sandbox settings. Your own Codex approval setting
+  decides whether it asks for what they do not allow; its questions come to the
+  same places.
 
 **In Auto** the Marshal plans and does not change your project itself. What
 keeps it from doing so differs by provider:
@@ -152,6 +156,9 @@ keeps it from doing so differs by provider:
   asking, every write it was not given, so the CLI itself refuses project
   writes; only `.marshal/marshal` and `.marshal/proposals`, where the Marshal
   writes its plan files, stay writable.
+- When **Codex** in the default edition needs more than that, it asks. Marshal
+  itself refuses changes to project files and to Git outside a run; other
+  questions come to you.
 - The **governed edition** still starts a provider only when Marshal can
   confine it to read-only access, and otherwise offers its CLI tools instead
   of its chat. This holds in Manual too. Claude can be the Marshal there, and its
@@ -183,7 +190,7 @@ order to the Marshal.
 - `/claude new --add-dir <folder>` lets the provider work in one more folder. Repeat it for others. The provider's own settings still decide what it may do there.
 - `/search on` or `off`, `/codex sandbox read-only` or `workspace-write` and `/codex approval on-request` or `never` open a new Codex conversation with that setting.
 - `/claude resume <id>` and `/claude continue` go on with an earlier one.
-- `/claude mcp`, `/codex features` and the provider's other programs run in this terminal, and the Board comes back when they end. So does `/claude login`.
+- `/claude mcp`, `/codex features` and the provider's other programs run in this terminal, and the Board comes back when they end. So does `/claude login`. From a shell, `marshal claude login` (or `codex`, `agy`, `opencode`) signs in without the Board.
 
 `/takeover <worker>` stops a worker and goes on with its conversation yourself,
 in the worker's own folder. The run stops with it; **Continue** gives the task
@@ -367,15 +374,8 @@ already failed this check. If no provider is left, the run pauses and the paused
 
 ## Antigravity sessions and limits
 
-`marshal agy` opens Antigravity in its own terminal interface, as an ordinary
-session. agy has no per-session MCP setting, so when the project
-has no `.agents/mcp_config.json` of its own Marshal writes one naming only its
-own server (no secret: the session's token and lease reach the server through
-agy's environment), keeps it out of git and removes it with the session; a
-file you own is never touched. The session also starts with session-only
-`--settings` JSON that allows `mcp(marshal/*)` and Marshal’s permitted state/briefing paths, asks before
-`ssh`, `scp`, `sftp` or `rsync`, and denies direct access to private
-Marshal state files and the `sqlite3`, `tmux`, `sudo` and `doas` commands.
+`marshal agy` and `/agy` open a [conversation of your own](#conversations-of-your-own)
+with Antigravity. It does not get Marshal's own tools or briefing.
 
 agy's limits are per model family. A spent family leaves the others available:
 hand-in reviews, independent reviews and final checks can use another agy model

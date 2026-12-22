@@ -114,6 +114,8 @@ Marshal opens in the [Console](console.md). `/view board` shows the Board in thi
 | `?` in KEYS, or in the empty line in TYPE | List the keys. |
 | `/` or `@` in TYPE | List Marshal's commands, or find a project file. `↑` and `↓` choose, `Tab` takes the choice into the line, `Esc` closes the list. |
 | `↑` / `↓` in the empty line in TYPE | Bring back what you wrote earlier. |
+| `Alt+P`, `Shift+Tab`, `Alt+M` in the conversation | Choose the model, the thinking level or the mode, where the provider offers them. |
+| `Esc` while an answer runs | Stop that answer, where the provider allows it. A second `Esc` leaves the input. |
 | `Ctrl+K` | Open the action palette. In TYPE the line must be empty. |
 | `y`, `n` or `1`–`9` in KEYS | Choose the answer shown on the card that waits on you. Press `Enter` a moment later to confirm, or `Esc` to cancel. |
 | `←` / `→` in KEYS | Show the previous or next card. |
@@ -177,7 +179,7 @@ In the default edition's Auto and Manual modes, open an unmerged task card
 and press **D**, then confirm with **Enter**. On the Web Board, open the task
 in Work and choose **Drop task**. The task ends and its branch is kept.
 
-When no provider can plan, the first-run **sign-in screen** owns the keyboard until you leave it, even when text was left in the composer. It takes only `r` (check again), `Enter` (go on to the Board without a Marshal chat), `q` (quit), `y` and `t` (the usage-counts question) and `a`/`m` (Auto or Manual). It has nothing to choose, and it does not show `/marshal model`.
+When no provider can plan, the first-run **sign-in screen** owns the keyboard until you leave it, even when text was left in the composer. It takes only `g` (sign in to the provider it names), `r` (check again), `Enter` (go on to the Board without a Marshal chat), `q` (quit), `y` and `t` (the usage-counts question) and `a`/`m` (Auto or Manual). It has nothing to choose, and it does not show `/marshal model`.
 
 ### The action palette
 
@@ -204,7 +206,7 @@ From Home, choose views by name in **Ctrl+K**. The views keep their own keys. Pr
 
 `/view board` leaves the [Console](console.md) for the Board, for this session. `/view console` returns to it.
 
-**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session. Workers run without a window: **Open worker <name>** shows what one prints. Marshal draws the chat and the provider sessions on its own screen, and `F11` returns to the Board. The **Architecture** browser action is available after choosing a work mode.
+**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session. Workers run without a window: **Open worker <name>** shows what one prints. A provider session is a [conversation of your own](providers.md#conversations-of-your-own) that Marshal draws; `F11` returns from it. The **Architecture** browser action is available after choosing a work mode.
 
 Use `w` to open the Web Board for task evidence. On the completion card, `d` opens the Web Board from the terminal and **View work** opens the Work tab in the browser. Answer approvals under **From you** on either Board. The terminal still accepts `/approve` for a pending authenticated decision.
 
@@ -223,7 +225,7 @@ Below them, **CONFIRMED BY YOU** lists the memory you confirmed, newest first, f
 
 ### Chat toggle and other actions
 
-**F11** switches between the Board and chat. From Home, use **Ctrl+K** to find **Review work**, **Show run status**, **List models**, **Check for updates** or a native provider session (Codex, Claude, OpenCode or Antigravity). The update check reports whether a release is available. To install, type `/update install` and confirm.
+**F11** switches between the Board and chat. From Home, use **Ctrl+K** to find **Review work**, **Show run status**, **List models**, **Check for updates** or a conversation of your own with Codex, Claude, OpenCode or Antigravity. The update check reports whether a release is available. To install, type `/update install` and confirm.
 
 ### Marshal chat
 
