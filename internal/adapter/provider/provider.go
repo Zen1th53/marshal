@@ -35,8 +35,9 @@ type Spec struct {
 	Name string
 	// Binary is the executable looked up on PATH.
 	Binary string
-	// InstallHint is the install command or URL Marshal knows for the CLI;
-	// "" when it knows none (the CLI's own install page is then the way).
+	// InstallHint is the one install command Marshal knows for the CLI, or the
+	// CLI's own install page when its instructions are more than one plain
+	// command (a script piped into a shell is); "" when Marshal knows neither.
 	InstallHint string
 	// Harness is the key of the provider's harness profile.
 	Harness string
@@ -61,7 +62,7 @@ type Spec struct {
 
 var specs = []Spec{
 	{ID: "codex", Name: "Codex", Binary: "codex", InstallHint: "npm i -g @openai/codex", Harness: "codex", StateEnv: "CODEX_HOME", StateDefault: ".codex", HistorySubdir: "sessions", CredentialsFile: "auth.json"},
-	{ID: "claude", Name: "Claude", Binary: "claude", InstallHint: "curl -fsSL https://claude.ai/install.sh | bash", Harness: "claude-code", StateEnv: "CLAUDE_CONFIG_DIR", StateDefault: ".claude", HistorySubdir: "projects", CredentialsFile: ".credentials.json"},
+	{ID: "claude", Name: "Claude", Binary: "claude", InstallHint: "https://code.claude.com/docs/en/setup", Harness: "claude-code", StateEnv: "CLAUDE_CONFIG_DIR", StateDefault: ".claude", HistorySubdir: "projects", CredentialsFile: ".credentials.json"},
 	{ID: "opencode", Name: "OpenCode", Binary: "opencode", InstallHint: "https://opencode.ai", Harness: "opencode", StateEnv: "XDG_DATA_HOME", StateEnvSubdir: "opencode", StateDefault: filepath.Join(".local", "share", "opencode")},
 	{ID: "agy", Name: "Antigravity", Binary: "agy", InstallHint: "https://antigravity.google", Harness: "antigravity", Aliases: []string{"antigravity"}, StateDefault: filepath.Join(".gemini", "antigravity-cli"), CredentialsFile: "antigravity-oauth-token"},
 }

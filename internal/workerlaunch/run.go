@@ -4,6 +4,7 @@ import (
 	"os/exec"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 )
 
 // Run applies confinement after the caller finishes assembling the command.
@@ -36,13 +37,16 @@ func CombinedOutput(cmd *exec.Cmd) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
-// Start applies confinement before starting a streaming provider process.
+// Start applies confinement before starting a streaming provider process. The
+// process starts from the thread that lives as long as Marshal, because the
+// confinement ends with the thread that started it. It gets no lifeline: some
+// callers run it in the foreground of the terminal, and each stops it itself.
 func Start(cmd *exec.Cmd) (func(), error) {
 	cleanup, err := Prepare(cmd)
 	if err != nil {
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := processgroup.Start(cmd); err != nil {
 		cleanup()
 		return nil, err
 	}

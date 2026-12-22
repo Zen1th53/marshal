@@ -102,6 +102,53 @@ const evidence = {scope: "R", tasks: [
     verdict: "returned", reasons: ["Needs work"], changed: ["parser.go"], diffId: "old+page", retainedPath: "do not render"}
 ]};
 
+function workerRates() {
+  const view = ctx.createConsoleRuns();
+  document.body.append(view.element);
+  const tasks = [{id: "T1", state: "merged"}, {id: "old/T1", state: "merged"}];
+  const lane = {name: "Builder", task: "T1 Parser", step: "idle", signal: {state: "none"}};
+  const finished = {...lane, rate: 38};
+  const show = (items, lastRun = false) => view.update({...frame, tasks, lastRun, lanes: {items}});
+  const absent = () => assert.doesNotMatch(view.element.visible, /last task|t\/s/);
+  const expect = value => {
+    const fact = view.element.find(n => n.className === "cr-fact" && n.firstChild.textContent === "Lane");
+    assert.equal(fact.children[1].textContent, "Builder · idle · last task " + value + " t/s");
+  };
+  show([lane]);
+  view.open(null, "T1");
+  absent();
+  show([finished]);
+  expect("38");
+  show([{...lane, rate: 0}]);
+  expect("<1");
+  show([{...lane, rate: 1e6}]);
+  expect("1000000");
+  for (const rate of [null, -1, 1.5, 1000001, NaN, Infinity, "38", true]) {
+    show([{...lane, rate}]);
+    absent();
+  }
+  for (const change of [{step: "working"}, {step: "waiting on model"}, {waiting: {label: "Approval"}},
+    {modelWaitSec: 5}, {process: "running"}, {signal: {state: "live"}}, {signal: {state: "stale"}},
+    {stale: true}, {reviewing: true}, {task: "T10"}, {name: "Replacement", rate: undefined}]) {
+    show([finished]);
+    expect("38");
+    show([{...finished, ...change}]);
+    absent();
+  }
+  show([finished]);
+  show([]);
+  absent();
+  show([finished]);
+  show([finished], true);
+  absent();
+  show([finished, {...finished, task: "old/T1"}]);
+  expect("38");
+  view.open(null, "old/T1");
+  absent();
+  view.dispose();
+}
+workerRates();
+
 async function interactions() {
   const trigger = new Element("button"), composer = new Element("textarea");
   const routes = [];

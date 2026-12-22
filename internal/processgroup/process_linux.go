@@ -69,12 +69,17 @@ func Kill(cmd *exec.Cmd) error {
 	return cmd.Process.Kill()
 }
 
-func supervise(argv []string) int { return superviseUntil(argv, nil) }
+// workerGrace is the stopGrace of a worker started through WrapOwned.
+const workerGrace = stopGrace
+
+func supervise(argv []string) int { return superviseUntil(argv, nil, stopGrace) }
 
 // superviseOwned is the same subreaper, which also ends when its owner does.
-func superviseOwned(argv []string, lost <-chan struct{}) int { return superviseUntil(argv, lost) }
+func superviseOwned(argv []string, lost <-chan struct{}, grace time.Duration) int {
+	return superviseUntil(argv, lost, grace)
+}
 
-func superviseUntil(argv []string, lost <-chan struct{}) int {
+func superviseUntil(argv []string, lost <-chan struct{}, grace time.Duration) int {
 	if err := unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 125
@@ -134,7 +139,7 @@ wait:
 		}
 		select {
 		case <-done:
-		case <-time.After(stopGrace):
+		case <-time.After(grace):
 			if interactive {
 				_ = cmd.Process.Kill()
 			} else {

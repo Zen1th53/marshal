@@ -57,7 +57,7 @@ func superviseParent(mode string, argv []string) int {
 	if err != nil {
 		return 125
 	}
-	return superviseGroup(argv, &syscall.SysProcAttr{Setpgid: group}, watchLifeline(3), nil)
+	return superviseGroup(argv, &syscall.SysProcAttr{Setpgid: group}, watchLifeline(3), nil, parentChildGrace)
 }
 
 // watchLifeline returns a channel that closes when the process holding the
@@ -88,11 +88,14 @@ type treeFollower interface {
 // followInterval is how often a treeFollower looks at the worker's processes.
 const followInterval = time.Second
 
+// parentChildGrace is how long a child may take to finish after SIGTERM.
+const parentChildGrace = 250 * time.Millisecond
+
 // superviseGroup runs argv until it exits, the owner is lost or a termination
 // signal arrives. With its own group (attr.Setpgid) the whole group ends.
 // With follow, an interrupted worker also loses the processes that left its
 // group; those of a worker that finished by itself are left alone.
-func superviseGroup(argv []string, attr *syscall.SysProcAttr, lost <-chan struct{}, follow func(worker int) treeFollower) int {
+func superviseGroup(argv []string, attr *syscall.SysProcAttr, lost <-chan struct{}, follow func(worker int) treeFollower, grace time.Duration) int {
 	group := attr.Setpgid
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT)
@@ -147,7 +150,7 @@ func superviseGroup(argv []string, attr *syscall.SysProcAttr, lost <-chan struct
 			// While the worker lives, its tools can still be traced to it.
 			tree.record()
 		}
-		finishParentChild(target, done)
+		finishParentChild(target, done, grace)
 	}
 	if group {
 		// A provider can exit while its stdio MCP child is still serving.
@@ -162,11 +165,11 @@ func superviseGroup(argv []string, attr *syscall.SysProcAttr, lost <-chan struct
 	return cmd.ProcessState.ExitCode()
 }
 
-func finishParentChild(target int, done <-chan struct{}) {
+func finishParentChild(target int, done <-chan struct{}, grace time.Duration) {
 	_ = syscall.Kill(target, syscall.SIGTERM)
 	select {
 	case <-done:
-	case <-time.After(250 * time.Millisecond):
+	case <-time.After(grace):
 		_ = syscall.Kill(target, syscall.SIGKILL)
 		<-done
 	}

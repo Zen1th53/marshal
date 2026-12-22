@@ -39,6 +39,7 @@ type MarshalPanel struct {
 	amendedPlan   control.MarshalUsePlan
 	manualReviews map[string]string
 	manualMerges  map[string]app.ManualCheckedMerge
+	workerRates   workerRates
 }
 
 // MarshalTaskRow is one task as the panel shows it.

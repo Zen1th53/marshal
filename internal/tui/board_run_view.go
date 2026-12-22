@@ -66,6 +66,7 @@ type pageState struct {
 	selIdx        int
 	scroll, room  int
 	ids           []string
+	runPalette    *CommandPalette
 }
 
 // renderHomePage is page of b in cols x rows. It keeps the selection on
@@ -79,6 +80,7 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 	var left, right []pageLine
 	switch page {
 	case homePageRun:
+		b = terminalWorkerRates(b, st.runPalette)
 		left = append(laneAdmissionLines(v, b.Activity), runWorkLines(v, b, now)...)
 		right = runSideLines(v, b, now)
 	case homePageInbox:
@@ -523,6 +525,24 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	return out
 }
 
+// Run covers Home, so the mounted Console may be absent. Check the
+// configured attachment on each paint without changing the shared Web rows.
+func terminalWorkerRates(b vm.Board, palette *CommandPalette) vm.Board {
+	if palette != nil && palette.consoleStatus != nil {
+		return b
+	}
+	for i, lane := range b.Lanes.Items {
+		if lane.Rate != nil {
+			b.Lanes.Items = slices.Clone(b.Lanes.Items)
+			for j := i; j < len(b.Lanes.Items); j++ {
+				b.Lanes.Items[j].Rate = nil
+			}
+			break
+		}
+	}
+	return b
+}
+
 // laneItems is one lane as items: worker, provider and model, task, step,
 // elapsed, last signal and why it waits.
 func laneItems(v boardVisual, l vm.Lane, now time.Time) []string {
@@ -538,6 +558,13 @@ func laneItems(v boardVisual, l vm.Lane, now time.Time) []string {
 	if l.Signal.State == vm.SignalNone && l.LastSignal == 0 && !l.Stale {
 		// A worker window has no heartbeat to read: that is no news to the owner.
 		items = slices.Delete(items, 5, 6)
+	}
+	if rate := vm.RateFigure(l.Rate); rate != nil && l.Step == "idle" && !l.Reviewing && !l.Stale {
+		speed := fmt.Sprint(*rate)
+		if *rate == 0 {
+			speed = "<1"
+		}
+		items = append(items, "last task "+speed+" t/s")
 	}
 	if l.Waiting != nil {
 		items = append(items, "waits: "+waitText(*l.Waiting, now))
@@ -1855,6 +1882,9 @@ func (w *Workspace) handleHomePageKey(event KeyEvent) bool {
 // chat unseen.
 func (w *Workspace) enterPageRow(page, sel string) {
 	b := w.boardV2()
+	if page == homePageRun {
+		b = terminalWorkerRates(b, w.palette)
+	}
 	if text := pageRowDetails(b, sel, time.Now()); text != "" {
 		w.boardUI.taskDropCard, w.boardUI.taskDropTarget = "", ""
 		if kind, id, _ := strings.Cut(sel, ":"); kind == "task" {
@@ -2031,6 +2061,9 @@ func (w *Workspace) openHomePage(page string) {
 	w.dropDecisionFocus()
 	ui.homePage = page
 	ui.homePageState = pageState{consoleLimits: page == homePageReady && w.palette != nil && w.palette.consoleStatus != nil}
+	if page == homePageRun {
+		ui.homePageState.runPalette = w.palette
+	}
 }
 
 // homePageKey is the page a home key opens, "" for none.

@@ -25,6 +25,10 @@ func processTable() ([]processEntry, error) {
 	return table, nil
 }
 
+// BootID names this start of the machine. A PID and a start value prove a
+// process only within the same one.
+func BootID() (string, error) { return unix.Sysctl("kern.bootsessionuuid") }
+
 func kinfoEntry(info *unix.KinfoProc) (processEntry, bool) {
 	if info.Proc.P_stat == processZombie || info.Proc.P_pid <= 0 || info.Proc.P_starttime.Sec == 0 {
 		return processEntry{}, false
@@ -54,12 +58,15 @@ func signalReference(ref Reference, sig syscall.Signal) error {
 	return nil
 }
 
+// workerGrace is how long a worker started through WrapOwned may take to finish.
+const workerGrace = parentChildGrace
+
 // superviseOwned gives the worker its own process group and ends that group
 // with the worker, the owner or a termination signal. macOS has no subreaper,
 // so tools that leave the group are recorded by identity while the worker
 // runs and stopped by it when the worker is interrupted. A tool that left the
 // group and lost its parents between two looks is not found.
-func superviseOwned(argv []string, lost <-chan struct{}) int {
+func superviseOwned(argv []string, lost <-chan struct{}, grace time.Duration) int {
 	attr := &syscall.SysProcAttr{Setpgid: true}
 	// On a terminal the worker's group must be the foreground one, or its
 	// first read from the terminal would suspend it.
@@ -67,7 +74,7 @@ func superviseOwned(argv []string, lost <-chan struct{}) int {
 		attr.Foreground = true
 		attr.Ctty = int(os.Stdin.Fd())
 	}
-	return superviseGroup(argv, attr, lost, followTree)
+	return superviseGroup(argv, attr, lost, followTree, grace)
 }
 
 // sweepLimit bounds the sweep. With the group's own grace period it stays
