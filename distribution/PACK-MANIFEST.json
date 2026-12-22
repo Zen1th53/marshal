@@ -20376,8 +20376,8 @@
     },
     {
       "path": "internal/tui/tmux_native.go",
-      "sha256": "56e01630ec8e71f0eb7ab99bae3aa1986e80faa0df2518ccda0ca2d0cc3fc1b0",
-      "bytes": 118431
+      "sha256": "986fd9dd95c610e606f81d4b6678f7c3cc7bc27763fd86684f90d0cf1b59ea6a",
+      "bytes": 118413
     },
     {
       "path": "internal/tui/tmux_native_osc_test.go",
