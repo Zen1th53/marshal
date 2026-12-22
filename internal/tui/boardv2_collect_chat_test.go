@@ -69,7 +69,12 @@ func TestCollectV2ChatRequestsAndState(t *testing.T) {
 	w.chatRestarted()
 	b = vm.Board{}
 	w.collectV2Chat(&b)
-	if b.Chat.Stage != "restarting" || b.Chat.Bound || b.Marshal.ChatBound {
+	// An edition whose chat needs no channel has nothing to rebind.
+	want := "restarting"
+	if c.Bound {
+		want = "live"
+	}
+	if b.Chat.Stage != want || b.Chat.Bound != c.Bound || b.Marshal.ChatBound != c.Bound {
 		t.Fatalf("restarting chat: %+v", b.Chat)
 	}
 

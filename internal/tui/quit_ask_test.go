@@ -156,6 +156,7 @@ func TestQuitDetachReturnsKeysToTheOpenChat(t *testing.T) {
 			log := quitFakeTmux(t, w, tc.clients)
 			addQuitTestWorker(w)
 			if tc.chat {
+				openQuietChat(w, "codex")
 				w.tmuxMu.Lock()
 				w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%7", state: "working"}
 				w.tmuxMu.Unlock()

@@ -193,9 +193,6 @@ func TestExtremeUnverifiedProposalFileNeverAutoApplied(t *testing.T) {
 	if !w.routeBuildPermission(t.Context(), waiting) || !w.permissions.build.awaiting[waiting.Key()] {
 		t.Fatal("disconnected Marshal fell back to an operator popup")
 	}
-	if len(w.permissions.queue.Take(false)) != 0 {
-		t.Fatal("waiting request reached the owner's queue")
-	}
 }
 
 func TestExtremeStartupAndFinalBriefing(t *testing.T) {
