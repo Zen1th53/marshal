@@ -397,12 +397,15 @@ func consoleOwnerTurn(b *Board) bool {
 }
 
 // requestWaits reports a real request to the owner, which outranks a finished
-// run. "What next?" and notices about the result belong to that run.
+// run. "What next?" alone and notices about the result belong to that run.
 func requestWaits(b Board, a *Attention) bool {
 	if a == nil || a.Kind == AttentionOwner {
 		return false
 	}
-	return a.Kind != AttentionDecision || b.Decision == nil || b.Decision.Kind != "next"
+	if a.Kind == AttentionDecision && b.Decision != nil && b.Decision.Kind == "next" {
+		return a.Remaining != nil && *a.Remaining > 0
+	}
+	return true
 }
 
 func consoleRun(b Board, attention *Attention) RunState {

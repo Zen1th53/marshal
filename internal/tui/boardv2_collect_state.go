@@ -16,11 +16,29 @@ import (
 
 // settleRunState stops a finished merge from being shown as one in progress:
 // the record says "merging" from the moment a merge ends with tasks left
-// until its next transition.
+// until its next transition. A pause keeps that word as the state to resume.
 func (w *Workspace) settleRunState(in *flowIn) {
-	if in.hasRun && in.run.State == marshal.Merging && !w.mergeRunning(in) {
+	if !in.hasRun {
+		return
+	}
+	if in.run.State == marshal.Merging && !w.mergeRunning(in) {
 		in.run.State, in.v.board.Run.State = marshal.Dispatching, marshal.Dispatching
 	}
+	if p := in.run.Pause; p != nil && p.ResumeState == marshal.Merging && in.run.Operation == nil && !allReviewed(in.run.Tasks) {
+		pause := *p // the panel shares the original
+		pause.ResumeState = marshal.Dispatching
+		in.run.Pause = &pause
+	}
+}
+
+// allReviewed reports that only merges are left.
+func allReviewed(tasks []marshal.Task) bool {
+	for _, t := range tasks {
+		if t.State != marshal.Accepted && t.State != marshal.Merged && t.State != marshal.Cancelled {
+			return false
+		}
+	}
+	return true
 }
 
 func (w *Workspace) mergeRunning(in *flowIn) bool {
@@ -97,8 +115,11 @@ func settleStages(in flowIn, stages []vm.Stage) {
 		switch {
 		case open && (in.archPending || in.archReviewFailed != "" || in.archAnswering):
 			s.State, s.Note = "current", "waits for your Accept"
-			if in.archAnswering {
+			switch {
+			case in.archAnswering:
 				s.Note = "the Marshal is answering your request"
+			case !in.archPending:
+				s.Note = "review not open"
 			}
 			if in.archRev > 0 {
 				s.Note = fmt.Sprintf("rev %d %s", in.archRev, s.Note)
@@ -157,9 +178,8 @@ func (w *Workspace) settleReply(b *vm.Board, in flowIn) {
 		in.hasRun && in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return
 	}
-	if in.hasRun {
-		started := in.v.board.Run.Started
-		if !started.IsZero() && b.MarshalSays.At.Before(started) {
+	if started := in.v.board.Run.Started; in.hasRun && !started.IsZero() {
+		if b.MarshalSays.At.Before(started) {
 			b.MarshalSays = vm.MarshalSays{}
 		}
 		return
@@ -167,7 +187,7 @@ func (w *Workspace) settleReply(b *vm.Board, in flowIn) {
 	w.req.mu.Lock()
 	confirmed := w.req.confirmed != nil && w.req.card == nil
 	w.req.mu.Unlock()
-	if confirmed && b.MarshalSays.Answered && (in.planning || in.goalGiven) {
+	if confirmed && b.MarshalSays.Answered && (in.hasRun || in.planning || in.goalGiven) {
 		b.MarshalSays = vm.MarshalSays{}
 	}
 }

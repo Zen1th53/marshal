@@ -130,6 +130,7 @@ func TestConsoleRunEvidence(t *testing.T) {
 		{"auto delivery checked", Board{LastRun: true, Home: HomeFacts{DeliveryChecked: true}}, RunDoneChecked},
 		{"request over a finished run", Board{Top: TopBar{State: "DONE"}, Decision: &Decision{Kind: "inbox"}}, RunNeedsYou},
 		{"what next over a finished run", Board{Top: TopBar{State: "DONE"}, Decision: &Decision{Kind: "next"}}, RunDoneUnchecked},
+		{"a request behind what next", Board{Top: TopBar{State: "DONE"}, Decision: &Decision{Kind: "next"}, Inbox: Inbox{Count: 2}}, RunNeedsYou},
 		{"no evidence", Board{LastRun: true, Plan: Plan{Done: 1, Total: 1}, Tasks: []Task{{State: "merged", Reviewer: "worker", Note: "final check passed"}}}, RunDoneUnchecked},
 		{"text alone", Board{Top: TopBar{State: "DONE"}, NowLine: NowLine{Work: "delivered · final check passed"}}, RunDoneUnchecked},
 		{"unverified", Board{NowLine: NowLine{ManualDelivered: true, VerificationNext: "pending", Work: "delivered · final check passed"}}, RunDoneUnchecked},

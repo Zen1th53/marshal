@@ -113,6 +113,22 @@ func TestSettledMergingState(t *testing.T) {
 	}
 }
 
+// A run paused after one of its merges has not reached the last stage.
+func TestSettledPausedAfterMerge(t *testing.T) {
+	run := flowRun(marshal.AwaitingUser, 2, 1, 1)
+	run.Pause = &marshal.Pause{Reason: "stopped", TaskID: "T02", ResumeState: marshal.Merging}
+	b := settledBoard(t, run, nil, nil)
+	wantStages(t, b, map[string]string{"build": "current", "merge": "todo"})
+	if s := stageNamed(t, b, "review"); s.State == "done" {
+		t.Errorf("review ticked: %+v", s)
+	}
+	if run.Pause.ResumeState != marshal.Merging {
+		t.Error("the stored pause was changed")
+	}
+	run.Tasks[1].State = marshal.Accepted
+	wantStages(t, settledBoard(t, run, nil, nil), map[string]string{"build": "done", "review": "done", "merge": "current"})
+}
+
 // The architecture is ticked once the owner accepted it, not while the
 // build goes on without the answer.
 func TestSettledArchitectureTick(t *testing.T) {
@@ -126,6 +142,12 @@ func TestSettledArchitectureTick(t *testing.T) {
 		t.Errorf("architecture while the Accept waits: %+v", s)
 	}
 	wantStages(t, b, map[string]string{"build": "current"})
+	b = settledBoard(t, run, nil, func(w *Workspace) {
+		w.gates.contract = &gateContract{ID: "architecture", Revision: 2, Digest: "contract-2"}
+	})
+	if s := stageNamed(t, b, "arch"); s.State != "current" || s.Note != "rev 2 review not open" {
+		t.Errorf("architecture without an open review: %+v", s)
+	}
 	b = settledBoard(t, run, nil, nil)
 	wantStages(t, b, map[string]string{"arch": "done"})
 }
@@ -241,6 +263,13 @@ func TestSettledPlanningReply(t *testing.T) {
 	}
 	if b := settledBoard(t, auto, approved, say(flowNow.Add(time.Minute), true)); b.MarshalSays.Text == "" {
 		t.Error("a reply about the running build is gone")
+	}
+	draft := flowRun(marshal.Drafting, 1, 0, 0)
+	if b := settledBoard(t, draft, nil, func(w *Workspace) {
+		say(flowNow, true)(w)
+		w.req.confirmed = &[8]string{"goal"}
+	}); b.MarshalSays.Text != "" {
+		t.Errorf("a planning reply over the drafted run: %+v", b.MarshalSays)
 	}
 	manual := auto
 	manual.Settings.WorkMode = marshal.WorkModeManual
