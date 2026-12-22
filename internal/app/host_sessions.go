@@ -574,7 +574,9 @@ func projectTreeDigest(ctx context.Context, root string) (string, error) {
 		return "", err
 	}
 	defer folder.Close()
-	for _, name := range strings.Split(string(parts[2]), "\x00") {
+	names := string(parts[2])
+	parts = parts[:2] // the list has Marshal's own files too
+	for _, name := range strings.Split(names, "\x00") {
 		if name == "" || strings.HasPrefix(name, statepath.DirName+"/") {
 			continue
 		}
