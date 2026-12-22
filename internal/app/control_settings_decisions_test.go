@@ -131,8 +131,9 @@ func TestSettingsSayWhatMarshalWouldChoose(t *testing.T) {
 	lines := []string{"opencode-worker-effort", "opencode-worker-model", "agy-worker-effort"}
 	// The governed edition fixes the limits, so nothing is said about them.
 	if automaticSetting("global-cap") {
+		// Nobody set it: what the log says about that is out of date.
 		p.decide("global-cap", "4", "4 workers: synthetic.", func(d *store.SettingDecision) { d.Pin = "owner-set" })
-		want["global-cap"] = " · Marshal would choose 4 · why: 4 workers: synthetic. · you set the value in use · noted 2026-03-04 05:06 UTC"
+		want["global-cap"] = " · Marshal would choose 4 · why: 4 workers: synthetic. · noted 2026-03-04 05:06 UTC"
 		lines = append(lines, "global-cap")
 	} else {
 		p.decide("global-cap", "", "This edition fixes the value.", nil)
