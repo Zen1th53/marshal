@@ -22151,8 +22151,8 @@
     },
     {
       "path": "internal/worker/manager.go",
-      "sha256": "a8668377ef9f04bda12256c136ab7a90525e9726080dc96149ae076f8199fc23",
-      "bytes": 9500
+      "sha256": "5674e42baea412807f191c90874eaa4d97e8787ad3e27a00b4d74da80f9e0763",
+      "bytes": 9519
     },
     {
       "path": "internal/worker/manager_test.go",
@@ -23751,7 +23751,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "42c3ac5566e982934848237aadffe6e0d689884928ab2835882e987bd9ef3f4a",
+      "sha256": "60f78d7880b2e56e9efb92078aafeb5d3adf6de206a5cb8c7c10ea7b454c273d",
       "bytes": 689645
     },
     {
