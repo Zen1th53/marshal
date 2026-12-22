@@ -1231,6 +1231,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			return false
 		}
 	}
+	// A number typed for the card on screen is its answer, not a message.
+	if w.consoleBoxKey(event) {
+		w.renderFullView()
+		return false
+	}
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleDockedChatKey(ctx, event) {
 		switch event.Type {

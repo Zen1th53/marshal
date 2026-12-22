@@ -2,6 +2,7 @@ package console
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -260,8 +261,16 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 			l.wrap(ThreadScroll{}, where, "", threadDim)
 			rows = append(rows, l.rows...)
 		}
+		typed := slices.ContainsFunc(options, attentionOption.numbered)
 		for _, o := range options {
-			add(o.words("tab "), threadAccent)
+			tab := "tab "
+			if o.numbered() {
+				tab = ""
+			}
+			add(o.words(tab), threadAccent)
+		}
+		if typed {
+			add("type the number, then enter", threadDim)
 		}
 		if len(a.current().Files) > 0 {
 			add("tab d open diff", threadAccent)
@@ -302,9 +311,7 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 func (o attentionOption) words(tab string) string {
 	label := attentionText(o.choice.Label)
 	switch {
-	case o.key >= "1" && o.key <= "9":
-		return o.key + " " + label
-	case o.now:
+	case o.now, o.key >= "1" && o.key <= "9":
 		return tab + o.key + " " + label
 	}
 	return tab + o.key + " enter " + label

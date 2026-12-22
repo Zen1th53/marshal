@@ -1145,6 +1145,9 @@ func (w *Workspace) strayBoardKey(event KeyEvent) bool {
 		w.palette.IsOpen() || w.pickerOpen() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
 		return false
 	}
+	if typingLetter(event.Rune) && w.typeFromKeys(event) {
+		return true
+	}
 	key := string(event.Rune)
 	if event.Rune == ' ' {
 		key = "Space"

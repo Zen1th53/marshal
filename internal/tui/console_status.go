@@ -560,7 +560,9 @@ func (c *consoleStatus) closePanels() {
 // panelsBeside reports whether what waits leaves the panel keys free: a
 // decision does not, shown or not; a Manual step or a notice does.
 func (c *consoleStatus) panelsBeside() bool {
-	return !c.attention.dock.Holds(func(kind string) bool { return kind != waitsManual && kind != waitsNotice && !quietCard(kind) })
+	return !c.attention.dock.Holds(func(kind string) bool {
+		return kind != waitsManual && kind != waitsNotice && kind != console.PlannerCard && !quietCard(kind)
+	})
 }
 
 func (w *Workspace) consolePanelSession() *consoleStatus {
