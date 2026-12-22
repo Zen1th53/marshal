@@ -532,6 +532,8 @@ var retained = map[string]string{
 	"ConversationUsage.cacheReadTokens":  "the token split of the status line",
 	"ConversationUsage.cacheWriteTokens": "the token split of the status line",
 	"Thread.turns":                       "ordered rows for the optional conversation view",
+	"ThreadTurn.cut":                     "why an answer ends in the middle, in the conversation view",
+	"ThreadTurn.advice":                  "what the owner can do about a cut answer, in the conversation view",
 	"ThreadTurn.blocks":                  "ordered text and tool rows for the optional conversation view",
 	"Frame.firstUse":                     "optional readiness card pending browser integration",
 	"FirstUse.engines":                   "current dispatch readiness for the first-use card",
