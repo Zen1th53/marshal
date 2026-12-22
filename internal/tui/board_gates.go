@@ -604,6 +604,10 @@ func (w *Workspace) clickGate(key string, action rune) {
 // open and not yet accepted: its key is bound to that review session, so a
 // new review is a new gate, and the gate goes once it is accepted or closes.
 func (w *Workspace) manualArchitectureGate() (key, summary string, ok bool) {
+	if w.attachedWindow() {
+		r := w.attached.now().Review
+		return r.OrderedKey, r.Ordered, r.OrderedKey != ""
+	}
 	// The session is read, never made: making it restores owner holds.
 	w.mu.RLock()
 	m := w.marshal

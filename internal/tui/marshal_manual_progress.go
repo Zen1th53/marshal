@@ -192,6 +192,10 @@ func (w *Workspace) manualBuildWorker(runID string, listed map[string]bool) (boa
 
 // manualBuildRunning reports whether a Manual build of runID runs now.
 func (w *Workspace) manualBuildRunning(runID string) bool {
+	if w.attachedWindow() {
+		v := w.attached.now()
+		return v.Building && v.RunID == runID
+	}
 	for _, mark := range w.runningManualBuilds() {
 		if mark.runID == runID {
 			return true
@@ -202,6 +206,10 @@ func (w *Workspace) manualBuildRunning(runID string) bool {
 
 // manualMergeRunning reports whether a merge of runID runs in this process.
 func (w *Workspace) manualMergeRunning(runID string) bool {
+	if w.attachedWindow() {
+		v := w.attached.now()
+		return v.Merging && v.RunID == runID
+	}
 	w.manualBuildsMu.Lock()
 	defer w.manualBuildsMu.Unlock()
 	return w.manualMerging[runID] > 0

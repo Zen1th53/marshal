@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 )
@@ -43,6 +44,15 @@ type hostView struct {
 	Delivery  *permission.Request  `json:",omitempty"`
 	Confirmed bool                 `json:",omitempty"`
 
+	// The work itself: who builds, and what the Marshal does without a worker.
+	Workers    []boardmodel.Worker `json:",omitempty"`
+	Checking   []string            `json:",omitempty"`
+	Building   bool                `json:",omitempty"`
+	Merging    bool                `json:",omitempty"`
+	UserPaused bool                `json:",omitempty"`
+	Stage      string              `json:",omitempty"`
+	StageSince time.Time
+
 	Cards    []hostedCard `json:",omitempty"`
 	ReqEdits int          `json:",omitempty"`
 	Review   hostedReview
@@ -66,6 +76,8 @@ type hostedReview struct {
 	Digest string `json:",omitempty"`
 	Ready  bool   `json:",omitempty"`
 	Failed string `json:",omitempty"`
+	// Ordered is the review of an architecture that the owner ordered in Manual.
+	Ordered, OrderedKey string `json:",omitempty"`
 }
 
 // hostedNote is one message of the host's Board, or a result line that it
@@ -80,6 +92,7 @@ type hostedNote struct {
 const (
 	hostViewEvery = 400 * time.Millisecond
 	hostViewNotes = 24
+	hostBeatEvery = 15 * time.Second
 )
 
 // hostViewWriter is the host's side.
@@ -155,6 +168,19 @@ func (w *Workspace) hostViewNow() hostView {
 	if p := w.marshalPanel(); p != nil && p.RunID == v.RunID {
 		v.Note, v.Stopped = w.redactedLabel(p.Note), p.Stopped
 	}
+	if v.RunID != "" {
+		v.Workers, v.Checking = w.boardWorkers(v.RunID), w.resultsInCheck(v.RunID)
+		for i := range v.Workers {
+			// A beat only says that the worker is alive; every one of them would
+			// be a change to write.
+			v.Workers[i].Beat = v.Workers[i].Beat.Truncate(hostBeatEvery)
+			v.Workers[i].Pane = ""
+		}
+		v.Building, v.Merging, v.UserPaused = w.manualBuildRunning(v.RunID), w.manualMergeRunning(v.RunID), m.pausedFor(v.RunID)
+	}
+	if stage := w.manualStage.Load(); stage != nil {
+		v.Stage, v.StageSince = stage.stage, stage.since
+	}
 	w.permissions.mu.Lock()
 	inactive := w.permissions.inactiveApprovals
 	w.permissions.mu.Unlock()
@@ -182,6 +208,9 @@ func (w *Workspace) hostViewNow() hostView {
 	if contract != nil && contract.Digest != "" {
 		st := w.architectureReviewState(ownerGate{kind: decisionArchitecture, contractDigest: contract.Digest})
 		v.Review = hostedReview{Digest: contract.Digest, Ready: st.ready, Failed: st.failed}
+	}
+	if key, summary, ok := w.manualArchitectureGate(); ok {
+		v.Review.OrderedKey, v.Review.Ordered = key, summary
 	}
 	for _, n := range w.noteList() {
 		v.Notes = append(v.Notes, hostedNote{At: n.At, Text: w.redactedLabel(n.Text), Err: n.Err})
@@ -224,6 +253,7 @@ type attachedState struct {
 	seenHost string
 	undo     string // the changed-files card whose undo this window asks about
 	undoArm  keyArm
+	stage    *manualStageMark // the host's step, as this window shows it
 }
 
 func (s *attachedState) now() hostView {
@@ -306,7 +336,9 @@ func (w *Workspace) readHostView(ctx context.Context, client control.Client) {
 	s.mu.Unlock()
 	w.readHostQuestion()
 	w.readHostRequirements(v.ReqEdits)
+	w.readHostStage(v)
 	w.readHostRun(ctx, client, v)
+	w.refreshGates(ctx)
 	w.showHostNotes(v)
 	w.requestRepaint()
 }
@@ -365,6 +397,33 @@ func (w *Workspace) showHostRun(ctx context.Context, p *MarshalPanel) {
 	if p.run.ArchitectureProgress != "" && (prev == nil || prev.run.ArchitectureProgress != p.run.ArchitectureProgress) {
 		w.refreshGatesSoon()
 	}
+}
+
+// readHostStage shows the planning step that runs in the host. Its Stop is the
+// host's too, so there is nothing to cancel here.
+func (w *Workspace) readHostStage(v hostView) {
+	m := w.marshalSession()
+	m.holdMu.Lock()
+	m.pausedRunID = ""
+	if v.UserPaused {
+		m.pausedRunID = v.RunID
+	}
+	m.holdMu.Unlock()
+	s := &w.attached
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := s.stage
+	if old != nil && old.stage == v.Stage && old.since.Equal(v.StageSince) {
+		return
+	}
+	s.stage = nil
+	if v.Stage != "" {
+		done := make(chan struct{})
+		close(done)
+		s.stage = &manualStageMark{stage: v.Stage, since: v.StageSince, cancel: func() {}, done: done}
+	}
+	// A step that this window itself waits for keeps its own mark.
+	w.manualStage.CompareAndSwap(old, s.stage)
 }
 
 // readHostQuestion shows the Marshal's open question from its record.
