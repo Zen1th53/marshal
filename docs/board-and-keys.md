@@ -99,7 +99,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 
 ### Stop and Continue
 
-Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here: a task whose worker was stopped starts again in a fresh session, and the stopped worker's files stay in their folder. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board.
+Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here: a task whose worker was stopped starts again in a fresh session, and the stopped worker's files stay in their folder. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board. Stop or `/pause` on a run that is already paused says so and changes nothing else.
 
 When a pause calls for a plan change, review and approve the amendment. Press
 `y` and then `Enter` on the terminal paused card, or click **Resume with amended

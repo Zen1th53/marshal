@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -653,6 +654,8 @@ func (s *MarshalService) startPlanningFromDraft(ctx context.Context, runID, goal
 	if manual == nil {
 		if prior, rev, err := s.load(ctx, runID); err == nil && CanEditPausedPlan(prior) {
 			return s.savePausedPlanDraft(ctx, runID, prior, rev, d)
+		} else if err == nil && takesPlanChange(prior) {
+			return s.changeOpenPlan(ctx, runID, goal, d)
 		} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 			return prior, err
 		}
@@ -873,9 +876,16 @@ func (s *MarshalService) approve(ctx context.Context, runID string, resumeAmendm
 		return run, err
 	}
 	run.State = marshal.Approved
-	if resumeAmendment || run.Pause != nil && run.Pause.Code == marshal.CodePlanCheckFix && run.AmendmentPendingResume {
+	if resumeAmendment || run.Pause != nil && run.AmendmentPendingResume &&
+		(run.Pause.Code == marshal.CodePlanCheckFix || run.Pause.Code == marshal.CodeOwnerChange) {
 		run.Pause = nil
 		run.AmendmentPendingResume = false
+		if !slices.ContainsFunc(run.Tasks, func(task marshal.Task) bool {
+			return task.State != marshal.Merged && task.State != marshal.Cancelled
+		}) {
+			// The approved plan asks for nothing more: back to delivery.
+			run.State = marshal.Verifying
+		}
 	} else if run.AmendmentPendingResume {
 		run.State = marshal.AwaitingUser
 	}

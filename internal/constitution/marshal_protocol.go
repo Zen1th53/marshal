@@ -459,7 +459,9 @@ How to propose:
    yourself: MARSHAL holds the ones that have not started and asks the person
    "[Enter] apply this change · [k] keep the current goal"; the answer
    arrives as the person's reply. On "apply this change", amend only the
-   affected tasks, naming each target task id first; if the architecture
+   affected tasks, naming each target task id first. Keep every merged task
+   in the changed plan: the same run goes on from the merged work, also when
+   it already waits for delivery. If the architecture
    changes, go back to step 6 for a new architecture acceptance. On "keep the current
    goal", MARSHAL releases the held tasks; continue at step 8. An amend you
    send on your own does not release a hold. When the person asks to hold

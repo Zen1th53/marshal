@@ -178,6 +178,9 @@ const assessingPlanApproval = "assessing plan approval"
 func (w *Workspace) publishImportedPlan(ctx context.Context, m *marshalSession, service *app.MarshalService, runID, provider string, run marshal.Run) string {
 	if run.AmendmentPendingResume {
 		note := "Amended plan ready for your review. Approve it, then resume from the paused card."
+		if run.Pause != nil && run.Pause.Code == marshal.CodeOwnerChange {
+			note = "The changed plan is ready for your review. Approve it and the run continues on its merged work."
+		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
 		return note
 	}
