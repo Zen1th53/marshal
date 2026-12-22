@@ -48,10 +48,11 @@ func TestProviderObservationValidationRefusesMalformedEvidence(t *testing.T) {
 
 func TestProviderObservationValidationRefusesInvalidCostAndUnreportedResources(t *testing.T) {
 	negative, nan, inf := float64(-1), math.NaN(), math.Inf(1)
-	token, cost := int64(1), float64(0)
+	token, cost, zero := int64(1), float64(0), int64(0)
 	for name, usage := range map[string]ProviderUsage{
 		"negative-cost": {Reported: true, CostUSD: &negative}, "nan-cost": {Reported: true, CostUSD: &nan}, "infinite-cost": {Reported: true, CostUSD: &inf},
 		"unreported-tokens": {PromptTokens: &token}, "unreported-cost": {CostUSD: &cost},
+		"unreported-model-time": {ModelMs: &token}, "zero-model-time": {Reported: true, ModelMs: &zero}, "negative-model-time": {Reported: true, ModelMs: new(int64(-1))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o := ProviderObservation{Provider: "codex", RunID: "run", TaskID: "task", TimingBasis: "unknown", Usage: usage}
@@ -64,8 +65,8 @@ func TestProviderObservationValidationRefusesInvalidCostAndUnreportedResources(t
 
 func TestProviderObservationOracleOwnsImmutableSnapshots(t *testing.T) {
 	start, end := time.Now().UTC(), time.Now().UTC().Add(time.Second)
-	prompt, completion, total, cost := int64(4), int64(5), int64(9), float64(0.1)
-	original := ProviderObservation{Provider: "codex", RunID: "run", TaskID: "task", SessionID: "native-original", TimingBasis: "adapter_process", StartedAt: &start, EndedAt: &end, Usage: ProviderUsage{Reported: true, PromptTokens: &prompt, CompletionTokens: &completion, TotalTokens: &total, CostUSD: &cost}}
+	prompt, completion, total, cost, modelMs := int64(4), int64(5), int64(9), float64(0.1), int64(700)
+	original := ProviderObservation{Provider: "codex", RunID: "run", TaskID: "task", SessionID: "native-original", TimingBasis: "adapter_process", StartedAt: &start, EndedAt: &end, Usage: ProviderUsage{Reported: true, PromptTokens: &prompt, CompletionTokens: &completion, TotalTokens: &total, CostUSD: &cost, ModelMs: &modelMs}}
 	oracle := NewEvidenceOracle()
 	retained, err := oracle.RecordEvidence(ExecutionEvidence{EvidenceID: "ev", RunID: "run", TaskID: "task", ProviderObservation: &original})
 	if err != nil {
@@ -80,6 +81,7 @@ func TestProviderObservationOracleOwnsImmutableSnapshots(t *testing.T) {
 		*o.Usage.CompletionTokens = 999
 		*o.Usage.TotalTokens = 999
 		*o.Usage.CostUSD = -1
+		*o.Usage.ModelMs = 999
 	}
 	assert := func() {
 		t.Helper()
@@ -88,7 +90,7 @@ func TestProviderObservationOracleOwnsImmutableSnapshots(t *testing.T) {
 			t.Fatal(err)
 		}
 		o := got.ProviderObservation
-		if o.SessionID != "native-original" || !o.StartedAt.Equal(wantStart) || !o.EndedAt.Equal(wantEnd) || *o.Usage.PromptTokens != 4 || *o.Usage.CompletionTokens != 5 || *o.Usage.TotalTokens != 9 || *o.Usage.CostUSD != 0.1 {
+		if o.SessionID != "native-original" || !o.StartedAt.Equal(wantStart) || !o.EndedAt.Equal(wantEnd) || *o.Usage.PromptTokens != 4 || *o.Usage.CompletionTokens != 5 || *o.Usage.TotalTokens != 9 || *o.Usage.CostUSD != 0.1 || *o.Usage.ModelMs != 700 {
 			t.Fatalf("caller mutation changed retained validated observation: %+v usage=%+v", o, o.Usage)
 		}
 	}

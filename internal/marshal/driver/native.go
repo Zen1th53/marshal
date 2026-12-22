@@ -288,6 +288,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	manual := req.Manual && marshal.ManualSafeguardsOptional
 	manualAgy := n.Provider == "agy" && manual
 	var denials denialList
+	var agyCalls agyUsage
 	privateDiagnostic := func(string) bool { return false }
 	if n.Provider == "agy" {
 		home, _ := os.UserHomeDir()
@@ -300,7 +301,10 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				req.Worktree != "" && req.Worktree != "/" && strings.Contains(text, req.Worktree)
 		}
 		stdout.observeLine = func(line []byte) {
-			eachJSON(line, denials.agyEvent)
+			eachJSON(line, func(event map[string]any) {
+				denials.agyEvent(event)
+				agyCalls.event(event)
+			})
 		}
 	}
 	stderr := &capBuffer{limit: maxOutput}
@@ -417,8 +421,9 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				return n.Parse(stream)
 			}
 		}
-		if startEffort != "" {
-			observation := execution.ProviderObservation{Provider: n.Provider, StartEffort: startEffort, RunID: req.RunID, TaskID: req.Task.PlanTaskID, TimingBasis: "unknown"}
+		// One record holds both: a second one would make the effort ambiguous.
+		if usage := nativeUsage(n.Provider, stdout, &agyCalls); startEffort != "" || usage.Reported && req.Task.PlanTaskID != "" {
+			observation := execution.ProviderObservation{Provider: n.Provider, StartEffort: startEffort, RunID: req.RunID, TaskID: req.Task.PlanTaskID, TimingBasis: "unknown", Usage: usage}
 			if err := execution.ValidateProviderObservation(&observation); err == nil {
 				raw, _ := json.Marshal(observation)
 				h.runtimeObserved = append(h.runtimeObserved, marshal.CommandRecord{Command: execution.NativeWorkerObservationCommand, Output: string(raw) + execution.ProviderObservationRecordSuffix})

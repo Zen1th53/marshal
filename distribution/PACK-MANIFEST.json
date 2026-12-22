@@ -9361,13 +9361,13 @@
     },
     {
       "path": "internal/execution/provider_observation.go",
-      "sha256": "9f90152ab31921b42706dc8d51730b51eb1b7a47f66d0c1f2c79edfff0ee7e8d",
-      "bytes": 8837
+      "sha256": "36235fa1659e3763163b6e849b9fd070841ccc7862da55c00fa8263168a70acb",
+      "bytes": 9341
     },
     {
       "path": "internal/execution/provider_observation_test.go",
-      "sha256": "a5ba899b1bf4527e9c9cfe99dbee7fbbb6c5a185b61cc1a716754aec838d7e7d",
-      "bytes": 8870
+      "sha256": "917b18534a3279e489f9f0c47af259cc316632d464bbad6aa480bded437f1d18",
+      "bytes": 9143
     },
     {
       "path": "internal/execution/provider_switch_extreme.go",
@@ -10601,8 +10601,8 @@
     },
     {
       "path": "internal/marshal/driver/native.go",
-      "sha256": "a0af2f1135829521c4c74353bfd8f2b2f502e9e97cd9668f0ffc5ce188d2f62c",
-      "bytes": 31745
+      "sha256": "621268204dbf6ad620e8e2656e9dca4bed39235b2639d2dca874173f2606e577",
+      "bytes": 32027
     },
     {
       "path": "internal/marshal/driver/native_agy_model_test.go",
@@ -10723,6 +10723,36 @@
       "path": "internal/marshal/driver/testdata/codex-exec.jsonl",
       "sha256": "bd7febad4150e2ee17712b31a94a52737021d5707f079e380f5e2aa6f354cff0",
       "bytes": 811
+    },
+    {
+      "path": "internal/marshal/driver/testdata/synthetic_agy_multistep.jsonl",
+      "sha256": "026fa0e8063d9fd6b11ac843989fe3787530c3bfd039795c026c0ed9ec20998c",
+      "bytes": 2777
+    },
+    {
+      "path": "internal/marshal/driver/testdata/synthetic_claude_multicall.jsonl",
+      "sha256": "6d38d4df3fb39169ab766a2540dab394b919dd7564a8302636388e73cd5893be",
+      "bytes": 1478
+    },
+    {
+      "path": "internal/marshal/driver/testdata/synthetic_claude_subagent.jsonl",
+      "sha256": "7815fa1652234f63cedc6faaf4c9f0dd17966bc8fcde6c633132c39516c1824c",
+      "bytes": 1093
+    },
+    {
+      "path": "internal/marshal/driver/testdata/synthetic_claude_two_results.jsonl",
+      "sha256": "5e1c636e0ebd722dfedd9ecc045bc880225ccccb3643d5ea1ffcdacd2fde2a72",
+      "bytes": 1127
+    },
+    {
+      "path": "internal/marshal/driver/turn_usage.go",
+      "sha256": "53a01deb269da2a8aa347a951217b63a152cbae68d76fd68ff6c8cc051f15315",
+      "bytes": 3843
+    },
+    {
+      "path": "internal/marshal/driver/turn_usage_test.go",
+      "sha256": "946c8c8aea2d79c53989e59ee6c7aeba21b9d4f92d4065d4cb6cc51424c3fabc",
+      "bytes": 9196
     },
     {
       "path": "internal/marshal/driver/worker_env_extreme_test.go",
@@ -23551,8 +23581,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "eaf95f868f51880aaa688645a846e1cdd7ffc4fb98ac8e8ad248060ad18af986",
-      "bytes": 681216
+      "sha256": "71ad616f9ffc92b055bdf9e8f796a0e3da0b0bace3e7d5eb387d989e8b3bfcd2",
+      "bytes": 681284
     },
     {
       "path": "tools/extreme/prq/main_default.go",
