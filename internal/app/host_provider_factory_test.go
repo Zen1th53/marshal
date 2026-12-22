@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -459,6 +460,11 @@ func TestCodexLaunchThatIsNotConfined(t *testing.T) {
 // new one.
 func TestLaunchDoesNotReuseOtherRights(t *testing.T) {
 	hostTestHome(t)
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	h := serveTestHost(t, diffTestRepo(t))
 	open := func(id string, rules hostRules) {
 		script := newHostChatDriver(chattransport.Capabilities{Resume: true})
@@ -486,6 +492,15 @@ func TestLaunchDoesNotReuseOtherRights(t *testing.T) {
 	}
 	if role, free, err := h.Sessions().LaunchedAs(t.Context(), "bound"); err != nil || role != HostRoleMarshal || free {
 		t.Errorf("%q %v %v", role, free, err)
+	}
+	// A new host goes on by itself only with what the table alone can start.
+	if start, err := h.Sessions().StartAgain(HostConversation{ID: "free", Provider: "claude"}); err != nil || start.Driver == nil || start.ID != "free" {
+		t.Errorf("%+v %v", start, err)
+	}
+	for _, id := range []string{"bound", "none"} {
+		if _, err := h.Sessions().StartAgain(HostConversation{ID: id, Provider: "claude"}); !errors.Is(err, model.ErrUnavailable) {
+			t.Errorf("%s: %v", id, err)
+		}
 	}
 	if role, _, err := h.Sessions().LaunchedAs(t.Context(), "none"); err != nil || role != "" {
 		t.Errorf("%q %v", role, err)

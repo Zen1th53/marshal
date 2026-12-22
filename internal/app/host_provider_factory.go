@@ -1,15 +1,12 @@
 package app
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -273,7 +270,8 @@ func (s *HostSessions) Launch(ctx context.Context, l HostLaunch) (*HostSession, 
 	if d, ok := session.driver.(*hostedDriver); ok && d.rules.confined != l.confined() {
 		return nil, fmt.Errorf("%w: this conversation runs with the rights of another work mode; close it and open it again", model.ErrConflict)
 	}
-	return session, s.noteLaunch(ctx, start.ID, hostLaunchedAs{l.Role, l.Free})
+	options := len(l.Args)+len(l.Env)+len(l.Folders) > 0 || l.Instructions != "" || l.Tools != nil
+	return session, s.noteLaunch(ctx, start.ID, hostLaunchedAs{l.Role, l.Free, options})
 }
 
 // hostLaunchKind records what a conversation was opened for.
@@ -282,19 +280,41 @@ const hostLaunchKind = "conversation.launch"
 type hostLaunchedAs struct {
 	Role HostRole `json:"role"`
 	Free bool     `json:"free,omitempty"`
+	// Options: it was given launch options, which are not recorded because they
+	// can hold secrets.
+	Options bool `json:"options,omitempty"`
 }
 
 // LaunchedAs returns what a conversation was opened for, so that a new host can
 // go on with it. The role is empty when nothing is recorded.
 func (s *HostSessions) LaunchedAs(ctx context.Context, id string) (role HostRole, free bool, err error) {
+	as, err := s.launchedAs(ctx, id)
+	return as.Role, as.Free, err
+}
+
+// StartAgain says how a conversation goes on in a new host. It answers only for
+// one that needs nothing but the table: the Marshal and every conversation with
+// launch options of its own are opened by the client that prepares those.
+func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) {
+	ctx := context.Background()
+	as, err := s.launchedAs(ctx, c.ID)
+	if err != nil {
+		return HostSessionStart{}, err
+	}
+	if as.Role != HostRoleSession || as.Options {
+		return HostSessionStart{}, fmt.Errorf("%w: this conversation goes on when it is opened", model.ErrUnavailable)
+	}
+	return s.Prepare(ctx, HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession})
+}
+
+func (s *HostSessions) launchedAs(ctx context.Context, id string) (as hostLaunchedAs, err error) {
 	journal, err := s.Journal(ctx)
 	if errors.Is(err, model.ErrNotFound) {
-		return "", false, nil
+		return as, nil
 	}
 	if err != nil {
-		return "", false, err
+		return as, err
 	}
-	var as hostLaunchedAs
 	err = eachHostRecord(ctx, journal, id, func(r hostlog.Record) error {
 		if r.Kind != hostLaunchKind {
 			return nil
@@ -302,12 +322,11 @@ func (s *HostSessions) LaunchedAs(ctx context.Context, id string) (role HostRole
 		as = hostLaunchedAs{}
 		return json.Unmarshal(r.Payload, &as)
 	})
-	return as.Role, as.Free, err
+	return as, err
 }
 
 func (s *HostSessions) noteLaunch(ctx context.Context, id string, as hostLaunchedAs) error {
-	role, free, err := s.LaunchedAs(ctx, id)
-	if err != nil || role == as.Role && free == as.Free {
+	if last, err := s.launchedAs(ctx, id); err != nil || last == as {
 		return err
 	}
 	journal, err := s.Journal(ctx)
@@ -711,200 +730,22 @@ func codexConversation(l *HostLaunch, approval string) error {
 	return nil
 }
 
-// claudePipeLine bounds one line of output, as the driver does.
-const claudePipeLine = 16 << 20
-
 // claudeOnPipe lets Claude Code ask for permission on the pipes that Marshal
-// already holds. Without it Claude would ask through a tool of Marshal's server,
-// which has no way to the host's conversations.
-type claudeOnPipe struct {
-	*chattransport.ClaudeSession
-	runner *claudePipeRunner
-}
-
-type claudePipeRunner struct {
-	chattransport.Runner
-	mu         sync.Mutex
-	generation uint64 // of the process that starts next
-	session    *chattransport.ClaudeSession
-}
+// already holds; the driver answers there. Without it Claude would ask through a
+// tool of Marshal's server, which has no way to the host's conversations.
+type claudeOnPipe struct{ chattransport.Runner }
 
 func openClaude(_ HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-	r := &claudePipeRunner{Runner: hostRunner(o.Runner), generation: max(o.Generation, 1)}
-	o.Runner = r
-	r.session = chattransport.NewClaudeSession(o)
-	return &claudeOnPipe{r.session, r}, nil
+	o.Runner = claudeOnPipe{hostRunner(o.Runner)}
+	return chattransport.NewClaudeSession(o), nil
 }
 
-func (d *claudeOnPipe) Start(ctx context.Context, s chattransport.Session) error {
-	return d.runner.started(d.ClaudeSession.Start(ctx, s))
-}
-
-func (d *claudeOnPipe) Resume(ctx context.Context, ref chattransport.SessionRef) error {
-	return d.runner.started(d.ClaudeSession.Resume(ctx, ref))
-}
-
-// started counts like the driver: only a process that started takes a number.
-func (r *claudePipeRunner) started(err error) error {
-	if err == nil {
-		r.mu.Lock()
-		r.generation++
-		r.mu.Unlock()
-	}
-	return err
-}
-
-func (r *claudePipeRunner) Start(ctx context.Context, binary, dir string, args, env []string) (chattransport.Process, error) {
+func (r claudeOnPipe) Start(ctx context.Context, binary, dir string, args, env []string) (chattransport.Process, error) {
 	args = slices.Clone(args)
 	at := slices.Index(args, "--permission-prompt-tool")
 	if at < 0 || at+1 == len(args) || args[at+1] != chattransport.ClaudePermissionTool {
 		return nil, errors.New("the Claude Code launch names no way to ask for permission")
 	}
 	args[at+1] = "stdio"
-	proc, err := r.Runner.Start(ctx, binary, dir, args, env)
-	if err != nil {
-		return nil, err
-	}
-	r.mu.Lock()
-	asker := r.session.Asker(r.generation)
-	r.mu.Unlock()
-	p := &claudePipe{Process: proc, asker: asker, out: bufio.NewReaderSize(proc.Stdout(), 64<<10), asks: map[string]context.CancelFunc{}}
-	p.ctx, p.end = context.WithCancel(context.Background())
-	return p, nil
-}
-
-// claudePipe takes the permission requests out of the output of one process.
-// Every other line passes unchanged.
-type claudePipe struct {
-	chattransport.Process
-	asker chattransport.ClaudeAsker
-	ctx   context.Context // ends with the output
-	end   context.CancelFunc
-
-	out  *bufio.Reader // only the reader of the output uses these
-	rest []byte
-	err  error
-
-	writing sync.Mutex // one line at a time on the input
-
-	mu   sync.Mutex
-	asks map[string]context.CancelFunc // by request ID
-}
-
-func (p *claudePipe) Stdin() io.WriteCloser { return claudePipeInput{p} }
-func (p *claudePipe) Stdout() io.Reader     { return claudePipeOutput{p} }
-
-type claudePipeInput struct{ p *claudePipe }
-
-func (in claudePipeInput) Write(b []byte) (int, error) {
-	in.p.writing.Lock()
-	defer in.p.writing.Unlock()
-	return in.p.Process.Stdin().Write(b)
-}
-
-// Close does not wait for a blocked write; closing is what ends it.
-func (in claudePipeInput) Close() error { return in.p.Process.Stdin().Close() }
-
-type claudePipeOutput struct{ p *claudePipe }
-
-func (o claudePipeOutput) Read(b []byte) (int, error) {
-	p := o.p
-	for len(p.rest) == 0 {
-		if p.err != nil {
-			return 0, p.err
-		}
-		var line []byte
-		if line, p.err = p.line(); p.err != nil {
-			p.end() // no request of this process can be answered any more
-		}
-		if !p.take(line) {
-			p.rest = line
-		}
-	}
-	n := copy(b, p.rest)
-	p.rest = p.rest[n:]
-	return n, nil
-}
-
-func (p *claudePipe) line() ([]byte, error) {
-	var line []byte
-	for {
-		part, err := p.out.ReadSlice('\n')
-		line = append(line, part...)
-		if !errors.Is(err, bufio.ErrBufferFull) {
-			return line, err
-		}
-		if len(line) > claudePipeLine {
-			return nil, bufio.ErrTooLong
-		}
-	}
-}
-
-// take handles a line about a permission and reports whether it was one. Other
-// requests of Claude stay in the output; the driver refuses them.
-func (p *claudePipe) take(line []byte) bool {
-	if !bytes.Contains(line, []byte(`"can_use_tool"`)) && !bytes.Contains(line, []byte(`"control_cancel_request"`)) {
-		return false
-	}
-	var l struct {
-		Type      string `json:"type"`
-		RequestID string `json:"request_id"`
-		Request   struct {
-			Subtype   string          `json:"subtype"`
-			ToolName  string          `json:"tool_name"`
-			Input     json.RawMessage `json:"input"`
-			ToolUseID string          `json:"tool_use_id"`
-		} `json:"request"`
-	}
-	if json.Unmarshal(line, &l) != nil {
-		return false
-	}
-	if l.Type == "control_cancel_request" {
-		p.mu.Lock()
-		cancel := p.asks[l.RequestID]
-		p.mu.Unlock()
-		if cancel != nil {
-			cancel()
-		}
-		return true
-	}
-	if l.Type != "control_request" || l.Request.Subtype != "can_use_tool" || l.Request.ToolName == "" || l.RequestID == "" {
-		return false
-	}
-	ask := chattransport.PermissionAsk{ID: l.Request.ToolUseID, ToolName: l.Request.ToolName, Input: l.Request.Input}
-	if ask.ID == "" {
-		ask.ID = "request:" + l.RequestID
-	}
-	ctx, cancel := context.WithCancel(p.ctx)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.asks[l.RequestID] != nil {
-		cancel()
-		return true // the first one is still open and gets the answer
-	}
-	p.asks[l.RequestID] = cancel
-	go p.answer(ctx, l.RequestID, ask)
-	return true
-}
-
-// answer waits for the owner, for as long as the request is open.
-func (p *claudePipe) answer(ctx context.Context, id string, ask chattransport.PermissionAsk) {
-	decision, err := p.asker.Ask(ctx, ask)
-	p.mu.Lock()
-	open := ctx.Err() == nil
-	p.asks[id]()
-	delete(p.asks, id)
-	p.mu.Unlock()
-	if !open {
-		return // taken back, or the process has ended
-	}
-	if err != nil {
-		decision = chattransport.Decision{Message: "Marshal could not ask the owner: " + err.Error()}
-	}
-	line, err := json.Marshal(map[string]any{"type": "control_response", "response": map[string]any{
-		"subtype": "success", "request_id": id, "response": chattransport.ClaudePermissionResult(ask.Input, decision),
-	}})
-	if err == nil {
-		_, _ = p.Stdin().Write(append(line, '\n'))
-	}
+	return r.Runner.Start(ctx, binary, dir, args, env)
 }
