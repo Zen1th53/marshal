@@ -2,9 +2,9 @@
 # Marshal end-to-end qualification.
 #
 # Exercises a fresh Marshal build in fresh scratch projects: the offline CLI
-# (A) and the Board on a terminal of its own (B, through board_walk.py). Prints
+# (A) and Marshal on terminals of its own (B, through host_walk.py). Prints
 # PASS/FAIL/SKIP/INFO per check, writes results.tsv and a summary, and exits
-# non-zero on any FAIL. It gives no work to a provider; opening the Board in B
+# non-zero on any FAIL. It gives no work to a provider; opening Marshal in B
 # can start the Marshal chat when a provider CLI is signed in (--skip-tui).
 #
 # It never touches ~/.local/bin/marshal or the source checkout's working tree.
@@ -32,7 +32,7 @@ Usage: tools/e2e/extreme-e2e.sh [options]
                         <project>/.marshal/runtime.sock must stay under 108 bytes
   --template DIR        copy scratch projects from this committed git repo instead of
                         running `git init` (for sandboxes that forbid git outside a tree)
-  --skip-tui            skip B (TUI)
+  --skip-tui            skip B (terminal)
   --skip-cli            skip A (offline CLI)
   -h, --help
 EOF
@@ -56,8 +56,7 @@ done
 BIN=${BIN:-$E2E_HOME/bin/marshal}
 RUN_ID=$(date +%Y%m%d-%H%M%S)
 OUT=$E2E_HOME/runs/$RUN_ID
-CAP=$E2E_HOME/ux-captures
-mkdir -p "$OUT" "$CAP"
+mkdir -p "$OUT"
 RESULTS=$OUT/results.tsv
 LOG=$OUT/commands.log
 : >"$RESULTS"
@@ -181,7 +180,6 @@ CLI_PROJ=$E2E_HOME/cli-$RUN_ID
 TUI_PROJ=$E2E_HOME/proj-$RUN_ID
 NOID_PROJ=$E2E_HOME/noid-$RUN_ID
 make_project "$CLI_PROJ"
-make_project "$TUI_PROJ"
 make_project "$NOID_PROJ"
 echo "projects: cli=$CLI_PROJ tui=$TUI_PROJ noid=$NOID_PROJ"
 
@@ -213,13 +211,13 @@ section_a() {
 	make_project "$long"
 	mx "$long" init
 	# A real daemon on the long path must serve CLI clients through the short
-	# fallback socket (no "invalid argument", and status answers).
+	# fallback socket (no "invalid argument", and agents, which only it answers).
 	start_daemon "$long" "$OUT/long-daemon.log"
 	sleep 2
-	mx "$long" status
+	mx "$long" agents
 	if printf '%s' "$MX_OUT" | grep -q 'invalid argument'; then
 		record A04-long-path-runtime-socket FAIL "$(elapsed "$t")" "path ${#long} chars: $MX_OUT"
-	elif printf '%s' "$MX_OUT" | grep -q 'schema='; then
+	elif [ "$MX_RC" = 0 ] && printf '%s' "$MX_OUT" | grep -q 'agents'; then
 		record A04-long-path-runtime-socket PASS "$(elapsed "$t")" "path ${#long} chars; daemon answered: $MX_OUT"
 	else
 		record A04-long-path-runtime-socket FAIL "$(elapsed "$t")" "path ${#long} chars; daemon did not answer: $MX_OUT"
@@ -256,7 +254,7 @@ section_a() {
 	start_daemon "$CLI_PROJ" "$OUT/daemon.log"
 	local i=0
 	until [ -S "$CLI_PROJ/.marshal/runtime.sock" ] || [ $i -ge 30 ]; do sleep 0.5; i=$((i + 1)); done
-	check A30-status "$CLI_PROJ" "schema=" status
+	check A30-status "$CLI_PROJ" "Marshal is open for this project" status
 	check A31-agents "$CLI_PROJ" "agents" agents
 	t=$(now)
 	mx "$CLI_PROJ" agent register --name e2e-bad --role worker --provider codex --model x
@@ -295,9 +293,16 @@ section_a() {
 	# MCP over stdio: initialize, tools/list, recall, project_context, stop.
 	t=$(now)
 	stop_daemon
-	python3 "$SCRIPT_DIR/mcp_probe.py" "$BIN" "$CLI_PROJ" \
-		memory_recall '{"query":"unittest"}' project_context '{}' >"$OUT/mcp.jsonl" 2>&1
-	local mcp_rc=$?
+	# The first question starts the project index; ask again until it is built.
+	local mcp_rc tries=0
+	while :; do
+		python3 "$SCRIPT_DIR/mcp_probe.py" "$BIN" "$CLI_PROJ" \
+			memory_recall '{"query":"unittest"}' project_context '{}' >"$OUT/mcp.jsonl" 2>&1
+		mcp_rc=$?
+		grep -q 'still indexing' "$OUT/mcp.jsonl" && [ $tries -lt 15 ] || break
+		tries=$((tries + 1))
+		sleep 2
+	done
 	if [ $mcp_rc -eq 0 ] && grep -q '"step": "tools/list", "ok": true' "$OUT/mcp.jsonl" &&
 		grep -q 'call memory_recall", "ok": true.*E2E deploy rule' "$OUT/mcp.jsonl" &&
 		grep -q 'call project_context", "ok": true' "$OUT/mcp.jsonl"; then
@@ -312,27 +317,17 @@ section_a() {
 
 # ===================================================================== B
 section_b() {
-	echo "== B. Board on a terminal"
-	mx "$TUI_PROJ" init
-	local seed_bin="$E2E_HOME/bin/boardseed"
-	if [ ! -x "$seed_bin" ]; then
-		mkdir -p "$E2E_HOME/bin"
-		(cd "$REPO" && go build -o "$seed_bin" ./tools/e2e/boardseed) >>"$LOG" 2>&1 || true
-	fi
-	[ -x "$seed_bin" ] && "$seed_bin" "$TUI_PROJ" >"$OUT/boardseed.log" 2>&1
-	(cd "$TUI_PROJ" && python3 "$SCRIPT_DIR/board_walk.py" --out "$CAP" -- "$BIN") \
-		>"$OUT/board-walk.jsonl" 2>"$OUT/board-walk.err"
-	# board_walk.py prints one JSON record per check.
-	python3 - "$OUT/board-walk.jsonl" <<'PY' >"$OUT/board-walk.tsv"
-import json, sys
-for line in open(sys.argv[1]):
-    line = line.strip()
-    if line.startswith("{"):
-        r = json.loads(line)
-        print("\t".join([r["id"], r["status"], str(r.get("seconds", 0)), r.get("evidence", "").replace("\t", " ").replace("\n", " ")[:400]]))
-PY
-	while IFS=$'\t' read -r id st secs ev; do record "$id" "$st" "$secs" "$ev"; done <"$OUT/board-walk.tsv"
-	[ -s "$OUT/board-walk.tsv" ] || record BW00-board-on-screen FAIL 0 "board_walk.py printed nothing: $(tail -2 "$OUT/board-walk.err" | tr '\n' ' ')"
+	echo "== B. Marshal on a terminal"
+	# The walk makes its own project and ends the background Marshal it started.
+	python3 "$SCRIPT_DIR/host_walk.py" --out "$OUT/host-walk" --project "$TUI_PROJ" -- "$BIN" \
+		>"$OUT/host-walk.log" 2>&1
+	local st id secs ev seen=0
+	while read -r st id secs ev; do
+		case "$st" in PASS | FAIL | SKIP) ;; *) continue ;; esac
+		seen=1
+		record "B$id" "$st" "${secs%s}" "$ev"
+	done <"$OUT/host-walk.log"
+	[ $seen = 1 ] || record B00-walk FAIL 0 "host_walk.py printed no step: $(tail -2 "$OUT/host-walk.log" | tr '\n' ' ')"
 }
 
 # ================================================================== main
@@ -342,6 +337,6 @@ trap stop_daemon EXIT
 [ "$SKIP_TUI" = 0 ] && section_b
 
 echo
-echo "SUMMARY: $PASSES PASS, $FAILS FAIL, $SKIPS SKIP  (results: $RESULTS, captures: $CAP)"
+echo "SUMMARY: $PASSES PASS, $FAILS FAIL, $SKIPS SKIP  (results: $RESULTS, screens: $OUT/host-walk)"
 echo "projects: cli=$CLI_PROJ tui=$TUI_PROJ"
 [ "$FAILS" -eq 0 ]
