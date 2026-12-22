@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "9c395125ba7c1ad220ce1ac6edb1d8450f22caf9b132199f2b880f4cc2e93d54",
-      "bytes": 229170
+      "sha256": "620528321c75d33fd729b6c5cdbf82cf92b42bbdd63d83eef309f21723e90de9",
+      "bytes": 229268
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -4641,8 +4641,8 @@
     },
     {
       "path": "internal/app/marshal_wiring.go",
-      "sha256": "313994d776baf31164f4a2d7b5316a4e16e1e557a9a65cd3cf23c08b5d2a978b",
-      "bytes": 22127
+      "sha256": "43d364d05147dc3419c8d2ede33fb7aa82810a32d859e0532d560e8c98b035ce",
+      "bytes": 22292
     },
     {
       "path": "internal/app/marshal_wiring_test.go",
@@ -23211,7 +23211,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "ad3d98947d9f5970fcd502d9b9b4fe2f213dd657f48f2a2196f832c8ff4e7957",
+      "sha256": "72dca6b58a10aa13567b763b2d5a53605f671b74e1404f623ebb338fb5d25541",
       "bytes": 689316
     },
     {
