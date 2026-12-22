@@ -505,6 +505,7 @@ func (c *workModeChatFixture) Start(_ context.Context, s chattransport.Session) 
 
 func installWorkModeChats(t *testing.T, w *Workspace, root string) func() []*workModeChatFixture {
 	t.Helper()
+	w.terminal = shownTerminal()
 	withChatHost(t, w)
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.171.0")+"exit 0\n"), 0700); err != nil {
