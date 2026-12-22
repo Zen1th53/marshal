@@ -20636,8 +20636,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_turn.go",
-      "sha256": "a818f67956eb05495710b7f6bcf98ddca383a415cd473ad10840aa7bdca363c5",
-      "bytes": 35840
+      "sha256": "f04b84a10306f52faf6ab6ab15241dc387a7ede84db01720003ee6d764f2d9a4",
+      "bytes": 35911
     },
     {
       "path": "internal/tui/marshal_manual_turn_test.go",
