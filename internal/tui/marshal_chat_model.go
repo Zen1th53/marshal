@@ -11,6 +11,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/antigravity"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -192,7 +193,8 @@ func (w *Workspace) openCodeModel(ctx context.Context) string {
 // the person set for task in their own OPENCODE_CONFIG_CONTENT is kept.
 //
 // For the Marshal chat (marshalChat) it also denies MARSHAL's private state
-// (openCodeMarshalStateDeny), in every mode.
+// (openCodeMarshalStateDeny), in every mode. Commands run as root are denied
+// in every OpenCode session (opencodecli.DenyRootCommands).
 func openCodeLaunchEnv(env []string, modelName string, marshalChat bool) ([]string, error) {
 	existing, at := "", -1
 	for i, e := range env {
@@ -222,6 +224,7 @@ func openCodeLaunchEnv(env []string, modelName string, marshalChat bool) ([]stri
 			openCodeMarshalStateDeny(perm)
 		}
 	}
+	opencodecli.DenyRootCommands(config)
 	data, err := json.Marshal(config)
 	if err != nil {
 		return env, err

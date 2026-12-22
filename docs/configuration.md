@@ -365,7 +365,7 @@ you start `codex` yourself. MARSHAL's private state under `.marshal` is then
 protected for Codex only by the Marshal's protocol, not by a sandbox rule: a
 Codex permission profile that could deny those paths would replace your own
 sandbox settings. Claude keeps deny rules for reading and editing those files
-and for `sqlite3` and `tmux` commands, but with its shell back they are the
+and for `sqlite3`, `tmux`, `sudo` and `doas` commands, but with its shell back they are the
 only layer: a command that reaches them another way (another program opening
 the database, a full path to `tmux`, `curl` to the local review page) is held
 back only by the protocol and by your own Claude permission settings.

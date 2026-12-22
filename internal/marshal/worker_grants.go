@@ -57,7 +57,7 @@ func WorkerGrants(raw string, dirs bool) ([]string, error) {
 				return r
 			}, strings.Fields(p)[0])
 			switch filepath.Base(program) {
-			case "sh", "bash", "zsh", "sudo", "rm":
+			case "sh", "bash", "zsh", "sudo", "doas", "rm":
 				return nil, fmt.Errorf("worker-allow-commands: %q cannot be granted to workers.", DisplayWorkerGrant(p))
 			}
 		}

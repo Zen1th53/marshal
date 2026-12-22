@@ -4,8 +4,6 @@ package driver
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,55 +12,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
-
-type permissionRules struct {
-	Allow []string `json:"allow"`
-	Deny  []string `json:"deny,omitempty"`
-}
-
-type sessionSettings struct {
-	Permissions permissionRules `json:"permissions"`
-}
-
-func (p *permissionRules) merge(path string) error {
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		var pathErr *os.PathError
-		if errors.As(err, &pathErr) {
-			return pathErr.Err
-		}
-		return err
-	}
-	var settings sessionSettings
-	if err := json.Unmarshal(raw, &settings); err != nil {
-		return err
-	}
-	p.Allow = append(p.Allow, settings.Permissions.Allow...)
-	p.Deny = append(p.Deny, settings.Permissions.Deny...)
-	return nil
-}
-
-func uniqueRules(list []string) []string {
-	seen := make(map[string]bool, len(list))
-	out := list[:0]
-	for _, r := range list {
-		if !seen[r] {
-			seen[r] = true
-			out = append(out, r)
-		}
-	}
-	return out
-}
-
-func (p permissionRules) args() []string {
-	p.Allow = uniqueRules(p.Allow)
-	p.Deny = uniqueRules(p.Deny)
-	raw, _ := json.Marshal(sessionSettings{Permissions: p})
-	return []string{"--settings", string(raw)}
-}
 
 var agySettingsWarning sync.Once
 var claudeSettingsFiles = []struct {
@@ -74,7 +23,7 @@ var claudeSettingsFiles = []struct {
 }
 
 func agySettings(r Request, allow []string) []string {
-	rules := permissionRules{Allow: allow}
+	rules := permissionRules{Allow: allow, Deny: marshal.AgyRootDenyRules()}
 	path, err := marshal.AgySettingsPath()
 	if err == nil {
 		err = rules.merge(path)
@@ -88,7 +37,7 @@ func agySettings(r Request, allow []string) []string {
 }
 
 func claudeSettings(r Request, allow []string) []string {
-	rules := permissionRules{Allow: allow}
+	rules := permissionRules{Allow: allow, Deny: marshal.ClaudeRootDenyRules()}
 	for _, d := range r.WorkerReadDirs {
 		path := "/" + filepath.ToSlash(d) + "/**)"
 		rules.Allow = append(rules.Allow, "Read("+path)

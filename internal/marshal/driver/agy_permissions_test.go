@@ -55,8 +55,9 @@ func TestManualAgyAllowsOrdinaryWorkerCommands(t *testing.T) {
 	args := Agy("agy").Args(req)
 	i := slices.Index(args, "--settings")
 	if !marshal.ManualSafeguardsOptional {
-		if i >= 0 {
-			t.Fatalf("governed launch received settings: %q", args)
+		var settings sessionSettings
+		if i < 0 || json.Unmarshal([]byte(args[i+1]), &settings) != nil || len(settings.Permissions.Allow) != 0 || !slices.Equal(settings.Permissions.Deny, marshal.AgyRootDenyRules()) {
+			t.Fatalf("governed launch settings: %q", args)
 		}
 		return
 	}
