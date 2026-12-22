@@ -340,6 +340,34 @@ func TestSettingIntentLaterDecisions(t *testing.T) {
 	wantIntent(t, s, intentKey, SettingHeldByMarshal, SettingIntentHandedOver)
 }
 
+// Saving the same value again is an explicit choice, but it leaves no change in
+// the history, and the Web Board's receipt of it does not last.
+func TestSettingIntentEndsWithAnUnexplainedSave(t *testing.T) {
+	s := intentStore(t)
+	setIntent(t, s, SettingAnswerMarshalDecides, intentKey)
+	changeSetting(t, s, "owner", otherIntentKey, "45")
+	wantIntent(t, s, intentKey, SettingHeldByMarshal, SettingIntentHandedOver)
+
+	changeSetting(t, s, "owner", intentKey, "2")
+	wantIntent(t, s, intentKey, SettingUndecided, SettingIntentNone)
+
+	setIntent(t, s, SettingAnswerMarshalDecides, intentKey)
+	i := webSetting(t, s, "request-1", intentKey, "2")
+	if _, err := s.ApplyWebSetting(t.Context(), i); err != nil {
+		t.Fatal(err)
+	}
+	wantIntent(t, s, intentKey, SettingHeldByOwner, SettingIntentSet)
+	if _, err := s.db.Exec(`UPDATE web_settings_actions SET created=created-8*24*3600`); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.WebReceipt(t.Context(), "p", "owner", i.RequestID, i.Digest); err != nil || r.Code != "expired" {
+		t.Fatal(r, err)
+	}
+	wantIntent(t, s, intentKey, SettingUndecided, SettingIntentNone)
+	setIntent(t, s, SettingAnswerMarshalDecides, intentKey)
+	wantIntent(t, s, intentKey, SettingHeldByMarshal, SettingIntentHandedOver)
+}
+
 func TestSettingIntentRefusals(t *testing.T) {
 	s := intentStore(t)
 	rev := changeSetting(t, s, "owner", otherIntentKey, "45")

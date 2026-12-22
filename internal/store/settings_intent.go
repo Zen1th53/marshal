@@ -280,10 +280,25 @@ type settingHistory struct {
 	settings marshal.Settings
 	intents  SettingIntents
 	records  int // answers and offers recorded so far
+	// explained holds the settings revisions of which it is known what they
+	// changed.
+	explained map[int64]bool
+}
+
+// explainedSince reports whether it is known what every save after a revision
+// changed. Saving the same value again raises the revision without a change in
+// the history, and it may have been the owner's choice for any setting.
+func (h *settingHistory) explainedSince(revision int64) bool {
+	for r := h.intents.Revision; r > revision; r-- {
+		if !h.explained[r] {
+			return false
+		}
+	}
+	return true
 }
 
 func readSettingHistory(ctx context.Context, tx *sql.Tx, projectID string) (settingHistory, error) {
-	h := settingHistory{settings: marshal.DefaultSettings()}
+	h := settingHistory{settings: marshal.DefaultSettings(), explained: map[int64]bool{}}
 	var raw string
 	err := tx.QueryRowContext(ctx, `SELECT data_json, revision FROM marshal_settings WHERE project_id=?`, projectID).Scan(&raw, &h.intents.Revision)
 	switch {
@@ -300,7 +315,7 @@ func readSettingHistory(ctx context.Context, tx *sql.Tx, projectID string) (sett
 	if err != nil {
 		return h, fmt.Errorf("read settings history: %w", err)
 	}
-	if err := readWebChoices(ctx, tx, projectID, evidence); err != nil {
+	if err := h.readWebChoices(ctx, tx, projectID, evidence); err != nil {
 		return h, fmt.Errorf("read Web Board receipts: %w", err)
 	}
 	for _, d := range settingscatalog.Catalogue() {
@@ -315,7 +330,7 @@ func readSettingHistory(ctx context.Context, tx *sql.Tx, projectID string) (sett
 			i.Reason = SettingIntentUnreadable
 		case e.answer == SettingAnswerKeep:
 			i.Reason = SettingIntentKept
-		case e.answer == SettingAnswerMarshalDecides && e.value == own:
+		case e.answer == SettingAnswerMarshalDecides && e.value == own && h.explainedSince(e.revision):
 			i.Holder, i.Reason = SettingHeldByMarshal, SettingIntentHandedOver
 		case e.ownerSet:
 			i.Reason = SettingIntentSet
@@ -378,6 +393,7 @@ func (h *settingHistory) readEvents(ctx context.Context, tx *sql.Tx, projectID s
 			readable = false
 			continue
 		}
+		h.explained[revision] = true
 		// The system only carries values over; that is nobody's choice.
 		if c.Actor != "system" {
 			evidence.of(c.Key).set(revision, at, c.Actor == "owner")
@@ -388,7 +404,7 @@ func (h *settingHistory) readEvents(ctx context.Context, tx *sql.Tx, projectID s
 
 // readWebChoices adds the owner's Web Board edits that saved the value a setting
 // already had. They leave a receipt but no change in the history.
-func readWebChoices(ctx context.Context, tx *sql.Tx, projectID string, evidence settingEvidences) error {
+func (h *settingHistory) readWebChoices(ctx context.Context, tx *sql.Tx, projectID string, evidence settingEvidences) error {
 	rows, err := tx.QueryContext(ctx, `SELECT json_extract(intent,'$.key'), json_extract(receipt,'$.revision'), created FROM web_settings_actions
 		WHERE project_id=? AND owner='owner' AND status='applied' AND json_extract(intent,'$.op')='settings/set' ORDER BY created, rowid`, projectID)
 	if err != nil {
@@ -401,6 +417,7 @@ func readWebChoices(ctx context.Context, tx *sql.Tx, projectID string, evidence 
 		if err := rows.Scan(&key, &revision, &created); err != nil {
 			return err
 		}
+		h.explained[revision] = true
 		at := time.Unix(created, 0)
 		for _, key := range webChoiceKeys(key) {
 			e := evidence.of(key)
