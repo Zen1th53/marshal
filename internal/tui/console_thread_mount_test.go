@@ -79,7 +79,7 @@ func TestConsoleThreadMountLaunchAndExit(t *testing.T) {
 	fake.events <- chattransport.Event{Kind: chattransport.EventExit, TurnID: id, Text: "session ended"}
 	chatWaitFor(t, "interrupted turn", func() bool { return strings.Contains(mountedThreadFrame(w), "Turn interrupted") })
 	consoleViewCommand(t, w, t.Context(), "/view board")
-	if w.consoleMount != nil || old.workspace() != nil || !strings.Contains(mountedThreadFrame(w), "MARSHAL CHAT") {
+	if w.consoleMount != nil || old.workspace() != nil || !strings.Contains(mountedThreadFrame(w), "[m]") {
 		t.Fatal("leaving Console did not restore the native pane")
 	}
 	consoleViewCommand(t, w, t.Context(), "/view console")
@@ -177,7 +177,7 @@ func TestConsoleThreadMountUnavailable(t *testing.T) {
 	w.focusNativeChat(true)
 	statusPress(t, w, "x")
 	frame := mountedThreadFrame(w)
-	if !strings.Contains(frame, "MARSHAL CHAT") || strings.Contains(frame, "Transcript unavailable") || w.consoleThreadDraft() != "x" {
+	if !strings.Contains(frame, "[m]") || strings.Contains(frame, "Transcript unavailable") || w.consoleThreadDraft() != "x" {
 		t.Fatal("untapped provider lost its pane or input")
 	}
 	w.stopNativeChat()

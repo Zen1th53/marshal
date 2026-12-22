@@ -9,9 +9,8 @@ import "slices"
 // Rect is a block of terminal cells, zero-based, X across and Y down.
 type Rect struct{ X, Y, W, H int }
 
-// Mode is what else shares the Board's terminal. The caller derives it from
-// tmux: the Board is in Split when its pane is narrower than its window,
-// because the Marshal chat has been joined beside it.
+// Mode is what else shares the Board's terminal. The Board is
+// in Split while the Marshal chat is drawn beside it.
 type Mode string
 
 const (
@@ -148,7 +147,7 @@ func (l Layout) Overlay(depth int) Rect {
 const MinChat = 40
 
 // SplitWidths divides a window between the Marshal chat (left) and the Board
-// (right), 50/50 around tmux's one-cell border. When the Board's half would be
+// (right), 50/50 around a one-cell border. When the Board's half would be
 // narrower than MinSplit but the chat can spare the difference and stay at
 // least MinChat wide, the Board gets exactly MinSplit. ok is false when the
 // Board still cannot reach MinSplit.
@@ -164,7 +163,7 @@ func SplitWidths(windowCols int) (marshal, board int, ok bool) {
 // WithoutVitals is l with its vitals row taken out: every pane, rule and the
 // body move up one row and the layout is one row shorter. The caller lays out
 // one row more than it has and calls this when the vitals row is painted
-// elsewhere — Marshal's tmux status line, full width above every pane — so
+// elsewhere — at full width above the chat and the Board — so
 // the Board keeps the geometry it has at that size and only loses the row.
 // A layout with no vitals row comes back unchanged.
 func (l Layout) WithoutVitals() Layout {

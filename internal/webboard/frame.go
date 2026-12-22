@@ -427,12 +427,23 @@ type ConsoleStatus struct {
 	Tokens *int64 `json:"tokens,omitempty"`
 	// Rate is the Marshal chat's output tokens per second of model time;
 	// 0 is a measured speed below one ("<1 t/s").
-	Rate           *int          `json:"rate,omitempty"`
+	Rate *int `json:"rate,omitempty"`
+	// Turn is the Marshal chat's newest turn.
+	Turn           *TurnStatus   `json:"turn,omitempty"`
 	Limits         *LimitsStatus `json:"limits,omitempty"`
 	Resets         *ResetsStatus `json:"resets,omitempty"`
 	LimitsStale    bool          `json:"limitsStale,omitempty"`
 	ThermalGuard   bool          `json:"thermalGuard,omitempty"`
 	CoreCopyNotice string        `json:"coreCopyNotice,omitempty"`
+}
+
+// TurnStatus is the turn element. While endedAt is absent the turn runs, and
+// the page counts from startedAt. firstWords is ready text, absent while there
+// are none or when their time is not known.
+type TurnStatus struct {
+	StartedAt  string `json:"startedAt"`
+	EndedAt    string `json:"endedAt,omitempty"`
+	FirstWords string `json:"firstWords,omitempty"`
 }
 
 // LimitsStatus is the limits element at three widths. timed is whether full
@@ -484,6 +495,9 @@ func consoleFrame(c vm.Console) *Console {
 	}
 	if t := s.Tasks; t != nil {
 		out.Status.Tasks = &TaskProgress{Done: t.Done, Total: t.Total, Built: t.Built, Failed: t.Failed}
+	}
+	if t := s.Turn; t != nil {
+		out.Status.Turn = &TurnStatus{StartedAt: stamp(t.StartedAt), EndedAt: stamp(t.EndedAt), FirstWords: vm.FirstWordsText(t.FirstWords)}
 	}
 	if l := s.Limits; l != nil {
 		out.Status.Limits = &LimitsStatus{Full: l.Full, Medium: l.Medium, Short: l.Short, Stale: l.Stale, Timed: l.Timed,

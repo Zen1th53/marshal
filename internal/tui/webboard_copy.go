@@ -2,9 +2,6 @@ package tui
 
 import (
 	"context"
-	"encoding/base64"
-	"errors"
-	"fmt"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -89,11 +86,5 @@ func copyToClipboard(w *Workspace, text string) (bool, error) {
 			}
 		}
 	}
-	if w.terminal == nil || w.terminal.out == nil || !w.terminal.IsTerminal() {
-		return false, errors.New("no clipboard")
-	}
-	if _, err := fmt.Fprintf(w.terminal.out, "\x1b]52;c;%s\x07", base64.StdEncoding.EncodeToString([]byte(text))); err != nil {
-		return false, err
-	}
-	return false, nil
+	return false, w.terminal.SendCopy(text)
 }

@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"fmt"
 	"math"
 	"time"
 
@@ -76,7 +77,9 @@ type ConsoleStatus struct {
 	// Tokens is the context size of the Marshal chat's last turn.
 	Tokens *int64
 	// Rate is the Marshal chat's speed as RateFigure gives it.
-	Rate           *int          `json:",omitempty"`
+	Rate *int `json:",omitempty"`
+	// Turn is how long the Marshal chat's newest turn runs, or took.
+	Turn           *TurnTime     `json:",omitempty"`
 	Limits         *LimitsStatus `json:",omitempty"`
 	Resets         *ResetsStatus `json:",omitempty"`
 	LimitsStale    bool
@@ -131,6 +134,9 @@ func ProjectConsole(b Board) Console {
 		c.Status.Tokens = &tokens
 	}
 	c.Status.Rate = RateFigure(b.Marshal.Rate)
+	if t := b.Marshal.Turn; t != nil && !t.StartedAt.IsZero() {
+		c.Status.Turn = t
+	}
 	c.Status.Limits, c.Status.Resets = limitsStatus(b)
 	if pct := b.Marshal.ContextPct; b.Marshal.ContextWindow > 0 && pct >= 0 && pct <= 100 {
 		c.Status.ContextPct = &pct
@@ -153,6 +159,57 @@ func RateFigure(rate *float64) *int {
 		n = int(math.Round(*rate))
 	}
 	return &n
+}
+
+// TurnTime is the times of one turn. A zero EndedAt means that it still runs.
+type TurnTime struct {
+	StartedAt, EndedAt time.Time
+	// FirstWords is how long the first words of the answer took; nil while
+	// none came, or when that was not measured.
+	FirstWords *time.Duration
+}
+
+// Took is how long the turn runs at now, or took, in whole seconds. Each time
+// is cut to its second first, so that a client with the frame's times counts
+// the same.
+func (t TurnTime) Took(now time.Time) time.Duration {
+	if !t.EndedAt.IsZero() {
+		now = t.EndedAt
+	}
+	return max(0, now.Truncate(time.Second).Sub(t.StartedAt.Truncate(time.Second)))
+}
+
+// TurnText is the turn element with the first words, and without them.
+func TurnText(t TurnTime, now time.Time) (full, short string) {
+	short = turnLength(t.Took(now))
+	if words := FirstWordsText(t.FirstWords); words != "" {
+		return short + " · " + words, short
+	}
+	return short, short
+}
+
+// FirstWordsText says how long the first words took; empty when unknown.
+func FirstWordsText(d *time.Duration) string {
+	switch {
+	case d == nil || *d < 0:
+		return ""
+	case *d < time.Minute:
+		// Rounded down like the seconds beside it: never longer than the turn.
+		return fmt.Sprintf("first words %d.%ds", *d/time.Second, *d%time.Second/(100*time.Millisecond))
+	}
+	return "first words " + turnLength(*d)
+}
+
+// turnLength is 5s, 1m 05s or 1h 02m 05s.
+func turnLength(d time.Duration) string {
+	h, m, s := int(d/time.Hour), int(d%time.Hour/time.Minute), int(d%time.Minute/time.Second)
+	switch {
+	case h > 0:
+		return fmt.Sprintf("%dh %02dm %02ds", h, m, s)
+	case m > 0:
+		return fmt.Sprintf("%dm %02ds", m, s)
+	}
+	return fmt.Sprintf("%ds", s)
 }
 
 // StatusNow is the time the status line counts from. Whole seconds, so that

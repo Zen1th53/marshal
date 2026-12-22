@@ -65,6 +65,7 @@ type consoleThreadLog struct {
 	over   bool // the end of an endless turn is left out
 	queue  *control.MessageQueue
 	facts  *control.SessionFacts
+	turn   journalTurn // the times of the newest one
 }
 
 // consoleThreadLogs numbers the logs, so that two chat launches never share

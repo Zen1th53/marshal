@@ -69,6 +69,7 @@ func StatusLabels() map[string]string {
 		"limits": "Limits",
 		"rate":   "Model speed (t/s)",
 		"resets": "Who resets next",
+		"turn":   "Turn time",
 		"host":   "CPU and temperature",
 		"time":   "Time",
 	}
@@ -91,5 +92,5 @@ func TerminalStatusDropOrder(compactMode bool) []string {
 }
 
 func statusDropPrefix() []string {
-	return []string{"rate", "time", "tokens", "plan", "path", "branch", "ctx", "task", "resets", "limits", "engine"}
+	return []string{"rate", "time", "turn", "tokens", "plan", "path", "branch", "ctx", "task", "resets", "limits", "engine"}
 }
