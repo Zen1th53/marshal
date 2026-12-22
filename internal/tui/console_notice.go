@@ -16,10 +16,22 @@ func (w *Workspace) consoleOwnsKeys() bool {
 // shows in its footer. The Console shows it above the prompt and stays on
 // screen, since it is the Console that takes the next key.
 func (c *consoleStatus) answerRows(v boardVisual, home console.View) []string {
+	if v.quit != "" {
+		return c.quitRows(v, home)
+	}
 	if v.status == "" || v.statusInput || v.status == consoleViewNote {
 		return nil
 	}
 	rows := v.wrapRows(cleanBoard(StripANSI(v.status)), v.statusTone, home.Cols, home.Rows)
+	return rows[:min(len(rows), max(0, home.Rows-4))]
+}
+
+// quitRows is the open leave question, asked above the prompt.
+func (c *consoleStatus) quitRows(v boardVisual, home console.View) []string {
+	if v.quit == "" {
+		return nil
+	}
+	rows := v.wrapRows(cleanBoard(StripANSI(v.quit)), "accent", home.Cols, home.Rows)
 	return rows[:min(len(rows), max(0, home.Rows-4))]
 }
 

@@ -26,6 +26,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/startup"
@@ -492,6 +493,8 @@ type Workspace struct {
 	arch       archViewState
 	archWake   chan struct{}
 	archSource archViewSource
+	// deliveryStatus replaces the runtime's verified delivery in tests.
+	deliveryStatus func(runID string) (permission.Request, bool)
 	// archCardLink keeps the card's one-use link across paints.
 	archCardLink architectureCardLinkState
 	// boardHelp is set while the help overlay (?) is open over the Board.

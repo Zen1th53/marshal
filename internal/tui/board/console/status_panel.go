@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/rivo/uniseg"
 )
 
 // Panel returns the editor rectangle within the available conversation area
@@ -27,7 +28,28 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 		inside++
 	}
 	labels := vm.StatusLabels()
-	values := v.values(b)
+	r := v.values(b)
+	values := r.text
+	// Preview each switch independently, even when the other one is off.
+	previewWidth := inside - 32
+	for _, tier := range []vm.StatusTier{vm.StatusMedium, vm.StatusShort} {
+		if uniseg.StringWidth(values["limits"]) <= previewWidth && uniseg.StringWidth(values["resets"]) <= previewWidth {
+			break
+		}
+		limits, resets, _ := v.quota(r.status, tier, false)
+		if uniseg.StringWidth(values["limits"]) > previewWidth {
+			values["limits"] = limits
+		}
+		if uniseg.StringWidth(values["resets"]) > previewWidth {
+			values["resets"] = resets
+		}
+	}
+	if uniseg.StringWidth(values["task"]) > previewWidth {
+		values["task"] = r.shortTask + r.workers
+	}
+	if uniseg.StringWidth(values["task"]) > previewWidth {
+		values["task"] = r.shortTask
+	}
 	if h < 5 || inside < 6 {
 		title := "Status line"
 		if v.Selected >= 0 && v.Selected < len(layout) {

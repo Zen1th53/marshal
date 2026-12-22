@@ -29,9 +29,9 @@ var shippedPaletteAllowList = []string{
 }
 
 // shippedPaletteRunRows are the families of rows a run adds to the live
-// palette since v0.9.4: one inspector and one model change per task, and one
-// row per worker pane.
-var shippedPaletteRunRows = []string{"task.details/", "task.model/", "worker.pane/"}
+// palette since v0.9.4: one inspector and one model change per task, one
+// row per worker pane, and the steps a Manual task may take now.
+var shippedPaletteRunRows = []string{"task.details/", "task.model/", "worker.pane/", "manual.build/", "manual.review/", "manual.merge/", "manual.return/"}
 
 func TestShippedPaletteAllowList(t *testing.T) {
 	check := func(name string, actions []PaletteAction) {

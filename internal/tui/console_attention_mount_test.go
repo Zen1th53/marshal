@@ -23,6 +23,7 @@ func mountTestAttention(w *Workspace) *consoleStatus {
 
 func TestConsoleAttentionMountHome(t *testing.T) {
 	w := consoleStatusWorkspace(t)
+	w.v2m.running = true // no provider check: its result is one more waiting line
 	dvInbox(w, "one.example", "two.example")
 	c := mountTestAttention(w)
 	for _, size := range []struct {

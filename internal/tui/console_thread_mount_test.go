@@ -26,7 +26,7 @@ func mountThreadChat(t *testing.T, fake *fakeChatTransport) *Workspace {
 	consoleThreadAttach(t, w, runtime.ProjectRoot(), fake)
 	t.Cleanup(w.stopNativeChat)
 	consoleViewCommand(t, w, t.Context(), "/view console")
-	if frame := mountedThreadFrame(w); !strings.Contains(frame, "Transcript unavailable") || !strings.Contains(frame, "TYPE") {
+	if frame := mountedThreadFrame(w); !strings.Contains(frame, "No messages in this chat yet.") || !strings.Contains(frame, "TYPE") {
 		t.Fatalf("missing empty transcript or prompt:\n%s", frame)
 	}
 	return w

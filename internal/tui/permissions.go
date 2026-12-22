@@ -295,11 +295,14 @@ func (w *Workspace) runBoardInbox(p *MarshalPanel, now time.Time) ([]boardmodel.
 	var phase vm.Finalization
 	if p != nil && runState(p.run, p.Board) == marshal.Verifying && !p.Stopped && !p.Board.Run.UserPaused {
 		phase = vm.FinalCheck
+		status := w.deliveryStatus
 		w.mu.RLock()
-		runtime := w.runtime
+		if status == nil && w.runtime != nil {
+			status = w.runtime.OwnerDeliveryStatus
+		}
 		w.mu.RUnlock()
-		if runtime != nil {
-			request, confirmed := runtime.OwnerDeliveryStatus(p.RunID)
+		if status != nil {
+			request, confirmed := status(p.RunID)
 			switch {
 			case confirmed:
 				phase = vm.Delivering
