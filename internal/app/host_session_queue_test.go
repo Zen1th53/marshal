@@ -306,49 +306,71 @@ func TestSessionQueueStop(t *testing.T) {
 	}
 }
 
-// Stop and Next at the same moment: either nothing is sent, or what was sent is
-// interrupted. The agent is never left working.
-func TestSessionQueueStopAgainstNext(t *testing.T) {
+// The owner acts at the same moment as Next. Either nothing is sent, or the
+// owner is told that it was too late, and a stop interrupts what was sent. That
+// is an ordinary outcome for Next, not an error.
+func TestSessionQueueOwnerAgainstNext(t *testing.T) {
 	ctx := context.Background()
-	h := newQueueHost(t, chattransport.Capabilities{Interrupt: true})
-	sent := 0
-	for round := range 40 {
-		id := fmt.Sprintf("m%d", round)
-		h.add(id)
-		start := make(chan struct{})
-		var group sync.WaitGroup
-		group.Go(func() {
-			<-start
-			if _, err := h.next(); err != nil && !errors.Is(err, hostlog.ErrNoMessage) {
-				t.Error(err)
+	for name, act := range map[string]func(*queueHost, string) error{
+		"stop": func(h *queueHost, _ string) error { return h.queue.Stop(ctx, h.driver) },
+		"edit": func(h *queueHost, id string) error {
+			_, err := h.queue.Edit(ctx, id, 1, "edited")
+			return err
+		},
+		"remove": func(h *queueHost, id string) error {
+			_, err := h.queue.Remove(ctx, id, 1)
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newQueueHost(t, chattransport.Capabilities{Interrupt: true})
+			sent := 0
+			for round := range 60 {
+				id := fmt.Sprintf("m%d", round)
+				h.add(id)
+				start := make(chan struct{})
+				var group sync.WaitGroup
+				var acted error
+				group.Go(func() {
+					<-start
+					if _, err := h.next(); err != nil && !errors.Is(err, hostlog.ErrNoMessage) {
+						t.Error(err)
+					}
+				})
+				group.Go(func() {
+					<-start
+					// Reach every moment of the send, whatever the disk's speed.
+					time.Sleep(time.Duration(round) * 50 * time.Microsecond)
+					acted = act(h, id)
+				})
+				close(start)
+				group.Wait()
+				h.observe()
+				m := h.queued(id)
+				under := m.State == hostlog.MessageAcknowledged || m.State == hostlog.MessageCompleted
+				if under {
+					sent++
+				}
+				if name == "stop" {
+					if acted != nil || m.State != hostlog.MessageCompleted && !(m.State == hostlog.MessageIntent && m.Held) {
+						t.Fatalf("%s is %s, held %v, %v", id, m.State, m.Held, acted)
+					}
+				} else if edited := m.Message == id+"#2"; under && !edited != errors.Is(acted, hostlog.ErrMessageState) || !under && acted != nil {
+					t.Fatalf("%s is %s as %q, %v", id, m.State, m.Message, acted)
+				}
+				if m.State == hostlog.MessageIntent {
+					if _, err := h.queue.Remove(ctx, id, m.Revision); err != nil {
+						t.Fatal(err)
+					}
+				}
+				h.finish()
 			}
+			if got := len(h.provider.Received()); got != sent {
+				t.Errorf("the provider got %d messages, the queue says %d", got, sent)
+			}
+			t.Logf("%d of 60 were sent", sent)
 		})
-		group.Go(func() {
-			<-start
-			// Reach every moment of the send, whatever the disk's speed.
-			time.Sleep(time.Duration(round) * 100 * time.Microsecond)
-			if err := h.queue.Stop(ctx, h.driver); err != nil {
-				t.Error(err)
-			}
-		})
-		close(start)
-		group.Wait()
-		h.observe()
-		switch m := h.queued(id); {
-		case m.State == hostlog.MessageCompleted:
-			sent++
-		case m.State == hostlog.MessageIntent && m.Held:
-			if _, err := h.queue.Remove(ctx, id, m.Revision); err != nil {
-				t.Fatal(err)
-			}
-		default:
-			t.Fatalf("%s is %s, held %v", id, m.State, m.Held)
-		}
 	}
-	if got := len(h.provider.Received()); got != sent {
-		t.Errorf("%d messages were sent and %d interrupted", got, sent)
-	}
-	t.Logf("%d of 40 were sent before the stop", sent)
 }
 
 func TestSendNow(t *testing.T) {

@@ -133,6 +133,9 @@ func (q *SessionQueue) send(ctx context.Context, driver chattransport.SessionDri
 		return q.steer(ctx, driver, m)
 	}
 	_, sent := q.outbox.Deliver(ctx, driver, generation, m.Message)
+	if errors.Is(sent, hostlog.ErrMessageState) {
+		sent = nil // the owner was faster; the message below says what is true now
+	}
 	q.step("delivered")
 
 	ctx, cancel := saveContext(ctx)
