@@ -173,9 +173,6 @@ func (w *Workspace) runOwnerCommand(ctx context.Context, request string, op cont
 		w.hostCommands.withdraw(c.Cancels)
 		return doneCommand(""), nil
 	}
-	if c.Session != w.sessionID {
-		return refusedCommand("This window shows another session than the Marshal host. Nothing was run."), nil
-	}
 	if c.Pressed.Before(w.hostCommands.started) {
 		return control.OwnerCommandResult{Status: app.OwnerCommandLost}, nil
 	}
@@ -197,6 +194,10 @@ func (w *Workspace) runOwnerCommand(ctx context.Context, request string, op cont
 			return refusedCommand(plainCommandError("That", err)), nil
 		}
 		return doneCommand(text), nil
+	}
+	// A card above is the host's own, whichever session the window shows.
+	if c.Session != w.sessionID {
+		return refusedCommand("This window shows another session than the Marshal host. Nothing was run."), nil
 	}
 	name, place, known := commandPlaceOf(c.Line)
 	if !known || place != runsInHost || name != string(op.Command) {

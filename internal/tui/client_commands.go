@@ -190,7 +190,9 @@ var (
 func (h *CommandHandler) inHost(ctx context.Context, line string) (answer string, err error, handled bool) {
 	w := h.ws
 	// What the Marshal proposes is decided by the Board that has the work.
-	if w == nil || !w.attachedWindow() || isAutomaticProposalContext(ctx) {
+	// A window of another session has goals of its own: it plans them through the
+	// host with its own session, and the host's Board cannot speak for it.
+	if w == nil || !w.attachedWindow() || w.sessionID != hostSession || isAutomaticProposalContext(ctx) {
 		return "", nil, false
 	}
 	name, place, known := commandPlaceOf(line)

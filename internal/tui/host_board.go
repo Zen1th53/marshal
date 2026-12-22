@@ -23,12 +23,16 @@ type HostBoard struct {
 	once      sync.Once
 }
 
+// hostSession is the session of the host's Board, and of every window that was
+// not opened by the name of another one.
+const hostSession = "default-session"
+
 func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.ExecutionHost) (*HostBoard, error) {
 	if runtime == nil || host == nil || !runtime.IsLifecycleOwner() {
 		return nil, model.ErrUnavailable
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	w := NewWorkspace(runtime.Store(), runtime.ProjectID(), "default-session")
+	w := NewWorkspace(runtime.Store(), runtime.ProjectID(), hostSession)
 	w.workDir = runtime.ProjectRoot()
 	w.out = io.Discard
 	w.uiEvents = make(chan func(), 64)

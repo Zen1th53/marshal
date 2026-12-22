@@ -190,7 +190,7 @@ func (w *Workspace) openArchitectureFrom(ctx context.Context, digest string) {
 	// The answer is set first: the page may open before marshalArchitecture
 	// returns, and its clear must find this text to remove.
 	w.memoryAnswer(architectureOpening, false)
-	if w.attachedWindow() {
+	if w.attachedWindow() && w.sessionID == hostSession {
 		w.startBackground(ctx, func(ctx context.Context) {
 			answer, err, _ := w.cmd.inHost(ctx, "/marshal architecture")
 			if err != nil {
