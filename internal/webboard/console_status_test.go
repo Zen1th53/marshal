@@ -26,7 +26,20 @@ func TestConsoleStatus(t *testing.T) {
 	if err != nil {
 		t.Skip("node is needed for page interaction checks")
 	}
-	if out, err := exec.Command(node, "testdata/console-status.cjs").CombinedOutput(); err != nil {
+	// The Board's own frames, one account per provider first, so that the
+	// page is checked against the texts and times it really gets.
+	var frames []Frame
+	for _, several := range []bool{false, true} {
+		b := limitsBoard(several)
+		b.Top.Workers, b.Lanes.Max = 3, 12
+		b.Plan.Done, b.Plan.Total = 2, 4
+		b.Marshal.Model, b.Marshal.Effort, b.Marshal.Rate = "one", "high", new(41.6)
+		b.Marshal.ContextUsed, b.Marshal.ContextWindow, b.Marshal.ContextPct = 82000, 200000, 41
+		frames = append(frames, FromBoard(b))
+	}
+	cmd := exec.Command(node, "testdata/console-status.cjs")
+	cmd.Env = append(cmd.Environ(), "STATUS_FRAMES="+wire(t, frames))
+	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("Console status: %v\n%s", err, out)
 	}
 }

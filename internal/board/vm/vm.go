@@ -407,6 +407,9 @@ type Approval struct {
 type Lanes struct {
 	Items  []Lane
 	Limits string // "limit claude 4 · agy 4 · total 12"
+	// Max is the most workers that can run at once, all providers together;
+	// 0 unknown.
+	Max int
 }
 
 // Task is one plan task row.

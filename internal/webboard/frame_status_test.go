@@ -109,6 +109,23 @@ func TestFrameUnknownStaysAbsent(t *testing.T) {
 	}
 }
 
+// The most workers at once is a number of its own, absent when unknown, and
+// a new one is sent.
+func TestFrameMostWorkers(t *testing.T) {
+	b := limitsBoard(false)
+	if got := wire(t, FromBoard(b).Lanes); strings.Contains(got, `"max"`) {
+		t.Errorf("an unknown maximum is sent: %s", got)
+	}
+	before := string(frameKey(t, b))
+	b.Lanes.Max = 12
+	if got := wire(t, FromBoard(b).Lanes); !strings.Contains(got, `"max":12`) {
+		t.Errorf("the maximum is not sent: %s", got)
+	}
+	if string(frameKey(t, b)) == before {
+		t.Error("another maximum sends no frame")
+	}
+}
+
 // An idle Board sends no frame because a countdown moved on: the page moves
 // it from the times in the frame. A new figure, a passed reset or an account
 // that changed is sent.
