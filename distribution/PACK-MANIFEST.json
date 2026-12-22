@@ -24056,8 +24056,8 @@
     },
     {
       "path": "internal/webboard/page/console-attention-adapter.js",
-      "sha256": "49d6da392afe79631fb76a76c83bab88e6e0075b4924f948cad6fd70605be568",
-      "bytes": 18866
+      "sha256": "063d448847fa7d5d2bc1fd5cae129e9b5a081bda315984ee7784fceb0bee4450",
+      "bytes": 19037
     },
     {
       "path": "internal/webboard/page/console-attention.css",

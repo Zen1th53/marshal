@@ -32,7 +32,7 @@ export function attentionFrame(f) {
     const done = name => f.plan?.stages?.some(s => s.name === name && s.state === "done");
     // An outstanding review can still be live while building.
     const advanced = done("build") || done("merge") ||
-      (stage === "reqs" && f.plan?.stages?.some(s => s.name === "arch" && s.state === "current"));
+      (stage === "reqs" && f.plan?.stages?.some(s => s.name === "arch" && (s.state === "current" || s.state === "done")));
     const reviewing = f.nowLine?.architecturePending || f.review && !f.review.readOnly;
     if (stage && done(stage) && advanced && !(kind === "architecture" && reviewing)) {
       // A requirements row has its own Open id even when it repeats the
@@ -45,7 +45,10 @@ export function attentionFrame(f) {
         const attention = {kind: "inbox", remaining: inbox.lines.length - 1};
         return {...f, inbox, console: {...c, attention}};
       }
-      if (!a.remaining) return {...f, decision: undefined, console: {...c, attention: undefined}};
+      if (!a.remaining) {
+        const building = c.run === "needs-you" && f.tasks?.some(t => t.state === "building");
+        return {...f, decision: undefined, console: {...c, run: building ? "working" : c.run, attention: undefined}};
+      }
     }
   }
   // A standalone hand-in offers an optional review. Keep the bound
