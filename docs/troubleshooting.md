@@ -545,7 +545,7 @@ The readiness list shows `Workers · agy is installed but not signed in` with th
 2. Nothing else to check by hand: MARSHAL checks agy by itself (one model call, one Activity line) the next time a plan routes work to it. If that check fails, only the task that needed agy stops, with a *From you* card that says why; sign in again and retry that task. To check now, type `/provider check agy`.
 3. If a run paused for it, press `y`, then `Enter` a moment later, to do what the paused card says (retry, or move the tasks to another provider), or use the Web Board's card.
 
-The same applies to the other providers: run `claude` and sign in, run `codex login`, or run `opencode auth login`.
+The same applies to the other providers: press `g` when *From you* names one, or run `marshal claude login`, `marshal codex login` or `marshal opencode login` in a terminal.
 
 ## Marshal says this project was copied
 
