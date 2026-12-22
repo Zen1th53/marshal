@@ -50,7 +50,7 @@ func TestDiffSourcesAndChangedLines(t *testing.T) {
 	git("add", ".")
 	git("commit", "-qm", "second")
 	result := git("rev-parse", "HEAD")
-	git("switch", "-q", "main")
+	git("switch", "-qc", "merged", "main")
 	git("merge", "-q", "--no-ff", "-m", "merge topic", "topic")
 	merge := git("rev-parse", "HEAD")
 	git("switch", "-q", "topic")
