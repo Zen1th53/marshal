@@ -1,10 +1,13 @@
 package chattransport
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -43,6 +46,7 @@ type ClaudeSession struct {
 	closed    bool
 	next      uint64 // number of the next generation
 	cur       *claudeGeneration
+	totals    claudeTotals // of the last process that ended
 }
 
 // claudeGeneration is one process. ClaudeSession.mu guards the fields after the
@@ -102,7 +106,15 @@ func (d *ClaudeSession) launch(ctx context.Context, s Session) error {
 	defer cancel()
 	defer context.AfterFunc(d.life, cancel)()
 
-	once := &singleLaunch{Runner: d.runner}
+	meter := &claudeMeter{resumed: s.SessionID != ""}
+	if meter.resumed {
+		d.mu.Lock()
+		meter.last = d.totals
+		d.mu.Unlock()
+	} else {
+		meter.last = claudeTotals{known: true} // a new session counts from zero
+	}
+	once := &singleLaunch{Runner: d.runner, meter: meter}
 	claude := NewClaude(once)
 	err := claude.Start(ctx, s)
 
@@ -151,6 +163,10 @@ func (d *ClaudeSession) Resume(ctx context.Context, ref SessionRef) error {
 		d.mu.Unlock()
 		return Refuse(err)
 	}
+	// The process is reaped, so everything it wrote is counted.
+	d.mu.Lock()
+	d.totals = old.launch.meter.totals()
+	d.mu.Unlock()
 	s.SessionID = ref.ID
 	return d.launch(ctx, s)
 }
@@ -308,6 +324,7 @@ func (d *ClaudeSession) Close() error {
 }
 
 func (d *ClaudeSession) emit(o Observation) {
+	o.At = time.Now()
 	select {
 	case d.out <- o:
 	case <-d.life.Done():
@@ -355,7 +372,11 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 			g.running = ""
 		}
 		d.mu.Unlock()
-		d.emit(Observation{Generation: g.number, Turn: TurnID(e.TurnID), Call: e.ToolID, Event: &e})
+		o := Observation{Generation: g.number, Turn: TurnID(e.TurnID), Call: e.ToolID, Event: &e}
+		if e.Kind == EventResult {
+			o.Usage = g.launch.meter.next()
+		}
+		d.emit(o)
 		if e.Kind == EventToolUse {
 			release(func(h heldAsk) bool { return h.ask.ID == e.ToolID })
 		}
@@ -417,6 +438,7 @@ func (d *ClaudeSession) surface(g *claudeGeneration, native PermissionAsk, callS
 // singleLaunch lets one Claude transport start one process and keeps hold of it.
 type singleLaunch struct {
 	Runner
+	meter  *claudeMeter // reads along with the transport
 	mu     sync.Mutex
 	proc   *watchedProcess
 	writes atomic.Int64 // attempts to write to the provider
@@ -432,7 +454,8 @@ func (l *singleLaunch) Start(ctx context.Context, binary, dir string, args, env 
 	if err != nil {
 		return nil, err
 	}
-	l.proc = &watchedProcess{Process: proc, writes: &l.writes, reaped: make(chan struct{})}
+	l.proc = &watchedProcess{Process: proc, writes: &l.writes, reaped: make(chan struct{}),
+		stdout: &meteredStdout{Reader: proc.Stdout(), meter: l.meter}}
 	return l.proc, nil
 }
 
@@ -467,7 +490,10 @@ type watchedProcess struct {
 	Process
 	writes *atomic.Int64
 	reaped chan struct{}
+	stdout io.Reader
 }
+
+func (p *watchedProcess) Stdout() io.Reader { return p.stdout }
 
 // Wait is called once, by the reader of the transport.
 func (p *watchedProcess) Wait() error {
@@ -485,6 +511,137 @@ type countedStdin struct {
 func (s countedStdin) Write(b []byte) (int, error) {
 	s.writes.Add(1)
 	return s.WriteCloser.Write(b)
+}
+
+// claudeTotals are the counts of a result line. They cover every model call of
+// the session so far, helpers and secondary models included.
+type claudeTotals struct {
+	known    bool
+	session  string // empty before the first result of a new session
+	tokens   int64
+	duration int64 // model time in milliseconds
+}
+
+// claudeMeter turns the totals of result lines into the usage of single turns,
+// which is the difference between two results. The usage field of the line is no
+// substitute: it leaves out helpers, whose time the line does count.
+type claudeMeter struct {
+	mu      sync.Mutex
+	last    claudeTotals
+	resumed bool     // last comes from an earlier process
+	turns   []*Usage // one entry for each result line, until the event takes it
+}
+
+func (m *claudeMeter) totals() claudeTotals {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.last
+}
+
+// next returns the usage for the next result event, or nil when it is unknown.
+func (m *claudeMeter) next() *Usage {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.turns) == 0 {
+		return nil
+	}
+	u := m.turns[0]
+	m.turns = m.turns[1:]
+	return u
+}
+
+type claudeModelCounts map[string]struct {
+	OutputTokens *int64 `json:"outputTokens"`
+}
+
+// output adds up the output tokens of all models. ok is false when one of them
+// has no usable count.
+func (c claudeModelCounts) output() (sum int64, ok bool) {
+	for _, model := range c {
+		if model.OutputTokens == nil || *model.OutputTokens < 0 || *model.OutputTokens > math.MaxInt64-sum {
+			return 0, false
+		}
+		sum += *model.OutputTokens
+	}
+	return sum, len(c) > 0
+}
+
+// line counts one line of output. It has to agree with the parser of the
+// transport about which lines are results.
+func (m *claudeMeter) line(line []byte) {
+	var l claudeLine
+	if !bytes.Contains(line, []byte(`"result"`)) || json.Unmarshal(line, &l) != nil || l.Type != "result" {
+		return
+	}
+	var counts struct {
+		Duration *int64            `json:"duration_api_ms"`
+		Total    claudeModelCounts `json:"modelUsage"`
+		Since    claudeModelCounts `json:"model_usage_since_last_result"`
+	}
+	now := claudeTotals{session: l.SessionID}
+	if json.Unmarshal(line, &counts) == nil && counts.Duration != nil && *counts.Duration >= 0 && l.SessionID != "" {
+		now.duration = *counts.Duration
+		now.tokens, now.known = counts.Total.output()
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	last, resumed := m.last, m.resumed
+	m.last, m.resumed = now, false
+	tokens, duration := now.tokens-last.tokens, now.duration-last.duration
+	measured := now.known && last.known && (last.session == "" || last.session == now.session) && tokens >= 0 && duration >= 0
+	if resumed {
+		// Some versions go on counting after a restart and some begin again.
+		// Only the count since the last result can tell.
+		since, ok := counts.Since.output()
+		measured = measured && ok && since == tokens
+	}
+	// A turn that failed can have model time without its tokens.
+	if l.IsError || l.Subtype != "" && l.Subtype != "success" {
+		measured = false
+	}
+	var u *Usage
+	if measured {
+		u = &Usage{OutputTokens: &tokens, ModelMs: &duration}
+	}
+	m.turns = append(m.turns, u)
+}
+
+// claudeLineBytes is the longest line the transport reads.
+const claudeLineBytes = 16 << 20
+
+// meteredStdout shows the meter every line before the transport gets its end.
+type meteredStdout struct {
+	io.Reader
+	meter *claudeMeter
+	begun []byte // a line whose end has not come yet
+}
+
+func (r *meteredStdout) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	rest := b[:n]
+	for {
+		i := bytes.IndexByte(rest, '\n')
+		if i < 0 {
+			break
+		}
+		if len(r.begun) == 0 {
+			r.meter.line(rest[:i])
+		} else {
+			r.meter.line(append(r.begun, rest[:i]...))
+			r.begun = r.begun[:0]
+		}
+		rest = rest[i+1:]
+	}
+	// The transport gives up on a longer line, so its end is of no use.
+	if len(r.begun)+len(rest) <= claudeLineBytes {
+		r.begun = append(r.begun, rest...)
+	}
+	if err != nil && len(r.begun) > 0 {
+		r.meter.line(r.begun)
+		r.begun = nil
+	}
+	return n, err
 }
 
 var _ SessionDriver = (*ClaudeSession)(nil)
