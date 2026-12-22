@@ -18121,8 +18121,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_decision.go",
-      "sha256": "e0a7897b777128ed43b84ca0dcfff39844782dc361fea12643c964884c31ce11",
-      "bytes": 22017
+      "sha256": "e456cf34989f7e1fd4ec506ad71c423d68a8c9b8e81af656e7ed9af8ecc2b669",
+      "bytes": 22206
     },
     {
       "path": "internal/tui/boardv2_cards_governed_test.go",
@@ -18131,8 +18131,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_keys.go",
-      "sha256": "346347186c4f16849fde5e900e141e6906c529f94c62e334d0332066be488786",
-      "bytes": 18525
+      "sha256": "2743555f9165471ba0b55df1a1f513731f508728bfd0e9e02a7fd00f13ae4225",
+      "bytes": 18598
     },
     {
       "path": "internal/tui/boardv2_cards_owner.go",
@@ -18156,8 +18156,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_state.go",
-      "sha256": "61ddfbe970c74ca5ddb175adb6d9c91680bd84509387b01f5626f17163ccab07",
-      "bytes": 9083
+      "sha256": "09987a166abd5d2ea5e3f811e21df3da447d42b7c0836f28d6601d3641422557",
+      "bytes": 9292
     },
     {
       "path": "internal/tui/boardv2_cards_test.go",
@@ -18176,8 +18176,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_cards.go",
-      "sha256": "fe11b84f99ae36fdffcb17e4d37e1e464785a8d68018df4a5a51301874bf5933",
-      "bytes": 11876
+      "sha256": "dad26d61e7c25ce947d20de58c0dec8c7847f8a9589a56fe90c9a9e3aff7680f",
+      "bytes": 11920
     },
     {
       "path": "internal/tui/boardv2_collect_chat.go",
@@ -18540,14 +18540,24 @@
       "bytes": 4906
     },
     {
+      "path": "internal/tui/codex_account_card.go",
+      "sha256": "dd12b3b26d5b3e3fc4e80ac1ab1e6595f4645a8fe7847929bb0b72ec1e6fd054",
+      "bytes": 3108
+    },
+    {
+      "path": "internal/tui/codex_account_card_test.go",
+      "sha256": "6ad555343be9cba1f0b40c5970638f542c6f61b578b2edc3fd92cdf4ec6ef787",
+      "bytes": 9946
+    },
+    {
       "path": "internal/tui/codex_control_test.go",
       "sha256": "4eddd3390bf6b8ecb7569c093c16075fcdb233a7e1ed38ea81d2cfbacf1ba8b8",
       "bytes": 1698
     },
     {
       "path": "internal/tui/codex_home.go",
-      "sha256": "af5eda79f221c7fbfb6c80c325ef6056a2b98d9a42ca69ef0bdaa80db7b1d145",
-      "bytes": 4276
+      "sha256": "fadec6b3d4c1660cc05bc5fba64808479542d469e5f543adb6348f62bbb383d1",
+      "bytes": 4345
     },
     {
       "path": "internal/tui/codex_home_test.go",
