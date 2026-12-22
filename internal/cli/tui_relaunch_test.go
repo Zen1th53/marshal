@@ -12,17 +12,16 @@ import (
 
 func TestRelaunchArgsKeepDisplayOptionsOnly(t *testing.T) {
 	for _, c := range []struct {
-		args   []string
-		inside bool
-		want   []string
+		args []string
+		want []string
 	}{
-		{nil, true, []string{"/bin/m", "tui", telemetryChildFlag, "S-2"}},
-		{[]string{"S-1", "--no-animation", "--theme", "dark"}, false, []string{"/bin/m", "tui", "--no-animation", "--theme", "dark", "S-2"}},
-		{[]string{"--theme=light", "--no-color", "S-1"}, true, []string{"/bin/m", "tui", telemetryChildFlag, "--theme=light", "--no-color", "S-2"}},
+		{nil, []string{"/bin/m", "tui", reopenedFlag, "S-2"}},
+		{[]string{"S-1", "--no-animation", "--theme", "dark"}, []string{"/bin/m", "tui", reopenedFlag, "--no-animation", "--theme", "dark", "S-2"}},
+		{[]string{"--theme=light", "--no-color", "S-1"}, []string{"/bin/m", "tui", reopenedFlag, "--theme=light", "--no-color", "S-2"}},
 		// A native launch's arguments belonged to the session left.
-		{[]string{"--codex", "--no-color", "exec", "x"}, false, []string{"/bin/m", "tui", "S-2"}},
+		{[]string{"--codex", "--no-color", "exec", "x"}, []string{"/bin/m", "tui", reopenedFlag, "S-2"}},
 	} {
-		if got := relaunchArgs("/bin/m", c.args, "S-2", c.inside); !slices.Equal(got, c.want) {
+		if got := relaunchArgs("/bin/m", c.args, "S-2"); !slices.Equal(got, c.want) {
 			t.Errorf("relaunchArgs(%q) = %q, want %q", c.args, got, c.want)
 		}
 	}
