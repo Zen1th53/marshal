@@ -36,6 +36,8 @@ type scriptedAgent struct {
 	options  []object             // configOptions every new process starts with
 	extra    object               // more fields of the reply that opens a session
 	info     object               // agentInfo
+	cli      string               // what it prints when asked for its version
+	other    string               // the session it opens instead of the asked one
 	stuck    bool                 // it accepts choices and keeps its own
 	plain    string               // a model that has no levels
 	facts    *chattransport.Facts // said while the next Resume replaces the process
@@ -73,7 +75,10 @@ var (
 )
 
 func (a *scriptedAgent) Output(context.Context, string, ...string) ([]byte, error) {
-	return nil, errors.New("nobody asked for a version")
+	if a.cli != "" {
+		return []byte(a.cli + "\n"), nil
+	}
+	return nil, errors.New("it prints no version")
 }
 
 func (a *scriptedAgent) Start(ctx context.Context, _, _ string, args, _ []string) (chattransport.Process, error) {
@@ -394,6 +399,10 @@ func (p *agentProcess) serve(m message) {
 		a.launches[len(a.launches)-1] = in.SessionID
 		a.mu.Unlock()
 		open(in.SessionID)
+		if a.other != "" {
+			p.write(object{"id": m.ID, "result": object{"sessionId": a.other}})
+			return
+		}
 		if m.Method == "session/load" {
 			for _, u := range a.replay {
 				p.update(u)
