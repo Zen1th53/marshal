@@ -10,7 +10,12 @@ const consoleViewNote = "View: Console. /view board or /view classic leaves Cons
 // /view runs on the priority command lane. Only the terminal loop may
 // replace the attachment, including its painted decision and editor.
 func (w *Workspace) selectTerminalView(ctx context.Context, view string) (string, error) {
-	actor, _ := ctx.Value(settingsActorKey{}).(string)
+	// The person at this terminal is the owner here exactly as for
+	// /marshal settings. A command nobody typed gets no authority.
+	actor, explicit := settingsActor(ctx)
+	if !explicit && isAutomaticProposalContext(ctx) {
+		actor = ""
+	}
 	if view == "console" && (sourceOfContext(ctx) != commandSourceBoard || w.uiEvents == nil && w.screen == nil) {
 		return "Choose /view console in the terminal.", nil
 	}

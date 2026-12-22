@@ -17216,8 +17216,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "a48b5e90b3a4f45ae5d56da374c03140ae07d6d2a5226c6798029775909bc42b",
-      "bytes": 147558
+      "sha256": "539ca83f45010eeec8d34e8537ffbb72f9d581d2550c42679405a2748aa56a9f",
+      "bytes": 147501
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
@@ -17301,13 +17301,13 @@
     },
     {
       "path": "internal/tui/console_activation.go",
-      "sha256": "ff8b15b2eed8cc09533ffbe51af58cdfd4adfd10c8aa58dde40dd08e3b0ef67b",
-      "bytes": 6282
+      "sha256": "4e2d50e2f4ea22ecb9ec2faaf2e7a1e8bc68c01ebc99cf2462ec8ace358f01ab",
+      "bytes": 6466
     },
     {
       "path": "internal/tui/console_activation_test.go",
-      "sha256": "c6930e6b20bb536d9a1f18c37951cd2214075e9d45580e339f4d4d5eba7056a6",
-      "bytes": 7541
+      "sha256": "72c9de7ebdc8bb1f4907dff25882c4ea6855ce6e9be5624f6e9ea9da9f175b55",
+      "bytes": 7568
     },
     {
       "path": "internal/tui/console_attention.go",
@@ -17360,14 +17360,19 @@
       "bytes": 1232
     },
     {
+      "path": "internal/tui/console_owner_test.go",
+      "sha256": "152c129f461690ddcd7182f02eb343234551eae91662b6913bd6ed8795235d0c",
+      "bytes": 7907
+    },
+    {
       "path": "internal/tui/console_panels.go",
       "sha256": "3e65cf40843a0df163e40adb3b39e4a234437409c3033da6880900d467efb38c",
       "bytes": 10131
     },
     {
       "path": "internal/tui/console_panels_mount_test.go",
-      "sha256": "a1eaa4293317a0837e43f8eff7c6691fcdac2e67b71ce57323758f042c39a70e",
-      "bytes": 8388
+      "sha256": "70c0586d512f92020c12956261a3381f54afb27ac151505f7bb5e3b5fa3b7d11",
+      "bytes": 8457
     },
     {
       "path": "internal/tui/console_panels_test.go",
@@ -19936,8 +19941,8 @@
     },
     {
       "path": "internal/tui/settings_view.go",
-      "sha256": "3c782db593b8aefca362b02aa52a3af9eecdac28dc0c2f65cfc62a1bf87de6b7",
-      "bytes": 17191
+      "sha256": "a28d497039a81893a85a54dba80a7cc1f16586f11fac65681c831105351d83c2",
+      "bytes": 17593
     },
     {
       "path": "internal/tui/settings_view_test.go",

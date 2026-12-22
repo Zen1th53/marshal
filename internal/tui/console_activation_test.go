@@ -28,8 +28,9 @@ func TestConsoleActivationViews(t *testing.T) {
 	if w.palette.consoleStatus != nil {
 		t.Fatal("non-terminal or malformed request activated Console")
 	}
+	anonymous := context.WithValue(ctx, settingsActorKey{}, "")
 	for _, exit := range []string{"classic", "board"} {
-		consoleViewCommand(t, w, ctx, "/view Console")
+		consoleViewCommand(t, w, anonymous, "/view Console")
 		lines, _, _ := w.frameLinesFull(80, 24)
 		c := w.palette.consoleStatus
 		if c == nil || w.consoleMount != c || !strings.Contains(lines[23], "TYPE") || !w.boardVisible() {
@@ -37,7 +38,7 @@ func TestConsoleActivationViews(t *testing.T) {
 		}
 		statusPress(t, w, "\t", "S", "2")
 		if !c.editor.Open || c.actor != "" || c.notice == "" {
-			t.Fatal("absent actor did not get read-only status")
+			t.Fatal("anonymous actor did not get read-only status")
 		}
 		if _, err := os.Stat(c.path); !os.IsNotExist(err) {
 			t.Fatal("anonymous edit created preferences")
@@ -58,7 +59,7 @@ func TestConsoleActivationViews(t *testing.T) {
 
 func TestConsoleActivationAttachment(t *testing.T) {
 	w := consoleStatusWorkspace(t)
-	ctx := context.WithValue(t.Context(), settingsActorKey{}, "owner")
+	ctx := t.Context()
 	w.uiEvents = make(chan func(), 1)
 	if _, err := w.handleCommand(ctx, "/view console"); err != nil || w.palette.consoleStatus != nil || len(w.uiEvents) != 1 {
 		t.Fatal("worker did not transfer selection to the terminal loop", err)
@@ -89,7 +90,7 @@ func TestConsoleActivationAttachment(t *testing.T) {
 	}
 	consoleViewCommand(t, next, t.Context(), "/view console")
 	next.frameLinesFull(120, 40)
-	if fresh := next.consoleMount; fresh == nil || fresh.keys || fresh.actor != "" || fresh.draft != "" || fresh.attention.arm.armed {
+	if fresh := next.consoleMount; fresh == nil || fresh.keys || fresh.actor != "owner" || fresh.draft != "" || fresh.attention.arm.armed {
 		t.Fatal("reconnect inherited state")
 	}
 }

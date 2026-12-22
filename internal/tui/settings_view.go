@@ -19,6 +19,16 @@ import (
 
 type settingsActorKey struct{}
 
+// settingsActor names who a settings change is recorded for. A command given
+// on this machine without an actor is the owner's. An explicit actor, even an
+// empty one, never becomes the owner by default.
+func settingsActor(ctx context.Context) (actor string, explicit bool) {
+	if actor, explicit = ctx.Value(settingsActorKey{}).(string); explicit {
+		return actor, true
+	}
+	return "owner", false
+}
+
 func formatSettingsView(rows []settingscatalog.Row, changes []store.SettingChange) string {
 	var out strings.Builder
 	writeRow := func(r settingscatalog.Row) {

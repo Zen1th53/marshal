@@ -14,8 +14,9 @@ import (
 
 func mountPanelConsole(t *testing.T, w *Workspace, actor string) *consoleStatus {
 	t.Helper()
+	// The owner attaches as in production, without a named actor.
 	ctx := t.Context()
-	if actor != "" {
+	if actor != "owner" {
 		ctx = context.WithValue(ctx, settingsActorKey{}, actor)
 	}
 	consoleViewCommand(t, w, ctx, "/view console")
