@@ -96,6 +96,23 @@ type CommandPalette struct {
 	// refresh, when set, rebuilds the full list of actions each time the
 	// palette opens, so a row's availability is current.
 	refresh func() []PaletteAction
+	// list is set while the box shows rows of a command, such as /sessions,
+	// instead of the actions.
+	list *paletteList
+}
+
+// paletteList is what the box says around the rows of a command.
+type paletteList struct {
+	title string // instead of ACTIONS
+	hint  string // what Enter does
+	empty string // when nothing matches
+}
+
+// OpenList shows rows to choose from in place of the actions.
+func (cp *CommandPalette) OpenList(list paletteList, rows []PaletteAction) {
+	cp.Close()
+	cp.active, cp.list, cp.actions = true, &list, rows
+	cp.filter()
 }
 
 // NewCommandPalette creates a new CommandPalette with actions.
@@ -248,7 +265,7 @@ func (cp *CommandPalette) Cells(width, height int) []PaletteCell {
 
 // Open activates the command palette and resets query.
 func (cp *CommandPalette) Open() {
-	cp.active = true
+	cp.active, cp.list = true, nil
 	cp.query = make([]rune, 0)
 	cp.selected = 0
 	cp.ctx = PaletteContext{}
@@ -264,6 +281,10 @@ func (cp *CommandPalette) Open() {
 // Close dismisses the command palette.
 func (cp *CommandPalette) Close() {
 	cp.active = false
+	if cp.list != nil {
+		// The actions are read again when the palette opens.
+		cp.list, cp.actions = nil, nil
+	}
 	cp.query = nil
 	cp.selected = 0
 	cp.ctx = PaletteContext{}
@@ -294,7 +315,7 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 	case KeyEnter:
 		if len(cp.filtered) > 0 && cp.selected >= 0 && cp.selected < len(cp.filtered) {
 			action := cp.filtered[cp.selected]
-			if (action.ID == "run.resume" || action.panel != nil) && k.Burst {
+			if (action.ID == "run.resume" || action.panel != nil || cp.list != nil) && k.Burst {
 				return nil, false
 			}
 			if !action.Disabled {
@@ -348,7 +369,7 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 // disabled. The sort is stable, so one state always gives one order.
 func (cp *CommandPalette) filter() {
 	cp.panelNotice, cp.panelCount = nil, 0
-	if c := cp.consoleStatus; cp.active && c != nil && c.attention.w != nil && c.attention.w.consolePanelSession() == c {
+	if c := cp.consoleStatus; cp.active && cp.list == nil && c != nil && c.attention.w != nil && c.attention.w.consolePanelSession() == c {
 		defer cp.filterPanels(c)
 	}
 
@@ -561,6 +582,10 @@ func (cp *CommandPalette) Render(width, height int) []string {
 				cp.theme.Colorize(cp.theme.Muted, fmt.Sprintf("  type to search all %d", total)) + " "
 		}
 	}
+	if cp.list != nil {
+		titlePlain = " " + cp.list.title + " "
+		titleStyled = " " + cp.theme.Colorize(cp.theme.Marshal, cp.list.title) + " "
+	}
 	if titlePlain == "" {
 		titlePlain = " ACTIONS "
 		titleStyled = " " + cp.theme.Colorize(cp.theme.Marshal, "ACTIONS") + " "
@@ -654,7 +679,11 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			))
 		}
 	} else if len(cp.filtered) == 0 && cp.panelNotice == nil {
-		emptyMsg := "  " + cp.theme.Colorize(cp.theme.Muted, "no matching actions")
+		none := "no matching actions"
+		if cp.list != nil {
+			none = cp.list.empty
+		}
+		emptyMsg := "  " + cp.theme.Colorize(cp.theme.Muted, none)
 		lines = append(lines, fmt.Sprintf("%s %s%s",
 			cp.theme.BoxVert,
 			cp.padCell(emptyMsg, boxWidth-3),
@@ -721,13 +750,16 @@ func (cp *CommandPalette) Render(width, height int) []string {
 	} else {
 		footerText = " Enter run . Up/Dn choose . type to filter . Esc close "
 	}
+	if cp.list != nil {
+		footerText = cp.cleanText(" " + cp.list.hint + " · ↑↓ choose · type to search · Esc close ")
+	}
 	if cp.panelNotice != nil && cp.selected < 0 {
 		footerText = " Esc close "
 		if len(cp.filtered) > 0 {
 			footerText = " Up/Dn choose action . Esc close "
 		}
 	}
-	if cp.selected >= 0 && cp.selected < len(cp.filtered) && cp.filtered[cp.selected].Disabled && cp.filtered[cp.selected].Reason != "" {
+	if cp.selected >= 0 && cp.selected < len(cp.filtered) && (cp.filtered[cp.selected].Disabled || cp.list != nil) && cp.filtered[cp.selected].Reason != "" {
 		footerText = " " + cp.cleanText(cp.filtered[cp.selected].Reason) + " "
 	}
 	if maxFooter := boxWidth - 3; maxFooter > 0 && VisibleLen(footerText) > maxFooter {

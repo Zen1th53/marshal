@@ -185,7 +185,7 @@ Press **Ctrl+K** or **Space** and type to search. The five Home actions appear f
 
 - **Decide the waiting card** opens the decision, paused card or selected Inbox row and shows its own keys. On the **Accept architecture** card, Enter opens the Web Board at **Architecture**, where you can accept it.
 - **Change the Marshal** opens the provider picker after you choose a work mode. Use the arrows, `j`/`k` or a digit to select a row, then press Enter a moment later. **Change task model for <id>** opens the task's model picker when its state and edition permit it. Use `/model` for the Marshal's model and effort.
-- **Inspect task <id>** opens the task card, including its instructions, check command and latest review. In the Web Board, select a task under **Work** for its details, diff and transcript when available.
+- **Inspect task <id>** opens the task card, including its instructions, check command and latest review. **Open worker <name>** shows the live output of a running worker inside the Board; it follows the end, `k` scrolls back and `Esc` closes it. In the Web Board, select a task under **Work** for its details, diff and transcript when available.
 - **Open command completion** starts a slash command. Multi-line command results open in an answer overlay that scrolls with the arrows, `j`/`k` or the page keys. **Open the working-tree diff** runs `/diff`, and **Inspect MCP failure** opens the failure report when one exists.
 
 ### Views

@@ -1,0 +1,474 @@
+package app
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"slices"
+	"strconv"
+	"strings"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/model"
+)
+
+// This file is the list of the project's conversations and what the owner does
+// with an entry of it: continue it, start a new one, copy it, or go back to an
+// earlier message. The list has the conversations of the journal and those that
+// the provider kept from this project before.
+
+const (
+	// hostListLimit is how many conversations a client gets when it names no
+	// number.
+	hostListLimit = 200
+	// hostTitleRecords is how far from the start a first message is looked for.
+	hostTitleRecords = 50
+	// earlierPrefix starts the ID of a conversation that only the provider has.
+	// Its provider and a digest follow; the provider's own ID stays in the host.
+	earlierPrefix = "earlier-"
+)
+
+func init() {
+	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, _ control.SessionCommand, op control.ListSessions) (control.SessionReply, error) {
+		list, err := h.listConversations(ctx, op.Limit)
+		if err != nil {
+			return control.SessionReply{}, hostSessionError(err)
+		}
+		return control.SessionReply{Sessions: list}, nil
+	})
+	reply := func(entry *control.SessionEntry, err error) (control.SessionReply, error) {
+		if err != nil {
+			return control.SessionReply{}, hostSessionError(err)
+		}
+		return control.SessionReply{Session: entry}, nil
+	}
+	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, op control.NewSession) (control.SessionReply, error) {
+		return reply(h.newConversation(ctx, c.RequestID, string(op.Provider)))
+	})
+	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, _ control.ResumeSession) (control.SessionReply, error) {
+		return reply(h.continueConversation(ctx, c.Session))
+	})
+	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, _ control.CopySession) (control.SessionReply, error) {
+		return reply(h.copyConversation(ctx, c.RequestID, c.Session, ""))
+	})
+	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, op control.RewindSession) (control.SessionReply, error) {
+		return reply(h.copyConversation(ctx, c.RequestID, c.Session, op.Turn))
+	})
+}
+
+// conversations are those of this host, also before its chat was opened.
+func (h *ExecutionHost) conversations(ctx context.Context) (*HostSessions, error) {
+	return h.nativeTransport.conversations(ctx, h)
+}
+
+func (s *HostSessions) conversation(id string) (HostConversation, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.known[id]
+	return c, ok
+}
+
+func earlierID(c NativeConversation) string {
+	return earlierPrefix + providerspec.Canonical(c.Provider) + "-" + decisionInputDigest([]byte("earlier conversation"), []byte(c.ID))[:32]
+}
+
+// EarlierConversation finds a conversation of the list. The ID is empty for one
+// that only the provider has. One that is gone is model.ErrNotFound.
+func (h *ExecutionHost) EarlierConversation(ctx context.Context, id string) (HostConversation, error) {
+	sessions, err := h.conversations(ctx)
+	if err != nil {
+		return HostConversation{}, err
+	}
+	if c, ok := sessions.conversation(id); ok {
+		return c, nil
+	}
+	if rest, ok := strings.CutPrefix(id, earlierPrefix); ok {
+		provider, _, _ := strings.Cut(rest, "-")
+		inventory, err := h.runtime.nativeSessions(ctx, provider)
+		if err != nil {
+			return HostConversation{}, err
+		}
+		for _, n := range inventory.Native {
+			if earlierID(n) != id {
+				continue
+			}
+			found := HostConversation{Provider: providerspec.Canonical(n.Provider), ProviderSession: n.SourceID, Title: n.Title, At: n.UpdatedAt}
+			for _, c := range sessions.Conversations() {
+				if c.Provider == found.Provider && c.ProviderSession == found.ProviderSession {
+					return c, nil // it was continued here since the list was read
+				}
+			}
+			return found, nil
+		}
+	}
+	return HostConversation{}, fmt.Errorf("%w: there is no such conversation in this project; it may have been deleted", model.ErrNotFound)
+}
+
+func (h *ExecutionHost) listConversations(ctx context.Context, limit int) (*control.SessionList, error) {
+	if limit == 0 {
+		limit = hostListLimit
+	}
+	sessions, err := h.conversations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	inventory, err := h.runtime.nativeSessions(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	type source struct{ provider, session string }
+	kept := map[source]NativeConversation{}
+	for _, n := range inventory.Native {
+		kept[source{providerspec.Canonical(n.Provider), n.SourceID}] = n
+	}
+	list := &control.SessionList{Sessions: []control.SessionEntry{}}
+	for _, u := range inventory.Unread {
+		name, why := u.Provider, "could not be read"
+		if spec, ok := providerspec.Lookup(name); ok {
+			name = spec.Name
+		}
+		if u.NoGrant {
+			why = "may not be read yet"
+		}
+		list.Notes = append(list.Notes, control.Text(name+" history "+why))
+	}
+	for _, c := range sessions.Conversations() {
+		entry, said, err := sessions.entry(ctx, c)
+		if err != nil {
+			return nil, err
+		}
+		from := source{c.Provider, c.ProviderSession}
+		if n, ok := kept[from]; ok && c.ProviderSession != "" {
+			delete(kept, from)
+			if entry.Title == "" {
+				entry.Title = control.Text(n.Title)
+			}
+			if !said {
+				said, entry.UpdatedAt = true, n.UpdatedAt
+			}
+		}
+		// One that was opened and never used is no conversation to go back to.
+		if said || *entry.Open || entry.Recovery.State != "" {
+			list.Sessions = append(list.Sessions, entry)
+		}
+	}
+	for from, n := range kept {
+		list.Sessions = append(list.Sessions, control.SessionEntry{Session: control.Ref(earlierID(n)), Provider: control.Ref(from.provider),
+			Title: control.Text(n.Title), UpdatedAt: n.UpdatedAt})
+	}
+	list.Sessions = slices.DeleteFunc(list.Sessions, func(e control.SessionEntry) bool { return !e.Session.Valid() || !e.Provider.Valid() })
+	slices.SortFunc(list.Sessions, func(a, b control.SessionEntry) int {
+		return cmp.Or(b.UpdatedAt.Compare(a.UpdatedAt), cmp.Compare(a.Session, b.Session))
+	})
+	if len(list.Sessions) > limit {
+		list.Sessions, list.More = list.Sessions[:limit], true
+	}
+	return list, nil
+}
+
+// entry describes a conversation of the journal. said is false when nobody has
+// written in it yet.
+func (s *HostSessions) entry(ctx context.Context, c HostConversation) (entry control.SessionEntry, said bool, err error) {
+	entry = control.SessionEntry{Session: control.Ref(c.ID), Provider: control.Ref(c.Provider), Title: control.Text(c.Title), UpdatedAt: c.At,
+		Recovery: control.SessionRecovery{State: string(c.Recovery.State), Reason: control.Text(c.Recovery.Reason)}}
+	s.mu.Lock()
+	open := s.open[c.ID]
+	s.mu.Unlock()
+	running := open != nil
+	entry.Open = &running
+	if running {
+		_, back := goesBack(open.driver)
+		can := open.driver.Capabilities().Fork
+		entry.Copy, entry.Rewind = &can, &back
+	}
+	journal, err := s.Journal(ctx)
+	if err != nil {
+		return entry, false, err
+	}
+	first, err := ReadSessionTranscript(ctx, journal, hostlog.TranscriptCursor{Session: c.ID, HostEpoch: journal.HostEpoch()}, hostTitleRecords)
+	if errors.Is(err, hostlog.ErrNoSession) {
+		return entry, false, nil
+	}
+	if err != nil {
+		return entry, false, err
+	}
+	for _, r := range first.Records {
+		if r.State == "" {
+			continue
+		}
+		said = true
+		if entry.Title == "" {
+			entry.Title = control.Text(titleOfMessage(r.Turn.Text))
+		}
+	}
+	if said = said || first.CutThrough > 0 || first.Head > uint64(len(first.Records)); !said {
+		return entry, false, nil
+	}
+	last, err := journal.ReadFeedBefore(ctx, c.ID, math.MaxInt64, 1)
+	if err != nil {
+		return entry, false, err
+	}
+	if len(last.Records) > 0 {
+		entry.UpdatedAt = last.Records[len(last.Records)-1].At
+	}
+	return entry, true, nil
+}
+
+// opened is the entry of a conversation after an operation on it.
+func (h *ExecutionHost) opened(ctx context.Context, id string) (*control.SessionEntry, error) {
+	sessions, err := h.conversations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, ok := sessions.conversation(id)
+	if !ok {
+		return nil, fmt.Errorf("%w: there is no such conversation", model.ErrNotFound)
+	}
+	entry, _, err := sessions.entry(ctx, c)
+	return &entry, err
+}
+
+// requestedConversation is the ID of a conversation that a request makes. The
+// same request after a restart of the host finds what it made before.
+func requestedConversation(request string) string {
+	return "chat-" + decisionInputDigest([]byte("conversation of a request"), []byte(request))[:32]
+}
+
+// newConversation starts one. Without a provider it is the Marshal's, which the
+// Board opens with its permissions and tools.
+func (h *ExecutionHost) newConversation(ctx context.Context, request, provider string) (*control.SessionEntry, error) {
+	if provider == "" {
+		return h.openMarshalChat(ctx, "")
+	}
+	sessions, err := h.conversations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c, err := sessions.Launch(ctx, HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: provider})
+	if err != nil {
+		return nil, err
+	}
+	return h.opened(ctx, c.ID())
+}
+
+// continueConversation goes on with an earlier conversation. One that is open
+// already stays as it is: a second terminal never starts a second provider.
+func (h *ExecutionHost) continueConversation(ctx context.Context, id string) (*control.SessionEntry, error) {
+	sessions, err := h.conversations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := sessions.Session(id); err == nil {
+		return h.opened(ctx, id)
+	}
+	if c, ok := sessions.conversation(id); ok {
+		role, _, err := sessions.LaunchedAs(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if role == HostRoleSession {
+			start, err := sessions.StartAgain(c)
+			if err != nil {
+				return nil, err
+			}
+			start.Again = true // the owner asked
+			if _, err := sessions.Open(ctx, start); err != nil {
+				return nil, err
+			}
+			return h.opened(ctx, id)
+		}
+	}
+	return h.openMarshalChat(ctx, id)
+}
+
+// turnForker is a driver whose provider can copy a conversation up to the turn
+// before a message.
+type turnForker interface {
+	ForkBefore(ctx context.Context, ref chattransport.SessionRef, message string) (chattransport.SessionRef, error)
+}
+
+func goesBack(d chattransport.SessionDriver) (turnForker, bool) {
+	if hosted, ok := d.(*hostedDriver); ok {
+		d = hosted.SessionDriver
+	}
+	back, ok := d.(turnForker)
+	return back, ok
+}
+
+// copyConversation makes a new conversation with the same history and opens it.
+// With a turn it has the history before that turn, which is how the owner goes
+// back. The first conversation stays as it is, and no file is changed.
+func (h *ExecutionHost) copyConversation(ctx context.Context, request, id string, before control.Ref) (*control.SessionEntry, error) {
+	sessions, err := h.conversations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	made := requestedConversation(request)
+	if _, done := sessions.conversation(made); !done {
+		if err := sessions.fork(ctx, id, made, before); err != nil {
+			return nil, err
+		}
+	}
+	entry, err := h.continueConversation(ctx, made)
+	if err != nil {
+		return nil, fmt.Errorf("the copy was made and is in the list of conversations, but it did not open: %w", err)
+	}
+	return entry, nil
+}
+
+func (s *HostSessions) fork(ctx context.Context, id, made string, before control.Ref) error {
+	if _, ok := s.conversation(id); !ok {
+		return fmt.Errorf("%w: there is no such conversation", model.ErrNotFound)
+	}
+	c, err := s.Session(id)
+	if err != nil {
+		return fmt.Errorf("%w: open this conversation first", model.ErrUnavailable)
+	}
+	name := c.provider
+	if spec, ok := providerspec.Lookup(name); ok {
+		name = spec.Name
+	}
+	back, can := goesBack(c.driver)
+	if before == "" {
+		can = c.driver.Capabilities().Fork
+	}
+	conversation := c.State().Conversation
+	switch {
+	case !can && before == "":
+		return fmt.Errorf("%w: %s does not offer to copy this conversation", model.ErrUnavailable, name)
+	case !can:
+		return fmt.Errorf("%w: %s does not offer to go back to an earlier message in this conversation", model.ErrUnavailable, name)
+	case c.busy():
+		return fmt.Errorf("%w: the agent is still working on a message; wait for its answer or stop it first", model.ErrConflict)
+	case conversation.ProviderSession == "":
+		return fmt.Errorf("%w: nothing was said in this conversation yet", model.ErrUnavailable)
+	}
+	shown, err := s.shown(ctx, id)
+	if err != nil {
+		return err
+	}
+	ref := chattransport.SessionRef{ID: conversation.ProviderSession}
+	if before == "" {
+		ref, err = c.driver.Fork(ctx, ref)
+	} else {
+		var message string
+		if shown, message, err = cutBefore(shown, before); err == nil {
+			ref, err = back.ForkBefore(ctx, ref, message)
+		}
+	}
+	if err != nil {
+		if errors.Is(err, chattransport.ErrTurnBusy) {
+			err = fmt.Errorf("%w: %w", model.ErrConflict, err)
+		}
+		return c.outbox.maskError(err)
+	}
+	as, err := s.launchedAs(ctx, id)
+	if err != nil {
+		return err
+	}
+	if err := s.show(ctx, made, shown); err != nil {
+		return err
+	}
+	if as.Role != "" {
+		if err := s.noteLaunch(ctx, made, as); err != nil {
+			return err
+		}
+	}
+	title := conversation.Title
+	if title != "" {
+		title += " (copy)"
+	}
+	// Last, so that a copy in the list is a whole one.
+	if err := s.note(ctx, HostConversation{ID: made, Provider: conversation.Provider, ProviderSession: ref.ID, Generation: conversation.Generation, Title: title}); err != nil {
+		return err
+	}
+	return s.mark(ctx, made, max(conversation.Generation, 1), hostlog.CheckpointEnded, "")
+}
+
+// shown reads the whole displayed transcript of a conversation.
+func (s *HostSessions) shown(ctx context.Context, id string) ([]hostlog.TranscriptRecord, error) {
+	journal, err := s.Journal(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var all []hostlog.TranscriptRecord
+	cursor := hostlog.TranscriptCursor{Session: id, HostEpoch: journal.HostEpoch()}
+	for {
+		page, err := journal.ReadTranscript(ctx, cursor, 1000)
+		if errors.Is(err, hostlog.ErrNoSession) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if page.CutThrough > 0 {
+			return nil, ErrTranscriptCut
+		}
+		all = append(all, page.Records...)
+		if cursor = page.Next; cursor.Seq >= page.Head || len(page.Records) == 0 {
+			return all, nil
+		}
+	}
+}
+
+// cutBefore leaves out a turn and everything after it. It also returns the ID
+// under which the provider got the message of that turn; see beginTurn.
+func cutBefore(shown []hostlog.TranscriptRecord, turn control.Ref) (kept []hostlog.TranscriptRecord, message string, err error) {
+	earlier := map[string]bool{}
+	for i, r := range shown {
+		p, err := decodeTranscript(r)
+		if err != nil {
+			return nil, "", err
+		}
+		if p.State == "" {
+			continue
+		}
+		if journalRef(p.Turn) != turn {
+			earlier[p.Turn] = true
+			continue
+		}
+		if len(earlier) == 0 {
+			return nil, "", fmt.Errorf("%w: this is the first message; start a new conversation instead", model.ErrInvalid)
+		}
+		message = p.Turn
+		if at := strings.LastIndexByte(message, '~'); at > 0 && earlier[message[:at]] {
+			if _, no := strconv.Atoi(message[at+1:]); no == nil {
+				message = message[:at]
+			}
+		}
+		return shown[:i], message, nil
+	}
+	return nil, "", fmt.Errorf("%w: there is no such message in this conversation", model.ErrNotFound)
+}
+
+// show writes a transcript into a new conversation. What an earlier attempt of
+// the same request wrote is not written again.
+func (s *HostSessions) show(ctx context.Context, id string, records []hostlog.TranscriptRecord) error {
+	journal, err := s.Journal(ctx)
+	if err != nil {
+		return err
+	}
+	written, err := s.shown(ctx, id)
+	if err != nil {
+		return err
+	}
+	if len(written) > len(records) {
+		return fmt.Errorf("%w: an earlier attempt at this copy did not end; ask for a new one", model.ErrConflict)
+	}
+	// Ten of the largest records fit into one append.
+	for batch := range slices.Chunk(records[len(written):], 10) {
+		entries := make([]hostlog.TranscriptEntry, len(batch))
+		for i, r := range batch {
+			entries[i] = hostlog.TranscriptEntry{Shown: true, Entry: hostlog.Entry{Generation: r.Generation, Turn: r.Turn, Call: r.Call, Kind: r.Kind, Payload: r.Payload}}
+		}
+		if _, err := journal.AppendTranscript(ctx, id, entries...); err != nil {
+			return err
+		}
+	}
+	return nil
+}

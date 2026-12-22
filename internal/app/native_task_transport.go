@@ -166,6 +166,21 @@ type nativeTaskLaunch struct {
 	// held is a launch behind the startup barrier: until it is released its
 	// process exists but no worker has run.
 	held bool
+	// output is what the viewers read; copied feeds it for a native worker.
+	output    *workerOutputLog
+	copied    *governedRecorder
+	outputEnd sync.Once
+}
+
+// endOutput ends the output for its viewers once the last of it is masked. The
+// launch does not wait for that.
+func (l *nativeTaskLaunch) endOutput(over bool, exit *int) {
+	l.outputEnd.Do(func() {
+		go func() {
+			l.copied.end(nil)
+			l.output.end(over, exit)
+		}()
+	})
 }
 
 func (l *nativeTaskLaunch) end() {
@@ -182,6 +197,10 @@ func (l *nativeTaskLaunch) fail(err error) error {
 	record := task.view.Record
 	delete(n.tasks, record.ID)
 	n.mu.Unlock()
+	l.endOutput(true, nil)
+	if !l.resumed {
+		n.runtime.dropWorkerOutput(record.AttemptID)
+	}
 	if l.resumed || !l.held && record.Supervisor.PID != 0 {
 		err = errors.Join(err, task.saveAttempt(n, "failed", true))
 	} else {
@@ -239,7 +258,14 @@ func (t *NativeTaskDriver) begin(ctx context.Context, req driver.Request) (*nati
 		}
 	}
 	n.tasks[id] = task
+	attemptID = task.view.Record.AttemptID
 	n.mu.Unlock()
+	launch.output = n.runtime.workerOutput(attemptID, true)
+	launch.output.open()
+	if t.Mode() != marshal.Governed {
+		// A governed worker's output is copied where its record is written.
+		launch.copied = nativeRecorder(launch.output)
+	}
 	if err := ResetNativeAgentOutcome(opts.Root, id); err != nil {
 		return nil, launch.fail(err)
 	}
@@ -264,7 +290,10 @@ func (t *NativeTaskDriver) begin(ctx context.Context, req driver.Request) (*nati
 		n.mu.Unlock()
 		return task.saveAttempt(n, "", false)
 	})
-	launch.ctx = withWorkerAttemptID(launchCtx, task.view.Record.AttemptID)
+	if launch.copied != nil {
+		launchCtx = workerterminal.WithOutputCopy(launchCtx, launch.copied.write)
+	}
+	launch.ctx = withWorkerAttemptID(launchCtx, attemptID)
 	if opts.Configure != nil {
 		launch.driver = opts.Configure(t.inner, snapshot)
 	}
@@ -309,6 +338,13 @@ func (l *nativeTaskLaunch) adopt(h *driver.Handle) {
 		task.ended = ended
 		n.mu.Unlock()
 		_ = task.saveAttempt(n, ended, false)
+		if observed, cause, done := h.Outcome(); done {
+			exit := workerExit(observed.ExitCode, cause != nil)
+			if ended == "stopped" {
+				exit = nil
+			}
+			l.endOutput(ended != "waiting", exit)
+		}
 		if state != "" {
 			_, cause, _ := h.Outcome()
 			task.changed(n, h, cause)
@@ -330,7 +366,7 @@ func (l *nativeTaskLaunch) adopt(h *driver.Handle) {
 				}
 				// The host is closing and stops this worker.
 				end("", "stopped")
-				go func() { <-h.Done(); untrack() }()
+				go func() { <-h.Done(); untrack(); l.endOutput(true, nil) }()
 				return
 			case <-h.Done():
 				untrack()
@@ -504,6 +540,18 @@ func (n *NativeTransport) StopTask(ctx context.Context, id string) (bool, error)
 		}
 	}
 	return true, n.finishTask(task, NativeStoppedByOperator)
+}
+
+// EndTaskProcess stops exactly the process ref, for an owner who has the task
+// built again. Its run learns of the end as of any other worker's, but it is
+// not reported as a failure of the worker.
+func (n *NativeTransport) EndTaskProcess(id string, ref processgroup.Reference) error {
+	n.mu.Lock()
+	if task := n.tasks[id]; task != nil && task.view.Record.Supervisor == ref {
+		task.stopping, task.ownerStopped = true, true
+	}
+	n.mu.Unlock()
+	return processgroup.StopReference(ref)
 }
 
 func (t *NativeTaskDriver) Cancel(h *driver.Handle) error {

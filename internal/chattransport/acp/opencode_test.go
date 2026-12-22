@@ -114,6 +114,19 @@ func TestOpenCodeConforms(t *testing.T) {
 	})
 }
 
+func TestOpenCodeCopiesAConversation(t *testing.T) {
+	a := syntheticOpenCode()
+	s := openCode(t, a, OpenCodeOptions{})
+	if err := s.Start(timeout(t, patience), chattransport.Session{Binary: "opencode", Dir: "/project"}); err != nil {
+		t.Fatal(err)
+	}
+	ref, err := s.Fork(timeout(t, patience), chattransport.SessionRef{ID: "new-session"})
+	if err != nil || ref.ID != "copy-of-new-session" {
+		t.Fatalf("%v %v", ref, err)
+	}
+	sameJSON(t, a.params(t, "session/fork"), `{"sessionId":"new-session","cwd":"/project","mcpServers":[]}`)
+}
+
 func TestOpenCodeGreeting(t *testing.T) {
 	a := syntheticOpenCode()
 	s := openCode(t, a, OpenCodeOptions{Version: "1.2.3", Choices: OpenCodeChoices("maker/large#high")})
@@ -129,7 +142,7 @@ func TestOpenCodeGreeting(t *testing.T) {
 	sameJSON(t, a.params(t, "initialize"), `{"protocolVersion":1,"clientInfo":{"name":"marshal","title":"Marshal","version":"1.2.3"},
 		"clientCapabilities":{"fs":{"readTextFile":false,"writeTextFile":false},"terminal":false,
 			"elicitation":{"form":{}},"_meta":{"opencode/child-session-updates":true}}}`)
-	if c := s.Capabilities(); !c.Steer || !c.Resume || !c.Questions || !c.Pictures || !c.EmbeddedFiles || c.Fork || c.Limits || c.Compact {
+	if c := s.Capabilities(); !c.Steer || !c.Resume || !c.Questions || !c.Pictures || !c.EmbeddedFiles || !c.Fork || c.Limits || c.Compact {
 		t.Fatalf("%+v", c)
 	}
 	next(t, s)
