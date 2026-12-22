@@ -58,7 +58,8 @@ const RunNoticeModelWait = "model_wait"
 // WorkerLiveness is what Marshal can verify of one task's worker attempt.
 // Process comes from the attempt's own heartbeats and end, Turn from the
 // provider's stream events; neither is inferred from silence. LastAction is
-// one of a fixed set of words, never provider output.
+// one of a fixed set of words, never provider output; LaneActivity is what the
+// worker's masked output says, and only of a live process.
 type WorkerLiveness struct {
 	TaskID         string     `json:"task"`
 	AttemptID      string     `json:"attemptId,omitempty"`
@@ -76,6 +77,7 @@ type WorkerLiveness struct {
 type workerAttempt struct {
 	WorkerBeat
 	attemptID  string
+	output     *workerOutputLog // nil when its output is not followed
 	beaten     bool
 	turn       string
 	lastAction string
@@ -135,6 +137,7 @@ func (r *Runtime) trackWorker(ctx context.Context, runID, taskID, worker string)
 	if attemptID == "" {
 		attemptID, _ = newWorkerAttemptID()
 	}
+	output := r.workerOutput(attemptID, false)
 	g.mu.Lock()
 	now := g.clock()
 	if g.beats == nil {
@@ -143,7 +146,7 @@ func (r *Runtime) trackWorker(ctx context.Context, runID, taskID, worker string)
 	g.next++
 	id := g.next
 	delete(g.results, workerResultKey{runID, taskID})
-	g.beats[id] = &workerAttempt{WorkerBeat: WorkerBeat{RunID: runID, TaskID: taskID, Worker: worker, Started: now, Beat: now}, attemptID: attemptID, lastAction: "dispatched", lastSignal: now}
+	g.beats[id] = &workerAttempt{WorkerBeat: WorkerBeat{RunID: runID, TaskID: taskID, Worker: worker, Started: now, Beat: now}, attemptID: attemptID, output: output, lastAction: "dispatched", lastSignal: now}
 	g.mu.Unlock()
 	var once sync.Once
 	return context.WithValue(ctx, workerBeatKey{}, workerBeatHandle{g, id}), func() {
@@ -319,6 +322,9 @@ func (a *workerAttempt) liveness(now time.Time) WorkerLiveness {
 		return l
 	}
 	l.Process = ProcessLive
+	if a.output != nil {
+		l.LaneActivity = a.output.activity.Now(now)
+	}
 	if a.turn != "" {
 		l.Turn = a.turn
 	}

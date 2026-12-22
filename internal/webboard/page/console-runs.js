@@ -135,6 +135,82 @@ function createConsoleRuns(dependencies) {
     return "last task " + (l.rate === 0 ? "<1" : l.rate) + " t/s";
   }
 
+  function ago(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    return (s >= 60 ? Math.floor(s / 60) + "m " : "") + s % 60 + "s";
+  }
+
+  // What a lane's worker does now, one entry per line. A line with a clock is
+  // [text before, moment, text after]; what is not reported is not said.
+  function activity(l) {
+    const out = [];
+    if (l.doing) out.push([l.doing, l.doingSince || "", ""]);
+    if (l.mayWaitForInput) out.push(["No output for over 2 min; the command may be waiting for input", "", ""]);
+    if (l.retryAt) out.push(["retry", l.retryAt, l.notice ? " · " + l.notice : ""]);
+    else if (l.notice) out.push([l.notice, "", ""]);
+    if (l.todoTotal) out.push([`${l.todoDone || 0} of ${l.todoTotal}` + (l.todoNow ? " · " + l.todoNow : " to-dos done"), "", ""]);
+    if (l.helpers) out.push([l.helpers + (l.helpers === 1 ? " sub-agent" : " sub-agents"), "", ""]);
+    return out;
+  }
+  function clock(before, at) {
+    const now = Date.now(), then = Date.parse(at);
+    if (before === "retry") return then > now ? "retrying in " + ago(Math.ceil((then - now) / 1000)) : "retrying now";
+    return now - then >= 1000 ? " · " + ago((now - then) / 1000) : "";
+  }
+  function lanesOf(id) {
+    return (frame.lanes?.items || []).filter(l => {
+      const subject = l.reviewing ? (l.task || "").replace(/^review /, "") : l.task || "";
+      return id && (subject === id || subject.startsWith(id + " "));
+    });
+  }
+  // Under the task's title, so that a folded row says it too.
+  function liveLines(row, lanes) {
+    const lines = lanes.flatMap(activity);
+    const key = JSON.stringify(lines);
+    if (row.liveKey === key) return;
+    row.liveKey = key;
+    row.live.replaceChildren(...lines.map(([before, at, after]) => {
+      const line = node("span", "cr-live-line", before === "retry" ? "" : before);
+      if (at) {
+        const span = node("span", "", clock(before, at));
+        Object.assign(span.dataset, {before, at});
+        line.append(span, after);
+      }
+      return line;
+    }));
+    row.live.hidden = !lines.length;
+  }
+  let ticking;
+  function tick() {
+    if (document.hidden) return;
+    for (const span of list.querySelectorAll(".cr-live [data-at]")) {
+      span.textContent = clock(span.dataset.before, span.dataset.at);
+    }
+  }
+
+  // The live output is a module of its own, read with the first open sheet.
+  // Without it there is no button.
+  let output = null, asked = false;
+  function findOutput() {
+    if (asked) return;
+    asked = true;
+    import("/console-worker.js").then(module => {
+      output = module;
+      if (frame && !element.hidden) render();
+    }).catch(() => {});
+  }
+  function outputButtons(row, id, lanes) {
+    const names = output ? lanes.map(l => l.name).filter(Boolean) : [];
+    const key = JSON.stringify(names);
+    if (row.outputKey === key) return;
+    row.outputKey = key;
+    row.output.replaceChildren(...names.map(name => {
+      const open = button("", names.length > 1 ? "Live output · " + name : "Live output",
+        () => output.open(id, name, open, evGet));
+      return open;
+    }));
+  }
+
   // Keep run-wide facts out of earlier runs. Events have no task identity.
   function describe(task, historical) {
     const lanes = historical ? [] : (frame.lanes?.items || []).filter(l =>
@@ -286,13 +362,16 @@ function createConsoleRuns(dependencies) {
     const title = node("span", "cr-title");
     const state = node("span", "cr-state");
     const meta = node("span", "cr-meta");
-    toggle.append(title, state, meta);
+    const live = node("span", "cr-live");
+    live.hidden = true;
+    toggle.append(title, state, meta, live);
     const detail = node("div", "cr-detail");
     const body = node("div", "");
     const result = node("div", "cr-result");
-    detail.append(body, result, button("cr-back", "Back", () => toggle.click()));
+    const output = node("div", "cr-output");
+    detail.append(output, body, result, button("cr-back", "Back", () => toggle.click()));
     item.append(toggle, detail);
-    return {item, toggle, title, state, meta, detail, body, result};
+    return {item, toggle, title, state, meta, live, output, detail, body, result};
   }
 
   // tickLanes updates el and sig in place by frame index. Keep those
@@ -392,6 +471,9 @@ function createConsoleRuns(dependencies) {
         if (result) showEvidence(row.result, result);
       }
       workerMeta(row, join(id, task.writer, task.model, task.effort), historical ? null : frame.lanes?.items, id);
+      const lanes = historical ? [] : lanesOf(id);
+      liveLines(row, lanes);
+      outputButtons(row, id, lanes);
     }
     slide(from);
     status.textContent = message || (selected && !tasks.has(selected) ? "This task is unavailable." :
@@ -451,6 +533,9 @@ function createConsoleRuns(dependencies) {
     ghost?.remove();
     keyboardFocus = keyboard;
     element.hidden = false;
+    clearInterval(ticking);
+    ticking = setInterval(tick, 1000);
+    findOutput();
     refresh();
     if (id === undefined) {
       select(frame.tasks?.[0]?.id || "", false);
@@ -462,6 +547,7 @@ function createConsoleRuns(dependencies) {
   function close(restore, now) {
     if (element.hidden) return;
     cancel();
+    clearInterval(ticking);
     if (!now) sink();
     generation++;
     signature = undefined;
