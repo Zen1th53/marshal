@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 )
 
 // Command disables repository-selected programs, preserving the configured identity.
@@ -133,6 +135,10 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 	}
 	cmd := exec.CommandContext(ctx, binary, append(flags, args...)...)
 	cmd.Env = env
+	// A cancelled Git ends by itself first: it then removes its lock files. A
+	// killed one leaves index.lock behind, which blocks the worktree for good.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 10 * time.Second
 	return cmd, nil
 }
 

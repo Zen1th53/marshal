@@ -59,6 +59,11 @@ func (r *Runtime) closeOrphanProcess05Lane(context.Context, marshal.Run, marshal
 	return execution.ErrRunInvalid
 }
 
+// taskExecutionID is the canonical run every attempt runs in: the root.
+func taskExecutionID(root execution.ExecutionRun, _ marshal.Run, _ marshal.Task) string {
+	return root.RunID
+}
+
 func retireInterruptedLane(*marshal.Task) {}
 
 func bindPrivateProcess05Parallel(*marshal.Run, plan.ExecutionPlan) {}
