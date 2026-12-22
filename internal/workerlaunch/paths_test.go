@@ -157,7 +157,8 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 	// that the socket, not something else, was out of reach.
 	assertGate := func(t *testing.T, check error) {
 		t.Helper()
-		if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		// Removing it keeps one breach from failing the next launch path too.
+		if err := os.Remove(marker); !os.IsNotExist(err) {
 			t.Fatalf("production worker reached external owner socket: %v", err)
 		}
 		if check != nil {
@@ -188,11 +189,11 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 			t.Fatalf("verification launch control: %+v %v", control, err)
 		}
 		result, err := worker.RunVerification(ctx, directory, append([]string{client}, args...), 10*time.Second, 4096)
-		// The sandboxed verifier stops at the refused connection and reports it
-		// itself, before the client can.
+		// The sandboxed verifier refuses to create a Unix socket at all, and
+		// ends the run with its own report before the client can print one.
 		if err != nil && strings.Contains(err.Error(), "verification socket refused") {
-			if !strings.Contains(err.Error(), fmt.Sprintf("Operation:%d", syscall.SYS_CONNECT)) {
-				t.Fatalf("verifier refused something other than the connection: %v", err)
+			if !strings.Contains(err.Error(), fmt.Sprintf("socket-family-%d-", syscall.AF_UNIX)) {
+				t.Fatalf("verifier refused something other than a Unix socket: %v", err)
 			}
 			assertGate(t, socket.CheckUntouched())
 			return
