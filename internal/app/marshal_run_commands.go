@@ -78,6 +78,14 @@ func (w *runWriter) writerStep() string {
 	return w.longStep
 }
 
+// wakeWaiter has a waiting execution read the run again.
+func (w *runWriter) wakeWaiter() {
+	select {
+	case w.wake <- struct{}{}:
+	default:
+	}
+}
+
 func (w *runWriter) activeID() string {
 	w.stateMu.Lock()
 	defer w.stateMu.Unlock()
@@ -286,10 +294,7 @@ func (s *MarshalService) enqueueRunCommand(ctx context.Context, runID string, c 
 	if err = s.save(admissionCtx, runID, run, rev); err != nil {
 		return c, err
 	}
-	select {
-	case w.wake <- struct{}{}:
-	default:
-	}
+	w.wakeWaiter()
 	if !w.isActive() {
 		if err = s.drainRunCommands(ctx, runID); err != nil {
 			return c, err

@@ -2431,6 +2431,9 @@ func (w *Workspace) watchMarshalDraft(m *marshalSession, runID, root, provider, 
 				if manual, err := w.manualMode(ctx); err != nil || manual {
 					continue
 				}
+				if w.draftMustWait(ctx, m, runID, provider, root) {
+					continue
+				}
 				data, exists, err := consumeMarshalDraft(root)
 				if err != nil || !exists {
 					w.tmuxMu.Lock()
@@ -2483,13 +2486,21 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 	// Rejections are reported on the watched run: the panel and chat follow
 	// that run, and a superseding run ID exists only once the draft is in.
 	watchedRunID := runID
-	previous, snapErr := service.Snapshot(ctx, runID)
-	superseding := draftSupersedesRun(snapErr) && !app.CanEditPausedPlan(previous)
+	_, snapErr := service.Snapshot(ctx, runID)
+	draft, err := service.DraftFromProposal(data, provider)
+	superseding := draftSupersedesRun(snapErr)
+	if superseding && err == nil {
+		target, targetErr := service.PlanDraftTarget(ctx, runID, w.draftGoalID(ctx), draft)
+		if targetErr != nil {
+			w.marshalDraftRejected(m, watchedRunID, provider, "draft import unavailable", targetErr)
+			return false
+		}
+		superseding = target == app.DraftNewRun
+	}
 	if superseding {
 		runID = fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
 	}
 	packDir, packErr := service.TakePlanPack(runID)
-	draft, err := service.DraftFromProposal(data, provider)
 	if err != nil {
 		w.marshalDraftRejected(m, watchedRunID, provider, "draft validation failed", err)
 		return false
@@ -2541,6 +2552,7 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 			}
 		}
 	}
+	w.afterDraftImported(ctx, m, service, watchedRunID, runID)
 	w.RecordActivity(w.publishImportedPlan(ctx, m, service, runID, provider, run))
 	return true
 }

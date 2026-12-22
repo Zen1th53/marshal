@@ -3258,6 +3258,10 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 	if ownerDelivery {
 		op.Event.Data["owner_delivery"] = true
 	}
+	// This close verified head above; the delivery carries that fact.
+	if next.FinalCheckCommit = deliveredFinalCheck(run, checksOnly, head); next.FinalCheckCommit != "" {
+		op.Event.Data["final_check"] = "passed"
+	}
 	if manual && run.ManualVerificationCommit != head {
 		next.DeliveryKind = "manual_unverified"
 		op.Event.Data["delivery_kind"] = next.DeliveryKind
@@ -3503,7 +3507,7 @@ func (s *MarshalService) ProposeAmend(ctx context.Context, runID, reason string)
 			return MarshalDraft{}, false, policyErr
 		}
 	}
-	return d, err != nil || policyChanged || CanEditPausedPlan(run), nil
+	return d, err != nil || policyChanged || CanEditPausedPlan(run) || changesMergedWork(run, d.Tasks), nil
 }
 
 func (s *MarshalService) ApplyAmendDraft(ctx context.Context, runID, reason string, d MarshalDraft) (marshal.Run, error) {
@@ -3583,14 +3587,20 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 	if currentHead, headErr := gitMarshal(ctx, s.Repository, "rev-parse", "HEAD"); headErr == nil && run.BaseCommit != "" && strings.TrimSpace(currentHead) != run.BaseCommit {
 		headChanged = true
 	}
-	pausedAmendment := CanEditPausedPlan(run) && !manualSave
+	ownerEdit := ownerTaskEditEvent(ctx, run)
+	changesMerged := !manualSave && ownerEdit == nil && changesMergedWork(run, d.Tasks)
+	if changesMerged {
+		if err := s.planChangeBlocked(runID, run); err != nil {
+			return run, err
+		}
+	}
+	pausedAmendment := CanEditPausedPlan(run) && !manualSave || changesMerged
 	if !pausedAmendment {
 		if err := s.preflightDraft(ctx, runID, run.BaseCommit, d); err != nil {
 			return run, err
 		}
 	}
 	major := err != nil || policyChanged || pausedAmendment
-	ownerEdit := ownerTaskEditEvent(ctx, run)
 	if policyChanged {
 		run.Settings.ReviewPolicy = d.ReviewPolicy.Effective()
 		run.ReviewPolicy = marshal.NewReviewPolicySnapshot(run.Settings.ReviewPolicy, d.Plan.Graph.Digest, "", time.Time{})
