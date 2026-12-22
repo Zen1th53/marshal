@@ -67,7 +67,9 @@ type HostSessions struct {
 	decisions *HostSessionDecisions
 	known     map[string]HostConversation
 	open      map[string]*HostSession
-	leftover  error // what a dead host left and could not be settled
+	opening   *HostSessionStart // the one that launch opens on the work of a task
+	starting  []*taskFolder     // workers that are being started
+	leftover  error             // what a dead host left and could not be settled
 }
 
 // HostConversation is what the journal knows about a conversation, also of an
@@ -106,6 +108,9 @@ type HostSessionStart struct {
 	// conversation of the provider. For a known conversation it can be empty:
 	// then the recorded one is continued.
 	Session chattransport.Session
+	// Work is what a conversation of the owner's own was opened on, if that is the
+	// work of a task: no worker starts there while it is open.
+	Work taskFolder
 	// Secrets returns values to mask in what is kept; it can be nil.
 	Secrets func() []string
 	// Again is the owner's word to try once more what was refused or cut off
@@ -121,6 +126,7 @@ func newHostSessions(ctx context.Context, h *ExecutionHost) (*HostSessions, erro
 		draining: func() bool { return h.Phase() != HostServing }, now: time.Now, limitWait: DefaultQuotaResumeWait,
 		known: map[string]HostConversation{}, open: map[string]*HostSession{}}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
+	h.runtime.hostSessions.Store(s)
 	_, err := s.Journal(ctx)
 	if errors.Is(err, model.ErrNotFound) {
 		return s, nil
@@ -335,6 +341,11 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	case s.draining():
 		return nil, fmt.Errorf("%w: this Marshal host is ending and starts no conversation", model.ErrUnavailable)
 	}
+	opened, err := s.beginOpening(start)
+	if err != nil {
+		return nil, err
+	}
+	defer opened()
 	journal, err := s.openJournal(ctx, true)
 	if err != nil {
 		return nil, err
@@ -738,6 +749,7 @@ type HostSession struct {
 	provider string
 	driver   chattransport.SessionDriver
 	journal  *hostlog.Store
+	work     taskFolder
 
 	outbox     *SessionOutbox
 	queue      *SessionQueue
@@ -776,7 +788,7 @@ func newHostSession(ctx context.Context, s *HostSessions, journal *hostlog.Store
 	if start.Secrets != nil {
 		secrets = start.Secrets()
 	}
-	c := &HostSession{sessions: s, id: conversation.ID, provider: conversation.Provider, journal: journal, conversation: conversation,
+	c := &HostSession{sessions: s, id: conversation.ID, provider: conversation.Provider, journal: journal, work: start.Work, conversation: conversation,
 		wake: make(chan struct{}, 1), observed: make(chan struct{}), pumped: make(chan struct{}),
 		turns: newHostChatTurns(), asks: map[string]HostAsk{}, followers: map[*hostFollower]struct{}{}}
 	var err error
@@ -1535,7 +1547,7 @@ func (c *HostSession) processEnded(generation uint64, why string) {
 func (c *HostSession) ask(seen chattransport.Observation) {
 	ctx, cancel := saveContext(context.Background())
 	defer cancel()
-	decision, err := c.sessions.Decisions().AskProvider(ctx, c.id, "", seen)
+	decision, err := c.sessions.Decisions().Masking(c.outbox.mask).AskProvider(ctx, c.id, "", seen)
 	if errors.Is(err, hostlog.ErrDecisionEnded) {
 		return // its process is gone
 	}
@@ -1613,7 +1625,7 @@ func (c *HostSession) Decide(ctx context.Context, answer HostAnswer) error {
 	if answer.Surface == "" {
 		answer.Surface = "terminal"
 	}
-	if _, err := c.sessions.Decisions().Answer(ctx, SessionDecisionAnswer{
+	if _, err := c.sessions.Decisions().Masking(c.outbox.mask).Answer(ctx, SessionDecisionAnswer{
 		ID: answer.ID, Shown: ask.Decision.DecisionBinding, Choice: choice, Message: kept, Surface: answer.Surface,
 	}); err != nil {
 		return err

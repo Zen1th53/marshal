@@ -18,7 +18,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/processgroup"
 )
 
 // ErrNoWorkerConversation: the provider's own conversation of this worker is not
@@ -97,15 +96,8 @@ func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op con
 	if providerspec.Canonical(worker.Provider) != providerspec.Canonical(launch.Provider) {
 		return fmt.Errorf("%w: this worker is another provider's", model.ErrInvalid)
 	}
-	// Two agents never work in one folder.
-	for _, r := range records {
-		if r.RunID != worker.RunID || r.TaskID != worker.TaskID || r.Supervisor.PID <= 0 {
-			continue
-		}
-		if runs, err := processgroup.RunningReference(r.Supervisor); err != nil || runs {
-			return fmt.Errorf("%w: a worker of this task still runs; stop it first", model.ErrConflict)
-		}
-	}
+	// Open refuses while a worker of this task runs.
+	launch.RunID, launch.TaskID = worker.RunID, worker.TaskID
 	service := h.runtime.Marshal()
 	if service == nil {
 		return model.ErrUnavailable

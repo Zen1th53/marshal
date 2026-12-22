@@ -239,6 +239,18 @@ func (w *Workspace) hideHandSession() {
 	w.requestRepaint()
 }
 
+// leaveHandSession is for a conversation that the owner has closed.
+func (w *Workspace) leaveHandSession(s *handSession) {
+	w.hand.mu.Lock()
+	if w.hand.open == s {
+		w.hand.open, w.hand.shown = nil, false
+	}
+	w.hand.mu.Unlock()
+	s.cancel()
+	w.RecordActivity(fmt.Sprintf("Your own conversation with %s is closed. /sessions still has it.", s.name))
+	w.requestRepaint()
+}
+
 // follow reads what the host has about the conversation, and then all that is
 // new, until this window shows another one or closes.
 func (s *handSession) follow(ctx context.Context) {
@@ -588,6 +600,9 @@ func (s *handSession) order(ctx context.Context, line string) {
 	case "help":
 		s.note(chat.Note, s.help(facts))
 		return
+	case "end":
+		s.do(control.EndSession{}, func(control.SessionReply) { s.w.leaveHandSession(s) })
+		return
 	}
 	if slices.ContainsFunc(facts.Commands, func(c control.ProviderCommand) bool { return string(c.Name) == name }) {
 		s.mu.Lock()
@@ -635,7 +650,7 @@ func handChoices(provider, command, what string, c control.Choices) string {
 
 func (s *handSession) help(facts *control.SessionFacts) string {
 	var b strings.Builder
-	b.WriteString("Enter sends, Esc stops the answer, Ctrl+Y copies the last answer, F11 returns to Marshal.\n/model, /effort and /mode show and change what this conversation uses.")
+	b.WriteString("Enter sends, Esc stops the answer, Ctrl+Y copies the last answer, F11 returns to Marshal.\n/model, /effort and /mode show and change what this conversation uses.\n/end closes this conversation. It stays in /sessions.")
 	if len(facts.Commands) > 0 {
 		b.WriteString("\n" + s.name + "'s own commands:")
 		for _, c := range facts.Commands {

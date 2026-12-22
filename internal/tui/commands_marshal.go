@@ -234,6 +234,15 @@ func (w *Workspace) marshalSession() *marshalSession {
 // the goroutine that runs the plan.
 func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 	p = w.withManualFlowGoal(context.Background(), p)
+	if p != nil {
+		// Every window, and the background Marshal that serves the Web, gets
+		// its run here. p may be on a screen already: change a copy.
+		if cut := w.readCutOffs(context.Background(), p); len(cut) > 0 || len(p.cutOffs) > 0 {
+			shown := *p
+			shown.cutOffs = cut
+			p = &shown
+		}
+	}
 	w.mu.Lock()
 	prior := w.state.Marshal
 	w.state.Marshal = p
@@ -2890,6 +2899,11 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 	m.mu.Unlock()
 	if pending {
 		return "", errors.New("decide the proposed amendment before resuming")
+	}
+	if run, readErr := service.Snapshot(ctx, runID); readErr == nil {
+		if err := service.OwnerConversationIn(runID, run); err != nil {
+			return "", err
+		}
 	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, "")
