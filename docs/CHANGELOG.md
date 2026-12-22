@@ -10,6 +10,9 @@
 - The change card says where each affected task is: not started, running, in review, accepted, merged, stopped or cancelled. It used to call merged tasks "already running".
 - Pausing a run that is already paused answers that it is already paused, not "Stop requested."
 - A delivered Auto run records that its final check passed on the delivered commit, so the Board can say so.
+- In Manual, orders written behind “Save the goal: …” are no longer saved as part of the goal. “Save the goal: a tide command. Make one task for it and build it.” saves the goal, says what it saved, and passes the message on to the Marshal. If the goal and the orders cannot be told apart, the Marshal gets the whole message and nothing is saved.
+- In Manual, “merge order-5” in the chat works while another task builds, like `/marshal merge order-5`. The same holds for building, reviewing, dropping or accepting a named task, and a refusal gives that command's own reason.
+- In Manual, a merge is no longer refused because another task is under review. That review is repeated on the merged work.
 
 ## 1.0.8
 
