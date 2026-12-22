@@ -6296,8 +6296,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "a420fc586f1455c68f38d3f4ad64e0bf2d7d7a71f0f6351f99fd2f2b57e1fd6f",
-      "bytes": 102134
+      "sha256": "2f5d04be9dea8d628a0bf4f8358f371b6ff352a28e7423753aa28ca5ac3e9061",
+      "bytes": 102237
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -6591,8 +6591,23 @@
     },
     {
       "path": "internal/app/task_states_now.go",
-      "sha256": "e38a267a9a2161e9d4571d5896bccc9db995cc79c52175f50ce13abf8e71d4b6",
-      "bytes": 5256
+      "sha256": "bb31cc2b883f11e31d54a49bca9a7fadf864c5ea97d7f47a27258444a33399a8",
+      "bytes": 6415
+    },
+    {
+      "path": "internal/app/task_states_now_test.go",
+      "sha256": "79be7054c30049c771528400fa5a3d286e09ae3cdc822a7a2d7fa434b6f69581",
+      "bytes": 981
+    },
+    {
+      "path": "internal/app/task_states_swap_linux.go",
+      "sha256": "82f5714780740f94063d3ff52e19c7c8ea31d48a1f3b952eefd170187e70fd2c",
+      "bytes": 623
+    },
+    {
+      "path": "internal/app/task_states_swap_other.go",
+      "sha256": "34cfa139fe777b6e6289d46268360e3b448ba5cde5af35804c4116978238b64e",
+      "bytes": 200
     },
     {
       "path": "internal/app/testdata/agy_four_provider_marshal_draft.json",
@@ -18816,8 +18831,8 @@
     },
     {
       "path": "internal/tui/command_sweep_crosscut_test.go",
-      "sha256": "dcdf57a32ac391de253f69460cf683c8e2e51377a12184799a0559915463f324",
-      "bytes": 32622
+      "sha256": "90b43a6c5703b2781559d44f8e8fd0254f67ada50456b41e38d4592b7162fa01",
+      "bytes": 32772
     },
     {
       "path": "internal/tui/command_sweep_work_test.go",
@@ -26106,8 +26121,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "1713e16963f71a964bf1a72dd68953749bbdde8eabf5d14123f6fc1e080da468",
-      "bytes": 674858
+      "sha256": "e315ebc8ab7c1117dfc5350cd27d5a36089fe90ac60ba0c8dfd168e3ebe9cd80",
+      "bytes": 676434
     },
     {
       "path": "tools/extreme/prq/main_default.go",
