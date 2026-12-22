@@ -80,7 +80,7 @@ type ThreadTurn struct {
 	Blocks []ThreadBlock
 	TurnFigures
 	// Cut is CutOffWords for an interrupted turn, or empty.
-	Cut string
+	Cut string `json:",omitempty"`
 }
 
 // ThreadBlock.ID is the first observation's sequence within this session.
