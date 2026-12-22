@@ -3411,8 +3411,8 @@
     },
     {
       "path": "internal/app/marshal_direct_refill_test.go",
-      "sha256": "7b33705895f6c508df6b4cfde37dab2af34eb0328015a0e304aea3b9121d16d4",
-      "bytes": 3253
+      "sha256": "84624e767a3c4a6ab3832a0031311ce8053f417fc09734238f5ad775a37bbdcc",
+      "bytes": 4583
     },
     {
       "path": "internal/app/marshal_dispatch_default.go",
