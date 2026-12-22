@@ -26,9 +26,11 @@ func TestNewScreenOnATerminalFollowsTheEnvironment(t *testing.T) {
 			terminal := NewTerminal(strings.NewReader(""), slave)
 			out := &frameWriter{}
 			terminal.out = out
-			NewScreen(terminal).Render([]string{"one", "two"}, 20, 2, 2, 3)
-			if got := out.take(); !slices.Equal(got, []string{tc.want}) {
-				t.Fatalf("wrote %q, want %q", got, tc.want)
+			s := NewScreen(terminal)
+			s.Render([]string{"one", "two"}, 20, 2, 2, 3)
+			s.Render([]string{"one", "new"}, 20, 2, 2, 3)
+			if got := out.take(); !slices.Equal(got, []string{tc.want, diffFrameBytes}) {
+				t.Fatalf("wrote %q, want %q and then %q", got, tc.want, diffFrameBytes)
 			}
 		})
 	}

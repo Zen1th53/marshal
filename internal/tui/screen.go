@@ -35,14 +35,17 @@ type Screen struct {
 	cursorRow, cursorCol int
 	rows                 int
 	cols                 int
-	// sync wraps each painted frame in synchronizedBegin and synchronizedEnd.
-	sync bool
+	// sync wraps painted frames in synchronizedBegin and synchronizedEnd.
+	// syncTmux leaves the markers out of a change of one row or less: tmux
+	// redraws its whole pane at the end of every synchronized frame.
+	sync, syncTmux bool
 }
 
 func NewScreen(t *Terminal) *Screen {
 	return &Screen{
-		term: t,
-		sync: t != nil && t.outFd >= 0 && term.IsTerminal(t.outFd) && synchronizedOutput(os.Getenv),
+		term:     t,
+		sync:     t != nil && t.outFd >= 0 && term.IsTerminal(t.outFd) && synchronizedOutput(os.Getenv),
+		syncTmux: os.Getenv("TERM_PROGRAM") == "tmux",
 	}
 }
 
@@ -129,12 +132,11 @@ func (s *Screen) Render(lines []string, cols, rows int, cursorRow, cursorCol int
 
 	var output strings.Builder
 	paint := &Terminal{out: &output}
-	if s.sync {
-		output.WriteString(synchronizedBegin)
-	}
 	paint.HideCursor()
 
+	painted := 0
 	if s.prev == nil {
+		painted = len(lines)
 		paint.ClearScreen()
 		for i, line := range lines {
 			paint.CursorTo(i+1, 1)
@@ -146,6 +148,7 @@ func (s *Screen) Render(lines []string, cols, rows int, cursorRow, cursorCol int
 			if i < len(s.prev) && s.prev[i] == line {
 				continue
 			}
+			painted++
 			paint.CursorTo(i+1, 1)
 			fmt.Fprint(paint.out, line)
 			paint.ClearToEndOfLine()
@@ -154,10 +157,11 @@ func (s *Screen) Render(lines []string, cols, rows int, cursorRow, cursorCol int
 
 	paint.CursorTo(cursorRow, cursorCol)
 	paint.ShowCursor()
-	if s.sync {
-		output.WriteString(synchronizedEnd)
+	frame := output.String()
+	if s.sync && (!s.syncTmux || painted > 1) {
+		frame = synchronizedBegin + frame + synchronizedEnd
 	}
-	if _, err := io.WriteString(s.term.out, output.String()); err != nil {
+	if _, err := io.WriteString(s.term.out, frame); err != nil {
 		s.prev = nil
 		return
 	}

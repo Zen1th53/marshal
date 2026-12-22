@@ -67,6 +67,37 @@ func TestScreenFrameBytes(t *testing.T) {
 	}
 }
 
+// tmux redraws the whole pane at the end of a synchronized frame, so a change
+// of one row goes out as before and only larger ones are synchronized.
+func TestScreenInTmuxSynchronizesOnlyLargerFrames(t *testing.T) {
+	out := &frameWriter{}
+	s := &Screen{term: &Terminal{out: out}, sync: true, syncTmux: true}
+	for _, step := range []struct {
+		name     string
+		lines    []string
+		row, col int
+		want     string
+	}{
+		{"full frame", []string{"one", "two"}, 2, 3, synchronizedBegin + fullFrameBytes + synchronizedEnd},
+		{"one row", []string{"one", "new"}, 2, 3, diffFrameBytes},
+		{"cursor move", []string{"one", "new"}, 1, 1, "\x1b[?25l\x1b[1;1H\x1b[?25h"},
+		{"two rows", []string{"a", "b"}, 1, 1, "\x1b[?2026h\x1b[?25l\x1b[1;1Ha\x1b[K\x1b[2;1Hb\x1b[K\x1b[1;1H\x1b[?25h\x1b[?2026l"},
+	} {
+		s.Render(step.lines, 20, 2, step.row, step.col)
+		if got := out.take(); !slices.Equal(got, []string{step.want}) {
+			t.Fatalf("%s: wrote %q, want %q", step.name, got, step.want)
+		}
+	}
+	out.fail = true
+	s.Render([]string{"a", "c"}, 20, 2, 1, 1)
+	out.take()
+	out.fail = false
+	s.Render([]string{"one", "two"}, 20, 2, 2, 3)
+	if got, want := out.take(), []string{synchronizedBegin + fullFrameBytes + synchronizedEnd}; !slices.Equal(got, want) {
+		t.Fatalf("after a cut row wrote %q, want %q", got, want)
+	}
+}
+
 func TestScreenClockTickIsOneSynchronizedFrame(t *testing.T) {
 	out := &frameWriter{}
 	s := &Screen{term: &Terminal{out: out}, sync: true}
