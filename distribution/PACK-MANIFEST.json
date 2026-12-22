@@ -17806,8 +17806,8 @@
     },
     {
       "path": "internal/tui/board_guard.go",
-      "sha256": "3610cb155cb70b16328bb37c7917b07750ae5c45f5d1db4a25aaca6ef9fc32a0",
-      "bytes": 35041
+      "sha256": "efe2893220f8236d82da3aa3ff28ba75cfdb0af43df700dfea8629f1cf721c01",
+      "bytes": 35394
     },
     {
       "path": "internal/tui/board_guard_status_test.go",
@@ -19656,8 +19656,8 @@
     },
     {
       "path": "internal/tui/host_press_test.go",
-      "sha256": "29a17a8091fbe093d31517a794354eea194637c1951c0dd8cc4c56125e811bed",
-      "bytes": 4311
+      "sha256": "50d0fd42e873dbfb14b67e4bb47c75aa5bd90f030cd0d9875e1adc4279269a65",
+      "bytes": 4492
     },
     {
       "path": "internal/tui/host_run_actions.go",
