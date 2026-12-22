@@ -12586,8 +12586,8 @@
     },
     {
       "path": "internal/mcp/proposal_extreme.go",
-      "sha256": "dbd9fd1eb637184b3c8e76fe9c6f73d5eb0206e287af5ee036a4ead2ffb69dd4",
-      "bytes": 10502
+      "sha256": "00617cb10a2ac100059e70ebdaa9c303b4b10f0cb57300f9919707be4cb95d14",
+      "bytes": 10550
     },
     {
       "path": "internal/mcp/proposal_extreme_test.go",
@@ -12726,8 +12726,8 @@
     },
     {
       "path": "internal/mcp/tools_list_size_extreme_test.go",
-      "sha256": "8ab441c80928fc549f5abc8359490f1c6d3feeb440a39d2681853dc69b695d76",
-      "bytes": 1461
+      "sha256": "a4fb0f79ae8788d763280067a603f0d3ac7756f2536523596e47e283ca57d796",
+      "bytes": 1585
     },
     {
       "path": "internal/mcp/tools_list_size_test.go",
@@ -14196,8 +14196,8 @@
     },
     {
       "path": "internal/proposalmcp/schema.go",
-      "sha256": "e4f64774eb60491e1ffad26e851227e44052f221aaf5c51cce5176223b090582",
-      "bytes": 17602
+      "sha256": "0203fd9e1ab396fc269c0ced90863f9f3934067bfe7bef4a6659446766dfe314",
+      "bytes": 17329
     },
     {
       "path": "internal/proposalmcp/schema_order_default.go",
@@ -14221,8 +14221,8 @@
     },
     {
       "path": "internal/proposalmcp/schema_test.go",
-      "sha256": "babbf08739a4b7cb8a565e50f16333dff30a7dcc56083f7669175bd74404e6b4",
-      "bytes": 14303
+      "sha256": "5d4b6218989110574008711f806ad98a9ef1be88a446e18d6a4eae88fd6b73d3",
+      "bytes": 14351
     },
     {
       "path": "internal/proposalmcp/schema_worker_choice_extreme_test.go",
@@ -14231,8 +14231,8 @@
     },
     {
       "path": "internal/proposalmcp/schema_worker_choice_test.go",
-      "sha256": "be8a4fb3641aa6f212d4e8ee576901b07cf68b8475f69b87a7385038e53425ff",
-      "bytes": 2178
+      "sha256": "e44e719a95fc430893a22e05b118728a480c309c26b9bb07b2953959cac4f8dc",
+      "bytes": 2153
     },
     {
       "path": "internal/proposalmcp/spool.go",
