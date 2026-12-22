@@ -40,10 +40,16 @@ func MarshalPickOrder() []string {
 // every surface: the provider the project has saved, even while its CLI is
 // missing, otherwise the automatic choice. It writes nothing.
 func PickMarshal(ctx context.Context, root string) MarshalPick {
+	return PickReadyMarshal(ctx, root, nil)
+}
+
+// PickReadyMarshal is PickMarshal with the caller's readiness check for the
+// automatic choice; see pickInstalled.
+func PickReadyMarshal(ctx context.Context, root string, canPlan func(provider string) bool) MarshalPick {
 	if p := project.SavedPlanner(root); slices.Contains(PlannerProviders(), p) {
 		return MarshalPick{Provider: p, Saved: true}
 	}
-	return PickInstalledMarshal(ctx)
+	return pickInstalled(ctx, canPlan)
 }
 
 // PickInstalledMarshal is the automatic choice alone: the first installed CLI
@@ -51,6 +57,14 @@ func PickMarshal(ctx context.Context, root string) MarshalPick {
 // on usage history and never runs a provider (probing Claude opens a billed
 // session).
 func PickInstalledMarshal(ctx context.Context) MarshalPick {
+	return pickInstalled(ctx, nil)
+}
+
+// pickInstalled prefers the first installed CLI that canPlan accepts. When it
+// accepts none, or is nil, the first installed one is the answer, so that its
+// start can say what it is missing. canPlan is not asked when there is nothing
+// to choose between.
+func pickInstalled(ctx context.Context, canPlan func(provider string) bool) MarshalPick {
 	installed := func(name string) bool {
 		if ctx.Err() != nil {
 			return false
@@ -58,10 +72,19 @@ func PickInstalledMarshal(ctx context.Context) MarshalPick {
 		_, err := project.FindBinary(name)
 		return err == nil
 	}
+	var found []string
 	for _, p := range MarshalPickOrder() {
 		if installed(p) {
-			return MarshalPick{Provider: p}
+			found = append(found, p)
 		}
+	}
+	if len(found) > 0 {
+		if canPlan != nil && len(found) > 1 {
+			if i := slices.IndexFunc(found, canPlan); i >= 0 {
+				return MarshalPick{Provider: found[i]}
+			}
+		}
+		return MarshalPick{Provider: found[0]}
 	}
 	if installed("opencode") {
 		return MarshalPick{Blocker: marshal.OpenCodeOnlyBlocker}

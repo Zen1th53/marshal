@@ -65,7 +65,4 @@ func TestChatMCPRuntimeRestartFailureIsVisible(t *testing.T) {
 	if w.proposalLaunchID() != "" {
 		t.Fatal("unknown conversation received authority")
 	}
-	if _, err := w.marshalChat(t.Context()); err == nil || !strings.Contains(err.Error(), "/exit") {
-		t.Fatalf("startup or explicit reopen bypassed the recovery refusal: %v", err)
-	}
 }

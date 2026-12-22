@@ -23,13 +23,12 @@ func TestOpenCodeWorkerOnly(t *testing.T) {
 	t.Setenv("PATH", bin)
 	root := w.providerRoot()
 	before := loadDefaultProvider(root)
-	chat := &activeTmuxAgent{provider: "codex", paneID: "%77"}
-	w.tmuxActiveWins["marshal-chat"] = chat
-	defer delete(w.tmuxActiveWins, "marshal-chat")
+	chat := openQuietChat(w, "codex")
+	defer w.stopNativeChat()
 	if _, err := w.ExecuteCommand(t.Context(), "/marshal model opencode"); err == nil || !strings.Contains(err.Error(), "OpenCode cannot be the Marshal") {
 		t.Errorf("selection: %v", err)
 	}
-	if loadDefaultProvider(root) != before || w.tmuxActiveWins["marshal-chat"] != chat {
+	if loadDefaultProvider(root) != before || chat.isClosed() {
 		t.Error("default changed")
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {

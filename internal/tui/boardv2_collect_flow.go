@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 // collectV2Flow fills the top bar, the NOW line, Plan, Lanes, Tasks, Inbox, Activity and the Marshal steps of the Board v2 view model. A field left at its zero
@@ -203,9 +205,8 @@ func (w *Workspace) flowInputs() flowIn {
 	w.chat.mu.Unlock()
 	in.stepsModel = marshalModelLabel(firstSet(in.chatProvider, in.stepsProvider), in.chatModel)
 	in.marshalProvider = firstSet(in.chatProvider, p.Provider, in.stepsProvider)
-	// The NOW line names the Marshal as the top bar does. In a tmux chat
-	// w.chat (the in-process chat) is empty, so read the same source as
-	// the top bar's Marshal segment: the live chat window and its probe.
+	// The NOW line names the Marshal as the top bar does: from the live
+	// chat and its probe.
 	mi := w.v2MarshalModelIn(in.now)
 	if prov := mi.marshalProvider(); prov != "" {
 		in.marshalProvider, in.marshalModel = prov, mi.marshalModelLabel(prov)
@@ -215,7 +216,6 @@ func (w *Workspace) flowInputs() flowIn {
 	in.chatAsked = w.boardChatAsked()
 	in.ownerGoalSent = w.ownerGoalSent(in)
 	in.chatPrompt, in.chatSetup = w.terminalChatPromptKind()
-	in.chatStartup = w.chatStartupStatus()
 	in.milestone = w.timedMilestone(in)
 	w.applyManualFlow(&in)
 	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)
@@ -347,15 +347,7 @@ func (w *Workspace) timedMilestone(in flowIn) *planningMark {
 }
 
 // boardChatAsked is shared by the status collector and card/key selection.
-func (w *Workspace) boardChatAsked() bool {
-	w.tmuxMu.Lock()
-	asked := false
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil && a.paneID != "" {
-		asked = chatAskedNow(a.paneID)
-	}
-	w.tmuxMu.Unlock()
-	return asked || w.nativeChatAsked()
-}
+func (w *Workspace) boardChatAsked() bool { return w.nativeChatAsked() }
 
 // ownerGoalSent reports whether, with a closed run on the Board, the owner's
 // own message (typed in the Marshal chat after the close) is the turn the
@@ -377,11 +369,16 @@ func (w *Workspace) ownerGoalSent(in flowIn) bool {
 	if closed.IsZero() {
 		return false
 	}
-	w.tmuxMu.Lock()
-	pane := ""
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
-		pane = a.paneID
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	if !w.chat.turnRunning || !w.chat.turnOwner {
+		return false
 	}
-	w.tmuxMu.Unlock()
-	return pane != "" && ownerTurnRunning(pane, closed)
+	// A /marshal command is not the owner's message to the planner.
+	for _, e := range slices.Backward(w.chat.view.Entries()) {
+		if e.Role == chat.You {
+			return e.At.After(closed) && !typedMarshalCommand(strings.TrimSpace(e.Text))
+		}
+	}
+	return false
 }

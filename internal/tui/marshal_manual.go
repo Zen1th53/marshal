@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/google/uuid"
 )
 
@@ -1033,7 +1032,7 @@ func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 		// chat is looked at under the launch lock, so a launch in flight
 		// (which read the old mode) registers first and is restarted too.
 		w.chatBinding.launchMu.Lock()
-		tmuxLive, nativeLive := w.liveMarshalChat()
+		live := w.nativeChatActive()
 		w.chatBinding.launchMu.Unlock()
 		// A newer choice or a new attachment may have superseded this
 		// launch while it waited for the old chat to register.
@@ -1046,47 +1045,12 @@ func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 			return
 		}
 		w.releaseWorkModeHold()
-		if tmuxLive || nativeLive {
-			w.rebriefMarshalChatForMode(ctx, mode, tmuxLive)
+		if live {
+			w.rebriefMarshalChatForMode(ctx, mode)
 		}
 	}) {
 		close(ready)
 	}
-}
-
-// liveMarshalChat reports a provider-terminal chat whose pane may still run
-// (any state but finished or failed, so also one whose MCP is unavailable
-// or that is restarting) and a running docked chat.
-func (w *Workspace) liveMarshalChat() (tmuxLive, nativeLive bool) {
-	w.tmuxMu.Lock()
-	agent := w.tmuxActiveWins["marshal-chat"]
-	tmuxLive = agent != nil && agent.paneID != "" && !marshalChatStateEnded(agent.state)
-	w.tmuxMu.Unlock()
-	return tmuxLive, w.nativeChatActive()
-}
-
-func marshalChatStateEnded(state string) bool {
-	return state == "done" || state == "failed" || state == "completed"
-}
-
-// retireChatForMode is the fail-closed end of a work-mode restart that
-// could not stop the old chat: when the new mode confines the chat, the old
-// (free) chat gets no more turns (sayPane skips a failed chat) and the
-// plan-only guard watches its writes, until it is started again.
-func (w *Workspace) retireChatForMode(ctx context.Context, provider string, cause error) {
-	if w.manualChatFree(ctx) {
-		w.RecordActivity("The Marshal chat keeps its earlier briefing until it restarts: " + cause.Error())
-		return
-	}
-	w.tmuxMu.Lock()
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
-		a.state = "failed"
-	}
-	w.tmuxMu.Unlock()
-	w.guard.mu.Lock()
-	w.guard.marshalWrites = marshalWritesUnblocked
-	w.guard.mu.Unlock()
-	w.RecordActivity("The Marshal chat could not be restarted confined for the new work mode, so it gets no more messages until it starts again (press Enter on the Board): " + cause.Error())
 }
 
 // rebriefMarshalChatForMode restarts a running Marshal chat the way a
@@ -1094,59 +1058,13 @@ func (w *Workspace) retireChatForMode(ctx context.Context, provider string, caus
 // mode (its protocol, and the Auto draft watcher) is decided again. The
 // chat learns the mode from its setup, never from a message in the owner's
 // chat.
-func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string, tmuxChat bool) {
-	m := w.marshalSession()
-	if tmuxChat {
-		w.tmuxMu.Lock()
-		chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-		w.tmuxMu.Unlock()
-		if chat == nil {
-			return
-		}
-		// Join the chat's monitor before closing the pane, so recovery
-		// cannot respawn it with the old briefing.
-		if chat.cancel != nil {
-			chat.cancel()
-		}
-		if chat.doneChan != nil {
-			select {
-			case <-chat.doneChan:
-			case <-ctx.Done():
-				w.retireChatForMode(context.WithoutCancel(ctx), chat.provider, ctx.Err())
-				return
-			}
-		}
-		if err := tmux.KillPane(ctx, chat.paneID); err != nil {
-			w.retireChatForMode(context.WithoutCancel(ctx), chat.provider, err)
-			return
-		}
-		w.tmuxMu.Lock()
-		delete(w.tmuxActiveWins, "marshal-chat")
-		w.tmuxMu.Unlock()
-		chat.briefingDir.remove()
-	} else {
-		w.stopNativeChat()
+func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string) {
+	// The old chat is closed first, whatever happens next: a chat started
+	// free must not go on once the mode confines it.
+	if err := w.closeChatForRestart(ctx); err != nil {
+		return
 	}
-	m.mu.Lock()
-	cancel, done := m.draftCancel, m.draftDone
-	m.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	if done != nil {
-		select {
-		case <-done:
-		case <-ctx.Done():
-			return
-		}
-	}
-	var err error
-	if tmuxChat {
-		_, err = w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
-	} else {
-		err = w.ensureMarshalChat(ctx)
-	}
-	if err != nil {
+	if err := w.ensureMarshalChat(ctx); err != nil {
 		w.logTUIError("restart the Marshal chat for the work mode", err)
 		w.RecordActivity("The Marshal chat opens with the " + mode + " mode briefing when you press Enter: " + err.Error())
 		return

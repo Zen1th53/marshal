@@ -117,6 +117,7 @@ func TestRestartedMarshalChatRebindsOpenRequests(t *testing.T) {
 		t.Fatalf("carried submission not applied: %+v %v", settings, err)
 	}
 
+	openQuietChat(w, "codex")
 	var b vm.Board
 	w.collectV2Chat(&b)
 	if !b.Chat.Bound || b.Chat.Restarts != 1 || b.Chat.Resent != 1 || b.Chat.ReboundAt.IsZero() || !b.Marshal.ChatBound {
