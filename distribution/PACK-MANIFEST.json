@@ -18886,8 +18886,8 @@
     },
     {
       "path": "internal/tui/console_attention.go",
-      "sha256": "9e0cd38f050dda335859bd29e0cc29569c40a0222893e135219cedb8dc16440f",
-      "bytes": 12925
+      "sha256": "b08b2485a76a1bf205900f4620f8e65077fbeb7d40b396f15a6420cfbb37b121",
+      "bytes": 13058
     },
     {
       "path": "internal/tui/console_attention_mount_test.go",
@@ -18996,8 +18996,8 @@
     },
     {
       "path": "internal/tui/console_signals_test.go",
-      "sha256": "3f30317381d5d7270441774c084f6a2f3389cc1de5a396a03aec65a114051e81",
-      "bytes": 5788
+      "sha256": "043f549e798ad4b52538c1ba21f818c3e0d47f133bd53969b432e68accbe94ab",
+      "bytes": 7120
     },
     {
       "path": "internal/tui/console_status.go",
@@ -19461,8 +19461,8 @@
     },
     {
       "path": "internal/tui/host_watch.go",
-      "sha256": "38c56b922069d3990fd07977166e339b699042da7ea1509e50ffa52ad56696c3",
-      "bytes": 18663
+      "sha256": "31e0857477fe93b6c2f491a7d916835ea0bcd72952f994585d4f71e37a2dc51d",
+      "bytes": 19131
     },
     {
       "path": "internal/tui/host_watch_polling_test.go",
