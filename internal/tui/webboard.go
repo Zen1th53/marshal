@@ -425,7 +425,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	srv.ConfigureActionFailure(w.OperatorBoardFailure)
 	srv.ConfigureDetails(w.webDetailsSource())
 	srv.ConfigureThread(w.webThreadSource)
-	srv.ConfigureConversation(w.webConversationControl())
+	srv.ConfigureConversation(w.webSessions())
 	srv.ConfigureProvider(w.webProviderControl())
 	// The Team page asks for an explicit limits read when it opens and on
 	// Refresh limits; the polling service runs it off this request.

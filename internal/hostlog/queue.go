@@ -163,6 +163,37 @@ func (s *Store) EditQueued(ctx context.Context, session, id string, revision uin
 	})
 }
 
+// MoveQueued exchanges adjacent waiting rows. Both revisions change, so an
+// old key press can neither reverse the swap nor move a different neighbour.
+func (s *Store) MoveQueued(ctx context.Context, session, first, second string, firstRev, secondRev uint64) (QueuedMessage, error) {
+	return s.changeQueue(ctx, "move a waiting message", func(tx *sql.Tx) (QueuedMessage, error) {
+		rows, err := listQueued(ctx, tx, "session = ? AND state IN ('intent','refused') AND text IS NOT NULL ORDER BY place", session)
+		if err != nil {
+			return QueuedMessage{}, err
+		}
+		for i := 1; i < len(rows); i++ {
+			a, b := rows[i-1], rows[i]
+			if a.ID != first || b.ID != second || a.Revision != firstRev || b.Revision != secondRev {
+				continue
+			}
+			// Place is unique even for settled rows. Park one past the end
+			// until both places have changed hands inside this transaction.
+			if _, err = tx.ExecContext(ctx, "UPDATE queue SET place = (SELECT MAX(place)+1 FROM queue WHERE session = ?) WHERE id = ?", session, a.ID); err != nil {
+				return QueuedMessage{}, err
+			}
+			const move = "UPDATE queue SET place = ?, revision = revision + 1 WHERE id = ?"
+			if _, err = tx.ExecContext(ctx, move, a.place, b.ID); err != nil {
+				return QueuedMessage{}, err
+			}
+			if _, err = tx.ExecContext(ctx, move, b.place, a.ID); err != nil {
+				return QueuedMessage{}, err
+			}
+			return s.queued(ctx, tx, session, second, "moved", nil)
+		}
+		return QueuedMessage{}, ErrQueueChanged
+	})
+}
+
 // RemoveQueued takes back a message that was not sent.
 func (s *Store) RemoveQueued(ctx context.Context, session, id string, revision uint64) (QueuedMessage, error) {
 	return s.changeQueue(ctx, "remove a waiting message", func(tx *sql.Tx) (QueuedMessage, error) {

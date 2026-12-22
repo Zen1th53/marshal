@@ -578,6 +578,7 @@ var sessionOperations = func() map[string]sessionOperationSpec {
 	add(ReadJournal{}, inSession, repeatable, func(r SessionReply) bool { return r.Journal != nil })
 	add(ListQueue{}, inSession, repeatable, queue)
 	add(ReadOutput{}, inSession, repeatable, func(r SessionReply) bool { return r.Output != nil })
+	add(MoveQueued{}, inSession, once, message)
 	add(EditQueued{}, inSession, once, message)
 	add(RemoveQueued{}, inSession, once, message)
 	add(SendQueuedNow{}, inSession, once, message)
@@ -593,6 +594,7 @@ var sessionOperations = func() map[string]sessionOperationSpec {
 	add(AddToTurn{}, inSession, once, message)
 	add(FindFiles{}, inProject, repeatable, func(r SessionReply) bool { return r.Files != nil })
 	add(PutAttachment{}, inSession, once, func(r SessionReply) bool { return r.Attachment != nil })
+	add(LabelSession{}, inSession, once, done)
 	add(ListSessions{}, inProject, repeatable, func(r SessionReply) bool { return r.Sessions != nil })
 	add(NewSession{}, inProject, once, session)
 	add(ResumeSession{}, inSession, once, session)
@@ -975,6 +977,8 @@ type SessionList struct {
 
 // SessionEntry is one conversation of the project.
 type SessionEntry struct {
+	Pinned    bool `json:",omitempty"`
+	OwnName   Text `json:",omitempty"`
 	Session   Ref
 	Provider  Ref
 	Title     Text
