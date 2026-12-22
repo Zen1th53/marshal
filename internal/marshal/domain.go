@@ -841,6 +841,9 @@ type Run struct {
 	// DeliveryKind names how a closed run was proven before delivery.
 	// Empty is the full canonical proof.
 	DeliveryKind string `json:",omitempty"`
+	// Undelivered is where the work is of a run the owner closed without
+	// delivery. Runs closed by older versions omit it.
+	Undelivered *UndeliveredWork `json:",omitempty"`
 	// FinalCheckSkipped distinguishes a successful exit from full execution.
 	FinalCheckSkipped bool `json:",omitempty"`
 	// ManualVerificationCommit binds an eligible final check to its head.

@@ -216,8 +216,12 @@ type NowLine struct {
 	ChatQueued          bool   // an owner message is waiting to reach the chat
 	ArchitecturePending bool   // the owner still needs to accept the architecture
 	// NotDeliveredBranch is set when the run shown was closed without
-	// delivering: the branch that holds its merged work.
+	// delivering: the branch that holds its merged work, "" when nothing
+	// was merged.
 	NotDeliveredBranch string
+	// NotDelivered says in full where the work of that run is, also when
+	// nothing was merged; "" for any other run.
+	NotDelivered string
 }
 
 // ChatAskedLine is FromYou while the Marshal waits on its question in chat.

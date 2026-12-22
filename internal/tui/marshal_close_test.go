@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,12 @@ func TestMarshalCloseWhileWaitingForAccept(t *testing.T) {
 		t.Fatal(err)
 	}
 	record.Value.Settings.WorkMode = marshal.WorkModeManual
+	// At its final check the run has merged its work.
+	record.Value.Tasks = []marshal.Task{{PlanTaskID: "T1", State: marshal.Merged}}
+	branch := app.IntegrationBranch(id, record.Value)
+	if out, err := exec.Command("git", "-C", ws.workDir, "branch", branch).CombinedOutput(); err != nil {
+		t.Fatalf("create %s: %v\n%s", branch, err, out)
+	}
 	if _, err := svc.Store.SetMarshalRun(ctx, svc.ProjectID, id, record.Value, record.Revision); err != nil {
 		t.Fatal(err)
 	}
