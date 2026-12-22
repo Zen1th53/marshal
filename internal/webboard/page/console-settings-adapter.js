@@ -136,7 +136,15 @@ export function mountConsoleSettingsAdapter(root, host) {
     const body = {action: "cmd", requestId: newRequestId(), target: capability.target,
       op: capability.op, projectId, revision: capability.revision,
       payload: {key: capability.target.id, value}};
-    const preview = await host.post({...body, preview: true, confirmation: undefined}, capability.token);
+    let preview;
+    try {
+      preview = await host.post({...body, preview: true, confirmation: undefined}, capability.token);
+    } catch (error) {
+      // settingPost uses a plain Error for a refusal. A failed fetch or
+      // unreadable response has no server message and no pending commit.
+      if (error?.name === "Error") throw error;
+      throw new Error("The Board is not answering.");
+    }
     body.confirmation = preview.confirmation;
     open();
     await host.refresh();
