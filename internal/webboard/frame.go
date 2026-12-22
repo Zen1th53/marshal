@@ -166,6 +166,9 @@ type NowLine struct {
 	// NotDeliveredBranch: the run was closed without delivering; its
 	// merged work is on this branch.
 	NotDeliveredBranch string `json:"notDeliveredBranch,omitempty"`
+	// NotDelivered says in full where the work of that run is, also when
+	// nothing was merged.
+	NotDelivered string `json:"notDelivered,omitempty"`
 }
 
 type Marshal struct {
@@ -650,7 +653,7 @@ func FromBoard(b vm.Board) Frame {
 		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stamp(b.Now),
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Finalization: string(b.Top.Finalization), Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Built: b.Top.Built, Failed: b.Top.Failed, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock), ProviderHomeNotice: b.Top.ProviderHomeNotice},
-		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, DeliveryBranch: b.NowLine.DeliveryBranch, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, StallWaiting: b.NowLine.StallWaiting, EarlierRuns: b.NowLine.EarlierRuns, FromYou: b.NowLine.FromYou, FromYouArchitecture: b.NowLine.FromYouArchitecture, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatStartup: b.NowLine.ChatStartup, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending, NotDeliveredBranch: b.NowLine.NotDeliveredBranch},
+		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, DeliveryBranch: b.NowLine.DeliveryBranch, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, StallWaiting: b.NowLine.StallWaiting, EarlierRuns: b.NowLine.EarlierRuns, FromYou: b.NowLine.FromYou, FromYouArchitecture: b.NowLine.FromYouArchitecture, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatStartup: b.NowLine.ChatStartup, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending, NotDeliveredBranch: b.NowLine.NotDeliveredBranch, NotDelivered: b.NowLine.NotDelivered},
 		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, ModelDefault: b.Marshal.ModelDefault, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
 			ContextPct: b.Marshal.ContextPct, ContextUsed: b.Marshal.ContextUsed, ContextWindow: b.Marshal.ContextWindow,
 			Limit5hPct: b.Marshal.Limit5hPct, WeeklyPct: b.Marshal.WeeklyPct, ChatBound: b.Marshal.ChatBound,

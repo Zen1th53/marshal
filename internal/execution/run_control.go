@@ -170,6 +170,34 @@ func (e *Engine) SettleCompletedRun(ctx context.Context, runID string) (bool, er
 	return true, e.completePendingVerification(ctx, &run)
 }
 
+// OwnerStoppedTask reports whether taskID's last attempt in runID ended
+// without a result because the owner stopped the run while its worker ran.
+// It holds before Continue resumes the run and after: only a stop leaves a
+// waiting task that carries the number of its interrupted attempt.
+func (e *Engine) OwnerStoppedTask(ctx context.Context, runID, taskID string) (bool, error) {
+	e.operationMu.Lock()
+	defer e.operationMu.Unlock()
+	if _, active := e.activeRuns[runID]; active {
+		return false, nil
+	}
+	run, err := e.store.GetRun(ctx, runID)
+	if err != nil {
+		return false, err
+	}
+	task, ok := run.Tasks[taskID]
+	if !ok || task.Attempts == 0 || run.State.IsTerminal() {
+		return false, nil
+	}
+	switch task.State {
+	case TaskPending, TaskReady:
+		return run.StoppedByOperator || task.InterruptedAttempt == task.Attempts, nil
+	case TaskRunning:
+		// Stop won the last write before the worker recorded its end.
+		return run.StoppedByOperator, nil
+	}
+	return false, nil
+}
+
 // IsExecuting reports whether an executor currently owns the run.
 func (e *Engine) IsExecuting(runID string) bool {
 	e.operationMu.Lock()

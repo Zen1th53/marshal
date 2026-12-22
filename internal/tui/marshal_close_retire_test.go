@@ -282,17 +282,17 @@ func TestOwnerCloseActivityIsNotAnError(t *testing.T) {
 // keep the whole branch name, and the chat is told the truth.
 func TestClosedUndeliveredFooterKeepsTheBranch(t *testing.T) {
 	branch := "marshal/RUN-1796780330970000000/integration"
-	footer := closedUndeliveredFooter(branch)
+	footer := closedUndeliveredFooter(marshal.UndeliveredWork{Integration: branch})
 	if !strings.HasSuffix(footer, branch) || VisibleLen(" › "+footer) > 78 {
 		t.Fatalf("footer %q (%d cells)", footer, VisibleLen(" › "+footer))
 	}
-	full := closedUndeliveredNote(branch, "main", 2)
+	full := closedUndeliveredNote(marshal.UndeliveredWork{Integration: branch}, "main", 2)
 	for _, want := range []string{branch, "main was not changed", "Architecture revision 2, which waited for your Accept, is withdrawn; the next goal drafts its own revision.", "git merge " + branch} {
 		if !strings.Contains(full, want) {
 			t.Fatalf("reply %q lacks %q", full, want)
 		}
 	}
-	notice := closedUndeliveredNotice(branch, "main")
+	notice := closedUndeliveredNotice(marshal.UndeliveredWork{Integration: branch}, "main")
 	if strings.Contains(notice, "merged to main") || !strings.Contains(notice, "without delivering") || !strings.Contains(notice, branch) {
 		t.Fatalf("chat notice: %q", notice)
 	}
@@ -448,7 +448,7 @@ func TestArchitectureRevisionIsTheSameEverywhere(t *testing.T) {
 // or merged: the header, Now, the work line and the Web frame say
 // "closed · not delivered" and name the branch that holds the work.
 func TestClosedUndeliveredRunIsNeverDone(t *testing.T) {
-	run := marshal.Run{State: marshal.Closed, Settings: marshal.DefaultSettings(), DeliveryKind: app.DeliveryNotDelivered, TargetRef: "refs/heads/main"}
+	run := marshal.Run{State: marshal.Closed, Settings: marshal.DefaultSettings(), DeliveryKind: app.DeliveryNotDelivered, TargetRef: "refs/heads/main", Tasks: []marshal.Task{{PlanTaskID: "T1", State: marshal.Merged}}}
 	in := flowIn{now: time.Now(), hasRun: true, run: run, panel: &MarshalPanel{RunID: "RUN-1"}}
 	in.v.board.Tasks = []boardmodel.TaskRow{{State: boardmodel.TaskMerged}}
 	branch := app.IntegrationBranch("RUN-1", run)
@@ -459,7 +459,7 @@ func TestClosedUndeliveredRunIsNeverDone(t *testing.T) {
 	if !strings.Contains(work, "closed · not delivered") || !strings.Contains(work, branch) || strings.Contains(work, "merged") {
 		t.Fatalf("work line: %q", work)
 	}
-	b := vm.Board{NowLine: vm.NowLine{Work: work, NotDeliveredBranch: branch}, Top: vm.TopBar{Run: "RUN-1"}}
+	b := vm.Board{NowLine: vm.NowLine{Work: work, NotDeliveredBranch: branch, NotDelivered: "The merged work stays on the branch " + branch + "."}, Top: vm.TopBar{Run: "RUN-1"}}
 	if now := homeNow(b); strings.Contains(now, "merged") || !strings.Contains(now, branch) {
 		t.Fatalf("Now: %q", now)
 	}
@@ -482,7 +482,7 @@ func TestClosedUndeliveredRunIsNeverDone(t *testing.T) {
 // The close answer is read whole: on a 24-row screen it wraps onto as many
 // rows as it needs instead of being cut after three.
 func TestCloseAnswerWrapsWhole(t *testing.T) {
-	note := closedUndeliveredNote("marshal/RUN-1796784229640701000/integration", "main", 2)
+	note := closedUndeliveredNote(marshal.UndeliveredWork{Integration: "marshal/RUN-1796784229640701000/integration"}, "main", 2)
 	v := boardVisual{status: note}
 	rows := v.statusRows(80, 24)
 	got := strings.Join(strings.Fields(StripANSI(strings.Join(rows, " "))), " ")

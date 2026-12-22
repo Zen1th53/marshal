@@ -229,6 +229,13 @@ func (e *Engine) openTaskLane(ctx context.Context, parentID, taskID, base string
 			if err := e.pauseOrphanTaskLane(ctx, lane, taskID, "interrupted task lane superseded by a later attempt"); err != nil {
 				return nil, err
 			}
+		} else if !active && stoppedTaskLane(lane, taskID) {
+			// The owner stopped this attempt and its worker has ended.
+			// Continue moved the task on, so the attempt closes with its
+			// worktree and evidence retained, and the next one opens.
+			if err := e.pauseOrphanTaskLane(ctx, lane, taskID, "stopped task lane superseded by a later attempt"); err != nil {
+				return nil, err
+			}
 		} else if active || (lane.State != RunDonePendingVerification && lane.State != RunFailed && lane.State != RunPaused) {
 			return nil, fmt.Errorf("%w: previous task lane attempt is %s", ErrRunBlocked, lane.State)
 		}
@@ -782,6 +789,16 @@ func orphanTaskLane(lane ExecutionRun, taskID string) bool {
 	return ok && (lane.State == RunRunning || lane.State == RunCancelling) && task.NativeTurn == nil
 }
 
+// stoppedTaskLane reports a lane whose attempt ended without a result because
+// the owner stopped it: still paused, or made ready again by Continue. The
+// caller has already checked that no executor of this runtime owns it. A lane
+// that waits for a reviewed recovery (TaskPaused) or an approval is not one.
+func stoppedTaskLane(lane ExecutionRun, taskID string) bool {
+	task, ok := lane.Tasks[taskID]
+	return ok && (lane.State == RunReady || lane.State == RunPaused && lane.StoppedByOperator) &&
+		(task.State == TaskPending || task.State == TaskReady || task.State == TaskRunning)
+}
+
 // pauseOrphanTaskLane pauses an interrupted lane as ReconcileTaskLane does; it
 // claims no result and keeps the lane's worktree and evidence. The caller
 // holds laneCommitMu, so the lane is written to the store directly.
@@ -797,6 +814,8 @@ func (e *Engine) pauseOrphanTaskLane(ctx context.Context, lane ExecutionRun, tas
 	lane.Tasks[taskID] = task
 	lane.State = RunPaused
 	lane.CurrentPhase = PhasePaused
+	// Continue resumes only what is still stopped, never a closed attempt.
+	lane.StoppedByOperator = false
 	return e.store.UpdateRun(ctx, lane)
 }
 

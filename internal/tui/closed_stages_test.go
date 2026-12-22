@@ -79,3 +79,26 @@ func TestClosedRunWithNothingMergedNamesNoIntegrationBranch(t *testing.T) {
 		t.Fatalf("the Board names %q", branch)
 	}
 }
+
+// It says what is known instead: the branch of a task that handed its work in,
+// and what the close found.
+func TestClosedRunSaysWhereUnmergedWorkIs(t *testing.T) {
+	in := closedFlow(boardmodel.TaskReview)
+	in.run.Tasks = []marshal.Task{{PlanTaskID: "T1", State: marshal.HandedIn, Branch: "marshal/RUN-1/T1", ResultCommit: "abc"}}
+	if work := flowWork(in); !strings.Contains(work, "nothing merged · work on marshal/RUN-1/T1") {
+		t.Fatalf("work line: %q", work)
+	}
+	in.run.Undelivered = &marshal.UndeliveredWork{Folders: []string{".marshal/branches/TASK-1"}}
+	if work := flowWork(in); !strings.Contains(work, "nothing merged · work in .marshal/branches/TASK-1") {
+		t.Fatalf("work line: %q", work)
+	}
+	note := closedUndeliveredNote(*in.run.Undelivered, "main", 0)
+	for _, want := range []string{"Nothing was merged.", "Unfinished files stay in the folder .marshal/branches/TASK-1.", "main was not changed."} {
+		if !strings.Contains(note, want) {
+			t.Fatalf("reply %q lacks %q", note, want)
+		}
+	}
+	if strings.Contains(note, "git merge") {
+		t.Fatalf("reply offers a merge of uncommitted files: %q", note)
+	}
+}

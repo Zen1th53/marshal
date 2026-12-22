@@ -4223,6 +4223,16 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			if j := run.SlotIndex(t.LaunchKey); j >= 0 && run.Slots[j].Active() {
 				return run, errWorkerExitHeld
 			}
+			if s.ownerStoppedAttempt(ctx, run, *t) {
+				if err = s.restartOwnerStoppedTask(ctx, runID, run, rev, i); err != nil {
+					return run, err
+				}
+				run, rev, err = s.load(ctx, runID)
+				if err != nil {
+					return run, err
+				}
+				continue
+			}
 			if recoverLostSession {
 				retried, retryErr := s.retryInterruptedTask(ctx, runID, run, rev, i, slotAttempt(*t), model.LostSession)
 				if retryErr != nil {

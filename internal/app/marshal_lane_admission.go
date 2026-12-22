@@ -204,6 +204,60 @@ func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID s
 	return s.record(ctx, runID, t.PlanTaskID, events.EventTypeMarshalTaskReturned, map[string]any{"reason": machine, "summary": summary, "counted": false, "retry": true, "interrupted_lane_closed": true})
 }
 
+// ownerStoppedAttempt reports whether the task's current attempt ended
+// because the owner stopped the run while its worker ran. In Manual a stopped
+// build has its own Continue, which works on in the same attempt's order.
+func (s *MarshalService) ownerStoppedAttempt(ctx context.Context, run marshal.Run, task marshal.Task) bool {
+	if s.runtime == nil || !run.Process05Bound || task.Mode != marshal.Governed || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return false
+	}
+	parts, err := s.runtime.process05Runs(ctx, run)
+	if err != nil || len(parts) == 0 {
+		return false
+	}
+	id := taskExecutionID(parts[0], run, task)
+	if id == "" {
+		return false
+	}
+	stopped, err := s.runtime.Execution().Engine().OwnerStoppedTask(ctx, id, task.PlanTaskID)
+	return err == nil && stopped
+}
+
+// restartOwnerStoppedTask sends a task whose worker the owner stopped back to
+// be dispatched, once he continues the run. The stop is his own order: it is
+// no failure and no rework, and starting again uses up no automatic retry.
+// The stopped attempt keeps its worktree.
+func (s *MarshalService) restartOwnerStoppedTask(ctx context.Context, runID string, run marshal.Run, rev int64, i int) error {
+	t := &run.Tasks[i]
+	run.Operation = nil
+	if reworkFailedLaneWorker(run, *t) {
+		retireInterruptedLane(t)
+	} else {
+		t.EvidenceAttemptBase++
+	}
+	if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
+		return err
+	}
+	t.OwnerRetryCredit = true
+	t.LaunchKey = ""
+	reviewUnlessPaused(&run)
+	summary := firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID) + ": You stopped this task's worker; Marshal starts the task again in a fresh session. The stopped attempt keeps its worktree."
+	event, err := s.decisionEvent(runID, t.PlanTaskID, events.EventTypeMarshalTaskReturned, map[string]any{
+		"reason": "the owner stopped the worker", "summary": summary, "counted": false, "retry": true, "fresh_session": true, "owner_stop": true,
+	})
+	if err != nil {
+		return err
+	}
+	if err := s.saveWithDecision(ctx, runID, run, rev, &event); err != nil {
+		return err
+	}
+	s.forgetLaneAdmissionRetry(runID, t.PlanTaskID)
+	if s.RecordActivity != nil {
+		s.RecordActivity(summary)
+	}
+	return nil
+}
+
 // retryLaneAdmissionOnce sends a task whose lane was refused back to be
 // dispatched again, once, without counting it: no worker ran.
 func (s *MarshalService) retryLaneAdmissionOnce(ctx context.Context, runID string, run marshal.Run, rev int64, i int, machine string) error {

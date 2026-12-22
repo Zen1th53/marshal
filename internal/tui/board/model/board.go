@@ -657,7 +657,9 @@ func NewActivityLine(e events.Event) (ActivityLine, bool) {
 		// The owner's own close is not a stuck run or an error.
 		line.Word = OwnerClosedWord
 		// Short enough for the Activity row to keep the branch whole.
-		if branch, _ := e.Data["integration_branch"].(string); branch != "" {
+		if place, _ := e.Data["work_place"].(string); place != "" {
+			line.Detail = place
+		} else if branch, _ := e.Data["integration_branch"].(string); branch != "" {
 			line.Detail = "work on " + branch
 		}
 		return line, true
