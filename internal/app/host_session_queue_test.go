@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
@@ -324,6 +325,8 @@ func TestSessionQueueStopAgainstNext(t *testing.T) {
 		})
 		group.Go(func() {
 			<-start
+			// Reach every moment of the send, whatever the disk's speed.
+			time.Sleep(time.Duration(round) * 100 * time.Microsecond)
 			if err := h.queue.Stop(ctx, h.driver); err != nil {
 				t.Error(err)
 			}
