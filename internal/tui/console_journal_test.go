@@ -3,8 +3,11 @@
 package tui
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -207,6 +210,7 @@ func TestDeliveryKeysAndEarlierTurns(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "hosted-delivery")
 	t.Cleanup(w.Close)
 	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one"}
+	h.add(control.JournalRecord{Kind: "session"})
 	for n := range 40 {
 		h.turn(n)
 	}
@@ -214,6 +218,10 @@ func TestDeliveryKeysAndEarlierTurns(t *testing.T) {
 	h.add(control.JournalRecord{Turn: "m40", State: "interrupted", Text: "question 40"})
 	w.executionClient = h
 	w.boardSettings.workMode = "manual"
+	w.screen = NewScreen(nil)
+	w.mu.Lock()
+	w.homeBoard, w.state.Marshal = true, &MarshalPanel{RunID: "run"}
+	w.mu.Unlock()
 	w.chat.mu.Lock()
 	w.chat.tr = journalChat{newFakeChatTransport()}
 	w.chat.mu.Unlock()
@@ -244,6 +252,28 @@ func TestDeliveryKeysAndEarlierTurns(t *testing.T) {
 		t.Errorf("the host was told %q", answers)
 	}
 
+	// The Web reads the same earlier turns through its own server.
+	_, thread := page.connect()
+	turns := thread.Turns
+	for range 10 {
+		reply := page.conversation(map[string]any{"conversation": "chat-1", "request": "r", "action": "earlier", "turn": turns[0].ID})
+		if reply.Status != "done" {
+			t.Fatalf("an earlier part on the Web: %+v", reply)
+		}
+		turns = slices.Concat(reply.Turns, turns)
+		if !reply.More {
+			break
+		}
+	}
+	for n, turn := range turns {
+		if want := fmt.Sprintf("question %d", n); turn.Prompt != want {
+			t.Fatalf("turn %d on the Web is %q", n, turn.Prompt)
+		}
+	}
+	if len(turns) != 41 {
+		t.Errorf("the Web has %d of 41 turns", len(turns))
+	}
+
 	w.focusNativeChat(true)
 	c := w.homeThread()
 	chatWaitFor(t, "the beginning of the conversation", func() bool {
@@ -263,4 +293,22 @@ func TestDeliveryKeysAndEarlierTurns(t *testing.T) {
 	if n := len(c.past.turns) + len(c.past.live); n != 41 {
 		t.Errorf("%d of 41 turns are shown", n)
 	}
+}
+
+func (p webThreadPage) conversation(body map[string]any) (reply webboard.ConversationReply) {
+	p.t.Helper()
+	data, _ := json.Marshal(body)
+	q, _ := http.NewRequestWithContext(p.t.Context(), http.MethodPost, p.base+"/api/conversation", bytes.NewReader(data))
+	q.Header.Set("Origin", p.base)
+	q.Header.Set("Authorization", "Bearer "+p.session)
+	q.Header.Set("Content-Type", "application/json")
+	r, err := http.DefaultClient.Do(q)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer r.Body.Close()
+	if err := json.NewDecoder(r.Body).Decode(&reply); err != nil {
+		p.t.Fatal(err)
+	}
+	return reply
 }

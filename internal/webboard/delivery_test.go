@@ -3,6 +3,7 @@ package webboard
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"os/exec"
@@ -20,6 +21,7 @@ func TestConversationActionsAreTheOwnersAlone(t *testing.T) {
 	src := ThreadSource{Session: "chat-1", Conversation: "chat-1", Secrets: []string{"private-value"}}
 	s.ConfigureThread(func() (ThreadSource, bool) { return src, true })
 	var did []control.SessionOperation
+	var lost error
 	queue := control.MessageQueue{Messages: []control.QueuedMessage{
 		{ID: "plain", Revision: 1, State: "intent", Text: "hello"},
 		{ID: "marked", Revision: 1, State: "intent", Text: "hello", Masked: true},
@@ -30,6 +32,9 @@ func TestConversationActionsAreTheOwnersAlone(t *testing.T) {
 			return control.SessionReply{Queue: &queue}, nil
 		}
 		did = append(did, op)
+		if lost != nil {
+			return control.SessionReply{}, lost
+		}
 		return control.SessionReply{State: control.Completed}, nil
 	}})
 	send := func(body, origin, bearer string) (int, string) {
@@ -72,6 +77,13 @@ func TestConversationActionsAreTheOwnersAlone(t *testing.T) {
 	if code, got := send(body("chat-1", "edit", "plain"), own, s.token); code != http.StatusOK || len(did) != 1 {
 		t.Errorf("the owner's edit: %d %s, %d operations", code, got, len(did))
 	}
+
+	// A lost answer is not a refusal: the page would act a second time.
+	lost = errors.New("the connection was reset")
+	if code, got := send(body("chat-1", "arrived", "plain"), own, s.token); code != http.StatusOK || !strings.Contains(got, `"pending"`) {
+		t.Errorf("a lost answer: %d %s", code, got)
+	}
+	did, lost = did[:1], nil
 
 	reader := startTest(t, nil)
 	reader.ConfigureThread(func() (ThreadSource, bool) { return src, true })

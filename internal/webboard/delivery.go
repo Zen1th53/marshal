@@ -5,6 +5,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -121,6 +122,11 @@ func (s *Server) serveConversation(w http.ResponseWriter, q *http.Request) {
 	if !s.allowRead(w, q) {
 		return
 	}
+	if out.err != nil && !ConversationRefused(out.err) {
+		// The answer was lost, not the action. The page asks again under the
+		// same request, so that a second press is not a second action.
+		out = outcome{reply: ConversationReply{Status: "pending", Text: "Not finished yet."}}
+	}
 	if out.err != nil {
 		status := http.StatusServiceUnavailable
 		switch {
@@ -207,10 +213,18 @@ func SentNowText(state string) string {
 	return "Sent."
 }
 
+var refusalKinds = []error{model.ErrInvalid, model.ErrNotFound, model.ErrConflict, model.ErrPolicyDenied, model.ErrApprovalRequired, model.ErrUnavailable}
+
+// ConversationRefused reports that the host said no. After any other error it is
+// not known whether the action was done.
+func ConversationRefused(err error) bool {
+	return slices.ContainsFunc(refusalKinds, func(kind error) bool { return errors.Is(err, kind) })
+}
+
 // ConversationRefusal is the reason of a host's refusal as the owner reads it.
 func ConversationRefusal(err error) string {
 	text := err.Error()
-	for _, kind := range []error{model.ErrInvalid, model.ErrNotFound, model.ErrConflict, model.ErrPolicyDenied, model.ErrUnavailable} {
+	for _, kind := range refusalKinds {
 		if errors.Is(err, kind) {
 			text = strings.TrimPrefix(strings.TrimPrefix(text, kind.Error()), ": ")
 			if text == "" {

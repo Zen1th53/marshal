@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -36,9 +37,15 @@ func (w *Workspace) conversationOperation(ctx context.Context, conversation, req
 	if client == nil {
 		return control.SessionReply{}, fmt.Errorf("%w: this Board has no Marshal host", model.ErrUnavailable)
 	}
-	return client.SessionOperation(w.hostOwnerContext(ctx), control.SessionCommand{
+	reply, err := client.SessionOperation(w.hostOwnerContext(ctx), control.SessionCommand{
 		RequestID: request, ProjectID: w.runtime.ProjectIdentity(), Session: conversation, Operation: op,
 	})
+	if errors.Is(err, api.ErrRuntimeNotRunning) {
+		// The connection can also break after the host took the request, so
+		// this is not the host's refusal.
+		return reply, errors.New("Marshal's host did not answer")
+	}
+	return reply, err
 }
 
 // settleConversation is conversationOperation for one press of a key: a lost
@@ -47,11 +54,7 @@ func (w *Workspace) settleConversation(ctx context.Context, conversation string,
 	request := uuid.NewString()
 	for try := 0; ; try++ {
 		reply, err := w.conversationOperation(ctx, conversation, request, op)
-		refused := false
-		for _, kind := range []error{model.ErrInvalid, model.ErrNotFound, model.ErrConflict, model.ErrPolicyDenied, model.ErrUnavailable} {
-			refused = refused || errors.Is(err, kind)
-		}
-		if err == nil && reply.State != control.Accepted || refused {
+		if err == nil && reply.State != control.Accepted || webboard.ConversationRefused(err) {
 			return reply, err
 		}
 		if try == 20 {
@@ -121,13 +124,13 @@ func (p *consolePast) join(t *vm.Thread, hosted bool) {
 		p.begins = ""
 	case left > 0:
 		p.turns = slices.Concat(p.turns, p.live[:left])
+		if extra := len(p.turns) - consolePastTurns; extra > 0 {
+			p.turns, p.begins = slices.Clone(p.turns[extra:]), ""
+		}
 	case back >= 0:
 		p.turns = slices.Clone(p.turns[:back])
 	default:
 		p.turns, p.begins = nil, ""
-	}
-	if extra := len(p.turns) - consolePastTurns; extra > 0 {
-		p.turns, p.begins = slices.Clone(p.turns[extra:]), ""
 	}
 	p.live, p.more = t.Turns, t.Truncated
 	t.Turns = slices.Concat(p.turns, t.Turns)
@@ -141,7 +144,7 @@ func (c *consoleThread) loadEarlier(w *Workspace) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p := &c.past
-	if log == nil || !log.hosted || p.loading || p.first == 0 || p.begins != "" || !p.more && len(p.turns) == 0 {
+	if log == nil || !log.hosted || p.loading || p.first == 0 || p.begins != "" || len(p.turns) >= consolePastTurns || !p.more && len(p.turns) == 0 {
 		return
 	}
 	first, version := p.first, p.version
@@ -195,6 +198,8 @@ func (c *consoleThread) pastNote() string {
 		return ""
 	case p.begins != "":
 		return p.begins
+	case len(p.turns) >= consolePastTurns:
+		return "No more earlier messages can be shown at once."
 	case p.first != 0 && (p.more || len(p.turns) > 0):
 		return "Page Up at the top loads earlier messages."
 	}
@@ -223,8 +228,11 @@ func (l *consoleThreadLog) unsettled() (conversation string, messages []control.
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if !l.hosted || l.queue == nil {
+	if !l.hosted {
 		return "", nil
+	}
+	if l.queue == nil {
+		return l.session, nil // not known for now; an open editor stays
 	}
 	for _, m := range l.queue.Messages {
 		if m.State == "uncertain" && !m.FromMarshal {
@@ -266,8 +274,9 @@ func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
 		return true
 	}
 	if len(messages) == 0 {
+		// Settled elsewhere. A key that was meant for it answers nothing else.
 		d.open = false
-		return event.Type == KeyEsc
+		return event.Type == KeyEsc || event.Type == KeyRune
 	}
 	at := d.selected(messages)
 	m := messages[at]

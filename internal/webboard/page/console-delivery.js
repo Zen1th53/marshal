@@ -208,7 +208,7 @@ function createConsoleDelivery(thread, host) {
       else if (back >= 0) past = past.slice(0, back);
       else past = [];
       if (!past.length && at < 0) begins = "";
-      if (past.length > pastLimit) {
+      if (at > 0 && past.length > pastLimit) {
         past = past.slice(-pastLimit);
         begins = "";
       }
@@ -239,7 +239,10 @@ function createConsoleDelivery(thread, host) {
     }
     join(frame.thread.turns || []);
     older.hidden = !!begins || !(frame.thread.truncated || now.oldest > 1 || past.length);
-    if (begins && !loading) start.textContent = begins;
+    if (!begins && past.length >= pastLimit) {
+      older.hidden = true;
+      start.textContent = "No more earlier messages can be shown at once.";
+    } else if (begins && !loading) start.textContent = begins;
     if (!past.length) return frame;
     return {...frame, thread: {...frame.thread, turns: shown, earlier: past.length}};
   }

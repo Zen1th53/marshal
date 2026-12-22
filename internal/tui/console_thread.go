@@ -520,6 +520,9 @@ func (c *consoleThread) key(ctx context.Context, event KeyEvent) bool {
 			c.scroll = layout.Scroll(c.scroll, delta)
 		}
 		top := delta < 0 && c.scroll == was
+		if !top && !c.past.loading {
+			c.past.note = ""
+		}
 		c.mu.Unlock()
 		if top {
 			c.loadEarlier(w)
