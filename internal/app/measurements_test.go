@@ -272,11 +272,11 @@ func TestMeasurementStartsWhenAWorkerStopsAtALimit(t *testing.T) {
 	s := measuredNativeRun(t, "echo 'Error: usage limit reached' >&2; exit 1")
 	providerHealth.Reset()
 	t.Cleanup(providerHealth.Reset)
-	s.runtime = &Runtime{store: s.Store}
 	d, err := s.Dispatch(t.Context(), "run", "a", "brief")
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.runtime = &Runtime{store: s.Store} // Keeps the open limits; it has no models to dispatch with.
 	handin, _ := s.CollectHandIn(t.Context(), "run", d)
 	if got := measuredRows(t, s, store.MeasuredWorker); len(got) != 1 || got[0].Worker.Finished {
 		t.Fatalf("worker %+v", got)
