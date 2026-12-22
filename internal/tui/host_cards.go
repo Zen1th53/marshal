@@ -3,6 +3,8 @@ package tui
 import (
 	"slices"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
 )
 
 // The Board that has the work raises the cards; an attached window shows them.
@@ -76,6 +78,8 @@ func (w *Workspace) answeredInHost(d v2Decision, allow bool) bool {
 		return false // these send their answer to the host themselves
 	case d.kind == decisionImportedMemories && allow:
 		return false // opens the Memory view of this window
+	case d.kind == decisionInbox && d.request.Kind == app.MarshalToolPermissionKind:
+		return false // decideInboxInHost answers a tool call by its own request
 	}
 	return true
 }

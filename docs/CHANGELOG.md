@@ -117,6 +117,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The status line does not show the branch yet.
 - After `/takeover`, finish your conversation before you press **Continue**: Marshal does not check that it is still open in the worker's folder.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
+- Governed edition: Antigravity can be chosen as the Marshal, but its chat does not start there yet, because Marshal cannot confirm Antigravity inside its boundary.
 
 ## 1.0.8
 
