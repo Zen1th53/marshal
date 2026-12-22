@@ -22,8 +22,8 @@ func knownTurn(t *testing.T, records []ThreadRecord, values ...string) Thread {
 	if !got.Available || len(got.Turns) != 1 {
 		t.Fatal("lost accepted turn")
 	}
-	check := func(s string) {
-		if !utf8.ValidString(s) || len(s) > threadBytes {
+	check := func(s string, limit int) {
+		if !utf8.ValidString(s) || len(s) > limit {
 			t.Fatal("invalid display field")
 		}
 		for _, v := range values {
@@ -32,11 +32,28 @@ func knownTurn(t *testing.T, records []ThreadRecord, values ...string) Thread {
 			}
 		}
 	}
-	check(got.Turns[0].Prompt)
+	check(got.Turns[0].Prompt, threadBytes)
 	for _, b := range got.Turns[0].Blocks {
-		check(b.Text)
+		check(b.Text, threadTextBytes)
 	}
 	return got
+}
+
+// An answer is shown whole and a tool keeps its name, also one that Marshal's
+// private instructions mention.
+func TestThreadWholeAnswerAndToolName(t *testing.T) {
+	const tool = "mcp__marshal__marshal_project_contract_inventory"
+	answer := strings.Repeat("some words of a long answer\n", 300) + "the end"
+	for _, kind := range []ct.EventKind{ct.EventText, ct.EventTextDelta} {
+		got := knownTurn(t, []ThreadRecord{
+			ownerRecord(1, "a", ThreadRunning),
+			eventRecord(2, ct.Event{TurnID: "a", Kind: ct.EventToolUse, ToolID: "tool", ToolName: tool}),
+			knownText(3, kind, "m", answer),
+		}, threadSentinel)
+		if b := got.Turns[0].Blocks; got.Truncated || len(b) != 2 || b[0].Text != tool || b[1].Text != answer {
+			t.Fatalf("%s: %+v", kind, b)
+		}
+	}
 }
 
 func TestThreadKnownReplay(t *testing.T) {
@@ -73,7 +90,7 @@ func TestThreadKnownReplay(t *testing.T) {
 }
 
 func TestThreadKnownClip(t *testing.T) {
-	for _, pad := range []int{threadBytes - 4, threadBytes, threadBytes + 5} {
+	for _, pad := range []int{threadTextBytes - 4, threadTextBytes, threadTextBytes + 5} {
 		prefix := strings.Repeat("x", pad)
 		owner := ownerRecord(1, "a", ThreadRunning)
 		owner.Turn.Text = prefix + threadSentinel
@@ -85,8 +102,8 @@ func TestThreadKnownClip(t *testing.T) {
 		}
 		got := knownTurn(t, records, threadSentinel)
 		row := got.Turns[0]
-		want := (prefix + redaction.Marker)[:threadBytes]
-		if !got.Truncated || row.Prompt != want || len(row.Blocks) != 2 || row.Blocks[0].Text != want || row.Blocks[1].Text != redaction.Marker+" after" {
+		want := (prefix + redaction.Marker)[:threadTextBytes]
+		if !got.Truncated || row.Prompt != want[:threadBytes] || len(row.Blocks) != 2 || row.Blocks[0].Text != want || row.Blocks[1].Text != redaction.Marker+" after" {
 			t.Fatal("clipping lost safe text or disclosed part of a split value")
 		}
 	}

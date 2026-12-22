@@ -245,7 +245,7 @@ The harness probe tests the provider binary to verify:
 
 If a probe times out, exits with a non-zero status, or produces invalid output, the provider is marked `unverified` or `limited` and will not be assigned tasks until re-verified.
 
-The probe runs by itself the first time a plan routes work to a provider that has no current check. Once a provider has a current check, the default edition may run a task on any other model that check proved for the same installed CLI, and moves to another proven model when one is limited, without a new check. A new CLI version needs a new check, which is made by itself the next time a plan uses the provider.
+The probe runs by itself the first time a plan routes work to a provider that has no current check. Once a provider has a current check, the default edition may run a task on any other model that check proved for the same installed CLI, and moves to another proven model when one is limited (in Auto; in Manual it asks you first), without a new check. A new CLI version needs a new check, which is made by itself the next time a plan uses the provider.
 
 ---
 
@@ -323,9 +323,11 @@ no selection the provider's own default applies.
 
 When you switch the Marshal to another provider with **Ctrl+K**, **Change the Marshal**, and later switch back, the
 chat resumes that provider's own earlier conversation. A provider that takes
-over gets the last few messages of the conversation in its hidden
-instructions, marked as information: it is never typed into the chat as your
-message, and it does not act on them until you ask.
+over gets the earlier conversation with your next message: what you and the Marshal
+wrote, and one line for each tool. When it is too long, the latest turns go over and
+Marshal says how many were left out. Pictures are only mentioned. The chat shows where
+the other provider took over and how many turns it was given. It is marked as
+information, and the provider is told not to carry anything out from it again.
 
 ### OpenCode: choose the model
 
@@ -383,6 +385,10 @@ dispatch and in the background, instead of asking you to run
 
 ## Handling Provider Limits and Failover
 
+What happens when a worker's provider or model has no limit left depends on the work mode. In **Auto**, Marshal moves the work to another provider that is turned on and has limit left, and writes one line in Activity for each move, for example `Codex has no limit left: the build of T01 moved to Claude.` In **Manual**, Marshal moves nothing by itself. The step stops, the work done so far is kept, and a card asks you: **Move to** the named provider or model (`y`), **Wait for the reset** at the time shown (`w`), or **Stop** (`x`). Only you can answer it, in the terminal or on the Web Board. The same holds for a review you asked for and for the final check. If you wait, the step starts again by itself shortly after the reset; if the provider named no reset time, start it again when you want.
+
+In the governed edition no task changes provider by itself, in either mode. A limit in the middle of a build stops that task for your decision; in Manual a change to another model of the same provider is asked on the card.
+
 If an AI provider encounters rate limits, billing caps, or network errors during a run:
 1. Marshal records the failure reason in `.marshal/state.db`.
 2. The affected provider lane is marked as limited.
@@ -395,7 +401,7 @@ When a reviewer or the final checker cannot run (out of credits, over its limit,
 or refused by its CLI), Marshal moves that check to another provider that is
 switched on, installed and has room, and records the move in Activity. A
 review move never goes back to the task's own worker provider or to one that
-already failed this check. If no provider is left, the run pauses and the paused card lists what you can do:
+already failed this check. In Manual, a limit is asked on the card described above; other causes move the check as described here. If no provider is left, the run pauses and the paused card lists what you can do:
 
 - wait until the provider's limit frees or it is signed in again, then press
   `y` and confirm with `Enter` after a moment, or take the recovery action on the Web Board’s paused card. For work you stopped yourself, choose **Ctrl+K**, then **Continue**, or use the Web Board’s **Continue** button;
