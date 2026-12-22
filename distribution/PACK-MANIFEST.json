@@ -21661,8 +21661,13 @@
     },
     {
       "path": "internal/worker/interruption.go",
-      "sha256": "24de627f3bdb78a682e3cc7763087e781878b3d1e0540417266581ed09a505f7",
-      "bytes": 1177
+      "sha256": "335be1a044db9dde43905f06f1d740a1e1dbeff0c785e153cee5a45ac8e0c542",
+      "bytes": 1199
+    },
+    {
+      "path": "internal/worker/interruption_supervised_unix_test.go",
+      "sha256": "5567414af01346605cf5ff654cfbc2bec67c9e3c3d33d7fb6d86f2a66f09cb9d",
+      "bytes": 776
     },
     {
       "path": "internal/worker/lifeline_held_default_test.go",
