@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
@@ -51,6 +52,9 @@ type v2CardState struct {
 	preferred string
 	// oldWorkers is the question about old worker records (old_worker_records.go).
 	oldWorkers oldWorkersAsk
+	// codexCard is the host's question about a used-up Codex account, in a
+	// terminal attached to one (codex_account_card.go).
+	codexCard *control.CodexCard
 	// shown is the v2 screen the last Board paint drew; "" when the
 	// classic Board or a view drew it (boardv2_paint.go).
 	shown vm.Screen

@@ -75,6 +75,9 @@ func (w *Workspace) readHostCodexAccount(ctx context.Context, label string) (app
 			w.hostCodexNotice = note.ID
 			w.RecordActivity(note.Text)
 		}
+		w.setHostCodexCard(state.Card)
+	} else {
+		w.setHostCodexCard(nil)
 	}
 	return state, err
 }
