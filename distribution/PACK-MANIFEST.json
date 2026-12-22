@@ -3151,8 +3151,8 @@
     },
     {
       "path": "internal/app/host_sessions.go",
-      "sha256": "8ae615a22b91fa153eddbac54125c6d3df493c3afc2d4247f98fa5dbc40a535d",
-      "bytes": 46394
+      "sha256": "77e75d7cfca41a891d647db0c68f638fbd265d7ebb80dbf6384863fe958a03d4",
+      "bytes": 46469
     },
     {
       "path": "internal/app/host_sessions_test.go",
@@ -8766,13 +8766,13 @@
     },
     {
       "path": "internal/cli/host_attach.go",
-      "sha256": "aa977dbc8f7e3ebb26b08810062ddcef6e84988f3923dc029b70d58dc01fdb54",
-      "bytes": 8173
+      "sha256": "d3599064939b5462e3bfd008b4a44d276872e3f252bd9afd51282e2820f841dc",
+      "bytes": 8414
     },
     {
       "path": "internal/cli/host_attach_test.go",
-      "sha256": "72f9165cb25b0860f35b8eeb116384b592ef7c3c0d4fa4a2842a32dde455ae17",
-      "bytes": 16527
+      "sha256": "b59b3967b5cb64e307c4dfcdb0c6c61a953a2a03d481fcb23cfc47d6c3749c93",
+      "bytes": 18344
     },
     {
       "path": "internal/cli/host_notice.go",
@@ -8981,8 +8981,8 @@
     },
     {
       "path": "internal/cli/serve_start.go",
-      "sha256": "2640e6767f286e60933eae78c0a0312f74fa4d52607b0f2300c3edf4934048f0",
-      "bytes": 5185
+      "sha256": "961ce104fb035264f0cb52f59c1a0c62c85031126c04779cc29cf084eb67b1fd",
+      "bytes": 5748
     },
     {
       "path": "internal/cli/serve_start_test.go",
