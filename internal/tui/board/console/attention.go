@@ -206,6 +206,11 @@ func (a *Attention) Passive() bool {
 	return len(a.items) == 1 && a.current().Card.Kind == "notice" && a.current().Where == "" && a.feedback == ""
 }
 
+// Holds reports whether an item of a kind that match accepts waits, shown or not.
+func (a *Attention) Holds(match func(kind string) bool) bool {
+	return slices.ContainsFunc(a.items, func(it AttentionItem) bool { return match(it.Card.Kind) })
+}
+
 // Offers reports whether the painted card shows key.
 func (a *Attention) Offers(key string) bool {
 	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.key == key })

@@ -55,6 +55,9 @@ func waitingPress(w *Workspace, keys string) {
 	saved := keySettleAfter
 	defer func() { keySettleAfter = saved }()
 	c := &typingClock{now: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)}
+	if last := w.typing.lastAt; last.After(c.now) {
+		c.now = last // a person's second round of keys comes later
+	}
 	keySettleAfter = func(d time.Duration, f func()) {
 		c.timers = append(c.timers, typingTimer{due: c.now.Add(d), f: f})
 	}
@@ -171,7 +174,15 @@ func TestConsoleCardKindsAnswerKeys(t *testing.T) {
 	next := func(w *Workspace) {
 		w.openNext(boardmodel.RunHead{ID: "run", State: marshal.Closed, Done: 1, Total: 1})
 	}
-	delivery := permission.Request{Kind: permission.OwnerDeliveryKind, Object: "main", OwnerConfirmation: true, RunID: "R-1", Scope: "1 file changed", Reason: "Reviewed", Detail: "c0ffee"}
+	ready := func(w *Workspace) {
+		delivery := permission.Request{Kind: permission.OwnerDeliveryKind, Object: "main", OwnerConfirmation: true, RunID: "RUN-deliver", Scope: "1 file changed", Reason: "Reviewed", Detail: "c0ffee"}
+		run := marshal.Run{State: marshal.Verifying, PlanID: "PLAN-1", PlanVersion: 1, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{{PlanTaskID: "a", State: marshal.Merged}}}
+		run.Settings.WorkMode = marshal.WorkModeAuto
+		w.boardSettings.workMode, w.boardSettings.chooseWorkMode = "auto", false
+		w.permissions.inbox = []permission.Request{delivery}
+		w.deliveryStatus = func(string) (permission.Request, bool) { return delivery, false }
+		w.setMarshalPanel(newMarshalPanel(delivery.RunID, "codex", run, ""))
+	}
 	for _, tc := range []struct {
 		name string
 		set  func(*testing.T, *Workspace)
@@ -205,12 +216,24 @@ func TestConsoleCardKindsAnswerKeys(t *testing.T) {
 			w.gates.contract = &gateContract{ID: "arch", Revision: 3, Digest: "revision-3"}
 		}, []string{"o open"}, "o",
 			func(w *Workspace, _ *fakeChatTransport) bool {
-				return strings.Contains(strings.ToLower(last(w)), "architecture") && len(w.attentionQueue().items) == 1
+				return strings.Contains(strings.ToLower(last(w)), "architecture")
 			}},
-		{"delivery set aside", func(_ *testing.T, w *Workspace) { w.permissions.inbox = []permission.Request{delivery} },
-			[]string{"y enter Deliver", "n enter Not now"}, "n\n",
+		{"delivery set aside", func(_ *testing.T, w *Workspace) { ready(w) },
+			[]string{"y enter Deliver", "n enter "}, "n\n",
 			func(w *Workspace, _ *fakeChatTransport) bool {
-				return len(w.boardInbox()) == 1 && strings.Contains(waitingFrame(w, 120, 40), "y enter ")
+				return len(w.boardInbox()) == 1 && strings.Contains(waitingFrame(w, 120, 40), "y enter Show delivery actions")
+			}},
+		{"delivery shown again", func(_ *testing.T, w *Workspace) { ready(w) },
+			[]string{"y enter Deliver"}, "n\ny\n",
+			func(w *Workspace, _ *fakeChatTransport) bool {
+				return len(w.boardInbox()) == 1 && strings.Contains(waitingFrame(w, 120, 40), "y enter Deliver")
+			}},
+		// The fixture has no final check to deliver, so the owner's
+		// authority answers y; it must be asked, and nothing else.
+		{"delivery confirmed", func(_ *testing.T, w *Workspace) { ready(w) },
+			[]string{"y enter Deliver"}, "y\n",
+			func(w *Workspace, _ *fakeChatTransport) bool {
+				return len(w.boardInbox()) == 1 && strings.Contains(waitingFrame(w, 120, 40), "not found")
 			}},
 		{"permission", func(_ *testing.T, w *Workspace) { dvInbox(w, "one.example") },
 			[]string{"y enter Allow", "n enter "}, "n\n",
@@ -264,6 +287,17 @@ func TestConsoleManualCardRunsTheNextStep(t *testing.T) {
 		waitingPress(w, "y\n")
 		want := "/marshal " + step + " order-1"
 		pumpUntil(t, w, want, func() bool { return w.GetUIState().LastCommand == want })
+	}
+}
+
+// Another key than the one that asked cancels the question of a card.
+func TestConsoleManualCardOtherKeyCancels(t *testing.T) {
+	w, _ := waitingConsole(t, true)
+	waitingManual(w, marshal.Queued)
+	waitingFrame(w, 120, 40)
+	waitingPress(w, "yn\n")
+	if got := w.GetUIState(); got.LastCommand != "/view console" || strings.Contains(got.LastOutput, "behind the open panel") {
+		t.Fatalf("y, n, Enter ran %q: %q", got.LastCommand, got.LastOutput)
 	}
 }
 

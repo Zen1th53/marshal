@@ -360,7 +360,7 @@ func (w *Workspace) manualStepRows(p *MarshalPanel, prefix string) []PaletteActi
 				add("review", task)
 			}
 			legacy := (task.State == marshal.Accepted || marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) &&
-				task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""
+				manualCheckAdvice(task) == "" && task.DoesNotCompile() == ""
 			if checked || legacy {
 				add("merge", task)
 			}

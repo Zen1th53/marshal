@@ -469,14 +469,10 @@ func (c *consoleStatus) closePanels() {
 	c.panelHint = ""
 }
 
-// panelsBeside reports whether the shown card leaves the panel keys free: a
-// decision does not, a Manual step or a notice does.
+// panelsBeside reports whether what waits leaves the panel keys free: a
+// decision does not, shown or not; a Manual step or a notice does.
 func (c *consoleStatus) panelsBeside() bool {
-	switch c.attention.dock.Target().Kind {
-	case "", waitsManual, waitsNotice:
-		return true
-	}
-	return false
+	return !c.attention.dock.Holds(func(kind string) bool { return kind != waitsManual && kind != waitsNotice })
 }
 
 func (w *Workspace) consolePanelSession() *consoleStatus {

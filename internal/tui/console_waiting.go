@@ -247,12 +247,17 @@ func (q attentionQueue) gate(key string) (ownerGate, bool) {
 
 // waitingAnswerNote is y or n on Home while the Console's card cannot take it.
 func (w *Workspace) waitingAnswerNote(kind string) bool {
-	if w.homeConsoleStatus() == nil {
+	c := w.homeConsoleStatus()
+	if c == nil {
 		return false
 	}
 	switch kind {
 	case "paused", "delivery", decisionRequirements, "manual":
-		w.setOutput("The waiting card is behind the open panel. Close it, then press the key the card shows.", true)
+		note := "Nothing was done. Press the key the waiting card shows."
+		if c.panels != nil && c.panels.Open() {
+			note = "The waiting card is behind the open panel. Close it, then press the key the card shows."
+		}
+		w.setOutput(note, true)
 		return true
 	}
 	return false
