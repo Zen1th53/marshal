@@ -1,7 +1,9 @@
 package policy
 
 import (
+	"bytes"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -31,8 +33,18 @@ func Load(path string) (*Engine, error) {
 		return nil, fmt.Errorf("open capability policy: %w", err)
 	}
 	defer file.Close()
+	return decode(file)
+}
+
+// LoadBytes is Load for a capability policy that is already in memory, such as
+// the one inside the Marshal binary. The same strict checks apply.
+func LoadBytes(data []byte) (*Engine, error) {
+	return decode(bytes.NewReader(data))
+}
+
+func decode(source io.Reader) (*Engine, error) {
 	var doc document
-	decoder := yaml.NewDecoder(file)
+	decoder := yaml.NewDecoder(source)
 	decoder.KnownFields(true)
 	if err := decoder.Decode(&doc); err != nil {
 		return nil, fmt.Errorf("decode capability policy: %w", err)

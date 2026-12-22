@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -98,6 +99,52 @@ func TestLoadRejectsUnknownCapabilityKey(t *testing.T) {
 	writeFile(t, path, modified)
 	if _, err := Load(path); err == nil {
 		t.Fatal("unknown default capability accepted")
+	}
+}
+
+func TestLoadBytesMatchesLoad(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "CAPABILITIES.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fromBytes, err := LoadBytes(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(fromBytes, loadRepositoryPolicy(t)) {
+		t.Fatal("the policy read from memory differs from the one read from the file")
+	}
+}
+
+func TestLoadBytesIsAsStrictAsLoad(t *testing.T) {
+	source, err := os.ReadFile(filepath.Join("..", "..", "CAPABILITIES.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := func(old, new string) string {
+		edited := strings.Replace(string(source), old, new, 1)
+		if edited == string(source) {
+			t.Fatalf("the policy does not contain %q", old)
+		}
+		return edited
+	}
+	for name, content := range map[string]string{
+		"empty":             "",
+		"broken YAML":       "invalid: [",
+		"other version":     edit("version: 1", "version: 2"),
+		"unknown field":     string(source) + "unknown: true\n",
+		"unsupported value": edit("  deploy: approval_required", "  deploy: allow"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := LoadBytes([]byte(content)); err == nil {
+				t.Error("LoadBytes accepted it")
+			}
+			path := filepath.Join(t.TempDir(), "policy.yaml")
+			writeFile(t, path, content)
+			if _, err := Load(path); err == nil {
+				t.Error("Load accepted it")
+			}
+		})
 	}
 }
 
