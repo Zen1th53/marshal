@@ -22,52 +22,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
-	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 	"github.com/Zen1th53/marshal/internal/worker"
 )
-
-// workerWorkspace is a project folder with its workspace. Any call to tmux
-// fails the test.
-func workerWorkspace(t *testing.T) *Workspace {
-	t.Helper()
-	shim := tmuxshim.Install(t)
-	repo := testgit.New(t)
-	if err := os.WriteFile(filepath.Join(repo.Path(), ".git", "info", "exclude"), []byte(statepath.DirName+"/\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(statepath.Path(repo.Path()), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	w := NewWorkspace(nil, "project", "session")
-	w.workDir = repo.Path()
-	t.Cleanup(func() {
-		w.Close()
-		shim.AssertNoCalls()
-	})
-	return w
-}
-
-// workerDriver wraps inner the way every worker of a run is wrapped.
-func workerDriver(w *Workspace, inner driver.Driver) driver.Driver {
-	service := &app.MarshalService{Drivers: map[string]driver.Driver{"test": inner}}
-	w.wrapServiceDrivers(service)
-	return service.Drivers["test"]
-}
-
-func shellWorker(script string) driver.Native {
-	return driver.Native{Provider: "test", Binary: "/bin/sh", Args: func(req driver.Request) []string {
-		return []string{"-c", script, "fixture", req.RunID}
-	}, Parse: func([]byte) []marshal.CommandRecord { return nil }}
-}
-
-func workerRequest(t *testing.T, w *Workspace, run, task string) driver.Request {
-	t.Helper()
-	worktree := filepath.Join(t.TempDir(), "worktree")
-	gitOutputInDir(t, w.workDir, "worktree", "add", "-q", "--detach", worktree)
-	return driver.Request{Repository: w.workDir, RunID: run, Worktree: worktree, Brief: "task instruction",
-		Task: marshal.Task{PlanTaskID: task, Worker: "test", BaseCommit: gitOutputInDir(t, w.workDir, "rev-parse", "HEAD")}}
-}
 
 func shownWorker(w *Workspace, id string) *runningWorker {
 	w.live.mu.Lock()
@@ -77,15 +34,6 @@ func shownWorker(w *Workspace, id string) *runningWorker {
 		return &found
 	}
 	return nil
-}
-
-func waitForWorker(t *testing.T, what string, done func() bool) {
-	t.Helper()
-	for deadline := time.Now().Add(ptyWait(10 * time.Second)); !done(); time.Sleep(10 * time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: waited too long", what)
-		}
-	}
 }
 
 func workerInboxText(w *Workspace) string {

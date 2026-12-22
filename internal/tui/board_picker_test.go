@@ -11,63 +11,12 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/doctor"
-	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
-
-// installPickerStubs puts an executable stub for each name on PATH, so
-// installedNeutralProviders counts it as installed without running it.
-func installPickerStubs(t *testing.T, names ...string) {
-	t.Helper()
-	dir := t.TempDir()
-	for _, n := range names {
-		if err := os.WriteFile(filepath.Join(dir, n), []byte("#!/bin/sh\necho 1\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-}
-
-// fakePickerProviders is a providerViewSource whose overview is fixed.
-type fakePickerProviders struct {
-	ps  []store.ProviderStatus
-	err error
-}
-
-func (f fakePickerProviders) ProviderOverview(context.Context) ([]store.ProviderStatus, error) {
-	return f.ps, f.err
-}
-func (fakePickerProviders) VerifyHarness(context.Context, string, string) (string, error) {
-	return "", nil
-}
-func (fakePickerProviders) RouteTask(context.Context, string, string) (string, error) {
-	return "", nil
-}
-
-// quotaLeft is a known quota with one window that has pct percent left,
-// resetting at reset.
-func quotaLeft(provider string, pct float64, reset time.Time) usage.Quota {
-	return usage.Quota{
-		Provider: provider,
-		Known:    true,
-		Windows:  []usage.Window{{Label: "5h", LeftPercent: pct, ResetsAt: reset}},
-	}
-}
 
 // quotaUnknown is a provider whose limit cannot be read.
 func quotaUnknown(provider string) usage.Quota {
 	return usage.Quota{Provider: provider, Reason: usage.NotExposed}
-}
-
-// pickerWorkspace builds a workspace rooted at a temp dir, with the given
-// usage quotas and an empty overview, for the decide tests.
-func pickerWorkspace(t *testing.T, quotas ...usage.Quota) *Workspace {
-	t.Helper()
-	w := &Workspace{workDir: t.TempDir()}
-	w.provSource = fakePickerProviders{}
-	qs := append([]usage.Quota(nil), quotas...)
-	w.usage.readFn = func(time.Time) []usage.Quota { return qs }
-	return w
 }
 
 func TestPickerSkippedForReturningUser(t *testing.T) {

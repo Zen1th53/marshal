@@ -29,52 +29,12 @@ func TestPausedForTracksOnlyTheHeldRunAndClearsOnResume(t *testing.T) {
 	}
 }
 
-// holdProposalLine builds a MARSHAL_PROPOSAL "hold" line. ids is the inner
-// JSON array as a string, the way the Marshal writes it.
-func holdProposalLine(ids, reason string) string {
-	data, err := json.Marshal(map[string]string{"action": "hold", "ids": ids, "reason": reason})
-	if err != nil {
-		panic(err)
-	}
-	return marshalProposalPrefix + string(data)
-}
-
 func releaseProposalLine(ids string) string {
 	data, err := json.Marshal(map[string]string{"action": "release", "ids": ids})
 	if err != nil {
 		panic(err)
 	}
 	return marshalProposalPrefix + string(data)
-}
-
-type taskSpec struct {
-	id    string
-	state marshal.TaskState
-}
-
-func tasksFrom(specs []taskSpec) []marshal.Task {
-	out := make([]marshal.Task, 0, len(specs))
-	for _, s := range specs {
-		out = append(out, marshal.Task{PlanTaskID: s.id, State: s.state})
-	}
-	return out
-}
-
-// changeChatWorkspace is a Board with a native chat, an active run "run" whose
-// tasks hold the given states, and the marshalSession bound to it.
-func changeChatWorkspace(t *testing.T, specs []taskSpec) (*Workspace, *fakeChatTransport) {
-	t.Helper()
-	w, _, tr := boardWithNativeChat(t)
-	m := w.marshalSession()
-	m.mu.Lock()
-	m.runID = "run"
-	m.service = w.runtime.Marshal()
-	m.mu.Unlock()
-	run := marshal.Run{PlanID: "PLAN-1", PlanVersion: 1, State: marshal.AwaitingUser, Settings: marshal.DefaultSettings(), Tasks: tasksFrom(specs)}
-	if _, err := m.service.Store.SetMarshalRun(t.Context(), w.projectID, "run", run, 0); err != nil {
-		t.Fatal(err)
-	}
-	return w, tr
 }
 
 // The example hold proposal parses; malformed holds and releases are refused

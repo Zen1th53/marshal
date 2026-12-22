@@ -25,13 +25,22 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
+// healthyVerdict is the verdict when nothing else is wrong: the governed
+// edition does not work on a Mac, whatever the project's state.
+var healthyVerdict = func() Verdict {
+	if workerlaunch.OSConfinement && runtime.GOOS == "darwin" {
+		return Fail
+	}
+	return Pass
+}()
+
 func TestCheckHealthyRuntime(t *testing.T) {
 	repo := doctorRepo(t)
 	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
 		t.Fatal(err)
 	}
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
-	if report.Verdict != Pass {
+	if report.Verdict != healthyVerdict {
 		t.Fatalf("report = %#v", report)
 	}
 	for _, required := range []string{"git", "repository", "pack", "runtime_version", "sqlite", "permissions", "socket", "worktree", "resources", "ollama_models", "codex", "opencode", "ollama", "agy", "claude", "bwrap", "artifacts", "policy"} {
@@ -78,7 +87,7 @@ func TestDefaultCheckDoesNotProbeOptionalProviders(t *testing.T) {
 		t.Fatalf("unexpected provider lookup for %s", name)
 		return "", os.ErrNotExist
 	}, Run: successfulProbe})
-	if report.Verdict != Pass {
+	if report.Verdict != healthyVerdict {
 		t.Fatalf("report = %#v", report)
 	}
 	for _, name := range []string{"codex", "opencode", "ollama", "agy", "claude"} {
@@ -218,7 +227,7 @@ func TestDoctorHostGitAndWorktreeProbesAndErrorDetails(t *testing.T) {
 			t.Fatalf("worktree check = %#v", check)
 		}
 		if runtime.GOOS == "darwin" {
-			if report.Verdict != Pass {
+			if report.Verdict != healthyVerdict {
 				t.Fatalf("healthy darwin doctor verdict = %s:\n%s", report.Verdict, report.FormattedText())
 			}
 			if res := report.Check("resources"); res == nil || strings.Contains(res.Detail, "0 MiB RAM available") {
@@ -306,7 +315,7 @@ func TestChangedCoreCopyIsAWarning(t *testing.T) {
 					t.Fatal(err)
 				}
 				report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
-				if report.Verdict != Pass {
+				if report.Verdict != healthyVerdict {
 					t.Errorf("verdict = %s: Marshal works with its own copy, so nothing is broken", report.Verdict)
 				}
 				want := name + " was changed outside Marshal; Marshal uses its own copy"
