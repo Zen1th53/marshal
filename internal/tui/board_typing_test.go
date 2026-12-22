@@ -29,7 +29,8 @@ type typingTimer struct {
 
 func newTypingClock(t *testing.T) *typingClock {
 	t.Helper()
-	c := &typingClock{now: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)}
+	// Cards note the real time at which they are drawn.
+	c := &typingClock{now: time.Now()}
 	orig := keySettleAfter
 	t.Cleanup(func() { keySettleAfter = orig })
 	keySettleAfter = func(d time.Duration, f func()) {

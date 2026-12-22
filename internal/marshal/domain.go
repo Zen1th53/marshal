@@ -971,7 +971,10 @@ type Review struct {
 	MissingPath            string `json:",omitempty"`
 	IntegrationHead        string `json:",omitempty"`
 	ReviewedCommit         string `json:",omitempty"`
-	Independent            *IndependentReview
+	// Model is the model the runtime started this review on, "" when it is
+	// not known. A model's answer cannot set it, and it is not stored.
+	Model       string `json:"-"`
+	Independent *IndependentReview
 	// SessionID and FreshSession are set by the runtime, never by a
 	// model's answer: the session the cross-reviewer ran in, and whether the
 	// runtime started it clean. They reach the record through Independent.

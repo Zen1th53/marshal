@@ -1711,6 +1711,9 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		if len(notes) > 0 {
 			crossReviewData["cross_review_reference_notes"] = notes
 		}
+		if note := sameReviewModelNote(proposal, crossReview); note != "" {
+			crossReview.Notes = append(crossReview.Notes, note)
+		}
 		if err = marshal.CheckCrossReviewProvider(crossReviewRequired, crossReviewerProvider); err != nil {
 			return "", crossReviewFailure(err)
 		}

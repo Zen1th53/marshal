@@ -30,10 +30,14 @@ const maxOldWorkerLines = 40
 var errOldWorkersChanged = errors.New("the old worker records changed; look at the card again")
 
 // oldWorkersAsk is what the card shows. The list is read once per start, off
-// the paint path, so that a run that closes brings no question with it.
+// the paint path, so that a run that closes brings no question with it, and
+// once more when the disk gets nearly full.
 type oldWorkersAsk struct {
 	read    bool
-	listed  bool // the owner opened the list
+	busy    bool       // a read or a removal is going on
+	disk    diskPeriod // as of the last read
+	listed  bool       // the owner opened the list
+	low     bool       // asked because the disk is nearly full
 	entries []app.OldWorkerRecords
 }
 
@@ -44,36 +48,70 @@ func (w *Workspace) oldWorkersNow() (v2Decision, bool) {
 	w.mu.RUnlock()
 	s := w.v2CardState()
 	s.mu.Lock()
-	entries, listed := s.oldWorkers.entries, s.oldWorkers.listed
-	start := !s.oldWorkers.read && runtime != nil && runtime.IsLifecycleOwner()
+	ask := &s.oldWorkers
+	entries, listed, low := ask.entries, ask.listed, ask.low
+	first, was := !ask.read, ask.disk
+	disk, total := w.diskPeriodNow(was)
+	start := (first || disk != was) && !ask.busy && runtime != nil && runtime.IsLifecycleOwner()
 	if start {
-		s.oldWorkers.read = true
+		ask.read, ask.busy, ask.disk = true, true, disk
 	}
 	s.mu.Unlock()
 	if start {
-		w.startBackground(context.Background(), func(ctx context.Context) { w.readOldWorkers(ctx, runtime) })
+		w.startBackground(context.Background(), func(ctx context.Context) {
+			defer w.oldWorkersIdle()
+			if disk == diskFine && disk != was {
+				if err := runtime.EndLowDiskPeriod(ctx); err != nil {
+					w.logTUIError("end the low-disk period", err)
+				}
+			}
+			onLow := disk == diskLow && runtime.WorkerRecordsOnDisk(total)
+			// A disk that is fine again takes back only the card it raised.
+			if first || onLow || low && len(entries) > 0 {
+				w.readOldWorkersFor(ctx, runtime, onLow)
+			}
+		})
 	}
 	if len(entries) == 0 {
 		return v2Decision{}, false
 	}
-	return oldWorkersDecision(entries, listed), true
+	return oldWorkersDecision(entries, listed, low), true
+}
+
+func (w *Workspace) oldWorkersIdle() {
+	s := w.v2CardState()
+	s.mu.Lock()
+	s.oldWorkers.busy = false
+	s.mu.Unlock()
 }
 
 func (w *Workspace) readOldWorkers(ctx context.Context, runtime *app.Runtime) {
-	entries, err := runtime.OldWorkerRecordsToDecide(ctx)
+	w.readOldWorkersFor(ctx, runtime, false)
+}
+
+func (w *Workspace) readOldWorkersFor(ctx context.Context, runtime *app.Runtime, low bool) {
+	read := runtime.OldWorkerRecordsToDecide
+	if low {
+		read = runtime.OldWorkerRecordsOnLowDisk
+	}
+	entries, err := read(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
 			w.RecordActivity("Marshal could not look for old worker records: " + err.Error())
 		}
 		return
 	}
-	w.setOldWorkers(entries)
+	w.showOldWorkers(entries, low)
 }
 
-func (w *Workspace) setOldWorkers(entries []app.OldWorkerRecords) {
+func (w *Workspace) setOldWorkers(entries []app.OldWorkerRecords) { w.showOldWorkers(entries, false) }
+
+// showOldWorkers puts up what a read found, or takes the card away.
+func (w *Workspace) showOldWorkers(entries []app.OldWorkerRecords, low bool) {
 	s := w.v2CardState()
 	s.mu.Lock()
-	s.oldWorkers.entries, s.oldWorkers.listed = entries, false
+	s.oldWorkers.entries, s.oldWorkers.listed, s.oldWorkers.low = entries, false, low
+	s.oldWorkers.busy = false
 	s.mu.Unlock()
 	w.requestRepaint()
 }
@@ -104,13 +142,19 @@ func oldWorkersTotal(entries []app.OldWorkerRecords) (workers int, size string) 
 	return workers, decimalSize(uint64(max(0, bytes)))
 }
 
-func oldWorkersDecision(entries []app.OldWorkerRecords, listed bool) v2Decision {
+func oldWorkersDecision(entries []app.OldWorkerRecords, listed, low bool) v2Decision {
 	workers, size := oldWorkersTotal(entries)
 	c := vm.Decision{
 		Kind:        decisionOldWorkers,
 		Title:       "Remove old worker records?",
 		Summary:     fmt.Sprintf("Records and saved output of %s from finished work take %s.", count(workers, "worker", "workers"), size),
 		ChangedNote: "Removing cannot be undone. Your code, tasks, results and history stay. Marshal removes nothing unless you choose it.",
+	}
+	key := oldWorkersKey(entries)
+	if low {
+		// A question of its own: putting off the other one does not hide it.
+		key += ":low-disk"
+		c.Summary = fmt.Sprintf("The disk is almost full. Removing the records and saved output of %s from finished work frees %s.", count(workers, "worker", "workers"), size)
 	}
 	list := "Show the list"
 	if listed {
@@ -133,7 +177,7 @@ func oldWorkersDecision(entries []app.OldWorkerRecords, listed bool) v2Decision 
 		}
 	}
 	c.Actions = []vm.Key{{Key: "y", Label: "Remove them"}, {Key: "n", Label: "Keep"}, {Key: "l", Label: list}}
-	return v2Decision{kind: decisionOldWorkers, key: oldWorkersKey(entries), card: c, listed: listed}
+	return v2Decision{kind: decisionOldWorkers, key: key, card: c, listed: listed}
 }
 
 // oldWorkersChoice is the choice id a key of the card stands for. Enter is
@@ -168,7 +212,7 @@ func (w *Workspace) handleOldWorkersKey(event KeyEvent, revision string) bool {
 		if errors.Is(err, errOldWorkersChanged) {
 			w.reofferOwnerCard()
 		} else if err != nil {
-			w.memoryAnswer("Decision failed: "+err.Error(), true)
+			w.sayPressFailed("Decision failed: ", err)
 		} else if text != "" {
 			w.memoryAnswer(text, false)
 		} else if d, ok := w.oldWorkersNow(); ok && w.boardUI.decisionRev == revision {
@@ -195,8 +239,8 @@ func (w *Workspace) decideOldWorkers(revision, choice string) (string, error) {
 	defer w.requestRepaint()
 	s := w.v2CardState()
 	s.mu.Lock()
-	entries := s.oldWorkers.entries
-	if len(entries) == 0 || w.decisionRevision(oldWorkersDecision(entries, s.oldWorkers.listed)) != revision {
+	entries, low := s.oldWorkers.entries, s.oldWorkers.low
+	if len(entries) == 0 || w.decisionRevision(oldWorkersDecision(entries, s.oldWorkers.listed, low)) != revision {
 		s.mu.Unlock()
 		return "", errOldWorkersChanged
 	}
@@ -220,16 +264,27 @@ func (w *Workspace) decideOldWorkers(revision, choice string) (string, error) {
 	records := "the old records of " + count(workers, "worker", "workers")
 	switch choice {
 	case oldWorkersKeep:
-		if err := a.runtime.KeepOldWorkerRecords(a.localControl.Context(w.workers.context()), revisions); err != nil {
+		keep, again := a.runtime.KeepOldWorkerRecords, "Marshal asks about them again only when the disk is almost full."
+		if low {
+			keep, again = a.runtime.KeepOldWorkerRecordsOnLowDisk, "Marshal asks about them again only when the disk fills up another time."
+		}
+		if err := keep(a.localControl.Context(w.workers.context()), revisions); err != nil {
 			return "", err
 		}
 		w.setOldWorkers(nil)
-		text := fmt.Sprintf("Kept %s (%s). Marshal does not ask about them again.", records, size)
+		text := fmt.Sprintf("Kept %s (%s). %s", records, size, again)
 		w.RecordActivity(text)
 		return text, nil
 	case oldWorkersRemove:
-		w.setOldWorkers(nil)
+		s.mu.Lock()
+		if s.oldWorkers.busy {
+			s.mu.Unlock()
+			return "", errOldWorkersChanged // the list is being read again
+		}
+		s.oldWorkers.busy, s.oldWorkers.entries = true, nil
+		s.mu.Unlock()
 		if !w.startBackground(w.workers.context(), func(ctx context.Context) {
+			defer w.oldWorkersIdle()
 			freed, err := a.runtime.RemoveOldWorkerRecords(a.localControl.Context(ctx), revisions)
 			if err == nil {
 				w.RecordActivity(fmt.Sprintf("Removed %s: %s freed.", records, decimalSize(uint64(max(0, freed)))))
@@ -237,9 +292,9 @@ func (w *Workspace) decideOldWorkers(revision, choice string) (string, error) {
 			}
 			w.memoryAnswer(oldWorkersFailure(freed, err), true)
 			// What is still there is shown again, as it is now.
-			w.readOldWorkers(ctx, a.runtime)
+			w.readOldWorkersFor(ctx, a.runtime, low)
 		}) {
-			w.setOldWorkers(entries)
+			w.showOldWorkers(entries, low)
 			return "", errWorkspaceClosing
 		}
 		return "Removing " + records + ". Activity says when it is done.", nil

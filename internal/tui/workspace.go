@@ -571,8 +571,8 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		Agents:      agentIDs,
 		Subcommands: make(map[string][]string),
 	}
-	compCtx.Subcommands["/view chat"] = []string{"native"}
-	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "worker", "show", "hide", "takeover", "console"}
+	compCtx.Subcommands["/view chat"] = []string{"new", "closed", "pending", "resolve"}
+	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "show", "hide", "takeover", "console"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
 	compCtx.Subcommands["/report"] = []string{"--terminal", "--id", "g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
@@ -590,7 +590,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/memory peers"] = []string{"participants", "claude", "codex", "opencode", "agy", "antigravity"}
 	compCtx.Subcommands["/memory inject"] = []string{"auto", "system-prompt", "project-doc", "prompt", "off", "preview", "clear"}
 	compCtx.Subcommands["/memory inject preview"] = []string{"claude", "codex", "opencode", "agy", "antigravity"}
-	compCtx.Subcommands["/harness"] = []string{"probe", "status", "select"}
+	compCtx.Subcommands["/harness"] = []string{"probe", "status", "verify"}
 	compCtx.Subcommands["/provider"] = []string{"status", "use", "check", "config"}
 	compCtx.Subcommands["/providers"] = compCtx.Subcommands["/provider"]
 	compCtx.Subcommands["/alignment"] = []string{"scope", "violations", "blast", "deletions", "resolve", "status"}
@@ -2525,6 +2525,7 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	}
 	if runtime != nil {
 		runtime.SetEgressAlertSink(w.deliverEgressAlert)
+		runtime.SetActivitySink(w.RecordActivity)
 		runtime.SetPermissionSink(w.queuePermission)
 		if runtime.IsLifecycleOwner() && !runtime.ExecutionHostActive() {
 			runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
@@ -2819,6 +2820,7 @@ func (w *Workspace) controlSource() *ControlSource {
 				w.runtime = reopened
 				w.beatRuntime.Store(reopened)
 				reopened.SetEgressAlertSink(w.deliverEgressAlert)
+				reopened.SetActivitySink(w.RecordActivity)
 				reopened.SetPermissionSink(w.queuePermission)
 				w.store = reopened.Store()
 			},

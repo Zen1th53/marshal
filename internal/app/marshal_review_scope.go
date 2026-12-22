@@ -236,6 +236,32 @@ func acceptedReviewNotes(review marshal.Review) []string {
 	return visible
 }
 
+const sameReviewModelStart = "Both reviews ran on the same engine and model ("
+
+// sameReviewModelNote tells the owner that the second review did not come from
+// another engine or model. It is "" when they differ or one is not known.
+func sameReviewModelNote(first, second marshal.Review) string {
+	_, one, _ := strings.Cut(first.Reviewer, ":")
+	_, two, _ := strings.Cut(second.Reviewer, ":")
+	if one == "" || one != two || first.Model == "" || first.Model != second.Model {
+		return ""
+	}
+	return sameReviewModelStart + ProviderDisplayName(one) + ", " + first.Model + "), each in a new session."
+}
+
+// storedSameReviewModelNote is that sentence on a review already recorded.
+func storedSameReviewModelNote(review marshal.Review) string {
+	if review.Independent == nil {
+		return ""
+	}
+	for _, note := range review.Independent.Notes {
+		if strings.HasPrefix(note, sameReviewModelStart) {
+			return reviewNoteText(note)
+		}
+	}
+	return ""
+}
+
 func reviewNoteText(note string) string {
 	return boundedRedacted(strings.Join(strings.Fields(note), " "), 1200)
 }

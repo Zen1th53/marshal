@@ -282,6 +282,7 @@ marshal --json memory list
 | `MARSHAL_NO_USAGE_PROBES` | Any non-empty value stops Marshal from probing provider usage (the `agy` listing and `/usage` report, and the Codex app-server read the Web Board's Team page asks for); admission usage is then unknown, and unknown usage never bypasses quota. Codex limits are otherwise read from Codex's session log every 30 seconds; opening the Team page or pressing **Refresh limits** also asks `codex app-server`, at most once every 5 minutes per Codex home, for every signed-in home (`~/.codex` and `~/.codex-*`, one per account; an extra home whose sign-in names no user is never asked), shared by every Marshal process. |
 | `MARSHAL_REDUCED_MOTION` | Any value other than empty or `0` turns Board animation in the terminal off. The Web Board follows your system's Reduce motion setting instead. |
 | `MARSHAL_OPENCODE_MODEL` | The model Marshal uses for OpenCode, including its harness verification and OpenCode sessions opened from the Board, when no model was chosen with `/model select opencode`. It reaches the Board started by `marshal`. |
+| `MARSHAL_ISOLATE_BY_HOME=1` | For tests only. A Marshal started with its own `HOME` then shares no fixed path with the Marshal you use: the few short paths that are the same for every `HOME` (`/tmp/marshal-operator-<uid>`, `/var/tmp/mx` and other temporary folders) move into one private folder, `/tmp/marshal-h<code>`, whose name comes from that `HOME`. You can delete the folder when no Marshal with that `HOME` runs. Set `TMPDIR` as well, to an existing folder, to keep the other temporary files apart. With your account's own home folder it changes nothing. A Marshal started this way does not find one that runs in the same project with another `HOME`, so [changing provider homes](providers.md#changing-provider-homes-while-marshal-is-running) does not work with it. |
 | `MARSHAL_CODEX_TRUST_PROFILE` | Default edition: `off` stops Marshal from adding its trust profile to Codex launches. |
 | `BOARD_TRUECOLOR` | `1` draws the Board in 24-bit colour, as `COLORTERM=truecolor` or `24bit` does, for a terminal that takes 24-bit colour but does not set `COLORTERM`. |
 
@@ -364,7 +365,7 @@ project. Closing a Board leaves the background Marshal and the Web Board
 running. Board buttons and Board links need a local secret, which
 Marshal creates by itself in a private file in your home folder
 (`~/.marshal-operator/credential`); you do nothing. Marshal never passes that
-secret to a provider, in either edition. The governed edition also tests, when
+secret to a provider, in either edition. It refuses agents' requests that name the folder. The default edition does not contain a hostile agent; the governed edition does close the folder to workers. The governed edition also tests, when
 the host starts, that workers cannot reach its control sockets, and accepts
 the secret only after that test has passed. If the test fails or cannot run,
 you can still watch the run, and the host says why buttons are off.
