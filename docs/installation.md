@@ -15,13 +15,12 @@ Before installing Marshal, make sure your system has:
 
 - **Linux or macOS**: amd64 or arm64 (Apple Silicon) architecture. Workers in `-tags governed` builds need Linux (amd64 or arm64).
 - **Git**: Required for project initialization, branch management, and worktree isolation.
-- **tmux 3.3a or newer**: Required by `marshal` and `marshal tui` for window management and the docked chat. Check with `tmux -V`; Marshal refuses an older tmux and says so (Ubuntu 22.04 ships 3.2a).
+- **tmux 3.3a or newer**: Required by `marshal` and `marshal tui` for the Board, workers and provider sessions. Check with `tmux -V`; Marshal refuses an older tmux and says so (Ubuntu 22.04 ships 3.2a).
 - **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, the first screen says "No coding CLI is installed", lists the supported ones, and waits for `r` to check again, Enter to go on to the Board, or `q` to quit):
   - Claude Code (`claude`)
   - OpenAI Codex (`codex`)
-  - Google Antigravity (`agy`)
 
-OpenCode (`opencode`) is optional and can run worker tasks. It cannot be the Marshal.
+Google Antigravity (`agy`) and OpenCode (`opencode`) are optional and can run worker tasks. They cannot be the Marshal in this version.
 
 Marshal does not bundle provider binaries or manage API subscriptions; it uses the authenticated CLIs found on your `$PATH`.
 
