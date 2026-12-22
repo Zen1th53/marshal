@@ -10581,8 +10581,8 @@
     },
     {
       "path": "internal/marshal/driver/openacp/driver_test.go",
-      "sha256": "4af3325a92c7b1b6921046ee98e1a214333b0b74fc328ffb81ea574db7d4b805",
-      "bytes": 25265
+      "sha256": "5fd894a8e7997394f9fd719cff740a02f487ea26da039bfeda106922dcc59dc3",
+      "bytes": 26209
     },
     {
       "path": "internal/marshal/driver/openacp/wire.go",
