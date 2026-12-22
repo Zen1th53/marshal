@@ -7,7 +7,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Changed
 
 - Marshal opens in the new Console, in the terminal and on the Web. `/view board`, or **More → Back to Board** on the Web, shows the Board. The terminal opens the Console again at the next start.
-- Workers run without a tmux window. Open the task under **Work** on the Web Board to see what a worker does and what it printed.
+- Workers run without a tmux window. **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints, inside the Board.
 - `q` and `/quit` no longer detach the terminal. A terminal that itself runs the work names what is running and stays; one attached to `marshal serve` leaves, and nothing stops.
 - The Marshal chat is always drawn by Marshal, on the left of the Board. The view in the provider's own window (`/view chat tmux`) is gone; a saved choice is ignored, and Activity says so once.
 - Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex. Antigravity workers and reviews are not affected.
@@ -29,6 +29,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Under `marshal serve`, the terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
 - A terminal attached to `marshal serve` runs your commands and orders in that Marshal and shows its cards and results.
 - Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation.
+- `/sessions` lists this project's earlier conversations. You can search them, continue one or start a new one.
 - The message line lists Marshal's commands with `/`, finds project files with `@` and, in the terminal, brings back what you wrote earlier with `↑`.
 - When the provider of the Marshal chat reaches its limit, messages that wait say until when and go out once after the reset. If the reset is not known, they stay until you send one.
 - When Marshal cannot tell whether a message arrived, it asks you once, and never sends the message again by itself.
@@ -54,6 +55,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Fixed
 
 - Leaving a terminal attached to `marshal serve` no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
+- Approving a plan no longer waits for a busy disk.
+- In Auto, **Restart this worker** on the Web works for workers that run without a window.
 - `Escape` acts at once in the terminal, a broken paste no longer holds up the keyboard, and the terminal is put back to normal when Marshal is stopped.
 - The terminal no longer tears with tmux 3.7b or newer.
 - The Board's one-use link no longer shows in the computer's process list, except for a moment with a snap, flatpak or unknown browser.
