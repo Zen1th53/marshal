@@ -2131,8 +2131,8 @@
     },
     {
       "path": "internal/app/core_copies_test.go",
-      "sha256": "c54166bac64bb03a9770f76bf2016e3116f1bb80391257d294024dc0e9d328e7",
-      "bytes": 13516
+      "sha256": "dcff84df2a589db9bc6fae7534e507d945532c9756a91b94b181472e6d3cf269",
+      "bytes": 13496
     },
     {
       "path": "internal/app/credential_auto_default.go",
