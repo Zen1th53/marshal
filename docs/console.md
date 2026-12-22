@@ -30,6 +30,9 @@ The left end of the status line says where your keys go.
 
 - `/` lists Marshal's commands while you type. `↑` and `↓` choose, `Tab` takes the command into the line, and `Esc` closes the list.
 - `@` followed by a part of a name lists project files. Files that Git ignores are not listed.
+- `/` also lists the provider's own commands, once the provider has named them.
+- `Alt+P` chooses the model, `Shift+Tab` the thinking level and `Alt+M` the mode of this conversation, where the provider offers them. `?` in an empty line shows what it offers.
+- `Esc` stops the running answer where the provider allows it. Workers go on.
 - With an empty line, `↑` and `↓` bring back what you wrote earlier. `PgUp` and `PgDn` scroll the conversation.
 - A line under the conversation names the provider, the folder, the branch and how full the conversation is. `?` stands for a figure Marshal does not have. On a narrow terminal whole parts leave the line.
 
@@ -69,7 +72,9 @@ Write to the Marshal in the box at the bottom. `Enter` shows the message for a l
 
 `/` lists Marshal's commands and `@` finds project files. The arrow keys choose, `Tab` takes the choice into the box, and `Esc` closes the list. A line at the box names the provider, the folder and the branch; choose it to open **This conversation**, which lists everything Marshal knows about it. What a provider has not reported reads "Not known yet."
 
-If the Marshal is still answering, your message [waits](#waiting-messages-and-earlier-messages) and goes out when the answer ends. When the box cannot send, a line under it says why. Text you have not sent stays in this browser tab when you reload the page. There is no button to stop a single reply.
+Beside the box you choose the **Model**, **Thinking level** and **Mode** of the conversation, and **Add a picture** (PNG, JPEG, GIF or WebP; up to 8, each 10 MB at most), where the provider offers them.
+
+If the Marshal is still answering, your message [waits](#waiting-messages-and-earlier-messages) and goes out when the answer ends. When the box cannot send, a line under it says why. Text you have not sent stays in this browser tab when you reload the page. While an answer runs, the send button becomes a stop button (■), where the provider allows it, and **Add to this turn** gives the running answer your text at once. Messages that wait are then held.
 
 ### Functions (Manual)
 
@@ -136,7 +141,7 @@ The status line is the last line in the terminal and on the Web. Anything Marsha
 | Limits | How much of each window is used and when it resets |
 | Model speed (t/s) | The Marshal's measured output speed |
 | Who resets next | Which limited account is due back first |
-| Turn time | How long the Marshal's current turn has been running, or how long the last one took. Off until you turn it on. |
+| Turn time | How long the Marshal's current turn has been running, or how long the last one took, and after how long its first words came, when that was measured. Off until you turn it on. |
 | CPU and temperature | Only when the computer is hot or busy |
 | Time | The time |
 
