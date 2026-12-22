@@ -21941,13 +21941,13 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "6cffa1a984baf733d66ea6fea1a76be13831bd3b886c78049cb18207cb5a971d",
-      "bytes": 74388
+      "sha256": "60ac172a9baf37ee9fdee00537cba66ddcd4b2a8207d840822b4ee5e5afab43b",
+      "bytes": 74511
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "334d56b2fd045e496a629a03dbbf96a718003e4b71f05ea61ad43293bdd5b5e3",
-      "bytes": 356273
+      "sha256": "5b828e9eefcd41c9f9120dbae6e4dee67989d373bde7ef7eff7658c5877754da",
+      "bytes": 356296
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -21991,8 +21991,8 @@
     },
     {
       "path": "internal/webboard/page/console-auto.js",
-      "sha256": "ee7584cde93ede59608d7a6a726d79fd2383452f1e8364535d3096a44ef4a1b1",
-      "bytes": 13402
+      "sha256": "c19fe5765f75548a05331d16b779a0ab0b17c5abf9cf0b0d943bfe90997b41e4",
+      "bytes": 13574
     },
     {
       "path": "internal/webboard/page/console-composer.css",
@@ -22086,8 +22086,8 @@
     },
     {
       "path": "internal/webboard/page/console-settings-adapter.js",
-      "sha256": "69b82898ee4561f251bf6ce6151761bdd52f2e2c4d24f50b9551467e685eca1f",
-      "bytes": 13010
+      "sha256": "221eb2b5de9ee80db43cd991cf63b1c848c0402646459f03be9daaa4f9b99b68",
+      "bytes": 13053
     },
     {
       "path": "internal/webboard/page/console-settings.css",
@@ -22106,8 +22106,8 @@
     },
     {
       "path": "internal/webboard/page/console-status.css",
-      "sha256": "83867e2b06e70020fab831fcddfd95add35b4f9c314ead672b4c5ec97b8303fd",
-      "bytes": 10254
+      "sha256": "d39b5c8c23640679be4e065a8db0f7dbe7519f497eabe306b1285507ac9ac867",
+      "bytes": 10275
     },
     {
       "path": "internal/webboard/page/console-status.js",
@@ -22281,8 +22281,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-auto-mount.cjs",
-      "sha256": "b9931a97e0c6a3c0cb2d0ddcce8ac1223de86401140ae661a456c1f90aaad903",
-      "bytes": 10748
+      "sha256": "3eb73452c57d2a855bb60d025b8d3605484fec8ec7bcf8154fc84c1a6a778dc5",
+      "bytes": 11436
     },
     {
       "path": "internal/webboard/testdata/console-auto.cjs",
@@ -22401,8 +22401,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-shell.cjs",
-      "sha256": "f3d3583428afa19b1c2a0e5c9ca039a8c88a9a665384d5677f4fe1262ff17784",
-      "bytes": 9427
+      "sha256": "16a3107bbaee49f8ea5bfa0bd9222932b36bd27bac34833e2d93f2dbfae146fb",
+      "bytes": 9712
     },
     {
       "path": "internal/webboard/testdata/console-status-controller.cjs",
@@ -22411,8 +22411,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-status.cjs",
-      "sha256": "f61c0ead59442be584d9994aada8cc4dfa4602f55a67d512a36f4e014105a796",
-      "bytes": 44745
+      "sha256": "8128ed17c8d2a71b7968b05e9cd561b7a62505042f3e69535d7c1d3883d1e6ae",
+      "bytes": 44874
     },
     {
       "path": "internal/webboard/testdata/console-tasks-adapter.cjs",
