@@ -73,6 +73,9 @@ func (s PanelSnapshot) taskTiming(id string) []string {
 			}
 			rows = append(rows, strings.Join(times, " · "))
 		}
+		for _, words := range l.LaneActivity.Words(s.Board.Now) {
+			rows = append(rows, s.text(words))
+		}
 	}
 	return rows
 }
