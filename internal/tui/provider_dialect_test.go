@@ -264,14 +264,26 @@ func TestProviderDialectRefusesBeforeLaunch(t *testing.T) {
 	log := installDialectDoubles(t)
 	_, ws, ctx := newControlWorkspace(t)
 	ws.terminal = &Terminal{isTerm: true}
-	before, _ := os.ReadFile(os.Getenv("MARSHAL_DIALECT_PROBES"))
-	for _, tc := range []struct {
+	cases := []struct {
 		provider string
 		args     []string
 	}{
 		{"codex", []string{"--model", "X", "mcp", "enable", "name"}}, {"claude", []string{"plugin", "get", "name"}},
 		{"opencode", []string{"mcp", "remove", "name"}}, {"antigravity", []string{"mcp", "get", "name"}},
-	} {
+	}
+	// NewWorkspace observes all four dialects, but the shared cache can
+	// clear midway through that pass. Refill any evicted entries before
+	// measuring refusals against known dialects.
+	for _, tc := range cases {
+		if !app.ObserveProviderDialect(ctx, tc.provider).Probed {
+			t.Fatalf("%s: fixture dialect was not probed", tc.provider)
+		}
+	}
+	before, err := os.ReadFile(os.Getenv("MARSHAL_DIALECT_PROBES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
 		out, err := ws.runNativeAgent(ctx, tc.provider, tc.args)
 		if err == nil || !strings.Contains(err.Error(), "UNSUPPORTED") {
 			t.Fatalf("%s: %s %v", tc.provider, out, err)
@@ -280,7 +292,10 @@ func TestProviderDialectRefusesBeforeLaunch(t *testing.T) {
 			t.Fatalf("operation launched: %q %v", data, err)
 		}
 	}
-	after, _ := os.ReadFile(os.Getenv("MARSHAL_DIALECT_PROBES"))
+	after, err := os.ReadFile(os.Getenv("MARSHAL_DIALECT_PROBES"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(before) != string(after) {
 		t.Fatal("unsupported operation started even a probe process")
 	}

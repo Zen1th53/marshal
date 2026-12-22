@@ -20586,8 +20586,8 @@
     },
     {
       "path": "internal/tui/provider_dialect_test.go",
-      "sha256": "8efe5575cf687886db645752053000b9b5c27a4155c3fa50ece9cd9e57d3e7a3",
-      "bytes": 17412
+      "sha256": "6f5a5d6657e6e72d93955f4736c5703e20a91fec40ce0f4c96f548511abc8b83",
+      "bytes": 17847
     },
     {
       "path": "internal/tui/provider_grammar.go",
