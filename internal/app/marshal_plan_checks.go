@@ -56,7 +56,7 @@ func (s *MarshalService) runPlanCheck(ctx context.Context, runID string, task ma
 		}
 		ctx = driver.WithCheckRunner(ctx, runner)
 	}
-	return driver.RunCheck(ctx, s.Repository, commit, command, timeout)
+	return driver.RunCheck(s.timeChecks(ctx, "plan"), s.Repository, commit, command, timeout)
 }
 
 type planCheckRun struct {

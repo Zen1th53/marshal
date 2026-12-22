@@ -42,6 +42,7 @@ type MarshalDispatch struct {
 	Started     time.Time
 	Deadline    time.Time
 	codexHomeID string
+	measured    *workerMeasure
 }
 
 func (s *MarshalService) Dispatch(ctx context.Context, runID, taskID, brief string) (MarshalDispatch, error) {
@@ -717,6 +718,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			codexHomeID = usage.CodexHomeID(home)
 		}
 	}
+	dispatchCtx, measured := s.measureWorker(dispatchCtx)
 	var handle *driver.Handle
 	if s.LaunchSupervisor == nil || t.LaunchKey == "" {
 		handle, err = d.Launch(dispatchCtx, req)
@@ -726,6 +728,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return err
 		})
 	}
+	measured.follow(handle)
 	if err != nil {
 		// A canceled or timed-out acknowledgement does not prove that launch
 		// was refused. Retain the intent so recovery cannot dispatch it again;
@@ -775,7 +778,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		task := *t
 		s.ownedChecks().start(ctx, func(ctx context.Context) { s.checkDispatchBaseline(ctx, runID, run, task) })
 	}
-	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline, codexHomeID: codexHomeID}, nil
+	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline, codexHomeID: codexHomeID, measured: measured}, nil
 }
 
 // restartTaskBranch sets a task's branch and worktree back to its base for a
@@ -938,7 +941,8 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 			return handin, errors.Join(err, s.abandonOperationBecause(ctx, runID, op, "Could not record the kept hand-in"))
 		}
 	} else {
-		handin, err = dispatch.Driver.Wait(ctx, dispatch.Handle)
+		handin, err = dispatch.Driver.Wait(s.timeChecks(ctx, "hand-in"), dispatch.Handle)
+		s.recordWorkerMeasured(ctx, dispatch, handin)
 	}
 	if err == nil {
 		// The hand-in exists: the attempt's deadline no longer applies to
@@ -1088,8 +1092,12 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	}
 	if partialFailure == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (dispatch.Deadline.IsZero() || time.Now().Before(dispatch.Deadline)) {
 		if isLimit, reason, cooldown := classifyProviderLimitAt(err, handin, dispatch.Handle, s.clock()); isLimit {
+			s.measureLimitHit(dispatch, handin, reason)
 			return s.handleWorkerLimit(ctx, runID, dispatch, handin, reason, cooldown)
 		}
+	}
+	if err == nil && !failed && partialFailure == nil && !recordingRetry {
+		s.measureLimitOver(ctx, dispatch, handin)
 	}
 	var interruption model.WorkerInterruption
 	if errors.As(err, &interruption) {
