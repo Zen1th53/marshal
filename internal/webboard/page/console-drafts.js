@@ -1,5 +1,6 @@
 // Unsent messages that were set aside. They stay in this browser, for one
-// project, and are never sent to Marshal. Every text is written with
+// project, and are never sent to Marshal. The browser keeps them by the Board's
+// address, and a Board that starts again has another port. Every text is written with
 // textContent.
 //
 // box.text() is the whole message, box.fill(text) puts one into the message
@@ -60,7 +61,7 @@ export function createConsoleDrafts(project, box) {
     const text = box.text();
     if (!text.trim() || !put(text, read())) return;
     box.fill("");
-    box.say("Set aside. It stays in this browser.");
+    box.say("Set aside in this browser, until the Board starts again.");
     draw();
     box.focus();
   });

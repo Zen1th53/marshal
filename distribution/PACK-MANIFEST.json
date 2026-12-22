@@ -23856,8 +23856,8 @@
     },
     {
       "path": "internal/webboard/page/console-drafts.js",
-      "sha256": "d0353a5cd16d0aa2c73a4fd794610526d829fa9eb65795b012c7270482395cec",
-      "bytes": 4841
+      "sha256": "b858836a8210b477f3b3218f5467ba3ffa6536543298f905d2718409c752a08f",
+      "bytes": 4959
     },
     {
       "path": "internal/webboard/page/console-first-adapter.js",
