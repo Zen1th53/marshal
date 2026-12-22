@@ -4225,6 +4225,16 @@
       "bytes": 1234
     },
     {
+      "path": "internal/app/marshal_pick.go",
+      "sha256": "93195be63183017c6210ea68c853d353d156dbd271e5cfe3ed40b12d8fa96a46",
+      "bytes": 2346
+    },
+    {
+      "path": "internal/app/marshal_pick_test.go",
+      "sha256": "b6effcfcd6a20a812a86659ef82ad73249ceaf5fa73089078221f56c223fc2e8",
+      "bytes": 4630
+    },
+    {
       "path": "internal/app/marshal_plan_checks.go",
       "sha256": "f74313f7dad7fcf8627378f0ba70805269e4fef6b6bed3b02d2df8609a3c64c2",
       "bytes": 28311
@@ -16336,8 +16346,8 @@
     },
     {
       "path": "internal/tui/board_empty.go",
-      "sha256": "d5af9c4bbf4c962d11410c8188b58919031791f0679cccaa75c2e0237e95fb56",
-      "bytes": 13920
+      "sha256": "85283e51f146081f49926b8670b7db2add08865bffb08fb1a66145c8426c4d44",
+      "bytes": 13988
     },
     {
       "path": "internal/tui/board_empty_test.go",
@@ -17416,8 +17426,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "d4a1a8fffb4208e44abbb8c447f2887d6a6d98012fa1330b38d74e2a89b4cccb",
-      "bytes": 147228
+      "sha256": "52351abf7e5052143d8dd5b26b01d77f79c0f38467daf3bb7442a2618e67b28f",
+      "bytes": 146300
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
@@ -18575,6 +18585,11 @@
       "bytes": 7349
     },
     {
+      "path": "internal/tui/marshal_pick_surfaces_test.go",
+      "sha256": "9ec27fa3dbd562aca1355362d6a5321d8a0ebc20a30b78f4f977f1262d370a38",
+      "bytes": 4425
+    },
+    {
       "path": "internal/tui/marshal_plan_import_wake_test.go",
       "sha256": "a75f09e3c6b0291c647f6643968166faab0ca6546787f5a39575241506bede37",
       "bytes": 2989
@@ -18681,8 +18696,8 @@
     },
     {
       "path": "internal/tui/marshal_provider_extreme_test.go",
-      "sha256": "e72c7e85c0701da2bda29b208be48c615c775b6dd0b73d10cce19012b59ce64c",
-      "bytes": 4910
+      "sha256": "e1d566ff257eb1769c5f4c7e1f6d22ec60dab353fcc1cd58184bb9251267ef9d",
+      "bytes": 4953
     },
     {
       "path": "internal/tui/marshal_recovered_run.go",
@@ -18796,8 +18811,8 @@
     },
     {
       "path": "internal/tui/marshal_worker_only_test.go",
-      "sha256": "925ddc59a43dd13512d2d9753d1a876eca2a26605f9c264e07fe6fbcef943290",
-      "bytes": 4198
+      "sha256": "4d2d1fbbede7b02e7b70ccf27cb923804c570cc049f952e5c9891277df7c1511",
+      "bytes": 4218
     },
     {
       "path": "internal/tui/mcp_fault.go",
