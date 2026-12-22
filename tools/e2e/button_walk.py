@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Press every Board button of a MARSHAL TUI, through tmux or its own terminal.
+"""Press every Board button of a MARSHAL TUI, on a terminal of its own.
 
 Where board_walk.py checks that the Board renders and that its focus keys
 work, this walk presses everything the Board, its views, the inspector, the
@@ -11,21 +11,18 @@ slash command once, and records what each one did:
         the composer, an error, or the wrong screen
   DEAD  a label or key the screen offers did nothing at all
   SKIP  nothing to press in this session (no lanes, no inbox item, no
-        docked chat pane)
+        chat beside the Board)
   EXPECTED  by design, not a defect, with its category: an unbound letter
         on the bare Board starts composer text (owner decision 2026-11-06,
         "composer-by-design"). Not counted as FAIL
 
 Usage:
-  button_walk.py --target PANE --out DIR [--groups board,views,...]
-                 [--commands-from internal/tui/workspace.go]
-  button_walk.py --driver pty --out DIR [...] -- PROGRAM [ARG...]
+  button_walk.py --out DIR [--groups board,views,...]
+                 [--commands-from internal/tui/workspace.go] -- PROGRAM [ARG...]
 
-The pty driver starts PROGRAM on a pseudo-terminal of its own, walks it and
-stops it. That terminal has no docked chat pane, so the checks that move the
-focus to the chat are SKIP there. The tmux driver is the default: PANE is the
-Board's tmux pane (e.g. %0), and TMUX_TMPDIR must point at the isolated tmux
-server that owns it. Prints one JSON object per check:
+It starts PROGRAM on a pseudo-terminal (pty_driver.py), walks it and stops it.
+Marshal draws the chat and the Board on that one screen; the title row says
+which side has the keyboard. Prints one JSON object per check:
   {"id", "group", "status", "evidence"}
 and writes DIR/<id>-before.txt / -after.txt captures (with -e colour).
 
@@ -43,7 +40,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from board_walk import add_driver_args, open_driver, tmux  # noqa: E402
+from board_walk import add_driver_args, open_driver  # noqa: E402
 
 PANIC = re.compile(r"panic:|runtime error|nil pointer|goroutine \d+ \[", re.I)
 NOISE = [
@@ -60,8 +57,8 @@ NOISE = [
 ]
 # Commands that act even when typed bare: typed, never entered.
 NO_ENTER = {"/quit", "/exit", "/update", "/login", "/logout"}
-# Why a check that moves the focus to the chat cannot run.
-NO_CHAT_PANE = "this terminal has no docked chat pane"
+# Why a check that moves the keyboard to the chat cannot run.
+NO_CHAT = "no chat beside the Board on this screen"
 
 
 def norm(screen):
@@ -80,8 +77,6 @@ def emit(cid, group, status, evidence, category=None):
 class Board:
     def __init__(self, driver, out):
         self.driver = driver
-        # The Board's tmux pane; None where there are no panes.
-        self.pane = driver.target if driver.panes else None
         self.out = out
 
     def cap(self, color=False):
@@ -94,20 +89,23 @@ class Board:
         self.driver.text(text)
 
     def click(self, col, row):
-        """A left press and release at 1-based pane cell (col, row), as a
+        """A left press and release at 1-based cell (col, row), as a
         terminal in SGR mouse mode (1006) reports it."""
         self.lit("\x1b[<0;%d;%dM" % (col, row))
         time.sleep(0.05)
         self.lit("\x1b[<0;%d;%dm" % (col, row))
 
-    def active_pane(self):
-        return tmux("display-message", "-p", "-t", self.pane, "#{pane_id}:#{pane_active}").stdout.strip()
+    def side(self):
+        """The side with the keyboard, "chat" or "board", as the title row
+        says it; "" on a screen without that row."""
+        m = re.search(r"KEYS HERE (MARSHAL CHAT|BOARD)\b", self.cap())
+        return {"MARSHAL CHAT": "chat", "BOARD": "board"}[m.group(1)] if m else ""
 
-    def window_active(self):
-        if self.pane is None:
-            return None
-        win = tmux("display-message", "-p", "-t", self.pane, "#{window_id}").stdout.strip()
-        return tmux("display-message", "-p", "-t", win, "#{pane_id}").stdout.strip()
+    def to_board(self):
+        """Give the keyboard back to the Board when the chat has it."""
+        if self.side() == "chat":
+            self.keys("F11")
+            time.sleep(0.3)
 
     def save(self, name, text):
         with open(os.path.join(self.out, name), "w", encoding="utf-8") as fh:
@@ -306,49 +304,35 @@ def walk_board(bd):
         step(bd, "BK-unbound-" + k, g, [k], lambda b, a, k=k: bd.composer_text() != k, "an unbound letter on the bare Board starts composer text (composer-by-design)", leak=k,
              expected=lambda b, a, comp, k=k: comp.strip() == k)
         bd.home()
-    # m focuses the docked chat; F11 in the chat comes back.
-    if bd.pane is None:
-        for cid in ("BK-m", "BK-F11-back", "BK-F11-to-chat", "BK-Alt-Right", "BK-Alt-Left", "BK-F11-toggle"):
-            emit(cid, g, "SKIP", NO_CHAT_PANE)
-    else:
-        before = bd.window_active()
-        bd.keys("m")
-        time.sleep(1)
-        now = bd.window_active()
-        emit("BK-m", g, "PASS" if now != before and now != bd.pane else ("DEAD" if now == before else "FAIL"), "m moves tmux focus to the docked chat (%s -> %s)" % (before, now))
-        # F11 goes through the client, as a terminal would send it, so the
-        # dock's key table (which binds F11) applies; send-keys -t to the pane
-        # would bypass it.
-        client = tmux("list-clients", "-F", "#{client_tty}").stdout.split()
-        if client:
-            tmux("send-keys", "-K", "-c", client[0], "F11")
-        else:
-            tmux("send-keys", "-t", now, "F11")
-        time.sleep(1)
-        back = bd.window_active()
-        emit("BK-F11-back", g, "PASS" if back == bd.pane else "FAIL", "F11 in the chat returns focus to the Board (%s)" % back)
-        if back != bd.pane:
-            tmux("select-pane", "-t", bd.pane)
-        # The other switch keys, through the client as a terminal sends them:
-        # F11 on the Board goes to the chat, Alt+Right from the chat comes
-        # back, Alt+Left from the Board goes to the chat again.
-        if client and now != before:
-            for cid, key, want_chat, what in [("BK-F11-to-chat", "F11", True, "F11 on the Board moves focus to the chat"),
-                                              ("BK-Alt-Right", "M-Right", False, "Alt+Right in the chat moves focus to the Board"),
-                                              ("BK-Alt-Left", "M-Left", True, "Alt+Left on the Board moves focus to the chat"),
-                                              ("BK-F11-toggle", "F11", False, "F11 in the chat toggles back to the Board")]:
-                tmux("send-keys", "-K", "-c", client[0], key)
-                time.sleep(0.8)
-                got = bd.window_active()
-                ok = (got != bd.pane) if want_chat else (got == bd.pane)
-                emit(cid, g, "PASS" if ok else "FAIL", "%s (%s)" % (what, got))
-            if bd.window_active() != bd.pane:
-                tmux("select-pane", "-t", bd.pane)
+    walk_sides(bd, g)
     # s opens the message line to the Marshal; Esc closes it.
     bd.home()
     step(bd, "BK-s", g, ["s"], lambda b, a: bd.saying(), "s opens the message line to the Marshal")
     step(bd, "BK-s-esc", g, ["Escape"], lambda b, a: not bd.saying(), "Esc closes the message line")
     bd.home()
+
+
+def walk_sides(bd, g):
+    """The keyboard moves between the Board and the chat, back and forth."""
+    moves = [("BK-m", "m", "chat", "m moves the keyboard to the chat"),
+             ("BK-F11-back", "F11", "board", "F11 in the chat returns to the Board"),
+             ("BK-F11-to-chat", "F11", "chat", "F11 on the Board moves to the chat"),
+             ("BK-Alt-Right", "M-Right", "board", "Alt+Right in the chat moves to the Board"),
+             ("BK-Alt-Left", "M-Left", "chat", "Alt+Left on the Board moves to the chat"),
+             ("BK-F11-toggle", "F11", "board", "F11 in the chat toggles back to the Board")]
+    for cid, key, want, what in moves:
+        if not bd.side():
+            emit(cid, g, "SKIP", NO_CHAT)
+            continue
+        if bd.side() == want:  # an earlier key did not do its part
+            bd.keys("F11")
+            time.sleep(0.8)
+        before = bd.side()
+        bd.keys(key)
+        time.sleep(0.8)
+        now = bd.side()
+        emit(cid, g, "PASS" if now == want else ("DEAD" if now == before else "FAIL"), "%s (%s -> %s)" % (what, before, now))
+    bd.to_board()
 
 
 def walk_views(bd):
@@ -517,7 +501,7 @@ def walk_mouse(bd):
     fy = max((i for i, l in enumerate(ls) if "j/k" in l), default=-1)
     if fy >= 0:
         line = ls[fy]
-        for label, ok in [("? help", has(r"Esc or \? closes")), ("^N advanced", first_line(r"1 ?Hom")), ("^P palette", has(r"Command Palette")), ("i inbox", focus("INBOX")), ("l lanes", focus("LANES")), ("/ command", lambda b, a: bd.composer_text().startswith("/")), ("m marshal", lambda b, a: bd.window_active() != bd.pane), ("m/F11 chat", lambda b, a: bd.window_active() != bd.pane), ("s say", lambda b, a: bd.saying()), ("h host", view("HOST")), ("3 memory", view("MEMORY"))]:
+        for label, ok in [("? help", has(r"Esc or \? closes")), ("^N advanced", first_line(r"1 ?Hom")), ("^P palette", has(r"Command Palette")), ("i inbox", focus("INBOX")), ("l lanes", focus("LANES")), ("/ command", lambda b, a: bd.composer_text().startswith("/")), ("m marshal", lambda b, a: bd.side() == "chat"), ("m/F11 chat", lambda b, a: bd.side() == "chat"), ("s say", lambda b, a: bd.saying()), ("h host", view("HOST")), ("3 memory", view("MEMORY"))]:
             x = line.find(label.split()[0] + " " + label.split()[1]) if " " in label else line.find(label)
             if x < 0:
                 x = line.find(label.split()[1])
@@ -528,13 +512,12 @@ def walk_mouse(bd):
                     continue
             if x < 0:
                 continue
-            if bd.pane is None and label in ("m marshal", "m/F11 chat"):
-                emit("M-footer-" + label.split()[1], g, "SKIP", NO_CHAT_PANE)
+            if not bd.side() and label in ("m marshal", "m/F11 chat"):
+                emit("M-footer-" + label.split()[1], g, "SKIP", NO_CHAT)
                 continue
             bd.home()
             step(bd, "M-footer-" + label.split()[1], g, [], ok, "click on footer hint %r" % label, act=lambda x=x: bd.click(x + 1, fy + 1))
-            if bd.window_active() != bd.pane:
-                tmux("select-pane", "-t", bd.pane)
+            bd.to_board()
     # Wheel and right button: ignored, never typed.
     bd.home()
     step(bd, "M-wheel", g, [], lambda b, a: bd.composer_text() == "", "wheel over the Board types nothing", act=lambda: bd.lit("\x1b[<64;20;8M"))
@@ -572,13 +555,13 @@ def walk_firstuse(bd):
     step(bd, "FU-s", g, ["s"], lambda b, a: bd.saying(), "s opens the message line")
     bd.keys("Escape")
     time.sleep(0.3)
-    # The call to action and Enter both move focus to the docked chat.
+    # The call to action and Enter both move the keyboard to the chat.
     for cid, how in [("FU-Enter", "key"), ("FU-cta-click", "click")]:
-        if bd.pane is None:
-            emit(cid, g, "SKIP", NO_CHAT_PANE)
+        if not bd.side():
+            emit(cid, g, "SKIP", NO_CHAT)
             continue
         bd.home()
-        before = bd.window_active()
+        before = bd.side()
         if how == "key":
             bd.keys("Enter")
         else:
@@ -589,11 +572,9 @@ def walk_firstuse(bd):
                 continue
             bd.click(ls[y].find("Tell") + 1, y + 1)
         time.sleep(1)
-        now = bd.window_active()
-        emit(cid, g, "PASS" if now != bd.pane else ("DEAD" if now == before else "FAIL"), "the call to action (%s) focuses the chat (%s -> %s)" % (how, before, now))
-        if now != bd.pane:
-            tmux("select-pane", "-t", bd.pane)
-            time.sleep(0.3)
+        now = bd.side()
+        emit(cid, g, "PASS" if now == "chat" else ("DEAD" if now == before else "FAIL"), "the call to action (%s) moves the keyboard to the chat (%s -> %s)" % (how, before, now))
+        bd.to_board()
     bd.home()
 
 
@@ -646,7 +627,7 @@ def main(argv=None):
     ap.add_argument("--only-commands", default="")
     a = ap.parse_args(argv)
     os.makedirs(a.out, exist_ok=True)
-    driver = open_driver(ap, a, lambda screen: any("MARSHAL" in l.upper() for l in screen.split("\n")[:2]))
+    driver = open_driver(a, lambda screen: any("MARSHAL" in l.upper() for l in screen.split("\n")[:2]))
     try:
         walk(Board(driver, a.out), a)
     finally:

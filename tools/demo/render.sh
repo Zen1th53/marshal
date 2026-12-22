@@ -18,7 +18,7 @@ out=out/demo
 cols=120
 rows=30
 
-env -u TMUX -u TMUX_PANE go test ./internal/tui/ -run '^TestWriteDemoSequence$' -count=1 -demo-seq
+go test ./internal/tui/ -run '^TestWriteDemoSequence$' -count=1 -demo-seq
 
 [ -s "$out/frames.txt" ] || { echo "render.sh: no frames in $out" >&2; exit 1; }
 

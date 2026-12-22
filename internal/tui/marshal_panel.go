@@ -6,6 +6,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -39,6 +40,7 @@ type MarshalPanel struct {
 	amendedPlan   control.MarshalUsePlan
 	manualReviews map[string]string
 	manualMerges  map[string]app.ManualCheckedMerge
+	cutOffs       map[string]vm.CutOff // builds a killed or replaced Marshal left, by task
 	workerRates   workerRates
 }
 
