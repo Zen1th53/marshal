@@ -50,7 +50,10 @@ export function mountThreadFind({element, viewport, node, label, turn, jump}) {
     const query = input.value.trim().toLowerCase();
     matches = query ? rows.filter(v => v.text().toLowerCase().includes(query)) : [];
     select(!move && matches.includes(selected) ? selected : matches[0]);
-    if (move) go(selected);
+    if (move) {
+      cursor = null;
+      go(selected);
+    }
   }
 
   function step(by) {
@@ -101,6 +104,8 @@ export function mountThreadFind({element, viewport, node, label, turn, jump}) {
   function update(snapshot, entries) {
     turns = snapshot.available ? snapshot.turns || [] : [];
     bar.hidden = !turns.length;
+    const partial = snapshot.truncated || snapshot.resync;
+    label(copy.button, "Copy conversation" + (partial ? " (" + turns.length + " loaded)" : ""));
     rows = [];
     prompts = [];
     for (const {view, kind} of entries.values()) {

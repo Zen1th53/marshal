@@ -14,7 +14,7 @@ vm.runInContext(dom.slice(dom.indexOf("let selected;"), dom.indexOf("const scrip
 const {node, createConsoleThreadTurn, mountThreadFind} = context;
 const label = (el, text) => { el.textContent = text; };
 const turn = createConsoleThreadTurn(node, label, () => {}, id => { requested = id; return "ok"; },
-  () => ({mark: "✓", word: "done"}));
+  () => ({glyph: "✓", word: "done"}));
 const tool = {id: "a", kind: "tool_use", text: "command", detail: "go test", tookMs: 23000, hasOutput: true};
 const sample = {id: "1", prompt: "Check [masked]", state: "complete", startedAt: "2026-01-01T10:00:00Z",
   finishedAt: "2026-01-01T10:01:02Z", engine: "claude", model: "small", firstWordsMs: 2100,
@@ -41,5 +41,5 @@ const bar = element.firstChild, query = bar.firstChild;
 query.value = "check";
 query.events.input();
 assert.ok(row.classes.has("ct-match"));
-bar.children.find(el => el.className === "ct-copy" || el.textContent === "Copy conversation").events.click();
+bar.children.find(el => el.className === "ct-copy").events.click();
 assert.match(copied, /\[masked\][^]*go test[^]*Checked/);

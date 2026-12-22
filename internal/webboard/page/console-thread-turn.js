@@ -40,7 +40,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, mark) {
   }
 
   function summary(b) {
-    const detail = b.detail || b.text || "";
+    const detail = b.kind === "tool_group" ? b.text || b.detail || "" : b.detail || b.text || "";
     if (b.kind === "tool_group") {
       if (/^explored\b/i.test(detail)) return detail;
       return "Explored" + (detail ? ": " + detail : valid(b.count) ? " · " + b.count + " calls" : "");
@@ -89,6 +89,12 @@ function createConsoleThreadTurn(node, label, resize, readOutput, mark) {
     return {text: lines.join("\n\n"), count: turns.length};
   }
 
+  function outcome(state) {
+    const key = {Complete: "done", Failed: "failed", Running: "running", Streaming: "running",
+      Interrupted: "interrupted", Queued: "queued", Stopped: "stopped"}[state];
+    return mark(key || "unknown");
+  }
+
   function message(who, kind, text) {
     if (kind === "prompt") {
       const time = node("span", "ct-start");
@@ -125,12 +131,19 @@ function createConsoleThreadTurn(node, label, resize, readOutput, mark) {
     });
     return (block, state) => {
       current = block;
-      const item = mark(state);
-      label(icon, item.mark);
-      label(status, [item.word, valid(block.tookMs) ? elapsed(block.tookMs) : ""].filter(Boolean).join(" · "));
+      const item = outcome(state);
+      label(icon, item.glyph);
+      const start = Date.parse(block.at);
+      const live = state === "Running" && !valid(block.tookMs) && Number.isFinite(start);
+      function update() {
+        const ms = live ? Date.now() - start : block.tookMs;
+        label(status, [item.word, valid(ms) ? elapsed(ms) : ""].filter(Boolean).join(" · "));
+      }
+      update();
       load();
+      return live ? update : null;
     };
   }
 
-  return {footer, summary, note, message, tool, copyButton, transcript};
+  return {footer, summary, note, message, tool, copyButton, transcript, outcome};
 }
