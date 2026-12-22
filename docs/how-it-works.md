@@ -200,6 +200,16 @@ and leaves its branch and recorded work available. Draft amendments leave
 the run's task list intact while the owner reviews the proposed scope. New
 governed tasks need a route and an eligible worker assignment in the plan.
 
+A change you make while the finished work waits for **Deliver** takes the
+same path. The delivery card goes away, the changed plan waits for your
+approval, and one approval continues the same run on its merged work. A
+merged task the change touches is built again on top of what is merged. A
+changed plan that leaves out a merged task is refused, and the delivery card
+stays. While a worker, review or merge is in progress, the changed plan
+waits and Activity says so. A plan for a different goal starts its own run
+once nothing drives the earlier one, which is then closed without delivery;
+Activity names the branch with its merged work.
+
 The reason you give with a return stays visible on the task and carries into the
 rework. A task that was accepted must be returned before it can be built again.
 
@@ -217,6 +227,10 @@ paused run without delivering**.
   work has started for this goal." (in Auto, where the Marshal approves its
   own plan); where you approve the plan, the line adds "When the plan is
   ready, approve it with y on the Board."
+- An earlier Auto run is still open behind a closed one: the first
+  `/marshal close` names it, the second closes it without delivering.
+- A changed plan of a run waits for your approval: the run closes without
+  delivering and its merged work stays on the integration branch.
 - The run waits for you, for example for your Accept of the architecture:
   the first `/marshal close` says what it waits for. Choose **Decide the
   waiting card** from **Ctrl+K** to open the terminal card. Typing `/marshal close`

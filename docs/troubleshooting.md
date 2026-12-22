@@ -122,7 +122,8 @@ build again. An Auto run then continues by itself; in Manual, confirm the next
 build when the Board offers it.
 
 A major plan amendment redoes a merged or cancelled task only when it changes
-that task's definition and assigns a newer artifact revision. Unchanged terminal
+that task's definition and assigns a newer artifact revision. The task then
+starts from the run's merged work, not from the original base. Unchanged terminal
 tasks keep their state. The store also requires a newer plan version before
 accepting this reset to queued; increasing only the plan version or the run's
 artifact revision cannot reopen terminal work. Prior branches, worktrees and

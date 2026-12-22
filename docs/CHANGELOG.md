@@ -3,6 +3,13 @@
 ## Unreleased
 
 - Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat in Manual keeps your own Codex approval settings, so decline the prompt there.
+- When you change the goal or the plan while the finished work waits for Deliver, the same run continues on its merged work after you approve the changed plan once. It used to start a second run from your branch and leave the first one open for ever.
+- Asking for a change to work that is already merged builds the change on top of that work, and a changed plan that would drop merged work is refused with the task's name.
+- After a new goal replaces a run that was never delivered, that run is closed without delivery and Activity names the branch that keeps its merged work.
+- `/marshal close` also finds an earlier Auto run that was left open and kept the work mode locked. It names the run, and a second `/marshal close` closes it without delivering. It also closes a run whose changed plan you have not approved.
+- The change card says where each affected task is: not started, running, in review, accepted, merged, stopped or cancelled. It used to call merged tasks "already running".
+- Pausing a run that is already paused answers that it is already paused, not "Stop requested."
+- A delivered Auto run records that its final check passed on the delivered commit, so the Board can say so.
 - In Manual, orders written behind “Save the goal: …” are no longer saved as part of the goal. “Save the goal: a tide command. Make one task for it and build it.” saves the goal, says what it saved, and passes the message on to the Marshal. If the goal and the orders cannot be told apart, the Marshal gets the whole message and nothing is saved.
 - In Manual, “merge order-5” in the chat works while another task builds, like `/marshal merge order-5`. The same holds for building, reviewing, dropping or accepting a named task, and a refusal gives that command's own reason.
 - In Manual, a merge is no longer refused because another task is under review. That review is repeated on the merged work.

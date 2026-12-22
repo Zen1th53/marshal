@@ -78,8 +78,9 @@ func TestMajorAmendmentDispatchKeepsOldArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The amendment changes merged task a, so its work is redone on a new
-	// artifact revision; unchanged merged tasks would keep their state.
+	// The amendment changes merged task a, so it is built again, on a branch
+	// of its own on top of the merged work; the integration is kept.
+	changeWorker(t, s)
 	d := cloneMarshalDraft(s.Model.(marshalFakeModel).draft)
 	d.Plan.Budget.MaxTasks = 100
 	d.Tasks[0].Instructions = "write a.txt again"
@@ -91,14 +92,14 @@ func TestMajorAmendmentDispatchKeepsOldArtifacts(t *testing.T) {
 	if run.State != marshal.Drafting {
 		t.Fatal(run.State)
 	}
-	if run.Tasks[0].State != marshal.Queued || run.PlanVersion <= old.PlanVersion || run.ArtifactRevision <= old.ArtifactRevision {
-		t.Fatalf("changed merged task was not queued on a new revision: %+v", run)
+	if run, err = s.Approve(t.Context(), "run"); err != nil {
+		t.Fatal(err)
+	}
+	if run.Tasks[0].State != marshal.Queued || run.PlanVersion <= old.PlanVersion || run.ArtifactRevision != old.ArtifactRevision {
+		t.Fatalf("changed merged task was not queued on the kept integration: %+v", run)
 	}
 	if run.Tasks[0].Branch == old.Tasks[0].Branch {
 		t.Fatal("revision reused task branch")
-	}
-	if _, err = s.Approve(t.Context(), "run"); err != nil {
-		t.Fatal(err)
 	}
 	dispatch, err := s.Dispatch(t.Context(), "run", "a", "write again")
 	if err != nil {

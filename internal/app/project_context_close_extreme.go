@@ -269,6 +269,7 @@ func (r *Runtime) withRequiredContextCloseEffect(ctx context.Context, service *M
 	}
 	next := baseline
 	next.State = marshal.Closed
+	next.FinalCheckCommit = deliveredFinalCheck(baseline, checksOnly, op.After)
 	if checksOnly {
 		next.ChecksOnly, next.DeliveryKind = op.Next.ChecksOnly, op.DeliveryKind
 	}

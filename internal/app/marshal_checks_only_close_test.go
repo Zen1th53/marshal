@@ -1185,7 +1185,7 @@ func TestChecksOnlySkippedStillDelivers(t *testing.T) {
 		t.Fatal(err)
 	}
 	run, err := s.Snapshot(ctx, "run")
-	if err != nil || run.State != marshal.Closed || !run.FinalCheckSkipped || run.ChecksOnly == nil || !run.ChecksOnly.DeliveryEligible() || run.ChecksOnly.Passed() {
+	if err != nil || run.State != marshal.Closed || !run.FinalCheckSkipped || run.FinalCheckCommit != "" || run.ChecksOnly == nil || !run.ChecksOnly.DeliveryEligible() || run.ChecksOnly.Passed() {
 		t.Fatalf("delivery %s, %+v: %v", run.State, run.ChecksOnly, err)
 	}
 	report, err := s.CompletionReport(ctx, "run")
