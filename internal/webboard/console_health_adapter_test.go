@@ -96,7 +96,7 @@ func TestConsoleHealthAdapter(t *testing.T) {
 		System: vm.System{CPUPct: 10, MemPct: 40, DiskPct: 55, TempC: -1},
 		Workers: []vm.Worker{{Provider: "codex", Facts: &vm.ProviderFacts{
 			Installation: "Yes", SignIn: "Yes", VerifiedAt: now, VerifiedTill: now.Add(time.Hour),
-		}}, {Provider: "claude"}, {Provider: "agy"}},
+		}}, {Provider: "claude"}, {Provider: "agy"}, {Provider: "opencode"}},
 		Limits: []vm.ProviderLimits{
 			{Provider: "codex", Label: "~/.codex", Account: "/home/private-account", Plan: "Team", Dispatch: true, State: vm.LimitOut, From: "codex app-server", AsOf: now,
 				Rows: []vm.LimitRow{{Window: "weekly", PercentLeft: 0, ResetsAt: now.Add(10*time.Minute + 30*time.Second), Drives: true}}},
@@ -104,6 +104,9 @@ func TestConsoleHealthAdapter(t *testing.T) {
 				Rows: []vm.LimitRow{{Window: "5h", PercentLeft: 63, ResetsAt: now.Add(150 * time.Minute), Drives: true}}},
 			{Provider: "claude", Email: usage.MaskEmail("sample.person@example.invalid"), Plan: "Max", Dispatch: true, State: vm.LimitUsable, AsOf: now,
 				Rows: []vm.LimitRow{{Window: "5h", PercentLeft: 40, ResetsAt: now.Add(time.Hour), Drives: true}}},
+			// Neither program is there; only one of them left an old reading.
+			{Provider: "agy", Model: "gemini-4-neon-high", Dispatch: true, State: vm.LimitNotInstalled, AsOf: now.Add(-48 * time.Hour), Stale: true},
+			{Provider: "opencode", Dispatch: true, State: vm.LimitNotInstalled},
 		},
 	}}
 	s, src, _ := startActing(t, h.board)

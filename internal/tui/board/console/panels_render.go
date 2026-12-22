@@ -13,6 +13,7 @@ type panelBody struct {
 	title, foot string
 	lines       []string
 	focus       int
+	opened      int // rows of the opened log line, from focus on
 }
 
 func (b *panelBody) paint(s string, t statusTone) string { return b.paintStatus(s, t, false) }
@@ -87,21 +88,38 @@ func (b *panelBody) logRows(l panelLogs) {
 		if e.count > 1 {
 			text += fmt.Sprintf(" %s%d", b.glyph("×", "x"), e.count)
 		}
-		b.item(i == l.cursor, level, text, tone)
-		if i == l.cursor && l.expanded {
-			if e.detail != "" {
-				b.row("    "+e.detail, statusMuted)
-			}
-			fields := strings.TrimSpace(e.Source + "  " + e.Level)
-			if !e.at.IsZero() {
-				fields += "  " + e.at.Format("2006-01-02 15:04:05")
-			}
-			if fields != "" {
-				b.row("    "+strings.TrimSpace(fields), statusMuted)
-			} else if e.detail == "" {
-				b.row("    no further fields", statusMuted)
+		if i != l.cursor || !l.expanded {
+			b.item(i == l.cursor, level, text, tone)
+			continue
+		}
+		indent := 2 + uniseg.StringWidth(level)
+		rows := wrap(text, b.width-indent)
+		b.item(true, level, rows[0], tone)
+		for _, row := range rows[1:] {
+			b.row(statusSpaces(indent)+row, statusBold)
+		}
+		if e.detail != "" {
+			for _, row := range wrap(e.detail, b.width-4) {
+				b.row("    "+row, statusMuted)
 			}
 		}
+		fields := strings.TrimSpace(e.Source + "  " + e.Level)
+		if !e.at.IsZero() {
+			fields += "  " + e.at.Format("2006-01-02 15:04:05")
+		}
+		if fields = strings.TrimSpace(fields); fields != "" {
+			// One row where it fits, as the panel always showed it.
+			rows := []string{fields}
+			if uniseg.StringWidth(fields) > b.width-4 {
+				rows = wrap(fields, b.width-4)
+			}
+			for _, row := range rows {
+				b.row("    "+row, statusMuted)
+			}
+		} else if e.detail == "" {
+			b.row("    no further fields", statusMuted)
+		}
+		b.opened = len(b.lines) - b.focus
 	}
 }
 
@@ -219,6 +237,13 @@ func (p *Panels) Panel(c PanelControls, v StatusView, cols, height int) []string
 	}
 	room := h - extra
 	start := min(max(0, len(b.lines)-room), max(0, b.focus-room+min(room, 4)))
+	p.logs.hidden = max(0, b.opened-room)
+	p.logs.scroll = min(p.logs.scroll, p.logs.hidden)
+	if b.opened > room {
+		start = b.focus + p.logs.scroll
+	} else if b.opened > 0 {
+		start = max(start, b.focus+b.opened-room)
+	}
 	rule := v.glyph("─", "-")
 	vertical := b.paint(v.glyph("│", "|"), statusMuted)
 	left, right := vertical+" ", " "+vertical

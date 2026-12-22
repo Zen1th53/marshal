@@ -108,11 +108,14 @@ function account(quota, index, now) {
   const identity = label(quota.label) || email || "Account " + (index + 1);
   const expired = quota.rows?.some(r => !r.otherModel && (r.drives || quota.state === "out") &&
     Date.parse(r.resetsAt) <= now);
-  const state = staleAccount(quota, now) ? "Stale" : expired ? "Awaiting new reading" :
+  // Nothing can be read from a program that is not there. An old reading does
+  // not make it look different from another absent one.
+  const absent = quota.state === "not installed";
+  const state = absent ? quota.state : staleAccount(quota, now) ? "Stale" : expired ? "Awaiting new reading" :
     quota.state === "out" ? "Limit reached" : label(quota.state);
   return {
     heading: join(label(quota.plan) || "Plan unknown", identity, identity !== email && email),
-    note: join(quota.dispatch && "Dispatch", label(quota.model), state, quota.err && "Read failed"),
+    note: join(quota.dispatch && "Dispatch", !absent && label(quota.model), state, quota.err && "Read failed"),
     rows
   };
 }

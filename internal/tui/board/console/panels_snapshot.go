@@ -113,6 +113,9 @@ type panelLogs struct {
 	source, level   string
 	cursor          int
 	expanded        bool
+	// scroll is how far an opened line taller than the panel is read, and
+	// hidden the rows of it that did not fit at the last paint.
+	scroll, hidden int
 }
 
 func (l *panelLogs) refresh(s PanelSnapshot) {
@@ -152,7 +155,8 @@ func (l *panelLogs) refresh(s PanelSnapshot) {
 		if at.IsZero() {
 			at = e.At
 		}
-		l.all = append(l.all, panelEvent{f, at, s.text(e.Text), s.text(e.Detail), e.Count})
+		// Run events are stored in UTC and notes in the machine's own zone.
+		l.all = append(l.all, panelEvent{f, at.Local(), s.text(e.Text), s.text(e.Detail), e.Count})
 	}
 	slices.SortStableFunc(l.all, func(a, b panelEvent) int { return a.at.Compare(b.at) })
 	l.sources, l.levels = nil, nil
@@ -242,11 +246,17 @@ func (l *panelLogs) key(key string) bool {
 	case "enter":
 		if len(l.shown) > 0 {
 			l.expanded = !l.expanded
+			l.scroll = 0
 		}
 	case "j", "down", "k", "up":
 		delta := 1
 		if key == "k" || key == "up" {
 			delta = -1
+		}
+		// Read a tall opened line to its end before leaving it.
+		if to := l.scroll + delta; l.expanded && to >= 0 && to <= l.hidden {
+			l.scroll = to
+			break
 		}
 		next := max(0, min(len(l.shown)-1, l.cursor+delta))
 		if next != l.cursor {

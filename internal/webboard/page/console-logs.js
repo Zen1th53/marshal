@@ -51,6 +51,16 @@ function display(value) {
   return value.length > 4000 ? value.slice(0, 4000) + "…" : value;
 }
 
+// The Board stamps some lines in UTC and some in its own zone. Show every
+// time on the page's clock, "2026-01-02 15:04:05", as the other pages do.
+function local(value) {
+  const date = new Date(value);
+  if (isNaN(date)) return value;
+  const two = n => String(n).padStart(2, "0");
+  return [date.getFullYear(), two(date.getMonth() + 1), two(date.getDate())].join("-") + " " +
+    [date.getHours(), date.getMinutes(), date.getSeconds()].map(two).join(":");
+}
+
 function snapshot(input) {
   const occurrences = new Map();
   const rows = [];
@@ -62,16 +72,17 @@ function snapshot(input) {
       [item.task, item.branch, item.kind, item.text, item.detail, item.at, item.first].map(display);
     if (!text && !kind) continue;
     const count = Number.isSafeInteger(item.count) && item.count > 1 ? item.count : "";
-    const group = JSON.stringify([source, task, branch, at.slice(0, 10)]);
+    const shown = local(at), began = local(first);
+    const group = JSON.stringify([source, task, branch, shown.slice(0, 10)]);
     const base = JSON.stringify([source, task, branch, first || at, kind, text, detail]);
     const nth = occurrences.get(base) || 0;
     occurrences.set(base, nth + 1);
-    const fields = { source, task, branch, level, kind, first: first !== at ? first : "", at, count, detail };
+    const fields = { source, task, branch, level, kind, first: began !== shown ? began : "", at: shown, count, detail };
     const info = Object.entries(fields).filter(([, v]) => v)
       .map(([name, v]) => name.padEnd(9) + v).join("\n");
     const message = (text || kind) + (count ? " ×" + count : "");
     rows.push({ key: base + nth, group, source, task, branch, level, message, info,
-      clock: at.match(/T(\d\d:\d\d:\d\d)/)?.[1] || at,
+      clock: shown.match(/ (\d\d:\d\d:\d\d)$/)?.[1] || shown,
       time: Date.parse(at) || 0, search: (message + "\n" + info).toLowerCase() });
   }
   return rows.sort((a, b) => a.time - b.time).slice(-limit);

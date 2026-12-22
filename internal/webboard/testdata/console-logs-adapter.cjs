@@ -1,4 +1,6 @@
 // Run by TestConsoleLogsAdapter, which supplies real encoded frames on stdin.
+// The page runs five hours ahead of UTC.
+process.env.TZ = 'Asia/Samarkand';
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const fs = require('node:fs');
@@ -122,6 +124,28 @@ test('real frames show all four sources, follow, and are not drawn twice', async
   assert.equal(t.messages().at(-1), 'event e');
   assert.equal(scroll.scrollTop, scroll.scrollHeight - 20, 'live tail follows');
   assert.equal(t.mounts, 1);
+});
+
+test('lines from every source show one local clock, in the order they happened', async () => {
+  const t = await mount();
+  t.send('mixed');
+  assert.deepEqual(t.messages(), ['note once', 'plan approved', 'read plan', 'worker-1 · quiet', 'read again', 'build · started', 'note twice ×2']);
+  // Midnight has passed here but not in UTC, so the date must move as well.
+  assert.deepEqual(t.logs.all('time').map(n => n.textContent), ['01:32:11', '01:32:13', '01:32:14', '01:32:15', '01:32:17', '01:32:18']);
+  const lines = t.logs.all('cl-toggle').length;
+  for (let n = 0; n < lines; n++) {
+    t.logs.all('cl-toggle')[n].fire('click');
+    const info = t.logs.all('pre')[0].textContent;
+    assert.match(info, /^at +2026-01-02 01:32:1\d$/m);
+    assert.doesNotMatch(info, /20:32|\d\dT\d\d|Z$|\+05/m);
+    t.logs.all('cl-toggle')[n].fire('click');
+  }
+  t.logs.all('cl-toggle').at(-1).fire('click');
+  assert.match(t.logs.all('pre')[0].textContent, /^first +2026-01-02 01:32:16$/m);
+  const search = t.logs.all('input')[0];
+  search.value = '01:32:12';
+  search.fire('input');
+  assert.deepEqual(t.messages(), ['plan approved'], 'the search finds the time on screen');
 });
 
 test('a paused tail and the search survive a reconnect of the same run', async () => {
