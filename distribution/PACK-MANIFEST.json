@@ -19516,8 +19516,8 @@
     },
     {
       "path": "internal/tui/host_delivery.go",
-      "sha256": "3f2f971aa593df28d746240d303b3ee44190bf73ecc4ffa7b6f8a5013268e23d",
-      "bytes": 2013
+      "sha256": "49e8a8aaf056c6993a24528ecca7eb1ec9d51c812ab7b686168e6f8e1ff84700",
+      "bytes": 3859
     },
     {
       "path": "internal/tui/host_delivery_default.go",
@@ -20661,8 +20661,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "bb90c60c3c98969243a951b9a8031a741f6061cc4ca87ff855c14884401233c7",
-      "bytes": 50507
+      "sha256": "494bd1cf4e8be2ac9682650f3be7a7768038ccdda4c76a9c19bdd4ac3057538a",
+      "bytes": 50537
     },
     {
       "path": "internal/tui/native_chat_broker_default.go",
