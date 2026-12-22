@@ -31,6 +31,7 @@ type wire struct {
 	failed *opencodecli.StreamError
 	killed bool
 	exit   *exec.ExitError
+	shells map[string]bool // background commands; true when already told
 }
 
 func (*wire) Output(context.Context, string, ...string) ([]byte, error) {
@@ -50,6 +51,32 @@ func (w *wire) failure() *opencodecli.StreamError {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.failed
+}
+
+// left notes a command that OpenCode moved to the background. The protocol says
+// when that happens, but not when the command ends.
+func (w *wire) left(shell string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.shells == nil {
+		w.shells = map[string]bool{}
+	}
+	if shell != "" && !w.shells[shell] {
+		w.shells[shell] = false
+	}
+}
+
+// newShells says whether commands were left in the background since it was last
+// asked.
+func (w *wire) newShells() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	found := false
+	for shell, told := range w.shells {
+		found = found || !told
+		w.shells[shell] = true
+	}
+	return found
 }
 
 // exited returns how the process ended. ended is false when it ended well, or
@@ -102,6 +129,17 @@ type reply struct {
 	ID     json.RawMessage `json:"id"`
 	Method string          `json:"method"`
 	Error  json.RawMessage `json:"error"`
+	Params struct {
+		Update struct {
+			Status string `json:"status"`
+			Output struct {
+				Metadata struct {
+					Status string `json:"status"`
+					Shell  string `json:"shellID"`
+				} `json:"metadata"`
+			} `json:"rawOutput"`
+		} `json:"update"`
+	} `json:"params"`
 }
 
 // relay passes the agent's messages on, in their order.
@@ -111,8 +149,13 @@ func (p *process) relay() {
 	for lines.Scan() {
 		line := lines.Bytes()
 		var m reply
-		if json.Unmarshal(line, &m) == nil && m.Method == "" && len(m.ID) > 0 {
-			p.wire.note(m.Error)
+		if json.Unmarshal(line, &m) == nil {
+			switch update := m.Params.Update; {
+			case m.Method == "" && len(m.ID) > 0:
+				p.wire.note(m.Error)
+			case m.Method == "session/update" && update.Status == "completed" && update.Output.Metadata.Status == "running":
+				p.wire.left(update.Output.Metadata.Shell)
+			}
 		}
 		if _, err := p.in.Write(append(line[:len(line):len(line)], '\n')); err != nil {
 			return

@@ -308,30 +308,38 @@ func (r *run) converse(ctx context.Context, session *acp.Session, launch chattra
 			return err
 		}
 		err := r.follow(ctx, session, false)
-		switch {
-		case err == nil && r.helpers == 0:
-			return nil
-		case err == nil:
-			// Sub-agents work on after the turn, and their ends make OpenCode
-			// go on by itself. Nothing in the protocol says when that is over,
-			// but the turn of one more message has an end.
-			if n > maxContinues {
-				return failure(map[string]any{"message": "OpenCode did not finish: its sub-agents still work"})
-			}
-			if err := r.follow(ctx, session, true); err != nil {
-				return err
-			}
-			text = "Your sub-agents have ended. Check their work, do what is left of the task, and end with your final reply."
-		case !errors.Is(err, errStopped):
+		if err != nil && !errors.Is(err, errStopped) {
 			return err
-		case len(r.refused) == 0 || n > maxContinues:
-			return failure(map[string]any{"message": "OpenCode stopped the task before it was finished"})
-		default:
-			// OpenCode ends its turn at a refused request, and the protocol has
-			// no field for the reason. So the worker gets it as a message.
-			text = "Nobody can answer permission requests in this run, so Marshal refused: " + strings.Join(r.refused, "; ") +
-				". Do not ask for this again. Continue the task without it, and say in your final reply what you could not do."
 		}
+		// Sub-agents and commands in the background work on after the turn, and
+		// their ends make OpenCode go on by itself. Nothing in the protocol says
+		// when that is over, but the turn of one more message has an end.
+		helped, shells := r.helpers > 0, r.wire.newShells()
+		switch {
+		case err != nil && (len(r.refused) == 0 || n > maxContinues):
+			return failure(map[string]any{"message": "OpenCode stopped the task before it was finished"})
+		case err == nil && !helped && (!shells || n > maxContinues):
+			return nil
+		case err == nil && n > maxContinues:
+			return failure(map[string]any{"message": "OpenCode did not finish: its sub-agents still work"})
+		}
+		if err := r.follow(ctx, session, true); err != nil {
+			return err
+		}
+		var next []string
+		if helped {
+			next = append(next, "Your sub-agents have ended. Check their work.")
+		}
+		if shells {
+			next = append(next, "You left commands in the background, and this run ends with your final reply. Wait for those that the task needs, and stop the others.")
+		}
+		if len(r.refused) > 0 {
+			// OpenCode ends a turn at a refused request, and the protocol has no
+			// field for the reason. So the worker gets it as a message.
+			next = append(next, "Nobody can answer permission requests in this run, so Marshal refused: "+strings.Join(r.refused, "; ")+
+				". Do not ask for this again. Continue the task without it, and say in your final reply what you could not do.")
+		}
+		text = strings.Join(append(next, "Do what is left of the task, and end with your final reply."), " ")
 	}
 }
 

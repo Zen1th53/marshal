@@ -196,9 +196,21 @@ func syntheticAgent(does string) {
 				if os.WriteFile("second.txt", []byte("helper\n"), 0o644) != nil {
 					os.Exit(8)
 				}
+				if ask("git push helper"); !lines.Scan() { // refused between the turns
+					os.Exit(7)
+				}
+				_, _ = log.Write(append(lines.Bytes(), '\n'))
 				child(object{"type": "update", "update": object{"sessionUpdate": "agent_message_chunk", "messageId": "c-1", "content": object{"type": "text", "text": "I am the helper."}}})
 				child(object{"type": "status", "status": "completed"})
 				text("m-2", "The helper has ended.")
+			case "leaves-a-command":
+				if prompts > 1 {
+					finish("The command has ended.")
+					continue
+				}
+				update(object{"sessionUpdate": "tool_call", "toolCallId": "call-1", "name": "bash", "kind": "execute", "rawInput": object{"command": "make"}})
+				update(object{"sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed", "rawOutput": object{"metadata": object{"status": "running", "shellID": "sh-1"}}})
+				done("end_turn")
 			case "talks":
 				for i := range 40 {
 					text(fmt.Sprintf("m-%d", i), strings.Repeat("é", 2000))
@@ -465,12 +477,30 @@ func TestSubAgentsFinishTheirWork(t *testing.T) {
 		t.Fatalf("%v, %+v", err, got)
 	}
 	methods, messages := a.sent(t)
-	if !slices.Equal(methods[3:], []string{"session/prompt", "session/prompt"}) || !strings.Contains(messages[4].Params.Prompt[0].Text, "sub-agents have ended") {
+	if !slices.Equal(methods[3:], []string{"session/prompt", "", "session/prompt"}) {
 		t.Fatalf("sent %v", methods)
+	}
+	if next := messages[5].Params.Prompt[0].Text; !strings.Contains(next, "sub-agents have ended") || !strings.Contains(next, "refused: Bash: git push helper") {
+		t.Fatalf("next message %q", next)
 	}
 	record, _, _ := h.Outcome()
 	if !strings.Contains(record.Output, `"subagent_text"`) || !strings.Contains(record.Output, "The helper has ended.") {
 		t.Fatal(record.Output)
+	}
+}
+
+// A command that the worker leaves in the background would end with it. The
+// worker is told so, once.
+func TestCommandLeftInTheBackground(t *testing.T) {
+	t.Parallel()
+	a := newAgent(t, "leaves-a-command")
+	_, got, err := a.run(t, newRequest(t))
+	if err != nil || !slices.Equal(got.Claims, []string{"The command has ended."}) {
+		t.Fatalf("%v, %+v", err, got)
+	}
+	methods, messages := a.sent(t)
+	if !slices.Equal(methods[3:], []string{"session/prompt", "session/prompt"}) || !strings.Contains(messages[4].Params.Prompt[0].Text, "commands in the background") {
+		t.Fatalf("sent %v", methods)
 	}
 }
 
