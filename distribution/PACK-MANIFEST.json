@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "d2717805786edd70b4e8218958b64b46bbad82617b048c51cd910dca7ac1f8d0",
-      "bytes": 240307
+      "sha256": "2e914da866ac9510aec74744a0786cae0c9168222e56d5a451ea1185738a4378",
+      "bytes": 240311
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "ffad96d2fbc211a8765e55267ab87e094cbb25760b32727b985084c030883937",
-      "bytes": 74389
+      "sha256": "cdda234b19c699854632c91707b937160600662123245bdf82da52bd5bdd52f1",
+      "bytes": 74552
     },
     {
       "path": "docs/bug-reports.md",
@@ -571,8 +571,8 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "5e641a3b8cdc0d870353d0b0064dc218c6084cc8488c0633c040f67340888275",
-      "bytes": 34135
+      "sha256": "c8689fe15390c66ef1980792de42346bf9c27848724aaf02c4a4ac1aba1dd4c4",
+      "bytes": 34246
     },
     {
       "path": "docs/how-it-works.md",
@@ -586,8 +586,8 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "7365d026dd1ae10663a9efa192b61d4d04361d6c1289c9a0988ee037091a9c54",
-      "bytes": 7841
+      "sha256": "13d38df0ffae66c21218ea9eab97624735be0389e9afe74274b5ec33d24d2cb0",
+      "bytes": 7803
     },
     {
       "path": "docs/legal/AI-CONTRIBUTION-POLICY.md",
