@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -300,8 +301,58 @@ func (w *Workspace) continueHostedChat(ctx context.Context) {
 func (w *Workspace) startHostedChat(ctx context.Context) error {
 	w.chatBinding.launchMu.Lock()
 	defer w.chatBinding.launchMu.Unlock()
+	return w.startHostedChatLocked(ctx)
+}
+
+func (w *Workspace) startHostedChatLocked(ctx context.Context) error {
 	if _, running := w.nativeChatDecisionTarget(); !running && w.nativeChatActive() {
 		w.stopNativeChat()
 	}
 	return w.startMarshalChat(ctx, w.providerRoot())
+}
+
+type ownerOpensChatKey struct{}
+
+// byOwner marks a chat start that the owner asked for just now. Only then is a
+// conversation tried again that was not continued before.
+func byOwner(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ownerOpensChatKey{}, true)
+}
+
+func ownerOpensChat(ctx context.Context) bool { return ctx.Value(ownerOpensChatKey{}) != nil }
+
+// openChatForClient opens the Marshal's conversation for an attached terminal
+// whose owner asked for it.
+func (w *Workspace) openChatForClient(ctx context.Context, conversation string) (app.HostConversation, error) {
+	w.chatBinding.launchMu.Lock()
+	defer w.chatBinding.launchMu.Unlock()
+	root := w.providerRoot()
+	if conversation != "" {
+		if loadChatBinding(root).Conversation != conversation {
+			return app.HostConversation{}, fmt.Errorf("%w: this is not the Marshal's conversation any more", model.ErrNotFound)
+		}
+	} else if view := w.hostedView(); view == nil || !view.Blank(ctx) {
+		// A blank conversation is a new one already: two terminals that ask at
+		// the same moment get the same.
+		w.stopNativeChat()
+		if err := forgetChatConversation(root); err != nil {
+			return app.HostConversation{}, err
+		}
+	}
+	if err := w.startHostedChatLocked(byOwner(ctx)); err != nil {
+		w.reportMarshalStartFailure(err)
+		return app.HostConversation{}, err
+	}
+	view := w.hostedView()
+	if view == nil {
+		return app.HostConversation{}, fmt.Errorf("%w: the conversation has ended", model.ErrUnavailable)
+	}
+	return view.Conversation().State().Conversation, nil
+}
+
+func (w *Workspace) hostedView() *hostChatView {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	view, _ := w.chat.tr.(*hostChatView)
+	return view
 }

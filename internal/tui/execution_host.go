@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -36,6 +37,14 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 	if err := host.StartRecovery(w.sessionID); err != nil {
 		panic(err)
 	}
+	// Conversations that ran when the last host died go on once. The Marshal's
+	// own is refused here: the Board opens it with its permissions and tools.
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		sessions := host.Sessions()
+		if err := sessions.Recover(ctx, sessions.StartAgain); err != nil && ctx.Err() == nil {
+			w.RecordActivity("After the last stop of Marshal not every conversation goes on by itself: " + strings.ReplaceAll(err.Error(), "\n", "; "))
+		}
+	})
 	if source := w.controlSource(); source != nil {
 		if authority, ok := source.Authority.(*runtimeControlAuthority); ok && authority.localControl != nil {
 			if err := host.BindProposalControl(authority.localControl); err != nil {
