@@ -96,7 +96,7 @@ func TestThreadFrameReplay(t *testing.T) {
 
 func TestThreadFrameBoundsAndPrivacy(t *testing.T) {
 	s := Server{actKey: []byte("fixture")}
-	private := "keep hidden\u202e-value --password hidden-flag /tmp/hidden-file C:\\hidden-dir hidden-name@example.invalid"
+	private := "keep hidden\u202e-value --password hidden-flag /home/hidden-owner/notes hidden-name@example.invalid"
 	snap := vm.Thread{Available: true}
 	for i := 0; i < 17; i++ {
 		snap.Turns = append(snap.Turns, vm.ThreadTurn{ID: "turn-" + strconv.Itoa(i), Prompt: strconv.Itoa(i), State: vm.ThreadQueued})
@@ -222,15 +222,74 @@ func TestThreadFrameFinalBlockBoundaries(t *testing.T) {
 	}
 }
 
-func TestThreadFrameQuotedPaths(t *testing.T) {
-	for _, path := range []string{"`/tmp/Quarterly Private Report.pdf`", `"/tmp/Quarterly Private Report.pdf"`, `'C:\Quarterly Private Report.pdf'`, `"C:\Quarterly Private Report.pdf"`, `'/tmp/Quarterly Private Report.pdf'`} {
-		records := []vm.ThreadRecord{
-			{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: "inspect " + path + " please"}, State: vm.ThreadRunning},
-			{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: "sample-message", Text: "read " + path + " safely"}},
+// The conversation hides what the terminal's conversation hides: known
+// secrets, credentials, private addresses and home folders. Nothing else.
+func TestThreadFrameMasksOnlySecrets(t *testing.T) {
+	replay := func(t *testing.T, text string, known []string, forbidden ...string) []string {
+		t.Helper()
+		row := encodedThreadReplay(t, []vm.ThreadRecord{
+			{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: text}, State: vm.ThreadRunning},
+			{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: "sample-message", Text: text}},
+			{SessionID: "sample-session", Seq: 3, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventResult}},
+		}, known, forbidden...).Turns[0]
+		if len(row.Blocks) != 1 {
+			t.Fatal("missing reply")
 		}
-		row := encodedThreadReplay(t, records, []string{}, "Quarterly", "Private Report", "Report.pdf").Turns[0]
-		if !strings.HasSuffix(row.Prompt, " please") || len(row.Blocks) != 1 || !strings.HasSuffix(row.Blocks[0].Text, " safely") {
-			t.Fatal("lost surrounding prose")
+		return []string{row.Prompt, row.Blocks[0].Text}
+	}
+	for _, text := range []string{
+		"/marshal settings",
+		"Type /marshal plan or /marshal tasks.",
+		"I cannot write /private/tmp/x/outside.txt from here.",
+		"Changed reef.py, docs/console.md and ./tools/check.sh.",
+		`test "$(python3 -B reef.py 10)" = "10/3"`,
+		"`go test ./internal/... -run 'A/B'` passed",
+		"read `/tmp/Quarterly Report.pdf` and 'C:\\Quarterly Report.pdf'",
+		"See https://example.com/docs/page?x=1 and/or ask.",
+		"1/2 of the token budget, a password field and 24/7 support",
+		"--- a/reef.py\n+++ b/reef.py\n@@ -1 +1 @@\n-print(1/2)\n+print(1/3)",
+	} {
+		t.Run("shown", func(t *testing.T) {
+			for _, got := range replay(t, text, []string{"amber-violet"}) {
+				if got != text {
+					t.Errorf("changed ordinary text\n got %q\nwant %q", got, text)
+				}
+			}
+		})
+	}
+	for _, tc := range []struct{ name, text, hidden string }{
+		{"known secret", "the key amber-violet stays", "amber"},
+		{"known secret in a path", "see /srv/amber-violet/config now", "amber"},
+		{"flag", "run --password crimson now", "crimson"},
+		{"flag path", "run --token /srv/crimson now", "crimson"},
+		{"assignment", "API_KEY=crimson-4821-crimson-4821 go", "crimson"},
+		{"bearer", "Authorization: Bearer crimson-4821-crimson", "crimson"},
+		{"address credentials", "clone https://owner:crimson-4821@example.com/x.git now", "crimson"},
+		{"Board link", "open http://127.0.0.1:7777/?t=" + strings.Repeat("Ab3_", 10) + "xyz now", "Ab3_Ab3_"},
+		{"provider key", "use sk-ant-api03-" + strings.Repeat("Ab3d", 12) + " now", "Ab3dAb3d"},
+		{"home folder", "saved /home/crimson/notes.txt now", "/home/crimson"},
+		{"macOS home folder", "saved /Users/crimson/notes.txt now", "/Users/crimson"},
+		{"e-mail", "write to crimson.owner@example.invalid now", "crimson.owner"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { replay(t, tc.text, []string{"amber-violet"}, tc.hidden) })
+	}
+}
+
+// A running reply often ends in the first letter of a provider's id. That
+// letter stays. A longer piece of an id, or any piece of a secret, does not.
+func TestThreadFrameRunningReplyKeepsItsLastWord(t *testing.T) {
+	for text, want := range map[string]string{
+		"the new program": "the new program",
+		"done msg_019":    "done [redacted]",
+		"key zeb":         "key [redacted]",
+		"key z":           "key [redacted]",
+	} {
+		row := encodedThreadReplay(t, []vm.ThreadRecord{
+			{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: "go"}, State: vm.ThreadRunning},
+			{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventTextDelta, MessageID: "msg_0198237465", Text: text}},
+		}, []string{"zebra-violet"}).Turns[0]
+		if len(row.Blocks) != 1 || row.Blocks[0].Text != want {
+			t.Errorf("%q: %+v, want %q", text, row.Blocks, want)
 		}
 	}
 }
@@ -287,8 +346,7 @@ func TestThreadFrameSplitPrivateText(t *testing.T) {
 		{"authorization", "Authorization: Bea", "rer amber-violet", false, []string{"amber", "violet"}},
 		{"authorization-value", "Authorization: Basic amber", "violet", true, []string{"amber", "violet"}},
 		{"board", "?t=" + strings.Repeat("a", 19), strings.Repeat("b", 24), false, []string{"aaaaaaaa", "bbbbbbbb"}},
-		{"unix", "/tmp/", "QuarterlyReport.pdf", false, []string{"tmp/", "Quarterly"}},
-		{"windows", `C:\reports\`, "QuarterlyReport.pdf", true, []string{"reports", "Quarterly"}},
+		{"home", "/home/cri", "mson/notes", false, []string{"crimson", "mson"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			records := []vm.ThreadRecord{
@@ -498,12 +556,12 @@ func TestThreadFrameContractionsAroundPaths(t *testing.T) {
 			{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: value}, State: vm.ThreadRunning},
 			{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: "sample-message", Text: value}},
 		}
-		row := encodedThreadReplay(t, records, []string{}, "example", "private file").Turns[0]
+		row := encodedThreadReplay(t, records, []string{}).Turns[0]
 		if len(row.Blocks) != 1 {
 			t.Fatal("missing reply")
 		}
 		for _, field := range []string{row.Prompt, row.Blocks[0].Text} {
-			if !strings.HasPrefix(field, "don't inspect ") || !strings.HasSuffix(field, " until tomorrow, we'll wait") {
+			if field != value {
 				t.Fatal("apostrophe swallowed surrounding instructions")
 			}
 		}

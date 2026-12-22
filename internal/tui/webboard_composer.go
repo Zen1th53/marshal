@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -194,11 +195,23 @@ func (w *Workspace) webDeliverChat(text string) webboard.Result {
 				return webboard.Result{Status: "queued", Text: "Queued: the Marshal's chat gets it as soon as it is free; Activity shows when it is in."}
 			}
 		case sayFailed:
-			return refused("Not sent: " + w.webSecret(e.Why) + ".")
+			return refused("Not sent: " + webChatRefusal(w.webSecret(e.Why)))
 		}
 		break
 	}
 	return webboard.Result{Status: "sent", Text: "Sent to the Marshal."}
+}
+
+// webChatRefusal says why the chat did not take a message, in the owner's
+// words. The chat's own reasons name message ids and terminal commands.
+func webChatRefusal(why string) string {
+	switch {
+	case strings.Contains(why, chattransport.ErrTurnBusy.Error()):
+		return "the Marshal is still replying; send it again when the reply is done."
+	case strings.Contains(why, "has uncertain or pending delivery"):
+		return "it is not known whether your last message reached the Marshal. /view chat pending in the terminal shows it."
+	}
+	return why + "."
 }
 
 // webOwnerMessage is the one writer for owner messages: the journal entry

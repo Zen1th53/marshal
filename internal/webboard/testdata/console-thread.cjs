@@ -641,5 +641,44 @@ for (const gap of ["lost", "resync", "unavailable"]) {
   assert.deepEqual(t.times(), [], "the end passed unseen: " + gap);
 }
 
+// Bold, lists and tables, as elements around text nodes and never as HTML.
+{
+  const {element, update, dispose} = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
+  const rows = element.children[1].firstChild;
+  const outline = n => n instanceof Text ? n.data : n.tag + "(" + n.children.map(outline).join("|") + ")";
+  const show = (text, state = "complete") => {
+    update({available: true, turns: [{id: "t", state: "running", prompt: "**as typed**", blocks: [{id: "r", kind: "text", text, state}]}]});
+    return rows.children[1].children[1];
+  };
+  const shown = (text, state) => show(text, state).children.map(outline).join("");
+  const li = (...body) => "li(span(•)|span(" + body.join("|") + "))";
+  assert.equal(shown("Both are building.\n\n- **`order-2`, `tack.py`:** a worker\n  goes on\n  - deeper\n- plain\n\nDone."),
+    "Both are building." + "ul(" + [li("strong(code(order-2)|, |code(tack.py)|:)", " a worker\ngoes on"), li("deeper"), li("plain")].join("|") + ")Done.");
+  assert.equal(rows.children[0].children[1].textContent, "**as typed**");
+  assert.equal(shown("1. one\n2. two"), "ol(li(span(1.)|span(one))|li(span(2.)|span(two)))");
+  const table = "| Task | Check |\n|---|:-:|\n| `order-1` | `a | b` |\n| **two** | c \\| d |\n| three |";
+  assert.equal(shown("Now:\n\n" + table + "\n\nAfter"), "Now:div(table(thead(tr(th(Task)|th(Check)))|tbody(" + [
+    "tr(td(code(order-1))|td(code(a | b)))", "tr(td(strong(two))|td(c | d))", "tr(td(three)|td())"].join("|") + ")))After");
+  // Not Markdown: kept to the character.
+  for (const text of ["2 * 3 ** 4 ** 5", "a | b\nc | d", "**open", "** no **", "-no\n--flag x", injection,
+    "```\n- a **b**\n| x | y |\n|---|---|\n```", "one\n\n\ntwo\n"]) assert.equal(shown(text), text, text);
+  assert.equal(shown("- " + injection), "ul(" + li(injection) + ")");
+  // A growing reply keeps the nodes, and the selection, of what is written.
+  const body = show("Start\n\n- one\n- tw", "streaming"), list = body.children[1], start = list.children[0].children[1].firstChild;
+  selected = {node: start, start: 0, end: 3};
+  show("Start\n\n- one\n- two **bo", "streaming");
+  show("Start\n\n- one\n- two **bold**\n\n" + table);
+  assert.equal(body.children[1], list);
+  assert.equal(selected?.node, start);
+  // The margin next to text stays, the one at the reply's own edge goes.
+  assert.equal(list.className, "ct-items");
+  assert.equal(body.children[2].className, "ct-table ct-last");
+  assert.equal(body.children.length, 3);
+  show("Start");
+  assert.equal(body.children.length, 1);
+  selected = null;
+  dispose();
+}
+
 dispose();
 assert.ok(observers[0].disconnected);
