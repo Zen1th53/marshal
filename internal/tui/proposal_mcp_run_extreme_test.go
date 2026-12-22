@@ -45,6 +45,10 @@ func TestLiveMCPRefusesAutoDeliveryAndClose(t *testing.T) {
 
 func TestCurrentMarshalChatRunBindingPreservesAuthenticatedGeneration(t *testing.T) {
 	w, lease, cfg := liveMCPFixture(t)
+	if err := saveChatBinding(w.runtime.ProjectRoot(), chatBinding{Provider: "codex", RunID: "RUN-before"}); err != nil {
+		t.Fatal(err)
+	}
+	w.marshalSession().runID = "RUN-current-process05"
 	if err := w.bindCurrentMarshalChatRun(w.runtime.ProjectRoot(), "RUN-current-process05"); err != nil {
 		t.Fatal(err)
 	}

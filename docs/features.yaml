@@ -1107,7 +1107,7 @@ features:
       - internal/chattransport.TestDurableRetryAndRestart
       - internal/chattransport.TestDurableCompletionDeduplicatesAcrossRestart
       - internal/chattransport.TestCodexRuntimeQualificationAndResume
-      - internal/tui.TestChatPendingSurvivesFallbackSwitch
+      - internal/tui.TestChatPendingSurvivesClosedChat
       - internal/tui.TestStructuredChatFailureRestoresOwnerInput
       - internal/tui.TestNativeChatTurnConsumesAskFile
       - internal/tui.TestDrawnChatStartResumeAndExit
@@ -1117,11 +1117,11 @@ features:
       - internal/workerlaunch.TestCodexRuntimeWriteRules
       - internal/workerlaunch.TestCodexAuthWriteRules
       - internal/workerlaunch.TestCodexWorkspaceWriteRootsProtectMetadata
-      - internal/tui.TestBoardF11RetriesDeadDockedChat
+      - internal/tui.TestRefusedChatOpensNoWindow
       - internal/tui.TestResumedCodexChatReplacesMarshalMCPOverrides
       - internal/workerlaunch.TestDarwinCodexUsesMarshalProfile
       - internal/tui.TestPasteOutboxRecovery
-      - internal/tui.TestBoardSayDoesNotReplayNetworkErrorAndKeepsQueued
+      - internal/tui.TestOwnerMessageAfterFailedSend
     docs:
       - docs/board-and-keys.md
       - docs/configuration.md

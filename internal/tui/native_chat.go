@@ -373,7 +373,6 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	w.attachNativeChat(tr, root, dir, watch, closeBroker, history, note, false, append([]string{provider}, args...)...)
 	w.notePendingNativeChat(durable)
 	w.activateNativeProposalMCP(dir)
-	w.ensureMarshalDraftWatch(root, provider, runID)
 	w.kickDock()
 	w.requestRepaint()
 	return "Marshal chat: native, docked on the left of the Board. m talks to it; Esc returns to the Board.", nil

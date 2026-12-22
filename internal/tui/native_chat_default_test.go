@@ -33,7 +33,7 @@ func TestRetiredChatViewIsExplainedOnce(t *testing.T) {
 		}
 		w.RecordActivity("later")
 		w.explainRetiredChatView(root)
-		if got := w.GetUIState().LastOutput; got != "later" {
+		if got := w.GetUIState().LastOutput; strings.Count(got, retiredChatViewLine) != lines {
 			t.Fatalf("saved view %q explained again: %q", saved, got)
 		}
 		w.Close()

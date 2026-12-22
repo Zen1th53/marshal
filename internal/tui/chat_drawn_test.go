@@ -76,6 +76,23 @@ func drawnChats(t *testing.T, w *Workspace) func() []*fakeChatTransport {
 	}
 }
 
+// followDrawnChat opens a drawn Codex chat in the conversation sessionID,
+// with watch as its history.
+func followDrawnChat(t *testing.T, w *Workspace, watch *nativeHistoryWatch, sessionID string) *fakeChatTransport {
+	t.Helper()
+	root := w.providerRoot()
+	tr := newFakeChatTransport()
+	if err := tr.Start(t.Context(), chattransport.Session{SessionID: sessionID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveChatBinding(root, chatBinding{Provider: "codex", SessionID: sessionID}); err != nil {
+		t.Fatal(err)
+	}
+	w.attachNativeChat(tr, root, nil, watch, nil, nil, "", false, "codex")
+	t.Cleanup(w.stopNativeChat)
+	return tr
+}
+
 // pipeRunner runs scripted provider processes for the real transports: every
 // process is a pair of pipes, and nothing is executed.
 type pipeRunner struct {
@@ -575,5 +592,30 @@ func TestDrawnChatHidesLaunchingSession(t *testing.T) {
 	}
 	if !slices.Contains(env, noPromptSuggestionVar+"=false") || env[len(env)-1] != "MARSHAL_X=1" {
 		t.Fatal("the launch's own variables are missing")
+	}
+}
+
+// With only the Marshal chat open, q asks instead of ending the chat.
+func TestQuitAsksWhileTheMarshalChatIsOpen(t *testing.T) {
+	w := quitTestWorkspace(t)
+	quitFakeTmux(t, w, "")
+	tr := newFakeChatTransport()
+	w.attachNativeChat(tr, t.TempDir(), nil, nil, nil, nil, "", false, "codex")
+	t.Cleanup(w.stopNativeChat)
+	if w.handleTerminalKey(context.Background(), runeKey('q')) {
+		t.Fatal("q ended the Marshal chat without asking")
+	}
+	kind, hold := w.quitAsking()
+	if kind != quitAskQuit || !hold.chat || !strings.Contains(quitAskStatus(kind, hold), "Quitting closes the Marshal chat.") {
+		t.Fatalf("question %v %+v", kind, hold)
+	}
+	if !answerQuitAfterSettle(t, w) {
+		t.Fatal("Enter did not confirm quit")
+	}
+	w.Close()
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if !tr.closed {
+		t.Fatal("quitting left the Marshal chat running")
 	}
 }
