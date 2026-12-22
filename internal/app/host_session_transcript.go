@@ -58,8 +58,8 @@ var (
 	// ErrTranscriptTurn refuses a turn, or a change of its state, that the
 	// transcript cannot show.
 	ErrTranscriptTurn = errors.New("the transcript does not accept this turn")
-	// ErrTranscriptCut refuses to continue a session whose history was removed.
-	ErrTranscriptCut = errors.New("the history of this session was removed; start a new session")
+	// ErrTranscriptCut refuses to copy a conversation whose saved text was removed.
+	ErrTranscriptCut = errors.New("the saved text of this conversation was removed to make room, so it cannot be copied; it can still go on")
 )
 
 // SessionTranscriptRecord is one displayed step of a conversation. It has
@@ -150,7 +150,8 @@ type transcriptDraft struct {
 }
 
 // OpenSessionTranscript continues the transcript of a session, or starts one.
-// Secrets returns the known secret values to mask; it may be nil.
+// Secrets returns the known secret values to mask; it may be nil. Where the
+// history was removed, it goes on after that: every turn in it was over.
 func OpenSessionTranscript(ctx context.Context, journal *hostlog.Store, session string, secrets func() []string) (*SessionTranscript, error) {
 	s := &SessionTranscript{journal: journal, session: session, secrets: secrets, turns: map[string]*transcriptTurn{}}
 	cursor := hostlog.TranscriptCursor{Session: session}
@@ -161,9 +162,6 @@ func OpenSessionTranscript(ctx context.Context, journal *hostlog.Store, session 
 		}
 		if err != nil {
 			return nil, err
-		}
-		if page.CutThrough > 0 {
-			return nil, ErrTranscriptCut
 		}
 		for _, r := range page.Records {
 			p, err := decodeTranscript(r)

@@ -31,7 +31,8 @@ const maxMessagePictures = 8
 type ProviderControl struct {
 	// Do carries out one operation. The same request ID has one effect.
 	Do func(ctx context.Context, conversation, request string, op control.SessionOperation) (control.SessionReply, error)
-	// Send gives a message with pictures to the host, once for each request.
+	// Send gives a message to the host, with pictures or longer than SayMax,
+	// once for each request.
 	Send func(ctx context.Context, conversation, request, text string, pictures []control.Ref) error
 	// Here is what Marshal itself knows and the provider does not say.
 	Here func(ctx context.Context) ProviderPlace
@@ -207,11 +208,17 @@ func providerAction(ctx context.Context, host *ProviderControl, src ThreadSource
 		}
 		return done, nil
 	case "send":
-		if len(req.Pictures) == 0 || len(req.Pictures) > maxMessagePictures || slices.ContainsFunc(req.Pictures, func(id control.Ref) bool { return !id.Valid() || strings.Contains(string(id), ",") }) {
-			return ProviderReply{}, fmt.Errorf("%w: a message takes 1 to %d pictures here", model.ErrInvalid, maxMessagePictures)
+		if len(req.Pictures) > maxMessagePictures || slices.ContainsFunc(req.Pictures, func(id control.Ref) bool { return !id.Valid() || strings.Contains(string(id), ",") }) {
+			return ProviderReply{}, fmt.Errorf("%w: a message takes at most %d pictures", model.ErrInvalid, maxMessagePictures)
 		}
-		if !control.Ref(req.Request).Valid() || strings.TrimSpace(req.Text) == "" || len(req.Text) > control.MaxSessionText {
-			return ProviderReply{}, fmt.Errorf("%w: a picture needs some words with it", model.ErrInvalid)
+		if len(req.Text) > control.MaxSessionText {
+			return ProviderReply{}, fmt.Errorf("%w: a message has at most %d KiB", model.ErrInvalid, control.MaxSessionText>>10)
+		}
+		if len(req.Pictures) == 0 && strings.HasPrefix(strings.TrimSpace(req.Text), "/") {
+			return ProviderReply{}, fmt.Errorf("%w: a command does not go this way", model.ErrInvalid)
+		}
+		if !control.Ref(req.Request).Valid() || strings.TrimSpace(req.Text) == "" {
+			return ProviderReply{}, fmt.Errorf("%w: a message needs some words", model.ErrInvalid)
 		}
 		done.Text = "Sent to the Marshal."
 		return done, host.Send(ctx, src.Conversation, req.Request, strings.TrimSpace(req.Text), req.Pictures)
