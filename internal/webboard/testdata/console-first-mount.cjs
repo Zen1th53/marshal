@@ -39,6 +39,8 @@ function page(hash = "#console", legacy = false) {
     },
     async load(path) {
       imports.push(path);
+      if (path === "/console-attention-adapter.js") return {mountConsoleAttention: () => ({
+        update(f) { env.attention = f; }, dispose() { env.attention = null; }})};
       const source = read("page" + path).replace('import "./console-first.js";', () => read("page/console-first.js"))
         .replace("export function", "function");
       return vm.runInContext("(() => {" + source + "\nreturn {mountConsoleFirstAdapter};})()", env);
@@ -64,10 +66,11 @@ function page(hash = "#console", legacy = false) {
   }
   for (const name of ["thread", "composer", "conversation"]) vm.runInContext(read("page/console-" + name + ".js"), env);
   vm.runInContext(read("page/app.js").replace('import("/console-first-adapter.js")', 'load("/console-first-adapter.js")')
+    .replace('import("/console-attention-adapter.js")', 'load("/console-attention-adapter.js")')
     .replace(/\}\)\(\);\s*$/, `
       updateConsoleStatus = function () {};
       render = function (f) { if (route.name === "console") renderConsole(f); };
-      Object.assign(globalThis, {onFrame, disconnected, loseSession});
+      Object.assign(globalThis, {onFrame, disconnected, loseSession, updateConsoleAttention});
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
   const slot = get("console-first");
@@ -226,4 +229,33 @@ test("stale refresh never replays, refusal and transport failure never claim suc
   assert.match(p.check().textContent, /failed/);
   assert.deepEqual(p.posts.map(body => body.token), ["initial", "next", "last"]);
   assert.equal(p.reads.length, 1);
+});
+
+test("the engine card replaces the missing-program notice, not another item", async () => {
+  const p = page(), {frame} = p;
+  frame.top.inbox = 1;
+  frame.inbox = {setup: true, count: 1, lines: ["No coding CLI is installed"], open: [""]};
+  frame.console = {attention: {kind: "inbox"}};
+  // The cards load late: the notice may be up first, but must not stay.
+  p.show();
+  p.env.updateConsoleAttention(frame);
+  await settle();
+  await settle();
+  assert.ok(!p.slot.hidden && p.check());
+  assert.ok(!p.env.attention, "the notice stayed beside the card");
+  p.show();
+  p.env.updateConsoleAttention(frame);
+  assert.ok(!p.env.attention);
+  // After a run the card cannot show, so the notice does.
+  frame.lastRun = true;
+  p.show();
+  p.env.updateConsoleAttention(frame);
+  await settle();
+  assert.ok(p.slot.hidden);
+  assert.equal(p.env.attention?.inbox.setup, true);
+  frame.lastRun = false;
+  frame.top.inbox = 2;
+  p.show();
+  p.env.updateConsoleAttention(frame);
+  assert.ok(p.slot.hidden && p.env.attention);
 });

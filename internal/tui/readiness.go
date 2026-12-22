@@ -48,7 +48,17 @@ func (w *Workspace) executionReadiness() (marshal.Readiness, bool) {
 	if !in.Probed {
 		return marshal.Readiness{}, false
 	}
-	return in.readiness(), true
+	r := in.readiness()
+	if r.SetupPending && !r.ProgramMissing {
+		// Marshal is choosing the planner itself: nothing to ask yet.
+		w.v2m.mu.Lock()
+		choosing := w.v2m.choosing
+		w.v2m.mu.Unlock()
+		if choosing {
+			return marshal.Readiness{}, false
+		}
+	}
+	return r, true
 }
 
 // applyReadiness is shared by the terminal Board and its web snapshot.
@@ -71,6 +81,7 @@ func applyReadiness(b *vm.Board, r marshal.Readiness, probed bool) {
 	}
 	b.Inbox.Lines = append([]string{r.Blocker}, b.Inbox.Lines...)
 	b.Inbox.Refs = append([]string{"readiness"}, b.Inbox.Refs...)
+	b.Inbox.Setup = r.ProgramMissing
 	b.Inbox.Count++
 	b.Top.Inbox++
 	b.Inbox.Next = r.Blocker

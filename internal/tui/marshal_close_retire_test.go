@@ -149,8 +149,7 @@ func TestCloseAtAcceptRetiresItsDecisionsAndNextGoalLeads(t *testing.T) {
 			t.Fatalf("%s still shows the closed run's decision: %q", name, s)
 		}
 		// The install step of a machine with no coding CLI is no trace of the
-		// run. Since v0.8.4 the Board words it for itself ("then open
-		// Readiness (press c)").
+		// run. The Board words it for itself (NoProviderAfterBoard).
 		var left []string
 		for _, line := range b.Inbox.Lines {
 			if !noProviderStep(line) {

@@ -311,7 +311,10 @@ func (w *Workspace) webBoardFrame() vm.Board {
 	webHandInNotes(b.Tasks)
 	b.Inbox.Open = make([]string, len(b.Inbox.Refs))
 	for i, ref := range b.Inbox.Refs {
-		b.Inbox.Open[i] = webInboxID(ref)
+		// A notice such as readiness has no request to open.
+		if w.inboxDecisionKey(ref) != "" {
+			b.Inbox.Open[i] = webInboxID(ref)
+		}
 	}
 	if key := w.webInboxDecision(); key != "" {
 		in := w.flowInputs()

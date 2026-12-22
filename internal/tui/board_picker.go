@@ -424,20 +424,14 @@ func (w *Workspace) plannerSettings(ctx context.Context) marshal.Settings {
 	return rec.Value
 }
 
-// decideMarshalPicker decides who plans and whether the launch screen opens.
-// It returns true when the screen opens (no provider can plan); the caller
-// then holds the chat-start callbacks until the owner leaves it. When it
-// returns false, any pending callbacks can run. It only writes the provider
-// file (savePlannerProvider), never the project's settings: that would end the
-// first Auto or Manual question.
-func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
-	root := w.providerRoot()
-	cands := w.marshalCandidates(ctx)
+// plannerCandidates is the installed engines that could plan, each with what
+// stops it, and the reasons a model could not be chosen.
+func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, modelWaits []string) {
+	cands = w.marshalCandidates(ctx)
 	settings := w.plannerSettings(ctx)
 	for i := range cands {
 		cands[i].disabled = !settings.ProviderEnabled(cands[i].provider)
 	}
-	var modelWaits []string
 	if w.runtime != nil {
 		for i := range cands {
 			candidate := &cands[i]
@@ -455,6 +449,44 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 			}
 		}
 	}
+	return cands, modelWaits
+}
+
+// choosePlannerNow makes the launch check's own choice for an engine that was
+// installed later. It never opens the launch screen over the Board: with no
+// engine that can plan, the Board keeps saying what to do.
+func (w *Workspace) choosePlannerNow(ctx context.Context) {
+	defer func() {
+		w.v2m.mu.Lock()
+		w.v2m.choosing = false
+		w.v2m.mu.Unlock()
+		w.requestRepaint()
+	}()
+	root := w.providerRoot()
+	cands, _ := w.plannerCandidates(ctx)
+	w.picker.selectionMu.Lock()
+	defer w.picker.selectionMu.Unlock()
+	// The owner may have chosen while the candidates were read.
+	if ctx.Err() != nil || project.SavedPlanner(root) != "" {
+		w.noteSavedPlanner(root)
+		return
+	}
+	if p := autoPlanner(cands, ""); p != "" {
+		if err := w.savePlannerProvider(root, p); err != nil {
+			w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
+		}
+	}
+}
+
+// decideMarshalPicker decides who plans and whether the launch screen opens.
+// It returns true when the screen opens (no provider can plan); the caller
+// then holds the chat-start callbacks until the owner leaves it. When it
+// returns false, any pending callbacks can run. It only writes the provider
+// file (savePlannerProvider), never the project's settings: that would end the
+// first Auto or Manual question.
+func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
+	root := w.providerRoot()
+	cands, modelWaits := w.plannerCandidates(ctx)
 	// An explicit provider choice can arrive while startup probes candidates.
 	w.picker.selectionMu.Lock()
 	defer w.picker.selectionMu.Unlock()

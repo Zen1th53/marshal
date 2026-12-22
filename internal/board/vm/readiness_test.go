@@ -200,3 +200,47 @@ func TestFirstUseHostReasonPriority(t *testing.T) {
 		t.Fatalf("delayed missing row after recheck: %+v", card)
 	}
 }
+
+// Each missing engine offers the provider table's own command or link, the
+// text Home lists, whether or not the host could verify one.
+func TestFirstUseRowInstall(t *testing.T) {
+	for id, command := range map[string]bool{"claude": true, "codex": true, "agy": false, "opencode": false} {
+		rows := []ProviderLimits{{Provider: id, Dispatch: true, State: LimitNotInstalled, Reason: "npm i -g private"}}
+		card := ProjectFirstUse(rows, nil)
+		if text, isCommand := card.RowInstall(card.Engines[0]); text != provider.Must(id).InstallHint || isCommand != command {
+			t.Fatalf("%s: %q %v", id, text, isCommand)
+		}
+		rows[0].State = LimitUsable
+		card = ProjectFirstUse(rows, nil)
+		if text, _ := card.RowInstall(card.Engines[0]); text != "" {
+			t.Fatalf("install text for a ready %s", id)
+		}
+	}
+	rows := []ProviderLimits{{Provider: "codex", Dispatch: true, State: LimitNotInstalled}}
+	card := ProjectFirstUse(rows, setupFixture{"codex", provider.Must("codex").InstallHint, true})
+	if text, _ := card.RowInstall(card.Engines[0]); card.Guidance == nil || text != "" {
+		t.Fatalf("command shown twice: %+v", card)
+	}
+}
+
+// A quota or a running chat outlives the program it came from.
+func TestFirstUseRemovedProgram(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	rows := []ProviderLimits{{Provider: "codex", Dispatch: true, State: LimitUsable}}
+	gone := setup.Check()
+	for _, row := range []ProviderLimits{
+		{State: LimitUsable}, {State: LimitUsable, Stale: true}, {State: LimitUsable, Err: "timeout"}, {State: LimitOut},
+	} {
+		row.Provider, row.Dispatch = "codex", true
+		if got := ProjectFirstUse([]ProviderLimits{row}, gone).Engines[0].State; got != EngineMissing {
+			t.Errorf("%+v: %s", row, got)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "codex"), nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := ProjectFirstUse(rows, setup.Check()).Engines[0].State; got != EngineReady {
+		t.Fatalf("installed again: %s", got)
+	}
+}

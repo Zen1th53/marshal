@@ -17,10 +17,11 @@
 import "./console-first.js";
 
 // The same empty screen the Console shows its backdrop on: the project has no
-// run, result, question or chat yet.
+// run, result, question or chat yet. The notice that a program is missing says
+// what the card says, so on its own it does not hide the card.
 function firstScreen(f) {
   const now = f.nowLine || {}, top = f.top || {};
-  return f.screen === "ready" && !top.run && !top.inbox && !f.decision && !f.paused &&
+  return f.screen === "ready" && !top.run && (!top.inbox || (top.inbox === 1 && f.inbox?.setup)) && !f.decision && !f.paused &&
     !f.lastRun && !now.chatPrompt && !now.chatStartup && !now.chatQueued && !f.marshalSays?.text;
 }
 

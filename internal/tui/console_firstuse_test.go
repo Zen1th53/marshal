@@ -91,6 +91,10 @@ var consoleFirstUseWide = console.FirstUseView{Cols: 120, Rows: 37, Focused: tru
 
 const consoleFirstUseCodex = "npm i -g @openai/codex"
 
+// The command is known before the host's program check ends. This reason is
+// only shown once it has, so a later result cannot replace the card mid-test.
+const consoleFirstUseChecked = "codex was not found on PATH."
+
 // The rows are the Board's own readiness: ready, missing and unknown, with
 // OpenCode a worker only. The one command comes from the host's check.
 func TestConsoleFirstUseReadinessFromBoard(t *testing.T) {
@@ -98,7 +102,7 @@ func TestConsoleFirstUseReadinessFromBoard(t *testing.T) {
 	w.prov.mu.Lock()
 	w.prov.snap = providerSnapshot{Loaded: true, At: time.Now(), Providers: []store.ProviderStatus{{Provider: "claude", VerifiedAt: time.Now()}}}
 	w.prov.mu.Unlock()
-	text := consoleFirstUseWait(t, f, consoleFirstUseWide, "$ "+consoleFirstUseCodex)
+	text := consoleFirstUseWait(t, f, consoleFirstUseWide, consoleFirstUseChecked)
 	for engine, state := range map[string]string{"Claude": "ready", "Codex": "missing", "Antigravity": "missing", "OpenCode (worker only)": "unknown"} {
 		if row := consoleFirstUseRow(text, engine); !strings.Contains(row, state) {
 			t.Errorf("%s: %q, want %s", engine, row, state)
@@ -109,21 +113,22 @@ func TestConsoleFirstUseReadinessFromBoard(t *testing.T) {
 	}
 }
 
-// A missing system program comes first, with the command of the package
-// manager this machine has.
+// A missing system program takes c, with the command of the package manager
+// this machine has. It is a program, not an engine.
 func TestConsoleFirstUseSystemProgram(t *testing.T) {
 	_, f, dir := consoleFirstUseWorkspace(t, "claude", "brew")
 	if err := os.Remove(filepath.Join(dir, "tmux")); err != nil {
 		t.Fatal(err)
 	}
 	text := consoleFirstUseWait(t, f, consoleFirstUseWide, "$ brew install tmux")
-	if strings.Contains(text, consoleFirstUseCodex) || !strings.Contains(consoleFirstUseRow(text, "tmux  "), "missing") {
+	if !strings.Contains(consoleFirstUseRow(text, "brew install tmux"), "c copy") || !strings.Contains(text, "Programs on this machine") ||
+		!strings.Contains(text, consoleFirstUseCodex) || !strings.Contains(consoleFirstUseRow(text, "tmux  "), "missing") {
 		t.Fatalf("tmux guidance:\n%s", text)
 	}
 }
 
-// Without a verified command (no npm here) the card still says what is
-// missing, guesses no command, and leaves c to its old meaning.
+// Without npm here the card still shows the one install command Marshal knows
+// for Codex, as Home does, and nothing else.
 func TestConsoleFirstUseNoVerifiedCommand(t *testing.T) {
 	w, f, dir := consoleFirstUseWorkspace(t, "claude")
 	if err := os.Remove(filepath.Join(dir, "npm")); err != nil {
@@ -138,13 +143,16 @@ func TestConsoleFirstUseNoVerifiedCommand(t *testing.T) {
 	if !strings.Contains(consoleFirstUseRow(text, "Codex"), "missing") || !strings.Contains(text, "Check again") {
 		t.Fatalf("card:\n%s", text)
 	}
-	for _, never := range []string{"npm", "curl", "sudo", "$ ", "c copy"} {
+	for _, never := range []string{"curl", "sudo", "brew"} {
 		if strings.Contains(text, never) {
-			t.Errorf("unverified command %q shown:\n%s", never, text)
+			t.Errorf("unknown command %q shown:\n%s", never, text)
 		}
 	}
-	if f.Key(consoleFirstUseWide, KeyEvent{Type: KeyRune, Rune: 'c'}) {
-		t.Error("c taken with nothing to copy")
+	if strings.Count(text, "$ ") != 1 || !strings.Contains(text, "$ "+consoleFirstUseCodex) {
+		t.Errorf("known command missing:\n%s", text)
+	}
+	if f.Key(consoleFirstUseWide, KeyEvent{Type: KeyRune, Rune: '4'}) {
+		t.Error("4 taken with nothing to copy")
 	}
 }
 
@@ -189,7 +197,7 @@ func TestConsoleFirstUseCopy(t *testing.T) {
 				copied = append(copied, text)
 				return tc.sure, tc.err
 			}
-			consoleFirstUseWait(t, f, consoleFirstUseWide, "$ "+consoleFirstUseCodex)
+			consoleFirstUseWait(t, f, consoleFirstUseWide, consoleFirstUseChecked)
 			if !f.Key(consoleFirstUseWide, KeyEvent{Type: KeyRune, Rune: 'c'}) {
 				t.Fatal("c not taken")
 			}
@@ -210,7 +218,7 @@ func TestConsoleFirstUseCopy(t *testing.T) {
 func TestConsoleFirstUseCheckAgain(t *testing.T) {
 	w, f, dir := consoleFirstUseWorkspace(t, "claude")
 	one := KeyEvent{Type: KeyRune, Rune: '1'}
-	consoleFirstUseWait(t, f, consoleFirstUseWide, "$ "+consoleFirstUseCodex)
+	consoleFirstUseWait(t, f, consoleFirstUseWide, consoleFirstUseChecked)
 	if !f.Key(consoleFirstUseWide, one) {
 		t.Fatal("1 not taken")
 	}
@@ -232,7 +240,7 @@ func TestConsoleFirstUseCheckAgain(t *testing.T) {
 func TestConsoleFirstUseCheckBusy(t *testing.T) {
 	w, f, dir := consoleFirstUseWorkspace(t, "claude")
 	one := KeyEvent{Type: KeyRune, Rune: '1'}
-	consoleFirstUseWait(t, f, consoleFirstUseWide, "$ "+consoleFirstUseCodex)
+	consoleFirstUseWait(t, f, consoleFirstUseWide, consoleFirstUseChecked)
 	running := func(on bool) {
 		w.v2m.mu.Lock()
 		w.v2m.running = on
@@ -258,7 +266,7 @@ func TestConsoleFirstUseCheckBusy(t *testing.T) {
 func TestConsoleFirstUseCloseAndReconnect(t *testing.T) {
 	w, f, _ := consoleFirstUseWorkspace(t, "claude")
 	copyKey := KeyEvent{Type: KeyRune, Rune: 'c'}
-	consoleFirstUseWait(t, f, consoleFirstUseWide, "$ "+consoleFirstUseCodex)
+	consoleFirstUseWait(t, f, consoleFirstUseWide, consoleFirstUseChecked)
 	gate, entered := make(chan struct{}), make(chan struct{}, 4)
 	webLinkCopy = func(*Workspace, string) (bool, error) {
 		entered <- struct{}{}
