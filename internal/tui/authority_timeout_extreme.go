@@ -245,8 +245,13 @@ func (w *Workspace) chatCardPolled(ctx context.Context, req permission.Request) 
 	}
 	key := card.Key()
 	w.permissions.mu.Lock()
-	open := slices.ContainsFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key })
-	if open && !ended {
+	// The owner's answer clears the request; hiding the Board only takes the
+	// card out of the inbox for a moment.
+	waiting := w.permissions.outstanding[key] || w.permissions.outstanding[req.Key()]
+	if waiting && !ended {
+		if !slices.ContainsFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key }) {
+			w.permissions.inbox = append(w.permissions.inbox, card)
+		}
 		w.permissions.queue.Add(req)
 		w.permissions.mu.Unlock()
 		return true
@@ -255,7 +260,7 @@ func (w *Workspace) chatCardPolled(ctx context.Context, req permission.Request) 
 	delete(w.permissions.outstanding, req.Key())
 	w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key })
 	w.permissions.mu.Unlock()
-	if open {
+	if waiting {
 		w.closeUnansweredRequest(ctx, card, "", "", "the chat that proposed it ended")
 		w.requestRepaint()
 	}

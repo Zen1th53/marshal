@@ -313,6 +313,8 @@ func TestMemoryCardOfAChatEndsWithTheChat(t *testing.T) {
 			}
 			poll()
 			poll()
+			w.requeueBoardInbox() // The owner hides the Board; the card must survive.
+			poll()
 			cards := w.boardInbox()
 			if len(cards) != 1 || cards[0].Request != req || len(w.permissions.build.pending) != 0 {
 				t.Fatalf("want one owner card: %+v", cards)
