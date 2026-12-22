@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/board/vm"
-	"github.com/Zen1th53/marshal/internal/providerspec"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
