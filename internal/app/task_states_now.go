@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -96,19 +97,68 @@ func taskNowWords(t marshal.Task) string {
 	return "state not known"
 }
 
+// taskStatesRefresh rewrites the cache file apart from the saves that ask for
+// it. Changes that come while a write runs share the next one, which reads the
+// state again, so the file always ends at the last state.
+type taskStatesRefresh struct {
+	mu      sync.Mutex
+	pending bool
+	running bool
+	closed  bool
+	writer  sync.WaitGroup
+}
+
+// ask requests one more write and returns at once.
+func (q *taskStatesRefresh) ask(write func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed {
+		return
+	}
+	q.pending = true
+	if q.running {
+		return
+	}
+	q.running = true
+	q.writer.Add(1)
+	go func() {
+		defer q.writer.Done()
+		for q.next() {
+			write()
+		}
+	}()
+}
+
+func (q *taskStatesRefresh) next() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.running, q.pending = q.pending, false
+	return q.running
+}
+
+// stop refuses later requests and waits until the last one is written.
+func (q *taskStatesRefresh) stop() {
+	q.mu.Lock()
+	q.closed = true
+	q.mu.Unlock()
+	q.writer.Wait()
+}
+
 // watchTaskStates keeps the task-states cache file current: it refreshes it
 // now (run start) and after every saved change to a Marshal run or its
-// decisions, by any process that has the project open.
+// decisions, by any process that has the project open. The save does not wait
+// for the file: on a busy disk each of the many saves of one plan approval
+// stood there, for seconds.
 func (r *Runtime) watchTaskStates() {
-	r.store.SetMarshalChangeObserver(func(ctx context.Context, _, _ string) {
-		r.RefreshTaskStatesCache(ctx)
+	r.store.SetMarshalChangeObserver(func(context.Context, string, string) {
+		r.taskStates.ask(func() { r.RefreshTaskStatesCache(context.Background()) })
 	})
 	r.RefreshTaskStatesCache(context.Background())
 }
 
 // RefreshTaskStatesCache rewrites the cache file from the current run. It is
-// best effort and silent: a failure leaves the older file, and never fails or
-// delays the save that triggered it beyond a short bounded read.
+// best effort and silent: a failure leaves the older file. Only its reads are
+// bounded; the write takes as long as the disk needs.
 func (r *Runtime) RefreshTaskStatesCache(ctx context.Context) {
 	defer func() { _ = recover() }()
 	if r == nil || r.store == nil || r.layout.Root == "" {
