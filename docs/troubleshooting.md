@@ -312,6 +312,19 @@ sends nothing itself; you attach the file to the issue after reading it.
 What a report contains, what it never contains and where it is saved:
 [Problem reports and crash reports](bug-reports.md).
 
+## OpenCode reports `Transport: EACCES` on governed Linux
+
+OpenCode 2.4.1 reported this permission denial during a worker run in a nested
+Linux container. Verification also exited with code 1 there, including on
+Marshal 1.0.6. Exit code 1 alone does not identify the cause. The denied
+operation and behavior on a bare Linux host remain unknown.
+
+On the Board, use `/provider status` to check your options. To keep governed
+isolation, verify another configured worker with `/harness verify codex` or
+`/harness verify claude <model>`. Verification calls the model and leaves
+worker selection unchanged. To recheck OpenCode, use
+`/harness verify opencode <model>`.
+
 ## Governed Workers on macOS
 
 ### Symptom

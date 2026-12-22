@@ -656,8 +656,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "83966c83db72283b04dd1793dbf1d8465433c08e3f5a9edd576f0cc1af5c0095",
-      "bytes": 31776
+      "sha256": "da1789ef5652cc44035cfed07117bd887b4c20e71b9b6ce50e4afc725965c8b4",
+      "bytes": 32439
     },
     {
       "path": "docs/upgrading.md",
@@ -2716,8 +2716,8 @@
     },
     {
       "path": "internal/app/harness_verify.go",
-      "sha256": "ac684fa3db270b445a844c89ef399e54244629429712523d500edf85b8e38b5f",
-      "bytes": 16581
+      "sha256": "852ce3493eaea6e2f5a088949855cc1843403f7671cf6cdc854a2a06c3b5ed15",
+      "bytes": 16973
     },
     {
       "path": "internal/app/harness_verify_default_test.go",
@@ -4935,6 +4935,11 @@
       "bytes": 224
     },
     {
+      "path": "internal/app/opencode_transport_test.go",
+      "sha256": "502234637067942a6c01d15dedacb419343345444dd42cdc6ce90f350717c7eb",
+      "bytes": 4058
+    },
+    {
       "path": "internal/app/output_schema_strict_default_test.go",
       "sha256": "452bf34d591c55c6793fafaeaf70c046334b0c384f78652a6d43d123ec1cac10",
       "bytes": 95
@@ -5836,8 +5841,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "20969b7cfdaecd514eaeb26214543df39ca86e3cb2a1bc45a7a5b04ba4a8e594",
-      "bytes": 101504
+      "sha256": "916d43aa36bade0af0728ab78765ad1d34ed1bacf6846f9d493706f2fa4d7133",
+      "bytes": 101405
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -6401,8 +6406,8 @@
     },
     {
       "path": "internal/app/worker_diagnostic.go",
-      "sha256": "79970600377eeaf53d71bdb92b0daa8ef1dcf49912da1e41e5265f57d836762c",
-      "bytes": 4872
+      "sha256": "6e6237d67c146687ff038c143df487ccfb24957b13634e10d15bcf67c16e0636",
+      "bytes": 6190
     },
     {
       "path": "internal/app/worker_go_env.go",
@@ -22981,7 +22986,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "ad6b962c9a0b01ed92f4588b880f8e168ab1d29a79574496cf12eb818fa18185",
+      "sha256": "ad6b2f85d93d2c5ae7e75d4568bfa3e6a7698db5ecdfa7018a467f418a730e6c",
       "bytes": 678975
     },
     {
