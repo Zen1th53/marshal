@@ -125,8 +125,9 @@ Before that it prints `NOT SET UP` and exits with 2, saying "Marshal isn't set
 up in this project yet"; that is expected. `marshal doctor` checks system prerequisites, repository layout, and project
 state. It runs Git version and worktree checks on the host and reports Git's
 diagnostic if either check fails. Add `--probe-providers` to check installed
-provider CLIs and versions. It prints one verdict (`PASS`, `DEGRADED` or
-`FAIL`) and one row per check; how to read it is in
+provider CLIs and versions. In a project that is set up it prints one verdict
+(`PASS`, `DEGRADED` or `FAIL`) and, by default, only the rows that need you
+(`--verbose` lists every check); how to read it is in
 [Troubleshooting](troubleshooting.md#4-diagnostics-and-health-checks).
 
 Next: [Getting started](getting-started.md).
