@@ -47,7 +47,7 @@ func configFromEnv(t *testing.T, env []string) proposalmcp.Config {
 // and keeps its pending submissions; the old lease and a lease the Board
 // never bound answer nothing.
 func TestRestartedMarshalChatRebindsOpenRequests(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, old, oldCfg := liveMCPFixture(t)
 	req := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "session", Reason: "inspect"}
 	p := &buildPendingDecision{request: req, provider: "codex", launchID: old.id, deadline: time.Now().Add(time.Minute), window: time.Minute, text: "Decision request"}
@@ -127,7 +127,7 @@ func TestRestartedMarshalChatRebindsOpenRequests(t *testing.T) {
 // A request whose delivery waited past its original deadline is still open
 // once delivered: its answer window starts at delivery.
 func TestLateDeliveredRequestStillAnswerable(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, l, cfg := liveMCPFixture(t)
 	req := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "session", Reason: "inspect"}
 	registered := time.Now().Add(-10 * time.Minute)
@@ -167,7 +167,7 @@ func TestLateDeliveredRequestStillAnswerable(t *testing.T) {
 // over, so the same revision is offered again. It used to expire with the
 // quit ("launch revoked") and the owner was never asked again.
 func TestQuitKeepsMarshalChatSubmissionsForNextStart(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, old, oldCfg := liveMCPFixture(t)
 	waiting := submitMCP(t, oldCfg, `{"submission_id":"waits-for-owner","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	if waiting.State != "admitted" {
@@ -213,7 +213,7 @@ func TestQuitKeepsMarshalChatSubmissionsForNextStart(t *testing.T) {
 // revision the Marshal just proposed (v0.7.5 Django trial: rev 3 expired as
 // "launch revoked" 4 s into the quit and never came back).
 func TestQuitKeepsTheRevisionWhenTheChatEndsFirst(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, old, oldCfg := liveMCPFixture(t)
 	waiting := submitMCP(t, oldCfg, `{"submission_id":"revision-waits","proposal":{"action":"setting","key":"rework-limit","value":"3"}}`)
 	if waiting.State != "admitted" {

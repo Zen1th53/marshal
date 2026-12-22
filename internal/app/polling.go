@@ -38,9 +38,9 @@ type PollingOptions struct {
 	// SetCodexHome receives the Codex home put in use by a switch; nil sets
 	// the process's CODEX_HOME.
 	SetCodexHome func(dir string)
-	// CodexAutoSwitch overrides the edition's rule for moving to another
-	// listed Codex home when the one in use is spent; nil keeps it.
-	CodexAutoSwitch *bool
+	// CodexSwitchCards overrides the edition's rule for asking the owner about
+	// another listed Codex home when the one in use is spent; nil keeps it.
+	CodexSwitchCards *bool
 }
 
 // PollingService owns provider quota and host-health polling for a project.
@@ -62,7 +62,7 @@ type PollingService struct {
 	workerDone []chan struct{}
 	// codexActive is the resolved Codex home in use (its job publishes as
 	// the dispatch account), codexStart the one MARSHAL was started with and
-	// codexNotes the Activity lines of automatic switches not yet shown.
+	// codexNotes the Activity lines about a spent home not yet shown.
 	// All are guarded by quotaMu.
 	codexActive         string
 	codexStart          string
@@ -70,8 +70,14 @@ type PollingService struct {
 	codexLastSwitch     CodexSwitchNotice
 	codexSwitches       uint64
 	codexAutoModel      string
-	codexAutoSwitch     bool
 	codexNoEligibleHome bool
+	// codexCard is the owner's open question about the spent home in use,
+	// nil for none; codexExhausted holds what was already asked, by home and
+	// limit; codexCards counts the questions.
+	codexSwitchCards bool
+	codexCard        *codexOpenCard
+	codexExhausted   map[string]codexExhaustion
+	codexCards       uint64
 	// codexCandidatesAt is when the other Codex homes were last asked for
 	// an app-server refresh because the home in use ran low.
 	codexCandidatesAt time.Time
@@ -191,15 +197,15 @@ func NewPollingServiceWithOptions(options PollingOptions) *PollingService {
 	if options.SetCodexHome == nil {
 		options.SetCodexHome = setProcessCodexHome
 	}
-	autoSwitch := codexHomeAutoSwitch
-	if options.CodexAutoSwitch != nil {
-		autoSwitch = *options.CodexAutoSwitch
+	switchCards := codexHomeSwitchCards
+	if options.CodexSwitchCards != nil {
+		switchCards = *options.CodexSwitchCards
 	}
 	return &PollingService{
-		codexActive:     codexActive,
-		codexStart:      codexActive,
-		codexAutoSwitch: autoSwitch,
-		setCodexHome:    options.SetCodexHome,
+		codexActive:      codexActive,
+		codexStart:       codexActive,
+		codexSwitchCards: switchCards,
+		setCodexHome:     options.SetCodexHome,
 
 		kicks:      kicks,
 		workerDone: workerDone,

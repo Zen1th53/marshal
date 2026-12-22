@@ -88,17 +88,17 @@ func TestValidateProjectMessages(t *testing.T) {
 		t.Fatalf("not-set-up error is not ErrInvalid: %v", err)
 	}
 
-	// An initialized project with a corrupted CAPABILITIES.yaml.
+	// An initialized project with a corrupted state database.
 	init := runtimeRepo(t)
 	if _, err := Bootstrap(t.Context(), init.Path()); err != nil {
 		t.Fatal(err)
 	}
 	_ = os.Remove(statepath.Path(init.Path(), "runtime-owner.lock"))
-	if err := os.WriteFile(filepath.Join(init.Path(), "CAPABILITIES.yaml"), []byte("invalid"), 0o600); err != nil {
+	if err := os.WriteFile(statepath.Path(init.Path(), "state.db"), []byte("invalid"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, err = ValidateProject(t.Context(), init.Path())
-	if err == nil || (!strings.Contains(err.Error(), "Cannot open this project") || !strings.Contains(err.Error(), "CAPABILITIES.yaml")) {
+	if err == nil || (!strings.Contains(err.Error(), "Cannot open this project") || !strings.Contains(err.Error(), "state.db")) {
 		t.Fatalf("damaged message = %v", err)
 	}
 	if !errors.Is(err, model.ErrInvalid) {
@@ -125,7 +125,23 @@ func TestOpenUninitializedProjectDoesNotBootstrap(t *testing.T) {
 }
 
 func TestInvalidProjectRefusedBeforeRuntimeWrites(t *testing.T) {
-	for _, name := range []string{"PACK-VERSION.yaml", "RUNTIME-VERSION.yaml", "CAPABILITIES.yaml", statepath.DirName + "/state.db"} {
+	cases := map[string]func(root string) error{
+		"invalid state.db": func(root string) error {
+			return os.WriteFile(statepath.Path(root, "state.db"), []byte("invalid"), 0600)
+		},
+	}
+	for _, name := range defaultProjectFiles {
+		// What a copy says never refuses a project; a copy that is not a
+		// file does.
+		cases["folder as "+name] = func(root string) error {
+			path := filepath.Join(root, name)
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+			return os.Mkdir(path, 0700)
+		}
+	}
+	for name, damage := range cases {
 		t.Run(name, func(t *testing.T) {
 			repo := runtimeRepo(t)
 			if _, err := Bootstrap(t.Context(), repo.Path()); err != nil {
@@ -133,7 +149,7 @@ func TestInvalidProjectRefusedBeforeRuntimeWrites(t *testing.T) {
 			}
 			// Extreme initialization may open and close its knowledge runtime.
 			_ = os.Remove(statepath.Path(repo.Path(), "runtime-owner.lock"))
-			if err := os.WriteFile(filepath.Join(repo.Path(), name), []byte("invalid"), 0600); err != nil {
+			if err := damage(repo.Path()); err != nil {
 				t.Fatal(err)
 			}
 			before, err := os.ReadFile(statepath.Path(repo.Path(), "state.db"))

@@ -109,7 +109,7 @@ func TestCodexComposerReadinessRejectsModalModeAndOtherPayload(t *testing.T) {
 	}
 }
 func TestCodexDecisionBoundTranscriptDefersUntilActualMatchingTurnCompletes(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w := startupCodexDecisionWorkspace(t)
 	log, _ := fakeCodexDecisionPane(t, "pasted")
 	path := codexIdleFixture(t, w.runtime.ProjectRoot(), "bound-session", "")
@@ -139,7 +139,7 @@ func TestCodexDecisionBoundTranscriptDefersUntilActualMatchingTurnCompletes(t *t
 	}
 }
 func TestCodexUndeliveredQuestionExpiryIsAuditedAndNeverInjected(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w := startupCodexDecisionWorkspace(t)
 	log, mode := fakeCodexDecisionPane(t, "pasted")
 	os.WriteFile(mode, []byte("modal"), 0600)
@@ -182,7 +182,7 @@ func TestCodexUndeliveredQuestionExpiryIsAuditedAndNeverInjected(t *testing.T) {
 }
 
 func TestCodexSecondQuestionWaitsForFirstPendingDecision(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w := startupCodexDecisionWorkspace(t)
 	log, _ := fakeCodexDecisionPane(t, "pasted")
 	first := permission.Request{Kind: "read", Object: t.TempDir()}
@@ -322,7 +322,7 @@ func TestDecisionJSONEscapesEveryTerminalControlWithoutChangingData(t *testing.T
 }
 
 func TestCodexNativeTurnStartingAfterPasteCannotReceiveEnter(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w := startupCodexDecisionWorkspace(t)
 	log, _ := fakeCodexDecisionPane(t, "pasted")
 	path := codexIdleFixture(t, w.runtime.ProjectRoot(), "bound-session", codexCompleteEvent)

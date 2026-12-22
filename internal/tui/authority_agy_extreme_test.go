@@ -16,7 +16,7 @@ import (
 // A standalone role reply has no authenticated launch or consumed proposal
 // receipt. Agy uses the same live MCP decision path as the other native chats.
 func TestExtremeAgyDecisionRequiresAuthenticatedLiveTransport(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	for _, provider := range []string{"agy", "antigravity"} {
 		t.Run(provider, func(t *testing.T) {
 			w, rt := realControlWorkspace(t, "SESSION-agy-live", false)
@@ -59,7 +59,7 @@ func TestExtremeAgyDecisionRequiresAuthenticatedLiveTransport(t *testing.T) {
 }
 
 func TestExtremeAgyWithoutLiveChatCannotGrant(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, rt := realControlWorkspace(t, "SESSION-agy-no-chat", false)
 	w.tmuxActiveWins = nil
 	w.marshalSession().provider = "agy"
@@ -70,7 +70,7 @@ func TestExtremeAgyWithoutLiveChatCannotGrant(t *testing.T) {
 }
 
 func TestExtremeAgyExpiredDecisionDenies(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, rt := realControlWorkspace(t, "SESSION-agy-expired", false)
 	req := permission.Request{Kind: "read", Object: t.TempDir(), Reason: "inspect requested history"}
 	w.permissions.build.pending = map[string]*buildPendingDecision{"expired": {request: req, provider: "agy", deadline: time.Now().Add(-time.Second)}}

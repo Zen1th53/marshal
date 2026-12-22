@@ -134,7 +134,7 @@ func TestLiveMCPRevocationStaleRecoveryAndQueueIsolation(t *testing.T) {
 	}
 }
 func TestLiveMCPDecisionAcceptanceAndApplicationSeparate(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, l, cfg := liveMCPFixture(t)
 	req := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "session", Reason: "inspect"}
 	w.permissions.build.pending = map[string]*buildPendingDecision{"pending-decision": {request: req, provider: "codex", launchID: l.id, deadline: time.Now().Add(time.Minute)}}

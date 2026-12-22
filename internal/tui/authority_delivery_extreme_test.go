@@ -94,7 +94,7 @@ func startupCodexDecisionWorkspace(t *testing.T) *Workspace {
 	return w
 }
 func TestCodexDecisionDeliveryUsesBracketedPasteAndSubmitsOnce(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	for _, post := range []string{"full", "pasted"} {
 		t.Run(post, func(t *testing.T) {
 			w := startupCodexDecisionWorkspace(t)
@@ -139,7 +139,7 @@ func TestCodexDecisionDeliveryUsesBracketedPasteAndSubmitsOnce(t *testing.T) {
 	}
 }
 func TestCodexDecisionDefersModalActiveTurnAndForeignDraftWithoutResettingDeadline(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	for _, initial := range []string{"modal", "busy", "draft"} {
 		t.Run(initial, func(t *testing.T) {
 			w := startupCodexDecisionWorkspace(t)
@@ -174,7 +174,7 @@ func TestCodexDecisionDefersModalActiveTurnAndForeignDraftWithoutResettingDeadli
 	}
 }
 func TestCodexDecisionPostPasteModalOrForeignDraftNeverGetsEnter(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	for _, post := range []string{"modal", "busy", "draft"} {
 		t.Run(post, func(t *testing.T) {
 			w := startupCodexDecisionWorkspace(t)
@@ -202,7 +202,7 @@ func TestCodexDecisionPostPasteModalOrForeignDraftNeverGetsEnter(t *testing.T) {
 	}
 }
 func TestCodexDecisionCancellationRevocationExpiryAndConcurrentRetry(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	for _, action := range []string{"cancel", "revoke", "expire", "retry"} {
 		t.Run(action, func(t *testing.T) {
 			w := startupCodexDecisionWorkspace(t)

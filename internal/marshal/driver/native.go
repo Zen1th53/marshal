@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
@@ -287,6 +288,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	manual := req.Manual && marshal.ManualSafeguardsOptional
 	manualAgy := n.Provider == "agy" && manual
 	var denials denialList
+	var agyCalls agyUsage
 	privateDiagnostic := func(string) bool { return false }
 	if n.Provider == "agy" {
 		home, _ := os.UserHomeDir()
@@ -299,12 +301,20 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				req.Worktree != "" && req.Worktree != "/" && strings.Contains(text, req.Worktree)
 		}
 		stdout.observeLine = func(line []byte) {
-			eachJSON(line, denials.agyEvent)
+			eachJSON(line, func(event map[string]any) {
+				denials.agyEvent(event)
+				agyCalls.event(event)
+			})
 		}
 	}
 	stderr := &capBuffer{limit: maxOutput}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	attempt := recordAttempt(n.Provider, req)
+	defer func() {
+		if !started {
+			attempt.discard()
+		}
+	}()
+	cmd.Stdout, cmd.Stderr = attempt.tee(stdout, stderr)
 	// closeGate also closes the worker's lifeline: on every path it runs only
 	// when the worker has ended or must not go on.
 	release, closeGate := func() error { return nil }, func() {}
@@ -349,6 +359,8 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		command = n.Binary + " " + strings.Join(argv, " ")
 	}
 	started = true
+	var released atomic.Bool
+	released.Store(!held)
 	go func() {
 		defer close(h.done)
 		defer cleanup()
@@ -369,6 +381,17 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			if cmd.ProcessState != nil {
 				code = cmd.ProcessState.ExitCode()
 			}
+		}
+		// Stored first: whatever Marshal does next with the result can be cut
+		// off by a crash, and the worker's work must not be lost with it.
+		var stopped model.WorkerInterruption
+		switch {
+		case !released.Load():
+			attempt.discard()
+		case runCtx.Err() != nil || errors.As(err, &stopped) || cmd.ProcessState == nil:
+			attempt.close()
+		default:
+			attempt.finish(code)
 		}
 		err = errors.Join(err, workerterminal.Completed(runCtx, code))
 		closeTerminal()
@@ -398,8 +421,9 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				return n.Parse(stream)
 			}
 		}
-		if startEffort != "" {
-			observation := execution.ProviderObservation{Provider: n.Provider, StartEffort: startEffort, RunID: req.RunID, TaskID: req.Task.PlanTaskID, TimingBasis: "unknown"}
+		// One record holds both: a second one would make the effort ambiguous.
+		if usage := nativeUsage(n.Provider, stdout, &agyCalls); startEffort != "" || usage.Reported && req.Task.PlanTaskID != "" {
+			observation := execution.ProviderObservation{Provider: n.Provider, StartEffort: startEffort, RunID: req.RunID, TaskID: req.Task.PlanTaskID, TimingBasis: "unknown", Usage: usage}
 			if err := execution.ValidateProviderObservation(&observation); err == nil {
 				raw, _ := json.Marshal(observation)
 				h.runtimeObserved = append(h.runtimeObserved, marshal.CommandRecord{Command: execution.NativeWorkerObservationCommand, Output: string(raw) + execution.ProviderObservationRecordSuffix})
@@ -488,7 +512,9 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	start := &HeldStart{
 		SessionID: heldKey,
 		Release: func() (*Handle, error) {
+			released.Store(true)
 			if err := release(); err != nil {
+				released.Store(false)
 				return nil, err
 			}
 			return h, nil

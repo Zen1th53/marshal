@@ -93,6 +93,7 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 	if op == nil {
 		return run, rev, nil
 	}
+	s.announceSavedResults(ctx, runID, run)
 	request, _ := ctx.Value(activeManualAttemptKey{}).(string)
 	manualAttempt := request != "" || op.Event.Data["manual_request_id"] != nil
 	if err := s.boundMarshalEvent(&op.Event); err != nil {
@@ -435,6 +436,10 @@ func (s *MarshalService) RecoverPendingOperations(ctx context.Context) error {
 		}
 		run, rev, err := s.load(ctx, id)
 		if err == nil {
+			if run.Operation == nil {
+				// Only a start can tell that nobody collects this worker.
+				s.announceSavedResults(ctx, id, run)
+			}
 			run, rev, err = s.recoverOperation(ctx, id, run, rev)
 		}
 		if err == nil {
@@ -477,6 +482,7 @@ func (s *MarshalService) RecoverPendingOperations(ctx context.Context) error {
 		}
 		w.mu.Unlock()
 	}
+	s.announceOtherSavedResults(ctx, ids)
 	s.cleanupClosedRuns(ctx)
 	return errors.Join(failures...)
 }
