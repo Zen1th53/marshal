@@ -60,11 +60,7 @@ func (s *MarshalService) recoveryAdmission(ctx context.Context, run marshal.Run,
 func (s *MarshalService) recoveryAdmissionForModel(run marshal.Run, t marshal.Task, launched []MarshalDispatch, now time.Time, taskModel string) (DispatchAdmission, []string, int) {
 	adm := DispatchAdmission{Allowed: true, TaskID: safeAdmissionTaskID(t.PlanTaskID), Provider: providerHealthKey(t.Worker)}
 	limits, laneCap := marshal.EffectiveWorkerLimits(run.Settings)
-	if s.LaneCap != nil {
-		if c := s.LaneCap(laneCap); c > 0 && c < laneCap {
-			laneCap = c
-		}
-	}
+	laneCap = s.hostLaneCap(run, laneCap)
 	adm.EffectiveCap = laneCap
 	held, ids := heldLanes(run, t, launched)
 	if held >= laneCap {

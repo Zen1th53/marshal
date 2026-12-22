@@ -99,15 +99,12 @@ func providerFailoverPending(marshal.Task) bool { return false }
 // number of workers Marshal starts (the thermal guard, in memory only). It
 // reads the hook only and never touches a running worker: a task waits
 // until a worker hands in. It admits when the hook is unset or does not
-// lower the configured global cap.
+// lower the configured global cap, and always in Manual.
 func (s *MarshalService) hostLaneCapAdmission(run marshal.Run, t marshal.Task, launched []MarshalDispatch) DispatchAdmission {
 	adm := DispatchAdmission{Allowed: true, TaskID: safeAdmissionTaskID(t.PlanTaskID)}
-	if s.LaneCap == nil {
-		return adm
-	}
 	_, globalCap := marshal.EffectiveWorkerLimits(run.Settings)
-	hostCap := s.LaneCap(globalCap)
-	if hostCap <= 0 || hostCap >= globalCap {
+	hostCap := s.hostLaneCap(run, globalCap)
+	if hostCap >= globalCap {
 		return adm
 	}
 	ids := activeDispatchTaskIDs(run, t, launched)
