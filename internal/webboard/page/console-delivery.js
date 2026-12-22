@@ -222,7 +222,7 @@ function createConsoleDelivery(thread, host) {
     }
     if (held.length && owner) {
       const box = make("div", "cc-item");
-      box.append(make("span", "", "You stopped the agent, so what waited is held."));
+      box.append(make("span", "", "What is held goes out when you let it go on."));
       const go = button("Let them go on", () => act({action: "continue", held: held.map(m => m.id)}));
       go.setAttribute("aria-label", "Let the held messages go on");
       box.append(go);
