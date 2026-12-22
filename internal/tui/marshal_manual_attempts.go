@@ -76,6 +76,28 @@ func readManualMergeOptions(ctx context.Context, st *store.Store, p *MarshalPane
 	return options
 }
 
+// readCutOffs finds the builds of p that ended with their Marshal.
+func (w *Workspace) readCutOffs(ctx context.Context, p *MarshalPanel) map[string]vm.CutOff {
+	w.mu.RLock()
+	st, rt := w.store, w.runtime
+	w.mu.RUnlock()
+	if st == nil || rt == nil || p.run.State == marshal.Closed || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return nil
+	}
+	attempts, err := st.ManualAttempts(ctx, rt.ProjectID(), p.RunID)
+	if err != nil {
+		return nil
+	}
+	found := make(map[string]vm.CutOff)
+	for _, task := range p.run.Tasks {
+		if c := vm.CutOffBuild(task, attempts, rt.ProjectRoot()); c != nil {
+			c.Kept = cleanBoard(w.webSecret(c.Kept))
+			found[task.PlanTaskID] = *c
+		}
+	}
+	return found
+}
+
 // runningManualReviews reports the live requests and their tasks, including
 // requests waiting for a review slot. Outside Manual the task set is nil.
 func (w *Workspace) runningManualReviews(p *MarshalPanel) (map[string]bool, int) {

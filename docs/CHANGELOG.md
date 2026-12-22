@@ -18,11 +18,13 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Marshal uses its own copies of `CAPABILITIES.yaml`, `PACK-VERSION.yaml` and `RUNTIME-VERSION.yaml`. A copy you edited in the project is left alone and not used, and `marshal doctor` names it.
 - Marshal no longer uses tmux, and the installer asks for Git only. `marshal` keeps the project working in the background and opens in your terminal; closing the terminal stops nothing. If a Marshal of an older version is still running in the project, you choose whether to finish there or to stop it. See [Upgrading](upgrading.md#upgrading-to-110).
 - `/claude`, `/codex`, `/agy` and `/opencode` open a conversation of your own that Marshal draws, not a window of the provider. `F11` leaves it running and returns to Marshal; the same command comes back to it. Name one more folder with `/claude new --add-dir <folder>`. Options of the provider that Marshal cannot pass on are refused, not ignored.
-- `/takeover <worker>` stops the worker and goes on with its conversation yourself, in the worker's own folder. Where that conversation is not known, the worker keeps running until you add `new`.
+- `/takeover <worker>` stops the worker and goes on with its conversation yourself, in the worker's own folder. Where that conversation is not known, the worker keeps running until you add `new`. While your conversation is open, Marshal starts no worker on that task: **Continue** and a build tell you to finish or close it first. `/end` closes it.
 - Conversations of your own no longer get the briefing about other agents' work or Marshal's MCP tools.
 - `/view side-by-side`, `/view follow` and `/view readonly` are gone with the provider windows they arranged.
 - For Claude Code, Marshal links the official setup page instead of showing a script piped into a shell.
-- Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
+- Marshal refuses an agent's request to run a command with `sudo`, `doas`, `sudoedit`, `su`, `pkexec` or `run0`, also inside longer shell lines, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
+- Leaving Marshal prints the name of the conversation and whether work goes on in the background.
+- `/codex doctor` answers in Marshal and names which of Codex's own checks need attention. Codex's full report is `/codex doctor --all`.
 
 ### Added
 
@@ -57,6 +59,12 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The Console status line on the Web and in the terminal now shows measured Claude chat speed by default. Both Boards now show the last turn’s context size under **Tokens in context**. Task progress can show running workers and the total worker limit. An idle lane can show the last Claude or agy task's measured speed.
 - Console Limits shows local reset times, countdowns and available Codex limit resets. After a reset, Marshal waits for a fresh reading before showing a new balance. Turn on **Who resets next** in the status line editor to see which limited account is due back first.
 - When closed runs left worker records behind, a card says how many workers and how much space, and offers **Remove them**, **Keep** or **Show the list**. Marshal never removes them by itself.
+- A worker's lane says what the worker is doing and for how long, how far its own to-do list is, how many sub-agents it runs, when its provider tries again and when Codex changed the model. When a running command prints nothing for two minutes, the lane says that it may be waiting for input. Only what the provider reports is shown.
+- The Web shows the live output of a worker: open a task under **Tasks** or **Runs** and press **Live output**.
+- In the Web message box, `↑` in an empty box brings back earlier messages, a long paste is folded, and **Set aside** keeps an unsent message as a draft. A mistyped command is not sent the first time; Marshal asks whether you meant another one.
+- The terminal's tab says what needs you (`● 2 need you · Marshal`) or that Marshal works, and gets its old title back when you leave.
+- In iTerm2, WezTerm, Ghostty, Warp and kitty the terminal itself raises Marshal's notices, so a Mac needs no extra program. The `notifications` setting turns them off.
+- The same state has the same mark and word on the Console home, in Auto, in Logs and in Limits.
 
 ### Fixed
 
@@ -99,6 +107,10 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - An answer in the Web that comes too late says that the decision changed or was already answered.
 - `/status` shows the open run instead of "none yet".
 - A copied project no longer takes over the original's saved conversations and waiting messages. A moved project keeps its own.
+- Marshal keeps up to 256 MiB of saved conversations per project. When that is nearly full, it removes the saved text of the oldest closed ones and tells you which; they stay in `/sessions` and go on from the provider's own history. A full store no longer refuses your answer to a waiting card.
+- In Manual, merging, building or dropping one task is no longer refused with "conflict" because another task of the run changed at the same moment.
+- A delivery that was cut off before your branch moved can be delivered again: in Manual merge the task again, in Auto continue the run. If Git left files half updated, Marshal names them and waits.
+- `/codex doctor` no longer says that the doctor did not complete when one of its checks failed.
 
 ### Governed edition
 
@@ -115,7 +127,6 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Known limits
 
 - The status line does not show the branch yet.
-- After `/takeover`, finish your conversation before you press **Continue**: Marshal does not check that it is still open in the worker's folder.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
 
 ## 1.0.8

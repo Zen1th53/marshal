@@ -35,6 +35,9 @@ func (w *Workspace) plannerPaneError() string {
 	if pane != "" && pane == c.errorPane && c.paneError != "" {
 		return c.paneError
 	}
+	if w.followsHost() {
+		return firstNonEmpty(w.attached.now().Faults.Chat, c.failure)
+	}
 	return c.failure
 }
 

@@ -23,6 +23,9 @@ type HostPermissionRules struct {
 	// AsRoot reports a tool call that would run something as root. Such a
 	// request is never offered and never allowed.
 	AsRoot func(ask chattransport.PermissionAsk) bool
+	// SessionDecision identifies a Board copy of a hosted ask for display only.
+	// An empty ID leaves the Board request independent.
+	SessionDecision func(permission.Request) string
 }
 
 type hostPermissionBinding struct {
@@ -75,11 +78,19 @@ func init() {
 			return control.SessionReply{}, err
 		}
 		list := &control.PermissionList{Requests: []control.PermissionRequest{}}
-		for _, req := range h.toolPermissions(rules) {
-			list.Requests = append(list.Requests, toolPermissionOnWire(req))
-		}
+		// A hosted chat also shares its asks with the Board. Keep the session
+		// card, including any questions, only dropping a copy when that exact
+		// decision is present in this reply.
+		listed := make(map[string]bool)
 		for _, open := range h.Sessions().openAsks(rules) {
 			list.Requests = append(list.Requests, open.onWire())
+			listed[open.Decision.ID] = true
+		}
+		for _, req := range h.toolPermissions(rules) {
+			if rules.SessionDecision != nil && listed[rules.SessionDecision(req)] {
+				continue
+			}
+			list.Requests = append(list.Requests, toolPermissionOnWire(req))
 		}
 		slices.SortFunc(list.Requests, func(a, b control.PermissionRequest) int { return strings.Compare(string(a.ID), string(b.ID)) })
 		return control.SessionReply{Permissions: list}, nil
@@ -120,7 +131,7 @@ func (a hostOpenAsk) onWire() control.PermissionRequest {
 	ask := a.Seen.Ask
 	out := control.PermissionRequest{
 		ID: control.Ref(a.Decision.ID), Session: control.Ref(a.session.id), Provider: journalRef(a.session.provider),
-		Tool: chattransport.OneLine(maskDecisionText(ask.ToolName), 200), Summary: control.Text(a.session.outbox.mask(describeToolInput(ask.Input))),
+		Tool: chattransport.OneLine(maskDecisionText(ask.ToolName), 200), Summary: control.Text(describeToolInput(maskToolInput(ask.Input, a.session.outbox.mask))),
 	}
 	out.NeedsAnswers = len(a.Seen.Questions) > 0
 	for _, q := range a.Seen.Questions {

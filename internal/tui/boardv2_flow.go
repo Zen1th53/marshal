@@ -739,8 +739,20 @@ func flowRunWork(in flowIn) string {
 	if counts.Workers > 0 || counts.Reviewing > 0 {
 		parts = append(parts, counts.WorkCounts())
 	}
-	if c.queued > 0 {
-		parts = append(parts, fmt.Sprintf("%d queued", c.queued))
+	if n := len(in.v.cutOffTasks()); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d interrupted", n))
+	}
+	cut := 0
+	for _, t := range in.v.board.Tasks {
+		if _, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
+			cut++
+		}
+	}
+	if cut > 0 {
+		parts = append(parts, fmt.Sprintf("%d interrupted", cut))
+	}
+	if c.queued > cut {
+		parts = append(parts, fmt.Sprintf("%d queued", c.queued-cut))
 	}
 	if c.parked > 0 {
 		parts = append(parts, fmt.Sprintf("%d stuck", c.parked))
@@ -1587,7 +1599,8 @@ func flowLanes(in flowIn) vm.Lanes {
 			row.Step = "working"
 		}
 		laneLiveness(&row, l, in.now)
-		if l.Wait != "" {
+		row.LaneActivity = l.Liveness.LaneActivity
+		if l.Wait != "" && row.Notice == "" {
 			row.Note = l.Wait
 		}
 		laneSignal(&row, l, in.now)
@@ -1735,8 +1748,9 @@ func flowTasks(in flowIn) []vm.Task {
 				row.Note = "worker done, checking the result"
 			} else if !b.Run.Driving && !b.Live(t.ID) && !b.Run.UserPaused {
 				// The worker is gone and nothing drives the run (a restart):
-				// it is not building, it restarts when the run continues.
-				row.State, row.Note = "waiting", "interrupted · restarting"
+				// it is not building, and starts again only when the owner
+				// orders it or the run continues.
+				row.State, row.Note = "waiting", vm.CutOffNote
 			}
 		case boardmodel.TaskRework:
 			row.State, row.Note = "waiting", fmt.Sprintf("rework %d queued", max(1, t.Returns))
@@ -1749,6 +1763,9 @@ func flowTasks(in flowIn) []vm.Task {
 			}
 		default:
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
+			if _, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
+				row.Note = vm.CutOffNote
+			}
 		}
 		row.Waiting = taskWaiting(in, t, deps[t.ID], state, approvals)
 		if t.State == boardmodel.TaskRework && row.Waiting != nil {
@@ -2401,6 +2418,9 @@ func laneWaiting(row vm.Lane, l boardmodel.Lane, now time.Time) *vm.Waiting {
 	switch row.Signal.State {
 	case vm.SignalStale, vm.SignalUnverifiable:
 		return &vm.Waiting{Code: vm.WaitSignal, Label: row.Signal.Label, BlockerID: l.Worker, Source: "heartbeat", Inspect: inspectStatus}
+	}
+	if at := l.Liveness.RetryAt; at != nil {
+		return &vm.Waiting{Code: vm.WaitProvider, Label: l.Liveness.Notice, BlockerID: l.Provider, RetryAt: *at, Source: "provider", Inspect: inspectStatus}
 	}
 	if since := l.Liveness.ModelWaitSince; !since.IsZero() && now.Sub(since) >= app.ModelWaitNoticeAfter {
 		return &vm.Waiting{Code: vm.WaitProvider, Label: "waiting on its model for " + quietFor(now.Sub(since)), BlockerID: l.Provider, Source: "heartbeat", Inspect: inspectStatus}

@@ -164,6 +164,7 @@ func settleConversation(ctx context.Context, journal *hostlog.Store, decisions *
 
 // closeLostTurns closes the turns whose provider died with its host.
 func closeLostTurns(ctx context.Context, journal *hostlog.Store, session string) error {
+	ctx = hostlog.Settling(ctx)
 	transcript, err := OpenSessionTranscript(ctx, journal, session, nil)
 	if err != nil {
 		return err

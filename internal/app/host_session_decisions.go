@@ -48,6 +48,17 @@ type HostSessionDecisions struct {
 	owner   string
 	project string
 	facts   HostDecisionFacts
+	// mask hides the values that a conversation knows to be secret, whatever
+	// they look like. It is nil for questions of no conversation.
+	mask func(string) string
+}
+
+// Masking is h for the questions of one conversation: what is saved of them goes
+// through mask too.
+func (h *HostSessionDecisions) Masking(mask func(string) string) *HostSessionDecisions {
+	masking := *h
+	masking.mask = mask
+	return &masking
 }
 
 // SessionDecisionRequest is one of Marshal's own questions.
@@ -136,6 +147,37 @@ func describeToolInput(input json.RawMessage) string {
 	return chattransport.OneLine(maskDecisionText("fields: "+names), maxDecisionSummary)
 }
 
+// maskToolInput applies mask to every text in a tool's input, for a description
+// of it. The names of the fields stay. It comes before the description is cut
+// off: a part of a secret is not recognized.
+func maskToolInput(input json.RawMessage, mask func(string) string) json.RawMessage {
+	var value any
+	if mask == nil || json.Unmarshal(input, &value) != nil {
+		return input
+	}
+	var walk func(any) any
+	walk = func(value any) any {
+		switch value := value.(type) {
+		case string:
+			return mask(value)
+		case []any:
+			for i := range value {
+				value[i] = walk(value[i])
+			}
+		case map[string]any:
+			for name := range value {
+				value[name] = walk(value[name])
+			}
+		}
+		return value
+	}
+	masked, err := json.Marshal(walk(value))
+	if err != nil {
+		return nil // described as an input without fields
+	}
+	return masked
+}
+
 // AskProvider records a permission request that a driver put on its stream.
 // revision is the revision of the work it belongs to, or empty.
 //
@@ -157,7 +199,7 @@ func (h *HostSessionDecisions) AskProvider(ctx context.Context, session, revisio
 		Ask:     ask.ID,
 		Choices: []string{SessionDecisionAllow, SessionDecisionDeny},
 	}
-	q.Question = hostlog.Payload(chattransport.OneLine(maskDecisionText(ask.ToolName), 200) + ": " + describeToolInput(ask.Input))
+	q.Question = hostlog.Payload(chattransport.OneLine(maskDecisionText(ask.ToolName), 200) + ": " + describeToolInput(maskToolInput(ask.Input, h.mask)))
 	now, err := h.facts(ctx, hostlog.Decision{DecisionQuestion: q, State: hostlog.DecisionOpen})
 	if err != nil {
 		return hostlog.Decision{}, fmt.Errorf("read the present state for a permission request: %w", err)
@@ -203,6 +245,9 @@ func (h *HostSessionDecisions) Answer(ctx context.Context, a SessionDecisionAnsw
 	}
 	// Whatever a client claims, the answer is by the identity that gave it.
 	a.Shown.Owner = owner.ID()
+	if h.mask != nil {
+		a.Message = h.mask(a.Message)
+	}
 	answer := hostlog.DecisionAnswer{ID: a.ID, DecisionBinding: a.Shown, Choice: a.Choice, Surface: a.Surface,
 		Message: hostlog.Payload(maskDecisionText(a.Message))}
 

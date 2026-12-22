@@ -218,6 +218,32 @@ func WithManualReviewTarget(ctx context.Context, digest string) context.Context 
 	return context.WithValue(ctx, manualReviewTargetKey{}, digest)
 }
 
+type manualTaskTargetKey struct{}
+
+// WithManualTaskTarget binds a Manual stage to the task the client saw when
+// the owner gave the order. Tasks of one run move at the same time: another
+// task's change does not concern the order, a change of this task refuses it.
+func WithManualTaskTarget(ctx context.Context, digest string) context.Context {
+	return context.WithValue(ctx, manualTaskTargetKey{}, digest)
+}
+
+// manualTaskChangedError refuses an order whose own task is no longer the one
+// the owner saw. It is a conflict in the words of the owner.
+type manualTaskChangedError struct{ taskID string }
+
+func (e *manualTaskChangedError) Error() string {
+	return "task " + e.taskID + " changed after you gave this order, so nothing was done. Look at the task as it is now and give the order again"
+}
+
+func (e *manualTaskChangedError) Unwrap() error { return model.ErrConflict }
+
+// manualTaskStands reports whether task is still the one the order was given
+// for. A review that accepted the same hand-in meanwhile does not change what
+// a merge takes in.
+func manualTaskStands(stage string, task marshal.Task, seen string) bool {
+	return TaskCommandDigest(task) == seen || stage == "merge" && TaskCommandDigest(task.HandInSnapshot()) == seen
+}
+
 type manualBuildQueueKey struct{}
 type manualBuildOrderKey struct{}
 
@@ -386,7 +412,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", err
 		}
 	}
-	seen := ""
+	seen, _ := ctx.Value(manualTaskTargetKey{}).(string)
 	if stage == "review" {
 		if provider := ManualReviewProvider(ctx); provider != "" && !slices.Contains(handInReviewProviders, provider) {
 			return "", errors.New("unknown review provider")
@@ -396,7 +422,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if marshal.ManualSafeguardsOptional || stage == "review" {
 		current, currentRev, readErr := s.readRun(ctx, runID)
 		queue = queue && readErr == nil && standaloneManualRun(current)
-		if queue {
+		if queue && binding.digest != "" {
+			// The wait for a free worker slot keeps this one current.
 			seen = binding.digest
 		}
 		if i := taskIndex(current, taskID); seen == "" && readErr == nil && currentRev == revision && i >= 0 {
@@ -533,15 +560,20 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 		}
 	}
-	if !sequenced && (rev != revision || seen != "" && (stage == "review" || queue && standaloneManualRun(run))) {
+	taskBound := stage == "review" || standaloneManualRun(run) ||
+		stage == "drop" && marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
+	if !sequenced && (rev != revision || seen != "" && taskBound) {
 		// Tasks of one run move at the same time, so the run's revision
 		// changes while the owner orders a step on another task. The order
 		// is then bound to its own task: it stands when that task is still
 		// exactly as the owner saw it. Every save stays compare-and-swap.
 		i := taskIndex(run, taskID)
 		reviewed = i >= 0 && stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], seen, OwnerSequenceTask{Reviewer: ManualReviewProvider(ctx)})
-		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 || !reviewed && TaskCommandDigest(run.Tasks[i]) != seen {
+		if seen == "" || !taskBound {
 			return "", model.ErrConflict
+		}
+		if i < 0 || !reviewed && !manualTaskStands(stage, run.Tasks[i], seen) {
+			return "", &manualTaskChangedError{taskID}
 		}
 	}
 	if stage == "drop" && marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
@@ -639,6 +671,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", err
 			}
 			return reply, nil
+		}
+	}
+	if i := taskIndex(run, taskID); i >= 0 && manualBuildStageName(stage) {
+		// Before the attempt is recorded and before its folder is touched.
+		if err := s.OwnerConversationOn(runID, run.Tasks[i]); err != nil {
+			return "", err
 		}
 	}
 	if freed, err := s.freeStrandedManualBuild(ctx, runID, run, taskID); err != nil {

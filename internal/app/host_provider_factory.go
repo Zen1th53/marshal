@@ -133,10 +133,10 @@ var hostCells = func() map[hostCellKey]hostCell {
 
 		claude := hostCell{prepare: claudeDeniesRoot, open: openClaude, folders: claudeFolders,
 			asks: "the owner, for what Claude Code's own settings do not decide", sandbox: "none"}
-		codex := hostCell{prepare: codexAsksOwner, open: openOwnCodex, folders: codexFolders, settings: codexOwnSettings,
-			asks: "the owner, for what the sandbox does not allow", sandbox: "the project folder"}
+		codex := hostCell{prepare: codexAsksOwner, open: openOwnCodex, folders: foldersWithTheSandbox, settings: codexOwnSettings,
+			asks: "the owner, for what the sandbox does not allow", sandbox: "the project folder and the folders the owner named, or read-only where the owner's own Codex configuration says so"}
 		if governed {
-			codex.prepare = codexKeepsOwnRules
+			codex.prepare, codex.folders = codexKeepsOwnRules, codexFolders
 			codex.asks, codex.sandbox = "the owner's own Codex configuration decides", "the owner's own Codex configuration decides"
 		}
 		agy := hostCell{prepare: agyTakesTheGuard, open: openGuardedAgy, folders: foldersOverProtocol,
@@ -275,6 +275,8 @@ type HostLaunch struct {
 	// Folder is where the agent starts when that is not the project, as for the
 	// work of a worker that the owner has taken over.
 	Folder string
+	// RunID and TaskID name the task whose work this conversation goes on with.
+	RunID, TaskID string
 	// Again is the owner's word to try once more what the provider refused or a
 	// crash cut off; see ErrNotContinued.
 	Again bool
@@ -339,7 +341,7 @@ func (s *HostSessions) start(ctx context.Context, l HostLaunch) (session *HostSe
 	if err != nil {
 		return session, fresh.Load(), err
 	}
-	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders, Folder: l.Folder, Settings: l.Settings,
+	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders, Folder: l.Folder, RunID: l.RunID, TaskID: l.TaskID, Settings: l.Settings,
 		Options: len(l.Args)+len(l.Env) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
 	// A client that joins knows nothing about how the conversation was started.
 	if reflect.DeepEqual(last, as) || !fresh.Load() && last.Role != "" {
@@ -371,6 +373,8 @@ type hostLaunchedAs struct {
 	// Folders are the owner's own words, kept for the next start.
 	Folders  []string `json:"folders,omitempty"`
 	Folder   string   `json:"folder,omitempty"`
+	RunID    string   `json:"run_id,omitempty"`
+	TaskID   string   `json:"task_id,omitempty"`
 	Settings []string `json:"settings,omitempty"`
 	// Options: it was given launch options or secrets to hide. They are not
 	// recorded.
@@ -402,7 +406,7 @@ func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) 
 
 // again is the same launch, unless something in it was not recorded.
 func (as hostLaunchedAs) again(c HostConversation) (HostLaunch, bool) {
-	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders, Folder: as.Folder, Settings: as.Settings},
+	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders, Folder: as.Folder, RunID: as.RunID, TaskID: as.TaskID, Settings: as.Settings},
 		as.Role == HostRoleSession && !as.Options
 }
 
@@ -532,9 +536,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			return HostSessionStart{}, err
 		}
 		if cell.ownTools {
-			for _, tool := range l.Tools.Names {
-				ownTools = append(ownTools, acp.AgyToolName(l.server, tool))
-			}
+			ownTools = l.agyOwnTools()
 		}
 	}
 	files, err := projectMessageFiles(root)
@@ -552,7 +554,11 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 		rules.inRun = s.runtime.marshalRunActive
 	}
 	id := l.ID
-	return HostSessionStart{ID: id, Provider: l.Provider, Secrets: l.Secrets, Again: l.Again,
+	work := taskFolder{RunID: l.RunID, TaskID: l.TaskID, Folders: slices.Clone(l.Folders)}
+	if l.Folder != "" {
+		work.Folders = append(work.Folders, l.Folder)
+	}
+	return HostSessionStart{ID: id, Provider: l.Provider, Work: work, Secrets: l.Secrets, Again: l.Again,
 		Session: chattransport.Session{Binary: l.Binary, Dir: l.dir, Args: l.Args, Env: l.Env, SessionID: l.ProviderSession},
 		Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 			if cell.wall {
@@ -619,33 +625,16 @@ func claudeFolders(l *HostLaunch) error {
 // may write in the project at all. The setting replaces the list in the owner's
 // configuration, so that list is repeated in it.
 func codexFolders(l *HostLaunch) error {
-	home := os.Getenv("CODEX_HOME")
-	if home == "" {
-		user, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		home = filepath.Join(user, ".codex")
+	own, err := readCodexOwn(l)
+	if err != nil {
+		return errCodexFolders
 	}
-	config, err := os.ReadFile(filepath.Join(home, "config.toml"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	var roots []string
-	for _, line := range strings.Split(string(config), "\n") {
-		if name, _, found := strings.Cut(line, "="); !found || !strings.Contains(name, "writable_roots") || strings.HasPrefix(strings.TrimSpace(name), "#") {
-			continue
-		}
-		own := codexWritableRoots.FindStringSubmatch(string(config))
-		if own == nil || json.Unmarshal([]byte(own[1]), &roots) != nil {
-			return &HostRefusal{Reason: "Your Codex configuration has writable folders in a form that Marshal cannot read, and naming more would replace them. Open the conversation without more folders, or add the folder there."}
-		}
-		break
-	}
-	list, _ := json.Marshal(append(roots, l.Folders...)) // also a TOML list
-	l.Args = append(l.Args, "-c", "sandbox_workspace_write.writable_roots="+string(list))
+	l.Args = append(l.Args, "-c", own.writableRoots(l.Folders))
 	return nil
 }
+
+// foldersWithTheSandbox: pinCodexSandbox names them with the rest of it.
+func foldersWithTheSandbox(*HostLaunch) error { return nil }
 
 // foldersOverProtocol: the driver names them when it opens the session.
 func foldersOverProtocol(*HostLaunch) error { return nil }
@@ -869,7 +858,8 @@ func HostTrustsCodexProject() bool {
 // codexAsksOwner makes Codex ask for what its sandbox does not allow. A worker
 // can ask nobody and gets "never" from Marshal; a conversation can, and Marshal
 // answers by its rules. The project counts as trusted, or Codex would not read
-// Marshal's rule against commands as root.
+// Marshal's rule against commands as root. With the trust comes the project's own
+// configuration, which must not decide the sandbox; see pinCodexSandbox.
 func codexAsksOwner(l *HostLaunch) error {
 	approval := "on-request"
 	if l.Free || slices.ContainsFunc(l.Settings, func(s string) bool { return strings.HasPrefix(s, "approval=") }) {
@@ -878,8 +868,18 @@ func codexAsksOwner(l *HostLaunch) error {
 	if err := codexConversation(l, approval); err != nil {
 		return err
 	}
+	trust := ""
 	if HostTrustsCodexProject() {
-		l.Args = append(l.Args, "-c", codexTrust(l.root))
+		trust = codexTrust(l.root)
+	}
+	if !l.confined() { // the Marshal's launch brings its sandbox along
+		var err error
+		if trust, err = pinCodexSandbox(l, trust); err != nil {
+			return err
+		}
+	}
+	if trust != "" {
+		l.Args = append(l.Args, "-c", trust)
 	}
 	return nil
 }

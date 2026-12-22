@@ -93,7 +93,7 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	if anew {
 		how = "is a new conversation"
 	}
-	told := fmt.Sprintf("You have taken over task %s: %s %s, in the worker's own folder. The run is stopped. Continue gives the task back to Marshal; finish here first.", worker.TaskID, name, how)
+	told := fmt.Sprintf("You have taken over task %s: %s %s, in the worker's own folder. The run is stopped. When you are done, /end closes this conversation, and Continue gives the task back to Marshal.", worker.TaskID, name, how)
 	if s := w.handShown(); s != nil {
 		s.note(chat.Note, told)
 	}

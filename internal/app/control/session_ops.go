@@ -224,6 +224,10 @@ type NewSession struct {
 // ResumeSession continues an earlier conversation.
 type ResumeSession struct{}
 
+// EndSession closes a conversation of the owner's own. Its history stays. A task
+// that it was opened on can go back to a worker.
+type EndSession struct{}
+
 // CopySession starts a new conversation with the same history.
 type CopySession struct{}
 
@@ -328,6 +332,7 @@ func (ListSessions) sessionOperation()       {}
 func (NewSession) sessionOperation()         {}
 func (ResumeSession) sessionOperation()      {}
 func (CopySession) sessionOperation()        {}
+func (EndSession) sessionOperation()         {}
 func (RewindSession) sessionOperation()      {}
 func (ReadWorkerOutput) sessionOperation()   {}
 func (OwnerCommand) sessionOperation()       {}
@@ -360,6 +365,7 @@ func (ListSessions) Name() string       { return "session/list" }
 func (NewSession) Name() string         { return "session/new" }
 func (ResumeSession) Name() string      { return "session/resume" }
 func (CopySession) Name() string        { return "session/copy" }
+func (EndSession) Name() string         { return "session/end" }
 func (RewindSession) Name() string      { return "session/rewind" }
 func (ReadWorkerOutput) Name() string   { return "worker/output" }
 func (OwnerCommand) Name() string       { return "owner/command" }
@@ -452,6 +458,7 @@ func (o NewSession) Validate() error {
 }
 func (ResumeSession) Validate() error { return nil }
 func (CopySession) Validate() error   { return nil }
+func (EndSession) Validate() error    { return nil }
 func (o RewindSession) Validate() error {
 	return validRefs(o.Turn)
 }
@@ -587,6 +594,7 @@ var sessionOperations = func() map[string]sessionOperationSpec {
 	add(NewSession{}, inProject, once, session)
 	add(ResumeSession{}, inSession, once, session)
 	add(CopySession{}, inSession, once, session)
+	add(EndSession{}, inSession, once, done)
 	add(RewindSession{}, inSession, once, session)
 	add(ReadWorkerOutput{}, inProject, repeatable, func(r SessionReply) bool { return r.Worker != nil })
 	add(OwnerCommand{}, inProject, once, func(r SessionReply) bool { return r.Command != nil })
@@ -736,6 +744,7 @@ type JournalRecord struct {
 	OtherModel bool `json:",omitempty"`
 	// Usage is on a result: what that turn took. Nil when it is not known.
 	Usage *UsageReading `json:",omitempty"`
+	JournalNote
 }
 
 // PlanStep is one step of the provider's plan or to-do list.
@@ -856,8 +865,12 @@ type ContextReading struct {
 // UsageReading is what the last answer took.
 type UsageReading struct {
 	OutputTokens *int64
-	ModelTime    *time.Duration
-	At           time.Time
+	// InputTokens is what was sent and read anew: neither read from the
+	// provider's cache nor written to it, which the next two are.
+	InputTokens, CacheReadTokens, CacheWriteTokens *int64 `json:",omitempty"`
+
+	ModelTime *time.Duration
+	At        time.Time
 }
 
 // Abilities is what the provider offers in this conversation.
@@ -871,6 +884,9 @@ type SessionHelper struct {
 	Name  Text
 	State string
 	Call  Ref
+	// Kind is agent or background (a command that runs on), empty when the
+	// provider does not tell them apart.
+	Kind string `json:",omitempty"`
 }
 
 // ToolServer is a tool server of the provider.

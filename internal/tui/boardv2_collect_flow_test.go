@@ -396,7 +396,7 @@ func TestFlowTasks(t *testing.T) {
 	run.Tasks[2].DependsOn = []string{"T01", "T02"}
 	evs := []events.Event{{Sequence: 1, RunID: "R-1", TaskID: "T01", Type: events.EventTypeMarshalTaskAccepted, At: flowNow, Data: map[string]any{"cross_review_provider": "antigravity"}}}
 	// T02 has a live worker: without one and without a driver the row would
-	// say "interrupted · restarting" instead of building.
+	// say "interrupted" instead of building.
 	workers := []boardmodel.Worker{{ID: "claude-1", Provider: "claude", TaskID: "T02", Heartbeat: true, Started: flowNow.Add(-time.Minute), Beat: flowNow}}
 	got := flowTasks(flowWith(run, evs, workers))
 	if len(got) != 3 {
