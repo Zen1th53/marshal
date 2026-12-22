@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "afab662fa2db9e47973247efd93c257aa8c324a26f98fe8d48f51e2bfcbebb0f",
-      "bytes": 228735
+      "sha256": "9c395125ba7c1ad220ce1ac6edb1d8450f22caf9b132199f2b880f4cc2e93d54",
+      "bytes": 229170
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -9751,8 +9751,8 @@
     },
     {
       "path": "internal/hostgit/identity.go",
-      "sha256": "41e786ce6c14e216418036ee9e7a74a0a25016dd3191b404785ba7c3d551f2ae",
-      "bytes": 6030
+      "sha256": "af5dbd2c48f97c0134675ed1298a6e58c64be4fa62fad0be8eb429a8f1f9240a",
+      "bytes": 7164
     },
     {
       "path": "internal/hostgit/redirect_test.go",
@@ -16331,8 +16331,8 @@
     },
     {
       "path": "internal/tui/board_quota_test.go",
-      "sha256": "a154b8e24300163817bb8a28b6c1a78daf07a735874448a97c2596975db76b7d",
-      "bytes": 3274
+      "sha256": "77b9f6d3d21408b4f9b0bc2b9ebc4fd6eb592075adf21c6973957292f0f0c0db",
+      "bytes": 3411
     },
     {
       "path": "internal/tui/board_requirements.go",
@@ -22000,6 +22000,16 @@
       "bytes": 4493
     },
     {
+      "path": "internal/worktree/create.go",
+      "sha256": "6ffde70d9c956ba54a0865a16ff833868ef12f34e4e5ae0a7467461b101cbe7f",
+      "bytes": 7129
+    },
+    {
+      "path": "internal/worktree/create_test.go",
+      "sha256": "f790abcf57275e160d734d7fb5ce0e6ff1b76b6af6ea0c16090b75d8b82a91d8",
+      "bytes": 10470
+    },
+    {
       "path": "internal/worktree/gc_test.go",
       "sha256": "a75cd8d2877970aff82dcad5daf8c5a667547baf49d1a85c4b48daa12e9cd270",
       "bytes": 4383
@@ -22016,8 +22026,8 @@
     },
     {
       "path": "internal/worktree/manager.go",
-      "sha256": "7659161202d6e058ab8250d5c619af07774606986fb55e4595970b69325ab907",
-      "bytes": 16772
+      "sha256": "2d938c24d74c76d101f900645800f3affe682ff6ef6b0e4eb1619ff1b38f8c09",
+      "bytes": 16783
     },
     {
       "path": "internal/worktree/manager_test.go",
@@ -23201,8 +23211,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "9a6bd3a402f8ea61aa40aefe4c7539375c83c132e6477db0d045f75333ee9e8b",
-      "bytes": 686626
+      "sha256": "fa3bdc0f3724a37c016ab12da350b9bc0bb5ebf1e3e3d715b724be37c99aace9",
+      "bytes": 689316
     },
     {
       "path": "tools/extreme/prq/main_default.go",
