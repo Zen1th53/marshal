@@ -129,7 +129,7 @@ func (w *Workspace) openMarshal(ctx context.Context, provider string, args []str
 	root := w.providerRoot()
 	if w.nativeChatActive() {
 		// One Marshal: the native chat already holds the conversation.
-		return "Marshal chat is open in the Board (native). m talks to it.", nil
+		return "The Marshal's conversation is open. " + w.chatOpenHint(), nil
 	}
 	if w.executionHost != nil {
 		if _, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {

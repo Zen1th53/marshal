@@ -255,7 +255,7 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	if w.executionHost == nil {
 		return "", marshalNotStarted(provider, errNoChatHost)
 	}
-	const opened = "Marshal chat: native, docked on the left of the Board. m talks to it; Esc returns to the Board."
+	opened := "The Marshal's conversation is open. " + w.chatOpenHint()
 	// show draws a conversation that the host already runs.
 	show := func(existing *app.HostChat) (string, error) {
 		sessionID := existing.SessionID()

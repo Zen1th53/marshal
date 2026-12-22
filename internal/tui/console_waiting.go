@@ -140,7 +140,16 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 		}
 		switch {
 		case ref == "readiness":
-			notice(line, "")
+			card, ok := w.plannerCard(in.now)
+			if !ok {
+				notice(line, "")
+				break
+			}
+			if first < 0 && b.Decision == nil && line == b.NowLine.FromYou {
+				first = len(q.items)
+			}
+			said[line] = true
+			q.add(w, card, "")
 		case ref != "":
 			if key := w.inboxDecisionKey(ref); !covered[ref] && !keys[key] {
 				notice(line, whereDecide)
@@ -198,7 +207,7 @@ func deferredCard(d v2Decision) v2Decision {
 func (a *consoleAttention) submitWaiting(q attentionQueue, d v2Decision, choice vm.Choice) (console.AttentionResult, bool) {
 	w := a.w
 	switch choice.ID {
-	case manualTurnChoice, pauseContinueChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm":
+	case manualTurnChoice, pauseContinueChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm", console.PlannerChoice:
 		if w.commandBusy.Load() {
 			return console.AttentionResult{Feedback: "A command is still running on the Board; try again when it finishes."}, true
 		}
@@ -209,6 +218,8 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, d v2Decision, choice 
 		w.runManualTurn(w.workers.context(), &turn)
 	case pauseContinueChoice:
 		w.runPauseAction("pause/continue", q.pause)
+	case console.PlannerChoice:
+		w.choosePlanner(choice.Value)
 	case "change.apply", "change.keep", "change.release":
 		if w.changeApplying() {
 			return console.AttentionResult{Feedback: "The change is being applied; wait for it to settle."}, true

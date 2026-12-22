@@ -320,7 +320,7 @@ func (w *Workspace) openHostChat(ctx context.Context, fresh bool) (string, error
 	if !ok || w.runtime == nil {
 		return "", errAttachedChat
 	}
-	const opened = "The Marshal's conversation is open. m talks to it; Esc returns to the Board."
+	opened := "The Marshal's conversation is open. " + w.chatOpenHint()
 	if !fresh && w.nativeChatActive() {
 		return opened, nil
 	}
