@@ -1269,9 +1269,7 @@ func (w *Workspace) marshalServiceForProvider(provider string) (*app.MarshalServ
 		return nil, err
 	}
 	service.ReservedMergeRequest = w.queueReservedMergeApproval
-	if w.isTmuxActive() {
-		w.wrapServiceDriversForTmux(service)
-	}
+	w.wrapServiceDriversForTmux(service)
 	service.RecordActivity = w.RecordActivity
 	service.TellPlanner = w.tellPlannerOnce
 	service.QuotaLeft = w.providerLeft

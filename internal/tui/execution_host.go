@@ -55,6 +55,9 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 	if err := host.BindPermissionRules(w.hostPermissionRules()); err != nil {
 		panic(err)
 	}
+	if err := host.BindChatOpener(w.openChatForClient); err != nil {
+		panic(err)
+	}
 	w.executionHost = host
 	w.runtime.SetPermissionSink(func(req permission.Request) { _ = host.QueuePermission(req) })
 	w.executionClient = host
@@ -69,7 +72,9 @@ func (w *Workspace) AttachExecutionClient(client control.Client) {
 	w.executionClient = client
 	w.hostCodexAccount, _ = client.(codexAccountClient)
 	w.watchExecutionClient(client)
+	w.followHostView(client)
 	w.followHostedChat(client)
+	w.joinHost(client)
 }
 
 func (w *Workspace) watchExecutionClient(client control.Client) {
@@ -88,6 +93,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 		var announcedGoal model.GoalContract
 		for ctx.Err() == nil {
 			sub, err := client.Subscribe(ctx, cursor)
+			w.attached.reached(err == nil)
 			if err != nil {
 				w.hostBoardDisconnected()
 				select {
@@ -116,7 +122,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 						w.mu.Unlock()
 						if snapshot.ActiveGoal.Confirmation.Settled() {
 							w.offerDeferredArchitecture()
-							if goal := snapshot.ActiveGoal; event.TargetID == "goal" && (goal.ID != announcedGoal.ID || goal.Revision != announcedGoal.Revision) {
+							if goal := snapshot.ActiveGoal; !detached && event.TargetID == "goal" && (goal.ID != announcedGoal.ID || goal.Revision != announcedGoal.Revision) {
 								announcedGoal = goal
 								w.autoGoalConfirmed(ctx, goal)
 							}
@@ -167,7 +173,11 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 				m.mu.Unlock()
 				m.hostRunning.Store(state.Running)
 				panel := hostMarshalPanel(state, provider)
-				w.marshalPublish(m, id, panel)
+				if detached {
+					w.showHostRun(ctx, panel)
+				} else {
+					w.marshalPublish(m, id, panel)
+				}
 				if w.executionHost != nil {
 					w.presentHostContinuations(ctx, state)
 				}

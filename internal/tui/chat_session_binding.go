@@ -72,6 +72,10 @@ type chatBinding struct {
 	// ran on, by provider: switching the Marshal back to a provider resumes
 	// its own conversation instead of starting a blank one.
 	Sessions map[string]chatProviderSession `json:"sessions,omitempty"`
+	// Chosen is the provider's session that the owner picked from the list of
+	// conversations. The next start continues exactly this one or fails; it
+	// never begins a new conversation instead.
+	Chosen string `json:"chosen,omitempty"`
 }
 
 // chatProviderSession is one provider's Marshal conversation.
@@ -112,6 +116,9 @@ func (b chatBinding) chatBindingCurrent(provider string, policy marshalChatPolic
 
 // plannerSessionFor keeps a Codex resume attached to its original home.
 func (b chatBinding) plannerSessionFor(provider, root, home string, policy marshalChatPolicy) (id, history string) {
+	if b.Chosen != "" && b.Chosen == b.SessionID && canonicalNeutralProvider(b.Provider) == canonicalNeutralProvider(provider) {
+		return b.SessionID, b.HistoryPath
+	}
 	id, history = b.sessionFor(provider, policy)
 	if id == "" || canonicalNeutralProvider(provider) != "codex" {
 		return id, history

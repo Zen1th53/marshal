@@ -5,12 +5,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -19,7 +21,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui/board/anim"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -160,6 +161,9 @@ func (w *Workspace) workerLiveness(runID string) map[string]boardmodel.WorkerLiv
 // saw end with no later attempt in flight: until the hand-in is recorded,
 // the Marshal is checking that result.
 func (w *Workspace) resultsInCheck(runID string) []string {
+	if w.attachedWindow() {
+		return w.attached.now().Checking
+	}
 	if w.beatSource != nil {
 		return nil
 	}
@@ -181,62 +185,54 @@ func (w *Workspace) resultsInCheck(runID string) []string {
 	return out
 }
 
-// boardWorkers lists the live worker invocations of a run from the tmux
-// windows the workspace already tracks. Workers are named by provider and
-// numbered in task order, as the lanes show them.
-//
-// A governed worker has no tmux window: it runs as a headless process and
-// is listed from its heartbeats (app.Runtime.WorkerBeats) instead, unless a
-// window already shows its task.
+// boardWorkers lists the running workers of a run: those the workspace knows,
+// with the heartbeats of the runtime (app.Runtime.WorkerBeats), and those only
+// the runtime knows. They are named by provider and numbered in task order, as
+// the lanes show them.
 func (w *Workspace) boardWorkers(runID string) []boardmodel.Worker {
+	if w.attachedWindow() {
+		if v := w.attached.now(); v.RunID == runID {
+			return v.Workers
+		}
+		return nil
+	}
 	type agent struct {
-		id, provider, task, pane, state string
-		beat                            *app.WorkerBeat
+		id, provider, task, state string
+		beat                      *app.WorkerBeat
 	}
 	var agents []agent
-	windowed := map[string]bool{}
-	w.tmuxMu.Lock()
-	for _, a := range w.tmuxActiveWins {
-		if a.role == "task" && a.runID == runID && a.taskID != "" {
-			agents = append(agents, agent{id: a.id, provider: a.provider, task: a.taskID, pane: a.paneID, state: a.state})
-			windowed[a.taskID] = true
+	for _, a := range w.runningWorkers() {
+		if a.RunID == runID {
+			agents = append(agents, agent{id: a.ID, provider: a.Provider, task: a.TaskID, state: a.State})
 		}
 	}
-	w.tmuxMu.Unlock()
 	liveness := w.workerLiveness(runID)
 	for _, b := range w.workerBeats(runID) {
-		if !windowed[b.TaskID] {
+		if i := slices.IndexFunc(agents, func(a agent) bool { return a.task == b.TaskID }); i >= 0 {
+			agents[i].beat = &b // the same worker, with its model and its signs of life
+		} else {
 			agents = append(agents, agent{provider: providerName(b.Worker), task: b.TaskID, beat: &b})
 		}
 	}
-	// A worker's own OSC 7501 report wins over the monitor's view of it.
-	reported := func(a agent) (string, string, bool) {
-		if a.pane == "" {
-			return "", "", false
-		}
-		st, ok := w.paneStatusOf(a.pane)
-		if !ok {
-			return "", "", false
-		}
-		return st.State, st.laneLast(), true
-	}
 	slices.SortFunc(agents, func(x, y agent) int {
-		return cmp.Or(strings.Compare(x.task, y.task), strings.Compare(x.provider, y.provider), strings.Compare(x.pane, y.pane))
+		return cmp.Or(strings.Compare(x.task, y.task), strings.Compare(x.provider, y.provider))
 	})
+	// Not providerRoot, which locks w.mu.
+	root := w.beatRuntime.Load().ProjectRoot()
+	if root == "" {
+		root = w.workDir
+	}
 	seen := map[string]int{}
 	out := make([]boardmodel.Worker, 0, len(agents))
 	for _, a := range agents {
 		seen[a.provider]++
-		last, status := a.state, ""
+		last := a.state
 		if last == "working" {
 			last = ""
 		}
-		if st, msg, ok := reported(a); ok {
-			status, last = st, msg
-		}
-		x := boardmodel.Worker{ID: fmt.Sprintf("%s-%d", a.provider, seen[a.provider]), Provider: a.provider, TaskID: a.task, Pane: a.pane, Last: last, Status: status}
+		x := boardmodel.Worker{ID: fmt.Sprintf("%s-%d", a.provider, seen[a.provider]), Provider: a.provider, TaskID: a.task, Last: last}
 		if a.id != "" {
-			x.Wait = providerWait(a.provider, relayLatestPath(w.workDir, a.id))
+			x.Wait = providerWait(a.provider, relayLatestPath(root, a.id))
 		}
 		if a.beat != nil {
 			x.Model = a.beat.Model
@@ -600,7 +596,11 @@ type boardUI struct {
 	helpScroll, helpMax int
 	// answerScroll and answerMax are the same for a command answer of
 	// several lines (board_answer.go).
-	answerScroll, answerMax      int
+	answerScroll, answerMax int
+	// worker is the worker whose output the answer box shows, and waitingTask
+	// the task of a worker that began to wait (worker_transcript.go).
+	worker                       *workerTranscript
+	waitingTask                  atomic.Pointer[string]
 	taskDropCard, taskDropTarget string
 	// outSeq is the workspace's output sequence at the last paint, so a
 	// run note and a command answer arriving together keep the answer.
@@ -701,6 +701,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	w.inboxView.Update(items)
 	b.Inbox = items
 	ui := &w.boardUI
+	ui.selectWaitingWorker(b)
 	ui.clamp(b)
 	sv := w.stopVisual(p)
 	sv.board = b
@@ -775,6 +776,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	// Run notes can supersede ordinary answers. Command failures retain
 	// their own status until the owner acknowledges them.
+	openWorker := w.syncWorkerTranscript()
 	w.mu.RLock()
 	answer, answerIsError := w.answer, w.answerIsError
 	failure := w.commandFailure.text
@@ -794,7 +796,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		ui.note = p.Note
 		// A command that also republished the run (/view chat native
 		// starting the chat) leaves both at once: the answer wins then.
-		if seq == ui.outSeq && !answerIsError {
+		// The output of an open worker stays: such a note tells of its end.
+		if seq == ui.outSeq && !answerIsError && !openWorker {
 			ui.ack, ui.ackSeq = state.LastOutput, seq
 		}
 	}
@@ -817,6 +820,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		cursorCol = min(cols, 2+VisibleLen(prefix)+VisibleLen(string(runes[:min(len(runes), w.composer.CursorPos())])))
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
+	case openWorker && ui.worker.note != "":
+		v.status = cleanBoard(strings.TrimSpace(ui.worker.note))
 	case answer != "" && seq != ui.ackSeq && overlayAnswer == "":
 		// The footer answers what the operator did; background messages
 		// are Activity lines (board_notes.go) and never take it. An answer
@@ -938,6 +943,12 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		r := l.Overlay(0)
 		if isWebLinkReply(overlayAnswer) {
 			overlayAnswer = restoreBoardLink(overlayAnswer, w.answerDestination(overlayAnswer, seq))
+		}
+		if openWorker && ui.worker.follow {
+			ui.answerScroll = math.MaxInt
+		}
+		if openWorker {
+			ui.worker.painted = true
 		}
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
@@ -1216,10 +1227,7 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 		w.recordBoardCommandFailure("A command is still running; Ctrl+C cancels it.")
 		return
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	w.commandCancelMu.Lock()
-	w.commandCancel = cancel
-	w.commandCancelMu.Unlock()
+	commandCtx, cancel := w.commandContext(ctx, 2*time.Minute)
 	w.workers.start(commandCtx, &w.commandWG, func(workerCtx context.Context) {
 		defer cancel()
 		var cmd, resp string
@@ -1280,21 +1288,8 @@ func init() {
 	}
 }
 
-// boardInTmux and boardFocusPane are the lane Enter key's tmux seams; tests
-// replace them.
-var (
-	boardInTmux    = func(w *Workspace) bool { return w.isTmuxActive() }
-	boardFocusPane = func(ctx context.Context, pane string, joined bool) error {
-		if joined {
-			return tmux.SelectPane(ctx, pane)
-		}
-		return tmux.SelectWindow(ctx, pane)
-	}
-)
-
-// enterLane is Enter on the selected lane: it shows the worker's tmux pane,
-// the way /view show does for a provider, or opens the inspector on the
-// lane's task when there is no pane to show.
+// enterLane is Enter on the selected lane: it opens the worker's output on the
+// Board, or the inspector on the lane's task when no run is on the screen.
 func (w *Workspace) enterLane(b boardmodel.Board) bool {
 	ui := &w.boardUI
 	i := slices.IndexFunc(b.Lanes, func(l boardmodel.Lane) bool { return l.Worker == ui.lane })
@@ -1302,30 +1297,14 @@ func (w *Workspace) enterLane(b boardmodel.Board) bool {
 		return false
 	}
 	lane := b.Lanes[i]
-	if lane.Pane != "" && boardInTmux(w) {
-		joined := false
-		w.tmuxMu.Lock()
-		for _, a := range w.tmuxActiveWins {
-			if a.paneID == lane.Pane {
-				joined = a.isJoined
-			}
-		}
-		w.tmuxMu.Unlock()
-		name := cleanBoard(lane.Worker)
-		w.startBackground(context.Background(), func(ctx context.Context) {
-			if err := boardFocusPane(ctx, lane.Pane, joined); err != nil {
-				w.memoryAnswer("Cannot show "+name+": "+err.Error(), true)
-				return
-			}
-			w.memoryAnswer("View: showing "+name+". Press F11 to return to the Board.", false)
-		})
+	if w.openLane(lane.Worker) {
 		return true
 	}
 	if lane.TaskID != "" && slices.ContainsFunc(b.Tasks, func(t boardmodel.TaskRow) bool { return t.ID == lane.TaskID }) {
 		ui.task = lane.TaskID
 		return true
 	}
-	w.memoryAnswer(cleanBoard(lane.Worker)+" has no pane to show and no task to inspect", false)
+	w.memoryAnswer(cleanBoard(lane.Worker)+" has no output to show and no task to inspect", false)
 	return true
 }
 
@@ -1488,29 +1467,28 @@ func (w *Workspace) inspectorDecision(taskID string, key rune) {
 	}
 }
 
-// openWorkerPaneFromPalette resolves the named lane against the current run.
-func (w *Workspace) openWorkerPaneFromPalette(worker string) {
-	panel := w.marshalPanel()
-	if panel != nil && boardInTmux(w) && slices.ContainsFunc(panel.Board.Lanes, func(l boardmodel.Lane) bool {
-		return l.Worker == worker && l.Pane != ""
-	}) {
-		w.boardUI.lane = worker
-		w.enterLane(panel.Board)
-		return
+// openWorkerFromPalette resolves the named lane against the current run.
+func (w *Workspace) openWorkerFromPalette(worker string) {
+	if !w.openLane(worker) {
+		w.setOutput(cleanBoard(worker)+" does not run any more. Its task shows how it ended.", true)
 	}
-	w.setOutput(cleanBoard(worker)+" has no worker pane open.", true)
 }
 
-// inspectorWorkerPane is o in the inspector: the task's worker pane, as
-// Enter on its lane shows it.
-func (w *Workspace) inspectorWorkerPane(b boardmodel.Board, taskID string) {
-	i := slices.IndexFunc(b.Lanes, func(l boardmodel.Lane) bool { return l.TaskID == taskID && l.Pane != "" })
-	if i < 0 {
-		w.setOutput(cleanBoard(taskID)+" has no worker pane open.", true)
+// inspectorWorker is o in the inspector: the output of the task's worker, also
+// of one that has ended.
+func (w *Workspace) inspectorWorker(taskID string) {
+	p := w.marshalPanel()
+	if p == nil {
+		w.setOutput("No run is open.", true)
 		return
 	}
-	w.boardUI.lane = b.Lanes[i].Worker
-	w.enterLane(b)
+	name := "worker"
+	for _, lane := range p.Board.Lanes {
+		if lane.TaskID == taskID {
+			name = lane.Worker
+		}
+	}
+	w.openWorker(p.RunID, taskID, name)
 }
 
 // TaskRow is one canonical task.

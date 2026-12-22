@@ -130,6 +130,9 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 }
 
 func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool, deliverySource string) (string, error) {
+	if w.answeredInHost(d, allow) {
+		return w.decideInHost(d, allow)
+	}
 	if w.commandBusy.Load() && !(d.kind == decisionInbox && runningStepAsks(d.request)) {
 		return "", errors.New("a command is still running on the Board")
 	}
@@ -429,6 +432,10 @@ func (w *Workspace) refreshOwnerCardSoon() {
 const architectureNAAccepted = "Your acceptance of the N/A assessments was recorded. Delivery still requires a passing review."
 
 func (w *Workspace) acceptArchitectureNA(ctx context.Context, z v2Pause, origin string) error {
+	if w.attachedWindow() {
+		_, err, _ := w.pressPauseInHost("accept-na", z)
+		return err
+	}
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return err
@@ -463,6 +470,17 @@ func (w *Workspace) armRunStop(event KeyEvent, z v2Pause) {
 // Web Board's stop comes here only after its own confirmation.
 func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	ctx := w.workers.context()
+	if w.attachedWindow() && (op == "pause/continue" || op == "pause/wait" || op == "pause/stop") {
+		if text, err, handled := w.pressPauseInHost(op, z); err != nil {
+			w.memoryAnswer(plainCommandError("That", err), true)
+			return true
+		} else if handled {
+			if text != "" {
+				w.memoryAnswer(text, false)
+			}
+			return true
+		}
+	}
 	switch op {
 	case "pause/continue":
 		w.actOnPause(ctx, z)
@@ -492,6 +510,10 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 }
 
 func (w *Workspace) dropPausedTask(ctx context.Context, z v2Pause) (string, error) {
+	if w.attachedWindow() {
+		text, err, _ := w.pressPauseInHost("drop", z)
+		return text, err
+	}
 	_, service, runID, _, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err

@@ -407,7 +407,7 @@ See [Manual planning](how-it-works.md#manual-planning) for Manual commands.
 
 ### 6. Quit and come back
 
-Go to the Board (`F11`) and press `q` or type `/quit`. The question names the work that is running.
+Type `/quit`, or press `q` on the Board, then `Enter` a moment later. The question names the work that keeps running. It also warns when you typed a message and did not send it.
 
 - `Enter` leaves: only this terminal closes. The Marshal, its chat and every
   worker keep running, and the terminal's last line says that nothing was
@@ -453,7 +453,7 @@ filesystem cannot clone the folder. Marshal never installs dependencies for you.
 
 `marshal` starts the project's Marshal in the background and opens in your terminal. Closing the terminal window stops nothing, and running `marshal` again, in any terminal, returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
-The background Marshal ends by itself after five minutes in which nothing happens, unless you opened a Web Board link. `marshal serve` starts one that stays until you stop it, also on a computer where you open no Board at all. `marshal tui --serve-host` attaches a Board to it; closing that Board leaves it running, and Board decisions continue. The Marshal's conversation belongs to the host: the terminal and the Web Board show the same one, it goes on when you close the terminal, and it is opened again when the host restarts. In this version a terminal attached this way does not show the Marshal's question cards or the result lines of your orders; answer and follow them on the Web Board. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open. `marshal board` prints a private one-use link without opening a browser, and `marshal board --open` opens the Board. With `--json`, read the `URL` field. Keep this output out of logs. Stop the host with `Ctrl-C` in its terminal.
+The background Marshal ends by itself after five minutes in which nothing happens, unless you opened a Web Board link. `marshal serve` starts one that stays until you stop it, also on a computer where you open no Board at all. `marshal tui --serve-host` attaches a Board to it; closing that Board leaves it running, and Board decisions continue. The Marshal's conversation belongs to the host: the terminal and the Web Board show the same one, it goes on when you close the terminal, and it is opened again when the host restarts. Commands and orders work in an attached terminal, and it shows every card the Web Board shows. If the host does not answer, the terminal says that it is not known whether the command was done. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open. `marshal board` prints a private one-use link without opening a browser, and `marshal board --open` opens the Board. With `--json`, read the `URL` field. Keep this output out of logs. Stop the host with `Ctrl-C` in its terminal.
 
 Board buttons and one-use Board links under `marshal serve` need a local secret. Marshal creates it by itself, in a private file in your home folder; you do nothing. In the governed edition they also stay off until Marshal has tested at start that workers cannot reach its control sockets. If that test fails, you can still watch the run, but buttons and links are refused, with the reason.
 

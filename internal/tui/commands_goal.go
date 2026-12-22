@@ -192,7 +192,7 @@ func (h *CommandHandler) handleGoalCancel(ctx context.Context, reason string) (s
 	}
 
 	if strings.EqualFold(reason, "confirm") {
-		p := h.ws.takeGoalCancel()
+		p := h.takeGoalCancel(ctx)
 		if p == nil || p.manualSession != "" {
 			return "Nothing to confirm. Type /goal cancel <reason> first.", nil
 		}
@@ -221,7 +221,7 @@ func (h *CommandHandler) handleGoalCancel(ctx context.Context, reason string) (s
 	if err != nil {
 		return "The goal can't be cancelled right now: " + firstLine(err.Error()), nil
 	}
-	h.ws.askGoalCancel(&pendingGoalCancel{target: target, reason: reason, key: uuid.NewString()})
+	h.askGoalCancel(ctx, &pendingGoalCancel{target: target, reason: reason, key: uuid.NewString()})
 	return fmt.Sprintf("This cancels the current goal: \"%s\".\n"+
 		"  Type /goal cancel confirm to cancel it. Any other command keeps the goal.",
 		goalCancelSummary(goal.DesiredOutcome)), nil
@@ -232,7 +232,7 @@ func (h *CommandHandler) handleManualGoalCancel(ctx context.Context, reason stri
 	confirm := strings.EqualFold(reason, "confirm")
 	var pending *pendingGoalCancel
 	if confirm {
-		pending = w.takeGoalCancel()
+		pending = h.takeGoalCancel(ctx)
 		if pending == nil || pending.manualSession == "" {
 			return "Nothing to confirm. Type /goal cancel <reason> first.", nil
 		}
@@ -262,7 +262,7 @@ func (h *CommandHandler) handleManualGoalCancel(ctx context.Context, reason stri
 	if goal.ID == "" {
 		return "No active goal to cancel.", nil
 	}
-	w.askGoalCancel(&pendingGoalCancel{manualSession: goal.SessionID, target: target, reason: reason, key: uuid.NewString()})
+	h.askGoalCancel(ctx, &pendingGoalCancel{manualSession: goal.SessionID, target: target, reason: reason, key: uuid.NewString()})
 	return fmt.Sprintf("This cancels the current goal: \"%s\".\n"+
 		"  Type /goal cancel confirm to cancel it. Any other command keeps the goal.",
 		goalCancelSummary(goal.DesiredOutcome)), nil

@@ -2,33 +2,31 @@ package chattransport
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
-
-	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // Every process has its own totals: the reply after an exit is not compared
 // with the process before it.
 func TestClaudeMeasuresRepliesPerProcess(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CACHE_HOME", filepath.Join(home, "cache"))
 	c, r, p := startClaude(t, "")
-	reply := func(p *fakeProc, result string) {
+	reply := func(p *fakeProc, result string, tokens, ms int64) {
 		t.Helper()
 		p.emit(t, `{"type":"system","subtype":"init","session_id":"rate-per-process","model":"claude-opus"}`, result)
-		for next(t, c.Events()).Kind != EventResult {
+		e := next(t, c.Events())
+		for e.Kind != EventResult {
+			e = next(t, c.Events())
+		}
+		if tokens == 0 {
+			if e.Usage != nil {
+				t.Fatalf("an unknown usage is given as %d tokens in %d ms", *e.Usage.OutputTokens, *e.Usage.ModelMs)
+			}
+			return
+		}
+		if e.Usage == nil || *e.Usage.OutputTokens != tokens || *e.Usage.ModelMs != ms {
+			t.Fatalf("usage %+v, want %d tokens in %d ms", e.Usage, tokens, ms)
 		}
 	}
-	want := func(rate float64, samples int) {
-		t.Helper()
-		if got, n, _ := usage.ClaudeTurnRate(c.SessionID()); got != rate || n != samples {
-			t.Fatalf("speed %v over %d replies, want %v over %d", got, n, rate, samples)
-		}
-	}
-	reply(p, `{"type":"result","subtype":"success","session_id":"rate-per-process","duration_api_ms":2000,"modelUsage":{"claude-opus":{"outputTokens":100}}}`)
-	want(50, 1)
+	reply(p, `{"type":"result","subtype":"success","session_id":"rate-per-process","duration_api_ms":2000,"modelUsage":{"claude-opus":{"outputTokens":100}}}`, 100, 2000)
 
 	p.exit()
 	for next(t, c.Events()).Kind != EventExit {
@@ -37,8 +35,6 @@ func TestClaudeMeasuresRepliesPerProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	p = <-r.started
-	reply(p, `{"type":"result","subtype":"success","session_id":"rate-per-process","duration_api_ms":9000,"modelUsage":{"claude-opus":{"outputTokens":5000}}}`)
-	want(50, 1)
-	reply(p, `{"type":"result","subtype":"success","session_id":"rate-per-process","duration_api_ms":11000,"modelUsage":{"claude-opus":{"outputTokens":5300}}}`)
-	want(100, 2)
+	reply(p, `{"type":"result","subtype":"success","session_id":"rate-per-process","duration_api_ms":9000,"modelUsage":{"claude-opus":{"outputTokens":5000}}}`, 0, 0)
+	reply(p, `{"type":"result","subtype":"success","session_id":"rate-per-process","duration_api_ms":11000,"modelUsage":{"claude-opus":{"outputTokens":5300}}}`, 300, 2000)
 }

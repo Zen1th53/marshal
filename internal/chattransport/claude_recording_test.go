@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
-	"math"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,7 +12,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
-	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // recordedTurn is what the driver put on the stream for one owner turn.
@@ -226,9 +224,6 @@ func TestClaudeSessionPlaysItsFunctions(t *testing.T) {
 				continue
 			}
 			wantUsage(t, "turn", got, want[0], want[1])
-		}
-		if rate, replies, ok := usage.ClaudeTurnRate(recordedSession); !ok || replies != 5 || math.Abs(rate-1440*1000/19061.0) > 0.001 {
-			t.Errorf("the shown speed is %v over %d replies", rate, replies)
 		}
 	})
 	t.Run("commands", func(t *testing.T) {

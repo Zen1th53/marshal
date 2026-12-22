@@ -1,6 +1,7 @@
 package hostgit
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -241,5 +242,40 @@ func TestHostGitCancelledCommandLeavesNoLock(t *testing.T) {
 	}
 	if _, err := os.Stat(lock); !os.IsNotExist(err) {
 		t.Fatalf("the index lock is still there: %v", err)
+	}
+}
+
+// Reading the state of a worktree does not write its index, so a cancelled
+// read cannot leave the index locked.
+func TestHostGitStatusDoesNotLockTheIndex(t *testing.T) {
+	repo := testgit.New(t)
+	file := filepath.Join(repo.Path(), "read.txt")
+	if err := os.WriteFile(file, []byte("same\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) {
+		t.Helper()
+		cmd, err := Command(t.Context(), repo.Path(), args...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s: %v", args, out, err)
+		}
+	}
+	run("add", "read.txt")
+	index := filepath.Join(repo.Path(), ".git", "index")
+	before, err := os.ReadFile(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Same content under a new time: Git would like to save that.
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(file, past, past); err != nil {
+		t.Fatal(err)
+	}
+	run("status", "--porcelain")
+	if after, err := os.ReadFile(index); err != nil || !bytes.Equal(before, after) {
+		t.Fatalf("reading the state wrote the index: %v", err)
 	}
 }

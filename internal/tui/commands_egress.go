@@ -9,7 +9,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/netpolicy"
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 const egressUsage = "Usage: /egress [status | allow <run-id> <host[:port]> | revoke <run-id> <host[:port]>] (omitted port means 443)"
@@ -119,27 +118,15 @@ func (w *Workspace) deliverEgressAlert(alert app.EgressAlert) error {
 		w.tmuxAlerts = make(map[string]string)
 	}
 	w.tmuxAlerts[alertScope(alert)+":"+alert.TaskID] = alert.Kind + ": " + alert.State
-	var focus string
-	for _, a := range w.tmuxActiveWins {
-		if a.role == "marshal-chat" {
-			continue
-		}
-		if alertMatchesAgent(alert, a) {
-			a.state = alert.State
-			if w.tmuxFollowActive && alert.State == "waiting" {
-				focus = a.paneID
-			}
-		}
+	if tasks := w.noteAlertLocked(alert); w.tmuxFollowActive && alert.State == "waiting" && len(tasks) > 0 {
+		// The Board selects its lane at the next paint.
+		w.boardUI.waitingTask.Store(&tasks[0])
 	}
 	session := w.tmuxSession
 	path := w.tmuxPath
 	w.tmuxMu.Unlock()
 	if path != "" && session != "" {
 		w.updateTmuxStatusLine(context.Background())
-		if focus != "" {
-			_ = tmux.SelectWindow(context.Background(), focus)
-			_ = tmux.SelectPane(context.Background(), focus)
-		}
 	}
 	w.mu.Lock()
 	if w.lastCommandError != "" && strings.HasPrefix(w.state.LastOutput, w.lastCommandError) {
@@ -164,13 +151,6 @@ func alertScope(alert app.EgressAlert) string {
 		return alert.ParentRunID
 	}
 	return alert.RunID
-}
-func alertMatchesAgent(alert app.EgressAlert, a *activeTmuxAgent) bool {
-	scope := alertScope(alert)
-	if alert.TaskID != "" {
-		return (a.taskID == alert.TaskID && a.runID == scope) || (a.canonicalTaskID == alert.TaskID && a.executionRunID == scope)
-	}
-	return a.role == "worker" && a.provider == alert.Worker && a.runID == scope
 }
 
 // alertIsProblem reports whether a runtime alert state is a failure or a

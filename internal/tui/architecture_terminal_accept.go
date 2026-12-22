@@ -116,6 +116,11 @@ func (w *Workspace) architectureReviewState(g ownerGate) archReviewState {
 	if st.ready || !st.contract {
 		return st
 	}
+	if w.attachedWindow() {
+		r := w.attached.review(g.contractDigest)
+		st.ready, st.failed = r.Ready, r.Failed
+		return st
+	}
 	w.gates.mu.Lock()
 	if p := w.gates.prepare; p.digest == g.contractDigest {
 		st.failed = p.failed
@@ -145,6 +150,9 @@ func (w *Workspace) architectureGateLink(g ownerGate) string {
 // a drafted architecture) is never prepared here: that takes a model turn
 // and the owner's a.
 func (w *Workspace) ensureArchitectureReview(g ownerGate, now bool) {
+	if w.attachedWindow() {
+		return // the host prepares it
+	}
 	if g.kind != decisionArchitecture || g.contractDigest == "" || w.liveArchitectureReview(g) != nil {
 		return
 	}

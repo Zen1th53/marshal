@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/crashsend"
@@ -39,18 +40,7 @@ func (w *Workspace) crashAskNow() string {
 	s.once.Do(func() {
 		go func() {
 			defer func() { _ = recover() }()
-			sender := crashAskParts.sender()
-			if sender == nil || !sender.Enabled() {
-				return
-			}
-			pending, err := sender.PendingForProject(w.providerRoot())
-			if err != nil || len(pending) == 0 {
-				return
-			}
-			s.mu.Lock()
-			s.records = pending
-			s.mu.Unlock()
-			w.requestRepaint()
+			w.readCrashQuestion()
 		}()
 	})
 	s.mu.Lock()
@@ -59,6 +49,42 @@ func (w *Workspace) crashAskNow() string {
 		return ""
 	}
 	return s.records[len(s.records)-1].ID
+}
+
+func (w *Workspace) readCrashQuestion() {
+	sender := crashAskParts.sender()
+	if sender == nil || !sender.Enabled() {
+		return
+	}
+	pending, err := sender.PendingForProject(w.providerRoot())
+	if err != nil {
+		return
+	}
+	s := &w.crashAsk
+	s.mu.Lock()
+	changed := len(s.records) != len(pending)
+	s.records = pending
+	s.mu.Unlock()
+	if changed {
+		w.requestRepaint()
+	}
+}
+
+const crashQuestionEvery = 20 * time.Second
+
+// followCrashQuestion looks for new failures in a host. It runs longer than the
+// windows whose failures it asks about.
+func (w *Workspace) followCrashQuestion(ctx context.Context) {
+	tick := time.NewTicker(crashQuestionEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			w.readCrashQuestion()
+		}
+	}
 }
 
 // chooseCrashReports answers the question: the line goes at once, the

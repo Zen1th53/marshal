@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -54,9 +56,12 @@ func TestConversationIsReadFromTheJournal(t *testing.T) {
 	driver.Say("the answer")
 	driver.Finish()
 	chat.received("two")
-	driver.Finish()
+	driver.FinishUsing(84, 2000)
 	chat.idle()
 	all := read(h, control.ReadJournal{})
+	if end := all.Records[len(all.Records)-1]; end.Kind != "result" || end.Usage == nil || *end.Usage.OutputTokens != 84 || *end.Usage.ModelTime != 2*time.Second {
+		t.Fatalf("what the driver measured is kept as %+v", end)
+	}
 	if more := read(h, control.ReadJournal{After: page.Next}); more.Reset != "" || len(more.Records) != int(all.Head-page.Next.Seq) {
 		t.Fatalf("read on: %+v", more)
 	}
@@ -72,11 +77,14 @@ func TestConversationIsReadFromTheJournal(t *testing.T) {
 
 	h = serveTestHost(t, root)
 	again := read(h, control.ReadJournal{After: all.Next})
+	if all.Generation == 0 || again.Generation != all.Generation {
+		t.Fatalf("process %d is %d after a restart", all.Generation, again.Generation)
+	}
 	if again.Reset != control.JournalResetEpoch || again.Head != all.Head || len(again.Records) != len(all.Records) {
 		t.Fatalf("after a restart: %+v", again)
 	}
 	for i, r := range again.Records {
-		if old := all.Records[i]; r.Seq != uint64(i)+1 || r.Text != old.Text || r.Kind != old.Kind || r.State != old.State {
+		if old := all.Records[i]; r.Seq != uint64(i)+1 || r.Text != old.Text || r.Kind != old.Kind || r.State != old.State || r.OtherModel != old.OtherModel || !reflect.DeepEqual(r.Usage, old.Usage) {
 			t.Fatalf("record %d was %+v and is %+v", i, old, r)
 		}
 	}

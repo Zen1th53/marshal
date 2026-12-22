@@ -25,11 +25,11 @@ type CommandHandler struct {
 	memoryReads operatorMemoryReadState
 	// Priority commands can cancel an offer while the ordinary lane is running.
 	pendingUpdate atomic.Pointer[update.Release]
-	// Every lane advances the sequence, so an intervening command cancels a
-	// report confirmation without accessing the ordinary lane's report.
-	commandSequence atomic.Uint64
+	// What the owner of this window was asked to confirm, and the owners of the
+	// windows attached to this one.
+	confirmations
+	clients         clientConfirmations
 	report          *tuiReport
-	cancelPreview   atomic.Pointer[runCancelPreview]
 	workControlMu   sync.Mutex
 	stoppedMarshal  string
 	stoppedDispatch string
@@ -52,7 +52,10 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 	parts := strings.Fields(line)
 	cmd := strings.ToLower(parts[0])
-	sequence := h.commandSequence.Add(1)
+	if answer, err, handled := h.inHost(ctx, rawLine); handled {
+		return answer, err
+	}
+	sequence := h.asked(ctx).commandSequence.Add(1)
 	if cmd != "/update" {
 		h.pendingUpdate.Store(nil)
 	}
@@ -60,7 +63,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	// it or withdrawn by any other command, so a confirm typed later cannot
 	// cancel a goal the person stopped asking about.
 	if h.ws != nil && !(cmd == "/goal" && len(parts) == 3 && strings.EqualFold(parts[1], "cancel") && strings.EqualFold(parts[2], "confirm")) {
-		h.ws.askGoalCancel(nil)
+		h.askGoalCancel(ctx, nil)
 	}
 	// Backup paths may contain spaces; parse argv rather than splitting them.
 	if cmd == "/backup" {
@@ -376,10 +379,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.handleNeutral(ctx, "apply", parts[1:], line)
 
 	case "/sessions":
-		if len(parts) != 1 {
-			return "Usage: /sessions", nil
-		}
-		return h.handleSessionInventory(ctx, "")
+		return h.handleSessions(ctx, parts[1:])
 
 	case "/fork":
 		return h.handleNeutral(ctx, "fork", parts[1:], line)

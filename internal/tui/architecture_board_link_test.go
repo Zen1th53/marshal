@@ -125,10 +125,7 @@ func TestArchitectureCardLinkCachesUntilTheGateOrBoardChanges(t *testing.T) {
 	// A desktop with a browser: since 0.9.2 a card on a machine with no
 	// display (Linux CI) always links to the Board's Architecture, review
 	// or not (architectureNoDisplay), so the link would outlive the review.
-	// (displaySeams, inlined: its file builds on Linux only.)
-	origOS, origEnv := v2GOOS, v2Getenv
-	t.Cleanup(func() { v2GOOS, v2Getenv = origOS, origEnv })
-	v2GOOS, v2Getenv = "darwin", func(string) string { return "" }
+	displaySeams(t, "darwin", nil)
 	w := emptyBoardWorkspace(t)
 	t.Cleanup(w.Close)
 	g := ownerGate{kind: decisionArchitecture, key: "architecture-1", contractDigest: "draft"}

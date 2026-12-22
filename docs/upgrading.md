@@ -8,7 +8,8 @@ These things work differently:
 - **Single keys** such as `w` or `y` need `Tab` first in the Console, because it starts in the line to the Marshal.
 - **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once.
 - **Antigravity cannot be the Marshal in this version.** If a project has it saved, choose Claude Code or Codex with **Ctrl+K → Change the Marshal**. Antigravity workers are not affected.
-- **Workers have no window of their own.** Open the task under **Work** on the Web Board to see what a worker does and what it printed.
+- **Workers have no window of their own.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
+- **`q` only leaves the terminal.** The question names the work that keeps running, and nothing stops.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
 - **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
 - **`sudo` and `doas`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
