@@ -8305,6 +8305,16 @@
       "bytes": 1402
     },
     {
+      "path": "internal/cli/setup_wrap.go",
+      "sha256": "e6280493037c4654911c19ddc9c98363404e2dae49f192898b604a5749f2a484",
+      "bytes": 1414
+    },
+    {
+      "path": "internal/cli/setup_wrap_test.go",
+      "sha256": "696efa94ad06b1a818a58090602f7b4a074a8fd4b0cccf8e49930e1d4e45cf1e",
+      "bytes": 3550
+    },
+    {
       "path": "internal/cli/started_repository_activity_test.go",
       "sha256": "fd84a27cecb84015e7bfcf5a34f1d0263e33d9dbdd5faaa776e2baa3b2ab3547",
       "bytes": 1139
@@ -17370,9 +17380,19 @@
       "bytes": 12393
     },
     {
+      "path": "internal/tui/console_keys_mount_test.go",
+      "sha256": "c0749ce84e97501e8fada47dd99162535745da3136c571eca7e07c717c8ce91b",
+      "bytes": 6342
+    },
+    {
       "path": "internal/tui/console_manual_delivery_test.go",
       "sha256": "96e23cbb199a3039102edfa89775fd23be2babc69d25190cc6dfc2e464c7e752",
       "bytes": 1232
+    },
+    {
+      "path": "internal/tui/console_notice.go",
+      "sha256": "f6f9336480f11434cbec1a693d3f8150358f7a8ce0791899f0c1a096258a6568",
+      "bytes": 1670
     },
     {
       "path": "internal/tui/console_owner_test.go",
