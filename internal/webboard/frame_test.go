@@ -545,6 +545,10 @@ var retained = map[string]string{
 	"FirstUse.guidance":                  "optional verified guidance for the first-use card",
 	"SetupGuidance.copyCommand":          "copy target for the first-use card",
 
+	"ConsoleStatus.repository": "drawn by console-status.js in the branch element",
+	"StatusBranch.added":       "drawn by console-status.js in the branch element",
+	"StatusBranch.pullRequest": "drawn by console-status.js in the branch element",
+
 	// The page draws these as its conversation view moves to the host.
 	"Frame.conversation":                  "what the host knows about the conversation, for the page's queue, status line and pickers",
 	"Conversation.oldest":                 "where earlier pages of the conversation go on",
