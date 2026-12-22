@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -268,6 +269,9 @@ func (s *MarshalService) manualWorktreeLocation(worktree, taskID string) string 
 
 func onlyManualCancellation(err error) bool {
 	switch e := err.(type) {
+	case *exec.ExitError:
+		// The stop also kills the helper process that ran, such as Git.
+		return e.ProcessState != nil && !e.Exited()
 	case interface{ Unwrap() []error }:
 		for _, child := range e.Unwrap() {
 			if !onlyManualCancellation(child) {
