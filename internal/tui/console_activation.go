@@ -194,6 +194,12 @@ func (w *Workspace) homeThread() *consoleThread {
 }
 
 func (w *Workspace) handleDockedChatKey(ctx context.Context, event KeyEvent) bool {
+	if (event.Type == KeyAltM || event.Type == KeyAltP) && !(w.nativeChatShown() && w.nativeChatFocused()) {
+		// Outside the chat's input this is Esc and a letter typed at once.
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc, Raw: event.Raw[:1], At: event.At})
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: rune(event.Raw[1]), Raw: event.Raw[1:], At: event.At})
+		return true
+	}
 	if w.palette == nil || w.palette.consoleStatus == nil || !w.nativeChatFocused() || w.consoleThreadCurrent() == nil {
 		return w.handleNativeChatKey(ctx, event)
 	}
@@ -213,6 +219,13 @@ func (w *Workspace) handleDockedChatKey(ctx context.Context, event KeyEvent) boo
 	// leaving the chat. Give the popup its scrolling and dismissal keys.
 	if event.Type != KeyF11 && w.boardAnswerText() != "" && w.handleBoardAnswerKey(event) {
 		return true
+	}
+	switch event.Type {
+	case KeyUp, KeyDown, KeyPgUp, KeyPgDn, KeyTab:
+		// The other keys come to the menus through the chat's own handler.
+		if w.composerKey(ctx, event) {
+			return true
+		}
 	}
 	if event.Type == KeyTab {
 		// Park the native draft in its own editor. Tab back only restores

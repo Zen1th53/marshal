@@ -2,6 +2,8 @@
 package console
 
 import (
+	"strings"
+
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/rivo/uniseg"
@@ -221,4 +223,37 @@ func (v ThreadView) fit(s string, w int) string {
 		}
 	}
 	return s
+}
+
+// FactsPart is one part of the line about the provider and the place it works
+// in. When the line is too short, whole parts leave, the highest Drop first.
+type FactsPart struct {
+	Text string
+	Drop int
+}
+
+// FactsLine puts the parts in one line of at most Cols cells. Only the last part
+// that is left is ever cut.
+func (v ThreadView) FactsLine(parts []FactsPart) string {
+	var kept []FactsPart
+	for _, p := range parts {
+		if p.Text = strings.Join(strings.Fields(threadClean(displayText(p.Text))), " "); p.Text != "" {
+			kept = append(kept, p)
+		}
+	}
+	for {
+		texts := make([]string, len(kept))
+		drop := 0
+		for i, p := range kept {
+			texts[i] = p.Text
+			if p.Drop > kept[drop].Drop {
+				drop = i
+			}
+		}
+		line := strings.Join(texts, v.glyph(" · ", " - "))
+		if len(kept) < 2 || uniseg.StringWidth(line) <= v.Cols {
+			return v.fit(line, max(0, v.Cols))
+		}
+		kept = append(kept[:drop], kept[drop+1:]...)
+	}
 }
