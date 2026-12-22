@@ -772,7 +772,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		return MarshalDispatch{}, err
 	}
 	if !skipChecks && len(t.Checks) > 0 {
-		go s.checkDispatchBaseline(context.WithoutCancel(ctx), runID, run, *t)
+		task := *t
+		s.ownedChecks().start(ctx, func(ctx context.Context) { s.checkDispatchBaseline(ctx, runID, run, task) })
 	}
 	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline, codexHomeID: codexHomeID}, nil
 }
