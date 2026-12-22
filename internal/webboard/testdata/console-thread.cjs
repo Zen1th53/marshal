@@ -501,5 +501,128 @@ assert.doesNotMatch(JSON.stringify(element, (k, v) => k === "parentNode" ? undef
   view.dispose();
 }
 
+// Only a turn sent from this page has a clock. It runs from the send time,
+// stops with the reply, and never states a time the page did not see.
+function timed(first) {
+  const env = {document, ResizeObserver, now: 1000000, ticks: new Map(), ids: 0};
+  env.Date = {now: () => env.now};
+  env.setInterval = (fn, ms) => { assert.equal(ms, 1000); env.ticks.set(++env.ids, fn); return env.ids; };
+  env.clearInterval = id => { assert.ok(env.ticks.delete(id)); };
+  const view = vm.runInNewContext(script + "\ncreateConsoleThread()", env);
+  const rows = view.element.children[1].firstChild;
+  const turns = [];
+  const at = {...view, env, turns, live: view.element.children[3],
+    show: (extra = {}) => view.update({available: true, turns, ...extra}),
+    pass(seconds) { env.now += seconds * 1000; for (const fn of [...env.ticks.values()]) fn(); },
+    times: () => rows.children.filter(r => r.className === "ct-time").map(r => r.textContent)};
+  if (first) turns.push(first);
+  return at;
+}
+const say = (id, prompt, state = "running") => ({id, prompt, state});
+{
+  const t = timed(say("old", "go on", "complete"));
+  t.show();
+  t.pass(60);
+  assert.deepEqual(t.times(), [], "a turn from before a reload has no time");
+  t.sent("  go\n on ");
+  t.pass(3);
+  t.show();
+  assert.equal(t.env.ticks.size, 0, "nothing to count before the reply");
+  const mine = say("mine", "go on", "queued");
+  t.turns.push(mine);
+  t.show();
+  assert.deepEqual(t.times(), []);
+  mine.state = "running";
+  t.show();
+  assert.deepEqual(t.times(), ["Elapsed 00:03"], "counted from the send, not from the first frame");
+  t.pass(4);
+  assert.deepEqual(t.times(), ["Elapsed 00:07"]);
+  mine.blocks = [{id: "1", kind: "text", text: "Hi", state: "streaming"}];
+  t.show();
+  t.show();
+  assert.equal(t.env.ticks.size, 1, "one timer, however many frames");
+  t.pass(58);
+  assert.deepEqual(t.times(), ["Elapsed 01:05"]);
+  t.pass(3600);
+  assert.deepEqual(t.times(), ["Elapsed 1:01:05"]);
+  mine.state = mine.blocks[0].state = "complete";
+  t.show();
+  assert.equal(t.env.ticks.size, 0);
+  t.pass(30);
+  t.show();
+  assert.deepEqual(t.times(), ["Took 1:01:05"]);
+  assert.doesNotMatch(t.live.writes.join(), /Elapsed|Took/, "a clock is not read aloud");
+  // A later reply does not touch it, and its own failure is timed as well.
+  t.sent("next");
+  t.turns.push(say("next", "next"));
+  t.show();
+  t.pass(2);
+  t.turns.at(-1).state = "failed";
+  t.show();
+  assert.deepEqual(t.times(), ["Took 1:01:05", "Took 00:02"]);
+  t.turns.shift();
+  t.turns.shift();
+  t.show();
+  assert.deepEqual(t.times(), ["Took 00:02"]);
+}
+{
+  // The first message of a chat, before any conversation exists.
+  const t = timed();
+  t.show({available: false});
+  t.sent("hello");
+  t.show({available: false});
+  t.pass(5);
+  t.turns.push(say("a", "hello", "complete"), say("b", "hello"));
+  t.show();
+  assert.deepEqual(t.times(), ["Elapsed 00:05"]);
+  t.dispose();
+  assert.equal(t.env.ticks.size, 0, "disposal left a timer");
+}
+{
+  // Not taken, somebody else's turn, or masked words: no time.
+  const t = timed(say("old", "x", "complete"));
+  t.show();
+  t.sent("mine")();
+  t.turns.push(say("1", "mine"));
+  t.show();
+  t.sent("mine");
+  t.turns.push(say("2", "from the terminal", "complete"), say("3", "mine"));
+  t.show();
+  t.sent("token secret");
+  t.turns.push(say("4", "token ***"));
+  t.show();
+  assert.deepEqual(t.times(), []);
+  // Refused, or an outcome that is not known.
+  for (const state of ["refused", "unavailable"]) {
+    t.sent(state);
+    t.turns.push(say(state, state));
+    t.show();
+    assert.equal(t.times().length, 1);
+    t.turns.at(-1).state = state;
+    t.show();
+    assert.deepEqual(t.times(), []);
+  }
+}
+for (const gap of ["lost", "resync", "unavailable"]) {
+  const t = timed(say("old", "x", "complete"));
+  t.show();
+  const drop = () => gap === "lost" ? t.lost() : t.show(gap === "resync" ? {resync: true} : {available: false});
+  t.sent("one");
+  t.turns.push(say("one", "one"));
+  t.show();
+  t.pass(2);
+  drop();
+  assert.deepEqual(t.times(), [], gap);
+  assert.equal(t.env.ticks.size, 0, gap);
+  t.pass(8);
+  t.show();
+  assert.deepEqual(t.times(), ["Elapsed 00:10"], "still running after " + gap);
+  drop();
+  t.pass(8);
+  t.turns.at(-1).state = "complete";
+  t.show();
+  assert.deepEqual(t.times(), [], "the end passed unseen: " + gap);
+}
+
 dispose();
 assert.ok(observers[0].disconnected);

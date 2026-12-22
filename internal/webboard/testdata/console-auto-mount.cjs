@@ -41,7 +41,9 @@ function board() {
   frame.plan = {title: "Build the parser", stages: [{name: "build", state: "current"}]};
   p.show();
   const buttons = label => shell.all("button").filter(b => !b.closest("[hidden]") && b.textContent === label);
-  return Object.assign(p, {get, auto, feedback, ids, buttons, button: label => buttons(label)[0],
+  // The attention module loads with the Console, card or no card.
+  const autoImports = () => p.imports.filter(path => path === "/console-auto-adapter.js").length;
+  return Object.assign(p, {autoImports, get, auto, feedback, ids, buttons, button: label => buttons(label)[0],
     async enter() { p.go("#console"); await p.ready(); }});
 }
 
@@ -53,11 +55,11 @@ test("only an active Auto goal mounts, from the latest frame, and exit restores 
   p.frame.console.mode = "manual";
   p.show();
   await p.enter();
-  assert.equal(p.imports.length, 0);
+  assert.equal(p.autoImports(), 0);
   p.frame.console.mode = "auto";
   p.frame.console.run = "ready";
   p.show();
-  assert.equal(p.imports.length, 0);
+  assert.equal(p.autoImports(), 0);
   p.frame.console.run = "working";
   p.show();
   p.go("#home");
@@ -67,7 +69,7 @@ test("only an active Auto goal mounts, from the latest frame, and exit restores 
   p.show();
   await p.enter();
   assert.equal(p.auto.querySelector("h3").textContent, "New title");
-  assert.equal(p.imports.length, 1);
+  assert.equal(p.autoImports(), 1);
   const stop = p.button("Stop");
   stop.focus();
   for (const id of p.ids) assert.ok(p.feedback.contains(p.get(id)));

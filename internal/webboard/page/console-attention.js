@@ -11,6 +11,9 @@
 // Result or journal receipt (including confirm), not a preview or HTTP success.
 // Keep the promise open through receipt recovery. Return null only for
 // cancellation before dispatch. No automatic resubmission.
+//
+// mountNotify(menu) adds the "Notify me" switch. Optional
+// controller.reveal() brings the card's view to the front.
 export function createAttention(root, controller) {
   const doc = root.ownerDocument;
   let current;
@@ -28,15 +31,18 @@ export function createAttention(root, controller) {
 
   function update(frame, {review, warning} = {}) {
     const projection = frame?.console;
+    if (projection) front = show;
     notice.textContent = projection?.mode === "manual" && warning?.reason && warning.reading && warning.suggestion
       ? [warning.reason, warning.reading, warning.suggestion].join(" · ") : "";
     const attention = projection?.attention;
     if (!attention) {
+      if (projection) arrived(doc, frame, null);
       current = null;
       slot.replaceChildren();
       return;
     }
     const model = selection(frame, attention.kind, review, controller);
+    arrived(doc, frame, model);
     const count = attention.remaining > 0 ? "1 of " + (attention.remaining + 1) : "";
     // A token rotation alone is not resolution. Keep the same editor, selection
     // and scroll position. Invalidate a partially typed shortcut on rotation.
@@ -49,6 +55,11 @@ export function createAttention(root, controller) {
     current.refresh(frame, count, model);
     slot.replaceChildren(current.card);
     if (inside) current.card.focus({preventScroll: true});
+  }
+
+  function show() {
+    controller.reveal?.();
+    current?.card.focus();
   }
 
   function cardView(model, frame) {
@@ -376,7 +387,114 @@ export function createAttention(root, controller) {
     return {card, identity: model.identity, refresh};
   }
 
-  return {update, destroy() { current = null; root.replaceChildren(); }};
+  return {update, destroy() {
+    if (front === show) front = null;
+    current = null;
+    root.replaceChildren();
+  }};
+}
+
+// ---- browser notices. They outlive a card and its mount, so that a new
+// chat, a reconnect or another project does not announce a card twice.
+
+const notifyKey = "marshal-board-notify";
+let front = null;  // shows the current card of the mounted view
+let seen = null;   // the card this page showed or announced last
+let note = null;   // the open notice
+let control = null; // the menu's switch
+
+function permission() {
+  return typeof Notification === "undefined" ? "" : Notification.permission;
+}
+function wanted() {
+  try { return localStorage.getItem(notifyKey) === "on"; } catch { return false; }
+}
+function want(on) {
+  try {
+    if (on) localStorage.setItem(notifyKey, "on");
+    else localStorage.removeItem(notifyKey);
+  } catch { /* Without storage it stays off. */ }
+}
+
+function closeNote() {
+  note?.close();
+  note = null;
+}
+
+// arrived follows every connected frame. A card that was on the screen, or
+// was announced, is not new.
+function arrived(doc, frame, model) {
+  if (note && (!doc.hidden || model?.key !== seen)) closeNote();
+  if (!model) {
+    seen = null;
+    return;
+  }
+  // An answered decision can still hold its place for a moment.
+  if (!model.key || model.key === seen) return;
+  seen = model.key;
+  if (!doc.hidden || !wanted() || permission() !== "granted") return;
+  const line = text => String(text || "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+  const project = line(frame.top?.project), title = line(model.title);
+  try {
+    const mine = note = new Notification((project ? project + ": " : "") + "Marshal waits for your answer", {
+      // A title is masked already. One with an address in it stays out.
+      body: /:\/\//.test(title) ? "" : Array.from(title).slice(0, 120).join(""),
+      // Two tabs of one Board show one notice.
+      tag: "marshal-" + digest(model.key), silent: true
+    });
+    mine.onclick = () => {
+      window.focus();
+      mine.close();
+      if (note === mine) note = null;
+      front?.();
+    };
+  } catch { /* Some mobile browsers have no page notices. */ }
+}
+
+// A short name for the card. The key itself can hold the card's words.
+function digest(text) {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+// mountNotify puts the switch above the menu's last entry. The browser is
+// asked only when the owner turns it on, and never again after a refusal.
+export function mountNotify(menu) {
+  if (!menu || !permission() || control?.parentNode === menu) return;
+  const doc = menu.ownerDocument;
+  control = doc.createElement("button");
+  control.type = "button";
+  control.className = "ca-notify";
+  control.setAttribute("role", "switch");
+  let asking = false;
+  function sync() {
+    const blocked = permission() === "denied";
+    control.setAttribute("aria-checked", String(wanted() && permission() === "granted"));
+    if (blocked) control.setAttribute("aria-disabled", "true");
+    else control.removeAttribute("aria-disabled");
+    control.textContent = blocked ? "Notify me: blocked by the browser" : "Notify me";
+  }
+  control.onclick = async () => {
+    if (asking) return;
+    if (permission() === "denied") return sync();
+    if (permission() === "granted") {
+      want(!wanted());
+      return sync();
+    }
+    asking = true;
+    try {
+      if (await Notification.requestPermission() === "granted") want(true);
+    } catch { /* Not granted. */ } finally {
+      asking = false;
+      sync();
+    }
+  };
+  // Another tab, or the browser's own settings, can change it.
+  window.addEventListener("storage", sync);
+  doc.addEventListener("visibilitychange", sync);
+  sync();
+  menu.insertBefore(control, menu.lastElementChild);
 }
 
 // Project only the selected detail. In particular, a saved answer can still
@@ -469,6 +587,13 @@ function selection(f, kind, review, controller) {
     }
   }
 
+  // What makes it another card for a notice: not its tokens, its review or
+  // a sentence that is reworded while it waits.
+  const about = d ? [d.kind, d.binding, d.revision, title] :
+    kind === "pause" && f.paused ? [f.paused.kind, f.paused.binding, f.paused.revision, title] :
+    subject ? [subject] : lines.some(Boolean) ? lines : null;
+  const key = about && JSON.stringify([f.settingsActions?.projectId, kind, about]);
+
   const details = review?.card && review.card === f.act?.card && review.details;
   const task = details && details.tasks?.find(t => t.task === review.task);
   if (task) {
@@ -485,5 +610,5 @@ function selection(f, kind, review, controller) {
   const identity = JSON.stringify([kind, f.console.mode, f.act?.card, subject, d?.revision, d?.binding,
     d?.plan?.digest, title, lines, details?.scope, task?.result, diffId,
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
-  return {identity, title, lines: lines.filter(Boolean), editable, actions, diffId};
+  return {identity, key, title, lines: lines.filter(Boolean), editable, actions, diffId};
 }

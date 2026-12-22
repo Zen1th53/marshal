@@ -371,7 +371,7 @@
     routeFeedback(inConsole);
     $("board-shell").hidden = inConsole;
     $("console-shell").hidden = !inConsole;
-    if (!frame) document.title = inConsole ? "Marshal Console" : "Marshal Board";
+    if (!frame) document.title = "Marshal Board";
     if (inConsole && !frame) renderConsole(null);
     if (route.name !== "team") teamLimitsAsked = false;
     sections.forEach(function (s) { $("s-" + s).hidden = s !== route.name; });
@@ -1634,7 +1634,7 @@
       }
       return;
     }
-    if (!consoleAttention && !f.console?.attention) {
+    if (!consoleAttention && !f.console) {
       if (slot.textContent) slot.textContent = "";
       return;
     }
@@ -1661,7 +1661,6 @@
     if (consoleAttention && (attentionProject !== project || attentionOwner !== !!f.act ||
         (launch && attentionLaunch && launch !== attentionLaunch))) disposeConsoleAttention();
     if (!consoleAttention) {
-      if (!f.console?.attention) return;
       attentionProject = project;
       attentionOwner = !!f.act;
       consoleAttention = attentionModule.mountConsoleAttention(slot, {
@@ -1708,9 +1707,20 @@
     return state ? sentence(state.toLowerCase()) : "Marshal Console";
   }
 
+  // consoleTitle is the browser tab's: what waits, else whether Marshal works.
+  function consoleTitle(f) {
+    if (!$("offline").hidden) return "Disconnected · Marshal";
+    var c = f && f.console || {}, left = c.attention && c.attention.remaining;
+    if (c.attention) return (left > 0 ? left + 1 + " need you" : left === 0 ? "1 needs you" : "Needs you") + " · Marshal";
+    var turn = (f && f.thread && f.thread.turns || []).slice(-1)[0];
+    return (c.run === "planning" || c.run === "working" || turn && (turn.state === "running" || turn.state === "streaming") ?
+      "Working · " : "") + "Marshal";
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var calm = withoutEmptyAttention(f), lead = consoleLead(calm);
+    document.title = consoleTitle(calm);
     var project = f && f.top.project;
     var empty = f && offline.hidden && f.screen === "ready" && !f.top.run && !f.top.inbox &&
       !f.decision && !f.paused && !f.lastRun && !f.nowLine.chatPrompt && !f.nowLine.chatStartup &&
@@ -1744,7 +1754,7 @@
     setText("t-project", (t.project || "–") + (mode ? " · " + mode : ""));
     setText("t-run", t.run ? "· " + runLabel(t.run) : "");
     chip($("t-state"), t.state || "–", t.stateTone);
-    document.title = titleRoute + " · " + (t.state ? t.state + " · " : "") + (t.project || "Marshal") + " · Marshal Board";
+    if (route.name !== "console") document.title = titleRoute + " · " + (t.state ? t.state + " · " : "") + (t.project || "Marshal") + " · Marshal Board";
     var n = f.nowLine, pill = $("you-pill");
     var asked = asksOwner(f);
     var needs = !n.fromYouOK;

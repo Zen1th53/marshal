@@ -104,11 +104,15 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
         board.rememberSetting(body);
         sessionStorage.setItem(board.settingSubmitted, body.requestId);
         session.cancelPreview = null;
-        const receipt = await board.settingPost(body).catch(() => null);
+        // The message leaves the page here, so its reply is timed from here.
+        const withdraw = thread.sent(draft);
+        let receipt = await board.settingPost(body).catch(() => null);
         if (receipt?.requestId !== body.requestId && owns(body)) {
-          return await reconcile(body, await board.settingReceipt(body).catch(() => null));
+          receipt = await board.settingReceipt(body).catch(() => null);
         }
-        return await reconcile(body, receipt);
+        const result = await reconcile(body, receipt);
+        if (!result.accepted) withdraw();
+        return result;
       } finally {
         session.cancelPreview = null;
       }
@@ -135,6 +139,8 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (frame) {
       view.thread.element.hidden = view.composer.element.hidden = !project;
       if (project) view.thread.update(frame.thread || {available: false});
+    } else {
+      view.thread.lost();
     }
     // run/stop controls work, not an individual reply. There is no queue
     // mutation capability. Streaming and queued turns come from Thread only.

@@ -7,6 +7,10 @@
 //     blocks: [{id, kind: "text" | "tool_use", state, text}]}]}
 // Keys are opaque strings (encode uint64 block IDs losslessly). On a gap
 // supply the projected prefix with resync until an authoritative rebuild.
+// Only a message sent from this page has a clock: call sent(text) as it
+// leaves, and the function it returns if it was not taken. Call lost() when
+// the connection drops. A turn from elsewhere, or from before a reload, has
+// no known start and shows no time.
 function createConsoleThread() {
   "use strict";
 
@@ -142,6 +146,20 @@ function createConsoleThread() {
     }};
   }
 
+  function clock() {
+    const row = node("li", "ct-time");
+    const content = document.createTextNode("");
+    row.append(content);
+    return { row, text() { return content.data; }, render(text) { write(content, text); }};
+  }
+
+  function duration(ms) {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    const pad = n => String(n).padStart(2, "0");
+    const hours = Math.floor(seconds / 3600);
+    return (hours ? hours + ":" : "") + pad(Math.floor(seconds / 60) % 60) + ":" + pad(seconds % 60);
+  }
+
   const element = node("div", "console-thread");
   const notice = node("div", "ct-notice");
   notice.setAttribute("role", "status");
@@ -233,6 +251,91 @@ function createConsoleThread() {
     if (observer) observer.disconnect();
     if (resizeTarget) resizeTarget.removeEventListener("resize", onResize);
     observer = resizeTarget = null;
+    running = [];
+    tick();
+  }
+
+  // The clock of each turn sent from this page: {at} its send time, {took}
+  // once its end was seen, {lost} while an end could pass unseen.
+  const clocks = new Map();
+  let outgoing = [];  // sent, and not in the conversation yet
+  let known = null;   // the turns shown last, or null when that is unknown
+  let running = [];   // the clocks on screen that still move
+  let ticker = null;
+
+  // The chat takes line breaks and other controls as spaces.
+  function plain(text) {
+    return text.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+  }
+
+  function sent(text) {
+    const mark = {text: plain(text), at: Date.now()};
+    outgoing.push(mark);
+    return () => { outgoing = outgoing.filter(m => m !== mark); };
+  }
+
+  function lost() {
+    for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
+    if (!running.length) return;
+    for (const {key, view} of running) {
+      view.row.remove();
+      rows.delete(key);
+    }
+    running = [];
+    tick();
+    onResize();
+  }
+
+  function tick() {
+    for (const {view, at} of running) view.render("Elapsed " + duration(Date.now() - at));
+    if (running.length && ticker === null) ticker = setInterval(tick, 1000);
+    else if (!running.length && ticker !== null) {
+      clearInterval(ticker);
+      ticker = null;
+    }
+  }
+
+  function replying(turn) {
+    return turn.state === "running" || turn.state === "streaming";
+  }
+
+  // Bind each new turn to the message that started it. A new turn with other
+  // words is somebody else's, and then the order is no longer known.
+  function match(turns) {
+    // Without an earlier view, only the last turn can be the new one.
+    const fresh = known ? turns.filter(t => !known.has(t.id)) :
+      turns.slice(-1).filter(t => !clocks.has(t.id) && (t.state === "queued" || replying(t)));
+    for (const turn of fresh) {
+      if (!outgoing.length) break;
+      const mark = outgoing.shift();
+      if (plain(turn.prompt || "") === mark.text) clocks.set(turn.id, mark);
+      else outgoing = [];
+    }
+    known = new Set(turns.map(t => t.id));
+    for (const id of clocks.keys()) if (!known.has(id)) clocks.delete(id);
+  }
+
+  // The time under a turn, or null. An end that passed unseen has no time.
+  function timing(turn, gap) {
+    const c = clocks.get(turn.id);
+    if (!c) return null;
+    if (c.took === undefined) {
+      if (gap) {
+        c.lost = true;
+        return null;
+      }
+      if (turn.state === "queued") return null;
+      if (replying(turn)) {
+        c.lost = false;
+        return {state: "Running", at: c.at, text: "Elapsed " + duration(Date.now() - c.at)};
+      }
+      if (c.lost || !["complete", "failed", "interrupted"].includes(turn.state)) {
+        clocks.delete(turn.id);
+        return null;
+      }
+      c.took = Date.now() - c.at;
+    }
+    return {state: "", text: "Took " + duration(c.took)};
   }
 
   const rows = new Map();
@@ -274,6 +377,13 @@ function createConsoleThread() {
       const view = rows.get(key) || (kind === "tool_use" ? tool() : message(kind));
       next.set(key, {view, kind, text, state: outcome(state, kind, snapshot.resync)});
     }
+    running = [];
+    if (!snapshot.available || snapshot.resync) {
+      for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
+      known = null;
+    } else {
+      match(snapshot.turns || []);
+    }
     if (snapshot.available) {
       for (const turn of snapshot.turns || []) {
         add(turn.id, null, "prompt", turn.prompt, turn.state);
@@ -281,6 +391,13 @@ function createConsoleThread() {
           if (block.kind === "text" || block.kind === "tool_use") {
             add(turn.id, block.id, block.kind, block.text, block.state);
           }
+        }
+        const time = timing(turn, snapshot.resync);
+        if (time) {
+          const key = JSON.stringify([turn.id, null, "time"]);
+          const view = rows.get(key) || clock();
+          next.set(key, {view, kind: "time", text: time.text, state: time.state});
+          if (time.state) running.push({key, view, at: time.at});
         }
       }
     }
@@ -339,6 +456,7 @@ function createConsoleThread() {
         spoken.delete(key);
       }
     }
+    tick();
     if (busy !== wasBusy) {
       wasBusy = busy;
       list.setAttribute("aria-busy", String(busy));
@@ -369,5 +487,5 @@ function createConsoleThread() {
     }
   }
 
-  return {element, update, dispose};
+  return {element, update, sent, lost, dispose};
 }

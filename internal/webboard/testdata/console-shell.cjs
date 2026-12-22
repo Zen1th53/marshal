@@ -27,9 +27,9 @@ function page(hash = '', theme) {
   });
   const context = { fetch: async () => ({ ok: false }), document, window, location, performance, setTimeout() {}, clearTimeout() {}, setInterval() {},
     localStorage: { getItem: key => key === 'marshal-board-theme' ? theme : null } };
-  vm.runInNewContext(script.replace(/\}\)\(\);\s*$/, 'globalThis.renderConsole = renderConsole; })();'), context);
+  vm.runInNewContext(script.replace(/\}\)\(\);\s*$/, 'Object.assign(globalThis, {renderConsole, renderTop}); })();'), context);
   document.dispatchEvent(new Event('DOMContentLoaded'));
-  return { document, system, get, render: context.renderConsole,
+  return { document, system, get, render: context.renderConsole, context,
     go(next) { location.hash = next; window.dispatchEvent(new Event('hashchange')); assert.equal(location.hash, next); }
   };
 }
@@ -118,6 +118,42 @@ test('The heading is one sentence on what waits, else on what Marshal does', () 
   // The frame still names the owner, but nothing waits.
   assert.equal(lead({ run: 'needs-you', attention: { kind: 'owner' } }, { nowLine: { fromYou: 'nothing' } }), 'Nothing waits on you.');
   lead({}, { top: { state: 'NOT RUNNING' } });
+});
+
+test('The browser tab names what waits, else whether Marshal works; the Board keeps its own title', () => {
+  const p = page('#console'), title = () => p.document.title;
+  assert.equal(title(), 'Disconnected · Marshal');
+  p.get('offline').hidden = true;
+  p.render(null);
+  assert.equal(title(), 'Marshal');
+  const frame = { screen: 'running', top: { state: 'BUILDING', project: 'p' }, nowLine: { fromYouOK: true }, console: { run: 'working' } };
+  const show = (console, more) => { p.render({ ...frame, ...more, console }); return title(); };
+  const attention = remaining => ({ run: 'working', attention: { kind: 'decision', remaining } });
+  assert.equal(show(attention(1)), '2 need you · Marshal');
+  assert.equal(show(attention(0)), '1 needs you · Marshal');
+  assert.equal(show(attention()), 'Needs you · Marshal', 'an unknown count is not a number');
+  // The frame can still name the owner when nothing waits.
+  assert.equal(show({ run: 'needs-you', attention: { kind: 'owner', remaining: 0 } }, { nowLine: { fromYou: 'nothing' } }), 'Marshal');
+  for (const run of ['working', 'planning']) assert.equal(show({ run }), 'Working · Marshal');
+  for (const run of ['ready', 'paused', 'blocked', 'failed', 'done-checked']) assert.equal(show({ run }), 'Marshal');
+  for (const [state, want] of [['running', 'Working · Marshal'], ['streaming', 'Working · Marshal'], ['queued', 'Marshal'], ['complete', 'Marshal']]) {
+    assert.equal(show({ run: 'ready' }, { thread: { turns: [{ state: 'running' }, { state }] } }), want, state);
+  }
+
+  // The whole top bar runs on both routes, and only the Board's names itself.
+  for (const name of ['home', 'work', 'architecture', 'team', 'activity']) {
+    Object.assign(p.get('n-' + name), { querySelector: () => ({}), removeAttribute() {} });
+  }
+  const top = f => p.context.renderTop({ ...f, screen: 'running', nowLine: { ...f.nowLine, fromYou: 'nothing' }, top: { ...f.top, version: '' }, ready: { checks: [] }, plan: {} });
+  top({ ...frame, console: attention(2) });
+  assert.equal(title(), '3 need you · Marshal');
+  p.get('offline').hidden = false;
+  p.render(frame);
+  assert.equal(title(), 'Disconnected · Marshal', 'the last known state is not the state');
+  p.get('offline').hidden = true;
+  p.go('#home');
+  top(frame);
+  assert.equal(title(), 'Home · BUILDING · p · Marshal Board');
 });
 
 test('One menu holds what the footer row held; the column, Settings and Save layout keep their place', () => {

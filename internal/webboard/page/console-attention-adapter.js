@@ -19,7 +19,7 @@
 // Card choices spend the shown card's one-use token. Task and plan commands
 // keep the controller's preview, confirmation and receipt. Nothing is sent
 // twice, and only the next frame replaces the card.
-import {createAttention} from "./console-attention.js";
+import {createAttention, mountNotify} from "./console-attention.js";
 
 export function mountConsoleAttention(slot, board) {
   const doc = slot.ownerDocument;
@@ -49,8 +49,11 @@ export function mountConsoleAttention(slot, board) {
   host.addEventListener("click", onClick, true);
   slot.append(host);
 
+  mountNotify(doc.getElementById("console-menu"));
+
   const controller = {
     evGet: board.evGet,
+    reveal,
     refresh: board.refresh,
     cardButtons: board.cardButtons,
     decide, pause,
@@ -59,6 +62,13 @@ export function mountConsoleAttention(slot, board) {
   };
   if (board.newWorkRequest && board.previewSetting && board.settingReceipt) controller.work = work;
   const view = createAttention(root, controller);
+
+  // Another Advanced view can cover the conversation and its card.
+  function reveal() {
+    if (!host.closest("[hidden]")) return;
+    const views = doc.getElementById("console-views")?.querySelectorAll("button") || [];
+    Array.from(views).find(b => b.textContent === "Chat")?.click();
+  }
 
   function returnFocus() {
     if (origin && root.contains(origin)) origin.focus();
