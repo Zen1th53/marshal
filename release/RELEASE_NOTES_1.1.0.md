@@ -35,7 +35,7 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 
 ## Known limits
 
-- A terminal attached to `marshal serve` does not show the Marshal's question cards or the results of your orders. The Web Board does.
+- A terminal attached to `marshal serve` does not show the card about old worker records. The Web Board does.
 - Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
 - The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
 - With a snap, flatpak or unknown browser, the Board's one-use link shows in the process list for a moment.
