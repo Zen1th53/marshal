@@ -324,7 +324,7 @@ func TestConsoleWaitingNavigation(t *testing.T) {
 	if !strings.Contains(first, "1 of 2") {
 		t.Fatalf("no position:\n%s", first)
 	}
-	waitingPress(w, "z") // a stray key leaves the card
+	waitingPress(w, "9") // a stray key leaves the card
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRight})
 	second := waitingFrame(w, 120, 40)
 	if !strings.Contains(second, "2 of 2") || strings.Contains(first, "one.example") == strings.Contains(second, "one.example") {

@@ -227,6 +227,22 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 			l.wrap(ThreadScroll{}, where, "", threadDim)
 			rows = append(rows, l.rows...)
 		}
+		var numbers []string
+		for _, o := range options {
+			if o.numbered() {
+				numbers = append(numbers, o.key+" "+attentionText(o.choice.Label))
+			}
+		}
+		if len(numbers) > 0 {
+			if line := strings.Join(numbers, "   "); uniseg.StringWidth(line) <= width {
+				numbers = []string{line}
+			}
+			for _, line := range numbers {
+				add(line, threadAccent)
+			}
+			add("type the number, then enter  tab keys", threadDim)
+			return rows
+		}
 		if len(options) > 0 || len(a.current().Files) > 0 || len(a.items) > 1 {
 			add("tab keys", threadAccent)
 		}

@@ -92,6 +92,11 @@ func commandPlaceOf(line string) (name string, place commandPlace, known bool) {
 		if !bare && strings.EqualFold(words[1], "web") && !(len(words) == 2 || len(words) == 3 && words[2] == "copy") {
 			return name, place, true
 		}
+		// Without a name the settings are a list in this terminal, read from the
+		// project's store. A change goes to the host.
+		if len(words) == 2 && strings.EqualFold(words[1], "settings") {
+			return "marshal settings", runsHere, true
+		}
 	}
 	if !bare {
 		verb := name + " " + strings.ToLower(words[1])
