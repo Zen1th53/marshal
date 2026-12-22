@@ -3,13 +3,17 @@ package tui
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"maps"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 // The host watcher follows samples as long as the TUI runs. A standalone
@@ -201,6 +205,18 @@ func (h *hostWatcher) observe(ctx context.Context, observation hostwatch.Sample,
 	if h.changed != nil {
 		h.changed(changed)
 	}
+}
+
+// observation is the last reading with the rules it broke. A reading that is no
+// longer renewed says nothing about the machine now.
+func (h *hostWatcher) observation() control.HostObservation {
+	all := h.ring.Samples()
+	if len(all) == 0 || h.now().Sub(all[len(all)-1].At) > hostPolicyWindow {
+		return control.HostObservation{}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return control.HostObservation{Sample: all[len(all)-1], State: hostwatch.State{ActiveRules: maps.Clone(h.state.ActiveRules)}}
 }
 
 // window is the samples of the last hostPolicyWindow, oldest first.
@@ -608,7 +624,17 @@ func (w *Workspace) configureHostWatcher(h *hostWatcher) {
 	if h.guard == nil {
 		h.guard = &hostLaneGuard{sink: workspaceLaneCapSink{w}}
 	}
+	var warned atomic.Value
 	h.changed = func(keyChanged bool) {
+		// The Console shows the warning itself, wherever the figures are, and
+		// the figures leave out some of its rules.
+		warning := ""
+		if active := app.HostGuardStateOf(h.observation()).Warnings; len(active) > 0 {
+			warning = active[0].Reason + active[0].Reading
+		}
+		if before, _ := warned.Swap(warning).(string); before != warning && w.screenShown() {
+			w.requestRepaint()
+		}
 		// The vitals row sits on every screen, so a changed figure repaints
 		// whenever a screen is up; the Host view repaints for every sample.
 		if keyChanged && !w.vitalsInStatus() {
