@@ -452,6 +452,10 @@ func TestPaletteManualStepRuns(t *testing.T) {
 	w, _ := waitingConsole(t, true)
 	p := waitingManual(w, marshal.Queued)
 	statusPress(t, w, "\x0b", "b", "u", "i", "l", "d", "\r")
+	if got := w.GetUIState(); got.LastCommand == "/marshal build order-1" || !strings.Contains(got.LastOutput, "to build order-1") {
+		t.Fatalf("the row did not ask first: ran %q, says %q", got.LastCommand, got.LastOutput)
+	}
+	statusPress(t, w, "\r")
 	pumpUntil(t, w, "build", func() bool { return w.GetUIState().LastCommand == "/marshal build order-1" })
 
 	rows := func(change func(*marshal.Run)) (out []string) {
@@ -479,5 +483,30 @@ func TestPaletteManualStepRuns(t *testing.T) {
 	})
 	if slices.Contains(failed, "/marshal merge order-1") || !slices.Contains(failed, "/marshal review order-1") {
 		t.Errorf("a failed check offers %q", failed)
+	}
+}
+
+// A sentence typed with a Space first opens the palette and can name a
+// Manual step. It runs nothing, in either view.
+func TestPaletteManualStepsIgnoreTypedSentences(t *testing.T) {
+	for _, console := range []bool{false, true} {
+		for _, text := range []string{" build\n", " review\n", " merge\n", " merge\n\n", " build it\n"} {
+			w, _ := waitingConsole(t, true)
+			if !console {
+				typeClassic(t, w)
+			}
+			waitingManual(w, marshal.Queued, marshal.HandedIn, marshal.Accepted)
+			waitingFrame(w, 120, 40)
+			before := w.GetUIState().LastCommand
+			log := recordActions(t)
+			c := newTypingClock(t)
+			c.advance(c.now.Add(5 * time.Second))
+			if typeTimed(w, c, text, 700*time.Millisecond, 90*time.Millisecond) {
+				t.Fatalf("console=%t: typing %q quit Marshal", console, text)
+			}
+			if got := w.GetUIState().LastCommand; got != before || log.String() != "" {
+				t.Errorf("console=%t: typing %q ran %q %s", console, text, got, log.String())
+			}
+		}
 	}
 }
