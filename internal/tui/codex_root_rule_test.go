@@ -323,6 +323,14 @@ func TestCodexProjectTrust(t *testing.T) {
 			t.Fatalf("%q: %q", args, got)
 		}
 	}
+	// A profile name never leads out of the Codex home.
+	other := filepath.Join(home, "other")
+	ruleWrite(t, filepath.Join(other, "config.toml"), table("untrusted"))
+	for _, profile := range []string{"../marshal-trust-1", "..", "sub/../../marshal-trust-1"} {
+		if got := codexProjectTrust(root, other, []string{"-p", profile}); got != "untrusted" {
+			t.Fatalf("profile %q: %q", profile, got)
+		}
+	}
 }
 
 // Opening Codex, and asking for it again while it runs, leaves one rule; it

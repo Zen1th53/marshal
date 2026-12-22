@@ -16906,13 +16906,13 @@
     },
     {
       "path": "internal/tui/codex_root_rule.go",
-      "sha256": "7abb8aad042809ff6e47888b14df25405e4414138c8e3245dd838ea050d50d15",
-      "bytes": 13181
+      "sha256": "dcd6ab225aad284f607a49c86cc40bb568e0b79fe521039e489fa951d9780712",
+      "bytes": 13330
     },
     {
       "path": "internal/tui/codex_root_rule_test.go",
-      "sha256": "8e26d61580f7e45b0a263ffcd9b508c5f7261e6cf2b593c8e8ed6b419ee47e1d",
-      "bytes": 18698
+      "sha256": "036e3b59d51a614f565d7abb7240d481b010a281ebdef6cc6452385d91180479",
+      "bytes": 19096
     },
     {
       "path": "internal/tui/collaboration_pty_test.go",
@@ -23066,7 +23066,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "9cb15ca0bb70da80eec9e9f8285d936df438da5cbfc2466a1da1f4eb50cd0b9a",
+      "sha256": "7cbdca8c9cb3975e4369c27073723203b6722adcc71641e8ca696ba617825e6a",
       "bytes": 681377
     },
     {

@@ -334,7 +334,8 @@ func codexWorksElsewhere(args []string) bool {
 func codexProjectTrust(root, home string, args []string) string {
 	levels := map[string]string{}
 	readCodexTrust(filepath.Join(home, "config.toml"), levels)
-	if profile := codexProfileArg(args); profile != "" {
+	// A profile is a plain name, as in Codex: never a path out of its home.
+	if profile := codexProfileArg(args); profile != "" && !strings.Contains(profile, "..") && !strings.ContainsAny(profile, `/\`) {
 		readCodexTrust(filepath.Join(home, profile+".config.toml"), levels)
 	}
 	folders := []string{root}
