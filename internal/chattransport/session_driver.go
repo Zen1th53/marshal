@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -26,6 +27,10 @@ import (
 // result, with an EventExit; both name the turn. When Events closes while a
 // turn is running, that turn has no known outcome. Silence is never an outcome:
 // no method and no timer invents a result or answers a permission request.
+//
+// Facts. What a provider says about itself, such as its commands and models,
+// comes as an EventFacts. A driver that takes the owner's choice of a model,
+// level or mode is also a Configurer; see Configure.
 //
 // All methods can be called from different goroutines. A driver must keep
 // Events drained; a full channel holds the provider back.
@@ -72,7 +77,8 @@ type SessionRef struct{ ID string }
 type Delivery struct{ Steer TurnID }
 
 // Capabilities are the optional actions of a driver. A false field means the
-// matching method refuses with ErrUnsupported.
+// matching method refuses with ErrUnsupported. The second group has no method
+// of its own: a false field there means that the caller must not try it.
 type Capabilities struct {
 	Steer       bool // Send with Delivery.Steer
 	Interrupt   bool
@@ -80,18 +86,28 @@ type Capabilities struct {
 	Resume      bool
 	Fork        bool
 	Limits      bool
+
+	Questions     bool // questions with choices for the owner
+	Compact       bool // shortening the conversation
+	Pictures      bool // pictures in a turn
+	EmbeddedFiles bool // the text of files in a turn, apart from the message
 }
 
 // Observation is one thing a provider process did. Exactly one of Event and Ask
-// is set.
+// is set. Facts, Withdrawn and Usage add to an Event of the kind they name.
 type Observation struct {
 	Generation uint64
-	Turn       TurnID // the owner turn it belongs to, when known
-	Call       string // the provider's tool call ID, when known
+	At         time.Time // when the driver saw it; zero when it does not say
+	Turn       TurnID    // the owner turn it belongs to, when known
+	Call       string    // the provider's tool call ID, when known
 	Event      *Event
 	// Ask carries an ID made by the driver. It is unique for the driver's
 	// generations, so an answer cannot reach another request.
 	Ask *PermissionAsk
+
+	Facts     *Facts // with EventFacts
+	Withdrawn string // with EventAskWithdrawn: the ID of the request
+	Usage     *Usage // with EventResult: what the turn used; nil when unknown
 }
 
 var (
