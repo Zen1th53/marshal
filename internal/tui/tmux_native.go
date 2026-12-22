@@ -2499,9 +2499,7 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 		return false
 	}
 	draft.Pack = &pack
-	run, err := w.persistDraft(ctx, m, watchedRunID, func() (marshal.Run, error) {
-		return w.persistNativePlanningDraft(ctx, provider, service, runID, draft, marshal.Budget{})
-	})
+	run, err := w.persistNativePlanningDraft(ctx, provider, service, runID, draft, marshal.Budget{})
 	if err != nil {
 		w.marshalDraftRejected(m, watchedRunID, provider, "canonical Process 04 evidence unavailable", err)
 		return false

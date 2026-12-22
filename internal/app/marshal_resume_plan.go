@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -123,7 +124,12 @@ func (s *MarshalService) finishApprovedAmendment(ctx context.Context, runID stri
 
 // ErrPlanChangeWaits refuses a changed plan while the run has work in flight.
 // Nothing is stored: the same plan can be taken when that work ends.
-var ErrPlanChangeWaits = errors.New("the run has work in progress; the changed plan waits until it ends")
+var ErrPlanChangeWaits = errors.New("the run has work in progress and nothing was changed; publish the changed plan again when that work ends")
+
+// planChangeGrace is how long a changed plan waits for a command that holds
+// the run for a moment. A draft can be saved once per context read, so a
+// passing command must not cost the owner the change.
+const planChangeGrace = 3 * time.Second
 
 // takesPlanChange reports whether a changed plan for the same goal continues
 // this open Auto run. A draft nobody approved yet is replaced instead, and a
@@ -178,8 +184,14 @@ func (s *MarshalService) planChangeBlocked(runID string, run marshal.Run) error 
 // is woken, sees the changed revision and withdraws its card.
 func (s *MarshalService) changeOpenPlan(ctx context.Context, runID, goal string, d MarshalDraft) (marshal.Run, error) {
 	w := s.runWriter(runID)
-	if !w.mu.TryLock() {
-		return marshal.Run{}, ErrPlanChangeWaits
+	for deadline := time.Now().Add(planChangeGrace); !w.mu.TryLock(); {
+		if ctx.Err() != nil {
+			return marshal.Run{}, ctx.Err()
+		}
+		if time.Now().After(deadline) {
+			return marshal.Run{}, ErrPlanChangeWaits
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 	defer w.mu.Unlock()
 	run, rev, err := s.load(ctx, runID)

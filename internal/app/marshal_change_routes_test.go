@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -208,4 +209,21 @@ func TestDeliveryRecordsItsFinalCheck(t *testing.T) {
 		}
 	}
 	t.Fatal("the close event does not say that the final check passed")
+}
+
+// A command that holds the run for a moment does not cost the owner the
+// changed plan: a draft can be saved only once per context read.
+func TestChangedPlanWaitsOutAPassingCommand(t *testing.T) {
+	s := changeFixture(t)
+	d := addChangeTask(t, s.Model.(marshalFakeModel).draft, "c")
+	w := s.runWriter("run")
+	w.mu.Lock()
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		w.mu.Unlock()
+	}()
+	run, err := s.StartPlanningFromDraft(t.Context(), "run", "write", d, marshal.Budget{})
+	if err != nil || !run.AmendmentPendingResume {
+		t.Fatalf("the change was lost to a passing command: %+v %v", run, err)
+	}
 }

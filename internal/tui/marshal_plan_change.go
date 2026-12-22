@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"time"
@@ -14,10 +13,6 @@ import (
 // A plan the Marshal publishes while its run is still open changes that run:
 // it continues on the merged work. A second run beside the first one started
 // again from the target branch and left the first one open for ever.
-
-// planChangePoll is how often a consumed draft asks again whether the run
-// has finished the work it could not interrupt.
-const planChangePoll = time.Second
 
 const (
 	planChangeWaitsLine = "The changed plan is saved and waits: the run still has work in progress. It is taken when that work ends."
@@ -82,24 +77,6 @@ func (w *Workspace) noteDraftWaits(m *marshalSession, runID, line string) {
 	if !said {
 		w.RecordActivity(line)
 		w.holdNotice("draft waits", line+" Do not publish it again.", runID)
-	}
-}
-
-// persistDraft stores a consumed draft. Work that started on the run between
-// the check and the save is waited for: the draft file is already gone, so
-// giving up here would lose the owner's change.
-func (w *Workspace) persistDraft(ctx context.Context, m *marshalSession, runID string, save func() (marshal.Run, error)) (marshal.Run, error) {
-	for {
-		run, err := save()
-		if !errors.Is(err, app.ErrPlanChangeWaits) {
-			return run, err
-		}
-		w.noteDraftWaits(m, runID, planChangeWaitsLine)
-		select {
-		case <-ctx.Done():
-			return run, err
-		case <-time.After(planChangePoll):
-		}
 	}
 }
 
