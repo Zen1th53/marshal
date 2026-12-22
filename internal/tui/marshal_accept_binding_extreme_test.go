@@ -37,58 +37,68 @@ func TestMarshalChatCommandDropsLaunchingClaudeSession(t *testing.T) {
 	}
 }
 
-// boundChatFixture is a live tmux Marshal chat whose conversation ID was never
-// captured, holding the live MCP launch "L1" when leased.
-func boundChatFixture(t *testing.T, leased bool) (*Workspace, *activeTmuxAgent, *proposalMCPLease) {
-	t.Helper()
+// boundChatFixture is a running Marshal chat whose provider has not named the
+// conversation yet, holding the live launch "L1".
+func boundChatFixture() (*Workspace, *chatDouble, *proposalMCPLease) {
 	dir := &briefingDir{}
-	a := &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "claude", paneID: "%1", state: "working", briefingDir: dir, mcpLaunchID: "L1"}
-	w := &Workspace{tmuxActiveWins: map[string]*activeTmuxAgent{"marshal-chat": a}}
-	l := &proposalMCPLease{id: "L1", provider: "claude", dir: dir, active: leased}
+	w := &Workspace{}
+	c := holdChat(w, "claude", "", dir)
+	l := &proposalMCPLease{id: "L1", provider: "claude", dir: dir, active: true, native: true}
 	w.proposalMCP.leases = map[*briefingDir]*proposalMCPLease{dir: l}
 	w.proposalMCP.active = l
-	return w, a, l
+	return w, c, l
 }
 
 func TestBoundMarshalArchitectureSourceUsesLiveLaunch(t *testing.T) {
-	w, a, _ := boundChatFixture(t, true)
+	w, c, _ := boundChatFixture()
 	if got := w.boundMarshalArchitectureSource(); got != "launch:L1" {
-		t.Fatalf("live leased chat without a captured session: %q", got)
+		t.Fatalf("live leased chat without a named conversation: %q", got)
 	}
-	// File-dropped proposals keep needing a captured conversation.
+	// File-dropped proposals keep needing a named conversation.
 	if got := w.boundMarshalChatSession(); got != "" {
 		t.Fatalf("file proposals trusted on the launch alone: %q", got)
 	}
-	w.tmuxMu.Lock()
-	a.sessionID = "conv-1"
-	w.tmuxMu.Unlock()
+	c.setSession("conv-1")
 	if got := w.boundMarshalArchitectureSource(); got != "conv-1" {
-		t.Fatalf("captured session not preferred: %q", got)
+		t.Fatalf("named conversation not preferred: %q", got)
 	}
 }
 
 func TestBoundMarshalArchitectureRefusalsSayWhatIsMissing(t *testing.T) {
+	const unbound = "neither a conversation ID nor a live proposal connection"
 	cases := []struct {
 		name string
-		set  func(w *Workspace, a *activeTmuxAgent, l *proposalMCPLease)
+		set  func(w *Workspace, l *proposalMCPLease)
 		want string
 	}{
-		{"no chat", func(w *Workspace, _ *activeTmuxAgent, _ *proposalMCPLease) { w.tmuxActiveWins = nil }, "The Marshal chat is not running."},
-		{"ended", func(_ *Workspace, a *activeTmuxAgent, _ *proposalMCPLease) { a.state = "done" }, "The Marshal chat has ended."},
-		{"no launch", func(_ *Workspace, _ *activeTmuxAgent, l *proposalMCPLease) { l.active = false }, "neither its conversation ID nor a live proposal connection"},
-		{"foreign launch", func(_ *Workspace, a *activeTmuxAgent, _ *proposalMCPLease) { a.mcpLaunchID = "L0" }, "neither its conversation ID nor a live proposal connection"},
-		{"replaced pane", func(_ *Workspace, a *activeTmuxAgent, _ *proposalMCPLease) { a.briefingDir = &briefingDir{} }, "neither its conversation ID nor a live proposal connection"},
-		{"mcp unavailable", func(_ *Workspace, a *activeTmuxAgent, _ *proposalMCPLease) { a.state = "mcp-unavailable" }, "MARSHAL connection is unavailable"},
+		{"no chat", func(w *Workspace, _ *proposalMCPLease) { w.chat.tr = nil }, "The Marshal chat is not running."},
+		{"ended", func(w *Workspace, _ *proposalMCPLease) { w.chat.status = "exited: signal" }, "The Marshal chat has ended."},
+		{"no launch", func(_ *Workspace, l *proposalMCPLease) { l.active = false }, unbound},
+		{"replaced launch", func(w *Workspace, _ *proposalMCPLease) {
+			w.proposalMCP.active = &proposalMCPLease{id: "L0", provider: "claude", dir: &briefingDir{}, active: true, native: true}
+		}, unbound},
+		{"replaced chat", func(w *Workspace, _ *proposalMCPLease) { w.chat.dir = &briefingDir{} }, unbound},
+		{"another provider", func(w *Workspace, _ *proposalMCPLease) { w.chat.provider = "codex" }, unbound},
 	}
 	for _, c := range cases {
-		w, a, l := boundChatFixture(t, true)
-		c.set(w, a, l)
+		w, _, l := boundChatFixture()
+		c.set(w, l)
 		source, err := w.boundMarshalArchitectureBinding()
 		if source != "" || err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Fatalf("%s: %q %v", c.name, source, err)
 		}
-		if strings.Contains(err.Error(), "Open the Marshal chat in your terminal, then") {
-			t.Fatalf("%s: stale refusal %v", c.name, err)
-		}
+	}
+}
+
+// An earlier version's chat window never holds a launch: only the chat Marshal
+// launched itself can propose or accept.
+func TestAChatWindowOfAnEarlierVersionIsNotBound(t *testing.T) {
+	w := &Workspace{}
+	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", role: "marshal-chat", provider: "claude", state: "working", sessionID: "conv-1"}}
+	if source, err := w.boundMarshalArchitectureBinding(); source != "" || err == nil {
+		t.Fatalf("an old window is bound: %q %v", source, err)
+	}
+	if session := w.boundMarshalChatSession(); session != "" {
+		t.Fatalf("an old window's proposals are trusted: %q", session)
 	}
 }

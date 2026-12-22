@@ -278,8 +278,8 @@ func TestNativeChatReceivesMarshalDecisionRequests(t *testing.T) {
 	for pid, p := range w.permissions.build.pending {
 		if p.request.Key() == req.Key() {
 			id = pid
-			if p.paneID != nativeChatPane || p.provider != "claude" {
-				t.Errorf("pending decision bound to %q/%q", p.paneID, p.provider)
+			if p.provider != "claude" || !p.delivered || p.uncertain {
+				t.Errorf("pending decision for %q, delivered %v, uncertain %v", p.provider, p.delivered, p.uncertain)
 			}
 		}
 	}
@@ -394,8 +394,8 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 		t.Fatal(err)
 	}
 	launch := w.proposalLaunchID()
-	if launch == "" || w.tmuxActiveWins["marshal-chat"] != nil {
-		t.Fatal("expected a native proposal lease without a tmux chat")
+	if launch == "" {
+		t.Fatal("the chat holds no live launch")
 	}
 	// The fake is a fresh conversation without a provider ID. The live
 	// launch must suffice to bind the browser acceptance for this draft.

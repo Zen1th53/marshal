@@ -76,7 +76,7 @@ func TestProcess05HeldLeaseBorrowFencesCompletionAndRevocation(t *testing.T) {
 	ctx, expire := w.privateProposalMCPApplyContext(t.Context(), requests[0])
 	proof := ctx.Value(privateHeldProposalLeaseKey{}).(*privateHeldProposalLease)
 	// Stop the borrower inside real lease validation, after it owns the proof.
-	w.tmuxMu.Lock()
+	w.chat.mu.Lock()
 	borrowed := make(chan bool, 1)
 	go func() { _, _, _, live := w.privateProcess05ResumeLease(ctx); borrowed <- live }()
 	deadline := time.Now().Add(3 * time.Second)
@@ -91,7 +91,7 @@ func TestProcess05HeldLeaseBorrowFencesCompletionAndRevocation(t *testing.T) {
 		}
 	}
 	if !acquired {
-		w.tmuxMu.Unlock()
+		w.chat.mu.Unlock()
 		expire()
 		_ = finish(false, nil)
 		t.Fatal("borrow did not reach lease validation barrier")
@@ -102,14 +102,14 @@ func TestProcess05HeldLeaseBorrowFencesCompletionAndRevocation(t *testing.T) {
 	go func() { w.revokeProposalLease(lease); close(revoked) }()
 	select {
 	case <-finished:
-		w.tmuxMu.Unlock()
+		w.chat.mu.Unlock()
 		t.Fatal("application unlocked authority before retained-context borrow finished")
 	case <-revoked:
-		w.tmuxMu.Unlock()
+		w.chat.mu.Unlock()
 		t.Fatal("revocation raced a held lease borrow")
 	case <-time.After(20 * time.Millisecond):
 	}
-	w.tmuxMu.Unlock()
+	w.chat.mu.Unlock()
 	if !<-borrowed {
 		t.Fatal("live guarded borrow lost its exact lease")
 	}
@@ -166,7 +166,6 @@ func TestProcess05ApprovalAskedOnce(t *testing.T) {
 func TestProcess05ApprovalAppliedAfterTheRevisionMoved(t *testing.T) {
 	w, original := process05QuestionFrontierFixture(t, false, false)
 	cfg := bindWorkspaceMCP(t, w)
-	fakeCodexDecisionPane(t, "pasted")
 	approvalID := strings.TrimPrefix(original[0].Object, "/marshal approve-task ")
 	if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: approvalID, who: "MARSHAL runtime"}); err != nil {
 		t.Fatal(err)

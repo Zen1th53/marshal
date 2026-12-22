@@ -93,7 +93,7 @@ func TestBrowserAcceptSurvivesChatRestartAndIdenticalResubmission(t *testing.T) 
 	authorizeTestMemory(t, w, cfg, true)
 
 	// The Board restarts the Marshal chat: a new launch.
-	w.retireProposalMCPForResume(w.tmuxActiveWins["marshal-chat"])
+	w.retireProposalMCPForResume(first.dir)
 	w.chatRestarted()
 	cfg = bindWorkspaceMCP(t, w)
 	live := w.proposalMCP.active

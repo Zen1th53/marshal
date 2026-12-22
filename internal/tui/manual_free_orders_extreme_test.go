@@ -18,7 +18,7 @@ import (
 // the session's reservation stops it, and follow-up orders join the run.
 func TestManualOrderAdmittedWhileStagesAndBuildsRun(t *testing.T) {
 	w, _ := manualChatLease(t)
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	manualTestModel(t, w)
 	ctx := t.Context()
 	// A planning stage runs in this process.

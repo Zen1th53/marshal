@@ -134,28 +134,13 @@ func (s *Store) readTranscript(ctx context.Context, cursor TranscriptCursor, lim
 		return TranscriptReplay{}, err
 	}
 	defer func() { _ = tx.Rollback() }()
+	return s.transcriptAfter(ctx, tx, cursor, limit)
+}
 
-	var cut uint64
-	var snapshot []byte
-	err = tx.QueryRowContext(ctx, "SELECT cut, snapshot FROM sessions WHERE session = ?", cursor.Session).Scan(&cut, &snapshot)
-	if errors.Is(err, sql.ErrNoRows) {
-		return TranscriptReplay{}, ErrNoSession
-	}
+func (s *Store) transcriptAfter(ctx context.Context, tx *sql.Tx, cursor TranscriptCursor, limit int) (TranscriptReplay, error) {
+	replay, snapshot, indexed, err := transcriptBounds(ctx, tx, cursor.Session)
 	if err != nil {
 		return TranscriptReplay{}, err
-	}
-	// The first displayed record makes the table; a read never writes.
-	var indexed bool
-	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'transcript')").Scan(&indexed); err != nil {
-		return TranscriptReplay{}, err
-	}
-	var replay TranscriptReplay
-	if indexed {
-		if err := tx.QueryRowContext(ctx, `
-SELECT COALESCE(MAX(transcript_seq), 0), COALESCE(MAX(transcript_seq) FILTER (WHERE seq <= ?2), 0)
-FROM transcript WHERE session = ?1`, cursor.Session, cut).Scan(&replay.Head, &replay.CutThrough); err != nil {
-			return TranscriptReplay{}, err
-		}
 	}
 	switch {
 	case cursor.HostEpoch != s.epoch:
@@ -182,6 +167,31 @@ FROM transcript WHERE session = ?1`, cursor.Session, cut).Scan(&replay.Head, &re
 	}
 	replay.Next = TranscriptCursor{Session: cursor.Session, HostEpoch: s.epoch, Seq: next}
 	return replay, nil
+}
+
+// transcriptBounds reads the first and last number that a session's transcript
+// has, and the snapshot of its last cut.
+func transcriptBounds(ctx context.Context, tx *sql.Tx, session string) (replay TranscriptReplay, snapshot []byte, indexed bool, err error) {
+	var cut uint64
+	err = tx.QueryRowContext(ctx, "SELECT cut, snapshot FROM sessions WHERE session = ?", session).Scan(&cut, &snapshot)
+	if errors.Is(err, sql.ErrNoRows) {
+		return replay, nil, false, ErrNoSession
+	}
+	if err != nil {
+		return replay, nil, false, err
+	}
+	// The first displayed record makes the table; a read never writes.
+	if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'transcript')").Scan(&indexed); err != nil {
+		return replay, nil, false, err
+	}
+	if indexed {
+		if err := tx.QueryRowContext(ctx, `
+SELECT COALESCE(MAX(transcript_seq), 0), COALESCE(MAX(transcript_seq) FILTER (WHERE seq <= ?2), 0)
+FROM transcript WHERE session = ?1`, session, cut).Scan(&replay.Head, &replay.CutThrough); err != nil {
+			return replay, nil, false, err
+		}
+	}
+	return replay, snapshot, indexed, nil
 }
 
 func (s *Store) transcriptTail(ctx context.Context, tx *sql.Tx, session string, after uint64, limit int) ([]TranscriptRecord, error) {

@@ -5,6 +5,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -21,11 +23,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
-// Real queue/router + durable approval objects + fake owned terminal transport.
+// Real queue/router + durable approval objects + a chat with no provider.
 // This is model-free UI qualification, not a fabricated native approval.
 func TestProcess05SamePollTransportQuestionsReachOneNativeTurn(t *testing.T) {
 	w, requests := process05QuestionFixture(t)
-	log, _ := fakeCodexDecisionPane(t, "pasted")
+	chat := openedChat(t, w)
 	for _, req := range requests {
 		w.queuePermission(req)
 	}
@@ -66,23 +68,11 @@ func TestProcess05SamePollTransportQuestionsReachOneNativeTurn(t *testing.T) {
 		t.Fatalf("original individually pending questions=%d", len(ids))
 	}
 
-	pastes, submits := 0, 0
-	var payload string
-	for _, call := range decisionCalls(t, log) {
-		switch call.Args[0] {
-		case "set-buffer":
-			payload = call.Args[len(call.Args)-1]
-		case "paste-buffer":
-			pastes++
-		case "send-keys":
-			if call.Args[len(call.Args)-1] == "Enter" {
-				submits++
-			}
-		}
+	sent := chat.texts()
+	if len(sent) != 1 {
+		t.Fatalf("expected one message, got %q", sent)
 	}
-	if pastes != 1 || submits != 1 {
-		t.Fatalf("expected one native turn, got paste=%d submit=%d", pastes, submits)
-	}
+	payload := sent[0]
 	for _, id := range ids {
 		if !strings.Contains(payload, id) {
 			t.Fatal("batch omitted original individual decision id")
@@ -242,7 +232,6 @@ func appliedProcess05QuestionFixture(t *testing.T, missing, blocked bool) (*Work
 	t.Helper()
 	w, original := process05QuestionFrontierFixture(t, missing, blocked)
 	cfg := bindWorkspaceMCP(t, w)
-	fakeCodexDecisionPane(t, "pasted")
 	for _, req := range original {
 		if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: strings.TrimPrefix(req.Object, "/marshal approve-task "), who: "MARSHAL runtime"}); err != nil {
 			t.Fatal(err)
@@ -306,7 +295,7 @@ func TestProcess05RunnableMissingWaitRefusesButBlockedFutureDoesNotDeadlock(t *t
 
 func TestProcess05StaleTransportIntentNeverFallsBackToOrdinaryDelivery(t *testing.T) {
 	w, requests := process05QuestionFixture(t)
-	log, _ := fakeCodexDecisionPane(t, "pasted")
+	chat := openedChat(t, w)
 	w.registerPrivateProcess05Questions(t.Context(), requests)
 	w.permissions.mu.Lock()
 	var id string
@@ -323,11 +312,9 @@ func TestProcess05StaleTransportIntentNeverFallsBackToOrdinaryDelivery(t *testin
 	m.mu.Lock()
 	m.runID = "RUN-replacement"
 	m.mu.Unlock()
-	w.deliverCodexDecision(t.Context(), id, p)
-	for _, call := range decisionCalls(t, log) {
-		if call.Args[0] == "set-buffer" || call.Args[0] == "paste-buffer" || call.Args[0] == "send-keys" {
-			t.Fatal("stale transport entered ordinary native delivery")
-		}
+	w.deliverDecision(t.Context(), id, p)
+	if sent := chat.texts(); len(sent) != 0 {
+		t.Fatalf("stale transport entered ordinary delivery: %q", sent)
 	}
 }
 
@@ -337,7 +324,7 @@ func TestProcess05StaleTransportIntentNeverFallsBackToOrdinaryDelivery(t *testin
 // the bound is refused, and only that one, without truncation.
 func TestProcess05QuestionsLimitAtCap(t *testing.T) {
 	w, requests := process05QuestionFixture(t)
-	log, _ := fakeCodexDecisionPane(t, "pasted")
+	chat := openedChat(t, w)
 	w.registerPrivateProcess05Questions(t.Context(), requests)
 	w.permissions.mu.Lock()
 	var id string
@@ -375,15 +362,9 @@ func TestProcess05QuestionsLimitAtCap(t *testing.T) {
 	if strings.Contains(payload, items[3].id) {
 		t.Fatal("fallback packet carried the question that did not fit")
 	}
-	w.deliverCodexDecision(t.Context(), id, p)
-	pasted := ""
-	for _, call := range decisionCalls(t, log) {
-		if call.Args[0] == "set-buffer" {
-			pasted = call.Args[len(call.Args)-1]
-		}
-	}
-	if !strings.Contains(pasted, over[2].id) || strings.Contains(pasted, items[3].id) {
-		t.Fatal("native turn did not carry exactly the fitting questions")
+	w.deliverDecision(t.Context(), id, p)
+	if sent := chat.texts(); len(sent) != 1 || !strings.Contains(sent[0], over[2].id) || strings.Contains(sent[0], items[3].id) {
+		t.Fatal("the message did not carry exactly the fitting questions")
 	}
 	w.permissions.mu.Lock()
 	waiting := w.permissions.build.pending[items[3].id]
@@ -394,7 +375,6 @@ func TestProcess05QuestionsLimitAtCap(t *testing.T) {
 
 	// A single question over the bound alone is refused without truncation.
 	w2, requests2 := process05QuestionFixture(t)
-	log2, _ := fakeCodexDecisionPane(t, "pasted")
 	requests2[0].Scope += "; exact detail " + strings.Repeat("x", privateDecisionPacketBytes)
 	w2.registerPrivateProcess05Questions(t.Context(), requests2)
 	w2.permissions.mu.Lock()
@@ -412,11 +392,9 @@ func TestProcess05QuestionsLimitAtCap(t *testing.T) {
 	if items, _, bounded := w2.privateDecisionPacket(bigID, big); bounded || len(items) != 1 {
 		t.Fatalf("single oversized question: %d items bounded=%v", len(items), bounded)
 	}
-	w2.deliverCodexDecision(t.Context(), bigID, big)
-	for _, call := range decisionCalls(t, log2) {
-		if call.Args[0] == "set-buffer" || call.Args[0] == "paste-buffer" || call.Args[0] == "send-keys" {
-			t.Fatal("oversized question entered native input")
-		}
+	w2.deliverDecision(t.Context(), bigID, big)
+	if sent := openedChat(t, w2).texts(); len(sent) != 0 {
+		t.Fatal("oversized question was sent")
 	}
 	events, err := w2.store.ListEvents(t.Context())
 	if err != nil {
@@ -457,7 +435,7 @@ func TestProcess05QuestionsLimitAtCap(t *testing.T) {
 func TestProcess05DeferredQuestionDeliveredInLaterBatch(t *testing.T) {
 	w, requests := process05QuestionFixture(t)
 	cfg := bindWorkspaceMCP(t, w)
-	log, mode := fakeCodexDecisionPane(t, "pasted")
+	chat := openedChat(t, w)
 	w.registerPrivateProcess05Questions(t.Context(), requests)
 
 	w.permissions.mu.Lock()
@@ -481,7 +459,7 @@ func TestProcess05DeferredQuestionDeliveredInLaterBatch(t *testing.T) {
 	w.permissions.mu.Unlock()
 
 	// Deliver the first batch (items[0..2]); items[3] stays deferred.
-	w.deliverCodexDecision(t.Context(), firstID, first)
+	w.deliverDecision(t.Context(), firstID, first)
 	w.permissions.mu.Lock()
 	waiting := w.permissions.build.pending[deferredItem.id]
 	w.permissions.mu.Unlock()
@@ -490,7 +468,7 @@ func TestProcess05DeferredQuestionDeliveredInLaterBatch(t *testing.T) {
 	}
 	// Attempting delivery while the first batch is unanswered must not inject
 	// into the active native turn.
-	w.deliverCodexDecision(t.Context(), deferredItem.id, waiting)
+	w.deliverDecision(t.Context(), deferredItem.id, waiting)
 	if waiting.delivered {
 		t.Fatal("deferred question was delivered before first batch settled")
 	}
@@ -500,41 +478,26 @@ func TestProcess05DeferredQuestionDeliveredInLaterBatch(t *testing.T) {
 		submitMCP(t, cfg, fmt.Sprintf(`{"submission_id":"batch1-decline-%d","proposal":{"action":"decide","id":%q,"allow":false,"reason":"model-free fixture decline for batch 1"}}`, i, item.id))
 		w.routeBuildPermission(context.WithValue(t.Context(), privateDecisionRegistrationKey{}, true), item.request)
 	}
-	if err := os.WriteFile(mode, []byte("ready"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	endChatTurn(w)
 
 	// Now deliver the deferred question in the next batch.
-	w.deliverCodexDecision(t.Context(), deferredItem.id, waiting)
+	w.deliverDecision(t.Context(), deferredItem.id, waiting)
 	if !waiting.delivered || !waiting.deadline.Equal(deferredItem.deadline) {
 		t.Fatalf("deferred question not delivered in later batch or deadline changed: delivered=%v", waiting.delivered)
 	}
 
-	var buffers []string
-	pastes, submits := 0, 0
-	for _, call := range decisionCalls(t, log) {
-		switch call.Args[0] {
-		case "set-buffer":
-			buffers = append(buffers, call.Args[len(call.Args)-1])
-		case "paste-buffer":
-			pastes++
-		case "send-keys":
-			if call.Args[len(call.Args)-1] == "Enter" {
-				submits++
-			}
-		}
+	batches := chat.texts()
+	if len(batches) != 2 {
+		t.Fatalf("expected 2 messages, got %d", len(batches))
 	}
-	if pastes != 2 || submits != 2 || len(buffers) != 2 {
-		t.Fatalf("expected 2 native batches, got buffers=%d pastes=%d submits=%d", len(buffers), pastes, submits)
-	}
-	if strings.Contains(buffers[0], deferredItem.id) {
+	if strings.Contains(batches[0], deferredItem.id) {
 		t.Fatal("first batch unexpectedly carried deferred question")
 	}
-	if !strings.Contains(buffers[1], deferredItem.id) {
+	if !strings.Contains(batches[1], deferredItem.id) {
 		t.Fatal("later batch omitted deferred question ID")
 	}
 	for _, item := range items[:3] {
-		if strings.Contains(buffers[1], item.id) {
+		if strings.Contains(batches[1], item.id) {
 			t.Fatalf("later batch repeated already-answered question %s", item.id)
 		}
 	}
@@ -543,7 +506,7 @@ func TestProcess05DeferredQuestionDeliveredInLaterBatch(t *testing.T) {
 func TestProcess05LateQuestionsWaitThenRetainOriginalIndependentDeadlines(t *testing.T) {
 	w, requests := process05QuestionFixture(t)
 	cfg := bindWorkspaceMCP(t, w)
-	log, mode := fakeCodexDecisionPane(t, "pasted")
+	chat := openedChat(t, w)
 	w.registerPrivateProcess05Questions(t.Context(), requests[:2])
 	find := func(req permission.Request) (string, *buildPendingDecision) {
 		w.permissions.mu.Lock()
@@ -556,11 +519,11 @@ func TestProcess05LateQuestionsWaitThenRetainOriginalIndependentDeadlines(t *tes
 		return "", nil
 	}
 	id, p := find(requests[0])
-	w.deliverCodexDecision(t.Context(), id, p)
+	w.deliverDecision(t.Context(), id, p)
 	w.registerPrivateProcess05Questions(t.Context(), requests[2:])
 	lateID, late := find(requests[2])
 	deadline := late.deadline
-	w.deliverCodexDecision(t.Context(), lateID, late)
+	w.deliverDecision(t.Context(), lateID, late)
 	if late.delivered || !late.deadline.Equal(deadline) {
 		t.Fatal("late question injected into active native group or deadline extended")
 	}
@@ -569,27 +532,22 @@ func TestProcess05LateQuestionsWaitThenRetainOriginalIndependentDeadlines(t *tes
 		submitMCP(t, cfg, fmt.Sprintf(`{"submission_id":"decline-%d","proposal":{"action":"decide","id":%q,"allow":false,"reason":"model-free fixture genuine protocol decline"}}`, i, id))
 		w.routeBuildPermission(context.WithValue(t.Context(), privateDecisionRegistrationKey{}, true), req)
 	}
-	if err := os.WriteFile(mode, []byte("ready"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	w.deliverCodexDecision(t.Context(), lateID, late)
+	endChatTurn(w)
+	w.deliverDecision(t.Context(), lateID, late)
 	if !late.delivered || !late.deadline.Equal(deadline) {
 		t.Fatal("late current group did not retain original deadline")
 	}
-	pastes := 0
-	for _, call := range decisionCalls(t, log) {
-		if call.Args[0] == "paste-buffer" {
-			pastes++
-		}
-	}
-	if pastes != 2 {
-		t.Fatalf("late groups pasted=%d", pastes)
+	if sent := chat.texts(); len(sent) != 2 {
+		t.Fatalf("groups sent=%d", len(sent))
 	}
 }
 
-func TestProcess05CanonicalChangeAfterPasteRefusesEnter(t *testing.T) {
+// The run is replaced while the packet for it waits for the chat's turn to
+// end: the packet is never sent.
+func TestProcess05CanonicalChangeWhileWaitingIsNotSent(t *testing.T) {
 	w, requests := process05QuestionFixture(t)
-	log, _ := fakeCodexDecisionPane(t, "pasted")
+	chat := openedChat(t, w)
+	w.noteNativeTurn("owner-turn", true, "Explain the plan")
 	w.registerPrivateProcess05Questions(t.Context(), requests)
 	w.permissions.mu.Lock()
 	var id string
@@ -599,31 +557,15 @@ func TestProcess05CanonicalChangeAfterPasteRefusesEnter(t *testing.T) {
 		break
 	}
 	w.permissions.mu.Unlock()
-	changed := make(chan bool, 1)
-	go func() {
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			data, _ := os.ReadFile(log)
-			if strings.Contains(string(data), "paste-buffer") {
-				m := w.marshalSession()
-				m.mu.Lock()
-				m.runID = "RUN-replacement"
-				m.mu.Unlock()
-				changed <- true
-				return
-			}
-			time.Sleep(time.Millisecond)
-		}
-		changed <- false
-	}()
-	w.deliverCodexDecision(t.Context(), id, p)
-	if !<-changed {
-		t.Fatal("fixture did not change between paste and submit")
-	}
-	for _, call := range decisionCalls(t, log) {
-		if call.Args[0] == "send-keys" {
-			t.Fatal("changed canonical binding submitted native packet")
-		}
+	w.deliverDecision(t.Context(), id, p)
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.runID = "RUN-replacement"
+	m.mu.Unlock()
+	endChatTurn(w)
+	w.deliverDecision(t.Context(), id, p)
+	if sent := chat.texts(); len(sent) != 0 {
+		t.Fatalf("changed canonical binding sent a packet: %q", sent)
 	}
 }
 
@@ -660,30 +602,25 @@ func TestProcess05UnavailableDurableEngineCannotQueueResume(t *testing.T) {
 	}
 }
 
+// The Marshal answers before the send returns, and the send then reports a
+// failure: the answer stands.
 func TestProcess05PresentationFailurePreservesAuthenticatedAnswer(t *testing.T) {
+	for _, failure := range []error{nil, chattransport.ErrRefused, errors.New("connection lost")} {
+		t.Run(fmt.Sprint(failure), func(t *testing.T) { process05AnswerBeforeSendReturns(t, failure) })
+	}
+}
+
+func process05AnswerBeforeSendReturns(t *testing.T, failure error) {
 	w, requests := process05QuestionFixture(t)
 	cfg := bindWorkspaceMCP(t, w)
-	log, _ := fakeCodexDecisionPane(t, "pasted")
 	w.registerPrivateProcess05Questions(t.Context(), requests[:1])
 	id, p := pendingCodexDecision(t, w)
-	completed := make(chan bool, 1)
-	go func() {
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			data, _ := os.ReadFile(log)
-			if strings.Contains(string(data), "paste-buffer") {
-				submitMCP(t, cfg, fmt.Sprintf(`{"submission_id":"answered-before-submit","proposal":{"action":"decide","id":%q,"allow":false,"reason":"independent fixture denial"}}`, id))
-				completed <- true
-				return
-			}
-			time.Sleep(time.Millisecond)
-		}
-		completed <- false
-	}()
-	w.deliverCodexDecision(t.Context(), id, p)
-	if !<-completed {
-		t.Fatal("fixture did not answer during presentation")
-	}
+	openedChat(t, w).sendWith(func(context.Context, chattransport.Turn) error {
+		submitMCP(t, cfg, fmt.Sprintf(`{"submission_id":"answered-before-submit","proposal":{"action":"decide","id":%q,"allow":false,"reason":"independent fixture denial"}}`, id))
+		return failure
+	})
+	w.deliverDecision(t.Context(), id, p)
+	w.routeBuildPermission(t.Context(), requests[0])
 	events, err := w.store.ListEvents(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -699,5 +636,71 @@ func TestProcess05PresentationFailurePreservesAuthenticatedAnswer(t *testing.T) 
 	}
 	if !found {
 		t.Fatal("authenticated answer not applied")
+	}
+}
+
+// Marshal is killed while the Marshal decides about a task's approval, or
+// after its answer and before that was applied. The next start approves
+// nothing by itself, asks its own chat, and applies only that answer.
+func TestApproveTaskDecisionAcrossAKilledHost(t *testing.T) {
+	for _, answered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("answered_%v", answered), func(t *testing.T) {
+			w, original := process05QuestionFixture(t)
+			cfg := bindWorkspaceMCP(t, w)
+			approvalID := strings.TrimPrefix(original[0].Object, "/marshal approve-task ")
+			ask := func(w *Workspace) string {
+				t.Helper()
+				if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: approvalID, who: "MARSHAL runtime"}); err != nil {
+					t.Fatal(err)
+				}
+				batch := w.permissions.queue.Take(false)
+				if len(batch) != 1 || !w.routeBuildPermission(t.Context(), batch[0]) {
+					t.Fatalf("not asked: %+v", batch)
+				}
+				id, _ := pendingCodexDecision(t, w)
+				w.permissions.queue.Take(false)
+				if sent := openedChat(t, w).texts(); len(sent) != 1 || !strings.Contains(sent[0], id) {
+					t.Fatalf("sent %q", sent)
+				}
+				return id
+			}
+			approved := func(w *Workspace) bool {
+				_, err := w.store.AppliedMCPTransportReview(t.Context(), w.projectID, approvalID)
+				return err == nil
+			}
+			oldID := ask(w)
+			if answered {
+				if r, err := answerDecision(t, cfg, "before-the-kill", oldID); err != nil || r.State != "answer_accepted" {
+					t.Fatalf("answer: %+v %v", r, err)
+				}
+			}
+			killHost(w)
+
+			next := restartedHost(t, w)
+			from, to := w.marshalSession(), next.marshalSession()
+			to.mu.Lock()
+			to.service, to.runID, to.provider = from.service, from.runID, from.provider
+			to.mu.Unlock()
+			next.recoverMarshalProposals()
+			if approved(next) {
+				t.Fatal("the restart approved the task")
+			}
+			nextCfg := bindWorkspaceMCP(t, next)
+			id := ask(next)
+			if id == oldID {
+				t.Fatal("another chat's request ID was used again")
+			}
+			if _, err := answerDecision(t, nextCfg, "old-request", oldID); err == nil || approved(next) {
+				t.Fatal("the request of the killed host was answered")
+			}
+			if r, err := answerDecision(t, nextCfg, "new-request", id); err != nil || r.State != "answer_accepted" {
+				t.Fatalf("answer: %+v %v", r, err)
+			}
+			_, p := pendingCodexDecision(t, next)
+			routed := next.routeBuildPermission(t.Context(), p.request)
+			if _, err := next.store.AppliedMCPTransportReview(t.Context(), next.projectID, approvalID); !routed || err != nil {
+				t.Fatalf("the answer was not applied: routed=%v %v\n%+v", routed, err, next.noteList())
+			}
+		})
 	}
 }

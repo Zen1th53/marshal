@@ -333,11 +333,7 @@ func (w *Workspace) observeMarshalProposalOccurrence(tr importer.SessionTranscri
 
 // Only the runtime consumer of the bound live Marshal conversation calls this.
 func (w *Workspace) observeAuthenticatedMarshalProposals(tr importer.SessionTranscript) {
-	w.tmuxMu.Lock()
-	active := w.tmuxActiveWins["marshal-chat"]
-	bound := active != nil && active.sessionID != "" && active.sessionID == tr.SessionID
-	w.tmuxMu.Unlock()
-	if bound {
+	if session := w.boundMarshalChatSession(); session != "" && session == tr.SessionID {
 		w.observeMarshalProposalSource(tr, "", "Marshal")
 	}
 }
