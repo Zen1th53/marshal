@@ -185,9 +185,12 @@ type ConversationContext struct {
 }
 
 type ConversationUsage struct {
-	OutputTokens *int64 `json:"outputTokens"`
-	ModelTime    *int64 `json:"modelTime"` // milliseconds
-	At           string `json:"at"`
+	OutputTokens     *int64 `json:"outputTokens"`
+	InputTokens      *int64 `json:"inputTokens"` // without what the next two count
+	CacheReadTokens  *int64 `json:"cacheReadTokens"`
+	CacheWriteTokens *int64 `json:"cacheWriteTokens"`
+	ModelTime        *int64 `json:"modelTime"` // milliseconds
+	At               string `json:"at"`
 }
 
 type ConversationAbilities struct {
@@ -206,6 +209,7 @@ type ConversationHelper struct {
 	Name  string `json:"name"`
 	State string `json:"state"`
 	Call  string `json:"call"`
+	Kind  string `json:"kind"` // agent or background, empty when not known
 }
 
 type ConversationToolHost struct {
@@ -324,7 +328,7 @@ func conversationForFrame(src ThreadSource) *Conversation {
 		Model: choices(f.Model), Level: choices(f.Level), Mode: choices(f.Mode),
 		Can: ConversationAbilities(f.Can),
 		Helpers: eachWire(f.Helpers, func(h control.SessionHelper) ConversationHelper {
-			return ConversationHelper{Name: mask(string(h.Name)), State: h.State, Call: string(h.Call)}
+			return ConversationHelper{Name: mask(string(h.Name)), State: h.State, Call: string(h.Call), Kind: h.Kind}
 		}),
 		ToolServers: eachWire(f.ToolServers, func(t control.ToolServer) ConversationToolHost {
 			return ConversationToolHost{Name: mask(string(t.Name)), Connected: t.Connected}
@@ -338,7 +342,7 @@ func conversationForFrame(src ThreadSource) *Conversation {
 		out.Facts.Context = &ConversationContext{Used: c.Used, Size: c.Size, At: at(c.At)}
 	}
 	if u := f.Usage; u != nil {
-		out.Facts.Usage = &ConversationUsage{OutputTokens: u.OutputTokens, At: at(u.At)}
+		out.Facts.Usage = &ConversationUsage{OutputTokens: u.OutputTokens, InputTokens: u.InputTokens, CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens, At: at(u.At)}
 		if u.ModelTime != nil {
 			ms := u.ModelTime.Milliseconds()
 			out.Facts.Usage.ModelTime = &ms
@@ -678,6 +682,13 @@ type Lane struct {
 	// ticks its age, and its state as the server judged it.
 	Signal  Signal   `json:"signal"`
 	Waiting *Waiting `json:"waiting"`
+	vm.LaneActivity
+}
+
+// laneActivity is a for the page: its texts are the worker's.
+func laneActivity(a vm.LaneActivity) vm.LaneActivity {
+	a.Doing, a.TodoNow, a.Notice = plain(a.Doing, DetailChars), plain(a.TodoNow, DetailChars), plain(a.Notice, DetailChars)
+	return a
 }
 
 // Signal is a lane's last worker signal. State is live, quiet, stale,
@@ -1233,7 +1244,7 @@ func FromBoard(b vm.Board) Frame {
 		f.Lanes.Items = append(f.Lanes.Items, Lane{Name: redaction.Private(l.Name), Provider: l.Provider, Model: l.Model, Effort: l.Effort, Task: redaction.Private(l.Task), Step: l.Step,
 			Reviewing: l.Reviewing, Elapsed: secs(l.Elapsed), LastSignal: secs(l.LastSignal), Stale: l.Stale, Selected: l.Selected,
 			Process: l.Process, Turn: l.Turn, ModelWait: secs(l.ModelWait), Note: l.Note, Rate: vm.RateFigure(l.Rate),
-			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
+			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting), LaneActivity: laneActivity(l.LaneActivity)})
 	}
 	for _, t := range b.Tasks {
 		row := Task{Returns: t.Returns, ManualAttempts: slices.Clone(t.ManualAttempts), ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}

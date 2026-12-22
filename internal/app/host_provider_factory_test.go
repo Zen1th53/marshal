@@ -76,7 +76,9 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 	plannerDir := statepath.Path(root, "marshal")
 	acpAgy, acpOpenCode := []string{"acp", "--stdio"}, []string{"acp"}
 	t.Setenv("MARSHAL_CODEX_TRUST_PROFILE", "")
+	t.Setenv("CODEX_HOME", t.TempDir())
 	asks := append([]string{"-c", `approval_policy="on-request"`}, trustedByThisBuild(root)...)
+	asksInFolder := slices.Concat(asks[:2], codexSandboxOptions("workspace-write", false, "[]", false), asks[2:])
 	planner := `sandbox_workspace_write={writable_roots=["` + statepath.Path(root, "proposals") + `"],network_access=false}`
 	type want struct {
 		args   []string // the end of the launch options, without the driver's own
@@ -89,7 +91,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 		{"default", HostRoleMarshal, "agy"}:       {args: acpAgy, dir: root},
 		{"default", HostRoleMarshal, "opencode"}:  {reason: providerspec.OpenCodeWorkerOnly},
 		{"default", HostRoleSession, "claude"}:    {args: claude("--model", "opus", "--settings", noRoot), dir: root},
-		{"default", HostRoleSession, "codex"}:     {args: slices.Concat([]string{"app-server", "-c", `sandbox_mode="workspace-write"`}, asks), dir: root},
+		{"default", HostRoleSession, "codex"}:     {args: slices.Concat([]string{"app-server", "-c", `sandbox_mode="workspace-write"`}, asksInFolder), dir: root},
 		{"default", HostRoleSession, "agy"}:       {args: acpAgy, dir: root},
 		{"default", HostRoleSession, "opencode"}:  {args: acpOpenCode, dir: root},
 		{"governed", HostRoleMarshal, "claude"}:   {args: claude(append([]string{"--permission-mode", "manual"}, tools...)...), dir: root},
@@ -130,7 +132,7 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 					if wall := edition == hostEditionGoverned && role == HostRoleMarshal && provider == "agy"; cell.wall != wall {
 						t.Errorf("behind the wall: %v", cell.wall)
 					}
-					l := HostLaunch{Provider: provider, Args: preparedArgs(provider, root, role, edition == hostEditionGoverned, false), root: root, dir: root}
+					l := HostLaunch{Provider: provider, Role: role, Args: preparedArgs(provider, root, role, edition == hostEditionGoverned, false), root: root, dir: root}
 					got, dir := launchOptions(t, cell, l)
 					if cell.confined != nil {
 						if err := cell.prepare(&l); err != nil || !cell.confined(l) {
@@ -218,9 +220,13 @@ func TestFreeMarshalKeepsTheOwnersRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("MARSHAL_CODEX_TRUST_PROFILE", "")
+	t.Setenv("CODEX_HOME", t.TempDir())
 	root := t.TempDir()
-	got, _ := launchOptions(t, cell, HostLaunch{Provider: "codex", Free: true, root: root, dir: root, Args: []string{"-m", "some-model", "-a", "untrusted", "-p", "marshal-trust-1"}})
-	want := append([]string{"app-server", "-c", `model="some-model"`, "-c", `approval_policy="untrusted"`}, trustedByThisBuild(root)...)
+	got, _ := launchOptions(t, cell, HostLaunch{Provider: "codex", Role: HostRoleMarshal, Free: true, root: root, dir: root, Args: []string{"-m", "some-model", "-a", "untrusted", "-p", "marshal-trust-1"}})
+	want := []string{"app-server", "-c", `model="some-model"`, "-c", `approval_policy="untrusted"`}
+	if trusted := trustedByThisBuild(root); trusted != nil {
+		want = slices.Concat(want, codexSandboxOptions("workspace-write", false, "[]", false), trusted)
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
@@ -470,7 +476,7 @@ func TestCodexLaunchThatIsNotConfined(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		l := HostLaunch{Args: c.args, root: root, dir: root}
+		l := HostLaunch{Role: HostRoleMarshal, Provider: "codex", Args: c.args, root: root, dir: root}
 		if err := cell.prepare(&l); err != nil {
 			t.Fatal(err)
 		}

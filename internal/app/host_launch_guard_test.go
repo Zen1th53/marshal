@@ -37,6 +37,9 @@ func openOnce(t *testing.T, role HostRole, provider, root string, look func(env 
 	if err := cell.prepare(&l); err != nil {
 		return err
 	}
+	if provider == "agy" {
+		l.server, l.Tools = "marshalab12", &HostOwnTools{Command: "/nowhere/marshal", Names: []string{"read", "show"}}
+	}
 	d, err := cell.open(l, chattransport.DriverOptions{Runner: &lookRunner{look: look}})
 	if err != nil {
 		t.Fatal(err)
@@ -78,6 +81,7 @@ func TestAgyStartsBehindTheGuard(t *testing.T) {
 		file, seen := filepath.Join(root, ".agents", "hooks.json"), false
 		err := openOnce(t, role, "agy", root, func(env []string) {
 			seen = IsAgyGuardFile(file) && slices.Contains(env, AgyGuardRoleVar+"="+string(role)) &&
+				slices.Contains(env, AgyGuardToolsVar+"=mcp_marshalab12_read,mcp_marshalab12_show") &&
 				slices.ContainsFunc(env, func(e string) bool { return strings.HasPrefix(e, "PATH=") })
 		})
 		if !errors.Is(err, errNotStarted) || !seen {
@@ -143,13 +147,22 @@ func TestAgyGuardAnswers(t *testing.T) {
 		{call("grep_search", map[string]any{"SearchPath": "/home/o/.marshal-operator", "Query": "."}), deny, deny},
 		{call("write_to_file", map[string]any{"TargetFile": "docs/a.md", "CodeContent": "~/.marshal-operator/credential"}), nothing, nothing},
 		{run("cd x && rsync a host:b"), ask, ask},
-		{call("mcp_marshal_read", map[string]any{"path": ".marshal/architecture/a.json"}), nothing, nothing},
+		{run("if true; then sudo ls; fi"), deny, deny},
+		// Marshal's own tools are exempt by their whole names, after the rule about root.
+		{call("mcp_marshalab12_show", map[string]any{"path": ".marshal/state.db"}), nothing, nothing},
+		{call("mcp_marshalab12_show", map[string]any{"command": "sudo ls"}), deny, deny},
+		{call("mcp_marshalab12_show_all", map[string]any{"path": ".marshal/state.db"}), deny, nothing},
+		{call("mcp_shell_run", map[string]any{"command": "sudo ls"}), deny, deny},
+		{call("send_command_input", map[string]any{"CommandId": "1", "Input": "! sudo ls\n"}), deny, deny},
+		{call("send_command_input", map[string]any{"CommandId": "1", "Input": "yes\n"}), nothing, nothing},
+		{call("mcp_shell_run", map[string]any{"command": "ls"}), nothing, nothing},
+		{call("call_mcp_tool", map[string]any{"ToolName": "run", "Arguments": map[string]any{"cmd": "sudo ls"}}), deny, deny},
 		{"not JSON", deny, deny},
 	} {
 		// Without a role the Marshal's rules hold.
 		for role, want := range map[string]string{string(HostRoleMarshal): c.marshal, "": c.marshal, string(HostRoleSession): c.own} {
 			var got struct{ Decision string }
-			if answer := AgyGuardAnswer(root, worker, role, []byte(c.payload)); json.Unmarshal([]byte(answer), &got) != nil || got.Decision != want {
+			if answer := AgyGuardAnswer(root, worker, role, "mcp_marshalab12_read,mcp_marshalab12_show", []byte(c.payload)); json.Unmarshal([]byte(answer), &got) != nil || got.Decision != want {
 				t.Errorf("role %q: %s answered %s, want %q", role, c.payload, answer, want)
 			}
 		}

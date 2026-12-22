@@ -44,6 +44,8 @@ class Element {
   getAttribute(k) { return this.attrs[k] ?? null; }
   setAttribute(k, v) { this.attrs[k] = v; }
   addEventListener(k, fn) { this.events[k] = fn; }
+  removeEventListener(k) { delete this.events[k]; }
+  removeAttribute(k) { delete this.attrs[k]; }
   focus() { document.activeElement = this; }
   key(k) {
     assert.equal(document.activeElement, this);

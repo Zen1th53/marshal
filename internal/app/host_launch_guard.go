@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -70,7 +71,7 @@ func agyGuardRefusal(role HostRole, err error) error {
 
 func openGuardedAgy(l HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 	o.Runner = heldRunner{Runner: hostRunner(o.Runner), hold: func(ctx context.Context) (func(), []string, error) {
-		role := []string{AgyGuardRoleVar + "=" + string(l.Role)}
+		role := []string{AgyGuardRoleVar + "=" + string(l.Role), AgyGuardToolsVar + "=" + strings.Join(l.agyOwnTools(), ",")}
 		release, err := holdAgyGuard(ctx, l.dir, l.root)
 		if err == nil {
 			return release, role, nil
@@ -84,6 +85,18 @@ func openGuardedAgy(l HostLaunch, o chattransport.DriverOptions) (chattransport.
 		return func() {}, role, nil
 	}}
 	return openAgy(l, o)
+}
+
+// agyOwnTools are the names that agy gives the tools of Marshal's server.
+func (l HostLaunch) agyOwnTools() []string {
+	if l.Tools == nil {
+		return nil
+	}
+	var names []string
+	for _, tool := range l.Tools.Names {
+		names = append(names, acp.AgyToolName(l.server, tool))
+	}
+	return names
 }
 
 // heldRunner keeps something in place for as long as each process runs.
