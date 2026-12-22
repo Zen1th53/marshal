@@ -256,7 +256,7 @@ func requestedConversation(request string) string {
 // Board opens with its permissions and tools.
 func (h *ExecutionHost) newConversation(ctx context.Context, request string, op control.NewSession) (*control.SessionEntry, error) {
 	if op.Provider == "" {
-		return h.openMarshalChat(ctx, "")
+		return h.openMarshalChat(ctx, "", op.Last)
 	}
 	launch := HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: string(op.Provider), Folders: op.Folders, Settings: op.Settings}
 	if op.Worker != "" {
@@ -348,7 +348,7 @@ func (h *ExecutionHost) continueConversation(ctx context.Context, id string) (*c
 			return h.opened(ctx, id)
 		}
 	}
-	return h.openMarshalChat(ctx, id)
+	return h.openMarshalChat(ctx, id, false)
 }
 
 // turnForker is a driver whose provider can copy a conversation up to the turn
