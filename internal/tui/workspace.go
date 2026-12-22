@@ -2359,7 +2359,11 @@ func (w *Workspace) completionShouldSubmit() bool {
 			return true
 		}
 	}
-	return false
+	// A command that only resembles the word is offered, but Enter does not put
+	// it in the word's place.
+	return strings.HasPrefix(word, "/") && !slices.ContainsFunc(w.completions, func(c string) bool {
+		return strings.HasPrefix(strings.ToLower(c), strings.ToLower(word))
+	})
 }
 
 // completingWord returns the word the cursor sits in, which is what a
