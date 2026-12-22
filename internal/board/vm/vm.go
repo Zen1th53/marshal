@@ -750,6 +750,7 @@ type Inbox struct {
 	Fallback   bool     `json:"-"` // synthetic row for the current owner turn
 	Open       []string // Web decision IDs aligned with Lines
 	Inspecting bool
+	Setup      bool // the first line only says a program is missing, as the first-use card does
 	Count      int
 	Lines      []string // empty: "Nothing waits for you."
 	Next       string

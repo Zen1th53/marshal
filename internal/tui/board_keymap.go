@@ -920,7 +920,7 @@ func (w *Workspace) consoleShownFree() bool {
 // Offer only the last painted card a key. A question can arrive or first
 // use can end between paint and dispatch, including during the typing delay.
 func (w *Workspace) consoleFirstUseInput(event KeyEvent) bool {
-	if event.Type != KeyRune || event.Rune != 'c' && event.Rune != '1' || event.Burst || event.Paste != "" {
+	if event.Type != KeyRune || event.Rune != 'c' && (event.Rune < '1' || event.Rune > '9') || event.Burst || event.Paste != "" {
 		return false
 	}
 	c := w.consoleMount
@@ -928,13 +928,13 @@ func (w *Workspace) consoleFirstUseInput(event KeyEvent) bool {
 		c.editor.Open || c.panels != nil && c.panels.Open() || !w.consoleAttentionFree() {
 		return false
 	}
-	command, show := w.firstUseSlot(w.boardV2())
+	targets, show := w.firstUseSlot(w.boardV2())
 	if !show {
 		c.closeFirstUse()
 		return false
 	}
 	// A host check can publish a new command before the next paint.
-	if event.Rune == 'c' && (command == "" || command != c.firstCommand) {
+	if event.Rune != '1' && !slices.Equal(targets, c.firstTargets) {
 		return false
 	}
 	return c.firstUse.Key(c.firstView, event)

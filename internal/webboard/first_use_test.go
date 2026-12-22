@@ -79,6 +79,16 @@ func TestFirstUseActionScope(t *testing.T) {
 	if FirstUseBinding(f) == "" {
 		t.Fatal("no binding")
 	}
+	// The notice that a program is missing says what the card says.
+	notice := f
+	notice.Top.Inbox, notice.Inbox.Setup = 1, true
+	if FirstUseBinding(notice) == "" {
+		t.Fatal("the missing-program notice hid the card")
+	}
+	notice.Top.Inbox = 2
+	if FirstUseBinding(notice) != "" {
+		t.Fatal("the card covers another waiting item")
+	}
 	for _, edit := range []func(*Frame){
 		func(f *Frame) { f.FirstUse = nil },
 		func(f *Frame) { f.LastRun = true },

@@ -46,13 +46,13 @@ func TestFirstUseProjection(t *testing.T) {
 				t.Fatalf("missing %q in %s", want, text)
 			}
 		}
-		for _, hidden := range []string{"diagnostic", "secondary", "npm", "copy", "Check again"} {
+		for _, hidden := range []string{"diagnostic", "secondary", "copy", "Check again"} {
 			if strings.Contains(text, hidden) {
 				t.Errorf("unexpected %q", hidden)
 			}
 		}
-		if _, ok := c.Key(v, 'c', a); ok {
-			t.Fatal("unverified copy")
+		if strings.Count(text, "$ npm") != 1 {
+			t.Fatalf("want the known command once: %s", text)
 		}
 	}
 	c.Update(b, firstUseSetup(true))
@@ -279,12 +279,13 @@ func TestFirstUseGoldens(t *testing.T) {
 	}
 }
 
-func TestFirstUseReasonOnly(t *testing.T) {
+func TestFirstUseKnownInstall(t *testing.T) {
 	b, v, a := firstUseFixture()
 	v.Cols = 40
 	checks := 0
 	a.CheckAgain = func(context.Context) error { checks++; return nil }
-	a.Copy = func(string) (bool, error) { t.Fatal("unexpected clipboard"); return false, nil }
+	var copied string
+	a.Copy = func(text string) (bool, error) { copied = text; return true, nil }
 	var c FirstUseCard
 	c.Update(b, firstUseSetup(true))
 	for id, want := range map[string]string{
@@ -298,13 +299,23 @@ func TestFirstUseReasonOnly(t *testing.T) {
 		if strings.Count(text, want) != 1 || !strings.Contains(text, "1 Check again") {
 			t.Fatal(text)
 		}
-		for _, hidden := range []string{"private", "npm", "curl", "http", "copy", "$ ", "Run this", "install"} {
+		for _, hidden := range []string{"private", "npm", "2 copy"} {
 			if strings.Contains(text, hidden) {
 				t.Fatal(text)
 			}
 		}
-		if job, handled := c.Key(v, 'c', a); handled || job != nil {
-			t.Fatal("claimed copy without a command")
+		hint := provider.Must(id).InstallHint
+		for _, word := range strings.Fields(hint) {
+			if !strings.Contains(text, word) {
+				t.Fatalf("missing %q in %s", word, text)
+			}
+		}
+		if strings.Contains(text, "$ ") != (id == "claude") {
+			t.Fatalf("a link is no command: %s", text)
+		}
+		// Copy takes the whole text, however the narrow card breaks it.
+		if job, handled := c.Key(v, 'c', a); !handled || job == nil || !job(t.Context())(b.Now) || copied != hint {
+			t.Fatalf("copied %q, want %q", copied, hint)
 		}
 		before := checks
 		job, handled := c.Key(v, '1', a)
@@ -329,7 +340,7 @@ func TestFirstUseMixedReasons(t *testing.T) {
 	var c FirstUseCard
 	c.Update(b, firstUseSetup(true))
 	text := strings.Join(c.Render(v, a), "\n")
-	for _, want := range []string{"Claude was not found", "Antigravity (agy) isn't on PATH.", "OpenCode was not found", "OpenCode (worker only) missing", "codex was not found", "$ ", "c copy", "1 Check again"} {
+	for _, want := range []string{"Claude was not found", "Antigravity (agy) isn't on PATH.", "OpenCode was not found", "OpenCode (worker only) missing", "codex was not found", "$ npm", "$ curl", "https://antigravity.google", "https://opencode.ai", "c copy", "2 copy", "3 copy", "4 copy", "1 Check again"} {
 		if strings.Count(text, want) != 1 {
 			t.Fatalf("want one %q in %s", want, text)
 		}

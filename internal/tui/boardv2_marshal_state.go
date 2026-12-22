@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -50,6 +51,12 @@ type v2MarshalState struct {
 	running  bool
 	// leadRevision prevents a probe from restoring a previous planner choice.
 	leadRevision uint64
+	// choosing is set while Marshal picks the planner after an engine was
+	// installed; quietChoice while that is the first try, before the owner is
+	// asked. plannersTried is the engines it last tried, and when.
+	choosing, quietChoice bool
+	plannersTried         []string
+	plannersTriedAt       time.Time
 	// signedOut is each provider a verify found not signed in, with the
 	// plain reason; a verify that succeeds clears it.
 	signedOut map[string]string
@@ -202,13 +209,67 @@ func (w *Workspace) savePlannerProvider(root, provider string) error {
 	if err := w.savePlannerChoice(root, provider); err != nil {
 		return err
 	}
+	w.noteSavedPlanner(root)
+	return nil
+}
+
+// plannerRetryEvery is how often the same engines are tried as the planner
+// again while none can plan.
+const plannerRetryEvery = time.Minute
+
+// noteSavedPlanner shows the saved planner at once, not at the next probe.
+func (w *Workspace) noteSavedPlanner(root string) {
+	lead := project.SavedPlanner(root)
 	s := &w.v2m
 	s.mu.Lock()
-	s.probe.Lead = provider
+	s.probe.Lead = lead
 	s.leadRevision++
 	s.key = "" // Refresh the remaining probe data on the next frame.
 	s.mu.Unlock()
-	return nil
+}
+
+// beginPlannerChoice reports, with s.mu held, whether the last look at PATH
+// found an engine that can plan while none is chosen. The same engines are
+// tried again only now and then: signing in often comes after installing.
+func (s *v2MarshalState) beginPlannerChoice() bool {
+	var found []string
+	for _, name := range v2ProviderOrder {
+		if s.probe.Installed[name] && providerspec.CanBeMarshal(name) {
+			found = append(found, name)
+		}
+	}
+	if len(found) == 0 {
+		// The same engine installed again is a new chance.
+		s.plannersTried = nil
+	}
+	if s.probe.Lead != "" || s.choosing || len(found) == 0 {
+		return false
+	}
+	again := slices.Equal(found, s.plannersTried)
+	if again && time.Since(s.plannersTriedAt) < plannerRetryEvery {
+		return false
+	}
+	s.plannersTried, s.plannersTriedAt = found, time.Now()
+	s.choosing, s.quietChoice = true, !again
+	return true
+}
+
+// startPlannerChoice runs the choice beginPlannerChoice asked for.
+func (w *Workspace) startPlannerChoice() {
+	if !w.startBackground(context.Background(), w.choosePlannerNow) {
+		w.v2m.mu.Lock()
+		w.v2m.choosing, w.v2m.quietChoice = false, false
+		w.v2m.mu.Unlock()
+	}
+}
+
+// launchSettled reports whether the launch check is over and its screen is
+// closed, so the planner choice is no longer its own.
+func (w *Workspace) launchSettled() bool {
+	w.launch.mu.Lock()
+	ready := w.launch.phase == launchReady
+	w.launch.mu.Unlock()
+	return ready && !w.pickerOpen()
 }
 
 // v2ProbeInput gathers, under the workspace's locks, what a probe needs.
@@ -268,6 +329,7 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 		_, err := parts.lookPath(name)
 		p.Installed[name] = err == nil
 	}
+	refreshHostSetup(p.Installed)
 	if in.Settings != nil {
 		p.Settings, p.HasSettings = in.Settings(ctx)
 	}
@@ -324,6 +386,7 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 	if stale && w.providerSrc() != nil {
 		w.refreshProviders(ctx)
 	}
+	settled := w.launchSettled()
 	s.mu.Lock()
 	if s.leadRevision == leadRevision {
 		s.key = in.Chat.Provider + "\x00" + in.Chat.History
@@ -335,6 +398,7 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 	}
 	changed := s.at.IsZero() || !reflect.DeepEqual(s.probe, p) || current != "" && current != s.current[marshalProvider]
 	s.probe, s.at, s.running = p, time.Now(), false
+	choose := settled && s.beginPlannerChoice()
 	if current != "" {
 		if s.current == nil {
 			s.current = map[string]string{}
@@ -342,6 +406,9 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 		s.current[marshalProvider] = current
 	}
 	s.mu.Unlock()
+	if choose {
+		w.startPlannerChoice()
+	}
 	if changed {
 		w.requestRepaint()
 	}

@@ -16,6 +16,17 @@
     return selection.toString() === code.textContent;
   }
 
+  // "One engine is missing.", with required programs named, not counted.
+  function headline(rows) {
+    const missing = rows.filter(row => row.state === "missing");
+    const engines = missing.filter(row => !row.required).length;
+    const parts = missing.filter(row => row.required).map(row => row.label);
+    if (engines) parts.unshift(engines === 1 ? "One engine" : engines + " engines");
+    if (!parts.length) return "";
+    const last = parts.pop();
+    return (parts.length ? parts.join(", ") + " and " + last : last) + (missing.length === 1 ? " is" : " are") + " missing.";
+  }
+
   // Only the server's firstUse projection may supply guidance. Never derive
   // a command from an engine name, diagnostic or provider limit.
   function snapshot(firstUse) {
@@ -26,7 +37,9 @@
       const state = ["ready", "missing"].includes(entry.state) ? entry.state : "unknown";
       const reason = state === "missing" && typeof entry.reason === "string" &&
         !/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(entry.reason) ? entry.reason.trim() : "";
-      rows.push({ label: entry.label, state, reason });
+      const install = state === "missing" && typeof entry.install === "string" &&
+        !/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(entry.install) ? entry.install.trim() : "";
+      rows.push({ label: entry.label, state, reason, install, required: entry.required === true });
     }
     if (!rows.length) return null;
 
@@ -47,10 +60,13 @@
   window.MarshalConsoleFirst = function (slot, checkAgain) {
     let previous;
     let generation = 0;
-    let reset;
-    function cancelFeedback() {
-      if (reset !== undefined) clearTimeout(reset);
-      reset = undefined;
+    const resets = new Map();
+    function cancelFeedback(node) {
+      for (const [button, timer] of resets) {
+        if (node && button !== node) continue;
+        clearTimeout(timer);
+        resets.delete(button);
+      }
     }
 
     return function update(firstUse) {
@@ -68,11 +84,11 @@
 
       const root = element("section");
       root.className = "console-first";
-      const count = data.rows.filter(row => row.state === "missing").length;
-      if (count) root.append(element("h1", count === 1 ? "One engine is missing." : count + " engines are missing."));
+      const heading = headline(data.rows);
+      if (heading) root.append(element("h1", heading));
 
       const card = element("div");
-      const title = element("h2", "Engines on this machine");
+      const title = element("h2", (data.rows.some(row => row.required) ? "Programs" : "Engines") + " on this machine");
       title.tabIndex = -1;
       const list = element("ul");
       for (const row of data.rows) {
@@ -84,10 +100,6 @@
         list.append(item);
       }
       card.append(title, list);
-      for (const row of data.rows) {
-        if (row.reason) card.append(element("p", row.reason));
-      }
-
       // Keep focus while busy. A late reply belongs only to its own card.
       function button(label, action, onFailure) {
         const node = element("button", label);
@@ -95,8 +107,8 @@
         node.setAttribute("aria-live", "polite");
         node.onclick = async function () {
           if (version !== generation || node.getAttribute("aria-disabled") === "true") return;
-          if (node === copy) {
-            cancelFeedback();
+          if (copies.includes(node)) {
+            cancelFeedback(node);
             node.textContent = label;
           }
           node.setAttribute("aria-disabled", "true");
@@ -107,31 +119,44 @@
             if (version === generation) node.textContent = onFailure(node);
           } finally {
             node.removeAttribute("aria-disabled");
-            if (node === copy && version === generation) {
+            if (copies.includes(node) && version === generation) {
               const timer = setTimeout(() => {
-                if (version !== generation || reset !== timer) return;
+                if (version !== generation || resets.get(node) !== timer) return;
                 node.textContent = label;
-                reset = undefined;
+                resets.delete(node);
               }, 1800);
-              reset = timer;
+              resets.set(node, timer);
             }
           }
         };
         return node;
       }
 
-      let copy, check;
-      if (data.command) {
-        card.append(element("p", "Marshal never installs anything itself. " + data.reason));
+      const copies = [];
+      let check;
+      // One command or link, exactly as the server sent it.
+      function install(text, name) {
         const line = element("div");
-        const code = element("code", data.command);
-        copy = button("Copy", async () => {
-          await navigator.clipboard.writeText(data.command);
+        const code = element("code", text);
+        const copy = button("Copy", async () => {
+          await navigator.clipboard.writeText(text);
           return "Copied";
         }, node => selectCommand(code, node) ? "Selected" : "Select manually");
         copy.className = "first-copy";
+        copy.title = "Copy for " + name;
+        copies.push(copy);
         line.append(code, copy);
         card.append(line);
+      }
+      const never = "Marshal never installs anything itself. ";
+      if (!data.command && data.rows.some(row => row.install)) card.append(element("p", never.trim()));
+      for (const row of data.rows) {
+        if (row.reason) card.append(element("p", row.reason));
+        if (row.install) install(row.install, row.label);
+      }
+      if (data.command) {
+        card.append(element("p", never + data.reason));
+        install(data.command, firstUse.guidance.label);
       }
 
       if (typeof checkAgain === "function") {
@@ -145,7 +170,9 @@
       root.append(card);
       slot.append(root);
       if (hadFocus) {
-        const target = active.className === "first-copy" && copy ? copy : check || title;
+        const same = active.className === "first-copy" &&
+          (copies.find(node => node.title === active.title) || copies[0]);
+        const target = same || check || title;
         target.focus({ preventScroll: true });
       }
     };

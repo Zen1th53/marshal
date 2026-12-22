@@ -1,6 +1,7 @@
 package console
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -48,6 +49,17 @@ func (c *FirstUseCard) Render(v FirstUseView, actions FirstUseActions) []string 
 	if v.LaunchBlocked || len(c.data.Engines) == 0 || v.Cols < 40 || v.Rows < 3 {
 		return nil
 	}
+	// The rows already say "missing". On a short screen the reasons and the
+	// blank lines give way before any command does.
+	for _, compact := range []bool{false, true} {
+		if lines := c.lines(v, actions, compact); len(lines) != 0 && len(lines) <= v.Rows {
+			return lines
+		}
+	}
+	return nil
+}
+
+func (c *FirstUseCard) lines(v FirstUseView, actions FirstUseActions, compact bool) []string {
 	tl, tr, bl, br, bar, rule := "┌", "┐", "└", "┘", "│", "─"
 	ok, bad := "✓", "✗"
 	if v.ASCII {
@@ -55,7 +67,10 @@ func (c *FirstUseCard) Render(v FirstUseView, actions FirstUseActions) []string 
 		ok, bad = "+", "x"
 	}
 	width := v.Cols - 8
-	const title = "Engines on this machine"
+	title := "Engines on this machine"
+	if slices.ContainsFunc(c.data.Engines, vm.EngineReadiness.Required) {
+		title = "Programs on this machine"
+	}
 	head := title
 	if c.data.Guidance != nil {
 		head = "waits on you"
@@ -74,6 +89,44 @@ func (c *FirstUseCard) Render(v FirstUseView, actions FirstUseActions) []string 
 		lines = append(lines, paint(fuDim, "   "+bar+" ")+paint(ink, left)+paint(tone, right)+paint(fuDim, strings.Repeat(" ", padding)+" "+bar+" "))
 	}
 	line := func(s string, i firstUseInk) { row(s, i, "", fuNormal) }
+	gap := func() {
+		if !compact {
+			line("", fuNormal)
+		}
+	}
+	// Keep the text stationary and fully selectable, even when clipboard
+	// feedback would overflow the right side of the box.
+	install := func(t FirstUseTarget) {
+		text, indent := t.Text, ""
+		if t.Command {
+			text, indent = "$ "+text, "  "
+		}
+		hint := ""
+		if actions.Copy != nil {
+			hint = "  " + string(t.Key) + " copy"
+		}
+		if uniseg.StringWidth(text+hint) <= width {
+			row(text, fuNormal, hint, fuAccent)
+			return
+		}
+		// Copy always takes the whole command, however it is broken here.
+		words := strings.Split(text, " ")
+		text = words[0]
+		for _, word := range words[1:] {
+			if uniseg.StringWidth(text+" "+word) > width {
+				line(text, fuNormal)
+				text = indent + word
+				continue
+			}
+			text += " " + word
+		}
+		if uniseg.StringWidth(text+hint) <= width {
+			row(text, fuNormal, hint, fuAccent)
+		} else {
+			line(text, fuNormal)
+			line(strings.TrimSpace(hint), fuAccent)
+		}
+	}
 	if head != title {
 		line(title, fuBold)
 	}
@@ -88,20 +141,27 @@ func (c *FirstUseCard) Render(v FirstUseView, actions FirstUseActions) []string 
 		label := e.Label()
 		row(mark+" ", ink, label+strings.Repeat(" ", max(1, 16-uniseg.StringWidth(label)))+string(e.State), fuNormal)
 	}
+	targets := FirstUseTargets(c.data)
+	command := slices.ContainsFunc(targets, func(t FirstUseTarget) bool { return t.Command })
 	for _, e := range c.data.Engines {
-		if reason := c.data.RowReason(e); reason != "" {
+		i := slices.IndexFunc(targets, func(t FirstUseTarget) bool { return t.Provider == e.Provider })
+		if reason := c.data.RowReason(e); reason != "" && (!compact || i < 0) {
 			line(reason, fuDim)
 		}
+		if i >= 0 && (c.data.Guidance == nil || i > 0) {
+			install(targets[i])
+		}
 	}
-	if g := c.data.Guidance; g != nil {
-		line("", fuNormal)
-		line(g.Reason, fuNormal)
-		// Keep the command stationary and fully selectable, even when
-		// clipboard feedback would overflow the right side of the box.
+	if len(targets) != 0 {
+		gap()
 		note, tone := "Run this yourself in a shell.", fuDim
-		hint := ""
+		switch {
+		case !command:
+			note = "Open the link to install."
+		case len(targets) > 1:
+			note = "Run a command yourself in a shell."
+		}
 		if actions.Copy != nil {
-			hint = "  c copy"
 			switch {
 			case c.copy.pending != nil:
 				note, tone = "Copying...", fuAccent
@@ -109,17 +169,16 @@ func (c *FirstUseCard) Render(v FirstUseView, actions FirstUseActions) []string 
 				note, tone = c.copy.feedback, fuAccent
 			}
 		}
-		line(note, tone)
-		command := "$ " + g.CopyCommand
-		if uniseg.StringWidth(command+hint) <= width {
-			row(command, fuNormal, hint, fuAccent)
+		if g := c.data.Guidance; g != nil {
+			line(g.Reason, fuNormal)
+			line(note, tone)
+			install(targets[0])
 		} else {
-			line(command, fuNormal)
-			line(strings.TrimSpace(hint), fuAccent)
+			line(note, tone)
 		}
 	}
 	if actions.CheckAgain != nil {
-		line("", fuNormal)
+		gap()
 		if c.check.pending != nil {
 			line("Checking...", fuAccent)
 		} else if c.check.feedback != "" {
@@ -128,7 +187,7 @@ func (c *FirstUseCard) Render(v FirstUseView, actions FirstUseActions) []string 
 			row("1 ", fuAccent, "Check again", fuNormal)
 		}
 	}
-	if !fits || len(lines) >= v.Rows {
+	if !fits {
 		return nil
 	}
 	return append(lines, paint(fuDim, "   "+bl+strings.Repeat(rule, width+2)+br+" "))

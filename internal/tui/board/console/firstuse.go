@@ -24,6 +24,37 @@ type FirstUseCard struct {
 	copy, check firstUseStatus
 }
 
+// FirstUseTarget is one command or link of the card and the key that copies it.
+type FirstUseTarget struct {
+	Key      rune
+	Provider string
+	Text     string
+	Command  bool
+}
+
+// FirstUseTargets lists what the card offers to copy. The command checked on
+// this host takes c; without one the first row does. 1 checks again, so the
+// remaining rows count from 2.
+func FirstUseTargets(data vm.FirstUse) []FirstUseTarget {
+	var targets []FirstUseTarget
+	add := func(id, text string, command bool) {
+		key := 'c'
+		if n := len(targets); n > 0 {
+			key = '1' + rune(n)
+		}
+		targets = append(targets, FirstUseTarget{key, id, text, command})
+	}
+	if g := data.Guidance; g != nil {
+		add(g.Provider, g.CopyCommand, true)
+	}
+	for _, e := range data.Engines {
+		if text, command := data.RowInstall(e); text != "" {
+			add(e.Provider, text, command)
+		}
+	}
+	return targets
+}
+
 type firstUseRequest struct {
 	run func(context.Context) string
 }
@@ -56,18 +87,22 @@ type FirstUseWork func(context.Context) func(time.Time) bool
 // Key receives only unmodified, unclaimed key presses after legacy routing.
 // A nil job with handled=true suppresses repeat presses during an operation.
 func (c *FirstUseCard) Key(v FirstUseView, key rune, actions FirstUseActions) (job FirstUseWork, handled bool) {
-	if !v.Focused || (key != 'c' && key != '1') || len(c.Render(v, actions)) == 0 {
+	if !v.Focused || len(c.Render(v, actions)) == 0 {
 		return nil, false
 	}
 	switch key {
-	case 'c':
-		if actions.Copy == nil || c.data.Guidance == nil {
+	default:
+		targets := FirstUseTargets(c.data)
+		i := slices.IndexFunc(targets, func(t FirstUseTarget) bool { return t.Key == key })
+		if actions.Copy == nil || i < 0 {
 			return nil, false
 		}
-		command := c.data.Guidance.CopyCommand
+		target := targets[i]
 		return c.copy.begin(func(_ context.Context) string {
-			confirmed, err := actions.Copy(command)
+			confirmed, err := actions.Copy(target.Text)
 			switch {
+			case err != nil && !target.Command:
+				return "Copy blocked. Select link."
 			case err != nil:
 				return "Copy blocked. Select command."
 			case !confirmed:
@@ -87,7 +122,6 @@ func (c *FirstUseCard) Key(v FirstUseView, key rune, actions FirstUseActions) (j
 			return "Check complete"
 		}), true
 	}
-	return nil, false
 }
 
 func (s *firstUseStatus) begin(run func(context.Context) string) FirstUseWork {

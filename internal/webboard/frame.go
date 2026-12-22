@@ -466,9 +466,11 @@ type FirstUse struct {
 }
 
 type EngineReadiness struct {
-	Label  string `json:"label"`
-	State  string `json:"state"`
-	Reason string `json:"reason,omitempty"`
+	Label    string `json:"label"`
+	State    string `json:"state"`
+	Required bool   `json:"required,omitempty"` // a program Marshal needs, not an engine
+	Reason   string `json:"reason,omitempty"`
+	Install  string `json:"install,omitempty"` // the known install command or link
 }
 
 type SetupGuidance struct {
@@ -486,8 +488,10 @@ func firstUseFrame(limits []vm.ProviderLimits, setup vm.PlatformSetup) *FirstUse
 	for _, engine := range card.Engines {
 		// ProjectFirstUse accepts only canonical engines and host prerequisites.
 		label := engine.Label()
+		install, _ := card.RowInstall(engine)
 		out.Engines = append(out.Engines, EngineReadiness{
-			Label: label, State: string(engine.State), Reason: card.RowReason(engine),
+			Label: label, State: string(engine.State), Required: engine.Required(),
+			Reason: card.RowReason(engine), Install: install,
 		})
 		if g := card.Guidance; g != nil && g.Provider == engine.Provider {
 			out.Guidance = &SetupGuidance{Label: label, Reason: g.Reason, CopyCommand: g.CopyCommand}
@@ -539,6 +543,7 @@ type LimitRow struct {
 type Inbox struct {
 	Open       []string `json:"open,omitempty"`
 	Inspecting bool     `json:"inspecting,omitempty"`
+	Setup      bool     `json:"setup,omitempty"`
 	Count      int      `json:"count"`
 	Lines      []string `json:"lines"`
 	Next       string   `json:"next"`
@@ -830,7 +835,7 @@ func FromBoard(b vm.Board) Frame {
 		Workers:   []Worker{},
 		Limits:    limits(b.Limits),
 		FirstUse:  firstUseFrame(b.Limits, setup.Current()),
-		Inbox:     Inbox{Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
+		Inbox:     Inbox{Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Setup: b.Inbox.Setup, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
 		Activity:  []Event{},
 		Steps:     Steps{Items: []Step{}, Quiet: secs(b.Steps.Quiet), Model: b.Steps.Model},
 		Requests:  []Request{},

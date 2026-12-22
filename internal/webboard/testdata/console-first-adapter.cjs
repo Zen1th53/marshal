@@ -116,9 +116,19 @@ async function run() {
   assert.equal(shown, true);
   assert.equal(slot.all('h1')[0].textContent, '2 engines are missing.');
   assert.deepEqual(rows(), ['×Claudemissing', '×Codexmissing', '?Antigravityunknown', '✓OpenCode (worker only)ready']);
-  // The host verified no command and offers no check: neither is shown.
-  assert.equal(slot.all('code').length, 0);
-  assert.equal(slot.all('button').length, 0);
+  // Each missing engine has its reason and Marshal's own install text. The
+  // host offers no check, so there is no such button.
+  const known = {Claude: 'curl -fsSL https://claude.ai/install.sh | bash', Codex: 'npm i -g @openai/codex'};
+  assert.deepEqual(slot.all('code').map(x => x.textContent), Object.values(known));
+  assert.deepEqual(slot.all('button').map(x => x.textContent), ['Copy', 'Copy']);
+  const [first, second] = slot.all('button');
+  await second.onclick();
+  assert.deepEqual(writes.splice(0), [known.Codex]);
+  assert.deepEqual([first.textContent, second.textContent], ['Copy', 'Copied']);
+  await first.onclick();
+  assert.deepEqual(writes.splice(0), [known.Claude]);
+  assert.deepEqual([first.textContent, second.textContent], ['Copied', 'Copied']);
+  assert.equal(timers.size, 2);
   assert.equal(document.activeElement, composer, 'the card took the focus');
 
   // The owner installed Claude: the next frame replaces the rows in place.
@@ -177,9 +187,25 @@ async function run() {
   assert.equal(slot.all('button')[0].textContent, 'Copy');
   assert.equal(left, 1, 'focus was not handed over with the old card');
 
-  // The next live frame has no verified command, so the card shows none.
+  // The next live frame has its own install text.
   await board('other-project');
-  assert.equal(slot.all('code').length, 0);
+  assert.deepEqual(slot.all('code').map(x => x.textContent), [known.Codex]);
+
+  // The notice that a program is missing does not hide the card. Another
+  // waiting item does. Required programs are named, not counted as engines.
+  const notice = {...live, top: {...live.top, inbox: 1}, inbox: {setup: true}};
+  assert.equal(ui.update(notice), true);
+  assert.equal(ui.update({...notice, top: {...live.top, inbox: 2}}), false);
+  const headline = (...engines) => {
+    ui.update({...live, firstUse: {engines}});
+    return [slot.all('h1')[0].textContent, slot.all('h2')[0].textContent];
+  };
+  const missing = label => ({label, state: 'missing'}), tmux = {...missing('tmux'), required: true};
+  assert.deepEqual(headline(tmux), ['tmux is missing.', 'Programs on this machine']);
+  assert.deepEqual(headline(missing('A'), tmux), ['One engine and tmux are missing.', 'Programs on this machine']);
+  assert.deepEqual(headline(missing('A'), missing('B'), missing('C'), {...tmux, label: 'Git'}, tmux),
+    ['3 engines, Git and tmux are missing.', 'Programs on this machine']);
+  assert.deepEqual(headline(missing('A'), missing('B')), ['2 engines are missing.', 'Engines on this machine']);
 
   // Disposal with the focus inside and a timer running leaves nothing.
   ui.update(verified);
@@ -200,7 +226,7 @@ async function run() {
   ui = mountConsoleFirstAdapter(slot, {recheck: () => { checks++; return new Promise((_, reject) => { answer = reject; }); }});
   ui.update(live);
   assert.equal(checks, 0);
-  const [check] = slot.all('button');
+  const check = slot.all('button').at(-1);
   assert.equal(check.textContent, 'Check again');
   const pressed = check.onclick();
   await check.onclick();
