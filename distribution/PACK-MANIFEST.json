@@ -18711,8 +18711,8 @@
     },
     {
       "path": "internal/tui/client_commands.go",
-      "sha256": "8cbb87ff9d68b08069e4c1230659685855f0204bf6ed32e06bfa29b37b159936",
-      "bytes": 12042
+      "sha256": "b14ff1864d2a087aa071e2d8e246f17f5606cbdee0e3ab8250e9627ccfd6a6e8",
+      "bytes": 11926
     },
     {
       "path": "internal/tui/client_commands_test.go",
@@ -20161,8 +20161,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_test.go",
-      "sha256": "88dd0ad20bb9d0b4c77d7a1f46ae27021f95553f674602367fba9c3e91424f28",
-      "bytes": 30021
+      "sha256": "39ac8a3fe1fa61a73f127c71bcaecefcff6a6153e413affa6c6f3d378c2caad9",
+      "bytes": 30512
     },
     {
       "path": "internal/tui/marshal_manual_turn.go",
