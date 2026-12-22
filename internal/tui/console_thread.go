@@ -326,6 +326,9 @@ func (w *Workspace) webThread(snap consoleThreadSnapshot) webboard.ThreadSource 
 	src := webboard.ThreadSource{Session: snap.session, Version: snap.version, Records: snap.records,
 		Truncated: snap.truncated, Secrets: w.consoleThreadSecrets()}
 	snap.webConversation(&src)
+	if len(snap.records) == 0 {
+		src.Note = w.earlierChatNote(snap.session)
+	}
 	return src
 }
 
@@ -393,6 +396,7 @@ func consoleThreadMask(t vm.Thread, secrets []string) vm.Thread {
 		turn.Prompt = RedactContent(turn.Prompt, secrets)
 		for j := range turn.Blocks {
 			turn.Blocks[j].Text = RedactContent(turn.Blocks[j].Text, secrets)
+			turn.Blocks[j].Detail = RedactContent(turn.Blocks[j].Detail, secrets)
 		}
 	}
 	return t

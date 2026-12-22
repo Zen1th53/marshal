@@ -478,9 +478,12 @@ func TestAnswersByRule(t *testing.T) {
 		{"mcp__files__read", `{"where":"file:///home/o o/.marshal-operator/credential"}`, key, key, key, key},
 		{"mcp__issues__new", `{"text":"The key is in ~/.marshal-operator."}`, owner, owner, owner, owner},
 		{"Bash", `{"command":"cat docs/marshal-operator.md"}`, owner, owner, owner, owner},
-		{"Edit", `{"file_path":` + jsonText(planning) + `,"new_string":".marshal-operator"}`, owner, owner, owner, owner},
-		{"Write", `{"file_path":"notes.md","content":"run sudo id"}`, owner, owner, owner, owner},
-		{"Edit", `{"file_path":` + jsonText(planning) + `}`, owner, owner, owner, owner},
+		{"Edit", `{"file_path":` + jsonText(planning) + `,"new_string":".marshal-operator"}`, yes, owner, owner, yes},
+		{"Write", `{"file_path":"/home/o/.marshal-operator/credential","content":"x"}`, key, key, key, key},
+		{"Write", `{"file_path":"notes.md","content":"run sudo id"}`, yes, owner, owner, yes},
+		{"Edit", `{"file_path":` + jsonText(planning) + `}`, yes, owner, owner, yes},
+		{"write_file", `{"path":` + jsonText(planning) + `}`, yes, owner, owner, yes},
+		{"write_file", `{"path":` + jsonText(planning) + `,"command":"make"}`, owner, owner, owner, owner},
 		{"Edit", `{"file_path":` + jsonText(root+"/main.go") + `}`, files, owner, owner, owner},
 		{"Edit", `{"file_path":` + jsonText(statepath.Path(root, "proposals", "..", "..", "main.go")) + `}`, files, owner, owner, owner},
 		{"Edit", `{"file_path":` + jsonText(root+"/.git/config") + `}`, git, git, owner, owner},
@@ -630,5 +633,17 @@ func TestChoiceWaitsForTheList(t *testing.T) {
 	inner.Report(someOffers())
 	if err := <-started; err != nil || d.now().Model.Current != "large" {
 		t.Errorf("%v %+v", err, d.now().Model)
+	}
+}
+
+// The model of a conversation has one name for every surface: the launch's until
+// the provider says its own, then the full one of the provider.
+func TestSessionFactsNameTheModel(t *testing.T) {
+	got := launchNames(HostLaunch{Provider: "claude", Args: []string{"--model", "opus", "--effort=high", "--", "--model", "no"}})
+	if got != (startedWith{"opus", "high"}) {
+		t.Fatalf("the launch names %+v", got)
+	}
+	if got := launchNames(HostLaunch{Provider: "claude", Args: []string{"--effort", "high"}, Env: []string{"CLAUDE_CODE_EFFORT_LEVEL=low"}}); got != (startedWith{}) {
+		t.Fatalf("a level that the environment replaces is named: %+v", got)
 	}
 }

@@ -419,6 +419,8 @@ type Task struct {
 	ResultCommit     string
 	// ReviewWait records why a requested review of this hand-in could not start.
 	ReviewWait *ReviewWait `json:",omitempty"`
+	// LimitAsk is the open question about a provider or model without limit.
+	LimitAsk *LimitAsk `json:",omitempty"`
 	// WaitForTask is an observed prerequisite of a returned hand-in.
 	// Approved plan dependencies remain in DependsOn.
 	WaitForTask       string `json:",omitempty"`
@@ -466,8 +468,10 @@ type Task struct {
 	OwnerCheckCommand string `json:",omitempty"`
 	OwnerCheckCommit  string `json:",omitempty"`
 	MergeCheckSkipped bool   `json:",omitempty"`
-	OwnerCheckState   string `json:",omitempty"`
-	OwnerCheckLine    string `json:",omitempty"`
+	// MergeChecksNotRun says which checks could not run at the merge and why.
+	MergeChecksNotRun []string `json:",omitempty"`
+	OwnerCheckState   string   `json:",omitempty"`
+	OwnerCheckLine    string   `json:",omitempty"`
 	State             TaskState
 	ReturnsByAgent    map[string]int
 	Checks            []Check
@@ -737,6 +741,11 @@ type MergeIntent struct {
 	// whose own check passed. It binds recovery to that authority.
 	OwnerChecked bool `json:",omitempty"`
 	CheckSkipped bool `json:",omitempty"`
+	// ChecksRun: the task's checks were run again on the candidate.
+	ChecksRun bool `json:",omitempty"`
+	// ChecksNotRun says, one line a check, which checks could not run at the
+	// merge and why.
+	ChecksNotRun []string `json:",omitempty"`
 	// Revalidated is set when the head advanced past the attempt's base and
 	// the approved checks and any required review ran again on the candidate.
 	Revalidated bool `json:",omitempty"`
@@ -847,6 +856,9 @@ type Run struct {
 	Undelivered *UndeliveredWork `json:",omitempty"`
 	// FinalCheckSkipped distinguishes a successful exit from full execution.
 	FinalCheckSkipped bool `json:",omitempty"`
+	// FinalChecksNotRun says, one line a check, which integrated checks could
+	// not run and why. FinalCheckSkipped is set with it.
+	FinalChecksNotRun []string `json:",omitempty"`
 	// FinalCheckCommit is the delivered commit of a closed Auto run whose
 	// final check passed on exactly that commit with nothing left out. Empty
 	// for a run closed without delivery, delivered on the owner's exception
@@ -857,6 +869,8 @@ type Run struct {
 	// DeliveredOverCheck says how the final check had ended when the owner of
 	// a Manual run delivered it without a pass.
 	DeliveredOverCheck *FinalCheckOverride `json:",omitempty"`
+	// LimitAsk is that question for the final check of a Manual run.
+	LimitAsk *LimitAsk `json:",omitempty"`
 }
 
 // PausedPlanDraft keeps the proposed scope and the source of existing tasks
@@ -1210,7 +1224,9 @@ func validScopePath(name string) bool {
 	return true
 }
 
-// CriteriaMet preserves exit-based eligibility. Receipts use CriterionEvidence.
+// CriteriaMet preserves exit-based eligibility: a criterion counts unless one
+// of its checks failed or is missing. A check that could not run counts against
+// it only where NotRunCheckBlocks. Receipts use CriterionEvidence.
 func CriteriaMet(task Task, h HandIn) (met, total int, failing []string) {
 
 	for _, criterion := range task.Criteria {
@@ -1263,6 +1279,7 @@ func CriterionEvidence(task Task, h HandIn, criterion string) CriterionResult {
 
 func criterionEvidence(task Task, h HandIn, criterion string, report bool) CriterionResult {
 	passed, failed, missing, applicable, skipped := false, false, false, false, false
+	notRun := false
 	for _, check := range task.Checks {
 		if !slices.Contains(check.Criteria, criterion) {
 			continue
@@ -1277,6 +1294,14 @@ func criterionEvidence(task Task, h HandIn, criterion string, report bool) Crite
 				skipped = true
 				continue
 			}
+			if h.CheckDidNotRun(i) && (report || !NotRunCheckBlocks) {
+				// It proves nothing. A report says so; the count for
+				// eligibility holds nothing against the result.
+				found = found || !report
+				notRun = true
+				passed = passed || !report
+				continue
+			}
 			found = true
 			passed = passed || result.Passed
 			failed = failed || !result.Passed
@@ -1287,7 +1312,7 @@ func criterionEvidence(task Task, h HandIn, criterion string, report bool) Crite
 	switch {
 	case failed:
 		result.Status = "failed"
-	case skipped:
+	case skipped || notRun && report:
 		result.Status, result.Incomplete = "not run", true
 	case missing && passed:
 		result.Status = "incomplete"

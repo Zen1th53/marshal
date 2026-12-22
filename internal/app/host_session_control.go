@@ -94,7 +94,8 @@ type ruling struct {
 
 // rule answers by the rules, in this order: commands as root never run, Marshal's
 // own tools always do, nobody opens the owner's credential, the Marshal stays out of Marshal's private state, and a confined Marshal changes no file of the project and
-// nothing in Git. The owner decides everything else.
+// nothing in Git. In the default edition it writes its own plan files without a
+// question. The owner decides everything else.
 func (r hostRules) rule(o chattransport.Observation) ruling {
 	if len(o.Questions) > 0 {
 		return ruling{}
@@ -123,6 +124,9 @@ func (r hostRules) rule(o chattransport.Observation) ruling {
 	}
 	for _, file := range ask.files {
 		git = git || ask.edits && slices.Contains(strings.Split(filepath.ToSlash(file), "/"), ".git")
+	}
+	if ask.edits && !git && !writes && !r.governed && len(ask.commands) == 0 {
+		return ruling{decided: true, allow: true}
 	}
 	if !git && (!writes || r.governed) {
 		return ruling{}
@@ -340,6 +344,7 @@ type hostedOptions struct {
 	// saved are the owner's choices in this conversation, launch those that came
 	// with its start.
 	saved, launch []chattransport.Choice
+	started       startedWith
 	session       func() *HostSession
 }
 
@@ -370,6 +375,10 @@ type hostedDriver struct {
 	usage   *control.UsageReading
 	refused chattransport.TurnID // the turn in which Marshal said no by a rule
 	why     string
+
+	// earlier is what the provider has to be told before anything else, and
+	// toldIn the message that took it along; see withEarlier.
+	earlier, toldIn string
 }
 
 func newHostedDriver(inner chattransport.SessionDriver, generation uint64, o hostedOptions) *hostedDriver {
@@ -458,6 +467,7 @@ func (d *hostedDriver) pass(o chattransport.Observation) {
 		d.changedLocked()
 	}
 	d.followTurnLocked(o)
+	d.followEarlierLocked(o)
 	if e := o.Event; e != nil {
 		if e.Kind == chattransport.EventExit {
 			d.exited = max(d.exited, o.Generation)
@@ -732,6 +742,7 @@ func (d *hostedDriver) Send(ctx context.Context, turn chattransport.Turn, how ch
 	if err != nil {
 		return err
 	}
+	turn = d.withEarlier(turn, how)
 	if how.Steer == "" {
 		d.beginTurn(turn)
 	}

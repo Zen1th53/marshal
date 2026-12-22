@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -210,7 +211,7 @@ func (s *HostSessions) entry(ctx context.Context, c HostConversation) (entry con
 		}
 	}
 	for _, r := range first.Records {
-		if r.State == "" {
+		if r.State == "" || r.Carried {
 			continue
 		}
 		said = true
@@ -255,7 +256,7 @@ func requestedConversation(request string) string {
 // Board opens with its permissions and tools.
 func (h *ExecutionHost) newConversation(ctx context.Context, request string, op control.NewSession) (*control.SessionEntry, error) {
 	if op.Provider == "" {
-		return h.openMarshalChat(ctx, "")
+		return h.openMarshalChat(ctx, "", op.Last)
 	}
 	launch := HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: string(op.Provider), Folders: op.Folders, Settings: op.Settings}
 	if op.Worker != "" {
@@ -347,7 +348,7 @@ func (h *ExecutionHost) continueConversation(ctx context.Context, id string) (*c
 			return h.opened(ctx, id)
 		}
 	}
-	return h.openMarshalChat(ctx, id)
+	return h.openMarshalChat(ctx, id, false)
 }
 
 // turnForker is a driver whose provider can copy a conversation up to the turn
@@ -493,10 +494,13 @@ func cutBefore(shown []hostlog.TranscriptRecord, turn control.Ref) (kept []hostl
 			continue
 		}
 		if journalRef(p.Turn) != turn {
-			earlier[p.Turn] = true
+			earlier[p.Turn] = earlier[p.Turn] || !p.Carried
 			continue
 		}
-		if len(earlier) == 0 {
+		if p.Carried {
+			return nil, "", fmt.Errorf("%w: this message was sent before this agent took over; go back in the earlier conversation of /sessions", model.ErrInvalid)
+		}
+		if !slices.Contains(slices.Collect(maps.Values(earlier)), true) {
 			return nil, "", fmt.Errorf("%w: this is the first message; start a new conversation instead", model.ErrInvalid)
 		}
 		message = p.Turn

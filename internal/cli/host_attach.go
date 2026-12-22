@@ -59,8 +59,10 @@ func currentHostRequest() hostRequest {
 type hostAttachment struct {
 	PID     int    // zero when the host did not publish it
 	Started bool   // this request started the host
-	Version string // empty when unknown, for example a host started by hand
+	Version string // empty for a host from before 1.1.0 that did not say it
 	Older   bool   // the host is known to be older than this program
+	// ByHand: no terminal started that host, so it does not end by itself.
+	ByHand bool
 	// OlderState: that host keeps the project in an earlier format.
 	OlderState bool
 	Ending     bool // the host finishes its work and ends
@@ -155,7 +157,15 @@ func findHost(ctx context.Context, client *api.Client, layout project.Layout, re
 		return hostAttachment{}, newerHost("", request.Version)
 	}
 	found := hostAttachment{PID: runningHostPID(layout), Ending: reply.Draining}
-	if program, ok := runningHostProgram(layout, found.PID); ok {
+	program, recorded := runningHostProgram(layout, found.PID)
+	if !recorded {
+		// Nobody recorded a host that was started by hand; it says it itself.
+		found.ByHand = true
+		program = hostProgram{Version: reply.Build, Schema: reply.StateFormat}
+	}
+	if program.Version == "" && program.Schema == 0 {
+		found.Older = true // only a version before 1.1.0 does not say it
+	} else {
 		if program.Schema > request.Schema || update.Newer(request.Version, program.Version) {
 			return hostAttachment{}, newerHost(program.Version, request.Version)
 		}

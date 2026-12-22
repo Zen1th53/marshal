@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -153,6 +154,18 @@ func saveChatTail(root string, tail chatTail) {
 		return
 	}
 	_ = os.Rename(tmp, path)
+}
+
+// chatHandoff is chatHandoffBlock for a project whose last conversation is not in
+// the host's journal, as after an upgrade. From the journal the host itself gives
+// the whole conversation to the provider.
+func (w *Workspace) chatHandoff(ctx context.Context, root, provider string, fresh bool) string {
+	if last := loadChatBinding(root).Conversation; w.executionHost != nil && last != "" {
+		if _, err := w.executionHost.EarlierConversation(ctx, last); err == nil {
+			return ""
+		}
+	}
+	return chatHandoffBlock(root, provider, fresh)
 }
 
 // chatHandoffBlock carries recent messages in the hidden instructions.

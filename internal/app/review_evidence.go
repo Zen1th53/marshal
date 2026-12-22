@@ -139,6 +139,10 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 	if cause == nil {
 		return nil
 	}
+	var stopped *LimitAskError
+	if errors.As(cause, &stopped) {
+		return stopped // the owner's question takes the place of a pause
+	}
 	if cause.Error() == "verification refused" {
 		return cause
 	}

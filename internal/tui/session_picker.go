@@ -25,7 +25,7 @@ import (
 // Marshal host has the list and carries everything out, so a terminal attached
 // to it shows and does the same.
 
-const sessionsUsage = "Usage: /sessions [new|open <conversation>|copy|back]"
+const sessionsUsage = "Usage: /sessions [new|open <conversation>|earlier|copy|back]"
 
 // sessionOperation asks the host. A lost answer is asked for again with the same
 // request, which the host carries out once.
@@ -75,7 +75,7 @@ func (h *CommandHandler) handleSessions(ctx context.Context, args []string) (str
 	w := h.ws
 	switch {
 	case len(args) == 0, len(args) == 2 && args[0] == "open":
-	case len(args) == 1 && (args[0] == "new" || args[0] == "copy" || args[0] == "back"):
+	case len(args) == 1 && (args[0] == "new" || args[0] == "earlier" || args[0] == "copy" || args[0] == "back"):
 	default:
 		return sessionsUsage, nil
 	}
@@ -95,6 +95,8 @@ func (h *CommandHandler) handleSessions(ctx context.Context, args []string) (str
 			w.focusOpened(ctx)
 		}
 		return out, err
+	case "earlier":
+		return w.openKeptChat(ctx)
 	case "open":
 		return w.changeConversation(ctx, args[1], control.ResumeSession{}, "The conversation is open.")
 	}
@@ -362,27 +364,7 @@ func (w *Workspace) journalChatHistory(ctx context.Context, conversation string,
 	if err != nil || reply.Journal == nil {
 		return nil
 	}
-	var v chat.View
-	for _, r := range reply.Journal.Records {
-		at, id, text := r.At.Local(), string(r.Message), string(r.Text)
-		switch {
-		case r.State == "running":
-			visible, role := nativeChatVisibleText(text), chat.You
-			if visible != text {
-				role = chat.Note
-			}
-			v.Append(chat.Entry{Role: role, At: at, Text: visible, MessageID: string(r.Turn)})
-		case r.ParentCall != "":
-		case r.Kind == string(chattransport.EventTextDelta):
-			v.Delta(at, id, text)
-		case r.Kind == string(chattransport.EventText):
-			v.Final(at, id, text)
-		case r.Kind == string(chattransport.EventResult):
-			v.EndTurn()
-		}
-	}
-	v.EndTurn()
-	entries := v.Entries()
+	entries, _ := journalChatEntries(reply.Journal.Records)
 	return entries[max(0, len(entries)-limit):]
 }
 
@@ -392,9 +374,17 @@ func (w *Workspace) journalChatHistory(ctx context.Context, conversation string,
 // instead. The caller holds chatBinding.launchMu.
 func (w *Workspace) openEarlierChatLocked(ctx context.Context, root, id string) (app.HostConversation, error) {
 	none := app.HostConversation{}
-	chosen, err := w.executionHost.EarlierConversation(ctx, id)
-	if err != nil {
-		return none, err
+	chosen, kept := w.keptConversation(root, id)
+	if kept {
+		pane := loadChatBinding(root).Earlier.Pane
+		if err := oldWindowOpen(root, pane, " Close it, type /view chat closed, then /sessions earlier again."); err != nil {
+			return none, fmt.Errorf("%w: %w", model.ErrUnavailable, err)
+		}
+	} else {
+		var err error
+		if chosen, err = w.executionHost.EarlierConversation(ctx, id); err != nil {
+			return none, err
+		}
 	}
 	provider := canonicalNeutralProvider(chosen.Provider)
 	current, note := w.chooseMarshalProvider(ctx)
@@ -415,6 +405,7 @@ func (w *Workspace) openEarlierChatLocked(ctx context.Context, root, id string) 
 		return none, fmt.Errorf("%w: the Marshal is still working on a message; wait for its answer or stop it first", model.ErrConflict)
 	}
 	m := w.marshalSession()
+	var err error
 	m.mu.Lock()
 	if m.marshalStepLocked() {
 		err = m.busyErrorLocked("chat")

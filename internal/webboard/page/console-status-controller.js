@@ -5,6 +5,7 @@ import { renderStatus } from "./console-status.js";
 export function mountStatus(root, trigger, board) {
   let api, editor, save, reload, keep, message;
   let snapshot, system, source, project, capability, online;
+  let lost = 0; // when the connection went
   let base, draft, pending, applied, previewing = false;
   let note = "";
 
@@ -38,7 +39,7 @@ export function mountStatus(root, trigger, board) {
     const presets = source.presets.map(p => ({
       ID: p.id, Name: p.name, Suggested: p.suggested, Layout: p.layout
     }));
-    const options = { snapshot, preference, presets, now: Date.now, callbacks: { change, engine: board.engine, mode: board.mode } };
+    const options = { snapshot, preference, presets, lost, now: Date.now, callbacks: { change, engine: board.engine, mode: board.mode } };
     if (api) api.update(options);
     else {
       api = renderStatus(root, options);
@@ -110,7 +111,8 @@ export function mountStatus(root, trigger, board) {
     if (editor?.open) editor.close();
   }
 
-  function update(frame, connected) {
+  function update(frame, connected, downAt) {
+    lost = connected ? 0 : lost || downAt || Date.now();
     const settings = frame?.settingsActions;
     const next = settings?.console;
     const cap = settings?.capabilities?.find(c => c.op === "settings/set" &&

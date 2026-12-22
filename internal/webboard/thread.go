@@ -26,6 +26,8 @@ type Thread struct {
 	Resync    bool         `json:"resync"`
 	Truncated bool         `json:"truncated"`
 	Turns     []ThreadTurn `json:"turns"`
+	// Note is one line for the owner about a conversation without turns.
+	Note string `json:"note,omitempty"`
 }
 
 type ThreadTurn struct {
@@ -38,6 +40,13 @@ type ThreadTurn struct {
 	// words of QueuedMessage.State. "uncertain" means that nobody knows whether
 	// it arrived; State is "interrupted" then, which alone does not say so.
 	Delivery string `json:"delivery,omitempty"`
+	// Cut says that the work mode changed while the answer was written, and
+	// Advice what the owner can do. State is "interrupted" then.
+	Cut    string `json:"cut,omitempty"`
+	Advice string `json:"advice,omitempty"`
+	// After is a line below the turn: here another provider went on with the
+	// conversation, and this is what it was told.
+	After string `json:"after,omitempty"`
 }
 
 type ThreadBlock struct {
@@ -47,6 +56,9 @@ type ThreadBlock struct {
 	Text  string `json:"text"`
 	vm.BlockDetail
 }
+
+// threadKinds are the rows a page gets.
+var threadKinds = []chattransport.EventKind{chattransport.EventText, chattransport.EventToolUse, vm.BlockNote, vm.BlockToolGroup}
 
 const (
 	threadDisplayBytes  = 4096
@@ -65,6 +77,7 @@ type ThreadSource struct {
 	Records   []vm.ThreadRecord
 	Truncated bool
 	Secrets   []string
+	Note      string // see Thread.Note
 
 	// First is how many records of the conversation are before Records. With it
 	// a row keeps its key when older ones leave.
@@ -142,7 +155,7 @@ func (s *Server) readThread() (out *Thread) {
 		return nil
 	}
 	start := time.Now()
-	if t.last != nil && t.session == src.Session && slices.Equal(t.secrets, src.Secrets) &&
+	if t.last != nil && t.last.Note == src.Note && t.session == src.Session && slices.Equal(t.secrets, src.Secrets) &&
 		(t.version == src.Version || start.Before(t.next)) {
 		return t.last
 	}
@@ -151,7 +164,7 @@ func (s *Server) readThread() (out *Thread) {
 	} else if out = s.threadWindow(src, append([]string{}, src.Secrets...)); out == nil {
 		out = &Thread{Available: true, Truncated: true, Turns: []ThreadTurn{}}
 	}
-	out.Truncated = out.Truncated || src.Truncated
+	out.Truncated, out.Note = out.Truncated || src.Truncated, src.Note
 	out.fit()
 	t.last, t.session, t.version, t.secrets = out, src.Session, src.Version, slices.Clone(src.Secrets)
 	t.about = conversationForFrame(src)
@@ -167,7 +180,7 @@ func (out *Thread) fit() {
 	for i := len(out.Turns) - 1; i >= 0; i-- {
 		size += len(out.Turns[i].Prompt)
 		for _, b := range out.Turns[i].Blocks {
-			size += len(b.Text)
+			size += len(b.Text) + len(b.Detail)
 		}
 		if size > threadFrameBytes && i < len(out.Turns)-1 {
 			out.Turns = out.Turns[i+1:]
@@ -338,8 +351,16 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 			Prompt: out.maskField(t.Prompt, sources[seq], known, secrets, snapshot.Truncated),
 			Blocks: []ThreadBlock{},
 		}
+		row.TurnFigures = t.TurnFigures
+		row.Model = out.maskField(t.Model, nil, known, secrets, false)
 		if seq != 0 {
 			row.Delivery = src.Delivery[src.First+seq]
+		}
+		if t.After != "" {
+			row.After = out.maskField(t.After, nil, known, secrets, false)
+		}
+		if t.Cut != "" {
+			row.Cut, row.Advice = t.Cut, vm.CutOffAdvice
 		}
 		blocks := make(map[uint64]bool)
 		partial := snapshot.Truncated || out.Resync || t.State != vm.ThreadComplete
@@ -355,7 +376,7 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 				out.Truncated = true
 				break
 			}
-			if b.ID == 0 || blocks[b.ID] || (b.Kind != chattransport.EventText && b.Kind != chattransport.EventToolUse) {
+			if b.ID == 0 || blocks[b.ID] || !slices.Contains(threadKinds, b.Kind) {
 				out.Truncated = true
 				continue
 			}
@@ -376,13 +397,20 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 				g.inputs = append(g.inputs, origin)
 				g.pending = g.pending || !origin.complete
 			} else {
+				if b.Kind == vm.BlockNote || b.Kind == vm.BlockToolGroup {
+					origin = nil // the words are Marshal's
+				}
 				text = out.maskField(b.Text, origin, known, secrets, b.Kind == chattransport.EventText && partial)
 			}
+			detail := b.BlockDetail
+			detail.Detail = out.maskField(detail.Detail, nil, known, secrets, false)
 			row.Blocks = append(row.Blocks, ThreadBlock{
 				ID:    s.threadKey(source, name, strconv.FormatUint(src.First+b.ID, 10)),
 				Kind:  string(b.Kind),
 				State: threadState(b.State, b.Kind, out.Resync || row.State != "running"),
 				Text:  text,
+
+				BlockDetail: detail,
 			})
 		}
 		for _, g := range groups {
@@ -428,7 +456,7 @@ func threadState(state vm.ThreadState, kind chattransport.EventKind, inactive bo
 	case vm.ThreadQueued, vm.ThreadRunning, vm.ThreadStreaming:
 		if !inactive && (kind == "" && state != vm.ThreadStreaming ||
 			kind == chattransport.EventText && state == vm.ThreadStreaming ||
-			kind == chattransport.EventToolUse && state == vm.ThreadRunning) {
+			kind != chattransport.EventText && kind != "" && state == vm.ThreadRunning) {
 			return string(state)
 		}
 	}

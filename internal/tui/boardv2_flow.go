@@ -683,7 +683,11 @@ func flowRunWork(in flowIn) string {
 			if e.Type == events.EventTypeMarshalRunClosed && e.Data["owner_delivery"] == true {
 				if branch, _ := e.Data["target"].(string); branch != "" {
 					c := countTasks(in.v.board.Tasks)
-					return fmt.Sprintf("%d of %d tasks %s · delivered to %s", c.merged, c.total, completion, cleanBoard(branch))
+					text := fmt.Sprintf("%d of %d tasks %s · delivered to %s", c.merged, c.total, completion, cleanBoard(branch))
+					if line := cleanBoard(vm.FinalCheckNotRun(in.run)); line != "" {
+						text += " · " + line
+					}
+					return text
 				}
 			}
 		}
@@ -698,18 +702,23 @@ func flowRunWork(in flowIn) string {
 		final := " · final check passed"
 		if in.run.FinalCheckSkipped {
 			final = " · some integrated tests were not run"
+			if line := cleanBoard(vm.FinalCheckNotRun(in.run)); line != "" {
+				final = " · " + line
+			}
 		}
-		if manualDeliveryChecked(in) {
-			text += final
+		if !manualDeliveryChecked(in) {
+			// No final check spoke for the result: its own check does.
+			final = ""
+			if line := cleanBoard(vm.MergedCheckNotRun(in.run)); line != "" {
+				final = " · " + line
+			}
 		}
+		text += final
 		if in.lastRun && in.scopesManualRuns() {
 			if session := sessionMergedWords(in, c.merged, where); session != "" {
 				// Each delivered order closes its run: the session's total, not
 				// the last run's own "1 of 1".
-				if manualDeliveryChecked(in) {
-					session += final
-				}
-				return session
+				return session + final
 			}
 			text = "Last run: " + text
 		}
@@ -1766,6 +1775,9 @@ func flowTasks(in flowIn) []vm.Task {
 			if _, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
 				row.Note = vm.CutOffNote
 			}
+		}
+		if i := manualTaskIndex(in.run, t.ID); i >= 0 {
+			row.Check = cleanBoard(vm.CheckOf(in.run.Tasks[i]).Line())
 		}
 		row.Waiting = taskWaiting(in, t, deps[t.ID], state, approvals)
 		if t.State == boardmodel.TaskRework && row.Waiting != nil {

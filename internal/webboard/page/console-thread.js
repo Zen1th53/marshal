@@ -3,7 +3,7 @@
 // discard the view; it releases the resize listener or observer.
 // The wire adapter supplies ordered, bounded, display-safe vm.Thread snapshots
 // after validation and secret masking, never provider records or deltas:
-//   {available, resync, truncated, turns: [{id, state, prompt,
+//   {available, resync, truncated, turns: [{id, state, prompt, cut, advice,
 //     blocks: [{id, kind: "text" | "tool_use", state, text}]}]}
 // Keys are opaque strings (encode uint64 block IDs losslessly). On a gap
 // supply the projected prefix with resync until an authoritative rebuild.
@@ -267,6 +267,13 @@ function createConsoleThread() {
     return { row, text() { return content.data; }, render(text) { write(content, text); }};
   }
 
+  // The line where another provider went on with the conversation.
+  function divide() {
+    const view = clock();
+    view.row.className = "ct-after";
+    return view;
+  }
+
   function duration(ms) {
     const seconds = Math.max(0, Math.floor(ms / 1000));
     const pad = n => String(n).padStart(2, "0");
@@ -497,7 +504,7 @@ function createConsoleThread() {
       if (state === "Outcome unavailable" && resync) return "";
       return "Tool " + text + ": " + state;
     }
-    if (state === "Failed" || state === "Refused" || state === "Interrupted" || (state === "Unavailable" && !resync)) {
+    if (state === "Failed" || state === "Refused" || state === "Interrupted" || state.startsWith("Cut off") || (state === "Unavailable" && !resync)) {
       return "Prompt: " + state;
     }
     return "";
@@ -505,13 +512,13 @@ function createConsoleThread() {
 
   function update(snapshot) {
     const next = new Map();
-    function add(turn, id, kind, text, state, past) {
+    function add(turn, id, kind, text, state, past, cut) {
       // A reply whose whole text was withheld has nothing to show. Its
       // block completing says nothing about the turn.
       if (kind === "text" && state === "complete" && !text) return;
       const key = JSON.stringify([turn, id, kind]);
       const view = rows.get(key) || (kind === "tool_use" ? tool() : message(kind));
-      next.set(key, {view, kind, text, past, state: outcome(state, kind, snapshot.resync)});
+      next.set(key, {view, kind, text, past, state: state === "interrupted" && cut || outcome(state, kind, snapshot.resync)});
     }
     running = [];
     if (!snapshot.available || snapshot.resync) {
@@ -523,11 +530,17 @@ function createConsoleThread() {
     if (snapshot.available) {
       for (const [at, turn] of (snapshot.turns || []).entries()) {
         const past = at < (snapshot.earlier || 0);
-        add(turn.id, null, "prompt", turn.prompt, turn.state, past);
+        add(turn.id, null, "prompt", turn.prompt, turn.state, past, turn.cut);
         for (const block of turn.blocks || []) {
           if (block.kind === "text" || block.kind === "tool_use") {
-            add(turn.id, block.id, block.kind, block.text, block.state, past);
+            add(turn.id, block.id, block.kind, block.text, block.state, past, turn.cut);
+          } else if (block.kind === "tool_group" || block.note === "compacted") {
+            add(turn.id, block.id, "tool_use", block.text || block.detail, block.state, past, turn.cut);
           }
+        }
+        if (turn.cut && turn.advice) {
+          const key = JSON.stringify([turn.id, null, "cut"]);
+          next.set(key, {view: rows.get(key) || clock(), kind: "time", text: turn.advice, state: ""});
         }
         const time = timing(turn, snapshot.resync);
         if (time) {
@@ -535,6 +548,10 @@ function createConsoleThread() {
           const view = rows.get(key) || clock();
           next.set(key, {view, kind: "time", text: time.text, state: time.state});
           if (time.state) running.push({key, view, at: time.at});
+        }
+        if (turn.after) {
+          const key = JSON.stringify([turn.id, null, "after"]);
+          next.set(key, {view: rows.get(key) || divide(), kind: "after", text: turn.after, state: ""});
         }
       }
     }
@@ -561,6 +578,7 @@ function createConsoleThread() {
     if (snapshot.resync) warnings.push("Conversation has a gap. Updates unavailable.");
     else if (!snapshot.available) warnings.push("Conversation unavailable.");
     if (snapshot.truncated) warnings.push("Some content was omitted.");
+    if (snapshot.note) warnings.push(snapshot.note);
     label(notice, warnings.join(" "));
 
     for (const [key, {row}] of rows) {

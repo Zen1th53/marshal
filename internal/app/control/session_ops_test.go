@@ -50,7 +50,7 @@ func TestSessionOperationsAreRefusedWhenMalformed(t *testing.T) {
 		ClientLeft{},
 		AnswerPermission{},
 	}
-	covered := map[string]bool{ListPermissions{}.Name(): true, ListQueue{}.Name(): true, ReadFacts{}.Name(): true, ResumeSession{}.Name(): true, CopySession{}.Name(): true, EndSession{}.Name(): true}
+	covered := map[string]bool{ListPermissions{}.Name(): true, ReadOutput{}.Name(): true, ListQueue{}.Name(): true, ReadFacts{}.Name(): true, ResumeSession{}.Name(): true, CopySession{}.Name(): true, EndSession{}.Name(): true}
 	for _, op := range refused {
 		covered[op.Name()] = true
 		if err := (SessionCommand{RequestID: "r", Session: "s", Operation: op}).Validate(); !errors.Is(err, model.ErrInvalid) {

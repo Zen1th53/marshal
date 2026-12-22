@@ -33,6 +33,24 @@ func (w *Workspace) sendMarshalChat(ctx context.Context, tr chattransport.Transp
 	return receipt
 }
 
+// modeChangeOver returns once no work mode is being saved and the chat has
+// started again for the last one. It reports whether there was anything to wait
+// for: then the chat that the caller knows may be closed.
+func (w *Workspace) modeChangeOver(ctx context.Context) (waited bool) {
+	for w.chatBinding.modeChanging() && ctx.Err() == nil {
+		waited = true
+		time.Sleep(sayPoll / 4)
+	}
+	return waited
+}
+
+// chatNow is the chat that is open, or nil.
+func (w *Workspace) chatNow() chattransport.Transport {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	return w.chat.tr
+}
+
 // sendOwnerChat sends what the owner typed in the chat. A message that was
 // certainly not sent goes back into the chat's own input. One that may have
 // arrived is shown as unconfirmed and is not sent again.
@@ -41,9 +59,7 @@ func (w *Workspace) sendOwnerChat(ctx context.Context, tr chattransport.Transpor
 	turn.Owner = true
 	// A chat that closes for a new work mode takes no message: when it is
 	// replaced meanwhile, the words go back into the input.
-	for w.chatBinding.modeChanging() && ctx.Err() == nil {
-		time.Sleep(sayPoll / 4)
-	}
+	w.modeChangeOver(ctx)
 	receipt := w.sendMarshalChat(ctx, tr, turn)
 	if receipt.State == app.ChatAccepted {
 		return

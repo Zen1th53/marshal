@@ -77,6 +77,8 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 	w.startBackground(ctx, w.observePolling)
 	w.startBackground(ctx, w.observeInboxApprovals)
 	w.startHostWatch(ctx)
+	// An attached window keeps no guard of its own and shows this one's card.
+	w.startBackground(ctx, w.followGuard)
 	if err := w.beginNewChatIfAsked(); err != nil {
 		board.Close()
 		return nil, err
