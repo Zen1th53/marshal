@@ -337,6 +337,13 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			}
 			w.chat.mu.Unlock()
 			receipt := w.sendMarshalChat(ctx, tr, item.turn)
+			if receipt.State != app.ChatAccepted && !w.marshalAnswering(tr) {
+				w.chat.mu.Lock()
+				if w.chat.tr == tr {
+					w.chat.view.SetThinking(false)
+				}
+				w.chat.mu.Unlock()
+			}
 			switch {
 			case receipt.State == app.ChatAccepted:
 				w.popSaid(item)

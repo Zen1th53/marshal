@@ -235,6 +235,12 @@ func TestBoardMessageFailureIsTold(t *testing.T) {
 			if w.composer.Text() != "hello there" || echoState(w, "hello there") != sayFailed {
 				t.Fatalf("line %q, echoes %+v", w.composer.Text(), w.sayEchoList())
 			}
+			w.chat.mu.Lock()
+			thinking := w.chat.view.Thinking()
+			w.chat.mu.Unlock()
+			if name == "refused" && thinking {
+				t.Fatal("the chat shows an answer coming for a message it refused")
+			}
 			pending, err := w.handleViewChat(t.Context(), []string{"pending"})
 			if err != nil || strings.Contains(pending, "hello there") != (name == "uncertain") {
 				t.Fatalf("pending: %q %v", pending, err)
