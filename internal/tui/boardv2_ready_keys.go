@@ -42,6 +42,8 @@ type v2ReadyShown struct {
 	signedOut []string
 	// signingIn is the provider whose sign-in program has this terminal.
 	signingIn string
+	// tried is the provider whose sign-in program ran last.
+	tried string
 }
 
 var v2Ready sync.Map // *Workspace -> *v2ReadyShown
@@ -92,22 +94,24 @@ var v2TelemetryParts = struct {
 // provider is installed but not signed in and this Board has a terminal to
 // lend; elsewhere the row's plain hint says how to sign in.
 func (w *Workspace) addV2ReadyActions(r *vm.Readiness) {
-	provider, at := "", -1
 	var all []string
+	var rows []int
 	for i, c := range r.Checks {
 		name := checkProvider(c)
 		if name == "" || !strings.Contains(c.Text, "not signed in") || app.SignInProgram(name) == nil || slices.Contains(all, name) {
 			continue
 		}
-		if all = append(all, name); len(all) == 1 {
-			provider, at = name, i
-		}
-	}
-	if w.terminal == nil || !w.terminal.IsTerminal() || w.uiEvents == nil {
-		provider = ""
+		all, rows = append(all, name), append(rows, i)
 	}
 	shown := w.v2ReadyState()
 	shown.mu.Lock()
+	provider, at := "", -1
+	if len(all) > 0 && w.terminal != nil && w.terminal.IsTerminal() && w.uiEvents != nil {
+		// The one after the last tried, so that a provider the owner has no
+		// account for does not keep the others from the key.
+		next := (slices.Index(all, shown.tried) + 1) % len(all)
+		provider, at = all[next], rows[next]
+	}
 	shown.offered, shown.signedOut = provider, all
 	shown.mu.Unlock()
 	if provider == "" {
@@ -185,7 +189,7 @@ func (w *Workspace) openSignIn() {
 	}
 	done := func() {
 		s.mu.Lock()
-		s.signingIn = ""
+		s.signingIn, s.tried = "", provider
 		s.mu.Unlock()
 	}
 	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
@@ -198,6 +202,11 @@ func (w *Workspace) openSignIn() {
 			answer = err.Error()
 		}
 		w.memoryAnswer(answer, err != nil)
+		if w.pickerOpen() {
+			// The launch screen waits for a provider that can plan.
+			w.closePicker()
+			w.retryLaunchCheck()
+		}
 	}) {
 		done()
 	}

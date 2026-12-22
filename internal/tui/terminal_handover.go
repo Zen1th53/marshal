@@ -407,6 +407,27 @@ func signInIntro(provider string, argv []string) string {
 	return line
 }
 
+// signInDesktop is what a sign-in program needs beside a worker's environment to
+// open the provider's page in the owner's browser, or to know that it cannot.
+var signInDesktop = []string{
+	"BROWSER", "DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS",
+	"SSH_CONNECTION", "SSH_CLIENT", "SSH_TTY", "WSL_DISTRO_NAME", "WSL_INTEROP",
+}
+
+// SignInEnvironment is the environment of a provider's sign-in program.
+func SignInEnvironment() []string {
+	env := workerenv.Host(os.Environ())
+	if !workerenv.HostFiltered {
+		return env
+	}
+	for _, key := range signInDesktop {
+		if value, ok := os.LookupEnv(key); ok {
+			env = append(env, key+"="+value)
+		}
+	}
+	return env
+}
+
 // signInEnv is the environment of the sign-in program. It must use the same
 // provider folders as the Marshal that works with the account.
 func (w *Workspace) signInEnv(ctx context.Context, provider string) ([]string, error) {
@@ -417,7 +438,7 @@ func (w *Workspace) signInEnv(ctx context.Context, provider string) ([]string, e
 			}
 		}
 	}
-	env := workerenv.Host(os.Environ())
+	env := SignInEnvironment()
 	if provider != "codex" {
 		return env, nil
 	}
