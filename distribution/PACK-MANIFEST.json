@@ -8441,8 +8441,8 @@
     },
     {
       "path": "internal/cli/host_attach_test.go",
-      "sha256": "1e2d3e31e008f0cfae2832deadd058e47dbbe4e03c8dcbda043820da2733fb67",
-      "bytes": 14967
+      "sha256": "d4b71332a550ad7ac6e76bd1e5e58cdabed4eed2918c65f48bbf279f457717da",
+      "bytes": 15226
     },
     {
       "path": "internal/cli/host_notice.go",
