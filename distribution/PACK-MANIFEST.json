@@ -3916,13 +3916,13 @@
     },
     {
       "path": "internal/app/marshal_manual_merge_review_extreme_test.go",
-      "sha256": "d60d35fa74339f43aee07d7f126dcd26c430ad59f282562b92c81a0e9f5c3587",
-      "bytes": 3815
+      "sha256": "d020e62d5a6f0ac5f1d3f2606507e38b662f83ee4b017c601c004eed8fab8b0b",
+      "bytes": 3967
     },
     {
       "path": "internal/app/marshal_manual_merge_review_test.go",
-      "sha256": "a87ac3abd9fab1605da17f515e97cd507ce7c4f4196567e9308805fed5a03f85",
-      "bytes": 1666
+      "sha256": "4521721186beb4b01eef8ade8a76bc3a3186e57fdd3af227777af8f68045772e",
+      "bytes": 3402
     },
     {
       "path": "internal/app/marshal_manual_moved_branch_extreme_test.go",
@@ -16771,8 +16771,8 @@
     },
     {
       "path": "internal/tui/chat_manual_orders_test.go",
-      "sha256": "eeb96224f65e405c2378dfe74e9bad9995a67600af2f1f990ece95ddc172aefb",
-      "bytes": 11856
+      "sha256": "e6acb410ce8ae243b5c631ead0740c1d01783291afd6b1a65ddfc916e5568769",
+      "bytes": 12113
     },
     {
       "path": "internal/tui/chat_mcp_reconnect.go",

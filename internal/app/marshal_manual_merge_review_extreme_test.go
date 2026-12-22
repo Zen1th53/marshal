@@ -63,6 +63,9 @@ func TestManualMergeWhileAnotherIsReviewed(t *testing.T) {
 	if state := m.task(first).State; state != marshal.Merged {
 		t.Fatalf("%s after its merge = %s", first, state)
 	}
+	if step := m.service.RunLongStep(m.runID); step != "review" {
+		t.Fatalf("after the merge the run reports %q; want the review of %s", step, second)
+	}
 	// The task under review still waits for its own review.
 	if got := manualAnswer(t, "merge of "+second, m.start("merge", second)); !strings.Contains(got, "waits for the review of "+second) {
 		t.Fatalf("merge of %s during its own review = %q", second, got)

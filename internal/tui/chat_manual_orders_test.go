@@ -231,6 +231,9 @@ func TestChatOrderForOneTaskIsNotHeldByAnotherBuild(t *testing.T) {
 		"Merge Order-5":  "/marshal merge RUN-orders/order-5",
 		"review order-5": "/marshal review RUN-orders/order-5",
 		"build order-7":  "/marshal build RUN-orders/order-7",
+		"drop order-7":   "/marshal drop RUN-orders/order-7",
+
+		"accept order-5 without review": "/marshal accept-unreviewed RUN-orders/order-5",
 	} {
 		t.Run(said, func(t *testing.T) {
 			w, tr := manualChatWorkspace(t)
@@ -247,12 +250,14 @@ func TestChatOrderForOneTaskIsNotHeldByAnotherBuild(t *testing.T) {
 		})
 	}
 	t.Run("Web", func(t *testing.T) {
-		w, tr := manualChatWorkspace(t)
-		manualOrdersRun(t, w)
-		if res := w.webSay("merge order-5"); res.Status == "refused" || tr.count() != 0 {
-			t.Fatalf("Web merge = %+v, sent %q", res, tr.texts())
+		for _, said := range []string{"merge order-5", "drop order-7", "accept order-5 without review"} {
+			w, tr := manualChatWorkspace(t)
+			manualOrdersRun(t, w)
+			if res := w.webSay(said); strings.Contains(res.Text, "Not now") || tr.count() != 0 {
+				t.Fatalf("Web %q = %+v, sent %q", said, res, tr.texts())
+			}
+			w.commandWG.Wait()
 		}
-		w.commandWG.Wait()
 	})
 }
 
