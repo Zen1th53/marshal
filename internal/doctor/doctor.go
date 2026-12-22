@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -347,14 +348,18 @@ func Check(ctx context.Context, root string, options Options) Report {
 	notSetUp := os.IsNotExist(runtimeErr) || os.IsNotExist(stateErr)
 	add = foldNotSetUp(add, notSetUp)
 
-	if value, err := versionValue(filepath.Join(layout.Root, "PACK-VERSION.yaml"), "pack_version"); err != nil || value == "" {
-		add(failure("pack", "parse PACK-VERSION.yaml", "pack version is invalid"))
-	} else if !addChangedCopy(add, "pack", layout.Root, constitution.CorePackVersion) {
+	// A changed copy is only a warning whatever it says, also when it does not
+	// parse, so it is looked at first.
+	if addChangedCopy(add, "pack", layout.Root, constitution.CorePackVersion) {
+	} else if value, err := versionValue(filepath.Join(layout.Root, "PACK-VERSION.yaml"), "pack_version"); err != nil || value == "" {
+		add(failure("pack", "parse PACK-VERSION.yaml", coreCopyFailure(layout.Root, constitution.CorePackVersion, "pack version is invalid")))
+	} else {
 		add(success("pack", "parse PACK-VERSION.yaml", "pack version "+value))
 	}
-	if value, err := versionValue(filepath.Join(layout.Root, "RUNTIME-VERSION.yaml"), "runtime_spec_version"); err != nil || value == "" {
-		add(failure("runtime_version", "parse RUNTIME-VERSION.yaml", "runtime version is invalid"))
-	} else if !addChangedCopy(add, "runtime_version", layout.Root, constitution.CoreRuntimeVersion) {
+	if addChangedCopy(add, "runtime_version", layout.Root, constitution.CoreRuntimeVersion) {
+	} else if value, err := versionValue(filepath.Join(layout.Root, "RUNTIME-VERSION.yaml"), "runtime_spec_version"); err != nil || value == "" {
+		add(failure("runtime_version", "parse RUNTIME-VERSION.yaml", coreCopyFailure(layout.Root, constitution.CoreRuntimeVersion, "runtime version is invalid")))
+	} else {
 		add(success("runtime_version", "parse RUNTIME-VERSION.yaml", "runtime specification "+value))
 	}
 
@@ -465,9 +470,10 @@ func Check(ctx context.Context, root string, options Options) Report {
 	} else {
 		add(failure("artifacts", "stat artifacts", "artifact directory is unavailable or unsafe"))
 	}
-	if _, err := policy.Load(filepath.Join(layout.Root, "CAPABILITIES.yaml")); err != nil {
-		add(failure("policy", "strict parse CAPABILITIES.yaml", "policy is unavailable or invalid"))
-	} else if !addChangedCopy(add, "policy", layout.Root, constitution.CoreCapabilities) {
+	if addChangedCopy(add, "policy", layout.Root, constitution.CoreCapabilities) {
+	} else if _, err := policy.Load(filepath.Join(layout.Root, "CAPABILITIES.yaml")); err != nil {
+		add(failure("policy", "strict parse CAPABILITIES.yaml", coreCopyFailure(layout.Root, constitution.CoreCapabilities, "policy is unavailable or invalid")))
+	} else {
 		add(success("policy", "strict parse CAPABILITIES.yaml", "policy is available"))
 	}
 	probeMCP(ctx, layout.Root, add)
@@ -860,8 +866,59 @@ func addChangedCopy(add func(Result), row, root, name string) bool {
 	if !slices.Contains(app.ChangedCoreCopies(root), name) {
 		return false
 	}
-	add(Result{Name: row, Verdict: Warn, Method: "compare " + name + " with this release", Detail: app.CoreCopyNotice(name)})
+	add(Result{Name: row, Verdict: Warn, Method: "compare " + name + " with this release", Detail: app.CoreCopyNotice(name) + coreCopyAdvice(root, name)})
 	return true
+}
+
+// coreCopyAdvice finishes the notice about a changed copy: the line that
+// cannot be used, when the parser names one, and how to get Marshal's copy back.
+func coreCopyAdvice(root, name string) string {
+	advice := ". Nothing has to be done; to get Marshal's copy back, move the file away and run marshal init"
+	data, err := os.ReadFile(filepath.Join(root, name))
+	if err != nil {
+		return advice
+	}
+	var node yaml.Node
+	problem, err := "does not parse", yaml.Unmarshal(data, &node)
+	if err == nil && name == constitution.CoreCapabilities {
+		problem, err = "is not accepted", func() error { _, err := policy.LoadBytes(data); return err }()
+	}
+	if err != nil {
+		if found := yamlErrorLine.FindStringSubmatch(err.Error()); found != nil {
+			return "; line " + found[1] + " " + problem + advice
+		}
+	}
+	return advice
+}
+
+var yamlErrorLine = regexp.MustCompile(`\bline (\d+):`)
+
+// coreCopyFailure says what is wrong with a core file that could not even be
+// compared, and the command that fixes it. marshal init writes a missing file
+// only: one that is there is left as it is. other is the text for any cause
+// that is none of these.
+func coreCopyFailure(root, name, other string) string {
+	path := filepath.Join(root, name)
+	info, err := os.Lstat(path)
+	if os.IsNotExist(err) {
+		return name + " is missing. Run marshal init"
+	}
+	if err != nil {
+		return other
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		info, err = os.Stat(path)
+	}
+	moveAway := name + " is not a readable file. Run mv " + name + " " + name + ".old && marshal init"
+	if err != nil || !info.Mode().IsRegular() {
+		return moveAway
+	}
+	if file, err := os.Open(path); errors.Is(err, os.ErrPermission) {
+		return name + " cannot be read. Run chmod u+r " + name
+	} else if err == nil {
+		file.Close()
+	}
+	return other
 }
 
 func versionValue(path, key string) (string, error) {
