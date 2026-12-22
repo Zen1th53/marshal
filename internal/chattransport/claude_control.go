@@ -531,10 +531,20 @@ func (d *ClaudeSession) Interrupt(ctx context.Context, turn TurnID) error {
 	if err != nil {
 		return err
 	}
-	err = d.wait(ctx, g, d.ask(g, claudeInterrupt, nil, func(json.RawMessage) {
-		d.withdraw(g, func(a claudeAsk) bool { return a.turn == turn })
+	waiting := false
+	err = d.wait(ctx, g, d.ask(g, claudeInterrupt, nil, func(reply json.RawMessage) {
+		var a struct {
+			Queued []string `json:"still_queued"`
+		}
+		_ = json.Unmarshal(reply, &a)
+		if waiting = slices.Contains(a.Queued, string(turn)); !waiting {
+			d.withdraw(g, func(a claudeAsk) bool { return a.turn == turn })
+		}
 	}))
 	no, refused := errors.AsType[claudeRefusal](err)
+	if err == nil && waiting {
+		no, refused = claudeRefusal{"it has not begun the message yet"}, true
+	}
 	if !refused {
 		if err != nil {
 			return fmt.Errorf("it is not known whether turn %s stops: %w", turn, err)
@@ -550,6 +560,20 @@ func (d *ClaudeSession) Interrupt(ctx context.Context, turn TurnID) error {
 		return Unsupported("claude", "interrupting a turn")
 	}
 	return Refuse(no)
+}
+
+// stopUnanswered reports whether an interrupt is under way. The caller holds
+// ClaudeSession.mu.
+func (g *claudeGeneration) stopUnanswered() bool {
+	if g.facts.off[claudeInterrupt] {
+		return false
+	}
+	for _, call := range g.calls {
+		if call.kind == claudeInterrupt {
+			return true
+		}
+	}
+	return false
 }
 
 // withdraw takes back requests that wait for the owner. It runs in forward.
@@ -591,6 +615,8 @@ func (d *ClaudeSession) heed(g *claudeGeneration, n *claudeNative) {
 		d.mu.Lock()
 		g.limits.merge(n.Limits.Windows, time.Now())
 		d.mu.Unlock()
+	case "stream_event", "result":
+		return // these say nothing about the session, and there are many
 	default:
 		d.mu.Lock()
 		g.facts.line(n)
@@ -1015,17 +1041,18 @@ func (f *claudeFacts) commandList() []ProviderCommand {
 	if names == nil {
 		return nil
 	}
+	described := map[string]string{}
+	for _, c := range f.commands {
+		described[c.Name] = c.Description
+	}
 	list := []ProviderCommand{}
 	for _, name := range names {
 		if name == "" || strings.HasPrefix(name, "__") || slices.Contains(f.terminal, name) {
 			continue
 		}
-		c := ProviderCommand{Name: OneLine(name, 120), Kind: CommandProvider}
+		c := ProviderCommand{Name: OneLine(name, 120), Description: OneLine(described[name], 300), Kind: CommandProvider}
 		if slices.Contains(f.skills, name) {
 			c.Kind = CommandSkill
-		}
-		if i := slices.IndexFunc(f.commands, func(c claudeCommand) bool { return c.Name == name }); i >= 0 {
-			c.Description = OneLine(f.commands[i].Description, 300)
 		}
 		list = append(list, c)
 	}

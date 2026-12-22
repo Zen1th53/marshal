@@ -240,6 +240,9 @@ func (d *ClaudeSession) Send(ctx context.Context, t Turn, how Delivery) error {
 		err = Unsupported("claude", "steering a running turn")
 	case how.Steer == "" && g.running != "":
 		err = Refuse(fmt.Errorf("%w: message %s", ErrTurnBusy, g.running))
+	case how.Steer == "" && g.stopUnanswered():
+		// The stop of the last turn could hit this one.
+		err = Refuse(fmt.Errorf("%w: the last turn is still being stopped", ErrTurnBusy))
 	case how.Steer == "":
 		g.running = TurnID(t.ID)
 	}
