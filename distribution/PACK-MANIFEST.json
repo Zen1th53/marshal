@@ -3431,8 +3431,8 @@
     },
     {
       "path": "internal/app/host_take_over.go",
-      "sha256": "83c8b4dd360115500b0180858d672a4342afc42103dcfeb77667448141f3e7e5",
-      "bytes": 4802
+      "sha256": "d9f0bf847355c4471eab9f480f353393b8b372da04a52bff552fe77f2c075b48",
+      "bytes": 4917
     },
     {
       "path": "internal/app/host_take_over_test.go",
@@ -4076,8 +4076,8 @@
     },
     {
       "path": "internal/app/marshal_governed.go",
-      "sha256": "d661d8537f1fc32ea2ce142e21fcd938ca77a2d2f597a61689bc675c50c800c7",
-      "bytes": 6154
+      "sha256": "d151ce202f454fe6c22e29167777082e6d6409d08086007940c3f100df98426c",
+      "bytes": 6416
     },
     {
       "path": "internal/app/marshal_governed_brief.go",
@@ -26621,8 +26621,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "3fa4c15f5d1cd642ebe524f11ae31061b57c32ea2bc69bcbe0f967d9eb5fe812",
-      "bytes": 650527
+      "sha256": "acf01b6c43c4ad851b291cdc9a24cc30a1705ec7c3ffa7a14b5ba830d63083d6",
+      "bytes": 651311
     },
     {
       "path": "tools/extreme/prq/main_default.go",
