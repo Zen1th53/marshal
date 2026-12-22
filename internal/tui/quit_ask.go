@@ -347,8 +347,8 @@ func (w *Workspace) runOpen() bool {
 	return p != nil && p.RunID != "" && p.State != "" && p.State != marshal.Closed
 }
 
-// operatorSession reports whether a is a provider's own interface the owner
-// opened (F7-F9, F12), not a worker on a task.
+// operatorSession reports whether a is a provider's own window that the owner
+// opened in an older Marshal, not a worker on a task.
 func (a *activeTmuxAgent) operatorSession() bool {
 	return a.role == "worker" && a.taskID == "" && a.launchOrigin == nativeLaunchOperator
 }
@@ -356,9 +356,14 @@ func (a *activeTmuxAgent) operatorSession() bool {
 // openProviderSessions names the provider sessions the owner opened that
 // are still open, in a stable order.
 func (w *Workspace) openProviderSessions() []string {
+	var names []string
+	w.hand.mu.Lock()
+	if s := w.hand.open; s != nil {
+		names = append(names, s.name)
+	}
+	w.hand.mu.Unlock()
 	w.tmuxMu.Lock()
 	defer w.tmuxMu.Unlock()
-	var names []string
 	for _, a := range w.tmuxActiveWins {
 		if a == nil || !a.operatorSession() {
 			continue

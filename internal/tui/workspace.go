@@ -68,6 +68,7 @@ type Workspace struct {
 	quotaCard          quotaCard
 	proposalMCP        proposalMCPState
 	chat               nativeChatState
+	hand               handState
 	workers            workerLifecycle
 	permissions        permissionState
 	inboxView          inbox.View
@@ -599,7 +600,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		Subcommands: make(map[string][]string),
 	}
 	compCtx.Subcommands["/view chat"] = []string{"native", "tmux"}
-	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "focus", "side-by-side", "worker", "show", "hide", "follow", "readonly", "takeover", "console"}
+	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "worker", "show", "hide", "takeover", "console"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
 	compCtx.Subcommands["/report"] = []string{"--terminal", "--id", "g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
@@ -1063,14 +1064,15 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 		if provider == "" {
 			provider = "codex"
 		}
-		result, err := w.runNativeAgent(ctx, provider, args)
-		w.state.LastCommand = "native " + provider
-		w.state.LastOutput = result
-		if err != nil {
-			w.state.LastOutput += "\n" + err.Error()
-			w.state.LastOutputIsError = true
-		}
-		w.renderFullView()
+		// Not on this loop: opening waits for the host, and the provider's own
+		// programs wait for the loop to give them the terminal.
+		w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
+			result, err := w.openProviderCommand(ctx, provider, args)
+			w.postUI(ctx, func() {
+				w.recordCommandResultFrom(commandSourceBoard, "/"+canonicalNeutralProvider(provider), result, err)
+				w.renderFullView()
+			})
+		})
 	}
 
 	// Read keys on their own goroutine. ReadKey blocks on the terminal, so
@@ -1259,6 +1261,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		}
 		w.renderFullView()
 		return false
+	}
+	// A conversation of the owner's own has the whole window and every key.
+	if w.handleHandKey(ctx, event) {
+		w.renderFullView()
+		return w.commandExitRequested()
 	}
 	// The link popup's copy key also works when the docked chat has focus.
 	if event.Type == KeyRune && event.Rune == 'c' && isWebLinkReply(w.boardAnswerText()) && w.handleBoardAnswerKey(event) {
@@ -1894,7 +1901,16 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		})
 		return
 	}
-	if w.uiEvents != nil && !w.directTerminalCommand(cmd) {
+	if w.uiEvents != nil && w.directTerminalCommand(cmd) {
+		// It has no time limit and does not hold up the ordinary lane.
+		w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
+			resp, err := w.handleCommand(ctx, cmd)
+			_ = w.RefreshState(ctx)
+			w.postUI(ctx, func() { w.recordCommandResultFrom(src, cmd, resp, err) })
+		})
+		return
+	}
+	if w.uiEvents != nil {
 		w.runCommandFunc(ctx, cmd, func(ctx context.Context) (string, error) { return w.handleCommand(ctx, cmd) })
 		return
 	}
@@ -3150,10 +3166,10 @@ func (w *Workspace) cancelCommand() {
 	}
 }
 
-// A direct PTY child takes exclusive stdin ownership while the workspace is
-// suspended. Production control-centre sessions use tmux and stay asynchronous.
+// directTerminalCommand reports a command that opens a conversation of the
+// owner's own or lends this terminal to a program of the provider.
 func (w *Workspace) directTerminalCommand(line string) bool {
-	if tmux.IsInsideTmux() || w.terminal == nil || !w.terminal.IsTerminal() {
+	if w.terminal == nil || !w.terminal.IsTerminal() {
 		return false
 	}
 	parts := strings.Fields(line)
@@ -3168,8 +3184,6 @@ func (w *Workspace) directTerminalCommand(line string) bool {
 		return len(parts) > 1 && !strings.HasPrefix(parts[1], "run:") && !strings.EqualFold(parts[1], "all")
 	case "/review":
 		return len(parts) != 2 || !strings.HasPrefix(parts[1], "ver-")
-	case "/marshal":
-		return len(parts) == 2 && strings.EqualFold(parts[1], "chat")
 	}
 	if oneOf(root, "/fork", "/login", "/logout", "/mcp", "/plugin", "/plugins", "/features", "/search") {
 		return true

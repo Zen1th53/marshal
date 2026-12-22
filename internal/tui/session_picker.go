@@ -115,6 +115,10 @@ func (w *Workspace) changeConversation(ctx context.Context, session string, op c
 	if err != nil {
 		return "", err
 	}
+	if reply.Session != nil && reply.Session.Own && w.drawsLists(ctx) {
+		_, err := w.showHandSession(ctx, *reply.Session, nil)
+		return "Your own conversation with " + providerDisplayName(string(reply.Session.Provider)) + " is open. F11 returns to Marshal.", err
+	}
 	if w.attachedWindow() && reply.Session != nil {
 		if err := w.waitForConversation(ctx, string(reply.Session.Session)); err != nil {
 			return "", err

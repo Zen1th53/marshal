@@ -210,6 +210,11 @@ type NewSession struct {
 	// Folders are more folders, with their full paths, that the agent may work
 	// in. The launch is refused when the provider cannot be given them.
 	Folders []string `json:",omitempty"`
+	// Worker is the attempt of a worker that has ended. Its provider goes on with
+	// its conversation in the worker's own folder. Anew starts a new conversation
+	// there instead.
+	Worker Ref  `json:",omitempty"`
+	Anew   bool `json:",omitempty"`
 }
 
 // ResumeSession continues an earlier conversation.
@@ -425,8 +430,11 @@ func (o PutAttachment) Validate() error {
 }
 func (o ListSessions) Validate() error { return validLimit(o.Limit) }
 func (o NewSession) Validate() error {
-	if o.Provider == "" && (o.From != "" || len(o.Folders) > 0) {
+	if o.Provider == "" && (o.From != "" || o.Worker != "" || len(o.Folders) > 0) {
 		return invalidOperation("a conversation of the owner's own names its provider")
+	}
+	if o.Worker != "" && o.From != "" || o.Anew && o.Worker == "" {
+		return invalidOperation("a conversation goes on with one thing")
 	}
 	if len(o.Folders) > MaxSessionFolders {
 		return invalidOperation("too many folders")
@@ -436,7 +444,7 @@ func (o NewSession) Validate() error {
 			return invalidOperation("a folder is named with its full path")
 		}
 	}
-	return validOptionalRefs(o.Provider, o.From)
+	return validOptionalRefs(o.Provider, o.From, o.Worker)
 }
 func (ResumeSession) Validate() error { return nil }
 func (CopySession) Validate() error   { return nil }

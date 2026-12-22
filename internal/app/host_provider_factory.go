@@ -252,6 +252,9 @@ type HostLaunch struct {
 	// Folders are more folders the agent may work in.
 	Folders []string
 	Secrets func() []string
+	// Folder is where the agent starts when that is not the project, as for the
+	// work of a worker that the owner has taken over.
+	Folder string
 	// Again is the owner's word to try once more what the provider refused or a
 	// crash cut off; see ErrNotContinued.
 	Again bool
@@ -314,7 +317,7 @@ func (s *HostSessions) start(ctx context.Context, l HostLaunch) (session *HostSe
 	if err != nil {
 		return session, fresh.Load(), err
 	}
-	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders,
+	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders, Folder: l.Folder,
 		Options: len(l.Args)+len(l.Env) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
 	// A client that joins knows nothing about how the conversation was started.
 	if reflect.DeepEqual(last, as) || !fresh.Load() && last.Role != "" {
@@ -345,6 +348,7 @@ type hostLaunchedAs struct {
 	Model  string `json:"model,omitempty"`
 	// Folders are the owner's own words, kept for the next start.
 	Folders []string `json:"folders,omitempty"`
+	Folder  string   `json:"folder,omitempty"`
 	// Options: it was given launch options or secrets to hide. They are not
 	// recorded.
 	Options bool `json:"options,omitempty"`
@@ -375,7 +379,7 @@ func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) 
 
 // again is the same launch, unless something in it was not recorded.
 func (as hostLaunchedAs) again(c HostConversation) (HostLaunch, bool) {
-	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders},
+	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders, Folder: as.Folder},
 		as.Role == HostRoleSession && !as.Options
 }
 
@@ -450,6 +454,12 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 	}
 	root := s.runtime.ProjectRoot()
 	l.root, l.dir, l.Args, l.Env = root, root, slices.Clone(l.Args), slices.Clone(l.Env)
+	if l.Folder != "" {
+		if info, err := os.Stat(l.Folder); err != nil || !info.IsDir() || l.Role != HostRoleSession {
+			return HostSessionStart{}, &HostRefusal{Reason: "The folder this conversation worked in is gone, so it cannot go on."}
+		}
+		l.dir = l.Folder
+	}
 	if l.ID == "" {
 		l.ID = "chat-" + uuid.NewString()
 	}

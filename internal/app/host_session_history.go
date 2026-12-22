@@ -236,7 +236,11 @@ func (h *ExecutionHost) newConversation(ctx context.Context, request string, op 
 		return h.openMarshalChat(ctx, "")
 	}
 	launch := HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: string(op.Provider), Folders: op.Folders}
-	if op.From != "" {
+	if op.Worker != "" {
+		if err := h.takeOver(ctx, &launch, op); err != nil {
+			return nil, err
+		}
+	} else if op.From != "" {
 		from, err := h.EarlierConversation(ctx, string(op.From))
 		switch {
 		case err != nil:
@@ -290,6 +294,9 @@ func (h *ExecutionHost) ownModel(ctx context.Context, provider string) (string, 
 // EarlierConversationID names a conversation that a provider keeps, as the list
 // of conversations does.
 func EarlierConversationID(c NativeConversation) string { return earlierID(c) }
+
+// OnlyProviderHas reports that a conversation of the list was never open in Marshal.
+func OnlyProviderHas(id string) bool { return strings.HasPrefix(id, earlierPrefix) }
 
 // continueConversation goes on with an earlier conversation. One that is open
 // already stays as it is: a second terminal never starts a second provider.
