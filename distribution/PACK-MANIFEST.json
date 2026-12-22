@@ -3431,8 +3431,8 @@
     },
     {
       "path": "internal/app/host_take_over.go",
-      "sha256": "0c17dfc93b96866f9e895a3f66e7ec916c2e590496c7ec5af440862f3af09868",
-      "bytes": 4885
+      "sha256": "83c8b4dd360115500b0180858d672a4342afc42103dcfeb77667448141f3e7e5",
+      "bytes": 4802
     },
     {
       "path": "internal/app/host_take_over_test.go",
@@ -4271,8 +4271,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "7bb1c5150eb68aea6057dff2a55501754d07cc43c34f8b6f690ab52b1a9d1a42",
-      "bytes": 182472
+      "sha256": "07e0a797cb1ec443c63e4f65a897632992798bdc7fd039ee7d2d3766af90e722",
+      "bytes": 182815
     },
     {
       "path": "internal/app/marshal_lifecycle_test.go",
@@ -5576,8 +5576,8 @@
     },
     {
       "path": "internal/app/owner_work.go",
-      "sha256": "213f1b6bb12a69ac70cbf5bbd1d35db793e5dff89c0d04c38070849ddfd34556",
-      "bytes": 7224
+      "sha256": "d78dc0efa38caaf23a35cb56e38c2ceec45a50f7bc4d2cad28976821a3ba8989",
+      "bytes": 7251
     },
     {
       "path": "internal/app/owner_work_test.go",
@@ -10356,8 +10356,8 @@
     },
     {
       "path": "internal/execution/engine.go",
-      "sha256": "ffcb17fa1100ddc854bdbf7b293869433cfe8551f114a7aef8876f76ad58536a",
-      "bytes": 58614
+      "sha256": "f33a34ffb46aa1df2f2c97a38573e151c0f65ae6742629c0c04112b062cf5bc1",
+      "bytes": 58693
     },
     {
       "path": "internal/execution/engine_test.go",
@@ -10416,8 +10416,8 @@
     },
     {
       "path": "internal/execution/interruption.go",
-      "sha256": "c9b6b7e5aa5b2cfb48e0577c0dfd076070c2e9ada11f0f8e7a22fd88c5731881",
-      "bytes": 4342
+      "sha256": "17d0d0fb5ebe02ded3fa4aa6fef8e37e83bd75c2983a5f8d63f64fe1d6c09e9c",
+      "bytes": 4415
     },
     {
       "path": "internal/execution/journal.go",
@@ -10806,8 +10806,8 @@
     },
     {
       "path": "internal/execution/types.go",
-      "sha256": "cef56c53c4577dcbb075c1f8df2da9aaf1dfe6159ef4f2b567b2c4eb22e394db",
-      "bytes": 29301
+      "sha256": "43f2db89cce954164985a25324feca06704b418143a8c06102db8ed7d4e8406f",
+      "bytes": 29441
     },
     {
       "path": "internal/execution/worker.go",
@@ -26611,8 +26611,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "7c858b73c0c63c73610d6a6a318c572568eb53d911295894768fc0310b78038f",
-      "bytes": 650362
+      "sha256": "3fa4c15f5d1cd642ebe524f11ae31061b57c32ea2bc69bcbe0f967d9eb5fe812",
+      "bytes": 650527
     },
     {
       "path": "tools/extreme/prq/main_default.go",
