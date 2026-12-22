@@ -120,6 +120,8 @@ func syntheticAgent(does string) {
 			switch does {
 			case "unknown-model":
 				fail(m.ID, -32602, "model not found: "+m.Params.Value, nil)
+			case "other-variant":
+				say(object{"id": m.ID, "result": object{"configOptions": options("acme/chosen/low")}})
 			case "other-model":
 				say(object{"id": m.ID, "result": object{"configOptions": options("acme/default")}})
 			case "nameless-model":
@@ -483,7 +485,16 @@ func TestAnotherModelNeverGetsTheTask(t *testing.T) {
 			}
 		})
 	}
-	a := newAgent(t, "works")
+	a := newAgent(t, "other-variant")
+	a.ResolveModel = func(context.Context, driver.Request) (string, error) { return "acme/chosen#high", nil }
+	if _, _, err := a.run(t, newRequest(t)); err == nil || !strings.Contains(err.Error(), `uses variant "low" of model acme/chosen; the task names acme/chosen#high`) {
+		t.Fatalf("%v", err)
+	}
+	if methods, _ := a.sent(t); slices.Contains(methods, "session/prompt") {
+		t.Fatalf("the task was sent: %v", methods)
+	}
+
+	a = newAgent(t, "works")
 	a.ResolveModel = func(context.Context, driver.Request) (string, error) { return " ", nil }
 	if _, err := a.Launch(t.Context(), newRequest(t)); !errors.Is(err, driver.ErrInvalidRequest) {
 		t.Fatalf("an empty selection was accepted: %v", err)
