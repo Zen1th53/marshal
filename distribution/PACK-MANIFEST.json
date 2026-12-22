@@ -2596,8 +2596,8 @@
     },
     {
       "path": "internal/app/failover_default.go",
-      "sha256": "ee6b9f25fbacb66b5d337f4da4bfd4be90b7d4b671ed6aae3629e8aff9b66f0d",
-      "bytes": 5478
+      "sha256": "e1fcc7a90f35ebbdf116593e6f99d250ec90fcac469915e4b0cd058da6711f8a",
+      "bytes": 5454
     },
     {
       "path": "internal/app/failover_default_test.go",
@@ -3351,8 +3351,8 @@
     },
     {
       "path": "internal/app/marshal_admission_extreme.go",
-      "sha256": "e130f26901d57af964cceb56d0db19e8c361c1a8eff64138defd8a8571395d7d",
-      "bytes": 5682
+      "sha256": "def1f1f04b872748baf0d32fac861feeaa8d00f51051cbf6a5d210cd3306b415",
+      "bytes": 5623
     },
     {
       "path": "internal/app/marshal_admission_extreme_test.go",
@@ -4165,6 +4165,11 @@
       "bytes": 16147
     },
     {
+      "path": "internal/app/marshal_manual_hostguard_test.go",
+      "sha256": "0ac9cce93434bae71bb904034306e1b41ebed5db23edec8563f149c43732eb94",
+      "bytes": 5505
+    },
+    {
       "path": "internal/app/marshal_manual_kept_work.go",
       "sha256": "e08660c8a7c1128d3bf35e9d5e88d4b786763d4159dbef4ef8c77f05c9f4cbf1",
       "bytes": 5843
@@ -4261,8 +4266,8 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "f644beae54b3028661427a8880121ea1e90ade96fade39840d732dd9fb6e30bd",
-      "bytes": 91723
+      "sha256": "bac97457f90ed459c24cbaa89e215f85e491551f5263bf2d7892cea302057105",
+      "bytes": 93123
     },
     {
       "path": "internal/app/marshal_manual_task_wall_test.go",
@@ -4611,8 +4616,8 @@
     },
     {
       "path": "internal/app/marshal_review_concurrency.go",
-      "sha256": "eda50d3f7b54d2ad49b58e0f4e71b0f494a2cb0e08c0ec2f475ed7da6a41813e",
-      "bytes": 3952
+      "sha256": "fba10957ce689b575bf6adec610a9b2a93d12190d7c7c6454778af62f79950ff",
+      "bytes": 4375
     },
     {
       "path": "internal/app/marshal_review_control_test.go",
@@ -19326,8 +19331,8 @@
     },
     {
       "path": "internal/tui/host_guard.go",
-      "sha256": "31e90518d19cdd8359d73b400448299f27bcd5d0accb3086cd190a418360f59c",
-      "bytes": 6447
+      "sha256": "0f0de55984b15b55e0f1e6e583302b6e7c63f5a5cf617068e45b617f29d34f0d",
+      "bytes": 6570
     },
     {
       "path": "internal/tui/host_guard_runtime_test.go",
