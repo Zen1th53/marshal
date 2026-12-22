@@ -121,8 +121,8 @@ marshal doctor --probe-providers
 ```
 
 Run `marshal doctor` after the first `marshal` (or `marshal init`) in a project.
-Before that it prints `FAIL` and exits with 2, saying "Marshal isn't set up in
-this project yet"; that is expected. `marshal doctor` checks system prerequisites, repository layout, and project
+Before that it prints `NOT SET UP` and exits with 2, saying "Marshal isn't set
+up in this project yet"; that is expected. `marshal doctor` checks system prerequisites, repository layout, and project
 state. It runs Git version and worktree checks on the host and reports Git's
 diagnostic if either check fails. Add `--probe-providers` to check installed
 provider CLIs and versions. It prints one verdict (`PASS`, `DEGRADED` or
