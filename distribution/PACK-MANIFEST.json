@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "fa712d3a1031dbffa88f0f6c8237e533c7ecc039d613cb15f69a5f04cac3a83b",
-      "bytes": 27225
+      "sha256": "e723c436e06a953f98b3e93d30c7198bc4bb403135fa469c242e9eed1d6d9d97",
+      "bytes": 27387
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -516,8 +516,8 @@
     },
     {
       "path": "docs/SETUP-PROMPT.md",
-      "sha256": "94aeb9cd8d1c1b784d4d7d543a8373412c6b39843047e402c5edb37ecc2c2ca5",
-      "bytes": 4729
+      "sha256": "5d0854e77cd1c61d95a86ca2fd4fb82d2e6bfc270dde4db7c9586896992cab73",
+      "bytes": 4802
     },
     {
       "path": "docs/architecture-accuracy.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "80c41026225d436880553ac6b006f321bad1af71b923e484d37740b69a390d72",
-      "bytes": 77013
+      "sha256": "2febfaff2b9ae5ed05a8e5b977165417d2791002fc6342444a3ec64d2608ef2d",
+      "bytes": 77058
     },
     {
       "path": "docs/bug-reports.md",
@@ -561,8 +561,8 @@
     },
     {
       "path": "docs/faq.md",
-      "sha256": "dc4f0e2b4d367fe3ec07438772fe200a0f35dd68d5af69100ea798c4e83be23a",
-      "bytes": 4971
+      "sha256": "90dcf18cf29fe82bce40c649d1b0cab08c3079bfa268239bd91528f823f626f0",
+      "bytes": 5076
     },
     {
       "path": "docs/features.yaml",
@@ -571,8 +571,8 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "bb47bd22504ad3cc2c91f796e44367a953e497b2f3dd9ac473eed85ebb9cb7f0",
-      "bytes": 34238
+      "sha256": "c1ca9bf1c839c458d542351b9106554ff761a4096ebeaf67813ff3b8687311ab",
+      "bytes": 34261
     },
     {
       "path": "docs/how-it-works.md",
@@ -581,13 +581,13 @@
     },
     {
       "path": "docs/index.md",
-      "sha256": "044123a9faccaf862c92652e342f73e72c300e3a151277b478bc6c739d41b55c",
-      "bytes": 5104
+      "sha256": "53a7d3b58c1af7db3aac706e6d455af8e405ce1895344b6bb9891a2e8fb0f52b",
+      "bytes": 5171
     },
     {
       "path": "docs/installation.md",
-      "sha256": "7557b7ab36ad33b397536c8db2feac1e8ef54ef6be45633ff474fea946532190",
-      "bytes": 7813
+      "sha256": "7a1ce6ad93b14f8d1be23d765161a384ea5d93bd24a754d2549690fe8d85cfba",
+      "bytes": 7967
     },
     {
       "path": "docs/legal/AI-CONTRIBUTION-POLICY.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "14ae53f4986cc9a9134b1bc82334b1cb5529a74891a899c4f8b989ccaa3eacc3",
-      "bytes": 37699
+      "sha256": "01805932a4e018479ab0e06d59db8a29cbfb1d4e0de540985cafa3e02d516eba",
+      "bytes": 37754
     },
     {
       "path": "docs/requirements.txt",
@@ -661,13 +661,13 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "bcd9ba72d1828543075b579c350eabdc9acf9c535ff483ba434ff9e8f1a60a8d",
-      "bytes": 33991
+      "sha256": "b4638027916ea3d8cee5cf248df123e3c630027b5f7d042e0b526789911a4059",
+      "bytes": 34211
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "f09a678934c0cdd5a7ff0c51d5aec827d5f6b986d7d44df958706b22058b6bcc",
-      "bytes": 18649
+      "sha256": "aeba024be8073cf58bc9ee32b9a5a9ecbdb634e8807d316550503ded2964cb8f",
+      "bytes": 18682
     },
     {
       "path": "examples/01-codex-task.json",
@@ -701,8 +701,8 @@
     },
     {
       "path": "install.sh",
-      "sha256": "811e1a8ab8dc92881cd1733cd0d0f7e535ac20118423a38f63595c90b347e260",
-      "bytes": 11161
+      "sha256": "bb55c8a8928dc335d4b1394dffead03edfe79e0cb8ef5f3d1b814cd90e782e54",
+      "bytes": 11200
     },
     {
       "path": "internal/adapter/adapter.go",
@@ -25446,8 +25446,8 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "71d5edca759b9b5ecbd7c86432fa689dea8fb9472013c21854a0aaf25cd9f02d",
-      "bytes": 3546
+      "sha256": "0c25f8e09e0875c28cd4b5d1dc539f55099da41175f8f39c6b1c4f72d65ab989",
+      "bytes": 3642
     },
     {
       "path": "release/RELEASE_NOTES_0.2.0.md",

@@ -78,7 +78,8 @@ can be the Marshal. OpenCode remains available for worker tasks and hand-in revi
 
 > [!IMPORTANT]
 > As the Marshal, Antigravity has so far run only with a stand-in engine and in
-> one short live probe of its structured mode, not in a full real session.
+> one short live probe of its structured mode, not in a full real session. In the
+> governed edition it can be chosen, but its chat does not start yet.
 
 - **At first start**, nobody is asked. Marshal chooses the Marshal by itself
   from the providers that are installed, switched on in the project's settings,
@@ -265,7 +266,7 @@ Type `/` on the Board to open the command prompt. `/provider check <name> [model
 ```text
 /provider check codex
 /harness verify codex
-/harness verify claude claude-3-7-sonnet
+/harness verify claude opus
 /harness verify-native agy        # auto: the best model agy offers
 /harness verify-native agy fast
 /provider status
@@ -303,8 +304,8 @@ Marshal allows you to configure which models each provider uses:
 /model codex <model> <effort>
 
 # Select a model for a specific harness
-/model select claude claude-3-7-sonnet
-/model select codex o3-mini
+/model select claude opus
+/model select codex gpt-6.2-sol
 /model select agy best
 ```
 
