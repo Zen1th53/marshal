@@ -10,7 +10,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"os"
 	"path/filepath"
 	"strings"
@@ -627,29 +626,6 @@ func TestMarshalProposalFileHandoff(t *testing.T) {
 	data, _ := os.ReadFile(external)
 	if string(data) != valid {
 		t.Fatal("external symlink target modified")
-	}
-}
-
-func TestMarshalProposalNavigationTargets(t *testing.T) {
-	w, _ := realControlWorkspace(t, "SESSION-nav-targets", false)
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "tmux")
-	log := filepath.Join(dir, "calls")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '%s\\n' \"$*\" >> '"+log+"'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	defer tmux.ResetBinaryPath()
-	w.tmuxMarshalPaneID = "%centre"
-	for i, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
-		pane := fmt.Sprintf("%%%d", i)
-		w.tmuxActiveWins = map[string]*activeTmuxAgent{provider: {provider: provider, paneID: pane, role: "worker"}}
-		key := []string{"F7", "F8", "F9", "F12"}[i]
-		w.navigatePermissionPopup(t.Context(), "client", key)
-		data, _ := os.ReadFile(log)
-		if !strings.Contains(string(data), "switch-client -c client -t "+pane) {
-			t.Fatalf("%s did not navigate: %s", key, data)
-		}
 	}
 }
 

@@ -130,3 +130,37 @@ func TestMarshalPickAfterCancel(t *testing.T) {
 		t.Fatalf("pick %+v", got)
 	}
 }
+
+// The caller's readiness check moves the automatic choice to the first ready
+// CLI; it never changes a saved choice and never leaves an installed host
+// without a Marshal.
+func TestMarshalPickPrefersAReadyProvider(t *testing.T) {
+	syntheticCLIs(t, "claude", "codex", "agy")
+	ready := func(names ...string) func(string) bool {
+		return func(p string) bool { return slices.Contains(names, p) }
+	}
+	root := savedChoices(t, nil)
+	for _, tc := range []struct {
+		name    string
+		canPlan func(string) bool
+		want    string
+	}{
+		{"all ready", ready("agy", "codex", "claude"), "claude"},
+		{"the first is not ready", ready("agy", "codex"), "codex"},
+		{"none is ready", ready(), "claude"},
+		{"no check", nil, "claude"},
+	} {
+		if got := PickReadyMarshal(t.Context(), root, tc.canPlan); got != (MarshalPick{Provider: tc.want}) {
+			t.Errorf("%s: pick %+v, want %s", tc.name, got, tc.want)
+		}
+	}
+	saved := savedChoices(t, map[string]string{"marshal-provider": "claude\n"})
+	if got := PickReadyMarshal(t.Context(), saved, ready("codex")); got != (MarshalPick{Provider: "claude", Saved: true}) {
+		t.Errorf("saved: pick %+v", got)
+	}
+	syntheticCLIs(t, "codex")
+	asked := false
+	if got := PickReadyMarshal(t.Context(), root, func(string) bool { asked = true; return false }); got.Provider != "codex" || asked {
+		t.Errorf("only one installed: pick %+v, asked %v", got, asked)
+	}
+}

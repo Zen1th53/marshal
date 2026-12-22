@@ -7,11 +7,13 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
 func TestCollectV2ChatRequestsAndState(t *testing.T) {
-	w := &Workspace{tmuxActiveWins: map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", role: "marshal-chat", provider: "claude", paneID: "%77", state: "working"}}}
+	w := &Workspace{}
+	openQuietChat(w, "claude")
 	sent := time.Now().Add(-time.Minute)
 	w.chatRequestSent("d1", permission.Request{Kind: "project-contract", Object: "C1"}, sent)
 	w.chatRequestSent("d2", permission.Request{Kind: "marshal-command", Object: "/marshal approve"}, sent.Add(time.Second))
@@ -22,7 +24,6 @@ func TestCollectV2ChatRequestsAndState(t *testing.T) {
 	w.chatRequestExpired("d2")
 	w.chatRestarted()
 	w.chatRebound(time.Now(), 2)
-	noteChatInput("%77", true)
 
 	var b vm.Board
 	w.collectV2Chat(&b)
@@ -65,11 +66,15 @@ func TestCollectV2ChatRequestsAndState(t *testing.T) {
 		t.Fatalf("repeated delivery note logged %d times", n)
 	}
 	w.chatDeliveryUnblocked()
-	w.tmuxActiveWins["marshal-chat"].state = "starting"
 	w.chatRestarted()
 	b = vm.Board{}
 	w.collectV2Chat(&b)
-	if b.Chat.Stage != "restarting" || b.Chat.Bound || b.Marshal.ChatBound {
+	// An edition whose chat needs no channel has nothing to rebind.
+	want := "restarting"
+	if c.Bound {
+		want = "live"
+	}
+	if b.Chat.Stage != want || b.Chat.Bound != c.Bound || b.Marshal.ChatBound != c.Bound {
 		t.Fatalf("restarting chat: %+v", b.Chat)
 	}
 
@@ -131,7 +136,8 @@ func TestMarshalChatCrashLoop(t *testing.T) {
 func TestFailedMarshalChatHeader(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	reason := "thread/start failed: " + strings.Repeat("full error detail ", 40) + "exit 71"
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%1", state: "failed"}}
+	openQuietChat(w, "codex")
+	w.applyChatEvent(chattransport.Event{Kind: chattransport.EventExit, IsError: true, Text: "exit 71"})
 	w.setChatFailure(reason)
 	var b vm.Board
 	w.collectV2Chat(&b)

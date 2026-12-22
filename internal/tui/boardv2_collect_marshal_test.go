@@ -27,7 +27,8 @@ func v2Fixture(t *testing.T, now time.Time) *Workspace {
 	t.Helper()
 	w := emptyBoardWorkspace(t)
 	history := filepath.Join(t.TempDir(), "chat.jsonl")
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "claude", state: "working", historyPath: history}
+	openQuietChat(w, "claude")
+	w.chat.historyPath = history
 	w.v2m.probe = v2Probe{
 		Lead:      "claude",
 		Installed: map[string]bool{"claude": true, "agy": true, "codex": true, "opencode": false},
@@ -247,7 +248,8 @@ func TestV2MarshalProbeReadsTheChatTranscript(t *testing.T) {
 	if asked {
 		t.Fatal("the provider CLI was asked for its model while the chat runs")
 	}
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", provider: "claude", state: "working", historyPath: history}
+	openQuietChat(w, "claude")
+	w.chat.historyPath = history
 	b := vm.Board{Now: time.Now()}
 	w.collectV2Marshal(&b)
 	if b.Marshal.Model != "Opus 5.5" || b.Marshal.Effort != "high" || b.Marshal.ContextUsed != 41002 {
@@ -308,7 +310,7 @@ func TestFirstUseChipMarshalProviderInUse(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	w.firstUse.installed = map[string]bool{"codex": true, "claude": true, "agy": true, "opencode": true}
 	w.prov.snap.Loaded = true
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", provider: "claude", state: "working"}
+	openQuietChat(w, "claude")
 	chips := w.firstUseChips(time.Now())
 	for _, c := range chips {
 		if c.name == "claude" && c.state != "in use" {
