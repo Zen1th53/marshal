@@ -216,8 +216,8 @@ func TestKilledHostNeverGuessesTheExit(t *testing.T) {
 	}
 }
 
-// The files are private and exact; what is read back is masked, also a value
-// written with JSON escapes, and whatever the work mode is.
+// The files are private, and what is read back is masked, also a value written
+// with JSON escapes, and whatever the work mode is.
 func TestRecoveredAttemptIsMasked(t *testing.T) {
 	const secret = "ghp_abcdefghijklmnopqrstuvwxyz0123456789"
 	escaped := strings.Replace(secret, "g", `\u0067`, 1)

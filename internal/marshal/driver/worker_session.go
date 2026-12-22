@@ -78,8 +78,7 @@ func StartWorkerSession(ctx context.Context, provider, binary string, args, env 
 	// what the command of a Native worker prints.
 	shown := &exec.Cmd{Stdin: strings.NewReader(""), Stdout: io.Discard, Stderr: &s.tail}
 	if s.attempt != nil {
-		shown.Stdout = s.attempt.log.Stdout()
-		shown.Stderr = io.MultiWriter(s.attempt.log.Stderr(), &s.tail)
+		shown.Stdout, shown.Stderr = s.attempt.stdout, io.MultiWriter(s.attempt.stderr, &s.tail)
 	}
 	if key != "" {
 		s.release, s.close, err = wrapHeld(cmd)
