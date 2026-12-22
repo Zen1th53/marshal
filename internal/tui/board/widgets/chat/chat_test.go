@@ -202,3 +202,27 @@ func TestChatHasNoEmojiInChrome(t *testing.T) {
 		}
 	}
 }
+
+// A long paste is painted as one line, goes out whole and is taken out as one
+// piece.
+func TestLongPasteIsFolded(t *testing.T) {
+	paste := strings.Repeat("a\tline\n", 213) + "the last"
+	var v View
+	v.SetFocused(true)
+	v.Insert("see ")
+	v.InsertPaste(paste)
+	v.Insert(" ok")
+	if lines, _, _ := v.Render(80, 1, Style{Unicode: true}); lines[0] != "› see [Pasted 214 lines] ok" {
+		t.Errorf("painted %q", lines[0])
+	}
+	v.Move(-3)
+	v.InsertPaste(paste)
+	v.Move(-1)
+	if lines, _, col := v.Render(80, 1, Style{Unicode: true}); lines[0] != "› see [Pasted 214 lines][Pasted 214 lines, no. 2] ok" || col != 27 {
+		t.Errorf("painted %q, caret %d", lines[0], col)
+	}
+	v.Backspace()
+	if got := v.Take(); got != "see "+paste+" ok" {
+		t.Errorf("%d characters went out, want %d", len(got), len(paste)+7)
+	}
+}

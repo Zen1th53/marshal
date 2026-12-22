@@ -166,6 +166,42 @@ func (w *Workspace) commandRows(c composerChat, word string) []composerRow {
 	return out
 }
 
+// composerCommands are the names that can be typed in this conversation.
+func (w *Workspace) composerCommands(c composerChat) []string {
+	w.mu.RLock()
+	names := slices.Concat(w.commandNames, marshalAliases)
+	w.mu.RUnlock()
+	if c.facts != nil {
+		for _, p := range c.facts.Commands {
+			name := "/" + string(p.Name)
+			if w.marshalOwns(name) {
+				name = providerTwin(c.provider, string(p.Name))
+			}
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// nearestCommand is the command of names that a mistyped one was meant to be, ""
+// when none is near. Its rule is the one of /marshal's own words, but in a short
+// name only one letter may be wrong: with two, any short name is near.
+func nearestCommand(typed string, names []string) string {
+	typed = strings.ToLower(strings.TrimPrefix(typed, "/"))
+	if typed == "" {
+		return ""
+	}
+	bare := make([]string, len(names))
+	for i, name := range names {
+		bare[i] = strings.ToLower(strings.TrimPrefix(name, "/"))
+	}
+	near := commandTypoSuggestion(typed, bare, true)
+	if near == "" || len(typed) < 4 && !strings.HasPrefix(near, typed) && marshalEditDistance(typed, near) > 1 {
+		return ""
+	}
+	return names[slices.Index(bare, near)]
+}
+
 // matchRank is how well name fits what was typed: the whole name, its beginning,
 // a part of it, or its letters in this order. -1 is not at all.
 func matchRank(name, typed string) int {
@@ -239,7 +275,12 @@ func (w *Workspace) sendProviderCommand(ctx context.Context, c composerChat, lin
 		}
 		text := composerRefusal(err)
 		if !listed && errors.Is(err, model.ErrInvalid) {
-			text = fmt.Sprintf("Neither Marshal nor %s has a command /%s here. If it is one of %s's own, it works only in %s's own terminal.", c.name(), op.Command, c.name(), c.name())
+			text = fmt.Sprintf("Neither Marshal nor %s has a command /%s here. ", c.name(), op.Command)
+			if near := nearestCommand(string(op.Command), w.composerCommands(c)); near != "" {
+				text += "Did you mean " + near + "? Nothing was sent."
+			} else {
+				text += fmt.Sprintf("If it is one of %s's own, it works only in %s's own terminal.", c.name(), c.name())
+			}
 		} else if !listed && composerRefused(err) {
 			text = fmt.Sprintf("/%s is not a command of Marshal, and it was not given to %s: %s", op.Command, c.name(), text)
 		} else if composerRefused(err) {
@@ -259,7 +300,7 @@ func (w *Workspace) sendProviderCommand(ctx context.Context, c composerChat, lin
 func (w *Workspace) giveBackDraft(text string, pictures []composerPicture) {
 	w.chat.mu.Lock()
 	if v := &w.chat.view; v.Text() == "" {
-		v.InsertPaste(text)
+		v.SetDraft(text, len([]rune(text)))
 	}
 	w.chat.mu.Unlock()
 	if len(pictures) > 0 {
