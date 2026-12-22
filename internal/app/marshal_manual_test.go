@@ -473,7 +473,7 @@ func TestManualTaskSavesPreservePinnedWorkerChoice(t *testing.T) {
 	if second.Tasks[0].State != marshal.Queued || second.Tasks[1].State != marshal.Queued {
 		t.Fatalf("a new task list dropped a queued task: %+v", second.Tasks)
 	}
-	if len(activity) != 1 || !strings.Contains(activity[0], "leaves out order-1") || !strings.Contains(activity[0], "/marshal drop") {
+	if len(activity) != 1 || !strings.Contains(activity[0], "leaves out order-1") || !strings.Contains(activity[0], DropTaskHint) {
 		t.Fatalf("owner not told which task the list left out: %q", activity)
 	}
 	pinned := marshal.WorkerChoice{Provider: second.Tasks[1].Worker, Model: "chosen", ModelArg: "chosen", Effort: "high", EffortArg: "high"}
