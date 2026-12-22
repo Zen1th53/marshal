@@ -3,9 +3,9 @@
 // what driver.OpenCode runs with `opencode run`, and it hands in the same
 // record.
 //
-// OpenCode is a worker only. This package has no conversation for an owner and
-// cannot be registered as a chat; it takes nothing but a task that is assigned
-// to OpenCode.
+// This package has no conversation for an owner and cannot be registered as a
+// chat; it takes nothing but a task that is assigned to OpenCode. The session
+// that an owner opens is acp.NewOpenCode.
 package openacp
 
 import (
@@ -52,8 +52,8 @@ const (
 // model by then. It is a variable for tests.
 var openWait = 2 * time.Minute
 
-// Driver runs tasks on OpenCode workers. It implements driver.Driver. Its
-// fields are set before the first Launch.
+// Driver runs tasks on OpenCode workers. It implements driver.Driver and
+// driver.SupervisedLauncher. Its fields are set before the first Launch.
 type Driver struct {
 	// Binary is the OpenCode CLI; empty means "opencode".
 	Binary string
@@ -62,22 +62,27 @@ type Driver struct {
 	// ResolveModel and ConfigureLaunch are those of driver.Native.
 	ResolveModel    func(context.Context, driver.Request) (string, error)
 	ConfigureLaunch func(context.Context, driver.Request, []string, []string) ([]string, []string, func(), error)
-	// Runner starts the process; nil starts a real one.
-	Runner chattransport.Runner
 
 	mu   sync.Mutex
 	runs map[weak.Pointer[driver.Handle]]*run
 }
 
-var _ driver.Driver = (*Driver)(nil)
+var (
+	_ driver.Driver             = (*Driver)(nil)
+	_ driver.SupervisedLauncher = (*Driver)(nil)
+)
 
 // run is one launched worker. The fields below the blank line belong to its
 // goroutine until the handle is done.
 type run struct {
-	req    driver.Request
-	wire   *wire
-	cancel context.CancelFunc
-	manual bool
+	req     driver.Request
+	version string
+	launch  chattransport.Session
+	wire    *wire
+	ctx     context.Context
+	cancel  context.CancelFunc
+	cleanup func()
+	manual  bool
 
 	command   string
 	session   string
@@ -86,6 +91,7 @@ type run struct {
 	denials   []string
 	refused   []string // requests refused since the last message to the worker
 	observed  []marshal.CommandRecord
+	helpers   int   // sub-agents that work now
 	unstopped error // the process may still be writing to the worktree
 }
 
@@ -123,73 +129,116 @@ func (d *Driver) prepare(ctx context.Context, req driver.Request) (driver.Reques
 // Launch starts OpenCode in the task's worktree and returns once its process
 // runs. Opening the session and the work itself go on by themselves.
 func (d *Driver) Launch(ctx context.Context, req driver.Request) (*driver.Handle, error) {
-	req, err := d.prepare(ctx, req)
+	h, r, err := d.start(ctx, req, "")
 	if err != nil {
 		return nil, err
+	}
+	go r.finish(h)
+	return h, nil
+}
+
+// LaunchHeld starts OpenCode behind a startup barrier: it does nothing until
+// the returned Release, and a closed barrier makes it exit unstarted.
+func (d *Driver) LaunchHeld(ctx context.Context, req driver.Request, key string) (*driver.HeldStart, error) {
+	h, r, err := d.start(ctx, req, key)
+	if err != nil {
+		return nil, err
+	}
+	abort := func() error {
+		r.wire.session.Abort()
+		r.cancel()
+		r.cleanup()
+		return nil
+	}
+	identity, err := r.wire.session.Identity()
+	if err != nil {
+		_ = abort()
+		return nil, err
+	}
+	return &driver.HeldStart{
+		Process: identity, SessionID: key, Abort: abort,
+		Release: func() (*driver.Handle, error) {
+			if err := r.wire.session.Release(); err != nil {
+				return nil, err
+			}
+			go r.finish(h)
+			return h, nil
+		},
+	}, nil
+}
+
+// start starts the process. A key holds it behind the startup barrier. The run
+// itself must not refer to its handle: see remember.
+func (d *Driver) start(ctx context.Context, req driver.Request, key string) (*driver.Handle, *run, error) {
+	req, err := d.prepare(ctx, req)
+	if err != nil {
+		return nil, nil, err
 	}
 	args, env, cleanup := []string{"acp"}, workerEnvironment(), func() {}
 	if d.ConfigureLaunch != nil {
 		var undo func()
 		if args, env, undo, err = d.ConfigureLaunch(ctx, req, args, env); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if undo != nil {
 			cleanup = undo
 		}
 	}
+	// The configuration of this launch, whoever wrote it, allows no command
+	// that needs root.
+	if env, err = opencodecli.DenyRootCommandsEnv(env); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
 	env, removeState, err := opencodecli.WorkerEnvironment(env)
 	if err != nil {
 		cleanup()
-		return nil, fmt.Errorf("prepare OpenCode worker state: %w", err)
+		return nil, nil, fmt.Errorf("prepare OpenCode worker state: %w", err)
 	}
 	binary := d.Binary
 	if strings.TrimSpace(binary) == "" {
 		binary = provider
 	}
-	runner := d.Runner
-	if runner == nil {
-		runner = chattransport.ExecRunner{}
-	}
 
-	runCtx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithCancel(ctx)
 	r := &run{
-		req: req, cancel: cancel, manual: req.Manual && marshal.ManualSafeguardsOptional,
-		wire: &wire{inner: runner, started: make(chan error, 1)},
+		req: req, version: d.Version, launch: chattransport.Session{Binary: binary, Dir: req.Worktree, Args: args, Env: env},
+		ctx: ctx, cancel: cancel, manual: req.Manual && marshal.ManualSafeguardsOptional,
+		cleanup: func() { removeState(); cleanup() },
 	}
 	r.command = provider + " (headless worker)"
 	if !r.manual {
 		r.command = binary + " " + strings.Join(args, " ")
 	}
 	r.noteStartEffort()
+	session, err := driver.StartWorkerSession(ctx, provider, binary, args, env, req, key)
+	if err != nil {
+		cancel()
+		r.cleanup()
+		return nil, nil, err
+	}
+	r.wire = &wire{session: session}
+	r.record.save = session.Record
 	h := driver.NewHandle(req)
 	h.SetCancel(cancel)
 	d.remember(h, r)
+	return h, r, nil
+}
 
-	session := acp.New(acp.Options{Name: "OpenCode", Version: d.Version, Choices: choices(req.Model)}, chattransport.DriverOptions{Runner: r.wire})
-	go func() {
-		defer h.Complete()
-		defer cancel()
-		defer func() { removeState(); cleanup() }()
-		record, err := r.work(runCtx, session, chattransport.Session{Binary: binary, Dir: req.Worktree, Args: args, Env: env})
-		h.SetObserved(record)
-		h.SetRunErr(err)
-	}()
-	select {
-	case err = <-r.wire.started:
-	case <-h.Done():
-		// The process may have started and ended already.
-		select {
-		case err = <-r.wire.started:
-		default:
-			_, err, _ = h.Outcome()
-		}
-	}
-	if err != nil {
-		cancel()
-		<-h.Done()
-		return nil, fmt.Errorf("start %s: %w", provider, err)
-	}
-	return h, nil
+// finish does the work of a started process and hands in its outcome.
+func (r *run) finish(h *driver.Handle) {
+	defer h.Complete()
+	defer r.cancel()
+	defer r.cleanup()
+	session := acp.New(acp.Options{
+		Name: "OpenCode", Version: r.version, Choices: acp.OpenCodeChoices(r.req.Model), Helpers: acp.OpenCodeHelpers(),
+	}, chattransport.DriverOptions{Runner: r.wire})
+	record, err := r.work(r.ctx, session, r.launch)
+	var interruption model.WorkerInterruption
+	stopped := r.ctx.Err() != nil || r.unstopped != nil || errors.As(err, &interruption)
+	err = errors.Join(err, r.wire.session.Finish(record.ExitCode, stopped))
+	h.SetObserved(record)
+	h.SetRunErr(err)
 }
 
 // work runs the task to its end and stops the process.
@@ -209,8 +258,9 @@ func (r *run) work(ctx context.Context, session *acp.Session, launch chattranspo
 	case ended && worker.ProcessInterruption(exit.ProcessState, slept) != 0:
 		code, err = exit.ExitCode(), errors.Join(worker.ProcessInterruption(exit.ProcessState, slept), err)
 	case errors.As(err, &failed):
-		// The provider answered with a failure. As in today's worker
-		// command, that is the record and not a failed process.
+		// The provider answered with a failure, with which
+		// `opencode run` ends as a failed command.
+		code = 1
 	default:
 		code = -1
 		if ended && exit.ExitCode() != 0 {
@@ -252,31 +302,54 @@ func (r *run) converse(ctx context.Context, session *acp.Session, launch chattra
 		r.refused = nil
 		if err := session.Send(ctx, chattransport.Turn{ID: turn, Text: text}, chattransport.Delivery{}); err != nil {
 			// The end of the process says more than a broken pipe.
-			if exit := r.follow(ctx, session); exit != nil {
+			if exit := r.follow(ctx, session, false); exit != nil {
 				return exit
 			}
 			return err
 		}
-		err := r.follow(ctx, session)
-		if !errors.Is(err, errStopped) {
+		err := r.follow(ctx, session, false)
+		if err != nil && !errors.Is(err, errStopped) {
 			return err
 		}
-		if len(r.refused) == 0 || n > maxContinues {
+		// Sub-agents and commands in the background work on after the turn, and
+		// their ends make OpenCode go on by itself. Nothing in the protocol says
+		// when that is over, but the turn of one more message has an end.
+		helped, shells := r.helpers > 0, r.wire.newShells()
+		switch {
+		case err != nil && (len(r.refused) == 0 || n > maxContinues):
 			return failure(map[string]any{"message": "OpenCode stopped the task before it was finished"})
+		case err == nil && !helped && (!shells || n > maxContinues):
+			return nil
+		case err == nil && n > maxContinues:
+			return failure(map[string]any{"message": "OpenCode did not finish: its sub-agents still work"})
 		}
-		// OpenCode ends its turn at a refused request, and the protocol has
-		// no field for the reason. So the worker gets it as a message.
-		text = "Nobody can answer permission requests in this run, so Marshal refused: " + strings.Join(r.refused, "; ") +
-			". Do not ask for this again. Continue the task without it, and say in your final reply what you could not do."
+		if err := r.follow(ctx, session, true); err != nil {
+			return err
+		}
+		var next []string
+		if helped {
+			next = append(next, "Your sub-agents have ended. Check their work.")
+		}
+		if shells {
+			next = append(next, "You left commands in the background, and this run ends with your final reply. Wait for those that the task needs, and stop the others.")
+		}
+		if len(r.refused) > 0 {
+			// OpenCode ends a turn at a refused request, and the protocol has no
+			// field for the reason. So the worker gets it as a message.
+			next = append(next, "Nobody can answer permission requests in this run, so Marshal refused: "+strings.Join(r.refused, "; ")+
+				". Do not ask for this again. Continue the task without it, and say in your final reply what you could not do.")
+		}
+		text = strings.Join(append(next, "Do what is left of the task, and end with your final reply."), " ")
 	}
 }
 
 // errStopped is a turn that OpenCode ended as cancelled.
 var errStopped = errors.New("the turn was stopped")
 
-// follow reads the stream until the running turn has ended.
-func (r *run) follow(ctx context.Context, session *acp.Session) error {
-	for {
+// follow reads the stream until the running turn has ended or, between turns,
+// until no sub-agent works any more.
+func (r *run) follow(ctx context.Context, session *acp.Session, between bool) error {
+	for !between || r.helpers > 0 {
 		var o chattransport.Observation
 		var open bool
 		select {
@@ -296,8 +369,13 @@ func (r *run) follow(ctx context.Context, session *acp.Session) error {
 		case chattransport.EventSession:
 			r.session = e.SessionID
 		case chattransport.EventText:
-			r.reply = strings.TrimSpace(e.Text)
-			r.record.event("text", map[string]any{"sessionID": r.session, "part": map[string]string{"type": "text", "text": e.Text}})
+			kind := "text"
+			if o.Parent == "" {
+				r.reply = strings.TrimSpace(e.Text)
+			} else {
+				kind = "subagent_text" // it is not the worker's reply
+			}
+			r.record.event(kind, map[string]any{"sessionID": r.session, "part": map[string]string{"type": "text", "text": e.Text}})
 		case chattransport.EventToolUse:
 			r.tool(e, "running", e.ToolInput)
 		case chattransport.EventToolResult:
@@ -306,6 +384,13 @@ func (r *run) follow(ctx context.Context, session *acp.Session) error {
 				status = "error"
 			}
 			r.tool(e, status, e.Text)
+		case chattransport.EventFacts:
+			r.helpers = 0
+			for _, h := range o.Facts.Helpers {
+				if h.State == chattransport.HelperRunning {
+					r.helpers++
+				}
+			}
 		case chattransport.EventExit:
 			return errors.New(e.Text)
 		case chattransport.EventResult:
@@ -320,6 +405,7 @@ func (r *run) follow(ctx context.Context, session *acp.Session) error {
 			return failure(map[string]any{"message": e.Text})
 		}
 	}
+	return nil
 }
 
 func (r *run) tool(e chattransport.Event, status, title string) {
@@ -482,6 +568,7 @@ func failure(detail map[string]any) *opencodecli.StreamError {
 type transcript struct {
 	kept  []byte
 	total int
+	save  func([]byte) // gets every event, for the saved output of the worker
 }
 
 func (t *transcript) event(kind string, fields map[string]any) {
@@ -490,10 +577,14 @@ func (t *transcript) event(kind string, fields map[string]any) {
 	if err != nil {
 		return
 	}
+	line = append(line, '\n')
+	if t.save != nil {
+		t.save(line)
+	}
 	full := t.total > len(t.kept)
-	t.total += len(line) + 1
+	t.total += len(line)
 	if !full && t.total <= maxOutput {
-		t.kept = append(append(t.kept, line...), '\n')
+		t.kept = append(t.kept, line...)
 	}
 }
 

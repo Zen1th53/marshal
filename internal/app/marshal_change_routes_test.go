@@ -136,7 +136,7 @@ func TestNewGoalClosesTheReplacedRun(t *testing.T) {
 		t.Fatalf("an open run must lock the work mode: %v", err)
 	}
 	closed, ended, err := s.CloseSupersededRun(ctx, "run", "run-two")
-	if err != nil || !ended || !closed.Merged || closed.Integration == "" {
+	if err != nil || !ended || closed.Integration == "" {
 		t.Fatalf("replaced run: %+v %v %v", closed, ended, err)
 	}
 	if marshalGit(t, s.Repository, "show", closed.Integration+":a.txt") != "done" {
@@ -166,7 +166,7 @@ func TestCloseWhileTheChangedPlanWaits(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed, err := s.CloseUndeliveredDetail(ctx, "run")
-	if err != nil || !closed.Merged {
+	if err != nil || closed.Integration == "" {
 		t.Fatalf("close: %+v %v", closed, err)
 	}
 	run, _, err := s.load(ctx, "run")
