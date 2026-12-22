@@ -7,7 +7,7 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 ## What is new
 
 - **The Console.** Marshal now opens in a quieter view, in the terminal and on the Web: the conversation, one card for what waits on you, and a status line you can arrange. `/view board` in the terminal and **More → Back to Board** on the Web show the Board.
-- **One chat.** Marshal draws the chat itself, on the left of the Board. Messages wait in order while the Marshal answers, and you can edit, remove or send them at once. `/` lists commands and `@` finds project files. At a provider's limit, waiting messages go out after the reset. If Marshal cannot tell whether a message arrived, it asks you.
+- **One chat.** Marshal draws the chat itself, on the left of the Board. Messages wait in order while the Marshal answers, and you can edit, remove or send them at once. `/` lists commands, `@` finds project files and `/sessions` continues an earlier conversation. At a provider's limit, waiting messages go out after the reset. If Marshal cannot tell whether a message arrived, it asks you.
 - **The same conversation in the terminal and on the Web** under `marshal serve`. It goes on when you close the terminal.
 - **Live figures.** The status line shows limits with the time of their reset, running workers and the measured speed.
 - **The Web Board in its own window** with Chrome, Edge, Brave or Chromium. The delivery card shows each merged task's changes and takes **Ask for changes**.
@@ -16,8 +16,8 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 ## What changed for existing projects
 
 - Marshal opens in the Console instead of the Board. In the terminal, press `Tab` before single keys such as `w` or `y`.
-- Workers run without a tmux window. Open the task under **Work** on the Web Board to see what a worker does.
-- `q` no longer detaches. A terminal that itself runs the work says what is running and stays; closing the window still leaves the work running.
+- Workers run without a tmux window. **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
+- `q` no longer detaches. A terminal that itself runs the work says what is running and stays. To leave work running, use tmux's own detach key or `marshal serve`.
 - The chat in the provider's own window (`/view chat tmux`) is gone. A saved choice is ignored.
 - Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex.
 - When a Codex account runs out, Marshal asks before it switches to another.
@@ -35,7 +35,6 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 
 ## Known limits
 
-- A terminal attached to `marshal serve` does not show the Marshal's question cards or the results of your orders. The Web Board does.
 - Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
 - The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
 - With a snap, flatpak or unknown browser, the Board's one-use link shows in the process list for a moment.

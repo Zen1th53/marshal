@@ -35,6 +35,27 @@ func WithMeter(ctx context.Context, meter Meter) context.Context {
 	return context.WithValue(ctx, meterKey{}, meter)
 }
 
+// OutputCopy gets a copy of what a worker prints, before anything is masked.
+// It must return at once and must not keep data.
+type OutputCopy func(stream string, data []byte)
+
+type outputCopyKey struct{}
+
+func WithOutputCopy(ctx context.Context, to OutputCopy) context.Context {
+	return context.WithValue(ctx, outputCopyKey{}, to)
+}
+
+type copiedWriter struct {
+	io.Writer
+	stream string
+	to     OutputCopy
+}
+
+func (w copiedWriter) Write(p []byte) (int, error) {
+	w.to(w.stream, p)
+	return w.Writer.Write(p)
+}
+
 // meteredWriter reports each write to the meter and passes it on unchanged.
 type meteredWriter struct {
 	io.Writer
@@ -48,9 +69,18 @@ func (w meteredWriter) Write(p []byte) (int, error) {
 	return w.Writer.Write(p)
 }
 
-// meterOutput lets the meter ctx carries follow the output of cmd. Output
-// that goes straight to a file is left alone: it does not pass through here.
+// meterOutput lets the meter and the output copy ctx carries follow the output
+// of cmd. Output that goes straight to a file is left alone: it does not pass
+// through here.
 func meterOutput(ctx context.Context, cmd *exec.Cmd) {
+	if to, _ := ctx.Value(outputCopyKey{}).(OutputCopy); to != nil {
+		if _, file := cmd.Stdout.(*os.File); cmd.Stdout != nil && !file {
+			cmd.Stdout = copiedWriter{cmd.Stdout, "stdout", to}
+		}
+		if _, file := cmd.Stderr.(*os.File); cmd.Stderr != nil && !file {
+			cmd.Stderr = copiedWriter{cmd.Stderr, "stderr", to}
+		}
+	}
 	meter, _ := ctx.Value(meterKey{}).(Meter)
 	if meter == nil {
 		return

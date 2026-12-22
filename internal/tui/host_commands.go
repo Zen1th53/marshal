@@ -319,7 +319,11 @@ func (w *Workspace) pressNow(ctx context.Context, p hostCardPress) (string, erro
 	case pressOwnerCard:
 		return w.pressOwnerCardNow(p, answered)
 	case pressOldWorkers:
-		return w.decideOldWorkers(p.Revision, p.Choice)
+		text, err := w.decideOldWorkers(p.Revision, p.Choice)
+		if errors.Is(err, errOldWorkersChanged) {
+			return "", errCardGone
+		}
+		return text, err
 	case pressPause:
 		z, ok := w.v2PauseNow(time.Now())
 		if !ok || pauseRevision(z) != p.Revision {

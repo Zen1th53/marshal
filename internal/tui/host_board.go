@@ -44,10 +44,6 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 		board.Close()
 		return nil, err
 	}
-	if err := host.BindChatOpener(w.openChatForClient); err != nil {
-		board.Close()
-		return nil, err
-	}
 	w.hostCommands.started = time.Now()
 	if err := host.BindOwnerCommands(w.runOwnerCommand); err != nil {
 		board.Close()

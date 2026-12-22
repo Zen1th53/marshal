@@ -2086,7 +2086,7 @@ features:
 
   - id: TUI-CMD-sessions
     status: unknown
-    name: List native provider conversations and governed runs (/sessions, advanced)
+    name: List this project's conversations, continue one, start a new one, copy it or go back where the provider offers it (/sessions)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -2439,11 +2439,12 @@ features:
 
   - id: TUI-CARD-unreachable-inspector
     status: unknown
-    name: Task inspector and worker pane from Ctrl+K
+    name: Task inspector and worker output from Ctrl+K
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
       - internal/tui/board_live.go
+      - internal/tui/worker_transcript.go
       - internal/webboard/page/app.js
       - internal/webboard/details.go
       - internal/tui/board_run_view.go
@@ -2467,7 +2468,7 @@ features:
       - routeOrCommand: Ctrl+K then Inspect task <id>
         anchor: 'ID: "task.details/"'
         kind: view
-      - routeOrCommand: Ctrl+K then Open worker pane <name>
+      - routeOrCommand: Ctrl+K then Open worker <name>
         anchor: 'ID: "worker.pane/"'
         kind: view
 

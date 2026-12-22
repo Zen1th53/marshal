@@ -3,9 +3,11 @@ package tui
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
@@ -56,4 +58,73 @@ func (w *Workspace) sendOwnerChat(ctx context.Context, tr chattransport.Transpor
 	w.chat.view.Append(chat.Entry{Role: chat.Error, At: time.Now(), Text: note})
 	w.chat.mu.Unlock()
 	w.requestRepaint()
+}
+
+const (
+	arrivalLook  = 200 * time.Millisecond
+	arrivalLooks = 150 // without the message being listed as lost
+)
+
+// dropDraftOnArrival takes the draft of a lost message back when the owner says
+// that the message arrived, so that Enter does not send it a second time. The
+// answer can be given in this window, on the Web or in another terminal, so the
+// host is asked what became of the message. A draft that was changed stays.
+func (w *Workspace) dropDraftOnArrival(turn chattransport.Turn) {
+	w.chat.mu.Lock()
+	hosted, ok := w.chat.tr.(hostedChat)
+	w.chat.mu.Unlock()
+	if !ok || hosted.ConversationID() == "" {
+		return
+	}
+	conversation := hosted.ConversationID()
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		var lost control.Ref
+		for looks := 0; ; {
+			reply, err := w.conversationOperation(ctx, conversation, "", control.ListQueue{})
+			if err == nil && reply.Queue != nil {
+				at := slices.IndexFunc(reply.Queue.Messages, func(m control.QueuedMessage) bool {
+					return m.State == "uncertain" && consoleTurnMessage(turn.ID, string(m.ID))
+				})
+				if at >= 0 {
+					lost = reply.Queue.Messages[at].ID
+				} else if lost != "" {
+					break
+				}
+			}
+			if lost == "" {
+				if looks++; looks == arrivalLooks {
+					return
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(arrivalLook):
+			}
+		}
+		// The message was lost and is settled now, so this changes nothing: the
+		// host takes it only when the answer was "it arrived", not "send again".
+		if _, err := w.settleConversation(ctx, conversation, control.MessageArrived{Message: lost}); err != nil {
+			return
+		}
+		w.postUI(ctx, func() {
+			if w.composer == nil {
+				return
+			}
+			// While the Board's keys are in use, the Console parks the draft.
+			var parked *consoleFocus
+			if w.palette != nil && w.palette.consoleStatus != nil {
+				parked = w.palette.consoleStatus.focus
+			}
+			switch {
+			case parked != nil && parked.keys && parked.text == turn.Text:
+				parked.text, parked.cursor = "", 0
+			case w.composer.Text() == turn.Text:
+				w.composer.SetText("")
+			default:
+				return
+			}
+			w.requestRepaint()
+		})
+	})
 }
