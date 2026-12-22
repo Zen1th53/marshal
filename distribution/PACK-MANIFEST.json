@@ -24566,8 +24566,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-architecture-mount.cjs",
-      "sha256": "334d3458e67f54603e67ba03b65176d79f374b497d4a518c3f3a444906a96576",
-      "bytes": 14217
+      "sha256": "e3a7902840db6562b4af2aa6d8b3b421c78d0aab36c7e825a442be722050fd1a",
+      "bytes": 14241
     },
     {
       "path": "internal/webboard/testdata/console-architecture.cjs",
@@ -24641,8 +24641,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-first-mount.cjs",
-      "sha256": "f9ec2ae737481bbb6081f6627b48ecde1b12e193a6fef362d507297142d9737d",
-      "bytes": 12052
+      "sha256": "d7644d6513d2318335503af0ade8f74804cc4a8e7450205a38731b1eb2d1bad2",
+      "bytes": 12076
     },
     {
       "path": "internal/webboard/testdata/console-first.cjs",
