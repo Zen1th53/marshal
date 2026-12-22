@@ -33,6 +33,7 @@ type ThreadTurn struct {
 	State  string        `json:"state"`
 	Prompt string        `json:"prompt"`
 	Blocks []ThreadBlock `json:"blocks"`
+	vm.TurnFigures
 	// Delivery is how far the message got while that is not settled, in the
 	// words of QueuedMessage.State. "uncertain" means that nobody knows whether
 	// it arrived; State is "interrupted" then, which alone does not say so.
@@ -48,6 +49,7 @@ type ThreadBlock struct {
 	Kind  string `json:"kind"`
 	State string `json:"state"`
 	Text  string `json:"text"`
+	vm.BlockDetail
 }
 
 const (
