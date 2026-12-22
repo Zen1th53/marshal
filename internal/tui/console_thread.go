@@ -67,6 +67,7 @@ type consoleThreadLog struct {
 	trimmed bool
 	queue   *control.MessageQueue
 	facts   *control.SessionFacts
+	turn    journalTurn // the times of the newest one
 }
 
 // consoleThreadLogs numbers the logs, so that two chat launches never share

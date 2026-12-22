@@ -289,6 +289,7 @@ type statusReadings struct {
 	text               map[string]string
 	status             vm.ConsoleStatus
 	shortTask, workers string
+	shortTurn          string
 }
 
 // The projection already selected the account, masked its name and checked
@@ -339,6 +340,10 @@ func (v StatusView) values(b vm.Board) statusReadings {
 		if *rate == 0 {
 			out["rate"] = "<1 t/s"
 		}
+	}
+	if t := r.status.Turn; t != nil && !b.Now.IsZero() {
+		full, short := vm.TurnText(*t, b.Now)
+		out["turn"], r.shortTurn = v.quotaText(full), short
 	}
 	if out["branch"] != "" && v.Dirty != nil && *v.Dirty > 0 {
 		out["branch"] += fmt.Sprintf(" ?%d", *v.Dirty)

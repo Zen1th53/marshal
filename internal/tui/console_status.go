@@ -154,7 +154,7 @@ func (c *consoleStatus) blurAttention() {
 
 // Sample the painted hand-in once on the terminal beat, never during
 // paint. Attaching new files would invalidate an in-progress answer.
-func (w *Workspace) refreshConsoleEvidence(ctx context.Context) bool {
+func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 	c := w.consoleMount
 	if c == nil || c != w.palette.consoleStatus || !c.focused || c.attention.arm.armed {
 		return false
