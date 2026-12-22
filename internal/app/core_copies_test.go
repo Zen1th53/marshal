@@ -228,8 +228,8 @@ func TestChangedCoreCopiesSkipsMissingFiles(t *testing.T) {
 	}
 }
 
-// The policy comes from memory: it loads with no usable temporary folder, and
-// opening a project leaves nothing in a usable one.
+// The policy comes from memory: it loads with no usable temporary folder and is
+// the one this release ships.
 func TestEmbeddedPolicyNeedsNoFile(t *testing.T) {
 	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
 	got, err := embeddedPolicy()
