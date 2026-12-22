@@ -3231,13 +3231,13 @@
     },
     {
       "path": "internal/app/host_session_control.go",
-      "sha256": "ec4f7b6bd9feb2c44eaca915380bd56285aee94545e4dc1162939ede7cb86cf4",
-      "bytes": 35199
+      "sha256": "956b1310e6455116a4127cc225abd3d1a1cde8db930cf21a58b41450a486c845",
+      "bytes": 35252
     },
     {
       "path": "internal/app/host_session_control_test.go",
-      "sha256": "778122a58975b6e8532b1cbe70dd38a761b311801b08d27f1366c40f74e6c61c",
-      "bytes": 24891
+      "sha256": "4c0109ab17dbb824148eb89661a8929abf291cfff6eb2d00693cf1c6ada62197",
+      "bytes": 24983
     },
     {
       "path": "internal/app/host_session_decisions.go",
@@ -12006,13 +12006,13 @@
     },
     {
       "path": "internal/marshal/root_commands.go",
-      "sha256": "e4d18e25e1f786b668a882d03c574a677dba0c79873adde1a78c2e227c0c811d",
-      "bytes": 4291
+      "sha256": "90d82476be929339933aecc0784e0935e1ee318865626ae6237064435b0545c6",
+      "bytes": 4374
     },
     {
       "path": "internal/marshal/root_commands_test.go",
-      "sha256": "c9600c5c83e7c89623df8c5261e188966a3e9adfdcc49d5a70e494f3dec4ead4",
-      "bytes": 4036
+      "sha256": "e0020519e750b303d669d826c572b31d97f00df325304c832a2fb999a3471e6e",
+      "bytes": 4459
     },
     {
       "path": "internal/marshal/safety.go",
@@ -12081,8 +12081,8 @@
     },
     {
       "path": "internal/marshal/shell_reader.go",
-      "sha256": "4cd653b33c5d42e1e977b3fff8fc1584e28d950021aad85a5a092221aa36a202",
-      "bytes": 16141
+      "sha256": "daf1d5e422f9a069b401de3a366d265576a238460fe68e7c89218cc7858b7eb3",
+      "bytes": 17238
     },
     {
       "path": "internal/marshal/slots.go",
