@@ -8690,6 +8690,16 @@
       "bytes": 7750
     },
     {
+      "path": "internal/constitution/skills.go",
+      "sha256": "f05fc3cbdfe451f0953ac05716cdadb46a715a5f44a0c0ef490db8daa9b8b1b6",
+      "bytes": 7808
+    },
+    {
+      "path": "internal/constitution/skills_test.go",
+      "sha256": "b85b7ab9d200b6c2ae0e8e41874bf483c16def112cb29aa7011ccf332718991b",
+      "bytes": 7449
+    },
+    {
       "path": "internal/constitution/version.go",
       "sha256": "597fdaa235795ff27009acdb07d6a60b42705869651e709b352a89323b10f540",
       "bytes": 3309
