@@ -1068,7 +1068,9 @@
         b.setAttribute("aria-pressed", String(entry.choice === setting.value));
         if (entry.choice === setting.value) current = b;
         b.onfocus = function () { tryTheme(entry.choice); };
-        b.onpointerenter = function (event) {
+        // A theme transition can fire pointerenter under a stationary mouse.
+        // Only actual movement should replace the keyboard preview.
+        b.onpointermove = function (event) {
           if (event.pointerType === "mouse") b.focus({preventScroll: true});
         };
         b.onclick = function () { finish(entry.choice); };
