@@ -2,13 +2,13 @@ package tui
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
 // A build whose Marshal was killed is queued again. It must read as
@@ -45,19 +45,24 @@ func TestCutOffBuildReadsInterrupted(t *testing.T) {
 	}
 }
 
-// An Auto run whose Marshal was killed is not running: nothing goes on until
-// it is continued.
-func TestCutOffAutoRunIsNotRunning(t *testing.T) {
+// An Auto run whose background Marshal was killed is not running: it says that
+// the build was interrupted, and y continues it.
+func TestCutOffAutoRunOffersContinue(t *testing.T) {
 	run := marshal.Run{State: marshal.Dispatching, Settings: marshal.Settings{WorkMode: marshal.WorkModeAuto},
 		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Dispatched}}}
-	for _, driving := range []bool{false, true} {
-		b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Driving: driving}, nil)
-		in := flowIn{hasRun: true, run: run, v: boardVisual{board: b}}
-		state, _ := flowState(in)
-		from, _ := fromYou(in)
-		if cut := !driving; cut != (state == "NOT RUNNING") || cut != strings.Contains(from, "docs build was interrupted") ||
-			cut != (flowRunWork(in) == "1 interrupted") || cut != (flowTasks(in)[0].Note == vm.CutOffNote) {
-			t.Errorf("driving %v: state %q, from you %q, work %q, row %+v", driving, state, from, flowRunWork(in), flowTasks(in)[0])
-		}
+	w := &Workspace{executionClient: &mutationClient{}}
+	p := newMarshalPanel("R-1", "codex", run, "")
+	v := w.stopVisual(p)
+	stop, ok := v.stopNotice()
+	if !ok || stop.reason != "docs build was interrupted and nothing is working on it." || !slices.Equal(stop.commands, []string{"continue"}) {
+		t.Fatalf("stop = %+v (%v)", stop, ok)
+	}
+	in := flowIn{hasRun: true, panel: p, run: run, v: v}
+	if state, _ := flowState(in); state == "RUNNING" || flowRunWork(in) != "1 interrupted" || flowTasks(in)[0].Note != vm.CutOffNote {
+		t.Errorf("state %q, work %q, row %+v", state, flowRunWork(in), flowTasks(in)[0])
+	}
+	p.Board.Run.Driving = true
+	if _, ok := w.runStall(p); ok {
+		t.Error("a run that is driven reads as interrupted")
 	}
 }

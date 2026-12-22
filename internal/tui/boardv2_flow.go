@@ -877,9 +877,6 @@ func ownerAsks(in flowIn) []ownerAsk {
 			add(true, line)
 		}
 	}
-	if cut := in.v.cutOffTasks(); in.hasRun && len(cut) > 0 && len(out) == 0 {
-		add(false, vm.CutOff{}.AskContinue(cut[0]))
-	}
 	if s := in.stall; s.ownerTurn(in.now) && len(out) == 0 {
 		// Nothing else waits for the owner and the run has not moved:
 		// say why instead of a silent "queued".
