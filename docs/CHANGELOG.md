@@ -6,7 +6,6 @@
 - After you stop a run while a worker builds, Continue starts the stopped task again in a fresh session and the goal goes on. It no longer ends in “previous task lane attempt is READY”. A stop uses up no automatic retry, the stopped worker's files stay in their folder, and a task that an earlier version left stuck this way starts with Retry.
 - A run closed without delivery ticks only the stages that every task went through. It no longer shows build, review and merge as done.
 - Closing a run without delivery names a branch only when that branch holds the work. If nothing was merged, Marshal says so and names the branch or folder that holds the unfinished work.
-||||||| fb0116a7b
 - In Manual, orders written behind “Save the goal: …” are no longer saved as part of the goal. “Save the goal: a tide command. Make one task for it and build it.” saves the goal, says what it saved, and passes the message on to the Marshal. If the goal and the orders cannot be told apart, the Marshal gets the whole message and nothing is saved.
 - In Manual, “merge order-5” in the chat works while another task builds, like `/marshal merge order-5`. The same holds for building, reviewing, dropping or accepting a named task, and a refusal gives that command's own reason.
 - In Manual, a merge is no longer refused because another task is under review. That review is repeated on the merged work.
