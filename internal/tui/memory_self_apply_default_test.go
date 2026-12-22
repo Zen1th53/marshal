@@ -13,7 +13,7 @@ import (
 // itself authored is never decided by the runtime; it waits for the operator.
 func TestDefaultMarshalAuthoredMemoryAwaitsOperator(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-default-memory-operator", false)
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: "claude", sessionID: "chat", role: "marshal-chat", state: "working"}}
+	openChat(t, w, "claude", "chat", nil)
 	req := memoryPermission(model.MemoryRecordV2{ID: "MEM-marshal-note", ExtMeta: map[string]any{"provider": "claude"}, ObservedAt: time.Now(), Body: "Marshal note"})
 	req.ProposalID, req.SourceLaunch, req.SourceOccurrence, req.Who = "mcp:marshal-note", "launch", "mcp:marshal-note", "Marshal"
 	if w.routeBuildPermission(t.Context(), req) {

@@ -12,7 +12,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // A reason over the 500-byte limit is refused with the cause and the limit,
@@ -111,12 +110,6 @@ func TestFileRunProposalDecidedByMarshalAppliesOnceAndSettles(t *testing.T) {
 			if _, err := service.Store.SetMarshalHandIn(t.Context(), m.runID, "T.1", 1, marshal.HandIn{ResultCommit: "result"}); err != nil {
 				t.Fatal(err)
 			}
-			fake := filepath.Join(t.TempDir(), "tmux")
-			if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
-			tmux.SetBinaryPath(fake)
-			t.Cleanup(tmux.ResetBinaryPath)
 			root := w.runtime.ProjectRoot()
 			dir := filepath.Join(root, statepath.DirName, "proposals")
 			if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -200,12 +193,6 @@ func TestStaleRunProposalIsSettledNotAskedAgain(t *testing.T) {
 	if _, err := service.Store.SetMarshalHandIn(t.Context(), m.runID, "T.1", 1, marshal.HandIn{ResultCommit: "result"}); err != nil {
 		t.Fatal(err)
 	}
-	fake := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	t.Cleanup(tmux.ResetBinaryPath)
 	root := w.runtime.ProjectRoot()
 	dir := filepath.Join(root, statepath.DirName, "proposals")
 	if err := os.MkdirAll(dir, 0o700); err != nil {

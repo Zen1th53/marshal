@@ -69,7 +69,7 @@ type proposalMCPLease struct {
 	id, owner, provider, session string
 	dir                          *briefingDir
 	active, revoked              bool
-	native                       bool // bound to the Board's native chat, not a tmux pane
+	native                       bool // bound to the chat Marshal draws
 	// kept is set on the chat lease a quit retires: its open submissions
 	// stay for the chat the next start resumes (chatPredecessorFile).
 	kept        bool
@@ -245,46 +245,11 @@ func proposalMCPListenOptions(provider, root string) proposalmcp.Options {
 	return proposalmcp.Options{SpoolParent: statepath.Path(root, "proposals")}
 }
 
-func (w *Workspace) activateProposalMCP(a *activeTmuxAgent) {
-	w.proposalMCP.mu.Lock()
-	var superseded *proposalMCPLease
-	var rebound *proposalMCPRebind
-	defer func() {
-		w.proposalMCP.mu.Unlock()
-		if superseded != nil {
-			superseded.cleanupOnce.Do(superseded.cleanup)
-		}
-		if rebound != nil {
-			w.rebindMarshalChatRequests(*rebound)
-		}
-	}()
-	l := w.proposalMCP.leases[a.briefingDir]
-	if l == nil || l.revoked || w.proposalMCP.closed {
-		return
-	}
-	w.tmuxMu.Lock()
-	bound := w.tmuxActiveWins["marshal-chat"] == a && a.role == "marshal-chat" && canonicalNeutralProvider(a.provider) == l.provider && a.state == "working"
-	session := a.sessionID
-	if bound {
-		a.mcpLaunchID = l.id
-	}
-	w.tmuxMu.Unlock()
-	if !bound {
-		return
-	}
-	superseded, rebound = w.takeRebindSourceLocked(l)
-	l.active = true
-	l.session = session
-	w.proposalMCP.active = l
-	if w.runtime != nil {
-		w.runtime.SetProviderTransportReviewSource(func(launch, owner, provider string) bool {
-			w.proposalMCP.mu.Lock()
-			defer w.proposalMCP.mu.Unlock()
-			active := w.proposalMCP.active
-			return active != nil && active.id == launch && active.owner == owner && active.provider == provider && w.validateProposalLease(active) == nil
-		})
-	}
-}
+// activateProposalMCP gives an earlier version's chat window nothing: only the
+// chat Marshal launched itself holds a proposal launch
+// (activateNativeProposalMCP). The last caller's change removes it.
+func (w *Workspace) activateProposalMCP(any) {}
+
 func (w *Workspace) revokeProposalLease(l *proposalMCPLease) {
 	w.proposalMCP.mu.Lock()
 	if l.revoked {
@@ -314,17 +279,11 @@ func (w *Workspace) revokeProposalLease(l *proposalMCPLease) {
 	w.proposalMCP.mu.Unlock()
 	l.cleanupOnce.Do(l.cleanup)
 }
-func (w *Workspace) revokeProposalMCP(a *activeTmuxAgent) {
-	if a == nil {
-		return
-	}
-	w.proposalMCP.mu.Lock()
-	l := w.proposalMCP.leases[a.briefingDir]
-	w.proposalMCP.mu.Unlock()
-	if l != nil {
-		w.revokeProposalLease(l)
-	}
-}
+
+// revokeProposalMCP has nothing to end, as activateProposalMCP gives nothing.
+// The last caller's change removes it.
+func (w *Workspace) revokeProposalMCP(any) {}
+
 func (w *Workspace) closeProposalMCP() {
 	if w.executionHost != nil {
 		return
@@ -355,38 +314,24 @@ func (w *Workspace) validateProposalLease(l *proposalMCPLease) error {
 	if l == nil || l.revoked || !l.active || w.proposalMCP.active != l || w.proposalMCP.closed {
 		return proposalAuthRefusal(errors.New("proposal launch is inactive"), "/marshal chat")
 	}
-	if l.native {
-		// The native chat holds no tmux agent; its transport is the launch.
-		var session string
-		var ok bool
-		if w.executionHost != nil {
-			session, ok = w.executionHost.Brokers().BrokerTransportSession(l.id, l.owner, l.provider)
-		} else {
-			session, ok = w.nativeChatBound(l.dir, l.provider)
-		}
-		if ok && l.session != "" && session != "" && session != l.session {
-			ok = false
-		}
-		if ok && l.session == "" {
-			l.session = session
-		}
-		if !ok {
-			return proposalAuthRefusal(errors.New("proposal launch replaced or session differs"), "/marshal chat")
-		}
-		return nil
+	// The chat's own connection to the provider is the launch.
+	var session string
+	ok := false
+	if !l.native {
+		// Never bound to a running chat.
+	} else if w.executionHost != nil {
+		session, ok = w.executionHost.Brokers().BrokerTransportSession(l.id, l.owner, l.provider)
+	} else {
+		session, ok = w.nativeChatBound(l.dir, l.provider)
 	}
-	w.tmuxMu.Lock()
-	a := w.tmuxActiveWins["marshal-chat"]
-	valid := a != nil && a.briefingDir == l.dir && a.role == "marshal-chat" && a.state == "working" && canonicalNeutralProvider(a.provider) == l.provider
-	if valid && l.session != "" && a.sessionID != l.session {
-		valid = false
+	if ok && l.session != "" && session != "" && session != l.session {
+		ok = false
 	}
-	if valid && l.session == "" && a.sessionID != "" {
-		l.session = a.sessionID
-	}
-	w.tmuxMu.Unlock()
-	if !valid {
+	if !ok {
 		return proposalAuthRefusal(errors.New("proposal launch replaced or session differs"), "/marshal chat")
+	}
+	if l.session == "" {
+		l.session = session
 	}
 	return nil
 }
@@ -845,37 +790,25 @@ func (w *Workspace) staleProposalMCP(id string) bool {
 	}
 	return true
 }
+
+// proposalLaunchID is the live launch of the Marshal chat, or "".
 func (w *Workspace) proposalLaunchID() string {
-	return w.liveProposalLaunchID(false)
-}
-
-func (w *Workspace) nativeProposalLaunchID() string {
-	return w.liveProposalLaunchID(true)
-}
-
-func (w *Workspace) liveProposalLaunchID(nativeOnly bool) string {
 	w.proposalMCP.mu.Lock()
 	defer w.proposalMCP.mu.Unlock()
-	return w.liveProposalLaunchIDLocked(nativeOnly)
+	return w.proposalLaunchIDLocked()
 }
 
-func (w *Workspace) liveProposalLaunchIDLocked(nativeOnly bool) string {
-	l := w.proposalMCP.active
-	if l != nil && (!nativeOnly || l.native) && w.validateProposalLease(l) == nil {
+func (w *Workspace) nativeProposalLaunchID() string { return w.proposalLaunchID() }
+
+func (w *Workspace) proposalLaunchIDLocked() string {
+	if l := w.proposalMCP.active; l != nil && w.validateProposalLease(l) == nil {
 		return l.id
 	}
 	return ""
 }
 
-// chatLaunchBound reports whether launch is the live, validated MCP launch
-// of the tmux Marshal chat now running.
-func (w *Workspace) chatLaunchBound(launch string) bool {
-	return launch != "" && w.proposalLaunchID() == launch
-}
-
-// activateNativeProposalMCP makes the lease prepared for a native chat
-// launch the active Marshal launch, as activateProposalMCP does for the
-// tmux chat.
+// activateNativeProposalMCP makes the lease prepared for a chat launch the
+// active Marshal launch.
 func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 	w.proposalMCP.mu.Lock()
 	var superseded *proposalMCPLease
@@ -945,9 +878,18 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 	}
 }
 
-// revokeNativeProposalMCP ends the lease of a native chat launch.
+// revokeNativeProposalMCP ends the lease of a chat launch. When the provider
+// had ended by itself, the chat that replaces it resumes the same work and
+// takes over what still waits.
 func (w *Workspace) revokeNativeProposalMCP(dir *briefingDir) {
 	if dir == nil {
+		return
+	}
+	w.chat.mu.Lock()
+	ended := w.chat.tr == nil && (strings.HasPrefix(w.chat.status, "exited") || strings.HasPrefix(w.chat.status, "failed"))
+	w.chat.mu.Unlock()
+	if ended {
+		w.retireProposalMCPForResume(dir)
 		return
 	}
 	w.proposalMCP.mu.Lock()
@@ -1031,7 +973,7 @@ func (w *Workspace) enqueueLiveMCPProposal(ctx context.Context, l *proposalMCPLe
 			return w.store.SetMCPProposalState(ctx, w.projectID, p.occurrence, "applying", "setting application admitted")
 		})
 	}
-	if !l.native || p.action != "architecture" {
+	if p.action != "architecture" {
 		w.enqueueValidatedMarshalProposal(p)
 		return nil
 	}

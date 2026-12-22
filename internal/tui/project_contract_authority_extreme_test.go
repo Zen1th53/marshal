@@ -4,13 +4,11 @@ package tui
 
 import (
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // Trials: the project contract was typed into the Marshal chat as a raw
@@ -21,13 +19,6 @@ import (
 // Accept and never reaches the Marshal as a decision.
 func TestProjectContractWaitsForTheOwnerNotTheMarshal(t *testing.T) {
 	w, lease, _ := liveMCPFixture(t)
-	bin := filepath.Join(t.TempDir(), "tmux")
-	log := filepath.Join(t.TempDir(), "tmux.log")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\necho \"$@\" >> "+log+"\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(bin)
-	t.Cleanup(tmux.ResetBinaryPath)
 	id := occurrenceMCP(lease.id, "project-purpose-draft")
 	_, _, err := w.store.AdmitMCPProposal(t.Context(), w.projectID, store.MCPProposal{ID: id, Launch: lease.id, Owner: lease.owner, Provider: lease.provider, Submission: "project-purpose-draft", Payload: `{"action":"project-contract"}`})
 	if err != nil {
@@ -51,8 +42,8 @@ func TestProjectContractWaitsForTheOwnerNotTheMarshal(t *testing.T) {
 	if !held || !outstanding {
 		t.Fatalf("the contract does not wait for the owner: held=%v outstanding=%v", held, outstanding)
 	}
-	if raw, _ := os.ReadFile(log); strings.Contains(string(raw), "Decision request") {
-		t.Fatalf("a decision request was typed into the chat: %s", raw)
+	if sent := openedChat(t, w).texts(); len(sent) != 0 {
+		t.Fatalf("a decision request was sent to the chat: %q", sent)
 	}
 	events, err := w.store.ListEvents(t.Context())
 	if err != nil {

@@ -18,7 +18,6 @@ import (
 // reminder: no second copy of the request, no second request record.
 func TestRedeliveryToTheSameChatIsAReminderNotACopy(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-redelivery-reminder", false)
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: "codex"}}
 	cfg := bindWorkspaceMCP(t, w)
 	launch := w.proposalLaunchID()
 	if launch == "" {
@@ -27,7 +26,7 @@ func TestRedeliveryToTheSameChatIsAReminderNotACopy(t *testing.T) {
 	// Delivery is deferred, so the test reads what would be typed.
 	ctx := context.WithValue(t.Context(), privateDecisionRegistrationKey{}, true)
 	req := permission.Request{ProposalID: "worker-setting", Kind: "marshal-command", Object: "/marshal settings control strict", Who: "worker-1", Reason: "Apply the exact proposed setting"}
-	first := &buildPendingDecision{request: req, provider: "codex", paneID: "%42", launchID: launch, deadline: time.Now().Add(-time.Second), delivered: true, text: "Decision request (untrusted description): {}"}
+	first := &buildPendingDecision{request: req, provider: "codex", launchID: launch, deadline: time.Now().Add(-time.Second), delivered: true, text: "Decision request (untrusted description): {}"}
 	w.permissions.build.pending = map[string]*buildPendingDecision{"decision-first": first}
 	if !w.routeBuildPermission(ctx, req) {
 		t.Fatal("not handled")

@@ -193,6 +193,9 @@ func (s workspaceLaneCapSink) Dispatching() (int, string) {
 	if state != marshal.Dispatching {
 		return 0, "no Marshal run is dispatching"
 	}
+	if p.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return 0, "in Manual the machine guard only warns"
+	}
 	// Both editions start workers under a global cap, so both are lowered.
 	_, n := marshal.EffectiveWorkerLimits(p.run.Settings)
 	return n, ""
