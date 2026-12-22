@@ -1603,6 +1603,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 	if event.Type == KeyEsc && w.composer.Text() == "" && w.boardVisible() {
+		// The Board marked its answer as read. The Console takes it off.
+		if w.homeConsoleStatus() != nil {
+			w.renderFullView()
+		}
 		return false
 	}
 	if event.Type == KeyEsc && w.composer.Text() == "" && !w.completionOpen && !w.diffViewer.IsOpen() && !w.palette.IsOpen() {

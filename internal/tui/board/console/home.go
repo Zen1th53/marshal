@@ -17,8 +17,10 @@ type View struct {
 	Cols, Rows                int
 	Keys, ASCII, Light, Plain bool
 	HideDots                  bool
-	Draft                     string
-	Status                    func(vm.Board, int) string
+	// Asking leaves out the idle line: the caller shows a question itself.
+	Asking bool
+	Draft  string
+	Status func(vm.Board, int) string
 }
 
 // Render returns exactly Rows lines of Cols cells for a positive viewport.
@@ -125,7 +127,7 @@ func (v View) Render(b vm.Board) []string {
 	}
 	if len(chat) == 0 && len(cardRows) == 0 && len(body) > 0 && !b.LastRun && (b.Screen == vm.ScreenReady || b.Top.State == "READY") {
 		v.idleBackdrop(body)
-		if b.NowLine.FromYouOK {
+		if b.NowLine.FromYouOK && !v.Asking {
 			body[min(1, len(body)-1)] = v.line("Nothing waits on you.", bold)
 		}
 		return lines
