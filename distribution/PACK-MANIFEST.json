@@ -22590,6 +22590,11 @@
       "bytes": 1595
     },
     {
+      "path": "internal/webboard/console_motion_test.go",
+      "sha256": "1555129f547cc413c5d0e0c30af919007237c9e2615e5e44237b508bdd1fd71f",
+      "bytes": 21238
+    },
+    {
       "path": "internal/webboard/console_runs_adapter_test.go",
       "sha256": "964957740d9798e7466a3ec557c2a2cc6a77ccf7a4bf56df705a554aa96ff830",
       "bytes": 4356
@@ -22771,8 +22776,8 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "60ac172a9baf37ee9fdee00537cba66ddcd4b2a8207d840822b4ee5e5afab43b",
-      "bytes": 74511
+      "sha256": "c00818fea8bfe609c40f92b133d685d3ea0cd199af2f9572c1b38c5c52d42cec",
+      "bytes": 75113
     },
     {
       "path": "internal/webboard/page/app.js",

@@ -883,6 +883,17 @@ main { max-width: none; padding-inline: var(--space-6); }
   overflow-y: auto;
 }
 
+/* == Motion ==
+   Only transform and opacity move: fast for feedback, base for what appears or changes, panel for panels.
+   With the system's Reduce motion on, movement jumps to its end and a fade lasts at most 150ms. The shorter
+   tokens only cap fades: anything that moves still needs its own guard, as console_motion_test.go checks. */
+:root { --motion-fast:120ms; --motion-base:180ms; --motion-panel:240ms; --motion-ease:ease-out; }
+@media (prefers-reduced-motion:reduce) {
+  :root { --motion-base:150ms; --motion-panel:150ms; }
+  .switch .knob { transition:none; }
+}
+/* == End of motion == */
+
 /* Console uses the Board's font stacks and browser theme choice. */
 .console-entry { display:inline-flex; align-items:center; min-height:var(--ctl); }
 #console-shell {
