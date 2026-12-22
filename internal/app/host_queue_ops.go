@@ -24,6 +24,18 @@ var (
 )
 
 func init() {
+	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, op control.MoveQueued) (control.SessionReply, error) {
+		return h.Sessions().change(ctx, c.Session, op.Second, func(q *hostQueue, second hostlog.QueuedMessage) error {
+			first, err := q.find(ctx, op.First)
+			if err != nil {
+				return err
+			}
+			if first.Revision != op.FirstRevision || second.Revision != op.SecondRevision {
+				return hostlog.ErrQueueChanged
+			}
+			return q.Move(ctx, first, second)
+		})
+	})
 	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, op control.EditQueued) (control.SessionReply, error) {
 		return h.Sessions().change(ctx, c.Session, op.Message, func(q *hostQueue, m hostlog.QueuedMessage) error {
 			// The client had only the masked text, so this holds whatever it sends.

@@ -67,6 +67,7 @@ type v2MarshalState struct {
 	// current is the model each provider's CLI said it would use, and when.
 	current   map[string]string
 	currentAt map[string]time.Time
+	branch    branchState
 }
 
 // v2Repo is the project repository as the checklist shows it.

@@ -72,6 +72,12 @@ func (q *SessionQueue) Edit(ctx context.Context, id string, revision uint64, tex
 	return q.outbox.journal.EditQueued(ctx, q.outbox.session, id, revision, hostlog.Payload(text))
 }
 
+// Move swaps the two neighbours the owner saw.
+func (q *SessionQueue) Move(ctx context.Context, first, second hostlog.QueuedMessage) error {
+	_, err := q.outbox.journal.MoveQueued(ctx, q.outbox.session, first.ID, second.ID, first.Revision, second.Revision)
+	return err
+}
+
 // Remove takes back a message that was not sent yet.
 func (q *SessionQueue) Remove(ctx context.Context, id string, revision uint64) (hostlog.QueuedMessage, error) {
 	return q.outbox.journal.RemoveQueued(ctx, q.outbox.session, id, revision)

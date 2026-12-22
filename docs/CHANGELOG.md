@@ -44,6 +44,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In the Marshal chat you can stop a single answer, choose the model, thinking level and mode, use the provider's own commands and, on the Web, add pictures, where the provider offers them.
 - A permission question from the Marshal chat shows in the terminal and on the Web Board. One answer is enough.
 - The Web Board opens in its own window when Chrome, Edge, Brave or Chromium is installed, and in a browser tab otherwise. `marshal board --open` opens it from a shell.
+- A finished task says how long it took, how many files and lines it changed and how many tokens the model wrote, for Claude and Antigravity also how fast.
+- The diff of a task can be switched, on the Web and in the terminal (`/diff`, then `s`): the task, the working tree, the branch, a recent commit and, with Codex, the last turn of the chat.
+- The Tasks page shows what each worker does now, like the Runs sheet.
 - The browser tab says when something needs you, and **More → Notify me** in the Console turns on browser notifications.
 - On the Web, the delivery card opens the changes of each merged task, and **Ask for changes** sends your reason to the Marshal.
 - Desktop notices also work on the Mac. When the tool for them is missing, the Board says so once and names the install command.
@@ -71,6 +74,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Fixed
 
+- The Web says that a review is running while it runs and offers no merge until it ends. A run whose tasks were all reviewed no longer reads "accepted without a separate review", and its heading says "Done and reviewed, no final check."
 - Leaving a terminal no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
 - Approving a plan no longer waits for a busy disk.
 - In Auto, **Restart this worker** on the Web works for workers that run without a window.

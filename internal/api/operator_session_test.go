@@ -82,6 +82,7 @@ func sessionTestClient(t *testing.T, handler http.Handler, bearer string) *Clien
 
 var sessionWireOperations = []control.SessionOperation{
 	control.ReadJournal{After: control.JournalCursor{HostEpoch: "e", Seq: 4}, Limit: 10}, control.ListQueue{},
+	control.MoveQueued{First: "a", Second: "b", FirstRevision: 1, SecondRevision: 1}, control.LabelSession{Pinned: new(bool)},
 	control.EditQueued{Message: "m", Revision: 3, Text: "two\nlines"}, control.RemoveQueued{Message: "m", Revision: 3},
 	control.SendQueuedNow{Message: "m", Revision: 3}, control.ContinueQueue{Held: []control.Ref{"m"}}, control.MessageArrived{Message: "m"},
 	control.SendMessageAgain{Message: "m", NewID: "n"}, control.ReadFacts{},

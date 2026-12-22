@@ -103,10 +103,10 @@ func (w *Workspace) refreshConsoleEvidence(ctx context.Context) bool {
 	return w.sampleConsoleEvidence(ctx) || w.consoleTurnRuns()
 }
 
-// consoleTurnRuns reports whether the Console's status line counts seconds now.
+// Both the thread and the optional status segment count live seconds.
 func (w *Workspace) consoleTurnRuns() bool {
 	c := w.mountedConsole()
-	if c == nil || !slices.Contains(c.editor.Preference.Layout, settingscatalog.StatusSegment{ID: "turn", Enabled: true}) {
+	if c == nil || c.thread == nil && !slices.Contains(c.editor.Preference.Layout, settingscatalog.StatusSegment{ID: "turn", Enabled: true}) {
 		return false
 	}
 	t := w.chatTurnTime()

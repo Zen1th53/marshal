@@ -3,6 +3,8 @@ package vm
 import (
 	"fmt"
 	"math"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -76,6 +78,10 @@ type ConsoleStatus struct {
 	ContextPct *int
 	// Tokens is the context size of the Marshal chat's last turn.
 	Tokens *int64
+	// Answer is what the Marshal chat's last answer took (TokenSplitText).
+	Answer string `json:",omitempty"`
+	// Repo is the project's checkout; nil when the branch is not known.
+	Repo *RepoStatus `json:",omitempty"`
 	// Rate is the Marshal chat's speed as RateFigure gives it.
 	Rate *int `json:",omitempty"`
 	// Turn is how long the Marshal chat's newest turn runs, or took.
@@ -133,6 +139,11 @@ func ProjectConsole(b Board) Console {
 		tokens := int64(b.Marshal.ContextUsed)
 		c.Status.Tokens = &tokens
 	}
+	c.Status.Answer = TokenSplitText(b.Marshal.Answer)
+	if b.Repo.Branch != "" {
+		repo := b.Repo
+		c.Status.Repo = &repo
+	}
 	c.Status.Rate = RateFigure(b.Marshal.Rate)
 	if t := b.Marshal.Turn; t != nil && !t.StartedAt.IsZero() {
 		c.Status.Turn = t
@@ -159,6 +170,70 @@ func RateFigure(rate *float64) *int {
 		n = int(math.Round(*rate))
 	}
 	return &n
+}
+
+// RepoStatus is the project's checkout as the status line shows it. A nil
+// figure is not known.
+type RepoStatus struct {
+	Branch string
+	// Dirty is how many paths differ from the last commit, new files included.
+	Dirty *int
+	// Added and Removed are the lines that differ in the files git tracks.
+	Added, Removed *int
+	// PullRequest is the number of the branch's open pull request, 0 when none
+	// is known.
+	PullRequest int
+}
+
+// TokenSplit is what one answer took, by the provider's own count. Input leaves
+// out what came from the provider's cache and what went into it. A nil figure
+// is not known.
+type TokenSplit struct {
+	Input, CacheRead, CacheWrite, Output *int64
+}
+
+// TokenSplitText is "in 40k · cache 32k · out 6k"; empty while the provider
+// gives no input figure, because the output alone is no split.
+func TokenSplitText(s TokenSplit) string {
+	if s.Input == nil {
+		return ""
+	}
+	parts := []string{"in " + TokenCount(*s.Input)}
+	if s.CacheRead != nil || s.CacheWrite != nil {
+		var cache int64
+		for _, n := range []*int64{s.CacheRead, s.CacheWrite} {
+			if n != nil {
+				cache += *n
+			}
+		}
+		parts = append(parts, "cache "+TokenCount(cache))
+	}
+	if s.Output != nil {
+		parts = append(parts, "out "+TokenCount(*s.Output))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// TokenCount is 812, 12.3k, 200k or 1.2M.
+func TokenCount(n int64) string {
+	if n < 1000 {
+		return strconv.FormatInt(n, 10)
+	}
+	unit, step := "k", int64(100)
+	if n >= 999950 {
+		unit, step = "M", 100000
+	}
+	tenths := (n + step/2) / step
+	return strings.TrimSuffix(fmt.Sprintf("%d.%d", tenths/10, tenths%10), ".0") + unit
+}
+
+// ContextPercent is how full a context window of size tokens is, rounded to the
+// nearest percent on every surface.
+func ContextPercent(used, size int64) int {
+	if used <= 0 || size <= 0 {
+		return 0
+	}
+	return int(min(100, (200*used+size)/(2*size)))
 }
 
 // TurnTime is the times of one turn. A zero EndedAt means that it still runs.

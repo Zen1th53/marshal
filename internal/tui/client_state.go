@@ -50,7 +50,10 @@ type hostView struct {
 	Building   bool                `json:",omitempty"`
 	Merging    bool                `json:",omitempty"`
 	UserPaused bool                `json:",omitempty"`
-	Stage      string              `json:",omitempty"`
+	// Attempts are the Manual orders on a task that run now, by request: a
+	// review does not build, merge or drive the run, so nothing above says it.
+	Attempts   []string `json:",omitempty"`
+	Stage      string   `json:",omitempty"`
 	StageSince time.Time
 
 	Cards    []hostedCard `json:",omitempty"`
@@ -212,6 +215,7 @@ func (w *Workspace) hostViewNow() hostView {
 			}
 		}
 		v.Building, v.Merging, v.UserPaused = w.manualBuildRunning(v.RunID), w.manualMergeRunning(v.RunID), m.pausedFor(v.RunID)
+		v.Attempts = w.runningAttempts(v.RunID)
 	}
 	if stage := w.manualStage.Load(); stage != nil {
 		v.Stage, v.StageSince = stage.stage, stage.since
@@ -393,7 +397,7 @@ func (w *Workspace) readHostView(ctx context.Context, client control.Client) {
 	if s.gone() {
 		// What it wrote last says nothing about now.
 		v.Running, v.Building, v.Merging, v.Stage = false, false, false, ""
-		v.Workers, v.Checking = nil, nil
+		v.Workers, v.Checking, v.Attempts = nil, nil, nil
 	}
 	s.mu.Lock()
 	s.view = v

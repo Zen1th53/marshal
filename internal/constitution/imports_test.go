@@ -187,6 +187,7 @@ var ringTable = []ringRow{
 	{path: "tui/board/widgets/inbox", ring: ringSurface},
 	{path: "tui/board/widgets/lanes", ring: ringSurface},
 	{path: "webboard", ring: ringSurface},
+	{path: "whatsnew", ring: ringSurface, only: []string{}},
 
 	{path: "chattransport/sessiontest", ring: ringTestOnly},
 	{path: "integration", ring: ringTestOnly},

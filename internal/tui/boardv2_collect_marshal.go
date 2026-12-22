@@ -34,6 +34,7 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 	b.Marshal = buildV2Marshal(in)
 	b.Marshal.Rate, b.Marshal.RateSamples = w.chatSpeed()
 	b.Marshal.Turn = w.chatTurnTime()
+	b.Repo = w.branchFacts()
 	if b.Marshal.Provider != "" {
 		quotas, _ := w.displayUsageQuotas(now)
 		q, _ := quotaForDisplay(quotas, b.Marshal.Provider, now)
@@ -408,14 +409,17 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	if used, size, ok := in.Chat.context(); ok {
 		m.ContextUsed, m.ContextWindow = used, size
 		if size > 0 {
-			m.ContextPct = min(100, used*100/size)
+			m.ContextPct = vm.ContextPercent(int64(used), int64(size))
 		}
 	} else if session.ContextUsed > 0 {
 		m.ContextUsed = session.ContextUsed
 		if session.ContextWindow > 0 {
 			m.ContextWindow = session.ContextWindow
-			m.ContextPct = min(100, session.ContextUsed*100/session.ContextWindow)
+			m.ContextPct = vm.ContextPercent(int64(session.ContextUsed), int64(session.ContextWindow))
 		}
+	}
+	if f := in.Chat.Facts; f != nil && f.Usage != nil {
+		m.Answer = vm.TokenSplit{Input: f.Usage.InputTokens, CacheRead: f.Usage.CacheReadTokens, CacheWrite: f.Usage.CacheWriteTokens, Output: f.Usage.OutputTokens}
 	}
 	m.Limit5hPct, m.Limit5hResets = plannerLimit(q, "5h", in.Now, windowLeft)
 	m.WeeklyPct, m.WeeklyResets = plannerLimit(q, "weekly", in.Now, windowLeft)

@@ -24,10 +24,12 @@ const (
 	conversationWait = 15 * time.Second
 )
 
-// ConversationControl reaches the host that keeps the conversation. Both run
-// with the owner's authority, so the server asks for the page's own session
-// first and takes only the conversation that the page shows.
+// ConversationControl reaches the host with the owner's authority. The page
+// must name the conversation it shows. Only the project list can name a
+// different conversation to label or resume.
 type ConversationControl struct {
+	// Resume checks the current binding before opening a listed conversation.
+	Resume func(ctx context.Context, shown, target, request string) (control.SessionReply, error)
 	// Do carries out one operation. The same request ID has one effect.
 	Do func(ctx context.Context, conversation, request string, op control.SessionOperation) (control.SessionReply, error)
 	// Earlier reads the turns that end right before a record.
@@ -49,6 +51,9 @@ type EarlierPart struct {
 func (s *Server) ConfigureConversation(c ConversationControl) { s.conversation.Store(&c) }
 
 type conversationRequest struct {
+	Target       control.Ref   `json:"target"`
+	Next         control.Ref   `json:"next"`
+	NextRevision uint64        `json:"nextRevision"`
 	Conversation string        `json:"conversation"`
 	Action       string        `json:"action"`
 	Request      string        `json:"request"`
@@ -63,8 +68,10 @@ type conversationRequest struct {
 // ConversationReply answers POST /api/conversation. Status is done, pending
 // (ask again with the same request) or refused.
 type ConversationReply struct {
-	Status string `json:"status"`
-	Text   string `json:"text"`
+	Sessions []conversationEntry `json:"sessions,omitempty"`
+	Notes    []string            `json:"notes,omitempty"`
+	Status   string              `json:"status"`
+	Text     string              `json:"text"`
 	// Message and Revision are for the editor.
 	Message  string `json:"message,omitempty"`
 	Revision uint64 `json:"revision,omitempty"`
@@ -165,6 +172,10 @@ func (s *Server) conversationAction(ctx context.Context, host *ConversationContr
 	var op control.SessionOperation
 	done := ConversationReply{Status: "done"}
 	switch req.Action {
+	case "sessions", "pin", "unpin", "rename", "resume":
+		return sessionAction(ctx, host, src, req)
+	case "move":
+		op, done.Text = control.MoveQueued{First: req.Message, FirstRevision: req.Revision, Second: req.Next, SecondRevision: req.NextRevision}, "Moved."
 	case "earlier":
 		return s.earlierPart(ctx, host, src, req.Turn)
 	case "text":
