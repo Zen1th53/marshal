@@ -341,7 +341,8 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	stamped := !now.IsZero()
 	g.noteWord(event)
 	if w.cardTakesNumber(event, pending != nil) {
-		g.holdUntil = time.Time{}
+		// The number is the card's: it neither ends nor begins a word.
+		g.holdUntil, g.word = time.Time{}, nil
 	}
 	held := stamped && now.Before(g.holdUntil)
 	// typed: the key itself is typed text; held: it only falls in the hold.
