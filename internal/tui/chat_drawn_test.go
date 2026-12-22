@@ -19,6 +19,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -313,6 +314,18 @@ func TestDrawnChatStartResumeAndExit(t *testing.T) {
 			w.stopNativeChat()
 			startPipedChat(t, w, c.provider)
 			typeInChat(t, w, "third message")
+			// It waits: nobody knows whether the second one arrived, until the
+			// owner says so.
+			w.chat.mu.Lock()
+			view := w.chat.tr.(*hostChatView)
+			w.chat.mu.Unlock()
+			open, err := view.Conversation().Queue().Open(t.Context())
+			if err != nil || len(open) == 0 || open[0].State != hostlog.MessageUncertain || string(open[0].Text) != "second message" {
+				t.Fatalf("waiting messages %+v: %v", open, err)
+			}
+			if _, err := w.handleViewChat(t.Context(), []string{"resolve", open[0].ID}); err != nil {
+				t.Fatal(err)
+			}
 			p = r.process(t, next+1)
 			if got := c.message(t, p); got != "third message" || !c.resumed(p.args, "synthetic-session") {
 				t.Fatalf("resumed process got %q with %q", got, p.args)

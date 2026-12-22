@@ -2936,8 +2936,8 @@
     },
     {
       "path": "internal/app/host_chat_view_test.go",
-      "sha256": "4c8a55e476f1890584240877a4ac57412835b58c1d44b9de85477f6f23b4fed2",
-      "bytes": 8938
+      "sha256": "c14758ac3a2e89b0020c8a57693ccf0629508dbdfeae5969b96adba1728c5b0c",
+      "bytes": 9037
     },
     {
       "path": "internal/app/host_children.go",
