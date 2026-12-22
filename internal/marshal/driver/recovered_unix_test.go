@@ -72,7 +72,7 @@ func runAttempt(t *testing.T, ctx context.Context, n Native, req Request) *Handl
 	}
 	select {
 	case <-h.done:
-	case <-time.After(time.Minute):
+	case <-time.After(10 * time.Minute): // masking many MB is slow under the race detector
 		t.Fatal("the worker never ended")
 	}
 	return h

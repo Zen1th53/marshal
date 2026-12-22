@@ -21,6 +21,8 @@ const (
 	// savedTextQueue bounds the output that waits for the masking, which is
 	// slower than a worker can print. Past it the worker waits: nothing is lost.
 	savedTextQueue = 2 * maxStream
+	// savedTextPart is about how much is masked and written at a time.
+	savedTextPart = 256 << 10
 
 	savedLineLeftOut = "[A line is left out here: it was too long.]"
 )
@@ -38,7 +40,7 @@ type savedText struct {
 	change *sync.Cond
 	text   []byte
 	line   int       // where the last, unfinished line of text starts
-	ready  int       // text[:ready] is complete and can be masked
+	ends   []int     // text up to each of these is complete and can be masked
 	at     time.Time // when text last grew
 	busy   int       // the size of the part that is being masked
 	skip   bool      // the rest of a line that is too long is left out
@@ -93,8 +95,12 @@ func (s *savedText) add(p []byte) {
 		}
 		// A line of JSON is complete in itself, and it ends the plain text
 		// before it. Plain text goes on with what follows.
-		if jsonLine(s.text[s.line:]) || len(s.text)-s.ready > savedTextMax {
-			s.ready = len(s.text)
+		done := 0
+		if len(s.ends) > 0 {
+			done = s.ends[len(s.ends)-1]
+		}
+		if jsonLine(s.text[s.line:]) || len(s.text)-done > savedTextMax {
+			s.ends = append(s.ends, len(s.text))
 		}
 		s.line = len(s.text)
 	}
@@ -151,15 +157,27 @@ func (s *savedText) wait() {
 
 // take removes the text that can be masked now.
 func (s *savedText) take() string {
-	n := s.ready
+	n, taken := 0, 0
+	for taken < len(s.ends) && n < savedTextPart {
+		n = s.ends[taken]
+		taken++
+	}
 	switch {
+	case n > 0:
 	case s.ended:
 		n = len(s.text)
-	case n == 0 && time.Since(s.at) >= savedTextWait:
+	case time.Since(s.at) >= savedTextWait:
 		n = s.line
 	}
 	part := string(s.text[:n])
-	s.text = append(s.text[:0], s.text[n:]...)
-	s.line, s.ready = max(s.line-n, 0), 0
+	s.text = s.text[n:]
+	if len(s.text) == 0 {
+		s.text = nil
+	}
+	s.line = max(s.line-n, 0)
+	s.ends = s.ends[taken:]
+	for i := range s.ends {
+		s.ends[i] -= n
+	}
 	return part
 }

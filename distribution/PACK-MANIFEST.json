@@ -11731,8 +11731,8 @@
     },
     {
       "path": "internal/marshal/driver/recovered_unix_test.go",
-      "sha256": "307e8b276eeaa03c9c2b7ee2d9d255abbc399943f55659c592e82adafcdf9a95",
-      "bytes": 17763
+      "sha256": "42d7a6afe7678695442c8500c78f25c24ee26045ed4c04561b104d7a6d544d8e",
+      "bytes": 17819
     },
     {
       "path": "internal/marshal/driver/root_commands_codex_extreme_test.go",
@@ -11771,8 +11771,8 @@
     },
     {
       "path": "internal/marshal/driver/saved_text.go",
-      "sha256": "c3171eb6942b71280dc8dc52bc29888675396ee38688e126781ac23007036088",
-      "bytes": 4062
+      "sha256": "df90a380ff733bed9dd43905b6324a942648ce759173a26bb67b3c89131c6162",
+      "bytes": 4417
     },
     {
       "path": "internal/marshal/driver/saved_text_unix_test.go",
