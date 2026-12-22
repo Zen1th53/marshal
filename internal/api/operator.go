@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -16,6 +17,10 @@ import (
 const operatorBoardFailurePath = "/v1/operator/board/command-failure"
 const operatorBoardStatusPath = "/v1/operator/board/status"
 const operatorCodexAccountPath = "/v1/operator/codex-account"
+const operatorSessionPath = "/v1/operator/session"
+
+// maxSessionBody has room for the largest attachment in its JSON form.
+const maxSessionBody = control.MaxAttachmentBytes/3*4 + 1<<20
 
 // WithBoardLinks installs the lifecycle owner’s Board before starting the listener.
 func (s *Server) WithBoardLinks(link func() (string, error), reused func() bool) *Server {
@@ -81,6 +86,43 @@ func (s *Server) operatorBoardRoutes(mux *http.ServeMux, credential *workerlaunc
 	mux.HandleFunc("GET /v1/operator/version", s.handle(func(ctx context.Context, _ *http.Request) (any, error) {
 		return struct{ Version, ProjectID string }{version, s.runtime.ProjectIdentity()}, nil
 	}))
+}
+
+// sessionOperation serves the operations on hosted conversations. Reading one
+// needs the credential too, because the replies hold what was said in it.
+func (s *Server) sessionOperation(host control.Client, credential *workerlaunch.Credential) handler {
+	return func(ctx context.Context, r *http.Request) (any, error) {
+		if !credential.Authorizes(r.Header.Get("Authorization")) {
+			return nil, fmt.Errorf("%w: %s", model.ErrPolicyDenied, credential.ExclusionReason())
+		}
+		sessions, ok := host.(control.SessionClient)
+		if !ok {
+			return nil, fmt.Errorf("%w: this host has no conversations", model.ErrUnavailable)
+		}
+		body, err := io.ReadAll(io.LimitReader(r.Body, maxSessionBody+1))
+		if err != nil {
+			return nil, fmt.Errorf("%w: the request was cut off", model.ErrInvalid)
+		}
+		if len(body) > maxSessionBody {
+			return nil, fmt.Errorf("%w: the request is too large", model.ErrInvalid)
+		}
+		command, err := decodeSessionCommand(body)
+		if err != nil {
+			return nil, err
+		}
+		if command.ProjectID != "" && command.ProjectID != s.runtime.ProjectIdentity() {
+			return nil, model.ErrPolicyDenied
+		}
+		command.ProjectID = s.runtime.ProjectIdentity()
+		if err := command.Validate(); err != nil {
+			return nil, err
+		}
+		local, err := s.runtime.OpenLocalControl(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return sessions.SessionOperation(local.Context(ctx), command)
+	}
 }
 
 // NewBoardOperatorServer exposes the owner TUI's links on the private operator socket.
@@ -153,6 +195,8 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 	}
 	mux.HandleFunc("POST /v1/operator/submit", s.handle(submit))
 	mux.HandleFunc("POST /v1/operator/manual", s.handleRun(submit))
+	// An owner command can take longer than an ordinary reply may.
+	mux.HandleFunc("POST "+operatorSessionPath, s.handleRun(s.sessionOperation(host, credential)))
 	streams := make(chan struct{}, 16)
 	mux.HandleFunc("GET /v1/operator/events", func(w http.ResponseWriter, r *http.Request) {
 		select {
