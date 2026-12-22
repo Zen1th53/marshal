@@ -934,16 +934,28 @@
     show("evidence", ph !== "norun" || (f.system && f.system.mcpFailed) || (f.marshalSays && f.marshalSays.text));
     renderLatest(f, ph);
   }
-  function reviewMergeCapability(f, t) {
+  function reviewTaskCapability(f, t, op) {
     return ((f.settingsActions || {}).capabilities || []).find(function (c) {
-      return c.op === "manual/merge" && c.runId === t.reviewWait.runId && c.taskId === t.id;
+      return c.op === op && c.runId === t.reviewWait.runId && c.taskId === t.id;
     });
   }
+  function reviewMergeCapability(f, t) { return reviewTaskCapability(f, t, "manual/merge"); }
+  function reviewAgainCapability(f, t) { return t.reviewWait.again && reviewTaskCapability(f, t, "manual/review"); }
   function renderReviewWaitActions(f, t, box) {
     var wait = t.reviewWait;
     if (wait.historical) return;
     var setting = settingCapability(f, "review-provider");
-    if (!wait.providers || !wait.providers.length) {
+    if (wait.again) {
+      var again = reviewAgainCapability(f, t);
+      if (again) {
+        var review = el("button", "ghost", "Review again");
+        review.type = "button";
+        review.onclick = function () { previewSetting(newWorkRequest(again, {}), review); };
+        box.appendChild(review);
+      } else {
+        box.appendChild(el("span", "muted", "Review it again: /marshal review " + t.id));
+      }
+    } else if (!wait.providers || !wait.providers.length) {
       box.appendChild(el("span", "muted", "No other enabled review provider has room."));
     } else if (setting) {
       wait.providers.forEach(function (provider) {
@@ -973,7 +985,8 @@
     var setting = settingCapability(f, "review-provider");
     var signature = tasks.map(function (t) {
       var merge = t.reviewWait && reviewMergeCapability(f, t);
-      return [t.id, t.reviewQueued, t.reviewWait, merge && merge.revision];
+      var again = t.reviewWait && reviewAgainCapability(f, t);
+      return [t.id, t.reviewQueued, t.reviewWait, merge && merge.revision, again && again.revision];
     });
     if (!changed("home-review-waits", [signature, setting && setting.revision])) return;
     var box = clear($("home-review-waits"));
@@ -1363,7 +1376,8 @@
     var l = t ? laneFor(f, t.id) : null, rl = t ? reviewLaneFor(f, t.id) : null;
     var reviewSetting = t && t.reviewWait && settingCapability(f, "review-provider");
     var reviewMerge = t && t.reviewWait && reviewMergeCapability(f, t);
-    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, pending, f.act && f.act.card, !!f.paused, caps, reviewSetting && reviewSetting.revision, reviewMerge && reviewMerge.revision])) return;
+    var reviewAgain = t && t.reviewWait && reviewAgainCapability(f, t);
+    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, pending, f.act && f.act.card, !!f.paused, caps, reviewSetting && reviewSetting.revision, reviewMerge && reviewMerge.revision, reviewAgain && reviewAgain.revision])) return;
     dr.hidden = false;
     var facts = clear($("dr-facts")), acts = clear($("dr-acts"));
     setText("dr-note", "");

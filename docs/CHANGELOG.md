@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The final check no longer judges a task you dropped; it looks only at the work that is in the run.
+- In Manual, a final check that refuses the result or stops no longer blocks delivery: say “deliver the run” or type `/marshal close`, and the run's record says that the check did not accept the result or did not finish.
+- In Manual, a merge refused for a failed check no longer marks the task as accepted, so the `/marshal build` it suggests works.
+- In Manual, a hand-in built with `--skip-tests` or without a check can be reviewed; the reviewer is told that no check was run.
+- The question on leaving the terminal names the Manual work that is still running, such as the review of order-1.
+- A review cut off because Marshal was closed says so after the restart and offers the same review again instead of another provider.
+- In Manual, the card of a hand-in whose check was not run also says that you can merge it as it is.
 - Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 - After you stop a run while a worker builds, Continue starts the stopped task again in a fresh session and the goal goes on. It no longer ends in “previous task lane attempt is READY”. A stop uses up no automatic retry, the stopped worker's files stay in their folder, and a task that an earlier version left stuck this way starts with Retry.
 - A run closed without delivery ticks only the stages that every task went through. It no longer shows build, review and merge as done.

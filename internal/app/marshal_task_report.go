@@ -174,7 +174,9 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 				b.WriteString(" to " + manualBuildText(branch, 200))
 			}
 			b.WriteString(".")
-			if ManualDeliveryNotice(ctx, st, r.ProjectID(), runID, run) == ManualDeliveryCheckWarning {
+			if o := run.DeliveredOverCheck; o != nil {
+				b.WriteString(manualOverCheckText(*o))
+			} else if ManualDeliveryNotice(ctx, st, r.ProjectID(), runID, run) == ManualDeliveryCheckWarning {
 				b.WriteString(" Marshal has no passing final check for this delivery. Marshal cannot run the final check after delivery: run your project's own checks on the delivered commit to verify it.")
 			}
 		} else {

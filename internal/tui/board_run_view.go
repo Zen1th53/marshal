@@ -704,7 +704,9 @@ func reviewWaitOptions(t vm.Task) []string {
 	for _, provider := range t.ReviewWait.Providers {
 		actions = append(actions, "Switch to "+provider+": /marshal settings review-provider "+provider)
 	}
-	if len(actions) == 0 {
+	if t.ReviewWait.Again {
+		actions = append(actions, "Review it again: /marshal review "+t.ID)
+	} else if len(actions) == 0 {
 		actions = append(actions, "No other enabled review provider has room.")
 	}
 	if t.ReviewWait.Merge {

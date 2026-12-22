@@ -401,9 +401,12 @@ type Task struct {
 type ReviewWait struct {
 	Description string   `json:"description"`
 	Providers   []string `json:"providers,omitempty"`
-	RunID       string   `json:"runId,omitempty"`
-	Merge       bool     `json:"merge,omitempty"`
-	Historical  bool     `json:"historical,omitempty"`
+	// Again says the review only has to be ordered again: it was stopped, and
+	// no provider refused it.
+	Again      bool   `json:"again,omitempty"`
+	RunID      string `json:"runId,omitempty"`
+	Merge      bool   `json:"merge,omitempty"`
+	Historical bool   `json:"historical,omitempty"`
 }
 
 // WriterWords is the task's worker as a card shows it: provider, model and

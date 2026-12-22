@@ -1231,6 +1231,9 @@ func (m *MarshalCLI) Verify(ctx context.Context, run marshal.Run, head string, s
 	return err
 }
 
+// droppedTasksInstruction keeps work the owner withdrew out of the final check.
+const droppedTasksInstruction = "The owner dropped the tasks listed in DroppedTasks from this run. Their work is not part of the result. Do not require it or report it as missing, even where Goal mentions it. "
+
 func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head string, session verification.Session) (marshal.VerifierEvidence, error) {
 	// The verifier starts clean: a CLI that already holds a conversation
 	// is not a fresh session, and its evidence says so.
@@ -1247,6 +1250,9 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 	sum := sha256.Sum256(input)
 	record.InputDigest = "sha256:" + hex.EncodeToString(sum[:])
 	instruction := marshalRuntimeProofInstruction(session) + "Perform independent pre-delivery verification of the current integration tree. The target branch intentionally remains unchanged until this verification passes and the runtime applies close authorization. Verify the committed task artifacts and all goal constraints on those artifacts; do not require the subsequent delivery or closed state to have happened already. For a goal that names worker effort, use the runtime-verified Session.worker_start_efforts for recorded settings on integrated tasks. Treat absent settings as unknown and do not fail solely because a setting is absent. Compare HEAD with the supplied commit, review task changes against their criteria, and return JSON with head, verdict (pass or fail), and findings. Fail if evidence is insufficient: "
+	if slices.ContainsFunc(run.Tasks, func(t marshal.Task) bool { return marshal.TaskDropped(run, t) }) {
+		instruction += droppedTasksInstruction
+	}
 	parts, err := m.finalMaterial(ctx, instruction, string(input), marshalVerifySchema, head, run.BaseCommit, session.RuntimeProof)
 	if err != nil {
 		return record, err
@@ -1281,13 +1287,27 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 }
 
 func verifierInput(run marshal.Run, head string, session verification.Session) ([]byte, error) {
+	// A dropped task is no part of the result. Only its ID and title stay,
+	// because the goal's own text can still name the work.
+	tasks, dropped := run.Tasks, []string(nil)
+	if slices.ContainsFunc(run.Tasks, func(t marshal.Task) bool { return marshal.TaskDropped(run, t) }) {
+		tasks = nil
+		for _, t := range run.Tasks {
+			if marshal.TaskDropped(run, t) {
+				dropped = append(dropped, t.PlanTaskID+": "+t.Title)
+			} else {
+				tasks = append(tasks, t)
+			}
+		}
+	}
 	return json.Marshal(struct {
-		Stage   string
-		Head    string
-		Goal    string
-		Tasks   []marshal.Task
-		Session verification.Session
-	}{"pre_delivery", head, run.GoalBinding, run.Tasks, session})
+		Stage        string
+		Head         string
+		Goal         string
+		Tasks        []marshal.Task
+		DroppedTasks []string `json:",omitempty"`
+		Session      verification.Session
+	}{"pre_delivery", head, run.GoalBinding, tasks, dropped, session})
 }
 
 func verifierInputDigest(run marshal.Run, head string, session verification.Session) string {
