@@ -177,7 +177,7 @@ func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 		return false
 	}
 	c.loaded = id
-	if id.Kind == waitsManual || id.Kind == decisionFinished {
+	if id.Kind == waitsManual || id.Kind == waitsNotice || id.Kind == decisionFinished {
 		load := w.loadManualEvidence
 		if id.Kind == decisionFinished {
 			load = w.loadFinishedEvidence
@@ -306,7 +306,7 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 	if n.Unsent != "" {
 		add("Not sent: "+n.Unsent, "failed")
 	}
-	if v.status != "" && !v.statusInput && v.status != consoleViewNote && !consoleOpening(StripANSI(v.status)) {
+	if v.status != "" && !v.statusInput && v.status != consoleViewNote && !consoleOpening(StripANSI(v.status)) && !c.cardSays(StripANSI(v.status)) {
 		add(redactChatText(StripANSI(v.status), secrets), v.statusTone)
 	}
 	lines = append(lines, c.quitRows(v, *home)...)
@@ -315,6 +315,12 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 	}
 	// Leave room for the transcript, rule, prompt and status.
 	return lines[:min(len(lines), max(0, home.Rows-4))]
+}
+
+// cardSays reports the line about a built order while its card asks for the merge.
+func (c *consoleStatus) cardSays(text string) bool {
+	return strings.HasPrefix(text, "Task ") && strings.Contains(text, " is built") && strings.Contains(text, "Merge it with /marshal merge") &&
+		c.attention.dock.Holds(func(kind string) bool { return kind == waitsManual })
 }
 
 // consoleOpening is what the Marshal's conversation says as it opens. The
@@ -455,6 +461,11 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			card = a.render(view, c.focused, b)
 		}
 		home.Cols -= side
+		if thread != nil {
+			thread.mu.Lock()
+			thread.carded = len(card) > 0
+			thread.mu.Unlock()
+		}
 		c.focused = c.focused && len(card) > 0
 		home.Rows -= len(a.warning)
 		if !c.focused || before != a.dock.Target() {

@@ -270,6 +270,20 @@ func TestConsoleCardKindsAnswerKeys(t *testing.T) {
 	}
 }
 
+// The runtime's checked delivery is not in the inbox; it still waits only once.
+func TestConsoleDeliveryWaitsOnce(t *testing.T) {
+	w, _ := waitingConsole(t, true)
+	delivery := permission.Request{Kind: permission.OwnerDeliveryKind, Object: "main", OwnerConfirmation: true, RunID: "RUN-deliver", Scope: "1 file changed", Reason: "Reviewed", Detail: "c0ffee"}
+	run := marshal.Run{State: marshal.Verifying, PlanID: "PLAN-1", PlanVersion: 1, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{{PlanTaskID: "a", State: marshal.Merged}}}
+	run.Settings.WorkMode = marshal.WorkModeAuto
+	w.boardSettings.workMode, w.boardSettings.chooseWorkMode = "auto", false
+	w.deliveryStatus = func(string) (permission.Request, bool) { return delivery, false }
+	w.setMarshalPanel(newMarshalPanel(delivery.RunID, "codex", run, ""))
+	if text := waitingFrame(w, 120, 40); !strings.Contains(text, "Deliver to main") || strings.Contains(text, "1 of 2") {
+		t.Fatal(text)
+	}
+}
+
 // The Manual step y runs on the classic Board is on the Console's card.
 func TestConsoleManualCardRunsTheNextStep(t *testing.T) {
 	built := "review"

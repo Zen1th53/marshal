@@ -126,6 +126,10 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 	}
 	plan := slices.ContainsFunc(q.items, func(it console.AttentionItem) bool { return it.Card.Kind == decisionPlan })
 	covered := map[string]bool{}
+	for _, d := range q.decisions {
+		// A checked delivery is not among the pending requests of the inbox.
+		covered[v2RefInbox+d.request.Key()] = true
+	}
 	for _, item := range in.v.board.Inbox {
 		if plan && coveredByPlanCard(item) {
 			covered[v2RefInbox+item.Request.Key()] = true
@@ -136,7 +140,13 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			first = len(q.items)
 		}
 		said[line] = true
-		q.add(w, vm.Decision{Kind: waitsNotice, Revision: waitsNotice + ":" + waitingIdentity(line), Title: line}, where)
+		tree := ""
+		for _, t := range in.run.Tasks {
+			if in.hasRun && t.ResultCommit != "" && strings.HasPrefix(line, t.PlanTaskID+mergeWaits) {
+				tree = t.ResultCommit
+			}
+		}
+		q.addTree(w, vm.Decision{Kind: waitsNotice, Revision: waitsNotice + ":" + waitingIdentity(line, tree), Title: line}, where, tree)
 	}
 	for i, line := range b.Inbox.Lines {
 		ref := ""
