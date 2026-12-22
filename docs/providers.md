@@ -16,7 +16,7 @@ Marshal supports four runtime providers out of the box:
 | **Claude Code** | `claude` | Marshal, Worker, Reviewer, or final checker | Run `claude` and sign in |
 | **OpenAI Codex** | `codex` | Marshal, Worker, Reviewer, or final checker | Run `codex login` |
 | **OpenCode** | `opencode` | Worker and hand-in reviewer | Sign in with `opencode auth login` |
-| **Antigravity** | `agy` | Worker (Linux only), Reviewer, or final checker. Not the Marshal in this version. | Run `agy` and sign in |
+| **Antigravity** | `agy` | Marshal, Worker (Linux only), Reviewer, or final checker | Run `agy` and sign in |
 
 Marshal uses the CLIs already installed on your system. It does not bundle agent binaries, proxy credentials, or manage API billing.
 
@@ -73,19 +73,16 @@ if no provider qualifies, the run pauses with the reason.
 
 ## Choosing the Marshal
 
-The Marshal is the provider you talk to. Claude Code or Codex
+The Marshal is the provider you talk to. Claude Code, Codex or Antigravity
 can be the Marshal. OpenCode remains available for worker tasks and hand-in reviews.
 
 > [!IMPORTANT]
-> Antigravity cannot be the Marshal in this version. If your project has it
-> saved as the Marshal, its chat does not start and Marshal says so. Choose
-> Claude Code or Codex with **Ctrl+K → Change the Marshal** or
-> `/marshal model claude`. Antigravity workers, reviews and final checks are
-> not affected.
+> As the Marshal, Antigravity has so far run only with a stand-in engine and in
+> one short live probe of its structured mode, not in a full real session.
 
 - **At first start**, nobody is asked. Marshal chooses the Marshal by itself
   from the providers that are installed, switched on in the project's settings,
-  signed in and not out of limit: Claude Code first, then Codex. It keeps the one you chose earlier while that one can plan. With only Antigravity installed it picks Antigravity, whose chat cannot start in this version; install Claude Code or Codex. The
+  signed in and not out of limit: Claude Code first, then Codex, then Antigravity. It keeps the one you chose earlier while that one can plan. The
   first-run screen shows each provider's sign-in state and how to sign in, and
   does not show this choice. Claude Code plans on `opus` and Codex on
   `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
@@ -113,6 +110,12 @@ and Antigravity get the same rule, also for commands they would run without
 asking. Where it does not hold, Activity says so. For Antigravity the rule is a
 temporary file, `.agents/hooks.json`, which Marshal keeps out of Git and removes
 at the end. A hooks file of your own is never changed.
+
+In the default edition the Marshal chat with Antigravity uses the same temporary
+file. It also refuses tool calls that name Marshal's private files; a script that
+opens one without naming it is stopped only by Antigravity's own question to you.
+If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the
+Marshal there, and Marshal says so.
 
 A Codex Marshal chat that keeps your own Codex approval settings (the Manual
 chat, or any chat in the governed edition) gets the same rule from a temporary file,
