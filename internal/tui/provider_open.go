@@ -99,7 +99,6 @@ func providerOpening(provider string, args []string) (want handOpen, resume stri
 // provider's own words.
 func (w *Workspace) openProviderCommand(ctx context.Context, provider string, args []string) (string, error) {
 	provider = canonicalNeutralProvider(provider)
-	name := providerDisplayName(provider)
 	args = app.NormalizeProviderArgs(provider, args)
 	operation := app.ProviderArgOperation(provider, args)
 	program := len(args) > 0 && !strings.HasPrefix(args[0], "-") && operation != "cli" && operation != "new" &&
@@ -111,6 +110,14 @@ func (w *Workspace) openProviderCommand(ctx context.Context, provider string, ar
 		return "", err
 	}
 	want, resume, last, other := providerOpening(provider, args)
+	return w.openWanted(ctx, provider, want, resume, last, other)
+}
+
+// openWanted opens what the owner's words said: a new conversation, the one that
+// resume names, or the last one.
+func (w *Workspace) openWanted(ctx context.Context, provider string, want handOpen, resume string, last bool, other string) (string, error) {
+	provider = canonicalNeutralProvider(provider)
+	name := providerDisplayName(provider)
 	if other != "" {
 		return "", fmt.Errorf("Nothing was opened: %s is not an option of a conversation in Marshal. /%s new takes --add-dir <folder> and --model <name>; /model, /effort and /mode change the rest inside the conversation", other, provider)
 	}
