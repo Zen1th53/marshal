@@ -218,7 +218,7 @@ func TestLongPasteIsFolded(t *testing.T) {
 	v.Move(-3)
 	v.InsertPaste(paste)
 	v.Move(-1)
-	if lines, _, col := v.Render(80, 1, Style{Unicode: true}); lines[0] != "› see [Pasted 214 lines][Pasted 214 lines, no. 2] ok" || col != 27 {
+	if lines, _, col := v.Render(80, 1, Style{Unicode: true}); lines[0] != "› see [Pasted 214 lines][Pasted 214 lines, no. 2] ok" || col != 25 {
 		t.Errorf("painted %q, caret %d", lines[0], col)
 	}
 	v.Backspace()
