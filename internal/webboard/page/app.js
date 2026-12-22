@@ -4667,6 +4667,9 @@
         if (row.source === "runtime default" || row.source === "catalogue default") state.appendChild(el("span", "", " · default"));
       }
     }
+    if (row.source === "changed outside Marshal" || (row.source || "").startsWith("changed outside Marshal;")) {
+      state.appendChild(el("span", "tone-warn", " · " + row.source));
+    }
     var opt = entry.opt; clear(opt);
     if (meta.opts && !entry.locked) { var o = settingOption(meta, value); if (o.meaning) opt.textContent = o.label + ": " + o.meaning; }
     if (entry.kind === "seg") {
