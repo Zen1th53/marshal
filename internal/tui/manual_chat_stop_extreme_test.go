@@ -19,7 +19,7 @@ import (
 func startManualChatStopTest(t *testing.T) (*Workspace, *proposalMCPLease) {
 	t.Helper()
 	w, lease := manualChatLease(t)
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	w.noteMarshalTurn("owner-stop-turn", true)
 	return w, lease
 }
@@ -160,7 +160,7 @@ func TestManualChatStopTaskWithoutBuild(t *testing.T) {
 	if _, err := submitChat(t, w, lease, raw); err == nil || !strings.Contains(strings.ToLower(err.Error()), "manual") {
 		t.Fatalf("Auto named stop should be refused in the same way as other Manual stages: %v", err)
 	}
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	settings := marshal.DefaultSettings()
 	settings.WorkMode = marshal.WorkModeManual
 	seedMarshalRunForReceiptTest(t, w, "RUN-idle-task", marshal.Run{

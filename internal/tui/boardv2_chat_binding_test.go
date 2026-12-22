@@ -12,13 +12,9 @@ import (
 
 func TestChatHeaderWhilePlannerHoldsLeaseLock(t *testing.T) {
 	dir := &briefingDir{}
-	lease := &proposalMCPLease{id: "launch", provider: "codex", dir: dir, active: true}
-	w := &Workspace{
-		proposalMCP: proposalMCPState{active: lease},
-	}
-	openQuietChat(w, "codex")
-	w.chat.dir = dir
-	lease.native = true
+	lease := &proposalMCPLease{id: "launch", provider: "codex", dir: dir, active: true, native: true}
+	w := &Workspace{proposalMCP: proposalMCPState{active: lease}}
+	holdChat(w, "codex", "", dir)
 	var board vm.Board
 	w.collectV2Chat(&board)
 	if !board.Chat.Bound {

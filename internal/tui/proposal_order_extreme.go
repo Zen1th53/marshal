@@ -122,11 +122,7 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 	// decision request, task notice or wake the runtime delivered is not the
 	// owner asking, whatever text it quotes. Checked before admission, so a
 	// refused call leaves nothing a later turn could replay.
-	// In the provider's own terminal (tmux chat) the owner types straight
-	// into the pane, where the runtime cannot see each message; there the
-	// live bound chat is the owner's own session and its orders stand, as
-	// the default edition's Manual mode promises no forced safeguards.
-	if !w.marshalTurnFromOwner() && !(w.manualChatFree(ctx) && w.ownerDrivesTmuxChat()) {
+	if !w.marshalTurnFromOwner() {
 		return nil, true, proposalAuthRefusal(app.ErrManualStageRequiresOwner, "/marshal")
 	}
 	id := w.liveOccurrenceMCP(ctx, l, args.SubmissionID)
@@ -404,21 +400,6 @@ func (w *Workspace) stopManualChatBuild(ctx context.Context, taskID string) (str
 		}
 	}
 	return noBuild, nil
-}
-
-// manualBuildStartedReply is the chat's answer once a build it asked for has
-// its worker. Merge puts the work on the owner's branch; a review is offered
-// as optional, never as a required next step.
-// ownerDrivesTmuxChat reports whether the Marshal chat is the provider's own
-// terminal in tmux (no structured chat running) and is live.
-func (w *Workspace) ownerDrivesTmuxChat() bool {
-	if w.nativeChatActive() {
-		return false
-	}
-	w.tmuxMu.Lock()
-	defer w.tmuxMu.Unlock()
-	active := w.tmuxActiveWins["marshal-chat"]
-	return active != nil && active.role == "marshal-chat" && active.state != "done" && active.state != "failed"
 }
 
 // orderTooLong is the one refusal of an order whose text is over the limit.
