@@ -15560,6 +15560,16 @@
       "bytes": 25226
     },
     {
+      "path": "internal/store/settings_integrity.go",
+      "sha256": "89928e404ab1d9c7248d054848b8744d4175af335bc773db1d00012537661694",
+      "bytes": 3652
+    },
+    {
+      "path": "internal/store/settings_integrity_test.go",
+      "sha256": "66fa4582336c64bec76ac760662f680e5b49ed7503384f5dfc5cdd8580caed9f",
+      "bytes": 9622
+    },
+    {
       "path": "internal/store/simulator_persistence_a02_test.go",
       "sha256": "3926900e7e719edd444cfbae5c3e7b2e668b6548e0d8aa705d29da2fcc5f36d9",
       "bytes": 235
