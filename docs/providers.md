@@ -433,6 +433,17 @@ The top row shows what each provider reports, never a guess:
   a task-specific worker model choice is binding. When agy cannot report quota,
   Marshal can still show which model families the CLI offers.
 
+### Limits and resets per account
+
+With one account, turn on **Advanced** and choose **Limits**. On the Web, use **More → Advanced**. In the terminal Console, use `A` in **KEYS**, then choose **Limits** from the palette to open Readiness. Look for the provider, plan and each reported window. For example, `5h 42% used` means you have used 42% of the five-hour allowance. `Resets 14:05 (in 1h05m)` gives the local time and countdown. The weekly window has its own reset.
+
+**Updated** gives the age of the newest reading. A stale reading cannot confirm room to work. When a reset passes, **awaiting reading** means Marshal needs a fresh report from the provider before it can show the new balance. If several windows are exhausted, the account can come back only after the last of those windows resets. Marshal shows a return time when all those reset times are known.
+
+If Codex reports a positive number of available limit resets in a fresh reading, Limits shows the count. You can use a reset yourself in Codex with `/usage`. Marshal never spends a reset or switches accounts automatically.
+
+- **Runs out first** marks the window that currently limits the model when there are at least two comparable windows. It does not predict when usage will reach the limit.
+- With several accounts for one provider, **Resets next** marks the limited account with the earliest known return. The optional **Who resets next** status element can show `room 1/3 ?1 · next Codex 2 1h05m (14:05)`. One of three accounts has room, one has an unknown balance and Codex 2 is due back first. Accounts are identified by a masked address or a number.
+
 ### Changing provider homes while Marshal is running
 
 Open the project again with the provider directories you want to use. If

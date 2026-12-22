@@ -84,7 +84,14 @@ type askCard struct {
 	guard *guardAlert
 }
 
-const askAnswerPasted = "pasted"
+// Earlier versions typed an answer into the chat's own window. Their records
+// name that receiver, and "pasted" is an answer typed there that was never
+// seen sent.
+const (
+	oldAskAnswerPasted   = "pasted"
+	oldAskReceiverPrefix = "tmux-chat:"
+)
+
 const askAnswerWaiting = "Answer saved. Waiting for delivery to the Marshal chat."
 
 func (c *askCard) answerPending() bool {
@@ -92,7 +99,23 @@ func (c *askCard) answerPending() bool {
 }
 
 func askReceiptPending(r *askRequestReceipt) bool {
-	return r.IsQueued() || (r != nil && r.DeliveryState == askAnswerPasted)
+	return r.IsQueued()
+}
+
+// settleOldAskReceipt gives an answer an earlier version left open a state
+// that is still true: a pasted one may have arrived and is never sent again,
+// a queued one was never typed and its window is gone.
+func settleOldAskReceipt(rec *askRecord) {
+	r := rec.RequestReceipt
+	if r == nil {
+		return
+	}
+	switch {
+	case r.DeliveryState == oldAskAnswerPasted:
+		r.DeliveryState = "journaled"
+	case r.IsQueued() && strings.HasPrefix(r.Receiver, oldAskReceiverPrefix):
+		r.DeliveryState = "failed"
+	}
 }
 
 func (w *Workspace) askLedger() *askLedgerState {
@@ -139,24 +162,6 @@ func (w *Workspace) currentAskLaunchID(p marshalProposal) string {
 			chatProvider = "native"
 		}
 		return "native:" + canonicalNeutralProvider(chatProvider) + ":" + sid
-	}
-	w.tmuxMu.Lock()
-	chatAgent := w.tmuxActiveWins["marshal-chat"]
-	var mcpLaunch, paneID, sessionID string
-	if chatAgent != nil {
-		mcpLaunch = chatAgent.mcpLaunchID
-		paneID = chatAgent.paneID
-		sessionID = chatAgent.sessionID
-	}
-	w.tmuxMu.Unlock()
-	if mcpLaunch != "" {
-		return "mcp:" + mcpLaunch
-	}
-	if paneID != "" {
-		if sessionID != "" {
-			return "tmux:" + paneID + ":" + sessionID
-		}
-		return "tmux:" + paneID
 	}
 	if p.sourceSession != "" {
 		return "session:" + p.sourceSession
@@ -219,6 +224,7 @@ func (w *Workspace) loadAskRecordFromStore(id string) (*askRecord, bool) {
 	if err := json.Unmarshal([]byte(raw), &rec); err != nil {
 		return nil, false
 	}
+	settleOldAskReceipt(&rec)
 	return &rec, true
 }
 
@@ -300,7 +306,7 @@ func (w *Workspace) recoverOpenAsk() *askCard {
 		w.startQueuedLocalAsk(askAnswerBinding{
 			Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision,
 			Actor: card.RequestReceipt.Actor, Choice: card.RequestReceipt.ChoiceIndex,
-		}, app.OwnerAnswerQueued)
+		})
 	}
 	return card
 }
@@ -642,13 +648,6 @@ func (w *Workspace) assignedAskReceiver(expectedLaunch string) (string, bool) {
 			return "native-chat:" + canonicalNeutralProvider(provider), true
 		}
 	}
-	if pane := w.sayPane(); pane != "" {
-		liveLaunch := w.currentAskLaunchID(marshalProposal{})
-		if expectedLaunch != liveLaunch {
-			return "", false
-		}
-		return "tmux-chat:" + pane, true
-	}
 	return "", false
 }
 
@@ -691,57 +690,36 @@ func (w *Workspace) deliverAskAnswer(ctx context.Context, rec askRecord, label s
 	}
 	w.chat.mu.Lock()
 	tr := w.chat.tr
-	now := time.Now()
 	w.chat.mu.Unlock()
-	if tr != nil {
-		turn := chattransport.Turn{ID: rec.RequestReceipt.ReceiptID, Text: label}
-		if err := w.sendNativeTurn(ctx, tr, turn); err != nil {
-			if errors.Is(err, chattransport.ErrTurnBusy) {
-				return err
-			}
-			w.memoryAnswer("The Marshal chat did not take your message: "+err.Error(), true)
-			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
-		}
-		w.chat.mu.Lock()
-		w.chat.view.ScrollEnd()
-		w.chat.view.Append(chat.Entry{Role: chat.You, At: now, Text: label})
-		w.chat.mu.Unlock()
-		w.markMarshalAnswered()
-		if err := w.persistAskAdmission(rec); err != nil {
-			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
-		}
-		w.say.mu.Lock()
-		w.say.next++
-		echoID := w.say.next
-		w.say.mu.Unlock()
-		w.sayNote(sayEcho{id: echoID, At: now, Text: label, State: saySent})
-		return nil
+	if tr == nil {
+		return errors.New("no Marshal chat is open")
 	}
-	if pane := w.sayPane(); pane != "" {
-		// Prompt delivery must succeed before a durable acknowledgement. An
-		// in-memory chat queue alone cannot acknowledge an answer.
-		if _, err := w.typeIntoChatStrict(ctx, pane, label); err != nil {
-			if errors.Is(err, errChatBusy) || errors.Is(err, errChatNotReady) {
-				return err
-			}
-			if errors.Is(err, errChatUnsubmitted) {
-				// From here only the paste observer can settle the receipt.
-				w.noteUnsentPaste(pane, label, "", func() {
-					w.startBackground(w.workers.context(), func(context.Context) {
-						w.settleUnsentAsk(rec.ID, rec.RequestReceipt.ReceiptID, label)
-					})
-				})
-				return err
-			}
-			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
-		}
-		if err := w.persistAskAdmission(rec); err != nil {
-			return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
-		}
-		w.markMarshalAnswered()
-		return nil
+	if w.marshalAnswering(tr) {
+		return chattransport.ErrTurnBusy
 	}
-	return errors.New("no Marshal chat is open")
+	now := time.Now()
+	receipt := w.sendMarshalChat(ctx, tr, chattransport.Turn{ID: rec.RequestReceipt.ReceiptID, Text: label})
+	switch {
+	case receipt.State == app.ChatUncertain:
+		w.memoryAnswer("It is not known whether your answer reached the Marshal: "+w.sayReason(receipt.Err), true)
+		return fmt.Errorf("%w: %v", errAskAdmissionUncertain, receipt.Err)
+	case receipt.State == app.ChatRefused:
+		return receipt.Err
+	}
+	w.chat.mu.Lock()
+	w.chat.view.ScrollEnd()
+	w.chat.view.Append(chat.Entry{Role: chat.You, At: now, Text: label})
+	w.chat.mu.Unlock()
+	w.markMarshalAnswered()
+	if err := w.persistAskAdmission(rec); err != nil {
+		return fmt.Errorf("%w: %v", errAskAdmissionUncertain, err)
+	}
+	w.say.mu.Lock()
+	w.say.next++
+	echoID := w.say.next
+	w.say.mu.Unlock()
+	w.sayNote(sayEcho{id: echoID, At: now, Text: label, State: saySent})
+	return nil
 }
 
 // answerAskBound answers an ask card with strict project, ID, launch,
@@ -937,7 +915,7 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 			}
 		}
 		state := rec.RequestReceipt.DeliveryState
-		if !retry && (state == app.OwnerAnswerQueued || state == askAnswerPasted) {
+		if !retry && state == app.OwnerAnswerQueued {
 			cp := cloneAskRecord(rec)
 			ledger.mu.Unlock()
 			return askAnswerResult{Status: app.OwnerAnswerQueued, Record: cp, Receipt: cp.RequestReceipt}
@@ -1041,10 +1019,8 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 		ledger.mu.Lock()
 		state := "failed"
 		switch {
-		case errors.Is(err, errChatBusy), errors.Is(err, errChatNotReady), errors.Is(err, chattransport.ErrTurnBusy):
+		case errors.Is(err, errChatBusy), errors.Is(err, chattransport.ErrTurnBusy):
 			state = app.OwnerAnswerQueued
-		case errors.Is(err, errChatUnsubmitted):
-			state = askAnswerPasted
 		case errors.Is(err, errAskAdmissionUncertain):
 			state = "journaled"
 		}
@@ -1064,10 +1040,10 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 		if saveErr != nil {
 			return askAnswerResult{Status: "refused", Record: cp, Err: saveErr}
 		}
-		if state == app.OwnerAnswerQueued || state == askAnswerPasted {
+		if state == app.OwnerAnswerQueued {
 			if !retry {
 				req.Choice, req.Key = choiceIdx, ""
-				w.startQueuedLocalAsk(req, state)
+				w.startQueuedLocalAsk(req)
 			}
 			// The receipt was accepted. The error describes the delivery
 			// attempt, so callers that require admission can distinguish it.
@@ -1084,9 +1060,9 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 	return w.admitAskAnswered(ledger, rec, label)
 }
 
-// startQueuedLocalAsk keeps the receipt bound to the original chat. If a
-// paste is already in the pane, only submit that paste, without typing again.
-func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, state string) {
+// startQueuedLocalAsk sends a queued answer once the Marshal is free. The
+// receipt stays bound to the chat it was given in.
+func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding) {
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		tick := time.NewTicker(sayPoll)
 		defer tick.Stop()
@@ -1096,26 +1072,15 @@ func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, state string) {
 				return
 			case <-tick.C:
 			}
-			if state == askAnswerPasted {
-				rec, found := w.askRecordByID(req.ID)
-				if !found || rec.Status != askStatusOpen || rec.Launch != req.Launch || rec.Revision != req.Revision ||
-					rec.RequestReceipt == nil || rec.RequestReceipt.DeliveryState != askAnswerPasted ||
-					rec.RequestReceipt.Actor != req.Actor || rec.RequestReceipt.ChoiceIndex != req.Choice {
-					return
-				}
-				if receiver, live := w.assignedAskReceiver(req.Launch); !live || receiver != rec.RequestReceipt.Receiver {
-					continue
-				}
-				if pane, ok := strings.CutPrefix(rec.RequestReceipt.Receiver, "tmux-chat:"); ok && pane != "" {
-					w.submitOwnLeftover(ctx, pane, false)
-				}
+			w.chat.mu.Lock()
+			tr := w.chat.tr
+			w.chat.mu.Unlock()
+			if w.marshalAnswering(tr) {
 				continue
 			}
-			result := w.answerLocalAsk(ctx, req, true)
-			if result.Status != app.OwnerAnswerQueued {
+			if w.answerLocalAsk(ctx, req, true).Status != app.OwnerAnswerQueued {
 				return
 			}
-			state = result.Receipt.DeliveryState
 		}
 	})
 }
@@ -1171,27 +1136,6 @@ func (w *Workspace) admitAskAnswered(ledger *askLedgerState, rec *askRecord, lab
 	}
 }
 
-// settleUnsentAsk completes an ask answer whose paste the chat took after
-// delivery had reported it unsubmitted: the pending receipt
-// is admitted and the card closes, exactly as a delivery that succeeded.
-func (w *Workspace) settleUnsentAsk(id, receiptID, label string) {
-	ledger := w.askLedger()
-	ledger.answerMu.Lock()
-	defer ledger.answerMu.Unlock()
-	ledger.mu.Lock()
-	rec, ok := ledger.records[id]
-	if !ok || rec.Status != askStatusOpen || rec.RequestReceipt == nil || rec.RequestReceipt.ReceiptID != receiptID || rec.RequestReceipt.DeliveryState != askAnswerPasted {
-		ledger.mu.Unlock()
-		return
-	}
-	err := w.persistAskAdmission(cloneAskRecord(rec))
-	ledger.mu.Unlock()
-	if err != nil {
-		return
-	}
-	w.admitAskAnswered(ledger, rec, label)
-}
-
 // answerAsk sends choice i's label to the Marshal chat as the owner's own
 // message and closes the card once admitted. With no chat open the card stays
 // and nothing is sent.
@@ -1220,9 +1164,6 @@ func (w *Workspace) answerAskChoice(card *askCard, i int) {
 	if r.Status != app.OwnerAnswerQueued && r.Err != nil && w.outputSeq.Load() == seq {
 		// Never leave the owner at a card that did nothing.
 		w.setOutput("The answer was not sent: "+r.Err.Error(), true)
-		if errors.Is(r.Err, errChatUnsubmitted) {
-			w.setUnsentStatus("The answer was not sent: " + r.Err.Error())
-		}
 	}
 }
 

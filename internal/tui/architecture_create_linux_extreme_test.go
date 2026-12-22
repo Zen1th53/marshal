@@ -38,9 +38,7 @@ func TestArchitectureWithoutContractOpensTheStructureDraft(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"].paneID = "%4243"
-	w.tmuxMu.Unlock()
+	withDrawnChat(t, w)
 	ownerCtx, err := w.marshalOperationOwnerContext(t.Context())
 	if err != nil {
 		t.Fatal(err)

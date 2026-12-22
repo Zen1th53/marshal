@@ -6,8 +6,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestChatPromptIdle(t *testing.T) {
@@ -90,23 +88,6 @@ func TestChatWaitingFor(t *testing.T) {
 	}
 }
 
-func TestChatWaitWords(t *testing.T) {
-	got := chatWaitWords("agy", chatWaitTrust, false, false, chatReviewAsk{})
-	// v0.9.8 ("a safe first launch"): the trust question is named by
-	// chatTrustWords, and keys typed during startup are held back.
-	if !strings.Contains(got, "agy asks whether you trust this folder") || !strings.Contains(got, "F11") || !strings.Contains(got, "choose with the keys shown") {
-		t.Fatalf("unexpected trust message: %q", got)
-	}
-	gotQueued := chatWaitWords("agy", chatWaitTrust, true, false, chatReviewAsk{})
-	if !strings.Contains(gotQueued, "Your message stays queued") {
-		t.Fatalf("queued trust message missing queue notice: %q", gotQueued)
-	}
-	gotPerm := chatWaitWords("claude", chatWaitPermission, true, false, chatReviewAsk{})
-	if !strings.Contains(gotPerm, "Waiting for you: claude asks permission to continue") || !strings.Contains(gotPerm, "F11") {
-		t.Fatalf("unexpected permission message: %q", gotPerm)
-	}
-}
-
 func TestChatNetworkError(t *testing.T) {
 	const agyErr = "There was a network issue connecting to the server, please try again"
 	for name, tc := range map[string]struct {
@@ -186,29 +167,6 @@ func TestChatNetworkError(t *testing.T) {
 			t.Errorf("%s: got %q, want %q", name, got, tc.want)
 		}
 	}
-}
-
-// fakeChatPane starts a provider-like CLI in its own tmux window and makes
-// it the Marshal chat: it prints a "> " prompt, echoes each line it reads as
-// "got:<line>", and for a line "slow" stays busy for a moment with an
-// "esc to interrupt" status before its next prompt.
-func fakeChatPane(t *testing.T, w *Workspace) string {
-	t.Helper()
-	script := `printf 'fake provider\n> '
-while IFS= read -r l; do
-  printf 'got:%s\n' "$l"
-  case "$l" in slow*) printf 'Working (esc to interrupt)'; sleep 2; printf '\r\033[K';; esac
-  printf '> '
-done`
-	var pane string
-	if err := tmux.NewWindow(context.Background(), w.tmuxSession, "marshal-chat-fake", w.workDir, nil, []string{"sh", "-c", script}, &pane); err != nil {
-		t.Fatal(err)
-	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: pane, window: "marshal-chat-fake", provider: "codex"}
-	w.tmuxMu.Unlock()
-	waitForTmuxOutput(t, pane, "fake provider")
-	return pane
 }
 
 func echoState(w *Workspace, text string) string {

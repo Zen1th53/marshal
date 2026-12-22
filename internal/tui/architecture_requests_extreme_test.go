@@ -70,7 +70,7 @@ func TestArchitectureRequestAnswerMCPCarriesRevisedObjects(t *testing.T) {
 // to do, instead of waiting ten minutes for an answer nobody can send.
 func TestDraftedPageRequestWithNoChatFailsAtOnce(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "SESSION-drafted-no-chat")
-	if w.sayPane() != "" || w.nativeChatShown() {
+	if w.nativeChatShown() {
 		t.Skip("fixture workspace has a chat")
 	}
 	started := time.Now()
