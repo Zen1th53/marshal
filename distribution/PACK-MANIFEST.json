@@ -1081,8 +1081,8 @@
     },
     {
       "path": "internal/api/operator_host_test.go",
-      "sha256": "3c4d6c8be7c5da68132b114f346fe11ed0950eca65f757a638617f51152ef168",
-      "bytes": 9976
+      "sha256": "ad73021c6a9b9b556cfe2511566a4105dd16c5e0925bc2f4cd5c13577cee014a",
+      "bytes": 10573
     },
     {
       "path": "internal/api/operator_provider_homes.go",
@@ -2501,8 +2501,8 @@
     },
     {
       "path": "internal/app/execution_host.go",
-      "sha256": "17fa038bcad3a2d4ed80404cb5dcba15d6946c43c49b2adc7a8f5639e30227a6",
-      "bytes": 28572
+      "sha256": "445fc5d5e0977b81a01d77ef1e909d88b8a7a3b3148f38e3e265e5b783a7fc9a",
+      "bytes": 28600
     },
     {
       "path": "internal/app/execution_host_delivery_extreme_test.go",
@@ -3046,8 +3046,8 @@
     },
     {
       "path": "internal/app/host_manual_request.go",
-      "sha256": "ab2663273b5ba405f226abb1081d018c615bdb6370f0ffad4fd33ae28128b0ca",
-      "bytes": 1118
+      "sha256": "b454f0481a1aa067d1a254d973d949842ce7682c021e38356fe65cbc665835cd",
+      "bytes": 1649
     },
     {
       "path": "internal/app/host_memory_decision_extreme_test.go",
