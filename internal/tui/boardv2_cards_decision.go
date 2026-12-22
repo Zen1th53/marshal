@@ -263,6 +263,12 @@ func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPa
 				found = append(found, d)
 			}
 		}
+		// The least urgent question of all comes last.
+		if d, ok := w.importedMemoriesNow(now); ok {
+			if _, paused := w.v2PauseNow(now); !paused {
+				found = append(found, d)
+			}
+		}
 	}
 	return found, preferred
 }
@@ -532,7 +538,7 @@ func fromYouCard(d *vm.Decision) bool {
 
 func (d v2Decision) fromYou() bool {
 	return len(d.card.Actions) > 0 && d.card.Actions[0].Key == "⏎/y" &&
-		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval || d.kind == decisionPlan || d.kind == decisionCrash || d.kind == decisionProviderHomes || d.kind == decisionCodexAccount)
+		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval || d.kind == decisionPlan || d.kind == decisionCrash || d.kind == decisionProviderHomes || d.kind == decisionCodexAccount || d.kind == decisionImportedMemories)
 }
 
 // Hash the complete displayed request. A canonical inbox label can be shared

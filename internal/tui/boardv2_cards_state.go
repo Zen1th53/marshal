@@ -55,6 +55,8 @@ type v2CardState struct {
 	// codexCard is the host's question about a used-up Codex account, in a
 	// terminal attached to one (codex_account_card.go).
 	codexCard *control.CodexCard
+	// imported is the question about imported memories (imported_memories_card.go).
+	imported importedMemoriesAsk
 	// shown is the v2 screen the last Board paint drew; "" when the
 	// classic Board or a view drew it (boardv2_paint.go).
 	shown vm.Screen

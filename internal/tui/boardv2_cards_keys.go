@@ -121,6 +121,8 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 		w.reofferOwnerCard()
 	} else if err != nil {
 		w.memoryAnswer("Decision failed: "+err.Error(), true)
+	} else if d.kind == decisionImportedMemories && allow {
+		w.openMemoryView()
 	} else if d.kind != decisionProviderHomes {
 		// The header follows the live home decision, including after a restart.
 		w.memoryAnswer(text, false)
@@ -144,6 +146,8 @@ func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool,
 		return w.decideProviderHomes(ctx, d.key, allow)
 	case decisionCodexAccount:
 		return w.decideCodexAccount(ctx, d, allow)
+	case decisionImportedMemories:
+		return w.decideImportedMemories(allow), nil
 	}
 	item, ok := w.inboxItemFor(d.key)
 	if !ok || item.Request != d.request {

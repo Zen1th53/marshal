@@ -98,6 +98,39 @@ async function retainedPages() {
   assert.equal(context.readRoute().name, 'settings');
 }
 
+// The Claude switch, the pin and a value changed outside Marshal.
+async function ownerActions(mount) {
+  const sent = [];
+  const page = mount(root, {submit: async (action, value) => { sent.push([action.target.id, value]); return {status: 'applied'}; }});
+  const show = (source, key = 'jobs') => page.update({settings: {rows: [
+    {key, value: '1', source}, {key: 'read-claude-limits', value: 'on', source: 'user default', ownerOnly: true}]},
+    settingsActions: {projectId: 'project', capabilities: [cap(key, ['1', '2']), cap('read-claude-limits', ['on', 'off']),
+      cap('setting-pin', ['jobs', 'marshal-choice'])]}});
+  show('project');
+  assert.doesNotMatch(root.textContent, /outside Marshal/i);
+  find('pin').onclick();
+  await flush();
+  find('option-0').onclick(); // The value in use: nothing to send.
+  show('changed outside Marshal; set it again to confirm it · pinned: you set this value');
+  assert.ok(!find('pin'));
+  assert.match(find('row-jobs').textContent, /Changed outside Marshal/);
+  assert.match(root.querySelector('.cs-detail').textContent, /Changed outside Marshal; set it again to confirm it\./);
+  find('option-0').onclick();
+  await flush();
+  show('saved', 'marshal-choice');
+  find('row-marshal-choice').onclick();
+  show('saved · model: pinned: you set this value', 'marshal-choice');
+  assert.ok(find('pin'), 'the effort is not pinned yet');
+  show('saved · model: pinned: you set this value · effort: pinned: you set this value', 'marshal-choice');
+  assert.ok(!find('pin'));
+  find('row-read-claude-limits').onclick();
+  assert.match(root.querySelector('.cs-detail').textContent, /sign-in token only to show limits/);
+  find('option-1').onclick();
+  await flush();
+  assert.deepEqual(sent, [['setting-pin', 'jobs'], ['jobs', '1'], ['read-claude-limits', 'off']]);
+  page.destroy();
+}
+
 async function run() {
   const {mountConsoleSettings} = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
   const calls = [];
@@ -259,6 +292,7 @@ async function run() {
   assert.doesNotMatch(css, /url\(|@import|@font-face/);
   ui.destroy();
   assert.equal(root.children.length, 0);
+  await ownerActions(mountConsoleSettings);
   if (catalogue) process.stdout.write(edit.value);
 }
 

@@ -454,13 +454,13 @@ func consoleOwnerTurn(b *Board) bool {
 }
 
 // requestWaits reports a real request to the owner, which outranks a finished
-// run. "What next?" alone, the question about old worker records and notices about
+// run. "What next?" alone, the questions about old worker records and imported memories, and notices about
 // the result belong to that run.
 func requestWaits(b Board, a *Attention) bool {
 	if a == nil || a.Kind == AttentionOwner {
 		return false
 	}
-	if a.Kind == AttentionDecision && b.Decision != nil && (b.Decision.Kind == "next" || b.Decision.Kind == "old-workers") {
+	if a.Kind == AttentionDecision && b.Decision != nil && (b.Decision.Kind == "next" || b.Decision.Kind == "old-workers" || b.Decision.Kind == "imported-memories") {
 		return a.Remaining != nil && *a.Remaining > 0
 	}
 	return true

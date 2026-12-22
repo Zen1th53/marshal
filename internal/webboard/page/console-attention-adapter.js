@@ -121,6 +121,15 @@ export function mountConsoleAttention(slot, board) {
 
   async function decide(choice, extra, label, shown) {
     // These open an existing page and decide nothing.
+    if (shown.decision?.kind === "imported-memories" && choice.value === "allow") {
+      const list = doc.getElementById("mem-view");
+      if (list) {
+        list.value = "candidate";
+        list.onchange?.();
+      }
+      location.hash = "#memory";
+      return null;
+    }
     if (choice.id === "architecture.open" && shown.review && !shown.review.readOnly) {
       location.hash = "#architecture";
       return null;
@@ -299,6 +308,13 @@ export function mountConsoleAttention(slot, board) {
       c.approvalId === a.id && c.target.id === a.taskId);
     return cap && cap.runId && cap.attemptId ? {card: f.act.card, task: a.taskId, attemptId: cap.attemptId, run: cap.runId, id: a.id} : null;
   }
+  // The most urgent warning of the host guard, which comes first of its own.
+  // Notes of other kinds have no rule of the guard.
+  const guardRules = ["thermal_package_temp", "memory_available_low", "cpu_busy"];
+  function hostWarning(f) {
+    return (f?.conversation?.facts?.signals?.warnings || []).find(w =>
+      guardRules.includes(w.rule) && w.reason && w.reading && w.suggestion);
+  }
   function selectReview(f) {
     const s = subject(f);
     const key = s ? JSON.stringify([s, (f.tasks || []).find(t => t.id === s.task)?.state]) : "";
@@ -315,7 +331,7 @@ export function mountConsoleAttention(slot, board) {
         if (matches?.length !== 1 || matches[0].result !== s.result) return;
       }
       review = {card: s.card, task: s.task, attemptId: s.attemptId, delivery: s.delivery, details: x.d};
-      view.update(frame, {review});
+      view.update(frame, {review, warning: hostWarning(frame)});
     }, () => { if (selection === request) selection = null; }); // Retry on the next frame.
   }
 
@@ -330,7 +346,7 @@ export function mountConsoleAttention(slot, board) {
       return;
     }
     selectReview(frame);
-    view.update(frame, {review});
+    view.update(frame, {review, warning: hostWarning(frame)});
     follow();
     showRecovery();
   }
