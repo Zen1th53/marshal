@@ -555,7 +555,7 @@ func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, 
 			})
 		}
 		// The check runs in its own detached checkout of the candidate.
-		record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout)
+		record := driver.RunCheck(s.timeChecks(checkCtx, "merge"), s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout)
 		if record.CheckSkipped() {
 			in.CheckSkipped = true
 		}

@@ -33,6 +33,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/gate"
 	"github.com/Zen1th53/marshal/internal/hostgit"
+	"github.com/Zen1th53/marshal/internal/measure"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/netpolicy"
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -145,6 +146,8 @@ type Runtime struct {
 
 	// workerBeats are the governed worker attempts in flight (worker_liveness.go).
 	workerBeats workerBeatRegistry
+	// limitWaits measures how long provider limits last (measurements.go).
+	limitWaits measure.LimitWaits
 	// launchSupervision is built once per runtime (marshal_launch_supervision.go).
 	launchSupervision launchSupervisionState
 
