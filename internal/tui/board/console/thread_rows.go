@@ -117,7 +117,7 @@ func threadBreak(text string, width int) (int, int) {
 	return len(text), len(text)
 }
 
-func (l *ThreadLayout) tool(key ThreadScroll, b vm.ThreadBlock, open bool) {
+func (l *ThreadLayout) tool(key ThreadScroll, b vm.ThreadBlock, open bool, outputID uint64, output string) {
 	v := l.view
 	state, tone := threadState(b.State)
 	mark := "?"
@@ -129,10 +129,22 @@ func (l *ThreadLayout) tool(key ThreadScroll, b vm.ThreadBlock, open bool) {
 	case threadBad, threadWarn:
 		mark = "!"
 	}
-	name := strings.ReplaceAll(threadClean(b.Text), "\n", " ")
+	name := toolSummary(b)
+	if v.Interactive {
+		m := vm.MarkOf(string(b.State))
+		mark, state = m.Sign(v.ASCII), m.Word
+		if open {
+			name = "- " + name
+		} else {
+			name = "+ " + name
+		}
+	}
+	if took := toolTime(b, v.Now); took != "" {
+		state = took + " " + state
+	}
 	w := v.width()
 	row := threadRow{ThreadScroll: key, text: state, tone: threadDim}
-	if room := w - 5 - len(state); room > 0 {
+	if room := w - 5 - uniseg.StringWidth(state); room > 0 {
 		short := v.fit(name, room)
 		row.text, row.tone = "  "+mark+" ", tone
 		row.suffixTone = threadDim
@@ -140,9 +152,15 @@ func (l *ThreadLayout) tool(key ThreadScroll, b vm.ThreadBlock, open bool) {
 	}
 	l.rows = append(l.rows, row)
 	if open {
-		// The projection has no arguments, output or duration.
+		details := "Tool: " + threadClean(b.Text) + "\nState: " + vm.MarkOf(string(b.State)).Word
+		if b.Detail != "" {
+			details += "\n" + threadClean(b.Detail)
+		}
+		if b.ID == outputID && output != "" {
+			details += "\n" + threadClean(output)
+		}
 		key.offset = 1
-		l.wrap(key, "Tool: "+name+"\nState: "+state, strings.Repeat(" ", min(6, w-1)), threadDim)
+		l.wrap(key, details, strings.Repeat(" ", min(6, w-1)), threadDim)
 	}
 }
 

@@ -1382,6 +1382,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
+	if w.boardThreadFindKey(event) {
+		w.renderFullView()
+		return false
+	}
 	// An armed inbox may own a typed ID or return note, including paste.
 	// Otherwise keep the Board typing guard and bind decisions before
 	// holdBoardKey can replay a delayed key on a replacement request.
