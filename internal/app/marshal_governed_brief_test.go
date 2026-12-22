@@ -168,7 +168,7 @@ func TestMarshalProcess05DeliversApprovedPlanNote(t *testing.T) {
 	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
 	s.InstalledVersion = installedCLIVersion
 	strongFixtureProviders(t, s.runtime, s, worker)
-	s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalProcess05Run(s)}
+	s.GovernedDrivers[worker] = driver.Governed{Provider: worker, Run: runtime.marshalGovernedRun(s)}
 	s.ModelProvider = requiredProcess05TestModelProvider("test-harness")
 	if _, err := s.BindApprovedPlan(ctx, "run"); err != nil {
 		t.Fatal(err)
