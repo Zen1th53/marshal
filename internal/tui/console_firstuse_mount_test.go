@@ -75,7 +75,7 @@ func TestConsoleFirstUseMountPlanner(t *testing.T) {
 	text := firstUseFrame(w)
 	w.workers.wg.Wait()
 	b := w.boardV2()
-	if !firstRunOpen(b) || b.Decision != nil || b.Inbox.Count == 0 || !strings.Contains(text, "No engine is your Marshal yet") ||
+	if !firstRunOpen(b) || b.Decision != nil || b.Inbox.Count == 0 || !strings.Contains(text, "Which engine is your Marshal?") ||
 		strings.Contains(text, "Engines on this machine") || setup.Current() != nil {
 		t.Fatalf("expected only the planner prompt before setup:\n%s", text)
 	}

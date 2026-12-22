@@ -1156,16 +1156,16 @@ const (
 
 // ctrlXConfirms judges a Ctrl+X while the stop question may be open. The
 // second press stops only when it is no burst, comes at least confirmPause
-// after the first and within stopAskWindow of it, and the footer still shows
+// after the first and within stopAskWindow of it, the time the footer shows
 // the question: a held key (auto-repeat), a bounce, or a press long after
-// the question left the screen never stops every worker.
+// the question was asked never stops every worker.
 func (w *Workspace) ctrlXConfirms(event KeyEvent) ctrlXStep {
 	if !w.stopAsk.Load() {
 		return ctrlXAsk
 	}
 	a := w.stopAskArm
 	at := keyTime(event)
-	if w.outputSeq.Load() != w.stopAskSeq || at.Sub(a.at) > stopAskWindow {
+	if !w.stopQuestionOpen(at) {
 		return ctrlXAsk
 	}
 	if event.Burst || !event.At.IsZero() && event.At.Sub(a.at) < confirmPause {
@@ -1229,6 +1229,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			w.renderFullView()
 			return false
 		}
+	}
+	// A number typed for the card on screen is its answer, not a message.
+	if w.consoleBoxKey(event) {
+		w.renderFullView()
+		return false
 	}
 	// The native Marshal chat owns typing while its composer is focused.
 	if w.handleDockedChatKey(ctx, event) {
@@ -1356,13 +1361,17 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// Once the question has left the footer the key is itself again.
 	shiftX := event.Type == KeyRune && event.Rune == 'X'
 	sameStopKey := shiftX && w.stopAskShift || event.Type == KeyCtrlX && !w.stopAskShift
-	if !sameStopKey && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && w.outputSeq.Load() == w.stopAskSeq {
+	stopShown := w.stopQuestionOpen(keyTime(event)) || w.outputSeq.Load() == w.stopAskSeq
+	if !sameStopKey && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && stopShown {
 		// A word starting with X can cancel the prompt on its next letter.
 		// Keep the rest of that word from invoking Board shortcuts.
 		if w.stopAskShift && event.Type == KeyRune {
 			w.holdAfterStray(event)
 		}
-		w.setOutput("Still here. Nothing was stopped.", false)
+		// An answer that came while the question waited shows now instead.
+		if w.outputSeq.Load() == w.stopAskSeq {
+			w.setOutput("Still here. Nothing was stopped.", false)
+		}
 		w.renderFullView()
 		return false
 	}

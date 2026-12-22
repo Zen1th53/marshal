@@ -37,9 +37,17 @@ func (a *Attention) Handle(k AttentionKey) bool {
 		}
 		if a.shown && a.choice.ID != "" && k.Deliberate && !k.Burst {
 			a.submit()
-		} else {
-			a.cancel()
+			return true
 		}
+		if a.shown && a.choice.ID != "" && k.Early {
+			// A number keeps its question, so the next Enter answers it.
+			if slices.ContainsFunc(a.options(), func(o attentionOption) bool { return o.numbered() && o.choice == a.choice }) {
+				a.feedback = "That Enter came too soon. Press Enter once more."
+				return true
+			}
+			a.feedback = "That Enter came too soon, so nothing was done. Press the key again, then Enter a moment later."
+		}
+		a.cancel()
 		return true
 	}
 	if a.choice.ID != "" {

@@ -105,6 +105,11 @@ type boardTyping struct {
 	lastRune rune
 	lastOff  bool
 	lastNav  bool
+	// word is the letters typed close behind one another up to now, those a
+	// key of the Board took among them (console_type.go).
+	word []rune
+	// boxAt is when typed letters opened the Console's message box.
+	boxAt time.Time
 	// holdUntil ends the typing hold.
 	holdUntil time.Time
 	// settle is the y or q waiting out keySettle.
@@ -334,6 +339,11 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	}
 	now := event.At
 	stamped := !now.IsZero()
+	g.noteWord(event)
+	if w.cardTakesNumber(event, pending != nil) {
+		// The number is the card's: it neither ends nor begins a word.
+		g.holdUntil, g.word = time.Time{}, nil
+	}
 	held := stamped && now.Before(g.holdUntil)
 	// typed: the key itself is typed text; held: it only falls in the hold.
 	typed := false
@@ -377,6 +387,10 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		}
 		g.lastAt, g.lastRune, g.lastOff, g.lastNav = event.At, event.Rune, false, nav
 	case KeyEnter:
+		if w.consoleCardAsks() {
+			// The card judges it, and says so when it came too soon.
+			break
+		}
 		typed = event.Burst || pending != nil
 		// The Enter that ends a word typed on the Board: close behind a
 		// letter the Board took, not j or k moving through a list (on a
@@ -398,9 +412,15 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		}
 		return false
 	}
+	if typed && w.typeFromKeys(event) {
+		return true
+	}
 	// Typed text: a focus its first letter opened closes with it.
 	w.closeTypedFocus()
-	if typed {
+	if typed && event.Type == KeyEnter && w.mountedConsole() != nil {
+		w.typedOnBoard(keyTime(event))
+		w.setOutput(consoleEarlyEnterNote, false)
+	} else if typed {
 		w.typedOnBoard(keyTime(event))
 	} else {
 		// j, k or an Enter inside the hold: dropped, the hold not
@@ -517,9 +537,10 @@ func (w *Workspace) settleKey(event KeyEvent, act func()) {
 }
 
 // paletteStop is a stop or a Manual step the palette chose: its command, when
-// it asked, and the step's words ("merge T1"), empty for a stop.
+// it asked, the question, and the step's words ("merge T1"), empty for a stop.
 type paletteStop struct {
 	command string
+	prompt  string
 	arm     keyArm
 	step    string
 }
@@ -545,7 +566,7 @@ func (w *Workspace) askPaletteStop(event KeyEvent, a PaletteAction) bool {
 	if !ok || a.Inbox != "" || a.View || a.Key != nil {
 		return false
 	}
-	w.paletteStop = paletteStop{command: a.Command, arm: w.armKey(event), step: step}
+	w.paletteStop = paletteStop{command: a.Command, prompt: prompt, arm: w.armKey(event), step: step}
 	w.setOutput(prompt, false)
 	return true
 }
@@ -686,6 +707,9 @@ func (w *Workspace) noteFromYou(line string) bool {
 	w.mu.RUnlock()
 	seq := w.outputSeq.Load()
 	if last != prompt || seq == w.boardUI.ackSeq {
+		// This paint still shows the question; the next one shows the answer
+		// that came while it waited.
+		w.requestRepaint()
 		return false
 	}
 	w.boardUI.ack, w.boardUI.ackSeq = last, seq

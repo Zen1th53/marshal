@@ -16,17 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
-func attentionPaint(a *consoleAttention, keys bool) string {
-	return strings.Join(a.render(console.ThreadView{Cols: 80, Rows: 20, Plain: true}, keys), "\n")
-}
-
-func attentionPress(a *consoleAttention, e KeyEvent) bool {
-	a.w.countKey(e)
-	took := a.handle(e, true, false)
-	attentionPaint(a, true)
-	return took
-}
-
 func TestConsoleAttentionQueue(t *testing.T) {
 	w := quitTestWorkspace(t)
 	w.v2m.running = true // no provider check: its result is one more waiting line

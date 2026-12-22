@@ -465,6 +465,7 @@ func (w *Workspace) armRunStop(event KeyEvent, z v2Pause) {
 	if z.cause == pauseSafety {
 		prompt = "Stop at this safety limit? Press Enter in a moment to confirm. Active workers can still hand in their work."
 	}
+	ui.stopPrompt = prompt
 	w.setOutput(prompt, false)
 }
 

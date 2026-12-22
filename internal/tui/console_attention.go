@@ -23,7 +23,9 @@ type consoleAttention struct {
 	dock     console.Attention
 	arm      keyArm
 	evidence attentionEvidence
-	event    KeyEvent // the key being handled
+	event    KeyEvent  // the key being handled
+	early    time.Time // the last Enter that came too soon
+	number   *typedNumber
 	// warning is the machine warning of the last paint. It is not a card: it
 	// has nothing to press and hides nothing.
 	warning []string
@@ -192,6 +194,8 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionAsk || d.kind == decisionGuard || d.kind == decisionNext
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		return d.kind == decisionOldWorkers
+	case console.PlannerChoice:
+		return d.kind == console.PlannerCard
 	case workerLimitMove, workerLimitWait, workerLimitStop:
 		return d.kind == decisionWorkerLimit
 	case "requirements.confirm":
@@ -438,7 +442,8 @@ func (a *consoleAttention) handle(event KeyEvent, keys, reserved bool) bool {
 	event.Raw = nil
 	paste := event.Paste
 	event.Paste = ""
+	early := a.tooEarly(event)
 	a.sync(keys, event)
 	return a.dock.Handle(console.AttentionKey{Target: target, Key: key, Paste: paste,
-		Burst: event.Burst, Legacy: legacy, Deliberate: w.deliberateConfirm(a.arm, event)})
+		Burst: event.Burst, Legacy: legacy, Early: early, Deliberate: !early && w.confirmAfter(a.arm, event, a.pause())})
 }
