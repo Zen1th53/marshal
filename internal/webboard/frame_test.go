@@ -126,6 +126,14 @@ var excluded = map[string]bool{
 	"Inbox.Fallback":            true,
 	// The delivery evidence is projected into Console.Run only.
 	"NowLine.ManualDeliveryChecked": true,
+	// Collected for the status line and the Limits page; no page reads
+	// them yet.
+	"Board.Accounts":              true,
+	"ProviderLimits.ResetCredits": true,
+	"ProviderLimits.UsageAllowed": true,
+	"Marshal.Rate":                true,
+	"Marshal.RateSamples":         true,
+	"Lane.Rate":                   true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in
