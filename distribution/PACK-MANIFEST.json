@@ -8656,8 +8656,8 @@
     },
     {
       "path": "internal/constitution/imports_test.go",
-      "sha256": "6258a888612cb28f7b6f85c69f5375e2da005cec8755b79a18be0ec9469faf34",
-      "bytes": 28131
+      "sha256": "2f20b87deadf4944170ddc52755bc87e0d26ef13458757af3940bbf56835b1e1",
+      "bytes": 28309
     },
     {
       "path": "internal/constitution/intelligence.go",
@@ -10573,6 +10573,21 @@
       "path": "internal/marshal/driver/native_test.go",
       "sha256": "5c734b3154c4903169aee7c2411c59ba5aec0885d21efe0b0f8ad5a1b2a9b4b4",
       "bytes": 1950
+    },
+    {
+      "path": "internal/marshal/driver/openacp/driver.go",
+      "sha256": "91eaad352b888ca64e5e4d3e6f0a8508362dab3af32d496c6cd04c31b6756cac",
+      "bytes": 16861
+    },
+    {
+      "path": "internal/marshal/driver/openacp/driver_test.go",
+      "sha256": "2674eb689be79f1827b13e7c062ecfa5c391d1909e16dfcb257ac93eb35ea306",
+      "bytes": 24695
+    },
+    {
+      "path": "internal/marshal/driver/openacp/wire.go",
+      "sha256": "a1071a9ff778b7ce9a6896e3ca91a9cc0a41e862596450652b772b201cfd2c90",
+      "bytes": 8088
     },
     {
       "path": "internal/marshal/driver/opencode_contract_test.go",
