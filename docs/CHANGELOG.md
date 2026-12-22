@@ -6,6 +6,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Changed
 
+- Marshal opens in the new Console, in the terminal and on the Web. `/view board`, or **More → Back to Board** on the Web, shows the Board. The terminal opens the Console again at the next start.
+- Workers run without a tmux window. Open the task under **Work** on the Web Board to see what a worker does and what it printed.
 - The Marshal chat is always drawn by Marshal, on the left of the Board. The view in the provider's own window (`/view chat tmux`) is gone; a saved choice is ignored, and Activity says so once.
 - Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex. Antigravity workers and reviews are not affected.
 - When the Codex account in use runs out and another one has room, Marshal asks whether to switch or to wait for the reset. It no longer switches by itself.
@@ -21,12 +23,14 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Added
 
-- The Console, a quieter view with the conversation, one card for what waits on you and a status line. Open it with `/view console` in the terminal or **Open Console** on the Web. The Board stays the default.
+- The Console, a quieter view with the conversation, one card for what waits on you and a status line.
 - The Console's status line can be arranged, in the terminal and on the Web, with one saved layout for both. **Turn time**, off by default, shows how long the current turn has been running.
 - **Advanced** adds pages for architecture, logs, tasks, reviews, limits, the computer and settings to the Console.
 - On a project with no work yet, the Console names a missing program and gives the install command or link. Marshal never installs anything itself.
 - Under `marshal serve`, the terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
 - Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation.
+- The message line lists Marshal's commands with `/`, finds project files with `@` and, in the terminal, brings back what you wrote earlier with `↑`.
+- When the provider of the Marshal chat reaches its limit, messages that wait say until when and go out once after the reset. If the reset is not known, they stay until you send one.
 - When Marshal cannot tell whether a message arrived, it asks you once, and never sends the message again by itself.
 - A permission question from the Marshal chat shows in the terminal and on the Web Board. One answer is enough.
 - The Web Board opens in its own window when Chrome, Edge, Brave or Chromium is installed, and in a browser tab otherwise. `marshal board --open` opens it from a shell.

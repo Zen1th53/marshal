@@ -6,8 +6,8 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 
 ## What is new
 
-- **The Console.** A quieter view in the terminal and on the Web: the conversation, one card for what waits on you, and a status line you can arrange. Open it with `/view console` or **Open Console**. The Board stays the default.
-- **One chat.** Marshal draws the chat itself, on the left of the Board. Messages wait in order while the Marshal answers, and you can edit, remove or send them at once. If Marshal cannot tell whether a message arrived, it asks you.
+- **The Console.** Marshal now opens in a quieter view, in the terminal and on the Web: the conversation, one card for what waits on you, and a status line you can arrange. `/view board` in the terminal and **More → Back to Board** on the Web show the Board.
+- **One chat.** Marshal draws the chat itself, on the left of the Board. Messages wait in order while the Marshal answers, and you can edit, remove or send them at once. `/` lists commands and `@` finds project files. At a provider's limit, waiting messages go out after the reset. If Marshal cannot tell whether a message arrived, it asks you.
 - **The same conversation in the terminal and on the Web** under `marshal serve`. It goes on when you close the terminal.
 - **Live figures.** The status line shows limits with the time of their reset, running workers and the measured speed.
 - **The Web Board in its own window** with Chrome, Edge, Brave or Chromium. The delivery card shows each merged task's changes and takes **Ask for changes**.
@@ -15,6 +15,8 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 
 ## What changed for existing projects
 
+- Marshal opens in the Console instead of the Board. In the terminal, press `Tab` before single keys such as `w` or `y`.
+- Workers run without a tmux window. Open the task under **Work** on the Web Board to see what a worker does.
 - The chat in the provider's own window (`/view chat tmux`) is gone. A saved choice is ignored.
 - Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex.
 - When a Codex account runs out, Marshal asks before it switches to another.
