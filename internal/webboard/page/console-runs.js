@@ -233,6 +233,35 @@ function createConsoleRuns(dependencies) {
     }));
   }
 
+  function attemptsFor(task, historical) {
+    const split = task.id.indexOf("/");
+    const owner = historical ? task.id.slice(0, split) : run;
+    const id = historical ? task.id.slice(split + 1) : task.id;
+    return (task.manualAttempts || []).filter(a => a.taskId === id && (!owner || a.runId === owner));
+  }
+
+  function progress(task, historical) {
+    const steps = node("ol", "cr-steps");
+    function step(name, state) {
+      if (!name) return;
+      const line = node("li", "", join(name, state));
+      line.setAttribute("data-state", state || "");
+      steps.append(line);
+    }
+    if (manual) {
+      // Attempts arrive newest first. Keep retries distinct in the full record.
+      const stages = new Map();
+      for (const a of attemptsFor(task, historical)) {
+        if (!stages.has(a.stage)) stages.set(a.stage, a);
+      }
+      for (const a of [...stages.values()].reverse()) step(a.stage, a.outcome || a.phase);
+    } else {
+      for (const s of frame.plan?.stages || []) step(s.name, s.state);
+    }
+    steps.setAttribute("aria-label", manual ? "Latest attempts" : "Run stages");
+    return steps;
+  }
+
   // Keep run-wide facts out of earlier runs. Events have no task identity.
   function describe(task, historical) {
     const lanes = historical ? [] : (frame.lanes?.items || []).filter(l =>
@@ -251,10 +280,7 @@ function createConsoleRuns(dependencies) {
     fact(box, "Review request", task.reviewWait?.description);
     if (task.returns) fact(box, "Returns", String(task.returns));
     if (manual) {
-      const split = task.id.indexOf("/");
-      const owner = historical ? task.id.slice(0, split) : run;
-      const id = historical ? task.id.slice(split + 1) : task.id;
-      const attempts = (task.manualAttempts || []).filter(a => a.taskId === id && (!owner || a.runId === owner));
+      const attempts = attemptsFor(task, historical);
       group(box, "Attempts", attempts.map(a => join(a.stage, a.phase, a.outcome,
         attemptTime(a),
         time(a.deadline) && "Deadline " + time(a.deadline))));
@@ -285,7 +311,6 @@ function createConsoleRuns(dependencies) {
     group(box, "Reasons", e.reasons);
     // Includes commands without outcomes and explicit skipped/not-run lines.
     group(box, "Checks", e.checks);
-    if (e.diffId) box.append(diff(e.diffId));
   }
 
   function diff(first) {
@@ -391,9 +416,13 @@ function createConsoleRuns(dependencies) {
     const body = node("div", "");
     const result = node("div", "cr-result");
     const output = node("div", "cr-output");
-    detail.append(output, body, result, button("cr-back", "Back", () => toggle.click()));
+    const brief = node("div", "cr-brief");
+    const changes = node("div", "cr-changes");
+    const more = node("details", "cr-more");
+    more.append(node("summary", "", "Details and evidence"), body, result);
+    detail.append(brief, output, changes, more, button("cr-back", "Back", () => toggle.click()));
     item.append(toggle, detail);
-    return {item, toggle, title, state, meta, live, output, detail, body, result};
+    return {item, toggle, title, state, meta, live, output, detail, body, result, brief, changes, more};
   }
 
   // tickLanes updates el and sig in place by frame index. Keep those
@@ -426,6 +455,9 @@ function createConsoleRuns(dependencies) {
       span.setAttribute("data-lane", String(index));
     }
   }
+
+  const tones = ["failed", "blocked", "building", "working", "paused", "returned",
+    "waiting", "running", "merged", "done", "completed", "reviewing"];
 
   function render() {
     const tasks = new Map((frame.tasks || []).map(t => [t.id, t]));
@@ -465,7 +497,7 @@ function createConsoleRuns(dependencies) {
       const state = task.state || "unknown";
       row.title.textContent = task.title || id;
       row.state.textContent = marked(state);
-      row.state.className = "cr-state " + (["failed", "blocked", "building", "working", "paused", "returned"].includes(state) ? "cr-" + state : "");
+      row.state.className = "cr-state " + (tones.includes(state) ? "cr-" + state : "");
       // Earlier runs come and go with the details read. They are never news.
       if (known && !known.has(id)) {
         if (current.has(id)) appear(row.item);
@@ -475,12 +507,15 @@ function createConsoleRuns(dependencies) {
       seen.set(id, state);
       row.toggle.setAttribute("aria-expanded", String(expanded));
       row.detail.hidden = !expanded;
+      if (!expanded) row.more.open = false;
       if (expanded) {
         const key = JSON.stringify([task, historical ? null : [frame.plan, frame.activity,
           frame.lanes?.items?.map(l => [l.task, l.name, l.reviewing, l.provider, l.model, l.effort,
             l.step, l.process, l.note, laneRate(l)])]]);
         if (key !== row.key) {
           row.key = key;
+          const note = join(task.wait || task.note, task.waiting?.label, task.reviewWait?.description);
+          row.brief.replaceChildren(node("div", "cr-last", note), progress(task, historical));
           row.body.replaceChildren(describe(task, historical));
         }
       }
@@ -489,6 +524,8 @@ function createConsoleRuns(dependencies) {
       const result = expanded ? e : undefined;
       if (row.evidence !== result) {
         row.evidence = result;
+        row.changes.replaceChildren();
+        if (result?.diffId) row.changes.append(diff(result.diffId));
         row.result.replaceChildren();
         if (result) showEvidence(row.result, result);
       }

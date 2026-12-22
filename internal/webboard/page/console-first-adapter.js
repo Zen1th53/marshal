@@ -21,17 +21,30 @@ import "./console-first.js";
 // what the card says, so on its own it does not hide the card.
 function firstScreen(f) {
   const now = f.nowLine || {}, top = f.top || {};
+  const attention = f.console?.attention;
+  if (attention && !(attention.kind === "inbox" && f.inbox?.setup && top.inbox === 1)) return false;
   return f.screen === "ready" && !top.run && (!top.inbox || (top.inbox === 1 && f.inbox?.setup)) && !f.decision && !f.paused &&
     !f.lastRun && !now.chatPrompt && !now.chatStartup && !now.chatQueued && !f.marshalSays?.text;
+}
+
+// Remember only this page's choice for the same project and readiness.
+// A setup inbox entry means no installed engine can run Marshal.
+let dismissed;
+function optionalSetup(frame, engines) {
+  if (frame.top?.inbox || frame.inbox?.setup || frame.console?.attention || frame.approvals?.length ||
+      engines.some(e => !e?.label || (e.required && e.state !== "ready")) ||
+      !engines.some(e => e.state === "ready" && !e.required && ["Claude", "Codex", "Antigravity"].includes(e.label))) return "";
+  return JSON.stringify([frame.settingsActions?.projectId, frame.top?.project,
+    engines.map(e => [e.label, e.state, !!e.required])]);
 }
 
 export function mountConsoleFirstAdapter(slot, host = {}) {
   const render = window.MarshalConsoleFirst(slot, host.recheck);
   let project, disposed = false;
 
-  function show(data) {
+  function show(data, skip) {
     const focused = slot.contains(slot.ownerDocument.activeElement);
-    render(data);
+    render(data, skip);
     if (focused && slot.hidden) host.leaveFocus?.();
     return !slot.hidden;
   }
@@ -42,15 +55,23 @@ export function mountConsoleFirstAdapter(slot, host = {}) {
       if (disposed) return false;
       // Another project starts with a new card, without the old one's
       // copy feedback.
-      if (frame && frame.top?.project !== project) {
-        project = frame.top?.project;
+      const identity = frame && JSON.stringify([frame.settingsActions?.projectId, frame.top?.project]);
+      if (frame && identity !== project) {
+        project = identity;
         show(null);
       }
       // While the Board does not answer, its last rows may be out of date.
       const current = frame && active && !downAt && firstScreen(frame);
       const engines = frame?.firstUse?.engines;
       const missing = Array.isArray(engines) && engines.some(e => e?.state === "missing");
-      return show(current && missing ? frame.firstUse : null);
+      if (!current || !missing) return show(null);
+      const key = optionalSetup(frame, engines);
+      if (key && dismissed === key) return show(null);
+      return show(frame.firstUse, key ? () => {
+        dismissed = key;
+        show(null);
+        host.refresh?.();
+      } : null);
     },
     dispose() {
       if (disposed) return;

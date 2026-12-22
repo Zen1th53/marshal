@@ -46,7 +46,7 @@
   padding: 0 10px;
   cursor: pointer;
 }
-.console-runs button:hover, .console-runs .cr-row[aria-expanded="true"] { background: var(--cr-bg); }
+.console-runs button:hover { background: var(--cr-bg); }
 .console-runs :focus-visible { outline: 2px solid var(--cr-accent); outline-offset: -2px; }
 .console-runs .cr-dismiss { color: var(--cr-muted); font-size: 21px; }
 .console-runs .cr-list { list-style: none; margin: 0; padding: 0 8px 8px; }
@@ -82,7 +82,7 @@
 .console-runs .cr-live { grid-column: 1 / -1; font-size: 13px; }
 .console-runs .cr-live-line { display: block; }
 .console-runs .cr-row[aria-expanded="false"] .cr-live-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.console-runs .cr-detail { padding: 8px 10px 14px; font-size: 14px; }
+.console-runs .cr-detail { padding: 0 10px 14px; font-size: 14px; }
 .console-runs .cr-fact { display: grid; grid-template-columns: 25% minmax(0, 1fr); gap: 8px; padding: 3px 0; }
 .console-runs .cr-label, .console-runs .cr-status { color: var(--cr-muted); }
 .console-runs .cr-status:not(:empty) { padding: 8px 18px; font-size: 13px; }
@@ -115,3 +115,25 @@
   .console-runs:not(.cr-ghost) { animation: cr-rise var(--motion-panel) var(--motion-ease); }
   @keyframes cr-rise { from { opacity: 0; transform: translateY(16px); } }
 }
+
+.console-runs .cr-waiting, .console-runs .cr-reviewing, .console-runs .cr-running { color: var(--cr-accent); }
+.console-runs .cr-done, .console-runs .cr-completed, .console-runs .cr-merged { color: var(--ok); }
+.console-runs .cr-last { font: 13px/1.5 var(--cr-mono); }
+.console-runs .cr-steps { list-style: none; padding: 0; margin: 8px 0; }
+.console-runs :is(.cr-steps,.cr-last):empty { display: none; }
+.console-runs .cr-steps li { display: flex; gap: 10px; padding: 4px 0; color: var(--cr-muted); }
+.console-runs .cr-steps li::before { content: "○"; font: 16px var(--cr-mono); }
+.console-runs .cr-steps :is([data-state="completed"],[data-state="accepted"],[data-state="done"])::before {
+  content: "✓"; color: var(--ok);
+}
+.console-runs .cr-steps :is([data-state="current"],[data-state="active"],[data-state="running"])::before {
+  content: "●"; color: var(--cr-accent);
+}
+.console-runs .cr-steps :is([data-state="failed"],[data-state="returned"])::before {
+  content: "!"; color: var(--bad);
+}
+.console-runs .cr-more summary { cursor: pointer; min-height: 44px; padding: 12px 0; color: var(--cr-muted); }
+.console-runs .cr-diff button, .console-runs .cr-files {
+  border: 1px solid var(--cr-muted); font: 13px var(--cr-mono); color: inherit; min-height: 44px;
+}
+.console-runs .cr-files { background: var(--cr-panel); }
