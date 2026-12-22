@@ -88,7 +88,7 @@ func TestProtectionsBelongToTheOwner(t *testing.T) {
 		"infra-retry-limit", "fresh-session-retry-limit", "verification-timeout-seconds",
 		WorkerTestCommandKey, WorkerCommandsKey, WorkerDirsKey,
 		"codex-enabled", "claude-enabled", "agy-enabled", "opencode-enabled",
-		"thermal-enabled", CodexHomeKey, CrashReportsKey, "telemetry", "session-import",
+		"thermal-enabled", CodexHomeKey, CrashReportsKey, ReadClaudeLimitsKey, "telemetry", "session-import",
 	} {
 		r, ok := Registered(key)
 		if !ok {
@@ -236,7 +236,7 @@ func TestEveryStoredFieldIsRegistered(t *testing.T) {
 // that a new preference cannot be missed.
 func preferenceKeys(t *testing.T) []string {
 	t.Helper()
-	names := map[string]string{"CrashReportsKey": CrashReportsKey}
+	names := map[string]string{"CrashReportsKey": CrashReportsKey, "ReadClaudeLimitsKey": ReadClaudeLimitsKey}
 	file, err := parser.ParseFile(token.NewFileSet(), "preferences.go", nil, 0)
 	if err != nil {
 		t.Fatal(err)
