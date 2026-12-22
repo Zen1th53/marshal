@@ -19335,6 +19335,11 @@
       "bytes": 2293
     },
     {
+      "path": "internal/tui/draft_arrival_test.go",
+      "sha256": "b049214806eff046e747edc5f8041c7f53f9b522ae6b8ec59f9fd8947c286d7b",
+      "bytes": 2742
+    },
+    {
       "path": "internal/tui/dynamic_e2e_test.go",
       "sha256": "d5a89b9f7b9879261f45cfd7e83656e55ef74d4060fabedd15093f7764e47cd4",
       "bytes": 9465
