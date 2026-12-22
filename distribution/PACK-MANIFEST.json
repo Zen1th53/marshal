@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "5021846294ae97e0b3a34330109bf73aac56d145744a4f0332c15794880afc2b",
-      "bytes": 51997
+      "sha256": "79de3c4275b9ad0b7c9f055c1b954fa9642430a5ffe3cb526cdf6625abee4fae",
+      "bytes": 52774
     },
     {
       "path": "docs/console.md",
@@ -11425,6 +11425,21 @@
       "bytes": 3712
     },
     {
+      "path": "internal/isolatedhome/isolatedhome.go",
+      "sha256": "a0b13c19d32da73f8e41cd9b2bd37460cdb774d6ec911558c64d258be4d16580",
+      "bytes": 2495
+    },
+    {
+      "path": "internal/isolatedhome/owner_other.go",
+      "sha256": "996efc9dd06ce0f835cb135c627c370f47ea567991a3be21edf4483c60c90bad",
+      "bytes": 104
+    },
+    {
+      "path": "internal/isolatedhome/owner_unix.go",
+      "sha256": "6f2cd324a47fe9eb573d448cfc608d6ef8907695934ea0b028c83fb8b402cf84",
+      "bytes": 201
+    },
+    {
       "path": "internal/learning/types.go",
       "sha256": "40e48c9024ed3584e57bfaafc12ab41bbcd0bcb09002389ab05d3e368b3b106b",
       "bytes": 1060
@@ -11441,8 +11456,8 @@
     },
     {
       "path": "internal/legacycentre/records.go",
-      "sha256": "85791815507b8450b2d669f7e79afc2aff8926eb50c63160e29fe1d51887a803",
-      "bytes": 8664
+      "sha256": "0a3582f1cb22f4d8fc94361380cfbc5ba7f0870e5147f252e5dd5639b0de390d",
+      "bytes": 8837
     },
     {
       "path": "internal/legal/audit.go",
@@ -13366,8 +13381,8 @@
     },
     {
       "path": "internal/opencodecli/worker_environment.go",
-      "sha256": "52516088c32dadf1030026163db89a18239eb63454d3f094145793b99892cc20",
-      "bytes": 1048
+      "sha256": "ff32427d3715b54b7dad7a96a797ab376a671c77dd826841d33105e34557f76a",
+      "bytes": 1192
     },
     {
       "path": "internal/optimization/counterfactual.go",
@@ -13871,8 +13886,8 @@
     },
     {
       "path": "internal/project/layout.go",
-      "sha256": "1b2e29ee43195688464af39a1fae419024d79297575b35f6e43c38d493703917",
-      "bytes": 7608
+      "sha256": "733627f0034c07e45a5de581361d95dd731262677e962f031dd81f5f6eaf567c",
+      "bytes": 7776
     },
     {
       "path": "internal/project/layout_test.go",
@@ -14211,8 +14226,8 @@
     },
     {
       "path": "internal/proposalmcp/transport.go",
-      "sha256": "778554f82cd323c1dc2d1e81d39694d95b8a1885b2e0207f7c69c689fd3f781d",
-      "bytes": 17662
+      "sha256": "b9c5f65a49d5219b71512cec7543c574dd64777aa1953068867cf6e364e5e37e",
+      "bytes": 17943
     },
     {
       "path": "internal/proposalmcp/transport_extreme_test.go",
@@ -14661,8 +14676,8 @@
     },
     {
       "path": "internal/sessionmcp/codex_relay.go",
-      "sha256": "60eb597bcca1801d150376dc1da307a5f7d216dd15de02870007e488a451c9c3",
-      "bytes": 3178
+      "sha256": "5a1d27e021de35cacf02413137c0920100300f61bc04bc8ea43f6c90aa3b2a72",
+      "bytes": 3319
     },
     {
       "path": "internal/sessionmcp/codex_relay_test.go",
@@ -24541,8 +24556,8 @@
     },
     {
       "path": "internal/worker/honeypot.go",
-      "sha256": "b19d635ce0e1a077ec0f4e981e88d3f37774a65fdcf287f3a44676cc8844c39c",
-      "bytes": 8876
+      "sha256": "e9aa252530818f9602871b8ad978d3c9a154d663bb15e7a33878614b7d317ba3",
+      "bytes": 9012
     },
     {
       "path": "internal/worker/honeypot_host_test.go",
@@ -24790,19 +24805,24 @@
       "bytes": 1031
     },
     {
+      "path": "internal/workerlaunch/isolated_home_test.go",
+      "sha256": "bfad6c49d8e91db6ffbe0067e0b2c3713487828fb9d5dd226c59f7ee5cddcbe2",
+      "bytes": 1746
+    },
+    {
       "path": "internal/workerlaunch/main_test.go",
       "sha256": "e5e93f612c013f43a760e7efdf383572978b0d4cda271833e54ea31e1e9e50b7",
       "bytes": 337
     },
     {
       "path": "internal/workerlaunch/operator.go",
-      "sha256": "a5c63edcf6351f17c47bc8f843c84f74b5dbb7843151af970f397821afd8b41a",
-      "bytes": 8241
+      "sha256": "cccfff2d80cff625ca165b8123babb8ee3dec1b23f7e3b3edb1bdfe02fcc3a16",
+      "bytes": 8595
     },
     {
       "path": "internal/workerlaunch/operator_endpoint.go",
-      "sha256": "20129f5974d4be223dcc082dbc975c7fecf948a8a74bf2690ea181cd92a6050f",
-      "bytes": 2648
+      "sha256": "bde5946fad1bf821decd8a64f74fdfc7e33381cc2dc7cd96d167472b27dbd8ae",
+      "bytes": 2994
     },
     {
       "path": "internal/workerlaunch/operator_socket_test.go",
@@ -24866,8 +24886,8 @@
     },
     {
       "path": "internal/workerlaunch/socket_probe_unix.go",
-      "sha256": "7236fe2b5733665d4134282f700a56534a44b84409d3d6e801bd713b407cd7b6",
-      "bytes": 6358
+      "sha256": "2c673ce12df15015a7441aa135991c8b2fe592b1d1aaa9a863e79328cc39d1f9",
+      "bytes": 6494
     },
     {
       "path": "internal/workerlaunch/socket_probe_unix_test.go",
@@ -24991,8 +25011,8 @@
     },
     {
       "path": "internal/workerterminal/terminal_unix.go",
-      "sha256": "8035676fe6a10a28d1bb6b61cdf30f41175cf96f33032c99a44dc45d0d9ca77e",
-      "bytes": 6175
+      "sha256": "4b97a475a1498eba4921a0a1bdad50bb14aea0da94630525af1c9f73db756294",
+      "bytes": 6343
     },
     {
       "path": "internal/workerterminal/terminal_unix_test.go",
@@ -26191,13 +26211,13 @@
     },
     {
       "path": "tools/e2e/extreme-e2e.sh",
-      "sha256": "8138bb028813585e39a4ec94305804041a24db41ed5514624621fd18ee393f0c",
-      "bytes": 14008
+      "sha256": "742ea4a9570a08229d88898f2d800e3e7fe7807375d280886a178c8150a32c66",
+      "bytes": 14612
     },
     {
       "path": "tools/e2e/host_walk.py",
-      "sha256": "5501074ec882df7145495016e566c8f766bb0cc37087eb9904fcf52013622411",
-      "bytes": 11233
+      "sha256": "dc0f1dbd3e6741767b3ca88266dbe41153b1338d1da506adacd6131508401a63",
+      "bytes": 11667
     },
     {
       "path": "tools/e2e/mcp_probe.py",
@@ -26231,7 +26251,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "09184692dd2432e9f1e2b5c59b1e11a280e899f1f53dcab63d77f72604b31822",
+      "sha256": "6f79d280ac5132ae1991257e0c1f949c7969a573edc28c3e903786ee60daf564",
       "bytes": 633918
     },
     {
@@ -26381,8 +26401,8 @@
     },
     {
       "path": "tools/tests/test_clean_install.py",
-      "sha256": "ea87a968ffe6125c70200fa614ea592de2df9a450b0061740746412882e9914c",
-      "bytes": 6918
+      "sha256": "0c7ad8fc08f61ce129eb1af3b5960dee0df844529c5caa40a95d9a75c0321b43",
+      "bytes": 8368
     },
     {
       "path": "tools/tests/test_install_dependencies.py",
