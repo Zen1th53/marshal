@@ -56,8 +56,8 @@ var (
 	ErrNoSession = errors.New("the host journal has no such session")
 )
 
-// Payload is opaque record content. Formatting one prints only its size, so a
-// logged record cannot reveal it.
+// Payload is opaque record content. Package fmt prints only its size.
+// encoding/json does write the content, so never log a record as JSON.
 type Payload []byte
 
 // Format implements fmt.Formatter for every verb.
@@ -92,7 +92,12 @@ type Record struct {
 	Payload               Payload
 }
 
-const createTables = `
+// createTables is the complete first format. A table that is added after the
+// first release needs a new SchemaVersion and a migration instead. The parts
+// stand beside the code that uses them; the queue's trigger needs the receipts.
+const createTables = createRecords + createReceipts + createQueue + createDecisions + createTranscript
+
+const createRecords = `
 CREATE TABLE journal (
 	only    INTEGER PRIMARY KEY CHECK (only = 1),
 	project TEXT NOT NULL

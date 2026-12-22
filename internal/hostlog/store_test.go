@@ -548,3 +548,87 @@ func TestCanaryStaysInsideThePayload(t *testing.T) {
 		}
 	}
 }
+
+// Every table is there from the start, so none has to be added to a journal
+// that a released version made. Using every part of the journal adds nothing.
+func TestNewJournalHasEveryTable(t *testing.T) {
+	ctx := context.Background()
+	s := openTest(t, testPath(t), Options{})
+	schema := func() (list []string) {
+		rows, err := s.db.Query("SELECT type || ' ' || name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type, name")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var name string
+			if err := rows.Scan(&name); err != nil {
+				t.Fatal(err)
+			}
+			list = append(list, name)
+		}
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		return list
+	}
+	want := []string{
+		"index decisions_by_session", "index queue_message", "index queue_turn", "index receipts_open", "index receipts_under_way",
+		"table decisions", "table journal", "table queue", "table receipts", "table records", "table sessions", "table transcript",
+		"trigger queue_text",
+	}
+	if got := schema(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("a new journal has %q, want %q", got, want)
+	}
+	if err := messageScript(s); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddQueued(ctx, "s", "q", false, Payload("text")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Decisions(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AppendTranscript(ctx, "s", TranscriptEntry{Entry: entry("x"), Shown: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := schema(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("use changed the tables to %q, want %q", got, want)
+	}
+}
+
+// The size limit covers a whole conversation, not only its records: messages,
+// waiting messages and the transcript are refused in the same way, and a
+// refused one leaves nothing behind.
+func TestGrowthLimitCoversEveryPart(t *testing.T) {
+	ctx := context.Background()
+	const limit = 512 << 10
+	s := openTest(t, testPath(t), Options{MaxBytes: limit})
+	text := Payload(strings.Repeat("x", 30_000))
+	for name, add := range map[string]func(i int) error{
+		"message": func(i int) error {
+			_, err := s.SaveMessage(ctx, "messages", Message{ID: fmt.Sprint("m", i), Text: text, Record: Payload("saved")})
+			return err
+		},
+		"waiting message": func(i int) error {
+			_, err := s.AddQueued(ctx, "waiting", fmt.Sprint("q", i), false, text)
+			return err
+		},
+		"transcript": func(int) error {
+			_, err := s.AppendTranscript(ctx, "shown", TranscriptEntry{Entry: Entry{Kind: "k", Payload: text}, Shown: true})
+			return err
+		},
+	} {
+		var err error
+		for i := 0; err == nil && i <= limit/len(text); i++ {
+			err = add(i)
+		}
+		if !errors.Is(err, ErrFull) {
+			t.Errorf("%s over the limit: %v", name, err)
+		}
+	}
+	var used int64
+	if err := s.db.QueryRow("SELECT (page_count - freelist_count) * page_size FROM pragma_page_count, pragma_freelist_count, pragma_page_size").Scan(&used); err != nil || used > limit {
+		t.Fatalf("%d bytes are used with a limit of %d: %v", used, limit, err)
+	}
+}
