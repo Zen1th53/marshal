@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "386f3617401d4a97997100e44d85fdc9490f70e1824c2095fee922abb83d6d8c",
-      "bytes": 244407
+      "sha256": "264433ca3cdc9eba8f4acdcf674e61d4adb39301305e8649de6344f695ecb810",
+      "bytes": 246753
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -526,8 +526,8 @@
     },
     {
       "path": "docs/architecture-workspace.md",
-      "sha256": "aa5236c7c7f6d0802e3514af25997fe09af0b4a20673a8ea72b8ef19af1b87e3",
-      "bytes": 35747
+      "sha256": "cc6002686e1eb211d864b1740d197150d19af191b05b65de5894a7ed927473df",
+      "bytes": 35987
     },
     {
       "path": "docs/assets/marshal-tui.png",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "d43dc12a5a6ac369e783a9a6d45cd2a110d6129acbd2da61e26a8ab2fea579f0",
-      "bytes": 76362
+      "sha256": "80c41026225d436880553ac6b006f321bad1af71b923e484d37740b69a390d72",
+      "bytes": 77013
     },
     {
       "path": "docs/bug-reports.md",
@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/console.md",
-      "sha256": "0afec03dfba602e438e2053bc9188192bda683a49bbc839ba173d41291291d2b",
-      "bytes": 17696
+      "sha256": "5aa83bf83248de08ad818e2da83b7696a754b71fd4172b7db6ef857adcc118e9",
+      "bytes": 18211
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "96cd258c5ea5db6f9264724525bda4e74a6dcfc401be6a592dd2f582cb891b03",
-      "bytes": 36314
+      "sha256": "14ae53f4986cc9a9134b1bc82334b1cb5529a74891a899c4f8b989ccaa3eacc3",
+      "bytes": 37699
     },
     {
       "path": "docs/requirements.txt",
