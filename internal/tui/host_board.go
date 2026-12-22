@@ -40,10 +40,6 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 		board.Close()
 		return nil, err
 	}
-	if err := host.BindChatOpener(w.openChatForClient); err != nil {
-		board.Close()
-		return nil, err
-	}
 	_ = w.RefreshState(ctx)
 	w.refreshHostBoardRun(ctx)
 	w.resumeDeferredOwnerOrders()

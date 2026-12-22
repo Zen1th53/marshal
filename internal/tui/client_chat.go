@@ -335,16 +335,25 @@ func (w *Workspace) openHostChat(ctx context.Context, fresh bool) (string, error
 		// Asked with the same request before, and still under way.
 		return "", errAttachedChat
 	}
+	if err := w.waitForConversation(ctx, string(reply.Session.Session)); err != nil {
+		return "", err
+	}
+	return opened, nil
+}
+
+// waitForConversation returns when this window draws a conversation that the
+// host has opened.
+func (w *Workspace) waitForConversation(ctx context.Context, id string) error {
 	drawn, cancel := context.WithTimeout(ctx, clientChatDrawn)
 	defer cancel()
-	for !w.drawsConversation(string(reply.Session.Session)) {
+	for !w.drawsConversation(id) {
 		select {
 		case <-drawn.Done():
-			return "", &chatRefusal{"the Marshal host opened the conversation, but this window cannot show it yet"}
+			return &chatRefusal{"the Marshal host opened the conversation, but this window cannot show it yet"}
 		case <-time.After(clientChatPause / 10):
 		}
 	}
-	return opened, nil
+	return nil
 }
 
 func (w *Workspace) drawsConversation(id string) bool {

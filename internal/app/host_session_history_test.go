@@ -1,0 +1,125 @@
+package app
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/model"
+)
+
+// backDriver is a provider that can also copy up to a message.
+type backDriver struct {
+	*hostChatDriver
+	before *string
+}
+
+func (d backDriver) ForkBefore(ctx context.Context, ref chattransport.SessionRef, message string) (chattransport.SessionRef, error) {
+	*d.before = message
+	return d.Fork(ctx, ref)
+}
+
+func TestEarlierConversations(t *testing.T) {
+	hostTestHome(t)
+	h := serveTestHost(t, diffTestRepo(t))
+	driver := newHostChatDriver(chattransport.Capabilities{Resume: true, Fork: true})
+	var asked string
+	open := func(ctx context.Context, id string) (HostConversation, error) {
+		c, err := h.EarlierConversation(ctx, id)
+		if err != nil {
+			return c, err
+		}
+		session, err := h.Sessions().Open(ctx, HostSessionStart{ID: c.ID, Provider: "fake", Again: true, Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+			_, err := driver.factory()(o)
+			return backDriver{driver, &asked}, err
+		}})
+		if err != nil {
+			return c, err
+		}
+		return session.State().Conversation, nil
+	}
+	if err := h.BindChatOpener(open); err != nil {
+		t.Fatal(err)
+	}
+	list := func() []control.SessionEntry {
+		t.Helper()
+		reply, err := h.operation("", control.ListSessions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return reply.Sessions.Sessions
+	}
+	if got := list(); len(got) != 0 {
+		t.Fatalf("a new project has %+v", got)
+	}
+	chat := openHostChat(t, h, "first", driver)
+	chat.say("one")
+	chat.received("one")
+	chat.refuses(control.CopySession{}, model.ErrConflict, "still working")
+	driver.Finish()
+	chat.idle()
+	chat.refuses(control.RewindSession{Turn: "one"}, model.ErrUnavailable, "does not offer to go back")
+	if got := list(); len(got) != 1 || got[0].Title != "text of one" || !*got[0].Open || !*got[0].Copy || *got[0].Rewind {
+		t.Fatalf("%+v", got)
+	}
+
+	// It was closed and the provider had refused to continue it. The owner asks
+	// twice, as two terminals do.
+	generation := chat.State().Conversation.Generation
+	if err := h.Sessions().CloseSession("first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Sessions().mark(t.Context(), "first", generation, hostlog.CheckpointRefused, "it was busy"); err != nil {
+		t.Fatal(err)
+	}
+	if got := list(); *got[0].Open || got[0].Recovery != (control.SessionRecovery{State: "refused", Reason: "it was busy"}) {
+		t.Fatalf("%+v", got)
+	}
+	for range 2 {
+		if _, err := h.operation("first", control.ResumeSession{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := driver.script.Launches(); len(got) != 2 {
+		t.Fatalf("the provider was started for %q", got)
+	}
+
+	// Back to before the second message: a new conversation with the first one
+	// only, while the longer one stays.
+	if chat.HostSession, _ = h.Sessions().Session("first"); chat.HostSession == nil {
+		t.Fatal("it is not open")
+	}
+	chat.say("two")
+	chat.received("two")
+	driver.Finish()
+	chat.idle()
+	chat.refuses(control.RewindSession{Turn: "one"}, model.ErrInvalid, "first message")
+	reply, err := h.operation("first", control.RewindSession{Turn: "two"})
+	if err != nil || asked != "two" || reply.Session.Session == "first" {
+		t.Fatalf("%+v %v, asked for %q", reply.Session, err, asked)
+	}
+	said := func(id string) (texts []string) {
+		page, err := h.operation(id, control.ReadJournal{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range page.Journal.Records {
+			if r.State == "running" {
+				texts = append(texts, string(r.Text))
+			}
+		}
+		return texts
+	}
+	if back, whole := said(string(reply.Session.Session)), said("first"); len(back) != 1 || back[0] != "text of one" || len(whole) != 2 {
+		t.Fatalf("the copy has %q, the first one %q", back, whole)
+	}
+	if got := list(); len(got) != 2 {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := h.operation("deleted", control.ResumeSession{}); err == nil || !strings.Contains(err.Error(), "no such conversation") {
+		t.Fatalf("a deleted conversation: %v", err)
+	}
+}
