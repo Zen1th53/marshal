@@ -8086,8 +8086,8 @@
     },
     {
       "path": "internal/board/vm/cutoff.go",
-      "sha256": "80fc5e653e5d967fc324871ae00ffbd082f21cd8c97148dd2f28a8d371795db6",
-      "bytes": 2109
+      "sha256": "f9b6988a2ccf9d1fd94f7090e98019f441d9bb2c4f16ca10e87ce1f2d4668989",
+      "bytes": 2328
     },
     {
       "path": "internal/board/vm/provider_headline_test.go",
@@ -17901,8 +17901,8 @@
     },
     {
       "path": "internal/tui/board_liveness.go",
-      "sha256": "3b5951025593852ab592bfe2272acd02791f5e3b23cd37f03504b11001dfe9eb",
-      "bytes": 3841
+      "sha256": "3ce774cb0b7f9043282fe7e0a1d219115bbfdaf2ff51611768a1280b825e903c",
+      "bytes": 4475
     },
     {
       "path": "internal/tui/board_liveness_test.go",
@@ -18126,8 +18126,8 @@
     },
     {
       "path": "internal/tui/board_stop.go",
-      "sha256": "251ee1b6ef825e180032c781710abca67c04aeac9ec49abdcf27c3c0bb79404e",
-      "bytes": 15785
+      "sha256": "62c1442a18839322f974fc865f758868339095d8b8343530bc392321212b33ae",
+      "bytes": 15895
     },
     {
       "path": "internal/tui/board_stop_command_test.go",
@@ -18371,8 +18371,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_flow_test.go",
-      "sha256": "aa33a91713fd17b81258f1916da0bd1c289a43536745093bb5eaf8e83b597c3d",
-      "bytes": 61946
+      "sha256": "80e98d492a0f5385f2bf4580385dcc5709d62089e31e4ee94ef3bf3d7dbb8a0f",
+      "bytes": 61932
     },
     {
       "path": "internal/tui/boardv2_collect_limits.go",
@@ -18416,8 +18416,8 @@
     },
     {
       "path": "internal/tui/boardv2_flow.go",
-      "sha256": "85254181bbb21073c9841db9778d893b2bf158439a817b06122bf9972ba27cf0",
-      "bytes": 84794
+      "sha256": "b12786934611d0a75d540c82f432ca806d7194f4184d149f524c0b7c878a583d",
+      "bytes": 84907
     },
     {
       "path": "internal/tui/boardv2_flow_default.go",
@@ -19301,8 +19301,8 @@
     },
     {
       "path": "internal/tui/cut_off_build_test.go",
-      "sha256": "da9b7833dab2f505a6d82bce32231a46c34f9efc2e31a18cf0e2a1c460407d35",
-      "bytes": 1833
+      "sha256": "b9365c98af129069704b84a7ab53d004086f1e40cbf5daf24d5ebf5385cce1fb",
+      "bytes": 2844
     },
     {
       "path": "internal/tui/decision_chat_test.go",
