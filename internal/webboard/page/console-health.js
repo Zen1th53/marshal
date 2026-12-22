@@ -229,7 +229,7 @@ function buttonFor(text, run) {
 const teamLabels = new Map([
   ["team/provider.verify", "Recheck"],
   ["team/provider.route-around", "Route its tasks around it"],
-  ["team/provider.signin.start", "Open its sign-in window"]
+  ["team/provider.signin.start", "Show the sign-in command"]
 ]);
 
 function providerCard(provider, previewTeam) {
