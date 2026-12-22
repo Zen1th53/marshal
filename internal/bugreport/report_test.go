@@ -515,3 +515,18 @@ func TestReportProvidersFollowCurrentProjectUnlessFailureRequested(t *testing.T)
 		}
 	}
 }
+
+// Reports saved before 1.1.0 name a tmux version. They still open; any other
+// field Marshal never wrote is refused.
+func TestParseReportOfAnEarlierVersion(t *testing.T) {
+	stored := func(field string) []byte {
+		return []byte("# report\n\n" + jsonFenceOpen + `{"schema":` + strconv.Itoa(ReportSchema) + `,"report_id":"MR-ABCD2345","environment":{"version":"1.0.8","go_version":"go1.26.11",` + field + `}}` + "\n```\n")
+	}
+	r, err := ParseReport(stored(`"tmux_version":"3.5a"`))
+	if err != nil || r.Env.Version != "1.0.8" || r.Env.GoVersion != "go1.26.11" {
+		t.Fatalf("%+v, %v", r.Env, err)
+	}
+	if _, err := ParseReport(stored(`"other":"x"`)); err == nil {
+		t.Fatal("an unknown field was accepted")
+	}
+}

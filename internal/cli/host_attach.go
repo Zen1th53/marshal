@@ -34,6 +34,9 @@ var (
 	errHostRefused = errors.New("the Marshal running this project did not accept this terminal's credential")
 	// errHostSilent means another process owns the project and does not answer.
 	errHostSilent = errors.New("another Marshal is running this project but does not answer")
+	// errHostIsWindow means that a window of an earlier version owns the
+	// project; it is no background Marshal.
+	errHostIsWindow = errors.New("the project's TUI owns its lifecycle")
 )
 
 // hostRequest is what the opening terminal asks of the host.
@@ -43,6 +46,9 @@ type hostRequest struct {
 	// Homes are the provider folders a host started by this request uses. A
 	// host that already runs keeps its own; the owner decides about a change.
 	Homes workerenv.ProviderHomes
+	// NewConversation: a host started by this request does not go on with the
+	// saved conversation, because another program may still be in it.
+	NewConversation bool
 }
 
 func currentHostRequest() hostRequest {
@@ -55,7 +61,9 @@ type hostAttachment struct {
 	Started bool   // this request started the host
 	Version string // empty when unknown, for example a host started by hand
 	Older   bool   // the host is known to be older than this program
-	Ending  bool   // the host finishes its work and ends
+	// OlderState: that host keeps the project in an earlier format.
+	OlderState bool
+	Ending     bool // the host finishes its work and ends
 }
 
 // hostProgram records which Marshal started a host. The process identity ties
@@ -139,7 +147,7 @@ func findHost(ctx context.Context, client *api.Client, layout project.Layout, re
 		return hostAttachment{}, err
 	}
 	if reply.Version == api.OperatorBoardOnlyVersion {
-		return hostAttachment{}, fmt.Errorf("the project's TUI owns its lifecycle. Use `marshal board` for a fresh Web Board link")
+		return hostAttachment{}, fmt.Errorf("%w. Use `marshal board` for a fresh Web Board link", errHostIsWindow)
 	}
 	if wire, err := strconv.Atoi(strings.TrimPrefix(reply.Version, "v")); err != nil || wire < hostWire || reply.ProjectID == "" {
 		return hostAttachment{}, fmt.Errorf("incompatible serve endpoint")
@@ -152,7 +160,8 @@ func findHost(ctx context.Context, client *api.Client, layout project.Layout, re
 			return hostAttachment{}, newerHost(program.Version, request.Version)
 		}
 		found.Version = program.Version
-		found.Older = program.Schema < request.Schema || update.Newer(program.Version, request.Version)
+		found.OlderState = program.Schema < request.Schema
+		found.Older = found.OlderState || update.Newer(program.Version, request.Version)
 	}
 	// Reading the provider homes needs the owner's credential and changes
 	// nothing. A host that does not offer them is an older one.
@@ -175,10 +184,15 @@ func newerHost(host, own string) error {
 	return fmt.Errorf("%w%s; this program is %s. It was left running and nothing was changed. Run `marshal update install`, then open the project again", errNewerHost, host, own)
 }
 
+// centreInstanceEnv names a window of an earlier version. A terminal opened from
+// inside one still has it.
+const centreInstanceEnv = "MARSHAL_TUI_INSTANCE"
+
 // hostLaunchOnlyEnv names what belongs to the terminal that starts the host.
 // The host outlives that terminal. With its tmux variables a program under
-// the host could reach the owner's panes, and with the markers of a Claude
-// Code session a provider would act as that session's child.
+// the host could reach the owner's panes, with the markers of a Claude
+// Code session a provider would act as that session's child, and with those of
+// a service manager it would answer for that service.
 var hostLaunchOnlyEnv = []string{
 	centreInstanceEnv,
 	"TMUX", "TMUX_PANE",
@@ -186,6 +200,7 @@ var hostLaunchOnlyEnv = []string{
 	"CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_CHILD_NOTES_DIR",
 	"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
 	"CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_PID",
+	"INVOCATION_ID", "JOURNAL_STREAM", "NOTIFY_SOCKET", "XPC_SERVICE_NAME",
 	"PWD", "OLDPWD",
 }
 

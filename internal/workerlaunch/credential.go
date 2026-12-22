@@ -1,5 +1,5 @@
 // Package workerlaunch applies the operator credential boundary before provider
-// processes start, including providers launched through a persistent tmux server.
+// processes start, including providers that another program starts for Marshal.
 package workerlaunch
 
 import (
@@ -357,8 +357,9 @@ func scrub(env []string, path string) []string {
 	return result
 }
 
-// CommandInDir prepares an argv whose working directory is set by tmux.
-// Call cleanup if tmux fails to start the command. The pane cleans up on exit.
+// CommandInDir prepares an argv whose working directory is set by the program
+// that starts it. Call cleanup if that start fails; the command cleans up
+// after itself when it ends.
 func CommandInDir(command []string, dir string, env []string, wrapDir func(string, []string) []string, unset ...string) ([]string, func(), error) {
 	path, err := CredentialPath()
 	if err != nil {
@@ -385,7 +386,7 @@ func CommandInDir(command []string, dir string, env []string, wrapDir func(strin
 		if err != nil {
 			return nil, nil, err
 		}
-		// The tmux environment helper must execute the same trusted bootstrap
+		// The environment helper must execute the same trusted bootstrap
 		// that was recognized above, even if its PATH alias is later replaced.
 		command = append([]string{binary}, command[1:]...)
 	}
@@ -408,8 +409,8 @@ func CommandInDir(command []string, dir string, env []string, wrapDir func(strin
 		return nil, nil, err
 	}
 	if temp != "" {
-		// tmux owns the running pane and can outlive this caller. Use -p
-		// so the cleanup shell ignores functions from the pane environment.
+		// The command can outlive this caller. Use -p so the cleanup shell
+		// ignores functions from its environment.
 		cmd.Args = append([]string{"/bin/sh", "-pc", `
 scratch=$1
 shift

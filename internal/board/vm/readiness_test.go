@@ -172,10 +172,10 @@ func TestFirstUseHostReasonPriority(t *testing.T) {
 	}
 	rows := []ProviderLimits{{Provider: "codex", Dispatch: true, State: LimitNotInstalled}}
 	card := ProjectFirstUse(rows, setup.Check())
-	if card.Guidance != nil || len(card.Engines) != 3 {
+	if card.Guidance != nil || len(card.Engines) != 2 {
 		t.Fatalf("no package manager: %+v", card)
 	}
-	for i, name := range []string{"Codex", "Git", "tmux"} {
+	for i, name := range []string{"Codex", "Git"} {
 		if got := card.RowReason(card.Engines[i]); got != name+" was not found on PATH." {
 			t.Fatalf("%s: %q", name, got)
 		}
@@ -183,7 +183,7 @@ func TestFirstUseHostReasonPriority(t *testing.T) {
 	add("brew")
 	add("npm")
 	add("node")
-	for _, id := range []string{"git", "tmux", "codex"} {
+	for _, id := range []string{"git", "codex"} {
 		card = ProjectFirstUse(rows, setup.Check())
 		if g := card.Guidance; g == nil || g.Provider != id || g.CopyCommand == "" || g.Reason == "" {
 			t.Fatalf("want %s guidance, got %+v", id, g)

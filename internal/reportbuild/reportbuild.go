@@ -89,7 +89,7 @@ func DefaultPath(stateDir, reportID string) string {
 // FileName is the name a report is saved or downloaded under.
 func FileName(reportID string) string { return "marshal-report-" + reportID + ".md" }
 
-// Build collects, scrubs and renders a report. It needs no tmux, daemon,
+// Build collects, scrubs and renders a report. It needs no daemon,
 // network or project lock. Only saving can fail: a report that cannot be
 // saved is still returned, with the error.
 func Build(ctx context.Context, o Options) (Built, error) {
@@ -168,7 +168,6 @@ func Summary(r bugreport.Report) []Field {
 		{"Report id", r.ID},
 		{"Marshal", fmt.Sprintf("%s (%s)", or(r.Env.Version, "unknown"), or(r.Env.Edition, "unknown"))},
 		{"Platform", fmt.Sprintf("%s/%s", or(r.Env.OS, "unknown"), or(r.Env.Arch, "unknown"))},
-		{"tmux", or(r.Env.TmuxVersion, "not found")},
 	}
 	if r.Failure == nil {
 		out = append(out, Field{"Failure", "none stored; the report describes the setup only"})

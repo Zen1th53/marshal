@@ -205,7 +205,7 @@ func TestReadLineStopsAtNewline(t *testing.T) {
 }
 
 func TestCrashReportUnrelatedFailureIsNotAskedWhenControlCentreRefuses(t *testing.T) {
-	// Missing tmux is a setup refusal. An earlier failure can wait for
+	// This start is refused by the setup. An earlier failure can wait for
 	// the matching project's Board instead of being asked here.
 	f := newCrashFixture(t, true, true)
 	out := f.run(t, "t\n", "tui")

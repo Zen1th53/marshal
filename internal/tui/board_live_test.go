@@ -68,7 +68,7 @@ func fakeRun() marshal.Run {
 
 // boardWorkspace opens a workspace on a fake run the way the real path
 // does: the run's panel is published, the store's decisions are read
-// through the feed, and the workers come from the tracked tmux windows.
+// through the feed, and the workers come from the live worker record.
 func boardWorkspace(t *testing.T) (*Workspace, *fakeDecisions) {
 	t.Helper()
 	w := NewWorkspace(nil, "project", "session")

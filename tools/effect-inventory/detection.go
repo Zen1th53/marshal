@@ -86,7 +86,7 @@ func supportReason(call *ast.CallExpr, imports map[string]string, file, function
 		if len(words) > 0 && (words[0] == "--version" || words[0] == "--help" || words[0] == "doctor" || (words[0] == "exec" && len(words) == 2 && words[1] == "--help")) {
 			return "Version, help or doctor diagnostic probe; no material task execution."
 		}
-		if len(words) > 0 && (words[0] == "has-session" || (words[0] == "session" && len(words) > 1 && words[1] == "list")) {
+		if len(words) > 0 && words[0] == "session" && len(words) > 1 && words[1] == "list" {
 			return "Read-only session status/history query."
 		}
 		if selector != nil && len(call.Args) > 1 {

@@ -13,14 +13,13 @@ import (
 func TestControlCenterOpensWithLiveRuntimeOwner(t *testing.T) {
 	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "1")
 	bin := t.TempDir()
-	for _, name := range []string{"codex", "claude", "opencode", "agy", "tmux"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\necho 'tmux 3.4'\n"), 0700); err != nil {
+	for _, name := range []string{"codex", "claude", "opencode", "agy"} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
 			t.Fatal(err)
 		}
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	t.Setenv("TMUX", "/tmp/owner-test,1,0")
 	repo := cliRepo(t)
 	if _, err := app.Bootstrap(t.Context(), repo.Path()); err != nil {
 		t.Fatal(err)

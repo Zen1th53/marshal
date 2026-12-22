@@ -23,7 +23,7 @@ var CrashReportsValues = []string{CrashReportsAlways, CrashReportsNever, CrashRe
 // CrashReportsPayload describes the data shared with the Cloud.
 const CrashReportsPayload = "Reports include a report ID and signature, the failure kind and error class, " +
 	"the Marshal version, commit, build date, edition and state schema version, OS, CPU type and WSL status, " +
-	"Go and tmux versions, the terminal name, installed provider CLIs and their versions and signed-in status when known, " +
+	"Go version, the terminal name, installed provider CLIs and their versions and signed-in status when known, " +
 	"Marshal function names from the stack, and the time to the minute. Never file paths, error or panic text, code, " +
 	"prompts, transcripts, environment variables, command arguments or the telemetry installation ID."
 

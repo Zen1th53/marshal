@@ -91,7 +91,7 @@ func openInstance(root, id string) (instance, error) {
 func Recording() bool { return ownerInstance.Load() != nil }
 
 // Record accepts a PID from an explicit launch site while that site still
-// owns the child or can revalidate its tmux pane.
+// owns the child.
 func Record(pid int, dir string, stillOwned func() bool) {
 	i := ownerInstance.Load()
 	if i == nil {
@@ -258,7 +258,7 @@ func Reap(ctx context.Context, root string, report io.Writer) error {
 		fmt.Fprintln(report, "Control centre recovery skipped: earlier Board has no verified launch record")
 		return nil
 	}
-	// A replaced tmux session may still be finishing its Board teardown.
+	// An earlier Board may still be finishing its Board teardown.
 	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	err = waitForExit(waitCtx, owner)
 	cancel()

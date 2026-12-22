@@ -434,8 +434,6 @@ func launchTable(name string, layout project.Layout) (what, command string, ok b
 	switch name {
 	case "git":
 		return "Git is missing or not working", setuphint.InstallCommandFor("git"), true
-	case "tmux":
-		return "tmux is missing or older than 3.3a", setuphint.InstallCommandFor("tmux"), true
 	case "repository":
 		return "this folder is not a Git repository with a first commit", `git init && git add -A && git commit -m "first commit"`, true
 	case "pack", "runtime_version", "policy":

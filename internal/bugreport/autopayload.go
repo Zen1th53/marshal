@@ -27,7 +27,6 @@ func AutoPayload(rec FailureRecord) (Payload, error) {
 		Arch:          normaliseArch(env.Arch),
 		WSL:           env.WSL,
 		GoVersion:     normaliseGoVersion(env.GoVersion),
-		TmuxVersion:   token(env.TmuxVersion, 16),
 		TermProgram:   termProgram(env.TermProgram),
 		Providers:     normaliseProviders(env.Providers),
 		Stack:         stack,

@@ -13,10 +13,9 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
-// reportHome is a temporary HOME with no tmux and a cloud endpoint that
+// reportHome is a temporary HOME and a cloud endpoint that
 // fails the test if anything reaches it.
 func reportHome(t *testing.T) (string, *atomic.Int64) {
 	t.Helper()
@@ -32,8 +31,6 @@ func reportHome(t *testing.T) (string, *atomic.Int64) {
 	t.Cleanup(server.Close)
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", server.URL)
 	t.Setenv("MARSHAL_UPDATE_API", server.URL)
-	tmux.SetBinaryMissing(true)
-	t.Cleanup(tmux.ResetBinaryPath)
 	dir := t.TempDir()
 	previous := bugReportDir
 	bugReportDir = func() (string, error) { return dir, nil }
@@ -50,7 +47,7 @@ func mustDir(t *testing.T) string {
 	return dir
 }
 
-func TestReportRunsFromHomeWithoutTmuxDaemonOrNetwork(t *testing.T) {
+func TestReportRunsFromHomeWithoutDaemonOrNetwork(t *testing.T) {
 	for _, endpoint := range []string{"server", "off"} {
 		t.Run(endpoint, func(t *testing.T) {
 			home, hits := reportHome(t)
@@ -78,7 +75,7 @@ func TestReportRunsFromHomeWithoutTmuxDaemonOrNetwork(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if report.Env.TmuxVersion != "" || report.Settings.CloudEndpoint == "" {
+			if report.Settings.CloudEndpoint == "" {
 				t.Fatalf("%+v", report.Env)
 			}
 			if endpoint == "off" && report.Settings.CloudEndpoint != "off" {
