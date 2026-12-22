@@ -111,3 +111,41 @@ func TestScreenShowsTheRuntimeGuard(t *testing.T) {
 		t.Fatalf("runtime cap %d after cooling", n)
 	}
 }
+
+// Reviews of a run that is not dispatching are lowered too, and the screen
+// says so once.
+func TestScreenNotesALoweredReview(t *testing.T) {
+	_, w := settingsWorkspace(t)
+	polling, _ := heatedPolling(t)
+	w.SetPollingService(polling)
+	h := newHostWatcher(nil)
+	h.guard = &hostLaneGuard{sink: workspaceLaneCapSink{w}}
+	w.hostWatch.Store(h)
+	w.mu.Lock()
+	w.state.Marshal = &MarshalPanel{RunID: "R-1", State: marshal.Reviewing, run: marshal.Run{State: marshal.Reviewing}}
+	w.mu.Unlock()
+	service, err := w.marshalServiceForProvider("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	follow := func(times int) {
+		waitGuard(t, "no further reading", func() bool {
+			if latest, ok := polling.Latest(); ok {
+				w.applyObservation(t.Context(), latest, true)
+			}
+			times--
+			return times <= 0 && h.guard.view().Active
+		})
+	}
+	follow(3)
+	if n := service.LaneCap(12); n != 6 {
+		t.Fatalf("review slots %d, want 6", n)
+	}
+	follow(5)
+	w.mu.RLock()
+	lines := strings.Count(w.state.LastOutput, hotLine(6))
+	w.mu.RUnlock()
+	if g := h.snapshot().Guard; g.Lowered != 6 || lines != 1 {
+		t.Fatalf("screen %+v with %d Activity lines, want 6 and one line", g, lines)
+	}
+}

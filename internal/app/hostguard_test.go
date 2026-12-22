@@ -16,7 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
-// hostReading is one second of a recorded machine: a calm 28-thread one with
+// hostReading is one second of a synthetic machine: a calm 28-thread one with
 // 62 GiB unless a case changes a field.
 type hostReading struct {
 	temp, load, busy float64
@@ -66,7 +66,7 @@ func guardRules(s HostGuardState) string {
 	return strings.Join(rules, "+")
 }
 
-func TestHostGuardRecordedCases(t *testing.T) {
+func TestHostGuardSyntheticCases(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	with := func(change func(*hostReading)) hostReading {

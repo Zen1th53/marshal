@@ -205,7 +205,13 @@ func (s workspaceLaneCapSink) Activity(msg string) { s.w.RecordActivity(msg) }
 // the host itself uses its own guard.
 func (w *Workspace) thermalLaneCap(configured int) int {
 	if w.polling.PublishesHost() {
-		return w.polling.HostLaneCap(configured)
+		n := w.polling.HostLaneCap(configured)
+		if h := w.hostWatch.Load(); h != nil && n < configured {
+			// Reviews are lowered too, in any state of the run: the screen
+			// notes each lowered start, not only those of a dispatching run.
+			h.guard.effectiveCap(configured)
+		}
+		return n
 	}
 	if h := w.hostWatch.Load(); h != nil {
 		return h.guard.effectiveCap(configured)
