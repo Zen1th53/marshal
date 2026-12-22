@@ -550,26 +550,32 @@ func (e *Engine) controlTaskLanes(ctx context.Context, parent ExecutionRun, oper
 	}
 	var result error
 	for _, id := range parent.TaskLanes {
-		run, err := e.store.GetRun(ctx, id)
-		if err != nil {
-			result = errors.Join(result, err)
-			continue
+		err := e.controlTaskLane(ctx, parent.RunID, id, operation)
+		// A lane saves its own progress meanwhile. The parent already carries
+		// the order, so the lane may not miss it: read it again.
+		for try := 0; try < 50 && errors.Is(err, ErrRunConflict); try++ {
+			err = e.controlTaskLane(ctx, parent.RunID, id, operation)
 		}
-		if run.ParentRunID != parent.RunID {
-			result = errors.Join(result, ErrRunConflict)
-			continue
-		}
-		if run.State.IsTerminal() || run.State == RunDonePendingVerification {
-			continue
-		}
-		if operation == "interrupt" && run.State != RunRunning ||
-			operation == "pause" && run.State != RunRunning && run.State != RunNeedsApproval {
-			continue
-		}
-		_, err = e.controlRunLocked(ctx, id, operation, run.Version)
 		result = errors.Join(result, err)
 	}
 	return result
+}
+
+func (e *Engine) controlTaskLane(ctx context.Context, parentID, id, operation string) error {
+	run, err := e.store.GetRun(ctx, id)
+	if err != nil {
+		return err
+	}
+	if run.ParentRunID != parentID {
+		return ErrRunConflict
+	}
+	if run.State.IsTerminal() || run.State == RunDonePendingVerification ||
+		operation == "interrupt" && run.State != RunRunning ||
+		operation == "pause" && run.State != RunRunning && run.State != RunNeedsApproval {
+		return nil
+	}
+	_, err = e.controlRunLocked(ctx, id, operation, run.Version)
+	return err
 }
 
 func (e *Engine) SetTaskLaneParent(ctx context.Context, id, base string) error {

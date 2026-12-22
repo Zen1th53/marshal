@@ -206,7 +206,6 @@ func (r *stopContinueRun) start() {
 }
 
 func (r *stopContinueRun) execute(ctx context.Context) (marshal.Run, error) {
-	service := r.runtime.Execution()
 	for {
 		run, err := executeUntilOwnerCard(ctx, r.s, r.id, func(marshal.Task, BriefContext) string { return "do the approved task" })
 		// The governed edition returns the wait for a task's approval as an
@@ -216,24 +215,33 @@ func (r *stopContinueRun) execute(ctx context.Context) (marshal.Run, error) {
 		if !approval || ctx.Err() != nil {
 			return run, err
 		}
-		runs, err := service.ListRuns(ctx)
-		if err != nil {
+		if err = r.approve(ctx); err != nil {
 			return run, err
-		}
-		for _, part := range runs {
-			for _, task := range part.Tasks {
-				if task.State != execution.TaskNeedsApproval {
-					continue
-				}
-				if err = service.Approve(ctx, task.ApprovalID, "operator", "approve the exact task"); err != nil {
-					return run, err
-				}
-			}
 		}
 		if _, err = r.s.Resume(ctx, r.id); err != nil {
 			return run, err
 		}
 	}
+}
+
+// approve grants every waiting task approval, as the Marshal does by itself.
+func (r *stopContinueRun) approve(ctx context.Context) error {
+	service := r.runtime.Execution()
+	runs, err := service.ListRuns(ctx)
+	if err != nil {
+		return err
+	}
+	for _, part := range runs {
+		for _, task := range part.Tasks {
+			if task.State != execution.TaskNeedsApproval {
+				continue
+			}
+			if err = service.Approve(ctx, task.ApprovalID, "operator", "approve the exact task"); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (r *stopContinueRun) waitMidTurn() string {
@@ -280,7 +288,7 @@ func (r *stopContinueRun) wait(what string, ok func() bool) {
 	r.t.Helper()
 	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			r.t.Fatalf("timed out: %s", what)
+			r.t.Fatalf("timed out: %s%s", what, r.attempts())
 		}
 	}
 }
@@ -357,6 +365,12 @@ func mapValues(m map[string]execution.ExecutionRun) []execution.ExecutionRun {
 func (r *stopContinueRun) carryOn() {
 	r.t.Helper()
 	run, err := r.s.Resume(r.ctx, r.id)
+	if err == nil && run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.Code == marshal.CodeApprovalWait {
+		// The stop caught the tasks waiting for their approvals.
+		if err = r.approve(r.ctx); err == nil {
+			run, err = r.s.Resume(r.ctx, r.id)
+		}
+	}
 	if err != nil || run.State == marshal.AwaitingUser {
 		r.t.Fatalf("Continue did not resume the run: %s %+v %v", run.State, run.Pause, err)
 	}

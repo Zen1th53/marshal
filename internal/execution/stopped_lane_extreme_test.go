@@ -6,6 +6,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -120,5 +121,48 @@ func TestExtremeTaskLaneStoppedBeforeItsWorkerStartedOpensAgain(t *testing.T) {
 				t.Fatalf("the finished attempt is %d: %v", got, err)
 			}
 		})
+	}
+}
+
+// laneConflictStore refuses a lane's next writes once as if the lane had
+// saved its own progress in between.
+type laneConflictStore struct {
+	RunStore
+	lane  string
+	armed atomic.Bool
+}
+
+func (s *laneConflictStore) UpdateRun(ctx context.Context, run ExecutionRun) error {
+	if run.RunID == s.lane && run.State == RunPaused && s.armed.CompareAndSwap(true, false) {
+		return ErrRunConflict
+	}
+	return s.RunStore.UpdateRun(ctx, run)
+}
+
+// Stop reaches a lane that saves its progress in the same moment.
+func TestExtremeStopReachesALaneThatSavesMeanwhile(t *testing.T) {
+	e, parent, base := laneFixture(t)
+	lane, err := e.OpenTaskLane(t.Context(), parent.RunID, "task-1", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{parent.RunID, lane.RunID} {
+		run := mustRun(t, e, id)
+		run.State = RunRunning
+		if err := e.store.UpdateRun(t.Context(), run); err != nil {
+			t.Fatal(err)
+		}
+	}
+	store := &laneConflictStore{RunStore: e.store, lane: lane.RunID}
+	store.armed.Store(true)
+	e.store = store
+	if _, err := e.ControlRun(t.Context(), parent.RunID, "interrupt", mustRun(t, e, parent.RunID).Version); err != nil {
+		t.Fatalf("Stop failed: %v", err)
+	}
+	if store.armed.Load() {
+		t.Fatal("the lane's conflict did not happen")
+	}
+	if got := mustRun(t, e, lane.RunID); got.State != RunPaused || !got.StoppedByOperator {
+		t.Fatalf("the lane went on: %s stopped=%v", got.State, got.StoppedByOperator)
 	}
 }
