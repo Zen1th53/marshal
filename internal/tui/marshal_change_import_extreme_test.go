@@ -44,7 +44,7 @@ const (
 // it used to start another run from the target branch and leave the first one
 // open behind it.
 func TestChangeBeforeDeliveryImportsIntoTheSameRun(t *testing.T) {
-	w, _, cfg, _, _ := nativePlanningFixture(t)
+	w, _, cfg, _, goal := nativePlanningFixture(t)
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0700); err != nil {
 		t.Fatal(err)
@@ -89,6 +89,11 @@ func TestChangeBeforeDeliveryImportsIntoTheSameRun(t *testing.T) {
 	w.change.card = &changeCard{runID: runID, applying: true, ownerApplied: true}
 	w.change.mu.Unlock()
 
+	// Changing the goal keeps its ID and raises its revision.
+	goal.DesiredOutcome += ", with the change"
+	if err := w.store.SaveGoalContract(ctx, goal, goal.Revision); err != nil {
+		t.Fatal(err)
+	}
 	read()
 	writeChangePack(t, root, "T1", "T2")
 	if !w.importWatchedMarshalDraft(ctx, m, runID, "codex", changeDraft(changeTaskOne, changeTaskTwo)) {
@@ -104,6 +109,10 @@ func TestChangeBeforeDeliveryImportsIntoTheSameRun(t *testing.T) {
 	got := stored.Value
 	if got.State != marshal.Drafting || !got.AmendmentPendingResume || got.Pause == nil || got.Pause.Code != "owner_change" || got.Tasks[0].State != marshal.Merged {
 		t.Fatalf("the run does not wait with its merged work: %+v", got)
+	}
+	changed, err := w.store.GetPlan(ctx, got.PlanID, got.PlanVersion)
+	if err != nil || changed.Goal.GoalID != goal.ID || changed.Goal.Revision != goal.Revision+1 {
+		t.Fatalf("the changed plan is not bound to the changed goal: %+v %v", changed.Goal, err)
 	}
 	if pending != nil || m.heldCount() != 0 || w.currentChange() != nil {
 		t.Fatalf("the applied change is still open: pending=%v held=%d card=%+v", pending != nil, m.heldCount(), w.currentChange())

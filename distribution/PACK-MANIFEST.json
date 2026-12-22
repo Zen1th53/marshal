@@ -17851,8 +17851,8 @@
     },
     {
       "path": "internal/tui/marshal_change_import_extreme_test.go",
-      "sha256": "7a21348259e783780828f8bf93db1bc38674a52713b7684749cf6a5f70195e13",
-      "bytes": 4419
+      "sha256": "b96bff6605c7f583e47050e3692f96fb3848e3a310b9b67510ac3df67bd66e69",
+      "bytes": 4876
     },
     {
       "path": "internal/tui/marshal_chat_acceptance_test.go",
