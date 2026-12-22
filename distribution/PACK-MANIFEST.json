@@ -2176,13 +2176,13 @@
     },
     {
       "path": "internal/app/control_settings.go",
-      "sha256": "cfb818dd8a826d91ebabeed7cb31e17662f073825e9e7c7ff48b4e9541393cd9",
-      "bytes": 9496
+      "sha256": "3817148aa584ae75f6d91db07c9984e3620f1378557d5b7a74cc0e8fdf6efd73",
+      "bytes": 9594
     },
     {
       "path": "internal/app/control_settings_decisions_test.go",
-      "sha256": "1603cc808ef896f3335976864958fd86acbf1f2968172833f4c748521f56e569",
-      "bytes": 9320
+      "sha256": "773acd31b3722925f2a0a4132f59ebb077aea55b2fec8997315886afaf75abc2",
+      "bytes": 9767
     },
     {
       "path": "internal/app/control_settings_integrity_test.go",

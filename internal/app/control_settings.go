@@ -153,6 +153,9 @@ func settingChoice(d store.SettingDecision, row settingscatalog.Row) control.Set
 	if d.Proposed.State == store.SettingValueSet || d.Proposed.State == store.SettingValueUnset {
 		c.State, c.Value = control.SettingChoiceMade, d.Proposed.Text
 		c.Same = d.Proposed == d.Effective
+		if ownModel {
+			c.Same = d.Proposed.Text == row.Effective // what the owner sees beside it
+		}
 		if settingscatalog.IsWorkerDefaultKey(d.Key) && c.Value == "none" || ownModel && c.Value == "provider default" {
 			c.Value = ""
 			c.Same = c.Same || d.Effective.State == store.SettingValueUnset
