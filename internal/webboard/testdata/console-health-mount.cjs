@@ -27,7 +27,7 @@ function board(hash) {
   shell.insertBefore(get("console-feedback"), get("console-composer"));
   env.loadHealth = async path => {
     p.imports.push(path);
-    const component = read("page/console-health.js").replace(/^export /gm, "");
+    const component = read("page/console-health.js").replace('import "./console-marks.js";', read("page/console-marks.js")).replace(/^export /gm, "");
     const adapter = read("page" + path).replace(/^import .*$/m, "").replace(/^export /gm, "");
     return vm.runInContext("(() => {" + component + "\n" + adapter + "\nreturn {mountConsoleHealth};})()", env);
   };

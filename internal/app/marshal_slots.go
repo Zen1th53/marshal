@@ -130,8 +130,11 @@ func (s *MarshalService) proveWorkerExit(slot marshal.WorkerSlot, h *driver.Hand
 
 // validateSlotResult checks that a result belongs to the exact reservation:
 // same task, attempt, plan and launch, and not superseded by another result.
+// The plan's version may have moved on since: an order added while the worker
+// ran makes a new one. A task whose definition changed loses its launch key, so
+// a matching key still names the work that was reserved.
 func validateSlotResult(run marshal.Run, slot marshal.WorkerSlot, t marshal.Task, exit marshal.StagedExit) error {
-	if slot.TaskID != t.PlanTaskID || slot.Attempt != slotAttempt(t) || slot.PlanID != run.PlanID || slot.PlanVersion != run.PlanVersion || slot.LaunchKey != t.LaunchKey {
+	if slot.TaskID != t.PlanTaskID || slot.Attempt != slotAttempt(t) || slot.PlanID != run.PlanID || slot.PlanVersion > run.PlanVersion || slot.LaunchKey != t.LaunchKey {
 		return fmt.Errorf("%w: result does not match the reservation of launch %s", errWorkerExitHeld, slot.LaunchKey)
 	}
 	if slot.Quarantined || slot.State == marshal.SlotHeld {
@@ -264,8 +267,9 @@ func (s *MarshalService) quarantineStagedExit(ctx context.Context, runID string,
 
 // reconcileWorkerSlots runs once no lifecycle operation is pending. It
 // re-acknowledges released slots and, for slots of workers no longer owned
-// by this process, releases capacity only on proved exit or absence. It
-// never starts effects or advances review.
+// by this process, releases capacity only on proved exit or absence. A worker
+// that exited while its result waits to be read keeps its slot. It never
+// starts effects or advances review.
 func (s *MarshalService) reconcileWorkerSlots(ctx context.Context, runID string, run marshal.Run, rev int64, owned bool) (marshal.Run, int64, error) {
 	if s.LaunchSupervisor == nil || run.Operation != nil || len(run.Slots) == 0 {
 		return run, rev, nil
@@ -279,8 +283,9 @@ func (s *MarshalService) reconcileWorkerSlots(ctx context.Context, runID string,
 			if !slot.Acked {
 				acks = append(acks, slot.LaunchKey)
 			}
-		case owned || slot.State == marshal.SlotStaged:
-			// A live owner's worker or a staged result: its writer decides.
+		case owned || slot.State == marshal.SlotStaged || s.collectingLaunch(runID, *slot):
+			// A live owner's worker, one this process is still collecting, or a
+			// staged result: its writer decides.
 		default:
 			disp, err := s.LaunchSupervisor.Inspect(slot.LaunchKey)
 			if err != nil {

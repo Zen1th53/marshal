@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os/exec"
@@ -73,12 +72,11 @@ func adapterVersionOutput(ctx context.Context, binary string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(cctx, binary, "--version")
-	var out bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &out, &out
-	if err := workerlaunch.Run(cmd); err != nil {
+	out, err := workerlaunch.ProbeCombinedOutput(cmd)
+	if err != nil {
 		return "", err
 	}
-	return out.String(), nil
+	return string(out), nil
 }
 
 func firstLine(s string) string {

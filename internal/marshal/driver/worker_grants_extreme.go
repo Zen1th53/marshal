@@ -37,7 +37,7 @@ func agySettings(r Request, allow []string) []string {
 }
 
 func claudeSettings(r Request, allow []string) []string {
-	rules := permissionRules{Allow: allow, Deny: marshal.ClaudeRootDenyRules()}
+	rules := permissionRules{Allow: allow, Deny: append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...)}
 	for _, d := range r.WorkerReadDirs {
 		path := "/" + filepath.ToSlash(d) + "/**)"
 		rules.Allow = append(rules.Allow, "Read("+path)

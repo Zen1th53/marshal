@@ -18,7 +18,10 @@ import (
 type attnSnapshot struct {
 	observed, needsYou, closed, stopped bool
 	runID, stopNote                     string
-	seen                                map[string]time.Time
+	// waiting is how many decisions wait; exact is false for "at least".
+	waiting int
+	exact   bool
+	seen    map[string]time.Time
 }
 type attnEvent struct{ kind, title, body, runID string }
 type notifier interface {
@@ -32,6 +35,14 @@ type attentionState struct {
 	now      func() time.Time
 	notifier notifier
 	failures map[string]bool
+	program  programState // what the terminal was told last
+}
+
+// replying reports that Marshal worked or answered when it was last looked at.
+func (a *attentionState) replying() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.program.state == "working"
 }
 
 func (w *Workspace) attentionNow() attnSnapshot {
@@ -61,8 +72,12 @@ func attentionEdges(prev, next attnSnapshot, now time.Time) []attnEvent {
 		}
 		out = append(out, attnEvent{kind, title, body, next.runID})
 	}
-	if !prev.needsYou && next.needsYou {
-		add("attention", "Marshal needs you", "The Marshal needs you. Open the Board.")
+	if !prev.needsYou && next.needsYou || next.waiting > prev.waiting {
+		body := "The Marshal needs you. Open the Board."
+		if next.waiting > 0 && next.exact {
+			body = fmt.Sprintf("%d %s", next.waiting, pickWord(next.waiting, "decision waits", "decisions wait"))
+		}
+		add("attention", "Marshal needs you", body)
 	}
 	if !prev.closed && next.closed {
 		add("closed", "Run finished", "The run finished.")
@@ -75,8 +90,13 @@ func attentionEdges(prev, next attnSnapshot, now time.Time) []attnEvent {
 
 func (w *Workspace) attentionPoll(ctx context.Context) {
 	next := w.attentionNow()
+	board := w.boardV2()
+	next.waiting, next.exact = newDecisions(board)
+	program := programStateOf(board)
+	w.terminal.showProgram(program)
 	a := &w.attn
 	a.mu.Lock()
+	a.program = program
 	now := time.Now()
 	if a.now != nil {
 		now = a.now()
@@ -166,8 +186,8 @@ func (w *Workspace) startAttention(ctx context.Context) {
 	}()
 }
 
-// desktopNotifier rings this terminal's bell and leaves desktop notices to the
-// notifier the application chose for this machine.
+// desktopNotifier rings this terminal's bell and raises its notices; where the
+// terminal has none, the notifier the application chose for this machine does.
 type desktopNotifier struct {
 	terminal *Terminal
 	*app.DesktopNotifier
@@ -178,6 +198,19 @@ func (n *desktopNotifier) Bell() error {
 		return n.terminal.Bell()
 	}
 	return nil
+}
+
+// Notify raises one notice: the terminal's own where it is known to have them,
+// else the desktop's.
+func (n *desktopNotifier) Notify(ctx context.Context, title, body string) error {
+	text := body
+	if title == "Run stopped" {
+		text = "The run stopped. " + body
+	}
+	if n.terminal.notice("Marshal: " + text) {
+		return nil
+	}
+	return n.DesktopNotifier.Notify(ctx, title, body)
 }
 
 func attentionPath(root string) string { return filepath.Join(root, statepath.DirName, "notify") }

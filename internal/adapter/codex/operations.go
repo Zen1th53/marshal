@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,11 +36,49 @@ func isNativeIdentifier(value string) bool {
 type DoctorReport struct {
 	OverallStatus string
 	CheckCount    int
+	// NeedAttention counts the checks that are not ok. Attention names them
+	// from Marshal's own list, each name once; a check this list does not
+	// know is only counted, in OtherAttention.
+	NeedAttention  int
+	Attention      []string
+	OtherAttention int
+}
+
+// doctorCheckNames is every name Marshal prints for a check of the native
+// doctor. The report's own words never reach a screen.
+var doctorCheckNames = map[string]string{
+	"installation":                   "installation",
+	"config.load":                    "configuration",
+	"auth.load":                      "auth",
+	"auth.credentials":               "auth",
+	"mcp.config":                     "MCP servers",
+	"terminal.env":                   "terminal",
+	"terminal.title":                 "terminal title",
+	"state.paths":                    "saved state",
+	"state.rollout_db_parity":        "saved conversations",
+	"network.env":                    "network settings",
+	"network.provider_reachability":  "provider connection",
+	"network.websocket_reachability": "live connection",
+	"system.environment":             "system",
+	"system.disk":                    "disk",
+	"git.environment":                "git",
+	"git.worktree.dev_drive":         "git drive",
+	"runtime.provenance":             "runtime",
+	"runtime.search":                 "search",
+	"sandbox.helpers":                "sandbox",
+	"sandbox.filesystem_paths":       "sandbox paths",
+	"security.endpoint":              "endpoint security",
+	"updates.status":                 "updates",
+	"app_server.status":              "app server",
+	"desktop.app.version":            "desktop app",
+	"desktop.app_server.handshake":   "desktop connection",
 }
 
 // Doctor runs the documented read-only Codex health inspection with a bounded
 // context and returns no raw native details. The JSON schema is deliberately
-// treated as untrusted input: only a small status vocabulary and count survive.
+// treated as untrusted input: only a small status vocabulary, counts and names
+// from doctorCheckNames survive. Codex ends with 1 when a check failed, after
+// it has printed the whole report, so that report is read too.
 func Doctor(ctx context.Context, binary string, runner adapter.ProcessRunner) (DoctorReport, error) {
 	if binary == "" || runner == nil {
 		return DoctorReport{}, fmt.Errorf("%w: binary and runner required", model.ErrInvalid)
@@ -47,15 +86,18 @@ func Doctor(ctx context.Context, binary string, runner adapter.ProcessRunner) (D
 	probeCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	result, err := runner.Run(probeCtx, adapter.Command{Path: binary, Args: []string{"doctor", "--json"}})
-	if err != nil || result.ExitCode != 0 || result.TimedOut || result.Cancelled || result.OutputTruncated {
+	if err != nil || result.ExitCode != 0 && result.ExitCode != 1 || result.TimedOut || result.Cancelled || result.OutputTruncated {
 		return DoctorReport{}, fmt.Errorf("%w: native Codex doctor did not complete", model.ErrUnavailable)
 	}
 	var payload struct {
-		OverallStatus string         `json:"overallStatus"`
-		Checks        map[string]any `json:"checks"`
+		OverallStatus string                     `json:"overallStatus"`
+		Checks        map[string]json.RawMessage `json:"checks"`
 	}
 	if err := json.Unmarshal(result.Stdout, &payload); err != nil {
 		return DoctorReport{}, fmt.Errorf("%w: invalid native Codex doctor JSON", model.ErrInvalid)
+	}
+	if result.ExitCode == 1 && len(payload.Checks) == 0 {
+		return DoctorReport{}, fmt.Errorf("%w: native Codex doctor did not complete", model.ErrUnavailable)
 	}
 	status := strings.ToLower(strings.TrimSpace(payload.OverallStatus))
 	switch status {
@@ -63,7 +105,26 @@ func Doctor(ctx context.Context, binary string, runner adapter.ProcessRunner) (D
 	default:
 		status = "unknown"
 	}
-	return DoctorReport{OverallStatus: status, CheckCount: len(payload.Checks)}, nil
+	report := DoctorReport{OverallStatus: status, CheckCount: len(payload.Checks)}
+	for id, raw := range payload.Checks {
+		var check struct {
+			Status string `json:"status"`
+		}
+		// A check whose state cannot be read is not known to be fine.
+		_ = json.Unmarshal(raw, &check)
+		switch strings.ToLower(strings.TrimSpace(check.Status)) {
+		case "ok", "pass", "passed":
+			continue
+		}
+		report.NeedAttention++
+		if name := doctorCheckNames[id]; name == "" {
+			report.OtherAttention++
+		} else if !slices.Contains(report.Attention, name) {
+			report.Attention = append(report.Attention, name)
+		}
+	}
+	slices.Sort(report.Attention)
+	return report, nil
 }
 
 // ModelInfo carries evidenced metadata about an eligible Codex model.
