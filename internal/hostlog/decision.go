@@ -413,6 +413,7 @@ func (l *Decisions) refusal(d *Decision, a *DecisionAnswer, now DecisionFacts) e
 // After any error the choice must not be acted on, even if a later read shows
 // it: a failure during the commit leaves open whether it was recorded.
 func (l *Decisions) Answer(ctx context.Context, a DecisionAnswer, now DecisionFacts) (Decision, error) {
+	ctx = Settling(ctx)
 	err := checkText("surface", a.Surface, maxKind, true)
 	if err == nil && len(a.Message) > maxDecisionText {
 		err = fmt.Errorf("%w: a message of %d bytes is over the limit of %d", ErrInvalid, len(a.Message), maxDecisionText)
@@ -486,6 +487,7 @@ func (l *Decisions) announce(ctx context.Context, tx *sql.Tx, kind string, d Dec
 // a yes nor a no, and it is not for a question that merely waited long. A closed
 // question is left as it is and the reason is returned.
 func (l *Decisions) Withdraw(ctx context.Context, id string) (Decision, error) {
+	ctx = Settling(ctx)
 	var before, after Decision
 	err := l.s.write(ctx, func(tx *sql.Tx) (err error) {
 		if before, err = l.get(ctx, tx, id); err != nil {
@@ -509,6 +511,7 @@ func (l *Decisions) Withdraw(ctx context.Context, id string) (Decision, error) {
 // those of earlier host runs, and those of this run up to the given generation.
 // Marshal's own questions stay open. It returns what it closed.
 func (l *Decisions) EndRequests(ctx context.Context, session string, through uint64) ([]Decision, error) {
+	ctx = Settling(ctx)
 	if through > math.MaxInt64 {
 		return nil, fmt.Errorf("end the provider requests: %w: generation is too large", ErrInvalid)
 	}

@@ -198,6 +198,18 @@ func (s *HostSessions) entry(ctx context.Context, c HostConversation) (entry con
 	if err != nil {
 		return entry, false, err
 	}
+	if first.CutThrough > 0 {
+		left, err := cutSnapshot(ctx, journal, c.ID)
+		if err != nil {
+			return entry, false, err
+		}
+		if entry.Title == "" {
+			entry.Title = control.Text(left.Title)
+		}
+		if !left.Last.IsZero() {
+			entry.UpdatedAt = left.Last
+		}
+	}
 	for _, r := range first.Records {
 		if r.State == "" || r.Carried {
 			continue
@@ -460,7 +472,7 @@ func (s *HostSessions) shown(ctx context.Context, id string) ([]hostlog.Transcri
 			return nil, err
 		}
 		if page.CutThrough > 0 {
-			return nil, ErrTranscriptCut
+			return nil, fmt.Errorf("%w: %w", model.ErrUnavailable, ErrTranscriptCut)
 		}
 		all = append(all, page.Records...)
 		if cursor = page.Next; cursor.Seq >= page.Head || len(page.Records) == 0 {

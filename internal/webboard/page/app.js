@@ -1297,7 +1297,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-marks.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
             if (loadFunctions) return loadConversationScript("/console-functions.js")
