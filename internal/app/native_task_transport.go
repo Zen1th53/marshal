@@ -402,7 +402,7 @@ func (t *NativeTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.
 	n := t.transport
 	n.mu.Lock()
 	record := task.view.Record
-	if task.ownerStopped && err != nil {
+	if task.ownerStopped && task.ended == "stopped" {
 		record.Outcome = NativeStoppedByOperator
 	}
 	n.mu.Unlock()
