@@ -32,7 +32,7 @@ The left end of the status line says where your keys go.
 - `@` followed by a part of a name lists project files. Files that Git ignores are not listed.
 - `/` also lists the provider's own commands, once the provider has named them.
 - `Alt+P` chooses the model, `Shift+Tab` the thinking level and `Alt+M` the mode of this conversation, where the provider offers them. `?` in an empty line shows what it offers.
-- `Esc` stops the running answer where the provider allows it. Workers go on.
+- `Esc` stops the running answer where the provider allows it, and the conversation says "Stopped by you". Workers go on.
 - With an empty line, `↑` and `↓` bring back what you wrote earlier. `PgUp` and `PgDn` scroll the conversation.
 - A line under the conversation names the provider, the folder, the branch and how full the conversation is. `?` stands for a figure Marshal does not have. On a narrow terminal whole parts leave the line.
 
@@ -80,7 +80,7 @@ If the Marshal is still answering, your message [waits](#waiting-messages-and-ea
 
 In Manual, **Functions** (`Ctrl+K` or `Cmd+K` in the message box) lists what you can order now: build, review, merge or return a task, with the build variants. Only the steps the Board offers at that moment are listed. Type to filter, move with the arrow keys and press `Enter` to choose. The order appears in the message box and asks for confirmation before it runs. A return asks for a note first. If the box already holds a draft, finish or clear it first.
 
-The buttons beside it show the work mode and the engine. You can change the mode between goals. **Change model and effort** opens the Web Board's Settings page.
+The buttons beside it show the work mode and the engine. You can change the mode between goals. What you are typing in the terminal at that moment stays, and so does the place you type in. **Change model and effort** opens the Web Board's Settings page.
 
 ### An Auto goal
 
