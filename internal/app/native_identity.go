@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type NativeLaunchOrigin string
@@ -40,6 +41,10 @@ type NativeAgentRecord struct {
 	PanePID         int                    `json:"pane_pid,omitempty"`
 	Supervisor      processgroup.Reference `json:"supervisor"`
 	Outcome         string                 `json:"outcome,omitempty"`
+	// AttemptID names one launch of a task's worker, with or without a
+	// window. Records of earlier versions have none.
+	AttemptID string    `json:"attempt_id,omitempty"`
+	StartedAt time.Time `json:"started_at,omitzero"`
 }
 
 func NativeAgentRecordPath(root, pane string) string {
@@ -76,12 +81,16 @@ func SaveNativeAgentRecord(root, session string, record NativeAgentRecord) error
 	if err != nil {
 		return err
 	}
-	path := NativeAgentRecordPath(root, record.Pane)
+	return writeNativeRecord(NativeAgentRecordPath(root, record.Pane), data)
+}
+
+// writeNativeRecord replaces the private file at path in one step.
+func writeNativeRecord(path string, data []byte) error {
 	dir := filepath.Dir(path)
-	if err = os.MkdirAll(dir, 0700); err != nil {
+	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(dir, ".pane-")
+	file, err := os.CreateTemp(dir, ".record-")
 	if err != nil {
 		return err
 	}

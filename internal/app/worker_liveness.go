@@ -14,11 +14,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/model"
 )
 
-// WorkerBeat is one governed worker attempt this process is running for a
-// Marshal task, as its own heartbeats report it. Started is when the
+// WorkerBeat is one worker attempt this process is running for a Marshal
+// task. A governed worker's own heartbeats report it; a native one is a child
+// of this process and is reported while it has not ended. Started is when the
 // attempt was dispatched; Beat is the latest sign of life: the worker
 // process's last heartbeat, or Started before its first one.
 type WorkerBeat struct {
@@ -86,9 +86,8 @@ type workerAttempt struct {
 	exitedAt   time.Time
 }
 
-// workerBeatRegistry holds the governed worker attempts in flight. Governed
-// workers run as headless processes with no tmux window, so this is the
-// only place the Board can learn that one is alive. Ended attempts are kept
+// workerBeatRegistry holds the worker attempts in flight. A worker may have no
+// window, so this is the only place the Board can learn that one is alive. Ended attempts are kept
 // briefly, without their context, so their exit can be shown.
 type workerBeatRegistry struct {
 	mu    sync.Mutex
@@ -119,17 +118,18 @@ type workerBeatHandle struct {
 	id       uint64
 }
 
-// trackWorker records a governed worker attempt for runID's plan task until
-// the returned function is called. The returned context carries the attempt,
-// so the worker process's heartbeats renew its Beat (beatWorkerRequest).
+// trackWorker records a worker attempt for runID's plan task until the
+// returned function is called. The returned context carries the attempt, so
+// the worker process's heartbeats renew its Beat (beatWorkerRequest). An
+// attempt that already has an ID in ctx keeps it.
 func (r *Runtime) trackWorker(ctx context.Context, runID, taskID, worker string) (context.Context, func()) {
 	if r == nil || runID == "" || taskID == "" {
 		return ctx, func() {}
 	}
 	g := &r.workerBeats
-	attemptID, err := model.NewID("ATTEMPT-")
-	if err != nil {
-		attemptID = ""
+	attemptID := workerAttemptID(ctx)
+	if attemptID == "" {
+		attemptID, _ = newWorkerAttemptID()
 	}
 	g.mu.Lock()
 	now := g.clock()
@@ -271,7 +271,7 @@ func beatWorkerRequest(ctx context.Context, request *adapter.Request) {
 	}
 }
 
-// WorkerBeats lists the governed worker attempts in flight for runID, in
+// WorkerBeats lists the worker attempts in flight for runID, in
 // task order.
 func (r *Runtime) WorkerBeats(runID string) []WorkerBeat {
 	if r == nil {
