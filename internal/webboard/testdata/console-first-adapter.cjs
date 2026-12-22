@@ -226,7 +226,7 @@ async function run() {
   ui = mountConsoleFirstAdapter(slot, {recheck: () => { checks++; return new Promise((_, reject) => { answer = reject; }); }});
   ui.update(live);
   assert.equal(checks, 0);
-  const check = slot.all('button').at(-1);
+  const check = slot.all('button').find(b => b.textContent === 'Check again');
   assert.equal(check.textContent, 'Check again');
   const pressed = check.onclick();
   await check.onclick();

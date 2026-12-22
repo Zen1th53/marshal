@@ -902,8 +902,8 @@ main { max-width: none; padding-inline: var(--space-6); }
 /* Console uses the Board's font stacks and browser theme choice. */
 .console-entry { display:inline-flex; align-items:center; min-height:var(--ctl); }
 #console-shell {
-  --control-edge:light-dark(#858994, #646973);
   --bg:#0b0d11; --panel:#111318; --panel-2:#181a1e; --line:#24272e;
+  --control-edge:light-dark(#858994, #646973);
   --text:#dfe5ec; --muted:#9ba0aa; --accent:#41b8ee; --warn:#edaf34;
   --ok:#4cc38a; --bad:#ff6b70; --add-bg:#12291d; --del-bg:#331517; --ok-bg:#143021;
   /* --line edges containers; a control's edge needs 3:1. */
