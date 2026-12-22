@@ -571,8 +571,8 @@
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "5192ced8645ff8ed8cd6a6ada06e7934009f2ca6e6e55c1ed9915dc779b056cd",
-      "bytes": 52763
+      "sha256": "18c199be0fe97fba8cbc2021fa1452641fc4adbde3177adcc6efefa0c772ff37",
+      "bytes": 53119
     },
     {
       "path": "docs/index.md",
@@ -15981,13 +15981,13 @@
     },
     {
       "path": "internal/tui/board_home.go",
-      "sha256": "6625392a9764fa31ff46fb096052c2705baa332606f0bbfce4033e3be01ab84b",
-      "bytes": 49395
+      "sha256": "84eb7e210eba8512e55b02eef675af1e99b8050580ff832eafeb8ddeb9a00f9c",
+      "bytes": 49388
     },
     {
       "path": "internal/tui/board_home_test.go",
-      "sha256": "0a6fe0efe3887b45f63e71ff63a94b93d7eff429be7e466b1b757ec1934ddb39",
-      "bytes": 18696
+      "sha256": "f01b1f674a45209e4d403bd665032df56331fc8e4a8567c374c9f64902e6924e",
+      "bytes": 20472
     },
     {
       "path": "internal/tui/board_inbox.go",
