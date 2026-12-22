@@ -21,6 +21,7 @@ type terminalWriter struct {
 	mu     sync.Mutex
 	out    io.Writer
 	shut   bool   // the terminal was handed back; what comes now is dropped
+	lent   bool   // another program has the terminal; what comes now is dropped
 	failed int    // writes that found no terminal, in a row
 	lost   func() // called when the terminal is gone
 }
@@ -30,7 +31,7 @@ const lostAfter = 5
 
 func (w *terminalWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
-	if w.shut {
+	if w.shut || w.lent {
 		w.mu.Unlock()
 		return len(p), nil
 	}
@@ -59,7 +60,7 @@ func (w *terminalWriter) handBack(last string) {
 		defer close(done)
 		w.mu.Lock()
 		defer w.mu.Unlock()
-		if !w.shut && last != "" {
+		if !w.shut && !w.lent && last != "" {
 			_, _ = io.WriteString(w.out, last)
 		}
 		w.shut = true
