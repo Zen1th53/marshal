@@ -212,6 +212,11 @@ func NewConfinedOperatorServer(runtime *app.Runtime, host control.Client, creden
 		if err != nil {
 			return nil, err
 		}
+		if manual {
+			// The step belongs to the host. A terminal that is closed while it
+			// waits for the reply does not stop it.
+			ctx = context.WithoutCancel(ctx)
+		}
 		return host.Submit(local.Context(ctx), command)
 	}
 	mux.HandleFunc("POST /v1/operator/submit", s.handle(submit))

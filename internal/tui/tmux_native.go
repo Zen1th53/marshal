@@ -71,6 +71,52 @@ type activeTmuxAgent struct {
 	cleaning        bool
 }
 
+// operatorSession reports whether a is a provider's own window that the owner
+// opened in an older Marshal, not a worker on a task.
+func (a *activeTmuxAgent) operatorSession() bool {
+	return a.role == "worker" && a.taskID == "" && a.launchOrigin == nativeLaunchOperator
+}
+
+// workerWindowOpen reports a worker's window, not the chat and not a session
+// the owner opened.
+func (w *Workspace) workerWindowOpen() bool {
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	for _, a := range w.tmuxActiveWins {
+		if a != nil && a.role != "marshal-chat" && !a.operatorSession() {
+			return true
+		}
+	}
+	return false
+}
+
+// openProviderSessions names the provider sessions the owner opened that
+// are still open, in a stable order.
+func (w *Workspace) openProviderSessions() []string {
+	var names []string
+	w.hand.mu.Lock()
+	if s := w.hand.open; s != nil {
+		names = append(names, s.name)
+	}
+	w.hand.mu.Unlock()
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	for _, a := range w.tmuxActiveWins {
+		if a == nil || !a.operatorSession() {
+			continue
+		}
+		name := strings.TrimSpace(a.label)
+		if name == "" {
+			name = a.provider
+		}
+		if name != "" && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // Automatic setup uses the same launch pipeline as operator commands, but must
 // never select an agent window. Explicit commands use an unmarked context.
 type tmuxBackgroundLaunchKey struct{}

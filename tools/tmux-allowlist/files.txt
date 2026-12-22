@@ -14,8 +14,6 @@ internal/cli/tui_cli.go
 internal/doctor/doctor.go
 internal/tui/board_live.go
 internal/tui/commands_egress.go
-internal/tui/quit_ask.go
 internal/tui/tmux_native.go
 internal/tui/webboard_lanes.go
 internal/tui/workspace.go
-internal/tui/workspace_shutdown.go

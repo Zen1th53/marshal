@@ -6,7 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
@@ -63,115 +65,133 @@ func TestQuitConfirmsWhenNothingRuns(t *testing.T) {
 	}
 }
 
-// Outside tmux nothing keeps running once Marshal ends, so q while work
-// runs offers to leave after work finishes.
-func TestQuitAsksWhileWorkRunsOutsideTmux(t *testing.T) {
+// Work of this very window would end with it, so neither q nor Ctrl+C leaves.
+func TestWindowThatOwnsRunningWorkStays(t *testing.T) {
 	w := quitTestWorkspace(t)
 	addQuitTestWorker(w)
-	ctx := context.Background()
-	if w.handleTerminalKey(ctx, runeKey('q')) {
-		t.Fatal("q quit while a worker runs")
-	}
-	kind, hold := w.quitAsking()
-	if kind != quitAskStop || !hold.working {
-		t.Fatalf("quit question %v %+v, want stop with work running", kind, hold)
-	}
-	if s := quitAskStatus(kind, hold); !strings.Contains(s, leaveAfterWork) || strings.Contains(s, "detach") {
-		t.Fatalf("outside tmux the question offers %q", s)
-	}
-	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc}) {
-		t.Fatal("Esc on the quit question quit")
-	}
-	if got := quitOutput(w); !strings.Contains(got, "Nothing was stopped") {
-		t.Fatalf("Esc answer %q", got)
-	}
-	if kind, _ := w.quitAsking(); kind != quitAskNone {
-		t.Fatal("Esc left the quit question open")
-	}
+	ctx := t.Context()
 	w.handleTerminalKey(ctx, runeKey('q'))
-	if w.handleTerminalKey(ctx, runeKey('s')) {
-		t.Fatal("s alone stopped everything; it only asks again")
+	kind, hold := w.quitAsking()
+	if s := quitAskStatus(kind, hold); kind != quitAskStop || !strings.Contains(s, leaveAfterWork) {
+		t.Fatalf("question %v %q", kind, s)
 	}
 	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) || !w.workRunning() {
-		t.Fatal("the former quit shortcut interrupted work")
+		t.Fatal("Enter ended running work")
+	}
+	if w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlC}) || w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlC}) {
+		t.Fatal("Ctrl+C twice ended running work")
+	}
+	if got := quitOutput(w); got != leaveAfterWork {
+		t.Fatalf("Ctrl+C twice answers %q", got)
 	}
 }
 
-// In tmux, q while work runs asks; Enter (the default) detaches only the
-// terminal that pressed it, the most recent client, and stops nothing.
-func TestQuitDetachIsTheDefaultInTmux(t *testing.T) {
-	for _, key := range []KeyEvent{{Type: KeyEnter}, runeKey('d')} {
-		w := quitTestWorkspace(t)
-		log := quitFakeTmux(t, w, `100\t/dev/ttys001\n`)
-		addQuitTestWorker(w)
-		ctx := context.Background()
-		if w.handleTerminalKey(ctx, runeKey('q')) {
-			t.Fatal("q quit while a worker runs")
-		}
-		kind, hold := w.quitAsking()
-		if kind != quitAskDetach {
-			t.Fatalf("quit question %v, want detach", kind)
-		}
-		if s := quitAskStatus(kind, hold); !strings.Contains(s, "⏎ or d detaches") {
-			t.Fatalf("question %q", s)
-		}
-		if w.handleTerminalKey(ctx, key) {
-			t.Fatalf("%v on the quit question quit", key)
-		}
-		got := readLog(t, log)
-		if !strings.Contains(got, "detach-client -t /dev/ttys001") || strings.Contains(got, "kill-") {
-			t.Fatalf("tmux calls:\n%s", got)
-		}
-		// The detach is said once in Activity; the footer the next
-		// terminal finds on return holds no stale "Detached" line.
-		if !strings.Contains(quitOutput(w), quitDetachedNote) {
-			t.Fatalf("after detach Activity %q", quitOutput(w))
-		}
-		if a := quitAnswer(w); strings.Contains(a, "etach") {
-			t.Fatalf("after detach the footer says %q", a)
-		}
-		if w.commandExitRequested() {
-			t.Fatal("detach asked the workspace to exit")
-		}
+// A provider session the owner opened is no work, but it ends with the window.
+func TestQuitNamesAnOpenProviderSessionNotWork(t *testing.T) {
+	w := quitTestWorkspace(t)
+	w.tmuxMu.Lock()
+	w.tmuxActiveWins["opencode"] = &activeTmuxAgent{id: "opencode", role: "worker", label: "OpenCode", provider: "opencode", launchOrigin: nativeLaunchOperator, paneID: "%9"}
+	w.tmuxMu.Unlock()
+	w.handleTerminalKey(t.Context(), runeKey('q'))
+	kind, hold := w.quitAsking()
+	if s := quitAskStatus(kind, hold); w.workRunning() || kind != quitAskStop || !strings.Contains(s, "Your OpenCode session is still open") {
+		t.Fatalf("question %v %q", kind, s)
 	}
 }
 
-// Leaving with q and Enter while the Marshal chat is open gives the keys back
-// to the chat, after the detach: q is a Board key, so the keys were on the
-// Board, and the next `marshal` used to find them there with the chat on
-// screen. With another terminal still attached the shared focus stays put.
-func TestQuitDetachReturnsKeysToTheOpenChat(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		clients string
-		chat    bool
-		want    bool
-	}{
-		{"chat open, last terminal", `100\t/dev/ttys001\n`, true, true},
-		{"chat open, another terminal stays", `100\t/dev/ttys001\n300\t/dev/ttys002\n`, true, false},
-		{"no chat", `100\t/dev/ttys001\n`, false, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			w := quitTestWorkspace(t)
-			log := quitFakeTmux(t, w, tc.clients)
-			addQuitTestWorker(w)
-			if tc.chat {
-				openQuietChat(w, "codex")
-			}
-			ctx := context.Background()
-			w.handleTerminalKey(ctx, runeKey('q'))
-			if kind, _ := w.quitAsking(); kind != quitAskDetach {
-				t.Fatalf("quit question %v, want detach", kind)
-			}
-			w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter})
-			got := readLog(t, log)
-			if !strings.Contains(got, "detach-client -t ") {
-				t.Fatalf("no detach:\n%s", got)
-			}
-			if focused := w.nativeChatFocused(); focused != tc.want {
-				t.Fatalf("chat has the keys after the detach: %v, want %v", focused, tc.want)
-			}
-		})
+// presenceHost is a host whose work goes on whatever this window does.
+type presenceHost struct {
+	attachedHost
+	seen []control.SessionOperation
+}
+
+func (h *presenceHost) Snapshot(_ context.Context, q control.Query) (control.Snapshot, error) {
+	return control.Snapshot{MarshalExecution: control.MarshalExecutionState{Running: true}}, nil
+}
+
+func (h *presenceHost) SessionOperation(_ context.Context, c control.SessionCommand) (control.SessionReply, error) {
+	if err := c.Validate(); err != nil {
+		return control.SessionReply{}, err
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.seen = append(h.seen, c.Operation)
+	return control.SessionReply{Lease: &control.ClientLease{RenewBefore: time.Now().Add(time.Minute)}}, nil
+}
+
+func (h *presenceHost) presence() (joined, left control.Ref, stops int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, op := range h.seen {
+		switch op := op.(type) {
+		case control.ClientJoined:
+			joined = op.Client
+		case control.ClientLeft:
+			left = op.Client
+		}
+	}
+	return joined, left, len(h.submitted)
+}
+
+// A window attached to a host says that it is there and that it left, shows a
+// work mode chosen elsewhere, and stops nothing when it goes.
+func TestAttachedWindowLeavesTheWorkRunning(t *testing.T) {
+	w, rt := realControlWorkspace(t, "SESSION-leave", false)
+	w.homeBoard = true
+	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
+	w.refreshBoardSettings(t.Context())
+	host := &presenceHost{attachedHost: attachedHost{hub: control.NewHub("epoch", 16)}}
+	w.AttachExecutionClient(host)
+	chatWaitFor(t, "the window to join", func() bool { joined, _, _ := host.presence(); return joined != "" })
+
+	record, err := rt.Store().GetMarshalSettings(t.Context(), rt.ProjectID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Value.WorkMode = marshal.WorkModeManual
+	if _, _, err := rt.Store().CommitMarshalSettings(t.Context(), rt.ProjectID(), record.Value, record.Revision, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	chatWaitFor(t, "the mode chosen elsewhere", func() bool { return w.boardV2().Top.WorkMode == "manual" })
+
+	w.requestQuit(t.Context())
+	kind, hold := w.quitAsking()
+	if s := quitAskStatus(kind, hold); kind != quitAskLeave || !strings.Contains(s, "Work keeps running.") {
+		t.Fatalf("question %v %q", kind, s)
+	}
+	if !answerQuitAfterSettle(t, w) {
+		t.Fatal("Enter did not leave")
+	}
+	w.Close()
+	if joined, left, stops := host.presence(); left != joined || stops != 0 {
+		t.Fatalf("joined as %q, left as %q, %d commands sent", joined, left, stops)
+	}
+}
+
+// The host's Web Board is told at once when a terminal chose the work mode.
+func TestHostFollowsAWorkModeChosenInATerminal(t *testing.T) {
+	w, rt := realControlWorkspace(t, "SESSION-mode", false)
+	withChatHost(t, w)
+	w.refreshBoardSettings(t.Context())
+	started := make(chan struct{})
+	w.workModeHold.pending = append(w.workModeHold.pending, func() { close(started) })
+	record, err := rt.Store().GetMarshalSettings(t.Context(), rt.ProjectID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record.Value.WorkMode = marshal.WorkModeManual
+	if _, _, err := rt.Store().CommitMarshalSettings(t.Context(), rt.ProjectID(), record.Value, record.Revision, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	before := w.boardRevision.Load()
+	w.refreshBoardSettings(t.Context())
+	if w.boardRevision.Load() == before || w.boardV2().Top.WorkMode != "manual" {
+		t.Fatal("the Board's frame is not renewed")
+	}
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the chat that waited for the choice did not start")
 	}
 }
 
@@ -181,32 +201,6 @@ func answerQuitAfterSettle(t *testing.T, w *Workspace) bool {
 		t.Fatal("expected a pending quit question")
 	}
 	return w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter, At: w.quitArm.at.Add(keySettle + confirmPause)})
-}
-
-// A second terminal on the same session is reason enough to ask, even with
-// nothing running: before, q there ended the session under the first
-// terminal too. Detach leaves the other terminal attached.
-func TestQuitAsksWithAnotherTerminal(t *testing.T) {
-	w := quitTestWorkspace(t)
-	log := quitFakeTmux(t, w, `100\t/dev/ttys001\n300\t/dev/ttys002\n`)
-	ctx := context.Background()
-	if w.handleTerminalKey(ctx, runeKey('q')) {
-		t.Fatal("q quit with another terminal attached")
-	}
-	kind, hold := w.quitAsking()
-	if kind != quitAskDetach || hold.working || hold.others != 1 {
-		t.Fatalf("quit question %v %+v, want detach for one other terminal", kind, hold)
-	}
-	if s := quitAskStatus(kind, hold); !strings.Contains(s, "⏎ or d detaches") || !strings.Contains(s, "closes the Board in the other terminal too") {
-		t.Fatalf("question %q", s)
-	}
-	if answerQuitAfterSettle(t, w) {
-		t.Fatal("detach exited the workspace")
-	}
-	got := readLog(t, log)
-	if !strings.Contains(got, "detach-client -t /dev/ttys002") || strings.Contains(got, "detach-client -t /dev/ttys001") {
-		t.Fatalf("detached the wrong terminal:\n%s", got)
-	}
 }
 
 // Ctrl+C closes the quit question without quitting.
@@ -246,28 +240,6 @@ func TestQuitQuestionIgnoresMouse(t *testing.T) {
 	}
 	if kind, _ := w.quitAsking(); kind == quitAskNone {
 		t.Fatal("a mouse report closed the quit question")
-	}
-}
-
-// A provider session the owner opened (F9 OpenCode) is not work: q asks,
-// since quitting closes it, but names it instead of "Work is still
-// running", which the owner read with 0 workers on the Board.
-func TestQuitNamesAnOpenProviderSessionNotWork(t *testing.T) {
-	w := quitTestWorkspace(t)
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["opencode"] = &activeTmuxAgent{id: "opencode", role: "worker", label: "OpenCode", provider: "opencode", launchOrigin: nativeLaunchOperator, paneID: "%9"}
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%1"}
-	w.tmuxMu.Unlock()
-	if w.workRunning() {
-		t.Fatal("an open provider session and the chat count as work running")
-	}
-	if w.handleTerminalKey(context.Background(), runeKey('q')) {
-		t.Fatal("q quit at once with an open provider session")
-	}
-	kind, hold := w.quitAsking()
-	s := quitAskStatus(kind, hold)
-	if strings.Contains(s, "Work is still running") || !strings.Contains(s, "Your OpenCode session is still open.") {
-		t.Fatalf("quit question %q", s)
 	}
 }
 
@@ -320,26 +292,5 @@ func TestReleaseQuitDialogOwnsNativeChatKeys(t *testing.T) {
 	}
 	if tr.count() != 0 || w.chat.view.Text() != "" {
 		t.Error("quit input reached the chat")
-	}
-}
-
-func TestReleaseQuitDialogCapturesTmuxKeys(t *testing.T) {
-	w := quitTestWorkspace(t)
-	addQuitTestWorker(w)
-	log := quitFakeTmux(t, w, "")
-	w.tmuxMarshalPaneID = "%3"
-	w.requestQuit(t.Context())
-	argv := readLog(t, log)
-	for _, want := range []string{
-		"d send-keys -t %3 d", "Enter send-keys -t %3 Enter",
-		"Any send-keys -t %3 Escape", "@marshal_modal_key_table",
-	} {
-		if !strings.Contains(argv, want) {
-			t.Errorf("quit dialog routed no %q to the Board:\n%s", want, argv)
-		}
-	}
-	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEsc})
-	if got := readLog(t, log); !strings.Contains(got, "set-option -u -t $1 @marshal_modal_key_table") {
-		t.Fatalf("cancelling did not restore tmux input:\n%s", got)
 	}
 }

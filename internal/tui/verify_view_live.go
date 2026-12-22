@@ -40,6 +40,9 @@ func (v workspaceVerify) ReturnTask(ctx context.Context, task, reason string) (s
 	if v.w.cmd == nil {
 		return "", errors.New("no command handler")
 	}
+	if answer, err, handled := v.w.cmd.inHost(ctx, "/marshal return "+task+" "+reason); handled {
+		return answer, err
+	}
 	return v.w.cmd.handleMarshal(ctx, []string{"return", task, reason})
 }
 

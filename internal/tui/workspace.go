@@ -56,8 +56,14 @@ type Workspace struct {
 	deferredRecover  sync.Once
 	executionClient  control.Client
 	hostCodexAccount codexAccountClient
-	hostCodexMu      sync.Mutex
-	hostCodexNotice  string
+	// A window attached to a host (client_state.go), and the host's side of it.
+	hostClientOnce  sync.Once
+	hostClient      control.Ref
+	attached        attachedState
+	hostCommands    hostCommands
+	hostWriter      *hostViewWriter
+	hostCodexMu     sync.Mutex
+	hostCodexNotice string
 
 	settingNotices map[string]bool
 	// marshalLive is marshal once it exists, for lock-free readers.
@@ -164,8 +170,6 @@ type Workspace struct {
 	quitAsk               quitAskKind
 	quitAskHold           quitHold
 	quitArm               keyArm
-	quitKeyTable          string
-	quitKeySession        string
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -198,7 +202,7 @@ type Workspace struct {
 	webActing             atomic.Bool
 	commandWG             sync.WaitGroup
 	commandCancelMu       sync.Mutex
-	commandCancel         context.CancelFunc
+	commandCancel         context.CancelCauseFunc
 	commandQueueMu        sync.Mutex      // guards commandQueue and the hand-off of commandBusy
 	commandQueue          []queuedCommand // owner commands waiting for the ordinary lane
 	completionProbeBusy   atomic.Bool
@@ -1022,7 +1026,11 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 		w.terminal.LeaveAltScreen()
 		w.terminal.Restore()
 		w.reportActiveTmuxSessions()
-		fmt.Fprintln(w.out, "Exiting MARSHAL terminal workspace. Any durable session data is preserved.")
+		if w.attachedWindow() {
+			fmt.Fprintln(w.out, LeftHostNote)
+		} else {
+			fmt.Fprintln(w.out, "Exiting MARSHAL terminal workspace. Any durable session data is preserved.")
+		}
 	}()
 	// Quitting ends the tmux session MARSHAL made for this workspace, after
 	// Close below has stopped the workers and the dock returned the chat.
@@ -1371,7 +1379,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		// always says so.
 		if w.commandBusy.Load() {
 			dropped := w.clearCommandQueue()
-			w.cancelCommand()
+			w.cancelCommandFor(errOwnerCancelled)
 			switch {
 			case dropped == 1:
 				w.RecordActivity("Cancelled the running command; 1 queued command was dropped.")
@@ -1384,6 +1392,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		}
 		if !w.interruptArmed {
 			w.interruptArmed = true
+			w.renderFullView()
+			return false
+		}
+		if why := w.leaveRefused(); why != "" {
+			w.interruptArmed = false
+			w.setOutput(why, false)
 			w.renderFullView()
 			return false
 		}
@@ -1981,10 +1995,7 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 	} else {
 		w.recordChatEvents(boardCommandStartEventFrom(src, w.redactedLabel(label)))
 	}
-	commandCtx, cancel := context.WithTimeout(parent, commandTimeout)
-	w.commandCancelMu.Lock()
-	w.commandCancel = cancel
-	w.commandCancelMu.Unlock()
+	commandCtx, cancel := w.commandContext(parent, commandTimeout)
 	w.commandRunning.Store(&label)
 	started := w.workers.start(commandCtx, &w.commandWG, func(ctx context.Context) {
 		defer cancel()
@@ -3159,11 +3170,25 @@ func (w *Workspace) requestRepaint() {
 	}
 }
 
-func (w *Workspace) cancelCommand() {
+// commandContext is the context of the command that holds the lane;
+// cancelCommandFor ends it.
+func (w *Workspace) commandContext(parent context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx, stop := context.WithCancelCause(parent)
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	w.commandCancelMu.Lock()
+	w.commandCancel = stop
+	w.commandCancelMu.Unlock()
+	return ctx, func() { cancel(); stop(nil) }
+}
+
+func (w *Workspace) cancelCommand() { w.cancelCommandFor(nil) }
+
+// cancelCommandFor ends the running command and says why, nil for no reason.
+func (w *Workspace) cancelCommandFor(cause error) {
 	w.commandCancelMu.Lock()
 	defer w.commandCancelMu.Unlock()
 	if w.commandCancel != nil {
-		w.commandCancel()
+		w.commandCancel(cause)
 	}
 }
 

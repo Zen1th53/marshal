@@ -90,17 +90,26 @@ func (d *hostedDriver) followTurnLocked(o chattransport.Observation) {
 			}
 		}
 		if u := o.Usage; u != nil {
-			d.usage = &control.UsageReading{OutputTokens: u.OutputTokens, At: at}
-			if u.ModelMs != nil {
-				took := time.Duration(*u.ModelMs) * time.Millisecond
-				d.usage.ModelTime = &took
-			}
+			d.usage = usageReading(u, at)
 		}
 	case chattransport.EventExit:
 		if d.turn != nil && d.turn.state == hostedTurnRunning {
 			d.turn.state = hostedTurnInterrupted
 		}
 	}
+}
+
+// usageReading gives what a turn used its wire form; nil stays unknown.
+func usageReading(u *chattransport.Usage, at time.Time) *control.UsageReading {
+	if u == nil {
+		return nil
+	}
+	out := &control.UsageReading{OutputTokens: u.OutputTokens, At: at}
+	if u.ModelMs != nil {
+		took := time.Duration(*u.ModelMs) * time.Millisecond
+		out.ModelTime = &took
+	}
+	return out
 }
 
 func (d *hostedDriver) now() chattransport.Facts {

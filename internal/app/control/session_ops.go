@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path"
@@ -547,6 +548,10 @@ type sessionOperationSpec struct {
 	answered func(SessionReply) bool
 }
 
+// ErrNoSessionOperations says that the process that holds the project carries
+// out no session operations at all. Nothing was run.
+var ErrNoSessionOperations = errors.New("no session operations")
+
 var sessionOperations = func() map[string]sessionOperationSpec {
 	const inSession, inProject, repeatable, once = true, false, true, false
 	done := func(SessionReply) bool { return true }
@@ -702,6 +707,9 @@ type JournalPage struct {
 	Records []JournalRecord
 	Head    uint64
 	Next    JournalCursor
+	// Generation is the newest provider process of the conversation. It can be
+	// ahead of the records: a process that has just started has said nothing.
+	Generation uint64 `json:",omitempty"`
 	// Queue is the waiting messages at the same moment, nil when not known.
 	Queue *MessageQueue
 }
@@ -723,6 +731,11 @@ type JournalRecord struct {
 	Plan       []PlanStep
 	Failed     bool `json:",omitempty"`
 	Shortened  bool `json:",omitempty"` // the end of the text was left out
+	// OtherModel is on a session record: from here on another model answers than
+	// before in the same process.
+	OtherModel bool `json:",omitempty"`
+	// Usage is on a result: what that turn took. Nil when it is not known.
+	Usage *UsageReading `json:",omitempty"`
 }
 
 // PlanStep is one step of the provider's plan or to-do list.

@@ -12,7 +12,7 @@ features:
       - internal/board/vm/console.go
       - internal/board/vm/accounts.go
       - internal/chattransport/claude.go
-      - internal/usage/turn_rate.go
+      - internal/tui/console_chat_speed.go
       - internal/tui/boardv2_collect_marshal.go
       - internal/marshal/driver/turn_usage.go
       - internal/tui/console_worker_rate.go
@@ -30,9 +30,8 @@ features:
       - internal/tui.TestPTYConsoleMetrics
       - internal/board/vm.TestConsoleTokens
       - internal/board/vm.TestConsoleLimitsAndResets
-      - internal/usage.TestClaudeTurnsKeepTheLastTenReplies
       - internal/chattransport.TestClaudeMeasuresRepliesPerProcess
-      - internal/tui.TestMarshalRateOfTheStructuredChat
+      - internal/tui.TestSpeedOfAHostedConversation
       - internal/marshal/driver.TestNativeUsageCountsEveryModelCall
       - internal/tui.TestConsoleWorkerRatePublication
       - internal/tui.TestConsoleLimitsAccounts
