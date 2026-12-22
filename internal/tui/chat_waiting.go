@@ -241,7 +241,7 @@ func (w *Workspace) leftWaiting(ctx context.Context, conversation string) string
 	if n == 0 {
 		return ""
 	}
-	told := fmt.Sprintf("%d %s you wrote %s in the conversation you left and %s not sent. /view chat pending shows %s.",
+	told := fmt.Sprintf("%d %s you wrote %s in the earlier conversation and %s not sent. /view chat pending shows %s.",
 		n, pickWord(n, "message", "messages"), pickWord(n, "stays", "stay"), pickWord(n, "was", "were"), pickWord(n, "it", "them"))
 	w.RecordActivity(told)
 	return told

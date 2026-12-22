@@ -379,6 +379,11 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	if err := saveChatBinding(root, chatBinding{Conversation: view.ConversationID(), Provider: provider, Binary: binary, Args: args, Env: plannerCodexEnv(nil, codexHomeFromEnv(root, env)), SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
 		w.RecordActivity("Marshal chat binding: " + err.Error())
 	}
+	// A held message is not carried into the conversation that follows a mode or
+	// provider change.
+	if told := w.leftWaiting(ctx, saved.Conversation); told != "" {
+		w.memoryAnswer(told, false)
+	}
 	if told := w.earlierChatNote(view.ConversationID()); told != "" {
 		note = told
 		if saved.Conversation == "" {
@@ -1393,6 +1398,7 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 			before := loadChatBinding(root).Conversation
 			out, err := w.openHostChat(ctx, true)
 			if err != nil {
+				w.leftWaiting(ctx, before)
 				return out, err
 			}
 			return w.withLeftWaiting(ctx, out, before), nil
@@ -1407,6 +1413,7 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		}
 		out, err := w.startViewedChat(ctx)
 		if err != nil {
+			w.leftWaiting(ctx, before)
 			return out, err
 		}
 		return w.withLeftWaiting(ctx, out, before), nil

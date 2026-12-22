@@ -144,6 +144,7 @@ func (w *Workspace) changeConversation(ctx context.Context, session string, op c
 	}
 	if w.attachedWindow() && reply.Session != nil {
 		if err := w.waitForConversation(ctx, string(reply.Session.Session)); err != nil {
+			w.leftWaiting(ctx, before)
 			return "", err
 		}
 	}
