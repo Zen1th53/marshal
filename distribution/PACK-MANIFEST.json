@@ -9741,8 +9741,8 @@
     },
     {
       "path": "internal/constitution/marshal_protocol.go",
-      "sha256": "557de140380de97139cb7025d8c8914851376fc406243b42bf5f6dbb9a592aa0",
-      "bytes": 37354
+      "sha256": "aea0d7c20385db375aabdf1f97ce151ce09c6b5f0b02a339fb4845bbaad51914",
+      "bytes": 37665
     },
     {
       "path": "internal/constitution/marshal_protocol_test.go",
@@ -18741,8 +18741,8 @@
     },
     {
       "path": "internal/tui/chat_session_binding.go",
-      "sha256": "d3796540fb81fb99002438e37a1ab2ce7c810fa5cdef35b14ff9d4575cb3d530",
-      "bytes": 10775
+      "sha256": "0e513d335cc09410c203f221884938fd8fa909590640fdd9f0b8ac74ef947314",
+      "bytes": 11162
     },
     {
       "path": "internal/tui/chat_slash.go",
@@ -19476,13 +19476,13 @@
     },
     {
       "path": "internal/tui/earlier_chat.go",
-      "sha256": "6150c811d2dd57e502aefb4e33c87001878c6a71eb9393eaf9a71193954ce3b2",
-      "bytes": 4038
+      "sha256": "c09349022f8c812e7f3b52e3160b89c25fe814937fd56e3058a3573afed8a26d",
+      "bytes": 4713
     },
     {
       "path": "internal/tui/earlier_chat_test.go",
-      "sha256": "798291b886fa6cce9ef3c101041a2bb65eebeb396eeccac5fdb1a86da399684f",
-      "bytes": 3041
+      "sha256": "a4da751f010286051a208d259aba279a3e4fb558094a946bd99a83365c0c1985",
+      "bytes": 4174
     },
     {
       "path": "internal/tui/earlier_work_extreme_test.go",
