@@ -136,6 +136,18 @@ func (r *Runtime) closeOrphanProcess05Lane(ctx context.Context, run marshal.Run,
 	return err
 }
 
+// taskExecutionID is the canonical run the task's current attempt ran in: its
+// lane in a parallel plan, "" when the attempt has none, else the root.
+func taskExecutionID(root execution.ExecutionRun, run marshal.Run, task marshal.Task) string {
+	if !run.Process05Parallel {
+		return root.RunID
+	}
+	if id := execution.TaskLaneID(root.RunID, task.PlanTaskID, taskLaneRework(task)); root.TaskLanes[task.PlanTaskID] == id {
+		return id
+	}
+	return ""
+}
+
 // retireInterruptedLane moves the task past its closed, interrupted
 // attempt: the next dispatch opens the following lane.
 func retireInterruptedLane(t *marshal.Task) { t.LaneReworkBase++ }

@@ -4223,6 +4223,16 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			if j := run.SlotIndex(t.LaunchKey); j >= 0 && run.Slots[j].Active() {
 				return run, errWorkerExitHeld
 			}
+			if how := s.stoppedAttemptOf(ctx, run, *t); how != attemptNotStopped {
+				if err = s.restartStoppedTask(ctx, runID, run, rev, i, how); err != nil {
+					return run, err
+				}
+				run, rev, err = s.load(ctx, runID)
+				if err != nil {
+					return run, err
+				}
+				continue
+			}
 			if freed, err := s.freeStrandedManualBuild(ctx, runID, run, t.PlanTaskID); err != nil {
 				return run, err
 			} else if freed {

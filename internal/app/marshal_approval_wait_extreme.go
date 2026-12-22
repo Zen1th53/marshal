@@ -98,6 +98,11 @@ func (r *Runtime) wirePrivateProcess05Wait(s *MarshalService) {
 			return false, execution.ErrRunConflict
 		}
 		if actual.ParentRunID != "" {
+			// Stop paused the whole run: the task keeps waiting until it goes
+			// on, whatever became of its approval. That is no conflict.
+			if parent, err := service.GetRun(ctx, actual.ParentRunID); err == nil && parent.State == execution.RunPaused && parent.TaskLanes[task.PlanTaskID] == executionID {
+				return true, nil
+			}
 			if err := service.Engine().ValidateTaskLaneBinding(ctx, executionID); err != nil {
 				return false, err
 			}
@@ -383,6 +388,9 @@ func (s *MarshalService) pausePrivateProcess05Waits(ctx context.Context, runID s
 	run, rev, err := s.load(ctx, runID)
 	if err != nil || !parallelProcess05Waits(run) || run.State == marshal.AwaitingUser {
 		return false, err
+	}
+	if s.pauseHolds(runID, run) && s.process05Paused != nil && s.process05Paused(ctx, run) {
+		return false, nil // the owner's stop holds the run, not an approval
 	}
 	if cleared, err := s.clearExpiredProcess05Waits(ctx, runID, run, rev); cleared || err != nil {
 		return cleared, err

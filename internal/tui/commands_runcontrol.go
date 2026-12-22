@@ -501,7 +501,14 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 		if run.State == marshal.Closed || run.State == marshal.Drafting {
 			return "", errPausedRunChanged
 		}
-		return w.marshalResume(ctx)
+		if err := h.resumeStoppedParts(ctx, cardRun); err != nil {
+			return "", err
+		}
+		reply, err := w.marshalResume(ctx)
+		if err == nil {
+			h.forgetStop(cardRun)
+		}
+		return reply, err
 	}
 	// The writer's Stop fence also lets an owner recover a stopped run
 	// after reopening the Board.
@@ -584,6 +591,14 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	if resumedMarshal != "" {
 		return resumedMarshal, nil
 	}
+	// A retry or a move after Stop answers the pause, so nothing above
+	// names the run as stopped although its execution was: with its parts
+	// resumed, the run itself goes on too.
+	if slices.ContainsFunc(stoppedRuns, func(part execution.ExecutionRun) bool { return executesRun(part, run) }) &&
+		run.State != marshal.AwaitingUser && run.State != marshal.Closed && run.State != marshal.Drafting &&
+		service != nil && service.ActiveExecution(runID) == "" {
+		return w.marshalResume(ctx)
+	}
 	if changed {
 		return "Continuing work stopped here.", nil
 	}
@@ -596,6 +611,84 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 		}
 	}
 	return "There is no work stopped here to continue.", nil
+}
+
+// executesRun reports whether part is an execution of the Marshal run's plan.
+func executesRun(part execution.ExecutionRun, run marshal.Run) bool {
+	return run.Process05Bound && part.PlanID == run.PlanID && part.PlanVersion == run.PlanVersion
+}
+
+// resumeStoppedParts takes back the owner's Stop for runID before a retry, a
+// move or a card resumes it: the execution parts Stop paused become ready and
+// its hold on new work ends. Otherwise the resumed run finds its own
+// execution stopped and cannot start the task. It changes nothing for a run
+// that was not stopped.
+func (h *CommandHandler) resumeStoppedParts(ctx context.Context, runID string) error {
+	w := h.ws
+	if isAutomaticProposalContext(ctx) || w.runtime == nil {
+		return nil
+	}
+	run, err := w.runtime.Marshal().Snapshot(ctx, runID)
+	if errors.Is(err, model.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	a, parts, err := h.sessionRuns(ctx)
+	if err != nil {
+		return err
+	}
+	var stopped []execution.ExecutionRun
+	for _, part := range parts {
+		if !part.StoppedByOperator || part.State != execution.RunPaused || !executesRun(part, run) {
+			continue
+		}
+		if runsExecuting(a)(part.RunID) {
+			return errors.New("workers are still stopping; Continue is available after they settle")
+		}
+		stopped = append(stopped, part)
+	}
+	if err := h.controlExecutionRuns(ctx, a, stopped, "resume", execution.RunPaused); err != nil {
+		return err
+	}
+	if m := w.marshalSession(); m.pausedFor(runID) {
+		m.releaseDispatch()
+	}
+	return nil
+}
+
+// forgetStop drops what Stop remembered of runID once the run goes on by
+// another way than Continue. The caller holds workControlMu.
+func (h *CommandHandler) forgetStop(runID string) {
+	if h.stoppedMarshal == runID {
+		h.stoppedMarshal = ""
+	}
+	if h.stoppedDispatch == runID {
+		h.stoppedDispatch = ""
+	}
+}
+
+// resumeAfterDecision resumes the run once the owner retried or moved a task.
+func (w *Workspace) resumeAfterDecision(ctx context.Context) error {
+	m := w.marshalSession()
+	m.mu.Lock()
+	runID := m.runID
+	m.mu.Unlock()
+	if runID == "" || w.cmd == nil {
+		_, err := w.marshalResume(ctx)
+		return err
+	}
+	w.cmd.workControlMu.Lock()
+	defer w.cmd.workControlMu.Unlock()
+	if err := w.cmd.resumeStoppedParts(ctx, runID); err != nil {
+		return err
+	}
+	if _, err := w.marshalResume(ctx); err != nil {
+		return err
+	}
+	w.cmd.forgetStop(runID)
+	return nil
 }
 
 // Continue re-admits reversible Manual work from the attempt that Stop

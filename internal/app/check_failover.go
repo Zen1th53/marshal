@@ -288,9 +288,9 @@ const DeliveryNotDelivered = "not_delivered"
 // A stopped run is one no execution drives any more (the owner stopped it, or
 // it waited for the owner's Accept and the owner chose to close): its state
 // is one of the carried-out states and no worker of it is still live. The
-// merged work stays on the run's integration branch (named in the result),
-// the target branch is untouched and a new goal can start. It returns the
-// integration branch and the target branch for the message to the owner.
+// work stays where it is (named in the result), the target branch is
+// untouched and a new goal can start. It returns the integration branch, ""
+// when nothing was merged, and the target branch.
 func (s *MarshalService) CloseUndelivered(ctx context.Context, runID string) (integration, target string, err error) {
 	closed, err := s.CloseUndeliveredDetail(ctx, runID)
 	return closed.Integration, closed.Target, err
@@ -299,7 +299,10 @@ func (s *MarshalService) CloseUndelivered(ctx context.Context, runID string) (in
 // UndeliveredClose is what closing a run without delivering left behind.
 type UndeliveredClose struct {
 	// Integration is the run's integration branch: it keeps the merged work.
+	// It is "" when nothing was merged.
 	Integration string
+	// Work is every place that holds work of the run.
+	Work marshal.UndeliveredWork
 	// Target is the branch the run would have delivered to; it is unchanged.
 	Target string
 	// WithdrawnRevision is the architecture revision whose Accept the run's
@@ -344,7 +347,8 @@ func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID strin
 	if err = unfinishedMarshalOperation(run); err != nil {
 		return out, err
 	}
-	out.Integration = integrationBranch(runID, run)
+	out.Work = s.findUndeliveredWork(ctx, runID, run)
+	out.Integration = out.Work.Integration
 	out.Target = run.TargetRef
 	reason := "the owner closed the run before delivery"
 	if run.Pause != nil {
@@ -353,6 +357,7 @@ func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID strin
 	run.State = marshal.Closed
 	run.Pause = nil
 	run.DeliveryKind = DeliveryNotDelivered
+	run.Undelivered = &out.Work
 	ctx = context.WithoutCancel(ctx)
 	if err = s.save(ctx, runID, run, rev); err != nil {
 		return out, err
@@ -361,8 +366,11 @@ func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID strin
 		_, _ = s.runtime.CloseRunApprovals(ctx, runID, run, "marshal run closed without delivery", s.clock())
 	}
 	data := map[string]any{
-		"role": "owner", "reason": OwnerClosedReason, "summary": "The owner closed the run without delivering. The work stays on " + out.Integration + ".",
-		"detail": boundedRedacted(reason, runNoticeDetailLimit), "integration_branch": out.Integration, "counted": false,
+		"role": "owner", "reason": OwnerClosedReason, "summary": "The owner closed the run without delivering. " + out.Work.Sentences(),
+		"detail": boundedRedacted(reason, runNoticeDetailLimit), "work_place": out.Work.Short(), "counted": false,
+	}
+	if out.Integration != "" {
+		data["integration_branch"] = out.Integration
 	}
 	// Closed at its final check or stopped earlier: the revision drafted
 	// for this run's goal no longer waits for the owner either way.
