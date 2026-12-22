@@ -2835,6 +2835,16 @@
       "bytes": 1140
     },
     {
+      "path": "internal/app/host_attachments.go",
+      "sha256": "24084c54d790f083647991bd755991a6bda500b170d6105cad7678dca6a17671",
+      "bytes": 10371
+    },
+    {
+      "path": "internal/app/host_attachments_test.go",
+      "sha256": "0d6e4bb8a6c95199af9dd2ca53c9bc829c68953ac0c2e963c26810b1b5ee80f3",
+      "bytes": 7162
+    },
+    {
       "path": "internal/app/host_authority_default.go",
       "sha256": "4917724c385ff0fc223ba5b9336609fb6435bbb9dd2f91e91d1cb638e8275395",
       "bytes": 260
@@ -2908,6 +2918,16 @@
       "path": "internal/app/host_execution.go",
       "sha256": "859305f734356cfd8f22e208823afb668d1fcc5f81bb967a196c6bca63c5c277",
       "bytes": 265
+    },
+    {
+      "path": "internal/app/host_files.go",
+      "sha256": "d3ea37d83d67c21ff110db630d97a262fe3de6514e502e9c057875a6dec60c44",
+      "bytes": 17874
+    },
+    {
+      "path": "internal/app/host_files_test.go",
+      "sha256": "3a9d79c15a79bcb2f8c3c238404847a56f93ef09705f03e0e2e9ff8bc9b4a57f",
+      "bytes": 14488
     },
     {
       "path": "internal/app/host_goal_proposal_extreme.go",
@@ -25331,8 +25351,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "02ca039e9e8e8e6c63e63f5f36dbb4254acbce3e70ceb4ecf153a12e7714c510",
-      "bytes": 702145
+      "sha256": "3a2b74d996d3e4593e2f8e3398729abb7da6bd0cfcfde5a08f725f255fbb8f2f",
+      "bytes": 702865
     },
     {
       "path": "tools/extreme/prq/main_default.go",
