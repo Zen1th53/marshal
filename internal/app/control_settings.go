@@ -24,7 +24,8 @@ const (
 )
 
 // readControlSettings is what Settings shows. Beside the source of a value it
-// says what Marshal would choose and why; nothing there can be applied.
+// says whether it is pinned, and what Marshal would choose and why; nothing
+// there can be applied.
 func readControlSettings(ctx context.Context, st *store.Store, projectID, root string) (settingscatalog.Snapshot, error) {
 	snapshot, err := readSettingRows(ctx, st, projectID, root)
 	if err != nil {
@@ -34,14 +35,34 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 	if err != nil {
 		return settingscatalog.Snapshot{}, err
 	}
+	pins, known, err := settingPins(ctx, st, projectID, snapshot.Changes)
+	if err != nil {
+		return settingscatalog.Snapshot{}, err
+	}
+	describe := func(key string) string {
+		choice := choices[key]
+		if known[key] {
+			// The log says whose the value was at the last look; this is now.
+			choice.Owner = ""
+		}
+		pin, text := pins[key], choice.Text()
+		if pin != "" && text != "" {
+			return pin + " · " + text
+		}
+		return pin + text
+	}
 	for i := range snapshot.Rows {
 		row := &snapshot.Rows[i]
-		text := choices[row.Key].Text()
+		text := describe(row.Key)
 		// Settings shows a model and its effort as one row, the model's.
 		if provider, ok := strings.CutSuffix(row.Key, "-model"); ok {
-			if effort := choices[provider+"-effort"].Text(); effort != "" {
+			effort := describe(provider + "-effort")
+			if text != "" && (effort != "" || pins[row.Key] != "") {
+				text = "model: " + text
+			}
+			if effort != "" {
 				if text != "" {
-					text = "model: " + text + " · "
+					text += " · "
 				}
 				text += "effort: " + effort
 			}

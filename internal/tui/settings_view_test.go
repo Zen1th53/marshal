@@ -367,7 +367,7 @@ func TestSettingsReadbackShowsCanonicalValueAndUnits(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := w.marshalSettings(t.Context(), nil)
-	if err != nil || !strings.Contains("\n"+out+"\n", "\nrework-limit 3 attempts · project · project · next run\n") {
+	if err != nil || !strings.Contains("\n"+out+"\n", "\nrework-limit 3 attempts · project · project · pinned: you set this value · next run\n") {
 		t.Fatalf("readback: %s %v", out, err)
 	}
 }
