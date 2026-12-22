@@ -33,7 +33,8 @@ type NativeTransport struct {
 	observers     sync.WaitGroup
 	tasks         map[string]*nativeTask
 	chat          *nativeConversation
-	sessions      *HostSessions // of a host that has none of its own
+	left          *leftConversation // for the next conversation
+	sessions      *HostSessions     // of a host that has none of its own
 }
 
 // nativeConversation is the Marshal's conversation of this host.
@@ -45,13 +46,22 @@ type nativeConversation struct {
 	cleanup  func()
 }
 
+// leftConversation is the conversation that a change of the work mode ended.
+type leftConversation struct {
+	session *HostSession
+	level   startedWith // confirmed owner choice at the mode change
+	turn    string      // the turn that was cut off, as the transcript has it, or empty
+}
+
 // HostChatLaunch is a prepared start of the Marshal's conversation. The table of
 // providers decides what comes of it, so its ID and Role are not read.
 type HostChatLaunch struct {
 	HostLaunch
 	// Conversation is the host's ID of the conversation that was open last, or
 	// empty. It is continued only when ProviderSession continues the same session
-	// of the provider, or when that conversation has no session yet.
+	// of the provider, or when that conversation has no session yet. Otherwise the
+	// one that opens goes on with it: it repeats its turns and the provider is
+	// told about them.
 	Conversation string
 	// WorkMode is the project's work mode that everything in this launch was
 	// prepared for, or empty when that is not certain; see ChatWorkMode.
@@ -143,7 +153,23 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 	if err != nil {
 		return nil, false, err
 	}
-	l.ID = sessions.continued(l)
+	n.mu.Lock()
+	left := n.left
+	n.mu.Unlock()
+	if l.ID = sessions.continued(l); left != nil && l.ID == left.session.ID() && l.ProviderSession == "" {
+		l.ID = "" // the provider never named it, so it cannot go on
+	}
+	l.Follows = sessions.followed(l)
+	if l.Follows == "" && left != nil && l.ID != left.session.ID() {
+		l.Follows = left.session.ID()
+	}
+	if left != nil && l.Provider == left.session.provider {
+		// A replacement can itself be resumed on the next mode change.
+		// Never transfer a choice to a different saved conversation.
+		if l.ID == left.session.ID() || l.ID == "" && l.Follows == left.session.ID() {
+			l.restartLevel = left.level
+		}
+	}
 	session, fresh, err := sessions.start(ctx, l.HostLaunch)
 	if err != nil {
 		if session != nil && fresh {
@@ -156,7 +182,11 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 	if fresh {
 		n.chat.cleanup, n.chat.workMode = l.Cleanup, l.WorkMode
 	}
+	n.left = nil
 	n.mu.Unlock()
+	if fresh && l.Follows != "" {
+		session.takeWaiting(ctx, l.Follows)
+	}
 	view := newHostChat(session)
 	if fresh {
 		view.since = 0 // a message that waited may have been answered already
@@ -205,24 +235,61 @@ func (s *HostSessions) continued(l HostChatLaunch) string {
 	return id
 }
 
+// followed is the Marshal's conversation that was open last, when the launch goes
+// on with it in another one: the provider changed, or it cannot continue its own
+// session. It is empty when the launch names none, as for a new conversation.
+func (s *HostSessions) followed(l HostChatLaunch) string {
+	before, ok := s.conversation(l.Conversation)
+	if !ok || before.ID == l.ID || before.Role == HostRoleSession || s.isOpen(before.ID) {
+		return ""
+	}
+	return before.ID
+}
+
 // StopNativeChat ends the Marshal's conversation: its provider process and what
 // that was started with. The history and the waiting messages stay.
 func (n *NativeTransport) StopNativeChat() error {
+	_, err := n.stopChat("")
+	return err
+}
+
+// StopNativeChatForMode is StopNativeChat because the work mode changed to mode.
+// An answer to the owner that is being written is cut off, and the journal says
+// so. The conversation that is opened next shows it too, and takes the messages
+// that waited. cut reports that there was such an answer.
+func (n *NativeTransport) StopNativeChatForMode(mode string) (cut bool, err error) {
+	return n.stopChat(mode)
+}
+
+func (n *NativeTransport) stopChat(mode string) (cut bool, err error) {
 	n.chatMu.Lock()
 	defer n.chatMu.Unlock()
 	n.mu.Lock()
 	chat := n.chat
+	if mode == "" {
+		n.left = nil
+	}
 	n.mu.Unlock()
 	if chat == nil {
-		return nil
+		return false, nil
 	}
-	var err error
 	if open, gone := chat.sessions.Session(chat.session.ID()); gone == nil && open == chat.session {
+		if mode != "" {
+			left := &leftConversation{session: chat.session, turn: chat.session.cutOff(mode)}
+			if d, ok := chat.session.driver.(*hostedDriver); ok {
+				left.level = d.ownerLevel()
+			}
+			cut = left.turn != ""
+			n.mu.Lock()
+			n.left = left
+			n.mu.Unlock()
+		}
 		err = chat.sessions.CloseSession(chat.session.ID())
 	}
 	n.forget(chat)
-	return err
+	return cut, err
 }
+
 func (n *NativeTransport) Close() error {
 	n.mu.Lock()
 	if n.closed {

@@ -331,6 +331,9 @@ func (s *MCPService) PersistPlanningDraft(ctx context.Context, launch MCPLaunch,
 		draft.Plan.ArchitectureAtDelivery = settings.Value.EffectiveWorkMode() == marshal.WorkModeAuto
 		budget = settings.Value.Budget
 		run, err = service.StartPlanningFromDraft(fenced, runID, goal.OriginalRequest, draft, budget)
+		if err == nil {
+			service.recordManualWorkerNotes(draft)
+		}
 		return err
 	})
 	return run, warnings, err

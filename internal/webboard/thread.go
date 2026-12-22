@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
@@ -17,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/memo"
 	"github.com/Zen1th53/marshal/internal/redaction"
 )
 
@@ -26,6 +28,8 @@ type Thread struct {
 	Resync    bool         `json:"resync"`
 	Truncated bool         `json:"truncated"`
 	Turns     []ThreadTurn `json:"turns"`
+	// Note is one line for the owner about a conversation without turns.
+	Note string `json:"note,omitempty"`
 }
 
 type ThreadTurn struct {
@@ -38,6 +42,13 @@ type ThreadTurn struct {
 	// words of QueuedMessage.State. "uncertain" means that nobody knows whether
 	// it arrived; State is "interrupted" then, which alone does not say so.
 	Delivery string `json:"delivery,omitempty"`
+	// Cut says that the work mode changed while the answer was written, and
+	// Advice what the owner can do. State is "interrupted" then.
+	Cut    string `json:"cut,omitempty"`
+	Advice string `json:"advice,omitempty"`
+	// After is a line below the turn: here another provider went on with the
+	// conversation, and this is what it was told.
+	After string `json:"after,omitempty"`
 }
 
 type ThreadBlock struct {
@@ -48,10 +59,14 @@ type ThreadBlock struct {
 	vm.BlockDetail
 }
 
+// threadKinds are the rows a page gets.
+var threadKinds = []chattransport.EventKind{chattransport.EventText, chattransport.EventToolUse, vm.BlockNote, vm.BlockToolGroup}
+
 const (
-	threadDisplayBytes  = 4096
-	threadIdentityLimit = 8192      // a full replay of tool calls holds thousands
-	threadContextBytes  = 32 * 1024 // match the projection's detection budget
+	threadDisplayBytes  = 4096                     // of a prompt, a tool name or a line of detail
+	threadTextBytes     = 128 << 10                // the longest answer the host's journal keeps
+	threadIdentityLimit = 8192                     // a full replay of tool calls holds thousands
+	threadContextBytes  = threadTextBytes + 32<<10 // match the projection's detection budget
 	threadFrameBytes    = 256 * 1024
 )
 
@@ -65,6 +80,7 @@ type ThreadSource struct {
 	Records   []vm.ThreadRecord
 	Truncated bool
 	Secrets   []string
+	Note      string // see Thread.Note
 
 	// First is how many records of the conversation are before Records. With it
 	// a row keeps its key when older ones leave.
@@ -142,7 +158,7 @@ func (s *Server) readThread() (out *Thread) {
 		return nil
 	}
 	start := time.Now()
-	if t.last != nil && t.session == src.Session && slices.Equal(t.secrets, src.Secrets) &&
+	if t.last != nil && t.last.Note == src.Note && t.session == src.Session && slices.Equal(t.secrets, src.Secrets) &&
 		(t.version == src.Version || start.Before(t.next)) {
 		return t.last
 	}
@@ -151,7 +167,7 @@ func (s *Server) readThread() (out *Thread) {
 	} else if out = s.threadWindow(src, append([]string{}, src.Secrets...)); out == nil {
 		out = &Thread{Available: true, Truncated: true, Turns: []ThreadTurn{}}
 	}
-	out.Truncated = out.Truncated || src.Truncated
+	out.Truncated, out.Note = out.Truncated || src.Truncated, src.Note
 	out.fit()
 	t.last, t.session, t.version, t.secrets = out, src.Session, src.Version, slices.Clone(src.Secrets)
 	t.about = conversationForFrame(src)
@@ -167,7 +183,7 @@ func (out *Thread) fit() {
 	for i := len(out.Turns) - 1; i >= 0; i-- {
 		size += len(out.Turns[i].Prompt)
 		for _, b := range out.Turns[i].Blocks {
-			size += len(b.Text)
+			size += len(b.Text) + len(b.Detail)
 		}
 		if size > threadFrameBytes && i < len(out.Turns)-1 {
 			out.Turns = out.Turns[i+1:]
@@ -222,6 +238,15 @@ type threadSource struct {
 	complete bool
 	stream   strings.Builder
 	overflow bool
+	answer   bool
+}
+
+// limit is how long the text can be on the page.
+func (s *threadSource) limit() int {
+	if s != nil && s.answer {
+		return threadTextBytes
+	}
+	return threadDisplayBytes
 }
 
 // The VM labels turns with t followed by the first owner sequence.
@@ -264,7 +289,7 @@ func threadSources(snapshot vm.Thread, records []vm.ThreadRecord) map[uint64]*th
 			case chattransport.EventToolUse:
 				src.text = e.ToolName
 			case chattransport.EventTextDelta, chattransport.EventText:
-				src.message = e.MessageID
+				src.message, src.answer = e.MessageID, true
 				pending[key] = src
 			}
 		}
@@ -301,6 +326,7 @@ func (s *Server) mapThread(source string, snapshot vm.Thread, secrets, identitie
 func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, identities []string, sources map[uint64]*threadSource) *Thread {
 	source := src.Session
 	known := threadKnown{ids: append([]string{source}, identities...), secrets: secrets}
+	known.key = memo.Of(append(append([]string{strconv.Itoa(len(known.ids))}, known.ids...), secrets...)...)
 	out := &Thread{Resync: snapshot.Resync, Truncated: snapshot.Truncated, Turns: []ThreadTurn{}}
 	if !snapshot.Available || len(snapshot.Turns) == 0 {
 		if snapshot.Resync {
@@ -338,8 +364,16 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 			Prompt: out.maskField(t.Prompt, sources[seq], known, secrets, snapshot.Truncated),
 			Blocks: []ThreadBlock{},
 		}
+		row.TurnFigures = t.TurnFigures
+		row.Model = out.maskField(t.Model, nil, known, secrets, false)
 		if seq != 0 {
 			row.Delivery = src.Delivery[src.First+seq]
+		}
+		if t.After != "" {
+			row.After = out.maskField(t.After, nil, known, secrets, false)
+		}
+		if t.Cut != "" {
+			row.Cut, row.Advice = t.Cut, vm.CutOffAdvice
 		}
 		blocks := make(map[uint64]bool)
 		partial := snapshot.Truncated || out.Resync || t.State != vm.ThreadComplete
@@ -355,7 +389,7 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 				out.Truncated = true
 				break
 			}
-			if b.ID == 0 || blocks[b.ID] || (b.Kind != chattransport.EventText && b.Kind != chattransport.EventToolUse) {
+			if b.ID == 0 || blocks[b.ID] || !slices.Contains(threadKinds, b.Kind) {
 				out.Truncated = true
 				continue
 			}
@@ -372,17 +406,24 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 					groups[origin.message] = g
 				}
 				g.indices = append(g.indices, len(row.Blocks))
-				g.fields = append(g.fields, out.normalize(b.Text))
+				g.fields = append(g.fields, out.normalize(b.Text, origin.limit()))
 				g.inputs = append(g.inputs, origin)
 				g.pending = g.pending || !origin.complete
 			} else {
+				if b.Kind == vm.BlockNote || b.Kind == vm.BlockToolGroup {
+					origin = nil // the words are Marshal's
+				}
 				text = out.maskField(b.Text, origin, known, secrets, b.Kind == chattransport.EventText && partial)
 			}
+			detail := b.BlockDetail
+			detail.Detail = out.maskField(detail.Detail, nil, known, secrets, false)
 			row.Blocks = append(row.Blocks, ThreadBlock{
 				ID:    s.threadKey(source, name, strconv.FormatUint(src.First+b.ID, 10)),
 				Kind:  string(b.Kind),
 				State: threadState(b.State, b.Kind, out.Resync || row.State != "running"),
 				Text:  text,
+
+				BlockDetail: detail,
 			})
 		}
 		for _, g := range groups {
@@ -428,7 +469,7 @@ func threadState(state vm.ThreadState, kind chattransport.EventKind, inactive bo
 	case vm.ThreadQueued, vm.ThreadRunning, vm.ThreadStreaming:
 		if !inactive && (kind == "" && state != vm.ThreadStreaming ||
 			kind == chattransport.EventText && state == vm.ThreadStreaming ||
-			kind == chattransport.EventToolUse && state == vm.ThreadRunning) {
+			kind != chattransport.EventText && kind != "" && state == vm.ThreadRunning) {
 			return string(state)
 		}
 	}
@@ -462,10 +503,10 @@ func threadSplitHomes(text string, rows []string, masked []byte) {
 	}
 }
 
-func (out *Thread) normalize(text string) string {
+func (out *Thread) normalize(text string, limit int) string {
 	// Reject oversized inputs before scanning. ProjectThread already caps
 	// each field, so an oversized value did not come from that projection.
-	if len(text) > threadDisplayBytes || !utf8.ValidString(text) {
+	if len(text) > limit || !utf8.ValidString(text) {
 		out.Truncated = true
 		return ""
 	}
@@ -475,10 +516,15 @@ func (out *Thread) normalize(text string) string {
 var threadControlSequence = regexp.MustCompile(`(?:\x1b\[|\x{9b})[0-?]*[ -/]*(?:[@-~]|$)`)
 
 func (out *Thread) maskField(text string, src *threadSource, known threadKnown, secrets []string, partial bool) string {
-	field := out.normalize(text)
+	field := out.normalize(text, src.limit())
 	if src == nil {
+		if field == "" {
+			return ""
+		}
 		// Projection-only callers have no original offsets.
-		return out.display(maskThreadText(redaction.Private(field), known, partial), secrets)
+		return out.remember(known, partial, false, []string{field}, func(out *Thread) []string {
+			return []string{out.display(maskThreadText(redaction.Private(field), known, partial), secrets, threadDisplayBytes)}
+		})[0]
 	}
 	fields := []string{field}
 	out.maskFields(fields, []*threadSource{src}, known, secrets, partial, partial)
@@ -488,6 +534,45 @@ func (out *Thread) maskField(text string, src *threadSource, known threadKnown, 
 // Detect on both sides of each original boundary before clipping, sanitizing
 // or replacing any matches. Only bytes from the verified display can survive.
 func (out *Thread) maskFields(fields []string, sources []*threadSource, known threadKnown, secrets []string, partial, clipped bool) {
+	input := slices.Clone(fields)
+	for _, src := range sources {
+		input = append(input, src.text, fmt.Sprint(src.complete, src.overflow, src.answer, src.stream.Len() != 0))
+	}
+	copy(fields, out.remember(known, partial, clipped, input, func(out *Thread) []string {
+		masked := slices.Clone(fields)
+		out.maskSources(masked, sources, known, secrets, partial, clipped)
+		return masked
+	}))
+}
+
+// Masking for the page costs as much as the projection's own, and a page gets
+// the whole conversation again for every few words of an answer. The rows that
+// did not change come from here.
+var threadMasked = memo.New[threadShown](16 << 20)
+
+type threadShown struct {
+	texts     []string
+	truncated bool
+}
+
+func (out *Thread) remember(known threadKnown, partial, clipped bool, input []string, mask func(*Thread) []string) []string {
+	key := memo.Of(append(input, string(known.key[:]), fmt.Sprint(partial, clipped, out.Resync))...)
+	shown, ok := threadMasked.Get(key)
+	if !ok {
+		own := Thread{Resync: out.Resync}
+		shown.texts = mask(&own)
+		shown.truncated = own.Truncated
+		size := 0
+		for _, s := range shown.texts {
+			size += len(s)
+		}
+		threadMasked.Put(key, shown, size)
+	}
+	out.Truncated = out.Truncated || shown.truncated
+	return shown.texts
+}
+
+func (out *Thread) maskSources(fields []string, sources []*threadSource, known threadKnown, secrets []string, partial, clipped bool) {
 	original := make([]string, len(fields))
 	for i, src := range sources {
 		// A malformed observation can stop the VM before a later delta
@@ -514,7 +599,7 @@ func (out *Thread) maskFields(fields []string, sources []*threadSource, known th
 	for i, field := range fields {
 		raw := original[i]
 		part := display[:len(field)]
-		threadApplyMask(part, field, raw, masked[:len(raw)])
+		threadApplyMask(part, field, raw, masked[:len(raw)], sources[i].limit())
 		if clipped || !sources[i].complete && partial {
 			clear(part[len(field)-threadSuffix(field, known):])
 		}
@@ -526,7 +611,7 @@ func (out *Thread) maskFields(fields []string, sources []*threadSource, known th
 	// the wire limit after all substitutions, including marker expansion.
 	display = maskThreadText(strings.Join(fields, ""), known, partial)
 	for i, field := range fields {
-		fields[i] = out.display(display[:len(field)], secrets)
+		fields[i] = out.display(display[:len(field)], secrets, sources[i].limit())
 		display = display[len(field):]
 	}
 }
@@ -537,7 +622,7 @@ var threadPlaceholder = regexp.MustCompile(`\[redacted\]|` + regexp.QuoteMeta(re
 // can change length or remove a quote. Withhold the changed region instead
 // of searching for a missing delimiter in the following projected block.
 // A clipped display has no trustworthy right anchor.
-func threadApplyMask(dst []byte, field, raw string, masked []byte) {
+func threadApplyMask(dst []byte, field, raw string, masked []byte, limit int) {
 	if bytes.IndexByte(masked, 0) < 0 {
 		return
 	}
@@ -563,7 +648,7 @@ func threadApplyMask(dst []byte, field, raw string, masked []byte) {
 	}
 	apply(0, left, 0)
 	end := len(raw)
-	if len(field) <= threadDisplayBytes-utf8.UTFMax && len(raw) <= threadDisplayBytes {
+	if len(field) <= limit-utf8.UTFMax && len(raw) <= limit {
 		for right > left && end > left && field[right-1] == raw[end-1] {
 			right--
 			end--
@@ -622,7 +707,10 @@ var threadMask = regexp.MustCompile("\x00+")
 
 // threadKnown holds the literals a conversation must not show: the chat's own
 // identities and the project's known secrets.
-type threadKnown struct{ ids, secrets []string }
+type threadKnown struct {
+	ids, secrets []string
+	key          memo.Key // of both
+}
 
 // The first letters of an identity, such as the "i" of "item_3", are also
 // the end of an ordinary word. They tell nothing until they are this long.
@@ -646,12 +734,12 @@ func threadCut(text string, values []string, least int) int {
 	return cut
 }
 
-func (out *Thread) display(masked []byte, secrets []string) string {
+func (out *Thread) display(masked []byte, secrets []string, limit int) string {
 	text := threadMask.ReplaceAllString(string(masked), redaction.Marker)
 	text = redaction.RedactContent(text, secrets)
-	if len(text) > threadDisplayBytes {
+	if len(text) > limit {
 		out.Truncated = true
-		text = strings.ToValidUTF8(text[:threadDisplayBytes], "")
+		text = strings.ToValidUTF8(text[:limit], "")
 	}
 	return text
 }

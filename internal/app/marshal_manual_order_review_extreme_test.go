@@ -445,14 +445,13 @@ func TestTerminalFindingReviewWithUnavailableCheck(t *testing.T) {
 	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	// v0.9.11: a review that cannot run says why instead of a "skipped"
-	// reply; here the stage refuses with the check that could not run.
+	// The check could not run: the review goes on and its reply says so.
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
-	if err == nil || !strings.Contains(err.Error(), "check could not run: test -f order-1.txt") || strings.Contains(reply, "advises changes") {
+	if err != nil || !strings.Contains(strings.ToLower(reply), "check not run: test -f order-1.txt") {
 		t.Fatalf("review reply = %q, %v", reply, err)
 	}
-	if _, err := os.Stat(calls); !os.IsNotExist(err) {
-		t.Fatalf("reviewer was called after check launch failure: %v", err)
+	if _, err := os.Stat(calls); err != nil {
+		t.Fatalf("the reviewer was not called: %v", err)
 	}
 }
 

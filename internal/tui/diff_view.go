@@ -32,6 +32,11 @@ type DiffViewer struct {
 	knownSecrets []string
 	scope        string
 	truncated    bool
+	// source and choices are what is shown and what s goes through; no source
+	// is the working tree. switching is set while the next one is read.
+	source    string
+	choices   []app.DiffSource
+	switching bool
 }
 
 // NewDiffViewer creates a new DiffViewer instance for workDir.
@@ -164,6 +169,10 @@ func (dv *DiffViewer) parseDiff(raw string) {
 				path = strings.TrimPrefix(parts[3], "b/")
 			}
 			dv.files = append(dv.files, DiffFile{Path: path})
+			currentFile = &dv.files[len(dv.files)-1]
+		} else if currentFile == nil && strings.HasPrefix(line, "+++ ") {
+			// A patch without Git's own header line.
+			dv.files = append(dv.files, DiffFile{Path: strings.TrimPrefix(strings.TrimPrefix(line, "+++ "), "b/")})
 			currentFile = &dv.files[len(dv.files)-1]
 		} else if strings.HasPrefix(line, "@@") {
 			flushHunk()
@@ -340,7 +349,9 @@ func (dv *DiffViewer) Render(width, height int) []string {
 	}
 	if len(dv.files) == 0 {
 		cleanMsg := "  Working tree is clean (no uncommitted changes)"
-		if dv.scope != "" {
+		if dv.rawMode {
+			cleanMsg = "  No changes"
+		} else if dv.scope != "" {
 			cleanMsg = "  No changes in " + dv.scope + " scope"
 		}
 		lines = append(lines, fmt.Sprintf("%s %s%s",
@@ -351,7 +362,7 @@ func (dv *DiffViewer) Render(width, height int) []string {
 	} else {
 		curr := dv.files[dv.currentFile]
 		fileSummary := fmt.Sprintf("%s  %s  %s",
-			dv.theme.Colorize(dv.theme.Bold, curr.Scope+" — "+curr.Path),
+			dv.theme.Colorize(dv.theme.Bold, strings.TrimPrefix(curr.Scope+" — "+curr.Path, " — ")),
 			dv.theme.Colorize(dv.theme.Success, fmt.Sprintf("+%d", curr.Additions)),
 			dv.theme.Colorize(dv.theme.Danger, fmt.Sprintf("-%d", curr.Deletions)),
 		)
@@ -408,7 +419,7 @@ func (dv *DiffViewer) Render(width, height int) []string {
 	}
 
 	// Footer: ╰─ [n/p] Next/Prev Hunk  [←/→] File  [Esc] Close ───╯
-	footerText := " [n/p] Hunk  [←/→] File  [Esc/q] Close "
+	footerText := " [n/p] Hunk  [←/→] File  [s/S] Source  [Esc/q] Close "
 	footerPad := boxWidth - VisibleLen(footerText) - 2
 	if footerPad < 0 {
 		footerPad = 0

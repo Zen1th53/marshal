@@ -50,6 +50,9 @@ const (
 	EventError EventKind = "error"
 	// EventExit reports that the provider process ended.
 	EventExit EventKind = "exit"
+	// EventHandOver is a line of Marshal's own in a kept conversation: from here
+	// on another provider, or another session of the same one, goes on with it.
+	EventHandOver EventKind = "hand_over"
 )
 
 // Event is one structured conversation event. Text fields are provider
@@ -65,10 +68,83 @@ type Event struct {
 	ToolName  string
 	ToolInput string // bounded, single-line summary of the tool input
 	IsError   bool
+	At        time.Time // when it happened, on an event read from a journal; else zero
 	CostUSD   *float64
 	// Usage is what the turn used, on the result of a transport without a
 	// session driver. A driver has it in its Observation.
 	Usage *Usage
+	EventRecord
+}
+
+// EventRecord is what an event says only for the record of the conversation. Its
+// texts are not masked, so nothing shows them before the record has done that.
+type EventRecord struct {
+	// Note names an EventError that is no failure: Text has its words.
+	Note string
+	// Detail is the whole input of a tool call, in one line.
+	Detail string
+	// Output is the end of what a tool call printed. OutputCut says that there
+	// was more before it.
+	Output    string
+	OutputCut bool
+	// Quiet is of a call that only looks at something: QuietRead or QuietSearch.
+	Quiet string
+	// Answered is the model that answered, on an EventResult. Empty is not known.
+	Answered string
+}
+
+// The values of EventRecord.Quiet.
+const (
+	QuietRead   = "read"
+	QuietSearch = "search"
+)
+
+// The values of EventRecord.Note.
+const (
+	NoteModel   = "model"
+	NoteWarning = "warning"
+	NoteRetry   = "retry"
+	// NoteCompacted can be on a tool call too: the provider makes it to shorten
+	// the conversation.
+	NoteCompacted = "compacted"
+)
+
+const (
+	recordDetail = 16 << 10 // characters
+	recordOutput = 64 << 10 // bytes
+)
+
+// CallRecord is the record of a tool call with this input.
+func CallRecord(input json.RawMessage) EventRecord {
+	return EventRecord{Detail: Summarize(input, recordDetail)}
+}
+
+// LineRecord is the record of a tool call that one line of text describes.
+func LineRecord(text string) EventRecord { return EventRecord{Detail: OneLine(text, recordDetail)} }
+
+// OutputRecord is the record of what a tool call printed. A long output begins
+// at the start of a line, so that no value is cut in half.
+func OutputRecord(text string) EventRecord {
+	text = strings.ToValidUTF8(text, "")
+	if len(text) <= recordOutput {
+		return EventRecord{Output: text}
+	}
+	text = text[len(text)-recordOutput:]
+	_, text, _ = strings.Cut(text, "\n") // one endless line is not kept
+	return EventRecord{Output: text, OutputCut: true}
+}
+
+// DiffBytes is how much of a diff is kept.
+const DiffBytes = 256 << 10
+
+// DiffRecord is the record of a diff. A long one ends after a whole line.
+func DiffRecord(diff string) EventRecord {
+	diff = strings.ToValidUTF8(diff, "")
+	if len(diff) <= DiffBytes {
+		return EventRecord{Output: diff}
+	}
+	diff = diff[:DiffBytes]
+	return EventRecord{Output: diff[:strings.LastIndexByte(diff, '\n')+1], OutputCut: true}
 }
 
 // PermissionAsk is a provider asking whether a tool call may run. ID is

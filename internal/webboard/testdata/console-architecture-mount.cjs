@@ -108,7 +108,7 @@ function page(hash = "#console") {
     const names = path.endsWith("-adapter.js") ? "mountConsoleArchitecture" : "advancedNavigation, architecture";
     return Promise.resolve(vm.runInContext("(() => {" + source + "\nreturn {" + names + "};})()", env));
   };
-  for (const name of ["thread", "composer", "conversation"]) vm.runInContext(read("page/console-" + name + ".js"), env);
+  for (const name of ["marks", "thread-turn", "thread", "composer", "conversation"]) vm.runInContext(read("page/console-" + name + ".js"), env);
   vm.runInContext(read("page/app.js").replaceAll('import("/console-architecture', 'load("/console-architecture')
     .replace(/\}\)\(\);\s*$/, `
       updateConsoleStatus = function () {};

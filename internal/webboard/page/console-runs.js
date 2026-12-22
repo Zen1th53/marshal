@@ -35,7 +35,22 @@ function createConsoleRuns(dependencies) {
     for (const text of entries) list.append(node("li", "", text));
     box.append(node("h4", "", label), list);
   }
-  function time(value) { return value?.startsWith("0001-") ? "" : value; }
+  function instant(value) {
+    return value && !value.startsWith("0001-") ? Date.parse(value) : NaN;
+  }
+  function time(value) {
+    const at = instant(value);
+    if (!Number.isFinite(at)) return "";
+    const date = new Date(at);
+    const day = date.toDateString() === new Date().toDateString() ? "" : date.toLocaleDateString() + " ";
+    return day + date.toTimeString().slice(0, 5);
+  }
+  function attemptTime(a) {
+    const ms = instant(a.finished) - instant(a.started);
+    if (!(ms >= 0)) return join(time(a.started), time(a.finished) && "Finished " + time(a.finished));
+    const elapsed = ms < 100 ? "<0.1 s" : ms < 60000 ? (ms / 1000).toFixed(1) + " s" : ago(Math.floor(ms / 1000));
+    return time(a.started) + ", took " + elapsed;
+  }
 
   const element = node("aside", "console-runs");
   element.hidden = true;
@@ -102,8 +117,8 @@ function createConsoleRuns(dependencies) {
     picture.setAttribute("aria-hidden", "true");
     element.after(picture);
     picture.scrollTop = element.scrollTop;
-    const leave = picture.animate({opacity: [1, 0], transform: ["none", "translateY(16px)"]},
-      {duration: 180, easing: "ease-out", fill: "forwards"});
+    const leave = picture.animate({opacity: [1, 0], transform: ["none", "translateY(100%)"]},
+      {duration: 180, easing: "cubic-bezier(.25,1,.5,1)", fill: "forwards"});
     leave.onfinish = () => picture.remove();
   }
 
@@ -144,28 +159,7 @@ function createConsoleRuns(dependencies) {
     return mark && (mark.word !== "unknown" || state === "unknown") ? mark.glyph + " " + mark.word : state;
   }
 
-  function ago(seconds) {
-    const s = Math.max(0, Math.floor(seconds));
-    return (s >= 60 ? Math.floor(s / 60) + "m " : "") + s % 60 + "s";
-  }
-
-  // What a lane's worker does now, one entry per line. A line with a clock is
-  // [text before, moment, text after]; what is not reported is not said.
-  function activity(l) {
-    const out = [];
-    if (l.doing) out.push([l.doing, l.doingSince || "", ""]);
-    if (l.mayWaitForInput) out.push(["No output for over 2 min; the command may be waiting for input", "", ""]);
-    if (l.retryAt) out.push(["retry", l.retryAt, l.notice ? " · " + l.notice : ""]);
-    else if (l.notice) out.push([l.notice, "", ""]);
-    if (l.todoTotal) out.push([`${l.todoDone || 0} of ${l.todoTotal}` + (l.todoNow ? " · " + l.todoNow : " to-dos done"), "", ""]);
-    if (l.helpers) out.push([l.helpers + (l.helpers === 1 ? " sub-agent" : " sub-agents"), "", ""]);
-    return out;
-  }
-  function clock(before, at) {
-    const now = Date.now(), then = Date.parse(at);
-    if (before === "retry") return then > now ? "retrying in " + ago(Math.ceil((then - now) / 1000)) : "retrying now";
-    return now - then >= 1000 ? " · " + ago((now - then) / 1000) : "";
-  }
+  const {activity, clock} = createConsoleRuns.live;
   function lanesOf(id) {
     return (frame.lanes?.items || []).filter(l => {
       const subject = l.reviewing ? (l.task || "").replace(/^review /, "") : l.task || "";
@@ -173,8 +167,9 @@ function createConsoleRuns(dependencies) {
     });
   }
   // Under the task's title, so that a folded row says it too.
-  function liveLines(row, lanes) {
+  function liveLines(row, lanes, took) {
     const lines = lanes.flatMap(activity);
+    if (took) lines.push([took, "", ""]);
     const key = JSON.stringify(lines);
     if (row.liveKey === key) return;
     row.liveKey = key;
@@ -197,12 +192,17 @@ function createConsoleRuns(dependencies) {
     }
   }
 
-  // The live output is a module of its own, read with the first open sheet.
-  // Without it there is no button.
-  let output = null, asked = false;
+  // The live output and the switch of a diff are modules of their own, read
+  // with the first open sheet. Without them there is no button and no switch.
+  let output = null, looks = null, asked = false;
   function findOutput() {
     if (asked) return;
     asked = true;
+    import("/console-diff.js").then(module => {
+      looks = module;
+      for (const row of rows.values()) row.evidence = undefined; // drawn again, with the switch
+      if (frame && !element.hidden) render();
+    }).catch(() => {});
     import("/console-worker.js").then(module => {
       output = module;
       if (frame && !element.hidden) render();
@@ -243,14 +243,14 @@ function createConsoleRuns(dependencies) {
       const id = historical ? task.id.slice(split + 1) : task.id;
       const attempts = (task.manualAttempts || []).filter(a => a.taskId === id && (!owner || a.runId === owner));
       group(box, "Attempts", attempts.map(a => join(a.stage, a.phase, a.outcome,
-        time(a.started), time(a.finished) && "Finished " + a.finished,
-        time(a.deadline) && "Deadline " + a.deadline)));
+        attemptTime(a),
+        time(a.deadline) && "Deadline " + time(a.deadline))));
     }
     if (!historical) {
       const plan = frame.plan;
       fact(box, "Run plan", join(plan?.title, plan?.accepted));
       group(box, "Stages", plan?.stages?.filter(s => !manual || s.state !== "skipped" || s.note).map(s => join(s.name, s.state, s.note)));
-      group(box, "Board activity", frame.activity?.map(a => join(a.at, a.text, a.detail)));
+      group(box, "Board activity", frame.activity?.map(a => join(time(a.at), a.text, a.detail)));
     }
     return box;
   }
@@ -284,7 +284,7 @@ function createConsoleRuns(dependencies) {
     pre.setAttribute("aria-label", "Reviewed diff");
     pre.hidden = true;
     const pages = [first];
-    let index = -1, next, busy = false;
+    let index = -1, next, busy = false, turn = 0;
     const back = button("", "Previous page", () => load(index - 1));
     const forward = button("", "Open diff", () => load(index + 1));
     back.hidden = true;
@@ -293,6 +293,17 @@ function createConsoleRuns(dependencies) {
     pick.hidden = true;
     let files = [];
     pick.addEventListener("change", () => show(Number(pick.value)));
+    if (looks) {
+      panel.append(looks.diffSwitch(evGet, first, id => {
+        turn++;
+        busy = false;
+        pages.length = 0;
+        pages.push(id);
+        next = undefined;
+        index = -1;
+        load(0);
+      }, "cr-files"));
+    }
     panel.append(note, pick, pre, back, forward);
 
     // show draws one file of the page, at most 2000 lines as elements.
@@ -317,11 +328,11 @@ function createConsoleRuns(dependencies) {
       busy = true;
       panel.setAttribute("aria-busy", "true");
       note.textContent = "Loading diff…";
-      const ticket = generation;
+      const ticket = generation, mine = turn;
       let reply;
       try { reply = await evGet("/api/details/page?id=" + encodeURIComponent(id)); }
       catch (_) { /* Keep transport errors out of the view. */ }
-      if (ticket !== generation || !element.contains(panel)) return;
+      if (ticket !== generation || mine !== turn || !element.contains(panel)) return;
       busy = false;
       panel.setAttribute("aria-busy", "false");
       if (!reply?.ok || typeof reply.d?.text !== "string") {
@@ -481,7 +492,7 @@ function createConsoleRuns(dependencies) {
       }
       workerMeta(row, join(id, task.writer, task.model, task.effort), historical ? null : frame.lanes?.items, id);
       const lanes = historical ? [] : lanesOf(id);
-      liveLines(row, lanes);
+      liveLines(row, lanes, state !== "building" && e && looks?.figures(e));
       outputButtons(row, id, lanes);
     }
     slide(from);
@@ -608,3 +619,31 @@ function createConsoleRuns(dependencies) {
       element.remove();
     }};
 }
+
+// The live line of a worker, which the Tasks view shows as well.
+createConsoleRuns.live = (() => {
+  "use strict";
+  function ago(seconds) {
+    const s = Math.max(0, Math.floor(seconds));
+    return (s >= 60 ? Math.floor(s / 60) + "m " : "") + s % 60 + "s";
+  }
+
+  // What a lane's worker does now, one entry per line. A line with a clock is
+  // [text before, moment, text after]; what is not reported is not said.
+  function activity(l) {
+    const out = [];
+    if (l.doing) out.push([l.doing, l.doingSince || "", ""]);
+    if (l.mayWaitForInput) out.push(["No output for over 2 min; the command may be waiting for input", "", ""]);
+    if (l.retryAt) out.push(["retry", l.retryAt, l.notice ? " · " + l.notice : ""]);
+    else if (l.notice) out.push([l.notice, "", ""]);
+    if (l.todoTotal) out.push([`${l.todoDone || 0} of ${l.todoTotal}` + (l.todoNow ? " · " + l.todoNow : " to-dos done"), "", ""]);
+    if (l.helpers) out.push([l.helpers + (l.helpers === 1 ? " sub-agent" : " sub-agents"), "", ""]);
+    return out;
+  }
+  function clock(before, at) {
+    const now = Date.now(), then = Date.parse(at);
+    if (before === "retry") return then > now ? "retrying in " + ago(Math.ceil((then - now) / 1000)) : "retrying now";
+    return now - then >= 1000 ? " · " + ago((now - then) / 1000) : "";
+  }
+  return {activity, clock};
+})();

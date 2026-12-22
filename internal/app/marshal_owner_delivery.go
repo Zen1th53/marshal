@@ -93,7 +93,8 @@ func (s *MarshalService) beginOwnerDelivery(ctx context.Context, runID string, r
 	}
 	final, integrated := "Final check passed", "Integrated checks passed."
 	if run.FinalCheckSkipped {
-		final, integrated = skippedFinalTests, skippedFinalTests
+		final = finalChecksNotRunText(run)
+		integrated = final
 	}
 	req := permission.Request{
 		OwnerConfirmation: true,

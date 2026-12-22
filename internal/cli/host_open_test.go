@@ -121,6 +121,12 @@ func TestJoinOlderOrOtherwiseHeldProject(t *testing.T) {
 	if err != nil || !ok || !strings.Contains(c.workspaceNotice, "v1.1.0") {
 		t.Fatalf("older host: %v %v %q", ok, err, c.workspaceNotice)
 	}
+	// One that was started by hand does not end by itself, and before 1.1.0 it did
+	// not say its version.
+	c, ok, err = join(legacycentre.Centre{}, hostAttachment{Older: true, ByHand: true}, nil)
+	if err != nil || !ok || !strings.Contains(c.workspaceNotice, "an earlier version") || !strings.Contains(c.workspaceNotice, "stop it where it runs") || strings.Contains(c.workspaceNotice, "five minutes") {
+		t.Fatalf("host started by hand: %v %v %q", ok, err, c.workspaceNotice)
+	}
 	if _, ok, err = join(legacycentre.Centre{}, hostAttachment{Older: true, OlderState: true}, nil); ok || err == nil || !strings.Contains(err.Error(), "Nothing was stopped") {
 		t.Fatalf("host with an earlier format: %v %v", ok, err)
 	}

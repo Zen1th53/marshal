@@ -23,13 +23,14 @@ func sessionOperationSamples(t *testing.T, project string) []control.SessionComm
 	t.Helper()
 	ops := []control.SessionOperation{
 		control.ReadJournal{}, control.ListQueue{}, control.EditQueued{Message: "m", Revision: 1, Text: "text"},
+		control.MoveQueued{First: "a", Second: "b", FirstRevision: 1, SecondRevision: 1}, control.LabelSession{Pinned: new(bool)},
 		control.RemoveQueued{Message: "m", Revision: 1}, control.SendQueuedNow{Message: "m", Revision: 1},
 		control.ContinueQueue{Held: []control.Ref{"m"}}, control.MessageArrived{Message: "m"}, control.SendMessageAgain{Message: "m", NewID: "n"}, control.ReadFacts{},
 		control.ChooseModel{Model: "a"}, control.ChooseLevel{Level: "high"}, control.ChooseMode{Mode: "plan"},
 		control.RunProviderCommand{Command: "compact"}, control.StopTurn{Turn: "t"}, control.AddToTurn{Turn: "t", Message: "m", Text: "text"},
 		control.FindFiles{Query: "a"}, control.PutAttachment{FileName: "a.png", MediaType: "image/png", Data: []byte("x")},
 		control.ListSessions{}, control.NewSession{}, control.ResumeSession{}, control.CopySession{}, control.EndSession{}, control.RewindSession{Turn: "t"},
-		control.ReadWorkerOutput{Worker: "w", Attempt: "1"}, control.OwnerCommand{Client: "c", Command: "run"},
+		control.ReadWorkerOutput{Worker: "w", Attempt: "1"}, control.ReadOutput{Record: 7}, control.OwnerCommand{Client: "c", Command: "run"},
 		control.AnswerCodexCard{Card: "c", Candidate: "b", Choice: control.CodexCardWait},
 		control.BeginSignIn{Client: "c", Provider: "claude"}, control.EndSignIn{Client: "c", Handover: "h"},
 		control.ClientJoined{Client: "c", Kind: control.ClientTerminal}, control.ClientLeft{Client: "c"},

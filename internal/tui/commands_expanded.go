@@ -1290,6 +1290,20 @@ func (h *CommandHandler) handleDiff(ctx context.Context) (string, error) {
 	return h.handleDiffScope(ctx, "")
 }
 
+const diffUsage = "Usage: /diff [staged|unstaged|untracked|branch|turn|<task>|<commit>]"
+
+// handleDiffSource opens the diff view on something other than the working tree.
+func (h *CommandHandler) handleDiffSource(ctx context.Context, name string) (string, error) {
+	id, err := h.ws.diffSourceNamed(ctx, name)
+	if err != nil {
+		return diffUsage + ". " + h.ws.webSecret(err.Error()) + ".", nil
+	}
+	if err := h.ws.openDiffSource(ctx, id, name); err != nil {
+		return "Nothing to show: " + h.ws.webSecret(err.Error()) + ".", nil
+	}
+	return "Diff viewer opened (s: next source, n/p: hunks, Esc or q: close).", nil
+}
+
 func (h *CommandHandler) handleDiffScope(ctx context.Context, scope string) (string, error) {
 	if h.ws.diffViewer == nil {
 		return "Diff viewer unavailable. Open marshal tui in an initialized Git project (marshal init), then retry /diff.", nil

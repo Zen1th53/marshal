@@ -2,14 +2,19 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -46,6 +51,7 @@ type consoleThreadLog struct {
 	mu        sync.Mutex
 	id        uint64
 	epoch     uint64
+	opened    time.Time
 	session   string
 	records   []vm.ThreadRecord
 	version   uint64
@@ -82,6 +88,7 @@ func newConsoleThreadLog() *consoleThreadLog {
 
 func (l *consoleThreadLog) restart() {
 	l.epoch++
+	l.opened = time.Now()
 	l.session = "console-" + strconv.FormatUint(l.id, 10) + "-" + strconv.FormatUint(l.epoch, 10)
 	l.records, l.owner, l.running = nil, map[string]bool{}, ""
 }
@@ -206,6 +213,8 @@ type consoleThreadSnapshot struct {
 	records   []vm.ThreadRecord
 	truncated bool
 
+	opened   time.Time
+	clock    journalTurn
 	held     int // records, without a mark for what is left out
 	hosted   bool
 	delivery map[uint64]string
@@ -217,7 +226,7 @@ func (l *consoleThreadLog) snapshot() consoleThreadSnapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return consoleThreadSnapshot{mark: l.here(), session: l.session, version: l.version, records: l.numbered(), truncated: l.incomplete(),
-		held: len(l.records), hosted: l.hosted, delivery: l.deliveries(), queue: l.queue, facts: l.facts}
+		opened: l.opened, clock: l.turn, held: len(l.records), hosted: l.hosted, delivery: l.deliveries(), queue: l.queue, facts: l.facts}
 }
 
 // consoleThreadTap passes every call through unchanged and records what
@@ -326,12 +335,15 @@ func (w *Workspace) webThread(snap consoleThreadSnapshot) webboard.ThreadSource 
 	src := webboard.ThreadSource{Session: snap.session, Version: snap.version, Records: snap.records,
 		Truncated: snap.truncated, Secrets: w.consoleThreadSecrets()}
 	snap.webConversation(&src)
+	if len(snap.records) == 0 {
+		src.Note = w.earlierChatNote(snap.session)
+	}
 	return src
 }
 
 // consoleThread is one Console session's transcript: the client's scroll
-// and tool expansion over the docked chat's replay. It starts no goroutine
-// or timer; it reads only when the shell calls it.
+// and tool expansion over the docked chat's replay. Tool output is read in the background
+// only when the owner opens a call.
 //
 // The shell owner calls key while the Console has the keyboard (in place of
 // handleNativeChatKey), view when painting the transcript area, notice for
@@ -342,6 +354,7 @@ type consoleThread struct {
 	mu     sync.Mutex
 	scroll console.ThreadScroll
 	expand bool
+	nav    threadNavigation
 	shown  consoleThreadKey
 	layout console.ThreadLayout
 	// sent is the message last submitted here, until it is known whether
@@ -359,6 +372,10 @@ type consoleThreadKey struct {
 	expand              bool
 	secrets             string
 	past                int
+	revision            uint64
+	second              int64
+	run                 string
+	sequence            events.Sequence
 }
 
 func (w *Workspace) newConsoleThread() *consoleThread { return &consoleThread{w: w} }
@@ -369,6 +386,7 @@ func (c *consoleThread) dispose() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.w, c.scroll, c.expand = nil, console.ThreadScroll{}, false
+	c.nav = threadNavigation{}
 	c.shown, c.layout = consoleThreadKey{}, console.ThreadLayout{}
 	c.sent, c.sentMark, c.past = "", consoleThreadMark{}, consolePast{}
 }
@@ -391,15 +409,66 @@ func consoleThreadMask(t vm.Thread, secrets []string) vm.Thread {
 	for i := range t.Turns {
 		turn := &t.Turns[i]
 		turn.Prompt = RedactContent(turn.Prompt, secrets)
+		turn.Engine = RedactContent(turn.Engine, secrets)
+		turn.Model = RedactContent(turn.Model, secrets)
+		turn.After = RedactContent(turn.After, secrets)
+		turn.Cut = RedactContent(turn.Cut, secrets)
 		for j := range turn.Blocks {
 			turn.Blocks[j].Text = RedactContent(turn.Blocks[j].Text, secrets)
+			turn.Blocks[j].Detail = RedactContent(turn.Blocks[j].Detail, secrets)
 		}
 	}
 	return t
 }
 
+// threadMerges projects only the current board's ordered, sequence-deduplicated
+// decisions. A replay starts at attachment, even when it loads older prompts.
+// Keep the line with the turn that preceded the merge as later replies arrive.
+func (s consoleThreadSnapshot) threadMerges(p *MarshalPanel, turns []vm.ThreadTurn, secrets []string) map[string][]string {
+	if p == nil || p.RunID == "" || s.opened.IsZero() || len(turns) == 0 {
+		return nil
+	}
+	var lines map[string][]string
+	for _, e := range p.Board.Events {
+		if e.Type != events.EventTypeMarshalTaskMerged || e.RunID != p.RunID || e.TaskID == "" ||
+			e.At.Before(s.opened) || marshal.IntegrationReusedHead(e) {
+			continue
+		}
+		for i := len(turns) - 1; i >= 0; i-- {
+			t := &turns[i]
+			if t.StartedAt == nil || t.StartedAt.After(e.At) {
+				continue
+			}
+			name := threadMergeName(p, e.TaskID)
+			if lines == nil {
+				lines = make(map[string][]string)
+			}
+			lines[t.ID] = append(lines[t.ID], redactChatText(name, secrets)+" merged")
+			break
+		}
+	}
+	return lines
+}
+
+// Manual order numbers are user-facing. Other task keys are private.
+func threadMergeName(p *MarshalPanel, id string) string {
+	if suffix, ok := strings.CutPrefix(id, "order-"); ok {
+		if n, err := strconv.Atoi(suffix); err == nil && n > 0 && suffix == strconv.Itoa(n) {
+			return id
+		}
+	}
+	for _, task := range p.Board.Tasks {
+		if task.ID == id && task.Title != id {
+			if title := welcomeSafeName(task.Title); title != "" {
+				return title
+			}
+		}
+	}
+	return "Task"
+}
+
 // refresh returns the layout for cols×rows, rebuilt only when the replay,
-// the size, the theme, the expansion or the secrets changed.
+// the board decisions, the size, the theme, the expansion or the secrets changed.
 func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayout {
 	var snap consoleThreadSnapshot
 	if log := w.consoleThreadCurrent(); log != nil {
@@ -408,6 +477,7 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 	secrets := w.consoleThreadSecrets()
 	key := consoleThreadKey{mark: snap.mark, version: snap.version, cols: cols, rows: rows, plain: true, secrets: strings.Join(secrets, "\x00")}
 	w.mu.RLock()
+	panel := w.state.Marshal
 	if th := w.theme; th != nil {
 		key.ascii, key.light, key.plain = !th.Unicode, th.Mode == ThemeLight, th.Mode == ThemeNoColor
 	}
@@ -417,28 +487,76 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 	if was := c.shown.mark; was.log != snap.mark.log || was.epoch != snap.mark.epoch {
 		// Another replay: its turn keys mean other turns.
 		c.scroll, c.expand, c.past = console.ThreadScroll{}, false, consolePast{version: c.past.version + 1}
+		c.nav = threadNavigation{}
+	} else if panel == nil && c.shown.run != "" {
+		// Manual delivery can clear the panel before the closed snapshot
+		// arrives. Remember only this replay's run across that gap.
+		key.run = c.shown.run
+		if last := w.lastRun.Load(); last != nil && last.panel != nil && last.panel.RunID == key.run {
+			panel = last.panel
+		}
+	}
+	if panel != nil {
+		key.run, key.sequence = panel.RunID, panel.Board.Seq
+	}
+	if next := w.nextGoal.Load(); next != nil && next.afterRun == key.run {
+		panel, key.run, key.sequence = nil, "", 0
+	}
+	now := time.Now()
+	key.revision = c.nav.revision
+	if snap.clock.id != "" && snap.clock.times.EndedAt.IsZero() {
+		key.second = now.Unix()
 	}
 	key.expand, key.past = c.expand, c.past.version
 	if c.shown == key {
-		return c.layout
+		return c.layout.WithHelp(c.nav.help(secrets))
 	}
 	thread := vm.ProjectThreadWithSecrets(snap.records, secrets)
 	thread.Truncated = thread.Truncated || snap.truncated
-	thread = consoleThreadPlaces(consoleThreadMask(thread, secrets), snap.mark.n-uint64(snap.held))
+	snap.firstWords(&thread)
+	thread = consoleThreadPlaces(thread, snap.mark.n-uint64(snap.held))
 	c.past.join(&thread, snap.hosted)
-	view := console.ThreadView{Cols: cols, Rows: rows, ASCII: key.ascii, Light: key.light, Plain: key.plain}
+	thread = consoleThreadMask(thread, secrets)
+	view := console.ThreadView{Cols: cols, Rows: rows, ASCII: key.ascii, Light: key.light, Plain: key.plain, Interactive: true, Now: now,
+		Merges: snap.threadMerges(panel, thread.Turns, secrets)}
+	if c.nav.open != 0 {
+		// A call opened while running acquires output only on completion.
+		if c.nav.request == nil && snap.hosted && thread.Available {
+			for _, t := range thread.Turns {
+				for _, b := range t.Blocks {
+					if b.ID == c.nav.open && b.HasOutput && b.Kind == chattransport.EventToolUse {
+						c.readTool(w, snap.session, b)
+					}
+				}
+			}
+		}
+		view.Expanded = map[uint64]bool{c.nav.open: true}
+		view.OutputID = c.nav.open
+		view.Output = redactChatText(c.nav.output, secrets)
+	}
 	if c.expand {
 		view.Expanded = map[uint64]bool{}
 		for _, turn := range thread.Turns {
 			for _, b := range turn.Blocks {
-				if b.Kind == chattransport.EventToolUse {
+				if b.Kind == chattransport.EventToolUse || b.Kind == vm.BlockToolGroup {
 					view.Expanded[b.ID] = true
 				}
 			}
 		}
 	}
 	c.layout, c.shown = view.Layout(thread), key
-	return c.layout
+	if c.nav.finding && c.nav.query != "" {
+		matches := c.layout.Find(c.nav.query)
+		c.nav.total = len(matches)
+		c.nav.index = min(c.nav.index, len(matches))
+		for i, match := range matches {
+			if match == c.scroll {
+				c.nav.index = i + 1
+				break
+			}
+		}
+	}
+	return c.layout.WithHelp(c.nav.help(secrets))
 }
 
 // quiet reports an open chat in which nothing has been said yet.
@@ -468,6 +586,53 @@ func (c *consoleThread) view(cols, rows int) []string {
 	return layout.Render(c.scroll)
 }
 
+// Board TYPE can own the empty prompt while the transcript stays on screen.
+// Keep the displayed thread shortcuts available after reattaching, without
+// taking editing keys from a draft or changing which editor has focus.
+func (w *Workspace) boardThreadFindKey(event KeyEvent) bool {
+	c := w.consoleMount
+	if c == nil || c.thread == nil || c.focus == nil || c.keys || c.focus.keys ||
+		c.editor.Open || c.delivery.open || c.attention.dock.Target().Kind != "" || event.settled {
+		return false
+	}
+	thread := c.thread
+	thread.mu.Lock()
+	finding, cols, rows := thread.nav.finding, thread.shown.cols, thread.shown.rows
+	thread.mu.Unlock()
+	if rows <= 0 {
+		return false
+	}
+	if !finding {
+		switch event.Type {
+		case KeyCtrlF, KeyCtrlP, KeyCtrlN, KeyCtrlD, KeyCtrlB, KeyEnd:
+		default:
+			return false
+		}
+	}
+	if w.composer.Text() != "" || w.composer.IsSearchMode() || !w.consoleInputFree() ||
+		w.stopAsk.Load() || w.interruptArmed || w.keyQuestionOpen() || !w.consoleKeysFree() ||
+		w.homeThread() != thread {
+		return false
+	}
+	if event.Type == KeyEnd {
+		if finding || w.scrollOffset > 0 {
+			return false
+		}
+		w.chatLine.mu.Lock()
+		menu := w.chatLine.menu != menuNone
+		w.chatLine.mu.Unlock()
+		if menu {
+			return false
+		}
+		thread.mu.Lock()
+		moved := thread.scroll != (console.ThreadScroll{})
+		thread.scroll = console.ThreadScroll{}
+		thread.mu.Unlock()
+		return moved
+	}
+	return thread.threadKey(w, event, cols, rows)
+}
+
 // key routes one key while the Console chat has the keyboard. Transcript
 // scrolling is the Console's; every other key goes to the chat controller
 // exactly as before (typing, paste, Enter, /marshal commands, Ctrl+C, Esc).
@@ -482,16 +647,15 @@ func (c *consoleThread) key(ctx context.Context, event KeyEvent) bool {
 	c.mu.Lock()
 	cols, rows := c.shown.cols, c.shown.rows
 	c.mu.Unlock()
+	if rows > 0 && c.threadKey(w, event, cols, rows) {
+		return true
+	}
 	delta, latest := 0, false
 	switch {
-	case event.Type == KeyUp:
+	case event.Type == KeyUp || event.Type == KeyPgUp:
 		delta = -1
-	case event.Type == KeyDown:
+	case event.Type == KeyDown || event.Type == KeyPgDn:
 		delta = 1
-	case event.Type == KeyPgUp:
-		delta = -max(1, rows-1)
-	case event.Type == KeyPgDn:
-		delta = max(1, rows-1)
 	case event.Type == KeyMouse && event.MouseButton == 64:
 		delta = -3
 	case event.Type == KeyMouse && event.MouseButton == 65:
@@ -507,6 +671,9 @@ func (c *consoleThread) key(ctx context.Context, event KeyEvent) bool {
 		layout := c.refresh(w, cols, rows)
 		c.mu.Lock()
 		was := c.scroll
+		if event.Type == KeyPgUp || event.Type == KeyPgDn {
+			delta *= layout.PageSize()
+		}
 		if latest {
 			c.scroll = console.ThreadScroll{}
 		} else {
@@ -622,8 +789,7 @@ func (c *consoleThread) notice() consoleThreadNotice {
 	return n
 }
 
-// toggleTools opens or closes every tool row's details (the name and
-// observed outcome; no other tool data has a display-safe source).
+// toggleTools toggles summaries only. Output is fetched for a single call.
 func (c *consoleThread) toggleTools() {
 	w := c.workspace()
 	if w == nil {
@@ -633,4 +799,179 @@ func (c *consoleThread) toggleTools() {
 	c.expand = !c.expand
 	c.mu.Unlock()
 	w.requestRepaint()
+}
+
+// threadNavigation belongs to one replay in one window. No search or copy
+// operation reads the provider, the draft or a hidden tool result.
+type threadNavigation struct {
+	revision     uint64
+	finding      bool
+	query        string
+	index, total int
+	message      string
+	open         uint64
+	output       string
+	request      *control.ReadOutput
+}
+
+func (n threadNavigation) help(secrets []string) []string {
+	if !n.finding {
+		if n.message != "" {
+			return []string{n.message}
+		}
+		return []string{"Ctrl+F Find & keys   Ctrl+P/N Prompts   Ctrl+D Tool   Ctrl+B Copy conversation"}
+	}
+	line := fmt.Sprintf("Find %d/%d  %s", n.index, n.total, redactChatText(n.query, secrets))
+	if n.message != "" {
+		line = n.message
+	}
+	return []string{line, "Enter next match   Ctrl+F close find", "Ctrl+P/N previous/next prompt", "Left/Right tools   Ctrl+D open/close tool", "Ctrl+B copy conversation   Ctrl+W copy reply"}
+}
+
+func (c *consoleThread) threadKey(w *Workspace, e KeyEvent, cols, rows int) bool {
+	// A provider menu has first claim on its input.
+	w.chatLine.mu.Lock()
+	menu := w.chatLine.menu != menuNone
+	w.chatLine.mu.Unlock()
+	if menu {
+		return false
+	}
+	c.mu.Lock()
+	active := c.nav.finding
+	c.nav.message = ""
+	c.mu.Unlock()
+	switch e.Type {
+	case KeyCtrlF, KeyCtrlP, KeyCtrlN, KeyCtrlD, KeyCtrlB:
+	case KeyCtrlW, KeyLeft, KeyRight, KeyRune, KeyBackspace, KeyPaste, KeyEnter:
+		if !active {
+			return false
+		}
+	default:
+		return false
+	}
+	layout := c.refresh(w, cols, rows)
+	defer w.requestRepaint()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := &c.nav
+	if layout.Empty() {
+		c.nav.finding = false
+		return active
+	}
+	if !n.finding && active {
+		return true
+	}
+	switch e.Type {
+	case KeyCtrlF:
+		n.finding = !n.finding
+		n.query, n.index, n.total = "", 0, 0
+	case KeyCtrlP, KeyCtrlN:
+		step := -1
+		if e.Type == KeyCtrlN {
+			step = 1
+		}
+		c.scroll = layout.Prompt(c.scroll, step)
+	case KeyCtrlB, KeyCtrlW:
+		var text, label string
+		if e.Type == KeyCtrlB {
+			var count int
+			text, count = layout.ConversationText()
+			label = fmt.Sprintf("%d loaded turns", count)
+			if count == 1 {
+				label = "1 loaded turn"
+			}
+		} else {
+			text, label = layout.Reply(c.scroll), "reply"
+		}
+		switch {
+		case strings.TrimSpace(text) == "":
+			n.message = "Nothing to copy here."
+		case w.terminal.SendCopy(text) != nil:
+			n.message = "Could not send the copy to the terminal."
+		default:
+			n.message = "Sent " + label + " to the terminal for copying."
+		}
+	case KeyCtrlD, KeyLeft, KeyRight:
+		step := 0
+		if e.Type == KeyLeft {
+			step = -1
+		} else if e.Type == KeyRight {
+			step = 1
+		}
+		pos, b := layout.Tool(c.scroll, step)
+		if b.ID == 0 {
+			n.message = "No tool in the loaded turns."
+			return true
+		}
+		c.scroll = pos
+		if step == 0 {
+			c.toggleTool(b.ID)
+		}
+	case KeyRune, KeyBackspace, KeyPaste, KeyEnter:
+		switch e.Type {
+		case KeyRune:
+			if len(n.query) < 512 {
+				n.query += string(e.Rune)
+			}
+		case KeyPaste:
+			n.query = chattransport.OneLine(n.query+e.Paste, 512)
+		case KeyBackspace:
+			_, size := utf8.DecodeLastRuneInString(n.query)
+			n.query = n.query[:len(n.query)-size]
+		}
+		matches := layout.Find(n.query)
+		n.total = len(matches)
+		if n.total == 0 {
+			n.index = 0
+			return true
+		}
+		if e.Type == KeyEnter {
+			n.index = n.index%n.total + 1
+		} else {
+			n.index = 1
+		}
+		c.scroll = matches[n.index-1]
+	default:
+		return false
+	}
+	return true
+}
+
+func (c *consoleThread) toggleTool(id uint64) {
+	n := &c.nav
+	n.revision++
+	n.request, n.output = nil, ""
+	if n.open == id {
+		n.open = 0
+	} else {
+		n.open = id
+	}
+}
+
+// readTool runs under c.mu. A late response must not replace a reopened
+// call or a result in another conversation with the same record number.
+func (c *consoleThread) readTool(w *Workspace, session string, b vm.ThreadBlock) {
+	n := &c.nav
+	req := &control.ReadOutput{Record: b.ID}
+	n.request, n.output = req, "Loading output..."
+	const failed = "Output unavailable. Close and reopen to retry."
+	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
+		result, err := w.toolOutput(ctx, session, req.Record)
+		text := failed
+		if err == nil {
+			text = redactChatText(string(result.Text), w.consoleThreadSecrets())
+			if b.OutputCut || result.Shortened {
+				text = "Earlier output omitted.\n" + text
+			}
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.nav.request == req {
+			c.nav.output = text
+			c.nav.revision++
+			w.requestRepaint()
+		}
+	}) {
+		n.output = failed
+	}
 }

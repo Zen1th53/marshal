@@ -70,7 +70,7 @@ function page(hash = "#console", legacy = false) {
     root.append(Object.assign(new Element(tag, id), {ownerDocument: document, hidden: /\bhidden\b/.test(attrs),
       dataset: {}, classList: {toggle() {}}}));
   }
-  for (const name of ["thread", "composer", "conversation"]) vm.runInContext(read("page/console-" + name + ".js"), env);
+  for (const name of ["marks", "thread-turn", "thread", "composer", "conversation"]) vm.runInContext(read("page/console-" + name + ".js"), env);
   vm.runInContext(read("page/app.js").replace('import("/console-first-adapter.js")', 'load("/console-first-adapter.js")')
     .replace('import("/console-attention-adapter.js")', 'load("/console-attention-adapter.js")')
     .replace(/\}\)\(\);\s*$/, `

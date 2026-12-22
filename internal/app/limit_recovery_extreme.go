@@ -254,7 +254,7 @@ func (s *MarshalService) RecoverLimitPause(ctx context.Context, runID string) (b
 	t.LimitRecoveries++
 	continueSafetyRun(&run)
 	if to != "" {
-		data := map[string]any{"failover": true, "limit_recovery": true, "previous_worker": from, "worker": to, "reason": "provider limit", "summary": rerouteActivity(from, 1, to)}
+		data := map[string]any{"failover": true, "limit_recovery": true, "previous_worker": from, "worker": to, "reason": "provider limit", "summary": buildMovedActivity(from, to, taskID)}
 		err = s.saveFailoverDecision(ctx, runID, run, rev, taskID, events.EventTypeMarshalTaskReassigned, data)
 	} else {
 		err = s.save(ctx, runID, run, rev)
@@ -286,7 +286,7 @@ func (s *MarshalService) RecoverLimitPause(ctx context.Context, runID string) (b
 	if s.RecordActivity != nil {
 		switch {
 		case to != "":
-			s.RecordActivity(rerouteActivity(from, 1, to))
+			s.RecordActivity(buildMovedActivity(from, to, taskID))
 		case !said:
 			s.RecordActivity(fmt.Sprintf("%s has limit left again — I resumed %s.", providerHealthKey(from), taskID))
 		}

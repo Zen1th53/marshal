@@ -114,13 +114,18 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 			}
 		}
 		if modelLimited(provider, explicit, time.Now()) {
+			noteModelLimit(ctx, explicit)
 			return "", s.runtime.reviewRoomError(provider, explicit)
 		}
 		if allowed != nil && !providers.ContainsModel(provider, allowed, explicit) {
 			return "", &roleModelError{role: role, detail: provider + " " + explicit + " was not confirmed by the provider"}
 		}
 		if !s.runtime.reviewProviderHasRoom(provider, explicit) {
-			return "", s.runtime.reviewRoomError(provider, explicit)
+			refusal := s.runtime.reviewRoomError(provider, explicit)
+			if refusal.limit {
+				noteModelLimit(ctx, explicit)
+			}
+			return "", refusal
 		}
 		return explicit, nil
 	}
@@ -155,9 +160,16 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 		case allowed != nil && !providers.ContainsModel(provider, allowed, entry.ID):
 			reason = "not confirmed by the provider"
 		case modelLimited(provider, entry.ID, time.Now()):
+			if reason == "" {
+				noteModelLimit(ctx, entry.ID)
+			}
 			reason = "at its limit"
 		case !s.runtime.reviewProviderHasRoom(provider, entry.ID):
-			reason = s.runtime.reviewRoomError(provider, entry.ID).wait.Detail()
+			refusal := s.runtime.reviewRoomError(provider, entry.ID)
+			if reason == "" && refusal.limit {
+				noteModelLimit(ctx, entry.ID)
+			}
+			reason = refusal.wait.Detail()
 		case reason != "":
 			// A named reviewer may use a weaker model after all strong candidates.
 			if fallback == "" && requestedReview(ctx) && ManualReviewProvider(ctx) == provider {

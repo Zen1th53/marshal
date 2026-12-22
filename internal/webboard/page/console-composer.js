@@ -37,7 +37,13 @@ function createConsoleComposer() {
   functions.className = "cc-functions";
   const submit = button("", () => stopping() ? invoke(state.stop) : send());
   submit.className = "cc-submit";
-  row.append(input, functions, submit);
+  const context = make("div", "cc-context");
+  context.hidden = true;
+  context.setAttribute("role", "meter");
+  context.setAttribute("aria-label", "Context used");
+  context.setAttribute("aria-valuemin", "0");
+  context.setAttribute("aria-valuemax", "100");
+  row.append(input, functions, submit, context);
   const unfold = button("Show pasted text", () => { fill(text()); input.focus(); });
   unfold.className = "cp-pick";
   unfold.hidden = true;
@@ -106,11 +112,11 @@ function createConsoleComposer() {
     input.dispatchEvent(event);
   }
   // Puts a message into the box, with the caret at its end.
-  function fill(value) {
+  function fill(value, recalled = true) {
     folded = [];
     input.value = value;
     input.setSelectionRange(value.length, value.length);
-    changed(true);
+    changed(recalled);
   }
   // Adds to what is already there.
   function add(more) {
@@ -182,6 +188,7 @@ function createConsoleComposer() {
     drafts?.update(!!state.send);
     submit.textContent = stop ? "■" : "↑";
     submit.setAttribute("aria-label", stop ? "Stop reply" : "Send");
+    submit.setAttribute("aria-keyshortcuts", stop ? "Escape" : "Enter");
     functions.disabled = busy;
     input.readOnly = !state.send;
     const why = !state.send && state.reason || "";
@@ -248,6 +255,13 @@ function createConsoleComposer() {
   let queueKey, queued = null;
   function update(next) {
     state = next;
+    const pct = state.contextPct;
+    context.hidden = !Number.isFinite(pct) || pct < 0 || pct > 100;
+    if (!context.hidden) {
+      context.style.width = pct + "%";
+      context.setAttribute("aria-valuenow", String(pct));
+      context.setAttribute("aria-valuetext", pct + "% used");
+    }
     input.placeholder = state.mode === "auto" ? "Add a note for Marshal" : "Message Marshal";
     input.setAttribute("aria-label", input.placeholder);
     const items = state.queue || [];

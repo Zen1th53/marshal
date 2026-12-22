@@ -14,6 +14,7 @@ func TestSessionOperationsAreRefusedWhenMalformed(t *testing.T) {
 	long := strings.Repeat("a", MaxSessionText+1)
 	// At least one refusal for each operation that has a payload.
 	refused := []SessionOperation{
+		MoveQueued{}, LabelSession{},
 		ReadJournal{Limit: MaxSessionPage + 1},
 		ReadJournal{Before: 4, After: JournalCursor{HostEpoch: "e", Seq: 2}},
 		EditQueued{Message: "m", Text: "no revision"},
@@ -50,7 +51,7 @@ func TestSessionOperationsAreRefusedWhenMalformed(t *testing.T) {
 		ClientLeft{},
 		AnswerPermission{},
 	}
-	covered := map[string]bool{ListPermissions{}.Name(): true, ListQueue{}.Name(): true, ReadFacts{}.Name(): true, ResumeSession{}.Name(): true, CopySession{}.Name(): true, EndSession{}.Name(): true}
+	covered := map[string]bool{ListPermissions{}.Name(): true, ReadOutput{}.Name(): true, ListQueue{}.Name(): true, ReadFacts{}.Name(): true, ResumeSession{}.Name(): true, CopySession{}.Name(): true, EndSession{}.Name(): true}
 	for _, op := range refused {
 		covered[op.Name()] = true
 		if err := (SessionCommand{RequestID: "r", Session: "s", Operation: op}).Validate(); !errors.Is(err, model.ErrInvalid) {

@@ -8,6 +8,8 @@ type JournalNote struct {
 	Note string `json:",omitempty"`
 	// Detail is on a tool call: what the call does, in one line.
 	Detail Text `json:",omitempty"`
+	// Quiet is on a call that only looks at something: read or search.
+	Quiet string `json:",omitempty"`
 	// Output is the end of what a call printed. A page of the journal only says
 	// HasOutput; ReadOutput gives the text. Shortened means here that the
 	// beginning is not kept.
@@ -33,3 +35,20 @@ const (
 	HelperAgent      = "agent"
 	HelperBackground = "background"
 )
+
+// ReadOutput returns the end of what one tool call printed. Record is the Seq of
+// the call in the journal. Without one it is the diff of the newest turn, which
+// only some providers send.
+type ReadOutput struct {
+	Record uint64 `json:",omitempty"`
+}
+
+func (ReadOutput) Validate() error { return nil }
+
+// CallOutput answers ReadOutput. Shortened means that the beginning of an output,
+// or the end of a diff, is not kept.
+type CallOutput struct {
+	Turn      Ref `json:",omitempty"`
+	Text      Text
+	Shortened bool `json:",omitempty"`
+}
