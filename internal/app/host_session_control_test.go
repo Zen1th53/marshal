@@ -506,13 +506,23 @@ func TestAnswersByRule(t *testing.T) {
 		}
 	}
 	for input, refused := range map[string]bool{
-		`{"AbsolutePath":` + jsonText(statepath.Path(root, "state.db")) + `}`:       true,
-		`{"path":"` + statepath.DirName + `/backups/one.db"}`:                       true,
-		`{"command":"cat ` + statepath.DirName + `/state.db-wal | strings"}`:        true,
-		`{"command":"cd /tmp && /usr/bin/sqlite3 x"}`:                               true,
-		`{"command":"tmux capture-pane -p"}`:                                        true,
-		`{"AbsolutePath":` + jsonText(planning) + `}`:                               false,
-		`{"command":"cat ` + statepath.DirName + `/inbox/agy.md docs/state.db.md"}`: false,
+		`{"AbsolutePath":` + jsonText(statepath.Path(root, "state.db")) + `}`:              true,
+		`{"path":"` + statepath.DirName + `/backups/one.db"}`:                              true,
+		`{"command":"cat ` + statepath.DirName + `/state.db-wal | strings"}`:               true,
+		`{"command":"cd /tmp && /usr/bin/sqlite3 x"}`:                                      true,
+		`{"command":"tmux capture-pane -p"}`:                                               true,
+		`{"AbsolutePath":` + jsonText(planning) + `}`:                                      false,
+		`{"command":"cat ` + statepath.DirName + `/inbox/agy.md docs/state.db.md"}`:        false,
+		`{"command":"tail ` + statepath.DirName + `/attempts/a/1-2-codex/stdout.0"}`:       true,
+		`{"command":"cd ` + statepath.DirName + ` && cat state.db"}`:                       true,
+		`{"command":"cd ` + statepath.DirName + `/marshal; cat ../state.db-wal"}`:          true,
+		`{"command":"cd ` + statepath.DirName + ` && cat state*"}`:                         true,
+		`{"command":"cd -- ` + statepath.DirName + ` && ls attempts/a"}`:                   true,
+		`{"command":"find ` + statepath.DirName + ` -name state.db -exec cat {} +"}`:       true,
+		`{"command":"cd ` + statepath.DirName + ` && ls && cat inbox/agy.md"}`:             false,
+		`{"command":"grep architecture ` + statepath.DirName + `/marshal/plan/task-1.md"}`: false,
+		`{"command":"ls ` + statepath.DirName + ` && echo knowledge"}`:                     false,
+		`{"command":"cat docs/state.db"}`:                                                  false,
 	} {
 		ask := chattransport.Observation{Ask: &chattransport.PermissionAsk{ToolName: "view_file", Input: json.RawMessage(input)}}
 		if got := marshals.rule(ask); got.decided != refused || got.allow {
