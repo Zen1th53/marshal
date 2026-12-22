@@ -336,15 +336,18 @@ func (o *settingsObserver) decisions(ctx context.Context, record store.MarshalRe
 
 	// The Marshal's own model and effort hold only for the provider they were
 	// chosen for.
-	planner, catalog := o.marshalChat(ctx, settings, quotas, facts, now)
+	chat, catalog := o.marshalChat(ctx, settings, quotas, facts, now)
 	model, effort := setting(settingscatalog.MarshalModelKey), setting(settingscatalog.MarshalEffortKey)
-	if planner.Known {
+	if chat.Provider.Known {
 		none := settingscatalog.MarshalModelInputRule().DefaultAlias
-		chosen, level := settings.MarshalChatChoice(planner.Value)
+		chosen, level := settings.MarshalChatChoice(chat.Provider.Value)
 		model.Record.Effective = settingValue(cmp.Or(chosen, none))
 		effort.Record.Effective = settingValue(cmp.Or(level, none))
+		if by := settings.MarshalModelProvider; by != "" && by != chat.Provider.Value {
+			model.Record.Pin, effort.Record.Pin = "", "" // The owner chose nothing for this one.
+		}
 	}
-	out = append(out, decide.MarshalModel(model, planner, catalog), decide.MarshalEffort(effort, planner, catalog))
+	out = append(out, decide.MarshalModel(model, chat, catalog), decide.MarshalEffort(effort, chat, catalog))
 
 	// The user's own preferences, and values from a file or the launch.
 	user := userSettings()
@@ -454,16 +457,16 @@ func roleTurnSetting() heldValue {
 	return out
 }
 
-// marshalChat names the provider that runs the Marshal, and what it offers with
-// the model that the Marshal's chat starts on when none is chosen.
-func (o *settingsObserver) marshalChat(ctx context.Context, settings marshal.Settings, quotas []usage.Quota, facts map[string]providerFacts, now time.Time) (decide.Reading[string], decide.Catalog) {
-	planner := decide.Reading[string]{Source: factFromPlanner, At: now}
+// marshalChat is what the Marshal's chat starts with when its settings name
+// nothing, and what its provider offers, with that model as the default.
+func (o *settingsObserver) marshalChat(ctx context.Context, settings marshal.Settings, quotas []usage.Quota, facts map[string]providerFacts, now time.Time) (decide.MarshalChat, decide.Catalog) {
+	chat := decide.MarshalChat{Provider: decide.Reading[string]{Source: factFromPlanner, At: now}}
 	pick := PickMarshal(ctx, o.polling.runtime.ProjectRoot())
 	if pick.SetupNeeded() {
-		return planner, decide.Catalog{}
+		return chat, decide.Catalog{}
 	}
 	id := pick.Provider
-	planner.Value, planner.Known = id, true
+	chat.Provider.Value, chat.Provider.Known = id, true
 	quota, _ := usage.DispatchQuota(quotas, id)
 	listed, _, _ := cachedWorkerCatalog(id)
 	out := facts[id].catalog
@@ -481,27 +484,35 @@ func (o *settingsObserver) marshalChat(ctx context.Context, settings marshal.Set
 	if i := at(chosen); i >= 0 {
 		out.Models.Value[i].InUse = true
 	}
-	if i := at(o.marshalChatDefault(ctx, id)); i >= 0 {
+	const selected, own = "the one selected for this provider", "Marshal's own default"
+	name, from := "", own
+	switch id {
+	case "claude":
+		preferred, _ := o.polling.runtime.ClaudeModelPreference(ctx)
+		if name = strings.TrimSpace(preferred.Model); name != "" {
+			from = selected
+		} else {
+			name = "opus"
+		}
+	case "codex":
+		preferred, _ := o.polling.runtime.CodexModelPreference(ctx)
+		if name = strings.TrimSpace(preferred.Model); name != "" {
+			from = selected
+		} else {
+			name = "gpt-6.2-sol"
+		}
+		chat.Effort, chat.EffortFrom = "high", own
+		if preferred.Effort != "" {
+			chat.Effort, chat.EffortFrom = preferred.Effort, selected
+		}
+	}
+	if i := at(name); i >= 0 {
+		chat.ModelFrom = from
 		for j := range out.Models.Value {
 			out.Models.Value[j].Default = j == i
 		}
 	}
-	return planner, out
-}
-
-// marshalChatDefault is the model that the Marshal's chat asks for when the
-// project's settings name none: the one selected for the provider, else
-// Marshal's own default for it.
-func (o *settingsObserver) marshalChatDefault(ctx context.Context, id string) string {
-	switch id {
-	case "claude":
-		selected, _ := o.polling.runtime.ClaudeModelPreference(ctx)
-		return cmp.Or(strings.TrimSpace(selected.Model), "opus")
-	case "codex":
-		selected, _ := o.polling.runtime.CodexModelPreference(ctx)
-		return cmp.Or(strings.TrimSpace(selected.Model), "gpt-6.2-sol")
-	}
-	return ""
+	return chat, out
 }
 
 // silences is how long workers of this project were silent and still finished.

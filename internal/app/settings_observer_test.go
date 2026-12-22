@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -896,19 +897,19 @@ func TestSettingsObserverMarshalChoice(t *testing.T) {
 	h.checked(AuthStatusSignedIn)
 	h.list("claude", providers.Catalog{Models: []providers.Model{{ID: "sonnet", Efforts: []string{"high"}}, {ID: "opus", Efforts: []string{"high"}}}})
 	settings := marshal.DefaultSettings()
-	decided := func() (model, effort store.SettingDecision) {
+	decided := func() (chosen, effort store.SettingDecision) {
 		t.Helper()
 		record := store.MarshalRecord[marshal.Settings]{Value: settings}
 		h.previous = map[string]store.SettingDecision{}
 		for _, d := range h.decisions(t.Context(), record, nil, true, h.trace.at) {
 			switch d.Key {
 			case "marshal-model":
-				model = d
+				chosen = d
 			case "marshal-effort":
 				effort = d
 			}
 		}
-		return model, effort
+		return chosen, effort
 	}
 	m, e := decided()
 	if m.Proposed.Text != "opus" || m.Effective.Text != "provider default" || decisionInput(m, "marshal-provider").Value.Text != "claude" || e.Proposed.Text != "provider default" {
@@ -920,8 +921,34 @@ func TestSettingsObserverMarshalChoice(t *testing.T) {
 	}
 	// A choice for another provider is not in use here.
 	settings.MarshalModelProvider = "codex"
+	h.intents = store.SettingIntents{Settings: []store.SettingIntent{
+		{Key: "marshal-model", Holder: store.SettingHeldByOwner, Reason: store.SettingIntentSet},
+		{Key: "marshal-effort", Holder: store.SettingHeldByOwner, Reason: store.SettingIntentSet}}}
+	if m, e = decided(); m.Pin != "" || e.Pin != "" || strings.Contains(m.Why+e.Why, "own value stays") || !strings.Contains(m.Why, "Marshal's own default") {
+		t.Fatalf("whose value: %+v %+v", m, e)
+	}
 	if m, e = decided(); m.Effective.Text != "provider default" || m.Stored.Text != "sonnet" || e.Effective.Text != "provider default" {
 		t.Fatalf("chosen for codex: %+v %+v", m, e)
+	}
+
+	// The Codex Marshal asks for an effort by itself, or for the one selected.
+	root := h.polling.runtime.ProjectRoot()
+	if err := os.MkdirAll(filepath.Join(root, ".marshal"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, ".marshal", "marshal-provider"), []byte("codex"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.list("codex", providers.Catalog{Default: "gpt-6.2", Models: []providers.Model{{ID: "gpt-6.2", Efforts: []string{"medium"}}, {ID: "gpt-6.2-sol", Efforts: []string{"medium", "high"}}}})
+	settings, h.intents = marshal.DefaultSettings(), store.SettingIntents{}
+	if m, e = decided(); m.Proposed.Text != "gpt-6.2-sol" || !strings.Contains(m.Why, "Marshal's own default") || !strings.Contains(e.Why, "starts with high, Marshal's own default") {
+		t.Fatalf("codex, nothing chosen: %+v %+v", m, e)
+	}
+	if _, err := h.store.SetExecutionModelPreference(t.Context(), model.ExecutionModelPreference{ProjectID: localProjectID, Adapter: "codex", Model: "gpt-6.2", Effort: "medium"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if m, e = decided(); m.Proposed.Text != "gpt-6.2" || !strings.Contains(m.Why, "selected for this provider") || !strings.Contains(e.Why, "starts with medium, the one selected") {
+		t.Fatalf("codex, selected: %+v %+v", m, e)
 	}
 	h.noCLIRan()
 }

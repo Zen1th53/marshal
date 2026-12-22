@@ -162,7 +162,7 @@ func TestMarshalChoice(t *testing.T) {
 		catalog   Catalog
 		want, why string
 	}{
-		"nothing chosen":      {marshalDefault, read("claude"), offers(sonnet, marked), "opus", "the provider's default"},
+		"nothing chosen":      {marshalDefault, read("claude"), offers(sonnet, marked), "opus", "opus: synthetic origin; it is strong"},
 		"chosen":              {"sonnet", read("claude"), offers(with(sonnet, inUse), marked), "sonnet", "the model in use"},
 		"chosen, at its end":  {"sonnet", read("claude"), offers(with(with(sonnet, inUse), full), marked), "opus", "is at its limit"},
 		"no longer offered":   {"old", read("codex"), offers(marked), "opus", "not one that the provider offers"},
@@ -171,7 +171,7 @@ func TestMarshalChoice(t *testing.T) {
 		"takes no such value": {marshalDefault, read("agy"), offers(marked), "", "takes no such choice on agy"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			d := MarshalModel(automatic("marshal-model", c.inUse), c.provider, c.catalog)
+			d := MarshalModel(automatic("marshal-model", c.inUse), MarshalChat{Provider: c.provider, ModelFrom: "synthetic origin"}, c.catalog)
 			check(t, d, c.want, c.why)
 			if d.Effective != value(c.inUse) || d.Rule != "marshal.model" || !slices.ContainsFunc(d.Inputs, func(in store.SettingDecisionInput) bool { return in.Name == "marshal-provider" }) {
 				t.Errorf("record %+v", d)
@@ -181,15 +181,44 @@ func TestMarshalChoice(t *testing.T) {
 	// "Nothing chosen" is written as the settings write it, and is no change.
 	s := automatic("marshal-effort", marshalDefault)
 	s.Record.Pin = "owner-kept"
-	d := MarshalEffort(s, read("codex"), offers(marked))
+	d := MarshalEffort(s, MarshalChat{Provider: read("codex")}, offers(marked))
 	check(t, d, marshalDefault, "provider chooses")
 	if d.Effect != settingscatalog.EffectSame || d.Pin != "owner-kept" || strings.Contains(d.Why, "own value stays") {
 		t.Errorf("record %+v", d)
 	}
-	check(t, MarshalEffort(automatic("marshal-effort", "high"), read("codex"), offers(marked)), "high", "takes the effort")
+	check(t, MarshalEffort(automatic("marshal-effort", "high"), MarshalChat{Provider: read("codex")}, offers(marked)), "high", "takes the effort")
 	s = automatic("marshal-effort", "max")
 	s.Record.Pin = "owner-set"
-	check(t, MarshalEffort(s, read("codex"), offers(marked)), marshalDefault, "The owner's own value stays.")
+	check(t, MarshalEffort(s, MarshalChat{Provider: read("codex")}, offers(marked)), marshalDefault, "The owner's own value stays.")
+}
+
+// The reason says what the chat really starts with, and from where.
+func TestMarshalChoiceNamesTheStart(t *testing.T) {
+	c := offers(with(strong("m", "high"), byDefault))
+	chat := MarshalChat{Provider: read("codex"), Effort: "high", EffortFrom: "synthetic origin"}
+	check(t, MarshalModel(automatic("marshal-model", marshalDefault), chat, c), "m", "m: the provider's default")
+	check(t, MarshalEffort(automatic("marshal-effort", marshalDefault), chat, c), marshalDefault, "No effort is set, so the chat starts with high, synthetic origin.")
+	check(t, MarshalEffort(automatic("marshal-effort", "max"), chat, c), marshalDefault, "does not list the effort in use. Without one, the chat starts with high")
+	check(t, MarshalEffort(automatic("marshal-effort", "high"), chat, c), "high", "takes the effort in use")
+}
+
+// "Off", as the settings save it, is no limit at all.
+func TestWorkerStallSwitchedOff(t *testing.T) {
+	settings, err := settingscatalog.Apply(marshal.DefaultSettings(), "worker-stall-minutes", "off")
+	if settingscatalog.EditionLabel == "governed" {
+		if err == nil {
+			t.Fatal("the governed edition lets it be switched off")
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := WorkerStall(registered(t, "worker-stall-minutes", settings), Silence{read(30), read(4)})
+	check(t, d, "10", "twice that")
+	if d.Effect != settingscatalog.EffectStronger || d.Effective != value("0") {
+		t.Errorf("record %+v", d)
+	}
 }
 
 func TestUnmeasured(t *testing.T) {
@@ -219,8 +248,8 @@ func checkRules(s Setting) []store.SettingDecision {
 		ReviewProvider(s, allProviders(50)), FinalProvider(s, allProviders(50)), ReworkLimit(s),
 		WorkerStall(s, Silence{read(30), read(4)}), HoldTemperature(s, read(95)), ReleaseTemperature(s, read(85)),
 		ThermalWindow(s), MemoryChannel(s), Unmeasured(s),
-		MarshalModel(s, read("codex"), offers(with(strong("m", "high"), byDefault))),
-		MarshalEffort(s, read("codex"), offers(with(strong("m", "high"), byDefault))),
+		MarshalModel(s, MarshalChat{Provider: read("codex")}, offers(with(strong("m", "high"), byDefault))),
+		MarshalEffort(s, MarshalChat{Provider: read("codex")}, offers(with(strong("m", "high"), byDefault))),
 	}
 }
 

@@ -219,15 +219,45 @@ func MemoryChannel(s Setting) store.SettingDecision {
 	return propose(d, s, "auto", "auto: each start uses the simplest way that its provider supports.")
 }
 
+// MarshalChat is what the Marshal's own chat starts with when its settings name
+// nothing.
+type MarshalChat struct {
+	Provider Reading[string] // the provider that runs the Marshal
+	// ModelFrom says in words where the catalogue's default model comes from. It
+	// is blank when that is the provider's own default.
+	ModelFrom string
+	// Effort is the effort that the chat asks for, blank when it asks for none,
+	// and EffortFrom says in words where it comes from.
+	Effort, EffortFrom string
+}
+
 // MarshalModel chooses the model of the Marshal's own chat, by the rule for
 // workers. The catalogue is that of the provider that runs the Marshal.
-func MarshalModel(s Setting, provider Reading[string], c Catalog) store.SettingDecision {
-	return marshalChoice(s, "marshal.model", provider, c, WorkerModel)
+func MarshalModel(s Setting, chat MarshalChat, c Catalog) store.SettingDecision {
+	return marshalChoice(s, "marshal.model", chat.Provider, c, func(s Setting, c Catalog) store.SettingDecision {
+		d := WorkerModel(s, c)
+		if chat.ModelFrom != "" {
+			d.Why = strings.Replace(d.Why, "the provider's default", chat.ModelFrom, 1)
+		}
+		return d
+	})
 }
 
 // MarshalEffort chooses the effort of the Marshal's own chat in the same way.
-func MarshalEffort(s Setting, provider Reading[string], c Catalog) store.SettingDecision {
-	return marshalChoice(s, "marshal.effort", provider, c, WorkerEffort)
+func MarshalEffort(s Setting, chat MarshalChat, c Catalog) store.SettingDecision {
+	return marshalChoice(s, "marshal.effort", chat.Provider, c, func(s Setting, c Catalog) store.SettingDecision {
+		d := WorkerEffort(s, c)
+		if d.Proposed != value(providerChoice) || chat.Effort == "" {
+			return d
+		}
+		start := "the chat starts with " + chat.Effort + ", " + chat.EffortFrom + "."
+		if d.Effective.State == store.SettingValueSet {
+			d.Why = "The model does not list the effort in use. Without one, " + start
+		} else {
+			d.Why = "No effort is set, so " + start + " There is no record yet that favours another."
+		}
+		return d
+	})
 }
 
 func marshalChoice(s Setting, rule string, provider Reading[string], c Catalog, choose func(Setting, Catalog) store.SettingDecision) store.SettingDecision {
