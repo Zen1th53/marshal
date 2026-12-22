@@ -19,7 +19,9 @@ func storedChatOf108(t *testing.T, w *Workspace) string {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	data := `{"state_namespace":".marshal","history_baseline":[],"provider":"codex","binary":"codex","args":["-c","developer_instructions=MARSHAL PROTOCOL — MANUAL WORK MODE\\nThe rules of 1.0.8.\\n"],"env":null,"session_id":"old-conversation","run_id":"RUN-1","confinement":"provider","sessions":{"codex":{"session_id":"old-conversation","confinement":"provider"}}}`
+	data := `{"state_namespace":".marshal","history_baseline":[],"provider":"codex","binary":"codex","args":["-c","developer_instructions=MARSHAL PROTOCOL — MANUAL WORK MODE\\nThe rules of 1.0.8.\\n"],"env":null,"session_id":"old-conversation","run_id":"RUN-1","confinement":"MODE","sessions":{"codex":{"session_id":"old-conversation","confinement":"MODE"}}}`
+	// A conversation never goes on with the rights of the other work mode.
+	data = strings.ReplaceAll(data, "MODE", string(chatLaunchConfinement(w.marshalChatPolicy(t.Context()), "codex", nil)))
 	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
 		t.Fatal(err)
 	}
