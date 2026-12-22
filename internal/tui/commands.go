@@ -320,7 +320,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 	case "/diff":
 		if len(parts) > 2 {
-			return "Usage: /diff [staged|unstaged|untracked|branch|turn|<task>|<commit>]", nil
+			return diffUsage, nil
 		}
 		if len(parts) == 2 && parts[1] != "staged" && parts[1] != "unstaged" && parts[1] != "untracked" {
 			return h.handleDiffSource(ctx, parts[1])

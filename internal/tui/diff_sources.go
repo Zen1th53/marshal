@@ -153,12 +153,8 @@ func (w *Workspace) diffSourceView(ctx context.Context, s app.DiffSource) (*Diff
 	return v, nil
 }
 
-// openDiffSource opens the diff view on what the owner named.
-func (w *Workspace) openDiffSource(ctx context.Context, name string) error {
-	id, err := w.diffSourceNamed(ctx, name)
-	if err != nil {
-		return err
-	}
+// openDiffSource opens the diff view on source id, which the owner called name.
+func (w *Workspace) openDiffSource(ctx context.Context, id, name string) error {
 	list := w.diffChoices(ctx, id)
 	s := app.DiffSource{ID: id, Label: name}
 	if i := slices.IndexFunc(list, func(x app.DiffSource) bool { return x.ID == id }); i >= 0 {

@@ -1290,10 +1290,16 @@ func (h *CommandHandler) handleDiff(ctx context.Context) (string, error) {
 	return h.handleDiffScope(ctx, "")
 }
 
+const diffUsage = "Usage: /diff [staged|unstaged|untracked|branch|turn|<task>|<commit>]"
+
 // handleDiffSource opens the diff view on something other than the working tree.
 func (h *CommandHandler) handleDiffSource(ctx context.Context, name string) (string, error) {
-	if err := h.ws.openDiffSource(ctx, name); err != nil {
-		return fmt.Sprintf("Nothing to show: %s. Use /diff [staged|unstaged|untracked|branch|turn|<task>|<commit>].", h.ws.webSecret(err.Error())), nil
+	id, err := h.ws.diffSourceNamed(ctx, name)
+	if err != nil {
+		return diffUsage + ". " + h.ws.webSecret(err.Error()) + ".", nil
+	}
+	if err := h.ws.openDiffSource(ctx, id, name); err != nil {
+		return "Nothing to show: " + h.ws.webSecret(err.Error()) + ".", nil
 	}
 	return "Diff viewer opened (s: next source, n/p: hunks, Esc or q: close).", nil
 }
