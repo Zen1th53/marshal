@@ -133,10 +133,10 @@ var hostCells = func() map[hostCellKey]hostCell {
 
 		claude := hostCell{prepare: claudeDeniesRoot, open: openClaude, folders: claudeFolders,
 			asks: "the owner, for what Claude Code's own settings do not decide", sandbox: "none"}
-		codex := hostCell{prepare: codexAsksOwner, open: openOwnCodex, folders: codexFolders, settings: codexOwnSettings,
-			asks: "the owner, for what the sandbox does not allow", sandbox: "the project folder"}
+		codex := hostCell{prepare: codexAsksOwner, open: openOwnCodex, folders: foldersWithTheSandbox, settings: codexOwnSettings,
+			asks: "the owner, for what the sandbox does not allow", sandbox: "the project folder and the folders the owner named, or read-only where the owner's own Codex configuration says so"}
 		if governed {
-			codex.prepare = codexKeepsOwnRules
+			codex.prepare, codex.folders = codexKeepsOwnRules, codexFolders
 			codex.asks, codex.sandbox = "the owner's own Codex configuration decides", "the owner's own Codex configuration decides"
 		}
 		agy := hostCell{prepare: agyTakesTheGuard, open: openGuardedAgy, folders: foldersOverProtocol,
@@ -619,33 +619,16 @@ func claudeFolders(l *HostLaunch) error {
 // may write in the project at all. The setting replaces the list in the owner's
 // configuration, so that list is repeated in it.
 func codexFolders(l *HostLaunch) error {
-	home := os.Getenv("CODEX_HOME")
-	if home == "" {
-		user, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
-		home = filepath.Join(user, ".codex")
+	own, err := readCodexOwn(l)
+	if err != nil {
+		return errCodexFolders
 	}
-	config, err := os.ReadFile(filepath.Join(home, "config.toml"))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	var roots []string
-	for _, line := range strings.Split(string(config), "\n") {
-		if name, _, found := strings.Cut(line, "="); !found || !strings.Contains(name, "writable_roots") || strings.HasPrefix(strings.TrimSpace(name), "#") {
-			continue
-		}
-		own := codexWritableRoots.FindStringSubmatch(string(config))
-		if own == nil || json.Unmarshal([]byte(own[1]), &roots) != nil {
-			return &HostRefusal{Reason: "Your Codex configuration has writable folders in a form that Marshal cannot read, and naming more would replace them. Open the conversation without more folders, or add the folder there."}
-		}
-		break
-	}
-	list, _ := json.Marshal(append(roots, l.Folders...)) // also a TOML list
-	l.Args = append(l.Args, "-c", "sandbox_workspace_write.writable_roots="+string(list))
+	l.Args = append(l.Args, "-c", own.writableRoots(l.Folders))
 	return nil
 }
+
+// foldersWithTheSandbox: pinCodexSandbox names them with the rest of it.
+func foldersWithTheSandbox(*HostLaunch) error { return nil }
 
 // foldersOverProtocol: the driver names them when it opens the session.
 func foldersOverProtocol(*HostLaunch) error { return nil }
@@ -869,7 +852,8 @@ func HostTrustsCodexProject() bool {
 // codexAsksOwner makes Codex ask for what its sandbox does not allow. A worker
 // can ask nobody and gets "never" from Marshal; a conversation can, and Marshal
 // answers by its rules. The project counts as trusted, or Codex would not read
-// Marshal's rule against commands as root.
+// Marshal's rule against commands as root. With the trust comes the project's own
+// configuration, which must not decide the sandbox; see pinCodexSandbox.
 func codexAsksOwner(l *HostLaunch) error {
 	approval := "on-request"
 	if l.Free || slices.ContainsFunc(l.Settings, func(s string) bool { return strings.HasPrefix(s, "approval=") }) {
@@ -878,8 +862,18 @@ func codexAsksOwner(l *HostLaunch) error {
 	if err := codexConversation(l, approval); err != nil {
 		return err
 	}
+	trust := ""
 	if HostTrustsCodexProject() {
-		l.Args = append(l.Args, "-c", codexTrust(l.root))
+		trust = codexTrust(l.root)
+	}
+	if !l.confined() { // the Marshal's launch brings its sandbox along
+		var err error
+		if trust, err = pinCodexSandbox(l, trust); err != nil {
+			return err
+		}
+	}
+	if trust != "" {
+		l.Args = append(l.Args, "-c", trust)
 	}
 	return nil
 }
