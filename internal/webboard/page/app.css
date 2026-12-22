@@ -959,7 +959,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-feedback #command-failure { color:var(--bad); border-color:var(--bad); }
 #console-feedback [data-console-repeat] { display:none; }
 #console-feedback button { min-height:44px; max-width:100%; white-space:normal; }
-#console-offline { color:var(--warn); }
+#console-offline, #console-shell > .notice-ghost { color:var(--warn); }
 #console-dots {
   margin:auto 0 0 auto; width:min(62%,760px); height:58%; pointer-events:none;
   background-image:radial-gradient(var(--accent) 1px,transparent 1.3px), radial-gradient(var(--muted) 1px,transparent 1.3px);
@@ -1006,6 +1006,11 @@ main { max-width: none; padding-inline: var(--space-6); }
 }
 #console-shell a:hover { background:var(--panel-2); }
 #console-shell a:active { transform:scale(.98); }
+/* The dot of the connection pill while the page tries to reconnect. */
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-away]) .live-retry::before { animation:live-retry .6s ease-in-out infinite alternate; }
+}
+@keyframes live-retry { to { opacity:.25; } }
 #console-shell :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 @media (max-width:640px) {
   #console-shell .console-column { padding:18px 14px 20px; }

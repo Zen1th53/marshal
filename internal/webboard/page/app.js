@@ -101,6 +101,7 @@
   }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
   function show(id, on) { $(id).hidden = !on; }
+  function calmMotion() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
   function setText(id, text) { $(id).textContent = text === undefined || text === null ? "" : String(text); }
   function toneClass(t) { return t ? "tone-" + t : ""; }
   function chip(node, text, tone) {
@@ -4725,7 +4726,7 @@
       b.onclick = function () {
         settingUi.active = g.id;
         settingUi.spyUntil = Date.now() + 900;   // the scroll we start must not move the highlight away
-        var t = $(g.id === "report" ? "report-panel" : "setsec-" + g.id); if (t && t.scrollIntoView) t.scrollIntoView({ block: "start", behavior: "smooth" });
+        var t = $(g.id === "report" ? "report-panel" : "setsec-" + g.id); if (t && t.scrollIntoView) t.scrollIntoView({ block: "start", behavior: calmMotion() ? "auto" : "smooth" });
         renderSettingNavState();
       };
       nav.appendChild(b);
@@ -6128,6 +6129,41 @@
     if (frame && token && !downAt) render(frame);
   }
 
+  // fadeNotices softens the alert of a lost connection. Its hidden attribute is
+  // the page's connection flag and changes at once: the alert fades as it comes,
+  // and a picture of it, which nobody can reach, as it goes. The Console's copy
+  // moves only together with the alert, so opening the Console never does.
+  function fadeNotices() {
+    if (typeof MutationObserver === "undefined") return;
+    var alert = $("offline"), copy = $("console-offline"), pictures = new Map();
+    var observer = new MutationObserver(function (records) {
+      var before = new Map();
+      records.forEach(function (r) { if (!before.has(r.target)) before.set(r.target, r.oldValue === null); });
+      var turned = function (e) { return before.has(e) && before.get(e) === e.hidden; };
+      if (!turned(alert)) return;
+      [alert, copy].filter(turned).forEach(function (e) {
+        if (pictures.has(e)) pictures.get(e).remove();
+        pictures.delete(e);
+        if (document.hidden || typeof e.animate !== "function" || !e.parentNode.getClientRects().length) return;
+        var time = { duration: calmMotion() ? 150 : 180, easing: "ease-out" };
+        if (!e.hidden) { e.animate({ opacity: [0, 1] }, time); return; }
+        var picture = e.cloneNode(true);
+        picture.hidden = false;
+        ["id", "role"].forEach(function (name) { picture.removeAttribute(name); });
+        picture.setAttribute("aria-hidden", "true");
+        picture.classList.add("notice-ghost");
+        picture.inert = true;
+        pictures.set(e, picture);
+        e.after(picture);
+        picture.animate({ opacity: [1, 0] }, Object.assign({ fill: "forwards" }, time)).onfinish = function () { picture.remove(); };
+      });
+    });
+    [alert, copy].forEach(function (e) {
+      if (e) observer.observe(e, { attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+    });
+  }
+
+  var retrying = false; // the stream ended, and the page tries again by itself
   function live(state, text) {
     if (route.name === "console" && state === "down") {
       updateConsoleAuto(frame);
@@ -6136,7 +6172,8 @@
     }
     var l = $("t-live");
     l.textContent = text || "";
-    l.className = "live " + toneClass(state === "live" ? "ok" : state === "down" ? "bad" : "warn");
+    l.className = "live " + toneClass(state === "live" ? "ok" : state === "down" ? "bad" : "warn") +
+      (downAt && token && retrying ? " live-retry" : "");
     document.body.classList.toggle("is-down", state === "down");
   }
 
@@ -6157,6 +6194,7 @@
     if (!token) return;
     var f;
     try { f = JSON.parse(data); } catch (e) { return; }
+    retrying = false;
     if (!f || f.v !== 1) { disconnected("This page does not read this Board's format; reload it."); return; }
     frame = f; frameAt = performance.now(); lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;
@@ -6210,7 +6248,7 @@
       ended = true;
       clearTimeout(watchdog);
       if (!token) return;
-      var wait = Math.min(30, Math.pow(2, retry)); retry++;
+      var wait = Math.min(30, Math.pow(2, retry)); retry++; retrying = true;
       disconnected(why + " Retrying in " + wait + "s.");
       retryTimer = setTimeout(connect, wait * 1000);
     }
@@ -6463,6 +6501,14 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     setupTheme();
+    // Nothing endless moves on a page nobody sees.
+    var markAway = function () {
+      if (document.hidden) document.documentElement.dataset.away = "";
+      else delete document.documentElement.dataset.away;
+    };
+    markAway();
+    document.addEventListener("visibilitychange", markAway);
+    fadeNotices();
     $("docs-link").href = docsURL;
     var runsButton = $("console-open-runs");
     runsButton?.addEventListener("click", function (event) {

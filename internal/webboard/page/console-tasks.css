@@ -57,6 +57,17 @@
   font: inherit;
   cursor: pointer;
 }
+/* Shown for a moment when the row's state changes. */
+.ct-panel .ct-toggle { position: relative; }
+.ct-panel .ct-toggle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: color-mix(in oklab, var(--ct-accent) 22%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
 .ct-panel .ct-reviews .ct-toggle { grid-template-columns: minmax(0,1fr) fit-content(45%); gap: 2px 12px; padding: 10px 14px; }
 .ct-name { font-weight: 500; }
 .ct-result { font-size: 13px; color: var(--ct-muted); text-align: right; }

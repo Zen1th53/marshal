@@ -122,6 +122,43 @@ export function createConsoleTasks(root, view, hooks = {}) {
   const rows = new Map();
   let cached;
   let open, generation = 0, destroyed = false;
+  // What this view has shown of one run: each row's state, and where the rows
+  // stood. The first list of a run is where motion starts from.
+  let seen = null, seenScope, order = [];
+
+  // Motion follows a row that is new or changed, never a repaint. The system's
+  // Reduce motion setting keeps a short fade and drops every movement.
+  function calm() {
+    return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  }
+  function moves(el) { return !root.ownerDocument.hidden && typeof el.animate === "function"; }
+  function appear(el) {
+    if (moves(el)) el.animate({opacity: [0, 1]}, {duration: calm() ? 150 : 180, easing: "ease-out"});
+  }
+  function blink(el) {
+    if (moves(el)) el.animate({opacity: [1, 0]}, {duration: calm() ? 150 : 300, easing: "ease-out", pseudoElement: "::after"});
+  }
+
+  // places notes where the rows stand if the next list gives them another
+  // order or column. A long list jumps, and so does everything under Reduce
+  // motion.
+  function places(next) {
+    const column = new Map(order.map(p => [p.key, p.index]));
+    const after = next.filter(p => column.has(p.key)), coming = new Set(after.map(p => p.key));
+    const kept = order.filter(p => coming.has(p.key));
+    order = next;
+    if (next.length > 20 || kept.every((p, i) => p.key === after[i].key && p.index === after[i].index) || calm()) return [];
+    return kept.map(p => rows.get(p.key)).filter(row => row && moves(row.item))
+      .map(row => ({row, was: row.item.getBoundingClientRect()}));
+  }
+  function slide(from) {
+    for (const {row} of from) row.slide?.cancel();
+    const now = from.map(({row}) => row.item.getBoundingClientRect());
+    from.forEach(({row, was}, i) => {
+      const x = was.left - now[i].left, y = was.top - now[i].top;
+      if (x || y) row.slide = row.item.animate({transform: [`translate(${x}px, ${y}px)`, "none"]}, {duration: 180, easing: "ease-out"});
+    });
+  }
 
   function expand(row, on) {
     row.toggle.setAttribute("aria-expanded", String(on));
@@ -234,15 +271,25 @@ export function createConsoleTasks(root, view, hooks = {}) {
     const focused = [...rows.values()].find(r => r.item.contains(active));
     const tasks = new Map((frame.tasks || []).map(t => [t.id, t]));
     const details = new Map((reply?.tasks || []).map(e => [e.task, e]));
-    const seen = new Set();
-    const counts = columns.map(() => 0);
+    const scope = [frame.settingsActions?.projectId, frame.top.project, runId || frame.top.run];
+    const shown = [];
     for (const id of (reviews ? details : tasks).keys()) {
       const t = tasks.get(id), e = details.get(id);
       if (reviews && !e.verdict && !e.reasons?.length) continue;
-      const key = JSON.stringify([frame.settingsActions?.projectId, frame.top.project, runId || frame.top.run, id,
-        reviews && [e.base, e.result, e.diffId]]);
-      seen.add(key);
-      const index = reviews ? 0 : laneIndex(t.state);
+      shown.push({key: JSON.stringify([...scope, id, reviews && [e.base, e.result, e.diffId]]),
+        index: reviews ? 0 : laneIndex(t.state), id, t, e});
+    }
+    if (seenScope !== JSON.stringify(scope)) {
+      seenScope = JSON.stringify(scope);
+      seen = null;
+    }
+    // Reviews without their details say nothing about what is new.
+    const known = seen, read = !reviews || !!reply;
+    if (read) seen ||= new Map();
+    const from = places(shown.map(({key, index}) => ({key, index})));
+    const present = new Set(shown.map(s => s.key));
+    const counts = columns.map(() => 0);
+    for (const {key, index, id, t, e} of shown) {
       const list = columns[index].list;
       const row = rows.get(key) || makeRow(list, key);
       rows.set(key, row);
@@ -256,10 +303,14 @@ export function createConsoleTasks(root, view, hooks = {}) {
       setText(row.result, reviews ? verdicts.get(e.verdict) || e.verdict || "" : "");
       row.result.className = "ct-result" + (reviews && e.verdict === "accept" ? " ct-ok" :
         reviews && ["return", "reassign", "escalate"].includes(e.verdict) ? " ct-warn" : "");
+      const state = reviews ? e.verdict : t.state;
+      if (known && !known.has(key)) appear(row.item);
+      else if (known && known.get(key) !== state) blink(row.toggle);
+      seen?.set(key, state);
       if (row === open) fill(row);
     }
     for (const [key, row] of rows) {
-      if (seen.has(key)) continue;
+      if (present.has(key)) continue;
       if (open === row) expand(row, false);
       row.item.remove();
       rows.delete(key);
@@ -268,12 +319,13 @@ export function createConsoleTasks(root, view, hooks = {}) {
       setText(count, String(counts[i]));
       empty.hidden = counts[i] !== 0;
     });
-    body.hidden = reviews && !seen.size;
+    body.hidden = reviews && !present.size;
     setText(status, message || (body.hidden ? "No reviews recorded." : ""));
     if (focused && root.ownerDocument.activeElement !== active) {
       const target = !panel.contains(focused.item) ? title : focused.item.contains(active) ? active : focused.toggle;
       target.focus({preventScroll: true});
     }
+    slide(from);
   }
 
   function update(frame, runId, details) {
