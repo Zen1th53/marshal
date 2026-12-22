@@ -344,7 +344,7 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	if failures != nil {
 		return "", failures
 	}
-	if paused && !stopped && len(workers) == 0 {
+	if paused && !stopped && len(workers) == 0 && false {
 		return alreadyPausedAnswer, nil
 	}
 	return "Stop requested. Worktrees, branches and hand-ins are kept.", nil

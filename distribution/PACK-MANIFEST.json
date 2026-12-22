@@ -15911,8 +15911,8 @@
     },
     {
       "path": "internal/tui/board_change_words.go",
-      "sha256": "b6df872ce9a39c983a260600789c350c6314515aaf9f8ff6157625dc47e8c6b8",
-      "bytes": 4875
+      "sha256": "9608c6aec3e428834656b889f0604de8a8706b4845772a04592f57afc04fb4c9",
+      "bytes": 4951
     },
     {
       "path": "internal/tui/board_chat_events.go",
@@ -17101,8 +17101,8 @@
     },
     {
       "path": "internal/tui/commands_runcontrol.go",
-      "sha256": "b1eae21e808b86aa4c36137d8c780acc75c40fa77abd939f3bea32f8ecad78d3",
-      "bytes": 25992
+      "sha256": "c792880c78d0c98c6794e4de95b2ae302a98d9c6239dd00de7d3d7286db5e779",
+      "bytes": 26001
     },
     {
       "path": "internal/tui/commands_status_test.go",
@@ -17896,8 +17896,8 @@
     },
     {
       "path": "internal/tui/marshal_close.go",
-      "sha256": "e7e04e204ece53de4ebcee776548ad839057b2e293f72a8d5042b6386bef4856",
-      "bytes": 6640
+      "sha256": "156a1396ee518afdec657da06163299b0808773e9c1b5aad91a59a5cc7ccb6e5",
+      "bytes": 6658
     },
     {
       "path": "internal/tui/marshal_close_retire_test.go",
@@ -20376,8 +20376,8 @@
     },
     {
       "path": "internal/tui/tmux_native.go",
-      "sha256": "986fd9dd95c610e606f81d4b6678f7c3cc7bc27763fd86684f90d0cf1b59ea6a",
-      "bytes": 118413
+      "sha256": "9fd0d5489fd168c83e8df5e5b1985e226ad0660cb700f1f5b00a1e030a53487a",
+      "bytes": 118456
     },
     {
       "path": "internal/tui/tmux_native_osc_test.go",

@@ -2458,7 +2458,7 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 	// Rejections are reported on the watched run: the panel and chat follow
 	// that run, and a superseding run ID exists only once the draft is in.
 	watchedRunID := runID
-	_, snapErr := service.Snapshot(ctx, runID)
+	previous, snapErr := service.Snapshot(ctx, runID)
 	draft, err := service.DraftFromProposal(data, provider)
 	superseding := draftSupersedesRun(snapErr)
 	if superseding && err == nil {
@@ -2467,7 +2467,7 @@ func (w *Workspace) importWatchedMarshalDraft(ctx context.Context, m *marshalSes
 			w.marshalDraftRejected(m, watchedRunID, provider, "draft import unavailable", targetErr)
 			return false
 		}
-		superseding = target == app.DraftNewRun
+		superseding = !app.CanEditPausedPlan(previous) || target == app.DraftNewRun
 	}
 	if superseding {
 		runID = fmt.Sprintf("RUN-%d", time.Now().UTC().UnixNano())
