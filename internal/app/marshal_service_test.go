@@ -247,6 +247,17 @@ func marshalFixtureAt(t *testing.T, n int, dbPath string) (*MarshalService, stri
 	p := plan.ExecutionPlan{ID: "PLAN-test", ProjectID: projectid.ID(projectID), Goal: plan.GoalBinding{GoalID: "GOAL-test", Revision: 1}, Version: 1, State: plan.StateReady, Mode: plan.ModeStandard, ConstitutionVersion: constitution.Current, Tasks: tasks, Checks: checks, Graph: graph}
 	s := &MarshalService{Store: db, ProjectID: projectID, Repository: repo, Worktrees: filepath.Join(resolvedTempDir(t), "worktrees"), Reviewer: "marshal", Model: marshalFakeModel{draft: MarshalDraft{Plan: p, Tasks: mt}, review: marshal.Review{Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}}
 
+	// A dispatch leaves a check of the task's base running in the repository.
+	// This runs before the TempDir cleanups registered above.
+	owned := &backgroundChecks{}
+	s.backgroundChecks = owned
+	t.Cleanup(func() {
+		_ = owned.wait(context.Background())
+		if s.runtime != nil {
+			_ = s.runtime.backgroundChecks.wait(context.Background())
+		}
+	})
+
 	// Fixture roles mirror production wiring for every tier; role-availability
 	// tests explicitly remove them.
 	s.ModelProvider = "model"
