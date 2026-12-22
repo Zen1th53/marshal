@@ -201,7 +201,8 @@ func savedOutputBetween(group string, from, to time.Time) (dir string, err error
 
 // WorkerOutputFile is the file that holds the end of what the newest worker of
 // a task printed since the given time, or "" when nothing was saved. It can be
-// read while the worker runs. The text of a native worker in it is not masked.
+// read while the worker runs. Secrets and e-mail addresses in it are masked; the
+// paths of a native worker are as printed.
 func WorkerOutputFile(root, runID, taskID string, since time.Time) string {
 	group, err := savedOutputGroup(root, runID, taskID)
 	if err != nil || group == "" {
