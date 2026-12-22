@@ -235,8 +235,12 @@ type NowLine struct {
 	ChatQueued          bool   // an owner message is waiting to reach the chat
 	ArchitecturePending bool   // the owner still needs to accept the architecture
 	// NotDeliveredBranch is set when the run shown was closed without
-	// delivering: the branch that holds its merged work.
+	// delivering: the branch that holds its merged work, "" when nothing
+	// was merged.
 	NotDeliveredBranch string
+	// NotDelivered says in full where the work of that run is, also when
+	// nothing was merged; "" for any other run.
+	NotDelivered string
 }
 
 // ChatAskedLine is FromYou while the Marshal waits on its question in chat.
@@ -860,7 +864,7 @@ type Decision struct {
 	Identity     *DecisionIdentity
 	Resume       bool   // this decision is the prerequisite for continuing a pause
 	Binding      string // opaque lifecycle binding for owner actions
-	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard: what the card decides
+	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard, old-workers: what the card decides
 	Title        string // "Accept architecture · rev 1"
 	Corner       string // the card's top-right note; empty: "esc later"
 	Summary      string

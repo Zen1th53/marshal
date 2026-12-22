@@ -125,7 +125,7 @@ func init() {
 		if _, err := w.marshalReassign(ctx, []string{id, worker}); err != nil {
 			return "", err
 		}
-		return moveContinuation(w, id, worker, parked, func() error { _, err := w.marshalResume(ctx); return err }), nil
+		return moveContinuation(w, id, worker, parked, func() error { return w.resumeAfterDecision(ctx) }), nil
 	}
 }
 

@@ -60,6 +60,9 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	if ownerCardKind(d.kind) {
 		return w.handleV2OwnerKey(event, d)
 	}
+	if d.kind == decisionOldWorkers && w.handleOldWorkersKey(event, w.boardUI.decisionRev) {
+		return true
+	}
 	ctx := w.workers.context()
 	if d.kind == decisionInbox && w.inboxView.Confirming() {
 		return w.handleBoardInboxKey(ctx, event)

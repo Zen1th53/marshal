@@ -454,6 +454,40 @@ function facts() {
   v.destroy();
 }
 
+// Old worker records have three answers. Opening the list is not one of them:
+// the card comes back with the list and both answers.
+async function oldWorkers() {
+  for (const mode of ["auto", "manual"]) {
+    const sent = [];
+    const v = mount({decide: c => { sent.push(c.id); return {status: c.id === "old-workers.remove" ? "started" : "done"}; }});
+    const card = (list, extra) => {
+      const f = decision("old-workers", [
+        {id: "old-workers.remove", label: "Remove them", key: "y"},
+        {id: "old-workers.keep", label: "Keep", key: "n"},
+        {id: "old-workers.list", label: list, key: "l"}], extra);
+      f.console.mode = mode;
+      return f;
+    };
+    v.update(card("Show the list"));
+    now += 1000;
+    v.key("Enter");
+    v.key("y");
+    v.key("Enter");
+    await settle();
+    assert.deepEqual(sent, []);
+    v.button("Show the list").click();
+    await settle();
+    v.update(card("Hide the list", {revision: "old-workers:1:list", lines: [{label: "2026-12-01 10:00", text: "1 worker · run one"}]}));
+    now += 1000;
+    assert.match(v.root.textContent, /run one/);
+    v.button("Keep");
+    v.button("Remove them").click();
+    await settle();
+    assert.deepEqual(sent, ["old-workers.list", "old-workers.remove"]);
+    v.destroy();
+  }
+}
+
 // Every line of a long file keeps its colour, a part at a time.
 async function longDiff() {
   const text = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n" + Array.from({length: 4500}, (_, i) => (i % 2 ? "-" : "+") + i).join("\n");
@@ -491,6 +525,7 @@ function styles() {
   await edits();
   await review();
   await owner();
+  await oldWorkers();
   motion();
   facts();
   await longDiff();

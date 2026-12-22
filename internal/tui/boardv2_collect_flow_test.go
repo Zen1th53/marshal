@@ -1426,7 +1426,7 @@ func checkConsoleGoalReceipts(t *testing.T, late bool) {
 }
 
 func TestConsoleIndependentDecisions(t *testing.T) {
-	for _, outside := range []string{decisionProviderHomes, decisionCrash} {
+	for _, outside := range []string{decisionProviderHomes, decisionCrash, decisionOldWorkers} {
 		t.Run(outside, func(t *testing.T) {
 			w := consoleSnapshotWorkspace(t)
 			defer w.Close()
@@ -1439,10 +1439,17 @@ func TestConsoleIndependentDecisions(t *testing.T) {
 				w.ask.card = in.v.ask
 				primary, primaryKey, otherKey = decisionAsk, in.v.ask.decisionKey(), "restart"
 			} else {
-				w.crashAsk.records = []bugreport.FailureRecord{{ID: "failure"}}
+				otherKey = crashDecision("failure").key
+				if outside == decisionCrash {
+					w.crashAsk.records = []bugreport.FailureRecord{{ID: "failure"}}
+				} else {
+					old := []app.OldWorkerRecords{{RunID: "closed", Workers: 1, Bytes: 10, Revision: "shown"}}
+					w.setOldWorkers(old)
+					otherKey = oldWorkersKey(old)
+				}
 				r := permission.Request{Kind: "read", Object: "file"}
 				in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(r)}
-				primary, primaryKey, otherKey = decisionInbox, permissionCardKey(r), crashDecision("failure").key
+				primary, primaryKey = decisionInbox, permissionCardKey(r)
 			}
 			check := func(card string, kind vm.AttentionKind, left int) {
 				t.Helper()
@@ -1462,6 +1469,7 @@ func TestConsoleIndependentDecisions(t *testing.T) {
 			check("", vm.AttentionOwner, 0)
 			w.remoteProviderHomes.Kept = true
 			w.crashAsk.records = nil
+			w.setOldWorkers(nil)
 			b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
 			w.collectV2CardsFrom(&b, in)
 			checkConsoleObligations(t, b, vm.RunReady, nil)

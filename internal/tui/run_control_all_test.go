@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -112,5 +113,47 @@ func TestStopReturnsFailureAndKeepsOtherWorkStopped(t *testing.T) {
 	}
 	if got := runStates(t, w, ctx)["stoppable"]; got != execution.RunRunning {
 		t.Fatalf("after Continue: %s", got)
+	}
+}
+
+// A retry, a move or a card's action after Stop takes the stop back for the
+// run it resumes: its execution is ready again and its hold ends. Other runs'
+// stops and pauses stay.
+func TestDecisionAfterStopResumesTheStoppedRun(t *testing.T) {
+	w, ctx := runControlAllWorkspace(t, []execution.ExecutionRun{
+		{RunID: "root", State: execution.RunRunning, PlanID: "PLAN-1", PlanVersion: 2},
+		{RunID: "other", State: execution.RunRunning, PlanID: "PLAN-2", PlanVersion: 1},
+		{RunID: "paused", State: execution.RunPaused, PlanID: "PLAN-1", PlanVersion: 2},
+	})
+	service := w.runtime.Marshal()
+	run := marshal.Run{State: marshal.Dispatching, PlanID: "PLAN-1", PlanVersion: 2, Process05Bound: true, Settings: marshal.DefaultSettings()}
+	if _, err := service.Store.SetMarshalRun(ctx, service.ProjectID, "RUN-marshal", run, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.ExecuteCommand(ctx, "/stop"); err != nil {
+		t.Fatal(err)
+	}
+	w.marshalSession().holdDispatch("RUN-marshal")
+	w.cmd.stoppedMarshal, w.cmd.stoppedDispatch = "RUN-marshal", "RUN-marshal"
+	if got := runStates(t, w, ctx); got["root"] != execution.RunPaused || got["other"] != execution.RunPaused {
+		t.Fatalf("Stop: %v", got)
+	}
+	if err := w.cmd.resumeStoppedParts(ctx, "RUN-marshal"); err != nil {
+		t.Fatal(err)
+	}
+	if got := runStates(t, w, ctx); got["root"] != execution.RunRunning || got["other"] != execution.RunPaused || got["paused"] != execution.RunPaused {
+		t.Fatalf("after the decision: %v", got)
+	}
+	if w.marshalSession().pausedFor("RUN-marshal") {
+		t.Fatal("the stop still holds new work")
+	}
+	// A later Continue must not look for that stop, on this run or another.
+	w.cmd.forgetStop("RUN-another")
+	if w.cmd.stoppedMarshal != "RUN-marshal" {
+		t.Fatal("another run's decision forgot this stop")
+	}
+	w.cmd.forgetStop("RUN-marshal")
+	if w.cmd.stoppedMarshal != "" || w.cmd.stoppedDispatch != "" {
+		t.Fatalf("the answered stop is remembered: %q %q", w.cmd.stoppedMarshal, w.cmd.stoppedDispatch)
 	}
 }

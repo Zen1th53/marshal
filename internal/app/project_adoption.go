@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/Zen1th53/marshal/internal/hostgit"
+	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
@@ -82,6 +83,11 @@ func adoptProjectState(ctx context.Context, layout project.Layout, database *sto
 		// The original still has the output its workers saved. After a move
 		// this is the only one, so it stays.
 		reset = append(reset, workerOutputDir)
+		// The copy keeps the project's id, so it would open the original's
+		// conversations as its own and could send their waiting messages again.
+		for _, suffix := range []string{"", "-wal", "-shm", "-journal", ".lock"} {
+			reset = append(reset, hostlog.FileName+suffix)
+		}
 	}
 	for _, name := range reset {
 		if err := os.RemoveAll(statepath.Path(layout.Root, name)); err != nil {

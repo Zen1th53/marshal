@@ -3829,15 +3829,15 @@ func (w *Workspace) marshalCloseUndelivered(ctx context.Context, m *marshalSessi
 	if err != nil {
 		return "", err
 	}
-	integration, target := closed.Integration, strings.TrimPrefix(closed.Target, "refs/heads/")
+	work, target := closed.Work, strings.TrimPrefix(closed.Target, "refs/heads/")
 	if target == "" {
 		target = "your branch"
 	}
-	note := closedUndeliveredNote(integration, target, closed.WithdrawnRevision)
+	note := closedUndeliveredNote(work, target, closed.WithdrawnRevision)
 	if run, rerr := service.Snapshot(ctx, runID); rerr == nil {
 		// The Board's footer gets the short form, which always shows the
 		// whole branch name; the reply has the full text.
-		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, closedUndeliveredFooter(integration)))
+		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, closedUndeliveredFooter(work)))
 	}
 	// Every in-memory holder of the closed run's Accept goes now: the held
 	// "open the architecture" request (its gate, Inbox line and card) is
@@ -3853,18 +3853,24 @@ func (w *Workspace) marshalCloseUndelivered(ctx context.Context, m *marshalSessi
 // closedUndeliveredNote is the answer's text for a run closed without
 // delivering: where the work is, that the target is unchanged, what became
 // of the architecture revision it waited for, and how to deliver later.
-func closedUndeliveredNote(integration, target string, withdrawn int64) string {
-	s := "Run closed without delivering. Your merged work stays on the branch " + integration + "; " + target + " was not changed."
+func closedUndeliveredNote(work marshal.UndeliveredWork, target string, withdrawn int64) string {
+	s := "Run closed without delivering. " + work.Sentences() + " " + target + " was not changed."
 	if withdrawn > 0 {
 		s += fmt.Sprintf(" Architecture revision %d, which waited for your Accept, is withdrawn; the next goal drafts its own revision.", withdrawn)
 	}
-	return s + " To deliver it later, merge that branch yourself (git merge " + integration + "), or start a new goal and ask the Marshal to build on it."
+	switch {
+	case work.Integration != "":
+		return s + " To deliver it later, merge that branch yourself (git merge " + work.Integration + "), or start a new goal and ask the Marshal to build on it."
+	case len(work.Branches) != 0 || len(work.Folders) != 0:
+		return s + " To use it, start a new goal and ask the Marshal to build on it."
+	}
+	return s
 }
 
 // closedUndeliveredFooter is the Board's one-line note for that close: short
 // enough that the branch name is never cut.
-func closedUndeliveredFooter(integration string) string {
-	return "Not delivered; work kept on " + integration
+func closedUndeliveredFooter(work marshal.UndeliveredWork) string {
+	return "Not delivered; " + work.Short()
 }
 
 // recoveredRunContinues reports whether a run found at start was executing
