@@ -56,8 +56,10 @@ func StatusLayout(enabled ...string) []StatusSegment {
 	return layout
 }
 
+// DefaultConsolePreference leaves "resets" off: with one account per provider
+// the limits segment already shows the same reset time.
 func DefaultConsolePreference() ConsolePreference {
-	return ConsolePreference{Version: 1, Layout: StatusLayout("mode", "engine", "path", "branch", "plan", "task", "limits", "resets", "rate", "host")}
+	return ConsolePreference{Version: 1, Layout: StatusLayout("mode", "engine", "path", "branch", "plan", "task", "limits", "rate", "host")}
 }
 
 // ConsolePreferenceFor returns a fresh, editable copy. On damaged or newer

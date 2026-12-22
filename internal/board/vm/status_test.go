@@ -17,7 +17,7 @@ func TestStatusPresetPreviews(t *testing.T) {
 		id, name, enabled, disabled string
 		compact                     bool
 	}{
-		{"default", "Default", "mode engine path branch plan task limits resets rate host", "ctx tokens time", false},
+		{"default", "Default", "mode engine path branch plan task limits rate host", "ctx tokens resets time", false},
 		{"lean", "Lean", "engine branch ctx", "mode path plan task tokens limits rate resets host time", true},
 		{"repo", "Repository", "path branch engine ctx tokens", "mode plan task limits rate resets host time", true},
 		{"full", "Everything", "mode engine path branch plan task ctx tokens limits rate resets host time", "", false},
