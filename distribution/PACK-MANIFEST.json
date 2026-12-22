@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "ab3a05ab49bc10dbee3866f1d00f95489e3a1ff8b28d12e4bf9def56f0618d31",
-      "bytes": 237851
+      "sha256": "03b2988a2d907a6421f1371b735b0ea57269b1ede48f4d528b2d374dca51a95d",
+      "bytes": 238290
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "e3e07e87c97143fbe3bf5476cb29031d8f975f8e757b3099c9a3bb480e79ce1d",
-      "bytes": 73785
+      "sha256": "1ae2f4a312eabd3aeab41231e0aaed0c354d99dbf97c28d4ac7431c2eaf04e65",
+      "bytes": 73829
     },
     {
       "path": "docs/bug-reports.md",
@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/console.md",
-      "sha256": "ffa1518e78dd54477a3b6a34ebf68b09825e76d397a5356ae8af15d157f8296a",
-      "bytes": 14907
+      "sha256": "f4f78c0e7a33de2a52585fbe56313a5505a7818a7354f9a913896f519cb20331",
+      "bytes": 15028
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -571,13 +571,13 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "9f45ff47d36138066606bd091cd81a0c551138fbb9e1379059cd9ca4b066eff6",
-      "bytes": 34085
+      "sha256": "6accc4eea33226b831641bf06aace8be7cb629d21f353add04ec889f147582c4",
+      "bytes": 34316
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "80a4e8608a374675a95e6c612677826fe594fa076316541a2924f1e8f957c585",
-      "bytes": 55646
+      "sha256": "9ca6fc2f539e4c8784aa420a1db647cc42254fc580c0942adbcd6bbbe053b5ae",
+      "bytes": 55716
     },
     {
       "path": "docs/index.md",
@@ -666,8 +666,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "5231585ee2218a4e62101a8297e1a66281b8e6f10d8eb284cd7974b3d0ff5154",
-      "bytes": 16419
+      "sha256": "6470359487e6889be64e0cb5953f2208e6324cf2da239d7763b821d69d21895d",
+      "bytes": 16584
     },
     {
       "path": "examples/01-codex-task.json",
@@ -25486,8 +25486,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_1.1.0.md",
-      "sha256": "62574df593050479ad31a1c1833d73dc9e84b8ef0648f9b5e121825f0ec18d8c",
-      "bytes": 3199
+      "sha256": "bbb6103763ece46ded16a105a1ce1925a6d7a45384c2cabb2cc127b2871eb4ec",
+      "bytes": 3344
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",

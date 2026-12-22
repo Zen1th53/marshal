@@ -8,6 +8,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 - Marshal opens in the new Console, in the terminal and on the Web. `/view board`, or **More → Back to Board** on the Web, shows the Board. The terminal opens the Console again at the next start.
 - Workers run without a tmux window. Open the task under **Work** on the Web Board to see what a worker does and what it printed.
+- `q` and `/quit` no longer detach the terminal. A terminal that itself runs the work names what is running and stays; one attached to `marshal serve` leaves, and nothing stops.
 - The Marshal chat is always drawn by Marshal, on the left of the Board. The view in the provider's own window (`/view chat tmux`) is gone; a saved choice is ignored, and Activity says so once.
 - Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex. Antigravity workers and reviews are not affected.
 - When the Codex account in use runs out and another one has room, Marshal asks whether to switch or to wait for the reset. It no longer switches by itself.
@@ -51,10 +52,12 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Fixed
 
+- Leaving a terminal attached to `marshal serve` no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
 - `Escape` acts at once in the terminal, a broken paste no longer holds up the keyboard, and the terminal is put back to normal when Marshal is stopped.
 - The terminal no longer tears with tmux 3.7b or newer.
 - The Board's one-use link no longer shows in the computer's process list, except for a moment with a snap, flatpak or unknown browser.
 - `marshal architecture serve` respects `MARSHAL_WEB_OPEN=0`.
+- The Web status line redraws only what changed, and its gauges move to a new value.
 - The Web Board's movement is calmer and follows the system's Reduce motion setting.
 - If Marshal crashes, its workers and the tools they started stop too. A worker that had already finished is named after the next start with its last reply, marked as not checked, and a resumed Auto run uses its saved result.
 - On a Mac, **Stop worker** on the Web works, and a tool that a worker left running stops with it. On Linux, programs that the chat's agent started in the background end with the agent.

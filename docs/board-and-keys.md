@@ -95,7 +95,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `Ctrl+K` (`^K more` on the home) or `Space` | Open the action palette to find views, inspectors and other actions by name. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Alerts are the `notifications` setting: `/marshal settings notifications on\|off` (the old `/notify` still works as an alias). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
-| `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Inside tmux, `Enter` or `d` detaches this terminal and work keeps running. A standalone terminal that owns running work stays open until it finishes or you use **Stop**. |
+| `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Leaving stops nothing that runs in Marshal's background host (`marshal serve`), and the question names what keeps running. A terminal that itself runs the work stays open until the work ends or you use **Stop**, and says why. |
 | `Ctrl+X` or `Shift+X` twice | **Stop**. Press again a moment after the question, within ten seconds. |
 | `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
@@ -157,7 +157,7 @@ card. A separate run resume confirmation offers **Continue the run** and
 **Not now**. A safety pause uses its own card and the button shown there.
 Chat guidance leaves the decision pending until you answer.
 
-Closing a tmux terminal detaches it. Run `marshal` in the project to return to the same Board.
+Closing the terminal window stops nothing. Run `marshal` in the project to return.
 
 Board keys act on the Board and are never typed into the line to the Marshal. That line takes typing only after `s` opens it (`to the Marshal › …`); `/` starts a command. A letter that is not a key where you are does nothing, and the footer says so. `Esc` closes the line and drops what was typed.
 
