@@ -196,7 +196,7 @@ func TestAttachVersionPairs(t *testing.T) {
 		request.Schema = schema
 		return attachHost(t.Context(), root, request)
 	}
-	const schema = store.LatestSchemaVersion
+	schema := store.LatestSchemaVersion
 	for _, tc := range []struct {
 		name, version string
 		schema        int
