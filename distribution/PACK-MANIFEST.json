@@ -3861,8 +3861,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "06b382f7c72e76ca1742933d241ca5b7b805306a232f4bf35dc691512ba12240",
-      "bytes": 177011
+      "sha256": "992826881b2c5a5de94457a5f8465c100554b239d4cda4dc1b5f4b8441edc62c",
+      "bytes": 177021
     },
     {
       "path": "internal/app/marshal_lifecycle_test.go",
@@ -4746,13 +4746,13 @@
     },
     {
       "path": "internal/app/measurements.go",
-      "sha256": "6c6063ef42fbea41cd66dbe22672069024ce71dcdea24dec48ebbaa1d78da6fa",
-      "bytes": 6864
+      "sha256": "5f626c93754250bd6572c5548c363f841429d4919748fd6be43f57add856a53d",
+      "bytes": 7786
     },
     {
       "path": "internal/app/measurements_test.go",
-      "sha256": "d2440a9aa501545d8a4e95f24b5f44dbd79ba441035029ecc444457c690eea4c",
-      "bytes": 9565
+      "sha256": "1429a1afbcedda60d2e53b87eb54c1eb4ac42a7ee911b3466be9c2b9108f94c3",
+      "bytes": 11455
     },
     {
       "path": "internal/app/memory_actions.go",
@@ -6216,8 +6216,8 @@
     },
     {
       "path": "internal/app/task_dispatch.go",
-      "sha256": "bf605bbb5734bc0e981a6e70cdd8a626d725b365ba7131d84e5082d7cabcf725",
-      "bytes": 7014
+      "sha256": "aee901fa51c0674e0b5169be315f7298022886ef2ec73a03a71697f62e0a4977",
+      "bytes": 7089
     },
     {
       "path": "internal/app/task_memory_changes.go",
@@ -10601,8 +10601,8 @@
     },
     {
       "path": "internal/marshal/driver/check_timing_test.go",
-      "sha256": "b469ca9bc92ccb31ef58a8e2c9f85d3354a37ba1902c385121a2231478b3f170",
-      "bytes": 3123
+      "sha256": "433016fb872e0dbaded262582aa74f8c703eb7a63d9da525c0761c8ca6a91876",
+      "bytes": 3245
     },
     {
       "path": "internal/marshal/driver/codex_test_permission_extreme.go",
@@ -11651,13 +11651,13 @@
     },
     {
       "path": "internal/measure/limits.go",
-      "sha256": "13a29c060624d67c522b1779e37e3f0d4998ccf91be7fafa74126b2d17f2b1b1",
-      "bytes": 4592
+      "sha256": "b351705073c25651b3206f02bbc1cec52866cfac4d0116743fb79080bce8e147",
+      "bytes": 4803
     },
     {
       "path": "internal/measure/limits_test.go",
-      "sha256": "4d52a275963338498f5a55d3d684ce398bb6a1ac14268fb88ad75d489a88a4bc",
-      "bytes": 3621
+      "sha256": "ec38bf46800f86e1ff93df8cf2c417f907bd090491f316d1ffa9b92cd65568d1",
+      "bytes": 4162
     },
     {
       "path": "internal/measure/memory.go",
@@ -11681,13 +11681,13 @@
     },
     {
       "path": "internal/measure/worker.go",
-      "sha256": "42fd0b562ab9b067fd0e7c2199be939edf61a547e8f05e40f6f09954065375eb",
-      "bytes": 4734
+      "sha256": "8cf4c3791adcf2e71a2c8efc57942d82b6a4fb8deefdf596ebb8611445fe2b35",
+      "bytes": 5023
     },
     {
       "path": "internal/measure/worker_test.go",
-      "sha256": "307b280b11723efb664d17aa009057bc9ff0e75eef14624db3871d8a2359dcb9",
-      "bytes": 4373
+      "sha256": "b5d688fc821d7772de9ef08b9f829fff7b2608c942d59478a1c4468567aacb8f",
+      "bytes": 4430
     },
     {
       "path": "internal/memory/artifactref/referenced_memory.go",
@@ -23821,7 +23821,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "1ce870c8b6e2c8afcb1b1eecd0ff3f7f97edb5bb633ee50c78b3b003f3060c2c",
+      "sha256": "2f5015aa66dd4f99b84d900178919a99fdf450ab05da1149de8a524f17483783",
       "bytes": 692196
     },
     {
