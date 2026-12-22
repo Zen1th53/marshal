@@ -12,8 +12,8 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
 const fixture = read("testdata/console-functions-adapter.cjs");
 const dom = fixture.slice(fixture.indexOf("  const elements ="), fixture.indexOf("  const response ="));
 
-function page(hash = "#console", legacy = false) {
-  const scripts = [], posts = [], storage = new Map([["marshal-board-session", "fixture"]]);
+function page(hash = "#console", legacy = false, storage = new Map([["marshal-board-session", "fixture"]])) {
+  const scripts = [], posts = [], state = {};
   const window = Object.assign(new EventTarget(), {scrollTo() {}, matchMedia: () => new EventTarget()});
   const chat = {op: "run/chat.send", target: {kind: "run", id: "run"}, runId: "run",
     attemptId: "launch", revision: 2, token: "chat"};
@@ -32,11 +32,14 @@ function page(hash = "#console", legacy = false) {
       if (path === "/api/events") return new Promise(() => {});
       if (path === "/api/report/results") return reply({results: []});
       if (path === "/api/board") return reply(frame);
+      if (path.startsWith("/api/act/receipts/")) return reply({requestId: path.slice(18), status: "applied"});
       assert.equal(path, "/api/act");
       const body = JSON.parse(options.body);
       posts.push(body);
+      if (body.action === "say") return reply(state.say);
       if (body.preview) return reply({status: "preview", confirmation: {nonce: "confirmed"}});
-      return reply({requestId: body.requestId, status: "applied", result: "Done"});
+      return state.receipt === null ? new Promise(() => {}) :
+        reply({requestId: body.requestId, status: "applied", result: "Done"});
     }
   });
   vm.runInContext(dom + `
@@ -81,7 +84,7 @@ function page(hash = "#console", legacy = false) {
     Object.assign(globalThis, {onFrame, disconnected, loseSession, showConsoleView});
   })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
-  return {get, env, dock, frame, chat, build, posts, scripts,
+  return {get, env, dock, frame, chat, build, posts, scripts, storage, state,
     input: () => dock.querySelector("textarea"),
     button: label => dock.querySelectorAll("button").find(b => b.textContent.startsWith(label)),
     show() { env.onFrame(JSON.stringify(frame)); },
@@ -285,3 +288,154 @@ for (const legacy of [false, true]) {
     assert.equal(editor.value, "");
   });
 }
+
+// The states in which Home's own box takes an order and no chat is bound to a
+// run: no run yet, a saved goal, a delivered run.
+const unbound = [
+  ["no run", f => { f.console = {mode: "manual", run: "ready"}; }],
+  ["a saved goal", f => {
+    f.console = {mode: "manual", run: "needs-you", attention: {kind: "owner"}};
+    f.nowLine = {fromYou: "the next step is yours: /marshal plan, /marshal architecture or /marshal tasks"};
+  }],
+  ["a delivered run", f => {
+    f.lastRun = true;
+    f.console = {mode: "manual", run: "done-unchecked"};
+    f.settingsActions.capabilities = [{op: "run/stop", target: {kind: "run", id: "session"}, runId: "session", attemptId: "board", token: "stop"}];
+  }]
+];
+for (const [name, shape] of unbound) {
+  test("Manual takes an order with " + name + ", through the same action as Home", async () => {
+    const p = page();
+    p.frame.settingsActions.capabilities = [];
+    p.frame.act = {card: "screen", tokens: {say: "one"}, sayMax: 60};
+    shape(p.frame);
+    p.show();
+    await p.load();
+    const editor = p.input(), reason = p.dock.querySelector(".cc-reason");
+    assert.equal(editor.readOnly, false);
+    assert.ok(reason.hidden);
+    p.state.say = {status: "sent", text: "Sent to the Marshal."};
+    editor.type("Add tide.py, then build it");
+    editor.key("Enter");
+    editor.key("Enter");
+    p.frame.act.tokens.say = "two";
+    await settle();
+    assert.deepEqual(p.posts, [{action: "say", text: "Add tide.py, then build it", card: "screen", token: "one"}]);
+    assert.equal(editor.value, "");
+    assert.equal(p.dock.querySelector(".cc-feedback").textContent, "Sent to the Marshal.");
+
+    p.state.say = {status: "refused", text: "No Marshal chat is open."};
+    editor.type("/marshal plan");
+    editor.key("Enter");
+    await settle();
+    assert.equal(p.posts[1].text, "/marshal plan");
+    assert.equal(p.posts[1].token, "two");
+    assert.equal(editor.value, "/marshal plan");
+    assert.equal(p.dock.querySelector(".cc-feedback").textContent, "No Marshal chat is open.");
+
+    editor.type("x".repeat(61));
+    editor.key("Enter");
+    await settle();
+    assert.equal(p.posts.length, 2);
+    assert.match(p.dock.querySelector(".cc-feedback").textContent, /at most 60 characters/);
+  });
+}
+
+test("a box that cannot send says why in one line", async () => {
+  const p = page();
+  p.frame.settingsActions.capabilities = [];
+  p.frame.console = {mode: "manual", run: "ready"};
+  p.frame.act = null;
+  p.show();
+  await p.load();
+  const why = () => {
+    const line = p.dock.querySelector(".cc-reason");
+    assert.equal(p.input().readOnly, !line.hidden);
+    return line.hidden ? "" : line.textContent;
+  };
+  assert.equal(why(), "This Board is read-only.");
+  p.frame.act = {card: "screen", tokens: {say: "one"}, sayMax: 60};
+  p.show();
+  assert.equal(why(), "");
+  p.env.disconnected("Offline");
+  assert.equal(why(), "Not connected to the Board.");
+  p.frame.console.mode = "auto";
+  p.show();
+  assert.match(why(), /^No Marshal chat is open here\. Write in “Tell the Marshal”/);
+  delete p.frame.console.mode;
+  p.show();
+  assert.equal(why(), "Choose Auto or Manual first.");
+  p.frame.settingsActions.capabilities = [p.chat];
+  p.show();
+  assert.equal(why(), "");
+});
+
+test("a draft survives a reload in its own project, and a sent message does not", async () => {
+  const first = page();
+  first.show();
+  await first.load();
+  first.input().type("half a thought");
+  const p = page("#console", false, first.storage);
+  p.show();
+  await p.load();
+  assert.equal(p.input().value, "half a thought");
+  assert.equal(p.button("↑").disabled, false);
+  p.frame.settingsActions.projectId = "other";
+  p.show();
+  assert.equal(p.input().value, "");
+  p.input().type("elsewhere");
+  p.frame.settingsActions.projectId = "sample";
+  p.show();
+  assert.equal(p.input().value, "half a thought");
+  p.input().key("Enter");
+  await settle();
+  p.button("Confirm").click();
+  await settle();
+  assert.equal(p.input().value, "");
+  const after = page("#console", false, p.storage);
+  after.show();
+  await after.load();
+  assert.equal(after.input().value, "");
+  after.frame.settingsActions.projectId = "other";
+  after.show();
+  assert.equal(after.input().value, "elsewhere");
+  after.input().type("");
+  assert.deepEqual([...after.storage.keys()].filter(k => k.includes("draft")), []);
+});
+
+test("a message confirmed after a reload or in a new chat leaves no draft to send twice", async () => {
+  const first = page();
+  first.show();
+  await first.load();
+  first.state.receipt = null; // the reply never comes
+  first.input().type("only once");
+  first.input().key("Enter");
+  await settle();
+  first.button("Confirm").click();
+  await settle();
+  assert.equal(first.posts.length, 2);
+  const p = page("#console", false, first.storage);
+  p.show();
+  await p.load();
+  await settle();
+  assert.equal(p.input().value, "");
+  assert.deepEqual([...p.storage.keys()].filter(k => k.includes("draft")), []);
+
+  const q = page();
+  q.frame.console = {mode: "manual", run: "ready"};
+  q.frame.act = {card: "screen", tokens: {say: "one"}, sayMax: 60};
+  q.show();
+  await q.load();
+  const old = q.input();
+  q.frame.settingsActions.capabilities = [];
+  q.show();
+  q.state.say = {status: "sent", text: "Sent."};
+  old.type("a new goal");
+  old.key("Enter");
+  // The order opens a chat with another launch while it is being taken.
+  q.frame.settingsActions.capabilities = [{...q.chat, runId: "next", target: {kind: "run", id: "next"}, attemptId: "next"}];
+  await settle();
+  assert.notEqual(q.input(), old);
+  assert.equal(q.input().value, "");
+  assert.deepEqual([...q.storage.keys()].filter(k => k.includes("draft")), []);
+});

@@ -1,6 +1,10 @@
 // The Console shell owns both slots and passes the Board controller helpers.
 // Call update(frame) on render, update(null) on disconnect and dispose() on
 // teardown. A rotated command token does not identify a new chat launch.
+// board.say(text) sends as the Home page's own message box does. It serves
+// Manual while no chat launch is offered: before the first order, between
+// goals and after a delivery. board.draft(project[, text]) reads or keeps the
+// unsent text of a project.
 function mountConsoleConversation(historySlot, dockSlot, board) {
   "use strict";
   let view, disposed = false;
@@ -26,7 +30,10 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     const panel = document.createElement("div");
     panel.className = "command-confirm";
     const input = composer.element.querySelector("textarea");
-    const session = {project, thread, composer, send};
+    const session = {project, thread, composer, send, input};
+    input.value = board.draft?.(project) || "";
+    composer.fit();
+    input.addEventListener("input", () => board.draft?.(project, input.value));
 
     function button(label, click) {
       const el = document.createElement("button");
@@ -77,7 +84,16 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
       return {message: "Check the previous action on the Board."};
     }
 
+    async function say(draft) {
+      const withdraw = thread.sent(draft);
+      const result = await board.say(draft.trim());
+      if (!result.replies) withdraw();
+      if (result.accepted) delivered(project, draft.trim());
+      return result;
+    }
+
     async function send(draft) {
+      if (view === session && !session.cap && session.say) return say(draft);
       if (view !== session || !session.cap || sessionStorage.getItem(board.settingSubmitted)) {
         return {message: "Check the previous action on the Board."};
       }
@@ -116,6 +132,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
         }
         const result = await reconcile(body, receipt);
         if (!result.replies) withdraw();
+        if (result.accepted) delivered(project, body.payload.text);
         return result;
       } finally {
         session.cancelPreview = null;
@@ -126,6 +143,20 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     input.addEventListener("input", () => session.cancelPreview?.());
     input.addEventListener("compositionstart", () => session.cancelPreview?.());
     return session;
+  }
+
+  // A message can start a new chat, or be confirmed after a reload. Then
+  // another editor holds its text, which must not be sent a second time.
+  function delivered(project, text) {
+    if (board.draft?.(project).trim() === text) board.draft(project, "");
+    if (view?.project === project && view.input.value.trim() === text) view.composer.clear();
+  }
+
+  function closedReason(frame) {
+    if (!frame) return "Not connected to the Board.";
+    if (!frame.act) return "This Board is read-only.";
+    if (!frame.console?.mode) return "Choose Auto or Manual first.";
+    return "No Marshal chat is open here. Write in “Tell the Marshal” on the Board’s Home.";
   }
 
   function update(frame) {
@@ -139,6 +170,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (!view) return;
     if (launch) view.launch = launch;
     view.cap = cap;
+    view.say = !cap && !!board.say && frame?.console?.mode === "manual" && !!frame.act?.tokens?.say;
     if (!cap) view.cancelPreview?.();
     if (frame) {
       view.thread.element.hidden = view.composer.element.hidden = !project;
@@ -148,10 +180,11 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     }
     // run/stop controls work, not an individual reply. There is no queue
     // mutation capability. Streaming and queued turns come from Thread only.
-    const state = {mode: frame?.console?.mode, send: cap && view.send};
+    const state = {mode: frame?.console?.mode, send: (cap || view.say) && view.send,
+      reason: closedReason(frame)};
     if (board.composer) board.composer.update(frame, state);
     else view.composer.update(state);
   }
 
-  return {update, dispose() { disposed = true; detach(); }};
+  return {update, delivered, dispose() { disposed = true; detach(); }};
 }
