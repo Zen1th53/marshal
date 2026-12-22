@@ -2,7 +2,7 @@
 
 The Board is Marshal's control centre. In the terminal it is one short **home screen**: what is happening, the one thing needed from you, and five keys. The Web Board, in your browser, is the full interface: the plan, lanes, tasks, workers, activity, the Marshal's steps and requests, the readiness checklist, and every card with its buttons.
 
-`marshal` opens it in a tmux workspace. The Marshal chat docks on the left when you open it; the Board stays on the right. The chat opens in the provider's own interface by default, and its header shows which form is active. `/view chat native` selects Marshal's own chat for the project, where Marshal shows the messages and replies itself; `/view chat tmux` selects the provider's own interface again. In these commands `native` means Marshal's own chat, not the provider's interface. The Web Board starts with the Board, but no browser tab opens by itself: press `w` to open it.
+`marshal` opens it in a tmux workspace. The Marshal chat opens on the left and the Board stays on the right: both are one screen drawn by Marshal, whichever provider is the Marshal. The Web Board starts with the Board, but no browser tab opens by itself: press `w` to open it.
 
 Settings has one door: the **Settings** page on the Web Board and `/marshal settings` in the terminal. Apart from the one-time Auto/Manual question when a project starts, nothing from Settings sits on either Home. Choose **Light** under **Settings → Advanced → Theme** on the Web Board; the header carries no theme control. To use the light theme in
 the terminal, set `/marshal settings display-theme light` and reopen the Board.
@@ -39,13 +39,16 @@ The home shows only the header, a faint rule, **Now**, **From you** and one key 
   - after the final check in default Auto, both Boards change to **READY TO DELIVER** and show one `Deliver to <branch>` card. Press `Enter` or `y` on the terminal card, or **Deliver** on Web Home. Press `n` or click **Not now** to set the card aside while the verified work waits for you. When the other cards are cleared, **Show delivery actions** brings back the choices on Home. In the terminal, press `Enter` or `y` when that action appears.
   - the Marshal asked you something in its chat and waits: `⏎ open chat`;
   - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
-  - agy not signed in: `g` opens its sign-in window.
+  - agy not signed in: `g` opens its sign-in window (a tmux window);
+  - the Codex account in use has no limit left and another listed account has room: one card lists the other accounts with their room and reset time and asks **Switch** or **Wait for reset**. Marshal never switches the account by itself, and work already running keeps its account;
+  - a request to read, reach the network or use a provider sign-in that the Marshal did not answer: Marshal asks it again up to five times and then waits for you. An unanswered request is never granted;
+  - a memory that waited 20 minutes for the Marshal's review: it is kept only if you say so. Memories imported from earlier chats share one card that [opens their list](memory-and-mcp.md#memories-that-wait-for-a-review).
 - Decisions belong to their run or goal. When a run closes and the next goal's run starts, or you give a new goal, the old run's "what next?" card, the earlier goal's question and its requirements card leave the Board, the Inbox and the Web Home, so **Ctrl+K**, then `decide`, opens the decision that waits now. A question the Marshal asks after the new run started stays.
 - The Marshal asks about a deadline only when the goal or your earlier answers make timing relevant and a deadline still needs clarification. For example, a one-flag change with no timing constraint has seven requirements lines. Both Boards show a deadline line only when it applies, and **Confirm all** covers the lines shown.
 - On a **Marshal asks** card, press the number beside your answer. The terminal decision pane and Web Home number answers in order, starting with `1`. On Web Home you can also click the numbered answer. Both cards show the question and answers without the internal question ID. Your answer is saved immediately and sent once when the chat that asked the question is free, even if a newer question or requirements card arrives first. While it waits, both Boards show the saved answer on its card in place of the answer buttons. Delivery closes that question and leaves any newer question open for its own answer.
 - Terminal Home and the Web Board show the same **From you** priority. A run pause reason comes first, followed by an open Marshal question, requirements confirmation, other decisions, and pending architecture acceptance. If architecture acceptance itself is holding up the run, it comes after a run pause and before the other requests. Other waiting items remain reachable in the Inbox. Use **Ctrl+K**, then **inbox**, in the terminal, or select a row in the Web Inbox. **Back to From you** returns to the priority card.
 - When a pause needs your decision, **From you** names the action that moves it forward. For example, **Approve amended plan** approves the shown revision and continues with the merged work already recorded, and **Confirm requirements** sends your confirmation to the Marshal. **Ctrl+K**, then **Continue**, and Web **Continue** use the same action as the card. If the card changes, including while the palette is open, the Board shows the current action for you to review and choose again.
-- **Not on the terminal home**: the Next, Web, Host, Update, Work, Lanes, Tasks, Marshal and Activity rows. The Web Board (and the Run page: **Ctrl+K**, then `run`) shows them: the Web link status (the Web Board's private link is never on the home screen; `w` opens it, and with no display the answer shows the link), a newer release (`MARSHAL <tag> is available · /update install`: nothing is downloaded or installed until you type `/update install`, or run `marshal update install`, and confirm), the host and MCP notices, the active work against the cap, each lane's task and time (`STALE` when its worker went quiet), the tasks not merged yet with why they wait, the Marshal's provider, model, effort, context and quota left, and the latest Activity line. The Marshal's `5h` and `weekly` limits are in the header. The thermal cap needs no answer from you: when the machine runs hot, Marshal starts fewer workers by itself (half, never fewer than 2), writes one Activity line (`machine hot · starting at most N workers until it cools`) and lifts the cap with one more line when the machine cools. It holds in both editions, is kept in memory only, changes no setting, never stops a running worker and raises no inbox request. While the Marshal reviews, checks or merges a task whose worker has finished, the header and **Now** name it (`REVIEWING · top-words in review`, where `0 workers` would stand): that step is work, not a stall. After a Manual run closes, the home shows it as done and **From you** says `nothing`: the "what next?" card belongs to Auto (and to the governed edition).
+- **Not on the terminal home**: the Next, Web, Host, Update, Work, Lanes, Tasks, Marshal and Activity rows. The Web Board (and the Run page: **Ctrl+K**, then `run`) shows them: the Web link status (the Web Board's private link is never on the home screen; `w` opens it, and with no display the answer shows the link), a newer release (`MARSHAL <tag> is available · /update install`: nothing is downloaded or installed until you type `/update install`, or run `marshal update install`, and confirm), the host and MCP notices, the active work against the cap, each lane's task and time (`STALE` when its worker went quiet), the tasks not merged yet with why they wait, the Marshal's provider, model, effort, context and quota left, and the latest Activity line. The Marshal's `5h` and `weekly` limits are in the header. The thermal cap needs no answer from you: when the machine runs hot, Marshal starts fewer workers by itself (half, never fewer than 2), writes one Activity line (`machine hot · starting at most N workers until it cools`) and lifts the cap with one more line when the machine cools. It holds back Auto runs only: in Manual a hot, busy or memory-short computer never delays what you ordered, and one Activity line gives the reason and a suggestion. It is kept in memory only, changes no setting, never stops a running worker and raises no inbox request. While the Marshal reviews, checks or merges a task whose worker has finished, the header and **Now** name it (`REVIEWING · top-words in review`, where `0 workers` would stand): that step is work, not a stall. After a Manual run closes, the home shows it as done and **From you** says `nothing`: the "what next?" card belongs to Auto (and to the governed edition).
 
 The home screen draws at any size down to about 40 × 10: the blank rows go first, then the lower lines. The key line stays on the second-last row; a status that wraps takes the one last row, cut to fit.
 
@@ -84,7 +87,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `Enter`, `w`, `s`, `Ctrl+X`, `q` | The five keys of the home (its key line: `⏎ chat   w web   s say   ^X stop   q quit`, with `^X stop` only while workers build or review). |
 | `Enter` | With no **From you** decision showing, open the Marshal chat, start it if closed, or retry it after a failure. |
 | `a` or `A` / `m` or `M` | While the Board asks you to choose a work mode, press `a` or `A` for Auto, or `m` or `M` for Manual. This also works while the first-run sign-in screen is open. Activity confirms the choice, and the Marshal chat starts with the selected mode’s briefing. A chat you opened earlier restarts with that briefing. |
-| `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. In tmux, `Alt+←` moves to the chat and `Alt+→` to the Board. |
+| `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. `Alt+←` moves to the chat and `Alt+→` to the Board, in a terminal that sends them. You can also click a side. |
 | `Enter` / `y`, `n` | On Home, answer the **From you** decision card. The keys beside the choices show what each answer does. |
 | `y` | With no decision card, open a confirmation for the step named in **From you**. Press `Enter` a moment later to run it. Pressing `y` again keeps the confirmation open. On the requirements card `y` confirms all at once (so does `Enter` on the open card), and `s` opens the line to type a correction. In Manual, the step can be a build, review, merge, final check or delivery. After fixing a missing Git identity, confirm the build again to retry. |
 | `w` | Open the Web Board in your browser. With no display, the answer offers to copy a private link (as `/marshal web` does). |
@@ -97,6 +100,40 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
 **Typing a sentence on the Board.** Home takes the five keys above, F11, and the keys shown on an active prompt. Press Ctrl+K for other actions. A bare letter or digit waits a moment before it can act. When more typing follows at once, no key acts: the text is dropped and the footer says how to write to the Marshal (`s`, then type). A sentence typed straight after `s` keeps its `s` in the line to the Marshal. A single key acts a moment later, as before; `Esc` or `Backspace` in that moment takes it back. `j` and `k` (moving through a list) and `s` act at once.
+
+### Console keys
+
+`/view console` opens the [Console](console.md) in this terminal, and `/view board` returns to the Board. All the keys above stay as they are on the Board. Letters are typed in lower case, except `S`, `A` and `L`.
+
+| Key in the terminal Console | Action |
+|---|---|
+| `Tab` | Switch between TYPE (typing to the Marshal) and KEYS (single keys act). A draft is kept. |
+| `Esc` in TYPE | Go to KEYS. In the conversation the first `Esc` only leaves the chat; use `Tab` to go to KEYS at once. |
+| `i` or `s` in KEYS | Go back to TYPE. |
+| `Enter` in TYPE | Send the message to the Marshal. |
+| `?` in KEYS | List the keys. |
+| `Ctrl+K` | Open the action palette. In TYPE the line must be empty. |
+| `y`, `n` or `1`–`9` in KEYS | Choose the answer shown on the card that waits on you. Press `Enter` a moment later to confirm, or `Esc` to cancel. |
+| `←` / `→` in KEYS | Show the previous or next card. |
+| `d` in KEYS | Open or close the diff on a hand-in card. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |
+| `u` in KEYS | Open or close the list of [waiting messages](console.md#waiting-messages-and-earlier-messages). |
+| `a` / `m` in KEYS | Choose Auto or Manual while Marshal asks for the work mode. |
+| `a` in KEYS | When the architecture waits for your review: open it on the Web Board. |
+| `Enter`, `w`, `q`, `/`, `Space` in KEYS | The same as on the Board: open the Marshal chat, open the Web Board, leave, type a command, open the action palette. |
+| `c`, `2`–`4`, `1` in KEYS | On the missing-program card: copy the command or link beside the key, check again. |
+| `S` in KEYS | Open or close the [status line editor](#status-line-elements). Each change is saved at once. |
+| `A` in KEYS | Turn [Advanced](console.md#advanced) on or off. With it on, `L` opens Logs, `t` Tasks, `h` Host and `o` the architecture on the Web Board. |
+| `↑`, `↓`, `PgUp`, `PgDn`, `End` in TYPE | Scroll the conversation; with an empty line, `End` returns to the latest message. |
+| `Ctrl+X` twice | **Stop**, in TYPE and KEYS. `Shift+X` twice works in KEYS. |
+
+| Key in the Web Console | Action |
+|---|---|
+| `Enter` / `Shift+Enter` | In the message box: preview the message, then confirm it / start a new line. In Manual, with no run open, `Enter` sends at once. |
+| `Ctrl+K` or `Cmd+K` | In the message box, in Manual: open **Functions**. Arrow keys move, `Enter` chooses, `Esc` closes. |
+| `1`–`9` | On a focused question card: give that answer at once. |
+| `←` / `→` | On a focused card: show the previous or next card. |
+| `y` / `n`, then `Enter` | On a focused card, in Auto: choose an answer, then confirm it. |
+| `Esc` | Cancel the choice, or close the diff or the sheet that is open. |
 
 ### Stop and Continue
 
@@ -163,7 +200,9 @@ From Home, choose views by name in **Ctrl+K**. The views keep their own keys. Pr
 | Verify | Verification results | Task review evidence under Work |
 | Security | Run permissions and security details | Inbox for waiting requests |
 
-**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens Marshal chat or provider chat and shows the active worker, focuses the Board, or places a worker beside it. Worker layouts require tmux. The **Architecture** browser action is available after choosing a work mode.
+`/view console` opens the [Console](console.md), a quieter view, for this session. `/view board` returns from it.
+
+**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session and shows the active worker, focuses the Board, or places a worker beside it. Worker layouts and provider sessions use tmux windows. To return from one, use tmux's own window keys: `F11` works only inside Marshal's screen. The **Architecture** browser action is available after choosing a work mode.
 
 Use `w` to open the Web Board for task evidence. On the completion card, `d` opens the Web Board from the terminal and **View work** opens the Work tab in the browser. Answer approvals under **From you** on either Board. The terminal still accepts `/approve` for a pending authenticated decision.
 
@@ -186,15 +225,25 @@ Below them, **CONFIRMED BY YOU** lists the memory you confirmed, newest first, f
 
 ### Marshal chat
 
-The docked chat's pane title is the **MARSHAL CHAT** strip: the provider and model, whether the chat is bound to this run (`● live`), the stage, how many requests it answered and the input state (`input clear` or `input waiting`; nothing before the Board has looked at it), then `[m] switch`.
+The conversation is always drawn by Marshal, on the left of the Board. Its title row is the **MARSHAL CHAT** strip: the provider and model, whether the chat is bound to this run (`● live`), the stage and how many requests it answered, then `[m] switch`. Click `[m]` to change the Marshal. The side that has the keyboard says **KEYS HERE**.
 
-The chat has two forms. By default it is the provider's own interface (`/view chat tmux`). In Marshal's own chat (`/view chat native`), Marshal shows your messages and the Marshal's replies itself and matches each reply to the message it answers. If a message could not be delivered there, the Board puts your text back in the input when the input is empty, and keeps a saved copy. Check the provider's own history before you send it again, so that it is not sent twice. `/view chat pending` shows the saved text, and `/view chat resolve <message-ID>` marks it as dealt with; it never sends it again.
+- **Moving**: click a side, press **F11**, or press `Alt` with the arrow toward the other side. On macOS, some terminals use `Option` with an arrow to move by a word instead; use **F11** or the mouse there.
+- **Scrolling**: the wheel over the chat, `↑`, `↓`, `PgUp` and `PgDn`.
+- **Copying**: `Ctrl+Y` in the chat sends the Marshal's last reply to your terminal. Whether it reaches the clipboard is your terminal's setting.
+- **A new conversation**: `/view chat new` starts one. The old one stays in the provider's own history.
+- **Waiting messages**: a message you write while the Marshal is answering waits, and messages go in order when the answer ends. The Web says "Queued".
+- **A message that was not sent** comes back into the input when the input is empty, with the reason. If Marshal cannot tell whether a message arrived, it says so and never sends it again by itself. `/view chat pending` shows the saved text. Later messages wait until you answer. Check the last replies first, then use `/view chat resolve <message-ID>` to mark it as dealt with; that never sends it again. The [Console](console.md#waiting-messages-and-earlier-messages) also offers **Send again**.
+- **Text that starts with a path**, such as `/etc/hosts is wrong`, reaches the Marshal as your message, not as a command.
 
-While the provider starts in the terminal chat, Marshal holds back direct keystrokes and discards them. Both Boards show this startup notice. If the provider asks whether you trust the project folder, asks you to review hooks, or opens a permission or question dialog, both Boards tell you what needs an answer. From the terminal Board, press **F11** to focus the chat, read the provider's choices, and use fresh keystrokes to answer. You make the trust choice. Both Boards clear the dialog guidance when the provider's message box returns, even if the old choices are still visible above it. Retype anything you entered before input opened. Messages submitted through either Board stay queued until the provider is ready to receive them.
+Versions before 1.1.0 could keep the Marshal's conversation in the provider's own window (`/view chat tmux`). That view no longer exists: a saved choice is ignored, and Activity says so once. If an old chat window is still open with this conversation, Marshal refuses to open it twice and says so. Close the window and type `/view chat closed` to continue the conversation, or type `/view chat new` to begin a new one.
+
+Questions the Marshal's provider asks before it uses a tool show under **From you**, in the terminal and on the Web Board. One answer is enough: the card leaves the other within about a second. A terminal attached to another running Marshal does not show these cards yet.
+
+Your decision reaches the Marshal once. If Marshal cannot tell whether it arrived, it says so, does not send it again and keeps the question for you. After a restart of Marshal or its chat, open decisions are asked again, and answers from the old chat no longer count.
 
 Notices Marshal writes to the Marshal itself are not chat messages. Each one is one Activity line (`Told the Marshal: …`); the Marshal still receives the full text. The same holds for run and approval notices: one Activity line each, and when several were waiting while the chat was closed (a replay) one line says how many arrived. The Marshal's inbox always keeps the full text, and a question for you (a **From you** card, an approval request) is never folded away.
 
-The terminal bell rings only when you are needed (a **From you** card) or a run is done. A stopped run that asks nothing is a desktop notification only, with no bell.
+The terminal bell rings only when you are needed (a **From you** card) or a run is done. A stopped run that asks nothing is a desktop notification only, with no bell. Desktop notices work on Linux and on the Mac. When the tool for them is missing, the Board says so once and names the install command, or links the tool's page.
 
 When the chat's program exits three times in a row, each time within 30 seconds of its start, Marshal stops restarting the chat. The failed chat header, **From you** and **Activity** carry the last diagnostic. Open the Activity entry to read the full line. Press **Enter** on Board Home or run `/marshal chat` to retry.
 
@@ -204,6 +253,9 @@ When the chat's program exits three times in a row, each time within 30 seconds 
 
 The Web Board is the Board as a simple web page. It updates live (at most four times a second) and works at phone width, so you can follow and steer a run from a phone through your own remote desktop to this computer.
 
+- It opens in its own window, without tabs or an address bar, when Chrome, Edge, Brave or Chromium is installed, and otherwise in a browser tab. A snap or flatpak browser always gets a tab.
+- `marshal board` in a shell prints a private one-use link, and `marshal board --open` opens the Board.
+- It follows your system's Reduce motion setting. The terminal follows `MARSHAL_REDUCED_MOTION`.
 - It starts with the Board but does not open a browser tab by itself: `w`, the palette entry **Open the Board in the browser** or `/marshal web` open it, each time on a fresh one-use link. To have it open at start, set `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1`. When `w` opens your browser, it makes only the one link the browser takes, and the footer shows no link: for another screen, `/marshal web copy` puts a fresh link on the clipboard. On a computer with no display (`/marshal web`, or `w`), or when `w` or `/marshal web` cannot open the browser, select the private link in the answer or press `c` to copy it. Keep it out of recordings and shared terminals. Paste it into a browser on that computer.
 - It runs inside the open Board and closes when the Board process exits. A detach leaves it running. `/marshal web copy` puts a fresh one-use link on the clipboard (with `pbcopy` on macOS), for a browser other than the one the Board opened. It listens on `127.0.0.1` only, at a random port, and never on the network.
 - The link carries a private, random secret (`http://127.0.0.1:PORT/?t=…`) that works once. The page takes it out of the address bar and the history at once and trades it for the page's own secret, which it keeps for that browser tab only (a reload still works) and sends with each request. No cookie is used. A copy of the link left anywhere else (the clipboard, the browser's history, the command that opened the browser) is worthless once your page has opened; run `/marshal web` again for a new link, for example for a second tab. If a link was already used by something else when your page opens it, the Web Board shuts every page out and says so: open a new link. Without a link the page shows no data and can do nothing; a link from an earlier Board no longer works. **Do not share the link: anyone on this computer who has it can act for you on the Board.** It never goes to Activity, the Marshal chat or any file the Marshal reads.
@@ -215,10 +267,11 @@ The Web Board is the Board as a simple web page. It updates live (at most four t
 - Owner requests appear one at a time under **From you** with two labeled buttons. A paused run shows the cause and one big button with the card's main action (for example **Retry T03 in a fresh session**, **Move to claude**, **Continue**) and at most two text buttons (for example **Wait until 21:10**).
 - One box, **Tell the Marshal…**, with **Send**.
 - Everything else (the card in full, Plan, Lanes, Tasks, Workers, the Marshal, Inbox, Activity, Marshal steps, Requests, readiness) under **Details** sections: closed on a phone, open on a wide screen.
+- **Open Console**, next to the **Home** title, opens the quieter [Console](console.md); **More → Back to Board** returns here. Its keys are under [Console keys](#console-keys).
 
 ### Status line elements
 
-On **Home**, choose **Open Console**, then **More → Status line**. Pick a preset or switch individual elements on and off. Drag a row or use its arrows to move it. Point at a shortened element to see its full text.
+On **Home**, choose **Open Console**, then **More → Status line**. Pick a preset or switch individual elements on and off. Drag a row or use its arrows to move it. What each element shows is listed in [The status line](console.md#the-status-line). Point at a shortened element to see its full text.
 
 With one account, **Limits** can read `5h 42% used · resets 1h05m (14:05)`. That means the five-hour window resets in an hour and five minutes, at 14:05 local time. With two windows, each gets its own countdown when known. With one account per provider, **Who resets next** shows the reset for the tighter window or the time the account is due back. It stays hidden when Limits already shows the time. See [Limits and resets per account](providers.md#limits-and-resets-per-account).
 
@@ -243,6 +296,7 @@ The typed approval commands remain available for advanced workflows.
 | On the page | The same as in the terminal |
 |---|---|
 | The paused card's named button, or `y` then `Enter` after a moment on Web Home | Press `y` and then `Enter` after a moment to take the action shown, such as **Retry the task**, **Continue**, or **Rerun the final check**. After a Manual worker finishes but MARSHAL cannot record its work, **Retry the task** tries to record the kept work again. |
+| On the delivery card: the changes of each merged task, **Show all** for the rest of a long card, and **Ask for changes** with your reason. Nothing is delivered until you choose **Deliver**. | Tell the Marshal what to change (`s`) before you press `y` on the card |
 | **Stop** or **Continue** | `Ctrl+X` or `Shift+X` twice for Stop, or **Ctrl+K**, then **Continue**. |
 | **Wait until …** | `w` on the paused card, then `Enter` a moment later |
 | **Raw error** (omitted when the card has more than three actions) | `d`: the answer shows on the page |
@@ -351,7 +405,7 @@ governed edition nothing is automatic: the card stays, and `/marshal reassign`
  <status or composer>
 ```
 
-### Status line elements
+### Status line editor in the terminal
 
 In the terminal Console, press `Tab` if needed to reach **KEYS**, then uppercase `S` to edit the line.
 
@@ -374,9 +428,8 @@ As either view narrows, speed and the clock go first, then the bars and token co
 On the terminal Board, press **Ctrl+K**, then `architecture`, to open the Web Board at **Architecture**.
 On Home, **Ctrl+K**, then `decide`, shows the waiting card; on the architecture card, Enter
 opens the review. In the terminal
-Architecture view, `o` opens the review directly. In Marshal's own chat (`/view chat native`), questions
-the Marshal writes to `.marshal/proposals/` appear as Board cards at the end
-of its turn.
+Architecture view, `o` opens the review directly. Questions the Marshal writes to
+`.marshal/proposals/` appear as Board cards at the end of its turn.
 
 Open **Architecture** on the Web Board and select **Refresh diagram** to load the
 current drawing and findings. Findings appear on parts, connections and areas.
@@ -430,9 +483,8 @@ questions**: write your answer and choose **Send answer**. The answer continues
 the same request and keeps its type.
 
 The review shows the Marshal's reply in the part panel. On a review built from
-the project summary, Manual sends your request into the provider's terminal
-once per submission. In the docked chat or in Auto, Marshal sends one reminder
-if the first turn ends without a reply. If the request goes unanswered, the
+the project summary, Marshal sends your request to the Marshal chat
+once per submission, and one reminder if the first turn ends without a reply. If the request goes unanswered, the
 review says **The Marshal did not answer this request.** Use **Retry request**
 to send the same request again or **Withdraw
 request** to clear it and keep it in **History**. Both actions are available
@@ -547,10 +599,10 @@ current step and cancellation command on both Boards. Type
 `/marshal stop <number>` in the terminal or in **Tell the Marshal** to
 stop the remaining sequence. **Activity** keeps the review reasons and step
 outcomes across restarts.
-The terminal chat supports these orders with Codex, Claude, Antigravity or
-OpenCode, including for compatible Manual runs opened after an upgrade.
-Type the order as one sentence. The terminal joins full-width visual wraps
-and sends drafts containing a line break or blank row to the chat provider.
+The terminal chat supports these orders with every provider that can be the
+Marshal, including for compatible Manual runs opened after an upgrade.
+Type the order as one sentence. A message with a line break goes to the Marshal as
+you wrote it.
 See [Say it in the chat](how-it-works.md#manual-planning) for more examples.
 `/say`, `/msg` and `/handoff` work in the Web chat box as in the terminal.
 
@@ -604,8 +656,8 @@ unmerged work is.
 **No guard and no typed requests.** In Manual no guard card asks you to keep
 or undo changed files. Owner decisions wait under **From you** on the Board.
 
-**The A answer in Marshal's own chat.** In Marshal's own chat
-(`/view chat native`) the provider's permission asks appear under **From you** on the Board.
+**The A answer.** The permission questions of a Claude Code Marshal appear under
+**From you** on the Board.
 The Inbox also has an advanced **A** shortcut, which allows for this chat session in Manual,
 like the provider's own "always allow". Later asks like it are allowed without
 asking again until the chat restarts. "Like it" is never wider than what you

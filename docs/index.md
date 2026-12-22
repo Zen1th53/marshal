@@ -12,7 +12,7 @@ follow the run and review the architecture on the Board.
 
 ## Quick start
 
-First install and sign in to at least one coding CLI (Claude Code, Codex or Antigravity); Marshal needs Git, tmux 3.3a or newer and one of them (see [Installation](installation.md)).
+First install and sign in to Claude Code or Codex, one of which leads the work; Marshal needs Git, tmux 3.3a or newer and one of them (see [Installation](installation.md)).
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
@@ -26,16 +26,15 @@ repository unchanged; setup without a terminal needs explicit consent.
 
 1. Check provider readiness. The Board says **CHECKING** until checks finish and
    shows a reason when something is not ready. Marshal chooses who plans by
-   itself from the signed-in providers with room; Claude Code, Codex,
-   or Antigravity can be the Marshal. OpenCode can run worker tasks. To switch later, choose
+   itself from the signed-in providers with room; Claude Code or Codex
+   can be the Marshal. Antigravity and OpenCode can run worker tasks. To switch later, choose
    **Change the Marshal** from **Ctrl+K**.
 2. Choose the work mode once for the project: `a` or `A` for Auto or `m` or `M`
    for Manual on the Board, or the Auto and Manual buttons on the Web Board's
    Home. Auto runs the stages and checks in the approved plan. In Manual,
    each stage runs when you ask.
-3. Press `Enter` to open the Marshal chat. It opens in the provider's own
-   interface; `/view chat native` picks Marshal's own chat instead (`native`
-   here means Marshal's own chat, not the provider's interface).
+3. Press `Enter` to open the Marshal chat. Marshal draws it on the left of the
+   Board; `F11` or a click moves the keyboard between the two.
 4. In Auto, describe your goal and confirm the requirements (`y`, then `Enter`).
    Press **Ctrl+K**, then `architecture`, to open the Web Board's **Architecture** page and review and accept
    the proposal there. Default Auto approves the imported plan and can start
@@ -84,6 +83,7 @@ existing binary.
 - [Installation](installation.md)
 - [Getting started](getting-started.md)
 - [The Board and keys](board-and-keys.md)
+- [The Console](console.md)
 - [Providers](providers.md)
 - [How a run works](how-it-works.md)
 - [Memory and MCP](memory-and-mcp.md)
