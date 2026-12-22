@@ -2126,8 +2126,8 @@
     },
     {
       "path": "internal/app/control/session_ops.go",
-      "sha256": "99eac7b94dcc99b79fc362345e77ab6b7cb4be70676e2e9a74feb134f08ad009",
-      "bytes": 34030
+      "sha256": "4f1657c6c01f53c9d817a61a398fbb1f40ea24e7069aa404afed0cd9fcf20aee",
+      "bytes": 34222
     },
     {
       "path": "internal/app/control/session_ops_test.go",
@@ -3216,13 +3216,13 @@
     },
     {
       "path": "internal/app/host_session_feed.go",
-      "sha256": "18f840b5158e872df779db797455a3f866335ebf19d34d24feb32f257dc4fa6a",
-      "bytes": 5859
+      "sha256": "c2a18ed74ecce4925701da500c1d03750965867240055c0e5ee8c97ddc54d74f",
+      "bytes": 5929
     },
     {
       "path": "internal/app/host_session_feed_test.go",
-      "sha256": "76b0ede1c82142f751048310d38cf7101b6835520de95929006198fb90015b2c",
-      "bytes": 7562
+      "sha256": "c4de74812db000836f1334b5b1455a43847819e0c304b68032c7b6871184f361",
+      "bytes": 7710
     },
     {
       "path": "internal/app/host_session_ops.go",
@@ -19001,8 +19001,8 @@
     },
     {
       "path": "internal/tui/console_chat_speed_test.go",
-      "sha256": "d23a33e32db9bda83e733d4f3bd7c69a30714f3244cd911bd47bbffb5b3e47c6",
-      "bytes": 2543
+      "sha256": "0e5ecdb703bceeeefbb42df477dd4981cbfb8620c4bc63ba1e581dc26408bdda",
+      "bytes": 2852
     },
     {
       "path": "internal/tui/console_core_notice.go",
@@ -19046,13 +19046,13 @@
     },
     {
       "path": "internal/tui/console_journal.go",
-      "sha256": "d191f60219ef20724bfe7102c0fa6f3d98c31911dbdfcd07fff14ba8c3adb771",
-      "bytes": 19151
+      "sha256": "e630b099232cb380b9bd2a0fc7f71cca669b79b77244227e07fefbbc64f61c02",
+      "bytes": 19059
     },
     {
       "path": "internal/tui/console_journal_test.go",
-      "sha256": "f87d8d49c0906644f2e15de48d9cd23970d45e1c14c405cddb939156a2d3d4f4",
-      "bytes": 10967
+      "sha256": "e280f3bb63166bffe7bb24edadd02531e0a7dc37eaa938fadc2fc57869384b7b",
+      "bytes": 11036
     },
     {
       "path": "internal/tui/console_keys_mount_test.go",
