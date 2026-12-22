@@ -50,7 +50,11 @@ func (f *nativeTransportFixture) launch(session chattransport.Session, cleanup f
 
 func nativeTestHost(t *testing.T) *ExecutionHost {
 	t.Helper()
-	rt, err := Open(t.Context(), diffTestRepo(t))
+	root := diffTestRepo(t)
+	if _, err := Bootstrap(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	rt, err := Open(t.Context(), root)
 	if err != nil {
 		t.Fatal(err)
 	}

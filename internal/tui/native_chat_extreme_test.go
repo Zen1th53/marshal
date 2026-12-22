@@ -178,7 +178,11 @@ func TestNativeChatUnqualifiedChangesNothing(t *testing.T) {
 func TestNativeChatPermissionBrokerRoundTrip(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
 	withChatHost(t, w)
-	if _, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", nil, nil, dir, nil); err != nil {
+	args, env, _, err := w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", args, env, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	old := chatPermissionPoll
