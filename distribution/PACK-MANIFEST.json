@@ -1986,28 +1986,38 @@
     },
     {
       "path": "internal/app/codex_home.go",
-      "sha256": "3de710ef604323baa0d11bf103cdc86a8c94659779707644de2b8d43097ef4f0",
-      "bytes": 13514
+      "sha256": "4cd6f40d351580eb803256fe6a93934696146b9d2d9cd643dc00758a1e7daa37",
+      "bytes": 24381
     },
     {
       "path": "internal/app/codex_home_poll_test.go",
-      "sha256": "14c6ceafe20a44929d986869a3e6912c181827958dcfa50b51eae86858ac0f37",
-      "bytes": 6852
+      "sha256": "1e1a7a9aa27e25cf350bb33f789d5b17fbe75b58f47407bd6c61847012ca85b5",
+      "bytes": 6845
     },
     {
       "path": "internal/app/codex_home_switch_default.go",
-      "sha256": "c77583ccf9433b6f8815ea7292f2ab596fc0a7e0f8b7e408ca18291c8f791453",
-      "bytes": 216
+      "sha256": "29a245227e69abb8b0e405c2de53c4c47600c4dc2ba7edb30eea0d5289420c51",
+      "bytes": 195
     },
     {
       "path": "internal/app/codex_home_switch_extreme.go",
-      "sha256": "603962213356415a66e63ec55387ad3d0f6e5974117651612cf769946baf0e8f",
-      "bytes": 202
+      "sha256": "3b4c83868a0f6b05d1fa5afcc441841bce8b7ae57b05e35e4e7d1447ad55e8ff",
+      "bytes": 224
     },
     {
       "path": "internal/app/codex_home_test.go",
-      "sha256": "ae35375ecd45f1b16adc52d9455dd3eda6f87ffc6a63f79adb61badd3c74064f",
-      "bytes": 14931
+      "sha256": "f3ad4695a3758845b799a1651df806d2a6aa644fa00d36d39b22463235275ab9",
+      "bytes": 12527
+    },
+    {
+      "path": "internal/app/codex_switch_card_extreme_test.go",
+      "sha256": "35d52da402b4ef8f33ef59d001b33e059370bbf7224aebd54063f009a47839ff",
+      "bytes": 2401
+    },
+    {
+      "path": "internal/app/codex_switch_card_test.go",
+      "sha256": "14c631efd6dc66592b038beb2d5756753af6e9a025c1a13f800a2c3abc83822c",
+      "bytes": 13056
     },
     {
       "path": "internal/app/collaboration_commands.go",
@@ -2536,8 +2546,8 @@
     },
     {
       "path": "internal/app/failover_model_extreme_test.go",
-      "sha256": "54190d4cd56613731fa25b1a568d5e07c3980dd934e775df63bd5c6573184f57",
-      "bytes": 8662
+      "sha256": "180ceb9e89082351b8f083d75e78242d887ee37e9f4e1cc2fa22bd9be5c11123",
+      "bytes": 9234
     },
     {
       "path": "internal/app/failover_rank_extreme_test.go",
@@ -5141,8 +5151,8 @@
     },
     {
       "path": "internal/app/polling.go",
-      "sha256": "07096e75e2f3670d1baf3a004ac8f45d7e54c256ec0a6cd91f0584d41845a82d",
-      "bytes": 9959
+      "sha256": "886f8cf237e1f9d64cb601613fe213847df9418482c29b069b0ab1f6983992c0",
+      "bytes": 10272
     },
     {
       "path": "internal/app/polling_test.go",
@@ -5791,8 +5801,8 @@
     },
     {
       "path": "internal/app/quota_polling.go",
-      "sha256": "ead170b6f9c627437fcff92ac8308f0cdb5193f55e0f7641e58f509d80c0e80c",
-      "bytes": 18846
+      "sha256": "9a90f471d17a3cd1e0f8b2dea3a0e8df3366bf2f84516d7a5bab752e72be5971",
+      "bytes": 18814
     },
     {
       "path": "internal/app/quota_polling_test.go",
