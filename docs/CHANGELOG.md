@@ -57,6 +57,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The Console status line on the Web and in the terminal now shows measured Claude chat speed by default. Both Boards now show the last turn’s context size under **Tokens in context**. Task progress can show running workers and the total worker limit. An idle lane can show the last Claude or agy task's measured speed.
 - Console Limits shows local reset times, countdowns and available Codex limit resets. After a reset, Marshal waits for a fresh reading before showing a new balance. Turn on **Who resets next** in the status line editor to see which limited account is due back first.
 - When closed runs left worker records behind, a card says how many workers and how much space, and offers **Remove them**, **Keep** or **Show the list**. Marshal never removes them by itself.
+- When the disk is almost full, that card comes up by itself, once, and says how much space removing the old records would free. It also asks about records you chose to keep before.
 
 ### Fixed
 
