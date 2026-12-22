@@ -52,7 +52,9 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 			}
 		}
 	}
-	if err := host.BindPermissionRules(w.hostPermissionRules()); err != nil {
+	rules := w.hostPermissionRules()
+	rules.SessionDecision = w.hostedPermissionDecision
+	if err := host.BindPermissionRules(rules); err != nil {
 		panic(err)
 	}
 	if err := host.BindChatOpener(w.openChatForClient); err != nil {

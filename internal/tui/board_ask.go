@@ -1164,6 +1164,9 @@ func (w *Workspace) answerAskChoice(card *askCard, i int) {
 		Actor:    "owner:tui",
 		Choice:   i,
 	})
+	if w.sayStillInHost(r.Err) {
+		return
+	}
 	if r.Status != app.OwnerAnswerQueued && r.Err != nil && w.outputSeq.Load() == seq {
 		// Never leave the owner at a card that did nothing.
 		w.setOutput("The answer was not sent: "+r.Err.Error(), true)

@@ -90,12 +90,7 @@ func (w *Workspace) runOneShotHelp(ctx context.Context, provider, binary string,
 			cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+home)
 		}
 	}
-	cleanup, err := workerlaunch.Prepare(cmd)
-	if err != nil {
-		return "", err
-	}
-	defer cleanup()
-	out, err := cmd.CombinedOutput()
+	out, err := workerlaunch.ProbeCombinedOutput(cmd)
 	outStr := strings.TrimSpace(string(out))
 	if outStr == "" && err != nil {
 		return "", fmt.Errorf("%s %s failed: %w", provider, strings.Join(args, " "), err)

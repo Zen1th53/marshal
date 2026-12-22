@@ -19,7 +19,7 @@ test("after a delivery the status line offers the mode for the next goal, as the
   env.ResizeObserver = class { observe() {} disconnect() {} };
   Object.defineProperty(env.Element.prototype, "childElementCount", {get() { return this.children.length; }});
   Object.defineProperty(env.Element.prototype, "ownerDocument", {get: () => env.document});
-  env.loadAuto = async () => vm.runInContext("(() => {" + (read("page/console-auto.js") + "\n" +
+  env.loadAuto = async () => vm.runInContext("(() => {" + (read("page/console-auto.js").replace('import "./console-marks.js";', read("page/console-marks.js")) + "\n" +
     read("page/console-auto-adapter.js")).replace(/^import .*$/m, "").replace(/^export /gm, "") +
     "\nreturn {mountConsoleAutoAdapter};})()", env);
   frame.top = {workMode: "auto", state: "RUNNING", run: "run"};

@@ -108,10 +108,16 @@ export function open(task, worker, trigger, evGet) {
   hint(v.state, "Reading its output …");
 
   function closed() {
+    // The event comes later than the closing: this one is of the worker before.
+    if (current() && v.dialog.open) return;
     v.dialog.removeEventListener("close", closed);
     if (!current()) return;
     showing++;
-    if (trigger?.isConnected) trigger.focus();
+    // The sheet with the trigger can have closed meanwhile.
+    for (const el of [trigger, doc.getElementById("console-open-runs"), doc.getElementById("console-more")]) {
+      el?.focus();
+      if (el && doc.activeElement === el) return;
+    }
   }
   v.dialog.addEventListener("close", closed);
   v.dialog.showModal();
