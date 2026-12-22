@@ -70,37 +70,39 @@ func hostAnswered(err error) bool {
 
 func (h *CommandHandler) handleSessions(ctx context.Context, args []string) (string, error) {
 	w := h.ws
+	switch {
+	case len(args) == 0, len(args) == 2 && args[0] == "open":
+	case len(args) == 1 && (args[0] == "new" || args[0] == "copy" || args[0] == "back"):
+	default:
+		return sessionsUsage, nil
+	}
 	if _, ok := w.executionClient.(control.SessionClient); !ok {
 		if len(args) != 0 {
 			return "", errNoChatHost
 		}
 		return h.handleSessionInventory(ctx, "")
 	}
-	switch {
-	case len(args) == 0:
+	if len(args) == 0 {
 		return w.listConversations(ctx)
-	case len(args) == 1 && args[0] == "new":
+	}
+	switch args[0] {
+	case "new":
 		out, err := w.handleViewChat(ctx, []string{"new"})
 		if err == nil {
 			w.focusOpened(ctx)
 		}
 		return out, err
-	case len(args) == 2 && args[0] == "open":
+	case "open":
 		return w.changeConversation(ctx, args[1], control.ResumeSession{}, "The conversation is open.")
-	case len(args) == 1 && args[0] == "copy":
-		open := loadChatBinding(w.providerRoot()).Conversation
-		if open == "" {
-			return "", errors.New("no conversation is open; choose one with /sessions first")
-		}
-		return w.copyConversation(ctx, open)
-	case len(args) == 1 && args[0] == "back":
-		open := loadChatBinding(w.providerRoot()).Conversation
-		if open == "" {
-			return "", errors.New("no conversation is open; choose one with /sessions first")
-		}
-		return w.listMessages(ctx, open)
 	}
-	return sessionsUsage, nil
+	open := loadChatBinding(w.providerRoot()).Conversation
+	switch {
+	case open == "":
+		return "", errors.New("no conversation is open; choose one with /sessions first")
+	case args[0] == "copy":
+		return w.copyConversation(ctx, open)
+	}
+	return w.listMessages(ctx, open)
 }
 
 // changeConversation carries out an operation after which a conversation is
