@@ -370,12 +370,12 @@ func TestTerminalOutputBackpressureHasDeadline(t *testing.T) {
 func TestDirectTerminalOwnershipOnlyForNativeChildren(t *testing.T) {
 	w := NewWorkspace(nil, "test", "test")
 	w.terminal.isTerm = true
-	for _, command := range []string{"/doctor", "/resume", "/resume run:task", "/continue codex /tmp/project", "/approval inspect approval-id", "/review ver-id", "/marshal status"} {
+	for _, command := range []string{"/doctor", "/resume", "/resume run:task", "/continue codex /tmp/project", "/approval inspect approval-id", "/review ver-id", "/marshal status", "/doctor codex", "/codex doctor"} {
 		if w.directTerminalCommand(command) {
 			t.Errorf("ordinary command owns stdin: %s", command)
 		}
 	}
-	for _, command := range []string{"/codex", "/claude cli", "/resume --last", "/doctor codex"} {
+	for _, command := range []string{"/codex", "/claude cli", "/resume --last", "/codex doctor --all"} {
 		if !w.directTerminalCommand(command) {
 			t.Errorf("native child lost stdin ownership: %s", command)
 		}

@@ -90,7 +90,7 @@ function page(hash = "#console", legacy = false, storage = new Map([["marshal-bo
     show() { env.onFrame(JSON.stringify(frame)); },
     go(next) { env.location.hash = next; window.dispatchEvent(new Event("hashchange")); },
     async load() {
-      const names = ["thread", "composer", "conversation"];
+      const names = ["marks", "thread", "composer", "conversation"];
       if (!legacy) names.push("functions", "functions-adapter");
       for (const [i, name] of names.entries()) {
         assert.equal(scripts[i].src, "/console-" + name + ".js");
@@ -142,7 +142,7 @@ test("opt-in loading, no late mount, one composer per launch, disposal on exit",
   assert.equal(p.get("console-functions").children.length, 0);
   assert.equal(p.get("board-shell").hidden, false);
   p.go("#console");
-  assert.equal(p.scripts.length, 5);
+  assert.equal(p.scripts.length, 6);
   p.env.loseSession();
   assert.equal(p.get("console-functions").children.length, 0);
 });
@@ -363,6 +363,7 @@ test("a box that cannot send says why in one line", async () => {
   p.env.disconnected("Offline");
   assert.equal(why(), "Not connected to the Board.");
   p.frame.console.mode = "auto";
+  delete p.frame.act.tokens.say;
   p.show();
   assert.match(why(), /^No Marshal chat is open here\. Write in “Tell the Marshal”/);
   delete p.frame.console.mode;

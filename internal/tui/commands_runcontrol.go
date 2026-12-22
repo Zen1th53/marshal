@@ -867,12 +867,14 @@ func (h *CommandHandler) continueManualWork(ctx context.Context) (string, error)
 		if record.Value.State == marshal.Closed || record.Value.State == marshal.Drafting || record.Value.State == marshal.AwaitingUser {
 			continue
 		}
+		digest := "" // the task as it is read here, whatever other tasks do meanwhile
 		if stopped.TaskID != "" {
 			i := manualTaskIndex(record.Value, stopped.TaskID)
 			if i < 0 || stopped.Stage == "build" && record.Value.Tasks[i].State != marshal.Queued ||
 				stopped.Stage == "review" && record.Value.Tasks[i].State != marshal.HandedIn {
 				continue
 			}
+			digest = app.TaskCommandDigest(record.Value.Tasks[i])
 		}
 		staged := w.workers.start(context.WithoutCancel(ctx), &w.commandWG, func(bg context.Context) {
 			var reply string
@@ -881,9 +883,14 @@ func (h *CommandHandler) continueManualWork(ctx context.Context) (string, error)
 				result, submitErr := w.submitManualPlanning(bg, app.CommandEnvelope{
 					ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: stopped.RunID,
 					ExpectedVersion: record.Revision, IdempotencyKey: uuid.NewString(),
-				}, stopped.Stage, stopped.TaskID)
+				}, stopped.Stage, stopped.TaskID, digest)
 				reply, err = result.Text, submitErr
 			} else if owner, ownerErr := w.manualOwner(bg); ownerErr == nil {
+				if stopped.Stage == "review" {
+					owner = app.WithManualReviewTarget(owner, digest)
+				} else {
+					owner = app.WithManualTaskTarget(owner, digest)
+				}
 				reply, err = w.runManualRunStage(owner, stopped.RunID, record.Revision, stopped.Stage, stopped.TaskID)
 			} else {
 				err = ownerErr

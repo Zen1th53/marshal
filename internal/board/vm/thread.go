@@ -26,6 +26,7 @@ type ThreadRecord struct {
 	Turn      chattransport.Turn
 	State     ThreadState
 	Event     chattransport.Event
+	RecordDetail
 }
 
 type ThreadState string
@@ -58,6 +59,7 @@ type ThreadTurn struct {
 	State  ThreadState
 	Prompt string
 	Blocks []ThreadBlock
+	TurnFigures
 }
 
 // ThreadBlock.ID is the first observation's sequence within this session.
@@ -69,6 +71,7 @@ type ThreadBlock struct {
 	Kind  chattransport.EventKind
 	State ThreadState
 	Text  string
+	BlockDetail
 }
 
 const (
