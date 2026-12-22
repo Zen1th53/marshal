@@ -141,10 +141,6 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 	}
 	if exhausted != nil || errors.As(cause, &exhausted) {
 		pause.Reason, pause.Detail, pause.Resolutions = exhaustedCheckerPause(exhausted)
-		if standaloneManualRun(run) {
-			// Closing a Manual run delivers it: pauseMarshal says so.
-			pause.Resolutions = pause.Resolutions[:1]
-		}
 		data["summary"] = pause.Reason
 	} else if errors.Is(cause, errIndependentVerifierUnavailable) || cause.Error() == "independent verifier is unavailable" || cause.Error() == "verifier is unavailable" {
 		// The person must make an independent checker available; the

@@ -262,8 +262,6 @@ func taskStatesText(p *MarshalPanel) string {
 	case p.run.State != marshal.Closed:
 	case ownerClosedUndelivered(p.run):
 		text += "; the run is closed and its merged work was not delivered"
-	case p.run.DeliveredOverCheck != nil:
-		text += "; the run is closed and its merged work was delivered although the final check " + p.run.DeliveredOverCheck.Words()
 	case manualUnverifiedDelivery(p.run):
 		text += "; the run is closed and its merged work was delivered without the final check"
 	default:

@@ -2,13 +2,6 @@
 
 ## Unreleased
 
-- The final check no longer judges a task you dropped; it looks only at the work that is in the run.
-- In Manual, a final check that refuses the result or stops no longer blocks delivery: say “deliver the run” or type `/marshal close`, and the run's record says that the check did not accept the result or did not finish.
-- In Manual, a merge refused for a failed check no longer marks the task as accepted, so the `/marshal build` it suggests works.
-- In Manual, a hand-in built with `--skip-tests` or without a check can be reviewed; the reviewer is told that no check was run.
-- The question on leaving the terminal names the Manual work that is still running, such as the review of order-1.
-- A review cut off because Marshal was closed says so after the restart and offers the same review again instead of another provider.
-- In Manual, the card of a hand-in whose check was not run also says that you can merge it as it is.
 - Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat in Manual keeps your own Codex approval settings, so decline the prompt there.
 - In Manual, orders written behind “Save the goal: …” are no longer saved as part of the goal. “Save the goal: a tide command. Make one task for it and build it.” saves the goal, says what it saved, and passes the message on to the Marshal. If the goal and the orders cannot be told apart, the Marshal gets the whole message and nothing is saved.
 - In Manual, “merge order-5” in the chat works while another task builds, like `/marshal merge order-5`. The same holds for building, reviewing, dropping or accepting a named task, and a refusal gives that command's own reason.

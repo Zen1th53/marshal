@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -269,9 +268,6 @@ func (s *MarshalService) manualWorktreeLocation(worktree, taskID string) string 
 
 func onlyManualCancellation(err error) bool {
 	switch e := err.(type) {
-	case *exec.ExitError:
-		// The stop also kills the helper process that ran, such as Git.
-		return e.ProcessState != nil && !e.Exited()
 	case interface{ Unwrap() []error }:
 		for _, child := range e.Unwrap() {
 			if !onlyManualCancellation(child) {
@@ -528,13 +524,7 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 				return errors.Join(err, readErr)
 			}
 		}
-		outcome := s.settledManualOutcome(ctx, a)
-		if a.Stage == "review" && outcome == "interrupted" {
-			if err := s.recordClosedReview(ctx, a); err != nil {
-				return err
-			}
-		}
-		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, outcome, time.Now()); err != nil {
+		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, s.settledManualOutcome(ctx, a), time.Now()); err != nil {
 			return err
 		}
 	}

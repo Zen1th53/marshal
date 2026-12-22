@@ -127,7 +127,7 @@ func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (co
 	}
 	command = t.Checks[len(t.Checks)-1].Command
 	if skipped {
-		return command, marshal.OwnerCheckNotRun, marshal.CheckOmittedByOwner
+		return command, marshal.OwnerCheckNotRun, "checks skipped (--skip-tests)"
 	}
 	var skippedCommand string
 	for _, c := range t.Checks {

@@ -845,9 +845,6 @@ type Run struct {
 	FinalCheckSkipped bool `json:",omitempty"`
 	// ManualVerificationCommit binds an eligible final check to its head.
 	ManualVerificationCommit string `json:",omitempty"`
-	// DeliveredOverCheck says how the final check had ended when the owner of
-	// a Manual run delivered it without a pass.
-	DeliveredOverCheck *FinalCheckOverride `json:",omitempty"`
 }
 
 // PausedPlanDraft keeps the proposed scope and the source of existing tasks

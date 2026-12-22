@@ -57,7 +57,7 @@ func (s *MarshalService) validateChecksOnlyMandatoryReviews(ctx context.Context,
 	defersArch := s.defersArchitecture(ctx, run)
 	var archEvidence []string
 	for _, t := range run.Tasks {
-		if marshal.TaskDropped(run, t) {
+		if t.OwnerDropped && marshal.TaskDropped(run, t) {
 			continue
 		}
 		// The owner can deliver the original refused head. The failed
@@ -145,7 +145,7 @@ func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string,
 	var approved []approvedCheck
 	var observations []verification.ChecksOnlyObservation
 	for _, t := range run.Tasks {
-		if marshal.TaskDropped(run, t) {
+		if t.OwnerDropped && marshal.TaskDropped(run, t) {
 			continue
 		}
 		for i, c := range t.Checks {

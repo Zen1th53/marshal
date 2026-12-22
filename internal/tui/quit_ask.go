@@ -30,10 +30,7 @@ const quitDetachedNote = "A terminal detached; Marshal and its work kept running
 // provider sessions the owner opened themselves (F7-F9, F12), and the other
 // terminals attached to this session.
 type quitHold struct {
-	working bool
-	// running names the Manual steps running here; empty when working has
-	// another cause.
-	running  []string
+	working  bool
 	openRun  bool
 	sessions []string
 	others   int
@@ -45,14 +42,6 @@ const stillHereAfterStop = "Still here."
 const leaveAfterWork = "This terminal owns running work. Use Stop or let it finish, then leave with q."
 const stopEverythingAsk = "Leave this terminal? Press Enter a moment later, or Esc to stay."
 
-// leaveAfterRunning is leaveAfterWork with the running steps named.
-func leaveAfterRunning(running []string) string {
-	if len(running) == 0 {
-		return leaveAfterWork
-	}
-	return upperFirst(joinAnd(running)) + " " + pickWord(len(running), "is", "are") + " running here. Use Stop or let " + pickWord(len(running), "it", "them") + " finish, then leave with q."
-}
-
 // quitAskStatus is the footer line of the open quit question. It says work
 // is running only when some is: an open provider session the owner started
 // is named as that, not as work. The keys come first: the line is cut at the
@@ -62,12 +51,10 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 	if kind == quitAskDetach {
 		keys = "Leave this terminal? ⏎ or d detaches · Esc stays."
 	} else if kind == quitAskStop {
-		return "Esc stays. " + leaveAfterRunning(h.running)
+		return "Esc stays. " + leaveAfterWork
 	}
 	var note string
 	switch {
-	case len(h.running) > 0:
-		note = upperFirst(joinAnd(h.running)) + " " + pickWord(len(h.running), "keeps", "keep") + " running."
 	case h.working:
 		note = "Work keeps running."
 	case h.openRun:
@@ -82,13 +69,6 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 		note = "Nothing is running."
 	}
 	return keys + " " + note
-}
-
-func upperFirst(s string) string {
-	if s == "" {
-		return ""
-	}
-	return strings.ToUpper(s[:1]) + s[1:]
 }
 
 func joinAnd(xs []string) string {
@@ -123,7 +103,7 @@ func (w *Workspace) requestQuitKey(ctx context.Context, event KeyEvent) {
 }
 
 func (w *Workspace) askQuit(ctx context.Context, arm keyArm) {
-	h := quitHold{working: w.workRunning(), running: w.runningManualSteps(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
+	h := quitHold{working: w.workRunning(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
 	kind := quitAskQuit
 	if w.isTmuxActive() && (w.quitWouldStopWork() || len(h.sessions) > 0 || h.others > 0) {
 		kind = quitAskDetach
@@ -218,7 +198,7 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		return true, false
 	case confirmed:
 		if w.quitWouldStopWork() {
-			w.setOutput(leaveAfterRunning(w.runningManualSteps()), false)
+			w.setOutput(leaveAfterWork, false)
 			return true, false
 		}
 		// Another client or native session can arrive while the question is open.
@@ -265,7 +245,7 @@ func (w *Workspace) quitWouldStopWork() bool {
 	w.mu.RLock()
 	dispatching := len(w.governedDispatches) > 0
 	w.mu.RUnlock()
-	return dispatching || w.runPausable.Load() > 0 || w.workRunning() || w.manualStage.Load() != nil || len(w.startingManualBuilds(nil)) > 0 || len(w.runningManualSteps()) > 0
+	return dispatching || w.runPausable.Load() > 0 || w.workRunning() || w.manualStage.Load() != nil || len(w.startingManualBuilds(nil)) > 0
 }
 
 // workRunning reports whether quitting would stop work in progress: a
@@ -297,37 +277,6 @@ func (w *Workspace) workRunning() bool {
 		}
 	}
 	return false
-}
-
-// runningManualSteps names the Manual steps this terminal runs now, as the
-// quit question says them: "the review of order-1", "the build of order-2",
-// "the final check".
-func (w *Workspace) runningManualSteps() []string {
-	if w.runtime != nil && !w.runtime.IsLifecycleOwner() {
-		return nil
-	}
-	var names []string
-	add := func(name string) {
-		if !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	running := w.runningManualAttempts(context.Background())
-	for _, a := range running {
-		stage, _, _ := strings.Cut(a.Stage, ".")
-		switch {
-		case a.TaskID != "" && (stage == "build" || stage == "review" || stage == "merge"):
-			add("the " + stage + " of " + cleanBoard(a.TaskID))
-		case stage == "check":
-			add("the final check")
-		case stage == "close":
-			add("the delivery of the run")
-		}
-	}
-	for _, b := range w.startingManualBuilds(running) {
-		add("the build of " + cleanBoard(b.task))
-	}
-	return names
 }
 
 // runOpen reports whether a run is open: it exists and is not closed. A run

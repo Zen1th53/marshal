@@ -95,13 +95,6 @@ func (l *workerLifecycle) stop() {
 	l.mu.Unlock()
 }
 
-// stopped reports whether the workspace is closing.
-func (l *workerLifecycle) stopped() bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.closed
-}
-
 func (w *Workspace) startBackground(ctx context.Context, fn func(context.Context)) bool {
 	return w.workers.start(ctx, nil, fn)
 }
