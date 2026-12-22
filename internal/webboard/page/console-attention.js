@@ -4,6 +4,7 @@
 //
 // review = {card: frame.act.card, task, attemptId, details: DetailsReply} only when the
 // controller knows which task this selection reviews. Never infer it from prose.
+// For a delivery card it is {card, delivery: true, details} of the card's run.
 // warning = {reason, reading, suggestion} from the host guard, when available.
 // Inject evGet(path), decide(choice, extra, label, shown) and optionally
 // work(capability, payload, trigger, shown). The latter must use newWorkRequest
@@ -19,10 +20,26 @@ export function createAttention(root, controller) {
   let current;
   let first, at = ""; // the card's own key, and the other waiting row in view
   let move = null;    // steps from the row in view to another one
+  let ghost = null;   // the picture of a card that has just left
   const notice = element("p", "ca-warning");
   notice.setAttribute("role", "status");
   const slot = element("div", "ca-slot");
+  // The place moves, not the card in it: a card can be drawn again while it
+  // rises, when its evidence arrives.
+  const place = element("div", "ca-place");
+  slot.append(place);
   root.replaceChildren(notice, slot);
+  let rising, leaving;
+  place.addEventListener("animationend", e => { if (e.target === place) settle(); });
+  function rise() {
+    clearTimeout(rising);
+    place.setAttribute("data-enter", "");
+    rising = setTimeout(settle, 400); // Where nothing animates.
+  }
+  function settle() {
+    clearTimeout(rising);
+    place.removeAttribute("data-enter");
+  }
 
   function element(tag, cls, text) {
     const node = doc.createElement(tag);
@@ -31,7 +48,28 @@ export function createAttention(root, controller) {
     return node;
   }
 
-  function update(frame, {review, warning} = {}) {
+  // A gone card leaves as a picture: the card itself, its buttons and its open
+  // question end at once, and the next card never waits for it.
+  function leave() {
+    const card = current?.card;
+    vanish();
+    if (!card?.isConnected || !card.offsetHeight || doc.hidden) return;
+    ghost = card.cloneNode(true);
+    ghost.className = "ca-face ca-ghost";
+    ghost.removeAttribute("tabindex");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.setAttribute("inert", "");
+    ghost.addEventListener("animationend", vanish);
+    leaving = setTimeout(vanish, 150);
+    slot.append(ghost);
+  }
+  function vanish() {
+    clearTimeout(leaving);
+    ghost?.remove();
+    ghost = null;
+  }
+
+  function update(frame, {review, warning} = {}, stepped = false) {
     const projection = frame?.console;
     if (projection) front = show;
     notice.textContent = projection?.mode === "manual" && warning?.reason && warning.reading && warning.suggestion
@@ -39,25 +77,30 @@ export function createAttention(root, controller) {
     const attention = projection?.attention;
     if (!attention) {
       if (projection) arrived(doc, frame, null);
+      if (projection) leave();
+      else vanish();
       current = move = null;
       at = "";
-      slot.replaceChildren();
+      place.replaceChildren();
       return;
     }
     const primary = selection(frame, attention.kind, review, controller);
+    // Its words, evidence and tokens can change while it waits. Only its key
+    // makes it another card.
+    const fresh = !!primary.key && primary.key !== seen;
     arrived(doc, frame, primary);
     const rows = [primary.key, ...others(frame, attention, primary)];
     // Another card takes the first place, and the view goes back to it.
     if (first !== primary.key) at = "";
     first = primary.key;
-    const place = at ? Math.max(0, rows.indexOf(at, 1)) : 0;
-    if (!place) at = "";
-    const model = place ? waitingRow(frame, at, controller) : primary;
-    const count = rows.length > 1 ? place + 1 + " of " + rows.length : "";
+    const row = at ? Math.max(0, rows.indexOf(at, 1)) : 0;
+    if (!row) at = "";
+    const model = row ? waitingRow(frame, at, controller) : primary;
+    const count = rows.length > 1 ? row + 1 + " of " + rows.length : "";
     move = step => {
-      const to = (place + step + rows.length) % rows.length;
+      const to = (row + step + rows.length) % rows.length;
       at = to ? rows[to] : "";
-      update(frame, {review, warning});
+      update(frame, {review, warning}, true);
     };
     // A token rotation alone is not resolution. Keep the same editor, selection
     // and scroll position. Invalidate a partially typed shortcut on rotation.
@@ -66,9 +109,13 @@ export function createAttention(root, controller) {
       return;
     }
     const inside = slot.contains(doc.activeElement);
+    if (current && !stepped && current.shown !== rows[row]) leave();
     current = cardView(model, frame);
+    current.shown = rows[row];
     current.refresh(frame, count, model);
-    slot.replaceChildren(current.card);
+    if (fresh && !row && !doc.hidden) rise();
+    place.replaceChildren(current.card);
+    current.measure();
     if (inside) current.card.focus({preventScroll: true});
   }
 
@@ -78,7 +125,7 @@ export function createAttention(root, controller) {
   }
 
   function cardView(model, frame) {
-    const card = element("section", "ca-card");
+    const card = element("section", "ca-face ca-card");
     card.tabIndex = 0;
     card.setAttribute("aria-label", model.title);
     const head = element("div", "ca-head");
@@ -97,11 +144,30 @@ export function createAttention(root, controller) {
     const facts = element("div", "ca-facts");
     for (const line of model.lines) if (line) facts.append(element("p", "", line));
     if (model.lines.length) facts.tabIndex = 0;
+    // Long facts are cut to keep the answers in view, and a button says so.
+    const more = element("div", "ca-more");
+    const all = element("button", "", "Show all");
+    all.type = "button";
+    all.setAttribute("aria-expanded", "false");
+    let open = false;
+    all.onclick = () => {
+      open = !open;
+      all.setAttribute("aria-expanded", String(open));
+      all.textContent = open ? "Show less" : "Show all";
+      facts.className = open ? "ca-facts ca-open" : "ca-facts";
+      if (!open) measure();
+    };
+    function measure() {
+      const cut = facts.scrollHeight > facts.clientHeight + 1;
+      if (open || cut === !!more.firstChild) return;
+      more.replaceChildren(...(cut ? [all] : []));
+    }
+    if (typeof ResizeObserver === "function") new ResizeObserver(measure).observe(facts);
     const diff = element("div", "ca-diff");
     const actions = element("div", "ca-actions");
     const status = element("p", "ca-status");
     status.setAttribute("role", "status");
-    card.append(head, facts, diff, actions, status);
+    card.append(head, facts, more, diff, actions, status);
 
     let armed, pending, locked, editor, page, loading, request = 0;
     const drafts = new Map();
@@ -211,7 +277,8 @@ export function createAttention(root, controller) {
         trigger.textContent = "Done";
         trigger.className = "ca-done";
         message(result.result || result.text || "Done.");
-        if (action.dismiss || action.cap?.op === "run/plan.comment") {
+        if (action.changes) message((result.result || result.text || "Sent to the Marshal.") + " Nothing is delivered until you choose Deliver.");
+        if (action.dismiss || action.changes || action.cap?.op === "run/plan.comment") {
           drafts.clear();
           editor = null;
           drawActions();
@@ -238,7 +305,8 @@ export function createAttention(root, controller) {
       const back = action.cap?.op === "task/return";
       const plan = action.cap?.op === "run/plan.comment";
       const prompt = confirm ? confirm.prompt || confirm.label :
-        edit ? "New text" : plan ? "What should change in the plan?" : "What should change?";
+        edit ? "New text" : plan ? "What should change in the plan?" :
+          action.changes ? "What should change before delivery?" : "What should change?";
       message(prompt);
       editor = {action, confirm};
       let pick, input;
@@ -257,6 +325,7 @@ export function createAttention(root, controller) {
         input.rows = plan ? 4 : 2;
         input.placeholder = prompt;
         input.setAttribute("aria-label", prompt);
+        if (action.changes) input.maxLength = (frame.act.sayMax || 2000) - notYet.length;
         const key = () => pick ? pick.value : action.label + prompt;
         function restore() {
           const line = model.editable.find(l => l.key === pick?.value);
@@ -267,8 +336,13 @@ export function createAttention(root, controller) {
         input.oninput = () => drafts.set(key(), input.value);
         actions.append(input);
       }
-      const submit = button(actions, confirm?.label || (back ? "Send back" : "Send the edit"), b => {
+      const submit = button(actions, confirm?.label || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
         const text = input?.value || "";
+        if (action.changes && !text.trim()) {
+          message(prompt);
+          input.focus();
+          return;
+        }
         submitAction(action, b, confirm ? {confirmed: true, text} :
           edit ? {line: pick.value, text} : back ? {reason: text} : {text});
       }, true);
@@ -300,12 +374,12 @@ export function createAttention(root, controller) {
     }
     function drawActions() {
       actions.replaceChildren();
-      if (model.diffId && !page) {
-        button(actions, "Open diff", () => load([model.diffId]), true);
-      }
-      for (const action of model.actions) {
-        action.button = button(actions, action.label, () => choose(action), !actions.firstChild);
-      }
+      // A hand-in is read first. Delivery stays the delivery card's main answer.
+      const look = model.diffs.length > 0 && !page;
+      if (look) button(actions, "Open diff", () => load(0, [model.diffs[0].id]), !model.delivery);
+      model.actions.forEach((action, i) => {
+        action.button = button(actions, action.label, () => choose(action), !i && (!look || model.delivery));
+      });
       if (page) button(actions, "Close diff", closeDiff);
     }
 
@@ -318,7 +392,9 @@ export function createAttention(root, controller) {
       drawActions();
       actions.firstChild.focus();
     }
-    async function load(history) {
+    // load shows one page of the diff of model.diffs[at]. history holds the
+    // pages before it, for the way back.
+    async function load(at, history, picked = false) {
       const id = ++request;
       loading = true;
       const focus = card.contains(doc.activeElement);
@@ -340,47 +416,77 @@ export function createAttention(root, controller) {
         controller.refresh?.();
         return;
       }
+      const pick = model.diffs.length > 1 ? taskPicker(at) : null;
+      if (model.diffNote) diff.append(element("p", "", model.diffNote));
       const data = response?.d;
       if (!response?.ok || typeof data?.text !== "string") {
         diff.append(element("p", "", "Diff unavailable."));
-        button(diff, "Try again", () => load(history));
+        button(diff, "Try again", () => load(at, history));
         return;
       }
       if (data.note) diff.append(element("p", "", data.note));
-      if (data.text) {
-        const files = data.text.split(/\n(?=diff --git )/);
-        const picker = element("div", "ca-files");
-        picker.setAttribute("role", "group");
-        picker.setAttribute("aria-label", "Changed files");
-        const code = element("pre", "ca-code");
-        code.tabIndex = 0;
-        const tabs = files.map((file, i) => {
-          const name = /^diff --git .* b\/(.+)/.exec(file)?.[1] || "File " + (i + 1);
-          return button(picker, name, () => select(i));
-        });
-        function select(i) {
-          tabs.forEach((tab, n) => tab.setAttribute("aria-pressed", String(i === n)));
-          code.setAttribute("aria-label", tabs[i].textContent);
-          code.replaceChildren();
-          // Bound the number of DOM nodes even for a multi-megabyte page.
-          const text = files[i];
-          if (text.length > 64000) code.textContent = text;
-          else {
-            let hunk = false;
-            for (const line of text.split("\n")) {
-              if (line.startsWith("@@")) hunk = true;
-              const cls = !hunk ? "" : line.startsWith("+") ? "ca-add" : line.startsWith("-") ? "ca-del" : "";
-              code.append(element("span", cls, line + "\n"));
-            }
-          }
-          code.scrollTop = 0;
+      let first;
+      if (data.text) first = drawFiles(data.text);
+      else if (!data.note) diff.append(element("p", "", "No diff was saved."));
+      if (history.length > 1) button(diff, "Previous files", () => load(at, history.slice(0, -1)));
+      if (data.next) button(diff, "Next files", () => load(at, history.concat(data.next)));
+      if (doc.activeElement === card) (picked && pick || first)?.focus();
+    }
+    function taskPicker(at) {
+      const pick = element("select", "ca-tasks");
+      pick.setAttribute("aria-label", "Task");
+      model.diffs.forEach((d, i) => {
+        const option = element("option", "", d.label);
+        option.value = String(i);
+        pick.append(option);
+      });
+      pick.value = String(at);
+      pick.onchange = () => {
+        if (!live() || pending || locked) {
+          pick.value = String(at);
+          return;
         }
-        select(0);
-        diff.append(picker, code);
-        if (doc.activeElement === card) tabs[0].focus();
-      } else if (!data.note) diff.append(element("p", "", "No diff was saved."));
-      if (history.length > 1) button(diff, "Previous files", () => load(history.slice(0, -1)));
-      if (data.next) button(diff, "Next files", () => load(history.concat(data.next)));
+        disarm();
+        load(Number(pick.value), [model.diffs[pick.value].id], true);
+      };
+      diff.append(pick);
+      return pick;
+    }
+    function drawFiles(text) {
+      const files = text.split(/\n(?=diff --git )/);
+      const picker = element("div", "ca-files");
+      picker.setAttribute("role", "group");
+      picker.setAttribute("aria-label", "Changed files");
+      const code = element("pre", "ca-code");
+      code.tabIndex = 0;
+      const rest = element("div", "ca-more");
+      const tabs = files.map((file, i) => {
+        const name = /^diff --git .* b\/(.+)/.exec(file)?.[1] || "File " + (i + 1);
+        return button(picker, name, () => select(i));
+      });
+      function select(i) {
+        tabs.forEach((tab, n) => tab.setAttribute("aria-pressed", String(i === n)));
+        code.setAttribute("aria-label", tabs[i].textContent);
+        code.replaceChildren();
+        // Bound the number of DOM nodes even for a multi-megabyte page.
+        const lines = files[i].split("\n");
+        let next = 0, hunk = false;
+        (function draw() {
+          for (const end = Math.min(next + 2000, lines.length); next < end; next++) {
+            const line = lines[next];
+            const at = line.startsWith("@@");
+            if (at) hunk = true;
+            const cls = at || !hunk ? "ca-meta" : line.startsWith("+") ? "ca-add" : line.startsWith("-") ? "ca-del" : "";
+            code.append(element("span", cls, line + "\n"));
+          }
+          rest.replaceChildren();
+          if (next < lines.length) button(rest, "Show more lines", () => { draw(); code.focus(); });
+        })();
+        code.scrollTop = 0;
+      }
+      select(0);
+      diff.append(picker, code, rest);
+      return tabs[0];
     }
 
     card.addEventListener("focusout", disarm);
@@ -430,12 +536,14 @@ export function createAttention(root, controller) {
       }
     };
     drawActions();
-    return {card, identity: model.identity, refresh, nav: step => step < 0 ? back : onward};
+    return {card, identity: model.identity, refresh, measure, nav: step => step < 0 ? back : onward};
   }
 
   return {update, destroy() {
     if (front === show) front = null;
     current = move = null;
+    vanish();
+    settle();
     root.replaceChildren();
   }};
 }
@@ -590,8 +698,11 @@ function waitingRow(f, line, controller) {
   const title = "Also waiting on you";
   const identity = JSON.stringify(["row", f.act?.card, line,
     actions.map(a => [a.name, a.label, a.cap && {...a.cap, token: undefined}])]);
-  return {identity, title, lines: [offer.line], editable: [], actions};
+  return {identity, title, lines: [offer.line], editable: [], actions, diffs: []};
 }
+
+// The words before a reason sent from a delivery card.
+const notYet = "Do not deliver this result yet. It needs changes first: ";
 
 // Project only the selected detail. In particular, a saved answer can still
 // occupy frame.decision while attention points elsewhere.
@@ -602,7 +713,7 @@ function selection(f, kind, review, controller) {
   const editable = (d?.lines || []).filter(l => l.key);
   const tokens = f.act?.tokens || {};
   const caps = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c => c.token) : [];
-  let title = "Waiting on you", diffId, subject;
+  let title = "Waiting on you", diffs = [], diffNote = "", subject;
 
   function work(cap, label, edit, key) {
     actions.push({cap, label, edit, key: auto ? key : undefined,
@@ -613,7 +724,10 @@ function selection(f, kind, review, controller) {
     title = d.title || title;
     lines.push(d.summary, d.corner, d.changedNote, d.selfApproval);
     for (const node of d.nodes || []) lines.push([node.name, node.sub, node.changed && "changed by this goal"].filter(Boolean).join(" · "));
-    for (const l of d.lines || []) lines.push([l.label || l.key, l.text, l.note].filter(Boolean).join(" · "));
+    for (const l of d.lines || []) {
+      // This text names the Accept itself, and a note can bring its own dot.
+      lines.push([l.label === "After Accept" ? "" : l.label || l.key, l.text, l.note?.replace(/^·\s*/, "")].filter(Boolean).join(" · "));
+    }
     if (d.plan) {
       lines.push([d.plan.id, "version " + d.plan.version].join(" · "));
       for (const task of d.plan.tasks || []) {
@@ -639,6 +753,13 @@ function selection(f, kind, review, controller) {
     }
     const comment = caps.find(c => c.op === "run/plan.comment" && c.target.kind === "run");
     if (d.plan && comment) work(comment, "Request plan edits", true);
+    // Merged work has no task to return, and the plan cannot be amended while
+    // delivery waits. The Marshal takes the reason and proposes the change.
+    const intake = d.kind === "delivery" && caps.find(c => c.op === "run/goal.intake" && c.runId && c.runId === f.currentRunId);
+    if (intake) {
+      actions.push({cap: intake, label: "Ask for changes", edit: true, changes: true,
+        run: (shown, payload, trigger) => controller.work(intake, {text: notYet + payload.text.trim()}, trigger, shown)});
+    }
   } else if (kind === "pause" && f.paused) {
     const p = f.paused;
     title = p.title || title;
@@ -692,11 +813,17 @@ function selection(f, kind, review, controller) {
   const key = about && JSON.stringify([f.settingsActions?.projectId, kind, about]);
 
   const details = review?.card && review.card === f.act?.card && review.details;
-  const task = details && details.tasks?.find(t => t.task === review.task);
+  if (details && review.delivery && d?.kind === "delivery" && controller.evGet) {
+    // Tasks of earlier runs carry their run's name before a slash.
+    diffs = (details.tasks || []).filter(t => t.state === "merged" && t.diffId && !t.task.includes("/"))
+      .map(t => ({id: t.diffId, label: [t.task, t.title].filter(Boolean).join(" · ")}));
+    if (diffs.length) diffNote = diffs.length > 1 ? "Each task's own changes, as handed in." : "The task's changes, as handed in.";
+  }
+  const task = details && review.task && details.tasks?.find(t => t.task === review.task);
   if (task) {
     lines.push([task.task, task.title, task.verdict].filter(Boolean).join(" · "),
       ...(task.reasons || []), ...(task.checks || []), ...(task.limits || []));
-    if (controller.evGet) diffId = task.diffId;
+    if (controller.evGet && task.diffId) diffs = [{id: task.diffId, label: task.task}];
     for (const c of caps) {
       if (!details.run || c.runId !== details.run || c.target.kind !== "task" || c.target.id !== task.task ||
           !review.attemptId || c.attemptId !== review.attemptId) continue;
@@ -705,7 +832,7 @@ function selection(f, kind, review, controller) {
     }
   }
   const identity = JSON.stringify([kind, f.console.mode, f.act?.card, subject, d?.revision, d?.binding,
-    d?.plan?.digest, title, lines, details?.scope, task?.result, diffId,
+    d?.plan?.digest, title, lines, details?.scope, task?.result, diffs,
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
-  return {identity, key, title, lines: lines.filter(Boolean), editable, actions, diffId};
+  return {identity, key, title, lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }

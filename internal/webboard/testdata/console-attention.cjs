@@ -4,7 +4,11 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const read = name => fs.readFileSync(__dirname + "/../page/" + name, "utf8");
 let now = 0;
-const context = {performance: {now: () => now}};
+// Timers run only when a test says that their time has come.
+const timers = new Map();
+const context = {performance: {now: () => now}, clearTimeout: id => timers.delete(id),
+  setTimeout(fn, ms) { const id = {}; timers.set(id, [fn, ms]); return id; }};
+const elapse = ms => { for (const [id, [fn, at]] of timers) if (at <= ms) { timers.delete(id); fn(); } };
 vm.runInNewContext(read("console-attention.js").replace(/^export /gm, ""), context);
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -34,6 +38,13 @@ class Element {
   get lastChild() { return this.children.at(-1); }
   get isConnected() { return this === this.ownerDocument.root || !!this.parent?.isConnected; }
   contains(child) { return !!child && (child === this || this.contains(child.parent)); }
+  remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+  cloneNode() {
+    const copy = Object.assign(new Element(this.tagName, this.ownerDocument), {className: this.className, text: this.text});
+    copy.attrs = {...this.attrs};
+    copy.append(...this.children.map(c => c.cloneNode()));
+    return copy;
+  }
   closest() { return this.hidden ? this : this.parent?.closest(); }
   setAttribute(key, value) { this.attrs[key] = value; }
   addEventListener(event, fn) { this["on" + event] = fn; }
@@ -313,6 +324,7 @@ async function owner() {
   await settle();
   assert.equal(sent[1], "Split the task");
   assert.ok(v.button("Approve"));
+  assert.doesNotMatch(v.root.textContent, /Nothing is delivered/);
   const ask = decision("ask", [{id: "card.choose", value: "ask:0", key: "1", label: "First"}]);
   v.update(ask);
   now += 500;
@@ -321,6 +333,145 @@ async function owner() {
   v.root.hidden = false;
   v.key("1");
   assert.deepEqual(sent, ["guard:0", "Split the task", "ask:0"]);
+}
+
+// The place rises for a new card only, and a gone card is a dead picture that
+// never holds up the next one.
+function motion() {
+  const v = mount({decide() {}});
+  const place = () => v.root.children[1].children[0];
+  const ghost = () => v.root.children[1].children[1];
+  const entering = () => "data-enter" in place().attrs;
+  const card = () => v.one("SECTION");
+  const shown = JSON.parse(JSON.stringify(plan));
+  shown.decision.revision = "motion:1";
+  v.update(shown);
+  assert.ok(entering());
+  // An animation inside the card is not the card's own.
+  place().onanimationend({target: card()});
+  assert.ok(entering());
+  place().onanimationend({target: place()});
+  assert.ok(!entering());
+  // A paint, a fresh token, other words and late evidence keep the card still.
+  const token = JSON.parse(JSON.stringify(shown));
+  token.act.tokens["choice:from-you.decide/allow"] = "third";
+  const words = JSON.parse(JSON.stringify(token));
+  words.decision.summary = "Other words";
+  for (const f of [shown, token, words]) {
+    card().offsetHeight = 100;
+    v.update(f);
+    assert.ok(!entering());
+    assert.ok(!ghost());
+  }
+  assert.match(card().textContent, /Other words/);
+  // Stepping to another row and back moves nothing.
+  for (const label of ["Next", "Previous"]) {
+    card().offsetHeight = 100;
+    v.root.all("BUTTON").find(b => b.attrs["aria-label"] === label).click();
+    assert.ok(!entering() && !ghost(), label);
+  }
+  // Answered: the next card is there at once, under the picture of the old one.
+  const old = card(), next = decision("ask", [{id: "card.choose", value: "ask:0", label: "Pick", key: "1"}]);
+  old.offsetHeight = 100;
+  v.update(next);
+  assert.ok(entering());
+  assert.ok(!old.isConnected);
+  assert.ok(place().children[0].textContent.includes("Pick"));
+  assert.equal(ghost().className, "ca-face ca-ghost");
+  assert.equal(ghost().attrs["aria-hidden"], "true");
+  assert.ok("inert" in ghost().attrs);
+  assert.ok(ghost().all("BUTTON").every(b => !b.onclick));
+  // Its evidence arrives while it still rises: drawn again, not started again.
+  const late = JSON.parse(JSON.stringify(next));
+  late.decision.summary = "Late facts";
+  const before = [...timers.keys()];
+  v.update(late);
+  assert.ok(entering() && ghost());
+  assert.deepEqual([...timers.keys()], before);
+  // Without animationend the picture goes after 150 ms, and the mark later.
+  elapse(149);
+  assert.ok(ghost());
+  elapse(150);
+  assert.ok(!ghost() && entering());
+  elapse(400);
+  assert.ok(!entering());
+  assert.equal(timers.size, 0);
+  // The last card leaves too. A lost connection is no answer, and the same
+  // card after it is not new.
+  card().offsetHeight = 100;
+  v.update(null);
+  assert.ok(!ghost() && !v.root.all("SECTION").length);
+  v.update(late);
+  assert.ok(!entering());
+  card().offsetHeight = 100;
+  v.update({console: {mode: "auto"}});
+  assert.ok(ghost() && !place().firstChild);
+  ghost().onanimationend({});
+  assert.ok(!ghost());
+  // In a hidden tab nothing moves.
+  v.doc.hidden = true;
+  v.update(shown);
+  assert.ok(!entering());
+  card().offsetHeight = 100;
+  v.update(next);
+  assert.ok(!entering() && !ghost());
+  v.destroy();
+  assert.equal(timers.size, 0);
+}
+
+// Text that is cut says so, and all of it can be shown.
+function facts() {
+  const lines = ["scope", "don't touch", "output"].map(key => ({key, label: key, text: "Text of " + key, note: "· Owner request"}));
+  const v = mount({decide() {}});
+  let resized;
+  context.ResizeObserver = class { constructor(fn) { resized = fn; } observe(node) { this.node = node; } };
+  v.update(decision("requirements", [{id: "requirements.confirm", label: "Confirm all"}], {lines}));
+  delete context.ResizeObserver;
+  assert.match(v.root.textContent, /scope · Text of scope · Owner request/);
+  const box = v.one("SECTION").children[1], has = label => v.root.all("BUTTON").some(b => b.textContent === label);
+  assert.ok(!has("Show all"));
+  Object.assign(box, {clientHeight: 100, scrollHeight: 260});
+  resized();
+  const all = v.button("Show all");
+  assert.equal(all.attrs["aria-expanded"], "false");
+  all.click();
+  assert.equal(box.className, "ca-facts ca-open");
+  assert.equal(v.button("Show less").attrs["aria-expanded"], "true");
+  box.clientHeight = 260;
+  resized();
+  assert.ok(has("Show less"));
+  box.clientHeight = 100;
+  all.click();
+  assert.equal(box.className, "ca-facts");
+  assert.ok(has("Show all"));
+  box.clientHeight = 260;
+  resized();
+  assert.ok(!has("Show all") && has("Confirm all"));
+  // The sentence after the Accept names it itself.
+  v.update(decision("architecture", [], {lines: [{label: "After Accept", text: "Accept lets the Marshal plan and build."}]}));
+  assert.match(v.root.textContent, /Accept lets the Marshal/);
+  assert.doesNotMatch(v.root.textContent, /After Accept/);
+  v.destroy();
+}
+
+// Every line of a long file keeps its colour, a part at a time.
+async function longDiff() {
+  const text = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n" + Array.from({length: 4500}, (_, i) => (i % 2 ? "-" : "+") + i).join("\n");
+  const v = mount({evGet: () => ({ok: true, d: {text}})});
+  const task = {task: "T1", diffId: "p", result: "one"};
+  v.update({console: {mode: "auto", attention: {kind: "owner"}}, act: {card: "owner", tokens: {}}},
+    {review: {card: "owner", task: "T1", attemptId: "a", details: {run: "R", tasks: [task]}}});
+  v.button("Open diff").click();
+  await settle();
+  const lines = () => v.one("PRE").children;
+  assert.equal(lines().length, 2000);
+  assert.deepEqual(lines().slice(0, 6).map(l => l.className), ["ca-meta", "ca-meta", "ca-meta", "ca-meta", "ca-add", "ca-del"]);
+  v.button("Show more lines").click();
+  v.button("Show more lines").click();
+  assert.equal(lines().length, 4504);
+  assert.equal(lines().at(-1).className, "ca-del");
+  assert.ok(!v.root.all("BUTTON").some(b => b.textContent === "Show more lines"));
+  v.destroy();
 }
 
 function styles() {
@@ -340,4 +491,7 @@ function styles() {
   await edits();
   await review();
   await owner();
+  motion();
+  facts();
+  await longDiff();
 })().catch(err => { console.error(err); process.exitCode = 1; });
