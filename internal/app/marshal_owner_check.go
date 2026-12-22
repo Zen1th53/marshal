@@ -110,7 +110,7 @@ func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t mars
 		})
 	}
 	ctx = s.withTaskDependencies(ctx, runID, t)
-	record := driver.RunCheck(ctx, s.Repository, commit, command, ownerCheckTimeout)
+	record := driver.RunCheck(s.timeChecks(ctx, "task"), s.Repository, commit, command, ownerCheckTimeout)
 	record.Command = command
 	if (record.Cut == "" || record.Cut == marshal.CheckCutChangedSource) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		record.Cut = marshal.CheckCutTimedOut

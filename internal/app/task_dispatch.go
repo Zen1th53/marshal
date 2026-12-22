@@ -71,6 +71,9 @@ func (r *taskLaunchRunner) Run(ctx context.Context, command adapter.Command) (ad
 	// process beats; an adapter's own short commands before it, such as
 	// model discovery, do not and are never held.
 	if command.Heartbeat != nil {
+		metered, exited := meterTaskWorker(ctx)
+		defer exited()
+		ctx = metered
 		if held, entry, ok := driver.HoldGovernedWorker(ctx); ok {
 			ctx = held
 			env := command.Env
