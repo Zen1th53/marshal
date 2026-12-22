@@ -151,9 +151,12 @@ func TestConsoleOpenChatFirstUse(t *testing.T) {
 	t.Cleanup(w.stopNativeChat)
 	for _, focused := range []bool{true, false} {
 		w.focusNativeChat(focused)
+		// The chat's reader never ends, so watch the frame for the check.
 		text := waitingFrame(w, 100, 40)
-		w.workers.wg.Wait()
-		text = waitingFrame(w, 100, 40)
+		for end := time.Now().Add(5 * time.Second); !strings.Contains(text, "Engines on this machine") && time.Now().Before(end); {
+			time.Sleep(10 * time.Millisecond)
+			text = waitingFrame(w, 100, 40)
+		}
 		for _, want := range []string{"Engines on this machine", "·   ·", "No messages in this chat yet."} {
 			if !strings.Contains(text, want) {
 				t.Errorf("focused=%t lacks %q:\n%s", focused, want, text)
