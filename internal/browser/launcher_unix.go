@@ -44,6 +44,15 @@ func writeLauncher(link string) (string, error) {
 	return "", errNoLauncher
 }
 
+// launcherReady reports whether a page can be kept private here.
+func launcherReady() bool {
+	dir, err := openLauncherDir(true)
+	if err != nil {
+		return false
+	}
+	return dir.Close() == nil
+}
+
 // removeLaunchers removes the pages remove chooses. It creates nothing.
 func removeLaunchers(remove func(page string, age time.Duration) bool) {
 	dir, err := openLauncherDir(false)

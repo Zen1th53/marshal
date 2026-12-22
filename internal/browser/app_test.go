@@ -18,20 +18,31 @@ const (
 )
 
 // standIns points OpenApp at a temporary folder with no browser in it and
-// records the links that fall back to a tab. No test here reaches a real
+// records the links handed to the system's opener as they are. No test here reaches a real
 // browser.
 func standIns(t *testing.T, system string) (dir string, tabs *[]string) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in browsers are shell scripts")
 	}
-	oldPlatform, oldBrowsers, oldMac, oldSnap, oldTab, oldWait := platform, appBrowsers, macOpen, snapChromium, openInTab, openWait
+	oldPlatform, oldBrowsers, oldMac, oldSnap, oldTab, oldWait := platform, appBrowsers, macOpen, snapBin, openInTab, openWait
+	oldScript, oldSettings, oldLinux := osaScript, xdgSettings, linuxTabBrowsers
 	t.Cleanup(func() {
-		platform, appBrowsers, macOpen, snapChromium, openInTab, openWait = oldPlatform, oldBrowsers, oldMac, oldSnap, oldTab, oldWait
+		osaScript, xdgSettings, linuxTabBrowsers = oldScript, oldSettings, oldLinux
+		platform, appBrowsers, macOpen, snapBin, openInTab, openWait = oldPlatform, oldBrowsers, oldMac, oldSnap, oldTab, oldWait
 	})
 	dir, tabs = t.TempDir(), new([]string)
 	privateHome(t)
-	snapChromium = filepath.Join(dir, oldSnap)
+	snapBin = filepath.Join(dir, oldSnap)
+	// Nothing is the default browser until a test names one.
+	osaScript, xdgSettings = filepath.Join(dir, oldScript), []string{filepath.Join(dir, oldSettings[0])}
+	linuxTabBrowsers = nil
+	for _, path := range oldLinux {
+		linuxTabBrowsers = append(linuxTabBrowsers, filepath.Join(dir, path))
+	}
+	t.Setenv("XDG_DATA_HOME", filepath.Join(dir, "home/share"))
+	t.Setenv("XDG_DATA_DIRS", filepath.Join(dir, "local/share")+":"+filepath.Join(dir, "usr/share"))
+	t.Setenv("WSL_DISTRO_NAME", "")
 	moved := map[string][]string{}
 	for name, paths := range oldBrowsers {
 		for _, path := range paths {
@@ -178,7 +189,7 @@ func TestOpenAppLeavesSandboxedBrowsersToTheTab(t *testing.T) {
 	dir, tabs := standIns(t, "linux")
 	script := filepath.Join(dir, "/usr/bin/chromium-browser")
 	standIn(t, script, "")
-	standIn(t, snapChromium, "")
+	standIn(t, filepath.Join(snapBin, "chromium"), "")
 	if err := OpenApp(t.Context(), testLink); err != nil || !reflect.DeepEqual(*tabs, []string{testLink}) || received(t, script) != nil {
 		t.Fatalf("error %v, tabs %q", err, *tabs)
 	}

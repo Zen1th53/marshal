@@ -21,6 +21,7 @@ import (
 // Variables so tests never start a browser and need no display.
 var (
 	boardOpenBrowser = browser.OpenApp
+	boardLinkNote    = browser.LinkNote
 	boardCanOpen     = func() bool {
 		if os.Getenv("SSH_CONNECTION") != "" || os.Getenv("SSH_TTY") != "" || os.Getenv("SSH_CLIENT") != "" {
 			return false
@@ -30,7 +31,8 @@ var (
 )
 
 // board prints a fresh one-use link. With --open it opens the Board instead,
-// and prints the link only when nothing could be opened.
+// and prints the link only when nothing could be opened. What the owner should
+// know about the link goes to stderr, so the output stays the link alone.
 func (c command) board(ctx context.Context, args []string) error {
 	open := false
 	if len(args) > 0 {
@@ -74,6 +76,10 @@ func (c command) board(ctx context.Context, args []string) error {
 			}
 		}
 		fmt.Fprintln(c.stderr, reason+" Open this one-use link yourself:")
+	} else if boardCanOpen() {
+		if note := boardLinkNote(ctx, link); note != "" {
+			fmt.Fprintln(c.stderr, note)
+		}
 	}
 	return c.print(struct{ URL string }{link}, link)
 }

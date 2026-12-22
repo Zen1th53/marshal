@@ -18,7 +18,7 @@ var ErrKeptClosed = errors.New("MARSHAL_WEB_OPEN=0 keeps the browser closed")
 // order they are tried: Chrome, Edge, Brave, Chromium. Each is named by the
 // absolute path its package installs, never looked up on PATH, for the reason
 // opener gives. Snap and flatpak browsers are left out: their sandbox keeps
-// them from reading the launcher page, so they get a tab.
+// them from reading the launcher page, so they get a tab with the link.
 var appBrowsers = map[string][]string{
 	"darwin": {
 		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
@@ -46,59 +46,66 @@ var appBrowsers = map[string][]string{
 var (
 	platform = runtime.GOOS
 	macOpen  = "/usr/bin/open"
-	// Where this exists, /usr/bin/chromium-browser is a script that starts it.
-	snapChromium = "/snap/bin/chromium"
-	openInTab    = Open
+	// Where chromium is in here, /usr/bin/chromium-browser is a script that
+	// starts it; the same goes for firefox.
+	snapBin = "/snap/bin"
+	// openInTab passes the link itself to the system's opener.
+	openInTab = Open
 )
 
 // OpenApp opens a one-use Web Board link in a window of its own, without tabs
-// or an address bar, when Chrome, Edge, Brave or Chromium is installed.
-// Without one, and for any other link, it opens a tab as Open does.
-// MARSHAL_WEB_OPEN=0 opens neither.
+// or an address bar, when Chrome, Edge, Brave or Chromium is installed, and
+// otherwise in a tab of the default browser. Either is given the launcher page,
+// not the link. Where neither can read that page, and for any other link, it
+// opens a tab as Open does. MARSHAL_WEB_OPEN=0 opens nothing.
 func OpenApp(ctx context.Context, link string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if strings.TrimSpace(os.Getenv("MARSHAL_WEB_OPEN")) == "0" {
+	if keptClosed() {
 		return ErrKeptClosed
 	}
-	browser := appBrowser(link)
-	if browser == "" {
-		return openInTab(ctx, link)
+	if browser := appBrowser(link); browser != "" && openPage(ctx, link, browser, appCommand) {
+		return nil
 	}
+	if browser := tabBrowser(ctx, link); browser != "" && openPage(ctx, link, browser, tabCommand) {
+		return nil
+	}
+	return openInTab(ctx, link)
+}
+
+// openPage starts browser on link's launcher page. False means that nothing
+// was opened and no page is left: the link works once, so another way to open
+// it follows only a launch that failed, never one that is merely slow.
+func openPage(ctx context.Context, link, browser string, command func(browser, page string) (string, []string)) bool {
 	page, err := writeLauncher(link)
 	if err != nil {
-		return openInTab(ctx, link)
+		return false
 	}
 	time.AfterFunc(launcherLifetime, func() { ForgetLink(link) })
-	// The link works once: a tab follows only a launch that failed, never one
-	// that is merely slow.
-	command, args := appCommand(browser, page)
-	if err := launch(ctx, platform != "darwin", command, args...); err != nil {
+	program, args := command(browser, page)
+	if err := launch(ctx, platform != "darwin", program, args...); err != nil {
 		ForgetLink(link)
-		return openInTab(ctx, link)
+		return false
 	}
-	return nil
+	return true
+}
+
+func keptClosed() bool { return strings.TrimSpace(os.Getenv("MARSHAL_WEB_OPEN")) == "0" }
+
+func noDisplay() bool {
+	return platform == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == ""
 }
 
 // appBrowser is the installed browser that can show link in an app window, or
 // "" when a tab is the way.
 func appBrowser(link string) string {
-	if !boardLink(link) {
-		return ""
-	}
-	if platform == "linux" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+	if !boardLink(link) || noDisplay() {
 		return ""
 	}
 	for _, path := range appBrowsers[platform] {
-		info, err := os.Stat(path)
-		if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o111 == 0 {
+		if !executable(path) || filepath.Base(path) == "chromium-browser" && startsSnap(path) {
 			continue
-		}
-		if filepath.Base(path) == "chromium-browser" {
-			if _, err := os.Lstat(snapChromium); err == nil {
-				continue
-			}
 		}
 		return path
 	}

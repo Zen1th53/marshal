@@ -116,8 +116,9 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 // goes to the browser alone, and is printed only when nothing was opened.
 func checkBoardOpen(t *testing.T, root string) {
 	t.Helper()
-	openBrowser, canOpen := boardOpenBrowser, boardCanOpen
-	t.Cleanup(func() { boardOpenBrowser, boardCanOpen = openBrowser, canOpen })
+	openBrowser, canOpen, linkNote := boardOpenBrowser, boardCanOpen, boardLinkNote
+	t.Cleanup(func() { boardOpenBrowser, boardCanOpen, boardLinkNote = openBrowser, canOpen, linkNote })
+	boardLinkNote = func(context.Context, string) string { return "Fixture note." }
 	var opened []string
 	result := error(nil)
 	boardOpenBrowser = func(_ context.Context, link string) error { opened = append(opened, link); return result }
@@ -136,6 +137,16 @@ func checkBoardOpen(t *testing.T, root string) {
 		stdout, stderr, code := runCLI(t, root, "board", "--open")
 		if code != 0 || len(strings.Fields(stdout)) != 1 || !strings.Contains(stdout, "?t=") || strings.Contains(stderr, "?t=") || !strings.Contains(stderr, reason) {
 			t.Fatalf("%s: code %d, stderr %q", name, code, stderr)
+		}
+	}
+	// The note goes with a printed link only, and never into the output.
+	if strings.Contains(stderr, "Fixture note") {
+		t.Fatalf("board --open: stderr %q", stderr)
+	}
+	for _, args := range [][]string{{"board"}, {"--json", "board"}} {
+		stdout, stderr, code = runCLI(t, root, args...)
+		if code != 0 || !strings.Contains(stdout, "?t=") || strings.Contains(stdout, "note") || strings.Count(stderr, "Fixture note.\n") != 1 || strings.Contains(stderr, "?t=") || len(opened) != 0 {
+			t.Fatalf("%q: code %d, stderr %q", args, code, stderr)
 		}
 	}
 	result = errors.New("open browser: exit status 3")

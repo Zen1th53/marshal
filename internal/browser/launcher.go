@@ -10,10 +10,10 @@ import (
 	"time"
 )
 
-// A browser started for an app window keeps its arguments in its process title,
-// which other users of this machine can read. The one-use link therefore never
-// goes there: Marshal writes it into a page only the owner can read, whose sole
-// content is a redirect to the link, and the browser is given the page's path.
+// A browser that Marshal starts keeps its arguments in its process title, which
+// other users of this machine can read. The one-use link is therefore written
+// into a page only the owner can read, whose sole content is a redirect to the
+// link, and the browser is given the page's path.
 
 // launcherPages are the names a launcher page can have. An open takes the first
 // free one, so two opens never share a page, and the few fixed names keep the
