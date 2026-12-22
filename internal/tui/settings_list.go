@@ -195,7 +195,7 @@ func (w *Workspace) writeCommand(command string) {
 // detailRows is the room under the list. It does not depend on the chosen row,
 // so the list stays in its place while the owner moves through it.
 func (cp *CommandPalette) detailRows(height int) int {
-	return min(7, max(3, height/4))
+	return min(7, max(1, (height-10)/3))
 }
 
 // columnRow draws a row in columns, room cells wide.

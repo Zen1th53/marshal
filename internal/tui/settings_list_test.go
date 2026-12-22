@@ -23,6 +23,17 @@ func TestSettingsListReasonsOnlyOnChosenRow(t *testing.T) {
 	if strings.Contains(text, "why: second") {
 		t.Fatal(text)
 	}
+	many := NewCommandPalette(NewTheme(ThemeNoColor, true, false), nil)
+	rows := make([]settingscatalog.Row, 60)
+	for i := range rows {
+		rows[i] = row("rework-limit", "why")
+	}
+	many.OpenList(settingsList, settingRows(rows, nil))
+	for _, height := range []int{16, 24, 44, 60} {
+		if got := len(many.Render(120, height)); got > height-5 {
+			t.Fatalf("%d rows of screen: the box has %d and its end is cut", height, got)
+		}
+	}
 	cp.HandleKey(KeyEvent{Type: KeyDown})
 	if text = strings.Join(cp.Render(120, 36), "\n"); strings.Contains(text, "why: first") || !strings.Contains(text, "why: second") {
 		t.Fatal(text)

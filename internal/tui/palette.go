@@ -216,7 +216,9 @@ func (cp *CommandPalette) Layout(width, height int) (boxWidth, start, end int) {
 	boxWidth = cp.boxWidth(width)
 	maxItems := 10
 	if cp.list != nil && cp.list.columns {
-		maxItems = height - 6 - cp.detailRows(height)
+		// Five rows are the box's own, and five of the screen are outside the
+		// overlay that shows it.
+		maxItems = height - 10 - cp.detailRows(height)
 	} else if height > 0 && maxItems > height-6 {
 		maxItems = height - 6
 	}
