@@ -15116,8 +15116,8 @@
     },
     {
       "path": "internal/store/settings_decisions_test.go",
-      "sha256": "64fec64cefce8ba2e489d5b822e8bd9c2407fcc7dd6bd7b6c4e8925fc8ac6cd5",
-      "bytes": 24064
+      "sha256": "0008baccfece3265d172b8cbe8ee383bf6775e8bc89db75fb9137cb379b4db65",
+      "bytes": 24917
     },
     {
       "path": "internal/store/simulator_persistence_a02_test.go",
