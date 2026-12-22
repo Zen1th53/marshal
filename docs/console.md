@@ -24,7 +24,7 @@ The left end of the status line says where your keys go.
 - **TYPE**: what you type goes to the line to the Marshal, and `Enter` sends it. The Console starts here. `/` in the empty line lists the commands, and `@` finds a file of the project.
 - **KEYS**: single keys act, as on the Board.
 
-`Tab` switches between them. A draft you leave in TYPE is kept and comes back when you return. `?` lists the keys: in KEYS, and in TYPE while the line is empty. The full list is under [Console keys](board-and-keys.md#console-keys).
+`Tab` switches between them. A draft you leave in TYPE is kept and comes back when you return. It is not kept when you leave Marshal; the question then says so. `?` lists the keys: in KEYS, and in TYPE while the line is empty. The full list is under [Console keys](board-and-keys.md#console-keys).
 
 ### The message line
 
@@ -111,6 +111,8 @@ While a worker runs, its lane says what it is doing and for how long. Marshal sh
 ## Waiting messages and earlier messages
 
 A message you send while the Marshal answers waits in a list, in the terminal and on the Web. You can change it, remove it or send it now. After you stop the agent, waiting messages are held until you let them go on.
+
+A waiting message is saved at once. It goes out in its turn also after you close the terminal. When you open another conversation, what waits stays in the one you left and is held there. Marshal says so, `/view chat pending` lists it, and it goes out only when you open that conversation again and let it go on. If the switch cut off an answer, first say there whether that message arrived. A held message also stays behind when a change of the work mode or the provider starts a new conversation; Marshal says so then too.
 
 When the provider reaches its limit, what waits stays in the list and goes out by itself after the reset. The Console says when that is. If the reset is not known, the messages stay until you send one. The message that met the limit is not sent again; write it once more if you still need it. The reset is known for Claude Code; for other providers only when the provider names a time.
 
