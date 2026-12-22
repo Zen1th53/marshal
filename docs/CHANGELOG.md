@@ -25,6 +25,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Marshal refuses an agent's request to run a command with `sudo`, `doas`, `sudoedit`, `su`, `pkexec` or `run0`, also inside longer shell lines, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 - Leaving Marshal prints the name of the conversation and whether work goes on in the background.
 - `/codex doctor` answers in Marshal and names which of Codex's own checks need attention. Codex's full report is `/codex doctor --all`.
+- A key pressed twice, or held down, no longer answers the next card before you could read it. A permission card names the other fields of the call.
 
 ### Added
 

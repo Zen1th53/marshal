@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "0ad77bc21fc8a4c5538f38797e9d83a94d3a709a2fc00671d4a71b129316289e",
-      "bytes": 242831
+      "sha256": "0b67ca7ed3b0ebcea36357dfac60e0a0c5b79f3e59b1562087082f0a2bb1812c",
+      "bytes": 242980
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "19305ea18ea891ec560a9d01e775e1a217822da0585c380cdeb7bded73027991",
-      "bytes": 74588
+      "sha256": "075a5d1f1f33f8723caff40905e0f8a67780edb08862c32dde1a4742e2c9588a",
+      "bytes": 75198
     },
     {
       "path": "docs/bug-reports.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "79de3c4275b9ad0b7c9f055c1b954fa9642430a5ffe3cb526cdf6625abee4fae",
-      "bytes": 52774
+      "sha256": "94238b14ca3db6516c582759ff904f9bc1b9c2bfd00ddf1fbae2a6d3fb823914",
+      "bytes": 52933
     },
     {
       "path": "docs/console.md",
