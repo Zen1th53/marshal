@@ -170,6 +170,7 @@ type firstRunView struct {
 	rows   []firstRunRow
 	ask    bool
 	signIn string // the provider g signs in to, "" for none
+	failed string // what stopped the last try, "" for nothing
 }
 
 // firstRunAsking is whether the first-run screen still waits on the usage
@@ -446,6 +447,7 @@ func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, 
 		cands[i].disabled = !settings.ProviderEnabled(cands[i].provider)
 	}
 	if w.runtime != nil {
+		selectModel := w.runtime.RoleModelSweep("planner")
 		for i := range cands {
 			candidate := &cands[i]
 			if candidate.disabled || candidate.out || candidate.readiness != "" {
@@ -453,7 +455,7 @@ func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, 
 			}
 			provider := candidate.provider
 			explicit := w.ownerMarshalModel(ctx, provider)
-			id, err := w.runtime.SelectMarshalRoleModel(ctx, "planner", provider, explicit, marshalDefaultModels[provider])
+			id, err := selectModel(ctx, provider, explicit, marshalDefaultModels[provider])
 			if err != nil {
 				candidate.readiness, candidate.failed = err.Error(), app.RoleCheckDetail(err)
 				modelWaits = append(modelWaits, err.Error())
@@ -699,6 +701,9 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		out = append(out, "")
 	}
 	out = append(out, v.homeLines("", "No provider can plan yet.", w, "needs", 1)...)
+	if v.first.failed != "" {
+		out = append(out, v.homeLines("", v.first.failed, w, "waiting", 3)...)
+	}
 	out = append(out, v.homeLines("", "For the Marshal, sign in to Claude, Codex or agy. OpenCode is worker only.", w, "dim", 3)...)
 	out = append(out, v.firstRunLines(v.first.rows, w)...)
 	if v.first.ask {

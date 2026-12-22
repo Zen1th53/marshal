@@ -844,7 +844,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if pickerOpen {
 		v.pick = w.pickerPaint()
 		b := w.boardV2()
-		v.first = firstRunView{rows: firstRunRowsOf(b.Workers), ask: firstRunAsking(b), signIn: homeSignIn(b)}
+		v.first = firstRunView{rows: firstRunRowsOf(b.Workers), ask: firstRunAsking(b), signIn: homeSignIn(b),
+			failed: w.plannerWait(func(string) string { return "Press r" })}
 	}
 	l := layout.Compute(cols, rows, w.boardLayoutMode())
 	if outside {

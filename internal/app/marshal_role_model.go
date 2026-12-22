@@ -244,7 +244,21 @@ func (s *MarshalService) warnRoleModel(role, provider, id string) {
 }
 
 func (r *Runtime) SelectMarshalRoleModel(ctx context.Context, role, provider, explicit, preferred string) (string, error) {
-	if role == "planner" && provider == "opencode" {
+	return r.RoleModelSweep(role)(ctx, provider, explicit, preferred)
+}
+
+// RoleModelSweep selects the model of one engine after the other for role. The
+// engines that need a check are checked once for all of them, so the owner is
+// not asked about the same sign-in for each engine in turn.
+func (r *Runtime) RoleModelSweep(role string) func(ctx context.Context, provider, explicit, preferred string) (string, error) {
+	sweep := roleSelection{role: role}
+	return func(ctx context.Context, provider, explicit, preferred string) (string, error) {
+		return r.selectSweepModel(ctx, &sweep, provider, explicit, preferred)
+	}
+}
+
+func (r *Runtime) selectSweepModel(ctx context.Context, sweep *roleSelection, provider, explicit, preferred string) (string, error) {
+	if sweep.role == "planner" && provider == "opencode" {
 		return "", errors.New(providerspec.OpenCodeWorkerOnly)
 	}
 	s := r.Marshal()
@@ -255,7 +269,11 @@ func (r *Runtime) SelectMarshalRoleModel(ctx context.Context, role, provider, ex
 	if err != nil {
 		return "", err
 	}
-	return s.selectRoleModel(ctx, settings, role, provider, explicit, preferred, nil)
+	if sweep.role == "builder" {
+		return s.selectRoleModel(ctx, settings, sweep.role, provider, explicit, preferred, nil)
+	}
+	sweep.service = s
+	return sweep.selectModel(ctx, settings, provider, explicit, preferred, nil)
 }
 
 // workerRoleModel respects the model bounds of an approved governed route.
