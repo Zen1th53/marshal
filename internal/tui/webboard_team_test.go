@@ -126,17 +126,17 @@ func TestWebReadinessActionsHonorProviderAndEdition(t *testing.T) {
 			t.Fatalf("route-around offered for %s", name)
 		}
 	}
-	// The sign-in window follows the readiness checklist's own button.
+	// The sign-in command follows the readiness checklist's own button.
 	if _, ok := teamCapability(w, "team/provider.signin.start", ""); ok {
 		t.Fatal("sign-in offered when the checklist does not offer it")
 	}
 	s := w.v2ReadyState()
 	s.mu.Lock()
-	s.offered = true
+	s.signedOut = []string{"agy"}
 	s.mu.Unlock()
 	mustTeamCapability(t, w, "team/provider.signin.start", "agy")
 	if _, ok := teamCapability(w, "team/provider.signin.start", "claude"); ok {
-		t.Fatal("sign-in offered for a provider with no sign-in window")
+		t.Fatal("sign-in offered for a provider that is not signed out")
 	}
 
 	// Verify runs the harness verify of the provider the capability named.

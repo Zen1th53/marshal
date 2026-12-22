@@ -950,7 +950,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", w.markMarshalStartFailure(provider, fmt.Errorf("protocol unavailable: %w", err))
 	}
-	if !w.hasHealthyMarshalChatWindow(ctx, provider) {
+	if !w.hasHealthyMarshalChatWindow(provider) {
 		if bin, findErr := project.FindBinary(provider); findErr == nil {
 			if err := w.preflightProviderAuth(ctx, marshalChatProvider(provider), bin, nil); err != nil {
 				return "", err

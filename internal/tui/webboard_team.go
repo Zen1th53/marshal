@@ -30,8 +30,8 @@ import (
 //
 //	team/provider.verify         the harness verify the Providers view runs
 //	team/provider.route-around   the same reassign route, task by task
-//	team/provider.signin.start   the Board's own agy sign-in window; the
-//	                             sign-in itself happens in that terminal
+//	team/provider.signin.start   the command that signs the provider in; the
+//	                             owner types it in a terminal of their own
 //	team/session.import.request  an earlier-session candidate by opaque id,
 //	                             read only under the operator's read grant
 //	team/architecture.open       the accepted architecture on its read-only
@@ -226,7 +226,7 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 	w.v2m.mu.Unlock()
 	signIn := w.v2ReadyState()
 	signIn.mu.Lock()
-	offered, signing := signIn.offered, signIn.signingIn != ""
+	signedOut, signing := slices.Clone(signIn.signedOut), signIn.signingIn
 	signIn.mu.Unlock()
 	for _, p := range rows {
 		name := providerWorker(p.Provider)
@@ -237,7 +237,7 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 		if to, ids := providerRoutePlan(rows, name, tasks, now); to != "" && len(ids) > 0 {
 			add("team/provider.route-around", name, teamDigest(binding, to, strings.Join(ids, ",")), 0)
 		}
-		if name == "agy" && offered && !signing {
+		if slices.Contains(signedOut, name) && signing != name {
 			add("team/provider.signin.start", name, teamDigest(binding, "signin"), 0)
 		}
 	}
@@ -399,11 +399,9 @@ func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webb
 		}
 		return webboard.Result{Status: "done", Text: fmt.Sprintf("Routed %s from %s to %s; choose Ctrl+K Continue or use the Web Continue button.", strings.Join(moved, ", "), i.Key, to)}, "provider-route"
 	case "team/provider.signin.start":
-		answer, started, _ := w.startAgySignIn(ctx)
-		if !started {
-			return refused(RedactContent(answer, nil)), ""
-		}
-		return webboard.Result{Status: "done", Text: "agy opened in its own terminal window: sign in there; the Board checks agy again when it closes. " + signInHint("agy") + "."}, "provider-signin-window"
+		// A click never takes the owner's terminal, and no sign-in runs
+		// through the Web.
+		return webboard.Result{Status: "done", Text: "To sign in to " + i.Key + ", type  marshal " + i.Key + " login  in a terminal in this project's folder. Marshal checks " + i.Key + " again when it ends."}, "provider-signin-command"
 	case "team/telemetry.choose":
 		keep := p.Value == "keep"
 		w.markTelemetryChoice(keep)
