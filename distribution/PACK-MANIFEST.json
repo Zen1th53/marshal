@@ -9156,8 +9156,8 @@
     },
     {
       "path": "internal/cli/memory_gate_test.go",
-      "sha256": "65766a4853c18d238637fb6ddb2f297abce7b459eef2b30f21c24e0beacaa02a",
-      "bytes": 14653
+      "sha256": "f6de93dbcf7c2683b95e25577336d5b45b11a47d6d5594de4e99ac5b40aa403e",
+      "bytes": 14762
     },
     {
       "path": "internal/cli/memory_promote_regress_test.go",
