@@ -42,6 +42,29 @@ func TestDoctorProjectsOnlySafeStatus(t *testing.T) {
 	}
 }
 
+// Codex ends with 1 when a check failed. The report names those checks from
+// Marshal's list and never repeats a word of its own.
+func TestDoctorNamesFailedChecksFromFixedList(t *testing.T) {
+	report := `{"overallStatus":"fail","checks":{
+		"auth.credentials":{"status":"fail","summary":"SECRET","details":{"path":"SECRET"}},
+		"terminal.env":{"status":"warning"},"config.load":{"status":"ok"},
+		"SECRET.check":{"status":"fail"},"system.disk":{"status":7}}}`
+	runner := &mockOperationsRunner{handler: func(adapter.Command) (adapter.ProcessResult, error) {
+		return adapter.ProcessResult{Stdout: []byte(report), ExitCode: 1}, nil
+	}}
+	got, err := Doctor(context.Background(), "/bin/codex", runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OverallStatus != "fail" || got.CheckCount != 5 || got.NeedAttention != 4 || got.OtherAttention != 1 ||
+		strings.Join(got.Attention, ", ") != "auth, disk, terminal" {
+		t.Fatalf("doctor report = %+v", got)
+	}
+	if strings.Contains(fmt.Sprintf("%+v", got), "SECRET") {
+		t.Fatalf("the report's own words came through: %+v", got)
+	}
+}
+
 func TestDoctorRejectsMalformedOrFailedNativeOutput(t *testing.T) {
 	for name, result := range map[string]adapter.ProcessResult{
 		"malformed": {Stdout: []byte(`not-json`), ExitCode: 0},
