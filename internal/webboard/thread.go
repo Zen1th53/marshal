@@ -26,6 +26,8 @@ type Thread struct {
 	Resync    bool         `json:"resync"`
 	Truncated bool         `json:"truncated"`
 	Turns     []ThreadTurn `json:"turns"`
+	// Note is one line for the owner about a conversation without turns.
+	Note string `json:"note,omitempty"`
 }
 
 type ThreadTurn struct {
@@ -65,6 +67,7 @@ type ThreadSource struct {
 	Records   []vm.ThreadRecord
 	Truncated bool
 	Secrets   []string
+	Note      string // see Thread.Note
 
 	// First is how many records of the conversation are before Records. With it
 	// a row keeps its key when older ones leave.
@@ -142,7 +145,7 @@ func (s *Server) readThread() (out *Thread) {
 		return nil
 	}
 	start := time.Now()
-	if t.last != nil && t.session == src.Session && slices.Equal(t.secrets, src.Secrets) &&
+	if t.last != nil && t.last.Note == src.Note && t.session == src.Session && slices.Equal(t.secrets, src.Secrets) &&
 		(t.version == src.Version || start.Before(t.next)) {
 		return t.last
 	}
@@ -151,7 +154,7 @@ func (s *Server) readThread() (out *Thread) {
 	} else if out = s.threadWindow(src, append([]string{}, src.Secrets...)); out == nil {
 		out = &Thread{Available: true, Truncated: true, Turns: []ThreadTurn{}}
 	}
-	out.Truncated = out.Truncated || src.Truncated
+	out.Truncated, out.Note = out.Truncated || src.Truncated, src.Note
 	out.fit()
 	t.last, t.session, t.version, t.secrets = out, src.Session, src.Version, slices.Clone(src.Secrets)
 	t.about = conversationForFrame(src)

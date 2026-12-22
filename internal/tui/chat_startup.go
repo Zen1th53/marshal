@@ -269,15 +269,18 @@ func marshalChatCommand(binary string, args []string) []string {
 // suspicion; the window is never read, typed into or closed, and the owner
 // decides.
 func oldChatStillOpen(root string) error {
-	saved := loadChatBinding(root)
-	if saved.PaneID == "" {
+	return oldWindowOpen(root, loadChatBinding(root).PaneID, " Close it and type /view chat closed to continue the conversation here, or type /view chat new to begin a new one.")
+}
+
+// oldWindowOpen says that pane may still be open, and what the owner can choose.
+func oldWindowOpen(root, pane, choice string) error {
+	if pane == "" {
 		return nil
 	}
-	record, err := app.LoadNativeAgentRecord(root, saved.PaneID)
+	record, err := app.LoadNativeAgentRecord(root, pane)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
-	const choice = " Close it and type /view chat closed to continue the conversation here, or type /view chat new to begin a new one."
 	if err != nil {
 		return &chatRefusal{"an earlier version's chat window could not be checked." + choice}
 	}
@@ -291,6 +294,10 @@ func oldChatStillOpen(root string) error {
 	if _, alive, err := processgroup.ReferenceOf(pid); err == nil && !alive {
 		return nil
 	}
+	// A process that began after the record was written has only got the number.
+	if info, err := os.Stat(app.NativeAgentRecordPath(root, pane)); err == nil && processgroup.StartedAfter(pid, info.ModTime()) {
+		return nil
+	}
 	return &chatRefusal{fmt.Sprintf("an earlier version's %s chat may still be open in its own window (process %d).%s", providerDisplayName(record.Provider), pid, choice)}
 }
 
@@ -299,6 +306,9 @@ func oldChatStillOpen(root string) error {
 func forgetOldChatWindow(root string) error {
 	saved := loadChatBinding(root)
 	saved.PaneID, saved.TmuxSession, saved.MCPLaunchID = "", "", ""
+	if saved.Earlier != nil {
+		saved.Earlier.Pane = ""
+	}
 	return saveChatBinding(root, saved)
 }
 
