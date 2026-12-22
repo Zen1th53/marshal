@@ -2176,13 +2176,13 @@
     },
     {
       "path": "internal/app/control_settings.go",
-      "sha256": "3817148aa584ae75f6d91db07c9984e3620f1378557d5b7a74cc0e8fdf6efd73",
-      "bytes": 9594
+      "sha256": "91f5c2ab7997828f5423b37f2bd598d31fc4909f1ee5b78798543d4ca2ad1c6c",
+      "bytes": 10127
     },
     {
       "path": "internal/app/control_settings_decisions_test.go",
-      "sha256": "773acd31b3722925f2a0a4132f59ebb077aea55b2fec8997315886afaf75abc2",
-      "bytes": 9767
+      "sha256": "b24a869396e71d180ddb78cad3eede8f2f3ed882e650f82536c5720c0a12f4b0",
+      "bytes": 9804
     },
     {
       "path": "internal/app/control_settings_integrity_test.go",
@@ -6275,6 +6275,16 @@
       "bytes": 5583
     },
     {
+      "path": "internal/app/settings_actions.go",
+      "sha256": "febd6c2bdd03b3cf89b6a657d5f1f03243eb21ff752d978271dc0b5f24419433",
+      "bytes": 5961
+    },
+    {
+      "path": "internal/app/settings_actions_test.go",
+      "sha256": "784fc8a82ce25816410e055ae815820fd8dc67ed5af388abc784b73be74233a9",
+      "bytes": 10741
+    },
+    {
       "path": "internal/app/settings_observer.go",
       "sha256": "1370f7d135e5bad43d4d72507a296648170c74e391a6f4dcb013e1cb65156155",
       "bytes": 31626
@@ -7823,6 +7833,16 @@
       "path": "internal/autolayer/detect/detect_test.go",
       "sha256": "352768fedbaafcd9114b6e3a13dfb46c8574c704274b895435901de00a66e8c3",
       "bytes": 21221
+    },
+    {
+      "path": "internal/autolayer/monitor/monitor.go",
+      "sha256": "da58fa36f8b65ba373c358f8622e10750cf144b587413c5a78f47ba310cdd152",
+      "bytes": 2614
+    },
+    {
+      "path": "internal/autolayer/monitor/monitor_test.go",
+      "sha256": "d4c570150ae38a4afa22ea8d820ea70b7df129d71ab53ba155c6c8f874ab613d",
+      "bytes": 3071
     },
     {
       "path": "internal/board/setup/setup.go",
