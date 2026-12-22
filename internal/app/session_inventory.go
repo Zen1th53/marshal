@@ -75,6 +75,36 @@ func sessionProvider(provider string) string {
 // Sessions derives the two inventories from canonical imports and provider
 // history. Capture cursor indexes are deliberately not ownership evidence.
 func (r *Runtime) Sessions(ctx context.Context, provider string) (SessionInventory, error) {
+	inv, err := r.nativeSessions(ctx, provider)
+	if err != nil {
+		return inv, err
+	}
+	firewall := security.NewFirewall(security.FirewallConfig{})
+	inv.Governed, err = r.store.SessionInventoryRuns(ctx, r.ProjectID(), sessionProvider(provider))
+	if err != nil {
+		return inv, err
+	}
+	inv.GovernedModels = make(map[string]string, len(inv.Governed))
+	for _, run := range inv.Governed {
+		name := "UNKNOWN"
+		if node, evidenceErr := r.Evidence(ctx, evidence.NodeID("EVIDENCE-RUN-"+run.ID+"-COMMAND")); evidenceErr == nil {
+			if effective := strings.TrimSpace(node.Metadata["effective_model"]); effective != "" {
+				name = effective
+			} else if requested := strings.TrimSpace(node.Metadata["requested_model"]); requested != "" {
+				name = requested
+			}
+		}
+		if firewall.ScanText(name) != nil || strings.ContainsFunc(name, unicode.IsControl) {
+			name = "UNKNOWN"
+		}
+		inv.GovernedModels[run.ID] = name
+	}
+	sort.Slice(inv.Governed, func(i, j int) bool { return inv.Governed[i].StartedAt.After(inv.Governed[j].StartedAt) })
+	return inv, nil
+}
+
+// nativeSessions is the part of the inventory that the providers keep.
+func (r *Runtime) nativeSessions(ctx context.Context, provider string) (SessionInventory, error) {
 	var inv SessionInventory
 	if r == nil || r.store == nil {
 		return inv, errors.New("session inventory runtime unavailable")
@@ -120,25 +150,6 @@ func (r *Runtime) Sessions(ctx context.Context, provider string) (SessionInvento
 	for _, tr := range imported {
 		add(tr.Provider, tr.SourceID, "transcript imported", tr.UpdatedAt, false)
 	}
-	inv.Governed, err = r.store.SessionInventoryRuns(ctx, r.ProjectID(), provider)
-	if err != nil {
-		return inv, err
-	}
-	inv.GovernedModels = make(map[string]string, len(inv.Governed))
-	for _, run := range inv.Governed {
-		name := "UNKNOWN"
-		if node, evidenceErr := r.Evidence(ctx, evidence.NodeID("EVIDENCE-RUN-"+run.ID+"-COMMAND")); evidenceErr == nil {
-			if effective := strings.TrimSpace(node.Metadata["effective_model"]); effective != "" {
-				name = effective
-			} else if requested := strings.TrimSpace(node.Metadata["requested_model"]); requested != "" {
-				name = requested
-			}
-		}
-		if firewall.ScanText(name) != nil || strings.ContainsFunc(name, unicode.IsControl) {
-			name = "UNKNOWN"
-		}
-		inv.GovernedModels[run.ID] = name
-	}
 	for _, p := range []string{"codex", "claude", "opencode", "antigravity"} {
 		if provider != "" && p != provider {
 			continue
@@ -161,7 +172,6 @@ func (r *Runtime) Sessions(ctx context.Context, provider string) (SessionInvento
 		}
 		return inv.Native[i].UpdatedAt.After(inv.Native[j].UpdatedAt)
 	})
-	sort.Slice(inv.Governed, func(i, j int) bool { return inv.Governed[i].StartedAt.After(inv.Governed[j].StartedAt) })
 	return inv, nil
 }
 

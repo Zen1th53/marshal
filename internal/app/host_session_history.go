@@ -89,7 +89,7 @@ func (h *ExecutionHost) EarlierConversation(ctx context.Context, id string) (Hos
 	}
 	if rest, ok := strings.CutPrefix(id, earlierPrefix); ok {
 		provider, _, _ := strings.Cut(rest, "-")
-		inventory, err := h.runtime.Sessions(ctx, provider)
+		inventory, err := h.runtime.nativeSessions(ctx, provider)
 		if err != nil {
 			return HostConversation{}, err
 		}
@@ -117,7 +117,7 @@ func (h *ExecutionHost) listConversations(ctx context.Context, limit int) (*cont
 	if err != nil {
 		return nil, err
 	}
-	inventory, err := h.runtime.Sessions(ctx, "")
+	inventory, err := h.runtime.nativeSessions(ctx, "")
 	if err != nil {
 		return nil, err
 	}

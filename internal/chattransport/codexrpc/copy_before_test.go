@@ -12,13 +12,9 @@ func TestForkBeforeAMessage(t *testing.T) {
 	turn := func(id, message string) object {
 		return object{"id": id, "items": []object{{"type": "reasoning"}, {"type": "userMessage", "clientId": message}}}
 	}
-	c.play = func(p *codexProcess, m message) bool {
-		if m.Method != "thread/turns/list" {
-			return false
-		}
-		p.write(object{"id": m.ID, "result": object{"data": []object{turn("turn-1", "one"), turn("turn-2", "two"), turn("turn-3", "three")}}})
-		return true
-	}
+	c.preset = map[string]func(object) object{"thread/turns/list": func(object) object {
+		return object{"data": []object{turn("turn-1", "one"), turn("turn-2", "two"), turn("turn-3", "three")}}
+	}}
 	d := startTurn(t, c)
 	c.current().complete("completed", nil)
 	expect(t, d, "one result | new-thread")
