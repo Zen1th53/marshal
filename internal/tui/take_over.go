@@ -18,7 +18,8 @@ const takeOverStops = 30 * time.Second
 
 // handleTakeoverCommand stops a worker and goes on with its conversation in its
 // own folder, as a conversation of the owner's own.
-func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (string, error) {
+func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (answer string, err error) {
+	defer func() { err = inItsOwnWords(ctx, err) }()
 	if commandSourceOf(ctx) == commandSourceWeb {
 		return "", errors.New("a worker is taken over in Marshal's terminal; type /takeover there")
 	}

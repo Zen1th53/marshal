@@ -84,7 +84,8 @@ const (
 
 // openHandSession opens a conversation with a provider, or comes back to the one
 // that is open.
-func (w *Workspace) openHandSession(ctx context.Context, provider string, want handOpen) (string, error) {
+func (w *Workspace) openHandSession(ctx context.Context, provider string, want handOpen) (answer string, err error) {
+	defer func() { err = inItsOwnWords(ctx, err) }()
 	provider = canonicalNeutralProvider(provider)
 	name := providerDisplayName(provider)
 	if w.terminal == nil || !w.terminal.IsTerminal() {

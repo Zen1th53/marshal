@@ -124,7 +124,8 @@ func codexOpening(args []string) (setting string, taken int) {
 
 // openProviderCommand carries out a provider command of the owner. args are the
 // provider's own words.
-func (w *Workspace) openProviderCommand(ctx context.Context, provider string, args []string) (string, error) {
+func (w *Workspace) openProviderCommand(ctx context.Context, provider string, args []string) (answer string, err error) {
+	defer func() { err = inItsOwnWords(ctx, err) }()
 	provider = canonicalNeutralProvider(provider)
 	args = app.NormalizeProviderArgs(provider, args)
 	operation := app.ProviderArgOperation(provider, args)
@@ -142,7 +143,8 @@ func (w *Workspace) openProviderCommand(ctx context.Context, provider string, ar
 
 // openWanted opens what the owner's words said: a new conversation, the one that
 // resume names, or the last one.
-func (w *Workspace) openWanted(ctx context.Context, provider string, want handOpen, resume string, last bool, other string) (string, error) {
+func (w *Workspace) openWanted(ctx context.Context, provider string, want handOpen, resume string, last bool, other string) (answer string, err error) {
+	defer func() { err = inItsOwnWords(ctx, err) }()
 	provider = canonicalNeutralProvider(provider)
 	name := providerDisplayName(provider)
 	if other != "" {
