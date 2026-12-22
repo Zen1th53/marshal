@@ -1149,7 +1149,7 @@ features:
       - internal/tui/board_say.go
       - internal/tui/board_home.go
       - internal/tmux/tmux.go
-      - internal/app/native_window_transport.go
+      - internal/tui/native_codex.go
       - internal/webboard/page/app.js
     tests: []
     docs:
