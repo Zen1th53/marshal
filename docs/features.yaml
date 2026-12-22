@@ -574,7 +574,6 @@ features:
       - internal/tui/boardv2_collect_limits.go
       - internal/tui/board_run_view.go
       - internal/app/quota_polling.go
-      - internal/tmux/tmux.go
       - internal/workerenv/workerenv.go
       - internal/workerlaunch/credential.go
       - internal/workerlaunch/environment_unix.go
@@ -1202,7 +1201,6 @@ features:
       - internal/tui/chat_startup.go
       - internal/tui/board_say.go
       - internal/tui/board_home.go
-      - internal/tmux/tmux.go
       - internal/tui/native_codex.go
       - internal/webboard/page/app.js
     tests: []
@@ -4455,7 +4453,7 @@ features:
       - internal/bugreport/scrub.go
     tests:
       - internal/reportbuild.TestBuildWithoutSaveWritesNothing
-      - internal/cli.TestReportRunsFromHomeWithoutTmuxDaemonOrNetwork
+      - internal/cli.TestReportRunsFromHomeWithoutDaemonOrNetwork
       - internal/tui.TestReportIssueAsksThenOpensTheLink
       - internal/tui.TestWebReportSourceBuildsInMemory
       - internal/webboard.TestReportServesTheBuiltView

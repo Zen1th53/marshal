@@ -115,7 +115,7 @@ var providerHomeKeys = []string{
 }
 
 // Environment contains the assignments for a child and the names to clear
-// when an intermediary (such as tmux) provides its own inherited environment.
+// when an intermediary provides its own inherited environment.
 type Environment struct {
 	Set   []string
 	Unset []string

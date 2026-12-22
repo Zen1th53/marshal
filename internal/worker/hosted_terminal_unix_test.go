@@ -15,13 +15,13 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
-// socatHost hosts the worker terminal the way the TUI's tmux pane does: a
+// socatHost hosts the worker terminal the way a viewer does: a
 // socat relay connects to the private socket and records what it receives.
 func socatHost(t *testing.T) (workerterminal.Host, func() string) {
 	t.Helper()
 	relay, err := exec.LookPath("socat")
 	if err != nil {
-		t.Skip("socat (the TUI's terminal relay) is not installed")
+		t.Skip("socat (this test's terminal relay) is not installed")
 	}
 	out := filepath.Join(t.TempDir(), "relay.txt")
 	host := func(_ context.Context, socket string) error {

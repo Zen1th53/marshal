@@ -209,9 +209,7 @@ func StartInstallationTelemetry(ctx context.Context, cfg Config, dir, version st
 }
 
 // StartInstallationHeartbeat keeps reporting that this installation is in
-// use without reporting a start. The control centre inside tmux runs it: the
-// launcher reported the start, but the launcher exits when the terminal is
-// detached or closed while the control centre and its agents keep working.
+// use without reporting a start.
 func StartInstallationHeartbeat(ctx context.Context, cfg Config, dir, version string) context.CancelFunc {
 	ctx, cancel := context.WithCancel(ctx)
 	if !cfg.Enabled() {

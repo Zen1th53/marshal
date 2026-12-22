@@ -27,7 +27,7 @@ func TestInstallCommandForEachPackageManager(t *testing.T) {
 		{"manjaro", "bubblewrap", "manjaro", onPath(), "sudo pacman -S bubblewrap"},
 		{"endeavouros", "git", "endeavouros arch", onPath(), "sudo pacman -S git"},
 		{"ubuntu", "git", "ubuntu", onPath(), "sudo apt install git"},
-		{"debian family", "tmux", "linuxmint ubuntu debian", onPath(), "sudo apt install tmux"},
+		{"debian family", "socat", "linuxmint ubuntu debian", onPath(), "sudo apt install socat"},
 		{"fedora", "git", "fedora", onPath(), "sudo dnf install git"},
 		{"rhel family", "git", "rocky rhel centos fedora", onPath(), "sudo dnf install git"},
 		{"opensuse", "git", "opensuse suse", onPath(), "sudo zypper install git"},

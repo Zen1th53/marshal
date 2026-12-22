@@ -23,7 +23,7 @@ func codexOuterSandbox(goos string, command, env []string, dir string) ([]string
 		return command, "", "", nil
 	}
 	binary := 0
-	// The tmux chat launches with env -u NAME ... [NAME=value ...] codex.
+	// A launch may start with env -u NAME ... [NAME=value ...] codex.
 	if filepath.Base(command[0]) == "env" {
 		binary++
 		for binary < len(command) {

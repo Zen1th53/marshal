@@ -25,7 +25,6 @@ var directStarts = map[string]string{
 	"internal/processgroup/process_linux.go superviseUntil":                "a supervisor starts its one child; its own thread lasts",
 	"internal/processgroup/starter.go Start":                               "the starter thread",
 	"internal/testutil/ptyharness/harness.go start":                        "test support",
-	"internal/tmux/control.go startClient":                                 "tmux control client, removed together with tmux",
 	"internal/worker/honeypot.go Check":                                    "git, read to its end on the spot",
 	"internal/workerlaunch/socket_supervisor_linux.go runWorkerSupervisor": "a supervisor starts its one child; its own thread lasts",
 	"internal/app/egress.go startRunEgress":                                "not a process: the network proxy of a run",

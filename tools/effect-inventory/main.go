@@ -238,10 +238,6 @@ func classify(call *ast.CallExpr, imports map[string]string, file string) string
 		if name == "Restore" {
 			return "restore"
 		}
-	case "github.com/Zen1th53/marshal/internal/tmux":
-		if name == "RunCommand" || name == "NewSession" || name == "AttachSession" || name == "AttachSessionContext" || name == "KillPane" {
-			return "program-wrapper"
-		}
 	case "github.com/Zen1th53/marshal/internal/settingscatalog":
 		if name == "ApplyCodexHome" || name == "ApplyListedCodexHome" {
 			return "record-write-wrapper"
