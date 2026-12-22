@@ -246,7 +246,7 @@ func TestRecoveredAttemptIsMasked(t *testing.T) {
 				return err
 			}
 			info, err := entry.Info()
-			if want := fs.FileMode(0o600); err == nil && (entry.IsDir() && info.Mode().Perm() != 0o700 || !entry.IsDir() && info.Mode().Perm() != want) {
+			if err == nil && (entry.IsDir() && info.Mode().Perm() != 0o700 || !entry.IsDir() && info.Mode().Perm() != 0o600) {
 				t.Errorf("%s has mode %v", entry.Name(), info.Mode())
 			}
 			return err
@@ -310,20 +310,27 @@ func TestStoppedAttemptHasNoResult(t *testing.T) {
 	}
 }
 
-// Every launch of a task has its own record, the last one is read, and a
-// launch that was refused leaves none.
+// Every launch of a task has its own record and the newest is read. A refused
+// launch leaves none: the start time shows that what is read is older.
 func TestEachLaunchHasItsOwnRecord(t *testing.T) {
 	req := attemptRequest(attemptRepository(t))
 	for _, reply := range []string{"first", "second"} {
+		time.Sleep(2 * time.Millisecond)
+		before := time.Now().Truncate(time.Millisecond)
 		runAttempt(t, t.Context(), attemptWorker("claude", `echo '{"type":"result","result":"`+reply+`"}'`), req)
+		if last := lastAttempt(t, req); last.Reply != reply || last.Started.Before(before) || last.Started.After(time.Now()) {
+			t.Fatalf("recovered = %+v, launched at %v", last, before)
+		}
 	}
+	time.Sleep(2 * time.Millisecond)
+	secondEnded := time.Now()
 	dirs := attemptDirs(t, req.Repository)
 	refused := func(what string) {
 		t.Helper()
 		if now := attemptDirs(t, req.Repository); !slices.Equal(now, dirs) || len(dirs) != 2 {
 			t.Fatalf("%s: attempts = %v, before %v", what, now, dirs)
 		}
-		if last := lastAttempt(t, req); last.Reply != "second" {
+		if last := lastAttempt(t, req); last.Reply != "second" || !last.Started.Before(secondEnded) {
 			t.Fatalf("%s: recovered = %+v", what, last)
 		}
 	}

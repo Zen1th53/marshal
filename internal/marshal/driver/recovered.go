@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -28,7 +29,7 @@ func StopRecovered(ref processgroup.Reference) error { return processgroup.StopR
 // attemptsDir holds what each worker attempt printed, in the project's state
 // folder and outside every task worktree:
 //
-//	attempts/<hash of run and task>/<number>-<provider>
+//	attempts/<hash of run and task>/<number>-<start in ms>-<provider>
 //
 // The files are private and not masked. Only LastAttempt reads them.
 const attemptsDir = "attempts"
@@ -57,10 +58,13 @@ func attemptGroup(req Request) (string, error) {
 
 type attemptName struct {
 	number   int
+	started  int64
 	provider string
 }
 
-func (n attemptName) String() string { return fmt.Sprintf("%06d-%s", n.number, n.provider) }
+func (n attemptName) String() string {
+	return fmt.Sprintf("%06d-%d-%s", n.number, n.started, n.provider)
+}
 
 // listAttempts returns the attempts in group, the newest first.
 func listAttempts(group string) ([]attemptName, error) {
@@ -70,9 +74,11 @@ func listAttempts(group string) ([]attemptName, error) {
 	}
 	var names []attemptName
 	for _, entry := range entries {
-		number, provider, _ := strings.Cut(entry.Name(), "-")
-		n, err := strconv.Atoi(number)
-		if name := (attemptName{n, provider}); err == nil && entry.IsDir() && name.String() == entry.Name() {
+		number, rest, _ := strings.Cut(entry.Name(), "-")
+		started, provider, _ := strings.Cut(rest, "-")
+		n, _ := strconv.Atoi(number)
+		ms, _ := strconv.ParseInt(started, 10, 64)
+		if name := (attemptName{n, ms, provider}); entry.IsDir() && name.String() == entry.Name() {
 			names = append(names, name)
 		}
 	}
@@ -109,7 +115,7 @@ func recordAttempt(provider string, req Request) *attemptRecorder {
 		report()
 		return nil
 	}
-	next := attemptName{number: 1, provider: provider}
+	next := attemptName{number: 1, started: time.Now().UnixMilli(), provider: provider}
 	if len(names) > 0 {
 		next.number = names[0].number + 1
 	}
@@ -174,6 +180,8 @@ func (a *attemptRecorder) discard() {
 // RecoveredAttempt is what the saved output of a task's last worker shows. All
 // text in it is masked.
 type RecoveredAttempt struct {
+	// Started is when Marshal launched this worker.
+	Started  time.Time
 	Provider string
 	// State is workerlog.Finished only when the worker's exit was stored.
 	State workerlog.State
@@ -191,9 +199,13 @@ type RecoveredAttempt struct {
 	Limits   []model.Limit
 }
 
-// LastAttempt reads the saved output of the last worker of req's task. It uses
+// LastAttempt reads the newest saved output of a worker of req's task. It uses
 // req's Repository, RunID, Task and Worktree, and changes nothing. ok is false
 // when nothing was saved, as for work done by an earlier version.
+//
+// A launch can leave no record: it was refused, or its files could not be
+// written. The newest record is then from an earlier launch, so the caller
+// must not use one whose Started is before the launch it asks about.
 //
 // A worker that is still running reads as workerlog.Unfinished, like one whose
 // Marshal was killed: the caller first proves that the worker has ended.
@@ -223,7 +235,9 @@ func LastAttempt(req Request) (last RecoveredAttempt, ok bool, err error) {
 		if err != nil {
 			return RecoveredAttempt{}, false, err
 		}
-		return recoverAttempt(req, name.provider, record), true, nil
+		last = recoverAttempt(req, name.provider, record)
+		last.Started = time.UnixMilli(name.started)
+		return last, true, nil
 	}
 	return RecoveredAttempt{}, false, nil
 }
