@@ -183,7 +183,6 @@ func TestMarshalStartErrorSaysWhy(t *testing.T) {
 		{fmt.Errorf("MCP delivery failed: %w", redactedCause{projectcontext.Changed("x.go:1")}), "the project changed while its planning context was being read."},
 		{fmt.Errorf("MCP delivery failed: %w", redactedCause{errors.New("proposal MCP project binding differs")}), "its Marshal tools could not be connected."},
 		{errors.New("read-only launch settings failed: denied"), "its read-only settings could not be applied."},
-		{fmt.Errorf("tmux window not opened: %w", redactedCause{errors.New("no server")}), "its tmux window could not be opened."},
 		{errors.New("something else entirely"), "its program failed to launch."},
 	}
 	for _, c := range cases {

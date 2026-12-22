@@ -389,11 +389,11 @@ esac
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
 		agent := &activeTmuxAgent{
-			id: "marshal-chat", role: "marshal-chat", provider: "codex", binary: codex,
-			label: "Marshal Chat", window: "chat", windowID: "@1", paneID: "%1",
+			id: "codex", role: "worker", provider: "codex", binary: codex,
+			label: "Codex", window: "chat", windowID: "@1", paneID: "%1",
 			state: "working", cancel: cancel, doneChan: make(chan struct{}),
 		}
-		ws.tmuxActiveWins["marshal-chat"] = agent
+		ws.tmuxActiveWins["codex"] = agent
 		ws.monitorAgent(ctx, agent, dir, nil, nil, nil, nil, nil)
 
 		deadline := time.Now().Add(4 * time.Second)

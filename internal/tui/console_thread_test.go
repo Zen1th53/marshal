@@ -241,8 +241,8 @@ func TestConsoleThreadUndeliveredKeepsText(t *testing.T) {
 }
 
 // A message sent while a turn runs is refused by the outbox and never
-// becomes a turn. The controller puts it back in the Board input when that
-// is empty; the notice carries the reason and the text either way.
+// becomes a turn. The controller puts it back in the chat's input; the
+// notice carries the reason and the text either way.
 func TestConsoleThreadRefusedWhileBusy(t *testing.T) {
 	fake := newFakeChatTransport()
 	c, _ := consoleThreadChat(t, fake)
@@ -257,6 +257,9 @@ func TestConsoleThreadRefusedWhileBusy(t *testing.T) {
 	chatWaitFor(t, "the refusal", func() bool { return c.notice().Failed })
 	if n := c.notice(); n.Unsent != "also this" || !strings.Contains(n.Text, "still running") {
 		t.Fatalf("notice %+v", n)
+	}
+	if got := w.consoleThreadDraft(); got != "also this" {
+		t.Fatalf("the refused text did not return to the prompt: %q", got)
 	}
 	if got := w.composer.Text(); got != "another draft" {
 		t.Fatalf("the Board draft became %q", got)
@@ -279,6 +282,7 @@ func TestConsoleThreadRefusedWhileBusy(t *testing.T) {
 	}
 	// Running a command does not lose it either.
 	w.focusNativeChat(true)
+	c.key(t.Context(), KeyEvent{Type: KeyCtrlU})
 	consoleThreadType(t, c, "/marshal status")
 	c.key(t.Context(), KeyEvent{Type: KeyEnter})
 	if n := c.notice(); n.Unsent != "also this" {
