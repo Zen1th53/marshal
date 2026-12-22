@@ -2001,8 +2001,8 @@
     },
     {
       "path": "internal/app/codex_account_status.go",
-      "sha256": "0dca430dd4db94e77bec96d9150a067f126e7ea89e245c492e78652e81afbbe5",
-      "bytes": 3790
+      "sha256": "f01025e9685e74e1b832b0d4b00e9d8d2b288531080f03dfa89396bbb2c1fb9c",
+      "bytes": 3989
     },
     {
       "path": "internal/app/codex_control_test.go",
@@ -2938,6 +2938,16 @@
       "path": "internal/app/host_children_recovery_linux_test.go",
       "sha256": "82a2a4e9c5ca6ec828d864861ee172e51fa31a5bb3afcb9ab04a3f8142f3f4f0",
       "bytes": 11937
+    },
+    {
+      "path": "internal/app/host_codex_card.go",
+      "sha256": "513349c6b6fe37a551ba8df17982a09b7f4df64a356290f8f0f4d2e5b0d080a3",
+      "bytes": 2902
+    },
+    {
+      "path": "internal/app/host_codex_card_test.go",
+      "sha256": "30605ddf261cd7411677352ed6ae1e2b7a47528af00f1bc1208514a576484bb3",
+      "bytes": 7065
     },
     {
       "path": "internal/app/host_contract_extreme.go",
@@ -17201,8 +17211,13 @@
     },
     {
       "path": "internal/tui/board/console/attention.go",
-      "sha256": "726da92ba4b7b9271d429b6469f5ab4ead0db98cedab8b7e67687c47f3f3c40d",
-      "bytes": 9163
+      "sha256": "8b48a7eae6e3563e7f2b2f82d376860141832ba428a04ae16e111324ff511c7f",
+      "bytes": 13022
+    },
+    {
+      "path": "internal/tui/board/console/attention_codex_test.go",
+      "sha256": "539290da59c2a4b2ad5c845436c1aea42f131095f528867d22e993936bbbc5b9",
+      "bytes": 5135
     },
     {
       "path": "internal/tui/board/console/attention_input.go",
@@ -23611,8 +23626,8 @@
     },
     {
       "path": "internal/webboard/page/console-attention.js",
-      "sha256": "48110b49dc6ad4af7da4de95ba4b38b9fcb15598d7237db41c13eb5a74920b3d",
-      "bytes": 36737
+      "sha256": "c051fab7e98675ddffeb1906dbb4e6d363fdaa1bb44b8e45c75ed8881c0f7fc6",
+      "bytes": 37280
     },
     {
       "path": "internal/webboard/page/console-auto-adapter.js",
@@ -23906,8 +23921,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-attention.cjs",
-      "sha256": "106f821b60b6ace23368ad3aa3a976a2178ce07a5c22b9a9236d4130b3de8bfe",
-      "bytes": 21480
+      "sha256": "cbc14706b366575bff071d9acc0d1096a3f5a223fe374512bdd5d23c39b718b4",
+      "bytes": 23228
     },
     {
       "path": "internal/webboard/testdata/console-auto-adapter.cjs",
