@@ -32,9 +32,14 @@ func TestEarlierConversations(t *testing.T) {
 		if err != nil {
 			return c, err
 		}
+		// Each open conversation has a driver of its own.
+		its := &hostChatDriver{script: driver.script, sent: map[string][]chattransport.Attachment{}}
+		if id == "first" {
+			driver = its
+		}
 		session, err := h.Sessions().Open(ctx, HostSessionStart{ID: c.ID, Provider: "fake", Again: true, Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-			_, err := driver.factory()(o)
-			return backDriver{driver, &asked}, err
+			_, err := its.factory()(o)
+			return backDriver{its, &asked}, err
 		}})
 		if err != nil {
 			return c, err
