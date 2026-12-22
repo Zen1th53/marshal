@@ -8266,13 +8266,13 @@
     },
     {
       "path": "internal/chattransport/acp/opencode.go",
-      "sha256": "daf68fa29e72cc586c369e0822988072127a6b820d2ecc44d31a87696ed691df",
+      "sha256": "16226fa8907d032104e7d22cce1bd8327d5bc980fbebde930139b26f4beb7da7",
       "bytes": 4895
     },
     {
       "path": "internal/chattransport/acp/opencode_test.go",
-      "sha256": "5bed2252bb7bf29d906f35328c9712e8be50da97d6b360a910dfe3ec2b8a4969",
-      "bytes": 20533
+      "sha256": "170157da58db95364057d876822bcd99204b5024300a8abbb205e795c17cf4df",
+      "bytes": 20575
     },
     {
       "path": "internal/chattransport/acp/questions.go",
@@ -11331,13 +11331,13 @@
     },
     {
       "path": "internal/marshal/driver/openacp/driver.go",
-      "sha256": "d4abf7d5783220821078f1f25418a8a7341384104b5be0734884e97a9743f545",
-      "bytes": 18710
+      "sha256": "31f9566673af512a92e78c9040760fc21062c82efb6a9994c0650ef0d2531f54",
+      "bytes": 19685
     },
     {
       "path": "internal/marshal/driver/openacp/driver_test.go",
-      "sha256": "497d8cce80c5c6efe0ed88e562e018d9cd328c76e96c722cc0df989c47bbffe5",
-      "bytes": 31458
+      "sha256": "bc60d60cae8c43a97ac20791e30dfdbb64eff55305e967846cb66ccb7cbd93e7",
+      "bytes": 34667
     },
     {
       "path": "internal/marshal/driver/openacp/held_linux_test.go",
@@ -11511,8 +11511,8 @@
     },
     {
       "path": "internal/marshal/driver/worker_session.go",
-      "sha256": "e6d6e8d3df6001a633884fbca757c74c2936ecffa4b4adf48ffca608d2a38a92",
-      "bytes": 6684
+      "sha256": "48ee80d79545711c41c0fa95493c51aff2213c1e1a794a14ed022516cee9c1bb",
+      "bytes": 7006
     },
     {
       "path": "internal/marshal/driver/worker_test_command_test.go",
@@ -25756,7 +25756,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "cdee02549c38bdb77ca128f60ab50e52d9dcaea74db95ab9caa2c9c068fb4034",
+      "sha256": "4f56c73a2a97174dc0584f58324b058c525f726d0087761a2cf3f51f81036d70",
       "bytes": 710706
     },
     {
