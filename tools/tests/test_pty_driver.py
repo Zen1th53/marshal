@@ -103,6 +103,22 @@ DEAF = textwrap.dedent('''\
 ''')
 
 
+# A chat beside a Board, as the title row shows them. Alt+Right is dead.
+TWO_SIDES = textwrap.dedent('''\
+    import os, tty
+    tty.setraw(0)
+    chat = False
+    while True:
+        rows = ("KEYS HERE MARSHAL CHAT", "F11 to type BOARD") if chat else ("F11 to type MARSHAL CHAT", "KEYS HERE BOARD")
+        os.write(1, ("\\x1b[H\\x1b[2J" + " | ".join(rows)).encode())
+        key = os.read(0, 16)
+        if key == b"\\x1b[23~":
+            chat = not chat
+        elif key in (b"m", b"\\x1b[1;3D"):
+            chat = True
+''')
+
+
 def until(read, ok, seconds=10):
     deadline = time.time() + seconds
     value = read()
@@ -235,7 +251,7 @@ class DriverTests(unittest.TestCase):
         self.assertIn("key '\\x1b[<0;5;6M'", until(d.capture, lambda s: "<0" in s))
         d.resize_window(100, 30)  # returns once the program has repainted
         self.assertEqual(d.capture().split("\n")[1], "size 100x30")
-        self.assertEqual(d.pane_size(), (100, 30))
+        self.assertEqual(d.size(), (100, 30))
         self.assertIsNone(d.wait(0))
         d.keys("q")
         self.assertEqual(d.wait(10), 7)
@@ -257,7 +273,7 @@ class DriverTests(unittest.TestCase):
 
 
 class PtyWalkTests(unittest.TestCase):
-    """board_walk.py --driver pty, with a fake tmux in the way."""
+    """board_walk.py and button_walk.py, with a fake tmux in the way."""
 
     def setUp(self):
         self.walk = load("board_walk")
@@ -278,7 +294,7 @@ class PtyWalkTests(unittest.TestCase):
         program = program or [sys.executable, "-I", str(self.dir / "board.py"), str(GOLDENS), str(self.dir / "size"), *board_args]
         out = io.StringIO()
         with redirect_stdout(out):
-            self.walk.main(["--driver", "pty", "--out", str(self.dir / "cap"), "--sizes", sizes, "--", *program])
+            self.walk.main(["--out", str(self.dir / "cap"), "--sizes", sizes, "--", *program])
         return [json.loads(l) for l in out.getvalue().splitlines()]
 
     def test_walk_passes_without_tmux(self):
@@ -291,13 +307,13 @@ class PtyWalkTests(unittest.TestCase):
         self.assertEqual(got.rstrip("\n").split("\n"), [l.rstrip() for l in want.rstrip("\n").split("\n")])
         # The Board was given back at the size it was started with.
         self.assertEqual((self.dir / "size").read_text(), "200x60")
-        self.assertFalse(self.calls.exists(), "the pty walk called tmux")
+        self.assertFalse(self.calls.exists(), "the walk called tmux")
 
     def test_frame_wider_than_its_terminal_fails(self):
         # The keys are pressed at the last size, where the frame fits.
         by = {r["id"]: r for r in self.records("170x45", sizes="100x30,170x45")}
         self.assertEqual(by["BW1-render-100x30"]["status"], "FAIL", by)
-        self.assertIn("cells in a 100-cell pane", by["BW1-render-100x30"]["evidence"])
+        self.assertIn("cells in a 100-cell terminal", by["BW1-render-100x30"]["evidence"])
         self.assertEqual(by["BW1-render-170x45"]["status"], "PASS", by)
 
     def test_a_program_that_is_no_board_skips(self):
@@ -309,7 +325,7 @@ class PtyWalkTests(unittest.TestCase):
         program = [sys.executable, "-I", str(self.dir / "board.py"), str(GOLDENS), str(self.dir / "size")]
         out = io.StringIO()
         with redirect_stdout(out):
-            walk.main(["--driver", "pty", "--out", str(self.dir / "cap"), "--groups", "", "--", *program])
+            walk.main(["--out", str(self.dir / "cap"), "--groups", "", "--", *program])
             driver = load("pty_driver").PtyDriver(program)
             self.addCleanup(driver.close)
             until(driver.capture, self.walk.board_shown)
@@ -319,11 +335,26 @@ class PtyWalkTests(unittest.TestCase):
         recs = [json.loads(l) for l in out.getvalue().splitlines()]
         self.assertEqual([(r["id"], r["status"]) for r in recs], [("inbox", "PASS"), ("help", "PASS")], recs)
         self.assertGreater((self.dir / "cap" / "inbox-after.ans").read_text(encoding="utf-8").count("\x1b["), 10)
-        self.assertIsNone(board.window_active())
-        self.assertFalse(self.calls.exists(), "the pty walk called tmux")
+        self.assertEqual(board.side(), "")
+        self.assertFalse(self.calls.exists(), "the walk called tmux")
+
+    def test_keyboard_moves_between_chat_and_board(self):
+        walk = load("button_walk")
+        (self.dir / "sides.py").write_text(TWO_SIDES, encoding="utf-8")
+        driver = load("pty_driver").PtyDriver([sys.executable, "-I", str(self.dir / "sides.py")])
+        self.addCleanup(driver.close)
+        board = walk.Board(driver, str(self.dir))
+        until(board.side, bool)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            walk.walk_sides(board, "g")
+        recs = [json.loads(l) for l in out.getvalue().splitlines()]
+        self.assertEqual({r["id"]: r["status"] for r in recs},
+                         {"BK-m": "PASS", "BK-F11-back": "PASS", "BK-F11-to-chat": "PASS",
+                          "BK-Alt-Right": "DEAD", "BK-Alt-Left": "PASS", "BK-F11-toggle": "PASS"}, recs)
 
     def test_driver_arguments(self):
-        for argv in (["--out", "x"], ["--driver", "pty", "--out", "x"], ["--driver", "pty", "--target", "t", "--out", "x", "--", "true"],
+        for argv in (["--out", "x"], ["--", "true"], ["--driver", "tmux", "--out", "x", "--", "true"],
                      ["--target", "t", "--out", "x", "--", "true"]):
             with self.assertRaises(SystemExit), open(os.devnull, "w") as null:
                 old, sys.stderr = sys.stderr, null

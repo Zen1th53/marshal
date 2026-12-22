@@ -114,7 +114,7 @@ Use a dedicated project directory. Marshal refuses `/` and `$HOME` as project ro
 
 Stop (`Ctrl+X` or `Shift+X` twice on the terminal Board or **Stop** on the Web Board) stops the work and keeps
 everything, including the chat, run, and worktrees. **Continue** resumes the work.
-Press `q` to ask to leave the terminal Board or detach in tmux. Work keeps running.
+Press `q` to ask to leave the terminal Board. Work keeps running.
 
 <details>
 <summary>Essential terminal Board keys</summary>
@@ -153,18 +153,17 @@ Rules for this job:
 
 2. Install and set up. Run exactly:
    curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
-   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and tmux and lists the coding agents it finds. If Git or tmux is missing, it prints the command for me to run and exits with status 1. If it fails, show me its last lines and stop.
+   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and lists the coding agents it finds. If Git is missing, it prints the command for me to run and exits with status 1. If it fails, show me its last lines and stop.
 
 3. Left to do. If the installer printed "Left to do:", go through it:
    - A PATH line: run it in this session (export PATH="$HOME/.local/bin:$PATH").
-   - A package command for Git or tmux: leave it for me to run.
+   - A package command for Git: leave it for me to run.
    - macOS without Homebrew and no Git: ask me to run `xcode-select --install` (it opens a dialog).
-   - "too old" tmux that the package manager cannot upgrade (Ubuntu 22.04 ships 3.2a): do not build it from source. Tell me I need Ubuntu 24.04 or newer, Debian 12 or newer, or a tmux built from source.
    Then `marshal version` must print a line that starts with "Marshal v".
 
 4. Readiness. Run `marshal setup status`. It only reports and changes nothing. In this empty folder "No project is open" and "This directory is not part of a Git repository" are expected; ignore them. Tell me about any other line whose status is not READY or OPTIONAL.
 
-5. Coding agents. For each of claude, codex, opencode and agy: run `command -v <name>` and, if found, `<name> --version`. Marshal needs Claude Code, Codex or Antigravity to plan. OpenCode can work on tasks. Reviews and final checks use fresh sessions; another provider is preferred when available, but the same provider can be used in a new session. Do not install any of them unless I ask.
+5. Coding agents. For each of claude, codex, opencode and agy: run `command -v <name>` and, if found, `<name> --version`. Marshal needs Claude Code or Codex to plan. Antigravity and OpenCode can work on tasks. Reviews and final checks use fresh sessions; another provider is preferred when available, but the same provider can be used in a new session. Do not install any of them unless I ask.
    Sign-in, read-only only:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
@@ -175,7 +174,6 @@ Rules for this job:
    Marshal: <version> at <path> (PATH: ok | added to <file> | needs fixing)
    Platform: <Linux | macOS | WSL2> <cpu>
    Git: <version | missing>
-   tmux: <version> (<ok | too old | missing>)
    Agents: <name: version, signed in | not signed in | sign-in not checked>, one per installed agent; "none found" if none
    Fixed: <what you changed, or "nothing">
    Needs you: <one line per remaining step, or "nothing">
@@ -325,11 +323,12 @@ where you can inspect, comment on, and accept the proposal.
 
 ### Keep runs going without a terminal
 
-Plain `marshal` runs in tmux. Closing the terminal window detaches while the chat and
+Marshal works in the background. Closing the terminal window stops nothing: the chat and
 workers keep running. Run `marshal` again from the same repository to return.
 
-Use `marshal serve` to host the project independently of either Board. From another terminal
-in the same project, attach the terminal Board with `marshal tui --serve-host` or open the Web
+The background Marshal ends by itself about five minutes after its work is done, nothing waits
+for your answer, and every window and browser tab of the project is closed. Use `marshal serve`
+to keep it running until you stop it. From another terminal in the same project, open the terminal Board with `marshal` or open the Web
 Board with `marshal board`. A governed host issues links only after its worker socket
 isolation test passes. Work continues while the host runs, even with both Boards closed.
 [Host mode](docs/getting-started.md#running-without-a-terminal-attached)
@@ -339,7 +338,7 @@ isolation test passes. Work continues while the host runs, even with both Boards
 | Requirement | Details |
 | --- | --- |
 | Platform | Linux or macOS on amd64 or arm64. On Windows, install and run inside WSL2. |
-| Tools | Git and tmux 3.3a or newer. |
+| Tools | Git. Workers of the governed edition on Linux also need `bubblewrap` and `socat`. |
 | Coding agent | At least one installed CLI with a usable model. Antigravity workers require Linux and the default edition. |
 
 Marshal is free and uses your own provider accounts where required. It keeps project state
@@ -355,7 +354,7 @@ edition adds OS confinement and runs workers on Linux. [Installation and source 
 ### Installer options and what it changes
 
 By default the installer puts `marshal` in `~/.local/bin`, adds that folder to `PATH` with one line in
-your shell's startup file (only when it is not on `PATH` already), and checks Git and tmux. If either is missing, it explains why,
+your shell's startup file (only when it is not on `PATH` already), and checks Git. If it is missing, it explains why,
 prints the command for you to run and exits with status 1. It never installs other software or runs
 `sudo`. Set these variables in front of `sh` to customize installation.
 

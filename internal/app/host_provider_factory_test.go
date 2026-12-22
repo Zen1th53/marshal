@@ -75,7 +75,8 @@ func TestEveryRoleHasADriverOrAReason(t *testing.T) {
 	tools := []string{"--restricted", "--tools", "Read,Glob,Grep,Edit,Write"}
 	plannerDir := statepath.Path(root, "marshal")
 	acpAgy, acpOpenCode := []string{"acp", "--stdio"}, []string{"acp"}
-	asks := []string{"-c", `approval_policy="on-request"`, "-c", codexTrust(root)}
+	t.Setenv("MARSHAL_CODEX_TRUST_PROFILE", "")
+	asks := append([]string{"-c", `approval_policy="on-request"`}, trustedByThisBuild(root)...)
 	planner := `sandbox_workspace_write={writable_roots=["` + statepath.Path(root, "proposals") + `"],network_access=false}`
 	type want struct {
 		args   []string // the end of the launch options, without the driver's own
@@ -200,15 +201,27 @@ func checkWorkerCell(t *testing.T, edition, provider string, cell hostCell, err 
 	}
 }
 
+// trustedByThisBuild is how the launch options of a cell that asks the owner
+// end. A governed build never marks a project as trusted for Codex, whichever
+// edition's cell is asked.
+func trustedByThisBuild(root string) []string {
+	if hostEdition() != hostEditionDefault {
+		return nil
+	}
+	return []string{"-c", codexTrust(root)}
+}
+
 // A Marshal in Manual mode of the default edition has the provider's own rules.
 func TestFreeMarshalKeepsTheOwnersRules(t *testing.T) {
 	cell, err := hostCellFor(hostEditionDefault, HostRoleMarshal, "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("MARSHAL_CODEX_TRUST_PROFILE", "")
 	root := t.TempDir()
 	got, _ := launchOptions(t, cell, HostLaunch{Provider: "codex", Free: true, root: root, dir: root, Args: []string{"-m", "some-model", "-a", "untrusted", "-p", "marshal-trust-1"}})
-	if want := []string{"app-server", "-c", `model="some-model"`, "-c", `approval_policy="untrusted"`, "-c", codexTrust(root)}; !slices.Equal(got, want) {
+	want := append([]string{"app-server", "-c", `model="some-model"`, "-c", `approval_policy="untrusted"`}, trustedByThisBuild(root)...)
+	if !slices.Equal(got, want) {
 		t.Errorf("%q", got)
 	}
 	// Codex reads Marshal's rule against commands as root only in a trusted project.

@@ -20,9 +20,9 @@ step-by-step start is in [Working in Manual](getting-started.md#working-in-manua
 
 ## Host mode
 
-Plain `marshal` runs the Board in tmux. Closing the terminal window ends a Marshal that runs in it, with its chat and workers; saved work is kept. To leave work running, detach with tmux's own key (`Ctrl+B`, then `d` unless you changed it), or run `marshal serve`. Running `marshal` again then returns to them. Press `q` or type `/quit` to open the leave confirmation; while work runs in this terminal's own Marshal, it says so and stays. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
+`marshal` starts the project's Marshal in the background and opens in your terminal. Closing the terminal window stops nothing: the Marshal, its chat and the workers keep running. Running `marshal` again returns to them. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
-`marshal serve` starts a host that runs the project by itself, with no Board open. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host, the runs and the Web Board running, and Board decisions continue. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open.
+The background Marshal ends by itself about five minutes after its work is done, nothing waits for your answer, and every window and browser tab of the project is closed. `marshal serve` starts one that stays until you stop it, with no Board open. Run `marshal` in another terminal to open a Board on that host; closing that Board leaves the host, the runs and the Web Board running, and Board decisions continue. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open.
 
 Board buttons and one-use Board links under `marshal serve` need a local secret. Marshal creates it by itself, in a private file in your home folder; you do nothing. In the governed edition they also stay off until Marshal has tested at start that workers cannot reach its control sockets. If that test fails, you can still watch the run, but buttons and links are refused, with the reason.
 
@@ -430,8 +430,8 @@ history and a late reply cannot change the accepted revision.
 
 Two guards stay in Manual, and only these. Marshal's own private state: the
 chat is kept off Marshal's database, knowledge, backups and architecture
-folders and off `sqlite3` and `tmux` (the Board runs in tmux), and a
-worker order that named no files leaves agent and tool configuration
+folders and off `sqlite3` and `tmux` (your own tmux sessions stay out
+of its reach), and a worker order that named no files leaves agent and tool configuration
 (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, hook and CI folders) alone unless the
 order names such a file. And the Board's destructive keys: stops, quits,
 accepts and a card's own action ask first and take a deliberate `Enter`, so

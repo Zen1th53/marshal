@@ -6,16 +6,29 @@ These things work differently:
 
 - **Marshal opens in the [Console](console.md)**, in the terminal and on the Web. To see the Board, type `/view board` in the terminal or choose **More → Back to Board** on the Web. The terminal opens the Console again at the next start.
 - **Single keys** such as `w` or `y` need `Tab` first in the Console, because it starts in the line to the Marshal.
-- **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once. Close an old chat window that is still open before you continue its conversation, then type `/view chat closed`. `/view chat new` starts a new one instead.
+- **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once.
 - **`/claude`, `/codex`, `/agy` and `/opencode` open no provider window.** Marshal draws the [conversation](providers.md#conversations-of-your-own). It does not get the briefing or Marshal's MCP tools. `/view side-by-side`, `/view follow` and `/view readonly` are gone.
 - **Antigravity cannot be the Marshal in this version.** If a project has it saved, choose Claude Code or Codex with **Ctrl+K → Change the Marshal**. Antigravity workers are not affected.
-- **Workers run without a tmux window.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
-- **`q` no longer detaches.** In a terminal that itself runs the work, it says what is running and stays. As in earlier versions, closing the terminal window ends a Marshal that runs in it. To leave work running, detach with tmux's own key (`Ctrl+B`, then `d` unless you changed it), or run `marshal serve`.
+- **Workers have no window of their own.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
+- **`q` only leaves the terminal.** The question names the work that keeps running, and nothing stops.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
 - **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
 - **`sudo` and `doas`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
 
-tmux is still required, as before.
+**Marshal no longer uses tmux.** It keeps working in the background by itself and opens in your terminal. You can remove tmux if nothing else on your computer needs it. If you use tmux yourself, `marshal` runs inside it like any other program and leaves your sessions alone.
+
+**If the older Marshal is still running** when you start the new one in the same project, Marshal asks you:
+
+- **Finish there.** Nothing is stopped. Marshal prints the command that opens the older one, when it can tell. Run `marshal` again when you have finished.
+- **Stop it and continue here.** Marshal asks once more, then ends the older Marshal. Its chat and any running work stop; what is saved is kept, and work that was cut off is not shown as done: it waits to be built again.
+
+Without a terminal to ask in, nothing is changed.
+
+**If only its chat may still be open**, Marshal does not continue that conversation, because two programs in one conversation would damage it. Start a new conversation, or choose **Not now**, close the old chat and run `marshal` again. Marshal never types into an old window and never closes one.
+
+**The text of chats from 1.0.8 and earlier** is not shown after the upgrade. Settings, runs and task results are.
+
+**If you go back to 1.0.8**, first let the new Marshal end: close every window and browser tab of the project and wait until it has ended by itself, about five minutes after its work is done and nothing waits for your answer. 1.0.8 does not notice that a newer one is still running.
 
 Your status line arrangement, the Advanced switch and the backdrop choice are saved across projects. They change nothing on the Board.
 

@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 
 
 def main() -> int:
@@ -56,7 +57,13 @@ def main() -> int:
         names = [t.get("name") for t in (tools.get("result") or {}).get("tools", [])]
         print(json.dumps({"step": "tools/list", "ok": bool(names), "result": names, "error": tools.get("error")}))
         for name, args in calls:
-            reply = request("tools/call", {"name": name, "arguments": args})
+            # The first question starts the project index, and it lives in this
+            # server: ask again here until it is built. The timer ends the wait.
+            while True:
+                reply = request("tools/call", {"name": name, "arguments": args})
+                if "still indexing" not in json.dumps(reply):
+                    break
+                time.sleep(1)
             result = reply.get("result") or {}
             ok = "result" in reply and not result.get("isError")
             if not ok:
