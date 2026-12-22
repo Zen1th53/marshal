@@ -1745,6 +1745,9 @@ func flowTasks(in flowIn) []vm.Task {
 			}
 		case boardmodel.TaskReview:
 			row.State = "review"
+			if b.ManualReviewing[t.ID] {
+				row.Note = "being reviewed"
+			}
 			if b.Run.PauseCode == marshal.CodePlanCheckFix && b.Run.PauseTask == t.ID {
 				row.State, row.Note = "waiting", "plan check fix"
 			}
@@ -2304,6 +2307,9 @@ func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[strin
 	case boardmodel.TaskAccepted:
 		return &vm.Waiting{Code: vm.WaitVerification, Label: "accepted: merge checks run", Source: "run", Inspect: inspectStatus}
 	case boardmodel.TaskReview:
+		if in.v.board.ManualReviewing[t.ID] {
+			return nil
+		}
 		for _, l := range in.v.board.Lanes {
 			if l.TaskID == t.ID && l.State == boardmodel.LaneReview {
 				return nil

@@ -1290,6 +1290,14 @@ func (h *CommandHandler) handleDiff(ctx context.Context) (string, error) {
 	return h.handleDiffScope(ctx, "")
 }
 
+// handleDiffSource opens the diff view on something other than the working tree.
+func (h *CommandHandler) handleDiffSource(ctx context.Context, name string) (string, error) {
+	if err := h.ws.openDiffSource(ctx, name); err != nil {
+		return fmt.Sprintf("Nothing to show: %s. Use /diff [staged|unstaged|untracked|branch|turn|<task>|<commit>].", h.ws.webSecret(err.Error())), nil
+	}
+	return "Diff viewer opened (s: next source, n/p: hunks, Esc or q: close).", nil
+}
+
 func (h *CommandHandler) handleDiffScope(ctx context.Context, scope string) (string, error) {
 	if h.ws.diffViewer == nil {
 		return "Diff viewer unavailable. Open marshal tui in an initialized Git project (marshal init), then retry /diff.", nil

@@ -531,7 +531,7 @@ func (w *Workspace) refreshBoardFrom(ctx context.Context, src decisionReader, p 
 	recheck := !slices.Equal(checking, p.Board.Run.Checking)
 	moved, _ := w.boardFeed.noteWorkers(p.RunID, w.boardWorkers(p.RunID), marshalOwnWork(p.run) || boardOwnWork(p.Board), boardNow())
 	paused := w.marshalSession().pausedFor(p.RunID)
-	if len(fresh) == 0 && !moved && !recheck && paused == p.Board.Run.UserPaused {
+	if len(fresh) == 0 && !moved && !recheck && p.Board.Seq == before && paused == p.Board.Run.UserPaused {
 		return false
 	}
 	next := *p

@@ -8,22 +8,41 @@ import (
 )
 
 // nativeUsage is what a worker's CLI itself reported about its finished task:
-// the output tokens and the model time of the same calls. Anything less than
-// both is reported as unknown, never as zero and never estimated.
+// the output tokens and the model time of the same calls. What it did not
+// report is unknown, never zero and never estimated.
 //
-// Codex reports no model time, and OpenCode's figures have not been verified,
-// so neither reports usage.
+// Codex reports its tokens without a model time, so it has no speed. OpenCode's
+// figures have not been verified, so it reports nothing.
 func nativeUsage(provider string, stdout *streamBuffer, agy *agyUsage) execution.ProviderUsage {
 	switch provider {
 	case "claude":
 		if record, _, ok := stdout.terminal(); ok {
 			return claudeUsage(record)
 		}
+	case "codex":
+		if record, _, ok := stdout.terminal(); ok {
+			return codexUsage(record)
+		}
 	case "agy":
 		stdout.flushLine() // the last record can lack its line end
 		return agy.reported()
 	}
 	return execution.ProviderUsage{}
+}
+
+// codexUsage reads the record that ends the one turn of a Codex worker. Its
+// output tokens count that turn, reasoning included.
+func codexUsage(record []byte) execution.ProviderUsage {
+	var turn struct {
+		Type  string `json:"type"`
+		Usage struct {
+			OutputTokens int64 `json:"output_tokens"`
+		} `json:"usage"`
+	}
+	if json.Unmarshal(record, &turn) != nil || turn.Type != "turn.completed" || turn.Usage.OutputTokens <= 0 {
+		return execution.ProviderUsage{}
+	}
+	return execution.ProviderUsage{Reported: true, CompletionTokens: &turn.Usage.OutputTokens}
 }
 
 // claudeUsage reads the result record that ends a Claude stream.

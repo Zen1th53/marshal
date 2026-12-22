@@ -184,12 +184,14 @@ export function createConsoleTasks(root, view, hooks = {}) {
     const name = node(toggle, "span", "ct-name");
     const result = node(toggle, "span", "ct-result");
     const meta = node(toggle, "span", "ct-meta");
+    const live = node(toggle, "span", "ct-live");
+    live.hidden = true;
     const fold = node(item, "div", "ct-fold");
     const content = node(fold, "div", "ct-content");
     const facts = node(content, "div", "ct-facts");
     const record = node(content, "div", "ct-record");
     const actions = node(fold, "div", "ct-actions");
-    const row = {item, toggle, name, result, meta, fold, facts, record, actions};
+    const row = {item, toggle, name, result, meta, live, fold, facts, record, actions};
     toggle.setAttribute("aria-expanded", "false");
     fold.hidden = true;
     toggle.onclick = () => {
@@ -236,6 +238,34 @@ export function createConsoleTasks(root, view, hooks = {}) {
       span.setAttribute("data-lane", String(index));
     }
   }
+
+  // What the workers of a task do now, in the words of the Runs sheet. The
+  // page's own script has them; without it there is no such line.
+  const live = globalThis.createConsoleRuns?.live;
+  function liveLines(row, items, id) {
+    const lines = !live ? [] : (items || []).filter(l => {
+      const subject = l.reviewing ? (l.task || "").replace(/^review /, "") : l.task || "";
+      return id && (subject === id || subject.startsWith(id + " "));
+    }).flatMap(live.activity);
+    const key = JSON.stringify(lines);
+    if (row.liveKey === key) return;
+    row.liveKey = key;
+    row.live.replaceChildren();
+    row.clocks = [];
+    for (const [before, at, after] of lines) {
+      const line = node(row.live, "span", "", before === "retry" ? "" : before);
+      if (!at) continue;
+      row.clocks.push([node(line, "span", "", live.clock(before, at)), before, at]);
+      node(line, "span", "", after);
+    }
+    row.live.hidden = !lines.length;
+  }
+  const ticking = live && !reviews && setInterval(() => {
+    if (root.ownerDocument.hidden) return;
+    for (const row of rows.values()) {
+      for (const [span, before, at] of row.clocks || []) setText(span, live.clock(before, at));
+    }
+  }, 1000);
 
   function fill(row) {
     const {frame, task, detail, runId} = row;
@@ -301,7 +331,9 @@ export function createConsoleTasks(root, view, hooks = {}) {
       workerMeta(row, reviews ? e.reviewer || "" : words(t.writer, t.model, t.effort,
         t.returns && "Sent back " + t.returns + "×", !["building", "review", "waiting"].includes(t.state) && t.state),
         reviews ? null : frame.lanes?.items, id);
-      setText(row.result, reviews ? verdicts.get(e.verdict) || e.verdict || "" : "");
+      setText(row.result, reviews ? verdicts.get(e.verdict) || e.verdict || "" :
+        t.state !== "building" && e && hooks.figures?.(e) || "");
+      if (!reviews) liveLines(row, frame.lanes?.items, id);
       row.result.className = "ct-result" + (reviews && e.verdict === "accept" ? " ct-ok" :
         reviews && ["return", "reassign", "escalate"].includes(e.verdict) ? " ct-warn" : "");
       const state = reviews ? e.verdict : t.state;
@@ -361,6 +393,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
 
   function destroy() {
     destroyed = true;
+    clearInterval(ticking);
     generation++;
     cached = null;
     rows.clear();

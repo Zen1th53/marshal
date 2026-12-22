@@ -583,7 +583,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/task"] = []string{"create", "assign", "pause", "resume", "cancel", "retry"}
 
 	compCtx.Subcommands["/inspect"] = []string{"claim", "evidence", "checkpoint", "task", "handoff", "approval", "agent"}
-	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked"}
+	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked", "branch", "turn"}
 	compCtx.Subcommands["/memory"] = operatorMemoryReviewSubcommands([]string{"list", "search", "provenance", "inject", "peers", "review", "request", "allow", "deny"})
 	// Second level: the agents a channel line can name, plus the keywords.
 	// Offer both the short agent command and the canonical provider name.
@@ -1525,7 +1525,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 
 	// Handle Diff Viewer (d / Esc)
 	if w.diffViewer.IsOpen() {
-		if w.diffViewer.HandleKey(event) {
+		if w.switchDiffSource(ctx, event) || w.diffViewer.HandleKey(event) {
 			w.renderFullView()
 			return false
 		}
