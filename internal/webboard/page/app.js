@@ -553,8 +553,8 @@
     return counts.building + " building · " + counts.review + " reviewing";
   }
   // workSentence is the terminal's work sentence with its active part
-  // rebuilt from the same counts. Queued and stuck tasks stay; a sentence
-  // about the run as a whole (all merged, delivered, last run) is kept.
+  // rebuilt from the same counts. Keep interrupted, queued and stuck
+  // counts and whole-run summaries (all merged, delivered, last run).
   function workSentence(text, counts) {
     text = String(text || "");
     var runs = /^(Current run · )(.+)( · \d+ of \d+ merged in other runs \(\d+\))$/.exec(text);
@@ -562,7 +562,7 @@
     var parts = text ? text.split(" · ") : [];
     var lanes = /^\d+ building$/.test(parts[0] || "") && /^\d+ reviewing$/.test(parts[1] || "");
     var rest = lanes ? parts.slice(2) : parts;
-    var extras = rest.length > 0 && rest.every(function (x) { return /^\d+ (queued|stuck)$/.test(x); });
+    var extras = rest.length > 0 && rest.every(function (x) { return /^\d+ (interrupted|queued|stuck)$/.test(x); });
     if (!lanes && !extras && text !== "none running") return text;
     var out = counts.building || counts.review ? [workCountWords(counts)] : [];
     out = out.concat(extras ? rest : []);

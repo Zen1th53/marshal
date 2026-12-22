@@ -1,6 +1,9 @@
 package marshal
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 const ManualReviewQueued = "queued for a review slot"
 
@@ -14,4 +17,28 @@ type ManualAttempt struct {
 	Deadline  time.Time `json:"deadline"`
 	Finished  time.Time `json:"finished"`
 	Outcome   string    `json:"outcome,omitempty"`
+}
+
+// ManualInterrupted is the outcome of an attempt whose Marshal ended first.
+const ManualInterrupted = "interrupted"
+
+const keptCheckoutNote = "interrupted work kept at "
+
+// KeepCheckout adds the checkout kept for the owner to the attempt's phase.
+// It reports whether the phase changed.
+func (a *ManualAttempt) KeepCheckout(path string) bool {
+	if path == "" || strings.Contains(a.Phase, keptCheckoutNote+path) {
+		return false
+	}
+	a.Phase += " · " + keptCheckoutNote + path
+	return true
+}
+
+// KeptCheckout is the path KeepCheckout added last, "" for none.
+func (a ManualAttempt) KeptCheckout() string {
+	i := strings.LastIndex(a.Phase, keptCheckoutNote)
+	if i < 0 {
+		return ""
+	}
+	return a.Phase[i+len(keptCheckoutNote):]
 }

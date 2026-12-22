@@ -584,6 +584,14 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 		}
 		return w.marshalResume(context.WithValue(ctx, finalCheckContinueKey{}, finalCheckTarget{runID, finalCheckPauseBinding(runID, run.Pause)}))
 	}
+	// Said before anything of the stop is taken back.
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || cardRun != "" {
+		if err := service.OwnerConversationIn(runID, run); err != nil {
+			return "", err
+		}
+	} else if err := h.stoppedBuildsTakenOver(service); err != nil {
+		return "", err
+	}
 	pausedByStop := run.Pause != nil && (run.Pause.Code == marshal.CodeExecutionPaused ||
 		run.Pause.Code == marshal.CodeOperatorIntervention && run.Pause.Reason == "operator requested stop")
 	if cardRun != "" && !pausedByStop && !m.pausedFor(cardRun) {
@@ -782,6 +790,22 @@ func (w *Workspace) resumeAfterDecision(ctx context.Context) error {
 	return nil
 }
 
+// stoppedBuildsTakenOver refuses when the owner has a conversation open on every
+// Manual build that Continue would start.
+func (h *CommandHandler) stoppedBuildsTakenOver(service *app.MarshalService) (refused error) {
+	for _, stopped := range h.stoppedManual {
+		if stopped.Stage != "build" {
+			return nil
+		}
+		err := service.OwnerConversationOn(stopped.RunID, marshal.Task{PlanTaskID: stopped.TaskID})
+		if err == nil {
+			return nil
+		}
+		refused = err
+	}
+	return refused
+}
+
 // Continue re-admits reversible Manual work from the attempt that Stop
 // interrupted. Merge and delivery have their own owner commands.
 func (h *CommandHandler) continueManualWork(ctx context.Context) (string, error) {
@@ -793,6 +817,13 @@ func (h *CommandHandler) continueManualWork(ctx context.Context) (string, error)
 		if stopped.Stage != "build" && stopped.Stage != "review" && stopped.Stage != "check" {
 			failures = errors.Join(failures, fmt.Errorf("the stopped Manual %s needs its own owner command", stopped.Stage))
 			continue
+		}
+		if stopped.Stage == "build" {
+			if err := w.runtime.Marshal().OwnerConversationOn(stopped.RunID, marshal.Task{PlanTaskID: stopped.TaskID}); err != nil {
+				remaining = append(remaining, stopped)
+				failures = errors.Join(failures, err)
+				continue
+			}
 		}
 		attempts, err := w.store.ManualAttempts(ctx, w.runtime.ProjectID(), stopped.RunID)
 		if err != nil {

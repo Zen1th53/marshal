@@ -452,6 +452,9 @@ test('Home and Work count the same task rows even when lanes lag behind', () => 
   assert.equal(p.get('fact-work').textContent, '1 building');
   assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 2 queued');
   assert.match(p.get('now').textContent, /1 building · 1 reviewing · 2 queued/);
+  f.nowLine.work = '1 building · 1 reviewing · 1 interrupted · 2 queued';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 1 interrupted · 2 queued');
 });
 
 test('Home never says none running beside a task in review, and keeps queued and stuck', () => {

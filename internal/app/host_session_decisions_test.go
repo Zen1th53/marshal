@@ -392,6 +392,40 @@ func TestSessionDecisionSavesNoSecret(t *testing.T) {
 	}
 }
 
+// A value that only the conversation knows to be secret is not saved either, also
+// where the description is cut off.
+func TestSessionDecisionSavesNoSecretOfTheConversation(t *testing.T) {
+	h := newDecisionHost(t)
+	const secret = "plain synthetic words"
+	decisions := h.Masking((&SessionOutbox{secrets: []string{secret}}).mask)
+	for i, command := range []string{"say " + secret, strings.Repeat("a ", maxDecisionSummary/2-10) + secret} {
+		input, _ := json.Marshal(map[string]string{"command": command})
+		o := providerAsk(string(input))
+		o.Ask.ID = fmt.Sprint("ask-", i)
+		d, err := decisions.AskProvider(t.Context(), "chat", "", o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(o.Ask.Input) != string(input) {
+			t.Errorf("the request itself changed: %s", o.Ask.Input)
+		}
+		a := shownIn("web", SessionDecisionDeny, d)
+		a.Message = "no " + secret
+		if _, err = decisions.Answer(h.owner, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, suffix := range []string{"", "-wal"} {
+		content, err := os.ReadFile(h.path + suffix)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(content), "plain syn") {
+			t.Errorf("the secret is in the journal file %q", suffix)
+		}
+	}
+}
+
 // A secret spread over lines is masked, and a value nobody can describe is not
 // saved at all.
 func TestSessionDecisionDescribesACallWithoutItsSecrets(t *testing.T) {

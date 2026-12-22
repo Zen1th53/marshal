@@ -18,7 +18,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Marshal uses its own copies of `CAPABILITIES.yaml`, `PACK-VERSION.yaml` and `RUNTIME-VERSION.yaml`. A copy you edited in the project is left alone and not used, and `marshal doctor` names it.
 - Marshal no longer uses tmux, and the installer asks for Git only. `marshal` keeps the project working in the background and opens in your terminal; closing the terminal stops nothing. If a Marshal of an older version is still running in the project, you choose whether to finish there or to stop it. See [Upgrading](upgrading.md#upgrading-to-110).
 - `/claude`, `/codex`, `/agy` and `/opencode` open a conversation of your own that Marshal draws, not a window of the provider. `F11` leaves it running and returns to Marshal; the same command comes back to it. Name one more folder with `/claude new --add-dir <folder>`. Options of the provider that Marshal cannot pass on are refused, not ignored.
-- `/takeover <worker>` stops the worker and goes on with its conversation yourself, in the worker's own folder. Where that conversation is not known, the worker keeps running until you add `new`.
+- `/takeover <worker>` stops the worker and goes on with its conversation yourself, in the worker's own folder. Where that conversation is not known, the worker keeps running until you add `new`. While your conversation is open, Marshal starts no worker on that task: **Continue** and a build tell you to finish or close it first. `/end` closes it.
 - Conversations of your own no longer get the briefing about other agents' work or Marshal's MCP tools.
 - `/view side-by-side`, `/view follow` and `/view readonly` are gone with the provider windows they arranged.
 - For Claude Code, Marshal links the official setup page instead of showing a script piped into a shell.
@@ -115,7 +115,6 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Known limits
 
 - The status line does not show the branch yet.
-- After `/takeover`, finish your conversation before you press **Continue**: Marshal does not check that it is still open in the worker's folder.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
 
 ## 1.0.8

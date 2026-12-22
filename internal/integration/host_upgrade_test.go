@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/legacycentre"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -296,7 +297,8 @@ func TestUpgradeMeetsRunningOldMarshal(t *testing.T) {
 	shim.AssertNoCalls()
 }
 
-// Work the earlier Marshal was doing when it ended is never shown as done.
+// Work the earlier Marshal was doing when it ended is never shown as done, nor
+// as new work: its build reads as cut off.
 func TestUpgradeAfterWorkWasCutOff(t *testing.T) {
 	shim := tmuxshim.Install(t)
 	layout := storedProject(t, "1.0.8-building")
@@ -313,6 +315,22 @@ func TestUpgradeAfterWorkWasCutOff(t *testing.T) {
 		if kind == "marshal.task.handed_in" || kind == "marshal.task.accepted" {
 			t.Errorf("a decision says the work was finished: %v", kinds)
 		}
+	}
+	r, err := openAsOwner(t.Context(), layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	runID, stored, err := r.Store().LatestMarshalRun(t.Context(), r.ProjectID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	attempts, err := r.Store().ManualAttempts(t.Context(), r.ProjectID(), runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if vm.CutOffBuild(stored.Value.Tasks[0], attempts, layout.Root) == nil {
+		t.Errorf("the build that was cut off is not shown as interrupted: task %q, attempts %+v", stored.Value.Tasks[0].State, attempts)
 	}
 	shim.AssertNoCalls()
 }

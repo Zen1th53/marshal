@@ -641,6 +641,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return reply, nil
 		}
 	}
+	if i := taskIndex(run, taskID); i >= 0 && manualBuildStageName(stage) {
+		// Before the attempt is recorded and before its folder is touched.
+		if err := s.OwnerConversationOn(runID, run.Tasks[i]); err != nil {
+			return "", err
+		}
+	}
 	if freed, err := s.freeStrandedManualBuild(ctx, runID, run, taskID); err != nil {
 		return "", err
 	} else if freed {

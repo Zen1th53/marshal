@@ -109,6 +109,9 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			if first < 0 && b.Decision == nil && said[b.NowLine.FromYou] {
 				first = len(q.items)
 			}
+			if turn.cut && turn.refused == "" && turn.cutOff.Kept != "" {
+				card.Lines = append(card.Lines, vm.CardLine{Text: turn.cutOff.KeptLine(), Tone: vm.ToneMuted})
+			}
 			q.add(w, card, where)
 		}
 	}
