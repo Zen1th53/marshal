@@ -424,7 +424,7 @@ func TestExistingWorkerRecordsAreKept(t *testing.T) {
 
 	// A record with a window is written in both places and listed once.
 	windowed := records[1]
-	windowed.Pane = "%9"
+	windowed.Pane, windowed.Session = "%9", tmux.SessionName(root)
 	if err := errors.Join(SaveNativeAgentRecord(root, tmux.SessionName(root), windowed), SaveWorkerAttempt(root, windowed)); err != nil {
 		t.Fatal(err)
 	}

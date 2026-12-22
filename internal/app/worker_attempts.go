@@ -236,6 +236,20 @@ func (s *MarshalService) announceSavedResults(ctx context.Context, runID string,
 	}
 }
 
+// announceOtherSavedResults covers the runs that need no other recovery at
+// startup: their worker was running and nothing else was in progress.
+func (s *MarshalService) announceOtherSavedResults(ctx context.Context, recovered []string) {
+	runs, err := s.Store.MarshalRuns(ctx, s.ProjectID)
+	if err != nil {
+		return
+	}
+	for id, record := range runs {
+		if record.Value.State != marshal.Closed && record.Value.Operation == nil && !slices.Contains(recovered, id) && !s.runWriter(id).isActive() {
+			s.announceSavedResults(ctx, id, record.Value)
+		}
+	}
+}
+
 // lastLaunch is when the task's latest worker was launched, or zero when no
 // launch is recorded.
 func (s *MarshalService) lastLaunch(ctx context.Context, runID, taskID string) (at time.Time) {

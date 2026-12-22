@@ -478,6 +478,7 @@ func (s *MarshalService) RecoverPendingOperations(ctx context.Context) error {
 		}
 		w.mu.Unlock()
 	}
+	s.announceOtherSavedResults(ctx, ids)
 	s.cleanupClosedRuns(ctx)
 	return errors.Join(failures...)
 }
