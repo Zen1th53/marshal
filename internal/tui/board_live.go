@@ -865,7 +865,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	w.setV2CardShown("")
 	var openingShow, openingChecking bool
 	var openingFrame int
-	if empty {
+	if empty && !w.answerWaitsForOwner() {
 		openingShow, openingFrame, openingChecking = w.openingPaint()
 	}
 	switch {
@@ -1056,7 +1056,7 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 	// A key during the opening animation (P2-03) ends it and is consumed, so
 	// it never reaches the Board; q and Ctrl+C still quit (Ctrl+C is handled
 	// before this path). A mouse click ends it too (board_mouse.go).
-	if w.openingAnimating() {
+	if w.openingAnimating() && !w.answerWaitsForOwner() {
 		w.endOpening()
 		return !(event.Type == KeyRune && event.Rune == 'q')
 	}
