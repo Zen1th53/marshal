@@ -21561,8 +21561,8 @@
     },
     {
       "path": "internal/tui/settings_view_test.go",
-      "sha256": "551de30b834498fbb7e7bc4ba0bbb79c980a07626ee365ddcb7297d7ba0157cc",
-      "bytes": 13800
+      "sha256": "49dec8a67369e43b2b0d22432fb6bed5116cc7f866926b181a69ef8e1c55330c",
+      "bytes": 13830
     },
     {
       "path": "internal/tui/short_run_id.go",
