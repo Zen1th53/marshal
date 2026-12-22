@@ -81,6 +81,9 @@ type platformSampler struct {
 	pressure string
 	gpuUse   float64
 	gpuKnown bool
+
+	notifyutil string // optional override for the notifyutil path
+	thermal    string // heat level as a word; "" is unknown
 }
 
 func defaultDiskMount() string {
@@ -108,9 +111,15 @@ func (p *platformSampler) read(ctx context.Context, sample *Sample) bool {
 		}
 		pressure := darwinMemoryPressure(ctx)
 		gpuUse, gpuKnown := darwinGPUUtilization(ctx)
+		notifyutil := p.notifyutil
+		if notifyutil == "" {
+			notifyutil = darwinNotifyutil
+		}
+		thermal := darwinThermalPressure(ctx, notifyutil)
 		if ctx.Err() != nil {
 			return true
 		}
+		p.thermal = thermal
 		p.probedAt, p.route, p.pressure = sample.At, iface, pressure
 		p.ifIndex, p.gpuUse, p.gpuKnown = index, gpuUse, gpuKnown
 	}

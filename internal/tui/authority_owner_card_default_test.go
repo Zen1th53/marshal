@@ -69,3 +69,41 @@ func TestGovernedRequestsWaitForTheOwner(t *testing.T) {
 		t.Fatal("the owner's answer did not settle exactly its own card")
 	}
 }
+
+// A memory review never waits on the Marshal here: with a chat that runs but
+// stays silent it is one owner card at once, it is not granted by waiting, and
+// the owner's answer applies once.
+func TestGovernedMemoryReviewWithASilentChatIsOneCard(t *testing.T) {
+	w, rt, tr := boardWithNativeChat(t)
+	now := time.Now().UTC()
+	rec := model.MemoryRecordV2{ID: "MEM-silent-chat", ProjectID: w.projectID, Revision: 1, Kind: model.MemoryKindSemantic, Lifecycle: model.MemoryCandidate, Authority: model.AuthorityAgent, Confidence: model.ConfidenceInferred, Title: "Build convention", Body: "Run the formatter before each commit.", Scope: string(model.ScopeProject), ScopeID: w.projectID, Source: model.MemorySource{Kind: "runtime_service", Reference: "synthetic fixture"}, ObservedAt: now, IngestedAt: now, ValidFrom: now, CreatedAt: now, UpdatedAt: now}
+	if err := rt.Store().WriteMemoryV2(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+	req := permission.Request{Kind: "memory", Object: rec.ID, Scope: "this project", Who: "worker-1", Reason: "keep the convention"}
+	w.permissions.running = true // The test drives the queue itself.
+	for range 2 {
+		if err := w.queuePermissionChecked(req); err != nil {
+			t.Fatal(err)
+		}
+		w.runPermissionQueue(t.Context())
+		w.permissions.running = true
+	}
+	cards := w.boardInbox()
+	if len(cards) != 1 || cards[0].Request != req || len(tr.sentTurns()) != 0 {
+		t.Fatalf("want one owner card and no chat turn: %+v", cards)
+	}
+	if got, err := rt.Store().GetMemoryV2(t.Context(), w.projectID, rec.ID); err != nil || got.Lifecycle != model.MemoryCandidate {
+		t.Fatalf("waiting decided the memory: %+v %v", got, err)
+	}
+	answer := inbox.Decision{RequestKey: req.Key(), Canonical: cards[0].Canonical, Blast: inbox.Blast(cards[0]), Action: 'a', Allow: true}
+	if err := w.decideInbox(t.Context(), answer); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.decideInbox(t.Context(), answer); err == nil {
+		t.Fatal("the owner's answer applied twice")
+	}
+	if got, err := rt.Store().GetMemoryV2(t.Context(), w.projectID, rec.ID); err != nil || got.Lifecycle != model.MemoryDurable || len(w.boardInbox()) != 0 {
+		t.Fatalf("the owner's answer did not apply: %+v %v", got, err)
+	}
+}

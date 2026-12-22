@@ -79,10 +79,11 @@ func ServeHost(ctx context.Context, root string, adapters HostAdapters) (result 
 	}
 	serveCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	// The machine guard starts first: stored work may go on from here.
+	runtime.startPollingService(serveCtx, host.hub)
 	if err := host.StartRecovery("default-session"); err != nil {
 		return err
 	}
-	runtime.startPollingService(serveCtx, host.hub)
 	board, err := adapters.StartBoard(serveCtx, runtime, host)
 	if err != nil {
 		return err
