@@ -67,12 +67,21 @@ type Options struct {
 	// Configure of the same option replaces the choice here; after another
 	// model, the level is the one the agent then has.
 	Choices []chattransport.Choice
+	// TakesMeta, when set, can refuse an agent that would not read Meta. It
+	// gets the _meta of the agent's capabilities, before a new session opens.
+	TakesMeta func(meta json.RawMessage) error
+	// Check, when set, can refuse the binary before each start of it.
+	Check func(ctx context.Context, runner chattransport.Runner, binary string) error
 	// Accept, when set, can refuse the version the agent names. "" means that
 	// it names none.
 	Accept func(version string) error
 	// Plan, when set, reads the name of the account's plan from the _meta of
 	// the reply that opens a session. "" means unknown.
 	Plan func(meta json.RawMessage) string
+	// Refused is for an agent that ends its turn without a word when a request
+	// is refused. It is Marshal's own line, put on the stream as the text of
+	// such a turn. "" adds nothing.
+	Refused string
 }
 
 // MCPServer is a tool server that the agent starts on its own pipes.
@@ -153,6 +162,7 @@ type generation struct {
 	running   chattransport.TurnID
 	sent      bool                 // the running turn is on its way to the agent
 	stopping  chattransport.TurnID // the turn the owner interrupted
+	refused   chattransport.TurnID // the turn that got a no and has said nothing since
 	asks      map[string]pendingAsk
 	askSeq    int
 
@@ -310,6 +320,15 @@ func (s *Session) tryLaunch(ctx context.Context, session chattransport.Session) 
 		return err
 	}
 
+	if check := s.options.Check; check != nil {
+		if err := check(ctx, s.runner, session.Binary); err != nil {
+			return fmt.Errorf("%w: %s: %w", chattransport.ErrUnqualified, s.options.Name, err)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+
 	// The process outlives this call, so it does not get the caller's ctx.
 	life, release := context.WithCancel(context.WithoutCancel(ctx))
 	args := append(append([]string{}, s.options.Command...), session.Args...)
@@ -391,6 +410,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 				Image    bool `json:"image"`
 				Embedded bool `json:"embeddedContext"`
 			} `json:"promptCapabilities"`
+			Meta json.RawMessage `json:"_meta"`
 		} `json:"agentCapabilities"`
 	}
 	_ = json.Unmarshal(raw, &more) // what cannot be read is not offered
@@ -410,6 +430,11 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 	params := map[string]any{"cwd": session.Dir, "mcpServers": append([]MCPServer{}, g.s.options.MCPServers...)}
 	if session.SessionID == "" {
 		if len(g.s.options.Meta) > 0 {
+			if takes := g.s.options.TakesMeta; takes != nil {
+				if err := takes(more.Agent.Meta); err != nil {
+					return fmt.Errorf("%w: %s: %w", chattransport.ErrUnqualified, name, err)
+				}
+			}
 			params["_meta"] = g.s.options.Meta
 		}
 	} else {
@@ -471,6 +496,8 @@ func (g *generation) opened(id string, raw json.RawMessage) error {
 	}
 	if id == "" {
 		id = reply.SessionID
+	} else if reply.SessionID != "" && reply.SessionID != id {
+		return fmt.Errorf("the agent opened session %s instead of %s", chattransport.OneLine(reply.SessionID, 80), id)
 	}
 	if id == "" {
 		return errors.New("the reply names no session")
@@ -696,6 +723,13 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	default:
 		e.Text = "the turn stopped without a known reason: " + chattransport.OneLine(reply.Reason, 80)
 	}
+	g.s.mu.Lock()
+	silent := g.refused == turn && !e.IsError
+	g.refused = ""
+	g.s.mu.Unlock()
+	if line := g.s.options.Refused; line != "" && silent {
+		g.event(turn, chattransport.Event{Kind: chattransport.EventText, MessageID: g.nextText(), Text: line})
+	}
 	g.note(false, func(k *known) { k.facts.SignIn = signIn })
 	g.s.mu.Lock()
 	if g.running == turn {
@@ -813,7 +847,14 @@ func (s *Session) Decide(ctx context.Context, ask chattransport.PermissionAsk, a
 	err = g.client.answer(ctx, pending.id, reply, func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		return !interrupted() // no yes may follow the owner's interrupt
+		if interrupted() {
+			return false // no yes may follow the owner's interrupt
+		}
+		if !answer.Allow && pending.turn != "" && g.running == pending.turn {
+			// The turn can end before the write returns.
+			g.refused = pending.turn
+		}
+		return true
 	})
 	switch {
 	case err == nil:
@@ -1024,12 +1065,16 @@ func (g *generation) say(thought bool, message, text string) {
 	if !b.open {
 		id := message
 		if id == "" {
-			g.texts++
-			id = fmt.Sprintf("text-%d-%d", g.number, g.texts)
+			id = g.nextText()
 		}
 		b.open, b.thought, b.agent, b.id, b.turn = true, thought, message, id, turn
 	}
 	b.text.WriteString(text)
+	if !thought && strings.TrimSpace(text) != "" {
+		g.s.mu.Lock()
+		g.refused = ""
+		g.s.mu.Unlock()
+	}
 	kind := chattransport.EventTextDelta
 	if thought {
 		kind = chattransport.EventThinkingDelta
@@ -1038,6 +1083,12 @@ func (g *generation) say(thought bool, message, text string) {
 	if b.text.Len() >= maxText {
 		g.closeText()
 	}
+}
+
+// nextText is the ID of a message that the agent gave none.
+func (g *generation) nextText() string {
+	g.texts++
+	return fmt.Sprintf("text-%d-%d", g.number, g.texts)
 }
 
 func (g *generation) closeText() {

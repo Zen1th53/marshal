@@ -345,13 +345,6 @@ func TestThinkingAndCost(t *testing.T) {
 	}
 }
 
-func TestAgyIsNotAvailableYet(t *testing.T) {
-	d, err := NewAgy(AgyOptions{}, chattransport.DriverOptions{})
-	if d != nil || !errors.Is(err, chattransport.ErrUnqualified) || !strings.Contains(err.Error(), "not available yet") {
-		t.Fatalf("%v, %v", d, err)
-	}
-}
-
 func TestPicturesAndFilesInAMessage(t *testing.T) {
 	picture := chattransport.Attachment{Name: "a.png", MediaType: "image/png", Data: []byte{0xff, 0, 1}}
 	file := chattransport.Attachment{Name: "docs/a b.md", MediaType: "text/markdown", Data: []byte("# Hi\n")}

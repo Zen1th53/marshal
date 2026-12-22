@@ -37,6 +37,7 @@ var acceptTimeout = 60 * time.Second
 // Attach preserves the command envelope and output observers. The host receives
 // only a private terminal socket, never a worker command or process authority.
 func Attach(ctx context.Context, cmd *exec.Cmd) (func(), error) {
+	meterOutput(ctx, cmd)
 	host, _ := ctx.Value(contextKey{}).(Host)
 	if host == nil {
 		return func() {}, nil

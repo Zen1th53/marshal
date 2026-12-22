@@ -163,7 +163,7 @@ func (s *MarshalService) runChecksOnlyReceipt(ctx context.Context, runID string,
 					return s.GovernedCheck(ctx, runID, task.PlanTaskID, task.Worker, dir, command)
 				}
 			}
-			record, checkErr := runIntegrationCheckObserved(ctx, dir, head, c.Command, runner)
+			record, checkErr := runIntegrationCheckObserved(s.timeChecks(ctx, "integration"), dir, head, c.Command, runner)
 			if errors.Is(checkErr, projectcontext.ErrChanged) {
 				return verification.ChecksOnlyReceipt{}, checkErr
 			}

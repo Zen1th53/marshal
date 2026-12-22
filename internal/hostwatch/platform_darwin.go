@@ -125,6 +125,7 @@ func (p *platformSampler) read(ctx context.Context, sample *Sample) bool {
 	}
 	sample.NetInterface = p.route
 	sample.MemoryPressure = p.pressure
+	sample.ThermalPressure = p.thermal
 	sample.GPUUtilizationPercent, sample.GPUUtilizationKnown = p.gpuUse, p.gpuKnown
 	readDarwinInterfaceCounters(p.ifIndex, sample)
 	return true

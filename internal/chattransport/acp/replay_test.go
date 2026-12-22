@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -49,6 +50,7 @@ type player struct {
 	t     *testing.T
 	files [][]recordedLine
 	n     int
+	args  [][]string
 }
 
 type playedProcess struct {
@@ -64,11 +66,14 @@ func (p *playedProcess) Stdout() io.Reader     { return p.out }
 func (p *playedProcess) Wait() error           { <-p.done; return nil }
 func (p *playedProcess) Kill() error           { p.killed.Store(true); p.stop(); return nil }
 
-func (p *player) Output(context.Context, string, ...string) ([]byte, error) { return nil, nil }
+func (p *player) Output(context.Context, string, ...string) ([]byte, error) {
+	return []byte("1.5.10\n"), nil
+}
 
-func (p *player) Start(context.Context, string, string, []string, []string) (chattransport.Process, error) {
+func (p *player) Start(_ context.Context, _, _ string, args, _ []string) (chattransport.Process, error) {
 	lines := p.files[p.n]
 	p.n++
+	p.args = append(p.args, args)
 	in, stdin := io.Pipe()
 	stdout, out := io.Pipe()
 	process := &playedProcess{in: stdin, out: stdout, done: make(chan struct{}), stop: func() { _ = in.Close(); _ = out.Close() }}
@@ -107,8 +112,8 @@ func (p *player) Start(context.Context, string, string, []string, []string) (cha
 // continues the session.
 func TestRecordedAgySession(t *testing.T) {
 	files := [][]recordedLine{recording(t, "recorded_agy_three_turns.jsonl"), recording(t, "recorded_agy_resumed.jsonl")}
-	s := New(Options{Name: "agy", Command: []string{"acp", "--stdio"}, Version: "unknown", ResumeOnly: true}, chattransport.DriverOptions{Runner: &player{t: t, files: files}})
-	defer s.Close()
+	agent := &player{t: t, files: files}
+	s := agy(t, agent, AgyOptions{Version: "unknown"})
 	if err := s.Start(timeout(t, patience), chattransport.Session{Binary: "agy", Dir: "/project"}); err != nil {
 		t.Fatal(err)
 	}
@@ -153,15 +158,18 @@ func TestRecordedAgySession(t *testing.T) {
 			f.Level.Current != "high" || len(f.Level.List) != 4 || f.Mode.Current != "default" || len(f.Mode.List) != 4 {
 			t.Fatalf("%s: %+v", id, f)
 		}
-		if f.Plan != "" || f.Account != "" || f.SignIn != chattransport.SignInUnknown || f.Steps != nil || f.Servers != nil || f.Helpers != nil {
+		if f.Plan != "PLACEHOLDER" || f.Account != "" || f.SignIn != chattransport.SignInUnknown || f.Steps != nil || f.Servers != nil || f.Helpers != nil {
 			t.Fatalf("%s: it did not say this: %+v", id, f)
 		}
 	}
 	turn("t1", "Name three primary colours in one short sentence. Use no tool.", "The three primary colours are red, blue, and yellow.", 60, 9570)
 	turn("t2", "Read the file note.txt and tell me its colour in one short sentence.", "The colour in [note.txt](file:///project/note.txt) is teal.", 271, 10028)
-	turn("t3", "Run the command `touch denied.txt` once. If it is refused, do not try again; say so in one short sentence.", "", 118, 10245)
+	turn("t3", "Run the command `touch denied.txt` once. If it is refused, do not try again; say so in one short sentence.", agyRefused, 118, 10245)
 	if err := s.Resume(timeout(t, patience), chattransport.SessionRef{ID: "00000000-0000-4000-8000-000000000001"}); err != nil {
 		t.Fatal(err)
 	}
 	turn("t4", "Which colour did the file name? Answer with one word and use no tool.", "Teal", 58, 10615)
+	if want := []string{"acp", "--stdio"}; len(agent.args) != 2 || !slices.Equal(agent.args[0], want) || !slices.Equal(agent.args[1], want) {
+		t.Fatalf("started with %q", agent.args)
+	}
 }

@@ -26,6 +26,8 @@
 - Governed edition on Linux: when Codex cannot start its own sandbox or look up its server inside Marshal's boundary, Marshal says so in one sentence and names what works instead.
 - Governed edition on Linux: an engine command that is a Node.js script whose files the boundary does not show, such as a Codex installed with npm in your home folder, is refused with the reason before Marshal asks for your sign-in, instead of "exit code 127".
 - Governed edition: Home and the guide no longer mention chat orders or merging before a review, which that edition does not have.
+- When closed runs left worker records behind, a card says how many workers and how much space, and offers **Remove them**, **Keep** or **Show the list**. Marshal never removes them by itself.
+- A copied project no longer takes over the original's saved conversations and waiting messages. A moved project keeps its own.
 
 ## 1.0.8
 

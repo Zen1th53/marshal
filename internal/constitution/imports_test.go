@@ -131,6 +131,7 @@ var ringTable = []ringRow{
 		"@core", "chattransport/*", "execution", "marshal", "marshal/driver", "opencodecli", "worker", "workerenv", "workerlaunch"}},
 	{path: "marshalsteps", ring: ringHarness},
 	{path: "mcp", ring: ringHarness},
+	{path: "measure", ring: ringHarness, only: []string{"processgroup"}},
 	{path: "memory/artifactref", ring: ringHarness},
 	{path: "memory/conflict", ring: ringHarness},
 	{path: "memory/extract", ring: ringHarness},

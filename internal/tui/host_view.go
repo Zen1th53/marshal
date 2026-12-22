@@ -328,6 +328,9 @@ func (v boardVisual) hostTop(s hostSnapshot, w int) []string {
 func (v boardVisual) hostCPU(s hostSnapshot, w int) []string {
 	last, ok := s.latest()
 	avg, avgOK := avgPackage(s.Samples, s.Policy.ThermalWindow())
+	if ok && !last.CPUPackageTempCKnown && last.ThermalPressure != "" {
+		return []string{v.title("CPU", "heat "+last.ThermalPressure+" · degrees unknown", false, w)}
+	}
 	if !ok || !last.CPUPackageTempCKnown {
 		return []string{v.title("CPU", "no package temperature sensor", false, w)}
 	}

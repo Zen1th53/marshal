@@ -1934,6 +1934,10 @@ CREATE TRIGGER IF NOT EXISTS task_snapshots_no_delete BEFORE DELETE ON task_comm
 	if err := ddlMigration(settingDecisionSchema)(ctx, tx); err != nil {
 		return fmt.Errorf("create setting decision storage: %w", err)
 	}
+	// So are the measurements.
+	if err := ddlMigration(measurementSchema)(ctx, tx); err != nil {
+		return fmt.Errorf("create measurement storage: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit migration: %w", err)
 	}
