@@ -94,7 +94,7 @@
 .ca-face :is(button, textarea, select) {
   color: var(--ca-text);
   background: var(--ca-bg);
-  border: 1px solid var(--ca-line);
+  border: 1px solid var(--control-edge);
   border-radius: 4px;
   min-width: 44px;
   min-height: 44px;
@@ -116,7 +116,7 @@
 .ca-code .ca-meta { color: var(--ca-muted); }
 .ca-code .ca-del { color: var(--ca-del); background: var(--ca-del-bg); }
 .ca-files button { min-height: 44px; padding: 4px 10px; border-color: transparent; color: var(--ca-muted); }
-.ca-files [aria-pressed="true"] { color: var(--ca-text); border-color: var(--ca-line); background: var(--ca-raised); }
+.ca-files [aria-pressed="true"] { color: var(--ca-text); border-color: var(--control-edge); background: var(--ca-raised); }
 .ca-face button:hover { border-color: var(--ca-accent); }
 .ca-face [aria-disabled="true"] { cursor: default; }
 .ca-code {
