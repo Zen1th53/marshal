@@ -304,3 +304,25 @@ func TestRuntimeOwnerExitThenNextRuntimeRecovers(t *testing.T) {
 		t.Fatalf("next owner did not recover: %+v", record)
 	}
 }
+
+// Asking who owns a project must not keep a starting host from owning it.
+func TestRuntimeOwnerIgnoresMomentaryQuestion(t *testing.T) {
+	dir := t.TempDir()
+	asking, err := os.OpenFile(filepath.Join(dir, "runtime-owner.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(asking.Fd()), syscall.LOCK_SH); err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(10*time.Millisecond, func() { _ = asking.Close() })
+	owner, err := acquireRuntimeOwner(dir)
+	if err != nil {
+		t.Fatalf("a question kept the host from owning the project: %v", err)
+	}
+	defer owner.Close()
+	if second, err := acquireRuntimeOwner(dir); !errors.Is(err, ErrRuntimeOwned) {
+		_ = second.Close()
+		t.Fatalf("a second owner got %v", err)
+	}
+}

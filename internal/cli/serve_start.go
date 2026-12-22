@@ -59,7 +59,7 @@ func attachHost(ctx context.Context, root string, request hostRequest) (hostAtta
 	var child int
 	var exited <-chan error
 	var exitErr error
-	held := false
+	held, again := false, false
 	ending := time.Now().Add(hostEndingWait)
 	for {
 		found, err := findHost(deadline, client, layout, request)
@@ -89,9 +89,12 @@ func attachHost(ctx context.Context, root string, request hostRequest) (hostAtta
 			switch {
 			case held:
 				pause = 250 * time.Millisecond
-			case child != 0:
+			case child != 0 && (exitErr != nil || again):
 				return hostAttachment{}, fmt.Errorf("serve exited before becoming ready: %v; see %s", exitErr, logPath)
 			default:
+				// A host that ended without an error left the project to
+				// another one. When that one is gone too, one more is started.
+				again = child != 0
 				child, exited, err = startHost(layout, request, logPath)
 				if err != nil {
 					return hostAttachment{}, err
