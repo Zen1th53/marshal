@@ -23,7 +23,7 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	if commandSourceOf(ctx) == commandSourceWeb {
 		return "", errors.New("a worker is taken over in Marshal's terminal; type /takeover there")
 	}
-	if !w.stopsWorkers() {
+	if !w.stopsWorkers() && !w.attachedWindow() {
 		return "", errors.New("the workers belong to the Marshal in another terminal; take one over there")
 	}
 	anew := len(args) > 0 && strings.EqualFold(args[len(args)-1], "new")
@@ -66,14 +66,16 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	}
 	// The whole run stops: otherwise it would give the task to another worker in
 	// the same folder.
-	if _, err := w.cmd.controlWork(ctx, false, nil); err != nil {
+	if err := w.stopRunForTakeover(ctx); err != nil {
 		return "", fmt.Errorf("the worker was not taken over, because the run could not be stopped: %w", err)
 	}
 	stopped := time.Now().Add(takeOverStops)
 	same := func(l liveWorker) bool { return l.RunID == worker.RunID && l.TaskID == worker.TaskID }
 	for slices.ContainsFunc(w.liveWorkers(), same) {
-		if err := w.stopWorker(worker.ID); err != nil {
-			return "", fmt.Errorf("the worker could not be stopped, so nothing was opened: %w", err)
+		if w.stopsWorkers() {
+			if err := w.stopWorker(worker.ID); err != nil {
+				return "", fmt.Errorf("the worker could not be stopped, so nothing was opened: %w", err)
+			}
 		}
 		if time.Now().After(stopped) {
 			return "", errors.New("the worker has not ended yet, so nothing was opened; try /takeover again in a moment")
@@ -96,4 +98,18 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 		s.note(chat.Note, told)
 	}
 	return told, nil
+}
+
+// stopRunForTakeover is Stop. An attached window has it done by the host, which
+// ends its own workers.
+func (w *Workspace) stopRunForTakeover(ctx context.Context) error {
+	if w.attachedWindow() {
+		_, err, asked := w.cmd.inHost(ctx, "/stop")
+		if !asked {
+			return errors.New("the workers belong to the Marshal in another terminal; take one over there")
+		}
+		return err
+	}
+	_, err := w.cmd.controlWork(ctx, false, nil)
+	return err
 }
