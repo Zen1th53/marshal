@@ -20,7 +20,7 @@ step-by-step start is in [Working in Manual](getting-started.md#working-in-manua
 
 ## Host mode
 
-Plain `marshal` runs the Board in tmux. Closing the terminal window detaches and the Marshal, its chat and the workers keep running. Running `marshal` again returns to them. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
+`marshal` starts the project's Marshal in the background and opens the Board in your terminal. Closing the terminal window stops nothing: the Marshal, its chat and the workers keep running. Running `marshal` again returns to them. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
 `marshal serve` starts a host that runs the project by itself, with no Board open. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host, the runs and the Web Board running, and Board decisions continue. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open.
 
@@ -430,8 +430,8 @@ history and a late reply cannot change the accepted revision.
 
 Two guards stay in Manual, and only these. Marshal's own private state: the
 chat is kept off Marshal's database, knowledge, backups and architecture
-folders and off `sqlite3` and `tmux` (the Board and workers run in tmux), and a
-worker order that named no files leaves agent and tool configuration
+folders and off `sqlite3` and `tmux` (your own tmux sessions stay out
+of its reach), and a worker order that named no files leaves agent and tool configuration
 (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, hook and CI folders) alone unless the
 order names such a file. And the Board's destructive keys: stops, quits,
 accepts and a card's own action ask first and take a deliberate `Enter`, so

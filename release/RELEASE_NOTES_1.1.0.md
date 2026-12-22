@@ -28,7 +28,7 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 - PENDING: projects from 1.0.x open with their saved values, runs and history.
 - PENDING: what happens when an earlier Marshal, or its chat window, is still open during the upgrade. Until this is settled: close Marshal before you upgrade.
 - PENDING: going back to 1.0.8.
-- PENDING: whether tmux is still needed. It is required in the current state.
+- Marshal no longer needs tmux. The installer asks for Git only.
 
 ## Known limits
 

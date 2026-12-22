@@ -4,13 +4,22 @@
 
 Marshal opens in the same Board, in the terminal and on the Web. These things work differently:
 
-- **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once. Close an old chat window that is still open before you continue its conversation, then type `/view chat closed`. `/view chat new` starts a new one instead.
+- **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once.
 - **Antigravity cannot be the Marshal in this version.** If a project has it saved, choose Claude Code or Codex with **Ctrl+K → Change the Marshal**. Antigravity workers are not affected.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
 - **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
 - **`sudo` and `doas`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
 
-tmux is still required, as before.
+**Marshal no longer uses tmux.** It keeps working in the background by itself and opens the Board in your terminal. You can remove tmux if nothing else on your computer needs it. If you use tmux yourself, `marshal` runs inside it like any other program and leaves your sessions alone.
+
+**If the older Marshal is still running** when you start the new one in the same project, Marshal asks you:
+
+- **Finish there.** Nothing is stopped. Marshal prints the command that opens the older one, when it can tell. Run `marshal` again when you have finished.
+- **Stop it and continue here.** Marshal asks once more, then ends the older Marshal. Its chat and any running work stop; what is saved is kept, and work that was cut off is shown as interrupted, not as done.
+
+Without a terminal to ask in, nothing is changed.
+
+**If only its chat may still be open**, Marshal does not continue that conversation, because two programs in one conversation would damage it. Start a new conversation, or choose **Not now**, close the old chat and run `marshal` again. Marshal never types into an old window and never closes one.
 
 The [Console](console.md) is a new, quieter view that you open yourself: `/view console` in the terminal, or **Open Console** on the Web Board's **Home**. The terminal starts in the Board again each time you open Marshal. Your status line arrangement, the Advanced switch and the backdrop choice are saved for the next time you open the Console. They change nothing on the Board.
 

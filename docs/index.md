@@ -70,7 +70,7 @@ caps. Manual builds, reviews, merges, final checks and delivery attempts show
 their status and deadline. Both Boards offer **Stop** and **Continue**.
 
 Press `q` for the quit prompt.
-`Enter` detaches and leaves work running. Task state changes follow enforced transitions; invalid
+`Enter` leaves this terminal and work keeps running. Task state changes follow enforced transitions; invalid
 moves are refused.
 
 Updates show the installed and target versions and ask before installation.

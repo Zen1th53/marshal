@@ -475,9 +475,8 @@ part of one character shows none of it (`…@example.com`).
   whose sign-in names no user, which is read from its session log only.
 - **Provider directories at launch.** On Linux and macOS, Marshal passes its
   non-empty `HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, XDG and other provider
-  directory overrides to new panes, including control centre
-  restarts, and to the Marshal chat. If a directory variable is empty or unset in Marshal, the pane
-  launch clears any value inherited from tmux. Workers, reviewers, final
+  directory overrides to the sessions you open and to the Marshal chat. A
+  directory variable that is empty or unset in Marshal is not passed on. Workers, reviewers, final
   checkers and provider limit readers omit empty values from their process
   environments. Explicit launch choices, such as a selected Codex account or
   a sandbox home, take precedence. Existing provider sessions keep the

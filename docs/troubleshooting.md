@@ -6,7 +6,7 @@ This guide addresses common questions, error messages, and operational situation
 
 ## Board startup denied inside a worker sandbox
 
-An outer sandbox can deny tmux access to its local socket or prevent macOS
+An outer sandbox can deny Marshal its local socket or prevent macOS
 from applying another sandbox profile (`sandbox_apply: Operation not permitted`).
 If this happens when starting Marshal inside a worker, open a regular terminal
 outside the worker sandbox and start Marshal in the same project. Leave the
@@ -108,7 +108,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
 
 ### What Happens When a Run Stops
 
-Closing the terminal window does not stop a run: Marshal keeps running in its tmux session, and `marshal` returns to it. If Marshal really is interrupted (for example the machine rebooted, you used **Stop** on the Board), work is not lost:
+Closing the terminal window does not stop a run: Marshal keeps running in the background, and `marshal` returns to it. If Marshal really is interrupted (for example the machine rebooted, you used **Stop** on the Board), work is not lost:
 - Tasks that already merged remain in their respective Git commits.
 - Task outputs, events, and candidate memories are preserved in `.marshal/state.db`.
 - Unfinished task branches remain in their temporary worktrees.
@@ -262,21 +262,19 @@ back, or Marshal prints an error ending in a line like
 ### How to Fix It
 
 1. Read the lines Marshal printed above the error id. They name the cause:
-   - **tmux is required**: install tmux with the command shown, then run
-     `marshal` again. Check it with `tmux -V`.
    - **cannot start; run `marshal doctor`**: run `marshal doctor` in the
      project and fix the `FAIL` rows it lists.
    - **open MARSHAL project … failed**: another Marshal may still hold the
      project, or `.marshal/` is damaged. Run `marshal doctor`, and see
      [State folder repair](#state-folder-repair).
-2. If the Board opened inside tmux and closed again, its error output is kept
+2. If the Board opened and closed again, its error output is kept
    in `.marshal/logs/tui-child.stderr` in the project. Its last lines usually
    name the cause.
 3. If Marshal itself crashed, the next start asks once whether to send an
    anonymous crash report. See
    [Problem reports and crash reports](bug-reports.md#automatic-crash-reports).
 4. If none of this helps, report it from the terminal:
-   **the TUI does not start → `marshal report --send`**. It needs no tmux or
+   **the TUI does not start → `marshal report --send`**. It needs no
    Board, shows exactly what would be sent and asks before sending (below).
 
 ## How to Report a Problem
@@ -302,7 +300,7 @@ project or any other folder:
 marshal report
 ```
 
-It needs no tmux, daemon, network or open Board, and works with telemetry
+It needs no daemon, network or open Board, and works with telemetry
 off. Marshal saves a scrubbed Markdown report, prints its exact bytes, and
 asks what to do: `g` opens a prefilled GitHub issue in your browser, `c`
 copies the report, `f` keeps the file, `e` checks your edits again. Marshal
@@ -337,7 +335,7 @@ For this requirement, open the project with Marshal on a Linux machine, amd64 or
 
 ## Marshal Was Updated but Still Behaves the Old Way
 
-The Board keeps running in its own tmux session after you close the terminal, so an update is not loaded until it restarts. When you start `marshal` after an update it now asks **"Restart it now to load the update? [Y/n]"**. Without a terminal it prints how to do it: type `/quit` on the Board, then run `marshal` again.
+Marshal keeps running in the background after you close the terminal, so an update is not loaded until it restarts. When you start `marshal` after an update it now asks **"Restart it now to load the update? [Y/n]"**. Without a terminal it prints how to do it: type `/quit` on the Board, then run `marshal` again.
 
 ## Known Issues in 0.4.12
 
@@ -407,7 +405,7 @@ If nothing opens when you ask, check that `MARSHAL_WEB_OPEN` is not `0`.
 
 ## The Marshal Chat Looks Different After the Update
 
-From 1.1.0 Marshal always draws the Marshal chat itself, on the left of the Board, for every provider. The older view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored and Activity says so once. If Marshal says that an old chat window still holds the conversation, close that window and type `/view chat closed`, or type `/view chat new` to start a new conversation.
+From 1.1.0 Marshal always draws the Marshal chat itself, on the left of the Board, for every provider. The older view in the provider's own window no longer exists; a saved choice is ignored and Activity says so once. If an old chat window still holds the conversation, see [Upgrading](upgrading.md#upgrading-to-110).
 
 ## Antigravity Does Not Start as the Marshal
 
@@ -541,7 +539,7 @@ The readiness list shows `Workers · agy is installed but not signed in` with th
 
 ### How to Fix It
 
-1. When *From you* says agy is not signed in, press `g`: agy opens in a new tmux window in the project; sign in there and close it. (Or run `agy` once in any terminal.)
+1. When *From you* says agy is not signed in, press `g`: agy runs in this terminal. Sign in there and leave it; the Board comes back and checks again. (Or run `agy` once in any other terminal.)
 2. Nothing else to check by hand: MARSHAL checks agy by itself (one model call, one Activity line) the next time a plan routes work to it. If that check fails, only the task that needed agy stops, with a *From you* card that says why; sign in again and retry that task. To check now, type `/provider check agy`.
 3. If a run paused for it, press `y`, then `Enter` a moment later, to do what the paused card says (retry, or move the tasks to another provider), or use the Web Board's card.
 

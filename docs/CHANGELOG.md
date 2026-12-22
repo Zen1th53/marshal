@@ -13,7 +13,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Only you can change safety limits, checks, the work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why.
 - Worker commands and the worker test command can no longer be set to a system package manager or to a way of becoming root.
 - Marshal uses its own copies of `CAPABILITIES.yaml`, `PACK-VERSION.yaml` and `RUNTIME-VERSION.yaml`. A copy you edited in the project is left alone and not used, and `marshal doctor` names it.
-- `F11` moves the keyboard between the chat and the Board, but no longer brings you back from a provider's own tmux window. Use tmux's own keys there.
+- Marshal no longer uses tmux, and the installer asks for Git only. `marshal` keeps the project working in the background and opens the Board in your terminal; closing the terminal stops nothing. If a Marshal of an older version is still running in the project, you choose whether to finish there or to stop it. See [Upgrading](upgrading.md#upgrading-to-110).
+- `F11` moves the keyboard between the chat and the Board, and brings you back from a provider session you opened.
 - For Claude Code, Marshal links the official setup page instead of showing a script piped into a shell.
 - Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 
@@ -84,7 +85,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Governed edition
 
 - Governed edition: Claude Code can be the Marshal, and its permission questions come as cards.
-- Governed edition: workers are kept away from the tmux server that Marshal was started from. This does not work yet when you start `marshal` inside your own tmux.
+- Governed edition: workers are kept away from the tmux server that Marshal was started from. 
 - Governed edition: a request to use your sign-in now stays open for the 90 seconds it names, and you can answer it wherever it is shown, also while a command runs or the project is still opening.
 - Governed edition: a request nobody answered in time leaves the list with a line that says it expired, and the step that asked says the same instead of calling the engine signed out.
 - `/marshal drop` in the governed edition's Manual mode says that a task is removed through an amended plan and names the command, instead of reading the words as a new goal.
@@ -95,7 +96,6 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Known limits
 
-- tmux is still required.
 - A terminal attached to `marshal serve` does not show the Marshal's question cards or the results of your orders. The Web Board does.
 - Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
 - The status line does not show the branch yet, and a single reply cannot be stopped from the Web.

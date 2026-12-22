@@ -48,7 +48,7 @@ Keep `.marshal/` and the former `.marshal-extreme/` directory local. Marshal ref
 
 Opening Marshal does not read, hash or index your project's files, however large the folder is. The project index and the file digests are built only when a function needs them: drafting or checking the architecture, the planner's project-context read for a goal, a knowledge or search query, and delivery verification. While the index is built, the Board shows its progress (for example `Indexing this project: 1,240 of 5,800 files`) and stays usable. Marshal never sizes or reads a Git project at launch, and a folder that is not a Git project opens a folder Board with no scan.
 
-Marshal opens inside a managed tmux environment displaying **the Board**. The **Web Board** (the full interface) starts with it, but no browser tab opens by itself: press `w` to open it. On a computer with no display, `w` or `/marshal web` offers to copy a private link. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
+Marshal opens **the Board** in your terminal. The **Web Board** (the full interface) starts with it, but no browser tab opens by itself: press `w` to open it. On a computer with no display, `w` or `/marshal web` offers to copy a private link. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
 
 ## 3. The first-run screen and readiness
 
@@ -94,7 +94,7 @@ else (the Run, Inbox and Readiness pages, the views, the architecture).
 
 The readiness checklist (the Marshal's provider, the workers, the platform, the repository, the browser) is on the Readiness page (**Ctrl+K**, then `readiness`) and on the Web Board. If something needs you there:
 
-- **A provider that is not signed in**: for agy, *From you* says so and `g` opens agy in a new tmux window to sign in (or run `agy` in any terminal). For Claude Code run `claude` and sign in; for Codex run `codex login`; for OpenCode run `opencode auth login`.
+- **A provider that is not signed in**: for agy, *From you* says so and `g` runs agy in this terminal to sign in and returns to the Board (or run `agy` in any other terminal). For Claude Code run `claude` and sign in; for Codex run `codex login`; for OpenCode run `opencode auth login`.
 - **A provider that is not checked yet**: nothing to do. MARSHAL checks a provider by itself, with one model call, the first time a plan routes work to it, and writes one line in Activity with the result. If the check fails, only the task that needed that provider stops, with a *From you* card that names the cause; sign in to the provider and retry the task, and it is checked again. To check one now, type `/provider check <name>`.
 - **Repo** with changes: workers start from the last commit, so commit what they should see.
 
@@ -167,7 +167,7 @@ Only you can accept. **In default Auto, delivery requires your architecture acce
 
 After the final check passes, the run waits on one `Deliver to <branch>` card. Select **Deliver** on Web Home, including when using `marshal serve` without a terminal Board, or press `Enter` or `y` on the terminal card.
 
-**No browser here (SSH, tmux on a server without a display):** Choose **Decide the waiting card** from **Ctrl+K**, then press Enter on the architecture card to open its one-use Web Board link. Use `/marshal web copy` to copy a private link. Over SSH, forward the Web Board port before opening the link, as described in [Troubleshooting](troubleshooting.md).
+**No browser here (SSH, a server without a display):** Choose **Decide the waiting card** from **Ctrl+K**, then press Enter on the architecture card to open its one-use Web Board link. Use `/marshal web copy` to copy a private link. Over SSH, forward the Web Board port before opening the link, as described in [Troubleshooting](troubleshooting.md).
 
 In default Auto, architecture findings appear on the Web Board as work is integrated. If delivery stops on a missing owner or dependency, open **Architecture**, review the generated revision for the integrated code, and accept it. Then retry delivery from Home. [Reviewing a generated revision](architecture-workspace.md#marshal-writes-the-next-revision-from-the-code)
 
@@ -223,7 +223,7 @@ When all tasks pass review and the final check:
 - The top line says `DONE`.
 - The chat receives a `[Marshal] The run closed: …` message that names the branch.
 - You can review the completed commits with standard Git commands (`git log`, `git diff HEAD~1`).
-- Press `q` or type `/quit` to leave the Board. Both ask for confirmation. Under tmux, `Enter` or `d` detaches and work keeps running. Outside tmux, the Board stays open while leaving would interrupt work. Use **Stop** to stop work and **Continue** to resume it.
+- Press `q` or type `/quit` to leave the Board. Both ask for confirmation, `Enter` leaves, and work keeps running. Use **Stop** to stop work and **Continue** to resume it.
 
 All keys and screens: [The Board and keys](board-and-keys.md).
 
@@ -404,15 +404,15 @@ See [Manual planning](how-it-works.md#manual-planning) for Manual commands.
 
 ### 6. Quit and come back
 
-Go to the Board (`F11`) and press `q` or type `/quit`. Under tmux, the confirmation offers two choices.
+Go to the Board (`F11`) and press `q` or type `/quit`. The question names the work that is running.
 
-- `Enter` (or `d`) **detaches**: only this terminal leaves. The Marshal, its
-  chat and every worker keep running. The terminal prints "Marshal keeps
-  running — run `marshal` to return."
+- `Enter` leaves: only this terminal closes. The Marshal, its chat and every
+  worker keep running, and the terminal's last line says that nothing was
+  stopped.
 - `Esc` stays.
 
-To come back, run `marshal` in the project folder again. After a detach you
-are back on the same Board and chat. After a restart, Marshal opens the project
+To come back, run `marshal` in the project folder again. You are back on the
+same Board and chat. After a restart, Marshal opens the project
 again: an order that was built still waits for your merge, and the chat
 continues its saved conversation when the provider kept one.
 
@@ -448,7 +448,7 @@ filesystem cannot clone the folder. Marshal never installs dependencies for you.
 
 ## Running without a terminal attached
 
-Plain `marshal` runs the Board in tmux. Closing the terminal window detaches, and running `marshal` again returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
+`marshal` starts the project's Marshal in the background and opens the Board in your terminal. Closing the terminal window stops nothing, and running `marshal` again, in any terminal, returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
 `marshal serve` goes one step further. It starts a host that runs the project by itself, so runs and the Web Board keep going with no Board open at all. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host running, and Board decisions continue. The Marshal's conversation belongs to the host: the terminal and the Web Board show the same one, it goes on when you close the terminal, and it is opened again when the host restarts. In this version a terminal attached this way does not show the Marshal's question cards or the result lines of your orders; answer and follow them on the Web Board. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open. `marshal board` prints a private one-use link without opening a browser, and `marshal board --open` opens the Board. With `--json`, read the `URL` field. Keep this output out of logs. Stop the host with `Ctrl-C` in its terminal.
 
