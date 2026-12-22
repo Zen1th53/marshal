@@ -24231,8 +24231,8 @@
     },
     {
       "path": "internal/webboard/testdata/home-work.cjs",
-      "sha256": "24e26c6b7866314d7209367b48b4f140cbbe25c059a4a3e4ae54f7fce9656ab7",
-      "bytes": 70960
+      "sha256": "379da580a49f378c3be118b8e325e20b4076ef5c84d871bd4d9df865736b9b4e",
+      "bytes": 70949
     },
     {
       "path": "internal/webboard/testdata/liveness.cjs",
