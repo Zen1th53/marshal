@@ -17,13 +17,14 @@ const (
 	askFiles       = "item/fileChange/requestApproval"
 	askPermissions = "item/permissions/requestApproval"
 	askServer      = "mcpServer/elicitation/request"
+	askQuestions   = "item/tool/requestUserInput"
 
 	codeInvalidParams = -32602
 )
 
-// approvalRequests are the questions of Codex that reach the owner. Codex gets
+// approvalRequests are the requests of Codex that reach the owner. Codex gets
 // an error for every other one.
-var approvalRequests = []string{askCommand, askFiles, askPermissions, askServer}
+var approvalRequests = []string{askCommand, askFiles, askPermissions, askServer, askQuestions}
 
 // Tool names that the rest of Marshal knows. A request that is not exactly one
 // shell command or file change must not use them: the owner's standing
@@ -43,6 +44,9 @@ type pendingAsk struct {
 
 	yes, no any
 	never   any // nobody decided, and nobody will
+
+	// questions, when there are any, want answers and not a yes.
+	questions []chattransport.Question
 }
 
 // dismiss tells Codex that nobody will decide. It does not wait.
@@ -139,7 +143,11 @@ func (g *generation) asked(m Message, own bool) {
 			defer cancel()
 			_ = m.Request.Reject(ctx, codeInvalidParams, err.Error())
 		}()
-		g.event(nil, chattransport.Event{Kind: chattransport.EventError, IsError: true, Text: "Codex asked for an approval that Marshal cannot read, so it was not given"})
+		text := "Codex asked for an approval that Marshal cannot read, so it was not given"
+		if m.Method == askQuestions {
+			text = "Codex asked a question that Marshal cannot read, so it got no answer"
+		}
+		g.event(nil, chattransport.Event{Kind: chattransport.EventError, IsError: true, Text: text})
 		return
 	}
 	answers.request, answers.own = m.Request, own
@@ -161,7 +169,7 @@ func (g *generation) asked(m Message, own bool) {
 		s.mu.Unlock()
 		answers.dismiss()
 		return
-	case answers.yes == nil:
+	case answers.yes == nil && answers.questions == nil:
 		s.mu.Unlock()
 		answers.dismiss()
 		g.event(t, chattransport.Event{Kind: chattransport.EventError, IsError: true, Text: ask.Summary})
@@ -173,7 +181,10 @@ func (g *generation) asked(m Message, own bool) {
 	answers.id = ask.ID
 	g.asks[ask.ID] = answers
 	s.mu.Unlock()
-	o := chattransport.Observation{Call: call, Ask: &ask}
+	o := chattransport.Observation{Call: call, Ask: &ask, Questions: answers.questions}
+	if h := g.knownHelper(m.ThreadID); h != nil {
+		o.Parent = h.Call
+	}
 	if t != nil {
 		o.Turn = t.owner
 	}
@@ -280,16 +291,84 @@ func (g *generation) card(m Message) (ask chattransport.PermissionAsk, call stri
 			text = "The tool server " + server + " asked a question that Marshal cannot show, so it got no answer: " + in.Message
 		}
 	}
+	if m.Method == askQuestions {
+		if answers.questions, err = questions(m.Params); err != nil {
+			return ask, "", nil, err
+		}
+		ask.ToolName, text = "question", answers.questions[0].Text
+		if n := len(answers.questions); n > 1 {
+			text = fmt.Sprintf("%d questions: %s", n, text)
+		}
+		answers.yes = nil
+		answers.no = map[string]any{"answers": map[string]any{}}
+		answers.never = answers.no
+	}
 	if ask.ToolName != toolShell {
 		fields["description"] = text
 	}
 	limit := summaryLimit
-	if answers.yes == nil {
+	if answers.yes == nil && answers.questions == nil {
 		limit = endTextLimit
 	}
 	ask.Summary = chattransport.OneLine(text, limit)
 	ask.Input, err = json.Marshal(fields)
 	return ask, in.ItemID, answers, err
+}
+
+// questions reads what Codex asks. One that cannot be answered makes the whole
+// request unreadable, because Codex takes all answers together.
+func questions(params json.RawMessage) ([]chattransport.Question, error) {
+	var in struct {
+		Questions []struct {
+			ID       string `json:"id"`
+			Header   string `json:"header"`
+			Question string `json:"question"`
+			Other    bool   `json:"isOther"`
+			Secret   bool   `json:"isSecret"`
+			Options  []struct {
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+	unreadable := errors.New("unreadable question")
+	if json.Unmarshal(params, &in) != nil || len(in.Questions) == 0 {
+		return nil, unreadable
+	}
+	all, seen := make([]chattransport.Question, 0, len(in.Questions)), map[string]bool{}
+	for _, q := range in.Questions {
+		if q.ID == "" || seen[q.ID] || strings.TrimSpace(q.Question) == "" {
+			return nil, unreadable
+		}
+		seen[q.ID] = true
+		out := chattransport.Question{ID: q.ID, Header: q.Header, Text: q.Question, Secret: q.Secret}
+		for _, o := range q.Options {
+			if strings.TrimSpace(o.Label) != "" {
+				out.Options = append(out.Options, chattransport.QuestionOption{Label: o.Label, Description: o.Description})
+			}
+		}
+		out.FreeText = q.Other || len(out.Options) == 0
+		all = append(all, out)
+	}
+	return all, nil
+}
+
+// answersFor puts the owner's answers in the words of Codex, which marks what
+// is not one of its options as a note.
+func answersFor(questions []chattransport.Question, answers []chattransport.Answer) any {
+	reply := map[string]any{}
+	for _, a := range answers {
+		q := questions[slices.IndexFunc(questions, func(q chattransport.Question) bool { return q.ID == a.Question })]
+		values := make([]string, 0, len(a.Values))
+		for _, v := range a.Values {
+			if !slices.ContainsFunc(q.Options, func(o chattransport.QuestionOption) bool { return o.Label == v }) {
+				v = "user_note: " + strings.TrimSpace(v)
+			}
+			values = append(values, v)
+		}
+		reply[a.Question] = map[string]any{"answers": values}
+	}
+	return map[string]any{"answers": reply}
 }
 
 // takeAsksLocked removes the requests that match.
@@ -323,6 +402,30 @@ func (g *generation) resolved(m Message) {
 // Decide answers for this one time only. The protocol cannot carry
 // Decision.Message.
 func (s *Session) Decide(ctx context.Context, ask chattransport.PermissionAsk, answer chattransport.Decision) error {
+	return s.settle(ctx, ask, func(a *pendingAsk) (any, error) {
+		switch {
+		case !answer.Allow:
+			return a.no, nil
+		case a.questions != nil:
+			return nil, chattransport.CheckAnswers(a.questions, nil) // a yes answers nothing
+		}
+		return a.yes, nil
+	})
+}
+
+// Answer answers the questions of a request.
+func (s *Session) Answer(ctx context.Context, ask chattransport.PermissionAsk, answers []chattransport.Answer) error {
+	return s.settle(ctx, ask, func(a *pendingAsk) (any, error) {
+		if err := chattransport.CheckAnswers(a.questions, answers); err != nil {
+			return nil, err
+		}
+		return answersFor(a.questions, answers), nil
+	})
+}
+
+// settle sends the reply to a request that waits. Without a reply it goes on
+// waiting.
+func (s *Session) settle(ctx context.Context, ask chattransport.PermissionAsk, choose func(*pendingAsk) (any, error)) error {
 	if err := ctx.Err(); err != nil {
 		return chattransport.Refuse(err)
 	}
@@ -337,9 +440,10 @@ func (s *Session) Decide(ctx context.Context, ask chattransport.PermissionAsk, a
 		s.mu.Unlock()
 		return chattransport.Refuse(fmt.Errorf("%w: %s", chattransport.ErrNotPending, ask.ID))
 	}
-	reply := a.no
-	if answer.Allow {
-		reply = a.yes
+	reply, err := choose(a)
+	if err != nil {
+		s.mu.Unlock()
+		return err
 	}
 	wait, err := a.put(ctx, reply)
 	if err == nil {

@@ -478,9 +478,9 @@ func TestHelpers(t *testing.T) {
 	p.write(object{"method": "turn/completed", "params": object{"threadId": "sub", "turn": object{"id": "x", "status": "failed"}}})
 	state("call-1 Ada failed")
 	p.event("item/completed", object{"item": object{"type": "subAgentActivity", "id": "a", "kind": "started", "agentThreadId": "sub-2", "agentPath": "/root/tester"}})
-	state("call-1 Ada failed", " tester running")
+	state("call-1 Ada failed", "a tester running")
 	p.event("item/completed", object{"item": object{"type": "subAgentActivity", "id": "b", "kind": "completed", "agentThreadId": "sub-2", "agentPath": "/root/tester"}})
-	state("call-1 Ada failed", " tester done")
+	state("call-1 Ada failed", "a tester done")
 	// Helpers count their tokens apart, so nobody knows what this turn used.
 	p.uses(5)
 	p.complete("completed", nil)
@@ -492,6 +492,103 @@ func TestHelpers(t *testing.T) {
 			return
 		}
 	}
+}
+
+// A helper can begin before Codex names the call that made it. Nothing it does
+// may look like a step of the conversation.
+func TestStepsOfAHelper(t *testing.T) {
+	c := newCodex()
+	d := startTurn(t, c)
+	p := c.current()
+	steps := func(want ...string) {
+		t.Helper()
+		for _, w := range want {
+			o := observe(t, d)
+			for o.Facts != nil {
+				o = observe(t, d)
+			}
+			if got := o.Parent + ": " + show(o); got != w {
+				t.Fatalf("got\n %s\nwant\n %s", got, w)
+			}
+		}
+	}
+	sub := func(method string, item object) {
+		p.event(method, object{"threadId": "sub", "turnId": "s", "item": item})
+	}
+	run := object{"type": "commandExecution", "id": "c", "command": "ls", "status": "completed", "aggregatedOutput": "a.go"}
+	p.write(object{"method": "thread/started", "params": object{"thread": object{"id": "sub", "parentThreadId": "new-thread"}}})
+	sub("item/started", run)
+	p.say("Meanwhile")
+	made := object{"type": "subAgentActivity", "id": "call-1", "kind": "started", "agentThreadId": "sub", "agentPath": "/root/tester"}
+	p.event("item/started", object{"item": made})
+	p.event("item/completed", object{"item": made})
+	sub("item/completed", run)
+	sub("item/completed", object{"type": "reasoning", "id": "r", "summary": []string{"Hm"}})
+	sub("item/completed", object{"type": "agentMessage", "id": "m", "text": "Found it"})
+	p.event("item/completed", object{"threadId": "stranger", "turnId": "s", "item": object{"type": "agentMessage", "id": "m", "text": "Hello"}})
+	p.ask(askCommand, object{"threadId": "sub", "turnId": "s", "itemId": "d", "command": "make"})
+	steps(": one text_delta | codex-turn-1:message-1 | Meanwhile", ": one text | codex-turn-1:message-1 | Meanwhile",
+		": one tool_use | call-1 | agent | tester", "call-1: one tool_use | c | shell | ls", ": one tool_result | call-1",
+		"call-1: one tool_result | c | a.go", "call-1: one thinking | s:r | Hm", "call-1: one text | s:m | Found it",
+		"call-1: one ask d [shell] make")
+	p.uses(5)
+	p.complete("completed", nil)
+	for {
+		if o := observe(t, d); o.Event != nil && o.Event.Kind == chattransport.EventResult {
+			if o.Usage != nil {
+				t.Fatalf("used %+v", o.Usage)
+			}
+			return
+		}
+	}
+}
+
+func TestPictures(t *testing.T) {
+	c := newCodex()
+	d, p, _ := told(t, c)
+	blind := modelEntry("blind", "low")
+	blind["inputModalities"] = []string{"text"}
+	p.tells(askModels, always(object{"data": []object{modelEntry("model-a", "low"), blind}}))
+	p.event("account/updated", object{"authMode": "chatgpt"})
+	factsUntil(t, d, "the new list", func(f chattransport.Facts) bool { return len(f.Model.List) == 2 })
+	picture := chattransport.Attachment{Name: "a.png", MediaType: "image/png", Data: []byte("png")}
+	with := func(steer chattransport.TurnID, a ...chattransport.Attachment) chattransport.Delivery {
+		return chattransport.Delivery{Steer: steer, Attachments: a}
+	}
+	refused := func(m chattransport.Turn, how chattransport.Delivery) {
+		t.Helper()
+		if err := d.Send(testContext(t), m, how); !errors.Is(err, chattransport.ErrRefused) {
+			t.Fatalf("got %v", err)
+		}
+	}
+	wantRefused(t, d.Send(testContext(t), text("file"), with("", picture, chattransport.Attachment{MediaType: "text/plain", Data: []byte("x")})), chattransport.ErrUnsupported)
+	wantRefused(t, d.Send(testContext(t), text("svg"), with("", chattransport.Attachment{MediaType: "image/svg+xml", Data: []byte("x")})), chattransport.ErrUnsupported)
+	wantRefused(t, d.Send(testContext(t), command("review", "/review"), with("", picture)), chattransport.ErrUnsupported)
+	refused(text("empty"), with("", chattransport.Attachment{MediaType: "image/png"}))
+	refused(text("large"), with("", picture, chattransport.Attachment{MediaType: "image/png", Data: make([]byte, 20<<20)}))
+	if got := append(c.sent("turn/start"), c.sent("review/start")...); len(got) > 0 {
+		t.Fatalf("Codex got %q", got)
+	}
+	if err := d.Send(testContext(t), text("one"), with("", picture)); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Send(testContext(t), text("two"), with("one", picture)); err != nil {
+		t.Fatal(err)
+	}
+	for _, method := range []string{"turn/start", "turn/steer"} {
+		got := c.sent(method)
+		if len(got) != 1 || !strings.Contains(got[0], `{"type":"image","url":"data:image/png;base64,cG5n"}`) {
+			t.Fatalf("%s got %q", method, got)
+		}
+	}
+	p.complete("completed", nil)
+	eventually(t, "the turn ends", func() bool {
+		return observe(t, d).Event.Kind == chattransport.EventResult
+	})
+	if err := choose(d, t, chattransport.OptionModel, "blind"); err != nil {
+		t.Fatal(err)
+	}
+	wantRefused(t, d.Send(testContext(t), text("three"), with("", picture)), chattransport.ErrUnsupported)
 }
 
 func TestThinkingText(t *testing.T) {

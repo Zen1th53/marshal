@@ -31,6 +31,7 @@ const (
 	askFiles       = "item/fileChange/requestApproval"
 	askPermissions = "item/permissions/requestApproval"
 	askServer      = "mcpServer/elicitation/request"
+	askQuestions   = "item/tool/requestUserInput"
 )
 
 // syntheticCodex is a Runner whose processes speak the app-server protocol as
@@ -614,10 +615,15 @@ func show(o chattransport.Observation) string {
 	return s
 }
 
+// expect reads past the facts, which come whenever Codex has answered.
 func expect(t *testing.T, d *codexrpc.Session, want ...string) {
 	t.Helper()
 	for _, w := range want {
-		if got := show(observe(t, d)); got != w {
+		o := observe(t, d)
+		for o.Facts != nil {
+			o = observe(t, d)
+		}
+		if got := show(o); got != w {
 			t.Fatalf("got\n %s\nwant\n %s", got, w)
 		}
 	}

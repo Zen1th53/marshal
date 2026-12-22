@@ -23,6 +23,7 @@ const (
 	maxEntries  = 1000
 	serverPage  = 20  // tool servers in one reply, which lists all their tools
 	maxHelpers  = 64  // helpers remembered at one time
+	maxEarly    = 100 // steps of a helper that wait for the call that made it
 	nameLimit   = 200 // characters of a name, and the longest usable ID
 	meaningSize = 300 // characters of a description or a step
 )
@@ -62,11 +63,13 @@ type model struct {
 	id, name string
 	levels   []string
 	usual    string // the level Codex uses when nobody chose one
+	blind    bool   // it takes no pictures
 }
 
 type helper struct {
 	thread string
 	named  bool // by Codex, and not only after its task
+	early  []chattransport.Observation
 	chattransport.Helper
 }
 
@@ -249,11 +252,13 @@ func (g *generation) readModels(ctx context.Context) (func(*knowledge), error) {
 			Levels []struct {
 				Level string `json:"reasoningEffort"`
 			} `json:"supportedReasoningEfforts"`
+			Takes []string `json:"inputModalities"` // older versions do not say
 		}
 		if json.Unmarshal(raw, &in) != nil || in.Hidden || !usableID(in.Model) {
 			continue
 		}
-		m := model{id: in.Model, name: firstOf(chattransport.OneLine(in.Name, nameLimit), in.Model), levels: []string{}}
+		m := model{id: in.Model, name: firstOf(chattransport.OneLine(in.Name, nameLimit), in.Model), levels: []string{},
+			blind: in.Takes != nil && !slices.Contains(in.Takes, "image")}
 		for _, l := range in.Levels {
 			if usableID(l.Level) {
 				m.levels = append(m.levels, l.Level)
@@ -700,12 +705,22 @@ func (g *generation) settings(m Message) {
 	}
 }
 
-// helper returns the helper that runs in a thread.
-func (g *generation) helper(thread string) *helper {
+// knownHelper returns the helper that runs in a thread, or nil. It is good
+// until the next helper comes.
+func (g *generation) knownHelper(thread string) *helper {
 	k := &g.known
 	if i := slices.IndexFunc(k.helpers, func(h helper) bool { return h.thread == thread }); i >= 0 {
 		return &k.helpers[i]
 	}
+	return nil
+}
+
+// helper is knownHelper that also remembers a new one.
+func (g *generation) helper(thread string) *helper {
+	if h := g.knownHelper(thread); h != nil {
+		return h
+	}
+	k := &g.known
 	if len(k.helpers) >= maxHelpers {
 		old := max(0, slices.IndexFunc(k.helpers, func(h helper) bool { return h.State != chattransport.HelperRunning }))
 		k.helpers = slices.Delete(k.helpers, old, old+1)
@@ -730,6 +745,49 @@ func (h *helper) call(name string) {
 	}
 }
 
+// helping notes that helpers work during the owner's turn, and returns it.
+func (g *generation) helping() *turn {
+	g.s.mu.Lock()
+	t := g.turn
+	g.s.mu.Unlock()
+	if t != nil {
+		t.helped = true
+	}
+	return t
+}
+
+// step reports what a helper did. It can begin before Codex names the call that
+// made it, and its steps would then look like those of the conversation, so
+// they wait for the name.
+func (g *generation) step(h *helper, e chattransport.Event) {
+	o := chattransport.Observation{Call: e.ToolID, Parent: h.Call, Event: &e}
+	t := g.helping()
+	if h.Call != "" {
+		g.say(t, o)
+		return
+	}
+	if t != nil {
+		o.Turn = t.owner
+		e.TurnID = string(t.owner)
+	}
+	if len(h.early) < maxEarly {
+		h.early = append(h.early, o)
+	}
+}
+
+// madeBy names the call that made the helper.
+func (g *generation) madeBy(h *helper, call string) {
+	h.Call = call
+	early := h.early
+	h.early = nil
+	for _, o := range early {
+		o.Parent = call
+		g.emit(o)
+	}
+}
+
+func (i item) helperName() string { return i.AgentPath[strings.LastIndex(i.AgentPath, "/")+1:] }
+
 // helped reads a step of this conversation that is about helpers.
 func (g *generation) helped(i item) {
 	switch {
@@ -737,7 +795,7 @@ func (g *generation) helped(i item) {
 		for _, thread := range i.Receivers {
 			h := g.helper(thread)
 			if i.Tool == "spawnAgent" {
-				h.Call = i.ID
+				g.madeBy(h, i.ID)
 				if task := chattransport.OneLine(i.Prompt, 60); task != "" && !h.named {
 					h.Name = task
 				}
@@ -749,7 +807,10 @@ func (g *generation) helped(i item) {
 	case i.Type == "subAgentActivity" && i.AgentThread != "":
 		h := g.helper(i.AgentThread)
 		if !h.named {
-			h.call(i.AgentPath[strings.LastIndex(i.AgentPath, "/")+1:])
+			h.call(i.helperName())
+		}
+		if i.Kind == "started" {
+			g.madeBy(h, i.ID)
 		}
 		if state := helperStates[i.Kind]; state != "" {
 			h.State = state
@@ -762,7 +823,7 @@ func (g *generation) helped(i item) {
 
 // elsewhere reads an event of another thread: helpers have their own.
 func (g *generation) elsewhere(m Message) {
-	known := slices.ContainsFunc(g.known.helpers, func(h helper) bool { return h.thread == m.ThreadID })
+	known := g.knownHelper(m.ThreadID) != nil
 	var in struct {
 		Thread struct {
 			Parent string `json:"parentThreadId"`
@@ -787,11 +848,13 @@ func (g *generation) elsewhere(m Message) {
 		if !known {
 			return
 		}
+		g.helping()
 		g.helper(m.ThreadID).State = chattransport.HelperRunning
 	case "turn/completed":
 		if !known {
 			return
 		}
+		g.helping()
 		_ = json.Unmarshal(m.Params, &in)
 		g.helper(m.ThreadID).State = helperStates[in.Turn.Status]
 	default:

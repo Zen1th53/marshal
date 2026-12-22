@@ -2,6 +2,7 @@ package codexrpc
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,7 +35,14 @@ const (
 	endTextLimit  = 300  // characters of the reason why Codex ended
 	answerTimeout = 10 * time.Second
 	maxLimits     = 32 // named limits remembered at one time
+
+	// picturesLimit bounds the pictures of one message. Codex sends a message
+	// back in one line, and a line over the client's limit ends the session.
+	picturesLimit = 20 << 20
 )
+
+// pictureTypes are the pictures Codex can read.
+var pictureTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
 
 // ErrSignIn means that Codex itself said its sign-in is not accepted.
 var ErrSignIn = errors.New("Codex needs a sign-in")
@@ -117,6 +125,7 @@ type turn struct {
 	stopping bool     // the owner interrupted it; Session.mu guards it
 	dropped  []string // requests that nobody will answer; Session.mu guards it
 	unnamed  bool     // Codex names it only when it begins
+	pictures []map[string]any
 
 	// Only the reader of events uses these.
 	failure     *TurnError // the last error
@@ -138,7 +147,7 @@ func NewSession(o Options, d chattransport.DriverOptions) *Session {
 }
 
 func (s *Session) Capabilities() chattransport.Capabilities {
-	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true, Fork: true, Limits: true, Compact: true}
+	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true, Fork: true, Limits: true, Questions: true, Compact: true, Pictures: true}
 }
 
 func (s *Session) Events() <-chan chattransport.Observation { return s.out }
@@ -600,18 +609,24 @@ func (s *Session) usableLocked() (*generation, error) {
 	return s.cur, nil
 }
 
-// command splits a message that runs one of the listed commands. Any other
-// text that begins with a slash, such as a path, is an ordinary message.
-func (g *generation) command(m chattransport.Turn) (name, rest, skill string) {
+// slash splits "/name rest" of the owner. The name is empty for other messages.
+func slash(m chattransport.Turn) (name, rest string) {
 	text := strings.TrimSpace(m.Text)
 	if !m.Owner || !strings.HasPrefix(text, "/") {
-		return "", "", ""
+		return "", ""
 	}
-	name, rest = text[1:], ""
+	name = text[1:]
 	if i := strings.IndexFunc(name, unicode.IsSpace); i >= 0 {
 		name, rest = name[:i], strings.TrimSpace(name[i:])
 	}
-	if name == commandCompact || name == commandReview {
+	return name, rest
+}
+
+// command splits a message that runs one of the listed commands. Any other
+// text that begins with a slash, such as a path, is an ordinary message.
+func (g *generation) command(m chattransport.Turn) (name, rest, skill string) {
+	name, rest = slash(m)
+	if name == "" || name == commandCompact || name == commandReview {
 		return name, rest, ""
 	}
 	g.s.mu.Lock()
@@ -623,15 +638,47 @@ func (g *generation) command(m chattransport.Turn) (name, rest, skill string) {
 }
 
 // input is a message in the words of Codex, which marks a skill with "$".
-func (g *generation) input(m chattransport.Turn) []map[string]any {
+func (g *generation) input(m chattransport.Turn, pictures []map[string]any) []map[string]any {
 	name, rest, skill := g.command(m)
 	if skill == "" {
-		return []map[string]any{{"type": "text", "text": m.Text}}
+		return append([]map[string]any{{"type": "text", "text": m.Text}}, pictures...)
 	}
-	return []map[string]any{
+	return append([]map[string]any{
 		{"type": "text", "text": strings.TrimSpace("$" + name + " " + rest)},
 		{"type": "skill", "name": name, "path": skill},
+	}, pictures...)
+}
+
+// picturesLocked turns the attachments of a message into input for Codex, or
+// refuses the message. Codex itself would leave out silently what its model
+// cannot read.
+func (g *generation) picturesLocked(m chattransport.Turn, attachments []chattransport.Attachment) ([]map[string]any, error) {
+	if len(attachments) == 0 {
+		return nil, nil
 	}
+	if name, _ := slash(m); name == commandCompact || name == commandReview {
+		return nil, chattransport.Unsupported("codex", "a picture with /"+name)
+	}
+	var pictures []map[string]any
+	size := 0
+	for _, a := range attachments {
+		size += len(a.Data)
+		switch {
+		case !a.Picture():
+			return nil, chattransport.Unsupported("codex", "a file in a message")
+		case !slices.Contains(pictureTypes, a.MediaType):
+			return nil, chattransport.Unsupported("codex", "a picture of the type "+chattransport.OneLine(a.MediaType, 80))
+		case len(a.Data) == 0:
+			return nil, chattransport.Refuse(errors.New("the picture is empty"))
+		case size > picturesLimit:
+			return nil, chattransport.Refuse(fmt.Errorf("the pictures of a message are larger than %d MB", picturesLimit>>20))
+		}
+		pictures = append(pictures, map[string]any{"type": "image", "url": "data:" + a.MediaType + ";base64," + base64.StdEncoding.EncodeToString(a.Data)})
+	}
+	if model := g.known.find(g.known.now.Model.Current); model != nil && model.blind {
+		return nil, chattransport.Unsupported("codex", "a picture for the model "+model.name)
+	}
+	return pictures, nil
 }
 
 // order is the request that starts a turn, and the choices that go with it.
@@ -648,7 +695,7 @@ func (g *generation) order(t *turn, m chattransport.Turn) (method string, params
 		}
 		return "review/start", params, held
 	}
-	params["clientUserMessageId"], params["input"] = m.ID, g.input(m)
+	params["clientUserMessageId"], params["input"] = m.ID, g.input(m, t.pictures)
 	g.s.mu.Lock()
 	held = g.known.held
 	held.into(params, g.known.now)
@@ -664,18 +711,22 @@ func (s *Session) Send(ctx context.Context, m chattransport.Turn, how chattransp
 		return chattransport.Refuse(err)
 	}
 	if how.Steer != "" {
-		return s.steer(ctx, m, how.Steer)
+		return s.steer(ctx, m, how)
 	}
 	s.mu.Lock()
 	g, err := s.usableLocked()
 	if err == nil && g.turn != nil {
 		err = chattransport.Refuse(fmt.Errorf("%w: message %s", chattransport.ErrTurnBusy, g.turn.owner))
 	}
+	var pictures []map[string]any
+	if err == nil {
+		pictures, err = g.picturesLocked(m, how.Attachments)
+	}
 	if err != nil {
 		s.mu.Unlock()
 		return err
 	}
-	t := &turn{owner: chattransport.TurnID(m.ID), bound: make(chan struct{})}
+	t := &turn{owner: chattransport.TurnID(m.ID), bound: make(chan struct{}), pictures: pictures}
 	g.turn = t
 	s.wg.Add(1)
 	s.mu.Unlock()
@@ -757,7 +808,8 @@ func (s *Session) steady(ctx context.Context, owner chattransport.TurnID) (*gene
 
 // steer adds a message to the running turn. Codex refuses it when another turn
 // runs by then.
-func (s *Session) steer(ctx context.Context, m chattransport.Turn, owner chattransport.TurnID) error {
+func (s *Session) steer(ctx context.Context, m chattransport.Turn, how chattransport.Delivery) error {
+	owner := how.Steer
 	g, t, err := s.steady(ctx, owner)
 	if err != nil {
 		return err
@@ -767,12 +819,16 @@ func (s *Session) steer(ctx context.Context, m chattransport.Turn, owner chattra
 	}
 	s.mu.Lock()
 	id, stopping := t.id, t.stopping
+	pictures, err := g.picturesLocked(m, how.Attachments)
 	s.mu.Unlock()
 	if stopping {
 		return chattransport.Refuse(fmt.Errorf("%w: turn %s was interrupted", chattransport.ErrNotRunning, owner))
 	}
+	if err != nil {
+		return err
+	}
 	raw, err := g.request(ctx, "turn/steer", map[string]any{
-		"threadId": g.thread, "expectedTurnId": id, "clientUserMessageId": m.ID, "input": g.input(m),
+		"threadId": g.thread, "expectedTurnId": id, "clientUserMessageId": m.ID, "input": g.input(m, pictures),
 	})
 	var reply struct {
 		TurnID string `json:"turnId"`
@@ -1340,6 +1396,10 @@ func (i item) call() (name, input string) {
 		return "agent", chattransport.OneLine(i.Tool+" "+i.Prompt, summaryLimit)
 	case "webSearch":
 		return "web_search", chattransport.OneLine(i.Query, summaryLimit)
+	case "subAgentActivity":
+		if i.Kind == "started" { // the call that made the helper
+			return "agent", chattransport.OneLine(i.helperName(), summaryLimit)
+		}
 	case "contextCompaction":
 		return commandCompact, ""
 	case "enteredReviewMode": // its findings come as an ordinary answer
@@ -1391,13 +1451,24 @@ func (g *generation) item(m Message, own bool) {
 	if done {
 		delete(g.items, key)
 	}
-	if !own {
+	var t *turn
+	h := g.knownHelper(m.ThreadID)
+	switch {
+	case own:
+		t = g.running(m)
+		defer g.helped(i)
+		if t != nil && (i.Type == "collabAgentToolCall" || i.Type == "subAgentActivity") {
+			t.helped = true
+		}
+	case h == nil:
 		return
 	}
-	t := g.running(m)
-	defer g.helped(i)
-	if t != nil && i.Type == "collabAgentToolCall" {
-		t.helped = true
+	show := func(e chattransport.Event) {
+		if own {
+			g.event(t, e)
+		} else {
+			g.step(h, e)
+		}
 	}
 	if name == "" {
 		if done && i.Type == "reasoning" {
@@ -1406,24 +1477,25 @@ func (g *generation) item(m Message, own bool) {
 				text = strings.TrimSpace(strings.Join(i.Content, "\n\n"))
 			}
 			if text != "" {
-				g.event(t, chattransport.Event{Kind: chattransport.EventThinking, MessageID: m.TurnID + ":" + i.ID, Text: text})
+				show(chattransport.Event{Kind: chattransport.EventThinking, MessageID: m.TurnID + ":" + i.ID, Text: text})
 			}
 		}
 		if done && (i.Type == "agentMessage" || i.Type == "plan") && strings.TrimSpace(i.Text) != "" {
-			g.event(t, chattransport.Event{Kind: chattransport.EventText, MessageID: m.TurnID + ":" + i.ID, Text: i.Text})
+			show(chattransport.Event{Kind: chattransport.EventText, MessageID: m.TurnID + ":" + i.ID, Text: i.Text})
 		}
 		return
 	}
 	if !seen {
-		g.event(t, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: i.ID, ToolName: name, ToolInput: summary})
+		show(chattransport.Event{Kind: chattransport.EventToolUse, ToolID: i.ID, ToolName: name, ToolInput: summary})
 	}
 	if done {
 		text, failed := i.result()
-		g.event(t, chattransport.Event{Kind: chattransport.EventToolResult, ToolID: i.ID, Text: text, IsError: failed})
+		show(chattransport.Event{Kind: chattransport.EventToolResult, ToolID: i.ID, Text: text, IsError: failed})
 	}
 }
 
 var (
 	_ chattransport.SessionDriver = (*Session)(nil)
 	_ chattransport.Configurer    = (*Session)(nil)
+	_ chattransport.Answerer      = (*Session)(nil)
 )
