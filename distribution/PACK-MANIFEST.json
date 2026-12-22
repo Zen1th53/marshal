@@ -8196,13 +8196,13 @@
     },
     {
       "path": "internal/chattransport/acp/agy.go",
-      "sha256": "6128f3f33f442a2ed78d283f3c54f845c4737e7106127a5d242eeb3f8f3fb787",
-      "bytes": 5247
+      "sha256": "2c8bc387d61f045cbe37d7f30b1e31d256e439522bf2e1a45fb3f83e8b26ed12",
+      "bytes": 5399
     },
     {
       "path": "internal/chattransport/acp/agy_test.go",
-      "sha256": "b93d3055ba431e49888f3e9f8bab7e294e5378d24edf3d99ec617409c1923237",
-      "bytes": 9236
+      "sha256": "9034b562568b46f8155a485c5432ac095ed37cea4a6e5a6342adf2094225d156",
+      "bytes": 9534
     },
     {
       "path": "internal/chattransport/acp/client.go",
