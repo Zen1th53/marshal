@@ -31,6 +31,51 @@ func homePausedBoard() vm.Board {
 	return b
 }
 
+// Both editions handle this owner order locally, even with read-only provider chat.
+func TestHomeManualChatOrder(t *testing.T) {
+	b := homeRunning()
+	v := boardVisual{theme: NewTheme(ThemeNoColor, true, false), now: b.Top.Clock}
+	screen := func() string {
+		frame := renderHome(v, b, homePrimaryOf(b, homeIn{}), 80, 24)
+		return strings.Join(strings.Fields(strings.Join(frame, " ")), " ")
+	}
+	b.Top.WorkMode = "auto"
+	if strings.Contains(screen(), "Review order-12") {
+		t.Fatal("Auto offered a Manual chat order")
+	}
+	b.Top.WorkMode = "manual"
+	const example = "Review order-12, then merge it, then build order-13."
+	if got := screen(); !strings.Contains(got, "On one line, type “"+example+"”") || !strings.Contains(got, "The build is optional") {
+		t.Fatalf("missing Manual chat guidance: %s", got)
+	}
+
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	runs := map[string]marshal.Run{"R-7": {Settings: settings, Tasks: []marshal.Task{
+		{PlanTaskID: "order-12", State: marshal.HandedIn, ResultCommit: "head"},
+		{PlanTaskID: "order-13", State: marshal.Queued},
+	}}}
+	for _, text := range []string{example, "Review order-12, then merge it."} {
+		parts := parseOwnerSequence(text)
+		if len(parts) == 0 {
+			t.Fatalf("unrecognized owner order %q", text)
+		}
+		seq, err := bindOwnerSequence(parts, "R-7", runs)
+		want := []string{"review order-12", "merge order-12"}
+		if text == example {
+			want = append(want, "build order-13")
+		}
+		if err != nil || len(seq.Steps) != len(want) {
+			t.Fatalf("%q bound to %+v, %v", text, seq.Steps, err)
+		}
+		for i, step := range seq.Steps {
+			if step.Refusal != "" || step.Binding.DirectMerge || step.Stage+" "+step.TaskID != want[i] {
+				t.Fatalf("%q step %d = %+v", text, i, step)
+			}
+		}
+	}
+}
+
 // The home screen at the sizes the owner named, in Unicode and ASCII: one
 // header, Now, From you, the key bar, and nothing else.
 func TestHomeScreenGoldens(t *testing.T) {

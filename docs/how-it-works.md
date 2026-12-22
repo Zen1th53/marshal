@@ -108,12 +108,15 @@ expected and found values. The complete diagnostic stays with the Activity
 notice. On the terminal Board, open **Run**, select the lane admission notice
 and press Enter. On the Web Board, expand the notice in **Activity**.
 
-**Say it in the chat.** In Manual, **Tell the Marshal** on Web Home and the
-terminal chat take short sentences for these steps with Codex, Claude,
-Antigravity (`agy`) or OpenCode, including when you reopen a compatible saved
-Manual run after upgrading. Give several steps in one sentence, such as
-“Review order-12, then merge it, then build order-13 and order-14.” In this
-order, “merge it” refers to the one task named in the preceding clause.
+**Say it in the chat.** Both editions handle recognized Manual orders locally
+when you type them in **Tell the Marshal** on Web Home or in the terminal
+chat. This also works when you reopen a compatible
+saved Manual run after upgrading. Type the whole order on one line, for example
+“Review order-12, then merge it, then build order-13.” Use task IDs from open
+Manual runs. Here “merge it” refers to the single task you named for review.
+The task must already have a hand-in. This order merges it only if the reviewer
+accepts that hand-in. The optional build must name a different task. You can
+name several, as in “then build order-13 and order-14.”
 The terminal passes Enter to the provider when it cannot read the whole
 composer with certainty or when the order contains a line break or a blank
 row. A row counts as a visual wrap only when it fills the composer's text
@@ -139,8 +142,8 @@ continues with independent ones.
 `build … without tests`, `accept … without review` and `drop …` are available
 in default Manual. Both editions offer the owner's merge for a hand-in whose
 task check passed. An owner typing `merge order-12` in chat gives the merge
-command directly. A sentence runs the same action the button offers. On the Web
-Board it uses the button's goal and run binding, request record and receipt,
+command directly. For a single step resolved through a Web Board button,
+Marshal uses the button's goal and run binding, request record and receipt,
 and checks that the step is still offered when it starts. Requests run one at
 a time (a second `build order-12` while the first waits is refused). An owner
 command naming the task under review can wait for that review as described in
@@ -151,8 +154,8 @@ terminal the step is checked against what the buttons offer now, then runs as
 the typed command. A step the buttons do not offer (nothing to build, the plan
 not approved, a task in the wrong state) is refused in words and nothing
 starts. `it` means the one task the buttons offer for that step; if there are
-several, the reply lists them. Integrating, dropping, accepting without review
-and delivering are never done for `it`: name the task or the run. Whole short
+several, the reply lists them. In a standalone order to integrate, drop,
+accept without review or deliver, name the task or run explicitly. Whole short
 sentences only, and only in Manual: anything else, such as “tell claude: why
 did this fail?”, goes to the Marshal as before. In the default edition's Manual
 chat, the Marshal can still invoke steps such as `build` and `review`.
@@ -412,8 +415,12 @@ Manual inherits the provider's permissions. If the provider's saved conversation
 used Marshal's read-only settings or its launch settings are unknown, Manual
 opens a fresh conversation and carries recent messages into it as context.
 Auto starts the chat confined again. A chat that cannot be stopped on the way to Auto gets no more
-messages until it starts again. The governed edition keeps the read-only Marshal chat and
-has no chat functions; the Marshal tells you which command to type.
+messages until it starts again.
+
+In the governed edition, the provider stays read-only even in Manual. It can
+suggest a command but cannot call Marshal's Manual functions. You can still
+type [orders in chat](#review-merge-and-build-in-one-chat-order) yourself.
+Marshal applies the usual governed checks to each step.
 
 In the default edition, use `/marshal build <task> --skip-tests` to omit task
 checks, `/marshal accept-unreviewed <task>` to accept a hand-in without merging

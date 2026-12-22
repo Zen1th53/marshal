@@ -890,7 +890,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		content = append(content, v.firstRunLines(firstRunRowsOf(b.Workers), cols)...)
 	}
 	if b.Top.WorkMode == "manual" && !b.Top.ChooseWorkMode && !b.NowLine.ChatAsked {
-		content = append(content, v.homeLines("Chat", "Say “Review order-12, then merge it, then build order-13.” The build step is optional. Follow each step in Activity.", cols, "dim", 2)...)
+		content = append(content, v.homeLines("Chat", "On one line, type “Review order-12, then merge it, then build order-13.” The build is optional. See Activity.", cols, "dim", 2)...)
 	}
 	// The Next, Web, Host, Update, Work, Lanes, Tasks, Marshal and Activity
 	// rows are not drawn on Home (homeWork, homeLanes, homeTasks, homeMarshal

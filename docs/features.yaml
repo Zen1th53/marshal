@@ -2089,7 +2089,7 @@ features:
         anchor: 'func (v boardVisual) homeKeyRow('
         kind: view
       - routeOrCommand: Home in Manual
-        anchor: 'Say “Review order-12, then merge it, then build order-13.”'
+        anchor: 'On one line, type “Review order-12, then merge it, then build order-13.”'
         kind: view
       - routeOrCommand: r i c o a 2 3 4 7 8 b h (stray on Home, reached from Ctrl+K)
         anchor: 'func homeStrayRune('
