@@ -39,6 +39,29 @@ type Control interface {
 	Received() []string
 }
 
+// FactsControl is a Control whose provider can report facts. A driver that
+// reports facts or takes choices needs it.
+type FactsControl interface {
+	// Report makes the present process say these facts and no others.
+	Report(chattransport.Facts)
+	// LateFacts makes the present process say these facts only while the next
+	// Resume replaces it.
+	LateFacts(chattransport.Facts)
+}
+
+// UsageControl is a Control whose provider can say what a turn used.
+type UsageControl interface {
+	// FinishUsing ends the running turn with a result. The provider counts in
+	// its own way; the values are those of this turn alone.
+	FinishUsing(outputTokens, modelMs int64)
+}
+
+// WithdrawControl is a Control whose provider can take back a request.
+type WithdrawControl interface {
+	// TakeBack takes back every permission request that waits.
+	TakeBack()
+}
+
 // Subject is one unstarted driver with its scripted provider.
 type Subject struct {
 	Driver  chattransport.SessionDriver
@@ -67,7 +90,31 @@ func Run(t *testing.T, factory Factory) {
 		{"silence is not a result", silence},
 		{"crashes", crashes},
 		{"closes twice", closesTwice},
+		{"unknown is not zero", unknownIsNotZero},
+		{"a refused choice changes nothing", refusedChoice},
 	} {
+		t.Run(c.name, func(t *testing.T) { c.test(t, factory) })
+	}
+	// These rules are about things a provider may not do at all. They run when
+	// its Control can play them.
+	control := subject(t, factory, 1).Control
+	_, facts := control.(FactsControl)
+	_, figures := control.(UsageControl)
+	_, withdraws := control.(WithdrawControl)
+	for _, c := range []struct {
+		name  string
+		plays bool
+		test  func(*testing.T, Factory)
+	}{
+		{"known facts stay apart from unknown ones", facts, knownFacts},
+		{"facts of an old process are not applied", facts, staleFacts},
+		{"counts each turn alone", figures, usagePerTurn},
+		{"a request can be taken back", withdraws, takenBack},
+	} {
+		if !c.plays {
+			t.Logf("not checked, the control does not play it: %s", c.name)
+			continue
+		}
 		t.Run(c.name, func(t *testing.T) { c.test(t, factory) })
 	}
 }
@@ -124,6 +171,13 @@ func until(t *testing.T, s Subject, what string, match func(chattransport.Observ
 			}
 			if (o.Event == nil) == (o.Ask == nil) {
 				t.Fatalf("an observation needs exactly one of event and request: %+v", o)
+			}
+			if (o.Facts != nil) != kind(chattransport.EventFacts)(o) || (o.Withdrawn != "") != kind(chattransport.EventAskWithdrawn)(o) ||
+				o.Usage != nil && !kind(chattransport.EventResult)(o) {
+				t.Fatalf("an observation carries what its event does not name: %+v %+v", o, o.Event)
+			}
+			if o.At.After(time.Now()) {
+				t.Fatalf("an observation from the future: %v", o.At)
 			}
 			seen = append(seen, o)
 			if match(o) {
@@ -641,5 +695,181 @@ func closeAll(t *testing.T, s Subject) {
 	}
 	if err := s.Driver.Close(); err != nil {
 		t.Fatalf("second close: %v", err)
+	}
+}
+
+func number(n int64) *int64 { return &n }
+
+// offered are facts with something to choose.
+func offered() chattransport.Facts {
+	return chattransport.Facts{
+		Model: chattransport.ModelFacts{Current: "model-a", List: []chattransport.ModelOption{{ID: "model-a", Name: "A"}, {ID: "model-b", Name: "B"}}},
+		Level: chattransport.LevelFacts{Current: "low", List: []string{"low", "high"}},
+	}
+}
+
+func unknownIsNotZero(t *testing.T, factory Factory) {
+	s := started(t, factory)
+	send(t, s, "turn-1", "hello")
+	s.Control.Finish()
+	if o := last(until(t, s, "result", kind(chattransport.EventResult))); o.Usage != nil {
+		t.Fatalf("a provider that gave no figures used %+v", o.Usage)
+	}
+}
+
+func knownFacts(t *testing.T, factory Factory) {
+	s := started(t, factory)
+	control := s.Control.(FactsControl)
+	control.Report(offered())
+	f := last(until(t, s, "facts", kind(chattransport.EventFacts))).Facts
+	if f.Model.Current != "model-a" || len(f.Model.List) != 2 {
+		t.Fatalf("models %+v", f.Model)
+	}
+	if f.Context != (chattransport.ContextFacts{}) || f.SignIn != chattransport.SignInUnknown || f.Commands != nil ||
+		f.Helpers != nil || f.Steps != nil || f.Servers != nil || f.Mode.List != nil || f.Model.ChosenBy == chattransport.ChosenByOwner {
+		t.Fatalf("the provider did not say all of this: %+v", f)
+	}
+	known := offered()
+	known.Context = chattransport.ContextFacts{Used: number(0), Size: number(1000)}
+	control.Report(known)
+	f = last(until(t, s, "facts", kind(chattransport.EventFacts))).Facts
+	if f.Context.Used == nil || *f.Context.Used != 0 || f.Context.Size == nil || *f.Context.Size != 1000 {
+		t.Fatalf("a known zero was lost: %+v", f.Context)
+	}
+}
+
+func refusedChoice(t *testing.T, factory Factory) {
+	s := subject(t, factory, 1)
+	ctx := background(t)
+	pick := func(option chattransport.Option, value string) error {
+		return chattransport.Configure(ctx, s.Driver, chattransport.Choice{Option: option, Value: value})
+	}
+	if _, ok := s.Driver.(chattransport.Configurer); !ok {
+		wantRefused(t, "choice", pick(chattransport.OptionModel, "model-b"), chattransport.ErrUnsupported)
+		return
+	}
+	control, ok := s.Control.(FactsControl)
+	if !ok {
+		t.Fatal("a driver that takes choices has to be tested with a FactsControl")
+	}
+	wantRefused(t, "choice before start", pick(chattransport.OptionModel, "model-b"), chattransport.ErrNotRunning)
+	if err := s.Driver.Start(ctx, s.Session); err != nil {
+		t.Fatal(err)
+	}
+	wantRefused(t, "choice without a list", pick(chattransport.OptionModel, "model-b"), chattransport.ErrNotOffered)
+	control.Report(offered())
+	before := last(until(t, s, "facts", kind(chattransport.EventFacts))).Facts
+	wantRefused(t, "model that is not listed", pick(chattransport.OptionModel, "model-c"), chattransport.ErrNotOffered)
+	wantRefused(t, "level that is not listed", pick(chattransport.OptionLevel, "highest"), chattransport.ErrNotOffered)
+	wantRefused(t, "mode without a list", pick(chattransport.OptionMode, "plan"), chattransport.ErrNotOffered)
+	wantRefused(t, "no value", pick(chattransport.OptionModel, ""), chattransport.ErrNotOffered)
+	wantRefused(t, "unknown option", pick("colour", "model-b"), chattransport.ErrNotOffered)
+	if err := pick(chattransport.OptionLevel, "high"); err != nil {
+		t.Fatal(err)
+	}
+	// The next report is the one of the accepted choice, and only that differs.
+	after := last(until(t, s, "facts", kind(chattransport.EventFacts))).Facts
+	if after.Level.Current != "high" || after.Model.Current != before.Model.Current || after.Model.ChosenBy != before.Model.ChosenBy {
+		t.Fatalf("after refused choices and one level: %+v %+v", after.Model, after.Level)
+	}
+	if err := pick(chattransport.OptionModel, "model-b"); err != nil {
+		t.Fatal(err)
+	}
+	after = last(until(t, s, "facts", kind(chattransport.EventFacts))).Facts
+	if after.Model.Current != "model-b" || after.Model.ChosenBy != chattransport.ChosenByOwner {
+		t.Fatalf("chosen model: %+v", after.Model)
+	}
+}
+
+func staleFacts(t *testing.T, factory Factory) {
+	s := started(t, factory)
+	control := s.Control.(FactsControl)
+	if !s.Driver.Capabilities().Resume {
+		t.Skip("the driver does not resume")
+	}
+	var view chattransport.FactsView
+	apply := func(seen []chattransport.Observation) {
+		for _, o := range seen {
+			view.Apply(o)
+		}
+	}
+	control.Report(offered())
+	apply(until(t, s, "facts", kind(chattransport.EventFacts)))
+	if f, generation := view.Facts(); f.Model.Current != "model-a" || generation != 1 {
+		t.Fatalf("facts of process %d: %+v", generation, f)
+	}
+	late := offered()
+	late.Model.Current = "model-b"
+	control.LateFacts(late)
+	if err := s.Driver.Resume(background(t), chattransport.SessionRef{ID: "session-b"}); err != nil {
+		t.Fatal(err)
+	}
+	send(t, s, "turn-2", "hello")
+	s.Control.Say("from the new process")
+	exited, spoke, heard := false, false, false
+	apply(until(t, s, "both processes", func(o chattransport.Observation) bool {
+		exited = exited || kind(chattransport.EventExit)(o)
+		spoke = spoke || text("from the new process")(o)
+		if o.Facts != nil && o.Facts.Model.Current == "model-b" {
+			heard = true
+			if o.Generation != 1 {
+				t.Fatalf("late facts count for generation %d", o.Generation)
+			}
+		}
+		return exited && spoke
+	}))
+	if !heard {
+		t.Fatal("the late facts are missing")
+	}
+	if f, generation := view.Facts(); generation != 2 || f.Model.Current != "" || f.Model.List != nil {
+		t.Fatalf("facts of the old process were applied to process %d: %+v", generation, f)
+	}
+	if _, ok := s.Driver.(chattransport.Configurer); ok {
+		err := chattransport.Configure(background(t), s.Driver, chattransport.Choice{Option: chattransport.OptionModel, Value: "model-b"})
+		wantRefused(t, "choice from the old list", err, chattransport.ErrNotOffered)
+	}
+}
+
+func usagePerTurn(t *testing.T, factory Factory) {
+	s := started(t, factory)
+	control := s.Control.(UsageControl)
+	for _, turn := range []struct {
+		id         string
+		tokens, ms int64
+	}{{"turn-1", 20, 1000}, {"turn-2", 300, 5000}} {
+		send(t, s, turn.id, "hello")
+		control.FinishUsing(turn.tokens, turn.ms)
+		used := last(until(t, s, "result", kind(chattransport.EventResult))).Usage
+		if used == nil || used.OutputTokens == nil || *used.OutputTokens != turn.tokens {
+			t.Fatalf("%s used %+v, want %d tokens", turn.id, used, turn.tokens)
+		}
+		rate, ok := used.Rate()
+		if used.ModelMs == nil {
+			if ok {
+				t.Fatalf("%s has a rate of %v without a model time", turn.id, rate)
+			}
+			continue
+		}
+		if want := float64(turn.tokens) * 1000 / float64(turn.ms); *used.ModelMs != turn.ms || !ok || rate != want {
+			t.Fatalf("%s: %d ms and %v tokens per second, want %d and %v", turn.id, *used.ModelMs, rate, turn.ms, want)
+		}
+	}
+}
+
+func takenBack(t *testing.T, factory Factory) {
+	s := asking(t, factory)
+	control := s.Control.(WithdrawControl)
+	answer := s.Control.Ask("call-1")
+	ask := *last(until(t, s, "permission request", isAsk)).Ask
+	control.TakeBack()
+	o := last(until(t, s, "withdrawal", kind(chattransport.EventAskWithdrawn)))
+	if o.Withdrawn != ask.ID || o.Generation != 1 || o.Turn != "turn-1" {
+		t.Fatalf("withdrawal %+v of request %q", o, ask.ID)
+	}
+	wantRefused(t, "answer to a withdrawn request", s.Driver.Decide(background(t), ask, chattransport.Decision{Allow: true}), chattransport.ErrNotPending)
+	notAllowed(t, answer)
+	s.Control.Finish()
+	if o := last(until(t, s, "result", kind(chattransport.EventResult))); o.Turn != "turn-1" {
+		t.Fatalf("result %+v", o)
 	}
 }
