@@ -19,6 +19,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
+// The decision log says what Marshal would choose for a setting, never what the
+// project knows, so its tables stay out of the memory store.
+func init() {
+	for _, table := range []string{"setting_decisions", "setting_decision_latest", "setting_decision_heads"} {
+		derivedDecisionTables[table] = true
+	}
+}
+
 func setValue(text string) SettingDecisionValue {
 	return SettingDecisionValue{State: SettingValueSet, Text: text}
 }
