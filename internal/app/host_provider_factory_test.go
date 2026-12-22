@@ -237,7 +237,7 @@ func TestLaunchRefusals(t *testing.T) {
 		"Codex not confined":     {HostLaunch{Role: HostRoleMarshal, Provider: "codex", Binary: "/bin/codex"}, model.ErrPolicyDenied, "changing the project"},
 		"free session":           {HostLaunch{Role: HostRoleSession, Provider: "claude", Free: true}, model.ErrPolicyDenied, "Manual mode"},
 		"agy options":            {HostLaunch{Role: HostRoleSession, Provider: "agy", Binary: "/bin/agy", Args: []string{"--model", "x"}}, model.ErrInvalid, "protocol"},
-		"folder for Codex":       {HostLaunch{Role: HostRoleSession, Provider: "codex", Binary: "/bin/codex", Folders: []string{outside}}, chattransport.ErrUnqualified, "more folders"},
+		"folder for the Marshal": {HostLaunch{Role: HostRoleMarshal, Provider: "codex", Binary: "/bin/codex", Folders: []string{outside}}, chattransport.ErrUnqualified, "more folders"},
 		"no such setting":        {HostLaunch{Role: HostRoleSession, Provider: "codex", Binary: "/bin/codex", Settings: []string{"sandbox=danger-full-access"}}, chattransport.ErrUnqualified, "no launch setting"},
 		"setting for Claude":     {HostLaunch{Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude", Settings: []string{"search=on"}}, chattransport.ErrUnqualified, "no launch setting"},
 		"no such folder":         {HostLaunch{Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude", Folders: []string{filepath.Join(outside, "none")}}, model.ErrInvalid, "has to exist"},
