@@ -537,6 +537,7 @@ var retained = map[string]string{
 	"Frame.conversation":                  "what the host knows about the conversation, for the page's queue, status line and pickers",
 	"Conversation.oldest":                 "where earlier pages of the conversation go on",
 	"Conversation.queue":                  "messages that wait or whose fate is not settled",
+	"QueueLimit.until":                    "when the limit resets that waiting messages wait for",
 	"QueuedMessage.held":                  "a message that waits for the owner",
 	"QueuedMessage.fromMarshal":           "a notice that the owner did not write",
 	"QueuedMessage.repeats":               "which message this one repeats",

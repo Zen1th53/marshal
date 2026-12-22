@@ -220,6 +220,22 @@ type consoleDelivery struct {
 	exact        bool // the editor has the text word for word from the host's process
 }
 
+// limitNote says what the waiting messages wait for when that is a limit.
+func (l *consoleThreadLog) limitNote(now time.Time) string {
+	if l == nil {
+		return ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch {
+	case l.queue == nil || l.queue.Limit == nil:
+		return ""
+	case l.queue.Limit.Until == nil:
+		return "The provider's limit is reached, reset not known. What waits stays until you send it."
+	}
+	return "The provider's limit is reached. What waits goes out after the reset at " + resetClock(*l.queue.Limit.Until, now) + "."
+}
+
 // unsettled lists the messages that the owner can do something about: first the
 // one whose arrival is not known, then those that wait.
 func (l *consoleThreadLog) unsettled() (conversation string, messages []control.QueuedMessage) {
@@ -270,7 +286,10 @@ func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
 		if event.Type != KeyRune || event.Rune != 'u' || event.Burst || len(messages) == 0 {
 			return false
 		}
-		w.settleKey(event, func() { d.open, d.note, d.at = true, "", messages[0].ID })
+		w.settleKey(event, func() {
+			d.open, d.note, d.at = true, "", messages[0].ID
+			c.blurAttention() // its keys answer messages until it is closed
+		})
 		return true
 	}
 	if len(messages) == 0 {
@@ -500,13 +519,21 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 	if d.conversation != conversation {
 		*d = consoleDelivery{conversation: conversation}
 	}
-	lost, held := 0, 0
+	lost, held, going := 0, 0, 0
 	for _, m := range messages {
+		if m.State == "intent" && !m.Held {
+			going++
+		}
 		if m.State == "uncertain" {
 			lost++
 		}
 		if m.Held {
 			held++
+		}
+	}
+	if going > 0 {
+		if note := w.consoleThreadCurrent().limitNote(time.Now()); note != "" {
+			add(note, "dim")
 		}
 	}
 	list := d.open && home.Keys && c.actor == "owner"

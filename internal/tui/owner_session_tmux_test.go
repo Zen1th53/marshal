@@ -5,21 +5,132 @@ package tui
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/adapter"
-	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
 	"github.com/Zen1th53/marshal/internal/tmux"
-	"github.com/Zen1th53/marshal/internal/worker"
 )
+
+// Sessions the owner opens still have a window of their own. Workers have
+// none; their tests are in worker_transport_test.go.
+
+func realTmuxWorkspace(t *testing.T, projectRoot ...string) *Workspace {
+	t.Helper()
+	bin, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sockDir, err := os.MkdirTemp("/tmp", "tmx-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sockDir) })
+	sock := filepath.Join(sockDir, "tmux.sock")
+	wrapper := filepath.Join(t.TempDir(), "tmux")
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\nexec "+bin+" -S "+sock+" \"$@\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	tmux.SetBinaryPath(wrapper)
+	// Keep every tmux artifact (socket, lock files, server working state) in
+	// the test's private directory so no test shares a server with another.
+	t.Setenv("TMUX_TMPDIR", sockDir)
+	t.Cleanup(func() {
+		exec.Command(bin, "-S", sock, "kill-server").Run()
+		tmux.ResetBinaryPath()
+	})
+	ctx := context.Background()
+	w := NewWorkspace(nil, "project", "session")
+	w.workDir = t.TempDir()
+	if len(projectRoot) != 0 {
+		w.workDir = projectRoot[0]
+	}
+	session := tmux.SessionName(w.workDir)
+	if _, err := tmux.RunCommand(ctx, "new-session", "-d", "-s", session, "-n", statepath.Name, "sleep", "600"); err != nil {
+		t.Fatal(err)
+	}
+	cleanupTmuxWorkspace(t, w)
+	w.tmuxPath = wrapper
+	w.tmuxSession = session
+	w.tmuxMarshalWin = session + ":" + statepath.Name
+	t.Setenv("TMUX", sock+",1,0")
+	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
+	for _, args := range [][]string{{"init", "-q"}, {"-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "--allow-empty", "-qm", "base"}} {
+		c := exec.Command("git", args...)
+		c.Dir = w.workDir
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("%s %v", out, err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(w.workDir, ".git", "info", "exclude"), []byte(statepath.DirName+"/\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return w
+}
+
+// Launch returns before a worker necessarily produces output. Evidence tests
+// must observe the fixture's output before asking StopAll to cancel it.
+func waitForTmuxOutput(t *testing.T, pane, want string) {
+	t.Helper()
+	deadline := time.Now().Add(ptyWait(3 * time.Second))
+	var out string
+	for {
+		// Each capture has its own bound: a capture cut off by the wait's
+		// deadline failed with "signal: killed" and hid the pane's text.
+		ctx, cancel := context.WithTimeout(context.Background(), ptyWait(2*time.Second))
+		captured, err := tmux.CapturePane(ctx, pane)
+		cancel()
+		if err == nil {
+			out = captured
+			if strings.Contains(out, want) {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			if err != nil {
+				t.Fatalf("pane %s missing %q (last capture: %v); last text: %q", pane, want, err, out)
+			}
+			t.Fatalf("pane %s missing %q: %q", pane, want, out)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// waitForTmuxOutputAbsent polls until the pane no longer contains want.
+func waitForTmuxOutputAbsent(t *testing.T, pane, want string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), ptyWait(3*time.Second))
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		out, err := tmux.CapturePane(ctx, pane)
+		if err != nil {
+			t.Fatalf("capture %s waiting for %q to disappear: %v", pane, want, err)
+		}
+		if !strings.Contains(out, want) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("pane %s still contains %q: %q", pane, want, out)
+		case <-ticker.C:
+		}
+	}
+}
+
+func assertNativePaneInput(t *testing.T, ctx context.Context, pane, want string) {
+	t.Helper()
+	out, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", pane, "#{pane_input_off}")
+	if err != nil || strings.TrimSpace(string(out)) != want {
+		t.Fatalf("pane_input_off = %q, want %s: %v", out, want, err)
+	}
+}
 
 func TestInteractiveTmuxNormalCompletionReapsDescendants(t *testing.T) {
 	w := realTmuxWorkspace(t)
@@ -108,69 +219,6 @@ func TestProviderCleanupResetsShortcutBeforeRemoval(t *testing.T) {
 	}
 }
 
-func TestTaskTmuxNormalCompletionReapsDescendants(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
-	for _, mode := range []string{"native", "governed-runner"} {
-		t.Run(mode, func(t *testing.T) {
-			w := realTmuxWorkspace(t)
-			processcheck.CompletionWithin(t, 5*time.Second, func(script string) error {
-				var inner driver.Driver = driver.Native{Provider: "test", Binary: "/bin/sh", Args: func(driver.Request) []string { return []string{"-c", script} }, Parse: func([]byte) []marshal.CommandRecord { return nil }}
-				if mode == "governed-runner" {
-					inner = driver.Governed{Run: func(ctx context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
-						result, err := worker.New(time.Second, 50*time.Millisecond, 4096).Run(ctx, adapter.Command{Path: "/bin/sh", Args: []string{"-c", script}, Dir: req.Worktree})
-						if err == nil && result.ExitCode != 0 {
-							err = fmt.Errorf("exit %d", result.ExitCode)
-						}
-						return nil, err
-					}}
-				}
-				d := &tmuxTaskDriver{w: w, inner: inner}
-				h, err := d.Launch(context.Background(), realTaskRequest(t, w, "completion"))
-				if err != nil {
-					return err
-				}
-				_, err = d.Wait(context.Background(), h)
-				return err
-			})
-		})
-	}
-}
-
-func TestImportedTaskCompletionPreservesWorkspaceAndMarshalPanes(t *testing.T) {
-	w := realTmuxWorkspace(t)
-	ctx := context.Background()
-	if err := tmux.NewWindow(ctx, w.tmuxSession, "marshal-chat", w.workDir, nil, []string{"sleep", "600"}); err != nil {
-		t.Fatal(err)
-	}
-	before, err := tmux.ListPanes(ctx, w.tmuxSession)
-	if err != nil || len(before) != 2 {
-		t.Fatalf("panes before: %+v %v", before, err)
-	}
-	req := realTaskRequest(t, w, "imported")
-	req.Task.ImportedResult = &marshal.ImportedResult{TaskID: "TASK-cli", BaseCommit: req.Task.BaseCommit, ResultCommit: req.Task.BaseCommit}
-	d := &tmuxTaskDriver{w: w, inner: driver.Governed{Run: func(context.Context, driver.Request) ([]marshal.CommandRecord, error) { return nil, nil }}}
-	h, err := d.Launch(ctx, req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.tmuxMu.Lock()
-	count := len(w.tmuxActiveWins)
-	w.tmuxMu.Unlock()
-	if count != 0 {
-		t.Errorf("task with no terminal host created %d active pane records", count)
-	}
-	if _, err = d.Wait(ctx, h); err != nil {
-		t.Errorf("import completion: %v", err)
-	}
-	after, err := tmux.ListPanes(ctx, w.tmuxSession)
-	if err != nil || !reflect.DeepEqual(before, after) {
-		t.Fatalf("protected panes changed: before=%+v after=%+v err=%v", before, after, err)
-	}
-	if files, _ := filepath.Glob(filepath.Join(w.workDir, statepath.DirName, "tmux-panes", "*.json")); len(files) != 0 {
-		t.Fatalf("pane records for unhosted task: %v", files)
-	}
-}
-
 func TestProviderKeyAfterWindowClosesHasNoDeadTarget(t *testing.T) {
 	for _, provider := range []string{"codex", "claude", "opencode", "agy"} {
 		t.Run(provider, func(t *testing.T) {
@@ -243,4 +291,39 @@ func tableKeyBinding(ctx context.Context, table, key string) ([]byte, error) {
 		}
 	}
 	return []byte(strings.Join(lines, "\n")), nil
+}
+
+func TestNativeHostOptionFailuresAbortLaunch(t *testing.T) {
+	for _, option := range []string{"remain-on-exit", "select-pane"} {
+		t.Run(option, func(t *testing.T) {
+			bin, log, _ := setupFakeTmuxWithDeadFile(t)
+			original := bin + "-original"
+			if err := os.Rename(bin, original); err != nil {
+				t.Fatal(err)
+			}
+			script := "#!/bin/sh\ncase \"$1\" in set-option|select-pane) case \"$*\" in *" + option + "*) exit 1;; esac;; esac\nexec " + original + " \"$@\"\n"
+			if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			w := NewWorkspace(nil, "project", "session")
+			w.workDir = t.TempDir()
+			w.tmuxSession = fixtureTmuxNamespace(t, w.providerRoot())
+			w.tmuxPath = bin
+			if _, err := w.runNativeAgentInTmux(context.Background(), nativeLaunchOperator, "test", "Test", w.workDir, "/bin/sh", []string{"-c", "touch worker-started; sleep 30"}, nil, nil, nil, nil, nil, nil, nil); err == nil {
+				t.Fatal("host option failure was ignored")
+			} else {
+				t.Logf("host rejection: %v", err)
+			}
+			if len(w.tmuxActiveWins) != 0 {
+				t.Fatal("failed host was registered")
+			}
+			if _, err := os.Stat(filepath.Join(w.workDir, "worker-started")); !os.IsNotExist(err) {
+				t.Fatalf("worker started despite failed host: %v", err)
+			}
+			data, err := os.ReadFile(log)
+			if err != nil || !strings.Contains(string(data), "kill-pane") {
+				t.Fatalf("failed host was not removed: %s %v", data, err)
+			}
+		})
+	}
 }

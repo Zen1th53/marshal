@@ -593,7 +593,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 			}
 		}
 		// This entry point serves operator commands, startup sessions and conversation selection.
-		// Runtime-dispatched workers instead enter tmuxTaskDriver.Launch.
+		// Runtime-dispatched workers instead enter app.NativeTaskDriver.
 		return w.runNativeAgentInTmux(ctx, nativeLaunchOperator, provider, label, root, binary, args, briefingEnv, dir, watch, peers, chStream, view, briefingNotes, isChat)
 	}
 
@@ -1091,30 +1091,31 @@ func inferStateFromTitle(title string) string {
 	}
 }
 
+// trustedTerminalRelayBinary resolves the program that shows a session the
+// owner opened, independently of the provider's PATH. Project executables must
+// never become trusted relay code. Workers do not use it.
+func trustedTerminalRelayBinary() (string, error) {
+	for _, path := range []string{"/usr/bin/socat", "/bin/socat", "/opt/homebrew/bin/socat", "/usr/local/bin/socat"} {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			continue
+		}
+		info, err := os.Stat(resolved)
+		if err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0022 == 0 && info.Mode().Perm()&0111 != 0 {
+			return resolved, nil
+		}
+	}
+	return "", fmt.Errorf("trusted terminal relay unavailable")
+}
+
 // hostRelayCommand is the command a hosting pane runs to show the terminal
 // behind socket.
 func hostRelayCommand(ctx context.Context, socket string) ([]string, error) {
-	relay, err := app.TrustedTerminalRelayBinary()
+	relay, err := trustedTerminalRelayBinary()
 	if err != nil {
 		return nil, err
 	}
 	argv := []string{relay, "STDIO,raw,echo=0", "UNIX-CONNECT:" + socket}
-	if view, ok := ctx.Value(taskRelayViewKey{}).(taskRelayView); ok {
-		// A governed task can host more than one process; retain all relay output.
-		path := filepath.Join(view.root, statepath.DirName, "evidence", view.id+"-relay-latest.txt")
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			if _, err := writeRuntimeEvidence(view.root, view.id+"-relay", "", runtimeEvidenceMeta{
-				LaunchID: view.id,
-				Event:    "relay-bootstrap",
-				Source:   "tmux-relay",
-			}); err != nil {
-				return nil, err
-			}
-		} else if err != nil {
-			return nil, err
-		}
-		argv = taskRelayCommand(relay, socket, view.root, view.id)
-	}
 	return argv, nil
 }
 
@@ -1300,21 +1301,7 @@ func (w *Workspace) runNativeAgentInTmux(
 	var workerHandle *driver.Handle
 	var sessionReference processgroup.Reference
 	var hostedPane string
-	if w.executionHost != nil {
-		request := app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: agentID, Name: winName, Provider: provider, Binary: binary, Args: args, Env: briefingEnv, Origin: origin}
-		if isChat {
-			command, err := confineMarshalCommandFor(ctx, provider, root, policy, marshalChatCommand(binary, args))
-			if err != nil {
-				return "", marshalNotStarted(provider, err)
-			}
-			request.Command = command
-		}
-		hosted, err := w.executionHost.NativeTransport().LaunchNativeWindow(ctx, request)
-		if err != nil {
-			return "", err
-		}
-		hostedPane, workerHandle, sessionReference = hosted.Pane, hosted.Handle, hosted.Supervisor
-	} else if isChat {
+	if isChat {
 		command := marshalChatCommand(binary, args)
 		var err error
 		command, err = confineMarshalCommandFor(ctx, provider, root, policy, command)
@@ -1905,12 +1892,186 @@ func (w *Workspace) returnFromExitedAgent(ctx context.Context, agent *activeTmux
 	_, _ = tmux.RunCommand(ctx, "if-shell", "-t", tmux.SessionWindow(session, agent.windowID), "-F", "#{window_active}", fmt.Sprintf("select-window -t %q", tmux.SessionWindow(session, control)))
 }
 
+// saveAgentRecord writes the record of a window the owner opened.
+func saveAgentRecord(root, session string, a *activeTmuxAgent) error {
+	record := agentRecord{Namespace: statepath.DirName, LaunchOrigin: a.launchOrigin, ExecutionRunID: a.executionRunID, CanonicalTaskID: a.canonicalTaskID, RunID: a.runID, Project: tmux.ProjectHash(root), Session: session, ID: a.id, Role: a.role, TaskID: a.taskID, Provider: a.provider, Label: a.label, Window: a.window, Pane: a.paneID, PanePID: a.pid, Supervisor: a.supervisor, Outcome: a.state}
+	if a.briefingDir != nil && a.briefingDir.codexRule != "" {
+		record.CodexRule = filepath.Base(a.briefingDir.codexRule)
+	}
+	return app.SaveNativeAgentRecord(root, session, record)
+}
+func (w *Workspace) stopAgent(a *activeTmuxAgent) error {
+	w.tmuxMu.Lock()
+	a = copyAgentLocked(a)
+	w.tmuxMu.Unlock()
+	if a.hostOwned {
+		return w.stopWorker(a.id)
+	}
+	if a.role == "marshal-chat" {
+		return fmt.Errorf("Marshal chat cannot be stopped as a worker")
+	}
+	if a.driver != nil && a.handle != nil {
+		return a.driver.Cancel(a.handle)
+	}
+	return driver.StopRecovered(a.supervisor)
+}
+func (w *Workspace) retainAndCloseAgent(ctx context.Context, a *activeTmuxAgent, root, outcome string) error {
+	if a.hostOwned {
+		// Its transport keeps the output and the record of a worker.
+		return nil
+	}
+	w.revokeProposalMCP(a)
+	a.cleanupMu.Lock()
+	if a.cleaned {
+		a.cleanupMu.Unlock()
+		return nil
+	}
+	if a.cleaning {
+		a.cleanupMu.Unlock()
+		return fmt.Errorf("cleanup for %s is already in flight", a.id)
+	}
+	a.cleaning = true
+	a.cleanupMu.Unlock()
+	defer func() { a.cleanupMu.Lock(); defer a.cleanupMu.Unlock(); a.cleaning = false }()
+	w.tmuxMu.Lock()
+	pane, id := a.paneID, a.id
+	runID := a.runID
+	if runID == "" {
+		runID = a.executionRunID
+	}
+	launchID := a.mcpLaunchID
+	if launchID == "" {
+		launchID = a.paneID
+	}
+	actor := a.provider
+	w.tmuxMu.Unlock()
+	if strings.TrimSpace(pane) == "" {
+		return fmt.Errorf("agent %s has no pane target", id)
+	}
+	evidence, err := tmux.CapturePaneJoined(ctx, pane)
+	missing := false
+	if err != nil {
+		// A failed capture alone is not proof of death. Only a successful
+		// inventory can retire an absent immutable pane without new evidence.
+		panes, listErr := tmux.ListPanes(ctx, w.tmuxSession)
+		if listErr != nil {
+			return fmt.Errorf("capture evidence for %s: %w", id, err)
+		}
+		missing = true
+		for _, p := range panes {
+			if p.PaneID == pane {
+				missing = false
+				break
+			}
+		}
+		if !missing {
+			return fmt.Errorf("capture evidence for %s: %w", id, err)
+		}
+	} else {
+		if _, err = writeRuntimeEvidence(root, id, evidence, runtimeEvidenceMeta{
+			RunID:    runID,
+			LaunchID: launchID,
+			Event:    "agent-retain:" + outcome,
+			Source:   "tmux-identity",
+			Actor:    actor,
+		}); err != nil {
+			return fmt.Errorf("retain evidence for %s: %w", id, err)
+		}
+	}
+	w.tmuxMu.Lock()
+	a.state = outcome
+	snapshot, session := copyAgentLocked(a), w.tmuxSession
+	w.tmuxMu.Unlock()
+	err = saveAgentRecord(root, session, snapshot)
+	if err != nil {
+		return fmt.Errorf("record stop/completion for %s: %w", id, err)
+	}
+	// Route ended provider shortcuts through the centre's normal launcher.
+	// The same project table is used by the centre, chat and native panes.
+	if key := providerFKey(a.provider); key != "" && id == a.provider {
+		w.tmuxMu.Lock()
+		target := w.marshalTarget()
+		w.tmuxMu.Unlock()
+		if err = tmux.BindWindowKey(ctx, target, statepath.Name+"-keys-"+tmux.ProjectHash(root), key, "send-keys", "-t", target, key); err != nil {
+			return fmt.Errorf("reset provider shortcut for %s: %w", id, err)
+		}
+	}
+	if !missing {
+		if err = tmux.KillPane(ctx, pane); err != nil {
+			return err
+		}
+	}
+	a.cleanupMu.Lock()
+	a.cleaned = true
+	a.cleanupMu.Unlock()
+	w.tmuxMu.Lock()
+	if w.tmuxActiveWins[id] == a {
+		delete(w.tmuxActiveWins, id)
+	}
+	cancel := a.cancel
+	w.tmuxMu.Unlock()
+	cleanupMarshalMCP(a.briefingDir)
+	if missing && cancel != nil {
+		cancel()
+	}
+	if missing {
+		w.RecordActivity(fmt.Sprintf("%s pane closed externally; earlier evidence retained.", id))
+	}
+	return nil
+}
+
+// showWorkers puts the running workers, which have no window, where the
+// commands and views of this package look for them.
+func (w *Workspace) showWorkers(workers []app.NativeTaskView, survivors []agentRecord) (changed bool) {
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	if w.tmuxActiveWins == nil {
+		w.tmuxActiveWins = make(map[string]*activeTmuxAgent)
+	}
+	shown := map[string]bool{}
+	show := func(r agentRecord) *activeTmuxAgent {
+		shown[r.ID] = true
+		a := w.tmuxActiveWins[r.ID]
+		if a == nil || a.supervisor != r.Supervisor {
+			a = &activeTmuxAgent{}
+			w.tmuxActiveWins[r.ID] = a
+		}
+		changed = changed || a.state != r.Outcome
+		a.hostOwned, a.readOnly = true, true
+		a.id, a.role, a.launchOrigin = r.ID, r.Role, r.LaunchOrigin
+		a.taskID, a.provider, a.runID, a.label, a.state = r.TaskID, r.Provider, r.RunID, r.Label, r.Outcome
+		a.supervisor, a.executionRunID, a.canonicalTaskID = r.Supervisor, r.ExecutionRunID, r.CanonicalTaskID
+		return a
+	}
+	for _, r := range survivors {
+		show(r)
+	}
+	for _, view := range workers {
+		a := show(view.Record)
+		a.driver, a.handle = view.Driver, view.Handle
+	}
+	for id, a := range w.tmuxActiveWins {
+		if a.hostOwned && !shown[id] {
+			delete(w.tmuxActiveWins, id)
+			changed = true
+		}
+	}
+	return changed
+}
+
 // StopAllWorkers terminates all worker agent windows and process groups while keeping MARSHAL intact.
 // Decision 9: One key stops all workers but never the Marshal (and never the Marshal planning chat).
 func (w *Workspace) StopAllWorkers(ctx context.Context) string {
 	w.cancelGovernedDispatches()
 	w.governedDispatchWG.Wait()
-	if !w.isTmuxActive() {
+	w.tmuxMu.Lock()
+	workers := false
+	for _, agent := range w.tmuxActiveWins {
+		workers = workers || agent.hostOwned
+	}
+	w.tmuxMu.Unlock()
+	// Only sessions in a window need tmux to be stopped.
+	if !workers && !w.isTmuxActive() {
 		return "No active tmux session."
 	}
 	w.tmuxMu.Lock()
@@ -1971,14 +2132,16 @@ func (w *Workspace) StopAllWorkers(ctx context.Context) string {
 	return fmt.Sprintf("Stopped all worker sessions (%s). MARSHAL remains active.", strings.Join(stopped, ", "))
 }
 
+// activeWorkerAgentLocked is the session a view command acts on. Workers have
+// no window to show.
 func (w *Workspace) activeWorkerAgentLocked() *activeTmuxAgent {
 	if w.nativeProvider != "" {
-		if a, ok := w.tmuxActiveWins[w.nativeProvider]; ok && a.role != "marshal-chat" {
+		if a, ok := w.tmuxActiveWins[w.nativeProvider]; ok && a.role != "marshal-chat" && a.paneID != "" {
 			return a
 		}
 	}
 	for _, a := range w.tmuxActiveWins {
-		if a.role != "marshal-chat" {
+		if a.role != "marshal-chat" && a.paneID != "" {
 			return a
 		}
 	}
@@ -2179,7 +2342,7 @@ func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (
 	var active *activeTmuxAgent
 	var candidates []*activeTmuxAgent
 	for _, a := range w.tmuxActiveWins {
-		if a.role == "marshal-chat" || a.launchOrigin == nativeLaunchOperator {
+		if a.role == "marshal-chat" || a.launchOrigin == nativeLaunchOperator || a.paneID == "" {
 			continue
 		}
 		if len(args) > 0 {

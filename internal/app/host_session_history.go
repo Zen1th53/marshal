@@ -127,6 +127,16 @@ func (h *ExecutionHost) listConversations(ctx context.Context, limit int) (*cont
 		kept[source{providerspec.Canonical(n.Provider), n.SourceID}] = n
 	}
 	list := &control.SessionList{Sessions: []control.SessionEntry{}}
+	for _, u := range inventory.Unread {
+		name, why := u.Provider, "could not be read"
+		if spec, ok := providerspec.Lookup(name); ok {
+			name = spec.Name
+		}
+		if u.NoGrant {
+			why = "may not be read yet"
+		}
+		list.Notes = append(list.Notes, control.Text(name+" history "+why))
+	}
 	for _, c := range sessions.Conversations() {
 		entry, said, err := sessions.entry(ctx, c)
 		if err != nil {

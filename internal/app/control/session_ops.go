@@ -703,6 +703,15 @@ type PlanStep struct {
 // owner has to say.
 type MessageQueue struct {
 	Messages []QueuedMessage
+	// Limit is set while the messages wait for the provider's limit.
+	Limit *QueueLimit `json:",omitempty"`
+}
+
+// QueueLimit is a limit that the provider has reached. What waits goes out once
+// after Until. Without Until the reset is not known, and it waits for the owner.
+// SendQueuedNow tries at once in both cases.
+type QueueLimit struct {
+	Until *time.Time `json:",omitempty"`
 }
 
 // QueuedMessage is a message on its way.
@@ -883,6 +892,8 @@ type Attachment struct {
 type SessionList struct {
 	Sessions []SessionEntry
 	More     bool
+	// Notes say what is not in the list and why, one short line each.
+	Notes []Text `json:",omitempty"`
 }
 
 // SessionEntry is one conversation of the project.

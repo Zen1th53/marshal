@@ -48,7 +48,7 @@ type Workspace struct {
 	executionHost       *app.ExecutionHost
 	checkCheckoutNotice sync.Once
 	hostTaskObserver    sync.Once
-	hostTaskIDs         map[string]bool
+	workerList          workerList
 	// deferredResume runs the start-up drain of saved chat orders once;
 	// deferredRecover settles what a stopped process left claimed, once,
 	// before any order is claimed.
@@ -1411,6 +1411,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// Typed text on the Board is never run as Board keys, and it cancels
 	// any question a key asked (board_typing.go).
 	if w.ignoreRepeatedYes(event) {
+		return false
+	}
+	// The text of a waiting message is typed as fast as any other, and none
+	// of it answers a card.
+	if c := w.consoleMount; c != nil && c.delivery.editor != nil && w.consoleDeliveryKey(event) {
+		w.renderFullView()
 		return false
 	}
 	// An armed inbox may own a typed ID or return note, including paste.

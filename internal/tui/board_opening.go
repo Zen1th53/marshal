@@ -77,6 +77,7 @@ var openingActiveRun = func(ctx context.Context, w *Workspace) bool {
 // first paint is the ordinary first-use body (or the static wordmark while the
 // launch check runs). It never blocks the first paint.
 func (w *Workspace) startOpening(ctx context.Context) {
+	w.openDefaultConsole(ctx)
 	if !w.openingEligible(ctx) {
 		w.opening.mu.Lock()
 		w.opening.active, w.opening.done = false, true

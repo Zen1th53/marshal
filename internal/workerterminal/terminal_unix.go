@@ -58,9 +58,9 @@ func Attach(ctx context.Context, cmd *exec.Cmd) (func(), error) {
 		os.RemoveAll(dir)
 		return fail(err)
 	}
-	// The host opens the pane (tmux) before the relay in it connects; on a
-	// slow host that alone can take many seconds, and a relay that missed
-	// the accept left the worker's terminal undrained. Bounded, not short.
+	// The host opens its terminal before the relay in it connects; on a slow
+	// computer that alone can take many seconds, and a relay that missed the
+	// accept left the session's terminal undrained. Bounded, not short.
 	listener.SetDeadline(time.Now().Add(acceptTimeout))
 	var mu sync.Mutex
 	var connection net.Conn

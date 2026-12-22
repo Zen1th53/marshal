@@ -244,6 +244,10 @@ func (w *Workspace) conversationRows(list *control.SessionList) []PaletteAction 
 	if list.More {
 		rows = append(rows, PaletteAction{ID: "sessions.more", Category: "more", Title: "Older conversations are not shown", Disabled: true, Reason: "The list has the newest ones."})
 	}
+	for i, note := range list.Notes {
+		text := chattransport.OneLine(string(note), 200)
+		rows = append(rows, PaletteAction{ID: fmt.Sprintf("sessions.note/%d", i), Category: "note", Title: text, Disabled: true, Reason: text})
+	}
 	if refused != "" {
 		rows = append(rows, PaletteAction{ID: "sessions.refused", Category: "note", Title: refused, Disabled: true, Reason: refused})
 	}
@@ -272,11 +276,12 @@ func conversationTime(at, now time.Time) string {
 }
 
 func conversationText(list *control.SessionList) string {
-	if len(list.Sessions) == 0 {
-		return "This project has no conversation yet."
-	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Conversations of this project (%d):\n", len(list.Sessions))
+	if len(list.Sessions) == 0 {
+		b.WriteString("This project has no conversation yet.\n")
+	} else {
+		fmt.Fprintf(&b, "Conversations of this project (%d):\n", len(list.Sessions))
+	}
 	for _, s := range list.Sessions {
 		state := conversationTime(s.UpdatedAt, time.Now())
 		if s.Open != nil && *s.Open {
@@ -288,6 +293,9 @@ func conversationText(list *control.SessionList) string {
 	}
 	if list.More {
 		b.WriteString("  Older conversations are not shown.\n")
+	}
+	for _, note := range list.Notes {
+		fmt.Fprintf(&b, "  %s\n", chattransport.OneLine(string(note), 200))
 	}
 	return b.String()
 }

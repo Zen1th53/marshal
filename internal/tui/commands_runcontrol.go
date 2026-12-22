@@ -350,18 +350,16 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 // liveWorker is one task worker whose process is proven to run now.
 type liveWorker struct {
 	app.NativeAgentRecord
-	hosted bool // this process's host runs it
+	owned bool // this process runs it
 }
 
 // liveWorkers lists the task workers of this project that run now: the ones
-// the host in this process runs, then every recorded one whose exact process
-// is still there. A process ID used again by another program never matches.
+// this process runs, then every recorded one whose exact process is still
+// there. A process ID used again by another program never matches.
 func (w *Workspace) liveWorkers() []liveWorker {
 	var out []liveWorker
-	if w.executionHost != nil {
-		for _, task := range w.executionHost.NativeTransport().Tasks() {
-			out = append(out, liveWorker{task.Record, true})
-		}
+	for _, task := range w.workerTransport().Tasks() {
+		out = append(out, liveWorker{task.Record, true})
 	}
 	root := w.providerRoot()
 	if root == "" {
@@ -387,16 +385,17 @@ func (w *Workspace) stopsWorkers() bool {
 	return w.executionHost != nil || w.executionClient == nil && (w.runtime == nil || w.runtime.IsLifecycleOwner())
 }
 
-// stopWorkers ends the workers: a hosted one through its host, any other by
-// its recorded process, checked again right before the signal.
+// stopWorkers ends the workers: one of this process through the transport that
+// runs it, which knows then that the owner stopped it, any other by its
+// recorded process, checked again right before the signal.
 func (w *Workspace) stopWorkers(ctx context.Context, workers []liveWorker) error {
 	if !w.stopsWorkers() {
 		return nil
 	}
 	var failures error
 	for _, worker := range workers {
-		if worker.hosted {
-			if found, err := w.executionHost.NativeTransport().StopTask(ctx, worker.ID); found || err != nil {
+		if worker.owned {
+			if found, err := w.workerTransport().StopTask(ctx, worker.ID); found || err != nil {
 				failures = errors.Join(failures, err)
 				continue
 			}
