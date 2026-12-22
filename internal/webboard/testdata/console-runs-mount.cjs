@@ -26,6 +26,7 @@ function board() {
   env.Element.prototype.ownerDocument = env.document;
   env.Element.prototype.scrollIntoView = function () {};
   env.Element.prototype.dataset = {};
+  env.clearInterval ||= () => {};
   const reads = [], loads = [];
   env.loadRuns = async () => {
     loads.push("module");

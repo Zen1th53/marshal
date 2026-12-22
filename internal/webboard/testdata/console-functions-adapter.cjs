@@ -80,6 +80,7 @@ function board() {
     key(key, extra = {}) { return this.dispatchEvent({type: "keydown", bubbles: true, key, ...extra}); }
     type(value) { this.value = value; this.dispatchEvent({type: "input", bubbles: true}); }
     click() { if (!this.disabled) return this.dispatchEvent({type: "click", bubbles: true}); }
+    setSelectionRange() {}
     focus() { document.activeElement = this; this.dispatchEvent({type: "focus"}); }
     showModal() { assert.ok(!this.open); this.open = true; }
     close() { this.open = false; }
