@@ -30,8 +30,11 @@ type Descriptor struct {
 	// them, never the Marshal or a worker.
 	OwnerOnly bool   `json:"ownerOnly,omitempty"`
 	Help      string `json:"help"`
-	get       func(marshal.Settings) string
-	set       func(*marshal.Settings, string) error
+	// Policy says who decides the setting and how its values compare. It comes
+	// from the registry and is not part of the JSON.
+	Policy Policy `json:"-"`
+	get    func(marshal.Settings) string
+	set    func(*marshal.Settings, string) error
 }
 
 func field[T ~string | ~int | ~int64](key, kind, units string, values []string, ptr func(*marshal.Settings) *T) Descriptor {
@@ -223,6 +226,7 @@ func Catalogue() []Descriptor {
 		rows[i].OwnerOnly = OwnerOnlyKey(rows[i].Key)
 		rows[i].Advanced = AdvancedKey(rows[i].Key)
 	}
+	attachPolicies(rows)
 	return rows
 }
 

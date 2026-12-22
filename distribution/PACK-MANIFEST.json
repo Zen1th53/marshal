@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "fbd21fd7b553916090894449979ee83eb970dfa15b642adaaba603157263dc8b",
-      "bytes": 47751
+      "sha256": "623655695ffcfdb3f42d81c5a4b266aeaf7631c32df0122c98f3a028dfdaaea2",
+      "bytes": 49758
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -2123,6 +2123,11 @@
       "path": "internal/app/control_settings.go",
       "sha256": "77df143685a35d07e134042c1afaaf378f9d1189a399ed3bf1f9e56143e866be",
       "bytes": 3687
+    },
+    {
+      "path": "internal/app/control_settings_registry_test.go",
+      "sha256": "a47c31dfcff275ba5b076f5c6936f1e0d9af4273793474ca816808d3803f9b5a",
+      "bytes": 1429
     },
     {
       "path": "internal/app/credential_auto_default.go",
@@ -13291,8 +13296,8 @@
     },
     {
       "path": "internal/settingscatalog/catalog.go",
-      "sha256": "dec69ab451ffd413d4823e6c17ad3ec465890d3f7ac6c623c310f0d3d252d9de",
-      "bytes": 16399
+      "sha256": "8498455e114c8083ab897acd94bd453714d16185cf2647454446ebdb793c1e7b",
+      "bytes": 16569
     },
     {
       "path": "internal/settingscatalog/catalog_default.go",
@@ -13383,6 +13388,16 @@
       "path": "internal/settingscatalog/presets.go",
       "sha256": "40c49793615806d26c3ae554dac98e56cd11d9290fd01af7e50f3e6fd10e8f67",
       "bytes": 1600
+    },
+    {
+      "path": "internal/settingscatalog/registry.go",
+      "sha256": "59ff01a173fae19049e1bf37a9d3654db2501f7fdac7bdb094144e33c4db77b4",
+      "bytes": 8577
+    },
+    {
+      "path": "internal/settingscatalog/registry_test.go",
+      "sha256": "606ba40a437a2fd32074a0d511cae28232e3debca02bd4a1d5e2075462d3ae7d",
+      "bytes": 16562
     },
     {
       "path": "internal/settingscatalog/view.go",
