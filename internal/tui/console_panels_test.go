@@ -272,9 +272,29 @@ func TestConsolePanelsLogsClockSourceAndWholeLine(t *testing.T) {
 	old := time.Local
 	time.Local = time.FixedZone("UTC+5", 5*3600)
 	t.Cleanup(func() { time.Local = old })
-	w, cp, path := consolePanelsWorkspace(t)
+	w, src := boardWorkspace(t)
+	t.Cleanup(w.Close)
+	path := filepath.Join(t.TempDir(), "preferences.json")
+	cp := w.newConsolePanels(nil)
+	cp.prefsPath = func() (string, error) { return path, nil }
 	consolePanelsAdvancedOn(t, path)
 	ctx := t.Context()
+	// Publish the run again with its events as the store returns them.
+	src.mu.Lock()
+	for i := range src.events {
+		src.events[i].At = src.events[i].At.UTC()
+	}
+	src.mu.Unlock()
+	p := newMarshalPanel("R-7f3a", "codex", fakeRun(), "running")
+	w.boardFeed.mu.Lock()
+	w.boardFeed.runID = ""
+	w.boardFeed.mu.Unlock()
+	evs, _, _, err := w.boardFeed.read(ctx, src, p.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Board = w.projectBoard(p, evs)
+	w.setMarshalPanel(p)
 	w.addNote("Architecture review opened.", false)
 	const result = "Build finished: order-1 changed roman.py, test_roman.py on branch marshal/order-1 · your check passed. Next: merge it (/marshal merge order-1). A review first is optional. The architecture was not checked at the very end."
 	w.addNote(result, false)
@@ -309,7 +329,7 @@ func TestConsolePanelsLogsClockSourceAndWholeLine(t *testing.T) {
 		}
 	}
 	if len(shown) == 0 || !regexp.MustCompile(`build ─+ \d`).MatchString(text) || !regexp.MustCompile(`arch ─+ \d`).MatchString(text) {
-		t.Fatalf("clocks %v or sources are wrong:\n%s", shown, text)
+		t.Errorf("clocks %v or sources are wrong:\n%s", shown, text)
 	}
 	for range len(b.Activity) {
 		if strings.Contains(text, "› ") && strings.Contains(text[strings.Index(text, "› "):], "Build finished") {

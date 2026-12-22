@@ -15856,8 +15856,8 @@
     },
     {
       "path": "internal/tui/board/console/panels_render.go",
-      "sha256": "0afbf5a75045a0b001e8ea382b780bdfa74775400a4066b7ec466323cc2d7a7f",
-      "bytes": 7803
+      "sha256": "c5b05399a194f4b03874619a61d3cffe350c159bc70bd6c9272e7cb497e42d5a",
+      "bytes": 8028
     },
     {
       "path": "internal/tui/board/console/panels_snapshot.go",
@@ -17391,8 +17391,13 @@
     },
     {
       "path": "internal/tui/console_panels_test.go",
-      "sha256": "c974147d409b7709ff711349f340f9a99c22de5c4f8b4d95996f280b77cd2aac",
-      "bytes": 19065
+      "sha256": "91a643d9a9c8ee52cf42b324fd9e1fe46fc6dfa6fc3826a3b095855a86baed09",
+      "bytes": 19677
+    },
+    {
+      "path": "internal/tui/console_reviews_merge_test.go",
+      "sha256": "7b10a706d561ce8a1d677c408abf95f3dcbcd2cde72d8887152b0c15564c79ad",
+      "bytes": 4144
     },
     {
       "path": "internal/tui/console_run_identity_test.go",

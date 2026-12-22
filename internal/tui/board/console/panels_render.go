@@ -107,8 +107,15 @@ func (b *panelBody) logRows(l panelLogs) {
 		if !e.at.IsZero() {
 			fields += "  " + e.at.Format("2006-01-02 15:04:05")
 		}
-		if fields != "" {
-			b.row("    "+strings.TrimSpace(fields), statusMuted)
+		if fields = strings.TrimSpace(fields); fields != "" {
+			// One row where it fits, as the panel always showed it.
+			rows := []string{fields}
+			if uniseg.StringWidth(fields) > b.width-4 {
+				rows = wrap(fields, b.width-4)
+			}
+			for _, row := range rows {
+				b.row("    "+row, statusMuted)
+			}
 		} else if e.detail == "" {
 			b.row("    no further fields", statusMuted)
 		}
