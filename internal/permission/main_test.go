@@ -4,10 +4,10 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
-// TestMain keeps tests off the caller's tmux server: TMUX is scrubbed,
-// TMUX_TMPDIR is private, and a guard tmux on PATH refuses server-wide
-// commands that carry no explicit socket.
-func TestMain(m *testing.M) { os.Exit(tmuxtest.Main(m)) }
+// TestMain keeps tests away from tmux: TMUX is removed, TMUX_TMPDIR is
+// private, and the tmux on PATH is a stand-in that fails the package when
+// anything calls it.
+func TestMain(m *testing.M) { os.Exit(tmuxshim.Main(m)) }
