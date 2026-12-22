@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // Marshal 1.0.x kept no journal of its conversations. Its binding names only the
@@ -95,5 +97,21 @@ func (w *Workspace) openKeptChat(ctx context.Context) (string, error) {
 	case b.continuesEarlier():
 		return "The earlier conversation is open already.", nil
 	}
-	return w.changeConversation(ctx, w.earlierChatID(root, *b.Earlier), control.ResumeSession{}, "The earlier conversation is open.")
+	out, err := w.changeConversation(ctx, w.earlierChatID(root, *b.Earlier), control.ResumeSession{}, "The earlier conversation is open.")
+	return out, keptChatRefused(err)
+}
+
+// keptChatRefused shows the owner the reason of openEarlierChatLocked. It comes
+// back from the background Marshal as text, behind the word for its kind.
+func keptChatRefused(err error) error {
+	if err == nil {
+		return nil
+	}
+	for _, kind := range []error{model.ErrUnavailable, model.ErrConflict, model.ErrNotFound} {
+		reason, ok := strings.CutPrefix(err.Error(), kind.Error()+": ")
+		if ok && reason != "" && !strings.ContainsAny(reason, "\r\n") && !strings.Contains(reason, ": ") {
+			return plainSentence(strings.ToUpper(reason[:1])+reason[1:], err)
+		}
+	}
+	return err
 }
