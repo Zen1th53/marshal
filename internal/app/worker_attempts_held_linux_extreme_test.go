@@ -23,7 +23,7 @@ func realHeldFixture(t *testing.T) (launchFixture, *NativeTransport, string) {
 	root := t.TempDir()
 	n := newHostNativeTransport(&Runtime{})
 	t.Cleanup(func() { _ = n.Close() })
-	wrapped := n.TaskDriver(savedReplyWorker("synthetic reply"), NativeTaskOptions{Root: root, Windowless: true})
+	wrapped := n.TaskDriver(savedReplyWorker("synthetic reply"), NativeTaskOptions{Root: root})
 	if !driver.HoldsLaunch(wrapped) {
 		t.Fatal("the real worker is not held")
 	}

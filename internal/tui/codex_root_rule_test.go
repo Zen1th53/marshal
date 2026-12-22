@@ -333,56 +333,6 @@ func TestCodexProjectTrust(t *testing.T) {
 	}
 }
 
-// Opening Codex, and asking for it again while it runs, leaves one rule; it
-// survives Marshal's restart with the session and goes when that ends.
-func TestCodexRuleFollowsTmuxSession(t *testing.T) {
-	w := realTmuxWorkspace(t)
-	t.Setenv("CODEX_HOME", t.TempDir())
-	panes, err := tmux.ListPanes(t.Context(), w.tmuxSession)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(w.workDir, ".codex", "rules", codexRulePrefix+"1.rules")
-	ruleWrite(t, path, fmt.Sprintf("%s# marshal-pid=%d folders=2\n%s", codexRuleMarker, deadPID(t), marshal.CodexRootDenyRule()))
-	if err := saveAgentRecord(w.workDir, w.tmuxSession, &activeTmuxAgent{id: "codex", role: "worker", provider: "codex", paneID: panes[0].PaneID, pid: panes[0].PID, briefingDir: &briefingDir{codexRule: path}}); err != nil {
-		t.Fatal(err)
-	}
-	w.recoverSurvivingWorkers(w.workDir)
-	sweepCodexRules(w.workDir)
-	w.tmuxMu.Lock()
-	a := w.tmuxActiveWins["codex"]
-	w.tmuxMu.Unlock()
-	if a == nil || a.briefingDir == nil || a.briefingDir.codexRule != path {
-		t.Fatalf("the surviving session's rule was not taken over: %+v", a)
-	}
-	if _, _, exact, ok := readCodexRule(path); !ok || !exact {
-		t.Fatal("the surviving session lost its rule")
-	}
-	a.cancel()
-	<-a.doneChan
-	cleanupMarshalMCP(a.briefingDir)
-	ruleGone(t, filepath.Join(w.workDir, ".codex"))
-}
-
-// A chat that cannot be taken over is closed, and its rule goes with it.
-func TestCodexRuleGoesWithRetiredChat(t *testing.T) {
-	w := realTmuxWorkspace(t)
-	t.Setenv("CODEX_HOME", t.TempDir())
-	if err := saveChatBinding(w.workDir, chatBinding{Provider: "codex", Binary: "/bin/true"}); err != nil {
-		t.Fatal(err)
-	}
-	recordedCodexRule(t, w, "marshal-chat")
-	w.recoverSurvivingWorkers(w.workDir)
-	w.tmuxMu.Lock()
-	adopted := w.tmuxActiveWins["marshal-chat"]
-	w.tmuxMu.Unlock()
-	if adopted != nil {
-		adopted.cancel()
-		t.Fatal("the chat was adopted")
-	}
-	ruleGone(t, filepath.Join(w.workDir, ".codex"))
-}
-
 // With a shared execution host quitting leaves the chat open. Its rule stays
 // as long as the chat does and goes when the control centre's session ends.
 func TestCodexRuleStaysWithHostChat(t *testing.T) {

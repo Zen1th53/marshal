@@ -5,9 +5,6 @@
 #
 # Checked by "go test ./tools/tmux-allowlist". To see how each file uses tmux:
 # go run ./tools/tmux-allowlist -list
-internal/app/native_identity.go
-internal/app/native_task_transport.go
-internal/app/native_window_transport.go
 internal/bugreport/collect.go
 internal/bugreport/env.go
 internal/cli/control_center.go
@@ -34,13 +31,10 @@ internal/tui/chat_slash.go
 internal/tui/commands_egress.go
 internal/tui/commands_marshal.go
 internal/tui/commands_runcontrol.go
-internal/tui/host_task_transport.go
 internal/tui/marshal_architecture.go
 internal/tui/marshal_dock.go
 internal/tui/marshal_dock_pane_title.go
 internal/tui/marshal_manual.go
-internal/tui/marshal_mcp_default.go
-internal/tui/marshal_mcp_extreme.go
 internal/tui/marshal_proposal.go
 internal/tui/native_codex.go
 internal/tui/pane_status_tap.go
@@ -51,10 +45,8 @@ internal/tui/proposal_mcp_extreme.go
 internal/tui/proposal_order_extreme.go
 internal/tui/proposal_rebind_extreme.go
 internal/tui/quit_ask.go
-internal/tui/tmux_identity.go
 internal/tui/tmux_keys.go
 internal/tui/tmux_native.go
-internal/tui/tmux_state.go
 internal/tui/tmux_status.go
 internal/tui/trust_default.go
 internal/tui/webboard_lanes.go

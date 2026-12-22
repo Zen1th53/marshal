@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/workerlog"
 )
@@ -39,8 +41,7 @@ func workerAttemptID(ctx context.Context) string {
 	return id
 }
 
-// WorkerAttemptPath is where the record of one worker attempt is kept. Unlike
-// a pane record it exists for every worker, with or without a window.
+// WorkerAttemptPath is where the record of one worker attempt is kept.
 func WorkerAttemptPath(root, attemptID string) (string, error) {
 	name, ok := strings.CutPrefix(attemptID, workerAttemptPrefix)
 	if !ok || name == "" || strings.ContainsAny(name, `/\.`) {
@@ -133,6 +134,138 @@ func WorkerAttempts(root string) ([]NativeAgentRecord, error) {
 		func(r NativeAgentRecord) bool { return r.Role == "task" && r.AttemptID == "" })
 	slices.SortStableFunc(records, func(a, b NativeAgentRecord) int { return a.StartedAt.Compare(b.StartedAt) })
 	return records, errors.Join(failures...)
+}
+
+// workerEvidenceLimit is how much of the end of a worker's output is kept as
+// evidence. All that was saved stays in the attempt's own files.
+const workerEvidenceLimit = 256 << 10
+
+// savedOutputGroup is the folder with the saved output of every worker of a
+// task, or "" when the project has no state folder. The place and the names in
+// it are those of driver.LastAttempt.
+func savedOutputGroup(root, runID, taskID string) (string, error) {
+	if runID == "" || taskID == "" || !filepath.IsAbs(root) {
+		return "", nil
+	}
+	// The state folder is never created here: that is the project's own step.
+	if info, err := os.Lstat(statepath.Path(root)); errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	} else if err != nil {
+		return "", err
+	} else if !info.IsDir() {
+		return "", errors.New("the project's state folder is not a folder")
+	}
+	group := statepath.Path(root, workerOutputDir, workerOutputName(runID, taskID))
+	return group, statepath.CheckPath(root, group)
+}
+
+// savedOutputs lists the attempts saved in group: the number of the newest
+// one, and its folder when it was started at since or later.
+func savedOutputs(group string, since time.Time) (number int, dir string, err error) {
+	entries, err := os.ReadDir(group)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return 0, "", err
+	}
+	for _, entry := range entries {
+		text, rest, _ := strings.Cut(entry.Name(), "-")
+		n, err := strconv.Atoi(text)
+		if err != nil || n <= number || !entry.IsDir() {
+			continue
+		}
+		number, dir = n, ""
+		text, _, _ = strings.Cut(rest, "-")
+		// Saved times are in whole milliseconds.
+		if ms, err := strconv.ParseInt(text, 10, 64); err == nil && ms >= since.UnixMilli() {
+			dir = filepath.Join(group, entry.Name())
+		}
+	}
+	return number, dir, nil
+}
+
+// WorkerOutputFile is the file that holds the end of what the newest worker of
+// a task printed since the given time, or "" when nothing was saved. It can be
+// read while the worker runs. The text of a native worker in it is not masked.
+func WorkerOutputFile(root, runID, taskID string, since time.Time) string {
+	group, err := savedOutputGroup(root, runID, taskID)
+	if err != nil || group == "" {
+		return ""
+	}
+	_, dir, err := savedOutputs(group, since)
+	if err != nil || dir == "" {
+		return ""
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return ""
+	}
+	// Long output goes on in files named after their place in it.
+	file, last := "", int64(-1)
+	for _, entry := range entries {
+		at, stdout := strings.CutPrefix(entry.Name(), "stdout.")
+		offset, err := strconv.ParseInt(at, 10, 64)
+		if stdout && err == nil && offset > last {
+			file, last = filepath.Join(dir, entry.Name()), offset
+		}
+	}
+	return file
+}
+
+// WorkerOutput is the end of what the newest worker of a task printed since the
+// given time, at most limit bytes of its output and then its error output. The
+// text is masked. It is "" when nothing was saved.
+func WorkerOutput(root, runID, taskID string, since time.Time, limit int) (string, error) {
+	group, err := savedOutputGroup(root, runID, taskID)
+	if err != nil || group == "" {
+		return "", err
+	}
+	_, dir, err := savedOutputs(group, since)
+	if err != nil || dir == "" {
+		return "", err
+	}
+	record, err := workerlog.Load(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	end := func(out workerlog.Output) string {
+		kept, left := out.Head, false
+		if len(out.Tail) > 0 {
+			kept, left = out.Tail, true
+			if out.TailOffset <= int64(len(out.Head)) {
+				kept, left = append(slices.Clone(out.Head[:out.TailOffset]), out.Tail...), false
+			}
+		}
+		// Masked with some text in front, so that a value which begins before
+		// the cut is still recognised.
+		if extra := len(kept) - limit - 16<<10; extra > 0 {
+			kept, left = kept[extra:], true
+		}
+		text := maskWorkerOutput(string(kept))
+		if len(text) > limit {
+			text, left = text[len(text)-limit:], true
+		}
+		if left {
+			if _, rest, ok := strings.Cut(text, "\n"); ok {
+				text = rest
+			}
+			text = "[The earlier output is left out here.]\n" + text
+		}
+		return text
+	}
+	text := end(record.Stdout)
+	if failure := end(record.Stderr); failure != "" {
+		if text != "" && !strings.HasSuffix(text, "\n") {
+			text += "\n"
+		}
+		text += "Error output:\n" + failure
+	}
+	return text, nil
+}
+
+func maskWorkerOutput(text string) string {
+	return redaction.RedactAll(redaction.Private(text))
 }
 
 // saveAttempt writes the task's current record. A non-empty outcome replaces

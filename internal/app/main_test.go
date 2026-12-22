@@ -4,9 +4,12 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
+// TestMain keeps tests away from tmux: TMUX is removed, TMUX_TMPDIR is
+// private, and the tmux on PATH is a stand-in that fails the package when
+// anything calls it.
 func TestMain(m *testing.M) {
 	if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
 		// A runtime that holds the owner lock starts the provider metadata
@@ -16,5 +19,5 @@ func TestMain(m *testing.M) {
 		// itself build it directly or clear this variable.
 		_ = os.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
 	}
-	os.Exit(tmuxtest.Main(m))
+	os.Exit(tmuxshim.Main(m))
 }

@@ -41,7 +41,7 @@ func TestWindowlessApprovalWaitKeepsItsAttempt(t *testing.T) {
 	root := t.TempDir()
 	n := newHostNativeTransport(&Runtime{})
 	defer n.Close()
-	wrapped := n.TaskDriver(&waitingDriver{}, NativeTaskOptions{Root: root, Windowless: true})
+	wrapped := n.TaskDriver(&waitingDriver{}, NativeTaskOptions{Root: root})
 	req := attemptTestRequest(t)
 	h, err := wrapped.Launch(t.Context(), req)
 	if err != nil {

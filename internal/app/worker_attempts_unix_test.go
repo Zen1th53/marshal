@@ -21,9 +21,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/workerlog"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
@@ -86,7 +86,7 @@ func TestWindowlessWorkerGetsEveryDuty(t *testing.T) {
 	gate := filepath.Join(t.TempDir(), "go")
 	inner := shellWorker(`printf '%s' "$SYNTHETIC_SETTING" > a.txt; while [ ! -e '` + gate + `' ]; do sleep 0.05; done`)
 	var signIns, configured int
-	options := NativeTaskOptions{Root: root, Service: s, Windowless: true,
+	options := NativeTaskOptions{Root: root, Service: s,
 		Preflight: func(_ context.Context, provider, binary string) error {
 			if provider != "worker" || binary != "/bin/sh" {
 				t.Errorf("sign-in check of %q %q", provider, binary)
@@ -194,7 +194,7 @@ func TestWindowlessWorkerEnd(t *testing.T) {
 			root := t.TempDir()
 			n := newHostNativeTransport(&Runtime{})
 			defer n.Close()
-			wrapped := n.TaskDriver(shellWorker(tc.script), NativeTaskOptions{Root: root, Windowless: true,
+			wrapped := n.TaskDriver(shellWorker(tc.script), NativeTaskOptions{Root: root,
 				AuthFailure: func(_, text string) bool { return strings.Contains(text, "not logged in") }})
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
@@ -225,7 +225,7 @@ func TestWindowlessWaitKeepsTheFailure(t *testing.T) {
 	root := t.TempDir()
 	n := NewNativeTransport()
 	defer n.Close()
-	wrapped := n.TaskDriver(shellWorker("exit 3"), NativeTaskOptions{Root: root, Windowless: true})
+	wrapped := n.TaskDriver(shellWorker("exit 3"), NativeTaskOptions{Root: root})
 	h, err := wrapped.Launch(t.Context(), attemptTestRequest(t))
 	if err != nil {
 		t.Fatal(err)
@@ -250,7 +250,7 @@ func TestRefusedLaunchLeavesNoAttempt(t *testing.T) {
 		"signed out":        {shellWorker("exit 0"), signedOut},
 		"incomplete driver": {func() driver.Native { d := shellWorker("exit 0"); d.Args = nil; return d }(), nil},
 	} {
-		wrapped := n.TaskDriver(tc.inner, NativeTaskOptions{Root: root, Windowless: true, Preflight: func(context.Context, string, string) error { return tc.preflight }})
+		wrapped := n.TaskDriver(tc.inner, NativeTaskOptions{Root: root, Preflight: func(context.Context, string, string) error { return tc.preflight }})
 		if _, err := wrapped.Launch(t.Context(), attemptTestRequest(t)); err == nil || tc.preflight != nil && !errors.Is(err, tc.preflight) {
 			t.Fatalf("%s: launch = %v", name, err)
 		}
@@ -280,7 +280,7 @@ func TestGovernedAttemptIsRegisteredOnce(t *testing.T) {
 		<-leave
 		return nil, nil
 	}}
-	wrapped := n.TaskDriver(governed, NativeTaskOptions{Root: root, Windowless: true})
+	wrapped := n.TaskDriver(governed, NativeTaskOptions{Root: root})
 	h, err := wrapped.Launch(t.Context(), attemptTestRequest(t))
 	if err != nil {
 		t.Fatal(err)
@@ -304,21 +304,17 @@ func TestGovernedAttemptIsRegisteredOnce(t *testing.T) {
 	shim.AssertNoCalls()
 }
 
-// A worker without a window keeps its launch receipt and worker slot. One with
-// a window is launched directly, as before.
+// A worker keeps its launch receipt and its worker slot.
 func TestWindowlessLaunchIsHeld(t *testing.T) {
 	shim := tmuxshim.Install(t)
 	f := newLaunchFixture(t)
 	n := NewNativeTransport()
 	defer n.Close()
 	root := t.TempDir()
-	if driver.HoldsLaunch(n.TaskDriver(f.worker, NativeTaskOptions{Root: root})) {
-		t.Error("a launch into a window is held")
-	}
-	if driver.HoldsLaunch(n.TaskDriver(shellWorkerWithoutHold{}, NativeTaskOptions{Root: root, Windowless: true})) {
+	if driver.HoldsLaunch(n.TaskDriver(shellWorkerWithoutHold{}, NativeTaskOptions{Root: root})) {
 		t.Error("a driver without a startup barrier claims one")
 	}
-	f.s.Drivers["worker"] = n.TaskDriver(f.worker, NativeTaskOptions{Root: root, Windowless: true})
+	f.s.Drivers["worker"] = n.TaskDriver(f.worker, NativeTaskOptions{Root: root})
 
 	// Refused before the worker was released: nothing ran, nothing is left.
 	f.journal.crashAt = driver.LaunchReceipted
@@ -336,25 +332,6 @@ func TestWindowlessLaunchIsHeld(t *testing.T) {
 }
 
 type shellWorkerWithoutHold struct{ driver.Driver }
-
-// The default is still a window, and a window that cannot open still refuses
-// the launch.
-func TestWorkersOpenAWindowByDefault(t *testing.T) {
-	shim := tmuxshim.Install(t)
-	root := t.TempDir()
-	n := NewNativeTransport()
-	defer n.Close()
-	wrapped := n.TaskDriver(shellWorker("exit 0"), NativeTaskOptions{Root: root, Session: tmux.SessionName(root),
-		Relay: func(context.Context, string, string, string, bool) ([]string, error) {
-			return []string{"/bin/true"}, nil
-		}})
-	if _, err := wrapped.Launch(t.Context(), attemptTestRequest(t)); err == nil {
-		t.Fatal("launched without its window")
-	}
-	if len(shim.Calls()) == 0 {
-		t.Error("no window was requested")
-	}
-}
 
 func stateFiles(t *testing.T, root string) map[string]string {
 	t.Helper()
@@ -377,10 +354,11 @@ func stateFiles(t *testing.T, root string) map[string]string {
 // worker records of version 1.0.x are still recognised.
 func TestExistingWorkerRecordsAreKept(t *testing.T) {
 	root := resolvedTempDir(t)
+	session := "marshal-synthetic-" + projectid.PathHash(root)
 	// The fields 1.0.x wrote, for a task and for the chat.
 	synthetic := func(pane, role string) string {
 		return fmt.Sprintf(`{"state_namespace":%q,"launch_origin":"automated","execution_run_id":"","canonical_task_id":"","run_id":"synthetic_run","project":%q,"session":%q,"id":"task-synthetic_run-old","role":%q,"task_id":"old","provider":"codex","label":"Task old (codex)","window":"synthetic_window","pane":%q,"pane_pid":4242,"supervisor":{"pid":4243,"start":"1"},"outcome":"completed"}`,
-			statepath.DirName, tmux.ProjectHash(root), tmux.SessionName(root), role, pane)
+			statepath.DirName, projectid.PathHash(root), session, role, pane)
 	}
 	for path, data := range map[string]string{
 		NativeAgentRecordPath(root, "%7"):                  synthetic("%7", "task"),
@@ -405,7 +383,7 @@ func TestExistingWorkerRecordsAreKept(t *testing.T) {
 
 	n := NewNativeTransport()
 	defer n.Close()
-	wrapped := n.TaskDriver(shellWorker("exit 0"), NativeTaskOptions{Root: root, Windowless: true})
+	wrapped := n.TaskDriver(shellWorker("exit 0"), NativeTaskOptions{Root: root})
 	h, err := wrapped.Launch(t.Context(), attemptTestRequest(t))
 	if err != nil {
 		t.Fatal(err)
@@ -424,8 +402,8 @@ func TestExistingWorkerRecordsAreKept(t *testing.T) {
 
 	// A record with a window is written in both places and listed once.
 	windowed := records[1]
-	windowed.Pane, windowed.Session = "%9", tmux.SessionName(root)
-	if err := errors.Join(SaveNativeAgentRecord(root, tmux.SessionName(root), windowed), SaveWorkerAttempt(root, windowed)); err != nil {
+	windowed.Pane, windowed.Session = "%9", session
+	if err := errors.Join(SaveNativeAgentRecord(root, session, windowed), SaveWorkerAttempt(root, windowed)); err != nil {
 		t.Fatal(err)
 	}
 	if records, err := WorkerAttempts(root); err != nil || len(records) != 2 {

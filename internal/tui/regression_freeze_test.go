@@ -43,25 +43,6 @@ func TestSafetyCommandsBypassBusyLane(t *testing.T) {
 	}
 }
 
-func TestAdoptSurvivingWorkersLockedContract(t *testing.T) {
-	path, _ := setupFakeTmux(t)
-	w := NewWorkspace(nil, "test", "test")
-	w.workDir = t.TempDir()
-	w.tmuxPath, w.tmuxSession = path, fixtureTmuxNamespace(t, w.providerRoot())
-	done := make(chan struct{})
-	go func() {
-		w.tmuxMu.Lock()
-		w.adoptSurvivingWorkers(w.workDir)
-		w.tmuxMu.Unlock()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("recovery reentered caller's tmuxMu")
-	}
-}
-
 func TestTakeoverSelectsViewedWorkerAndRejectsOperators(t *testing.T) {
 	path, log := setupFakeTmux(t)
 	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
