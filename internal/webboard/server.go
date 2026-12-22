@@ -82,6 +82,7 @@ type Server struct {
 	architecture   architecturePointer
 	review         atomic.Pointer[architectureReviewAccess]
 	memory         memoryPointer
+	thread         threadFeed
 	limitsRefresh  limitsRefreshPointer
 	// report builds the Settings view's problem report; reportBusy lets
 	// one build run at a time.
@@ -765,6 +766,7 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, vitals Vita
 	f := FromBoard(b)
 	f.SettingsActions = s.frameSettings(&revision)
 	f.Review = s.reviewForFrame()
+	f.Thread = s.frameThread()
 	if s.sink != nil {
 		f.Act = s.mint(f, epoch)
 	}

@@ -7,12 +7,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // The Console transcript of the docked structured chat. The chat controller
@@ -39,6 +41,7 @@ const consoleThreadDelta = 1024
 // finds the whole replay again.
 type consoleThreadLog struct {
 	mu        sync.Mutex
+	id        uint64
 	epoch     uint64
 	session   string
 	records   []vm.ThreadRecord
@@ -48,15 +51,19 @@ type consoleThreadLog struct {
 	truncated bool
 }
 
+// consoleThreadLogs numbers the logs, so that two chat launches never share
+// a session label: display keys are derived from it.
+var consoleThreadLogs atomic.Uint64
+
 func newConsoleThreadLog() *consoleThreadLog {
-	l := &consoleThreadLog{}
+	l := &consoleThreadLog{id: consoleThreadLogs.Add(1)}
 	l.restart()
 	return l
 }
 
 func (l *consoleThreadLog) restart() {
 	l.epoch++
-	l.session = "console-" + strconv.FormatUint(l.epoch, 10)
+	l.session = "console-" + strconv.FormatUint(l.id, 10) + "-" + strconv.FormatUint(l.epoch, 10)
 	l.records, l.owner, l.running = nil, map[string]bool{}, ""
 }
 
@@ -163,6 +170,7 @@ func (m consoleThreadMark) took(text string) bool {
 
 type consoleThreadSnapshot struct {
 	mark      consoleThreadMark
+	session   string
 	version   uint64
 	records   []vm.ThreadRecord
 	truncated bool
@@ -171,7 +179,7 @@ type consoleThreadSnapshot struct {
 func (l *consoleThreadLog) snapshot() consoleThreadSnapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return consoleThreadSnapshot{mark: consoleThreadMark{log: l, epoch: l.epoch, n: len(l.records)}, version: l.version, records: slices.Clone(l.records), truncated: l.truncated}
+	return consoleThreadSnapshot{mark: consoleThreadMark{log: l, epoch: l.epoch, n: len(l.records)}, session: l.session, version: l.version, records: slices.Clone(l.records), truncated: l.truncated}
 }
 
 // consoleThreadTap passes every call through unchanged and records what
@@ -257,6 +265,19 @@ func (w *Workspace) consoleThreadCurrent() *consoleThreadLog {
 		return tap.log
 	}
 	return nil
+}
+
+// webThreadSource is the same replay for the Web Board, which masks it again
+// for the browser. A chat attached without the tap, such as a provider in a
+// tmux pane, has no replay.
+func (w *Workspace) webThreadSource() (webboard.ThreadSource, bool) {
+	log := w.consoleThreadCurrent()
+	if log == nil {
+		return webboard.ThreadSource{}, false
+	}
+	snap := log.snapshot()
+	return webboard.ThreadSource{Session: snap.session, Version: snap.version, Records: snap.records,
+		Truncated: snap.truncated, Secrets: w.consoleThreadSecrets()}, true
 }
 
 // consoleThread is one Console session's transcript: the client's scroll

@@ -6,8 +6,11 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -40,9 +43,100 @@ type ThreadBlock struct {
 
 const (
 	threadDisplayBytes  = 4096
-	threadIdentityLimit = 1024
+	threadIdentityLimit = 8192      // a full replay of tool calls holds thousands
 	threadContextBytes  = 32 * 1024 // match the projection's detection budget
+	threadFrameBytes    = 256 * 1024
 )
+
+// ThreadSource is the docked chat's replay. Session labels every record and
+// is unique per chat launch, so rows of two chats never share a key. Version
+// moves with every change of the replay. Truncated reports turns the replay
+// no longer holds.
+type ThreadSource struct {
+	Session   string
+	Version   uint64
+	Records   []vm.ThreadRecord
+	Truncated bool
+	Secrets   []string
+}
+
+// threadFeed keeps the last snapshot. Masking a long replay is expensive, so
+// an unchanged conversation is not masked again, and a growing one only after
+// a pause of four times what the last snapshot took.
+type threadFeed struct {
+	mu      sync.Mutex
+	read    func() (ThreadSource, bool)
+	last    *Thread // never modified once published
+	session string
+	version uint64
+	secrets []string
+	next    time.Time // earliest rebuild of the same session
+}
+
+// ConfigureThread supplies the conversation of display frames. read reports
+// false when no chat with a replay is open; it runs on the server's
+// goroutines and its records must not change afterwards.
+func (s *Server) ConfigureThread(read func() (ThreadSource, bool)) {
+	s.thread.mu.Lock()
+	defer s.thread.mu.Unlock()
+	s.thread.read, s.thread.last = read, nil
+}
+
+// frameThread is the open chat's conversation, nil without one. An open chat
+// whose replay cannot be masked safely is reported as omitted content, never
+// as a missing conversation.
+func (s *Server) frameThread() (out *Thread) {
+	t := &s.thread
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.read == nil {
+		return nil
+	}
+	// Like the Board source, a failure here must not end the process.
+	defer func() {
+		if recover() != nil {
+			t.last, out = nil, nil
+		}
+	}()
+	src, ok := t.read()
+	if !ok {
+		t.last = nil
+		return nil
+	}
+	start := time.Now()
+	if t.last != nil && t.session == src.Session && slices.Equal(t.secrets, src.Secrets) &&
+		(t.version == src.Version || start.Before(t.next)) {
+		return t.last
+	}
+	if len(src.Records) == 0 {
+		out = &Thread{Available: true, Turns: []ThreadTurn{}}
+	} else if out = s.threadForFrame(src.Session, src.Records, append([]string{}, src.Secrets...)); out == nil {
+		out = &Thread{Available: true, Truncated: true, Turns: []ThreadTurn{}}
+	}
+	out.Truncated = out.Truncated || src.Truncated
+	out.fit()
+	t.last, t.session, t.version, t.secrets = out, src.Session, src.Version, slices.Clone(src.Secrets)
+	end := time.Now()
+	t.next = end.Add(4 * end.Sub(start))
+	return out
+}
+
+// fit drops the oldest turns past the frame's share of text. The newest turn
+// always stays; its own fields are already bounded.
+func (out *Thread) fit() {
+	size := 0
+	for i := len(out.Turns) - 1; i >= 0; i-- {
+		size += len(out.Turns[i].Prompt)
+		for _, b := range out.Turns[i].Blocks {
+			size += len(b.Text)
+		}
+		if size > threadFrameBytes && i < len(out.Turns)-1 {
+			out.Turns = out.Turns[i+1:]
+			out.Truncated = true
+			return
+		}
+	}
+}
 
 // threadForFrame requires an authorized host session and its original replay.
 // A projected snapshot alone has lost the provider IDs that prose may echo.
