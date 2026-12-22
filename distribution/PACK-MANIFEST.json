@@ -4791,13 +4791,18 @@
     },
     {
       "path": "internal/app/marshal_wiring.go",
-      "sha256": "7c541830092b9915460f2230e72bb885b4f87c5ed254b183226545125d66c8c0",
-      "bytes": 22185
+      "sha256": "4a42f45c94b01c4409b9c89300b64db17bd720ec5fc6d49c35dc1dc69e1fa0d2",
+      "bytes": 22772
     },
     {
       "path": "internal/app/marshal_wiring_test.go",
       "sha256": "3318beacb9b7d8f3dbec8ca3f19973b768282a71f0629916a9bc81ab616ceb0d",
       "bytes": 17105
+    },
+    {
+      "path": "internal/app/marshal_wiring_worker_test.go",
+      "sha256": "58864aa1dd21a97458cb6a19649d912b084f82540b8548c3593ed62cd2f39f0f",
+      "bytes": 1590
     },
     {
       "path": "internal/app/marshal_worker_choice.go",
@@ -11326,18 +11331,23 @@
     },
     {
       "path": "internal/marshal/driver/openacp/driver.go",
-      "sha256": "743c247118a0bdbd10d0f697a99edbd2a7b0a90a5a7d530a7f7343503ede2a0e",
-      "bytes": 17201
+      "sha256": "d4abf7d5783220821078f1f25418a8a7341384104b5be0734884e97a9743f545",
+      "bytes": 18710
     },
     {
       "path": "internal/marshal/driver/openacp/driver_test.go",
-      "sha256": "6e36208ccd2f60847b386f7ebd970767c5b49d3f9e9602842c466afe2b854b61",
-      "bytes": 29215
+      "sha256": "497d8cce80c5c6efe0ed88e562e018d9cd328c76e96c722cc0df989c47bbffe5",
+      "bytes": 31458
+    },
+    {
+      "path": "internal/marshal/driver/openacp/held_linux_test.go",
+      "sha256": "e9f6ef8f19e6e70c3097363ecab9b1d5c1a6a61c8d4d93e3806c8d1aeb4ffc6f",
+      "bytes": 1462
     },
     {
       "path": "internal/marshal/driver/openacp/wire.go",
-      "sha256": "8826ac1ea7b0d24d5f4cff2e12a91516ae53bf02c1ff7873c0bb77d4c44e81b5",
-      "bytes": 3485
+      "sha256": "9616272e579574ea2a1581ab96896fc92af72cfd2a70b4287cef6b084fb90822",
+      "bytes": 3644
     },
     {
       "path": "internal/marshal/driver/opencode_contract_test.go",
@@ -11498,6 +11508,11 @@
       "path": "internal/marshal/driver/worker_permissions_extreme_test.go",
       "sha256": "731c8138ebc8b6e9b8832f535c229ac4f6adb7d34a8fc1563cea42137f7137ac",
       "bytes": 8737
+    },
+    {
+      "path": "internal/marshal/driver/worker_session.go",
+      "sha256": "e6d6e8d3df6001a633884fbca757c74c2936ecffa4b4adf48ffca608d2a38a92",
+      "bytes": 6684
     },
     {
       "path": "internal/marshal/driver/worker_test_command_test.go",
@@ -25741,8 +25756,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "f8ca7565ca4e411372fa8f25772cbf51a6af1351c6f11fd6b38dd03c5533a88f",
-      "bytes": 709943
+      "sha256": "cdee02549c38bdb77ca128f60ab50e52d9dcaea74db95ab9caa2c9c068fb4034",
+      "bytes": 710706
     },
     {
       "path": "tools/extreme/prq/main_default.go",
