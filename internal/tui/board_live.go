@@ -161,6 +161,9 @@ func (w *Workspace) workerLiveness(runID string) map[string]boardmodel.WorkerLiv
 // saw end with no later attempt in flight: until the hand-in is recorded,
 // the Marshal is checking that result.
 func (w *Workspace) resultsInCheck(runID string) []string {
+	if w.attachedWindow() {
+		return w.attached.now().Checking
+	}
 	if w.beatSource != nil {
 		return nil
 	}
@@ -187,6 +190,12 @@ func (w *Workspace) resultsInCheck(runID string) []string {
 // the runtime knows. They are named by provider and numbered in task order, as
 // the lanes show them.
 func (w *Workspace) boardWorkers(runID string) []boardmodel.Worker {
+	if w.attachedWindow() {
+		if v := w.attached.now(); v.RunID == runID {
+			return v.Workers
+		}
+		return nil
+	}
 	type agent struct {
 		id, provider, task, state string
 		beat                      *app.WorkerBeat

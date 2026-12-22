@@ -53,7 +53,7 @@ type workerTranscript struct {
 	left  int
 	// skipped is how many lines were gone before this view could read them.
 	skipped uint64
-	state string
+	state   string
 }
 
 func (t *workerTranscript) add(lines ...string) {

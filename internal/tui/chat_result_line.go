@@ -722,6 +722,7 @@ func (w *Workspace) postChatResult(line chatResultLine) bool {
 		// the chat pane (its title), never into the CLI.
 		w.setChatResultFor(line)
 	}
+	w.noteHostResult(line.text)
 	if line.failed && !line.refused {
 		// Built and merged changes are already in the event feed
 		// (taskChangeFeed); the planner reads a failure there too.
