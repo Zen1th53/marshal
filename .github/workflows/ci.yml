@@ -316,6 +316,34 @@ jobs:
             ~/go/pkg/mod
           key: go-test-${{ runner.os }}-${{ matrix.edition }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
 
+  macos:
+    name: macOS installer and terminal checks
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      MARSHAL_WEB_OPEN: '0'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check installer syntax with the system shells
+        working-directory: tools/tests
+        run: python3 -m unittest -v test_install_dependencies.InstallSyntaxTests
+
+      - name: Set up Go
+        if: hashFiles('internal/testutil/ptyharness/*.go') != ''
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      - name: Test the terminal harness in both editions
+        if: hashFiles('internal/testutil/ptyharness/*.go') != ''
+        run: |
+          go test -p 4 ./internal/testutil/ptyharness
+          go test -p 4 -tags governed ./internal/testutil/ptyharness
+
   verify:
     # The name branch protection requires. It carries no work of its own: it
     # fails if any job above failed, so the required check still means "the
@@ -323,7 +351,7 @@ jobs:
     name: Runtime & Pack Verification
     runs-on: ubuntu-22.04
     timeout-minutes: 5
-    needs: [checks, tools, test]
+    needs: [checks, tools, test, macos]
     if: always()
 
     steps:
@@ -331,16 +359,18 @@ jobs:
       # subtraction operator to the expression parser.
       - name: Report the gate
         env:
+          MACOS: ${{ needs.macos.result }}
           CHECKS: ${{ needs.checks.result }}
           TOOLS: ${{ needs.tools.result }}
           TESTS: ${{ needs.test.result }}
         run: |
+          echo "macOS:  $MACOS"
           echo "checks: $CHECKS"
           echo "tools:  $TOOLS"
           echo "tests:  $TESTS"
           # "skipped" is what the test jobs report while MARSHAL_RUN_TESTS is off.
           ok() { [ "$1" = "success" ] || [ "$1" = "skipped" ]; }
-          if [ "$CHECKS" != "success" ] || ! ok "$TOOLS" || ! ok "$TESTS"; then
+          if [ "$MACOS" != "success" ] || [ "$CHECKS" != "success" ] || ! ok "$TOOLS" || ! ok "$TESTS"; then
             echo "::error::one or more verification jobs did not pass"
             exit 1
           fi
