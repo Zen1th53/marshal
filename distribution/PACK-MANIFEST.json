@@ -8685,6 +8685,16 @@
       "bytes": 2954
     },
     {
+      "path": "internal/cli/host_attach.go",
+      "sha256": "192c255d8cc01fd8c0c2b15016e4645b93853cc84e42e1fad4d9176d00e6cdfe",
+      "bytes": 7654
+    },
+    {
+      "path": "internal/cli/host_attach_test.go",
+      "sha256": "d4b71332a550ad7ac6e76bd1e5e58cdabed4eed2918c65f48bbf279f457717da",
+      "bytes": 15226
+    },
+    {
       "path": "internal/cli/host_notice.go",
       "sha256": "1ac7d1734f887cbb34da745f5fc66ef7a0288a6f4205541eeba5891f4733127a",
       "bytes": 1635
@@ -8891,8 +8901,8 @@
     },
     {
       "path": "internal/cli/serve_start.go",
-      "sha256": "7d9440938f1d1a369cbc4df0f5684454a8d56d037d01b9269ab25b322505515c",
-      "bytes": 3460
+      "sha256": "2640e6767f286e60933eae78c0a0312f74fa4d52607b0f2300c3edf4934048f0",
+      "bytes": 5185
     },
     {
       "path": "internal/cli/serve_start_test.go",
@@ -25541,8 +25551,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "dba642657bc227495f20540446fa45d73466faf0bc55a4addb5e21ab13138bf8",
-      "bytes": 705456
+      "sha256": "c341d096c45db4aa2d1ac58e59635adcc448841ecf57ef387a471dc29c889e14",
+      "bytes": 707014
     },
     {
       "path": "tools/extreme/prq/main_default.go",
