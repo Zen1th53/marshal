@@ -18121,8 +18121,8 @@
     },
     {
       "path": "internal/tui/board_statusline_test.go",
-      "sha256": "98400694f5986480ceb6c9dffa9926b4faee91c0b2fd1a84d1b7623dfe1b0acf",
-      "bytes": 4692
+      "sha256": "d0906a31cb9d134ec214bae06cba291c5155659db42e677416f3ba08eff0d544",
+      "bytes": 4589
     },
     {
       "path": "internal/tui/board_stop.go",
