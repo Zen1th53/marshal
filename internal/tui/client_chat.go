@@ -9,6 +9,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/authz"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -196,6 +197,9 @@ func (c *clientChat) pause(d time.Duration) bool {
 	}
 }
 
+// chatNote is a line of Marshal's own in the drawn chat, not of the provider.
+const chatNote chattransport.EventKind = "marshal_note"
+
 // events is one record of the journal as the drawn chat knows it.
 func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 	id, text := string(r.Turn), string(r.Text)
@@ -207,6 +211,9 @@ func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 		c.mu.Unlock()
 		return []chattransport.Event{{Kind: app.HostTurnBegan, TurnID: id, Text: text}}
 	case "refused", "interrupted":
+		if cut := vm.CutOffWords(r.CutBy); cut != "" {
+			return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}, {Kind: chatNote, TurnID: id, Text: cut + ". " + vm.CutOffAdvice}}
+		}
 		return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}}
 	}
 	e := chattransport.Event{Kind: chattransport.EventKind(r.Kind), TurnID: id, MessageID: string(r.Message), ToolID: string(r.Call), ToolName: r.Tool, Text: text, IsError: r.Failed}
@@ -265,7 +272,7 @@ func (w *Workspace) followHostedChat(client control.Client) {
 			_ = view.Close()
 			<-ended
 			if w.drawsChat(view) {
-				w.closeNativeChat(false)
+				w.closeNativeChat(false, "")
 			}
 			view, ended = nil, nil
 		}

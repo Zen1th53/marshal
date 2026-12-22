@@ -1067,7 +1067,7 @@ func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string) 
 		w.chatBinding.launchMu.Unlock()
 		return
 	}
-	stopped := w.stopChatForRestart()
+	stopped := w.stopChatForRestart(mode)
 	w.chatBinding.launchMu.Unlock()
 	if err := stopped(ctx); err != nil {
 		return

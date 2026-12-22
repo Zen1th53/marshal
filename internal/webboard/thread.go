@@ -38,6 +38,10 @@ type ThreadTurn struct {
 	// words of QueuedMessage.State. "uncertain" means that nobody knows whether
 	// it arrived; State is "interrupted" then, which alone does not say so.
 	Delivery string `json:"delivery,omitempty"`
+	// Cut says that the work mode changed while the answer was written, and
+	// Advice what the owner can do. State is "interrupted" then.
+	Cut    string `json:"cut,omitempty"`
+	Advice string `json:"advice,omitempty"`
 }
 
 type ThreadBlock struct {
@@ -340,6 +344,9 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 		}
 		if seq != 0 {
 			row.Delivery = src.Delivery[src.First+seq]
+		}
+		if t.Cut != "" {
+			row.Cut, row.Advice = t.Cut, vm.CutOffAdvice
 		}
 		blocks := make(map[uint64]bool)
 		partial := snapshot.Truncated || out.Resync || t.State != vm.ThreadComplete

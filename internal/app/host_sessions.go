@@ -395,7 +395,7 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	err = s.note(ctx, conversation)
 	switch {
 	case err != nil:
-	case !continued && len(c.transcript.turns) > 0:
+	case !continued && c.transcript.said():
 		// A fresh session would know nothing of what the owner can read here.
 		err = c.notStarted(conversation.Generation, true, errors.New("the provider never named its own session, so there is nothing to continue"))
 	default:
@@ -1137,7 +1137,7 @@ func (c *HostSession) pump() {
 // another one. After an error it is asked again by the next event.
 func (c *HostSession) sendNext() bool {
 	defer c.beginSending()()
-	if c.ctx.Err() != nil || c.sessions.draining() {
+	if c.ctx.Err() != nil || c.closing.Load() || c.sessions.draining() {
 		return false
 	}
 	open, err := c.queue.Open(c.ctx)
@@ -1292,6 +1292,9 @@ func (c *HostSession) readPictures(ctx context.Context, sentAs string) ([]chattr
 // beginTurn puts the turn into the transcript. A message that went back into the
 // queue after an attempt is shown as a new turn.
 func (c *HostSession) beginTurn(ctx context.Context, generation uint64, turn chattransport.Turn) error {
+	if c.closing.Load() {
+		return chattransport.Refuse(chattransport.ErrNotRunning) // it still waits
+	}
 	shown := turn
 	var err error
 	for try := 2; ; try++ {
@@ -1673,6 +1676,40 @@ func (c *HostSession) whyNotWaiting(ctx context.Context, id string) error {
 		return hostlog.ErrDecisionWithdrawn
 	}
 	return hostlog.ErrDecisionEnded
+}
+
+// cutOff closes the turn of the owner that runs now, because the work mode
+// changed to mode and the provider is ended for it. It returns the ID of the
+// turn in the transcript, or empty when no answer to the owner was cut. The
+// caller ends the conversation next.
+//
+// It is recorded before the provider ends: what a dying process still says must
+// not turn an unfinished answer into a finished one.
+func (c *HostSession) cutOff(mode string) (shownAs string) {
+	c.closing.Store(true) // nothing more is sent
+	c.mu.Lock()
+	turn, shown, generation := c.turn, c.turn, c.conversation.Generation
+	shown.ID = c.shownAs
+	c.mu.Unlock()
+	if turn.ID == "" || !turn.Owner {
+		return ""
+	}
+	cut := false
+	c.save(func(ctx context.Context) error {
+		records, err := c.transcript.CutTurn(ctx, generation, shown, mode)
+		cut = cut || len(records) > 0
+		if errors.Is(err, ErrTranscriptTurn) {
+			return nil // it has just ended by itself
+		}
+		return err
+	})
+	if !cut {
+		return ""
+	}
+	c.save(func(ctx context.Context) error {
+		return c.outbox.Cut(ctx, turn.ID, "The answer was cut off by the change to "+mode+".")
+	})
+	return shown.ID
 }
 
 // stop ends the provider and waits until everything about it is saved.

@@ -131,7 +131,7 @@ func (w *Workspace) openMarshal(ctx context.Context, provider string, args []str
 			if !w.manualChatFree(ctx) || loadChatBinding(root).hasProviderPermissions(provider) {
 				return w.launchNativeChat(ctx, provider, root, "", nil, nil, nil, nil)
 			}
-			if err := w.executionHost.NativeTransport().StopNativeChat(); err != nil {
+			if err := w.endHostedChat(w.chosenWorkMode(ctx)); err != nil {
 				return "", err
 			}
 		} else if !errors.Is(err, model.ErrNotFound) {
