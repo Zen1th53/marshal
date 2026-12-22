@@ -18891,8 +18891,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "e305559b248a4c5fa206f7a7393fae9fe45d07e6aba9cd55bcae5b7e9b1dbfad",
-      "bytes": 144692
+      "sha256": "4e5d6dfc621a2b1d1748d58f0f06108a425b4be1e4afc396aa19ca1fb71f96b6",
+      "bytes": 144665
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
@@ -22871,8 +22871,8 @@
     },
     {
       "path": "internal/tui/worker_transport_test.go",
-      "sha256": "43b8f68b37c8e83551255ae10e8149a92f86f624d39ed35e29fd68f3432c6e52",
-      "bytes": 18505
+      "sha256": "467e8f9f91496572c57390fd9a33a842d88b964cd89a7d631d16d1ef067cf842",
+      "bytes": 19283
     },
     {
       "path": "internal/tui/workspace.go",
