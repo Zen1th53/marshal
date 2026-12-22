@@ -19296,8 +19296,8 @@
     },
     {
       "path": "internal/tui/console_status.go",
-      "sha256": "5e8f6c82c5839e5f00c8b11445b75752aa86f86b7e584d94e8f1aec1fe5709e8",
-      "bytes": 18596
+      "sha256": "ee57ed728f6180bf29fa98d53930f6e4cc051df422581e6788db467371e685a6",
+      "bytes": 18599
     },
     {
       "path": "internal/tui/console_status_test.go",
