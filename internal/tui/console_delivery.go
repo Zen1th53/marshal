@@ -345,7 +345,7 @@ func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
 		d.open = false
 		return true
 	}
-	if d.drawn != d.card(m) || keyTime(event).Sub(d.drawnAt) < handCardSettles {
+	if d.drawn != d.card(m) || !event.At.IsZero() && event.At.Sub(d.drawnAt) < handCardSettles {
 		// Another message took the place of the one that was answered.
 		return true
 	}

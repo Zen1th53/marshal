@@ -149,7 +149,7 @@ func TestDidThisArriveSettles(t *testing.T) {
 // The Security view asks for Enter. The question goes with its row.
 func TestSecurityAnswerStaysWithItsRow(t *testing.T) {
 	var s securityViewState
-	s.snap.Overview.Egress = []viewdata.SecurityEgress{{Endpoint: "one.example"}, {Endpoint: "two.example"}}
+	s.snap.Overview.Egress = []viewdata.SecurityEgress{{Sequence: 1}, {Sequence: 2}}
 	s.clampLocked()
 	s.armed = 'A'
 	s.clampLocked()
