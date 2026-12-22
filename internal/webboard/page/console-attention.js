@@ -154,7 +154,7 @@ export function createAttention(root, controller) {
     card.setAttribute("aria-label", model.title);
     const head = element("div", "ca-head");
     const count = element("span", "ca-count");
-    const nav = element("div", "ca-nav");
+    const nav = element("div", "ca-pager");
     nav.setAttribute("role", "group");
     nav.setAttribute("aria-label", "What waits on you");
     const [back, onward] = [["Previous", "‹", -1], ["Next", "›", 1]].map(([label, sign, step]) => {
@@ -933,6 +933,6 @@ function selection(f, kind, review, controller) {
     d?.plan?.digest, title, moving ? null : lines, details?.scope, task?.result, diffs,
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
   return {identity, key, title, noticeTitle, moving, quiet: f.console.quietResult,
-    compact: (!!task && !d && kind !== "approval") || ["delivery", "finished"].includes(d?.kind),
+    compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }

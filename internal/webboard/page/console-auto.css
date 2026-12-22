@@ -76,6 +76,13 @@
 .console-auto ul { list-style: none; padding: 0 0 0 76px; margin: 24px 0 0; }
 .console-auto li + li { margin: 0; }
 .console-auto ul li + li { margin-top: 18px; }
+/* Leave room for the question and its actions above the dock. */
+@media (min-width: 641px) and (max-height: 960px) {
+  .console-auto { padding-bottom: 12px; }
+  .console-auto h2 { padding-block: 4px 12px; }
+  .console-auto ul { margin-top: 12px; }
+  .console-auto ul li + li { margin-top: 6px; }
+}
 .console-auto .auto-card {
   background: var(--surface);
   border: 1px solid var(--line);
