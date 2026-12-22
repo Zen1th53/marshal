@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "5a1a6512a41ab7df4c8b601054a3b85f5b6e33587f94238c5cc01bb90f0f21cc",
-      "bytes": 237523
+      "sha256": "26814aa8021240b98d57f97bbbeb97db75ebca89b7e8df118483065c8c852f19",
+      "bytes": 237522
     },
     {
       "path": "docs/SETUP-PROMPT.md",
