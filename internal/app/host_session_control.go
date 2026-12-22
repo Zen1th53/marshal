@@ -182,12 +182,25 @@ func readHostAsk(ask chattransport.PermissionAsk) hostAskDetails {
 	var input any
 	if json.Unmarshal(ask.Input, &input) == nil {
 		d.read("", input, 0)
+		if tool == "send_command_input" {
+			d.typed(input)
+		}
 	}
 	if len(d.commands) == 0 && !d.edits {
 		// The one line that the owner would see.
 		d.commands = append(d.commands, ask.Summary)
 	}
 	return d
+}
+
+// typed adds what agy types into a command that is running, which can be a shell.
+func (d *hostAskDetails) typed(input any) {
+	fields, _ := input.(map[string]any)
+	for _, value := range fields {
+		if text, ok := value.(string); ok {
+			d.commands = append(d.commands, text)
+		}
+	}
 }
 
 // read walks the input: Codex keeps its whole request inside another field.
