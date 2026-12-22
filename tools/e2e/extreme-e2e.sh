@@ -4,7 +4,8 @@
 # Exercises a fresh Marshal build in fresh scratch projects: the offline CLI
 # (A) and the Board on a terminal of its own (B, through board_walk.py). Prints
 # PASS/FAIL/SKIP/INFO per check, writes results.tsv and a summary, and exits
-# non-zero on any FAIL. It starts no provider session.
+# non-zero on any FAIL. It gives no work to a provider; opening the Board in B
+# can start the Marshal chat when a provider CLI is signed in (--skip-tui).
 #
 # It never touches ~/.local/bin/marshal or the source checkout's working tree.
 set -uo pipefail
