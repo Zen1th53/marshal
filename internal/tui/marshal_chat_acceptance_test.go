@@ -123,7 +123,7 @@ func TestManualChatReopeningPreservesPublishedDraft(t *testing.T) {
 // saved intake, carries no opening turn in its argv or in the saved chat record; the protocol and
 // the intake reach the model through the hidden channel only.
 func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+	for _, provider := range []string{"codex", "claude", "opencode"} { // agy takes no launch options
 		for _, saved := range []bool{false, true} {
 			t.Run(provider+map[bool]string{false: "/fresh", true: "/saved"}[saved], func(t *testing.T) {
 				w := recoveryChatWorkspace(t)
@@ -148,20 +148,6 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 					w.tmuxMu.Unlock()
 					if launchErr == nil || !strings.Contains(launchErr.Error(), "OpenCode cannot be the Marshal") || started {
 						t.Fatalf("unsafe launch: %v", launchErr)
-					}
-					return
-				}
-				if provider == "antigravity" && !editionExtreme {
-					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
-						if cause := marshalStartCause(launchErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
-							t.Fatalf("launch without OS confinement: %v (%v)", launchErr, cause)
-						}
-						return
-					}
-				}
-				if provider == "antigravity" {
-					if launchErr == nil || !strings.Contains(launchErr.Error(), "Antigravity cannot be the Marshal yet") || w.nativeChatActive() {
-						t.Fatalf("launch: %v", launchErr)
 					}
 					return
 				}

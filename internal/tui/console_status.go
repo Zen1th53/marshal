@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"slices"
@@ -116,6 +117,18 @@ func (w *Workspace) firstUseSlot(b vm.Board) (targets []console.FirstUseTarget, 
 		}
 	}
 	return nil, false
+}
+
+// signInNote names the key that signs in to a provider, while it works.
+func (c *consoleStatus) signInNote(b vm.Board) string {
+	w := c.attention.w
+	if w == nil || !homeKeyShown(b, homePrimaryOf(b, w.homeIn()), 'g') {
+		return ""
+	}
+	if c.keys {
+		return homeSignIn(b) + " is not signed in · g signs in here"
+	}
+	return homeSignIn(b) + " is not signed in · Tab, then g signs in here"
 }
 
 func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
@@ -294,7 +307,7 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
 	if thread != nil && thread.quiet() {
-		home.Note, thread = "No messages in this chat yet.", nil
+		home.Note, thread = cmp.Or(home.Note, "No messages in this chat yet."), nil
 	}
 	if thread == nil || home.Rows <= 3 {
 		return home.Render(body)
@@ -401,8 +414,12 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				lines = renderConsoleBody(home, b, thread)
 				lines = slices.Insert(lines, len(lines)-3, passive...)
 			} else if first := c.renderFirstUse(home, b); len(first) == 0 {
+				home.Note = c.signInNote(b)
 				lines = renderConsoleBody(home, b, thread)
 			} else {
+				if note := c.signInNote(b); note != "" {
+					first = append(first, v.fg("dim", PadCell("   "+note, cols)))
+				}
 				// Keep the idle "Nothing waits on you" caption off the setup card.
 				body := b
 				body.NowLine.FromYouOK = false

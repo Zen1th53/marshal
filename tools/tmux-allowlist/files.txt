@@ -7,9 +7,5 @@
 # go run ./tools/tmux-allowlist -list
 internal/bugreport/collect.go
 internal/bugreport/env.go
-internal/tui/auth_preflight.go
-internal/tui/boardv2_ready_keys.go
-internal/tui/native_codex.go
 internal/tui/tmux_native.go
-internal/tui/trust_default.go
 internal/tui/workspace.go

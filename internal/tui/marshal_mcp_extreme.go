@@ -6,6 +6,10 @@ import (
 	"context"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/mcp"
+	"github.com/Zen1th53/marshal/internal/proposalmcp"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"path/filepath"
 )
 
 // ConfigureWorkerMCP exports per-session MCP launch configuration for workers with a read-only subset.
@@ -42,4 +46,17 @@ func configureHostedWorkerDriver(d driver.Driver, root string, identity func() a
 		return ConfigureWorkerMCP(r.Task.Worker, root, taskID, args, env)
 	}
 	return nativeDrv
+}
+
+// marshalOwnToolNames are Marshal's tools for the Marshal, which the host lets a
+// provider use without a question. They come from the tool server itself.
+func (w *Workspace) marshalOwnToolNames(root string) []string {
+	if w.runtime == nil {
+		return nil
+	}
+	server := mcp.NewExtremeServer(w.runtime, "marshal", "")
+	if actual, err := filepath.EvalSymlinks(root); err == nil {
+		server.ConfigureProposalMCP(proposalmcp.Config{Namespace: statepath.DirName, ProjectID: w.projectID, ProjectRoot: actual})
+	}
+	return server.ToolNames()
 }

@@ -171,6 +171,26 @@ again by itself.
 
 ---
 
+## Conversations of your own
+
+`/claude`, `/codex`, `/agy` and `/opencode` open a conversation of your own with
+that provider, beside the Marshal's. Marshal draws it, and no window of the
+provider opens. What you write there goes to that provider only; it is never an
+order to the Marshal.
+
+- `Enter` sends, `Esc` stops the answer, `Ctrl+Y` sends a copy of the last answer to your terminal, `F11` returns to Marshal. The conversation goes on until Marshal closes; the same command comes back to it.
+- `/model`, `/effort` and `/mode` show and change what the conversation uses. `/help` lists the provider's own commands.
+- `/claude new --add-dir <folder>` lets the provider work in one more folder. Repeat it for others. The provider's own settings still decide what it may do there.
+- `/search on` or `off`, `/codex sandbox read-only` or `workspace-write` and `/codex approval on-request` or `never` open a new Codex conversation with that setting.
+- `/claude resume <id>` and `/claude continue` go on with an earlier one.
+- `/claude mcp`, `/codex features` and the provider's other programs run in this terminal, and the Board comes back when they end. So does `/claude login`.
+
+`/takeover <worker>` stops a worker and goes on with its conversation yourself,
+in the worker's own folder. The run stops with it; **Continue** gives the task
+back to Marshal. When the worker's conversation is not known, as in the governed
+edition, the worker keeps running; `/takeover <worker> new` stops it and opens a
+new conversation in its folder.
+
 ## Harness Verification
 
 Before assigning tasks to an agent provider, Marshal runs a **harness verification probe**.

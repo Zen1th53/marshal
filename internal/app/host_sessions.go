@@ -82,8 +82,11 @@ type HostConversation struct {
 	// before that process starts, so a number is never used twice.
 	Generation uint64 `json:"generation"`
 	// Title is the provider's own title of the conversation, masked, or empty.
-	Title string    `json:"title,omitempty"`
-	At    time.Time `json:"-"` // of the newest record
+	Title string `json:"title,omitempty"`
+	// Role is what it was opened for. It is empty for one of an earlier version,
+	// which was the Marshal's.
+	Role HostRole  `json:"role,omitempty"`
+	At   time.Time `json:"-"` // of the newest record
 	// Limit is the provider's limit that its messages wait for, if there is one.
 	Limit *HostLimit `json:"limit,omitempty"`
 	// Recovery says what a crash or a refused start left to decide.
@@ -242,6 +245,9 @@ func (s *HostSessions) noteLocked(ctx context.Context, c HostConversation) error
 	}
 	if c.Title == "" {
 		c.Title = s.known[c.ID].Title
+	}
+	if c.Role == "" {
+		c.Role = s.known[c.ID].Role
 	}
 	c.Limit = s.known[c.ID].Limit // only setLimit changes it
 	payload, err := json.Marshal(c)

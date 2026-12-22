@@ -464,13 +464,8 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 			t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
 			withChatHost(t, w)
 			fake := &fakeChat{sent: make(chan string, 4), events: make(chan chattransport.Event, 4)}
-			probe, transport := nativeChatProbe, nativeChatTransport
-			nativeChatProbe = func(context.Context, string, string) error { return nil }
-			nativeChatTransport = func(string) (chattransport.Transport, error) { return fake, nil }
-			t.Cleanup(func() {
-				w.stopNativeChat()
-				nativeChatProbe, nativeChatTransport = probe, transport
-			})
+			standInProvider(t, func(string) (chattransport.Transport, error) { return fake, nil })
+			t.Cleanup(w.stopNativeChat)
 
 			switch action {
 			case "Enter":
@@ -529,9 +524,7 @@ func installWorkModeChats(t *testing.T, w *Workspace, root string) func() []*wor
 	t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
 	var mu sync.Mutex
 	var chats []*workModeChatFixture
-	probe, transport := nativeChatProbe, nativeChatTransport
-	nativeChatProbe = func(context.Context, string, string) error { return nil }
-	nativeChatTransport = func(string) (chattransport.Transport, error) {
+	standInProvider(t, func(string) (chattransport.Transport, error) {
 		c := &workModeChatFixture{
 			fakeChat: &fakeChat{sent: make(chan string, 8), events: make(chan chattransport.Event, 4)},
 			started:  make(chan chattransport.Session, 1),
@@ -540,11 +533,8 @@ func installWorkModeChats(t *testing.T, w *Workspace, root string) func() []*wor
 		chats = append(chats, c)
 		mu.Unlock()
 		return c, nil
-	}
-	t.Cleanup(func() {
-		w.stopNativeChat()
-		nativeChatProbe, nativeChatTransport = probe, transport
 	})
+	t.Cleanup(w.stopNativeChat)
 	return func() []*workModeChatFixture {
 		mu.Lock()
 		defer mu.Unlock()

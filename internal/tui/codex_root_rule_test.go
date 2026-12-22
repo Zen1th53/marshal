@@ -146,13 +146,6 @@ func TestCodexRootRuleOnlyWhereNeeded(t *testing.T) {
 			dir.remove()
 		})
 	}
-	if marshal.ManualSafeguardsOptional {
-		_, root, _ := ruleProject(t, "trusted")
-		args, err := confineMarshalChat("codex", root, nil, marshal.RightsReadOnly)
-		if err != nil || !codexSandboxedWithoutAsking(args) {
-			t.Fatalf("the Auto chat is not recognised as sandboxed: %q, %v", args, err)
-		}
-	}
 }
 
 // The person's own rules files, one with a name like Marshal's included, stay

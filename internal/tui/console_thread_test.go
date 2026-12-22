@@ -449,15 +449,12 @@ func TestConsoleThreadThroughTheRealLaunch(t *testing.T) {
 	w.screen = NewScreen(nil)
 	withChatHost(t, w)
 	fake := newFakeChatTransport()
-	oldProbe, oldTransport := nativeChatProbe, nativeChatTransport
-	nativeChatProbe = func(context.Context, string, string) error { return nil }
-	nativeChatTransport = func(string) (chattransport.Transport, error) { return fake, nil }
-	t.Cleanup(func() { nativeChatProbe, nativeChatTransport = oldProbe, oldTransport })
+	standInProvider(t, func(string) (chattransport.Transport, error) { return fake, nil })
 	dir, err := newBriefingDir(runtime.ProjectRoot(), "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.launchNativeChat(t.Context(), "codex", runtime.ProjectRoot(), "/opt/codex", nil, nil, dir, nil); err != nil {
+	if _, err := w.launchNativeChat(t.Context(), "codex", runtime.ProjectRoot(), "/opt/codex", marshalChatArgs(t, w, "codex"), nil, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(w.stopNativeChat)

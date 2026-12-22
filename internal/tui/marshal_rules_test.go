@@ -18,7 +18,4 @@ func TestHostAndChatShareTheirRules(t *testing.T) {
 			t.Errorf("%s", path)
 		}
 	}
-	if surfaceTmuxExecution != surfaceMarshalProcess {
-		t.Error("two names for one boundary")
-	}
 }

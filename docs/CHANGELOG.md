@@ -16,7 +16,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Only you can change safety limits, checks, the work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why.
 - Worker commands and the worker test command can no longer be set to a system package manager or to a way of becoming root.
 - Marshal uses its own copies of `CAPABILITIES.yaml`, `PACK-VERSION.yaml` and `RUNTIME-VERSION.yaml`. A copy you edited in the project is left alone and not used, and `marshal doctor` names it.
-- `F11` moves the keyboard between the chat and the Board, but no longer brings you back from a provider's own tmux window. Use tmux's own keys there.
+- `/claude`, `/codex`, `/agy` and `/opencode` open a conversation of your own that Marshal draws, not a window of the provider. `F11` leaves it running and returns to Marshal; the same command comes back to it. Name one more folder with `/claude new --add-dir <folder>`. Options of the provider that Marshal cannot pass on are refused, not ignored.
+- `/takeover <worker>` stops the worker and goes on with its conversation yourself, in the worker's own folder. Where that conversation is not known, the worker keeps running until you add `new`.
+- `/view side-by-side`, `/view follow` and `/view readonly` are gone with the provider windows they arranged.
 - For Claude Code, Marshal links the official setup page instead of showing a script piped into a shell.
 - Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 
