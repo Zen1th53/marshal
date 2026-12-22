@@ -8171,8 +8171,8 @@
     },
     {
       "path": "internal/board/vm/thread.go",
-      "sha256": "172cf58feea63868809d94bef4515052e7ba0593a6d892ae71eda0e0f1f9b3c5",
-      "bytes": 44908
+      "sha256": "461226874fb50866e379467fb49b52c32b2234a36797d0bf98f9087a3ac03201",
+      "bytes": 44928
     },
     {
       "path": "internal/board/vm/thread_known.go",
