@@ -6135,6 +6135,16 @@
       "bytes": 502
     },
     {
+      "path": "internal/app/settings_upgrade.go",
+      "sha256": "3d7cc6e15e613a004a2f8aba072571b2c9d52f36edf8df530c2263dfcbdcd0a5",
+      "bytes": 2882
+    },
+    {
+      "path": "internal/app/settings_upgrade_test.go",
+      "sha256": "835caacb4bac8a1073ef4f415b5b771cf4e8d49dd67d852ea314ca6098ad86d5",
+      "bytes": 3651
+    },
+    {
       "path": "internal/app/shell_exec_grant_ttl_test.go",
       "sha256": "b84b93bb023d58f0a6ebcc1ed6e9a8067717ab7eb96980982793ceb62da6ef72",
       "bytes": 774
@@ -15848,6 +15858,16 @@
       "path": "internal/store/settings_integrity_test.go",
       "sha256": "66fa4582336c64bec76ac760662f680e5b49ed7503384f5dfc5cdd8580caed9f",
       "bytes": 9622
+    },
+    {
+      "path": "internal/store/settings_intent.go",
+      "sha256": "e83e6a2bf4dd14744872747f6f30cbfd3659d7b9f472b0a1a71268fd022fd212",
+      "bytes": 16197
+    },
+    {
+      "path": "internal/store/settings_intent_test.go",
+      "sha256": "c15c8f28662011ab5415b5811f968408fef4764bef26a707a2d26ae888dadddf",
+      "bytes": 17968
     },
     {
       "path": "internal/store/simulator_persistence_a02_test.go",
