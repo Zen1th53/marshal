@@ -704,12 +704,9 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	}
 	// The legacy footer normally gives a draft priority over a one-line
 	// reply. A pending Stop must still show the confirmation in its place.
-	if v.statusInput && w.stopAsk.Load() && w.outputSeq.Load() == w.stopAskSeq &&
+	if v.statusInput && w.stopQuestionOpen(time.Now()) &&
 		w.palette != nil && w.palette.consoleStatus != nil && w.palette.consoleStatus.focus != nil {
-		v.status, v.statusInput = stopAskNote, false
-		if w.stopAskShift {
-			v.status = strings.ReplaceAll(v.status, "Ctrl+X", "Shift+X")
-		}
+		v.status, v.statusInput = w.stopQuestion(), false
 	}
 	if c := w.mountedConsole(); c != nil && (v.quit == "" || c.focus != nil) && v.inboxPrompt == "" &&
 		(v.status == "" || c.focus != nil) {

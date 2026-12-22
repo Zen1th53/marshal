@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -42,30 +41,6 @@ func confinedChatArgs(t *testing.T, w *Workspace, provider, root string) []strin
 		t.Fatal(err)
 	}
 	return args
-}
-
-// drawnChats replaces the provider of every chat with a fake transport and
-// returns the ones started so far.
-func drawnChats(t *testing.T, w *Workspace) func() []*fakeChatTransport {
-	t.Helper()
-	withChatHost(t, w)
-	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
-	t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
-	var mu sync.Mutex
-	var started []*fakeChatTransport
-	standInProvider(t, func(string) (chattransport.Transport, error) {
-		tr := newFakeChatTransport()
-		mu.Lock()
-		started = append(started, tr)
-		mu.Unlock()
-		return tr, nil
-	})
-	t.Cleanup(w.stopNativeChat)
-	return func() []*fakeChatTransport {
-		mu.Lock()
-		defer mu.Unlock()
-		return slices.Clone(started)
-	}
 }
 
 // followDrawnChat opens a drawn Codex chat in the conversation sessionID,

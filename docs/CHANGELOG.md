@@ -136,6 +136,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - When Codex tries again by itself, your own conversation says "Codex tries again" and no longer shows an error.
 - A waiting message stays with the conversation it was written for.
 - A client that checks tool arguments before calling Marshal now names the missing key of the action it was given. A stage without `stage` was reported as a broken order.
+- A question that waits for a key, such as "Press Ctrl+X again to stop", stays in the footer while a build reports.
+- On a Mac, Marshal starts Git directly and less often, so the final check in Auto should take less time.
+- `marshal doctor` in the governed edition says that it cannot run work on a Mac and that the default edition can.
 
 ### Governed edition
 

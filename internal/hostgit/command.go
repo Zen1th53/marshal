@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -37,10 +38,7 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 	if err != nil {
 		return nil, err
 	}
-	binary := "/usr/bin/git"
-	if _, err := os.Stat(binary); err != nil {
-		binary = "/bin/git"
-	}
+	binary := gitBinary()
 	env := make([]string, 0, len(os.Environ()))
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
@@ -88,16 +86,11 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 	for _, key := range []string{"gpg.program", "gpg.openpgp.program", "gpg.x509.program", "gpg.ssh.program"} {
 		flags = append(flags, "-c", key+"=/usr/bin/false")
 	}
-	config := exec.CommandContext(ctx, binary, append(append([]string(nil), flags...), "config", "--null", "--name-only", "--get-regexp", "^(filter|diff|merge)\\.")...)
-	config.Env = env
-	config.WaitDelay = time.Second
-	output, err := config.Output()
-	if errors.Is(err, exec.ErrWaitDelay) && config.ProcessState.Success() {
-		err = nil
-	}
-	var exit *exec.ExitError
-	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
-		return nil, fmt.Errorf("inspect Git helper configuration: %w", err)
+	var output []byte
+	if !standardExcludes && !runsNoHelper(args) {
+		if output, err = helperConfig(ctx, binary, flags, env); err != nil {
+			return nil, err
+		}
 	}
 	for _, key := range strings.Split(string(output), "\x00") {
 		lower := strings.ToLower(key)
@@ -147,6 +140,43 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 10 * time.Second
 	return cmd, nil
+}
+
+// runsNoHelper reports a command that reads only commits, references, paths and
+// the kind of an object.
+// It never passes file contents through a filter, a diff or a merge driver, so
+// there is no helper to look for before it. The file listing of
+// ListFilesCommand is the same. Every other command is inspected first.
+func runsNoHelper(args []string) bool {
+	switch {
+	case len(args) == 0:
+		return false
+	case args[0] == "rev-parse", args[0] == "merge-base":
+		return true
+	case len(args) == 3 && args[0] == "cat-file":
+		return args[1] == "-t"
+	case len(args) > 1 && args[0] == "ls-files" && args[1] == "--cached":
+		return !slices.ContainsFunc(args[2:], func(arg string) bool {
+			return arg != "-z" && arg != "--ignored" && arg != "--exclude-standard"
+		})
+	}
+	return false
+}
+
+// helperConfig names the filter, diff and merge settings of the repository.
+func helperConfig(ctx context.Context, binary string, flags, env []string) ([]byte, error) {
+	config := exec.CommandContext(ctx, binary, append(append([]string(nil), flags...), "config", "--null", "--name-only", "--get-regexp", "^(filter|diff|merge)\\.")...)
+	config.Env = env
+	config.WaitDelay = time.Second
+	output, err := config.Output()
+	if errors.Is(err, exec.ErrWaitDelay) && config.ProcessState.Success() {
+		err = nil
+	}
+	var exit *exec.ExitError
+	if err != nil && !(errors.As(err, &exit) && exit.ExitCode() == 1) {
+		return nil, fmt.Errorf("inspect Git helper configuration: %w", err)
+	}
+	return output, nil
 }
 
 // Discover metadata from the filesystem, never from repository configuration.

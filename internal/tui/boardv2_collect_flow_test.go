@@ -20,29 +20,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
-var flowNow = time.Date(2026, 11, 20, 19, 31, 0, 0, time.UTC)
-
-// flowRun is a run of n tasks; the first merged of them are merged, the
-// next working are dispatched, the rest queued.
-func flowRun(state marshal.RunState, n, merged, working int) marshal.Run {
-	run := marshal.Run{State: state, PlanID: "PLAN-1", PlanVersion: 1, Settings: marshal.Settings{ReworkLimit: 2}}
-	for i := range n {
-		t := marshal.Task{PlanTaskID: taskID(i + 1), Title: "task " + taskID(i+1), Worker: "claude", State: marshal.Queued, Files: []string{"web/review.go", "web/codec.go"}}
-		switch {
-		case i < merged:
-			t.State = marshal.Merged
-		case i < merged+working:
-			t.State = marshal.Dispatched
-		}
-		run.Tasks = append(run.Tasks, t)
-	}
-	return run
-}
-
-func taskID(i int) string {
-	return "T" + string(rune('0'+i/10)) + string(rune('0'+i%10))
-}
-
 // flowWith is the flow input for run projected with evs and workers.
 func flowWith(run marshal.Run, evs []events.Event, workers []boardmodel.Worker) flowIn {
 	b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Workers: workers, Now: flowNow}, evs)
@@ -642,15 +619,6 @@ func TestConsoleDismissedSavedAnswer(t *testing.T) {
 			}
 		})
 	}
-}
-
-// Keep background provider discovery and crash records out of the snapshot.
-func consoleSnapshotWorkspace(t *testing.T) *Workspace {
-	t.Helper()
-	w := emptyBoardWorkspace(t)
-	w.v2m.running = true
-	w.crashAsk.once.Do(func() {})
-	return w
 }
 
 func TestConsoleWebPauseInspection(t *testing.T) {
