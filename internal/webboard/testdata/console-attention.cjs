@@ -489,6 +489,73 @@ async function oldWorkers() {
 }
 
 // Every line of a long file keeps its colour, a part at a time.
+// The figures of the used-up account's question move in place. Another
+// account on offer is another card.
+async function codexAccount() {
+  const sent = [];
+  const v = mount({decide(c, extra, label, shown) {
+    sent.push([c.value, shown.act.card, shown.decision.revision]);
+    return new Promise(() => {});
+  }});
+  const at = (card, left, revision = "codex-account:1:home:b", name = "Codex 2") => {
+    const f = decision("codex-account", [
+      {id: "from-you.decide", value: "allow", label: "Switch to " + name, key: "⏎/y"},
+      {id: "from-you.decide", value: "deny", label: "Wait for reset", key: "n"}
+    ], {title: "Switch the Codex account?", summary: "Codex has no limit left. It resets 11:05 (in " + left + ").",
+      revision, lines: [{label: name, text: "has room now · 5h 47% used"}]});
+    f.act.card = card;
+    return f;
+  };
+  v.update(at("a", "1h05m"));
+  const card = v.one("SECTION"), change = v.button("Switch to Codex 2");
+  assert.match(v.root.textContent, /has room now/);
+  now += 500;
+  v.update(at("b", "1h04m"));
+  assert.equal(v.one("SECTION"), card);
+  assert.match(v.root.textContent, /in 1h04m/);
+  assert.doesNotMatch(v.root.textContent, /1h05m/);
+  v.key("Enter");
+  assert.equal(sent.length, 0);
+  change.click();
+  assert.deepEqual(sent, [["allow", "b", "codex-account:1:home:b"]]);
+  v.update(at("c", "1h03m", "codex-account:1:home:c", "Codex 3"));
+  assert.notEqual(v.one("SECTION"), card);
+  now += 500;
+  v.button("Wait for reset").click();
+  assert.deepEqual(sent[1], ["deny", "c", "codex-account:1:home:c"]);
+  // Answered on the other surface.
+  v.update({console: {mode: "auto"}, act: {tokens: {}}});
+  assert.equal(v.root.all("SECTION").length, 0);
+  v.destroy();
+
+  // A click that crossed a moving figure is refused and can be made again,
+  // also when the new frame came before the refusal. An unknown outcome
+  // stays closed: it may have been carried out.
+  for (const early of [false, true]) {
+    const replies = [{status: "stale", text: "The card changed."}, {status: "unknown"}], cards = [];
+    const w = mount({decide(c, extra, label, shown) { cards.push(shown.act.card); return replies.shift(); }});
+    w.update(at("a", "1h05m"));
+    now += 500;
+    const b = w.button("Wait for reset");
+    b.click();
+    if (early) w.update(at("b", "1h04m"));
+    await settle();
+    if (!early) {
+      assert.equal(b.attrs["aria-disabled"], "true");
+      w.update(at("b", "1h04m"));
+    } else w.update(at("b", "1h04m"));
+    assert.equal(b.attrs["aria-disabled"], undefined);
+    b.click();
+    await settle();
+    assert.deepEqual(cards, ["a", "b"]);
+    w.update(at("c", "1h03m"));
+    b.click();
+    assert.equal(cards.length, 2);
+    assert.equal(b.attrs["aria-disabled"], "true");
+    w.destroy();
+  }
+}
+
 async function longDiff() {
   const text = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n" + Array.from({length: 4500}, (_, i) => (i % 2 ? "-" : "+") + i).join("\n");
   const v = mount({evGet: () => ({ok: true, d: {text}})});
@@ -526,6 +593,7 @@ function styles() {
   await review();
   await owner();
   await oldWorkers();
+  await codexAccount();
   motion();
   facts();
   await longDiff();

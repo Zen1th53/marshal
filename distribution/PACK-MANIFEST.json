@@ -2001,8 +2001,8 @@
     },
     {
       "path": "internal/app/codex_account_status.go",
-      "sha256": "0dca430dd4db94e77bec96d9150a067f126e7ea89e245c492e78652e81afbbe5",
-      "bytes": 3790
+      "sha256": "f01025e9685e74e1b832b0d4b00e9d8d2b288531080f03dfa89396bbb2c1fb9c",
+      "bytes": 3989
     },
     {
       "path": "internal/app/codex_control_test.go",
@@ -2938,6 +2938,16 @@
       "path": "internal/app/host_children_recovery_linux_test.go",
       "sha256": "82a2a4e9c5ca6ec828d864861ee172e51fa31a5bb3afcb9ab04a3f8142f3f4f0",
       "bytes": 11937
+    },
+    {
+      "path": "internal/app/host_codex_card.go",
+      "sha256": "513349c6b6fe37a551ba8df17982a09b7f4df64a356290f8f0f4d2e5b0d080a3",
+      "bytes": 2902
+    },
+    {
+      "path": "internal/app/host_codex_card_test.go",
+      "sha256": "30605ddf261cd7411677352ed6ae1e2b7a47528af00f1bc1208514a576484bb3",
+      "bytes": 7065
     },
     {
       "path": "internal/app/host_contract_extreme.go",
@@ -17241,8 +17251,13 @@
     },
     {
       "path": "internal/tui/board/console/attention.go",
-      "sha256": "726da92ba4b7b9271d429b6469f5ab4ead0db98cedab8b7e67687c47f3f3c40d",
-      "bytes": 9163
+      "sha256": "8b48a7eae6e3563e7f2b2f82d376860141832ba428a04ae16e111324ff511c7f",
+      "bytes": 13022
+    },
+    {
+      "path": "internal/tui/board/console/attention_codex_test.go",
+      "sha256": "539290da59c2a4b2ad5c845436c1aea42f131095f528867d22e993936bbbc5b9",
+      "bytes": 5135
     },
     {
       "path": "internal/tui/board/console/attention_input.go",
@@ -18146,8 +18161,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_decision.go",
-      "sha256": "e0a7897b777128ed43b84ca0dcfff39844782dc361fea12643c964884c31ce11",
-      "bytes": 22017
+      "sha256": "e456cf34989f7e1fd4ec506ad71c423d68a8c9b8e81af656e7ed9af8ecc2b669",
+      "bytes": 22206
     },
     {
       "path": "internal/tui/boardv2_cards_governed_test.go",
@@ -18156,8 +18171,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_keys.go",
-      "sha256": "346347186c4f16849fde5e900e141e6906c529f94c62e334d0332066be488786",
-      "bytes": 18525
+      "sha256": "2743555f9165471ba0b55df1a1f513731f508728bfd0e9e02a7fd00f13ae4225",
+      "bytes": 18598
     },
     {
       "path": "internal/tui/boardv2_cards_owner.go",
@@ -18181,8 +18196,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_state.go",
-      "sha256": "61ddfbe970c74ca5ddb175adb6d9c91680bd84509387b01f5626f17163ccab07",
-      "bytes": 9083
+      "sha256": "09987a166abd5d2ea5e3f811e21df3da447d42b7c0836f28d6601d3641422557",
+      "bytes": 9292
     },
     {
       "path": "internal/tui/boardv2_cards_test.go",
@@ -18201,8 +18216,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_cards.go",
-      "sha256": "fe11b84f99ae36fdffcb17e4d37e1e464785a8d68018df4a5a51301874bf5933",
-      "bytes": 11876
+      "sha256": "dad26d61e7c25ce947d20de58c0dec8c7847f8a9589a56fe90c9a9e3aff7680f",
+      "bytes": 11920
     },
     {
       "path": "internal/tui/boardv2_collect_chat.go",
@@ -18570,14 +18585,24 @@
       "bytes": 4906
     },
     {
+      "path": "internal/tui/codex_account_card.go",
+      "sha256": "dd12b3b26d5b3e3fc4e80ac1ab1e6595f4645a8fe7847929bb0b72ec1e6fd054",
+      "bytes": 3108
+    },
+    {
+      "path": "internal/tui/codex_account_card_test.go",
+      "sha256": "6ad555343be9cba1f0b40c5970638f542c6f61b578b2edc3fd92cdf4ec6ef787",
+      "bytes": 9946
+    },
+    {
       "path": "internal/tui/codex_control_test.go",
       "sha256": "4eddd3390bf6b8ecb7569c093c16075fcdb233a7e1ed38ea81d2cfbacf1ba8b8",
       "bytes": 1698
     },
     {
       "path": "internal/tui/codex_home.go",
-      "sha256": "af5eda79f221c7fbfb6c80c325ef6056a2b98d9a42ca69ef0bdaa80db7b1d145",
-      "bytes": 4276
+      "sha256": "fadec6b3d4c1660cc05bc5fba64808479542d469e5f543adb6348f62bbb383d1",
+      "bytes": 4345
     },
     {
       "path": "internal/tui/codex_home_test.go",
@@ -23676,8 +23701,8 @@
     },
     {
       "path": "internal/webboard/page/console-attention.js",
-      "sha256": "48110b49dc6ad4af7da4de95ba4b38b9fcb15598d7237db41c13eb5a74920b3d",
-      "bytes": 36737
+      "sha256": "139d5d9995bb73f84f4c2e1d7bc2c48a1631cc413a58910a366b2d27d0ee6d41",
+      "bytes": 37721
     },
     {
       "path": "internal/webboard/page/console-auto-adapter.js",
@@ -23971,8 +23996,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-attention.cjs",
-      "sha256": "106f821b60b6ace23368ad3aa3a976a2178ce07a5c22b9a9236d4130b3de8bfe",
-      "bytes": 21480
+      "sha256": "ad311cf63075b0a67e7bf845657767eef1776e520b586bf478064d9e1aad3cf4",
+      "bytes": 24277
     },
     {
       "path": "internal/webboard/testdata/console-auto-adapter.cjs",

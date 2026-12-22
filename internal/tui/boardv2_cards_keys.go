@@ -142,6 +142,8 @@ func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool,
 		return w.decideCrashFromYou(ctx, d, allow)
 	case decisionProviderHomes:
 		return w.decideProviderHomes(ctx, d.key, allow)
+	case decisionCodexAccount:
+		return w.decideCodexAccount(ctx, d, allow)
 	}
 	item, ok := w.inboxItemFor(d.key)
 	if !ok || item.Request != d.request {
