@@ -106,26 +106,38 @@ func (c *client) start(ctx context.Context, method string, params any, still fun
 }
 
 // call sends a request and waits for its reply.
-func (c *client) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	type reply struct {
-		result json.RawMessage
-		err    error
+func (c *client) call(ctx context.Context, method string, params any) (result json.RawMessage, err error) {
+	var got json.RawMessage
+	err = c.exchange(ctx, method, params, nil, func(raw json.RawMessage, err error) error {
+		got = raw
+		return err
+	})
+	if err != nil {
+		return nil, err // got may still be written
 	}
-	got := make(chan reply, 1)
-	if err := c.start(ctx, method, params, nil, func(result json.RawMessage, err error) { got <- reply{result, err} }); err != nil {
-		return nil, err
+	return got, nil
+}
+
+// exchange sends a request and waits until then has handled the reply on the
+// reading goroutine. It returns the error of then. When it stops waiting
+// earlier, then can still run.
+func (c *client) exchange(ctx context.Context, method string, params any, still func() bool, then func(json.RawMessage, error) error) error {
+	handled := make(chan error, 1)
+	err := c.start(ctx, method, params, still, func(result json.RawMessage, err error) { handled <- then(result, err) })
+	if err != nil {
+		return err
 	}
 	select {
-	case r := <-got:
-		return r.result, r.err
+	case err := <-handled:
+		return err
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return ctx.Err()
 	case <-c.lost:
 		select {
-		case r := <-got: // it came just before the end
-			return r.result, r.err
+		case err := <-handled: // it came just before the end
+			return err
 		default:
-			return nil, errLost
+			return errLost
 		}
 	}
 }

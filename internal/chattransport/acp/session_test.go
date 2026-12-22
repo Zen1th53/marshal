@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
@@ -32,7 +33,11 @@ type scriptedAgent struct {
 	refuse   map[string]*rpcError // replies by method
 	silent   map[string]bool      // methods that get no reply
 	replay   []object             // updates before the reply to session/load
-	options  []object             // configOptions of a new session
+	options  []object             // configOptions every new process starts with
+	extra    object               // more fields of the reply that opens a session
+	info     object               // agentInfo
+	stuck    bool                 // it accepts choices and keeps its own
+	facts    *chattransport.Facts // said while the next Resume replaces the process
 	crash    map[sessiontest.Step]bool
 	launches []string
 	args     [][]string
@@ -222,6 +227,7 @@ type agentProcess struct {
 	over    bool
 	prompt  json.RawMessage // ID of the running one
 	session string
+	options []object
 	asks    map[string]chan chattransport.Decision
 }
 
@@ -292,7 +298,12 @@ func (p *agentProcess) asked() {
 	p.agent.mu.Lock()
 	late := p.agent.late
 	p.agent.late = ""
+	facts := p.agent.facts
+	p.agent.facts = nil
 	p.agent.mu.Unlock()
+	if facts != nil {
+		p.report(*facts)
+	}
 	if late != "" {
 		p.update(p.agent.chunk(late))
 		p.finish(object{"stopReason": "end_turn"})
@@ -355,21 +366,28 @@ func (s agentStdin) Write(b []byte) (int, error) {
 func (p *agentProcess) serve(m message) {
 	a := p.agent
 	var in struct {
-		SessionID string
-		Prompt    []struct{ Text string }
+		SessionID       string
+		ConfigID, Value string
+		Prompt          []struct{ Text string }
 	}
 	_ = json.Unmarshal(m.Params, &in)
 	open := func(id string) {
 		p.mu.Lock()
-		p.session = id
+		p.session, p.options = id, copyOptions(a.options)
 		p.mu.Unlock()
+	}
+	opened := func(reply object) object {
+		for name, value := range a.extra {
+			reply[name] = value
+		}
+		return reply
 	}
 	switch m.Method {
 	case "initialize":
-		p.write(object{"id": m.ID, "result": object{"protocolVersion": a.version, "agentCapabilities": a.caps, "authMethods": []any{}}})
+		p.write(object{"id": m.ID, "result": object{"protocolVersion": a.version, "agentCapabilities": a.caps, "authMethods": []any{}, "agentInfo": a.info}})
 	case "session/new":
 		open("new-session")
-		p.write(object{"id": m.ID, "result": object{"sessionId": "new-session", "configOptions": a.options}})
+		p.write(object{"id": m.ID, "result": opened(object{"sessionId": "new-session", "configOptions": a.options})})
 	case "session/load", "session/resume":
 		a.mu.Lock()
 		a.launches[len(a.launches)-1] = in.SessionID
@@ -380,7 +398,22 @@ func (p *agentProcess) serve(m message) {
 				p.update(u)
 			}
 		}
-		p.write(object{"id": m.ID, "result": nil})
+		if a.options == nil {
+			p.write(object{"id": m.ID, "result": nil})
+		} else {
+			p.write(object{"id": m.ID, "result": opened(object{"configOptions": a.options})})
+		}
+	case "session/set_config_option":
+		p.mu.Lock()
+		for _, o := range p.options {
+			if o["id"] == in.ConfigID && !a.stuck {
+				o["currentValue"] = in.Value
+			}
+		}
+		now := copyOptions(p.options)
+		p.mu.Unlock()
+		p.write(object{"id": m.ID, "result": object{"configOptions": now}})
+		p.update(object{"sessionUpdate": "config_option_update", "configOptions": now}) // some agents say it twice
 	case "session/prompt":
 		p.mu.Lock()
 		p.prompt = m.ID
@@ -540,7 +573,7 @@ func TestGreetingOffersNothingMarshalDoesNotServe(t *testing.T) {
 		{"id": "fast", "category": "model_config", "currentValue": true},
 	}
 	s := start(t, a)
-	if o := next(t, s); o.Event.Kind != chattransport.EventSession || o.Event.SessionID != "new-session" || o.Event.Model != "model-1" {
+	if o := next(t, s); o.At.IsZero() || o.Event.Kind != chattransport.EventSession || o.Event.SessionID != "new-session" || o.Event.Model != "model-1" {
 		t.Fatalf("%+v", o.Event)
 	}
 	sameJSON(t, a.params(t, "initialize"), `{"protocolVersion":1,"clientInfo":{"name":"marshal","title":"Marshal","version":"1.2.3"},
@@ -600,6 +633,14 @@ func TestWhatIsNotAdvertisedIsRefused(t *testing.T) {
 	expect(t, s, " session", "t1 result")
 }
 
+func copyOptions(options []object) []object {
+	var out []object
+	for _, o := range options {
+		out = append(out, maps.Clone(o))
+	}
+	return out
+}
+
 func TestPrefersResumeAndDropsReplay(t *testing.T) {
 	for _, c := range []struct {
 		caps   object
@@ -624,7 +665,8 @@ func TestPrefersResumeAndDropsReplay(t *testing.T) {
 		send(t, s, "t1")
 		a.Say("new answer")
 		a.Finish()
-		expect(t, s, " session", "t1 text_delta m2 new answer", "t1 text m2 new answer", "t1 result")
+		expect(t, s, " session", "t1 text_delta m2 new answer", "t1 text m2 new answer",
+			"t1 thinking_delta text-1-1 hm", "t1 thinking text-1-1 hm", "t1 result")
 		_ = s.Close()
 	}
 }
@@ -638,7 +680,7 @@ func TestTextKeepsItsPiecesAndOrder(t *testing.T) {
 		p.update(object{"sessionUpdate": "agent_message_chunk", "messageId": id, "content": object{"type": "text", "text": text}})
 	}
 	piece("a", "One ")
-	p.update(object{"sessionUpdate": "usage_update", "used": 1, "size": 2}) // not part of the text
+	p.update(object{"sessionUpdate": "user_note_update"}) // not part of the text
 	piece("a", "message.")
 	piece("b", "Another.")
 	piece(nil, "No ")
@@ -690,8 +732,20 @@ func TestHowATurnEnds(t *testing.T) {
 		id := fmt.Sprintf("t%d", i)
 		send(t, s, id)
 		a.current().raw(fmt.Sprintf(`{"jsonrpc":"2.0","id":%s,%s}`, a.current().takePrompt(), c.reply))
+		if strings.Contains(c.want, "sign-in") {
+			if o := expect(t, s, id+" facts"); o.Facts.SignIn != chattransport.SignedOut {
+				t.Fatalf("%+v", o.Facts)
+			}
+		}
 		expect(t, s, id+" result"+c.want)
 	}
+	// The next good answer does not prove which account gave it.
+	send(t, s, "later")
+	a.Finish()
+	if o := expect(t, s, "later facts"); o.Facts.SignIn != chattransport.SignInUnknown {
+		t.Fatalf("%+v", o.Facts)
+	}
+	expect(t, s, "later result")
 }
 
 func askOf(t *testing.T, s *Session, want ...string) chattransport.PermissionAsk {
@@ -765,7 +819,10 @@ func TestAgentTakesItsRequestBack(t *testing.T) {
 	send(t, s, "t1")
 	a.Ask("c1")
 	ask := askOf(t, s, " session", "t1 tool_use c1 Bash make check", "t1 ask c1 Bash make check")
-	a.current().write(object{"method": "$/cancel_request", "params": object{"requestId": "ask-1"}})
+	a.TakeBack()
+	if o := expect(t, s, "t1 ask_withdrawn"); o.Withdrawn != ask.ID {
+		t.Fatalf("withdrew %q, not %q", o.Withdrawn, ask.ID)
+	}
 	lastSent(t, a, `="ask-1" {"outcome":{"outcome":"cancelled"}}`)
 	refused(t, s.Decide(timeout(t, patience), ask, chattransport.Decision{Allow: true}), chattransport.ErrNotPending)
 }

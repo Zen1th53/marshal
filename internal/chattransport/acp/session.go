@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,8 +20,9 @@ const (
 	protocolVersion = 1
 
 	// stopGrace is how long an agent may use to end by itself after its input
-	// closed; stopWait bounds the wait for a killed one to be reaped.
-	stopGrace = time.Second
+	// closed. A kill can leave a command of the agent running, so it has to be
+	// the exception. stopWait bounds the wait for a killed one to be reaped.
+	stopGrace = 5 * time.Second
 	stopWait  = 5 * time.Second
 
 	maxAsks      = 64       // permission requests waiting at one time
@@ -51,6 +54,22 @@ type Options struct {
 	// only answers Capabilities before the agent runs; then what the agent
 	// advertises replaces it.
 	KnownResume bool
+	// ResumeOnly continues a saved session with session/resume or not at all.
+	// It is for an agent whose session/load accepts an ID it does not know.
+	ResumeOnly bool
+	// Meta is the _meta of a new session, such as instructions in a form that
+	// only this provider knows. A continued session does not get it again.
+	Meta map[string]any
+	// Choices are set in every new process before its session is handed over.
+	// The launch fails unless the agent confirms each of them. A later
+	// Configure of the same option replaces the choice here.
+	Choices []chattransport.Choice
+	// Accept, when set, can refuse the version the agent names. "" means that
+	// it names none.
+	Accept func(version string) error
+	// Plan, when set, reads the name of the account's plan from the _meta of
+	// the reply that opens a session. "" means unknown.
+	Plan func(meta json.RawMessage) string
 }
 
 // MCPServer is a tool server that the agent starts on its own pipes.
@@ -83,7 +102,9 @@ func (m MCPServer) MarshalJSON() ([]byte, error) {
 // Assistant text arrives in pieces without an end mark. Each piece is an
 // EventTextDelta, and the whole is an EventText as soon as the agent goes on to
 // something else: another message, a thought, a tool call or the end of the
-// turn.
+// turn. Thinking text is handled in the same way with its own events.
+//
+// It is a chattransport.Configurer. The options are found by their category.
 type Session struct {
 	options Options
 	runner  chattransport.Runner
@@ -99,6 +120,7 @@ type Session struct {
 
 	mu        sync.Mutex
 	session   chattransport.Session
+	choices   []chattransport.Choice // the present Options.Choices
 	caps      chattransport.Capabilities
 	started   bool
 	launching bool
@@ -121,6 +143,7 @@ type generation struct {
 	id     string // the agent's session ID
 
 	// Session.mu guards these.
+	known     known
 	ready     bool // it has a session
 	abandoned bool // it must not get one any more
 	over      bool // it takes no more work
@@ -135,14 +158,17 @@ type generation struct {
 	texts     int
 	tools     map[string]*toolCall
 	toolBytes int
+	cost      *float64 // of the whole session, said during the running turn
+	ignored   []string // options that Marshal does not know
 }
 
 type textBlock struct {
-	open  bool
-	agent string // the agent's message ID, which it may leave out
-	id    string
-	turn  chattransport.TurnID
-	text  strings.Builder
+	open    bool
+	thought bool
+	agent   string // the agent's message ID, which it may leave out
+	id      string
+	turn    chattransport.TurnID
+	text    strings.Builder
 }
 
 // pendingAsk is a permission request the agent waits for.
@@ -163,8 +189,9 @@ func New(o Options, d chattransport.DriverOptions) *Session {
 	}
 	s := &Session{
 		options: o, runner: d.Runner, next: d.Generation,
-		out:  make(chan chattransport.Observation, 512),
-		caps: capabilities(o.KnownResume),
+		out:     make(chan chattransport.Observation, 512),
+		caps:    capabilities(o.KnownResume),
+		choices: slices.Clone(o.Choices),
 	}
 	s.life, s.end = context.WithCancel(context.Background())
 	return s
@@ -179,7 +206,12 @@ func capabilities(resume bool) chattransport.Capabilities {
 func (s *Session) Capabilities() chattransport.Capabilities {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.caps
+	caps := s.caps
+	if s.cur != nil {
+		// Compacting is a command, if the agent has it.
+		caps.Compact = slices.ContainsFunc(s.cur.known.facts.Commands, func(c chattransport.ProviderCommand) bool { return c.Name == "compact" })
+	}
+	return caps
 }
 
 func (s *Session) Events() <-chan chattransport.Observation { return s.out }
@@ -315,10 +347,6 @@ func (s *Session) tryLaunch(ctx context.Context, session chattransport.Session) 
 
 type sessionReply struct {
 	SessionID string `json:"sessionId"`
-	Options   []struct {
-		Category string `json:"category"`
-		Value    any    `json:"currentValue"`
-	} `json:"configOptions"`
 }
 
 // open agrees on the protocol and creates or continues the session.
@@ -337,7 +365,10 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 	}
 	var hello struct {
 		Version int `json:"protocolVersion"`
-		Agent   struct {
+		Info    struct {
+			Version string `json:"version"`
+		} `json:"agentInfo"`
+		Agent struct {
 			Load     bool `json:"loadSession"`
 			Sessions struct {
 				Resume json.RawMessage `json:"resume"`
@@ -351,16 +382,29 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 		return fmt.Errorf("%w: %s speaks version %d of the protocol, Marshal version %d", chattransport.ErrUnqualified, name, hello.Version, protocolVersion)
 	}
 
+	version := chattransport.OneLine(hello.Info.Version, 80)
+	if accept := g.s.options.Accept; accept != nil {
+		if err := accept(version); err != nil {
+			return fmt.Errorf("%w: %s: %w", chattransport.ErrUnqualified, name, err)
+		}
+	}
+	g.note(false, func(k *known) { k.facts.CLIVersion = version })
+
 	resume := !absent(hello.Agent.Sessions.Resume)
-	caps := capabilities(resume || hello.Agent.Load)
+	load := hello.Agent.Load && !g.s.options.ResumeOnly
+	caps := capabilities(resume || load)
 	method := "session/new"
 	params := map[string]any{"cwd": session.Dir, "mcpServers": append([]MCPServer{}, g.s.options.MCPServers...)}
-	if session.SessionID != "" {
+	if session.SessionID == "" {
+		if len(g.s.options.Meta) > 0 {
+			params["_meta"] = g.s.options.Meta
+		}
+	} else {
 		params["sessionId"] = session.SessionID
 		switch {
 		case resume:
 			method = "session/resume"
-		case hello.Agent.Load:
+		case load:
 			// It repeats the whole conversation before its reply. The host
 			// has it already, so nothing is passed on before ready.
 			method = "session/load"
@@ -369,25 +413,30 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 			return fmt.Errorf("%s: resuming a session is %w", name, chattransport.ErrUnsupported)
 		}
 	}
-	opened := make(chan error, 1)
-	err = g.client.start(ctx, method, params, nil, func(raw json.RawMessage, err error) {
-		opened <- g.opened(session, caps, raw, err)
+	choices := g.s.launchChoices()
+	handOver := func() error { return g.handOver(session, caps) }
+	err = g.client.exchange(ctx, method, params, nil, func(raw json.RawMessage, err error) error {
+		if err == nil {
+			err = g.opened(session.SessionID, raw)
+		}
+		if err == nil && len(choices) == 0 {
+			err = handOver()
+		}
+		return err
 	})
 	if err != nil {
 		return g.failed(method, err)
 	}
-	select {
-	case err = <-opened:
-	case <-ctx.Done():
-		err = ctx.Err()
-	case <-g.client.lost:
-		select {
-		case err = <-opened:
-		default:
-			err = errLost
+	for i, choice := range choices {
+		then := func() error { return nil }
+		if i == len(choices)-1 {
+			then = handOver
+		}
+		if err := g.setAtLaunch(ctx, choice, then); err != nil {
+			return err
 		}
 	}
-	return g.failed(method, err)
+	return nil
 }
 
 func (g *generation) failed(method string, err error) error {
@@ -401,41 +450,42 @@ func (g *generation) failed(method string, err error) error {
 	return fmt.Errorf("%s: %s: %w", g.s.options.Name, method, err)
 }
 
-// opened makes this the current generation. It runs on the reading goroutine,
-// so the first thing on the stream is the session.
-func (g *generation) opened(session chattransport.Session, caps chattransport.Capabilities, raw json.RawMessage, err error) error {
-	if err != nil {
-		return err
-	}
+// opened reads the reply that creates or continues the session.
+func (g *generation) opened(id string, raw json.RawMessage) error {
 	var reply sessionReply
 	if json.Unmarshal(raw, &reply) != nil {
 		return errors.New("the reply is unreadable")
 	}
-	id := session.SessionID
 	if id == "" {
 		id = reply.SessionID
 	}
 	if id == "" {
 		return errors.New("the reply names no session")
 	}
-	model := ""
-	for _, o := range reply.Options {
-		if v, ok := o.Value.(string); ok && o.Category == "model" && model == "" {
-			model = v
-		}
-	}
+	g.id = id
+	g.learnSession(raw)
+	return nil
+}
+
+// handOver makes this the current generation. It runs on the reading goroutine,
+// so the first thing on the stream is the session.
+func (g *generation) handOver(session chattransport.Session, caps chattransport.Capabilities) error {
 	s := g.s
 	s.mu.Lock()
 	if s.closed || g.abandoned {
 		s.mu.Unlock()
 		return context.Canceled
 	}
-	g.id, g.number, g.ready = id, s.next, true
+	g.number, g.ready = s.next, true
 	s.next++
 	s.cur, s.caps, s.session = g, caps, session
 	s.started, s.launching = true, false
+	facts := g.known.facts
 	s.mu.Unlock()
-	g.event("", chattransport.Event{Kind: chattransport.EventSession, SessionID: id, Model: model})
+	g.event("", chattransport.Event{Kind: chattransport.EventSession, SessionID: g.id, Model: facts.Model.Current})
+	if !reflect.DeepEqual(facts, chattransport.Facts{}) {
+		g.report()
+	}
 	return nil
 }
 
@@ -571,11 +621,14 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	if err == nil && json.Unmarshal(raw, &reply) != nil {
 		err = errors.New("the agent ended the turn with an unreadable reply")
 	}
-	e := chattransport.Event{Kind: chattransport.EventResult, SessionID: g.id, IsError: true}
+	e := chattransport.Event{Kind: chattransport.EventResult, SessionID: g.id, IsError: true, CostUSD: g.cost}
+	g.cost = nil
+	signIn := chattransport.SignInUnknown // no error is no proof of an account
 	var refused *rpcError
 	switch {
 	case errors.As(err, &refused) && refused.Code == codeSignIn:
 		e.Text = ErrSignIn.Error() + ": " + refused.Error()
+		signIn = chattransport.SignedOut
 	case err != nil:
 		e.Text = err.Error()
 	case reply.Reason == "end_turn":
@@ -591,12 +644,17 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	default:
 		e.Text = "the turn stopped without a known reason: " + chattransport.OneLine(reply.Reason, 80)
 	}
+	g.note(false, func(k *known) { k.facts.SignIn = signIn })
 	g.s.mu.Lock()
 	if g.running == turn {
 		g.running, g.stopping = "", ""
 	}
 	g.s.mu.Unlock()
-	g.event(turn, e)
+	o := chattransport.Observation{Turn: turn}
+	if err == nil {
+		o.Usage = used(raw)
+	}
+	g.observe(o, e)
 }
 
 func (s *Session) Interrupt(ctx context.Context, turn chattransport.TurnID) error {
@@ -750,6 +808,7 @@ func (s *Session) emit(o chattransport.Observation) {
 	if s.shut {
 		return
 	}
+	o.At = time.Now()
 	select {
 	case s.out <- o:
 	case <-s.life.Done():
@@ -757,8 +816,14 @@ func (s *Session) emit(o chattransport.Observation) {
 }
 
 func (g *generation) event(turn chattransport.TurnID, e chattransport.Event) {
-	e.TurnID = string(turn)
-	g.s.emit(chattransport.Observation{Generation: g.number, Turn: turn, Call: e.ToolID, Event: &e})
+	g.observe(chattransport.Observation{Turn: turn}, e)
+}
+
+// observe puts an event with what belongs to it on the stream.
+func (g *generation) observe(o chattransport.Observation, e chattransport.Event) {
+	e.TurnID = string(o.Turn)
+	o.Generation, o.Call, o.Event = g.number, e.ToolID, &e
+	g.s.emit(o)
 }
 
 func (g *generation) turn() chattransport.TurnID {
@@ -828,9 +893,6 @@ func (g *generation) request(id json.RawMessage, method string, params json.RawM
 }
 
 func (g *generation) notification(method string, params json.RawMessage) {
-	if !g.ready {
-		return
-	}
 	switch method {
 	case "$/cancel_request":
 		var in struct {
@@ -844,7 +906,8 @@ func (g *generation) notification(method string, params json.RawMessage) {
 			SessionID string          `json:"sessionId"`
 			Update    json.RawMessage `json:"update"`
 		}
-		if json.Unmarshal(params, &in) == nil && in.SessionID == g.id {
+		// Before the session is open its ID can still be missing here.
+		if json.Unmarshal(params, &in) == nil && (in.SessionID == g.id || g.id == "") {
 			g.update(in.Update)
 		}
 	}
@@ -853,16 +916,17 @@ func (g *generation) notification(method string, params json.RawMessage) {
 // withdraw closes a permission request that the agent took back.
 func (g *generation) withdraw(id json.RawMessage) {
 	g.s.mu.Lock()
-	found := false
+	withdrawn := map[string]chattransport.TurnID{}
 	for key, ask := range g.asks {
 		if string(ask.id) == string(id) {
 			delete(g.asks, key)
-			found = true
+			withdrawn[key] = ask.turn
 		}
 	}
 	g.s.mu.Unlock()
-	if found {
+	for key, turn := range withdrawn {
 		g.client.answerLater(append(json.RawMessage{}, id...), outcomeCancelled, nil)
+		g.observe(chattransport.Observation{Turn: turn, Withdrawn: key}, chattransport.Event{Kind: chattransport.EventAskWithdrawn})
 	}
 }
 
@@ -870,11 +934,12 @@ func (g *generation) update(raw json.RawMessage) {
 	var kind struct {
 		Kind string `json:"sessionUpdate"`
 	}
-	if json.Unmarshal(raw, &kind) != nil {
+	// A conversation that is repeated while the session opens is not passed on.
+	if json.Unmarshal(raw, &kind) != nil || g.learn(kind.Kind, raw) || !g.ready {
 		return
 	}
 	switch kind.Kind {
-	case "agent_message_chunk":
+	case "agent_message_chunk", "agent_thought_chunk":
 		var chunk struct {
 			Message string `json:"messageId"`
 			Content struct {
@@ -883,9 +948,11 @@ func (g *generation) update(raw json.RawMessage) {
 			} `json:"content"`
 		}
 		if json.Unmarshal(raw, &chunk) == nil && chunk.Content.Type == "text" && chunk.Content.Text != "" {
-			g.say(chunk.Message, chunk.Content.Text)
+			g.say(kind.Kind == "agent_thought_chunk", chunk.Message, chunk.Content.Text)
+		} else if kind.Kind == "agent_thought_chunk" && !g.text.thought {
+			g.closeText() // a thought without text still ends the message
 		}
-	case "agent_thought_chunk", "user_message_chunk":
+	case "user_message_chunk":
 		g.closeText()
 	case "tool_call", "tool_call_update":
 		var t toolUpdate
@@ -896,10 +963,10 @@ func (g *generation) update(raw json.RawMessage) {
 }
 
 // say adds one piece to the open text, or opens the next one.
-func (g *generation) say(message, text string) {
+func (g *generation) say(thought bool, message, text string) {
 	turn := g.turn()
 	b := &g.text
-	if b.open && (b.agent != message || b.turn != turn) {
+	if b.open && (b.thought != thought || b.agent != message || b.turn != turn) {
 		g.closeText()
 	}
 	if !b.open {
@@ -908,10 +975,14 @@ func (g *generation) say(message, text string) {
 			g.texts++
 			id = fmt.Sprintf("text-%d-%d", g.number, g.texts)
 		}
-		b.open, b.agent, b.id, b.turn = true, message, id, turn
+		b.open, b.thought, b.agent, b.id, b.turn = true, thought, message, id, turn
 	}
 	b.text.WriteString(text)
-	g.event(turn, chattransport.Event{Kind: chattransport.EventTextDelta, MessageID: b.id, Text: text})
+	kind := chattransport.EventTextDelta
+	if thought {
+		kind = chattransport.EventThinkingDelta
+	}
+	g.event(turn, chattransport.Event{Kind: kind, MessageID: b.id, Text: text})
 	if b.text.Len() >= maxText {
 		g.closeText()
 	}
@@ -925,8 +996,12 @@ func (g *generation) closeText() {
 	text := b.text.String()
 	b.open = false
 	b.text.Reset()
+	kind := chattransport.EventText
+	if b.thought {
+		kind = chattransport.EventThinking
+	}
 	if strings.TrimSpace(text) != "" {
-		g.event(b.turn, chattransport.Event{Kind: chattransport.EventText, MessageID: b.id, Text: text})
+		g.event(b.turn, chattransport.Event{Kind: kind, MessageID: b.id, Text: text})
 	}
 }
 
