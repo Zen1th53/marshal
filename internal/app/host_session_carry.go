@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
@@ -34,6 +35,8 @@ const (
 	// earlierPart is the part of the context, 1/earlierPart, that the earlier
 	// conversation may take. A token has about three bytes.
 	earlierPart = 4
+	// earlierTime bounds repeating a long conversation.
+	earlierTime = 30 * time.Second
 )
 
 func earlierBudget(contextTokens int64) int {
@@ -329,7 +332,7 @@ func (s *SessionTranscript) hasCarried() bool {
 // what the provider has to be told. from is empty when there is no other one.
 // Nothing is sent to the provider yet.
 func (c *HostSession) goOnFrom(ctx context.Context, from string) {
-	ctx, cancel := saveContext(ctx)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), earlierTime)
 	defer cancel()
 	name := c.provider
 	if spec, ok := providerspec.Lookup(name); ok {
@@ -337,6 +340,8 @@ func (c *HostSession) goOnFrom(ctx context.Context, from string) {
 	}
 	generation := c.State().Conversation.Generation
 	lost := func(err error) {
+		ctx, cancel := saveContext(ctx) // the time above may be what ran out
+		defer cancel()
 		c.fail(err)
 		c.fail(c.transcript.handOver(ctx, generation, "continued with "+name+" · earlier turns not given: Marshal could not read or save them", 1<<30))
 	}
