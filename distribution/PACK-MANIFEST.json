@@ -2131,8 +2131,8 @@
     },
     {
       "path": "internal/app/control/session_ops.go",
-      "sha256": "4f1657c6c01f53c9d817a61a398fbb1f40ea24e7069aa404afed0cd9fcf20aee",
-      "bytes": 34222
+      "sha256": "04c5c300a71149edebc4b9321ad60976843e1b4392b80f55401f13b1495d68fb",
+      "bytes": 34201
     },
     {
       "path": "internal/app/control/session_ops_test.go",
@@ -3221,13 +3221,13 @@
     },
     {
       "path": "internal/app/host_session_feed.go",
-      "sha256": "c2a18ed74ecce4925701da500c1d03750965867240055c0e5ee8c97ddc54d74f",
-      "bytes": 5929
+      "sha256": "879484e7ae5fecce4d1b92a78959571b03db87be09d43d67dfb092decbc02f3d",
+      "bytes": 5939
     },
     {
       "path": "internal/app/host_session_feed_test.go",
-      "sha256": "c4de74812db000836f1334b5b1455a43847819e0c304b68032c7b6871184f361",
-      "bytes": 7710
+      "sha256": "5e18b9a3f1ac7f1c67258c55c061b2053edaf849e988518e5e42d609209d8cab",
+      "bytes": 7720
     },
     {
       "path": "internal/app/host_session_ops.go",
@@ -3281,8 +3281,8 @@
     },
     {
       "path": "internal/app/host_session_transcript.go",
-      "sha256": "77fbf35479b33d38b6def0abf541f94f253bd1443f47ce9d9803ed10a94cb4b2",
-      "bytes": 20934
+      "sha256": "f4eb8d972088b878b077ab30c9fd2eedee72e7b408d6bd9c0d938ff8606d6cb9",
+      "bytes": 21251
     },
     {
       "path": "internal/app/host_session_transcript_test.go",
@@ -19001,13 +19001,13 @@
     },
     {
       "path": "internal/tui/console_chat_speed.go",
-      "sha256": "7b480c9588d72d0018571af59254d8f3b213dff282475efae7040377b4c5c055",
-      "bytes": 2486
+      "sha256": "ded3c20e602f9948e68ec8c660f19c0b624b4abccbe106c23531735529c1b7a2",
+      "bytes": 2426
     },
     {
       "path": "internal/tui/console_chat_speed_test.go",
-      "sha256": "0e5ecdb703bceeeefbb42df477dd4981cbfb8620c4bc63ba1e581dc26408bdda",
-      "bytes": 2852
+      "sha256": "ac71c3cfaca90ec80e8f39de42c3aca3ff50a949f4b9804c4acd2a7f0d9f816e",
+      "bytes": 2814
     },
     {
       "path": "internal/tui/console_core_notice.go",
@@ -19071,8 +19071,8 @@
     },
     {
       "path": "internal/tui/console_metrics_pty_test.go",
-      "sha256": "1274c55c6da7e415a0e5abcc94bea3885e2b5ab896eb7e582445c407d34db666",
-      "bytes": 5001
+      "sha256": "9a515763b3f5e2f8312322896a1869ae1b63438559d90643ec0fb2b1369509ca",
+      "bytes": 5016
     },
     {
       "path": "internal/tui/console_notice.go",
