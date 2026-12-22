@@ -409,7 +409,7 @@ func TestRetryStartsATaskAnOlderContinueLeftStuck(t *testing.T) {
 	}
 	i := taskIndex(run, "convert")
 	run.Operation = nil
-	run.Tasks[i].LaneReworkBase++
+	retireInterruptedLane(&run.Tasks[i])
 	run.Tasks[i].AutomaticFreshRetries = 2
 	run.Tasks[i].LaunchKey = ""
 	run.Tasks[i].State = marshal.Escalated
