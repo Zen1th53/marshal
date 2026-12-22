@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"context"
 	"time"
 )
 
@@ -12,7 +11,3 @@ import (
 // trustWindow is how long after a launch the trust prompt is looked for. It
 // goes with the last window that looks for one.
 const trustWindow time.Duration = 0
-
-func moveTrustHighlight(context.Context, string) bool { return false }
-
-func moveTrustHighlightIn(context.Context, string, string) bool { return false }

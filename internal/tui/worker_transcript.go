@@ -15,7 +15,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/redaction"
-	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
 const (
@@ -238,21 +237,6 @@ func (w *Workspace) openLane(worker string) bool {
 		}
 	}
 	return false
-}
-
-// selectWaitingWorker selects the lane of a worker that began to wait. It takes
-// no key away from what the owner is doing.
-func (u *boardUI) selectWaitingWorker(b boardmodel.Board) {
-	task := u.waitingTask.Swap(nil)
-	if task == nil {
-		return
-	}
-	for _, lane := range b.Lanes {
-		if lane.TaskID == *task {
-			u.lane = lane.Worker
-			return
-		}
-	}
 }
 
 // workerLine is one line of a worker as a person reads it. The providers print

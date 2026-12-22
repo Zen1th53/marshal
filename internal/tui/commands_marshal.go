@@ -1165,12 +1165,11 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		}
 	}
 	if replace {
-		background := context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)
 		var err error
 		if w.runtime != nil {
-			_, err = w.marshalChat(background)
+			_, err = w.marshalChat(ctx)
 		} else {
-			err = w.startMarshalChat(background, root)
+			err = w.startMarshalChat(ctx, root)
 		}
 		if err != nil {
 			if w.reportMarshalStartFailure(err) {
@@ -1269,9 +1268,7 @@ func (w *Workspace) marshalServiceForProvider(provider string) (*app.MarshalServ
 		return nil, err
 	}
 	service.ReservedMergeRequest = w.queueReservedMergeApproval
-	if w.isTmuxActive() {
-		w.wrapServiceDriversForTmux(service)
-	}
+	w.wrapServiceDriversForTmux(service)
 	service.RecordActivity = w.RecordActivity
 	service.TellPlanner = w.tellPlannerOnce
 	service.QuotaLeft = w.providerLeft

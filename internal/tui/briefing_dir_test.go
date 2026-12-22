@@ -2,11 +2,12 @@ package tui
 
 import (
 	"encoding/json"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // A briefing for a file-reading provider lands in MARSHAL's own directory,

@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func assertFrameParticipantState(t *testing.T, renderedPlain, agentID, wantState string) {
@@ -106,9 +105,7 @@ func TestAuthPreflightDefaultProbeBehavior(t *testing.T) {
 }
 
 func TestAuthPreflightBlocksMarshalChatAndMarksProviderUnavailable(t *testing.T) {
-	_, logFile := setupFakeTmux(t)
-	t.Setenv("TMUX", "/tmp/tmux-1000/default,1234,0")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
+	signedIn(t)
 
 	binDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(binDir, "codex"), []byte("#!/bin/sh\necho 'codex 0.100.0'\n"), 0o755); err != nil {
@@ -132,37 +129,20 @@ func TestAuthPreflightBlocksMarshalChatAndMarksProviderUnavailable(t *testing.T)
 	// The start at launch needs a checked strong model and a chosen work
 	// mode (readyForChatAtLaunch); only the sign-in check fails here.
 	workDir := readyForChatAtLaunch(t, ws, "codex")
-	_ = fixtureTmuxNamespace(t, workDir)
-	cleanupTmuxWorkspace(t, ws)
+	stopWorkspaceWatchers(t, ws)
 
 	// Ensure codex starts IDLE before preflight fails.
 	initialRendered := renderPlainFrame(ws)
 	assertFrameParticipantState(t, initialRendered, "codex", "IDLE")
 
-	// 1. Automatic Marshal chat launch on InitTmux must not open a window.
+	// 1. Automatic Marshal chat launch must not start the chat.
 	readyLaunch(ws)
-	ws.InitTmux(workDir)
+	ws.OpenBoard(workDir)
 	if preflightCalls.Load() == 0 {
 		t.Fatal("expected auth preflight to run before starting Marshal chat")
 	}
-	ws.tmuxMu.Lock()
-	_, chatExists := ws.tmuxActiveWins["marshal-chat"]
-	alert := ws.tmuxAlerts["auth:codex"]
-	ws.tmuxMu.Unlock()
-	if chatExists {
-		t.Fatal("marshal-chat window was registered despite failed auth preflight")
-	}
-	if alert != "codex: not signed in" {
-		t.Fatalf("expected tmux auth alert, got %q", alert)
-	}
-
-	logBytes, err := os.ReadFile(logFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	chatWin := tmux.ChatWindowName(workDir)
-	if strings.Contains(string(logBytes), "new-window") && strings.Contains(string(logBytes), chatWin) {
-		t.Fatalf("marshal-chat tmux window was opened despite failed preflight:\n%s", logBytes)
+	if ws.nativeChatActive() {
+		t.Fatal("the chat started despite a failed sign-in check")
 	}
 
 	// 2. TUI frame shows clear auth message and marks codex UNAVAILABLE rather than IDLE,
@@ -184,34 +164,26 @@ func TestAuthPreflightBlocksMarshalChatAndMarksProviderUnavailable(t *testing.T)
 	}
 	assertFrameParticipantState(t, renderedAfterOtherCmd, "codex", "UNAVAILABLE")
 
-	// 3. Explicit /marshal chat with attached runtime also refuses without opening a window.
+	// 3. Explicit /marshal chat with attached runtime also refuses.
 	_, rtWS, ctx := acceptanceWorkspace(t)
 	checkRoleFixture(t, rtWS, "codex", "codex-cli 0.159.2")
-	cleanupTmuxWorkspace(t, rtWS)
-	rtWS.tmuxPath, _ = tmux.FindBinary()
-	rtWS.tmuxSession, rtWS.tmuxMarshalWin = fixtureTmuxNamespace(t, rtWS.providerRoot()), "marshal"
+	stopWorkspaceWatchers(t, rtWS)
 	if err := saveDefaultProvider(rtWS.providerRoot(), "codex"); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(logFile, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	_, chatErr := rtWS.marshalChat(ctx)
 	if chatErr == nil || chatErr.Error() != "Codex is not signed in - run `codex login`" {
 		t.Fatalf("expected auth error from /marshal chat, got %v", chatErr)
 	}
-	rtLog, _ := os.ReadFile(logFile)
-	if strings.Contains(string(rtLog), "new-window") {
-		t.Fatalf("/marshal chat opened a window despite failed preflight:\n%s", rtLog)
+	if rtWS.nativeChatActive() {
+		t.Fatal("/marshal chat started despite a failed sign-in check")
 	}
 	rtRendered := renderPlainFrame(rtWS)
 	assertFrameParticipantState(t, rtRendered, "codex", "UNAVAILABLE")
 }
 
 func TestAuthPreflightBlocksDispatchedTaskLaunch(t *testing.T) {
-	_, logFile := setupFakeTmux(t)
-	t.Setenv("TMUX", "/tmp/tmux-1000/default,1234,0")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
+	signedIn(t)
 
 	t.Cleanup(SetAuthPreflightForTest(func(ctx context.Context, provider, binary string, env []string) error {
 		if canonicalAuthProvider(provider) == "codex" {
@@ -221,12 +193,9 @@ func TestAuthPreflightBlocksDispatchedTaskLaunch(t *testing.T) {
 	}))
 
 	workDir := t.TempDir()
-	session := fixtureTmuxNamespace(t, workDir)
 	ws := NewWorkspace(nil, "test-proj", "auth-task-session")
 	ws.workDir = workDir
-	ws.tmuxPath, _ = tmux.FindBinary()
-	ws.tmuxSession, ws.tmuxMarshalWin = session, "marshal"
-	cleanupTmuxWorkspace(t, ws)
+	stopWorkspaceWatchers(t, ws)
 	ws.state.Participants = []model.Participant{
 		{AgentID: "codex", Harness: "codex", Role: model.RoleDeveloper, Model: UnknownModel, IsActive: true},
 	}
@@ -243,10 +212,6 @@ func TestAuthPreflightBlocksDispatchedTaskLaunch(t *testing.T) {
 	h, err := taskDrv.Launch(context.Background(), req)
 	if err == nil || err.Error() != "Codex is not signed in - run `codex login`" || h != nil {
 		t.Fatalf("expected task preflight refusal, got handle=%v err=%v", h, err)
-	}
-	logBytes, _ := os.ReadFile(logFile)
-	if strings.Contains(string(logBytes), "new-window") {
-		t.Fatalf("dispatched task opened a window despite failed preflight:\n%s", logBytes)
 	}
 	if len(ws.workerTransport().Tasks()) != 0 {
 		t.Fatal("a refused worker is listed")

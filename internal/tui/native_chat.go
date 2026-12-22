@@ -1251,10 +1251,6 @@ func (w *Workspace) closeNativeChat(detach bool) {
 	w.requestRepaint()
 }
 
-// stopTmuxChatGroup leaves the processes of an earlier version's chat window
-// alone: they are the owner's to close. The last caller's change removes it.
-func (w *Workspace) stopTmuxChatGroup(context.Context, any) error { return nil }
-
 // handleViewChat is /view chat [new|closed|pending|resolve].
 func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, error) {
 	root := w.providerRoot()
@@ -1369,7 +1365,7 @@ func (w *Workspace) startViewedChat(ctx context.Context) (string, error) {
 	if w.runtime == nil {
 		return "The Marshal chat starts with the next Marshal launch in an initialized project.", nil
 	}
-	return w.marshalChat(byOwner(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)))
+	return w.marshalChat(byOwner(ctx))
 }
 
 // chatStyle colours the widget with the Board palette.

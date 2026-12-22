@@ -2,9 +2,10 @@ package tui
 
 import (
 	"context"
-	"github.com/Zen1th53/marshal/internal/permission"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/permission"
 )
 
 func TestPermissionTextCannotExecuteOperatorCommand(t *testing.T) {

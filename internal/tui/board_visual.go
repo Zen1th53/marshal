@@ -182,8 +182,6 @@ type boardVisual struct {
 	docked bool
 	// chatKeys is set while the docked chat, not the Board, has the keyboard.
 	chatKeys bool
-	// chatSlash is set while the chat's input holds a /marshal command.
-	chatSlash bool
 	// launchProgress is the completed startup checks line shown under the
 	// opening wordmark while the launch check still runs (empty before any
 	// check finishes).
@@ -767,13 +765,8 @@ type footerSpan struct {
 	id     string
 }
 
-// chatKeysNote is the footer text while the keys go to the chat; with a /marshal command in the chat's
-// input it says instead that the Board runs it.
+// chatKeysNote is the footer text while the keys go to the chat.
 func (v boardVisual) chatKeysNote(dash string) string {
-	if v.chatSlash {
-		// A /marshal line typed in the chat: this replaces the generic hint.
-		return "Enter runs the /marshal line on the Board"
-	}
 	keys := "keys go to the chat " + dash + " F11 for the Board"
 	if v.manualChatSaves {
 		return keys + " " + dash + " Notes, rebuilds and new tasks are saved while a run step finishes"

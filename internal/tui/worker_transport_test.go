@@ -19,11 +19,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/processgroup"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/worker"
 )
 
@@ -69,11 +69,12 @@ func workerRequest(t *testing.T, w *Workspace, run, task string) driver.Request 
 		Task: marshal.Task{PlanTaskID: task, Worker: "test", BaseCommit: gitOutputInDir(t, w.workDir, "rev-parse", "HEAD")}}
 }
 
-func shownWorker(w *Workspace, id string) *activeTmuxAgent {
-	w.tmuxMu.Lock()
-	defer w.tmuxMu.Unlock()
-	if a := w.tmuxActiveWins[id]; a != nil {
-		return copyAgentLocked(a)
+func shownWorker(w *Workspace, id string) *runningWorker {
+	w.live.mu.Lock()
+	defer w.live.mu.Unlock()
+	if a := w.live.byID[id]; a != nil {
+		found := *a
+		return &found
 	}
 	return nil
 }
@@ -110,7 +111,7 @@ func TestWorkerNeedsNoWindow(t *testing.T) {
 	}
 	const id = "task-RUN-one-task-a"
 	a := shownWorker(w, id)
-	if a == nil || a.paneID != "" || a.role != "task" || a.taskID != "task-a" || a.runID != "RUN-one" || a.state != "working" || !a.readOnly || !workerRuns(agentRecord{Supervisor: a.supervisor}) {
+	if a == nil || a.TaskID != "task-a" || a.RunID != "RUN-one" || a.State != "working" || !workerRuns(agentRecord{Supervisor: a.Supervisor}) {
 		t.Fatalf("shown worker = %+v", a)
 	}
 	waitForWorker(t, "the Board's worker", func() bool {
@@ -155,11 +156,8 @@ func TestFailedWorkerIsAnnounced(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = d.Wait(t.Context(), h)
-	w.tmuxMu.Lock()
-	alert := w.tmuxAlerts["RUN:a"]
-	w.tmuxMu.Unlock()
-	if text := workerInboxText(w); !strings.HasSuffix(alert, ": failed") || !strings.Contains(text, "Task a attempt 1") || !strings.Contains(text, "failed") || strings.Contains(text, "waits for review") {
-		t.Errorf("alert %q, inbox %q", alert, text)
+	if text := workerInboxText(w); !strings.Contains(text, "Task a attempt 1") || !strings.Contains(text, "failed") || strings.Contains(text, "waits for review") {
+		t.Errorf("inbox %q", text)
 	}
 	if text := keptEvidence(w, "task-RUN-a"); !strings.Contains(text, "synthetic failure") {
 		t.Errorf("evidence = %q", text)
@@ -225,7 +223,7 @@ func stopEndsWorkers(t *testing.T, stop func(*Workspace) error) {
 			t.Fatal(err)
 		}
 		id := "task-" + run + "-same"
-		handles[run], refs[run] = h, shownWorker(w, id).supervisor
+		handles[run], refs[run] = h, shownWorker(w, id).Supervisor
 		waitForWorker(t, "the worker's output", func() bool {
 			text, err := app.WorkerOutput(w.workDir, run, "same", time.Time{}, 1<<10)
 			return err == nil && strings.Contains(text, "output of "+run)
@@ -257,7 +255,7 @@ func stopEndsWorkers(t *testing.T, stop func(*Workspace) error) {
 	if err != nil {
 		t.Fatalf("the task cannot be started again: %v", err)
 	}
-	if a := shownWorker(w, "task-first-same"); a == nil || a.supervisor == refs["first"] {
+	if a := shownWorker(w, "task-first-same"); a == nil || a.Supervisor == refs["first"] {
 		t.Errorf("shown worker = %+v", a)
 	}
 	if err := d.Cancel(h); err != nil {
@@ -300,13 +298,13 @@ func TestSurvivingWorkersAreFoundByIdentity(t *testing.T) {
 		}
 	}
 	// What version 1.0.x wrote for a chat and a worker in a window.
-	session := tmux.SessionName(w.workDir)
+	session := earlierSession(w.workDir)
 	for _, record := range []agentRecord{
 		{ID: "marshal-chat", Role: "marshal-chat", Provider: "codex", Pane: "%7", PanePID: chat.PID, Supervisor: chat, Outcome: "working"},
 		{ID: "task-RUN-windowed", Role: "task", RunID: "RUN", TaskID: "windowed", Provider: "test", Label: "Task windowed", Pane: "%8", PanePID: windowed.PID, Supervisor: windowed, Outcome: "working"},
 		{ID: "codex", Role: "worker", Provider: "codex", Pane: "%9", PanePID: chat.PID, Supervisor: chat, Outcome: "working"},
 	} {
-		record.Session, record.Project = session, tmux.ProjectHash(w.workDir)
+		record.Session, record.Project = session, projectid.PathHash(w.workDir)
 		if err := app.SaveNativeAgentRecord(w.workDir, session, record); err != nil {
 			t.Fatal(err)
 		}
@@ -319,12 +317,12 @@ func TestSurvivingWorkersAreFoundByIdentity(t *testing.T) {
 	for range 2 { // looking twice finds nothing new
 		w.recoverSurvivingWorkers(w.workDir)
 	}
-	w.tmuxMu.Lock()
+	w.live.mu.Lock()
 	var shown []string
-	for id := range w.tmuxActiveWins {
+	for id := range w.live.byID {
 		shown = append(shown, id)
 	}
-	w.tmuxMu.Unlock()
+	w.live.mu.Unlock()
 	slices.Sort(shown)
 	if !slices.Equal(shown, []string{"ATTEMPT-survivor", "task-RUN-windowed"}) {
 		t.Fatalf("found %q", shown)
@@ -412,7 +410,7 @@ func TestWorkerIsTheSameInAnotherTerminal(t *testing.T) {
 	defer second.Close()
 	second.observeHostTasks()
 	second.recoverSurvivingWorkers(second.workDir)
-	if a := shownWorker(second, "task-RUN-a"); a == nil || a.supervisor != before.supervisor || len(second.boardWorkers("RUN")) != 1 {
+	if a := shownWorker(second, "task-RUN-a"); a == nil || a.Supervisor != before.Supervisor || len(second.boardWorkers("RUN")) != 1 {
 		t.Fatalf("the second terminal shows %+v", a)
 	}
 	if _, err := d.Launch(t.Context(), req); err == nil {
@@ -500,7 +498,7 @@ func TestClosingTheWorkspaceStopsItsWorkers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ref := shownWorker(w, "task-RUN-a").supervisor
+	ref := shownWorker(w, "task-RUN-a").Supervisor
 	w.Close()
 	<-h.Done()
 	if workerMayRun(agentRecord{Supervisor: ref}) {

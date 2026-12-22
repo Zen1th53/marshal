@@ -4,9 +4,10 @@ package tui
 
 import (
 	"context"
-	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 )
 
 func TestKeysfixOpenCodeEmptyRun(t *testing.T) {

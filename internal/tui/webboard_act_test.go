@@ -455,9 +455,7 @@ func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			checkRoleFixture(t, w, "codex", "codex-cli 0.171.0")
 			t.Setenv("CODEX_HOME", t.TempDir())
-			t.Setenv("TMUX", "fixture,1,0")
 			t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
-			w.tmuxPath = "/usr/bin/true"
 			if err := saveDefaultProvider(root, "codex"); err != nil {
 				t.Fatal(err)
 			}
@@ -515,9 +513,7 @@ func installWorkModeChats(t *testing.T, w *Workspace, root string) func() []*wor
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	checkRoleFixture(t, w, "codex", "codex-cli 0.171.0")
 	t.Setenv("CODEX_HOME", t.TempDir())
-	t.Setenv("TMUX", "fixture,1,0")
 	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
-	w.tmuxPath = "/usr/bin/true"
 	if err := saveDefaultProvider(root, "codex"); err != nil {
 		t.Fatal(err)
 	}

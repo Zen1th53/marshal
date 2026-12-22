@@ -14,8 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/tmux"
-
 	"github.com/Zen1th53/marshal/internal/adapter/codex"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -41,7 +39,6 @@ import (
 type Workspace struct {
 	manualDisplay       manualDisplayCache
 	boardRevision       atomic.Uint64
-	tmuxControl         atomic.Pointer[tmux.Control]
 	workspaceNotice     string
 	providerHomes       providerHomeControl
 	remoteProviderHomes centreproc.HomeRestartState
@@ -49,6 +46,7 @@ type Workspace struct {
 	checkCheckoutNotice sync.Once
 	hostTaskObserver    sync.Once
 	workerList          workerList
+	live                liveWorkers
 	// deferredResume runs the start-up drain of saved chat orders once;
 	// deferredRecover settles what a stopped process left claimed, once,
 	// before any order is claimed.
@@ -172,20 +170,6 @@ type Workspace struct {
 	// operator asked for by name.
 	nativeProvider string
 
-	tmuxPath          string
-	tmuxSession       string
-	tmuxMarshalWin    string
-	tmuxMarshalWinID  string
-	tmuxMarshalPaneID string
-	tmuxFollowActive  bool
-	tmuxAlerts        map[string]string
-	tmuxDelivered     map[string]bool
-	tmuxActiveWins    map[string]*activeTmuxAgent
-	tmuxMu            sync.Mutex
-	tmuxStatusBusy    atomic.Bool
-	tmuxStatusDirty   atomic.Bool
-	tmuxMonitors      sync.WaitGroup
-
 	// Scroll and activity unread tracking
 	uiEvents    chan func()
 	repaint     chan struct{}
@@ -225,11 +209,8 @@ type Workspace struct {
 	beatRuntime atomic.Pointer[app.Runtime]
 	// boardWake tells the Board follower that the panel or the view changed.
 	boardWake chan struct{}
-	// laneNudge tells the Board follower a worker pane reported a new
-	// OSC 7501 status; paneTaps holds the tap on each worker pane.
+	// laneNudge tells the Board follower that a figure of a worker changed.
 	laneNudge chan struct{}
-	tapMu     sync.Mutex
-	paneTaps  map[string]*paneTap
 	// boardHits is where the last Board paint put what a click can reach.
 	boardHits boardHitMap
 	// boardClassic is set by /view classic: a run is then shown on the
@@ -387,17 +368,6 @@ type Workspace struct {
 	commandFailureAck   uint64                               // output sequence dismissed with the failure, guarded by mu
 	hostFailure         *hostBoardFailure                    // configured before startup, guarded by mu
 	hostFailureReceipts map[string]app.CommandFailureReceipt // guarded by mu
-	// chatTypeMu is held while anything types into the tmux chat pane, so
-	// two writers never interleave in its composer.
-	chatTypeMu sync.Mutex
-	// chatStartupMu serializes startup screen observation with pane respawns.
-	chatStartupMu sync.Mutex
-	// chatRun runs tmux for chat delivery; nil means tmux.RunCommand (a seam
-	// for tests).
-	chatRun chatRunner
-	// leftoverRunning is set while the chat monitor submits a leftover
-	// paste of ours, so ticks never stack up behind one.
-	leftoverRunning atomic.Bool
 	// unsent is the paste of ours the chat has not taken yet and the status
 	// shown for it (chat_unsent.go).
 	unsentMu sync.Mutex
@@ -407,9 +377,6 @@ type Workspace struct {
 	chatBinding chatBindingState
 	// dock keeps the Marshal chat joined beside the Board.
 	dock marshalDock
-	// status is Marshal's tmux status line: the vitals row on every screen
-	// and, while the chat is docked, both panes' titles (tmux_status.go).
-	status statusBar
 	// hostWatch samples the host for as long as the screen runs; nil
 	// before then. Set once, before its goroutine starts.
 	hostWatch   atomic.Pointer[hostWatcher]
@@ -598,7 +565,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		Agents:      agentIDs,
 		Subcommands: make(map[string][]string),
 	}
-	compCtx.Subcommands["/view chat"] = []string{"native", "tmux"}
+	compCtx.Subcommands["/view chat"] = []string{"native"}
 	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "worker", "show", "hide", "takeover", "console"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
 	compCtx.Subcommands["/report"] = []string{"--terminal", "--id", "g", "c", "f", "e", "--security"}
@@ -709,6 +676,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 			Participants:       participants,
 		},
 	}
+	ws.live.byID = make(map[string]*runningWorker)
 	ws.completer.ctx.InstallableSkills = ws.readInstallableSkills
 	ws.cmd = NewCommandHandler(ws)
 	// The palette ranks by the Board's focus and selection as it opens, and
@@ -717,7 +685,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	ws.palette.refresh = func() []PaletteAction {
 		return append(boardPaletteActions(ws), ws.registryPaletteActions()...)
 	}
-	ws.tmuxActiveWins = make(map[string]*activeTmuxAgent)
 	ws.recoverOpenAsk()
 	return ws
 }
@@ -938,10 +905,6 @@ func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error 
 	if w.terminal != nil && w.terminal.IsTerminal() && in == os.Stdin && out == os.Stdout {
 		w.uiEvents = make(chan func(), 64)
 	}
-	if tmux.IsInsideTmux() {
-		w.InitTmux()
-	}
-
 	_ = w.RefreshState(ctx)
 	w.replayWorkerAlerts(ctx)
 
@@ -1019,17 +982,12 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 		w.terminal.ShowCursor()
 		w.terminal.LeaveAltScreen()
 		w.terminal.Restore()
-		w.reportActiveTmuxSessions()
 		if w.attachedWindow() {
 			fmt.Fprintln(w.out, LeftHostNote)
 		} else {
 			fmt.Fprintln(w.out, "Exiting MARSHAL terminal workspace. Any durable session data is preserved.")
 		}
 	}()
-	// Quitting ends the tmux session MARSHAL made for this workspace, after
-	// Close below has stopped the workers and the dock returned the chat.
-	defer w.endOwnedSession()
-
 	loopCtx, loopCancel := context.WithCancel(ctx)
 	ctx = loopCtx
 	defer func() { loopCancel(); w.Close() }()
@@ -1047,14 +1005,6 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	w.resumeDeferredOwnerOrders()
 	// The host watcher runs for as long as this screen does.
 	w.startHostWatch(ctx)
-	// The Marshal chat is docked beside the Board while this screen runs and
-	// returned to its own window before the workspace closes.
-	// The status line of the tmux session Marshal made carries the vitals
-	// row above every pane; it is handed back after the dock has undocked.
-	w.startStatus(ctx)
-	defer w.endStatus()
-	w.startDock(ctx)
-	defer w.endDock()
 	// The opening animation plays on the first paint when the Board home has
 	// no active run and motion is allowed; it never blocks the doctor or the
 	// chat start running underneath it.
@@ -1145,7 +1095,7 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 			if w.refreshConsoleEvidence(ctx) {
 				w.renderFullView()
 			}
-			if w.vitalsDirty.Swap(false) && !w.vitalsInStatus() {
+			if w.vitalsDirty.Swap(false) {
 				w.refreshVitalsRow()
 			}
 			if now.Sub(lastAttention) >= 2*time.Second {
@@ -1250,13 +1200,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).
 	w.countKey(event)
-	// Enter in the chat while its input holds a /marshal line (chat_slash.go):
-	// no overlay or view may swallow it, or that Enter would do nothing.
-	if event.Type == KeyMarshalSlash {
-		w.submitChatSlash(ctx)
-		w.renderFullView()
-		return false
-	}
 	if took, exit := w.handleQuitAskKey(ctx, event); took {
 		if exit {
 			w.clearTerminal()
@@ -1469,16 +1412,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 
 	// A step y asked about takes the next key (board_typing.go).
 	if w.handleKeyAsk(event) {
-		w.renderFullView()
-		return false
-	}
-
-	// A click on [m] in the chat's title row (tmux_status.go) opens the
-	// same Marshal picker as Change the Marshal in the palette.
-	if event.Type == KeyMarshalPick {
-		if w.boardVisible() && !w.marshalPickerOpen() && !w.pickerOpen() {
-			w.openMarshalPicker(ctx)
-		}
 		w.renderFullView()
 		return false
 	}
@@ -2916,7 +2849,7 @@ func (w *Workspace) paint() {
 	// The Board comes and goes with a run, so the mouse follows the
 	// screen that is painted rather than the key that changed it.
 	w.syncMouseMode()
-	if !w.vitalsInStatus() && len(lines) > 0 && rows >= 2 {
+	if len(lines) > 0 && rows >= 2 {
 		w.mu.RLock()
 		th := w.theme
 		w.mu.RUnlock()
@@ -2947,7 +2880,7 @@ func (w *Workspace) refreshVitalsRow() {
 // It reads no terminal, so a test sees exactly the frame the screen would
 // get. frameLines wraps it to dock the native chat.
 func (w *Workspace) frameLinesFull(cols, rows int) ([]string, int, int) {
-	return w.frameLinesVitals(cols, rows, w.vitalsInStatus())
+	return w.frameLinesVitals(cols, rows, false)
 }
 
 // frameLinesVitals is frameLinesFull; outside says the vitals row is painted
@@ -3089,10 +3022,6 @@ func (w *Workspace) printBatchFrame(out io.Writer) {
 }
 
 func (w *Workspace) runLineScanner(ctx context.Context, in io.Reader, out io.Writer) error {
-	defer func() {
-		w.reportActiveTmuxSessions()
-	}()
-
 	// The headless path starts the launch check too, so the Marshal chat is
 	// never started without the project having passed the doctor.
 	w.startBackground(ctx, w.runLaunchCheck)

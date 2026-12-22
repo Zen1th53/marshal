@@ -48,7 +48,7 @@ func newLaunchRepo(t *testing.T) string {
 }
 
 // readyLaunch marks the per-start project check as already passed, the state in
-// which InitTmux starts the Marshal chat. Tests that exercise the chat auto-start
+// which OpenBoard starts the Marshal chat. Tests that exercise the chat auto-start
 // without driving the real doctor establish that precondition with this.
 func readyLaunch(w *Workspace) {
 	w.launch.mu.Lock()

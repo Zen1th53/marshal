@@ -14,7 +14,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"golang.org/x/sys/unix"
 )
 
@@ -56,33 +55,6 @@ func TestTerminalConsumesDataBeforeEOF(t *testing.T) {
 	}
 }
 
-func TestViewTmuxCallDoesNotHoldStateLock(t *testing.T) {
-	w := NewWorkspace(nil, "test", "test")
-	w.workDir = t.TempDir()
-	path := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexec sleep 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(path)
-	t.Cleanup(tmux.ResetBinaryPath)
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
-	w.tmuxPath = path
-	w.tmuxSession = "test"
-	w.tmuxActiveWins["worker"] = &activeTmuxAgent{id: "worker", paneID: "%1", window: "worker", isJoined: true}
-	done := make(chan struct{})
-	go func() { defer close(done); w.handleViewCommand(context.Background(), []string{"hide"}) }()
-	time.Sleep(50 * time.Millisecond)
-	locked := make(chan struct{})
-	go func() { w.tmuxMu.Lock(); w.tmuxMu.Unlock(); close(locked) }()
-	select {
-	case <-locked:
-	case <-time.After(150 * time.Millisecond):
-		t.Error("view holds tmuxMu across tmux call")
-	}
-	<-done
-	<-locked
-}
-
 func TestRefreshDoesNotHoldWorkspaceLockAcrossGit(t *testing.T) {
 	w := NewWorkspace(nil, "test", "test")
 	w.workDir = t.TempDir()
@@ -101,36 +73,6 @@ func TestRefreshDoesNotHoldWorkspaceLockAcrossGit(t *testing.T) {
 	probeGitMu.Unlock()
 	<-done
 	<-locked
-}
-
-func TestCommandDispatchDoesNotWaitForTmux(t *testing.T) {
-	w := NewWorkspace(nil, "test", "test")
-	w.workDir = t.TempDir()
-	path := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexec sleep 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(path)
-	t.Cleanup(tmux.ResetBinaryPath)
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
-	w.tmuxPath = path
-	w.tmuxSession = "test"
-	w.uiEvents = make(chan func(), 64)
-	w.repaint = make(chan struct{}, 1)
-	start := time.Now()
-	w.runCommand(context.Background(), "/view marshal")
-	if time.Since(start) > 100*time.Millisecond {
-		t.Error("dispatch blocked key loop")
-	}
-	// Drain results on the same thread that would handle keys and resize.
-	for w.commandBusy.Load() {
-		select {
-		case fn := <-w.uiEvents:
-			fn()
-		case <-time.After(5 * time.Second):
-			t.Fatal("command never completed")
-		}
-	}
 }
 
 func TestTerminalIdleReaderStopsOnCancellation(t *testing.T) {
@@ -426,8 +368,6 @@ func TestTerminalOutputBackpressureHasDeadline(t *testing.T) {
 }
 
 func TestDirectTerminalOwnershipOnlyForNativeChildren(t *testing.T) {
-	t.Setenv("TMUX", "")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
 	w := NewWorkspace(nil, "test", "test")
 	w.terminal.isTerm = true
 	for _, command := range []string{"/doctor", "/resume", "/resume run:task", "/continue codex /tmp/project", "/approval inspect approval-id", "/review ver-id", "/marshal status"} {

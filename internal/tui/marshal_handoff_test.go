@@ -15,18 +15,14 @@ import (
 )
 
 func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
-	setupFakeTmux(t)
+	signedIn(t)
 	marshalSwitchEnvironment(t)
 	t.Setenv("HOME", t.TempDir())
 	_, w, _ := acceptanceWorkspace(t)
 	stubRoleModels(t, w, "claude", "codex")
-	cleanupTmuxWorkspace(t, w)
+	stopWorkspaceWatchers(t, w)
 	root := w.providerRoot()
 	started := drawnChats(t, w)
-	w.tmuxSession = fixtureTmuxNamespace(t, root)
-	w.tmuxMarshalWin = "marshal"
-	w.tmuxPath = "tmux"
-	w.tmuxActiveWins = make(map[string]*activeTmuxAgent)
 
 	// Start the Marshal on Claude, then establish an active goal,
 	// confirmed requirements, an approved design record and an open decision.

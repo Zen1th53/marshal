@@ -50,7 +50,6 @@ func realControlWorkspace(t *testing.T, sessionID string, _ ...bool) (*Workspace
 	ws.workDir = runtime.ProjectRoot()
 	t.Cleanup(func() { ws.Close(); _ = ws.runtime.Close() })
 	ws.AttachRuntime(runtime, projectid.ID(runtime.ProjectIdentity()))
-	ws.tmuxSession = fixtureTmuxNamespace(t, runtime.ProjectRoot())
 	return ws, runtime
 }
 

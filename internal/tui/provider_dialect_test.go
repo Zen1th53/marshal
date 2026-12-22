@@ -371,7 +371,6 @@ func TestProviderDialectPTY(t *testing.T) {
 
 func TestUnknownDialectChatOpeningOmitsQualificationLabel(t *testing.T) {
 	sweepWorkEnvironment(t)
-	t.Setenv("TMUX", "")
 	for _, provider := range []string{"codex", "claude"} {
 		path := filepath.Join(os.Getenv("PATH"), provider)
 		if err := os.WriteFile(path, []byte(roleCLI("999.0.0")+"exit 0\n"), 0700); err != nil {

@@ -2,21 +2,16 @@ package tui
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func quitTestWorkspace(t *testing.T) *Workspace {
 	t.Helper()
-	t.Setenv("TMUX", "")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
 	w := NewWorkspace(nil, "demo", "session")
 	w.homeBoard = true
 	w.theme = NewTheme(ThemeNoColor, true, false)
@@ -26,35 +21,9 @@ func quitTestWorkspace(t *testing.T) *Workspace {
 }
 
 func addQuitTestWorker(w *Workspace) {
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["task-a"] = &activeTmuxAgent{id: "task-a", role: "task", paneID: "%8", window: "marshal-task-a"}
-	w.tmuxMu.Unlock()
-}
-
-// quitFakeTmux is a tmux that lists clients (most recent last in its own
-// order) and logs every command.
-func quitFakeTmux(t *testing.T, w *Workspace, clients string) string {
-	t.Helper()
-	dir := t.TempDir()
-	log := filepath.Join(dir, "argv.log")
-	script := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$1\" in\n  list-clients) printf '" + clients + "';;\n  display-message) [ \"$5\" = '#{session_id}' ] && printf '$1\\n';;\nesac\nexit 0\n"
-	path := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("TMUX", "/tmp/tmux-quit-test/default,1,0")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
-	tmux.SetBinaryPath(path)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxPath = path
-	w.tmuxSession = "marshal-quit-test"
-	return log
-}
-
-func readLog(t *testing.T, path string) string {
-	t.Helper()
-	data, _ := os.ReadFile(path)
-	return string(data)
+	w.live.mu.Lock()
+	w.live.byID["task-a"] = &runningWorker{ID: "task-a"}
+	w.live.mu.Unlock()
 }
 
 // With nothing running, q still asks before leaving.
@@ -89,9 +58,7 @@ func TestWindowThatOwnsRunningWorkStays(t *testing.T) {
 // A provider session the owner opened is no work, but it ends with the window.
 func TestQuitNamesAnOpenProviderSessionNotWork(t *testing.T) {
 	w := quitTestWorkspace(t)
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["opencode"] = &activeTmuxAgent{id: "opencode", role: "worker", label: "OpenCode", provider: "opencode", launchOrigin: nativeLaunchOperator, paneID: "%9"}
-	w.tmuxMu.Unlock()
+	w.hand.open = &handSession{name: "OpenCode"}
 	w.handleTerminalKey(t.Context(), runeKey('q'))
 	kind, hold := w.quitAsking()
 	if s := quitAskStatus(kind, hold); w.workRunning() || kind != quitAskStop || !strings.Contains(s, "Your OpenCode session is still open") {
