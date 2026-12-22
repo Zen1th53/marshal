@@ -47,6 +47,9 @@ type buildPermissionState struct {
 	// ownerHeld holds project-contract requests: only the owner's Accept
 	// applies them, so they are never put to the Marshal as a decision.
 	ownerHeld map[string]permission.Request
+	// memoryCards holds the open owner cards of memory reviews (see
+	// memoryCardPolled).
+	memoryCards map[string]permission.Request
 }
 type marshalDecisionRecord struct {
 	requestID string
@@ -104,6 +107,9 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		w.holdProjectContractForOwner(ctx, req)
 		return true
 	}
+	if w.memoryCardPolled(ctx, req) {
+		return true
+	}
 	if marshalDecisionNeedsOwner(req) {
 		w.permissions.mu.Lock()
 		delete(w.permissions.build.awaiting, req.Key())
@@ -148,7 +154,9 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 	w.permissions.mu.Lock()
 	due := false
 	for _, p := range w.permissions.build.pending {
-		if p.request.Key() == req.Key() && p.answer == nil && !p.bound && !time.Now().Before(p.deadline) {
+		// A memory review waits in the Marshal's inbox, not in its chat: a
+		// busy chat does not prolong it.
+		if p.request.Key() == req.Key() && p.answer == nil && !p.bound && p.request.Kind != "memory" && !time.Now().Before(p.deadline) {
 			due = true
 		}
 	}
@@ -194,6 +202,10 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 			// This edition never denies work because the Marshal was slow.
 			w.permissions.mu.Unlock()
 			w.chatRequestExpired(id)
+			if ownerSettlesMemory(req) && !relaunched {
+				w.holdUnansweredMemory(ctx, req, id, p.provider)
+				return true
+			}
 			w.settleUnansweredDecision(ctx, req, id, p, "decision timeout")
 			return true
 		}
@@ -312,14 +324,18 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 	}
 	if req.Kind == "memory" {
 		// The planner reads the inbox during a future owner-initiated turn.
+		// A chat that stays silent leaves the review to the owner.
 		deadline = registered.Add(extremeAwaitForever)
+		if ownerSettlesMemory(req) {
+			deadline = registered.Add(extremeMemoryReviewWindow)
+		}
 	} else if !boundReview && w.redeliveryExhausted(req) {
 		// Re-delivery is bounded; the last delivery waits for the Marshal
 		// without a deadline (a relaunch still re-delivers it).
 		deadline = registered.Add(extremeAwaitForever)
 	}
 	p := &buildPendingDecision{request: req, provider: provider, paneID: pane, deadline: deadline, launchID: w.proposalLaunchID(), bound: boundReview}
-	if !boundReview && deadline.Sub(registered) < extremeAwaitForever {
+	if !boundReview && req.Kind != "memory" && deadline.Sub(registered) < extremeAwaitForever {
 		p.window = deadline.Sub(registered)
 	}
 	description := map[string]string{"id": id, "kind": req.Kind, "object": req.Object, "scope": req.Scope, "scope_detail": req.Detail, "reason": req.Reason}
