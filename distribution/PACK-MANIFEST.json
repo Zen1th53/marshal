@@ -2046,13 +2046,13 @@
     },
     {
       "path": "internal/app/codex_pins.go",
-      "sha256": "3fbf33d6916a8a864a21b41cfe1eb904581d7f6cf9cdd42fa625434e0370c5d8",
-      "bytes": 8744
+      "sha256": "f07ecd5d53d536c2407c95c5a8fd49a2d40c93b9794e6111be580034f5ea74e2",
+      "bytes": 9088
     },
     {
       "path": "internal/app/codex_pins_test.go",
-      "sha256": "48f26e620ad8ec915399b66d90507fc583f86b7a0cdd55c40124f953b49dc52c",
-      "bytes": 7072
+      "sha256": "d2ba742e0fb5c7063a0afb51be8e3b3142e328fb9f990b000b85d16c5aaed70b",
+      "bytes": 8197
     },
     {
       "path": "internal/app/codex_switch_card_extreme_test.go",
@@ -8741,13 +8741,13 @@
     },
     {
       "path": "internal/chattransport/codexrpc/session.go",
-      "sha256": "0d924c86a53e30996181b84d4a592707cd61dde489622b3e6896e20f7ef2a6c4",
-      "bytes": 50810
+      "sha256": "ac35f974e3866e6c1e72f6f0ccb449fb25eb26d429d48db1f90e048b5c77286d",
+      "bytes": 50944
     },
     {
       "path": "internal/chattransport/codexrpc/session_test.go",
-      "sha256": "d85658c1c0b101b5f7745abb7a1932b4ef43ce4583e7ac68770911bfcc8f0095",
-      "bytes": 49526
+      "sha256": "a2a07f0df88dfdb6a04bc516d77f48a8970c7f88cf10911d0a9ee444dd8a3df8",
+      "bytes": 49902
     },
     {
       "path": "internal/chattransport/codexrpc/testdata/recorded_codex_four_turns.jsonl",
@@ -18766,8 +18766,8 @@
     },
     {
       "path": "internal/tui/codex_root_rule.go",
-      "sha256": "1bbef414ae82d2b6530acf9e60de902547f4c7e753a444486cca50bf93e3b03e",
-      "bytes": 14558
+      "sha256": "69ab1cccc42fa282817a8d0490375a3c5d80e5e199bbad5cbd5c64c1d3b780b7",
+      "bytes": 14583
     },
     {
       "path": "internal/tui/codex_root_rule_test.go",
