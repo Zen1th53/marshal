@@ -110,13 +110,24 @@ func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op con
 	if task < 0 {
 		return fmt.Errorf("%w: the task of this worker is not in its run", model.ErrNotFound)
 	}
+	if !op.Anew {
+		if launch.ProviderSession, err = WorkerConversation(root, worker); err != nil {
+			return err
+		}
+	}
+	lane, err := h.runtime.workerLane(ctx, worker)
+	if err != nil {
+		return err
+	}
+	if lane.Path != "" {
+		// The next worker gets a folder of its own. Kept before the conversation
+		// opens, so that nothing written there can be forgotten.
+		launch.Folder = lane.Path
+		return service.keepOwnerFolder(ctx, worker.RunID, worker.TaskID, lane)
+	}
 	launch.Folder = worker.Worktree
 	if filepath.Dir(launch.Folder) != filepath.Clean(service.Worktrees) {
 		launch.Folder = filepath.Join(service.Worktrees, taskArtifactID(worker.RunID, run.Tasks[task]))
 	}
-	if op.Anew {
-		return nil
-	}
-	launch.ProviderSession, err = WorkerConversation(root, worker)
-	return err
+	return nil
 }

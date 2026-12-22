@@ -108,6 +108,11 @@ func (s *MarshalService) taskFolderOf(runID string, t marshal.Task) taskFolder {
 	if s.Worktrees != "" {
 		work.Folders = []string{filepath.Join(s.Worktrees, taskArtifactID(runID, t))}
 	}
+	if t.OwnerWork != nil {
+		for _, f := range t.OwnerWork.Folders {
+			work.Folders = append(work.Folders, f.Path)
+		}
+	}
 	return work
 }
 

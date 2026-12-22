@@ -10,9 +10,21 @@ import (
 // how many commits the worker made. Onto is the new worktree's admitted base.
 type Replay struct {
 	Base, Result, Onto string
+	// Owner says that the owner did this work, in a task that was taken over.
+	Owner bool `json:",omitempty"`
 }
 
 const ReplayBrief = "Marshal carried the prior work into this build. Inspect the changes with git status and git diff HEAD before continuing the task.\n\n"
+
+const ownerReplayBrief = "The owner of this project worked on this task and has given it back. The files are in this worktree as the owner left them, with what an earlier worker had not finished. Inspect them with git status and git diff HEAD first. Continue from them, and keep the owner's changes; if the task cannot be done without changing them, say so in your answer.\n\n"
+
+// Brief tells the next worker what is already in its worktree.
+func (r Replay) Brief() string {
+	if r.Owner {
+		return ownerReplayBrief
+	}
+	return ReplayBrief
+}
 
 // ApplyReplay stages the hand-in's net change on the new base. Git leaves
 // genuine conflicts in the index and working files for the worker to resolve.

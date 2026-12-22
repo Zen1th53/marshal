@@ -185,7 +185,7 @@ func process05WorkspaceBrief(ctx context.Context, task execution.TaskExecution) 
 	if err != nil {
 		return "", err
 	}
-	return "\n" + worktree.ReplayBrief + conflicts + brief, nil
+	return "\n" + task.RebuildReplay.Brief() + conflicts + brief, nil
 }
 
 // process05Brief renders the governed brief for a Process 05 dispatch from

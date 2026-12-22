@@ -180,6 +180,13 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		handedIn = run
 		t = &run.Tasks[i]
 	}
+	if t.OwnerWork != nil && !ownerRebuild {
+		if run, rev, err = s.saveOwnerWork(ctx, runID, run, rev, i); err != nil {
+			return MarshalDispatch{}, err
+		}
+		handedIn = run
+		t = &run.Tasks[i]
+	}
 	// A governed worker receives its plan note inside a bounded brief; one
 	// that cannot fit is refused here rather than launched without it.
 	if t.Mode == marshal.Governed {
@@ -368,6 +375,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return MarshalDispatch{}, err
 		}
 	}
+	carried := replay
+	if carried == nil && (!rebuildWorkspace || movedLane) {
+		carried = ownerReplay(*t, pin.AdmittedBaseCommit)
+	}
 	fresh := !rebuildWorkspace && (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
 		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, *t, buildHead))
 	t.BaseCommit = pin.AdmittedBaseCommit
@@ -400,8 +411,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	var keptMerge bool
 	var briefContext BriefContext
 	taskForBrief := *t
-	if replay != nil {
-		keptBrief = worktree.ReplayBrief
+	if carried != nil {
+		keptBrief = carried.Brief()
 	}
 	if builder != nil {
 		// Admission can reassign a cooling provider. Recall only for the final
@@ -530,6 +541,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if replay != nil {
 		eventData["prior_result"] = replay.Result
 		eventData["prior_result_ref"] = priorResultRef(runID, taskID, replay.Result)
+	} else if carried != nil {
+		eventData["owner_work"] = carried.Result
 	} else if rebuildWorkspace {
 		eventData["from_scratch"] = true
 	} else if !fresh && t.State == marshal.Returned && t.ResultCommit != "" && t.FailedAttemptCommit == "" {
@@ -713,7 +726,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	launchTask := *t
 	launchTask.Branch = next.Tasks[i].Branch
 	launchTask.WorkerChoice = providerAdmission.choice
-	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Replay: replay, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
+	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Replay: carried, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
 		Repository: s.Repository, RecordActivity: s.RecordActivity, CheckScripts: scripts, WorkerAllowCommands: commands, WorkerReadDirs: readDirs,
 		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual, WorkerTestCommand: testCommand}
 	var codexHomeID string
@@ -3763,6 +3776,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 				kept.Branch, kept.BaseCommit, kept.ResultCommit = previous[old].Branch, previous[old].BaseCommit, previous[old].ResultCommit
 				kept.CarryBuildGate(previous[old])
 				kept.KeptWork, kept.RebuildSeed = previous[old].KeptWork, previous[old].RebuildSeed
+				kept.OwnerWork = previous[old].OwnerWork
 				kept.OwnerRebuildPending = previous[old].OwnerRebuildPending
 				kept.FailedAttemptCommit, kept.ReturnsByAgent = previous[old].FailedAttemptCommit, previous[old].ReturnsByAgent
 				kept.EvidenceAttemptBase, kept.OwnerReworkRequirements = previous[old].EvidenceAttemptBase, previous[old].OwnerReworkRequirements
@@ -3785,6 +3799,9 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 			run.Tasks[i].BaseCommit = run.BaseCommit
 			run.Tasks[i].ResultCommit = ""
 			run.Tasks[i].FailedAttemptCommit = ""
+			if old >= 0 && previous[old].State != marshal.Merged && previous[old].State != marshal.Cancelled {
+				run.Tasks[i].OwnerWork = previous[old].OwnerWork
+			}
 		}
 		run.State = marshal.Drafting
 		if run.CloseAuthorization != nil {
@@ -3859,6 +3876,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 					run.Tasks[i].CarryBuildGate(old)
 					run.Tasks[i].FailedAttemptCommit = old.FailedAttemptCommit
 					run.Tasks[i].RebuildSeed = old.RebuildSeed
+					run.Tasks[i].OwnerWork = old.OwnerWork
 					run.Tasks[i].OwnerRebuildPending = old.OwnerRebuildPending
 					run.Tasks[i].ReturnsByAgent = old.ReturnsByAgent
 					run.Tasks[i].EvidenceAttemptBase = old.EvidenceAttemptBase
