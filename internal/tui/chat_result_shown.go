@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -69,8 +70,9 @@ func (w *Workspace) chatResultOver(text string) bool {
 		// What was merged stays merged; a next step belongs to its run.
 		return f.State != marshal.Merged || strings.HasSuffix(text, reachesBranchLater)
 	}
-	if f.State == marshal.Merged && p.run.State == marshal.Closed && strings.HasSuffix(text, reachesBranchLater) {
-		return true
+	if f.State == marshal.Merged && strings.HasSuffix(text, reachesBranchLater) &&
+		!slices.ContainsFunc(p.run.Tasks, func(t marshal.Task) bool { return t.State != marshal.Merged && t.State != marshal.Cancelled }) {
+		return true // nothing is left to merge
 	}
 	line := chatResultLine{run: f.Run, task: f.Task, state: f.State, commit: f.Commit, attempt: f.Attempt, built: f.Built, failed: f.Failed, refused: f.Refused}
 	if line.obsolete(p.run) {
