@@ -10275,9 +10275,19 @@
       "bytes": 1255
     },
     {
+      "path": "internal/hostwatch/notifyutil_darwin.go",
+      "sha256": "38bbba26cffe55b6fb72c499a324094def8737447208ea70cce919f6a16610a7",
+      "bytes": 1402
+    },
+    {
+      "path": "internal/hostwatch/notifyutil_darwin_test.go",
+      "sha256": "74078491feeb723afb38746c680943eaca796a93835fa3503be8e102030ee71e",
+      "bytes": 5356
+    },
+    {
       "path": "internal/hostwatch/platform_darwin.go",
-      "sha256": "3ff35ce537f05f9729853988c6a77be0f2ecdd00754ee79d04ec294fc7c019e4",
-      "bytes": 10086
+      "sha256": "ab66c7cc1794d409c14acbb25751b3e3eddcf6dc08d0e0ec54da6cd58abc7e0a",
+      "bytes": 10373
     },
     {
       "path": "internal/hostwatch/platform_darwin.s",
@@ -25091,8 +25101,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "2ca2673e5f58e831f5a5de02c451eb9250b4e5aeb4cb4363c8552c3058084a19",
-      "bytes": 694369
+      "sha256": "b55bfe59a1c29e63114889b86027755574de72ac5c4643f7a5e671730e253af6",
+      "bytes": 694736
     },
     {
       "path": "tools/extreme/prq/main_default.go",
