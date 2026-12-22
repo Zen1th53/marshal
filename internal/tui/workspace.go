@@ -48,7 +48,7 @@ type Workspace struct {
 	executionHost       *app.ExecutionHost
 	checkCheckoutNotice sync.Once
 	hostTaskObserver    sync.Once
-	hostTaskIDs         map[string]bool
+	workerList          workerList
 	// deferredResume runs the start-up drain of saved chat orders once;
 	// deferredRecover settles what a stopped process left claimed, once,
 	// before any order is claimed.

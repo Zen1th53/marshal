@@ -93,7 +93,7 @@ func TestWorkspaceRecreationKeepsHostExecution(t *testing.T) {
 		return w
 	}
 	first := newClient()
-	first.wrapHostTaskDrivers(service)
+	first.wrapServiceDriversForTmux(service)
 	first.marshalExecute(ctx, first.marshalSession(), "", service, "run-host-test", "test")
 	select {
 	case <-started:
