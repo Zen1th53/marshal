@@ -653,52 +653,19 @@ func TestManualSessionGrantDecidesLaterAsksButNotGitWrites(t *testing.T) {
 	}
 }
 
-// A work-mode switch restarts every chat whose pane may still run, not only
-// a "working" one; and when the old chat cannot be stopped on the way to
-// Auto, it fails closed: no more turns reach it and the guard watches its
-// writes. Going to Manual a chat that cannot be stopped only keeps its
-// earlier briefing.
-func TestWorkModeSwitchRetiresAChatItCannotStop(t *testing.T) {
-	// An empty tmux server of the test's own: no pane exists, so the kill fails.
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_PANE", "")
-	w, _ := receiptTestWorkspace(t, "SESSION-mode-switch-retire")
-	register := func(state string) {
-		w.tmuxMu.Lock()
-		w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%4242", provider: "codex", state: state}
-		w.tmuxMu.Unlock()
-	}
-	for _, state := range []string{"working", "mcp-unavailable", "restarting", "starting"} {
-		register(state)
-		if live, _ := w.liveMarshalChat(); !live {
-			t.Fatalf("a %s chat is not restarted on a mode switch", state)
+// A work-mode switch closes the old chat before anything else, so a chat
+// started free never goes on once the mode confines it, also when the next one
+// cannot start.
+func TestWorkModeSwitchClosesTheOldChatFirst(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "SESSION-mode-switch-close")
+	for _, mode := range []marshal.WorkMode{marshal.WorkModeManual, marshal.WorkModeAuto} {
+		setWorkModeQuietly(t, w, mode)
+		old := openQuietChat(w, "codex")
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		w.rebriefMarshalChatForMode(ctx, string(mode))
+		if !old.isClosed() || w.nativeChatActive() {
+			t.Fatalf("%s: the old chat still takes messages", mode)
 		}
-	}
-	for _, state := range []string{"done", "failed"} {
-		register(state)
-		if live, _ := w.liveMarshalChat(); live {
-			t.Fatalf("a %s chat would be restarted", state)
-		}
-	}
-	// Manual: the free chat could not be stopped; it keeps running.
-	setWorkModeQuietly(t, w, marshal.WorkModeManual)
-	register("working")
-	w.rebriefMarshalChatForMode(t.Context(), "manual", true)
-	if w.sayPane() == "" {
-		t.Fatal("going to Manual retired a chat that only keeps its earlier briefing")
-	}
-	// Auto: the old free chat is retired.
-	setWorkModeQuietly(t, w, marshal.WorkModeAuto)
-	register("mcp-unavailable")
-	w.rebriefMarshalChatForMode(t.Context(), "auto", true)
-	if w.sayPane() != "" {
-		t.Fatal("an unconfined chat still receives turns after the switch to Auto")
-	}
-	w.guard.mu.Lock()
-	writes := w.guard.marshalWrites
-	w.guard.mu.Unlock()
-	if writes != marshalWritesUnblocked {
-		t.Fatalf("the guard does not watch the unconfined chat's writes: %v", writes)
 	}
 }

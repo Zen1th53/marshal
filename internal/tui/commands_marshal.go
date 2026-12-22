@@ -32,7 +32,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/google/uuid"
 )
 
@@ -831,26 +830,6 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	w.tmuxMu.Lock()
-	chat := w.tmuxActiveWins["marshal-chat"]
-	unavailable := chat != nil && chat.state == "mcp-unavailable"
-	failed := chat != nil && chat.state == "failed"
-	restarting := chat != nil && chat.state == "restarting"
-	w.tmuxMu.Unlock()
-	if unavailable {
-		return "", errors.New("Marshal chat MCP is unavailable. " + chatMCPRepairInstructions)
-	}
-	if restarting {
-		return "", errors.New("Marshal chat is restarting")
-	}
-	if failed {
-		if tmuxLaunchInBackground(ctx) && ctx.Value(retryMarshalChatKey{}) == nil {
-			return "", errors.New("Marshal chat failed. Press Enter on the Board or run /marshal chat to retry.")
-		}
-		if err := w.stopTmuxChat(ctx); err != nil {
-			return "", err
-		}
-	}
 	if _, running := w.nativeChatDecisionTarget(); !running && w.nativeChatActive() {
 		w.stopNativeChat()
 	}
@@ -992,21 +971,8 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	m.runID, m.service, m.provider, m.switchedFrom = runID, service, provider, ""
 	m.mu.Unlock()
-	w.tmuxMu.Lock()
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
-		a.runID = runID
-		snapshot := copyAgentLocked(a)
-		w.tmuxMu.Unlock()
-		if err := w.saveChatBindingForAgent(root, snapshot); err != nil {
-			return result, err
-		}
-	} else {
-		w.tmuxMu.Unlock()
-		saved = loadChatBinding(root)
-		saved.RunID = runID
-		if err := saveChatBinding(root, saved); err != nil {
-			return result, err
-		}
+	if err := w.bindCurrentMarshalChatRun(root, runID); err != nil {
+		return result, err
 	}
 	if recoveringRun != nil {
 		p := newMarshalPanel(runID, provider, *recoveringRun, "stored run recovered")
@@ -1027,7 +993,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 		return result, err
 	}
 	if !exists {
-		if w.nativeChatActive() || w.isTmuxActive() {
+		if w.nativeChatActive() {
 			w.watchMarshalDraft(m, runID, root, provider, note)
 		}
 		if retryingMCP || resumeDraft {
@@ -1039,7 +1005,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	// picks up the Marshal's corrected draft without another owner command.
 	imported := false
 	defer func() {
-		if !imported && (w.nativeChatActive() || w.isTmuxActive()) {
+		if !imported && w.nativeChatActive() {
 			w.watchMarshalDraft(m, runID, root, provider, note)
 		}
 	}()
@@ -1150,19 +1116,12 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	if pickerWasOpen {
 		defer w.releaseLaunchPending()
 	}
-	w.tmuxMu.Lock()
-	chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	replace := chat != nil && canonicalNeutralProvider(chat.provider) != provider
-	w.tmuxMu.Unlock()
 	w.chat.mu.Lock()
-	nativeActive := w.chat.tr != nil
-	chatProvider := w.chat.provider
+	chatOpen, chatProvider := w.chat.tr != nil, w.chat.provider
 	w.chat.mu.Unlock()
 	prevProvider := ""
 	switch {
-	case chat != nil && chat.provider != "":
-		prevProvider = canonicalNeutralProvider(chat.provider)
-	case nativeActive && chatProvider != "":
+	case chatOpen && chatProvider != "":
 		prevProvider = canonicalNeutralProvider(chatProvider)
 	case before != "":
 		prevProvider = canonicalNeutralProvider(before)
@@ -1170,50 +1129,12 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		prevProvider = canonicalNeutralProvider(savedDefault)
 	}
 	switched := prevProvider != "" && prevProvider != provider
+	// A chat that could not start on the old provider starts on the new one.
+	replace := switched && (chatOpen || w.chat.startFailed.Load() != nil)
 	if replace {
 		// Only this explicit operator command may stop the planning chat.
-		// Cancel and join its monitor before closing the pane so recovery
-		// cannot respawn the old provider between stop and replacement.
-		if chat.cancel != nil {
-			chat.cancel()
-		}
-		if chat.doneChan != nil {
-			select {
-			case <-chat.doneChan:
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		}
-		if err := tmux.KillPane(ctx, chat.paneID); err != nil {
-			return "", fmt.Errorf("default Marshal provider saved as %s, but the old chat could not be closed: %w", provider, err)
-		}
-		w.tmuxMu.Lock()
-		delete(w.tmuxActiveWins, "marshal-chat")
-		w.tmuxMu.Unlock()
-	}
-	if replace {
-		if chat.doneChan != nil {
-			select {
-			case <-chat.doneChan:
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		}
-		chat.briefingDir.remove()
-		// Finish any draft observer tied to the old provider before changing
-		// the session, so it cannot publish the old provider after the switch.
-		m.mu.Lock()
-		cancel, done := m.draftCancel, m.draftDone
-		m.mu.Unlock()
-		if cancel != nil {
-			cancel()
-		}
-		if done != nil {
-			select {
-			case <-done:
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
+		if err := w.closeChatForRestart(ctx); err != nil {
+			return "", fmt.Errorf("default Marshal provider saved as %s, but its chat was not started: %w", name, err)
 		}
 	}
 	m.mu.Lock()
@@ -1223,28 +1144,6 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	}
 	runID := m.runID
 	m.mu.Unlock()
-	handedOff := false
-	if replace {
-		background := context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)
-		var err error
-		if w.runtime != nil {
-			_, err = w.marshalChat(background)
-		} else {
-			err = w.startMarshalChat(background, root)
-		}
-		// The command is entered in the control centre; keep it visible.
-		w.tmuxMu.Lock()
-		target := w.marshalTarget()
-		w.tmuxMu.Unlock()
-		_ = tmux.SelectWindow(ctx, target)
-		if err != nil {
-			if w.reportMarshalStartFailure(err) {
-				return "", fmt.Errorf("The Marshal is now %s. %w", name, err)
-			}
-			return "", fmt.Errorf("The Marshal is now %s, but its chat did not start. Open Ctrl+K, select Change the Marshal and choose it again.", name)
-		}
-		handedOff = true
-	}
 	answer := "The Marshal is now " + name + "."
 
 	// An open run keeps the service wired with the old Marshal until it is
@@ -1262,26 +1161,48 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 			}
 		}
 	}
-	// In native chat mode the old provider keeps chatting until it is
-	// restarted on the new one, the same restart /view chat native uses.
-	w.chat.mu.Lock()
-	nativeActive = w.chat.tr != nil
-	chatProvider = w.chat.provider
-	w.chat.mu.Unlock()
-	if nativeActive && canonicalNeutralProvider(chatProvider) != provider {
-		w.stopNativeChat()
-		if _, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)); err != nil {
-			w.reportMarshalStartFailure(err)
+	if replace {
+		background := context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)
+		var err error
+		if w.runtime != nil {
+			_, err = w.marshalChat(background)
+		} else {
+			err = w.startMarshalChat(background, root)
+		}
+		if err != nil {
+			if w.reportMarshalStartFailure(err) {
+				return "", fmt.Errorf("The Marshal is now %s. %w", name, err)
+			}
 			return "", fmt.Errorf("The Marshal is now %s, but its chat did not start. Open Ctrl+K, select Change the Marshal and choose it again.", name)
 		}
-		handedOff = true
-	}
-	if handedOff {
 		if _, hasGoal := w.marshalGoalHandoff(root); hasGoal {
 			w.RecordActivity("Handed off the active goal to " + name + ".")
 		}
 	}
 	return answer, nil
+}
+
+// closeChatForRestart closes the Marshal chat and the draft watcher tied to
+// it, so neither can act for the old provider or the old work mode once the
+// next chat starts. The only error is ctx ending first; the chat is closed
+// then too.
+func (w *Workspace) closeChatForRestart(ctx context.Context) error {
+	w.stopNativeChat()
+	m := w.marshalSession()
+	m.mu.Lock()
+	cancel, done := m.draftCancel, m.draftDone
+	m.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 
 // chooseMarshalProvider returns the Marshal app.PickMarshal names for this
@@ -2009,19 +1930,18 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 	return "The Marshal is carrying out the approved plan.", nil
 }
 
+// bindCurrentMarshalChatRun records the run the saved conversation belongs
+// to. It changes recovery metadata only: provider, session and grants stay
+// those of the open chat, which writes the same file under the same lock.
 func (w *Workspace) bindCurrentMarshalChatRun(root, runID string) error {
-	w.tmuxMu.Lock()
-	chat := w.tmuxActiveWins["marshal-chat"]
-	if chat == nil || chat.role != "marshal-chat" || chat.state == "done" || chat.state == "failed" {
-		w.tmuxMu.Unlock()
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	saved := loadChatBinding(root)
+	if saved.RunID == runID {
 		return nil
 	}
-	chat.runID = runID
-	snapshot := copyAgentLocked(chat)
-	w.tmuxMu.Unlock()
-	// This changes recovery metadata only: provider/session, native launch
-	// provenance, MCP lease and broker grants remain those of the live chat.
-	return w.saveChatBindingForAgent(root, snapshot)
+	saved.RunID = runID
+	return saveChatBinding(root, saved)
 }
 
 func (w *Workspace) marshalApproveProcess05Task(ctx context.Context, args []string) (string, error) {
