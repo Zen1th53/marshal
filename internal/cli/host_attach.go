@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/api"
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -54,6 +55,7 @@ type hostAttachment struct {
 	Started bool   // this request started the host
 	Version string // empty when unknown, for example a host started by hand
 	Older   bool   // the host is known to be older than this program
+	Ending  bool   // the host finishes its work and ends
 }
 
 // hostProgram records which Marshal started a host. The process identity ties
@@ -144,7 +146,7 @@ func findHost(ctx context.Context, client *api.Client, layout project.Layout, re
 	} else if wire > hostWire {
 		return hostAttachment{}, newerHost("", request.Version)
 	}
-	found := hostAttachment{PID: runningHostPID(layout)}
+	found := hostAttachment{PID: runningHostPID(layout), Ending: reply.Draining}
 	if program, ok := runningHostProgram(layout, found.PID); ok {
 		if program.Schema > request.Schema || update.Newer(request.Version, program.Version) {
 			return hostAttachment{}, newerHost(program.Version, request.Version)
@@ -190,13 +192,14 @@ var hostLaunchOnlyEnv = []string{
 // hostEnvironment is the environment of a host started for root. The folder
 // the terminal was opened in may be deleted while the host runs, so the host
 // knows only the project's own. Of the tmux server around the terminal the
-// host learns only the socket's path, which it denies to its workers.
+// host learns only the socket's path, which it denies to its workers. The host
+// also learns that a terminal started it, so it ends when nobody needs it.
 func hostEnvironment(environ []string, root string, homes workerenv.ProviderHomes) []string {
 	drop := make(map[string]bool, len(hostLaunchOnlyEnv))
 	for _, name := range hostLaunchOnlyEnv {
 		drop[name] = true
 	}
-	env := make([]string, 0, len(environ)+2)
+	env := make([]string, 0, len(environ)+3)
 	deniedSocket := ""
 	for _, entry := range environ {
 		name, value, _ := strings.Cut(entry, "=")
@@ -215,5 +218,5 @@ func hostEnvironment(environ []string, root string, homes workerenv.ProviderHome
 		})
 		env = append(env, workerlaunch.DeniedTmuxSocketEnv+"="+deniedSocket)
 	}
-	return append(homes.Apply(env), "PWD="+root)
+	return append(homes.Apply(env), "PWD="+root, app.HostStartedByClientEnv+"=1")
 }

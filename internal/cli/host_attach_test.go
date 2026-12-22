@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -252,6 +253,12 @@ func TestAttachVersionPairs(t *testing.T) {
 // fakeHost answers on the project's operator socket with a protocol of its own.
 func fakeHost(t *testing.T, layout project.Layout, version string) {
 	t.Helper()
+	fakeHostReply(t, layout, func(func()) any { return map[string]string{"Version": version, "ProjectID": "PROJECT-fixture"} })
+}
+
+// fakeHostReply answers with what reply returns. reply can end the host.
+func fakeHostReply(t *testing.T, layout project.Layout, reply func(end func()) any) {
+	t.Helper()
 	socket, err := workerlaunch.OperatorSocket(layout.RuntimeDir)
 	if err != nil {
 		t.Fatal(err)
@@ -268,16 +275,52 @@ func fakeHost(t *testing.T, layout project.Layout, version string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var server *http.Server
+	end := func() { _ = server.Close() }
+	server = &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/operator/version" {
 			http.NotFound(w, r) // plain text, as a host that lacks the route
 			return
 		}
-		data, _ := json.Marshal(map[string]string{"Version": version, "ProjectID": "PROJECT-fixture"})
+		data, _ := json.Marshal(reply(end))
 		_ = json.NewEncoder(w).Encode(api.Envelope{RequestID: "fixture", Data: data})
 	})}
 	go func() { _ = server.Serve(listener) }()
 	t.Cleanup(func() { _ = server.Close() })
+}
+
+// A terminal that comes while a host ends gets the next one. A host that still
+// works after a while is used, because the owner may have to answer there.
+func TestAttachToAHostThatEnds(t *testing.T) {
+	draining := api.OperatorVersionReply{Version: "v1", ProjectID: "PROJECT-fixture", Draining: true}
+	t.Run("it ends", func(t *testing.T) {
+		root, layout := hostTestProject(t)
+		var asked atomic.Int32
+		fakeHostReply(t, layout, func(end func()) any {
+			if asked.Add(1) == 3 {
+				end()
+			}
+			return draining
+		})
+		host, err := attachHost(t.Context(), root, testHostRequest("1.1.0"))
+		if err != nil || !host.Started || host.Ending || asked.Load() != 3 || hostStarts(t, layout) != 1 {
+			t.Fatalf("%+v, %v after %d questions", host, err, asked.Load())
+		}
+	})
+	t.Run("it goes on", func(t *testing.T) {
+		defer func(wait time.Duration) { hostEndingWait = wait }(hostEndingWait)
+		hostEndingWait = 300 * time.Millisecond
+		root, layout := hostTestProject(t)
+		var asked atomic.Int32
+		fakeHostReply(t, layout, func(func()) any { asked.Add(1); return draining })
+		host, err := attachHost(t.Context(), root, testHostRequest("1.1.0"))
+		if err != nil || !host.Ending || host.Started || asked.Load() < 2 {
+			t.Fatalf("%+v, %v after %d questions", host, err, asked.Load())
+		}
+		if _, err := os.Stat(filepath.Join(layout.RuntimeDir, "serve.log")); !os.IsNotExist(err) {
+			t.Fatalf("a second host was started: %v", err)
+		}
+	})
 }
 
 func TestAttachProtocolPairs(t *testing.T) {
@@ -457,7 +500,7 @@ func TestHostEnvironment(t *testing.T) {
 	}
 	got := hostEnvironment(input, "/project", homes)
 	slices.Sort(got)
-	want := []string{"CLAUDE_CODE_OAUTH_TOKEN=kept", "CODEX_HOME=/codex/two", "HOME=/home/owner",
+	want := []string{"CLAUDE_CODE_OAUTH_TOKEN=kept", "CODEX_HOME=/codex/two", "HOME=/home/owner", app.HostStartedByClientEnv + "=1",
 		"MARSHAL_OPENCODE_MODEL=kept", "PATH=/bin", "PWD=/project", "TMUX_TMPDIR=/kept"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
@@ -483,7 +526,7 @@ func TestHostEnvironmentDeniedTmuxSocket(t *testing.T) {
 	} {
 		t.Run(tc.label, func(t *testing.T) {
 			got := hostEnvironment(tc.input, "/project", nil)
-			if want := append(slices.Clone(tc.want), "PWD=/project"); !slices.Equal(got, want) {
+			if want := append(slices.Clone(tc.want), "PWD=/project", app.HostStartedByClientEnv+"=1"); !slices.Equal(got, want) {
 				t.Fatalf("got  %q\nwant %q", got, want)
 			}
 		})

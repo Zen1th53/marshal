@@ -158,8 +158,8 @@ func (c *Client) OperatorBoardFailure(ctx context.Context, update *app.CommandFa
 }
 
 // OperatorVersion probes readiness without issuing a browser token or mutating state.
-func (c *Client) OperatorVersion(ctx context.Context) (struct{ Version, ProjectID string }, error) {
-	var value struct{ Version, ProjectID string }
+func (c *Client) OperatorVersion(ctx context.Context) (OperatorVersionReply, error) {
+	var value OperatorVersionReply
 	_, err := c.do(ctx, http.MethodGet, "/v1/operator/version", nil, &value)
 	return value, err
 }
