@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -141,12 +142,25 @@ func command(ctx context.Context, dir string, standardExcludes bool, args ...str
 	return cmd, nil
 }
 
-// runsNoHelper reports a command that reads only commits, references and paths.
+// runsNoHelper reports a command that reads only commits, references, paths and
+// the kind of an object.
 // It never passes file contents through a filter, a diff or a merge driver, so
 // there is no helper to look for before it. The file listing of
 // ListFilesCommand is the same. Every other command is inspected first.
 func runsNoHelper(args []string) bool {
-	return len(args) > 0 && (args[0] == "rev-parse" || args[0] == "merge-base")
+	switch {
+	case len(args) == 0:
+		return false
+	case args[0] == "rev-parse", args[0] == "merge-base":
+		return true
+	case len(args) == 3 && args[0] == "cat-file":
+		return args[1] == "-t"
+	case len(args) > 1 && args[0] == "ls-files" && args[1] == "--cached":
+		return !slices.ContainsFunc(args[2:], func(arg string) bool {
+			return arg != "-z" && arg != "--ignored" && arg != "--exclude-standard"
+		})
+	}
+	return false
 }
 
 // helperConfig names the filter, diff and merge settings of the repository.
