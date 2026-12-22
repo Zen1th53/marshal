@@ -11180,6 +11180,11 @@
       "bytes": 3052
     },
     {
+      "path": "internal/integration/host_upgrade_test.go",
+      "sha256": "f36cd6fd46797d2498f0106ab067dad76a1fae0a43b3d015c9884f1eea1b211f",
+      "bytes": 10567
+    },
+    {
       "path": "internal/integration/live_provider_test.go",
       "sha256": "31d25a4c773b40ae2e00bffe672ce65d58ae32b774e630b357d5863b515d3bb0",
       "bytes": 3087
@@ -11303,6 +11308,26 @@
       "path": "internal/integration/startup_reconciliation_test.go",
       "sha256": "41a72768193a250f10f96bf0d8c19f29f7c359e508c9db8cb6e36e1d466629d2",
       "bytes": 4045
+    },
+    {
+      "path": "internal/integration/testdata/upgrade/0.9.2.db.gz",
+      "sha256": "6fef50493ef475c27d921b04e510fddcf3ca08fd7ab161f82ce97e64a0038e25",
+      "bytes": 74577
+    },
+    {
+      "path": "internal/integration/testdata/upgrade/1.0.7.db.gz",
+      "sha256": "63687bc022f6449dd3ebc421170aec8bbd7376266585bc62038b00b354533e9a",
+      "bytes": 75157
+    },
+    {
+      "path": "internal/integration/testdata/upgrade/1.0.8-building.db.gz",
+      "sha256": "187eeba2019f9f85fccd5d33b4f560067d296f2490183a01b43efba6735b2e11",
+      "bytes": 70183
+    },
+    {
+      "path": "internal/integration/testdata/upgrade/1.0.8.db.gz",
+      "sha256": "94065318d7e6ca7ea830c3229d8262704d5a45625a1f63a4afc91ab21677c093",
+      "bytes": 75212
     },
     {
       "path": "internal/integration/tui_provider_fixture_test.go",
@@ -26008,6 +26033,11 @@
       "path": "tools/e2e/flow_driver.py",
       "sha256": "7513ce0af8196625cf4d264c97ead5657a9568b085a090c0a9b150ff06bf7b6e",
       "bytes": 23264
+    },
+    {
+      "path": "tools/e2e/host_walk.py",
+      "sha256": "dd94618af9e031c924ebcee7e24b045ac2192cf3c95a9c2e9c0152e69b565e65",
+      "bytes": 10890
     },
     {
       "path": "tools/e2e/mcp_probe.py",
