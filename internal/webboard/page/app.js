@@ -1000,7 +1000,8 @@
   }
 
   // ---- header and nav ------------------------------------------------------
-  // The Theme row in Settings (Advanced) is the only theme control.
+  // The Board and Console share one saved choice for this browser.
+  var consoleTheme;
   function themeButtons() {
     var out = [];
     ["system", "light", "dark"].forEach(function (c) {
@@ -1013,8 +1014,10 @@
     var saved;
     try { saved = localStorage.getItem("marshal-board-theme"); } catch (e) { /* Follow the system. */ }
     setting.value = saved === "dark" || saved === "light" ? saved : "system";
+    var preview, transition;
     function apply() {
-      document.documentElement.dataset.theme = setting.value === "system" ? (system.matches ? "light" : "dark") : setting.value;
+      var value = preview || setting.value;
+      document.documentElement.dataset.theme = value === "system" ? (system.matches ? "light" : "dark") : value;
       themeButtons().forEach(function (x) { x.button.setAttribute("aria-pressed", String(setting.value === x.choice)); });
       arvTheme($("ar-review-frame"));
     }
@@ -1033,6 +1036,65 @@
       x.button.addEventListener("click", function () { setting.value = x.choice; choose(); });
     });
     apply();
+
+    function tryTheme(value) {
+      if (preview === value) return;
+      preview = value;
+      transition?.skipTransition();
+      if (document.startViewTransition && window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        transition = document.startViewTransition(apply);
+      } else apply();
+    }
+    consoleTheme = function () {
+      var dialog = el("dialog", "console-theme");
+      dialog.setAttribute("aria-label", "Theme");
+      dialog.append(el("h2", "", "Theme"), el("p", "", "Move to preview. Enter saves for this browser. Esc restores."));
+      var buttons = [];
+      function finish(value) {
+        if (!dialog.open) return;
+        transition?.skipTransition();
+        preview = null;
+        if (value) { setting.value = value; choose(); }
+        else apply();
+        window.removeEventListener("hashchange", cancel);
+        dialog.close();
+        dialog.remove();
+      }
+      function cancel() { finish(); }
+      var current;
+      themeButtons().forEach(function (entry) {
+        var b = el("button", "", entry.button.textContent);
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(entry.choice === setting.value));
+        if (entry.choice === setting.value) current = b;
+        b.onfocus = function () { tryTheme(entry.choice); };
+        b.onpointerenter = function (event) {
+          if (event.pointerType === "mouse") b.focus({preventScroll: true});
+        };
+        b.onclick = function () { finish(entry.choice); };
+        buttons.push(b);
+        dialog.append(b);
+      });
+      var close = el("button", "", "Cancel");
+      close.type = "button";
+      close.onclick = cancel;
+      dialog.append(close);
+      dialog.oncancel = function (event) { event.preventDefault(); cancel(); };
+      dialog.onkeydown = function (event) {
+        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === "Escape") { event.preventDefault(); cancel(); }
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          var step = event.key === "ArrowDown" ? 1 : -1;
+          buttons[(buttons.indexOf(event.target) + step + buttons.length) % buttons.length].focus();
+        }
+      };
+      window.addEventListener("hashchange", cancel);
+      $("console-shell").appendChild(dialog);
+      preview = setting.value;
+      current.autofocus = true;
+      dialog.showModal();
+    };
   }
 
   function runLabel(run) {
@@ -1101,11 +1163,89 @@
     if (focus) more.focus();
   }
 
+  function setupConsoleHints() {
+    var shell = $("console-shell"), target, timer, tip, last = -Infinity;
+    if (!shell || !shell.addEventListener) return;
+    function hide() {
+      clearTimeout(timer);
+      if (tip) {
+        last = performance.now();
+        tip.remove();
+        tip = null;
+      }
+      if (target?.matches(".cs-item") && !shell.querySelector(".cs-info")?.hidden) last = performance.now();
+      target = null;
+    }
+    function showHint(event) {
+      if (event.pointerType === "touch") return;
+      var button = event.target.closest?.("button");
+      if (!button || button === target || button.disabled) return;
+      hide();
+      target = button;
+      // Status already has a disclosure with the full, live reading.
+      if (button.matches(".cs-item")) {
+        shell.dataset.quickHint = String(performance.now() - last < 350);
+        timer = setTimeout(function () { last = performance.now(); }, 500);
+        return;
+      }
+      timer = setTimeout(function () {
+        if (!button.isConnected || !button.getClientRects().length) return;
+        var name = button.getAttribute("aria-label") || button.textContent.trim();
+        var keys = button.dataset.hint || button.getAttribute("aria-keyshortcuts") || "Enter";
+        if (!name) return;
+        tip = el("div", "console-hint", name + (keys ? " · " + keys : ""));
+        tip.setAttribute("aria-hidden", "true");
+        var host = button.closest("dialog") || shell;
+        host.insertBefore(tip, host.lastElementChild);
+        var box = button.getBoundingClientRect(), size = tip.getBoundingClientRect();
+        tip.style.left = Math.max(6, Math.min(innerWidth - size.width - 6, box.left + (box.width - size.width) / 2)) + "px";
+        tip.style.top = (box.top > size.height + 10 ? box.top - size.height - 6 : box.bottom + 6) + "px";
+      }, performance.now() - last < 350 ? 0 : 500);
+    }
+    shell.addEventListener("pointerover", showHint);
+    shell.addEventListener("focusin", showHint);
+    for (const type of ["pointerout", "focusout"]) shell.addEventListener(type, function (event) {
+      if (target?.contains(event.target) && !target.contains(event.relatedTarget)) hide();
+    });
+    for (const type of ["keydown", "pointerdown", "scroll"]) shell.addEventListener(type, hide, true);
+    window.addEventListener("hashchange", hide);
+    window.addEventListener("resize", hide);
+
+    // Close immediately. Only an inert picture fades, so the next key already
+    // belongs to the restored control.
+    shell.addEventListener("beforetoggle", function (event) {
+      var dialog = event.target;
+      if (event.newState !== "closed" || !dialog.matches(".cp-dialog,.console-theme,.console-functions dialog") ||
+          !dialog.animate || !window.matchMedia("(prefers-reduced-motion: no-preference)").matches) return;
+      var rect = dialog.getBoundingClientRect();
+      var copy = dialog.cloneNode(true);
+      copy.inert = true;
+      copy.setAttribute("aria-hidden", "true");
+      copy.removeAttribute("id");
+      copy.removeAttribute("open");
+      copy.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+      Object.assign(copy.style, {display: "block", position: "fixed", margin: "0", inset: "auto", left: rect.left + "px",
+        top: rect.top + "px", width: rect.width + "px", height: rect.height + "px", zIndex: "10"});
+      dialog.after(copy);
+      copy.scrollTop = dialog.scrollTop;
+      var fade = copy.animate({opacity: [1, 0]}, 80);
+      fade.onfinish = fade.oncancel = () => copy.remove();
+    }, true);
+  }
+
   function setupConsoleMenu() {
-    var menu = $("console-menu"), more = $("console-more");
+    setupConsoleHints();
+    var menu = $("console-menu"), more = $("console-more"), theme;
     if (!menu || !more) return;
     more.addEventListener("click", function () {
       if (!menu.hidden) { closeConsoleMenu(); return; }
+      if (consoleTheme && !theme && menu.appendChild) {
+        theme = el("button", "", "Theme");
+        theme.type = "button";
+        theme.setAttribute("aria-haspopup", "dialog");
+        theme.onclick = consoleTheme;
+        menu.appendChild(theme);
+      }
       menu.hidden = false;
       more.setAttribute("aria-expanded", "true");
     });
@@ -1238,6 +1378,49 @@
     if (inside && button.getAttribute("aria-expanded") === "false") button.focus();
   }
 
+  function consoleTools(f) {
+    var items = [];
+    if (consoleTheme) items.push(["Theme", "Follow system, light or dark", consoleTheme]);
+    var edit = $("console-edit-status");
+    if (edit && !edit.hidden && !edit.disabled) items.push(["Status line", "Arrange items", function () {
+      if ($("console-menu").hidden) $("console-more").click();
+      edit.focus();
+      edit.click();
+    }]);
+    var runs = $("console-open-runs");
+    if (runs && !runs.hidden && !runs.disabled) items.push([runs.textContent, "Open panel", () => runs.click()]);
+    var find = $("console-thread").querySelector(".ct-query");
+    if (find && !find.closest("[hidden]")) items.push(["Find in conversation", "Enter / Shift Enter for matches", () => find.focus()]);
+    var advanced = consoleArchitecture && !architectureOffline && f.settingsActions?.console?.preference?.advanced;
+    function openSetting(key) {
+      if (advanced && key) {
+        showConsoleView("settings");
+        renderConsole(frame);
+        var button = Array.from($("console-settings").querySelectorAll("button")).find(b => b.dataset.focus === "row-" + key);
+        if (button) { button.focus(); button.click(); return; }
+      }
+      $("set-filter").value = settingUi.filter = key;
+      location.hash = "#settings";
+      filterSettings();
+    }
+    items.push(["Settings", "All settings", () => openSetting("")]);
+    if (advanced) items.push(["Backdrop", "Show dots", () => openSetting("console-display")]);
+    var advancedButton = $("console-advanced");
+    if (advancedButton && !advancedButton.hidden && !advancedButton.disabled) {
+      items.push(["Advanced", "Show more views", function () {
+        if ($("console-menu").hidden) $("console-more").click();
+        advancedButton.focus();
+      }]);
+    }
+    for (const row of mergeChoiceRows(f.settings?.rows || [])) {
+      if (row.key === "console-display") continue;
+      const meta = settingMeta(row);
+      var aliases = row.effectiveWords ? row.key.replace(/choice$/, "model") + " " + row.key.replace(/choice$/, "effort") : "";
+      items.push([meta.label, "Setting · " + row.key, () => openSetting(row.key), [aliases, meta.help, row.help].join(" ")]);
+    }
+    return items;
+  }
+
   function consoleFunctionsHook(slot) {
     var adapter;
     function closePreview() {
@@ -1267,6 +1450,7 @@
           return result;
         };
         // The adapter ignores null. Withdraw actions while keeping the draft offline.
+        state.tools = () => f ? consoleTools(f) : [];
         adapter.update(f || {}, state);
       },
       dispose: function () {
@@ -6111,7 +6295,15 @@
     if (text && kind === "ok") {
       fb.fadeTimer = setTimeout(function () {
         fb.fadeTimer = null;
-        if (fb.textContent === text && fb.className === "feedback ok") feedback("", "");
+        if (fb.textContent !== text || fb.className !== "feedback ok") return;
+        if (route.name !== "console" || !fb.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          feedback("", "");
+          return;
+        }
+        var fade = fb.animate({opacity: [1, 0]}, 120);
+        fade.onfinish = function () {
+          if (fb.textContent === text && fb.className === "feedback ok" && !fb.fadeTimer) feedback("", "");
+        };
       }, 4000);
     }
   }
