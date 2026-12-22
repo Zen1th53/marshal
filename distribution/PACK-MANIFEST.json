@@ -17926,8 +17926,8 @@
     },
     {
       "path": "internal/tui/commands_expanded.go",
-      "sha256": "56f8b9f8d8463da40b94f3c507f0e25b25458998a5506255b4b68f600b5cefdd",
-      "bytes": 54748
+      "sha256": "efc2ec1dcc64b6550ae1ac843726645596fce09aa4712c62635be468104a22bb",
+      "bytes": 55403
     },
     {
       "path": "internal/tui/commands_goal.go",
@@ -19580,6 +19580,11 @@
       "bytes": 818
     },
     {
+      "path": "internal/tui/model_help_test.go",
+      "sha256": "b215719a9dfc7194026ba635ac94cfa844b35d4f40fb560fa10ba445dd3f89e9",
+      "bytes": 2893
+    },
+    {
       "path": "internal/tui/model_select_pty_test.go",
       "sha256": "d771419931d756a601ef452adaa7aa6c1dbf738bf9ad15f2ef2097dfcc7fbe87",
       "bytes": 1950
@@ -19751,8 +19756,8 @@
     },
     {
       "path": "internal/tui/native_models_list.go",
-      "sha256": "7c616c140bf5039051604a0d5277927e8c1845ee3bb92b0090c615f25353e9ed",
-      "bytes": 4376
+      "sha256": "74afd71219f24bd55b7df13e49aa01277f8e5d858791e712c5df6aae2c4e375c",
+      "bytes": 4380
     },
     {
       "path": "internal/tui/native_opencode.go",
@@ -20016,8 +20021,8 @@
     },
     {
       "path": "internal/tui/plain_errors.go",
-      "sha256": "17b42cd433c1e5f974fe89e9b42a2f6586158f74e4e9886bc3598f972b13e1f8",
-      "bytes": 10546
+      "sha256": "76bd086978e344559725110644d61cd1995dbb1353ea5221c8d7110ccc9571b3",
+      "bytes": 10835
     },
     {
       "path": "internal/tui/plain_errors_test.go",
