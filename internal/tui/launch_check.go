@@ -14,7 +14,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/project"
-	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/setuphint"
 )
 
 // launchDoctor is the project check the launch gate runs. It is a package
@@ -433,9 +433,9 @@ func blockLine(name, detail string, layout project.Layout) string {
 func launchTable(name string, layout project.Layout) (what, command string, ok bool) {
 	switch name {
 	case "git":
-		return "Git is missing or not working", tmux.InstallCommandFor("git"), true
+		return "Git is missing or not working", setuphint.InstallCommandFor("git"), true
 	case "tmux":
-		return "tmux is missing or older than 3.3a", tmux.InstallCommandFor("tmux"), true
+		return "tmux is missing or older than 3.3a", setuphint.InstallCommandFor("tmux"), true
 	case "repository":
 		return "this folder is not a Git repository with a first commit", `git init && git add -A && git commit -m "first commit"`, true
 	case "pack", "runtime_version", "policy":
@@ -467,7 +467,7 @@ func launchTable(name string, layout project.Layout) (what, command string, ok b
 // first letter upper-cased and a full stop, and no check name in front.
 func warnLine(result doctor.Result) string {
 	if result.Name == "bwrap" {
-		return "Workers run without isolation: bubblewrap is missing. Install it with " + tmux.InstallCommandFor("bubblewrap") + "."
+		return "Workers run without isolation: bubblewrap is missing. Install it with " + setuphint.InstallCommandFor("bubblewrap") + "."
 	}
 	detail := strings.TrimSpace(result.Detail)
 	if detail == "" {
