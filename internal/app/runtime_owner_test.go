@@ -162,12 +162,12 @@ func TestRuntimeOwnerFailedStartupReleasesLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(policy, []byte("invalid: ["), 0600); err != nil {
+	if err = os.Remove(policy); err != nil {
 		t.Fatal(err)
 	}
 	if rt, err := Open(t.Context(), repo.Path()); err == nil {
 		_ = rt.Close()
-		t.Fatal("invalid policy admitted")
+		t.Fatal("missing policy copy admitted")
 	}
 	if err = os.WriteFile(policy, original, 0600); err != nil {
 		t.Fatal(err)

@@ -11,11 +11,9 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/policy"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
-	"go.yaml.in/yaml/v3"
 )
 
 // ValidateProject inspects an existing initialization without bootstrapping it.
@@ -59,24 +57,18 @@ func validateProject(ctx context.Context, root string, statePermissionNotice io.
 	}
 	// Report all absent files together, without even opening SQLite.
 	if len(problems) == 0 {
-		if _, err := loadPackVersion(filepath.Join(layout.Root, "PACK-VERSION.yaml")); err != nil {
-			problems = append(problems, "invalid PACK-VERSION.yaml: "+err.Error())
-		}
-		data, err := os.ReadFile(filepath.Join(layout.Root, "RUNTIME-VERSION.yaml"))
-		var version struct {
-			Schema int    `yaml:"schema_version"`
-			Spec   string `yaml:"runtime_spec_version"`
-		}
-		if err != nil || yaml.Unmarshal(data, &version) != nil || version.Schema != 1 || version.Spec == "" {
-			problems = append(problems, "invalid RUNTIME-VERSION.yaml")
-		}
-		if _, err := policy.Load(filepath.Join(layout.Root, "CAPABILITIES.yaml")); err != nil {
-			problems = append(problems, "invalid CAPABILITIES.yaml: "+err.Error())
-		}
-		if len(problems) == 0 {
-			if err := store.ValidateInitialized(ctx, layout.Database); err != nil {
-				problems = append(problems, "invalid "+filepath.Join(filepath.Base(layout.RuntimeDir), "state.db")+": "+err.Error())
+		// What a project copy says does not matter: Marshal works with its own
+		// and names a changed one when it opens. Only a copy that cannot be
+		// read, and so cannot be compared, is a problem.
+		for _, name := range defaultProjectFiles {
+			if _, err := os.ReadFile(filepath.Join(layout.Root, name)); err != nil {
+				problems = append(problems, "unreadable or invalid "+name)
 			}
+		}
+	}
+	if len(problems) == 0 {
+		if err := store.ValidateInitialized(ctx, layout.Database); err != nil {
+			problems = append(problems, "invalid "+filepath.Join(filepath.Base(layout.RuntimeDir), "state.db")+": "+err.Error())
 		}
 	}
 	if len(problems) != 0 {

@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -227,23 +228,143 @@ func TestChangedCoreCopiesSkipsMissingFiles(t *testing.T) {
 	}
 }
 
-func TestEmbeddedPolicyLeavesNoFileBehind(t *testing.T) {
-	for name, usable := range map[string]bool{"temporary folder": true, "no temporary folder": false} {
+// The policy comes from memory: it loads with no usable temporary folder and is
+// the one this release ships.
+func TestEmbeddedPolicyNeedsNoFile(t *testing.T) {
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	got, err := embeddedPolicy()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := policy.Load(filepath.Join("defaults", constitution.CoreCapabilities))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Error("the policy in memory is not the one this release ships")
+	}
+}
+
+// Copies Marshal could not work with if it read them: they open like any other
+// edited copy, with the warning, and stay as the owner left them.
+func TestUnsupportedCopyDoesNotStopOpening(t *testing.T) {
+	for name, test := range map[string]struct{ file, old, new string }{
+		"unsupported policy value": {constitution.CoreCapabilities, "  deploy: approval_required\n", "  deploy: allow\n"},
+		"unknown policy key":       {constitution.CoreCapabilities, "  filesystem_read: allow\n", "  filesystem_read: allow\n  invented: allow\n"},
+		"other policy version":     {constitution.CoreCapabilities, "version: 1\n", "version: 2\n"},
+		"broken policy":            {constitution.CoreCapabilities, "", "invalid: ["},
+		"other pack schema":        {constitution.CorePackVersion, "schema_version: 1\n", "schema_version: 2\n"},
+		"broken pack version":      {constitution.CorePackVersion, "", "invalid: ["},
+		"other runtime schema":     {constitution.CoreRuntimeVersion, "schema_version: 1\n", "schema_version: 2\n"},
+		"broken runtime version":   {constitution.CoreRuntimeVersion, "", "invalid: ["},
+	} {
 		t.Run(name, func(t *testing.T) {
-			temp, state := t.TempDir(), t.TempDir()
-			if usable {
-				t.Setenv("TMPDIR", temp)
-			} else {
-				t.Setenv("TMPDIR", filepath.Join(temp, "missing"))
-			}
-			if _, err := embeddedPolicy(state); err != nil {
+			repo := runtimeRepo(t)
+			if _, err := Bootstrap(t.Context(), repo.Path()); err != nil {
 				t.Fatal(err)
 			}
-			for _, dir := range []string{temp, state} {
-				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-					t.Errorf("left behind in %s: %v (err %v)", dir, entries, err)
+			var edited []byte
+			if test.old == "" {
+				edited = []byte(test.new)
+				if err := os.WriteFile(filepath.Join(repo.Path(), test.file), edited, 0o600); err != nil {
+					t.Fatal(err)
 				}
+			} else {
+				edited = editCoreCopy(t, repo.Path(), test.file, test.old, test.new)
+			}
+
+			if _, err := ValidateProject(t.Context(), repo.Path()); err != nil {
+				t.Errorf("ValidateProject = %v", err)
+			}
+			// Starting Marshal sets the project up again before it opens it.
+			if _, err := Bootstrap(t.Context(), repo.Path()); err != nil {
+				t.Fatal(err)
+			}
+			r, notice := openWithNotice(t, repo.Path())
+			own, err := embeddedPolicy()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(r.policy, own) {
+				t.Error("the runtime does not use Marshal's own policy")
+			}
+			if want := test.file + " was changed outside Marshal; Marshal uses its own copy.\n"; notice != want {
+				t.Errorf("notice = %q, want %q", notice, want)
+			}
+			if got, err := os.ReadFile(filepath.Join(repo.Path(), test.file)); err != nil || !bytes.Equal(got, edited) {
+				t.Errorf("opening changed the copy (err %v): %q", err, got)
 			}
 		})
+	}
+}
+
+// A copy that cannot be read cannot be compared either, so no warning could
+// name it: the project is refused, as for a missing copy.
+func TestUnreadableCopyIsRefused(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	repo := runtimeRepo(t)
+	if _, err := Bootstrap(t.Context(), repo.Path()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(filepath.Join(repo.Path(), constitution.CoreCapabilities), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ValidateProject(t.Context(), repo.Path()); err == nil || !strings.Contains(err.Error(), "unreadable or invalid CAPABILITIES.yaml") {
+		t.Fatalf("ValidateProject = %v", err)
+	}
+}
+
+// Both releases use the same state schema number as this one; their databases
+// only lack the decision log. The settings are the rows their own code wrote.
+func TestProjectFromEarlierReleaseKeepsItsSavedValues(t *testing.T) {
+	const settings = `{"WorkerStallMinutes":15,"manual_build_minutes":45,"AcceptanceMode":"marshal","ReworkLimit":2,` +
+		`"Budget":{"Tokens":{"Task":0,"Plan":0},"WallTime":{"Task":0,"Plan":0},"Money":{"Task":0,"Plan":0}},"Control":"free",` +
+		`"ReviewPolicy":{"finalProvider":"any","finalModel":"required","crossReview":"required","design":"on-demand","conformance":"enforce"},`
+	for release, row := range map[string]string{
+		"0.9.2": settings + `"ProviderLimits":{}}`,
+		"1.0.7": settings + `"review_provider":"any","ProviderLimits":{}}`,
+	} {
+		for copies, deploy := range map[string]string{"untouched copies": "", "unsupported value": "  deploy: allow\n"} {
+			t.Run(release+" "+copies, func(t *testing.T) {
+				repo := runtimeRepo(t)
+				layout, err := Bootstrap(t.Context(), repo.Path())
+				if err != nil {
+					t.Fatal(err)
+				}
+				makeEarlierState(t, layout.Database, row)
+				if deploy != "" {
+					editCoreCopy(t, repo.Path(), constitution.CoreCapabilities, "  deploy: approval_required\n", deploy)
+				}
+
+				r, notice := openWithNotice(t, repo.Path())
+				got, err := r.store.GetMarshalSettings(t.Context(), localProjectID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Revision != 3 || got.Value.ManualBuildMinutes != 45 || got.Value.WorkerStallMinutes != 15 || got.Value.ReworkLimit != 2 {
+					t.Errorf("saved settings changed: %+v", got)
+				}
+				if (notice != "") != (deploy != "") {
+					t.Errorf("notice = %q", notice)
+				}
+			})
+		}
+	}
+}
+
+func makeEarlierState(t *testing.T, path, settings string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`DROP TABLE setting_decisions; DROP TABLE setting_decision_latest; DROP TABLE setting_decision_heads; DELETE FROM marshal_settings`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO marshal_settings(project_id, revision, data_json) VALUES(?, 3, ?)`, localProjectID, settings); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -47,32 +47,13 @@ func verifyEmbeddedCore() error {
 }
 
 // embeddedPolicy is the permission policy Marshal enforces: always its own,
-// whatever the project's CAPABILITIES.yaml says. The policy package reads from
-// a path only, so the bytes pass through a private file that is removed again.
-// A confined process may have no usable temporary folder; the project's state
-// folder, which opening needs anyway, then holds the file.
-func embeddedPolicy(stateDir string) (_ *policy.Engine, retErr error) {
+// read from memory, whatever the project's CAPABILITIES.yaml says.
+func embeddedPolicy() (*policy.Engine, error) {
 	data, err := embeddedCoreFile(constitution.CoreCapabilities)
 	if err != nil {
 		return nil, err
 	}
-	dir, err := os.MkdirTemp("", "marshal-policy-")
-	if err != nil {
-		dir, err = os.MkdirTemp(stateDir, "marshal-policy-")
-	}
-	if err != nil {
-		return nil, fmt.Errorf("prepare capability policy: %w", err)
-	}
-	defer func() {
-		if err := os.RemoveAll(dir); err != nil && retErr == nil {
-			retErr = fmt.Errorf("remove temporary capability policy: %w", err)
-		}
-	}()
-	path := filepath.Join(dir, constitution.CoreCapabilities)
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return nil, fmt.Errorf("prepare capability policy: %w", err)
-	}
-	return policy.Load(path)
+	return policy.LoadBytes(data)
 }
 
 // ChangedCoreCopies names the core files whose copy in the project differs

@@ -23,7 +23,7 @@ func TestSecurityPolicyUnavailableFailsClosedBeforeMutation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(policyPath, []byte("version: 1\n"), 0o600); err != nil {
+	if err := os.Remove(policyPath); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := app.Open(context.Background(), repo.Path()); !errors.Is(err, model.ErrInvalid) {

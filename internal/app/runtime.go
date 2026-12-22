@@ -460,7 +460,7 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		}
 		identity.Repository = layout.Root
 	}
-	engine, err := embeddedPolicy(layout.RuntimeDir)
+	engine, err := embeddedPolicy()
 	if err != nil {
 		return nil, err
 	}
@@ -2350,15 +2350,6 @@ func trustedBwrapPath() (string, error) {
 		}
 	}
 	return "", fmt.Errorf("trusted bubblewrap binary is unavailable")
-}
-
-func loadPackVersion(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", fmt.Errorf("open pack version: %w", err)
-	}
-	defer file.Close()
-	return decodePackVersion(file)
 }
 
 func decodePackVersion(source io.Reader) (string, error) {
