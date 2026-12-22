@@ -52,6 +52,12 @@ func TestChangeBeforeDeliveryImportsIntoTheSameRun(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	nativePlanningVerifiedCodex(t, w)
 	ctx, root := t.Context(), w.runtime.ProjectRoot()
+	// A goal the owner confirms carries the digest of the request.
+	goal.RequestDigest = "sha256:request"
+	if err := w.store.SaveGoalContract(ctx, goal, goal.Revision); err != nil {
+		t.Fatal(err)
+	}
+	goal.Revision++
 	read := func() {
 		memoryChild(t, root, &cfg).call(t, "marshal_project_contract_context", map[string]any{}, true)
 	}
@@ -101,7 +107,8 @@ func TestChangeBeforeDeliveryImportsIntoTheSameRun(t *testing.T) {
 	read()
 	writeChangePack(t, root, "T1", "T2")
 	if !w.importWatchedMarshalDraft(ctx, m, runID, "codex", changeDraft(changeTaskOne, changeTaskTwo)) {
-		t.Fatalf("the changed draft was rejected: %+v", w.marshalPanel())
+		inbox, _ := os.ReadFile(filepath.Join(root, marshalInboxFile))
+		t.Fatalf("the changed draft was rejected: %s\n%s", w.marshalPanel().Note, inbox)
 	}
 	m.mu.Lock()
 	now, pending := m.runID, m.pending
