@@ -21936,8 +21936,8 @@
     },
     {
       "path": "internal/tui/take_over.go",
-      "sha256": "74e276602ca864f9b7e446988e0acdd7b32641af30bc8f47db76872e292492c6",
-      "bytes": 3940
+      "sha256": "eb8ded525dfa15a136edbd19ea417d5dcc08da9030cf117675bb5f557c11e015",
+      "bytes": 4421
     },
     {
       "path": "internal/tui/task_commands_pty_test.go",
