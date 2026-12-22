@@ -27,6 +27,8 @@ func requirePaintedConsole(t *testing.T, w *Workspace, focus string) string {
 }
 
 func TestConsoleKeysStrayKeepsConsole(t *testing.T) {
+	// With an engine missing, its card is on screen and c copies a command.
+	fakeProviderCLIs(t, "claude", "codex", "agy", "opencode")
 	w := consoleStatusWorkspace(t)
 	typeConsoleView(t, w, t.Context(), "/view console")
 	statusPress(t, w, "\t")
