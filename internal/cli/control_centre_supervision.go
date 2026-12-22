@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/tui"
 )
 
 // The Board's pane runs a shell to save Marshal's stderr and exit status.
@@ -476,6 +477,7 @@ func (s controlCentreSession) cleanUp(ctx context.Context, run centreCommand, na
 }
 
 func (c *command) controlCentreExit(root, instance string, result error, recorded bool) error {
+	tui.RemoveEndedCodexRules(root)
 	if failure, ok := bugreport.AsReportable(result); ok {
 		failure.Err = fmt.Errorf("Marshal stopped unexpectedly (status %d). Your work is kept. Run marshal here to start again.", failure.ExitCode)
 		c.supervisedCrash = true

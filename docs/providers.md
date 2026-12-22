@@ -101,9 +101,17 @@ workers, and an approval on the Board cannot allow them. Codex workers run in
 Codex's own sandbox, which does not let a program switch to root. If you need
 such a command, run it yourself in your own terminal.
 
-In Manual the Codex chat keeps your own Codex approval settings, so there the
-Marshal is only instructed to refuse. Decline a `sudo` prompt Codex shows you.
-The same holds for any provider you start with your own `--settings`.
+A Codex chat or session that keeps your own Codex approval settings (the Manual
+chat, any chat in the governed edition, or a session with your own approval or
+sandbox flags) gets the same rule from a temporary file,
+`.codex/rules/marshal-session-*.rules` in the project. Marshal keeps it out of Git and removes it when the session ends, or at
+the next start after a crash. Your own rules files are never changed. While the
+file is there, it also applies to a Codex you start yourself in that project.
+
+Codex reads project rules only in a project it trusts. If it does not trust this
+one, or Marshal cannot add the file, Activity says that `sudo` is not blocked in
+that chat; decline a `sudo` prompt there. The same holds for any other provider
+you start with your own `--settings`.
 
 ## Marshal chat
 
