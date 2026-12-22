@@ -380,7 +380,7 @@ func TestRulesOnlyDecide(t *testing.T) {
 	safe := []string{"cmp", "fmt", "slices", "strconv", "strings", "time", module + "settingscatalog", module + "store"}
 	allowed := map[string][]string{
 		"fmt":             {"Sprint", "Sprintf"},
-		"time":            {"Minute", "Time"},
+		"time":            {"Minute", "RFC3339", "Time"},
 		"settingscatalog": {"DeciderFixed", "EffectUnknown", "Policy", "PolicyValue", "UnsetValue"},
 		"store": {"SettingDecision", "SettingDecisionInput", "SettingDecisionObserved", "SettingDecisionRejected",
 			"SettingDecisionValue", "SettingValueSet", "SettingValueUnset"},
