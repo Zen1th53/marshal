@@ -25,7 +25,7 @@ import (
 // Marshal host has the list and carries everything out, so a terminal attached
 // to it shows and does the same.
 
-const sessionsUsage = "Usage: /sessions [new|open <conversation>|copy|back]"
+const sessionsUsage = "Usage: /sessions [new|open <conversation>|earlier|copy|back|pin <id>|unpin <id>|rename <id> <name>]"
 
 // sessionOperation asks the host. A lost answer is asked for again with the same
 // request, which the host carries out once.
@@ -74,8 +74,9 @@ func hostAnswered(err error) bool {
 func (h *CommandHandler) handleSessions(ctx context.Context, args []string) (string, error) {
 	w := h.ws
 	switch {
-	case len(args) == 0, len(args) == 2 && args[0] == "open":
-	case len(args) == 1 && (args[0] == "new" || args[0] == "copy" || args[0] == "back"):
+	case len(args) == 0, len(args) == 2 && (args[0] == "open" || args[0] == "pin" || args[0] == "unpin"):
+	case len(args) >= 3 && args[0] == "rename":
+	case len(args) == 1 && (args[0] == "new" || args[0] == "earlier" || args[0] == "copy" || args[0] == "back"):
 	default:
 		return sessionsUsage, nil
 	}
@@ -95,6 +96,24 @@ func (h *CommandHandler) handleSessions(ctx context.Context, args []string) (str
 			w.focusOpened(ctx)
 		}
 		return out, err
+	case "pin", "unpin", "rename":
+		var op control.LabelSession
+		if args[0] == "rename" {
+			name := strings.Join(args[2:], " ")
+			if redactChatText(name, w.consoleThreadSecrets()) != name {
+				return "", errors.New("choose a name without private information")
+			}
+			op.OwnName = &name
+		} else {
+			pin := args[0] == "pin"
+			op.Pinned = &pin
+		}
+		if _, err := w.sessionOperation(ctx, args[1], op); err != nil {
+			return "", err
+		}
+		return w.listConversations(ctx)
+	case "earlier":
+		return w.openKeptChat(ctx)
 	case "open":
 		return w.changeConversation(ctx, args[1], control.ResumeSession{}, "The conversation is open.")
 	}
@@ -111,6 +130,9 @@ func (h *CommandHandler) handleSessions(ctx context.Context, args []string) (str
 // changeConversation carries out an operation after which a conversation is
 // open, and returns when this window draws it.
 func (w *Workspace) changeConversation(ctx context.Context, session string, op control.SessionOperation, done string) (string, error) {
+	if w.attachedWindow() {
+		defer w.holdSaidForChoice()()
+	}
 	reply, err := w.sessionOperation(ctx, session, op)
 	if err != nil {
 		return "", err
@@ -163,7 +185,7 @@ func (w *Workspace) listConversations(ctx context.Context) (string, error) {
 	if !w.drawsLists(ctx) {
 		return conversationText(reply.Sessions), nil
 	}
-	return w.offerList(ctx, paletteList{title: "CONVERSATIONS", hint: "Enter open", empty: "no such conversation"}, rows)
+	return w.offerList(ctx, paletteList{title: "CONVERSATIONS", hint: "Enter choose", empty: "no such conversation"}, rows)
 }
 
 // offerList draws rows to choose from, unless the owner has begun something else.
@@ -244,6 +266,22 @@ func (w *Workspace) conversationRows(list *control.SessionList) []PaletteAction 
 			row.Run = command("/sessions open " + string(s.Session))
 		}
 		rows = append(rows, row)
+		id := string(s.Session)
+		verb, action := "Pin", "pin"
+		if s.Pinned {
+			verb, action = "Unpin", "unpin"
+		}
+		rows = append(rows, PaletteAction{ID: "sessions.pin/" + id, Category: "manage", Title: verb + " · " + row.Title, Run: command("/sessions " + action + " " + id)},
+			PaletteAction{ID: "sessions.rename/" + id, Category: "manage", Title: "Rename · " + row.Title, Run: func(w *Workspace, _ context.Context) {
+				if w.composer.Text() != "" {
+					w.setOutput("Finish your draft before renaming a conversation.", true)
+					return
+				}
+				w.focusNativeChat(false)
+				w.openSay()
+				w.composer.SetText("/sessions rename " + id + " ")
+				w.setOutput("Type the new name and press Enter.", false)
+			}})
 	}
 	if list.More {
 		rows = append(rows, PaletteAction{ID: "sessions.more", Category: "more", Title: "Older conversations are not shown", Disabled: true, Reason: "The list has the newest ones."})
@@ -259,10 +297,17 @@ func (w *Workspace) conversationRows(list *control.SessionList) []PaletteAction 
 }
 
 func conversationTitle(s control.SessionEntry) string {
-	if title := chattransport.OneLine(string(s.Title), 200); title != "" {
-		return title
+	title := chattransport.OneLine(string(s.OwnName), 200)
+	if title == "" {
+		title = chattransport.OneLine(string(s.Title), 200)
 	}
-	return "Without a title"
+	if title == "" {
+		title = "Without a title"
+	}
+	if s.Pinned {
+		return "Pinned · " + title
+	}
+	return title
 }
 
 func conversationTime(at, now time.Time) string {
@@ -372,9 +417,17 @@ func (w *Workspace) journalChatHistory(ctx context.Context, conversation string,
 // instead. The caller holds chatBinding.launchMu.
 func (w *Workspace) openEarlierChatLocked(ctx context.Context, root, id string) (app.HostConversation, error) {
 	none := app.HostConversation{}
-	chosen, err := w.executionHost.EarlierConversation(ctx, id)
-	if err != nil {
-		return none, err
+	chosen, kept := w.keptConversation(root, id)
+	if kept {
+		pane := loadChatBinding(root).Earlier.Pane
+		if err := oldWindowOpen(root, pane, " Close it, type /view chat closed, then /sessions earlier again."); err != nil {
+			return none, fmt.Errorf("%w: %w", model.ErrUnavailable, err)
+		}
+	} else {
+		var err error
+		if chosen, err = w.executionHost.EarlierConversation(ctx, id); err != nil {
+			return none, err
+		}
 	}
 	provider := canonicalNeutralProvider(chosen.Provider)
 	current, note := w.chooseMarshalProvider(ctx)
@@ -395,6 +448,7 @@ func (w *Workspace) openEarlierChatLocked(ctx context.Context, root, id string) 
 		return none, fmt.Errorf("%w: the Marshal is still working on a message; wait for its answer or stop it first", model.ErrConflict)
 	}
 	m := w.marshalSession()
+	var err error
 	m.mu.Lock()
 	if m.marshalStepLocked() {
 		err = m.busyErrorLocked("chat")
@@ -414,6 +468,7 @@ func (w *Workspace) openEarlierChatLocked(ctx context.Context, root, id string) 
 	if err := saveChatBinding(root, next); err != nil {
 		return none, err
 	}
+	w.leaveSaidConversation()
 	w.stopNativeChat()
 	err = w.startHostedChatLocked(byOwner(ctx))
 	opened := w.hostedView()

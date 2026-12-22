@@ -49,7 +49,8 @@ type nativeConversation struct {
 // leftConversation is the conversation that a change of the work mode ended.
 type leftConversation struct {
 	session *HostSession
-	turn    string // the turn that was cut off, as the transcript has it, or empty
+	level   startedWith // confirmed owner choice at the mode change
+	turn    string      // the turn that was cut off, as the transcript has it, or empty
 }
 
 // HostChatLaunch is a prepared start of the Marshal's conversation. The table of
@@ -162,6 +163,13 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 	if l.Follows == "" && left != nil && l.ID != left.session.ID() {
 		l.Follows = left.session.ID()
 	}
+	if left != nil && l.Provider == left.session.provider {
+		// A replacement can itself be resumed on the next mode change.
+		// Never transfer a choice to a different saved conversation.
+		if l.ID == left.session.ID() || l.ID == "" && l.Follows == left.session.ID() {
+			l.restartLevel = left.level
+		}
+	}
 	session, fresh, err := sessions.start(ctx, l.HostLaunch)
 	if err != nil {
 		if session != nil && fresh {
@@ -268,6 +276,9 @@ func (n *NativeTransport) stopChat(mode string) (cut bool, err error) {
 	if open, gone := chat.sessions.Session(chat.session.ID()); gone == nil && open == chat.session {
 		if mode != "" {
 			left := &leftConversation{session: chat.session, turn: chat.session.cutOff(mode)}
+			if d, ok := chat.session.driver.(*hostedDriver); ok {
+				left.level = d.ownerLevel()
+			}
 			cut = left.turn != ""
 			n.mu.Lock()
 			n.left = left

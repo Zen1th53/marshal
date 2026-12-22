@@ -438,6 +438,9 @@ type ConsoleStatus struct {
 	// Tokens is the context size of the Marshal chat's last turn. The run's
 	// own total is plan.tokens.
 	Tokens *int64 `json:"tokens,omitempty"`
+	// Answer is ready text: what the last answer took, "in 40k · cache 32k · out 6k".
+	Answer     string        `json:"answer,omitempty"`
+	Repository *StatusBranch `json:"repository,omitempty"`
 	// Rate is the Marshal chat's output tokens per second of model time;
 	// 0 is a measured speed below one ("<1 t/s").
 	Rate *int `json:"rate,omitempty"`
@@ -501,7 +504,7 @@ func consoleFrame(c vm.Console) *Console {
 	out := &Console{
 		Mode: string(c.Mode), Run: string(c.Run),
 		Status: ConsoleStatus{
-			ContextPct: s.ContextPct, Tokens: s.Tokens, Rate: s.Rate,
+			ContextPct: s.ContextPct, Tokens: s.Tokens, Answer: s.Answer, Repository: statusBranch(s.Repo), Rate: s.Rate,
 			LimitsStale: s.LimitsStale, ThermalGuard: s.ThermalGuard,
 			CoreCopyNotice: s.CoreCopyNotice,
 		},
@@ -779,6 +782,8 @@ type Task struct {
 	Reviewer       string                  `json:"reviewer"`
 	State          string                  `json:"state"`
 	Note           string                  `json:"note"`
+	// Check is "check not run: <reason>", "" when the check ran.
+	Check string `json:"check,omitempty"`
 	// Provider is its worker's retry or capacity notice, "" for none.
 	Provider string `json:"wait"`
 	// Waiting is why the task does not move, null while it builds or is done.
@@ -1247,7 +1252,7 @@ func FromBoard(b vm.Board) Frame {
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting), LaneActivity: laneActivity(l.LaneActivity)})
 	}
 	for _, t := range b.Tasks {
-		row := Task{Returns: t.Returns, ManualAttempts: slices.Clone(t.ManualAttempts), ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		row := Task{Returns: t.Returns, ManualAttempts: slices.Clone(t.ManualAttempts), ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Check: plain(t.Check, DetailChars), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
 		for i := range row.ManualAttempts {
 			a := &row.ManualAttempts[i]
 			a.Stage = redaction.Private(a.Stage)

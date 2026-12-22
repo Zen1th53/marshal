@@ -191,6 +191,8 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionAsk || d.kind == decisionGuard || d.kind == decisionNext
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		return d.kind == decisionOldWorkers
+	case workerLimitMove, workerLimitWait, workerLimitStop:
+		return d.kind == decisionWorkerLimit
 	case "requirements.confirm":
 		return d.kind == decisionRequirements
 	case "change.apply", "change.keep", "change.release":
@@ -269,6 +271,11 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		feedback, err = w.decideOldWorkers(id.Revision, ans.Choice.ID)
 		if errors.Is(err, errOldWorkersChanged) {
+			return stale
+		}
+	case workerLimitMove, workerLimitWait, workerLimitStop:
+		feedback, err = w.decideWorkerLimit(id.Revision, ans.Choice.ID)
+		if errors.Is(err, errWorkerLimitChanged) {
 			return stale
 		}
 	default:

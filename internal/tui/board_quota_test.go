@@ -4,7 +4,6 @@ package tui
 
 import (
 	"context"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -88,29 +87,5 @@ func TestQuotaCardResumeArmsAndFiresOnce(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 	if n := atomic.LoadInt32(&resumes); n != 1 {
 		t.Fatalf("resume called %d times, want exactly 1", n)
-	}
-}
-
-// TestActivityCollapsesReroutes: two reroutes of the same provider pair
-// within a minute collapse into one line with the summed count.
-func TestActivityCollapsesReroutes(t *testing.T) {
-	w, _ := boardWorkspace(t)
-	before := len(w.noteList())
-
-	w.RecordActivity(rerouteActivityLine("codex", 1, "claude"))
-	w.RecordActivity(rerouteActivityLine("codex", 1, "claude"))
-
-	notes := w.noteList()
-	if len(notes) != before+1 {
-		t.Fatalf("reroutes did not collapse: %d new notes, want 1\n%v", len(notes)-before, notes)
-	}
-	if !strings.Contains(notes[0].Text, "codex reached its limit — I moved 2 tasks to claude.") {
-		t.Fatalf("collapsed line wrong: %q", notes[0].Text)
-	}
-
-	// A different pair does not collapse into it.
-	w.RecordActivity(rerouteActivityLine("agy", 1, "opencode"))
-	if got := w.noteList(); len(got) != before+2 {
-		t.Fatalf("a different pair collapsed: %d new notes\n%v", len(got)-before, got)
 	}
 }

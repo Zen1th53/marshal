@@ -345,10 +345,19 @@ func planCheckCommandRule(command, rule, subject string, ownerLine int) string {
 	return fmt.Sprintf("%s (command lines 1–%d, no exact line reported)", rule, lines)
 }
 
-func reviewPlanCheckFindings(task marshal.Task, review marshal.Review) (commands, reasons []string) {
+// reviewPlanCheckFindings lists the checks a review calls defective. One that
+// could not run on the hand-in stops nothing where !NotRunCheckBlocks.
+func reviewPlanCheckFindings(task marshal.Task, h marshal.HandIn, review marshal.Review) (commands, reasons []string) {
 	add := func(verdict marshal.Verdict, reviewer, command string, why []string) {
 		if verdict != marshal.VerdictReturn && verdict != marshal.VerdictEscalate || command == "" || !slices.ContainsFunc(task.Checks, func(c marshal.Check) bool { return c.Command == command }) {
 			return
+		}
+		if !marshal.NotRunCheckBlocks {
+			for i, result := range h.CheckResults {
+				if result.Command == command && h.CheckDidNotRun(i) {
+					return
+				}
+			}
 		}
 		var details []string
 		for _, reason := range why {

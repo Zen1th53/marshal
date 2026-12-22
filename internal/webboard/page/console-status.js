@@ -70,6 +70,8 @@ function turnLength(ms) {
 
 // A running turn goes on from the frame's own time by what has passed on this
 // page since the frame came, so the clock of another device does not matter.
+// Once the connection is lost nobody knows whether it still runs: now is then
+// the time of the disconnect.
 function turnReading(turn, sent, now, received) {
   const start = Date.parse(turn?.startedAt), end = Date.parse(turn?.endedAt);
   if (!Number.isFinite(start) || turn.endedAt && !Number.isFinite(end)) return null;
@@ -160,12 +162,13 @@ function accountLines(frame, now) {
 }
 
 function readings(options, source = options.now ?? options.clock, fallback, received) {
-  const { snapshot: frame, repository } = options;
+  const { snapshot: frame } = options;
+  const repository = options.repository || frame?.console?.status?.repository;
   const instant = typeof source === "function" ? source() : source;
   const clock = source === undefined ? displayClock(frame, fallback) : formatClock(instant);
   const now = timestamp(instant);
   const { mode, status = {} } = frame?.console || {};
-  const { tasks, tokens, contextPct, rate } = status;
+  const { tasks, tokens, answer, contextPct, rate } = status;
   const { cpuPct, tempC } = frame?.system || {};
   const thermalGuard = Boolean(status.thermalGuard || frame?.system?.thermalGuard);
   const { provider, model, modelDefault, effort, contextUsed, contextWindow } = frame?.marshal || {};
@@ -176,7 +179,10 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   const engineText = [provider, modelLabel].filter(Boolean).join(" ");
 
   const dirty = count(repository?.dirty) && repository.dirty > 0 ? repository.dirty : 0;
-  const branchText = repository?.branch ? repository.branch + (dirty ? " ?" + dirty : "") : "";
+  const figure = n => count(n) ? n : 0;
+  const added = figure(repository?.added), removed = figure(repository?.removed), pull = figure(repository?.pullRequest);
+  const branchText = repository?.branch ? [repository.branch, dirty && "?" + dirty, added && "+" + added,
+    removed && "−" + removed, pull && "· PR #" + pull].filter(Boolean).join(" ") : "";
 
   const taskValid = tasks?.total > 0 && count(tasks.done) && tasks.done <= tasks.total;
   const taskFailed = count(tasks?.failed) ? tasks.failed : 0;
@@ -199,7 +205,7 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
     mode: mode === "auto" ? "Auto" : mode === "manual" ? "Manual" : "Mode",
     engine: engineText ? { provider: provider || "", model: modelLabel, text: engineText } : null,
     path: repository?.path || "",
-    branch: branchText ? { name: repository.branch, dirty, text: branchText } : null,
+    branch: branchText ? { name: repository.branch, dirty, added, removed, pull, text: branchText } : null,
     plan: account?.plan || "",
     modeChange: workModeChange(frame),
     task: taskValid ? {
@@ -207,16 +213,17 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
       total: tasks.total,
       failed: taskFailed,
       workers: workersText,
+      full: Boolean(workersText) && workers >= max,
       text: tasks.done + "/" + tasks.total
     } : null,
     ctx: percent(contextPct) ? {
       pct: contextPct,
       detail: contextUsed > 0 && contextWindow > 0 ? shortCount(contextUsed) + " of " + shortCount(contextWindow) + " tokens" : ""
     } : null,
-    tokens: count(tokens) && tokens > 0 ? shortCount(tokens) + " tok" : "",
+    tokens: count(tokens) && tokens > 0 ? { text: shortCount(tokens) + " tok", answer: answer || "" } : null,
     limits,
     resets: resets && { ...resets, accounts: accountLines(frame, now) },
-    turn: turnReading(status.turn, sent, now, received ?? now),
+    turn: turnReading(status.turn, sent, options.lost ? Math.min(now, options.lost) : now, received ?? now),
     rate: count(rate) ? (rate || "<1") + " t/s" : "",
     host: hostParts.length ? {
       cpuPct: showCpu ? cpuPct : null,
@@ -337,6 +344,12 @@ function button(className, text, action) {
   return el;
 }
 
+function branchLabel(val) {
+  const files = val.dirty && val.dirty + (val.dirty === 1 ? " changed file" : " changed files");
+  const lines = (val.added || val.removed) && "lines +" + val.added + " −" + val.removed + " since the last commit";
+  return ["Branch · " + val.name, files, lines, val.pull && "open pull request #" + val.pull].filter(Boolean).join(" · ");
+}
+
 function itemLabel(id, val, change) {
   if (id === "mode") {
     if (val === "Mode") return change === "open" ? "Choose Auto or Manual" : "Mode unavailable";
@@ -345,8 +358,10 @@ function itemLabel(id, val, change) {
       ". The mode is fixed during a goal and can change between goals.");
   }
   if (id === "ctx") return [labels.ctx, val.pct + "% used", val.detail].filter(Boolean).join(" · ");
+  if (id === "branch") return branchLabel(val);
+  if (id === "tokens") return [labels.tokens + " · " + val.text, val.answer && "Last answer · " + val.answer].filter(Boolean).join("\n");
   if (id === "task") {
-    return labels.task + " · " + [val.text, val.failed > 0 && val.failed + " failed", val.workers].filter(Boolean).join(", ");
+    return labels.task + " · " + [val.text, val.failed > 0 && val.failed + " failed", val.workers && val.workers + (val.full ? " (no place free)" : "")].filter(Boolean).join(", ");
   }
   if (id === "limits") return labels.limits + " · " + val.full;
   if (id === "resets") return [labels.resets + " · " + val.alone.full, ...val.accounts].join("\n");
@@ -357,10 +372,10 @@ function itemLabel(id, val, change) {
 
 // Import /console-status.js and mount once in an empty slot under #console-shell.
 // Pass {snapshot: Frame, preference: ConsolePreference, presets: StatusPreset[],
-// repository?: {path, branch, dirty}, now?: Date|number|string|(() => ...),
+// repository?: {path, branch, dirty, added, removed, pullRequest}, now?: Date|number|string|(() => ...),
 // callbacks: {change?, engine?, mode?, details?}}.
 // Use validated preference JSON and the VM's ID/Name/Suggested/Layout presets.
-// Only pass display-safe repository data when available. The limits, resets and
+// Without repository the frame's own console.status.repository is shown. The limits, resets and
 // speed come ready from the Board; between frames only their clock moves here.
 // Pass now on updates or call tick(now) from the page's shared clock (or rely on
 // #t-clock) so idle boards advance the clock without an extra polling loop.
@@ -446,7 +461,7 @@ export function renderStatus(root, options) {
       mode.dataset.compact = String(on || !enabled(preference.layout).includes("mode"));
     };
     compact(false);
-    line.dataset.bars = line.dataset.workers = "true";
+    line.dataset.bars = line.dataset.more = line.dataset.workers = "true";
     for (const el of items.values()) el.hidden = false;
     shorten("full");
     const turn = items.get("turn");
@@ -460,7 +475,7 @@ export function renderStatus(root, options) {
     if (width > 0) {
       // The steps are the same at every width and the first that fits is
       // taken, so a narrower line never brings an item back: the speed and the
-      // time go first, then the first words and the turn time, then the bars, the tokens, the workers, the reset times,
+      // time go first, then the first words and the turn time, then the bars, the tokens, the changed lines and the pull request, the workers, the reset times,
       // the longer words and the second limit, then whole items by priority.
       // Only the resets element can appear on the way, when the limits beside
       // it lose their times.
@@ -473,7 +488,7 @@ export function renderStatus(root, options) {
           line.dataset.bars = "false";
           if (line.scrollWidth <= width) break;
         } else if (id !== "rate" && id !== "time" && line.dataset.phone === "false") {
-          const steps = [() => { line.dataset.workers = "false"; }, () => shorten("medium"), () => compact(true), () => shorten("short")];
+          const steps = [() => { line.dataset.more = "false"; }, () => { line.dataset.workers = "false"; }, () => shorten("medium"), () => compact(true), () => shorten("short")];
           if (steps.some(step => { step(); return line.scrollWidth <= width; })) break;
         }
         const el = items.get(id);
@@ -534,6 +549,9 @@ export function renderStatus(root, options) {
       const chip = node("span", "cs-chip");
       chip.append(branchIcon(), node("span", "cs-branch-name", val.name));
       if (val.dirty) chip.append(node("span", "cs-dirty", "?" + val.dirty));
+      if (val.added) chip.append(node("span", "cs-more cs-added", "+" + val.added));
+      if (val.removed) chip.append(node("span", "cs-more cs-removed", "−" + val.removed));
+      if (val.pull) chip.append(node("span", "cs-more cs-pull", "· PR #" + val.pull));
       el.append(chip);
       return;
     }
@@ -545,7 +563,7 @@ export function renderStatus(root, options) {
       const tone = val.failed > 0 ? "warn" : val.done === val.total ? "ok" : "";
       if (tone) el.className += " cs-" + tone;
       el.append(node("span", "cs-sk", "task"), taskTicks(val.done, val.total, tone), node("span", "cs-val", val.text));
-      if (val.workers) el.append(node("span", "cs-workers", "· " + val.workers));
+      if (val.workers) el.append(node("span", "cs-workers" + (val.full ? " cs-full" : ""), "· " + val.workers));
       return;
     }
     if (id === "ctx") {
@@ -686,7 +704,7 @@ export function renderStatus(root, options) {
       // Compare display content, independent of frame and callback identity.
       // Labels can change alone, and fit chooses the reset form below.
       const content = id === "engine" ? [val, Boolean(callbacks.engine)] :
-        id === "ctx" ? val.pct : id === "resets" ? [val.alone, val.beside] : val;
+        id === "ctx" ? val.pct : id === "tokens" ? val.text : id === "resets" ? [val.alone, val.beside] : val;
       const key = JSON.stringify(content);
       const previous = painted.get(el);
       if (previous?.key === key) return;

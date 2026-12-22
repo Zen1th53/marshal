@@ -794,6 +794,7 @@ type HostSession struct {
 	sending      int    // attempts to send under way
 	turn         chattransport.Turn
 	shownAs      string // the ID of the turn in the transcript
+	diff         *sessionDiff
 	facts        chattransport.FactsView
 	asks         map[string]HostAsk
 	pictures     map[string][]string // by the ID of the message in the queue
@@ -822,6 +823,7 @@ func newHostSession(ctx context.Context, s *HostSessions, journal *hostlog.Store
 	if c.transcript, err = OpenSessionTranscript(ctx, journal, c.id, start.Secrets); err != nil {
 		return nil, err
 	}
+	c.transcript.engine = conversation.Provider
 	if c.pictures, err = openPictures(ctx, journal, c.id); err != nil {
 		return nil, err
 	}
@@ -1320,7 +1322,7 @@ func (c *HostSession) beginTurn(ctx context.Context, generation uint64, turn cha
 		return chattransport.Refuse(fmt.Errorf("%w: %w", chattransport.ErrTurnBusy, err))
 	}
 	c.mu.Lock()
-	c.turn, c.shownAs = turn, shown.ID
+	c.turn, c.shownAs, c.diff = turn, shown.ID, nil
 	c.mu.Unlock()
 	c.publish()
 	return nil
@@ -1411,6 +1413,9 @@ func (c *HostSession) see(seen chattransport.Observation) {
 			return o.Generation == seen.Generation && o.Ask.ID == seen.Withdrawn
 		})
 		c.publish()
+		return
+	case chattransport.EventDiff:
+		c.keepDiff(seen)
 		return
 	case chattransport.EventThinking, chattransport.EventThinkingDelta:
 		return // the transcript does not know them; followers have them

@@ -183,20 +183,25 @@ func (d *roleSelection) selectModel(ctx context.Context, settings marshal.Settin
 
 // The closure lives only for one dispatch. Quota previews still use the
 // read-only workerRoleModel and cannot consume a verification attempt.
-func (s *MarshalService) builderSelector(ctx context.Context, run marshal.Run, settings marshal.Settings) func(marshal.Task, providerDispatch) (string, error) {
+//
+// The second result is the model it would have chosen if that one had limit
+// left, "" when no limit decided the choice.
+func (s *MarshalService) builderSelector(ctx context.Context, run marshal.Run, settings marshal.Settings) func(marshal.Task, providerDispatch) (string, string, error) {
 	var failures map[string]error
-	return func(t marshal.Task, a providerDispatch) (string, error) {
-		id, err := s.workerRoleModel(ctx, run, t, settings, a)
+	return func(t marshal.Task, a providerDispatch) (string, string, error) {
+		watched, note := watchModelLimit(ctx)
+		id, err := s.workerRoleModel(watched, run, t, settings, a)
 		if err == nil {
-			return id, nil
+			return id, note.left(t.Worker, id), nil
 		}
 		if failures == nil {
 			failures = s.recheckRole(ctx, settings, "builder", &run, t)
 		}
 		if failure := failures[marshal.WorkerProviderID(t.Worker)]; failure != nil {
-			return "", failure
+			return "", note.model, failure
 		}
-		return s.workerRoleModel(ctx, run, t, settings, a)
+		id, err = s.workerRoleModel(watched, run, t, settings, a)
+		return id, note.left(t.Worker, id), err
 	}
 }
 

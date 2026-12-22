@@ -28,7 +28,7 @@ func readUsage(provider, stream string, limit int) execution.ProviderUsage {
 
 func wantUsage(t *testing.T, got execution.ProviderUsage, tokens, ms int64, calls int) {
 	t.Helper()
-	if !got.Reported || got.CompletionTokens == nil || *got.CompletionTokens != tokens || got.ModelMs == nil || *got.ModelMs != ms || got.ModelCalls != calls {
+	if !got.Reported || got.CompletionTokens == nil || *got.CompletionTokens != tokens || (got.ModelMs == nil) != (ms == 0) || ms != 0 && *got.ModelMs != ms || got.ModelCalls != calls {
 		raw, _ := json.Marshal(got)
 		t.Fatalf("usage = %s, want %d tokens in %d ms over %d calls", raw, tokens, ms, calls)
 	}
@@ -58,6 +58,7 @@ func TestNativeUsageCountsEveryModelCall(t *testing.T) {
 		{"Claude with two results", "claude", "synthetic_claude_two_results.jsonl", 4500, 56000, 0},
 		// Tools took 39.75 s between the three calls.
 		{"Antigravity, several steps with tools", "agy", "synthetic_agy_multistep.jsonl", 1200, 15000, 3},
+		{"Codex, which reports no model time", "codex", "codex-exec.jsonl", 56, 0, 0},
 		{"Antigravity, one recorded step", "agy", "agy-print.jsonl", 67, 7868, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -86,7 +87,7 @@ func TestNativeUsageUnknown(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, provider, stream string }{
 		{"no output", "claude", ""},
-		{"Codex reports no model time", "codex", string(fixture(t, "codex-exec.jsonl"))},
+		{"Codex without its final record", "codex", cutLast(string(fixture(t, "codex-exec.jsonl")))},
 		{"OpenCode is not verified", "opencode", `{"type":"step_finish","part":{"type":"step-finish","tokens":{"output":9}}}`},
 		{"another CLI's record", "codex", claude},
 		{"Claude without its final record", "claude", cutLast(claude)},
@@ -148,8 +149,8 @@ func TestNativeHandInCarriesReportedUsage(t *testing.T) {
 			{"Claude with an effort and unknown usage", "claude", "high", "agy-print.jsonl", 0, 0, 0, 1},
 			{"Claude with unknown usage", "claude", "", "agy-print.jsonl", 0, 0, 0, 1},
 			{"Antigravity", "agy", "", "synthetic_agy_multistep.jsonl", 1200, 15000, 3, 1},
-			{"Codex", "codex", "", "codex-exec.jsonl", 0, 0, 0, 1},
-			{"Codex with an effort", "codex", "high", "codex-exec.jsonl", 0, 0, 0, 1},
+			{"Codex", "codex", "", "codex-exec.jsonl", 56, 0, 0, 1},
+			{"Codex with an effort", "codex", "high", "codex-exec.jsonl", 56, 0, 0, 1},
 		} {
 			name := tc.name
 			if manual {

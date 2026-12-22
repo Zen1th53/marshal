@@ -44,6 +44,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In the Marshal chat you can stop a single answer, choose the model, thinking level and mode, use the provider's own commands and, on the Web, add pictures, where the provider offers them.
 - A permission question from the Marshal chat shows in the terminal and on the Web Board. One answer is enough.
 - The Web Board opens in its own window when Chrome, Edge, Brave or Chromium is installed, and in a browser tab otherwise. `marshal board --open` opens it from a shell.
+- A finished task says how long it took, how many files and lines it changed and how many tokens the model wrote, for Claude and Antigravity also how fast.
+- The diff of a task can be switched, on the Web and in the terminal (`/diff`, then `s`): the task, the working tree, the branch, a recent commit and, with Codex, the last turn of the chat.
+- The Tasks page shows what each worker does now, like the Runs sheet.
 - The browser tab says when something needs you, and **More → Notify me** in the Console turns on browser notifications.
 - On the Web, the delivery card opens the changes of each merged task, and **Ask for changes** sends your reason to the Marshal.
 - Desktop notices also work on the Mac. When the tool for them is missing, the Board says so once and names the install command.
@@ -56,7 +59,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - One card says how many memories imported from earlier chats wait for your review.
 - On the Mac, the Host view shows the heat level.
 - Marshal keeps measurements of checks, workers and limits on this computer only. No setting changes because of them.
-- The project's background Marshal ends by itself about five minutes after its work is done, nothing waits for your answer, and every window and browser tab of the project is closed. One you start with `marshal serve` runs until you stop it. An older Marshal does not join a newer one and names both versions.
+- The project's background Marshal ends by itself about five minutes after its work is done, nothing waits for your answer, and every window and browser tab of the project is closed. One you start with `marshal serve` runs until you stop it. From 1.1.0 on, an older Marshal does not join a newer one and names both versions; 1.0.8 and earlier do not notice a newer one, see [Upgrading](upgrading.md#upgrading-to-110). When the background Marshal has another version than your window, the window says so, also for one started with `marshal serve`.
 - The Console status line on the Web and in the terminal now shows measured Claude chat speed by default. Both Boards now show the last turn’s context size under **Tokens in context**. Task progress can show running workers and the total worker limit. An idle lane can show the last Claude or agy task's measured speed.
 - Console Limits shows local reset times, countdowns and available Codex limit resets. After a reset, Marshal waits for a fresh reading before showing a new balance. Turn on **Who resets next** in the status line editor to see which limited account is due back first.
 - When closed runs left worker records behind, a card says how many workers and how much space, and offers **Remove them**, **Keep** or **Show the list**. Marshal never removes them by itself.
@@ -71,6 +74,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Fixed
 
+- The Web says that a review is running while it runs and offers no merge until it ends. A run whose tasks were all reviewed no longer reads "accepted without a separate review", and its heading says "Done and reviewed, no final check."
 - Leaving a terminal no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
 - Approving a plan no longer waits for a busy disk.
 - In Auto, **Restart this worker** on the Web works for workers that run without a window.

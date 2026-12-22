@@ -37,7 +37,7 @@ func TestOrderProviderSchemaUsesWorkerProviders(t *testing.T) {
 	var providers []string
 	for _, branch := range ProposalSchema()["oneOf"].([]any) {
 		fields := branch.(map[string]any)["properties"].(map[string]any)
-		if slices.Contains(fields["action"].(map[string]any)["enum"].([]string), "order") {
+		if fields["action"].(map[string]any)["const"] == "order" {
 			providers, _ = fields["provider"].(map[string]any)["enum"].([]string)
 			break
 		}
