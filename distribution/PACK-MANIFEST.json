@@ -10406,8 +10406,8 @@
     },
     {
       "path": "internal/hostwatch/sensors_test.go",
-      "sha256": "50b18af1a404f6252e08e1c5e4d4293ea2556694eaf15b351a129a0dd63bc8a3",
-      "bytes": 9923
+      "sha256": "502d8063957aca8022cccaacb3f39f59eddab6ba1df27fbe94114347c145a9ed",
+      "bytes": 11265
     },
     {
       "path": "internal/hostwatch/settings_test.go",
@@ -10443,6 +10443,11 @@
       "path": "internal/hostwatch/testdata/proc/stat",
       "sha256": "59b9e5d4a94a3938dd9957d210db4da7022e6642bf1d47a1507dd11c1015045c",
       "bytes": 76
+    },
+    {
+      "path": "internal/hostwatch/testdata/sensors/recorded_linux_laptop.txt",
+      "sha256": "5307d92ac2787d2fd13cc258cc802d547666acd221a6dfc4103457d8069d22e9",
+      "bytes": 2346
     },
     {
       "path": "internal/hostwatch/testdata/sys/class/hwmon/hwmon0/name",
