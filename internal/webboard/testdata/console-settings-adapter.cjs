@@ -63,7 +63,7 @@ async function run() {
   const status = () => root.querySelector('[role="status"]')?.textContent || '';
   const secrets = new Set([config.token]);
   const requests = [];
-  let dropNextPreview = false, dropNextCommit = false, failReceipts = false, neverSent = false, slowReceipts = null;
+  let dropNextPreview = false, dropNextCommit = false, failReceipts = false, neverSent = false, slowReceipts = null, frozen = false, held = null;
   let project = null, ui;
 
   // The browser sends its own origin; Node does not, so add it here.
@@ -106,6 +106,11 @@ async function run() {
     onFrame(text) {
       const f = JSON.parse(text);
       if (project && f.settingsActions) f.settingsActions.projectId = project;
+      // The Board's settings snapshot trails the store for a moment.
+      if (frozen && held) {
+        f.settings = held.settings;
+        for (const c of f.settingsActions?.capabilities || []) if (c.target.kind === 'setting') c.revision = held.settings.revision;
+      } else held = f;
       context.frame = f;
       for (const c of f.settingsActions?.capabilities || []) if (c.token) secrets.add(c.token);
       ui?.update(f);
@@ -218,22 +223,53 @@ async function run() {
   assert.deepEqual(requests.slice(beforePreview).map(r => [r.path, r.body?.preview]), [['/api/act', true]]);
   assert.equal(storage.get('marshal-board-setting-request'), undefined);
 
-  // The server's refusal is what the page shows; the browser adds no rule.
+  // A refused value: the page names the value and what the setting takes,
+  // from the server's own help text. The value stays in the field.
+  const vague = /changed or is locked|could not apply this change/;
   const refused = await apply('many');
-  assert.notEqual(refused, 'The Board is not answering.');
-  assert.ok(refused && !/^Saved/.test(refused) && !/Checking/.test(refused), refused);
+  assert.match(refused, /^Marshal did not accept “many” for Rework attempts per task\. It is still 2\./, refused);
+  assert.doesNotMatch(refused, vague);
+  assert.equal(find('value').value, 'many');
+  find('row-manual-build-minutes').onclick();
+  for (const value of ['abc', '9999', '0']) {
+    assert.equal(await apply(value),
+      'Marshal did not accept “' + value + '” for Manual build timeout. The allowed range is 1 to 1440 minutes.');
+  }
   noSecrets();
 
   // A second client changes the project settings. The stale request is
-  // refused by the server, and the editor asks for a reload.
+  // refused by the server, the page says so, and the editor asks for a reload.
+  find('row-rework-limit').onclick();
   await step('second-client');
-  const stale = await apply('3');
-  assert.ok(!/^Saved/.test(stale), stale);
-  await context.refresh();
+  const stale = await apply('4');
+  assert.equal(stale, 'Not saved: settings changed elsewhere first. Rework attempts per task is now 5. Check it and apply again.');
   await until(() => find('reload'), 'the reload prompt');
   find('reload').onclick();
+
+  // The saved value is on the page together with the answer, also while the
+  // Board's frames still carry the old one; a later change stays possible.
+  frozen = true;
+  assert.match(await apply('3'), /^Saved/);
+  assert.equal(find('row-rework-limit').textContent, 'Rework attempts per task3');
+  assert.equal(find('value').value, '3');
+  assert.match(root.textContent, /Current choice · 3/);
+  assert.match(root.textContent, /Effective · 5/, 'the running value was invented');
+  await context.refresh();
+  assert.equal(find('row-rework-limit').textContent, 'Rework attempts per task3', 'an old frame brought the old value back');
+  setTimeout(() => { frozen = false; }, 300);
+  assert.match(await apply('4'), /^Saved/);
+  assert.equal(find('row-rework-limit').textContent, 'Rework attempts per task4');
   assert.match(await apply('3'), /^Saved/);
   await step('rework-3');
+
+  // The setting is locked while the page still offers it.
+  find('row-work-mode').onclick();
+  await step('lock-mode');
+  find('option-0').onclick();
+  await until(settled, 'the locked answer');
+  assert.equal(status(), 'Not saved: Work mode is locked. Work mode changes between goals. Finish or close the current goal first.');
+  await step('unlock-mode');
+  await context.refresh();
 
   // The answer to the commit is lost: the adapter asks for the receipt once.
   find('row-console-display').onclick();
