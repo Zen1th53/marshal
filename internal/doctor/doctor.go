@@ -13,11 +13,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/egm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/policy"
@@ -320,12 +323,12 @@ func Check(ctx context.Context, root string, options Options) Report {
 
 	if value, err := versionValue(filepath.Join(layout.Root, "PACK-VERSION.yaml"), "pack_version"); err != nil || value == "" {
 		add(failure("pack", "parse PACK-VERSION.yaml", "pack version is invalid"))
-	} else {
+	} else if !addChangedCopy(add, "pack", layout.Root, constitution.CorePackVersion) {
 		add(success("pack", "parse PACK-VERSION.yaml", "pack version "+value))
 	}
 	if value, err := versionValue(filepath.Join(layout.Root, "RUNTIME-VERSION.yaml"), "runtime_spec_version"); err != nil || value == "" {
 		add(failure("runtime_version", "parse RUNTIME-VERSION.yaml", "runtime version is invalid"))
-	} else {
+	} else if !addChangedCopy(add, "runtime_version", layout.Root, constitution.CoreRuntimeVersion) {
 		add(success("runtime_version", "parse RUNTIME-VERSION.yaml", "runtime specification "+value))
 	}
 
@@ -436,7 +439,7 @@ func Check(ctx context.Context, root string, options Options) Report {
 	}
 	if _, err := policy.Load(filepath.Join(layout.Root, "CAPABILITIES.yaml")); err != nil {
 		add(failure("policy", "strict parse CAPABILITIES.yaml", "policy is unavailable or invalid"))
-	} else {
+	} else if !addChangedCopy(add, "policy", layout.Root, constitution.CoreCapabilities) {
 		add(success("policy", "strict parse CAPABILITIES.yaml", "policy is available"))
 	}
 	probeMCP(ctx, layout.Root, add)
@@ -676,6 +679,17 @@ func runBounded(ctx context.Context, run func(context.Context, string, ...string
 	probeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	return run(probeCtx, path, args...)
+}
+
+// addChangedCopy adds a warning row when the project's copy of a core file is
+// not the one this release ships, and reports whether it did. Marshal works
+// with its own copy, so the row never changes the report's verdict.
+func addChangedCopy(add func(Result), row, root, name string) bool {
+	if !slices.Contains(app.ChangedCoreCopies(root), name) {
+		return false
+	}
+	add(Result{Name: row, Verdict: Warn, Method: "compare " + name + " with this release", Detail: app.CoreCopyNotice(name)})
+	return true
 }
 
 func versionValue(path, key string) (string, error) {

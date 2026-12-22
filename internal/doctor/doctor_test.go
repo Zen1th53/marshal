@@ -273,6 +273,48 @@ func TestInvalidPolicyIsFail(t *testing.T) {
 	}
 }
 
+func TestChangedCoreCopyIsAWarning(t *testing.T) {
+	for row, name := range map[string]string{
+		"pack": "PACK-VERSION.yaml", "runtime_version": "RUNTIME-VERSION.yaml", "policy": "CAPABILITIES.yaml",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := doctorRepo(t)
+			if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(repo.Path(), name)
+			data, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			edited := string(data) + "# a note\n"
+			if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
+			if report.Verdict != Pass {
+				t.Errorf("verdict = %s: Marshal works with its own copy, so nothing is broken", report.Verdict)
+			}
+			want := name + " was changed outside Marshal; Marshal uses its own copy"
+			for _, other := range []string{"pack", "runtime_version", "policy"} {
+				got := report.Check(other)
+				if other == row && (got.Verdict != Warn || got.Detail != want) {
+					t.Errorf("%s = %#v, want the warning %q", other, got, want)
+				}
+				if other != row && got.Verdict != Pass {
+					t.Errorf("%s = %#v, want PASS", other, got)
+				}
+			}
+			if text := report.FormattedText(); strings.Count(text, want) != 1 {
+				t.Errorf("the report does not say it once:\n%s", text)
+			}
+			if got, err := os.ReadFile(path); err != nil || string(got) != edited {
+				t.Errorf("doctor changed the copy (err %v)", err)
+			}
+		})
+	}
+}
+
 func availableTools(name string) (string, error) {
 	return "/usr/bin/" + name, nil
 }
