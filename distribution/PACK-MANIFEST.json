@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "623655695ffcfdb3f42d81c5a4b266aeaf7631c32df0122c98f3a028dfdaaea2",
-      "bytes": 49758
+      "sha256": "0c9825b5a105e2f8b23105224a863edde9efeb24907872eb82137afdd47379b0",
+      "bytes": 50422
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -1948,6 +1948,11 @@
       "path": "internal/app/checks_host_extreme_test.go",
       "sha256": "c28a995cf9fa9223879b2bfc6c6f9decc3d6f09e40fc83323d25ba768af3f692",
       "bytes": 1937
+    },
+    {
+      "path": "internal/app/claude_limits_switch_test.go",
+      "sha256": "64ba742dc94793f5c7fd632a37dd086ad359a4400de9cb22e6e28bff5d94b519",
+      "bytes": 7230
     },
     {
       "path": "internal/app/close_owner_wait_extreme_test.go",
@@ -5771,8 +5776,8 @@
     },
     {
       "path": "internal/app/quota_polling.go",
-      "sha256": "ead170b6f9c627437fcff92ac8308f0cdb5193f55e0f7641e58f509d80c0e80c",
-      "bytes": 18846
+      "sha256": "1ce10605b8ab519ad55bc397f37cd7e2be09cbe648c9047f965ef34e049b7357",
+      "bytes": 21656
     },
     {
       "path": "internal/app/quota_polling_test.go",
@@ -13335,6 +13340,11 @@
       "bytes": 7905
     },
     {
+      "path": "internal/settingscatalog/claude_limits_test.go",
+      "sha256": "a45b92df01497309688431d0ff1284589c0d4147eef576510c2c791fb71765ea",
+      "bytes": 3729
+    },
+    {
       "path": "internal/settingscatalog/codex_home.go",
       "sha256": "8c2627fcc8f8f2c98b4dca98b8e994c4d7dfeedbc830352f2a13c7c94e7ba8b3",
       "bytes": 4842
@@ -13401,8 +13411,8 @@
     },
     {
       "path": "internal/settingscatalog/preferences.go",
-      "sha256": "59693b3bafe05f8447bba215290fa6d713aaa09124744b74838352b9f045ebd7",
-      "bytes": 9154
+      "sha256": "d467df508df541a2da23b407492eb497d907cdb892870e291e7be01bb42c60c1",
+      "bytes": 10529
     },
     {
       "path": "internal/settingscatalog/presets.go",
@@ -13411,13 +13421,13 @@
     },
     {
       "path": "internal/settingscatalog/registry.go",
-      "sha256": "59ff01a173fae19049e1bf37a9d3654db2501f7fdac7bdb094144e33c4db77b4",
-      "bytes": 8577
+      "sha256": "85e0d48f74fd058e78b17d6deb38e7eb7a83779e1faacf4e602717b3b19b874a",
+      "bytes": 8632
     },
     {
       "path": "internal/settingscatalog/registry_test.go",
-      "sha256": "606ba40a437a2fd32074a0d511cae28232e3debca02bd4a1d5e2075462d3ae7d",
-      "bytes": 16562
+      "sha256": "e720c8c904540d553580bb9677a463e6330d1d1561d18368812bc9b0a95ad17e",
+      "bytes": 16627
     },
     {
       "path": "internal/settingscatalog/view.go",
@@ -23381,8 +23391,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "9a7faad07f3f7af01e1a36688a2363a87dd17a9cdd036db6a2a5016f353d2617",
-      "bytes": 679319
+      "sha256": "a5d92ff066c8b1109cd170e651fa150230490fae90b55a0b8dde10d85e0371b8",
+      "bytes": 679691
     },
     {
       "path": "tools/extreme/prq/main_default.go",
