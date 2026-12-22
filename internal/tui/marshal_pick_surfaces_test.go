@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -68,7 +69,7 @@ func TestAutomaticMarshalIsTheSameOnEverySurface(t *testing.T) {
 			onlyPickerStubs(t, tc.installed...)
 			for name, w := range surfaces {
 				root := w.providerRoot()
-				if pick := app.PickMarshal(t.Context(), root); pick.Provider != tc.want || pick.Blocker != tc.blocker {
+				if pick := app.PickMarshal(t.Context(), root, nil); pick.Provider != tc.want || pick.Blocker != tc.blocker {
 					t.Fatalf("%s: rule says %+v", name, pick)
 				}
 				got, note := w.chooseMarshalProvider(t.Context())
@@ -122,5 +123,22 @@ func TestOpenChatWithoutAnyCLINamesTheSetupStep(t *testing.T) {
 	w.mu.RUnlock()
 	if want := startup.NoProviderBlockerFor(marshal.NoProviderBlocker, startup.NoProviderAfterBoard); got != want || !isError {
 		t.Fatalf("answer %q, error %v", got, isError)
+	}
+}
+
+// The automatic pick outside the launch check skips a provider that is out of
+// limit, as the launch check does, and still names the first installed one
+// when none is ready.
+func TestAutomaticMarshalSkipsAProviderOutOfLimit(t *testing.T) {
+	onlyPickerStubs(t, "claude", "codex")
+	reset := time.Now().Add(3 * time.Hour)
+	for _, tc := range []struct {
+		claude, codex float64
+		want          string
+	}{{50, 94, "claude"}, {0, 94, "codex"}, {0, 0, "claude"}} {
+		w := pickerWorkspace(t, quotaLeft("claude", tc.claude, reset), quotaLeft("codex", tc.codex, reset))
+		if got, note := w.chooseMarshalProvider(t.Context()); got != tc.want || project.SavedPlanner(w.providerRoot()) != tc.want {
+			t.Errorf("claude %v%%, codex %v%%: Marshal %q (%s), want %q", tc.claude, tc.codex, got, note, tc.want)
+		}
 	}
 }

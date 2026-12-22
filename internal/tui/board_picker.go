@@ -452,6 +452,19 @@ func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, 
 	return cands, modelWaits
 }
 
+// canPlanNow reports, for the automatic pick, whether a provider can plan by
+// the launch check's own rule (canPlan). The candidates are read at most once,
+// on the first question.
+func (w *Workspace) canPlanNow(ctx context.Context) func(provider string) bool {
+	read := sync.OnceValue(func() []pickerCand {
+		cands, _ := w.plannerCandidates(ctx)
+		return cands
+	})
+	return func(provider string) bool {
+		return slices.ContainsFunc(read(), func(c pickerCand) bool { return c.provider == provider && c.canPlan() })
+	}
+}
+
 // choosePlannerNow makes the launch check's own choice for an engine that was
 // installed later. It never opens the launch screen over the Board: with no
 // engine that can plan, the Board keeps saying what to do.

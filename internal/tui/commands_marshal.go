@@ -1210,7 +1210,7 @@ func (w *Workspace) closeChatForRestart(ctx context.Context) error {
 // so every later launch and every other surface agrees on it.
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
-	pick := app.PickMarshal(ctx, root)
+	pick := app.PickMarshal(ctx, root, w.canPlanNow(ctx))
 	if pick.SetupNeeded() {
 		return "", pick.Blocker
 	}
