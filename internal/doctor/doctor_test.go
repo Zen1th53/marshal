@@ -5,14 +5,21 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/autolayer/adapters"
+	"github.com/Zen1th53/marshal/internal/autolayer/detect"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
@@ -119,7 +126,7 @@ func TestDefaultDoctorDoesNotProbeBubblewrap(t *testing.T) {
 		t.Fatal("default doctor tried to run bubblewrap")
 		return "", os.ErrNotExist
 	}
-	probeBwrapForOS(t.Context(), "linux", lookup, run, reportAdder(&report))
+	probeBwrapForOS(t.Context(), "linux", lookup, run, reportAdder(&report), &toolFacts{})
 	if check := report.Check("bwrap"); check == nil || check.Verdict != Optional || report.Verdict != Pass {
 		t.Fatalf("default doctor reported missing bubblewrap as a problem: %+v", report)
 	}
@@ -159,7 +166,7 @@ func TestBwrapPlatformBehaviour(t *testing.T) {
 	missingLookup := func(string) (string, error) { return "", os.ErrNotExist }
 	t.Run("darwin_missing_bwrap_is_optional_and_does_not_degrade", func(t *testing.T) {
 		report := Report{Verdict: Pass}
-		probeBwrapForOS(context.Background(), "darwin", missingLookup, successfulProbe, reportAdder(&report))
+		probeBwrapForOS(context.Background(), "darwin", missingLookup, successfulProbe, reportAdder(&report), &toolFacts{})
 		check := report.Check("bwrap")
 		if check == nil || check.Verdict != Optional {
 			t.Fatalf("bwrap = %#v", check)
@@ -173,7 +180,7 @@ func TestBwrapPlatformBehaviour(t *testing.T) {
 	})
 	t.Run("linux_missing_bwrap_is_degraded", func(t *testing.T) {
 		report := Report{Verdict: Pass}
-		probeBwrapForOS(context.Background(), "linux", missingLookup, successfulProbe, reportAdder(&report))
+		probeBwrapForOS(context.Background(), "linux", missingLookup, successfulProbe, reportAdder(&report), &toolFacts{})
 		check := report.Check("bwrap")
 		if check == nil || check.Verdict != Degraded || check.Capability != "R2/R3 execution blocked" {
 			t.Fatalf("bwrap = %#v", check)
@@ -187,7 +194,7 @@ func TestBwrapPlatformBehaviour(t *testing.T) {
 		failRun := func(context.Context, string, ...string) (string, error) {
 			return "", os.ErrPermission
 		}
-		probeBwrapForOS(context.Background(), "linux", availableTools, failRun, reportAdder(&report))
+		probeBwrapForOS(context.Background(), "linux", availableTools, failRun, reportAdder(&report), &toolFacts{})
 		check := report.Check("bwrap")
 		if check == nil || check.Verdict != Degraded || !strings.Contains(check.Detail, os.ErrPermission.Error()) {
 			t.Fatalf("bwrap detail missing real error: %#v", check)
@@ -806,5 +813,223 @@ func TestGitIdentityRowNamesTheCommands(t *testing.T) {
 	set := gitIdentityResult(context.Background(), func(context.Context, string, ...string) (string, error) { return "Owner\n", nil }, "git", t.TempDir())
 	if set.Verdict != Pass {
 		t.Fatalf("identity row = %+v", set)
+	}
+}
+
+// syntheticMachine is a hand-made machine that has only the named programs.
+// The given commands answer; every other one fails the test.
+func syntheticMachine(t *testing.T, goos, programs string, answers map[string]string) *detect.Host {
+	return &detect.Host{
+		OS: goos, Arch: "arm64", UID: 1000, Now: time.Now,
+		Root: fstest.MapFS{"etc/os-release": {Data: []byte("ID=debian\nVERSION_ID=12\n")}},
+		Look: adapters.Look(func(name string) (string, error) {
+			if slices.Contains(strings.Fields(programs), name) {
+				return "/usr/bin/" + name, nil
+			}
+			return "", errors.New(name + " binary missing")
+		}),
+		Run: func(_ context.Context, path string, args ...string) (string, error) {
+			command := strings.Join(append([]string{path}, args...), " ")
+			answer, ok := answers[command]
+			if !ok {
+				t.Errorf("unexpected command %q", command)
+			}
+			if answer == "" {
+				return "", exec.Command("false").Run()
+			}
+			return answer, nil
+		},
+	}
+}
+
+func TestMissingToolRowsSayHowToInstall(t *testing.T) {
+	repo := doctorRepo(t)
+	git := map[string]string{"/usr/bin/git --version": "git version 2.39.5"}
+	page := "; its own page explains how to install it, see "
+	for _, tt := range []struct {
+		name    string
+		machine *detect.Host
+		want    map[string]string
+	}{
+		{"npm is there", syntheticMachine(t, "linux", "git apt sudo npm node", git), map[string]string{
+			"codex":    "Codex CLI is not installed; install it with npm i -g @openai/codex",
+			"claude":   "Claude CLI is not installed" + page + "https://code.claude.com/docs/en/setup",
+			"agy":      "Antigravity CLI is not installed" + page + "https://antigravity.google",
+			"opencode": "OpenCode CLI is not installed" + page + "https://opencode.ai",
+			"machine":  "Linux debian, version 12; arm64; package manager apt; git 2.39.5",
+		}},
+		{"no npm", syntheticMachine(t, "linux", "git apt sudo", git), map[string]string{
+			"codex": "Codex CLI is not installed; npm with Node.js was not found, see https://github.com/openai/codex",
+		}},
+		{"Mac without Homebrew", syntheticMachine(t, "darwin", "git", map[string]string{
+			"/usr/bin/sw_vers -productVersion": "26.1", "/usr/bin/xcode-select -p": "/Library/Developer", "/usr/bin/git --version": "git version 2.50.1 (Apple Git-155)"}), map[string]string{
+			"machine": "macOS 26.1; arm64; package manager unknown (Homebrew was not found, or cannot be used by this user); git 2.50.1",
+		}},
+	} {
+		report := Check(t.Context(), repo.Path(), Options{ProbeProviders: true, Readiness: healthyReadiness(), Run: successfulProbe, machine: tt.machine, Lookup: func(name string) (string, error) {
+			if name == "git" || name == "tmux" || name == "bwrap" {
+				return availableTools(name)
+			}
+			return "", os.ErrNotExist
+		}})
+		for name, want := range tt.want {
+			row := report.Check(name)
+			verdict := NotInstalled
+			if name == "machine" {
+				verdict = Pass
+			}
+			if row == nil || row.Verdict != verdict || row.Detail != want {
+				t.Errorf("%s: %s = %+v, want %q", tt.name, name, row, want)
+			}
+		}
+	}
+}
+
+func TestMissingGitAndBubblewrapNameTheCommand(t *testing.T) {
+	notGit := t.TempDir()
+	missing := func(string) (string, error) { return "", errors.New("git binary missing") }
+	report := Check(t.Context(), notGit, Options{Lookup: missing, Run: successfulProbe, machine: syntheticMachine(t, "linux", "apt sudo", nil)})
+	if row := report.Check("git"); row.Verdict != Fail || row.Detail != "Git is unavailable: git binary missing; install it with sudo apt install git" {
+		t.Errorf("git = %+v", row)
+	}
+
+	// Every Mac has a git; without Apple's developer tools it only fails.
+	fails := func(context.Context, string, ...string) (string, error) { return "", errors.New("no developer tools") }
+	mac := syntheticMachine(t, "darwin", "git", map[string]string{"/usr/bin/sw_vers -productVersion": "26.1", "/usr/bin/xcode-select -p": ""})
+	report = Check(t.Context(), notGit, Options{Lookup: availableTools, Run: fails, machine: mac})
+	if row := report.Check("git"); row.Verdict != Fail || row.Detail != "Git probe failed: no developer tools; install it with xcode-select --install" {
+		t.Errorf("git on a Mac = %+v", row)
+	}
+
+	if !workerlaunch.OSConfinement {
+		return
+	}
+	bwrap := Report{Verdict: Pass}
+	probeBwrapForOS(t.Context(), "linux", missing, successfulProbe, reportAdder(&bwrap), &toolFacts{ctx: t.Context(), host: *syntheticMachine(t, "linux", "apt sudo", nil)})
+	if row := bwrap.Check("bwrap"); row.Verdict != Degraded || row.Detail != "bubblewrap is missing; isolation is process_only; install it with sudo apt install bubblewrap" {
+		t.Errorf("bwrap = %+v", row)
+	}
+}
+
+// A program that is there but may not be used is not reported as missing.
+func TestRefusedLookupIsNotCalledMissing(t *testing.T) {
+	refused := func(string) (string, error) { return "", os.ErrPermission }
+	machine := syntheticMachine(t, "linux", "", nil)
+	machine.Look = adapters.Look(refused)
+	report := Check(t.Context(), doctorRepo(t).Path(), Options{ProbeProviders: true, Readiness: healthyReadiness(), Run: successfulProbe, machine: machine, Lookup: refused})
+	for _, name := range []string{"codex", "claude", "agy", "opencode"} {
+		if row := report.Check(name); row == nil || row.Verdict != NotRun || !strings.Contains(row.Detail, "not known") || strings.Contains(row.Detail, "install it with") {
+			t.Errorf("%s = %+v", name, row)
+		}
+	}
+	if row := report.Check("git"); strings.Contains(row.Detail, "install it") {
+		t.Errorf("git = %+v", row)
+	}
+}
+
+// The lookup doctor really uses: a program found only through the current
+// folder could be the project's own, so it is neither used nor called missing.
+func TestProgramInTheCurrentFolderIsNotCalledMissing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	t.Setenv("PATH", ".")
+	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
+	tools := newToolFacts(t.Context(), Options{}, successfulProbe, successfulProbe)
+	if row := tools.providerNotFound("codex", "Codex", ""); row.Verdict != NotRun || !strings.Contains(row.Detail, "only relative to the current folder") {
+		t.Errorf("codex = %+v", row)
+	}
+	if row := tools.providerNotFound("claude", "Claude", ""); row.Verdict != NotInstalled || !strings.Contains(row.Detail, "https://") {
+		t.Errorf("claude = %+v", row)
+	}
+}
+
+// Opening Marshal runs these checks each time, so a machine that has
+// everything is not looked at, and no provider is asked for its version twice.
+func TestMachineIsLookedAtOnlyWhenNeeded(t *testing.T) {
+	repo := doctorRepo(t)
+	untouched := syntheticMachine(t, "linux", "", nil)
+	untouched.Look = func(name string) (string, error) {
+		t.Errorf("looked up %s", name)
+		return "", exec.ErrNotFound
+	}
+	report := Check(t.Context(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe, machine: untouched})
+	if report.Check("machine") != nil {
+		t.Error("the machine row is shown without --probe-providers")
+	}
+
+	asked := map[string]int{}
+	report = Check(t.Context(), repo.Path(), Options{ProbeProviders: true, Readiness: healthyReadiness(), Lookup: availableTools, Run: func(ctx context.Context, path string, args ...string) (string, error) {
+		asked[strings.Join(append([]string{filepath.Base(path)}, args...), " ")]++
+		return successfulProbe(ctx, path, args...)
+	}})
+	for _, provider := range []string{"codex", "claude", "agy", "opencode"} {
+		if n := asked[provider+" --version"]; n != 1 {
+			t.Errorf("%s asked for its version %d times", provider, n)
+		}
+	}
+	if report.Check("machine") == nil {
+		t.Error("no machine row with --probe-providers")
+	}
+}
+
+// A project saved by an earlier release keeps its values and its files when
+// doctor finds tools missing.
+func TestDoctorLeavesSavedValuesAndFilesAlone(t *testing.T) {
+	for _, release := range []string{"0.9.2", "1.0.7"} {
+		t.Run(release, func(t *testing.T) {
+			repo := doctorRepo(t)
+			layout, err := app.Bootstrap(t.Context(), repo.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved := `{"WorkerStallMinutes":15,"manual_build_minutes":45,"ReworkLimit":2,"ProviderLimits":{}}`
+			if release == "1.0.7" {
+				saved = `{"WorkerStallMinutes":15,"manual_build_minutes":45,"ReworkLimit":2,"review_provider":"any","ProviderLimits":{}}`
+			}
+			db, err := sql.Open("sqlite", layout.Database)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec(`DELETE FROM marshal_settings; INSERT INTO marshal_settings(project_id, revision, data_json) VALUES('PROJECT-local', 3, ?)`, saved); err != nil {
+				t.Fatal(err)
+			}
+			files := func() map[string]string {
+				out := map[string]string{}
+				for _, name := range []string{"CAPABILITIES.yaml", "PACK-VERSION.yaml", "RUNTIME-VERSION.yaml"} {
+					data, err := os.ReadFile(filepath.Join(repo.Path(), name))
+					if err != nil {
+						t.Fatal(err)
+					}
+					out[name] = string(data)
+				}
+				return out
+			}
+			before := files()
+			report := Check(t.Context(), repo.Path(), Options{ProbeProviders: true, Readiness: healthyReadiness(), Run: successfulProbe,
+				machine: syntheticMachine(t, "linux", "apt sudo", nil), Lookup: func(name string) (string, error) {
+					if name == "git" || name == "tmux" || name == "bwrap" || name == "/usr/bin/sandbox-exec" {
+						return availableTools(name)
+					}
+					return "", os.ErrNotExist
+				}})
+			if report.Verdict != Pass {
+				t.Errorf("missing optional tools changed the verdict: %+v", report)
+			}
+			var revision int
+			var got string
+			if err := db.QueryRow(`SELECT revision, data_json FROM marshal_settings WHERE project_id = 'PROJECT-local'`).Scan(&revision, &got); err != nil {
+				t.Fatal(err)
+			}
+			if revision != 3 || got != saved {
+				t.Errorf("saved settings changed: revision %d, %s", revision, got)
+			}
+			if !maps.Equal(files(), before) {
+				t.Error("project files changed")
+			}
+		})
 	}
 }

@@ -15,11 +15,13 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
-	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/autolayer/adapters"
+	"github.com/Zen1th53/marshal/internal/autolayer/detect"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/egm"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -236,6 +238,8 @@ type Options struct {
 	// (skipped for checks marked NOT_RUN). Used by the Board opening screen to
 	// show live startup progress.
 	OnProgress func(name string)
+	// machine replaces the running machine in tests.
+	machine *detect.Host
 }
 
 func Check(ctx context.Context, root string, options Options) Report {
@@ -251,6 +255,7 @@ func Check(ctx context.Context, root string, options Options) Report {
 	if runGit == nil {
 		runGit = gitProbeOutput
 	}
+	tools := newToolFacts(ctx, options, run, runGit)
 	report := Report{Verdict: Pass}
 	// Optional EGM failures select the built-in flow, leaving runtime health intact.
 	for _, status := range egm.All() {
@@ -266,9 +271,9 @@ func Check(ctx context.Context, root string, options Options) Report {
 
 	git, gitErr := lookup("git")
 	if gitErr != nil {
-		add(failure("git", "PATH lookup", "Git is unavailable: "+gitErr.Error()))
+		add(failure("git", "PATH lookup", "Git is unavailable: "+gitErr.Error()+tools.advice("git")))
 	} else if _, err := runBounded(ctx, runGit, git, "--version"); err != nil {
-		add(failure("git", "git --version", "Git probe failed: "+err.Error()))
+		add(failure("git", "git --version", "Git probe failed: "+err.Error()+tools.advice("git")))
 	} else {
 		add(success("git", "git --version", "Git is available"))
 	}
@@ -397,11 +402,12 @@ func Check(ctx context.Context, root string, options Options) Report {
 	add(Result{Name: "ollama_models", Verdict: Pass, Method: "local Ollama API", Capability: "Local model advisory", Detail: ollamaDetail})
 
 	if options.ProbeProviders {
-		probeCodex(ctx, lookup, run, add)
-		probeOpenCode(ctx, lookup, run, add)
+		add(machineResult(tools.facts()))
+		probeCodex(ctx, lookup, run, add, tools)
+		probeOpenCode(ctx, lookup, run, add, tools)
 		probeOllama(ctx, lookup, run, add, ollamaServer)
-		probeAgy(ctx, lookup, run, add)
-		probeClaude(ctx, lookup, run, add)
+		probeAgy(ctx, lookup, run, add, tools)
+		probeClaude(ctx, lookup, run, add, tools)
 	} else {
 		for _, name := range []string{"codex", "opencode", "ollama", "agy", "claude"} {
 			add(Result{
@@ -419,7 +425,7 @@ func Check(ctx context.Context, root string, options Options) Report {
 		// boundary would nest namespaces and misreport a working sandbox.
 		sandboxRun = sandboxProbeOutput
 	}
-	probeBwrap(ctx, lookup, sandboxRun, add)
+	probeBwrap(ctx, lookup, sandboxRun, add, tools)
 	if workerlaunch.OSConfinement && runtime.GOOS == "darwin" {
 		const seatbelt = "/usr/bin/sandbox-exec"
 		lookupSandbox := options.Lookup
@@ -480,21 +486,111 @@ func tmuxResult(ctx context.Context, lookup func(string) (string, error), run fu
 	return success("tmux", method, "tmux "+version)
 }
 
-func providerInstallHint(id string) string {
-	spec, _ := providerspec.Lookup(id)
-	return spec.InstallHint
+// toolFacts looks at the machine when the first row needs it, and only once.
+// Most reports never do: a check that finds its program asks nothing here.
+type toolFacts struct {
+	ctx  context.Context
+	host detect.Host
+	once sync.Once
+	seen detect.Facts
 }
 
-func providerNotInstalledDetail(id, label string) string {
-	hint := providerInstallHint(id)
-	switch {
-	case hint == "":
-		return label + " CLI is not installed; install it from its own install page to use it"
-	case strings.HasPrefix(hint, "https://"), strings.HasPrefix(hint, "http://"):
-		return label + " CLI is not installed; install it from " + hint + " to use it"
-	default:
-		return label + " CLI is not installed; install it with " + hint
+type probeRunner = func(context.Context, string, ...string) (string, error)
+
+func newToolFacts(ctx context.Context, options Options, run, runGit probeRunner) *toolFacts {
+	// The provider rows ask each provider for its version themselves, so only
+	// the system's own two commands and git are answered here.
+	host := detect.ThisHost(func(ctx context.Context, path string, args ...string) (string, error) {
+		switch {
+		case path == "/usr/bin/sw_vers", path == "/usr/bin/xcode-select":
+			return run(ctx, path, args...)
+		case filepath.Base(path) == "git":
+			return runGit(ctx, path, args...)
+		}
+		return "", errors.New("not asked by this check")
+	})
+	if options.Lookup != nil {
+		host.Look = adapters.Look(options.Lookup)
+	} else {
+		// Marshal also finds its tools outside PATH. A package manager must be
+		// on PATH, or the command shown would not work when typed. FindBinary
+		// does not say why it found nothing, so PATH is asked for the reason.
+		tools := map[string]bool{}
+		for _, spec := range detect.Specs() {
+			tools[spec.Binary] = true
+		}
+		host.Look = func(name string) (string, error) {
+			if tools[name] {
+				if path, err := project.FindBinary(name); err == nil {
+					return path, nil
+				}
+			}
+			return exec.LookPath(name)
+		}
 	}
+	if options.machine != nil {
+		host = *options.machine
+	}
+	return &toolFacts{ctx: ctx, host: host}
+}
+
+func (t *toolFacts) facts() detect.Facts {
+	t.once.Do(func() { t.seen = detect.Detect(t.ctx, t.host) })
+	return t.seen
+}
+
+func (t *toolFacts) need(id string) adapters.Need {
+	facts := t.facts()
+	now := time.Now()
+	if t.host.Now != nil {
+		now = t.host.Now()
+	}
+	need, _ := adapters.For(facts, id, now)
+	return need
+}
+
+// advice ends a sentence that says a tool is missing with how to install it:
+// one command, or why there is none and the tool's page. It is empty when the
+// tool is not known to be missing.
+func (t *toolFacts) advice(id string) string {
+	card := t.need(id).Card
+	switch {
+	case card.Command != "":
+		return "; install it with " + card.Command
+	case card.Page != "":
+		return "; " + card.NoCommand + ", see " + card.Page
+	}
+	return ""
+}
+
+// providerNotFound is the row of a provider CLI the lookup did not find.
+func (t *toolFacts) providerNotFound(id, label, capability string) Result {
+	result := Result{Name: id, Verdict: NotInstalled, Method: "PATH lookup", Capability: capability}
+	if need := t.need(id); need.State == detect.Unknown {
+		result.Verdict = NotRun
+		result.Detail = "it is not known whether the " + label + " CLI is installed: " + need.Why
+		return result
+	}
+	result.Detail = label + " CLI is not installed" + t.advice(id)
+	return result
+}
+
+// machineResult is the machine row: what install advice is based on. What
+// could not be read is said with its reason.
+func machineResult(facts detect.Facts) Result {
+	say := func(fact detect.Fact[string], name string) string {
+		if !fact.Known {
+			return name + " unknown (" + fact.Why + ")"
+		}
+		return strings.TrimSpace(name + " " + fact.Value)
+	}
+	system := say(facts.Version, "macOS")
+	if facts.OS.Value != "darwin" {
+		system = say(facts.Distro, "Linux") + ", " + say(facts.Version, "version")
+	}
+	git, _ := facts.Tool("git")
+	return success("machine", "system files, PATH, sw_vers and git --version",
+		strings.Join([]string{system, say(facts.Arch, ""), say(facts.Manager, "package manager"), say(git.Version, "git")}, "; "))
 }
 
 func probeMCP(_ context.Context, _ string, add func(Result)) {
@@ -509,10 +605,10 @@ func probeMCP(_ context.Context, _ string, add func(Result)) {
 	add(Result{Name: "mcp_providers", Verdict: Pass, Method: "session configuration", Capability: "shared durable memory", Detail: detail})
 }
 
-func probeCodex(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
+func probeCodex(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result), tools *toolFacts) {
 	binary, err := lookup("codex")
 	if err != nil {
-		add(Result{Name: "codex", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Codex execution unavailable", Detail: providerNotInstalledDetail("codex", "Codex")})
+		add(tools.providerNotFound("codex", "Codex", "Codex execution unavailable"))
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -534,10 +630,10 @@ func probeCodex(ctx context.Context, lookup func(string) (string, error), run fu
 	add(success("codex", "codex --version; codex exec --help", strings.TrimSpace(version)))
 }
 
-func probeOpenCode(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
+func probeOpenCode(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result), tools *toolFacts) {
 	binary, err := lookup("opencode")
 	if err != nil {
-		add(Result{Name: "opencode", Verdict: NotInstalled, Method: "PATH lookup", Capability: "OpenCode execution unavailable", Detail: providerNotInstalledDetail("opencode", "OpenCode")})
+		add(tools.providerNotFound("opencode", "OpenCode", "OpenCode execution unavailable"))
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -575,10 +671,10 @@ func probeOllama(ctx context.Context, lookup func(string) (string, error), run f
 	add(success("ollama", "ollama --version", fmt.Sprintf("%s (%s)", strings.TrimSpace(version), host)))
 }
 
-func probeAgy(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
+func probeAgy(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result), tools *toolFacts) {
 	binary, err := lookup("agy")
 	if err != nil {
-		add(Result{Name: "agy", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Antigravity execution optional", Detail: providerNotInstalledDetail("agy", "Antigravity")})
+		add(tools.providerNotFound("agy", "Antigravity", "Antigravity execution optional"))
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -589,10 +685,10 @@ func probeAgy(ctx context.Context, lookup func(string) (string, error), run func
 	add(success("agy", "agy --version", strings.TrimSpace(version)))
 }
 
-func probeClaude(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
+func probeClaude(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result), tools *toolFacts) {
 	binary, err := lookup("claude")
 	if err != nil {
-		add(Result{Name: "claude", Verdict: NotInstalled, Method: "PATH lookup", Capability: "Claude execution optional", Detail: providerNotInstalledDetail("claude", "Claude")})
+		add(tools.providerNotFound("claude", "Claude", "Claude execution optional"))
 		return
 	}
 	version, versionErr := runBounded(ctx, run, binary, "--version")
@@ -603,11 +699,11 @@ func probeClaude(ctx context.Context, lookup func(string) (string, error), run f
 	add(success("claude", "claude --version", strings.TrimSpace(version)))
 }
 
-func probeBwrap(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
-	probeBwrapForOS(ctx, runtime.GOOS, lookup, run, add)
+func probeBwrap(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result), tools *toolFacts) {
+	probeBwrapForOS(ctx, runtime.GOOS, lookup, run, add, tools)
 }
 
-func probeBwrapForOS(ctx context.Context, goos string, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result)) {
+func probeBwrapForOS(ctx context.Context, goos string, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error), add func(Result), tools *toolFacts) {
 	if !workerlaunch.OSConfinement {
 		add(Result{Name: "bwrap", Verdict: Optional, Method: "edition check", Capability: "provider sandbox", Detail: "default edition uses provider sandboxes"})
 		return
@@ -618,7 +714,7 @@ func probeBwrapForOS(ctx context.Context, goos string, lookup func(string) (stri
 	}
 	binary, err := lookup("bwrap")
 	if err != nil {
-		add(Result{Name: "bwrap", Verdict: Degraded, Method: "PATH lookup", Capability: "R2/R3 execution blocked", Detail: "bubblewrap is missing; isolation is process_only"})
+		add(Result{Name: "bwrap", Verdict: Degraded, Method: "PATH lookup", Capability: "R2/R3 execution blocked", Detail: "bubblewrap is missing; isolation is process_only" + tools.advice("bubblewrap")})
 		return
 	}
 	if _, err := runBounded(ctx, run, binary, "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--unshare-pid", "--", "true"); err != nil {
