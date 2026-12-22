@@ -3,8 +3,9 @@
 package tui
 
 import (
-	"github.com/Zen1th53/marshal/internal/marshal"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 func TestExtremeFailoverSettings(t *testing.T) {

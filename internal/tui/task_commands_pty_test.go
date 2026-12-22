@@ -5,9 +5,10 @@ package tui
 import (
 	"context"
 	"fmt"
+	"testing"
+
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/model"
-	"testing"
 )
 
 func TestPTYTaskCreateAssignCancelReadback(t *testing.T) {

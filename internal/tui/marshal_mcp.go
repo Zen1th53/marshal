@@ -429,7 +429,6 @@ func marshalMCPProvider(provider string) string {
 	}
 	return provider
 }
-func cleanupMarshalMCP(dir *briefingDir) { dir.remove() }
 
 // bindMarshalMCPChildEnvironment runs only after the parent has minted this
 // native Marshal launch's private configuration. Providers may filter inherited

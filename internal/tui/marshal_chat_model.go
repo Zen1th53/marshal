@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"os"
 	"strings"
 	"time"
@@ -291,19 +290,6 @@ func openCodeMarshalStateDeny(perm map[string]any) {
 	deny("read", paths)
 	deny("edit", paths)
 	deny("bash", append(append([]string(nil), openCodeMarshalDenyCommands...), paths...))
-}
-
-// openCodeSessionEnv is openCodeLaunchEnv for a launch from this workspace:
-// the model comes from openCodeModel unless the launch named one (named).
-func (w *Workspace) openCodeSessionEnv(ctx context.Context, env []string, named, marshalChat bool) ([]string, error) {
-	modelName := ""
-	if !named {
-		modelName = w.openCodeModel(ctx)
-	}
-	if marshalChat {
-		return nil, fmt.Errorf("%s", providerspec.OpenCodeWorkerOnly)
-	}
-	return openCodeLaunchEnv(env, modelName, marshalChat)
 }
 
 func (w *Workspace) recordRoleModelWarning(role, provider, id string) {

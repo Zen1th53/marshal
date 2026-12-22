@@ -5,12 +5,13 @@ package tui
 import (
 	"context"
 	"encoding/json"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
 
 	"github.com/Zen1th53/marshal/internal/bundle"
 	"github.com/Zen1th53/marshal/internal/model"

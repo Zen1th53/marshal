@@ -302,7 +302,7 @@ func (w *Workspace) workRunning() bool {
 	if w.commandBusy.Load() || w.marshalStepRunning() {
 		return true
 	}
-	if w.workerWindowOpen() {
+	if w.workerShown() {
 		return true
 	}
 	if p := w.marshalPanel(); p != nil && !p.Stopped {

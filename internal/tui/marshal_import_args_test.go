@@ -35,8 +35,6 @@ func TestMarshalImportPreservesShellCheck(t *testing.T) {
 
 func TestMarshalImportCommandStoresRawCheck(t *testing.T) {
 	st, w, ctx := acceptanceWorkspace(t)
-	t.Setenv("TMUX", "")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
 	root := w.runtime.ProjectRoot()
 	git := func(args ...string) string {
 		t.Helper()

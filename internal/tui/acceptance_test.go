@@ -35,7 +35,6 @@ func acceptanceWorkspace(t *testing.T) (*store.Store, *Workspace, context.Contex
 	st := runtime.Store()
 	ws := NewWorkspace(st, runtime.ProjectID(), "ACCEPTANCE-session")
 	ws.workDir = repo.Path()
-	ws.tmuxSession = fixtureTmuxNamespace(t, repo.Path())
 	t.Cleanup(ws.Close)
 	ws.AttachRuntime(runtime, binding.ID)
 	return st, ws, ctx

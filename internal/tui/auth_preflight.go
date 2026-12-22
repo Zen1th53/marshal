@@ -689,16 +689,6 @@ func (w *Workspace) markProviderAuthUnavailable(provider, msg string) {
 	w.mu.Unlock()
 	w.addNote(sanitized, true)
 
-	w.tmuxMu.Lock()
-	if w.tmuxAlerts == nil {
-		w.tmuxAlerts = make(map[string]string)
-	}
-	w.tmuxAlerts["auth:"+canonical] = canonical + ": not signed in"
-	hasTmux := w.tmuxPath != "" && w.tmuxSession != ""
-	w.tmuxMu.Unlock()
-	if hasTmux {
-		w.updateTmuxStatusLine(context.Background())
-	}
 	w.requestRepaint()
 }
 
@@ -734,16 +724,7 @@ func (w *Workspace) clearProviderAuthUnavailable(provider string) bool {
 	}
 	authUnavailableMu.Unlock()
 
-	w.tmuxMu.Lock()
-	alertKey := "auth:" + canonical
-	_, hadAlert := w.tmuxAlerts[alertKey]
-	if hadAlert {
-		delete(w.tmuxAlerts, alertKey)
-	}
-	hasTmux := w.tmuxPath != "" && w.tmuxSession != ""
-	w.tmuxMu.Unlock()
-
-	if !wasUnavailable && !hadAlert {
+	if !wasUnavailable {
 		return false
 	}
 
@@ -760,19 +741,8 @@ func (w *Workspace) clearProviderAuthUnavailable(provider string) bool {
 	}
 	w.mu.Unlock()
 
-	if hasTmux && hadAlert {
-		w.updateTmuxStatusLine(context.Background())
-	}
 	w.requestRepaint()
 	return true
-}
-
-func (w *Workspace) providerSignInCompleted(provider string) {
-	w.mu.RLock()
-	rt := w.runtime
-	w.mu.RUnlock()
-	rt.NoteProviderSignedIn(canonicalAuthProvider(provider), "Provider CLI sign-in")
-	w.clearProviderAuthUnavailable(provider)
 }
 
 func isProviderBinaryInstalled(canonical string) bool {

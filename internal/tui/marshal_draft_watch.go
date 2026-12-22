@@ -17,7 +17,7 @@ import (
 // chat whose drafts nobody imports stalls the whole flow. Without a runtime
 // no draft can be imported, so nothing is started.
 func (w *Workspace) ensureMarshalDraftWatch(root, provider, runID string) {
-	if w.runtime == nil || !w.nativeChatActive() && !w.isTmuxActive() {
+	if w.runtime == nil {
 		return
 	}
 	m := w.marshalSession()

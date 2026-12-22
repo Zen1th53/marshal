@@ -76,7 +76,7 @@ func (w *Workspace) workerOptions(service *app.MarshalService, d driver.Driver) 
 		binary = native.Binary
 	}
 	return app.NativeTaskOptions{
-		Root: root, Session: w.tmuxSession, Service: service,
+		Root: root, Service: service,
 		Preflight: func(ctx context.Context, provider, binary string) error {
 			if canonicalAuthProvider(provider) == "" {
 				return nil
@@ -117,7 +117,6 @@ func (w *Workspace) syncHostTasks() {
 	}
 	l.mu.Unlock()
 	if w.showWorkers(workers, survivors) {
-		w.updateTmuxStatusLine(w.workers.context())
 		w.requestRepaint()
 	}
 }

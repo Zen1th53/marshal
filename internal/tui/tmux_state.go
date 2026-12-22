@@ -22,11 +22,9 @@ func (w *Workspace) workerChanged(record app.NativeAgentRecord, h *driver.Handle
 			_ = w.deliverEgressAlert(app.EgressAlert{RunID: record.RunID, ParentRunID: record.RunID, TaskID: record.TaskID, Worker: record.Provider, Kind: "task waiting", State: "waiting", Message: "Task " + record.TaskID + " is waiting for your input."})
 			return
 		}
-		w.tmuxMu.Lock()
-		delete(w.tmuxDelivered, record.RunID+":"+record.TaskID+":task waiting:Task "+record.TaskID+" is waiting for your input.")
-		w.endWaitingAlertLocked(record, record.Outcome)
-		w.tmuxMu.Unlock()
-		w.updateTmuxStatusLine(w.workers.context())
+		w.live.mu.Lock()
+		delete(w.live.told, record.RunID+":"+record.TaskID+":task waiting:Task "+record.TaskID+" is waiting for your input.")
+		w.live.mu.Unlock()
 		return
 	}
 	state := record.Outcome
@@ -42,23 +40,10 @@ func (w *Workspace) workerChanged(record app.NativeAgentRecord, h *driver.Handle
 	case state == "failed":
 		message = label + " failed."
 	}
-	w.tmuxMu.Lock()
-	w.endWaitingAlertLocked(record, state)
-	w.tmuxMu.Unlock()
 	if state == "stopped" {
 		return // whoever stopped it knows; what follows for the task is said with its result
 	}
 	_ = w.deliverEgressAlert(app.EgressAlert{RunID: record.RunID, ParentRunID: record.RunID, TaskID: record.TaskID, Worker: record.Provider, Kind: "worker " + state, State: state, Message: message})
-}
-
-// endWaitingAlertLocked turns the worker's "waiting" in the status line into
-// its new state. The caller holds tmuxMu.
-func (w *Workspace) endWaitingAlertLocked(record app.NativeAgentRecord, state string) {
-	for key, value := range w.tmuxAlerts {
-		if rest, waiting := strings.CutSuffix(value, ": waiting"); waiting && agentAlertKey(record, key) {
-			w.tmuxAlerts[key] = rest + ": " + state
-		}
-	}
 }
 
 // taskExitAnnouncement is what a worker's exit tells the Marshal and the
@@ -126,10 +111,6 @@ func (w *Workspace) replayWorkerAlerts(ctx context.Context) {
 	}
 }
 
-// agentAlertKey matches only the two identities of this worker.
-func agentAlertKey(r app.NativeAgentRecord, key string) bool {
-	return (r.TaskID != "" && key == r.RunID+":"+r.TaskID) || (r.CanonicalTaskID != "" && key == r.ExecutionRunID+":"+r.CanonicalTaskID)
-}
 func stringEventData(data map[string]any, key string) string {
 	value, _ := data[key].(string)
 	return value

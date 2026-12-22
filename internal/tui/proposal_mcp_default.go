@@ -15,11 +15,6 @@ func (w *Workspace) prepareProposalMCP(_ context.Context, provider, root string,
 	return args, env, dir, nil
 }
 
-// activateProposalMCP and revokeProposalMCP do nothing: this edition has no
-// live proposal lease. The last caller's change removes them.
-func (w *Workspace) activateProposalMCP(any) {}
-func (w *Workspace) revokeProposalMCP(any)   {}
-
 func (w *Workspace) closeProposalMCP()        {}
 func (w *Workspace) keepChatLeaseForRestart() {}
 

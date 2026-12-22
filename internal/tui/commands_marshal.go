@@ -1165,12 +1165,11 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		}
 	}
 	if replace {
-		background := context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)
 		var err error
 		if w.runtime != nil {
-			_, err = w.marshalChat(background)
+			_, err = w.marshalChat(ctx)
 		} else {
-			err = w.startMarshalChat(background, root)
+			err = w.startMarshalChat(ctx, root)
 		}
 		if err != nil {
 			if w.reportMarshalStartFailure(err) {
