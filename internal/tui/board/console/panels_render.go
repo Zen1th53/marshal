@@ -148,7 +148,10 @@ func (b *panelBody) taskRows(p *Panels, canOpen bool) {
 		}
 		b.item(i == p.task, "", text, statusNormal)
 		for _, timing := range t.timing {
-			b.row("  "+strings.ReplaceAll(timing, " · ", b.glyph(" · ", " - ")), statusMuted)
+			timing = b.glyph(timing, strings.NewReplacer(" · ", " - ", "→", "->", "…", "...").Replace(timing))
+			for _, row := range wrap(timing, b.width-2) {
+				b.row("  "+row, statusMuted)
+			}
 		}
 	}
 }
