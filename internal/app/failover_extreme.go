@@ -475,7 +475,7 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 		run.CloseAuthorization.Voided = true
 	}
 	// The audit summary is the same plain line Activity shows.
-	actMsg := rerouteActivity(currentWorker, 1, nextWorker)
+	actMsg := buildMovedActivity(currentWorker, nextWorker, t.PlanTaskID)
 	if sameProvider {
 		other := s.dispatchModel(context.WithoutCancel(ctx), run, *t, policy, now).model
 		actMsg = ModelMovedActivity(currentWorker, limitedModel, other, marshal.LimitAsk{Stage: "build"}.Step(t.PlanTaskID))
@@ -510,17 +510,6 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	chargeErr := s.Charge(context.WithoutCancel(ctx), runID, dispatch.TaskID, "failover_reassign", marshal.Charge{Tokens: marshal.Amount{Known: false}, Money: marshal.Amount{Known: false}, WallTime: elapsed})
 
 	return marshal.HandIn{}, chargeErr
-}
-
-// rerouteActivity is the one plain line a reroute shows: canonical provider
-// names, no task ids and no cooldown. The TUI collapses consecutive
-// identical-pair lines within a minute into one, so its wording is fixed.
-func rerouteActivity(from string, n int, to string) string {
-	noun := "task"
-	if n != 1 {
-		noun = "tasks"
-	}
-	return fmt.Sprintf("%s reached its limit — I moved %d %s to %s.", providerHealthKey(from), n, noun, providerHealthKey(to))
 }
 
 func isProviderFailover(t marshal.Task) bool {
@@ -734,7 +723,7 @@ func (s *MarshalService) stageProviderMove(ctx context.Context, runID string, ru
 			if reason == "provider disabled" {
 				s.RecordActivity(fmt.Sprintf("%s is disabled — I moved 1 task to %s.", providerHealthKey(previous), providerHealthKey(next)))
 			} else {
-				s.RecordActivity(rerouteActivity(previous, 1, next))
+				s.RecordActivity(buildMovedActivity(previous, next, t.PlanTaskID))
 			}
 		}
 		return rev + 1, nil

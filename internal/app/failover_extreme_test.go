@@ -351,9 +351,10 @@ func TestExtremeFailover_Audit(t *testing.T) {
 	if len(activityLog) == 0 {
 		t.Fatal("expected activity log entry for failover")
 	}
+	want := "Codex has no limit left: the build of " + run.Tasks[0].PlanTaskID + " moved to " + ProviderDisplayName("agy") + "."
 	foundActivity := false
 	for _, msg := range activityLog {
-		if msg == "codex reached its limit — I moved 1 task to agy." {
+		if msg == want {
 			foundActivity = true
 			break
 		}
@@ -361,7 +362,7 @@ func TestExtremeFailover_Audit(t *testing.T) {
 	if !foundActivity {
 		t.Fatalf("activity log did not describe failover: %v", activityLog)
 	}
-	if failoverEvent.Data["summary"] != "codex reached its limit — I moved 1 task to agy." {
+	if failoverEvent.Data["summary"] != want {
 		t.Fatalf("failover summary is not the Activity line: %v", failoverEvent.Data["summary"])
 	}
 }

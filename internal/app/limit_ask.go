@@ -109,6 +109,17 @@ func ModelMovedActivity(provider, from, to, step string) string {
 	return LimitAskCause(marshal.LimitAsk{From: provider, FromModel: from}) + ": the " + step + " moved to " + RedactApprovalText(to) + "."
 }
 
+// ProviderMovedActivity is the line of a step that moved to another provider
+// because the first one has no limit left.
+func ProviderMovedActivity(from, to, step string) string {
+	return LimitAskCause(marshal.LimitAsk{From: from}) + ": the " + step + " moved to " + ProviderDisplayName(to) + "."
+}
+
+// buildMovedActivity is ProviderMovedActivity for the build of a task.
+func buildMovedActivity(from, to, task string) string {
+	return ProviderMovedActivity(from, to, marshal.LimitAsk{Stage: "build"}.Step(task))
+}
+
 // modelMovesTold holds the moves already said; a service lives for one order.
 var modelMovesTold sync.Map
 
@@ -127,7 +138,7 @@ func (s *MarshalService) noteProviderMoved(runID, from, to, step string) {
 	if _, told := modelMovesTold.LoadOrStore([6]string{s.ProjectID, runID, step, from, to}, true); told || s.RecordActivity == nil {
 		return
 	}
-	s.RecordActivity(LimitAskCause(marshal.LimitAsk{From: from}) + ": the " + step + " moved to " + ProviderDisplayName(to) + ".")
+	s.RecordActivity(ProviderMovedActivity(from, to, step))
 }
 
 // recordLimitAsk saves the question on the task, or on the run for its final

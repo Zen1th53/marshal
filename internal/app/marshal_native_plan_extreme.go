@@ -205,7 +205,7 @@ func (r *Runtime) prepareWorkerReassignments(ctx context.Context, draft *Marshal
 		return slices.Contains(installed, provider) && (provider != "agy" || privateAGYEnabled())
 	}, func(task, from, to string) error {
 		decisions = append(decisions, WorkerReassignment{Task: task, RequestedProvider: from, RequestedModel: draft.Plan.Routes[task].Model, SelectedProvider: to, Reason: from + " has no limit left"})
-		draft.workerNotes = append(draft.workerNotes, LimitAskCause(marshal.LimitAsk{From: from})+": the build of "+task+" moved to "+ProviderDisplayName(to)+".")
+		draft.workerNotes = append(draft.workerNotes, buildMovedActivity(from, to, task))
 		return nil
 	})
 	return decisions, err
