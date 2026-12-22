@@ -5186,8 +5186,8 @@
     },
     {
       "path": "internal/app/project_context_close_extreme_test.go",
-      "sha256": "63019a17973cce5d060fe964943aef92580cfdf563afa00fbe7f57303ffcc823",
-      "bytes": 4354
+      "sha256": "0ad72bbd3db8be2e42c21ec6fe3ffe3be22c1d17f79fe6677390b7649ed263a1",
+      "bytes": 4481
     },
     {
       "path": "internal/app/project_context_close_orchestration_extreme_test.go",
