@@ -1,0 +1,514 @@
+// Package openacp runs an OpenCode worker over the Agent Client Protocol: one
+// `opencode acp` process, one session and one task. It is a second way to run
+// what driver.OpenCode runs with `opencode run`, and it hands in the same
+// record.
+//
+// OpenCode is a worker only. This package has no conversation for an owner and
+// cannot be registered as a chat; it takes nothing but a task that is assigned
+// to OpenCode.
+package openacp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+	"weak"
+
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/chattransport/acp"
+	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
+	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/Zen1th53/marshal/internal/worker"
+	"github.com/Zen1th53/marshal/internal/workerenv"
+)
+
+const (
+	provider   = "opencode"
+	kindSignIn = "provider.auth" // OpenCode's own name for it
+
+	// maxOutput bounds the recorded output of a worker, as for every worker.
+	maxOutput = 64 << 10
+	// maxDenials bounds the refused requests in a hand-in.
+	maxDenials = 100
+	// maxContinues bounds how often a worker that stopped at a refused
+	// request is told to go on without it.
+	maxContinues = 10
+)
+
+// openWait bounds the time until a session is open. No message has reached a
+// model by then. It is a variable for tests.
+var openWait = 2 * time.Minute
+
+// Driver runs tasks on OpenCode workers. It implements driver.Driver. Its
+// fields are set before the first Launch.
+type Driver struct {
+	// Binary is the OpenCode CLI; empty means "opencode".
+	Binary string
+	// Version is Marshal's version, which OpenCode is told.
+	Version string
+	// ResolveModel and ConfigureLaunch are those of driver.Native.
+	ResolveModel    func(context.Context, driver.Request) (string, error)
+	ConfigureLaunch func(context.Context, driver.Request, []string, []string) ([]string, []string, func(), error)
+	// Runner starts the process; nil starts a real one.
+	Runner chattransport.Runner
+
+	mu   sync.Mutex
+	runs map[weak.Pointer[driver.Handle]]*run
+}
+
+var _ driver.Driver = (*Driver)(nil)
+
+// run is one launched worker. The fields below the blank line belong to its
+// goroutine until the handle is done.
+type run struct {
+	req    driver.Request
+	wire   *wire
+	cancel context.CancelFunc
+	manual bool
+
+	command   string
+	session   string
+	record    transcript
+	reply     string
+	denials   []string
+	refused   []string // requests refused since the last message to the worker
+	observed  []marshal.CommandRecord
+	unstopped error // the process may still be writing to the worktree
+}
+
+func (*Driver) Mode() marshal.WorkerMode { return marshal.Native }
+
+func (d *Driver) prepare(ctx context.Context, req driver.Request) (driver.Request, error) {
+	refuse := func(why string) (driver.Request, error) {
+		return req, fmt.Errorf("%w: %s", driver.ErrInvalidRequest, why)
+	}
+	switch id := req.Task.PlanTaskID; {
+	case strings.TrimSpace(id) == "":
+		return refuse("OpenCode is worker only and needs a task")
+	case marshal.WorkerProviderID(req.Task.Worker) != provider:
+		return refuse(fmt.Sprintf("task %s is assigned to %q, not to OpenCode", id, req.Task.Worker))
+	case strings.TrimSpace(req.Task.BaseCommit) == "":
+		return refuse("task " + id + " has no base commit")
+	case !filepath.IsAbs(req.Worktree):
+		return refuse("task " + id + " has no absolute worktree")
+	case strings.TrimSpace(req.Brief) == "":
+		return refuse("task " + id + " has no brief")
+	}
+	if d.ResolveModel != nil {
+		selected, err := d.ResolveModel(ctx, req)
+		if err != nil {
+			return req, err
+		}
+		if strings.TrimSpace(selected) == "" {
+			return refuse("OpenCode has no selected verified model")
+		}
+		req.Model = selected
+	}
+	return req, nil
+}
+
+// Launch starts OpenCode in the task's worktree and returns once its process
+// runs. Opening the session and the work itself go on by themselves.
+func (d *Driver) Launch(ctx context.Context, req driver.Request) (*driver.Handle, error) {
+	req, err := d.prepare(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	args, env, cleanup := []string{"acp"}, workerEnvironment(), func() {}
+	if d.ConfigureLaunch != nil {
+		var undo func()
+		if args, env, undo, err = d.ConfigureLaunch(ctx, req, args, env); err != nil {
+			return nil, err
+		}
+		if undo != nil {
+			cleanup = undo
+		}
+	}
+	env, removeState, err := opencodecli.WorkerEnvironment(env)
+	if err != nil {
+		cleanup()
+		return nil, fmt.Errorf("prepare OpenCode worker state: %w", err)
+	}
+	binary := d.Binary
+	if strings.TrimSpace(binary) == "" {
+		binary = provider
+	}
+	runner := d.Runner
+	if runner == nil {
+		runner = chattransport.ExecRunner{}
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	r := &run{
+		req: req, cancel: cancel, manual: req.Manual && marshal.ManualSafeguardsOptional,
+		wire: &wire{inner: runner, model: strings.TrimSpace(req.Model), started: make(chan error, 1)},
+	}
+	r.command = provider + " (headless worker)"
+	if !r.manual {
+		r.command = binary + " " + strings.Join(args, " ")
+	}
+	r.noteStartEffort()
+	h := driver.NewHandle(req)
+	h.SetCancel(cancel)
+	d.remember(h, r)
+
+	session := acp.New(acp.Options{Name: "OpenCode", Version: d.Version}, chattransport.DriverOptions{Runner: r.wire})
+	go func() {
+		defer h.Complete()
+		defer cancel()
+		defer func() { removeState(); cleanup() }()
+		record, err := r.work(runCtx, session, chattransport.Session{Binary: binary, Dir: req.Worktree, Args: args, Env: env})
+		h.SetObserved(record)
+		h.SetRunErr(err)
+	}()
+	select {
+	case err = <-r.wire.started:
+	case <-h.Done():
+		// The process may have started and ended already.
+		select {
+		case err = <-r.wire.started:
+		default:
+			_, err, _ = h.Outcome()
+		}
+	}
+	if err != nil {
+		cancel()
+		<-h.Done()
+		return nil, fmt.Errorf("start %s: %w", provider, err)
+	}
+	return h, nil
+}
+
+// work runs the task to its end and stops the process.
+func (r *run) work(ctx context.Context, session *acp.Session, launch chattransport.Session) (marshal.CommandRecord, error) {
+	slept := worker.HostSleepTime()
+	err := r.converse(ctx, session, launch)
+	// Read before Close, which stops the process itself.
+	exit, ended := r.wire.exited()
+	closeErr := session.Close()
+
+	code := 0
+	var failed *opencodecli.StreamError
+	switch {
+	case err == nil:
+	case ctx.Err() != nil:
+		code, err = -1, ctx.Err()
+	case ended && worker.ProcessInterruption(exit.ProcessState, slept) != 0:
+		code, err = exit.ExitCode(), errors.Join(worker.ProcessInterruption(exit.ProcessState, slept), err)
+	case errors.As(err, &failed):
+		// The provider answered with a failure. As in today's worker
+		// command, that is the record and not a failed process.
+	default:
+		code = -1
+		if ended && exit.ExitCode() != 0 {
+			code = exit.ExitCode()
+		}
+	}
+	if closeErr != nil {
+		r.unstopped = closeErr
+		code, err = -1, errors.Join(err, closeErr)
+	}
+	output := r.record.String()
+	if failed != nil {
+		output = failed.Error()
+	} else if err != nil {
+		output += "\n" + redaction.Private(err.Error())
+	}
+	return marshal.CommandRecord{Command: r.command, ExitCode: code, Output: r.mask(output)}, err
+}
+
+// converse opens the session, sends the brief and follows the work until
+// OpenCode has finished it.
+func (r *run) converse(ctx context.Context, session *acp.Session, launch chattransport.Session) error {
+	opening, stop := context.WithTimeout(ctx, openWait)
+	err := session.Start(opening, launch)
+	late := opening.Err() != nil && ctx.Err() == nil
+	stop()
+	switch {
+	case err == nil:
+	case r.wire.failure() != nil:
+		return r.wire.failure()
+	case late:
+		return failure(map[string]any{"message": fmt.Sprintf("OpenCode opened no session within %s", openWait)})
+	default:
+		return failure(map[string]any{"message": err.Error()})
+	}
+	text := r.req.Brief
+	for n := 1; ; n++ {
+		turn := fmt.Sprintf("%s-%d", r.req.Task.PlanTaskID, n)
+		r.refused = nil
+		if err := session.Send(ctx, chattransport.Turn{ID: turn, Text: text}, chattransport.Delivery{}); err != nil {
+			// The end of the process says more than a broken pipe.
+			if exit := r.follow(ctx, session); exit != nil {
+				return exit
+			}
+			return err
+		}
+		err := r.follow(ctx, session)
+		if !errors.Is(err, errStopped) {
+			return err
+		}
+		if len(r.refused) == 0 || n > maxContinues {
+			return failure(map[string]any{"message": "OpenCode stopped the task before it was finished"})
+		}
+		// OpenCode ends its turn at a refused request, and the protocol has
+		// no field for the reason. So the worker gets it as a message.
+		text = "Nobody can answer permission requests in this run, so Marshal refused: " + strings.Join(r.refused, "; ") +
+			". Do not ask for this again. Continue the task without it, and say in your final reply what you could not do."
+	}
+}
+
+// errStopped is a turn that OpenCode ended as cancelled.
+var errStopped = errors.New("the turn was stopped")
+
+// follow reads the stream until the running turn has ended.
+func (r *run) follow(ctx context.Context, session *acp.Session) error {
+	for {
+		var o chattransport.Observation
+		var open bool
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case o, open = <-session.Events():
+		}
+		if !open {
+			return errors.New("OpenCode ended without a result")
+		}
+		if o.Ask != nil {
+			r.refuse(ctx, session, *o.Ask)
+			continue
+		}
+		e := *o.Event
+		switch e.Kind {
+		case chattransport.EventSession:
+			r.session = e.SessionID
+		case chattransport.EventText:
+			r.reply = strings.TrimSpace(e.Text)
+			r.record.event("text", map[string]any{"sessionID": r.session, "part": map[string]string{"type": "text", "text": e.Text}})
+		case chattransport.EventToolUse:
+			r.tool(e, "running", e.ToolInput)
+		case chattransport.EventToolResult:
+			status := "completed"
+			if e.IsError {
+				status = "error"
+			}
+			r.tool(e, status, e.Text)
+		case chattransport.EventExit:
+			return errors.New(e.Text)
+		case chattransport.EventResult:
+			switch {
+			case !e.IsError:
+				return nil
+			case r.wire.failure() != nil:
+				return r.wire.failure()
+			case e.Text == "interrupted":
+				return errStopped
+			}
+			return failure(map[string]any{"message": e.Text})
+		}
+	}
+}
+
+func (r *run) tool(e chattransport.Event, status, title string) {
+	r.record.event("tool_use", map[string]any{"sessionID": r.session, "part": map[string]any{
+		"type": "tool", "id": e.ToolID, "tool": e.ToolName, "state": map[string]string{"status": status, "title": title},
+	}})
+}
+
+var privateArgument = regexp.MustCompile(`(?:^|\s)(?:--user|-u|--header|-H)(?:=|\s)|://[^/\s]+@`)
+
+// refuse answers a permission request with no, as today's worker command does:
+// nobody sits at a worker. What the owner's OpenCode configuration allows is
+// never asked. A driver must not add a permission of its own.
+func (r *run) refuse(ctx context.Context, session *acp.Session, ask chattransport.PermissionAsk) {
+	tool, detail := ask.ToolName, ask.Summary
+	if tool == "bash" || tool == "shell" {
+		tool = "Bash"
+		if privateArgument.MatchString(detail) {
+			detail = marshal.DisplayDeniedCommand(detail, "")
+		}
+	}
+	entry := redaction.Private(tool)
+	if detail != "" {
+		entry += ": " + redaction.Private(r.relative(detail))
+	}
+	if !slices.Contains(r.refused, entry) && len(r.refused) < maxDenials {
+		r.refused = append(r.refused, entry)
+	}
+	if !slices.Contains(r.denials, entry) && len(r.denials) < maxDenials {
+		r.denials = append(r.denials, entry)
+	}
+	// Not waited for: OpenCode may be busy writing before it reads again. An
+	// answer that cannot be written means that the process is ending.
+	go func() { _ = session.Decide(ctx, ask, chattransport.Decision{}) }()
+}
+
+// noteStartEffort records the effort that the chosen model starts with, as
+// today's worker command does.
+func (r *run) noteStartEffort() {
+	choice := r.req.Task.WorkerChoiceFor(provider)
+	if choice == nil || choice.EffortArg != "" {
+		return
+	}
+	effort := choice.ModelStartEffort(r.req.Model)
+	if effort == "" {
+		return
+	}
+	o := execution.ProviderObservation{Provider: provider, StartEffort: effort, RunID: r.req.RunID, TaskID: r.req.Task.PlanTaskID, TimingBasis: "unknown"}
+	if execution.ValidateProviderObservation(&o) == nil {
+		raw, _ := json.Marshal(o)
+		r.observed = append(r.observed, marshal.CommandRecord{Command: execution.NativeWorkerObservationCommand, Output: string(raw) + execution.ProviderObservationRecordSuffix})
+	}
+}
+
+// Wait assembles the hand-in once the worker has ended. After a failure that
+// OpenCode reported it returns both the hand-in and the failure.
+func (d *Driver) Wait(ctx context.Context, h *driver.Handle) (marshal.HandIn, error) {
+	r := d.find(h)
+	if r == nil {
+		return marshal.HandIn{}, fmt.Errorf("%w: this worker was not started here", driver.ErrInvalidRequest)
+	}
+	select {
+	case <-h.Done():
+		if err := ctx.Err(); err != nil {
+			return marshal.HandIn{}, err
+		}
+	case <-ctx.Done():
+		r.cancel()
+		<-h.Done()
+		return marshal.HandIn{}, ctx.Err()
+	}
+	record, runErr, _ := h.Outcome()
+	var interruption model.WorkerInterruption
+	if r.unstopped != nil || errors.As(runErr, &interruption) {
+		return marshal.HandIn{}, runErr
+	}
+	// The worker has finished: its deadline does not cut Marshal's own work.
+	out, err := driver.RecordKeptNativeWork(driver.DetachDeadline(ctx), r.req)
+	if err == nil {
+		out.RuntimeObserved = slices.Concat([]marshal.CommandRecord{record}, r.observed, out.RuntimeObserved)
+		if r.reply != "" {
+			out.Claims = []string{redaction.RedactAll(r.mask(r.reply))}
+		}
+		out.PermissionDenials = slices.Clone(r.denials)
+		if kept, total := len(r.record.kept), r.record.total; total > kept {
+			out.Limits = append(out.Limits, model.Limit{
+				Kind: "driver_output", Subject: "worker stdout", ActualBytes: int64(total), CapBytes: maxOutput, Limited: true, KeptBytes: int64(kept),
+				Action: fmt.Sprintf("Worker stdout kept %d of %d bytes (%d dropped); the hand-in is judged on git and the re-run checks.", kept, total, total-kept),
+			})
+		}
+	}
+	var failed *opencodecli.StreamError
+	if errors.As(runErr, &failed) {
+		err = errors.Join(err, runErr)
+	}
+	return out, err
+}
+
+// Cancel stops the worker. The worktree is not touched.
+func (d *Driver) Cancel(h *driver.Handle) error {
+	r := d.find(h)
+	if r == nil {
+		return fmt.Errorf("%w: this worker was not started here", driver.ErrInvalidRequest)
+	}
+	r.cancel()
+	<-h.Done()
+	return r.unstopped
+}
+
+// remember keeps the run for as long as somebody holds its handle.
+func (d *Driver) remember(h *driver.Handle, r *run) {
+	key := weak.Make(h)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.runs == nil {
+		d.runs = map[weak.Pointer[driver.Handle]]*run{}
+	}
+	d.runs[key] = r
+	runtime.AddCleanup(h, func(key weak.Pointer[driver.Handle]) {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		delete(d.runs, key)
+	}, key)
+}
+
+func (d *Driver) find(h *driver.Handle) *run {
+	if h == nil {
+		return nil
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.runs[weak.Make(h)]
+}
+
+// relative shows the worker's checkout as ".".
+func (r *run) relative(text string) string {
+	if r.req.Worktree == string(filepath.Separator) {
+		return text
+	}
+	return strings.ReplaceAll(text, r.req.Worktree, ".")
+}
+
+// mask hides private data in the worker's own text in Manual, like the other
+// workers' records.
+func (r *run) mask(text string) string {
+	if !r.manual {
+		return text
+	}
+	return redaction.Private(r.relative(text))
+}
+
+// failure is a failure in the form that today's worker command reports, which
+// removes secrets and recognizes sign-in and limit errors.
+func failure(detail map[string]any) *opencodecli.StreamError {
+	return opencodecli.ParseErrorEvent(map[string]any{"type": "error", "error": detail})
+}
+
+// transcript is the record of what the worker did, in the event form of
+// `opencode run --format json`. Only whole events are kept.
+type transcript struct {
+	kept  []byte
+	total int
+}
+
+func (t *transcript) event(kind string, fields map[string]any) {
+	fields["type"] = kind
+	line, err := json.Marshal(fields)
+	if err != nil {
+		return
+	}
+	full := t.total > len(t.kept)
+	t.total += len(line) + 1
+	if !full && t.total <= maxOutput {
+		t.kept = append(append(t.kept, line...), '\n')
+	}
+}
+
+func (t *transcript) String() string {
+	if t.total == len(t.kept) {
+		return string(t.kept)
+	}
+	return string(t.kept) + fmt.Sprintf("[truncated: %d of %d bytes kept, %d bytes dropped]", len(t.kept), t.total, t.total-len(t.kept))
+}
+
+// workerEnvironment is Marshal's environment without what belongs to the
+// owner's own sessions.
+func workerEnvironment() []string {
+	return slices.DeleteFunc(workerenv.Host(os.Environ()), func(entry string) bool {
+		key, _, _ := strings.Cut(entry, "=")
+		return slices.Contains([]string{"OPENCODE_CONFIG_CONTENT", "MARSHAL_SHARED_CHANNEL", "MARSHAL_LIVE_PEERS", "MARSHAL_CHANNEL_STREAM", "MARSHAL_INBOX"}, key)
+	})
+}
