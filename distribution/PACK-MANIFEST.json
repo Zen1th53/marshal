@@ -4126,8 +4126,8 @@
     },
     {
       "path": "internal/app/marshal_operations.go",
-      "sha256": "234fb85efc436f6188f5c5c1c78fe8f4ea8b46b825c28887a5405576086dab28",
-      "bytes": 28155
+      "sha256": "7bd2415cbe73ec58ac75fb670c33812f52877c54fc0efc929511ae0e36857b56",
+      "bytes": 28293
     },
     {
       "path": "internal/app/marshal_operations_test.go",
@@ -4916,8 +4916,8 @@
     },
     {
       "path": "internal/app/native_task_transport.go",
-      "sha256": "78e8f09ce72237aa15b5bb9959c0f31214d8b5403ea67b2cad9030dab9c01b84",
-      "bytes": 19340
+      "sha256": "410b7187eb5bef30018e646c7e5f935b18ae93e568f1ede72bf230f522f7d020",
+      "bytes": 19493
     },
     {
       "path": "internal/app/native_task_transport_test.go",
@@ -6448,6 +6448,11 @@
       "path": "internal/app/worker_attempts_extreme_test.go",
       "sha256": "f29b1779ed1c2918811af21b8499c0be88fb0b4361d7b6452d203c33fe6adcda",
       "bytes": 2420
+    },
+    {
+      "path": "internal/app/worker_attempts_held_linux_extreme_test.go",
+      "sha256": "e389ae412a47facb0941103086a171bc630c0c7355e93e75243275d2a516d490",
+      "bytes": 3433
     },
     {
       "path": "internal/app/worker_attempts_unix_test.go",
@@ -23541,7 +23546,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "88cfa58264b71c832e1d3eb40da09888b957b0006add60e3a5560f00f5a147e3",
+      "sha256": "c96dcd13b8d228baa4ba7ce3cb49da869165eb5fc54e0f122b8131b75a0761ec",
       "bytes": 684031
     },
     {
