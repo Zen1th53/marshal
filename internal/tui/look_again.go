@@ -27,7 +27,7 @@ func (w *Workspace) lookAgainAtEngines(ctx context.Context) {
 	}
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		// A host that does not know this looks again at its own time.
-		_, _ = w.askHost(ctx, hostCardName, hostCommand{Source: commandSourceBoard, Card: &hostCardPress{Kind: hostLookAgain}})
+		_, _ = w.askHost(ctx, string(hostCardName), hostCommand{Source: commandSourceBoard, Card: &hostCardPress{Kind: hostLookAgain}})
 	})
 	if installed["codex"] {
 		// The start is decided in this window, before the host has answered.
