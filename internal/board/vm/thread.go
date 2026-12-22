@@ -79,6 +79,9 @@ type ThreadTurn struct {
 	Blocks []ThreadBlock
 	// Cut is CutOffWords for an interrupted turn, or empty.
 	Cut string `json:",omitempty"`
+	// After is the line between this turn and the next one, where another
+	// provider went on with the conversation, or empty.
+	After string `json:",omitempty"`
 }
 
 // ThreadBlock.ID is the first observation's sequence within this session.
@@ -156,6 +159,12 @@ replay:
 		last = r.Seq
 		if r.Turn == (chattransport.Turn{}) && r.State == "" {
 			if r.Event.Kind == chattransport.EventSession {
+				continue
+			}
+			if r.Event.Kind == chattransport.EventHandOver {
+				if len(order) > 0 {
+					order[len(order)-1].After = r.Event.Text
+				}
 				continue
 			}
 			if r.Event.Kind == chattransport.EventExit && r.Event.TurnID == "" {
@@ -273,6 +282,9 @@ replay:
 			mask = known.prepare(t, blocks, groups, overflow || t.incomplete, out.Resync || out.Truncated)
 		}
 		t.Prompt = out.display(t.Prompt, "")
+		if t.After != "" {
+			t.After = out.display(t.After, "")
+		}
 		for i := range blocks {
 			if blocks[i].Kind != chattransport.EventText {
 				blocks[i].Text = out.display(blocks[i].Text, "")

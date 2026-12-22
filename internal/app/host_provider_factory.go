@@ -280,6 +280,8 @@ type HostLaunch struct {
 	// Again is the owner's word to try once more what the provider refused or a
 	// crash cut off; see ErrNotContinued.
 	Again bool
+	// Follows is another conversation that this one goes on with; see goOnFrom.
+	Follows string
 
 	root   string // the project
 	dir    string // where the agent starts
@@ -560,7 +562,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 	if l.Folder != "" {
 		work.Folders = append(work.Folders, l.Folder)
 	}
-	return HostSessionStart{ID: id, Provider: l.Provider, Work: work, Secrets: l.Secrets, Again: l.Again,
+	return HostSessionStart{ID: id, Provider: l.Provider, Work: work, Secrets: l.Secrets, Again: l.Again, Follows: l.Follows,
 		Session: chattransport.Session{Binary: l.Binary, Dir: l.dir, Args: l.Args, Env: l.Env, SessionID: l.ProviderSession},
 		Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 			if cell.wall {

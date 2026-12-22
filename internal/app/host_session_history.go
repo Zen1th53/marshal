@@ -486,7 +486,7 @@ func cutBefore(shown []hostlog.TranscriptRecord, turn control.Ref) (kept []hostl
 			continue
 		}
 		if p.Carried {
-			return nil, "", fmt.Errorf("%w: this message belongs to the conversation before the work mode changed; go back in that one", model.ErrInvalid)
+			return nil, "", fmt.Errorf("%w: this message was sent before this agent took over; go back in the earlier conversation of /sessions", model.ErrInvalid)
 		}
 		if !slices.Contains(slices.Collect(maps.Values(earlier)), true) {
 			return nil, "", fmt.Errorf("%w: this is the first message; start a new conversation instead", model.ErrInvalid)

@@ -352,6 +352,10 @@ type hostedDriver struct {
 	usage   *control.UsageReading
 	refused chattransport.TurnID // the turn in which Marshal said no by a rule
 	why     string
+
+	// earlier is what the provider has to be told before anything else, and
+	// toldIn the message that took it along; see withEarlier.
+	earlier, toldIn string
 }
 
 func newHostedDriver(inner chattransport.SessionDriver, generation uint64, o hostedOptions) *hostedDriver {
@@ -440,6 +444,7 @@ func (d *hostedDriver) pass(o chattransport.Observation) {
 		d.changedLocked()
 	}
 	d.followTurnLocked(o)
+	d.followEarlierLocked(o)
 	if e := o.Event; e != nil {
 		if e.Kind == chattransport.EventExit {
 			d.exited = max(d.exited, o.Generation)
@@ -714,6 +719,7 @@ func (d *hostedDriver) Send(ctx context.Context, turn chattransport.Turn, how ch
 	if err != nil {
 		return err
 	}
+	turn = d.withEarlier(turn, how)
 	if how.Steer == "" {
 		d.beginTurn(turn)
 	}

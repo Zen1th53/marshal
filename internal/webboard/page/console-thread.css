@@ -92,6 +92,20 @@
   font: 12px/1.5 var(--ct-mono);
   font-variant-numeric: tabular-nums;
 }
+.console-thread .ct-after {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ct-muted);
+  font: 12px/1.5 var(--ct-mono);
+}
+.console-thread .ct-after::before,
+.console-thread .ct-after::after {
+  content: "";
+  flex: 1 0 12px;
+  height: 1px;
+  background: var(--ct-line);
+}
 .console-thread .ct-list > li + .ct-tool { margin-top: 10px; }
 .console-thread .ct-list > .ct-tool + .ct-tool { margin-top: 0; }
 .console-thread .ct-tool { padding-left: 76px; }

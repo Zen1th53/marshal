@@ -41,6 +41,9 @@ type ThreadTurn struct {
 	// Advice what the owner can do. State is "interrupted" then.
 	Cut    string `json:"cut,omitempty"`
 	Advice string `json:"advice,omitempty"`
+	// After is a line below the turn: here another provider went on with the
+	// conversation, and this is what it was told.
+	After string `json:"after,omitempty"`
 }
 
 type ThreadBlock struct {
@@ -342,6 +345,9 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 		}
 		if seq != 0 {
 			row.Delivery = src.Delivery[src.First+seq]
+		}
+		if t.After != "" {
+			row.After = out.maskField(t.After, nil, known, secrets, false)
 		}
 		if t.Cut != "" {
 			row.Cut, row.Advice = t.Cut, vm.CutOffAdvice
