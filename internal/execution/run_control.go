@@ -198,22 +198,48 @@ func (e *Engine) OwnerStoppedTask(ctx context.Context, runID, taskID string) (bo
 	return false, nil
 }
 
-// AttemptNeverStarted reports whether taskID was handed to runID but no worker
-// started on it: the run stopped while the task was still being prepared. A
-// task that waits for an approval is not one.
-func (e *Engine) AttemptNeverStarted(ctx context.Context, runID, taskID string) (bool, error) {
+// IdleAttempt is what a task attempt that no executor owns can still do.
+type IdleAttempt int
+
+const (
+	// IdleAttemptOther: none of the below, its own recovery applies.
+	IdleAttemptOther IdleAttempt = iota
+	// IdleAttemptReady: no worker started, and the attempt can go on as it is:
+	// it was being prepared, or waits for its approval.
+	IdleAttemptReady
+	// IdleAttemptCutOff: no worker started, but the lane is recorded as
+	// running or is still marked stopped, so only a next attempt can go on.
+	IdleAttemptCutOff
+	// IdleAttemptCompleted: the worker finished and its result is committed.
+	IdleAttemptCompleted
+)
+
+// IdleTaskAttempt reports what taskID's attempt in runID left when the run
+// stopped.
+func (e *Engine) IdleTaskAttempt(ctx context.Context, runID, taskID string) (IdleAttempt, error) {
 	e.operationMu.Lock()
 	defer e.operationMu.Unlock()
 	if _, active := e.activeRuns[runID]; active {
-		return false, nil
+		return IdleAttemptOther, nil
 	}
 	run, err := e.store.GetRun(ctx, runID)
 	if err != nil {
-		return false, err
+		return IdleAttemptOther, err
 	}
 	task, ok := run.Tasks[taskID]
-	return ok && !run.State.IsTerminal() && task.Attempts == 0 && task.NativeTurn == nil && task.ApprovalID == "" &&
-		(task.State == TaskPending || task.State == TaskReady), nil
+	switch {
+	case !ok || task.NativeTurn != nil:
+		return IdleAttemptOther, nil
+	case task.State == TaskCompletedPendingVerify && task.ResultCommit != "":
+		return IdleAttemptCompleted, nil
+	case run.State.IsTerminal():
+		return IdleAttemptOther, nil
+	case task.Attempts != 0 || task.State != TaskPending && task.State != TaskReady && task.State != TaskNeedsApproval:
+		return IdleAttemptOther, nil
+	case run.StoppedByOperator || run.ParentRunID != "" && (run.State == RunRunning || run.State == RunCancelling):
+		return IdleAttemptCutOff, nil
+	}
+	return IdleAttemptReady, nil
 }
 
 // IsExecuting reports whether an executor currently owns the run.

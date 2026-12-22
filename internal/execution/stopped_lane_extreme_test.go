@@ -93,7 +93,7 @@ func TestExtremeTaskLaneAfterAStoppedAttemptOpens(t *testing.T) {
 // paused, but no worker started. That is no attempt of the worker, and the
 // next lane of the task opens and finishes it.
 func TestExtremeTaskLaneStoppedBeforeItsWorkerStartedOpensAgain(t *testing.T) {
-	for _, state := range []RunState{RunReady, RunPaused, RunRunning} {
+	for state, want := range map[RunState]IdleAttempt{RunReady: IdleAttemptReady, RunPaused: IdleAttemptReady, RunRunning: IdleAttemptCutOff} {
 		t.Run(string(state), func(t *testing.T) {
 			e, parent, base := laneFixture(t)
 			registerWritingHarness(e)
@@ -108,16 +108,16 @@ func TestExtremeTaskLaneStoppedBeforeItsWorkerStartedOpensAgain(t *testing.T) {
 			if err := e.store.UpdateRun(t.Context(), prepared); err != nil {
 				t.Fatal(err)
 			}
-			if fresh, err := e.AttemptNeverStarted(t.Context(), lane.RunID, "task-1"); err != nil || !fresh {
-				t.Fatalf("the attempt counts as started: %v %v", fresh, err)
+			if got, err := e.IdleTaskAttempt(t.Context(), lane.RunID, "task-1"); err != nil || got != want {
+				t.Fatalf("the attempt is %d, want %d: %v", got, want, err)
 			}
 			next, err := e.OpenTaskLaneRework(t.Context(), parent.RunID, "task-1", base, 1)
 			if err != nil {
 				t.Fatalf("the next attempt was refused: %v", err)
 			}
 			executeLane(t, e, next, base)
-			if again, err := e.AttemptNeverStarted(t.Context(), next.RunID, "task-1"); err != nil || again {
-				t.Fatalf("a finished attempt counts as never started: %v %v", again, err)
+			if got, err := e.IdleTaskAttempt(t.Context(), next.RunID, "task-1"); err != nil || got != IdleAttemptCompleted {
+				t.Fatalf("the finished attempt is %d: %v", got, err)
 			}
 		})
 	}
