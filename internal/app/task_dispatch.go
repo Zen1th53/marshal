@@ -90,9 +90,14 @@ func (r *taskLaunchRunner) Run(ctx context.Context, command adapter.Command) (ad
 	var once sync.Once
 	ack := func() { once.Do(release) }
 	defer ack()
+	var record *governedRecorder
+	if command.Heartbeat != nil {
+		record = r.runtime.recordGovernedWorker(ctx)
+	}
 	observer := command.OutputObserver
 	command.OutputObserver = func(stream string, data []byte) {
 		ack()
+		record.write(stream, data)
 		if observer != nil {
 			observer(stream, data)
 		}
@@ -107,7 +112,17 @@ func (r *taskLaunchRunner) Run(ctx context.Context, command adapter.Command) (ad
 			heartbeat()
 		}
 	}
-	return r.base.Run(ctx, command)
+	result, err := r.base.Run(ctx, command)
+	record.end(knownExit(ctx, result, err))
+	return result, err
+}
+
+// knownExit is the exit code of a worker process that ended by itself, or nil.
+func knownExit(ctx context.Context, result adapter.ProcessResult, err error) *int {
+	if ctx.Err() != nil || result.Cancelled || result.TimedOut || result.IdleTimedOut || result.Stalled || result.Interruption != 0 || err != nil && result.ExitCode == 0 {
+		return nil
+	}
+	return &result.ExitCode
 }
 
 func isOpenCodeAuthTransfer(args []string) bool {

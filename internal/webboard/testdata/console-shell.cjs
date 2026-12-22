@@ -34,8 +34,11 @@ function page(hash = '', theme) {
   };
 }
 
-test('Console is explicit, local to the hash and reversible by keyboard', () => {
+test('Console opens by default and hash navigation is reversible by keyboard', () => {
   const p = page();
+  assert.equal(p.get('board-shell').hidden, true);
+  assert.equal(p.get('console-shell').hidden, false);
+  p.go('#home');
   assert.equal(p.get('s-home').hidden, false);
   assert.equal(p.get('console-shell').hidden, true);
   assert.match(html, /id="s-home"[^>]*>\s*<div[^>]*>.*href="#console"/);
@@ -50,17 +53,19 @@ test('Console is explicit, local to the hash and reversible by keyboard', () => 
   p.go('#home');
   assert.equal(p.document.activeElement, p.get('main'));
   assert.equal(p.document.title, 'Marshal Board');
-  for (const hash of ['', '#home', '#work', '#work/T%201', '#architecture', '#arch-node',
+  for (const hash of ['#home', '#work', '#work/T%201', '#architecture', '#arch-node',
     '#architecture/r=review', '#team', '#activity', '#memory', '#settings', '#settings/report',
     '#console/extra', '#%63onsole', '#work/%ZZ']) {
     p.go('#console');
     p.go(hash);
     const section = hash.startsWith('#arch') ? 'architecture' :
-      ['', '#console/extra', '#%63onsole', '#work/%ZZ'].includes(hash) ? 'home' : hash.slice(1).split('/')[0];
+      ['#console/extra', '#%63onsole', '#work/%ZZ'].includes(hash) ? 'home' : hash.slice(1).split('/')[0];
     assert.equal(p.get('s-' + section).hidden, false, hash);
     assert.equal(p.get('board-shell').hidden, false);
     assert.equal(p.get('console-shell').hidden, true);
   }
+  p.go('');
+  assert.equal(p.get('console-shell').hidden, false);
 });
 
 test('Direct entry follows the Board theme and shows only frame data', () => {

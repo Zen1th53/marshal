@@ -132,7 +132,15 @@ class Element {
     this.className = '';
     this.hidden = false;
   }
-  append(...nodes) { this.children.push(...nodes); }
+  append(...nodes) {
+    for (const node of nodes) node.parentElement = this;
+    this.children.push(...nodes);
+  }
+  replaceWith(node) {
+    const siblings = this.parentElement.children;
+    siblings[siblings.indexOf(this)] = node;
+    node.parentElement = this.parentElement;
+  }
   replaceChildren(...nodes) { this.children = nodes; }
   removeChild(node) { this.children.splice(this.children.indexOf(node), 1); }
   removeAttribute(key) { delete this.attrs[key]; }
@@ -217,6 +225,41 @@ function readable(line) {
     assert.ok(values.length, itemId + ' shows only a drawing at ' + line.clientWidth);
   }
 }
+
+test('equal frames keep status children and a changed reading updates only its segment', async () => {
+  const { api, options, line, item } = await mount({}, { preference: { ...preference, layout: presets[3].Layout } });
+  const before = line.children.filter(el => el.dataset.id).map(el => [el.dataset.id, [...el.children]]);
+  const status = { ...snapshot.console.status };
+  const refresh = () => api.update({ ...options, snapshot: { ...snapshot, console: { ...snapshot.console, status } } });
+  refresh();
+  for (const [id, children] of before) children.forEach((child, i) => assert.equal(item(id).children[i], child, id));
+  status.tokens++;
+  refresh();
+  for (const [id, children] of before) {
+    if (id === 'tokens') assert.notEqual(item(id).firstChild, children[0]);
+    else children.forEach((child, i) => assert.equal(item(id).children[i], child, id));
+  }
+});
+
+test('only a changed reading moves, never the clock or reduced motion', async t => {
+  let reduce = false;
+  globalThis.matchMedia = () => ({ matches: reduce });
+  t.after(() => { delete globalThis.matchMedia; });
+  const { api, options, line, item } = await mount({}, { preference: { ...preference, layout: presets[3].Layout } });
+  const update = pct => api.update({ ...options, now: new Date(2026, 0, 1, 12, pct),
+    snapshot: { ...snapshot, console: { ...snapshot.console, status: { ...snapshot.console.status, contextPct: pct } } } });
+  const changed = () => line.children.filter(el => el.dataset.changed).map(el => el.dataset.id);
+  assert.deepEqual(changed(), []);
+  update(36);
+  assert.deepEqual(changed(), ['ctx']);
+  const text = item('ctx').querySelector('.cs-val');
+  text.onanimationend();
+  update(36);
+  assert.deepEqual(changed(), []);
+  reduce = true;
+  update(37);
+  assert.deepEqual(changed(), []);
+});
 
 test('narrowing drops the speed, then the time, never brings an item back and keeps every number', async () => {
   const frame = {
@@ -400,7 +443,7 @@ test('quota percentages are unambiguous % used across exhausted, full, intermedi
   assert.ok(previewTexts().includes('wk 100% used'));
   assert.equal(item('limits').attrs['aria-label'], 'Limits · wk 100% used');
   assert.ok(hasClass(item('limits'), 'cs-bad'));
-  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.width, '100%');
+  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.transform, 'scaleX(1)');
 
   // Full / unused weekly (100% remaining => 0% used, normal tone, empty meter).
   api.update({ ...options, preference: fullPref, snapshot: {
@@ -409,7 +452,7 @@ test('quota percentages are unambiguous % used across exhausted, full, intermedi
   assert.ok(previewTexts().includes('wk 0% used'));
   assert.equal(item('limits').attrs['aria-label'], 'Limits · wk 0% used');
   assert.ok(!hasClass(item('limits'), 'cs-warn') && !hasClass(item('limits'), 'cs-bad'));
-  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.width, '0%');
+  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.transform, 'scaleX(0)');
 
   // Intermediate both windows (independent utilization; tighter 5h triggers warn).
   api.update({ ...options, preference: fullPref, snapshot: {
@@ -418,7 +461,7 @@ test('quota percentages are unambiguous % used across exhausted, full, intermedi
   assert.ok(previewTexts().includes('5h 80% used · wk 62% used'));
   assert.equal(item('limits').attrs['aria-label'], 'Limits · 5h 80% used · wk 62% used');
   assert.ok(hasClass(item('limits'), 'cs-warn'));
-  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.width, '80%');
+  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.transform, 'scaleX(0.8)');
 
   // Single 5h window with unknown weekly does not fabricate weekly.
   api.update({ ...options, preference: fullPref, snapshot: {
@@ -574,13 +617,13 @@ test('approved visual indicators render for populated and warning states without
   // Context gauge (35%).
   const gauge = find(item('ctx'), el => hasClass(el, 'cs-gauge'));
   assert.equal(gauge.attrs['aria-hidden'], 'true');
-  assert.equal(gauge.firstChild.style.width, '35%');
+  assert.equal(gauge.firstChild.style.transform, 'scaleX(0.35)');
   assert.equal(item('ctx').attrs['aria-label'], 'Context gauge · 35% used');
 
   // Quota meter (62% used).
   const meter = find(item('limits'), el => hasClass(el, 'cs-meter'));
   assert.equal(meter.attrs['aria-hidden'], 'true');
-  assert.equal(meter.firstChild.style.width, '62%');
+  assert.equal(meter.firstChild.style.transform, 'scaleX(0.62)');
 
   // CPU level bars purely from observed single reading (35% => 2 of 5 lit, no thermometer).
   const bars = find(item('host'), el => hasClass(el, 'cs-bars'));
@@ -868,15 +911,15 @@ test('a frozen frame takes back each figure at its own reset and never invents a
     assert.equal(value(limits), label);
     assert.equal(limits.attrs['aria-label'], 'Limits · ' + label);
     const meter = limits.querySelector('.cs-meter');
-    assert.equal(meter && meter.firstChild.style.width, peak);
+    assert.equal(meter && meter.firstChild.style.transform, peak);
     for (const preview of [current, cards[0].children[1], cards[3].children[1]]) {
       assert.ok(preview.children.some(part => part.textContent === label));
     }
   }
-  check('5h 100% used (<1m) · wk 80% used (<1m)', '100%');
+  check('5h 100% used (<1m) · wk 80% used (<1m)', 'scaleX(1)');
   assert.ok(hasClass(limits, 'cs-bad'));
   api.tick(now + 5000);
-  check('5h reset · awaiting reading · wk 80% used (<1m)', '80%');
+  check('5h reset · awaiting reading · wk 80% used (<1m)', 'scaleX(0.8)');
   assert.ok(hasClass(limits, 'cs-warn'));
   api.tick(now + 15000);
   check('5h reset · awaiting reading · wk reset · awaiting reading', null);

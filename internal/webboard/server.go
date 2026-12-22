@@ -85,6 +85,7 @@ type Server struct {
 	memory         memoryPointer
 	thread         threadFeed
 	conversation   atomic.Pointer[ConversationControl]
+	provider       atomic.Pointer[ProviderControl]
 	limitsRefresh  limitsRefreshPointer
 	// report builds the Settings view's problem report; reportBusy lets
 	// one build run at a time.
@@ -477,6 +478,7 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-composer.css":    {"page/console-composer.css", "text/css; charset=utf-8"},
 	"/console-conversation.js": {"page/console-conversation.js", "text/javascript; charset=utf-8"},
 	"/console-delivery.js":     {"page/console-delivery.js", "text/javascript; charset=utf-8"},
+	"/console-provider.js":     {"page/console-provider.js", "text/javascript; charset=utf-8"},
 
 	"/console-first.js":         {"page/console-first.js", "text/javascript; charset=utf-8"},
 	"/console-first.css":        {"page/console-first.css", "text/css; charset=utf-8"},
@@ -575,7 +577,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveAct(w, q)
 			return
 		}
-		if q.URL.Path == conversationPath {
+		if q.URL.Path == conversationPath || q.URL.Path == providerPath || q.URL.Path == picturePath {
 			if q.Method != http.MethodPost {
 				h.Set("Allow", http.MethodPost)
 				deny(w, http.StatusMethodNotAllowed, "The conversation is changed with POST.")
@@ -583,6 +585,10 @@ func (s *Server) Handler() http.Handler {
 			}
 			if !s.authorized(q) {
 				refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+				return
+			}
+			if q.URL.Path != conversationPath {
+				s.serveProvider(w, q)
 				return
 			}
 			s.serveConversation(w, q)

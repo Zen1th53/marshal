@@ -353,6 +353,11 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		feedback = c.answerRows(v, home)
 	}
 	home.Rows -= len(feedback)
+	var typing []string
+	if thread != nil && !home.Asking {
+		typing = thread.workspace().composerRows(v, cols, min(12, home.Rows-6))
+		home.Rows -= len(typing)
+	}
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
 	status.Open = status.Open && home.Keys
@@ -454,6 +459,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	// The question keeps its place above the prompt when an answer comes.
 	if feedback = append(feedback, question...); len(feedback) > 0 {
 		lines = slices.Insert(lines, len(lines)-3, feedback...)
+	}
+	if len(typing) > 0 {
+		lines = slices.Insert(lines, len(lines)-3, typing...)
 	}
 	if len(lines) > 0 && !home.Plain {
 		lines[rows-1] = status.RenderLine(b, cols)

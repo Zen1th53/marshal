@@ -1,17 +1,14 @@
 package app
 
 import (
+	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/artifact"
@@ -19,8 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/redaction"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/workerlog"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
@@ -364,50 +359,235 @@ type governedOutput struct {
 }
 
 func writeGovernedOutput(req driver.Request, started time.Time, out governedOutput) error {
-	if req.RunID == "" || !filepath.IsAbs(req.Repository) {
-		return nil
-	}
-	// The state folder is never created here: that is the project's own step.
-	if info, err := os.Lstat(statepath.Path(req.Repository)); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return err
-	} else if !info.IsDir() {
-		return errors.New("the project's state folder is not a folder")
-	}
-	// The place and the names are those of driver.LastAttempt, which reads it.
-	sum := sha256.Sum256([]byte(req.RunID + "\x00" + req.Task.PlanTaskID))
-	group := statepath.Path(req.Repository, "attempts", hex.EncodeToString(sum[:]))
-	if err := statepath.CheckPath(req.Repository, group); err != nil {
+	group, err := savedOutputGroup(req.Repository, req.RunID, req.Task.PlanTaskID)
+	if err != nil || group == "" {
 		return err
 	}
-	entries, err := os.ReadDir(group)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if _, saved, err := savedOutputs(group, started); err != nil {
 		return err
-	}
-	next := 1
-	for _, entry := range entries {
-		number, _, _ := strings.Cut(entry.Name(), "-")
-		if n, err := strconv.Atoi(number); err == nil && n >= next {
-			next = n + 1
+	} else if saved != "" {
+		// Saved while the worker ran. A cause of a gap in it is not known here.
+		record, err := workerlog.Load(saved)
+		if err == nil && (record.State == workerlog.Torn || record.Stdout.Stopped || record.Stderr.Stopped) {
+			err = errors.New("the output was not saved completely")
 		}
+		return err
 	}
-	name := fmt.Sprintf("%06d-%d-%s", next, started.UnixMilli(), marshal.WorkerProviderID(req.Task.Worker))
-	log, err := workerlog.Create(filepath.Join(group, name), workerlog.DefaultLimits())
+	log, err := createGovernedOutput(group, started, req.Task.Worker)
 	if err != nil {
 		return err
 	}
-	mask := func(text string) []byte { return []byte(redaction.RedactAll(redaction.Private(text))) }
-	_, _ = log.Stdout().Write(mask(out.stdout))
-	_, _ = log.Stderr().Write(mask(out.stderr))
-	if out.exitCode == nil {
+	_, _ = log.Stdout().Write([]byte(maskWorkerOutput(out.stdout)))
+	_, _ = log.Stderr().Write([]byte(maskWorkerOutput(out.stderr)))
+	return endGovernedOutput(log, out.exitCode)
+}
+
+// createGovernedOutput starts the record of the task's next attempt.
+func createGovernedOutput(group string, started time.Time, worker string) (*workerlog.Attempt, error) {
+	number, _, err := savedOutputs(group, started)
+	if err != nil {
+		return nil, err
+	}
+	name := fmt.Sprintf("%06d-%d-%s", number+1, started.UnixMilli(), marshal.WorkerProviderID(worker))
+	return workerlog.Create(filepath.Join(group, name), workerlog.DefaultLimits())
+}
+
+// endGovernedOutput stores the exit code, or no result when it is not known.
+func endGovernedOutput(log *workerlog.Attempt, exitCode *int) error {
+	if exitCode == nil {
 		return log.Close()
 	}
-	err = log.Finish(*out.exitCode)
+	err := log.Finish(*exitCode)
 	if errors.Is(err, workerlog.ErrNotStored) {
 		_ = log.Close()
 	}
 	return err
+}
+
+const (
+	// maskedTextWait is how long plain text waits for more of it. A value can
+	// span several lines, and only the whole of it is recognised.
+	maskedTextWait = 2 * time.Second
+	maskedTextMax  = 64 << 10
+	// maskedLineMax is the longest line that is kept, as for the final record.
+	maskedLineMax = 1 << 20
+	// maskedWaiting bounds the text that waits for the masking, which is
+	// slower than a worker can print.
+	maskedWaiting = 16 << 20
+)
+
+// governedRecorder saves what a governed worker prints while it runs. The text
+// is masked before it reaches the disk. Recording never holds up, stops or
+// fails the worker. A nil recorder records nothing.
+type governedRecorder struct {
+	group, worker string
+	started       time.Time
+
+	wake chan struct{}
+	stop chan struct{}
+	done chan struct{}
+
+	mu             sync.Mutex
+	stdout, stderr maskedText
+
+	// log and failed belong to the goroutine that writes.
+	log    *workerlog.Attempt
+	failed bool
+}
+
+// recordGovernedWorker starts the record of the worker process that is about
+// to start under ctx, when ctx belongs to a task of a run.
+func (r *Runtime) recordGovernedWorker(ctx context.Context) *governedRecorder {
+	h, ok := ctx.Value(workerBeatKey{}).(workerBeatHandle)
+	if !ok || h.registry == nil || r == nil {
+		return nil
+	}
+	h.registry.mu.Lock()
+	attempt := h.attempt()
+	var runID, taskID, worker string
+	if attempt != nil {
+		runID, taskID, worker = attempt.RunID, attempt.TaskID, attempt.Worker
+	}
+	h.registry.mu.Unlock()
+	// What cannot be saved here is tried again, and reported, at the end of
+	// the run (saveGovernedOutput).
+	group, err := savedOutputGroup(r.layout.Root, runID, taskID)
+	if err != nil || group == "" {
+		return nil
+	}
+	g := &governedRecorder{group: group, worker: worker, started: time.Now(), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{})}
+	go g.run()
+	return g
+}
+
+// write takes over a copy of the output.
+func (g *governedRecorder) write(stream string, data []byte) {
+	if g == nil || len(data) == 0 {
+		return
+	}
+	g.mu.Lock()
+	if stream == "stderr" {
+		g.stderr.add(data)
+	} else {
+		g.stdout.add(data)
+	}
+	g.mu.Unlock()
+	select {
+	case g.wake <- struct{}{}:
+	default:
+	}
+}
+
+// end writes the rest and closes the record. A nil exitCode is a worker whose
+// end is not known, such as one that was stopped.
+func (g *governedRecorder) end(exitCode *int) {
+	if g == nil {
+		return
+	}
+	close(g.stop)
+	<-g.done
+	g.save(true)
+	if g.log != nil {
+		_ = endGovernedOutput(g.log, exitCode)
+	}
+}
+
+func (g *governedRecorder) run() {
+	defer close(g.done)
+	ticker := time.NewTicker(maskedTextWait / 2)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-g.stop:
+			return
+		case <-g.wake:
+		case <-ticker.C:
+		}
+		g.save(false)
+	}
+}
+
+// save writes the text that can be masked by now. The record is created with
+// the first text: a worker that printed nothing leaves none.
+func (g *governedRecorder) save(last bool) {
+	now := time.Now()
+	g.mu.Lock()
+	stdout, stderr := g.stdout.take(now, last), g.stderr.take(now, last)
+	g.mu.Unlock()
+	if stdout == "" && stderr == "" || g.failed {
+		return
+	}
+	if g.log == nil {
+		log, err := createGovernedOutput(g.group, g.started, g.worker)
+		if err != nil {
+			g.failed = true
+			return
+		}
+		g.log = log
+	}
+	if stdout != "" {
+		_, _ = g.log.Stdout().Write([]byte(maskWorkerOutput(stdout)))
+	}
+	if stderr != "" {
+		_, _ = g.log.Stderr().Write([]byte(maskWorkerOutput(stderr)))
+	}
+}
+
+// maskedText is output that waits until the whole of what can hold one value
+// is there.
+type maskedText struct {
+	text []byte
+	at   time.Time
+	// skip leaves out the rest of a line that is too long.
+	skip bool
+}
+
+func (m *maskedText) add(data []byte) {
+	m.at = time.Now()
+	if m.skip {
+		i := bytes.IndexByte(data, '\n')
+		if i < 0 {
+			return
+		}
+		data, m.skip = data[i+1:], false
+	}
+	m.text = append(m.text, data...)
+	line := len(m.text) - 1 - bytes.LastIndexByte(m.text, '\n')
+	switch {
+	case len(m.text) > maskedWaiting:
+		m.text, m.skip = []byte("[Some output is left out here: there was too much at once.]\n"), line > 0
+	case line > maskedLineMax:
+		m.text, m.skip = append(m.text[:len(m.text)-line], "[A line is left out here: it was too long.]\n"...), true
+	}
+}
+
+// take returns the text that can be masked now and forgets it. A line of JSON
+// is complete in itself. Plain text is taken with what follows it, or when
+// nothing followed for a while.
+func (m *maskedText) take(now time.Time, last bool) string {
+	whole := bytes.LastIndexByte(m.text, '\n') + 1
+	end := 0
+	switch {
+	case last:
+		end = len(m.text)
+	case whole > maskedTextMax || now.Sub(m.at) >= maskedTextWait:
+		end = whole
+	default:
+		for to := whole; to > 0; {
+			from := bytes.LastIndexByte(m.text[:to-1], '\n') + 1
+			if m.text[from] == '{' {
+				end = to
+				break
+			}
+			to = from
+		}
+	}
+	text := string(m.text[:end])
+	m.text = append(m.text[:0], m.text[end:]...)
+	if len(m.text) == 0 {
+		m.text = nil
+	}
+	return text
 }
 
 // artifactOutput reads the output a governed run stored as artifacts.

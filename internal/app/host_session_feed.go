@@ -135,6 +135,13 @@ func (s *HostSessions) queueOnWire(id string, stored []hostlog.QueuedMessage) *c
 	for _, m := range stored {
 		queue.Messages = append(queue.Messages, s.messageOnWire(id, m))
 	}
+	// Only a conversation that runs sends by itself after the reset.
+	if limit := s.limit(id); limit != nil && s.isOpen(id) {
+		queue.Limit = &control.QueueLimit{}
+		if !limit.Until.IsZero() {
+			queue.Limit.Until = &limit.Until
+		}
+	}
 	return queue
 }
 

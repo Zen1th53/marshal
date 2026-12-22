@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/tmux"
@@ -878,12 +877,6 @@ func applyAuthUnavailableToState(s UIState, workDir string) (UIState, []string) 
 		notices = append(notices, unavailable[prov])
 	}
 	return s, notices
-}
-
-func (w *Workspace) monitorTaskAuthAndState(ctx context.Context, agent *activeTmuxAgent, h *driver.Handle) {
-	// A running worker's pane holds the worker's own words, so it is never
-	// read to mark its provider signed out; only the CLI's own exit does.
-	w.monitorTaskState(ctx, agent, h)
 }
 
 // Chat panes contain arbitrary tool output, including other providers' login

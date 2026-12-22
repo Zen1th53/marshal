@@ -25,36 +25,49 @@ const (
 )
 
 type importedMemoriesAsk struct {
-	readAt  time.Time
-	reading bool
-	waiting int
+	following bool
+	waiting   int
 	// putOff is the number the owner saw when they chose "Not now". The
 	// question returns in this session only when there are more.
 	putOff int
 	seen   map[string]time.Time
 }
 
-// importedMemoriesNow is the open question. The count is read off the paint
-// path.
-func (w *Workspace) importedMemoriesNow(now time.Time) (v2Decision, bool) {
+// importedMemoriesNow is the open question. The first call starts the count,
+// which goes on by itself: an idle screen is not painted again, so a new or a
+// cleared question must ask for the paint.
+func (w *Workspace) importedMemoriesNow() (v2Decision, bool) {
 	s := w.v2CardState()
 	s.mu.Lock()
 	ask := &s.imported
-	start := !ask.reading && w.store != nil && now.Sub(ask.readAt) >= importedMemoriesRead
+	start := !ask.following && w.store != nil
 	if start {
-		ask.reading, ask.readAt = true, now
+		ask.following = true
 	}
 	waiting, putOff := ask.waiting, ask.putOff
 	s.mu.Unlock()
-	if start && !w.startBackground(context.Background(), w.readImportedMemories) {
+	if start && !w.startBackground(context.Background(), w.followImportedMemories) {
 		s.mu.Lock()
-		s.imported.reading = false
+		s.imported.following = false
 		s.mu.Unlock()
 	}
 	if waiting <= putOff {
 		return v2Decision{}, false
 	}
 	return importedMemoriesDecision(waiting), true
+}
+
+func (w *Workspace) followImportedMemories(ctx context.Context) {
+	tick := time.NewTicker(importedMemoriesRead)
+	defer tick.Stop()
+	for {
+		w.readImportedMemories(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 func (w *Workspace) readImportedMemories(ctx context.Context) {
@@ -73,7 +86,6 @@ func (w *Workspace) readImportedMemories(ctx context.Context) {
 	s := w.v2CardState()
 	s.mu.Lock()
 	ask := &s.imported
-	ask.reading = false
 	before := ask.waiting
 	if err == nil {
 		seen := map[string]time.Time{}

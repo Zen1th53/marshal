@@ -21,7 +21,8 @@ const operatorBoardStatusPath = "/v1/operator/board/status"
 const operatorCodexAccountPath = "/v1/operator/codex-account"
 const operatorSessionPath = "/v1/operator/session"
 
-// maxSessionBody has room for the largest attachment in its JSON form.
+// maxSessionBody has room for the largest attachment in its JSON form. Only
+// attachment/put may use it; other operations have maxRequestBody.
 const maxSessionBody = control.MaxAttachmentBytes/3*4 + 1<<20
 
 // WithBoardLinks installs the lifecycle owner’s Board before starting the listener.
@@ -124,7 +125,7 @@ func (s *Server) sessionOperation(host control.Client, credential *workerlaunch.
 			return nil, fmt.Errorf("%w: the request was cut off", model.ErrInvalid)
 		}
 		if len(body) > maxSessionBody {
-			return nil, fmt.Errorf("%w: the request is too large", model.ErrInvalid)
+			return nil, fmt.Errorf("%w: the request is too large: an attachment has at most %d MiB", model.ErrInvalid, control.MaxAttachmentBytes>>20)
 		}
 		command, err := decodeSessionCommand(body)
 		if err != nil {

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -44,6 +45,18 @@ func (h *journalHost) SessionOperation(_ context.Context, c control.SessionComma
 	if answer, ok := c.Operation.(control.MessageArrived); ok && c.Session == "chat-1" {
 		h.mu.Lock()
 		h.queue, h.answers = nil, append(h.answers, answer.Message)
+		h.mu.Unlock()
+		h.hub.Publish("chat-1", 0)
+		return control.SessionReply{State: control.Completed}, nil
+	}
+	switch op := c.Operation.(type) {
+	case control.ListQueue:
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return control.SessionReply{Queue: &control.MessageQueue{Messages: slices.Clone(h.queue)}}, nil
+	case control.EditQueued:
+		h.mu.Lock()
+		h.queue[0].Text, h.queue[0].Revision = control.Text(op.Text), op.Revision+1
 		h.mu.Unlock()
 		h.hub.Publish("chat-1", 0)
 		return control.SessionReply{State: control.Completed}, nil
@@ -292,6 +305,62 @@ func TestDeliveryKeysAndEarlierTurns(t *testing.T) {
 	}
 	if n := len(c.past.turns) + len(c.past.live); n != 41 {
 		t.Errorf("%d of 41 turns are shown", n)
+	}
+}
+
+// What the owner types into a waiting message, or presses in the list of them,
+// never answers a permission card that stands beside it.
+func TestDeliveryKeysNeverAnswerACard(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "hosted-editor")
+	t.Cleanup(w.Close)
+	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one"}
+	h.turn(1)
+	h.queue = []control.QueuedMessage{{ID: "m2", Revision: 1, State: "intent", Text: "wait"}}
+	w.executionClient = h
+	w.boardSettings.workMode = "manual"
+	w.screen = NewScreen(nil)
+	w.mu.Lock()
+	w.homeBoard, w.state.Marshal = true, &MarshalPanel{RunID: "run"}
+	w.mu.Unlock()
+	w.chat.mu.Lock()
+	w.chat.tr = journalChat{newFakeChatTransport()}
+	w.chat.mu.Unlock()
+	if _, err := w.handleCommand(t.Context(), "/view console"); err != nil {
+		t.Fatal(err)
+	}
+	w.focusNativeChat(false)
+	c := w.mountedConsole()
+	if !c.keys {
+		statusPress(t, w, "\t")
+	}
+	shows := func(text string) {
+		t.Helper()
+		chatWaitFor(t, text, func() bool { return strings.Contains(mountedThreadFrame(w), text) })
+	}
+	shows("1 message waits.")
+	statusPress(t, w, "u")
+	shows("n send now / e edit")
+	dvInbox(w, "one.example")
+	mountedThreadFrame(w)
+	statusPress(t, w, "y")
+	if c.attention.arm.armed {
+		t.Fatal("a key of the list armed the permission card")
+	}
+	statusPress(t, w, "e")
+	shows("Enter saves")
+	at := time.Now()
+	for i, r := range " yes y" {
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: r, Burst: true, At: at.Add(time.Duration(i) * time.Millisecond)})
+	}
+	statusPress(t, w, "\r")
+	shows("Saved.")
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if got := h.queue[0].Text; got != "wait yes y" {
+		t.Errorf("the message says %q", got)
+	}
+	if c.attention.arm.armed || len(w.boardInbox()) != 1 {
+		t.Error("typed text answered the permission card")
 	}
 }
 

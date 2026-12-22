@@ -17,10 +17,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -421,7 +421,7 @@ func TestAskAnswerAckReplaysOnce(t *testing.T) {
 // TestOutsideRunEvidenceUsesStateStorage verifies that all out-of-run evidence
 // ingestion paths persist redacted timestamped, latest and metadata files
 // under state/evidence with run/launch/event and opaque digest, create no
-// out-of-run Git commit, preserve reader compatibility for both tmux paths,
+// out-of-run Git commit,
 // and attribute historical commits only when retained evidence identifies an
 // actor (otherwise "unknown").
 func TestOutsideRunEvidenceUsesStateStorage(t *testing.T) {
@@ -478,47 +478,21 @@ func TestOutsideRunEvidenceUsesStateStorage(t *testing.T) {
 		t.Fatalf("meta mismatch: %+v", decoded)
 	}
 
-	// 3. Relay bootstrap caller (tmux_native.go) preserves <id>-relay-latest.txt reader compatibility.
-	if _, err := writeRuntimeEvidence(root, "task-compat-relay", "relay line\n", runtimeEvidenceMeta{
-		LaunchID: "task-compat",
-		Event:    "relay-bootstrap",
-		Source:   "tmux-relay",
-	}); err != nil {
-		t.Fatalf("relay bootstrap write: %v", err)
+	// 3. A worker's output is kept through the same writer.
+	if err := w.workerOptions(nil, driver.Native{}).Retain(root, "task-synthetic", "worker output with "+secret+"\n", app.NativeAgentRecord{RunID: "RUN-WORKER", AttemptID: "ATTEMPT-synthetic", Provider: "codex", Outcome: "completed"}); err != nil {
+		t.Fatalf("keep worker output: %v", err)
 	}
-
-	// 4. Identity capture caller (tmux_identity.go) reads relay file and writes canonical evidence.
-	fakeTmux := filepath.Join(t.TempDir(), "tmux")
-	script := "#!/bin/sh\ncase \"$1\" in display-message) printf '%%12\\n';; capture-pane) printf 'pane output with " + secret + "\\n';; kill-pane) exit 0;; esac\n"
-	if err := os.WriteFile(fakeTmux, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fakeTmux)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxSession = tmux.SessionName(root)
-	agent := &activeTmuxAgent{
-		id:          "task-compat",
-		role:        "task",
-		provider:    "codex",
-		paneID:      "%12",
-		runID:       "RUN-COMPAT",
-		mcpLaunchID: "launch-compat",
-	}
-	w.tmuxActiveWins[agent.id] = agent
-	if err := w.retainAndCloseAgent(context.Background(), agent, root, "completed"); err != nil {
-		t.Fatalf("retainAndCloseAgent: %v", err)
-	}
-	retained, err := os.ReadFile(filepath.Join(evDir, "task-compat-latest.txt"))
+	retained, err := os.ReadFile(filepath.Join(evDir, "task-synthetic-latest.txt"))
 	if err != nil {
 		t.Fatalf("read retained identity evidence: %v", err)
 	}
 	if strings.Contains(string(retained), secret) {
-		t.Fatalf("secret leaked into retained pane evidence: %q", string(retained))
+		t.Fatalf("secret leaked into the worker evidence: %q", string(retained))
 	}
-	if !strings.Contains(string(retained), "Full relay output:\nrelay line") {
-		t.Fatalf("identity capture lost relay compatibility: %q", string(retained))
+	if !strings.Contains(string(retained), "worker output with ") {
+		t.Fatalf("worker output was lost: %q", string(retained))
 	}
-	idMetaRaw, err := os.ReadFile(filepath.Join(evDir, "task-compat-latest.meta.json"))
+	idMetaRaw, err := os.ReadFile(filepath.Join(evDir, "task-synthetic-latest.meta.json"))
 	if err != nil {
 		t.Fatalf("read identity meta: %v", err)
 	}
@@ -526,16 +500,16 @@ func TestOutsideRunEvidenceUsesStateStorage(t *testing.T) {
 	if err := json.Unmarshal(idMetaRaw, &idMeta); err != nil {
 		t.Fatal(err)
 	}
-	if idMeta.RunID != "RUN-COMPAT" || idMeta.LaunchID != "launch-compat" || idMeta.Event != "agent-retain:completed" || !strings.HasPrefix(idMeta.Digest, "sha256:") {
+	if idMeta.RunID != "RUN-WORKER" || idMeta.LaunchID != "ATTEMPT-synthetic" || idMeta.Event != "agent-retain:completed" || !strings.HasPrefix(idMeta.Digest, "sha256:") {
 		t.Fatalf("identity meta mismatch: %+v", idMeta)
 	}
 
-	// 5. No out-of-run Git commit was created and no project files were modified.
+	// 4. No out-of-run Git commit was created and no project files were modified.
 	if gotHead := gitOutputInDir(t, root, "rev-parse", "HEAD"); gotHead != baseHead {
 		t.Fatalf("HEAD moved after out-of-run evidence writes: got %s want %s", gotHead, baseHead)
 	}
 
-	// 6. Historical Git commit attribution: unknown without evidence, attributed only when evidence identifies actor.
+	// 5. Historical Git commit attribution: unknown without evidence, attributed only when evidence identifies actor.
 	unknownAttr := attributeHistoricalCommit(context.Background(), root, baseHead, nil, nil)
 	if unknownAttr.Identified || unknownAttr.Actor != "unknown" {
 		t.Fatalf("unattributed historical commit was guessed as %+v", unknownAttr)

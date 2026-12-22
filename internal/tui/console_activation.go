@@ -7,38 +7,29 @@ import (
 
 const consoleViewNote = "View: Console. /view board or /view classic leaves Console."
 
-// /view runs on the priority command lane. Only the terminal loop may
-// replace the attachment, including its painted decision and editor.
-func (w *Workspace) selectTerminalView(ctx context.Context, view string) (string, error) {
+func consoleActor(ctx context.Context) string {
 	// The person at this terminal is the owner here exactly as for
 	// /marshal settings. A command nobody typed gets no authority.
 	actor, explicit := settingsActor(ctx)
 	if !explicit && isAutomaticProposalContext(ctx) {
 		actor = ""
 	}
+	return actor
+}
+
+// /view runs on the priority command lane. Only the terminal loop may
+// replace the attachment, including its painted decision and editor.
+func (w *Workspace) selectTerminalView(ctx context.Context, view string) (string, error) {
 	if view == "console" && (sourceOfContext(ctx) != commandSourceBoard || w.uiEvents == nil && w.screen == nil) {
 		return "Choose /view console in the terminal.", nil
 	}
+	actor := consoleActor(ctx)
 	if !w.postUI(ctx, func() {
 		if view != "console" {
 			w.detachConsole()
 			return
 		}
-		if c := w.palette.consoleStatus; c != nil && c.actor == actor {
-			return
-		}
-		w.detachConsole()
-		c := newConsoleStatus(actor)
-		c.focus = &consoleFocus{}
-		c.thread = w.newConsoleThread()
-		c.firstUse = w.newConsoleFirstUse()
-		// The adapter saves as owner. Never give it an input path for
-		// an anonymous attachment or a different actor.
-		if actor == "owner" {
-			c.panels = w.newConsolePanels(c.capturePanels)
-		}
-		w.typing.settle = nil
-		w.palette.consoleStatus = c
+		w.attachConsole(actor)
 	}) {
 		return "", ctx.Err()
 	}
@@ -47,6 +38,35 @@ func (w *Workspace) selectTerminalView(ctx context.Context, view string) (string
 		return consoleViewNote, nil
 	}
 	return reply, nil
+}
+
+// Open Console once before the first paint. Keep a preselected attachment
+// and leave classic terminals alone, even when resuming an active run.
+func (w *Workspace) openDefaultConsole(ctx context.Context) {
+	if !w.homeBoardOn() || !w.boardVisible() || sourceOfContext(ctx) != commandSourceBoard {
+		return
+	}
+	if w.palette.consoleStatus == nil {
+		w.attachConsole(consoleActor(ctx))
+	}
+}
+
+func (w *Workspace) attachConsole(actor string) {
+	if c := w.palette.consoleStatus; c != nil && c.actor == actor {
+		return
+	}
+	w.detachConsole()
+	c := newConsoleStatus(actor)
+	c.focus = &consoleFocus{}
+	c.thread = w.newConsoleThread()
+	c.firstUse = w.newConsoleFirstUse()
+	// The adapter saves as owner. Never give it an input path for
+	// an anonymous attachment or a different actor.
+	if actor == "owner" {
+		c.panels = w.newConsolePanels(c.capturePanels)
+	}
+	w.typing.settle = nil
+	w.palette.consoleStatus = c
 }
 
 func (w *Workspace) detachConsole() {
@@ -174,6 +194,12 @@ func (w *Workspace) homeThread() *consoleThread {
 }
 
 func (w *Workspace) handleDockedChatKey(ctx context.Context, event KeyEvent) bool {
+	if (event.Type == KeyAltM || event.Type == KeyAltP) && !(w.nativeChatShown() && w.nativeChatFocused()) {
+		// Outside the chat's input this is Esc and a letter typed at once.
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc, Raw: event.Raw[:1], At: event.At})
+		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: rune(event.Raw[1]), Raw: event.Raw[1:], At: event.At})
+		return true
+	}
 	if w.palette == nil || w.palette.consoleStatus == nil || !w.nativeChatFocused() || w.consoleThreadCurrent() == nil {
 		return w.handleNativeChatKey(ctx, event)
 	}
@@ -193,6 +219,13 @@ func (w *Workspace) handleDockedChatKey(ctx context.Context, event KeyEvent) boo
 	// leaving the chat. Give the popup its scrolling and dismissal keys.
 	if event.Type != KeyF11 && w.boardAnswerText() != "" && w.handleBoardAnswerKey(event) {
 		return true
+	}
+	switch event.Type {
+	case KeyUp, KeyDown, KeyPgUp, KeyPgDn, KeyTab:
+		// The other keys come to the menus through the chat's own handler.
+		if w.composerKey(ctx, event) {
+			return true
+		}
 	}
 	if event.Type == KeyTab {
 		// Park the native draft in its own editor. Tab back only restores

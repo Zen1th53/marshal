@@ -58,6 +58,9 @@ type Facts struct {
 	SignIn     SignInState
 
 	Commands []ProviderCommand
+	// ScreenOnly names the commands that need the provider's own screen. They
+	// are not among Commands, because they do not work in a message.
+	ScreenOnly []string
 
 	Model ModelFacts
 	Level LevelFacts
@@ -69,6 +72,7 @@ type Facts struct {
 	Title   string
 	Steps   []Step // the provider's to-do list or plan
 	Servers []ToolServer
+	Tools   *int // how many tools the model can call, those of Servers included
 }
 
 // SignInState says whether the provider has an account to work with.
