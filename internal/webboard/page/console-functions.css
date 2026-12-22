@@ -94,3 +94,7 @@
   #console-shell .cc-functions kbd, #console-shell button.cf-engine span { display:none; }
   #console-shell .console-functions dialog > div:last-child button { flex-direction:column; align-items:flex-start; gap:2px; justify-content:center; }
 }
+
+#console-shell .console-functions dialog.cf-functions > div:last-child button::after {
+  content:"Enter"; color:var(--cf-muted); font:12px var(--mono); margin-inline-start:auto;
+}

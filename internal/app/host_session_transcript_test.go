@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	ct "github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
@@ -355,11 +356,12 @@ func TestTranscriptGathersStreamedText(t *testing.T) {
 
 	// The turn ends without the final text of the second message.
 	stored := stream("m2", 30)
-	if short := stream("m3", 1); short != "" {
-		t.Fatalf("a short text was stored early: %q", short)
+	short := stream("m3", 1)
+	if short != "word " {
+		t.Fatalf("the first words do not show at once: %q", short)
 	}
 	rest := transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventExit})
-	if len(rest) != 3 || stored+rest[0].Event.Text != strings.Repeat(line, 30) || rest[1].Event.Text != line || rest[2].Event.Kind != ct.EventExit {
+	if len(rest) != 3 || stored+rest[0].Event.Text != strings.Repeat(line, 30) || short+rest[1].Event.Text != line || rest[2].Event.Kind != ct.EventExit {
 		t.Fatalf("the end of the turn: %q", transcriptTold(rest))
 	}
 
@@ -392,6 +394,7 @@ func TestTranscriptKeepsPrivateTextOut(t *testing.T) {
 		for len(text) > 0 {
 			n := min(7, len(text))
 			transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventTextDelta, MessageID: message, Text: text[:n]})
+			s.turns["a"].draft(message).stored = time.Time{} // as if the provider were slow
 			text = text[n:]
 		}
 	}
@@ -407,6 +410,14 @@ func TestTranscriptKeepsPrivateTextOut(t *testing.T) {
 	cost := 0.5
 	transcriptObserve(t, s, 1, ct.Event{Kind: ct.EventSession, SessionID: "PRIVATE-SESSION", Model: "model-" + known})
 	split("m2", secret) // without a final text
+	// Inside a line that never ends, each time in another place of a word.
+	for i, private := range []string{known, "password=hunter2-hunter2", key, "curl -u \"me:hunter2 hunter2\" x", "Bearer " + key} {
+		for lead := range 7 {
+			message, text := fmt.Sprint("line-", i, "-", lead), "The words "+strings.Repeat("a", lead)+" go on, "+private+" and so on"
+			split(message, text)
+			transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventText, MessageID: message, Text: text})
+		}
+	}
 	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventResult, Text: "PRIVATE-RESULT", SessionID: "PRIVATE-SESSION", CostUSD: &cost})
 	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventText, MessageID: "m3", Text: "late " + key})
 	transcriptObserve(t, s, 1, ct.Event{Kind: ct.EventExit, Text: "PRIVATE-EXIT"})
@@ -426,7 +437,7 @@ func TestTranscriptKeepsPrivateTextOut(t *testing.T) {
 			t.Errorf("message %s lost plain text: %q", id, text)
 		}
 	}
-	if len(messages) != 2 {
+	if len(messages) != 2+5*7 {
 		t.Errorf("%d messages are displayed", len(messages))
 	}
 	for _, suffix := range []string{"", "-wal"} {

@@ -35,7 +35,22 @@ function createConsoleRuns(dependencies) {
     for (const text of entries) list.append(node("li", "", text));
     box.append(node("h4", "", label), list);
   }
-  function time(value) { return value?.startsWith("0001-") ? "" : value; }
+  function instant(value) {
+    return value && !value.startsWith("0001-") ? Date.parse(value) : NaN;
+  }
+  function time(value) {
+    const at = instant(value);
+    if (!Number.isFinite(at)) return "";
+    const date = new Date(at);
+    const day = date.toDateString() === new Date().toDateString() ? "" : date.toLocaleDateString() + " ";
+    return day + date.toTimeString().slice(0, 5);
+  }
+  function attemptTime(a) {
+    const ms = instant(a.finished) - instant(a.started);
+    if (!(ms >= 0)) return join(time(a.started), time(a.finished) && "Finished " + time(a.finished));
+    const elapsed = ms < 100 ? "<0.1 s" : ms < 60000 ? (ms / 1000).toFixed(1) + " s" : ago(Math.floor(ms / 1000));
+    return time(a.started) + ", took " + elapsed;
+  }
 
   const element = node("aside", "console-runs");
   element.hidden = true;
@@ -102,8 +117,8 @@ function createConsoleRuns(dependencies) {
     picture.setAttribute("aria-hidden", "true");
     element.after(picture);
     picture.scrollTop = element.scrollTop;
-    const leave = picture.animate({opacity: [1, 0], transform: ["none", "translateY(16px)"]},
-      {duration: 180, easing: "ease-out", fill: "forwards"});
+    const leave = picture.animate({opacity: [1, 0], transform: ["none", "translateY(100%)"]},
+      {duration: 180, easing: "cubic-bezier(.25,1,.5,1)", fill: "forwards"});
     leave.onfinish = () => picture.remove();
   }
 
@@ -228,14 +243,14 @@ function createConsoleRuns(dependencies) {
       const id = historical ? task.id.slice(split + 1) : task.id;
       const attempts = (task.manualAttempts || []).filter(a => a.taskId === id && (!owner || a.runId === owner));
       group(box, "Attempts", attempts.map(a => join(a.stage, a.phase, a.outcome,
-        time(a.started), time(a.finished) && "Finished " + a.finished,
-        time(a.deadline) && "Deadline " + a.deadline)));
+        attemptTime(a),
+        time(a.deadline) && "Deadline " + time(a.deadline))));
     }
     if (!historical) {
       const plan = frame.plan;
       fact(box, "Run plan", join(plan?.title, plan?.accepted));
       group(box, "Stages", plan?.stages?.filter(s => !manual || s.state !== "skipped" || s.note).map(s => join(s.name, s.state, s.note)));
-      group(box, "Board activity", frame.activity?.map(a => join(a.at, a.text, a.detail)));
+      group(box, "Board activity", frame.activity?.map(a => join(time(a.at), a.text, a.detail)));
     }
     return box;
   }

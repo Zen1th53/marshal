@@ -520,6 +520,20 @@ func TestThreadFrameInterleavedMessages(t *testing.T) {
 	}
 }
 
+func TestThreadFrameWholeAnswerAndToolName(t *testing.T) {
+	const tool = "mcp__marshal__marshal_project_contract_inventory"
+	answer := strings.Repeat("some words of a long answer\n", 300) + "the end"
+	records := []vm.ThreadRecord{
+		{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: "inspect"}, State: vm.ThreadRunning},
+		{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventToolUse, ToolID: "sample-tool", ToolName: tool}},
+		{SessionID: "sample-session", Seq: 3, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: "sample-message", Text: answer}},
+	}
+	got := encodedThreadReplay(t, records, []string{"amber-violet"})
+	if b := got.Turns[0].Blocks; got.Truncated || len(b) != 2 || b[0].Text != tool || b[1].Text != answer {
+		t.Fatalf("%+v", b)
+	}
+}
+
 func TestThreadFrameClippedBoundary(t *testing.T) {
 	for _, tc := range []struct {
 		name, message string
@@ -529,7 +543,7 @@ func TestThreadFrameClippedBoundary(t *testing.T) {
 		{"identity", "amber-violet", []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prefix := strings.Repeat("x", 4096)
+			prefix := strings.Repeat("x", threadTextBytes)
 			records := []vm.ThreadRecord{
 				{SessionID: "sample-session", Seq: 1, Turn: ct.Turn{Owner: true, ID: "sample-turn", Text: "inspect"}, State: vm.ThreadRunning},
 				{SessionID: "sample-session", Seq: 2, Event: ct.Event{TurnID: "sample-turn", Kind: ct.EventText, MessageID: tc.message, Text: prefix + "amber-"}},
