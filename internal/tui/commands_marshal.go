@@ -3476,6 +3476,14 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	if len(args) > 2 {
 		return "", errors.New("usage: /marshal settings <key> <value>")
 	}
+	actor, proposed := ctx.Value(settingsActorKey{}).(string)
+	if !proposed {
+		actor = "owner"
+		if isAutomaticProposalContext(ctx) {
+			actor = "Marshal"
+			ctx = context.WithValue(ctx, settingsActorKey{}, actor)
+		}
+	}
 	if len(args) > 0 && marshalOwnKey(args[0]) {
 		// The Marshal's own model and effort are checked against what its
 		// provider offers (marshal_own_model.go).
@@ -3519,11 +3527,11 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		}
 		return "", fmt.Errorf("usage: /marshal settings %s <%s> · %s%s · %s", d.Key, values, d.Applies, tags, d.Help)
 	}
-	actor, proposed := ctx.Value(settingsActorKey{}).(string)
-	if !proposed {
-		actor = "owner"
-	}
 	if len(args) == 2 {
+		// The store holds the rule and applies it again when it commits.
+		if err := store.CheckSettingAuthority(actor, args[0]); err != nil {
+			return "", err
+		}
 		if _, ok := projectFileSetting("", args[0]); ok {
 			return w.applyFileSetting(args[0], args[1], actor)
 		}
@@ -3549,22 +3557,8 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
 	key := settingscatalog.Canonical(args[0])
-	if settingscatalog.OwnerOnlyKey(key) && (proposed || isAutomaticProposalContext(ctx)) {
-		// A switch that weakens a check is the owner's alone; the store
-		// refuses any other actor as well.
-		return "", fmt.Errorf("%s: %w", key, settingscatalog.ErrOwnerOnly)
-	}
-	if marshal.ManualSafeguardsOptional && isAutomaticProposalContext(ctx) {
-		switch key {
-		case "fresh-session-retry-limit", "verification-timeout-seconds", "infra-retry-limit":
-			return "", errors.New("Only the owner can change safety limits.")
-		}
-	}
 	if firstChoice && record.Revision != 0 {
 		return "", errors.New("work mode is already set")
-	}
-	if key == "work-mode" && proposed {
-		return "", errors.New("only the owner can set work mode")
 	}
 	next, err := settingscatalog.Apply(record.Value, key, args[1])
 	if err != nil {
@@ -3608,7 +3602,7 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	case "fresh-session-retry-limit", "verification-timeout-seconds":
 		return fmt.Sprintf("%s set to %s. It applies at the next safety check.", key, settingscatalog.Effective(next, key)), nil
 	}
-	if !proposed && w.settingAppliesToCurrentManualBuild(ctx, key) {
+	if actor == "owner" && w.settingAppliesToCurrentManualBuild(ctx, key) {
 		return fmt.Sprintf("%s set to %s. It applies to the next build of the current Manual run.", key, settingscatalog.Effective(next, key)), nil
 	}
 	note := ""

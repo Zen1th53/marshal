@@ -63,8 +63,8 @@ const (
 	// around one, needs the owner's own confirmation.
 	InvNoAutomaticOverspend InvariantID = "CI-024-NO-AUTOMATIC-OVERSPEND"
 	// Article XV — deleting or sending data needs the owner's own
-	// confirmation. Installing and sudo are left to the owner entirely:
-	// Marshal shows the command and never runs it, confirmed or not.
+	// confirmation. Marshal never installs programs and never uses sudo; no
+	// confirmation allows it. It shows the command for the owner to run.
 	InvOwnerConfirmsOutsideEffects InvariantID = "CI-025-OWNER-CONFIRMS-OUTSIDE-EFFECTS"
 )
 
@@ -372,7 +372,7 @@ func builtinInvariants() []Invariant {
 		{
 			ID: InvOwnerConfirmsOutsideEffects, Article: "XV", Severity: SeverityApproval,
 			Reason:      ReasonApprovalRequired,
-			Explanation: "Deleting or sending data needs the owner's confirmation. Installing programs and using sudo are left to the owner.",
+			Explanation: "Deleting or sending data needs the owner's confirmation. Marshal never installs programs and never uses sudo.",
 		},
 	}
 }

@@ -72,7 +72,8 @@ func (s *Store) MarshalSettingsChanges(ctx context.Context, projectID string) ([
 func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, projectID string, settings marshal.Settings, expected int64, actor string) (int64, []SettingChange, error) {
 	old := marshal.DefaultSettings()
 	var raw string
-	err := tx.QueryRowContext(ctx, "SELECT data_json FROM marshal_settings WHERE project_id=?", projectID).Scan(&raw)
+	var current int64
+	err := tx.QueryRowContext(ctx, "SELECT data_json, revision FROM marshal_settings WHERE project_id=?", projectID).Scan(&raw, &current)
 	if err == nil {
 		old = marshal.Settings{}
 		if err = json.Unmarshal([]byte(raw), &old); err != nil {
@@ -81,14 +82,16 @@ func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, project
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return 0, nil, err
 	}
-	// A switch that weakens a check is the owner's alone, whoever asks: the
-	// Marshal and workers never change it, in either direction. The system
-	// itself (migrations) may carry it as it is.
-	if actor != "owner" && actor != "system" {
-		before, after := old.ReviewPolicy.Effective(), settings.ReviewPolicy.Effective()
-		if old.WorkerReadDirs != settings.WorkerReadDirs || old.WorkerAllowCommands != settings.WorkerAllowCommands || before.CrossReview != after.CrossReview || before.Design != after.Design || before.Conformance != after.Conformance {
-			return 0, nil, fmt.Errorf("%w: %w", model.ErrInvalid, settingscatalog.ErrOwnerOnly)
-		}
+	if !ownerOrSystem(actor) && current != expected {
+		// Against newer settings, an old proposal would look like an attempt
+		// to undo what the owner changed meanwhile.
+		return 0, nil, fmt.Errorf("%w: marshal_settings revision %d, expected %d", model.ErrConflict, current, expected)
+	}
+	if err := checkSettingsAuthority(actor, old, settings); err != nil {
+		return 0, nil, err
+	}
+	if err := checkOutsidePrograms(actor, old, settings); err != nil {
+		return 0, nil, err
 	}
 	if settings.WorkMode != old.WorkMode {
 		if err := checkWorkModeUnlocked(ctx, tx, projectID); err != nil {
