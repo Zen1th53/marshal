@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -186,7 +188,83 @@ func (s *Store) FenceWebSettings(ctx context.Context, project, session string) e
 	return err
 }
 
-func (s *Store) RefuseWebSetting(ctx context.Context, i WebIntent, code string) (WebReceipt, error) {
+// Only the checks that know why an edit failed can supply public detail.
+// In particular, a journal conflict is not evidence of a settings revision change.
+type webSettingFailure struct {
+	error
+	code, result string
+}
+
+func (e *webSettingFailure) Unwrap() error { return e.error }
+
+func webValidationFailure(i WebIntent, cause error) error {
+	d, err := settingscatalog.Find(i.Key)
+	if err != nil {
+		return cause
+	}
+	// Apply formats locks using the canonical key and catalogue-owned
+	// reasons. A locked value is itself a public catalogue choice.
+	if _, locked := d.LockedValues[i.Value]; locked || d.LockReason != "" {
+		return &webSettingFailure{cause, "locked", cause.Error()}
+	}
+
+	if errors.Is(cause, marshal.ErrReviewPolicyLocked) {
+		return &webSettingFailure{cause, "locked", marshal.ErrReviewPolicyLocked.Error()}
+	}
+
+	// Some validators quote commands, paths or provider names. Only pass
+	// through complete input-independent diagnostics from the catalogue.
+	text := cause.Error()
+	switch text {
+	case fmt.Sprintf("manual-build-minutes needs a number of minutes from 1 to %d (24 hours), or default", marshal.MaxManualBuildMinutes),
+		d.Key + " needs a non-negative number (" + d.Units + ")",
+		d.Key + " needs on|off", d.Key + " needs " + strings.Join(d.Values, " or "),
+		"worker-stall-minutes needs a non-negative number (minutes) or off",
+		"worker-test-command needs a plain command prefix",
+		"worker-allow-commands: empty entry. Give each program as its own entry, separated by commas.",
+		"worker-read-dirs: cannot locate the home folder",
+		"worker-read-dirs: the home folder itself cannot be granted; name the folder inside it.",
+		"invalid work mode", "invalid acceptance mode", "invalid control level",
+		"invalid settings limit", "invalid runtime limit setting",
+		"runtime time limit exceeds the maximum duration", "failover order cannot be empty":
+	default:
+		text = "The setting value is invalid. Check the value and try again."
+	}
+	return &webSettingFailure{cause, "invalid_value", text}
+}
+
+// RefuseWebSettingError records the public outcome after a failed apply rolls back.
+func (s *Store) RefuseWebSettingError(ctx context.Context, i WebIntent, cause error) (WebReceipt, error) {
+	r := webSettingRefusal(i, "writer_refused")
+	var failure *webSettingFailure
+	switch {
+	case errors.As(cause, &failure):
+		r.Code, r.Result = failure.code, failure.result
+	case errors.Is(cause, marshal.ErrWorkModeLocked):
+		r.Code, r.Result = "locked", marshal.ErrWorkModeLocked.Error()
+	}
+	raw, _ := json.Marshal(r)
+	result, err := s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status='refused',receipt=?
+		WHERE project_id=? AND owner=? AND request_id=? AND session=? AND digest=? AND status='queued'`,
+		string(raw), i.ProjectID, i.Owner, i.RequestID, i.Session, i.Digest)
+	if err != nil {
+		return WebReceipt{}, err
+	}
+	if n, err := result.RowsAffected(); err != nil || n == 1 {
+		return r, err
+	}
+	// A session fence or an earlier refusal may have won the race.
+	saved, err := s.WebReceipt(ctx, i.ProjectID, i.Owner, i.RequestID, i.Digest)
+	if err != nil {
+		return WebReceipt{}, err
+	}
+	if saved.Status != "refused" {
+		return WebReceipt{}, model.ErrConflict
+	}
+	return saved, nil
+}
+
+func webSettingRefusal(i WebIntent, code string) WebReceipt {
 	r := WebReceipt{RequestID: i.RequestID, Status: "refused", Code: code, Revision: i.Revision, Effects: []string{}}
 	switch code {
 	case "stale_or_locked":
@@ -196,6 +274,11 @@ func (s *Store) RefuseWebSetting(ctx context.Context, i WebIntent, code string) 
 	case "writer_refused":
 		r.Result = "The Board could not apply this change; refresh and preview again."
 	}
+	return r
+}
+
+func (s *Store) RefuseWebSetting(ctx context.Context, i WebIntent, code string) (WebReceipt, error) {
+	r := webSettingRefusal(i, code)
 	if i.Op == "settings/set" && i.Key == settingscatalog.ConsolePreferenceKey {
 		return r, s.recordConsoleReceipt(ctx, i, "queued", r)
 	}
@@ -260,11 +343,11 @@ func (s *Store) ApplyWebSettingChanges(ctx context.Context, i WebIntent, nextBui
 			return WebReceipt{}, nil, err
 		}
 		if rev != i.Revision {
-			return WebReceipt{}, nil, model.ErrConflict
+			return WebReceipt{}, nil, &webSettingFailure{model.ErrConflict, "changed_elsewhere", "The setting changed elsewhere. Refresh and preview again."}
 		}
 		value, e := settingscatalog.Apply(old, i.Key, i.Value)
 		if e != nil {
-			return WebReceipt{}, nil, e
+			return WebReceipt{}, nil, webValidationFailure(i, e)
 		}
 		if settingscatalog.WorkerGrantKey(i.Key) {
 			result = settingscatalog.WorkerGrantReply(value, i.Key)

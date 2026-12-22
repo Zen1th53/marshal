@@ -25,6 +25,73 @@ func admitTestSetting(t *testing.T, w *Workspace, key, value string, revision in
 	}
 	return webboard.Action{Kind: "cmd", Command: &i, Commit: func(f func() webboard.Result) webboard.Result { return f() }}
 }
+
+func checkSettingRefusal(t *testing.T, w *Workspace, a webboard.Action, code, want string) {
+	t.Helper()
+	i := *a.Command
+	result := w.webSetting(a)
+	if result.Status != "refused" || result.Text != want {
+		t.Fatalf("immediate refusal = %+v, want %q", result, want)
+	}
+	// The server attempts a generic refusal after the handler returns.
+	if _, err := w.store.RefuseWebSetting(t.Context(), i, "writer_refused"); err != nil {
+		t.Fatal(err)
+	}
+	for _, digest := range []string{i.Digest, ""} {
+		r, err := w.store.WebReceipt(t.Context(), i.ProjectID, i.Owner, i.RequestID, digest)
+		if err != nil || r.Status != "refused" || r.Code != code || r.Result != result.Text ||
+			r.RequestID != i.RequestID || r.Revision != i.Revision || len(r.Effects) != 0 {
+			t.Fatalf("refusal replay = %+v, %v", r, err)
+		}
+	}
+}
+
+func TestWebSettingValidationRefusal(t *testing.T) {
+	for _, tc := range []struct{ key, value string }{
+		{"manual-build-minutes", "abc"},
+		{"manual-build-minutes", "9999"},
+		{"manual-build-minutes", "0"},
+		{"rework-limit", "-1"},
+		{"cross-review", "invalid"},
+		{"design-review", "invalid"},
+	} {
+		t.Run(tc.key+"/"+tc.value, func(t *testing.T) {
+			st, _ := webSettingsTestStore(t)
+			w := NewWorkspace(st, "project", "session")
+			defer w.Close()
+			d, err := settingscatalog.Find(tc.key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value := tc.value
+			if _, locked := d.LockedValues["off"]; locked {
+				value = "off"
+			}
+			validation := settingscatalog.Validate(marshal.DefaultSettings(), tc.key, value)
+			if validation == nil {
+				t.Fatal("expected a catalogue refusal")
+			}
+			code, want := "invalid_value", validation.Error()
+			if _, locked := d.LockedValues[value]; locked || d.LockReason != "" {
+				code = "locked"
+			} else if tc.key == "cross-review" || tc.key == "design-review" {
+				// The unlocked edition quotes the submitted policy.
+				want = "The setting value is invalid. Check the value and try again."
+			}
+			if tc.key == "manual-build-minutes" && !strings.Contains(want, "1 to 1440") {
+				t.Fatalf("missing allowed range in %q", want)
+			}
+			checkSettingRefusal(t, w, admitTestSetting(t, w, tc.key, value, 0), code, want)
+			if rec, err := st.GetMarshalSettings(t.Context(), "project"); err != nil || rec.Revision != 0 {
+				t.Fatalf("settings after refusal = %+v, %v", rec, err)
+			}
+			if changes, err := st.MarshalSettingsChanges(t.Context(), "project"); err != nil || len(changes) != 0 {
+				t.Fatalf("audit after refusal = %+v, %v", changes, err)
+			}
+		})
+	}
+}
+
 func TestWebSettingRejectsStaleRevisionAndLockedKey(t *testing.T) {
 	st, _ := webSettingsTestStore(t)
 	w := NewWorkspace(st, "project", "session")
@@ -35,9 +102,7 @@ func TestWebSettingRejectsStaleRevisionAndLockedKey(t *testing.T) {
 	if _, err := st.SetMarshalSettings(t.Context(), "project", rec.Value, rec.Revision); err != nil {
 		t.Fatal(err)
 	}
-	if r := w.webSetting(a); r.Status != "refused" {
-		t.Fatal(r)
-	}
+	checkSettingRefusal(t, w, a, "changed_elsewhere", "The setting changed elsewhere. Refresh and preview again.")
 	rec, _ = st.GetMarshalSettings(t.Context(), "project")
 	if rec.Value.ReworkLimit != 3 {
 		t.Fatal(rec)
@@ -87,13 +152,7 @@ func TestOldSessionQueueCannotMutateSwitchedProject(t *testing.T) {
 	if err := st.FenceWebSettings(t.Context(), "project", "new-session"); err != nil {
 		t.Fatal(err)
 	}
-	if r := w.webSetting(a); r.Status != "refused" {
-		t.Fatal(r)
-	}
-	r, err := st.WebReceipt(t.Context(), "project", "owner", a.Command.RequestID, "")
-	if err != nil || r.Code != "session_changed" {
-		t.Fatal(r, err)
-	}
+	checkSettingRefusal(t, w, a, "session_changed", "The authenticated Board session changed before this operation started.")
 	rec, _ := st.GetMarshalSettings(context.Background(), "project")
 	if rec.Revision != 0 {
 		t.Fatal(rec)
@@ -190,12 +249,7 @@ func TestWorkModeSettingsOnBothBoards(t *testing.T) {
 		t.Fatalf("active goal TUI error = %v", err)
 	}
 	action := webboard.Action{Kind: "cmd", Command: &intent, Commit: func(f func() webboard.Result) webboard.Result { return f() }}
-	if result := w.webSetting(action); result.Status != "refused" {
-		t.Fatalf("stale browser write = %+v", result)
-	}
-	if receipt, err := st.WebReceipt(ctx, project, intent.Owner, intent.RequestID, intent.Digest); err != nil || receipt.Code != "stale_or_locked" {
-		t.Fatalf("stale browser receipt = %+v, %v", receipt, err)
-	}
+	checkSettingRefusal(t, w, action, "locked", marshal.ErrWorkModeLocked.Error())
 	wait, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	if err := w.waitForAutoMode(wait); err != nil {
@@ -326,4 +380,16 @@ func TestWebSettingsUsesManualBeforeFirstProbe(t *testing.T) {
 		}
 	}
 	t.Fatal("missing work mode")
+}
+
+func TestWebSettingUnexpectedRefusal(t *testing.T) {
+	st, _ := webSettingsTestStore(t)
+	w := NewWorkspace(st, "project", "session")
+	defer w.Close()
+	// An unknown key is quoted by the catalogue and has no public descriptor.
+	a := admitTestSetting(t, w, "/private/example", "secret", 0)
+	checkSettingRefusal(t, w, a, "writer_refused", "The Board could not apply this change; refresh and preview again.")
+	if rec, err := st.GetMarshalSettings(t.Context(), "project"); err != nil || rec.Revision != 0 {
+		t.Fatalf("settings after refusal = %+v, %v", rec, err)
+	}
 }
