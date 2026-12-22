@@ -3106,13 +3106,13 @@
     },
     {
       "path": "internal/app/host_provider_factory.go",
-      "sha256": "b779eb7a1062d459c1b78470f0c16b1eac7c2b84016208005db113459371b0c1",
-      "bytes": 27461
+      "sha256": "6b1cf00db970173fdc7f9f6efaa4b50581c4ef43f3013b8c8aaf571d1c04f498",
+      "bytes": 32113
     },
     {
       "path": "internal/app/host_provider_factory_test.go",
-      "sha256": "94b7f81da2cf04aa45ff814226bea8a075fc92c55513f528b34b239521ff8bee",
-      "bytes": 17281
+      "sha256": "3e0d4fc8c128f5570e74502efaccb1cacecaec142ebf9c0b4c94ec579ed10c8a",
+      "bytes": 21840
     },
     {
       "path": "internal/app/host_read_decision_extreme.go",
@@ -3141,8 +3141,8 @@
     },
     {
       "path": "internal/app/host_session_control.go",
-      "sha256": "0468ff0ab6826f9762619eae597ab468b1e67c937163470ee34aa22681dcf65a",
-      "bytes": 33998
+      "sha256": "7731b4989d869b9de32ab602123d71e3c1fa1e60dcb947ad900df946f3a9d80f",
+      "bytes": 34395
     },
     {
       "path": "internal/app/host_session_control_test.go",
@@ -19791,8 +19791,8 @@
     },
     {
       "path": "internal/tui/marshal_confine.go",
-      "sha256": "0f68ebf307ce613f875aa398f60dde490ace3c80b1f79348ed12e08389597e66",
-      "bytes": 46316
+      "sha256": "21ee9a4e57b4ff3be498c0b56008615839ea5b0922bd503e7b6071519ded548b",
+      "bytes": 46322
     },
     {
       "path": "internal/tui/marshal_confine_default_test.go",
