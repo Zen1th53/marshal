@@ -464,7 +464,7 @@ func TestDoctorBeforeInitIsPlain(t *testing.T) {
 	if !strings.Contains(text, notSetUpText) || strings.Count(text, "[NOT SET UP]") != 1 || strings.Contains(text, "[FAIL]") {
 		t.Fatalf("not one plain row:\n%s", text)
 	}
-	for _, gone := range []string{"canonical state cannot be opened", "pack version is invalid", "runtime version is invalid", "runtime directory must have mode 0700", "artifact directory", "policy is unavailable"} {
+	for _, gone := range []string{"canonical state cannot be opened", "pack version is invalid", "runtime version is invalid", "runtime directory must have mode 0700", "artifact directory", "policy is unavailable", "is missing. Run marshal init"} {
 		if strings.Contains(text, gone) {
 			t.Fatalf("human report still shows %q:\n%s", gone, text)
 		}
