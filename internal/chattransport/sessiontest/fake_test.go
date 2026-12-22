@@ -86,6 +86,10 @@ func TestFakeRefusesAtEachCall(t *testing.T) {
 		{StepInterrupt, func() error { return d.Interrupt(ctx, "turn-1") }},
 		{StepFork, func() error { _, err := d.Fork(ctx, ref); return err }},
 		{StepLimits, func() error { _, err := d.Limits(ctx); return err }},
+		{StepConfigure, func() error {
+			d.Report(offered())
+			return d.Configure(ctx, chattransport.Choice{Option: chattransport.OptionModel, Value: "model-b"})
+		}},
 		{StepResume, func() error { return d.Resume(ctx, ref) }},
 	} {
 		p.Fail(c.step, Refuse)
@@ -243,5 +247,52 @@ func TestFakeProviderOutlivesItsDriver(t *testing.T) {
 	}
 	if got := p.Received(); len(got) != 1 || got[0] != hello {
 		t.Fatalf("received %+v", got)
+	}
+}
+
+// next reads one observation of the given kind.
+func next(t *testing.T, d *Driver, want chattransport.EventKind) chattransport.Observation {
+	t.Helper()
+	o := <-d.Events()
+	if o.Event == nil || o.Event.Kind != want || o.At.IsZero() {
+		t.Fatalf("want %s, got %+v %+v", want, o, o.Event)
+	}
+	return o
+}
+
+// A provider can refuse a choice it offered, or end while it takes one. Neither
+// puts a report on the stream.
+func TestFakeChoiceThatFails(t *testing.T) {
+	ctx := context.Background()
+	p, d := startFake(t)
+	pick := chattransport.Choice{Option: chattransport.OptionModel, Value: "model-b"}
+	d.Report(offered())
+	next(t, d, chattransport.EventFacts)
+	p.Fail(StepConfigure, Refuse)
+	if err := d.Configure(ctx, pick); !errors.Is(err, chattransport.ErrRefused) {
+		t.Fatalf("refused by the provider: %v", err)
+	}
+	p.Fail(StepConfigure, Crash)
+	if err := d.Configure(ctx, pick); err == nil || errors.Is(err, chattransport.ErrRefused) {
+		t.Fatalf("the provider ended: %v", err)
+	}
+	next(t, d, chattransport.EventExit)
+	if err := d.Configure(ctx, pick); !errors.Is(err, chattransport.ErrNotRunning) {
+		t.Fatalf("after the end: %v", err)
+	}
+}
+
+func TestFakeThinksAndFinishesWithUsage(t *testing.T) {
+	_, d := startFake(t)
+	if err := d.Send(context.Background(), hello, chattransport.Delivery{}); err != nil {
+		t.Fatal(err)
+	}
+	d.Think("hm")
+	if o := next(t, d, chattransport.EventThinking); o.Event.Text != "hm" || o.Turn != "turn-1" {
+		t.Fatalf("thinking %+v %+v", o, o.Event)
+	}
+	d.FinishUsing(20, 1000)
+	if rate, ok := next(t, d, chattransport.EventResult).Usage.Rate(); !ok || rate != 20 {
+		t.Fatalf("rate %v %v", rate, ok)
 	}
 }

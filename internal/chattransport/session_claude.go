@@ -1,16 +1,17 @@
 package chattransport
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
-
-	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 const (
@@ -43,6 +44,7 @@ type ClaudeSession struct {
 	closed    bool
 	next      uint64 // number of the next generation
 	cur       *claudeGeneration
+	totals    claudeTotals // of the last process that ended
 }
 
 // claudeGeneration is one process. ClaudeSession.mu guards the fields after the
@@ -53,11 +55,30 @@ type claudeGeneration struct {
 	launch *singleLaunch
 	ctx    context.Context // ends with the generation
 	cancel context.CancelFunc
+	// greeted is closed once the first control request was written. Everything
+	// else is written after it.
+	greeted  chan struct{}
+	poke     chan struct{} // see nudge
+	reported Facts         // the last report; only forward uses it
 
-	ended   bool
-	running TurnID
-	asks    map[string]PermissionAsk // as the transport knows them, by driver ID
-	askSeq  int
+	ended    bool
+	running  TurnID
+	stopping TurnID               // the owner interrupted this turn
+	asks     map[string]claudeAsk // by driver ID
+	askSeq   int
+	calls    map[string]*claudeCall // control requests without an answer
+	callSeq  int
+	reading  bool // a reading of the context is under way
+	facts    claudeFacts
+	limits   claudeLimits
+}
+
+// claudeAsk is a request that waits for the owner.
+type claudeAsk struct {
+	native    PermissionAsk // as the transport knows it; its ID is the tool call
+	turn      TurnID
+	question  bool // it wants answers
+	questions []Question
 }
 
 // NewClaudeSession returns an unstarted Claude Code driver.
@@ -73,9 +94,19 @@ func NewClaudeSession(o DriverOptions) *ClaudeSession {
 	return d
 }
 
-// Capabilities lists only what the present launch flags are known to give.
+// Capabilities can change while a process runs: it becomes known what this
+// version does. Adding to a turn is possible from the moment Claude has named a
+// message it took up, which it does at the start of a turn.
 func (d *ClaudeSession) Capabilities() Capabilities {
-	return Capabilities{Permissions: true, Resume: true}
+	c := Capabilities{Interrupt: true, Permissions: true, Resume: true, Limits: true, Questions: true, Pictures: true}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if g := d.cur; g != nil && !g.ended {
+		c.Interrupt = !g.facts.off[claudeInterrupt]
+		c.Steer = g.claude.takesAdditions()
+		c.Compact = slices.ContainsFunc(g.facts.commandList(), func(p ProviderCommand) bool { return p.Name == "compact" })
+	}
+	return c
 }
 
 func (d *ClaudeSession) Events() <-chan Observation { return d.out }
@@ -102,8 +133,17 @@ func (d *ClaudeSession) launch(ctx context.Context, s Session) error {
 	defer cancel()
 	defer context.AfterFunc(d.life, cancel)()
 
-	once := &singleLaunch{Runner: d.runner}
+	meter := &claudeMeter{resumed: s.SessionID != ""}
+	if meter.resumed {
+		d.mu.Lock()
+		meter.last = d.totals
+		d.mu.Unlock()
+	} else {
+		meter.last = claudeTotals{known: true} // a new session counts from zero
+	}
+	once := &singleLaunch{Runner: d.runner, meter: meter}
 	claude := NewClaude(once)
+	claude.native = make(chan claudeOutput, 512)
 	err := claude.Start(ctx, s)
 
 	d.mu.Lock()
@@ -117,12 +157,14 @@ func (d *ClaudeSession) launch(ctx context.Context, s Session) error {
 	if err != nil {
 		return Refuse(err)
 	}
-	g := &claudeGeneration{number: d.next, claude: claude, launch: once, asks: map[string]PermissionAsk{}}
+	g := &claudeGeneration{number: d.next, claude: claude, launch: once, asks: map[string]claudeAsk{},
+		greeted: make(chan struct{}), poke: make(chan struct{}, 1), calls: map[string]*claudeCall{}, facts: newClaudeFacts(s)}
 	g.ctx, g.cancel = context.WithCancel(d.life)
 	d.next++
 	d.started, d.session, d.cur = true, s, g
 	d.wg.Add(1)
 	go d.forward(g)
+	go d.greet(g)
 	return nil
 }
 
@@ -151,6 +193,10 @@ func (d *ClaudeSession) Resume(ctx context.Context, ref SessionRef) error {
 		d.mu.Unlock()
 		return Refuse(err)
 	}
+	// The process is reaped, so everything it wrote is counted.
+	d.mu.Lock()
+	d.totals = old.launch.meter.totals()
+	d.mu.Unlock()
 	s.SessionID = ref.ID
 	return d.launch(ctx, s)
 }
@@ -175,32 +221,43 @@ func (d *ClaudeSession) usable() (*claudeGeneration, error) {
 }
 
 func (d *ClaudeSession) Send(ctx context.Context, t Turn, how Delivery) error {
-	if how.Steer != "" {
-		return Unsupported("claude", "steering a running turn")
-	}
 	if t.ID == "" || strings.TrimSpace(t.Text) == "" {
 		return Refuse(errors.New("a message needs an ID and text"))
 	}
 	if err := ctx.Err(); err != nil {
 		return Refuse(err)
 	}
-	d.mu.Lock()
-	g, err := d.usable()
-	if err == nil && g.running != "" {
-		err = Refuse(fmt.Errorf("%w: message %s", ErrTurnBusy, g.running))
-	}
-	if err != nil {
-		d.mu.Unlock()
+	if err := checkClaudeAttachments(how.Attachments); err != nil {
 		return err
 	}
-	g.running = TurnID(t.ID)
+	d.mu.Lock()
+	g, err := d.usable()
+	switch {
+	case err != nil:
+	case how.Steer != "" && (g.running != how.Steer || g.stopping == how.Steer):
+		err = Refuse(fmt.Errorf("%w: turn %s", ErrNotRunning, how.Steer))
+	case how.Steer != "" && !g.claude.takesAdditions():
+		err = Unsupported("claude", "steering a running turn")
+	case how.Steer == "" && g.running != "":
+		err = Refuse(fmt.Errorf("%w: message %s", ErrTurnBusy, g.running))
+	case how.Steer == "" && g.stopUnanswered():
+		// The stop of the last turn could hit this one.
+		err = Refuse(fmt.Errorf("%w: the last turn is still being stopped", ErrTurnBusy))
+	case how.Steer == "":
+		g.running = TurnID(t.ID)
+	}
 	d.mu.Unlock()
+	if err != nil {
+		return err
+	}
 
 	// A provider that stops reading blocks the write until its process ends,
 	// so the write cannot be tied to ctx. The turn stays the running one.
 	sent := make(chan error, 1)
-	before := g.launch.writes.Load()
-	go func() { sent <- g.claude.Send(ctx, t) }()
+	go func() {
+		<-g.greeted
+		sent <- g.claude.send(t, how)
+	}()
 	select {
 	case err = <-sent:
 	case <-ctx.Done():
@@ -209,45 +266,56 @@ func (d *ClaudeSession) Send(ctx context.Context, t Turn, how Delivery) error {
 	if err == nil {
 		return nil
 	}
-	if g.launch.writes.Load() != before {
+	if _, ok := errors.AsType[claudeWriteError](err); ok {
 		return fmt.Errorf("delivery of message %s is uncertain: %w", t.ID, err)
 	}
 	d.mu.Lock()
-	if g.running == TurnID(t.ID) {
+	if how.Steer == "" && g.running == TurnID(t.ID) {
 		g.running = ""
 	}
 	d.mu.Unlock()
 	return Refuse(err)
 }
 
-func (d *ClaudeSession) Interrupt(context.Context, TurnID) error {
-	return Unsupported("claude", "interrupting a turn")
-}
-
 func (d *ClaudeSession) Fork(context.Context, SessionRef) (SessionRef, error) {
 	return SessionRef{}, Unsupported("claude", "copying a session")
 }
 
-func (d *ClaudeSession) Limits(context.Context) (usage.Quota, error) {
-	return usage.Quota{}, Unsupported("claude", "reading limits from the session")
-}
-
+// Decide answers a permission request. A question can only be turned down here;
+// it is allowed with its answers, see Answer.
 func (d *ClaudeSession) Decide(ctx context.Context, ask PermissionAsk, answer Decision) error {
 	if err := ctx.Err(); err != nil {
 		return Refuse(err)
 	}
+	return d.settle(ask, func(a claudeAsk) (Decision, error) {
+		if a.question && answer.Allow {
+			return Decision{}, Refuse(fmt.Errorf("%w: it was allowed without an answer", ErrBadAnswer))
+		}
+		if answer.Allow {
+			answer.Message = "" // it is for a refusal, and answers travel in it
+		}
+		return answer, nil
+	})
+}
+
+// settle gives a waiting request the decision that decide makes of it.
+func (d *ClaudeSession) settle(ask PermissionAsk, decide func(claudeAsk) (Decision, error)) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	g, err := d.usable()
 	if err != nil {
 		return err
 	}
-	native, ok := g.asks[ask.ID]
-	if !ok {
+	a, ok := g.asks[ask.ID]
+	if !ok || g.stopping != "" && a.turn == g.stopping {
 		return Refuse(fmt.Errorf("%w: %s", ErrNotPending, ask.ID))
 	}
+	answer, err := decide(a)
+	if err != nil {
+		return err
+	}
 	delete(g.asks, ask.ID)
-	if err := g.claude.Decide(ctx, native, answer); err != nil {
+	if err := g.claude.Decide(context.Background(), a.native, answer); err != nil {
 		return Refuse(fmt.Errorf("%w: %w", ErrNotPending, err))
 	}
 	return nil
@@ -308,6 +376,7 @@ func (d *ClaudeSession) Close() error {
 }
 
 func (d *ClaudeSession) emit(o Observation) {
+	o.At = time.Now()
 	select {
 	case d.out <- o:
 	case <-d.life.Done():
@@ -325,13 +394,14 @@ type heldAsk struct {
 func (d *ClaudeSession) forward(g *claudeGeneration) {
 	defer d.wg.Done()
 	defer g.claude.Close()
-	seen := map[string]bool{} // tool calls of the running turn
+	seen := map[string]string{} // tool calls of the running turn and their parents
 	var held []heldAsk
 	release := func(ready func(heldAsk) bool) {
 		rest := held[:0]
 		for _, h := range held {
 			if ready(h) {
-				d.surface(g, h.ask, seen[h.ask.ID])
+				parent, callSeen := seen[h.ask.ID]
+				d.surface(g, h.ask, callSeen, parent)
 			} else {
 				rest = append(rest, h)
 			}
@@ -339,27 +409,65 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 		held = rest
 	}
 	// event forwards one event and reports whether the generation is over.
-	event := func(e Event) bool {
+	event := func(e Event, out claudeOutput) bool {
+		o := Observation{Generation: g.number, Turn: TurnID(e.TurnID), Call: e.ToolID, Event: &e}
+		if out.native != nil {
+			o.Parent = out.native.Parent
+		}
 		switch e.Kind {
 		case EventResult:
 			release(func(heldAsk) bool { return true })
 			clear(seen)
+			if out.native != nil && out.native.Type == "result" {
+				o.Usage = g.launch.meter.next()
+			}
 		case EventToolUse:
-			seen[e.ToolID] = true
+			seen[e.ToolID] = o.Parent
 		}
 		d.mu.Lock()
+		stopped := g.stopping != "" && g.stopping == TurnID(e.TurnID)
 		if e.Kind == EventExit && !g.ended {
 			g.finish()
 		}
-		if e.Kind == EventResult && g.running == TurnID(e.TurnID) {
-			g.running = ""
+		if e.Kind == EventResult {
+			if e.IsError && (stopped || out.native != nil && strings.HasPrefix(out.native.Ended, "aborted_")) {
+				e.Text = "interrupted" // Claude's own text is a diagnosis for its makers
+			}
+			if g.running == TurnID(e.TurnID) {
+				g.running = TurnID(out.next)
+			}
+			if stopped {
+				g.stopping = ""
+			}
 		}
 		d.mu.Unlock()
-		d.emit(Observation{Generation: g.number, Turn: TurnID(e.TurnID), Call: e.ToolID, Event: &e})
-		if e.Kind == EventToolUse {
+		if e.Kind == EventResult && stopped {
+			d.withdraw(g, func(a claudeAsk) bool { return a.turn == TurnID(e.TurnID) })
+		}
+		d.emit(o)
+		switch e.Kind {
+		case EventToolUse:
 			release(func(h heldAsk) bool { return h.ask.ID == e.ToolID })
+		case EventToolResult:
+			// The call is over, so nobody waits for its permission any more.
+			d.withdraw(g, func(a claudeAsk) bool { return a.native.ID == e.ToolID })
+		case EventResult:
+			if out.next == "" {
+				go d.askContext(g)
+			}
 		}
 		return e.Kind == EventExit
+	}
+	take := func(out claudeOutput) bool {
+		for _, e := range out.events {
+			if event(e, out) {
+				return true
+			}
+		}
+		if out.native != nil {
+			d.heed(g, out.native)
+		}
+		return false
 	}
 	for {
 		var expired <-chan time.Time
@@ -369,16 +477,18 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 		select {
 		case <-d.life.Done():
 			return
-		case e := <-g.claude.Events():
-			if event(e) {
+		case out := <-g.claude.native:
+			if take(out) {
 				return
 			}
+		case <-g.poke:
+			d.report(g, false)
 		case ask := <-g.claude.Permissions():
 			// Output that is already decoded comes first.
 			for more := true; more; {
 				select {
-				case e := <-g.claude.Events():
-					if event(e) {
+				case out := <-g.claude.native:
+					if take(out) {
 						return
 					}
 				default:
@@ -386,7 +496,7 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 				}
 			}
 			held = append(held, heldAsk{ask, time.Now().Add(claudeCallWait)})
-			release(func(h heldAsk) bool { return seen[h.ask.ID] })
+			release(func(h heldAsk) bool { _, ok := seen[h.ask.ID]; return ok })
 		case <-expired:
 			now := time.Now()
 			release(func(h heldAsk) bool { return !now.Before(h.until) })
@@ -395,18 +505,35 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 }
 
 // surface gives a request its own ID and puts it on the stream, unless the
-// process it came from is already gone.
-func (d *ClaudeSession) surface(g *claudeGeneration, native PermissionAsk, callSeen bool) {
+// process it came from is already gone or its turn was stopped.
+func (d *ClaudeSession) surface(g *claudeGeneration, native PermissionAsk, callSeen bool, parent string) {
+	a := claudeAsk{native: native, question: native.ToolName == claudeQuestionTool}
+	ask := native
+	if a.question {
+		a.questions = claudeQuestions(native.Input)
+		var texts []string
+		for _, q := range a.questions {
+			texts = append(texts, q.Text)
+		}
+		if len(texts) > 0 {
+			ask.Summary = OneLine(strings.Join(texts, " "), 160)
+		}
+	}
 	d.mu.Lock()
 	if g.ended {
 		d.mu.Unlock()
 		return
 	}
+	if g.stopping != "" {
+		d.mu.Unlock()
+		_ = g.claude.Decide(context.Background(), native, Decision{Message: "The owner stopped this turn."})
+		return
+	}
 	g.askSeq++
-	ask := native
 	ask.ID = fmt.Sprintf("ask-%d-%d", g.number, g.askSeq)
-	g.asks[ask.ID] = native
-	o := Observation{Generation: g.number, Turn: g.running, Ask: &ask}
+	a.turn = g.running
+	g.asks[ask.ID] = a
+	o := Observation{Generation: g.number, Turn: a.turn, Ask: &ask, Questions: a.questions, Parent: parent}
 	d.mu.Unlock()
 	if callSeen {
 		o.Call = native.ID
@@ -417,9 +544,9 @@ func (d *ClaudeSession) surface(g *claudeGeneration, native PermissionAsk, callS
 // singleLaunch lets one Claude transport start one process and keeps hold of it.
 type singleLaunch struct {
 	Runner
-	mu     sync.Mutex
-	proc   *watchedProcess
-	writes atomic.Int64 // attempts to write to the provider
+	meter *claudeMeter // reads along with the transport
+	mu    sync.Mutex
+	proc  *watchedProcess
 }
 
 func (l *singleLaunch) Start(ctx context.Context, binary, dir string, args, env []string) (Process, error) {
@@ -432,7 +559,8 @@ func (l *singleLaunch) Start(ctx context.Context, binary, dir string, args, env 
 	if err != nil {
 		return nil, err
 	}
-	l.proc = &watchedProcess{Process: proc, writes: &l.writes, reaped: make(chan struct{})}
+	l.proc = &watchedProcess{Process: proc, reaped: make(chan struct{}),
+		stdout: &meteredStdout{Reader: proc.Stdout(), meter: l.meter}}
 	return l.proc, nil
 }
 
@@ -465,9 +593,11 @@ func (l *singleLaunch) stop(ctx context.Context) error {
 
 type watchedProcess struct {
 	Process
-	writes *atomic.Int64
 	reaped chan struct{}
+	stdout io.Reader
 }
+
+func (p *watchedProcess) Stdout() io.Reader { return p.stdout }
 
 // Wait is called once, by the reader of the transport.
 func (p *watchedProcess) Wait() error {
@@ -475,16 +605,135 @@ func (p *watchedProcess) Wait() error {
 	return p.Process.Wait()
 }
 
-func (p *watchedProcess) Stdin() io.WriteCloser { return countedStdin{p.Process.Stdin(), p.writes} }
-
-type countedStdin struct {
-	io.WriteCloser
-	writes *atomic.Int64
+// claudeTotals are the counts of a result line. They cover every model call of
+// the session so far, helpers and secondary models included.
+type claudeTotals struct {
+	known    bool
+	session  string // empty before the first result of a new session
+	tokens   int64
+	duration int64 // model time in milliseconds
 }
 
-func (s countedStdin) Write(b []byte) (int, error) {
-	s.writes.Add(1)
-	return s.WriteCloser.Write(b)
+// claudeMeter turns the totals of result lines into the usage of single turns,
+// which is the difference between two results. The usage field of the line is no
+// substitute: it leaves out helpers, whose time the line does count.
+type claudeMeter struct {
+	mu      sync.Mutex
+	last    claudeTotals
+	resumed bool     // last comes from an earlier process
+	turns   []*Usage // one entry for each result line, until the event takes it
+}
+
+func (m *claudeMeter) totals() claudeTotals {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.last
+}
+
+// next returns the usage for the next result event, or nil when it is unknown.
+func (m *claudeMeter) next() *Usage {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.turns) == 0 {
+		return nil
+	}
+	u := m.turns[0]
+	m.turns = m.turns[1:]
+	return u
+}
+
+type claudeModelCounts map[string]struct {
+	OutputTokens *int64 `json:"outputTokens"`
+}
+
+// output adds up the output tokens of all models. ok is false when one of them
+// has no usable count.
+func (c claudeModelCounts) output() (sum int64, ok bool) {
+	for _, model := range c {
+		if model.OutputTokens == nil || *model.OutputTokens < 0 || *model.OutputTokens > math.MaxInt64-sum {
+			return 0, false
+		}
+		sum += *model.OutputTokens
+	}
+	return sum, len(c) > 0
+}
+
+// line counts one line of output. It has to agree with the parser of the
+// transport about which lines are results.
+func (m *claudeMeter) line(line []byte) {
+	var l claudeLine
+	if !bytes.Contains(line, []byte(`"result"`)) || json.Unmarshal(line, &l) != nil || l.Type != "result" {
+		return
+	}
+	var counts struct {
+		Duration *int64            `json:"duration_api_ms"`
+		Total    claudeModelCounts `json:"modelUsage"`
+		Since    claudeModelCounts `json:"model_usage_since_last_result"`
+	}
+	now := claudeTotals{session: l.SessionID}
+	if json.Unmarshal(line, &counts) == nil && counts.Duration != nil && *counts.Duration >= 0 && l.SessionID != "" {
+		now.duration = *counts.Duration
+		now.tokens, now.known = counts.Total.output()
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	last, resumed := m.last, m.resumed
+	m.last, m.resumed = now, false
+	tokens, duration := now.tokens-last.tokens, now.duration-last.duration
+	measured := now.known && last.known && (last.session == "" || last.session == now.session) && tokens >= 0 && duration >= 0
+	if resumed {
+		// Some versions go on counting after a restart and some begin again.
+		// Only the count since the last result can tell.
+		since, ok := counts.Since.output()
+		measured = measured && ok && since == tokens
+	}
+	// A turn that failed can have model time without its tokens.
+	if l.IsError || l.Subtype != "" && l.Subtype != "success" {
+		measured = false
+	}
+	var u *Usage
+	if measured {
+		u = &Usage{OutputTokens: &tokens, ModelMs: &duration}
+	}
+	m.turns = append(m.turns, u)
+}
+
+// claudeLineBytes is the longest line the transport reads.
+const claudeLineBytes = 16 << 20
+
+// meteredStdout shows the meter every line before the transport gets its end.
+type meteredStdout struct {
+	io.Reader
+	meter *claudeMeter
+	begun []byte // a line whose end has not come yet
+}
+
+func (r *meteredStdout) Read(b []byte) (int, error) {
+	n, err := r.Reader.Read(b)
+	rest := b[:n]
+	for {
+		i := bytes.IndexByte(rest, '\n')
+		if i < 0 {
+			break
+		}
+		if len(r.begun) == 0 {
+			r.meter.line(rest[:i])
+		} else {
+			r.meter.line(append(r.begun, rest[:i]...))
+			r.begun = r.begun[:0]
+		}
+		rest = rest[i+1:]
+	}
+	// The transport gives up on a longer line, so its end is of no use.
+	if len(r.begun)+len(rest) <= claudeLineBytes {
+		r.begun = append(r.begun, rest...)
+	}
+	if err != nil && len(r.begun) > 0 {
+		r.meter.line(r.begun)
+		r.begun = nil
+	}
+	return n, err
 }
 
 var _ SessionDriver = (*ClaudeSession)(nil)

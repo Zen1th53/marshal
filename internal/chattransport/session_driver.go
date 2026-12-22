@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -26,6 +29,13 @@ import (
 // result, with an EventExit; both name the turn. When Events closes while a
 // turn is running, that turn has no known outcome. Silence is never an outcome:
 // no method and no timer invents a result or answers a permission request.
+//
+// Facts. What a provider says about itself, such as its commands and models,
+// comes as an EventFacts. A driver that takes the owner's choice of a model,
+// level or mode is also a Configurer; see Configure.
+//
+// Questions. A provider's question to the owner is a permission request with
+// Observation.Questions. It takes its answers through Answerer; see Answer.
 //
 // All methods can be called from different goroutines. A driver must keep
 // Events drained; a full channel holds the provider back.
@@ -69,10 +79,30 @@ type SessionRef struct{ ID string }
 // Delivery says how a turn reaches the provider. The zero value starts a new
 // turn. Steer adds the text to the named turn instead, and is refused when that
 // turn is no longer the running one.
-type Delivery struct{ Steer TurnID }
+//
+// A driver refuses the whole message with ErrUnsupported when it cannot carry
+// one of the attachments. Nothing is left out silently. A caller looks at
+// Capabilities first: a driver that knows no attachments ignores them.
+type Delivery struct {
+	Steer       TurnID
+	Attachments []Attachment
+}
+
+// Attachment is a picture or the text of a file that goes with a message. A
+// media type of "image/..." makes it a picture (Capabilities.Pictures);
+// everything else is a file (Capabilities.EmbeddedFiles).
+type Attachment struct {
+	Name      string // for the provider's eyes; can be empty
+	MediaType string
+	Data      []byte
+}
+
+// Picture reports whether the attachment is a picture.
+func (a Attachment) Picture() bool { return strings.HasPrefix(a.MediaType, "image/") }
 
 // Capabilities are the optional actions of a driver. A false field means the
-// matching method refuses with ErrUnsupported.
+// matching method refuses with ErrUnsupported. The second group has no method
+// of its own: a false field there means that the caller must not try it.
 type Capabilities struct {
 	Steer       bool // Send with Delivery.Steer
 	Interrupt   bool
@@ -80,18 +110,101 @@ type Capabilities struct {
 	Resume      bool
 	Fork        bool
 	Limits      bool
+
+	Questions     bool // questions with choices for the owner
+	Compact       bool // shortening the conversation
+	Pictures      bool // pictures in a turn
+	EmbeddedFiles bool // the text of files in a turn, apart from the message
 }
 
 // Observation is one thing a provider process did. Exactly one of Event and Ask
-// is set.
+// is set. Facts, Withdrawn and Usage add to an Event of the kind they name.
 type Observation struct {
 	Generation uint64
-	Turn       TurnID // the owner turn it belongs to, when known
-	Call       string // the provider's tool call ID, when known
-	Event      *Event
+	At         time.Time // when the driver saw it; zero when it does not say
+	Turn       TurnID    // the owner turn it belongs to, when known
+	Call       string    // the provider's tool call ID, when known
+	// Parent is the tool call of the helper (sub-agent) that did this. It is
+	// empty for the conversation itself, and when the provider does not say.
+	Parent string
+	Event  *Event
 	// Ask carries an ID made by the driver. It is unique for the driver's
 	// generations, so an answer cannot reach another request.
 	Ask *PermissionAsk
+	// Questions, with Ask, says that the provider wants answers rather than a
+	// permission. Allowing such a request without answers is refused; Decide
+	// can only turn it down.
+	Questions []Question
+
+	Facts     *Facts // with EventFacts
+	Withdrawn string // with EventAskWithdrawn: the ID of the request
+	Usage     *Usage // with EventResult: what the turn used; nil when unknown
+}
+
+// Question is one question of the provider to the owner. Its texts are written
+// by the provider and untrusted.
+type Question struct {
+	ID       string // names it in an Answer
+	Header   string // a very short label; can be empty
+	Text     string
+	Options  []QuestionOption // empty when only the owner's own words count
+	Multiple bool             // more than one option can be chosen
+	FreeText bool             // the owner can write an answer of their own
+	Secret   bool             // the answer must not be shown or kept
+}
+
+type QuestionOption struct{ Label, Description string }
+
+// Answer is the owner's answer to one question: the labels of the chosen
+// options, or the owner's own words.
+type Answer struct {
+	Question string // Question.ID
+	Values   []string
+}
+
+// Answerer is a SessionDriver that can put questions on Events.
+type Answerer interface {
+	// Answer answers every question of a request that waits. Like Decide it
+	// works at most once for a request. It refuses what CheckAnswers refuses,
+	// and the request then still waits.
+	Answer(context.Context, PermissionAsk, []Answer) error
+}
+
+// AnswerQuestions passes the owner's answers to a driver, or refuses with
+// ErrUnsupported when the driver takes none.
+func AnswerQuestions(ctx context.Context, d SessionDriver, ask PermissionAsk, answers []Answer) error {
+	if taker, ok := d.(Answerer); ok {
+		return taker.Answer(ctx, ask, answers)
+	}
+	return Refuse(fmt.Errorf("answering a question is %w", ErrUnsupported))
+}
+
+// ErrBadAnswer refuses answers that do not fit the questions.
+var ErrBadAnswer = errors.New("the answer does not fit the question")
+
+// CheckAnswers refuses unless every question has exactly one Answer that fits
+// it.
+func CheckAnswers(questions []Question, answers []Answer) error {
+	if len(questions) == 0 || len(answers) != len(questions) {
+		return Refuse(fmt.Errorf("%w: %d questions, %d answers", ErrBadAnswer, len(questions), len(answers)))
+	}
+	for _, q := range questions {
+		i := slices.IndexFunc(answers, func(a Answer) bool { return a.Question == q.ID })
+		if i < 0 {
+			return Refuse(fmt.Errorf("%w: a question has no answer", ErrBadAnswer))
+		}
+		values := answers[i].Values
+		if len(values) == 0 || len(values) > 1 && !q.Multiple {
+			return Refuse(fmt.Errorf("%w: %d values", ErrBadAnswer, len(values)))
+		}
+		for _, v := range values {
+			offered := slices.ContainsFunc(q.Options, func(o QuestionOption) bool { return o.Label == v })
+			if strings.TrimSpace(v) == "" || !offered && !q.FreeText {
+				return Refuse(fmt.Errorf("%w: a value is not offered", ErrBadAnswer))
+			}
+		}
+	}
+	return nil
 }
 
 var (

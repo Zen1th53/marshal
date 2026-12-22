@@ -1263,7 +1263,8 @@ func TestMarshalInterruptedLaunchPreservesHoneypotRequirement(t *testing.T) {
 
 func TestMarshalReplacementVerificationUsesRevisionTree(t *testing.T) {
 	s := mergedRecoveryFixture(t)
-	// A replacement changes merged task a; unchanged merged work is kept.
+	changeWorker(t, s)
+	// A replacement changes merged task a; it is built on the merged work.
 	draft := cloneMarshalDraft(s.Model.(marshalFakeModel).draft)
 	draft.Plan.Budget.MaxTasks = 100
 	draft.Tasks[0].Instructions = "write a.txt again"
@@ -1272,11 +1273,11 @@ func TestMarshalReplacementVerificationUsesRevisionTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run.ArtifactRevision == 0 {
-		t.Fatal("replacement has no artifact revision")
-	}
-	if _, err := s.Approve(t.Context(), "run"); err != nil {
+	if run, err = s.Approve(t.Context(), "run"); err != nil {
 		t.Fatal(err)
+	}
+	if run.TaskArtifactRevision == 0 {
+		t.Fatal("replacement has no artifact revision")
 	}
 	dispatch, err := s.Dispatch(t.Context(), "run", "a", "write replacement")
 	if err != nil {

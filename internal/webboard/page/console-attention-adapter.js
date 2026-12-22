@@ -282,6 +282,11 @@ export function mountConsoleAttention(slot, board) {
   function subject(f) {
     const link = f.console?.attention;
     if (!link || !f.act?.card || !board.evGet) return null;
+    // A delivery is the current run's, and shows all that was merged into it.
+    const d = link.kind === "decision" && f.decision;
+    if (d && d.kind === "delivery" && !d.answerPending) {
+      return f.currentRunId ? {delivery: true, card: f.act.card, revision: d.revision, run: f.currentRunId} : null;
+    }
     if (link.kind !== "approval") {
       const {kind, runId: run, taskId: task, attemptId, resultId: result} = link;
       if (!["decision", "owner", "inbox"].includes(kind) || !run || !task || !attemptId || !result) return null;
@@ -309,7 +314,7 @@ export function mountConsoleAttention(slot, board) {
         const matches = x.d.tasks?.filter(t => t.task === s.task);
         if (matches?.length !== 1 || matches[0].result !== s.result) return;
       }
-      review = {card: s.card, task: s.task, attemptId: s.attemptId, details: x.d};
+      review = {card: s.card, task: s.task, attemptId: s.attemptId, delivery: s.delivery, details: x.d};
       view.update(frame, {review});
     }, () => { if (selection === request) selection = null; }); // Retry on the next frame.
   }

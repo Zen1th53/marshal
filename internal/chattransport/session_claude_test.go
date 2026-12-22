@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -55,14 +56,103 @@ type scriptedClaude struct {
 	launches []string
 	received []string
 	late     string
+	tokens   int64 // totals of the session, as the result lines give them
+	modelMs  int64
 	proc     *scriptedProcess
 	block    chan struct{} // when set, stdin writes wait for it or the end
 	stubborn bool          // new processes ignore being killed
 	version  string
+	requests []scriptedRequest // control requests nobody answered yet
+	answers  func(scriptedRequest) (reply string, ok bool)
+	inputs   []string // every line that was written
+}
+
+// scriptedRequest is a control request as the provider got it.
+type scriptedRequest struct {
+	ID   string
+	Kind string
+	Body map[string]any
+	proc *scriptedProcess
+}
+
+func (q scriptedRequest) answer(reply string) {
+	_, _ = fmt.Fprintf(q.proc.in, `{"type":"control_response","response":{"subtype":"success","request_id":%q,"response":%s}}`+"\n", q.ID, reply)
+}
+
+func (q scriptedRequest) refuse(text string) {
+	_, _ = fmt.Fprintf(q.proc.in, `{"type":"control_response","response":{"subtype":"error","request_id":%q,"error":%q}}`+"\n", q.ID, text)
+}
+
+// request waits for an unanswered control request of a kind and takes it.
+func (r *scriptedClaude) request(kind string) scriptedRequest {
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		r.mu.Lock()
+		i := slices.IndexFunc(r.requests, func(q scriptedRequest) bool { return q.Kind == kind && q.proc == r.proc })
+		if i >= 0 {
+			q := r.requests[i]
+			r.requests = slices.Delete(r.requests, i, i+1)
+			r.mu.Unlock()
+			return q
+		}
+		r.mu.Unlock()
+	}
+	panic("no control request " + kind)
+}
+
+// scriptedAnswers are the requests the provider agrees to by itself.
+func scriptedAnswers(q scriptedRequest) (string, bool) {
+	switch q.Kind {
+	case "set_model", "apply_flag_settings", "set_permission_mode":
+		return "{}", true
+	case "interrupt":
+		return `{"still_queued":[]}`, true
+	}
+	return "", false
+}
+
+// Report answers the first questions of the driver. Claude tells its present
+// model apart from the list, and the context only when it is asked.
+func (r *scriptedClaude) Report(f chattransport.Facts) {
+	if f.Context.Used != nil {
+		r.request("get_context_usage").answer(fmt.Sprintf(`{"totalTokens":%d,"rawMaxTokens":%d}`, *f.Context.Used, *f.Context.Size))
+		return
+	}
+	greeting := r.request("initialize")
+	r.sayModel(f.Model.Current)
+	type model struct {
+		Value  string   `json:"value"`
+		Name   string   `json:"displayName"`
+		Levels []string `json:"supportedEffortLevels"`
+	}
+	var models []model
+	for _, m := range f.Model.List {
+		models = append(models, model{m.ID, m.Name, f.Level.List})
+	}
+	list, _ := json.Marshal(models)
+	greeting.answer(fmt.Sprintf(`{"commands":[],"models":%s,"claude_code_version":"2.1.354"}`, list))
+}
+
+func modelLine(model string) string {
+	return fmt.Sprintf(`{"type":"system","subtype":"init","session_id":"synthetic-session","model":%q}`+"\n", model)
+}
+
+func (r *scriptedClaude) sayModel(model string) {
+	_, _ = io.WriteString(r.current().in, modelLine(model))
+}
+
+func (r *scriptedClaude) LateFacts(f chattransport.Facts) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.late = modelLine(f.Model.Current)
+}
+
+// TakeBack ends the tool call whose request waits, as Claude does after a stop.
+func (r *scriptedClaude) TakeBack() {
+	r.play(sessiontest.StepAsk, "call-1", lineToolResult)
 }
 
 func newScriptedClaude(t *testing.T, generation uint64) *scriptedClaude {
-	r := &scriptedClaude{lines: fixture(t), generation: generation, crash: map[sessiontest.Step]bool{}, version: "2.1.354 (Claude Code)"}
+	r := &scriptedClaude{lines: fixture(t), generation: generation, crash: map[sessiontest.Step]bool{}, answers: scriptedAnswers, version: "2.1.354 (Claude Code)"}
 	r.driver = chattransport.NewClaudeSession(chattransport.DriverOptions{Runner: r, Generation: generation})
 	t.Cleanup(func() {
 		if p := r.current(); p != nil {
@@ -140,6 +230,22 @@ func (r *scriptedClaude) CrashAt(step sessiontest.Step) {
 
 func (r *scriptedClaude) Say(text string) {
 	r.play(sessiontest.StepOutput, text, lineMessageStart, lineDelta, lineText)
+}
+
+// resultLine is a synthetic result with totals of the whole session. Its usage
+// field has the count of the main conversation alone.
+func resultLine(session string, tokens, modelMs int64) string {
+	return fmt.Sprintf(`{"type":"result","subtype":"success","is_error":false,"result":"","session_id":%q,"duration_api_ms":%d,"usage":{"output_tokens":1},"modelUsage":{"synthetic-model":{"outputTokens":%d},"synthetic-helper":{"outputTokens":5}}}`+"\n",
+		session, modelMs, tokens-5)
+}
+
+func (r *scriptedClaude) FinishUsing(outputTokens, modelMs int64) {
+	r.mu.Lock()
+	r.tokens += outputTokens
+	r.modelMs += modelMs
+	line, p := resultLine("synthetic-session", r.tokens, r.modelMs), r.proc
+	r.mu.Unlock()
+	_, _ = io.WriteString(p.in, line)
 }
 
 func (r *scriptedClaude) Finish() { r.play(sessiontest.StepResult, "", lineResult) }
@@ -249,6 +355,39 @@ func (s scriptedStdin) Write(b []byte) (int, error) {
 			return 0, io.ErrClosedPipe
 		}
 	}
+	var control struct {
+		Type    string
+		ID      string `json:"request_id"`
+		Request map[string]any
+	}
+	if err := json.Unmarshal(b, &control); err != nil {
+		return 0, err
+	}
+	if control.Type != "user" {
+		select {
+		case <-s.p.gone:
+			return 0, io.ErrClosedPipe
+		default:
+		}
+		if control.Type == "control_request" {
+			kind, _ := control.Request["subtype"].(string)
+			q := scriptedRequest{ID: control.ID, Kind: kind, Body: control.Request, proc: s.p}
+			r.mu.Lock()
+			answers := r.answers
+			reply, ok := answers(q)
+			if !ok {
+				r.requests = append(r.requests, q)
+			}
+			r.mu.Unlock()
+			if ok {
+				go q.answer(reply)
+			}
+		}
+		r.mu.Lock()
+		r.inputs = append(r.inputs, string(b))
+		r.mu.Unlock()
+		return len(b), nil
+	}
 	if r.crashes(sessiontest.StepSend) {
 		s.p.end("")
 		return 0, io.ErrClosedPipe
@@ -267,7 +406,8 @@ func (s scriptedStdin) Write(b []byte) (int, error) {
 		return 0, err
 	}
 	r.mu.Lock()
-	r.received = append(r.received, line.Message.Content[0].Text)
+	r.inputs = append(r.inputs, string(b))
+	r.received = append(r.received, line.Message.Content[len(line.Message.Content)-1].Text)
 	r.mu.Unlock()
 	if r.crashes(sessiontest.StepReceived) {
 		s.p.end("")
@@ -334,6 +474,9 @@ func TestClaudeSessionKeepsTheStream(t *testing.T) {
 		o := observe(t, r.driver)
 		if o.Event == nil || *o.Event != w || o.Turn != "turn-1" || o.Generation != 1 || o.Call != w.ToolID {
 			t.Fatalf("observation %d\n got %+v %+v\nwant %+v", i, o, o.Event, w)
+		}
+		if o.At.IsZero() {
+			t.Fatalf("observation %d has no time", i)
 		}
 	}
 }
@@ -548,6 +691,120 @@ func TestClaudeSessionStartCanBeRetriedAfterARefusal(t *testing.T) {
 	if err := r.driver.Start(context.Background(), launchSession()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// turnUsage runs one turn that ends with the given output and returns what the
+// driver says it used.
+func turnUsage(t *testing.T, r *scriptedClaude, id, output string) *chattransport.Usage {
+	t.Helper()
+	if err := r.driver.Send(context.Background(), turn(id), chattransport.Delivery{}); err != nil {
+		t.Fatal(err)
+	}
+	p := r.current()
+	go func() { _, _ = io.WriteString(p.in, output) }()
+	for {
+		o := observe(t, r.driver)
+		if o.Event != nil && o.Event.Kind == chattransport.EventResult {
+			if o.Turn != chattransport.TurnID(id) {
+				t.Fatalf("result of turn %q, want %q", o.Turn, id)
+			}
+			return o.Usage
+		}
+	}
+}
+
+func wantUsage(t *testing.T, name string, got *chattransport.Usage, tokens, ms int64) {
+	t.Helper()
+	if got == nil || got.OutputTokens == nil || got.ModelMs == nil || *got.OutputTokens != tokens || *got.ModelMs != ms {
+		t.Fatalf("%s: usage %+v, want %d tokens in %d ms", name, got, tokens, ms)
+	}
+}
+
+func recordedResults(t *testing.T) []string {
+	t.Helper()
+	data, err := os.ReadFile("testdata/recorded_claude_results.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.SplitAfter(strings.TrimSpace(string(data))+"\n", "\n")
+	if len(lines) != 5 { // the last one is empty
+		t.Fatalf("%d recorded lines", len(lines)-1)
+	}
+	return lines[:4]
+}
+
+const recordedSession = "00000000-0000-4000-8000-000000000003"
+
+// A recorded session of three turns, continued by a second process. The totals
+// go on after the restart, and the first reply is still counted alone.
+func TestClaudeSessionUsageOfARecording(t *testing.T) {
+	lines := recordedResults(t)
+	r := startScripted(t)
+	wantUsage(t, "first", turnUsage(t, r, "turn-1", lines[0]), 20, 821)
+	wantUsage(t, "second", turnUsage(t, r, "turn-2", lines[1]), 214, 5217)
+	wantUsage(t, "third", turnUsage(t, r, "turn-3", lines[2]), 131, 2584)
+	if err := r.driver.Resume(context.Background(), chattransport.SessionRef{ID: recordedSession}); err != nil {
+		t.Fatal(err)
+	}
+	wantUsage(t, "after the restart", turnUsage(t, r, "turn-4", lines[3]), 130, 5445)
+
+	// A new driver has no saved totals.
+	fresh := newScriptedClaude(t, 1)
+	t.Cleanup(func() { _ = fresh.driver.Close() })
+	session := launchSession()
+	session.SessionID = recordedSession
+	if err := fresh.driver.Start(context.Background(), session); err != nil {
+		t.Fatal(err)
+	}
+	if got := turnUsage(t, fresh, "turn-1", lines[3]); got != nil {
+		t.Fatalf("usage without saved totals: %+v", got)
+	}
+}
+
+// Whatever makes a difference meaningless makes the usage unknown, and the turn
+// after it is counted again.
+func TestClaudeSessionUsageUnknown(t *testing.T) {
+	first := resultLine("s", 100, 1000)
+	for name, c := range map[string]struct {
+		second string
+		third  bool // the third turn has a known start
+	}{
+		"no figures":      {`{"type":"result","subtype":"success","session_id":"s"}` + "\n", false},
+		"a model without": {strings.Replace(resultLine("s", 200, 2000), `"outputTokens":5`, `"inputTokens":5`, 1), false},
+		"unreadable":      {strings.Replace(resultLine("s", 200, 2000), `"duration_api_ms":2000`, `"duration_api_ms":"x"`, 1), false},
+		"smaller totals":  {resultLine("s", 50, 500), true},
+		"another session": {resultLine("other", 200, 2000), false},
+		"a failed turn":   {strings.Replace(resultLine("s", 200, 2000), `"is_error":false`, `"is_error":true`, 1), true},
+		"an aborted turn": {strings.Replace(resultLine("s", 200, 2000), `"success"`, `"error_during_execution"`, 1), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := startScripted(t)
+			wantUsage(t, "first", turnUsage(t, r, "turn-1", first), 100, 1000)
+			if got := turnUsage(t, r, "turn-2", c.second); got != nil {
+				t.Fatalf("second: %+v", got)
+			}
+			got := turnUsage(t, r, "turn-3", resultLine("s", 300, 3000))
+			if !c.third {
+				if got != nil {
+					t.Fatalf("third: %+v", got)
+				}
+			} else if got == nil {
+				t.Fatal("the third turn was not counted")
+			}
+			wantUsage(t, "fourth", turnUsage(t, r, "turn-4", resultLine("s", 340, 3500)), 40, 500)
+		})
+	}
+	// A version that does not say what is new since the last result leaves the
+	// first turn after a restart open.
+	r := startScripted(t)
+	wantUsage(t, "first", turnUsage(t, r, "turn-1", first), 100, 1000)
+	if err := r.driver.Resume(context.Background(), chattransport.SessionRef{ID: "s"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := turnUsage(t, r, "turn-2", resultLine("s", 200, 2000)); got != nil {
+		t.Fatalf("after the restart: %+v", got)
+	}
+	wantUsage(t, "next", turnUsage(t, r, "turn-3", resultLine("s", 230, 2300)), 30, 300)
 }
 
 func TestDriverSelector(t *testing.T) {

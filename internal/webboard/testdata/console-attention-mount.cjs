@@ -520,6 +520,153 @@ test("a changed result during the confirmation refresh stops submission", async 
   assert.ok(!p.button("Accept task"));
 });
 
+// ---- the delivery card.
+
+const intake = {op: "run/goal.intake", target: {kind: "run", id: "RUN-1"}, runId: "RUN-1", attemptId: "goal", revision: 7, token: "intake"};
+const merged = (task, extra) => ({task, title: "Title of " + task, state: "merged", result, diffId: "diff/" + task, ...extra});
+function delivery(tasks, choices = [["from-you.decide", "allow", "Deliver"], ["from-you.decide", "deny", "Not now"]]) {
+  const p = page();
+  p.frame.currentRunId = "RUN-1";
+  p.frame.decision = {kind: "delivery", title: "Deliver to main", summary: "What changed · 2 files changed", revision: "d1",
+    choices: choices.map(([id, value, label]) => ({id, value, label}))};
+  p.frame.act.tokens = Object.fromEntries(choices.map(([id, value]) => ["choice:" + id + "/" + value, id + value]));
+  p.frame.inbox = {lines: ["Deliver to main"]};
+  p.frame.console.attention.remaining = 0;
+  p.frame.settingsActions.capabilities = [
+    {...intake, op: "run/goal.amend.propose", attemptId: "amend", token: "amend"}, intake];
+  p.env.read = path => path.includes("/page?") ? reply({text: "diff --git a/a.py b/a.py\n@@ -1 +1 @@\n-old\n+new " + path.split("%2F")[1] +
+    "\ndiff --git a/b.py b/b.py\n@@ -0,0 +1 @@\n+second"}) : reply({run: "RUN-1", tasks});
+  p.labels = () => p.slot.querySelector(".ca-actions").children.map(b => b.textContent).join();
+  return p;
+}
+
+test("the delivery card opens what it delivers, task by task and file by file", async () => {
+  const p = delivery([merged("T1"), merged("T2"), merged("T3", {state: "cancelled"}), merged("T4", {diffId: ""}), merged("OLD-RUN/T1")]);
+  p.show();
+  await p.ready();
+  assert.deepEqual(p.reads, ["/api/details?run=RUN-1"]);
+  assert.equal(p.labels(), "Open diff,Deliver,Not now,Ask for changes");
+  assert.equal(p.button("Deliver").className, "ca-primary");
+  assert.equal(p.button("Open diff").className, "");
+  p.card().focus();
+  p.button("Open diff").click();
+  await settle();
+  assert.equal(p.reads.at(-1), "/api/details/page?id=diff%2FT1");
+  assert.match(p.slot.textContent, /Each task's own changes, as handed in/);
+  const code = () => p.slot.querySelector(".ca-code");
+  assert.equal(code().querySelector(".ca-add").textContent, "+new T1\n");
+  assert.equal(code().querySelector(".ca-del").textContent, "-old\n");
+  assert.equal(p.env.document.activeElement, p.button("a.py"));
+  p.button("b.py").click();
+  assert.equal(code().querySelector(".ca-add").textContent, "+second\n");
+  const pick = p.slot.querySelector(".ca-tasks");
+  assert.equal(pick.children.map(o => o.textContent).join("|"), "T1 · Title of T1|T2 · Title of T2");
+  pick.focus();
+  pick.value = "1";
+  pick.onchange();
+  await settle();
+  assert.equal(code().querySelector(".ca-add").textContent, "+new T2\n");
+  assert.equal(p.slot.querySelector(".ca-tasks").value, "1");
+  assert.equal(p.env.document.activeElement, p.slot.querySelector(".ca-tasks"));
+  // Delivery can still be answered beside the open diff.
+  p.env.post = () => reply({status: "started", text: "Delivering."});
+  p.button("Deliver").click();
+  await settle();
+  assert.deepEqual([p.posts[0].choice, p.posts[0].value, p.posts[0].cardRevision], ["from-you.decide", "allow", "d1"]);
+});
+
+test("a set-aside delivery shows the same, and evidence of another run is not used", async () => {
+  const p = delivery([merged("T1")], [["delivery.show", "", "Show delivery actions"]]);
+  p.show();
+  await p.ready();
+  assert.equal(p.labels(), "Open diff,Show delivery actions,Ask for changes");
+  p.button("Open diff").click();
+  await settle();
+  assert.match(p.slot.textContent, /The task's changes, as handed in/);
+  assert.ok(!p.slot.querySelector(".ca-tasks"));
+  for (const change of [
+    q => { q.env.read = () => reply({run: "RUN-2", tasks: [merged("T1")]}); },
+    q => { q.env.read = () => reply({}, 404); },
+    q => { delete q.frame.currentRunId; },
+    q => { q.frame.settingsActions.capabilities = [{...intake, runId: "RUN-2", target: {kind: "run", id: "RUN-2"}}]; q.env.read = () => reply({}, 404); }
+  ]) {
+    const q = delivery([merged("T1")]);
+    change(q);
+    q.show();
+    await q.ready();
+    assert.ok(q.button("Deliver"));
+    assert.ok(!q.button("Open diff"));
+    if (!q.frame.currentRunId || q.frame.settingsActions.capabilities.length === 1) assert.ok(!q.button("Ask for changes"));
+  }
+});
+
+test("asking for changes sends the reason to the Marshal and delivers nothing", async () => {
+  const p = delivery([merged("T1")]);
+  p.show();
+  await p.ready();
+  p.button("Ask for changes").click();
+  const note = p.slot.all("textarea")[0];
+  assert.equal(p.env.document.activeElement, note);
+  note.value = "   ";
+  p.button("Send").click();
+  await settle();
+  assert.deepEqual(p.posts, [], "an empty reason was sent");
+  note.value = "Add a --version option ";
+  note.oninput();
+  let receipt;
+  p.env.post = body => {
+    if (body.preview) return reply({status: "preview", confirmation: {nonce: "n"}});
+    receipt = {requestId: body.requestId, status: "applied", result: "Sent to the Marshal."};
+    return reply(receipt);
+  };
+  p.env.read = () => reply(receipt);
+  p.button("Send").click();
+  await settle();
+  p.button("Confirm").click();
+  await p.ready();
+  assert.equal(p.posts.length, 2);
+  for (const body of p.posts) {
+    assert.deepEqual([body.op, body.runId, body.attemptId, body.revision, body.token], ["run/goal.intake", "RUN-1", "goal", 7, "intake"]);
+    assert.deepEqual({...body.payload}, {text: "Do not deliver this result yet. It needs changes first: Add a --version option"});
+  }
+  assert.match(p.slot.textContent, /Sent to the Marshal\. Nothing is delivered until you choose Deliver\./);
+  // The card is still the owner's to answer.
+  p.env.post = () => reply({status: "started"});
+  p.button("Deliver").click();
+  await settle();
+  assert.equal(p.posts.at(-1).choice, "from-you.decide");
+});
+
+test("a card that leaves takes its open question with it", async () => {
+  const p = linked();
+  p.env.Element.prototype.cloneNode = function () {
+    const copy = new p.env.Element(this.tag);
+    copy.append(...this.children.map(c => c.cloneNode()));
+    copy.text = this.text;
+    return copy;
+  };
+  p.env.post = () => reply({status: "preview", confirmation: {digest: "checked"}});
+  p.show();
+  await p.ready();
+  p.button("Accept task").click();
+  await p.ready();
+  const confirm = p.button("Confirm");
+  assert.ok(confirm);
+  p.card().offsetHeight = 100;
+  p.frame.console.attention = {kind: "owner", remaining: 0};
+  p.frame.nowLine.fromYou = "Something else";
+  p.show();
+  const gone = p.slot.querySelector(".ca-ghost");
+  assert.ok(gone, "the old card did not leave");
+  assert.equal(confirm.isConnected, false);
+  assert.equal(p.slot.querySelectorAll(".ca-card").length, 1);
+  assert.match(p.card().textContent, /Something else/);
+  confirm.click();
+  gone.all("button").forEach(b => b.click());
+  await p.ready();
+  assert.equal(p.posts.length, 1);
+});
+
 // ---- browser notices.
 function notifying(permission = "granted", stored = "on") {
   const p = page(), {env} = p, storage = new Map(stored ? [["marshal-board-notify", stored]] : []);

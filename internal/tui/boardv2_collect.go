@@ -24,6 +24,7 @@ func (w *Workspace) boardV2() vm.Board {
 	w.collectV2CardsFrom(&b, in)
 	w.collectV2System(&b)
 	w.collectV2MarshalSays(&b)
+	w.settleReply(&b, in)
 	b.Ready.SessionLabel = firstNonEmpty(strings.ToUpper(settings.workMode), sessionLabel)
 	readiness, probed := w.executionReadiness()
 	applyReadiness(&b, readiness, probed)

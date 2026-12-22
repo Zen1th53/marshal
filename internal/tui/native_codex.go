@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,14 +14,17 @@ import (
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
+	"github.com/Zen1th53/marshal/internal/workerterminal"
 )
 
 // StartWithNativeCodex opens the native session after terminal ownership has
@@ -1073,4 +1077,1218 @@ func newPeerHistoryWatch(peer, root string) (*nativeHistoryWatch, error) {
 	watch := newNativeHistoryWatch(dir, root)
 	watch.claude = peer == "claude"
 	return watch, nil
+}
+
+// inferStateFromTitle inspects the pane title for state hints when OSC 7501 is absent.
+func inferStateFromTitle(title string) string {
+	low := strings.ToLower(title)
+	switch {
+	case strings.Contains(low, "blocked") || strings.Contains(low, "waiting") || strings.Contains(low, "ask"):
+		return "blocked"
+	case strings.Contains(low, "done") || strings.Contains(low, "completed") || strings.Contains(low, "success"):
+		return "done"
+	case strings.Contains(low, "error") || strings.Contains(low, "failed"):
+		return "error"
+	case strings.Contains(low, "idle"):
+		return "idle"
+	default:
+		return "working"
+	}
+}
+
+// hostRelayCommand is the command a hosting pane runs to show the terminal
+// behind socket.
+func hostRelayCommand(ctx context.Context, socket string) ([]string, error) {
+	relay, err := app.TrustedTerminalRelayBinary()
+	if err != nil {
+		return nil, err
+	}
+	argv := []string{relay, "STDIO,raw,echo=0", "UNIX-CONNECT:" + socket}
+	if view, ok := ctx.Value(taskRelayViewKey{}).(taskRelayView); ok {
+		// A governed task can host more than one process; retain all relay output.
+		path := filepath.Join(view.root, statepath.DirName, "evidence", view.id+"-relay-latest.txt")
+		if _, err := os.Stat(path); os.IsNotExist(err) {
+			if _, err := writeRuntimeEvidence(view.root, view.id+"-relay", "", runtimeEvidenceMeta{
+				LaunchID: view.id,
+				Event:    "relay-bootstrap",
+				Source:   "tmux-relay",
+			}); err != nil {
+				return nil, err
+			}
+		} else if err != nil {
+			return nil, err
+		}
+		argv = taskRelayCommand(relay, socket, view.root, view.id)
+	}
+	return argv, nil
+}
+
+// hostNativeTmuxWindow applies input policy before publishing the terminal.
+func (w *Workspace) hostNativeTmuxWindow(ctx context.Context, name, root, socket string, origin nativeLaunchOrigin, paneID ...*string) error {
+	argv, err := hostRelayCommand(ctx, socket)
+	if err != nil {
+		return err
+	}
+	var target string
+	err = tmux.NewOperatorWindow(ctx, w.tmuxSession, name, root, argv, &target)
+	if err != nil {
+		return err
+	}
+	if err := tmux.SetWindowOption(ctx, target, "remain-on-exit", "on"); err != nil {
+		_ = tmux.KillPane(context.Background(), target)
+		return err
+	}
+	if err := tmux.SetPaneReadOnly(ctx, target, origin.ReadOnly(false)); err != nil {
+		_ = tmux.KillPane(context.Background(), target)
+		return err
+	}
+	if len(paneID) > 0 {
+		*paneID[0] = target
+	}
+	return nil
+}
+
+// runNativeAgentInTmux launches or switches to a native agent in its dedicated tmux window.
+func (w *Workspace) runNativeAgentInTmux(
+	ctx context.Context,
+	origin nativeLaunchOrigin,
+	provider, label, root, binary string,
+	args []string,
+	briefingEnv []string,
+	dir *briefingDir,
+	watch *nativeHistoryWatch,
+	peers []*nativeHistoryWatch,
+	chStream *stream,
+	view *inboxView,
+	briefingNotes []string,
+	isMarshalChat ...bool,
+) (string, error) {
+	isChat := len(isMarshalChat) > 0 && isMarshalChat[0]
+	readOnly := origin.ReadOnly(isChat)
+
+	agentID := provider
+	role := "worker"
+	winName := tmux.WindowName(provider, root)
+	agentLabel := label
+
+	if isChat {
+		agentID = "marshal-chat"
+		role = "marshal-chat"
+		winName = tmux.ChatWindowName(root)
+		agentLabel = "Marshal Chat (" + label + ")"
+	}
+
+	w.tmuxMu.Lock()
+	if w.tmuxActiveWins == nil {
+		w.tmuxActiveWins = make(map[string]*activeTmuxAgent)
+	}
+	existingAgent, exists := w.tmuxActiveWins[agentID]
+	existingAgent = copyAgentLocked(existingAgent)
+	w.tmuxMu.Unlock()
+
+	winExists := false
+	if existingAgent != nil {
+		panes, err := tmux.ListPanes(ctx, w.tmuxSession)
+		if err != nil {
+			return "", err
+		}
+		for _, p := range panes {
+			if p.PaneID == existingAgent.paneID {
+				winExists = true
+				break
+			}
+		}
+	}
+	var operatorArgs []string
+	if original, ok := ctx.Value(nativeRequestedArgsKey{}).([]string); ok {
+		operatorArgs = original
+	}
+	if exists && winExists {
+		requestedArgs := args
+		if original, ok := ctx.Value(nativeRequestedArgsKey{}).([]string); ok {
+			requestedArgs = original
+		}
+		if !isChat && len(requestedArgs) > 0 {
+			return "", fmt.Errorf("Nothing was run: %s already has an active native session; arguments %q cannot be applied to it. Exit that session or stop it with Ctrl+X, then retry the command.", agentLabel, requestedArgs)
+		}
+		if isChat && canonicalNeutralProvider(existingAgent.provider) != canonicalNeutralProvider(provider) {
+			runningProvider := existingAgent.provider
+			if runningProvider == "" {
+				runningProvider = "an unknown provider"
+			}
+			return "", fmt.Errorf("Marshal chat is still running %s. To switch to %s, run /marshal model %s. The existing chat has been left running.", runningProvider, provider, canonicalNeutralProvider(provider))
+		}
+		if isChat && existingAgent.state == "mcp-unavailable" {
+			return "", errors.New("Marshal chat MCP is unavailable. " + chatMCPRepairInstructions)
+		}
+		if existingAgent != nil && existingAgent.state == "unavailable" && !shouldSkipAuthPreflight(operatorArgs, args) {
+			if err := w.preflightProviderAuth(ctx, provider, binary, briefingEnv); err != nil {
+				return "", err
+			}
+			w.tmuxMu.Lock()
+			if current := w.tmuxActiveWins[agentID]; current != nil && current.state == "unavailable" {
+				current.state = "working"
+			}
+			w.tmuxMu.Unlock()
+		}
+		// Only an operator command switches to a surviving window.
+		if !tmuxLaunchInBackground(ctx) {
+			if existingAgent != nil && existingAgent.isJoined {
+				_ = tmux.SelectPane(ctx, existingAgent.paneID)
+			} else {
+				_ = tmux.SelectWindow(ctx, existingAgent.paneID)
+			}
+		}
+		if !isChat {
+			w.tmuxMu.Lock()
+			w.nativeProvider = provider
+			w.tmuxMu.Unlock()
+		}
+		w.updateTmuxStatusLine(ctx)
+		return fmt.Sprintf("Switched to active %s session (tmux window %s). The session continues running. Press F11 to return to MARSHAL.", agentLabel, winName), nil
+	}
+	var home string
+	if isChat && canonicalNeutralProvider(provider) == "codex" {
+		home = codexHomeFromEnv(root, briefingEnv)
+		if home == "" {
+			var err error
+			home, err = w.plannerCodexHome(ctx, provider, root)
+			if err != nil {
+				return "", marshalNotStarted(provider, err)
+			}
+			briefingEnv = plannerCodexEnv(briefingEnv, home)
+		}
+	}
+	if !shouldSkipAuthPreflight(operatorArgs, args) {
+		if err := w.preflightProviderAuth(ctx, provider, binary, briefingEnv); err != nil {
+			dir.remove()
+			return "", err
+		}
+	}
+
+	running := false
+	if !shouldSkipAuthPreflight(operatorArgs, args) {
+		dir = w.denyRootToCodex(provider, root, args, briefingEnv, dir)
+		defer func() {
+			if !running {
+				dir.removeCodexRule()
+			}
+		}()
+	}
+
+	// Resume only the conversation bound to this project.
+	var binding chatBinding
+	var policy marshalChatPolicy
+	if isChat {
+		saved := loadChatBinding(root)
+		policy = w.marshalChatPolicy(ctx)
+		sessionID, historyPath := saved.plannerSessionFor(provider, root, home, policy)
+		if sessionID != "" {
+			// A resumed conversation already carries its history. No launch
+			// appends an opening cue; one left by an earlier version's argv
+			// is dropped rather than sent as a fresh turn.
+			args = append(marshalResumeArgs(provider, sessionID), dropMarshalCue(provider, args)...)
+		}
+		binding = chatBinding{Provider: provider, Binary: binary, Args: args, Env: briefingEnv, SessionID: sessionID, HistoryPath: historyPath, RunID: saved.RunID, Confinement: chatLaunchConfinement(policy, provider, args)}
+		if watch != nil {
+			var err error
+			binding.HistoryBaseline, err = w.prepareChatHistoryWatch(root, watch, sessionID)
+			if err != nil {
+				return "", err
+			}
+		}
+		if err := saveChatBinding(root, binding); err != nil {
+			return "", err
+		}
+	}
+	// The driver owns native worker execution; tmux hosts its terminal relay.
+	var workerHandle *driver.Handle
+	var sessionReference processgroup.Reference
+	var hostedPane string
+	if w.executionHost != nil {
+		request := app.NativeWindowRequest{Root: root, Session: w.tmuxSession, ID: agentID, Name: winName, Provider: provider, Binary: binary, Args: args, Env: briefingEnv, Origin: origin}
+		if isChat {
+			command, err := confineMarshalCommandFor(ctx, provider, root, policy, marshalChatCommand(binary, args))
+			if err != nil {
+				return "", marshalNotStarted(provider, err)
+			}
+			request.Command = command
+		}
+		hosted, err := w.executionHost.NativeTransport().LaunchNativeWindow(ctx, request)
+		if err != nil {
+			return "", err
+		}
+		hostedPane, workerHandle, sessionReference = hosted.Pane, hosted.Handle, hosted.Supervisor
+	} else if isChat {
+		command := marshalChatCommand(binary, args)
+		var err error
+		command, err = confineMarshalCommandFor(ctx, provider, root, policy, command)
+		if err != nil {
+			return "", marshalNotStarted(provider, err)
+		}
+		hostedPane, err = tmux.NewChatWindow(ctx, w.tmuxSession, winName, root, briefingEnv, command)
+		if err != nil {
+			return "", err
+		}
+	} else {
+		host := func(ctx context.Context, socket string) error {
+			return w.hostNativeTmuxWindow(ctx, winName, root, socket, origin, &hostedPane)
+		}
+		if err := resetAgentOutcome(root, agentID); err != nil {
+			return "", err
+		}
+		var err error
+		sessionCtx := workerterminal.WithLifecycle(workerterminal.WithCompletion(workerterminal.WithHost(context.Background(), host), agentCompletion(root, agentID)), func(ref processgroup.Reference) error { sessionReference = ref; return nil })
+		workerHandle, err = driver.LaunchSession(workerterminal.WithSize(sessionCtx, tmuxPaneSize(&hostedPane)), provider, binary, root, args, briefingEnv)
+		if err != nil {
+			return "", fmt.Errorf("launch %s in tmux: %w", agentLabel, err)
+		}
+	}
+
+	// Hosting guarantees must hold before publishing a managed terminal.
+	failHost := func(err error) (string, error) {
+		if workerHandle != nil {
+			_ = (driver.Native{}).Cancel(workerHandle)
+		}
+		_ = tmux.KillPane(context.Background(), hostedPane)
+		return "", err
+	}
+	if err := tmux.SetWindowOption(ctx, hostedPane, "remain-on-exit", "on"); err != nil {
+		return failHost(err)
+	}
+	if !isChat {
+		if err := tmux.SetPaneReadOnly(ctx, hostedPane, readOnly); err != nil {
+			return failHost(err)
+		}
+	}
+
+	// Discover immutable pane ID and PID
+	panes, _ := tmux.ListPanes(ctx, w.tmuxSession)
+	paneID := hostedPane
+	pid := 0
+	pgid := 0
+	windowID := ""
+	for _, p := range panes {
+		if p.PaneID == hostedPane {
+			paneID = p.PaneID
+			windowID = p.WindowID
+			pid = p.PID
+			if pid > 0 {
+				pidVal, pgidVal, err := tmux.PanePIDAndPGID(ctx, paneID)
+				if err == nil {
+					pid, pgid = pidVal, pgidVal
+				} else {
+					pgid = pid
+				}
+			}
+			break
+		}
+	}
+
+	w.bindWorkspaceKeysBestEffort(ctx, paneID, root)
+
+	// Bind provider's F-key and F11 in tmux (for workers only, not chat)
+	if !isChat {
+		fkey := providerFKey(provider)
+		if fkey != "" {
+			_ = tmux.BindWindowKey(ctx, paneID, statepath.Name+"-keys-"+tmux.ProjectHash(root), fkey, "select-window", "-t", paneID)
+		}
+	}
+
+	// Install the return key and its selection hooks before exposing the window.
+	if !tmuxLaunchInBackground(ctx) {
+		if err := tmux.SelectWindow(ctx, paneID); err != nil {
+			return failHost(err)
+		}
+	}
+
+	agentCtx, cancel := context.WithCancel(context.Background())
+	agent := &activeTmuxAgent{
+		id:           agentID,
+		role:         role,
+		provider:     provider,
+		label:        agentLabel,
+		window:       winName,
+		windowID:     windowID,
+		paneID:       paneID,
+		pid:          pid,
+		pgid:         pgid,
+		state:        "working",
+		readOnly:     readOnly,
+		launchOrigin: origin,
+		cancel:       cancel,
+		briefingDir:  dir,
+		doneChan:     make(chan struct{}),
+		binary:       binary,
+		args:         args,
+		env:          briefingEnv,
+		handle:       workerHandle,
+		supervisor:   sessionReference,
+		driver:       driver.Native{},
+	}
+
+	if err := saveAgentRecord(root, w.tmuxSession, agent); err != nil {
+		if workerHandle != nil {
+			_ = agent.driver.Cancel(workerHandle)
+		}
+		return "", err
+	}
+	if isChat {
+		agent.chatStartup = chatStartupHolding
+		agent.sessionID = binding.SessionID
+		agent.historyPath = binding.HistoryPath
+		agent.historyBaseline = binding.HistoryBaseline
+		agent.chatConfinement = binding.Confinement
+		agent.chatWatch = watch
+		_ = w.saveChatBindingForAgent(root, agent)
+	}
+	w.tmuxMu.Lock()
+	w.tmuxActiveWins[agentID] = agent
+	w.tmuxMu.Unlock()
+	running = true
+	if isChat {
+		w.clearChatFailure()
+		w.activateProposalMCP(agent)
+	}
+	w.tmuxMu.Lock()
+	if !isChat {
+		w.nativeProvider = provider
+	}
+	w.tmuxMu.Unlock()
+	w.updateTmuxStatusLine(ctx)
+
+	w.monitorAgent(agentCtx, agent, root, dir, watch, peers, chStream, view)
+
+	msg := fmt.Sprintf("Opened native %s in tmux window %s (view-only mode). Press F11 to return to MARSHAL. Use /takeover to enable typing.", agentLabel, winName)
+	if !readOnly {
+		msg = fmt.Sprintf("Opened native %s in tmux window %s. Press F11 to return to MARSHAL.", agentLabel, winName)
+	}
+	return msg, nil
+}
+
+func (w *Workspace) monitorAgent(
+	agentCtx context.Context,
+	agent *activeTmuxAgent,
+	root string,
+	dir *briefingDir,
+	watch *nativeHistoryWatch,
+	peers []*nativeHistoryWatch,
+	chStream *stream,
+	view *inboxView,
+) {
+	if !w.workers.start(agentCtx, &w.tmuxMonitors, func(agentCtx context.Context) {
+		defer close(agent.doneChan)
+		if agent.role == "marshal-chat" {
+			// A chat that ended for good leaves the dock.
+			defer w.kickDock()
+		}
+		agentCtx = w.tmuxControl.Load().Context(agentCtx)
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		authReported := false
+		var crashes chatCrashLoop
+		launchedAt := time.Now()
+		// A worker's OSC 7501 reports reach MARSHAL only through the pane's
+		// raw output (capture-pane drops them), so the pane is tapped for as
+		// long as it is monitored. The Marshal chat reports to no lane.
+		if agent.role != "marshal-chat" {
+			w.tmuxMu.Lock()
+			pane := agent.paneID
+			w.tmuxMu.Unlock()
+			if pane != "" {
+				defer w.tapPane(agentCtx, pane)()
+			}
+		}
+		// The title heuristic is read every few ticks: it runs a tmux
+		// command, and a monitor runs per agent window.
+		laneTicks := 0
+		trustMoves := 0
+		var titleHeld, lastPublished time.Time
+		var previous liveStatus
+		var lastVisible, lastFrame string
+		var proposals boardChanges
+		var proposalAt time.Time
+		var lastPane string
+		var chatBusy bool
+		for {
+			select {
+			case <-agentCtx.Done():
+				return
+			case <-ticker.C:
+				w.tmuxMu.Lock()
+				snapshot := copyAgentLocked(agent)
+				w.tmuxMu.Unlock()
+				if snapshot.role == "marshal-chat" {
+					watch = snapshot.chatWatch
+					if lastPane != snapshot.paneID {
+						lastPane = snapshot.paneID
+						lastFrame, lastVisible = "", ""
+						titleHeld = time.Time{}
+					}
+				}
+				// Poll syncs
+				if snapshot.role == "marshal-chat" {
+					// The chat's title is Marshal's whether or not the dock
+					// ever runs for it: the provider's OSC or APC strings
+					// (Claude Code's kitty graphics query) never name it.
+					if time.Since(titleHeld) >= chatTitleEvery {
+						titleHeld = time.Now()
+						_ = w.holdMarshalChatTitle(agentCtx, snapshot, w.monitorDockStrip())
+					}
+					// An unsent paste of ours (or of the Board before a
+					// restart) is submitted even when nothing is queued.
+					_, pasted := ownPasteFor(snapshot.paneID)
+					if snapshot.paneID != "" && (pasted || lastFrame == "") && w.leftoverRunning.CompareAndSwap(false, true) {
+						go func(pane string) {
+							defer w.leftoverRunning.Store(false)
+							w.submitOwnLeftover(agentCtx, pane, false)
+						}(snapshot.paneID)
+					}
+					var modified time.Time
+					if info, err := os.Lstat(filepath.Join(root, statepath.DirName, "proposals")); err == nil {
+						modified = info.ModTime()
+					}
+					if proposals.changed(agentCtx, w.store) || modified != proposalAt {
+						proposalAt = modified
+						w.observeMarshalProposalFiles(root)
+					}
+					// Steps the Marshal's MCP child logged for the tools it
+					// serves itself reach the Board's steps pane here.
+					if w.stepsLog().refresh() {
+						w.guard.activity.Store(true)
+						w.requestRepaint()
+					}
+					// A published draft must never wait for a relaunch: if no
+					// watcher is importing it, start one (a no-op while running).
+					if marshalDraftReady(root) {
+						w.ensureMarshalDraftWatch(root, snapshot.provider, snapshot.runID)
+					}
+				}
+				if watch != nil && capturesLive(snapshot.provider) {
+					if ran, _ := watch.syncLive(agentCtx, snapshot.historyPath); ran && snapshot.role == "marshal-chat" {
+						w.requestRepaint()
+					}
+				}
+				for _, pw := range peers {
+					_, _ = pw.syncLive(agentCtx, "")
+				}
+				if chStream != nil && view != nil {
+					_ = refreshInboxView(root, view, chStream)
+				}
+				if view != nil {
+					status := liveStatus{Delivered: view.Count()}
+					laneTicks++
+					if st, ok := w.paneStatusOf(snapshot.paneID); ok && snapshot.paneID != "" {
+						// The worker's own report wins over the title.
+						status.State, status.LastAction = st.State, st.laneLast()
+					} else if snapshot.paneID != "" && snapshot.role != "marshal-chat" && laneTicks%5 == 1 {
+						// The Marshal chat's title is Marshal's own strip
+						// (holdChatPaneTitle), not the provider's state.
+						if status.State == "" {
+							if title, err := tmux.GetPaneTitle(agentCtx, snapshot.paneID); err == nil && title != "" {
+								status.LastAction = title
+								status.State = inferStateFromTitle(title)
+							}
+						}
+					}
+					if status != previous || time.Since(lastPublished) >= 30*time.Second {
+						previous, lastPublished = status, time.Now()
+						status.LastSync = lastPublished.UTC()
+						_ = writeLiveStatus(root, snapshot.provider, status)
+					}
+				}
+
+				// Check whether pane is dead
+				dead, exitCode, err := tmux.PaneDeadStatus(agentCtx, snapshot.paneID)
+				// A clean exit of a pane that still exists is the operator
+				// leaving the Marshal chat (e.g. /exit); a crash restarts it.
+				closedByOperator := err == nil && dead && exitCode == 0
+				if err != nil {
+					// Resolve absence by immutable identity, including renamed windows.
+					panes, listErr := tmux.ListPanes(agentCtx, w.tmuxSession)
+					missing := listErr == nil
+					for _, p := range panes {
+						if p.PaneID == snapshot.paneID {
+							missing = false
+							break
+						}
+					}
+					if missing && snapshot.role != "marshal-chat" {
+						if err := w.retainAndCloseAgent(agentCtx, agent, root, "closed externally"); err != nil {
+							w.RecordActivity(err.Error())
+							continue
+						}
+						if dir != nil {
+							dir.remove()
+						}
+						w.updateTmuxStatusLine(context.Background())
+						return
+					}
+					if missing {
+						dead = true
+					}
+				}
+
+				if snapshot.handle != nil {
+					select {
+					case <-snapshot.handle.Done():
+						dead = true
+						record, _, _ := snapshot.handle.Outcome()
+						exitCode = record.ExitCode
+					default:
+						dead = false
+					}
+				}
+				if snapshot.handle == nil && snapshot.role != "marshal-chat" {
+					if data, readErr := os.ReadFile(agentOutcomePath(root, snapshot.id)); readErr == nil && json.Unmarshal(data, &exitCode) == nil {
+						dead = true
+					} else if snapshot.supervisor.PID > 0 {
+						// A relay exit cannot certify worker success. If the pinned
+						// supervisor vanished without a result, retain an unknown failure.
+						alive, identityErr := processgroup.RunningReference(snapshot.supervisor)
+						// Completion publishes the outcome before closing the relay.
+						// A reaped supervisor alone does not mean publication failed.
+						dead = dead && identityErr == nil && !alive
+						exitCode = -1
+					}
+				}
+				if dead {
+					if snapshot.role == "marshal-chat" {
+						lastFrame, lastVisible, lastPane = "", "", ""
+						chatBusy = false
+						w.tmuxMu.Lock()
+						agent.state = "restarting"
+						startup := agent.chatStartup
+						agent.chatStartup = chatStartupDone
+						w.tmuxMu.Unlock()
+						if startup != chatStartupDone {
+							w.RecordActivity(chatStartupDropped)
+						}
+						w.requestRepaint()
+						_ = w.holdMarshalChatTitle(agentCtx, snapshot, w.dockStripNow())
+					}
+					// Final sync
+					if watch != nil {
+						_ = watch.sync()
+					}
+					for _, pw := range peers {
+						_ = pw.sync()
+					}
+					if isAuthLoginSubcommand(snapshot.args) && exitCode == 0 {
+						w.providerSignInCompleted(snapshot.provider)
+					}
+
+					authExit := authReported
+					if !authExit && !closedByOperator && exitCode != 0 && time.Since(launchedAt) <= cliAuthExitWindow && !shouldSkipAuthPreflight(nil, snapshot.args) {
+						// The CLI's own failure to start or sign in: a non-zero
+						// exit soon after launch, with its own error output.
+						if snapshot.handle != nil {
+							_, authExit = cliLaunchAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, snapshot.handle)
+						}
+						if !authExit && snapshot.paneID != "" {
+							if paneText, capErr := tmux.CapturePane(agentCtx, snapshot.paneID); capErr == nil && confirmedChatAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, paneText) {
+								authExit = true
+							}
+						}
+					}
+
+					if snapshot.role == "marshal-chat" {
+						if agentCtx.Err() != nil {
+							return
+						}
+						// Drain the old group before retirement or recovery can
+						// discard its identity. This includes a reaped leader.
+						if err := w.stopTmuxChatGroup(agentCtx, snapshot); err != nil {
+							if agentCtx.Err() != nil {
+								return
+							}
+							w.logTUIError("stop exited Marshal chat group", err)
+							continue
+						}
+						w.tmuxMu.Lock()
+						if agent.pid == snapshot.pid && agent.pgid == snapshot.pgid {
+							agent.pgid = 0
+						}
+						w.tmuxMu.Unlock()
+						w.returnFromExitedAgent(agentCtx, snapshot)
+						if closedByOperator {
+							if err := w.retainAndCloseAgent(agentCtx, agent, root, "closed by operator"); err != nil {
+								w.RecordActivity(err.Error())
+								continue
+							}
+							w.RecordActivity(marshalChatClosedMessage(root, w.manualPlanningVisible()))
+							// The Board must not go on as if a chat existed: one
+							// line says it ended and how to start it again, until
+							// a chat starts (clearChatFailure).
+							w.setChatEnded()
+							w.updateTmuxStatusLine(context.Background())
+							return
+						}
+						if snapshot.state == "mcp-unavailable" {
+							if err := w.retainAndCloseAgent(agentCtx, agent, root, "failed"); err != nil {
+								w.RecordActivity(err.Error())
+								continue
+							}
+							w.chatMCPRecoveryFailed(root, errors.New("the unrecovered chat exited"))
+							return
+						}
+						reason := marshalPaneFailure(agentCtx, snapshot.paneID, snapshot.provider, exitCode)
+						if authExit {
+							if err := w.retainAndCloseAgent(agentCtx, agent, root, "failed"); err != nil {
+								w.RecordActivity(err.Error())
+								continue
+							}
+							if dir != nil {
+								dir.remove()
+							}
+							w.markProviderAuthUnavailable(snapshot.provider, providerNotSignedInMessage(snapshot.provider))
+							w.setChatFailure(reason)
+							w.updateTmuxStatusLine(context.Background())
+							return
+						}
+						delay, retry := crashes.exited(time.Since(launchedAt))
+						if retry {
+							select {
+							case <-time.After(delay):
+							case <-agentCtx.Done():
+								return
+							}
+							err := w.restartMarshalChat(agentCtx, agent, root)
+							if err == nil {
+								launchedAt = time.Now()
+								w.updateTmuxStatusLine(context.Background())
+								continue
+							}
+							if agentCtx.Err() != nil {
+								return
+							}
+							reason += ". Restart failed: " + err.Error()
+						}
+						w.tmuxMu.Lock()
+						agent.state = "failed"
+						w.tmuxMu.Unlock()
+						w.revokeProposalMCP(agent)
+						w.tmuxMu.Lock()
+						failedAgent, session := copyAgentLocked(agent), w.tmuxSession
+						w.tmuxMu.Unlock()
+						if err := saveAgentRecord(root, session, failedAgent); err != nil {
+							w.RecordActivity(err.Error())
+						}
+						w.setChatFailure(reason)
+						_ = w.holdMarshalChatTitle(agentCtx, snapshot, w.dockStripNow())
+						w.updateTmuxStatusLine(context.Background())
+						return
+					}
+
+					w.returnFromExitedAgent(agentCtx, snapshot)
+
+					state := "done"
+					if exitCode != 0 {
+						state = "failed"
+					}
+					if snapshot.runID != "" {
+						alertMsg := snapshot.label + " worker " + state + "."
+						if authExit {
+							alertMsg = providerNotSignedInMessage(snapshot.provider)
+						}
+						if err := w.deliverEgressAlert(app.EgressAlert{RunID: snapshot.runID, ParentRunID: snapshot.runID, TaskID: snapshot.taskID, Worker: snapshot.provider, Kind: "worker " + state, State: state, Message: alertMsg}); err != nil {
+							w.RecordActivity(err.Error())
+						}
+					}
+					if err := w.retainAndCloseAgent(context.Background(), agent, root, state); err != nil {
+						w.RecordActivity(err.Error())
+						continue
+					}
+					if dir != nil {
+						dir.remove()
+					}
+					if authExit {
+						w.markProviderAuthUnavailable(snapshot.provider, providerNotSignedInMessage(snapshot.provider))
+					} else {
+						w.RecordActivity(fmt.Sprintf("%s session ended (exit %d). Output saved to evidence.", snapshot.label, exitCode))
+					}
+					w.updateTmuxStatusLine(context.Background())
+					return
+				}
+
+				// The provider's first screen may be its folder-trust
+				// prompt: its highlight must not sit on the choice that
+				// exits (default edition). It is looked for in the frame
+				// this tick captures anyway, so the look adds no tmux
+				// command to a monitor that runs per agent window.
+				trustDue := snapshot.role != "marshal-chat" && trustMoves == 0 && time.Since(launchedAt) < trustWindow && snapshot.paneID != ""
+				if snapshot.paneID != "" && (snapshot.role == "marshal-chat" || !shouldSkipAuthPreflight(nil, snapshot.args)) {
+					capture := tmux.CaptureVisiblePane
+					if snapshot.role == "marshal-chat" {
+						// The same one capture, styled: it also tells the Board
+						// whether the chat has a dialog or a clear input box.
+						capture = func(ctx context.Context, _ string) (string, error) {
+							return w.captureChatStartup(ctx, agent, &lastFrame)
+						}
+					}
+					if visible, capErr := capture(agentCtx, snapshot.paneID); capErr == nil {
+						if visible == lastVisible && !trustDue {
+							continue
+						}
+						lastVisible = visible
+						if snapshot.role == "marshal-chat" {
+							busy := chatBusyNearPrompt(visible)
+							if busy || chatBusy {
+								w.guard.activity.Store(true)
+							}
+							chatBusy = busy
+							visible = StripANSI(visible)
+						}
+						if trustDue && moveTrustHighlightIn(agentCtx, snapshot.paneID, visible) {
+							trustMoves++
+						}
+						if statusConfirmedAuthFailure(agentCtx, snapshot.provider, snapshot.binary, snapshot.env, visible) {
+							if !authReported {
+								authReported = true
+								w.tmuxMu.Lock()
+								if agent.state != "unavailable" {
+									agent.state = "unavailable"
+								}
+								w.tmuxMu.Unlock()
+								w.markProviderAuthUnavailable(snapshot.provider, providerNotSignedInMessage(snapshot.provider))
+							}
+						} else if authReported {
+							authReported = false
+							w.tmuxMu.Lock()
+							if agent.state == "unavailable" {
+								agent.state = "working"
+							}
+							w.tmuxMu.Unlock()
+							w.clearProviderAuthUnavailable(snapshot.provider)
+						}
+					}
+				} else if trustDue && moveTrustHighlight(agentCtx, snapshot.paneID) {
+					// A window whose screen is not captured above (a
+					// provider's own login or help) is captured for the look.
+					trustMoves++
+				}
+
+			}
+		}
+	}) {
+		close(agent.doneChan)
+	}
+}
+
+func marshalPaneFailure(ctx context.Context, pane, provider string, exitCode int) string {
+	paneText, _ := tmux.CapturePaneJoined(ctx, pane)
+	return chatExitReason(provider, StripANSI(paneText), exitCode)
+}
+
+// chatExitReason says why a chat ended, from the last line its CLI wrote.
+func chatExitReason(provider, paneText string, exitCode int) string {
+	reason := fmt.Sprintf("Marshal chat failed (exit %d)", exitCode)
+	if line := chattransport.LastDiagnosticLine(paneText); line != "" {
+		if refusal := app.EngineBoundaryRefusal(provider, line, ""); refusal != "" {
+			return "The Marshal chat could not start: " + refusal
+		}
+		reason += ": " + line
+	}
+	return reason
+}
+
+// Evaluate focus in tmux itself so navigation cannot race a query followed by
+// an unconditional select. A failed/missing target never steals focus.
+func (w *Workspace) returnFromExitedAgent(ctx context.Context, agent *activeTmuxAgent) {
+	if agent.role != "marshal-chat" && agent.launchOrigin != nativeLaunchOperator {
+		return
+	}
+	w.tmuxMu.Lock()
+	session, control := w.tmuxSession, w.tmuxMarshalWinID
+	if control == "" {
+		control = w.tmuxMarshalWin
+	}
+	w.tmuxMu.Unlock()
+	if session == "" || control == "" || agent.windowID == "" || agent.windowID == control {
+		return
+	}
+	_, _ = tmux.RunCommand(ctx, "if-shell", "-t", tmux.SessionWindow(session, agent.windowID), "-F", "#{window_active}", fmt.Sprintf("select-window -t %q", tmux.SessionWindow(session, control)))
+}
+
+// StopAllWorkers terminates all worker agent windows and process groups while keeping MARSHAL intact.
+// Decision 9: One key stops all workers but never the Marshal (and never the Marshal planning chat).
+func (w *Workspace) StopAllWorkers(ctx context.Context) string {
+	w.cancelGovernedDispatches()
+	w.governedDispatchWG.Wait()
+	if !w.isTmuxActive() {
+		return "No active tmux session."
+	}
+	w.tmuxMu.Lock()
+	if len(w.tmuxActiveWins) == 0 {
+		w.tmuxMu.Unlock()
+		return "No active worker sessions to stop."
+	}
+
+	var targets []*activeTmuxAgent
+	for _, agent := range w.tmuxActiveWins {
+		if agent.role != "marshal-chat" {
+			targets = append(targets, agent)
+		}
+	}
+	w.tmuxMu.Unlock()
+
+	var stopped []string
+	root := w.workDir
+	if w.runtime != nil && w.runtime.ProjectRoot() != "" {
+		root = w.runtime.ProjectRoot()
+	}
+
+	var failures []string
+	for _, agent := range targets {
+		if err := w.stopAgent(agent); err != nil {
+			failures = append(failures, agent.label+": "+err.Error())
+			continue
+		}
+		if err := w.retainAndCloseAgent(ctx, agent, root, "stopped by operator"); err != nil {
+			failures = append(failures, err.Error())
+			continue
+		}
+		if agent.cancel != nil {
+			agent.cancel()
+		}
+		if agent.doneChan != nil {
+			select {
+			case <-agent.doneChan:
+			case <-ctx.Done():
+				return "Worker stop cancelled while waiting for monitor: " + ctx.Err().Error()
+			}
+		}
+		if agent.briefingDir != nil {
+			agent.briefingDir.remove()
+		}
+		stopped = append(stopped, agent.label)
+	}
+	if len(failures) > 0 {
+		return "Worker stop/evidence failures; terminals retained: " + strings.Join(failures, "; ")
+	}
+
+	// Update status line
+	w.updateTmuxStatusLine(ctx)
+
+	if len(stopped) == 0 {
+		return "No active worker sessions to stop. MARSHAL remains active."
+	}
+	return fmt.Sprintf("Stopped all worker sessions (%s). MARSHAL remains active.", strings.Join(stopped, ", "))
+}
+
+func (w *Workspace) activeWorkerAgentLocked() *activeTmuxAgent {
+	if w.nativeProvider != "" {
+		if a, ok := w.tmuxActiveWins[w.nativeProvider]; ok && a.role != "marshal-chat" {
+			return a
+		}
+	}
+	for _, a := range w.tmuxActiveWins {
+		if a.role != "marshal-chat" {
+			return a
+		}
+	}
+	return nil
+}
+
+// handleViewCommand implements the /view command family.
+func (w *Workspace) handleViewCommand(ctx context.Context, args []string) (string, error) {
+	// The Board and the classic screen are this terminal's own views and
+	// need no tmux; nor does the native chat.
+	if len(args) >= 1 && strings.EqualFold(args[0], "chat") {
+		return w.handleViewChat(ctx, args[1:])
+	}
+	if len(args) == 1 {
+		switch view := strings.ToLower(args[0]); view {
+		case "console", "board", "classic":
+			return w.selectTerminalView(ctx, view)
+		}
+	}
+	if !w.isTmuxActive() {
+		return "View commands require MARSHAL to run inside tmux.", nil
+	}
+	if len(args) == 0 {
+		return "Usage: /view [board | classic | console | chat [native|tmux] | focus | side-by-side | worker | show <agent> | hide | follow | readonly | takeover]", nil
+	}
+
+	sub := strings.ToLower(args[0])
+	switch sub {
+	case "focus", "marshal":
+		// Break any joined panes back out into their windows so only Marshal is visible
+		joined := w.joinedWorkers()
+		w.tmuxMu.Lock()
+		mWin := w.marshalTarget()
+		mPane := w.tmuxMarshalPaneID
+		w.tmuxMu.Unlock()
+		if err := w.breakJoinedPanes(ctx, joined); err != nil {
+			return "", err
+		}
+
+		_ = tmux.SelectWindow(ctx, mWin)
+		if mPane != "" {
+			_ = tmux.SelectPane(ctx, mPane)
+		}
+		return "View: showing only MARSHAL (focus).", nil
+
+	case "side-by-side", "split":
+		w.tmuxMu.Lock()
+		active := copyAgentLocked(w.activeWorkerAgentLocked())
+		w.tmuxMu.Unlock()
+		if active == nil {
+			return "No active worker session to show side-by-side.", nil
+		}
+		target := w.marshalTarget()
+		if err := tmux.JoinPane(ctx, active.paneID, target, true); err != nil {
+			return "", fmt.Errorf("show side-by-side: %w", err)
+		}
+		w.tmuxMu.Lock()
+		if current := w.tmuxActiveWins[active.id]; current != nil {
+			current.isJoined = true
+		}
+		w.tmuxMu.Unlock()
+		return fmt.Sprintf("View: showing MARSHAL and %s side-by-side.", active.label), nil
+
+	case "worker", "active":
+		w.tmuxMu.Lock()
+		active := copyAgentLocked(w.activeWorkerAgentLocked())
+		w.tmuxMu.Unlock()
+		if active == nil {
+			return "No active worker session.", nil
+		}
+		if active.isJoined {
+			if err := tmux.SelectPane(ctx, active.paneID); err != nil {
+				return "", err
+			}
+		} else {
+			if err := tmux.SelectWindow(ctx, active.paneID); err != nil {
+				return "", err
+			}
+		}
+		return fmt.Sprintf("View: showing active worker %s. Press F11 to return to MARSHAL.", active.label), nil
+
+	case "show":
+		if len(args) < 2 {
+			return "Usage: /view show <agent>  (e.g. codex, claude, opencode, agy, chat, marshal)", nil
+		}
+		targetAgent := strings.ToLower(args[1])
+		switch targetAgent {
+		case "marshal":
+			_ = tmux.SelectWindow(ctx, w.marshalTarget())
+			return "View: showing MARSHAL.", nil
+		case "chat":
+			w.tmuxMu.Lock()
+			chatAgent, exists := w.tmuxActiveWins["marshal-chat"]
+			chatAgent = copyAgentLocked(chatAgent)
+			w.tmuxMu.Unlock()
+			if exists && w.dockedChat() == chatAgent.paneID {
+				_ = tmux.SelectPane(ctx, chatAgent.paneID)
+				return "View: Marshal Chat focused beside the Board. Press F11 to return to the Board.", nil
+			}
+			if exists {
+				_ = tmux.SelectWindow(ctx, chatAgent.paneID)
+				return "View: showing Marshal Chat. Press F11 to return to MARSHAL.", nil
+			}
+			return "No active Marshal Chat session.", nil
+		case "codex", "claude", "opencode", "agy", "antigravity":
+			norm := targetAgent
+			if norm == "agy" {
+				norm = "antigravity"
+			}
+			w.tmuxMu.Lock()
+			agent, exists := w.tmuxActiveWins[norm]
+			if exists {
+				w.nativeProvider = agent.provider
+			}
+			agent = copyAgentLocked(agent)
+			w.tmuxMu.Unlock()
+			if exists {
+				if agent.isJoined {
+					_ = tmux.SelectPane(ctx, agent.paneID)
+				} else {
+					_ = tmux.SelectWindow(ctx, agent.paneID)
+				}
+				return fmt.Sprintf("View: showing %s. Press F11 to return to MARSHAL.", agent.label), nil
+			}
+			cmd := "/" + targetAgent
+			resp, err := w.cmd.Handle(ctx, cmd)
+			if err != nil {
+				return "", err
+			}
+			return resp, nil
+		default:
+			return fmt.Sprintf("Unknown agent %q. Available: codex, claude, opencode, agy, chat, marshal", targetAgent), nil
+		}
+
+	case "hide", "others":
+		joined := w.joinedWorkers()
+		w.tmuxMu.Lock()
+		mWin := w.marshalTarget()
+		w.tmuxMu.Unlock()
+		if err := w.breakJoinedPanes(ctx, joined); err != nil {
+			return "", err
+		}
+		_ = tmux.SelectWindow(ctx, mWin)
+		return "View: hidden other panes, MARSHAL focused.", nil
+
+	case "follow", "follow-active":
+		w.tmuxMu.Lock()
+		w.tmuxFollowActive = !w.tmuxFollowActive
+		state := w.tmuxFollowActive
+		w.tmuxMu.Unlock()
+		return fmt.Sprintf("View: follow-active is now %v.", state), nil
+
+	case "readonly", "view-only":
+		w.tmuxMu.Lock()
+		active := copyAgentLocked(w.activeWorkerAgentLocked())
+		w.tmuxMu.Unlock()
+		if active == nil {
+			return "No active worker session.", nil
+		}
+		if err := tmux.SetPaneReadOnly(ctx, active.paneID, true); err != nil {
+			return "", err
+		}
+		w.tmuxMu.Lock()
+		if current := w.tmuxActiveWins[active.id]; current != nil {
+			current.readOnly = true
+		}
+		w.tmuxMu.Unlock()
+		return fmt.Sprintf("View: %s pane set to view-only.", active.label), nil
+
+	case "takeover":
+		return w.handleTakeoverCommand(ctx)
+
+	default:
+		return "Usage: /view [board | classic | console | chat [native|tmux] | focus | side-by-side | worker | show <agent> | hide | follow | readonly | takeover]", nil
+	}
+}
+
+// handleTakeoverCommand enables input in the active worker pane.
+func (w *Workspace) handleTakeoverCommand(ctx context.Context, args ...string) (string, error) {
+	if !w.isTmuxActive() {
+		return "Takeover requires MARSHAL to run inside tmux.", nil
+	}
+	// Reject missing identities before issuing even a read-only tmux query.
+	w.tmuxMu.Lock()
+	hasTarget := false
+	for _, a := range w.tmuxActiveWins {
+		if a.role != "marshal-chat" && a.launchOrigin != nativeLaunchOperator && strings.TrimSpace(a.paneID) != "" && (len(args) == 0 || a.id == args[0]) {
+			hasTarget = true
+			break
+		}
+	}
+	w.tmuxMu.Unlock()
+	if !hasTarget {
+		return "", errors.New("select a worker pane or use /takeover <agent>; worker must have a pane target")
+	}
+	selected, _ := tmux.RunCommand(ctx, "display-message", "-p", "-t", tmux.ExactSession(w.tmuxSession)+":", "#{pane_id}")
+	w.tmuxMu.Lock()
+	var active *activeTmuxAgent
+	var candidates []*activeTmuxAgent
+	for _, a := range w.tmuxActiveWins {
+		if a.role == "marshal-chat" || a.launchOrigin == nativeLaunchOperator {
+			continue
+		}
+		if len(args) > 0 {
+			if a.id == args[0] {
+				active = copyAgentLocked(a)
+			}
+		} else if a.paneID == strings.TrimSpace(string(selected)) {
+			active = copyAgentLocked(a)
+		}
+		if a.readOnly {
+			candidates = append(candidates, a)
+		}
+	}
+	if len(args) == 0 && active == nil && len(candidates) == 1 {
+		active = copyAgentLocked(candidates[0])
+	}
+	w.tmuxMu.Unlock()
+	if active == nil {
+		return "", errors.New("select a worker pane or use /takeover <agent>")
+	}
+	if strings.TrimSpace(active.paneID) == "" {
+		return "", errors.New("worker has no pane target")
+	}
+	// Copy mode consumes input even when pane_input_off is clear.
+	if _, err := tmux.RunCommand(ctx, "if-shell", "-F", "-t", active.paneID, "#{pane_in_mode}", "send-keys -X -t "+active.paneID+" cancel"); err != nil {
+		return "", err
+	}
+	if err := tmux.SetPaneReadOnly(ctx, active.paneID, false); err != nil {
+		return "", err
+	}
+	var err error
+	if active.isJoined {
+		err = tmux.SelectPane(ctx, active.paneID)
+	} else {
+		err = tmux.SelectWindow(ctx, active.paneID)
+	}
+	if err != nil {
+		return "", err
+	}
+	// Selection hooks are not an input-readiness barrier: select-pane skips
+	// its hook when this pane is already active. Restore each attached
+	// client's table explicitly, and wait for those commands to complete.
+	clients, err := tmux.RunCommand(ctx, w.tmuxControl.Load().ClientsFilter([]string{"list-clients", "-t", tmux.ExactSession(w.tmuxSession), "-F", "#{client_name}"})...)
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(string(clients)) != "" {
+		table, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", active.paneID, "#{@marshal_key_table}")
+		if err != nil {
+			return "", err
+		}
+		for _, client := range strings.Split(strings.TrimSpace(string(clients)), "\n") {
+			if _, err := tmux.RunCommand(ctx, "switch-client", "-c", client, "-T", strings.TrimSpace(string(table))); err != nil {
+				return "", err
+			}
+		}
+	}
+	w.tmuxMu.Lock()
+	if current := w.tmuxActiveWins[active.id]; current != nil {
+		current.readOnly = false
+	}
+	w.tmuxMu.Unlock()
+	return fmt.Sprintf("Takeover: input enabled for %s. You can now type directly into the session. Press F11 to return to MARSHAL.", active.label), nil
+}
+
+// joinedWorkers lists the panes joined into the Board window that /view
+// focus and /view hide break out. The docked Marshal chat is not one of
+// them: only exit and /view classic undock it.
+func (w *Workspace) joinedWorkers() []*activeTmuxAgent {
+	docked := w.dockedChat()
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	var joined []*activeTmuxAgent
+	for _, a := range w.tmuxActiveWins {
+		if a.isJoined && (docked == "" || a.paneID != docked) {
+			joined = append(joined, copyAgentLocked(a))
+		}
+	}
+	return joined
+}
+
+func (w *Workspace) breakJoinedPanes(ctx context.Context, joined []*activeTmuxAgent) error {
+	for _, a := range joined {
+		if err := tmux.BreakPane(ctx, a.paneID, a.window); err != nil {
+			return err
+		}
+		w.tmuxMu.Lock()
+		if current := w.tmuxActiveWins[a.id]; current != nil && current.paneID == a.paneID {
+			current.isJoined = false
+		}
+		w.tmuxMu.Unlock()
+	}
+	return nil
+}
+
+func tmuxPaneSize(pane *string) workerterminal.Size {
+	// The host publishes the immutable pane before Attach starts polling.
+	return func(ctx context.Context) (uint16, uint16, error) {
+		out, err := tmux.RunCommand(ctx, "display-message", "-p", "-t", *pane, "#{pane_height} #{pane_width}")
+		if err != nil {
+			return 0, 0, err
+		}
+		var rows, cols uint16
+		_, err = fmt.Sscanf(strings.TrimSpace(string(out)), "%d %d", &rows, &cols)
+		return rows, cols, err
+	}
 }

@@ -295,6 +295,7 @@ type Stage struct {
 // Plan is the Plan pane.
 type Plan struct {
 	Title                        string // "12 tasks · 18 requirements"
+	Goal                         string // the goal the shown run works on, "" before a run
 	Accepted                     string // "accepted rev 1 · 18:52"
 	Stages                       []Stage
 	Done, Active, Waiting, Total int

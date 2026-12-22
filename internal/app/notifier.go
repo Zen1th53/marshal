@@ -1,0 +1,114 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os/exec"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/autolayer/cards"
+	"github.com/Zen1th53/marshal/internal/autolayer/detect"
+)
+
+// noticeTimeout bounds one desktop notice. The tools answer at once unless the
+// desktop is stuck.
+const noticeTimeout = 5 * time.Second
+
+// notifierTools are the programs that can show a desktop notice, with the
+// arguments each one takes. At most one of them is used on any system.
+var notifierTools = []struct {
+	id   string
+	args func(title, body string) []string
+}{
+	{"osascript", func(title, body string) []string {
+		// The texts are arguments, never part of the script, so nothing in
+		// them can run.
+		return []string{
+			"-e", "on run argv",
+			"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+			"-e", "end run",
+			"--", title, body,
+		}
+	}},
+	{"notify-send", func(title, body string) []string {
+		return []string{"-a", "MARSHAL", title, body}
+	}},
+}
+
+// DesktopNotifier shows desktop notices with the tool this machine has. It
+// looks for the tool once, at the first notice, and that look runs no command.
+// It never installs anything. It may be used by several goroutines.
+type DesktopNotifier struct {
+	host  detect.Host
+	start func(ctx context.Context, path string, args ...string) error
+
+	once sync.Once
+	path string
+	args func(title, body string) []string
+	err  error
+}
+
+// NewDesktopNotifier returns the notifier of the running machine.
+func NewDesktopNotifier() *DesktopNotifier {
+	return &DesktopNotifier{
+		// Without a Runner the facts are read from files and PATH alone.
+		host: detect.ThisHost(nil),
+		start: func(ctx context.Context, path string, args ...string) error {
+			return exec.CommandContext(ctx, path, args...).Run()
+		},
+	}
+}
+
+// Notify shows one notice. It returns a *MissingNotifierError when this machine
+// has no tool for it, and nil without a notice on a system where Marshal knows
+// no such tool.
+func (n *DesktopNotifier) Notify(ctx context.Context, title, body string) error {
+	n.once.Do(n.find)
+	if n.err != nil || n.path == "" {
+		return n.err
+	}
+	ctx, cancel := context.WithTimeout(ctx, noticeTimeout)
+	defer cancel()
+	return n.start(ctx, n.path, n.args(title, body)...)
+}
+
+func (n *DesktopNotifier) find() {
+	facts := detect.Detect(context.Background(), n.host)
+	for _, candidate := range notifierTools {
+		tool, _ := facts.Tool(candidate.id)
+		switch tool.State {
+		case detect.Present:
+			n.path, n.args, n.err = tool.Path, candidate.args, nil
+			return
+		case detect.Missing:
+			if card, ok := cards.For(facts, candidate.id); ok {
+				n.err = &MissingNotifierError{Card: card}
+			}
+		case detect.Unknown:
+			n.err = errors.New(tool.Why)
+		}
+	}
+}
+
+// MissingNotifierError says that this machine has no tool for desktop notices.
+// Card is what the user can do about it.
+type MissingNotifierError struct{ Card cards.Card }
+
+// Error is the text for the user: what is missing, then one line per step.
+func (e *MissingNotifierError) Error() string {
+	lines := []string{"Desktop notices are not shown: " + e.Card.Name + " is not installed"}
+	if e.Card.Command != "" {
+		lines = append(lines, "- To get them, run this yourself: "+e.Card.Command)
+	} else {
+		lines = append(lines, "- No install command for this computer: "+e.Card.NoCommand)
+		if e.Card.Page != "" {
+			lines = append(lines, "- Its page: "+e.Card.Page)
+		}
+	}
+	if e.Card.Command != "" || e.Card.Page != "" {
+		lines = append(lines, "- Marshal uses it the next time you open Marshal")
+	}
+	return strings.Join(lines, "\n")
+}

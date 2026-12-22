@@ -31,7 +31,7 @@ func requiredCloseHostFixture(t *testing.T, complete bool) (*Runtime, context.Co
 	r.requiredIntegrationSources.mu.Unlock()
 	service := r.Marshal()
 	next := source.marshalRun
-	next.State = marshal.Closed
+	next.State, next.FinalCheckCommit = marshal.Closed, source.head
 	op := &marshal.LifecycleOperation{Kind: "close", Before: source.marshalRun.BaseCommit, After: source.head, Target: source.marshalRun.TargetRef, Next: &next, Event: events.Event{Type: events.EventTypeMarshalRunClosed}}
 	revision, err := service.beginOperation(ctx, source.marshalRunID, source.marshalRun, source.marshalRevision, op)
 	if err != nil {
@@ -69,7 +69,7 @@ func TestRequiredCloseEffectActualHostTargetMovesOnlyWithLiveCurrentCompletion(t
 }
 
 func TestRequiredCloseEffectRefusesChangesBeforeAnyTargetMutation(t *testing.T) {
-	for _, scenario := range []string{"missing-live-proof", "revoked-memory", "changed-source", "altered-next", "extra-journal-revision", "foreign-context"} {
+	for _, scenario := range []string{"missing-live-proof", "revoked-memory", "changed-source", "altered-next", "other-final-check", "extra-journal-revision", "foreign-context"} {
 		t.Run(scenario, func(t *testing.T) {
 			r, ctx, service, source, op := requiredCloseHostFixture(t, scenario != "missing-live-proof")
 			switch scenario {
@@ -83,6 +83,8 @@ func TestRequiredCloseEffectRefusesChangesBeforeAnyTargetMutation(t *testing.T) 
 				}
 			case "altered-next":
 				op.Next.State = marshal.Verifying
+			case "other-final-check":
+				op.Next.FinalCheckCommit = op.Before
 			case "extra-journal-revision":
 				stored, err := r.store.GetMarshalRun(ctx, r.ProjectID(), source.marshalRunID)
 				if err != nil {

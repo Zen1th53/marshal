@@ -2,13 +2,14 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -93,7 +94,7 @@ func (w *Workspace) attentionPoll(ctx context.Context) {
 	a.previous = next
 	n := a.notifier
 	if n == nil {
-		n = &desktopNotifier{terminal: w.terminal}
+		n = &desktopNotifier{terminal: w.terminal, DesktopNotifier: app.NewDesktopNotifier()}
 		a.notifier = n
 	}
 	a.mu.Unlock()
@@ -122,7 +123,14 @@ func (w *Workspace) attentionFailure(kind string, err error) {
 	first := !a.failures[kind]
 	a.failures[kind] = true
 	a.mu.Unlock()
-	if first {
+	if !first {
+		return
+	}
+	// A tool that is not installed is not a failure: the note says how to get it.
+	var missing *app.MissingNotifierError
+	if errors.As(err, &missing) {
+		w.addNote(missing.Error(), false)
+	} else {
 		w.addNote(fmt.Sprintf("Notification %s failed: %v", kind, err), true)
 	}
 }
@@ -158,10 +166,11 @@ func (w *Workspace) startAttention(ctx context.Context) {
 	}()
 }
 
+// desktopNotifier rings this terminal's bell and leaves desktop notices to the
+// notifier the application chose for this machine.
 type desktopNotifier struct {
 	terminal *Terminal
-	once     sync.Once
-	path     string
+	*app.DesktopNotifier
 }
 
 func (n *desktopNotifier) Bell() error {
@@ -169,15 +178,6 @@ func (n *desktopNotifier) Bell() error {
 		return n.terminal.Bell()
 	}
 	return nil
-}
-func (n *desktopNotifier) Notify(ctx context.Context, title, body string) error {
-	n.once.Do(func() { n.path, _ = exec.LookPath("notify-send") })
-	if n.path == "" {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	return exec.CommandContext(ctx, n.path, "-a", "MARSHAL", title, body).Run()
 }
 
 func attentionPath(root string) string { return filepath.Join(root, statepath.DirName, "notify") }
