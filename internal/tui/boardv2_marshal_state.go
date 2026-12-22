@@ -61,6 +61,9 @@ type v2MarshalState struct {
 	choosing, quietChoice bool
 	plannersTried         []string
 	plannersTriedAt       time.Time
+	// triedByAsking is set when that try had to ask the owner for the use of a
+	// sign-in: the same engines are not tried again by themselves then.
+	triedByAsking bool
 	// signedOut is each provider a verify found not signed in, with the
 	// plain reason; a verify that succeeds clears it.
 	signedOut map[string]string
@@ -293,16 +296,43 @@ func (w *Workspace) noteSavedPlanner(root string) {
 	s.mu.Unlock()
 }
 
+func installedPlanners(installed func(string) bool) []string {
+	var found []string
+	for _, name := range v2ProviderOrder {
+		if providerspec.CanBeMarshal(name) && installed(name) {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
+// tryPlanners is plannerCandidates for the choice of the planner. A try that
+// had to ask the owner for the use of a sign-in counts, whatever its answer
+// and result: the same question does not come again until the owner looks
+// again, an engine is added or one passes its check.
+func (w *Workspace) tryPlanners(ctx context.Context) ([]pickerCand, []string) {
+	asked := func() int {
+		w.permissions.mu.Lock()
+		defer w.permissions.mu.Unlock()
+		return w.permissions.signInAsks
+	}
+	before := asked()
+	cands, waits := w.plannerCandidates(ctx)
+	if asked() != before {
+		found := installedPlanners(func(name string) bool { _, err := v2ProbeParts.lookPath(name); return err == nil })
+		s := &w.v2m
+		s.mu.Lock()
+		s.plannersTried, s.plannersTriedAt, s.triedByAsking = found, time.Now(), true
+		s.mu.Unlock()
+	}
+	return cands, waits
+}
+
 // beginPlannerChoice reports, with s.mu held, whether the last look at PATH
 // found an engine that can plan while none is chosen. The same engines are
 // tried again only now and then: signing in often comes after installing.
 func (s *v2MarshalState) beginPlannerChoice() bool {
-	var found []string
-	for _, name := range v2ProviderOrder {
-		if s.probe.Installed[name] && providerspec.CanBeMarshal(name) {
-			found = append(found, name)
-		}
-	}
+	found := installedPlanners(func(name string) bool { return s.probe.Installed[name] })
 	if len(found) == 0 {
 		// The same engine installed again is a new chance.
 		s.plannersTried = nil
@@ -311,10 +341,10 @@ func (s *v2MarshalState) beginPlannerChoice() bool {
 		return false
 	}
 	again := slices.Equal(found, s.plannersTried)
-	if again && time.Since(s.plannersTriedAt) < plannerRetryEvery {
+	if again && (s.triedByAsking || time.Since(s.plannersTriedAt) < plannerRetryEvery) {
 		return false
 	}
-	s.plannersTried, s.plannersTriedAt = found, time.Now()
+	s.plannersTried, s.plannersTriedAt, s.triedByAsking = found, time.Now(), false
 	s.choosing, s.quietChoice = true, !again
 	return true
 }

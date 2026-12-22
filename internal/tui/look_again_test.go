@@ -46,3 +46,18 @@ func TestOneAccountIsNotNamed(t *testing.T) {
 		t.Fatalf("%+v", limits)
 	}
 }
+
+// A try that asked the owner is not repeated by itself; a new engine is a new
+// chance.
+func TestPlannerTryThatAskedIsNotRepeated(t *testing.T) {
+	var s v2MarshalState
+	s.probe.Installed = map[string]bool{"codex": true}
+	s.plannersTried, s.triedByAsking = []string{"codex"}, true
+	if s.beginPlannerChoice() {
+		t.Fatal("the same question again")
+	}
+	s.probe.Installed["claude"] = true
+	if !s.beginPlannerChoice() {
+		t.Fatal("a new engine was not tried")
+	}
+}

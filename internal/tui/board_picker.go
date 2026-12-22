@@ -489,7 +489,7 @@ func (w *Workspace) choosePlannerNow(ctx context.Context) {
 		w.requestRepaint()
 	}()
 	root := w.providerRoot()
-	cands, _ := w.plannerCandidates(ctx)
+	cands, _ := w.tryPlanners(ctx)
 	if w.saveFoundPlanner(ctx, root, cands) && w.closePicker() {
 		w.releaseLaunchPending()
 	}
@@ -524,7 +524,7 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 // first Auto or Manual question.
 func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	root := w.providerRoot()
-	cands, modelWaits := w.plannerCandidates(ctx)
+	cands, modelWaits := w.tryPlanners(ctx)
 	// An explicit provider choice can arrive while startup probes candidates.
 	w.picker.selectionMu.Lock()
 	defer w.picker.selectionMu.Unlock()
