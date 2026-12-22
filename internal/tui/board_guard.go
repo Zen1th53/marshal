@@ -311,6 +311,10 @@ func guardStatusAt(ctx context.Context, root string) (guardSnapshot, error) {
 	for p, e := range files {
 		e.stamp = "gone"
 		if fi, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p))); err == nil {
+			if isCodexSessionRule(filepath.Join(top, filepath.FromSlash(p))) {
+				delete(files, p)
+				continue
+			}
 			if (e.status == "??" || e.status == "!!") && guardGeneratedFile(p, fi.Mode()) {
 				delete(files, p)
 				continue

@@ -29,6 +29,9 @@ func (w *Workspace) agentRecordHostedBy(record agentRecord, p tmux.PaneInfo) boo
 
 func saveAgentRecord(root, session string, a *activeTmuxAgent) error {
 	record := agentRecord{Namespace: statepath.DirName, LaunchOrigin: a.launchOrigin, ExecutionRunID: a.executionRunID, CanonicalTaskID: a.canonicalTaskID, RunID: a.runID, Project: tmux.ProjectHash(root), Session: session, ID: a.id, Role: a.role, TaskID: a.taskID, Provider: a.provider, Label: a.label, Window: a.window, Pane: a.paneID, PanePID: a.pid, Supervisor: a.supervisor, Outcome: a.state}
+	if a.briefingDir != nil && a.briefingDir.codexRule != "" {
+		record.CodexRule = filepath.Base(a.briefingDir.codexRule)
+	}
 	return app.SaveNativeAgentRecord(root, session, record)
 }
 func (w *Workspace) stopAgent(a *activeTmuxAgent) error {

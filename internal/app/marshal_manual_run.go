@@ -1533,7 +1533,7 @@ const (
 	// A delivery the owner ordered past a final check that had already ended.
 	manualDeliveryRefusedWarning = "Delivered although the final check did not accept the result: run your own checks on the delivered commit."
 	manualDeliveryStoppedWarning = "Delivered although the final check did not finish: run your own checks on the delivered commit."
-	manualFinalCheckSetup      = "No final check is set: /marshal settings to add one."
+	manualFinalCheckSetup        = "No final check is set: /marshal settings to add one."
 	// Said after a merge whose task check passed: the run-wide final check is
 	// only an extra, named once in plain words.
 	manualTaskCheckPassedAtMerge = "Your check passed again at merge."
