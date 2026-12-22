@@ -84,7 +84,8 @@ func (w *Workspace) earlierConversation(ctx context.Context, conversation string
 // webConversationControl lends the Web Board the same two.
 func (w *Workspace) webConversationControl() webboard.ConversationControl {
 	return webboard.ConversationControl{
-		Do: w.conversationOperation,
+		Do:     w.conversationOperation,
+		Output: w.toolOutput,
 		Earlier: func(ctx context.Context, conversation string, before uint64) (webboard.EarlierPart, error) {
 			snap, part, err := w.earlierConversation(ctx, conversation, before)
 			if err != nil {

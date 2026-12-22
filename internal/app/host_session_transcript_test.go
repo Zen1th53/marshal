@@ -397,11 +397,15 @@ func TestTranscriptKeepsPrivateTextOut(t *testing.T) {
 	}
 	split("m1", secret)
 	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventText, MessageID: "m1", Text: secret})
-	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventToolUse, MessageID: "m1", ToolID: "1", ToolName: "Bash", ToolInput: "PRIVATE-INPUT"})
-	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventToolResult, ToolID: "1", Text: "PRIVATE-OUTPUT"})
+	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventToolUse, MessageID: "m1", ToolID: "1", ToolName: "Bash", ToolInput: "PRIVATE-INPUT",
+		EventRecord: ct.EventRecord{Detail: "deploy --note plain " + strings.Repeat("a", transcriptDetailBytes-40) + " " + key}})
+	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventToolResult, ToolID: "1", Text: "PRIVATE-OUTPUT",
+		// The cut would leave the end of the key, which looks like nothing.
+		EventRecord: ct.OutputRecord(secret + key + strings.Repeat("o", transcriptOutputBytes-10))})
+	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventError, Text: "tries again with " + key, EventRecord: ct.EventRecord{Note: ct.NoteRetry}})
 	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventError, Text: "PRIVATE-DIAGNOSTIC", IsError: true})
 	cost := 0.5
-	transcriptObserve(t, s, 1, ct.Event{Kind: ct.EventSession, SessionID: "PRIVATE-SESSION", Model: "PRIVATE-MODEL"})
+	transcriptObserve(t, s, 1, ct.Event{Kind: ct.EventSession, SessionID: "PRIVATE-SESSION", Model: "model-" + known})
 	split("m2", secret) // without a final text
 	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventResult, Text: "PRIVATE-RESULT", SessionID: "PRIVATE-SESSION", CostUSD: &cost})
 	transcriptObserve(t, s, 1, ct.Event{TurnID: "a", Kind: ct.EventText, MessageID: "m3", Text: "late " + key})

@@ -1281,6 +1281,9 @@ test('the turn time counts by the page, stands still at the end and gives up the
   assert.equal(value(item('turn')), '5s');
   api.tick(start + 60e3);
   assert.equal(value(item('turn')), '1m 05s');
+  api.update({ ...options, preference: only('mode', 'turn'), lost: start + 70e3, now: start + 90e3, snapshot: options.snapshot });
+  api.tick(start + 300e3);
+  assert.equal(value(item('turn')), '1m 15s', 'the connection was lost');
   const ended = { ...running, endedAt: '2026-03-02T14:01:58Z', firstWords: 'first words 3.2s' };
   api.update({ ...options, preference: only('mode', 'turn'), now: start + 120e3, snapshot: { ...frame(ended), now: '2026-03-02T14:02:00Z' } });
   api.tick(start + 900e3);

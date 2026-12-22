@@ -90,7 +90,7 @@ var sessionWireOperations = []control.SessionOperation{
 	control.AddToTurn{Turn: "t", Message: "m", Text: "also this"}, control.FindFiles{Query: "main", Limit: 5},
 	control.PutAttachment{FileName: "shot.png", MediaType: "image/png", Data: []byte{0, 1, 0xff}},
 	control.ListSessions{Limit: 20}, control.NewSession{Provider: "codex"}, control.ResumeSession{}, control.CopySession{}, control.EndSession{},
-	control.RewindSession{Turn: "t"}, control.ReadWorkerOutput{Worker: "w", Attempt: "2", After: 9, Limit: 100},
+	control.RewindSession{Turn: "t"}, control.ReadWorkerOutput{Worker: "w", Attempt: "2", After: 9, Limit: 100}, control.ReadOutput{Record: 7},
 	control.OwnerCommand{Client: "c", Command: "run", RunID: "r", Attempt: "a", Revision: 7, Input: json.RawMessage(`{"Text":"go"}`)},
 	control.AnswerCodexCard{Card: "c", Candidate: "som…@example.com", Choice: control.CodexCardSwitch},
 	control.BeginSignIn{Client: "c", Provider: "claude"}, control.EndSignIn{Client: "c", Handover: "h", Finished: true},
