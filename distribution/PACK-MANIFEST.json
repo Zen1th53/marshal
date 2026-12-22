@@ -22031,8 +22031,14 @@
     },
     {
       "path": "internal/webboard/frame_status_test.go",
+<<<<<<< HEAD
       "sha256": "2c2cc0a692940fd9f5519d739277551520b8e08d036edf4228206b85942a00c5",
       "bytes": 7323
+||||||| merged common ancestors
+=======
+      "sha256": "240a387842b8be2f0d1c79b8514ff956fe402f5dcfc0b383951fa57281b13a28",
+      "bytes": 6763
+>>>>>>> origin/ui/integration
     },
     {
       "path": "internal/webboard/frame_test.go",
