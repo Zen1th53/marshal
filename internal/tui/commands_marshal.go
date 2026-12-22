@@ -518,7 +518,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		if len(args) != 1 {
 			return "", errors.New("usage: /marshal chat")
 		}
-		return w.marshalChat(ctx)
+		return w.marshalChat(byOwner(ctx))
 	case "draft":
 		if len(args) == 3 && args[1] == "discard" && args[2] == "stored" {
 			return w.marshalDiscardStoredDraft(ctx)
@@ -822,6 +822,9 @@ func consumeMarshalDraft(root string) ([]byte, bool, error) {
 }
 
 func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
+	if w.attachedWindow() {
+		return w.openHostChat(ctx, false)
+	}
 	w.chatBinding.launchMu.Lock()
 	defer w.chatBinding.launchMu.Unlock()
 	w.marshalStartWhy.Store(nil)

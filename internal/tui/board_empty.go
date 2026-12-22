@@ -176,15 +176,21 @@ func (w *Workspace) firstUseArmed() string {
 	return w.firstUse.armed
 }
 
-type retryMarshalChatKey struct{}
-
 // ensureMarshalChat opens the planner through the same launch path as the
 // command while keeping the Board visible until the caller requests focus.
 func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 	if _, running := w.nativeChatDecisionTarget(); running {
 		return nil
 	}
-	_, err := w.marshalChat(context.WithValue(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true), retryMarshalChatKey{}, true))
+	if w.executionHost != nil && !w.chatCanBeShown() {
+		// The Web Board's own controller has no terminal.
+		err := w.startHostedChat(ctx)
+		if err != nil {
+			w.reportMarshalStartFailure(err)
+		}
+		return err
+	}
+	_, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
 	if err != nil {
 		w.reportMarshalStartFailure(err)
 	}
@@ -192,6 +198,7 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 }
 
 func (w *Workspace) openChatFromBoard(ctx context.Context) {
+	ctx = byOwner(ctx)
 	// A running chat takes the keyboard even while a turn runs. Startup checks
 	// are for a new chat.
 	if _, live := w.nativeChatDecisionTarget(); live && w.nativeChatShown() {
