@@ -213,6 +213,9 @@ func (h *CommandHandler) inHost(ctx context.Context, line string) (answer string
 		// version. Nothing was run there, and this window does what it can.
 		return "", nil, false
 	}
+	if err == nil && (name == "marshal" || name == "provider") {
+		w.followPlannerChoice() // the host saved it; the card goes at once
+	}
 	if err == nil && name == "harness" {
 		w.engineChecked()
 	}
