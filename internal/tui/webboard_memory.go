@@ -66,7 +66,9 @@ func (w *Workspace) webMemorySource() webboard.MemorySource {
 			if !ok {
 				return webboard.MemoryList{}, authz.ErrDenied
 			}
-			page, err := owner.OwnerMemoryList(local(ctx), app.MemoryOwnerQuery{View: app.MemoryOwnerView(q.View), Category: model.MemoryCategory(q.Category), Query: q.Query, After: q.After, Limit: q.Limit})
+			page, err := owner.OwnerMemoryList(local(ctx), app.MemoryOwnerQuery{View: app.MemoryOwnerView(q.View), Category: model.MemoryCategory(q.Category), Query: q.Query, After: q.After, Limit: q.Limit,
+				// The question about imported memories opens this view.
+				IncludeSessions: q.View == string(app.MemoryOwnerViewCandidate)})
 			if err != nil {
 				return webboard.MemoryList{}, err
 			}
