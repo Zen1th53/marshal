@@ -107,7 +107,7 @@ func TestOnlyListedStepsArePossible(t *testing.T) {
 	}
 	allowed := map[MessageState][]MessageState{
 		MessageIntent:       {MessageSending, MessageWithdrawn},
-		MessageSending:      {MessageAcknowledged, MessageCompleted, MessageRefused, MessageUncertain},
+		MessageSending:      {MessageIntent, MessageAcknowledged, MessageCompleted, MessageRefused, MessageUncertain},
 		MessageAcknowledged: {MessageCompleted, MessageUncertain},
 		MessageUncertain:    {MessageArrived},
 	}
@@ -183,6 +183,25 @@ func TestSameMessageTwiceIsOneMessage(t *testing.T) {
 	if _, err := s.SaveMessage(ctx, "s", other); !errors.Is(err, ErrMessageConflict) {
 		t.Errorf("other text after a cut: %v", err)
 	}
+}
+
+// A message that came at a bad time keeps its text and its place.
+func TestMessageGoesBackToWaiting(t *testing.T) {
+	s := openTest(t, testPath(t), Options{})
+	saveTest(t, s, "a", false)
+	saveTest(t, s, "b", false)
+	r := moveTest(t, s, "a", MessageSending, MessageIntent)
+	if r.Generation != 0 || string(r.Text) != "text of a" {
+		t.Errorf("%+v", r)
+	}
+	if _, lost, err := s.LoseMessage(context.Background(), "s", 9, nil); lost || err != nil {
+		t.Errorf("a waiting message was lost: %v %v", lost, err)
+	}
+	open, err := s.OpenReceipts(context.Background(), "s")
+	if err != nil || len(open) != 2 || open[0].ID != "a" {
+		t.Errorf("open: %+v %v", open, err)
+	}
+	moveTest(t, s, "a", MessageSending, MessageAcknowledged, MessageCompleted)
 }
 
 func TestInvalidMessagesAreRefused(t *testing.T) {

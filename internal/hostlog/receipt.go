@@ -49,8 +49,9 @@ const (
 // resent.
 var messageMoves = map[MessageState][]MessageState{
 	MessageIntent: {MessageSending, MessageWithdrawn},
-	// The result of a short turn can be known before the send returns.
-	MessageSending:      {MessageAcknowledged, MessageCompleted, MessageRefused, MessageUncertain, MessageInterrupted},
+	// The result of a short turn can be known before the send returns. Back to
+	// intent only when it is certain that nothing reached the provider.
+	MessageSending:      {MessageIntent, MessageAcknowledged, MessageCompleted, MessageRefused, MessageUncertain, MessageInterrupted},
 	MessageAcknowledged: {MessageCompleted, MessageUncertain, MessageInterrupted},
 	MessageUncertain:    {MessageArrived},
 }
@@ -271,8 +272,11 @@ func checkFree(ctx context.Context, tx *sql.Tx, session string) error {
 
 // moveMessage writes a checked change and its record.
 func (s *Store) moveMessage(ctx context.Context, tx *sql.Tx, r Receipt, change MessageChange) (Receipt, error) {
-	if change.To == MessageSending {
+	switch change.To {
+	case MessageSending:
 		r.Generation = change.Generation
+	case MessageIntent:
+		r.Generation = 0
 	}
 	r.State, r.Failed = change.To, change.To == MessageCompleted && change.Failed
 	if !r.State.Open() {

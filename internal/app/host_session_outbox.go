@@ -106,8 +106,9 @@ func (o *SessionOutbox) Prepare(ctx context.Context, m OutboxMessage) (hostlog.R
 //
 // The receipt says what happened. While it is still an intent, nothing was sent
 // and Deliver can be called again: the conversation is busy
-// (hostlog.ErrMessageBusy), is held (hostlog.ErrMessageHeld), or the process is gone
-// (chattransport.ErrNotRunning). Any other error comes from the provider or
+// (hostlog.ErrMessageBusy, chattransport.ErrTurnBusy), is held
+// (hostlog.ErrMessageHeld), the process is gone (chattransport.ErrNotRunning), or
+// the caller left too early. Any other error comes from the provider or
 // from saving the outcome, and the message must not be sent in another way. An
 // outcome that could not be saved is settled as lost when the process ends.
 func (o *SessionOutbox) Deliver(ctx context.Context, driver chattransport.SessionDriver, generation uint64, id string) (hostlog.Receipt, error) {
@@ -127,6 +128,8 @@ func (o *SessionOutbox) Deliver(ctx context.Context, driver chattransport.Sessio
 	defer o.mu.Unlock()
 	change := hostlog.MessageChange{To: hostlog.MessageAcknowledged}
 	switch {
+	case errors.Is(sent, chattransport.ErrRefused) && badTime(sent):
+		change = o.change(hostlog.MessageIntent, sent.Error())
 	case errors.Is(sent, chattransport.ErrRefused):
 		change = o.change(hostlog.MessageRefused, sent.Error())
 	case sent != nil:
@@ -145,7 +148,21 @@ func (o *SessionOutbox) Deliver(ctx context.Context, driver chattransport.Sessio
 	}
 	o.inCall, o.lost = "", false
 	o.step("settled")
-	return receipt, errors.Join(maskProviderError(sent), err)
+	return receipt, errors.Join(o.maskError(sent), err)
+}
+
+// badTime reports a refusal that says nothing about the message itself: the
+// process is gone or busy, or the caller left.
+func badTime(err error) bool {
+	for _, reason := range []error{
+		chattransport.ErrNotRunning, chattransport.ErrDriverClosed, chattransport.ErrTurnBusy,
+		context.Canceled, context.DeadlineExceeded,
+	} {
+		if errors.Is(err, reason) {
+			return true
+		}
+	}
+	return false
 }
 
 // claim makes this call the one that sends the message.
@@ -316,6 +333,14 @@ func (o *SessionOutbox) record(r outboxRecord) hostlog.Payload {
 // mask does what the chat already does with the text it keeps.
 func (o *SessionOutbox) mask(text string) string {
 	return redaction.RedactAll(redaction.RedactContent(constitution.HideMarshalProtocol(text), o.secrets))
+}
+
+// maskError hides secrets in a provider's error and keeps its type.
+func (o *SessionOutbox) maskError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &providerError{text: o.mask(redactWorkerDiagnostic(err.Error())), cause: err}
 }
 
 func saveContext(ctx context.Context) (context.Context, context.CancelFunc) {

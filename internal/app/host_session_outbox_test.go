@@ -324,6 +324,49 @@ func TestOutboxKeepsMessagesOfADeadProcess(t *testing.T) {
 	}
 }
 
+// "Not now" is no refusal of the message: it stays saved with its exact text
+// and goes out later.
+func TestOutboxKeepsMessagesThatCameAtABadTime(t *testing.T) {
+	ctx := context.Background()
+	t.Run("the process died and nobody has seen it yet", func(t *testing.T) {
+		h := newOutboxHost(t)
+		h.prepare("m", false)
+		h.provider.Fail(sessiontest.StepOutput, sessiontest.Crash)
+		h.driver.Say("between two messages")
+		if r, err := h.deliver("m"); !errors.Is(err, chattransport.ErrNotRunning) || r.State != hostlog.MessageIntent || string(r.Text) != "text of m" {
+			t.Fatalf("%+v %v", r, err)
+		}
+		h.observe()
+		h.launch()
+		if r, err := h.deliver("m"); err != nil || r.State != hostlog.MessageAcknowledged {
+			t.Errorf("%s %v", r.State, err)
+		}
+	})
+	t.Run("the provider is still busy with an uncertain message", func(t *testing.T) {
+		h := newOutboxHost(t)
+		h.prepare("m", false)
+		h.provider.Fail(sessiontest.StepSend, sessiontest.Silent)
+		short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
+		defer cancel()
+		if r, err := h.Deliver(short, h.driver, 1, "m"); err == nil || r.State != hostlog.MessageUncertain {
+			t.Fatalf("%s %v", r.State, err)
+		}
+		if _, err := h.SendAgain(ctx, "m", "again"); err != nil {
+			t.Fatal(err)
+		}
+		if r, err := h.deliver("again"); !errors.Is(err, chattransport.ErrTurnBusy) || r.State != hostlog.MessageIntent || string(r.Text) != "text of m" {
+			t.Fatalf("%+v %v", r, err)
+		}
+		h.launch()
+		if r, err := h.deliver("again"); err != nil || r.State != hostlog.MessageAcknowledged {
+			t.Errorf("%s %v", r.State, err)
+		}
+		if got := h.received(); !slices.Equal(got, []string{"again"}) {
+			t.Errorf("sent %v", got)
+		}
+	})
+}
+
 // callDriver runs a function in the place of Send.
 type callDriver struct {
 	chattransport.SessionDriver
@@ -353,7 +396,7 @@ func TestOutboxEventsDuringTheCall(t *testing.T) {
 		{"finished, then the call failed", []chattransport.Observation{result}, errors.New("pipe"), hostlog.MessageCompleted},
 		{"ended", []chattransport.Observation{exit}, nil, hostlog.MessageUncertain},
 		{"replaced, then finished late", []chattransport.Observation{newer, result}, nil, hostlog.MessageUncertain},
-		{"ended and refused", []chattransport.Observation{exit}, chattransport.Refuse(chattransport.ErrNotRunning), hostlog.MessageRefused},
+		{"ended and refused", []chattransport.Observation{exit}, chattransport.Refuse(chattransport.ErrNotRunning), hostlog.MessageIntent},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newOutboxHost(t)
@@ -383,7 +426,7 @@ func TestOutboxSavesTheOutcomeForALostClient(t *testing.T) {
 	}{
 		"arrived":  {nil, hostlog.MessageAcknowledged},
 		"unknown":  {context.Canceled, hostlog.MessageUncertain},
-		"declined": {chattransport.Refuse(context.Canceled), hostlog.MessageRefused},
+		"declined": {chattransport.Refuse(context.Canceled), hostlog.MessageIntent},
 	} {
 		h.open(id)
 		h.prepare(id, false)
@@ -474,9 +517,9 @@ func TestOutboxMasksWhatItRecords(t *testing.T) {
 	}
 	_, err := h.Deliver(ctx, callDriver{h.driver, func(ctx context.Context) error {
 		_ = h.driver.Send(ctx, chattransport.Turn{ID: "m", Text: text}, chattransport.Delivery{})
-		return errors.New("write failed after " + token)
+		return errors.New("write failed after " + token + " known-secret-value")
 	}}, 1, "m")
-	if err == nil || strings.Contains(err.Error(), token) {
+	if err == nil || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "known-secret-value") {
 		t.Errorf("the error: %v", err)
 	}
 	again, err := h.SendAgain(ctx, "m", "again")
