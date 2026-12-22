@@ -287,10 +287,6 @@ func (s *MarshalService) waitManualBuildCapacity(ctx context.Context, runID, tas
 		provider := wait.Admission.Provider
 		if provider != "" {
 			cap = workerProviderLimit(limits, provider)
-		} else if s.LaneCap != nil {
-			if hostCap := s.LaneCap(cap); hostCap > 0 {
-				cap = min(cap, hostCap)
-			}
 		}
 		held := 0
 		for _, task := range run.Tasks {
@@ -302,6 +298,35 @@ func (s *MarshalService) waitManualBuildCapacity(ctx context.Context, runID, tas
 			return rev, nil
 		}
 	}
+}
+
+// warnManualHost tells the owner that work they ordered in Manual starts on a
+// machine that is hot, busy or low on memory: why, what was measured and one
+// suggestion. It is one line, through note or else in Activity, and it never
+// holds or lowers anything.
+func (s *MarshalService) warnManualHost(run marshal.Run, what string, note func(string)) {
+	if note == nil {
+		note = s.RecordActivity
+	}
+	if note == nil || s.runtime == nil || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return
+	}
+	if line := manualHostWarning(s.runtime.pollingService.Load().HostGuard(), what); line != "" {
+		note(line)
+	}
+}
+
+// manualHostWarning names every active reason with its reading and gives the
+// suggestion of the most urgent one. It is empty when nothing is wrong.
+func manualHostWarning(guard HostGuardState, what string) string {
+	if len(guard.Warnings) == 0 {
+		return ""
+	}
+	var reasons []string
+	for _, w := range guard.Warnings {
+		reasons = append(reasons, w.Reason+": "+w.Reading)
+	}
+	return fmt.Sprintf("%s. The %s starts as you ordered. %s.", strings.Join(reasons, ". "), what, guard.Warnings[0].Suggestion)
 }
 
 // ManualRunStage runs one owner-selected operation against the advertised run
@@ -745,6 +770,13 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
 		ctx = onceManualBuildNotes(ctx)
+		// A hot or busy machine never holds this build: the owner is told once,
+		// when its worker has started.
+		note := manualBuildHooksOf(ctx).note
+		var warnHost sync.Once
+		ctx = WithManualBuildHooks(ctx, func() {
+			warnHost.Do(func() { s.warnManualHost(run, "build of "+taskID, note) })
+		}, nil)
 		var h marshal.HandIn
 		if recordingRetry {
 			if order, _ := ctx.Value(manualRebuildKey{}).(manualRebuildOrder); order.fromScratch {
@@ -928,6 +960,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", err
 		}
 		attempt.Deadline = deadline
+		s.warnManualHost(run, "review of "+taskID, manualBuildHooksOf(ctx).note)
 		reviewCtx, cancel := context.WithDeadline(ctx, deadline)
 		defer cancel()
 		var advice marshal.Review
