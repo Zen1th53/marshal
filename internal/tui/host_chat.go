@@ -18,7 +18,7 @@ import (
 )
 
 // The Marshal's conversation belongs to the Marshal host. A workspace draws a
-// view of it: a hostedChat in the host's own process, a clientChat in a terminal
+// view of it: a hostChatView in the host's own process, a clientChat in a terminal
 // that is attached to the host. Closing a view never ends the conversation.
 
 // recordedChat passes on the events of a view and records them for the Console.
@@ -69,20 +69,20 @@ func (r *recordedChat) follow(src <-chan chattransport.Event, turn func(string) 
 
 func (r *recordedChat) end() { r.stop.Do(func() { close(r.done) }) }
 
-// hostedChat is this workspace's view of the conversation in its own host.
-type hostedChat struct {
+// hostChatView is this workspace's view of the conversation in its own host.
+type hostChatView struct {
 	*app.HostChat
 	*recordedChat
 }
 
-func newHostedChat(view *app.HostChat) *hostedChat { return &hostedChat{view, newRecordedChat()} }
+func newHostChatView(view *app.HostChat) *hostChatView { return &hostChatView{view, newRecordedChat()} }
 
-func (h *hostedChat) Events() <-chan chattransport.Event {
+func (h *hostChatView) Events() <-chan chattransport.Event {
 	return h.follow(h.HostChat.Events(), h.Turn)
 }
 
 // Close ends the view only; see app.HostChat.
-func (h *hostedChat) Close() error {
+func (h *hostChatView) Close() error {
 	h.end()
 	return h.HostChat.Close()
 }
@@ -97,7 +97,7 @@ type hostedTurn struct {
 
 // observeHostedChat connects the drawn chat with the conversation. It runs
 // before the view's events are read.
-func (w *Workspace) observeHostedChat(h *hostedChat) {
+func (w *Workspace) observeHostedChat(h *hostChatView) {
 	surface := "terminal"
 	if w.terminal == nil {
 		surface = "web"
@@ -121,7 +121,7 @@ func (w *Workspace) drawsChat(tr chattransport.Transport) bool {
 // hands the message to the provider. A message that only waits allows nothing,
 // and a notice that starts while an older order of the owner is done takes that
 // order's authority away.
-func (w *Workspace) hostedTurnBegins(h *hostedChat, turn chattransport.Turn) (undo func()) {
+func (w *Workspace) hostedTurnBegins(h *hostChatView, turn chattransport.Turn) (undo func()) {
 	w.chat.mu.Lock()
 	current := w.chat.tr == h
 	bound, mine := w.chat.sent[turn.ID]
@@ -148,7 +148,7 @@ func (w *Workspace) hostedTurnBegins(h *hostedChat, turn chattransport.Turn) (un
 
 // sendHostedTurn gives a message to the host. It goes to the provider when the
 // messages before it are done.
-func (w *Workspace) sendHostedTurn(ctx context.Context, h *hostedChat, turn chattransport.Turn) error {
+func (w *Workspace) sendHostedTurn(ctx context.Context, h *hostChatView, turn chattransport.Turn) error {
 	if turn.ID == "" {
 		turn.ID = chattransport.NewTurn("").ID
 	}
@@ -179,7 +179,7 @@ func (w *Workspace) sendHostedTurn(ctx context.Context, h *hostedChat, turn chat
 }
 
 // decideHostedAsk gives the owner's recorded answer to the host.
-func (w *Workspace) decideHostedAsk(ctx context.Context, h *hostedChat, ask chattransport.PermissionAsk, d chattransport.Decision) error {
+func (w *Workspace) decideHostedAsk(ctx context.Context, h *hostChatView, ask chattransport.PermissionAsk, d chattransport.Decision) error {
 	if w.runtime == nil {
 		return errNoRuntime
 	}
@@ -192,7 +192,7 @@ func (w *Workspace) decideHostedAsk(ctx context.Context, h *hostedChat, ask chat
 
 // closeHostedAsk removes the card of a request that was answered on another
 // surface or that the provider no longer waits for.
-func (w *Workspace) closeHostedAsk(h *hostedChat, ask chattransport.PermissionAsk) {
+func (w *Workspace) closeHostedAsk(h *hostChatView, ask chattransport.PermissionAsk) {
 	w.chat.mu.Lock()
 	key := ""
 	if w.chat.tr == h {
@@ -220,7 +220,7 @@ func (w *Workspace) closeHostedAsk(h *hostedChat, ask chattransport.PermissionAs
 
 // hostedUnsent tells the owner about a message that did not reach the Marshal,
 // or may not have.
-func (w *Workspace) hostedUnsent(h *hostedChat, m hostlog.QueuedMessage) {
+func (w *Workspace) hostedUnsent(h *hostChatView, m hostlog.QueuedMessage) {
 	if !w.drawsChat(h) {
 		return
 	}
@@ -236,7 +236,7 @@ func (w *Workspace) hostedUnsent(h *hostedChat, m hostlog.QueuedMessage) {
 	w.chatNote(chat.Error, note)
 }
 
-func (w *Workspace) hostedTrouble(h *hostedChat, text string) {
+func (w *Workspace) hostedTrouble(h *hostChatView, text string) {
 	if !w.drawsChat(h) {
 		return
 	}
@@ -278,7 +278,7 @@ func (w *Workspace) showBegunTurnLocked(e chattransport.Event, turn chattranspor
 }
 
 // hostedPending lists the messages that did not reach the Marshal, in words.
-func (w *Workspace) hostedPending(ctx context.Context, h *hostedChat) ([]string, error) {
+func (w *Workspace) hostedPending(ctx context.Context, h *hostChatView) ([]string, error) {
 	open, err := h.Conversation().Queue().Open(ctx)
 	if err != nil {
 		return nil, err
@@ -303,7 +303,7 @@ func (w *Workspace) hostedPending(ctx context.Context, h *hostedChat) ([]string,
 
 // resolveHosted is the owner's word about one of them: an uncertain message
 // counts as arrived, any other is taken back. Nothing is sent again.
-func (w *Workspace) resolveHosted(ctx context.Context, h *hostedChat, id string) (found bool, err error) {
+func (w *Workspace) resolveHosted(ctx context.Context, h *hostChatView, id string) (found bool, err error) {
 	c := h.Conversation()
 	open, err := c.Queue().Open(ctx)
 	if err != nil {

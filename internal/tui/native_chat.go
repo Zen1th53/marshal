@@ -278,7 +278,7 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		if sessionID != "" {
 			note = "Session " + shortID(sessionID) + " resumed."
 		}
-		w.attachNativeChat(newHostedChat(existing), root, dir, watch, nil, loadNativeChatHistory(root, sessionID, 200), note, false, provider)
+		w.attachNativeChat(newHostChatView(existing), root, dir, watch, nil, loadNativeChatHistory(root, sessionID, 200), note, false, provider)
 		w.noteOldPendingChat(root)
 		w.kickDock()
 		w.requestRepaint()
@@ -355,7 +355,7 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		closeBroker()
 		return show(view)
 	}
-	tr := newHostedChat(view)
+	tr := newHostChatView(view)
 	history := loadNativeChatHistory(root, resume, 200)
 
 	note := ""
@@ -453,7 +453,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	}
 	w.chat.view.SetThinking(thinking)
 	w.chat.mu.Unlock()
-	if hosted, ok := tr.(*hostedChat); ok {
+	if hosted, ok := tr.(*hostChatView); ok {
 		w.observeHostedChat(hosted)
 	}
 	w.startBackground(pumps, func(ctx context.Context) { w.pumpChatEvents(ctx, tr) })
@@ -582,7 +582,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 	var known, hosted, client bool
 	if len(source) > 0 {
 		switch view := source[0].(type) {
-		case *hostedChat:
+		case *hostChatView:
 			hosted = true
 			turn, known = view.Turn(e.TurnID)
 		case *clientChat:
@@ -1208,7 +1208,7 @@ func (w *Workspace) closeNativeChat(detach bool) {
 	w.chat.view.SetFocused(false)
 	w.chat.mu.Unlock()
 	switch view := tr.(type) {
-	case *hostedChat:
+	case *hostChatView:
 		_ = view.Close() // the view; the conversation ends below, if at all
 	case *clientChat:
 		_ = view.Close()
@@ -1272,7 +1272,7 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		w.chat.mu.Lock()
 		tr := w.chat.tr
 		w.chat.mu.Unlock()
-		hosted, _ := tr.(*hostedChat)
+		hosted, _ := tr.(*hostChatView)
 		d, ok := tr.(*chattransport.Durable)
 		if !ok {
 			path := statepath.Path(root, "chat-outbox.json")

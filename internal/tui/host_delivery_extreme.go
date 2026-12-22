@@ -30,7 +30,7 @@ func (w *Workspace) decideHostReadProposal(ctx context.Context, req permission.R
 }
 
 func (w *Workspace) sendNativeDecision(ctx context.Context, tr chattransport.Transport, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
-	if hosted, ok := tr.(*hostedChat); ok {
+	if hosted, ok := tr.(*hostChatView); ok {
 		return w.decideHostedAsk(ctx, hosted, ask, decision)
 	}
 	if w.executionClient == nil {
@@ -49,7 +49,7 @@ func (w *Workspace) sendNativeDecision(ctx context.Context, tr chattransport.Tra
 // sendNativeTurn gives a message to the Marshal's conversation in the host.
 func (w *Workspace) sendNativeTurn(ctx context.Context, tr chattransport.Transport, turn chattransport.Turn) (err error) {
 	switch view := tr.(type) {
-	case *hostedChat:
+	case *hostChatView:
 		// Whose message starts the turn is noted when the host hands it over.
 		return w.sendHostedTurn(ctx, view, turn)
 	case *clientChat:

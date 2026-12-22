@@ -53,7 +53,7 @@ func TestConsoleThreadMountLaunchAndExit(t *testing.T) {
 	}
 	t.Cleanup(w.stopNativeChat)
 	w.chat.mu.Lock()
-	d, ok := w.chat.tr.(*hostedChat)
+	d, ok := w.chat.tr.(*hostChatView)
 	w.chat.mu.Unlock()
 	if !ok || w.consoleThreadCurrent() == nil || w.palette.consoleStatus != nil {
 		t.Fatal("launch must record the conversation of the host without opting in")
