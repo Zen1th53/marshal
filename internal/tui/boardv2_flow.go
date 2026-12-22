@@ -1534,6 +1534,9 @@ func flowLanes(in flowIn) vm.Lanes {
 			row.LastSignal = max(0, in.now.Sub(l.Beat))
 			row.Stale = row.LastSignal > staleSignal
 		}
+		if in.panel != nil && in.panel.RunID == b.Run.ID && !in.lastRun && row.Waiting == nil {
+			row.Rate = in.panel.workerRates.forLane(b, in.run, l)
+		}
 		out.Items = append(out.Items, row)
 	}
 	return out
