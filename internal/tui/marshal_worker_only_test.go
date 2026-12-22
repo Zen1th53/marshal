@@ -38,8 +38,8 @@ func TestOpenCodeWorkerOnly(t *testing.T) {
 	if _, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: "opencode"}); err == nil || !strings.Contains(err.Error(), "OpenCode cannot be the Marshal") {
 		t.Errorf("wiring: %v", err)
 	}
-	if p, note := marshalRecommend(t.Context()); p != "" || !strings.Contains(note, "worker only") {
-		t.Errorf("recommendation %q %q", p, note)
+	if pick := app.PickInstalledMarshal(t.Context()); pick.Provider != "" || !strings.Contains(pick.Blocker, "worker only") {
+		t.Errorf("recommendation %+v", pick)
 	}
 	if got := autoPlanner([]pickerCand{{provider: "opencode"}}, "opencode"); got != "" {
 		t.Errorf("automatic planner %s", got)

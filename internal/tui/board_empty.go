@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/viewdata"
@@ -218,8 +219,8 @@ func (w *Workspace) openChatFromBoard(ctx context.Context) {
 	// With no coding CLI at all there is nothing to open: say what every
 	// other place says, not the missing binary of the documented first choice.
 	if ctx.Err() == nil {
-		if p, note := marshalRecommend(ctx); p == "" {
-			w.setOutput(startup.NoProviderBlockerFor(note, startup.NoProviderAfterBoard), true)
+		if pick := app.PickInstalledMarshal(ctx); pick.SetupNeeded() {
+			w.setOutput(startup.NoProviderBlockerFor(pick.Blocker, startup.NoProviderAfterBoard), true)
 			return
 		}
 	}
