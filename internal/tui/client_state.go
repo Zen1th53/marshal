@@ -199,6 +199,9 @@ func (w *Workspace) hostViewNow() hostView {
 			// be a change to write.
 			v.Workers[i].Beat = v.Workers[i].Beat.Truncate(hostBeatEvery)
 			v.Workers[i].Pane = ""
+			for _, text := range []*string{&v.Workers[i].Last, &v.Workers[i].Wait, &v.Workers[i].Liveness.LastAction, &v.Workers[i].Liveness.Note} {
+				*text = w.redactedLabel(*text)
+			}
 		}
 		v.Building, v.Merging, v.UserPaused = w.manualBuildRunning(v.RunID), w.manualMergeRunning(v.RunID), m.pausedFor(v.RunID)
 	}
@@ -279,6 +282,26 @@ type attachedState struct {
 	undo     string // the changed-files card whose undo this window asks about
 	undoArm  keyArm
 	stage    *manualStageMark // the host's step, as this window shows it
+	lost     time.Time        // since when the host does not answer
+}
+
+// How long the host may be silent before its work no longer counts as running.
+const hostGoneAfter = 5 * time.Second
+
+func (s *attachedState) reached(ok bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if ok {
+		s.lost = time.Time{}
+	} else if s.lost.IsZero() {
+		s.lost = time.Now()
+	}
+}
+
+func (s *attachedState) gone() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.lost.IsZero() && time.Since(s.lost) > hostGoneAfter
 }
 
 func (s *attachedState) now() hostView {
@@ -332,8 +355,11 @@ func (w *Workspace) followHostView(client control.Client) {
 		var changes boardChanges
 		tick := time.NewTicker(hostViewEvery)
 		defer tick.Stop()
+		gone := false
 		for n := 0; ; n++ {
-			if changes.changed(ctx, w.store) {
+			was := gone
+			gone = w.attached.gone()
+			if changes.changed(ctx, w.store) || gone != was {
 				_ = w.refreshState(ctx, false)
 				w.readHostView(ctx, client)
 			}
@@ -356,6 +382,11 @@ func (w *Workspace) readHostView(ctx context.Context, client control.Client) {
 		return
 	}
 	s := &w.attached
+	if s.gone() {
+		// What it wrote last says nothing about now.
+		v.Running, v.Building, v.Merging, v.Stage = false, false, false, ""
+		v.Workers, v.Checking = nil, nil
+	}
 	s.mu.Lock()
 	s.view = v
 	s.mu.Unlock()

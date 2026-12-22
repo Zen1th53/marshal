@@ -89,6 +89,7 @@ func (w *Workspace) watchExecutionClient(client control.Client) {
 		var announcedGoal model.GoalContract
 		for ctx.Err() == nil {
 			sub, err := client.Subscribe(ctx, cursor)
+			w.attached.reached(err == nil)
 			if err != nil {
 				w.hostBoardDisconnected()
 				select {

@@ -196,7 +196,12 @@ func (w *Workspace) openArchitectureFrom(ctx context.Context, digest string) {
 			if err != nil {
 				answer = plainCommandError("/marshal architecture", err)
 			}
-			w.memoryAnswer(answer, err != nil)
+			w.mu.Lock()
+			still := w.answer == architectureOpening
+			w.mu.Unlock()
+			if err != nil || still { // else it is the link for a browser that did not open
+				w.memoryAnswer(answer, err != nil)
+			}
 		})
 		return
 	}

@@ -72,6 +72,10 @@ func (c *clientConfirmations) of(client control.Ref) *confirmations {
 
 type hostClientKey struct{}
 
+// askedFromWindow reports whether the owner gave the command in an attached
+// window. The host has no browser for it.
+func askedFromWindow(ctx context.Context) bool { return ctx.Value(hostClientKey{}) != nil }
+
 // asked is where the questions of ctx's window are kept.
 func (h *CommandHandler) asked(ctx context.Context) *confirmations {
 	if client, _ := ctx.Value(hostClientKey{}).(control.Ref); client != "" {
