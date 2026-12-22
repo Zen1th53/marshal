@@ -111,6 +111,9 @@ type v2MarshalIn struct {
 	RunIdle   bool
 	Lanes     map[string]int
 	Milestone string
+	// PlannerWait is what stopped the last try to find the Marshal's engine
+	// after the owner was asked, and what to do about it.
+	PlannerWait string
 }
 
 func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
@@ -124,6 +127,9 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 	w.mu.RUnlock()
 	in.Checks = make(map[string]app.ProviderCheck, len(v2ProviderOrder))
 	in.ChecksOff = !w.providerChecksOn(rt)
+	w.v2m.mu.Lock()
+	in.PlannerWait = w.v2m.plannerWait
+	w.v2m.mu.Unlock()
 	for p := range w.v2AuthUnavailable() {
 		in.SignedOut[p] = notSignedInReason(p)
 	}

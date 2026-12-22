@@ -72,6 +72,8 @@ type pickerCand struct {
 	// disabled is set when the project's settings switch the provider off:
 	// work is never moved to it.
 	disabled bool
+	// failed is what its check for the Marshal's work said, for a person.
+	failed string
 }
 
 // canPlan reports whether the provider can be the Marshal now: switched on,
@@ -453,7 +455,7 @@ func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, 
 			explicit := w.ownerMarshalModel(ctx, provider)
 			id, err := w.runtime.SelectMarshalRoleModel(ctx, "planner", provider, explicit, marshalDefaultModels[provider])
 			if err != nil {
-				candidate.readiness = err.Error()
+				candidate.readiness, candidate.failed = err.Error(), app.RoleCheckDetail(err)
 				modelWaits = append(modelWaits, err.Error())
 			} else {
 				candidate.model = id

@@ -63,7 +63,9 @@ type v2MarshalState struct {
 	plannersTriedAt       time.Time
 	// triedByAsking is set when that try had to ask the owner for the use of a
 	// sign-in: the same engines are not tried again by themselves then.
+	// plannerWait says then what stopped it and what to do.
 	triedByAsking bool
+	plannerWait   string
 	// signedOut is each provider a verify found not signed in, with the
 	// plain reason; a verify that succeeds clears it.
 	signedOut map[string]string
@@ -311,19 +313,27 @@ func installedPlanners(installed func(string) bool) []string {
 // and result: the same question does not come again until the owner looks
 // again, an engine is added or one passes its check.
 func (w *Workspace) tryPlanners(ctx context.Context) ([]pickerCand, []string) {
-	asked := func() int {
-		w.permissions.mu.Lock()
-		defer w.permissions.mu.Unlock()
-		return w.permissions.signInAsks
-	}
-	before := asked()
+	w.permissions.mu.Lock()
+	w.permissions.signInAsked = nil
+	w.permissions.mu.Unlock()
 	cands, waits := w.plannerCandidates(ctx)
-	if asked() != before {
-		found := installedPlanners(func(name string) bool { _, err := v2ProbeParts.lookPath(name); return err == nil })
-		s := &w.v2m
-		s.mu.Lock()
+	w.permissions.mu.Lock()
+	asked := slices.Clone(w.permissions.signInAsked)
+	w.permissions.mu.Unlock()
+	wait := ""
+	for _, c := range cands {
+		if c.failed != "" && slices.Contains(asked, c.provider) {
+			wait = c.failed + ". Run `/harness verify " + c.provider + "` to try again."
+			break
+		}
+	}
+	found := installedPlanners(func(name string) bool { _, err := v2ProbeParts.lookPath(name); return err == nil })
+	s := &w.v2m
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.plannerWait = wait
+	if len(asked) > 0 {
 		s.plannersTried, s.plannersTriedAt, s.triedByAsking = found, time.Now(), true
-		s.mu.Unlock()
 	}
 	return cands, waits
 }
@@ -344,7 +354,7 @@ func (s *v2MarshalState) beginPlannerChoice() bool {
 	if again && (s.triedByAsking || time.Since(s.plannersTriedAt) < plannerRetryEvery) {
 		return false
 	}
-	s.plannersTried, s.plannersTriedAt, s.triedByAsking = found, time.Now(), false
+	s.plannersTried, s.plannersTriedAt, s.triedByAsking, s.plannerWait = found, time.Now(), false, ""
 	s.choosing, s.quietChoice = true, !again
 	return true
 }

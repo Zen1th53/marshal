@@ -30,7 +30,11 @@ func (in v2MarshalIn) readiness() marshal.Readiness {
 		providers[name] = fact
 	}
 	policy := in.Probe.Settings.ReviewPolicy
-	return marshal.ComputeReadiness(planner, providers, policy)
+	r := marshal.ComputeReadiness(planner, providers, policy)
+	if r.Blocker == marshal.NoPlannerBlocker && in.PlannerWait != "" {
+		r.Blocker = in.PlannerWait
+	}
+	return r
 }
 
 func (w *Workspace) runReadiness(run marshal.Run) marshal.Readiness {

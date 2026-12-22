@@ -79,7 +79,7 @@ const NoProviderBlocker = "No coding CLI is installed: install claude, codex or 
 
 // NoPlannerBlocker is the blocker while no engine is the Marshal yet. Marshal
 // chooses by itself; the owner is told that, and how to do it instead.
-const NoPlannerBlocker = "No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model` chooses one yourself."
+const NoPlannerBlocker = "No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model <name>` chooses one yourself."
 
 const OpenCodeOnlyBlocker = "OpenCode is worker only. Install claude, codex or agy for the Marshal, then press r."
 

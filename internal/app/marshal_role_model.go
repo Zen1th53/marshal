@@ -29,6 +29,16 @@ func (e *roleModelError) Error() string {
 	return NoStrongModel + e.role + ". " + e.detail + ". Waiting for the owner."
 }
 
+// RoleCheckDetail is what stopped one engine ("codex did not pass the provider
+// check"), without the words around it; "" for any other error.
+func RoleCheckDetail(err error) string {
+	var role *roleModelError
+	if errors.As(err, &role) {
+		return role.detail
+	}
+	return ""
+}
+
 const modelChoiceResolution = "Choose a specific model or make a strong model available, then continue."
 
 // NoStrongModelReason returns the owner-facing explanation and next step

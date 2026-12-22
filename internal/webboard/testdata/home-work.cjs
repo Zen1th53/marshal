@@ -1397,7 +1397,7 @@ test('Activity says the provider command in a sentence', () => {
   const p = page('#activity');
   // 0.9.2 "Marshal picks the planner itself from the signed-in providers".
   assert.equal(p.plainText('Choose your planner: run `/provider use <name>`.'), 'Marshal chooses the planner once a provider is signed in.');
-  assert.equal(p.plainText('No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model` chooses one yourself.'), 'Marshal chooses the planner once a provider is signed in.');
+  assert.equal(p.plainText('No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model <name>` chooses one yourself.'), 'Marshal chooses the planner once a provider is signed in.');
   assert.doesNotMatch(p.plainText('Choose another planner with `/provider use <name>`.'), /<name>/);
 });
 

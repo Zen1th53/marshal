@@ -33,7 +33,7 @@ type permissionState struct {
 	runProposals           map[string]marshalProposal
 	queue                  permission.Queue
 	inbox                  []permission.Request
-	signInAsks             int // how many questions about the use of a sign-in came up here
+	signInAsked            []string // the engines whose sign-in the work of this window asked for
 	inactiveApprovals      map[string]bool
 	mu                     sync.Mutex
 	ready                  bool
@@ -188,6 +188,11 @@ func (w *Workspace) claimChatAsk(key string) (release func(), err error) {
 
 func (w *Workspace) queuePermission(req permission.Request) {
 	req = app.PrepareReadPermission(req)
+	if req.Kind == "credential" || req.Kind == "credential-bound" {
+		w.permissions.mu.Lock()
+		w.permissions.signInAsked = append(w.permissions.signInAsked, req.Object)
+		w.permissions.mu.Unlock()
+	}
 	if w.executionHost != nil {
 		if err := w.executionHost.QueuePermission(req); err != nil {
 			w.RecordActivity("Proposal admission failed: " + err.Error())
@@ -335,9 +340,6 @@ func (w *Workspace) runPermissionQueue(ctx context.Context) {
 			added := req.ReadOncePath == "" || !slices.ContainsFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == req.Key() })
 			if added {
 				w.permissions.inbox = append(w.permissions.inbox, req)
-				if req.Kind == "credential" || req.Kind == "credential-bound" {
-					w.permissions.signInAsks++
-				}
 			}
 			if req.ReadOncePath != "" {
 				w.permissions.queue.Add(req)
