@@ -258,6 +258,13 @@ func (s *MarshalService) PlanDraftTarget(ctx context.Context, runID, goalID stri
 	if errors.Is(s.planChangeBlocked(runID, run), ErrPlanChangeWaits) {
 		return DraftWaits, nil
 	}
+	// An execution keeps the run's writer while it works, also through the
+	// final check, where no task shows it. It lets go only while it waits.
+	if w := s.runWriter(runID); !w.mu.TryLock() {
+		return DraftWaits, nil
+	} else {
+		w.mu.Unlock()
+	}
 	return DraftSameRun, nil
 }
 
