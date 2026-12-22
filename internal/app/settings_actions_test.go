@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -156,7 +157,7 @@ func TestSettingActionsAreTheOwnersAlone(t *testing.T) {
 			}
 		}
 	}
-	if after := p.settings(); after.Value != before.Value || after.Revision != before.Revision {
+	if after := p.settings(); !reflect.DeepEqual(after.Value, before.Value) || after.Revision != before.Revision {
 		t.Errorf("%+v, before %+v", after, before)
 	}
 }
@@ -205,7 +206,7 @@ func TestUndoRestoresTheExactEarlierValue(t *testing.T) {
 				t.Fatal(err)
 			}
 			after := p.settings()
-			if after.Value != want {
+			if !reflect.DeepEqual(after.Value, want) {
 				t.Errorf("got  %+v\nwant %+v", after.Value, want)
 			}
 			if undone.Old != change.New || undone.New != change.Old || undone.Actor != "owner" || undone.Revision != after.Revision {
@@ -244,7 +245,7 @@ func TestUndoRefusesWhatItCannotRestore(t *testing.T) {
 			if !errors.Is(err, model.ErrInvalid) || !strings.Contains(err.Error(), "does not show how") {
 				t.Error(err)
 			}
-			if after := p.settings(); after.Value != before.Value || after.Revision != before.Revision {
+			if after := p.settings(); !reflect.DeepEqual(after.Value, before.Value) || after.Revision != before.Revision {
 				t.Errorf("%+v, before %+v", after, before)
 			}
 		})
@@ -271,7 +272,7 @@ func TestUndoYieldsToANewerDecision(t *testing.T) {
 			if _, err := UndoAutomaticSetting(t.Context(), p.st, "decided", "owner", change.ID, revision); !errors.Is(err, model.ErrConflict) {
 				t.Error(err)
 			}
-			if after := p.settings(); after.Value != before.Value || after.Revision != before.Revision {
+			if after := p.settings(); !reflect.DeepEqual(after.Value, before.Value) || after.Revision != before.Revision {
 				t.Errorf("%+v, before %+v", after, before)
 			}
 		})

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"reflect"
 
 	"github.com/Zen1th53/marshal/internal/autolayer/monitor"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -109,7 +110,7 @@ func settingsBefore(now marshal.Settings, change store.SettingChange) (marshal.S
 		if value, err := settingscatalog.Get(next, change.Key); err != nil || value != change.Old {
 			continue
 		}
-		if len(found) == 0 || found[0] != next {
+		if len(found) == 0 || !reflect.DeepEqual(found[0], next) {
 			found = append(found, next)
 		}
 	}
