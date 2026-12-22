@@ -30,10 +30,11 @@ const (
 	stopGrace = time.Second
 	stopWait  = 6 * time.Second
 
-	maxItems      = 256  // tool calls remembered at one time
-	summaryLimit  = 160  // characters of a tool call or a good result
-	failureLimit  = 2000 // characters of a failed result
-	endTextLimit  = 300  // characters of the reason why Codex ended
+	maxItems      = 256      // tool calls remembered at one time
+	summaryLimit  = 160      // characters of a tool call or a good result
+	recordLimit   = 16 << 10 // characters of a tool call for the record
+	failureLimit  = 2000     // characters of a failed result
+	endTextLimit  = 300      // characters of the reason why Codex ended
 	answerTimeout = 10 * time.Second
 	maxLimits     = 32 // named limits remembered at one time
 
@@ -53,8 +54,14 @@ var ErrSignIn = errors.New("Codex needs a sign-in")
 var quietEvents = []string{
 	"item/commandExecution/outputDelta", "item/fileChange/outputDelta",
 	"item/reasoning/textDelta", "item/reasoning/summaryPartAdded",
-	"turn/diff/updated",
 }
+
+const (
+	// turnDiff brings all that a turn has changed in the files so far. One over
+	// diffLimit is dropped before it waits for a slow host.
+	turnDiff  = "turn/diff/updated"
+	diffLimit = 4 << 20
+)
 
 // Options is what a session tells Codex about Marshal.
 type Options struct{ Version string }
@@ -110,7 +117,7 @@ type generation struct {
 
 	// Only the reader of events uses these.
 	items    map[string]item // running tool calls
-	total    *int64          // output tokens of the whole thread, nil when unknown
+	total    *counts         // tokens of the whole thread, nil when unknown
 	thinking struct {
 		item string
 		part int
@@ -130,8 +137,9 @@ type turn struct {
 
 	// Only the reader of events uses these.
 	failure     *TurnError // the last error
-	base, total *int64     // output tokens of the thread before it and now
+	base, total *counts    // tokens of the thread before it and now
 	helped      bool       // helpers worked for it, and they count apart
+	model       string     // the one Codex went over to, when it said so
 }
 
 // NewSession returns an unstarted Codex driver.
@@ -520,7 +528,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 	f.Title = chattransport.OneLine(reply.Thread.Name, nameLimit)
 	f.Model.Current, f.Level.Current, f.Mode.Current = reply.Model, reply.Level, reply.Mode.Mode
 	if session.SessionID == "" {
-		g.total = new(int64)
+		g.total = noCounts()
 		if want.model == "" && reply.Model != "" {
 			f.Model.ChosenBy = chattransport.ChosenByDefault
 		}
@@ -1173,18 +1181,43 @@ func (g *generation) progress(m Message) {
 		if t != nil && !in.Retry {
 			t.failure = &in.Error
 		}
-		text := named(&in.Error).Error()
+		e := chattransport.Event{Kind: chattransport.EventError, IsError: true, Text: named(&in.Error).Error()}
 		if in.Retry {
-			text = "Codex tries again: " + chattransport.OneLine(in.Error.Message, endTextLimit)
+			e.Text, e.Note = "Codex tries again: "+chattransport.OneLine(in.Error.Message, endTextLimit), chattransport.NoteRetry
 		}
-		g.event(t, chattransport.Event{Kind: chattransport.EventError, IsError: true, Text: text})
+		g.event(t, e)
+	case "warning":
+		var in struct {
+			Message string `json:"message"`
+		}
+		if json.Unmarshal(m.Params, &in) == nil && strings.TrimSpace(in.Message) != "" {
+			e := chattransport.Event{Kind: chattransport.EventError, Text: "Codex warns: " + chattransport.OneLine(in.Message, endTextLimit)}
+			e.Note = chattransport.NoteWarning
+			g.event(g.running(m), e)
+		}
+	case turnDiff:
+		var in struct {
+			Diff *string `json:"diff"`
+		}
+		_ = json.Unmarshal(m.Params, &in)
+		if t := g.running(m); t != nil {
+			e := chattransport.Event{Kind: chattransport.EventDiff}
+			if e.OutputCut = true; in.Diff != nil {
+				e.EventRecord = chattransport.DiffRecord(*in.Diff)
+			}
+			g.event(t, e)
+		}
 	case "model/rerouted":
 		var in struct {
 			From string `json:"fromModel"`
 			To   string `json:"toModel"`
 		}
 		_ = json.Unmarshal(m.Params, &in)
-		g.modelChanged(g.running(m), in.From, in.To)
+		t := g.running(m)
+		if t != nil {
+			t.model = in.To
+		}
+		g.modelChanged(t, in.From, in.To)
 	case "turn/completed":
 		g.completed(m)
 	case "account/rateLimits/updated":
@@ -1379,8 +1412,10 @@ func (l *accountLimits) quota(now time.Time) usage.Quota {
 
 // modelChanged tells the owner that another model answers than the chosen one.
 func (g *generation) modelChanged(t *turn, from, to string) {
-	g.event(t, chattransport.Event{Kind: chattransport.EventError, Text: fmt.Sprintf("Codex uses the model %s instead of %s",
-		chattransport.OneLine(to, 80), chattransport.OneLine(from, 80))})
+	e := chattransport.Event{Kind: chattransport.EventError, Text: fmt.Sprintf("Codex uses the model %s instead of %s",
+		chattransport.OneLine(to, 80), chattransport.OneLine(from, 80))}
+	e.Note = chattransport.NoteModel
+	g.event(t, e)
 }
 
 // neverBegan ends a turn that Codex took and then refused to begin. There is no
@@ -1440,6 +1475,9 @@ func (g *generation) completed(m Message) {
 		e.Text = "the turn ended with an unknown status: " + chattransport.OneLine(in.Turn.Status, 80)
 	}
 	g.s.mu.Lock()
+	if e.Model = t.model; e.Model == "" {
+		e.Model = g.known.now.Model.Current
+	}
 	g.turn = nil
 	dropped := t.dropped
 	for _, a := range g.takeAsksLocked(func(a *pendingAsk) bool { return a.own && a.turn == t }) {
@@ -1484,33 +1522,81 @@ type item struct {
 	Error struct {
 		Message string `json:"message"`
 	} `json:"error"`
+	Actions []struct {
+		Type string `json:"type"`
+	} `json:"commandActions"` // what Codex takes a command for
+	Result struct {
+		Content []struct {
+			Text string `json:"text"`
+		} `json:"content"`
+	} `json:"result"`
 }
 
 // call names a tool call. Other steps give "".
-func (i item) call() (name, input string) {
+func (i item) call() (name, input string) { return i.callWithin(summaryLimit) }
+
+func (i item) callWithin(limit int) (name, input string) {
 	switch i.Type {
 	case "commandExecution":
-		return toolShell, chattransport.OneLine(i.Command, summaryLimit)
+		return toolShell, chattransport.OneLine(i.Command, limit)
 	case "fileChange":
-		return toolPatch, chattransport.OneLine(describeChanges(i.Changes), summaryLimit)
+		return toolPatch, chattransport.OneLine(describeChanges(i.Changes), limit)
 	case "mcpToolCall":
-		return "mcp__" + chattransport.OneLine(i.Server, 80) + "__" + chattransport.OneLine(i.Tool, 80), chattransport.Summarize(i.Arguments, summaryLimit)
+		return "mcp__" + chattransport.OneLine(i.Server, 80) + "__" + chattransport.OneLine(i.Tool, 80), chattransport.Summarize(i.Arguments, limit)
 	case "dynamicToolCall":
-		return "tool " + chattransport.OneLine(i.Tool, 80), chattransport.Summarize(i.Arguments, summaryLimit)
+		return "tool " + chattransport.OneLine(i.Tool, 80), chattransport.Summarize(i.Arguments, limit)
 	case "collabAgentToolCall":
-		return "agent", chattransport.OneLine(i.Tool+" "+i.Prompt, summaryLimit)
+		return "agent", chattransport.OneLine(i.Tool+" "+i.Prompt, limit)
 	case "webSearch":
-		return "web_search", chattransport.OneLine(i.Query, summaryLimit)
+		return "web_search", chattransport.OneLine(i.Query, limit)
 	case "subAgentActivity":
 		if i.Kind == "started" { // the call that made the helper
-			return "agent", chattransport.OneLine(i.helperName(), summaryLimit)
+			return "agent", chattransport.OneLine(i.helperName(), limit)
 		}
 	case "contextCompaction":
 		return commandCompact, ""
 	case "enteredReviewMode": // its findings come as an ordinary answer
-		return commandReview, chattransport.OneLine(i.Review, summaryLimit)
+		return commandReview, chattransport.OneLine(i.Review, limit)
 	}
 	return "", ""
+}
+
+// record is the call without the shortening for a screen. A list of files comes
+// without their contents, as in the summary.
+func (i item) record() chattransport.EventRecord {
+	_, input := i.callWithin(recordLimit)
+	record := chattransport.LineRecord(input)
+	if i.Type == "contextCompaction" {
+		record.Note = chattransport.NoteCompacted
+	}
+	for _, a := range i.Actions {
+		switch a.Type {
+		case "read":
+			if record.Quiet == "" {
+				record.Quiet = chattransport.QuietRead
+			}
+		case "listFiles", "search":
+			record.Quiet = chattransport.QuietSearch
+		default:
+			record.Quiet = ""
+			return record
+		}
+	}
+	return record
+}
+
+// printed is what a call gave back, in full.
+func (i item) printed() string {
+	if i.Type != "mcpToolCall" {
+		return i.Output
+	}
+	var parts []string
+	for _, c := range i.Result.Content {
+		if c.Text != "" {
+			parts = append(parts, c.Text)
+		}
+	}
+	return strings.Join(append(parts, i.Error.Message), "\n")
 }
 
 func (i item) result() (text string, failed bool) {
@@ -1591,11 +1677,11 @@ func (g *generation) item(m Message, own bool) {
 		return
 	}
 	if !seen {
-		show(chattransport.Event{Kind: chattransport.EventToolUse, ToolID: i.ID, ToolName: name, ToolInput: summary})
+		show(chattransport.Event{Kind: chattransport.EventToolUse, ToolID: i.ID, ToolName: name, ToolInput: summary, EventRecord: i.record()})
 	}
 	if done {
 		text, failed := i.result()
-		show(chattransport.Event{Kind: chattransport.EventToolResult, ToolID: i.ID, Text: text, IsError: failed})
+		show(chattransport.Event{Kind: chattransport.EventToolResult, ToolID: i.ID, Text: text, IsError: failed, EventRecord: chattransport.OutputRecord(i.printed())})
 	}
 }
 

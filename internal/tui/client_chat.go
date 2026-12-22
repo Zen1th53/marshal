@@ -217,6 +217,9 @@ func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 		return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}}
 	}
 	e := chattransport.Event{Kind: chattransport.EventKind(r.Kind), TurnID: id, MessageID: string(r.Message), ToolID: string(r.Call), ToolName: r.Tool, Text: text, IsError: r.Failed}
+	if r.Note != "" && e.Kind != chattransport.EventToolUse {
+		return []chattransport.Event{{Kind: chatNote, TurnID: id, Text: string(r.Detail)}}
+	}
 	switch e.Kind {
 	case chattransport.EventText, chattransport.EventTextDelta:
 		if r.ParentCall != "" {

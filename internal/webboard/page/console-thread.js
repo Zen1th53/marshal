@@ -527,6 +527,8 @@ function createConsoleThread() {
         for (const block of turn.blocks || []) {
           if (block.kind === "text" || block.kind === "tool_use") {
             add(turn.id, block.id, block.kind, block.text, block.state, past, turn.cut);
+          } else if (block.kind === "tool_group" || block.note === "compacted") {
+            add(turn.id, block.id, "tool_use", block.text || block.detail, block.state, past, turn.cut);
           }
         }
         if (turn.cut && turn.advice) {

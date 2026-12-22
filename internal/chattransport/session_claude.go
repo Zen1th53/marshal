@@ -425,6 +425,9 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 			if out.native != nil && out.native.Type == "result" {
 				o.Usage = g.launch.meter.next()
 			}
+			d.mu.Lock()
+			e.Model = g.facts.model
+			d.mu.Unlock()
 		case EventToolUse:
 			seen[e.ToolID] = o.Parent
 		}
@@ -621,6 +624,13 @@ type claudeTotals struct {
 	session  string // empty before the first result of a new session
 	tokens   int64
 	duration int64 // model time in milliseconds
+	taken    claudeTaken
+}
+
+// claudeTaken is what the models read. The counts are only used together.
+type claudeTaken struct {
+	known               bool
+	input, cached, kept int64
 }
 
 // claudeMeter turns the totals of result lines into the usage of single turns,
@@ -653,6 +663,9 @@ func (m *claudeMeter) next() *Usage {
 
 type claudeModelCounts map[string]struct {
 	OutputTokens *int64 `json:"outputTokens"`
+	Input        *int64 `json:"inputTokens"`
+	CacheRead    *int64 `json:"cacheReadInputTokens"`
+	CacheWrite   *int64 `json:"cacheCreationInputTokens"`
 }
 
 // output adds up the output tokens of all models. ok is false when one of them
@@ -665,6 +678,20 @@ func (c claudeModelCounts) output() (sum int64, ok bool) {
 		sum += *model.OutputTokens
 	}
 	return sum, len(c) > 0
+}
+
+// taken adds up what the models read, likewise.
+func (c claudeModelCounts) taken() (sum claudeTaken) {
+	for _, model := range c {
+		for _, n := range []struct{ to, count *int64 }{{&sum.input, model.Input}, {&sum.cached, model.CacheRead}, {&sum.kept, model.CacheWrite}} {
+			if n.count == nil || *n.count < 0 || *n.count > math.MaxInt64-*n.to {
+				return claudeTaken{}
+			}
+			*n.to += *n.count
+		}
+	}
+	sum.known = len(c) > 0
+	return sum
 }
 
 // line counts one line of output. It has to agree with the parser of the
@@ -683,6 +710,7 @@ func (m *claudeMeter) line(line []byte) {
 	if json.Unmarshal(line, &counts) == nil && counts.Duration != nil && *counts.Duration >= 0 && l.SessionID != "" {
 		now.duration = *counts.Duration
 		now.tokens, now.known = counts.Total.output()
+		now.taken = counts.Total.taken()
 	}
 
 	failed := l.IsError || l.Subtype != "" && l.Subtype != "success"
@@ -719,6 +747,11 @@ func (m *claudeMeter) line(line []byte) {
 	var u *Usage
 	if measured {
 		u = &Usage{OutputTokens: &tokens, ModelMs: &duration}
+		a, b := last.taken, now.taken
+		// A new session has no result yet: it starts at nothing.
+		if input, cached, kept := b.input-a.input, b.cached-a.cached, b.kept-a.kept; b.known && (a.known || last.session == "") && input >= 0 && cached >= 0 && kept >= 0 {
+			u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens = &input, &cached, &kept
+		}
 	}
 	m.turns = append(m.turns, u)
 }

@@ -104,7 +104,7 @@ func usageReading(u *chattransport.Usage, at time.Time) *control.UsageReading {
 	if u == nil {
 		return nil
 	}
-	out := &control.UsageReading{OutputTokens: u.OutputTokens, At: at}
+	out := &control.UsageReading{OutputTokens: u.OutputTokens, InputTokens: u.InputTokens, CacheReadTokens: u.CacheReadTokens, CacheWriteTokens: u.CacheWriteTokens, At: at}
 	if u.ModelMs != nil {
 		took := time.Duration(*u.ModelMs) * time.Millisecond
 		out.ModelTime = &took
@@ -192,7 +192,7 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 	if facts.Helpers != nil {
 		out.Helpers = make([]control.SessionHelper, 0, len(facts.Helpers))
 		for _, helper := range facts.Helpers {
-			out.Helpers = append(out.Helpers, control.SessionHelper{Name: control.Text(helper.Name), State: string(helper.State), Call: shownRef(helper.Call)})
+			out.Helpers = append(out.Helpers, control.SessionHelper{Name: control.Text(helper.Name), State: string(helper.State), Call: shownRef(helper.Call), Kind: string(helper.Kind)})
 		}
 	}
 	if facts.Servers != nil {

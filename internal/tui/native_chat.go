@@ -651,6 +651,10 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		}
 		turnEnded = true
 	case chattransport.EventError:
+		if e.Note != "" { // no failure: the turn goes on
+			v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text})
+			break
+		}
 		w.chat.status = "provider error; send your message again"
 		v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
 	case chattransport.EventExit:

@@ -84,7 +84,7 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 					l.state(key, b.State)
 				}
 				tool = false
-			case chattransport.EventToolUse:
+			case chattransport.EventToolUse, vm.BlockToolGroup:
 				if !tool {
 					l.space(key)
 				}

@@ -881,6 +881,7 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	refusal := g.refused == turn && g.stopping != turn
 	silent := g.refused == turn && !e.IsError
 	g.refused = ""
+	e.Model = g.known.facts.Model.Current
 	g.s.mu.Unlock()
 	line := g.s.options.Refused
 	if line != "" && refusal && err == nil && reply.Reason == "cancelled" {
@@ -1407,6 +1408,20 @@ func (t *toolCall) summary() string {
 	return chattransport.OneLine(t.title, 160)
 }
 
+func (t *toolCall) record() chattransport.EventRecord {
+	record := chattransport.LineRecord(t.title)
+	if len(t.input) > 0 {
+		record = chattransport.CallRecord(t.input)
+	}
+	switch t.kind {
+	case "read":
+		record.Quiet = chattransport.QuietRead
+	case "search":
+		record.Quiet = chattransport.QuietSearch
+	}
+	return record
+}
+
 func (v *voice) forgetTools() {
 	clear(v.tools)
 	v.toolBytes = 0
@@ -1441,7 +1456,7 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 	turn := g.turn()
 	if fresh && (announce || !final) {
 		g.closeText(v)
-		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: u.ID, ToolName: t.name(), ToolInput: t.summary()})
+		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: u.ID, ToolName: t.name(), ToolInput: t.summary(), EventRecord: t.record()})
 	}
 	if final && !t.done {
 		t.done = true
@@ -1452,10 +1467,11 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 			}
 		}
 		text := strings.Join(parts, " ")
+		record := chattransport.OutputRecord(strings.Join(parts, "\n"))
 		if u.Status == "completed" {
 			text = chattransport.OneLine(text, 160)
 		}
-		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolResult, ToolID: u.ID, Text: text, IsError: u.Status == "failed"})
+		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolResult, ToolID: u.ID, Text: text, IsError: u.Status == "failed", EventRecord: record})
 	}
 	return t
 }

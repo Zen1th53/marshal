@@ -94,6 +94,7 @@ type claudeNative struct {
 	TaskCall    string `json:"tool_use_id"`
 	Description string `json:"description"`
 	Status      string `json:"status"`
+	TaskType    string `json:"task_type"`
 
 	// command_lifecycle
 	Command string `json:"command_uuid"`
@@ -860,6 +861,11 @@ func (f *claudeFacts) line(n *claudeNative) {
 				f.helpers = append(f.helpers, claudeHelper{Helper: Helper{Call: n.TaskCall, State: HelperRunning}})
 				h = &f.helpers[len(f.helpers)-1]
 			}
+			if h.Kind == "" && n.TaskType != "" {
+				if h.Kind = HelperBackground; strings.HasSuffix(n.TaskType, "_agent") {
+					h.Kind = HelperAgent
+				}
+			}
 			h.task = n.Task
 			if h.Name == "" {
 				h.Name = OneLine(n.Description, 120)
@@ -912,7 +918,7 @@ func (f *claudeFacts) called(b claudeBlock) {
 		name = OneLine(in.Kind, 120)
 	}
 	if f.helper(b.ID, "") == nil {
-		f.helpers = append(f.helpers, claudeHelper{background: in.Background, Helper: Helper{Name: name, State: HelperRunning, Call: b.ID}})
+		f.helpers = append(f.helpers, claudeHelper{background: in.Background, Helper: Helper{Name: name, State: HelperRunning, Call: b.ID, Kind: HelperAgent}})
 	}
 	f.calls[b.ID] = true
 }

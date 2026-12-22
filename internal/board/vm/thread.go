@@ -84,9 +84,10 @@ type ThreadTurn struct {
 }
 
 // ThreadBlock.ID is the first observation's sequence within this session.
-// Kind is EventText (including streaming text) or EventToolUse. Tool blocks
-// expose only the name and outcome. Arguments, output, duration and provider
-// diagnostics have no display-safe source here.
+// Kind is EventText (including streaming text), EventToolUse, BlockNote or
+// BlockToolGroup. A tool block has the name, the outcome and one line of what the
+// call does. Its output is asked for apart, and provider diagnostics have no
+// display-safe source here.
 type ThreadBlock struct {
 	ID    uint64
 	Kind  chattransport.EventKind
@@ -123,6 +124,7 @@ type turnReplay struct {
 	streams    map[int]*strings.Builder // nil entry means provisional overflow
 	order      []int                    // display order, independent of replay indices
 	omitted    []threadOmission         // bounded by threadToolIDs, independent of visible slots
+	quiet      map[int][]quietCall      // the calls of a BlockToolGroup, by its slot
 	incomplete bool                     // omitted source could not be scanned
 	evicted    bool
 }
@@ -147,6 +149,7 @@ func projectThread(records []ThreadRecord, known *threadKnown) Thread {
 	turns := make(map[string]*turnReplay)
 	var order []*turnReplay
 	var last uint64
+	var waiting []ThreadRecord // notes about the conversation that no turn has yet
 replay:
 	for _, r := range records {
 		if r.SessionID != records[0].SessionID || r.Seq == 0 || r.Seq > last+1 {
@@ -159,6 +162,12 @@ replay:
 		last = r.Seq
 		if r.Turn == (chattransport.Turn{}) && r.State == "" {
 			if r.Event.Kind == chattransport.EventSession {
+				if r.Note != "" {
+					waiting = append(waiting[max(0, len(waiting)-3):], r)
+					for _, t := range order {
+						waiting = t.take(waiting, &out)
+					}
+				}
 				continue
 			}
 			if r.Event.Kind == chattransport.EventExit && r.Event.TurnID == "" {
@@ -197,6 +206,7 @@ replay:
 			out.Resync = true
 			break
 		}
+		waiting = t.take(waiting, &out)
 		if turns[id] != nil {
 			continue
 		}
@@ -225,6 +235,7 @@ replay:
 		if out.Resync && (t.State == ThreadRunning || t.State == ThreadQueued) {
 			t.finish(ThreadUnavailable)
 		}
+		t.sumQuiet()
 		overflow := false
 		var blocks []ThreadBlock
 		groups := make(map[string][]int)
@@ -276,7 +287,11 @@ replay:
 			mask = known.prepare(t, blocks, groups, overflow || t.incomplete, out.Resync || out.Truncated)
 		}
 		t.Prompt = out.display(t.Prompt, "")
+		t.Model = out.display(t.Model, "")
 		for i := range blocks {
+			if blocks[i].Detail != "" {
+				blocks[i].Detail = out.display(blocks[i].Detail, "")
+			}
 			if blocks[i].Kind != chattransport.EventText {
 				blocks[i].Text = out.display(blocks[i].Text, "")
 			}
@@ -1246,6 +1261,9 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		if t.finish(r.State); r.State == ThreadInterrupted {
 			t.Cut = CutOffWords(r.CutBy)
 		}
+		if r.State == ThreadRunning {
+			t.StartedAt = recordTime(r)
+		}
 		return true
 	}
 	if r.Turn != (chattransport.Turn{}) || r.State != "" {
@@ -1258,7 +1276,9 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 	switch e.Kind {
 	case chattransport.EventExit:
 		t.finish(ThreadInterrupted)
+		t.FinishedAt = recordTime(r)
 	case chattransport.EventResult:
+		t.figures(r)
 		if e.IsError {
 			t.finish(ThreadFailed)
 		} else {
@@ -1266,6 +1286,9 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		}
 	case chattransport.EventError:
 		// A diagnostic alone does not end a turn.
+		if r.Note != "" {
+			t.note(r, out)
+		}
 	case chattransport.EventTextDelta, chattransport.EventText:
 		if !threadID(e.MessageID) || e.IsError || e.Text == "" {
 			return false
@@ -1304,12 +1327,24 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		if pending, ok := t.messages[e.MessageID]; ok {
 			at = slices.Index(t.order, pending)
 		}
+		if t.addQuiet(r, at) {
+			return true
+		}
 		i := t.insert(at, out)
 		t.tools[strings.Clone(e.ToolID)] = i
 		if i == omittedTool {
 			return true
 		}
-		t.Blocks[i] = ThreadBlock{ID: r.Seq, Kind: chattransport.EventToolUse, State: ThreadRunning, Text: e.ToolName}
+		t.Blocks[i] = ThreadBlock{ID: r.Seq, Kind: chattransport.EventToolUse, State: ThreadRunning, Text: e.ToolName,
+			BlockDetail: BlockDetail{Detail: r.Detail, At: recordTime(r)}}
+		if r.Note != "" { // a call that is shown as what it means
+			t.Blocks[i].Kind, t.Blocks[i].Text, t.Blocks[i].Note = BlockNote, "", r.Note
+			if r.Detail == "" {
+				t.Blocks[i].Detail = noteWords[r.Note]
+			}
+		} else if r.Quiet != "" {
+			t.startQuiet(i, r)
+		}
 	case chattransport.EventToolResult:
 		i, ok := t.tools[e.ToolID]
 		if !ok || i == resolvedOmittedTool {
@@ -1319,9 +1354,13 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 			t.tools[e.ToolID] = resolvedOmittedTool
 			return true
 		}
+		if t.quiet[i] != nil {
+			return t.endQuiet(i, r, out)
+		}
 		if t.Blocks[i].State != ThreadRunning {
 			return false
 		}
+		t.Blocks[i].ends(r)
 		if e.IsError {
 			t.Blocks[i].State = ThreadFailed
 		} else {
@@ -1379,6 +1418,7 @@ func (t *turnReplay) displace(i int) {
 		}
 	}
 	delete(t.streams, i)
+	delete(t.quiet, i)
 	t.messageIDs[i] = ""
 	for id, index := range t.messages {
 		if index == i {
