@@ -12560,9 +12560,14 @@
       "bytes": 1057
     },
     {
+      "path": "internal/redaction/command_forms_test.go",
+      "sha256": "511feb7ad24e9d288acb084199591b698f455bb6f8d4aa65f36ed537497eaac6",
+      "bytes": 1938
+    },
+    {
       "path": "internal/redaction/content.go",
-      "sha256": "9d4aebb997afe2c377130c9cd66d1e4132b13a796447f1c192ca145ea6381156",
-      "bytes": 16149
+      "sha256": "f4770472cc777bf867240092f464baafba1c3192c17aeb707f453fca6810658d",
+      "bytes": 16713
     },
     {
       "path": "internal/redaction/detector_test.go",
