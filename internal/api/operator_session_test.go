@@ -95,6 +95,7 @@ var sessionWireOperations = []control.SessionOperation{
 	control.AnswerCodexCard{Card: "c", Candidate: "som…@example.com", Choice: control.CodexCardSwitch},
 	control.BeginSignIn{Client: "c", Provider: "claude"}, control.EndSignIn{Client: "c", Handover: "h", Finished: true},
 	control.ClientJoined{Client: "c", Kind: control.ClientBrowser}, control.ClientLeft{Client: "c"},
+	control.ListPermissions{}, control.AnswerPermission{ID: "p", Allow: true, Reason: "go on"},
 }
 
 func TestSessionOperationsRoundTripAndNeedTheCredential(t *testing.T) {
