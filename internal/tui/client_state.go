@@ -57,6 +57,7 @@ type hostView struct {
 	ReqEdits int          `json:",omitempty"`
 	Review   hostedReview
 	Contract *gateContract `json:",omitempty"`
+	Faults   hostedFaults
 
 	Notes []hostedNote `json:",omitempty"`
 }
@@ -228,6 +229,7 @@ func (w *Workspace) hostViewNow() hostView {
 		}
 	}
 	v.Cards = w.sharedOwnerCards()
+	v.Faults = w.faultsToCarry()
 	if card := w.currentReq(); card != nil {
 		v.ReqEdits = card.edits
 	}
@@ -276,6 +278,7 @@ type attachedState struct {
 	seenHost string
 	undo     string // the changed-files card whose undo this window asks about
 	undoArm  keyArm
+	undoAt   time.Time        // when it was asked
 	stage    *manualStageMark // the host's step, as this window shows it
 	lost     time.Time        // since when the host does not answer
 }
@@ -325,7 +328,11 @@ func (s *attachedState) delivery(runID string) (permission.Request, bool) {
 
 func (s *attachedState) decisions() (out []v2Decision) {
 	for _, c := range s.now().Cards {
-		out = append(out, v2Decision{kind: c.Kind, key: c.Key, card: c.Card, listed: c.Listed})
+		d := v2Decision{kind: c.Kind, key: c.Key, card: c.Card, listed: c.Listed}
+		if s.undoAsked(c.Key) {
+			d.askUndo("undo the changes to these files, nothing else?")
+		}
+		out = append(out, d)
 	}
 	return out
 }
@@ -604,19 +611,21 @@ const hostPressWait = 1500 * time.Millisecond
 
 const hostPressTakesLonger = "Marshal is carrying this out. The answer appears here."
 
-// pressInHost gives the answer to a card to the host.
+// pressInHost gives the answer to a card to the host. A *latePress error says
+// that the host has not answered yet.
 func (w *Workspace) pressInHost(p hostCardPress) (string, error) {
-	type answer struct {
-		text string
-		err  error
-	}
-	done := make(chan answer, 1)
+	done := make(chan pressOutcome, 1)
 	var settled atomic.Bool // by the answer, or by this window going on
+	late := &latePress{}
 	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
 		text, err := w.askHost(ctx, string(hostCardName), hostCommand{Source: commandSourceBoard, Card: &p})
+		if settled.CompareAndSwap(false, true) {
+			done <- pressOutcome{text, err}
+			return
+		}
+		late.outcome.Store(&pressOutcome{text, err})
+		w.requestRepaint()
 		switch {
-		case settled.CompareAndSwap(false, true):
-			done <- answer{text, err}
 		case err != nil:
 			w.memoryAnswer(plainCommandError("That", err), true)
 		case text != "":
@@ -631,7 +640,7 @@ func (w *Workspace) pressInHost(p hostCardPress) (string, error) {
 	case <-time.After(hostPressWait):
 	}
 	if settled.CompareAndSwap(false, true) {
-		return hostPressTakesLonger, nil
+		return "", late
 	}
 	a := <-done
 	return a.text, a.err
@@ -678,6 +687,8 @@ func (w *Workspace) decideInboxInHost(ctx context.Context, d inbox.Decision, exp
 func (w *Workspace) answerAskInHost(req askAnswerBinding) askAnswerResult {
 	text, err := w.pressInHost(hostCardPress{Kind: pressAsk, Ask: &req})
 	switch {
+	case stillInHost(err) != nil:
+		return askAnswerResult{Status: "pending", Err: err}
 	case err != nil:
 		return askAnswerResult{Status: "refused", Err: err}
 	case text != "":
@@ -693,16 +704,15 @@ func (w *Workspace) answerAskInHost(req askAnswerBinding) askAnswerResult {
 }
 
 // confirmRequirementsInHost confirms the requirements card this window shows.
-func (w *Workspace) confirmRequirementsInHost(card *reqCard) bool {
+func (w *Workspace) confirmRequirementsInHost(card *reqCard) error {
 	if _, err := w.pressInHost(hostCardPress{Kind: pressRequirements, Revision: requirementsRevision(card)}); err != nil {
-		w.memoryAnswer(plainCommandError("That", err), true)
-		return false
+		return err
 	}
 	w.req.mu.Lock()
 	w.req.card = nil
 	w.req.mu.Unlock()
 	w.requestRepaint()
-	return true
+	return nil
 }
 
 // pressPauseInHost runs op on the pause this window shows. handled is false for
@@ -729,16 +739,17 @@ func (w *Workspace) pressOwnerCardInHost(kind, ref string) {
 		return
 	}
 	c := s.now().Cards[i]
+	armed := s.undoAsked(c.Key)
 	s.mu.Lock()
-	armed := s.undo == c.Key
 	s.undo = ""
 	if ref == "guard:u" && !armed {
-		s.undo, s.undoArm = c.Key, w.armKey(KeyEvent{})
+		s.undo, s.undoArm, s.undoAt = c.Key, w.armKey(KeyEvent{}), time.Now()
 	}
 	s.mu.Unlock()
+	w.requestRepaint()
 	switch {
 	case ref == "guard:u" && !armed:
-		w.memoryAnswer("Undo the changes to the listed files? Press u again to undo them. Any other key cancels.", false)
+		w.memoryAnswer("Undo the changes to the listed files? Answer on the card. Nothing is undone until you do.", false)
 		return
 	case ref == "guard:n":
 		w.memoryAnswer("Undo cancelled; nothing changed.", false)
@@ -746,7 +757,7 @@ func (w *Workspace) pressOwnerCardInHost(kind, ref string) {
 	}
 	text, err := w.pressInHost(hostCardPress{Kind: pressOwnerCard, Key: c.Key, Revision: c.revision(), Choice: ref})
 	if err != nil {
-		w.memoryAnswer(plainCommandError("That", err), true)
+		w.sayHostPressFailed(err)
 	} else if text != "" {
 		w.memoryAnswer(text, false)
 	}
@@ -755,8 +766,9 @@ func (w *Workspace) pressOwnerCardInHost(kind, ref string) {
 // handleHostedCardKey is the keys of a shared card.
 func (w *Workspace) handleHostedCardKey(event KeyEvent, d v2Decision) bool {
 	s := &w.attached
+	armed := s.undoAsked(d.key)
 	s.mu.Lock()
-	armed, arm := s.undo != "" && s.undo == d.key, s.undoArm
+	arm := s.undoArm
 	s.mu.Unlock()
 	if armed {
 		if w.deliberateConfirm(arm, event) || isRune(event, 'u') && !event.Burst {

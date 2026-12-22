@@ -345,6 +345,9 @@ func (w *Workspace) confirmRequirementsCard(d v2Decision) error {
 	if d.requirements == nil || !d.requirements.complete() {
 		return errors.New("Answer the blank lines first; the Marshal asks them one at a time.")
 	}
+	if w.attachedWindow() {
+		return w.confirmRequirementsInHost(d.requirements)
+	}
 	if !w.confirmShownRequirements(d.requirements) {
 		w.requestRepaint()
 		return errors.New("Requirements changed. Review the updated card.")
@@ -369,7 +372,11 @@ func (w *Workspace) confirmRequirements() {
 
 func (w *Workspace) confirmShownRequirements(card *reqCard) bool {
 	if w.attachedWindow() {
-		return w.confirmRequirementsInHost(card)
+		err := w.confirmRequirementsInHost(card)
+		if err != nil {
+			w.sayHostPressFailed(err)
+		}
+		return err == nil
 	}
 	if !w.settleRequirements(card) {
 		return false
