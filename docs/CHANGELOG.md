@@ -30,6 +30,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - When an engine has no limit left, Marshal moves the work by itself only in Auto. In Manual a card asks you: move, wait for the reset, or stop.
 - In the terminal Console a word you start to type goes into the message box, also when it was listening to keys. A numbered card takes its number, then `Enter`.
 - `/marshal settings` in the terminal is a list you can search. The chosen row says where its value comes from, and `Enter` writes the command for you.
+- On the Board, `y` asks before it builds, merges, closes or delivers; `Enter` a moment later does it.
 
 ### Added
 
@@ -142,6 +143,10 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - A question that waits for a key, such as "Press Ctrl+X again to stop", stays in the footer while a build reports.
 - On a Mac, Marshal starts Git directly and less often, so the final check in Auto should take less time.
 - `marshal doctor` in the governed edition says that it cannot run work on a Mac and that the default edition can.
+- `Esc` stops the running answer wherever the line says TYPE, also after you reopened the window. The conversation then says "Stopped by you" instead of "Turn failed".
+- A change of the work mode no longer takes away what you are typing in the terminal.
+- `Ctrl+K`, **Continue** works in the terminal Console after a Stop, and the stopped worker starts again instead of "Marshal could not start a worker".
+- In Auto, a Stop is no longer reported as a crash of the worker and uses up no automatic retry.
 
 ### Governed edition
 
