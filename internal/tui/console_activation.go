@@ -101,6 +101,9 @@ func (w *Workspace) consoleType(c *consoleStatus) {
 }
 
 func (w *Workspace) consoleFocusKey(event KeyEvent) bool {
+	if w.consoleDeliveryKey(event) {
+		return true
+	}
 	c := w.homeConsoleStatus()
 	if c == nil || c.focus == nil || !w.consoleInputFree() {
 		return false

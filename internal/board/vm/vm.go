@@ -286,6 +286,8 @@ type Marshal struct {
 	// RateSamples replies; nil when the provider did not report both.
 	Rate        *float64
 	RateSamples int
+	// Turn is the times of the chat's newest turn; nil when they are not known.
+	Turn *TurnTime
 }
 
 // Stage is one step of the plan pipeline.

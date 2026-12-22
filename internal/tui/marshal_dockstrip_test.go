@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 )
 
 // stripFull is the full dock strip.
@@ -54,7 +55,7 @@ func TestDockStripTitleWidths(t *testing.T) {
 		{"bare 80", bare, 80, " MARSHAL CHAT  ✳       [m] "},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			chatW := dockWidth(tc.cols)
+			chatW, _, _ := layout.SplitWidths(tc.cols)
 			got, at := dockStripTitle(tc.s, true, chatW, true)
 			if got != tc.want {
 				t.Errorf("got  %q\nwant %q", got, tc.want)
@@ -70,7 +71,7 @@ func TestDockStripTitleWidths(t *testing.T) {
 			}
 		})
 	}
-	// Far too narrow: the glyph and [m] still lead, tmux cuts the rest.
+	// Far too narrow: the glyph and [m] still lead, the frame cuts the rest.
 	got, _ := dockStripTitle(stripFull, true, 12, false)
 	if !strings.HasPrefix(got, " ✳") || !strings.Contains(got, "[m]") {
 		t.Errorf("narrowest title %q", got)
@@ -134,46 +135,10 @@ func TestDockStripOf(t *testing.T) {
 // TestDockTitleEdition: Board v2 titles the chat with the strip, filled from
 // the chat's own provider and --model while the Marshal collector is empty.
 func TestDockTitleEdition(t *testing.T) {
-	chat := &activeTmuxAgent{provider: "claude", args: []string{"--model", "claude-opus-5-5"}}
-	w := NewWorkspace(nil, "test-proj", "test-session")
-	w.workDir = t.TempDir()
-	if got, want := w.dockTitle(chat, 0), " paste/tmux MARSHAL CHAT  ✳ claude · Opus 5.5    [m] switch  F11 Board "; got != want {
+	strip := dockStripFill(dockStrip{}, "claude", []string{"--model", "claude-opus-5-5"}, nil, false)
+	if got, want := titleText(dockStripTitle(strip, true, 0, false)), " MARSHAL CHAT  ✳ claude · Opus 5.5    [m] switch  F11 Board "; got != want {
 		t.Errorf("v2:\n got %q\nwant %q", got, want)
 	}
 }
 
-// TestNoteDockStripKicksOnChange: a painted frame updates the chat's title
-// only when the chat is docked and the strip says something new.
-func TestNoteDockStripKicksOnChange(t *testing.T) {
-	w := &Workspace{}
-	w.dock.kick = make(chan struct{}, 1)
-	b := vm.Board{Marshal: vm.Marshal{Provider: "codex"}}
-	w.noteDockStrip(b)
-	if w.dock.strip.Load() != nil {
-		t.Fatal("undocked paint recorded a strip")
-	}
-	w.dock.docked.Store(true)
-	wait := func() bool {
-		select {
-		case <-w.dock.kick:
-			return true
-		case <-time.After(2 * time.Second):
-			return false
-		}
-	}
-	w.noteDockStrip(b)
-	if !wait() {
-		t.Fatal("first docked paint did not kick the dock")
-	}
-	w.noteDockStrip(b)
-	select {
-	case <-w.dock.kick:
-		t.Fatal("an unchanged strip kicked the dock")
-	case <-time.After(50 * time.Millisecond):
-	}
-	b.Chat.Stage = "tasks · 1m"
-	w.noteDockStrip(b)
-	if !wait() {
-		t.Fatal("a new stage did not kick the dock")
-	}
-}
+func titleText(title string, _ int) string { return title }

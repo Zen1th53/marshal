@@ -7,6 +7,8 @@
 //     blocks: [{id, kind: "text" | "tool_use", state, text}]}]}
 // Keys are opaque strings (encode uint64 block IDs losslessly). On a gap
 // supply the projected prefix with resync until an authoritative rebuild.
+// {earlier: n} says that the first n turns are history that was asked for: a
+// row of theirs that comes in is not news, so it is neither read out nor faded.
 // Only a message sent from this page has a clock: call sent(text) as it
 // leaves, and the function it returns if it was not taken. Call lost() when
 // the connection drops. A turn from elsewhere, or from before a reload, has
@@ -422,9 +424,9 @@ function createConsoleThread() {
   // Bind each new turn to the message that started it. Messages before that
   // one never became a turn. A turn with other words is somebody else's, and
   // then the order is no longer known.
-  function match(turns) {
+  function match(turns, earlier) {
     // Without an earlier view, only the last turn can be the new one.
-    const fresh = known ? turns.filter(t => !known.has(t.id)) :
+    const fresh = known ? turns.slice(earlier).filter(t => !known.has(t.id)) :
       turns.slice(-1).filter(t => !clocks.has(t.id) && (t.state === "queued" || replying(t)));
     for (const turn of fresh) {
       if (!outgoing.length) break;
@@ -503,27 +505,28 @@ function createConsoleThread() {
 
   function update(snapshot) {
     const next = new Map();
-    function add(turn, id, kind, text, state) {
+    function add(turn, id, kind, text, state, past) {
       // A reply whose whole text was withheld has nothing to show. Its
       // block completing says nothing about the turn.
       if (kind === "text" && state === "complete" && !text) return;
       const key = JSON.stringify([turn, id, kind]);
       const view = rows.get(key) || (kind === "tool_use" ? tool() : message(kind));
-      next.set(key, {view, kind, text, state: outcome(state, kind, snapshot.resync)});
+      next.set(key, {view, kind, text, past, state: outcome(state, kind, snapshot.resync)});
     }
     running = [];
     if (!snapshot.available || snapshot.resync) {
       for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
       known = null;
     } else {
-      match(snapshot.turns || []);
+      match(snapshot.turns || [], snapshot.earlier || 0);
     }
     if (snapshot.available) {
-      for (const turn of snapshot.turns || []) {
-        add(turn.id, null, "prompt", turn.prompt, turn.state);
+      for (const [at, turn] of (snapshot.turns || []).entries()) {
+        const past = at < (snapshot.earlier || 0);
+        add(turn.id, null, "prompt", turn.prompt, turn.state, past);
         for (const block of turn.blocks || []) {
           if (block.kind === "text" || block.kind === "tool_use") {
-            add(turn.id, block.id, block.kind, block.text, block.state);
+            add(turn.id, block.id, block.kind, block.text, block.state, past);
           }
         }
         const time = timing(turn, snapshot.resync);
@@ -570,20 +573,21 @@ function createConsoleThread() {
     const announcements = [];
     const announced = new Map();
     let busy = false, caret, ring;
-    for (const [key, {view, kind, text, state}] of next) {
+    for (const [key, {view, kind, text, state, past}] of next) {
       if (state === "Streaming" || state === "Running" || state === "Queued") busy = true;
       const existed = rows.has(key);
       const prevText = existed ? view.text() : "";
       const prevSpoken = spoken.get(key);
       view.render(text, state, whole && existed);
-      if (whole && !existed && moves(view.row)) appear(view.row);
+      if (whole && !existed && !past && moves(view.row)) appear(view.row);
       if (state === "Streaming") caret = view.row;
       if (state === "Running" && kind === "tool_use") ring = view.row;
       if (cursor !== view.row) list.insertBefore(view.row, cursor);
       cursor = view.row.nextSibling;
       rows.set(key, view);
       const msg = announcement(kind, text, state, snapshot.resync);
-      if (msg) {
+      if (msg && past && !existed) remember(key, state);
+      else if (msg) {
         if (prevSpoken !== state || (existed && kind !== "prompt" && prevText !== text)) {
           announcements.push(msg);
           announced.set(key, state);

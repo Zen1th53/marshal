@@ -17,10 +17,10 @@ func TestStatusPresetPreviews(t *testing.T) {
 		id, name, enabled, disabled string
 		compact                     bool
 	}{
-		{"default", "Default", "mode engine path branch plan task limits rate host", "ctx tokens resets time", false},
-		{"lean", "Lean", "engine branch ctx", "mode path plan task tokens limits rate resets host time", true},
-		{"repo", "Repository", "path branch engine ctx tokens", "mode plan task limits rate resets host time", true},
-		{"full", "Everything", "mode engine path branch plan task ctx tokens limits rate resets host time", "", false},
+		{"default", "Default", "mode engine path branch plan task limits rate host", "ctx tokens resets turn time", false},
+		{"lean", "Lean", "engine branch ctx", "mode path plan task tokens limits rate resets turn host time", true},
+		{"repo", "Repository", "path branch engine ctx tokens", "mode plan task limits rate resets turn host time", true},
+		{"full", "Everything", "mode engine path branch plan task ctx tokens limits rate resets turn host time", "", false},
 	}
 	presets := StatusPresets()
 	if len(presets) != len(want) {
@@ -53,7 +53,7 @@ func TestStatusCustomPreview(t *testing.T) {
 	layout[len(layout)-1].Enabled = false
 	before := slices.Clone(layout)
 	preview := PreviewStatus(layout)
-	if !preview.CompactMode || preview.PresetID != "" || strings.Join(preview.Enabled, " ") != "time host resets rate limits tokens ctx task plan branch path engine" {
+	if !preview.CompactMode || preview.PresetID != "" || strings.Join(preview.Enabled, " ") != "time host turn resets rate limits tokens ctx task plan branch path engine" {
 		t.Fatalf("custom preview: %+v", preview)
 	}
 	if !slices.Equal(before, layout) || !slices.Equal(PreviewStatus(StatusPresets()[3].Layout).Enabled, settingscatalog.StatusIDs()) {
@@ -77,12 +77,12 @@ func TestStatusSegmentMetadata(t *testing.T) {
 			t.Errorf("no label for %q", id)
 		}
 	}
-	for id, want := range map[string]string{"rate": "Model speed (t/s)", "resets": "Who resets next", "tokens": "Tokens in context"} {
+	for id, want := range map[string]string{"rate": "Model speed (t/s)", "resets": "Who resets next", "tokens": "Tokens in context", "turn": "Turn time"} {
 		if labels[id] != want {
 			t.Errorf("%s label: %q", id, labels[id])
 		}
 	}
-	if got := strings.Join(StatusDropOrder(), " "); got != "rate time tokens plan path branch ctx task resets limits engine host" {
+	if got := strings.Join(StatusDropOrder(), " "); got != "rate time turn tokens plan path branch ctx task resets limits engine host" {
 		t.Fatalf("drop order: %s", got)
 	}
 }
@@ -92,7 +92,7 @@ func TestTerminalStatusDropOrder(t *testing.T) {
 	before := slices.Clone(layout)
 	preview := PreviewStatus(layout)
 	order := TerminalStatusDropOrder(preview.CompactMode)
-	if got := strings.Join(order, " "); got != "rate time tokens plan path branch ctx task resets limits engine mode" {
+	if got := strings.Join(order, " "); got != "rate time turn tokens plan path branch ctx task resets limits engine mode" {
 		t.Fatalf("terminal drop order: %s", got)
 	}
 	// Only one segment fits alongside the focus indicator.

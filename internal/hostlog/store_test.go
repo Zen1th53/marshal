@@ -574,7 +574,7 @@ func TestNewJournalHasEveryTable(t *testing.T) {
 	}
 	want := []string{
 		"index decisions_by_session", "index queue_message", "index queue_turn", "index receipts_open", "index receipts_under_way",
-		"table decisions", "table journal", "table queue", "table receipts", "table records", "table sessions", "table transcript",
+		"table checkpoints", "table decisions", "table journal", "table queue", "table receipts", "table records", "table sessions", "table transcript",
 		"trigger queue_text",
 	}
 	if got := schema(); !reflect.DeepEqual(got, want) {

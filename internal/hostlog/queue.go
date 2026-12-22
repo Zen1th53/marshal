@@ -489,7 +489,23 @@ func (s *Store) StopQueue(ctx context.Context, session string) (Receipt, bool, e
 
 // ContinueQueue lets every held message wait for its turn again.
 func (s *Store) ContinueQueue(ctx context.Context, session string) error {
+	return s.ContinueQueueSeen(ctx, session, func(string) bool { return true })
+}
+
+// ContinueQueueSeen is ContinueQueue for somebody who saw which messages are
+// held. If one that seen does not know is held too, a later stop came between:
+// the error is ErrQueueChanged and all of them stay held.
+func (s *Store) ContinueQueueSeen(ctx context.Context, session string, seen func(id string) bool) error {
 	_, err := s.changeQueue(ctx, "continue the queue", func(tx *sql.Tx) (QueuedMessage, error) {
+		held, err := listQueued(ctx, tx, "session = ? AND held = 1 AND text IS NOT NULL", session)
+		if err != nil {
+			return QueuedMessage{}, err
+		}
+		for _, m := range held {
+			if !seen(m.ID) {
+				return QueuedMessage{}, fmt.Errorf("%w: %s", ErrQueueChanged, m.ID)
+			}
+		}
 		result, err := tx.ExecContext(ctx, "UPDATE queue SET held = 0 WHERE session = ? AND held = 1", session)
 		if err != nil {
 			return QueuedMessage{}, err

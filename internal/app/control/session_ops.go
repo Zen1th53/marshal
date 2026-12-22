@@ -123,7 +123,8 @@ type ReadJournal struct {
 // ListQueue returns the waiting messages and those whose fate is not known.
 type ListQueue struct{}
 
-// EditQueued changes a message that was not sent. Revision is the one shown.
+// EditQueued changes a message that was not sent. Revision is the one shown. It
+// is refused for a message whose text was shown with something masked.
 type EditQueued struct {
 	Message  Ref
 	Revision uint64
@@ -141,6 +142,11 @@ type SendQueuedNow struct {
 	Message  Ref
 	Revision uint64
 }
+
+// ContinueQueue lets the messages that a stop held wait for their turn again.
+// Held names the ones the owner saw. When another one is held by now, because
+// of a later stop, the request is refused and changes nothing.
+type ContinueQueue struct{ Held []Ref }
 
 // MessageArrived is the owner's word that an uncertain message reached the
 // provider.
@@ -289,6 +295,7 @@ func (ListQueue) sessionOperation()          {}
 func (EditQueued) sessionOperation()         {}
 func (RemoveQueued) sessionOperation()       {}
 func (SendQueuedNow) sessionOperation()      {}
+func (ContinueQueue) sessionOperation()      {}
 func (MessageArrived) sessionOperation()     {}
 func (SendMessageAgain) sessionOperation()   {}
 func (ReadFacts) sessionOperation()          {}
@@ -320,6 +327,7 @@ func (ListQueue) Name() string          { return "queue/list" }
 func (EditQueued) Name() string         { return "queue/edit" }
 func (RemoveQueued) Name() string       { return "queue/remove" }
 func (SendQueuedNow) Name() string      { return "queue/send-now" }
+func (ContinueQueue) Name() string      { return "queue/continue" }
 func (MessageArrived) Name() string     { return "message/arrived" }
 func (SendMessageAgain) Name() string   { return "message/send-again" }
 func (ReadFacts) Name() string          { return "session/facts" }
@@ -361,6 +369,12 @@ func (o RemoveQueued) Validate() error {
 }
 func (o SendQueuedNow) Validate() error {
 	return firstError(validRevision(o.Revision), validRefs(o.Message))
+}
+func (o ContinueQueue) Validate() error {
+	if len(o.Held) == 0 || len(o.Held) > MaxSessionPage {
+		return invalidOperation("the held messages that were shown are missing")
+	}
+	return validRefs(o.Held...)
 }
 func (o MessageArrived) Validate() error { return validRefs(o.Message) }
 func (o SendMessageAgain) Validate() error {
@@ -520,6 +534,7 @@ var sessionOperations = func() map[string]sessionOperationSpec {
 	add(EditQueued{}, inSession, once, message)
 	add(RemoveQueued{}, inSession, once, message)
 	add(SendQueuedNow{}, inSession, once, message)
+	add(ContinueQueue{}, inSession, once, queue)
 	add(MessageArrived{}, inSession, once, message)
 	add(SendMessageAgain{}, inSession, once, message)
 	add(ReadFacts{}, inSession, repeatable, facts)
@@ -621,7 +636,7 @@ type SessionReply struct {
 	State     ReceiptState
 
 	Journal    *JournalPage        `json:",omitempty"` // session/journal
-	Queue      *MessageQueue       `json:",omitempty"` // queue/list
+	Queue      *MessageQueue       `json:",omitempty"` // queue/list, queue/continue
 	Message    *QueuedMessage      `json:",omitempty"` // queue and message changes, session/command, turn/add
 	Facts      *SessionFacts       `json:",omitempty"` // session/facts, model, level, mode
 	Files      *FileMatches        `json:",omitempty"` // files/find
@@ -649,9 +664,12 @@ type JournalPage struct {
 	Reset JournalReset
 	// CutThrough is the last record that was removed, 0 when all are there.
 	CutThrough uint64
-	Records    []JournalRecord
-	Head       uint64
-	Next       JournalCursor
+	// CutHere marks an earlier page that begins where the history was cut:
+	// what came before it is not kept. It is a fact to show, not an error.
+	CutHere bool `json:",omitempty"`
+	Records []JournalRecord
+	Head    uint64
+	Next    JournalCursor
 	// Queue is the waiting messages at the same moment, nil when not known.
 	Queue *MessageQueue
 }
@@ -701,6 +719,9 @@ type QueuedMessage struct {
 	Repeats     Ref `json:",omitempty"`
 	RepeatedBy  Ref `json:",omitempty"`
 	Text        Text
+	// Masked means that Text is not what the message says word for word. Such a
+	// message is not edited over the wire, because the mask would be saved.
+	Masked bool `json:",omitempty"`
 }
 
 // SessionFacts is what is known about one conversation.
