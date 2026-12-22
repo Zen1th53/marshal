@@ -108,7 +108,7 @@ Marshal requires an initialized, valid Git project before launching the runtime 
 
 ### What Happens When a Run Stops
 
-Closing the terminal window does not stop a run: Marshal keeps running in its tmux session, and `marshal` returns to it. If Marshal really is interrupted (for example the machine rebooted, you used **Stop** on the Board), work is not lost:
+Closing the terminal window ends a Marshal that runs in it, with its chat and workers; saved work is kept. To leave work running, detach with tmux's own key (`Ctrl+B`, then `d` unless you changed it), or run `marshal serve`. When Marshal is interrupted (the window was closed, the machine rebooted, or you used **Stop** on the Board), work is not lost:
 - Tasks that already merged remain in their respective Git commits.
 - Task outputs, events, and candidate memories are preserved in `.marshal/state.db`.
 - Unfinished task branches remain in their temporary worktrees.
@@ -337,7 +337,7 @@ For this requirement, open the project with Marshal on a Linux machine, amd64 or
 
 ## Marshal Was Updated but Still Behaves the Old Way
 
-The Board keeps running in its own tmux session after you close the terminal, so an update is not loaded until it restarts. When you start `marshal` after an update it now asks **"Restart it now to load the update? [Y/n]"**. Without a terminal it prints how to do it: type `/quit` on the Board, then run `marshal` again.
+After you detach from tmux, the Board keeps running, so an update is not loaded until it restarts. When you start `marshal` after an update it now asks **"Restart it now to load the update? [Y/n]"**. Without a terminal it prints how to do it: type `/quit` on the Board, then run `marshal` again.
 
 ## Known Issues in 0.4.12
 

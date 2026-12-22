@@ -115,6 +115,10 @@ If the connection to the provider breaks while a message is on its way, Marshal 
 
 A message in which Marshal hides a secret cannot be edited on the Web; remove it and write it again. When you reach the oldest part, the Console says whether the conversation begins there or whether earlier history was not kept.
 
+## Earlier conversations
+
+Type `/sessions` in the terminal to see this project's conversations, with title and time. A row says when a conversation is open now, was interrupted, or was not continued and why. `Enter` continues the chosen one with its earlier text; for Codex, a conversation that Marshal did not keep itself opens without it. If the provider does not continue it, the conversation you had open comes back. On the Web, `/sessions` answers with the list as text.
+
 ## The status line
 
 The status line is the last line in the terminal and on the Web. Anything Marshal has no reading for is left out, so a chosen element can be missing for a while. When the line is too narrow, the less important elements go first.
