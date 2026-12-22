@@ -361,14 +361,12 @@ func configureMarshalMCPWith(provider, root string, args, env []string, dir *bri
 				return nil, nil, dir, err
 			}
 		}
+		if !marshalChat && role != "worker" {
+			args = denyRootToClaudeSession(root, args)
+		}
 		args, err = configureClaudeMCP(dir, root, args, role, taskID)
 		if err != nil {
 			return nil, nil, dir, err
-		}
-		if !marshalChat && role != "worker" {
-			// A session opened from the Board. The Marshal chat gets these
-			// with its private-state rules (denyMarshalStateFiles).
-			args = denyToClaude(args, marshal.ClaudeRootDenyRules())
 		}
 	case "opencode":
 		env, err = configureOpenCodeMCP(dir, root, env, role, taskID)

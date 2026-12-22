@@ -8635,6 +8635,11 @@
       "bytes": 7750
     },
     {
+      "path": "internal/constitution/root_commands_test.go",
+      "sha256": "ee96170645084ec618d66360aa04f83e7a9c1ffdf6a503433a2cd290c3071444",
+      "bytes": 799
+    },
+    {
       "path": "internal/constitution/version.go",
       "sha256": "597fdaa235795ff27009acdb07d6a60b42705869651e709b352a89323b10f540",
       "bytes": 3309
@@ -10345,6 +10350,11 @@
       "bytes": 1287
     },
     {
+      "path": "internal/marshal/driver/permission_rules.go",
+      "sha256": "571335b0f075d0686982073cf76082836bd40c5a635790471e115813254c628e",
+      "bytes": 1415
+    },
+    {
       "path": "internal/marshal/driver/proc_other.go",
       "sha256": "be312ba999fe99636c4600ffd0274226ef8388b9fbaadc1932b182b512829533",
       "bytes": 199
@@ -10358,6 +10368,16 @@
       "path": "internal/marshal/driver/recovered.go",
       "sha256": "52b183ca0707f852e30439a80b7f9702654ac597e3a992f816a1bc3e22620a52",
       "bytes": 256
+    },
+    {
+      "path": "internal/marshal/driver/root_commands_codex_extreme_test.go",
+      "sha256": "366d63e9bab87e4545aefc920973d5c9972d7fb0075235d1a321d68e5b12983f",
+      "bytes": 923
+    },
+    {
+      "path": "internal/marshal/driver/root_commands_test.go",
+      "sha256": "1a73fe295c3942d7cd0814c0843a4ca9fe520fb0903e8cfe74ab8b33e7eb595d",
+      "bytes": 1999
     },
     {
       "path": "internal/marshal/driver/runtime_model_default.go",
@@ -10573,6 +10593,16 @@
       "path": "internal/marshal/review_wait.go",
       "sha256": "b7ce9ae128959b664fe4d53d7d7023bdbc59bc111d55e6a1c702cbd094f6730e",
       "bytes": 1168
+    },
+    {
+      "path": "internal/marshal/root_commands.go",
+      "sha256": "0b7fe89d26d1607510e30a11f119b8c189e1b926ce59f6643c2ad08ffb28b0ed",
+      "bytes": 2557
+    },
+    {
+      "path": "internal/marshal/root_commands_test.go",
+      "sha256": "51a58f2bfa6615f7c134ccbfa823c11ecd3bec56fc35d628fa3fb131ea283515",
+      "bytes": 1097
     },
     {
       "path": "internal/marshal/safety.go",
@@ -11758,6 +11788,16 @@
       "path": "internal/opencodecli/contract_test.go",
       "sha256": "e09f8e1f3880b61afc149701b8a63ee0edbc51b79346ebc2024be8001f3ce32e",
       "bytes": 6763
+    },
+    {
+      "path": "internal/opencodecli/root_commands.go",
+      "sha256": "3b5a37daa2a1cbec96b23869d52542ad866e4470036af74b34557bcbc16f60a2",
+      "bytes": 2064
+    },
+    {
+      "path": "internal/opencodecli/root_commands_test.go",
+      "sha256": "93880fe27cb2f34b2f22bb522458a0bc1b56fde090536373a6736fae49c16e91",
+      "bytes": 1892
     },
     {
       "path": "internal/opencodecli/stream.go",
@@ -17821,8 +17861,8 @@
     },
     {
       "path": "internal/tui/marshal_confine.go",
-      "sha256": "d9cc989a6b310e38047a53e7cfc3d184c1b3fef207f13b098b63e63469568cbb",
-      "bytes": 48100
+      "sha256": "5312e005e85483f704abb5bb202c1e7030e289c77f906a0f8cff7bfa66e1aa05",
+      "bytes": 48139
     },
     {
       "path": "internal/tui/marshal_confine_default_test.go",
@@ -18046,8 +18086,8 @@
     },
     {
       "path": "internal/tui/marshal_mcp.go",
-      "sha256": "dce3214fef83075dbdeca9a7bd940394284c0f816567df0701174daf3d0c5e4c",
-      "bytes": 29457
+      "sha256": "007445b840bbd12c1dd333074235d1f8c41cee56c0856afb0837bf4fc7878eb5",
+      "bytes": 29316
     },
     {
       "path": "internal/tui/marshal_mcp_default.go",
@@ -18331,8 +18371,8 @@
     },
     {
       "path": "internal/tui/marshal_state_guard.go",
-      "sha256": "c5f75163018c2850c9ef22654d87ec110b8b6834890c5e90fce7a19144eb6ddb",
-      "bytes": 11657
+      "sha256": "b061bacecf451671f85042592137fe717418dd993af22c0b9f8f8e4612afce8f",
+      "bytes": 12271
     },
     {
       "path": "internal/tui/marshal_state_guard_test.go",
@@ -19473,6 +19513,16 @@
       "path": "internal/tui/rollback_pty_test.go",
       "sha256": "d06eac27c12f09ab35c02e0128fd416e7cb739119a4a0ab9d8081fdcd23617c5",
       "bytes": 1963
+    },
+    {
+      "path": "internal/tui/root_commands_chat_test.go",
+      "sha256": "a98b358750938e0601d3942a0be241d235548960cfab721cc3524db8439f96cc",
+      "bytes": 3132
+    },
+    {
+      "path": "internal/tui/root_commands_test.go",
+      "sha256": "53669d45ecc7d451db5eb6b93e23f0ff1a9b6217e6c8ed02feed32459a23b5c8",
+      "bytes": 4558
     },
     {
       "path": "internal/tui/route_why_test.go",

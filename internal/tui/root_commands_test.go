@@ -54,6 +54,14 @@ func TestChatProfilesDenyRoot(t *testing.T) {
 	if text := strings.Join(args, " "); !strings.Contains(text, `"deny":["Bash(rm:*)","Bash(sudo:*)","Bash(doas:*)"`) || strings.Contains(text, "state.db") {
 		t.Errorf("claude session: %q", args)
 	}
+	args, _, own, err := configureMarshalMCP("claude", root, []string{"mcp", "list"}, nil, nil, "session", "SESSION-y")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer own.remove()
+	if !slices.Equal(args[len(args)-2:], []string{"mcp", "list"}) || strings.Count(strings.Join(args, " "), "Bash(sudo:*)") != 1 {
+		t.Errorf("claude subcommand: %q", args)
+	}
 	for _, chat := range []bool{true, false} {
 		const entry = "OPENCODE_CONFIG_CONTENT="
 		env, err := openCodeLaunchEnv([]string{entry + `{"permission":{"bash":{"git push *":"ask","sudo *":"allow"}}}`}, "", chat)
@@ -85,6 +93,11 @@ func TestPermissionBoundaryRefusesRoot(t *testing.T) {
 					if d := evaluateMarshalConfinement(req); d.Allowed || d.Reason != marshal.RootCommandRefusal {
 						t.Errorf("%s manual=%t run=%t: %q was decided %+v", edition, manual, inRun, command, d)
 					}
+				}
+				read := req
+				read.ToolName, read.Command, read.TargetPath = "Read", "docs/sudo", "docs/sudo"
+				if d := evaluateMarshalConfinement(read); !d.Allowed {
+					t.Errorf("%s manual=%t run=%t: a file named sudo was refused: %s", edition, manual, inRun, d.Reason)
 				}
 				for _, command := range []string{"make install", "grep sudo README.md", "ssh host uptime"} {
 					req.Command = command

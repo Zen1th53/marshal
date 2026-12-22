@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -29,7 +30,11 @@ func TestNativeChatRefusesRootAskAndTellsTheOwner(t *testing.T) {
 			input, _ := json.Marshal(map[string]string{"command": "make " + strings.Repeat("a-long-target-name ", 10) + "&& sudo make install"})
 			ask := chattransport.PermissionAsk{ID: "asked", Provider: "claude", ToolName: "Bash", Input: input, Summary: chattransport.Summarize(input, 160)}
 			w.routeChatAsk(ask)
-			w.commandWG.Wait()
+			for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+				if _, ok := tr.decisionFor("asked"); ok {
+					break
+				}
+			}
 			if d, ok := tr.decisionFor("asked"); !ok || d.Allow || d.Message != marshal.RootCommandRefusal {
 				t.Fatalf("decision %+v (%t)", d, ok)
 			}

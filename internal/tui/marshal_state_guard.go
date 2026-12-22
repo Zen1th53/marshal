@@ -198,6 +198,18 @@ func denyToClaude(args, denied []string) []string {
 	return slices.Concat(args[:at], []string{"--settings", settings}, args[at:])
 }
 
+// denyRootToClaudeSession denies commands run as root to a Claude Code session
+// opened from the Board. The Marshal chat gets these rules with its
+// private-state ones (denyMarshalStateFiles). The option goes ahead of the
+// person's own subcommand, or into the --settings they gave.
+func denyRootToClaudeSession(root string, args []string) []string {
+	if codexArgsHave(args, "--settings") {
+		return denyToClaude(args, marshal.ClaudeRootDenyRules())
+	}
+	settings, _ := claudeDenySettings("", marshal.ClaudeRootDenyRules())
+	return insertBeforeKickoff("claude", root, args, []string{"--settings", settings})
+}
+
 // marshalProcessStart is when this Marshal process started: a task-states
 // cache older than that was not written by it (marshalStatesHookArgs).
 var marshalProcessStart = time.Now()

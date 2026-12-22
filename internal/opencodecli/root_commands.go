@@ -54,7 +54,7 @@ func DenyRootCommands(config map[string]any) {
 // env, adding one when there is none.
 func DenyRootCommandsEnv(env []string) ([]string, error) {
 	config := map[string]any{}
-	out := make([]string, 0, len(env)+1)
+	var out []string
 	content := ""
 	for _, entry := range env {
 		if v, ok := strings.CutPrefix(entry, configContent); ok {

@@ -738,7 +738,7 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 		return d
 
 	case surfacePermissionAdapter:
-		if commandRunsAsRoot(req.Command) {
+		if isShellPermissionTool(req.ToolName) && commandRunsAsRoot(req.Command) {
 			// Before every grant and answer below: no mode, edition or click
 			// lets an agent's command run as root.
 			d.Mechanism = confinementRefused
