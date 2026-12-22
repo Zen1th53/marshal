@@ -153,7 +153,7 @@ func TestSettingsSayWhatMarshalWouldChoose(t *testing.T) {
 		t.Errorf("settings changed: %+v, before %+v", after, before)
 	}
 
-	report, err := ReadSettingsReport(t.Context(), p.st, "decided", p.root)
+	report, err := readSettingsReport(t.Context(), p.st, "decided", p.root)
 	if err != nil || len(report.Outside) != 0 || len(report.Choices) != len(lines) {
 		t.Fatalf("%+v, %v; want %v", report, err, lines)
 	}
@@ -223,7 +223,7 @@ func TestSettingsWithANewerOrBrokenLog(t *testing.T) {
 					t.Errorf("%s: %q", r.Key, r.Source)
 				}
 			}
-			if _, err := ReadSettingsReport(t.Context(), p.st, "decided", p.root); err != nil {
+			if _, err := readSettingsReport(t.Context(), p.st, "decided", p.root); err != nil {
 				t.Error(err)
 			}
 		})

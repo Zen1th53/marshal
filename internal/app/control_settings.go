@@ -62,8 +62,13 @@ type SettingsReport struct {
 	Choices []string
 }
 
-// ReadSettingsReport reads the settings and the decision log. It writes nothing.
-func ReadSettingsReport(ctx context.Context, st *store.Store, projectID, root string) (SettingsReport, error) {
+// ReadSettingsReport reads the settings and the decision log of the project
+// whose state is in st. It writes nothing.
+func ReadSettingsReport(ctx context.Context, st *store.Store, root string) (SettingsReport, error) {
+	return readSettingsReport(ctx, st, localProjectID, root)
+}
+
+func readSettingsReport(ctx context.Context, st *store.Store, projectID, root string) (SettingsReport, error) {
 	snapshot, err := readSettingRows(ctx, st, projectID, root)
 	if err != nil {
 		return SettingsReport{}, err

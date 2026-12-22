@@ -77,7 +77,7 @@ func TestSettingsNameAnOutsideChange(t *testing.T) {
 	if len(want) != 0 {
 		t.Errorf("not shown: %v", want)
 	}
-	report, err := ReadSettingsReport(ctx, st, "outside", root)
+	report, err := readSettingsReport(ctx, st, "outside", root)
 	if err != nil || !slices.Equal(report.Outside, []string{"display-theme", "session-import"}) {
 		t.Errorf("reported %v, %v", report.Outside, err)
 	}
