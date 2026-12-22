@@ -58,6 +58,7 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 		}
 		state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: d.Key}, Revision: rec.Revision, Values: d.Values})
 	}
+	state.Capabilities = append(state.Capabilities, webOwnerSettingCapabilities(rec.Revision)...)
 	state.Capabilities = append(state.Capabilities, w.webWorkCapabilities(ctx)...)
 	state.Capabilities = append(state.Capabilities, w.webTeamCapabilities(ctx)...)
 	state.Capabilities = append(state.Capabilities, w.webArchitectureCapabilities(ctx)...)
@@ -104,6 +105,9 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 	}
 	if i.Op == "settings/set" && settingscatalog.WorkerChoiceProvider(i.Key) != "" {
 		return w.webWorkerChoice(a, i)
+	}
+	if i.Op == "settings/set" && (i.Key == settingscatalog.ReadClaudeLimitsKey || i.Key == settingPinKey) {
+		return w.webOwnerSetting(a, i)
 	}
 	var changes []store.SettingChange
 	var endModeWrite func()
