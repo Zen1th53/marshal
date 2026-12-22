@@ -48,9 +48,14 @@ func TestOpenWorkerShowsLiveOutputAndEnd(t *testing.T) {
 		s := answer()
 		return strings.Count(s, "last words") == 1 && strings.Contains(s, "The worker has ended (exit code 4).")
 	})
+	// The one line that a finished build leaves does not take the box.
+	w.publishBoardAnswer("Build finished.", false, nil)
+	if !w.syncWorkerTranscript() || open.note != "Build finished." || !strings.Contains(answer(), "last words") {
+		t.Fatalf("the open worker gave way to a note: %q", answer())
+	}
 	// Esc: the box is acknowledged, and the next paint ends the reading.
 	w.boardUI.ackSeq = open.seq
-	if w.syncWorkerTranscript(w.outputSeq.Load()) || w.boardUI.worker != nil {
+	if w.syncWorkerTranscript() || w.boardUI.worker != nil {
 		t.Fatal("the closed worker is still followed")
 	}
 }

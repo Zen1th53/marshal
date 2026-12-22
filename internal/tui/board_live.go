@@ -767,6 +767,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	// Run notes can supersede ordinary answers. Command failures retain
 	// their own status until the owner acknowledges them.
+	openWorker := w.syncWorkerTranscript()
 	w.mu.RLock()
 	answer, answerIsError := w.answer, w.answerIsError
 	failure := w.commandFailure.text
@@ -775,7 +776,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		answer = ""
 	}
 	w.mu.RUnlock()
-	openWorker := w.syncWorkerTranscript(seq)
 	overlayAnswer := boardAnswerOverlayText(answer, answerIsError)
 	if overlayAnswer != "" && seq != ui.ackSeq && answerTaskDropped(overlayAnswer, b) {
 		// The popup describes a task the owner has since dropped: it closes
@@ -811,6 +811,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		cursorCol = min(cols, 2+VisibleLen(prefix)+VisibleLen(string(runes[:min(len(runes), w.composer.CursorPos())])))
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
+	case openWorker && ui.worker.note != "":
+		v.status = cleanBoard(strings.TrimSpace(ui.worker.note))
 	case answer != "" && seq != ui.ackSeq && overlayAnswer == "":
 		// The footer answers what the operator did; background messages
 		// are Activity lines (board_notes.go) and never take it. An answer

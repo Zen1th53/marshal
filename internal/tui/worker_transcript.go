@@ -42,6 +42,8 @@ type workerTranscript struct {
 	// guarded by Workspace.mu once it is open).
 	seq   uint64
 	shown string
+	// note is a one-line answer that came meanwhile, for the footer.
+	note string
 	// follow keeps the end in sight; it belongs to the painting loop, like
 	// the scroll position.
 	follow, painted bool
@@ -95,13 +97,19 @@ func (w *Workspace) openWorker(runID, taskID, name string) {
 }
 
 // showWorker puts the new text in the open box. It is false once the box is
-// closed or shows something else.
+// closed. When another answer came, the next paint decides what the box shows.
 func (w *Workspace) showWorker(ctx context.Context, t *workerTranscript) bool {
 	text := t.text()
 	w.mu.Lock()
-	if ctx.Err() != nil || w.outputSeq.Load() != t.seq || w.answer != t.shown {
+	if ctx.Err() != nil {
 		w.mu.Unlock()
 		return false
+	}
+	if w.outputSeq.Load() != t.seq {
+		t.shown = text
+		w.mu.Unlock()
+		w.requestRepaint()
+		return true
 	}
 	if w.state.LastOutput == t.shown {
 		w.state.LastOutput = text
@@ -189,20 +197,30 @@ func (w *Workspace) readWorker(ctx context.Context, op control.ReadWorkerOutput)
 	return *reply.Worker, nil
 }
 
-// syncWorkerTranscript runs at every paint, before the answer is drawn. It ends
-// the reading once the box is closed, and reports whether the box shows it.
-func (w *Workspace) syncWorkerTranscript(seq uint64) bool {
+// syncWorkerTranscript runs at every paint, before the answer is read. It ends
+// the reading once the box is closed, and reports whether the box shows it. An
+// answer of one line, as at the end of a build, goes to the footer and leaves
+// the box open.
+func (w *Workspace) syncWorkerTranscript() bool {
 	ui := &w.boardUI
-	if ui.worker == nil {
+	t := ui.worker
+	if t == nil {
 		return false
 	}
-	if seq != ui.worker.seq || seq == ui.ackSeq {
-		ui.worker.stop()
+	w.mu.Lock()
+	seq := w.outputSeq.Load()
+	if seq != t.seq && t.seq != ui.ackSeq && w.answer != "" && !w.answerIsError && boardAnswerOverlayText(w.answer, false) == "" {
+		t.note, w.answer, t.seq = w.answer, t.shown, seq
+	}
+	open := seq == t.seq && seq != ui.ackSeq
+	w.mu.Unlock()
+	if !open {
+		t.stop()
 		ui.worker = nil
 		return false
 	}
 	// Scrolled up, it stays where it is; back at the end, it follows again.
-	ui.worker.follow = !ui.worker.painted || ui.answerScroll >= ui.answerMax
+	t.follow = !t.painted || ui.answerScroll >= ui.answerMax
 	return true
 }
 
