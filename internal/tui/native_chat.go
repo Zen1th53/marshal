@@ -352,6 +352,9 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	}
 	tr := newHostChatView(view)
 	history := loadNativeChatHistory(root, resume, 200)
+	if len(history) == 0 && resume != "" {
+		history = w.journalChatHistory(ctx, view.ConversationID(), 200)
+	}
 
 	note := ""
 	if resume != "" {

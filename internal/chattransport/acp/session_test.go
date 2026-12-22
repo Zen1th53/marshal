@@ -406,6 +406,8 @@ func (p *agentProcess) serve(m message) {
 	case "session/new":
 		open("new-session")
 		p.write(object{"id": m.ID, "result": opened(object{"sessionId": "new-session", "configOptions": a.options})})
+	case "session/fork":
+		p.write(object{"id": m.ID, "result": object{"sessionId": "copy-of-" + in.SessionID}})
 	case "session/load", "session/resume":
 		a.mu.Lock()
 		a.launches[len(a.launches)-1] = in.SessionID

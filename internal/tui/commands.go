@@ -376,10 +376,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.handleNeutral(ctx, "apply", parts[1:], line)
 
 	case "/sessions":
-		if len(parts) != 1 {
-			return "Usage: /sessions", nil
-		}
-		return h.handleSessionInventory(ctx, "")
+		return h.handleSessions(ctx, parts[1:])
 
 	case "/fork":
 		return h.handleNeutral(ctx, "fork", parts[1:], line)
