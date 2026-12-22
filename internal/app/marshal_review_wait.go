@@ -206,3 +206,14 @@ func (s *MarshalService) recordRequestedReviewWait(ctx context.Context, runID, t
 	task.ReviewWait = &wait
 	return wait, s.save(ctx, runID, current, revision)
 }
+
+// reviewedMeanwhile reports whether the hand-in an order asked to review, bound
+// by digest, was accepted by another review while the order waited. Only the
+// task's state changed then: the order is answered with that review.
+func (s *MarshalService) reviewedMeanwhile(ctx context.Context, runID string, task marshal.Task, digest string, order OwnerSequenceTask) bool {
+	if !marshal.ManualSafeguardsOptional || digest == "" || task.State != marshal.Accepted || TaskCommandDigest(task.HandInSnapshot()) != digest {
+		return false
+	}
+	row, err := s.Store.GetMarshalReview(ctx, runID, task.PlanTaskID, MarshalReviewAttempt(task))
+	return err == nil && s.isPrimaryReview(row.Value) && order.acceptsReviewer(row.Value)
+}

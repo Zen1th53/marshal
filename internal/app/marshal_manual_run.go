@@ -493,7 +493,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if i < 0 || !sequence.Matches(run, run.Tasks[i], stage) {
+		if i < 0 || !sequence.Matches(run, run.Tasks[i], stage) &&
+			!(stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], sequence.Digest, sequence)) {
 			return "", fmt.Errorf("%w: the saved order's plan or task changed", model.ErrConflict)
 		}
 		if stage == "merge" && !sequence.DirectMerge {
@@ -512,7 +513,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		// is then bound to its own task: it stands when that task is still
 		// exactly as the owner saw it. Every save stays compare-and-swap.
 		i := taskIndex(run, taskID)
-		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 || TaskCommandDigest(run.Tasks[i]) != seen {
+		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 ||
+			TaskCommandDigest(run.Tasks[i]) != seen && !(stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], seen, sequence)) {
 			return "", model.ErrConflict
 		}
 	}

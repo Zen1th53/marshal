@@ -308,8 +308,8 @@ func TestManualReviewAgainAndAResumedChatOrderReviewOnce(t *testing.T) {
 	if err != nil || strings.Count(string(turns), "turn") != 2 {
 		t.Fatalf("model turns = %q, %v; want those of one review", turns, err)
 	}
-	if after := manualTaskOf(t, ctx, service, order.RunID, order.TaskID); after.PendingReviewWait(MarshalReviewAttempt(after)) != nil {
-		t.Fatal("the finished review still shows as stopped")
+	if after := manualTaskOf(t, ctx, service, order.RunID, order.TaskID); after.State != marshal.Accepted || after.ReviewWait != nil {
+		t.Fatalf("after the review: state %s, notice %+v", after.State, after.ReviewWait)
 	}
 }
 
