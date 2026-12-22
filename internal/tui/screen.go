@@ -3,9 +3,14 @@ package tui
 import (
 	"fmt"
 	"io"
+	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/term"
 
 	"github.com/Zen1th53/marshal/internal/permission"
 )
@@ -30,10 +35,62 @@ type Screen struct {
 	cursorRow, cursorCol int
 	rows                 int
 	cols                 int
+	// sync wraps each painted frame in synchronizedBegin and synchronizedEnd.
+	sync bool
 }
 
-func NewScreen(term *Terminal) *Screen {
-	return &Screen{term: term}
+func NewScreen(t *Terminal) *Screen {
+	return &Screen{
+		term: t,
+		sync: t != nil && t.outFd >= 0 && term.IsTerminal(t.outFd) && synchronizedOutput(os.Getenv),
+	}
+}
+
+// DEC private mode 2026: the terminal holds what it shows from the first
+// marker to the second and then presents the whole frame at once.
+const (
+	synchronizedBegin = "\x1b[?2026h"
+	synchronizedEnd   = "\x1b[?2026l"
+)
+
+var tmuxRelease = regexp.MustCompile(`^([0-9]+)\.([0-9]+)([a-z]?)$`)
+
+// synchronizedOutput reports whether the terminal described by the environment
+// is known to present synchronized frames. Any other terminal gets the same
+// bytes as without the mode.
+//
+// A multiplexer stands between Marshal and the terminal, so inside one only the
+// multiplexer counts; the terminal's own variables may be inherited. tmux names
+// the version of the running server in every pane it makes. It handles the mode
+// for its panes since 3.7, but 3.7a does not redraw the pane at the end of a
+// frame, so the first release used is 3.7b.
+func synchronizedOutput(getenv func(string) string) bool {
+	if getenv("STY") != "" || getenv("ZELLIJ") != "" {
+		return false
+	}
+	program, name := getenv("TERM_PROGRAM"), getenv("TERM")
+	if getenv("TMUX") != "" || program == "tmux" || strings.HasPrefix(name, "tmux") || strings.HasPrefix(name, "screen") {
+		return program == "tmux" && tmuxSynchronizes(getenv("TERM_PROGRAM_VERSION"))
+	}
+	switch program {
+	case "iTerm.app", "WezTerm", "ghostty", "vscode", "alacritty":
+		return true
+	}
+	switch name {
+	case "xterm-kitty", "xterm-ghostty", "alacritty", "alacritty-direct":
+		return true
+	}
+	return false
+}
+
+func tmuxSynchronizes(version string) bool {
+	parts := tmuxRelease.FindStringSubmatch(version)
+	if parts == nil {
+		return false
+	}
+	major, _ := strconv.Atoi(parts[1])
+	minor, _ := strconv.Atoi(parts[2])
+	return major > 3 || major == 3 && (minor > 7 || minor == 7 && parts[3] >= "b")
 }
 
 // Reset discards the diff baseline so the next Render repaints every row. Use it
@@ -46,7 +103,8 @@ func (s *Screen) Reset() {
 // the hardware cursor at (cursorRow, cursorCol), both 1-indexed.
 //
 // The cursor is hidden for the duration of the paint so a partially drawn frame
-// never flickers under it.
+// never flickers under it. Where the terminal supports it, the frame is also
+// synchronized. Both markers travel in the frame's single write.
 func (s *Screen) Render(lines []string, cols, rows int, cursorRow, cursorCol int) {
 	if s.term == nil {
 		return
@@ -71,6 +129,9 @@ func (s *Screen) Render(lines []string, cols, rows int, cursorRow, cursorCol int
 
 	var output strings.Builder
 	paint := &Terminal{out: &output}
+	if s.sync {
+		output.WriteString(synchronizedBegin)
+	}
 	paint.HideCursor()
 
 	if s.prev == nil {
@@ -93,6 +154,9 @@ func (s *Screen) Render(lines []string, cols, rows int, cursorRow, cursorCol int
 
 	paint.CursorTo(cursorRow, cursorCol)
 	paint.ShowCursor()
+	if s.sync {
+		output.WriteString(synchronizedEnd)
+	}
 	if _, err := io.WriteString(s.term.out, output.String()); err != nil {
 		s.prev = nil
 		return
