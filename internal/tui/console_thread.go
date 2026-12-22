@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -264,14 +263,6 @@ func (t *consoleThreadTap) Events() <-chan chattransport.Event {
 		}()
 	})
 	return t.events
-}
-
-// Ask keeps the provider's permission broker reachable through Durable.
-func (t *consoleThreadTap) Ask(ctx context.Context, a chattransport.PermissionAsk) (chattransport.Decision, error) {
-	if broker, ok := t.Transport.(chatAsker); ok {
-		return broker.Ask(ctx, a)
-	}
-	return chattransport.Decision{}, errors.New("provider has no structured permission broker")
 }
 
 func (t *consoleThreadTap) Close() error {

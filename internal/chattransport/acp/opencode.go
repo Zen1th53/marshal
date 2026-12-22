@@ -32,6 +32,8 @@ type OpenCodeOptions struct {
 	Version string
 	// MCPServers are the servers OpenCode connects to in every session.
 	MCPServers []MCPServer
+	// Folders are more folders the agent may work in.
+	Folders []string
 	// Choices are set in every new process; see Options.Choices and
 	// OpenCodeChoices.
 	Choices []chattransport.Choice
@@ -47,7 +49,9 @@ func NewOpenCode(o OpenCodeOptions, d chattransport.DriverOptions) chattransport
 	return New(Options{
 		Name: "OpenCode", Command: []string{"acp"}, Version: o.Version,
 		MCPServers:  o.MCPServers,
+		Folders:     o.Folders,
 		KnownResume: true,
+		Copies:      true,
 		Choices:     o.Choices,
 		Refused:     openCodeRefused,
 		SignIn:      openCodeSignIn,

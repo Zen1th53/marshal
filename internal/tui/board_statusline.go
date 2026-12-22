@@ -40,6 +40,13 @@ type splitFrame struct {
 // frameLines composes the frame paint draws, with its cursor. With the chat
 // open it splits the window: chat on the left, a rule, the Board on the right.
 func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
+	if s := w.handShown(); s != nil {
+		w.dock.docked.Store(false)
+		w.dock.split.Store(nil)
+		w.dock.strip.Store(nil)
+		w.boardHits.set(nil)
+		return s.handFrame(cols, rows)
+	}
 	chatW, boardW, _ := layout.SplitWidths(cols)
 	if !w.nativeChatShown() || w.diffViewer.IsOpen() || w.homeThread() != nil || chatW < 1 || boardW < 1 {
 		w.dock.docked.Store(false)

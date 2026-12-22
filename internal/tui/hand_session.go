@@ -1,0 +1,990 @@
+package tui
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/memory/importer"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
+)
+
+// /claude, /codex, /agy and /opencode open a conversation of the owner's own,
+// beside the Marshal's. The Marshal host runs it like any other conversation, and
+// this file draws it over the whole window: what is said, what the provider asks
+// and its own commands, models and modes. Words typed here go to that provider
+// only. They are never an order to the Marshal.
+
+// handState is the conversation of the owner's own that this window has.
+type handState struct {
+	mu    sync.Mutex
+	open  *handSession
+	shown bool
+}
+
+type handSession struct {
+	w        *Workspace
+	id       string
+	provider string
+	name     string
+	folders  []string
+	client   journalClient
+	cancel   context.CancelFunc
+
+	mu     sync.Mutex
+	view   chat.View
+	cursor control.JournalCursor
+	turn   control.Ref // the message the agent works on, or empty
+	facts  *control.SessionFacts
+	asks   []control.PermissionRequest
+	// asked is the request whose card is drawn, and since when. told are the
+	// requests that were mentioned on the Board while this was not shown.
+	asked   control.Ref
+	askedAt time.Time
+	told    map[control.Ref]bool
+	answers []chattransport.Answer
+	picked  []string // of the question that takes several answers
+	heard   int      // entries already offered to the memory
+	imports func(importer.SessionTranscript) error
+	silent  bool // the host could not be read
+}
+
+// handOpen is what the owner asked for.
+type handOpen struct {
+	from     string   // an earlier conversation of the list
+	folders  []string // more folders
+	settings []string // launch settings of the provider, such as search=on
+	model    string
+	text     string // the first message
+	fresh    bool   // a new one, even when one is open
+	copy     bool   // a copy of from
+	worker   string // the attempt of a worker that has ended, to go on in its folder
+	anew     bool   // with a new conversation there
+}
+
+const (
+	// handCardSettles is how long a card is on the screen before a key answers
+	// it. The key may have been meant for the message the owner was writing.
+	handCardSettles = 500 * time.Millisecond
+	handCardLines   = 12
+)
+
+// openHandSession opens a conversation with a provider, or comes back to the one
+// that is open.
+func (w *Workspace) openHandSession(ctx context.Context, provider string, want handOpen) (answer string, err error) {
+	defer func() { err = inItsOwnWords(ctx, err) }()
+	provider = canonicalNeutralProvider(provider)
+	name := providerDisplayName(provider)
+	if w.terminal == nil || !w.terminal.IsTerminal() {
+		hint := fmt.Sprintf("use /%s exec for batch tasks", provider)
+		if provider == "opencode" || provider == "agy" {
+			hint = "open marshal tui in a terminal, then retry /" + provider
+		}
+		return "", fmt.Errorf("a conversation with %s requires an interactive terminal; %s", name, hint)
+	}
+	if commandSourceOf(ctx) == commandSourceWeb {
+		return "", fmt.Errorf("a conversation with %s opens in Marshal's terminal; type the command there", name)
+	}
+	binary, err := project.FindBinary(provider)
+	if err != nil {
+		return "", fmt.Errorf("%w; Install %s and make %s available on PATH, then retry", err, name, provider)
+	}
+	session, op := "", control.SessionOperation(nil)
+	if want.from == "" && want.worker == "" && !want.fresh && len(want.folders)+len(want.settings) == 0 && want.model == "" {
+		id, err := w.openOwnConversation(ctx, provider)
+		if err != nil {
+			return "", err
+		}
+		if id != "" {
+			session, op = id, control.ResumeSession{}
+		}
+	}
+	if op == nil {
+		if err := w.preflightProviderAuth(ctx, provider, binary, nil); err != nil {
+			if in, _ := app.HostSignIn(provider); in != nil {
+				return "", fmt.Errorf("%s is not signed in; /%s login signs in, in this terminal: %w", name, provider, err)
+			}
+			return "", err
+		}
+		op = control.NewSession{Provider: control.Ref(provider), From: control.Ref(want.from), Folders: want.folders, Settings: want.settings,
+			Worker: control.Ref(want.worker), Anew: want.anew}
+	}
+	reply, err := w.sessionOperation(ctx, session, op)
+	if err == nil && want.copy && reply.Session != nil {
+		reply, err = w.sessionOperation(ctx, string(reply.Session.Session), control.CopySession{})
+	}
+	if err != nil {
+		return "", err
+	}
+	if reply.Session == nil {
+		return "", errors.New("the Marshal host did not say which conversation it opened")
+	}
+	s, err := w.showHandSession(ctx, *reply.Session, want.folders)
+	if err != nil {
+		return "", err
+	}
+	if want.model != "" {
+		s.choose(ctx, control.ChooseModel{Model: control.Ref(want.model)}, "model", want.model)
+	}
+	if want.text != "" {
+		s.say(ctx, want.text)
+	}
+	return fmt.Sprintf("Your own conversation with %s is open. F11 returns to Marshal and leaves it running; /%s comes back to it.", name, provider), nil
+}
+
+// openOwnConversation finds the owner's own conversation with this provider that
+// runs in the host.
+func (w *Workspace) openOwnConversation(ctx context.Context, provider string) (string, error) {
+	reply, err := w.sessionOperation(ctx, "", control.ListSessions{})
+	if err != nil || reply.Sessions == nil {
+		return "", err
+	}
+	for _, s := range reply.Sessions.Sessions {
+		if s.Own && s.Open != nil && *s.Open && string(s.Provider) == provider {
+			return string(s.Session), nil
+		}
+	}
+	return "", nil
+}
+
+// lastOwnConversation is the newest conversation with this provider that is not
+// the Marshal's.
+func (w *Workspace) lastOwnConversation(ctx context.Context, provider string) (string, error) {
+	reply, err := w.sessionOperation(ctx, "", control.ListSessions{})
+	if err != nil {
+		return "", err
+	}
+	if reply.Sessions != nil {
+		for _, s := range reply.Sessions.Sessions {
+			if string(s.Provider) == provider && (s.Own || app.OnlyProviderHas(string(s.Session))) {
+				return string(s.Session), nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%w: there is no earlier conversation with %s here; /%s starts one", model.ErrNotFound, providerDisplayName(provider), provider)
+}
+
+// showHandSession draws a conversation that the host has open.
+func (w *Workspace) showHandSession(ctx context.Context, entry control.SessionEntry, folders []string) (*handSession, error) {
+	client := w.journalClient()
+	if client == nil {
+		return nil, errNoChatHost
+	}
+	id := string(entry.Session)
+	w.hand.mu.Lock()
+	if s := w.hand.open; s != nil && s.id == id {
+		w.hand.shown = true
+		w.hand.mu.Unlock()
+		w.requestRepaint()
+		return s, nil
+	}
+	s := &handSession{w: w, id: id, provider: string(entry.Provider), name: providerDisplayName(string(entry.Provider)), folders: folders,
+		client: client, told: map[control.Ref]bool{}}
+	s.view.SetFocused(true)
+	if w.runtime != nil {
+		imported := 0
+		s.imports = w.nativeMemoryConsume(w.workers.context(), w.runtime, &imported)
+	}
+	var follow context.Context
+	follow, s.cancel = context.WithCancel(w.workers.context())
+	before := w.hand.open
+	w.hand.open, w.hand.shown = s, true
+	w.hand.mu.Unlock()
+	if before != nil {
+		before.cancel()
+	}
+	if !w.startBackground(follow, s.follow) {
+		s.cancel()
+		return nil, context.Canceled
+	}
+	w.requestRepaint()
+	return s, nil
+}
+
+// handShown is the conversation that has the window now. A question of Marshal
+// itself comes first; the conversation is back when it is answered.
+func (w *Workspace) handShown() *handSession {
+	w.hand.mu.Lock()
+	s := w.hand.open
+	if !w.hand.shown {
+		s = nil
+	}
+	w.hand.mu.Unlock()
+	if s == nil || w.splitHeld() {
+		return nil
+	}
+	if asking, _ := w.quitAsking(); asking != 0 {
+		return nil
+	}
+	return s
+}
+
+func (w *Workspace) hideHandSession() {
+	w.hand.mu.Lock()
+	w.hand.shown = false
+	w.hand.mu.Unlock()
+	w.requestRepaint()
+}
+
+// follow reads what the host has about the conversation, and then all that is
+// new, until this window shows another one or closes.
+func (s *handSession) follow(ctx context.Context) {
+	ctx = s.w.hostOwnerContext(ctx)
+	for ctx.Err() == nil {
+		events, err := s.client.Subscribe(ctx, control.Cursor{})
+		if err == nil {
+			// After the subscription, so that nothing falls between the two.
+			s.refresh(ctx)
+			for e := range events.Events() {
+				news := s.concerns(e)
+				for more := true; more; {
+					select {
+					case e, more = <-events.Events():
+						news = news || more && s.concerns(e)
+					default:
+						more = false
+					}
+				}
+				if news {
+					s.refresh(ctx)
+				}
+			}
+			events.Close()
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(clientChatPause):
+		}
+	}
+}
+
+func (s *handSession) concerns(e control.Event) bool {
+	return e.Kind == control.ResyncRequired || e.TargetID == s.id || e.TargetID == "permissions"
+}
+
+func (s *handSession) ask(ctx context.Context, op control.SessionOperation) (control.SessionReply, error) {
+	return s.client.SessionOperation(ctx, control.SessionCommand{ProjectID: s.w.runtime.ProjectIdentity(), Session: s.id, Operation: op})
+}
+
+func (s *handSession) refresh(ctx context.Context) {
+	err := s.readJournal(ctx)
+	if errors.Is(err, model.ErrNotFound) {
+		err = nil // nothing was said yet
+	}
+	if ctx.Err() != nil {
+		return
+	}
+	facts, factsErr := s.ask(ctx, control.ReadFacts{})
+	list, listErr := s.client.SessionOperation(ctx, control.SessionCommand{ProjectID: s.w.runtime.ProjectIdentity(), Operation: control.ListPermissions{}})
+	var tell []control.PermissionRequest
+	shown := s.w.handShown() == s
+	s.mu.Lock()
+	if s.silent != (err != nil) {
+		s.silent = err != nil
+		if s.silent {
+			s.noteLocked(chat.Error, "This conversation cannot be read from the Marshal host now. Marshal goes on trying.")
+		}
+	}
+	if factsErr == nil && facts.Facts != nil {
+		s.facts = facts.Facts
+	}
+	if listErr == nil && list.Permissions != nil {
+		s.asks = slices.DeleteFunc(slices.Clone(list.Permissions.Requests), func(r control.PermissionRequest) bool { return string(r.Session) != s.id })
+		if len(s.asks) == 0 || s.asks[0].ID != s.asked {
+			s.asked, s.askedAt, s.answers, s.picked = "", time.Time{}, nil, nil
+			if len(s.asks) > 0 {
+				s.asked, s.askedAt = s.asks[0].ID, time.Now()
+			}
+		}
+		for _, r := range s.asks {
+			if !shown && !s.told[r.ID] {
+				s.told[r.ID] = true
+				tell = append(tell, r)
+			}
+		}
+	}
+	learned := s.learnedLocked()
+	s.mu.Unlock()
+	if len(tell) > 0 {
+		s.w.RecordActivity(fmt.Sprintf("%s waits for your answer in your own conversation. /%s shows it.", s.name, s.provider))
+	}
+	if learned != nil {
+		s.remember(*learned)
+	}
+	s.w.requestRepaint()
+}
+
+func (s *handSession) readJournal(ctx context.Context) error {
+	for {
+		s.mu.Lock()
+		cursor := s.cursor
+		s.mu.Unlock()
+		reply, err := s.ask(ctx, control.ReadJournal{After: cursor})
+		if err != nil {
+			return err
+		}
+		if reply.Journal == nil {
+			return model.ErrUnavailable
+		}
+		page := *reply.Journal
+		s.mu.Lock()
+		if page.Reset != control.JournalContinues && cursor != (control.JournalCursor{}) {
+			// Another run of the host, or a cut: what is shown is read again.
+			draft := s.view.Text()
+			s.view, s.cursor, s.turn, s.heard = chat.View{}, control.JournalCursor{}, "", 0
+			s.view.SetFocused(true)
+			s.view.InsertPaste(draft)
+			s.mu.Unlock()
+			continue
+		}
+		for _, r := range page.Records {
+			s.recordLocked(r)
+		}
+		s.cursor = page.Next
+		s.mu.Unlock()
+		if page.Next.Seq >= page.Head || page.Next == cursor {
+			return nil
+		}
+	}
+}
+
+// recordLocked draws one record of the journal.
+func (s *handSession) recordLocked(r control.JournalRecord) {
+	v, at, text := &s.view, r.At.Local(), string(r.Text)
+	switch r.State {
+	case "queued", "running":
+		drawn := slices.ContainsFunc(v.Entries(), func(e chat.Entry) bool {
+			return e.MessageID != "" && (e.Role == chat.You || e.Role == chat.Note) && consoleTurnMessage(string(r.Turn), e.MessageID)
+		})
+		if !drawn {
+			v.Append(chat.Entry{Role: chat.You, At: at, Text: text, MessageID: string(r.Turn)})
+		}
+		if r.State == "running" {
+			s.turn = r.Turn
+			v.SetThinking(true)
+		}
+		return
+	case "refused", "interrupted":
+		s.endLocked()
+		if r.State == "refused" {
+			s.noteAtLocked(chat.Error, at, s.name+" did not take this message.")
+		}
+		return
+	}
+	switch kind := chattransport.EventKind(r.Kind); kind {
+	case chattransport.EventTextDelta, chattransport.EventText:
+		if r.ParentCall != "" || text == "" {
+			return
+		}
+		if kind == chattransport.EventText {
+			v.Final(at, string(r.Message), text)
+		} else {
+			v.Delta(at, string(r.Message), text)
+		}
+	case chattransport.EventToolUse:
+		v.ToolUse(at, string(r.Call), chattransport.OneLine(r.Tool, 100), chattransport.OneLine(text, 200))
+	case chattransport.EventToolResult:
+		failure := ""
+		if r.Failed {
+			failure = chattransport.OneLine(text, 200)
+		}
+		v.ToolResult(string(r.Call), failure, r.Failed)
+	case chattransport.EventResult:
+		s.endLocked()
+		if r.Failed {
+			if text == "interrupted" {
+				s.noteAtLocked(chat.Note, at, "Stopped.")
+			} else {
+				s.noteAtLocked(chat.Error, at, text)
+			}
+		}
+	case chattransport.EventError:
+		s.noteAtLocked(chat.Error, at, text)
+	case chattransport.EventExit:
+		s.endLocked()
+		s.noteAtLocked(chat.Note, at, s.name+" has ended here. Your next message starts it again with this conversation.")
+	}
+}
+
+func (s *handSession) endLocked() {
+	s.turn = ""
+	s.view.EndTurn()
+	s.view.SetThinking(false)
+}
+
+func (s *handSession) noteAtLocked(role chat.Role, at time.Time, text string) {
+	s.view.Append(chat.Entry{Role: role, At: at, Text: redactChatText(cleanBoard(text), s.w.consoleThreadSecrets())})
+}
+
+func (s *handSession) noteLocked(role chat.Role, text string) { s.noteAtLocked(role, time.Now(), text) }
+
+func (s *handSession) note(role chat.Role, text string) {
+	s.mu.Lock()
+	s.noteLocked(role, text)
+	s.mu.Unlock()
+	s.w.requestRepaint()
+}
+
+// learnedLocked is the conversation as it is after a finished answer, for the
+// project's memory and the channel, or nil when there is nothing new.
+func (s *handSession) learnedLocked() *importer.SessionTranscript {
+	entries := s.view.Entries()
+	if s.turn != "" || len(entries) == s.heard || s.facts == nil || s.facts.ConversationID == "" {
+		return nil
+	}
+	s.heard = len(entries)
+	tr := importer.SessionTranscript{SessionID: string(s.facts.ConversationID), Provider: s.provider, CWD: s.w.providerRoot()}
+	for _, e := range entries {
+		role := ""
+		switch e.Role {
+		case chat.You:
+			role = "user"
+		case chat.Marshal:
+			role = "assistant"
+		default:
+			continue
+		}
+		tr.Messages = append(tr.Messages, importer.Message{Role: role, Content: e.Text, Timestamp: e.At})
+		tr.Timestamp = e.At
+	}
+	if len(tr.Messages) == 0 {
+		return nil
+	}
+	return &tr
+}
+
+// remember offers the conversation to the memory as candidates for the owner's
+// review, and to the channel that the other agents read.
+func (s *handSession) remember(tr importer.SessionTranscript) {
+	var failed error
+	if s.imports != nil {
+		failed = s.imports(tr)
+	}
+	root := s.w.providerRoot()
+	provider := s.provider
+	if provider == "agy" {
+		provider = "antigravity"
+	}
+	if channel, _ := loadChannelConfig(root); channel.joins(provider) {
+		stream, err := openStream(root)
+		if err == nil {
+			err = publishNativeTranscript(stream, provider, tr)
+		}
+		failed = errors.Join(failed, err)
+	}
+	if failed != nil {
+		s.w.logTUIError("remember a conversation", failed)
+	}
+}
+
+// say sends a message of the owner. The journal has it when the host took it.
+func (s *handSession) say(ctx context.Context, text string) {
+	turn := chattransport.NewTurn(text)
+	turn.Owner = true
+	s.mu.Lock()
+	s.view.ScrollEnd()
+	s.view.Append(chat.Entry{Role: chat.You, At: time.Now(), Text: text, MessageID: turn.ID})
+	s.view.SetThinking(true)
+	s.mu.Unlock()
+	s.w.requestRepaint()
+	s.w.startBackground(s.w.workers.context(), func(ctx context.Context) {
+		ctx = s.w.hostOwnerContext(ctx)
+		sender := newClientChat(s.w.executionClient, s.client, s.w.runtime.ProjectIdentity(), s.id, s.provider)
+		defer sender.Close()
+		err := sender.Send(ctx, turn)
+		if err == nil || ctx.Err() != nil {
+			return
+		}
+		s.mu.Lock()
+		if s.turn == "" {
+			s.view.SetThinking(false)
+		}
+		if errors.Is(err, chattransport.ErrRefused) {
+			if s.view.Text() == "" {
+				s.view.InsertPaste(text)
+			}
+			s.noteLocked(chat.Error, "Not sent: "+chattransport.OneLine(err.Error(), 300))
+		} else {
+			s.noteLocked(chat.Error, "It is not known whether this message arrived: "+chattransport.OneLine(err.Error(), 300)+". Look at the conversation before you send it again.")
+		}
+		s.mu.Unlock()
+		s.w.requestRepaint()
+	})
+}
+
+// do carries out an operation of this conversation and says when it is refused.
+func (s *handSession) do(op control.SessionOperation, then func(control.SessionReply)) {
+	s.w.startBackground(s.w.workers.context(), func(ctx context.Context) {
+		reply, err := s.w.sessionOperation(ctx, s.id, op)
+		if err != nil {
+			s.note(chat.Error, err.Error())
+			return
+		}
+		if then != nil {
+			then(reply)
+		}
+		s.w.requestRepaint()
+	})
+}
+
+func (s *handSession) choose(_ context.Context, op control.SessionOperation, what, value string) {
+	s.do(op, func(reply control.SessionReply) {
+		s.mu.Lock()
+		if reply.Facts != nil {
+			s.facts = reply.Facts
+		}
+		s.noteLocked(chat.Note, fmt.Sprintf("The %s is set to %s for this conversation.", what, value))
+		s.mu.Unlock()
+	})
+}
+
+// order carries out a line that starts with "/". The provider's commands come
+// first here; a command that only Marshal has is given to Marshal.
+func (s *handSession) order(ctx context.Context, line string) {
+	word, rest, _ := strings.Cut(strings.TrimSpace(line), " ")
+	name, rest := strings.TrimPrefix(word, "/"), strings.TrimSpace(rest)
+	s.mu.Lock()
+	facts := s.facts
+	s.mu.Unlock()
+	if facts == nil {
+		facts = &control.SessionFacts{}
+	}
+	choice := func(what string, c control.Choices, op func(control.Ref) control.SessionOperation) {
+		if rest == "" {
+			s.note(chat.Note, handChoices(s.name, name, what, c))
+			return
+		}
+		value := control.Ref(rest)
+		for _, o := range c.Options {
+			if strings.EqualFold(o.Name, rest) || strings.EqualFold(string(o.ID), rest) {
+				value = o.ID
+			}
+		}
+		s.choose(ctx, op(value), what, rest)
+	}
+	switch strings.ToLower(name) {
+	case "model":
+		choice("model", facts.Model, func(r control.Ref) control.SessionOperation { return control.ChooseModel{Model: r} })
+		return
+	case "effort", "level":
+		choice("thinking level", facts.Level, func(r control.Ref) control.SessionOperation { return control.ChooseLevel{Level: r} })
+		return
+	case "mode":
+		choice("mode", facts.Mode, func(r control.Ref) control.SessionOperation { return control.ChooseMode{Mode: r} })
+		return
+	case "help":
+		s.note(chat.Note, s.help(facts))
+		return
+	}
+	if slices.ContainsFunc(facts.Commands, func(c control.ProviderCommand) bool { return string(c.Name) == name }) {
+		s.mu.Lock()
+		s.view.ScrollEnd()
+		s.view.SetThinking(true)
+		s.mu.Unlock()
+		s.do(control.RunProviderCommand{Command: control.Ref(name), Arguments: rest}, nil)
+		return
+	}
+	s.w.mu.RLock()
+	marshals := slices.Contains(s.w.commandNames, strings.ToLower(word))
+	s.w.mu.RUnlock()
+	if marshals {
+		s.w.hideHandSession()
+		s.w.runCommand(ctx, line)
+		return
+	}
+	s.note(chat.Error, fmt.Sprintf("Neither %s nor Marshal has a command %s here. /help lists what %s offers.", s.name, word, s.name))
+}
+
+func handChoices(provider, command, what string, c control.Choices) string {
+	if c.Options == nil {
+		return fmt.Sprintf("Not known yet: %s has not said which %ss it has.", provider, what)
+	}
+	if len(c.Options) == 0 {
+		return fmt.Sprintf("%s does not offer a choice of %ss here.", provider, what)
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "/%s <name> sets the %s of this conversation:", command, what)
+	for _, o := range c.Options {
+		mark := " "
+		if o.ID == c.Current {
+			mark = "*"
+		}
+		fmt.Fprintf(&b, "\n%s %s", mark, o.ID)
+		if o.Name != "" && o.Name != string(o.ID) {
+			b.WriteString("  " + o.Name)
+		}
+		if o.Forbidden != "" {
+			b.WriteString("  (" + o.Forbidden + ")")
+		}
+	}
+	return b.String()
+}
+
+func (s *handSession) help(facts *control.SessionFacts) string {
+	var b strings.Builder
+	b.WriteString("Enter sends, Esc stops the answer, Ctrl+Y copies the last answer, F11 returns to Marshal.\n/model, /effort and /mode show and change what this conversation uses.")
+	if len(facts.Commands) > 0 {
+		b.WriteString("\n" + s.name + "'s own commands:")
+		for _, c := range facts.Commands {
+			b.WriteString("\n/" + string(c.Name))
+			if c.Description != "" {
+				b.WriteString("  " + chattransport.OneLine(string(c.Description), 100))
+			}
+		}
+	}
+	return b.String()
+}
+
+// Keys.
+
+// handleHandKey has every key while the owner's own conversation is shown.
+func (w *Workspace) handleHandKey(ctx context.Context, event KeyEvent) bool {
+	s := w.handShown()
+	if s == nil {
+		return false
+	}
+	if event.PasteCut {
+		s.note(chat.Note, fmt.Sprintf("The paste arrived incomplete: only its first %d characters are here.", len([]rune(event.Paste))))
+	}
+	if event.Type == KeyF11 || event.Alt && event.Arrow && event.Type == KeyWordRight {
+		w.hideHandSession()
+		return true
+	}
+	if s.cardKey(event) {
+		w.requestRepaint()
+		return true
+	}
+	s.mu.Lock()
+	v := &s.view
+	var send, copied string
+	copying, stop, leave := false, false, false
+	switch event.Type {
+	case KeyCtrlC:
+		switch {
+		case v.Text() != "":
+			v.Clear()
+		case s.turn != "":
+			stop = true
+		default:
+			leave = true
+		}
+	case KeyEsc:
+		stop, leave = s.turn != "", s.turn == ""
+	case KeyEnter:
+		send = v.Take()
+	case KeyRune:
+		v.Insert(string(event.Rune))
+	case KeyPaste:
+		v.InsertPaste(event.Paste)
+	case KeyBackspace:
+		v.Backspace()
+	case KeyDelete:
+		v.Delete()
+	case KeyLeft:
+		v.Move(-1)
+	case KeyRight:
+		v.Move(1)
+	case KeyHome, KeyCtrlA:
+		v.Home()
+	case KeyEnd, KeyCtrlE:
+		if v.Scrolled() > 0 && v.Text() == "" {
+			v.ScrollEnd()
+		} else {
+			v.End()
+		}
+	case KeyCtrlU:
+		v.Clear()
+	case KeyUp:
+		v.Scroll(1)
+	case KeyDown:
+		v.Scroll(-1)
+	case KeyPgUp:
+		v.Scroll(10)
+	case KeyPgDn:
+		v.Scroll(-10)
+	case KeyMouse:
+		switch event.MouseButton {
+		case 64:
+			v.Scroll(3)
+		case 65:
+			v.Scroll(-3)
+		}
+	case KeyCtrlY:
+		copying, copied = true, v.LastReply()
+	}
+	turn := s.turn
+	s.mu.Unlock()
+	switch {
+	case leave:
+		w.hideHandSession()
+	case stop:
+		s.do(control.StopTurn{Turn: turn}, nil)
+	case copying:
+		s.copyReply(copied)
+	case send != "":
+		if revoke := credentialRevokeCommand(send); revoke != "" {
+			w.hideHandSession()
+			w.runCommand(ctx, revoke)
+		} else if strings.HasPrefix(send, "/") && !strings.ContainsAny(send, "\r\n") {
+			s.order(ctx, send)
+		} else {
+			s.say(ctx, send)
+		}
+	}
+	w.requestRepaint()
+	return true
+}
+
+// copyReply sends the last answer to the terminal's own clipboard.
+func (s *handSession) copyReply(text string) {
+	switch {
+	case strings.TrimSpace(text) == "":
+		s.note(chat.Note, "Nothing to copy yet.")
+	case s.w.terminal.SendCopy(text) != nil:
+		s.note(chat.Note, "The last answer could not be sent to your terminal, so nothing was copied.")
+	default:
+		s.note(chat.Note, fmt.Sprintf("Copy of the last answer sent to your terminal (%d characters).", len([]rune(text))))
+	}
+}
+
+// cardKey answers the request whose card is drawn. A key belongs to the card
+// only while the input is empty.
+func (s *handSession) cardKey(event KeyEvent) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.asks) == 0 || event.Type != KeyRune && event.Type != KeyEnter {
+		return false
+	}
+	card, settled := s.asks[0], time.Since(s.askedAt) >= handCardSettles
+	question := s.questionLocked()
+	if question == nil {
+		if s.view.Text() != "" || event.Type != KeyRune || event.Rune != 'y' && event.Rune != 'n' {
+			return false
+		}
+		if settled {
+			allow := event.Rune == 'y' && !card.NeedsAnswers
+			if event.Rune == 'y' && card.NeedsAnswers {
+				s.noteLocked(chat.Note, "This question cannot be answered here. n refuses it.")
+				return true
+			}
+			s.asks = s.asks[1:]
+			s.do(control.AnswerPermission{ID: card.ID, Allow: allow}, nil)
+		}
+		return true
+	}
+	var values []string
+	switch {
+	case event.Type == KeyEnter && s.view.Text() != "":
+		if !question.FreeText {
+			s.noteLocked(chat.Note, "Choose one of the numbers.")
+			return true
+		}
+		values = append(slices.Clone(s.picked), s.view.Take())
+	case event.Type == KeyEnter && question.Multiple && len(s.picked) > 0:
+		values = s.picked
+	case event.Type == KeyRune && s.view.Text() == "" && event.Rune >= '1' && event.Rune <= '9' && int(event.Rune-'0') <= len(question.Options):
+		if !settled {
+			return true
+		}
+		label := string(question.Options[event.Rune-'1'].Label)
+		if question.Multiple {
+			if at := slices.Index(s.picked, label); at >= 0 {
+				s.picked = slices.Delete(s.picked, at, at+1)
+			} else {
+				s.picked = append(s.picked, label)
+			}
+			return true
+		}
+		values = []string{label}
+	default:
+		return false
+	}
+	s.answers = append(s.answers, chattransport.Answer{Question: string(question.ID), Values: values})
+	s.picked = nil
+	if len(s.answers) < len(card.Questions) {
+		return true
+	}
+	answers, err := json.Marshal(s.answers)
+	if err != nil {
+		s.noteLocked(chat.Error, err.Error())
+		return true
+	}
+	s.answers, s.asks = nil, s.asks[1:]
+	s.w.startBackground(s.w.workers.context(), func(ctx context.Context) {
+		id := chattransport.NewTurn("").ID
+		_, err := s.w.executionClient.Submit(s.w.hostOwnerContext(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: s.w.runtime.ProjectIdentity(), TargetID: s.id,
+			Operation: control.ChatDecide{Session: s.id, AskID: string(card.ID), Allow: true, Message: string(answers)}})
+		if err != nil {
+			s.note(chat.Error, "Your answer was not taken: "+chattransport.OneLine(err.Error(), 300))
+		}
+	})
+	return true
+}
+
+// questionLocked is the question of the card that is asked now, or nil for a card
+// that is only allowed or refused.
+func (s *handSession) questionLocked() *control.PermissionQuestion {
+	if len(s.asks) == 0 || !s.asks[0].NeedsAnswers || len(s.answers) >= len(s.asks[0].Questions) {
+		return nil
+	}
+	if slices.ContainsFunc(s.asks[0].Questions, func(q control.PermissionQuestion) bool { return q.Secret }) {
+		return nil // what is typed here is shown
+	}
+	return &s.asks[0].Questions[len(s.answers)]
+}
+
+// Drawing.
+
+// handFrame draws the conversation over the whole window.
+func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
+	w := s.w
+	w.mu.RLock()
+	th := w.theme
+	w.mu.RUnlock()
+	var out []string
+	if rows >= 8 {
+		out = append(out, w.vitalsRow(th, cols))
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := chatStyle(th)
+	s.view.SetHeader(chat.Header{Name: s.name, Provider: "your own conversation", Role: s.choicesLocked(), State: s.placesLocked()})
+	hint := "message " + s.name + " (Enter send · / commands · F11 Marshal · Ctrl+Y copy)"
+	if s.turn != "" {
+		hint = "message " + s.name + " (Esc stops the answer · F11 Marshal, it goes on)"
+	}
+	if th != nil && !th.Unicode {
+		hint = strings.ReplaceAll(hint, "·", "-")
+	}
+	s.view.SetHint(hint)
+	card := s.cardLocked(cols, st)
+	card = card[:min(len(card), max(0, rows-len(out)-4))]
+	body, _, col := s.view.Render(cols, rows-len(out)-len(card), st)
+	if n := len(body); n > 0 {
+		out = append(append(append(out, body[:n-1]...), card...), body[n-1])
+	}
+	return out, len(out), col
+}
+
+func (s *handSession) choicesLocked() string {
+	if s.facts == nil {
+		return ""
+	}
+	var parts []string
+	for _, c := range []control.Choices{s.facts.Model, s.facts.Level, s.facts.Mode} {
+		if c.Current != "" {
+			parts = append(parts, string(c.Current))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func (s *handSession) placesLocked() string {
+	var names []string
+	for _, f := range s.folders {
+		names = append(names, "+"+filepath.Base(f))
+	}
+	return strings.Join(names, " ")
+}
+
+// cardLocked is the request that waits, above the input.
+func (s *handSession) cardLocked(cols int, st chat.Style) []string {
+	if len(s.asks) == 0 || cols < 10 {
+		return nil
+	}
+	card := s.asks[0]
+	var out []string
+	add := func(paint func(string) string, text string, most int) {
+		for i, line := range wrapBoardDetail(text, cols-2) {
+			if i == most {
+				out = append(out, "  …")
+				return
+			}
+			if paint != nil {
+				line = paint(line)
+			}
+			out = append(out, " "+line)
+		}
+	}
+	more := ""
+	if len(s.asks) > 1 {
+		more = fmt.Sprintf(" (%d more after this)", len(s.asks)-1)
+	}
+	question := s.questionLocked()
+	if question == nil {
+		what := " wants to use " + card.Tool
+		if card.NeedsAnswers {
+			what = " asks something that cannot be answered here"
+		}
+		add(st.Accent, s.name+what+more, 2)
+		add(nil, string(card.Summary), 5)
+		if card.NeedsAnswers {
+			add(st.Dim, "n refuse", 1)
+		} else {
+			add(st.Dim, "y allow once   n refuse", 1)
+		}
+		return out
+	}
+	place := ""
+	if n := len(card.Questions); n > 1 {
+		place = fmt.Sprintf(" (question %d of %d)", len(s.answers)+1, n)
+	}
+	add(st.Accent, s.name+" asks: "+string(question.Text)+place+more, 4)
+	for i, o := range question.Options {
+		if i == 9 {
+			break
+		}
+		mark := " "
+		if slices.Contains(s.picked, string(o.Label)) {
+			mark = "*"
+		}
+		line := mark + strconv.Itoa(i+1) + " " + string(o.Label)
+		if o.Description != "" {
+			line += "  " + string(o.Description)
+		}
+		add(nil, line, 1)
+	}
+	keys := "press a number"
+	if question.Multiple {
+		keys = "press the numbers, then Enter"
+	}
+	if question.FreeText {
+		keys += ", or write your own answer and press Enter"
+	}
+	add(st.Dim, keys, 1)
+	return out[:min(len(out), handCardLines+2)]
+}
+
+// handFolder is a folder as the owner typed it, with its full path.
+func (w *Workspace) handFolder(name string) (string, error) {
+	path := name
+	if rest, ok := strings.CutPrefix(name, "~"); ok && (rest == "" || strings.HasPrefix(rest, "/")) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		path = home + rest
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(w.providerRoot(), path)
+	}
+	path = filepath.Clean(path)
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return "", fmt.Errorf("there is no folder %s; nothing was opened", name)
+	}
+	return path, nil
+}

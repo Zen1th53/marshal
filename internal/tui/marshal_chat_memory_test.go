@@ -24,7 +24,10 @@ func TestMarshalOwnChatIsNotImportedAsMemory(t *testing.T) {
 			watch := newNativeHistoryWatch(dir, root)
 			w.guardHistoryWatch(watch, "codex")
 			imported := 0
-			watch.consume, _ = w.sessionMemoryConsume(t.Context(), rt, marshalChat, &imported)
+			watch.consume = marshalChatMemoryConsume
+			if !marshalChat {
+				watch.consume = w.nativeMemoryConsume(t.Context(), rt, &imported)
+			}
 			followDrawnChat(t, w, watch, "chat")
 			if _, err := w.prepareChatHistoryWatch(root, watch, ""); err != nil {
 				t.Fatal(err)

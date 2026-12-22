@@ -16,7 +16,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -626,30 +625,13 @@ func (w *Workspace) preflightProviderAuth(ctx context.Context, provider, binary 
 	return authErr
 }
 
-func (w *Workspace) hasHealthyMarshalChatWindow(ctx context.Context, provider string) bool {
-	if !w.isTmuxActive() {
-		return false
-	}
-	w.tmuxMu.Lock()
-	existing := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	session := w.tmuxSession
-	w.tmuxMu.Unlock()
-	if existing == nil || existing.paneID == "" || existing.state == "unavailable" {
-		return false
-	}
-	if canonicalAuthProvider(existing.provider) != canonicalAuthProvider(provider) {
-		return false
-	}
-	panes, err := tmux.ListPanes(ctx, session)
-	if err != nil {
-		return false
-	}
-	for _, p := range panes {
-		if p.PaneID == existing.paneID && !p.Dead {
-			return true
-		}
-	}
-	return false
+// hasHealthyMarshalChatWindow reports whether the Marshal's conversation with
+// this provider is open. Its driver then says whether the provider is signed
+// in, and no separate check is needed.
+func (w *Workspace) hasHealthyMarshalChatWindow(provider string) bool {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	return w.chat.tr != nil && canonicalAuthProvider(w.chat.provider) == canonicalAuthProvider(provider)
 }
 
 func (w *Workspace) markProviderAuthUnavailable(provider, msg string) {

@@ -255,6 +255,15 @@ func memoryKindSchema() map[string]any {
 	return map[string]any{"type": "string", "enum": []string{"decision", "requirement", "preference", "architecture", "done", "note"}}
 }
 
+// ToolNames are the names of the tools this server offers.
+func (s *Server) ToolNames() []string {
+	var names []string
+	for _, tool := range s.listTools() {
+		names = append(names, tool.Name)
+	}
+	return names
+}
+
 func (s *Server) listTools() []Tool {
 	if s.scopedKnowledge {
 		return s.knowledgeTools()

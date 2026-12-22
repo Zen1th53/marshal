@@ -53,6 +53,9 @@ type Options struct {
 	Version string
 	// MCPServers are the servers the agent connects to in every session.
 	MCPServers []MCPServer
+	// Folders are more folders the agent may work in. An agent that does not
+	// take them is refused, because leaving one out would go unnoticed.
+	Folders []string
 	// KnownResume says that this provider can continue a saved session. It
 	// only answers Capabilities before the agent runs; then what the agent
 	// advertises replaces it.
@@ -68,6 +71,8 @@ type Options struct {
 	// Configure of the same option replaces the choice here; after another
 	// model, the level is the one the agent then has.
 	Choices []chattransport.Choice
+	// Copies lets Marshal copy a session when the agent offers it.
+	Copies bool
 	// TakesMeta, when set, can refuse an agent that would not read Meta. It
 	// gets the _meta of the agent's capabilities, before a new session opens.
 	TakesMeta func(meta json.RawMessage) error
@@ -454,7 +459,9 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 		Agent   struct {
 			Load     bool `json:"loadSession"`
 			Sessions struct {
-				Resume json.RawMessage `json:"resume"`
+				Resume  json.RawMessage `json:"resume"`
+				Fork    json.RawMessage `json:"fork"`
+				Folders json.RawMessage `json:"additionalDirectories"`
 			} `json:"sessionCapabilities"`
 		} `json:"agentCapabilities"`
 	}
@@ -491,9 +498,16 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 	load := hello.Agent.Load && !g.s.options.ResumeOnly
 	steer := g.s.options.Steer
 	caps := g.s.options.capabilities(resume || load, steer != nil && steer.Offered(more.Meta))
+	caps.Fork = g.s.options.Copies && !absent(hello.Agent.Sessions.Fork)
 	caps.Pictures, caps.EmbeddedFiles = more.Agent.Prompt.Image, more.Agent.Prompt.Embedded
 	method := "session/new"
 	params := map[string]any{"cwd": session.Dir, "mcpServers": append([]MCPServer{}, g.s.options.MCPServers...)}
+	if folders := g.s.options.Folders; len(folders) > 0 {
+		if absent(hello.Agent.Sessions.Folders) {
+			return fmt.Errorf("%w: this version of %s takes no more folders; open the conversation without them", chattransport.ErrUnsupported, name)
+		}
+		params["additionalDirectories"] = folders
+	}
 	if session.SessionID == "" {
 		if len(g.s.options.Meta) > 0 {
 			if takes := g.s.options.TakesMeta; takes != nil {
@@ -936,8 +950,38 @@ func (s *Session) Interrupt(ctx context.Context, turn chattransport.TurnID) erro
 	return nil
 }
 
-func (s *Session) Fork(context.Context, chattransport.SessionRef) (chattransport.SessionRef, error) {
-	return chattransport.SessionRef{}, s.unsupported("copying a session")
+// Fork copies a session. The copy stays with no turn: whoever wants to go on
+// with it resumes it.
+func (s *Session) Fork(ctx context.Context, ref chattransport.SessionRef) (chattransport.SessionRef, error) {
+	if !s.Capabilities().Fork {
+		return chattransport.SessionRef{}, s.unsupported("copying a session")
+	}
+	if strings.TrimSpace(ref.ID) == "" {
+		return chattransport.SessionRef{}, chattransport.Refuse(errors.New("no session to copy"))
+	}
+	s.mu.Lock()
+	g, err := s.usableLocked()
+	if err == nil && ref.ID == g.id && g.running != "" {
+		err = chattransport.Refuse(fmt.Errorf("%w: message %s", chattransport.ErrTurnBusy, g.running))
+	}
+	dir := s.session.Dir
+	s.mu.Unlock()
+	if err != nil {
+		return chattransport.SessionRef{}, err
+	}
+	params := map[string]any{"sessionId": ref.ID, "cwd": dir, "mcpServers": append([]MCPServer{}, s.options.MCPServers...)}
+	if len(s.options.Folders) > 0 {
+		params["additionalDirectories"] = s.options.Folders
+	}
+	raw, err := g.client.call(ctx, "session/fork", params)
+	if err != nil {
+		return chattransport.SessionRef{}, g.failed("session/fork", err)
+	}
+	var reply sessionReply
+	if json.Unmarshal(raw, &reply) != nil || reply.SessionID == "" || reply.SessionID == ref.ID {
+		return chattransport.SessionRef{}, fmt.Errorf("%s: the reply names no new session", s.options.Name)
+	}
+	return chattransport.SessionRef{ID: reply.SessionID}, nil
 }
 
 func (s *Session) Limits(context.Context) (usage.Quota, error) {

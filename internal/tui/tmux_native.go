@@ -93,9 +93,14 @@ func (w *Workspace) workerWindowOpen() bool {
 // openProviderSessions names the provider sessions the owner opened that
 // are still open, in a stable order.
 func (w *Workspace) openProviderSessions() []string {
+	var names []string
+	w.hand.mu.Lock()
+	if s := w.hand.open; s != nil {
+		names = append(names, s.name)
+	}
+	w.hand.mu.Unlock()
 	w.tmuxMu.Lock()
 	defer w.tmuxMu.Unlock()
-	var names []string
 	for _, a := range w.tmuxActiveWins {
 		if a == nil || !a.operatorSession() {
 			continue
@@ -362,4 +367,43 @@ func copyAgentLocked(a *activeTmuxAgent) *activeTmuxAgent {
 // holdMarshalChatTitle named a chat's own window; the frame draws the title.
 func (w *Workspace) holdMarshalChatTitle(context.Context, *activeTmuxAgent, dockStrip) error {
 	return nil
+}
+
+// showWorkers puts the running workers, which have no window, where the
+// commands and views of this package look for them.
+func (w *Workspace) showWorkers(workers []app.NativeTaskView, survivors []agentRecord) (changed bool) {
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	if w.tmuxActiveWins == nil {
+		w.tmuxActiveWins = make(map[string]*activeTmuxAgent)
+	}
+	shown := map[string]bool{}
+	show := func(r agentRecord) *activeTmuxAgent {
+		shown[r.ID] = true
+		a := w.tmuxActiveWins[r.ID]
+		if a == nil || a.supervisor != r.Supervisor {
+			a = &activeTmuxAgent{}
+			w.tmuxActiveWins[r.ID] = a
+		}
+		changed = changed || a.state != r.Outcome
+		a.hostOwned, a.readOnly = true, true
+		a.id, a.role, a.launchOrigin = r.ID, r.Role, r.LaunchOrigin
+		a.taskID, a.provider, a.runID, a.label, a.state = r.TaskID, r.Provider, r.RunID, r.Label, r.Outcome
+		a.supervisor, a.executionRunID, a.canonicalTaskID = r.Supervisor, r.ExecutionRunID, r.CanonicalTaskID
+		return a
+	}
+	for _, r := range survivors {
+		show(r)
+	}
+	for _, view := range workers {
+		a := show(view.Record)
+		a.driver, a.handle = view.Driver, view.Handle
+	}
+	for id, a := range w.tmuxActiveWins {
+		if a.hostOwned && !shown[id] {
+			delete(w.tmuxActiveWins, id)
+			changed = true
+		}
+	}
+	return changed
 }

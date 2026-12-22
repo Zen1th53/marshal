@@ -1314,7 +1314,7 @@ func (w *Workspace) enterLane(b boardmodel.Board) bool {
 				w.memoryAnswer("Cannot show "+name+": "+err.Error(), true)
 				return
 			}
-			w.memoryAnswer("View: showing "+name+". Press F11 to return to the Board.", false)
+			w.memoryAnswer("View: showing "+name+".", false)
 		})
 		return true
 	}

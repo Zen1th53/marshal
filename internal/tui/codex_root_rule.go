@@ -286,6 +286,12 @@ func codexSandboxedWithoutAsking(args []string) bool {
 // returns the directory that owns the rules file and removes it with the
 // session.
 func (w *Workspace) denyRootToCodex(provider, root string, args, env []string, dir *briefingDir) *briefingDir {
+	return w.denyRootToTrustedCodex(provider, root, args, env, dir, false)
+}
+
+// denyRootToTrustedCodex is denyRootToCodex for a launch in which Marshal
+// itself says that the project is trusted, if trusted is set.
+func (w *Workspace) denyRootToTrustedCodex(provider, root string, args, env []string, dir *briefingDir, trusted bool) *briefingDir {
 	if canonicalNeutralProvider(provider) != "codex" || codexSandboxedWithoutAsking(args) || dir != nil && dir.codexRule != "" {
 		return dir
 	}
@@ -294,6 +300,9 @@ func (w *Workspace) denyRootToCodex(provider, root string, args, env []string, d
 		home, _ = codexHomeIn(root, os.Getenv("CODEX_HOME"))
 	}
 	trust := codexProjectTrust(root, home, args)
+	if trusted {
+		trust = "trusted"
+	}
 	why := ""
 	switch {
 	case codexWorksElsewhere(args):

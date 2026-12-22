@@ -55,6 +55,9 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 	if err := host.BindPermissionRules(w.hostPermissionRules()); err != nil {
 		panic(err)
 	}
+	if err := host.BindChatOpener(w.openChatForClient); err != nil {
+		panic(err)
+	}
 	w.executionHost = host
 	w.runtime.SetPermissionSink(func(req permission.Request) { _ = host.QueuePermission(req) })
 	w.executionClient = host

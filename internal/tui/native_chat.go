@@ -25,6 +25,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -33,11 +34,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
-
-// chatAsker is the transport side of the permission broker.
-type chatAsker interface {
-	Ask(context.Context, chattransport.PermissionAsk) (chattransport.Decision, error)
-}
 
 type nativeChatState struct {
 	launch           string
@@ -98,20 +94,10 @@ type nativeChatState struct {
 
 type chatStartFailure struct{ err error }
 
-// Seams: tests replace the probe and the transport with fakes so no real
-// provider session ever starts.
-var (
-	nativeChatProbe     = app.ProbeNativeChat
-	nativeChatTransport = newNativeChatTransport
-	// nativeChatDriver is the one place that chooses how the host talks to the
-	// Marshal's provider.
-	nativeChatDriver = func(provider string) (chattransport.DriverFactory, error) {
-		return app.TransportDriver(provider, func(provider string) (chattransport.Transport, error) { return nativeChatTransport(provider) }), nil
-	}
-	nativeChatHistoryDir = func(root string) (string, error) {
-		return nativehistory.HistoryDir(nativehistory.Claude, root)
-	}
-)
+// nativeChatHistoryDir is replaced in tests, so that none reads a real history.
+var nativeChatHistoryDir = func(root string) (string, error) {
+	return nativehistory.HistoryDir(nativehistory.Claude, root)
+}
 
 // chatViewSetting is the project setting in which earlier versions kept the
 // owner's choice between two chat views. There is one view now.
@@ -173,50 +159,6 @@ func (w *Workspace) nativeMarshalChatSession() (string, bool) {
 	return w.chat.tr.SessionID(), true
 }
 
-func (w *Workspace) nativeChatAsker() chatAsker {
-	w.chat.mu.Lock()
-	defer w.chat.mu.Unlock()
-	a, _ := w.chat.tr.(chatAsker)
-	return a
-}
-
-// setClaudeMCPServerEnv sets (or with value "" removes) one variable of the
-// MARSHAL MCP server in this launch's Claude MCP configuration.
-func setClaudeMCPServerEnv(dir *briefingDir, key, value string) error {
-	if dir == nil {
-		return errors.New("Marshal MCP briefing directory unavailable")
-	}
-	path := filepath.Join(dir.path, "claude_mcp.json")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return err
-	}
-	var cfg map[string]any
-	if err := json.Unmarshal(data, &cfg); err != nil {
-		return err
-	}
-	servers, _ := cfg["mcpServers"].(map[string]any)
-	server, _ := servers["marshal"].(map[string]any)
-	if server == nil {
-		return errors.New("Marshal MCP server config unavailable")
-	}
-	env, _ := server["env"].(map[string]any)
-	if env == nil {
-		env = map[string]any{}
-	}
-	if value == "" {
-		delete(env, key)
-	} else {
-		env[key] = value
-	}
-	server["env"] = env
-	data, err = json.MarshalIndent(cfg, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, data, 0o600)
-}
-
 // chatProcessEnv is the provider's environment: the TUI's own without the
 // variables of marshalChatHiddenVars, plus the launch's briefing variables.
 func chatProcessEnv(extra []string) []string {
@@ -246,8 +188,50 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 	return out, err
 }
 
+// agyConversation gives the Marshal's launch in the form agy takes it: the
+// model, the instructions and Marshal's own tools go over agy's protocol, and
+// nothing is written into the project or into agy's configuration.
+func (w *Workspace) agyConversation(l *app.HostLaunch, root string, env []string, dir *briefingDir) error {
+	if dir == nil || dir.size == 0 {
+		return errors.New("the Marshal's instructions are missing")
+	}
+	text, err := os.ReadFile(dir.file())
+	if err != nil {
+		return err
+	}
+	role := "marshal"
+	if !nativeMarshalAuthority {
+		role = "session"
+	}
+	tools := &app.HostOwnTools{Command: marshalMCPBinary(), Args: marshalMCPServerArgs(root, role, ""), Names: w.marshalOwnToolNames(root)}
+	for _, entry := range env {
+		if name, value, _ := strings.Cut(entry, "="); name == proposalConfigVar {
+			tools.Env = append(tools.Env, acp.EnvVar{Name: name, Value: value})
+		}
+	}
+	if dir.mcpToken != "" {
+		tools.Env = append(tools.Env, acp.EnvVar{Name: "MARSHAL_MCP_TOKEN", Value: dir.mcpToken})
+	}
+	l.Model, l.Instructions, l.Tools, l.Args = chatModelArg(l.Args), string(text), tools, nil
+	return nil
+}
+
+const proposalConfigVar = "MARSHAL_PROPOSAL_MCP_CONFIG"
+
 // chatVersionRefusal says why the installed provider cannot run the chat.
 func chatVersionRefusal(provider string, err error) error {
+	var refused *app.HostRefusal
+	if errors.As(err, &refused) {
+		text := strings.TrimSuffix(refused.Reason, ".")
+		var others []string
+		for _, id := range refused.SwitchTo {
+			others = append(others, providerDisplayName(id))
+		}
+		if len(others) > 0 {
+			text += ". Choose " + strings.Join(others, " or ") + " with /marshal model"
+		}
+		return marshalNotStarted(provider, &chatRefusal{text})
+	}
 	if !errors.Is(err, chattransport.ErrUnqualified) {
 		if errors.Is(err, app.ErrNotContinued) {
 			_, reason, _ := strings.Cut(err.Error(), " The reason: ")
@@ -291,80 +275,86 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		w.requestRepaint()
 		return opened, nil
 	}
+	policy := w.marshalChatPolicy(ctx)
 	if existing, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
-		return show(existing)
+		if existing.HasRightsOf(policy.ManualFree) {
+			return show(existing)
+		}
+		// The owner changed the work mode: a conversation never goes on with
+		// the rights of the other one.
+		_ = existing.Close()
+		if err := w.executionHost.NativeTransport().StopNativeChat(); err != nil {
+			return "", err
+		}
+		if binary == "" {
+			return "", marshalNotStarted(provider, &chatRefusal{"the work mode changed. Press Enter to open the conversation again"})
+		}
 	} else if !errors.Is(err, model.ErrNotFound) {
 		return "", err
-	}
-	if provider != "claude" && provider != "codex" {
-		return "", marshalNotStarted(provider, &chatRefusal{providerDisplayName(provider) + " cannot be the Marshal yet; choose Claude or Codex with /marshal model"})
 	}
 	// Before anything starts: an earlier version's chat window may still hold
 	// this conversation.
 	if err := oldChatStillOpen(root); err != nil {
 		return "", marshalNotStarted(provider, err)
 	}
-	if err := nativeChatProbe(ctx, provider, binary); err != nil {
-		return "", chatVersionRefusal(provider, err)
-	}
-	driver, err := nativeChatDriver(provider)
-	if err != nil {
-		return "", chatVersionRefusal(provider, err)
-	}
-	closeBroker := func() {}
-	const key = "MARSHAL_CHAT_PERMISSION_CONFIG"
-	if provider == "claude" {
-		brokerPath, closeFn, err := w.startChatPermissionBroker(root)
-		if err != nil {
-			return "", err
-		}
-		closeBroker = closeFn
-		if err := setClaudeMCPServerEnv(dir, key, brokerPath); err != nil {
-			closeBroker()
-			return "", err
-		}
-	}
 	// The chat opens with no turn of its own: an opening cue a saved launch
 	// of an earlier version still carries is dropped, never sent.
 	args = dropMarshalCue(provider, args)
 	saved := loadChatBinding(root)
-	policy := w.marshalChatPolicy(ctx)
 	resume, historyPath := saved.plannerSessionFor(provider, root, codexHomeFromEnv(root, env), policy)
 	var baseline []string
 	if watch != nil {
+		var err error
 		if baseline, err = w.prepareChatHistoryWatch(root, watch, resume); err != nil {
 			w.RecordActivity("Marshal chat history: " + err.Error())
 		}
 	}
-	dir = w.denyRootToCodex(provider, root, args, env, dir)
+	if !editionExtreme || !policy.confined() {
+		// The sandbox of a confined Codex keeps commands from becoming root, and
+		// the host refuses to let one out of it.
+		dir = w.denyRootToTrustedCodex(provider, root, args, env, dir, app.HostTrustsCodexProject())
+	}
 	running := false
 	defer func() {
 		if !running {
 			dir.removeCodexRule()
 		}
 	}()
-	view, fresh, err := w.executionHost.LaunchNativeChat(ctx, app.HostChatLaunch{
-		Conversation: saved.Conversation, Provider: provider, Driver: driver,
-		Session: chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume},
-		Again:   ownerOpensChat(ctx),
-		Secrets: func() []string { return w.GetUIState().KnownSecrets },
-		Cleanup: func() { closeBroker(); dir.remove() },
-	})
+	launch := app.HostChatLaunch{
+		HostLaunch: app.HostLaunch{
+			Provider: provider, Binary: binary, Args: args, Env: chatProcessEnv(env), ProviderSession: resume,
+			Free: policy.ManualFree, Again: ownerOpensChat(ctx),
+			Secrets: func() []string { return w.GetUIState().KnownSecrets },
+		},
+		Conversation: saved.Conversation,
+		Cleanup:      dir.remove,
+	}
+	if provider == "agy" {
+		if err := w.agyConversation(&launch.HostLaunch, root, env, dir); err != nil {
+			return "", marshalNotStarted(provider, err)
+		}
+	}
+	view, fresh, err := w.executionHost.LaunchNativeChat(ctx, launch)
+	if errors.Is(err, app.ErrOtherRights) {
+		// It was opened meanwhile, before the work mode changed.
+		if err = w.executionHost.NativeTransport().StopNativeChat(); err == nil {
+			view, fresh, err = w.executionHost.LaunchNativeChat(ctx, launch)
+		}
+	}
 	if err != nil {
-		_ = setClaudeMCPServerEnv(dir, key, "")
-		closeBroker()
 		return "", chatVersionRefusal(provider, err)
 	}
 	running = true
 	if !fresh {
 		// It was opened meanwhile: what was prepared here is not used, and the
 		// launch it runs with stays the recorded one.
-		_ = setClaudeMCPServerEnv(dir, key, "")
-		closeBroker()
 		return show(view)
 	}
 	tr := newHostChatView(view)
 	history := loadNativeChatHistory(root, resume, 200)
+	if len(history) == 0 && resume != "" {
+		history = w.journalChatHistory(ctx, view.ConversationID(), 200)
+	}
 
 	note := ""
 	if resume != "" {

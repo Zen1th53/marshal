@@ -376,10 +376,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.handleNeutral(ctx, "apply", parts[1:], line)
 
 	case "/sessions":
-		if len(parts) != 1 {
-			return "Usage: /sessions", nil
-		}
-		return h.handleSessionInventory(ctx, "")
+		return h.handleSessions(ctx, parts[1:])
 
 	case "/fork":
 		return h.handleNeutral(ctx, "fork", parts[1:], line)
@@ -561,8 +558,9 @@ func (h *CommandHandler) helpText() string {
   /claude [subcommand]     Full Claude control plane (status, models, doctor, exec, run)
   /opencode [subcommand]   Native OpenCode sessions (new, continue, resume, fork, cli, run)
   /agy /antigravity [subcommand] Native Antigravity sessions (new, continue, resume, cli, prompt)
-  /view [board|classic|chat native|tmux|focus|side-by-side|worker|show <agent>|hide|follow|readonly|takeover] Manage worker layouts and views (/focus alias)
-  /takeover, /take-over    Enable interactive typing in the active worker pane
+  /view [console|board|classic|chat|worker|show <agent>|hide|takeover] Choose what this terminal shows
+  /focus                   Return to Marshal; the same as F11 in a conversation of your own
+  /takeover, /take-over    Stop a worker and go on with its conversation yourself
   /task-model <task>       Choose the model a task runs on
   <prompt...>              Plain text runs nothing; use provider exec/run/prompt or a quoted prompt
   Unknown provider subcommands run nothing; /<provider> cli passes native arguments

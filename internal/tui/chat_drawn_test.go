@@ -3,12 +3,9 @@
 package tui
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,7 +16,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
-	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -58,19 +54,14 @@ func drawnChats(t *testing.T, w *Workspace) func() []*fakeChatTransport {
 	t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
 	var mu sync.Mutex
 	var started []*fakeChatTransport
-	probe, transport := nativeChatProbe, nativeChatTransport
-	nativeChatProbe = func(context.Context, string, string) error { return nil }
-	nativeChatTransport = func(string) (chattransport.Transport, error) {
+	standInProvider(t, func(string) (chattransport.Transport, error) {
 		tr := newFakeChatTransport()
 		mu.Lock()
 		started = append(started, tr)
 		mu.Unlock()
 		return tr, nil
-	}
-	t.Cleanup(func() {
-		w.stopNativeChat()
-		nativeChatProbe, nativeChatTransport = probe, transport
 	})
+	t.Cleanup(w.stopNativeChat)
 	return func() []*fakeChatTransport {
 		mu.Lock()
 		defer mu.Unlock()
@@ -95,156 +86,6 @@ func followDrawnChat(t *testing.T, w *Workspace, watch *nativeHistoryWatch, sess
 	return tr
 }
 
-// pipeRunner runs scripted provider processes for the real transports: every
-// process is a pair of pipes, and nothing is executed.
-type pipeRunner struct {
-	version string
-	mu      sync.Mutex
-	procs   []*pipeProcess
-}
-
-type pipeProcess struct {
-	args []string
-	in   *io.PipeReader
-	inW  *io.PipeWriter
-	out  *io.PipeReader
-	outW *io.PipeWriter
-	done chan struct{}
-	once sync.Once
-	err  error
-}
-
-func (p *pipeProcess) Stdin() io.WriteCloser { return p.inW }
-func (p *pipeProcess) Stdout() io.Reader     { return p.out }
-func (p *pipeProcess) Wait() error           { <-p.done; return p.err }
-func (p *pipeProcess) Kill() error           { p.exit(errors.New("killed")); return nil }
-func (p *pipeProcess) exit(err error) {
-	p.once.Do(func() { p.err = err; close(p.done); _ = p.outW.Close(); _ = p.in.Close() })
-}
-
-func (r *pipeRunner) Start(_ context.Context, _, _ string, args, _ []string) (chattransport.Process, error) {
-	p := &pipeProcess{args: args, done: make(chan struct{})}
-	p.in, p.inW = io.Pipe()
-	p.out, p.outW = io.Pipe()
-	r.mu.Lock()
-	r.procs = append(r.procs, p)
-	r.mu.Unlock()
-	return p, nil
-}
-
-func (r *pipeRunner) Output(_ context.Context, _ string, args ...string) ([]byte, error) {
-	if args[0] == "exec" {
-		return []byte("--json --model -c resume"), nil
-	}
-	return []byte(r.version), nil
-}
-
-func (r *pipeRunner) process(t *testing.T, n int) *pipeProcess {
-	t.Helper()
-	var p *pipeProcess
-	chatWaitFor(t, "the provider process", func() bool {
-		r.mu.Lock()
-		defer r.mu.Unlock()
-		if len(r.procs) > n {
-			p = r.procs[n]
-		}
-		return p != nil
-	})
-	return p
-}
-
-// chatUnderTest is one provider spoken to through its real transport.
-type chatUnderTest struct {
-	provider string
-	// message reads one message off the process's input.
-	message func(*testing.T, *pipeProcess) string
-	// reply is what the process prints for one turn.
-	reply string
-	// resumed reports an argv that continues the session.
-	resumed func([]string, string) bool
-}
-
-func chatsUnderTest() []chatUnderTest {
-	codex := chatUnderTest{
-		provider: "codex",
-		message: func(t *testing.T, p *pipeProcess) string {
-			data, err := io.ReadAll(p.in)
-			if err != nil {
-				t.Fatal(err)
-			}
-			return string(data)
-		},
-		reply: `{"type":"thread.started","thread_id":"synthetic-session"}
-{"type":"item.completed","item":{"id":"m1","type":"agent_message","text":"SYNTHETIC_TEXT"}}
-{"type":"turn.completed"}
-`,
-		resumed: func(args []string, id string) bool {
-			return slices.Contains(args, "resume") && slices.Contains(args, id)
-		},
-	}
-	claude := chatUnderTest{
-		provider: "claude",
-		message: func(t *testing.T, p *pipeProcess) string {
-			in := bufio.NewReader(p.in)
-			line, err := in.ReadBytes('\n')
-			if err == nil && bytes.Contains(line, []byte(`"control_request"`)) {
-				// The greeting of the edition that asks on this pipe.
-				line, err = in.ReadBytes('\n')
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			var v struct {
-				Message struct {
-					Content []struct{ Text string }
-				}
-			}
-			if err := json.Unmarshal(line, &v); err != nil || len(v.Message.Content) != 1 {
-				t.Fatalf("message %q: %v", line, err)
-			}
-			return v.Message.Content[0].Text
-		},
-		reply: `{"type":"system","subtype":"init","session_id":"synthetic-session","model":"synthetic-model"}
-{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"SYNTHETIC_TEXT"}]}}
-{"type":"result","subtype":"success","is_error":false,"result":"SYNTHETIC_TEXT","session_id":"synthetic-session"}
-`,
-		resumed: func(args []string, id string) bool {
-			i := slices.Index(args, "--resume")
-			return i >= 0 && i+1 < len(args) && args[i+1] == id
-		},
-	}
-	return []chatUnderTest{codex, claude}
-}
-
-func openPipedChat(t *testing.T, w *Workspace, provider string) *pipeRunner {
-	t.Helper()
-	withChatHost(t, w)
-	r := &pipeRunner{version: "2.1.354 (Claude Code)"}
-	probe, transport := nativeChatProbe, nativeChatTransport
-	nativeChatProbe = func(ctx context.Context, provider, binary string) error {
-		return chattransport.Probe(ctx, provider, binary, r)
-	}
-	nativeChatTransport = func(provider string) (chattransport.Transport, error) { return pipedTransport(provider, r) }
-	t.Cleanup(func() { nativeChatProbe, nativeChatTransport = probe, transport })
-	startPipedChat(t, w, provider)
-	return r
-}
-
-func startPipedChat(t *testing.T, w *Workspace, provider string) {
-	t.Helper()
-	root := w.providerRoot()
-	dir, err := newBriefingDir(root, provider)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir.path, "claude_mcp.json"), []byte(`{"mcpServers":{"marshal":{"command":"marshal"}}}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := w.launchNativeChat(t.Context(), provider, root, provider, nil, nil, dir, nil); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func typeInChat(t *testing.T, w *Workspace, text string) {
 	t.Helper()
 	w.focusNativeChat(true)
@@ -261,105 +102,6 @@ func drawnEntries(w *Workspace) []chat.Entry {
 
 func chatShows(w *Workspace, role chat.Role, text string) bool {
 	return slices.ContainsFunc(drawnEntries(w), func(e chat.Entry) bool { return e.Role == role && strings.Contains(e.Text, text) })
-}
-
-// Start, one turn, an unexpected exit with its reason, and the resume of the
-// same conversation, for each provider through its own transport.
-func TestDrawnChatStartResumeAndExit(t *testing.T) {
-	for _, c := range chatsUnderTest() {
-		t.Run(c.provider, func(t *testing.T) {
-			w, _ := realControlWorkspace(t, "SESSION-drawn", false)
-			w.screen = NewScreen(nil)
-			t.Cleanup(w.stopNativeChat)
-			root := w.providerRoot()
-			r := openPipedChat(t, w, c.provider)
-			typeInChat(t, w, "first message")
-			p := r.process(t, 0)
-			if got := c.message(t, p); got != "first message" || c.resumed(p.args, "synthetic-session") {
-				t.Fatalf("first process got %q with %q", got, p.args)
-			}
-			if _, err := io.WriteString(p.outW, c.reply); err != nil {
-				t.Fatal(err)
-			}
-			if c.provider == "codex" {
-				p.exit(nil)
-			}
-			chatWaitFor(t, "the answer", func() bool { return chatShows(w, chat.Marshal, "SYNTHETIC_TEXT") })
-			chatWaitFor(t, "the saved conversation", func() bool { return loadChatBinding(root).SessionID == "synthetic-session" })
-			chatWaitFor(t, "the end of the turn", func() bool {
-				w.chat.mu.Lock()
-				defer w.chat.mu.Unlock()
-				return !w.chat.turnRunning
-			})
-
-			// The provider stops in the middle of the next turn.
-			next := 0
-			if c.provider == "codex" {
-				next = 1
-			}
-			typeInChat(t, w, "second message")
-			p = r.process(t, next)
-			if got := c.message(t, p); got != "second message" {
-				t.Fatalf("second message arrived as %q", got)
-			}
-			p.exit(errors.New("exit status 3"))
-			chatWaitFor(t, "the exit", func() bool { _, live := w.nativeChatDecisionTarget(); return !live })
-			if !slices.ContainsFunc(drawnEntries(w), func(e chat.Entry) bool {
-				return e.Role == chat.Note && strings.Contains(e.Text, "the next message resumes the session")
-			}) {
-				t.Fatalf("the chat does not say that it stopped: %+v", drawnEntries(w))
-			}
-
-			// A new start continues that conversation in one new process.
-			w.stopNativeChat()
-			startPipedChat(t, w, c.provider)
-			typeInChat(t, w, "third message")
-			// It waits: nobody knows whether the second one arrived, until the
-			// owner says so.
-			w.chat.mu.Lock()
-			view := w.chat.tr.(*hostChatView)
-			w.chat.mu.Unlock()
-			open, err := view.Conversation().Queue().Open(t.Context())
-			if err != nil || len(open) == 0 || open[0].State != hostlog.MessageUncertain || string(open[0].Text) != "second message" {
-				t.Fatalf("waiting messages %+v: %v", open, err)
-			}
-			if _, err := w.handleViewChat(t.Context(), []string{"resolve", open[0].ID}); err != nil {
-				t.Fatal(err)
-			}
-			p = r.process(t, next+1)
-			if got := c.message(t, p); got != "third message" || !c.resumed(p.args, "synthetic-session") {
-				t.Fatalf("resumed process got %q with %q", got, p.args)
-			}
-			r.mu.Lock()
-			defer r.mu.Unlock()
-			if len(r.procs) != next+2 {
-				t.Fatalf("%d processes started, want %d", len(r.procs), next+2)
-			}
-		})
-	}
-}
-
-func TestDrawnChatSendsControlCharactersAsText(t *testing.T) {
-	const text = "look at \x1b[201~ \x03 \x1b]52;c;eA==\x07 and\tthis\nsecond line \u2028 end"
-	for _, c := range chatsUnderTest() {
-		t.Run(c.provider, func(t *testing.T) {
-			w, _ := realControlWorkspace(t, "SESSION-control", false)
-			w.screen = NewScreen(nil)
-			t.Cleanup(w.stopNativeChat)
-			r := openPipedChat(t, w, c.provider)
-			w.chat.mu.Lock()
-			tr := w.chat.tr
-			w.chat.mu.Unlock()
-			got := make(chan string, 1)
-			go func() { got <- c.message(t, r.process(t, 0)) }()
-			if receipt := w.sendMarshalChat(t.Context(), tr, chattransport.NewTurn(text)); receipt.State != app.ChatAccepted {
-				t.Fatalf("receipt %+v", receipt)
-			}
-			if received := <-got; received != text {
-				t.Fatalf("the provider received %q", received)
-			}
-		})
-	}
 }
 
 type failingChat struct {
@@ -441,8 +183,8 @@ func oldChatRecord(t *testing.T, w *Workspace, pid int) string {
 }
 
 func TestOldChatWindowNeverSharesAConversation(t *testing.T) {
-	launch := func(w *Workspace, root string) error {
-		_, err := w.launchNativeChat(context.Background(), "codex", root, "codex", nil, nil, nil, nil)
+	launch := func(t *testing.T, w *Workspace, root string) error {
+		_, err := w.launchNativeChat(context.Background(), "codex", root, "codex", marshalChatArgs(t, w, "codex"), nil, nil, nil)
 		return err
 	}
 	for name, choose := range map[string]func(string) error{"new": forgetChatConversation, "closed": forgetOldChatWindow} {
@@ -451,7 +193,7 @@ func TestOldChatWindowNeverSharesAConversation(t *testing.T) {
 			w.screen = NewScreen(nil)
 			started := drawnChats(t, w)
 			root := oldChatRecord(t, w, os.Getpid())
-			err := launch(w, root)
+			err := launch(t, w, root)
 			if err == nil || !strings.Contains(err.Error(), "/view chat new") || strings.Contains(err.Error(), "marshal report") {
 				t.Fatalf("a live old window did not stop the start: %v", err)
 			}
@@ -461,7 +203,7 @@ func TestOldChatWindowNeverSharesAConversation(t *testing.T) {
 			if err := choose(root); err != nil {
 				t.Fatal(err)
 			}
-			if err := launch(w, root); err != nil {
+			if err := launch(t, w, root); err != nil {
 				t.Fatal(err)
 			}
 			want := map[string]string{"new": "", "closed": "old-conversation"}[name]
@@ -478,7 +220,7 @@ func TestOldChatWindowNeverSharesAConversation(t *testing.T) {
 		w.screen = NewScreen(nil)
 		started := drawnChats(t, w)
 		root := oldChatRecord(t, w, deadPID(t))
-		if err := launch(w, root); err != nil {
+		if err := launch(t, w, root); err != nil {
 			t.Fatal(err)
 		}
 		if got := started(); len(got) != 1 || got[0].SessionID() != "old-conversation" {
@@ -492,11 +234,9 @@ func TestRefusedChatOpensNoWindow(t *testing.T) {
 	w := recoveryChatWorkspace(t)
 	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
 	t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
-	probe := nativeChatProbe
-	nativeChatProbe = func(context.Context, string, string) error {
-		return errors.Join(chattransport.ErrUnqualified, errors.New("too old"))
-	}
-	t.Cleanup(func() { nativeChatProbe = probe })
+	standInProvider(t, func(string) (chattransport.Transport, error) {
+		return nil, errors.Join(chattransport.ErrUnqualified, errors.New("too old"))
+	})
 	protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 	if err != nil {
 		t.Fatal(err)
@@ -512,20 +252,15 @@ func TestRefusedChatOpensNoWindow(t *testing.T) {
 	}
 }
 
-func TestProvidersThatCannotBeTheMarshalYet(t *testing.T) {
-	w, _ := realControlWorkspace(t, "SESSION-not-yet", false)
+func TestProviderThatCannotBeTheMarshal(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-worker-only", false)
 	started := drawnChats(t, w)
-	root := w.providerRoot()
-	for provider, want := range map[string]string{"agy": "Antigravity cannot be the Marshal yet"} {
-		_, err := w.launchNativeChat(t.Context(), provider, root, provider, nil, nil, nil, nil)
-		if err == nil || !strings.Contains(err.Error(), want) || errors.Is(err, chattransport.ErrUnqualified) {
-			t.Fatalf("%s: %v", provider, err)
-		}
+	_, err := w.launchNativeChat(t.Context(), "opencode", w.providerRoot(), "opencode", nil, nil, nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "Choose Claude") {
+		t.Fatalf("no other provider is offered: %v", err)
 	}
-	for _, tr := range started() {
-		if tr.started {
-			t.Fatal("a refused provider was started")
-		}
+	if len(started()) != 0 {
+		t.Fatal("a refused provider was started")
 	}
 }
 
@@ -572,7 +307,8 @@ func TestDrawnChatSavesItsHistoryPath(t *testing.T) {
 	root := w.providerRoot()
 	home := t.TempDir()
 	watch := w.chatHistoryWatch(root, "codex", "codex", home)
-	if _, err := w.launchNativeChat(t.Context(), "codex", root, "codex", []string{"-c", "x=1"}, []string{"CODEX_HOME=" + home}, nil, watch); err != nil {
+	args := marshalChatArgs(t, w, "codex")
+	if _, err := w.launchNativeChat(t.Context(), "codex", root, "codex", args, []string{"CODEX_HOME=" + home}, nil, watch); err != nil {
 		t.Fatal(err)
 	}
 	tr := started()[0]
@@ -586,7 +322,7 @@ func TestDrawnChatSavesItsHistoryPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := loadChatBinding(root)
-	if !strings.HasSuffix(saved.HistoryPath, "rollout-conversation-1.jsonl") || !slices.Equal(saved.Args, []string{"-c", "x=1"}) {
+	if !strings.HasSuffix(saved.HistoryPath, "rollout-conversation-1.jsonl") || !slices.Equal(saved.Args, args) {
 		t.Fatalf("binding %+v", saved)
 	}
 	if w.drawnChatProvider(watch, "another-conversation") != "" || w.drawnChatProvider(watch, "conversation-1") != "codex" {

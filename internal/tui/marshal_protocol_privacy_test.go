@@ -87,7 +87,7 @@ func TestMarshalLaunchHiddenProtocolMatrix(t *testing.T) {
 					// The test project has no .agents/mcp_config.json of its
 					// own, so the session attaches MARSHAL's server there;
 					// the agy Marshal is also told its tools load lazily.
-					wantHidden += "\n\n" + agyMarshalToolsNote + "\n\n" + antigravityWorkspaceMCPNote
+					wantHidden += "\n\n" + agyMarshalToolsNote
 				}
 				if hidden != wantHidden {
 					t.Fatalf("hidden channel lost or changed protocol:\nGOT  %q\nWANT %q", hidden, wantHidden)

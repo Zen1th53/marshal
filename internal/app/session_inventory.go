@@ -19,6 +19,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/evidence"
 	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -30,6 +31,8 @@ type NativeConversation struct {
 	ID, SourceID, Provider, Project, Source string
 	UpdatedAt                               time.Time
 	ProviderListed                          bool
+	// Title is the provider's title, or the start of the first message, or empty.
+	Title string
 }
 
 type SessionInventory struct {
@@ -72,6 +75,36 @@ func sessionProvider(provider string) string {
 // Sessions derives the two inventories from canonical imports and provider
 // history. Capture cursor indexes are deliberately not ownership evidence.
 func (r *Runtime) Sessions(ctx context.Context, provider string) (SessionInventory, error) {
+	inv, err := r.nativeSessions(ctx, provider)
+	if err != nil {
+		return inv, err
+	}
+	firewall := security.NewFirewall(security.FirewallConfig{})
+	inv.Governed, err = r.store.SessionInventoryRuns(ctx, r.ProjectID(), sessionProvider(provider))
+	if err != nil {
+		return inv, err
+	}
+	inv.GovernedModels = make(map[string]string, len(inv.Governed))
+	for _, run := range inv.Governed {
+		name := "UNKNOWN"
+		if node, evidenceErr := r.Evidence(ctx, evidence.NodeID("EVIDENCE-RUN-"+run.ID+"-COMMAND")); evidenceErr == nil {
+			if effective := strings.TrimSpace(node.Metadata["effective_model"]); effective != "" {
+				name = effective
+			} else if requested := strings.TrimSpace(node.Metadata["requested_model"]); requested != "" {
+				name = requested
+			}
+		}
+		if firewall.ScanText(name) != nil || strings.ContainsFunc(name, unicode.IsControl) {
+			name = "UNKNOWN"
+		}
+		inv.GovernedModels[run.ID] = name
+	}
+	sort.Slice(inv.Governed, func(i, j int) bool { return inv.Governed[i].StartedAt.After(inv.Governed[j].StartedAt) })
+	return inv, nil
+}
+
+// nativeSessions is the part of the inventory that the providers keep.
+func (r *Runtime) nativeSessions(ctx context.Context, provider string) (SessionInventory, error) {
 	var inv SessionInventory
 	if r == nil || r.store == nil {
 		return inv, errors.New("session inventory runtime unavailable")
@@ -107,27 +140,15 @@ func (r *Runtime) Sessions(ctx context.Context, provider string) (SessionInvento
 		}
 		entries[key] = NativeConversation{ID: key, SourceID: id, Provider: p, Project: sessionProject(r.ProjectRoot()), Source: source, UpdatedAt: stamp, ProviderListed: listed}
 	}
+	titled := func(p, id, title string) {
+		key := NativeConversationID(sessionProvider(p), r.ProjectRoot(), id)
+		if entry, ok := entries[key]; ok && title != "" {
+			entry.Title = title
+			entries[key] = entry
+		}
+	}
 	for _, tr := range imported {
 		add(tr.Provider, tr.SourceID, "transcript imported", tr.UpdatedAt, false)
-	}
-	inv.Governed, err = r.store.SessionInventoryRuns(ctx, r.ProjectID(), provider)
-	if err != nil {
-		return inv, err
-	}
-	inv.GovernedModels = make(map[string]string, len(inv.Governed))
-	for _, run := range inv.Governed {
-		name := "UNKNOWN"
-		if node, evidenceErr := r.Evidence(ctx, evidence.NodeID("EVIDENCE-RUN-"+run.ID+"-COMMAND")); evidenceErr == nil {
-			if effective := strings.TrimSpace(node.Metadata["effective_model"]); effective != "" {
-				name = effective
-			} else if requested := strings.TrimSpace(node.Metadata["requested_model"]); requested != "" {
-				name = requested
-			}
-		}
-		if firewall.ScanText(name) != nil || strings.ContainsFunc(name, unicode.IsControl) {
-			name = "UNKNOWN"
-		}
-		inv.GovernedModels[run.ID] = name
 	}
 	for _, p := range []string{"codex", "claude", "opencode", "antigravity"} {
 		if provider != "" && p != provider {
@@ -138,7 +159,7 @@ func (r *Runtime) Sessions(ctx context.Context, provider string) (SessionInvento
 			inv.Warnings = append(inv.Warnings, p+" native history needs an operator read grant")
 			continue
 		}
-		if err := readNativeHistory(ctx, p, r.ProjectRoot(), add, r.HasReadGrant); err != nil {
+		if err := readNativeHistory(ctx, p, r.ProjectRoot(), add, titled, r.HasReadGrant); err != nil {
 			inv.Warnings = append(inv.Warnings, p+" native history unavailable")
 		}
 	}
@@ -151,7 +172,6 @@ func (r *Runtime) Sessions(ctx context.Context, provider string) (SessionInvento
 		}
 		return inv.Native[i].UpdatedAt.After(inv.Native[j].UpdatedAt)
 	})
-	sort.Slice(inv.Governed, func(i, j int) bool { return inv.Governed[i].StartedAt.After(inv.Governed[j].StartedAt) })
 	return inv, nil
 }
 
@@ -227,7 +247,7 @@ type nativeHistoryEntry struct {
 	} `json:"payload"`
 }
 
-func readNativeHistory(ctx context.Context, provider, root string, add func(string, string, string, time.Time, bool), authorized func(string) bool) error {
+func readNativeHistory(ctx context.Context, provider, root string, add func(string, string, string, time.Time, bool), titled func(provider, id, title string), authorized func(string) bool) error {
 	if provider == "opencode" {
 		dbPath := os.Getenv("MARSHAL_OPENCODE_DB")
 		if dbPath == "" {
@@ -252,8 +272,8 @@ func readNativeHistory(ctx context.Context, provider, root string, add func(stri
 			return errors.Join(indexErr, err)
 		}
 		var sessions []struct {
-			ID, Directory string
-			Updated       int64
+			ID, Directory, Title string
+			Updated              int64
 		}
 		if err := json.Unmarshal(data, &sessions); err != nil {
 			return err
@@ -261,6 +281,7 @@ func readNativeHistory(ctx context.Context, provider, root string, add func(stri
 		for _, s := range sessions {
 			if canonicalSessionRoot(s.Directory) == canonicalSessionRoot(root) {
 				add(provider, s.ID, "provider listing", time.UnixMilli(s.Updated), true)
+				titled(provider, s.ID, chattransport.OneLine(s.Title, sessionTitleRunes))
 			}
 		}
 		return indexErr
@@ -312,7 +333,15 @@ func readNativeHistory(ctx context.Context, provider, root string, add func(stri
 		defer f.Close()
 		scan := bufio.NewScanner(f)
 		scan.Buffer(make([]byte, 4096), 1<<20)
+		found := ""
 		for n := 0; n < 128 && scan.Scan(); n++ {
+			if found != "" {
+				if title := firstNativeMessage(provider, scan.Bytes()); title != "" {
+					titled(provider, found, title)
+					return nil
+				}
+				continue
+			}
 			var meta nativeHistoryEntry
 			if json.Unmarshal(scan.Bytes(), &meta) != nil {
 				continue
@@ -335,8 +364,95 @@ func readNativeHistory(ctx context.Context, provider, root string, add func(stri
 				return err
 			}
 			add(provider, id, "provider history index", info.ModTime(), false)
-			return nil
+			title := firstNativeMessage(provider, scan.Bytes())
+			if provider == "claude" {
+				if own := claudeOwnTitle(f, info.Size()); own != "" {
+					title = own
+				}
+			}
+			if title != "" {
+				titled(provider, id, title)
+				return nil
+			}
+			found = id
+		}
+		if found != "" {
+			return nil // it has no title, which is no error
 		}
 		return scan.Err()
 	})
+}
+
+// sessionTitleRunes is the longest title of a conversation in a list.
+const sessionTitleRunes = 120
+
+// firstNativeMessage returns the start of what the owner wrote in a line of a
+// provider's history, or nothing when the line is something else.
+func firstNativeMessage(provider string, line []byte) string {
+	var entry struct {
+		Type        string `json:"type"`
+		IsSidechain bool   `json:"isSidechain"`
+		IsMeta      bool   `json:"isMeta"`
+		Message     struct {
+			Content json.RawMessage `json:"content"`
+		} `json:"message"`
+		Payload struct {
+			Type    string          `json:"type"`
+			Message json.RawMessage `json:"message"`
+		} `json:"payload"`
+	}
+	if json.Unmarshal(line, &entry) != nil {
+		return ""
+	}
+	var text string
+	switch {
+	case provider == "codex" && entry.Type == "event_msg" && entry.Payload.Type == "user_message":
+		_ = json.Unmarshal(entry.Payload.Message, &text)
+	case provider == "claude" && entry.Type == "user" && !entry.IsSidechain && !entry.IsMeta:
+		if json.Unmarshal(entry.Message.Content, &text) != nil {
+			var parts []struct{ Type, Text string }
+			_ = json.Unmarshal(entry.Message.Content, &parts)
+			for _, part := range parts {
+				if part.Type == "text" && text == "" {
+					text = part.Text
+				}
+			}
+		}
+	}
+	return titleOfMessage(text)
+}
+
+// titleOfMessage is one line of a message that a person wrote. A provider's own
+// wrappers and Marshal's notices are no title.
+func titleOfMessage(text string) string {
+	text = strings.TrimSpace(text)
+	for _, own := range []string{"<", "[Marshal]", "Decision request (", "Reminder: decision request "} {
+		if strings.HasPrefix(text, own) {
+			return ""
+		}
+	}
+	return chattransport.OneLine(text, sessionTitleRunes)
+}
+
+// claudeOwnTitle reads the title from the end of a history file, where Claude
+// Code repeats it. The owner's own title wins over a generated one.
+func claudeOwnTitle(f *os.File, size int64) string {
+	tail := make([]byte, min(size, 64<<10))
+	if n, err := f.ReadAt(tail, size-int64(len(tail))); err != nil && n < len(tail) {
+		return ""
+	}
+	title := ""
+	for _, line := range strings.Split(string(tail), "\n") {
+		var entry struct{ Type, AITitle, CustomTitle string }
+		if !strings.Contains(line, `-title"`) || json.Unmarshal([]byte(line), &entry) != nil {
+			continue
+		}
+		switch {
+		case entry.Type == "custom-title" && entry.CustomTitle != "":
+			return chattransport.OneLine(entry.CustomTitle, sessionTitleRunes)
+		case entry.Type == "ai-title" && entry.AITitle != "":
+			title = entry.AITitle
+		}
+	}
+	return chattransport.OneLine(title, sessionTitleRunes)
 }
