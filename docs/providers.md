@@ -108,9 +108,12 @@ workers, and an approval on the Board cannot allow them. Codex workers run in
 Codex's own sandbox, which does not let a program switch to root. If you need
 such a command, run it yourself in your own terminal.
 
-A Codex chat or session that keeps your own Codex approval settings (the Manual
-chat, any chat in the governed edition, or a session with your own approval or
-sandbox flags) gets the same rule from a temporary file,
+In a [conversation of your own](#conversations-of-your-own) Marshal refuses such
+a command when the provider asks for it. A command that the provider runs
+without asking is not held back there; its own settings decide.
+
+A Codex Marshal chat that keeps your own Codex approval settings (the Manual
+chat, or any chat in the governed edition) gets the same rule from a temporary file,
 `.codex/rules/marshal-session-*.rules` in the project. Marshal keeps it out of Git and removes it when the session ends, or at
 the next start after a crash. Your own rules files are never changed. While the
 file is there, it also applies to a Codex you start yourself in that project.
@@ -140,10 +143,9 @@ into it on its own.
   words), but every Git command that is not a plain read, and a command that
   chains or wraps others, still ask each time. The full rule is in
   [Manual planning controls](board-and-keys.md#manual-planning-controls).
-- **Codex** works within its sandbox settings. In Auto (default edition) it asks
-  for what they do not allow, and the question comes to the same places. In
-  Manual and in the governed edition your own Codex approval setting decides
-  whether it asks.
+- **Codex** works within its sandbox settings. Your own Codex approval setting
+  decides whether it asks for what they do not allow; its questions come to the
+  same places.
 
 **In Auto** the Marshal plans and does not change your project itself. What
 keeps it from doing so differs by provider:
@@ -154,6 +156,9 @@ keeps it from doing so differs by provider:
   asking, every write it was not given, so the CLI itself refuses project
   writes; only `.marshal/marshal` and `.marshal/proposals`, where the Marshal
   writes its plan files, stay writable.
+- When **Codex** in the default edition needs more than that, it asks. Marshal
+  itself refuses changes to project files and to Git outside a run; other
+  questions come to you.
 - The **governed edition** still starts a provider only when Marshal can
   confine it to read-only access, and otherwise offers its CLI tools instead
   of its chat. This holds in Manual too. Claude can be the Marshal there, and its

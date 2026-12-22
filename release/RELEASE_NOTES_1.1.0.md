@@ -37,6 +37,7 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 ## Known limits
 
 - The status line does not show the branch yet.
+- In a conversation of your own, `sudo` and `doas` are refused only when the provider asks before it runs them.
 - After `/takeover`, finish your conversation before you press **Continue**: Marshal does not check that it is still open in the worker's folder.
 - With a snap, flatpak or unknown browser, the Board's one-use link shows in the process list for a moment.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.

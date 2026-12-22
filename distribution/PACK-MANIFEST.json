@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "f7ffc1bb850bbc45bfc5ac368eae9440e6a8b461b9d98dc07f4aef407c8b6912",
-      "bytes": 240158
+      "sha256": "cb6977e379e2e2959d8621ded69ab46678d0bb49f264c3b831bf05a31057a6b1",
+      "bytes": 240270
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "c99ff565af21674405fcb476cb0cdbf22b95f7cc99735e4ca5900b5ec65c12d9",
-      "bytes": 74746
+      "sha256": "1b3a52d17819ac5b06dca2f7019c16bb6ffa1da35d23cb587492abff1be91a49",
+      "bytes": 75038
     },
     {
       "path": "docs/bug-reports.md",
@@ -546,13 +546,13 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "7526fde7919ea09a91679c85bc94fecc51052225a31124b4f99d244acc52b62f",
+      "sha256": "92cf3971bcd0ba4eb0c3d6c74bef33cc2033eed7a1ef376be2843daab60acf77",
       "bytes": 52005
     },
     {
       "path": "docs/console.md",
-      "sha256": "b4f3106d698b95cf17e23ce63cc333ddda78cd3f5f960f1cf5e21da6a3df0c61",
-      "bytes": 16128
+      "sha256": "a917c8bf14aa344624aec6b86fd6aa0f2edff5ad5edde76ca5adc81d51488cb7",
+      "bytes": 16267
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -631,13 +631,13 @@
     },
     {
       "path": "docs/memory-and-mcp.md",
-      "sha256": "b5f1fa95049322f997f571ba7eeb3ba9ea935935af64a637b71cea7e60b77292",
-      "bytes": 24310
+      "sha256": "56a151237ced8bb03c8aa2e03cec895e524f9806fd559fb0efce3e9580a1780a",
+      "bytes": 24283
     },
     {
       "path": "docs/providers.md",
-      "sha256": "528282210a125d7a2b355ef8de6c8d19ce67e61ca587d5844f8ddb10798c2f41",
-      "bytes": 33879
+      "sha256": "90c269c0a14d6dcf533c91c4fda3b3d3f950bfc808a15b264fab3582b31bc186",
+      "bytes": 34144
     },
     {
       "path": "docs/requirements.txt",
@@ -666,8 +666,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "a2b9d5d9aa1136fe8f5ae5defa6d6797af61c711646e9f6cf76c900a662fab6e",
-      "bytes": 16711
+      "sha256": "f9c9681f036e585921203579dd2e2af24689fd59ad929df93729fecdc111c34d",
+      "bytes": 16981
     },
     {
       "path": "examples/01-codex-task.json",
@@ -25566,8 +25566,8 @@
     },
     {
       "path": "release/RELEASE_NOTES_1.1.0.md",
-      "sha256": "981037ead76fe0c58b24929d315e8cb4b72a9ff4f319df9bbaf74cb190b78761",
-      "bytes": 3463
+      "sha256": "d39b292fce51cafbdd4df5ba10e186e477d2af8c306a8623c43ace0128d1887b",
+      "bytes": 3575
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",

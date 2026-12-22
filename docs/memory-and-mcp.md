@@ -249,7 +249,7 @@ The governed edition has no project contract, so these changes never make a cont
   to the binding section, past the ten-record cap of optional recall; other confirmed records are
   optional context there.
 - **Conversations of your own** (`/claude`, `/codex`, `/agy`, `/opencode`) do not get the briefing described here in 1.1.0, nor Marshal's MCP tools. What you say there still reaches the memory review.
-- **Native sessions** that get a briefing: it opens with a **Project memory
+- **The Marshal chat** starts with a briefing. It opens with a **Project memory
   (confirmed by the owner)** section listing the confirmed decisions, requirements and preferences.
   Then come the other agents' recent sessions: for a conversation episode, its start and its end.
   `/memory inject` chooses how the briefing is delivered (`auto`, `system-prompt`, `prompt` or
@@ -265,10 +265,10 @@ The governed edition has no project contract, so these changes never make a cont
   preferences) and the other agents' session excerpts (up to 8 KiB). Every process of your user
   can read a command line, and so can other local accounts: on macOS with `ps`, on Linux with `ps`
   or `/proc/<pid>/cmdline` unless `/proc` is mounted with `hidepid`. Memory restricted to one
-  reader never enters the briefing. Plain OpenCode sessions and Antigravity read the briefing from a file Marshal
+  reader never enters the briefing. OpenCode and Antigravity read a briefing from a file Marshal
   writes with owner-only permissions (folder `0700`, file `0600`) under `.marshal/briefing/`, so
   it is not on their command line unless you choose the `prompt` channel. `/memory inject off`
-  removes only the native-session briefing from the command line: the Marshal chat's instructions,
+  removes only this briefing from the command line: the Marshal chat's instructions,
   including a handoff's list of confirmed-memory titles, always travel on the command line for
   Claude Code and Codex. On a machine you share with other accounts, the only full protection is to
   keep secrets out of memory you confirm, titles included.

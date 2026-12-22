@@ -115,6 +115,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 - tmux is still required.
 - The status line does not show the branch yet.
+- In a conversation of your own, `sudo` and `doas` are refused only when the provider asks before it runs them.
 - After `/takeover`, finish your conversation before you press **Continue**: Marshal does not check that it is still open in the worker's folder.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
 
