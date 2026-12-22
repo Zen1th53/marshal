@@ -39,7 +39,7 @@ The home shows only the header, a faint rule, **Now**, **From you** and one key 
   - after the final check in default Auto, both Boards change to **READY TO DELIVER** and show one `Deliver to <branch>` card. Press `Enter` or `y` on the terminal card, or **Deliver** on Web Home. Press `n` or click **Not now** to set the card aside while the verified work waits for you. When the other cards are cleared, **Show delivery actions** brings back the choices on Home. In the terminal, press `Enter` or `y` when that action appears.
   - the Marshal asked you something in its chat and waits: `⏎ open chat`;
   - anonymous usage counts on first use: `y`, then `Enter`, keeps them on; `t` turns them off (docs/telemetry.md lists every field);
-  - agy not signed in: `g` opens its sign-in window (a tmux window);
+  - agy not signed in: `g` opens its own sign-in in this terminal, and the Board comes back when it ends;
   - the Codex account in use has no limit left and another listed account has room: one card lists the other accounts with their room and reset time and asks **Switch** or **Wait for reset**. Marshal never switches the account by itself, and work already running keeps its account;
   - a request to read, reach the network or use a provider sign-in that the Marshal did not answer: Marshal asks it again up to five times and then waits for you. An unanswered request is never granted;
   - a memory that waited 20 minutes for the Marshal's review: it is kept only if you say so. Memories imported from earlier chats share one card that [opens their list](memory-and-mcp.md#memories-that-wait-for-a-review).
