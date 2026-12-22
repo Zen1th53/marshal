@@ -455,7 +455,10 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	if hosted, ok := tr.(*hostChatView); ok {
 		w.observeHostedChat(hosted)
 	}
-	w.startBackground(pumps, func(ctx context.Context) { w.pumpChatEvents(ctx, tr) })
+	// From here on nothing is missed: a turn that ended before the pump runs
+	// would leave the question it asked unread.
+	events := tr.Events()
+	w.startBackground(pumps, func(ctx context.Context) { w.pumpChatEvents(ctx, tr, events) })
 	w.startBackground(pumps, func(ctx context.Context) { w.pumpChatPermissions(ctx, tr) })
 }
 
@@ -526,8 +529,7 @@ func loadNativeChatHistory(root, sessionID string, limit int) []chat.Entry {
 	return out
 }
 
-func (w *Workspace) pumpChatEvents(ctx context.Context, tr chattransport.Transport) {
-	events := tr.Events()
+func (w *Workspace) pumpChatEvents(ctx context.Context, tr chattransport.Transport, events <-chan chattransport.Event) {
 	for {
 		select {
 		case <-ctx.Done():

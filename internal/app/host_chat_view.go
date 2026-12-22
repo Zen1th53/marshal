@@ -53,6 +53,7 @@ type HostChat struct {
 	startLive  sync.Once
 	startPerms sync.Once
 	poke       chan struct{} // a turn was handed over
+	since      uint64        // the last turn that was over when the view was made
 
 	mu       sync.Mutex
 	observer HostChatObserver
@@ -116,10 +117,26 @@ func (t *hostChatTurns) find(id string) (hostChatTurn, bool) {
 	return hostChatTurn{}, false
 }
 
+// newest is the ID of the turn that was handed over last, or empty.
+func (t *hostChatTurns) newest() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if len(t.recent) == 0 {
+		return ""
+	}
+	return t.recent[len(t.recent)-1].ID
+}
+
 func newHostChat(session *HostSession) *HostChat {
 	v := &HostChat{session: session, poke: make(chan struct{}, 1),
 		events: make(chan chattransport.Event, 64), perms: make(chan chattransport.PermissionAsk, 16)}
 	v.ctx, v.cancel = context.WithCancel(context.Background())
+	session.turns.mu.Lock()
+	defer session.turns.mu.Unlock()
+	v.since = session.turns.seq
+	if n := len(session.turns.recent); n > 0 && session.turns.recent[n-1].ID == string(session.State().Turn) {
+		v.since--
+	}
 	return v
 }
 
@@ -212,8 +229,9 @@ func (v *HostChat) Decide(ctx context.Context, ask chattransport.PermissionAsk, 
 	return chattransport.Refuse(fmt.Errorf("the Marshal no longer waits for this permission: %w", chattransport.ErrNotPending))
 }
 
-// Events is the live output from the first call on. It closes with the view or
-// the conversation. It has one reader.
+// Events is the live output from the first call on. A turn that ran or began
+// after the view was made and is over by then is still told, with its begin and
+// its end. It closes with the view or the conversation. It has one reader.
 func (v *HostChat) Events() <-chan chattransport.Event {
 	v.startLive.Do(func() {
 		live := v.session.Follow(v.ctx)
@@ -267,7 +285,7 @@ func (v *HostChat) emit(e chattransport.Event) bool {
 
 func (v *HostChat) follow(live <-chan HostLive, changed <-chan struct{}) {
 	defer close(v.events)
-	var begun uint64 // the newest turn shown
+	begun := v.since // the newest turn shown
 	running := ""    // the turn shown as running
 	begin := func(id string) bool {
 		turn, ok := v.session.turns.find(id)
@@ -298,6 +316,11 @@ func (v *HostChat) follow(live <-chan HostLive, changed <-chan struct{}) {
 	// The provider may have named its session before this view looked.
 	if state := v.session.State(); state.Running && state.Conversation.ProviderSession != "" &&
 		!v.emit(chattransport.Event{Kind: chattransport.EventSession, SessionID: state.Conversation.ProviderSession, Model: state.Facts.Model.Current}) {
+		return
+	}
+	// A turn that this view came too late for, also when it is over: settle
+	// tells its end.
+	if !begin(v.session.turns.newest()) {
 		return
 	}
 	told, trouble := map[string]hostlog.MessageState{}, ""
