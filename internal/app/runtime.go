@@ -2147,6 +2147,9 @@ func (r *Runtime) resolveAdapter(ctx context.Context, name string, task model.Ta
 			r.recordUnconfined(ctx, task.ID, subject, chooseErr)
 		}
 		if chooseErr == nil && chosen.Level == model.IsolationBwrap {
+			if err := confinedNodeScriptRefusal(name, binary); err != nil {
+				return nil, "", err
+			}
 			resolvedBinary, installationBind, mountErr := cliInstallationMount(binary)
 			if mountErr != nil {
 				return nil, "", mountErr
