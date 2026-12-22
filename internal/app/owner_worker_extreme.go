@@ -20,8 +20,8 @@ import (
 // model is unknown, the group Marshal would use on the provider
 // (QuotaLeft); a spent group the task does not use never counts, and a
 // provider-wide cooldown does not either when that group was read with
-// limit left after it (providerCoolingFor). An exhausted Codex account
-// may switch before the sign-in and cooldown checks.
+// limit left after it (providerCoolingFor). For an exhausted Codex
+// account it may first ask the owner whether to switch or wait.
 func (s *MarshalService) workerCannotRun(ctx context.Context, worker, model string, policy marshal.Settings, now time.Time) string {
 	if reason := s.workerCannotStart(ctx, worker, model, policy, now); reason != "" {
 		return reason
