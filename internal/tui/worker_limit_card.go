@@ -237,9 +237,15 @@ func (w *Workspace) startLimitStep(q limitQuestion, reviewer string) {
 	}
 }
 
-// resumeLimitWaits starts each step whose owner chose to wait, once its reset
+// resumeLimitWaits is startLimitWaits, set at start: the cards are read by the
+// key table, and a step that starts uses that table.
+var resumeLimitWaits func(*Workspace, *MarshalPanel, time.Time)
+
+func init() { resumeLimitWaits = (*Workspace).startLimitWaits }
+
+// startLimitWaits starts each step whose owner chose to wait, once its reset
 // has passed. It does so once per question.
-func (w *Workspace) resumeLimitWaits(p *MarshalPanel, now time.Time) {
+func (w *Workspace) startLimitWaits(p *MarshalPanel, now time.Time) {
 	if w.attachedWindow() || w.runtime == nil || !w.runtime.IsLifecycleOwner() {
 		return
 	}

@@ -194,7 +194,7 @@ func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPa
 	if d, ok := w.codexAccountDecision(now); ok {
 		found = append(found, d)
 	}
-	w.resumeLimitWaits(p, now)
+	resumeLimitWaits(w, p, now)
 	found = append(found, workerLimitDecisions(p, now)...)
 	chatAsked := w.boardChatAsked()
 	for _, g := range gates {
