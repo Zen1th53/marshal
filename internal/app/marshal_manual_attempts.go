@@ -208,14 +208,14 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	case errors.Is(cause, context.DeadlineExceeded) || errors.Is(stageErr, ErrMarshalTurnTimeout) || errors.Is(stageErr, context.DeadlineExceeded):
 		outcome = "timed out"
 	case cause != nil:
-		outcome = "interrupted"
+		outcome = marshal.ManualInterrupted
 	case stageErr != nil && (a.Stage != "review" || outcome == ""):
 		outcome = "failed"
 	case outcome == "":
 		outcome = "completed"
 	}
 	ctx = context.WithoutCancel(ctx)
-	interrupted := outcome == "stopped by owner" || outcome == "timed out" || outcome == "interrupted"
+	interrupted := outcome == "stopped by owner" || outcome == "timed out" || outcome == marshal.ManualInterrupted
 	var chargeErr, recoveryErr error
 	if wall := manualBuildWallOf(ctx); wall != nil && !wall.started.IsZero() && !wall.recorded {
 		phase, charge := "dispatch_wall", zeroMarshalCharge()
@@ -388,14 +388,9 @@ func (s *MarshalService) settleManualAttemptAs(ctx context.Context, a marshal.Ma
 	}
 	workerGone := false
 	keep := func(path string) error {
-		if path == "" {
+		if !a.KeepCheckout(path) {
 			return nil
 		}
-		note := "interrupted work kept at " + path
-		if strings.Contains(a.Phase, note) {
-			return nil
-		}
-		a.Phase += " · " + note
 		return s.Store.SetManualAttemptPhase(ctx, s.ProjectID, a.RequestID, a.Phase)
 	}
 	if op := run.Operation; op != nil && (op.TaskID == a.TaskID || a.Stage == "merge" && op.TaskID == "") {
@@ -531,7 +526,7 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 			}
 		}
 		outcome := s.settledManualOutcome(ctx, a)
-		if a.Stage == "review" && outcome == "interrupted" {
+		if a.Stage == "review" && outcome == marshal.ManualInterrupted {
 			if err := s.recordClosedReview(ctx, a); err != nil {
 				return err
 			}
@@ -552,11 +547,11 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 func (s *MarshalService) settledManualOutcome(ctx context.Context, a marshal.ManualAttempt) string {
 	run, err := s.Snapshot(ctx, a.RunID)
 	if err != nil {
-		return "interrupted"
+		return marshal.ManualInterrupted
 	}
 	i := taskIndex(run, a.TaskID)
 	if i < 0 {
-		return "interrupted"
+		return marshal.ManualInterrupted
 	}
 	t := run.Tasks[i]
 	switch a.Stage {
@@ -574,7 +569,7 @@ func (s *MarshalService) settledManualOutcome(ctx context.Context, a marshal.Man
 			}
 		}
 	}
-	return "interrupted"
+	return marshal.ManualInterrupted
 }
 
 func manualAttemptStage(stage string) string {

@@ -234,6 +234,13 @@ func (w *Workspace) marshalSession() *marshalSession {
 // the goroutine that runs the plan.
 func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 	p = w.withManualFlowGoal(context.Background(), p)
+	if p != nil {
+		// Every window, and the background Marshal that serves the Web, gets
+		// its run here.
+		shown := *p
+		shown.cutOffs = w.readCutOffs(context.Background(), &shown)
+		p = &shown
+	}
 	w.mu.Lock()
 	prior := w.state.Marshal
 	w.state.Marshal = p

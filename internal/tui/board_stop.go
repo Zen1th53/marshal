@@ -109,6 +109,7 @@ func (w *Workspace) stopVisual(p *MarshalPanel) boardVisual {
 	}
 	v.board, v.note, v.stopped = p.Board, p.Note, p.Stopped
 	v.manualMerges = p.manualMerges
+	v.cutOffs = p.cutOffs
 	// An out-of-limit pause the host recovers by itself is not a stop the
 	// owner decides: it leaves the Board's stop, card and inbox.
 	v.runtimeOwns = w.executionHost != nil && w.executionHost.RecoversLimitPause(p.RunID, p.run)

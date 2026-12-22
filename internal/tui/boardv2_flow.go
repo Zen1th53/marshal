@@ -739,8 +739,17 @@ func flowRunWork(in flowIn) string {
 	if counts.Workers > 0 || counts.Reviewing > 0 {
 		parts = append(parts, counts.WorkCounts())
 	}
-	if c.queued > 0 {
-		parts = append(parts, fmt.Sprintf("%d queued", c.queued))
+	cut := 0
+	for _, t := range in.v.board.Tasks {
+		if _, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
+			cut++
+		}
+	}
+	if cut > 0 {
+		parts = append(parts, fmt.Sprintf("%d interrupted", cut))
+	}
+	if c.queued > cut {
+		parts = append(parts, fmt.Sprintf("%d queued", c.queued-cut))
 	}
 	if c.parked > 0 {
 		parts = append(parts, fmt.Sprintf("%d stuck", c.parked))
@@ -1737,6 +1746,9 @@ func flowTasks(in flowIn) []vm.Task {
 				// The worker is gone and nothing drives the run (a restart):
 				// it is not building, it restarts when the run continues.
 				row.State, row.Note = "waiting", "interrupted · restarting"
+				if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+					row.Note = vm.CutOffNote // it waits for the owner's order
+				}
 			}
 		case boardmodel.TaskRework:
 			row.State, row.Note = "waiting", fmt.Sprintf("rework %d queued", max(1, t.Returns))
@@ -1749,6 +1761,9 @@ func flowTasks(in flowIn) []vm.Task {
 			}
 		default:
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
+			if _, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
+				row.Note = vm.CutOffNote
+			}
 		}
 		row.Waiting = taskWaiting(in, t, deps[t.ID], state, approvals)
 		if t.State == boardmodel.TaskRework && row.Waiting != nil {
