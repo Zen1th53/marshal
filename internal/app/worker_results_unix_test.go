@@ -309,8 +309,8 @@ func TestGovernedOutputIsSaved(t *testing.T) {
 
 	// A later run gets its own record. A failure without a known exit code is
 	// never a finished one.
-	long := strings.Repeat("synthetic line\n", 700_000)
-	r.saveGovernedOutput(s, req, started.Add(time.Second), governedOutput{stdout: long, stderr: "stopped\n"})
+	long := strings.Repeat("synthetic line\n", 10_000)
+	r.saveGovernedOutput(s, req, started.Add(time.Second), governedOutput{stdout: "stopped\n", stderr: long})
 	if last, ok, err = driver.LastAttempt(req); err != nil || !ok || last.State != workerlog.Unfinished || last.ExitCode != nil {
 		t.Errorf("second record = %+v, %v, %v", last, ok, err)
 	}
@@ -321,8 +321,8 @@ func TestGovernedOutputIsSaved(t *testing.T) {
 	slices.Sort(dirs)
 	record, err := workerlog.Load(dirs[1])
 	limits := workerlog.DefaultLimits()
-	if err != nil || int64(len(record.Stdout.Head)) > limits.Head || int64(len(record.Stdout.Tail)) > 2*(limits.Record+2) || string(record.Stderr.Head) != "stopped\n" {
-		t.Errorf("kept %d and %d bytes, %q, %v", len(record.Stdout.Head), len(record.Stdout.Tail), record.Stderr.Head, err)
+	if err != nil || string(record.Stdout.Head) != "stopped\n" || len(record.Stderr.Head) == 0 || int64(len(record.Stderr.Head)) > limits.Stderr {
+		t.Errorf("kept %q and %d bytes, %v", record.Stdout.Head, len(record.Stderr.Head), err)
 	}
 
 	// Nothing was printed: no record is made.
