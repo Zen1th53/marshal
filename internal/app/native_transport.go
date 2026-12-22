@@ -54,7 +54,10 @@ type HostChatLaunch struct {
 	Provider     string
 	Driver       chattransport.DriverFactory
 	Session      chattransport.Session
-	Secrets      func() []string // values to mask in what is kept; can be nil
+	// Again is the owner's word to try once more what the provider refused or a
+	// crash cut off; see ErrNotContinued.
+	Again   bool
+	Secrets func() []string // values to mask in what is kept; can be nil
 	// Cleanup removes what the provider process was started with. It is called
 	// once, after the conversation has ended.
 	Cleanup func()
@@ -123,7 +126,7 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 		return nil, false, err
 	}
 	session, err := sessions.Open(ctx, HostSessionStart{
-		ID: sessions.continued(l), Provider: l.Provider, Session: l.Session, Secrets: l.Secrets,
+		ID: sessions.continued(l), Provider: l.Provider, Session: l.Session, Secrets: l.Secrets, Again: l.Again,
 		Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
 			fresh = true // not called for a conversation that already runs
 			return l.Driver(o)

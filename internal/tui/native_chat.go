@@ -250,6 +250,14 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 // chatVersionRefusal says why the installed provider cannot run the chat.
 func chatVersionRefusal(provider string, err error) error {
 	if !errors.Is(err, chattransport.ErrUnqualified) {
+		if errors.Is(err, app.ErrNotContinued) {
+			_, reason, _ := strings.Cut(err.Error(), " The reason: ")
+			text := "the earlier conversation was not continued; it stays readable. Press Enter to try again, or type /view chat new to begin a new one"
+			if reason != "" {
+				text += " (" + chattransport.OneLine(RedactContent(reason, nil), 200) + ")"
+			}
+			return marshalNotStarted(provider, &chatRefusal{text})
+		}
 		return marshalNotStarted(provider, err)
 	}
 	detail := strings.TrimPrefix(err.Error(), chattransport.ErrUnqualified.Error()+": ")
@@ -339,6 +347,7 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	view, fresh, err := w.executionHost.LaunchNativeChat(ctx, app.HostChatLaunch{
 		Conversation: saved.Conversation, Provider: provider, Driver: driver,
 		Session: chattransport.Session{Binary: binary, Dir: root, Args: args, Env: chatProcessEnv(env), SessionID: resume},
+		Again:   ownerOpensChat(ctx),
 		Secrets: func() []string { return w.GetUIState().KnownSecrets },
 		Cleanup: func() { closeBroker(); dir.remove() },
 	})
@@ -1351,7 +1360,7 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 		return "The Marshal chat is always drawn by Marshal, on the left of the Board. Nothing was changed.", nil
 	case "new":
 		if w.attachedWindow() {
-			return "", errors.New("the conversation belongs to the running Marshal host; start a new one in the window of the host")
+			return w.openHostChat(ctx, true)
 		}
 		// The owner asked for a new conversation: the old one stays in the
 		// provider's own history, and an old window keeps it.
@@ -1375,7 +1384,7 @@ func (w *Workspace) startViewedChat(ctx context.Context) (string, error) {
 	if w.runtime == nil {
 		return "The Marshal chat starts with the next Marshal launch in an initialized project.", nil
 	}
-	return w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
+	return w.marshalChat(byOwner(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)))
 }
 
 // chatStyle colours the widget with the Board palette.

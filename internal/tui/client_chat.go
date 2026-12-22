@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/google/uuid"
 )
 
 // clientChat is an attached terminal's view of the conversation in the running
@@ -34,6 +35,7 @@ type clientChat struct {
 const (
 	clientChatRetry = 3
 	clientChatPause = 250 * time.Millisecond
+	clientChatDrawn = 5 * time.Second
 )
 
 func newClientChat(client control.Client, sessions control.SessionClient, project, conversation, provider string) *clientChat {
@@ -308,4 +310,46 @@ func (w *Workspace) followHostedChat(client control.Client) {
 			sub.Close()
 		}
 	})
+}
+
+// openHostChat asks the host to open the Marshal's conversation, and returns when
+// this window draws it. The host starts the provider, never this window.
+func (w *Workspace) openHostChat(ctx context.Context, fresh bool) (string, error) {
+	sessions, ok := w.executionClient.(control.SessionClient)
+	if !ok || w.runtime == nil {
+		return "", errAttachedChat
+	}
+	const opened = "The Marshal's conversation is open. m talks to it; Esc returns to the Board."
+	if !fresh && w.nativeChatActive() {
+		return opened, nil
+	}
+	command := control.SessionCommand{RequestID: uuid.NewString(), ProjectID: w.runtime.ProjectIdentity(), Operation: control.NewSession{}}
+	if saved := loadChatBinding(w.providerRoot()).Conversation; saved != "" && !fresh {
+		command.Session, command.Operation = saved, control.ResumeSession{}
+	}
+	reply, err := sessions.SessionOperation(ctx, command)
+	if err != nil {
+		return "", &chatRefusal{chattransport.OneLine(RedactContent(err.Error(), nil), 300)}
+	}
+	if reply.Session == nil {
+		// Asked with the same request before, and still under way.
+		return "", errAttachedChat
+	}
+	drawn, cancel := context.WithTimeout(ctx, clientChatDrawn)
+	defer cancel()
+	for !w.drawsConversation(string(reply.Session.Session)) {
+		select {
+		case <-drawn.Done():
+			return "", &chatRefusal{"the Marshal host opened the conversation, but this window cannot show it yet"}
+		case <-time.After(clientChatPause / 10):
+		}
+	}
+	return opened, nil
+}
+
+func (w *Workspace) drawsConversation(id string) bool {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	view, ok := w.chat.tr.(*clientChat)
+	return ok && view.conversation == id
 }
