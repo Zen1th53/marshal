@@ -124,8 +124,10 @@ func (w *Workspace) newestHostedConversation() string {
 	if sessions == nil {
 		return ""
 	}
-	if list := sessions.Conversations(); len(list) > 0 {
-		return list[0].ID
+	for _, c := range sessions.Conversations() {
+		if c.Role != app.HostRoleSession {
+			return c.ID
+		}
 	}
 	return ""
 }

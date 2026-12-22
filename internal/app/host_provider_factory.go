@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -97,8 +98,9 @@ type hostCell struct {
 	ownTools bool
 	// wall: the process runs behind the operating system's read-only wall.
 	wall bool
-	// folders: the owner can add folders outside the project.
-	folders bool
+	// folders hands more folders to the provider; nil means that it takes none
+	// in this conversation.
+	folders func(*HostLaunch) error
 	// confined reports whether a prepared launch has the settings that keep the
 	// Marshal from changing the project.
 	confined func(HostLaunch) bool
@@ -117,24 +119,24 @@ var hostCells = func() map[hostCellKey]hostCell {
 		governed := edition == hostEditionGoverned
 		put := func(role HostRole, provider string, c hostCell) { cells[hostCellKey{edition, role, provider}] = c }
 
-		claude := hostCell{prepare: noExtraPreparation, open: openClaude, folders: true,
+		claude := hostCell{prepare: noExtraPreparation, open: openClaude, folders: claudeFolders,
 			asks: "the owner, for what Claude Code's own settings do not decide", sandbox: "none"}
-		codex := hostCell{prepare: codexAsksOwner, open: openCodex,
+		codex := hostCell{prepare: codexAsksOwner, open: openCodex, folders: codexFolders,
 			asks: "the owner, for what the sandbox does not allow", sandbox: "the project folder"}
 		if governed {
 			codex.prepare = codexKeepsOwnRules
 			codex.asks, codex.sandbox = "the owner's own Codex configuration decides", "the owner's own Codex configuration decides"
 		}
-		agy := hostCell{prepare: agyTakesNoOptions, open: openAgy,
+		agy := hostCell{prepare: agyTakesNoOptions, open: openAgy, folders: foldersOverProtocol,
 			asks: "the owner, for every tool the mode does not allow", sandbox: "none"}
-		openCode := hostCell{prepare: openCodeTakesNoOptions, open: openOpenCode,
+		openCode := hostCell{prepare: openCodeTakesNoOptions, open: openOpenCode, folders: foldersOverProtocol,
 			asks: "the owner, for what the owner's OpenCode configuration does not allow", sandbox: "none"}
 		put(HostRoleSession, "claude", claude)
 		put(HostRoleSession, "codex", codex)
 		put(HostRoleSession, "agy", agy)
 		put(HostRoleSession, "opencode", openCode)
 
-		claude.folders = false
+		claude.folders, codex.folders, agy.folders = nil, nil, nil
 		claude.confined, claude.safeModes = claudeArgsConfined, []string{"default", "plan", "dontAsk"}
 		claude.sandbox = "no shell; only Marshal's planning folders can be written"
 		claude.free = "Claude Code's own permission modes, as when the owner runs it"
@@ -240,7 +242,8 @@ type HostLaunch struct {
 	// Free is for a Marshal in the default edition's Manual mode: the provider's
 	// own rules hold, as when the owner runs it.
 	Free bool
-	// Model is a saved model name for agy or OpenCode; the others have it in Args.
+	// Model is a saved model name. The Marshal's launch has the one of Claude and
+	// Codex in Args instead.
 	Model string
 	// Instructions and Tools are for agy, which takes both over its protocol,
 	// and Tools for OpenCode too.
@@ -311,10 +314,10 @@ func (s *HostSessions) start(ctx context.Context, l HostLaunch) (session *HostSe
 	if err != nil {
 		return session, fresh.Load(), err
 	}
-	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model,
-		Options: len(l.Args)+len(l.Env)+len(l.Folders) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
+	as := hostLaunchedAs{Role: l.Role, Free: l.Free, Binary: l.Binary, Model: l.Model, Folders: l.Folders,
+		Options: len(l.Args)+len(l.Env) > 0 || l.Instructions != "" || l.Tools != nil || l.Secrets != nil}
 	// A client that joins knows nothing about how the conversation was started.
-	if last == as || !fresh.Load() && last.Role != "" {
+	if reflect.DeepEqual(last, as) || !fresh.Load() && last.Role != "" {
 		return session, fresh.Load(), nil
 	}
 	return session, fresh.Load(), s.noteLaunch(ctx, start.ID, as)
@@ -340,6 +343,8 @@ type hostLaunchedAs struct {
 	// Binary and Model as the client named them, or empty.
 	Binary string `json:"binary,omitempty"`
 	Model  string `json:"model,omitempty"`
+	// Folders are the owner's own words, kept for the next start.
+	Folders []string `json:"folders,omitempty"`
 	// Options: it was given launch options or secrets to hide. They are not
 	// recorded.
 	Options bool `json:"options,omitempty"`
@@ -370,7 +375,7 @@ func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) 
 
 // again is the same launch, unless something in it was not recorded.
 func (as hostLaunchedAs) again(c HostConversation) (HostLaunch, bool) {
-	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model},
+	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders},
 		as.Role == HostRoleSession && !as.Options
 }
 
@@ -401,8 +406,17 @@ func (s *HostSessions) noteLaunch(ctx context.Context, id string, as hostLaunche
 	if err != nil {
 		return err
 	}
-	_, err = journal.Append(ctx, id, hostlog.Entry{Kind: hostLaunchKind, Payload: payload})
-	return err
+	if _, err = journal.Append(ctx, id, hostlog.Entry{Kind: hostLaunchKind, Payload: payload}); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c, ok := s.known[id]
+	if !ok || c.Role == as.Role {
+		return nil
+	}
+	c.Role = as.Role
+	return s.noteLocked(ctx, c)
 }
 
 // confined reports a Marshal that must not change the project outside a run.
@@ -446,6 +460,9 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 		if strings.HasPrefix(arg, "--dangerously") || arg == "--yolo" {
 			return HostSessionStart{}, fmt.Errorf("%w: Marshal does not start an agent that asks nobody (%s)", model.ErrPolicyDenied, chattransport.OneLine(arg, 80))
 		}
+	}
+	if l.Model != "" && (l.Provider == "claude" || l.Provider == "codex") {
+		l.Args = append([]string{"--model", l.Model}, l.Args...)
 	}
 	confined := l.confined()
 	if err := cell.addFolders(&l); err != nil {
@@ -510,16 +527,60 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 
 func (c hostCell) addFolders(l *HostLaunch) error {
 	for _, folder := range l.Folders {
-		if !c.folders {
+		if c.folders == nil {
 			return &HostRefusal{Reason: fmt.Sprintf("%s cannot be given more folders in this conversation. Open it without them.", providerspec.Must(l.Provider).Name)}
 		}
 		if info, err := os.Stat(folder); !filepath.IsAbs(folder) || err != nil || !info.IsDir() {
 			return fmt.Errorf("%w: the folder %s has to exist and be named in full", model.ErrInvalid, filepath.Base(folder))
 		}
+	}
+	if len(l.Folders) > 0 {
+		return c.folders(l)
+	}
+	return nil
+}
+
+func claudeFolders(l *HostLaunch) error {
+	for _, folder := range l.Folders {
 		l.Args = append(l.Args, "--add-dir", folder)
 	}
 	return nil
 }
+
+// codexFolders lets the sandbox write there. It has an effect only while Codex
+// may write in the project at all. The setting replaces the list in the owner's
+// configuration, so that list is repeated in it.
+func codexFolders(l *HostLaunch) error {
+	home := os.Getenv("CODEX_HOME")
+	if home == "" {
+		user, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		home = filepath.Join(user, ".codex")
+	}
+	config, err := os.ReadFile(filepath.Join(home, "config.toml"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	var roots []string
+	for _, line := range strings.Split(string(config), "\n") {
+		if name, _, found := strings.Cut(line, "="); !found || !strings.Contains(name, "writable_roots") || strings.HasPrefix(strings.TrimSpace(name), "#") {
+			continue
+		}
+		own := codexWritableRoots.FindStringSubmatch(string(config))
+		if own == nil || json.Unmarshal([]byte(own[1]), &roots) != nil {
+			return &HostRefusal{Reason: "Your Codex configuration has writable folders in a form that Marshal cannot read, and naming more would replace them. Open the conversation without more folders, or add the folder there."}
+		}
+		break
+	}
+	list, _ := json.Marshal(append(roots, l.Folders...)) // also a TOML list
+	l.Args = append(l.Args, "-c", "sandbox_workspace_write.writable_roots="+string(list))
+	return nil
+}
+
+// foldersOverProtocol: the driver names them when it opens the session.
+func foldersOverProtocol(*HostLaunch) error { return nil }
 
 // launchChoices are the choices that come with the launch rather than from the
 // owner in this conversation.
@@ -622,11 +683,11 @@ func openCodex(_ HostLaunch, o chattransport.DriverOptions) (chattransport.Sessi
 }
 
 func openAgy(l HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-	return acp.NewAgy(acp.AgyOptions{Version: buildversion.Version, Instructions: l.Instructions, MCPServers: l.servers()}, o)
+	return acp.NewAgy(acp.AgyOptions{Version: buildversion.Version, Instructions: l.Instructions, MCPServers: l.servers(), Folders: l.Folders}, o)
 }
 
 func openOpenCode(l HostLaunch, o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-	return acp.NewOpenCode(acp.OpenCodeOptions{Version: buildversion.Version, MCPServers: l.servers()}, o), nil
+	return acp.NewOpenCode(acp.OpenCodeOptions{Version: buildversion.Version, MCPServers: l.servers(), Folders: l.Folders}, o), nil
 }
 
 // claudeArgsConfined: no shell, and a mode that asks or refuses.

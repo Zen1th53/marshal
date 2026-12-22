@@ -48,7 +48,7 @@ func init() {
 		return control.SessionReply{Session: entry}, nil
 	}
 	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, op control.NewSession) (control.SessionReply, error) {
-		return reply(h.newConversation(ctx, c.RequestID, string(op.Provider)))
+		return reply(h.newConversation(ctx, c.RequestID, op))
 	})
 	registerSessionOperation(func(ctx context.Context, h *ExecutionHost, c control.SessionCommand, _ control.ResumeSession) (control.SessionReply, error) {
 		return reply(h.continueConversation(ctx, c.Session))
@@ -164,7 +164,7 @@ func (h *ExecutionHost) listConversations(ctx context.Context, limit int) (*cont
 // entry describes a conversation of the journal. said is false when nobody has
 // written in it yet.
 func (s *HostSessions) entry(ctx context.Context, c HostConversation) (entry control.SessionEntry, said bool, err error) {
-	entry = control.SessionEntry{Session: control.Ref(c.ID), Provider: control.Ref(c.Provider), Title: control.Text(c.Title), UpdatedAt: c.At,
+	entry = control.SessionEntry{Session: control.Ref(c.ID), Provider: control.Ref(c.Provider), Title: control.Text(c.Title), UpdatedAt: c.At, Own: c.Role == HostRoleSession,
 		Recovery: control.SessionRecovery{State: string(c.Recovery.State), Reason: control.Text(c.Recovery.Reason)}}
 	s.mu.Lock()
 	open := s.open[c.ID]
@@ -231,20 +231,65 @@ func requestedConversation(request string) string {
 
 // newConversation starts one. Without a provider it is the Marshal's, which the
 // Board opens with its permissions and tools.
-func (h *ExecutionHost) newConversation(ctx context.Context, request, provider string) (*control.SessionEntry, error) {
-	if provider == "" {
+func (h *ExecutionHost) newConversation(ctx context.Context, request string, op control.NewSession) (*control.SessionEntry, error) {
+	if op.Provider == "" {
 		return h.openMarshalChat(ctx, "")
+	}
+	launch := HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: string(op.Provider), Folders: op.Folders}
+	if op.From != "" {
+		from, err := h.EarlierConversation(ctx, string(op.From))
+		switch {
+		case err != nil:
+			return nil, err
+		case from.Provider != providerspec.Canonical(launch.Provider):
+			return nil, fmt.Errorf("%w: this conversation is with another provider", model.ErrInvalid)
+		case from.ID != "" && from.Role != HostRoleSession:
+			return nil, fmt.Errorf("%w: this is the Marshal's own conversation; /sessions opens it", model.ErrConflict)
+		case from.ID != "" && len(op.Folders) > 0:
+			return nil, fmt.Errorf("%w: more folders can be named only when a conversation is opened for the first time", model.ErrInvalid)
+		case from.ID != "":
+			return h.continueConversation(ctx, from.ID)
+		}
+		launch.ProviderSession = from.ProviderSession
+	} else {
+		var err error
+		if launch.Model, err = h.ownModel(ctx, launch.Provider); err != nil {
+			return nil, err
+		}
 	}
 	sessions, err := h.conversations(ctx)
 	if err != nil {
 		return nil, err
 	}
-	c, err := sessions.Launch(ctx, HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: provider})
+	c, err := sessions.Launch(ctx, launch)
 	if err != nil {
 		return nil, err
 	}
 	return h.opened(ctx, c.ID())
 }
+
+// ownModel is the model the owner has chosen for this provider in Marshal, or
+// empty for the provider's own choice.
+func (h *ExecutionHost) ownModel(ctx context.Context, provider string) (string, error) {
+	var chosen model.ExecutionModelPreference
+	var err error
+	switch providerspec.Canonical(provider) {
+	case "claude":
+		chosen, err = h.runtime.ClaudeModelPreference(ctx)
+	case "codex":
+		chosen, err = h.runtime.CodexModelPreference(ctx)
+	case "opencode":
+		return h.runtime.OpenCodeModel(ctx), nil
+	}
+	if errors.Is(err, model.ErrNotFound) {
+		err = nil
+	}
+	return chosen.Model, err
+}
+
+// EarlierConversationID names a conversation that a provider keeps, as the list
+// of conversations does.
+func EarlierConversationID(c NativeConversation) string { return earlierID(c) }
 
 // continueConversation goes on with an earlier conversation. One that is open
 // already stays as it is: a second terminal never starts a second provider.
@@ -374,7 +419,7 @@ func (s *HostSessions) fork(ctx context.Context, id, made string, before control
 		title += " (copy)"
 	}
 	// Last, so that a copy in the list is a whole one.
-	if err := s.note(ctx, HostConversation{ID: made, Provider: conversation.Provider, ProviderSession: ref.ID, Generation: conversation.Generation, Title: title}); err != nil {
+	if err := s.note(ctx, HostConversation{ID: made, Provider: conversation.Provider, ProviderSession: ref.ID, Generation: conversation.Generation, Title: title, Role: as.Role}); err != nil {
 		return err
 	}
 	return s.mark(ctx, made, max(conversation.Generation, 1), hostlog.CheckpointEnded, "")
