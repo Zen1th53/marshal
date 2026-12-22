@@ -2131,8 +2131,8 @@
     },
     {
       "path": "internal/app/core_copies_test.go",
-      "sha256": "0ab5bd9c26a09197ad77e401f387d9dead25e17cb644fbdb0ab46be0e447977d",
-      "bytes": 7999
+      "sha256": "be7d66d29955e0a6984f0b8a3c837ed299ea2567d774613e04528142f8720bf4",
+      "bytes": 8341
     },
     {
       "path": "internal/app/credential_auto_default.go",
@@ -5521,8 +5521,8 @@
     },
     {
       "path": "internal/app/project_defaults.go",
-      "sha256": "a0f783f583676d16ebfdb5fd42eb507ab5cb77dd04b505fff35665bea57f2360",
-      "bytes": 4091
+      "sha256": "e51817824361595b36811efb970c07a9f1c18eb754fc962f0e4ea4812b34e8a0",
+      "bytes": 4320
     },
     {
       "path": "internal/app/project_defaults_test.go",
@@ -5886,8 +5886,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "4e668ff9959c9dbb07b6e998110b3987a346aa9ea2daedc910126eae85675631",
-      "bytes": 102095
+      "sha256": "700816a8d6844fe3b94ae025ca5f8252cbc6ecc70bf2295adba44628adfff608",
+      "bytes": 102112
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -23386,7 +23386,7 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "0bc0018fbabb1249bab40e916324c8117cd66d5f80b9c5e8194f64e7086907b3",
+      "sha256": "01d770c036f35f5c650955ddd219a3259ad0e01f17db8475ac765b11947c3a70",
       "bytes": 680106
     },
     {
