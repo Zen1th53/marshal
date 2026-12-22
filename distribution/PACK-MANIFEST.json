@@ -4416,8 +4416,8 @@
     },
     {
       "path": "internal/app/marshal_manual_parallel_extreme_test.go",
-      "sha256": "1106d4b2d04645b060df36c42a496726afe2190c855e26e7d2b2e87480c46215",
-      "bytes": 27018
+      "sha256": "4884c7c603b22f701e38cd5d17d2533d27d3a899f9d13a4eb0e38cd7d9272f1f",
+      "bytes": 27004
     },
     {
       "path": "internal/app/marshal_manual_rebuild.go",
