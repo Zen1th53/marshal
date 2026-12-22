@@ -300,7 +300,7 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 	if n.Failed {
 		tone = "failed"
 	}
-	if n.Text != "" && !consoleOpening(n.Text) {
+	if n.Text != "" && !consoleOpening(n.Text) && !c.cardSays(n.Text) {
 		add(n.Text, tone)
 	}
 	if n.Unsent != "" {
@@ -461,6 +461,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			card = a.render(view, c.focused, b)
 		}
 		home.Cols -= side
+		b.Top.Inbox += a.dock.Count(quietCard)
 		if thread != nil {
 			thread.mu.Lock()
 			thread.carded = len(card) > 0
@@ -563,6 +564,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		lines = slices.Insert(lines, len(lines)-3, typing...)
 	}
 	if len(lines) > 0 && !home.Plain {
+		if len(panel) > 0 {
+			b.Top.Inbox += c.attention.dock.Count(quietCard)
+		}
 		lines[rows-1] = status.RenderLine(b, cols)
 	}
 	if rows >= 3 && status.Open && c.notice != "" {

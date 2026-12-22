@@ -261,11 +261,15 @@ func finishedOf(run marshal.Run, runID string) finishedCard {
 			merged++
 		}
 	}
+	done := goal + " is done"
+	if merged > 1 {
+		done = fmt.Sprintf("%d orders are done", merged) // the goal is the first of them
+	}
 	where := strings.TrimPrefix(run.TargetRef, "refs/heads/")
 	if where == "" {
 		where = "the target branch"
 	}
-	f := finishedCard{runID: runID, title: goal + " is done", summary: fmt.Sprintf("%s delivered to %s.", count(merged, "task", "tasks"), cleanBoard(where))}
+	f := finishedCard{runID: runID, title: done, summary: fmt.Sprintf("%s delivered to %s.", count(merged, "task", "tasks"), cleanBoard(where))}
 	switch {
 	case run.ManualVerificationCommit == "" || manualUnverifiedDelivery(run):
 		f.note = "The final check did not run on it."
