@@ -181,7 +181,15 @@ func (a *Attention) diffFrame(v ThreadView, rows int) []string {
 	return v.frame("", threadRow{text: a.diffName(v, width), tone: threadPrompt}, lines, width, a.limit > 0)
 }
 
+// diffKeys are the keys that work on the open diff now. While a note or an
+// answer waits for its Enter, they are those of the card.
 func (a *Attention) diffKeys(more bool) threadRow {
+	switch {
+	case a.input.WantsText() || a.choice.ID != "":
+		return threadRow{}
+	case !a.keys:
+		return threadRow{text: "tab d", tone: threadAccent, suffix: " close diff"}
+	}
 	keys := "esc close"
 	if len(a.current().Files) > 1 {
 		keys = "[ ] files  " + keys
@@ -367,7 +375,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 			rows = append(rows, l.rows...)
 		}
 		diff := func() {
-			if len(a.current().Files) > 0 {
+			if len(a.current().Files) > 0 && !a.diff {
 				key("tab d", "open diff")
 			}
 		}
