@@ -212,7 +212,11 @@ export function mountConsoleAuto(root, controller = {}) {
     const settled = result || run === "failed";
     title.textContent = about;
     title.hidden = !title.textContent;
-    const line = decision && d.kind === "architecture" ? "Waiting for you to approve the architecture." :
+    // When a finished decision gives way to the inbox, fromYou still
+    // describes the old decision. The card already shows the next request.
+    const replaced = attention === "inbox" && plan.stages?.some(s => s.state === "done" &&
+      ((s.name === "reqs" && d?.kind === "requirements") || (s.name === "arch" && d?.kind === "architecture")));
+    const line = replaced ? "" : decision && d.kind === "architecture" ? "Waiting for you to approve the architecture." :
       (settled || answering ? n.work : paused ? p.cause : attention ? n.fromYou : idle ? "" : f.waiting?.label) ||
       n.work || n.marshal || "";
     if (now.textContent !== line) now.textContent = line;

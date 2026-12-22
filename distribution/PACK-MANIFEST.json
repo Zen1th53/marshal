@@ -24081,8 +24081,8 @@
     },
     {
       "path": "internal/webboard/page/console-auto.js",
-      "sha256": "b9e13b8617a03d265d2627180b61891de6f6d434eb9e131f8ba33daeb0164e7e",
-      "bytes": 15689
+      "sha256": "62632431c5edf60fa7ca5840fbd7d62dfefd7c3002bd419014bf048e3c605bdb",
+      "bytes": 16055
     },
     {
       "path": "internal/webboard/page/console-composer.css",
