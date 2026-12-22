@@ -40,6 +40,27 @@ type attentionQueue struct {
 	turn      manualTurn
 }
 
+// hostedPermissionDecision follows the Board copy back to the original ask.
+// Use the holder's conversation and full provider ID, as HostChat.Decide does.
+// The displayed request may have a shortened ID and masked text.
+func (w *Workspace) hostedPermissionDecision(req permission.Request) string {
+	key := req.Key()
+	holder := w.chatAskHolder(key)
+	holder.chat.mu.Lock()
+	view, _ := holder.chat.tr.(*hostChatView)
+	ask, ok := holder.chat.asks[key]
+	holder.chat.mu.Unlock()
+	if view == nil || !ok || ask.ID == "" {
+		return ""
+	}
+	for _, open := range view.Conversation().Asks() {
+		if open.Seen.Ask.ID == ask.ID {
+			return open.Decision.ID
+		}
+	}
+	return ""
+}
+
 // attentionQueue is everything that waits for the owner on the Board, in the
 // order the Console offers it. A frame passes the Board it paints.
 func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {

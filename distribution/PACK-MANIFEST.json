@@ -3131,8 +3131,8 @@
     },
     {
       "path": "internal/app/host_permission_ops.go",
-      "sha256": "ef691708839dd453ea90f8c4901cdeb958fd2e9e6abf3f5dd4ecfb58d00df450",
-      "bytes": 7299
+      "sha256": "1722e87b7bdb7f8c6aa8837b784a5bdfacb73b4cdaa30ea685d1d73fbbe648d2",
+      "bytes": 7828
     },
     {
       "path": "internal/app/host_permissions.go",
@@ -3281,8 +3281,8 @@
     },
     {
       "path": "internal/app/host_session_feed_test.go",
-      "sha256": "5e18b9a3f1ac7f1c67258c55c061b2053edaf849e988518e5e42d609209d8cab",
-      "bytes": 7720
+      "sha256": "dc903a218ae4d2a6e60288b2e2b8f0dc7bcb132acc7eedc598e995b6d4797e95",
+      "bytes": 8401
     },
     {
       "path": "internal/app/host_session_history.go",
@@ -19126,8 +19126,8 @@
     },
     {
       "path": "internal/tui/console_attention.go",
-      "sha256": "e6a622b32633e6f5b973b825344fee2ee5f9db24525373cf622ba02cccd87dfd",
-      "bytes": 13972
+      "sha256": "d17d189aab0e5535b261af62ac255a593ce880ac74544f7416b10c25ecd3138f",
+      "bytes": 14637
     },
     {
       "path": "internal/tui/console_attention_mount_test.go",
@@ -19536,8 +19536,8 @@
     },
     {
       "path": "internal/tui/execution_host.go",
-      "sha256": "74ef963f8404e0babc385e1d79f763ce0b9e67e80c58c45b41738d7759137fd1",
-      "bytes": 8952
+      "sha256": "4e0c1c8d78c68e9c333ac16453811b4046f479ec8d8df59c58fe790aa7a8ed5f",
+      "bytes": 9020
     },
     {
       "path": "internal/tui/execution_host_test.go",
