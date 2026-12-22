@@ -23851,8 +23851,8 @@
     },
     {
       "path": "internal/webboard/page/console-provider.js",
-      "sha256": "6fffd26283ae0c4ea696f6c18c2bcfa1615e4d472739803b60dec1f4e6eec6fd",
-      "bytes": 29936
+      "sha256": "8603a9b9a603b7ed4b99b8662597723f60d2b102165f6e82d74338c668515e9b",
+      "bytes": 29870
     },
     {
       "path": "internal/webboard/page/console-runs-adapter.js",
