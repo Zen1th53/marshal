@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -118,6 +119,15 @@ type server struct {
 	spoolDone chan struct{}
 }
 
+// prepareBaseDir makes baseDir, or the folder an isolated test run has instead.
+func prepareBaseDir() (string, error) {
+	base, err := isolatedhome.Prepare(baseDir)
+	if err != nil {
+		return "", err
+	}
+	return base, os.MkdirAll(base, 0o700)
+}
+
 // Listen creates a short 0700 temporary directory under /var/tmp/mx, binds a
 // 0600 Unix socket inside it, generates a random 256-bit bearer capability, and
 // begins accepting one request per connection. The returned cleanup closes the
@@ -132,10 +142,11 @@ func ListenWith(handler Handler, opts Options) (Config, func(), error) {
 	if handler == nil {
 		return Config{}, nil, errors.New("proposalmcp: nil handler")
 	}
-	if err := os.MkdirAll(baseDir, 0o700); err != nil {
+	base, err := prepareBaseDir()
+	if err != nil {
 		return Config{}, nil, fmt.Errorf("proposalmcp: create transport base dir: %w", err)
 	}
-	dir, err := os.MkdirTemp(baseDir, "proposal-")
+	dir, err := os.MkdirTemp(base, "proposal-")
 	if err != nil {
 		return Config{}, nil, fmt.Errorf("proposalmcp: create transport dir: %w", err)
 	}
@@ -441,10 +452,11 @@ func SaveConfig(cfg Config) (string, func(), error) {
 	if cfg.Endpoint == "" || cfg.Capability == "" {
 		return "", nil, errors.New("proposalmcp: incomplete client config")
 	}
-	if err := os.MkdirAll(baseDir, 0o700); err != nil {
+	base, err := prepareBaseDir()
+	if err != nil {
 		return "", nil, fmt.Errorf("proposalmcp: create config base dir: %w", err)
 	}
-	dir, err := os.MkdirTemp(baseDir, "proposal-cfg-")
+	dir, err := os.MkdirTemp(base, "proposal-cfg-")
 	if err != nil {
 		return "", nil, fmt.Errorf("proposalmcp: create config dir: %w", err)
 	}

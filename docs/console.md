@@ -74,6 +74,10 @@ Write to the Marshal in the box at the bottom. `Enter` shows the message for a l
 
 Beside the box you choose the **Model**, **Thinking level** and **Mode** of the conversation, and **Add a picture** (PNG, JPEG, GIF or WebP; up to 8, each 10 MB at most), where the provider offers them.
 
+`↑` in an empty box brings back earlier messages, and `↓` comes forward again. A long paste (4 lines or more, or over 800 characters) shows as "[Pasted 214 lines]"; the full text is sent, and **Show pasted text** unfolds it. **Set aside** keeps an unsent message as a draft in this browser, for this project, up to 20, until the Board starts again; **Drafts** lists them. A mistyped command is not sent the first time: the box asks, for example, "Did you mean /status?". Send the same line again to send it as it is.
+
+Above the box, one line shows how far the agent's to-do list is, its sub-agents and the commands it still runs in the background, where the provider reports them. Press it to see the whole list.
+
 If the Marshal is still answering, your message [waits](#waiting-messages-and-earlier-messages) and goes out when the answer ends. When the box cannot send, a line under it says why. Text you have not sent stays in this browser tab when you reload the page. While an answer runs, the send button becomes a stop button (■), where the provider allows it, and **Add to this turn** gives the running answer your text at once. Messages that wait are then held.
 
 ### Functions (Manual)
@@ -100,6 +104,10 @@ The browser tab says what waits, for example "2 need you · Marshal" or "Working
 
 The button at the end of the status line, **Runs** in Manual and **Tasks** in Auto, opens a sheet of the run's tasks. Choose a task to see its worker and reviewer, files, attempts, checks, the reviewer's reasons and the diff of its latest kept hand-in. The sheet is for reading only. It closes with `Esc`, with a click outside it, or shortly after the pointer leaves it.
 
+**Live output** in a task shows what its worker prints while it works. It follows the end; scroll up to read, and press **Jump to latest** to go back. It is only a view: nothing you do there reaches the worker. Up to 1000 lines are shown, and Marshal says when earlier lines are left out.
+
+While a worker runs, its lane says what it is doing and for how long. Marshal shows only what the provider reports; a worker whose provider reports no steps shows no step.
+
 ## Waiting messages and earlier messages
 
 A message you send while the Marshal answers waits in a list, in the terminal and on the Web. You can change it, remove it or send it now. After you stop the agent, waiting messages are held until you let them go on.
@@ -123,6 +131,8 @@ A message in which Marshal hides a secret cannot be edited on the Web; remove it
 ## Earlier conversations
 
 Type `/sessions` in the terminal to see this project's conversations, with title and time. A row says when a conversation is open now, was interrupted, or was not continued and why. `Enter` continues the chosen one with its earlier text; for Codex, a conversation that Marshal did not keep itself opens without it. If the provider does not continue it, the conversation you had open comes back. On the Web, `/sessions` answers with the list as text.
+
+Marshal keeps up to 256 MiB of saved conversations per project. When that is nearly full, it removes the saved text of the oldest closed ones and says so in Activity. Such a conversation opens without its earlier messages; it cannot be copied or rewound.
 
 ## The status line
 
