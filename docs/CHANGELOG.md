@@ -2,8 +2,60 @@
 
 ## Unreleased
 
+The next version is 1.1.0: a new Console, one chat for every Marshal, and nothing granted without your answer.
+
+### Changed
+
+- The Marshal chat is always drawn by Marshal, on the left of the Board. The view in the provider's own window (`/view chat tmux`) is gone; a saved choice is ignored, and Activity says so once.
+- Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex. Antigravity workers and reviews are not affected.
+- When the Codex account in use runs out and another one has room, Marshal asks whether to switch or to wait for the reset. It no longer switches by itself.
+- A request that nobody answered is no longer granted by a timer. Marshal asks its chat again up to five times and then shows you one card. A memory nobody reviewed stays unreviewed and becomes a card after 20 minutes.
+- Only you can change safety limits, checks, the work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why.
+- Worker commands and the worker test command can no longer be set to a system package manager or to a way of becoming root.
+- Marshal uses its own copies of `CAPABILITIES.yaml`, `PACK-VERSION.yaml` and `RUNTIME-VERSION.yaml`. A copy you edited in the project is left alone and not used, and `marshal doctor` names it.
+- `F11` moves the keyboard between the chat and the Board, but no longer brings you back from a provider's own tmux window. Use tmux's own keys there.
+- For Claude Code, Marshal links the official setup page instead of showing a script piped into a shell.
+- Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
+
+### Added
+
+- The Console, a quieter view with the conversation, one card for what waits on you and a status line. Open it with `/view console` in the terminal or **Open Console** on the Web. The Board stays the default.
+- The Console's status line can be arranged, in the terminal and on the Web, with one saved layout for both. **Turn time**, off by default, shows how long the current turn has been running.
+- **Advanced** adds pages for architecture, logs, tasks, reviews, limits, the computer and settings to the Console.
+- On a project with no work yet, the Console names a missing program and gives the install command or link. Marshal never installs anything itself.
+- Under `marshal serve`, the terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
+- Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation.
+- When Marshal cannot tell whether a message arrived, it asks you once, and never sends the message again by itself.
+- A permission question from the Marshal chat shows in the terminal and on the Web Board. One answer is enough.
+- The Web Board opens in its own window when Chrome, Edge, Brave or Chromium is installed, and in a browser tab otherwise. `marshal board --open` opens it from a shell.
+- The browser tab says when something needs you, and **More → Notify me** in the Console turns on browser notifications.
+- On the Web, the delivery card opens the changes of each merged task, and **Ask for changes** sends your reason to the Marshal.
+- Desktop notices also work on the Mac. When the tool for them is missing, the Board says so once and names the install command.
+- New setting `read-claude-limits`, on by default. Turned off, Marshal does not use your Claude sign-in to read your limits.
+- The settings and `marshal doctor --verbose` say what Marshal would choose for a setting and why, and which values you set yourself. Nothing is applied by itself.
+- `marshal doctor` shows the install command for a missing program on your system, or links its page.
+- Under `marshal serve`, a hot computer starts fewer workers for Auto runs (half, never below 2) until it cools. In Manual, one Activity line tells you, and nothing is held back.
+- In the Web Console, **Pin this value** keeps a setting as yours, and a value changed outside Marshal is marked. **Read Claude limits with my sign-in** can be switched there too.
+- In Manual, the terminal Console warns when the computer is hot, short of memory or busy.
+- One card says how many memories imported from earlier chats wait for your review.
+- On the Mac, the Host view shows the heat level.
+- Marshal keeps measurements of checks, workers and limits on this computer only. No setting changes because of them.
+- The project's background Marshal ends after five minutes in which nothing happens, unless you started it with `marshal serve` or opened a Web link. An older Marshal does not join a newer one and names both versions.
 - The Console status line on the Web and in the terminal now shows measured Claude chat speed by default. Both Boards now show the last turn’s context size under **Tokens in context**. Task progress can show running workers and the total worker limit. An idle lane can show the last Claude or agy task's measured speed.
 - Console Limits shows local reset times, countdowns and available Codex limit resets. After a reset, Marshal waits for a fresh reading before showing a new balance. Turn on **Who resets next** in the status line editor to see which limited account is due back first.
+- When closed runs left worker records behind, a card says how many workers and how much space, and offers **Remove them**, **Keep** or **Show the list**. Marshal never removes them by itself.
+
+### Fixed
+
+- `Escape` acts at once in the terminal, a broken paste no longer holds up the keyboard, and the terminal is put back to normal when Marshal is stopped.
+- The terminal no longer tears with tmux 3.7b or newer.
+- The Board's one-use link no longer shows in the computer's process list, except for a moment with a snap, flatpak or unknown browser.
+- `marshal architecture serve` respects `MARSHAL_WEB_OPEN=0`.
+- The Web Board's movement is calmer and follows the system's Reduce motion setting.
+- If Marshal crashes, its workers and the tools they started stop too. A worker that had already finished is named after the next start with its last reply, marked as not checked, and a resumed Auto run uses its saved result.
+- On a Mac, **Stop worker** on the Web works, and a tool that a worker left running stops with it. On Linux, programs that the chat's agent started in the background end with the agent.
+- A decision reaches the Marshal once. After a restart, open decisions are asked again and answers from the old chat no longer count.
+- An OpenCode worker starts only when it really uses the chosen model; otherwise the task stops and says so. Its hand-in lists refused permission requests, and Marshal waits for its sub-agents.
 - The final check no longer judges a task you dropped; it looks only at the work that is in the run.
 - In Manual, a final check that refuses the result or stops no longer blocks delivery: say “deliver the run” or type `/marshal close`, and the run's record says that the check did not accept the result or did not finish.
 - In Manual, a merge refused for a failed check no longer marks the task as accepted, so the `/marshal build` it suggests works.
@@ -11,7 +63,6 @@
 - The question on leaving the terminal names the Manual work that is still running, such as the review of order-1.
 - A review cut off because Marshal was closed says so after the restart and offers the same review again instead of another provider.
 - In Manual, the card of a hand-in whose check was not run also says that you can merge it as it is.
-- Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 - When you change the goal or the plan while the finished work waits for Deliver, the same run continues on its merged work after you approve the changed plan once. It used to start a second run from your branch and leave the first one open for ever.
 - Asking for a change to work that is already merged builds the change on top of that work, and a changed plan that would drop merged work is refused with the task's name.
 - After a new goal replaces a run that was never delivered, that run is closed without delivery and Activity names the branch that keeps its merged work.
@@ -25,18 +76,30 @@
 - In Manual, orders written behind “Save the goal: …” are no longer saved as part of the goal. “Save the goal: a tide command. Make one task for it and build it.” saves the goal, says what it saved, and passes the message on to the Marshal. If the goal and the orders cannot be told apart, the Marshal gets the whole message and nothing is saved.
 - In Manual, “merge order-5” in the chat works while another task builds, like `/marshal merge order-5`. The same holds for building, reviewing, dropping or accepting a named task, and a refusal gives that command's own reason.
 - In Manual, a merge is no longer refused because another task is under review. That review is repeated on the merged work.
-- Governed edition: a request to use your sign-in now stays open for the 90 seconds it names, and you can answer it wherever it is shown, also while a command runs or the project is still opening.
-- Governed edition: a request nobody answered in time leaves the list with a line that says it expired, and the step that asked says the same instead of calling the engine signed out.
 - A task whose worker ended without a result no longer stays "dispatched" with nothing running: you can build it again, and tasks left that way by an earlier version are freed when you open the project. In the governed edition the new attempt asks for its own approval.
-- `/marshal drop` in the governed edition's Manual mode says that a task is removed through an amended plan and names the command, instead of reading the words as a new goal.
 - An answer in the Web that comes too late says that the decision changed or was already answered.
 - `/status` shows the open run instead of "none yet".
+- A copied project no longer takes over the original's saved conversations and waiting messages. A moved project keeps its own.
+
+### Governed edition
+
+- Governed edition: Claude Code can be the Marshal, and its permission questions come as cards.
+- Governed edition: workers are kept away from the tmux server that Marshal was started from. This does not work yet when you start `marshal` inside your own tmux.
+- Governed edition: a request to use your sign-in now stays open for the 90 seconds it names, and you can answer it wherever it is shown, also while a command runs or the project is still opening.
+- Governed edition: a request nobody answered in time leaves the list with a line that says it expired, and the step that asked says the same instead of calling the engine signed out.
+- `/marshal drop` in the governed edition's Manual mode says that a task is removed through an amended plan and names the command, instead of reading the words as a new goal.
 - Governed edition: a worker's network request leaves the list when the worker ends, and answering it late no longer says "decided".
 - Governed edition on Linux: when Codex cannot start its own sandbox or look up its server inside Marshal's boundary, Marshal says so in one sentence and names what works instead.
 - Governed edition on Linux: an engine command that is a Node.js script whose files the boundary does not show, such as a Codex installed with npm in your home folder, is refused with the reason before Marshal asks for your sign-in, instead of "exit code 127".
 - Governed edition: Home and the guide no longer mention chat orders or merging before a review, which that edition does not have.
-- When closed runs left worker records behind, a card says how many workers and how much space, and offers **Remove them**, **Keep** or **Show the list**. Marshal never removes them by itself.
-- A copied project no longer takes over the original's saved conversations and waiting messages. A moved project keeps its own.
+
+### Known limits
+
+- tmux is still required.
+- A terminal attached to `marshal serve` does not show the Marshal's question cards or the results of your orders. The Web Board does.
+- Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
+- The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
+- Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
 
 ## 1.0.8
 

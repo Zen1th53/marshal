@@ -121,13 +121,16 @@ func newHostSessions(ctx context.Context, h *ExecutionHost) (*HostSessions, erro
 	return s, errors.Join(s.leftover, s.sweepPictures(ctx))
 }
 
-// Sessions returns the conversations of this host, or nil when it has none
-// because it ends with its terminal.
+// Sessions returns the conversations of this host, or nil when it has none: a
+// host that ends with its terminal has them once its chat is open.
 func (h *ExecutionHost) Sessions() *HostSessions {
 	if l := hostLifetimeOf(h); l != nil {
 		return l.sessions
 	}
-	return nil
+	n := h.nativeTransport
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.sessions
 }
 
 // Journal returns the open journal. The error is model.ErrNotFound while the
@@ -717,6 +720,7 @@ type HostSession struct {
 	outbox     *SessionOutbox
 	queue      *SessionQueue
 	transcript *SessionTranscript
+	turns      *hostChatTurns // tells the views whose message starts a turn
 
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -751,7 +755,7 @@ func newHostSession(ctx context.Context, s *HostSessions, journal *hostlog.Store
 	}
 	c := &HostSession{sessions: s, id: conversation.ID, provider: conversation.Provider, journal: journal, conversation: conversation,
 		wake: make(chan struct{}, 1), observed: make(chan struct{}), pumped: make(chan struct{}),
-		asks: map[string]HostAsk{}, followers: map[*hostFollower]struct{}{}}
+		turns: newHostChatTurns(), asks: map[string]HostAsk{}, followers: map[*hostFollower]struct{}{}}
 	var err error
 	// The outbox comes first: it settles what the host before left under way.
 	if c.outbox, err = OpenSessionOutbox(ctx, journal, c.id, secrets); err != nil {
@@ -1198,8 +1202,10 @@ func (s hostSender) Send(ctx context.Context, turn chattransport.Turn, how chatt
 	if err := c.beginTurn(ctx, s.generation, turn); err != nil {
 		return err
 	}
+	undo := c.turns.begin(turn)
 	err = s.SessionDriver.Send(ctx, turn, how)
 	if err != nil {
+		undo()
 		// Refused, or without a known outcome: nothing of it will be shown.
 		c.interruptTurn(s.generation, turn.ID)
 	}

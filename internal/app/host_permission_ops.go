@@ -34,7 +34,8 @@ type hostPermissionBinding struct {
 // hostPermissionRules is by *ExecutionHost. An entry goes when its host ends.
 var hostPermissionRules sync.Map
 
-// BindPermissionRules installs the rules of the host's Board, once.
+// BindPermissionRules installs the rules of the host's Board. A Board that takes
+// over from another one replaces its rules.
 func (h *ExecutionHost) BindPermissionRules(rules HostPermissionRules) error {
 	if rules.Decide == nil || rules.AsRoot == nil {
 		return model.ErrInvalid
@@ -44,8 +45,8 @@ func (h *ExecutionHost) BindPermissionRules(rules HostPermissionRules) error {
 	if h.closed {
 		return model.ErrUnavailable
 	}
-	if _, bound := hostPermissionRules.LoadOrStore(h, &hostPermissionBinding{HostPermissionRules: rules, answering: map[control.Ref]bool{}}); bound {
-		return model.ErrUnavailable
+	if _, bound := hostPermissionRules.Swap(h, &hostPermissionBinding{HostPermissionRules: rules, answering: map[control.Ref]bool{}}); bound {
+		return nil
 	}
 	go func() {
 		<-h.done
