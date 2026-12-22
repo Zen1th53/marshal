@@ -12,7 +12,7 @@ import (
 
 // TestLaunchScreensCarryVitals: the launch picker, the opening and the Blocked
 // screen keep the vitals row on top, as every other screen does, at the plan's
-// two widths; with the vitals on the tmux status line they paint none and the
+// two widths; with the vitals drawn elsewhere they paint none and the
 // header moves to the top row.
 func TestLaunchScreensCarryVitals(t *testing.T) {
 	th := NewTheme(ThemeNoColor, true, false)

@@ -56,9 +56,7 @@ func inspect(platform string, uid int, find func(string) presence) *Snapshot {
 	for _, spec := range provider.All() {
 		s.programs[spec.ID] = find(spec.Binary)
 	}
-	for _, id := range []string{"git", "tmux"} {
-		s.programs[id] = find(id)
-	}
+	s.programs["git"] = find("git")
 	if platform != "linux" && platform != "darwin" {
 		return s
 	}
@@ -66,7 +64,7 @@ func inspect(platform string, uid int, find func(string) presence) *Snapshot {
 	if s.Missing("codex") && find("npm") == present && find("node") == present {
 		s.commands["codex"] = provider.Must("codex").InstallHint
 	}
-	if !s.Missing("git") && !s.Missing("tmux") {
+	if !s.Missing("git") {
 		return s
 	}
 
@@ -88,7 +86,7 @@ func inspect(platform string, uid int, find func(string) presence) *Snapshot {
 			break
 		}
 	}
-	if s.Missing("git") && platform == "darwin" && manager != "brew" && find("xcode-select") == present {
+	if platform == "darwin" && manager != "brew" && find("xcode-select") == present {
 		s.commands["git"] = "xcode-select --install"
 	}
 	prefix := ""
@@ -108,10 +106,8 @@ func inspect(platform string, uid int, find func(string) presence) *Snapshot {
 	default:
 		return s
 	}
-	for _, id := range []string{"git", "tmux"} {
-		if s.Missing(id) && !(id == "git" && platform == "darwin" && manager != "brew") {
-			s.commands[id] = prefix + id
-		}
+	if platform != "darwin" || manager == "brew" {
+		s.commands["git"] = prefix + "git"
 	}
 	return s
 }

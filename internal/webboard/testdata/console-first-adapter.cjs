@@ -200,11 +200,11 @@ async function run() {
     ui.update({...live, firstUse: {engines}});
     return [slot.all('h1')[0].textContent, slot.all('h2')[0].textContent];
   };
-  const missing = label => ({label, state: 'missing'}), tmux = {...missing('tmux'), required: true};
-  assert.deepEqual(headline(tmux), ['tmux is missing.', 'Programs on this machine']);
-  assert.deepEqual(headline(missing('A'), tmux), ['One engine and tmux are missing.', 'Programs on this machine']);
-  assert.deepEqual(headline(missing('A'), missing('B'), missing('C'), {...tmux, label: 'Git'}, tmux),
-    ['3 engines, Git and tmux are missing.', 'Programs on this machine']);
+  const missing = label => ({label, state: 'missing'}), curl = {...missing('curl'), required: true};
+  assert.deepEqual(headline(curl), ['curl is missing.', 'Programs on this machine']);
+  assert.deepEqual(headline(missing('A'), curl), ['One engine and curl are missing.', 'Programs on this machine']);
+  assert.deepEqual(headline(missing('A'), missing('B'), missing('C'), {...curl, label: 'Git'}, curl),
+    ['3 engines, Git and curl are missing.', 'Programs on this machine']);
   assert.deepEqual(headline(missing('A'), missing('B')), ['2 engines are missing.', 'Engines on this machine']);
 
   // Disposal with the focus inside and a timer running leaves nothing.

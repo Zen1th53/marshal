@@ -28,13 +28,13 @@ func consoleFirstUseInstall(t *testing.T, dir string, names ...string) {
 }
 
 // consoleFirstUseWorkspace is a real Board workspace before any run, with one
-// finished readiness probe, on a PATH holding only Git, tmux, npm, node and
+// finished readiness probe, on a PATH holding only Git, npm, node and
 // the given programs. No program on it is ever run.
 func consoleFirstUseWorkspace(t *testing.T, programs ...string) (*Workspace, *consoleFirstUse, string) {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
-	consoleFirstUseInstall(t, dir, "git", "tmux", "npm", "node")
+	consoleFirstUseInstall(t, dir, "git", "npm", "node")
 	consoleFirstUseInstall(t, dir, programs...)
 	savedParts, savedCopy, savedSetup := v2ProbeParts, webLinkCopy, setup.Current()
 	w := NewWorkspace(nil, "project", "session")
@@ -117,13 +117,13 @@ func TestConsoleFirstUseReadinessFromBoard(t *testing.T) {
 // this machine has. It is a program, not an engine.
 func TestConsoleFirstUseSystemProgram(t *testing.T) {
 	_, f, dir := consoleFirstUseWorkspace(t, "claude", "brew")
-	if err := os.Remove(filepath.Join(dir, "tmux")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "git")); err != nil {
 		t.Fatal(err)
 	}
-	text := consoleFirstUseWait(t, f, consoleFirstUseWide, "$ brew install tmux")
-	if !strings.Contains(consoleFirstUseRow(text, "brew install tmux"), "c copy") || !strings.Contains(text, "Programs on this machine") ||
-		!strings.Contains(text, consoleFirstUseCodex) || !strings.Contains(consoleFirstUseRow(text, "tmux  "), "missing") {
-		t.Fatalf("tmux guidance:\n%s", text)
+	text := consoleFirstUseWait(t, f, consoleFirstUseWide, "$ brew install git")
+	if !strings.Contains(consoleFirstUseRow(text, "brew install git"), "c copy") || !strings.Contains(text, "Programs on this machine") ||
+		!strings.Contains(text, consoleFirstUseCodex) || !strings.Contains(consoleFirstUseRow(text, "Git  "), "missing") {
+		t.Fatalf("Git guidance:\n%s", text)
 	}
 }
 

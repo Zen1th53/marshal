@@ -49,7 +49,8 @@ func resumeArgsForProvider(provider, sessionID string) []string {
 // chatBinding pins restart to the conversation observed for this project.
 type chatBinding struct {
 	// Launch identity detects a broker from a previous TUI; scope pins the
-	// binding to the exact project, tmux session and provider pane.
+	// binding to the exact project and, in files of earlier versions, to the
+	// tmux session and pane it ran in.
 	MCPLaunchID string `json:"mcp_launch_id,omitempty"`
 	// Conversation is the Marshal host's own ID of the conversation. An attached
 	// terminal follows it, and a new host continues it.

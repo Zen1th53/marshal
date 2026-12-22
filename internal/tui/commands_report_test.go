@@ -10,8 +10,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/bugreport"
 )
 
-// reportTUI is a workspace whose /report saves into a temp folder, with no
-// tmux, no cloud, a fake browser and a fake clipboard.
+// reportTUI is a workspace whose /report saves into a temp folder, with
+// no cloud, a fake browser and a fake clipboard.
 type reportTUI struct {
 	w       *Workspace
 	dir     string

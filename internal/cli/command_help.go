@@ -82,7 +82,7 @@ auth token revoke --id ID
 state backup --output PATH
 state verify-backup PATH
 state restore PATH
-tui [SESSION-ID] [--theme THEME] [--no-color] [--no-animation] [--serve-host]
+tui [SESSION-ID] [--theme THEME] [--no-color] [--no-animation]
 codex [NATIVE-CODEX-ARGUMENTS...]
 claude [NATIVE-CLAUDE-ARGUMENTS...]
 opencode [NATIVE-OPENCODE-ARGUMENTS...]

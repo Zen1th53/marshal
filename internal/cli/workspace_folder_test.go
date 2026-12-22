@@ -79,7 +79,7 @@ func TestGitProjectIsNotSizeWalkedAtLaunch(t *testing.T) {
 	}
 	var out, errBuf bytes.Buffer
 	c := command{root: repo, stdin: strings.NewReader(""), stdout: &out, stderr: &errBuf}
-	proceed, _, err := c.checkWorkspaceFolder(context.Background(), false)
+	proceed, err := c.checkWorkspaceFolder(context.Background())
 	if err != nil || !proceed {
 		t.Fatalf("proceed %v, err %v, stderr %s", proceed, err, errBuf.String())
 	}

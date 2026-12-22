@@ -11,10 +11,9 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
-// isolate gives the test a temporary HOME, no tmux and fixed settings, so
+// isolate gives the test a temporary HOME and fixed settings, so
 // a build touches nothing outside its temp folders and never the network.
 func isolate(t *testing.T) (stateDir string, o Options) {
 	t.Helper()
@@ -22,8 +21,6 @@ func isolate(t *testing.T) (stateDir string, o Options) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", "")
 	t.Setenv("MARSHAL_CLOUD_ENDPOINT", "off")
-	tmux.SetBinaryMissing(true)
-	t.Cleanup(tmux.ResetBinaryPath)
 	stateDir = t.TempDir()
 	settings := bugreport.Settings{Telemetry: "off", UpdateCheck: "off", CloudEndpoint: "off"}
 	clock := time.Date(2026, 12, 7, 10, 30, 0, 0, time.UTC)
@@ -148,7 +145,7 @@ func TestSummaryHasNoFreeText(t *testing.T) {
 			t.Fatalf("summary field %s holds the folder path: %q", f.Name, f.Value)
 		}
 	}
-	want := "Report id,Marshal,Platform,tmux,Failure,Signature,Scrubbing"
+	want := "Report id,Marshal,Platform,Failure,Signature,Scrubbing"
 	if got := strings.Join(names, ","); !strings.HasPrefix(got, want) {
 		t.Fatalf("summary fields %s, want prefix %s", got, want)
 	}

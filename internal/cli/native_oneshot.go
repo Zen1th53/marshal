@@ -32,7 +32,7 @@ const oneShotCaptureDrain = time.Second
 // nativeProvider dispatches a native provider command (`marshal codex`,
 // `marshal claude`, `marshal opencode`, `marshal agy`/`antigravity`). When the
 // arguments request the provider's own one-shot mode, the provider binary runs
-// directly as a child process in the project directory — no TUI, no tmux, and
+// directly as a child process in the project directory — no TUI and
 // no terminal required — and MARSHAL exits with the provider's exit code.
 // Anything else opens the interactive workspace exactly as it always has.
 func (c *command) nativeProvider(ctx context.Context, provider string, args []string) int {
