@@ -62,8 +62,12 @@ func (h *ExecutionHost) PendingPermissions() []permission.Request {
 // ResolvePermission removes a request only after the decision path finishes.
 func (h *ExecutionHost) ResolvePermission(key string) {
 	h.mu.Lock()
+	_, waited := h.permissions[key]
 	delete(h.permissions, key)
 	h.mu.Unlock()
+	if waited {
+		h.hub.Publish("permissions", 0)
+	}
 }
 
 // ProposalDecisionDelivered reports whether this exact request's outcome reached

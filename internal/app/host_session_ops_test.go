@@ -33,6 +33,7 @@ func sessionOperationSamples(t *testing.T, project string) []control.SessionComm
 		control.AnswerCodexCard{Card: "c", Candidate: "b", Choice: control.CodexCardWait},
 		control.BeginSignIn{Client: "c", Provider: "claude"}, control.EndSignIn{Client: "c", Handover: "h"},
 		control.ClientJoined{Client: "c", Kind: control.ClientTerminal}, control.ClientLeft{Client: "c"},
+		control.ListPermissions{}, control.AnswerPermission{ID: "p"},
 	}
 	seen := map[string]bool{}
 	var commands []control.SessionCommand
