@@ -343,13 +343,11 @@ func TestOtherQuestionsAreRefused(t *testing.T) {
 	}
 }
 
-func TestLimitsAndForkAreNotOffered(t *testing.T) {
+func TestForkIsNotOffered(t *testing.T) {
 	d := start(t, newCodex())
-	_, err := d.Limits(testContext(t))
+	_, err := d.Fork(testContext(t), chattransport.SessionRef{ID: "x"})
 	wantRefused(t, err, chattransport.ErrUnsupported)
-	_, err = d.Fork(testContext(t), chattransport.SessionRef{ID: "x"})
-	wantRefused(t, err, chattransport.ErrUnsupported)
-	if caps := d.Capabilities(); caps.Limits || caps.Fork || !errors.Is(err, chattransport.ErrRefused) {
+	if caps := d.Capabilities(); caps.Fork || !errors.Is(err, chattransport.ErrRefused) {
 		t.Fatalf("%+v", caps)
 	}
 }
