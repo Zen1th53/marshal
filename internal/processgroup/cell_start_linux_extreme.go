@@ -29,7 +29,7 @@ func init() {
 			os.Exit(125)
 		}
 		// After the release the same pipe is the lifeline.
-		os.Exit(superviseOwned(os.Args[3:], watchLifelineFile(gate)))
+		os.Exit(superviseOwned(os.Args[3:], watchLifelineFile(gate), workerGrace))
 	}
 }
 
@@ -52,6 +52,7 @@ func WrapHeld(cmd *exec.Cmd) (release func() error, cleanup func(), err error) {
 	}
 	fd := 3 + len(cmd.ExtraFiles)
 	cmd.ExtraFiles = append(cmd.ExtraFiles, read)
+	noteWrapped(cmd)
 	cmd.Args = append([]string{executable, heldSupervisorArg, strconv.Itoa(fd), cmd.Path}, cmd.Args[1:]...)
 	cmd.Path = executable
 	// No parent-death signal, as in WrapOwned: it follows the starting thread.
@@ -69,6 +70,7 @@ func WrapHeld(cmd *exec.Cmd) (release func() error, cleanup func(), err error) {
 			closed = true
 			_ = read.Close()
 			_ = write.Close()
+			noteEnded(cmd)
 		}
 	}
 	release = func() error {

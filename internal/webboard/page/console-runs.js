@@ -77,6 +77,14 @@ function createConsoleRuns(dependencies) {
     if (!element.hidden) refresh();
   }
 
+  function laneRate(l) {
+    if (frame.lastRun || l.step !== "idle" || l.reviewing || l.stale || l.waiting || l.modelWaitSec ||
+        (l.process && l.process !== "exited") || (l.signal?.state && l.signal.state !== "none")) return "";
+    // RateFigure can round a speed just below one million up to it.
+    if (!Number.isInteger(l.rate) || l.rate < 0 || l.rate > 1e6) return "";
+    return "last task " + (l.rate === 0 ? "<1" : l.rate) + " t/s";
+  }
+
   // Keep run-wide facts out of earlier runs. Events have no task identity.
   function describe(task, historical) {
     const lanes = historical ? [] : (frame.lanes?.items || []).filter(l =>
@@ -87,7 +95,7 @@ function createConsoleRuns(dependencies) {
     fact(box, "Worker", worker);
     fact(box, "Reviewer", task.reviewer);
     for (const l of lanes) {
-      fact(box, l.reviewing ? "Review" : "Lane", join(l.name, l.step, l.process, l.note));
+      fact(box, l.reviewing ? "Review" : "Lane", join(l.name, l.step, l.process, l.note, laneRate(l)));
     }
     fact(box, "Files", task.files);
     fact(box, "Note", task.note);
@@ -277,7 +285,8 @@ function createConsoleRuns(dependencies) {
       row.detail.hidden = !expanded;
       if (expanded) {
         const key = JSON.stringify([task, historical ? null : [frame.plan, frame.activity,
-          frame.lanes?.items?.map(l => [l.task, l.name, l.reviewing, l.provider, l.model, l.effort, l.step, l.process, l.note])]]);
+          frame.lanes?.items?.map(l => [l.task, l.name, l.reviewing, l.provider, l.model, l.effort,
+            l.step, l.process, l.note, laneRate(l)])]]);
         if (key !== row.key) {
           row.key = key;
           row.body.replaceChildren(describe(task, historical));

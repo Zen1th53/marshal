@@ -1633,14 +1633,19 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 	if !current {
 		return
 	}
+	p.workerRates = nil
 	if service != nil {
 		p.manualReviews = readManualReviewOutcomes(context.Background(), service.Store, p)
 		p.manualMerges = readManualMergeOptions(context.Background(), service.Store, p)
 		w.noteRunWaits(service, runID, p)
 		// The feed reads only decisions it has not seen; the rest come
 		// from its cache, so a publish per run step stays one indexed query.
-		if events, _, _, err := w.boardFeed.read(context.Background(), service.Store, runID); err == nil {
+		if service.Store == nil {
+			p.Board.Stale = true
+		} else if events, _, _, err := w.boardFeed.read(context.Background(), service.Store, runID); err == nil {
 			p.Board = w.projectBoard(p, events)
+			// Web shares this snapshot even when the terminal is in classic mode.
+			p.workerRates = readWorkerRates(context.Background(), service.Store.GetMarshalHandIn, p)
 			if report, reportErr := service.CompletionReport(context.Background(), runID); reportErr == nil {
 				p.Report = &report
 			}
