@@ -82,6 +82,7 @@ type nativeChatState struct {
 	turnOwner        bool
 	turnDropTarget   string
 	turnMergeTargets []app.MarshalChatMergeTarget
+	savedGoal        savedGoalNote
 	// turnRunning: a turn was sent to the provider and has not ended (no
 	// result or exit event yet). held contains Manual notices and review
 	// requests waiting for that turn to end.

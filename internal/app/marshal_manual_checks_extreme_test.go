@@ -345,3 +345,22 @@ func TestManualReviewStoppedByTheOwnerIsNotCalledAShutdown(t *testing.T) {
 		t.Fatalf("review wait after the owner's stop = %+v", wait)
 	}
 }
+
+// A checker that answers "fail" has refused the result: it is not a check that
+// stopped, before the delivery and after it.
+func TestManualCheckerRefusalIsAVerdict(t *testing.T) {
+	ctx, r, service, kept, _, _ := manualFinalCheckRun(t)
+	service.IndependentVerify = func(_ context.Context, run marshal.Run, head string, session verification.Session) (marshal.VerifierEvidence, error) {
+		finding := "The kept file is empty"
+		return marshal.VerifierEvidence{SessionID: "fresh-verifier-session", FreshSession: true, Reviewer: "verifier:test", Provider: "test", Commit: head, Verdict: "fail", Findings: []string{finding}, InputDigest: verifierInputDigest(run, head, session)},
+			&finalCheckRefusedError{head: head, findings: []string{finding}, text: "independent verification refused"}
+	}
+	reply, err := manualStageAt(t, ctx, r, service, kept.RunID, "check", "")
+	if err != nil || !strings.Contains(reply, marshal.VerificationNotAccepted+" The kept file is empty.") || !strings.Contains(reply, "/marshal close") {
+		t.Fatalf("refused final check = %q, %v", reply, err)
+	}
+	reply, err = manualStageAt(t, ctx, r, service, kept.RunID, "close", "")
+	if err != nil || !strings.Contains(reply, "the final check did not accept the result. The kept file is empty.") {
+		t.Fatalf("delivery after the refusal = %q, %v", reply, err)
+	}
+}

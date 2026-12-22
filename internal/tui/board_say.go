@@ -255,6 +255,9 @@ func (w *Workspace) sayTurn(_ context.Context, turn chattransport.Turn, delivery
 		w.chat.mu.Lock()
 		w.chat.view.ScrollEnd()
 		w.chat.view.Append(chat.Entry{Role: role, At: now, Text: visible})
+		if !runtime {
+			w.drawSavedGoalLocked(text, now)
+		}
 		w.chat.mu.Unlock()
 	}
 	busy := w.marshalAnswering(tr)

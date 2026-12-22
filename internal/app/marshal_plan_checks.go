@@ -186,12 +186,15 @@ func planCheckFailure(record marshal.CommandRecord, task marshal.Task) string {
 	case record.ExitCode == 126:
 		return planCheckCommandRule(record.Command, "command or interpreter could not execute (exit 126)", "", 0)
 	case record.ExitCode == 127 && !missingShellInputInScope:
-		return planCheckCommandRule(record.Command, "command not found or interpreter missing (exit 127)", "", 0)
+		return planCheckCommandRule(record.Command, planCheckNoCommand+" (exit 127)", "", 0)
 	case record.Cut == "" && record.CheckCouldNotRun() && record.ExitCode != 127:
 		return planCheckCommandRule(record.Command, "check runner could not start", "", 0)
 	}
 	return ""
 }
+
+// planCheckNoCommand is the rule of a check whose command was not found.
+const planCheckNoCommand = "command not found or interpreter missing"
 
 const planCheckMissingInput = "missing check input outside the task's file scope"
 
@@ -209,18 +212,18 @@ func planCheckShellFailure(command string, task marshal.Task, message string) (r
 	if input := planCheckShellInput.FindStringSubmatch(message); input != nil {
 		inputFile = input[1]
 	} else if name, ok := strings.CutPrefix(message, "command not found: "); ok {
-		return "command not found or interpreter missing", name, false
+		return planCheckNoCommand, name, false
 	} else if missing := planCheckShellMissing.FindStringSubmatch(message); missing != nil {
 		name, diagnostic := missing[1], missing[2]
 		switch {
 		case strings.EqualFold(diagnostic, "command not found"):
-			return "command not found or interpreter missing", name, false
+			return planCheckNoCommand, name, false
 		case strings.EqualFold(diagnostic, "not found") && !strings.Contains(name, "/"):
 			// A bare filename can be a redirection operand. Use the
 			// command to disambiguate a shell's unspecific "not found".
 			operand := regexp.MustCompile(`<[\t ]*[\x27\x22]?` + regexp.QuoteMeta(name) + `(?:$|[\s\x27\x22><;&|)])`)
 			if !operand.MatchString(command) {
-				return "command not found or interpreter missing", name, false
+				return planCheckNoCommand, name, false
 			}
 		}
 		inputFile = name

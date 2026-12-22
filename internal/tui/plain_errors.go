@@ -98,6 +98,13 @@ func plainCommandError(line string, err error) (answer string) {
 	if err.Error() == providerspec.OpenCodeWorkerOnly {
 		return providerspec.OpenCodeWorkerOnly
 	}
+	// So are the refusals that name the command to use instead. They can come
+	// from the host as text, with or without more around them.
+	for _, known := range []string{app.DropNeedsAmendedPlan, app.EditNeedsAmendedPlan} {
+		if strings.Contains(err.Error(), known) {
+			return strings.ToUpper(known[:1]) + known[1:]
+		}
+	}
 	var folder *marshal.WorkerReadDirError
 	if errors.As(err, &folder) {
 		return folder.Error()

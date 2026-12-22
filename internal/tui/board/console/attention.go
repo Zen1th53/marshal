@@ -154,6 +154,7 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 	old := a.current()
 	had := len(a.items) > 0
 	wasSent := a.sent[old.ID()]
+	answering := a.choice.ID != "" || a.input.WantsText()
 	a.warning, a.controller = warning, c
 	a.items = slices.DeleteFunc(slices.Clone(items), func(it AttentionItem) bool {
 		return !it.Expires.IsZero() && !now.Before(it.Expires)
@@ -166,7 +167,9 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 	i := a.find(old.ID())
 	if i < 0 || !had {
 		a.selectItem(min(a.index, max(0, len(a.items)-1)))
-		if had && !wasSent && old.Card.Revision != "" && !old.Card.AnswerPending {
+		// Only an owner in the middle of an answer has to know that its card is
+		// gone. To anyone else the line would speak of the card shown now.
+		if had && answering && !wasSent && old.Card.Revision != "" && !old.Card.AnswerPending {
 			a.feedback = "Request changed or closed."
 		}
 	} else {
