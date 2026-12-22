@@ -341,3 +341,22 @@ func TestOldAskAnswersReadTruthfully(t *testing.T) {
 		})
 	}
 }
+
+// The Web says "queued" for a message that waits and "sent" only for one
+// that goes out.
+func TestWebSaysAWaitingMessageIsQueued(t *testing.T) {
+	tr := newFakeChatTransport()
+	w, _ := durableChat(t, tr)
+	if res := w.webDeliverChat("first"); res.Status != "sent" {
+		t.Fatalf("free chat: %+v", res)
+	}
+	chatWaitFor(t, "the first message", func() bool { return len(tr.sentTurns()) == 1 })
+	if res := w.webDeliverChat("second"); res.Status != "queued" || !strings.Contains(res.Text, "when the current answer ends") {
+		t.Fatalf("busy chat: %+v", res)
+	}
+	if got := tr.sentTurns(); len(got) != 1 {
+		t.Fatalf("sent %q", got)
+	}
+	endTurn(w, tr)
+	chatWaitFor(t, "the second message", func() bool { return len(tr.sentTurns()) == 2 })
+}

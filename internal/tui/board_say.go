@@ -474,11 +474,8 @@ func (w *Workspace) noticeActivity(text string) bool {
 // such chat any more. The last caller's change removes it.
 func (w *Workspace) sayPane() string { return "" }
 
-// terminalChatPrompt was the question open in that window: the drawn chat
+// terminalChatPromptKind was the question open in that window: the drawn chat
 // brings each question as a card. The last caller's change removes it.
-func (w *Workspace) terminalChatPrompt() string { return "" }
-
-// terminalChatPromptKind goes with terminalChatPrompt.
 func (w *Workspace) terminalChatPromptKind() (string, bool) { return "", false }
 
 // submitOwnLeftover pressed Enter for text left in that window. The last
