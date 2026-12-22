@@ -207,11 +207,11 @@ func (w *Workspace) conversationRows(list *control.SessionList) []PaletteAction 
 		name := providerDisplayName(string(s.Provider))
 		switch {
 		case !copies && !back:
-			refused = "Copying and going back: " + name + " does not offer it here"
+			refused = name + " offers no copying or going back"
 		case !copies:
-			refused = "Copying: " + name + " does not offer it here"
+			refused = name + " offers no copying here"
 		case !back:
-			refused = "Going back: " + name + " does not offer it here"
+			refused = name + " offers no going back here"
 		}
 	}
 	for _, s := range list.Sessions {
