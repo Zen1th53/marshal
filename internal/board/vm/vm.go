@@ -342,6 +342,7 @@ type Lane struct {
 	// Rate is output tokens per second of model time of the lane's last
 	// finished task; nil when the provider did not report both.
 	Rate *float64
+	LaneActivity
 }
 
 // Signal states. Quiet is known quiet past a minute (amber); stale is a

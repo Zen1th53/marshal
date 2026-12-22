@@ -26,7 +26,8 @@ type Options struct {
 	HostEpoch string
 	// MaxBytes limits the space the journal uses. Zero means DefaultMaxBytes.
 	// Nothing is removed to stay below it: an append over the limit is refused
-	// with ErrFull until Cut frees space.
+	// with ErrFull until Cut frees space. New messages are refused a little
+	// earlier, and what closes something open a little later; see Settling.
 	MaxBytes int64
 
 	// step is called between write steps, so tests can stop the process there.
@@ -370,6 +371,11 @@ ON CONFLICT (session) DO UPDATE SET head = excluded.head`, session, head); err !
 // Nothing else removes records. Keep the history of a session whole for as long
 // as its readers cannot start from a snapshot.
 func (s *Store) Cut(ctx context.Context, session string, through uint64, snapshot Payload) error {
+	return s.cut(ctx, session, through, snapshot, nil)
+}
+
+// cut asks may, if there is one, inside the transaction that removes.
+func (s *Store) cut(ctx context.Context, session string, through uint64, snapshot Payload, may func(tx *sql.Tx, head uint64) error) error {
 	if err := checkText("session", session, maxID, false); err != nil {
 		return err
 	}
@@ -388,7 +394,15 @@ func (s *Store) Cut(ctx context.Context, session string, through uint64, snapsho
 		if through <= cut || through > head {
 			return fmt.Errorf("%w: cannot cut through %d, the session holds records %d to %d", ErrInvalid, through, cut+1, head)
 		}
+		if may != nil {
+			if err := may(tx, head); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM records WHERE session = ? AND seq <= ?", session, through); err != nil {
+			return err
+		}
+		if err := dropCut(ctx, tx, session, through); err != nil {
 			return err
 		}
 		s.step("remove records")
@@ -428,7 +442,7 @@ func (s *Store) write(ctx context.Context, change func(*sql.Tx) error) error {
 	}
 	// A change that frees space must pass even when the journal is over a
 	// limit that was lowered.
-	if after > s.maxBytes && after > before {
+	if after > s.allowed(ctx) && after > before {
 		return fmt.Errorf("%w of %d bytes", ErrFull, s.maxBytes)
 	}
 	s.step("before commit")
