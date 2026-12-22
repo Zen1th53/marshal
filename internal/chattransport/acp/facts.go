@@ -356,7 +356,7 @@ func current(f chattransport.Facts, o chattransport.Option) string {
 
 // set asks the agent for one choice and takes over what its reply says. then
 // runs on the reading goroutine after that; its error is the one of set.
-func (g *generation) set(ctx context.Context, c chattransport.Choice, still func() bool, then func(now string) error) error {
+func (g *generation) set(ctx context.Context, c chattransport.Choice, still func() bool, then func(chattransport.Facts) error) error {
 	const method = "session/set_config_option"
 	s := g.s
 	s.mu.Lock()
@@ -374,31 +374,34 @@ func (g *generation) set(ctx context.Context, c chattransport.Choice, still func
 			return errors.New("the reply does not say what is set now")
 		}
 		g.logIgnored(options)
-		now := ""
+		var now chattransport.Facts
 		g.note(true, func(k *known) {
 			if c.Option == chattransport.OptionModel {
 				k.owner = c.Value
 			}
 			k.adopt(options)
-			now = current(k.facts, c.Option)
+			now = k.facts
 		})
 		return then(now)
 	})
 	return g.failed(method, err)
 }
 
-// setAtLaunch makes one choice before the session is handed over. If the agent
-// does not end up with it, the launch fails, so that no message can reach
-// another model or run in another mode.
-func (g *generation) setAtLaunch(ctx context.Context, c chattransport.Choice, then func() error) error {
-	return g.set(ctx, c, nil, func(now string) error {
-		switch now {
-		case c.Value:
-			return then()
-		case "":
-			return fmt.Errorf("%w: the provider does not say which %s it uses; chosen was %q", chattransport.ErrNotOffered, c.Option, c.Value)
+// setAtLaunch makes the last of these choices before the session is handed
+// over. If the agent does not end up with all of them, the launch fails, so that
+// no message can reach another model or run in another mode.
+func (g *generation) setAtLaunch(ctx context.Context, choices []chattransport.Choice, then func() error) error {
+	return g.set(ctx, choices[len(choices)-1], nil, func(facts chattransport.Facts) error {
+		for _, c := range choices {
+			switch now := current(facts, c.Option); now {
+			case c.Value:
+			case "":
+				return fmt.Errorf("%w: %s does not say which %s it uses; chosen was %q", chattransport.ErrNotOffered, g.s.options.Name, c.Option, c.Value)
+			default:
+				return fmt.Errorf("%w: %s uses %s %q; chosen was %q", chattransport.ErrNotOffered, g.s.options.Name, c.Option, now, c.Value)
+			}
 		}
-		return fmt.Errorf("%w: the provider uses %s %q; chosen was %q", chattransport.ErrNotOffered, c.Option, now, c.Value)
+		return then()
 	})
 }
 
@@ -433,12 +436,12 @@ func (s *Session) Configure(ctx context.Context, c chattransport.Choice) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		return !g.over
-	}, func(now string) error {
+	}, func(now chattransport.Facts) error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		// The next process must not go back to the choice before this one.
 		for i := range s.choices {
-			if s.choices[i].Option == c.Option && now == c.Value {
+			if s.choices[i].Option == c.Option && current(now, c.Option) == c.Value {
 				s.choices[i].Value = c.Value
 			}
 		}

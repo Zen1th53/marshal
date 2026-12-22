@@ -350,3 +350,38 @@ func TestAgyIsNotAvailableYet(t *testing.T) {
 		t.Fatalf("%v, %v", d, err)
 	}
 }
+
+func TestPicturesAndFilesInAMessage(t *testing.T) {
+	picture := chattransport.Attachment{Name: "a.png", MediaType: "image/png", Data: []byte{0xff, 0, 1}}
+	file := chattransport.Attachment{Name: "docs/a b.md", MediaType: "text/markdown", Data: []byte("# Hi\n")}
+	ctx := timeout(t, patience)
+	deliver := func(s *Session, id string, attachments ...chattransport.Attachment) error {
+		return s.Send(ctx, chattransport.Turn{ID: id, Text: "/plan look"}, chattransport.Delivery{Attachments: attachments})
+	}
+
+	a := newAgent(object{"promptCapabilities": object{"image": true, "embeddedContext": true}})
+	s := start(t, a)
+	if caps := s.Capabilities(); !caps.Pictures || !caps.EmbeddedFiles {
+		t.Fatalf("%+v", caps)
+	}
+	refused(t, deliver(s, "t1", chattransport.Attachment{Name: "a.bin", Data: []byte{0xff}}), chattransport.ErrUnsupported)
+	refused(t, deliver(s, "t1", chattransport.Attachment{MediaType: "image/png"}), chattransport.ErrRefused)
+	if err := deliver(s, "t1", picture, file, chattransport.Attachment{Data: []byte("x")}); err != nil {
+		t.Fatal(err)
+	}
+	sameJSON(t, a.params(t, "session/prompt"), `{"sessionId":"new-session","prompt":[{"type":"text","text":"/plan look"},
+		{"type":"image","mimeType":"image/png","data":"/wAB"},
+		{"type":"resource","resource":{"uri":"file:///project/docs/a%20b.md","mimeType":"text/markdown","text":"# Hi\n"}},
+		{"type":"resource","resource":{"uri":"file:///project/attachment-3","text":"x"}}]}`)
+
+	// What the agent does not advertise holds back the whole message, and the
+	// session stays free.
+	a = newAgent(canNone)
+	s = start(t, a)
+	refused(t, deliver(s, "t1", picture), chattransport.ErrUnsupported)
+	refused(t, deliver(s, "t1", file), chattransport.ErrUnsupported)
+	send(t, s, "t2")
+	if got := a.Received(); !slices.Equal(got, []string{"text of t2"}) {
+		t.Fatalf("the agent received %q", got)
+	}
+}

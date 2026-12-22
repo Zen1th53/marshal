@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -365,10 +367,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 	}
 	var hello struct {
 		Version int `json:"protocolVersion"`
-		Info    struct {
-			Version string `json:"version"`
-		} `json:"agentInfo"`
-		Agent struct {
+		Agent   struct {
 			Load     bool `json:"loadSession"`
 			Sessions struct {
 				Resume json.RawMessage `json:"resume"`
@@ -382,7 +381,19 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 		return fmt.Errorf("%w: %s speaks version %d of the protocol, Marshal version %d", chattransport.ErrUnqualified, name, hello.Version, protocolVersion)
 	}
 
-	version := chattransport.OneLine(hello.Info.Version, 80)
+	var more struct {
+		Info struct {
+			Version string `json:"version"`
+		} `json:"agentInfo"`
+		Agent struct {
+			Prompt struct {
+				Image    bool `json:"image"`
+				Embedded bool `json:"embeddedContext"`
+			} `json:"promptCapabilities"`
+		} `json:"agentCapabilities"`
+	}
+	_ = json.Unmarshal(raw, &more) // what cannot be read is not offered
+	version := chattransport.OneLine(more.Info.Version, 80)
 	if accept := g.s.options.Accept; accept != nil {
 		if err := accept(version); err != nil {
 			return fmt.Errorf("%w: %s: %w", chattransport.ErrUnqualified, name, err)
@@ -393,6 +404,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 	resume := !absent(hello.Agent.Sessions.Resume)
 	load := hello.Agent.Load && !g.s.options.ResumeOnly
 	caps := capabilities(resume || load)
+	caps.Pictures, caps.EmbeddedFiles = more.Agent.Prompt.Image, more.Agent.Prompt.Embedded
 	method := "session/new"
 	params := map[string]any{"cwd": session.Dir, "mcpServers": append([]MCPServer{}, g.s.options.MCPServers...)}
 	if session.SessionID == "" {
@@ -427,12 +439,12 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 	if err != nil {
 		return g.failed(method, err)
 	}
-	for i, choice := range choices {
+	for i := range choices {
 		then := func() error { return nil }
 		if i == len(choices)-1 {
 			then = handOver
 		}
-		if err := g.setAtLaunch(ctx, choice, then); err != nil {
+		if err := g.setAtLaunch(ctx, choices[:i+1], then); err != nil {
 			return err
 		}
 	}
@@ -585,12 +597,17 @@ func (s *Session) Send(ctx context.Context, t chattransport.Turn, how chattransp
 		s.mu.Unlock()
 		return err
 	}
+	prompt, err := s.promptLocked(t.Text, how.Attachments)
+	if err != nil {
+		s.mu.Unlock()
+		return err
+	}
 	g.running, g.sent = turn, false
 	s.mu.Unlock()
 
 	err = g.client.start(ctx, "session/prompt", map[string]any{
 		"sessionId": g.id,
-		"prompt":    []map[string]string{{"type": "text", "text": t.Text}},
+		"prompt":    prompt,
 	}, func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -609,6 +626,40 @@ func (s *Session) Send(ctx context.Context, t chattransport.Turn, how chattransp
 	}
 	s.mu.Unlock()
 	return chattransport.Refuse(err)
+}
+
+// promptLocked is the content of a message. The text comes first, because the
+// agent looks for a command at its beginning.
+func (s *Session) promptLocked(text string, attachments []chattransport.Attachment) ([]map[string]any, error) {
+	blocks := []map[string]any{{"type": "text", "text": text}}
+	for i, a := range attachments {
+		switch {
+		case a.Picture() && !s.caps.Pictures:
+			return nil, s.unsupported("a picture in a message")
+		case !a.Picture() && !s.caps.EmbeddedFiles:
+			return nil, s.unsupported("a file in a message")
+		case a.Picture() && len(a.Data) == 0:
+			return nil, chattransport.Refuse(errors.New("the picture is empty"))
+		case a.Picture():
+			blocks = append(blocks, map[string]any{"type": "image", "mimeType": a.MediaType, "data": a.Data}) // written as base64
+		case !utf8.Valid(a.Data):
+			return nil, s.unsupported("a file that is not text")
+		default:
+			name := a.Name
+			if name == "" {
+				name = fmt.Sprintf("attachment-%d", i+1)
+			}
+			if !filepath.IsAbs(name) {
+				name = filepath.Join(s.session.Dir, name)
+			}
+			file := map[string]string{"uri": (&url.URL{Scheme: "file", Path: filepath.ToSlash(name)}).String(), "text": string(a.Data)}
+			if a.MediaType != "" {
+				file["mimeType"] = a.MediaType
+			}
+			blocks = append(blocks, map[string]any{"type": "resource", "resource": file})
+		}
+	}
+	return blocks, nil
 }
 
 // turnEnded handles the reply to a prompt, which is the end of its turn.

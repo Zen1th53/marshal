@@ -154,7 +154,7 @@ func (d *Driver) Launch(ctx context.Context, req driver.Request) (*driver.Handle
 	runCtx, cancel := context.WithCancel(ctx)
 	r := &run{
 		req: req, cancel: cancel, manual: req.Manual && marshal.ManualSafeguardsOptional,
-		wire: &wire{inner: runner, model: strings.TrimSpace(req.Model), started: make(chan error, 1)},
+		wire: &wire{inner: runner, started: make(chan error, 1)},
 	}
 	r.command = provider + " (headless worker)"
 	if !r.manual {
@@ -165,7 +165,7 @@ func (d *Driver) Launch(ctx context.Context, req driver.Request) (*driver.Handle
 	h.SetCancel(cancel)
 	d.remember(h, r)
 
-	session := acp.New(acp.Options{Name: "OpenCode", Version: d.Version}, chattransport.DriverOptions{Runner: r.wire})
+	session := acp.New(acp.Options{Name: "OpenCode", Version: d.Version, Choices: choices(req.Model)}, chattransport.DriverOptions{Runner: r.wire})
 	go func() {
 		defer h.Complete()
 		defer cancel()
