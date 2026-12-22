@@ -142,7 +142,12 @@ export function createAttention(root, controller) {
     });
     head.append(element("h2", "", model.title), nav);
     const facts = element("div", "ca-facts");
-    for (const line of model.lines) if (line) facts.append(element("p", "", line));
+    let told;
+    function tell(lines) {
+      told = lines.join("\n");
+      facts.replaceChildren(...lines.map(line => element("p", "", line)));
+    }
+    tell(model.lines);
     if (model.lines.length) facts.tabIndex = 0;
     // Long facts are cut to keep the answers in view, and a button says so.
     const more = element("div", "ca-more");
@@ -210,6 +215,10 @@ export function createAttention(root, controller) {
         }
       });
       frame = next;
+      if (updated.lines.join("\n") !== told) {
+        tell(updated.lines);
+        measure();
+      }
       count.textContent = remaining;
       if (!remaining) nav.replaceChildren();
       else if (!nav.firstChild) nav.append(back, count, onward);
@@ -831,8 +840,13 @@ function selection(f, kind, review, controller) {
       if (c.op === "task/return") work(c, "Return", true, "n");
     }
   }
-  const identity = JSON.stringify([kind, f.console.mode, f.act?.card, subject, d?.revision, d?.binding,
-    d?.plan?.digest, title, lines, details?.scope, task?.result, diffs,
+  // Room and countdowns move while the question about a used-up Codex account
+  // waits. They change in place, so that they never take a click away. Its
+  // revision and its answers name the account. The Board's card ID follows the
+  // words, so it moves with them.
+  const moving = d?.kind === "codex-account";
+  const identity = JSON.stringify([kind, f.console.mode, moving ? null : f.act?.card, subject, d?.revision, d?.binding,
+    d?.plan?.digest, title, moving ? null : lines, details?.scope, task?.result, diffs,
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
   return {identity, key, title, lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }

@@ -55,6 +55,9 @@ type OperatorCodexState struct {
 	Label      string
 	Quotas     []usage.Quota
 	LastSwitch CodexSwitchNotice
+	// Card asks what to do about a used-up account; nil when nothing is asked,
+	// always in the governed edition.
+	Card *control.CodexCard `json:",omitempty"`
 }
 
 // CodexSwitchNotice lets detached terminals recognize a new Activity message.
@@ -63,7 +66,8 @@ type CodexSwitchNotice struct {
 }
 
 func (s *PollingService) operatorCodexStateLocked() OperatorCodexState {
-	state := OperatorCodexState{Home: s.codexActive, Quotas: s.quotaSnapshotLocked(), LastSwitch: s.codexLastSwitch}
+	card := s.codexCardLocked()
+	state := OperatorCodexState{Home: s.codexActive, Quotas: s.quotaSnapshotLocked(), LastSwitch: s.codexLastSwitch, Card: card}
 	if i := s.codexJobLocked(""); i >= 0 {
 		state.Label = s.quotaJobs[i].Label
 	}

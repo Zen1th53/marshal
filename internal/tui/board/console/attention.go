@@ -1,9 +1,14 @@
 package console
 
 import (
+	"cmp"
+	"fmt"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -283,4 +288,100 @@ func (a *Attention) options() []attentionOption {
 		out = append(out, *ret)
 	}
 	return out
+}
+
+// CodexAccountCard is the kind of the card about a used-up Codex account.
+const CodexAccountCard = "codex-account"
+
+// CodexAccountDecision is the question about a used-up Codex account, in the
+// words of both surfaces: each other Codex account with its room and reset
+// time, and the answers "Switch" and "Wait for reset". accounts are the
+// Board's, in their order. Figures move only in Lines and Summary, so a new
+// reading does not take a key press or a click from the owner; another
+// account on offer is another revision.
+func CodexAccountDecision(card control.CodexCard, accounts []vm.AccountRoom, now time.Time) vm.Decision {
+	from, to := "the account in use", "the other account"
+	var lines []vm.CardLine
+	for _, a := range accounts {
+		if a.Provider != "codex" {
+			continue
+		}
+		if a.Dispatch {
+			from = cmp.Or(a.Label, from)
+			continue
+		}
+		line := vm.CardLine{Label: strings.Join(slices.DeleteFunc([]string{a.Label, a.Plan}, func(s string) bool { return s == "" }), " · "),
+			Text: codexRoomText(a, now)}
+		if app.CodexAccountRef(a.Account) == card.Candidate.Label {
+			to = cmp.Or(a.Label, to)
+			if left := card.Candidate.Left; card.Model != "" && left != nil {
+				line.Text = fmt.Sprintf("%d%% left for %s · %s", *left, card.Model, line.Text)
+			}
+			line.Tone = vm.ToneInfo
+		}
+		lines = append(lines, line)
+	}
+	spent := "no limit left"
+	if left := card.Account.Left; left != nil && *left > 0 {
+		spent = fmt.Sprintf("too little limit left to work with (%d%%)", *left)
+	}
+	if card.Model != "" {
+		spent += " for " + card.Model
+	}
+	d := vm.Decision{
+		Kind:     CodexAccountCard,
+		Revision: CodexAccountCard + ":" + string(card.ID) + ":" + string(card.Candidate.Label),
+		Title:    "Switch the Codex account?",
+		Summary:  "Codex has " + spent + " on " + from + ".",
+		ChangedNote: "Switch: Codex work started from now on uses " + to + ", and work already running keeps its account. " +
+			"Wait: Marshal keeps " + from + ". Marshal never switches by itself.",
+		Lines:   lines,
+		Actions: []vm.Key{{Key: "⏎/y", Label: "Switch to " + to}, {Key: "n", Label: "Wait for reset"}},
+	}
+	if card.ResetsAt.After(now) {
+		d.Summary += " It resets " + codexReset(card.ResetsAt, now) + "."
+	}
+	return d
+}
+
+// codexRoomText is what the last reading says about an account. What it does
+// not say is called unknown.
+func codexRoomText(a vm.AccountRoom, now time.Time) string {
+	var parts []string
+	switch {
+	case a.State == vm.RoomAvailable:
+		parts = append(parts, "has room now")
+	case a.State == vm.RoomLimited && a.ReturnsAt.After(now):
+		parts = append(parts, "limit reached, back "+codexReset(a.ReturnsAt, now))
+	case a.State == vm.RoomLimited:
+		parts = append(parts, "limit reached, reset time unknown")
+	case a.Stale:
+		return "unknown: the last reading is old"
+	default:
+		parts = append(parts, "unknown: no new reading yet")
+	}
+	for _, w := range []struct {
+		name string
+		used int
+		at   time.Time
+	}{{"5h", a.Used5h, a.Reset5h}, {"weekly", a.UsedWk, a.ResetWk}} {
+		if w.used < 0 {
+			continue
+		}
+		text := fmt.Sprintf("%s %d%% used", w.name, w.used)
+		if w.at.After(now) {
+			text += ", resets " + codexReset(w.at, now)
+		}
+		parts = append(parts, text)
+	}
+	if n := a.ResetCredits; n != nil && *n == 1 {
+		parts = append(parts, "1 limit reset available")
+	} else if n != nil && *n > 1 {
+		parts = append(parts, fmt.Sprintf("%d limit resets available", *n))
+	}
+	return strings.Join(parts, " · ")
+}
+
+func codexReset(at, now time.Time) string {
+	return app.QuotaResetClock(at, now) + " (in " + vm.Left(at, now) + ")"
 }
