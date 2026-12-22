@@ -53,7 +53,7 @@ func TestWorkerGrantRules(t *testing.T) {
 			t.Fatal("unexpected agy write or deny rules")
 		}
 		c := grantRules(t, claudeWorkerArgs(r))
-		if !slices.Contains(c.Allow, "Read(/"+d+"/**)") || !slices.Contains(c.Allow, "Bash(php:*)") || !slices.Equal(c.Deny, append(marshal.ClaudeRootDenyRules(), "Edit(/"+d+"/**)", "Write(/"+d+"/**)")) {
+		if !slices.Contains(c.Allow, "Read(/"+d+"/**)") || !slices.Contains(c.Allow, "Bash(php:*)") || !slices.Equal(c.Deny, append(append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...), "Edit(/"+d+"/**)", "Write(/"+d+"/**)")) {
 			t.Fatal("unexpected Claude permissions")
 		}
 	}

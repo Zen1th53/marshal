@@ -42,6 +42,7 @@ func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
 		w.boardHits.set(nil)
 		return s.handFrame(cols, rows)
 	}
+	w.handNotDrawn()
 	chatW, boardW, _ := layout.SplitWidths(cols)
 	if !w.nativeChatShown() || w.diffViewer.IsOpen() || w.homeThread() != nil || chatW < 1 || boardW < 1 {
 		w.dock.docked.Store(false)
