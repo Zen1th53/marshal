@@ -17561,8 +17561,8 @@
     },
     {
       "path": "internal/tui/board/console/panels_render.go",
-      "sha256": "082106fe9f57b668312ee08272bd71666aec9ef2f1e3fe78f7d48a19b41c8a57",
-      "bytes": 8262
+      "sha256": "e1d950ea362498f3ba9aa240101e11b2efb94b42e173c28eb5e3c3dad99284bd",
+      "bytes": 8664
     },
     {
       "path": "internal/tui/board/console/panels_snapshot.go",
@@ -24086,8 +24086,8 @@
     },
     {
       "path": "internal/webboard/page/console-runs.js",
-      "sha256": "d93266e9900fd319f2022215293e83cb935f840857b975763c2acf2cd079a7a1",
-      "bytes": 25274
+      "sha256": "d3492ec6c4626ea17156841f5c3ada0fc70b761057c402d8552047e0880ecd56",
+      "bytes": 25392
     },
     {
       "path": "internal/webboard/page/console-settings-adapter.js",
