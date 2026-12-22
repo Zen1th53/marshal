@@ -3,7 +3,9 @@
 package tui
 
 import (
+	"errors"
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -62,7 +65,7 @@ func recordExists(path string) bool { _, err := os.Lstat(path); return err == ni
 func TestOldWorkersCardSaysWhatAndHowMuch(t *testing.T) {
 	w, _, files := oldWorkersWorkspace(t)
 	d, rev := shownOldWorkers(t, w)
-	if !strings.Contains(d.card.Summary, "2 workers") || !strings.Contains(d.card.Summary, " B.") || !strings.Contains(d.card.ChangedNote, "cannot be undone") || len(d.card.Lines) != 0 {
+	if !strings.Contains(d.card.Summary, "2 workers") || !regexp.MustCompile(` take \d[\d.]* K?B\.$`).MatchString(d.card.Summary) || !strings.Contains(d.card.ChangedNote, "cannot be undone") || len(d.card.Lines) != 0 {
 		t.Fatalf("card = %+v", d.card)
 	}
 	choices := decisionChoices(d)
@@ -71,7 +74,7 @@ func TestOldWorkersCardSaysWhatAndHowMuch(t *testing.T) {
 		t.Fatalf("choices = %+v", choices)
 	}
 	home := strings.Join(renderHome(boardVisual{theme: w.theme}, vm.Board{Decision: &d.card}, homePrimary{}, 110, 24), "\n")
-	for _, text := range []string{"Remove old worker records?", "y Remove them   n Keep   l Show the list", "chat"} {
+	for _, text := range []string{"Remove old worker records?", "y Remove them · n Keep · l Show the list", "chat"} {
 		if !strings.Contains(home, text) {
 			t.Errorf("Home does not say %q:\n%s", text, home)
 		}
@@ -195,7 +198,7 @@ func TestOldWorkersPartlyChanged(t *testing.T) {
 	if !recordExists(files["one"]) || recordExists(files["two"]) {
 		t.Errorf("one kept %v, two kept %v", recordExists(files["one"]), recordExists(files["two"]))
 	}
-	if s := oldWorkersReceipts(w); !strings.Contains(s, "Only a part of the old worker records was removed") {
+	if s := oldWorkersReceipts(w); !strings.Contains(s, "Not all old worker records were removed") {
 		t.Errorf("receipt = %s", s)
 	}
 	if d, _ := shownOldWorkers(t, w); !strings.Contains(d.card.Summary, "1 worker") {
@@ -209,5 +212,46 @@ func TestOldWorkersDoNotInterruptARun(t *testing.T) {
 	}
 	if !oldWorkersMayAsk(nil) || !oldWorkersMayAsk(&MarshalPanel{RunID: "run", run: marshal.Run{State: marshal.Closed}}) {
 		t.Error("never asks")
+	}
+}
+
+func TestOldWorkersReceiptOfAFailure(t *testing.T) {
+	disk := errors.New("remove old worker records: permission denied")
+	for _, c := range []struct {
+		freed int64
+		err   error
+		want  string
+	}{
+		{0, errors.Join(app.ErrWorkerRecordsChanged), "No old worker records were removed: they changed meanwhile and were left alone."},
+		{2000, errors.Join(app.ErrWorkerRecordsChanged), "Not all old worker records were removed (2.0 KB freed): the rest changed meanwhile and was left alone."},
+		// Some files of the entry may be gone, so it does not say none is.
+		{0, errors.Join(disk), "Not all old worker records were removed (0 B freed): remove old worker records: permission denied."},
+	} {
+		if got := oldWorkersFailure(c.freed, c.err); got != c.want {
+			t.Errorf("got  %s\nwant %s", got, c.want)
+		}
+	}
+}
+
+// The card of the run that just closed comes first; the question waits behind
+// it. A key from before the card was drawn answers nothing.
+func TestOldWorkersWaitBehindWhatNext(t *testing.T) {
+	w, _, _ := oldWorkersWorkspace(t)
+	w.openNextCard(boardmodel.RunHead{ID: "one", Done: 1, Total: 1}, false)
+	if d, ok := w.v2HomeDecisionNow(time.Now()); !ok || d.kind != decisionNext {
+		t.Fatalf("first card = %+v", d.card)
+	}
+	q := w.attentionQueue()
+	if len(q.items) != 2 || q.items[1].Card.Kind != decisionOldWorkers {
+		t.Fatalf("queue = %+v", q.items)
+	}
+	w.dismissV2Card("next:one")
+	_, rev := shownOldWorkers(t, w)
+	w.boardUI.decisionRev, w.boardUI.homeYesAt = rev, time.Now()
+	if !w.handleHomeKey(KeyEvent{Type: KeyRune, Rune: 'n', At: time.Now().Add(-time.Second)}) {
+		t.Error("the early key went elsewhere")
+	}
+	if _, ok := w.oldWorkersNow(); !ok || w.typing.settle != nil {
+		t.Error("an early key was taken as an answer")
 	}
 }

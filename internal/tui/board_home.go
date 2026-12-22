@@ -892,7 +892,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		for _, k := range d.Actions {
 			actions = append(actions, k.Key+" "+k.Label)
 		}
-		line := strings.Join(actions, "   ")
+		line := strings.Join(actions, " · ")
 		if v.chatKeys {
 			line = "F11 to the Board, then " + line
 		}
@@ -1108,7 +1108,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 	}
 	if rev := w.boardUI.decisionRev; strings.HasPrefix(rev, decisionOldWorkers+":") {
-		if w.handleOldWorkersKey(event, rev) {
+		// A key pressed before the card was drawn is not for it.
+		early := !event.At.IsZero() && event.At.Before(w.boardUI.homeYesAt)
+		if early && event.Type == KeyRune && oldWorkersChoice(string(event.Rune)) != "" || w.handleOldWorkersKey(event, rev) {
 			return true
 		}
 	} else if rev != "" && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {

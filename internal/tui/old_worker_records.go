@@ -245,12 +245,14 @@ func (w *Workspace) decideOldWorkers(revision, choice string) (string, error) {
 }
 
 func oldWorkersFailure(freed int64, err error) string {
-	text := "No old worker records were removed: "
-	if freed > 0 {
-		text = "Only a part of the old worker records was removed, " + decimalSize(uint64(freed)) + " freed: "
-	}
+	// An entry that failed halfway counts as nothing freed, so only a changed
+	// list proves that nothing at all was removed.
+	why := strings.TrimRight(firstLine(err.Error()), ".")
 	if errors.Is(err, app.ErrWorkerRecordsChanged) {
-		return text + "the rest changed meanwhile and was left alone."
+		if freed == 0 && err.Error() == app.ErrWorkerRecordsChanged.Error() {
+			return "No old worker records were removed: they changed meanwhile and were left alone."
+		}
+		why = "the rest changed meanwhile and was left alone"
 	}
-	return text + strings.TrimRight(firstLine(err.Error()), ".") + "."
+	return fmt.Sprintf("Not all old worker records were removed (%s freed): %s.", decimalSize(uint64(max(0, freed))), why)
 }
