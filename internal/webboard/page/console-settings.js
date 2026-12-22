@@ -6,6 +6,10 @@
 // The retained router owns Memory, report preview, explicit Send and Back.
 const displayKey = "console-display";
 
+function hasValue(value) {
+  return value != null && String(value).trim() !== "";
+}
+
 function settingsRows(frame, host) {
   const actions = frame.settingsActions || {};
   const source = frame.settings?.rows || [];
@@ -29,7 +33,15 @@ function settingsRows(frame, host) {
     const values = dots ? ["on", "off"] : cap?.values || [];
     const writable = cap?.token && host.submit && (!claude || values.length);
     const lock = row.lockedReason || (writable ? "" : "Read only on this Board.");
-    return {row, cap, lock, facts, values, dots, claude, label: meta?.label || row.key,
+    const value = hasValue(row.value) ? row.value : row.effective;
+    const current = hasValue(value) ? value : "Unknown";
+    // The Board's read-only fallback explains editing, not a missing value.
+    let reason = "";
+    if (/^(unknown|not available)$/i.test(String(current).trim())) {
+      reason = row.lockedReason?.trim() || facts.reason?.trim() ||
+        (hasValue(value) ? "No reason provided." : "No value reported.");
+    }
+    return {row, cap, lock, facts, values, dots, claude, current, reason, label: meta?.label || row.key,
       help: facts.reason || row.help || meta?.help, project: actions.projectId,
       display: dots ? display : null};
   });
@@ -220,16 +232,16 @@ export function mountConsoleSettings(root, host) {
         }
       });
       b.setAttribute("aria-pressed", String(entry === item));
-      add(b, "code", entry.row.value || entry.row.effective || "Unknown");
+      add(b, "code", entry.current);
+      if (entry.reason) add(b, "span", entry.reason, "cs-reason");
     }
     if (host.editStatus) button(nav, "Status line", "status-line", host.editStatus);
     nav.scrollTop = top;
     const panel = add(wrap, "section", null, "cs-detail");
-    const {row, label, facts, lock} = item;
+    const {row, label, facts, lock, current} = item;
     const heading = add(panel, "h2", label);
     heading.tabIndex = -1;
     heading.dataset.focus = "detail";
-    const current = row.value || row.effective || "Unknown";
     const lead = facts.overridden ? "You chose " + current + "." :
       facts.pick === current ? "Marshal chose " + current + "." : "Current choice · " + current;
     add(panel, "p", [lead, facts.pick && facts.pick !== current ? "Marshal’s pick · " + facts.pick : "",
@@ -237,8 +249,9 @@ export function mountConsoleSettings(root, host) {
     if (item.claude) add(panel, "p", "Marshal reads your Claude sign-in token only to show limits. Access is read-only.");
     add(panel, "p", ["Source · " + (row.source || "Unknown"), "Scope · " + (row.scope || "Unknown"),
       facts.age, row.applies, row.ownerOnly && "Owner only"].filter(Boolean).join(" / "), "cs-meta");
-    if (row.effective || row.next) add(panel, "p", [row.effective && "Effective · " + row.effective,
-      row.next && "Next · " + row.next].filter(Boolean).join(" / "));
+    if (hasValue(row.effective) || hasValue(row.next)) add(panel, "p", [
+      hasValue(row.effective) && "Effective · " + row.effective,
+      hasValue(row.next) && "Next · " + row.next].filter(Boolean).join(" / "));
     if (item.cap?.warning) add(panel, "p", item.cap.warning);
     if (lock) add(panel, "p", "Locked · " + lock);
     else if (item.values.length) cards(panel, item);
