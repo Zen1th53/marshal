@@ -1,0 +1,465 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/projectid"
+)
+
+// stopContinueRun drives one Auto goal of two tasks through the canonical
+// engine. The worker of task convert blocks in its turn until the owner's
+// Stop interrupts it, as often as blocked says, and then finishes the task.
+type stopContinueRun struct {
+	t       *testing.T
+	ctx     context.Context
+	s       *MarshalService
+	runtime *Runtime
+	id      string
+	midTurn chan string
+	blocked atomic.Int32
+	turns   sync.Map
+	mu      sync.Mutex
+	held    bool
+	changed chan struct{}
+	cancel  context.CancelFunc
+	done    chan stopContinueResult
+}
+
+type stopContinueResult struct {
+	run marshal.Run
+	err error
+}
+
+func newStopContinueRun(t *testing.T, stops int) *stopContinueRun {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
+	t.Cleanup(cancel)
+	fixture, _ := marshalFixture(t, 1)
+	runtime := requiredProcess05TestRuntime(t, fixture)
+	ctx = requiredTestOwnerContext(t, runtime, ctx)
+	projectRecord, err := runtime.Store().Project(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	projectID := requiredProcess05TestProjectID(runtime, projectRecord.ID)
+	goal := planGoal()
+	goal.ID, goal.SessionID, goal.ProjectID = "GOAL-stop-continue", "SESSION-stop-continue", projectID
+	goal.SuccessCriteria = []string{"convert.txt exists", "tests.txt exists"}
+	if err = runtime.Store().SaveGoalContract(ctx, goal, 0); err != nil {
+		t.Fatal(err)
+	}
+	request := requiredProcess05PlanRequest(planCreateRequest())
+	if isExtremeBuild {
+		request.Mode = plan.ModeUltra
+	}
+	request.SessionID, request.ProjectID = goal.SessionID, projectid.ID(projectID)
+	request.Tasks = []plan.Task{
+		{ID: "convert", Title: "convert the notes", Mutating: true, Weight: 1, Paths: []string{"convert.txt"}, Criteria: []string{"convert.txt exists"}, Instructions: "Write convert.txt"},
+		{ID: "tests", Title: "add the tests", Mutating: true, Weight: 1, Paths: []string{"tests.txt"}, Criteria: []string{"tests.txt exists"}, Instructions: "Write tests.txt"},
+	}
+	p, err := runtime.Plans().Create(ctx, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Checks = map[string][]string{"convert": {"test -f convert.txt"}, "tests": {"test -f tests.txt"}}
+	if err = runtime.Store().SavePlan(ctx, p, p.Version); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = runtime.Plans().Approve(ctx, projectid.ID(projectID)); err != nil {
+		t.Fatal(err)
+	}
+	r := &stopContinueRun{t: t, ctx: ctx, runtime: runtime, id: "RUN-stop-continue", midTurn: make(chan string, 1), changed: make(chan struct{})}
+	r.blocked.Store(int32(stops))
+	requiredRegisterProcess05TestHarness(t, runtime, "codex", func(turn context.Context, task execution.TaskExecution, _ execution.ConstraintPackage, worktree string) (execution.TaskResult, error) {
+		count, _ := r.turns.LoadOrStore(task.TaskID, new(atomic.Int32))
+		count.(*atomic.Int32).Add(1)
+		trap, err := runtime.armHoneypot(worktree)
+		if err != nil {
+			return execution.TaskResult{}, err
+		}
+		t.Cleanup(func() { _ = trap.Close() })
+		if task.TaskID == "convert" && r.blocked.Add(-1) >= 0 {
+			// The worker has half-written work when the owner stops it.
+			if err := os.WriteFile(filepath.Join(worktree, "convert.txt"), []byte("half\n"), 0600); err != nil {
+				return execution.TaskResult{}, err
+			}
+			r.midTurn <- worktree
+			<-turn.Done()
+			return execution.TaskResult{TaskID: task.TaskID}, turn.Err()
+		}
+		if err := os.WriteFile(filepath.Join(worktree, task.TaskID+".txt"), []byte("done\n"), 0600); err != nil {
+			return execution.TaskResult{}, err
+		}
+		return execution.TaskResult{TaskID: task.TaskID, Success: true}, nil
+	})
+	s, err := runtime.MarshalWired(MarshalWiring{Provider: "codex", Approver: func(context.Context, string, string) (string, error) { return "operator", nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.GateState = fixture.GateState
+	s.ModelProvider = "review-test"
+	s.Model = marshalFakeModel{review: marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "marshal"}}
+	s.GovernedCheck = fixtureCheckRunner
+	s.InstalledVersion = installedCLIVersion
+	strongFixtureProviders(t, runtime, s, "codex")
+	s.GovernedDrivers = map[string]driver.Driver{"codex": driver.Governed{Provider: "codex", Run: runtime.marshalProcess05Run(s)}}
+	s.CrossReview = func(_ context.Context, task marshal.Task, _ marshal.HandIn, _ marshal.Control) (marshal.Review, string, error) {
+		return marshal.Review{ArchitectureVerdict: "conforms", Verdict: marshal.VerdictAccept, Reviewer: "second", EvidenceRefs: []string{"check:" + task.Checks[0].Command}}, "review-test", nil
+	}
+	s.Verify = fixture.Verify
+	s.VerifierProvider = fixtureVerifierProvider(runtime, "verifier-test")
+	// The terminal's hold: while the run is stopped nothing new launches.
+	s.HeldTask = func(string, string) bool { r.mu.Lock(); defer r.mu.Unlock(); return r.held }
+	s.HoldChanged = func() <-chan struct{} { r.mu.Lock(); defer r.mu.Unlock(); return r.changed }
+	r.s = s
+	if _, err = s.BindApprovedPlan(ctx, r.id); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func (r *stopContinueRun) hold(on bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.held = on
+	close(r.changed)
+	r.changed = make(chan struct{})
+}
+
+// start executes the run in the background, granting each task approval.
+func (r *stopContinueRun) start() {
+	ctx, cancel := context.WithCancel(r.ctx)
+	r.cancel, r.done = cancel, make(chan stopContinueResult, 1)
+	done := r.done
+	go func() {
+		run, err := r.execute(ctx)
+		done <- stopContinueResult{run, err}
+	}()
+}
+
+func (r *stopContinueRun) execute(ctx context.Context) (marshal.Run, error) {
+	service := r.runtime.Execution()
+	for {
+		run, err := executeUntilOwnerCard(ctx, r.s, r.id, func(marshal.Task, BriefContext) string { return "do the approved task" })
+		if err != nil || run.State != marshal.AwaitingUser || run.Pause == nil || run.Pause.Code != marshal.CodeApprovalWait {
+			return run, err
+		}
+		runs, err := service.ListRuns(ctx)
+		if err != nil {
+			return run, err
+		}
+		for _, part := range runs {
+			for _, task := range part.Tasks {
+				if task.State != execution.TaskNeedsApproval {
+					continue
+				}
+				if err = service.Approve(ctx, task.ApprovalID, "operator", "approve the exact task"); err != nil {
+					return run, err
+				}
+			}
+		}
+		if _, err = r.s.Resume(ctx, r.id); err != nil {
+			return run, err
+		}
+	}
+}
+
+func (r *stopContinueRun) waitMidTurn() string {
+	r.t.Helper()
+	select {
+	case worktree := <-r.midTurn:
+		return worktree
+	case got := <-r.done:
+		r.t.Fatalf("the run ended before convert's worker started: %s %+v %v", got.run.State, got.run.Pause, got.err)
+	case <-time.After(30 * time.Second):
+		r.t.Fatal("convert's worker did not start")
+	}
+	return ""
+}
+
+// parts is the run's canonical execution: its root and, by task, its lanes.
+func (r *stopContinueRun) parts() (execution.ExecutionRun, map[string]execution.ExecutionRun) {
+	r.t.Helper()
+	run, _, err := r.s.load(r.ctx, r.id)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	parts, err := r.runtime.process05Runs(r.ctx, run)
+	if err != nil || len(parts) == 0 {
+		r.t.Fatalf("no canonical execution: %v", err)
+	}
+	lanes := map[string]execution.ExecutionRun{}
+	for _, lane := range parts[1:] {
+		lanes[lane.LaneTaskID] = lane
+	}
+	return parts[0], lanes
+}
+
+func (r *stopContinueRun) task(id string) marshal.Task {
+	r.t.Helper()
+	run, _, err := r.s.load(r.ctx, r.id)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return run.Tasks[taskIndex(run, id)]
+}
+
+func (r *stopContinueRun) wait(what string, ok func() bool) {
+	r.t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); !ok(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("timed out: %s", what)
+		}
+	}
+}
+
+// stop is the owner's Stop: the execution is interrupted, which fences new
+// work and ends the worker's turn. collected leaves the run's collector alive
+// so that it records the stop; otherwise it is cancelled with the worker.
+func (r *stopContinueRun) stop(collected bool) {
+	r.t.Helper()
+	r.hold(true)
+	if !collected {
+		r.cancel()
+	}
+	root, _ := r.parts()
+	engine := r.runtime.Execution().Engine()
+	r.wait("Stop was not recorded", func() bool {
+		root, _ = r.parts()
+		_, err := engine.ControlRun(r.ctx, root.RunID, "interrupt", root.Version)
+		if err != nil && !errors.Is(err, execution.ErrRunConflict) {
+			r.t.Fatal(err)
+		}
+		return err == nil
+	})
+	if collected {
+		r.wait("the stopped task was not collected", func() bool { return r.task("convert").State == marshal.Queued })
+		r.cancel()
+	}
+	select {
+	case <-r.done:
+	case <-time.After(30 * time.Second):
+		r.t.Fatal("the run did not stop")
+	}
+	r.wait("the worker did not stop", func() bool { return !engine.IsExecuting(root.RunID) })
+}
+
+// resumeParts resumes each part of the execution Stop left paused, as
+// Continue does.
+func (r *stopContinueRun) resumeParts() {
+	r.t.Helper()
+	root, lanes := r.parts()
+	engine := r.runtime.Execution().Engine()
+	for _, part := range append([]execution.ExecutionRun{root}, mapValues(lanes)...) {
+		if !part.StoppedByOperator || part.State != execution.RunPaused {
+			continue
+		}
+		if _, err := engine.ControlRun(r.ctx, part.RunID, "resume", part.Version); err != nil {
+			r.t.Fatalf("resume %s: %v", part.RunID, err)
+		}
+	}
+	r.hold(false)
+}
+
+func mapValues(m map[string]execution.ExecutionRun) []execution.ExecutionRun {
+	out := make([]execution.ExecutionRun, 0, len(m))
+	for _, v := range m {
+		out = append(out, v)
+	}
+	return out
+}
+
+// carryOn is the owner's Continue after resumeParts.
+func (r *stopContinueRun) carryOn() {
+	r.t.Helper()
+	run, err := r.s.Resume(r.ctx, r.id)
+	if err != nil || run.State == marshal.AwaitingUser {
+		r.t.Fatalf("Continue did not resume the run: %s %+v %v", run.State, run.Pause, err)
+	}
+	r.start()
+}
+
+// finish waits for the run to reach its delivery with both tasks merged and
+// nothing counted against the stopped one.
+func (r *stopContinueRun) finish() marshal.Run {
+	r.t.Helper()
+	var got stopContinueResult
+	select {
+	case got = <-r.done:
+	case <-time.After(90 * time.Second):
+		r.t.Fatal("the continued run did not finish")
+	}
+	if got.err != nil || got.run.State != marshal.Verifying && got.run.State != marshal.Closed || got.run.Pause != nil {
+		r.t.Fatalf("the continued run ended %s %+v: %v", got.run.State, got.run.Pause, got.err)
+	}
+	for _, task := range got.run.Tasks {
+		if task.State != marshal.Merged || len(task.ReturnsByAgent) != 0 {
+			r.t.Fatalf("task %s ended %s (returns %v)", task.PlanTaskID, task.State, task.ReturnsByAgent)
+		}
+	}
+	return got.run
+}
+
+func (r *stopContinueRun) turnsOf(task string) int32 {
+	count, ok := r.turns.Load(task)
+	if !ok {
+		return 0
+	}
+	return count.(*atomic.Int32).Load()
+}
+
+// The owner stops the run while a worker builds and then continues: the
+// stopped task starts again and the goal is finished, however often he does
+// it. A stop is his own order, so it uses up no retry of the task, and the
+// stopped worker's half-written work stays where it was.
+func TestStopDuringBuildThenContinueFinishesTheRun(t *testing.T) {
+	// More stops than any automatic retry limit allows.
+	const stops = 8
+	r := newStopContinueRun(t, stops)
+	r.start()
+	kept := map[string]bool{}
+	for i := range stops {
+		kept[r.waitMidTurn()] = true
+		if i == 0 && isExtremeBuild {
+			// Its sibling is finished: Continue merges it and the base moves on.
+			r.wait("tests was not accepted", func() bool { s := r.task("tests").State; return s == marshal.Accepted || s == marshal.Merged })
+		}
+		r.stop(false)
+		if state := r.task("convert").State; state != marshal.Dispatched {
+			t.Fatalf("stop %d left convert %s, want the uncollected attempt", i+1, state)
+		}
+		r.resumeParts()
+		r.carryOn()
+	}
+	r.finish()
+	if turns := r.turnsOf("convert"); turns != stops+1 {
+		t.Fatalf("convert ran %d turns, want %d", turns, stops+1)
+	}
+	if convert := r.task("convert"); convert.AutomaticFreshRetries != 0 || infraRetryRounds(marshal.Run{Tasks: []marshal.Task{convert}}) != 0 {
+		t.Fatalf("the owner's stops used up automatic retries: %+v", convert)
+	}
+	for worktree := range kept {
+		if body, err := os.ReadFile(filepath.Join(worktree, "convert.txt")); err != nil || string(body) != "half\n" {
+			t.Fatalf("the stopped work in %s is gone: %q %v", worktree, body, err)
+		}
+	}
+	decisions, err := r.s.Store.MarshalDecisions(r.ctx, r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := 0
+	for _, ev := range decisions {
+		summary, _ := ev.Data["summary"].(string)
+		if strings.Contains(summary, "when Marshal stopped") {
+			t.Fatalf("the owner's stop reads as Marshal stopping: %q", summary)
+		}
+		if ev.Type == events.EventTypeMarshalTaskReturned && ev.Data["counted"] == false && strings.Contains(summary, "You stopped this task's worker") {
+			said++
+		}
+	}
+	if said != stops {
+		t.Fatalf("%d of %d continued stops are recorded", said, stops)
+	}
+}
+
+// The run's collector can also record the stop itself before Continue: the
+// task then waits in its queue and continues just the same.
+func TestStopCollectedBeforeContinueFinishesTheRun(t *testing.T) {
+	r := newStopContinueRun(t, 1)
+	r.start()
+	r.waitMidTurn()
+	r.stop(true)
+	r.resumeParts()
+	r.carryOn()
+	r.finish()
+	if turns := r.turnsOf("convert"); turns != 2 {
+		t.Fatalf("convert ran %d turns, want 2", turns)
+	}
+}
+
+// A run that an older version left stuck works again: its stopped attempt was
+// made ready by Continue, the next one was refused, and the task was parked
+// with its automatic retries used up. The owner's retry starts it again,
+// whether or not the root execution is still running.
+func TestRetryStartsATaskAnOlderContinueLeftStuck(t *testing.T) {
+	if !isExtremeBuild {
+		t.Skip("only parallel task lanes were left this way")
+	}
+	r := newStopContinueRun(t, 1)
+	r.start()
+	r.waitMidTurn()
+	r.stop(false)
+	r.resumeParts()
+	run, rev, err := r.s.load(r.ctx, r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := taskIndex(run, "convert")
+	run.Operation = nil
+	run.Tasks[i].LaneReworkBase++
+	run.Tasks[i].AutomaticFreshRetries = 2
+	run.Tasks[i].LaunchKey = ""
+	run.Tasks[i].State = marshal.Escalated
+	run.Tasks[i].EscalationReason = laneAdmissionEscalation + ": previous task lane attempt is READY"
+	run.State = marshal.Dispatching
+	if err = r.s.save(r.ctx, r.id, run, rev); err != nil {
+		t.Fatal(err)
+	}
+	if err = r.s.RetryTask(r.ctx, r.id, "convert", true); err != nil {
+		t.Fatal(err)
+	}
+	r.carryOn()
+	r.finish()
+}
+
+// Closing a stopped run never names a branch that does not exist, and says
+// where the stopped worker's files are.
+func TestCloseAfterStopNamesOnlyWorkThatExists(t *testing.T) {
+	r := newStopContinueRun(t, 1)
+	r.start()
+	kept := r.waitMidTurn()
+	if isExtremeBuild {
+		r.wait("tests was not accepted", func() bool { s := r.task("tests").State; return s == marshal.Accepted || s == marshal.Merged })
+	}
+	r.stop(false)
+	closed, err := r.s.CloseUndeliveredDetail(r.ctx, r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if closed.Integration != "" {
+		if _, err := gitMarshal(r.ctx, r.s.Repository, "rev-parse", "--verify", "refs/heads/"+closed.Integration); err != nil {
+			t.Fatalf("the close names %s, which does not exist", closed.Integration)
+		}
+	}
+	decisions, err := r.s.Store.MarshalDecisions(r.ctx, r.id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range decisions {
+		if ev.Data["reason"] != OwnerClosedReason {
+			continue
+		}
+		summary, _ := ev.Data["summary"].(string)
+		if !strings.Contains(summary, filepath.Base(kept)) {
+			t.Fatalf("the close does not say where the stopped work is (%s): %q", filepath.Base(kept), summary)
+		}
+		if branch, _ := ev.Data["integration_branch"].(string); branch != closed.Integration {
+			t.Fatalf("the record names %q, the close %q", branch, closed.Integration)
+		}
+		return
+	}
+	t.Fatal("the close is not recorded")
+}
