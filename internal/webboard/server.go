@@ -20,6 +20,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/browser"
 )
 
 // Source builds one Board frame. The server calls it on its own goroutines,
@@ -192,6 +193,7 @@ func start(addr, token string, source Source, sink Sink) (*Server, error) {
 		defer close(s.done)
 		_ = s.http.Serve(ln)
 	}()
+	browser.SweepLaunchers()
 	return s, nil
 }
 
@@ -219,6 +221,7 @@ func (s *Server) Close() {
 		}
 		_ = s.listener.Close()
 		<-s.done
+		browser.ForgetBoard(s.linkBase())
 		if joined != nil {
 			timer := time.NewTimer(closeJoinWait)
 			defer timer.Stop()
@@ -281,7 +284,7 @@ func (s *Server) Link() (string, error) {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
 	if s.demo {
-		return "http://" + s.addr + "/?t=" + s.token, nil
+		return s.linkURL(s.token), nil
 	}
 	link, err := randomToken(32)
 	if err != nil {
@@ -290,8 +293,13 @@ func (s *Server) Link() (string, error) {
 	now := time.Now()
 	s.makeLinkRoom(now)
 	s.links[link] = now.Add(LinkLifetime)
-	return "http://" + s.addr + "/?t=" + link, nil
+	browser.SweepLaunchersLater()
+	return s.linkURL(link), nil
 }
+
+func (s *Server) linkBase() string { return "http://" + s.addr + "/" }
+
+func (s *Server) linkURL(secret string) string { return s.linkBase() + "?t=" + secret }
 
 // LinkUnspent lets a terminal card replace a displayed link after use.
 func (s *Server) LinkUnspent(raw string) bool {
@@ -444,6 +452,8 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	token := s.token
 	s.tokenMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]string{"session": token})
+	// The app window's launcher page has done its work.
+	go browser.ForgetLink(s.linkURL(presented))
 }
 
 // hostAllowed is the DNS-rebinding guard: the Host header must name this

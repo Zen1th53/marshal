@@ -12,7 +12,10 @@ import (
 	"time"
 )
 
-const testLink = "http://127.0.0.1:12345/?t=fixture-board-key#architecture"
+const (
+	testKey  = "fixture-board-key"
+	testLink = "http://127.0.0.1:12345/?t=" + testKey + "#architecture"
+)
 
 // standIns points OpenApp at a temporary folder with no browser in it and
 // records the links that fall back to a tab. No test here reaches a real
@@ -22,11 +25,13 @@ func standIns(t *testing.T, system string) (dir string, tabs *[]string) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in browsers are shell scripts")
 	}
-	oldPlatform, oldBrowsers, oldMac, oldTab, oldWait := platform, appBrowsers, macOpen, openInTab, openWait
+	oldPlatform, oldBrowsers, oldMac, oldSnap, oldTab, oldWait := platform, appBrowsers, macOpen, snapChromium, openInTab, openWait
 	t.Cleanup(func() {
-		platform, appBrowsers, macOpen, openInTab, openWait = oldPlatform, oldBrowsers, oldMac, oldTab, oldWait
+		platform, appBrowsers, macOpen, snapChromium, openInTab, openWait = oldPlatform, oldBrowsers, oldMac, oldSnap, oldTab, oldWait
 	})
 	dir, tabs = t.TempDir(), new([]string)
+	privateHome(t)
+	snapChromium = filepath.Join(dir, oldSnap)
 	moved := map[string][]string{}
 	for name, paths := range oldBrowsers {
 		for _, path := range paths {
@@ -38,6 +43,33 @@ func standIns(t *testing.T, system string) (dir string, tabs *[]string) {
 	t.Setenv("MARSHAL_WEB_OPEN", "")
 	t.Setenv("DISPLAY", ":0")
 	return dir, tabs
+}
+
+// privateHome gives the test its own cache folder and returns the folder the
+// launcher pages go to, which does not exist yet.
+func privateHome(t *testing.T) string {
+	t.Helper()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CACHE_HOME", "")
+	dir, err := launcherDir()
+	if err != nil || !strings.HasPrefix(dir, home) {
+		t.Fatalf("launcher folder %q, error %v", dir, err)
+	}
+	return dir
+}
+
+func launcherFiles(t *testing.T) []string {
+	t.Helper()
+	dir, err := launcherDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*"))
+	return files
 }
 
 // standIn writes a command that records its arguments, one per line, and then
@@ -73,7 +105,7 @@ func TestOpenAppPrefersChromeThenEdgeBraveChromium(t *testing.T) {
 			"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
 			"/Applications/Chromium.app/Contents/MacOS/Chromium",
 		},
-		"linux": {"/usr/bin/google-chrome", "/usr/bin/microsoft-edge", "/usr/bin/brave-browser", "/usr/bin/chromium"},
+		"linux": {"/usr/bin/google-chrome", "/usr/bin/microsoft-edge", "/usr/bin/brave-browser", "/usr/bin/chromium", "/usr/bin/chromium-browser"},
 	} {
 		t.Run(system, func(t *testing.T) {
 			dir, _ := standIns(t, system)
@@ -83,50 +115,73 @@ func TestOpenAppPrefersChromeThenEdgeBraveChromium(t *testing.T) {
 			// Remove the first choice each time; the next one takes over.
 			for _, path := range paths {
 				path = filepath.Join(dir, path)
-				wantCommand, wantArgs := path, []string{"--app=" + testLink}
-				if system == "darwin" {
-					bundle, _, _ := strings.Cut(path, "/Contents/")
-					wantCommand, wantArgs = macOpen, []string{"-n", "-a", bundle, "--args", "--app=" + testLink}
-				}
-				if command, args := appOpener(testLink); command != wantCommand || !reflect.DeepEqual(args, wantArgs) {
-					t.Fatalf("got %q %q, want %q %q", command, args, wantCommand, wantArgs)
+				if got := appBrowser(testLink); got != path {
+					t.Fatalf("got %q, want %q", got, path)
 				}
 				if err := os.Remove(path); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if command, _ := appOpener(testLink); command != "" {
-				t.Fatalf("no browser left, got %q", command)
+			if got := appBrowser(testLink); got != "" {
+				t.Fatalf("no browser left, got %q", got)
 			}
 		})
 	}
 }
 
-func TestOpenAppPassesExactArguments(t *testing.T) {
-	t.Run("linux", func(t *testing.T) {
-		dir, tabs := standIns(t, "linux")
-		chrome := filepath.Join(dir, "/usr/bin/google-chrome")
-		standIn(t, chrome, "")
-		if err := OpenApp(t.Context(), testLink); err != nil {
-			t.Fatal(err)
+// Every browser Marshal knows, on both systems, is really started here: it gets
+// the exact arguments, the key is in none of them, and the page it is given
+// leads to the link.
+func TestOpenAppNeverPassesTheKeyAsAnArgument(t *testing.T) {
+	for system, paths := range appBrowsers {
+		for _, path := range paths {
+			t.Run(system+path, func(t *testing.T) {
+				dir, tabs := standIns(t, system)
+				program, want := filepath.Join(dir, path), []string(nil)
+				standIn(t, program, "")
+				if system == "darwin" {
+					bundle, _, _ := strings.Cut(program, "/Contents/")
+					program, want = macOpen, []string{"-n", "-a", bundle, "--args"}
+					standIn(t, macOpen, "")
+				}
+				folder, _ := launcherDir()
+				page := filepath.Join(folder, "board.html")
+				want = append(want, "--app="+fileURL(page))
+				if err := OpenApp(t.Context(), testLink); err != nil {
+					t.Fatal(err)
+				}
+				got := received(t, program)
+				if !reflect.DeepEqual(got, want) || len(*tabs) != 0 {
+					t.Fatalf("arguments %q, want %q, tabs %q", got, want, *tabs)
+				}
+				if all := strings.Join(got, " "); strings.Contains(all, testKey) || strings.Contains(all, "12345") {
+					t.Fatalf("the link is in the arguments: %q", got)
+				}
+				if data, err := os.ReadFile(page); err != nil || string(data) != launcherPage(testLink) {
+					t.Fatalf("page %q, error %v", data, err)
+				}
+			})
 		}
-		if got := received(t, chrome); !reflect.DeepEqual(got, []string{"--app=" + testLink}) || len(*tabs) != 0 {
-			t.Fatalf("arguments %q, tabs %q", got, *tabs)
+	}
+}
+
+// A snap or flatpak browser cannot read the launcher page, so it is not used,
+// not even through the script Ubuntu installs as chromium-browser.
+func TestOpenAppLeavesSandboxedBrowsersToTheTab(t *testing.T) {
+	for _, paths := range appBrowsers {
+		for _, path := range paths {
+			if strings.Contains(path, "/snap/") || strings.Contains(path, "/flatpak/") {
+				t.Errorf("%q cannot read the launcher page", path)
+			}
 		}
-	})
-	t.Run("darwin", func(t *testing.T) {
-		dir, tabs := standIns(t, "darwin")
-		chrome := filepath.Join(dir, "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
-		standIn(t, chrome, "")
-		standIn(t, macOpen, "")
-		if err := OpenApp(t.Context(), testLink); err != nil {
-			t.Fatal(err)
-		}
-		want := []string{"-n", "-a", filepath.Join(dir, "/Applications/Google Chrome.app"), "--args", "--app=" + testLink}
-		if got := received(t, macOpen); !reflect.DeepEqual(got, want) || received(t, chrome) != nil || len(*tabs) != 0 {
-			t.Fatalf("arguments %q, tabs %q", got, *tabs)
-		}
-	})
+	}
+	dir, tabs := standIns(t, "linux")
+	script := filepath.Join(dir, "/usr/bin/chromium-browser")
+	standIn(t, script, "")
+	standIn(t, snapChromium, "")
+	if err := OpenApp(t.Context(), testLink); err != nil || !reflect.DeepEqual(*tabs, []string{testLink}) || received(t, script) != nil {
+		t.Fatalf("error %v, tabs %q", err, *tabs)
+	}
 }
 
 func TestOpenAppFallsBackToOneTab(t *testing.T) {
@@ -147,6 +202,16 @@ func TestOpenAppFallsBackToOneTab(t *testing.T) {
 				t.Fatal(err)
 			}
 		},
+		"no private folder": func(t *testing.T, chrome string) {
+			standIn(t, chrome, "")
+			folder, _ := launcherDir()
+			if err := os.MkdirAll(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chmod(folder, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		},
 		"no display": func(t *testing.T, chrome string) {
 			standIn(t, chrome, "")
 			t.Setenv("DISPLAY", "")
@@ -161,6 +226,9 @@ func TestOpenAppFallsBackToOneTab(t *testing.T) {
 			}
 			if !reflect.DeepEqual(*tabs, []string{testLink}) {
 				t.Fatalf("tabs %q", *tabs)
+			}
+			if left := launcherFiles(t); len(left) != 0 {
+				t.Fatalf("a launcher page stayed behind: %q", left)
 			}
 		})
 	}
@@ -178,8 +246,8 @@ func TestOpenAppRunningBrowserGetsNoSecondTab(t *testing.T) {
 	}
 }
 
-// Only a one-use Board link gets the window: links whose key stays valid must
-// not sit in a browser's process arguments, and outside pages keep their
+// Only a one-use Board link gets the window: links whose key stays valid are
+// never written to disk, and outside pages keep their
 // address bar.
 func TestOpenAppKeepsOtherLinksInATab(t *testing.T) {
 	dir, tabs := standIns(t, "linux")
@@ -199,7 +267,7 @@ func TestOpenAppKeepsOtherLinksInATab(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if !reflect.DeepEqual(*tabs, links) || received(t, chrome) != nil {
+	if !reflect.DeepEqual(*tabs, links) || received(t, chrome) != nil || len(launcherFiles(t)) != 0 {
 		t.Fatalf("tabs %q", *tabs)
 	}
 	for _, link := range []string{testLink, "http://localhost:1/?t=x", "http://[::1]:1/?t=x#work/1"} {
@@ -258,7 +326,7 @@ func TestLaunchErrorsNameNoLink(t *testing.T) {
 	standIn(t, failing, "exit 3")
 	for _, command := range []string{failing, filepath.Join(dir, "missing")} {
 		err := launch(t.Context(), true, command, "--app="+testLink)
-		if err == nil || strings.Contains(err.Error(), "fixture-board-key") {
+		if err == nil || strings.Contains(err.Error(), testKey) {
 			t.Fatalf("error %v", err)
 		}
 	}
