@@ -541,7 +541,7 @@ The readiness list shows `Workers · agy is installed but not signed in` with th
 
 ### How to Fix It
 
-1. When *From you* says agy is not signed in, press `g`: agy opens in a new tmux window in the project; sign in there and close it. (Or run `agy` once in any terminal.)
+1. When *From you* says agy is not signed in, press `g`: agy opens in this terminal; sign in there and leave it, and the Board comes back. (Or run `agy` once in any other terminal.)
 2. Nothing else to check by hand: MARSHAL checks agy by itself (one model call, one Activity line) the next time a plan routes work to it. If that check fails, only the task that needed agy stops, with a *From you* card that says why; sign in again and retry that task. To check now, type `/provider check agy`.
 3. If a run paused for it, press `y`, then `Enter` a moment later, to do what the paused card says (retry, or move the tasks to another provider), or use the Web Board's card.
 

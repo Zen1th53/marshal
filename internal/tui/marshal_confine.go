@@ -120,10 +120,6 @@ func marshalWritesForPolicy(provider string, policy marshalChatPolicy) marshalWr
 		return marshalWritesAllowed
 	}
 	switch canonicalNeutralProvider(provider) {
-	case "codex":
-		if codexMarshalConfineEnforced {
-			return marshalWritesBlocked
-		}
 	case "claude":
 		if _, enforced := claudeMarshalConfineFlags(); enforced {
 			return marshalWritesBlocked
@@ -249,7 +245,6 @@ func confineDefaultCodexChat(root string, args []string) ([]string, error) {
 	flags := []string{
 		"--sandbox", "workspace-write",
 		"--cd", statepath.Path(root, "marshal"),
-		"-c", `approval_policy="never"`,
 		"-c", codexPlannerSandboxConfig + "={writable_roots=[" + string(proposalRoot) + "],exclude_tmpdir_env_var=true,exclude_slash_tmp=true,network_access=false}",
 	}
 	var alreadySet bool
@@ -435,9 +430,6 @@ const (
 	surfacePermissionAdapter       marshalBoundarySurface = "permission-adapter"
 	surfaceCheckoutWorktree        marshalBoundarySurface = "checkout-worktree"
 	surfaceRuntimeGitWriter        marshalBoundarySurface = "runtime-git-writer"
-
-	// surfaceTmuxExecution is the earlier name, for the callers that still have it.
-	surfaceTmuxExecution = surfaceMarshalProcess
 )
 
 // allMarshalBoundarySurfaces lists every boundary enforced across editions and

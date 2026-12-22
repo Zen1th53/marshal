@@ -47,7 +47,7 @@ var (
 
 // claudeThinkingArgs asks for a readable summary of the thinking, which Claude
 // leaves out otherwise. A launch that already decides about thinking is left
-// alone.
+// alone, and so is an owner whose own Claude Code settings do.
 func claudeThinkingArgs(v version, s Session) []string {
 	if v.less(claudeThinkingFrom) {
 		return nil
@@ -57,10 +57,8 @@ func claudeThinkingArgs(v version, s Session) []string {
 			return nil
 		}
 	}
-	for _, name := range []string{"MAX_THINKING_TOKENS", "CLAUDE_CODE_DISABLE_THINKING", "CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING"} {
-		if claudeEnvironment(s, name) {
-			return nil
-		}
+	if slices.ContainsFunc(claudeThinkingVariables, func(name string) bool { return claudeEnvironment(s, name) }) || claudeSettingsLimitThinking(s) {
+		return nil
 	}
 	return []string{"--thinking=adaptive", "--thinking-display=summarized"}
 }

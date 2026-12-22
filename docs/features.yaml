@@ -1164,7 +1164,7 @@ features:
       - internal/tui.TestChatPendingSurvivesClosedChat
       - internal/tui.TestStructuredChatFailureRestoresOwnerInput
       - internal/tui.TestNativeChatTurnConsumesAskFile
-      - internal/tui.TestDrawnChatStartResumeAndExit
+      - internal/tui.TestDrawnChatStartsAtLaunch
       - internal/tui.TestMarshalChatCrashLoop
       - internal/tui.TestFailedMarshalChatHeader
       - internal/workerlaunch.TestCodexOuterSandboxArgv

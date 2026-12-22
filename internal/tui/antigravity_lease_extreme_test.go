@@ -11,9 +11,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 )
 
-// An agy Marshal whose project has no MCP file of its own gets MARSHAL's
-// server through .agents/mcp_config.json and a proposal lease in its
-// environment, which agy passes to that server.
+// The agy Marshal gets a proposal lease for MARSHAL's server, which the host
+// names over agy's protocol. Nothing is written into the project.
 func TestAntigravityMarshalGetsAProposalLease(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-agy-lease", false)
 	root := w.runtime.ProjectRoot()
@@ -26,12 +25,8 @@ func TestAntigravityMarshalGetsAProposalLease(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(dir.remove)
-	if dir.workspaceMCP == "" {
-		t.Fatal("no workspace MCP file for the agy Marshal")
-	}
-	data, err := os.ReadFile(filepath.Join(root, ".agents", "mcp_config.json"))
-	if err != nil || !strings.Contains(string(data), `"--role"`) {
-		t.Fatalf("workspace file %q (%v): the Marshal server must run with its marshal role", data, err)
+	if _, err := os.Stat(filepath.Join(root, ".agents")); dir.workspaceMCP != "" || !os.IsNotExist(err) {
+		t.Fatalf("the launch wrote into the project (%v)", err)
 	}
 	var path string
 	for _, e := range env {

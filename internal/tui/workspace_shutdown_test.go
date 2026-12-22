@@ -47,18 +47,6 @@ func TestWorkspaceCloseCancelsAndJoinsWorkers(t *testing.T) {
 	}
 }
 
-func TestWorkspaceCloseStopsNativeMonitor(t *testing.T) {
-	w := NewWorkspace(nil, "test", "test")
-	a := &activeTmuxAgent{doneChan: make(chan struct{})}
-	w.monitorAgent(context.Background(), a, t.TempDir(), nil, nil, nil, nil, nil)
-	w.Close()
-	select {
-	case <-a.doneChan:
-	default:
-		t.Fatal("shutdown abandoned native monitor")
-	}
-}
-
 func TestWorkspaceMarshalTurnContextLivesUntilClose(t *testing.T) {
 	w := NewWorkspace(nil, "test", "test")
 	var turn context.Context

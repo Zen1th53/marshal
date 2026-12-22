@@ -5,12 +5,8 @@ package tui
 import (
 	"context"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
-	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestKeysfixOpenCodeEmptyRun(t *testing.T) {
@@ -101,78 +97,6 @@ func TestKeysfixRunControlGrammarAndApprovalHelp(t *testing.T) {
 	if err != nil || !strings.Contains(out, "/approval [inspect|diff]") || strings.Contains(out, "/approval                Show native Codex approval policy") {
 		t.Fatalf("approval help: %s %v", out, err)
 	}
-}
-
-func TestKeysfixActiveNativeOperationRefused(t *testing.T) {
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
-		t.Run(provider, func(t *testing.T) {
-			w := realTmuxWorkspace(t)
-			_, err := w.runNativeAgentInTmux(t.Context(), nativeLaunchOperator, provider, provider, w.workDir, "/bin/sh", []string{"-c", "read answer"}, nil, nil, nil, nil, nil, nil, nil)
-			if err != nil {
-				t.Fatal(err)
-			}
-			for _, args := range [][]string{{"review", "--help"}, {"mcp", "list", "--help"}, {"--help"}} {
-				out, err := w.runNativeAgentInTmux(t.Context(), nativeLaunchOperator, provider, provider, w.workDir, "/bin/sh", args, nil, nil, nil, nil, nil, nil, nil)
-				if err == nil || !strings.Contains(err.Error(), "Nothing was run") || !strings.Contains(err.Error(), "retry") || out != "" {
-					t.Fatalf("discarded operation %v: %s %v", args, out, err)
-				}
-			}
-			out, err := w.runNativeAgentInTmux(t.Context(), nativeLaunchOperator, provider, provider, w.workDir, "/bin/sh", nil, nil, nil, nil, nil, nil, nil, nil)
-			if err != nil || !strings.Contains(out, "Switched to active") {
-				t.Fatalf("navigation: %s %v", out, err)
-			}
-		})
-	}
-}
-
-func TestKeysfixDirtyReviewTargetsUncommitted(t *testing.T) {
-	_, attached, _ := acceptanceWorkspace(t)
-	w := realTmuxWorkspace(t, attached.providerRoot())
-	w.runtime = attached.runtime
-	w.projectID, w.sessionID = attached.projectID, attached.sessionID
-	w.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
-	bin := t.TempDir()
-	script := filepath.Join(bin, "codex")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'codex 0.160.1'; exit; fi\nif [ \"$1\" = \"login\" ]; then exit 0; fi\nif [ \"$1\" = \"--help\" ]; then echo review; exit; fi\nread answer\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	if err := os.WriteFile(filepath.Join(w.workDir, "change.txt"), []byte("change"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	out, err := w.ExecuteCommand(t.Context(), "/review")
-	if err != nil {
-		t.Fatalf("%s %v", out, err)
-	}
-	w.tmuxMu.Lock()
-	a := copyAgentLocked(w.tmuxActiveWins["codex"])
-	w.tmuxMu.Unlock()
-	if a == nil || !strings.Contains(strings.Join(a.args, " "), "review --uncommitted") {
-		t.Fatalf("review did not target uncommitted changes: %+v (%s)", a, out)
-	}
-}
-
-func TestKeysfixNativeExitHasNoWorkerAlert(t *testing.T) {
-	w := realTmuxWorkspace(t)
-	_, err := w.runNativeAgentInTmux(t.Context(), nativeLaunchOperator, "codex", "Codex", w.workDir, "/bin/sh", []string{"-c", "exit 1"}, nil, nil, nil, nil, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		w.tmuxMu.Lock()
-		active, alerts := w.tmuxActiveWins["codex"] != nil, len(w.tmuxAlerts)
-		w.tmuxMu.Unlock()
-		if !active {
-			if alerts != 0 {
-				t.Fatal("ordinary native exit created a worker alert without a run identity")
-			}
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatal("native exit did not settle")
 }
 
 func TestKeysfixPermissionStatusNextStep(t *testing.T) {
@@ -266,36 +190,6 @@ func TestKeysfixAgyCatalogGrammarAndRouting(t *testing.T) {
 		if err != nil || !strings.Contains(out, tc.want) {
 			t.Fatalf("%s: want %q, got: %s %v", tc.cmd, tc.want, out, err)
 		}
-	}
-}
-
-func TestKeysfixCodexHelpWhileSessionActive(t *testing.T) {
-	w := realTmuxWorkspace(t)
-	bin := t.TempDir()
-	script := filepath.Join(bin, "codex")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'codex 0.160.1'; exit 0; fi\nif [ \"$2\" = \"--help\" ] || [ \"$1\" = \"--help\" ]; then echo 'NATIVE-CODEX-HELP-OUTPUT'; exit 0; fi\nread answer\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-
-	// Start active native session in tmux
-	_, err := w.runNativeAgentInTmux(t.Context(), nativeLaunchOperator, "codex", "Codex", w.workDir, "/bin/sh", []string{"-c", "read answer"}, nil, nil, nil, nil, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Execute /codex review --help while active session is running
-	out, err := w.ExecuteCommand(t.Context(), "/codex review --help")
-	if err != nil || !strings.Contains(out, "NATIVE-CODEX-HELP-OUTPUT") {
-		t.Fatalf("expected native help output, got: %s (err: %v)", out, err)
-	}
-
-	// Verify active session remains running
-	w.tmuxMu.Lock()
-	active := w.tmuxActiveWins["codex"] != nil
-	w.tmuxMu.Unlock()
-	if !active {
-		t.Fatal("expected native Codex session to remain active after read-only help")
 	}
 }
 

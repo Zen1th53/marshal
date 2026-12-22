@@ -44,7 +44,7 @@ func TestMarshalCompletionMatchesRegisteredCommands(t *testing.T) {
 		}
 	}
 	help := (&CommandHandler{}).helpText()
-	for _, want := range []string{"/view [board|classic", "/marshal retry", "/marshal reassign", "/marshal cancel", "/marshal draft discard", "Guidance only"} {
+	for _, want := range []string{"/view [console|board|classic", "/marshal retry", "/marshal reassign", "/marshal cancel", "/marshal draft discard", "Guidance only"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help misses %q", want)
 		}

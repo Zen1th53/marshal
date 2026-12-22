@@ -45,6 +45,9 @@ type NativeAgentRecord struct {
 	// versions have none.
 	AttemptID string    `json:"attempt_id,omitempty"`
 	StartedAt time.Time `json:"started_at,omitzero"`
+	// Worktree is the folder this worker works in. The task gets another one
+	// when its build starts anew.
+	Worktree string `json:"worktree,omitempty"`
 	// CodexRule names the rules file Marshal keeps in the project for this
 	// Codex session, so a Marshal that takes the session over removes it.
 	CodexRule string `json:"codex_rule,omitempty"`

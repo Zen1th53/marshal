@@ -194,42 +194,6 @@ func TestActivityAndOutputStayBounded(t *testing.T) {
 	}
 }
 
-func TestMonitorCancellationInterruptsStuckTmux(t *testing.T) {
-	w := NewWorkspace(nil, "test", "test")
-	w.workDir = t.TempDir()
-	path := filepath.Join(t.TempDir(), "tmux")
-	marker := filepath.Join(t.TempDir(), "started")
-	script := "#!/bin/sh\ntouch '" + marker + "'\nexec sleep 10\n"
-	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(path)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxPath = path
-	w.tmuxSession = "test"
-	a := &activeTmuxAgent{id: "worker", role: "worker", paneID: "%1", doneChan: make(chan struct{})}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	w.monitorAgent(ctx, a, w.workDir, nil, nil, nil, nil, nil)
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		if _, err := os.Stat(marker); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("monitor did not poll")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	cancel()
-	select {
-	case <-a.doneChan:
-	case <-time.After(300 * time.Millisecond):
-		t.Fatal("monitor ignores cancellation inside tmux")
-	}
-	w.tmuxMonitors.Wait()
-}
-
 func TestIdleTerminalHasNoReadSpinOrReaderGrowth(t *testing.T) {
 	baseline := runtime.NumGoroutine()
 	for i := 0; i < 10; i++ {
@@ -471,69 +435,10 @@ func TestDirectTerminalOwnershipOnlyForNativeChildren(t *testing.T) {
 			t.Errorf("ordinary command owns stdin: %s", command)
 		}
 	}
-	for _, command := range []string{"/codex", "/claude cli", "/resume --last", "/doctor codex", "/marshal chat"} {
+	for _, command := range []string{"/codex", "/claude cli", "/resume --last", "/doctor codex"} {
 		if !w.directTerminalCommand(command) {
 			t.Errorf("native child lost stdin ownership: %s", command)
 		}
-	}
-}
-
-func TestIdleWorkspaceMonitorPollCountAndGoroutinesStayBounded(t *testing.T) {
-	w := NewWorkspace(nil, "test", "test")
-	w.workDir = t.TempDir()
-	path := filepath.Join(t.TempDir(), "tmux")
-	log := filepath.Join(t.TempDir(), "polls")
-	t.Setenv("MARSHAL_POLL_LOG", log)
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf 'poll\\n' >> \"$MARSHAL_POLL_LOG\"\nprintf '0 0\\n'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(path)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxPath, w.tmuxSession = path, "test"
-	a := &activeTmuxAgent{id: "worker", role: "worker", paneID: "%1", doneChan: make(chan struct{})}
-	baseline := runtime.NumGoroutine()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	w.monitorAgent(ctx, a, w.workDir, nil, nil, nil, nil, nil)
-	time.Sleep(1250 * time.Millisecond)
-	cancel()
-	w.tmuxMonitors.Wait()
-	data, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if calls := strings.Count(string(data), "poll\n"); calls < 1 || calls > 2 {
-		t.Fatalf("idle monitor performed %d polls in 1.25s", calls)
-	}
-	if got := runtime.NumGoroutine(); got > baseline+2 {
-		t.Fatalf("idle monitor leaked goroutines: %d -> %d", baseline, got)
-	}
-}
-
-func TestFailedTmuxPollDoesNotDeclareWorkerDead(t *testing.T) {
-	w := NewWorkspace(nil, "test", "test")
-	w.workDir = t.TempDir()
-	path := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(path, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(path)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxPath, w.tmuxSession = path, "test"
-	a := &activeTmuxAgent{id: "worker", role: "worker", paneID: "%1", state: "working", doneChan: make(chan struct{})}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	w.monitorAgent(ctx, a, w.workDir, nil, nil, nil, nil, nil)
-	time.Sleep(1250 * time.Millisecond)
-	select {
-	case <-a.doneChan:
-		t.Error("failed tmux query falsely ended worker monitoring")
-	default:
-	}
-	cancel()
-	w.tmuxMonitors.Wait()
-	if strings.Contains(w.GetUIState().LastOutput, "session ended") {
-		t.Fatal("failed tmux query reported a false completion")
 	}
 }
 
