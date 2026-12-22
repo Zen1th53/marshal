@@ -68,9 +68,17 @@ func TestSpeedOfAHostedConversation(t *testing.T) {
 	reply("model-b", usedBy(80, 2*time.Second))
 	want("the new process", 40, 1)
 
-	// The host can know about a new process before the journal has a word of it.
-	if !log.know(&control.SessionFacts{Generation: generation + 1}) {
-		t.Error("nothing is painted")
-	}
+	// The next host continues the conversation. Its new process has said nothing
+	// yet, and its first reply cannot be measured.
+	h.mu.Lock()
+	h.epoch, h.process = "two", generation+1
+	h.mu.Unlock()
+	h.hub.Publish("chat-1", 0)
+	chatWaitFor(t, "the next host", func() bool { return log.place().HostEpoch == "two" })
 	want("a restart", 0, 0)
+	generation++
+	reply("model-b", nil)
+	want("the first reply after a restart", 0, 0)
+	reply("model-b", usedBy(90, time.Second))
+	want("the second reply after a restart", 90, 1)
 }

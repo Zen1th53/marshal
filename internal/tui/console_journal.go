@@ -284,7 +284,7 @@ func (j *consoleJournal) window(ctx context.Context, w *Workspace, before uint64
 		if len(records) > 0 {
 			next.base = records[0].Seq - 1
 		}
-		next.follow(control.JournalPage{Records: records, Head: newest.Next.Seq, Next: newest.Next, Queue: newest.Queue})
+		next.follow(control.JournalPage{Records: records, Head: newest.Next.Seq, Next: newest.Next, Generation: newest.Generation, Queue: newest.Queue})
 		begins := len(records) == 0 || records[0].Seq <= oldest.CutThrough+1
 		if begins || len(next.starts) >= consoleJournalTurns ||
 			len(next.starts) > 0 && len(records) >= consoleThreadRecords {
@@ -318,7 +318,6 @@ func (l *consoleThreadLog) replace(next *consoleThreadLog) {
 		next.turn.times.FirstWords = l.turn.times.FirstWords // not in the journal
 	}
 	l.turn = next.turn
-	next.speed.process(l.speed.generation) // known also from the host's facts
 	l.speed = next.speed
 	l.version++
 }
@@ -328,12 +327,9 @@ func (l *consoleThreadLog) replace(next *consoleThreadLog) {
 func (l *consoleThreadLog) know(facts *control.SessionFacts) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	changed := l.turn.know(facts)
-	if facts != nil {
-		changed = l.speed.process(facts.Generation) || changed
-	}
+	timed := l.turn.know(facts)
 	if reflect.DeepEqual(l.facts, facts) {
-		return changed
+		return timed
 	}
 	l.facts = facts
 	l.version++
@@ -355,7 +351,7 @@ func (l *consoleThreadLog) follow(page control.JournalPage) bool {
 		started = l.journalRecord(r) || started
 	}
 	l.next = page.Next
-	changed := len(page.Records) > 0
+	changed := l.speed.process(page.Generation) || len(page.Records) > 0
 	// The queue is the one of the end, and does not fit an earlier part.
 	if page.Next.Seq >= page.Head && !reflect.DeepEqual(l.queue, page.Queue) {
 		l.queue, changed = page.Queue, true

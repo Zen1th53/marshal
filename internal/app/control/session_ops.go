@@ -670,6 +670,9 @@ type JournalPage struct {
 	Records []JournalRecord
 	Head    uint64
 	Next    JournalCursor
+	// Generation is the newest provider process of the conversation. It can be
+	// ahead of the records: a process that has just started has said nothing.
+	Generation uint64 `json:",omitempty"`
 	// Queue is the waiting messages at the same moment, nil when not known.
 	Queue *MessageQueue
 }

@@ -77,6 +77,9 @@ func TestConversationIsReadFromTheJournal(t *testing.T) {
 
 	h = serveTestHost(t, root)
 	again := read(h, control.ReadJournal{After: all.Next})
+	if all.Generation == 0 || again.Generation != all.Generation {
+		t.Fatalf("process %d is %d after a restart", all.Generation, again.Generation)
+	}
 	if again.Reset != control.JournalResetEpoch || again.Head != all.Head || len(again.Records) != len(all.Records) {
 		t.Fatalf("after a restart: %+v", again)
 	}

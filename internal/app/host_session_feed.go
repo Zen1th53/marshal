@@ -67,6 +67,9 @@ func (s *HostSessions) feed(ctx context.Context, id string, op control.ReadJourn
 		stored, err = journal.ReadFeed(ctx, hostlog.TranscriptCursor{Session: id, HostEpoch: op.After.HostEpoch, Seq: op.After.Seq}, limit)
 	}
 	page := control.JournalPage{Records: []control.JournalRecord{}, Next: control.JournalCursor{HostEpoch: journal.HostEpoch()}}
+	s.mu.Lock()
+	page.Generation = s.known[id].Generation
+	s.mu.Unlock()
 	if errors.Is(err, hostlog.ErrNoSession) {
 		// Known, but nothing was said yet.
 		if op.Before == 0 && op.After.HostEpoch != journal.HostEpoch() {
