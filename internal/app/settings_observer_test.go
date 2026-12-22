@@ -289,17 +289,44 @@ type observedOutcome struct {
 	Tasks     []string
 }
 
+// observedRunIsManual turns the approved run and its project to Manual. The
+// store refuses that change while a run is open, so the test writes it itself.
+func observedRunIsManual(t *testing.T, s *MarshalService, path string) {
+	t.Helper()
+	run, rev, err := s.load(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Settings.WorkMode = marshal.WorkModeManual
+	run.Compatibility = newMarshalCompatibility(marshal.WorkModeManual)
+	if err := s.save(t.Context(), "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE marshal_settings SET data_json = json_set(data_json, '$.work_mode', 'manual') WHERE project_id = ?`, s.ProjectID); err != nil {
+		t.Fatal(err)
+	}
+	if now, err := s.Store.GetMarshalSettings(t.Context(), s.ProjectID); err != nil || now.Value.EffectiveWorkMode() != marshal.WorkModeManual {
+		t.Fatalf("project settings: %+v, %v", now.Value.WorkMode, err)
+	}
+}
+
 // The same work with and without the observer gives the same launches and the
 // same settings, in Auto and in Manual.
 func TestSettingsObserverChangesNothing(t *testing.T) {
 	run := func(t *testing.T, mode marshal.WorkMode, observe bool) observedOutcome {
-		s, _ := marshalFixture(t, 2)
+		path := filepath.Join(t.TempDir(), "state.db")
+		s, _ := marshalFixture(t, 2, path)
 		record, err := s.Store.GetMarshalSettings(t.Context(), s.ProjectID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		saved := record.Value
-		saved.WorkMode = mode
+		saved.WorkMode = marshal.WorkModeAuto
 		saved, err = settingscatalog.Apply(saved, "codex-worker-model", "gpt-6.2-mini")
 		if err != nil {
 			t.Fatal(err)
@@ -332,6 +359,10 @@ func TestSettingsObserverChangesNothing(t *testing.T) {
 		}
 		watch()
 		startIntegrityRun(t, s, marshal.Budget{})
+		if mode == marshal.WorkModeManual {
+			observedRunIsManual(t, s, path)
+			saved.WorkMode = mode
+		}
 		for _, id := range []string{"a", "b"} {
 			watch()
 			d, err := s.Dispatch(t.Context(), "run", id, "write files")
@@ -362,6 +393,8 @@ func TestSettingsObserverChangesNothing(t *testing.T) {
 		out.Settings, out.Revision = after.Value, after.Revision
 		out.Pauses = map[string]string{}
 		for key, e := range providerHealth.entries {
+			// The rest of the key names the account's folder, new in each test.
+			key, _, _ = strings.Cut(key, "@")
 			out.Pauses[key] = e.reason
 		}
 		final, _, err := s.load(t.Context(), "run")
@@ -537,7 +570,7 @@ func TestSettingsObserverFacts(t *testing.T) {
 	h.limit("claude", h.left(50))
 	providerHealth.Mark(modelHealthKey("claude", "opus"), "usage limit reached", h.trace.at.Add(time.Hour))
 	h.list("claude", providers.Catalog{Models: []providers.Model{{ID: "sonnet"}, {ID: "opus"}, {ID: "haiku"}, {ID: "synthetic"}}})
-	models := facts("claude", "claude-worker-model", "sonnet-5.5").catalog.Models.Value
+	models := facts("claude", "claude-worker-model", "claude-sonnet-5-5").catalog.Models.Value
 	if !models[0].InUse || !models[0].Room.Value || models[1].InUse || models[1].Room.Value || !models[1].Room.Known {
 		t.Fatalf("claude models %+v", models)
 	}
