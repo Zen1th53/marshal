@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
@@ -642,34 +643,70 @@ func (w *Workspace) composerEnter(ctx context.Context, c composerChat, text stri
 	w.chat.mu.Unlock()
 	w.confirmRequirementsFromChat(line, time.Now())
 	w.startBackground(ctx, func(ctx context.Context) {
-		if err := w.sendWithComposerPictures(ctx, c.id, line, pictures); err != nil {
-			w.nativeChatSendFailed(tr)
-			w.giveBackDraft(line, pictures)
-			w.chatNote(chat.Error, w.composerSafe("Not sent: "+composerRefusal(err)+" Your message and its pictures are back in the input."))
+		err := w.sendWithComposerPictures(ctx, c.id, line, pictures)
+		if err == nil {
+			return
 		}
+		w.nativeChatSendFailed(tr)
+		if !composerRefused(err) {
+			// Back in the input, the next Enter would send it a second time.
+			w.chatNote(chat.Error, w.composerSafe("It is not known whether your message with its pictures arrived: "+composerRefusal(err)+" Look at the conversation before you send it again."))
+			return
+		}
+		w.giveBackDraft(line, pictures)
+		w.chatNote(chat.Error, w.composerSafe("Not sent: "+composerRefusal(err)+" Your message and its pictures are back in the input."))
 	})
 	return true
 }
 
+// sendWithComposerPictures sends once: a lost answer is asked for again under the
+// same ID.
 func (w *Workspace) sendWithComposerPictures(ctx context.Context, conversation, text string, pictures []composerPicture) error {
 	client := control.Client(w.executionClient)
 	if w.executionHost != nil {
 		client = w.executionHost
 	}
 	if client == nil || w.runtime == nil {
-		return errors.New("this window has no Marshal host")
+		return fmt.Errorf("%w: this window has no Marshal host", model.ErrUnavailable)
 	}
 	ids := make([]string, len(pictures))
 	for i, p := range pictures {
 		ids[i] = string(p.id)
 	}
 	id := chattransport.NewTurn("").ID
-	receipt, err := client.Submit(w.hostOwnerContext(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), TargetID: conversation,
-		Operation: control.ChatSend{Session: conversation, TurnID: id, Text: text, Attachments: strings.Join(ids, ",")}})
-	if err == nil && receipt.State == control.Failed {
-		err = errors.New("the agent did not take this message")
+	bound := hostedTurn{}
+	if w.executionHost != nil {
+		bound.dropTarget, bound.mergeTargets = w.chatTurnTargets(text)
 	}
-	return err
+	w.chat.mu.Lock()
+	if w.chat.sent == nil {
+		w.chat.sent = map[string]hostedTurn{}
+	}
+	w.chat.sent[id] = bound
+	w.chat.mu.Unlock()
+	command := control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), TargetID: conversation,
+		Operation: control.ChatSend{Session: conversation, TurnID: id, Text: text, Attachments: strings.Join(ids, ",")}}
+	for lost := 1; ; lost++ {
+		receipt, err := client.Submit(w.hostOwnerContext(ctx), command)
+		switch {
+		case err == nil && receipt.State == control.Failed:
+			return errors.New("the agent did not take it")
+		case err == nil:
+			return nil
+		case composerRefused(err):
+			w.chat.mu.Lock()
+			delete(w.chat.sent, id)
+			w.chat.mu.Unlock()
+			return err
+		case lost == composerTries:
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(composerPause):
+		}
+	}
 }
 
 // stopTurnKey stops the turn that runs. Without one, or when the provider cannot

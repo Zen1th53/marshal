@@ -4,9 +4,11 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +24,8 @@ type composerHost struct {
 	facts control.SessionFacts
 	asked []control.SessionOperation
 	sent  []control.ChatSend
+	lose  int // how many answers to a message are lost
+	tries map[string]int
 }
 
 func (h *composerHost) SessionOperation(ctx context.Context, c control.SessionCommand) (control.SessionReply, error) {
@@ -61,7 +65,16 @@ func (h *composerHost) Submit(_ context.Context, c control.Command) (control.Rec
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if send, ok := c.Operation.(control.ChatSend); ok {
-		h.sent = append(h.sent, send)
+		if h.tries == nil {
+			h.tries = map[string]int{}
+		}
+		if h.tries[c.RequestID]++; h.tries[c.RequestID] == 1 {
+			h.sent = append(h.sent, send)
+		}
+		if h.lose > 0 {
+			h.lose--
+			return control.Receipt{}, errors.New("the answer was lost")
+		}
 	}
 	return control.Receipt{State: control.Accepted}, nil
 }
@@ -257,5 +270,51 @@ func TestFactsLineInANarrowTerminal(t *testing.T) {
 		if got := (console.ThreadView{Cols: cols}).FactsLine(parts); got != want {
 			t.Errorf("%d cells show %q, want %q", cols, got, want)
 		}
+	}
+}
+
+// A message with a picture whose answers are lost is not sent a second time, and
+// is not called "not sent".
+func TestPictureMessageWithLostAnswers(t *testing.T) {
+	w, h, _ := offeredComposer(t, control.SessionFacts{Provider: "claude", CLIVersion: "9.8.7"})
+	send := func(lose int) {
+		t.Helper()
+		h.mu.Lock()
+		h.lose = lose
+		h.mu.Unlock()
+		w.chatLine.mu.Lock()
+		w.chatLine.pictures = []composerPicture{{id: "pic-1", name: "a.png"}}
+		w.chatLine.mu.Unlock()
+		composerType(t, w, "look")
+		composerPress(t, w, KeyEvent{Type: KeyEnter})
+	}
+	send(1)
+	chatWaitFor(t, "the second try", func() bool { h.mu.Lock(); defer h.mu.Unlock(); return h.lose == 0 && len(h.sent) == 1 })
+	send(composerTries)
+	chatWaitFor(t, "the note", func() bool { return strings.Contains(composerChatText(w), "It is not known whether your message") })
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if text, _, _ := w.composerDraft(); text != "" || len(h.sent) != 2 || len(h.tries) != 2 || strings.Contains(composerChatText(w), "Not sent") {
+		t.Errorf("draft %q, sent %d, tries %v", text, len(h.sent), h.tries)
+	}
+}
+
+// Every command that Marshal carries out is Marshal's in the input too.
+func TestMarshalOwnsItsCommands(t *testing.T) {
+	source, err := os.ReadFile("commands.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _, _ := boardWithNativeChat(t)
+	n := 0
+	for _, line := range regexp.MustCompile(`(?m)^\tcase ("/.*):$`).FindAllStringSubmatch(string(source), -1) {
+		for _, name := range regexp.MustCompile(`"(/[^" ]+)"`).FindAllStringSubmatch(line[1], -1) {
+			if n++; !w.marshalOwns(name[1]) {
+				t.Errorf("%s would go to the provider", name[1])
+			}
+		}
+	}
+	if n < 50 {
+		t.Fatalf("only %d commands were found", n)
 	}
 }

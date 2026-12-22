@@ -230,7 +230,7 @@ func (w *Workspace) sendProviderCommand(ctx context.Context, c composerChat, lin
 		reply, err := w.composerDo(ctx, c.id, op)
 		switch {
 		case err == nil && reply.Message != nil && reply.Message.State == "refused":
-			err = fmt.Errorf("%s did not take it", c.name())
+			err = fmt.Errorf("%w: %s did not take it", model.ErrConflict, c.name())
 		case err == nil:
 			return
 		}
@@ -245,9 +245,11 @@ func (w *Workspace) sendProviderCommand(ctx context.Context, c composerChat, lin
 		} else if composerRefused(err) {
 			text = "Not sent: " + text
 		} else {
-			text = "It is not known whether " + line + " arrived: " + text
+			text = "It is not known whether " + line + " arrived: " + text + " Look at the conversation before you send it again."
 		}
-		w.giveBackDraft(line, nil)
+		if composerRefused(err) {
+			w.giveBackDraft(line, nil)
+		}
 		w.chatNote(chat.Error, w.composerSafe(text))
 	})
 }
