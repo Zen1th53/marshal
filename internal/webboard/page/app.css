@@ -1057,3 +1057,44 @@ main { max-width: none; padding-inline: var(--space-6); }
   padding-inline: 10px;
 }
 .retry-now { align-self: flex-start; margin: 4px 12px; }
+
+#console-shell .console-theme {
+  box-sizing:border-box; width:min(360px,calc(100vw - 24px)); padding:16px;
+  max-height:calc(100dvh - 24px); overflow:auto; border:1px solid var(--line);
+  border-radius:6px; color:var(--text); background:var(--panel-2); box-shadow:var(--shadow);
+}
+#console-shell .console-theme::backdrop { background:rgb(0 0 0 / .32); }
+#console-shell .console-theme h2 { margin:0; font:600 16px var(--sans); }
+#console-shell .console-theme p { color:var(--muted); font:14px/1.5 var(--sans); }
+#console-shell .console-theme button {
+  display:block; width:100%; min-height:44px; padding:6px 10px; text-align:left;
+  border:0; border-radius:4px; background:transparent; color:inherit; font:inherit;
+}
+#console-shell .console-theme button[aria-pressed=true]::after { content:"✓"; float:right; color:var(--accent); }
+#console-shell .console-theme button:hover { background:var(--bg); }
+#console-shell .console-hint {
+  position:fixed; z-index:30; pointer-events:none; padding:5px 9px;
+  max-width:min(340px,calc(100vw - 32px)); box-sizing:border-box;
+  border:1px solid var(--muted); border-radius:4px; background:var(--panel-2);
+  color:var(--text); font:13px/1.45 var(--sans); overflow-wrap:anywhere;
+}
+#console-shell .ca-card .ca-head { flex-wrap:wrap; }
+#console-shell .cs-line:has(.cs-item[aria-haspopup]:is(:hover,:focus)) + .cs-info::after { content:" · Enter"; }
+#console-shell .ca-wait { font-variant-numeric:tabular-nums; }
+@media (prefers-reduced-motion:no-preference) {
+  #console-shell { --motion-ease:cubic-bezier(.25,1,.5,1); }
+  #console-shell .console-runs:not(.cr-ghost) { animation:console-slide 240ms var(--motion-ease); }
+  #console-shell :is(.cp-dialog,.console-theme,.console-functions dialog:not(.cf-functions))[open]:not([inert]) {
+    animation:console-open 120ms var(--motion-ease);
+  }
+  #console-shell :is(.cp-menu,.cp-menu-said):not([hidden]) { animation:console-fade 100ms ease-out; }
+  #console-shell :is(.console-hint,.ct-time,.cp-doing:not([hidden])) { animation:console-fade 120ms ease-out; }
+  #console-shell .ct-icon::before, #console-shell .ct-icon::after { transition:opacity 150ms ease-out; }
+  #console-shell .cs-info:not([hidden]) { animation:console-fade 120ms 500ms backwards; }
+  #console-shell[data-quick-hint=true] .cs-info:not([hidden]) { animation-delay:0ms; }
+  :root:has(#console-shell:not([hidden]))::view-transition-old(root),
+  :root:has(#console-shell:not([hidden]))::view-transition-new(root) { animation-duration:180ms; }
+}
+@keyframes console-slide { from { transform:translateY(100%); } }
+@keyframes console-open { from { opacity:0; transform:scale(.98); } }
+@keyframes console-fade { from { opacity:0; } }

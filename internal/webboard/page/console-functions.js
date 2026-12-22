@@ -50,9 +50,11 @@ function createConsoleFunctions(composer) {
     el.setAttribute("aria-expanded", "false");
   }
   trigger.setAttribute("aria-keyshortcuts", "Control+k Meta+k");
+  trigger.setAttribute("aria-label", "Functions");
+  trigger.setAttribute("data-hint", "Ctrl K / Cmd K in the message box");
   trigger.append(node("kbd", "Ctrl K"));
 
-  let mode, marshal, controller, choice, modes, opener, panel;
+  let mode, marshal, controller, choice, modes, opener, panel, catalog;
   let commands = [], installed = [], busy = false, composing = false;
   const labels = {manual: "Manual", auto: "Auto"};
 
@@ -143,16 +145,29 @@ function createConsoleFunctions(composer) {
     }
   }
 
+  function insert(text) {
+    dismiss();
+    composer.focus();
+    if (input.readOnly) return;
+    if (input.value) {
+      feedback.textContent = "Set aside or finish your draft first.";
+      return;
+    }
+    composer.fill(text + (text === "@" || text === "/" ? "" : " "), false);
+  }
+
   function render() {
     const active = document.activeElement;
-    const query = filter.value.trim().toLowerCase();
+    const query = filter.value.trim().toLowerCase().split(/\s+/);
     list.replaceChildren();
-    function item(label, hint, action) {
-      if (panel === "functions" && !(label + " " + hint).toLowerCase().includes(query)) return;
+    function item(label, hint, action, extra = "") {
+      const words = [label, hint, extra].join(" ").toLowerCase();
+      if (panel === "functions" && !query.every(part => words.includes(part))) return;
       const el = button(label, () => {
         if (dialog.open && list.contains(el)) action();
       });
       if (hint) el.append(node("code", hint));
+      el.setAttribute("aria-label", [label, hint].filter(Boolean).join(" · "));
       list.append(el);
     }
     if (panel === "functions") {
@@ -163,9 +178,35 @@ function createConsoleFunctions(composer) {
         const warning = row.cap.warning ? " · " + row.cap.warning : "";
         item(name + " task " + row.task + detail + warning, row.line, () => pick(row));
       }
+      for (const [label, control] of catalog.pickers?.() || []) {
+        item(label, control.textContent === label ? "" : control.textContent, () => {
+          dismiss();
+          if (!control.hidden && !control.disabled) control.click();
+        });
+      }
       if (!engineButton.hidden) item("Engine and model", marshal.provider, () => open("engine"));
       if (!modeButton.hidden) item("Work mode", modeButton.textContent, () => open("mode"));
-      item("Keys and commands", "Ctrl K", () => open("help"));
+      for (const [label, hint, run, extra] of catalog.tools?.() || []) {
+        item(label, hint, () => { dismiss(); run(); }, extra);
+      }
+      const drafts = composer.tools?.querySelector("button[aria-controls=cc-drafts]");
+      if (drafts && !drafts.hidden) item("Drafts", drafts.textContent, () => { dismiss(); drafts.click(); });
+      if (!input.readOnly && catalog.commands) {
+        item("Files of the project", "@", () => insert("@"));
+        item("Commands", "/", () => insert("/"));
+        for (const command of catalog.commands()) {
+          const hint = [command.of, command.meaning, command.hint].filter(Boolean).join(" · ");
+          item(command.text, hint, () => insert(command.text));
+        }
+      }
+      item("Keys and commands", "Ctrl K / Cmd K", () => open("help"));
+      if (query[0]) {
+        for (const name of catalog.terminalCommands?.() || []) {
+          if (query.every(part => ("/" + name).toLowerCase().includes(part))) {
+            list.append(node("p", "/" + name + " · Terminal only"));
+          }
+        }
+      }
       if (!list.children.length) list.append(node("p", "No matching functions."));
     } else if (panel === "engine") {
       // Worker installation and sign-in data do not authorize a switch.
@@ -189,6 +230,8 @@ function createConsoleFunctions(composer) {
       }
     } else {
       list.append(node("p", "Ctrl K or Cmd K opens Functions. Use the arrow keys to move, Enter to choose and Esc to close."));
+      list.append(node("p", "Enter sends a message. Shift Enter adds a line. Up in an empty box recalls earlier messages."));
+      if (catalog.commands) list.append(node("p", "Type / for commands or @ for files. Tab accepts a suggestion. Esc closes the list."));
       for (const row of commands) list.append(node("p", row.line + (row.verb === "return" ? " <note>" : "")));
     }
     if (active && active !== document.activeElement && dialog.open) {
@@ -242,6 +285,10 @@ function createConsoleFunctions(composer) {
   });
 
   function update(frame, state, actions = {}) {
+    catalog = state;
+    catalog.refreshCommands = () => {
+      if (dialog.open && panel === "functions" && catalog === state) render();
+    };
     controller = {...actions, send: state.send};
     mode = frame.top?.chooseWorkMode ? "" : frame.top?.workMode?.toLowerCase();
     const caps = frame.settingsActions?.capabilities || [];
@@ -268,7 +315,7 @@ function createConsoleFunctions(composer) {
     if (marshal.model) engineButton.append(node("span", " " + marshal.model));
     const manual = mode === "manual";
     composer.update({
-      ...state, mode,
+      ...state, mode, contextPct: state.contextPct ?? frame.console?.status?.contextPct,
       functions: manual ? () => open("functions", document.activeElement === input ? input : trigger) : null,
       send: state.send || commands.length ? send : null
     });
