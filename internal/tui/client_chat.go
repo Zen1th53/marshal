@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 	"github.com/google/uuid"
 )
 
@@ -343,6 +344,9 @@ func (w *Workspace) openHostChat(ctx context.Context, fresh bool) (string, error
 			return "", &chatRefusal{"the Marshal host opened the conversation, but this window cannot show it yet"}
 		case <-time.After(clientChatPause / 10):
 		}
+	}
+	if command.Session == "" {
+		w.chatNote(chat.Note, "Session opened.") // as in the host's own window
 	}
 	return opened, nil
 }
