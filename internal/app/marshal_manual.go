@@ -213,7 +213,7 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 		// Nothing is dropped implicitly: tasks the new list leaves out stay
 		// queued, and the owner is told which and how to drop one.
 		if left := manualTasksLeftOut(run, draft); len(left) > 0 && s.RecordActivity != nil {
-			s.RecordActivity("the new task list leaves out " + strings.Join(left, ", ") + "; they stay queued. To remove one: /marshal drop <task>")
+			s.RecordActivity("the new task list leaves out " + strings.Join(left, ", ") + "; they stay queued. To " + DropTaskHint)
 		}
 		s.recordManualWorkerNotes(draft)
 		return existing, run, err

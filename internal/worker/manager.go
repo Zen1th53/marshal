@@ -237,6 +237,9 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	}
 	if waitErr != nil {
 		var exitError *exec.ExitError
+		if errors.Is(waitErr, exec.ErrWaitDelay) {
+			return adapter.ProcessResult{}, outputHeldOpenError{waitErr}
+		}
 		if !errors.As(waitErr, &exitError) {
 			return adapter.ProcessResult{}, fmt.Errorf("wait for worker process: %w", waitErr)
 		}
@@ -246,6 +249,16 @@ func (m *Manager) Run(ctx context.Context, command adapter.Command) (adapter.Pro
 	}
 	return result, nil
 }
+
+// outputHeldOpenError reports a worker that ended while its output was still
+// held open, so what it reported may be incomplete and is not used.
+type outputHeldOpenError struct{ cause error }
+
+func (outputHeldOpenError) Error() string {
+	return "the worker ended, but its output stayed open afterwards, so its result could not be read in full and is not used; build the task again"
+}
+
+func (e outputHeldOpenError) Unwrap() error { return e.cause }
 
 func exitCode(cmd *exec.Cmd, waitErr error) int {
 	if cmd.ProcessState == nil {
