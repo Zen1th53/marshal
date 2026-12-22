@@ -12,11 +12,11 @@
 │   [x] Account plan            Team
 │   [x] Task progress           2/5 ██░░░
 │   [x] Limits                  wk 51% left
-│   [x] Who resets next
 │   [x] Model speed (t/s)
 │   [x] CPU and temperature
 │   [ ] Context gauge           ━━34%━━━━
 │   [ ] Tokens in context       68K
+│   [ ] Who resets next
 │   [ ] Time                    12:45
 │
 │

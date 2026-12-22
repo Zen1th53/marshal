@@ -284,7 +284,7 @@ func layoutText(layout []StatusSegment) string {
 }
 
 func TestConsolePreferenceOlderLayouts(t *testing.T) {
-	const newDefault = "+mode +engine +path +branch +plan +task +limits +resets +rate +host ctx tokens time"
+	const newDefault = "+mode +engine +path +branch +plan +task +limits +rate +host ctx tokens resets time"
 	swapped := strings.Replace(olderDefaultLayout, `{"id":"ctx","enabled":false},{"id":"tokens","enabled":false}`, `{"id":"tokens","enabled":false},{"id":"ctx","enabled":false}`, 1)
 	turnedOff := strings.TrimSuffix(olderDefaultLayout, "]") + `,{"id":"rate","enabled":false},{"id":"resets","enabled":false}]`
 	oneAdded := strings.TrimSuffix(olderDefaultLayout, "]") + `,{"id":"resets","enabled":true}]`
