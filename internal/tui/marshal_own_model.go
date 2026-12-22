@@ -538,6 +538,12 @@ func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingsca
 		default:
 			continue
 		}
+		// Who decides the setting, or that it was changed outside Marshal,
+		// follows the source and stays true for the Marshal's own choice.
+		_, note, noted := strings.Cut(r.Source, " · ")
+		if strings.HasPrefix(r.Source, string(store.SettingChangedOutside)) {
+			note, noted = r.Source, true
+		}
 		r.Value, r.Effective, r.Next = text, text, text
 		if web {
 			r.Value, r.LockedReason = choice, locked
@@ -551,6 +557,13 @@ func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingsca
 			r.Source = "owner choice for " + own.name
 		default:
 			r.Source = "no choice for " + own.name
+		}
+		if choice == "" {
+			// The value was set for another provider. The pin holds for all.
+			note = strings.ReplaceAll(note, "pinned: you set this value", "pinned: you decide this setting")
+		}
+		if noted && own.notApplicable == "" && !own.unread {
+			r.Source += " · " + note
 		}
 	}
 	return own

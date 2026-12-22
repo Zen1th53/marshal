@@ -1,5 +1,19 @@
 # Upgrading
 
+## Upgrading to 1.1.0
+
+Marshal opens in the same Board, in the terminal and on the Web. These things work differently:
+
+- **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once. Close an old chat window that is still open before you continue its conversation, then type `/view chat closed`. `/view chat new` starts a new one instead.
+- **Antigravity cannot be the Marshal in this version.** If a project has it saved, choose Claude Code or Codex with **Ctrl+K → Change the Marshal**. Antigravity workers are not affected.
+- **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
+- **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
+- **`sudo` and `doas`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
+
+tmux is still required, as before.
+
+The [Console](console.md) is a new, quieter view that you open yourself: `/view console` in the terminal, or **Open Console** on the Web Board's **Home**. The terminal starts in the Board again each time you open Marshal. Your status line arrangement, the Advanced switch and the backdrop choice are saved for the next time you open the Console. They change nothing on the Board.
+
 ## Upgrading to 1.0.6
 
 OpenCode stays available for worker tasks. An old OpenCode Marshal chat cannot resume. Choose Claude Code, Codex or Antigravity with **Ctrl+K → Change the Marshal**. You can still use `/provider use opencode` for ordinary sessions.
