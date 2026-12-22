@@ -476,7 +476,7 @@ func TestCodexLaunchThatIsNotConfined(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		l := HostLaunch{Args: c.args, root: root, dir: root}
+		l := HostLaunch{Role: HostRoleMarshal, Provider: "codex", Args: c.args, root: root, dir: root}
 		if err := cell.prepare(&l); err != nil {
 			t.Fatal(err)
 		}
