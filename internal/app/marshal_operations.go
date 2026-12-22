@@ -331,9 +331,18 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 				if fenceErr != nil {
 					return run, rev, fenceErr
 				}
-				if !passed {
+				if !passed && op.Before != op.After {
 					return run, rev, fmt.Errorf("unfinished close %s: missing durable close fence proof; cannot prove fence passage; inspect %s and confirm the delivery before resolving the retained operation", op.ID, op.Target)
 				}
+				completed = passed
+			}
+			if !completed && head == op.Before {
+				// The target never moved. The delivery had no effect at all
+				// once its checkout is proved untouched as well.
+				if err := s.closeTargetUntouched(ctx, op, standaloneManualRun(run)); err != nil {
+					return run, rev, err
+				}
+				unapplied = true
 			}
 		}
 		if completed {
@@ -363,7 +372,7 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 		}
 		return record.Value, record.Revision, err
 	}
-	if manualAttempt && unapplied {
+	if unapplied && (manualAttempt || op.Kind == "close" && standaloneManualRun(run)) {
 		if err := s.abandonOperationBecause(ctx, runID, op, "Manual attempt interrupted before the branch moved"); err != nil {
 			return run, rev, err
 		}
@@ -417,6 +426,11 @@ func (s *MarshalService) abandonOperationBecause(ctx context.Context, runID stri
 	event := stored.Value.Operation.Event
 	run := stored.Value
 	run.Operation = nil
+	if op.Kind == "close" && run.Pause != nil && run.Pause.Code == marshal.CodeOperationRecovery {
+		// An earlier recovery held the run only for this operation. With the
+		// operation gone the finished work can be delivered again.
+		run.State, run.Pause = marshal.Verifying, nil
+	}
 	if err := s.boundMarshalEvent(&event); err != nil {
 		return fmt.Errorf("bound stored lifecycle event for abandonment: %w", err)
 	}
@@ -667,18 +681,50 @@ func (s *MarshalService) recoverChecksOnlyClose(ctx context.Context, runID strin
 	if head != op.Before {
 		return false, false, fmt.Errorf("unfinished close %s: target moved; inspect %s", op.ID, op.Target)
 	}
-	checkedOut, err := marshalTargetWorktree(ctx, s.Repository, op.Target)
-	if err != nil {
-		return false, false, fmt.Errorf("unfinished close %s: checkout unreadable; inspect %s: %w", op.ID, op.Target, err)
-	}
-	if checkedOut != "" {
-		current, headErr := gitMarshal(ctx, checkedOut, "rev-parse", "HEAD")
-		status, statusErr := gitMarshalStdout(ctx, checkedOut, "status", "--porcelain=v1", "--untracked-files=all")
-		if headErr != nil || statusErr != nil || current != op.Before || len(hostgit.SourceStatusChanges(status)) != 0 {
-			return false, false, fmt.Errorf("unfinished close %s: checkout of %s may be partly updated; inspect it", op.ID, op.Target)
-		}
+	if err := s.closeTargetUntouched(ctx, op, false); err != nil {
+		return false, false, err
 	}
 	return false, true, nil
+}
+
+// closeTargetUntouched proves that a close whose target is still at the
+// recorded before commit changed nothing in the target's checkout either. The
+// checkout moves only after the close is saved as authorized. From then on Git
+// may have been stopped halfway through the files, so they have to be as they
+// were; keepLocal leaves the owner's own changes outside the delivered paths
+// out of it, as a standalone Manual delivery does.
+func (s *MarshalService) closeTargetUntouched(ctx context.Context, op *marshal.LifecycleOperation, keepLocal bool) error {
+	if !op.Authorized {
+		return nil
+	}
+	checkedOut, err := marshalTargetWorktree(ctx, s.Repository, op.Target)
+	if err != nil {
+		return fmt.Errorf("unfinished close %s: checkout unreadable; inspect %s: %w", op.ID, op.Target, err)
+	}
+	if checkedOut == "" {
+		return nil
+	}
+	current, err := gitMarshal(ctx, checkedOut, "rev-parse", "HEAD")
+	if err != nil || current != op.Before {
+		return fmt.Errorf("unfinished close %s: checkout of %s may be partly updated; inspect it", op.ID, op.Target)
+	}
+	var changed []string
+	if keepLocal {
+		status, statusErr := gitMarshalStdout(ctx, checkedOut, "status", "--porcelain=v1", "--untracked-files=all", "--no-renames", "-z")
+		if err = statusErr; err == nil {
+			changed, err = closePathsChanged(ctx, checkedOut, op, status)
+		}
+	} else {
+		status, statusErr := gitMarshalStdout(ctx, checkedOut, "status", "--porcelain=v1", "--untracked-files=all")
+		changed, err = hostgit.SourceStatusChanges(status), statusErr
+	}
+	if err != nil {
+		return fmt.Errorf("unfinished close %s: checkout unreadable; inspect %s: %w", op.ID, op.Target, err)
+	}
+	if len(changed) != 0 {
+		return fmt.Errorf("unfinished close %s: the delivery was cut off and the checkout of %s may be partly updated: %s; the finished work is safe; save changes of your own in these files, put them back as they are in commit %s (delete the new ones), then continue to deliver again", op.ID, op.Target, dirtyNames(changed), op.Before)
+	}
+	return nil
 }
 
 func (s *MarshalService) atLifecycleBoundary(kind, boundary string) error {
@@ -713,19 +759,31 @@ func (s *MarshalService) verifyAppliedCloseCheckout(ctx context.Context, op *mar
 // A standalone Manual fast-forward can leave local changes outside the
 // paths it delivered. Every delivered path must still match the commit.
 func closePathsClean(ctx context.Context, dir string, op *marshal.LifecycleOperation, status string) bool {
+	changed, err := closePathsChanged(ctx, dir, op, status)
+	return err == nil && len(changed) == 0
+}
+
+// closePathsChanged returns the entries of a NUL-separated status that touch a
+// path the close delivers.
+func closePathsChanged(ctx context.Context, dir string, op *marshal.LifecycleOperation, status string) ([]string, error) {
+	if status == "" {
+		return nil, nil
+	}
 	paths, err := gitMarshalStdout(ctx, dir, "diff", "--name-only", "--no-renames", "-z", op.Before, op.After)
 	if err != nil {
-		return false
+		return nil, err
 	}
+	var changed []string
 	for entry := range strings.SplitSeq(strings.TrimSuffix(status, "\x00"), "\x00") {
 		if len(entry) < 4 {
-			return false
+			return nil, fmt.Errorf("unreadable status entry %q", entry)
 		}
 		for path := range strings.SplitSeq(strings.TrimSuffix(paths, "\x00"), "\x00") {
 			if path != "" && pathsOverlap(path, entry[3:]) {
-				return false
+				changed = append(changed, entry)
+				break
 			}
 		}
 	}
-	return true
+	return changed, nil
 }

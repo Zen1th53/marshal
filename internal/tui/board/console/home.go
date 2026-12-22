@@ -252,13 +252,10 @@ func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string
 		if width >= 58 && name == "build" {
 			label += note
 		}
-		mark := v.symbol("○ ", "o ")
+		mark := vm.MarkOf(state).Sign(v.ASCII) + " "
 		style := dim
 		switch state {
-		case "done":
-			mark = v.symbol("✓ ", "+ ")
 		case "current":
-			mark = v.symbol("● ", "> ")
 			current = mark + label
 			style = accent
 		case "skipped":

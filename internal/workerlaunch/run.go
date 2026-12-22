@@ -42,6 +42,16 @@ func CombinedOutput(cmd *exec.Cmd) ([]byte, error) {
 // confinement ends with the thread that started it. It gets no lifeline: some
 // callers run it in the foreground of the terminal, and each stops it itself.
 func Start(cmd *exec.Cmd) (func(), error) {
+	cleanup, err := startUnrecorded(cmd)
+	if err != nil {
+		return nil, err
+	}
+	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
+	return cleanup, nil
+}
+
+// startUnrecorded is Start without the control centre's launch record.
+func startUnrecorded(cmd *exec.Cmd) (func(), error) {
 	cleanup, err := Prepare(cmd)
 	if err != nil {
 		return nil, err
@@ -50,6 +60,5 @@ func Start(cmd *exec.Cmd) (func(), error) {
 		cleanup()
 		return nil, err
 	}
-	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
 	return cleanup, nil
 }

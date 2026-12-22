@@ -3,6 +3,8 @@ package tui
 import (
 	"slices"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
 )
 
 // The Board that has the work raises the cards; an attached window shows them.
@@ -63,11 +65,13 @@ func (w *Workspace) withHostCards(found []v2Decision) []v2Decision {
 	return found
 }
 
-// answeredInHost reports whether the answer to d is carried out by the host.
+// answeredInHost reports whether to send d as a generic card press.
 func (w *Workspace) answeredInHost(d v2Decision, allow bool) bool {
 	switch {
 	case !w.attachedWindow():
 		return false
+	case d.kind == decisionInbox && d.request.Kind == app.MarshalToolPermissionKind:
+		return false // the bound inbox sends the host's permission ID
 	case carriedCard(d.kind) && !w.followsHost():
 		return false // this window raised it itself
 	case d.deliveryDeferred, !allow && (d.kind == decisionDelivery || d.kind == decisionPlan):

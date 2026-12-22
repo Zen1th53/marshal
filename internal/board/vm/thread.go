@@ -29,6 +29,7 @@ type ThreadRecord struct {
 	// CutBy is of an interrupted Turn: the work mode, "manual" or "auto", whose
 	// choice ended it.
 	CutBy string
+	RecordDetail
 }
 
 // CutOffWords says why an answer ends in the middle. mode is ThreadRecord.CutBy;
@@ -82,6 +83,7 @@ type ThreadTurn struct {
 	// After is the line between this turn and the next one, where another
 	// provider went on with the conversation, or empty.
 	After string `json:",omitempty"`
+	TurnFigures
 }
 
 // ThreadBlock.ID is the first observation's sequence within this session.
@@ -93,6 +95,7 @@ type ThreadBlock struct {
 	Kind  chattransport.EventKind
 	State ThreadState
 	Text  string
+	BlockDetail
 }
 
 const (

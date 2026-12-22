@@ -55,7 +55,7 @@ function page(hash = "#console") {
   env.global = env;
   vm.runInContext(dom + `
     Object.assign(Node.prototype, {
-      addEventListener() {}, removeAttribute(key) { delete this.attrs[key]; },
+      addEventListener() {}, removeEventListener() {}, removeAttribute(key) { delete this.attrs[key]; },
       insertBefore(child, before) {
         child.remove();
         child.parentNode = this;
