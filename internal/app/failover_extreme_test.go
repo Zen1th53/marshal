@@ -323,9 +323,19 @@ func TestExtremeFailover_Audit(t *testing.T) {
 		t.Fatalf("dispatch: %v", err)
 	}
 
+	// The limited worker ran under this launch key.
+	run, rev, _ = s.load(t.Context(), "run")
+	run.Tasks[0].LaunchKey = "launch-used"
+	if err := s.save(t.Context(), "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+
 	_, err = s.CollectHandIn(t.Context(), "run", dispatch)
 	if err != nil {
 		t.Fatalf("CollectHandIn: %v", err)
+	}
+	if run, _, _ = s.load(t.Context(), "run"); run.Tasks[0].LaunchKey != "" {
+		t.Fatalf("the moved build keeps launch key %q, under which its worker is refused", run.Tasks[0].LaunchKey)
 	}
 
 	// Verify durable decision record
