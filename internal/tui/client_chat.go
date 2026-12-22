@@ -17,7 +17,6 @@ import (
 // host. It reads the host's journal and sends the owner's messages there. It
 // never starts a provider and never ends the conversation.
 type clientChat struct {
-	*recordedChat
 	client       control.Client
 	sessions     control.SessionClient
 	project      string
@@ -38,7 +37,7 @@ const (
 )
 
 func newClientChat(client control.Client, sessions control.SessionClient, project, conversation, provider string) *clientChat {
-	c := &clientChat{recordedChat: newRecordedChat(), client: client, sessions: sessions, project: project, conversation: conversation, provider: provider,
+	c := &clientChat{client: client, sessions: sessions, project: project, conversation: conversation, provider: provider,
 		src: make(chan chattransport.Event), poke: make(chan struct{}, 1), turns: map[string]chattransport.Turn{}}
 	c.ctx, c.cancel = context.WithCancel(context.Background())
 	return c
@@ -61,7 +60,6 @@ func (c *clientChat) Decide(context.Context, chattransport.PermissionAsk, chattr
 
 // Close ends the view only.
 func (c *clientChat) Close() error {
-	c.end()
 	c.cancel()
 	return nil
 }
@@ -73,7 +71,7 @@ func (c *clientChat) turn(id string) (chattransport.Turn, bool) {
 	return t, ok
 }
 
-func (c *clientChat) Events() <-chan chattransport.Event { return c.follow(c.src, c.turn) }
+func (c *clientChat) Events() <-chan chattransport.Event { return c.src }
 
 // changed makes the view read what is new.
 func (c *clientChat) changed() {

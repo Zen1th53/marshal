@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -21,71 +20,11 @@ import (
 // view of it: a hostChatView in the host's own process, a clientChat in a terminal
 // that is attached to the host. Closing a view never ends the conversation.
 
-// recordedChat passes on the events of a view and records them for the Console.
-type recordedChat struct {
-	log  *consoleThreadLog
-	out  chan chattransport.Event
-	done chan struct{}
-	run  sync.Once
-	stop sync.Once
-}
+// hostChatView is this workspace's view of the conversation in its own host. Its
+// Close ends the view only.
+type hostChatView struct{ *app.HostChat }
 
-func newRecordedChat() *recordedChat {
-	return &recordedChat{log: newConsoleThreadLog(), out: make(chan chattransport.Event, 64), done: make(chan struct{})}
-}
-
-func (r *recordedChat) consoleLog() *consoleThreadLog { return r.log }
-
-func (r *recordedChat) follow(src <-chan chattransport.Event, turn func(string) (chattransport.Turn, bool)) <-chan chattransport.Event {
-	r.run.Do(func() {
-		go func() {
-			defer close(r.out)
-			for {
-				select {
-				case <-r.done:
-					return
-				case e, ok := <-src:
-					if !ok {
-						return
-					}
-					if e.Kind == app.HostTurnBegan {
-						if t, ok := turn(e.TurnID); ok {
-							r.log.ownerTurn(t)
-						}
-					} else {
-						r.log.event(e)
-					}
-					select {
-					case r.out <- e:
-					case <-r.done:
-						return
-					}
-				}
-			}
-		}()
-	})
-	return r.out
-}
-
-func (r *recordedChat) end() { r.stop.Do(func() { close(r.done) }) }
-
-// hostChatView is this workspace's view of the conversation in its own host.
-type hostChatView struct {
-	*app.HostChat
-	*recordedChat
-}
-
-func newHostChatView(view *app.HostChat) *hostChatView { return &hostChatView{view, newRecordedChat()} }
-
-func (h *hostChatView) Events() <-chan chattransport.Event {
-	return h.follow(h.HostChat.Events(), h.Turn)
-}
-
-// Close ends the view only; see app.HostChat.
-func (h *hostChatView) Close() error {
-	h.end()
-	return h.HostChat.Close()
-}
+func newHostChatView(view *app.HostChat) *hostChatView { return &hostChatView{view} }
 
 // hostedTurn is a message this window gave to the host. What its words allow is
 // bound when the owner sends them, and counts from the moment the provider gets

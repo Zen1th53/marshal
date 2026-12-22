@@ -609,7 +609,10 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 			w.chat.turnID, w.chat.turnOwner, w.chat.turnRunning = e.TurnID, false, true
 		}
 	case chattransport.EventSession:
-		w.chat.model, w.chat.status = e.Model, "live"
+		if e.Model != "" || !hosted {
+			w.chat.model = e.Model
+		}
+		w.chat.status = "live"
 	case chattransport.EventTextDelta:
 		v.SetThinking(true)
 		v.Delta(now, e.MessageID, e.Text)

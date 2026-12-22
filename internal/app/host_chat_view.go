@@ -304,6 +304,11 @@ func (v *HostChat) follow(live <-chan HostLive, changed <-chan struct{}) {
 		running = ""
 		return v.emit(chattransport.Event{Kind: chattransport.EventResult, TurnID: ended})
 	}
+	// The provider may have named its session before this view looked.
+	if state := v.session.State(); state.Running && state.Conversation.ProviderSession != "" &&
+		!v.emit(chattransport.Event{Kind: chattransport.EventSession, SessionID: state.Conversation.ProviderSession, Model: state.Facts.Model.Current}) {
+		return
+	}
 	told, trouble := map[string]hostlog.MessageState{}, ""
 	for {
 		select {
