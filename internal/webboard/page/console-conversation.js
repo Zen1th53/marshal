@@ -178,7 +178,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (!view) return;
     if (launch) view.launch = launch;
     view.cap = cap;
-    view.say = !cap && !!board.say && frame?.console?.mode === "manual" && !!frame.act?.tokens?.say;
+    view.say = !cap && !!board.say && ["manual", "auto"].includes(frame?.console?.mode) && !!frame.act?.tokens?.say;
     if (!cap) view.cancelPreview?.();
     if (frame) {
       view.thread.element.hidden = view.composer.element.hidden = !project;
