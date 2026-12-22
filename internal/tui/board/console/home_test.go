@@ -561,13 +561,13 @@ func TestStartupAndProviderDialogGuidance(t *testing.T) {
 	})
 }
 
-func TestOneStageIsCurrent(t *testing.T) {
+func TestDeliverWaitsForEarlierStages(t *testing.T) {
 	b := vm.Board{NowLine: vm.NowLine{Work: "1 of 2 tasks merged"}}
-	b.Plan.Stages = []vm.Stage{{Name: "goal", State: "done"}, {Name: "build", State: "current"}, {Name: "review", State: "current"}, {Name: "merge", State: "done"}}
+	b.Plan.Stages = []vm.Stage{{Name: "goal", State: "done"}, {Name: "arch", State: "current"}, {Name: "build", State: "done"}, {Name: "review", State: "done"}, {Name: "merge", State: "done"}}
 	v := View{Cols: 120, Rows: 30, Plain: true}
 	current, done := vm.MarkOf("current").Sign(false)+" ", vm.MarkOf("done").Sign(false)+" "
 	line := v.stages(b.Plan.Stages, delivered(b), 110)
-	if strings.Count(line, current) != 1 || !strings.Contains(line, current+"build") || strings.Contains(line, done+"deliver") {
+	if strings.Count(line, current) != 1 || !strings.Contains(line, current+"architecture") || !strings.Contains(line, done+"build") || strings.Contains(line, done+"deliver") {
 		t.Fatalf("stages before the delivery: %q", line)
 	}
 	b.NowLine.Work = "2 of 2 tasks merged · delivered to main"

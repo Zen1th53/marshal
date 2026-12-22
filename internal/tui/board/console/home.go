@@ -196,7 +196,7 @@ func delivered(b vm.Board) bool {
 
 // The board splits planning into several steps. Only mark a group done when all
 // its reported steps are done. The last stage is always deliver: merged tasks
-// wait there until the delivery is done. One stage at most is current.
+// wait there until the delivery is done.
 func (v View) stages(stages []vm.Stage, delivered bool, width int) string {
 	groups := []string{"plan", "architecture", "build", "review", "deliver"}
 	states := make(map[string]string)
@@ -231,12 +231,12 @@ func (v View) stages(stages []vm.Stage, delivered bool, width int) string {
 			states[name] = s.State
 		}
 	}
-	reached := false
-	for _, name := range groups {
-		if reached && (states[name] == "current" || states[name] == "done") {
-			states[name] = "todo"
+	// The build can run, and end, while the architecture still waits for the
+	// owner. The delivery cannot begin before every other stage is done.
+	for _, name := range groups[:4] {
+		if states[name] == "current" && states["deliver"] == "current" {
+			states["deliver"] = "todo"
 		}
-		reached = reached || states[name] == "current"
 	}
 	var parts []string
 	var styles []ink
