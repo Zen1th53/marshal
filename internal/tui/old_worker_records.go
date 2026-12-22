@@ -189,6 +189,9 @@ func (w *Workspace) handleOldWorkersKey(event KeyEvent, revision string) bool {
 // with this revision showed. The removal goes on in the background, and its
 // receipt is an Activity line.
 func (w *Workspace) decideOldWorkers(revision, choice string) (string, error) {
+	if w.attachedWindow() && choice != oldWorkersList {
+		return w.pressInHost(hostCardPress{Kind: pressOldWorkers, Revision: revision, Choice: choice})
+	}
 	defer w.requestRepaint()
 	s := w.v2CardState()
 	s.mu.Lock()

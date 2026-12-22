@@ -728,6 +728,9 @@ func (w *Workspace) deliverAskAnswer(ctx context.Context, rec askRecord, label s
 // replays idempotently by ID for the exact same action, and refuses different
 // actions on stale or superseded cards.
 func (w *Workspace) answerAskBound(ctx context.Context, req askAnswerBinding) askAnswerResult {
+	if w.attachedWindow() {
+		return w.answerAskInHost(req)
+	}
 	if w.executionHost != nil {
 		if rec, err := w.executionHost.OwnerQuestion(ctx, req.ID); err == nil && rec.Source.Launch != "" {
 			control := w.controlSource()

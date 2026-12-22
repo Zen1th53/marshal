@@ -33,7 +33,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 	if rt == nil {
 		return "", plainSentence("No project is open.\nOpen Marshal from an initialized project folder.", nil)
 	}
-	if draft, _ := ctx.Value(architectureDraftKey{}).(bool); !draft && contractDigest == "" && strings.TrimSpace(goal) == "" && architectureBrowserWanted(ctx, occurrence) {
+	if draft, _ := ctx.Value(architectureDraftKey{}).(bool); !draft && contractDigest == "" && strings.TrimSpace(goal) == "" && (architectureBrowserWanted(ctx, occurrence) || askedFromWindow(ctx)) {
 		// A revision that waits for the owner's Accept is what the owner
 		// opens: the same page, with Accept, as the Web Board's link. Only
 		// with nothing pending does the accepted map open, read only.
@@ -326,6 +326,10 @@ func (w *Workspace) openAcceptedArchitecture(ctx context.Context, digest string)
 	w.webTeam.mu.Unlock()
 	if !architectureReviewLive(accepted) {
 		return "", plainSentence("The accepted map closed before it could open. Try /marshal architecture again.", nil)
+	}
+	if askedFromWindow(ctx) {
+		// That window opens the Web Board, which shows this map.
+		return "The accepted architecture is in the Web Board, Architecture section, read only." + w.withdrawnAfterOpen(ctx), nil
 	}
 	if draft := w.liveArchitectureReview(ownerGate{}); draft != nil {
 		// The Board stays on the pending review. Open the accepted inspection

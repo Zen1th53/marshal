@@ -871,6 +871,10 @@ func runGuardUndo(ctx context.Context, top string, u guardUndo) error {
 
 // clickGuard is a click on the guard's buttons, the keys' paths.
 func (w *Workspace) clickGuard(action rune) {
+	if w.attachedWindow() {
+		w.pressOwnerCardInHost(decisionGuard, decisionGuard+":"+string(action))
+		return
+	}
 	g := &w.guard
 	g.mu.Lock()
 	armed := g.armed

@@ -95,7 +95,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `Ctrl+K` (`^K more` on the home) or `Space` | Open the action palette to find views, inspectors and other actions by name. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Alerts are the `notifications` setting: `/marshal settings notifications on\|off` (the old `/notify` still works as an alias). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
-| `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Inside tmux, `Enter` or `d` detaches this terminal and work keeps running. A standalone terminal that owns running work stays open until it finishes or you use **Stop**. |
+| `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Leaving stops nothing that runs in Marshal's background host (`marshal serve`), and the question names what keeps running. A terminal that itself runs the work stays open until the work ends or you use **Stop**, and says why. |
 | `Ctrl+X` or `Shift+X` twice | **Stop**. Press again a moment after the question, within ten seconds. |
 | `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
@@ -157,7 +157,7 @@ card. A separate run resume confirmation offers **Continue the run** and
 **Not now**. A safety pause uses its own card and the button shown there.
 Chat guidance leaves the decision pending until you answer.
 
-Closing a tmux terminal detaches it. Run `marshal` in the project to return to the same Board.
+Closing the terminal window stops nothing. Run `marshal` in the project to return.
 
 Board keys act on the Board and are never typed into the line to the Marshal. That line takes typing only after `s` opens it (`to the Marshal › …`); `/` starts a command. A letter that is not a key where you are does nothing, and the footer says so. `Esc` closes the line and drops what was typed.
 
@@ -240,7 +240,7 @@ The conversation is always drawn by Marshal, on the left of the Board. Its title
 
 Versions before 1.1.0 could keep the Marshal's conversation in the provider's own window (`/view chat tmux`). That view no longer exists: a saved choice is ignored, and Activity says so once. If an old chat window is still open with this conversation, Marshal refuses to open it twice and says so. Close the window and type `/view chat closed` to continue the conversation, or type `/view chat new` to begin a new one.
 
-Questions the Marshal's provider asks before it uses a tool show under **From you**, in the terminal and on the Web Board. One answer is enough: the card leaves the other within about a second. A terminal attached to another running Marshal does not show these cards yet.
+Questions the Marshal's provider asks before it uses a tool show under **From you**, in the terminal and on the Web Board. One answer is enough: the card leaves the other within about a second.
 
 Your decision reaches the Marshal once. If Marshal cannot tell whether it arrived, it says so, does not send it again and keeps the question for you. After a restart of Marshal or its chat, open decisions are asked again, and answers from the old chat no longer count.
 
@@ -284,7 +284,7 @@ Both Console views use the same measurements.
 
 - **Engine and model** adds the effort level, such as `high`, when known.
 - **Tokens in context** shows how many tokens the Marshal chat held in context on its last turn, for example `12.3k tok`. **Context gauge** shows the percentage used only when the model's window size is known. On the Web, point at the gauge to see the counts, such as `82k of 200k tokens`. Claude can report a token count without a window size.
-- **Model speed (t/s)** divides total output tokens by total seconds spent on model calls across the most recent ten measured replies, or fewer if available. This includes subagent calls and excludes time spent running tools. In Marshal's built-in chat, Claude reports running totals for output tokens across all models and for model time. Marshal measures the change in both totals for each reply and hides speed without a valid pair. The first reply after a resume sets a starting point. A new session or model starts a separate average. Codex chat has no measured model time, so speed stays hidden. `<1 t/s` means a measured speed below one token per second.
+- **Model speed (t/s)** divides total output tokens by total seconds spent on model calls across the most recent ten measured replies, or fewer if available. This includes subagent calls and excludes time spent running tools. It counts replies to your messages, and every window of the same Marshal shows the same figure. In Marshal's chat, Claude reports running totals for output tokens across all models and for model time. Marshal measures the change in both totals for each reply and hides speed without a valid pair. The first reply after a resume sets a starting point. A new session or model starts a separate average. Codex chat has no measured model time, so speed stays hidden. `<1 t/s` means a measured speed below one token per second.
 - **Task progress** can show `2/5 · workers 3/12` for two tasks done out of five and three workers running out of a total limit of twelve. The worker count appears only while workers run and the maximum is known.
 
 For an individual worker, check the lane on the terminal Run page or expand the task in **Runs** or **Tasks** on the Web. If an idle lane still matches an accepted or merged Claude or agy task with both measurements, `last task 38 t/s` covers that task alone. The figure disappears with the lane. Codex and OpenCode workers supply no matching model time.

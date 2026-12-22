@@ -310,6 +310,9 @@ func (w *Workspace) architectureOwnerTurn() bool {
 // pendingReviewReady reports whether the review of the pending contract c is
 // up: a live review session built from exactly c's digest.
 func (w *Workspace) pendingReviewReady(c *gateContract) bool {
+	if c != nil && c.Digest != "" && w.attachedWindow() {
+		return w.attached.review(c.Digest).Ready
+	}
 	return c != nil && c.Digest != "" && w.liveArchitectureReview(ownerGate{kind: decisionArchitecture, contractDigest: c.Digest}) != nil
 }
 
@@ -320,6 +323,9 @@ func (w *Workspace) pendingReviewReady(c *gateContract) bool {
 func (w *Workspace) pendingReviewFailure(c *gateContract) string {
 	if c == nil || c.Digest == "" || w.pendingReviewReady(c) {
 		return ""
+	}
+	if w.attachedWindow() {
+		return w.attached.review(c.Digest).Failed
 	}
 	w.gates.mu.Lock()
 	defer w.gates.mu.Unlock()
@@ -598,6 +604,10 @@ func (w *Workspace) clickGate(key string, action rune) {
 // open and not yet accepted: its key is bound to that review session, so a
 // new review is a new gate, and the gate goes once it is accepted or closes.
 func (w *Workspace) manualArchitectureGate() (key, summary string, ok bool) {
+	if w.attachedWindow() {
+		r := w.attached.now().Review
+		return r.OrderedKey, r.Ordered, r.OrderedKey != ""
+	}
 	// The session is read, never made: making it restores owner holds.
 	w.mu.RLock()
 	m := w.marshal

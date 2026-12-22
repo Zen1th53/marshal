@@ -17,6 +17,7 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 
 - Marshal opens in the Console instead of the Board. In the terminal, press `Tab` before single keys such as `w` or `y`.
 - Workers run without a tmux window. Open the task under **Work** on the Web Board to see what a worker does.
+- `q` no longer detaches. A terminal that itself runs the work says what is running and stays; closing the window still leaves the work running.
 - The chat in the provider's own window (`/view chat tmux`) is gone. A saved choice is ignored.
 - Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex.
 - When a Codex account runs out, Marshal asks before it switches to another.
@@ -34,7 +35,7 @@ A new Console, one Marshal chat drawn by Marshal, and nothing granted without yo
 
 ## Known limits
 
-- A terminal attached to `marshal serve` does not show the Marshal's question cards or the results of your orders. The Web Board does.
+- A terminal attached to `marshal serve` does not show the card about old worker records. The Web Board does.
 - Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
 - The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
 - With a snap, flatpak or unknown browser, the Board's one-use link shows in the process list for a moment.
