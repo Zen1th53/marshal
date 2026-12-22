@@ -16771,8 +16771,8 @@
     },
     {
       "path": "internal/tui/chat_manual_orders_test.go",
-      "sha256": "e6acb410ce8ae243b5c631ead0740c1d01783291afd6b1a65ddfc916e5568769",
-      "bytes": 12113
+      "sha256": "d50e53317494361e0a7cf5ebe01f0cdeb60da733b14f32a2b1d25140e7767cdc",
+      "bytes": 12246
     },
     {
       "path": "internal/tui/chat_mcp_reconnect.go",

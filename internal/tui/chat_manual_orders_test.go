@@ -240,7 +240,9 @@ func TestChatOrderForOneTaskIsNotHeldByAnotherBuild(t *testing.T) {
 			manualOrdersRun(t, w)
 			ran := commandsRun(t)
 			manualOrderEntries["structured chat"](t, w, said)
-			if got := ran(); !slices.Equal(got, []string{typed}) {
+			got := ran()
+			// A step whose button is offered anyway names the task without its run.
+			if len(got) != 1 || got[0] != typed && got[0] != strings.Replace(typed, "RUN-orders/", "", 1) {
 				t.Fatalf("ran %q, want %q; the chat said %q", got, typed, chatEntries(w, chat.Note))
 			}
 			w.commandWG.Wait()
