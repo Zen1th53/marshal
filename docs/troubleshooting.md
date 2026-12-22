@@ -113,7 +113,11 @@ Closing the terminal window does not stop a run: Marshal keeps running in its tm
 - Task outputs, events, and candidate memories are preserved in `.marshal/state.db`.
 - Unfinished task branches remain in their temporary worktrees.
 
-After a crash or kill, run `marshal` again in the project. Recovery keeps the
+After a crash or kill, run `marshal` again in the project. The workers of the
+crashed Marshal, and the tools they started, have stopped too. If a worker had
+already finished, Marshal names its task and shows its last reply, marked as not
+checked. When you resume an Auto run, Marshal uses that saved result instead of
+building the task again. Recovery keeps the
 uncommitted work of interrupted builds in their checkouts and pins committed
 work. In Manual, the Board's Activity line for an interrupted build names the
 checkout (`interrupted work kept at …`); in Auto the Board does not list the
@@ -399,10 +403,21 @@ The Board's [Stop and Continue controls](board-and-keys.md#stop-and-continue) pr
 
 By default, Marshal opens the browser when you ask. Press `w` for the Web Board. Type `/marshal architecture` to open the architecture review. To have the Web Board open at start again, set
 `/marshal settings web-auto-open on` or `MARSHAL_WEB_OPEN=1`.
+If nothing opens when you ask, check that `MARSHAL_WEB_OPEN` is not `0`.
 
 ## The Marshal Chat Looks Different After the Update
 
-From 0.4.11 the Marshal chat opens in the provider's own interface (Claude Code, Codex or Antigravity) by default. To use Marshal's own chat again (where Marshal shows the messages and replies itself), type `/view chat native` on the Board; `native` here means Marshal's own chat, not the provider's interface. It starts when the provider qualifies; if it does not, the provider's interface stays and Marshal says so. `/view chat tmux` switches back to the provider's interface.
+From 1.1.0 Marshal always draws the Marshal chat itself, on the left of the Board, for every provider. The older view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored and Activity says so once. If Marshal says that an old chat window still holds the conversation, close that window and type `/view chat closed`, or type `/view chat new` to start a new conversation.
+
+## Antigravity Does Not Start as the Marshal
+
+Antigravity cannot be the Marshal in this version, also in a project that used it before. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working.
+
+## "Did This Message Arrive?"
+
+When the connection to the provider breaks while a message is on its way, Marshal cannot tell whether it got through. It never sends it again by itself, and later messages wait for your answer. Read the last replies first, then answer the card in the Console: **It arrived** or **Send again** (in the terminal, `Tab`, then `u`, then `y` or `a`).
+
+On the Board, `/view chat pending` shows the text and `/view chat resolve <message-ID>` marks it as dealt with, which lets later messages go on without sending it again.
 
 ## Codex Fails as the Marshal on macOS with `sandbox_apply: Operation not permitted`
 
@@ -424,14 +439,15 @@ Claude Code draws its prompt with a no-break space, so earlier Boards did not re
 
 ### How to Fix It
 
-- **0.3.5 or newer**: nothing to do. If *From you* on the Board says `send or clear your unsent text in the Marshal chat`, the input holds text you typed: send it or clear it, and the Board delivers its next request.
+- **1.1.0 or newer**: this cannot happen. Marshal no longer pastes into the provider's window.
+- **0.3.5 to 1.0.8**: nothing to do. If *From you* on the Board says `send or clear your unsent text in the Marshal chat`, the input holds text you typed: send it or clear it, and the Board delivers its next request.
 - **Older versions**: press `F11` to go to the chat and press `Enter` to submit the pasted text. If the request already expired, clear the input and press `s` on the Board to ask the Marshal to read its inbox again. On the Board, choose **Check for updates** from **Ctrl+K**, then use `/update install` or the installer to get the fix.
 
 ## The Marshal Chat Restarted and Its Answers Are Refused
 
 ### Symptom
 
-After the Marshal chat restarted (for example after it crashed or its session was resumed), the Marshal's answers or tool calls are refused with messages such as `proposal launch is inactive`, `proposal launch replaced or session differs` or `that question is no longer open: … it belongs to an earlier chat`. The CHAT pane or MARSHAL CHAT strip says `not bound` or `restarting`.
+After the Marshal chat restarted (for example after it crashed or its session was resumed), the Marshal's answers or tool calls are refused with messages such as `proposal launch is inactive`, `proposal launch replaced or session differs` or `that question is no longer open: … it belongs to an earlier chat`. The MARSHAL CHAT strip says `not bound` or `restarting`.
 
 ### Why
 
@@ -439,7 +455,7 @@ Every Marshal chat is bound to the run it was started for. A restarted chat is a
 
 ### How to Fix It
 
-- **0.3.5 or newer**: a restarted or resumed Marshal chat is rebound to the run by itself, and open requests carry over. Activity says `Marshal chat restarted and rebound to this project: N open requests re-sent, …`, and the CHAT pane shows `restarts` and `rebound`. An answer the old chat gave but the Board had not applied yet is asked again under the same request.
+- **0.3.5 or newer**: a restarted or resumed Marshal chat is rebound to the run by itself, and open requests carry over. Activity says `Marshal chat restarted and rebound to this project: N open requests re-sent, …`, and the Run page shows the restarts. An answer the old chat gave but the Board had not applied yet is asked again under the same request.
 - **If it stays `not bound`**, or on an older version: type `/quit` on the Board and run `marshal` again in the project. The Board starts a new chat bound to the run; open decisions come back in the inbox.
 
 ## The Provider Couldn't Reconnect to Marshal

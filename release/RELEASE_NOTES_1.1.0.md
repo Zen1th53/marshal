@@ -1,0 +1,39 @@
+# v1.1.0
+
+> Draft. Lines marked PENDING are not proven yet and are settled before the release.
+
+A new Console, one Marshal chat drawn by Marshal, and nothing granted without your answer.
+
+## What is new
+
+- **The Console.** A quieter view in the terminal and on the Web: the conversation, one card for what waits on you, and a status line you can arrange. Open it with `/view console` or **Open Console**. The Board stays the default.
+- **One chat.** Marshal draws the chat itself, on the left of the Board. Messages wait in order while the Marshal answers, and you can edit, remove or send them at once. If Marshal cannot tell whether a message arrived, it asks you.
+- **The same conversation in the terminal and on the Web** under `marshal serve`. It goes on when you close the terminal.
+- **Live figures.** The status line shows limits with the time of their reset, running workers and the measured speed.
+- **The Web Board in its own window** with Chrome, Edge, Brave or Chromium. The delivery card shows each merged task's changes and takes **Ask for changes**.
+- **Marshal explains itself.** The settings and `marshal doctor --verbose` say what Marshal would choose and why. It applies nothing by itself.
+
+## What changed for existing projects
+
+- The chat in the provider's own window (`/view chat tmux`) is gone. A saved choice is ignored.
+- Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex.
+- When a Codex account runs out, Marshal asks before it switches to another.
+- A request nobody answered is never granted. It waits for you as a card.
+- Every agent's `sudo` or `doas` command is refused, and no approval can allow it.
+- Only you can change safety limits, checks, the work mode, provider switches and worker commands.
+- Edited project copies of `CAPABILITIES.yaml`, `PACK-VERSION.yaml` and `RUNTIME-VERSION.yaml` are no longer used.
+
+## Upgrade
+
+- PENDING: projects from 1.0.x open with their saved values, runs and history.
+- PENDING: what happens when an earlier Marshal, or its chat window, is still open during the upgrade. Until this is settled: close Marshal before you upgrade.
+- PENDING: going back to 1.0.8.
+- PENDING: whether tmux is still needed. It is required in the current state.
+
+## Known limits
+
+- A terminal attached to `marshal serve` does not show the Marshal's question cards or the results of your orders. The Web Board does.
+- Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
+- The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
+- With a snap, flatpak or unknown browser, the Board's one-use link shows in the process list for a moment.
+- Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.

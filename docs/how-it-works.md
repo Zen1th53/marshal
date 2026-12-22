@@ -22,7 +22,7 @@ step-by-step start is in [Working in Manual](getting-started.md#working-in-manua
 
 Plain `marshal` runs the Board in tmux. Closing the terminal window detaches and the Marshal, its chat and the workers keep running. Running `marshal` again returns to them. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
-`marshal serve` starts a host that runs the project by itself, with no Board open. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host, the runs and the Web Board running, and Board decisions continue.
+`marshal serve` starts a host that runs the project by itself, with no Board open. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host, the runs and the Web Board running, and Board decisions continue. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open.
 
 Board buttons and one-use Board links under `marshal serve` need a local secret. Marshal creates it by itself, in a private file in your home folder; you do nothing. In the governed edition they also stay off until Marshal has tested at start that workers cannot reach its control sockets. If that test fails, you can still watch the run, but buttons and links are refused, with the reason.
 
@@ -30,7 +30,7 @@ Board buttons and one-use Board links under `marshal serve` need a local secret.
 
 ## 1. Plan (Drafting Phase)
 
-A run begins when you provide a goal—either by pressing `s` on the Board or typing into the docked chat pane. The Marshal fills a requirements card; press **Confirm all** on the Web Board, or `y` on the Board (one press confirms them all; on the open card, `Enter` does the same). To change an answer, type a correction: **Type a correction** on the Web Board, or `s` on the Board.
+A run begins when you provide a goal—either by pressing `s` on the Board or typing into the Marshal chat. The Marshal fills a requirements card; press **Confirm all** on the Web Board, or `y` on the Board (one press confirms them all; on the open card, `Enter` does the same). To change an answer, type a correction: **Type a correction** on the Web Board, or `s` on the Board.
 
 1. **Clarification**: The model acting as the **Marshal** analyzes your repository structure, asks clarifying questions if requirements are ambiguous, and aligns on technical constraints.
 2. **Architecture Contract**: The Marshal drafts an architectural proposal and project contract. The **Accept architecture** card waits on the Board (`YOUR TURN`). Press **Ctrl+K**, then `decide`, for the card, then Enter to open the Web Board's **Architecture** page, where you can review, comment and accept. Use `/marshal web copy` to copy the private review link. In default Auto, planning and integration can proceed during review. Delivery requires your acceptance. When you accept, Activity says "Architecture accepted · continuing" and the run goes on by itself.
@@ -109,15 +109,11 @@ notice. On the terminal Board, open **Run**, select the lane admission notice
 and press Enter. On the Web Board, expand the notice in **Activity**.
 
 **Say it in the chat.** In Manual, **Tell the Marshal** on Web Home and the
-terminal chat take short sentences for these steps with Codex, Claude,
-Antigravity (`agy`) or OpenCode, including when you reopen a compatible saved
-Manual run after upgrading. Give several steps in one sentence, such as
+terminal chat take short sentences for these steps, including when you reopen
+a compatible saved Manual run after upgrading. Give several steps in one sentence, such as
 “Review order-12, then merge it, then build order-13 and order-14.” In this
 order, “merge it” refers to the one task named in the preceding clause.
-The terminal passes Enter to the provider when it cannot read the whole
-composer with certainty or when the order contains a line break or a blank
-row. A row counts as a visual wrap only when it fills the composer's text
-width. Visual wraps keep the original spacing.
+An order with a line break goes to the Marshal as an ordinary message.
 Marshal binds the named tasks before the first step and applies the usual
 merge checks and build admission. Activity shows each outcome. If Marshal
 refuses a step, it reports the task and reason, skips dependent steps and
@@ -394,13 +390,13 @@ nothing by itself. If a build waits because Git has no `user.name` or
 one `y`, then `Enter`, on the Board) then starts the build without a separate resume.
 
 **Orders in the Marshal chat (default edition).** In Manual the Marshal chat
-is as free as the provider's own CLI (claude, codex, agy, opencode). Give it
+keeps the provider's own tools. Give it
 orders in plain language, in any language, one after another, and it carries
 out each one:
 
 | You say in the chat | What the Marshal does |
 | --- | --- |
-| A plain order, for example "add a div function to calc.py", "run the tests", "commit this", "push" | Does it itself in the project directory when the provider's tools are available and permitted. The provider's permission prompts are yours to answer in its terminal or in the Board inbox for the docked chat. If a required tool is unavailable or denied, the chat tells you which tool was blocked. A worker starts only when you ask for one. |
+| A plain order, for example "add a div function to calc.py", "run the tests", "commit this", "push" | Does it itself in the project directory when the provider's tools are available and permitted. A permission question from Claude Code is yours to answer under **From you** on either Board. If a required tool is unavailable or denied, the chat tells you which tool was blocked. A worker starts only when you ask for one. |
 | A worker order, for example "have a worker add a div function to calc.py" | Writes one task (instructions; acceptance criteria, files and a check when it knows them). Marshal saves a goal if none is active, adds the order as a task to the goal's run (the first order opens it), records your approval of that one task and starts a worker on it. |
 | Another worker order while earlier ones build or wait | Adds it to the same run and starts it at once. Earlier orders keep their state; nothing has to be reviewed, accepted or merged first. |
 | "make the architecture", "make tasks", "requirements and design" | Runs that one function. With no goal yet, your request becomes the goal. No earlier stage is needed. |
@@ -421,25 +417,20 @@ settle itself wait in the Board inbox), a reopened run with a hand-in waits for
 your review command, a closed run is only shown as done on the
 Board, and a setting or execution-preference change is noted in the Activity
 and the Marshal's inbox, not typed as a chat turn. On a review built from the
-project summary, submitting a request sends it to the open Marshal chat. In
-Manual, the provider's own terminal receives your words and a reference to the
-exact selection saved in the Marshal's inbox. Accepting the architecture is
-shown as a note in the docked chat or left in the inbox for the provider's own
-terminal.
-In the docked chat a notice that arrives while your turn is running
-waits for that turn to end.
+project summary, submitting a request sends it to the open Marshal chat, with a
+reference to the exact selection saved in the Marshal's inbox. Accepting the
+architecture is shown as a note in the chat. A notice that arrives while your
+turn is running waits for that turn to end.
 The review in the Web Board's **Architecture** section shows replies and
-clarification questions. The provider's own terminal in Manual gets one turn
-per submission. In the docked chat and in Auto, Marshal sends one reminder if
-the first turn ends without a
-reply. The owner can retry or withdraw an open request from the review in the Web
+clarification questions. Marshal sends one reminder if the first turn ends
+without a reply. The owner can retry or withdraw an open request from the review in the Web
 Board; the terminal architecture card has no key for it. In Manual, you can accept the current revision while a
 request is still open, including after a restart. The review keeps the request
 history and a late reply cannot change the accepted revision.
 
 Two guards stay in Manual, and only these. Marshal's own private state: the
 chat is kept off Marshal's database, knowledge, backups and architecture
-folders and off `sqlite3` and `tmux` (the Board runs in a tmux pane), and a
+folders and off `sqlite3` and `tmux` (the Board and workers run in tmux), and a
 worker order that named no files leaves agent and tool configuration
 (`CLAUDE.md`, `AGENTS.md`, `.mcp.json`, hook and CI folders) alone unless the
 order names such a file. And the Board's destructive keys: stops, quits,
