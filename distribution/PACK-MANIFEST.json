@@ -7510,9 +7510,34 @@
       "bytes": 3205
     },
     {
+      "path": "internal/browser/app.go",
+      "sha256": "ab67a906475fbc9030bf0d64cdb0a23456972d5fc744e48b371415f2d9dd1b22",
+      "bytes": 4069
+    },
+    {
+      "path": "internal/browser/app_test.go",
+      "sha256": "6c64914e230a40298621edef2799f1da3fb8ecb1e54c6cf8f8db22a3f520556c",
+      "bytes": 9084
+    },
+    {
+      "path": "internal/browser/detach_other.go",
+      "sha256": "1b796784db66b25b8ef99e1b6bc60ecb8d177d490f6fb2176cdbfb34b2ff3097",
+      "bytes": 79
+    },
+    {
+      "path": "internal/browser/detach_unix.go",
+      "sha256": "cd16ee3bbd771ea9d9d2a77271c7ad7cc0ea185b1433fa1f9ce8c7441aeb9fa3",
+      "bytes": 161
+    },
+    {
+      "path": "internal/browser/detach_unix_test.go",
+      "sha256": "f492c215cbcaa053012afefa95610459a141cb1a82cc2c40f1bb2f40d5bba648",
+      "bytes": 371
+    },
+    {
       "path": "internal/browser/open.go",
-      "sha256": "3dc032825084565bd40e1060f304804875018dd959ec5a88b9c224a49fbbaa01",
-      "bytes": 1888
+      "sha256": "0d784d687276a6bb0628a203ad44bfcbb12a771fdd97720493dc787be35e216e",
+      "bytes": 2236
     },
     {
       "path": "internal/browser/opener_test.go",
@@ -7866,8 +7891,8 @@
     },
     {
       "path": "internal/cli/architecture.go",
-      "sha256": "71945d2b0e8922864d3da0f3408af8c67f6afaa3c449059513c1bb211791b1e9",
-      "bytes": 8579
+      "sha256": "80dfcdb33fd32fc8ce4b084609c11bb706393fbd840528e85e4158a1b3780a8e",
+      "bytes": 8766
     },
     {
       "path": "internal/cli/architecture_check.go",
@@ -7946,8 +7971,8 @@
     },
     {
       "path": "internal/cli/cli.go",
-      "sha256": "c4beea25d116bbc0286ab9142d708e191334773f75dd154f864c65b61b8150d4",
-      "bytes": 43441
+      "sha256": "3e4a45f607f212872f49b4f2475c924463b8e7b5fd66ac9756e1ef290d2689ee",
+      "bytes": 43460
     },
     {
       "path": "internal/cli/cli_mcp_default.go",
@@ -7986,8 +8011,8 @@
     },
     {
       "path": "internal/cli/command_help.go",
-      "sha256": "cee939508dc09a369adc7e8e6a28d718f52452f8916cd0a50ef13f8daa0d6794",
-      "bytes": 6249
+      "sha256": "d281f90707e240eea7f465eda389258d9a5a8b9008105f893b2412a56a579cd9",
+      "bytes": 6258
     },
     {
       "path": "internal/cli/command_help_default.go",
@@ -8186,8 +8211,8 @@
     },
     {
       "path": "internal/cli/operator.go",
-      "sha256": "a4b7f75f6fb53e891dd587f5950ee2daea7193465c79b9ec4d7a6ea60daa3ef2",
-      "bytes": 3889
+      "sha256": "317bea8dcbebcc8e32d0b8cadd5a51a6997a1ca3b9b0b0fffc21853b2278b129",
+      "bytes": 5286
     },
     {
       "path": "internal/cli/operator_test.go",
@@ -8281,8 +8306,8 @@
     },
     {
       "path": "internal/cli/serve_board_test.go",
-      "sha256": "485d43f3bf10caca8cb46c755d20816c0ecc2a1b2aaedb8fe3ccd533b3c126cc",
-      "bytes": 5942
+      "sha256": "33121dd9b4a51a92ab13e5c24f0cd88d998b482401f005f7580dfa1b1bffdbac",
+      "bytes": 8512
     },
     {
       "path": "internal/cli/serve_start.go",
@@ -16980,6 +17005,11 @@
       "bytes": 2596
     },
     {
+      "path": "internal/tui/browser_app_window_test.go",
+      "sha256": "3e73e8a8d0f8f28bb9a0e27c7871e08f319540fdd586437540cfad162b30f326",
+      "bytes": 1305
+    },
+    {
       "path": "internal/tui/chat_binding.go",
       "sha256": "df7bad64801c580cf60bee94ea1f05c88548b1fd2e60a24773575293e7f16f18",
       "bytes": 7504
@@ -18196,8 +18226,8 @@
     },
     {
       "path": "internal/tui/marshal_architecture.go",
-      "sha256": "67453607f4f3ee41d3bc0549536aeb0c552d1df9b02beb4ec3b9e9941286f129",
-      "bytes": 20018
+      "sha256": "49a7d21c3bb87120fbd39c58ea3d38fc7ca202c091ffc816f58d2c22b6550b71",
+      "bytes": 20021
     },
     {
       "path": "internal/tui/marshal_architecture_test.go",
@@ -24261,8 +24291,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "8f442d3f1fef590480249e3789b9acb3a876b206f14dfbe88088bcb586baace4",
-      "bytes": 682349
+      "sha256": "ea2fdbc003911bb09f20de29b75d2bbf1dee4b3cb8b7deb13f312da2048bf5ea",
+      "bytes": 682932
     },
     {
       "path": "tools/extreme/prq/main_default.go",

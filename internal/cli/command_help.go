@@ -19,7 +19,7 @@ telemetry register
 report [--output PATH] [--id MR-XXXXXXXX] [--security] [--send [--message TEXT | --message-file PATH | -] [--contact TEXT] [--no-report]]
 init
 doctor [--probe-providers] [--deep] [--verbose]
-board
+board [--open]
 status
 agent register --name NAME --role ROLE [--provider PROVIDER] [--model MODEL]
 agents

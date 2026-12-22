@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/api"
+	"github.com/Zen1th53/marshal/internal/browser"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -82,6 +84,7 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 	if status != 0 || json.Unmarshal([]byte(raw), &reply) != nil || len(reply) != 1 || !strings.Contains(reply["URL"], "?t=") || reply["URL"] == link || strings.Contains(diagnostic, "?t=") {
 		t.Fatal("expected a fresh private JSON URL alone")
 	}
+	checkBoardOpen(t, root)
 	u, err := url.Parse(link)
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +110,59 @@ func TestServeHostsBoardWithoutTUI(t *testing.T) {
 		t.Fatalf("host did not report link reuse: %v, %v", reused, err)
 	}
 
+}
+
+// checkBoardOpen runs marshal board --open against the running host. The link
+// goes to the browser alone, and is printed only when nothing was opened.
+func checkBoardOpen(t *testing.T, root string) {
+	t.Helper()
+	openBrowser, canOpen := boardOpenBrowser, boardCanOpen
+	t.Cleanup(func() { boardOpenBrowser, boardCanOpen = openBrowser, canOpen })
+	var opened []string
+	result := error(nil)
+	boardOpenBrowser = func(_ context.Context, link string) error { opened = append(opened, link); return result }
+	boardCanOpen = func() bool { return true }
+
+	stdout, stderr, code := runCLI(t, root, "board", "--open")
+	if code != 0 || len(opened) != 1 || !strings.Contains(opened[0], "?t=") || strings.Contains(stdout+stderr, "?t=") || !strings.Contains(stdout, "opening in your browser") {
+		t.Fatalf("board --open: code %d, %d opened", code, len(opened))
+	}
+	if stdout, _, code = runCLI(t, root, "--json", "board", "--open"); code != 0 || strings.Contains(stdout, "?t=") || !strings.Contains(stdout, `"Opened": true`) {
+		t.Fatalf("board --open --json: code %d", code)
+	}
+	opened = nil
+	printsLink := func(name, reason string) {
+		t.Helper()
+		stdout, stderr, code := runCLI(t, root, "board", "--open")
+		if code != 0 || len(strings.Fields(stdout)) != 1 || !strings.Contains(stdout, "?t=") || strings.Contains(stderr, "?t=") || !strings.Contains(stderr, reason) {
+			t.Fatalf("%s: code %d, stderr %q", name, code, stderr)
+		}
+	}
+	result = errors.New("open browser: exit status 3")
+	printsLink("failed browser", "could not be opened")
+	opened = nil
+	boardCanOpen = func() bool { return false }
+	printsLink("no display", "no display")
+	if len(opened) != 0 {
+		t.Fatal("a browser was opened with no display")
+	}
+	// The real opener, kept closed by MARSHAL_WEB_OPEN=0.
+	boardOpenBrowser, boardCanOpen = openBrowser, func() bool { return true }
+	t.Setenv("MARSHAL_WEB_OPEN", "0")
+	printsLink("off switch", "disabled")
+	for _, extra := range []string{"--nope", "word"} {
+		if _, stderr, code := runCLI(t, root, "board", extra); code == 0 || !strings.Contains(stderr, "marshal board [--open]") {
+			t.Fatalf("board %s: code %d, stderr %q", extra, code, stderr)
+		}
+	}
+}
+
+// marshal architecture serve opens nothing under MARSHAL_WEB_OPEN=0.
+func TestArchitectureServeOpenerHonoursOffSwitch(t *testing.T) {
+	t.Setenv("MARSHAL_WEB_OPEN", "0")
+	if err := architectureOpenBrowser(t.Context(), "http://127.0.0.1:1/?token=fixture"); !errors.Is(err, browser.ErrKeptClosed) {
+		t.Fatalf("error %v", err)
+	}
 }
 
 func TestServeDoesNotPrintRunningWhenOperatorSocketBindFails(t *testing.T) {

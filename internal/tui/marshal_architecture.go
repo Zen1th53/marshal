@@ -394,7 +394,7 @@ func (w *Workspace) resolveArchitectureProposal(id string, err error) {
 	}
 }
 
-var launchArchitectureBrowser = browser.Open
+var launchArchitectureBrowser = browser.OpenApp
 
 // errBrowserKeptClosed: MARSHAL_WEB_OPEN=0 keeps every browser tab closed,
 // so the architecture view is offered by its link instead.
