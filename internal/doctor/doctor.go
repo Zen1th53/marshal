@@ -30,7 +30,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/store"
-	tmuxpkg "github.com/Zen1th53/marshal/internal/tmux"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -301,8 +300,6 @@ func Check(ctx context.Context, root string, options Options) Report {
 		add(success("git", "git --version", "Git is available"))
 	}
 
-	add(tmuxResult(ctx, lookup, run))
-
 	layout, discoverErr := project.Discover(root)
 	if discoverErr != nil {
 		result := failure("repository", "git rev-parse", "not a usable Git repository")
@@ -489,25 +486,6 @@ func onlyNotSetUpFails(report Report) bool {
 		}
 	}
 	return true
-}
-
-// tmuxResult is the tmux row: Marshal runs its Board and every worker in tmux,
-// 3.3a or newer (enforced where it starts tmux, internal/tmux).
-func tmuxResult(ctx context.Context, lookup func(string) (string, error), run func(context.Context, string, ...string) (string, error)) Result {
-	const method = "tmux -V"
-	binary, err := lookup("tmux")
-	if err != nil {
-		return failure("tmux", "PATH lookup", "tmux is missing; Marshal needs tmux 3.3a or newer. Install it with "+tmuxpkg.InstallCommandFor("tmux")+".")
-	}
-	out, err := runBounded(ctx, run, binary, "-V")
-	if err != nil {
-		return failure("tmux", method, "tmux did not report its version: "+err.Error())
-	}
-	version := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(out), "tmux "))
-	if !tmuxpkg.VersionSupported(version) {
-		return failure("tmux", method, fmt.Sprintf("tmux %s is too old; Marshal needs 3.3a or newer. Update it (for example %s).", version, tmuxpkg.InstallCommandFor("tmux")))
-	}
-	return success("tmux", method, "tmux "+version)
 }
 
 // toolFacts looks at the machine when the first row needs it, and only once.

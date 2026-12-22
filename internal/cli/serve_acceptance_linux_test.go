@@ -245,7 +245,7 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 			}
 		}
 	}
-	terminalRuntime, err := openWorkspaceRuntime(ctx, root, []string{"--serve-host"})
+	terminalRuntime, err := openWindowRuntime(ctx, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 	reader := &serveAcceptanceInput{Reader: input, entered: make(chan struct{})}
 	terminalDone := make(chan error, 1)
 	go func() {
-		terminalDone <- (&command{root: root, stdin: reader, stdout: io.Discard, stderr: io.Discard}).runWorkspace(ctx, terminalRuntime, []string{"--execution-host"})
+		terminalDone <- (&command{root: root, stdin: reader, stdout: io.Discard, stderr: io.Discard}).runWorkspace(ctx, terminalRuntime, nil)
 	}()
 	select {
 	case <-reader.entered:
@@ -461,14 +461,14 @@ func TestServeDetachedBoardDelivery(t *testing.T) {
 	if err != nil || string(data) != "delivered\n" {
 		t.Fatalf("target merge: %q %v", data, err)
 	}
-	reattached, err := openWorkspaceRuntime(ctx, root, []string{"--serve-host"})
+	reattached, err := openWindowRuntime(ctx, root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer reattached.Close()
 	var output bytes.Buffer
 	terminal := commandForServeAcceptance(root, &output)
-	if err := terminal.runWorkspace(ctx, reattached, []string{"--execution-host"}); err != nil {
+	if err := terminal.runWorkspace(ctx, reattached, nil); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := reattached.Store().GetMarshalRun(ctx, service.ProjectID, "delivery-run")

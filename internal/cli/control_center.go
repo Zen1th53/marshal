@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,22 +19,22 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/bugreport"
-	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/sandbox"
 	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
-// controlCenter validates the project before creating a tmux session or opening
-// the execution runtime. Setup and doctor remain available for diagnostics.
+// controlCenter validates the project before it finds or starts the project's
+// background Marshal and opens the Board. Setup and doctor remain available for
+// diagnostics.
 func (c *command) controlCenter(ctx context.Context, args []string) error {
 	return boardStartupError(c.startControlCenter(ctx, args), nestedSandboxDenied)
 }
 
-// The child status can lose the launcher's diagnostic. Probe only on a
-// failed startup and never run a provider or change worker confinement.
+// The background Marshal's own words are in its log. Probe only on a failed
+// startup and never run a provider or change worker confinement.
 func nestedSandboxDenied() bool {
 	if runtime.GOOS != "darwin" {
 		return false
@@ -50,71 +52,24 @@ func boardStartupError(err error, nestedDenied func() bool) error {
 	msg := strings.ToLower(err.Error())
 	denied := strings.Contains(msg, "operation not permitted") &&
 		(strings.Contains(msg, "sandbox_apply") || strings.Contains(msg, "sandbox_init") ||
-			strings.Contains(msg, "sandbox-exec") || strings.Contains(msg, "tmux"))
-	generic := errors.Is(err, errCoreFailure) || strings.Contains(msg, "stopped unexpectedly") ||
-		strings.Contains(msg, "start tmux session") || strings.Contains(msg, "cannot start; run `marshal doctor`")
+			strings.Contains(msg, "sandbox-exec") || strings.Contains(msg, "serve"))
+	generic := errors.Is(err, errCoreFailure) || strings.Contains(msg, "serve exited before") ||
+		strings.Contains(msg, "cannot start; run `marshal doctor`")
 	if denied || (generic && nestedDenied()) {
-		return fmt.Errorf("Board startup was denied. An outer sandbox can block tmux or prevent macOS from starting a nested sandbox. If running inside a worker, start Marshal from a regular terminal outside that sandbox. %w", err)
+		return fmt.Errorf("Board startup was denied. An outer sandbox can block Marshal's background process or prevent macOS from starting a nested sandbox. If running inside a worker, start Marshal from a regular terminal outside that sandbox. %w", err)
 	}
 	return err
 }
 
 func (c *command) startControlCenter(ctx context.Context, args []string) error {
-	confirmed := false
-	if len(args) > 0 && args[0] == workspaceConfirmedArg {
-		confirmed, args = true, args[1:]
-	}
-	if len(args) > 0 {
-		if notice, ok := strings.CutPrefix(args[0], workspaceNoticeArg+"="); ok {
-			c.workspaceNotice, args = notice, args[1:]
-		}
-	}
-	proceed, confirmed, err := c.checkWorkspaceFolder(ctx, confirmed)
+	proceed, err := c.checkWorkspaceFolder(ctx)
 	if err != nil || !proceed {
 		return err
 	}
-
-	if _, err := tmux.FindBinary(); err != nil {
-		if err != tmux.ErrTmuxMissing {
-			return bugreport.Reportable(bugreport.KindStartFailed, "start.tmux_unusable", err)
-		}
-		hint := tmux.DetectInstallCommand()
-		fmt.Fprintf(c.stderr, "tmux is required to run the MARSHAL TUI.\nInstall tmux with:\n  %s\n", hint)
-		return bugreport.Reportable(bugreport.KindStartFailed, "start.tmux_missing", fmt.Errorf("tmux is required to run the MARSHAL TUI; install with: %s", hint))
-	}
-
-	layout, err := app.ValidateProject(ctx, c.root)
-	if app.ProjectNotSetUp(err) {
-		// An existing Git project Marshal was never set up in is set up on
-		// opening, as `marshal init` would, once the owner has seen what it
-		// commits and where: the branch is theirs, and work they have not
-		// committed stays outside what workers see. Declining writes
-		// nothing. The line naming what was committed is printed here and
-		// carried to the TUI's Activity, as a started repository's is.
-		ok, consentErr := c.consentToSetup(ctx)
-		if consentErr != nil {
-			return consentErr
-		}
-		if !ok {
-			return nil
-		}
-		_, committed, setupErr := initializeProjectWithOptions(ctx, c.root, app.BootstrapOptions{DeferKnowledgeIndex: true})
-		if setupErr != nil {
-			return setupErr
-		}
-		c.startedRepository = setUpProjectLine(committed)
-		fmt.Fprintln(c.stderr, wrapForTerminal(c.stderr, c.startedRepository))
-		layout, err = app.ValidateProject(ctx, c.root)
-	}
-	if err != nil {
-		// A repository Marshal cannot open yet (no first commit, say) still
-		// gets a Board, with the reason as its notice.
-		if !c.tuiChild && c.isInteractiveTerminal() && !errors.Is(err, context.Canceled) {
-			return c.showFolderBoard(ctx, err.Error())
-		}
+	root, proceed, err := c.setUpProject(ctx)
+	if err != nil || !proceed {
 		return err
 	}
-	canonicalRoot := layout.Root
 
 	// The control centre may have needed setup consent. Start telemetry only
 	// after that question has been resolved.
@@ -122,58 +77,9 @@ func (c *command) startControlCenter(ctx context.Context, args []string) error {
 	c.stopTelemetry = sync.OnceFunc(stopTelemetry)
 	defer c.stopTelemetry()
 
-	assessment := startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
-	if identity, ok := assessment.Check("project.identity"); ok {
-		switch identity.Reason {
-		case startup.ReasonProjectIdentityBad:
-			return fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
-		case startup.ReasonProjectMoved:
-			if c.tuiChild || !c.isInteractiveTerminal() {
-				return fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
-			}
-			reader := bufio.NewReader(c.stdin)
-			if app.StateTrackedInGit(ctx, canonicalRoot) {
-				// The state came with the repository, so it may not be yours:
-				// adopting it would take over a foreign database of runs,
-				// accepted architecture and plans.
-				fmt.Fprintf(c.stderr, "This project's saved Marshal state is part of the repository itself (it is tracked in git), so it came with a clone and may not be yours. %s\nUse that state here anyway? [y/N] ", identity.Summary)
-				line, readErr := reader.ReadString('\n')
-				answer := strings.ToLower(strings.TrimSpace(line))
-				if readErr != nil && line == "" || answer != "y" && answer != "yes" {
-					fmt.Fprint(c.stderr, "Start fresh instead? The repository's state is kept aside under a backup name. [Y/n] ")
-					line, readErr = reader.ReadString('\n')
-					answer = strings.ToLower(strings.TrimSpace(line))
-					if readErr != nil && line == "" || answer != "" && answer != "y" && answer != "yes" {
-						return nil
-					}
-					aside, asideErr := app.SetStateAside(canonicalRoot)
-					if asideErr != nil {
-						return asideErr
-					}
-					fmt.Fprintf(c.stderr, "The repository's state was moved to %s.\n", aside)
-					if _, _, setupErr := initializeProjectWithOptions(ctx, c.root, app.BootstrapOptions{DeferKnowledgeIndex: true}); setupErr != nil {
-						return setupErr
-					}
-					if layout, err = app.ValidateProject(ctx, c.root); err != nil {
-						return err
-					}
-					canonicalRoot = layout.Root
-					assessment = startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
-					break
-				}
-			} else {
-				fmt.Fprintf(c.stderr, "%s Use its existing work here? [Y/n] ", identity.Summary)
-				line, readErr := reader.ReadString('\n')
-				answer := strings.ToLower(strings.TrimSpace(line))
-				if (readErr != nil && line == "") || (answer != "" && answer != "y" && answer != "yes") {
-					return nil
-				}
-			}
-			if err := c.adoptMovedProject(ctx, canonicalRoot, app.AdoptProject); err != nil {
-				return err
-			}
-			assessment = startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
-		}
+	assessment, proceed, err := c.settleProjectIdentity(ctx, root)
+	if err != nil || !proceed {
+		return err
 	}
 
 	// A genuine core failure is the only case where nothing can be shown. Even
@@ -187,199 +93,195 @@ func (c *command) startControlCenter(ctx context.Context, args []string) error {
 	// Provider setup must not hide the control center needed to fix it.
 	if !assessment.ExecutionPermitted() && !onlyReadinessBlocks(assessment) {
 		fmt.Fprint(c.stderr, startup.BuildLanding(assessment).Render())
-		return fmt.Errorf("MARSHAL project %q cannot start; run `marshal doctor` for details", canonicalRoot)
+		return fmt.Errorf("MARSHAL project %q cannot start; run `marshal doctor` for details", root)
 	}
 
-	// Decision 1: The MARSHAL TUI ALWAYS runs inside tmux.
-	// If MARSHAL is not started inside tmux, it creates (or re-attaches to) a dedicated
-	// per-project tmux session and runs itself inside it. If it is already inside tmux,
-	// it uses the current session (never nest tmux). An unrelated tmux the
-	// operator started marshal from is left instead: MARSHAL's own server is
-	// used and its session attached nested in that pane.
+	// A missing coding tool does not block the control center from opening,
+	// but nothing can run until one is installed, so say it up front rather
+	// than at the first failed run.
+	if h, ok := assessment.Check("env.harness"); ok && h.Status == startup.StatusMissing && c.isInteractiveTerminal() {
+		fmt.Fprint(c.stderr, wrapForTerminal(c.stderr, fmt.Sprintf("Warning: %s\n  %s\n  Run `marshal doctor` for details.\n", h.Impact, h.Remedy)))
+	}
+
+	// The work lives in the project's background Marshal. This terminal only
+	// shows it, so closing the terminal stops nothing.
 	if !directPTYTest {
-		tmux.LeaveForeignTmux(ctx, canonicalRoot)
+		if proceed, err := c.joinProjectHost(ctx, root); err != nil || !proceed {
+			return err
+		}
+		leaveEnclosingTmux()
 	}
-	if !directPTYTest && !tmux.IsInsideTmux() && (c.isInteractiveTerminal() || os.Getenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH") == "1") {
-		// A missing coding tool does not block the control center from opening,
-		// but nothing can run until one is installed, so say it up front rather
-		// than at the first failed run. Printed on this outer launch only, so it
-		// does not land on the terminal the in-tmux TUI child then takes over.
-		if h, ok := assessment.Check("env.harness"); ok && h.Status == startup.StatusMissing {
-			fmt.Fprint(c.stderr, wrapForTerminal(c.stderr, fmt.Sprintf("Warning: %s\n  %s\n  Run `marshal doctor` for details.\n", h.Impact, h.Remedy)))
-		}
-		if c.workspaceNotice != "" {
-			args = append([]string{workspaceNoticeArg + "=" + c.workspaceNotice}, args...)
-		}
-		if confirmed {
-			args = append([]string{workspaceConfirmedArg}, args...)
-		}
-		return c.launchOrAttachTmux(ctx, canonicalRoot, args)
-	}
+	return c.openBoardWindow(ctx, root, args)
+}
 
-	// The workspace runs in this process from here on: it is long-lived, so
-	// its fatal errors also go to the shared crash file.
-	if instance := os.Getenv(centreInstanceEnv); c.tuiChild && instance != "" {
-		stopRecording, err := centreproc.Begin(canonicalRoot, instance)
-		if err != nil {
-			fmt.Fprintf(c.stderr, "Control centre launch recording skipped: %v\n", err)
-		} else {
-			defer stopRecording()
+// setUpProject returns the canonical root of a project that is set up. A Git
+// project Marshal was never set up in is set up on opening, as `marshal init`
+// would, once the owner has seen what it commits and where: the branch is
+// theirs, and work they have not committed stays outside what workers see.
+// Declining writes nothing.
+func (c *command) setUpProject(ctx context.Context) (root string, proceed bool, err error) {
+	layout, err := app.ValidateProject(ctx, c.root)
+	if app.ProjectNotSetUp(err) {
+		ok, consentErr := c.consentToSetup(ctx)
+		if consentErr != nil || !ok {
+			return "", false, consentErr
 		}
+		err = c.oneStartAtATime(ctx, c.canonicalRoot(ctx), func() error {
+			// Another terminal may have set it up while this one asked.
+			if layout, err = app.ValidateProject(ctx, c.root); !app.ProjectNotSetUp(err) {
+				return err
+			}
+			_, committed, err := initializeProjectWithOptions(ctx, c.root, app.BootstrapOptions{DeferKnowledgeIndex: true})
+			if err != nil {
+				return err
+			}
+			// Printed here and repeated as the Board's first Activity line, as
+			// a started repository's is.
+			c.startedRepository = setUpProjectLine(committed)
+			fmt.Fprintln(c.stderr, wrapForTerminal(c.stderr, c.startedRepository))
+			return nil
+		})
+		if err != nil {
+			return "", false, err
+		}
+		layout, err = app.ValidateProject(ctx, c.root)
 	}
-	stopCrashCapture := c.captureCrashes("tui", canonicalRoot)
-	defer stopCrashCapture()
-	homes := centreproc.NewHomeRestart(canonicalRoot)
-	runtime, err := openWorkspaceRuntime(ctx, canonicalRoot, args)
+	if err != nil {
+		// A repository Marshal cannot open yet (no first commit, say) still
+		// gets a Board, with the reason as its notice.
+		if c.isInteractiveTerminal() && !errors.Is(err, context.Canceled) {
+			return "", false, c.showFolderBoard(ctx, err.Error())
+		}
+		return "", false, err
+	}
+	return layout.Root, true, nil
+}
+
+// oneStartAtATime runs change while no other terminal sets up, moves or starts
+// this project's Marshal. It must not be held while the host is looked for.
+func (c *command) oneStartAtATime(ctx context.Context, root string, change func() error) error {
+	layout, err := project.Discover(root)
+	if err != nil {
+		return err
+	}
+	if err := statepath.CheckPath(layout.Root, layout.RuntimeDir); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(layout.RuntimeDir, 0o700); err != nil {
+		return err
+	}
+	unlock, err := lockHostStart(ctx, layout)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return change()
+}
+
+// settleProjectIdentity assesses the project and asks the owner about one that
+// was moved or came with a clone.
+func (c *command) settleProjectIdentity(ctx context.Context, root string) (assessment startup.Assessment, proceed bool, err error) {
+	assess := func() startup.Assessment {
+		return startup.Assess(ctx, startup.NewSystemProber(), c.startupEnvironment())
+	}
+	assessment = assess()
+	identity, ok := assessment.Check("project.identity")
+	if !ok {
+		return assessment, true, nil
+	}
+	switch identity.Reason {
+	case startup.ReasonProjectIdentityBad:
+		return assessment, false, fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
+	case startup.ReasonProjectMoved:
+	default:
+		return assessment, true, nil
+	}
+	if !c.isInteractiveTerminal() {
+		return assessment, false, fmt.Errorf("%s %s", identity.Summary, identity.Remedy)
+	}
+	reader := bufio.NewReader(c.stdin)
+	ask := func(question string, enter bool) bool {
+		fmt.Fprint(c.stderr, question)
+		line, readErr := reader.ReadString('\n')
+		answer := strings.ToLower(strings.TrimSpace(line))
+		if answer == "" {
+			return enter && (readErr == nil || line != "")
+		}
+		return answer == "y" || answer == "yes"
+	}
+	aside := false
+	if app.StateTrackedInGit(ctx, root) {
+		// The state came with the repository, so it may not be yours:
+		// adopting it would take over a foreign database of runs,
+		// accepted architecture and plans.
+		if !ask(fmt.Sprintf("This project's saved Marshal state is part of the repository itself (it is tracked in git), so it came with a clone and may not be yours. %s\nUse that state here anyway? [y/N] ", identity.Summary), false) {
+			if !ask("Start fresh instead? The repository's state is kept aside under a backup name. [Y/n] ", true) {
+				return assessment, false, nil
+			}
+			aside = true
+		}
+	} else if !ask(identity.Summary+" Use its existing work here? [Y/n] ", true) {
+		return assessment, false, nil
+	}
+	err = c.oneStartAtATime(ctx, root, func() error {
+		// Another terminal may have answered the same question first.
+		if identity, _ := assess().Check("project.identity"); identity.Reason != startup.ReasonProjectMoved {
+			return nil
+		}
+		if !aside {
+			return c.adoptMovedProject(ctx, root, app.AdoptProject)
+		}
+		backup, err := app.SetStateAside(root)
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(c.stderr, "The repository's state was moved to %s.\n", backup)
+		if _, _, err := initializeProjectWithOptions(ctx, c.root, app.BootstrapOptions{DeferKnowledgeIndex: true}); err != nil {
+			return err
+		}
+		_, err = app.ValidateProject(ctx, c.root)
+		return err
+	})
+	if err != nil {
+		return assessment, false, err
+	}
+	return assess(), true, nil
+}
+
+// openBoardWindow shows the Board in this terminal until the owner leaves it.
+func (c *command) openBoardWindow(ctx context.Context, root string, args []string) error {
+	ctx, release := endWithTerminal(ctx)
+	defer release()
+	defer c.captureCrashes("tui", root)()
+	// Nothing but the Board may write to this terminal while it is open.
+	previous := log.Writer()
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(previous)
+
+	runtime, err := openWindowRuntime(ctx, root)
 	if err != nil {
 		if errors.Is(err, app.ErrProjectIdentity) {
 			return err
 		}
-		return bugreport.Reportable(bugreport.KindStartFailed, "start.runtime_open", fmt.Errorf("open MARSHAL project %q: %w; run `marshal doctor` for details", canonicalRoot, err))
+		return bugreport.Reportable(bugreport.KindStartFailed, "start.runtime_open", fmt.Errorf("open MARSHAL project %q: %w; run `marshal doctor` for details", root, err))
 	}
-	c.tuiOpened = true
 	defer runtime.Close()
-	run, cancel := watchControlCentreRestart(ctx, homes)
-	defer cancel()
-	werr := c.runWorkspace(run, runtime, args, homes)
-	// Close before a session or provider-home relaunch execs over this process.
-	closeErr := runtime.Close()
+	err = c.runWorkspace(ctx, runtime, args)
+	// Close before a session relaunch replaces this process.
+	_ = runtime.Close()
 	if ctx.Err() != nil {
 		return nil
 	}
-	if target := homes.RequestedRestart(); target != nil {
-		// Approval cancels the workspace. A cleanup warning must not turn
-		// that intentional shutdown into a failed child exit.
-		if werr != nil && !errors.Is(werr, context.Canceled) {
-			return werr
-		}
-		if closeErr != nil {
-			fmt.Fprintln(c.stdout, "Marshal could not finish closing the runtime. Start Marshal again to apply the provider homes.")
-			return nil
-		}
-		exe, err := os.Executable()
-		if err != nil {
-			return err
-		}
-		options := parseWorkspaceArgs(args)
-		argv := relaunchArgs(exe, args, options.sessionID, c.tuiChild)
-		if options.executionHost {
-			argv = append(argv, "--execution-host")
-		}
-		return c.restartWithProviderHomes(exe, argv, target)
-	}
-	return werr
+	return err
 }
 
-// openWorkspaceRuntime keeps detached clients from acquiring lifecycle ownership
-// even if the host exits between its readiness probe and opening the runtime.
-func openWorkspaceRuntime(ctx context.Context, root string, args []string) (*app.Runtime, error) {
-	options := parseWorkspaceArgs(args)
-	if options.serveHost {
-		if err := ensureServe(ctx, root); err != nil {
-			return nil, err
-		}
-	}
+// openWindowRuntime opens the project for a window. A window never takes the
+// project over, even when the host ends between its answer and this moment.
+func openWindowRuntime(ctx context.Context, root string) (*app.Runtime, error) {
 	return app.OpenWithOptions(ctx, root, app.Options{
 		DeferKnowledgeIndex: true,
-		ClientOnly:          options.serveHost || app.ProjectHeldElsewhere(root),
+		ClientOnly:          !directPTYTest || app.ProjectHeldElsewhere(root),
 	})
-}
-
-// tuiChildArgv is the in-tmux control centre's command line. A repository
-// this launch just started is carried to the child, ahead of any native
-// provider arguments, so its first Activity line repeats what the terminal
-// printed before the TUI covered it.
-func tuiChildArgv(exe, startedRepository string, args []string) []string {
-	cmd := []string{exe, "tui", telemetryChildFlag}
-	if startedRepository != "" {
-		cmd = append(cmd, startedRepositoryFlag+"="+startedRepository)
-	}
-	return append(cmd, args...)
-}
-
-// childLaunchSettings are the settings named in the launching shell's
-// environment that the control centre must see. The child runs on Marshal's
-// own tmux server, whose environment is the one the server started with, so
-// a variable set for this launch (MARSHAL_OPENCODE_MODEL=… marshal) would
-// otherwise never reach it.
-var childLaunchSettings = []string{"MARSHAL_OPENCODE_MODEL"}
-
-// withLaunchSettings prefixes argv with `env NAME=value` for each launch
-// setting the launching environment sets; argv is unchanged when none is set.
-func withLaunchSettings(argv []string, getenv func(string) string) []string {
-	var set []string
-	for _, name := range childLaunchSettings {
-		if v := strings.TrimSpace(getenv(name)); v != "" {
-			set = append(set, name+"="+v)
-		}
-	}
-	if len(set) == 0 {
-		return argv
-	}
-	return append(append([]string{"env"}, set...), argv...)
-}
-
-func (c *command) launchOrAttachTmux(ctx context.Context, root string, args []string) error {
-	if err := statepath.Validate(root); err != nil {
-		return err
-	}
-	sessionName := tmux.SessionName(root)
-	exe, err := os.Executable()
-	if err != nil {
-		exe = "marshal"
-	}
-	cmd := withLaunchSettings(tuiChildArgv(exe, c.startedRepository, args), os.Getenv)
-	// The launcher's opt-outs (MARSHAL_CLOUD_ENDPOINT, MARSHAL_NO_UPDATE_CHECK,
-	// MARSHAL_WEB_OPEN) and MARSHAL_ROLE_TURN_TIMEOUT
-	// go to the child explicitly: a tmux server already running would start
-	// it with the server's environment and drop them.
-	env := tmux.LauncherEnv()
-
-	return c.superviseControlCentre(ctx, root, sessionName, exe, env, cmd)
-}
-
-// stillRunningLead opens the line printed when this terminal leaves a Marshal
-// that goes on running: a detach, or a quit question answered with detach.
-const stillRunningLead = "Marshal keeps running"
-
-// stillRunningNotice is that line: it names the command that returns, as
-// returnCommand finds it, and where to run it (the session belongs to this
-// project's folder).
-func stillRunningNotice(command string) string {
-	return stillRunningLead + " — run `" + command + "` in this folder to return."
-}
-
-// returnCommand is the command that brings a terminal back to the running
-// Marshal: the program this launch is. arg0 is how it was started and exe its
-// file. A bare name is repeated only when the shell's PATH leads to this same
-// file; a Marshal started by its path while another `marshal` is installed
-// (a build under test, say) is named by its full path, since the bare name
-// would open the other one.
-func returnCommand(arg0, exe string, lookPath func(string) (string, error)) string {
-	name := filepath.Base(strings.TrimSpace(arg0))
-	if name == "" || name == "." || name == string(filepath.Separator) {
-		name = "marshal"
-	}
-	if exe == "" {
-		return name
-	}
-	if found, err := lookPath(name); err == nil && sameProgram(found, exe) {
-		return name
-	}
-	if abs, err := filepath.Abs(exe); err == nil {
-		exe = abs
-	}
-	if strings.ContainsAny(exe, " \t'\"") {
-		return "'" + strings.ReplaceAll(exe, "'", `'\''`) + "'"
-	}
-	return exe
-}
-
-// sameProgram reports whether two paths are the same file, through links.
-func sameProgram(a, b string) bool {
-	x, errX := os.Stat(a)
-	y, errY := os.Stat(b)
-	return errX == nil && errY == nil && os.SameFile(x, y)
 }
 
 func (c *command) canonicalRoot(ctx context.Context) string {
@@ -447,9 +349,8 @@ var adoptSlowAfter = 2 * time.Second
 // adoptMovedProject takes over a project's state at its new location, once
 // the owner has confirmed the move. It prints one line when this takes longer
 // than adoptSlowAfter, so a long step is never a blank screen, and it names a
-// window still running at the old location as the reason it cannot proceed
-// (that window holds the project's lifecycle lock, which moves with the
-// folder).
+// Marshal that still runs for the old location as the reason it cannot proceed
+// (it holds the project's lifecycle lock, which moves with the folder).
 func (c *command) adoptMovedProject(ctx context.Context, root string, adopt func(context.Context, string) error) error {
 	done := make(chan struct{})
 	defer close(done)
@@ -463,7 +364,7 @@ func (c *command) adoptMovedProject(ctx context.Context, root string, adopt func
 	}()
 	err := adopt(ctx, root)
 	if errors.Is(err, app.ErrRuntimeOwned) {
-		return fmt.Errorf("Marshal is still open for this project at its old location (the folder was moved while it ran). Close that window, then open this folder again")
+		return fmt.Errorf("Marshal still runs for this project at its old location (the folder was moved while it ran). Close its windows there. When its work is done and nobody uses it, it ends by itself after about five minutes; then open this folder again")
 	}
 	return err
 }

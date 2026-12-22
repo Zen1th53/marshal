@@ -67,7 +67,7 @@ func (c *command) startCrashReports(ctx context.Context, s *crashsend.Sender, ar
 // queued the record; it is sent in the background, and Execute waits for it
 // at most crashFlushWait.
 func (c *command) afterFailure(ctx context.Context, s *crashsend.Sender, args []string, err error) {
-	if s == nil || c.tuiChild || c.machineFacing(args) {
+	if s == nil || c.machineFacing(args) {
 		return
 	}
 	if _, ok := bugreport.AsReportable(err); !ok || !s.Enabled() {
