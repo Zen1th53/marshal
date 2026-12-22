@@ -200,6 +200,9 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 			w.handleV2DecisionKey(event, d)
 			return true
 		}
+		if (event.Type == KeyRune || event.Type == KeyEnter) && w.cardTooNew(event) {
+			return true
+		}
 		switch {
 		case event.Type == KeyEsc:
 			w.closeDecisionFocus()
@@ -220,6 +223,9 @@ func (w *Workspace) handleDecisionFocusKey(event KeyEvent) bool {
 	if ui.decisionStop {
 		// The armed stop takes the next key first (handleV2PauseKey).
 		w.handleV2PauseKey(event, z)
+		return true
+	}
+	if (event.Type == KeyRune || event.Type == KeyEnter) && w.cardTooNew(event) {
 		return true
 	}
 	switch {
@@ -279,6 +285,14 @@ func (w *Workspace) paintDecisionPane(v boardVisual, b vm.Board, cols, rows int)
 			}
 		}
 	}
+	shown := boardCard{}
+	switch {
+	case ui.decisionFocus == focusDecision && b.Decision != nil:
+		shown.decision = b.Decision.Revision
+	case ui.decisionFocus == focusPaused && b.Paused != nil:
+		shown.pause = b.Paused.Revision
+	}
+	w.cardPainted(shown)
 	var body []string
 	switch {
 	case ui.decisionFocus == focusDecision && b.Decision != nil:

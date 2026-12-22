@@ -87,6 +87,9 @@ func AgyGuardAnswer(root, dir, role, ownTools string, payload []byte) string {
 		// Marshal's own tools name its folders. The host answers for them.
 		return agyGuardNothing
 	}
+	if namesOperatorFolder(ask, in.ToolCall.Args) {
+		return answer("deny", marshal.OperatorFolderRefusal)
+	}
 	at := agyGuardPlace{root: root, guard: dir, dirs: []string{in.Cwd, dir}, search: strings.Contains(tool, "grep")}
 	if in.Cwd == "" {
 		at.dirs[0] = dir

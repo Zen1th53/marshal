@@ -82,7 +82,7 @@ func codexMarshalStateFilesystem() []string {
 // claudeMarshalStateDenyRules are the Claude Code deny rules for MARSHAL's
 // private state, relative to the project (the launch's working directory).
 // One pattern covers a database and all of its side files. The rules
-// that refuse commands run as root go with them.
+// that hold in every Claude session go with them.
 func claudeMarshalStateDenyRules() []string {
 	patterns := []string{"./" + statepath.DirName + "/state.db*", "./" + statepath.DirName + "/" + hostlog.FileName + "*"}
 	for _, rel := range marshalPrivateStatePaths() {
@@ -94,7 +94,13 @@ func claudeMarshalStateDenyRules() []string {
 	for _, p := range patterns {
 		rules = append(rules, "Read("+p+")", "Edit("+p+")")
 	}
-	return append(append(rules, claudeMarshalDenyCommands...), marshal.ClaudeRootDenyRules()...)
+	return slices.Concat(rules, claudeMarshalDenyCommands, claudeSessionDenyRules())
+}
+
+// claudeSessionDenyRules hold in every Claude Code session: no command as root,
+// and nobody opens the owner's credential.
+func claudeSessionDenyRules() []string {
+	return append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...)
 }
 
 // claudeMarshalDenyCommands are the shell commands the Claude Marshal chat may
@@ -194,15 +200,15 @@ func denyToClaude(args, denied []string) []string {
 	return slices.Concat(args[:at], []string{"--settings", settings}, args[at:])
 }
 
-// denyRootToClaudeSession denies commands run as root to a Claude Code session
+// denyRootToClaudeSession denies commands run as root and the owner's credential to a Claude Code session
 // opened from the Board. The Marshal chat gets these rules with its
 // private-state ones (denyMarshalStateFiles). The option goes ahead of the
 // person's own subcommand, or into the --settings they gave.
 func denyRootToClaudeSession(root string, args []string) []string {
 	if codexArgsHave(args, "--settings") {
-		return denyToClaude(args, marshal.ClaudeRootDenyRules())
+		return denyToClaude(args, claudeSessionDenyRules())
 	}
-	settings, _ := claudeDenySettings("", marshal.ClaudeRootDenyRules())
+	settings, _ := claudeDenySettings("", claudeSessionDenyRules())
 	return insertBeforeKickoff("claude", root, args, []string{"--settings", settings})
 }
 

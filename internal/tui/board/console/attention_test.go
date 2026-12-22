@@ -340,3 +340,18 @@ func TestAttentionStopRouting(t *testing.T) {
 		})
 	}
 }
+
+// After an answer the next card is there at once. Its own key only asks, however
+// often it is pressed.
+func TestAttentionNextCardNeedsItsOwnEnter(t *testing.T) {
+	h := newAttentionHarness()
+	next := attentionHome()
+	next.Card.Revision = "next"
+	h.show(attentionHome(), next)
+	h.press("y", "enter")
+	h.show(next)
+	h.press("y", "y")
+	if len(h.answers) != 1 || h.answers[0].ID.Revision == "next" {
+		t.Fatalf("%+v", h.answers)
+	}
+}

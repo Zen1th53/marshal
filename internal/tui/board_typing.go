@@ -69,6 +69,27 @@ const (
 	yesPause = 250 * time.Millisecond
 )
 
+// boardCard is what one key answers on the Board: the decision or pause card,
+// or the step on the From-you line.
+type boardCard struct {
+	decision, pause, delivery string
+	manual                    manualTurn
+}
+
+// cardPainted notes the card of the frame that is drawn, the zero card for none.
+func (w *Workspace) cardPainted(card boardCard) {
+	if ui := &w.boardUI; card != ui.card {
+		ui.card, ui.cardAt = card, time.Now()
+	}
+}
+
+// cardTooNew reports a key from the terminal that came before its card was on the
+// screen for handCardSettles. One card can take the place of another at any
+// moment, and the key was meant for what was there before.
+func (w *Workspace) cardTooNew(event KeyEvent) bool {
+	return !event.At.IsZero() && event.At.Sub(w.boardUI.cardAt) < handCardSettles
+}
+
 // boardTypedNote is the footer while typed text is dropped.
 const boardTypedNote = "Typing does nothing on the Board: press s, then type to the Marshal. Nothing was done."
 

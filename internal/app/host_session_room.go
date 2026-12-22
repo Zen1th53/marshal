@@ -231,10 +231,14 @@ func cutLine(cut []HostConversation) string {
 
 // tell says something to the owner on every surface.
 func (s *HostSessions) tell(text string) {
-	if service := s.runtime.Marshal(); service != nil && service.RecordActivity != nil {
-		service.RecordActivity(text)
+	if sink := s.runtime.activity.Load(); sink != nil {
+		(*sink)(text)
 	}
 }
+
+// SetActivitySink says where the runtime puts a line for the owner. A service
+// from Marshal has no recorder of its own.
+func (r *Runtime) SetActivitySink(sink func(string)) { r.activity.Store(&sink) }
 
 // fullHelp adds to a refusal of a full journal what the owner can do.
 func fullHelp(err error) error {

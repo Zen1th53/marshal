@@ -20,7 +20,7 @@ Before installing Marshal, make sure your system has:
   - Claude Code (`claude`)
   - OpenAI Codex (`codex`)
 
-Google Antigravity (`agy`) and OpenCode (`opencode`) are optional and can run worker tasks. They cannot be the Marshal in this version.
+Google Antigravity (`agy`) and OpenCode (`opencode`) are optional and can run worker tasks. Antigravity can also be the Marshal; OpenCode cannot.
 
 Marshal does not bundle provider binaries or manage API subscriptions; it uses the authenticated CLIs found on your `$PATH`.
 

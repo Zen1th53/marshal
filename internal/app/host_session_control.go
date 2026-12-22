@@ -93,8 +93,9 @@ type ruling struct {
 }
 
 // rule answers by the rules, in this order: commands as root never run, Marshal's
-// own tools always do, the Marshal stays out of Marshal's private state, and a confined Marshal changes no file of the project and
-// nothing in Git. The owner decides everything else.
+// own tools always do, nobody opens the owner's credential, the Marshal stays out of Marshal's private state, and a confined Marshal changes no file of the project and
+// nothing in Git. In the default edition it writes its own plan files without a
+// question. The owner decides everything else.
 func (r hostRules) rule(o chattransport.Observation) ruling {
 	if len(o.Questions) > 0 {
 		return ruling{}
@@ -108,6 +109,9 @@ func (r hostRules) rule(o chattransport.Observation) ruling {
 	if slices.Contains(r.ownTools, o.Ask.ToolName) {
 		return ruling{decided: true, allow: true}
 	}
+	if namesOperatorFolder(ask, o.Ask.Input) {
+		return ruling{decided: true, reason: marshal.OperatorFolderRefusal}
+	}
 	if r.marshal && r.touchesPrivateState(ask) {
 		return ruling{decided: true, reason: privateStateRefusal}
 	}
@@ -120,6 +124,9 @@ func (r hostRules) rule(o chattransport.Observation) ruling {
 	}
 	for _, file := range ask.files {
 		git = git || ask.edits && slices.Contains(strings.Split(filepath.ToSlash(file), "/"), ".git")
+	}
+	if ask.edits && !git && !writes && !r.governed && len(ask.commands) == 0 {
+		return ruling{decided: true, allow: true}
 	}
 	if !git && (!writes || r.governed) {
 		return ruling{}
@@ -169,6 +176,9 @@ type hostAskDetails struct {
 	files    []string
 	edits    bool // the tool changes files
 	widens   bool // it asks for the right to write more
+	// summed: the input names no command, so commands has the one line that the
+	// owner would see.
+	summed bool
 }
 
 func readHostAsk(ask chattransport.PermissionAsk) hostAskDetails {
@@ -187,8 +197,7 @@ func readHostAsk(ask chattransport.PermissionAsk) hostAskDetails {
 		}
 	}
 	if len(d.commands) == 0 && !d.edits {
-		// The one line that the owner would see.
-		d.commands = append(d.commands, ask.Summary)
+		d.commands, d.summed = append(d.commands, ask.Summary), true
 	}
 	return d
 }
