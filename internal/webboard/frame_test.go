@@ -136,6 +136,10 @@ var excluded = map[string]bool{
 	"Marshal.RateSamples": true,
 	// Sent as console.status.turn.
 	"Marshal.Turn": true,
+	// Sent as console.status.answer and console.status.repository.
+	"Marshal.Answer":     true,
+	"Board.Repo":         true,
+	"ConsoleStatus.Repo": true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in

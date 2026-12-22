@@ -144,7 +144,7 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 			break
 		}
 		// Follow the Web fit sequence. Bars yield before tokens, then
-		// workers, countdowns, model and the second window before plan.
+		// changed lines and pull request, workers, countdowns, model and the second window before plan.
 		switch id {
 		case "turn":
 			if widths["turn"] > 0 {
@@ -158,7 +158,10 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 				set("ctx", fmt.Sprintf("%d%%", b.Marshal.ContextPct))
 			}
 		case "plan":
-			if widths["task"] > 0 {
+			if widths["branch"] > 0 {
+				set("branch", r.branchText(true))
+			}
+			if !fits() && widths["task"] > 0 {
 				set("task", r.shortTask)
 			}
 			if !fits() {
@@ -201,7 +204,7 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if line.Len() > 0 {
 			line.WriteString(v.paintStatus(v.glyph("›", ">"), statusMuted, true))
 		}
-		line.WriteString(v.renderSegment(id, values[id], b.Marshal, r.status.Limits, resetTone))
+		line.WriteString(v.renderSegment(id, values[id], b.Marshal, r, resetTone))
 	}
 	left := room - max(0, width)
 	if extra <= left {
@@ -221,7 +224,7 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 }
 
 // renderSegment adds color only after the whole plain segment fits.
-func (v StatusView) renderSegment(id, value string, m vm.Marshal, limits *vm.LimitsStatus, resetTone vm.Tone) string {
+func (v StatusView) renderSegment(id, value string, m vm.Marshal, r statusReadings, resetTone vm.Tone) string {
 	paint := func(s string, tone statusTone) string { return v.paintStatus(s, tone, true) }
 	tone := statusNormal
 	switch id {
@@ -234,7 +237,7 @@ func (v StatusView) renderSegment(id, value string, m vm.Marshal, limits *vm.Lim
 		if pct < 0 || pct > 100 {
 			pct = m.Limit5hPct
 		}
-		if limits != nil && !limits.Stale && pct >= 0 && pct <= 25 {
+		if limits := r.status.Limits; limits != nil && !limits.Stale && pct >= 0 && pct <= 25 {
 			tone = statusWarn
 		}
 	case "resets":
@@ -244,16 +247,24 @@ func (v StatusView) renderSegment(id, value string, m vm.Marshal, limits *vm.Lim
 	case "host":
 		tone = statusWarn
 	case "branch":
-		if i := strings.LastIndexByte(value, '?'); i >= 0 && v.Dirty != nil && *v.Dirty > 0 {
-			return paint(" "+value[:i], statusNormal) + paint(value[i:]+" ", statusWarn)
+		line := paint(" "+r.branch, statusNormal) + paint(r.dirty, statusWarn)
+		if value != r.branchText(true) {
+			line += paint(r.added, statusOK) + paint(r.removed, statusWarn) + paint(r.pull, statusAccent)
 		}
+		return line + paint(" ", statusNormal)
 	case "task":
 		done, remaining := v.glyph("█", "#"), v.glyph("░", "-")
+		workers := ""
+		if r.atCap && r.workers != "" && strings.HasSuffix(value, r.workers) {
+			value = strings.TrimSuffix(value, r.workers)
+			workers = paint(r.workers, statusWarn)
+		}
 		if i := strings.IndexAny(value, done+remaining); i >= 0 {
 			rest := strings.TrimLeft(value[i:], done)
 			return paint(" "+value[:i], statusNormal) +
-				paint(value[i:len(value)-len(rest)], statusAccent) + paint(rest+" ", statusMuted)
+				paint(value[i:len(value)-len(rest)], statusAccent) + paint(rest, statusMuted) + workers + paint(" ", statusMuted)
 		}
+		return paint(" "+value, tone) + workers + paint(" ", tone)
 	case "ctx":
 		bar := v.glyph("━", "-")
 		pct := strings.Trim(value, bar)

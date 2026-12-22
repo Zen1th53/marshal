@@ -18,6 +18,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
@@ -1006,7 +1007,7 @@ func contextUsed(c *control.ContextReading) string {
 	if c == nil || c.Used == nil || c.Size == nil || *c.Size <= 0 {
 		return ""
 	}
-	return fmt.Sprintf("%d%%", *c.Used*100 / *c.Size)
+	return fmt.Sprintf("%d%%", vm.ContextPercent(*c.Used, *c.Size))
 }
 
 // composerFacts is the line about the provider and the place it works in.
