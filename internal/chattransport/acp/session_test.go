@@ -36,6 +36,9 @@ type scriptedAgent struct {
 	options  []object             // configOptions every new process starts with
 	extra    object               // more fields of the reply that opens a session
 	info     object               // agentInfo
+	meta     object               // _meta of the greeting
+	steers   []object             // replies to an addition to the turn, in order
+	added    []string             // the additions
 	cli      string               // what it prints when asked for its version
 	other    string               // the session it opens instead of the asked one
 	stuck    bool                 // it accepts choices and keeps its own
@@ -390,7 +393,16 @@ func (p *agentProcess) serve(m message) {
 	}
 	switch m.Method {
 	case "initialize":
-		p.write(object{"id": m.ID, "result": object{"protocolVersion": a.version, "agentCapabilities": a.caps, "authMethods": []any{}, "agentInfo": a.info}})
+		p.write(object{"id": m.ID, "result": object{"protocolVersion": a.version, "agentCapabilities": a.caps, "authMethods": []any{}, "agentInfo": a.info, "_meta": a.meta}})
+	case "_session/steering":
+		a.mu.Lock()
+		reply := object{"outcome": "injected"}
+		if len(a.steers) > 0 {
+			reply, a.steers = a.steers[0], a.steers[1:]
+		}
+		a.added = append(a.added, in.Prompt[0].Text)
+		a.mu.Unlock()
+		p.write(object{"id": m.ID, "result": reply})
 	case "session/new":
 		open("new-session")
 		p.write(object{"id": m.ID, "result": opened(object{"sessionId": "new-session", "configOptions": a.options})})

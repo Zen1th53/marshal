@@ -3,9 +3,9 @@
 // what driver.OpenCode runs with `opencode run`, and it hands in the same
 // record.
 //
-// OpenCode is a worker only. This package has no conversation for an owner and
-// cannot be registered as a chat; it takes nothing but a task that is assigned
-// to OpenCode.
+// This package has no conversation for an owner and cannot be registered as a
+// chat; it takes nothing but a task that is assigned to OpenCode. The session
+// that an owner opens is acp.NewOpenCode.
 package openacp
 
 import (
@@ -137,6 +137,12 @@ func (d *Driver) Launch(ctx context.Context, req driver.Request) (*driver.Handle
 			cleanup = undo
 		}
 	}
+	// The configuration of this launch, whoever wrote it, allows no command
+	// that needs root.
+	if env, err = opencodecli.DenyRootCommandsEnv(env); err != nil {
+		cleanup()
+		return nil, err
+	}
 	env, removeState, err := opencodecli.WorkerEnvironment(env)
 	if err != nil {
 		cleanup()
@@ -165,7 +171,7 @@ func (d *Driver) Launch(ctx context.Context, req driver.Request) (*driver.Handle
 	h.SetCancel(cancel)
 	d.remember(h, r)
 
-	session := acp.New(acp.Options{Name: "OpenCode", Version: d.Version, Choices: choices(req.Model)}, chattransport.DriverOptions{Runner: r.wire})
+	session := acp.New(acp.Options{Name: "OpenCode", Version: d.Version, Choices: acp.OpenCodeChoices(req.Model), Helpers: acp.OpenCodeWorkerHelpers()}, chattransport.DriverOptions{Runner: r.wire})
 	go func() {
 		defer h.Complete()
 		defer cancel()
@@ -296,7 +302,9 @@ func (r *run) follow(ctx context.Context, session *acp.Session) error {
 		case chattransport.EventSession:
 			r.session = e.SessionID
 		case chattransport.EventText:
-			r.reply = strings.TrimSpace(e.Text)
+			if o.Parent == "" { // a sub-agent's words are not the worker's reply
+				r.reply = strings.TrimSpace(e.Text)
+			}
 			r.record.event("text", map[string]any{"sessionID": r.session, "part": map[string]string{"type": "text", "text": e.Text}})
 		case chattransport.EventToolUse:
 			r.tool(e, "running", e.ToolInput)

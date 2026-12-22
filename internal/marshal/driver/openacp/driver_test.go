@@ -21,7 +21,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
-	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type object = map[string]any
@@ -82,13 +81,17 @@ func syntheticAgent(does string) {
 			{"optionId": "once", "kind": "allow_once"}, {"optionId": "always", "kind": "allow_always"}, {"optionId": "reject", "kind": "reject_once"}}}})
 	}
 	finish := func(reply string) {
+		defer done("end_turn")
 		update(object{"sessionUpdate": "tool_call", "toolCallId": "call-9", "name": "write", "kind": "edit", "status": "pending", "rawInput": object{"path": "real.txt"}})
 		if os.WriteFile("real.txt", []byte("work\n"), 0o644) != nil {
 			os.Exit(8)
 		}
 		update(object{"sessionUpdate": "tool_call_update", "toolCallId": "call-9", "status": "completed"})
 		text("m-last", reply)
-		done("end_turn")
+		if does == "delegates" {
+			update(object{"sessionUpdate": "agent_message_chunk", "messageId": "m-other", "content": object{"type": "text", "text": "I am the helper."},
+				"_meta": object{"opencode/child-session": object{"id": "ses-2", "parentID": "ses-1", "depth": 1}}})
+		}
 	}
 	lines := bufio.NewScanner(os.Stdin)
 	lines.Buffer(nil, 1<<20)
@@ -163,6 +166,11 @@ func syntheticAgent(does string) {
 				_ = syscall.Kill(os.Getpid(), syscall.SIGKILL)
 			case "hangs":
 				text("m-1", "Working.")
+			case "delegates":
+				update(object{"sessionUpdate": "tool_call", "toolCallId": "call-1", "name": "subagent", "rawInput": object{"agent": "explore"}})
+				update(object{"sessionUpdate": "tool_call_update", "toolCallId": "call-1", "status": "completed", "rawOutput": object{"metadata": object{"sessionID": "ses-2"}}})
+				finish("The work is done.")
+				continue
 			case "talks":
 				for i := range 40 {
 					text(fmt.Sprintf("m-%d", i), strings.Repeat("é", 2000))
@@ -404,6 +412,60 @@ func TestPermissionIsRefusedAndTheWorkGoesOn(t *testing.T) {
 	}
 }
 
+// The last words of a sub-agent are recorded, but they are not the reply of the
+// worker.
+func TestSubAgentDoesNotSpeakForTheWorker(t *testing.T) {
+	t.Parallel()
+	h, got, err := newAgent(t, "delegates").run(t, newRequest(t))
+	if err != nil || !slices.Equal(got.Claims, []string{"The work is done."}) {
+		t.Fatalf("%v, claims %q", err, got.Claims)
+	}
+	if record, _, _ := h.Outcome(); !strings.Contains(record.Output, "I am the helper.") {
+		t.Fatal(record.Output)
+	}
+}
+
+// noLaunch keeps the environment and starts nothing.
+type noLaunch struct{ env []string }
+
+func (n *noLaunch) Start(_ context.Context, _, _ string, _, env []string) (chattransport.Process, error) {
+	n.env = env
+	return nil, errors.New("not started")
+}
+
+func (*noLaunch) Output(context.Context, string, ...string) ([]byte, error) {
+	return nil, errors.New("not started")
+}
+
+// A worker cannot run commands as root, as with today's command. The rule is
+// added to what the launch was configured with.
+func TestRootCommandsAreDenied(t *testing.T) {
+	t.Parallel()
+	kept := &noLaunch{}
+	configured, undone := `{"theme":"dark"}`, 0
+	d := &Driver{Runner: kept, ConfigureLaunch: func(_ context.Context, _ driver.Request, args, env []string) ([]string, []string, func(), error) {
+		return args, append(env, "OPENCODE_CONFIG_CONTENT="+configured), func() { undone++ }, nil
+	}}
+	if _, err := d.Launch(t.Context(), newRequest(t)); err == nil {
+		t.Fatal("it started")
+	}
+	var config struct {
+		Theme      string
+		Permission struct{ Bash map[string]string }
+	}
+	i := slices.IndexFunc(kept.env, func(e string) bool { return strings.HasPrefix(e, "OPENCODE_CONFIG_CONTENT=") })
+	if i < 0 || json.Unmarshal([]byte(strings.TrimPrefix(kept.env[i], "OPENCODE_CONFIG_CONTENT=")), &config) != nil {
+		t.Fatalf("no readable configuration in %q", kept.env)
+	}
+	if config.Theme != "dark" || config.Permission.Bash["sudo *"] != "deny" || undone != 1 {
+		t.Fatalf("%+v, undone %d times", config, undone)
+	}
+	configured = "not JSON"
+	if _, err := d.Launch(t.Context(), newRequest(t)); err == nil || undone != 2 {
+		t.Fatalf("%v, undone %d times", err, undone)
+	}
+}
+
 func TestWorkerThatOnlyAsksIsStopped(t *testing.T) {
 	t.Parallel()
 	a := newAgent(t, "asks-for-ever")
@@ -567,9 +629,9 @@ func TestProcessThatDies(t *testing.T) {
 		t.Fatalf("%+v, %v; outcome %+v, %v", got, err, record, runErr)
 	}
 
-	// Ended from outside: the task is started again instead of handed in. The
-	// signal can be seen only where the process supervisor passes it on, so
-	// today's command, killed in the same way, says what to expect.
+	// Ended from outside: the task is started again instead of handed in, as
+	// with today's command, killed in the same way. The signal can be seen
+	// only where a process supervisor passes it on.
 	h, got, err = newAgent(t, "killed").run(t, newRequest(t))
 	record, runErr, _ = h.Outcome()
 	if runErr == nil || record.ExitCode == 0 {
@@ -599,7 +661,7 @@ func TestProcessThatDies(t *testing.T) {
 	if cause != want || record.ExitCode != oldRecord.ExitCode || (got.ResultCommit == "") != (before.ResultCommit == "") {
 		t.Fatalf("exit %d, %+v, %v; today: exit %d, %+v, %v", record.ExitCode, got, err, oldRecord.ExitCode, before, beforeErr)
 	}
-	if !workerlaunch.OSConfinement && (cause != model.WorkerCrash || got.ResultCommit != "") {
+	if cause != model.WorkerCrash || record.ExitCode != 128+int(syscall.SIGKILL) || got.ResultCommit != "" {
 		t.Fatalf("%+v, %v", got, err)
 	}
 }

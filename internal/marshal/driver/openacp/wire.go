@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"os/exec"
-	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -120,21 +119,6 @@ func (p *process) relay() {
 		}
 	}
 	_ = p.in.CloseWithError(lines.Err()) // nil is the ordinary end
-}
-
-// choices are the settings of a task's model, which is "provider/model" or
-// "provider/model#variant". `opencode acp` has no launch option for it, and a
-// configured default would lose to a model that the owner's agent names.
-func choices(model string) []chattransport.Choice {
-	model, variant, _ := strings.Cut(strings.TrimSpace(model), "#")
-	if model == "" {
-		return nil
-	}
-	out := []chattransport.Choice{{Option: chattransport.OptionModel, Value: model}}
-	if variant != "" {
-		out = append(out, chattransport.Choice{Option: chattransport.OptionLevel, Value: variant})
-	}
-	return out
 }
 
 // note keeps an error reply in the form today's worker command reports it.
