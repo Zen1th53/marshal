@@ -52,9 +52,11 @@ type v2MarshalState struct {
 	// leadRevision prevents a probe from restoring a previous planner choice.
 	leadRevision uint64
 	// choosing is set while Marshal picks the planner after an engine was
-	// installed; plannersTried is the engines it last tried.
-	choosing      bool
-	plannersTried []string
+	// installed; quietChoice while that is the first try, before the owner is
+	// asked. plannersTried is the engines it last tried, and when.
+	choosing, quietChoice bool
+	plannersTried         []string
+	plannersTriedAt       time.Time
 	// signedOut is each provider a verify found not signed in, with the
 	// plain reason; a verify that succeeds clears it.
 	signedOut map[string]string
@@ -211,6 +213,10 @@ func (w *Workspace) savePlannerProvider(root, provider string) error {
 	return nil
 }
 
+// plannerRetryEvery is how often the same engines are tried as the planner
+// again while none can plan.
+const plannerRetryEvery = time.Minute
+
 // noteSavedPlanner shows the saved planner at once, not at the next probe.
 func (w *Workspace) noteSavedPlanner(root string) {
 	lead := project.SavedPlanner(root)
@@ -223,8 +229,8 @@ func (w *Workspace) noteSavedPlanner(root string) {
 }
 
 // beginPlannerChoice reports, with s.mu held, whether the last look at PATH
-// found an engine that can plan while none is chosen. Each set of engines is
-// tried once.
+// found an engine that can plan while none is chosen. The same engines are
+// tried again only now and then: signing in often comes after installing.
 func (s *v2MarshalState) beginPlannerChoice() bool {
 	var found []string
 	for _, name := range v2ProviderOrder {
@@ -236,10 +242,15 @@ func (s *v2MarshalState) beginPlannerChoice() bool {
 		// The same engine installed again is a new chance.
 		s.plannersTried = nil
 	}
-	if s.probe.Lead != "" || s.choosing || len(found) == 0 || slices.Equal(found, s.plannersTried) {
+	if s.probe.Lead != "" || s.choosing || len(found) == 0 {
 		return false
 	}
-	s.plannersTried, s.choosing = found, true
+	again := slices.Equal(found, s.plannersTried)
+	if again && time.Since(s.plannersTriedAt) < plannerRetryEvery {
+		return false
+	}
+	s.plannersTried, s.plannersTriedAt = found, time.Now()
+	s.choosing, s.quietChoice = true, !again
 	return true
 }
 
@@ -247,7 +258,7 @@ func (s *v2MarshalState) beginPlannerChoice() bool {
 func (w *Workspace) startPlannerChoice() {
 	if !w.startBackground(context.Background(), w.choosePlannerNow) {
 		w.v2m.mu.Lock()
-		w.v2m.choosing = false
+		w.v2m.choosing, w.v2m.quietChoice = false, false
 		w.v2m.mu.Unlock()
 	}
 }

@@ -52,7 +52,7 @@ func (w *Workspace) executionReadiness() (marshal.Readiness, bool) {
 	if r.SetupPending && !r.ProgramMissing {
 		// Marshal is choosing the planner itself: nothing to ask yet.
 		w.v2m.mu.Lock()
-		choosing := w.v2m.choosing
+		choosing := w.v2m.quietChoice
 		w.v2m.mu.Unlock()
 		if choosing {
 			return marshal.Readiness{}, false

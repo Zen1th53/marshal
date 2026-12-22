@@ -39,8 +39,11 @@ function page(hash = "#console", legacy = false) {
     },
     async load(path) {
       imports.push(path);
-      if (path === "/console-attention-adapter.js") return {mountConsoleAttention: () => ({
-        update(f) { env.attention = f; }, dispose() { env.attention = null; }})};
+      if (path === "/console-attention-adapter.js") {
+        const plain = name => read("page/" + name).replace(/^import .*$/gm, "").replace(/^export /gm, "");
+        return vm.runInContext("(() => {" + plain("console-attention.js") + "\n" + plain("console-attention-adapter.js") +
+          "\nreturn {mountConsoleAttention};})()", env);
+      }
       const source = read("page" + path).replace('import "./console-first.js";', () => read("page/console-first.js"))
         .replace("export function", "function");
       return vm.runInContext("(() => {" + source + "\nreturn {mountConsoleFirstAdapter};})()", env);
@@ -51,6 +54,9 @@ function page(hash = "#console", legacy = false) {
   const get = id => elements.get(id);
   const events = new EventTarget();
   Element.prototype.classList = {toggle() {}};
+  Element.prototype.ownerDocument = document;
+  const empty = Element.prototype.replaceChildren;
+  Element.prototype.replaceChildren = function (...nodes) { empty.call(this); this.append(...nodes); };
   document.createTextNode = data => Object.assign(new Element("text"), {
     data, replaceData(start, count, value) {
       this.data = this.data.slice(0, start) + value + this.data.slice(start + count);
@@ -232,30 +238,40 @@ test("stale refresh never replays, refusal and transport failure never claim suc
 });
 
 test("the engine card replaces the missing-program notice, not another item", async () => {
-  const p = page(), {frame} = p;
+  const p = page(), {frame} = p, card = p.get("console-attention");
+  const notice = "No coding CLI is installed";
+  const draw = async () => {
+    p.show();
+    p.env.updateConsoleAttention(frame);
+    await settle();
+    await settle();
+  };
   frame.top.inbox = 1;
-  frame.inbox = {setup: true, count: 1, lines: ["No coding CLI is installed"], open: [""]};
-  frame.console = {attention: {kind: "inbox"}};
-  // The cards load late: the notice may be up first, but must not stay.
-  p.show();
-  p.env.updateConsoleAttention(frame);
-  await settle();
-  await settle();
-  assert.ok(!p.slot.hidden && p.check());
-  assert.ok(!p.env.attention, "the notice stayed beside the card");
-  p.show();
-  p.env.updateConsoleAttention(frame);
-  assert.ok(!p.env.attention);
-  // After a run the card cannot show, so the notice does.
+  frame.inbox = {setup: true, count: 1, lines: [notice], open: [""]};
+  frame.console = {mode: "manual", attention: {kind: "inbox"}};
+  // After a run the card cannot show, so the notice does, with no button for
+  // a request that does not exist.
   frame.lastRun = true;
-  p.show();
-  p.env.updateConsoleAttention(frame);
-  await settle();
+  await draw();
   assert.ok(p.slot.hidden);
-  assert.equal(p.env.attention?.inbox.setup, true);
+  assert.match(card.textContent, new RegExp(notice));
+  assert.doesNotMatch(card.textContent, /Inspect request/);
   frame.lastRun = false;
+  await draw();
+  assert.ok(!p.slot.hidden && p.check());
+  assert.doesNotMatch(card.textContent, new RegExp(notice), "the notice stayed beside the card");
   frame.top.inbox = 2;
-  p.show();
-  p.env.updateConsoleAttention(frame);
-  assert.ok(p.slot.hidden && p.env.attention);
+  await draw();
+  assert.ok(p.slot.hidden);
+  assert.match(card.textContent, new RegExp(notice));
+
+  // The cards load late: a notice that came first must not stay either.
+  const late = page();
+  Object.assign(late.frame, frame, {top: {...frame.top, inbox: 1}});
+  late.show();
+  late.env.updateConsoleAttention(late.frame);
+  await settle();
+  await settle();
+  assert.ok(!late.slot.hidden);
+  assert.doesNotMatch(late.get("console-attention").textContent, new RegExp(notice));
 });

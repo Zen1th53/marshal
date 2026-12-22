@@ -194,6 +194,61 @@ func TestConsoleFirstUseInstalledLater(t *testing.T) {
 	}
 }
 
+// Signing in often comes after installing. While no engine can plan the Board
+// asks, and it stops asking once one can.
+func TestConsoleFirstUseSignedInLater(t *testing.T) {
+	w, dir := firstUseShellWith(t)
+	firstUseLaunched(w)
+	look := func() {
+		w.refreshV2Marshal(t.Context(), v2ProbeInput{Root: w.providerRoot()})
+		w.workers.wg.Wait()
+	}
+	signedOut := func(out bool) {
+		w.v2m.mu.Lock()
+		defer w.v2m.mu.Unlock()
+		w.v2m.signedOut = map[string]string{}
+		if out {
+			w.v2m.signedOut[authProviderKey("codex")] = notSignedInReason("codex")
+		}
+	}
+	signedOut(true)
+	consoleFirstUseInstall(t, dir, "codex")
+	look()
+	if b := w.boardV2(); project.SavedPlanner(w.providerRoot()) != "" || len(b.Inbox.Lines) != 1 || !strings.Contains(b.Inbox.Lines[0], "Choose your planner") {
+		t.Fatalf("signed out: planner %q inbox %+v", project.SavedPlanner(w.providerRoot()), b.Inbox)
+	}
+	signedOut(false)
+	look()
+	if got := project.SavedPlanner(w.providerRoot()); got != "" {
+		t.Fatalf("tried again at once: %q", got)
+	}
+	w.v2m.mu.Lock()
+	w.v2m.plannersTriedAt = time.Now().Add(-plannerRetryEvery)
+	w.v2m.mu.Unlock()
+	look()
+	if b := w.boardV2(); project.SavedPlanner(w.providerRoot()) != "codex" || b.Top.Inbox != 0 {
+		t.Fatalf("signed in: planner %q inbox %+v", project.SavedPlanner(w.providerRoot()), b.Inbox)
+	}
+}
+
+// With another engine there, only the notice says that the missing one is the
+// chosen Marshal, so the card does not take its place.
+func TestConsoleFirstUsePlannerRemoved(t *testing.T) {
+	w, dir := firstUseShellWith(t, "claude", "codex")
+	firstUseLaunched(w)
+	if err := w.savePlannerChoice(w.providerRoot(), "codex"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(dir, "codex")); err != nil {
+		t.Fatal(err)
+	}
+	w.refreshV2Marshal(t.Context(), v2ProbeInput{Root: w.providerRoot()})
+	consoleViewCommand(t, w, t.Context(), "/view console")
+	if text := firstUseSized(w, 120, 40); !strings.Contains(text, "Your planner codex can't run") || strings.Contains(text, "Engines on this machine") {
+		t.Fatalf("planner removed:\n%s", text)
+	}
+}
+
 // The owner's own choice shows at once, not at the next regular look.
 func TestProviderUseClearsPlannerQuestion(t *testing.T) {
 	w, _ := firstUseShellWithoutPlanner(t)

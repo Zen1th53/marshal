@@ -66,7 +66,8 @@ type Readiness struct {
 	// SetupPending marks a blocker that is a setup step not taken yet (no
 	// planner chosen) rather than an observed failure.
 	SetupPending bool
-	// ProgramMissing marks a blocker that installing a program resolves.
+	// ProgramMissing marks the blocker that no installed program can be the
+	// Marshal. It names nothing that the list of missing programs does not.
 	ProgramMissing bool
 }
 
@@ -117,7 +118,6 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 	case planner == "":
 		r.Blocker = "Choose your planner: run `/provider use <name>`."
 	case !p.Installed:
-		r.ProgramMissing = true
 		r.Blocker = fmt.Sprintf("Your planner %s can't run: install `%s` on PATH.", planner, planner)
 	case !p.SignedIn && !p.AuthUnknown:
 		// (An unknown sign-in is no blocker: the planner is checked the first

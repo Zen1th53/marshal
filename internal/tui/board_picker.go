@@ -458,7 +458,7 @@ func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, 
 func (w *Workspace) choosePlannerNow(ctx context.Context) {
 	defer func() {
 		w.v2m.mu.Lock()
-		w.v2m.choosing = false
+		w.v2m.choosing, w.v2m.quietChoice = false, false
 		w.v2m.mu.Unlock()
 		w.requestRepaint()
 	}()
