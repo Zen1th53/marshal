@@ -380,6 +380,9 @@ func (v boardVisual) runWord() (runPhase, string, string) {
 	case "":
 		return phaseStarting, "starting", "dim"
 	}
+	if len(v.cutOffTasks()) > 0 {
+		return phaseNotRunning, "not running: the build was interrupted", "needs"
+	}
 	if quiet, ok := v.noWorkerFor(); ok {
 		// The run says it is running, but no worker has run for a while:
 		// say so rather than "running" (board_liveness.go).

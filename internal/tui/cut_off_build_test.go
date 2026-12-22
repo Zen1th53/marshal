@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
 // A build whose Marshal was killed is queued again. It must read as
@@ -41,5 +42,22 @@ func TestCutOffBuildReadsInterrupted(t *testing.T) {
 	newer := marshal.ManualAttempt{TaskID: "order-1", Stage: "build", Started: now}
 	if vm.CutOffBuild(run.Tasks[0], []marshal.ManualAttempt{newer, cut}, "/p") != nil {
 		t.Error("a build ordered again still reads as interrupted")
+	}
+}
+
+// An Auto run whose Marshal was killed is not running: nothing goes on until
+// it is continued.
+func TestCutOffAutoRunIsNotRunning(t *testing.T) {
+	run := marshal.Run{State: marshal.Dispatching, Settings: marshal.Settings{WorkMode: marshal.WorkModeAuto},
+		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Dispatched}}}
+	for _, driving := range []bool{false, true} {
+		b := boardmodel.Project(boardmodel.Snapshot{RunID: "R-1", Run: run, Driving: driving}, nil)
+		in := flowIn{hasRun: true, run: run, v: boardVisual{board: b}}
+		state, _ := flowState(in)
+		from, _ := fromYou(in)
+		if cut := !driving; cut != (state == "NOT RUNNING") || cut != strings.Contains(from, "docs build was interrupted") ||
+			cut != (flowRunWork(in) == "1 interrupted") || cut != (flowTasks(in)[0].Note == vm.CutOffNote) {
+			t.Errorf("driving %v: state %q, from you %q, work %q, row %+v", driving, state, from, flowRunWork(in), flowTasks(in)[0])
+		}
 	}
 }

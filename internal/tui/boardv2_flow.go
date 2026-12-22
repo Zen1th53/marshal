@@ -739,6 +739,9 @@ func flowRunWork(in flowIn) string {
 	if counts.Workers > 0 || counts.Reviewing > 0 {
 		parts = append(parts, counts.WorkCounts())
 	}
+	if n := len(in.v.cutOffTasks()); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d interrupted", n))
+	}
 	cut := 0
 	for _, t := range in.v.board.Tasks {
 		if _, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
@@ -873,6 +876,9 @@ func ownerAsks(in flowIn) []ownerAsk {
 		if !pausedMerge || line != turn.ask() {
 			add(true, line)
 		}
+	}
+	if cut := in.v.cutOffTasks(); in.hasRun && len(cut) > 0 && len(out) == 0 {
+		add(false, vm.CutOff{}.AskContinue(cut[0]))
 	}
 	if s := in.stall; s.ownerTurn(in.now) && len(out) == 0 {
 		// Nothing else waits for the owner and the run has not moved:
@@ -1744,11 +1750,9 @@ func flowTasks(in flowIn) []vm.Task {
 				row.Note = "worker done, checking the result"
 			} else if !b.Run.Driving && !b.Live(t.ID) && !b.Run.UserPaused {
 				// The worker is gone and nothing drives the run (a restart):
-				// it is not building, it restarts when the run continues.
-				row.State, row.Note = "waiting", "interrupted · restarting"
-				if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
-					row.Note = vm.CutOffNote // it waits for the owner's order
-				}
+				// it is not building, and starts again only when the owner
+				// orders it or the run continues.
+				row.State, row.Note = "waiting", vm.CutOffNote
 			}
 		case boardmodel.TaskRework:
 			row.State, row.Note = "waiting", fmt.Sprintf("rework %d queued", max(1, t.Returns))

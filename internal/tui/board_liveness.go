@@ -44,6 +44,28 @@ func (v boardVisual) noWorkerFor() (time.Duration, bool) {
 	return quiet, true
 }
 
+// cutOffTasks are the tasks of an Auto run that still say they are being
+// built although nothing drives the run and no worker runs: the Marshal that
+// drove it ended. Nothing goes on by itself until the run continues.
+func (v boardVisual) cutOffTasks() []string {
+	b := v.board
+	if b.ManualReviewing != nil || b.Run.Driving || b.Run.UserPaused || b.Run.Paused != "" || v.liveLanes() > 0 {
+		return nil
+	}
+	switch b.Run.State {
+	case marshal.Approved, marshal.Dispatching:
+	default:
+		return nil
+	}
+	var cut []string
+	for _, t := range b.Tasks {
+		if t.State == model.TaskWorking {
+			cut = append(cut, t.ID)
+		}
+	}
+	return cut
+}
+
 // quietFor is a quiet time as the header says it: "4m", "1h05m".
 func quietFor(d time.Duration) string {
 	return strings.TrimSuffix(hostAgo(d), " ago")

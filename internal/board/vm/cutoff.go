@@ -48,6 +48,11 @@ func (c CutOff) Ask(task string) string {
 	return strings.TrimSpace(task + " build was interrupted: build it again")
 }
 
+// AskContinue is Ask for an Auto run, which goes on as a whole.
+func (c CutOff) AskContinue(task string) string {
+	return strings.TrimSpace(task + " build was interrupted: say “continue” to go on with the run")
+}
+
 // Label is the task row's reason, with where to look at what is left.
 func (c CutOff) Label() string {
 	label := "the build was interrupted: build it again"
