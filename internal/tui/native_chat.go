@@ -100,7 +100,7 @@ type chatStartFailure struct{ err error }
 // provider session ever starts.
 var (
 	nativeChatProbe      = app.ProbeNativeChat
-	nativeChatTransport  = app.NewNativeChatTransport
+	nativeChatTransport  = newNativeChatTransport
 	nativeChatHistoryDir = func(root string) (string, error) {
 		return nativehistory.HistoryDir(nativehistory.Claude, root)
 	}

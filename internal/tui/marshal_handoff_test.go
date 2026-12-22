@@ -33,13 +33,8 @@ func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
 	if err := saveDefaultProvider(root, "claude"); err != nil {
 		t.Fatal(err)
 	}
-	if editionExtreme {
-		if err := w.startMarshalChat(context.Background(), root); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		// A Claude chat cannot start in this edition yet.
-		w.marshalSession().provider = "claude"
+	if err := w.startMarshalChat(context.Background(), root); err != nil {
+		t.Fatal(err)
 	}
 
 	now := time.Now().UTC()

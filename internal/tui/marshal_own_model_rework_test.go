@@ -107,9 +107,6 @@ func countArg(args []string, flag string) int {
 // /model select claude sonnet saved.
 func marshalChatLaunchForTest(t *testing.T) (*Workspace, string) {
 	t.Helper()
-	if !editionExtreme {
-		t.Skip("a Claude Marshal cannot start in this edition yet")
-	}
 	w := recoveryChatWorkspace(t)
 	fakeClaudeCLI(t)
 	checkRoleFixture(t, w, "claude", "0.159.2")

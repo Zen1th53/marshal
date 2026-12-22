@@ -4,6 +4,7 @@ package tui
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -165,7 +166,12 @@ func chatsUnderTest() []chatUnderTest {
 	claude := chatUnderTest{
 		provider: "claude",
 		message: func(t *testing.T, p *pipeProcess) string {
-			line, err := bufio.NewReader(p.in).ReadBytes('\n')
+			in := bufio.NewReader(p.in)
+			line, err := in.ReadBytes('\n')
+			if err == nil && bytes.Contains(line, []byte(`"control_request"`)) {
+				// The greeting of the edition that asks on this pipe.
+				line, err = in.ReadBytes('\n')
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -188,10 +194,7 @@ func chatsUnderTest() []chatUnderTest {
 			return i >= 0 && i+1 < len(args) && args[i+1] == id
 		},
 	}
-	if editionExtreme {
-		return []chatUnderTest{codex, claude}
-	}
-	return []chatUnderTest{codex}
+	return []chatUnderTest{codex, claude}
 }
 
 func openPipedChat(t *testing.T, w *Workspace, provider string) *pipeRunner {
@@ -201,7 +204,7 @@ func openPipedChat(t *testing.T, w *Workspace, provider string) *pipeRunner {
 	nativeChatProbe = func(ctx context.Context, provider, binary string) error {
 		return chattransport.Probe(ctx, provider, binary, r)
 	}
-	nativeChatTransport = func(provider string) (chattransport.Transport, error) { return chattransport.New(provider, r) }
+	nativeChatTransport = func(provider string) (chattransport.Transport, error) { return pipedTransport(provider, r) }
 	t.Cleanup(func() { nativeChatProbe, nativeChatTransport = probe, transport })
 	startPipedChat(t, w, provider)
 	return r
@@ -481,11 +484,7 @@ func TestProvidersThatCannotBeTheMarshalYet(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-not-yet", false)
 	started := drawnChats(t, w)
 	root := w.providerRoot()
-	refused := map[string]string{"agy": "Antigravity cannot be the Marshal yet"}
-	if !editionExtreme {
-		refused["claude"] = "Claude cannot be the Marshal in this edition yet"
-	}
-	for provider, want := range refused {
+	for provider, want := range map[string]string{"agy": "Antigravity cannot be the Marshal yet"} {
 		_, err := w.launchNativeChat(t.Context(), provider, root, provider, nil, nil, nil, nil)
 		if err == nil || !strings.Contains(err.Error(), want) || errors.Is(err, chattransport.ErrUnqualified) {
 			t.Fatalf("%s: %v", provider, err)

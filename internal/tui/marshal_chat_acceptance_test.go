@@ -241,9 +241,6 @@ func TestMarshalNativeLaunchConfiguresMarshalMCPOnce(t *testing.T) {
 func TestMarshalNativeLaunchResumedChatHasNoCue(t *testing.T) {
 	for _, provider := range []string{"codex", "claude"} {
 		t.Run(provider, func(t *testing.T) {
-			if provider == "claude" && !editionExtreme {
-				t.Skip("a Claude Marshal cannot start in this edition yet")
-			}
 			w := recoveryChatWorkspace(t)
 			stubRoleModels(t, w, "codex", "claude")
 			started := drawnChats(t, w)
