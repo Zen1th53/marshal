@@ -11331,13 +11331,13 @@
     },
     {
       "path": "internal/marshal/driver/openacp/driver.go",
-      "sha256": "31f9566673af512a92e78c9040760fc21062c82efb6a9994c0650ef0d2531f54",
-      "bytes": 19685
+      "sha256": "398f7a3f37fa57a8fea4e7a0c78d0a2ebf02d1bcb03a0c6ce23ad77aac2b001a",
+      "bytes": 20115
     },
     {
       "path": "internal/marshal/driver/openacp/driver_test.go",
-      "sha256": "bc60d60cae8c43a97ac20791e30dfdbb64eff55305e967846cb66ccb7cbd93e7",
-      "bytes": 34667
+      "sha256": "a1eeb67ac5b97eabb8bfdf3605268a31ad2c9ff782a7f2243a6139d477e47658",
+      "bytes": 35995
     },
     {
       "path": "internal/marshal/driver/openacp/held_linux_test.go",
@@ -11346,8 +11346,8 @@
     },
     {
       "path": "internal/marshal/driver/openacp/wire.go",
-      "sha256": "9616272e579574ea2a1581ab96896fc92af72cfd2a70b4287cef6b084fb90822",
-      "bytes": 3644
+      "sha256": "47eaee55e1523f378b7e0577e76f7f816a7303ef0c531ee1451e3396a154dfed",
+      "bytes": 4807
     },
     {
       "path": "internal/marshal/driver/opencode_contract_test.go",
