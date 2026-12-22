@@ -131,7 +131,7 @@ func (w *Workspace) olderOpenRun(ctx context.Context, service *app.MarshalServic
 // closeOlderRun answers /marshal close when the session's run is closed but
 // an earlier one is not. The first close names it, the second one ends it.
 func (w *Workspace) closeOlderRun(ctx context.Context, m *marshalSession, service *app.MarshalService, id, runID string) (string, error) {
-	if !m.armClose(id, time.Now()) {
+	if !w.armCloseFor(ctx, m, id, time.Now()) {
 		return "An earlier run is still open and its work was not delivered (" + id + ")." + closeAgainLine, nil
 	}
 	closed, ended, err := service.CloseSupersededRun(ctx, id, runID)

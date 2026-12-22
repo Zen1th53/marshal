@@ -92,7 +92,7 @@ func (w *Workspace) marshalCloseTriage(ctx context.Context, m *marshalSession, s
 	}
 	if blocker := m.currentBlocker(); blocker != nil {
 		if wait := runOwnerWait(service, runID); wait.Waiting() {
-			if !m.armClose(runID, time.Now()) {
+			if !w.armCloseFor(ctx, m, runID, time.Now()) {
 				return wait.Line() + closeAgainLine, true, nil
 			}
 			reply, err := w.closeWaitingRun(ctx, m, service, runID, provider)
