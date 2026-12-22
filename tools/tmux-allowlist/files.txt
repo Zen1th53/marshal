@@ -23,11 +23,9 @@ internal/tui/host_task_transport.go
 internal/tui/marshal_mcp_default.go
 internal/tui/marshal_mcp_extreme.go
 internal/tui/native_codex.go
-internal/tui/quit_ask.go
 internal/tui/tmux_identity.go
 internal/tui/tmux_native.go
 internal/tui/tmux_state.go
 internal/tui/trust_default.go
 internal/tui/webboard_lanes.go
 internal/tui/workspace.go
-internal/tui/workspace_shutdown.go

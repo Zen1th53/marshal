@@ -393,9 +393,6 @@ func TestCodexRuleStaysWithHostChat(t *testing.T) {
 	w.tmuxMu.Lock()
 	w.tmuxActiveWins["marshal-chat"] = agent
 	w.tmuxMu.Unlock()
-	if err := w.stopWorkspaceTmuxChat(); err != nil {
-		t.Fatal(err)
-	}
 	sweepCodexRules(w.workDir)
 	if _, _, exact, ok := readCodexRule(path); !ok || !exact {
 		t.Fatal("the open chat lost its rule")

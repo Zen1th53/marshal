@@ -68,9 +68,40 @@ func (w *Workspace) refreshBoardSettings(parent context.Context) {
 		next.conformance = boardConformance{planID: panel.run.PlanID, version: panel.run.PlanVersion, mode: mode, locked: locked}
 	}
 	w.mu.Lock()
-	if old == w.boardSettings && next != old {
+	changed := old == w.boardSettings && next != old
+	if changed {
 		w.boardSettings = next
 		w.manualModeSeen.Store(next.workMode == string(marshal.WorkModeManual))
 	}
 	w.mu.Unlock()
+	if !changed {
+		return
+	}
+	// The Web Board keeps its frame until something says that it is old.
+	w.requestRepaint()
+	if old.workMode != "" && (old.workMode != next.workMode || old.chooseWorkMode && !next.chooseWorkMode) {
+		w.followWorkMode(parent, next.workMode)
+	}
+}
+
+// followWorkMode takes over a work mode that another process saved, for example
+// a terminal attached to this host. The conversation belongs to the host, so it
+// is started or briefed here and not in that terminal. A change made in this
+// process has the same record and is followed once.
+func (w *Workspace) followWorkMode(ctx context.Context, mode string) {
+	if w.executionHost == nil || w.store == nil {
+		return
+	}
+	if changes, err := w.store.MarshalSettingsChanges(ctx, w.runtime.ProjectID()); err == nil {
+		for _, c := range changes {
+			if c.Key == "work-mode" {
+				if c.New == mode {
+					w.publishSettingChange(c)
+					return
+				}
+				break
+			}
+		}
+	}
+	w.workModeChanged(mode)
 }

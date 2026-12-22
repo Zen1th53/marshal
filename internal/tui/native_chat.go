@@ -1265,10 +1265,6 @@ func (w *Workspace) closeNativeChat(detach bool) {
 // alone: they are the owner's to close. The last caller's change removes it.
 func (w *Workspace) stopTmuxChatGroup(context.Context, any) error { return nil }
 
-// stopTmuxChat leaves an earlier version's chat window alone, as
-// stopTmuxChatGroup does. The last caller's change removes it.
-func (w *Workspace) stopTmuxChat(context.Context) error { return nil }
-
 // handleViewChat is /view chat [new|closed|pending|resolve].
 func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, error) {
 	root := w.providerRoot()

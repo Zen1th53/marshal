@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
 	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
@@ -214,5 +215,64 @@ func TestChatSendKeepsItsEarlierForm(t *testing.T) {
 	op := control.ChatSend{Session: "chat", TurnID: "t", Text: "x", Attachments: "a,b"}
 	if _, err := client.OperatorSubmit(t.Context(), OperatorCommand{RequestID: "r", IdempotencyKey: "r", TargetID: "chat", Operation: "chat/send", Chat: op}); err != nil || spy.command.Operation != control.Operation(op) {
 		t.Errorf("%+v %v", spy.command, err)
+	}
+}
+
+// A Manual step that a terminal asked for goes on when that terminal is gone,
+// and still ends when the owner stops it.
+func TestManualStepOutlivesTheTerminalThatAsked(t *testing.T) {
+	runtime, _ := apiRuntime(t)
+	st, id := runtime.Store(), runtime.ProjectID()
+	settings, err := st.GetMarshalSettings(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.Value.WorkMode = marshal.WorkModeManual
+	if _, _, err := st.CommitMarshalSettings(t.Context(), id, settings.Value, settings.Revision, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	host, err := app.NewExecutionHost(runtime)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Shutdown(context.Background())
+	steps := make(chan context.Context, 1)
+	if err := host.BindManualPlanning(func(ctx context.Context, _ control.Command, _ control.ManualPlanning) (control.ManualPlanningResult, error) {
+		steps <- ctx
+		<-ctx.Done()
+		return control.ManualPlanningResult{}, ctx.Err()
+	}); err != nil {
+		t.Fatal(err)
+	}
+	credential, bearer := operatorSecret(t)
+	client := sessionTestClient(t, NewConfinedOperatorServer(runtime, host, credential).operator, bearer)
+	terminal, closeTerminal := context.WithCancel(t.Context())
+	defer closeTerminal()
+	asked := make(chan error, 1)
+	go func() {
+		_, err := client.Submit(terminal, control.Command{RequestID: "ask", IdempotencyKey: "ask", SessionID: "s", TargetID: "run", Operation: control.ManualPlanning{Stage: "architecture", Text: "x"}})
+		asked <- err
+	}()
+	var step context.Context
+	select {
+	case step = <-steps:
+	case err := <-asked:
+		t.Fatalf("the step did not start: %v", err)
+	}
+	closeTerminal()
+	<-asked
+	select {
+	case <-step.Done():
+		t.Fatal("the step ended with the terminal")
+	case <-time.After(300 * time.Millisecond):
+	}
+	receipt, err := client.Submit(t.Context(), control.Command{RequestID: "stop", IdempotencyKey: "stop", SessionID: "s", TargetID: "run", Operation: control.MarshalStop{AttemptID: "ask"}})
+	if err != nil || receipt.State != control.Completed {
+		t.Fatalf("stop: %+v %v", receipt, err)
+	}
+	select {
+	case <-step.Done():
+	case <-time.After(10 * time.Second):
+		t.Fatal("the owner's stop did not reach the step")
 	}
 }
