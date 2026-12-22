@@ -15,7 +15,7 @@ func TestTerminalFindingCheckCouldNotRun(t *testing.T) {
 			CheckResults:    []marshal.CheckResult{{Command: command}},
 			RuntimeObserved: []marshal.CommandRecord{{Command: command, ExitCode: code}},
 		}
-		if got := observedCheckExits(h); !strings.Contains(got, "check could not run") || !strings.Contains(got, command) {
+		if got := observedCheckExits(h); !strings.Contains(got, "Check not run") || !strings.Contains(got, command) {
 			t.Errorf("exit %d check launch report = %q", code, got)
 		}
 	}

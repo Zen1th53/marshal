@@ -768,6 +768,8 @@ type Task struct {
 	Reviewer       string                  `json:"reviewer"`
 	State          string                  `json:"state"`
 	Note           string                  `json:"note"`
+	// Check is "check not run: <reason>", "" when the check ran.
+	Check string `json:"check,omitempty"`
 	// Provider is its worker's retry or capacity notice, "" for none.
 	Provider string `json:"wait"`
 	// Waiting is why the task does not move, null while it builds or is done.
@@ -1236,7 +1238,7 @@ func FromBoard(b vm.Board) Frame {
 			Signal: Signal{At: stamp(l.Signal.At), State: l.Signal.State, Label: l.Signal.Label}, Waiting: waiting(l.Waiting)})
 	}
 	for _, t := range b.Tasks {
-		row := Task{Returns: t.Returns, ManualAttempts: slices.Clone(t.ManualAttempts), ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
+		row := Task{Returns: t.Returns, ManualAttempts: slices.Clone(t.ManualAttempts), ReviewQueued: t.ReviewQueued, ID: t.ID, Title: t.Title, Files: t.Files, Writer: t.Writer, Model: plain(t.Model, DetailChars), Effort: plain(t.Effort, DetailChars), Reviewer: t.Reviewer, State: t.State, Note: redaction.Private(t.Note), Check: plain(t.Check, DetailChars), Provider: plain(t.Provider, DetailChars), Waiting: waiting(t.Waiting)}
 		for i := range row.ManualAttempts {
 			a := &row.ManualAttempts[i]
 			a.Stage = redaction.Private(a.Stage)

@@ -106,6 +106,9 @@ func reviewCheckFailed(task marshal.Task, handIn marshal.HandIn, command string,
 			!slices.ContainsFunc(task.Checks, func(check marshal.Check) bool { return result.MatchesCheck(check, handIn) }) {
 			continue
 		}
+		if handIn.CheckDidNotRun(i) && !marshal.NotRunCheckBlocks {
+			continue
+		}
 		if !allowUnavailable && start >= 0 {
 			record := handIn.RuntimeObserved[start+i]
 			if record.Command == command && (record.Cut != "" || record.CheckCouldNotRun()) {
