@@ -3346,8 +3346,8 @@
     },
     {
       "path": "internal/app/host_take_over.go",
-      "sha256": "5bd8f2023c3e2c3cb73bc1a69dfc3139eeef47d243a41e5fde9b929de8d8cbb8",
-      "bytes": 4348
+      "sha256": "70f675676478aa41ecf1912ae38bcca1b5bbc4feb5458786a67a4b6c815cc91d",
+      "bytes": 4456
     },
     {
       "path": "internal/app/host_take_over_test.go",
@@ -5341,8 +5341,8 @@
     },
     {
       "path": "internal/app/native_identity.go",
-      "sha256": "6ed2d682f003b5dc779689fcc35ecd10908b6503e85563ff0a0186749a687ab9",
-      "bytes": 5585
+      "sha256": "eed8d0a7f71250afce1f0c5b84ede63e82882aa887a9b438a23d76485397b2d2",
+      "bytes": 5737
     },
     {
       "path": "internal/app/native_models.go",
@@ -5351,8 +5351,8 @@
     },
     {
       "path": "internal/app/native_task_transport.go",
-      "sha256": "418a037b94a7dba300f2d3da0fd58ac0a08bc84a7011893ca4d66c44ffc92f29",
-      "bytes": 19692
+      "sha256": "f18ccbf0a79f50e9336cae441c8b6f92d0029d79d3e0250305c3da13d8e0ee0f",
+      "bytes": 19716
     },
     {
       "path": "internal/app/native_task_transport_test.go",
