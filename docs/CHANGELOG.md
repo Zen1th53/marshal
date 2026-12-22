@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Console status line on the Web and in the terminal now shows measured Claude chat speed by default. Both Boards now show the last turn’s context size under **Tokens in context**. Task progress can show running workers and the total worker limit. An idle lane can show the last Claude or agy task's measured speed.
+- Console Limits shows local reset times, countdowns and available Codex limit resets. After a reset, Marshal waits for a fresh reading before showing a new balance. Turn on **Who resets next** in the status line editor to see which limited account is due back first.
 - Marshal refuses an agent's request to run a command with `sudo` or `doas`, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 - When you change the goal or the plan while the finished work waits for Deliver, the same run continues on its merged work after you approve the changed plan once. It used to start a second run from your branch and leave the first one open for ever.
 - Asking for a change to work that is already merged builds the change on top of that work, and a changed plan that would drop merged work is refused with the task's name.
