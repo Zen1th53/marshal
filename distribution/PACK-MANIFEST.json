@@ -13491,13 +13491,13 @@
     },
     {
       "path": "internal/proposalmcp/claude_permission_governed.go",
-      "sha256": "095e3ebc67fccb2549b45153c78dec11829001714bb803f933c5a46d61d6eded",
-      "bytes": 7717
+      "sha256": "159c741fd5bdea827586aeeb36f5fa9b6048cae7c676a0949eff063a67672176",
+      "bytes": 7869
     },
     {
       "path": "internal/proposalmcp/claude_permission_governed_test.go",
-      "sha256": "ab4040d8cebc81980ee0eacd0d50c2ada40303c84c9a7600d7f7b84d88aeadc0",
-      "bytes": 9728
+      "sha256": "38d09e582fa17b88b97c8fd7812772d3f7447bfa544bbb46f38f4ef253e20340",
+      "bytes": 10805
     },
     {
       "path": "internal/proposalmcp/json.go",
