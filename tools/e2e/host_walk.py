@@ -193,9 +193,21 @@ class Walk:
         if self.windows[0].driver.process.poll() is not None:
             raise Failed("the first window ended when the second opened")
 
+    @staticmethod
+    def last_line(window):
+        return next((l for l in reversed(window.screen().splitlines()) if l.strip()), "")
+
     def leave(self):
         window = self.windows[-1]
-        window.key("Tab")  # out of the text line, where q is a letter
+        # In the text line q is a letter. A window that has just opened may
+        # still change its screen, and a Tab in that moment does not count.
+        for _ in range(4):
+            time.sleep(1)
+            if not re.search(r"\bTYPE\b", flat(self.last_line(window))):
+                break
+            window.key("Tab")
+        else:
+            raise Failed("Tab does not leave the text line")
         window.key("q")
         window.wait(r"Leave this terminal\?", 5)
         window.key("Enter")
