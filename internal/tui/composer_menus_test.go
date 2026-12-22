@@ -277,6 +277,7 @@ func TestFactsLineInANarrowTerminal(t *testing.T) {
 // is not called "not sent".
 func TestPictureMessageWithLostAnswers(t *testing.T) {
 	w, h, _ := offeredComposer(t, control.SessionFacts{Provider: "claude", CLIVersion: "9.8.7"})
+	composerText(w) // the input learns which conversation is open
 	send := func(lose int) {
 		t.Helper()
 		h.mu.Lock()
