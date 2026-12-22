@@ -68,7 +68,10 @@ func (m workspaceMemory) ReviewMemory(ctx context.Context, id string, keep bool)
 	if keep {
 		verb = "allow"
 	}
-	text, err := m.w.cmd.handleMemoryReview(ctx, []string{verb, id})
+	text, err, handled := m.w.cmd.inHost(ctx, "/memory "+verb+" "+id)
+	if !handled {
+		text, err = m.w.cmd.handleMemoryReview(ctx, []string{verb, id})
+	}
 	if err != nil {
 		return "", err
 	}
