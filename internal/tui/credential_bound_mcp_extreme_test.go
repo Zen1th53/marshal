@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // A provider probe in the live TUI never raises a popup or a Marshal Decision:
@@ -18,13 +16,9 @@ import (
 func TestLiveBoundProbeCredentialAppliesWithoutDecision(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-bound-probe", false)
 	bin := t.TempDir()
-	for name, body := range map[string]string{"codex": "#!/bin/sh\nexit 7\n", "tmux": "#!/bin/sh\nexit 0\n"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0700); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nexit 7\n"), 0700); err != nil {
+		t.Fatal(err)
 	}
-	tmux.SetBinaryPath(filepath.Join(bin, "tmux"))
-	t.Cleanup(tmux.ResetBinaryPath)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("OPENAI_API_KEY", "synthetic-auto-bound-probe")
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

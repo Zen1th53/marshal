@@ -22,8 +22,8 @@ func TestManualChatStopBuildMatchesBoard(t *testing.T) {
 
 func TestManualChatStopRecordsOwnerOrder(t *testing.T) {
 	w := &Workspace{}
-	w.activateProposalMCP(&activeTmuxAgent{role: "marshal-chat", state: "working"})
-	if w.nativeProposalLaunchID() != "" || w.chatLaunchBound("marshal-chat") {
+	w.activateNativeProposalMCP(&briefingDir{})
+	if w.nativeProposalLaunchID() != "" {
 		t.Fatal("governed chat unexpectedly bound a private proposal lease for orders")
 	}
 }

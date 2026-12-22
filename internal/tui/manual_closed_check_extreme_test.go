@@ -15,7 +15,7 @@ import (
 func TestFinalCheckSentenceAfterTheRunClosedExplainsHowItEnded(t *testing.T) {
 	w, l := manualChatLease(t)
 	ctx := t.Context()
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
 	saveManualTestGoal(t, w, "Document the interface")
