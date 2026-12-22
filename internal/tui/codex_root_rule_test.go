@@ -397,40 +397,11 @@ func recordedCodexRule(t *testing.T, w *Workspace, id string) (string, *activeTm
 	return path, agent
 }
 
-func TestCodexSessionReopenedKeepsOneRule(t *testing.T) {
-	setupFakeTmux(t)
-	t.Setenv("TMUX", "/tmp/tmux-1000/default,1234,0")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
-	t.Setenv("CODEX_HOME", t.TempDir())
-	w := NewWorkspace(nil, "test-proj", "test-session")
-	w.workDir = t.TempDir()
-	cleanupTmuxWorkspace(t, w)
-	w.tmuxSession = fixtureTmuxNamespace(t, w.workDir)
-	w.InitTmux(w.workDir)
-	open := func(args ...string) error {
-		_, err := w.runNativeAgentInTmux(t.Context(), nativeLaunchOperator, "codex", "Codex", w.workDir, "echo", args, nil, nil, nil, nil, nil, nil, nil)
-		return err
+// saveAgentRecord writes the record of a window that an older Marshal opened.
+func saveAgentRecord(root, session string, a *activeTmuxAgent) error {
+	record := agentRecord{Namespace: statepath.DirName, LaunchOrigin: a.launchOrigin, Project: tmux.ProjectHash(root), Session: session, ID: a.id, Role: a.role, Provider: a.provider, Pane: a.paneID, PanePID: a.pid}
+	if a.briefingDir != nil && a.briefingDir.codexRule != "" {
+		record.CodexRule = filepath.Base(a.briefingDir.codexRule)
 	}
-	if err := open("hello"); err != nil {
-		t.Fatal(err)
-	}
-	files := codexRuleFiles(w.workDir)
-	if len(files) != 1 {
-		t.Fatalf("rules files %q", files)
-	}
-	w.tmuxMu.Lock()
-	pane := w.tmuxActiveWins["codex"].paneID
-	w.tmuxMu.Unlock()
-	if record, err := loadAgentRecord(w.workDir, pane); err != nil || record.CodexRule != filepath.Base(files[0]) {
-		t.Fatalf("record %+v, %v", record, err)
-	}
-	if err := open(); err != nil {
-		t.Fatal(err)
-	}
-	if err := open("review"); err == nil {
-		t.Fatal("arguments applied to a running session")
-	}
-	if again := codexRuleFiles(w.workDir); !slices.Equal(again, files) {
-		t.Fatalf("rules files %q, then %q", files, again)
-	}
+	return app.SaveNativeAgentRecord(root, session, record)
 }

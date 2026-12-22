@@ -358,41 +358,26 @@ func drainInbox(root, provider string, stream *stream) error {
 	return saveCursors(root, positions)
 }
 
-func (w *Workspace) stopAgent(a *activeTmuxAgent) error {
-	if a.role == "marshal-chat" {
-		return fmt.Errorf("Marshal chat cannot be stopped as a worker")
-	}
-	return w.stopWorker(a.id)
-}
-
 // StopAllWorkers stops every worker and never the Marshal, its chat or a
 // conversation of the owner's own.
 func (w *Workspace) StopAllWorkers(ctx context.Context) string {
 	w.cancelGovernedDispatches()
 	w.governedDispatchWG.Wait()
-	w.tmuxMu.Lock()
-	var targets []*activeTmuxAgent
-	for _, agent := range w.tmuxActiveWins {
-		if agent.role != "marshal-chat" {
-			targets = append(targets, agent)
-		}
-	}
-	w.tmuxMu.Unlock()
-	if len(targets) == 0 {
+	workers := w.liveWorkers()
+	if len(workers) == 0 {
 		return "No active worker sessions to stop. MARSHAL remains active."
 	}
-	var stopped, failures []string
-	for _, agent := range targets {
-		if err := w.stopAgent(agent); err != nil {
-			failures = append(failures, agent.label+": "+err.Error())
-			continue
-		}
-		stopped = append(stopped, agent.label)
+	if !w.stopsWorkers() {
+		return "The workers belong to the Marshal in another terminal; stop them there."
 	}
-	if len(failures) > 0 {
-		return "Some workers could not be stopped: " + strings.Join(failures, "; ")
+	if err := w.stopWorkers(ctx, workers); err != nil {
+		return "Some workers could not be stopped: " + err.Error()
 	}
-	return fmt.Sprintf("Stopped all worker sessions (%s). MARSHAL remains active.", strings.Join(stopped, ", "))
+	var names []string
+	for _, l := range workers {
+		names = append(names, l.Label)
+	}
+	return fmt.Sprintf("Stopped all worker sessions (%s). MARSHAL remains active.", strings.Join(names, ", "))
 }
 
 const viewUsage = "Usage: /view [console | board | classic | chat | worker | show <claude|codex|opencode|agy|chat|marshal> | hide | takeover]"
@@ -739,43 +724,4 @@ func chatExitReason(provider, paneText string, exitCode int) string {
 		reason += ": " + line
 	}
 	return reason
-}
-
-// showWorkers puts the running workers, which have no window, where the
-// commands and views of this package look for them.
-func (w *Workspace) showWorkers(workers []app.NativeTaskView, survivors []agentRecord) (changed bool) {
-	w.tmuxMu.Lock()
-	defer w.tmuxMu.Unlock()
-	if w.tmuxActiveWins == nil {
-		w.tmuxActiveWins = make(map[string]*activeTmuxAgent)
-	}
-	shown := map[string]bool{}
-	show := func(r agentRecord) *activeTmuxAgent {
-		shown[r.ID] = true
-		a := w.tmuxActiveWins[r.ID]
-		if a == nil || a.supervisor != r.Supervisor {
-			a = &activeTmuxAgent{}
-			w.tmuxActiveWins[r.ID] = a
-		}
-		changed = changed || a.state != r.Outcome
-		a.hostOwned, a.readOnly = true, true
-		a.id, a.role, a.launchOrigin = r.ID, r.Role, r.LaunchOrigin
-		a.taskID, a.provider, a.runID, a.label, a.state = r.TaskID, r.Provider, r.RunID, r.Label, r.Outcome
-		a.supervisor, a.executionRunID, a.canonicalTaskID = r.Supervisor, r.ExecutionRunID, r.CanonicalTaskID
-		return a
-	}
-	for _, r := range survivors {
-		show(r)
-	}
-	for _, view := range workers {
-		a := show(view.Record)
-		a.driver, a.handle = view.Driver, view.Handle
-	}
-	for id, a := range w.tmuxActiveWins {
-		if a.hostOwned && !shown[id] {
-			delete(w.tmuxActiveWins, id)
-			changed = true
-		}
-	}
-	return changed
 }
