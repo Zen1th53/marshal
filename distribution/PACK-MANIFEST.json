@@ -17291,8 +17291,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_limits.go",
-      "sha256": "0e3fa1cc8a1d05636f4b00bede98c4ccc04cacdce85b42a3cc07f535d0e26097",
-      "bytes": 8412
+      "sha256": "c810d48ed9582200c31683d098a799ec2e7be61c29d4a59f2778a5d04fb8b7df",
+      "bytes": 8474
     },
     {
       "path": "internal/tui/boardv2_collect_limits_test.go",
@@ -18451,8 +18451,8 @@
     },
     {
       "path": "internal/tui/limits_accounts_test.go",
-      "sha256": "83e0f26e917016910750901922a9de0023057de4ab5998c0370855c471f200ce",
-      "bytes": 11792
+      "sha256": "bc98f0fe53f9ae17f9080851b6282e519988752100dcad51ff1c3bd0d583d5fb",
+      "bytes": 13404
     },
     {
       "path": "internal/tui/limits_consistency_test.go",
@@ -21801,13 +21801,13 @@
     },
     {
       "path": "internal/usage/codex_app_server.go",
-      "sha256": "256150c5c140f4c7a6fa8e2889db2241ad2b222fa7e0844065021933986baaeb",
-      "bytes": 9683
+      "sha256": "3df3dcad585b748870a34cc80ea69292361140be7301e98160172b63c72f1737",
+      "bytes": 10552
     },
     {
       "path": "internal/usage/codex_app_server_test.go",
-      "sha256": "464660c9401f413d35fecdcd57794dfea892a0cc288ca0af53538bf6078f3464",
-      "bytes": 6991
+      "sha256": "f9d101247969ff24f660e6ef8afa208b9c81282ef4d7df35bbf8f72871f5714b",
+      "bytes": 12091
     },
     {
       "path": "internal/usage/codex_home_label_test.go",
@@ -21831,8 +21831,8 @@
     },
     {
       "path": "internal/usage/codex_limits.go",
-      "sha256": "5f421d8d278af873c15411be4c351c7b4e2a2c09dcdd8a88571842d6789fe84a",
-      "bytes": 12518
+      "sha256": "33ee5b235897238040db99bca224f8a4abeef34b0ee4d16f6904aa4eca64dc4d",
+      "bytes": 13075
     },
     {
       "path": "internal/usage/codex_limits_test.go",
@@ -21980,6 +21980,11 @@
       "bytes": 362
     },
     {
+      "path": "internal/usage/testdata/codex-ratelimits-read.json",
+      "sha256": "688702378be8fe5d64eb6ebb3269df7db79eab89c411ee9f704d6f14635f7d94",
+      "bytes": 959
+    },
+    {
       "path": "internal/usage/testdata/fresh.jsonl",
       "sha256": "e6c06bcd82c2b39472ff736f32d7b4f1e3b4bed64687b873ef3f508e0e2b63c2",
       "bytes": 994
@@ -22046,8 +22051,8 @@
     },
     {
       "path": "internal/usage/usage.go",
-      "sha256": "5f448fdfe84e2db93c57fd2b39c75656b185c1b4b0fd0d404cb10695b2779c9c",
-      "bytes": 8303
+      "sha256": "8996c815dc6131dc36e4a411d4964773bf28742614d9c2bb7d29b46d66e37f09",
+      "bytes": 8665
     },
     {
       "path": "internal/usage/usage_test.go",

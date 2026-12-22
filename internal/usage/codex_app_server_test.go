@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,4 +164,127 @@ func TestCodexModelBucketsBindOnlyTheirModel(t *testing.T) {
 			t.Errorf("%s binds %+v %v, want its own spent bucket", model, win, ok)
 		}
 	}
+}
+
+// The answer recorded from codex-cli 0.177.4 (account and balance masked)
+// goes through the CLI read, the shared cache and the reader every surface
+// uses, and costs the one request the limits already cost.
+func TestCodexRecordedAnswerCarriesResetCredits(t *testing.T) {
+	requests := filepath.Join(t.TempDir(), "requests")
+	t.Setenv("REQUESTS", requests)
+	t.Setenv("ANSWER", strings.TrimSpace(string(fixture(t, "codex-ratelimits-read.json"))))
+	fakeCodexLimits(t, fetchCodexRateLimits)
+	fakeCodexAppServer(t, `printf '%s\n' "$request" >> "$REQUESTS"
+printf '%s\n' "$ANSWER"
+while IFS= read -r request; do printf '%s\n' "$request" >> "$REQUESTS"; done
+`)
+	home := t.TempDir()
+	at := time.Unix(1797916585, 0).Add(-time.Hour)
+	if _, err := RefreshCodexLimits(t.Context(), home, at); err != nil {
+		t.Fatal(err)
+	}
+	q := ReadCodexLimits(at, home)
+	if win, ok := q.Binding(); !ok || win.LeftPercent != 45 || q.Plan != "Team" {
+		t.Fatalf("recorded limits = %+v", q)
+	}
+	if q.ResetCredits == nil || *q.ResetCredits != 0 {
+		t.Errorf("reset credits = %v, want the reported 0", show(q.ResetCredits))
+	}
+	if q.UsageAllowed == nil || !*q.UsageAllowed {
+		t.Errorf("usage allowed = %v, want the reported true", show(q.UsageAllowed))
+	}
+	sent, err := os.ReadFile(requests)
+	if err != nil || strings.Count(string(sent), "\n") != 1 {
+		t.Errorf("requests after initialize = %q, %v, want one", sent, err)
+	}
+}
+
+func show[T any](v *T) string {
+	if v == nil {
+		return "unknown"
+	}
+	return fmt.Sprint(*v)
+}
+
+func TestCodexResetCreditsAndUsageAllowed(t *testing.T) {
+	for _, c := range []struct{ name, fields, credits, allowed string }{
+		{"absent", ``, "unknown", "unknown"},
+		{"null", `,"rateLimitResetCredits":null,"ordinaryUsageAllowed":null`, "unknown", "unknown"},
+		{"no count", `,"rateLimitResetCredits":{"credits":null}`, "unknown", "unknown"},
+		{"null count", `,"rateLimitResetCredits":{"availableCount":null}`, "unknown", "unknown"},
+		{"none left", `,"rateLimitResetCredits":{"availableCount":0},"ordinaryUsageAllowed":false`, "0", "false"},
+		{"two", `,"rateLimitResetCredits":{"availableCount":2},"ordinaryUsageAllowed":true`, "2", "true"},
+		{"negative", `,"rateLimitResetCredits":{"availableCount":-1}`, "unknown", "unknown"},
+		{"another shape", `,"rateLimitResetCredits":[2],"ordinaryUsageAllowed":"yes"`, "unknown", "unknown"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fakeCodexLimits(t, fetchCodexRateLimits)
+			t.Setenv("ANSWER", fmt.Sprintf(`{"id":2,"result":{"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300,"resetsAt":%d}}%s}}`,
+				now.Add(time.Hour).Unix(), c.fields))
+			fakeCodexAppServer(t, `printf '%s\n' "$ANSWER"`+"\n")
+			home := t.TempDir()
+			if _, err := RefreshCodexLimits(t.Context(), home, now); err != nil {
+				t.Fatal(err)
+			}
+			q := ReadCodexLimits(now, home)
+			if win, ok := q.Binding(); !ok || win.LeftPercent != 90 {
+				t.Fatalf("windows lost: %+v", q)
+			}
+			if got := show(q.ResetCredits); got != c.credits {
+				t.Errorf("reset credits = %s, want %s", got, c.credits)
+			}
+			if got := show(q.UsageAllowed); got != c.allowed {
+				t.Errorf("usage allowed = %s, want %s", got, c.allowed)
+			}
+		})
+	}
+}
+
+// The two values are as old as the app-server answer that gave them, however
+// new the session log is, and an answer without them clears them.
+func TestCodexResetCreditsAreDatedByTheirAnswer(t *testing.T) {
+	reset := now.Add(3 * time.Hour)
+	answer := codexResponse(20, reset)
+	answer.ResetCredits, answer.UsageAllowed = []byte(`{"availableCount":2}`), []byte(`false`)
+	fail := false
+	fakeCodexLimits(t, func(context.Context, string) (codexRateLimitsResponse, error) {
+		if fail {
+			return codexRateLimitsResponse{}, fmt.Errorf("Codex app-server quota request failed")
+		}
+		return answer, nil
+	})
+	home := t.TempDir()
+	want := func(at time.Time, credits, allowed string) Quota {
+		t.Helper()
+		q := ReadCodexLimits(at, home)
+		if show(q.ResetCredits) != credits || show(q.UsageAllowed) != allowed {
+			t.Errorf("after %s: %s, %s; want %s, %s", at.Sub(now), show(q.ResetCredits), show(q.UsageAllowed), credits, allowed)
+		}
+		return q
+	}
+	refresh := func(at time.Time) { _, _ = RefreshCodexLimits(t.Context(), home, at) }
+	refresh(now)
+	want(now.Add(FreshFor-time.Second), "2", "false")
+
+	fail = true
+	failed := now.Add(CodexAppServerEvery)
+	refresh(failed)
+	if q := want(failed, "2", "false"); q.Err == "" || !q.Stale {
+		t.Errorf("failed read not marked: %+v", q)
+	}
+
+	late := now.Add(FreshFor)
+	place(t, filepath.Join(home, "sessions"), late.UTC().Format("2006/01/02"), "rollout-a.jsonl",
+		fmt.Appendf(nil, "{\"timestamp\":%q,\"rate_limits\":{\"primary\":{\"used_percent\":30,\"window_minutes\":300,\"resets_at\":%d}}}\n",
+			late.UTC().Format(time.RFC3339Nano), reset.Unix()), late)
+	if q := want(late, "unknown", "unknown"); !q.Known || q.Stale {
+		t.Errorf("the session log is not current: %+v", q)
+	}
+
+	fail = false
+	refresh(late)
+	want(late, "2", "false")
+	answer.ResetCredits, answer.UsageAllowed = nil, nil
+	refresh(late.Add(CodexAppServerEvery))
+	want(late.Add(CodexAppServerEvery), "unknown", "unknown")
 }
