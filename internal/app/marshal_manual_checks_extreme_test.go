@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -278,7 +279,7 @@ func TestManualReviewStoppedByTheOwnerIsNotCalledAShutdown(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}()
-	if reply, err := manualStageAt(t, WithManualAttemptRequest(ctx, "stop-review"), r, service, order.RunID, "review", order.TaskID); !IsManualAttemptStopped(err) {
+	if reply, err := manualStageAt(t, WithManualAttemptRequest(ctx, "stop-review"), r, service, order.RunID, "review", order.TaskID); !errors.Is(err, errManualAttemptStopped) {
 		t.Fatalf("stopped review = %q, %v", reply, err)
 	}
 	task := manualTaskOf(t, ctx, service, order.RunID, order.TaskID)
