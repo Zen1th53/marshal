@@ -2130,6 +2130,11 @@
       "bytes": 1429
     },
     {
+      "path": "internal/app/core_copies_test.go",
+      "sha256": "0ab5bd9c26a09197ad77e401f387d9dead25e17cb644fbdb0ab46be0e447977d",
+      "bytes": 7999
+    },
+    {
       "path": "internal/app/credential_auto_default.go",
       "sha256": "3a277263bfea25907f560c8a7e66e0da0d771bfc8e62d6aef611d9405f061d02",
       "bytes": 421
@@ -5516,8 +5521,8 @@
     },
     {
       "path": "internal/app/project_defaults.go",
-      "sha256": "8726a0f938f2adaf193345d8c333ecc597b9c909e2f28ffc440fd5ba0c0b9778",
-      "bytes": 1634
+      "sha256": "a0f783f583676d16ebfdb5fd42eb507ab5cb77dd04b505fff35665bea57f2360",
+      "bytes": 4091
     },
     {
       "path": "internal/app/project_defaults_test.go",
@@ -5881,8 +5886,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "20969b7cfdaecd514eaeb26214543df39ca86e3cb2a1bc45a7a5b04ba4a8e594",
-      "bytes": 101504
+      "sha256": "4e668ff9959c9dbb07b6e998110b3987a346aa9ea2daedc910126eae85675631",
+      "bytes": 102095
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -8896,13 +8901,13 @@
     },
     {
       "path": "internal/doctor/doctor.go",
-      "sha256": "f94569964afe2de1629c01192a25e053821d0a5767ba665ae6687cacd34face2",
-      "bytes": 36336
+      "sha256": "55f6ec28621baf357564c49bb4b2b832da773f4e64aad62b736acd4185aab34e",
+      "bytes": 37194
     },
     {
       "path": "internal/doctor/doctor_test.go",
-      "sha256": "ec9e6f7f38fa8a1209865ffa4833c81373069dcfb89aad76a91336e371a43de1",
-      "bytes": 30632
+      "sha256": "522f73171ec4f4ed8b4a3da5d5eb9eba813314d887f869339a81a40fd9627078",
+      "bytes": 32229
     },
     {
       "path": "internal/doctor/egm_test.go",
@@ -23381,8 +23386,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "9a7faad07f3f7af01e1a36688a2363a87dd17a9cdd036db6a2a5016f353d2617",
-      "bytes": 679319
+      "sha256": "0bc0018fbabb1249bab40e916324c8117cd66d5f80b9c5e8194f64e7086907b3",
+      "bytes": 680106
     },
     {
       "path": "tools/extreme/prq/main_default.go",
