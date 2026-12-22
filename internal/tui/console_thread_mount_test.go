@@ -61,8 +61,9 @@ func TestConsoleThreadMountLaunchAndExit(t *testing.T) {
 	w.focusNativeChat(true)
 	statusPress(t, w, "a", "\r")
 	chatWaitFor(t, "pre-attachment turn", func() bool { return len(fake.sentTurns()) == 1 })
+	chatWaitFor(t, "the turn in the record", func() bool { return len(consoleThreadTurns(w)) == 1 })
 	id := consoleThreadTurns(w)[0]
-	fake.events <- chattransport.Event{Kind: chattransport.EventTextDelta, TurnID: id, MessageID: "m", Text: "partial reply"}
+	fake.events <- chattransport.Event{Kind: chattransport.EventTextDelta, TurnID: id, MessageID: "m", Text: "partial reply\n"}
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	chatWaitFor(t, "stream in Console", func() bool { return strings.Contains(mountedThreadFrame(w), "partial reply") })
 	for _, size := range [][2]int{{48, 30}, {80, 24}, {120, 40}} {

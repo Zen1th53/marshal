@@ -62,6 +62,8 @@ func TestTwoTerminalsSeeOneConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextEvents(t, first, HostTurnBegan)
+	chat := &hostChat{HostSession: second.Conversation(), t: t, host: h, driver: driver}
+	chat.until("the provider gets the message", func() bool { return slices.Contains(chat.got(), "one") })
 	driver.Say("half")
 	_ = first.Close()
 	send := hostedCommand(h, "two", second.ConversationID(), control.ChatSend{Session: second.ConversationID(), TurnID: "two", Text: "more"})
@@ -90,10 +92,10 @@ func TestTwoTerminalsSeeOneConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	nextEvents(t, late, HostTurnBegan)
+	chat.received("two")
 	driver.Finish()
 	nextEvents(t, late, chattransport.EventResult)
 	nextEvents(t, second, chattransport.EventResult)
-	chat := &hostChat{HostSession: second.Conversation(), t: t, host: h, driver: driver}
 	chat.idle()
 	chat.receivedAre("one", "two")
 	if len(driver.script.Launches()) != 1 {
