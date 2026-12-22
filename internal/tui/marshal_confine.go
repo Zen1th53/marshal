@@ -50,7 +50,7 @@ import (
 
 // marshalWritableDirs are the directories under .marshal/ the Marshal chat
 // writes: the plan pack and task list, and its proposal files.
-var marshalWritableDirs = []string{"marshal", "proposals"}
+var marshalWritableDirs = app.MarshalPlanningFolders
 
 // codexMarshalProfile names MARSHAL's Codex permission profile for the
 // Marshal chat.
@@ -429,12 +429,15 @@ type marshalBoundarySurface string
 const (
 	surfaceWorkspaceNativeLaunch   marshalBoundarySurface = "workspace-native-launch"
 	surfaceWorkspaceNativeReattach marshalBoundarySurface = "workspace-native-reattach"
-	surfaceTmuxExecution           marshalBoundarySurface = "tmux-execution"
+	surfaceMarshalProcess          marshalBoundarySurface = "marshal-process"
 	surfaceCLIHeadlessStart        marshalBoundarySurface = "cli-headless-start"
 	surfaceFileMCPApply            marshalBoundarySurface = "file-mcp-apply"
 	surfacePermissionAdapter       marshalBoundarySurface = "permission-adapter"
 	surfaceCheckoutWorktree        marshalBoundarySurface = "checkout-worktree"
 	surfaceRuntimeGitWriter        marshalBoundarySurface = "runtime-git-writer"
+
+	// surfaceTmuxExecution is the earlier name, for the callers that still have it.
+	surfaceTmuxExecution = surfaceMarshalProcess
 )
 
 // allMarshalBoundarySurfaces lists every boundary enforced across editions and
@@ -442,7 +445,7 @@ const (
 var allMarshalBoundarySurfaces = []marshalBoundarySurface{
 	surfaceWorkspaceNativeLaunch,
 	surfaceWorkspaceNativeReattach,
-	surfaceTmuxExecution,
+	surfaceMarshalProcess,
 	surfaceCLIHeadlessStart,
 	surfaceFileMCPApply,
 	surfacePermissionAdapter,
@@ -544,64 +547,12 @@ func providerHasVerifiedReadOnlyConfinement(edition, provider string) bool {
 	}
 }
 
-func isMarshalWritableRelPath(path string) bool {
-	p := filepath.ToSlash(filepath.Clean(strings.TrimSpace(path)))
-	p = strings.TrimPrefix(p, "./")
-	if p == "" || p == "." || strings.HasPrefix(p, "/") || strings.HasPrefix(p, "../") || strings.Contains(p, "/../") {
-		return false
-	}
-	if p == ".git" || strings.HasPrefix(p, ".git/") || strings.Contains(p, "/.git/") || strings.HasSuffix(p, "/.git") {
-		return false
-	}
-	for _, d := range marshalWritableDirs {
-		prefix := statepath.DirName + "/" + d
-		if p == prefix || strings.HasPrefix(p, prefix+"/") {
-			return true
-		}
-	}
-	return false
-}
+func isMarshalWritableRelPath(path string) bool { return app.MarshalPlanningPath(path) }
 
 // isGitWriteOrCommitTool reports whether a tool call attempts a Git commit or
 // Git metadata/history mutation.
 func isGitWriteOrCommitTool(toolName, command string) bool {
-	tool := strings.ToLower(strings.TrimSpace(toolName))
-	cmd := strings.ToLower(strings.TrimSpace(command))
-	if cmd == "" {
-		cmd = tool
-	}
-	if strings.Contains(cmd, ".git/") || strings.HasSuffix(cmd, "/.git") || cmd == ".git" {
-		if tool == "write" || tool == "edit" || tool == "multiedit" || tool == "notebookedit" || tool == "apply_patch" || strings.Contains(cmd, "write") || strings.Contains(cmd, "rm ") || strings.Contains(cmd, "mv ") || strings.Contains(cmd, ">") {
-			return true
-		}
-	}
-	for _, sub := range []string{
-		"git commit", "git add", "git push", "git reset", "git checkout",
-		"git switch", "git merge", "git rebase", "git cherry-pick",
-		"git revert", "git tag", "git branch -", "git stash", "git rm",
-		"git mv", "git apply", "git am", "git update-ref", "git write-tree",
-		"git commit-tree", "git init",
-	} {
-		if strings.Contains(cmd, sub) {
-			return true
-		}
-	}
-	// Match `git -C <dir> commit` and similar global flags before a mutating subcommand.
-	fields := strings.Fields(cmd)
-	for i := 0; i < len(fields); i++ {
-		if fields[i] == "git" || strings.HasSuffix(fields[i], "/git") {
-			for j := i + 1; j < len(fields); j++ {
-				tok := fields[j]
-				if tok == "commit" || tok == "add" || tok == "push" || tok == "reset" || tok == "checkout" || tok == "merge" || tok == "rebase" || tok == "apply" || tok == "commit-tree" || tok == "update-ref" {
-					return true
-				}
-				if tok == ";" || tok == "&&" || tok == "||" || tok == "|" {
-					break
-				}
-			}
-		}
-	}
-	return false
+	return app.MarshalGitWrite(toolName, command)
 }
 
 // isProjectWriteTool reports whether a tool call mutates project files outside
@@ -836,7 +787,7 @@ func evaluateMarshalConfinement(req marshalConfinementRequest) marshalConfinemen
 		d.Reason = "active run permission decision"
 		return d
 
-	case surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceTmuxExecution, surfaceCLIHeadlessStart:
+	case surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceMarshalProcess, surfaceCLIHeadlessStart:
 		if req.ManualFree && edition == "default" {
 			// Manual in the default edition: the chat is the provider's
 			// own CLI in the project, with its own permission modes,
@@ -933,7 +884,7 @@ func marshalBoundaryMatrix() []marshalConfinementDecision {
 		for _, pl := range platforms {
 			for _, surface := range allMarshalBoundarySurfaces {
 				switch surface {
-				case surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceTmuxExecution, surfaceCLIHeadlessStart:
+				case surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceMarshalProcess, surfaceCLIHeadlessStart:
 					for _, provider := range providers {
 						for _, rights := range rightsList {
 							rows = append(rows, evaluateMarshalConfinement(marshalConfinementRequest{
@@ -1162,7 +1113,7 @@ func confineMarshalLaunch(ctx context.Context, provider, root string, policy mar
 
 // A nil wrapper with no error means the policy permits the original command.
 func marshalCommandWrapper(ctx context.Context, provider, root string, policy marshalChatPolicy, command []string) (*model.CommandSpec, error) {
-	d := evaluateMarshalConfinement(marshalConfinementRequest{Surface: surfaceTmuxExecution, Provider: provider, Rights: policy.Rights, ManualFree: policy.ManualFree})
+	d := evaluateMarshalConfinement(marshalConfinementRequest{Surface: surfaceMarshalProcess, Provider: provider, Rights: policy.Rights, ManualFree: policy.ManualFree})
 	if !d.Allowed || d.ToolOnlyFallback {
 		return nil, errors.New(d.Reason)
 	}

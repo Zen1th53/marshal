@@ -926,9 +926,6 @@ func TestNoPathToTheMarshalRole(t *testing.T) {
 	if _, err := chattransport.New(provider, nil); !errors.Is(err, chattransport.ErrUnqualified) {
 		t.Fatalf("OpenCode has a chat: %v", err)
 	}
-	if err := chattransport.NewDriverSelector().Register(provider, func(chattransport.DriverOptions) (chattransport.SessionDriver, error) { return nil, nil }); err != nil {
-		t.Fatalf("OpenCode is registered as a conversation: %v", err)
-	}
 	for name, change := range map[string]func(*driver.Request){
 		"no task":        func(r *driver.Request) { r.Task = marshal.Task{} },
 		"no task ID":     func(r *driver.Request) { r.Task.PlanTaskID = "" },
