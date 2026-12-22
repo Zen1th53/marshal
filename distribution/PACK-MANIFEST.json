@@ -26011,8 +26011,8 @@
     },
     {
       "path": "tools/e2e/extreme-e2e.sh",
-      "sha256": "479ffd4d1ac8d0e1d529e4e0ce646197b26c5424cd7259bba6e151cfc4fc1205",
-      "bytes": 14525
+      "sha256": "51532f805a81be6cd4b86d040a366b446bb9ea5b924372cee628d50ec83af5ee",
+      "bytes": 14543
     },
     {
       "path": "tools/e2e/mcp_probe.py",
