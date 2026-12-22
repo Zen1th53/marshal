@@ -37,6 +37,11 @@ func TestOwnConversationCardSettles(t *testing.T) {
 	s.handFrame(100, 30)
 	press(yes, late-1)
 	waits("just drawn", 3, 0)
+	w.hand.open = s
+	w.frameLines(100, 30)
+	press(yes, time.Hour)
+	waits("behind another screen", 3, 0)
+	s.handFrame(100, 30)
 	press(yes, late)
 	waits("read", 2, 0)
 	press(yes, time.Hour)

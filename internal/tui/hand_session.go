@@ -195,9 +195,6 @@ func (w *Workspace) showHandSession(ctx context.Context, entry control.SessionEn
 	if s := w.hand.open; s != nil && s.id == id {
 		w.hand.shown = true
 		w.hand.mu.Unlock()
-		s.mu.Lock()
-		s.drawn = handCard{} // what waited meanwhile was not on the screen
-		s.mu.Unlock()
 		w.requestRepaint()
 		return s, nil
 	}
@@ -247,6 +244,19 @@ func (w *Workspace) hideHandSession() {
 	w.hand.shown = false
 	w.hand.mu.Unlock()
 	w.requestRepaint()
+}
+
+// handNotDrawn is a frame without the conversation: hidden, or behind a question
+// of the Board. Its card has to be read anew when it is back.
+func (w *Workspace) handNotDrawn() {
+	w.hand.mu.Lock()
+	s := w.hand.open
+	w.hand.mu.Unlock()
+	if s != nil {
+		s.mu.Lock()
+		s.drawn = handCard{}
+		s.mu.Unlock()
+	}
 }
 
 // follow reads what the host has about the conversation, and then all that is
