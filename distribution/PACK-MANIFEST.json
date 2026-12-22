@@ -10731,8 +10731,8 @@
     },
     {
       "path": "internal/hostlog/checkpoint.go",
-      "sha256": "6fa42d6026c0b9f2dffd54edc7271a66a580b35ce7f9cc6e17de9c43d01a413d",
-      "bytes": 8694
+      "sha256": "d31f52d2e19592a63eca1481d2c967b251731adf33d220c30d3cf71c2db9807e",
+      "bytes": 8724
     },
     {
       "path": "internal/hostlog/checkpoint_test.go",
@@ -10791,8 +10791,8 @@
     },
     {
       "path": "internal/hostlog/schema.go",
-      "sha256": "55ed09ec4e81a8a3f3d76dbdbe444fea9f0bb2db6f12292c399ee22bdf404ede",
-      "bytes": 6386
+      "sha256": "8034a5b368ea00c73f9e99172485fba31d89a5b2f79641b4927e2c011a172bbd",
+      "bytes": 6406
     },
     {
       "path": "internal/hostlog/store.go",
@@ -10801,8 +10801,8 @@
     },
     {
       "path": "internal/hostlog/store_test.go",
-      "sha256": "e41135b3dc05ad4993a456616fa5268b560ae1d1639be2de631b2ee5f7bd85e7",
-      "bytes": 19492
+      "sha256": "ea84392ac8afb0747d9b312829a50dab0558ee83a44ad2c657e3c35ed37f00fc",
+      "bytes": 19513
     },
     {
       "path": "internal/hostlog/transcript.go",
