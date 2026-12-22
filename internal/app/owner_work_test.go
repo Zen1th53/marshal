@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -94,4 +95,11 @@ func TestOwnerWorkReachesTheNextLane(t *testing.T) {
 	marshalGit(t, repo, "commit", "-m", "another task")
 	base = marshalGit(t, repo, "rev-parse", "HEAD")
 	next("third", map[string]string{"committed.txt": "one\n", "new.txt": "two\n", "later.txt": "three\n", "again.txt": "four\n", "sibling.txt": "five\n"})
+
+	if told := s.ownerFilesLeftOut(t.Context(), task, []string{"again.txt", "committed.txt", "later.txt"}); !strings.HasPrefix(told, "new.txt from the folder you took over is not in this work; it is kept in ") || !strings.HasSuffix(told, shortCommit(task.OwnerWork.Commit)) {
+		t.Fatalf("a file left out is told as %q", told)
+	}
+	if told := s.ownerFilesLeftOut(t.Context(), task, []string{"again.txt", "committed.txt", "later.txt", "new.txt"}); told != "" {
+		t.Fatalf("nothing is left out, but told: %q", told)
+	}
 }

@@ -1260,6 +1260,14 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		handin.ConformanceFindings = append([]string(nil), conformance.Findings...)
 	}
 	handin.ConformanceOmitted = conformance.Omitted
+	if t.OwnerWork != nil {
+		work := *t.OwnerWork
+		work.LeftOut = s.ownerFilesLeftOut(ctx, *t, handin.FilesTouched)
+		t.OwnerWork, handin.OwnerFilesLeftOut = &work, work.LeftOut
+		if work.LeftOut != "" && s.RecordActivity != nil {
+			s.RecordActivity(t.PlanTaskID + ": " + work.LeftOut)
+		}
+	}
 	attempt := 1 + t.EvidenceAttemptBase
 	attempt += taskReturns(*t)
 	// Stage the proved exit with the result; the completion below commits

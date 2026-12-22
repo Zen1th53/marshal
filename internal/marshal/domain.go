@@ -687,6 +687,9 @@ type RebuildSeed struct {
 type OwnerWork struct {
 	BaseCommit, Commit string        `json:",omitempty"`
 	Folders            []OwnerFolder `json:",omitempty"`
+	// LeftOut says which of these files the latest hand-in does not have, and
+	// where they are kept. Empty when it has them all.
+	LeftOut string `json:",omitempty"`
 }
 
 // OwnerFolder is a folder the owner has taken over, the commit its attempt
@@ -1094,6 +1097,8 @@ type HandIn struct {
 	// SkippedBuildOutputs are compiled executables the worker left untracked
 	// in its worktree: deleted, never recorded as part of the task's work.
 	SkippedBuildOutputs []string `json:",omitempty"`
+	// OwnerFilesLeftOut is OwnerWork.LeftOut of the task at this hand-in.
+	OwnerFilesLeftOut string `json:",omitempty"`
 	// Limits lists the parts of the hand-in kept out of it because they
 	// reached a byte cap, each with a pointer to the complete evidence.
 	Limits []model.Limit `json:",omitempty"`

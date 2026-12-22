@@ -407,6 +407,9 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 					break
 				}
 				turn.broken, turn.buildNote = t.DoesNotCompile(), t.BuildNoteLine()
+				if t.OwnerWork != nil && t.OwnerWork.LeftOut != "" {
+					turn.buildNote = strings.TrimPrefix(turn.buildNote+"; "+t.OwnerWork.LeftOut, "; ")
+				}
 				if turn.broken == "" {
 					turn.checkFailed = manualCheckAdvice(t)
 					if turn.checkFailed == "" {

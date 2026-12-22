@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -187,4 +188,46 @@ func ownerReplay(t marshal.Task, onto string) *worktree.Replay {
 		return nil
 	}
 	return &worktree.Replay{Base: t.OwnerWork.BaseCommit, Result: t.OwnerWork.Commit, Onto: onto, Owner: true}
+}
+
+const leftOutNames = 5
+
+// ownerFilesLeftOut names the files of a taken-over folder that are not among the
+// files of the hand-in, and where they are kept. A task may only change its own
+// files, so the worker takes others out: the owner has to know.
+func (s *MarshalService) ownerFilesLeftOut(ctx context.Context, t marshal.Task, handedIn []string) string {
+	if ownerReplay(t, "") == nil {
+		return ""
+	}
+	kept := "in " + s.ownerFolders(t) + " and in commit " + shortCommit(t.OwnerWork.Commit)
+	changed, err := gitMarshalStdout(ctx, s.Repository, "diff", "--no-ext-diff", "--no-textconv", "--name-only", "--no-renames", "-z", t.OwnerWork.BaseCommit, t.OwnerWork.Commit)
+	if err != nil {
+		return "Marshal could not check whether all files of the folder you took over are in this work; they are kept " + kept
+	}
+	var names []string
+	for _, name := range strings.Split(changed, "\x00") {
+		if name != "" && !slices.Contains(handedIn, name) {
+			names = append(names, cleanFileName(name))
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	are, they := " is", "it is"
+	if len(names) > 1 {
+		are, they = " are", "they are"
+	}
+	if more := len(names) - leftOutNames; more > 0 {
+		names = append(names[:leftOutNames], fmt.Sprintf("%d more", more))
+	}
+	return strings.Join(names, ", ") + " from the folder you took over" + are + " not in this work; " + they + " kept " + kept
+}
+
+func cleanFileName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ' '
+		}
+		return r
+	}, name)
 }
