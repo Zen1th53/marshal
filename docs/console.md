@@ -22,7 +22,9 @@ On the Web the address decides. Without anything after the `#`, or with `#consol
 The left end of the status line says where your keys go.
 
 - **TYPE**: what you type goes to the line to the Marshal, and `Enter` sends it. The Console starts here. `/` in the empty line lists the commands, and `@` finds a file of the project.
-- **KEYS**: single keys act, as on the Board.
+- **KEYS**: single keys act, as on the Board. Start typing a word and it goes into the message box; nothing is sent until you press `Enter`.
+
+A card with numbered answers takes its number and then `Enter`, also from the message box. If the `Enter` came too soon, Marshal says so; press it once more.
 
 `Tab` switches between them. A draft you leave in TYPE is kept and comes back when you return. It is not kept when you leave Marshal; the question then says so. `?` lists the keys: in KEYS, and in TYPE while the line is empty. The full list is under [Console keys](board-and-keys.md#console-keys).
 

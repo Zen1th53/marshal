@@ -76,7 +76,7 @@ func TestNativeChatLaunchResumesBoundSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "native") || !w.nativeChatActive() {
+	if !strings.Contains(out, "conversation is open") || !w.nativeChatActive() {
 		t.Fatalf("launch: %q", out)
 	}
 	s := tr.session
