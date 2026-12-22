@@ -56,7 +56,7 @@ type boardKey struct {
 	Hint string
 	// When reports whether the action can run right now; nil means it
 	// always can. It reads only in-memory state (atomics, boardUI, the
-	// inbox), never disk, tmux or the store, because it runs on the paint
+	// inbox), never disk or the store, because it runs on the paint
 	// path when the palette or the hint bar asks.
 	When func(*Workspace) bool
 	// Why is one plain sentence for why the action cannot run now, shown on
@@ -113,7 +113,6 @@ var boardKeymap = []boardKey{
 	{Group: "VIEWS", What: "Show the Board and worker side by side", Command: "/view side-by-side", Class: KeyOpen, ID: "view.split"},
 	{Group: "VIEWS", What: "Focus the Board pane", Command: "/view focus", Class: KeyOpen, ID: "view.focus"},
 	{Group: "VIEWS", What: "Use Marshal's native chat view", Command: "/view chat native", Class: KeyOpen, ID: "view.chat-native"},
-	{Group: "VIEWS", What: "Use the provider chat view in tmux", Command: "/view chat tmux", Class: KeyOpen, ID: "view.chat-tmux"},
 
 	// Home has five keys, the Core rows of the palette: Enter, w, s, Ctrl+X, q.
 	{Group: "HOME", Keys: "Enter", What: "open the Marshal chat; with a From-you card, answer yes", Press: &KeyEvent{Type: KeyEnter}, Class: KeyOpen, ID: "home.chat", Hint: "chat", Core: true, CoreOrder: 1, CoreKey: "Enter", CoreLabel: "open the Marshal chat", When: func(w *Workspace) bool { return w.boardVisible() && !w.anyBodyView() && w.boardUI.homePage == "" }, Why: reason("Go home first: Esc. On a page, Enter shows the selected row.")},
@@ -645,7 +644,7 @@ func paletteHelp() string {
 	out.WriteString("\nTASKS AND WORKERS\n")
 	out.WriteString("  Inspect task <id> · task details, instructions and review evidence\n")
 	out.WriteString("  Change task model for <id> · /task-model <id>\n")
-	out.WriteString("  Open worker pane <name> · available for live tmux panes\n")
+	out.WriteString("  Open worker pane <name> · available while the worker's terminal is live\n")
 	out.WriteString("\n  Continue · /continue\n  Type / to open command completion. Commands can open a scrollable answer.\n")
 	return out.String()
 }

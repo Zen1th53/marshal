@@ -1,12 +1,9 @@
 package tui
 
-import (
-	"strconv"
-	"strings"
-)
+import "strings"
 
 // Board design tokens: every colour and provider glyph the Board, the
-// vitals row, the chat pane's title and the Providers view draw with.
+// vitals row, the chat's title and the Providers view draw with.
 // Colours carry meaning: green, amber and red are state; needs (Marshal
 // orange) is only "the owner must act"; the rest is chrome.
 
@@ -68,6 +65,3 @@ func (v boardVisual) mark(p, color string) string {
 	}
 	return v.fg(color, g) + " "
 }
-
-// tmuxColour is a palette token as a tmux colour name ("colour" + index).
-func tmuxColour(name string) string { return "colour" + strconv.Itoa(board256[name]) }

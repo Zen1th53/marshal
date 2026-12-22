@@ -31,7 +31,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/nativehistory"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
@@ -1331,62 +1330,6 @@ func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, i
 	w.chat.view.SetHeader(chat.Header{Provider: w.chat.provider, Role: "structured", State: state})
 	lines, r, c := w.chat.view.Render(cols, rows, chatStyle(th))
 	return lines, r, c, w.chat.view.Focused()
-}
-
-// frameLines composes the frame paint draws, with its cursor. With the chat
-// open it splits the window: chat on the left, a rule, the Board on the right.
-func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
-	if !w.nativeChatShown() || w.diffViewer.IsOpen() || w.homeThread() != nil {
-		return w.frameLinesFull(cols, rows)
-	}
-	chatW, boardW, _ := layout.SplitWidths(cols)
-	if chatW < 1 || boardW < 1 {
-		return w.frameLinesFull(cols, rows)
-	}
-	w.mu.RLock()
-	th := w.theme
-	w.mu.RUnlock()
-	// The vitals row spans the whole terminal, above both the chat and the
-	// Board, unless a status line already carries it.
-	var top []string
-	if !w.vitalsInStatus() && rows >= 2 {
-		top = []string{w.vitalsRow(th, cols)}
-	}
-	rule := "|"
-	if th != nil {
-		rule = th.Colorize(th.Border, th.BoxVert)
-	}
-	focused := w.nativeChatFocused()
-	if rows-len(top) >= 3 {
-		v := boardVisual{theme: th}
-		title := func(active bool, label string, width int) string {
-			line := PadCell(Truncate(dockFocusMarker(active, v.unicode())+" "+label, width), width)
-			if active {
-				return v.bold(v.fg("accent", line))
-			}
-			return v.fg("dim", line)
-		}
-		top = append(top, title(focused, "MARSHAL CHAT", chatW)+rule+title(!focused, "BOARD", boardW))
-	}
-	rows -= len(top)
-	right, cr, cc := w.frameLinesVitals(boardW, rows, true)
-	left, lr, lc, focused := w.nativeChatFrame(th, chatW, rows)
-	out := make([]string, rows)
-	for i := range rows {
-		l, r := "", ""
-		if i < len(left) {
-			l = left[i]
-		}
-		if i < len(right) {
-			r = right[i]
-		}
-		out[i] = PadCell(l, chatW) + rule + PadCell(r, boardW)
-	}
-	out = append(top, out...)
-	if focused {
-		return out, lr + len(top), lc
-	}
-	return out, cr + len(top), cc + chatW + 1
 }
 
 // chatTransportQualifiedEvent records, at /harness verify, whether the

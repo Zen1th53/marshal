@@ -571,7 +571,7 @@ func TestClaudeSessionThinkingAndCommandOutput(t *testing.T) {
 // Nothing Claude asks this way is ever allowed, and it does not wait for ever.
 func TestClaudeSessionAnswersAnUnknownRequest(t *testing.T) {
 	r := startScripted(t)
-	say(r, `{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{}}}`)
+	say(r, `{"type":"control_request","request_id":"q1","request":{"subtype":"hook_callback"}}`)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(time.Millisecond) {
 		r.mu.Lock()
 		i := slices.IndexFunc(r.inputs, func(l string) bool { return strings.Contains(l, `"q1"`) })
@@ -588,6 +588,88 @@ func TestClaudeSessionAnswersAnUnknownRequest(t *testing.T) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("no answer")
+		}
+	}
+}
+
+// answerTo waits for the answer to a request of Claude.
+func answerTo(t *testing.T, r *scriptedClaude, request string) string {
+	t.Helper()
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		r.mu.Lock()
+		i := slices.IndexFunc(r.inputs, func(l string) bool { return strings.Contains(l, `"`+request+`"`) })
+		line := ""
+		if i >= 0 {
+			line = r.inputs[i]
+		}
+		r.mu.Unlock()
+		if i >= 0 {
+			return line
+		}
+	}
+	t.Fatalf("no answer to %s", request)
+	return ""
+}
+
+func TestClaudeSessionPermissionOnThePipe(t *testing.T) {
+	r := startScripted(t)
+	if err := r.driver.Send(t.Context(), chattransport.Turn{ID: "turn-1", Text: "work", Owner: true}, chattransport.Delivery{}); err != nil {
+		t.Fatal(err)
+	}
+	request := func(id string) []string {
+		return []string{
+			`{"type":"assistant","message":{"id":"m-` + id + `","content":[{"type":"tool_use","id":"call-` + id + `","name":"Bash","input":{"command":"make"}}]}}`,
+			`{"type":"control_request","request_id":"` + id + `","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"make"},"tool_use_id":"call-` + id + `"}}`,
+		}
+	}
+	isAsk := func(o chattransport.Observation) bool { return o.Ask != nil }
+	other := func(id string) string {
+		return `{"type":"control_request","request_id":"` + id + `","request":{"subtype":"hook_callback"}}`
+	}
+
+	say(r, request("yes")...)
+	asked := next(t, r, isAsk)
+	if asked.Turn != "turn-1" || asked.Call != "call-yes" || asked.Ask.ToolName != "Bash" {
+		t.Errorf("%+v", asked)
+	}
+	if err := r.driver.Decide(t.Context(), *asked.Ask, chattransport.Decision{Allow: true}); err != nil {
+		t.Fatal(err)
+	}
+	if got := answerTo(t, r, "yes"); !strings.Contains(got, `"behavior":"allow","updatedInput":{"command":"make"}`) {
+		t.Errorf("%s", got)
+	}
+
+	say(r, request("no")...)
+	if err := r.driver.Decide(t.Context(), *next(t, r, isAsk).Ask, chattransport.Decision{Message: "not now"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := answerTo(t, r, "no"); !strings.Contains(got, `"deny"`) || !strings.Contains(got, "not now") {
+		t.Errorf("%s", got)
+	}
+
+	// One that Claude takes back leaves the owner's list and gets no answer.
+	say(r, request("gone")...)
+	gone := next(t, r, isAsk).Ask
+	say(r, `{"type":"control_cancel_request","request_id":"gone"}`)
+	if o := next(t, r, isKind(chattransport.EventAskWithdrawn)); o.Withdrawn != gone.ID {
+		t.Errorf("%+v", o)
+	}
+	if err := r.driver.Decide(t.Context(), *gone, chattransport.Decision{Allow: true}); !errors.Is(err, chattransport.ErrNotPending) {
+		t.Errorf("%v", err)
+	}
+
+	// Taken back before its tool call appeared, so the owner never sees it.
+	say(r, request("early")[1], `{"type":"control_cancel_request","request_id":"early"}`, other("after"))
+	answerTo(t, r, "after")
+	say(r, append(request("early")[:1], request("last")...)...)
+	if o := next(t, r, isAsk); o.Call != "call-last" {
+		t.Errorf("%+v", o)
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, line := range r.inputs {
+		if strings.Contains(line, `"gone"`) || strings.Contains(line, `"early"`) {
+			t.Errorf("an answer nobody waits for: %s", line)
 		}
 	}
 }

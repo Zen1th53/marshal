@@ -32,6 +32,7 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 	in := w.v2MarshalInput(now)
 	b.Marshal = buildV2Marshal(in)
 	b.Marshal.Rate, b.Marshal.RateSamples = w.structuredChatRate()
+	b.Marshal.Turn = w.chatTurnTime()
 	if b.Marshal.Provider != "" {
 		quotas, _ := w.displayUsageQuotas(now)
 		q, _ := quotaForDisplay(quotas, b.Marshal.Provider, now)

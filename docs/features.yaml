@@ -1146,7 +1146,7 @@ features:
       - internal/tui/chat_paste_outbox.go
       - internal/tui/chat_binding.go
       - internal/tui/tmux_native.go
-      - internal/tui/tmux_keys.go
+      - internal/tui/board_statusline.go
       - internal/tui/workspace.go
       - internal/tui/marshal_mcp.go
       - internal/tui/boardv2_collect_chat.go

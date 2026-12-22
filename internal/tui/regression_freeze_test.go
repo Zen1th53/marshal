@@ -234,29 +234,3 @@ func TestRelayHostUsesCreationPaneAfterRename(t *testing.T) {
 		t.Fatalf("name used after creation: %s", data)
 	}
 }
-
-func TestReturnKeyInstalledBeforeSelectingWorker(t *testing.T) {
-	_, log := setupFakeTmux(t)
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
-	w := NewWorkspace(nil, "test", "test")
-	w.workDir = t.TempDir()
-	w.tmuxSession = fixtureTmuxNamespace(t, w.providerRoot())
-	cleanupTmuxWorkspace(t, w)
-	if _, err := w.runNativeAgentInTmux(context.Background(), nativeLaunchOperator, "test", "Test", w.workDir, "/bin/sh", []string{"-c", "read answer"}, nil, nil, nil, nil, nil, nil, nil); err != nil {
-		t.Fatal(err)
-	}
-	data, _ := os.ReadFile(log)
-	lines := strings.Split(string(data), "\n")
-	bound := false
-	for _, line := range lines {
-		if strings.HasPrefix(line, "bind-key ") && strings.Contains(line, " F11 ") {
-			bound = true
-		}
-		if strings.HasPrefix(line, "select-window ") && !bound {
-			t.Fatalf("worker exposed before return key: %s", data)
-		}
-	}
-	if !bound {
-		t.Fatal("return key absent")
-	}
-}

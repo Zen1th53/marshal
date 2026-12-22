@@ -671,7 +671,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	}
 	b := w.boardV2()
 	w.boardUI.shownContinue = boardContinueTarget{}
-	// The docked chat's tmux title is the MARSHAL CHAT strip.
+	// The title over the chat is the MARSHAL CHAT strip.
 	w.noteDockStrip(b)
 	// The Web Board offers r only while it would retry a task; it is noted
 	// here, on the loop (webboard_act.go).

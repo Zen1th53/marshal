@@ -263,7 +263,7 @@ func TestTmuxNativeAgentOpenAndSwitch(t *testing.T) {
 	}
 	logStr := string(logBytes)
 
-	// Verify new-window, enabled input, selection, and F7/F11 bindings.
+	// Verify new-window, enabled input, selection, and the F7 binding.
 	if !strings.Contains(logStr, "new-window -d -t "+ws.tmuxSession+" -n "+codexWin) {
 		t.Fatalf("missing new-window call:\n%s", logStr)
 	}
@@ -275,9 +275,6 @@ func TestTmuxNativeAgentOpenAndSwitch(t *testing.T) {
 	}
 	if !strings.Contains(logStr, "bind-key -T "+statepath.Name+"-keys-"+tmux.ProjectHash(workDir)+" F7 if-shell -F") {
 		t.Fatalf("missing F7 bind-key call:\n%s", logStr)
-	}
-	if !strings.Contains(logStr, "bind-key -T "+statepath.Name+"-keys-"+tmux.ProjectHash(workDir)+" F11 if-shell -F") {
-		t.Fatalf("missing F11 bind-key call:\n%s", logStr)
 	}
 
 	// A requested operation must never become navigation to the composer.

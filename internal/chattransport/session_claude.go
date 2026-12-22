@@ -66,6 +66,7 @@ type claudeGeneration struct {
 	stopping TurnID               // the owner interrupted this turn
 	asks     map[string]claudeAsk // by driver ID
 	askSeq   int
+	pipe     claudePipeAsks
 	calls    map[string]*claudeCall // control requests without an answer
 	callSeq  int
 	reading  bool // a reading of the context is under way
@@ -525,6 +526,11 @@ func (d *ClaudeSession) surface(g *claudeGeneration, native PermissionAsk, callS
 	d.mu.Lock()
 	if g.ended {
 		d.mu.Unlock()
+		return
+	}
+	if g.pipe.gone[native.ID] {
+		d.mu.Unlock()
+		_ = g.claude.Decide(context.Background(), native, Decision{Message: "The request was taken back."})
 		return
 	}
 	if g.stopping != "" {

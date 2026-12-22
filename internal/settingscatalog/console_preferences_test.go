@@ -284,17 +284,17 @@ func layoutText(layout []StatusSegment) string {
 }
 
 func TestConsolePreferenceOlderLayouts(t *testing.T) {
-	const newDefault = "+mode +engine +path +branch +plan +task +limits +rate +host ctx tokens resets time"
+	const newDefault = "+mode +engine +path +branch +plan +task +limits +rate +host ctx tokens resets turn time"
 	swapped := strings.Replace(olderDefaultLayout, `{"id":"ctx","enabled":false},{"id":"tokens","enabled":false}`, `{"id":"tokens","enabled":false},{"id":"ctx","enabled":false}`, 1)
 	turnedOff := strings.TrimSuffix(olderDefaultLayout, "]") + `,{"id":"rate","enabled":false},{"id":"resets","enabled":false}]`
 	oneAdded := strings.TrimSuffix(olderDefaultLayout, "]") + `,{"id":"resets","enabled":true}]`
 	const kept = "+mode +engine +path +branch +plan +task +limits +host "
 	for _, tc := range []struct{ name, layout, want string }{
-		{"custom", olderCustomLayout, "+time mode +engine +limits path +branch plan task +ctx tokens +host rate resets"},
+		{"custom", olderCustomLayout, "+time mode +engine +limits path +branch plan task +ctx tokens +host rate resets turn"},
 		{"exact earlier default", olderDefaultLayout, newDefault},
-		{"default with moved hidden rows", swapped, kept + "tokens ctx time rate resets"},
-		{"both elements switched off", turnedOff, kept + "ctx tokens time rate resets"},
-		{"one element present", oneAdded, kept + "ctx tokens time +resets rate"},
+		{"default with moved hidden rows", swapped, kept + "tokens ctx time rate resets turn"},
+		{"both elements switched off", turnedOff, kept + "ctx tokens time rate resets turn"},
+		{"one element present", oneAdded, kept + "ctx tokens time +resets rate turn"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			data, err := json.Marshal(Preferences{Revision: 4, Values: map[string]string{ConsolePreferenceKey: olderRecord(tc.layout)}})
@@ -321,7 +321,7 @@ func TestConsolePreferenceOlderLayouts(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if n := strings.Count(saved.Values[ConsolePreferenceKey], `"id":`); n != 13 || !strings.Contains(saved.Values[ConsolePreferenceKey], `"version":1`) {
+			if n := strings.Count(saved.Values[ConsolePreferenceKey], `"id":`); n != len(StatusIDs()) || !strings.Contains(saved.Values[ConsolePreferenceKey], `"version":1`) {
 				t.Fatalf("saved %d segments: %s", n, saved.Values[ConsolePreferenceKey])
 			}
 			again, err := ConsolePreferenceFor(saved)
