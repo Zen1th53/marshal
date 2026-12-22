@@ -31,7 +31,7 @@ function page(hash = "#console", legacy = false) {
       imports.push(path);
       const source = read("page/console-attention.js") + "\n" + read("page" + path);
       return vm.runInContext("(() => {" + source.replace(/^import .*$/m, "").replace(/^export /gm, "") +
-        "\nreturn {mountConsoleAttention};})()", env);
+        "\nreturn {mountConsoleAttention, attentionFrame, attentionLead};})()", env);
     },
     async fetch(path, options) {
       assert.equal(options.headers.Authorization, "Bearer fixture");
@@ -83,7 +83,7 @@ function page(hash = "#console", legacy = false) {
 
 test("only the opt-in route mounts, using the current frame after import", async () => {
   assert.match(html, /href="\/app.css"[^]*href="\/console-attention.css"/);
-  assert.match(html, /class="console-column">[^]*id="console-attention"[^]*id="console-thread"/);
+  assert.match(html, /class="console-column">[^]*id="console-thread"[^]*id="console-attention"/);
   const p = page("#home");
   p.show();
   p.go("#work");
@@ -869,4 +869,27 @@ test("a module that failed to load before any card still says so when a card com
   p.show();
   assert.equal(p.slot.textContent, "");
   assert.equal(loads, 1);
+});
+
+test("a finished run opens its retained diff and spends only the seen choice", async () => {
+  const p = delivery([merged("T1")], [["finished.seen", "", "Mark as seen"]]);
+  Object.assign(p.frame.decision, {kind: "finished", title: "Run finished"});
+  p.frame.console.run = "done-unchecked";
+  p.env.post = () => {
+    delete p.frame.console.attention;
+    delete p.frame.decision;
+    return reply({status: "done"});
+  };
+  p.show();
+  await p.ready();
+  p.button("Open diff").click();
+  await settle();
+  assert.equal(p.reads.at(-1), "/api/details/page?id=diff%2FT1");
+  assert.equal(p.card().querySelector(".ca-add").textContent, "+new T1\n");
+  assert.deepEqual(p.posts, []);
+  p.button("Mark as seen").click();
+  await p.ready();
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.posts[0].choice, "finished.seen");
+  assert.ok(!p.card());
 });
