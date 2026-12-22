@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/permission"
 )
 
 // One y on a finished hand-in only asks.
@@ -27,6 +28,28 @@ func TestHomeYesAsksBeforeAManualStep(t *testing.T) {
 	before := w.GetUIState().LastCommand
 	w.homeYesKey(t.Context(), KeyEvent{Type: KeyRune, Rune: 'y', At: time.Now()})
 	if ask := w.typing.ask; ask == nil || ask.label != p.label || w.GetUIState().LastCommand != before {
+		t.Fatalf("y alone did %q, asked %+v", w.GetUIState().LastCommand, ask)
+	}
+}
+
+// y on the Board's delivery card asks too; Enter on the card delivers.
+func TestDeliveryCardYesAsks(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
+	t.Cleanup(func() { v2Cards.Delete(w) })
+	delivery := permission.Request{Kind: permission.OwnerDeliveryKind, Object: "main", OwnerConfirmation: true, RunID: "RUN-deliver", Scope: "1 file changed", Reason: "Reviewed", Detail: "c0ffee"}
+	run := marshal.Run{State: marshal.Verifying, PlanID: "PLAN-1", PlanVersion: 1, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{{PlanTaskID: "a", State: marshal.Merged}}}
+	run.Settings.WorkMode = marshal.WorkModeAuto
+	w.permissions.inbox = []permission.Request{delivery}
+	w.deliveryStatus = func(string) (permission.Request, bool) { return delivery, false }
+	w.setMarshalPanel(newMarshalPanel(delivery.RunID, "codex", run, ""))
+	d, ok := w.v2HomeDecisionNow(time.Now())
+	if !ok || d.kind != decisionDelivery {
+		t.Fatalf("the fixture offers %q", d.kind)
+	}
+	before := w.GetUIState().LastCommand
+	w.answerCardKey(KeyEvent{Type: KeyRune, Rune: 'y', At: time.Now()}, w.decisionRevision(d))
+	if ask := w.typing.ask; ask == nil || ask.label != "deliver to main" || w.GetUIState().LastCommand != before {
 		t.Fatalf("y alone did %q, asked %+v", w.GetUIState().LastCommand, ask)
 	}
 }

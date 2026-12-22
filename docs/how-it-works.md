@@ -588,7 +588,7 @@ While the final check runs, both Boards show **FINAL CHECK** and keep the
 Deliver card hidden. When the final check confirms that all tests and criteria
 pass, default Auto shows **READY TO DELIVER** and waits on a
 `Deliver to <branch>` card under **From you** on Home. Select
-**Deliver** on the Web or press `Enter` or `y` in the terminal. To set the
+**Deliver** on the Web or press `Enter` in the terminal (`y` asks first, then `Enter`). To set the
 card aside while the verified work waits, choose **Not now** or press `n`.
 Once the other cards are cleared, **Show delivery actions** brings it back.
 

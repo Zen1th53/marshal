@@ -167,7 +167,7 @@ structure as shown or have the Marshal name and describe the parts.
 
 Only you can accept. **In default Auto, delivery requires your architecture acceptance and your Deliver.** The Marshal can draft the plan and start workers while you review the architecture. To ask for changes, comment in the browser, or tell the Marshal (`s`) what to change.
 
-After the final check passes, the run waits on one `Deliver to <branch>` card. Select **Deliver** on Web Home, including when using `marshal serve` without a terminal Board, or press `Enter` or `y` on the terminal card.
+After the final check passes, the run waits on one `Deliver to <branch>` card. Select **Deliver** on Web Home, including when using `marshal serve` without a terminal Board, or press `Enter` on the terminal card (`y` asks first, and `Enter` a moment later delivers).
 
 **No browser here (SSH, a server without a display):** Choose **Decide the waiting card** from **Ctrl+K**, then press Enter on the architecture card to open its one-use Web Board link. Use `/marshal web copy` to copy a private link. Over SSH, forward the Web Board port before opening the link, as described in [Troubleshooting](troubleshooting.md).
 

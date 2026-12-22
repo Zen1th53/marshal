@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "f94a74ba7cc93027d14819dec416065d0ba5e8d0042a4ca67215253c464933e4",
-      "bytes": 77256
+      "sha256": "2b087bb670bf4eba767894a20e1bb6aae6ebf70b554fc87661b4d2639ed15458",
+      "bytes": 77361
     },
     {
       "path": "docs/bug-reports.md",
@@ -566,18 +566,18 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "c8cf303b2103e353363fe472025c52cdcd9358bae0233378d528c1a9bf250118",
-      "bytes": 200644
+      "sha256": "bd2b89985bfb798c01a20bafac60adf547f9439a223574da223dfe7e3b8d269e",
+      "bytes": 200672
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "31dd02ec82bee94d574bd7ba2d5f6c95f85974b1964a16a83c820805d7dd872b",
-      "bytes": 34284
+      "sha256": "769d01341e627b015d91434037bccbad8aff600d05d403766df06f6d8b2cf7d6",
+      "bytes": 34331
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "cfe59a46e5646289fc53f88a7d2c525e8c34ef8ad920fcc4caaeb78b4249f850",
-      "bytes": 56049
+      "sha256": "5e1c7b680d2ceda5ac1bbcdcae6c95f2d432bbab8143577121c4c3c3c4c59168",
+      "bytes": 56073
     },
     {
       "path": "docs/index.md",
@@ -18106,8 +18106,8 @@
     },
     {
       "path": "internal/tui/board_home.go",
-      "sha256": "5f0d5134822c7765cb34c10e58e05302d1170611fe29048304a570dac2e99285",
-      "bytes": 54144
+      "sha256": "c72a16490e46be4854ad1a0cc314f1365f880d545ca6b423e4590776e80ab6be",
+      "bytes": 54141
     },
     {
       "path": "internal/tui/board_home_test.go",
@@ -18601,8 +18601,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_keys.go",
-      "sha256": "a3847fef0f1d899d504b9815836fc5f9d94d0119a91ff45bed58fecc4c06bc8d",
-      "bytes": 19396
+      "sha256": "e06c6ffcf6855eefb754932a8d4e4a040af4fa1588f5ced914d84e56356ae2df",
+      "bytes": 20048
     },
     {
       "path": "internal/tui/boardv2_cards_owner.go",
@@ -20076,8 +20076,8 @@
     },
     {
       "path": "internal/tui/keys_stop_and_ask_test.go",
-      "sha256": "385cb1430a0f28f04a03cc8d6c69df67a56e9553902e8ad398de881a164cc6b2",
-      "bytes": 3497
+      "sha256": "a13e6ccbc61d93b0bc43af4f7c045da3ea87c29394a428f2677f815c7f5ac705",
+      "bytes": 4838
     },
     {
       "path": "internal/tui/keysfix_test.go",

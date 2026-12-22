@@ -1139,7 +1139,7 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		if !event.Burst && !w.cardTooNew(event) {
 			w.settleKey(event, func() {
 				if w.boardUI.decisionRev == rev {
-					w.answerFromYouKey(event, rev)
+					w.answerCardKey(event, rev)
 				} else {
 					w.reofferOwnerCard()
 				}
