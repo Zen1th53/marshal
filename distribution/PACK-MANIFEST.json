@@ -3401,13 +3401,13 @@
     },
     {
       "path": "internal/app/host_session_transcript.go",
-      "sha256": "fa352d88f81b716dcf3ddee53dabfcaaa79ec1b420e0f2d1e4453c822a8e3e68",
-      "bytes": 26747
+      "sha256": "961d657cd2af0041d40bf3f08af0c594b51196d0ba115983420f5998efcb970c",
+      "bytes": 28620
     },
     {
       "path": "internal/app/host_session_transcript_test.go",
-      "sha256": "9e1ddf2b4c1aa8f467e734f89bc31b29d52eb4b40282c200ee71f779de0aff0c",
-      "bytes": 20783
+      "sha256": "e2afc9d2fa13c07efe3b47d08ec9aa25c825df721add8f87410f1b4e6426583d",
+      "bytes": 21384
     },
     {
       "path": "internal/app/host_sessions.go",
@@ -8301,8 +8301,8 @@
     },
     {
       "path": "internal/board/vm/thread.go",
-      "sha256": "05a719864ffd5ce14a55f9857147122d60489fd72869d87d7d4361998eda6ac9",
-      "bytes": 46539
+      "sha256": "f36a87d1f9737cf57317637167c2b3d8b78c6ee7768c5250fce1a7465114056b",
+      "bytes": 48176
     },
     {
       "path": "internal/board/vm/thread_detail.go",
@@ -8316,13 +8316,18 @@
     },
     {
       "path": "internal/board/vm/thread_known.go",
-      "sha256": "9dfc190207affa7ba902e7020b650cf55541a0dba361e2a1cf9f624782512a9f",
-      "bytes": 8132
+      "sha256": "4efdabc86164913d5ee7adcab740e0528cccf4a0bd9cf03445d039596c4f16ad",
+      "bytes": 8309
     },
     {
       "path": "internal/board/vm/thread_known_test.go",
-      "sha256": "9938fcf2765dd56533b5db6ba44a3ab794938befc3bdabba0529d9d3575db9e5",
-      "bytes": 7008
+      "sha256": "9c8727ae854b018954f5123bedf43b16c1129ec47fdaaa440c98bc66d9d49f54",
+      "bytes": 7831
+    },
+    {
+      "path": "internal/board/vm/thread_memo.go",
+      "sha256": "1d07555dc44d4bfb91d3feaa2293fc72be3b3388c543e3b1d38d364b2c165520",
+      "bytes": 906
     },
     {
       "path": "internal/board/vm/thread_owner_words_test.go",
@@ -8336,8 +8341,8 @@
     },
     {
       "path": "internal/board/vm/thread_test.go",
-      "sha256": "4429f8026764da9896011cade5180cbace4a00be64400d9162b4462d9fdda14b",
-      "bytes": 59991
+      "sha256": "7f5eb447c7239cc1483d1039f17e914f8e7f516c954dbd985cca76387df42e82",
+      "bytes": 60339
     },
     {
       "path": "internal/board/vm/turn_figures.go",
@@ -9811,8 +9816,8 @@
     },
     {
       "path": "internal/constitution/imports_test.go",
-      "sha256": "1085c09be6491a28dc24d98a1736b2dd1ec96e5dcd3230b014d0ab43cbeef470",
-      "bytes": 28074
+      "sha256": "e0bac1766f65aef96b33b70cb9b6f71ef8e10fd3e54ef59dada204d8f7107235",
+      "bytes": 28128
     },
     {
       "path": "internal/constitution/intelligence.go",
@@ -12893,6 +12898,11 @@
       "path": "internal/measure/worker_test.go",
       "sha256": "b5d688fc821d7772de9ef08b9f829fff7b2608c942d59478a1c4468567aacb8f",
       "bytes": 4430
+    },
+    {
+      "path": "internal/memo/memo.go",
+      "sha256": "e2a28e1ace2ea437efce38b91e16f7265ba856c33bf305b9bb2a5fee658bcc5f",
+      "bytes": 1752
     },
     {
       "path": "internal/memory/artifactref/referenced_memory.go",
@@ -19471,8 +19481,8 @@
     },
     {
       "path": "internal/tui/console_thread_mount_test.go",
-      "sha256": "99da79c10df4305e16b887f8738d4037bdc54bf57947346f8d76f142c48d3f03",
-      "bytes": 8679
+      "sha256": "bb5183a31dafcb49fb895406def5b8ef76f0a2741f4ab0f90b5baa6a88695038",
+      "bytes": 8755
     },
     {
       "path": "internal/tui/console_thread_test.go",
@@ -24806,8 +24816,8 @@
     },
     {
       "path": "internal/webboard/thread.go",
-      "sha256": "951e6f7e6576185b1d45e95403f14323014f6002a848b417ff9734d49957429c",
-      "bytes": 22690
+      "sha256": "6d6dfaa48db585f6c94fbbd73e7b13d7e669997053adf3b548975586d57d9a29",
+      "bytes": 24866
     },
     {
       "path": "internal/webboard/thread_source_test.go",
@@ -24816,8 +24826,8 @@
     },
     {
       "path": "internal/webboard/thread_test.go",
-      "sha256": "f2d2963500acb0ebaa96691e34155c74fdfc2124df4777b5ae7df652df61bedd",
-      "bytes": 29013
+      "sha256": "988b8947ca9b499305d3e7c021ee1629a3ca7ff590e1bda7f7d9715a8d904631",
+      "bytes": 29873
     },
     {
       "path": "internal/webboard/tool_output.go",
