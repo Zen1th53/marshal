@@ -2130,14 +2130,19 @@
       "bytes": 3792
     },
     {
+      "path": "internal/app/control/journal_note.go",
+      "sha256": "6b30e89dc92a41b40318b81d9e87e0fa6edac05bd9a2d95eaab4925d919a8abe",
+      "bytes": 1224
+    },
+    {
       "path": "internal/app/control/queries.go",
       "sha256": "90d28209ad9f225f51a9b8ca4b127c848ca1ae3daddabea3f4df7e1bf03e8a33",
       "bytes": 2705
     },
     {
       "path": "internal/app/control/session_ops.go",
-      "sha256": "ed774f26523047fa381d74e6b690041cd82702a52ea70b1aeb92a91d78ef7d05",
-      "bytes": 37296
+      "sha256": "35a8a33f5cd527aac67236b10e5d56be6b3049d11810b0e1d2cfdeebced4f058",
+      "bytes": 37658
     },
     {
       "path": "internal/app/control/session_ops_test.go",
@@ -8191,8 +8196,8 @@
     },
     {
       "path": "internal/board/vm/thread.go",
-      "sha256": "d1ea4608265303f6fe8957f1582630b0cf956fada99e87d1bb49eae5a2e324cb",
-      "bytes": 44137
+      "sha256": "cbdbbbd8c715389754f53fdb4a3a0b3a10f8ed8cb5b6f261b57b0a2ff5d2cbf8",
+      "bytes": 44177
     },
     {
       "path": "internal/board/vm/thread_known.go",
@@ -8218,6 +8223,11 @@
       "path": "internal/board/vm/thread_test.go",
       "sha256": "4429f8026764da9896011cade5180cbace4a00be64400d9162b4462d9fdda14b",
       "bytes": 59991
+    },
+    {
+      "path": "internal/board/vm/turn_figures.go",
+      "sha256": "44614bc589ec148aa160ea536ae4c14e066b814bed8c41c169385d9102270fbe",
+      "bytes": 2209
     },
     {
       "path": "internal/board/vm/vm.go",
@@ -23726,8 +23736,8 @@
     },
     {
       "path": "internal/webboard/frame.go",
-      "sha256": "18800a3365b04fe92efd17c8994ffb37423e91032749987bc9e206da0bc698db",
-      "bytes": 58841
+      "sha256": "937384d15488ad72a06d5a28e04cdcdcf7aade1c8f0f22d0223284b1556f69f0",
+      "bytes": 59224
     },
     {
       "path": "internal/webboard/frame_decision_identity_test.go",
@@ -23766,8 +23776,8 @@
     },
     {
       "path": "internal/webboard/frame_test.go",
-      "sha256": "1134dfac071ab46474a1346dc9eb6fa15bb21a77ae30c086cb68d1c35a931a94",
-      "bytes": 42874
+      "sha256": "f0abea5b2dcef82769049fcd8bf4d6c8b96744b860ce258caa3d8bb6fc49cf46",
+      "bytes": 43331
     },
     {
       "path": "internal/webboard/freeze_unix_test.go",
@@ -24381,8 +24391,8 @@
     },
     {
       "path": "internal/webboard/thread.go",
-      "sha256": "419a3b90a60f032b8decd8459c318b92465dc61972ebb982a24d8c918bfccd79",
-      "bytes": 21423
+      "sha256": "2c0e2f191c87739190672f14b8c2bd2de5c035e20c8d12bf47bd0bae4a2e6b54",
+      "bytes": 21455
     },
     {
       "path": "internal/webboard/thread_source_test.go",
