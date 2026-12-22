@@ -17151,8 +17151,8 @@
     },
     {
       "path": "internal/tui/architecture_browser_accept.go",
-      "sha256": "717573ea369afb0b2a2f738532c2d82f13b5441ad88c5d9464e69754fc2bdac1",
-      "bytes": 13537
+      "sha256": "8d7716df67dca04dacdd5178b41f2b3abe9c79cd2def5bcd7e7d24deb66b355d",
+      "bytes": 13567
     },
     {
       "path": "internal/tui/architecture_browser_accept_default.go",
@@ -18711,8 +18711,8 @@
     },
     {
       "path": "internal/tui/client_commands.go",
-      "sha256": "b14ff1864d2a087aa071e2d8e246f17f5606cbdee0e3ab8250e9627ccfd6a6e8",
-      "bytes": 11926
+      "sha256": "327d5d595d34ac2fc13a861399e0e00980ab5ddf4df5f1e5e97ef95c62bd3efb",
+      "bytes": 12109
     },
     {
       "path": "internal/tui/client_commands_test.go",
@@ -19486,8 +19486,8 @@
     },
     {
       "path": "internal/tui/host_board.go",
-      "sha256": "e5f59fdccffd39d567e06e19f9753e86625727905dd5fb18869ec2f36e1037d4",
-      "bytes": 4718
+      "sha256": "273480ced313b34fb3ab7679b394187c06222f546e3a69ecea06dcd229764f60",
+      "bytes": 4873
     },
     {
       "path": "internal/tui/host_board_failure.go",
@@ -19516,8 +19516,8 @@
     },
     {
       "path": "internal/tui/host_commands.go",
-      "sha256": "53cf1f29861d916038c60a5029b0717f0744b1732dd5ff25e8e02b41d409b32d",
-      "bytes": 12721
+      "sha256": "1cbc594f3078b73e3e2497a6e0bddc86615a6e5c002a040e3cbff4287b09e23d",
+      "bytes": 12793
     },
     {
       "path": "internal/tui/host_delivery.go",
@@ -20161,8 +20161,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_test.go",
-      "sha256": "39ac8a3fe1fa61a73f127c71bcaecefcff6a6153e413affa6c6f3d378c2caad9",
-      "bytes": 30512
+      "sha256": "88dd0ad20bb9d0b4c77d7a1f46ae27021f95553f674602367fba9c3e91424f28",
+      "bytes": 30021
     },
     {
       "path": "internal/tui/marshal_manual_turn.go",
