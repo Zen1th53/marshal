@@ -18956,8 +18956,8 @@
     },
     {
       "path": "internal/tui/commands_codex.go",
-      "sha256": "ad68b7ef40b5eccb171eee3683a843b71e26b81fa4b74ce4c35d0370f3c85136",
-      "bytes": 24242
+      "sha256": "49becec8213570b4484ad8e9382b4050b1f1a9a354a04c0b12bce1cff913f97a",
+      "bytes": 24439
     },
     {
       "path": "internal/tui/commands_codex_test.go",
