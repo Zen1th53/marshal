@@ -47,7 +47,7 @@ function board() {
 }
 
 test("off by default, on and off by confirmation, shown only as the Board reports it", async () => {
-  assert.match(html, /<footer class="console-dock">[^]*id="console-advanced" role="switch" aria-checked="false" hidden>Advanced<[^]*<\/footer>/);
+  assert.match(html, /<div id="console-menu"[^>]*>[^]*id="console-advanced" role="switch" aria-checked="false" hidden>Advanced<[^]*<\/div>/);
   const p = board();
   p.show();
   await settle();

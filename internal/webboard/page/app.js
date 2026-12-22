@@ -976,12 +976,65 @@
         },
         cancel: function () {
           if (commandPreview && commandPreview.notify) closeCommandPreview();
-        }
+        },
+        engine: function (anchor) { return openConsoleChoice("engineButton", anchor); },
+        mode: function (anchor) { return openConsoleChoice("modeButton", anchor); }
       });
       if (route.name === "console") updateConsoleStatus(frame);
     }).catch(function () {
       setText("console-offline", "Could not load the status line. Reload the Board to try again.");
       show("console-offline", true);
+    });
+  }
+
+  // The status line opens the choices the Functions list has. They live
+  // beside the composer, so another view gives way to the conversation.
+  var consoleFunctions;
+  function openConsoleChoice(name, anchor) {
+    var button = consoleFunctions && consoleFunctions.functions && consoleFunctions.functions[name];
+    if (!button || button.hidden || !$("offline").hidden) return false;
+    if ($("console-composer").hidden) {
+      showConsoleView("chat");
+      renderConsole(frame);
+    }
+    // The dialog returns focus here when it closes.
+    anchor.focus();
+    button.click();
+    return true;
+  }
+
+  function closeConsoleMenu(focus) {
+    var menu = $("console-menu"), more = $("console-more");
+    if (!menu || menu.hidden) return;
+    if (commandPreview && commandPreview.trigger === $("console-advanced")) {
+      closeCommandPreview();
+      feedback("", "");
+    }
+    menu.hidden = true;
+    more.setAttribute("aria-expanded", "false");
+    if (focus) more.focus();
+  }
+
+  function setupConsoleMenu() {
+    var menu = $("console-menu"), more = $("console-more");
+    if (!menu || !more) return;
+    more.addEventListener("click", function () {
+      if (!menu.hidden) { closeConsoleMenu(); return; }
+      menu.hidden = false;
+      more.setAttribute("aria-expanded", "true");
+    });
+    document.addEventListener("pointerdown", function (event) {
+      // The status line editor opens from here and returns here.
+      if (menu.hidden || menu.contains(event.target) || more.contains(event.target) ||
+          event.target.closest?.("dialog")) return;
+      closeConsoleMenu();
+    });
+    window.addEventListener("hashchange", function () { closeConsoleMenu(); });
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || menu.hidden ||
+          document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      closeConsoleMenu(true);
     });
   }
 
@@ -1113,6 +1166,7 @@
           recovery: consoleRecovery
         });
         adapter.mount(slot, composer);
+        consoleFunctions = adapter;
       },
       update: function (f, state) {
         // Reconcile this preview before the adapter reads its panel and feedback.
@@ -1132,6 +1186,7 @@
       dispose: function () {
         closePreview();
         adapter.dispose();
+        if (consoleFunctions === adapter) consoleFunctions = null;
       }
     };
   }
@@ -1398,7 +1453,8 @@
   function focusConsoleHeading() {
     var slot = $("console-first");
     var heading = consoleFirst && !slot.hidden && slot.querySelector("h2");
-    (heading || $("console-lead")).focus();
+    var auto = consoleAuto && $("console-auto").querySelector("h2");
+    (heading || auto || $("console-lead")).focus();
   }
 
   function disposeConsoleFirst() {
@@ -1537,7 +1593,7 @@
       closeCommandPreview();
       feedback("bad", "This action changed. Look it over and preview it again.");
     }
-    consoleAuto.update(f, {downAt, pending});
+    consoleAuto.update(withoutEmptyAttention(f), {downAt, pending});
 
     // Attention owns the live question, its keys and its confirmation.
     // Offline it withdraws, leaving Auto's read-only details in place.
@@ -1555,7 +1611,20 @@
     }
   }
 
+  // Right after a step the frame can still name the owner while its own words
+  // say that nothing waits. That is no card, heading or sign of waiting.
+  function withoutEmptyAttention(f) {
+    var c = f && f.console, kind = c && c.attention && c.attention.kind, n = f && f.nowLine || {}, words;
+    if (kind === "owner" || kind === "chat") words = kind === "chat" && n.chatPrompt || n.fromYou || (f.waiting && f.waiting.label);
+    else if (kind === "inbox" && !(f.inbox && f.inbox.open && f.inbox.open.length)) words = f.inbox && ((f.inbox.lines || [])[0] || f.inbox.next);
+    else return f;
+    // Without words, a link to a task still has its review to show.
+    if (words ? !/^nothing\.?$/i.test(words.trim()) : c.attention.taskId) return f;
+    return Object.assign({}, f, {console: Object.assign({}, c, {attention: undefined})});
+  }
+
   function updateConsoleAttention(f) {
+    f = withoutEmptyAttention(f);
     var slot = $("console-attention");
     if (!slot || !token || conversationClosed || route.name !== "console") return;
     if (!f || !$("offline").hidden) {
@@ -1611,9 +1680,37 @@
     if (previewCard && !previewCard.isConnected) closeAttentionPreview();
   }
 
+  // consoleLead is the Console's heading: one sentence on what waits on the
+  // owner, or else on what Marshal does.
+  var attentionLeads = {decision: "One decision waits on you.", pause: "The run is paused and waits on you.",
+    chat: "One question waits on you.", approval: "One approval waits on you.",
+    inbox: "One request waits on you.", owner: "The next step is yours."};
+  var decisionLeads = {architecture: "The architecture waits on you.", delivery: "The result waits on you.",
+    plan: "The plan waits on you.", requirements: "The requirements wait on you.", ask: "One question waits on you."};
+  var workingLeads = {REVIEWING: "Marshal is reviewing.", MERGING: "Marshal is merging.", STARTING: "Marshal is starting.",
+    DELIVERING: "Marshal is delivering the result.", "FINAL CHECK": "Marshal is running the final check."};
+  var runLeads = {planning: "Marshal is planning.", working: "Marshal is working.", paused: "The run is paused.",
+    "limit-paused": "A limit has paused the run.", blocked: "The run is blocked.", failed: "The run failed.",
+    cancelled: "The run was cancelled.", "not-delivered": "Closed without delivery.",
+    "done-checked": "Done and checked.", "done-unchecked": "Done, not checked."};
+  function consoleLead(f) {
+    if (!f) return "Marshal Console";
+    if (!$("offline").hidden) return "Showing the last known state.";
+    var c = f.console || {}, state = String(f.top.state || "");
+    if (c.attention) return c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
+      attentionLeads[c.attention.kind] || "Something waits on you.";
+    if (c.run === "working" && workingLeads[state]) return workingLeads[state];
+    if (runLeads[c.run]) return runLeads[c.run];
+    var turns = f.thread && f.thread.turns || [], turn = turns[turns.length - 1];
+    if (turn && (turn.state === "running" || turn.state === "streaming")) return "Marshal is replying.";
+    // "needs-you" without a card: what waited was just answered.
+    if (c.run === "ready" || c.run === "needs-you" || /^ready$/i.test(state)) return "Nothing waits on you.";
+    return state ? sentence(state.toLowerCase()) : "Marshal Console";
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
-    var lead = (f && f.top.state) || "Marshal Console";
+    var calm = withoutEmptyAttention(f), lead = consoleLead(calm);
     var project = f && f.top.project;
     var empty = f && offline.hidden && f.screen === "ready" && !f.top.run && !f.top.inbox &&
       !f.decision && !f.paused && !f.lastRun && !f.nowLine.chatPrompt && !f.nowLine.chatStartup &&
@@ -1627,7 +1724,7 @@
     var first = updateConsoleFirst(f);
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
     show("console-lead", !first);
-    var dots = !first && empty && !f.console?.attention && !(f.thread && f.thread.turns && f.thread.turns.length) &&
+    var dots = !first && empty && !calm.console?.attention && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       !(display && display.preference && display.preference.hideDots === true);
     if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
@@ -6320,6 +6417,7 @@
         event.preventDefault();
       }
     });
+    setupConsoleMenu();
     $("console-advanced").onclick = toggleConsoleAdvanced;
     applyRoute(false);
     window.addEventListener("pagehide", function (event) {

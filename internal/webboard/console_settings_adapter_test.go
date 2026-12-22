@@ -63,6 +63,8 @@ func TestConsoleSettingsAdapter(t *testing.T) {
 				return ApplyConsoleEdit(st, path, *a.Command)
 			}
 			if _, err := st.ApplyWebSetting(ctx, *a.Command); err != nil {
+				// The terminal host answers every refusal with this one code.
+				_, _ = st.RefuseWebSetting(ctx, *a.Command, "stale_or_locked")
 				return Result{Status: "refused"}
 			}
 			return Result{Status: "done"}
@@ -80,7 +82,7 @@ func TestConsoleSettingsAdapter(t *testing.T) {
 		state := SettingsState{ProjectID: "project", Fence: "session", Capabilities: []SettingCapability{}}
 		state.EnableConsole(path, rec.Revision)
 		for _, d := range settingscatalog.Catalogue() {
-			if (d.Key == "work-mode" && !active.Load()) || d.Key == "rework-limit" {
+			if (d.Key == "work-mode" && !active.Load()) || d.Key == "rework-limit" || d.Key == "manual-build-minutes" {
 				state.Capabilities = append(state.Capabilities, SettingCapability{Op: "settings/set", Target: Target{"setting", d.Key}, Revision: rec.Revision, Values: d.Values})
 			}
 		}
@@ -141,6 +143,19 @@ func TestConsoleSettingsAdapter(t *testing.T) {
 				err = fmt.Errorf("rework limit %d after the reloaded edit", rec.Value.ReworkLimit)
 			}
 			return err
+		},
+		// A goal starts in the terminal; the page has no newer frame yet.
+		"lock-mode": func() error {
+			active.Store(true)
+			rev.Add(1)
+			s.invalidateFrame()
+			return nil
+		},
+		"unlock-mode": func() error {
+			active.Store(false)
+			rev.Add(1)
+			s.invalidateFrame()
+			return nil
 		},
 		"done": func() error { return nil },
 	}

@@ -39,7 +39,7 @@ test('Console is explicit, local to the hash and reversible by keyboard', () => 
   assert.equal(p.get('s-home').hidden, false);
   assert.equal(p.get('console-shell').hidden, true);
   assert.match(html, /id="s-home"[^>]*>\s*<div[^>]*>.*href="#console"/);
-  assert.match(html, /id="console-shell"[\s\S]*<a href="#home">Back to Board<\/a>/);
+  assert.match(html, /id="console-shell"[\s\S]*id="console-menu"[\s\S]*<a href="#home">Back to Board<\/a>/);
   p.go('#console');
   assert.equal(p.get('board-shell').hidden, true);
   assert.equal(p.get('console-shell').hidden, false);
@@ -80,7 +80,7 @@ test('Direct entry follows the Board theme and shows only frame data', () => {
   p.get('offline').hidden = true;
   p.render(f);
   assert.equal(p.get('console-project').textContent, '<text>');
-  assert.equal(p.get('console-lead').textContent, 'Ready');
+  assert.equal(p.get('console-lead').textContent, 'Nothing waits on you.');
   assert.equal(p.get('console-dots').hidden, false);
   f.settingsActions = { console: { preference: { hideDots: true } } };
   p.render(f);
@@ -91,8 +91,65 @@ test('Direct entry follows the Board theme and shows only frame data', () => {
   p.render({ ...f, marshalSays: { text: 'reply' } });
   assert.equal(p.get('console-dots').hidden, true);
   p.render({ ...f, screen: 'running', top: { state: 'Running' } });
-  assert.equal(p.get('console-lead').textContent, 'Running');
+  assert.equal(p.get('console-lead').textContent, 'Running.');
   assert.equal(p.get('console-dots').hidden, true);
+});
+
+test('The heading is one sentence on what waits, else on what Marshal does', () => {
+  const p = page('#console');
+  const frame = { screen: 'running', top: { state: 'RUNNING', project: 'p' }, nowLine: {}, console: { run: 'working' } };
+  p.render(frame);
+  assert.equal(p.get('console-lead').textContent, 'Showing the last known state.');
+  p.get('offline').hidden = true;
+  const lead = (console, more = {}) => {
+    p.render({ ...frame, ...more, top: { ...frame.top, ...more.top }, console });
+    const text = p.get('console-lead').textContent;
+    assert.match(text, /^[A-Z][^A-Z]{2,}.*\.$/, 'not a sentence: ' + text);
+    return text;
+  };
+  assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' } }), 'Nothing waits on you.');
+  assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' }, thread: { turns: [{ state: 'running' }] } }), 'Marshal is replying.');
+  assert.equal(lead({ run: 'working' }), 'Marshal is working.');
+  assert.equal(lead({ run: 'working' }, { top: { state: 'REVIEWING' } }), 'Marshal is reviewing.');
+  assert.equal(lead({ run: 'limit-paused' }), 'A limit has paused the run.');
+  for (const run of ['planning', 'paused', 'blocked', 'failed', 'cancelled', 'not-delivered', 'done-checked', 'done-unchecked']) lead({ run });
+  assert.equal(lead({ run: 'needs-you', attention: { kind: 'decision' } }, { decision: { kind: 'architecture' } }), 'The architecture waits on you.');
+  assert.equal(lead({ run: 'needs-you', attention: { kind: 'chat' } }, { nowLine: { chatPrompt: 'Keep it?' } }), 'One question waits on you.');
+  // The frame still names the owner, but nothing waits.
+  assert.equal(lead({ run: 'needs-you', attention: { kind: 'owner' } }, { nowLine: { fromYou: 'nothing' } }), 'Nothing waits on you.');
+  lead({}, { top: { state: 'NOT RUNNING' } });
+});
+
+test('One menu holds what the footer row held; the column, Settings and Save layout keep their place', () => {
+  assert.doesNotMatch(html, /console-dock/);
+  const row = html.slice(html.indexOf('class="console-status-row"'), html.indexOf('</main>', html.indexOf('class="console-status-row"')));
+  for (const id of ['console-status', 'console-open-runs', 'console-more', 'console-menu', 'console-project', 'console-advanced', 'console-edit-status']) {
+    assert.ok(row.includes('id="' + id + '"'), id);
+  }
+  const p = page('#console'), menu = p.get('console-menu'), more = p.get('console-more');
+  menu.contains = more.contains = () => false;
+  assert.equal(menu.hidden, true);
+  more.dispatchEvent(new Event('click'));
+  assert.equal(menu.hidden, false);
+  p.document.querySelector = () => null;
+  p.document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
+  assert.equal(menu.hidden, true);
+  assert.equal(p.document.activeElement, more);
+  more.dispatchEvent(new Event('click'));
+  p.document.dispatchEvent(new Event('pointerdown'));
+  assert.equal(menu.hidden, true);
+  more.dispatchEvent(new Event('click'));
+  p.go('#home');
+  assert.equal(menu.hidden, true);
+
+  const width = selector => new RegExp(selector.replace(/[.#]/g, '\\$&') + ' \\{[^}]*max-width:760px; margin:0 auto; padding[^}]*20px').test(css);
+  for (const selector of ['#console-shell .console-column', '#console-composer', '#console-feedback']) assert.ok(width(selector), selector);
+  assert.match(css, /:has\(#console-status \.cs-line\) \.console-functions > button\.cf-mode,\n#console-shell:has\(#console-status \.cs-line\) \.auto-mode,/);
+  // The engine choice goes only while the status line really offers it.
+  assert.match(css, /:has\(#console-status \.cs-line :is\(\.cs-item\[data-id="engine"\],\.cs-alternate\):not\(\[hidden\]\)\) \.console-functions > button\.cf-engine \{ display:none; \}/);
+  const settings = fs.readFileSync('page/console-settings.css', 'utf8'), status = fs.readFileSync('page/console-status.css', 'utf8');
+  assert.match(settings, /^\.console-settings \{[^}]*max-width: 1180px;[^}]*margin: 0 auto;\s*padding: 22px 24px 28px;/m);
+  assert.match(status, /\.cs-editor \.cs-save \{\s*position:sticky;/);
 });
 
 test('Console palette, offline assets, focus and narrow layout stay scoped', () => {

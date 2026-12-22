@@ -4,7 +4,7 @@
 }
 #console-shell :is(.ca-nav,.ca-panel) :is(button,select,textarea) {
   min-width:44px; min-height:44px; max-width:100%; padding:0 12px;
-  background:var(--panel); color:var(--muted); border:1px solid var(--line);
+  background:var(--panel); color:var(--muted); border:1px solid var(--muted);
   border-radius:var(--radius-sm); font:12.5px var(--mono); white-space:normal;
 }
 #console-shell :is(.ca-nav,.ca-panel) button:is(:hover,:focus-visible,[aria-pressed="true"],[aria-current]) {

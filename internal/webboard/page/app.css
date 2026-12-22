@@ -889,6 +889,8 @@ main { max-width: none; padding-inline: var(--space-6); }
   --bg:#0b0d11; --panel:#111318; --panel-2:#181a1e; --line:#24272e;
   --text:#dfe5ec; --muted:#9ba0aa; --accent:#41b8ee; --warn:#edaf34;
   --ok:#4cc38a; --bad:#ff6b70; --add-bg:#12291d; --del-bg:#331517; --ok-bg:#143021;
+  /* --line edges containers; a control's edge needs 3:1. */
+  --line-2:var(--muted);
   --radius:6px; --radius-sm:4px; --focus:var(--accent);
   --shadow:0 1px 0 rgba(0,0,0,.05), 0 18px 40px -18px rgba(0,0,0,.45);
   position:relative; display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
@@ -903,7 +905,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-tasks { flex:1; min-height:0; overflow:auto; }
 #console-health { flex:1; min-height:0; overflow:auto; }
 #console-settings { flex:1; min-height:0; overflow:auto; }
-/* The footer link and the status line editor's preview are styled shell-wide. */
+/* The menu's link and the status line editor's preview are styled shell-wide. */
 #console-shell #console-settings a { margin-left:0; }
 #console-shell #console-settings .cs-preview { display:block; padding:0; border:0; background:none; font:inherit; }
 #console-logs:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
@@ -918,15 +920,28 @@ main { max-width: none; padding-inline: var(--space-6); }
   display:flex; flex-direction:column; flex:1; min-height:0;
 }
 #console-thread { flex:1; min-height:0; }
+/* The column already has the side padding. */
+#console-shell .console-column .ct-list { padding-inline:0; }
 #console-lead {
   font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em;
   text-wrap:balance; padding:12px 0 30px;
 }
+/* The Auto view opens with its own sentence. */
+#console-shell:has(#console-auto > .console-auto:not([hidden])) #console-lead { display:none; }
 #console-first, #console-attention, #console-auto { flex:none; min-width:0; }
+#console-attention:has(.ca-card) { margin-bottom:20px; }
+/* One centred column: the composer and its results line up with the text above. */
+#console-composer {
+  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 10px;
+}
+/* The status line shows the mode and the engine and opens both choices. */
+#console-shell:has(#console-status .cs-line) .console-functions > button.cf-mode,
+#console-shell:has(#console-status .cs-line) .auto-mode,
+#console-shell:has(#console-status .cs-line :is(.cs-item[data-id="engine"],.cs-alternate):not([hidden])) .console-functions > button.cf-engine { display:none; }
 /* Keep the conversation's feedback and pending recovery reachable. */
 #console-shell:has(#console-auto > .console-auto:not([hidden])) #console-composer .cc-row { display:none; }
 #console-feedback {
-  flex:none; width:100%; max-width:760px; margin:0 auto; padding-inline:14px;
+  flex:none; width:100%; max-width:760px; margin:0 auto; padding-inline:20px;
   max-height:35vh; max-height:35dvh; overflow:auto; overscroll-behavior:contain;
 }
 #console-feedback .feedback, #console-feedback #run-confirm { margin:0; }
@@ -940,22 +955,28 @@ main { max-width: none; padding-inline: var(--space-6); }
   background-size:6px 6px,9px 9px; background-position:0 0,3px 4px; opacity:.3;
   mask-image:linear-gradient(to top left,#000,transparent 62%);
 }
-#console-shell .console-dock {
-  display:flex; align-items:center; gap:12px; padding:0 12px; border-top:1px solid var(--line);
-  color:var(--muted); font:12.5px var(--mono);
-}
 #console-functions { max-height:35dvh; overflow:auto; }
 #console-functions .cf-status:empty { display:none; }
-/* Leave the status line and the Board footer below the sheet. */
-#console-runs { --console-runs-bottom:98px; }
-.console-status-row { display:flex; flex:none; }
+/* Leave the status line below the sheet. */
+#console-runs { --console-runs-bottom:53px; }
+.console-status-row { position:relative; display:flex; flex:none; border-top:1px solid var(--line); }
 #console-status { flex:1; min-width:0; }
-#console-open-runs {
-  min-width:44px; min-height:44px; padding-inline:12px; border:0; border-top:1px solid var(--line); background:var(--bg);
+#console-open-runs, #console-more {
+  flex:none; min-width:44px; min-height:44px; padding-inline:8px; border:0; background:var(--bg);
   color:var(--muted); font:12.5px var(--mono);
 }
-#console-open-runs[aria-expanded="true"] { color:var(--text); }
-#console-shell .console-dock:has(.command-confirm) { flex-wrap:wrap; }
+:is(#console-open-runs,#console-more):is(:hover,[aria-expanded="true"]) { color:var(--text); }
+#console-menu:not([hidden]) {
+  position:absolute; z-index:21; right:8px; bottom:calc(100% + 8px); box-sizing:border-box;
+  display:flex; flex-direction:column; align-items:stretch; width:min(280px,calc(100% - 16px)); padding:6px;
+  max-height:70dvh; overflow-y:auto; background:var(--panel-2); color:var(--text);
+  border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); font:12.5px var(--mono);
+}
+#console-shell #console-menu > :is(button,a) { margin:0; padding-inline:10px; text-align:left; font:inherit; }
+#console-menu > button { display:flex; align-items:center; border:0; background:none; }
+#console-menu > button[hidden] { display:none; }
+#console-menu > button:hover { background:color-mix(in oklab,var(--text) 7%,transparent); }
+#console-menu .command-confirm { margin:4px 10px 8px; }
 #console-advanced::before {
   content:""; display:inline-block; width:20px; height:10px; margin-right:8px;
   border:1px solid currentColor; border-radius:4px; box-shadow:inset 9px 0 currentColor;
@@ -967,7 +988,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 }
 #console-shell .cs-save { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 #console-shell .cs-save [role="status"] { flex-basis:100%; }
-#console-project { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#console-project { flex:none; padding:8px 10px; color:var(--muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 #console-shell a {
   display:flex; align-items:center; margin-left:auto; padding:0 8px; min-height:44px;
   flex:none; max-width:100%; border-radius:var(--radius-sm); transition:transform 120ms ease-out;
@@ -977,6 +998,8 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 @media (max-width:640px) {
   #console-shell .console-column { padding:18px 14px 20px; }
+  #console-composer { padding-inline:14px; }
+  #console-feedback { padding-inline:14px; }
 }
 @media (prefers-reduced-motion:reduce) {
   #console-shell a { transition:none; }

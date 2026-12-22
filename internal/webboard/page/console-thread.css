@@ -48,6 +48,13 @@
 .console-thread .ct-body { margin: 0; white-space: pre-wrap; }
 .console-thread .ct-prompt p { font-weight: 500; }
 .console-thread .ct-text p { font-size: 16px; line-height: 1.6; }
+.console-thread .ct-code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: color-mix(in oklab, var(--ct-text) 8%, transparent);
+  font: .88em/1.5 var(--ct-mono);
+  overflow-wrap: anywhere;
+}
 .console-thread .ct-streaming p::after {
   content: "";
   display: inline-block;

@@ -31,6 +31,43 @@ function createConsoleThread() {
     el.replaceData(i, old.length - i, text.slice(i));
   }
 
+  // pieces splits a reply at its inline code. Fenced blocks, longer runs of
+  // backticks and an unmatched one stay as written.
+  function pieces(text) {
+    const out = [];
+    let from = 0;
+    const plain = to => { if (to > from) out.push({text: text.slice(from, to)}); };
+    for (const m of text.matchAll(/```[^]*?(?:```|$)|(?<!`)`(?!`)([^`\n]+)`(?!`)/g)) {
+      if (m[1] === undefined) continue;
+      plain(m.index);
+      out.push({code: true, text: m[1]});
+      from = m.index + m[0].length;
+    }
+    plain(text.length);
+    return out;
+  }
+
+  // reply writes a reply into el, keeping the nodes of the unchanged start.
+  function reply(el, parts, text) {
+    const next = pieces(text);
+    next.forEach((piece, i) => {
+      let part = parts[i];
+      if (!part || part.code !== !!piece.code) {
+        for (const old of parts.splice(i)) old.node.remove();
+        const content = document.createTextNode("");
+        part = {code: !!piece.code, content, node: content};
+        if (part.code) {
+          part.node = node("code", "ct-code");
+          part.node.append(content);
+        }
+        el.append(part.node);
+        parts.push(part);
+      }
+      write(part.content, piece.text);
+    });
+    for (const old of parts.splice(next.length)) old.node.remove();
+  }
+
   function outcome(state, kind, gap) {
     if (state === "interrupted") return "Interrupted";
     if (state === "complete") return "Complete";
@@ -49,12 +86,18 @@ function createConsoleThread() {
     const who = node("span", "ct-who", kind === "prompt" ? "you" : "marshal");
     const status = node("span", "ct-state");
     const body = node("p", "ct-body");
-    const content = document.createTextNode("");
-    body.append(content);
+    const parts = [];
+    let shown = "", content;
+    if (kind === "prompt") {
+      content = document.createTextNode("");
+      body.append(content);
+    }
     who.append(status);
     row.append(who, body);
-    return { row, text() { return content.data; }, render(text, state) {
-      write(content, text);
+    return { row, text() { return shown; }, render(text, state) {
+      shown = text;
+      if (content) write(content, text);
+      else reply(body, parts, text);
       label(status, state);
       status.classList.toggle("ct-complete", state === "Complete");
       row.classList.toggle("ct-streaming", state === "Streaming");

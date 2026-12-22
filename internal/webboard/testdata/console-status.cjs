@@ -56,17 +56,14 @@ function measureNode(el, ctx) {
   if (hasClass(el, 'cs-swap') && (ctx.narrow || (!ctx.phone && !ctx.compact))) return 0;
   if (hasClass(el, 'cs-model') && ctx.phone && ctx.hasProvider) return 0;
   if (hasClass(el, 'cs-chevron')) return ctx.phone ? 0 : 12;
-  if (hasClass(el, 'cs-sk') && ctx.phone) return 0;
-  if (hasClass(el, 'cs-val') && ctx.phone) {
-    if (ctx.itemId === 'task') return 0;
-    if (hasClass(el, 'cs-cpu-val')) return 0;
-    if (ctx.itemId === 'limits' && !ctx.limitAlert) return 0;
-  }
-  if (hasClass(el, 'cs-gauge')) return ctx.phone ? 26 : 44;
-  if (hasClass(el, 'cs-meter')) return ctx.phone ? 28 : 36;
+  if (hasClass(el, 'cs-short') && !ctx.phone) return 0;
+  if (ctx.itemId === 'limits' && ctx.phone && (hasClass(el, 'cs-sk') || hasClass(el, 'cs-val'))) return 0;
+  if (hasClass(el, 'cs-viz') && ctx.bars === false) return 0;
+  if (hasClass(el, 'cs-gauge')) return 44;
+  if (hasClass(el, 'cs-meter')) return 36;
   if (hasClass(el, 'cs-ticks')) {
     const n = el.children.length;
-    return n * (ctx.phone ? 5 : 7) + Math.max(0, n - 1) * 2;
+    return n * 7 + Math.max(0, n - 1) * 2;
   }
   if (hasClass(el, 'cs-bars')) return 20;
   if (hasClass(el, 'cs-thermo')) return 10;
@@ -91,13 +88,12 @@ function measureNode(el, ctx) {
   return sum;
 }
 
-function measureButton(el, phone) {
+function measureButton(el, phone, bars) {
   if (el.hidden) return 0;
   const itemId = el.dataset.id || '';
   const compact = el.dataset.compact === 'true';
-  const limitAlert = hasClass(el, 'cs-warn') || hasClass(el, 'cs-bad') || el.dataset.stale === 'true';
   const narrow = el.dataset.narrow === 'true';
-  const inner = measureNode(el, { phone, compact, narrow, itemId, limitAlert, hasProvider: false });
+  const inner = measureNode(el, { phone, compact, narrow, itemId, bars, hasProvider: false });
   const pad = itemId === 'mode' ? (narrow ? 8 : 24) : (phone ? 16 : 24);
   return Math.max(44, inner + pad);
 }
@@ -129,7 +125,7 @@ class Element {
     let shown = 0;
     for (const child of this.children) {
       if (child.hidden) continue;
-      total += measureButton(child, phone);
+      total += measureButton(child, phone, this.dataset.bars !== 'false');
       if (hasClass(child, 'cs-item')) {
         if (shown > 0) total += 13;
         shown++;
@@ -183,6 +179,85 @@ async function mount(callbacks = {}, extra = {}) {
   const item = id => line.children.find(el => el.dataset.id === id);
   return { root, api, options, line, info, editor, header, cards: cards.children, heading, current, list, shown, item };
 }
+
+// Every item on the line shows a number or a word, whatever its width.
+function readable(line) {
+  const ctx = { phone: line.dataset.phone === 'true', bars: line.dataset.bars !== 'false' };
+  for (const el of line.children) {
+    if (el.hidden || !hasClass(el, 'cs-item')) continue;
+    const itemId = el.dataset.id;
+    const words = findAll(el, n => n.children.length === 0 && /[A-Za-z0-9]/.test(n.textContent) &&
+      measureNode(n, { ...ctx, itemId }) > 0);
+    const values = itemId === 'task' || itemId === 'ctx' || itemId === 'limits' ? words.filter(n => /\d/.test(n.textContent)) : words;
+    assert.ok(values.length, itemId + ' shows only a drawing at ' + line.clientWidth);
+  }
+}
+
+test('narrowing drops the time first, never brings an item back and keeps every number', async () => {
+  const frame = {
+    console: { mode: 'manual', run: 'working', status: { tasks: { done: 2, total: 12 }, tokens: 68000, contextPct: 41 } },
+    marshal: { provider: 'claude', model: 'opus', weeklyPct: 71, limit5hPct: 58 },
+    top: { clock: '2026-01-01T12:01:00Z' }, limits: [{ provider: 'claude', plan: 'team' }],
+    system: { cpuPct: 34, tempC: 55 }
+  };
+  for (const id of ['default', 'full']) {
+    const layout = id === 'full' ? presets[3].Layout : preset('d', 'D', 'mode engine task limits host time'.split(' ')).Layout;
+    const { line, shown, item } = await mount({ engine() {} }, { snapshot: frame, preference: { ...preference, layout },
+      repository: { path: '~/work/project', branch: 'main', dirty: 3 } });
+    let before = null, first = null;
+    for (let width = 1600; width >= 120; width -= 1) {
+      line.clientWidth = width;
+      line.resize();
+      const now = shown().filter(x => x !== 'alternate');
+      if (before) {
+        for (const x of now) assert.ok(before.includes(x), x + ' came back at ' + width);
+        if (!first && now.length < before.length) first = before.filter(x => !now.includes(x));
+      }
+      assert.ok(line.scrollWidth <= width, 'overflow at ' + width);
+      readable(line);
+      before = now;
+    }
+    assert.deepEqual(first, ['time']);
+    line.clientWidth = 1600;
+    line.resize();
+    assert.ok(shown().includes('time') && line.dataset.phone === 'false' && line.dataset.bars === 'true');
+    assert.equal(find(item('limits'), el => hasClass(el, 'cs-val')).textContent, '5h 42% used · wk 29% used');
+  }
+});
+
+test('the mode says when it can change and opens the choice only between goals', async () => {
+  const cap = { op: 'settings/set', target: { kind: 'setting', id: 'work-mode' }, token: 'one-use', values: ['auto', 'manual'] };
+  const row = { key: 'work-mode', value: 'manual' };
+  const between = { ...snapshot, settings: { rows: [row] }, settingsActions: { capabilities: [cap] } };
+  const during = { ...snapshot, settings: { rows: [{ ...row, lockedReason: 'work mode is locked' }] }, settingsActions: { capabilities: [] } };
+  const opened = [];
+  let answer;
+  const { api, options, item, info } = await mount({ mode: el => { opened.push(el); return answer; } }, { snapshot: between });
+  const label = () => item('mode').getAttribute('aria-label');
+  assert.equal(label(), 'Manual. You can change the mode now; it stays fixed once a goal starts.');
+  assert.doesNotMatch(label(), /fixed for this goal/);
+  assert.equal(item('mode').getAttribute('aria-haspopup'), 'dialog');
+  item('mode').click();
+  assert.deepEqual(opened, [item('mode')]);
+  assert.equal(info.hidden, true);
+  // Without a menu to open, the sentence still answers.
+  answer = false;
+  item('mode').click();
+  assert.equal(info.textContent, label());
+  assert.equal(info.hidden, false);
+  opened.length = 0;
+  api.update({ ...options, snapshot: during });
+  assert.equal(label(), 'Manual is fixed for this goal. Finish or close it to choose a mode for the next goal.');
+  assert.equal(item('mode').getAttribute('aria-haspopup'), null);
+  item('mode').click();
+  assert.equal(opened.length, 0);
+  assert.equal(info.textContent, label());
+  // A read-only page knows neither.
+  api.update({ ...options, snapshot });
+  assert.equal(label(), 'Manual. The mode is fixed during a goal and can change between goals.');
+  api.update({ ...options, snapshot: { ...between, console: { status: {} } } });
+  assert.equal(label(), 'Choose Auto or Manual');
+});
 
 test('standalone assets, four live layouts and no implicit activation', async () => {
   const html = fs.readFileSync('page/index.html', 'utf8');
@@ -343,11 +418,15 @@ test('quota percentages are unambiguous % used across exhausted, full, intermedi
   assert.ok(!previewTexts().some(t => t.includes('wk') || t.includes('5h')));
 });
 
-test('phone layout collapses model, gauge and stat details before dropping whole segments, restoring at 1440px', async () => {
+test('phone layout collapses model, gauge and stat details before dropping whole segments, restoring when wide again', async () => {
   assert.match(css, /\[data-theme="light"\]\s+#console-shell/);
   assert.match(css, /@media\s*\(max-width:640px\)/);
+  // The hint opens over the composer and must not take its clicks.
+  assert.match(css, /\.cs-info \{[^}]*pointer-events:none/);
   assert.match(css, /\.cs-provider\s*\+\s*\.cs-model/);
-  assert.match(css, /\.cs-gauge\s*\{\s*width:26px;/);
+  // Bars go before numbers; no rule hides a task or CPU number.
+  assert.match(css, /\.cs-line\[data-bars="false"\] \.cs-viz \{ display:none; \}/);
+  assert.doesNotMatch(css, /data-id="(?:task|host|ctx)"\][^,{]*\.cs-(?:val|cpu-val)[^{]*\{ display:none/);
 
   const longSnapshot = {
     console: { mode: 'manual', run: 'working', status: { tasks: { done: 2, total: 4 }, tokens: 68000, contextPct: 35 } },
@@ -366,6 +445,7 @@ test('phone layout collapses model, gauge and stat details before dropping whole
       const { api, line, info, cards, list, shown, item } = await mount(callbacks, {
         snapshot: longSnapshot, repository: repo
       });
+      line.clientWidth = 2200;
       cards[3].click();
       // Reorder branch earlier to verify user order restoration after resize.
       list.children[3].children[1].click();
@@ -398,8 +478,9 @@ test('phone layout collapses model, gauge and stat details before dropping whole
       }
       assert.ok(phoneShown.includes('engine'), `${theme}/${hasEngineCap}: engine should stay visible at 390px`);
       assert.ok(!phoneShown.includes('alternate'), `${theme}/${hasEngineCap}: alternate unnecessary while engine fits`);
-      assert.ok(phoneShown.includes('host') && phoneShown.includes('limits') && phoneShown.includes('task'),
-        `${theme}/${hasEngineCap}: higher-priority segments should survive phone compaction, got ${phoneShown}`);
+      assert.ok(phoneShown.includes('host') && !phoneShown.includes('task') && !phoneShown.includes('time'),
+        `${theme}/${hasEngineCap}: segments drop by priority, got ${phoneShown}`);
+      readable(line);
       assert.equal(eng.attrs['aria-label'], 'Engine and model · engine-a ' + longSnapshot.marshal.model);
 
       eng.click();
@@ -423,8 +504,8 @@ test('phone layout collapses model, gauge and stat details before dropping whole
         assert.equal(engineCalls, 2);
       }
 
-      // Restore to 1440px desktop width: full user order and desktop state return.
-      line.clientWidth = 1440;
+      // Restore the desktop width: full user order and desktop state return.
+      line.clientWidth = 2200;
       line.resize();
       assert.equal(line.dataset.phone, 'false');
       assert.equal(item('mode').dataset.compact, 'false');
@@ -522,8 +603,9 @@ test('approved visual indicators render for populated and warning states without
     snapshot: { ...warning.snapshot, marshal: { ...warning.snapshot.marshal, limit5hPct: -1 } } });
   assert.deepEqual(shown(), ['mode', 'limits', 'host']);
   assert.ok(line.scrollWidth <= line.clientWidth);
-  assert.ok(measureNode(find(item('limits'), el => hasClass(el, 'cs-val')), { phone: true, itemId: 'limits', limitAlert: true }) > 0);
-  assert.ok(measureNode(find(item('host'), el => hasClass(el, 'cs-temp-val')), { phone: true, itemId: 'host', limitAlert: false }) > 0);
+  assert.equal(find(item('limits'), el => hasClass(el, 'cs-short')).textContent, 'wk 91% used');
+  assert.ok(measureNode(find(item('limits'), el => hasClass(el, 'cs-short')), { phone: true, itemId: 'limits' }) > 0);
+  assert.ok(measureNode(find(item('host'), el => hasClass(el, 'cs-temp-val')), { phone: true, itemId: 'host' }) > 0);
 
   // Thermal guard without temperature or CPU shows thermometer + Thermal guard, no bars or invented °C.
   api.update({
@@ -577,7 +659,7 @@ test('fit drops whole segments in order, keeps compact mode and alternate engine
   list.children[1].firstChild.click();
   assert.equal(line.firstChild.dataset.compact, 'true');
   line.firstChild.click();
-  assert.match(info.textContent, /fixed.*next goal/);
+  assert.match(info.textContent, /fixed during a goal.*between goals/);
   assert.ok(!shown().includes('engine'));
   assert.ok(!shown().includes('alternate'));
   const remaining = order.filter(id => id !== 'engine');

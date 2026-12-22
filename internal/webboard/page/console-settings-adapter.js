@@ -19,6 +19,8 @@
 // A change runs the same steps as the classic page: preview, confirmation,
 // a fresh token from the next frame, commit, then the receipt. A change whose
 // outcome is unknown stays remembered, and is looked up before another one.
+// A refusal names its cause from what the server publishes: the row's lock,
+// the settings revision, or the row's own help with the allowed range.
 import {mountConsoleSettings} from "./console-settings.js";
 
 function newRequestId() {
@@ -34,17 +36,43 @@ function sameCapability(a, b) {
 
 const unknownOutcome = "The outcome of this change is unknown. Try again to check it first.";
 
+const dotsKey = "console-display";
+
+// The server has one code, and one sentence, for a stale, a locked and an
+// invalid value; the frame tells them apart.
+const unexplained = new Set(["stale_or_locked", "writer_refused"]);
+
+// allowedRange reads "(1 to 1440 minutes)" from a setting's help.
+function allowedRange(help) {
+  const found = /\((\d+) to (\d+)( [a-z]+)?\)/.exec(help || "");
+  return found && {low: Number(found[1]), high: Number(found[2]), text: found[1] + " to " + found[2] + (found[3] || "")};
+}
+
+function outside(range, value) {
+  const text = String(value).trim().replace(/m$/i, "").trim().toLowerCase();
+  if (text === "" || text === "default") return false;
+  return !/^[+-]?\d+$/.test(text) || Number(text) < range.low || Number(text) > range.high;
+}
+
 function waiting(receipt) {
   return receipt?.status === "queued" || receipt?.status === "applying";
 }
 
 export function mountConsoleSettingsAdapter(root, host) {
   let frame = null, disposed = false, unresolved = null, timer = null, stopWaiting = null;
+  // key → {value, revision, at}: changes the server applied that its frames
+  // do not carry yet.
+  const applied = new Map();
 
   // Rows keep the server's lock; only its wording comes from the Board's own
   // settingLockText (for the work mode: it changes between goals).
   function rows(source) {
-    const merged = host.mergeChoiceRows ? host.mergeChoiceRows(source) : source;
+    const merged = (host.mergeChoiceRows ? host.mergeChoiceRows(source) : source).map(row => {
+      const saved = applied.get(row.key);
+      if (!saved) return row;
+      // What runs now stays the server's to say; only the choice is known.
+      return {...row, value: saved.value, next: row.effectiveWords ? row.next : saved.value};
+    });
     if (!host.lockText) return merged;
     return merged.map(row => row.lockedReason ?
       {...row, lockedReason: host.lockText(row, row.lockedReason)} : row);
@@ -58,6 +86,68 @@ export function mountConsoleSettingsAdapter(root, host) {
 
   function message(receipt) {
     return host.receiptMessage ? host.receiptMessage(receipt) : receipt.result;
+  }
+
+  function settingsRevision(key) {
+    return key === dotsKey ? frame?.settingsActions?.console?.revision : frame?.settings?.revision;
+  }
+
+  // Marked once here, so a frame older than the receipt cannot bring the
+  // previous value back; a frame at that revision ends it.
+  function dropApplied() {
+    for (const [key, saved] of applied) {
+      if (settingsRevision(key) >= saved.revision || Date.now() - saved.at > 30000) applied.delete(key);
+    }
+  }
+
+  function shown() {
+    const saved = applied.get(dotsKey);
+    if (!saved) return frame;
+    const actions = frame.settingsActions;
+    return actions?.console ? {...frame, settingsActions: {...actions,
+      console: {...actions.console, revision: saved.revision, preference: saved.value}}} : frame;
+  }
+
+  function rowOf(key) {
+    return rows(frame?.settings?.rows || []).find(row => row.key === key);
+  }
+
+  // refusal returns the true sentence for a change the server did not take,
+  // or "" when the frame does not tell. revision is the one it was based on.
+  function refusal(key, value, revision) {
+    if (key === dotsKey) return "";
+    const row = rowOf(key);
+    if (!row) return "";
+    const label = host.settingMeta?.(row)?.label || key;
+    if (row.lockedReason) return "Not saved: " + label + " is locked. " + row.lockedReason;
+    const range = allowedRange(row.help);
+    if (range && outside(range, value)) {
+      return "Marshal did not accept “" + value + "” for " + label + ". The allowed range is " + range.text + ".";
+    }
+    if (settingsRevision(key) !== revision) {
+      return "Not saved: settings changed elsewhere first. " + label + " is now " +
+        (row.value || row.effective || "unknown") + ". Check it and apply again.";
+    }
+    return "";
+  }
+
+  // The frame can trail the refusal: read on for a moment before settling
+  // for the plain fact that the value was refused.
+  async function explain(key, value, revision) {
+    for (let tries = 0; ; tries++) {
+      if (!disposed) await host.refresh();
+      open();
+      const reason = refusal(key, value, revision);
+      if (reason) return reason;
+      if (tries === 2 || key === dotsKey) break;
+      await pause();
+      open();
+    }
+    const row = rowOf(key);
+    if (!row) return "";
+    const label = host.settingMeta?.(row)?.label || key;
+    return "Marshal did not accept “" + value + "” for " + label + ". It is still " +
+      (row.value || row.effective || "unknown") + ". " + (row.help || "");
   }
 
   function open() {
@@ -133,30 +223,68 @@ export function mountConsoleSettingsAdapter(root, host) {
     if (frame?.settingsActions?.projectId !== projectId) {
       throw new Error("The project changed. Check Settings again.");
     }
+    const key = capability.target.id;
+    capability = await caughtUp(capability, projectId);
     const body = {action: "cmd", requestId: newRequestId(), target: capability.target,
       op: capability.op, projectId, revision: capability.revision,
-      payload: {key: capability.target.id, value}};
+      payload: {key, value}};
+    const base = key === dotsKey ? null : capability.revision;
     let preview;
     try {
       preview = await host.post({...body, preview: true, confirmation: undefined}, capability.token);
     } catch (error) {
       // settingPost uses a plain Error for a refusal. A failed fetch or
       // unreadable response has no server message and no pending commit.
-      if (error?.name === "Error") throw error;
-      throw new Error("The Board is not answering.");
+      if (error?.name !== "Error") throw new Error("The Board is not answering.");
+      await host.refresh();
+      open();
+      throw new Error(refusal(key, value, base) || error.message);
     }
     body.confirmation = preview.confirmation;
     open();
     await host.refresh();
     open();
     const fresh = currentCapability(body, projectId);
-    if (!fresh) throw new Error("This setting changed. Check the current value before trying again.");
+    if (!fresh) {
+      throw new Error(refusal(key, value, base) || "This setting changed. Check the current value before trying again.");
+    }
     host.remember?.(body);
     unresolved = body;
     const receipt = await follow(body, await commit(body, fresh.token));
     settle(body);
-    if (!disposed) await host.refresh();
+    if (receipt.status === "refused" && unexplained.has(receipt.code)) {
+      return {...receipt, result: await explain(key, value, base) || message(receipt)};
+    }
+    if (receipt.status === "applied" && receipt.revision && !disposed) {
+      applied.set(key, {value: key === dotsKey ? JSON.parse(value).preference : value,
+        revision: receipt.revision, at: Date.now()});
+    }
+    if (!disposed) {
+      await host.refresh();
+      paint();
+    }
     return {...receipt, result: message(receipt)};
+  }
+
+  // A second change right after a saved one waits for the frame that carries
+  // the first: this tab's own save is not somebody else's.
+  async function caughtUp(capability, projectId) {
+    const own = [...applied.values()].map(saved => saved.revision);
+    if (!own.length) return capability;
+    for (let tries = 0; applied.size && tries < 10; tries++) {
+      if (tries) await pause();
+      await host.refresh();
+      open();
+    }
+    const next = (frame?.settingsActions?.capabilities || []).find(c => c.token && c.op === capability.op &&
+      c.target?.kind === capability.target.kind && c.target?.id === capability.target.id);
+    return next && frame.settingsActions.projectId === projectId && (own.includes(next.revision) || next.revision === capability.revision) ? next : capability;
+  }
+
+  function paint() {
+    if (disposed || !frame) return;
+    dropApplied();
+    view.update(shown());
   }
 
   const view = mountConsoleSettings(root, {
@@ -174,8 +302,10 @@ export function mountConsoleSettingsAdapter(root, host) {
       // A frame without settings (disconnected, older server) leaves the
       // last one in place; the server's next frame replaces it.
       if (disposed || !next || typeof next !== "object" || !next.settings) return;
+      if (frame?.settingsActions && next.settingsActions &&
+          frame.settingsActions.projectId !== next.settingsActions.projectId) applied.clear();
       frame = next;
-      view.update(next);
+      paint();
     },
     dispose() {
       if (disposed) return;

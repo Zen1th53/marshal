@@ -55,7 +55,8 @@ function page(hash = "#console", legacy = false) {
   const events = new EventTarget();
   root.classList = {toggle() {}};
   Object.assign(document, {body: root, documentElement: {dataset: {}}, getElementById: get,
-    addEventListener: events.addEventListener.bind(events), querySelectorAll: () => [],
+    addEventListener: events.addEventListener.bind(events), removeEventListener: events.removeEventListener.bind(events),
+    querySelectorAll: () => [],
     querySelector: () => new Element("a"), head: {appendChild(script) { scripts.push(script); }}});
   for (const [, tag, attrs, id] of html.matchAll(/<(\w+)([^>]*\bid="([^"]+)"[^>]*)>/g)) {
     if (id === "ar-review-frame" || (legacy && id === "console-functions")) continue;
@@ -69,11 +70,15 @@ function page(hash = "#console", legacy = false) {
     dock.append(get("console-functions"));
   }
   // Omit unrelated Board paints. Keep render(), including preview checks.
-  vm.runInContext(read("page/app.js").replace(/\}\)\(\);\s*$/, `
+  // The status line's own modules, in this DOM.
+  env.load = async () => vm.runInContext("(() => {" + read("page/console-status.js").replace(/^export /gm, "") +
+    read("page/console-status-controller.js").replace(/^import .*$/m, "").replace(/^export /gm, "") +
+    "\nreturn {mountStatus};})()", env);
+  vm.runInContext(read("page/app.js").replace('import("/console-status-controller.js")', "load()").replace(/\}\)\(\);\s*$/, `
     renderReview = renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork =
       renderArchitecture = renderMemory = renderTeam = renderTeamActions = renderActivity =
       renderSettings = renderRunControls = renderManualPlanning = function () {};
-    Object.assign(globalThis, {onFrame, disconnected, loseSession});
+    Object.assign(globalThis, {onFrame, disconnected, loseSession, showConsoleView});
   })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
   return {get, env, dock, frame, chat, build, posts, scripts,
@@ -186,6 +191,55 @@ test("palette stages once, preserves preview identity across rotation and clears
   assert.equal(p.posts[1].token, "rotated");
   assert.equal(p.input().value, "");
   assert.equal(p.dock.querySelector(".cf-status").textContent, "Done");
+});
+
+test("the status line is the one place for mode and engine, and opens both from any view", async () => {
+  const p = page();
+  p.env.document.createElement = tag => Object.assign(new p.env.Element(tag), {dataset: {}});
+  p.env.document.createElementNS = (_, tag) => p.env.document.createElement(tag);
+  p.env.ResizeObserver = class { observe() {} disconnect() {} };
+  const status = p.get("console-status");
+  p.frame.marshal = {provider: "claude", model: "opus"};
+  p.frame.console = {mode: "manual", run: "ready", status: {}};
+  p.frame.settings = {rows: [{key: "work-mode", value: "manual"}]};
+  p.frame.settingsActions.console = {revision: 1, presets: [], preference: {version: 1,
+    layout: [{id: "mode", enabled: true}, {id: "engine", enabled: true}]}};
+  const cap = {op: "settings/set", target: {kind: "setting", id: "work-mode"},
+    revision: 3, token: "mode", values: ["manual", "auto"]};
+  p.frame.settingsActions.capabilities.push(cap);
+  p.show();
+  await p.load();
+  p.show();
+  const item = id => status.querySelectorAll(".cs-item").find(b => b.dataset.id === id);
+  const dialog = () => p.dock.querySelectorAll("dialog").find(d => d.open);
+  assert.match(item("mode").getAttribute("aria-label"), /You can change the mode now/);
+  item("mode").click();
+  assert.match(dialog().textContent, /Work mode.*Auto/);
+  p.button("Auto").click();
+  await settle();
+  assert.deepEqual(p.posts[0].payload, {key: "work-mode", value: "auto"});
+  assert.ok(p.button("Confirm"), "the mode changed without a confirmation");
+  p.button("Cancel").click();
+  assert.equal(p.posts.length, 1);
+
+  item("engine").click();
+  assert.match(dialog().textContent, /Engine.*claude · current/);
+  dialog().querySelectorAll("button").find(b => b.textContent === "×").click();
+
+  // The choices live beside the composer. Elsewhere it comes back first.
+  p.env.showConsoleView("settings");
+  assert.equal(p.get("console-composer").hidden, true);
+  item("engine").click();
+  assert.equal(p.get("console-composer").hidden, false);
+  dialog().querySelectorAll("button").find(b => b.textContent === "×").click();
+
+  // During a goal the press explains when, and opens nothing.
+  p.frame.settings.rows[0].lockedReason = "work mode is locked";
+  p.frame.settingsActions.capabilities.pop();
+  p.show();
+  item("mode").click();
+  assert.equal(dialog(), undefined);
+  assert.match(status.querySelector(".cs-info").textContent, /fixed for this goal\. Finish or close it/);
 });
 
 test("mode uses the Board setting preview and leaving Console retires its confirmation", async () => {

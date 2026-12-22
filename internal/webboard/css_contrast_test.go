@@ -1,9 +1,11 @@
 package webboard
 
 import (
+	"io/fs"
 	"math"
 	"regexp"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -125,5 +127,117 @@ func TestConsolePaletteContrast(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+type cssRule struct{ file, selector, body string }
+
+// consoleRules returns the style rules the Console uses: its own files, and
+// from app.css the shell's rules and the generic control rules under it.
+func consoleRules(t *testing.T) []cssRule {
+	t.Helper()
+	files, err := fs.Glob(pageFS, "page/console-*.css")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("console style files: %v %v", files, err)
+	}
+	comment := regexp.MustCompile(`(?s)/\*.*?\*/`)
+	media := regexp.MustCompile(`@(?:media|supports)[^{]*\{`)
+	rule := regexp.MustCompile(`([^{}]+)\{([^{}]*)\}`)
+	generic := regexp.MustCompile(`^(?:button|input|select|textarea)[^#.]*$`)
+	var out []cssRule
+	for _, file := range append(files, "page/app.css") {
+		raw, err := pageFS.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		css := media.ReplaceAllString(comment.ReplaceAllString(string(raw), ""), "")
+		for _, m := range rule.FindAllStringSubmatch(css, -1) {
+			selector := strings.TrimSpace(m[1])
+			if file == "page/app.css" && !strings.Contains(selector, "#console-") && !generic.MatchString(selector) {
+				continue
+			}
+			out = append(out, cssRule{file, selector, m[2]})
+		}
+	}
+	return out
+}
+
+// A control's edge is what shows where to press or type, so it needs 3:1
+// against the page and a panel in both themes; --line is for containers.
+func TestConsoleControlBorderContrast(t *testing.T) {
+	rules := consoleRules(t)
+	declaration := regexp.MustCompile(`(--[a-z0-9-]+)\s*:\s*([^;]+)`)
+	dark, light := map[string]string{}, map[string]string{}
+	for _, r := range rules {
+		for _, d := range declaration.FindAllStringSubmatch(r.body, -1) {
+			value := regexp.MustCompile(`\s+`).ReplaceAllString(strings.TrimSpace(d[2]), "")
+			if pair := regexp.MustCompile(`^light-dark\((#[0-9a-f]+),(#[0-9a-f]+)\)$`).FindStringSubmatch(value); pair != nil {
+				light[d[1]], dark[d[1]] = pair[1], pair[2]
+			} else if strings.Contains(r.selector, `[data-theme="light"]`) {
+				light[d[1]] = value
+			} else {
+				dark[d[1]] = value
+				if _, ok := light[d[1]]; !ok {
+					light[d[1]] = value
+				}
+			}
+		}
+	}
+	// The parts that are controls without being a form element by name.
+	control := regexp.MustCompile(`(?:^|[\s,(>])(?:button|input|select|textarea)\b[^\s]*$|` +
+		`\.cc-row\S*$|\.cs-card\S*$|\.cl-source\S*$|\.ct-open$|\.ca-files \[aria-pressed="true"\]$|` +
+		`#console-(?:open-runs|more|advanced|edit-status)\S*$|:is\([^)]*\b(?:button|input|select|textarea)\b[^)]*\)[^\s]*$`)
+	border := regexp.MustCompile(`(?:^|[;\s])border(-color)?\s*:\s*([^;]+)`)
+	named := map[string]string{"white": "#ffffff", "#fff": "#ffffff"}
+	seen := map[string]bool{}
+	for _, r := range rules {
+		m := border.FindAllStringSubmatch(r.body, -1)
+		if m == nil || !control.MatchString(r.selector) || strings.Contains(r.selector, ":disabled") {
+			continue
+		}
+		for _, d := range m {
+			value := strings.TrimSpace(d[2])
+			if d[1] == "" {
+				value = strings.TrimSpace(regexp.MustCompile(`^[0-9.]+(?:px)?\s*(?:(?:solid|dashed)\s*)?`).ReplaceAllString(value, ""))
+			}
+			if value == "" || value == "none" || value == "transparent" || value == "currentColor" ||
+				strings.HasPrefix(value, "solid") || value == "var(--panel)" {
+				continue // No edge of its own: the text or the fill marks it.
+			}
+			seen[r.file] = true
+			for theme, tokens := range map[string]map[string]string{"dark": dark, "light": light} {
+				resolve := func(v string) rgba {
+					for i := 0; i < 5 && strings.HasPrefix(v, "var("); i++ {
+						name := strings.TrimSuffix(strings.TrimPrefix(v, "var("), ")")
+						if v = tokens[name]; v == "" {
+							v = map[string]string{"--dim": tokens["--muted"]}[name]
+						}
+					}
+					if named[v] != "" {
+						v = named[v]
+					}
+					return parseColor(t, v)
+				}
+				for _, surface := range []string{"--bg", "--panel"} {
+					if got := contrast(resolve(value), resolve("var("+surface+")")); got < 3 {
+						t.Errorf("%s %s: border %s is %.2f:1 on %s in the %s theme, want 3", r.file, r.selector, value, got, surface, theme)
+					}
+				}
+			}
+		}
+	}
+	for _, file := range []string{"app", "console-settings", "console-status", "console-attention", "console-composer", "console-logs", "console-architecture"} {
+		if !seen["page/"+file+".css"] {
+			t.Errorf("no control border checked in %s.css", file)
+		}
+	}
+	// Generic buttons and fields take their edge from --line-2; the shell
+	// must set it, or the classic Board's fainter one is inherited.
+	raw, err := pageFS.ReadFile("page/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tokenBlock(t, string(raw), "#console-shell")["--line-2"]; got != "var(--muted)" {
+		t.Errorf("#console-shell --line-2 is %q, want var(--muted)", got)
 	}
 }
