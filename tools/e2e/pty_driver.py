@@ -2,10 +2,8 @@
 """Run a full-screen program on a pseudo-terminal of its own, for the walks.
 
 board_walk.py and button_walk.py read a screen and press keys through a
-driver. PtyDriver is the one that needs no terminal multiplexer: it starts
-the program itself, keeps the screen the program paints, and writes the keys
-a terminal would send. Its method names and key names match the walks' tmux
-driver, so one walk runs on either.
+PtyDriver: it starts the program itself, keeps the screen the program paints,
+and writes the keys a terminal would send.
 
 Screen is the terminal: it understands what full-screen programs send
 (cursor movement, erasing, scrolling, the alternate screen, colours, wide
@@ -44,8 +42,8 @@ CURSOR_KEYS = {"Up": "A", "Down": "B", "Right": "C", "Left": "D", "Home": "H", "
 
 
 def key_bytes(name, application=False):
-    """What a terminal sends for a key, by its tmux name; plain text is sent
-    as it is. application is the cursor-key mode the program asked for."""
+    """What a terminal sends for a key named as in "Enter", "F11", "C-c" or
+    "M-Left"; plain text is sent as it is. application is the cursor-key mode the program asked for."""
     if name in KEYS:
         return KEYS[name]
     if name in CURSOR_KEYS:
@@ -474,10 +472,7 @@ def sgr(style):
 
 
 class PtyDriver:
-    """A program on its own pseudo-terminal, read and typed into like a pane."""
-
-    # One screen, no panes: there is no docked chat to move the focus to.
-    panes = False
+    """A program on its own pseudo-terminal, read and typed into."""
 
     def __init__(self, argv, cols=200, rows=60, env=None, cwd=None):
         self.name = os.path.basename(argv[0])
@@ -486,7 +481,7 @@ class PtyDriver:
         self._painted = 0  # chunks of output read so far
         self._last = time.monotonic()
         env = dict(os.environ if env is None else env)
-        # The program must not believe it runs inside somebody's tmux.
+        # The program must not believe it runs inside somebody's multiplexer.
         for key in ("TMUX", "TMUX_PANE", "COLUMNS", "LINES"):
             env.pop(key, None)
         env["TERM"] = "xterm-256color"
@@ -518,11 +513,9 @@ class PtyDriver:
     def text(self, text):
         self._write(text)
 
-    def pane_size(self):
+    def size(self):
         with self._lock:
             return self.screen.cols, self.screen.rows
-
-    window_size = pane_size
 
     def resize_window(self, cols, rows):
         """Resize, then let the program repaint: until its output pauses, or
