@@ -23,7 +23,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 	"github.com/google/uuid"
@@ -48,6 +47,142 @@ type permissionState struct {
 	planApprovalOccurrence string
 	// askLedger tracks durable ask records, receipts and legacy file adoptions.
 	askLedger *askLedgerState
+	// answeringAsks are the chat's requests whose answer is on its way.
+	answeringAsks map[string]bool
+	// sharedAsksSeen is the last list of shared chat requests painted.
+	sharedAsksSeen string
+}
+
+// A permission request of the Marshal chat is held by the workspace that runs
+// the chat. sharedChatAsks names that workspace for each request kept in its
+// host's list, so every surface on the host shows the card and an answer given
+// on any of them goes through the workspace that can deliver it.
+var sharedChatAsks = struct {
+	sync.Mutex
+	holder map[sharedChatAsk]*Workspace
+}{holder: map[sharedChatAsk]*Workspace{}}
+
+type sharedChatAsk struct {
+	host *app.ExecutionHost
+	key  string
+}
+
+// holdsChatAsk reports whether this workspace's chat waits for that answer.
+func (w *Workspace) holdsChatAsk(key string) bool {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	_, ok := w.chat.asks[key]
+	return ok
+}
+
+// shareChatAsks puts this chat's open permission requests in the host's list,
+// takes out the ones no chat waits for any more, and repaints when the list
+// changed, whichever surface changed it.
+func (w *Workspace) shareChatAsks() {
+	host := w.executionHost
+	if host == nil {
+		return
+	}
+	listed := make(map[string]bool)
+	for _, req := range host.PendingPermissions() {
+		listed[req.Key()] = true
+	}
+	w.permissions.mu.Lock()
+	local := slices.Clone(w.permissions.inbox)
+	w.permissions.mu.Unlock()
+	for _, req := range local {
+		id := sharedChatAsk{host, req.Key()}
+		if req.Kind != app.MarshalToolPermissionKind || !w.holdsChatAsk(id.key) {
+			continue
+		}
+		if listed[id.key] {
+			continue
+		}
+		sharedChatAsks.Lock()
+		sharedChatAsks.holder[id] = w
+		sharedChatAsks.Unlock()
+		if err := host.QueuePermission(req); err != nil {
+			withdrawChatAsk(id)
+		}
+	}
+	var open []string
+	for _, req := range host.PendingPermissions() {
+		if req.Kind != app.MarshalToolPermissionKind {
+			continue
+		}
+		id := sharedChatAsk{host, req.Key()}
+		sharedChatAsks.Lock()
+		holder := sharedChatAsks.holder[id]
+		sharedChatAsks.Unlock()
+		if holder == nil || !holder.holdsChatAsk(id.key) {
+			withdrawChatAsk(id)
+			continue
+		}
+		open = append(open, id.key)
+	}
+	seen := strings.Join(open, "\n")
+	w.permissions.mu.Lock()
+	changed := w.permissions.sharedAsksSeen != seen
+	w.permissions.sharedAsksSeen = seen
+	w.permissions.mu.Unlock()
+	if changed {
+		w.requestRepaint()
+	}
+}
+
+func withdrawChatAsk(id sharedChatAsk) {
+	sharedChatAsks.Lock()
+	delete(sharedChatAsks.holder, id)
+	sharedChatAsks.Unlock()
+	id.host.ResolvePermission(id.key)
+}
+
+var errChatAskGone = errors.New("the Marshal no longer waits for this permission")
+
+// chatAskHolder is the workspace that delivers the answer to req: this one,
+// or the one that runs the chat on the same host.
+func (w *Workspace) chatAskHolder(key string) *Workspace {
+	if w.executionHost == nil || w.holdsChatAsk(key) {
+		return w
+	}
+	sharedChatAsks.Lock()
+	defer sharedChatAsks.Unlock()
+	return cmp.Or(sharedChatAsks.holder[sharedChatAsk{w.executionHost, key}], w)
+}
+
+// claimChatAsk admits one answer at a time to a chat's request, and none once
+// it was answered: the first valid answer counts, and only that one is
+// recorded and delivered.
+func (w *Workspace) claimChatAsk(key string) (release func(), err error) {
+	w.permissions.mu.Lock()
+	if w.permissions.answeringAsks[key] {
+		w.permissions.mu.Unlock()
+		return nil, errors.New("this permission is already being answered")
+	}
+	if w.permissions.answeringAsks == nil {
+		w.permissions.answeringAsks = map[string]bool{}
+	}
+	w.permissions.answeringAsks[key] = true
+	w.permissions.mu.Unlock()
+	release = func() {
+		answered := !w.holdsChatAsk(key)
+		if answered && w.executionHost != nil {
+			withdrawChatAsk(sharedChatAsk{w.executionHost, key})
+		}
+		w.permissions.mu.Lock()
+		delete(w.permissions.answeringAsks, key)
+		if answered {
+			delete(w.permissions.outstanding, key)
+			w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key })
+		}
+		w.permissions.mu.Unlock()
+		w.requestRepaint()
+	}
+	if !w.holdsChatAsk(key) {
+		release()
+		return nil, errChatAskGone
+	}
+	return release, nil
 }
 
 func (w *Workspace) queuePermission(req permission.Request) {
@@ -64,6 +199,12 @@ func (w *Workspace) queuePermission(req permission.Request) {
 func (w *Workspace) queuePermissionChecked(req permission.Request) error {
 	// The runtime publishes verified delivery cards directly and owns their lifetime.
 	if req.Kind == permission.OwnerDeliveryKind {
+		return nil
+	}
+	if req.Kind == app.MarshalToolPermissionKind {
+		// The chat's own request: the owner answers it on a card, and no
+		// queue or automatic authority ever sees it.
+		w.requestRepaint()
 		return nil
 	}
 	req = app.PrepareReadPermission(req)
@@ -139,28 +280,6 @@ func (w *Workspace) startPermissionQueue() {
 	}
 }
 
-func (w *Workspace) permissionBusy() bool {
-	w.tmuxMu.Lock()
-	session := w.tmuxSession
-	path := w.tmuxPath
-	w.tmuxMu.Unlock()
-	if path == "" || session == "" {
-		return false
-	}
-	out, err := tmux.RunCommand(context.Background(), "display-message", "-p", "-t", tmux.ExactSession(session)+":", "#{pane_id}")
-	if err != nil {
-		return true
-	}
-	pane := strings.TrimSpace(string(out))
-	w.tmuxMu.Lock()
-	defer w.tmuxMu.Unlock()
-	for _, a := range w.tmuxActiveWins {
-		if a.paneID == pane && a.role != "marshal-chat" && !a.readOnly {
-			return true
-		}
-	}
-	return false
-}
 func (w *Workspace) runPermissionQueue(ctx context.Context) {
 	// Keep the existing automatic authority routing ahead of owner decisions.
 	ticker := time.NewTicker(200 * time.Millisecond)
@@ -251,8 +370,9 @@ func (w *Workspace) pendingInboxRequests() []permission.Request {
 	if w.executionHost != nil {
 		for _, req := range w.executionHost.PendingPermissions() {
 			// The default edition first routes ordinary requests through
-			// runtime authority. An owner-bound request can appear immediately.
-			if !editionExtreme || req.OwnerConfirmation || req.IsRunResume() {
+			// runtime authority. An owner-bound request, and one of the
+			// Marshal chat, can appear immediately.
+			if !editionExtreme || req.OwnerConfirmation || req.IsRunResume() || req.Kind == app.MarshalToolPermissionKind {
 				requests = append(requests, req)
 			}
 		}
@@ -354,6 +474,7 @@ func (w *Workspace) observeInboxApprovals(ctx context.Context) {
 }
 
 func (w *Workspace) refreshInboxApprovals(ctx context.Context) {
+	w.shareChatAsks()
 	inactive := make(map[string]bool)
 	w.mu.RLock()
 	rt := w.runtime
@@ -482,6 +603,16 @@ func (w *Workspace) decidePermission(ctx context.Context, req permission.Request
 	if req.ReadOnceExpired(time.Now()) {
 		allow = false
 		source = "operator read timeout"
+	}
+	if req.Kind == app.MarshalToolPermissionKind {
+		if holder := w.chatAskHolder(req.Key()); holder != w {
+			return holder.decidePermission(ctx, req, allow, source)
+		}
+		release, claimErr := w.claimChatAsk(req.Key())
+		if claimErr != nil {
+			return claimErr
+		}
+		defer release()
 	}
 	if req.IsSettingRaise() && !strings.HasPrefix(source, "operator inbox;") {
 		return errors.New("only the owner can answer the setting raise card")
@@ -926,85 +1057,6 @@ func (w *Workspace) guardHistoryWatch(watch *nativeHistoryWatch, provider string
 	// proposals request the exact folder after intake.
 }
 
-// Use an attached client's identity, never a session guessed by tmux. History
-// reviews wait for the control centre or a consenting Marshal chat; they cannot
-// consume input in another provider window.
-func (w *Workspace) permissionPopupTarget(ctx context.Context, batch []permission.Request) string {
-	w.tmuxMu.Lock()
-	session, centre := w.tmuxSession, w.tmuxMarshalPaneID
-	w.tmuxMu.Unlock()
-	out, err := tmux.RunCommand(ctx, w.tmuxControl.Load().ClientsFilter([]string{"list-clients", "-F", "#{client_name}|#{pane_id}|#{session_name}"})...)
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		parts := strings.Split(line, "|")
-		if len(parts) != 3 || parts[2] != session || parts[0] == "" {
-			continue
-		}
-		eligible := true
-		for _, req := range batch {
-			if req.Kind == "read" && parts[1] != centre {
-				w.tmuxMu.Lock()
-				chat := w.tmuxActiveWins["marshal-chat"]
-				inChat := chat != nil && chat.paneID == parts[1]
-				w.tmuxMu.Unlock()
-				if !inChat || !w.earlierWorkFolderFound(req.Object) {
-					eligible = false
-					break
-				}
-			}
-			if req.Kind != "read" && parts[1] != centre {
-				w.tmuxMu.Lock()
-				safe := false
-				for _, a := range w.tmuxActiveWins {
-					if a.paneID == parts[1] && (a.role == "marshal-chat" || a.readOnly) {
-						safe = true
-						break
-					}
-				}
-				w.tmuxMu.Unlock()
-				if !safe {
-					eligible = false
-					break
-				}
-			}
-		}
-		if eligible {
-			return parts[0]
-		}
-	}
-	return ""
-}
-
-func (w *Workspace) navigatePermissionPopup(ctx context.Context, client, key string) {
-	w.tmuxMu.Lock()
-	centre := w.marshalTarget()
-	w.tmuxMu.Unlock()
-	if key == "F11" {
-		_, _ = tmux.RunCommand(ctx, "switch-client", "-c", client, "-t", centre)
-		return
-	}
-	providers := map[string]string{"F7": "codex", "F8": "claude", "F9": "opencode", "F12": "antigravity"}
-	w.tmuxMu.Lock()
-	pane := ""
-	for _, agent := range w.tmuxActiveWins {
-		if agent.role != "marshal-chat" && canonicalNeutralProvider(agent.provider) == canonicalNeutralProvider(providers[key]) {
-			pane = agent.paneID
-			break
-		}
-	}
-	w.tmuxMu.Unlock()
-	if pane != "" {
-		_, _ = tmux.RunCommand(ctx, "switch-client", "-c", client, "-t", pane)
-		return
-	}
-	commands := map[string]string{"F7": "/codex", "F8": "/claude", "F9": "/opencode", "F12": "/agy"}
-	if command := commands[key]; command != "" {
-		w.runCommand(ctx, command)
-	}
-}
-
 // Network requests retain their short deadline; human Marshal decisions have
 // two minutes. Mixed batches use the shortest applicable deadline.
 func permissionPopupTimeout(batch []permission.Request) time.Duration {
@@ -1014,19 +1066,4 @@ func permissionPopupTimeout(batch []permission.Request) time.Duration {
 		}
 	}
 	return 120 * time.Second
-}
-
-func partitionPermissionTimeout(batch []permission.Request) (popup, deferred []permission.Request) {
-	if len(batch) == 0 {
-		return
-	}
-	duration := permissionPopupTimeout(batch[:1])
-	for _, req := range batch {
-		if len(popup) == 0 || (batch[0].ReadOncePath == "" && req.ReadOncePath == "" && permissionPopupTimeout([]permission.Request{req}) == duration) {
-			popup = append(popup, req)
-		} else {
-			deferred = append(deferred, req)
-		}
-	}
-	return
 }

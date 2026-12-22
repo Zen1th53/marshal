@@ -133,12 +133,7 @@ func TestConsoleFirstUseRemovedEngine(t *testing.T) {
 	if err := w.savePlannerChoice(w.providerRoot(), "codex"); err != nil {
 		t.Fatal(err)
 	}
-	w.tmuxMu.Lock()
-	if w.tmuxActiveWins == nil {
-		w.tmuxActiveWins = map[string]*activeTmuxAgent{}
-	}
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", state: "running"}
-	w.tmuxMu.Unlock()
+	openQuietChat(w, "codex")
 	w.prov.mu.Lock()
 	w.prov.snap = providerSnapshot{Loaded: true, At: time.Now(), Providers: []store.ProviderStatus{{Provider: "codex", VerifiedAt: time.Now()}}}
 	w.prov.mu.Unlock()

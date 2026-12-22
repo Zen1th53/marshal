@@ -263,6 +263,19 @@ type ClientJoined struct {
 // ClientLeft ends the lease of a client.
 type ClientLeft struct{ Client Ref }
 
+// ListPermissions returns the permission requests of agents that wait for the
+// owner. The event target "permissions", or the conversation, says that they
+// changed.
+type ListPermissions struct{}
+
+// AnswerPermission is the owner's answer to one of them. The first valid answer
+// counts.
+type AnswerPermission struct {
+	ID     Ref
+	Allow  bool
+	Reason string `json:",omitempty"`
+}
+
 // ClientKind says what kind of surface a client is.
 type ClientKind string
 
@@ -299,6 +312,8 @@ func (BeginSignIn) sessionOperation()        {}
 func (EndSignIn) sessionOperation()          {}
 func (ClientJoined) sessionOperation()       {}
 func (ClientLeft) sessionOperation()         {}
+func (ListPermissions) sessionOperation()    {}
+func (AnswerPermission) sessionOperation()   {}
 
 func (ReadJournal) Name() string        { return "session/journal" }
 func (ListQueue) Name() string          { return "queue/list" }
@@ -328,6 +343,8 @@ func (BeginSignIn) Name() string        { return "sign-in/begin" }
 func (EndSignIn) Name() string          { return "sign-in/end" }
 func (ClientJoined) Name() string       { return "client/joined" }
 func (ClientLeft) Name() string         { return "client/left" }
+func (ListPermissions) Name() string    { return "permission/list" }
+func (AnswerPermission) Name() string   { return "permission/answer" }
 
 func (o ReadJournal) Validate() error {
 	if o.Before != 0 && o.After != (JournalCursor{}) {
@@ -414,7 +431,14 @@ func (o ClientJoined) Validate() error {
 	}
 	return validRefs(o.Client)
 }
-func (o ClientLeft) Validate() error { return validRefs(o.Client) }
+func (o ClientLeft) Validate() error    { return validRefs(o.Client) }
+func (ListPermissions) Validate() error { return nil }
+func (o AnswerPermission) Validate() error {
+	if len(o.Reason) > 4096 || !utf8.ValidString(o.Reason) {
+		return invalidOperation("the reason is too long or not text")
+	}
+	return validRefs(o.ID)
+}
 
 func invalidOperation(reason string) error { return fmt.Errorf("%w: %s", model.ErrInvalid, reason) }
 
@@ -519,6 +543,8 @@ var sessionOperations = func() map[string]sessionOperationSpec {
 	add(EndSignIn{}, inProject, once, done)
 	add(ClientJoined{}, inProject, repeatable, func(r SessionReply) bool { return r.Lease != nil })
 	add(ClientLeft{}, inProject, once, done)
+	add(ListPermissions{}, inProject, repeatable, func(r SessionReply) bool { return r.Permissions != nil })
+	add(AnswerPermission{}, inProject, once, done)
 	return specs
 }()
 
@@ -606,6 +632,8 @@ type SessionReply struct {
 	Command    *OwnerCommandResult `json:",omitempty"` // owner/command
 	SignIn     *SignInHandover     `json:",omitempty"` // sign-in/begin
 	Lease      *ClientLease        `json:",omitempty"` // client/joined
+
+	Permissions *PermissionList `json:",omitempty"` // permission/list
 }
 
 // SessionOutcome is how a request ended, for a repeated request. The host keeps
@@ -636,7 +664,7 @@ type JournalRecord struct {
 	At         time.Time
 	Turn       Ref    `json:",omitempty"`
 	State      string `json:",omitempty"` // queued, running, refused, interrupted
-	Kind       string `json:",omitempty"` // text, thinking, tool_use, tool_result, result, error, exit, plan
+	Kind       string `json:",omitempty"` // text, text_delta (a part of a text), tool_use, tool_result, result, error, exit, session (nothing to show), thinking, plan
 	Message    Ref    `json:",omitempty"`
 	Call       Ref    `json:",omitempty"` // the tool call
 	ParentCall Ref    `json:",omitempty"` // the tool call of the helper that made it
@@ -871,6 +899,40 @@ type SignInHandover struct {
 	Program   Ref
 	Arguments []Ref
 }
+
+// PermissionList is the permission requests that wait for the owner.
+type PermissionList struct{ Requests []PermissionRequest }
+
+// PermissionRequest is one tool call that an agent may not make without the
+// owner. Its technical details are never sent.
+type PermissionRequest struct {
+	ID Ref
+	// Session is the hosted conversation that asks, empty for a request that
+	// the Board holds.
+	Session  Ref `json:",omitempty"`
+	Provider Ref `json:",omitempty"`
+	Tool     string
+	Summary  Text
+	Run      Ref `json:",omitempty"`
+	// NeedsAnswers marks a request that asks the owner something. It can be
+	// refused here, but only answers sent to its conversation allow it.
+	NeedsAnswers bool                 `json:",omitempty"`
+	Questions    []PermissionQuestion `json:",omitempty"`
+}
+
+// PermissionQuestion is one question of such a request.
+type PermissionQuestion struct {
+	ID       Ref
+	Header   Text
+	Text     Text
+	Options  []PermissionOption
+	Multiple bool
+	FreeText bool
+	Secret   bool // the answer must not be shown
+}
+
+// PermissionOption is one possible answer.
+type PermissionOption struct{ Label, Description Text }
 
 // ClientLease says when the client must announce itself again.
 type ClientLease struct{ RenewBefore time.Time }

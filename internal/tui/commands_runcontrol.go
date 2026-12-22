@@ -12,7 +12,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/google/uuid"
 )
 
@@ -326,28 +328,90 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 			})
 		}
 	}
+	// Listed before anything below ends one, so the answer counts them.
+	workers := w.liveWorkers()
 	if w.executionClient == nil {
 		w.marshalStopFor(marshalStopByOwner)
 	}
 	w.cancelGovernedDispatches()
-	w.tmuxMu.Lock()
-	var workers []*activeTmuxAgent
-	for _, agent := range w.tmuxActiveWins {
-		if agent != nil && agent.role != "marshal-chat" && !agent.operatorSession() {
-			workers = append(workers, agent)
-		}
-	}
-	w.tmuxMu.Unlock()
-	for _, worker := range workers {
-		failures = errors.Join(failures, w.stopAgent(worker))
-	}
+	failures = errors.Join(failures, w.stopWorkers(ctx, workers))
 	if failures != nil {
 		return "", failures
 	}
 	if paused && !stopped && len(workers) == 0 {
 		return alreadyPausedAnswer, nil
 	}
+	if paused && !stopped && !w.stopsWorkers() {
+		return "The run is already paused, but a worker still runs in the Marshal that hosts this project. Stop it there.", nil
+	}
 	return "Stop requested. Worktrees, branches and hand-ins are kept.", nil
+}
+
+// liveWorker is one task worker whose process is proven to run now.
+type liveWorker struct {
+	app.NativeAgentRecord
+	hosted bool // this process's host runs it
+}
+
+// liveWorkers lists the task workers of this project that run now: the ones
+// the host in this process runs, then every recorded one whose exact process
+// is still there. A process ID used again by another program never matches.
+func (w *Workspace) liveWorkers() []liveWorker {
+	var out []liveWorker
+	if w.executionHost != nil {
+		for _, task := range w.executionHost.NativeTransport().Tasks() {
+			out = append(out, liveWorker{task.Record, true})
+		}
+	}
+	root := w.providerRoot()
+	if root == "" {
+		return out
+	}
+	// A record that cannot be read names no process that could be proven.
+	records, _ := app.WorkerAttempts(root)
+	for _, record := range records {
+		if record.Supervisor.PID <= 0 || record.Supervisor.Start == "" ||
+			slices.ContainsFunc(out, func(l liveWorker) bool { return l.Supervisor == record.Supervisor }) {
+			continue
+		}
+		if running, err := processgroup.RunningReference(record.Supervisor); err == nil && running {
+			out = append(out, liveWorker{record, false})
+		}
+	}
+	return out
+}
+
+// stopsWorkers reports whether this process may end the project's workers. A
+// terminal attached to another Marshal leaves them to that one.
+func (w *Workspace) stopsWorkers() bool {
+	return w.executionHost != nil || w.executionClient == nil && (w.runtime == nil || w.runtime.IsLifecycleOwner())
+}
+
+// stopWorkers ends the workers: a hosted one through its host, any other by
+// its recorded process, checked again right before the signal.
+func (w *Workspace) stopWorkers(ctx context.Context, workers []liveWorker) error {
+	if !w.stopsWorkers() {
+		return nil
+	}
+	var failures error
+	for _, worker := range workers {
+		if worker.hosted {
+			if found, err := w.executionHost.NativeTransport().StopTask(ctx, worker.ID); found || err != nil {
+				failures = errors.Join(failures, err)
+				continue
+			}
+		}
+		if worker.Supervisor.PID <= 0 || worker.Supervisor.Start == "" {
+			continue
+		}
+		if running, err := processgroup.RunningReference(worker.Supervisor); err == nil && !running {
+			continue
+		}
+		if err := driver.StopRecovered(worker.Supervisor); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("stop worker of %s: %w", worker.TaskID, err))
+		}
+	}
+	return failures
 }
 
 // alreadyPausedAnswer is Stop and Pause on a run that is paused with nothing

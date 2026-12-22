@@ -3082,7 +3082,7 @@ func (w *Workspace) runLineScanner(ctx context.Context, in io.Reader, out io.Wri
 		}
 		if line == "/quit" || line == "/exit" {
 			if w.quitWouldStopWork() {
-				fmt.Fprintln(out, leaveAfterWork)
+				fmt.Fprintln(out, leaveAfterRunning(w.runningManualSteps()))
 				continue
 			}
 			fmt.Fprintln(out, "Leaving the terminal.")

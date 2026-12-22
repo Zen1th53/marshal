@@ -136,9 +136,7 @@ func TestTakeoverViewedWorkerWinsAndAmbiguityRequiresAgent(t *testing.T) {
 func TestStopAllBusyLaneStopsRealWorker(t *testing.T) {
 	w := realTmuxWorkspace(t)
 	ctx := context.Background()
-	if _, err := w.runNativeAgentInTmux(ctx, nativeLaunchAutomated, "worker", "Worker", w.workDir, "/bin/sh", []string{"-c", "read answer"}, nil, nil, nil, nil, nil, nil, nil); err != nil {
-		t.Fatal(err)
-	}
+	_, done := recordedWorker(t, w.providerRoot(), "T01")
 	w.uiEvents = make(chan func(), 64)
 	w.commandBusy.Store(true)
 	w.runCommand(ctx, "/stop all")
@@ -152,11 +150,9 @@ func TestStopAllBusyLaneStopsRealWorker(t *testing.T) {
 				if !w.commandBusy.Load() {
 					t.Fatal("ordinary lane ownership lost")
 				}
-				waitFor(t, func() bool {
-					w.tmuxMu.Lock()
-					defer w.tmuxMu.Unlock()
-					return len(w.tmuxActiveWins) == 0
-				})
+				if !workerGone(done, 5*time.Second) {
+					t.Fatal("the worker still runs after Stop")
+				}
 				return
 			}
 		case <-deadline:

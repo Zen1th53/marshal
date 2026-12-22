@@ -188,6 +188,10 @@ func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPa
 	if d, ok := providerHomeDecision(w.providerHomeState()); ok {
 		found = append([]v2Decision{d}, found...)
 	}
+	// Not held back by a pause: a used-up account is often what paused the run.
+	if d, ok := w.codexAccountDecision(now); ok {
+		found = append(found, d)
+	}
 	chatAsked := w.boardChatAsked()
 	for _, g := range gates {
 		switch g.kind {
@@ -528,7 +532,7 @@ func fromYouCard(d *vm.Decision) bool {
 
 func (d v2Decision) fromYou() bool {
 	return len(d.card.Actions) > 0 && d.card.Actions[0].Key == "⏎/y" &&
-		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval || d.kind == decisionPlan || d.kind == decisionCrash || d.kind == decisionProviderHomes)
+		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval || d.kind == decisionPlan || d.kind == decisionCrash || d.kind == decisionProviderHomes || d.kind == decisionCodexAccount)
 }
 
 // Hash the complete displayed request. A canonical inbox label can be shared
