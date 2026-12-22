@@ -23806,8 +23806,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "f188c45e56dec1447f717af6f18f51ac7b0bde4c54b48882ac9ebb07c36a6206",
-      "bytes": 367971
+      "sha256": "bbc6fbded5f664288d0427562dcb1da91169fde1eeb2c66b24f603b78d4d816a",
+      "bytes": 368193
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -24001,23 +24001,23 @@
     },
     {
       "path": "internal/webboard/page/console-thread-find.js",
-      "sha256": "601a376407e90ff19d8469269ef4e6d8e5edf5ed66dd0d020b09a2764452d965",
-      "bytes": 4440
+      "sha256": "9bb8ff52eda71dbefd16f8e251e82d0a9e7e0eb201b09acfb15185ddb013c34b",
+      "bytes": 4460
     },
     {
       "path": "internal/webboard/page/console-thread-turn.js",
-      "sha256": "97ef6889fdee5337307bfada3f7405125f95ec5b01125d77d76ceb91d0dd3a3c",
-      "bytes": 5960
+      "sha256": "68f86c5cd47baa05601f11689a216f8c2007810563b12a574cbedd5a3d08ecaa",
+      "bytes": 6734
     },
     {
       "path": "internal/webboard/page/console-thread.css",
-      "sha256": "05fbd51dc79605084d19eef1fc975511b28227e576660c5f23bdc189ae34e4cf",
-      "bytes": 7145
+      "sha256": "943f4c39e6ecc2261e4d21e5fbd24fc7d35ca1c5fe389d3ca48a08a3efeeb7af",
+      "bytes": 8672
     },
     {
       "path": "internal/webboard/page/console-thread.js",
-      "sha256": "81db474a9766541ab5db671322a45ffd97a4585f0ba56d9c15c34ff99c173bed",
-      "bytes": 25336
+      "sha256": "5ddc2d09cdd313c87bcb6f8eedf4e789425b7f06408ace05fec81fac0051bb4d",
+      "bytes": 27782
     },
     {
       "path": "internal/webboard/page/index.html",
@@ -24191,8 +24191,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-conversation-mount.cjs",
-      "sha256": "6f46f7685cd829c8240d65cd95fcf809f30cb1b215647b224ea4c84d1d92d5db",
-      "bytes": 8360
+      "sha256": "7cf17686f6dd08dfbacadbfc5585602c592a40953a40992ae785b24aaef2da87",
+      "bytes": 8387
     },
     {
       "path": "internal/webboard/testdata/console-conversation.cjs",
@@ -24381,8 +24381,8 @@
     },
     {
       "path": "internal/webboard/testdata/synthetic_thread.cjs",
-      "sha256": "09699cf1e39a4ea783e780b7694cf3e5919ee272c5f3558a5e5c854f238521d2",
-      "bytes": 2571
+      "sha256": "f1984bad7e723431c1613edcd2bc312dcc5cea76e6502700db8dcbf481f03ea7",
+      "bytes": 2734
     },
     {
       "path": "internal/webboard/testdata/vitals.cjs",
