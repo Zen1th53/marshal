@@ -15526,8 +15526,8 @@
     },
     {
       "path": "internal/store/settings_intent.go",
-      "sha256": "46c1309203612d49859ef7254e8eeb210221c172ff394bd8c01476d3e629d67f",
-      "bytes": 15599
+      "sha256": "d24373ed4196820c0ceaadf8077e336b1380698dfae6bb9905ced0283e508ed5",
+      "bytes": 15532
     },
     {
       "path": "internal/store/settings_intent_test.go",
