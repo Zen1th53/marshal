@@ -19,7 +19,6 @@ const (
 // nothing, so after a restart the speed is unknown until a reply was measured.
 type journalSpeed struct {
 	generation uint64
-	model      string
 	replies    []replyUsage
 }
 
@@ -35,8 +34,8 @@ func (s *journalSpeed) follow(r control.JournalRecord) {
 	}
 	switch chattransport.EventKind(r.Kind) {
 	case chattransport.EventSession:
-		if r.Model != "" && r.Model != s.model {
-			s.model, s.replies = r.Model, nil
+		if r.OtherModel {
+			s.replies = nil
 		}
 	case chattransport.EventResult:
 		u := r.Usage

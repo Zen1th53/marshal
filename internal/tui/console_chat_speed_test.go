@@ -27,9 +27,9 @@ func TestSpeedOfAHostedConversation(t *testing.T) {
 	w.chat.mu.Unlock()
 	log := w.consoleThreadCurrent() // as the Console does
 	generation := uint64(1)
-	reply := func(model string, used *control.UsageReading) {
+	reply := func(other bool, used *control.UsageReading) {
 		h.add(control.JournalRecord{Generation: generation, Turn: "m1", State: "running", Text: "one"},
-			control.JournalRecord{Generation: generation, Kind: "session", Model: model},
+			control.JournalRecord{Generation: generation, Kind: "session", OtherModel: other},
 			control.JournalRecord{Generation: generation, Turn: "m1", Kind: "result", Usage: used})
 	}
 	want := func(what string, rate float64, replies int) {
@@ -49,23 +49,23 @@ func TestSpeedOfAHostedConversation(t *testing.T) {
 		}
 	}
 	tokens := int64(900)
-	reply("model-a", &control.UsageReading{OutputTokens: &tokens})
+	reply(false, &control.UsageReading{OutputTokens: &tokens})
 	want("a provider without a model time", 0, 0)
-	reply("model-a", usedBy(2000, 50*time.Second))
+	reply(false, usedBy(2000, 50*time.Second))
 	want("one reply", 40, 1)
-	reply("model-a", nil)
-	reply("model-a", usedBy(1000, 10*time.Second))
+	reply(false, nil)
+	reply(false, usedBy(1000, 10*time.Second))
 	want("two measured replies", 50, 2)
-	reply("model-b", nil)
+	reply(true, nil)
 	want("another model", 0, 0)
 	for range 11 {
-		reply("model-b", usedBy(300, 3*time.Second))
+		reply(false, usedBy(300, 3*time.Second))
 	}
 	want("many replies", 100, 10)
 	generation++
-	reply("model-b", nil)
+	reply(false, nil)
 	want("another process", 0, 0)
-	reply("model-b", usedBy(80, 2*time.Second))
+	reply(false, usedBy(80, 2*time.Second))
 	want("the new process", 40, 1)
 
 	// The next host continues the conversation. Its new process has said nothing
@@ -77,8 +77,8 @@ func TestSpeedOfAHostedConversation(t *testing.T) {
 	chatWaitFor(t, "the next host", func() bool { return log.place().HostEpoch == "two" })
 	want("a restart", 0, 0)
 	generation++
-	reply("model-b", nil)
+	reply(false, nil)
 	want("the first reply after a restart", 0, 0)
-	reply("model-b", usedBy(90, time.Second))
+	reply(false, usedBy(90, time.Second))
 	want("the second reply after a restart", 90, 1)
 }

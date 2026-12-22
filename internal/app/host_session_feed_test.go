@@ -84,7 +84,7 @@ func TestConversationIsReadFromTheJournal(t *testing.T) {
 		t.Fatalf("after a restart: %+v", again)
 	}
 	for i, r := range again.Records {
-		if old := all.Records[i]; r.Seq != uint64(i)+1 || r.Text != old.Text || r.Kind != old.Kind || r.State != old.State || r.Model != old.Model || !reflect.DeepEqual(r.Usage, old.Usage) {
+		if old := all.Records[i]; r.Seq != uint64(i)+1 || r.Text != old.Text || r.Kind != old.Kind || r.State != old.State || r.OtherModel != old.OtherModel || !reflect.DeepEqual(r.Usage, old.Usage) {
 			t.Fatalf("record %d was %+v and is %+v", i, old, r)
 		}
 	}

@@ -106,19 +106,18 @@ func runConsoleMetricsFixture(t *testing.T) {
 	}
 
 	// The host's journal has a reply of 84 tokens in 2s.
-	log := newConsoleThreadLog()
-	log.hosted = true
-	log.follow(control.JournalPage{Head: 1, Next: control.JournalCursor{HostEpoch: "one", Seq: 1},
-		Records: []control.JournalRecord{{Seq: 1, Generation: 1, Turn: "m1", Kind: "result", Usage: usedBy(84, 2*time.Second)}}})
-	consoleJournals.Lock()
-	consoleJournals.by[w] = &consoleJournal{id: "chat-1", log: log}
-	consoleJournals.Unlock()
+	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one", process: 1}
+	h.add(control.JournalRecord{Generation: 1, Turn: "m1", State: "running", Text: "one"},
+		control.JournalRecord{Generation: 1, Turn: "m1", Kind: "result", Usage: usedBy(84, 2*time.Second)})
+	w.executionClient = h
 	if _, err := w.selectTerminalView(t.Context(), "console"); err != nil {
 		t.Fatal(err)
 	}
 	w.terminal = NewTerminal(os.Stdin, os.Stdout)
 	w.uiEvents = make(chan func(), 64)
 	w.attachNativeChat(journalChat{newFakeChatTransport()}, root, nil, nil, nil, nil, "", false, "claude", "--model", "fixture-model-long")
+	log := w.consoleThreadCurrent()
+	chatWaitFor(t, "the journal", func() bool { return log.place().Seq == 2 })
 	w.refreshV2Marshal(t.Context(), w.v2ProbeInput(w.v2LiveChat()))
 	b := w.boardV2()
 	if rate := vm.ProjectConsole(b).Status.Rate; rate == nil || *rate != 42 {
