@@ -86,10 +86,7 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 // how many replies it covers; nil for a chat in a provider's own terminal and
 // for a provider that does not report its model time.
 func (w *Workspace) structuredChatRate() (*float64, int) {
-	w.tmuxMu.Lock()
-	a := w.tmuxActiveWins["marshal-chat"]
-	pane := a != nil && a.state != "done" && a.state != "failed"
-	w.tmuxMu.Unlock()
+	pane := w.chatInProviderPane()
 	w.chat.mu.Lock()
 	tr, provider := w.chat.tr, canonicalNeutralProvider(w.chat.provider)
 	w.chat.mu.Unlock()

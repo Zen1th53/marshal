@@ -151,6 +151,15 @@ func (w *Workspace) v2LiveChat() v2Chat {
 	return c
 }
 
+// chatInProviderPane reports whether the Marshal chat runs in the provider's
+// own terminal, as v2LiveChat decides it.
+func (w *Workspace) chatInProviderPane() bool {
+	w.tmuxMu.Lock()
+	defer w.tmuxMu.Unlock()
+	a := w.tmuxActiveWins["marshal-chat"]
+	return a != nil && a.state != "done" && a.state != "failed"
+}
+
 // v2MarshalSnapshot is the last probe, a copy of what verify said about
 // sign-in, and the models the provider CLIs reported. It starts a probe in
 // the background when the last one is old or read another chat; it never

@@ -17431,8 +17431,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_marshal.go",
-      "sha256": "bb2276fdc3da5ed058720124d4cb93753f771c28820500ddff5c77a13e78e53d",
-      "bytes": 37932
+      "sha256": "5632159b0b02ab959c59eb690314294668b02af2fdbb3ea118217330a4b690cd",
+      "bytes": 37827
     },
     {
       "path": "internal/tui/boardv2_collect_marshal_test.go",
@@ -17476,8 +17476,8 @@
     },
     {
       "path": "internal/tui/boardv2_marshal_state.go",
-      "sha256": "2233f3f2b47aa8078bbe7650dadc977a6fc5e111e9aed7d64e1be02290df575b",
-      "bytes": 15932
+      "sha256": "ee6c2034f24915fb6b3b42bf8896d1e46edee2afddb9b8c4bd1b161f651079b7",
+      "bytes": 16246
     },
     {
       "path": "internal/tui/boardv2_mouse.go",
