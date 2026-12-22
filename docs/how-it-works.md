@@ -148,13 +148,23 @@ command naming the task under review can wait for that review as described in
 The architecture sentence opens the review in the Architecture section when
 the draft is ready, as the button does. In the
 terminal the step is checked against what the buttons offer now, then runs as
-the typed command. A step the buttons do not offer (nothing to build, the plan
-not approved, a task in the wrong state) is refused in words and nothing
-starts. `it` means the one task the buttons offer for that step; if there are
-several, the reply lists them. Integrating, dropping, accepting without review
-and delivering are never done for `it`: name the task or the run. Whole short
-sentences only, and only in Manual: anything else, such as “tell claude: why
-did this fail?”, goes to the Marshal as before. In the default edition's Manual
+the typed command. When you name a task, `merge order-12` and
+`/marshal merge order-12` decide the same way: by that task alone, also while
+another task builds or is under review, and a refusal gives the command's own
+reason. Any other step the buttons do not offer (the plan not approved, no goal
+yet) is refused in words and nothing starts. `it` means the one task the buttons
+offer for that step; if there are several, the reply lists them. Integrating, dropping, accepting without review
+and delivering are never done for `it`: name the task or the run.
+
+You can put orders behind the goal: “Save the goal: a tide command. Make one
+task for it and build it.” saves only the goal, says so, and passes your message
+on to the Marshal for the rest. If Marshal cannot tell the goal from the orders,
+it saves nothing and the Marshal gets your message as you wrote it. If the
+project already has another goal, the message is refused with that reason and
+the orders are not sent.
+
+Otherwise Marshal takes whole short sentences only, and only in Manual: anything
+else, such as “tell claude: why did this fail?”, goes to the Marshal as before. In the default edition's Manual
 chat, the Marshal can still invoke steps such as `build` and `review`.
 Merge requires your own command. `/say`, `/msg` and `/handoff` are typed the
 same way in the Web chat box as in the terminal.
@@ -299,7 +309,9 @@ Edits to instruction, CI, policy or agent-settings files (`CLAUDE.md`,
 `AGENTS.md`, `.github/`, `.claude/` and the like), committed or not, never stop
 an order's build, merge or close in Manual. Review and `/marshal close` are optional.
 A Manual task review lets you merge, retry, build or review other tasks on either
-Board. A typed command for the task under review is saved against that run and
+Board. When a merge lands during a review, Marshal reviews that hand-in again on
+the merged work, so the review takes longer and its verdict is never about an
+older state. A typed command for the task under review is saved against that run and
 task. Both Boards show “waits for the review of order-N”. The saved command
 survives a restart and applies with the usual checks after the review. Only the
 owner's explicit command can authorize a saved merge. If Marshal stopped after
