@@ -223,6 +223,31 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	return line.String()
 }
 
+type statusPart struct {
+	text string
+	tone statusTone
+}
+
+// paintParts colors the parts of one segment and puts a space at both ends. A
+// space between two parts belongs to the one before it.
+func (v StatusView) paintParts(parts []statusPart) string {
+	parts = slices.DeleteFunc(parts, func(p statusPart) bool { return p.text == "" })
+	var line strings.Builder
+	for i, p := range parts {
+		text := p.text
+		if i == 0 {
+			text = " " + text
+		} else {
+			text = strings.TrimPrefix(text, " ")
+		}
+		if i == len(parts)-1 || strings.HasPrefix(parts[i+1].text, " ") {
+			text += " "
+		}
+		line.WriteString(v.paintStatus(text, p.tone, true))
+	}
+	return line.String()
+}
+
 // renderSegment adds color only after the whole plain segment fits.
 func (v StatusView) renderSegment(id, value string, m vm.Marshal, r statusReadings, resetTone vm.Tone) string {
 	paint := func(s string, tone statusTone) string { return v.paintStatus(s, tone, true) }
@@ -247,24 +272,22 @@ func (v StatusView) renderSegment(id, value string, m vm.Marshal, r statusReadin
 	case "host":
 		tone = statusWarn
 	case "branch":
-		line := paint(" "+r.branch, statusNormal) + paint(r.dirty, statusWarn)
+		parts := []statusPart{{r.branch, statusNormal}, {r.dirty, statusWarn}}
 		if value != r.branchText(true) {
-			line += paint(r.added, statusOK) + paint(r.removed, statusWarn) + paint(r.pull, statusAccent)
+			parts = append(parts, statusPart{r.added, statusOK}, statusPart{r.removed, statusWarn}, statusPart{r.pull, statusAccent})
 		}
-		return line + paint(" ", statusNormal)
+		return v.paintParts(parts)
 	case "task":
 		done, remaining := v.glyph("█", "#"), v.glyph("░", "-")
-		workers := ""
+		workers := statusPart{tone: statusWarn}
 		if r.atCap && r.workers != "" && strings.HasSuffix(value, r.workers) {
-			value = strings.TrimSuffix(value, r.workers)
-			workers = paint(r.workers, statusWarn)
+			value, workers.text = strings.TrimSuffix(value, r.workers), r.workers
 		}
 		if i := strings.IndexAny(value, done+remaining); i >= 0 {
 			rest := strings.TrimLeft(value[i:], done)
-			return paint(" "+value[:i], statusNormal) +
-				paint(value[i:len(value)-len(rest)], statusAccent) + paint(rest, statusMuted) + workers + paint(" ", statusMuted)
+			return v.paintParts([]statusPart{{value[:i], statusNormal}, {value[i : len(value)-len(rest)], statusAccent}, {rest, statusMuted}, workers})
 		}
-		return paint(" "+value, tone) + workers + paint(" ", tone)
+		return v.paintParts([]statusPart{{value, tone}, workers})
 	case "ctx":
 		bar := v.glyph("━", "-")
 		pct := strings.Trim(value, bar)
