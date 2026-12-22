@@ -166,8 +166,8 @@
     },
     {
       "path": "README.md",
-      "sha256": "33d14f2d297fcef8a0accb7a278d679a833d97c5cab485efc6007bc0e66e5464",
-      "bytes": 27383
+      "sha256": "e723c436e06a953f98b3e93d30c7198bc4bb403135fa469c242e9eed1d6d9d97",
+      "bytes": 27387
     },
     {
       "path": "RUNTIME-VERSION.yaml",
@@ -586,8 +586,8 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "44d18d73c01b41982164cb4884423378546ab526c9ae113fd280e84d7b3b0a8e",
-      "bytes": 7884
+      "sha256": "7a1ce6ad93b14f8d1be23d765161a384ea5d93bd24a754d2549690fe8d85cfba",
+      "bytes": 7967
     },
     {
       "path": "docs/legal/AI-CONTRIBUTION-POLICY.md",
