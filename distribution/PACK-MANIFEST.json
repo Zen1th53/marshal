@@ -10996,13 +10996,13 @@
     },
     {
       "path": "internal/marshal/worker_grants.go",
-      "sha256": "1dc6ff175447c800b7f8ca6c7700da0776371021a40fe333fa150af8aab03381",
-      "bytes": 4828
+      "sha256": "3b041083f394d9cf3a199b13dec583cf6aaf4b2756cf35d2b2feec8fe544eb12",
+      "bytes": 5042
     },
     {
       "path": "internal/marshal/worker_grants_test.go",
-      "sha256": "2b7e3f17398c50125256cb8e54b386e1c981a65308093c5e0da4f1c74747d065",
-      "bytes": 1251
+      "sha256": "166f46b6b8f2d974d11bd7074f87f80acb60b5d96d43dec01bea8dab439be128",
+      "bytes": 1677
     },
     {
       "path": "internal/marshal/worker_test_display.go",
@@ -20091,8 +20091,8 @@
     },
     {
       "path": "internal/tui/settings_authority_test.go",
-      "sha256": "d3afedcbce8fdd3bd8d70edcb6c8bbba52841e92ebf6d8ad14058952c6694948",
-      "bytes": 2879
+      "sha256": "d493a10bf7a1cb28f30ccfe1a61c7684e0c0ce64975b2719a442f39aad954154",
+      "bytes": 3044
     },
     {
       "path": "internal/tui/settings_default.go",
