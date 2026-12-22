@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/cloud"
 	"github.com/Zen1th53/marshal/internal/crashsend"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
@@ -250,5 +251,40 @@ func TestCrashPromptUsesOnlyCurrentFailure(t *testing.T) {
 	c.askCrashReports(t.Context(), sender, rec.ID)
 	if !strings.Contains(out.String(), rec.ID) {
 		t.Fatalf("did not ask about this failure: %s", &out)
+	}
+}
+
+// The session Marshal ran in is closed after Marshal itself has ended, so the
+// rules file of a Codex session in it is removed here.
+func TestControlCentreExitRemovesCodexRule(t *testing.T) {
+	root := t.TempDir()
+	ended := exec.Command("true")
+	if err := ended.Run(); err != nil {
+		t.Fatal(err)
+	}
+	rules := filepath.Join(root, ".codex", "rules")
+	if err := os.MkdirAll(rules, 0700); err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(rules, "default.rules")
+	left := filepath.Join(rules, "marshal-session-1.rules")
+	for path, text := range map[string]string{
+		own: "# mine\n",
+		left: fmt.Sprintf("# Written by Marshal for one Codex session and removed when it ends.\n# marshal-pid=%d folders=0\n%s",
+			ended.Process.Pid, marshal.CodexRootDenyRule()),
+	} {
+		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &command{stdout: io.Discard, stderr: io.Discard}
+	if err := c.controlCentreExit(root, "", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Fatalf("the ended session's rules file is still there: %v", err)
+	}
+	if data, err := os.ReadFile(own); err != nil || string(data) != "# mine\n" {
+		t.Fatalf("owner's rules file: %q, %v", data, err)
 	}
 }

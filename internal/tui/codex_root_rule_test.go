@@ -9,7 +9,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
@@ -352,6 +354,69 @@ func TestCodexRuleFollowsTmuxSession(t *testing.T) {
 	<-a.doneChan
 	cleanupMarshalMCP(a.briefingDir)
 	ruleGone(t, filepath.Join(w.workDir, ".codex"))
+}
+
+// A chat that cannot be taken over is closed, and its rule goes with it.
+func TestCodexRuleGoesWithRetiredChat(t *testing.T) {
+	w := realTmuxWorkspace(t)
+	t.Setenv("CODEX_HOME", t.TempDir())
+	if err := saveChatBinding(w.workDir, chatBinding{Provider: "codex", Binary: "/bin/true"}); err != nil {
+		t.Fatal(err)
+	}
+	recordedCodexRule(t, w, "marshal-chat")
+	w.recoverSurvivingWorkers(w.workDir)
+	w.tmuxMu.Lock()
+	adopted := w.tmuxActiveWins["marshal-chat"]
+	w.tmuxMu.Unlock()
+	if adopted != nil {
+		adopted.cancel()
+		t.Fatal("the chat was adopted")
+	}
+	ruleGone(t, filepath.Join(w.workDir, ".codex"))
+}
+
+// With a shared execution host quitting leaves the chat open. Its rule stays
+// as long as the chat does and goes when the control centre's session ends.
+func TestCodexRuleStaysWithHostChat(t *testing.T) {
+	w := realTmuxWorkspace(t)
+	t.Setenv("CODEX_HOME", t.TempDir())
+	w.executionHost = &app.ExecutionHost{}
+	path, agent := recordedCodexRule(t, w, "marshal-chat")
+	w.tmuxMu.Lock()
+	w.tmuxActiveWins["marshal-chat"] = agent
+	w.tmuxMu.Unlock()
+	if err := w.stopWorkspaceTmuxChat(); err != nil {
+		t.Fatal(err)
+	}
+	sweepCodexRules(w.workDir)
+	if _, _, exact, ok := readCodexRule(path); !ok || !exact {
+		t.Fatal("the open chat lost its rule")
+	}
+	w.tmuxMu.Lock()
+	delete(w.tmuxActiveWins, "marshal-chat")
+	w.tmuxMu.Unlock()
+	if err := tmux.KillPane(t.Context(), agent.paneID); err != nil {
+		t.Fatal(err)
+	}
+	RemoveEndedCodexRules(w.workDir)
+	ruleGone(t, filepath.Join(w.workDir, ".codex"))
+}
+
+// recordedCodexRule leaves what an earlier Marshal leaves: a running pane, its
+// record and its rules file.
+func recordedCodexRule(t *testing.T, w *Workspace, id string) (string, *activeTmuxAgent) {
+	t.Helper()
+	panes, err := tmux.ListPanes(t.Context(), w.tmuxSession)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(w.workDir, ".codex", "rules", codexRulePrefix+"1.rules")
+	ruleWrite(t, path, fmt.Sprintf("%s# marshal-pid=%d folders=2\n%s", codexRuleMarker, deadPID(t), marshal.CodexRootDenyRule()))
+	agent := &activeTmuxAgent{id: id, role: id, provider: "codex", paneID: panes[0].PaneID, pid: panes[0].PID, window: statepath.Name, briefingDir: &briefingDir{codexRule: path}}
+	if err := saveAgentRecord(w.workDir, w.tmuxSession, agent); err != nil {
+		t.Fatal(err)
+	}
+	return path, agent
 }
 
 func TestCodexSessionReopenedKeepsOneRule(t *testing.T) {

@@ -312,6 +312,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 				decision := w.enforceMarshalLaunchConfinementFor(agentCtx, surfaceWorkspaceNativeReattach, agent.provider, projectRoot, policy)
 				if !decision.Allowed || decision.ToolOnlyFallback || decision.Mechanism == confinementOSBwrap {
 					_ = tmux.KillPane(agentCtx, agent.paneID)
+					agent.briefingDir.remove()
 					cancel()
 					w.RecordActivity("Previous chat retired; a confined launch is required.")
 					continue
@@ -320,6 +321,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			saved = loadChatBinding(projectRoot)
 			if !saved.chatBindingCurrent(agent.provider, policy) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
+				agent.briefingDir.remove()
 				cancel()
 				w.RecordActivity("The previous chat was closed. Its replacement opens with the current work mode.")
 				continue
@@ -327,6 +329,7 @@ func (w *Workspace) recoverSurvivingWorkers(projectRoot string) {
 			checked, checkErr := confineMarshalChatFor(agent.provider, projectRoot, slices.Clone(saved.Args), policy)
 			if checkErr != nil || !slices.Equal(checked, saved.Args) {
 				_ = tmux.KillPane(agentCtx, agent.paneID)
+				agent.briefingDir.remove()
 				cancel()
 				w.RecordActivity("Previous chat retired; current read-only settings are required.")
 				continue

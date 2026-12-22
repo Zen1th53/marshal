@@ -230,6 +230,17 @@ func sweepCodexRules(root string) {
 	}
 }
 
+// RemoveEndedCodexRules sweeps after the control centre's session was closed.
+// Sessions that session held can outlast Marshal by a moment, so they get one.
+func RemoveEndedCodexRules(root string) {
+	for end := time.Now().Add(time.Second); ; time.Sleep(50 * time.Millisecond) {
+		sweepCodexRules(root)
+		if len(codexRuleFiles(root)) == 0 || time.Now().After(end) {
+			return
+		}
+	}
+}
+
 func globEscape(path string) string {
 	return regexp.MustCompile(`[\\*?\[]`).ReplaceAllString(path, `\$0`)
 }
