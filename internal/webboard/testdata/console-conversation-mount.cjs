@@ -52,6 +52,7 @@ function page(hash) {
     Object.assign(Element.prototype, {
       value: "",
       removeAttribute(name) { delete this.attrs[name]; },
+      removeEventListener(name) { delete this.events[name]; },
       addEventListener(name, fn) {
         const prev = this.events[name];
         this.events[name] = event => { prev?.(event); fn(event); };
@@ -98,7 +99,7 @@ function page(hash) {
     show() { env.onFrame(JSON.stringify(frame)); },
     input() { return dock.querySelector("textarea"); },
     async load() {
-      assert.deepEqual(scripts.map(s => s.src).sort(), ["/console-composer.js", "/console-conversation.js", "/console-thread.js"]);
+      assert.deepEqual(scripts.map(s => s.src).sort(), ["/console-composer.js", "/console-conversation.js", "/console-marks.js", "/console-thread.js"]);
       for (const script of scripts) {
         vm.runInContext(read(script.src.slice(1)), env);
         script.onload();
@@ -155,7 +156,7 @@ test("only Console mounts the current conversation, with no late mount or global
   assert.equal(p.history.children.length + p.dock.children.length, 0);
   assert.ok(p.env.observers.every(o => o.disconnected));
   assert.deepEqual(p.listeners, initial);
-  assert.equal(p.scripts.length, 3);
+  assert.equal(p.scripts.length, 4);
   p.go("#console");
   p.env.window.dispatchEvent(new Event("pagehide"));
   p.show();

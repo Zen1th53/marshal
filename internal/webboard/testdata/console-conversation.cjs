@@ -24,7 +24,7 @@ function fixtures() {
 }
 const [legacy, manual, auto] = process.argv.includes("--frames") ? JSON.parse(fs.readFileSync(0, "utf8")) : fixtures();
 
-function board() {
+function board(say) {
   const storage = new Map([["marshal-board-session", "fixture"]]);
   const posts = [], reads = [], requests = [], timers = [];
   const state = {posts, reads, requests, storage, timers, now: 0, frame: manual};
@@ -32,7 +32,7 @@ function board() {
     return {status: value ? 200 : 204, ok: true, json: async () => value, text: async () => JSON.stringify(value)};
   }
   const env = vm.createContext({
-    assert, performance, URLSearchParams, crypto: require("node:crypto").webcrypto,
+    say, assert, performance, URLSearchParams, crypto: require("node:crypto").webcrypto,
     window: {addEventListener() {}}, location: {hash: "#console", search: ""},
     Date: class extends Date { static now() { return state.now; } }, clearInterval: () => timers.pop(),
     setInterval: () => timers.push("interval"), setTimeout: () => timers.push("timeout"), clearTimeout() {},
@@ -88,7 +88,7 @@ function board() {
   // capability lookup, persistence and receipt reader. Only replace shell paint.
   vm.runInContext(page("app.js").replace(/\}\)\(\);\s*$/, `
     const api = mountConsoleConversation(historySlot, dockSlot, {
-      composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
+      say: globalThis.say, composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
       settingPost, settingReceipt, settingSubmitted, rememberSetting, savedSetting,
       forgetSetting, saveInterruptedReceipt, receiptMessage
     });
@@ -115,6 +115,17 @@ function board() {
     }
   });
 }
+
+test("Auto sends the first sentence through say before a run exists", async () => {
+  const sent = [];
+  const b = board(async text => { sent.push(text); return {accepted: true}; });
+  b.show({v: 1, console: {mode: "auto"}, settingsActions: {projectId: "project"}, act: {tokens: {say: "fixture"}}});
+  b.edit("Make a greeting file.");
+  b.key("Enter");
+  await settle();
+  assert.deepEqual(sent, ["Make a greeting file."]);
+  assert.equal(b.input().value, "");
+});
 
 test("only masked replay populates the log, with one editor and pinned scroll intent across reconnect", () => {
   const b = board();

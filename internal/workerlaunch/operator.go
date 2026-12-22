@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 )
 
 // Credential holds the account secret. Governed builds also require proven
@@ -167,13 +169,15 @@ func operatorSocketNeedsFallback(credDir string) bool {
 }
 
 func operatorSocketFallbackCandidates() []string {
-	uid := os.Geteuid()
+	if isolatedhome.On() {
+		return []string{stableOperatorDir()}
+	}
 	var candidates []string
 	if x := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(x) {
 		candidates = append(candidates, filepath.Join(x, "marshal-operator"))
 	}
 	if tmp := os.TempDir(); filepath.IsAbs(tmp) {
-		candidates = append(candidates, filepath.Join(tmp, fmt.Sprintf("marshal-operator-%d", uid)))
+		candidates = append(candidates, filepath.Join(tmp, operatorDirName()))
 	}
 	candidates = append(candidates, stableOperatorDir())
 	seen := map[string]bool{}
@@ -198,10 +202,12 @@ func canonicalPath(path string) string {
 	return filepath.Clean(path)
 }
 
+// operatorSocketFallbackDirectories lists what workers are kept away from. In
+// an isolated run that includes the folder of the user's own Marshal.
 func operatorSocketFallbackDirectories() []string {
 	seen := map[string]bool{}
 	var result []string
-	for _, dir := range operatorSocketFallbackCandidates() {
+	for _, dir := range append(operatorSocketFallbackCandidates(), filepath.Join("/tmp", operatorDirName())) {
 		canonical := canonicalPath(dir)
 		if filepath.IsAbs(canonical) && !seen[canonical] {
 			seen[canonical] = true
@@ -212,6 +218,9 @@ func operatorSocketFallbackDirectories() []string {
 }
 
 func ensureOperatorSocketFallbackDir() (string, error) {
+	if _, err := isolatedhome.Prepare("/tmp"); err != nil {
+		return "", err
+	}
 	for _, dir := range operatorSocketFallbackCandidates() {
 		if len(filepath.Join(dir, fallbackOperatorSocketPlaceholder)) > maxOperatorSocketPath {
 			continue

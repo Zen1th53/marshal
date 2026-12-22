@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 const read = name => fs.readFileSync('page/' + name, 'utf8');
-const source = read('console-logs.js');
+const source = read('console-logs.js').replace('import "./console-marks.js";', read('console-marks.js'));
 const moduleReady = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 
 // Model native buttons and a clamped scrollport. Fixed heights make jumps
@@ -92,7 +92,7 @@ test('wire frame uses each source, folded counts, and only observed metadata', a
     tasks: [{ id: 'T1', manualAttempts: [{ started: at(0), stage: 'build', phase: 'started' }] }]
   };
   const v = await mount(f);
-  assert.deepEqual(messages(v), ['read plan', 'worker-1 · quiet', 'build · started', 'retry ×2']);
+  assert.deepEqual(messages(v), ['read plan', 'worker-1 · quiet', '● running · build · started', 'retry ×2']);
   assert.deepEqual(v.all('cl-origin').map(n => n.textContent), ['tool', 'worker', 'run', 'event']);
   assert.equal(v.all('cl-branch').length, 0);
   assert.equal(v.all('time').at(-1).textContent, '12:01:00');
@@ -106,7 +106,7 @@ test('wire frame uses each source, folded counts, and only observed metadata', a
   assert.ok(!v.host.textContent.includes('read plan'));
   v.update({ ...f, steps: { items: [{ at: at(62), kind: 'check', text: 'check plan' }] },
     lanes: { items: [{ name: 'worker-1', task: 'T2', signal: { at: at(61), state: 'live' } }] } });
-  assert.deepEqual(messages(v), ['build · started', 'retry ×2']);
+  assert.deepEqual(messages(v), ['● running · build · started', 'retry ×2']);
   v.all('cl-source')[1].press();
   v.all('cl-source')[2].press();
   assert.deepEqual(messages(v).slice(-2), ['worker-1 · live', 'check plan']);

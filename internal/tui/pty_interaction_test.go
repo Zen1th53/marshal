@@ -66,6 +66,16 @@ func vtScreen(raw string, rows, cols int) []string {
 			i = j + 1
 			continue
 		}
+		// A title or another command to the terminal is not on the screen.
+		if runes[i] == '\x1b' && i+1 < len(runes) && runes[i+1] == ']' {
+			for i += 2; i < len(runes) && runes[i] != '\a' && runes[i] != '\x1b'; i++ {
+			}
+			if i < len(runes) && runes[i] == '\x1b' {
+				i++ // ESC \ ends it too
+			}
+			i++
+			continue
+		}
 
 		switch runes[i] {
 		case '\r':

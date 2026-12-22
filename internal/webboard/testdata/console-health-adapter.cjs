@@ -7,7 +7,7 @@ const vm = require("node:vm");
 
 const cfg = JSON.parse(process.argv[2]);
 const dataURL = text => "data:text/javascript;base64," + Buffer.from(text).toString("base64");
-const component = fs.readFileSync("page/console-health.js", "utf8");
+const component = fs.readFileSync("page/console-health.js", "utf8").replace('import "./console-marks.js";', fs.readFileSync("page/console-marks.js", "utf8"));
 const adapterSource = fs.readFileSync("page/console-health-adapter.js", "utf8");
 assert.ok(adapterSource.includes('from "./console-health.js"'));
 assert.doesNotMatch(adapterSource, /fetch\(|setInterval|setTimeout|addEventListener|localStorage|console\.log/);
@@ -149,7 +149,7 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     // The clock passes the reset: the old figure is no longer used, and the
     // account waits for a new reading instead of counting as free again.
     pane.tick(now + 11 * 60000);
-    assert.match(accounts[0].textContent, /Unknown: awaiting new reading/);
+    assert.match(accounts[0].textContent, /\? unknown: awaiting new reading/);
     assert.match(accounts[0].textContent, /Reset passed/);
     assert.doesNotMatch(accounts[0].textContent, /out of limit|100% left|usable|Has room now|Resets next|% used/);
     // An hour without an answer: every reading is old, and says so.
