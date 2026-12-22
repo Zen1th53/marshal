@@ -199,6 +199,22 @@ func TestEachAttemptIsAnnouncedOnceAcrossARestart(t *testing.T) {
 // /stop ends every worker by its process, keeps what it printed, and the same
 // task can be started again.
 func TestStopEndsWorkersByTheirProcess(t *testing.T) {
+	t.Run("all workers", func(t *testing.T) {
+		stopEndsWorkers(t, func(w *Workspace) error {
+			if text := w.StopAllWorkers(t.Context()); !strings.Contains(text, "Stopped all") {
+				return errors.New(text)
+			}
+			return nil
+		})
+	})
+	t.Run("the run", func(t *testing.T) {
+		stopEndsWorkers(t, func(w *Workspace) error {
+			return w.stopWorkers(t.Context(), w.liveWorkers())
+		})
+	})
+}
+
+func stopEndsWorkers(t *testing.T, stop func(*Workspace) error) {
 	w := workerWorkspace(t)
 	d := workerDriver(w, shellWorker("echo synthetic output of $1; sleep 60"))
 	handles := map[string]*driver.Handle{}
@@ -218,8 +234,8 @@ func TestStopEndsWorkersByTheirProcess(t *testing.T) {
 	if refs["first"] == refs["second"] {
 		t.Fatal("two workers share one process")
 	}
-	if text := w.StopAllWorkers(t.Context()); !strings.Contains(text, "Stopped all") {
-		t.Fatal(text)
+	if err := stop(w); err != nil {
+		t.Fatal(err)
 	}
 	for run, h := range handles {
 		_, _ = d.Wait(t.Context(), h)

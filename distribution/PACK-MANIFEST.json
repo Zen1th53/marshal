@@ -18826,8 +18826,8 @@
     },
     {
       "path": "internal/tui/commands_runcontrol.go",
-      "sha256": "b8e08b73fdadcee823fafd83f23a2b54e4fd2bce408e3dab400eaa801ea12278",
-      "bytes": 31488
+      "sha256": "50f727a3cc4c403267fa310768e56b75ddf532118a488d7aa6731b83b932cac2",
+      "bytes": 31476
     },
     {
       "path": "internal/tui/commands_status_run_test.go",
@@ -22816,8 +22816,8 @@
     },
     {
       "path": "internal/tui/worker_transport_test.go",
-      "sha256": "22c4a274fb1bdbbbf62faacb5beafc6c11b4642b9d8449fc2701e7c4ac8b0845",
-      "bytes": 18105
+      "sha256": "43b8f68b37c8e83551255ae10e8149a92f86f624d39ed35e29fd68f3432c6e52",
+      "bytes": 18505
     },
     {
       "path": "internal/tui/workspace.go",
