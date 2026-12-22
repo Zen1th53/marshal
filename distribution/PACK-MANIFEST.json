@@ -17731,13 +17731,13 @@
     },
     {
       "path": "internal/tui/board_attention.go",
-      "sha256": "35f72b441c7d9872d491eb3a8e37d271e43a17005ad29f1ce62cff5c89177b44",
-      "bytes": 6545
+      "sha256": "7ebeaebbfa1f17761a6282a6bb6468b081bb3050571c4b5e3f3475cfedda9cea",
+      "bytes": 7630
     },
     {
       "path": "internal/tui/board_attention_test.go",
-      "sha256": "4ce9556e7b2abd51b588826d71d343e2965c0bfe4a844e58bc3e7f1d9112000b",
-      "bytes": 9265
+      "sha256": "f82161fd8b70b8010d08ce00bd1c8e42166edf9ffad2e3a1e37a10cf94238a32",
+      "bytes": 9303
     },
     {
       "path": "internal/tui/board_bench_test.go",
@@ -21275,6 +21275,16 @@
       "bytes": 11601
     },
     {
+      "path": "internal/tui/program_status.go",
+      "sha256": "eac267aa963f9b4db073a8c9cad48b789833f04d169d830a29292fe0193a4164",
+      "bytes": 8885
+    },
+    {
+      "path": "internal/tui/program_status_test.go",
+      "sha256": "c7f80e0ee7977055c8647e2c93e1b75d5285f92cf68ad145e6ff92b19be192c1",
+      "bytes": 1661
+    },
+    {
       "path": "internal/tui/project_contract_authority_extreme_test.go",
       "sha256": "558a426e490bf586de95651640d54e579ae39510aca4b0e24c213facc1a35f4c",
       "bytes": 2748
@@ -21581,8 +21591,8 @@
     },
     {
       "path": "internal/tui/pty_interaction_test.go",
-      "sha256": "1f15407df0f328a0348229aef9ce3092c6a2fb94638effb82f8856961e5c8eb0",
-      "bytes": 13974
+      "sha256": "54dfcb0ef2de1a7fd541dec6c37ede284a3d491243e0b52bef7593f7e0d57b48",
+      "bytes": 14297
     },
     {
       "path": "internal/tui/pty_patience_race_test.go",
@@ -21616,8 +21626,8 @@
     },
     {
       "path": "internal/tui/quit_ask.go",
-      "sha256": "4bed100d426985b02756f3dd1b5b7250a2f3a82eaa32631020c28f711ec6def3",
-      "bytes": 11938
+      "sha256": "03db3d13adedc5d35898bac6812c5f6f4032ec0dcc20961f2e9df231811f8249",
+      "bytes": 11721
     },
     {
       "path": "internal/tui/quit_ask_test.go",
@@ -21981,8 +21991,8 @@
     },
     {
       "path": "internal/tui/terminal.go",
-      "sha256": "3a30046b3b3bd86b888603a0546be32be796d137736103e01bd36cb92b0e04e5",
-      "bytes": 28226
+      "sha256": "56024ef39fef6467de212bcc7270ebe014ad69d037a017eb091b1cd4d72bfc1b",
+      "bytes": 28396
     },
     {
       "path": "internal/tui/terminal_findings_test.go",
@@ -23011,8 +23021,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "ef5209c47a8ec382d9062841cdb41b8080f2c4bb804bd63a1c9480a179212968",
-      "bytes": 112005
+      "sha256": "dacf36d9ef19ecb9d509aaa27871f05b923ffa584486d43372a6c3665a0aa96b",
+      "bytes": 111918
     },
     {
       "path": "internal/tui/workspace_activity.go",

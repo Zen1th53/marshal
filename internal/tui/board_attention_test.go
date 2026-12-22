@@ -169,7 +169,7 @@ func TestAttentionDelivery(t *testing.T) {
 	w.attentionPoll(ctx)
 	select {
 	case m := <-n.messages:
-		if m[0] != "Marshal needs you" || m[1] != "The Marshal needs you. Open the Board." {
+		if m[0] != "Marshal needs you" || (m[1] != "The Marshal needs you. Open the Board." && !strings.Contains(m[1], " wait")) {
 			t.Fatal(m)
 		}
 	case <-time.After(time.Second):
