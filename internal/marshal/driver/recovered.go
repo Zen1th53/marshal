@@ -31,7 +31,8 @@ func StopRecovered(ref processgroup.Reference) error { return processgroup.StopR
 //
 //	attempts/<hash of run and task>/<number>-<start in ms>-<provider>
 //
-// The files are private and not masked. Only LastAttempt reads them.
+// The files are private, and secrets and e-mail addresses are masked before they
+// are written (see savedText). Paths are as printed: LastAttempt needs them.
 const attemptsDir = "attempts"
 
 // attemptGroup is the folder of all attempts of req's task, or "" when req
@@ -89,9 +90,10 @@ func listAttempts(group string) ([]attemptName, error) {
 // attemptRecorder keeps one worker's output on disk while it runs. A nil
 // recorder records nothing. Recording never stops or fails the worker.
 type attemptRecorder struct {
-	log    *workerlog.Attempt
-	dir    string
-	report func()
+	log            *workerlog.Attempt
+	stdout, stderr *savedText
+	dir            string
+	report         func()
 }
 
 // recordAttempt starts the record of the worker about to start for req.
@@ -123,7 +125,7 @@ func recordAttempt(provider string, req Request) *attemptRecorder {
 		dir := filepath.Join(group, next.String())
 		log, err := workerlog.Create(dir, workerlog.Limits{Head: maxStream, Record: maxTerminalRecord, Stderr: maxOutput})
 		if err == nil {
-			return &attemptRecorder{log: log, dir: dir, report: report}
+			return &attemptRecorder{log: log, stdout: newSavedText(log.Stdout()), stderr: newSavedText(log.Stderr()), dir: dir, report: report}
 		}
 		if !errors.Is(err, fs.ErrExist) {
 			break
@@ -139,7 +141,13 @@ func (a *attemptRecorder) tee(stdout, stderr io.Writer) (io.Writer, io.Writer) {
 	if a == nil {
 		return stdout, stderr
 	}
-	return io.MultiWriter(a.log.Stdout(), stdout), io.MultiWriter(a.log.Stderr(), stderr)
+	return io.MultiWriter(a.stdout, stdout), io.MultiWriter(a.stderr, stderr)
+}
+
+// flush waits until all output so far is masked and written.
+func (a *attemptRecorder) flush() {
+	a.stdout.end()
+	a.stderr.end()
 }
 
 // finish stores the exit code and the final record of a worker that ended by itself.
@@ -147,6 +155,7 @@ func (a *attemptRecorder) finish(exitCode int) {
 	if a == nil {
 		return
 	}
+	a.flush()
 	err := a.log.Finish(exitCode)
 	failed := err != nil
 	if errors.Is(err, workerlog.ErrNotStored) {
@@ -164,6 +173,7 @@ func (a *attemptRecorder) finish(exitCode int) {
 // it can never be read back as finished work.
 func (a *attemptRecorder) close() {
 	if a != nil {
+		a.flush()
 		_ = a.log.Close()
 	}
 }
@@ -172,6 +182,7 @@ func (a *attemptRecorder) close() {
 // stand in front of the task's last real attempt.
 func (a *attemptRecorder) discard() {
 	if a != nil {
+		a.flush()
 		_ = a.log.Close()
 		_ = os.RemoveAll(a.dir)
 	}

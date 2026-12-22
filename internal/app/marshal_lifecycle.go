@@ -107,6 +107,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if i < 0 {
 		return MarshalDispatch{}, model.ErrNotFound
 	}
+	release, err := s.claimTask(runID, run.Tasks[i])
+	if err != nil {
+		return MarshalDispatch{}, err
+	}
+	defer release()
 	ownerRebuild := rebuildBy != ""
 	interruptedRetry := run.Tasks[i].InterruptedRetry != 0
 	automaticRetry := interruptedRetry || isExtremeBuild && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual &&
@@ -2529,6 +2534,11 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 	if err != nil {
 		return err
 	}
+	if i := taskIndex(run, taskID); i >= 0 {
+		if err = s.OwnerConversationOn(runID, run.Tasks[i]); err != nil {
+			return err
+		}
+	}
 	if err = unfinishedMarshalOperation(run); err != nil {
 		return err
 	}
@@ -4093,6 +4103,9 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 	}
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
+		return run, err
+	}
+	if err := s.OwnerConversationIn(runID, run); err != nil {
 		return run, err
 	}
 	if err := run.ValidateReviewPolicy(); err != nil {
