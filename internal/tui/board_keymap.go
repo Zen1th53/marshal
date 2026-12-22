@@ -946,7 +946,7 @@ func (w *Workspace) consoleFirstUseInput(event KeyEvent) bool {
 
 func (w *Workspace) focusedConsoleAttention(event KeyEvent) *consoleAttention {
 	c := w.consoleMount
-	if c == nil || !c.focused || !c.keys || c.editor.Open || event.settled || w.typing.settle != nil ||
+	if c == nil || !c.focused || !c.keys || c.editor.Open || c.delivery.open || event.settled || w.typing.settle != nil ||
 		c != w.homeConsoleStatus() || !w.consoleAttentionFree() {
 		return nil
 	}

@@ -1413,6 +1413,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	if w.ignoreRepeatedYes(event) {
 		return false
 	}
+	// The text of a waiting message is typed as fast as any other, and none
+	// of it answers a card.
+	if c := w.consoleMount; c != nil && c.delivery.editor != nil && w.consoleDeliveryKey(event) {
+		w.renderFullView()
+		return false
+	}
 	// An armed inbox may own a typed ID or return note, including paste.
 	// Otherwise keep the Board typing guard and bind decisions before
 	// holdBoardKey can replay a delayed key on a replacement request.

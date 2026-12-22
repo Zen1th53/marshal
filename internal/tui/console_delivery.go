@@ -270,7 +270,10 @@ func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
 		if event.Type != KeyRune || event.Rune != 'u' || event.Burst || len(messages) == 0 {
 			return false
 		}
-		w.settleKey(event, func() { d.open, d.note, d.at = true, "", messages[0].ID })
+		w.settleKey(event, func() {
+			d.open, d.note, d.at = true, "", messages[0].ID
+			c.blurAttention() // its keys answer messages until it is closed
+		})
 		return true
 	}
 	if len(messages) == 0 {

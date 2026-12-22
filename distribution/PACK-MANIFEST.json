@@ -17846,8 +17846,8 @@
     },
     {
       "path": "internal/tui/board_keymap.go",
-      "sha256": "42d8ad194f1aeab72efbc8ae2621986709d2b3da6f88bc7549fc8d1d9429f0a1",
-      "bytes": 44227
+      "sha256": "d05ae82c538c58a0f3f15eca8c6516e236ce91944a5f66d08a5500712d7878e6",
+      "bytes": 44246
     },
     {
       "path": "internal/tui/board_keymap_helponly_test.go",
@@ -19016,8 +19016,8 @@
     },
     {
       "path": "internal/tui/console_delivery.go",
-      "sha256": "5bfaae540bf1c20997341e8ed61b0196fd7624e4e548530192481eca3b65c7ff",
-      "bytes": 18842
+      "sha256": "5084574417261a099e6aa5537d731388468013f83849c1162d1c93085027ab41",
+      "bytes": 18915
     },
     {
       "path": "internal/tui/console_firstuse.go",
@@ -19046,8 +19046,8 @@
     },
     {
       "path": "internal/tui/console_journal_test.go",
-      "sha256": "f87d8d49c0906644f2e15de48d9cd23970d45e1c14c405cddb939156a2d3d4f4",
-      "bytes": 10967
+      "sha256": "29ef156c5f5c300890f6eaa1298f55103b2d9d728b47c5544157c80033973780",
+      "bytes": 13172
     },
     {
       "path": "internal/tui/console_keys_mount_test.go",
@@ -22896,8 +22896,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "761ebe33774f42b6ecb44e5daf731d77161a7d9f3d3630f682522e85184d32d5",
-      "bytes": 112842
+      "sha256": "8cfc1f0663b2bf0cd2bb08a24ce366698a138870439e8a2955fb1826698374d0",
+      "bytes": 113076
     },
     {
       "path": "internal/tui/workspace_activity.go",
