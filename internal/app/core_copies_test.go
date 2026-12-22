@@ -228,12 +228,22 @@ func TestChangedCoreCopiesSkipsMissingFiles(t *testing.T) {
 }
 
 func TestEmbeddedPolicyLeavesNoFileBehind(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("TMPDIR", dir)
-	if _, err := embeddedPolicy(); err != nil {
-		t.Fatal(err)
-	}
-	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-		t.Fatalf("left behind %v (err %v)", entries, err)
+	for name, usable := range map[string]bool{"temporary folder": true, "no temporary folder": false} {
+		t.Run(name, func(t *testing.T) {
+			temp, state := t.TempDir(), t.TempDir()
+			if usable {
+				t.Setenv("TMPDIR", temp)
+			} else {
+				t.Setenv("TMPDIR", filepath.Join(temp, "missing"))
+			}
+			if _, err := embeddedPolicy(state); err != nil {
+				t.Fatal(err)
+			}
+			for _, dir := range []string{temp, state} {
+				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+					t.Errorf("left behind in %s: %v (err %v)", dir, entries, err)
+				}
+			}
+		})
 	}
 }

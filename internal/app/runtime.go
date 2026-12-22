@@ -460,7 +460,7 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		}
 		identity.Repository = layout.Root
 	}
-	engine, err := embeddedPolicy()
+	engine, err := embeddedPolicy(layout.RuntimeDir)
 	if err != nil {
 		return nil, err
 	}
