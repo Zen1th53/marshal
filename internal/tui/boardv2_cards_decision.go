@@ -70,6 +70,8 @@ type v2Decision struct {
 	deliveryDeferred bool
 	// listed marks the old worker records card with its list open.
 	listed bool
+	// limit is the question a worker-limit card shows.
+	limit *limitQuestion
 }
 
 // v2Getenv is the environment the display check reads; tests replace it.
@@ -192,6 +194,8 @@ func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPa
 	if d, ok := w.codexAccountDecision(now); ok {
 		found = append(found, d)
 	}
+	w.resumeLimitWaits(p, now)
+	found = append(found, workerLimitDecisions(p, now)...)
 	chatAsked := w.boardChatAsked()
 	for _, g := range gates {
 		switch g.kind {

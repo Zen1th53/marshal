@@ -891,7 +891,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		actionRows := v.homeLines("", actions, cols, "accent", 1)
 		cardEnd = actionRows[len(actionRows)-1]
 		content = append(content, actionRows...)
-	} else if d != nil && d.Kind == decisionOldWorkers {
+	} else if d != nil && (d.Kind == decisionOldWorkers || d.Kind == decisionWorkerLimit) {
 		content = append(content, v.homeLines("From you", d.Title+" "+d.Summary, cols, "accent", 2)...)
 		var actions []string
 		for _, k := range d.Actions {
@@ -1112,10 +1112,10 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 			return true
 		}
 	}
-	if rev := w.boardUI.decisionRev; strings.HasPrefix(rev, decisionOldWorkers+":") {
+	if rev := w.boardUI.decisionRev; strings.HasPrefix(rev, decisionOldWorkers+":") || strings.HasPrefix(rev, decisionWorkerLimit+":") {
 		// A key pressed before the card was drawn is not for it.
 		early := !event.At.IsZero() && event.At.Before(w.boardUI.homeYesAt)
-		if early && event.Type == KeyRune && oldWorkersChoice(string(event.Rune)) != "" || w.handleOldWorkersKey(event, rev) {
+		if early && event.Type == KeyRune && ownKeyChoice(rev, string(event.Rune)) != "" || w.handleOwnKeyCard(event, rev) {
 			return true
 		}
 	} else if rev != "" && (event.Type == KeyEnter || isRune(event, 'y') || isRune(event, 'n')) {
