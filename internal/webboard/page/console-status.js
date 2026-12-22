@@ -392,6 +392,7 @@ export function renderStatus(root, options) {
   let received, receivedAt; // when the frame of that time came
   let disclosed;
   const items = new Map();
+  const painted = new WeakMap();
   const rows = new Map();
   const alternate = button("cs-alternate", "Engine", () => callbacks.engine?.(alternate));
   alternate.setAttribute("aria-label", "Switch engine");
@@ -407,18 +408,24 @@ export function renderStatus(root, options) {
     info.hidden = true;
   }
 
+  function writeValue(el, text) {
+    const span = el.querySelector(".cs-val");
+    if (span.textContent === text) return;
+    if (span.firstChild) span.firstChild.data = text;
+    else span.textContent = text;
+  }
+
   // The limits and resets elements shorten before anything is given up for
   // them. The resets element depends on the limits form beside it.
   function shorten(tier) {
     const { limits, resets } = values;
-    const write = (el, text) => { el.querySelector(".cs-val").textContent = text; };
     const beside = items.get("limits"), el = items.get("resets");
-    if (beside) write(beside, limits[tier]);
+    if (beside) writeValue(beside, limits[tier]);
     if (!el) return;
     const form = resetsForm(resets, beside && limits, tier);
     el.hidden = !form;
     if (!form) return;
-    write(el, form[tier]);
+    writeValue(el, form[tier]);
     el.className = "cs-item" + (form.tone ? " cs-" + form.tone : "");
   }
 
@@ -435,7 +442,7 @@ export function renderStatus(root, options) {
     for (const el of items.values()) el.hidden = false;
     shorten("full");
     const turn = items.get("turn");
-    if (turn) turn.querySelector(".cs-val").textContent = values.turn.text;
+    if (turn) writeValue(turn, values.turn.text);
     const engine = items.get("engine");
     mode.dataset.narrow = "false";
     alternate.textContent = "Engine";
@@ -452,7 +459,7 @@ export function renderStatus(root, options) {
       for (const id of dropOrder) {
         if (line.scrollWidth <= width) break;
         if (id === "turn") {
-          if (turn) turn.querySelector(".cs-val").textContent = values.turn.short;
+          if (turn) writeValue(turn, values.turn.short);
           if (line.scrollWidth <= width) break;
         } else if (id === "tokens") {
           line.dataset.bars = "false";
@@ -621,13 +628,23 @@ export function renderStatus(root, options) {
         if (values.modeChange === "open" && callbacks.mode) el.setAttribute("aria-haspopup", "dialog");
         else el.removeAttribute("aria-haspopup");
       }
-      const label = itemLabel(id, values[id], values.modeChange);
-      el.setAttribute("aria-label", label);
-      if (disclosed === el) info.textContent = label;
+      const val = values[id];
+      const label = itemLabel(id, val, values.modeChange);
+      if (el.getAttribute("aria-label") !== label) {
+        el.setAttribute("aria-label", label);
+        if (disclosed === el) info.textContent = label;
+      }
+      // Compare display content, independent of frame and callback identity.
+      // Labels can change alone, and fit chooses the reset form below.
+      const content = id === "engine" ? [val, Boolean(callbacks.engine)] :
+        id === "ctx" ? val.pct : id === "resets" ? [val.alone, val.beside] : val;
+      const key = JSON.stringify(content);
+      if (painted.get(el) === key) return;
+      painted.set(el, key);
       el.className = "cs-item";
       delete el.dataset.stale;
       el.replaceChildren();
-      populateItem(el, id, values[id]);
+      populateItem(el, id, val);
     });
     fit();
     if (hadFocus && !line.contains(document.activeElement)) {

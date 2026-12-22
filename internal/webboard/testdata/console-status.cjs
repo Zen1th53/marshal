@@ -218,6 +218,21 @@ function readable(line) {
   }
 }
 
+test('equal frames keep status children and a changed reading updates only its segment', async () => {
+  const { api, options, line, item } = await mount({}, { preference: { ...preference, layout: presets[3].Layout } });
+  const before = line.children.filter(el => el.dataset.id).map(el => [el.dataset.id, [...el.children]]);
+  const status = { ...snapshot.console.status };
+  const refresh = () => api.update({ ...options, snapshot: { ...snapshot, console: { ...snapshot.console, status } } });
+  refresh();
+  for (const [id, children] of before) children.forEach((child, i) => assert.equal(item(id).children[i], child, id));
+  status.tokens++;
+  refresh();
+  for (const [id, children] of before) {
+    if (id === 'tokens') assert.notEqual(item(id).firstChild, children[0]);
+    else children.forEach((child, i) => assert.equal(item(id).children[i], child, id));
+  }
+});
+
 test('narrowing drops the speed, then the time, never brings an item back and keeps every number', async () => {
   const frame = {
     console: { mode: 'manual', run: 'working', status: { tasks: { done: 2, total: 12 }, tokens: 68000, contextPct: 41, rate: 38,
