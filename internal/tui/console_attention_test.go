@@ -253,11 +253,11 @@ func TestConsoleAttentionEvidence(t *testing.T) {
 		t.Fatal(s)
 	}
 	attentionPress(&a, runeKey(']'))
-	if s := draw(); !strings.Contains(s, "+second") {
+	if s := draw(); !strings.Contains(s, "+ second") {
 		t.Fatal(s)
 	}
 	task.ResultCommit = "replacement"
-	if s := draw(); strings.Contains(s, "d open diff") || strings.Contains(s, "+second") {
+	if s := draw(); strings.Contains(s, "d open diff") || strings.Contains(s, "+ second") {
 		t.Fatal("old evidence followed a new tree")
 	}
 }
