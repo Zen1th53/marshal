@@ -52,10 +52,12 @@ func ReferenceOf(pid int) (Reference, bool, error) {
 	return Reference{pid, kernelStart(info)}, true, nil
 }
 
-// Identify stays empty here: callers offer worker actions as soon as it
-// returns an identity, and those actions are not connected on macOS yet.
-// ReferenceOf reads the identity of a started command.
-func Identify(cmd *exec.Cmd) (Reference, error) { return Reference{}, nil }
+// Identify pins a started command that has not been waited for. It is empty,
+// without an error, when the command has already exited.
+func Identify(cmd *exec.Cmd) (Reference, error) {
+	ref, _, err := ReferenceOf(cmd.Process.Pid)
+	return ref, err
+}
 
 // RunningReference checks the pinned process without granting authority to an
 // unrelated process that reused its PID.

@@ -21,20 +21,26 @@ func init() {
 		if err != nil || fd < 3 {
 			os.Exit(125)
 		}
+		syscall.CloseOnExec(fd)
 		gate := os.NewFile(uintptr(fd), "private-cell-release")
 		var token [1]byte
 		_, err = io.ReadFull(gate, token[:])
-		_ = gate.Close()
 		if err != nil || token[0] != 1 {
 			os.Exit(125)
 		}
-		os.Exit(supervise(os.Args[3:]))
+		// After the release the same pipe is the lifeline.
+		os.Exit(superviseOwned(os.Args[3:], watchLifelineFile(gate)))
 	}
 }
 
 // WrapHeld starts only the private supervisor; its sandbox child cannot start
 // until release succeeds. Closing without release is a refusal. The caller
 // must stop and join the supervisor when its identity callback fails.
+//
+// After release the pipe stays open as the worker's lifeline: the supervisor
+// stops the complete descendant tree, escaped process groups included, when
+// this process is gone. Keep cleanup and call it once the command has been
+// waited for; calling or losing it earlier stops the worker.
 func WrapHeld(cmd *exec.Cmd) (release func() error, cleanup func(), err error) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -48,16 +54,14 @@ func WrapHeld(cmd *exec.Cmd) (release func() error, cleanup func(), err error) {
 	cmd.ExtraFiles = append(cmd.ExtraFiles, read)
 	cmd.Args = append([]string{executable, heldSupervisorArg, strconv.Itoa(fd), cmd.Path}, cmd.Args[1:]...)
 	cmd.Path = executable
-	// A hard owner crash must ask the private subreaper to stop, kill and
-	// reap its complete descendant tree, including escaped process groups.
-	// Go's Linux fork path also checks for parent death during fork/exec.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
+	// No parent-death signal, as in WrapOwned: it follows the starting thread.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.WaitDelay = time.Second
 	if cmd.Cancel != nil {
 		cmd.Cancel = func() error { return Stop(cmd) }
 	}
 	var mu sync.Mutex
-	closed := false
+	released, closed := false, false
 	cleanup = func() {
 		mu.Lock()
 		defer mu.Unlock()
@@ -70,13 +74,12 @@ func WrapHeld(cmd *exec.Cmd) (release func() error, cleanup func(), err error) {
 	release = func() error {
 		mu.Lock()
 		defer mu.Unlock()
-		if closed {
+		if released || closed {
 			return fmt.Errorf("private cell release already closed")
 		}
-		closed = true
+		released = true
 		_, err := write.Write([]byte{1})
 		_ = read.Close()
-		_ = write.Close()
 		return err
 	}
 	return release, cleanup, nil

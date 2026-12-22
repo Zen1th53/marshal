@@ -57,15 +57,18 @@ func superviseParent(mode string, argv []string) int {
 	if err != nil {
 		return 125
 	}
-	return superviseGroup(argv, &syscall.SysProcAttr{Setpgid: group}, watchLifeline(3))
+	return superviseGroup(argv, &syscall.SysProcAttr{Setpgid: group}, watchLifeline(3), nil)
 }
 
 // watchLifeline returns a channel that closes when the process holding the
 // other end of the inherited pipe has exited or closed it.
 func watchLifeline(fd int) <-chan struct{} {
-	lost := make(chan struct{})
 	syscall.CloseOnExec(fd)
-	lifeline := os.NewFile(uintptr(fd), "parent lifeline")
+	return watchLifelineFile(os.NewFile(uintptr(fd), "parent lifeline"))
+}
+
+func watchLifelineFile(lifeline *os.File) <-chan struct{} {
+	lost := make(chan struct{})
 	go func() {
 		_, _ = io.Copy(io.Discard, lifeline)
 		_ = lifeline.Close()
@@ -74,9 +77,22 @@ func watchLifeline(fd int) <-chan struct{} {
 	return lost
 }
 
+// treeFollower remembers what a worker started outside its own group.
+type treeFollower interface {
+	// record adds the processes that can be seen below the worker now.
+	record()
+	// sweep kills the recorded processes that still run.
+	sweep()
+}
+
+// followInterval is how often a treeFollower looks at the worker's processes.
+const followInterval = time.Second
+
 // superviseGroup runs argv until it exits, the owner is lost or a termination
 // signal arrives. With its own group (attr.Setpgid) the whole group ends.
-func superviseGroup(argv []string, attr *syscall.SysProcAttr, lost <-chan struct{}) int {
+// With follow, an interrupted worker also loses the processes that left its
+// group; those of a worker that finished by itself are left alone.
+func superviseGroup(argv []string, attr *syscall.SysProcAttr, lost <-chan struct{}, follow func(worker int) treeFollower) int {
 	group := attr.Setpgid
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT, syscall.SIGQUIT)
@@ -104,16 +120,41 @@ func superviseGroup(argv []string, attr *syscall.SysProcAttr, lost <-chan struct
 		_ = cmd.Wait()
 		close(done)
 	}()
-	select {
-	case <-done:
-	case <-lost:
-		finishParentChild(target, done)
-	case <-signals:
+	var tree treeFollower
+	var tick <-chan time.Time
+	if follow != nil {
+		tree = follow(pid)
+		ticker := time.NewTicker(followInterval)
+		defer ticker.Stop()
+		tick = ticker.C
+	}
+	interrupted := false
+	for running := true; running; {
+		select {
+		case <-tick:
+			tree.record()
+			continue
+		case <-done:
+		case <-lost:
+			interrupted = true
+		case <-signals:
+			interrupted = true
+		}
+		running = false
+	}
+	if interrupted {
+		if tree != nil {
+			// While the worker lives, its tools can still be traced to it.
+			tree.record()
+		}
 		finishParentChild(target, done)
 	}
 	if group {
 		// A provider can exit while its stdio MCP child is still serving.
 		_ = syscall.Kill(target, syscall.SIGKILL)
+	}
+	if interrupted && tree != nil {
+		tree.sweep()
 	}
 	if status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus); ok && status.Signaled() {
 		return 128 + int(status.Signal())

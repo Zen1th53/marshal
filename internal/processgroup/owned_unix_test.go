@@ -50,6 +50,12 @@ func init() {
 		start("session-tool", &syscall.SysProcAttr{Setsid: true})
 		roleRecord(dir, "worker", os.Getpid())
 		time.Sleep(2 * time.Minute)
+	case "launcher": // starts a tool in its own session, stays long enough for the supervisor to see it, and ends
+		cmd := roleCommand("tool", dir)
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		roleMust(cmd.Start())
+		time.Sleep(followInterval + followInterval/2)
+		roleRecord(dir, "orphan", cmd.Process.Pid)
 	case "identify": // identify <dir> <pid>: what another process reads
 		pid, err := strconv.Atoi(os.Args[4])
 		roleMust(err)
@@ -119,8 +125,6 @@ func (o ownedTree) all() []Reference {
 	return []Reference{o.supervisor, o.worker, o.tool, o.groupTool, o.sessionTool}
 }
 
-func (o ownedTree) escaped() []Reference { return []Reference{o.groupTool, o.sessionTool} }
-
 // startOwned starts the fake worker from this process.
 func startOwned(t *testing.T) (*exec.Cmd, ownedTree) {
 	t.Helper()
@@ -176,20 +180,6 @@ func wantRunning(t *testing.T, refs ...Reference) {
 	}
 }
 
-// checkEscaped states what happens to tools that left the worker's group when
-// only the supervisor cleans up: the Linux subreaper collects them; on macOS
-// they stay, and their recorded identity finds and stops them.
-func checkEscaped(t *testing.T, tree ownedTree) {
-	t.Helper()
-	if runtime.GOOS != "linux" {
-		wantRunning(t, tree.escaped()...)
-		if left, err := StopOwned(tree.supervisor, StopOptions{Known: tree.escaped()}); err != nil {
-			t.Fatalf("identity sweep left %+v: %v", left, err)
-		}
-	}
-	waitGoneRefs(t, tree.escaped()...)
-}
-
 func TestOwnedWorkerEndsWithKilledHost(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -204,8 +194,9 @@ func TestOwnedWorkerEndsWithKilledHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = host.Wait()
-	waitGoneRefs(t, tree.supervisor, tree.worker, tree.tool)
-	checkEscaped(t, tree)
+	// Tools that left the group go too: the Linux subreaper collects them, the
+	// macOS supervisor has recorded them.
+	waitGoneRefs(t, tree.all()...)
 }
 
 func TestOwnedSupervisorSIGTERMCleansGroup(t *testing.T) {
@@ -214,8 +205,9 @@ func TestOwnedSupervisorSIGTERMCleansGroup(t *testing.T) {
 	if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
 		t.Fatal(err)
 	}
-	waitGoneRefs(t, tree.supervisor, tree.worker, tree.tool)
-	checkEscaped(t, tree)
+	// Tools that left the group go too: the Linux subreaper collects them, the
+	// macOS supervisor has recorded them.
+	waitGoneRefs(t, tree.all()...)
 }
 
 // A supervisor killed outright cannot clean up. The identities recorded

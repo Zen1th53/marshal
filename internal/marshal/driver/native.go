@@ -297,20 +297,19 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	stderr := &capBuffer{limit: maxOutput}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	setProcessGroup(cmd)
-	cmd.WaitDelay = time.Second
+	// closeGate also closes the worker's lifeline: on every path it runs only
+	// when the worker has ended or must not go on.
 	release, closeGate := func() error { return nil }, func() {}
 	if held {
-		var err error
 		release, closeGate, err = wrapHeld(cmd)
-		if err != nil {
-			cancel()
-			return nil, nil, err
-		}
-	} else if err := processgroup.Wrap(cmd); err != nil {
+	} else {
+		closeGate, err = processgroup.WrapOwned(cmd)
+	}
+	if err != nil {
 		cancel()
 		return nil, nil, err
 	}
+	setProcessGroup(cmd)
 	if manual {
 		runCtx = workerterminal.WithOutputFilter(runCtx, redaction.Private)
 	}
@@ -329,9 +328,9 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	}
 	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
 	if err := workerterminal.Started(runCtx, cmd); err != nil {
-		closeGate()
 		_ = processgroup.Stop(cmd)
 		_ = cmd.Wait()
+		closeGate()
 		closeTerminal()
 		cancel()
 		return nil, nil, err
@@ -347,6 +346,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		defer cleanup()
 		defer closeScratch()
 		err := cmd.Wait()
+		closeGate()
 		if runCtx.Err() == nil {
 			if cause := worker.ProcessInterruption(cmd.ProcessState, sleepAtStart); cause != 0 {
 				err = errors.Join(cause, err)
@@ -492,7 +492,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			select {
 			case <-h.done:
 			case <-time.After(5 * time.Second):
-				_ = cmd.Process.Kill()
+				_ = processgroup.Kill(cmd)
 				<-h.done
 			}
 			return nil

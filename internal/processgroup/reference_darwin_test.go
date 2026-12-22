@@ -25,24 +25,20 @@ func TestIdentityIgnoresClockChange(t *testing.T) {
 	}
 }
 
-// Worker actions on the Board appear as soon as Identify returns something.
-func TestIdentifyStaysEmpty(t *testing.T) {
+func TestIdentifyPinsStartedCommand(t *testing.T) {
 	cmd := exec.Command("/bin/sleep", "60")
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	if ref, err := Identify(cmd); err != nil || ref != (Reference{}) {
+	ref, err := Identify(cmd)
+	if err != nil || ref.PID != cmd.Process.Pid || ref.Start == "" {
 		t.Fatalf("identity %+v, %v", ref, err)
 	}
 	for _, err := range []error{StopReference(Reference{}), func() error { _, err := RunningReference(Reference{}); return err }()} {
 		if err == nil {
 			t.Error("an empty identity was accepted")
 		}
-	}
-	ref, ok, err := ReferenceOf(cmd.Process.Pid)
-	if err != nil || !ok {
-		t.Fatal(ok, err)
 	}
 	if err := StopReference(Reference{ref.PID, ref.Start + "1"}); err == nil {
 		t.Error("a reused PID was accepted")
@@ -52,5 +48,9 @@ func TestIdentifyStaysEmpty(t *testing.T) {
 	}
 	if err := StopReference(ref); err != nil {
 		t.Fatal(err)
+	}
+	// It has exited and is not collected yet: no identity and no error.
+	if ref, err := Identify(cmd); err != nil || ref != (Reference{}) {
+		t.Fatalf("exited command has identity %+v, %v", ref, err)
 	}
 }

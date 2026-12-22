@@ -5,6 +5,7 @@ package processgroup
 import (
 	"os"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -55,7 +56,9 @@ func signalReference(ref Reference, sig syscall.Signal) error {
 
 // superviseOwned gives the worker its own process group and ends that group
 // with the worker, the owner or a termination signal. macOS has no subreaper,
-// so a tool that leaves the group has to be found by identity (Descendants).
+// so tools that leave the group are recorded by identity while the worker
+// runs and stopped by it when the worker is interrupted. A tool that left the
+// group and lost its parents between two looks is not found.
 func superviseOwned(argv []string, lost <-chan struct{}) int {
 	attr := &syscall.SysProcAttr{Setpgid: true}
 	// On a terminal the worker's group must be the foreground one, or its
@@ -64,5 +67,30 @@ func superviseOwned(argv []string, lost <-chan struct{}) int {
 		attr.Foreground = true
 		attr.Ctty = int(os.Stdin.Fd())
 	}
-	return superviseGroup(argv, attr, lost)
+	return superviseGroup(argv, attr, lost, followTree)
+}
+
+// sweepLimit bounds the sweep. With the group's own grace period it stays
+// below the second after which callers kill a supervisor outright.
+const sweepLimit = 500 * time.Millisecond
+
+type workerTree struct{ set *ownedSet }
+
+func followTree(worker int) treeFollower {
+	ref, ok, err := ReferenceOf(worker)
+	if err != nil || !ok {
+		return workerTree{newOwnedSet()}
+	}
+	return workerTree{newOwnedSet(ref)}
+}
+
+func (t workerTree) record() { _ = t.set.refresh() }
+
+func (t workerTree) sweep() {
+	for deadline := time.Now().Add(sweepLimit); ; time.Sleep(stopPoll) {
+		if err := t.set.refresh(); err == nil && len(t.set.live) == 0 || time.Now().After(deadline) {
+			return
+		}
+		_ = t.set.force(Reference{})
+	}
 }

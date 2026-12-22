@@ -36,7 +36,8 @@ func init() {
 // WrapOwned makes a worker follow the lifetime of the process that starts it,
 // SIGKILL included. A supervisor holds the read end of a pipe whose only
 // write end stays in the caller: when the caller is gone, the supervisor
-// stops the worker's process group (on Linux its whole tree) and exits.
+// stops the worker's process group and the tools that left it (on macOS those
+// it has recorded) and exits.
 //
 // Files already in cmd.ExtraFiles reach the worker under the same descriptor
 // numbers. Call WrapOwned after setting them; more files appended later would
@@ -196,8 +197,8 @@ func (s *ownedSet) force(supervisor Reference) error {
 // Descendants lists the live processes below root, however they changed their
 // group or session, as long as the chain of parents is intact. It returns
 // nothing when root has exited or its PID was reused. Record the result: on
-// macOS a tool in its own session outlives its supervisor and can afterwards
-// be found only by its identity.
+// macOS a tool in its own session outlives a supervisor that was killed and
+// can afterwards be found only by its identity.
 func Descendants(root Reference) ([]Reference, error) {
 	if root.PID <= 1 || root.Start == "" {
 		return nil, errors.New("worker supervisor identity missing")

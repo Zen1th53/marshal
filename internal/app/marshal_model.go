@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
@@ -383,11 +384,15 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		return err
 	}
 	defer cleanup()
-	releaseParent, err := processgroup.WrapParent(cmd, true)
+	waitDelay := cmd.WaitDelay
+	releaseParent, err := processgroup.WrapOwned(cmd)
 	if err != nil {
 		return err
 	}
 	defer releaseParent()
+	cmd.WaitDelay = waitDelay
+	// A session of its own keeps the provider away from the Board's terminal.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if m.beforeReviewLaunch != nil {
 		if err := m.beforeReviewLaunch(ctx); err != nil {
 			return err
