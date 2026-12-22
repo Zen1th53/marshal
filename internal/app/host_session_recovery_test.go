@@ -113,12 +113,17 @@ func TestCrashHostProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	chat := &hostChat{HostSession: session, t: t, host: h, driver: driver.hostChatDriver}
-	chat.outbox.step, chat.queue.step = step, step
+	// The first message is on its way while the second one is saved. The host
+	// dies only when both are, or the next one would have nothing to go on with.
+	saved := make(chan struct{})
+	whenSaved := func(name string) { <-saved; step(name) }
+	chat.outbox.step, chat.queue.step = whenSaved, whenSaved
 	for _, m := range []HostMessage{{ID: "one", Text: "text of one", Notice: role == "notice"}, {ID: "two", Text: "text of two"}} {
 		if _, err := chat.Send(t.Context(), m); err != nil {
 			t.Fatal(err)
 		}
 	}
+	close(saved)
 	chat.received("one")
 	if at == "asked" {
 		driver.Ask("call")
@@ -193,6 +198,9 @@ func TestHostKilledInEachMessageState(t *testing.T) {
 			}
 			if r, err := journal.Receipt(t.Context(), "one"); err != nil || r.State != c.settled {
 				t.Errorf("the message is %q, want %q: %v", r.State, c.settled, err)
+			}
+			if m, err := journal.Queued(t.Context(), "chat", "two"); err != nil || m.State != hostlog.MessageIntent {
+				t.Fatalf("the waiting message is %q: %v", m.State, err)
 			}
 			page, err := journal.ReadTranscript(t.Context(), hostlog.TranscriptCursor{Session: "chat"}, 100)
 			if err != nil {
