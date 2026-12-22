@@ -240,6 +240,8 @@ func (w *Workspace) sendProviderCommand(ctx context.Context, c composerChat, lin
 		text := composerRefusal(err)
 		if !listed && errors.Is(err, model.ErrInvalid) {
 			text = fmt.Sprintf("Neither Marshal nor %s has a command /%s here. If it is one of %s's own, it works only in %s's own terminal.", c.name(), op.Command, c.name(), c.name())
+		} else if !listed && composerRefused(err) {
+			text = fmt.Sprintf("/%s is not a command of Marshal, and it was not given to %s: %s", op.Command, c.name(), text)
 		} else if composerRefused(err) {
 			text = "Not sent: " + text
 		} else {

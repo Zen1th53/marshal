@@ -692,7 +692,9 @@ func (w *Workspace) stopTurnKey(ctx context.Context, c composerChat) bool {
 	case again:
 		return false // it is being stopped; now Esc leaves the input
 	case can == nil || !*can:
-		if !said {
+		if !said && can == nil {
+			w.chatNote(chat.Note, "Not known yet: "+c.name()+" has not said whether a turn can be stopped here.")
+		} else if !said {
 			w.chatNote(chat.Note, c.name()+" does not offer to stop a turn here.")
 		}
 		return false
