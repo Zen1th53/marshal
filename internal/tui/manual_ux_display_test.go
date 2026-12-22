@@ -71,7 +71,7 @@ func TestBoardWorkModeKeysBeforeChoice(t *testing.T) {
 					if wait != chatWaitTrust {
 						t.Fatal("fixture did not show a trust prompt")
 					}
-					w.RecordActivity(chatWaitWords("agy", wait, false, false, chatReviewAsk{}))
+					w.RecordActivity(chatTrustWords("agy"))
 				}
 				lines, _, _ := w.frameLines(80, 24)
 				frame := StripANSI(strings.Join(lines, "\n"))
