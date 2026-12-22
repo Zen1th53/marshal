@@ -76,6 +76,21 @@ func TestConsoleLogsAdapter(t *testing.T) {
 		}))
 	}
 
+	// One second apart, and as mixed as the Board keeps them: run events and
+	// attempts in UTC, notes, steps and signals in the machine's own zone.
+	mixed := func(b *vm.Board) {
+		here := time.FixedZone("", 5*3600)
+		utc := func(s int) time.Time { return time.Date(2026, 1, 1, 20, 32, s, 0, time.UTC) }
+		b.Activity = []vm.Event{
+			{At: utc(16), Last: utc(18).In(here), Count: 2, Kind: "note", Text: "note twice"},
+			{At: utc(12), Kind: "plan", Text: "plan approved"},
+			{At: utc(11).In(here), Kind: "note", Text: "note once"},
+		}
+		b.Steps.Items = []vm.Step{{At: utc(15).In(here), Kind: "read", Text: "read again"}, {At: utc(13), Kind: "read", Text: "read plan"}}
+		b.Lanes.Items = []vm.Lane{{Name: "worker-1", Task: "T2", Signal: vm.Signal{At: utc(14).In(here), State: "quiet", Label: "quiet"}}}
+		b.Tasks = []vm.Task{{ID: "T1", ManualAttempts: []marshal.ManualAttempt{{TaskID: "T1", Stage: "build", Phase: "started", Started: utc(10), Finished: utc(17)}}}}
+	}
+
 	input, err := json.Marshal(map[string]any{
 		"private": private,
 		"frames": map[string]json.RawMessage{
@@ -83,6 +98,7 @@ func TestConsoleLogsAdapter(t *testing.T) {
 			"grown":        frame("tasklist", "R1", on, work(5)),
 			"otherRun":     frame("tasklist", "R2", on, work(1)),
 			"otherProject": frame("other", "R2", on, work(1)),
+			"mixed":        frame("tasklist", "R1", on, mixed),
 			"empty":        frame("tasklist", "R1", on, nil),
 			"simple":       frame("tasklist", "R1", off, work(3)),
 			"legacy":       frame("tasklist", "R1", nil, work(3)),

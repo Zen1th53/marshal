@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"math"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -226,11 +227,21 @@ func (cp *consolePanels) Sync() {
 // host readings and the session's known secrets for redaction.
 func (cp *consolePanels) snapshot() console.PanelSnapshot {
 	w := cp.w
-	s := console.PanelSnapshot{Board: w.boardV2(), KnownSecrets: append([]string(nil), w.GetUIState().KnownSecrets...)}
+	s := console.PanelSnapshot{Board: w.boardV2(), KnownSecrets: append([]string(nil), w.GetUIState().KnownSecrets...), EventFields: consoleEventFields}
 	if h := w.hostWatch.Load(); h != nil {
 		s.History = consoleHostHistory(h.snapshot(), consolePanelHistory)
 	}
 	return s
+}
+
+// consoleEventFields names the source of a line whose Board kind is only a
+// guess from its words: the result of a build that mentions the
+// architecture is still the build's, not the architecture's.
+func consoleEventFields(e vm.Event) console.PanelFields {
+	if strings.HasPrefix(e.Text, "Build finished") {
+		return console.PanelFields{Source: "build"}
+	}
+	return console.PanelFields{}
 }
 
 // consoleHostHistory replays the watcher's ring: each earlier sample is

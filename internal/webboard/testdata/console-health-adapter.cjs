@@ -138,6 +138,10 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     assert.equal(JSON.stringify(frame), before, "the page's frame is not changed");
     // A provider without a reading says so.
     assert.match(card(p.slot, "agy").textContent, /Limits unknown/);
+    // Two absent programs read alike, whatever an earlier reading left.
+    for (const name of ["agy", "opencode"]) {
+      assert.equal(card(p.slot, name).all("ch-account")[0].textContent, "Plan unknown · Account 1 Dispatch · not installed Limits unknown", name);
+    }
     // Accounts are only shown: nothing on the pane switches one.
     assert.deepEqual(p.slot.tags("button").map(b => b.textContent), ["Refresh limits", "Recheck"]);
 
