@@ -544,6 +544,13 @@ func TestAnswersByRule(t *testing.T) {
 	if got := confined.rule(chattransport.Observation{Ask: &chattransport.PermissionAsk{ToolName: "Write"}, Questions: []chattransport.Question{{ID: "q"}}}); got.decided {
 		t.Errorf("a question was answered for the owner: %+v", got)
 	}
+	// The summary can be a sentence of the input. Alone, it is all there is.
+	const sentence = "The key is in ~/.marshal-operator."
+	for input, refused := range map[string]bool{`{"text":` + jsonText(sentence) + `}`: false, `not json`: true} {
+		if got := session.rule(chattransport.Observation{Ask: &chattransport.PermissionAsk{ToolName: "mcp__issues__new", Input: json.RawMessage(input), Summary: sentence}}); got.decided != refused {
+			t.Errorf("%s: %+v", input, got)
+		}
+	}
 }
 
 func jsonText(s string) string {

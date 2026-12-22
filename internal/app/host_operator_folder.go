@@ -16,7 +16,13 @@ func namesOperatorFolder(ask hostAskDetails, input json.RawMessage) bool {
 	names := func(text string) bool {
 		return strings.Contains(strings.ToLower(text), workerlaunch.OperatorFolder)
 	}
-	for _, command := range ask.commands {
+	var value any
+	read := json.Unmarshal(input, &value) == nil
+	commands := ask.commands
+	if ask.summed && read {
+		commands = nil // it is part of the input, and may be a sentence
+	}
+	for _, command := range commands {
 		// The shell takes these away.
 		if names(strings.NewReplacer("\\\n", "", "\\", "", `"`, "", "'", "").Replace(command)) {
 			return true
@@ -27,14 +33,8 @@ func namesOperatorFolder(ask hostAskDetails, input json.RawMessage) bool {
 			return true
 		}
 	}
-	if ask.edits {
-		return false // the rest is the text of the file
-	}
-	var value any
-	if json.Unmarshal(input, &value) != nil {
-		return false
-	}
-	return anyPathIn(value, names)
+	// What else an edit has is the text of the file.
+	return read && !ask.edits && anyPathIn(value, names)
 }
 
 // anyPathIn asks about each value that can be a path as a whole, whatever the

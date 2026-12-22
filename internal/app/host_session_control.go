@@ -172,6 +172,9 @@ type hostAskDetails struct {
 	files    []string
 	edits    bool // the tool changes files
 	widens   bool // it asks for the right to write more
+	// summed: the input names no command, so commands has the one line that the
+	// owner would see.
+	summed bool
 }
 
 func readHostAsk(ask chattransport.PermissionAsk) hostAskDetails {
@@ -187,8 +190,7 @@ func readHostAsk(ask chattransport.PermissionAsk) hostAskDetails {
 		d.read("", input, 0)
 	}
 	if len(d.commands) == 0 && !d.edits {
-		// The one line that the owner would see.
-		d.commands = append(d.commands, ask.Summary)
+		d.commands, d.summed = append(d.commands, ask.Summary), true
 	}
 	return d
 }

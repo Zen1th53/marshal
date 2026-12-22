@@ -3096,8 +3096,8 @@
     },
     {
       "path": "internal/app/host_operator_folder.go",
-      "sha256": "676c2c3f91e69435ed3a72b4d7fb04411606ec644f52f527922cf990a25c5461",
-      "bytes": 1768
+      "sha256": "016aa6da3340bf445c3ecc652c0f9e1e74db651f14a9dab79f7aa7d55b47ae66",
+      "bytes": 1873
     },
     {
       "path": "internal/app/host_owner_answers.go",
@@ -3236,13 +3236,13 @@
     },
     {
       "path": "internal/app/host_session_control.go",
-      "sha256": "acabdc1d09be58715aa2e3ec49a2e76f8de6b88986f14d437ca74db7775071b2",
-      "bytes": 35010
+      "sha256": "4c9aebc49ec111a866eda97856258e7550cefcd6a691565eac4e36125a98dbb8",
+      "bytes": 35094
     },
     {
       "path": "internal/app/host_session_control_test.go",
-      "sha256": "2da47f0a34c83cf6830f76e85b805fa32b82bbacdb93a9f925828d1a3a9ab349",
-      "bytes": 26674
+      "sha256": "817c1b83e1f61642680d664374bac86d4c87a6daf42413a52daf499f2f4a0df2",
+      "bytes": 27150
     },
     {
       "path": "internal/app/host_session_decisions.go",
