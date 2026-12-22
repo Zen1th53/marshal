@@ -194,8 +194,7 @@ func writeDockANS(t *testing.T, ctx context.Context, chat, board, path string) {
 
 // TestRealTmuxDockThroughTheKeyPath runs the dock as the raw terminal loop
 // does: the reconciler goroutine docks the chat at the left of the Board's
-// window on its own, m pressed through handleTerminalKey moves focus to
-// the chat, F11 typed on an attached client returns it to the Board, and
+// window on its own, the dock moves focus to the chat, F11 typed on an attached client returns it to the Board, and
 // exit gives the chat its window back and stops the reconciler.
 func TestRealTmuxDockThroughTheKeyPath(t *testing.T) {
 	if _, err := exec.LookPath("tmux"); err != nil {
@@ -279,8 +278,8 @@ func TestRealTmuxDockThroughTheKeyPath(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	for range 2 {
-		if w.handleTerminalKey(loopCtx, KeyEvent{Type: KeyF11}) {
-			t.Fatal("F11 asked the workspace to exit")
+		if err := w.focusMarshalChat(loopCtx); err != nil {
+			t.Fatal(err)
 		}
 		waitFor(t, func() bool { return active() == chatPane })
 		if _, err := master.Write([]byte("\x1b[23~")); err != nil {

@@ -283,6 +283,10 @@ func TestStaleAskCannotAnswerNewQuestion(t *testing.T) {
 	if adopted == nil || !strings.HasPrefix(adopted.ID, "legacy-ask:") {
 		t.Fatalf("legacy ask did not adopt with stable ID: %+v", adopted)
 	}
+	// The Marshal has finished with the first answer.
+	w.chat.mu.Lock()
+	w.chat.turnRunning = false
+	w.chat.mu.Unlock()
 	// Answer it, then simulate a restart and re-drop the same legacy file with a newer mtime.
 	if r := w.answerAskBound(context.Background(), askAnswerBinding{
 		Project: adopted.Project, ID: adopted.ID, Launch: adopted.Launch, Revision: adopted.Revision, Actor: "owner:tui", Choice: 0,
