@@ -54,5 +54,5 @@ Rules for this job:
 <!-- setup-prompt:end -->
 
 What the prompt does not do: it never runs `marshal init` or opens the Board, never signs in for
-you, and never uses `sudo` without asking. To check a project later, run `marshal doctor` inside
+you, and never uses `sudo`. To check a project later, run `marshal doctor` inside
 it.

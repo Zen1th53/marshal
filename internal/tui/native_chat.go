@@ -28,6 +28,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
@@ -73,6 +74,8 @@ type nativeChatState struct {
 	// Manual mode, keyed by sessionGrantKey: like the provider CLI's own
 	// "always allow", they last for this chat session only.
 	sessionGrants map[string]bool
+	// rootTool is the latest tool call whose command would run as root.
+	rootTool string
 
 	wanted atomic.Bool // /view chat native, cached from the project setting
 
@@ -546,7 +549,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 	}
 	v := &w.chat.view
 	before := v.Version()
-	turnEnded := false
+	turnEnded, rootRefused := false, false
 	switch e.Kind {
 	case chattransport.EventSession:
 		w.chat.model, w.chat.status = e.Model, "live"
@@ -557,7 +560,20 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		v.Final(now, e.MessageID, e.Text)
 	case chattransport.EventToolUse:
 		v.ToolUse(now, e.ToolID, e.ToolName, "")
+		if isShellPermissionTool(e.ToolName) && commandRunsAsRoot(e.ToolInput) {
+			w.chat.rootTool = e.ToolID
+		}
 	case chattransport.EventToolResult:
+		// The CLI's own deny rule refuses such a command without asking
+		// Marshal, so the owner is told here. A refusal Marshal answered
+		// itself is already in Activity.
+		if e.ToolID != "" && e.ToolID == w.chat.rootTool {
+			w.chat.rootTool = ""
+			if e.IsError && strings.Contains(strings.ToLower(e.Text), "denied") {
+				rootRefused = true
+				toolFailure = marshal.RootCommandRefusal
+			}
+		}
 		v.ToolResult(e.ToolID, toolFailure, e.IsError)
 	case chattransport.EventResult:
 		v.EndTurn()
@@ -606,6 +622,9 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		changed = changed || e.Kind == chattransport.EventSession
 	}
 	w.chat.mu.Unlock()
+	if rootRefused {
+		w.RecordActivity(marshal.RootCommandRefusal)
+	}
 	if bindingErr != nil {
 		w.RecordActivity("Marshal chat binding: " + bindingErr.Error())
 	}
@@ -899,6 +918,10 @@ const runGrantSource = "run grant; operator inbox action=A"
 // grant. It is never the owner's own answer to the ask it decides.
 const sessionGrantSource = "session grant; operator inbox action=A"
 
+// rootRefusalSource marks the refusal of a command that would run as root. It
+// is Marshal's own rule, never the owner's answer.
+const rootRefusalSource = "marshal rule; no command runs as root"
+
 // askShellCommand is a shell ask's command exactly as the provider will run
 // it, from the tool input's "command" field.
 func askShellCommand(ask chattransport.PermissionAsk) (string, bool) {
@@ -936,6 +959,32 @@ func askIsGitWrite(ask chattransport.PermissionAsk) bool {
 	return ok && manualGrantGitWrite(ask.ToolName, command)
 }
 
+// commandRunsAsRoot reports a command line that runs something as root, also
+// through one of wrapperCommands (env sudo, bash -c 'sudo …').
+func commandRunsAsRoot(command string) bool {
+	return marshal.RunsAsRoot(command, func(program string) bool { return wrapperCommands[program] })
+}
+
+// askRunsAsRoot reports a shell ask whose command runs something as root. It
+// reads the full command where the ask carries it: the summary is cut short.
+func askRunsAsRoot(ask chattransport.PermissionAsk) bool {
+	if !isShellPermissionTool(ask.ToolName) {
+		return false
+	}
+	if command, ok := askShellCommand(ask); ok {
+		return commandRunsAsRoot(command)
+	}
+	return commandRunsAsRoot(ask.Summary)
+}
+
+// pendingAskRunsAsRoot is askRunsAsRoot for the chat's open ask under key.
+func (w *Workspace) pendingAskRunsAsRoot(key string) bool {
+	w.chat.mu.Lock()
+	ask, ok := w.chat.asks[key]
+	w.chat.mu.Unlock()
+	return ok && askRunsAsRoot(ask)
+}
+
 func isShellPermissionTool(tool string) bool {
 	switch strings.ToLower(strings.TrimSpace(tool)) {
 	case "bash", "shell", "exec_command", "local_shell", "run_shell_command", "run_terminal_command", "terminal":
@@ -958,6 +1007,17 @@ func (w *Workspace) routeChatAsk(ask chattransport.PermissionAsk) {
 		return
 	}
 	w.chat.asks[key] = ask
+	if askRunsAsRoot(ask) {
+		// Refused before any grant and never offered: there is nothing for
+		// the owner to click.
+		w.chat.mu.Unlock()
+		w.startBackground(context.Background(), func(ctx context.Context) {
+			if err := w.decidePermission(ctx, req, false, rootRefusalSource); err != nil {
+				w.RecordActivity("Refusal not delivered: " + err.Error())
+			}
+		})
+		return
+	}
 	if scope := sessionGrantFor(ask, w.chat.root); manualFree && scope.once == "" && w.chat.sessionGrants[scope.key] {
 		// Manual: the owner's earlier "always allow" for a call like this
 		// one decides it, as the provider's own CLI would. What the grant
@@ -1042,6 +1102,10 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 	if ok && !strings.HasPrefix(source, runGrantSource) && !strings.HasPrefix(source, sessionGrantSource) {
 		outcome = chattransport.OneLine(ask.ToolName, 40) + " " + verb + " in the inbox."
 	}
+	rootRefused := ok && !allow && askRunsAsRoot(ask)
+	if rootRefused {
+		outcome = marshal.RootCommandRefusal
+	}
 	w.chat.mu.Unlock()
 	if outcome != "" {
 		w.RecordActivity(outcome)
@@ -1055,6 +1119,9 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 		msg = "Denied by the operator in the MARSHAL inbox."
 		if i := strings.Index(source, "; reason="); i >= 0 {
 			msg += " Reason: " + chattransport.OneLine(source[i+len("; reason="):], 300)
+		}
+		if rootRefused {
+			msg = marshal.RootCommandRefusal
 		}
 	}
 	return w.sendNativeDecision(ctx, tr, ask, chattransport.Decision{Allow: allow, Message: msg})

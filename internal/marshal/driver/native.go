@@ -235,6 +235,14 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		env = workerEnv
 		finishTestRules = removeRules
 	}
+	if n.Provider == "opencode" {
+		var err error
+		if env, err = opencodecli.DenyRootCommandsEnv(env); err != nil {
+			_ = finishTestRules()
+			cleanup()
+			return nil, nil, err
+		}
+	}
 	openCodeWorker := n.Provider == "opencode" && req.Task.PlanTaskID != ""
 	if openCodeWorker {
 		var removeState func()

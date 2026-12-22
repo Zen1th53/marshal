@@ -137,6 +137,12 @@ func writeCodexWorkerTestRules(home, session string, words []string, userHome st
 			return errors.Join(err, f.Close())
 		}
 	}
+	// The strictest matching rule wins in Codex, so this holds over the rules
+	// above and over the owner's own.
+	pattern, _ := json.Marshal([][]string{marshal.RootCommandPrograms()})
+	if _, err := fmt.Fprintf(f, "prefix_rule(pattern = %s, decision = \"forbidden\", justification = %q)\n", pattern, marshal.RootCommandRefusal); err != nil {
+		return errors.Join(err, f.Close())
+	}
 	return f.Close()
 }
 
