@@ -23,8 +23,17 @@ import (
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
+// laterSettings are observed beside the limits, the failover order and the
+// workers' models and efforts.
+var laterSettings = []string{
+	"review-provider", "final-provider", "rework-limit", "worker-stall-minutes", "manual-build-minutes",
+	"marshal-model", "marshal-effort", "infra-failover-streak", "infra-cooldown-seconds",
+	"thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation",
+	"memory-channel", "role-turn-timeout",
+}
+
 // observedSettings is how many settings one look decides.
-var observedSettings = 2 + 3*len(providerspec.WorkerIDs())
+var observedSettings = 2 + 3*len(providerspec.WorkerIDs()) + len(laterSettings)
 
 // observedHost is a synthetic host: its machine, limits and clock are played,
 // and every provider CLI on its PATH leaves a mark when it is run.
@@ -57,7 +66,7 @@ func observeHost(t *testing.T, st *store.Store, projectID string) *observedHost 
 	noCards := false
 	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: h.jobs, Host: h.trace, CodexSwitchCards: &noCards,
 		Now: func() time.Time { return h.trace.at }})
-	service.runtime = &Runtime{store: st}
+	service.runtime = &Runtime{store: st, layout: project.Layout{Root: t.TempDir()}}
 	h.settingsObserver = newSettingsObserver(service, st, projectID)
 	h.cpus = func() int { return 8 }
 	service.observer.Store(h.settingsObserver)
@@ -206,7 +215,7 @@ func TestSettingsObserverRecordsChangesNotLooks(t *testing.T) {
 	h.looks(calmReading(), 1)
 	step("the machine was not measured for long enough")
 	h.looks(calmReading(), 3)
-	first := []string{"global-cap", "failover-order"}
+	first := append([]string{"global-cap", "failover-order"}, laterSettings...)
 	for _, id := range providerspec.WorkerIDs() {
 		first = append(first, id+"-limit", id+"-worker-model", id+"-worker-effort")
 	}
@@ -336,6 +345,7 @@ func TestSettingsObserverChangesNothing(t *testing.T) {
 		}
 		h := observeHost(t, s.Store, s.ProjectID)
 		h.checked(AuthStatusSignedIn)
+		unchanged := savedPreferences(t, h)
 		catalog := providers.Catalog{Default: "gpt-6.2-sol", Models: []providers.Model{{ID: "gpt-6.2-sol"}, {ID: "gpt-6.2-mini"}}}
 		h.list("codex", catalog)
 		s.WorkerModels = func(context.Context, string) (providers.Catalog, error) { return catalog, nil }
@@ -405,6 +415,7 @@ func TestSettingsObserverChangesNothing(t *testing.T) {
 			out.Tasks = append(out.Tasks, fmt.Sprint(task.PlanTaskID, task.State, task.Worker, task.WorkerChoice))
 		}
 		h.noCLIRan()
+		unchanged()
 		if observe {
 			d := h.latest("codex-worker-model")
 			if d.Mode != mode || d.Outcome != store.SettingDecisionObserved || h.records() < observedSettings {
@@ -697,4 +708,213 @@ func TestSettingsObserverRunsWithTheOwnerOnly(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("the observer holds up the end of the runtime")
 	}
+}
+
+// savedPreferences saves an own value in the user's preferences and in the
+// project's file, and returns the check that both files are still the same.
+func savedPreferences(t *testing.T, h *observedHost) func() {
+	t.Helper()
+	prefs, err := settingscatalog.PreferencesPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settingscatalog.ApplyPreference(prefs, "thermal-trigger", "95", "owner", 0); err != nil {
+		t.Fatal(err)
+	}
+	channel, _ := controlProjectFileSetting(h.polling.runtime.ProjectRoot(), "memory-channel")
+	if err := os.MkdirAll(filepath.Dir(channel), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settingscatalog.WriteScopedPreference(channel, "memory-channel", "prompt", "owner"); err != nil {
+		t.Fatal(err)
+	}
+	files := func() (out []string) {
+		for _, path := range []string{prefs, channel} {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out = append(out, string(raw))
+		}
+		return out
+	}
+	before := files()
+	return func() {
+		t.Helper()
+		if after := files(); !reflect.DeepEqual(after, before) {
+			t.Fatalf("a preference changed: %q, before %q", after, before)
+		}
+	}
+}
+
+// Every setting that the catalogue lets Marshal choose is written down, and no
+// other one except those the governed edition fixes.
+func TestSettingsObserverCoversEverySettingMarshalMayChoose(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	h := observeHost(t, s.Store, s.ProjectID)
+	h.looks(calmReading(), 4)
+	all, err := h.store.LatestSettingDecisions(t.Context(), h.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]store.SettingDecision{}
+	for _, d := range all {
+		seen[d.Key] = d
+	}
+	if len(seen) != observedSettings {
+		t.Errorf("%d settings recorded, want %d", len(seen), observedSettings)
+	}
+	for _, r := range settingscatalog.Registry() {
+		d, recorded := seen[r.Key]
+		delete(seen, r.Key)
+		if r.Policy.Decider.Automatic() && !recorded {
+			t.Errorf("%s is Marshal's to choose and not observed", r.Key)
+		}
+		if !recorded {
+			continue
+		}
+		if !r.Policy.Decider.Automatic() && (r.Policy.Decider != settingscatalog.DeciderFixed || !strings.Contains(d.Why, "edition fixes")) {
+			t.Errorf("%s is not Marshal's to choose: %+v", r.Key, d)
+		}
+		if want := map[bool]string{true: "user", false: "project"}[r.Place == settingscatalog.PlaceUser]; d.Scope != want {
+			t.Errorf("%s has scope %q", r.Key, d.Scope)
+		}
+	}
+	if len(seen) != 0 {
+		t.Errorf("recorded without being a setting: %v", seen)
+	}
+	h.noCLIRan()
+}
+
+func TestSettingsObserverNamesTheOwnersPreferences(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	h := observeHost(t, s.Store, s.ProjectID)
+	savedPreferences(t, h)
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv(marshalRoleTurnTimeoutEnv, "30m")
+	h.looks(calmReading(), 4)
+	for key, want := range map[string][3]string{ // pin, stored, effective
+		"thermal-trigger":   {"owner-set", "95", "95"},
+		"thermal-window":    {"", "", "30"},
+		"memory-channel":    {"owner-set", "prompt", "prompt"},
+		"display-theme":     {launchPin, "", "no-color"},
+		"role-turn-timeout": {launchPin, "", "30m0s"},
+	} {
+		d := h.latest(key)
+		if got := [3]string{d.Pin, d.Stored.Text, d.Effective.Text}; got != want {
+			t.Errorf("%s: %q, want %q", key, got, want)
+		}
+	}
+	if d := h.latest("memory-channel"); d.Proposed.Text != "auto" || !strings.Contains(d.Why, "owner's own value stays") {
+		t.Errorf("memory channel %+v", d)
+	}
+
+	// A file that cannot be read is not mistaken for the defaults.
+	prefs, err := settingscatalog.PreferencesPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(prefs, []byte("{synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.looks(calmReading(), 1)
+	if d := h.latest("thermal-window"); d.Effective.State != store.SettingValueUnknown || d.Proposed.State != store.SettingValueUnknown {
+		t.Errorf("out of a damaged file: %+v", d)
+	}
+}
+
+// sensingHost is a host that also reads its sensors.
+type sensingHost struct {
+	*hostTrace
+	critical map[string]float64 // by chip and label
+}
+
+func (h sensingHost) Sensors() hostwatch.SensorReadings {
+	out := hostwatch.SensorReadings{At: h.at, TemperaturesKnown: true}
+	for name, c := range h.critical {
+		chip, label, _ := strings.Cut(name, "/")
+		out.Temperatures = append(out.Temperatures, hostwatch.TemperatureSensor{Chip: chip, Label: label,
+			CriticalC: hostwatch.SensorValue{Value: c, Known: c > 0}})
+	}
+	return out
+}
+
+func TestSettingsObserverUsesSensorsAndMeasurements(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	h := observeHost(t, s.Store, s.ProjectID)
+	h.looks(calmReading(), 4)
+	if d := h.latest("thermal-trigger"); d.Proposed.State != store.SettingValueUnknown || d.Effective.Text != "90" {
+		t.Fatalf("without sensors: %+v", d)
+	}
+
+	// Only the sensor that the thermal rule measures counts.
+	h.polling.host = sensingHost{h.trace, map[string]float64{
+		"coretemp/Package id 0": 95, "coretemp/Package id 1": 100, "coretemp/Core 0": 70, "nvme/Composite": 80, "synthetic/Package id 0": 60}}
+	for i := range 25 {
+		m := store.Measurement{Kind: store.MeasuredWorker, Subject: "codex", At: h.trace.at,
+			Worker: &store.WorkerMeasurement{Mode: "native", Finished: true, Printed: true, LongestSilence: time.Duration(i) * 10 * time.Second}}
+		if i > 22 { // neither one that was stopped nor one that never printed
+			m.Worker.Finished, m.Worker.Printed, m.Worker.LongestSilence = i == 23, i == 24, 14*time.Minute
+		}
+		if err := h.store.RecordMeasurement(t.Context(), h.project, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.looks(calmReading(), int(silencesEvery/settingsObserveEvery)+1)
+	if d := h.latest("thermal-trigger"); d.Proposed.Text != "85" || d.Scope != "user" || d.Effect != settingscatalog.EffectStronger {
+		t.Fatalf("with sensors: %+v", d)
+	}
+	if d := h.latest("thermal-release"); d.Proposed.Text != "80" {
+		t.Fatalf("release: %+v", d)
+	}
+	d := h.latest("worker-stall-minutes")
+	if n, longest := decisionInput(d, "workers-measured").Value.Text, decisionInput(d, "longest-silence-minutes").Value.Text; n != "23" || longest != "4" {
+		t.Fatalf("measured workers %q, longest %q", n, longest)
+	}
+	if isExtremeBuild && d.Proposed.Text != "10" {
+		t.Fatalf("stall: %+v", d)
+	}
+	// After a restart nothing about a user setting is forgotten.
+	h.previous = nil
+	before := h.records()
+	h.looks(calmReading(), 2)
+	if h.records() != before || h.previous["thermal-trigger"].Scope != "user" {
+		t.Fatalf("%d records, before %d: %+v", h.records(), before, h.previous["thermal-trigger"])
+	}
+}
+
+func TestSettingsObserverMarshalChoice(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	h := observeHost(t, s.Store, s.ProjectID)
+	h.checked(AuthStatusSignedIn)
+	h.list("claude", providers.Catalog{Models: []providers.Model{{ID: "sonnet", Efforts: []string{"high"}}, {ID: "opus", Efforts: []string{"high"}}}})
+	settings := marshal.DefaultSettings()
+	decided := func() (model, effort store.SettingDecision) {
+		t.Helper()
+		record := store.MarshalRecord[marshal.Settings]{Value: settings}
+		h.previous = map[string]store.SettingDecision{}
+		for _, d := range h.decisions(t.Context(), record, nil, true, h.trace.at) {
+			switch d.Key {
+			case "marshal-model":
+				model = d
+			case "marshal-effort":
+				effort = d
+			}
+		}
+		return model, effort
+	}
+	m, e := decided()
+	if m.Proposed.Text != "opus" || m.Effective.Text != "provider default" || decisionInput(m, "marshal-provider").Value.Text != "claude" || e.Proposed.Text != "provider default" {
+		t.Fatalf("nothing chosen: %+v %+v", m, e)
+	}
+	settings.MarshalModel, settings.MarshalEffort, settings.MarshalModelProvider = "sonnet", "high", "claude"
+	if m, e = decided(); m.Proposed.Text != "sonnet" || e.Proposed.Text != "high" {
+		t.Fatalf("chosen: %+v %+v", m, e)
+	}
+	// A choice for another provider is not in use here.
+	settings.MarshalModelProvider = "codex"
+	if m, e = decided(); m.Effective.Text != "provider default" || m.Stored.Text != "sonnet" || e.Effective.Text != "provider default" {
+		t.Fatalf("chosen for codex: %+v %+v", m, e)
+	}
+	h.noCLIRan()
 }
