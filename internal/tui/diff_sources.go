@@ -85,6 +85,25 @@ func (w *Workspace) diffChoices(ctx context.Context, first string) []app.DiffSou
 	return append(out, list...)
 }
 
+// diffTask is the task called id in the run on screen, or else in the newest
+// earlier Manual run that has one.
+func (w *Workspace) diffTask(ctx context.Context, id string) (*app.MarshalService, string, marshal.Task, bool) {
+	service, runID, run := w.webDetailRun(ctx)
+	if service == nil {
+		return nil, "", marshal.Task{}, false
+	}
+	t, ok := runTask(run, id)
+	if history := w.manualRunHistory.Load(); !ok && history != nil {
+		for _, saved := range *history {
+			if t, ok = runTask(saved.panel.run, id); ok {
+				runID = saved.panel.RunID
+				break
+			}
+		}
+	}
+	return service, runID, t, ok
+}
+
 // diffSourceNamed finds what the owner typed after /diff: a source, a task of
 // the run, or the beginning of a recent commit.
 func (w *Workspace) diffSourceNamed(ctx context.Context, name string) (string, error) {
@@ -92,8 +111,7 @@ func (w *Workspace) diffSourceNamed(ctx context.Context, name string) (string, e
 	case app.DiffSourceTree, app.DiffSourceBranch, diffSourceTurn:
 		return name, nil
 	}
-	_, _, run := w.webDetailRun(ctx)
-	if _, ok := runTask(run, name); ok {
+	if _, _, _, ok := w.diffTask(ctx, name); ok {
 		return diffSourceTask + name, nil
 	}
 	if len(name) >= 4 {
@@ -120,16 +138,14 @@ func (w *Workspace) diffSourceView(ctx context.Context, s app.DiffSource) (*Diff
 	text, cut := "", false
 	switch task, isTask := strings.CutPrefix(s.ID, diffSourceTask); {
 	case isTask:
-		service, runID, run := w.webDetailRun(ctx)
-		if service == nil {
-			return nil, errors.New("no run is open")
+		if service, runID, t, known := w.diffTask(ctx, task); known {
+			if h, _, ok := latestAttempt(ctx, service, runID, t); ok {
+				text = h.Diff
+			}
 		}
-		t, known := runTask(run, task)
-		h, _, ok := latestAttempt(ctx, service, runID, t)
-		if !known || !ok || h.Diff == "" {
+		if text == "" {
 			return nil, fmt.Errorf("task %s has no diff to show yet", task)
 		}
-		text = h.Diff
 	case s.ID == diffSourceTurn:
 		var ok bool
 		if text, ok = w.diffTurn(ctx); !ok {
