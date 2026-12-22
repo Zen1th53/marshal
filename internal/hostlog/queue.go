@@ -514,10 +514,12 @@ func (s *Store) Queued(ctx context.Context, session, id string) (QueuedMessage, 
 	return m[0], nil
 }
 
+const openQueued = "session = ? AND text IS NOT NULL ORDER BY place"
+
 // OpenQueued returns the messages of a session that need something: the waiting
 // ones in their order, and also the ones under way, refused or uncertain.
 func (s *Store) OpenQueued(ctx context.Context, session string) ([]QueuedMessage, error) {
-	return s.queue(ctx, "session = ? AND text IS NOT NULL ORDER BY place", session)
+	return s.queue(ctx, openQueued, session)
 }
 
 func (s *Store) queue(ctx context.Context, where string, args ...any) ([]QueuedMessage, error) {
@@ -526,16 +528,20 @@ func (s *Store) queue(ctx context.Context, where string, args ...any) ([]QueuedM
 		return nil, fmt.Errorf("read the host journal: %w", describe(err))
 	}
 	defer func() { _ = tx.Rollback() }()
-	var messages []QueuedMessage
-	var tables int
-	err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'queue'").Scan(&tables)
-	if err == nil && tables > 0 {
-		messages, err = listQueued(ctx, tx, where, args...)
-	}
+	messages, err := readQueued(ctx, tx, where, args...)
 	if err != nil {
 		return nil, fmt.Errorf("read the host journal: %w", describe(err))
 	}
 	return messages, nil
+}
+
+// readQueued is listQueued for a journal that may have no queue yet.
+func readQueued(ctx context.Context, tx *sql.Tx, where string, args ...any) ([]QueuedMessage, error) {
+	var tables int
+	if err := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM sqlite_schema WHERE type = 'table' AND name = 'queue'").Scan(&tables); err != nil || tables == 0 {
+		return nil, err
+	}
+	return listQueued(ctx, tx, where, args...)
 }
 
 func (s *Store) changeQueue(ctx context.Context, what string, change func(*sql.Tx) (QueuedMessage, error)) (QueuedMessage, error) {
