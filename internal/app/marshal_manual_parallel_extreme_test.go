@@ -668,7 +668,7 @@ func TestManualDeliveryCutOffIsDeliveredAgain(t *testing.T) {
 			if run.State != marshal.Verifying || run.Operation != nil || run.Pause != nil {
 				t.Fatalf("after recovery = %s, pause %+v", run.State, run.Pause)
 			}
-			if reply, err := m.stage("merge", second); err != nil || !strings.Contains(reply, "delivered") {
+			if reply, err := m.stage("merge", second); err != nil || !manualDelivered(reply) {
 				t.Fatalf("merge again = %q, %v", reply, err)
 			}
 			if _, err := os.Stat(half); err != nil {
