@@ -13,7 +13,7 @@ func TestDenyRootCommandsEnv(t *testing.T) {
 		"none":         {},
 		"whole string": {content: `{"permission":"ask"}`},
 		"bash string":  {content: `{"permission":{"bash":"ask","edit":"deny"}}`, bash: "ask", edit: "deny"},
-		"own rules":    {content: `{"model":"m","permission":{"bash":{"*":"allow","git push *":"ask","sudo *":"allow","sudo apt *":"allow"}}}`, bash: "allow"},
+		"own rules":    {content: `{"model":"m","permission":{"bash":{"*":"allow","git push *":"ask","sudo *":"allow","sudo apt *":"allow","sudo*":"allow","/usr/bin/*":"allow"}}}`, bash: "allow"},
 	} {
 		env := []string{"A=1"}
 		if tc.content != "" {
@@ -45,7 +45,7 @@ func TestDenyRootCommandsEnv(t *testing.T) {
 		if name == "whole string" && config.Permission["*"] != "ask" {
 			t.Errorf("the whole-tool action was lost: %v", config.Permission)
 		}
-		if name == "own rules" && (config.Model != "m" || bash["git push *"] != "ask" || bash["sudo apt *"] != "deny") {
+		if name == "own rules" && (config.Model != "m" || bash["git push *"] != "ask" || bash["sudo apt *"] != "deny" || bash["sudo*"] != "deny" || bash["/usr/bin/*"] != "allow") {
 			t.Errorf("own rules: %v", config)
 		}
 	}

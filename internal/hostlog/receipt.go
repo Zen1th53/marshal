@@ -150,6 +150,7 @@ const receiptColumns = "id, session, notice, digest, state, generation, failed, 
 // it returns. The same message again returns its present receipt and changes
 // nothing; the same ID with anything else is refused with ErrMessageConflict.
 func (s *Store) SaveMessage(ctx context.Context, session string, m Message) (Receipt, error) {
+	ctx = beginning(ctx)
 	var receipt Receipt
 	err := s.writeReceipts(ctx, func(tx *sql.Tx) (err error) {
 		receipt, err = s.saveMessage(ctx, tx, session, m, "")
@@ -206,6 +207,7 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 //
 // With an error the state is unchanged and the receipt says what it is.
 func (s *Store) MoveMessage(ctx context.Context, id string, change MessageChange) (Receipt, bool, error) {
+	ctx = Settling(ctx)
 	var receipt, next Receipt
 	moved := false
 	err := s.writeReceipts(ctx, func(tx *sql.Tx) (err error) {
@@ -343,6 +345,7 @@ func (s *Store) RepeatMessage(ctx context.Context, id, newID string, record Payl
 // through or an older one, becomes uncertain, or interrupted if it is a notice.
 // It reports false when there is none. record is as in MessageChange.
 func (s *Store) LoseMessage(ctx context.Context, session string, through uint64, record Payload) (Receipt, bool, error) {
+	ctx = Settling(ctx)
 	var receipt Receipt
 	lost := false
 	err := s.writeReceipts(ctx, func(tx *sql.Tx) error {
