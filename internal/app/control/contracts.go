@@ -372,6 +372,10 @@ type Receipt struct {
 	RequestID, TargetID string
 	Revision            int64
 	State               ReceiptState
+
+	// Session is the private result of a session operation. A receipt can be
+	// read without the operator credential, so it never leaves the process.
+	Session *SessionOutcome `json:"-"`
 }
 type Cursor struct {
 	HostEpoch string
