@@ -24201,8 +24201,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-functions-mount.cjs",
-      "sha256": "be443616e98fb6080871092ee7f4e5c823cd5bcf49abf0ceb0cf588ce093a744",
-      "bytes": 19350
+      "sha256": "d6eaab079e3e629454555a48f763951c0bb49d7f2d7233e1f7958c34b81f12ea",
+      "bytes": 19383
     },
     {
       "path": "internal/webboard/testdata/console-functions.cjs",
