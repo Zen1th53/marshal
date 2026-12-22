@@ -2616,8 +2616,8 @@
     },
     {
       "path": "internal/app/failover_extreme.go",
-      "sha256": "38f9b07dd40349033fdfdf7ab49b3e0c3a17b821cb6059f62322c946cf7ba267",
-      "bytes": 36315
+      "sha256": "2ba4885826d0e6192d7a66aeaa1d0c8a767a8fa0df21a865d21cef4f5467ec6b",
+      "bytes": 36603
     },
     {
       "path": "internal/app/failover_extreme_test.go",
@@ -26106,8 +26106,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "854bb2c8172ecb8f6755ef73db43e98000160a7619b60a755e08f4a3d3d91533",
-      "bytes": 635026
+      "sha256": "9ec2d92d0578ec217df66cfbe94d4ea6e03cc6b6af37fd3ad44d2a0ac8a727c2",
+      "bytes": 635848
     },
     {
       "path": "tools/extreme/prq/main_default.go",
