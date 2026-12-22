@@ -10160,6 +10160,11 @@
       "bytes": 3432
     },
     {
+      "path": "internal/marshal/driver/check_cancel_test.go",
+      "sha256": "edc7c84e823e962a414e776e7db13b26a1098a15c1e0abcf64d522ab5685073d",
+      "bytes": 1559
+    },
+    {
       "path": "internal/marshal/driver/check_clone_darwin.go",
       "sha256": "0b084ebe1bd41d45c1999e64e12dd9125100985f8d3b2f44192cc8f8430fb26f",
       "bytes": 393
