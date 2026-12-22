@@ -5506,8 +5506,8 @@
     },
     {
       "path": "internal/app/owner_worker_paths_extreme_test.go",
-      "sha256": "165e41324292344206e7ba435a904833b4a18d54167ebd1bbdb04d3d9d10ce19",
-      "bytes": 28229
+      "sha256": "55460cc47aa4570003416e694a4fb595b4d36e3318dfb666c2b3553397f43bde",
+      "bytes": 26740
     },
     {
       "path": "internal/app/owner_worker_test.go",
