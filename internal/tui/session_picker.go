@@ -80,9 +80,13 @@ func (h *CommandHandler) handleSessions(ctx context.Context, args []string) (str
 	case len(args) == 0:
 		return w.listConversations(ctx)
 	case len(args) == 1 && args[0] == "new":
-		return w.handleViewChat(ctx, []string{"new"})
+		out, err := w.handleViewChat(ctx, []string{"new"})
+		if err == nil {
+			w.focusOpened(ctx)
+		}
+		return out, err
 	case len(args) == 2 && args[0] == "open":
-		return w.changeConversation(ctx, args[1], control.ResumeSession{}, "The conversation is open. m talks to it.")
+		return w.changeConversation(ctx, args[1], control.ResumeSession{}, "The conversation is open.")
 	case len(args) == 1 && args[0] == "copy":
 		open := loadChatBinding(w.providerRoot()).Conversation
 		if open == "" {
@@ -111,8 +115,21 @@ func (w *Workspace) changeConversation(ctx context.Context, session string, op c
 			return "", err
 		}
 	}
-	w.requestRepaint()
+	w.focusOpened(ctx)
 	return done, nil
+}
+
+// focusOpened lets the owner type into the conversation they have just opened
+// here, unless they have begun something else.
+func (w *Workspace) focusOpened(ctx context.Context) {
+	if w.drawsLists(ctx) {
+		w.postUI(ctx, func() {
+			if !w.composing() && !w.palette.IsOpen() && w.nativeChatActive() {
+				w.focusNativeChat(true)
+			}
+		})
+	}
+	w.requestRepaint()
 }
 
 func (w *Workspace) copyConversation(ctx context.Context, session string) (string, error) {
