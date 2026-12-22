@@ -17166,8 +17166,8 @@
     },
     {
       "path": "internal/tui/board_run_view.go",
-      "sha256": "c99362a3a444ff1575678de6c58eafabf79e7066fa087f372be4f7e5eee92d3f",
-      "bytes": 62726
+      "sha256": "039edcb60edc6c3c1af67bd81c5d9d1a5e9b5b55bd70e5427c11c8706b371f1b",
+      "bytes": 63664
     },
     {
       "path": "internal/tui/board_run_view_limits_test.go",
@@ -17511,8 +17511,8 @@
     },
     {
       "path": "internal/tui/boardv2_flow.go",
-      "sha256": "0dd86e2c0b1cbde022abe56d92484be75159188e1e3f8d839470c69b3365fac6",
-      "bytes": 82123
+      "sha256": "13120b918f212f4d29d5251a0c9fadf79197f844c795a99f94a87d3a21777bcd",
+      "bytes": 82274
     },
     {
       "path": "internal/tui/boardv2_flow_default.go",
@@ -17951,8 +17951,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "2caf8d2bb6c3d02d75e923fba257a36931bb772bc797c433a8cd089ad0a2afd2",
-      "bytes": 146318
+      "sha256": "5fcacf332969472e20d5f85bc0a50b8fc2e3957c5065502fe614ba371fb64cc5",
+      "bytes": 146564
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
@@ -18168,6 +18168,16 @@
       "path": "internal/tui/console_thread_test.go",
       "sha256": "688fc71763f0dcf3c97bc2baa0d5e9d335d92cec03c8ba4524da0dd672baa986",
       "bytes": 21714
+    },
+    {
+      "path": "internal/tui/console_worker_rate.go",
+      "sha256": "33ba02132fc6940851eaeefbc8a2aafa4987e50dc92d9a0ba47fe85e8bca53f5",
+      "bytes": 5194
+    },
+    {
+      "path": "internal/tui/console_worker_rate_test.go",
+      "sha256": "203869207413dd4dad8ef9fb3c3a444df963d01f910d4e6dd01ddf5f06c7b80c",
+      "bytes": 9315
     },
     {
       "path": "internal/tui/control_build_default.go",
@@ -19246,8 +19256,8 @@
     },
     {
       "path": "internal/tui/marshal_panel.go",
-      "sha256": "43da3d5f7d104553567dc3ad9ca2f36a85514e690d9a971d91b0a37dc4ddf831",
-      "bytes": 7349
+      "sha256": "6d870db2776a59a213229a498b1e2bc3233e0512d36ce5cb3550bdc289fd8000",
+      "bytes": 7376
     },
     {
       "path": "internal/tui/marshal_pick_surfaces_test.go",
