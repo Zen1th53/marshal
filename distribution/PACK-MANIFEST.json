@@ -21126,8 +21126,8 @@
     },
     {
       "path": "internal/tui/palette.go",
-      "sha256": "af3428440bbbb7121e571965e691e074d5db57e28375757d3c9848e9757f19cd",
-      "bytes": 24180
+      "sha256": "56aaa2f1b40115483db66fd00e4396c8c529252d7b8986906d0485ccb494a829",
+      "bytes": 24282
     },
     {
       "path": "internal/tui/palette_allowlist_default_test.go",
@@ -21961,13 +21961,13 @@
     },
     {
       "path": "internal/tui/settings_list.go",
-      "sha256": "c2366c24c562516cd9d269b2521f373a26a69ddbac9848ea20c51b15be1fe9f3",
-      "bytes": 10554
+      "sha256": "4c8b0db91d91ee9e637ad61f8c68ba23c8e69a94c7b72ef9eb61189ef3f78eea",
+      "bytes": 10559
     },
     {
       "path": "internal/tui/settings_list_test.go",
-      "sha256": "2683b6e7765c00712d44c1f4bafdcba9993462d208b048dd31853298f10504ee",
-      "bytes": 1093
+      "sha256": "db58dcf11d0ec7b892c457b3f917e7b3c67ea72786461842f2bd4ab7626d460e",
+      "bytes": 1517
     },
     {
       "path": "internal/tui/settings_view.go",
