@@ -22,6 +22,7 @@ type ThreadView struct {
 	Expanded map[uint64]bool
 	// Interactive adds the Console's navigation, marks and pinned prompt.
 	Interactive bool
+	Merges      map[string][]string // masked merge lines by preceding turn
 	Now         time.Time
 	Output      string
 	OutputID    uint64
@@ -129,8 +130,15 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 				threadRow{ThreadScroll: ThreadScroll{turn: turn.ID, outcome: true, section: adviceRow}, text: "  " + vm.CutOffAdvice, tone: threadDim})
 		} else if turn.State != vm.ThreadComplete || len(turn.Blocks) == 0 {
 			l.state(ThreadScroll{turn: turn.ID}, turn.State)
+			if v.Interactive && turn.State == vm.ThreadRunning {
+				l.running(turn)
+			}
 		}
 		l.footer(turn)
+		for i, line := range v.Merges[turn.ID] {
+			key = ThreadScroll{turn: turn.ID, outcome: true, section: mergeRow, offset: i}
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + threadClean(line), tone: threadOK})
+		}
 		if turn.After != "" {
 			key = ThreadScroll{turn: turn.ID, outcome: true, section: afterRow}
 			l.space(key)

@@ -15,6 +15,7 @@ const (
 	footerRow
 	afterRow
 	adviceRow
+	mergeRow
 )
 
 // Find works on logical rows, before wrapping or clipping. The source byte
@@ -30,6 +31,10 @@ func (l ThreadLayout) Find(query string) []ThreadScroll {
 		folded := strings.ToLower(text)
 		i := strings.Index(folded, query)
 		if i < 0 {
+			return
+		}
+		if key.section == mergeRow {
+			hits = append(hits, key)
 			return
 		}
 		if key.outcome {
@@ -65,6 +70,9 @@ func (l ThreadLayout) Find(query string) []ThreadScroll {
 		}
 		if t.Cut != "" {
 			check(ThreadScroll{turn: t.ID, outcome: true}, t.Cut+" "+vm.CutOffAdvice)
+		}
+		for i, line := range l.view.Merges[t.ID] {
+			check(ThreadScroll{turn: t.ID, outcome: true, section: mergeRow, offset: i}, line)
 		}
 		if t.After != "" {
 			check(ThreadScroll{turn: t.ID, outcome: true, section: afterRow}, t.After)

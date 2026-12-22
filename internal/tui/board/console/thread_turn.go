@@ -20,6 +20,33 @@ func threadDuration(ms int64) string {
 	}
 }
 
+// Only open blocks describe work in this turn. Session plans can outlive it.
+func (l *ThreadLayout) running(t vm.ThreadTurn) {
+	row := &l.rows[len(l.rows)-1]
+	sep := l.view.glyph(" · ", " - ")
+	if start := t.StartedAt; start != nil && !start.IsZero() && !l.view.Now.Before(*start) {
+		_, elapsed := vm.TurnText(vm.TurnTime{StartedAt: *start}, l.view.Now)
+		row.text += sep + elapsed
+	}
+	step := ""
+	for i := len(t.Blocks) - 1; i >= 0; i-- {
+		b := t.Blocks[i]
+		switch {
+		case b.State == vm.ThreadRunning && b.Kind == chattransport.EventToolUse:
+			row.text += sep + toolSummary(b)
+			return
+		case b.State == vm.ThreadRunning && b.Kind == vm.BlockToolGroup:
+			row.text += sep + "Exploring"
+			return
+		case b.State == vm.ThreadStreaming && b.Kind == chattransport.EventText:
+			step = "Writing reply"
+		}
+	}
+	if step != "" {
+		row.text += sep + step
+	}
+}
+
 func (l *ThreadLayout) footer(t vm.ThreadTurn) {
 	var parts []string
 	start, end := t.StartedAt, t.FinishedAt
@@ -28,7 +55,7 @@ func (l *ThreadLayout) footer(t vm.ThreadTurn) {
 			parts = append(parts, "Took "+threadDuration(end.Sub(*start).Milliseconds()))
 		}
 		parts = append(parts, "finished "+end.Local().Format("15:04"))
-	} else if t.State == vm.ThreadRunning && start != nil && !start.IsZero() && !l.view.Now.Before(*start) {
+	} else if !l.view.Interactive && t.State == vm.ThreadRunning && start != nil && !start.IsZero() && !l.view.Now.Before(*start) {
 		parts = append(parts, "Elapsed "+threadDuration(l.view.Now.Sub(*start).Milliseconds()))
 	}
 	if n := t.OutputTokens; n != nil && *n >= 0 {
@@ -105,6 +132,7 @@ func (l ThreadLayout) ConversationText() (string, int) {
 		if t.Cut != "" {
 			lines = append(lines, t.Cut, vm.CutOffAdvice)
 		}
+		lines = append(lines, l.view.Merges[t.ID]...)
 		if t.After != "" {
 			lines = append(lines, t.After)
 		}

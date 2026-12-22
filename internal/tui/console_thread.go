@@ -13,6 +13,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -49,6 +51,7 @@ type consoleThreadLog struct {
 	mu        sync.Mutex
 	id        uint64
 	epoch     uint64
+	opened    time.Time
 	session   string
 	records   []vm.ThreadRecord
 	version   uint64
@@ -85,6 +88,7 @@ func newConsoleThreadLog() *consoleThreadLog {
 
 func (l *consoleThreadLog) restart() {
 	l.epoch++
+	l.opened = time.Now()
 	l.session = "console-" + strconv.FormatUint(l.id, 10) + "-" + strconv.FormatUint(l.epoch, 10)
 	l.records, l.owner, l.running = nil, map[string]bool{}, ""
 }
@@ -209,6 +213,7 @@ type consoleThreadSnapshot struct {
 	records   []vm.ThreadRecord
 	truncated bool
 
+	opened   time.Time
 	clock    journalTurn
 	held     int // records, without a mark for what is left out
 	hosted   bool
@@ -221,7 +226,7 @@ func (l *consoleThreadLog) snapshot() consoleThreadSnapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return consoleThreadSnapshot{mark: l.here(), session: l.session, version: l.version, records: l.numbered(), truncated: l.incomplete(),
-		clock: l.turn, held: len(l.records), hosted: l.hosted, delivery: l.deliveries(), queue: l.queue, facts: l.facts}
+		opened: l.opened, clock: l.turn, held: len(l.records), hosted: l.hosted, delivery: l.deliveries(), queue: l.queue, facts: l.facts}
 }
 
 // consoleThreadTap passes every call through unchanged and records what
@@ -366,6 +371,8 @@ type consoleThreadKey struct {
 	past                int
 	revision            uint64
 	second              int64
+	run                 string
+	sequence            events.Sequence
 }
 
 func (w *Workspace) newConsoleThread() *consoleThread { return &consoleThread{w: w} }
@@ -411,8 +418,54 @@ func consoleThreadMask(t vm.Thread, secrets []string) vm.Thread {
 	return t
 }
 
+// threadMerges projects only the current board's ordered, sequence-deduplicated
+// decisions. A replay starts at attachment, even when it loads older prompts.
+// Keep the line with the turn that preceded the merge as later replies arrive.
+func (s consoleThreadSnapshot) threadMerges(p *MarshalPanel, turns []vm.ThreadTurn, secrets []string) map[string][]string {
+	if p == nil || p.RunID == "" || s.opened.IsZero() || len(turns) == 0 {
+		return nil
+	}
+	var lines map[string][]string
+	for _, e := range p.Board.Events {
+		if e.Type != events.EventTypeMarshalTaskMerged || e.RunID != p.RunID || e.TaskID == "" ||
+			e.At.Before(s.opened) || marshal.IntegrationReusedHead(e) {
+			continue
+		}
+		for i := len(turns) - 1; i >= 0; i-- {
+			t := &turns[i]
+			if t.StartedAt == nil || t.StartedAt.After(e.At) {
+				continue
+			}
+			name := threadMergeName(p, e.TaskID)
+			if lines == nil {
+				lines = make(map[string][]string)
+			}
+			lines[t.ID] = append(lines[t.ID], redactChatText(name, secrets)+" merged")
+			break
+		}
+	}
+	return lines
+}
+
+// Manual order numbers are user-facing. Other task keys are private.
+func threadMergeName(p *MarshalPanel, id string) string {
+	if suffix, ok := strings.CutPrefix(id, "order-"); ok {
+		if n, err := strconv.Atoi(suffix); err == nil && n > 0 && suffix == strconv.Itoa(n) {
+			return id
+		}
+	}
+	for _, task := range p.Board.Tasks {
+		if task.ID == id && task.Title != id {
+			if title := welcomeSafeName(task.Title); title != "" {
+				return title
+			}
+		}
+	}
+	return "Task"
+}
+
 // refresh returns the layout for cols×rows, rebuilt only when the replay,
-// the size, the theme, the expansion or the secrets changed.
+// the board decisions, the size, the theme, the expansion or the secrets changed.
 func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayout {
 	var snap consoleThreadSnapshot
 	if log := w.consoleThreadCurrent(); log != nil {
@@ -421,6 +474,7 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 	secrets := w.consoleThreadSecrets()
 	key := consoleThreadKey{mark: snap.mark, version: snap.version, cols: cols, rows: rows, plain: true, secrets: strings.Join(secrets, "\x00")}
 	w.mu.RLock()
+	panel := w.state.Marshal
 	if th := w.theme; th != nil {
 		key.ascii, key.light, key.plain = !th.Unicode, th.Mode == ThemeLight, th.Mode == ThemeNoColor
 	}
@@ -431,6 +485,19 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 		// Another replay: its turn keys mean other turns.
 		c.scroll, c.expand, c.past = console.ThreadScroll{}, false, consolePast{version: c.past.version + 1}
 		c.nav = threadNavigation{}
+	} else if panel == nil && c.shown.run != "" {
+		// Manual delivery can clear the panel before the closed snapshot
+		// arrives. Remember only this replay's run across that gap.
+		key.run = c.shown.run
+		if last := w.lastRun.Load(); last != nil && last.panel != nil && last.panel.RunID == key.run {
+			panel = last.panel
+		}
+	}
+	if panel != nil {
+		key.run, key.sequence = panel.RunID, panel.Board.Seq
+	}
+	if next := w.nextGoal.Load(); next != nil && next.afterRun == key.run {
+		panel, key.run, key.sequence = nil, "", 0
 	}
 	now := time.Now()
 	key.revision = c.nav.revision
@@ -447,7 +514,8 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 	thread = consoleThreadPlaces(thread, snap.mark.n-uint64(snap.held))
 	c.past.join(&thread, snap.hosted)
 	thread = consoleThreadMask(thread, secrets)
-	view := console.ThreadView{Cols: cols, Rows: rows, ASCII: key.ascii, Light: key.light, Plain: key.plain, Interactive: true, Now: now}
+	view := console.ThreadView{Cols: cols, Rows: rows, ASCII: key.ascii, Light: key.light, Plain: key.plain, Interactive: true, Now: now,
+		Merges: snap.threadMerges(panel, thread.Turns, secrets)}
 	if c.nav.open != 0 {
 		// A call opened while running acquires output only on completion.
 		if c.nav.request == nil && snap.hosted && thread.Available {
