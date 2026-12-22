@@ -366,7 +366,7 @@ prints the command for you to run and exits with status 1. It never installs oth
 | `MARSHAL_INSTALL_DEPS` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
 | `MARSHAL_INSTALL_YES` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
 | `MARSHAL_INSTALL_NONINTERACTIVE` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
-| `MARSHAL_CLOUD_ENDPOINT=off` | skip the install count and save telemetry as disabled | register |
+| `MARSHAL_CLOUD_ENDPOINT=off` | save telemetry as disabled during installation | production endpoint |
 
 ### Telemetry
 
