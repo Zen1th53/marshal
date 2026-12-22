@@ -51,7 +51,7 @@ func workerWorkspace(t *testing.T) *Workspace {
 // workerDriver wraps inner the way every worker of a run is wrapped.
 func workerDriver(w *Workspace, inner driver.Driver) driver.Driver {
 	service := &app.MarshalService{Drivers: map[string]driver.Driver{"test": inner}}
-	w.wrapServiceDriversForTmux(service)
+	w.wrapServiceDrivers(service)
 	return service.Drivers["test"]
 }
 
@@ -389,7 +389,7 @@ func TestWorkerIsTheSameInAnotherTerminal(t *testing.T) {
 	gate, launches := filepath.Join(t.TempDir(), "release"), filepath.Join(t.TempDir(), "launches")
 	inner := shellWorker("echo started >> '" + launches + "'; while [ ! -e '" + gate + "' ]; do sleep .02; done; echo synthetic end")
 	service := &app.MarshalService{Drivers: map[string]driver.Driver{"test": inner}, GovernedDrivers: map[string]driver.Driver{"test": inner}}
-	first.wrapServiceDriversForTmux(service)
+	first.wrapServiceDrivers(service)
 	for _, drivers := range []map[string]driver.Driver{service.Drivers, service.GovernedDrivers} {
 		if _, ok := drivers["test"].(*app.NativeTaskDriver); !ok {
 			t.Fatal("a worker has no transport")

@@ -116,7 +116,7 @@ func TestLiveStoppedCardCarriesActivityCause(t *testing.T) {
 }
 
 // TestBoardWithoutVitalsWhenStatusCarriesThem: with the vitals row on the
-// tmux status line the Home screen keeps the same header on its first row.
+// status line the Home screen keeps the same header on its first row.
 func TestBoardWithoutVitalsWhenStatusCarriesThem(t *testing.T) {
 	oldClock := boardNow
 	boardNow = func() time.Time { return time.Date(2026, 1, 2, 3, 4, 0, 0, time.UTC) }

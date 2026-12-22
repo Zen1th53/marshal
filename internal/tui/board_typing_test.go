@@ -101,7 +101,7 @@ var typingSentences = []string{
 var typingGaps = []time.Duration{0, 90 * time.Millisecond, 300 * time.Millisecond, 600 * time.Millisecond, 2 * time.Second}
 
 // A sentence typed on the Board never stops anything or quits, at any
-// typing speed: not with work running in tmux, not with only the Marshal
+// typing speed: not with work running, not with only the Marshal
 // chat open, not on a paused run's card. Before, q opened the quit question
 // and the next s stopped everything; with only the chat open one q quit;
 // and on the paused card x armed the stop and a second x (or Enter) ran it.

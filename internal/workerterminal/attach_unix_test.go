@@ -17,7 +17,7 @@ import (
 )
 
 // relayHost is a fake terminal host: it dials the private socket the way the
-// tmux pane's socat relay does and keeps everything the worker terminal sends.
+// socat relay of a viewer does and keeps everything the worker terminal sends.
 type relayHost struct {
 	mu     sync.Mutex
 	out    bytes.Buffer

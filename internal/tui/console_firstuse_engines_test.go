@@ -74,7 +74,7 @@ func TestConsoleFirstUseNoEngine(t *testing.T) {
 	}
 
 	// A missing required program adds its own row, and still fits.
-	if err := os.Remove(filepath.Join(dir, "tmux")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "git")); err != nil {
 		t.Fatal(err)
 	}
 	consoleFirstUseInstall(t, dir, "brew", "apt-get", "sudo")
@@ -82,9 +82,9 @@ func TestConsoleFirstUseNoEngine(t *testing.T) {
 	w.workers.wg.Wait()
 	text = firstUseSized(w, 80, 24)
 	if !strings.Contains(text, "Programs on this machine") || strings.Count(text, " missing") != 5 ||
-		!strings.Contains(consoleFirstUseRow(text, "install tmux")+consoleFirstUseRow(text, "install -y tmux"), "c copy") ||
+		!strings.Contains(consoleFirstUseRow(text, "install git")+consoleFirstUseRow(text, "install -y git"), "c copy") ||
 		!strings.Contains(text, "https://code.claude.com/docs/en/setup") {
-		t.Fatalf("tmux missing too:\n%s", text)
+		t.Fatalf("Git missing too:\n%s", text)
 	}
 }
 

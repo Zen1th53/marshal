@@ -20,7 +20,6 @@
     "arch",
     "wsl",
     "go_version",
-    "tmux_version",
     "term_program",
     "providers",
     "stack",
@@ -103,11 +102,6 @@
       "type": "boolean"
     },
     "go_version": {
-      "type": "string",
-      "maxLength": 16,
-      "pattern": "^[A-Za-z0-9._+-]*$"
-    },
-    "tmux_version": {
       "type": "string",
       "maxLength": 16,
       "pattern": "^[A-Za-z0-9._+-]*$"

@@ -483,3 +483,12 @@ func TestSessionOperationHasOneHandler(t *testing.T) {
 	}()
 	registerSessionOperation(handle)
 }
+
+// Every operation a window can ask for is carried out in this build.
+func TestEverySessionOperationHasAHandler(t *testing.T) {
+	for _, name := range control.SessionOperationNames() {
+		if sessionOperationHandlerFor(name) == nil {
+			t.Errorf("%s has no handler", name)
+		}
+	}
+}

@@ -13,7 +13,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // ReportSchema is the version of the local report's JSON block.
@@ -96,7 +95,7 @@ type Inputs struct {
 	CollectorTimeout time.Duration
 }
 
-// Collect builds a report. It needs no tmux, daemon, network or project
+// Collect builds a report. It needs no daemon, network or project
 // lock, and opens the project database read-only. A collector that fails or
 // times out becomes one line under collector problems; Collect itself does
 // not fail.
@@ -176,18 +175,7 @@ func Collect(ctx context.Context, in Inputs) Report {
 	if in.FailureID == "" && fromProject {
 		providerRoot = in.Root
 	}
-	initialEnv := environmentFor(providerRoot)
-	report.Env = initialEnv
-	run("environment", func(context.Context) (func(), error) {
-		// FindBinary reads `tmux -V` once; a missing tmux is a fact, not a
-		// problem.
-		_, tmuxErr := tmux.FindBinary()
-		env := initialEnv
-		if tmuxErr != nil {
-			env.TmuxVersion = ""
-		}
-		return func() { report.Env = env }, nil
-	})
+	report.Env = environmentFor(providerRoot)
 	report.Settings = normaliseSettings(in.Settings)
 
 	if selected != nil {

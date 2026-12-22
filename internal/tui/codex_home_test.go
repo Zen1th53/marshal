@@ -16,7 +16,7 @@ import (
 
 // The Marshal chat (the Codex planner) is launched with the control
 // centre's own CODEX_HOME, the home in use, so its shell sees it. The default clears
-// any value left in the tmux server.
+// any value left in the environment.
 func TestProviderHomeEnvCarriesCodexHomeInUse(t *testing.T) {
 	env := map[string]string{"CODEX_HOME": "/homes/codex-5", "HOME": "/home/owner"}
 	got := providerHomeEnv(func(key string) string { return env[key] })
