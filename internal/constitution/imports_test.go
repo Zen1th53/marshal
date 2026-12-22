@@ -107,9 +107,10 @@ var ringTable = []ringRow{
 	{path: "cell", ring: ringHarness},
 	{path: "centreproc", ring: ringHarness},
 	{path: "chattransport/*", ring: ringHarness, only: []string{
-		"@core", "centreproc", "chattransport/*", "processgroup", "usage", "workerlaunch"}},
+		"@core", "centreproc", "chattransport/*", "codexconfig", "processgroup", "usage", "workerlaunch"}},
 	{path: "cloud", ring: ringHarness},
 	{path: "codeevidence", ring: ringHarness},
+	{path: "codexconfig", ring: ringHarness, only: []string{}},
 	{path: "collaboration", ring: ringHarness},
 	{path: "crashsend", ring: ringHarness},
 	{path: "doctor", ring: ringHarness},
@@ -639,7 +640,7 @@ func TestForbiddenImportsAreRefused(t *testing.T) {
 			"internal/autolayer/decide/a.go":       source("//go:build governed\n\n", in("usage"), in("autolayer/cards")),
 		}, want: []string{
 			"autolayer/decide -> usage (governed): autolayer/decide is in ring 2 and may not use ring 3",
-			"chattransport/acp -> hostlog (governed): chattransport/acp may use only [@core centreproc chattransport/* processgroup usage workerlaunch]",
+			"chattransport/acp -> hostlog (governed): chattransport/acp may use only [@core centreproc chattransport/* codexconfig processgroup usage workerlaunch]",
 			"legacycentre -> usage (governed): legacycentre may use only [processgroup projectid statepath]",
 			"marshal/driver/openacp -> usage (governed): marshal/driver/openacp may use only [@core chattransport/* execution marshal marshal/driver opencodecli worker workerenv workerlaunch]",
 			"processgroup -> usage (governed): processgroup may use only [@core workerlaunch]",
