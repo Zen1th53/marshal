@@ -90,7 +90,7 @@ func limitLowDecision(l limitLow, now time.Time) v2Decision {
 	if l.next == "" {
 		c.Summary += " No other engine is ready to go on."
 	} else {
-		c.Summary += " The Marshal can go on with " + l.next + ", which gets the goal and the decisions so far."
+		c.Summary += " The Marshal can continue on " + l.next + " with the same conversation."
 		if !l.nextKnown {
 			c.ChangedNote = "How much " + l.next + " has left is not known."
 		}
