@@ -438,6 +438,9 @@ type ConsoleStatus struct {
 	// Tokens is the context size of the Marshal chat's last turn. The run's
 	// own total is plan.tokens.
 	Tokens *int64 `json:"tokens,omitempty"`
+	// Answer is ready text: what the last answer took, "in 40k · cache 32k · out 6k".
+	Answer     string        `json:"answer,omitempty"`
+	Repository *StatusBranch `json:"repository,omitempty"`
 	// Rate is the Marshal chat's output tokens per second of model time;
 	// 0 is a measured speed below one ("<1 t/s").
 	Rate *int `json:"rate,omitempty"`
@@ -501,7 +504,7 @@ func consoleFrame(c vm.Console) *Console {
 	out := &Console{
 		Mode: string(c.Mode), Run: string(c.Run),
 		Status: ConsoleStatus{
-			ContextPct: s.ContextPct, Tokens: s.Tokens, Rate: s.Rate,
+			ContextPct: s.ContextPct, Tokens: s.Tokens, Answer: s.Answer, Repository: statusBranch(s.Repo), Rate: s.Rate,
 			LimitsStale: s.LimitsStale, ThermalGuard: s.ThermalGuard,
 			CoreCopyNotice: s.CoreCopyNotice,
 		},
