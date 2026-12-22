@@ -377,11 +377,11 @@ func familyOf(q usage.Quota, modelID string) string {
 }
 
 // plannerRank is the order the Marshal's provider is chosen in when nobody
-// chose one: claude first, then codex, then the rest of providers in their
-// own order.
+// chose one: the shared order every surface picks by, then the rest of
+// providers in their own order.
 func plannerRank(providers []string) []string {
 	out := make([]string, 0, len(providers)+2)
-	for _, p := range []string{"claude", "codex"} {
+	for _, p := range app.MarshalPickOrder() {
 		if slices.Contains(providers, p) {
 			out = append(out, p)
 		}
@@ -606,8 +606,8 @@ func (w *Workspace) paintPicker(l layout.Layout, th *Theme, v boardVisual) []str
 			}
 		}
 	}
-	// The vitals row stays on top of this screen too (when the tmux status
-	// line carries it, the layout has no vitals pane and nothing is placed).
+	// The vitals row stays on top of this screen too (when the layout has no
+	// vitals pane, nothing is placed).
 	place(layout.Vitals)
 	place(layout.Header)
 	place(layout.Footer)
