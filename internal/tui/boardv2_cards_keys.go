@@ -125,7 +125,7 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 }
 
 func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool, deliverySource string) (string, error) {
-	if w.commandBusy.Load() {
+	if w.commandBusy.Load() && !(d.kind == decisionInbox && runningStepAsks(d.request)) {
 		return "", errors.New("a command is still running on the Board")
 	}
 	defer w.requestRepaint()

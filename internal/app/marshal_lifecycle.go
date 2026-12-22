@@ -4233,6 +4233,14 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 				}
 				continue
 			}
+			if freed, err := s.freeStrandedManualBuild(ctx, runID, run, t.PlanTaskID); err != nil {
+				return run, err
+			} else if freed {
+				if run, rev, err = s.load(ctx, runID); err != nil {
+					return run, err
+				}
+				continue
+			}
 			if recoverLostSession {
 				retried, retryErr := s.retryInterruptedTask(ctx, runID, run, rev, i, slotAttempt(*t), model.LostSession)
 				if retryErr != nil {
