@@ -3041,8 +3041,8 @@
     },
     {
       "path": "internal/app/host_limit_wait.go",
-      "sha256": "82e0b8185dff9dbe642cc30627e2bad59072f1bd8fa30e79ff4e8e4487791bd6",
-      "bytes": 6244
+      "sha256": "4d5de064314391fc7ec4237bcc6dcf80eea03f11f85c2c6d6a5c7dab09b3095a",
+      "bytes": 6382
     },
     {
       "path": "internal/app/host_limit_wait_test.go",
