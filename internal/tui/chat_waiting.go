@@ -59,12 +59,14 @@ func (w *Workspace) settleHanded(handed []sayEcho, log *consoleThreadLog) {
 	if queue == nil {
 		return
 	}
+	goesNext := false
 	for _, e := range handed {
 		at := slices.IndexFunc(queue.Messages, func(m control.QueuedMessage) bool { return string(m.ID) == e.turnID })
 		switch {
 		case at < 0:
 			w.forgetSaid(e.id)
 		case queue.Messages[at].State == "intent":
+			goesNext = goesNext || !queue.Messages[at].Held
 		case queue.Messages[at].State == "refused", queue.Messages[at].State == "uncertain":
 			e.State, e.Why = sayFailed, "/view chat pending shows it"
 			w.sayNote(e)
@@ -72,6 +74,9 @@ func (w *Workspace) settleHanded(handed []sayEcho, log *consoleThreadLog) {
 			e.State = saySent
 			w.sayNote(e)
 		}
+	}
+	if !goesNext {
+		w.clearAnswerIf(sayWaitsNote)
 	}
 }
 

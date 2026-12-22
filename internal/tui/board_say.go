@@ -84,6 +84,9 @@ func (i sayItem) echo(state, why string) sayEcho {
 	return sayEcho{id: i.id, turnID: i.messageID, At: i.at, Text: i.turn.Text, State: state, Why: why, Runtime: !i.turn.Owner}
 }
 
+// sayWaitsNote answers a message that has to wait for the running answer.
+const sayWaitsNote = "The Marshal is still answering: your message is queued and goes next."
+
 // sayEchoes is how many messages Activity remembers.
 const sayEchoes = 4
 
@@ -278,7 +281,7 @@ func (w *Workspace) sayTurn(_ context.Context, turn chattransport.Turn, delivery
 	w.say.mu.Unlock()
 	w.sayNote(item.echo(state, ""))
 	if busy && !runtime {
-		w.memoryAnswer("The Marshal is still answering: your message is queued and goes next.", false)
+		w.memoryAnswer(sayWaitsNote, false)
 	}
 	w.say.mu.Lock()
 	w.say.pending = append(w.say.pending, item)
