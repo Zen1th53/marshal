@@ -212,6 +212,9 @@ func (w *Workspace) closeHostedAsk(h *hostedChat, ask chattransport.PermissionAs
 	w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(r permission.Request) bool { return r.Key() == key })
 	delete(w.permissions.outstanding, key)
 	w.permissions.mu.Unlock()
+	if w.executionHost != nil {
+		withdrawChatAsk(sharedChatAsk{w.executionHost, key})
+	}
 	w.requestRepaint()
 }
 
