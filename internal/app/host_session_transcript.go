@@ -1,0 +1,601 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/memory/security"
+	"github.com/Zen1th53/marshal/internal/redaction"
+)
+
+// TranscriptTurnState is what is known about an owner turn from Marshal's side.
+// How a turn ended at the provider is an event: a result or an exit.
+type TranscriptTurnState string
+
+const (
+	TranscriptQueued      TranscriptTurnState = "queued"
+	TranscriptRunning     TranscriptTurnState = "running"
+	TranscriptRefused     TranscriptTurnState = "refused"
+	TranscriptInterrupted TranscriptTurnState = "interrupted"
+
+	// Internal: a result ended the turn.
+	transcriptEnded TranscriptTurnState = "ended"
+)
+
+const (
+	transcriptTurnKind  = "transcript.turn"
+	transcriptEventKind = "transcript.event"
+
+	// transcriptTextBytes bounds one stored text. JSON can make it six times
+	// longer, which still fits a journal payload.
+	transcriptTextBytes = 128 << 10
+	// transcriptDraftBytes is how much new text a streamed message gathers
+	// before a part of it is stored.
+	transcriptDraftBytes = 1024
+	// A display follows a bounded number of open turns and of tool calls in a
+	// turn. A record past that would hide the rest of the conversation.
+	transcriptOpenTurns = 40
+	transcriptTurnTools = 64
+	// transcriptOpenDrafts keeps the last append of a turn within one batch.
+	// The final text of a message past it is still displayed.
+	transcriptOpenDrafts = 8
+	transcriptIDBytes    = 128
+)
+
+var (
+	// ErrTranscriptTurn refuses a turn, or a change of its state, that the
+	// transcript cannot show.
+	ErrTranscriptTurn = errors.New("the transcript does not accept this turn")
+	// ErrTranscriptCut refuses to continue a session whose history was removed.
+	ErrTranscriptCut = errors.New("the history of this session was removed; start a new session")
+)
+
+// SessionTranscriptRecord is one displayed step of a conversation. It has
+// either a Turn with a State or an Event. Seq starts at 1 in each session and
+// has no holes. Text is masked. Tool arguments and output, provider
+// diagnostics, the provider's session identity and costs are never in it.
+type SessionTranscriptRecord struct {
+	Session    string
+	Seq        uint64
+	Generation uint64
+	At         time.Time
+	Turn       chattransport.Turn
+	State      TranscriptTurnState
+	Event      chattransport.Event
+	Shortened  bool // the end of the text was left out
+}
+
+// SessionTranscriptPage is what a reader needs to catch up; see
+// hostlog.TranscriptReplay. On a Reset it drops what it has first.
+type SessionTranscriptPage struct {
+	Reset      hostlog.Reset
+	CutThrough uint64
+	Records    []SessionTranscriptRecord
+	Head       uint64
+	Next       hostlog.TranscriptCursor
+}
+
+// transcriptPayload is the stored form. Nothing else of an event is kept.
+type transcriptPayload struct {
+	Turn      string              `json:"turn,omitempty"`
+	State     TranscriptTurnState `json:"state,omitempty"`
+	Event     string              `json:"event,omitempty"`
+	Message   string              `json:"message,omitempty"`
+	Tool      string              `json:"tool,omitempty"`
+	ToolName  string              `json:"tool_name,omitempty"`
+	Text      string              `json:"text,omitempty"`
+	Failed    bool                `json:"failed,omitempty"`
+	Shortened bool                `json:"shortened,omitempty"`
+}
+
+// SessionTranscript records the displayed conversation of one session. It
+// admits only steps that a display can follow from the first record on: a
+// durable transcript cannot be started again after a step that makes no sense.
+// Everything else a provider says is kept in the journal without a number, or,
+// for stray fragments of streamed text, not at all.
+//
+// A streamed message is stored in parts of whole lines, and only while nothing
+// in it looks like a secret. Otherwise it is stored once it is complete. A host
+// that dies loses the part not stored yet. Clients that want every fragment at
+// once follow the driver's live output.
+//
+// Only one SessionTranscript may write a session. It is safe for concurrent use.
+type SessionTranscript struct {
+	journal *hostlog.Store
+	session string
+	secrets func() []string
+
+	mu         sync.Mutex
+	generation uint64 // the newest one seen
+	open       int    // queued and running turns
+	running    int
+	turns      map[string]*transcriptTurn
+}
+
+type transcriptTurn struct {
+	state      TranscriptTurnState
+	generation uint64
+	stored     transcriptPayload // the owner's text as first stored, while open
+	digest     *[sha256.Size]byte
+	tools      map[string]bool // true while the call has no result
+	drafts     []*transcriptDraft
+}
+
+// transcriptDraft is a streamed message without its final text.
+type transcriptDraft struct {
+	message string
+	text    []byte
+	scanned int  // bytes of text at the last scan
+	sent    int  // bytes of the cleaned text already stored
+	held    bool // nothing more is stored before the message ends
+	lost    bool // its beginning went with an earlier host
+}
+
+// OpenSessionTranscript continues the transcript of a session, or starts one.
+// Secrets returns the known secret values to mask; it may be nil.
+func OpenSessionTranscript(ctx context.Context, journal *hostlog.Store, session string, secrets func() []string) (*SessionTranscript, error) {
+	s := &SessionTranscript{journal: journal, session: session, secrets: secrets, turns: map[string]*transcriptTurn{}}
+	cursor := hostlog.TranscriptCursor{Session: session}
+	for {
+		page, err := journal.ReadTranscript(ctx, cursor, 1000)
+		if errors.Is(err, hostlog.ErrNoSession) {
+			return s, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if page.CutThrough > 0 {
+			return nil, ErrTranscriptCut
+		}
+		for _, r := range page.Records {
+			p, err := decodeTranscript(r)
+			if err != nil {
+				return nil, err
+			}
+			s.apply(p, r.Generation)
+		}
+		if cursor = page.Next; cursor.Seq >= page.Head {
+			return s, nil
+		}
+	}
+}
+
+// ReadSessionTranscript returns the displayed records after the cursor. A
+// cursor with only a session starts from the beginning.
+func ReadSessionTranscript(ctx context.Context, journal *hostlog.Store, cursor hostlog.TranscriptCursor, limit int) (SessionTranscriptPage, error) {
+	replay, err := journal.ReadTranscript(ctx, cursor, limit)
+	if err != nil {
+		return SessionTranscriptPage{}, err
+	}
+	page := SessionTranscriptPage{Reset: replay.Reset, CutThrough: replay.CutThrough, Head: replay.Head, Next: replay.Next}
+	page.Records, err = transcriptRecords(replay.Records)
+	return page, err
+}
+
+// RecordTurn records that an owner turn reached a state, and returns what
+// became visible. Record TranscriptRunning before the turn is sent: an event of
+// a turn that is not running is not displayed. When the driver then refuses the
+// turn, record TranscriptInterrupted; TranscriptRefused is for a turn that never
+// ran.
+//
+// A message that only waits in the outbox has no state here and must not be
+// recorded. Turns that Marshal sends itself are ignored. Recording the same
+// state twice changes nothing. A running turn whose outcome is lost is closed
+// by its caller with TranscriptInterrupted.
+func (s *SessionTranscript) RecordTurn(ctx context.Context, generation uint64, turn chattransport.Turn, state TranscriptTurnState) ([]SessionTranscriptRecord, error) {
+	if !turn.Owner {
+		return nil, nil
+	}
+	switch state {
+	case TranscriptQueued, TranscriptRunning, TranscriptRefused, TranscriptInterrupted:
+	default:
+		return nil, fmt.Errorf("%w: unknown state", ErrTranscriptTurn)
+	}
+	if !transcriptLink(turn.ID) {
+		return nil, fmt.Errorf("%w: its ID is not usable", ErrTranscriptTurn)
+	}
+	digest := sha256.Sum256([]byte(turn.Text))
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.turns[turn.ID]
+	var entries []hostlog.TranscriptEntry
+	var stored transcriptPayload
+	if t == nil {
+		stored.Text, stored.Shortened = s.mask(turn.Text)
+		if strings.TrimSpace(stored.Text) == "" {
+			return nil, fmt.Errorf("%w: it has no text", ErrTranscriptTurn)
+		}
+		if s.open >= transcriptOpenTurns && (state == TranscriptQueued || state == TranscriptRunning) {
+			return nil, fmt.Errorf("%w: %d turns are still open", ErrTranscriptTurn, s.open)
+		}
+	} else {
+		if t.digest != nil && *t.digest != digest {
+			return nil, fmt.Errorf("%w: its ID belongs to another text", ErrTranscriptTurn)
+		}
+		if t.state == state {
+			return nil, nil
+		}
+		if t.state != TranscriptQueued && (t.state != TranscriptRunning || state != TranscriptInterrupted) {
+			return nil, fmt.Errorf("%w: it cannot go from %s to %s", ErrTranscriptTurn, t.state, state)
+		}
+		// Every record of a turn repeats the text as it was first stored, also
+		// when the list of known secrets changed in between.
+		stored = t.stored
+		entries = s.flush(turn.ID, t, generation)
+	}
+	stored.Turn, stored.State = turn.ID, state
+	records, err := s.append(ctx, append(entries, transcriptEntry(stored, generation, true)))
+	if err == nil {
+		s.turns[turn.ID].digest = &digest
+	}
+	return records, err
+}
+
+// Observe records what a provider process did and returns what became visible.
+// Permission requests are not part of the transcript. After an error nothing
+// was recorded, and the same observation can be given again.
+func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observation) ([]SessionTranscriptRecord, error) {
+	if o.Event == nil {
+		return nil, nil
+	}
+	e := o.Event
+	id := e.TurnID
+	if id == "" {
+		id = string(o.Turn)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	t := s.turns[id]
+	running := t != nil && t.state == TranscriptRunning && t.generation == o.Generation
+	current := o.Generation >= s.generation
+
+	p := transcriptPayload{Event: string(e.Kind)}
+	if transcriptLink(id) {
+		p.Turn = id
+	}
+	shown := running
+	var before []hostlog.TranscriptEntry
+	switch e.Kind {
+	case chattransport.EventSession:
+		p.Turn, shown = "", current
+	case chattransport.EventExit:
+		if !running {
+			// An idle process ended. While another turn runs, an exit without
+			// its name says nothing certain about it.
+			shown = id == "" && current && s.running == 0
+		}
+	case chattransport.EventResult:
+		p.Failed = e.IsError
+	case chattransport.EventError:
+	case chattransport.EventTextDelta:
+		if !running {
+			return nil, nil
+		}
+		return s.stream(ctx, id, t, *e, o.Generation)
+	case chattransport.EventText:
+		if e.IsError {
+			// Diagnostics in place of a reply: display that there was an error.
+			p.Event = string(chattransport.EventError)
+			break
+		}
+		p.Message = transcriptID(e.MessageID)
+		p.Text, p.Shortened = s.mask(e.Text)
+		shown = shown && p.Text != ""
+	case chattransport.EventToolUse:
+		p.Tool, p.ToolName, p.Message = transcriptID(e.ToolID), transcriptName(e.ToolName), transcriptID(e.MessageID)
+		if shown {
+			_, known := t.tools[p.Tool]
+			shown = !known && len(t.tools) < transcriptTurnTools
+		}
+	case chattransport.EventToolResult:
+		p.Tool, p.Failed = transcriptID(e.ToolID), e.IsError
+		shown = shown && t.tools[p.Tool]
+	default:
+		p.Event, shown = "unknown", false
+	}
+	if running && (e.Kind == chattransport.EventExit || e.Kind == chattransport.EventResult) {
+		before = s.flush(id, t, o.Generation)
+	}
+	return s.append(ctx, append(before, transcriptEntry(p, o.Generation, shown)))
+}
+
+// append stores entries and only then moves the state. The caller holds mu.
+func (s *SessionTranscript) append(ctx context.Context, entries []hostlog.TranscriptEntry) ([]SessionTranscriptRecord, error) {
+	stored, err := s.journal.AppendTranscript(ctx, s.session, entries...)
+	if err != nil {
+		return nil, err
+	}
+	shown := stored[:0]
+	for _, r := range stored {
+		if r.TranscriptSeq != 0 {
+			shown = append(shown, r)
+		}
+	}
+	for _, r := range shown {
+		p, err := decodeTranscript(r)
+		if err != nil {
+			return nil, err
+		}
+		s.apply(p, r.Generation)
+	}
+	return transcriptRecords(shown)
+}
+
+// apply moves the state by one displayed record, both while recording and when
+// a transcript is opened again. The caller holds mu.
+func (s *SessionTranscript) apply(p transcriptPayload, generation uint64) {
+	s.generation = max(s.generation, generation)
+	if p.State != "" {
+		s.enter(p.Turn, p.State, generation)
+		if t := s.turns[p.Turn]; t.state == TranscriptQueued || t.state == TranscriptRunning {
+			t.stored = transcriptPayload{Text: p.Text, Shortened: p.Shortened}
+		}
+		return
+	}
+	t := s.turns[p.Turn]
+	if t == nil {
+		return // the session or an idle exit
+	}
+	switch chattransport.EventKind(p.Event) {
+	case chattransport.EventResult:
+		s.enter(p.Turn, transcriptEnded, generation)
+	case chattransport.EventExit:
+		s.enter(p.Turn, TranscriptInterrupted, generation)
+	case chattransport.EventTextDelta:
+		if t.draft(p.Message) == nil {
+			t.drafts = append(t.drafts, &transcriptDraft{message: p.Message, held: true, lost: true})
+		}
+	case chattransport.EventText:
+		for i, d := range t.drafts {
+			if d.message == p.Message {
+				t.drafts = append(t.drafts[:i], t.drafts[i+1:]...)
+				break
+			}
+		}
+	case chattransport.EventToolUse:
+		if t.tools == nil {
+			t.tools = map[string]bool{}
+		}
+		t.tools[p.Tool] = true
+	case chattransport.EventToolResult:
+		t.tools[p.Tool] = false
+	}
+}
+
+func (s *SessionTranscript) enter(id string, state TranscriptTurnState, generation uint64) {
+	t := s.turns[id]
+	if t == nil {
+		t = &transcriptTurn{}
+		s.turns[id] = t
+	}
+	s.count(t.state, -1)
+	s.count(state, 1)
+	t.state, t.generation = state, generation
+	if state != TranscriptQueued && state != TranscriptRunning {
+		t.stored, t.tools, t.drafts = transcriptPayload{}, nil, nil
+	}
+}
+
+func (s *SessionTranscript) count(state TranscriptTurnState, n int) {
+	switch state {
+	case TranscriptRunning:
+		s.running += n
+		s.open += n
+	case TranscriptQueued:
+		s.open += n
+	}
+}
+
+func (t *transcriptTurn) draft(message string) *transcriptDraft {
+	for _, d := range t.drafts {
+		if d.message == message {
+			return d
+		}
+	}
+	return nil
+}
+
+// stream gathers a fragment and stores the whole lines gathered so far when
+// there is enough of them. The last line waits, because a secret may still be
+// growing in it. The caller holds mu.
+func (s *SessionTranscript) stream(ctx context.Context, id string, t *transcriptTurn, e chattransport.Event, generation uint64) ([]SessionTranscriptRecord, error) {
+	if e.IsError || e.Text == "" {
+		return nil, nil
+	}
+	message := transcriptID(e.MessageID)
+	d := t.draft(message)
+	if d == nil {
+		if len(t.drafts) >= transcriptOpenDrafts {
+			return nil, nil
+		}
+		d = &transcriptDraft{message: message}
+		t.drafts = append(t.drafts, d)
+	}
+	if d.lost || len(d.text) > transcriptTextBytes {
+		return nil, nil
+	}
+	gathered := len(d.text)
+	d.text = append(d.text, e.Text...)
+	// The step grows with the message, so all scans together stay linear.
+	if d.held || len(d.text)-d.scanned < max(transcriptDraftBytes, len(d.text)/8) {
+		return nil, nil
+	}
+	lines := cleanTranscript(string(d.text[:bytes.LastIndexByte(d.text, '\n')+1]))
+	if len(lines) > transcriptTextBytes || !s.plain(lines) {
+		d.held = true
+		return nil, nil
+	}
+	if len(lines) == d.sent {
+		d.scanned = len(d.text)
+		return nil, nil
+	}
+	p := transcriptPayload{Turn: id, Event: string(chattransport.EventTextDelta), Message: message, Text: lines[d.sent:]}
+	records, err := s.append(ctx, []hostlog.TranscriptEntry{transcriptEntry(p, generation, true)})
+	if err != nil {
+		d.text = d.text[:gathered]
+		return nil, err
+	}
+	d.scanned, d.sent = len(d.text), len(lines)
+	return records, nil
+}
+
+// flush returns the rest of messages that never got their final text, for the
+// moment their turn ends. The caller holds mu.
+func (s *SessionTranscript) flush(id string, t *transcriptTurn, generation uint64) []hostlog.TranscriptEntry {
+	var entries []hostlog.TranscriptEntry
+	for _, d := range t.drafts {
+		if d.lost {
+			continue
+		}
+		p := transcriptPayload{Turn: id, Event: string(chattransport.EventTextDelta), Message: d.message}
+		p.Text, p.Shortened = s.mask(string(d.text))
+		p.Shortened = p.Shortened || len(d.text) > transcriptTextBytes
+		if sent := cleanTranscript(string(d.text))[:d.sent]; strings.HasPrefix(p.Text, sent) {
+			p.Text = p.Text[d.sent:]
+		} else {
+			// Masking changed what is stored already: replace the whole text.
+			p.Event = string(chattransport.EventText)
+		}
+		if p.Text != "" {
+			entries = append(entries, transcriptEntry(p, generation, true))
+		}
+	}
+	return entries
+}
+
+var transcriptCSI = regexp.MustCompile(`(?:\x1b\[|\x{9b})[0-?]*[ -/]*(?:[@-~]|$)`)
+
+// cleanTranscript removes terminal controls. They could also hide a secret
+// from the detectors.
+func cleanTranscript(text string) string {
+	return redaction.StripDiagnosticControls(transcriptCSI.ReplaceAllString(text, ""))
+}
+
+func (s *SessionTranscript) known() []string {
+	if s.secrets == nil {
+		return nil
+	}
+	return s.secrets()
+}
+
+// mask cleans a complete text, replaces secrets and then bounds it.
+func (s *SessionTranscript) mask(text string) (string, bool) {
+	firewall := security.NewFirewall(security.FirewallConfig{CanarySecrets: s.known()})
+	text, _ = firewall.Redact(redaction.RedactBoardLinks(cleanTranscript(text)))
+	if len(text) <= transcriptTextBytes {
+		return text, false
+	}
+	return cutTranscript(text, transcriptTextBytes), true
+}
+
+// plain reports whether whole lines of an unfinished message can be stored:
+// there is nothing to mask in them, nor the beginning of a known value that
+// goes on in the next line.
+func (s *SessionTranscript) plain(lines string) bool {
+	for _, secret := range s.known() {
+		if strings.Contains(secret, "\n") {
+			return false
+		}
+	}
+	masked, _ := s.mask(lines)
+	return masked == lines
+}
+
+func cutTranscript(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	for limit > 0 && !utf8.RuneStart(text[limit]) {
+		limit--
+	}
+	return text[:limit]
+}
+
+// transcriptLink reports whether an ID can be a link of a journal record.
+func transcriptLink(id string) bool {
+	if id == "" || len(id) > transcriptIDBytes {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if id[i] <= ' ' || id[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
+
+// transcriptID keeps a usable provider ID and replaces any other by a stable
+// one, so a reply is not lost because of its ID.
+func transcriptID(id string) string {
+	if transcriptLink(id) {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id))
+	return "id-" + hex.EncodeToString(sum[:16])
+}
+
+// transcriptName makes one short line of a tool name.
+func transcriptName(name string) string {
+	name = strings.Join(strings.Fields(cleanTranscript(strings.ToValidUTF8(name, ""))), " ")
+	if name = strings.TrimSpace(cutTranscript(name, transcriptIDBytes)); name == "" {
+		return "tool"
+	}
+	return name
+}
+
+func transcriptEntry(p transcriptPayload, generation uint64, shown bool) hostlog.TranscriptEntry {
+	kind := transcriptEventKind
+	if p.State != "" {
+		kind = transcriptTurnKind
+	}
+	payload, _ := json.Marshal(p) // strings and booleans always encode
+	return hostlog.TranscriptEntry{
+		Entry: hostlog.Entry{Generation: generation, Turn: p.Turn, Kind: kind, Payload: payload},
+		Shown: shown,
+	}
+}
+
+func decodeTranscript(r hostlog.TranscriptRecord) (transcriptPayload, error) {
+	var p transcriptPayload
+	if r.Kind != transcriptTurnKind && r.Kind != transcriptEventKind {
+		return p, fmt.Errorf("displayed record %d has an unknown kind", r.TranscriptSeq)
+	}
+	if err := json.Unmarshal(r.Payload, &p); err != nil || (p.State == "") != (r.Kind == transcriptEventKind) || (p.State == "") == (p.Event == "") {
+		return p, fmt.Errorf("displayed record %d cannot be read", r.TranscriptSeq)
+	}
+	return p, nil
+}
+
+func transcriptRecords(stored []hostlog.TranscriptRecord) ([]SessionTranscriptRecord, error) {
+	var out []SessionTranscriptRecord
+	for _, r := range stored {
+		p, err := decodeTranscript(r)
+		if err != nil {
+			return nil, err
+		}
+		record := SessionTranscriptRecord{Session: r.Session, Seq: r.TranscriptSeq, Generation: r.Generation, At: r.At, State: p.State, Shortened: p.Shortened}
+		if p.State != "" {
+			record.Turn = chattransport.Turn{ID: p.Turn, Text: p.Text, Owner: true}
+		} else {
+			record.Event = chattransport.Event{
+				TurnID: p.Turn, Kind: chattransport.EventKind(p.Event), MessageID: p.Message, Text: p.Text,
+				ToolID: p.Tool, ToolName: p.ToolName, IsError: p.Failed,
+			}
+		}
+		out = append(out, record)
+	}
+	return out, nil
+}

@@ -2975,6 +2975,16 @@
       "bytes": 15723
     },
     {
+      "path": "internal/app/host_session_transcript.go",
+      "sha256": "602870402fbcbf59d6c6da1ab514368f2e2994b15e31143a5510f258f6513530",
+      "bytes": 20325
+    },
+    {
+      "path": "internal/app/host_session_transcript_test.go",
+      "sha256": "7b7cca2045b39f59eaa220aa26b018af464f0ff940f27061acda9f596a7d06f5",
+      "bytes": 20701
+    },
+    {
       "path": "internal/app/host_setting_decision_extreme_test.go",
       "sha256": "9df5a7d27ab0b8cdde36ab804f392e6314b7d0d950c87f5f3353e5d660411746",
       "bytes": 6238
@@ -9753,6 +9763,16 @@
       "path": "internal/hostlog/store_test.go",
       "sha256": "731de9911e9cca3bf4f8113106fb093cd1e78fef473002e253ff36ff95bd7085",
       "bytes": 16522
+    },
+    {
+      "path": "internal/hostlog/transcript.go",
+      "sha256": "b41bcdb89ecafd120432e9202c243e0fa6729ed6ef18af30dfe70c46554e2a39",
+      "bytes": 7971
+    },
+    {
+      "path": "internal/hostlog/transcript_test.go",
+      "sha256": "daa598af573acf3e44386874c5566e7d413bf6802f37714034b6907f1ea39b95",
+      "bytes": 9777
     },
     {
       "path": "internal/hostwatch/gocache.go",
