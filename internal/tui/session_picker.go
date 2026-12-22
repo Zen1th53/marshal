@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 // This file is /sessions: the list of this project's conversations, drawn as a
@@ -325,6 +328,52 @@ func (w *Workspace) listMessages(ctx context.Context, session string) (string, e
 	return w.offerList(ctx, paletteList{title: "GO BACK TO BEFORE", hint: "Enter go back", empty: "no such message"}, rows)
 }
 
+// claudeDeleted reports that Claude keeps this project's conversations here and
+// this one is not among them. Claude itself says so only after its start. When
+// there is no folder, or it cannot be read, nothing is known.
+func claudeDeleted(root, session string) bool {
+	dir, err := nativeChatHistoryDir(root)
+	if err != nil || !nativeSessionID.MatchString(session) {
+		return false
+	}
+	if _, err := os.ReadDir(dir); err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, session+".jsonl"))
+	return errors.Is(err, os.ErrNotExist)
+}
+
+// journalChatHistory is the end of a conversation as Marshal's journal has it,
+// for a chat whose provider keeps no text that Marshal can read.
+func (w *Workspace) journalChatHistory(ctx context.Context, conversation string, limit int) []chat.Entry {
+	reply, err := w.sessionOperation(ctx, conversation, control.ReadJournal{Before: math.MaxInt64, Limit: control.MaxSessionPage})
+	if err != nil || reply.Journal == nil {
+		return nil
+	}
+	var v chat.View
+	for _, r := range reply.Journal.Records {
+		at, id, text := r.At.Local(), string(r.Message), string(r.Text)
+		switch {
+		case r.State == "running":
+			visible, role := nativeChatVisibleText(text), chat.You
+			if visible != text {
+				role = chat.Note
+			}
+			v.Append(chat.Entry{Role: role, At: at, Text: visible, MessageID: string(r.Turn)})
+		case r.ParentCall != "":
+		case r.Kind == string(chattransport.EventTextDelta):
+			v.Delta(at, id, text)
+		case r.Kind == string(chattransport.EventText):
+			v.Final(at, id, text)
+		case r.Kind == string(chattransport.EventResult):
+			v.EndTurn()
+		}
+	}
+	v.EndTurn()
+	entries := v.Entries()
+	return entries[max(0, len(entries)-limit):]
+}
+
 // openEarlierChatLocked makes an earlier conversation the Marshal's. Everything
 // that can refuse is looked at first, and when the provider does not continue
 // it, the conversation that was open comes back. A new one is never begun
@@ -345,6 +394,9 @@ func (w *Workspace) openEarlierChatLocked(ctx context.Context, root, id string) 
 			model.ErrConflict, providerDisplayName(chosen.Provider), providerDisplayName(current))
 	case chosen.ProviderSession == "":
 		return none, fmt.Errorf("%w: %s never named this conversation, so there is nothing to continue", model.ErrUnavailable, providerDisplayName(chosen.Provider))
+	}
+	if provider == "claude" && claudeDeleted(root, chosen.ProviderSession) {
+		return none, fmt.Errorf("%w: Claude no longer has this conversation; it may have been deleted", model.ErrNotFound)
 	}
 	view := w.hostedView()
 	if view != nil && view.Conversation().State().Turn != "" {
