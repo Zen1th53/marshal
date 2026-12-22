@@ -183,7 +183,11 @@ func (j *consoleJournal) concerns(e control.Event) bool {
 }
 
 func (j *consoleJournal) read(ctx context.Context, w *Workspace) error {
+	handed := w.handedSaid() // before the queue is read
 	err := j.catchUp(ctx, w)
+	if err == nil {
+		w.settleHanded(handed, j.log)
+	}
 	if errors.Is(err, model.ErrNotFound) {
 		return nil // nothing was said yet
 	}

@@ -22,8 +22,9 @@ import (
 // What the operator types on the Board without a leading "/" is said to the
 // Marshal: it reaches the chat as their own message, so talking to the
 // Marshal never needs a change of focus. A message is handed over with a
-// receipt (sendMarshalChat). While the Marshal is still answering it waits in
-// a queue and goes when that turn ends; the session itself says when that is.
+// receipt (sendMarshalChat). While the Marshal is still answering, the owner's
+// message waits in the host (chat_waiting.go) and goes when that turn ends; the
+// session itself says when that is.
 // The owner's text is saved before it waits. A message that may have arrived
 // is never sent again by itself.
 
@@ -38,6 +39,9 @@ type sayEcho struct {
 	// Runtime marks a message Marshal wrote itself (a notice or a nudge),
 	// never typed by the owner: Activity labels it as from the runtime.
 	Runtime bool
+	// handed marks a message that the host has. It is queued until the host
+	// says otherwise (settleHanded).
+	handed bool
 }
 
 const (
@@ -310,6 +314,7 @@ func (w *Workspace) leaveSaidConversation() {
 	w.chat.mu.Lock()
 	w.say.firstLaunch = w.chat.launchGeneration + 1
 	w.chat.mu.Unlock()
+	w.holdLeftMessages()
 }
 
 // An attached window can learn of a switch before its command returns.
@@ -344,7 +349,11 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			w.say.mu.Unlock()
 			return
 		}
-		item := w.say.pending[0]
+		w.say.mu.Unlock()
+		open := w.chatNow()
+		hosted, busy := hostedConversation(open) != "", w.marshalAnswering(open)
+		w.say.mu.Lock()
+		item := w.say.readyLocked(hosted, busy) // only this goroutine takes one off
 		w.say.mu.Unlock()
 		if item.delivery != nil && item.delivery.Err() != nil {
 			// The request this notice was about is over.
@@ -377,7 +386,8 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 				w.saidRefused(item, "no Marshal chat is open")
 				continue
 			}
-		} else if closed = (time.Time{}); !w.marshalAnswering(tr) {
+		} else if closed = (time.Time{}); item.turn.Owner && hostedConversation(tr) != "" || !w.marshalAnswering(tr) {
+			waits := w.marshalAnswering(tr)
 			w.chat.mu.Lock()
 			if w.chat.tr == tr {
 				w.chat.view.SetThinking(true)
@@ -395,7 +405,11 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			case receipt.State == app.ChatAccepted:
 				w.popSaid(item)
 				w.settleSaid(item)
-				w.sayNote(item.echo(saySent, ""))
+				echo := item.echo(saySent, "")
+				if waits {
+					echo.State, echo.handed = sayQueued, true
+				}
+				w.sayNote(echo)
 				continue
 			case ctx.Err() != nil && receipt.State == app.ChatRefused:
 				w.dropSaid()
@@ -423,12 +437,10 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 	}
 }
 
-// popSaid takes item off the head of the queue.
+// popSaid takes item off the queue.
 func (w *Workspace) popSaid(item sayItem) {
 	w.say.mu.Lock()
-	if len(w.say.pending) > 0 && w.say.pending[0].id == item.id {
-		w.say.pending = w.say.pending[1:]
-	}
+	w.say.pending = slices.DeleteFunc(w.say.pending, func(have sayItem) bool { return have.id == item.id })
 	w.say.mu.Unlock()
 }
 

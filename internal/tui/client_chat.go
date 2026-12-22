@@ -276,6 +276,7 @@ func (w *Workspace) followHostedChat(client control.Client) {
 	if !ok || w.runtime == nil {
 		return
 	}
+	w.startBackground(w.workers.context(), w.noteLeftoverMessages)
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		var view *clientChat
 		var ended chan error

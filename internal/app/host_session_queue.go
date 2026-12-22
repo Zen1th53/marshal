@@ -197,6 +197,13 @@ func (q *SessionQueue) Stop(ctx context.Context, driver chattransport.SessionDri
 	return q.interrupt(ctx, driver, running.ID)
 }
 
+// Hold holds every message that waits now, as Stop does, without a word to the
+// agent. It is for a conversation that the owner leaves.
+func (q *SessionQueue) Hold(ctx context.Context) error {
+	_, _, err := q.outbox.journal.StopQueue(ctx, q.outbox.session)
+	return err
+}
+
 // interrupt names the turn, so it never hits a later one.
 func (q *SessionQueue) interrupt(ctx context.Context, driver chattransport.SessionDriver, turn string) error {
 	err := driver.Interrupt(ctx, chattransport.TurnID(turn))

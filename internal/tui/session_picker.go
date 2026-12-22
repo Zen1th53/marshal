@@ -133,6 +133,7 @@ func (w *Workspace) changeConversation(ctx context.Context, session string, op c
 	if w.attachedWindow() {
 		defer w.holdSaidForChoice()()
 	}
+	before := loadChatBinding(w.providerRoot()).Conversation
 	reply, err := w.sessionOperation(ctx, session, op)
 	if err != nil {
 		return "", err
@@ -147,7 +148,7 @@ func (w *Workspace) changeConversation(ctx context.Context, session string, op c
 		}
 	}
 	w.focusOpened(ctx)
-	return done, nil
+	return w.withLeftWaiting(ctx, done, before), nil
 }
 
 // focusOpened lets the owner type into the conversation they have just opened
