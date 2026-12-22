@@ -15,7 +15,7 @@
   max-width: 760px;
   min-width: 0;
   margin: auto;
-  padding: 20px;
+  padding: 0 0 24px;
   overflow-wrap: anywhere;
   color: var(--text);
   background: var(--bg);
@@ -26,10 +26,10 @@
 .console-auto * { box-sizing: border-box; min-width: 0; }
 .console-auto :is(p, h2, h3, ol, ul) { margin: 0; }
 .console-auto h2 {
-  font: 600 clamp(26px, 3.5vw, 38px)/1.15 var(--sans);
-  letter-spacing: -.035em;
+  font: 600 clamp(26px, 3.8vw, 38px)/1.12 var(--sans);
+  letter-spacing: -.03em;
   text-wrap: balance;
-  padding-bottom: 18px;
+  padding: 12px 0 22px;
   border-bottom: 1px solid var(--line);
 }
 .console-auto > h3 { margin-top: 14px; font: 500 16px/1.4 var(--sans); }
@@ -43,11 +43,23 @@
   font: 12px/1.5 var(--mono);
 }
 .console-auto ol li { color: var(--muted); border-top: 2px solid var(--line); padding: 8px 3px 0 0; }
+/* Keep stage detail available to readers and on phones without a second
+   row of instructions on the wide track. Always expose a skipped stage. */
 .console-auto ol small { display: block; font: inherit; }
+@media (min-width: 641px) {
+  .console-auto ol li:not(.skipped, .unknown) small {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
 .console-auto ol .done { border-color: var(--text); }
-.console-auto ol .current { border-color: var(--accent); color: var(--accent); }
+.console-auto ol .current { border-color: var(--accent); color: var(--text); font-weight: 500; }
 .console-auto ol .skipped, .console-auto .auto-feedback { color: var(--warn); }
-.console-auto :is(.auto-row, .auto-actions, .auto-note, .auto-mode, .auto-return) {
+.console-auto :is(.auto-row, .auto-actions, .auto-mode, .auto-return) {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
@@ -61,9 +73,9 @@
 }
 .console-auto p, .console-auto ul { color: var(--muted); font-size: 14px; }
 .console-auto .auto-row p { flex: 1 1 180px; }
-.console-auto ul { padding: 0 0 0 18px; margin: 18px 0; }
+.console-auto ul { list-style: none; padding: 0 0 0 76px; margin: 24px 0 0; }
 .console-auto li + li { margin: 0; }
-.console-auto ul li { padding-block: 3px; }
+.console-auto ul li + li { margin-top: 18px; }
 .console-auto .auto-card {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -76,31 +88,35 @@
 .console-auto .auto-card h3 { font: 600 19px/1.2 var(--sans); letter-spacing: -.02em; }
 .console-auto .auto-card > * + * { margin-top: 8px; }
 .console-auto button {
-  min-height: 36px;
+  min-height: 44px;
   min-width: 44px;
   max-width: 100%;
   padding: 6px 12px;
-  border: 1px solid var(--muted);
+  border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--text);
-  background: var(--raised);
+  background: transparent;
   white-space: normal;
-  font: 500 14px var(--sans);
+  font: 13px var(--mono);
   cursor: pointer;
 }
 .console-auto button:disabled { color: var(--muted); cursor: wait; }
 .console-auto button:enabled:hover:not(.auto-note button) { border-color: var(--accent); color: var(--accent); }
-.console-auto .auto-note {
-  flex-wrap: nowrap;
-  margin: 16px 0 6px;
-  background: var(--surface);
-  border: 1px solid var(--muted);
+.auto-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 12px;
+  background: var(--panel, var(--surface));
+  border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 4px 4px 4px 12px;
 }
-.console-auto textarea, .console-auto input {
+.auto-note::before { content: "›"; color: var(--accent); font: 16px var(--mono); }
+.auto-note textarea, .console-auto input {
   flex: 1 1 180px;
+  min-width: 0;
   min-height: 44px;
+  max-height: 25dvh;
   max-width: 100%;
   border: 0;
   border-radius: 4px;
@@ -111,19 +127,36 @@
   font: 16px/1.5 var(--mono);
   resize: vertical;
 }
+.auto-note textarea { resize: none; field-sizing: content; }
 .console-auto input { border: 1px solid var(--muted); padding-inline: 8px; }
-.console-auto ::placeholder { color: var(--muted); opacity: 1; }
-.console-auto .auto-note button { background: var(--accent); color: var(--bg); border-color: var(--accent); }
+.auto-note ::placeholder, .console-auto ::placeholder { color: var(--muted); opacity: 1; }
+.auto-note button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px;
+  border: 0;
+  background: transparent;
+  font-size: 0;
+}
+.auto-note button::before {
+  display: block;
+  content: "↑";
+  border-radius: 4px;
+  color: var(--bg);
+  background: var(--text);
+  font: 600 18px/32px var(--mono);
+}
+.auto-note button:enabled:hover::before { background: var(--accent); }
+.auto-note button:disabled::before { background: var(--muted); }
 .console-auto .auto-mode { color: var(--muted); font: 12px/1.5 var(--mono); margin-top: 12px; }
 .console-auto .auto-mode strong { color: var(--accent); border-bottom: 2px solid currentColor; }
 .console-auto :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.console-auto .auto-note:focus-within { border-color: var(--accent); }
+.auto-note:focus-within { border-color: var(--accent); }
 @media (max-width: 640px) {
-  .console-auto { padding: 12px; }
+  .console-auto ul { padding-left: 0; }
   .console-auto button { min-height: 44px; }
   .console-auto ol { grid-auto-flow: row; }
   .console-auto ol li { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; }
   .console-auto ol small { text-align: right; }
-  .console-auto .auto-note { flex-wrap: wrap; }
 }
-.console-auto[hidden], .console-auto [hidden] { display: none; }
+.auto-note[hidden], .console-auto[hidden], .console-auto [hidden] { display: none; }

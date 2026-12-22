@@ -935,7 +935,25 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell .console-column:has(#console-thread > *) {
   display:flex; flex-direction:column; flex:1; min-height:0;
 }
-#console-thread { flex:1; min-height:0; }
+/* Short conversations end at the card. Long ones keep the thread's
+   scroll anchor, with room to read even under a tall review. */
+#console-thread, #console-thread .console-thread { display:contents; }
+#console-thread .console-thread > * { flex:none; min-width:0; }
+#console-thread .console-thread > .ct-viewport { flex:0 1 auto; overscroll-behavior-y:auto; }
+#console-thread .ct-viewport:has(.ct-list > li) { min-height:min(6rem,24dvh); }
+#console-thread .ct-list { padding-top:0; }
+#console-thread .ct-find :is(button,input) { min-width:44px; min-height:44px; }
+/* An offline card or a run action without an Attention card still
+   follows the conversation. Keep its controls inside the preview host. */
+#console-auto:has(.auto-card:not([hidden]), .auto-return),
+#console-auto:has(.auto-card:not([hidden]), .auto-return) > .console-auto:not([hidden]) { display:contents; }
+#console-auto .console-auto > * { flex:none; }
+#console-auto :is(.auto-card,.auto-rework,.auto-mode,.auto-feedback) { order:1; }
+#console-lead { flex:none; }
+#console-auto-dock {
+  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding-inline:20px;
+}
+#console-chat[hidden] ~ #console-auto-dock, #console-auto-dock:empty { display:none; }
 /* The column already has the side padding. */
 #console-shell .console-column .ct-list { padding-inline:0; }
 #console-lead {
@@ -1019,7 +1037,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 @media (max-width:640px) {
   #console-shell .console-column { padding:18px 14px 20px; }
-  #console-composer { padding-inline:14px; }
+  #console-composer, #console-auto-dock { padding-inline:14px; }
   #console-feedback { padding-inline:14px; }
 }
 @media (prefers-reduced-motion:reduce) {
