@@ -75,27 +75,29 @@ func (f *fakeVerifySource) RouteTask(context.Context, string, string) (string, e
 	return "", nil
 }
 
-// TestPTYFreshProjectOpensOnTheBoard launches the real binary in a fresh
-// project, as `marshal init` then `marshal` leave it: the first screen is
-// Board v2's ready screen, never the classic screen, and s then typing
+// TestPTYFreshProjectReturnsToTheBoard launches the real binary in a fresh
+// project, as `marshal init` then `marshal` leave it: the Board command returns
+// to Board v2 from Console, never the classic screen, and s then typing
 // writes a message to the Marshal, not Board keys.
-func TestPTYFreshProjectOpensOnTheBoard(t *testing.T) {
+func TestPTYFreshProjectReturnsToTheBoard(t *testing.T) {
 	// One coding CLI is installed: the launch picker has a single candidate,
 	// saves it and stays closed, so the ready screen owns the keys.
 	fakeProviderCLIs(t, "codex")
 	bin := buildMarshalBinary(t)
 	project := initProject(t, bin)
 	s := startBoardTUIInProject(t, 40, 140, bin, project, "tui")
-	// The home screen: From you, the Marshal on its line, and the key bar.
-	s.mustSee("From you  ")
-	s.mustSee("Marshal")
-	s.mustSee("^K more")
 	// Since v0.9.2 ("A first run without a quiz") a project whose provider
 	// is not checked yet first shows the one sign-in screen; Enter goes on
 	// to the Board.
 	if s.waitFor("continue to the Board", 3*time.Second) {
 		s.send("\r")
 	}
+	s.mustSee("TYPE")
+	s.sendLine("/view board")
+	// The home screen: From you, the Marshal on its line, and the key bar.
+	s.mustSee("From you  ")
+	s.mustSee("Marshal")
+	s.mustSee("^K more")
 	screen := s.screenText(40, 140)
 	for deadline := time.Now().Add(ptyWait(5 * time.Second)); !strings.Contains(screen, "⏎ chat") && time.Now().Before(deadline); {
 		time.Sleep(50 * time.Millisecond)

@@ -68,6 +68,7 @@ type Workspace struct {
 	quotaCard          quotaCard
 	proposalMCP        proposalMCPState
 	chat               nativeChatState
+	chatLine           composerState
 	workers            workerLifecycle
 	permissions        permissionState
 	inboxView          inbox.View
