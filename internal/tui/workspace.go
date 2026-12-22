@@ -1477,7 +1477,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
-	if w.consoleFocusKey(event) || w.handleBoardKey(event) {
+	if w.consoleFocusKey(ctx, event) || w.handleBoardKey(event) {
 		if w.commandExitRequested() {
 			w.clearTerminal()
 			return true

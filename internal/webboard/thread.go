@@ -346,7 +346,7 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 			row.Delivery = src.Delivery[src.First+seq]
 		}
 		if t.Cut != "" {
-			row.Cut, row.Advice = t.Cut, vm.CutOffAdvice
+			row.Cut, row.Advice = t.Cut, vm.CutOffAdviceFor(t.Cut)
 		}
 		blocks := make(map[uint64]bool)
 		partial := snapshot.Truncated || out.Resync || t.State != vm.ThreadComplete

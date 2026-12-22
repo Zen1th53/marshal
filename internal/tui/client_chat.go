@@ -211,8 +211,8 @@ func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 		c.mu.Unlock()
 		return []chattransport.Event{{Kind: app.HostTurnBegan, TurnID: id, Text: text}}
 	case "refused", "interrupted":
-		if cut := vm.CutOffWords(r.CutBy); cut != "" {
-			return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}, {Kind: chatNote, TurnID: id, Text: cut + ". " + vm.CutOffAdvice}}
+		if cut := vm.CutOffLine(r.CutBy); cut != "" {
+			return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}, {Kind: chatNote, TurnID: id, Text: cut}}
 		}
 		return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}}
 	}
@@ -257,7 +257,7 @@ func (w *Workspace) followHostedChat(client control.Client) {
 			_ = view.Close()
 			<-ended
 			if w.drawsChat(view) {
-				w.closeNativeChat(false, "")
+				w.endNativeChat(false, "", true)
 			}
 			view, ended = nil, nil
 		}

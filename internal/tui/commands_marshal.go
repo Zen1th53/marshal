@@ -1206,7 +1206,7 @@ func (w *Workspace) closeChatForRestart(ctx context.Context) error {
 // watcher and waits for it; it is called without launchMu. mode is the work mode
 // that was chosen, or empty when the chat closes for another reason.
 func (w *Workspace) stopChatForRestart(mode string) func(context.Context) error {
-	w.closeNativeChat(false, mode)
+	w.endNativeChat(false, mode, true)
 	m := w.marshalSession()
 	m.mu.Lock()
 	cancel, done := m.draftCancel, m.draftDone

@@ -108,14 +108,14 @@ Marshal opens in the [Console](console.md). `/view board` shows the Board in thi
 | Key in the terminal Console | Action |
 |---|---|
 | `Tab` | Switch between TYPE (typing to the Marshal) and KEYS (single keys act). A draft is kept. |
-| `Esc` in TYPE | Go to KEYS. In the conversation the first `Esc` only leaves the chat; use `Tab` to go to KEYS at once. |
+| `Esc` in TYPE | Go to KEYS. While an answer runs, the first `Esc` stops it. In the conversation the first `Esc` only leaves the chat; use `Tab` to go to KEYS at once. |
 | `i` or `s` in KEYS | Go back to TYPE. |
 | `Enter` in TYPE | Send the message to the Marshal. |
 | `?` in KEYS, or in the empty line in TYPE | List the keys. |
 | `/` or `@` in TYPE | List Marshal's commands, or find a project file. `↑` and `↓` choose, `Tab` takes the choice into the line, `Esc` closes the list. |
 | `↑` / `↓` in the empty line in TYPE | Bring back what you wrote earlier. |
 | `Alt+P`, `Shift+Tab`, `Alt+M` in the conversation | Choose the model, the thinking level or the mode, where the provider offers them. |
-| `Esc` while an answer runs | Stop that answer, where the provider allows it. A second `Esc` leaves the input. |
+| `Esc` while an answer runs | Stop that answer, where the provider allows it; the conversation then says "Stopped by you". This works wherever the line says TYPE. A second `Esc` leaves the input. |
 | `Ctrl+K` | Open the action palette. In TYPE the line must be empty. |
 | `y`, `n` or `1`–`9` in KEYS | Choose the answer shown on the card that waits on you. Press `Enter` a moment later to confirm, or `Esc` to cancel. |
 | `←` / `→` in KEYS | Show the previous or next card. |

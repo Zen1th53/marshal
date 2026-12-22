@@ -300,8 +300,8 @@ Board cuts a long line with `…`.
 Do one of these:
 
 - In the chat, say `merge order-1`.
-- On the Board, press `y`. The footer asks "Merge order-1? Wait a moment, then
-  ⏎ does it". Press `Enter` a moment later.
+- On the Board, press `y`. The footer asks: "Wait a moment, then ⏎ to merge
+  order-1". Nothing is merged until you press `Enter` a moment later.
 - Type `/marshal merge order-1` on the Board.
 
 A merge puts the order's work on your branch as it is now, even if you

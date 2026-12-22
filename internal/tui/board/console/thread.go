@@ -94,8 +94,10 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 		}
 		if turn.Cut != "" {
 			key = ThreadScroll{turn: turn.ID, outcome: true}
-			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + turn.Cut, tone: threadWarn},
-				threadRow{ThreadScroll: key, text: "  " + vm.CutOffAdvice, tone: threadDim})
+			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + turn.Cut, tone: threadWarn})
+			if advice := vm.CutOffAdviceFor(turn.Cut); advice != "" {
+				l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + advice, tone: threadDim})
+			}
 			continue
 		}
 		if turn.State != vm.ThreadComplete || len(turn.Blocks) == 0 {

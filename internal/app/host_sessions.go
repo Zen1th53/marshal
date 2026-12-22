@@ -785,6 +785,7 @@ type HostSession struct {
 	sending      int    // attempts to send under way
 	turn         chattransport.Turn
 	shownAs      string // the ID of the turn in the transcript
+	stopped      string // the turn that the owner has asked to stop
 	facts        chattransport.FactsView
 	asks         map[string]HostAsk
 	pictures     map[string][]string // by the ID of the message in the queue
@@ -1077,7 +1078,11 @@ func (c *HostSession) Stop(ctx context.Context) error {
 	c.mu.Lock()
 	turn := chattransport.TurnID(c.turn.ID)
 	c.mu.Unlock()
+	forget := c.stopping(string(turn))
 	err := c.queue.Stop(ctx, c.driver)
+	if err != nil {
+		forget()
+	}
 	if err == nil && turn != "" {
 		c.withdraw(func(o chattransport.Observation) bool { return o.Turn == turn })
 	}
@@ -1339,6 +1344,56 @@ func (c *HostSession) interruptTurn(generation uint64, id string) bool {
 	})
 }
 
+// closeStopped records the end of a turn that was stopped in the middle, before
+// the provider's own words for it, which read like a failure. It is the owner's
+// doing only when the owner asked for it.
+func (c *HostSession) closeStopped(seen chattransport.Observation) {
+	end := *seen.Event
+	c.mu.Lock()
+	turn, shown := c.turn, c.turn
+	shown.ID = c.shownAs
+	byOwner := turn.ID != "" && c.stopped == turn.ID
+	c.mu.Unlock()
+	id := string(seen.Turn)
+	if id == "" {
+		id = end.TurnID
+	}
+	stopped := end.Kind == chattransport.EventResult && end.IsError && end.Text == "interrupted" ||
+		end.Kind == chattransport.EventExit && byOwner
+	if !stopped || turn.ID == "" || id != "" && id != turn.ID {
+		return
+	}
+	by := ""
+	if byOwner {
+		by = stoppedByOwner
+	}
+	c.save(func(ctx context.Context) error {
+		_, err := c.transcript.CutTurn(hostlog.Settling(ctx), seen.Generation, shown, by)
+		if errors.Is(err, ErrTranscriptTurn) {
+			return nil // its end was recorded meanwhile
+		}
+		return err
+	})
+}
+
+// stoppedByOwner is SessionTranscriptRecord.CutBy of a turn that the owner stopped.
+const stoppedByOwner = "owner"
+
+// stopping remembers that the owner stops this turn, before the provider hears
+// of it: its end can come first. The returned function forgets it again.
+func (c *HostSession) stopping(turn string) (forget func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.stopped = turn
+	return func() {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.stopped == turn {
+			c.stopped = ""
+		}
+	}
+}
+
 // save writes something that already happened. It is not bound to a client or to
 // the end of the host, and tries again when the disk was busy.
 func (c *HostSession) save(write func(context.Context) error) bool {
@@ -1415,6 +1470,7 @@ func (c *HostSession) see(seen chattransport.Observation) {
 		c.followLimit(seen)
 	}
 
+	c.closeStopped(seen)
 	c.save(func(ctx context.Context) error { return c.outbox.Observe(ctx, seen) })
 	var shown []SessionTranscriptRecord
 	c.save(func(ctx context.Context) (err error) {

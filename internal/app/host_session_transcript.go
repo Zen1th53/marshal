@@ -75,8 +75,8 @@ type SessionTranscriptRecord struct {
 	Turn       chattransport.Turn
 	State      TranscriptTurnState
 	Event      chattransport.Event
-	// CutBy is of an interrupted turn: the work mode whose choice ended it, or
-	// empty. The agent did not finish that answer.
+	// CutBy is of an interrupted turn: the work mode whose choice ended it, "owner"
+	// when the owner stopped it, or empty. The agent did not finish that answer.
 	CutBy string
 	// Carried is a record of an earlier conversation, repeated here so that the
 	// owner sees it. The provider of this one knows nothing of it.

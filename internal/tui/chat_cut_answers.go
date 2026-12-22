@@ -35,7 +35,7 @@ func journalChatEntries(records []control.JournalRecord) (entries, cut []chat.En
 			v.Append(chat.Entry{Role: role, At: at, Text: visible, MessageID: string(r.Turn)})
 		case r.State == "interrupted" && vm.CutOffWords(r.CutBy) != "":
 			v.EndTurn()
-			v.Append(chat.Entry{Role: chat.Note, At: at, Text: vm.CutOffWords(r.CutBy) + ". " + vm.CutOffAdvice})
+			v.Append(chat.Entry{Role: chat.Note, At: at, Text: vm.CutOffLine(r.CutBy)})
 			n := len(v.Entries())
 			from := n - 1
 			if r.Carried {

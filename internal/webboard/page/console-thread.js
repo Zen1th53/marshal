@@ -497,7 +497,7 @@ function createConsoleThread() {
       if (state === "Outcome unavailable" && resync) return "";
       return "Tool " + text + ": " + state;
     }
-    if (state === "Failed" || state === "Refused" || state === "Interrupted" || state.startsWith("Cut off") || (state === "Unavailable" && !resync)) {
+    if (state === "Failed" || state === "Refused" || state === "Interrupted" || state.startsWith("Cut off") || state === "Stopped by you" || (state === "Unavailable" && !resync)) {
       return "Prompt: " + state;
     }
     return "";
