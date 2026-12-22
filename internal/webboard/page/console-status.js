@@ -1,9 +1,9 @@
 const labels = {
   mode: "Mode", engine: "Engine and model", path: "Folder", branch: "Branch and dirty count",
   plan: "Account plan", task: "Task progress", ctx: "Context gauge", tokens: "Tokens in context",
-  limits: "Limits", resets: "Who resets next", rate: "Model speed (t/s)", host: "CPU and temperature", time: "Time"
+  limits: "Limits", resets: "Who resets next", rate: "Model speed (t/s)", turn: "Turn time", host: "CPU and temperature", time: "Time"
 };
-const dropOrder = ["rate", "time", "tokens", "plan", "path", "branch", "ctx", "task", "resets", "limits", "engine", "host"];
+const dropOrder = ["rate", "time", "turn", "tokens", "plan", "path", "branch", "ctx", "task", "resets", "limits", "engine", "host"];
 const svgNS = "http://www.w3.org/2000/svg";
 const cpuLevels = [28, 46, 64, 82, 100];
 const enabled = layout => layout.filter(item => item.enabled).map(item => item.id);
@@ -54,6 +54,24 @@ function left(end, now) {
   if (days) return days + "d" + (hours ? hours + "h" : "");
   if (hours) return hours + "h" + (minutes ? pad2(minutes) + "m" : "");
   return minutes ? minutes + "m" : "<1m";
+}
+
+// 5s, 1m 05s or 1h 02m 05s.
+function turnLength(ms) {
+  const secs = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(secs / 3600), minutes = Math.floor(secs % 3600 / 60), rest = secs % 60;
+  if (hours) return hours + "h " + pad2(minutes) + "m " + pad2(rest) + "s";
+  return minutes ? minutes + "m " + pad2(rest) + "s" : rest + "s";
+}
+
+// A running turn goes on from the frame's own time by what has passed on this
+// page since the frame came, so the clock of another device does not matter.
+function turnReading(turn, sent, now, received) {
+  const start = Date.parse(turn?.startedAt), end = Date.parse(turn?.endedAt);
+  if (!Number.isFinite(start) || turn.endedAt && !Number.isFinite(end)) return null;
+  const at = turn.endedAt ? end : Number.isFinite(sent) ? sent + Math.max(0, now - received) : now;
+  const short = turnLength(at - start);
+  return { short, text: [short, turn.firstWords].filter(Boolean).join(" · ") };
 }
 
 // text with its countdown to end, written at sent, moved on to now.
@@ -137,7 +155,7 @@ function accountLines(frame, now) {
   });
 }
 
-function readings(options, source = options.now ?? options.clock, fallback) {
+function readings(options, source = options.now ?? options.clock, fallback, received) {
   const { snapshot: frame, repository } = options;
   const instant = typeof source === "function" ? source() : source;
   const clock = source === undefined ? displayClock(frame, fallback) : formatClock(instant);
@@ -194,6 +212,7 @@ function readings(options, source = options.now ?? options.clock, fallback) {
     tokens: count(tokens) && tokens > 0 ? shortCount(tokens) + " tok" : "",
     limits,
     resets: resets && { ...resets, accounts: accountLines(frame, now) },
+    turn: turnReading(status.turn, sent, now, received ?? now),
     rate: count(rate) ? (rate || "<1") + " t/s" : "",
     host: hostParts.length ? {
       cpuPct: showCpu ? cpuPct : null,
@@ -370,6 +389,7 @@ export function renderStatus(root, options) {
   root.replaceChildren(dock, editor);
 
   let preference, presets, callbacks, values, drag, ticked, prevSnapshot;
+  let received, receivedAt; // when the frame of that time came
   let disclosed;
   const items = new Map();
   const rows = new Map();
@@ -414,6 +434,8 @@ export function renderStatus(root, options) {
     line.dataset.bars = line.dataset.workers = "true";
     for (const el of items.values()) el.hidden = false;
     shorten("full");
+    const turn = items.get("turn");
+    if (turn) turn.querySelector(".cs-val").textContent = values.turn.text;
     const engine = items.get("engine");
     mode.dataset.narrow = "false";
     alternate.textContent = "Engine";
@@ -423,13 +445,16 @@ export function renderStatus(root, options) {
     if (width > 0) {
       // The steps are the same at every width and the first that fits is
       // taken, so a narrower line never brings an item back: the speed and the
-      // time go first, then the bars, the tokens, the workers, the reset times,
+      // time go first, then the first words and the turn time, then the bars, the tokens, the workers, the reset times,
       // the longer words and the second limit, then whole items by priority.
       // Only the resets element can appear on the way, when the limits beside
       // it lose their times.
       for (const id of dropOrder) {
         if (line.scrollWidth <= width) break;
-        if (id === "tokens") {
+        if (id === "turn") {
+          if (turn) turn.querySelector(".cs-val").textContent = values.turn.short;
+          if (line.scrollWidth <= width) break;
+        } else if (id === "tokens") {
           line.dataset.bars = "false";
           if (line.scrollWidth <= width) break;
         } else if (id !== "rate" && id !== "time" && line.dataset.phone === "false") {
@@ -719,12 +744,17 @@ export function renderStatus(root, options) {
     const sameFrame = next.snapshot === prevSnapshot;
     if ("now" in next || "clock" in next || !sameFrame) ticked = undefined;
     prevSnapshot = next.snapshot;
-    values = readings(next, undefined, ticked);
+    const source = next.now ?? next.clock, now = typeof source === "function" ? source() : source;
+    if (received === undefined || next.snapshot?.now !== receivedAt) {
+      receivedAt = next.snapshot?.now;
+      received = timestamp(now);
+    }
+    values = readings(next, now, ticked, received);
     paint();
   }
 
   function tick(now) {
-    const next = readings(options, now);
+    const next = readings(options, now, undefined, received);
     if (now !== undefined) ticked = next.time;
     if (JSON.stringify(next) === JSON.stringify(values)) return;
     values = next;

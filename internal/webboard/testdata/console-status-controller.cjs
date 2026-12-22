@@ -170,7 +170,7 @@ async function run() {
   assert.equal(b.document.activeElement, b.trigger);
   const reloaded = await page(owner);
   const saved = reloaded.board.frame.settingsActions.console.preference;
-  assert.equal(saved.layout.length, 13);
+  assert.equal(saved.layout.length, 14);
   assert.equal(saved.layout[5].id, 'mode');
   assert.equal(saved.layout[5].enabled, false);
   assert.ok(saved.hideDots && saved.advanced);

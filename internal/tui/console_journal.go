@@ -293,6 +293,10 @@ func (l *consoleThreadLog) replace(next *consoleThreadLog) {
 	defer l.mu.Unlock()
 	l.records, l.base, l.lead, l.next, l.queue = next.records, next.base, next.lead, next.next, next.queue
 	l.open, l.starts, l.bytes, l.over = next.open, next.starts, next.bytes, next.over
+	if next.turn.id == l.turn.id {
+		next.turn.times.FirstWords = l.turn.times.FirstWords // not in the journal
+	}
+	l.turn = next.turn
 	l.version++
 }
 
@@ -301,8 +305,9 @@ func (l *consoleThreadLog) replace(next *consoleThreadLog) {
 func (l *consoleThreadLog) know(facts *control.SessionFacts) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	timed := l.turn.know(facts)
 	if reflect.DeepEqual(l.facts, facts) {
-		return false
+		return timed
 	}
 	l.facts = facts
 	l.version++
@@ -342,6 +347,7 @@ func (l *consoleThreadLog) follow(page control.JournalPage) bool {
 
 // journalRecord adds one record and reports the start of a turn.
 func (l *consoleThreadLog) journalRecord(r control.JournalRecord) (start bool) {
+	l.turn.follow(r)
 	turn, state := string(r.Turn), vm.ThreadState(r.State)
 	begins := state == vm.ThreadQueued || state == vm.ThreadRunning || state == vm.ThreadRefused ||
 		// Without its beginning this is only the end of a turn.

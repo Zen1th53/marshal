@@ -50,6 +50,9 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 	if uniseg.StringWidth(values["task"]) > previewWidth {
 		values["task"] = r.shortTask
 	}
+	if uniseg.StringWidth(values["turn"]) > previewWidth {
+		values["turn"] = r.shortTurn
+	}
 	if h < 5 || inside < 6 {
 		title := "Status line"
 		if v.Selected >= 0 && v.Selected < len(layout) {
