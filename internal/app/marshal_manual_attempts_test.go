@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -135,7 +134,7 @@ func TestRestartPreservesInterruptedManualCheckoutAndKeepsCommit(t *testing.T) {
 		t.Fatalf("interrupted checkout changed: %q, want %q", got, beforeStatus)
 	}
 	attempts, err := s.Store.ManualAttempts(ctx, s.ProjectID, a.RunID)
-	if err != nil || len(attempts) != 1 || !strings.Contains(attempts[0].Phase, "interrupted work kept at "+checkout) {
+	if err != nil || len(attempts) != 1 || attempts[0].Outcome != marshal.ManualInterrupted || attempts[0].KeptCheckout() != checkout {
 		t.Fatalf("Board attempt notice missing: %+v, %v", attempts, err)
 	}
 	ref := "refs/marshal-recovery/" + branch + "/" + head
