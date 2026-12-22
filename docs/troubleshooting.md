@@ -133,6 +133,10 @@ accepting this reset to queued; increasing only the plan version or the run's
 artifact revision cannot reopen terminal work. Prior branches, worktrees and
 hand-in evidence remain available after replacement.
 
+### A Build Was Interrupted
+
+If the background Marshal ended while a worker was building, the order says that the build was interrupted. Nothing is built again by itself: press `y`, or tell the Marshal to build it. It starts afresh, and files the first worker left stay in the folder Marshal names. In Auto, the Board says that the run stopped because a build was interrupted; press `y` and confirm with `Enter` to continue it.
+
 ### How to Resume
 
 For work you stopped on the Board, choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. After a restart, reopen the project to recover its saved run:
@@ -410,7 +414,7 @@ From 1.1.0 Marshal always draws the Marshal chat itself, on the left of the Boar
 
 ## Antigravity Does Not Start as the Marshal
 
-Antigravity cannot be the Marshal in this version, also in a project that used it before. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working.
+If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the Marshal there: Marshal needs that file for its own rules and never changes yours. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working. For any other reason, the message in the chat says what is missing, such as the sign-in or a check.
 
 ## "Did This Message Arrive?"
 

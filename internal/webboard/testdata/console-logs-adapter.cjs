@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const read = path => fs.readFileSync(path, 'utf8');
 const source = read('page/console-logs-adapter.js');
 const load = text => import('data:text/javascript;base64,' + Buffer.from(text).toString('base64'));
-const ready = Promise.all([load(read('page/console-logs.js')), load(source)]);
+const ready = Promise.all([load(read('page/console-logs.js').replace('import "./console-marks.js";', read('page/console-marks.js'))), load(source)]);
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 
 // Every node is 10 high and the scrollport 20, so any line list overflows.
@@ -108,7 +108,7 @@ test('real frames show all four sources, follow, and are not drawn twice', async
   const t = await mount();
   t.send('first');
   assert.equal(t.logs.hidden, false);
-  assert.deepEqual(t.messages(), ['read plan', 'worker-1 · quiet', 'build · started', 'event a', 'event b', 'event c']);
+  assert.deepEqual(t.messages(), ['read plan', 'worker-1 · quiet', '● running · build · started', 'event a', 'event b', 'event c']);
   assert.deepEqual(t.logs.all('cl-origin').map(n => n.textContent), ['tool', 'worker', 'run', 'event']);
   assert.equal(t.logs.all('cl-branch').length, 0, 'the frame names no branch for a line');
   const line = t.logs.all('cl-toggle')[0];
@@ -129,7 +129,7 @@ test('real frames show all four sources, follow, and are not drawn twice', async
 test('lines from every source show one local clock, in the order they happened', async () => {
   const t = await mount();
   t.send('mixed');
-  assert.deepEqual(t.messages(), ['note once', 'plan approved', 'read plan', 'worker-1 · quiet', 'read again', 'build · started', 'note twice ×2']);
+  assert.deepEqual(t.messages(), ['note once', 'plan approved', 'read plan', 'worker-1 · quiet', 'read again', '? unknown · build · started', 'note twice ×2']);
   // Midnight has passed here but not in UTC, so the date must move as well.
   assert.deepEqual(t.logs.all('time').map(n => n.textContent), ['01:32:11', '01:32:13', '01:32:14', '01:32:15', '01:32:17', '01:32:18']);
   const lines = t.logs.all('cl-toggle').length;

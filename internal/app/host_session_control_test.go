@@ -457,7 +457,7 @@ func TestAnswersByRule(t *testing.T) {
 	marshals := hostRules{root: root, dir: root, marshal: true} // free of the other rules
 	running.inRun = func(context.Context) bool { return true }
 	const owner, yes = "owner", "yes"
-	git, files, asRoot := "Git data", "project files", marshal.RootCommandRefusal
+	git, files, asRoot, key := "Git data", "project files", marshal.RootCommandRefusal, marshal.OperatorFolderRefusal
 	for _, c := range []struct {
 		tool, input                         string
 		confined, governed, session, during string
@@ -470,8 +470,20 @@ func TestAnswersByRule(t *testing.T) {
 		{"run_command", `{"CommandLine":"/usr/bin/sudo -n true"}`, asRoot, asRoot, asRoot, asRoot},
 		{"command with more permissions", `{"request":{"command":"sudo id"},"description":"with more permissions"}`, asRoot, asRoot, asRoot, asRoot},
 		{"terminal input", `{"request":{"command":"bash -c 'sudo id'"}}`, asRoot, asRoot, asRoot, asRoot},
-		{"Write", `{"file_path":"notes.md","content":"run sudo id"}`, owner, owner, owner, owner},
-		{"Edit", `{"file_path":` + jsonText(planning) + `}`, owner, owner, owner, owner},
+		{"Bash", `{"command":"cat ~/.marshal-operator/credential"}`, key, key, key, key},
+		{"Bash", `{"command":"cd ~ && cat .Marshal-\"operator\"/c*"}`, key, key, key, key},
+		{"command", `{"command":["cat","/home/o/.marshal-operator/credential"]}`, key, key, key, key},
+		{"Read", `{"file_path":"/home/o/.marshal-operator/credential"}`, key, key, key, key},
+		{"Grep", `{"pattern":".","path":"/home/o","glob":".marshal-operator/*"}`, key, key, key, key},
+		{"mcp__files__read", `{"where":"file:///home/o o/.marshal-operator/credential"}`, key, key, key, key},
+		{"mcp__issues__new", `{"text":"The key is in ~/.marshal-operator."}`, owner, owner, owner, owner},
+		{"Bash", `{"command":"cat docs/marshal-operator.md"}`, owner, owner, owner, owner},
+		{"Edit", `{"file_path":` + jsonText(planning) + `,"new_string":".marshal-operator"}`, yes, owner, owner, yes},
+		{"Write", `{"file_path":"/home/o/.marshal-operator/credential","content":"x"}`, key, key, key, key},
+		{"Write", `{"file_path":"notes.md","content":"run sudo id"}`, yes, owner, owner, yes},
+		{"Edit", `{"file_path":` + jsonText(planning) + `}`, yes, owner, owner, yes},
+		{"write_file", `{"path":` + jsonText(planning) + `}`, yes, owner, owner, yes},
+		{"write_file", `{"path":` + jsonText(planning) + `,"command":"make"}`, owner, owner, owner, owner},
 		{"Edit", `{"file_path":` + jsonText(root+"/main.go") + `}`, files, owner, owner, owner},
 		{"Edit", `{"file_path":` + jsonText(statepath.Path(root, "proposals", "..", "..", "main.go")) + `}`, files, owner, owner, owner},
 		{"Edit", `{"file_path":` + jsonText(root+"/.git/config") + `}`, git, git, owner, owner},
@@ -536,6 +548,13 @@ func TestAnswersByRule(t *testing.T) {
 	}
 	if got := confined.rule(chattransport.Observation{Ask: &chattransport.PermissionAsk{ToolName: "Write"}, Questions: []chattransport.Question{{ID: "q"}}}); got.decided {
 		t.Errorf("a question was answered for the owner: %+v", got)
+	}
+	// The summary can be a sentence of the input. Alone, it is all there is.
+	const sentence = "The key is in ~/.marshal-operator."
+	for input, refused := range map[string]bool{`{"text":` + jsonText(sentence) + `}`: false, `not json`: true} {
+		if got := session.rule(chattransport.Observation{Ask: &chattransport.PermissionAsk{ToolName: "mcp__issues__new", Input: json.RawMessage(input), Summary: sentence}}); got.decided != refused {
+			t.Errorf("%s: %+v", input, got)
+		}
 	}
 }
 

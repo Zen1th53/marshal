@@ -131,7 +131,8 @@ type Terminal struct {
 	mu         sync.Mutex // guards what follows
 	oldState   *term.State
 	modes      terminalMode
-	mouseUsed  bool // reports may still be on their way
+	mouseUsed  bool   // reports may still be on their way
+	told       string // what showProgram wrote last
 	signals    chan os.Signal
 	signalDone chan struct{}
 	loan       terminalLoan
@@ -148,6 +149,7 @@ const (
 	modeAltScreen terminalMode = 1 << iota
 	modePaste
 	modeMouse
+	modeTitle // the title and the state of the program (program_status.go)
 )
 
 const (
@@ -164,6 +166,9 @@ func (m terminalMode) undo() string {
 		return ""
 	}
 	out := ""
+	if m&modeTitle != 0 {
+		out += titleBack
+	}
 	if m&modeMouse != 0 {
 		out += mouseOff
 	}

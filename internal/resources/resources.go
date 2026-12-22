@@ -686,7 +686,7 @@ func recommend(cpu CPU, m Memory, h Health, models []Model) Recommendation {
 }
 func commandOutput(ctx context.Context, path string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, path, args...)
-	out, err := workerlaunch.Output(cmd)
+	out, err := workerlaunch.ProbeOutput(cmd)
 	return string(out), err
 }
 func run(ctx context.Context, fn func(context.Context, string, ...string) (string, error), path string, args ...string) (string, error) {
