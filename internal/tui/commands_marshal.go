@@ -1199,13 +1199,14 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 // next chat starts. The only error is ctx ending first; the chat is closed
 // then too.
 func (w *Workspace) closeChatForRestart(ctx context.Context) error {
-	return w.stopChatForRestart()(ctx)
+	return w.stopChatForRestart("")(ctx)
 }
 
 // stopChatForRestart closes the chat. The returned function ends its draft
-// watcher and waits for it; it is called without launchMu.
-func (w *Workspace) stopChatForRestart() func(context.Context) error {
-	w.stopNativeChat()
+// watcher and waits for it; it is called without launchMu. mode is the work mode
+// that was chosen, or empty when the chat closes for another reason.
+func (w *Workspace) stopChatForRestart(mode string) func(context.Context) error {
+	w.closeNativeChat(false, mode)
 	m := w.marshalSession()
 	m.mu.Lock()
 	cancel, done := m.draftCancel, m.draftDone

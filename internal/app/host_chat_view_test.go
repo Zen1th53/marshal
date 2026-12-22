@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -300,5 +301,69 @@ func TestUncertainMessageIsReportedOnce(t *testing.T) {
 	}
 	if len(driver.script.Received()) != 1 || len(unsent) != 0 {
 		t.Errorf("sent %d times, told %d times more", len(driver.script.Received()), len(unsent))
+	}
+}
+
+// The owner changes the work mode in the middle of an answer. The conversation
+// and the new one say that the answer was cut off, and the message that waited
+// goes to the new agent, once.
+func TestModeChangeCutsAnAnswerOffAndSaysSo(t *testing.T) {
+	hostTestHome(t)
+	h := serveTestHost(t, diffTestRepo(t))
+	driver := newHostChatDriver(chattransport.Capabilities{Resume: true})
+	launch := marshalTestLaunch(t, driver.factory())
+	view, _, err := h.LaunchNativeChat(t.Context(), launch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := &hostChat{HostSession: view.Conversation(), t: t, host: h, driver: driver}
+	for _, id := range []string{"cut", "waits"} {
+		if err := view.Send(t.Context(), chattransport.Turn{ID: id, Text: "text of " + id, Owner: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old.received("cut")
+	driver.Say("half an answer")
+	old.until("the text arrives", func() bool { return strings.Contains(old.transcriptText(), "half an answer") })
+
+	if cut, err := h.NativeTransport().StopNativeChatForMode("auto"); err != nil || !cut {
+		t.Fatalf("cut %v, %v", cut, err)
+	}
+	if state := old.receipt("cut"); state != hostlog.MessageCompleted {
+		t.Errorf("the message of the cut answer is %q", state)
+	}
+	next, fresh, err := h.LaunchNativeChat(t.Context(), launch)
+	if err != nil || !fresh || next.ConversationID() == view.ConversationID() {
+		t.Fatalf("the next conversation: fresh %v, %v", fresh, err)
+	}
+	now := &hostChat{HostSession: next.Conversation(), t: t, host: h, driver: driver}
+	now.until("the message that waited goes out", func() bool { return len(driver.script.Received()) == 2 })
+	driver.Say("a whole answer")
+	driver.Finish()
+	now.idle()
+	if got := driver.script.Received(); len(got) != 2 || got[1].Text != "text of waits" {
+		t.Errorf("the agents got %+v", got)
+	}
+	if open := old.open(); len(open) != 0 {
+		t.Errorf("still waiting in the old conversation: %+v", open)
+	}
+
+	for _, c := range []*hostChat{old, now} {
+		page, err := ReadSessionTranscript(t.Context(), c.journal, hostlog.TranscriptCursor{Session: c.ID()}, 200)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cuts, text := 0, false
+		for _, r := range page.Records {
+			if r.Turn.ID == "cut" && r.State != TranscriptQueued && r.State != TranscriptRunning {
+				if cuts++; r.State != TranscriptInterrupted || r.CutBy != "auto" || r.Carried != (c == now) {
+					t.Errorf("the cut turn ends with %+v", r)
+				}
+			}
+			text = text || strings.Contains(r.Event.Text, "half an answer")
+		}
+		if cuts != 1 || !text {
+			t.Errorf("%d marks, partial text %v in %+v", cuts, text, page.Records)
+		}
 	}
 }

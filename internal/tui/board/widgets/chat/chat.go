@@ -36,6 +36,7 @@ type Entry struct {
 	Done      bool   // tool result arrived
 	Failed    bool   // tool result is an error
 	Streaming bool   // assistant text still arriving
+	CutOff    bool   // assistant text that ends in the middle; it is no answer
 }
 
 // Style colours the widget's parts. A nil function leaves text plain, so
