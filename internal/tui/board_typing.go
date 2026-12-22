@@ -98,6 +98,9 @@ const boardTypedNote = "Typing does nothing on the Board: press s, then type to 
 type boardTyping struct {
 	// keys counts every key the loop handled (not mouse reports).
 	keys uint64
+	// fromChat is set while the line to the Marshal stands in for the input of
+	// a chat that is being replaced.
+	fromChat bool
 	// lastAt and lastRune are the last letter read from the terminal;
 	// lastOff marks that it went to a text field, not to the Board, and
 	// lastNav that it was j or k moving through a list (navigationKey).

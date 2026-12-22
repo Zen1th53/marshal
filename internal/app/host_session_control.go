@@ -936,7 +936,11 @@ func stopSessionTurn(ctx context.Context, h *ExecutionHost, c control.SessionCom
 		return control.SessionReply{}, fmt.Errorf("%w: this agent cannot be stopped in the middle of a turn", model.ErrUnavailable)
 	}
 	var another bool
+	forget := session.stopping(string(turn))
 	err = session.queue.Stop(ctx, onlyTurn{session.driver, turn, &another})
+	if err != nil || another {
+		forget()
+	}
 	defer session.publish()
 	switch {
 	case err != nil:

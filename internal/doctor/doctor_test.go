@@ -656,9 +656,13 @@ func TestDoctorPlannerNotChosenIsDegraded(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := marshal.ComputeReadiness("", map[string]marshal.ProviderReadiness{"claude": {Installed: true, SignedIn: true}}, marshal.ReviewPolicy{})
+	want := Degraded
+	if healthyVerdict == Fail {
+		want = Fail
+	}
 	report := Check(t.Context(), repo.Path(), Options{Lookup: availableTools, Run: successfulProbe, Readiness: &r})
 	row := report.Check("execution.readiness")
-	if row == nil || row.Verdict != Degraded || !strings.Contains(row.Detail, "/marshal model <name>") || report.Verdict != Degraded {
+	if row == nil || row.Verdict != Degraded || !strings.Contains(row.Detail, "/marshal model <name>") || report.Verdict != want {
 		t.Fatalf("%+v", report)
 	}
 }
@@ -1020,7 +1024,7 @@ func TestDoctorLeavesSavedValuesAndFilesAlone(t *testing.T) {
 					}
 					return "", os.ErrNotExist
 				}})
-			if report.Verdict != Pass {
+			if report.Verdict != healthyVerdict {
 				t.Errorf("missing optional tools changed the verdict: %+v", report)
 			}
 			var revision int

@@ -28,9 +28,12 @@ type ThreadRecord struct {
 	Event     chattransport.Event
 	RecordDetail
 	// CutBy is of an interrupted Turn: the work mode, "manual" or "auto", whose
-	// choice ended it.
+	// choice ended it, or CutByOwner.
 	CutBy string
 }
+
+// CutByOwner is ThreadRecord.CutBy of an answer that the owner stopped.
+const CutByOwner = "owner"
 
 // CutOffWords says why an answer ends in the middle. mode is ThreadRecord.CutBy;
 // the words are empty for anything else.
@@ -40,13 +43,33 @@ func CutOffWords(mode string) string {
 		return "Cut off by the change to Manual"
 	case "auto":
 		return "Cut off by the change to Auto"
+	case CutByOwner:
+		return "Stopped by you"
 	}
 	return ""
 }
 
-// CutOffAdvice goes with CutOffWords. Marshal never sends a message again by
+// CutOffAdvice goes with the words for a mode change. Marshal never sends a message again by
 // itself: the agent may have done part of the work.
 const CutOffAdvice = "Send your message again if you still want an answer."
+
+// CutOffAdviceFor is the advice that goes with words from CutOffWords. Who
+// stopped the answer themselves needs none.
+func CutOffAdviceFor(words string) string {
+	if words == "" || words == CutOffWords(CutByOwner) {
+		return ""
+	}
+	return CutOffAdvice
+}
+
+// CutOffLine is both in one line, or empty.
+func CutOffLine(by string) string {
+	words := CutOffWords(by)
+	if words == "" {
+		return ""
+	}
+	return strings.TrimSpace(words + ". " + CutOffAdviceFor(words))
+}
 
 type ThreadState string
 

@@ -39,7 +39,7 @@ func journalChatEntries(records []control.JournalRecord) (entries, more []chat.E
 			v.Append(chat.Entry{Role: role, At: at, Text: visible, MessageID: string(r.Turn)})
 		case r.State == "interrupted" && vm.CutOffWords(r.CutBy) != "":
 			v.EndTurn()
-			v.Append(chat.Entry{Role: chat.Note, At: at, Text: vm.CutOffWords(r.CutBy) + ". " + vm.CutOffAdvice})
+			v.Append(chat.Entry{Role: chat.Note, At: at, Text: vm.CutOffLine(r.CutBy)})
 			n := len(v.Entries())
 			from := n - 1
 			if r.Carried {
@@ -89,7 +89,7 @@ func (w *Workspace) withJournalKnows(ctx context.Context, conversation string, h
 			at--
 		}
 		history = slices.Insert(history, at, e)
-		if e.Role != chat.Note || !strings.HasSuffix(e.Text, vm.CutOffAdvice) {
+		if e.Role != chat.Note || !strings.HasSuffix(e.Text, vm.CutOffAdvice) && e.Text != vm.CutOffLine(vm.CutByOwner) {
 			continue
 		}
 		for i := at - 1; i >= 0 && history[i].Role != chat.You; i-- {

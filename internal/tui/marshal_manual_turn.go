@@ -127,7 +127,8 @@ type manualTurn struct {
 	// task's hand-in failed Marshal's own build gate: no merge is offered.
 	broken string
 	// buildNote is the gate's line that does not refuse the merge (could not
-	// check that it compiles, or the project did not build before either).
+	// check that it compiles, or the project did not build before either), and
+	// the owner's files that are not in the hand-in.
 	buildNote string
 	// Only checkFailed replaces the action. Advice about an omitted check
 	// stays visible while the owner can still review or merge.
@@ -402,11 +403,17 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	if turn.task != "" && (turn.step == "merge" || turn.step == "review") {
 		for _, t := range run.Tasks {
 			if t.PlanTaskID == turn.task {
+				if t.OwnerWork != nil {
+					turn.buildNote = t.OwnerWork.LeftOut
+				}
 				if v.manualMerges[t.PlanTaskID].Attempt != 0 {
 					turn.checkLine = t.ResultCheckLine()
 					break
 				}
-				turn.broken, turn.buildNote = t.DoesNotCompile(), t.BuildNoteLine()
+				turn.broken = t.DoesNotCompile()
+				if note := t.BuildNoteLine(); note != "" {
+					turn.buildNote = strings.TrimSuffix(note+"; "+turn.buildNote, "; ")
+				}
 				if turn.broken == "" {
 					turn.checkFailed = manualCheckAdvice(t)
 					if turn.checkFailed == "" {

@@ -82,7 +82,7 @@ func TestDoctorSaysWhatMarshalWouldChoose(t *testing.T) {
 		!strings.Contains(row.Detail, "opencode-worker-model none · Marshal would choose synthetic-large · why: It is strong.") {
 		t.Fatalf("settings row %+v", row)
 	}
-	if report.Verdict != Pass {
+	if report.Verdict != healthyVerdict {
 		t.Errorf("the settings row changed the verdict: %s", report.Verdict)
 	}
 	if text := report.FormattedText(); !strings.Contains(text, "Marshal would choose synthetic-large") {

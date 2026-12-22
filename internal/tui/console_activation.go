@@ -120,7 +120,7 @@ func (w *Workspace) consoleType(c *consoleStatus) {
 	c.blurAttention()
 }
 
-func (w *Workspace) consoleFocusKey(event KeyEvent) bool {
+func (w *Workspace) consoleFocusKey(ctx context.Context, event KeyEvent) bool {
 	if w.consoleDeliveryKey(event) {
 		return true
 	}
@@ -142,6 +142,11 @@ func (w *Workspace) consoleFocusKey(event KeyEvent) bool {
 		// A slash command or an editor opened from KEYS owns its own
 		// cancellation and completion.
 		return false
+	}
+	// TYPE is the Board's editor when the chat has not been entered, as after a
+	// reopened window. Esc stops the running answer from here too.
+	if event.Type == KeyEsc && !c.focus.keys && w.nativeChatShown() && w.stopTurnKey(ctx, w.composerChat()) {
+		return true
 	}
 	// Ctrl+K still belongs to the line editor whenever it has input.
 	palette := event.Type == KeyCtrlK && !c.keys && !w.composing()
@@ -232,7 +237,7 @@ func (w *Workspace) handleDockedChatKey(ctx context.Context, event KeyEvent) boo
 		// focus if this is still the same conversation.
 		c := w.palette.consoleStatus
 		w.focusNativeChat(false)
-		if c.focus.keys || w.consoleFocusKey(event) {
+		if c.focus.keys || w.consoleFocusKey(ctx, event) {
 			c.focus.chat = w.consoleThreadCurrent()
 		}
 		return true

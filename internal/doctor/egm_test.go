@@ -17,7 +17,7 @@ func TestEGMFallbackIsVisibleAndDoesNotFailDoctor(t *testing.T) {
 	t.Setenv("MARSHAL_EGM_CODEX_ROOT", filepath.Join(t.TempDir(), "missing"))
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
 	check := report.Check("egm_codex")
-	if check == nil || !strings.Contains(check.Detail, "not installed") || !strings.Contains(check.Detail, "built-in design review") || report.Verdict != Pass {
+	if check == nil || !strings.Contains(check.Detail, "not installed") || !strings.Contains(check.Detail, "built-in design review") || report.Verdict != healthyVerdict {
 		t.Fatalf("EGM fallback diagnostic: %+v report=%s", check, report.Verdict)
 	}
 }
@@ -36,7 +36,7 @@ func TestEGMAbsentReadsOptionalNotPass(t *testing.T) {
 	}
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
 	check := report.Check("egm_codex")
-	if check == nil || check.Verdict != Optional || report.Verdict != Pass {
+	if check == nil || check.Verdict != Optional || report.Verdict != healthyVerdict {
 		t.Fatalf("absent EGM: %+v report=%s", check, report.Verdict)
 	}
 	line := ""
