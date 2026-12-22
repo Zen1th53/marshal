@@ -58,15 +58,18 @@ var consoleJournals = struct {
 	by map[*Workspace]*consoleJournal
 }{by: map[*Workspace]*consoleJournal{}}
 
+func (w *Workspace) journalClient() journalClient {
+	if w.executionHost != nil {
+		return w.executionHost
+	}
+	client, _ := w.executionClient.(journalClient)
+	return client
+}
+
 // hostedThread is the history of a conversation of the host. The first call for
 // it starts to follow it, and ends the following of another one.
 func (w *Workspace) hostedThread(id string) *consoleThreadLog {
-	var client journalClient
-	if w.executionHost != nil {
-		client = w.executionHost
-	} else if c, ok := w.executionClient.(journalClient); ok {
-		client = c
-	}
+	client := w.journalClient()
 	if client == nil || id == "" {
 		return nil
 	}
@@ -250,12 +253,29 @@ func (j *consoleJournal) catchUp(ctx context.Context, w *Workspace) error {
 // start reads the newest part of the conversation, back to where enough turns
 // begin, and then shows it in place of what was there.
 func (j *consoleJournal) start(ctx context.Context, w *Workspace) error {
-	newest, err := j.page(ctx, w, control.ReadJournal{Before: math.MaxUint64})
+	newest, err := j.window(ctx, w, math.MaxUint64)
 	if err != nil {
 		return err
 	}
+	j.log.replace(newest.log)
+	return nil
+}
+
+// journalWindow is a part of the conversation. begins says that nothing is
+// before it any more, and cut that this is so because it was not kept.
+type journalWindow struct {
+	log         *consoleThreadLog
+	begins, cut bool
+}
+
+// window reads the turns that end right before a record.
+func (j *consoleJournal) window(ctx context.Context, w *Workspace, before uint64) (journalWindow, error) {
+	newest, err := j.page(ctx, w, control.ReadJournal{Before: before})
+	if err != nil {
+		return journalWindow{}, err
+	}
 	if newest.Next.HostEpoch == "" {
-		return errors.New("the host does not say which run its journal belongs to")
+		return journalWindow{}, errors.New("the host does not say which run its journal belongs to")
 	}
 	records, oldest := newest.Records, newest
 	for {
@@ -265,16 +285,17 @@ func (j *consoleJournal) start(ctx context.Context, w *Workspace) error {
 			next.base = records[0].Seq - 1
 		}
 		next.follow(control.JournalPage{Records: records, Head: newest.Next.Seq, Next: newest.Next, Queue: newest.Queue})
-		if len(records) == 0 || records[0].Seq <= oldest.CutThrough+1 || len(next.starts) >= consoleJournalTurns ||
+		begins := len(records) == 0 || records[0].Seq <= oldest.CutThrough+1
+		if begins || len(next.starts) >= consoleJournalTurns ||
 			len(next.starts) > 0 && len(records) >= consoleThreadRecords {
-			j.log.replace(next)
-			return nil
+			begins = begins && !next.trimmed
+			return journalWindow{log: next, begins: begins, cut: begins && oldest.CutHere}, nil
 		}
 		if oldest, err = j.page(ctx, w, control.ReadJournal{Before: records[0].Seq}); err != nil {
-			return err
+			return journalWindow{}, err
 		}
 		if len(oldest.Records) == 0 || oldest.Records[len(oldest.Records)-1].Seq+1 != records[0].Seq || oldest.Next.HostEpoch != newest.Next.HostEpoch {
-			return errors.New("the host's journal changed while it was read")
+			return journalWindow{}, errors.New("the host's journal changed while it was read")
 		}
 		records = slices.Concat(oldest.Records, records)
 	}
@@ -394,6 +415,7 @@ func (l *consoleThreadLog) trim(at int) {
 	if at == 0 {
 		return
 	}
+	l.trimmed = true
 	for _, r := range l.records[:at] {
 		l.bytes -= len(r.Turn.Text) + len(r.Event.Text)
 	}

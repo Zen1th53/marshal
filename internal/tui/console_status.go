@@ -23,6 +23,7 @@ type consoleStatus struct {
 	panels    *consolePanels
 	panelHint string
 	attention consoleAttention
+	delivery  consoleDelivery
 	focused   bool
 	loaded    console.AttentionID
 	editor    console.StatusEditor
@@ -347,6 +348,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	var feedback []string
 	if thread != nil {
 		feedback = c.threadFeedback(thread.workspace(), v, &home)
+		feedback = append(feedback, c.deliveryRows(thread, v, home, len(feedback))...)
 	} else if c.focus != nil {
 		feedback = c.answerRows(v, home)
 	}
