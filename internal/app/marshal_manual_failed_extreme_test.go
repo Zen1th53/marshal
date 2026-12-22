@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -25,7 +26,7 @@ func TestFailedManualBuildCanBeBuiltAgainOrDropped(t *testing.T) {
 			broken := good.Governed
 			broken.Run = func(_ context.Context, req driver.Request) ([]marshal.CommandRecord, error) {
 				failed = req.Worktree
-				if err := os.WriteFile(filepath.Join(req.Worktree, "partial.txt"), []byte("partial"), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(req.Worktree, "order-1.txt"), []byte("partial"), 0o600); err != nil {
 					return nil, err
 				}
 				return nil, errors.New("the worker ended without a result")
@@ -37,16 +38,24 @@ func TestFailedManualBuildCanBeBuiltAgainOrDropped(t *testing.T) {
 			if got := manualTaskOf(t, ctx, service, order.RunID, order.TaskID).State; got == marshal.Dispatched {
 				t.Fatalf("task is %s with nothing running", got)
 			}
-			if data, err := os.ReadFile(filepath.Join(failed, "partial.txt")); err != nil || string(data) != "partial" {
+			if data, err := os.ReadFile(filepath.Join(failed, "order-1.txt")); err != nil || string(data) != "partial" {
 				t.Fatalf("partial work = %q, %v", data, err)
 			}
 			service.Drivers["codex"] = good
-			if _, err := manualStageAt(t, ctx, r, service, order.RunID, next, order.TaskID); err != nil {
-				t.Fatalf("%s after the failure: %v", next, err)
-			}
+			_, err := manualStageAt(t, ctx, r, service, order.RunID, next, order.TaskID)
 			want := marshal.HandedIn
 			if next == "drop" {
+				// The task is dropped; its checkout holds work that is saved
+				// nowhere else, so it stays and the reply says so.
 				want = marshal.Cancelled
+				if err == nil || !strings.Contains(err.Error(), "is dropped, but its worktree could not be removed") {
+					t.Fatalf("drop after the failure: %v", err)
+				}
+				if data, err := os.ReadFile(filepath.Join(failed, "order-1.txt")); err != nil || string(data) != "partial" {
+					t.Fatalf("partial work after the drop = %q, %v", data, err)
+				}
+			} else if err != nil {
+				t.Fatalf("%s after the failure: %v", next, err)
 			}
 			if got := manualTaskOf(t, ctx, service, order.RunID, order.TaskID).State; got != want {
 				t.Fatalf("after %s the task is %s, want %s", next, got, want)
