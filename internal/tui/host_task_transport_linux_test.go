@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestHostTaskTransportReattachesSameSupervisor(t *testing.T) {
@@ -133,58 +132,4 @@ func TestHostInteractiveCompletionReapsDescendants(t *testing.T) {
 			return fmt.Errorf("host session did not finish")
 		}
 	})
-}
-
-func TestHostTmuxChatReattachKeepsLaunchedPane(t *testing.T) {
-	_, runtime := realControlWorkspace(t, "chat-window-session")
-	host, err := app.NewExecutionHost(runtime)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer host.Shutdown(context.Background())
-	first := realTmuxWorkspace(t, runtime.ProjectRoot())
-	first.AttachRuntime(runtime, runtime.AdmittedProjectIdentity())
-	first.AttachExecutionHost(host)
-	launches := filepath.Join(t.TempDir(), "launches")
-	window := tmux.ChatWindowName(first.workDir)
-	launched, err := host.NativeTransport().LaunchNativeWindow(t.Context(), app.NativeWindowRequest{Root: first.workDir, Session: first.tmuxSession, ID: "marshal-chat", Name: window, Provider: "test", Command: []string{"/bin/sh", "-c", `printf 'started\n' >> "$1"; echo CHAT_HOST_READY; exec sleep 600`, "fixture", launches}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	waitForTmuxOutput(t, launched.Pane, "CHAT_HOST_READY")
-	panes, err := tmux.ListPanes(t.Context(), first.tmuxSession)
-	if err != nil {
-		t.Fatal(err)
-	}
-	agent := &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "test", window: window, paneID: launched.Pane, binary: "/bin/sh", sessionID: "bound-conversation"}
-	for _, pane := range panes {
-		if pane.PaneID == launched.Pane {
-			agent.pid, agent.windowID = pane.PID, pane.WindowID
-		}
-	}
-	if err := first.saveChatBindingForAgent(first.workDir, agent); err != nil {
-		t.Fatal(err)
-	}
-	first.tmuxMu.Lock()
-	first.tmuxActiveWins[agent.id] = agent
-	first.tmuxMu.Unlock()
-	first.Close()
-	second := NewWorkspace(runtime.Store(), runtime.ProjectID(), "reattached-chat-window-session")
-	second.workDir = first.workDir
-	second.AttachRuntime(runtime, runtime.AdmittedProjectIdentity())
-	second.AttachExecutionHost(host)
-	second.tmuxSession, second.tmuxPath = first.tmuxSession, first.tmuxPath
-	defer second.Close()
-	second.recoverSurvivingWorkers(second.workDir)
-	second.tmuxMu.Lock()
-	recovered := copyAgentLocked(second.tmuxActiveWins["marshal-chat"])
-	second.tmuxMu.Unlock()
-	if recovered == nil || recovered.paneID != launched.Pane || recovered.pid != agent.pid {
-		t.Fatalf("chat process replaced: %+v", recovered)
-	}
-	waitForTmuxOutput(t, recovered.paneID, "CHAT_HOST_READY")
-	raw, err := os.ReadFile(launches)
-	if err != nil || string(raw) != "started\n" {
-		t.Fatalf("chat launches: %q %v", raw, err)
-	}
 }

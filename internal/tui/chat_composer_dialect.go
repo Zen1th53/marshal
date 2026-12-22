@@ -197,61 +197,18 @@ func adoptOrphanPaste(d composerDialect, pane, frame string) (ownPaste, bool) {
 	return p, true
 }
 
-// panePasteOption is the tmux pane option the Board sets on the chat pane
-// while a paste of its own is there unsent: the placeholder the provider drew
-// for it, or "?" while it was not drawn yet. It lives with the pane, so a
-// Board that restarts (the chat pane surviving it) knows the placeholder
-// its predecessor left is the Board's own and not the owner's; a new chat
-// pane never has it. The owner's typing never sets it.
-const panePasteOption = "@marshal_own_paste"
+// markPanePaste, clearPanePaste, panePasteMark and adoptMarkedPaste belong to
+// messages typed into an earlier version's chat window. Marshal types into no
+// window, so there is nothing to mark, read or take over. The last caller's
+// change removes them.
+func markPanePaste(context.Context, oldChatRunner, string, string) {}
 
-// panePasteUnknown marks a paste the provider had not drawn when looked at.
-const panePasteUnknown = "?"
+func clearPanePaste(context.Context, oldChatRunner, string) {}
 
-// markPanePaste records on the pane that it holds a paste of ours showing
-// shown ("" while not drawn).
-func markPanePaste(ctx context.Context, run chatRunner, pane, shown string) {
-	if shown == "" {
-		shown = panePasteUnknown
-	}
-	_, _ = run(ctx, "set-option", "-p", "-t", pane, panePasteOption, shown)
-}
+func panePasteMark(context.Context, oldChatRunner, string) (string, bool) { return "", false }
 
-// clearPanePaste removes the mark: the paste was taken, or is not ours.
-func clearPanePaste(ctx context.Context, run chatRunner, pane string) {
-	_, _ = run(context.WithoutCancel(ctx), "set-option", "-p", "-u", "-t", pane, panePasteOption)
-}
-
-// panePasteMark reads the mark an earlier Board (or this one) left.
-func panePasteMark(ctx context.Context, run chatRunner, pane string) (string, bool) {
-	out, err := run(ctx, "show-options", "-p", "-v", "-t", pane, panePasteOption)
-	mark := strings.TrimSpace(string(out))
-	if err != nil || mark == "" {
-		return "", false
-	}
-	return mark, true
-}
-
-// adoptMarkedPaste takes the placeholder in the input as ours when no record
-// of this process names a paste and the pane carries the Board's mark: the
-// Board that pasted it (this process before it lost the record, or its
-// predecessor for this chat pane) was the only one to write there. Only a
-// bare collapsed placeholder is adopted, and with a drawn mark only that
-// same placeholder: text the owner typed, or a paste of theirs with another
-// number, is never taken.
-func adoptMarkedPaste(d composerDialect, pane, frame, mark string) (ownPaste, bool) {
-	if _, ok := ownPasteFor(pane); ok || mark == "" {
-		return ownPaste{}, false
-	}
-	content, found := chatComposer(frame)
-	if !found || !d.collapsedPaste(content) {
-		return ownPaste{}, false
-	}
-	if mark != panePasteUnknown && d.stripHints(content) != d.stripHints(mark) {
-		return ownPaste{}, false
-	}
-	rememberOwnPaste(pane, "", content)
-	return ownPaste{shown: content}, true
+func adoptMarkedPaste(composerDialect, string, string, string) (ownPaste, bool) {
+	return ownPaste{}, false
 }
 
 // composerClear reports whether the frame shows an input box holding nothing
@@ -362,43 +319,6 @@ func noteChatInput(pane string, clear bool) {
 	chatInputs.mu.Lock()
 	defer chatInputs.mu.Unlock()
 	chatInputs.panes[pane] = chatInputSeen{clear: clear, at: time.Now()}
-}
-
-// observeChatInput notes the chat input box as one tick of the chat window's
-// monitor saw it in frame (styled), for the Board's "input clear".
-func (w *Workspace) observeChatInput(pane, provider, frame string) {
-	w.observePlannerPaneError(pane, provider, frame)
-	dialect := composerDialectFor(provider)
-	clear, known := chatInputIn(dialect, frame)
-	surface, _ := chatComposerSurface(dialect, frame)
-	wait := chatWaitingFor(surface)
-	if providerDialogOpen(surface) {
-		wait = chatWaitTrust
-	}
-	changed := false
-	w.tmuxMu.Lock()
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil && a.paneID == pane {
-		changed = a.chatPrompt != wait
-		a.chatPrompt = wait
-	}
-	w.tmuxMu.Unlock()
-	content, composed := chatComposer(frame)
-	if composed && known && !clear {
-		w.armChatSlash(pane, typedMarshalCommand(content))
-	} else {
-		w.armChatSlash(pane, false)
-	}
-	noteOwnerTurn(pane, known && composed, clear, content, chatBusyNearPrompt(frame), time.Now())
-	if known && wait == chatWaitNone {
-		noteChatInput(pane, clear)
-		noteChatAsked(pane, clear && chatAskedIn(frame))
-	} else {
-		forgetChatInput(pane)
-		noteChatAsked(pane, false)
-	}
-	if changed {
-		w.requestRepaint()
-	}
 }
 
 // typedMarshalCommand reports whether the chat's input holds a /marshal

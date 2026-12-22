@@ -241,7 +241,7 @@ func openCodeLaunchEnv(env []string, modelName string, marshalChat bool) ([]stri
 // openCodeMarshalDenyCommands are the commands the OpenCode Marshal chat may
 // never run, as the Claude and agy chats may not: sqlite3 reads MARSHAL's
 // state database behind its tools, and tmux reads or types into the owner's
-// Board pane.
+// own terminal windows.
 var openCodeMarshalDenyCommands = []string{"sqlite3 *", "tmux *"}
 
 // openCodeMarshalStateDeny adds to an OpenCode permission block the rules

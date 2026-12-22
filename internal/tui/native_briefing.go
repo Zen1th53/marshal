@@ -136,6 +136,10 @@ func (e *marshalStartError) Error() string {
 	if reason := app.NoStrongModelReason(e.cause); reason != "" {
 		return prefix + reason
 	}
+	var refusal *chatRefusal
+	if errors.As(e.cause, &refusal) {
+		return prefix + strings.TrimSuffix(refusal.reason, ".") + "."
+	}
 	return prefix + marshalStartReason(e.cause) + ". This is a Marshal problem, not your setup: run `marshal report` and update Marshal."
 }
 func (e *marshalStartError) Unwrap() error { return e.cause }
@@ -152,6 +156,10 @@ func marshalStartReason(cause error) string {
 	text := ""
 	if cause != nil {
 		text = cause.Error()
+	}
+	var refusal *chatRefusal
+	if errors.As(cause, &refusal) {
+		return refusal.reason
 	}
 	switch {
 	case cause == nil:
@@ -181,10 +189,6 @@ func marshalStartReason(cause error) string {
 		return "an old briefing could not be cleaned up"
 	case strings.HasPrefix(text, "chat permission binding failed"):
 		return "its permission prompts could not be connected"
-	case strings.HasPrefix(text, "tmux window not opened"):
-		return "its tmux window could not be opened"
-	case strings.HasPrefix(text, "the tmux chat could not be closed"):
-		return "the old chat window could not be closed"
 	}
 	return "its program failed to launch"
 }
