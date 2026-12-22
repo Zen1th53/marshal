@@ -19136,8 +19136,8 @@
     },
     {
       "path": "internal/tui/composer_menus_test.go",
-      "sha256": "9f20141fc4891e589b24b7d709101310637ae0175efd927f63e7ff9c179c92bc",
-      "bytes": 13525
+      "sha256": "3af5fa459e8dbb2b79ee1eac9bcc00244737d28236a81b70e359af0126b7c60e",
+      "bytes": 13528
     },
     {
       "path": "internal/tui/composer_test.go",

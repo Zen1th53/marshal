@@ -331,7 +331,7 @@ func TestComposerEnterRunsNoOtherCommand(t *testing.T) {
 	w, h, tr := offeredComposer(t, control.SessionFacts{Provider: "claude", CLIVersion: "9.8.7",
 		Commands: []control.ProviderCommand{{Name: "openai-templates:artifact-template-three-statement-forecast"}, {Name: "compact"}}})
 	composerType(t, w, "/theme")
-	if got := composerText(w); !strings.Contains(got, "three-statement") {
+	if got := composerText(w); !strings.Contains(got, "/openai-templates:") {
 		t.Fatalf("the menu offers no loose match:\n%s", got)
 	}
 	composerPress(t, w, KeyEvent{Type: KeyEnter})
