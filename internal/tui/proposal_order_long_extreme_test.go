@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 )
 
@@ -26,7 +27,7 @@ func longOrderText(n int, last string) string {
 func TestManualChatLongOrderArrivesWhole(t *testing.T) {
 	w, l := manualChatLease(t)
 	ctx := t.Context()
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
 
@@ -79,7 +80,7 @@ func TestManualChatStageTakesALongMultiLineRequest(t *testing.T) {
 // refused with the one message naming 24000.
 func TestManualChatOrderSizeIsTheRawTextWhateverItsEscaping(t *testing.T) {
 	w, l := manualChatLease(t)
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
 	send := func(id string, n int) error {

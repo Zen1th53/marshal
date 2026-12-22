@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -63,6 +64,7 @@ type HostSessions struct {
 	decisions *HostSessionDecisions
 	known     map[string]HostConversation
 	open      map[string]*HostSession
+	leftover  error // what a dead host left and could not be settled
 }
 
 // HostConversation is what the journal knows about a conversation, also of an
@@ -77,6 +79,8 @@ type HostConversation struct {
 	// before that process starts, so a number is never used twice.
 	Generation uint64    `json:"generation"`
 	At         time.Time `json:"-"` // of the newest record
+	// Recovery says what a crash or a refused start left to decide.
+	Recovery HostRecovery `json:"-"`
 }
 
 // HostSessionStart says which conversation to open and how its provider is
@@ -94,6 +98,9 @@ type HostSessionStart struct {
 	Session chattransport.Session
 	// Secrets returns values to mask in what is kept; it can be nil.
 	Secrets func() []string
+	// Again is the owner's word to try once more what was refused or cut off
+	// by a crash; see ErrNotContinued. Marshal never sets it by itself.
+	Again bool
 }
 
 // newHostSessions opens the journal if the project has one. After an error the
@@ -111,7 +118,7 @@ func newHostSessions(ctx context.Context, h *ExecutionHost) (*HostSessions, erro
 	if err != nil {
 		return s, err
 	}
-	return s, s.sweepPictures(ctx)
+	return s, errors.Join(s.leftover, s.sweepPictures(ctx))
 }
 
 // Sessions returns the conversations of this host, or nil when it has none
@@ -168,6 +175,8 @@ func (s *HostSessions) openJournal(ctx context.Context, create bool) (*hostlog.S
 		_ = journal.Close()
 		return nil, err
 	}
+	// Nobody has the journal yet, so no client sees what is not settled.
+	s.leftover = settleCrashed(ctx, journal, s.decisions, known)
 	s.journal, s.known = journal, known
 	return journal, nil
 }
@@ -225,7 +234,7 @@ func (s *HostSessions) note(ctx context.Context, c HostConversation) error {
 	if err != nil {
 		return err
 	}
-	c.At = records[0].At
+	c.At, c.Recovery = records[0].At, s.known[c.ID].Recovery
 	s.known[c.ID] = c
 	return nil
 }
@@ -257,7 +266,10 @@ func (s *HostSessions) Session(id string) (*HostSession, error) {
 	if c := s.open[id]; c != nil {
 		return c, nil
 	}
-	if _, ok := s.known[id]; ok {
+	if known, ok := s.known[id]; ok {
+		if known.Recovery.Stopped() {
+			return nil, known.Recovery.err()
+		}
 		return nil, fmt.Errorf("%w: this conversation is not running", model.ErrUnavailable)
 	}
 	return nil, fmt.Errorf("%w: there is no such conversation", model.ErrNotFound)
@@ -266,6 +278,10 @@ func (s *HostSessions) Session(id string) (*HostSession, error) {
 // Open starts a conversation, or returns the one that already runs under this ID:
 // a second terminal never starts a second provider. The provider belongs to the
 // host, so it goes on when the caller's context ends.
+//
+// A conversation that the provider refused to continue, or whose last start was cut
+// off by a crash, is only tried again with HostSessionStart.Again. The error is
+// ErrNotContinued.
 func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostSession, error) {
 	if s == nil {
 		return nil, fmt.Errorf("%w: this host has no conversations", model.ErrUnavailable)
@@ -317,6 +333,11 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	if taken {
 		return nil, fmt.Errorf("%w: this conversation is already open", model.ErrConflict)
 	}
+	if old {
+		if err := s.mayContinue(ctx, journal, &conversation, start.Again); err != nil {
+			return nil, err
+		}
+	}
 	conversation.ID, conversation.Provider = start.ID, start.Provider
 	conversation.ProviderSession = start.Session.SessionID
 	conversation.Generation++
@@ -324,19 +345,39 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	if err != nil {
 		return nil, err
 	}
-	if err := s.note(ctx, conversation); err != nil {
+	continued := start.Session.SessionID != ""
+	err = s.note(ctx, conversation)
+	switch {
+	case err != nil:
+	case !continued && len(c.transcript.turns) > 0:
+		// A fresh session would know nothing of what the owner can read here.
+		err = c.notStarted(conversation.Generation, true, errors.New("the provider never named its own session, so there is nothing to continue"))
+	default:
+		// Saved before the start: if this host dies now, the next one knows that
+		// the attempt was made.
+		err = s.mark(ctx, c.id, conversation.Generation, hostlog.CheckpointStarting, "")
+	}
+	if err != nil {
 		c.cancel()
 		_ = c.driver.Close()
 		return nil, err
 	}
+	if continued {
+		c.continuing(conversation.Generation)
+	}
 	// Some providers fill the stream while they start.
 	go c.observe()
 	if err := c.driver.Start(c.ctx, start.Session); err != nil {
-		c.cancel()
+		c.closing.Store(true)
 		_ = c.driver.Close()
 		<-c.observed
-		return nil, c.outbox.maskError(err)
+		err = c.notStarted(conversation.Generation, continued, err)
+		c.cancel()
+		return nil, err
 	}
+	c.save(func(ctx context.Context) error {
+		return s.mark(ctx, c.id, conversation.Generation, hostlog.CheckpointRunning, "")
+	})
 	s.mu.Lock()
 	stopped = s.closed
 	if !stopped {
@@ -345,6 +386,7 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	}
 	s.mu.Unlock()
 	if stopped {
+		c.closing.Store(true)
 		c.cancel()
 		_ = c.driver.Close()
 		<-c.observed
@@ -684,11 +726,13 @@ type HostSession struct {
 
 	adding   sync.Mutex // one message is accepted at a time
 	resuming sync.Mutex
+	closing  atomic.Bool // the host ends the provider itself
 
 	mu           sync.Mutex
 	conversation HostConversation
 	exited       uint64 // the newest process known to have ended
 	mayResume    bool   // the owner wants something since the last attempt
+	unproven     uint64 // the process that has not shown yet that it continued
 	sending      int    // attempts to send under way
 	turn         chattransport.Turn
 	shownAs      string // the ID of the turn in the transcript
@@ -738,10 +782,13 @@ func (c *HostSession) Driver() chattransport.SessionDriver { return c.driver }
 
 // State returns the conversation as it is now.
 func (c *HostSession) State() HostSessionState {
+	recovery := c.sessions.recovery(c.id)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	facts, _ := c.facts.Facts()
-	return HostSessionState{Conversation: c.conversation, Running: c.runningLocked() != 0, Turn: chattransport.TurnID(c.turn.ID), Facts: facts, Trouble: c.trouble}
+	conversation := c.conversation
+	conversation.Recovery = recovery
+	return HostSessionState{Conversation: conversation, Running: c.runningLocked() != 0, Turn: chattransport.TurnID(c.turn.ID), Facts: facts, Trouble: c.trouble}
 }
 
 // Asks lists the requests that wait for the owner, oldest first.
@@ -846,7 +893,7 @@ func (c *HostSession) fail(err error) {
 		return
 	}
 	c.mu.Lock()
-	c.trouble = boundedRedacted(c.outbox.mask(redactWorkerDiagnostic(err.Error())), outboxReason)
+	c.trouble = c.reason(err.Error())
 	c.mu.Unlock()
 }
 
@@ -1108,9 +1155,16 @@ func (c *HostSession) ensureRunning() (uint64, error) {
 	if err := c.sessions.note(c.ctx, next); err != nil {
 		return 0, err
 	}
-	if err := c.driver.Resume(c.ctx, chattransport.SessionRef{ID: conversation.ProviderSession}); err != nil {
-		return 0, c.outbox.maskError(err)
+	if err := c.sessions.mark(c.ctx, c.id, next.Generation, hostlog.CheckpointStarting, ""); err != nil {
+		return 0, err
 	}
+	c.continuing(next.Generation)
+	if err := c.driver.Resume(c.ctx, chattransport.SessionRef{ID: conversation.ProviderSession}); err != nil {
+		return 0, c.notStarted(next.Generation, true, err)
+	}
+	c.save(func(ctx context.Context) error {
+		return c.sessions.mark(ctx, c.id, next.Generation, hostlog.CheckpointRunning, "")
+	})
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.conversation.Generation = max(c.conversation.Generation, next.Generation)
@@ -1204,19 +1258,20 @@ func (c *HostSession) beginTurn(ctx context.Context, generation uint64, turn cha
 	return nil
 }
 
-// interruptTurn closes a turn whose end the provider does not tell.
-func (c *HostSession) interruptTurn(generation uint64, id string) {
+// interruptTurn closes a turn whose end the provider does not tell. It reports
+// false when that could not be saved.
+func (c *HostSession) interruptTurn(generation uint64, id string) bool {
 	c.mu.Lock()
 	turn := c.turn
 	if turn.ID == "" || id != "" && turn.ID != id {
 		c.mu.Unlock()
-		return
+		return true
 	}
 	shown := turn
 	shown.ID = c.shownAs
 	c.turn, c.shownAs = chattransport.Turn{}, ""
 	c.mu.Unlock()
-	c.save(func(ctx context.Context) error {
+	return c.save(func(ctx context.Context) error {
 		_, err := c.transcript.RecordTurn(ctx, generation, shown, TranscriptInterrupted)
 		if errors.Is(err, ErrTranscriptTurn) {
 			return nil // its end was recorded meanwhile
@@ -1257,7 +1312,7 @@ func (c *HostSession) observe() {
 		c.unfollowLocked(f)
 	}
 	c.mu.Unlock()
-	c.processEnded(generation)
+	c.processEnded(generation, "")
 	c.publish()
 }
 
@@ -1266,6 +1321,9 @@ func (c *HostSession) see(seen chattransport.Observation) {
 	c.mu.Lock()
 	c.conversation.Generation = max(c.conversation.Generation, seen.Generation)
 	c.facts.Apply(seen)
+	if seen.Generation == c.unproven && proves(seen) {
+		c.unproven = 0
+	}
 	c.tellLocked(seen)
 	c.mu.Unlock()
 	if seen.Ask != nil {
@@ -1311,7 +1369,7 @@ func (c *HostSession) see(seen chattransport.Observation) {
 		current := seen.Generation >= c.conversation.Generation
 		c.mu.Unlock()
 		if current {
-			c.processEnded(seen.Generation)
+			c.processEnded(seen.Generation, seen.Event.Text)
 		}
 		c.Wake()
 	default:
@@ -1388,21 +1446,34 @@ func (c *HostSession) finishTurn(seen chattransport.Observation) {
 	c.fail(c.sessions.pictures.Remove(c.id, names...))
 }
 
-// processEnded settles what ended with a provider process.
-func (c *HostSession) processEnded(generation uint64) {
-	c.save(func(ctx context.Context) error { return c.outbox.Ended(ctx, generation) })
-	c.interruptTurn(generation, "")
+// processEnded settles what ended with a provider process. why is what the
+// provider said last, or empty.
+func (c *HostSession) processEnded(generation uint64, why string) {
+	settled := c.save(func(ctx context.Context) error { return c.outbox.Ended(ctx, generation) })
+	settled = c.interruptTurn(generation, "") && settled
 	c.mu.Lock()
+	refused := c.unproven == generation && generation != 0 && !c.closing.Load() && c.ctx.Err() == nil
 	for id, ask := range c.asks {
 		if ask.Seen.Generation <= generation {
 			delete(c.asks, id)
 		}
 	}
 	c.mu.Unlock()
-	c.save(func(ctx context.Context) error {
+	settled = c.save(func(ctx context.Context) error {
 		_, err := c.sessions.Decisions().ProcessEnded(ctx, c.id, generation)
 		return err
-	})
+	}) && settled
+	if !settled {
+		return // the next host finds the process open and settles it then
+	}
+	state, reason := hostlog.CheckpointEnded, ""
+	if refused {
+		state, reason = hostlog.CheckpointRefused, "The provider ended before it showed that it continued the conversation."
+		if why = c.reason(why); why != "" {
+			reason += " It said: " + why
+		}
+	}
+	c.save(func(ctx context.Context) error { return c.sessions.mark(ctx, c.id, generation, state, reason) })
 }
 
 // ask puts a request of the provider to the owner. One that cannot be recorded
@@ -1523,6 +1594,7 @@ func (c *HostSession) whyNotWaiting(ctx context.Context, id string) error {
 
 // stop ends the provider and waits until everything about it is saved.
 func (c *HostSession) stop() error {
+	c.closing.Store(true)
 	err := c.driver.Close()
 	<-c.observed
 	c.cancel()
