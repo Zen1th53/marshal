@@ -339,8 +339,8 @@ func TestComposerEnterRunsNoOtherCommand(t *testing.T) {
 	if op, ok := h.operations()[0].(control.RunProviderCommand); !ok || op.Command != "theme" || len(tr.sentTurns()) != 0 {
 		t.Errorf("Enter asked for %+v and sent %v", h.operations(), tr.sentTurns())
 	}
-	names := w.composerCommands(w.composerChat())
-	for typed, want := range map[string]string{"statsu": "/status", "compcat": "/compact", "theme": ""} {
+	names := append(w.composerCommands(w.composerChat()), "/mode", "/model")
+	for typed, want := range map[string]string{"statsu": "/status", "compcat": "/compact", "modle": "/model", "theme": ""} {
 		if got := nearestCommand(typed, names); got != want {
 			t.Errorf("/%s is near %q, want %q", typed, got, want)
 		}
