@@ -524,6 +524,10 @@ func (c authenticatedManualClient) Submit(ctx context.Context, command control.C
 	return c.Client.Submit(c.local.Context(ctx), command)
 }
 
+func (c authenticatedManualClient) SessionOperation(ctx context.Context, command control.SessionCommand) (control.SessionReply, error) {
+	return c.Client.(control.SessionClient).SessionOperation(c.local.Context(ctx), command)
+}
+
 func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 	w, rt := receiptTestWorkspace(t, "terminal")
 	enableManualPlanningForTest(t, w)
@@ -565,6 +569,7 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	terminal.executionClient = authenticatedManualClient{Client: host, local: local}
+	terminal.followHostView(terminal.executionClient)
 	if out, err := terminal.manualPlanningCommand(ctx, "goal", "Document the interface", nil); err != nil || !strings.Contains(out, "Goal saved.") {
 		t.Fatalf("host goal intake = %q, %v", out, err)
 	}
@@ -587,7 +592,13 @@ func TestDetachedManualPlanningUsesAuthenticatedHost(t *testing.T) {
 	if calls, err := os.ReadFile(calls); err != nil || string(calls) != "plan\narchitecture\ntasks\n" {
 		t.Fatalf("host model turns = %q, %v", calls, err)
 	}
-	if panel := terminal.marshalPanel(); panel == nil || panel.State != marshal.Drafting || panel.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || len(panel.Tasks) != 1 {
+	drafted := func(p *MarshalPanel) bool {
+		return p != nil && p.State == marshal.Drafting && p.run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && len(p.Tasks) == 1
+	}
+	for deadline := time.Now().Add(10 * time.Second); !drafted(terminal.marshalPanel()) && time.Now().Before(deadline); {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if panel := terminal.marshalPanel(); !drafted(panel) {
 		t.Fatalf("terminal did not project the host's draft: %+v", panel)
 	}
 	goal, err := rt.ManualGoal(ctx)

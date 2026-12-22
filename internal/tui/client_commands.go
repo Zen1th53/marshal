@@ -207,11 +207,7 @@ func (h *CommandHandler) inHost(ctx context.Context, line string) (answer string
 	answer, err = w.askHost(ctx, name, hostCommand{Line: line, Source: commandSourceOf(ctx), Bound: bindingOf(ctx)})
 	if err == nil && strings.EqualFold(strings.Join(strings.Fields(line), " "), "/marshal architecture") {
 		// The host has the review ready; the browser of this terminal shows it.
-		target, linkErr := w.architectureBoardTarget("")
-		if linkErr == nil && target != "" {
-			answer, err = w.presentWebBoardLink(ctx, target)
-			return answer, err, true
-		}
+		w.openManualReviewBrowser(ctx, w.marshalSession(), "")
 	}
 	return answer, err, true
 }
