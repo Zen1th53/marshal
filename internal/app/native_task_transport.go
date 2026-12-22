@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/processgroup"
+	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/workerterminal"
@@ -30,6 +31,9 @@ type NativeTaskOptions struct {
 	Configure     func(driver.Driver, func() NativeAgentRecord) driver.Driver
 	Retain        func(string, string, string, NativeAgentRecord) error
 	AuthFailure   func(string, string) bool
+	// Windowless starts workers without a window. Everything else about the
+	// worker is the same; Session and Relay are then not used.
+	Windowless bool
 }
 
 type NativeTaskView struct {
@@ -48,6 +52,12 @@ type nativeTask struct {
 	cleaned     bool
 	resumable   bool
 	cancel      context.CancelFunc
+	// ended is how the worker ended, once it did (guarded by the transport).
+	ended string
+	// attemptMu orders the writes of the attempt record; nothing is written
+	// after the final one.
+	attemptMu    sync.Mutex
+	attemptFinal bool
 }
 
 type NativeTaskDriver struct {
@@ -78,6 +88,107 @@ func (n *NativeTransport) Tasks() []NativeTaskView {
 	return views
 }
 func (t *NativeTaskDriver) Launch(ctx context.Context, req driver.Request) (*driver.Handle, error) {
+	launch, err := t.begin(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	h, err := launch.driver.Launch(launch.ctx, req)
+	if err != nil {
+		return nil, launch.fail(err)
+	}
+	launch.adopt(h)
+	return h, nil
+}
+
+// HoldsLaunch reports whether this driver can hold its worker behind the
+// launch receipt. A launch into a window is never held: the window opens with
+// the process.
+func (t *NativeTaskDriver) HoldsLaunch() bool {
+	return t.options.Windowless && driver.HoldsLaunch(t.inner)
+}
+
+// LaunchHeld is Launch with the inner driver's startup barrier. The caller
+// always ends it with Release or Abort.
+func (t *NativeTaskDriver) LaunchHeld(ctx context.Context, req driver.Request, key string) (*driver.HeldStart, error) {
+	if !t.HoldsLaunch() {
+		return nil, fmt.Errorf("%w: this worker cannot be held before it starts", driver.ErrLaunchUnsupported)
+	}
+	launch, err := t.begin(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	inner, ok := launch.driver.(driver.SupervisedLauncher)
+	if !ok {
+		return nil, launch.fail(fmt.Errorf("%w: this worker cannot be held before it starts", driver.ErrLaunchUnsupported))
+	}
+	start, err := inner.LaunchHeld(launch.ctx, req, key)
+	if err != nil {
+		return nil, launch.fail(err)
+	}
+	if start.Unheld != nil {
+		launch.adopt(start.Unheld)
+		return start, nil
+	}
+	held := *start
+	held.Release = func() (*driver.Handle, error) {
+		h, err := start.Release()
+		if err == nil && h != nil {
+			launch.adopt(h)
+		}
+		return h, err // on an error the caller aborts
+	}
+	held.Abort = func() error {
+		err := start.Abort()
+		_ = launch.fail(nil)
+		return err
+	}
+	return &held, nil
+}
+
+// nativeTaskLaunch is one launch between its admission and its worker. It ends
+// with adopt or fail.
+type nativeTaskLaunch struct {
+	t        *NativeTaskDriver
+	task     *nativeTask
+	req      driver.Request
+	driver   driver.Driver
+	ctx      context.Context
+	stopHost func() bool
+	// resumed is a launch that continues an attempt recorded before.
+	resumed bool
+}
+
+func (l *nativeTaskLaunch) end() {
+	close(l.task.launchDone)
+	l.t.transport.launches.Done()
+}
+
+// fail ends a launch that produced no worker.
+func (l *nativeTaskLaunch) fail(err error) error {
+	n, task := l.t.transport, l.task
+	task.cancel()
+	l.stopHost()
+	n.mu.Lock()
+	record := task.view.Record
+	delete(n.tasks, record.ID)
+	n.mu.Unlock()
+	if record.Pane != "" {
+		_ = tmux.KillPane(context.Background(), record.Pane)
+	}
+	if l.resumed || record.Supervisor.PID != 0 {
+		err = errors.Join(err, task.saveAttempt(n, "failed", true))
+	} else {
+		// No process started, so there is no attempt to remember.
+		err = errors.Join(err, task.dropAttempt())
+	}
+	l.end()
+	return err
+}
+
+// begin does everything a worker needs before it starts, with or without a
+// window: sign-in check, reserved identity, cleared outcome, saved attempt,
+// observers and the edition's driver settings.
+func (t *NativeTaskDriver) begin(ctx context.Context, req driver.Request) (*nativeTaskLaunch, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -92,6 +203,10 @@ func (t *NativeTaskDriver) Launch(ctx context.Context, req driver.Request) (*dri
 	}
 	n, opts := t.transport, t.options
 	id := nativeTaskID(req)
+	attemptID, err := newWorkerAttemptID()
+	if err != nil {
+		return nil, err
+	}
 	// Reserve an identity before any process or terminal effects.
 	n.mu.Lock()
 	if n.closed {
@@ -104,39 +219,68 @@ func (t *NativeTaskDriver) Launch(ctx context.Context, req driver.Request) (*dri
 		return nil, fmt.Errorf("%w: task transport %s already exists", model.ErrConflict, id)
 	}
 	n.launches.Add(1)
-	defer n.launches.Done()
 	launchCtx, cancel := context.WithCancel(ctx)
 	stopHost := context.AfterFunc(n.ctx, cancel)
-	task := &nativeTask{view: NativeTaskView{Record: NativeAgentRecord{Namespace: statepath.DirName, ID: id, Role: "task", LaunchOrigin: NativeLaunchAutomated, TaskID: req.Task.PlanTaskID, Provider: req.Task.Worker, RunID: req.RunID, Label: "Task " + req.Task.PlanTaskID + " (" + req.Task.Worker + ")", Outcome: "working", Project: tmux.ProjectHash(opts.Root), Session: opts.Session}, Driver: t.inner}, options: opts, monitorDone: make(chan struct{}), launchDone: make(chan struct{}), cancel: cancel}
+	task := &nativeTask{view: NativeTaskView{Record: NativeAgentRecord{Namespace: statepath.DirName, AttemptID: attemptID, StartedAt: time.Now().UTC(), ID: id, Role: "task", LaunchOrigin: NativeLaunchAutomated, TaskID: req.Task.PlanTaskID, Provider: req.Task.Worker, RunID: req.RunID, Label: "Task " + req.Task.PlanTaskID + " (" + req.Task.Worker + ")", Outcome: "working", Project: projectid.PathHash(opts.Root), Session: opts.Session}, Driver: t.inner}, options: opts, monitorDone: make(chan struct{}), launchDone: make(chan struct{}), cancel: cancel}
+	launch := &nativeTaskLaunch{t: t, task: task, req: req, driver: t.inner, stopHost: stopHost}
 	if previous != nil {
 		// Only an explicit continuation after Wait may reuse a retained pane.
+		// It is the same attempt, so it keeps its attempt record too.
 		previous.cancel()
 		task.view.Record.Pane = previous.view.Record.Pane
 		task.view.Record.Window = previous.view.Record.Window
 		task.view.Record.PanePID = previous.view.Record.PanePID
 		task.view.WindowID = previous.view.WindowID
+		if previous.view.Record.AttemptID != "" {
+			launch.resumed = true
+			task.view.Record.AttemptID, task.view.Record.StartedAt = previous.view.Record.AttemptID, previous.view.Record.StartedAt
+		}
 	}
 	n.tasks[id] = task
-	defer close(task.launchDone)
 	n.mu.Unlock()
-	fail := func(err error) (*driver.Handle, error) {
-		cancel()
-		stopHost()
-		n.mu.Lock()
-		pane := task.view.Record.Pane
-		delete(n.tasks, id)
-		n.mu.Unlock()
-		if pane != "" {
-			_ = tmux.KillPane(context.Background(), pane)
-		}
-		return nil, err
-	}
 	if err := ResetNativeAgentOutcome(opts.Root, id); err != nil {
-		return fail(err)
+		return nil, launch.fail(err)
+	}
+	if err := task.saveAttempt(n, "", false); err != nil {
+		return nil, launch.fail(err)
 	}
 	snapshot := func() NativeAgentRecord { n.mu.Lock(); defer n.mu.Unlock(); return task.view.Record }
-	persist := func() error { return SaveNativeAgentRecord(opts.Root, opts.Session, snapshot()) }
-	host := func(ctx context.Context, socket string) error {
+	persist := func() error {
+		if err := task.saveAttempt(n, "", false); err != nil {
+			return err
+		}
+		if opts.Windowless {
+			return nil
+		}
+		return SaveNativeAgentRecord(opts.Root, opts.Session, snapshot())
+	}
+	if !opts.Windowless {
+		launchCtx = workerterminal.WithHost(launchCtx, t.windowHost(task, req, snapshot))
+	}
+	launchCtx = workerterminal.WithLifecycle(launchCtx, func(ref processgroup.Reference) error {
+		n.mu.Lock()
+		task.view.Record.Supervisor = ref
+		n.mu.Unlock()
+		return persist()
+	})
+	launchCtx = workerterminal.WithCompletion(launchCtx, NativeAgentCompletion(opts.Root, id))
+	launchCtx = workerterminal.WithIdentity(launchCtx, func(identity workerterminal.Identity) error {
+		n.mu.Lock()
+		task.view.Record.ExecutionRunID, task.view.Record.CanonicalTaskID = identity.ExecutionRunID, identity.CanonicalTaskID
+		n.mu.Unlock()
+		return persist()
+	})
+	launch.ctx = withWorkerAttemptID(launchCtx, task.view.Record.AttemptID)
+	if opts.Configure != nil {
+		launch.driver = opts.Configure(t.inner, snapshot)
+	}
+	return launch, nil
+}
+
+// windowHost shows the worker of task in its window.
+func (t *NativeTaskDriver) windowHost(task *nativeTask, req driver.Request, snapshot func() NativeAgentRecord) workerterminal.Host {
+	n, opts, id := t.transport, t.options, nativeTaskID(req)
+	return func(ctx context.Context, socket string) error {
 		var argv []string
 		var err error
 		if opts.Relay != nil {
@@ -177,58 +321,56 @@ func (t *NativeTaskDriver) Launch(ctx context.Context, req driver.Request) (*dri
 		}
 		return tmux.SetPaneReadOnly(ctx, pane, true)
 	}
-	launchCtx = workerterminal.WithHost(launchCtx, host)
-	launchCtx = workerterminal.WithLifecycle(launchCtx, func(ref processgroup.Reference) error {
-		n.mu.Lock()
-		task.view.Record.Supervisor = ref
-		n.mu.Unlock()
-		return persist()
-	})
-	launchCtx = workerterminal.WithCompletion(launchCtx, NativeAgentCompletion(opts.Root, id))
-	launchCtx = workerterminal.WithIdentity(launchCtx, func(identity workerterminal.Identity) error {
-		n.mu.Lock()
-		task.view.Record.ExecutionRunID, task.view.Record.CanonicalTaskID = identity.ExecutionRunID, identity.CanonicalTaskID
-		n.mu.Unlock()
-		return persist()
-	})
-	launching := t.inner
-	if opts.Configure != nil {
-		launching = opts.Configure(launching, snapshot)
-	}
-	h, err := launching.Launch(launchCtx, req)
-	if err != nil {
-		return fail(err)
-	}
+}
+
+// adopt ends the launch with its running worker and watches it until it ends.
+func (l *nativeTaskLaunch) adopt(h *driver.Handle) {
+	t, task, req := l.t, l.task, l.req
+	n, opts := t.transport, task.options
 	n.mu.Lock()
 	task.view.Handle = h
 	n.mu.Unlock()
 	t.monitors.Store(h, task)
+	// A governed run registers its own attempt, with the heartbeats of its
+	// worker process. A native worker is a child of this process, and its open
+	// handle is the proof that it has not ended.
+	beat, untrack := func() {}, func() {}
+	if t.Mode() != marshal.Governed {
+		var tracked context.Context
+		tracked, untrack = n.runtime.trackWorker(l.ctx, req.RunID, req.Task.PlanTaskID, req.Task.Worker)
+		beat = func() { noteWorkerBeat(tracked) }
+		beat()
+	}
 	go func() {
 		defer close(task.monitorDone)
-		defer stopHost()
+		defer l.stopHost()
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
+		lastBeat := time.Now()
 		for {
 			select {
 			case <-n.ctx.Done():
+				// The host is closing and stops this worker.
+				_ = task.saveAttempt(n, "stopped", false)
+				go func() { <-h.Done(); untrack() }()
 				return
 			case <-h.Done():
-				observed, cause, _ := h.Outcome()
-				record := snapshot()
-				state := "exited"
-				if cause != nil || observed.ExitCode != 0 {
-					state = "failed"
-				}
-				executionID, taskID, _, waiting := MarshalApprovalWaitBinding(cause)
-				if waiting && record.RunID == req.RunID && record.TaskID == req.Task.PlanTaskID && taskID == record.TaskID && record.ExecutionRunID != "" && executionID == record.ExecutionRunID {
-					state = "waiting"
-				}
+				untrack()
+				state, ended := l.ended(h)
 				n.mu.Lock()
-				task.view.Record.Outcome = state
+				task.view.Record.Outcome, task.ended = state, ended
 				n.mu.Unlock()
+				_ = task.saveAttempt(n, ended, false)
 				return
 			case <-ticker.C:
-				record := snapshot()
+				if time.Since(lastBeat) >= workerBeatInterval {
+					beat()
+					lastBeat = time.Now()
+				}
+				n.mu.Lock()
+				record := task.view.Record
+				n.mu.Unlock()
+				before := record.Outcome
 				waiting := n.nativeTaskWaiting(task, record)
 				n.mu.Lock()
 				if waiting {
@@ -236,7 +378,11 @@ func (t *NativeTaskDriver) Launch(ctx context.Context, req driver.Request) (*dri
 				} else if task.view.Record.Outcome == "waiting" {
 					task.view.Record.Outcome = "working"
 				}
+				changed := task.view.Record.Outcome != before
 				n.mu.Unlock()
+				if changed {
+					_ = task.saveAttempt(n, "", false)
+				}
 				if record.Pane == "" || opts.AuthFailure == nil {
 					continue
 				}
@@ -249,7 +395,34 @@ func (t *NativeTaskDriver) Launch(ctx context.Context, req driver.Request) (*dri
 			}
 		}
 	}()
-	return h, nil
+	l.end()
+}
+
+// ended names how the finished worker of h ended: for the live view, and for
+// its attempt record, which also tells a stopped worker from a failed one.
+func (l *nativeTaskLaunch) ended(h *driver.Handle) (state, recorded string) {
+	n, req, opts := l.t.transport, l.req, l.task.options
+	n.mu.Lock()
+	record := l.task.view.Record
+	n.mu.Unlock()
+	observed, cause, _ := h.Outcome()
+	state = "exited"
+	if cause != nil || observed.ExitCode != 0 {
+		state = "failed"
+	}
+	executionID, taskID, _, waiting := MarshalApprovalWaitBinding(cause)
+	if waiting && record.RunID == req.RunID && record.TaskID == req.Task.PlanTaskID && taskID == record.TaskID && record.ExecutionRunID != "" && executionID == record.ExecutionRunID {
+		return "waiting", "waiting"
+	}
+	if state == "failed" && l.ctx.Err() != nil {
+		return state, "stopped"
+	}
+	// Without a window there is no screen to read: the CLI's own failed launch
+	// says that its provider is signed out. The text is never stored.
+	if state == "failed" && record.Pane == "" && opts.AuthFailure != nil && opts.AuthFailure(record.Provider, workerLaunchFailureText(h, marshal.HandIn{})) {
+		state = "unavailable"
+	}
+	return state, state
 }
 
 func (t *NativeTaskDriver) Wait(ctx context.Context, h *driver.Handle) (marshal.HandIn, error) {
@@ -284,6 +457,10 @@ func (n *NativeTransport) finishTask(task *nativeTask, outcome string) error {
 	}
 	n.mu.Lock()
 	record := task.view.Record
+	attemptOutcome := outcome
+	if task.ended != "" && task.ended != "exited" && outcome == "completed" {
+		attemptOutcome = task.ended
+	}
 	current := n.tasks[record.ID] == task
 	if current {
 		task.resumable = false
@@ -295,6 +472,10 @@ func (n *NativeTransport) finishTask(task *nativeTask, outcome string) error {
 
 	task.cancel()
 	record.Outcome = outcome
+	if err := task.saveAttempt(n, attemptOutcome, true); err != nil && task.options.Service != nil && task.options.Service.RecordActivity != nil {
+		// The worker's result does not depend on this record.
+		task.options.Service.RecordActivity("Marshal could not save how the worker for task " + record.TaskID + " ended.")
+	}
 	if record.Pane == "" {
 		n.mu.Lock()
 		delete(n.tasks, record.ID)

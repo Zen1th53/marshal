@@ -90,6 +90,7 @@ func (s *MarshalService) afterOperationEffect(op *marshal.LifecycleOperation) er
 // for operator resolution rather than advertised as delivered.
 func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run marshal.Run, rev int64) (marshal.Run, int64, error) {
 	op := run.Operation
+	s.announceSavedResults(ctx, runID, run)
 	if op == nil {
 		return run, rev, nil
 	}

@@ -42,8 +42,8 @@ func (r *Runtime) marshalGovernedRun(s *MarshalService) driver.GovernedRunner {
 		// The worker launch below serves this approved task; code evidence
 		// receipts are recorded with it and scoped to its approved paths.
 		ctx = withCodeEvidenceTask(ctx, s, req.RunID, req.Task, req.Brief)
-		// The Board follows this attempt's heartbeats: a governed worker has
-		// no tmux window to show it is alive.
+		// The Board follows this attempt's heartbeats. It is registered here,
+		// not by the task driver, because only this run sees them.
 		ctx, untrack := r.trackWorker(ctx, req.RunID, req.Task.PlanTaskID, req.Task.Worker)
 		defer untrack()
 		if run.Process05Bound {
