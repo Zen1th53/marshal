@@ -88,7 +88,7 @@ record() {
 }
 
 now() { date +%s.%N; }
-elapsed() { printf '%.1f' "$(echo "$(now) - $1" | bc)"; }
+elapsed() { awk -v a="$1" -v b="$(now)" 'BEGIN { printf "%.1f", b - a }'; }
 
 # mx DIR ARGS... : run marshal in DIR, capture combined output in $MX_OUT, rc in $MX_RC
 MX_OUT="" MX_RC=0
