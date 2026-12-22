@@ -112,6 +112,44 @@ func (w *Workspace) ensureMarshalChatAuto(projectRoot string) {
 	}
 }
 
+type launchWorkModeKey struct{}
+
+// launchWorkMode is the saved work mode at the beginning of a chat launch.
+type launchWorkMode struct {
+	mode     string
+	revision int64
+}
+
+func (w *Workspace) savedWorkMode(ctx context.Context) (launchWorkMode, bool) {
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	if rt == nil {
+		return launchWorkMode{}, false
+	}
+	record, err := rt.Store().GetMarshalSettings(ctx, rt.ProjectID())
+	return launchWorkMode{string(record.Value.EffectiveWorkMode()), record.Revision}, err == nil
+}
+
+// withLaunchWorkMode notes the saved work mode before a chat launch reads it
+// for the briefing, the rights and the conversation to continue.
+func (w *Workspace) withLaunchWorkMode(ctx context.Context) context.Context {
+	if saved, ok := w.savedWorkMode(ctx); ok {
+		return context.WithValue(ctx, launchWorkModeKey{}, saved)
+	}
+	return ctx
+}
+
+// launchedWorkMode is the work mode a prepared launch was made for. It is empty
+// when the settings changed on the way: parts of it may be for either mode.
+func (w *Workspace) launchedWorkMode(ctx context.Context) string {
+	before, noted := ctx.Value(launchWorkModeKey{}).(launchWorkMode)
+	if now, ok := w.savedWorkMode(ctx); !noted || !ok || now != before {
+		return ""
+	}
+	return before.mode
+}
+
 // startMarshalChat starts the chat for a project whose runtime is not open.
 // The caller may hold chatBinding.launchMu.
 func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (err error) {
@@ -119,6 +157,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 	if w.nativeChatActive() {
 		return nil
 	}
+	ctx = w.withLaunchWorkMode(ctx)
 	provider, note := w.chooseMarshalProvider(ctx)
 	if provider == "" {
 		return errors.New(note)
