@@ -113,7 +113,7 @@ func (d *transportDriver) observe(e chattransport.Event) chattransport.Observati
 	if (e.Kind == chattransport.EventResult || e.Kind == chattransport.EventExit) && e.TurnID == d.turn {
 		d.turn = ""
 	}
-	return chattransport.Observation{Generation: d.generation, Turn: chattransport.TurnID(e.TurnID), Call: e.ToolID, Event: &e}
+	return chattransport.Observation{Generation: d.generation, Turn: chattransport.TurnID(e.TurnID), Call: e.ToolID, Event: &e, Usage: e.Usage}
 }
 
 func (d *transportDriver) Send(ctx context.Context, turn chattransport.Turn, how chattransport.Delivery) error {

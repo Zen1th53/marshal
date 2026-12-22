@@ -2,12 +2,14 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"slices"
-	"strconv"
 	"strings"
+	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // quitAskKind is what the open quit question offers.
@@ -15,40 +17,40 @@ type quitAskKind int32
 
 const (
 	quitAskNone quitAskKind = iota
-	// quitAskDetach offers quit or an explicit detach.
-	quitAskDetach
-	// quitAskStop offers quit while work runs outside tmux.
+	// quitAskLeave leaves a Marshal that lives in a host: nothing stops.
+	quitAskLeave
+	// quitAskStop refuses: the work runs in this window and would end with it.
 	quitAskStop
-	// quitAskQuit offers quit when no work is running.
+	// quitAskQuit ends the Marshal of this window; nothing runs in it.
 	quitAskQuit
 )
 
-// quitDetachedNote is the Activity line a detach leaves.
-const quitDetachedNote = "A terminal detached; Marshal and its work kept running."
-
-// quitHold is why q asks before quitting: work that is running, the
-// provider sessions the owner opened themselves (F7-F9, F12), and the other
-// terminals attached to this session.
+// quitHold is what the quit question tells about: work that is running, the
+// provider sessions the owner opened themselves (F7-F9, F12), and what the
+// owner typed and did not send.
 type quitHold struct {
 	working bool
-	// running names the Manual steps running here; empty when working has
+	// running names the Manual steps running now; empty when working has
 	// another cause.
 	running  []string
 	openRun  bool
 	sessions []string
-	// others is how many other terminals show this Marshal, or
-	// othersUnknown.
-	others int
 	// chat is a Marshal chat that is open: quitting ends it.
 	chat bool
+	// unknown means that the host did not say whether work runs in it.
+	unknown bool
+	// draft is a message in the chat that was not sent.
+	draft bool
+	// command is a command of this window that has not finished.
+	command bool
 }
-
-// othersUnknown is a count of other terminals nobody could give.
-const othersUnknown = -1
 
 const stillHereAfterStop = "Still here."
 const leaveAfterWork = "This terminal owns running work. Use Stop or let it finish, then leave with q."
 const stopEverythingAsk = "Leave this terminal? Press Enter a moment later, or Esc to stay."
+
+// LeftHostNote is the last line in a terminal that left a Marshal host.
+const LeftHostNote = "You left Marshal. Nothing was stopped: running work goes on in the background. Run marshal in this folder to come back."
 
 // leaveAfterRunning is leaveAfterWork with the running steps named.
 func leaveAfterRunning(running []string) string {
@@ -58,38 +60,49 @@ func leaveAfterRunning(running []string) string {
 	return upperFirst(joinAnd(running)) + " " + pickWord(len(running), "is", "are") + " running here. Use Stop or let " + pickWord(len(running), "it", "them") + " finish, then leave with q."
 }
 
+// leaveRefusal says why this window cannot be left now, "" when it can.
+func leaveRefusal(h quitHold) string {
+	switch {
+	case h.working:
+		return leaveAfterRunning(h.running)
+	case len(h.sessions) > 0:
+		return "Your " + joinAnd(h.sessions) + " " + pickWord(len(h.sessions), "session is", "sessions are") + " still open and would end with this terminal. Close " + pickWord(len(h.sessions), "it", "them") + " first, then leave with q."
+	}
+	return ""
+}
+
 // quitAskStatus is the footer line of the open quit question. It says work
-// is running only when some is: an open provider session the owner started
-// is named as that, not as work. The keys come first: the line is cut at the
-// pane's edge wherever it does not wrap.
+// is running only when some is, and that it goes on only when it does. The
+// keys come first: the line is cut at the pane's edge wherever it does not
+// wrap.
 func quitAskStatus(kind quitAskKind, h quitHold) string {
-	keys := "Leave this terminal? ⏎ leaves (ready in a moment) · Esc stays."
-	if kind == quitAskDetach {
-		keys = "Leave this terminal? ⏎ or d detaches · Esc stays."
-	} else if kind == quitAskStop {
-		return "Esc stays. " + leaveAfterRunning(h.running)
+	if kind == quitAskStop {
+		return "Esc stays. " + leaveRefusal(h)
 	}
 	var note string
 	switch {
-	case len(h.running) > 0:
-		note = upperFirst(joinAnd(h.running)) + " " + pickWord(len(h.running), "keeps", "keep") + " running."
-	case h.working:
-		note = "Work keeps running."
+	case kind == quitAskLeave && h.unknown:
+		note = "Nothing is stopped. Marshal's host does not answer, so whether work is running is not known."
+	case kind == quitAskLeave && len(h.running) > 0:
+		note = upperFirst(joinAnd(h.running)) + " " + pickWord(len(h.running), "keeps", "keep") + " running. To stop work, stay and press Ctrl+X twice."
+	case kind == quitAskLeave && h.working:
+		note = "Work keeps running. To stop it, stay and press Ctrl+X twice."
 	case h.openRun:
 		note = "The run is open and waits for your next step."
-	case len(h.sessions) > 0:
-		note = "Your " + joinAnd(h.sessions) + " " + pickWord(len(h.sessions), "session is", "sessions are") + " still open."
-	case h.others > 0:
-		note = "Quitting closes the Board in the other terminal too."
+	case kind == quitAskLeave:
+		note = "Nothing is stopped."
 	case h.chat:
 		note = "Quitting closes the Marshal chat."
 	default:
 		note = "Nothing is running."
 	}
-	if h.others == othersUnknown {
-		note += " Whether another terminal is open is not known."
+	if h.command {
+		note += " The command you started here may end unfinished."
 	}
-	return keys + " " + note
+	if h.draft {
+		note += " The message you did not send is lost."
+	}
+	return "Leave this terminal? ⏎ leaves (ready in a moment) · Esc stays. " + note
 }
 
 func upperFirst(s string) string {
@@ -131,45 +144,78 @@ func (w *Workspace) requestQuitKey(ctx context.Context, event KeyEvent) {
 }
 
 func (w *Workspace) askQuit(ctx context.Context, arm keyArm) {
-	h := quitHold{working: w.workRunning(), running: w.runningManualSteps(), openRun: w.runOpen(), sessions: w.openProviderSessions(), others: w.otherClients(ctx), chat: w.v2LiveChat().Live}
-	kind := quitAskQuit
-	if w.isTmuxActive() && (w.quitWouldStopWork() || len(h.sessions) > 0 || h.others > 0) {
-		kind = quitAskDetach
-	} else if w.quitWouldStopWork() {
-		kind = quitAskStop
-	}
-	w.openQuitAsk(ctx, kind, h, arm)
+	kind, h := w.quitFacts(ctx)
+	w.mu.Lock()
+	w.quitAsk, w.quitAskHold, w.quitArm = kind, h, arm
+	w.mu.Unlock()
 }
 
-func (w *Workspace) openQuitAsk(ctx context.Context, kind quitAskKind, hold quitHold, arm keyArm) {
-	var table, session string
-	if w.isTmuxActive() {
-		w.tmuxMu.Lock()
-		pane := w.tmuxMarshalPaneID
-		w.tmuxMu.Unlock()
-		if isPaneID(pane) {
-			bound, cancel := context.WithTimeout(ctx, dockWait)
-			defer cancel()
-			id, err := tmux.RunCommand(bound, "display-message", "-p", "-t", pane, "#{session_id}")
-			session = strings.TrimSpace(string(id))
-			if err == nil && strings.HasPrefix(session, "$") {
-				table = workspaceKeyTable(w.providerRoot()) + "-quit"
-				err = tmux.CapturePaneKeys(bound, session, pane, table, "d", "Enter", "Escape", "C-c")
-				if err != nil {
-					_ = tmux.ReleasePaneKeys(bound, session, table)
-					table = ""
-				}
-			}
-			if err != nil {
-				w.logTUIError("route quit dialog keys", err)
-			}
-			_ = tmux.SelectPane(bound, pane)
+// quitHostWait bounds the question to the host, so that one that hangs does
+// not hold up the key.
+const quitHostWait = 300 * time.Millisecond
+
+// quitFacts reads what leaving this window means now.
+func (w *Workspace) quitFacts(ctx context.Context) (quitAskKind, quitHold) {
+	w.chat.mu.Lock()
+	draft := strings.TrimSpace(w.chat.view.Text()) != ""
+	w.chat.mu.Unlock()
+	h := quitHold{openRun: w.runOpen(), chat: w.v2LiveChat().Live, draft: draft}
+	if w.guestWindow() {
+		h.command = w.commandBusy.Load()
+		h.working, h.running, h.unknown = w.workInHost(ctx)
+		return quitAskLeave, h
+	}
+	h.working, h.running, h.sessions = w.quitWouldStopWork(), w.runningManualSteps(), w.openProviderSessions()
+	if leaveRefusal(h) != "" {
+		return quitAskStop, h
+	}
+	return quitAskQuit, h
+}
+
+// guestWindow reports a window whose Marshal lives in another process: it can
+// go at any time and stops nothing.
+func (w *Workspace) guestWindow() bool {
+	return w.attachedWindow() || w.runtime != nil && !w.runtime.IsLifecycleOwner()
+}
+
+// workInHost asks the host whether work runs in it and names the Manual steps.
+// The host answers for a run that it drives; an ordered step is in the project's
+// records, which this window reads itself. No answer is not "no".
+func (w *Workspace) workInHost(ctx context.Context) (working bool, running []string, unknown bool) {
+	ctx, cancel := context.WithTimeout(ctx, quitHostWait)
+	defer cancel()
+	working, running = w.recordedWork(ctx)
+	if w.executionClient == nil {
+		return working, running, !working
+	}
+	snapshot, err := w.executionClient.Snapshot(ctx, control.MarshalExecution{ID: w.currentRunID()})
+	if err != nil && !errors.Is(err, model.ErrNotFound) {
+		// The records say what was started, not that it still runs.
+		return false, nil, true
+	}
+	return working || err == nil && snapshot.MarshalExecution.Running, running, false
+}
+
+// recordedWork reads the work that the newest run has under way.
+func (w *Workspace) recordedWork(ctx context.Context) (working bool, running []string) {
+	if w.runtime == nil || w.store == nil {
+		return false, nil
+	}
+	id, record, err := w.store.LatestMarshalRun(ctx, w.runtime.ProjectID())
+	if err != nil || record.Value.State == marshal.Closed {
+		return false, nil
+	}
+	var open []marshal.ManualAttempt
+	now := boardNow()
+	for _, a := range w.manualAttempts(ctx, id) {
+		if a.Finished.IsZero() && (a.Deadline.IsZero() || now.Before(a.Deadline)) {
+			open = append(open, a)
 		}
 	}
-	w.mu.Lock()
-	w.quitAsk, w.quitAskHold, w.quitArm = kind, hold, arm
-	w.quitKeyTable, w.quitKeySession = table, session
-	w.mu.Unlock()
+	for _, t := range record.Value.Tasks {
+		working = working || t.State == marshal.Dispatched
+	}
+	return working || len(open) > 0, manualStepNames(open, nil)
 }
 
 // quitAsking is the open quit question, quitAskNone for none.
@@ -181,23 +227,14 @@ func (w *Workspace) quitAsking() (quitAskKind, quitHold) {
 
 func (w *Workspace) closeQuitAsk() {
 	w.mu.Lock()
-	table, session := w.quitKeyTable, w.quitKeySession
 	w.quitAsk, w.quitAskHold = quitAskNone, quitHold{}
-	w.quitKeyTable, w.quitKeySession = "", ""
 	w.mu.Unlock()
-	if table != "" {
-		ctx, cancel := context.WithTimeout(context.Background(), dockWait)
-		defer cancel()
-		if err := tmux.ReleasePaneKeys(ctx, session, table); err != nil {
-			w.logTUIError("restore tmux keys after quit dialog", err)
-		}
-	}
 }
 
 // handleQuitAskKey handles the leave confirmation and reports whether the
 // terminal loop should exit.
 func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took, exit bool) {
-	kind, hold := w.quitAsking()
+	kind, _ := w.quitAsking()
 	if kind == quitAskNone {
 		return false, false
 	}
@@ -216,26 +253,10 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 	w.mu.RUnlock()
 	confirmed := w.deliberateConfirm(arm, event)
 	switch {
-	case kind == quitAskDetach && (confirmed || isRune(event, 'd')):
-		if err := w.detachThisClient(ctx); err != nil {
-			w.setOutput("Could not detach: "+err.Error()+". Nothing was stopped; tmux's own detach key (Ctrl+B then d) also works.", true)
-			return true, false
-		}
-		w.RecordActivity(quitDetachedNote)
-		w.keysBackToChat(ctx, hold)
-		return true, false
 	case confirmed:
-		if w.quitWouldStopWork() {
-			w.setOutput(leaveAfterRunning(w.runningManualSteps()), false)
-			return true, false
-		}
-		// Another client or native session can arrive while the question is open.
-		if w.isTmuxActive() && (w.otherClients(ctx) > 0 || len(w.openProviderSessions()) > 0) {
-			w.requestQuit(ctx)
-			return true, false
-		}
-		if err := w.stopWorkspaceTmuxChat(); err != nil {
-			w.setOutput("Could not stop Marshal chat: "+err.Error(), true)
+		// Work can have started while the question was open.
+		if why := w.leaveRefused(); why != "" {
+			w.setOutput(why, false)
 			return true, false
 		}
 		w.requestExit()
@@ -248,22 +269,14 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 	return true, false
 }
 
-// keysBackToChat gives the keys back to the open Marshal chat once the last
-// terminal has detached. q is a Board key, so the owner had to bring the keys
-// to the Board to leave; left there, the next `marshal` showed the chat but
-// sent what was typed to the Board, which drops it. With another terminal
-// still attached nothing moves: the focus is shared, and it is in use.
-func (w *Workspace) keysBackToChat(ctx context.Context, hold quitHold) {
-	if !hold.chat || hold.others != 0 {
-		return
+// leaveRefused says why this window cannot be left now, "" when it can. Every
+// key that leaves asks it. A window that is not the home of the work can
+// always go.
+func (w *Workspace) leaveRefused() string {
+	if w.guestWindow() {
+		return ""
 	}
-	if w.nativeChatShown() {
-		w.focusNativeChat(true)
-		return
-	}
-	if pane := w.dockedChat(); pane != "" {
-		_ = tmux.SelectPane(ctx, pane)
-	}
+	return leaveRefusal(quitHold{working: w.quitWouldStopWork(), running: w.runningManualSteps(), sessions: w.openProviderSessions()})
 }
 
 func (w *Workspace) quitWouldStopWork() bool {
@@ -289,14 +302,9 @@ func (w *Workspace) workRunning() bool {
 	if w.commandBusy.Load() || w.marshalStepRunning() {
 		return true
 	}
-	w.tmuxMu.Lock()
-	for _, a := range w.tmuxActiveWins {
-		if a != nil && a.role != "marshal-chat" && !a.operatorSession() {
-			w.tmuxMu.Unlock()
-			return true
-		}
+	if w.workerWindowOpen() {
+		return true
 	}
-	w.tmuxMu.Unlock()
 	if p := w.marshalPanel(); p != nil && !p.Stopped {
 		for _, task := range p.Tasks {
 			if task.State == marshal.Dispatched {
@@ -314,13 +322,17 @@ func (w *Workspace) runningManualSteps() []string {
 	if w.runtime != nil && !w.runtime.IsLifecycleOwner() {
 		return nil
 	}
+	running := w.runningManualAttempts(context.Background())
+	return manualStepNames(running, w.startingManualBuilds(running))
+}
+
+func manualStepNames(running []marshal.ManualAttempt, starting []*startingBuild) []string {
 	var names []string
 	add := func(name string) {
 		if !slices.Contains(names, name) {
 			names = append(names, name)
 		}
 	}
-	running := w.runningManualAttempts(context.Background())
 	for _, a := range running {
 		stage, _, _ := strings.Cut(a.Stage, ".")
 		switch {
@@ -332,7 +344,7 @@ func (w *Workspace) runningManualSteps() []string {
 			add("the delivery of the run")
 		}
 	}
-	for _, b := range w.startingManualBuilds(running) {
+	for _, b := range starting {
 		add("the build of " + cleanBoard(b.task))
 	}
 	return names
@@ -346,104 +358,3 @@ func (w *Workspace) runOpen() bool {
 	p := w.marshalPanel()
 	return p != nil && p.RunID != "" && p.State != "" && p.State != marshal.Closed
 }
-
-// operatorSession reports whether a is a provider's own interface the owner
-// opened (F7-F9, F12), not a worker on a task.
-func (a *activeTmuxAgent) operatorSession() bool {
-	return a.role == "worker" && a.taskID == "" && a.launchOrigin == nativeLaunchOperator
-}
-
-// openProviderSessions names the provider sessions the owner opened that
-// are still open, in a stable order.
-func (w *Workspace) openProviderSessions() []string {
-	w.tmuxMu.Lock()
-	defer w.tmuxMu.Unlock()
-	var names []string
-	for _, a := range w.tmuxActiveWins {
-		if a == nil || !a.operatorSession() {
-			continue
-		}
-		name := strings.TrimSpace(a.label)
-		if name == "" {
-			name = a.provider
-		}
-		if name != "" && !slices.Contains(names, name) {
-			names = append(names, name)
-		}
-	}
-	slices.Sort(names)
-	return names
-}
-
-// tmuxClients is this session's attached terminals, most recently used
-// first.
-func (w *Workspace) tmuxClients(ctx context.Context) ([]string, error) {
-	w.tmuxMu.Lock()
-	session := w.tmuxSession
-	w.tmuxMu.Unlock()
-	if session == "" {
-		return nil, nil
-	}
-	out, err := tmux.RunCommand(ctx, w.tmuxControl.Load().ClientsFilter([]string{"list-clients", "-t", "=" + session, "-F", "#{client_activity}\t#{client_name}"})...)
-	if err != nil {
-		return nil, err
-	}
-	type client struct {
-		at   int64
-		name string
-	}
-	var cs []client
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		at, name, ok := strings.Cut(strings.TrimSpace(line), "\t")
-		if !ok || name == "" {
-			continue
-		}
-		n, _ := strconv.ParseInt(at, 10, 64)
-		cs = append(cs, client{n, name})
-	}
-	// Most recent first; a stable insertion sort keeps tmux's order on ties.
-	for i := 1; i < len(cs); i++ {
-		for j := i; j > 0 && cs[j].at > cs[j-1].at; j-- {
-			cs[j], cs[j-1] = cs[j-1], cs[j]
-		}
-	}
-	names := make([]string, len(cs))
-	for i, c := range cs {
-		names[i] = c.name
-	}
-	return names, nil
-}
-
-// otherClients is how many terminals besides this one show this session;
-// othersUnknown when that cannot be told.
-func (w *Workspace) otherClients(ctx context.Context) int {
-	if !w.isTmuxActive() {
-		return othersUnknown
-	}
-	cs, err := w.tmuxClients(ctx)
-	if err != nil || len(cs) == 0 {
-		return othersUnknown
-	}
-	return len(cs) - 1
-}
-
-// detachThisClient detaches the terminal that pressed the key, the most
-// recently used client of this session, and leaves every other terminal,
-// the Marshal and the workers running.
-func (w *Workspace) detachThisClient(ctx context.Context) error {
-	cs, err := w.tmuxClients(ctx)
-	if err != nil {
-		return err
-	}
-	if len(cs) == 0 {
-		return errNoClient
-	}
-	_, err = tmux.RunCommand(ctx, "detach-client", "-t", cs[0])
-	return err
-}
-
-type quitError string
-
-func (e quitError) Error() string { return string(e) }
-
-const errNoClient = quitError("no terminal is attached to this session")

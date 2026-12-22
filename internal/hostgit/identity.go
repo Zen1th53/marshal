@@ -141,6 +141,47 @@ func RecordRepository(repository, tree string) error {
 	return nil
 }
 
+// RepositoryRecorded reports whether MARSHAL recorded an identity for tree,
+// that is, finished creating it. It does not check the identity.
+func RepositoryRecorded(repository, tree string) (bool, error) {
+	path, err := pinPath(repository, tree)
+	if err != nil {
+		return false, err
+	}
+	if _, err := os.Lstat(path); os.IsNotExist(err) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// ForgetRepository drops the identity of a tree that no longer exists, before
+// a new one is created at its path.
+func ForgetRepository(repository, tree string) error {
+	if _, err := os.Lstat(tree); !os.IsNotExist(err) {
+		return fmt.Errorf("task Git identity is still in use: %s", tree)
+	}
+	path, err := pinPath(repository, tree)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	absolute, err := filepath.Abs(tree)
+	if err != nil {
+		return err
+	}
+	repositories.Lock()
+	if pin, ok := repositories.pins[absolute]; ok {
+		delete(repositories.pins, pin.Worktree)
+		delete(repositories.pins, absolute)
+	}
+	repositories.Unlock()
+	return nil
+}
+
 // RestoreRepository loads the host-owned identity, never a new worker identity.
 func RestoreRepository(repository, tree string) error {
 	path, err := pinPath(repository, tree)

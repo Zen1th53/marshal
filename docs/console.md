@@ -1,19 +1,19 @@
 # The Console
 
-The Console is a quieter view of the Board: the conversation with the Marshal, what is happening now, the one thing that waits on you, and a status line, with the rest of the Board out of the way. It is opt-in, in the terminal and on the Web Board. The Board stays the default on both, and you can go back to it at any time.
+The Console is the first view Marshal shows, in the terminal and on the Web. It holds the conversation with the Marshal, what is happening now, the one thing that waits on you, and a status line, with the rest of the Board out of the way. The [Board](board-and-keys.md) stays one step away on both.
 
-Opening the Console changes no project setting and nothing about the run. Work, cards and requests carry on as before, and an answer given in the Console is the same answer as on the Board.
+Both show the same project. Work, cards and requests carry on when you change the view, and an answer given in the Console is the same answer as on the Board.
 
-## Opening and leaving the Console
+## Moving between the Console and the Board
 
-| Where | Open | Leave |
+| Where | To the Board | Back to the Console |
 |---|---|---|
-| Terminal | Type `/view console` on the Board | `/view board` |
-| Web Board | **Open Console** next to the **Home** title | **More → Back to Board** |
+| Terminal | `/view board` | `/view console` |
+| Web | **More → Back to Board** | **Open Console** next to the **Home** title |
 
-In the terminal the choice lasts for this session only: the next time you open Marshal, it starts in the Board. `/view classic` also leaves the Console, for the older transcript screen.
+In the terminal the choice lasts for this session: the next time Marshal starts, it opens the Console again. `/view classic` opens the older transcript screen.
 
-On the Web Board the address ends in `#console`, so reloading the page keeps you in the Console.
+On the Web the address decides. Without anything after the `#`, or with `#console`, the page is the Console; `#home` is the Board's Home, so a bookmark or a reload with it stays on the Board.
 
 ## The Console in the terminal
 
@@ -21,10 +21,17 @@ On the Web Board the address ends in `#console`, so reloading the page keeps you
 
 The left end of the status line says where your keys go.
 
-- **TYPE**: what you type goes to the line to the Marshal, and `Enter` sends it. The Console starts here. `/` in the empty line starts a command.
+- **TYPE**: what you type goes to the line to the Marshal, and `Enter` sends it. The Console starts here. `/` in the empty line lists the commands, and `@` finds a file of the project.
 - **KEYS**: single keys act, as on the Board.
 
-`Tab` switches between them. A draft you leave in TYPE is kept and comes back when you return. `?` in KEYS lists the keys. The full list is under [Console keys](board-and-keys.md#console-keys).
+`Tab` switches between them. A draft you leave in TYPE is kept and comes back when you return. `?` lists the keys: in KEYS, and in TYPE while the line is empty. The full list is under [Console keys](board-and-keys.md#console-keys).
+
+### The message line
+
+- `/` lists Marshal's commands while you type. `↑` and `↓` choose, `Tab` takes the command into the line, and `Esc` closes the list.
+- `@` followed by a part of a name lists project files. Files that Git ignores are not listed.
+- With an empty line, `↑` and `↓` bring back what you wrote earlier. `PgUp` and `PgDn` scroll the conversation.
+- A line under the conversation names the provider, the folder, the branch and how full the conversation is. `?` stands for a figure Marshal does not have. On a narrow terminal whole parts leave the line.
 
 ### What you see
 
@@ -60,6 +67,8 @@ The page shows your messages and the Marshal's replies, with bold text, lists, t
 
 Write to the Marshal in the box at the bottom. `Enter` shows the message for a last look, and **Confirm** sends it. `Shift+Enter` starts a new line. In Manual the box also takes your order when no run is open: before the first one, between goals and after a delivery. `Enter` then sends it directly, as the box on Home does.
 
+`/` lists Marshal's commands and `@` finds project files. The arrow keys choose, `Tab` takes the choice into the box, and `Esc` closes the list. A line at the box names the provider, the folder and the branch; choose it to open **This conversation**, which lists everything Marshal knows about it. What a provider has not reported reads "Not known yet."
+
 If the Marshal is still answering, your message [waits](#waiting-messages-and-earlier-messages) and goes out when the answer ends. When the box cannot send, a line under it says why. Text you have not sent stays in this browser tab when you reload the page. There is no button to stop a single reply.
 
 ### Functions (Manual)
@@ -89,6 +98,8 @@ The button at the end of the status line, **Runs** in Manual and **Tasks** in Au
 ## Waiting messages and earlier messages
 
 A message you send while the Marshal answers waits in a list, in the terminal and on the Web. You can change it, remove it or send it now. After you stop the agent, waiting messages are held until you let them go on.
+
+When the provider reaches its limit, what waits stays in the list and goes out by itself after the reset. The Console says when that is. If the reset is not known, the messages stay until you send one. The message that met the limit is not sent again; write it once more if you still need it. The reset is known for Claude Code; for other providers only when the provider names a time.
 
 If the connection to the provider breaks while a message is on its way, Marshal cannot know whether it arrived. It never sends such a message again by itself. A card asks **Did this message arrive?**, later messages wait for your answer, and one answer closes the card everywhere.
 
@@ -124,6 +135,8 @@ The status line is the last line in the terminal and on the Web. Anything Marsha
 | Turn time | How long the Marshal's current turn has been running, or how long the last one took. Off until you turn it on. |
 | CPU and temperature | Only when the computer is hot or busy |
 | Time | The time |
+
+On the Web, a value that changes fades in and its gauge moves to the new level; with Reduce motion they change at once.
 
 How each figure is measured is under [Status line elements](board-and-keys.md#status-line-elements).
 

@@ -42,6 +42,10 @@ func decodeSessionCommand(body []byte) (control.SessionCommand, error) {
 	if err := decoder.Decode(new(any)); err != io.EOF {
 		return control.SessionCommand{}, fmt.Errorf("%w: trailing JSON", model.ErrInvalid)
 	}
+	// The operation is known only now, after the body was read up to maxSessionBody.
+	if len(body) > maxRequestBody && wire.Operation != (control.PutAttachment{}).Name() {
+		return control.SessionCommand{}, fmt.Errorf("%w: the request is too large: it has at most %d MiB", model.ErrInvalid, maxRequestBody>>20)
+	}
 	op, err := control.DecodeSessionOperation(wire.Operation, wire.Payload)
 	if err != nil {
 		return control.SessionCommand{}, err
@@ -66,7 +70,7 @@ func (c *Client) SessionOperation(ctx context.Context, command control.SessionCo
 	// which begins with a number where the reply has an object.
 	var notReply *json.UnmarshalTypeError
 	if errors.As(err, &notReply) && notReply.Value == "number" && notReply.Field == "" {
-		return control.SessionReply{}, fmt.Errorf("%w: the running host is an earlier version without %s", model.ErrUnavailable, wire.Operation)
+		return control.SessionReply{}, fmt.Errorf("%w: %w: the running host is an earlier version without %s", model.ErrUnavailable, control.ErrNoSessionOperations, wire.Operation)
 	}
 	if err != nil {
 		return control.SessionReply{}, err

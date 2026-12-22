@@ -1,8 +1,8 @@
 # The Board and Keyboard Shortcuts
 
-The Board is Marshal's control centre. In the terminal it is one short **home screen**: what is happening, the one thing needed from you, and five keys. The Web Board, in your browser, is the full interface: the plan, lanes, tasks, workers, activity, the Marshal's steps and requests, the readiness checklist, and every card with its buttons.
+The Board is Marshal's control centre. Marshal opens in the [Console](console.md), a quieter view of the same project; `/view board` in the terminal and **More → Back to Board** on the Web show the Board. In the terminal it is one short **home screen**: what is happening, the one thing needed from you, and five keys. The Web Board, in your browser, is the full interface: the plan, lanes, tasks, workers, activity, the Marshal's steps and requests, the readiness checklist, and every card with its buttons.
 
-`marshal` opens it in a tmux workspace. The Marshal chat opens on the left and the Board stays on the right: both are one screen drawn by Marshal, whichever provider is the Marshal. The Web Board starts with the Board, but no browser tab opens by itself: press `w` to open it.
+`marshal` opens in a tmux workspace. On the Board, the Marshal chat opens on the left and the Board stays on the right: both are one screen drawn by Marshal, whichever provider is the Marshal. The Web Board starts with the Board, but no browser tab opens by itself: press `w` to open it.
 
 Settings has one door: the **Settings** page on the Web Board and `/marshal settings` in the terminal. Apart from the one-time Auto/Manual question when a project starts, nothing from Settings sits on either Home. Choose **Light** under **Settings → Advanced → Theme** on the Web Board; the header carries no theme control. To use the light theme in
 the terminal, set `/marshal settings display-theme light` and reopen the Board.
@@ -95,7 +95,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `s` | Say something to the Marshal: opens the composer; type and press `Enter`. |
 | `Ctrl+K` (`^K more` on the home) or `Space` | Open the action palette to find views, inspectors and other actions by name. `Space` opens it a moment after you press it (a sentence that starts with a space opens nothing); `Ctrl+K` opens it at once. |
 | `/` | Type a command, such as `/marshal settings` or `/task-model T03` (the model a task runs on). Alerts are the `notifications` setting: `/marshal settings notifications on\|off` (the old `/notify` still works as an alias). Every setting, its default in each edition and when it applies is in the [settings reference](configuration.md#settings-reference). |
-| `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Inside tmux, `Enter` or `d` detaches this terminal and work keeps running. A standalone terminal that owns running work stays open until it finishes or you use **Stop**. |
+| `q` | Leave this terminal. Press `Enter` a moment later to confirm, or `Esc` to stay. Leaving stops nothing that runs in Marshal's background host (`marshal serve`), and the question names what keeps running. A terminal that itself runs the work stays open until the work ends or you use **Stop**, and says why. |
 | `Ctrl+X` or `Shift+X` twice | **Stop**. Press again a moment after the question, within ten seconds. |
 | `Ctrl+C` | Interrupt, innermost first: it closes an open overlay (palette, help, picker, diff) or clears typed text before it stops a running command (a Manual build, review or merge among them), and Activity says when it stopped one. With nothing left to interrupt, press it twice to leave. |
 
@@ -103,7 +103,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 
 ### Console keys
 
-`/view console` opens the [Console](console.md) in this terminal, and `/view board` returns to the Board. All the keys above stay as they are on the Board. Letters are typed in lower case, except `S`, `A` and `L`.
+Marshal opens in the [Console](console.md). `/view board` shows the Board in this terminal, and `/view console` returns. The keys above are the Board's. Letters are typed in lower case, except `S`, `A` and `L`.
 
 | Key in the terminal Console | Action |
 |---|---|
@@ -111,7 +111,9 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `Esc` in TYPE | Go to KEYS. In the conversation the first `Esc` only leaves the chat; use `Tab` to go to KEYS at once. |
 | `i` or `s` in KEYS | Go back to TYPE. |
 | `Enter` in TYPE | Send the message to the Marshal. |
-| `?` in KEYS | List the keys. |
+| `?` in KEYS, or in the empty line in TYPE | List the keys. |
+| `/` or `@` in TYPE | List Marshal's commands, or find a project file. `↑` and `↓` choose, `Tab` takes the choice into the line, `Esc` closes the list. |
+| `↑` / `↓` in the empty line in TYPE | Bring back what you wrote earlier. |
 | `Ctrl+K` | Open the action palette. In TYPE the line must be empty. |
 | `y`, `n` or `1`–`9` in KEYS | Choose the answer shown on the card that waits on you. Press `Enter` a moment later to confirm, or `Esc` to cancel. |
 | `←` / `→` in KEYS | Show the previous or next card. |
@@ -123,7 +125,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `c`, `2`–`4`, `1` in KEYS | On the missing-program card: copy the command or link beside the key, check again. |
 | `S` in KEYS | Open or close the [status line editor](#status-line-elements). Each change is saved at once. |
 | `A` in KEYS | Turn [Advanced](console.md#advanced) on or off. With it on, `L` opens Logs, `t` Tasks, `h` Host and `o` the architecture on the Web Board. |
-| `↑`, `↓`, `PgUp`, `PgDn`, `End` in TYPE | Scroll the conversation; with an empty line, `End` returns to the latest message. |
+| `PgUp`, `PgDn`, `End` in TYPE | Scroll the conversation; with an empty line, `End` returns to the latest message. |
 | `Ctrl+X` twice | **Stop**, in TYPE and KEYS. `Shift+X` twice works in KEYS. |
 
 | Key in the Web Console | Action |
@@ -155,7 +157,7 @@ card. A separate run resume confirmation offers **Continue the run** and
 **Not now**. A safety pause uses its own card and the button shown there.
 Chat guidance leaves the decision pending until you answer.
 
-Closing a tmux terminal detaches it. Run `marshal` in the project to return to the same Board.
+Closing the terminal window stops nothing. Run `marshal` in the project to return.
 
 Board keys act on the Board and are never typed into the line to the Marshal. That line takes typing only after `s` opens it (`to the Marshal › …`); `/` starts a command. A letter that is not a key where you are does nothing, and the footer says so. `Esc` closes the line and drops what was typed.
 
@@ -183,7 +185,7 @@ Press **Ctrl+K** or **Space** and type to search. The five Home actions appear f
 
 - **Decide the waiting card** opens the decision, paused card or selected Inbox row and shows its own keys. On the **Accept architecture** card, Enter opens the Web Board at **Architecture**, where you can accept it.
 - **Change the Marshal** opens the provider picker after you choose a work mode. Use the arrows, `j`/`k` or a digit to select a row, then press Enter a moment later. **Change task model for <id>** opens the task's model picker when its state and edition permit it. Use `/model` for the Marshal's model and effort.
-- **Inspect task <id>** opens the task card, including its instructions, check command and latest review. **Open worker pane <name>** focuses a live tmux worker pane. In the Web Board, select a task under **Work** for its details, diff and transcript when available.
+- **Inspect task <id>** opens the task card, including its instructions, check command and latest review. In the Web Board, select a task under **Work** for its details, diff and transcript when available.
 - **Open command completion** starts a slash command. Multi-line command results open in an answer overlay that scrolls with the arrows, `j`/`k` or the page keys. **Open the working-tree diff** runs `/diff`, and **Inspect MCP failure** opens the failure report when one exists.
 
 ### Views
@@ -200,9 +202,9 @@ From Home, choose views by name in **Ctrl+K**. The views keep their own keys. Pr
 | Verify | Verification results | Task review evidence under Work |
 | Security | Run permissions and security details | Inbox for waiting requests |
 
-`/view console` opens the [Console](console.md), a quieter view, for this session. `/view board` returns from it.
+`/view board` leaves the [Console](console.md) for the Board, for this session. `/view console` returns to it.
 
-**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session and shows the active worker, focuses the Board, or places a worker beside it. Worker layouts and provider sessions use tmux windows. To return from one, use tmux's own window keys: `F11` works only inside Marshal's screen. The **Architecture** browser action is available after choosing a work mode.
+**Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session. Workers run without a window: open the task under **Work** on the Web Board to see what a worker does and what it printed. Provider sessions use tmux windows. To return from one, use tmux's own window keys: `F11` works only inside Marshal's screen. The **Architecture** browser action is available after choosing a work mode.
 
 Use `w` to open the Web Board for task evidence. On the completion card, `d` opens the Web Board from the terminal and **View work** opens the Work tab in the browser. Answer approvals under **From you** on either Board. The terminal still accepts `/approve` for a pending authenticated decision.
 
@@ -228,7 +230,8 @@ Below them, **CONFIRMED BY YOU** lists the memory you confirmed, newest first, f
 The conversation is always drawn by Marshal, on the left of the Board. Its title row is the **MARSHAL CHAT** strip: the provider and model, whether the chat is bound to this run (`● live`), the stage and how many requests it answered, then `[m] switch`. Click `[m]` to change the Marshal. The side that has the keyboard says **KEYS HERE**.
 
 - **Moving**: click a side, press **F11**, or press `Alt` with the arrow toward the other side. On macOS, some terminals use `Option` with an arrow to move by a word instead; use **F11** or the mouse there.
-- **Scrolling**: the wheel over the chat, `↑`, `↓`, `PgUp` and `PgDn`.
+- **Scrolling**: the wheel over the chat, `PgUp` and `PgDn`.
+- **Writing**: `/` lists Marshal's commands, `@` finds a project file, and with an empty line `↑` and `↓` bring back what you wrote earlier. `?` in the empty line lists the keys.
 - **Copying**: `Ctrl+Y` in the chat sends the Marshal's last reply to your terminal. Whether it reaches the clipboard is your terminal's setting.
 - **A new conversation**: `/view chat new` starts one. The old one stays in the provider's own history.
 - **Waiting messages**: a message you write while the Marshal is answering waits, and messages go in order when the answer ends. The Web says "Queued".
@@ -237,7 +240,7 @@ The conversation is always drawn by Marshal, on the left of the Board. Its title
 
 Versions before 1.1.0 could keep the Marshal's conversation in the provider's own window (`/view chat tmux`). That view no longer exists: a saved choice is ignored, and Activity says so once. If an old chat window is still open with this conversation, Marshal refuses to open it twice and says so. Close the window and type `/view chat closed` to continue the conversation, or type `/view chat new` to begin a new one.
 
-Questions the Marshal's provider asks before it uses a tool show under **From you**, in the terminal and on the Web Board. One answer is enough: the card leaves the other within about a second. A terminal attached to another running Marshal does not show these cards yet.
+Questions the Marshal's provider asks before it uses a tool show under **From you**, in the terminal and on the Web Board. One answer is enough: the card leaves the other within about a second.
 
 Your decision reaches the Marshal once. If Marshal cannot tell whether it arrived, it says so, does not send it again and keeps the question for you. After a restart of Marshal or its chat, open decisions are asked again, and answers from the old chat no longer count.
 
@@ -267,7 +270,7 @@ The Web Board is the Board as a simple web page. It updates live (at most four t
 - Owner requests appear one at a time under **From you** with two labeled buttons. A paused run shows the cause and one big button with the card's main action (for example **Retry T03 in a fresh session**, **Move to claude**, **Continue**) and at most two text buttons (for example **Wait until 21:10**).
 - One box, **Tell the Marshal…**, with **Send**.
 - Everything else (the card in full, Plan, Lanes, Tasks, Workers, the Marshal, Inbox, Activity, Marshal steps, Requests, readiness) under **Details** sections: closed on a phone, open on a wide screen.
-- **Open Console**, next to the **Home** title, opens the quieter [Console](console.md); **More → Back to Board** returns here. Its keys are under [Console keys](#console-keys).
+- The page opens in the [Console](console.md); **More → Back to Board** shows this Home, and **Open Console** next to its title returns. Its keys are under [Console keys](#console-keys).
 
 ### Status line elements
 
@@ -281,7 +284,7 @@ Both Console views use the same measurements.
 
 - **Engine and model** adds the effort level, such as `high`, when known.
 - **Tokens in context** shows how many tokens the Marshal chat held in context on its last turn, for example `12.3k tok`. **Context gauge** shows the percentage used only when the model's window size is known. On the Web, point at the gauge to see the counts, such as `82k of 200k tokens`. Claude can report a token count without a window size.
-- **Model speed (t/s)** divides total output tokens by total seconds spent on model calls across the most recent ten measured replies, or fewer if available. This includes subagent calls and excludes time spent running tools. In Marshal's built-in chat, Claude reports running totals for output tokens across all models and for model time. Marshal measures the change in both totals for each reply and hides speed without a valid pair. The first reply after a resume sets a starting point. A new session or model starts a separate average. Codex chat has no measured model time, so speed stays hidden. `<1 t/s` means a measured speed below one token per second.
+- **Model speed (t/s)** divides total output tokens by total seconds spent on model calls across the most recent ten measured replies, or fewer if available. This includes subagent calls and excludes time spent running tools. It counts replies to your messages, and every window of the same Marshal shows the same figure. In Marshal's chat, Claude reports running totals for output tokens across all models and for model time. Marshal measures the change in both totals for each reply and hides speed without a valid pair. The first reply after a resume sets a starting point. A new session or model starts a separate average. Codex chat has no measured model time, so speed stays hidden. `<1 t/s` means a measured speed below one token per second.
 - **Task progress** can show `2/5 · workers 3/12` for two tasks done out of five and three workers running out of a total limit of twelve. The worker count appears only while workers run and the maximum is known.
 
 For an individual worker, check the lane on the terminal Run page or expand the task in **Runs** or **Tasks** on the Web. If an idle lane still matches an accepted or merged Claude or agy task with both measurements, `last task 38 t/s` covers that task alone. The figure disappears with the lane. Codex and OpenCode workers supply no matching model time.

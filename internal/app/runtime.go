@@ -109,6 +109,7 @@ type Runtime struct {
 	permissionSink             func(permission.Request)
 	ownerDeliveries            sync.Map
 	backgroundChecks           backgroundChecks
+	taskStates                 taskStatesRefresh
 	layout                     project.Layout
 	admittedProjectIdentity    projectid.ID
 	store                      *store.Store
@@ -1060,6 +1061,7 @@ func (r *Runtime) Close() error {
 		}
 		r.honeypotMu.Unlock()
 		if r.store != nil {
+			r.taskStates.stop() // its last write reads the store
 			r.closeErr = errors.Join(r.closeErr, r.store.Close())
 			return r.closeErr
 		}

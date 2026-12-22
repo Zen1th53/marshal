@@ -160,6 +160,9 @@ func (w *Workspace) workerLiveness(runID string) map[string]boardmodel.WorkerLiv
 // saw end with no later attempt in flight: until the hand-in is recorded,
 // the Marshal is checking that result.
 func (w *Workspace) resultsInCheck(runID string) []string {
+	if w.attachedWindow() {
+		return w.attached.now().Checking
+	}
 	if w.beatSource != nil {
 		return nil
 	}
@@ -189,6 +192,12 @@ func (w *Workspace) resultsInCheck(runID string) []string {
 // is listed from its heartbeats (app.Runtime.WorkerBeats) instead, unless a
 // window already shows its task.
 func (w *Workspace) boardWorkers(runID string) []boardmodel.Worker {
+	if w.attachedWindow() {
+		if v := w.attached.now(); v.RunID == runID {
+			return v.Workers
+		}
+		return nil
+	}
 	type agent struct {
 		id, provider, task, pane, state string
 		beat                            *app.WorkerBeat
@@ -1216,10 +1225,7 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 		w.recordBoardCommandFailure("A command is still running; Ctrl+C cancels it.")
 		return
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	w.commandCancelMu.Lock()
-	w.commandCancel = cancel
-	w.commandCancelMu.Unlock()
+	commandCtx, cancel := w.commandContext(ctx, 2*time.Minute)
 	w.workers.start(commandCtx, &w.commandWG, func(workerCtx context.Context) {
 		defer cancel()
 		var cmd, resp string

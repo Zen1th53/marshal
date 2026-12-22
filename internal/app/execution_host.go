@@ -34,6 +34,7 @@ type ExecutionHost struct {
 	proposalControl        *LocalControl
 	manualPlanning         func(context.Context, control.Command, control.ManualPlanning) (control.ManualPlanningResult, error)
 	chatOpener             HostChatOpener
+	ownerCommands          HostOwnerCommands
 	brokers                HostBrokers
 	permissions            map[string]permission.Request
 	latest                 string
@@ -42,6 +43,7 @@ type ExecutionHost struct {
 	limitRecoveryCancel    context.CancelFunc
 	nativeTransport        *NativeTransport
 	shutdownErr            error
+	manualRequests         hostManualRequests
 
 	queuedOwnerAnswerCancels map[string]context.CancelFunc
 
@@ -183,6 +185,8 @@ func (h *ExecutionHost) submitManualPlanning(ctx context.Context, c control.Comm
 	if run == nil {
 		return control.Receipt{}, model.ErrUnavailable
 	}
+	ctx, done := h.manualRequests.begin(ctx, c.RequestID)
+	defer done()
 	result, err := run(ctx, c, op)
 	if err != nil {
 		return control.Receipt{}, err
@@ -392,7 +396,8 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 				if err != nil {
 					return control.Receipt{}, err
 				}
-				if stopped {
+				// A step that is no attempt, planning for example, has only its request.
+				if stopped = stopped || h.manualRequests.end(attempt); stopped {
 					if err := h.runtime.Store().FinishHostCommand(settleCtx, h.runtime.ProjectID(), c.RequestID, int(control.Completed)); err != nil {
 						return control.Receipt{}, err
 					}
@@ -717,6 +722,7 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 	h.mu.Lock()
 	if !h.closed {
 		h.closed = true
+		h.manualRequests.endAll()
 		if h.ownerQuestionCancel != nil {
 			h.ownerQuestionCancel()
 		}

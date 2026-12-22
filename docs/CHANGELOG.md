@@ -6,6 +6,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Changed
 
+- Marshal opens in the new Console, in the terminal and on the Web. `/view board`, or **More → Back to Board** on the Web, shows the Board. The terminal opens the Console again at the next start.
+- Workers run without a tmux window. Open the task under **Work** on the Web Board to see what a worker does and what it printed.
+- `q` and `/quit` no longer detach the terminal. A terminal that itself runs the work names what is running and stays; one attached to `marshal serve` leaves, and nothing stops.
 - The Marshal chat is always drawn by Marshal, on the left of the Board. The view in the provider's own window (`/view chat tmux`) is gone; a saved choice is ignored, and Activity says so once.
 - Antigravity cannot be the Marshal in this version. Choose Claude Code or Codex. Antigravity workers and reviews are not affected.
 - When the Codex account in use runs out and another one has room, Marshal asks whether to switch or to wait for the reset. It no longer switches by itself.
@@ -19,12 +22,15 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Added
 
-- The Console, a quieter view with the conversation, one card for what waits on you and a status line. Open it with `/view console` in the terminal or **Open Console** on the Web. The Board stays the default.
+- The Console, a quieter view with the conversation, one card for what waits on you and a status line.
 - The Console's status line can be arranged, in the terminal and on the Web, with one saved layout for both. **Turn time**, off by default, shows how long the current turn has been running.
 - **Advanced** adds pages for architecture, logs, tasks, reviews, limits, the computer and settings to the Console.
 - On a project with no work yet, the Console names a missing program and gives the install command or link. Marshal never installs anything itself.
 - Under `marshal serve`, the terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
+- A terminal attached to `marshal serve` runs your commands and orders in that Marshal and shows its cards and results.
 - Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation.
+- The message line lists Marshal's commands with `/`, finds project files with `@` and, in the terminal, brings back what you wrote earlier with `↑`.
+- When the provider of the Marshal chat reaches its limit, messages that wait say until when and go out once after the reset. If the reset is not known, they stay until you send one.
 - When Marshal cannot tell whether a message arrived, it asks you once, and never sends the message again by itself.
 - A permission question from the Marshal chat shows in the terminal and on the Web Board. One answer is enough.
 - The Web Board opens in its own window when Chrome, Edge, Brave or Chromium is installed, and in a browser tab otherwise. `marshal board --open` opens it from a shell.
@@ -47,10 +53,12 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Fixed
 
+- Leaving a terminal attached to `marshal serve` no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
 - `Escape` acts at once in the terminal, a broken paste no longer holds up the keyboard, and the terminal is put back to normal when Marshal is stopped.
 - The terminal no longer tears with tmux 3.7b or newer.
 - The Board's one-use link no longer shows in the computer's process list, except for a moment with a snap, flatpak or unknown browser.
 - `marshal architecture serve` respects `MARSHAL_WEB_OPEN=0`.
+- The Web status line redraws only what changed, and its gauges move to a new value.
 - The Web Board's movement is calmer and follows the system's Reduce motion setting.
 - If Marshal crashes, its workers and the tools they started stop too. A worker that had already finished is named after the next start with its last reply, marked as not checked, and a resumed Auto run uses its saved result.
 - On a Mac, **Stop worker** on the Web works, and a tool that a worker left running stops with it. On Linux, programs that the chat's agent started in the background end with the agent.
@@ -71,6 +79,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Pausing a run that is already paused answers that it is already paused, not "Stop requested."
 - A delivered Auto run records that its final check passed on the delivered commit, so the Board can say so.
 - After you stop a run while a worker builds, Continue starts the stopped task again in a fresh session and the goal goes on. It no longer ends in “previous task lane attempt is READY”. A stop uses up no automatic retry, the stopped worker's files stay in their folder, and a task that an earlier version left stuck this way starts with Retry.
+- Continue also works when Stop came at the moment a task's worktree was being made. The task no longer stays blocked with “branch … already exists without its task worktree”. Marshal lets the worktree finish, and it repairs one that a crash or an earlier version left half made, as long as it holds nothing but the project's own files. A half-made folder is moved aside, not deleted, and a branch with commits is never touched.
+- Stop no longer hangs when it comes at the moment Marshal asks a provider's CLI for its version.
 - A run closed without delivery ticks only the stages that every task went through. It no longer shows build, review and merge as done.
 - Closing a run without delivery names a branch only when that branch holds the work. If nothing was merged, Marshal says so and names the branch or folder that holds the unfinished work.
 - In Manual, orders written behind “Save the goal: …” are no longer saved as part of the goal. “Save the goal: a tide command. Make one task for it and build it.” saves the goal, says what it saved, and passes the message on to the Marshal. If the goal and the orders cannot be told apart, the Marshal gets the whole message and nothing is saved.
@@ -96,7 +106,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Known limits
 
 - tmux is still required.
-- A terminal attached to `marshal serve` does not show the Marshal's question cards or the results of your orders. The Web Board does.
+- A terminal attached to `marshal serve` does not show the card about old worker records. The Web Board does.
 - Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
 - The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.

@@ -292,14 +292,23 @@ func (s *Server) handleWithDeadline(next handler, longRun bool) http.HandlerFunc
 }
 
 func decode(request *http.Request, target any) error {
-	reader := io.LimitReader(request.Body, maxRequestBody+1)
+	// One byte past the limit is read, so that a longer body is told apart.
+	reader := &io.LimitedReader{R: request.Body, N: maxRequestBody + 1}
+	tooLarge := fmt.Errorf("%w: the request is too large: it has at most %d MiB", model.ErrInvalid, maxRequestBody>>20)
 	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
+		if reader.N <= 0 {
+			return tooLarge
+		}
 		return fmt.Errorf("%w: malformed JSON: %v", model.ErrInvalid, err)
 	}
 	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
+	err := decoder.Decode(&trailing)
+	if reader.N <= 0 {
+		return tooLarge
+	}
+	if err != io.EOF {
 		return fmt.Errorf("%w: trailing JSON", model.ErrInvalid)
 	}
 	return nil

@@ -48,7 +48,7 @@ Keep `.marshal/` and the former `.marshal-extreme/` directory local. Marshal ref
 
 Opening Marshal does not read, hash or index your project's files, however large the folder is. The project index and the file digests are built only when a function needs them: drafting or checking the architecture, the planner's project-context read for a goal, a knowledge or search query, and delivery verification. While the index is built, the Board shows its progress (for example `Indexing this project: 1,240 of 5,800 files`) and stays usable. Marshal never sizes or reads a Git project at launch, and a folder that is not a Git project opens a folder Board with no scan.
 
-Marshal opens inside a managed tmux environment displaying **the Board**. The **Web Board** (the full interface) starts with it, but no browser tab opens by itself: press `w` to open it. On a computer with no display, `w` or `/marshal web` offers to copy a private link. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
+Marshal opens inside a managed tmux environment. After the first-run screen it shows [the Console](console.md): the conversation with the Marshal, one card for what waits on you, and a status line. The cursor is in the line to the Marshal (**TYPE**), so you can write at once. Where this guide names a single key, such as `w` or `y`, press `Tab` first to go to **KEYS**. `/view board` shows **the Board**, whose screens this guide also shows, and `/view console` returns. The **Web Board** (the full interface) starts with it, but no browser tab opens by itself: press `w` to open it. On a computer with no display, `w` or `/marshal web` offers to copy a private link. To open the Board in another browser, `/marshal web copy` copies a fresh one-use link to the clipboard (with `pbcopy` on macOS).
 
 ## 3. The first-run screen and readiness
 
@@ -73,7 +73,7 @@ There is no "Who plans?" question. Marshal chooses the planner by itself from th
 - Model: `/model select claude <model>`, `/model select codex <model>` or `/model select opencode <provider/model>`. `/model show` shows the choices and `/opencode models` lists what your OpenCode offers. The Marshal chat runs the chosen model from its next start. Details: [Providers](providers.md#model-selection-and-configuration).
 
 The Board shows `CHECKING` until the first probe finishes. It shows `READY` only
-when readiness checks pass; otherwise it names the blocker. A ready home screen looks like this
+when readiness checks pass; otherwise it names the blocker. The Board's home screen, when ready, looks like this
 (after you chose Auto):
 
 ```text
@@ -125,6 +125,8 @@ starts by itself, briefed for that mode.
 A project that already has saved settings, goals or runs keeps Auto and is not
 asked. You can change the mode between goals.
 
+In the Console, press `Tab` before `a` or `m`: the line above the prompt says so.
+
 **Keys on the Board are single presses.** Every letter on the Board is a key. If
 you type a sentence while the Board has the keyboard, nothing stops, quits or
 switches: the text is dropped and the footer says "Typing does nothing on the
@@ -137,6 +139,7 @@ write to the Marshal, press `s` first, or work in the chat (`Enter` or `F11`).
 
 To start work, describe what you want built:
 
+- **In the Console**: type it in the message line and press `Enter`.
 - **From the Board**: press `s`. The composer opens at the bottom of the Board (`to the Marshal › …`). Type your goal and press `Enter`.
 - **In the chat**: press `Enter` (or `F11`) to open the Marshal chat beside the Board. Type your goal there. Marshal draws the chat itself: your messages and the Marshal's replies, on the left of the Board. `F11`, `Alt+→` or a click on the Board brings the keyboard back to it.
 
@@ -223,7 +226,7 @@ When all tasks pass review and the final check:
 - The top line says `DONE`.
 - The chat receives a `[Marshal] The run closed: …` message that names the branch.
 - You can review the completed commits with standard Git commands (`git log`, `git diff HEAD~1`).
-- Press `q` or type `/quit` to leave the Board. Both ask for confirmation. Under tmux, `Enter` or `d` detaches and work keeps running. Outside tmux, the Board stays open while leaving would interrupt work. Use **Stop** to stop work and **Continue** to resume it.
+- Press `q` or type `/quit` to leave the Board. Both ask for confirmation. Leaving stops nothing that runs in Marshal's background host (`marshal serve`), and the question names what keeps running. A terminal that itself runs the work stays open until the work ends or you use **Stop**, and says why. Use **Stop** to stop work and **Continue** to resume it.
 
 All keys and screens: [The Board and keys](board-and-keys.md).
 
@@ -404,14 +407,9 @@ See [Manual planning](how-it-works.md#manual-planning) for Manual commands.
 
 ### 6. Quit and come back
 
-Go to the Board (`F11`) and press `q` or type `/quit`. Under tmux, the confirmation offers two choices.
+Type `/quit`, or press `q` on the Board, then `Enter` a moment later. Leaving stops nothing that runs in Marshal's background host (`marshal serve`), and the question names what keeps running. A terminal that itself runs the work stays open until the work ends or you use **Stop**, and says why. The question also warns when you typed a message and did not send it.
 
-- `Enter` (or `d`) **detaches**: only this terminal leaves. The Marshal, its
-  chat and every worker keep running. The terminal prints "Marshal keeps
-  running — run `marshal` to return."
-- `Esc` stays.
-
-To come back, run `marshal` in the project folder again. After a detach you
+To come back, run `marshal` in the project folder again. After closing the window you
 are back on the same Board and chat. After a restart, Marshal opens the project
 again: an order that was built still waits for your merge, and the chat
 continues its saved conversation when the provider kept one.
@@ -448,9 +446,9 @@ filesystem cannot clone the folder. Marshal never installs dependencies for you.
 
 ## Running without a terminal attached
 
-Plain `marshal` runs the Board in tmux. Closing the terminal window detaches, and running `marshal` again returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
+Plain `marshal` runs the Board in tmux. Closing the terminal window detaches, and running `marshal` again returns to the same Board, chat and workers. Press `q` or type `/quit` to open the leave confirmation; while work runs in this terminal's own Marshal, it says so and stays. **Stop** stops work and keeps its worktrees, branches and hand-ins. **Continue** resumes work stopped this way.
 
-`marshal serve` goes one step further. It starts a host that runs the project by itself, so runs and the Web Board keep going with no Board open at all. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host running, and Board decisions continue. The Marshal's conversation belongs to the host: the terminal and the Web Board show the same one, it goes on when you close the terminal, and it is opened again when the host restarts. In this version a terminal attached this way does not show the Marshal's question cards or the result lines of your orders; answer and follow them on the Web Board. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open. `marshal board` prints a private one-use link without opening a browser, and `marshal board --open` opens the Board. With `--json`, read the `URL` field. Keep this output out of logs. Stop the host with `Ctrl-C` in its terminal.
+`marshal serve` goes one step further. It starts a host that runs the project by itself, so runs and the Web Board keep going with no Board open at all. `marshal tui --serve-host` attaches a Board to that host; closing that Board leaves the host running, and Board decisions continue. The Marshal's conversation belongs to the host: the terminal and the Web Board show the same one, it goes on when you close the terminal, and it is opened again when the host restarts. Commands, cards and orders work in an attached terminal as in any other. If the host does not answer, the terminal says that it is not known whether the command was done. On a hot computer the host starts fewer workers for Auto runs (half, never below 2) until it cools, also with no terminal open. `marshal board` prints a private one-use link without opening a browser, and `marshal board --open` opens the Board. With `--json`, read the `URL` field. Keep this output out of logs. Stop the host with `Ctrl-C` in its terminal.
 
 Board buttons and one-use Board links under `marshal serve` need a local secret. Marshal creates it by itself, in a private file in your home folder; you do nothing. In the governed edition they also stay off until Marshal has tested at start that workers cannot reach its control sockets. If that test fails, you can still watch the run, but buttons and links are refused, with the reason.
 
