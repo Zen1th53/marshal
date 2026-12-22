@@ -284,17 +284,12 @@ func (r *stopContinueRun) wait(what string, ok func() bool) {
 
 // stop is the owner's Stop: the execution is interrupted, which fences new
 // work and ends the worker's turn. collected leaves the run's collector alive
-// so that it records the stop; otherwise it is cancelled with the worker.
+// so that it records the stop; otherwise it is cancelled right after the
+// interrupt, and usually the stop stays unrecorded until Continue.
 func (r *stopContinueRun) stop(collected bool) {
 	r.t.Helper()
 	r.hold(true)
-	if !collected && isExtremeBuild {
-		// The root only routes lanes, so it still runs when its collector
-		// ended first. A serial root is the worker's own run: there, as in
-		// the product, the interrupt comes before the collector ends.
-		r.cancel()
-	}
-	r.interrupt()
+	r.interrupt() // before the collector ends, as the Board does it
 	if collected {
 		r.wait("the stopped task was not collected", func() bool { return r.task("convert").State == marshal.Queued })
 	}
@@ -404,15 +399,22 @@ func TestStopDuringBuildThenContinueFinishesTheRun(t *testing.T) {
 	r := newStopContinueRun(t, stops)
 	r.start()
 	kept := map[string]bool{}
+	uncollected := 0
 	for i := range stops {
-		kept[r.waitMidTurn()] = true
+		worktree := r.waitMidTurn()
 		if i == 0 && isExtremeBuild {
 			// Its sibling is finished: Continue merges it and the base moves on.
 			r.wait("tests was not accepted", func() bool { s := r.task("tests").State; return s == marshal.Accepted || s == marshal.Merged })
 		}
 		r.stop(false)
-		if state := r.task("convert").State; isExtremeBuild && state != marshal.Dispatched {
-			t.Fatalf("stop %d left convert %s, want the uncollected attempt", i+1, state)
+		switch state := r.task("convert").State; state {
+		case marshal.Dispatched:
+			uncollected++
+			kept[worktree] = true
+		case marshal.Queued:
+			// Recorded in time: the same attempt goes on in its worktree.
+		default:
+			t.Fatalf("stop %d left convert %s", i+1, state)
 		}
 		r.resumeParts()
 		r.carryOn()
@@ -446,8 +448,8 @@ func TestStopDuringBuildThenContinueFinishesTheRun(t *testing.T) {
 			said++
 		}
 	}
-	if said != stops {
-		t.Fatalf("%d of %d continued stops are recorded", said, stops)
+	if said != uncollected {
+		t.Fatalf("%d of %d continued stops are recorded", said, uncollected)
 	}
 }
 
