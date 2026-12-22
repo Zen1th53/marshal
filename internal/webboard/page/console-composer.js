@@ -35,7 +35,7 @@ function createConsoleComposer() {
   element.append(queue, row, feedback, reason);
 
   function stopping() {
-    return state.mode === "manual" && state.streaming && typeof state.stop === "function";
+    return state.streaming && typeof state.stop === "function";
   }
   function fit() {
     input.style.height = "auto";
@@ -87,6 +87,8 @@ function createConsoleComposer() {
   });
   input.addEventListener("keydown", e => {
     if (composing || e.isComposing || e.keyCode === 229 || e.defaultPrevented) return;
+    // A menu at the caret comes before sending.
+    if (state.key?.(e)) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k" && !functions.hidden) {
       e.preventDefault();
       if (!busy && !e.repeat) state.functions();
@@ -134,5 +136,7 @@ function createConsoleComposer() {
     fit();
     controls();
   }
-  return {element, update, focus: () => input.focus(), fit, clear};
+  // act carries out an action beside sending, under the same guard: one at a
+  // time. With a text, a confirmed action clears the box.
+  return {element, update, focus: () => input.focus(), fit, clear, act: invoke};
 }
