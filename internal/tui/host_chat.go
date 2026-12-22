@@ -336,6 +336,7 @@ func (w *Workspace) openChatForClient(ctx context.Context, conversation string, 
 	} else if view := w.hostedView(); !last && (view == nil || !view.Blank(ctx) || loadChatBinding(root).continuesEarlier()) {
 		// A blank conversation is a new one already: two terminals that ask at
 		// the same moment get the same.
+		w.leaveSaidConversation()
 		w.stopNativeChat()
 		if err := forgetChatConversation(root); err != nil {
 			return app.HostConversation{}, err
