@@ -669,8 +669,9 @@ func (h *ExecutionHost) Snapshot(ctx context.Context, q control.Query) (control.
 		return control.Snapshot{}, err
 	}
 	if s := h.services[query.ID]; s != nil {
-		if !state.Running && state.Run.Pause != nil && state.Run.Pause.Code == marshal.CodePlanCheckFix {
-			// A live planner can stage the fix after this execution ended.
+		if pause := state.Run.Pause; !state.Running && (takesPlanChange(state.Run) || state.Run.AmendmentPendingResume ||
+			pause != nil && pause.Code == marshal.CodePlanCheckFix) {
+			// A live planner can stage a changed plan after this execution ended.
 			// Project its durable revision instead of the final pause snapshot.
 			run, err := s.Snapshot(ctx, query.ID)
 			if err != nil {
