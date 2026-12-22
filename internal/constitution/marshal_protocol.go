@@ -548,11 +548,11 @@ func marshalProtocolDigest(text string) string {
 var marshalProtocolLines = func() []string {
 	protocol, _ := MarshalProtocol()
 	var lines []string
-	for _, line := range strings.Split(protocol, "\n") {
-		if len(strings.TrimSpace(line)) >= 60 {
-			lines = append(lines, strings.TrimSpace(line))
+	eachProtocolLine(protocol, func(raw, line string, spoken func(int) int) {
+		if raw = strings.TrimSpace(raw); len(raw) >= 60 && spoken(len(line)) == 0 {
+			lines = append(lines, raw)
 		}
-	}
+	})
 	return lines
 }()
 
