@@ -261,6 +261,9 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 			z.enter.verb = "Deliver anyway"
 			c.Will = "Rerun integrated checks and ask you to confirm delivery despite the refusal."
 		}
+		if run.FinalCheckOverride() != nil {
+			c.Will = strings.TrimSpace(c.Will + " " + marshal.FinalCheckDeliverNext)
+		}
 		if strings.HasPrefix(p.Note, resumeFailedPrefix) {
 			c.Cause += " " + firstLine(p.Note)
 		}

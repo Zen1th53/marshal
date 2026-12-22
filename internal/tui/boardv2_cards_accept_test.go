@@ -71,15 +71,8 @@ func TestArchitectureRowWhileTheChatAsksOpensItsCard(t *testing.T) {
 	displaySeams(t, "darwin", nil)
 	w := architectureWorkspace(t)
 	waitCards(t, w, "the sketch", sketched)
-	const pane = "%9771"
-	w.tmuxMu.Lock()
-	if w.tmuxActiveWins == nil {
-		w.tmuxActiveWins = map[string]*activeTmuxAgent{}
-	}
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", paneID: pane}
-	w.tmuxMu.Unlock()
-	noteChatAsked(pane, true)
-	t.Cleanup(func() { noteChatAsked(pane, false) })
+	openQuietChat(w, "claude")
+	w.noteMarshalText("Which colour do you want?", time.Now())
 	if b := w.boardV2(); b.Decision != nil && b.Decision.Kind == decisionArchitecture {
 		t.Fatal("the chat's question did not come first")
 	}

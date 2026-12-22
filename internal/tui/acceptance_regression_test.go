@@ -3,11 +3,8 @@
 package tui
 
 import (
-	"context"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
-	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"os"
 	"path/filepath"
 	"strings"
@@ -84,38 +81,6 @@ func TestAcceptanceIntakeSurvivesProviderSwitch(t *testing.T) {
 	}
 }
 
-func TestAcceptancePermissionTargetsClientAndDefersHistory(t *testing.T) {
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '/dev/pts/7|%%chat|session\\n'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	defer tmux.ResetBinaryPath()
-	w := NewWorkspace(nil, "project", "session")
-	w.tmuxSession = "session"
-	w.tmuxMarshalPaneID = "%centre"
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {role: "marshal-chat", paneID: "%chat"}}
-	target := w.permissionPopupTarget(context.Background(), []permission.Request{{Kind: "marshal-command"}})
-	if target != "/dev/pts/7" {
-		t.Fatalf("popup target=%q", target)
-	}
-	w.tmuxActiveWins = nil
-	if got := w.permissionPopupTarget(context.Background(), []permission.Request{{Kind: "marshal-command"}}); got != "" {
-		t.Fatal("proposal interrupts an unregistered provider pane")
-	}
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {role: "marshal-chat", paneID: "%chat"}}
-	if got := w.permissionPopupTarget(context.Background(), []permission.Request{{Kind: "read"}}); got != "" {
-		t.Fatalf("history interrupts chat: %s", got)
-	}
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '/dev/pts/7|%%centre|session\\n'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.permissionPopupTarget(context.Background(), []permission.Request{{Kind: "read"}}); got != "/dev/pts/7" {
-		t.Fatalf("history unavailable at centre: %s", got)
-	}
-}
-
 func TestAcceptanceEarlierHistoryPopupForFoundFolder(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-history-intake")
 	folder := rt.EarlierWorkFolder("claude")
@@ -130,25 +95,6 @@ func TestAcceptanceEarlierHistoryPopupForFoundFolder(t *testing.T) {
 	}
 	if rt.HasReadGrant(folder) {
 		t.Fatal("history proposal granted access without popup")
-	}
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '/dev/pts/7|%%chat|session\\n'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	defer tmux.ResetBinaryPath()
-	w.tmuxSession = "session"
-	w.tmuxMarshalPaneID = "%centre"
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%chat", role: "marshal-chat"}}
-	if got := w.permissionPopupTarget(t.Context(), batch); got != "/dev/pts/7" {
-		t.Fatalf("consented history popup not visible in Marshal chat: %s", got)
-	}
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '/dev/pts/7|%%native|session\\n'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	if got := w.permissionPopupTarget(t.Context(), batch); got != "" {
-		t.Fatalf("history popup would swallow native keys: %s", got)
 	}
 }
 

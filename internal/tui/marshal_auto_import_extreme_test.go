@@ -24,7 +24,7 @@ import (
 const autoImportDraft = `{"tasks":[{"id":"fix","title":"Fix a typo","worker":"codex","mode":"governed","depends_on":[],"paths":["README.md"],"criteria":["The typo is fixed"],"checks":[{"command":"true","criteria":["The typo is fixed"]}],"instructions":"Fix the typo","expected_output":"README.md corrected"}]}`
 
 func setReadyImportProvider(w *Workspace) {
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{provider: "codex"}
+	openQuietChat(w, "codex")
 	w.v2m.at, w.v2m.key = time.Now(), "codex\x00"
 	w.v2m.probe = v2Probe{Settings: marshal.DefaultSettings(), Installed: map[string]bool{"codex": true}}
 }

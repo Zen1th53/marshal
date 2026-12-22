@@ -3,23 +3,20 @@
 package tui
 
 import (
-	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/processgroup"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 func TestWebStopStopsWorkersAcrossRuns(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "browser-stop-workers")
 	seedMarshalRunForReceiptTest(t, w, "work", marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{{PlanTaskID: "one", Worker: "codex", State: marshal.Dispatched}, {PlanTaskID: "two", Worker: "claude", State: marshal.Dispatched}}})
-	start := func() (*exec.Cmd, processgroup.Reference, chan struct{}) {
+	start := func() processgroup.Reference {
 		t.Helper()
 		cmd := exec.Command("sleep", "60")
 		if err := processgroup.Wrap(cmd); err != nil {
@@ -35,23 +32,20 @@ func TestWebStopStopsWorkersAcrossRuns(t *testing.T) {
 		done := make(chan struct{})
 		go func() { _ = cmd.Wait(); close(done) }()
 		t.Cleanup(func() { _ = processgroup.StopReference(ref); <-done })
-		return cmd, ref, done
+		return ref
 	}
-	one, oneRef, oneDone := start()
-	two, twoRef, twoDone := start()
-	_, otherRef, _ := start()
+	oneRef := start()
+	twoRef := start()
+	otherRef := start()
 	time.Sleep(50 * time.Millisecond)
-	path := filepath.Join(t.TempDir(), "tmux")
-	script := fmt.Sprintf("#!/bin/sh\ncase \"$1\" in\nlist-panes) printf '%%s\\t%%s\\t%%s\\t%%s\\t0\\t0\\tworker\\n' '%%1' '@1' 'one' '%d' '%%2' '@1' 'two' '%d';;\n*) exit 1;;\nesac\n", one.Process.Pid, two.Process.Pid)
-	if err := os.WriteFile(path, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(path)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{
-		"one":   {id: "one", role: "task", runID: "work", taskID: "one", paneID: "%1", pid: one.Process.Pid, supervisor: oneRef, state: "working", doneChan: oneDone},
-		"two":   {id: "two", role: "task", runID: "work", taskID: "two", paneID: "%2", pid: two.Process.Pid, supervisor: twoRef, state: "working", doneChan: twoDone},
-		"other": {id: "other", role: "task", runID: "elsewhere", taskID: "x", paneID: "%3", pid: 1, supervisor: otherRef, state: "working"},
+	for _, record := range []app.NativeAgentRecord{
+		{AttemptID: "ATTEMPT-synthetic-one", Role: "task", RunID: "work", TaskID: "one", Supervisor: oneRef},
+		{AttemptID: "ATTEMPT-synthetic-two", Role: "task", RunID: "work", TaskID: "two", Supervisor: twoRef},
+		{AttemptID: "ATTEMPT-synthetic-other", Role: "task", RunID: "elsewhere", TaskID: "x", Supervisor: otherRef},
+	} {
+		if err := app.SaveWorkerAttempt(w.providerRoot(), record); err != nil {
+			t.Fatal(err)
+		}
 	}
 	a := runTestAction(t, w, mustRunCapability(t, w, "run/stop"), "90112233445566778899aabbccddeeff", webboard.SettingPayload{})
 	if r := w.webWorkCommand(a); r.Status != "done" {

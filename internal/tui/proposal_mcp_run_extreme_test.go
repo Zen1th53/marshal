@@ -46,10 +46,6 @@ func TestCurrentMarshalChatRunBindingPreservesAuthenticatedGeneration(t *testing
 		t.Fatal(err)
 	}
 	w.marshalSession().runID = "RUN-current-process05"
-	// The run is recorded for a chat window only.
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", state: "working"}
-	w.tmuxMu.Unlock()
 	if err := w.bindCurrentMarshalChatRun(w.runtime.ProjectRoot(), "RUN-current-process05"); err != nil {
 		t.Fatal(err)
 	}

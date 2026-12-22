@@ -344,7 +344,7 @@ func TestGuardWatchingOnlyWhileTheMarshalPlans(t *testing.T) {
 	w.state.Marshal = nil
 	w.mu.Unlock()
 	w.tmuxMu.Lock()
-	w.tmuxActiveWins["codex"] = &activeTmuxAgent{id: "codex", role: "worker", paneID: "%2"}
+	w.tmuxActiveWins["codex"] = &activeTmuxAgent{id: "codex", provider: "codex", role: "worker", launchOrigin: nativeLaunchOperator, paneID: "%2"}
 	w.tmuxMu.Unlock()
 	if w.guardWatching() {
 		t.Fatal("watching while a native session is open")

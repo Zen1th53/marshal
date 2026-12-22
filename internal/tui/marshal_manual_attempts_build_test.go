@@ -99,9 +99,8 @@ wait
 				wrapped := manualBuildWithTmuxWait{service.Drivers["claude"], w}
 				service.Drivers["claude"] = wrapped
 				id := "task-" + result.RunID + "-" + result.TaskID
-				// A worker pane has the pinned supervisor its launch recorded
-				// (tmuxTaskDriver.Launch); the owner's /stop ends worker
-				// sessions through it (stopAgent).
+				// A worker's launch records its pinned supervisor; the owner's
+				// /stop ends the worker through that record.
 				supervisor := exec.Command("sleep", "60")
 				if err := processgroup.Wrap(supervisor); err != nil {
 					t.Fatal(err)
@@ -117,6 +116,9 @@ wait
 					t.Fatal(err)
 				}
 				w.tmuxActiveWins[id] = &activeTmuxAgent{id: id, role: "task", paneID: "%7", state: "working", runID: result.RunID, taskID: result.TaskID, provider: "claude", supervisor: ref}
+				if err := app.SaveWorkerAttempt(rt.ProjectRoot(), app.NativeAgentRecord{AttemptID: "ATTEMPT-synthetic", Role: "task", TaskID: result.TaskID, RunID: result.RunID, Supervisor: ref}); err != nil {
+					t.Fatal(err)
+				}
 				run, err := service.Snapshot(ctx, result.RunID)
 				if err != nil {
 					t.Fatal(err)

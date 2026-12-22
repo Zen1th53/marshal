@@ -348,7 +348,7 @@ func guardRealPaths(top, root string) (string, string, error) {
 // the Marshal chat or the person: the Marshal chat is open, no run is
 // executing and no other agent window (a worker, a native session) is.
 func (w *Workspace) guardWatching() bool {
-	if w.sayPane() == "" && !w.nativeChatActive() {
+	if !w.nativeChatActive() {
 		return false
 	}
 	w.mu.RLock()
@@ -357,15 +357,7 @@ func (w *Workspace) guardWatching() bool {
 	if p != nil && slices.Contains(guardRunActive, p.Board.Run.State) {
 		return false
 	}
-	w.tmuxMu.Lock()
-	defer w.tmuxMu.Unlock()
-	for _, a := range w.tmuxActiveWins {
-		// A finished window writes nothing more; any other may.
-		if a != nil && a.role != "marshal-chat" && a.state != "done" && a.state != "failed" {
-			return false
-		}
-	}
-	return true
+	return len(w.openProviderSessions()) == 0 && len(w.liveWorkers()) == 0
 }
 
 // Arm and disarm promptly. Look again on chat activity or repository
@@ -581,7 +573,7 @@ func (w *Workspace) tellMarshalGuardText(ctx context.Context, text string) {
 		w.guardTell(text)
 		return
 	}
-	if w.sayPane() == "" && !w.nativeChatActive() {
+	if !w.nativeChatActive() {
 		return
 	}
 	w.noticeToMarshal(ctx, text)
@@ -683,7 +675,7 @@ func (w *Workspace) guardKeep() {
 	if !w.guardKeepAlert(a) {
 		return
 	}
-	if card, i := w.askForGuard(a); card != nil && i >= 0 && (w.sayPane() != "" || w.nativeChatShown()) {
+	if card, i := w.askForGuard(a); card != nil && i >= 0 && w.nativeChatShown() {
 		w.answerAsk(i)
 	}
 }

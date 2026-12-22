@@ -4,14 +4,11 @@ package tui
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // Reads of any folder apply automatically through the real queue: no popup,
@@ -20,17 +17,6 @@ import (
 // and is delivered to the Marshal once its chat is back.
 func TestExtremeReadsApplyAutomatically(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-extreme-reads", false)
-	dir := t.TempDir()
-	calls := filepath.Join(dir, "calls")
-	fake := filepath.Join(dir, "tmux")
-	script := "#!/bin/bash\nprintf '%s\\n' \"$1\" >> '" + calls + "'\nif [[ $* == *'#{client_height} #{client_width}'* ]]; then echo '40 120'; exit; fi\nif [[ $1 == list-clients ]]; then printf 'client|%%marshal|session\\n'; exit; fi\nif [[ $1 == display-message ]]; then printf '%%marshal\\n'; exit; fi\nif [[ $1 == display-popup ]]; then printf 'D' | bash -c \"${@: -1}\"; exit; fi\nexit 0\n"
-	if err := os.WriteFile(fake, []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxPath, w.tmuxSession = fake, "session"
-	w.tmuxMarshalPaneID = "%marshal"
 	w.startPermissionQueue()
 	first, second := t.TempDir(), t.TempDir()
 	w.queuePermission(permission.Request{Kind: "read", Object: first, Scope: "this session only, read-only", Who: "Marshal", Reason: "Continue earlier work"})
@@ -68,14 +54,15 @@ func TestExtremeReadsApplyAutomatically(t *testing.T) {
 	if !awaiting {
 		t.Fatal("cross-actor request did not wait for the Marshal")
 	}
-	if data, _ := os.ReadFile(calls); containsLine(string(data), "display-popup") || containsLine(string(data), "new-window") {
-		t.Fatalf("an operator popup was opened: %s", data)
+	if n := len(w.boardInbox()); n != 0 {
+		t.Fatalf("%d cards ask the owner instead", n)
 	}
 	if settings, _ := rt.Store().GetMarshalSettings(t.Context(), rt.ProjectID()); settings.Revision != 0 {
 		t.Fatal("worker proposal applied without a Marshal decision")
 	}
 	// Once the Marshal chat is live the waiting request is delivered to it.
-	openChat(t, w, "claude", "", nil)
+	w.attachNativeChat(newFakeChatTransport(), rt.ProjectRoot(), nil, nil, nil, nil, "", false, "claude")
+	t.Cleanup(w.stopNativeChat)
 	delivered := false
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !delivered; time.Sleep(20 * time.Millisecond) {
 		w.permissions.mu.Lock()

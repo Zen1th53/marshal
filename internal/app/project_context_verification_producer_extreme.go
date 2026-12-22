@@ -54,7 +54,7 @@ func requiredVerifierSkeleton(goal model.GoalContract, run marshal.Run, observed
 		texts[text] = true
 	}
 	for _, task := range run.Tasks {
-		if task.OwnerDropped && marshal.TaskDropped(run, task) {
+		if marshal.TaskDropped(run, task) {
 			continue
 		}
 		for _, text := range task.Criteria {
@@ -228,7 +228,7 @@ func (r *Runtime) verifyRequiredMarshalIntegrationWithCLI(ctx context.Context, s
 		Checks []marshal.Check
 	}
 	for _, task := range run.Tasks {
-		if task.OwnerDropped {
+		if marshal.TaskDropped(run, task) {
 			continue
 		}
 		approvedChecks = append(approvedChecks, struct {

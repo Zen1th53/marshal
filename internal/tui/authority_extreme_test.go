@@ -186,9 +186,6 @@ func TestExtremeUnverifiedProposalFileNeverAutoApplied(t *testing.T) {
 	if !w.routeBuildPermission(t.Context(), waiting) || !w.permissions.build.awaiting[waiting.Key()] {
 		t.Fatal("disconnected Marshal fell back to an operator popup")
 	}
-	if w.permissionPopupTarget(t.Context(), w.permissions.queue.Take(false)) != "" {
-		t.Fatal("waiting request reached a popup surface")
-	}
 }
 
 func TestExtremeStartupAndFinalBriefing(t *testing.T) {
