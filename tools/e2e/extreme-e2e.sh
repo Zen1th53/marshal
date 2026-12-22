@@ -187,6 +187,8 @@ export PATH="$PATH:$HOME/.local/bin"
 unset XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME XDG_CACHE_HOME XDG_RUNTIME_DIR CODEX_HOME CLAUDE_CONFIG_DIR
 export HOME=$E2E_HOME/home MARSHAL_ISOLATE_BY_HOME=1
 mkdir -p "$HOME"
+git config --global user.name e2e
+git config --global user.email e2e@localhost
 
 CLI_PROJ=$E2E_HOME/cli-$RUN_ID
 TUI_PROJ=$E2E_HOME/proj-$RUN_ID
