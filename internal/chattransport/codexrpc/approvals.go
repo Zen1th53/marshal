@@ -36,6 +36,7 @@ const (
 // pendingAsk is an approval Codex waits for. The answers are for this one time;
 // one that Codex would remember is never sent.
 type pendingAsk struct {
+	id      string
 	request *ServerRequest
 	turn    *turn // the owner's running turn, when there was one
 	own     bool  // it is of this conversation's own thread
@@ -169,6 +170,7 @@ func (g *generation) asked(m Message, own bool) {
 	g.askSeq++
 	ask.ID = fmt.Sprintf("ask-%d-%d", g.number, g.askSeq)
 	ask.Provider = "codex"
+	answers.id = ask.ID
 	g.asks[ask.ID] = answers
 	s.mu.Unlock()
 	o := chattransport.Observation{Call: call, Ask: &ask}
@@ -194,6 +196,7 @@ func (g *generation) card(m Message) (ask chattransport.PermissionAsk, call stri
 		} `json:"networkApprovalContext"`
 		GrantRoot   string          `json:"grantRoot"`
 		Permissions json.RawMessage `json:"permissions"`
+		More        json.RawMessage `json:"additionalPermissions"`
 
 		Server  string `json:"serverName"`
 		Message string `json:"message"`
@@ -238,6 +241,15 @@ func (g *generation) card(m Message) (ask chattransport.PermissionAsk, call stri
 		default:
 			ask.ToolName, text = toolShell, in.Command
 			fields["command"] = in.Command
+		}
+		if len(in.More) > 0 && !isNull(in.More) {
+			// A yes also gives these, so it is not an ordinary command, and
+			// they come first where the end can be cut off.
+			if ask.ToolName == toolShell {
+				ask.ToolName = "command with more permissions"
+			}
+			delete(fields, "command")
+			text = "with more permissions " + string(in.More) + ": " + text
 		}
 	case askFiles:
 		ask.ToolName, text = toolPatch, describeChanges(known.Changes)
@@ -301,8 +313,11 @@ func (g *generation) resolved(m Message) {
 		return
 	}
 	g.s.mu.Lock()
-	defer g.s.mu.Unlock()
-	g.takeAsksLocked(func(a *pendingAsk) bool { return string(a.request.id) == string(in.ID) })
+	taken := g.takeAsksLocked(func(a *pendingAsk) bool { return string(a.request.id) == string(in.ID) })
+	g.s.mu.Unlock()
+	for _, a := range taken {
+		g.withdrawn(a.turn, a.id)
+	}
 }
 
 // Decide answers for this one time only. The protocol cannot carry
@@ -339,6 +354,9 @@ func (s *Session) Decide(ctx context.Context, ask chattransport.PermissionAsk, a
 		interrupted := a.turn != nil && a.turn.stopping
 		if !g.over && !interrupted {
 			g.asks[ask.ID] = a // it still waits
+		}
+		if interrupted {
+			a.turn.dropped = append(a.turn.dropped, a.id)
 		}
 		s.mu.Unlock()
 		if interrupted {

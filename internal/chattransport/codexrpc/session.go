@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -42,7 +43,7 @@ var ErrSignIn = errors.New("Codex needs a sign-in")
 // command output would otherwise fill the queue of a slow host.
 var quietEvents = []string{
 	"item/commandExecution/outputDelta", "item/fileChange/outputDelta",
-	"item/reasoning/textDelta", "item/reasoning/summaryTextDelta", "item/reasoning/summaryPartAdded",
+	"item/reasoning/textDelta", "item/reasoning/summaryPartAdded",
 	"turn/diff/updated",
 }
 
@@ -86,6 +87,7 @@ type generation struct {
 	// Set before the first event is read.
 	number uint64
 	thread string
+	dir    string
 
 	// Session.mu guards these.
 	over   bool // it takes no more work
@@ -94,7 +96,16 @@ type generation struct {
 	askSeq int
 	limits accountLimits
 
-	items map[string]item // running tool calls; only the reader of events uses it
+	known    knowledge
+	choosing chan struct{} // holds one token while a choice is made
+
+	// Only the reader of events uses these.
+	items    map[string]item // running tool calls
+	total    *int64          // output tokens of the whole thread, nil when unknown
+	thinking struct {
+		item string
+		part int
+	}
 }
 
 // turn is the owner's running turn.
@@ -102,9 +113,15 @@ type turn struct {
 	owner chattransport.TurnID
 	bound chan struct{} // closed when the request that starts it is settled
 
-	id       string     // Codex's own ID; Session.mu guards it
-	stopping bool       // the owner interrupted it; Session.mu guards it
-	failure  *TurnError // the last error; only the reader of events uses it
+	id       string   // Codex's own ID; Session.mu guards it
+	stopping bool     // the owner interrupted it; Session.mu guards it
+	dropped  []string // requests that nobody will answer; Session.mu guards it
+	unnamed  bool     // Codex names it only when it begins
+
+	// Only the reader of events uses these.
+	failure     *TurnError // the last error
+	base, total *int64     // output tokens of the thread before it and now
+	helped      bool       // helpers worked for it, and they count apart
 }
 
 // NewSession returns an unstarted Codex driver.
@@ -121,7 +138,7 @@ func NewSession(o Options, d chattransport.DriverOptions) *Session {
 }
 
 func (s *Session) Capabilities() chattransport.Capabilities {
-	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true, Limits: true}
+	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true, Fork: true, Limits: true, Compact: true}
 }
 
 func (s *Session) Events() <-chan chattransport.Observation { return s.out }
@@ -221,7 +238,7 @@ func (s *Session) tryLaunch(ctx context.Context, session chattransport.Session) 
 	g := &generation{
 		s: s, proc: proc, client: New(proc.Stdin(), proc.Stdout(), approvalRequests...),
 		halted: make(chan struct{}), reaped: make(chan struct{}),
-		asks: map[string]*pendingAsk{}, items: map[string]item{},
+		asks: map[string]*pendingAsk{}, items: map[string]item{}, dir: session.Dir, choosing: make(chan struct{}, 1),
 	}
 	g.halt = sync.OnceFunc(func() { close(g.halted) })
 	s.mu.Lock()
@@ -326,12 +343,16 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 	if version == "" {
 		version = "unknown"
 	}
-	if _, err := g.request(ctx, "initialize", map[string]any{
+	// Codex calls plan mode, its questions and a change of settings between two
+	// messages experimental. A version without them refuses only these.
+	greeting, err := g.request(ctx, "initialize", map[string]any{
 		"clientInfo":   map[string]string{"name": "marshal", "title": "Marshal", "version": version},
-		"capabilities": map[string]any{"optOutNotificationMethods": quietEvents},
-	}); err != nil {
+		"capabilities": map[string]any{"experimentalApi": true, "optOutNotificationMethods": quietEvents},
+	})
+	if err != nil {
 		return "", named(err)
 	}
+	g.known.now.CLIVersion = cliVersion(greeting)
 	if err := g.client.Notify(ctx, "initialized", nil); err != nil {
 		return "", err
 	}
@@ -359,15 +380,20 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 	}
 	var reply struct {
 		Thread struct {
-			ID string `json:"id"`
+			ID   string `json:"id"`
+			Name string `json:"name"`
 		} `json:"thread"`
 		Model    string          `json:"model"`
+		Level    string          `json:"reasoningEffort"`
 		Dir      string          `json:"cwd"`
 		Reviewer string          `json:"approvalsReviewer"`
 		Approval json.RawMessage `json:"approvalPolicy"`
 		Sandbox  struct {
 			Type string `json:"type"`
 		} `json:"sandbox"`
+		Mode struct {
+			Mode string `json:"mode"`
+		} `json:"collaborationMode"`
 	}
 	if err := json.Unmarshal(raw, &reply); err != nil {
 		return "", fmt.Errorf("%w: the reply to %s is unreadable", chattransport.ErrUnqualified, method)
@@ -389,7 +415,30 @@ func (g *generation) open(ctx context.Context, session chattransport.Session, wa
 		return "", fmt.Errorf("Codex opened the session in another folder: %s", chattransport.OneLine(reply.Dir, 200))
 	}
 	g.thread = reply.Thread.ID
+	f := &g.known.now
+	f.Title = chattransport.OneLine(reply.Thread.Name, nameLimit)
+	f.Model.Current, f.Level.Current, f.Mode.Current = reply.Model, reply.Level, reply.Mode.Mode
+	if session.SessionID == "" {
+		g.total = new(int64)
+		if want.model == "" && reply.Model != "" {
+			f.Model.ChosenBy = chattransport.ChosenByDefault
+		}
+	}
 	return reply.Model, nil
+}
+
+// cliVersion reads the version from "client/1.2.3 (system)". The one inside a
+// thread is that of the Codex that created it.
+func cliVersion(greeting json.RawMessage) string {
+	var in struct {
+		Agent string `json:"userAgent"`
+	}
+	_ = json.Unmarshal(greeting, &in)
+	_, rest, _ := strings.Cut(in.Agent, "/")
+	if version, _, _ := strings.Cut(rest, " "); plainName(version) {
+		return version
+	}
+	return ""
 }
 
 func sameFolder(a, b string) bool {
@@ -507,6 +556,7 @@ func (g *generation) run(wanted, model string) {
 	if wanted != "" && model != wanted {
 		g.modelChanged(nil, wanted, model)
 	}
+	g.ask(partModels, partAccount, partModes, partSkills, partServers)
 	for {
 		m, err := g.client.Next(context.Background())
 		if err != nil {
@@ -550,8 +600,60 @@ func (s *Session) usableLocked() (*generation, error) {
 	return s.cur, nil
 }
 
-func input(text string) []map[string]any {
-	return []map[string]any{{"type": "text", "text": text}}
+// command splits a message that runs one of the listed commands. Any other
+// text that begins with a slash, such as a path, is an ordinary message.
+func (g *generation) command(m chattransport.Turn) (name, rest, skill string) {
+	text := strings.TrimSpace(m.Text)
+	if !m.Owner || !strings.HasPrefix(text, "/") {
+		return "", "", ""
+	}
+	name, rest = text[1:], ""
+	if i := strings.IndexFunc(name, unicode.IsSpace); i >= 0 {
+		name, rest = name[:i], strings.TrimSpace(name[i:])
+	}
+	if name == commandCompact || name == commandReview {
+		return name, rest, ""
+	}
+	g.s.mu.Lock()
+	defer g.s.mu.Unlock()
+	if skill = g.known.skills[name]; skill == "" {
+		return "", "", ""
+	}
+	return name, rest, skill
+}
+
+// input is a message in the words of Codex, which marks a skill with "$".
+func (g *generation) input(m chattransport.Turn) []map[string]any {
+	name, rest, skill := g.command(m)
+	if skill == "" {
+		return []map[string]any{{"type": "text", "text": m.Text}}
+	}
+	return []map[string]any{
+		{"type": "text", "text": strings.TrimSpace("$" + name + " " + rest)},
+		{"type": "skill", "name": name, "path": skill},
+	}
+}
+
+// order is the request that starts a turn, and the choices that go with it.
+func (g *generation) order(t *turn, m chattransport.Turn) (method string, params map[string]any, held pick) {
+	params = map[string]any{"threadId": g.thread}
+	switch name, rest, _ := g.command(m); name {
+	case commandCompact:
+		t.unnamed = true
+		return "thread/compact/start", params, held
+	case commandReview:
+		params["target"] = map[string]string{"type": "uncommittedChanges"}
+		if rest != "" {
+			params["target"] = map[string]string{"type": "custom", "instructions": rest}
+		}
+		return "review/start", params, held
+	}
+	params["clientUserMessageId"], params["input"] = m.ID, g.input(m)
+	g.s.mu.Lock()
+	held = g.known.held
+	held.into(params, g.known.now)
+	g.s.mu.Unlock()
+	return "turn/start", params, held
 }
 
 func (s *Session) Send(ctx context.Context, m chattransport.Turn, how chattransport.Delivery) error {
@@ -603,21 +705,23 @@ func (s *Session) Send(ctx context.Context, m chattransport.Turn, how chattransp
 
 // begin starts the turn and learns Codex's ID for it.
 func (g *generation) begin(t *turn, m chattransport.Turn) error {
-	raw, err := g.request(context.Background(), "turn/start", map[string]any{
-		"threadId": g.thread, "clientUserMessageId": m.ID, "input": input(m.Text),
-	})
+	method, params, held := g.order(t, m)
+	raw, err := g.request(context.Background(), method, params)
 	var reply struct {
 		Turn struct {
 			ID string `json:"id"`
 		} `json:"turn"`
 	}
-	if err == nil && (json.Unmarshal(raw, &reply) != nil || reply.Turn.ID == "") {
+	if err == nil && !t.unnamed && (json.Unmarshal(raw, &reply) != nil || reply.Turn.ID == "") {
 		err = errors.New("the reply names no turn")
 	}
 	g.s.mu.Lock()
 	t.id = reply.Turn.ID
 	if err != nil && refused(err) {
 		g.turn = nil
+	}
+	if err == nil && g.known.held == held {
+		g.known.held = pick{} // Codex keeps them for the messages after this one
 	}
 	g.s.mu.Unlock()
 	close(t.bound)
@@ -658,6 +762,9 @@ func (s *Session) steer(ctx context.Context, m chattransport.Turn, owner chattra
 	if err != nil {
 		return err
 	}
+	if name, _, skill := g.command(m); name != "" && skill == "" {
+		return chattransport.Refuse(fmt.Errorf("/%s cannot be added to a running turn", name))
+	}
 	s.mu.Lock()
 	id, stopping := t.id, t.stopping
 	s.mu.Unlock()
@@ -665,7 +772,7 @@ func (s *Session) steer(ctx context.Context, m chattransport.Turn, owner chattra
 		return chattransport.Refuse(fmt.Errorf("%w: turn %s was interrupted", chattransport.ErrNotRunning, owner))
 	}
 	raw, err := g.request(ctx, "turn/steer", map[string]any{
-		"threadId": g.thread, "expectedTurnId": id, "clientUserMessageId": m.ID, "input": input(m.Text),
+		"threadId": g.thread, "expectedTurnId": id, "clientUserMessageId": m.ID, "input": g.input(m),
 	})
 	var reply struct {
 		TurnID string `json:"turnId"`
@@ -697,6 +804,9 @@ func (s *Session) Interrupt(ctx context.Context, owner chattransport.TurnID) err
 		}
 	} else {
 		open = g.takeAsksLocked(func(a *pendingAsk) bool { return a.turn == t })
+		for _, a := range open {
+			t.dropped = append(t.dropped, a.id)
+		}
 	}
 	s.mu.Unlock()
 	for _, a := range open {
@@ -705,8 +815,41 @@ func (s *Session) Interrupt(ctx context.Context, owner chattransport.TurnID) err
 	return verdict("the interrupt of turn "+string(owner), err)
 }
 
-func (s *Session) Fork(context.Context, chattransport.SessionRef) (chattransport.SessionRef, error) {
-	return chattransport.SessionRef{}, chattransport.Unsupported("codex", "copying a session")
+// Fork copies a conversation. The copy stays with no process: whoever wants to
+// go on with it resumes it.
+func (s *Session) Fork(ctx context.Context, ref chattransport.SessionRef) (chattransport.SessionRef, error) {
+	if strings.TrimSpace(ref.ID) == "" {
+		return chattransport.SessionRef{}, chattransport.Refuse(errors.New("no session to copy"))
+	}
+	if err := ctx.Err(); err != nil {
+		return chattransport.SessionRef{}, chattransport.Refuse(err)
+	}
+	s.mu.Lock()
+	g, err := s.usableLocked()
+	if err == nil && ref.ID == g.thread && g.turn != nil {
+		err = chattransport.Refuse(fmt.Errorf("%w: message %s", chattransport.ErrTurnBusy, g.turn.owner))
+	}
+	s.mu.Unlock()
+	if err != nil {
+		return chattransport.SessionRef{}, err
+	}
+	raw, err := g.request(ctx, "thread/fork", map[string]any{
+		"threadId": ref.ID, "cwd": g.dir, "approvalsReviewer": "user", "excludeTurns": true,
+	})
+	var reply struct {
+		Thread struct {
+			ID string `json:"id"`
+		} `json:"thread"`
+	}
+	if err == nil && (json.Unmarshal(raw, &reply) != nil || reply.Thread.ID == "" || reply.Thread.ID == ref.ID) {
+		err = errors.New("the reply names no new session")
+	}
+	if err != nil {
+		return chattransport.SessionRef{}, verdict("the copy of session "+chattransport.OneLine(ref.ID, 80), err)
+	}
+	// This process would otherwise keep the copy open beside the next one.
+	_, _ = g.request(ctx, "thread/unsubscribe", map[string]string{"threadId": reply.Thread.ID})
+	return chattransport.SessionRef{ID: reply.Thread.ID}, nil
 }
 
 // Limits returns what the running process has reported by itself. It asks Codex
@@ -746,7 +889,7 @@ func (s *Session) Close() error {
 }
 
 func (g *generation) emit(o chattransport.Observation) {
-	o.Generation = g.number
+	o.Generation, o.At = g.number, time.Now()
 	select {
 	case g.s.out <- o:
 	case <-g.s.life.Done():
@@ -754,10 +897,19 @@ func (g *generation) emit(o chattransport.Observation) {
 }
 
 func (g *generation) event(t *turn, e chattransport.Event) {
-	o := chattransport.Observation{Call: e.ToolID, Event: &e}
+	g.say(t, chattransport.Observation{Call: e.ToolID, Event: &e})
+}
+
+// withdrawn says that a request takes no answer any more and got none.
+func (g *generation) withdrawn(t *turn, id string) {
+	g.say(t, chattransport.Observation{Withdrawn: id, Event: &chattransport.Event{Kind: chattransport.EventAskWithdrawn}})
+}
+
+// say puts an event of a turn on the stream.
+func (g *generation) say(t *turn, o chattransport.Observation) {
 	if t != nil {
 		o.Turn = t.owner
-		e.TurnID = string(t.owner)
+		o.Event.TurnID = string(t.owner)
 	}
 	g.emit(o)
 }
@@ -788,7 +940,14 @@ func (g *generation) running(m Message) *turn {
 // connection: they are not part of this conversation, but their approval
 // requests are, and those need to know what they are about.
 func (g *generation) handle(m Message) {
+	if m.run != nil {
+		m.run()
+		return
+	}
 	own := m.ThreadID == "" || m.ThreadID == g.thread
+	if !own && m.Request == nil {
+		g.elsewhere(m)
+	}
 	switch m.Method {
 	case "serverRequest/resolved":
 		g.resolved(m)
@@ -825,6 +984,20 @@ func (g *generation) progress(m Message) {
 		if json.Unmarshal(m.Params, &in) == nil && in.Delta != "" {
 			g.event(g.running(m), chattransport.Event{Kind: chattransport.EventTextDelta, MessageID: m.TurnID + ":" + in.ItemID, Text: in.Delta})
 		}
+	case "item/reasoning/summaryTextDelta":
+		var in struct {
+			ItemID string `json:"itemId"`
+			Delta  string `json:"delta"`
+			Part   int    `json:"summaryIndex"`
+		}
+		if json.Unmarshal(m.Params, &in) != nil || in.Delta == "" {
+			return
+		}
+		if g.thinking.item == in.ItemID && g.thinking.part != in.Part {
+			in.Delta = "\n\n" + in.Delta
+		}
+		g.thinking.item, g.thinking.part = in.ItemID, in.Part
+		g.event(g.running(m), chattransport.Event{Kind: chattransport.EventThinkingDelta, MessageID: m.TurnID + ":" + in.ItemID, Text: in.Delta})
 	case "error":
 		// It never ends the turn: that is what turn/completed is for.
 		var in struct {
@@ -833,6 +1006,9 @@ func (g *generation) progress(m Message) {
 		}
 		_ = json.Unmarshal(m.Params, &in)
 		t := g.running(m)
+		if t == nil && !in.Retry && g.neverBegan(&in.Error) {
+			return
+		}
 		if t != nil && !in.Retry {
 			t.failure = &in.Error
 		}
@@ -868,11 +1044,15 @@ func (g *generation) progress(m Message) {
 			g.s.mu.Lock()
 			g.limits = accountLimits{foreign: true}
 			g.s.mu.Unlock()
+			g.signedOver()
 		}
+		g.fact(m)
 	case "thread/closed":
 		if m.ThreadID != "" {
 			g.halt() // nothing more can come from it
 		}
+	default:
+		g.fact(m)
 	}
 }
 
@@ -1042,7 +1222,30 @@ func (g *generation) modelChanged(t *turn, from, to string) {
 		chattransport.OneLine(to, 80), chattransport.OneLine(from, 80))})
 }
 
-// completed ends the owner's turn. Nothing else gives it a result.
+// neverBegan ends a turn that Codex took and then refused to begin. There is no
+// other message about that, and without it the session would wait for ever.
+func (g *generation) neverBegan(failure *TurnError) bool {
+	g.s.mu.Lock()
+	t := g.turn
+	g.s.mu.Unlock()
+	if t == nil {
+		return false
+	}
+	<-t.bound
+	g.s.mu.Lock()
+	began := g.turn != t || !t.unnamed || t.id != ""
+	if !began {
+		g.turn = nil
+	}
+	g.s.mu.Unlock()
+	if began {
+		return false
+	}
+	g.event(t, chattransport.Event{Kind: chattransport.EventResult, SessionID: g.thread, IsError: true, Text: named(failure).Error()})
+	return true
+}
+
+// completed ends the owner's turn. Only neverBegan also gives a result.
 func (g *generation) completed(m Message) {
 	t := g.running(m)
 	if t == nil {
@@ -1056,9 +1259,11 @@ func (g *generation) completed(m Message) {
 	}
 	_ = json.Unmarshal(m.Params, &in)
 	e := chattransport.Event{Kind: chattransport.EventResult, SessionID: g.thread, IsError: true}
+	var used *chattransport.Usage
 	switch in.Turn.Status {
 	case "completed":
 		e.IsError = false
+		used = t.used()
 	case "interrupted":
 		e.Text = "interrupted"
 	case "failed":
@@ -1075,10 +1280,16 @@ func (g *generation) completed(m Message) {
 	}
 	g.s.mu.Lock()
 	g.turn = nil
-	g.takeAsksLocked(func(a *pendingAsk) bool { return a.own && a.turn == t })
+	dropped := t.dropped
+	for _, a := range g.takeAsksLocked(func(a *pendingAsk) bool { return a.own && a.turn == t }) {
+		dropped = append(dropped, a.id)
+	}
 	g.s.mu.Unlock()
 	maps.DeleteFunc(g.items, func(key string, _ item) bool { return strings.HasPrefix(key, g.thread+"\x00") })
-	g.event(t, e)
+	for _, id := range dropped {
+		g.withdrawn(t, id)
+	}
+	g.say(t, chattransport.Observation{Event: &e, Usage: used})
 }
 
 // item is one step of a turn. Kinds of steps share names for different things,
@@ -1097,7 +1308,19 @@ type item struct {
 	Arguments json.RawMessage `json:"arguments"`
 	Prompt    string          `json:"prompt"`
 	Query     string          `json:"query"`
-	Error     struct {
+	Review    string          `json:"review"`
+	Summary   []string        `json:"summary"` // of the thinking
+	Content   []string        `json:"content"` // the thinking itself, where a model shows it
+
+	Receivers []string `json:"receiverThreadIds"`
+	Agents    map[string]struct {
+		Status string `json:"status"`
+	} `json:"agentsStates"`
+	Kind        string `json:"kind"`
+	AgentThread string `json:"agentThreadId"`
+	AgentPath   string `json:"agentPath"`
+
+	Error struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
@@ -1117,6 +1340,10 @@ func (i item) call() (name, input string) {
 		return "agent", chattransport.OneLine(i.Tool+" "+i.Prompt, summaryLimit)
 	case "webSearch":
 		return "web_search", chattransport.OneLine(i.Query, summaryLimit)
+	case "contextCompaction":
+		return commandCompact, ""
+	case "enteredReviewMode": // its findings come as an ordinary answer
+		return commandReview, chattransport.OneLine(i.Review, summaryLimit)
 	}
 	return "", ""
 }
@@ -1168,7 +1395,20 @@ func (g *generation) item(m Message, own bool) {
 		return
 	}
 	t := g.running(m)
+	defer g.helped(i)
+	if t != nil && i.Type == "collabAgentToolCall" {
+		t.helped = true
+	}
 	if name == "" {
+		if done && i.Type == "reasoning" {
+			text := strings.TrimSpace(strings.Join(i.Summary, "\n\n"))
+			if text == "" {
+				text = strings.TrimSpace(strings.Join(i.Content, "\n\n"))
+			}
+			if text != "" {
+				g.event(t, chattransport.Event{Kind: chattransport.EventThinking, MessageID: m.TurnID + ":" + i.ID, Text: text})
+			}
+		}
 		if done && (i.Type == "agentMessage" || i.Type == "plan") && strings.TrimSpace(i.Text) != "" {
 			g.event(t, chattransport.Event{Kind: chattransport.EventText, MessageID: m.TurnID + ":" + i.ID, Text: i.Text})
 		}
@@ -1183,4 +1423,7 @@ func (g *generation) item(m Message, own bool) {
 	}
 }
 
-var _ chattransport.SessionDriver = (*Session)(nil)
+var (
+	_ chattransport.SessionDriver = (*Session)(nil)
+	_ chattransport.Configurer    = (*Session)(nil)
+)

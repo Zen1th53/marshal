@@ -14,6 +14,9 @@ import (
 // CodeMethodNotFound is the answer to a request this client does not handle.
 const CodeMethodNotFound = -32601
 
+// codeInvalidRequest is Codex's answer to a request it does not know or allow.
+const codeInvalidRequest = -32600
+
 // errorTextLimit bounds server text inside an error string. The full text
 // stays in the error's fields.
 const errorTextLimit = 300
@@ -30,7 +33,8 @@ type Message struct {
 	// Request is set when the server waits for an answer, and nil for an event.
 	Request *ServerRequest
 
-	size int // bytes charged while the message waits
+	run  func() // Marshal's own work that has to keep the order of the stream
+	size int    // bytes charged while the message waits
 }
 
 // Error is the server's own refusal of a request.

@@ -3,7 +3,6 @@ package codexrpc_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +76,8 @@ func TestApprovalCards(t *testing.T) {
 		// Neither may pass for the plain command.
 		"network": {nil, askCommand, object{"itemId": "i", "command": "curl x", "networkApprovalContext": object{"host": "example.org", "protocol": "https"}},
 			"network access", "connect to example.org (https) for: curl x", "command", "-", accept, decline},
+		"command with more permissions": {nil, askCommand, object{"itemId": "i", "command": "make check", "additionalPermissions": profile},
+			"command with more permissions", `with more permissions {"network":{"enabled":true}}: make check`, "command", "-", accept, decline},
 		"terminal input": {nil, askCommand, object{"itemId": "i", "command": "sudo x", "kind": "writeStdin"},
 			"terminal input", "type into a running command: sudo x", "command", "-", accept, decline},
 		"unknown kind": {nil, askCommand, object{"itemId": "i", "command": "x", "kind": "humanCommand"},
@@ -236,7 +237,7 @@ func TestApprovalAfterTheInterrupt(t *testing.T) {
 		t.Fatalf("got %s", got)
 	}
 	p.complete("interrupted", nil)
-	expect(t, d, "one result | new-thread | interrupted | error")
+	expect(t, d, "one ask_withdrawn", "one result | new-thread | interrupted | error")
 }
 
 // The same when both come at once: whatever wins, no yes follows the interrupt
@@ -324,11 +325,19 @@ func TestApprovalIsWithdrawn(t *testing.T) {
 	second := *nextAsk(t, d).Ask
 	p.write(object{"method": "serverRequest/resolved", "params": object{"threadId": "new-thread", "requestId": "ask-1"}})
 	p.say("on")
+	gone := observe(t, d)
+	if show(gone) != "one ask_withdrawn" || gone.Withdrawn != first.ID {
+		t.Fatalf("got %s of %q, want the end of %q", show(gone), gone.Withdrawn, first.ID)
+	}
 	expect(t, d, "one text_delta | codex-turn-1:message-1 | on")
 	yes := chattransport.Decision{Allow: true}
 	wantRefused(t, d.Decide(testContext(t), first, yes), chattransport.ErrNotPending)
 	p.complete("completed", nil)
-	expect(t, d, "one text | codex-turn-1:message-1 | on", "one result | new-thread")
+	expect(t, d, "one text | codex-turn-1:message-1 | on")
+	if gone = observe(t, d); show(gone) != "one ask_withdrawn" || gone.Withdrawn != second.ID {
+		t.Fatalf("got %s of %q, want the end of %q", show(gone), gone.Withdrawn, second.ID)
+	}
+	expect(t, d, "one result | new-thread")
 	wantRefused(t, d.Decide(testContext(t), second, yes), chattransport.ErrNotPending)
 }
 
@@ -340,14 +349,5 @@ func TestOtherQuestionsAreRefused(t *testing.T) {
 		if got := reply(t, c.current().ask(method, object{"itemId": "i"})); !strings.Contains(got, "-32601") {
 			t.Fatalf("%s got %s", method, got)
 		}
-	}
-}
-
-func TestForkIsNotOffered(t *testing.T) {
-	d := start(t, newCodex())
-	_, err := d.Fork(testContext(t), chattransport.SessionRef{ID: "x"})
-	wantRefused(t, err, chattransport.ErrUnsupported)
-	if caps := d.Capabilities(); caps.Fork || !errors.Is(err, chattransport.ErrRefused) {
-		t.Fatalf("%+v", caps)
 	}
 }
