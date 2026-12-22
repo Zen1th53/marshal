@@ -21,6 +21,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/egm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/policy"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/resources"
 	"github.com/Zen1th53/marshal/internal/startup"
@@ -625,18 +626,64 @@ func probeBwrapForOS(ctx context.Context, goos string, lookup func(string) (stri
 	add(success("bwrap", "bwrap namespace probe", "strong local isolation is available"))
 }
 
+// Version and help probes must never parse a partial response as success.
+const probeStreamLimit = 1 << 20
+
+type probeStream struct {
+	buf    bytes.Buffer
+	cancel context.CancelCauseFunc
+}
+
+func (s *probeStream) Write(p []byte) (int, error) {
+	if remaining := probeStreamLimit - s.buf.Len(); len(p) > remaining {
+		n, _ := s.buf.Write(p[:remaining])
+		s.cancel(workerlaunch.ErrProviderOutputLimit)
+		return n, workerlaunch.ErrProviderOutputLimit
+	}
+	return s.buf.Write(p)
+}
+
 func commandOutput(ctx context.Context, path string, args ...string) (string, error) {
-	command := exec.CommandContext(ctx, path, args...)
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	output, err := workerlaunch.Output(command)
+	probeCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	command := exec.CommandContext(probeCtx, path, args...)
+	stdout, stderr := probeStream{cancel: cancel}, probeStream{cancel: cancel}
+	command.Stdout, command.Stderr = &stdout, &stderr
+
+	// As in workerlaunch.Output, prepare the actual probe first. The
+	// supervisor must own the entire launch, including any sandbox helpers.
+	cleanup, err := workerlaunch.Prepare(command)
 	if err != nil {
-		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+		return "", err
+	}
+	defer cleanup()
+	if runtime.GOOS == "linux" {
+		if err := processgroup.Wrap(command); err != nil {
+			return "", err
+		}
+	} else {
+		release, err := processgroup.WrapParent(command, true)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+	}
+	// A context alone cannot interrupt Wait's pipe copies after the direct
+	// child exits. Allow time for supervised shutdown, then close stale pipes.
+	command.WaitDelay = time.Second
+	err = command.Run()
+	if ctx.Err() != nil {
+		err = errors.Join(ctx.Err(), err)
+	} else if context.Cause(probeCtx) == workerlaunch.ErrProviderOutputLimit {
+		err = errors.Join(workerlaunch.ErrProviderOutputLimit, err)
+	}
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.buf.String()); msg != "" {
 			return "", fmt.Errorf("%w: %s", err, msg)
 		}
 		return "", err
 	}
-	return string(output), nil
+	return stdout.buf.String(), nil
 }
 
 // gitProbeOutput runs the fixed version and worktree-list diagnostics as the owner.
