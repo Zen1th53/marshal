@@ -44,8 +44,12 @@ func TestMarshalStartupIgnoresIsolationFlags(t *testing.T) {
 	withIsolation := startup.Assess(context.Background(), healthyProject(root), healthyEnv(root))
 	env := healthyEnv(root)
 	env.SandboxEnforced, env.NetworkEnforced = false, false
+	env.Darwin, env.SeatbeltAvailable = true, true
 	withoutIsolation := startup.Assess(context.Background(), healthyProject(root), env)
 
+	if _, ok := withoutIsolation.Check("env.seatbelt"); ok {
+		t.Fatal("default startup reported a Marshal Seatbelt probe")
+	}
 	if withIsolation.Phase != withoutIsolation.Phase {
 		t.Fatalf("phase changed from %s to %s", withIsolation.Phase, withoutIsolation.Phase)
 	}

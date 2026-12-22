@@ -102,6 +102,9 @@ type Environment struct {
 	// determined by the runtime rather than assumed by startup.
 	SandboxEnforced bool
 	NetworkEnforced bool
+	// Darwin planning and review use Seatbelt independently of worker isolation.
+	Darwin            bool
+	SeatbeltAvailable bool
 	// Now is the assessment clock.
 	Now       time.Time
 	Readiness *marshal.Readiness
