@@ -18726,8 +18726,8 @@
     },
     {
       "path": "internal/tui/console_metrics_pty_test.go",
-      "sha256": "e957ba7fab9e564ea57d66ee505fcd95c5f9679c46b636863b754fd79b4e2a85",
-      "bytes": 4949
+      "sha256": "bc146dfebf0c474ecadbc28e3257556e7c24f0fbec852d2a8d75a957b4d5e436",
+      "bytes": 5051
     },
     {
       "path": "internal/tui/console_notice.go",

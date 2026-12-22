@@ -60,6 +60,8 @@ func TestPTYConsoleMetrics(t *testing.T) {
 	wait(wide, "KEYS", "", initial)
 	s.send("S")
 	wait(wide, "KEYS", "[ ]", "")
+	// A space immediately after S is part of a typed sentence on the Board.
+	time.Sleep(typingSpaceGap)
 	s.send(" ")
 	wait(wide, "KEYS", "[x]", "")
 	s.send("\x1b")
