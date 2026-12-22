@@ -749,7 +749,7 @@ export function renderStatus(root, options) {
   }
   // A closed dialog no longer knows how far it was scrolled.
   let scrolled = 0;
-  editor.addEventListener("scroll", () => { scrolled = editor.scrollTop; });
+  editor.onscroll = () => { scrolled = editor.scrollTop; };
   const closing = typeof MutationObserver === "function" ? new MutationObserver(leave) : null;
   closing?.observe(editor, { attributes: true, attributeFilter: ["open"] });
 

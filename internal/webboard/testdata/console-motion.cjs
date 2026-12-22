@@ -386,7 +386,7 @@ test("status line editor: it closes at once and a picture of it slides away", ()
   const turn = open => { editor.open = open; observer.cb(); return b.take(); };
   assert.deepEqual(turn(true), []);
   editor.scrollTop = 40;
-  editor.events.scroll();
+  editor.onscroll();
   editor.scrollTop = 0;
   const [leave] = turn(false), picture = leave.el;
   assert.equal(leave.duration, 180);
