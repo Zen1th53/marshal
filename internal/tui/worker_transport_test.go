@@ -508,3 +508,27 @@ func TestClosingTheWorkspaceStopsItsWorkers(t *testing.T) {
 		t.Errorf("launch after the end = %v", err)
 	}
 }
+
+// Outside tmux a worker keeps its identity, notices and place in the list: the
+// service Marshal builds there has the same wrapped drivers.
+func TestServiceOutsideTmuxWrapsWorkerDrivers(t *testing.T) {
+	shim := tmuxshim.Install(t)
+	t.Setenv("TMUX", "")
+	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
+	_, w := settingsWorkspace(t)
+	service, err := w.marshalServiceForProvider("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(service.Drivers) == 0 || len(service.GovernedDrivers) == 0 {
+		t.Fatal("the service has no drivers; the test proves nothing")
+	}
+	for _, drivers := range []map[string]driver.Driver{service.Drivers, service.GovernedDrivers} {
+		for name, d := range drivers {
+			if _, ok := d.(*app.NativeTaskDriver); !ok {
+				t.Errorf("driver %s is not wrapped: %T", name, d)
+			}
+		}
+	}
+	shim.AssertNoCalls()
+}

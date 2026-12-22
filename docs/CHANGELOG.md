@@ -29,6 +29,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - **Advanced** adds pages for architecture, logs, tasks, reviews, limits, the computer and settings to the Console.
 - On a project with no work yet, the Console names a missing program and gives the install command or link. Marshal never installs anything itself.
 - Under `marshal serve`, the terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
+- A terminal attached to `marshal serve` runs your commands and orders in that Marshal and shows its cards and results.
 - Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation.
 - The message line lists Marshal's commands with `/`, finds project files with `@` and, in the terminal, brings back what you wrote earlier with `↑`.
 - When the provider of the Marshal chat reaches its limit, messages that wait say until when and go out once after the reset. If the reset is not known, they stay until you send one.
@@ -105,7 +106,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Known limits
 
 - tmux is still required.
-- A terminal attached to `marshal serve` does not show the Marshal's question cards or the results of your orders. The Web Board does.
+- A terminal attached to `marshal serve` does not show the card about old worker records. The Web Board does.
 - Codex cannot ask for a permission in the Marshal chat; it works within its sandbox settings.
 - The status line does not show the branch yet, and a single reply cannot be stopped from the Web.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
