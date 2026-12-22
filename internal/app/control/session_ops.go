@@ -691,6 +691,11 @@ type JournalRecord struct {
 	Plan       []PlanStep
 	Failed     bool `json:",omitempty"`
 	Shortened  bool `json:",omitempty"` // the end of the text was left out
+	// Model is on a session record: the provider's name of the model that
+	// answers from here on. Empty when the provider did not say.
+	Model string `json:",omitempty"`
+	// Usage is on a result: what that turn took. Nil when it is not known.
+	Usage *UsageReading `json:",omitempty"`
 }
 
 // PlanStep is one step of the provider's plan or to-do list.

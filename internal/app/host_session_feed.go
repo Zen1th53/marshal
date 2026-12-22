@@ -114,7 +114,8 @@ func journalRecord(r SessionTranscriptRecord) control.JournalRecord {
 	}
 	e := r.Event
 	out.Kind, out.Turn, out.Message, out.Call = string(e.Kind), journalRef(e.TurnID), journalRef(e.MessageID), journalRef(e.ToolID)
-	out.Tool, out.Text, out.Failed = e.ToolName, control.Text(e.Text), e.IsError
+	out.Tool, out.Text, out.Failed, out.Model = e.ToolName, control.Text(e.Text), e.IsError, e.Model
+	out.Usage = usageReading(r.Usage, r.At)
 	return out
 }
 

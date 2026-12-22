@@ -66,6 +66,9 @@ type Event struct {
 	ToolInput string // bounded, single-line summary of the tool input
 	IsError   bool
 	CostUSD   *float64
+	// Usage is what the turn used, on the result of a transport without a
+	// session driver. A driver has it in its Observation.
+	Usage *Usage
 }
 
 // PermissionAsk is a provider asking whether a tool call may run. ID is

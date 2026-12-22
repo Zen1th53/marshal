@@ -74,7 +74,8 @@ type SessionTranscriptRecord struct {
 	Turn       chattransport.Turn
 	State      TranscriptTurnState
 	Event      chattransport.Event
-	Shortened  bool // the end of the text was left out
+	Usage      *chattransport.Usage // of a result; nil when it is not known
+	Shortened  bool                 // the end of the text was left out
 }
 
 // SessionTranscriptPage is what a reader needs to catch up; see
@@ -98,6 +99,9 @@ type transcriptPayload struct {
 	Text      string              `json:"text,omitempty"`
 	Failed    bool                `json:"failed,omitempty"`
 	Shortened bool                `json:"shortened,omitempty"`
+	Model     string              `json:"model,omitempty"` // named by the provider's session
+	Output    *int64              `json:"output_tokens,omitempty"`
+	ModelMs   *int64              `json:"model_ms,omitempty"`
 }
 
 // SessionTranscript records the displayed conversation of one session. It
@@ -271,6 +275,9 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 	switch e.Kind {
 	case chattransport.EventSession:
 		p.Turn, shown = "", current
+		if e.Model != "" {
+			p.Model = transcriptName(e.Model)
+		}
 	case chattransport.EventExit:
 		if !running {
 			// An idle process ended. While another turn runs, an exit without
@@ -279,6 +286,9 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		}
 	case chattransport.EventResult:
 		p.Failed = e.IsError
+		if u := o.Usage; u != nil {
+			p.Output, p.ModelMs = u.OutputTokens, u.ModelMs
+		}
 	case chattransport.EventError:
 	case chattransport.EventTextDelta:
 		if !running {
@@ -561,7 +571,7 @@ func transcriptEntry(p transcriptPayload, generation uint64, shown bool) hostlog
 	if p.State != "" {
 		kind = transcriptTurnKind
 	}
-	payload, _ := json.Marshal(p) // strings and booleans always encode
+	payload, _ := json.Marshal(p) // strings, booleans and numbers always encode
 	return hostlog.TranscriptEntry{
 		Entry: hostlog.Entry{Generation: generation, Turn: p.Turn, Kind: kind, Payload: payload},
 		Shown: shown,
@@ -592,7 +602,10 @@ func transcriptRecords(stored []hostlog.TranscriptRecord) ([]SessionTranscriptRe
 		} else {
 			record.Event = chattransport.Event{
 				TurnID: p.Turn, Kind: chattransport.EventKind(p.Event), MessageID: p.Message, Text: p.Text,
-				ToolID: p.Tool, ToolName: p.ToolName, IsError: p.Failed,
+				ToolID: p.Tool, ToolName: p.ToolName, IsError: p.Failed, Model: p.Model,
+			}
+			if p.Output != nil || p.ModelMs != nil {
+				record.Usage = &chattransport.Usage{OutputTokens: p.Output, ModelMs: p.ModelMs}
 			}
 		}
 		out = append(out, record)
