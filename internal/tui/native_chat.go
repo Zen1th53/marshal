@@ -288,6 +288,13 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 			w.RecordActivity("Marshal chat history: " + err.Error())
 		}
 	}
+	dir = w.denyRootToCodex(provider, root, args, env, dir)
+	running := false
+	defer func() {
+		if !running {
+			dir.removeCodexRule()
+		}
+	}()
 	var durable *chattransport.Durable
 	if w.executionHost != nil {
 		cleanup := func() { closeBroker(); dir.remove() }
@@ -320,6 +327,7 @@ func (w *Workspace) launchNativeChat(ctx context.Context, provider, root, binary
 		closeBroker()
 		return "", err
 	}
+	running = true
 	tr = durable
 	history := loadNativeChatHistory(root, resume, 200)
 

@@ -621,6 +621,7 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		if err := w.preflightProviderAuth(ctx, provider, binary, briefingEnv); err != nil {
 			return "", err
 		}
+		dir = w.denyRootToCodex(provider, root, args, briefingEnv, dir)
 	}
 
 	resume := w.SuspendTerminal()
