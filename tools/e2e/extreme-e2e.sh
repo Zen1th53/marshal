@@ -293,16 +293,9 @@ section_a() {
 	# MCP over stdio: initialize, tools/list, recall, project_context, stop.
 	t=$(now)
 	stop_daemon
-	# The first question starts the project index; ask again until it is built.
-	local mcp_rc tries=0
-	while :; do
-		python3 "$SCRIPT_DIR/mcp_probe.py" "$BIN" "$CLI_PROJ" \
-			memory_recall '{"query":"unittest"}' project_context '{}' >"$OUT/mcp.jsonl" 2>&1
-		mcp_rc=$?
-		grep -q 'still indexing' "$OUT/mcp.jsonl" && [ $tries -lt 15 ] || break
-		tries=$((tries + 1))
-		sleep 2
-	done
+	python3 "$SCRIPT_DIR/mcp_probe.py" "$BIN" "$CLI_PROJ" \
+		memory_recall '{"query":"unittest"}' project_context '{}' >"$OUT/mcp.jsonl" 2>&1
+	local mcp_rc=$?
 	if [ $mcp_rc -eq 0 ] && grep -q '"step": "tools/list", "ok": true' "$OUT/mcp.jsonl" &&
 		grep -q 'call memory_recall", "ok": true.*E2E deploy rule' "$OUT/mcp.jsonl" &&
 		grep -q 'call project_context", "ok": true' "$OUT/mcp.jsonl"; then
