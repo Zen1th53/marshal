@@ -49,7 +49,7 @@ func (e *credentialUseError) checkReason() string {
 	if e.denied {
 		return "could not be checked: you did not allow the use of its sign-in"
 	}
-	return "could not be checked: the request to use its sign-in expired before it was answered"
+	return "could not be checked: nobody answered the request to use its sign-in in time"
 }
 
 // Unwrap keeps the refusal a refusal of the credential broker for callers.

@@ -14,7 +14,7 @@ func endedRequestLine(req permission.Request) string {
 	if req.Kind == "network" {
 		return "The network request for " + cleanBoard(req.Object) + " ended with the worker that asked. Nothing was allowed."
 	}
-	return "The request to use your " + cleanBoard(req.Object) + " sign-in expired without an answer. Nothing was allowed; the step that asked did not start."
+	return "The request to use your " + cleanBoard(req.Object) + " sign-in was not answered in time and expired. Nothing was allowed; the step that asked did not start."
 }
 
 // retireEndedRequest takes a request nobody waits for any more off every list

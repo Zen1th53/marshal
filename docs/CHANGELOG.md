@@ -11,6 +11,7 @@
 - `/status` shows the open run instead of "none yet".
 - Governed edition: a worker's network request leaves the list when the worker ends, and answering it late no longer says "decided".
 - Governed edition on Linux: when Codex cannot start its own sandbox or look up its server inside Marshal's boundary, Marshal says so in one sentence and names what works instead.
+- Governed edition on Linux: a Codex installed with npm is refused with the reason, before Marshal asks for your sign-in, instead of "exit code 127". Codex's native program works.
 - Governed edition: Home and the guide no longer mention chat orders or merging before a review, which that edition does not have.
 
 ## 1.0.8

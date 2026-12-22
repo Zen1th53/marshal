@@ -291,7 +291,7 @@ func TestFailedGovernedManualBuildLeavesTheOtherTaskBuildable(t *testing.T) {
 	if launched[failedBuildTask] != 1 {
 		t.Fatalf("launches = %v", launched)
 	}
-	if err := f.buildTask("build", "note"); err == nil || launched["note"] != 0 {
+	if err := f.buildTask("build", "note"); err == nil || !strings.Contains(err.Error(), "approval") || launched["note"] != 0 {
 		t.Fatalf("Build of the other task = %v after %v, want its approval request", err, launched)
 	}
 	f.approveTask("note")
@@ -304,8 +304,12 @@ func TestFailedGovernedManualBuildLeavesTheOtherTaskBuildable(t *testing.T) {
 // A hand-in the owner sent back is built again under a new approval.
 func TestReturnedGovernedHandInCanBeBuiltAgain(t *testing.T) {
 	launches := 0
-	f := newFailedBuildFixture(t, func(_ execution.TaskExecution, dir string) (execution.TaskResult, error) {
+	var f *failedBuildFixture
+	f = newFailedBuildFixture(t, func(_ execution.TaskExecution, dir string) (execution.TaskResult, error) {
 		launches++
+		if _, err := f.r.armHoneypot(dir); err != nil {
+			return execution.TaskResult{}, err
+		}
 		return execution.TaskResult{Success: true}, os.WriteFile(filepath.Join(dir, "README.md"), []byte("fixed\n"), 0o600)
 	})
 	if err := f.build("build"); err == nil {

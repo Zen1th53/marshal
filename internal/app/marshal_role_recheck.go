@@ -188,9 +188,12 @@ func (s *MarshalService) builderSelector(ctx context.Context, run marshal.Run, s
 func roleCheckReason(err error, id string) string {
 	reason := "did not pass the provider check"
 	var use *credentialUseError
+	var command confinedCommandError
 	switch {
 	case errors.As(err, &use):
 		reason = use.checkReason()
+	case errors.As(err, &command):
+		reason = "cannot run here: " + command.Error()
 	case isProviderAuthFailure(err.Error()):
 		reason = "is not signed in"
 	case errors.Is(err, context.DeadlineExceeded), strings.Contains(err.Error(), "timed out"):

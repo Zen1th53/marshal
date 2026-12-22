@@ -92,14 +92,14 @@ func TestExpiredSignInRequestLeavesTheInbox(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "was not answered in time and expired") {
 		t.Fatalf("the unanswered check ended with %v", err)
 	}
-	if text, err := w.decideFromYou(t.Context(), card, true, "owner"); err == nil || !strings.Contains(err.Error(), "expired without an answer") {
+	if text, err := w.decideFromYou(t.Context(), card, true, "owner"); err == nil || !strings.Contains(err.Error(), "was not answered in time") {
 		t.Fatalf("late answer = %q, %v", text, err)
 	}
 	w.refreshInboxApprovals(t.Context())
 	if items := w.boardInbox(); len(items) != 0 {
 		t.Fatalf("expired request still waits: %+v", items)
 	}
-	if n := strings.Count(activityText(w), "sign-in expired without an answer"); n != 1 {
+	if n := strings.Count(activityText(w), "sign-in was not answered in time and expired"); n != 1 {
 		t.Fatalf("Activity names the expired request %d times:\n%s", n, activityText(w))
 	}
 }

@@ -50,7 +50,7 @@ func TestUnansweredSignInRequestExpiresAndSaysSo(t *testing.T) {
 	if isProviderAuthFailure(err.Error()) {
 		t.Fatalf("%q reads as a missing sign-in", err)
 	}
-	if reason := roleCheckReason(fmt.Errorf("check: %w", err), "gpt-test"); !strings.Contains(reason, "expired before it was answered") || isProviderAuthFailure("codex "+reason) {
+	if reason := roleCheckReason(fmt.Errorf("check: %w", err), "gpt-test"); !strings.Contains(reason, "nobody answered the request") || isProviderAuthFailure("codex "+reason) {
 		t.Fatalf("the planner's reason is %q", reason)
 	}
 	if !r.PermissionRequestEnded(req) {

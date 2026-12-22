@@ -13,7 +13,7 @@ import (
 // none while the lines below describe it.
 func TestStatusNamesAnOpenRunTheBoardHasNotLoaded(t *testing.T) {
 	st, w := settingsWorkspace(t)
-	run := marshal.Run{State: marshal.Approved, Tasks: []marshal.Task{{PlanTaskID: "greeting", Title: "Add a greeting", State: marshal.Queued}}}
+	run := marshal.Run{PlanID: "PLAN-open", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: marshal.Approved, Tasks: []marshal.Task{{PlanTaskID: "greeting", Title: "Add a greeting", State: marshal.Queued}}}
 	if _, err := st.SetMarshalRun(t.Context(), w.runtime.Marshal().ProjectID, "open-run", run, 0); err != nil {
 		t.Fatal(err)
 	}

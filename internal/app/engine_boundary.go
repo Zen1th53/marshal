@@ -1,7 +1,10 @@
 package app
 
 import (
+	"bufio"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -67,4 +70,45 @@ func codexDiagnostics(stdout []byte) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// confinedCommandError is a command the task boundary cannot start.
+type confinedCommandError string
+
+func (e confinedCommandError) Error() string { return string(e) }
+
+// confinedNodeScriptRefusal refuses a command the task boundary cannot start:
+// a Node.js script needs an interpreter outside the folders a task sees, and
+// npm's Codex command also needs the package beside it. Neither is mounted.
+func confinedNodeScriptRefusal(provider, binary string) error {
+	if !workerlaunch.OSConfinement || runtime.GOOS != "linux" {
+		return nil
+	}
+	return nodeScriptRefusal(provider, binary, []string{"/usr/bin", "/bin"})
+}
+
+func nodeScriptRefusal(provider, binary string, visible []string) error {
+	resolved, err := filepath.EvalSymlinks(binary)
+	if err != nil {
+		return nil // the launch itself reports a missing command
+	}
+	file, err := os.Open(resolved)
+	if err != nil {
+		return nil
+	}
+	defer file.Close()
+	line, _ := bufio.NewReaderSize(file, 256).ReadSlice('\n')
+	words := strings.Fields(strings.TrimPrefix(string(line), "#!"))
+	if !strings.HasPrefix(string(line), "#!") || len(words) == 0 || filepath.Base(words[len(words)-1]) != "node" {
+		return nil
+	}
+	if provider == "codex" {
+		return confinedCommandError("this Codex was installed with npm, and the governed edition's boundary does not show a task the Node.js files that command needs; use Codex's native program instead, or the default edition")
+	}
+	for _, dir := range visible {
+		if _, err := os.Stat(filepath.Join(dir, "node")); err == nil {
+			return nil
+		}
+	}
+	return confinedCommandError("the " + provider + " command is a Node.js script, and the governed edition's boundary does not show a task the Node.js it needs; use " + provider + "'s native program instead, or the default edition")
 }
