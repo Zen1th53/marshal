@@ -7365,6 +7365,26 @@
       "bytes": 1935
     },
     {
+      "path": "internal/autolayer/cards/cards.go",
+      "sha256": "68f87ea631c9a913e3aac4bb4a62341563b6050577320bfb0efdf2dafd69bb7e",
+      "bytes": 5296
+    },
+    {
+      "path": "internal/autolayer/cards/cards_test.go",
+      "sha256": "ef9926028d8052bbfd4a88d80f28d78c87aaad79006a3cec82b0400f8e0ed202",
+      "bytes": 7039
+    },
+    {
+      "path": "internal/autolayer/detect/detect.go",
+      "sha256": "0afda117e399ebe3936a6547c50e31f3830ff1e67b9a8403143135ccb0866277",
+      "bytes": 19488
+    },
+    {
+      "path": "internal/autolayer/detect/detect_test.go",
+      "sha256": "352768fedbaafcd9114b6e3a13dfb46c8574c704274b895435901de00a66e8c3",
+      "bytes": 21221
+    },
+    {
       "path": "internal/board/vm/provider_headline_test.go",
       "sha256": "a9f2c4d927f0b4fde7bfd34b779b554e3a9af7a411630eca0ecb96219f6293b1",
       "bytes": 3993
