@@ -27,7 +27,9 @@ type AttentionItem struct {
 	Call, Tree string
 	Expires    time.Time
 	Files      []AttentionFile
-	request    *model.InboxItem
+	// Where says how to answer what this card has no key for.
+	Where   string
+	request *model.InboxItem
 }
 
 // AttentionDecision adapts a board card, including the exact inbox request
@@ -167,7 +169,7 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		cur := a.current()
 		changedRequest := (old.request == nil) != (cur.request == nil) ||
 			old.request != nil && cur.request != nil && old.request.Request != cur.request.Request
-		if changedRequest || old.Card.Title != cur.Card.Title || !slices.Equal(old.Files, cur.Files) || !slices.Equal(old.Card.Choices, cur.Card.Choices) || old.Card.AnswerPending != cur.Card.AnswerPending {
+		if changedRequest || old.Card.Title != cur.Card.Title || old.Where != cur.Where || !slices.Equal(old.Files, cur.Files) || !slices.Equal(old.Card.Choices, cur.Card.Choices) || old.Card.AnswerPending != cur.Card.AnswerPending {
 			a.selectItem(i)
 		}
 	}
@@ -196,6 +198,27 @@ type attentionOption struct {
 	key    string
 	choice vm.Choice
 	action rune
+	now    bool // acts at once: it opens a page and decides nothing
+}
+
+// Passive reports a single item that offers nothing to press or to follow.
+func (a *Attention) Passive() bool {
+	return len(a.items) == 1 && a.current().Card.Kind == "notice" && a.current().Where == "" && a.feedback == ""
+}
+
+// Holds reports whether an item of a kind that match accepts waits, shown or not.
+func (a *Attention) Holds(match func(kind string) bool) bool {
+	return slices.ContainsFunc(a.items, func(it AttentionItem) bool { return match(it.Card.Kind) })
+}
+
+// Offers reports whether the painted card shows key.
+func (a *Attention) Offers(key string) bool {
+	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.key == key })
+}
+
+// chatKey reports a card that leaves a plain Enter to the Marshal chat.
+func (it AttentionItem) chatKey() bool {
+	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice"
 }
 
 // Only offer actions present on the card. A return is distinct from
@@ -223,7 +246,7 @@ func (a *Attention) options() []attentionOption {
 			}
 			switch {
 			case c.ID == "inbox.return":
-				ret = &attentionOption{"n", c, 'r'}
+				ret = &attentionOption{key: "n", choice: c, action: 'r'}
 			case c.Value == "allow":
 				o.key, o.action = "y", 'a'
 			case c.Value == "deny":
@@ -232,9 +255,24 @@ func (a *Attention) options() []attentionOption {
 		case "old-workers.remove", "old-workers.keep", "old-workers.list":
 			o.key = c.Key
 		case "card.choose":
-			if it.Card.Kind == "ask" && len(c.Key) == 1 && c.Key[0] >= '1' && c.Key[0] <= '9' {
+			switch {
+			case it.Card.Kind == "ask":
+				if len(c.Key) == 1 && c.Key[0] >= '1' && c.Key[0] <= '9' {
+					o.key = c.Key
+				}
+			case c.Key == "⏎":
+				o.key = "y"
+			case c.Key == "esc":
+				o.key = "n"
+			case len(c.Key) == 1:
 				o.key = c.Key
 			}
+		case "requirements.confirm", "change.apply", "change.release", "delivery.show", "manual.turn", "pause.continue":
+			o.key = "y"
+		case "change.keep":
+			o.key = "n"
+		case "architecture.open":
+			o.key, o.now = "o", true
 		}
 		if o.key != "" {
 			out = append(out, o)

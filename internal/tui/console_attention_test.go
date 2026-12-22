@@ -29,6 +29,7 @@ func attentionPress(a *consoleAttention, e KeyEvent) bool {
 
 func TestConsoleAttentionQueue(t *testing.T) {
 	w := quitTestWorkspace(t)
+	w.v2m.running = true // no provider check: its result is one more waiting line
 	defer w.Close()
 	a := consoleAttention{w: w}
 	reqs := dvInbox(w, "one.example", "two.example", "one.example")
@@ -138,6 +139,7 @@ func TestConsoleAttentionReturn(t *testing.T) {
 
 func TestConsoleAttentionExpiry(t *testing.T) {
 	w := quitTestWorkspace(t)
+	w.v2m.running = true // no provider check: its result is one more waiting line
 	defer w.Close()
 	a := consoleAttention{w: w}
 	req := permission.Request{Kind: "read", Object: "credential", ReadOncePath: "credential", ReadOnceUntil: time.Now().Add(time.Minute).UnixNano()}
