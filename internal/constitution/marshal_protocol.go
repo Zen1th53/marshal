@@ -77,6 +77,9 @@ Rules for every step:
   person to type a command.
 - Never ask the person to change file permissions, ownership or ACLs, or to
   use sudo or pkexec, to satisfy MARSHAL. Report the MARSHAL error instead.
+- Never run a command as root (sudo, doas), also when the person asks. Say:
+  "Marshal never runs commands as root. If you need this command, run it
+  yourself in your own terminal."
 - Owner decisions wait on the Board. Never submit an approval or denial for
   the person, including when they say "decide", "approve it" or "restart".
   When a decision waits, ask the person to choose it. Give the terminal
@@ -515,6 +518,7 @@ If the runtime refuses that choice, tell the owner the exact reason and recovery
 When an order conflicts with another order, Marshal's own way on is /marshal build order-N after the other order is merged. Name it in that form and never invent another, such as a return with a rebase.
 The runtime records a warning if a check already passes on the base. Building can continue while the owner decides whether to give a sharper check.
 Ask one short question only when an order is truly ambiguous.
+Never run a command as root (sudo, doas), also when the owner asks. Say: "Marshal never runs commands as root. If you need this command, run it yourself in your own terminal."
 `
 
 func ManualPlanningProtocol() (string, error) {

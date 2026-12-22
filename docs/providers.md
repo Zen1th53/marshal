@@ -59,7 +59,7 @@ For a compound owner check such as `cd tools && node check.mjs && node --version
 
 **Codex** keeps its own configuration and `--sandbox workspace-write`. A local macOS workspace sandbox check read a sibling file and ran Node without either grant. Codex receives the same compound check instructions.
 
-**OpenCode** keeps its existing permissions and check workflow. Neither setting changes OpenCode or the governed edition.
+**OpenCode** keeps its existing permissions and check workflow, apart from the `sudo` and `doas` denial. Neither setting changes OpenCode or the governed edition.
 
 ## Final check
 
@@ -93,6 +93,18 @@ can be the Marshal. OpenCode remains available for worker tasks and hand-in revi
 When you switch to another provider and later back, the chat continues that
 provider's own earlier conversation.
 
+## Commands as root
+
+Marshal never runs commands as root. The rules it gives Claude Code,
+Antigravity and OpenCode deny `sudo` and `doas`, for the Marshal chat and for
+workers, and an approval on the Board cannot allow them. Codex workers run in
+Codex's own sandbox, which does not let a program switch to root. If you need
+such a command, run it yourself in your own terminal.
+
+In Manual the Codex chat keeps your own Codex approval settings, so there the
+Marshal is only instructed to refuse. Decline a `sudo` prompt Codex shows you.
+The same holds for any provider you start with your own `--settings`.
+
 ## Marshal chat
 
 The Marshal chat opens in the provider's own terminal interface by default,
@@ -123,8 +135,8 @@ keeps it from doing so differs by provider:
   writes its plan files, stay writable.
 - **Antigravity** (default edition) uses its own permission prompts. Unless
   you pass your own `--settings`, Marshal's agy session settings deny access to
-  `sqlite3`, `tmux` and Marshal's private state files and ask before `ssh`,
-  `scp`, `sftp`, `rsync` and `sudo`. That guard applies in Manual and Auto.
+  `sqlite3`, `tmux`, `sudo`, `doas` and Marshal's private state files and ask
+  before `ssh`, `scp`, `sftp` and `rsync`. That guard applies in Manual and Auto.
   What stops a project change
   there is the Marshal's instructions and, after the fact, the plan-only guard:
   while the chat is open and no run executes, a project file that changes is
@@ -338,8 +350,8 @@ own server (no secret: the session's token and lease reach the server through
 agy's environment), keeps it out of git and removes it with the session; a
 file you own is never touched. The session also starts with session-only
 `--settings` JSON that allows `mcp(marshal/*)` and Marshal’s permitted state/briefing paths, asks before
-`ssh`, `scp`, `sftp`, `rsync` or `sudo`, and denies direct access to private
-Marshal state files and the `sqlite3` and `tmux` commands.
+`ssh`, `scp`, `sftp` or `rsync`, and denies direct access to private
+Marshal state files and the `sqlite3`, `tmux`, `sudo` and `doas` commands.
 
 agy's limits are per model family. The Marshal chat on agy runs Gemini 4 Neon
 at high effort (medium when your plan does not offer high), so the pickers judge
