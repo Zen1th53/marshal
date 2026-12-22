@@ -29,7 +29,7 @@ func TestWorkerGrantValidation(t *testing.T) {
 			t.Errorf("%q: %v", raw, err)
 		}
 	}
-	for _, cmd := range []string{"npm test && rm -rf x", "sh", "bash", "zsh", "rm", "sudo", "node,,php", "php,", "x;y", "x&", "x|y", "x<", "x>", "x\x60", "x$(", "x*", "x?", "x\ny", "\n", "r''m", "/bin/bash -c"} {
+	for _, cmd := range []string{"npm test && rm -rf x", "sh", "bash", "zsh", "rm", "sudo", "doas", "/usr/bin/sudo", "node,,php", "php,", "x;y", "x&", "x|y", "x<", "x>", "x\x60", "x$(", "x*", "x?", "x\ny", "\n", "r''m", "/bin/bash -c"} {
 		if _, err := Apply(s, WorkerCommandsKey, cmd); err == nil {
 			t.Errorf("accepted %q", cmd)
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/antigravity"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
@@ -343,7 +344,7 @@ func TestOpenCodeLaunchConfig(t *testing.T) {
 	}
 	for tool, rules := range map[string]map[string]any{"bash": bash, "edit": edit, "read": read} {
 		for pattern, action := range rules {
-			if action == "deny" && pattern != "sqlite3 *" && !strings.HasPrefix(pattern, "*"+statepath.DirName+"/") {
+			if action == "deny" && pattern != "sqlite3 *" && !slices.Contains(marshal.RootCommandPrograms(), strings.TrimSuffix(pattern, " *")) && !strings.HasPrefix(pattern, "*"+statepath.DirName+"/") {
 				t.Fatalf("%s denies %q, which is not MARSHAL's private state", tool, pattern)
 			}
 		}
@@ -351,7 +352,7 @@ func TestOpenCodeLaunchConfig(t *testing.T) {
 	if plain := decode(must(openCodeLaunchEnv(nil, "", true)))["permission"].(map[string]any); plain["bash"].(map[string]any)["tmux *"] != "deny" || len(plain) != 4 {
 		t.Fatalf("Marshal chat without a config of the person's: %v", plain)
 	}
-	if session := decode(must(openCodeLaunchEnv(nil, "", false)))["permission"].(map[string]any); len(session) != 1 {
+	if session := decode(must(openCodeLaunchEnv(nil, "", false)))["permission"].(map[string]any); len(session) != 2 || len(session["bash"].(map[string]any)) != len(marshal.RootCommandPrograms()) {
 		t.Fatalf("a plain session got the Marshal chat's rules: %v", session)
 	}
 	if !strings.Contains(plainSessionBriefingNote("opencode"), "runs in the Marshal") || plainSessionBriefingNote("codex") != "" {

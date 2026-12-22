@@ -88,6 +88,9 @@ func deniedToolLine(provider, task, entry string, settings marshal.Settings) str
 		value = ""
 	}
 	line := provider + " was not allowed to " + action
+	if tool == "Bash" && marshal.RunsAsRoot(detail, nil) {
+		return line + ". " + marshal.RootCommandRefusal
+	}
 	if !marshal.ManualSafeguardsOptional {
 		return line + ", so it stopped without changes. This edition does not let workers run commands; Marshal runs the checks at hand-in."
 	}
