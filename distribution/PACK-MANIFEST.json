@@ -7796,8 +7796,13 @@
     },
     {
       "path": "internal/chattransport/claude.go",
-      "sha256": "ba1509784a405d6df4d04b107f2ab2a653e19f32a6f64e5721bf3b16c53afc2b",
-      "bytes": 14548
+      "sha256": "d9b75d75d033573269ed972ff9404b89a826e355d2f10f95c53510731239e13f",
+      "bytes": 14725
+    },
+    {
+      "path": "internal/chattransport/claude_rate_test.go",
+      "sha256": "1ce5e8c35a713a854fe974225656ca5c7735516a935ad57235587fb36771cae4",
+      "bytes": 1568
     },
     {
       "path": "internal/chattransport/claude_test.go",
@@ -16856,8 +16861,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_marshal.go",
-      "sha256": "7ef1ccdc8d0ab82379291abb658513ea4fc188c0fdb5c9e2bb7ef1a56eee4a6d",
-      "bytes": 37169
+      "sha256": "bb2276fdc3da5ed058720124d4cb93753f771c28820500ddff5c77a13e78e53d",
+      "bytes": 37932
     },
     {
       "path": "internal/tui/boardv2_collect_marshal_test.go",
@@ -20110,6 +20115,11 @@
       "bytes": 1372
     },
     {
+      "path": "internal/tui/structured_chat_rate_test.go",
+      "sha256": "7f711172559c927d409abd1088a54a80aabe654cc7106eef67ca57bf47323402",
+      "bytes": 4346
+    },
+    {
       "path": "internal/tui/task_commands_pty_test.go",
       "sha256": "509c42a639cd7440ba7822a0fc010b67501e9581614fc154c767eaf8720705aa",
       "bytes": 1946
@@ -21565,9 +21575,24 @@
       "bytes": 376
     },
     {
+      "path": "internal/usage/testdata/synthetic_claude_multiturn.jsonl",
+      "sha256": "1e45daf0cafe4f66fa5efb85090628ae6fd4955fa2cf1867483fa3dde9df4f2e",
+      "bytes": 1320
+    },
+    {
       "path": "internal/usage/testdata/trailing.jsonl",
       "sha256": "1b3537a1a2fc00faa884da6f0d8cc350cdf50e55e9fa219a2dc39c1625245ce8",
       "bytes": 303
+    },
+    {
+      "path": "internal/usage/turn_rate.go",
+      "sha256": "3ad0f16cf490ecb41be0d99d5fdb8d29839957e3b7c2efdc1ffc484ca7e95032",
+      "bytes": 7801
+    },
+    {
+      "path": "internal/usage/turn_rate_test.go",
+      "sha256": "a8c712411a419a308b12ac68bc7c10c2399dd568bc71e6a531fa7da10963fd6d",
+      "bytes": 8703
     },
     {
       "path": "internal/usage/usage.go",
