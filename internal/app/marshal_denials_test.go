@@ -51,11 +51,16 @@ func TestDeniedSettings(t *testing.T) {
 			"Bash: php bin/check":               "worker-allow-commands node, php, then",
 			"Read: ~/work/acme specs/rules.txt": "worker-read-dirs ~/work/shared, ~/work/acme specs, then",
 			"Read: ~/.ssh/config":               "Marshal will not grant this folder",
-			"Bash: sudo tool":                   "Marshal cannot allow this",
 		} {
 			if got := deniedToolLine("Claude", "order-12", entry, settings); !strings.Contains(got, want) {
 				t.Error(got)
 			}
+		}
+	}
+	for _, entry := range []string{"Bash: sudo tool", "Bash: cd x && /usr/bin/sudo -n tool", "Bash: doas tool"} {
+		got := deniedToolLine("Claude", "order-12", entry, marshal.Settings{})
+		if !strings.HasSuffix(got, ". "+marshal.RootCommandRefusal) || strings.Contains(got, "allow it") {
+			t.Error(got)
 		}
 	}
 	if deniedSetting("node,go", "php") != "node, go, php" {

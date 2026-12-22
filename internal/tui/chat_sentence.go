@@ -19,8 +19,9 @@ import (
 // Manual steps said in the chat. Every action of the Web's Manual button row
 // (webManualCapabilities) can be asked for in a short plain sentence in the
 // Web chat box and in the terminal chat. A sentence names no new power: it is
-// matched to the very capability the button would be offered with now, so a
-// step the buttons do not offer is not done by words either.
+// matched to the capability the button would be offered with now, or, for a
+// named task whose button is not offered, to the typed command, whose own
+// admission then accepts or refuses it (namedTaskSentenceCommand).
 //
 //	Web       the capability becomes the button's own request (webManualCommand):
 //	          full binding, goal key and revision, the request journal, the
@@ -34,7 +35,8 @@ import (
 // accept-unreviewed and the delivery need their task or the run named: a
 // pronoun alone never starts them. "Tell X: …" and "hand off to …" are not
 // sentences: the typed /msg, /say and /handoff are the aliases the Web chat
-// box folds in (webSlashChat).
+// box folds in (webSlashChat). A goal with orders behind it is not a sentence
+// either (goalOrdersMessage).
 type manualSentence struct {
 	op      string // the button's op, e.g. "manual/build"
 	task    string // the task named
@@ -329,6 +331,9 @@ func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply st
 		}
 		return reply, nil, true
 	}
+	if ours, err := w.goalOrdersMessage(ctx, text); ours {
+		return "", err, err != nil
+	}
 	s, ok := parseManualSentence(text)
 	if !ok {
 		return "", nil, false
@@ -379,6 +384,11 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 			return refusedErr(err), "", true
 		}
 		return webboard.Result{Status: "done", Text: reply}, "", true
+	}
+	if ours, err := w.goalOrdersMessage(ctx, text); err != nil {
+		return refusedErr(err), "", true
+	} else if ours {
+		return res, "", false
 	}
 	fields := strings.Fields(text)
 	typedBuild := len(fields) >= 2 && strings.EqualFold(fields[0], "/marshal") && strings.EqualFold(fields[1], "build")
@@ -444,32 +454,41 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 	return webboard.Result{Status: "done", Text: "Started: " + what + ". Its answer appears in the Activity and on the Board.", Request: i.RequestID}, i.RequestID, true
 }
 
-// Retry has its own recovery admission. A named task currently under review
-// also goes to that task's command admission, even if its button is offered
-// only after the review (merge in the governed edition, for example).
+// namedTaskSentenceCommand is the typed command for a step on a named task
+// when that command must decide: its own admission says whether the task can
+// take the step now, whatever the run's other tasks do. Retry has only this
+// admission. A task under review goes there because the command can wait for
+// the review. So does a task whose button is not offered: the buttons go while
+// another task builds, but the command does not wait for that build.
 func (w *Workspace) namedTaskSentenceCommand(ctx context.Context, s manualSentence) string {
 	stage := strings.TrimPrefix(s.op, "manual/")
-	if s.task == "" || !deferrableBoardStage(stage) {
+	if s.task == "" || w.runtime == nil || w.store == nil {
 		return ""
 	}
 	if manual, err := w.manualMode(ctx); err != nil || !manual {
 		return ""
 	}
-	run, task, err := w.manualCommandTarget(ctx, s.task)
+	runs, err := w.chatOrderRuns(ctx)
 	if err != nil {
 		return ""
 	}
-	if stage == "retry" {
-		if _, found := w.manualTaskRun(ctx, run, task); found {
-			return "/marshal retry " + run + "/" + task
-		}
+	run, task := pickNamedTaskRun(runs, w.selectedChatOrderRun(ctx), s.task)
+	if run == "" {
 		return ""
 	}
-	if bare := w.runtime.Marshal(); bare != nil && bare.ReviewingManualTask(run, task) {
-		c := webboard.SettingCapability{Op: s.op, TaskID: run + "/" + task}
-		return sentenceCommandLine(c, s)
+	if stage == "retry" {
+		return "/marshal retry " + run + "/" + task
 	}
-	return ""
+	bare := w.runtime.Marshal()
+	reviewing := deferrableBoardStage(stage) && bare != nil && bare.ReviewingManualTask(run, task)
+	if !reviewing {
+		for _, c := range w.webManualCapabilities(ctx) {
+			if c.Op == s.op && c.RunID == run && c.TaskID == task {
+				return ""
+			}
+		}
+	}
+	return sentenceCommandLine(webboard.SettingCapability{Op: s.op, TaskID: run + "/" + task}, s)
 }
 
 // sentenceWhat is the step in the owner's words, with its task.

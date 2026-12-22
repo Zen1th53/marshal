@@ -36,7 +36,9 @@ func checkWorkerTestPermission(t *testing.T, worker Native, prefix string, rules
 		args := worker.Args(Request{Manual: true, WorkerTestCommand: command, Brief: "build"})
 		i := slices.Index(args, "--settings")
 		if !marshal.ManualSafeguardsOptional {
-			if i >= 0 {
+			// Only the denial of commands run as root, never an allow rule.
+			var settings sessionSettings
+			if i < 0 || json.Unmarshal([]byte(args[i+1]), &settings) != nil || len(settings.Permissions.Allow) != 0 || len(settings.Permissions.Deny) != len(marshal.RootCommandPrograms()) {
 				t.Fatalf("governed worker got extra permissions: %q", args)
 			}
 			continue
@@ -107,6 +109,8 @@ func TestWorkerTestCommandCodexPermission(t *testing.T) {
 			pattern, _ := json.Marshal([]string{executable, "--local"})
 			want.WriteString("prefix_rule(pattern = " + string(pattern) + ", decision = \"allow\")\n")
 		}
+		root, _ := json.Marshal([][]string{marshal.RootCommandPrograms()})
+		want.WriteString("prefix_rule(pattern = " + string(root) + ", decision = \"forbidden\", justification = \"" + marshal.RootCommandRefusal + "\")\n")
 		if err != nil || string(rule) != want.String() {
 			t.Fatalf("worker rule = %q, %v", rule, err)
 		}
