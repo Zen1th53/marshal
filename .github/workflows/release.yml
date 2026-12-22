@@ -63,7 +63,7 @@ jobs:
 
       # The release gate below takes the test suites from the commit's CI run
       # (MARSHAL_RELEASE_SUITE_FROM_CI), so this job runs no tests and needs
-      # neither tmux, bubblewrap nor socat. A full local qualification without
+      # neither bubblewrap nor socat. A full local qualification without
       # that variable does need them.
       - name: Install release dependencies
         run: |

@@ -48,8 +48,10 @@
   }
 
   function boardFetch(path, options) {
+    // A late refusal belongs to the session sent, even if a new link has opened.
+    var sent = options?.headers?.Authorization;
     return fetch(path, options).then(function (r) {
-      if (r.status === 401 && token) {
+      if (r.status === 401 && token && sent === auth().Authorization) {
         loseSession();
       }
       return r;
@@ -5125,7 +5127,7 @@
   // those bytes. Submit posts only that token to /api/report/send; any edit
   // after Preview hides Submit until the next Preview. Every value goes into
   // the page as a text node.
-  var problemState = { token: "", seq: 0, failureId: "" };
+  var problemState = { connected: false, token: "", seq: 0, failureId: "" };
   var problemIdPattern = /^MR-[A-Z2-7]{8}$/;
   var problemRefPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
   function problemPost(path, body) {
@@ -5153,6 +5155,7 @@
     show("problem-result", !!res.line);
   }
   function problemLoadResults() {
+    if (!problemState.connected || !token) return;
     evGet("/api/report/results").then(function (r) {
       var list = (r.ok && r.d.results) || [];
       var ul = clear($("problem-results"));
@@ -5242,7 +5245,7 @@
     }, 0);
   }
   window.addEventListener("hashchange", problemRoute);
-  document.addEventListener("DOMContentLoaded", function () { problemRoute(); problemLoadResults(); });
+  document.addEventListener("DOMContentLoaded", problemRoute);
 
   // ---- Report a problem: share it yourself -----------------------------------
   // GET /api/report builds the report in memory. Every value goes into the
@@ -6706,6 +6709,11 @@
     $("say-text").addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     });
-    spendLink(connect);
+    spendLink(function () {
+      connect();
+      if (!token) return;
+      problemState.connected = true;
+      problemLoadResults();
+    });
   });
 })();

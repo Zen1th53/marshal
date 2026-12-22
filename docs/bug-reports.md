@@ -128,7 +128,7 @@ marshal report
 ```
 
 It works even when the Board will not open. It runs from any folder,
-including your home folder, without tmux, the daemon, a network connection
+including your home folder, without the daemon, a network connection
 or the project lock, and with telemetry off. Marshal saves the report as one
 Markdown file, prints its exact bytes, and asks what to do next:
 
@@ -177,8 +177,7 @@ your administrator.
 
 - The report id (`MR-` and 8 letters or digits) and the failure signature.
 - The Marshal version, commit, build date, edition and state schema.
-- OS, architecture, WSL, Go version, tmux version and the terminal program
-  name.
+- OS, architecture, WSL, Go version and the terminal program name.
 - Which provider CLIs are on your PATH, with their version and sign-in
   state when Marshal already knows them. Marshal never runs a provider to
   find out.
@@ -204,8 +203,7 @@ Before a report is written or previewed, Marshal removes:
 1. the values of credential environment variables it knows about;
 2. anything that looks like a secret (tokens, keys, passwords), and any line
    that still looks like one apart from the markers already placed;
-3. absolute paths, your user, host and project names, tmux session names,
-   email addresses and IP addresses.
+3. absolute paths, your user, host and project names, email addresses and IP addresses.
 
 The **Scrubbing** section says how much each step removed, and Marshal lists
 anything you should still check by eye. Read the whole report before you
@@ -253,7 +251,7 @@ answer it, and answering it does not change telemetry.
 
 An automatic report holds only fixed fields: the report id, signature, kind
 and class of the failure, the Marshal version, commit, build date, edition
-and state schema, OS, architecture, WSL, the Go and tmux versions, the
+and state schema, OS, architecture, WSL, the Go version, the
 terminal program name, the provider names with their version and sign-in
 state, the names of Marshal's own functions on the stack, and the time
 rounded to the minute. It never holds paths, error messages, code, prompts,

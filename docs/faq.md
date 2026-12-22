@@ -68,8 +68,7 @@ Marshal is free. Agents run on your existing provider accounts and plans.
 Linux and macOS. Prebuilt, checksum-verified binaries for amd64 and arm64
 (Apple Silicon included); the one-line install picks the right one. On Windows,
 run it inside **WSL2** — the Linux binary installs and runs there as usual.
-There is no native Windows build: the TUI requires tmux, which has no native
-Windows build.
+There is no native Windows build.
 
 In the standard release, workers run on your host in Git worktrees on Linux
 and macOS (amd64 and arm64). Antigravity (`agy`) workers run on Linux only.
