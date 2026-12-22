@@ -5506,8 +5506,8 @@
     },
     {
       "path": "internal/app/owner_folder.go",
-      "sha256": "cc4c22f097593303dbe02941566d50005acd60699a99c7833cd7d586007957b8",
-      "bytes": 7625
+      "sha256": "95d3d62bd57d92d5189214cc2ebaf4115cc7b469aac115a24569bb4c7bac1bc8",
+      "bytes": 8066
     },
     {
       "path": "internal/app/owner_folder_test.go",
