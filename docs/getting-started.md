@@ -66,7 +66,7 @@ The first time a project opens, one screen holds everything Marshal needs from y
 
 There is no "Who plans?" question. Marshal chooses the planner by itself from the providers that are installed, switched on in the project's settings, signed in and not out of limit. It prefers Claude Code, then Codex, then Antigravity, and it keeps the planner you chose earlier while that one can plan. Claude Code plans on `opus` and Codex on `gpt-6.2-sol` when your installed CLI offers them, unless you chose a model. If no provider can plan, the screen shows only the provider rows: sign in or install, press `r` to check again, `Enter` to go on to the Board without a Marshal chat, or `q` to quit.
 
-**Changing the Marshal later.** Claude Code, Codex or Antigravity can be the Marshal ([details](providers.md#choosing-the-marshal)). The first-run screen does not show this; it is always available afterwards.
+**Changing the Marshal later.** Claude Code, Codex or Antigravity can be the Marshal; in the governed edition Antigravity's chat does not start yet ([details](providers.md#choosing-the-marshal)). The first-run screen does not show this; it is always available afterwards.
 
 - Provider: choose **Change the Marshal** from **Ctrl+K**, move to a row, and press `Enter` a moment later (`Esc` keeps the current one). `/marshal model <provider>` does the same. When you switch back to a provider, its chat continues its earlier conversation.
 - Model: `/model select claude <model>`, `/model select codex <model>` or `/model select opencode <provider/model>`. `/model show` shows the choices and `/opencode models` lists what your OpenCode offers. The Marshal chat runs the chosen model from its next start. Details: [Providers](providers.md#model-selection-and-configuration).

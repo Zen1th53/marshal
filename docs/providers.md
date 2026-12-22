@@ -78,7 +78,8 @@ can be the Marshal. OpenCode remains available for worker tasks and hand-in revi
 
 > [!IMPORTANT]
 > As the Marshal, Antigravity has so far run only with a stand-in engine and in
-> one short live probe of its structured mode, not in a full real session.
+> one short live probe of its structured mode, not in a full real session. In the
+> governed edition it can be chosen, but its chat does not start yet.
 
 - **At first start**, nobody is asked. Marshal chooses the Marshal by itself
   from the providers that are installed, switched on in the project's settings,
