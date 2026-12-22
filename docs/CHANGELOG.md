@@ -85,7 +85,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Governed edition
 
 - Governed edition: Claude Code can be the Marshal, and its permission questions come as cards.
-- Governed edition: workers are kept away from the tmux server that Marshal was started from. 
+- Governed edition: workers are kept away from the tmux server that Marshal was started from.
 - Governed edition: a request to use your sign-in now stays open for the 90 seconds it names, and you can answer it wherever it is shown, also while a command runs or the project is still opening.
 - Governed edition: a request nobody answered in time leaves the list with a line that says it expired, and the step that asked says the same instead of calling the engine signed out.
 - `/marshal drop` in the governed edition's Manual mode says that a task is removed through an amended plan and names the command, instead of reading the words as a new goal.
