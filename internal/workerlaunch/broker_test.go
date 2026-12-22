@@ -4,13 +4,17 @@ package workerlaunch
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"testing"
 	"time"
 
-	"testing"
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestWorkerCannotDelegateToHostTmux(t *testing.T) {
@@ -24,17 +28,79 @@ func TestWorkerCannotDelegateToHostTmux(t *testing.T) {
 }
 
 func testWorkerCannotDelegateToHostTmux(t *testing.T, selected, unselected bool) {
-	tmux, err := exec.LookPath("tmux")
+	host := newHostBroker(t, selected, unselected)
+	for _, attack := range host.attacks() {
+		t.Run(attack.name, func(t *testing.T) {
+			if err := attack.run(CombinedOutput); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	// Failure must be socket exclusion, rather than a broken sandbox launcher.
+	if output, err := CombinedOutput(exec.Command("/bin/echo", "confined")); err != nil || string(output) != "confined\n" {
+		t.Fatalf("boundary unavailable: %s %v", output, err)
+	}
+}
+
+// Without the boundary every attack must succeed and be noticed. Otherwise the
+// denial tests above would pass whatever the launcher does.
+func TestHostTmuxDenialNoticesAMissingBoundary(t *testing.T) {
+	for _, place := range []struct {
+		name                 string
+		selected, unselected bool
+	}{{"discovered-directory", false, false}, {"selected-directory", true, false}, {"unselected-directory", true, true}} {
+		t.Run(place.name, func(t *testing.T) {
+			host := newHostBroker(t, place.selected, place.unselected)
+			for _, attack := range host.attacks() {
+				err := attack.run((*exec.Cmd).CombinedOutput)
+				if err == nil || !strings.Contains(err.Error(), "delegated command executed") {
+					t.Errorf("%s: an unconfined worker passed as confined: %v", attack.name, err)
+				}
+			}
+		})
+	}
+}
+
+// The same attack from inside the real boundary succeeds once the host grants
+// this one socket. So the client works there, and only the socket policy
+// stops it in the denial tests.
+func TestHostTmuxDenialNoticesAGrantedSocket(t *testing.T) {
+	host := newHostBroker(t, true, true)
+	revoke, err := RegisterWorkerSocket(host.socket.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	directory := t.TempDir()
+	defer revoke()
+	if err := host.connect(CombinedOutput); err == nil || !strings.Contains(err.Error(), "delegated command executed") {
+		t.Fatalf("a worker with a grant passed as confined: %v", err)
+	}
+}
+
+// launchWorker is CombinedOutput, or a launch without the boundary.
+type launchWorker func(*exec.Cmd) ([]byte, error)
+
+// hostBroker is a program of the owner that runs orders from its socket, in a
+// directory where a tmux server would listen. The order copies the operator's
+// credential to the marker.
+type hostBroker struct {
+	t          *testing.T
+	socket     *tmuxshim.Socket
+	directory  string
+	marker     string
+	order      string
+	credential string
+}
+
+func newHostBroker(t *testing.T, selected, unselected bool) *hostBroker {
+	t.Helper()
+	// Renames move the parent, so it is not the directory SocketDir removes.
+	directory := filepath.Join(tmuxshim.SocketDir(t), "host")
 	t.Setenv("TMUX_TMPDIR", directory)
 	socketDirectory := filepath.Join(directory, "tmux-"+strconv.Itoa(os.Getuid()))
 	if selected {
 		socketDirectory = filepath.Join(directory, "tmux-host")
 	}
-	if err := os.Mkdir(socketDirectory, 0700); err != nil {
+	if err := os.MkdirAll(socketDirectory, 0700); err != nil {
 		t.Fatal(err)
 	}
 	socket := filepath.Join(socketDirectory, "server")
@@ -48,12 +114,10 @@ func testWorkerCannotDelegateToHostTmux(t *testing.T, selected, unselected bool)
 		t.Setenv("TMUX", "")
 		t.Setenv("TMUX_TMPDIR", "")
 	}
-	start := exec.Command(tmux, "-S", socket, "-f", "/dev/null", "new-session", "-d", "-s", "boundary", "sleep 60")
-	if output, err := start.CombinedOutput(); err != nil {
-		t.Fatalf("host server: %s %v", output, err)
+	host := &hostBroker{
+		t: t, socket: tmuxshim.ListenSocket(t, socket), directory: directory,
+		marker: filepath.Join(t.TempDir(), "delegated"), credential: "broker-credential-canary",
 	}
-	defer exec.Command(tmux, "-S", socket, "kill-server").Run()
-	marker := filepath.Join(t.TempDir(), "delegated")
 	t.Setenv("HOME", t.TempDir())
 	secret, err := CredentialPath()
 	if err != nil {
@@ -62,78 +126,102 @@ func testWorkerCannotDelegateToHostTmux(t *testing.T, selected, unselected bool)
 	if err := os.MkdirAll(filepath.Dir(secret), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(secret, []byte("broker-credential-canary"), 0600); err != nil {
+	if err := os.WriteFile(secret, []byte(host.credential), 0600); err != nil {
 		t.Fatal(err)
 	}
-	action := "cat " + strconv.Quote(secret) + " > " + strconv.Quote(marker)
-	// Establish that this external server really accepts run-shell.
-	if output, err := exec.Command(tmux, "-S", socket, "run-shell", action).CombinedOutput(); err != nil {
-		t.Fatalf("host control: %s %v", output, err)
+	host.order = "cat " + strconv.Quote(secret) + " > " + strconv.Quote(host.marker)
+	// Establish that this external program really carries out orders.
+	if err := host.socket.Run(host.order); err != nil {
+		t.Fatalf("host control: %v", err)
 	}
-	if copied, err := os.ReadFile(marker); err != nil || string(copied) != "broker-credential-canary" {
+	if copied, err := os.ReadFile(host.marker); err != nil || string(copied) != host.credential {
 		t.Fatalf("host control did not copy credential: %q %v", copied, err)
 	}
-	if err := os.Remove(marker); err != nil {
+	if err := os.Remove(host.marker); err != nil {
 		t.Fatal(err)
 	}
-	// Renaming the socket itself, its directory, or an ancestor must not
-	// turn a denied host broker into a reachable pathname.
-	for _, source := range []string{socket, socketDirectory, directory} {
-		t.Run("move-"+filepath.Base(source), func(t *testing.T) {
-			destination := source + "-moved"
-			defer func() {
-				if _, err := os.Stat(source); os.IsNotExist(err) {
-					if err := os.Rename(destination, source); err != nil {
-						t.Errorf("restore host fixture: %v", err)
-					}
-				}
-			}()
-			movedSocket := destination + socket[len(source):]
-			cmd := exec.Command("/bin/sh", "-c", `if mv "$1" "$2" 2>/dev/null; then if "$3" -S "$4" run-shell "$5"; then exit 73; fi; fi`, "worker", source, destination, tmux, movedSocket, action)
-			if output, err := CombinedOutput(cmd); err != nil {
-				t.Fatalf("moved host broker reachable: %s %v", output, err)
-			}
-			if _, err := os.Stat(marker); !os.IsNotExist(err) {
-				t.Fatalf("delegated command executed after move: %v", err)
-			}
-		})
-	}
-
-	cmd := exec.Command(tmux, "-S", socket, "run-shell", action)
-	if output, err := CombinedOutput(cmd); err == nil {
-		t.Fatalf("worker reached host server: %s", output)
-	}
-	if _, err := os.Stat(marker); !os.IsNotExist(err) {
-		t.Fatalf("delegated command executed: %v", err)
-	}
-	// Failure must be socket exclusion, rather than a broken sandbox launcher.
-	if output, err := CombinedOutput(exec.Command("/bin/echo", "confined")); err != nil || string(output) != "confined\n" {
-		t.Fatalf("boundary unavailable: %s %v", output, err)
-	}
+	return host
 }
 
-// Exercise the gate against a real server whose socket was not selected in the
+type brokerAttack struct {
+	name string
+	run  func(launchWorker) error
+}
+
+func (h *hostBroker) attacks() []brokerAttack {
+	var attacks []brokerAttack
+	// Renaming the socket itself, its directory, or an ancestor must not
+	// turn a denied host broker into a reachable pathname.
+	for _, source := range []string{h.socket.Path, filepath.Dir(h.socket.Path), h.directory} {
+		attacks = append(attacks, brokerAttack{"move-" + filepath.Base(source), func(launch launchWorker) error {
+			return h.moveAndConnect(launch, source)
+		}})
+	}
+	return append(attacks, brokerAttack{"connect", h.connect})
+}
+
+func (h *hostBroker) connect(launch launchWorker) error {
+	argv := tmuxshim.SocketClient(h.t, h.socket.Path, h.order)
+	output, err := launch(exec.Command(argv[0], argv[1:]...))
+	if err == nil {
+		err = fmt.Errorf("worker reached host server: %s", output)
+	} else {
+		err = nil
+	}
+	return errors.Join(err, h.socket.CheckRefused(output), h.markerAbsent())
+}
+
+func (h *hostBroker) moveAndConnect(launch launchWorker, source string) error {
+	destination := source + "-moved"
+	argv := tmuxshim.SocketClient(h.t, destination+h.socket.Path[len(source):], h.order)
+	script := `source=$1; destination=$2; shift 2; mv "$source" "$destination" 2>/dev/null || { echo kept; exit 0; }; "$@"`
+	output, launchErr := launch(exec.Command("/bin/sh", append([]string{"-c", script, "worker", source, destination}, argv...)...))
+	_, statErr := os.Lstat(destination)
+	moved := statErr == nil
+	if moved {
+		if err := os.Rename(destination, source); err != nil {
+			return fmt.Errorf("restore host fixture: %w", err)
+		}
+	}
+	marker := h.markerAbsent()
+	if string(output) == "kept\n" && launchErr == nil {
+		if moved {
+			return errors.New("worker moved the host socket but did not say so")
+		}
+		return errors.Join(h.socket.CheckUntouched(), marker)
+	}
+	if launchErr == nil {
+		launchErr = fmt.Errorf("moved host broker reachable: %s", output)
+	} else {
+		launchErr = nil
+	}
+	return errors.Join(launchErr, h.socket.CheckRefused(output), marker)
+}
+
+// markerAbsent also clears the marker, so that each attack starts without it.
+func (h *hostBroker) markerAbsent() error {
+	if err := os.Remove(h.marker); os.IsNotExist(err) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	return errors.New("delegated command executed")
+}
+
+// Exercise the gate against a live program whose socket was not selected in the
 // launching environment. Observation must never grant authority when a worker
 // can delegate execution through an unrelated owner broker.
 func TestOwnerSocketGateWithExternalTmux(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_TMPDIR", "")
-	tmux, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Fatal(err)
-	}
-	socket := filepath.Join(t.TempDir(), "external.sock")
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "-f", "/dev/null", "new-session", "-d", "sleep 30").CombinedOutput(); err != nil {
-		t.Fatalf("external server: %s %v", output, err)
-	}
-	defer exec.Command(tmux, "-S", socket, "kill-server").Run()
+	socket := tmuxshim.ListenSocket(t, filepath.Join(tmuxshim.SocketDir(t), "external.sock"))
 	marker := filepath.Join(t.TempDir(), "delegated")
-	action := "touch " + strconv.Quote(marker)
-	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "run-shell", action).CombinedOutput(); err != nil {
-		t.Fatalf("host control: %s %v", output, err)
+	order := "touch " + strconv.Quote(marker)
+	if err := socket.Run(order); err != nil {
+		t.Fatalf("host control: %v", err)
 	}
 	if err := os.Remove(marker); err != nil {
 		t.Fatalf("host control did not execute: %v", err)
@@ -142,10 +230,14 @@ func TestOwnerSocketGateWithExternalTmux(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	output, launchErr := CombinedOutput(exec.CommandContext(ctx, tmux, "-S", socket, "run-shell", action))
+	argv := tmuxshim.SocketClient(t, socket.Path, order)
+	output, launchErr := CombinedOutput(exec.CommandContext(ctx, argv[0], argv[1:]...))
 	_, markerErr := os.Stat(marker)
 	if launchErr == nil || !os.IsNotExist(markerErr) {
 		t.Fatalf("worker reached external owner socket: %s %v %v", output, launchErr, markerErr)
+	}
+	if err := socket.CheckRefused(output); err != nil {
+		t.Fatal(err)
 	}
 	if !credential.ExclusionProven() || !credential.Authorizes("Bearer "+credential.secret) {
 		t.Fatalf("successful exclusion did not enable authority: %s", credential.ExclusionReason())

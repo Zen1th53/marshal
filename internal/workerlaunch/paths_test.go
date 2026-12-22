@@ -6,7 +6,6 @@ import (
 	"context"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/sandbox"
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 	"github.com/Zen1th53/marshal/internal/worker"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -98,9 +98,10 @@ func TestProductionLaunchPathsExcludeOperatorCredential(t *testing.T) {
 	})
 }
 
-// A readable credential is not the only route to owner authority: a live tmux
-// server can read it for the worker. Exercise the production launch paths with
-// an external server, rather than testing only a direct boundary invocation.
+// A readable credential is not the only route to owner authority: a program of
+// the owner that takes orders through a socket can read it for the worker, as a
+// live tmux server would. Exercise the production launch paths with such a
+// program, rather than testing only a direct boundary invocation.
 func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 	home, err := os.MkdirTemp("", "op-")
 	if err != nil {
@@ -110,17 +111,10 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_TMPDIR", "")
-	tmux, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Fatal(err)
-	}
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
-	socket := filepath.Join(t.TempDir(), "external.sock")
-	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "-f", "/dev/null", "new-session", "-d", "sleep 60").CombinedOutput(); err != nil {
-		t.Fatalf("host server: %s %v", output, err)
-	}
-	defer exec.Command(tmux, "-S", socket, "kill-server").Run()
+	directory := tmuxshim.SocketDir(t)
+	socket := tmuxshim.ListenSocket(t, filepath.Join(directory, "external.sock"))
 	credential, err := workerlaunch.EnsureOperator(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -134,9 +128,9 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 		t.Fatal(err)
 	}
 	marker := filepath.Join(t.TempDir(), "delegated")
-	action := "cat " + strconv.Quote(secretPath) + " > " + strconv.Quote(marker)
-	if output, err := exec.CommandContext(ctx, tmux, "-S", socket, "run-shell", action).CombinedOutput(); err != nil {
-		t.Fatalf("host control: %s %v", output, err)
+	order := "cat " + strconv.Quote(secretPath) + " > " + strconv.Quote(marker)
+	if err := socket.Run(order); err != nil {
+		t.Fatalf("host control: %v", err)
 	}
 	copied, err := os.ReadFile(marker)
 	if err != nil || string(copied) != string(secret) {
@@ -145,11 +139,26 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 	if err := os.Remove(marker); err != nil {
 		t.Fatal(err)
 	}
-	args := []string{"-S", socket, "run-shell", action}
-	assertGate := func(t *testing.T) {
+	argv := tmuxshim.SocketClient(t, socket.Path, order)
+	// The verifier sees only the folder it checks, so its client lives there.
+	client := filepath.Join(directory, "client")
+	program, err := os.ReadFile(argv[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(client, program, 0700); err != nil {
+		t.Fatal(err)
+	}
+	args := argv[1:]
+	// The client's own report of the refusal shows that the launch worked and
+	// that the socket, not something else, was out of reach.
+	assertGate := func(t *testing.T, output []byte) {
 		t.Helper()
 		if _, err := os.Stat(marker); !os.IsNotExist(err) {
 			t.Fatalf("production worker reached external owner socket: %v", err)
+		}
+		if err := socket.CheckRefused(output); err != nil {
+			t.Fatal(err)
 		}
 		if !credential.ExclusionProven() {
 			t.Fatalf("socket proof failed: %s", credential.ExclusionReason())
@@ -164,23 +173,24 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 		if err != nil || control.ExitCode != 0 || string(control.Stdout) != "confined\n" {
 			t.Fatalf("worker launch control: %+v %v", control, err)
 		}
-		_, _ = manager.Run(ctx, adapter.Command{Path: tmux, Args: args})
-		assertGate(t)
+		result, _ := manager.Run(ctx, adapter.Command{Path: client, Args: args})
+		assertGate(t, result.Stdout)
 	})
 	t.Run("final-verifier", func(t *testing.T) {
 		if !sandbox.HostExecutionPreferred() && runtime.GOOS != "linux" {
 			t.Skip("governed verification requires Linux")
 		}
-		control, err := worker.RunVerification(ctx, filepath.Dir(socket), []string{"/bin/echo", "confined"}, 10*time.Second, 4096)
+		control, err := worker.RunVerification(ctx, directory, []string{"/bin/echo", "confined"}, 10*time.Second, 4096)
 		if err != nil || control.ExitCode != 0 || string(control.Stdout) != "confined\n" {
 			t.Fatalf("verification launch control: %+v %v", control, err)
 		}
-		_, _ = worker.RunVerification(ctx, filepath.Dir(socket), append([]string{tmux}, args...), 10*time.Second, 4096)
-		assertGate(t)
+		// The verifier may also report the refused socket as an error.
+		result, _ := worker.RunVerification(ctx, directory, append([]string{client}, args...), 10*time.Second, 4096)
+		assertGate(t, result.Stdout)
 	})
 
 	t.Run("native", func(t *testing.T) {
-		handle, err := driver.LaunchSession(ctx, "test", tmux, filepath.Dir(socket), args, os.Environ())
+		handle, err := driver.LaunchSession(ctx, "test", client, directory, args, os.Environ())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -189,19 +199,21 @@ func TestProductionLaunchPathsExcludeOwnerSockets(t *testing.T) {
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		}
-		assertGate(t)
+		observed, _, _ := handle.Outcome()
+		assertGate(t, []byte(observed.Output))
 	})
 	t.Run("chat-stream", func(t *testing.T) {
-		process, err := (chattransport.ExecRunner{}).Start(ctx, tmux, filepath.Dir(socket), args, os.Environ())
+		process, err := (chattransport.ExecRunner{}).Start(ctx, client, directory, args, os.Environ())
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer process.Kill()
 		process.Stdin().Close()
-		if _, err := io.Copy(io.Discard, process.Stdout()); err != nil {
+		output, err := io.ReadAll(process.Stdout())
+		if err != nil {
 			t.Fatal(err)
 		}
 		_ = process.Wait()
-		assertGate(t)
+		assertGate(t, output)
 	})
 }
