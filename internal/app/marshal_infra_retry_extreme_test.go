@@ -399,3 +399,25 @@ func TestInfraRetriesExtendExecutionRoundAllowance(t *testing.T) {
 		})
 	}
 }
+
+// The fresh attempt is a new launch: under the key of the attempt that ended
+// (a crash, or the owner's Stop) it would be refused as one that already ran.
+// While the old worker's exit is not proven the key stays, and holds it.
+func TestInfraRetryLaunchesUnderANewKey(t *testing.T) {
+	for state, want := range map[marshal.SlotState]string{marshal.SlotReleased: "", marshal.SlotHeld: "launch-1"} {
+		s, _, _ := parallelWaitFixture(t, 1)
+		run, rev := advanceTaskFixture(t, s, "par", 0, marshal.Dispatched)
+		run.Tasks[0].LaunchKey = "launch-1"
+		run.Slots = []marshal.WorkerSlot{{LaunchKey: "launch-1", TaskID: run.Tasks[0].PlanTaskID, Attempt: 1, State: state}}
+		if err := s.returnInfraFailure(t.Context(), "par", run, rev, 0, "worker failed: context canceled"); err != nil {
+			t.Fatal(err)
+		}
+		run, _, err := s.load(t.Context(), "par")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := run.Tasks[0]; got.State != marshal.Returned || got.LaunchKey != want {
+			t.Errorf("slot %s: task %s keeps key %q, want %q", state, got.State, got.LaunchKey, want)
+		}
+	}
+}

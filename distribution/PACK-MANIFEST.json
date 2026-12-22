@@ -4126,13 +4126,13 @@
     },
     {
       "path": "internal/app/marshal_infra_retry_extreme.go",
-      "sha256": "e01cda1e2f1dbc4dc4a2b30123d4ebf7409db3de13efdc294f160b964242e1f3",
-      "bytes": 10599
+      "sha256": "28dc21493a86bf67cd2e1d5766e43fa5868d01cce1633a557d9c8828dc324ecd",
+      "bytes": 10878
     },
     {
       "path": "internal/app/marshal_infra_retry_extreme_test.go",
-      "sha256": "29e9fb4973c34d6769879a1c958ae965e4b494af1c6decfe0f8a1038da5c5c11",
-      "bytes": 17619
+      "sha256": "45d0756cd6f7a659ebc7623408dcb4908678edf8397661529c722753896e6cba",
+      "bytes": 18687
     },
     {
       "path": "internal/app/marshal_intake.go",
