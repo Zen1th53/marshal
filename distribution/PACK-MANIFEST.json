@@ -23716,8 +23716,8 @@
     },
     {
       "path": "internal/workerlaunch/paths_test.go",
-      "sha256": "88bb7c8d0d1fdbd2230f2eaefda41c27a3986b6b33da88b411ba8616ba6ad2f6",
-      "bytes": 7947
+      "sha256": "d8bb0b82f46dbb61b93539d184ae91a283f8b465426ff318edb0943de45ef9c7",
+      "bytes": 8051
     },
     {
       "path": "internal/workerlaunch/provider_read.go",
