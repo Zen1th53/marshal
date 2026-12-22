@@ -731,6 +731,28 @@ export function renderStatus(root, options) {
     paint();
   }
 
+  // The editor closes at once, whoever closes it. A picture of it, which nobody
+  // can reach, slides away before the next paint shows it gone.
+  let ghost;
+  function leave() {
+    ghost?.remove();
+    if (editor.open || document.hidden || typeof editor.animate !== "function" || !root.getClientRects().length ||
+      matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const picture = ghost = editor.cloneNode(true);
+    picture.classList.add("cs-ghost");
+    picture.inert = true;
+    picture.setAttribute("aria-hidden", "true");
+    editor.after(picture);
+    picture.scrollTop = scrolled;
+    picture.animate({ transform: ["none", "translateX(100%)"] }, { duration: 180, easing: "ease-out", fill: "forwards" })
+      .onfinish = () => picture.remove();
+  }
+  // A closed dialog no longer knows how far it was scrolled.
+  let scrolled = 0;
+  editor.addEventListener("scroll", () => { scrolled = editor.scrollTop; });
+  const closing = typeof MutationObserver === "function" ? new MutationObserver(leave) : null;
+  closing?.observe(editor, { attributes: true, attributeFilter: ["open"] });
+
   update(options);
   const resize = new ResizeObserver(fit);
   resize.observe(line);
@@ -739,7 +761,7 @@ export function renderStatus(root, options) {
     tick,
     // Functions can use this action even with the engine segment off.
     switchEngine(anchor) { callbacks.engine?.(anchor); },
-    open() { editor.showModal(); close.focus(); },
-    destroy() { hideInfo(); resize.disconnect(); editor.close(); root.replaceChildren(); }
+    open() { editor.showModal(); scrolled = editor.scrollTop; close.focus(); },
+    destroy() { hideInfo(); resize.disconnect(); closing?.disconnect(); editor.close(); root.replaceChildren(); }
   };
 }

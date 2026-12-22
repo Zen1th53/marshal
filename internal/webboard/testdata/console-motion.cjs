@@ -374,6 +374,37 @@ test("Reduce motion keeps short fades and drops movement", async () => {
   assert.deepEqual(kinds(board.show([task("T1", "building"), task("T2")])), ["blink 150", "fade 150"]);
 });
 
+test("status line editor: it closes at once and a picture of it slides away", () => {
+  const b = browser(), script = read("console-status.js");
+  const code = script.slice(script.indexOf("  let ghost;"), script.indexOf("  update(options);"));
+  const root = b.context.root = new b.Element("div"), editor = b.context.editor = new b.Element("dialog");
+  b.document.body.append(root);
+  root.append(editor);
+  vm.runInContext(code, b.context);
+  const [observer] = b.observers;
+  assert.deepEqual([[...observer.targets], [...observer.options.attributeFilter]], [[editor], ["open"]]);
+  const turn = open => { editor.open = open; observer.cb(); return b.take(); };
+  assert.deepEqual(turn(true), []);
+  editor.scrollTop = 40;
+  editor.events.scroll();
+  editor.scrollTop = 0;
+  const [leave] = turn(false), picture = leave.el;
+  assert.equal(leave.duration, 180);
+  assert.equal(picture.scrollTop, 40);
+  assert.ok(picture.inert && picture.attrs["aria-hidden"] === "true" && !picture.open);
+  assert.deepEqual(turn(true), []);
+  assert.equal(picture.parentNode, null, "opening again takes the picture away");
+  turn(false)[0].onfinish();
+  assert.deepEqual(root.children, [editor]);
+  root.unseen = true;
+  turn(true);
+  assert.deepEqual(turn(false), [], "leaving the Console is navigation");
+  root.unseen = false;
+  b.calm(true);
+  turn(true);
+  assert.deepEqual(turn(false), []);
+});
+
 const page = read("app.js");
 function notices() {
   const b = browser(), start = page.indexOf("  // fadeNotices softens"), end = page.indexOf("  function live(state, text)");
@@ -445,7 +476,7 @@ test("connection pill: it pulses only while the page tries again", () => {
 test("endless motion needs a page in view and the system's consent", () => {
   assert.match(page, /if \(document\.hidden\) document\.documentElement\.dataset\.away = "";/);
   assert.match(page, /addEventListener\("visibilitychange", markAway\)/);
-  for (const name of ["app.css", "console-thread.css", "console-runs.css", "console-tasks.css", "console-composer.css"]) {
+  for (const name of ["app.css", "console-thread.css", "console-runs.css", "console-tasks.css", "console-composer.css", "console-status.css"]) {
     const css = read(name);
     for (const m of css.matchAll(/^.*animation:[^;]*infinite.*$/gm)) {
       assert.match(m[0], /^\s*:root:not\(\[data-away\]\) /, name);

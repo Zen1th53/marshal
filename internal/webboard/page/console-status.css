@@ -97,6 +97,8 @@
   position:sticky; z-index:1; bottom:-20px; margin:16px -20px -20px; padding:10px 20px;
   background:var(--bg); border-top:1px solid var(--line);
 }
+/* The picture of a closed editor, where the editor stood. */
+#console-shell .cs-ghost { display:block; position:fixed; inset:0 0 0 auto; z-index:30; }
 [data-theme="light"] #console-shell .cs-editor { --preview:var(--panel); }
 #console-shell .cs-editor::backdrop { background:rgb(0 0 0 / 38%); }
 #console-shell .cs-header { display:flex; justify-content:space-between; gap:12px; align-items:start; }
@@ -160,7 +162,7 @@
   #console-shell .cs-editor .cs-save { bottom:-16px; margin:14px -14px -16px; padding-inline:14px; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  #console-shell .cs-editor[open] { animation:cs-enter .28s ease-out; }
+  #console-shell .cs-editor[open] { animation:cs-enter var(--motion-panel) var(--motion-ease); }
   #console-shell .cs-card:active { transform:scale(.985); }
 }
 @keyframes cs-enter { from { transform:translateX(100%); } }
