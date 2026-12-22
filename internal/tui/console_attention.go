@@ -454,5 +454,5 @@ func (a *consoleAttention) handle(event KeyEvent, keys, reserved bool) bool {
 	early := a.tooEarly(event)
 	a.sync(keys, event)
 	return a.dock.Handle(console.AttentionKey{Target: target, Key: key, Paste: paste,
-		Burst: event.Burst, Legacy: legacy, Early: early, Deliberate: !early && w.deliberateConfirm(a.arm, event)})
+		Burst: event.Burst, Legacy: legacy, Early: early, Deliberate: !early && w.confirmAfter(a.arm, event, a.pause())})
 }
