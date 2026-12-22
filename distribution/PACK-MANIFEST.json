@@ -19256,8 +19256,8 @@
     },
     {
       "path": "internal/tui/composer_menus_test.go",
-      "sha256": "9f20141fc4891e589b24b7d709101310637ae0175efd927f63e7ff9c179c92bc",
-      "bytes": 13525
+      "sha256": "e67a643b0adb8fccc8123a3be9c05de7cca080715c456c87184e048e87be0e00",
+      "bytes": 13574
     },
     {
       "path": "internal/tui/composer_test.go",
@@ -21651,8 +21651,8 @@
     },
     {
       "path": "internal/tui/provider_commands.go",
-      "sha256": "f95041536f73eb0d2f9630e1ed57d0f69ae7a28c9d322b2abb89b0e6196be090",
-      "bytes": 12292
+      "sha256": "6d6ca112f46611c07f7c92825821b4a5915fbadbed7282e7ccddb2ba4e045cf4",
+      "bytes": 12611
     },
     {
       "path": "internal/tui/provider_config_pty_test.go",
