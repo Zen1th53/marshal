@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -60,15 +61,14 @@ func TestClaudeWorkerGetsItsWholeServerList(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	t.Setenv("SYNTHETIC_CAPTURE", dir)
 	binary := filepath.Join(dir, "claude")
 	script := `#!/bin/sh
-printf '%s\n' "$@" > "$SYNTHETIC_CAPTURE/args"
-readlink /proc/$$/fd/0 > "$SYNTHETIC_CAPTURE/stdin"
+printf '%s\n' "$@" > "${0%/*}/args"
+readlink /proc/$$/fd/0 > "${0%/*}/stdin"
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --mcp-config) cat "$2" > "$SYNTHETIC_CAPTURE/servers" ;;
-    --mcp-config=*) cat "${1#--mcp-config=}" > "$SYNTHETIC_CAPTURE/servers" ;;
+    --mcp-config) cat "$2" > "${0%/*}/servers" ;;
+    --mcp-config=*) cat "${1#--mcp-config=}" > "${0%/*}/servers" ;;
   esac
   shift
 done
@@ -76,9 +76,12 @@ done
 	if err := os.WriteFile(binary, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(SetAuthPreflightForTest(func(context.Context, string, string, []string) error { return nil }))
 	inner := driver.Claude(binary)
 	d := w.workerTransport().TaskDriver(inner, w.workerOptions(nil, inner))
-	h, err := d.Launch(t.Context(), workerRequest(t, w, "RUN", "a"))
+	req := workerRequest(t, w, "RUN", "a")
+	req.Task.Worker = "claude"
+	h, err := d.Launch(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}

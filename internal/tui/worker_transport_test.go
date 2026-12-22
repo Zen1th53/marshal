@@ -63,7 +63,9 @@ func shellWorker(script string) driver.Native {
 
 func workerRequest(t *testing.T, w *Workspace, run, task string) driver.Request {
 	t.Helper()
-	return driver.Request{Repository: w.workDir, RunID: run, Worktree: w.workDir, Brief: "task instruction",
+	worktree := filepath.Join(t.TempDir(), "worktree")
+	gitOutputInDir(t, w.workDir, "worktree", "add", "-q", "--detach", worktree)
+	return driver.Request{Repository: w.workDir, RunID: run, Worktree: worktree, Brief: "task instruction",
 		Task: marshal.Task{PlanTaskID: task, Worker: "test", BaseCommit: gitOutputInDir(t, w.workDir, "rev-parse", "HEAD")}}
 }
 

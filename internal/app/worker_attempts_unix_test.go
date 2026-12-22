@@ -354,7 +354,7 @@ func stateFiles(t *testing.T, root string) map[string]string {
 // worker records of version 1.0.x are still recognised.
 func TestExistingWorkerRecordsAreKept(t *testing.T) {
 	root := resolvedTempDir(t)
-	session := "marshal-synthetic-" + projectid.PathHash(root)
+	session := "marshal-" + filepath.Base(root) + "-" + projectid.PathHash(root)
 	// The fields 1.0.x wrote, for a task and for the chat.
 	synthetic := func(pane, role string) string {
 		return fmt.Sprintf(`{"state_namespace":%q,"launch_origin":"automated","execution_run_id":"","canonical_task_id":"","run_id":"synthetic_run","project":%q,"session":%q,"id":"task-synthetic_run-old","role":%q,"task_id":"old","provider":"codex","label":"Task old (codex)","window":"synthetic_window","pane":%q,"pane_pid":4242,"supervisor":{"pid":4243,"start":"1"},"outcome":"completed"}`,

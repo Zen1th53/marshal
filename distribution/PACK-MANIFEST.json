@@ -5121,8 +5121,8 @@
     },
     {
       "path": "internal/app/native_task_transport.go",
-      "sha256": "e6f0daf42f370615efad159896e8e97f3cf285c89fd128e358f2e28f629a3da8",
-      "bytes": 17464
+      "sha256": "0f233956fac0db6af7dce5d512f57630990f784025d58b07b865e95d123db5e5",
+      "bytes": 17776
     },
     {
       "path": "internal/app/native_task_transport_test.go",
@@ -6701,8 +6701,8 @@
     },
     {
       "path": "internal/app/worker_attempts_unix_test.go",
-      "sha256": "d2d90fcc363daed41cdf19b32a80e3c387a4edddf406bc991099daae227b6d4b",
-      "bytes": 22815
+      "sha256": "e5cc8f4469aa1b0c1b4cf60b5fb8dab238db9e347454deb8e1a50a0555210e4d",
+      "bytes": 22833
     },
     {
       "path": "internal/app/worker_auth.go",
@@ -6811,8 +6811,8 @@
     },
     {
       "path": "internal/app/worker_observer_unix_test.go",
-      "sha256": "022c796c9c93872c8cb3d449bf9fb577edaf77065cdf184d034285c9e5abfb7c",
-      "bytes": 12110
+      "sha256": "5800e5172edbbfde7c6caa97649645a4ee7314ebdd1e750b61150e5d8f81cea1",
+      "bytes": 12242
     },
     {
       "path": "internal/app/worker_reassign.go",
@@ -22261,8 +22261,8 @@
     },
     {
       "path": "internal/tui/tmux_native_test.go",
-      "sha256": "27300d800bd5924df45e5ce326f35c7b00d8c1f31fee2b421312625076cdd172",
-      "bytes": 28682
+      "sha256": "84dbe6743d4276de95f9ed0dd7cea26af5660bbd915da9c61883086736316e01",
+      "bytes": 25495
     },
     {
       "path": "internal/tui/tmux_return_key_pty_test.go",
@@ -22276,8 +22276,8 @@
     },
     {
       "path": "internal/tui/tmux_state.go",
-      "sha256": "ffe7e3a0c6750995e1e6b2e9efbfac1e061d214265546dd9b072deb16132a349",
-      "bytes": 5367
+      "sha256": "80b0f60a51cf5b2105d647aa21bba91ac3f3b11e1103c9c0f9263b7aacfbb5bd",
+      "bytes": 5483
     },
     {
       "path": "internal/tui/tmux_status.go",
@@ -22601,13 +22601,13 @@
     },
     {
       "path": "internal/tui/worker_mcp_extreme_test.go",
-      "sha256": "201887b8fc14a685648267e6a71e32c2540b9be5ac9ff9a8b6a0b0c0aaf2e2c9",
-      "bytes": 2832
+      "sha256": "8ceb6e0583b869dbf84ee79ec5491ff7ccdf981dfebb6b6cf73118faa509f597",
+      "bytes": 2909
     },
     {
       "path": "internal/tui/worker_sandbox_test.go",
-      "sha256": "59d0daddc6349cef18cb987b89844b0f5714db17b2e705dd33e7c158ee8246eb",
-      "bytes": 3545
+      "sha256": "d6521e5854ed2c81d1a2ee67aa9ef3d010803c3bfe5f665f9344ae999bc7fc67",
+      "bytes": 3560
     },
     {
       "path": "internal/tui/worker_signal_linux_test.go",
@@ -22621,8 +22621,8 @@
     },
     {
       "path": "internal/tui/worker_transport_test.go",
-      "sha256": "8523906cfcfd2f1179f65cf11fd9b8e49a482d249992a3cf646fd1e2b655484c",
-      "bytes": 17645
+      "sha256": "23f0325e7ba61da3ab7d3cddf4bfeaa8ca1e0cf8057192042670ae7372b6cffd",
+      "bytes": 17773
     },
     {
       "path": "internal/tui/workspace.go",

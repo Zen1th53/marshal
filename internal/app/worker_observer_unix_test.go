@@ -104,6 +104,11 @@ func TestWorkerIsObservedAndItsOutputKept(t *testing.T) {
 				if got := oneAttempt(t, root).Outcome; got != "stopped by operator" {
 					t.Errorf("outcome = %q", got)
 				}
+				mu.Lock()
+				if !slices.Equal(states, []string{"started", "stopped"}) {
+					t.Errorf("told %q", states)
+				}
+				mu.Unlock()
 			} else {
 				if _, err := wrapped.Wait(t.Context(), h); !errors.Is(err, refused) {
 					t.Errorf("the notice failure was lost: %v", err)

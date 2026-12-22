@@ -45,6 +45,9 @@ func (w *Workspace) workerChanged(record app.NativeAgentRecord, h *driver.Handle
 	w.tmuxMu.Lock()
 	w.endWaitingAlertLocked(record, state)
 	w.tmuxMu.Unlock()
+	if state == "stopped" {
+		return // whoever stopped it knows; what follows for the task is said with its result
+	}
 	_ = w.deliverEgressAlert(app.EgressAlert{RunID: record.RunID, ParentRunID: record.RunID, TaskID: record.TaskID, Worker: record.Provider, Kind: "worker " + state, State: state, Message: message})
 }
 

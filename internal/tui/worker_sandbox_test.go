@@ -74,7 +74,8 @@ func testWorkerSandbox(t *testing.T, useHost bool) {
 		t.Fatal(err)
 	}
 	defer trap.Close()
-	runner := worker.NewGuardedSandboxed(worker.New(ptyWait(5*time.Second), 100*time.Millisecond, 64), backend, model.SandboxRequest{Worktree: w.workDir, ScratchHome: trap.Home, ExtraEnv: trap.Env, NetworkAllowed: true, EgressSocket: socket, BridgeBinary: bridge}, trap.Observe, func(ctx context.Context, result *adapter.ProcessResult) error {
+	req := workerRequest(t, w, "RUN", "sandbox")
+	runner := worker.NewGuardedSandboxed(worker.New(ptyWait(5*time.Second), 100*time.Millisecond, 64), backend, model.SandboxRequest{Worktree: req.Worktree, ScratchHome: trap.Home, ExtraEnv: trap.Env, NetworkAllowed: true, EgressSocket: socket, BridgeBinary: bridge}, trap.Observe, func(ctx context.Context, result *adapter.ProcessResult) error {
 		return trap.Check(ctx, result.Stdout, result.Stderr)
 	}, func(context.Context, sandbox.Refusal) error { return errors.New("unexpected direct socket") })
 	private := filepath.Join(t.TempDir(), "host-private-sentinel")
@@ -100,7 +101,7 @@ func testWorkerSandbox(t *testing.T, useHost bool) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), ptyWait(8*time.Second))
 	defer cancel()
-	h, err := d.Launch(ctx, workerRequest(t, w, "RUN", "sandbox"))
+	h, err := d.Launch(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}

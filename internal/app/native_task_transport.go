@@ -53,6 +53,8 @@ type nativeTask struct {
 	cancel      context.CancelFunc
 	// ended is how the worker ended, once it did (guarded by the transport).
 	ended string
+	// stopping is a stop that was ordered (guarded by the transport).
+	stopping bool
 	// attemptMu orders the writes of the attempt record; nothing is written
 	// after the final one.
 	attemptMu    sync.Mutex
@@ -363,7 +365,7 @@ func (l *nativeTaskLaunch) adopt(h *driver.Handle) {
 func (l *nativeTaskLaunch) ended(h *driver.Handle) (state, recorded string) {
 	n, req, opts := l.t.transport, l.req, l.task.options
 	n.mu.Lock()
-	record := l.task.view.Record
+	record, stopping := l.task.view.Record, l.task.stopping || l.ctx.Err() != nil
 	n.mu.Unlock()
 	observed, cause, _ := h.Outcome()
 	state = "exited"
@@ -374,8 +376,8 @@ func (l *nativeTaskLaunch) ended(h *driver.Handle) (state, recorded string) {
 	if waiting && record.RunID == req.RunID && record.TaskID == req.Task.PlanTaskID && taskID == record.TaskID && record.ExecutionRunID != "" && executionID == record.ExecutionRunID {
 		return "waiting", "waiting"
 	}
-	if state == "failed" && l.ctx.Err() != nil {
-		return state, "stopped"
+	if state == "failed" && stopping {
+		return "stopped", "stopped"
 	}
 	// The CLI's own failed launch says that its provider is signed out. The
 	// text is never stored.
@@ -487,6 +489,9 @@ func (n *NativeTransport) StopTask(ctx context.Context, id string) (bool, error)
 		return true, ctx.Err()
 	}
 	if task.view.Handle != nil {
+		n.mu.Lock()
+		task.stopping = true
+		n.mu.Unlock()
 		if err := task.view.Driver.Cancel(task.view.Handle); err != nil {
 			return true, err
 		}
@@ -495,6 +500,11 @@ func (n *NativeTransport) StopTask(ctx context.Context, id string) (bool, error)
 }
 
 func (t *NativeTaskDriver) Cancel(h *driver.Handle) error {
+	if value, ok := t.monitors.Load(h); ok {
+		t.transport.mu.Lock()
+		value.(*nativeTask).stopping = true
+		t.transport.mu.Unlock()
+	}
 	err := t.inner.Cancel(h)
 	if value, ok := t.monitors.LoadAndDelete(h); ok {
 		task := value.(*nativeTask)
