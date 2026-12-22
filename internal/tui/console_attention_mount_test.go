@@ -134,7 +134,7 @@ func TestConsoleAttentionMountGuards(t *testing.T) {
 	c := mountTestAttention(w)
 	c.keys = false
 	frame := w.paintHome(boardVisual{theme: w.theme}, 80, 24)
-	if !strings.Contains(strings.Join(frame, "\n"), "tab keys") || c.focused {
+	if !strings.Contains(strings.Join(frame, "\n"), "tab y enter") || c.focused {
 		t.Fatal("TYPE did not leave the pending card passive")
 	}
 	w.composer.SetText("draft")

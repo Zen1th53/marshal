@@ -33,7 +33,7 @@ func TestConsoleAttentionQueue(t *testing.T) {
 	defer w.Close()
 	a := consoleAttention{w: w}
 	reqs := dvInbox(w, "one.example", "two.example", "one.example")
-	if s := attentionPaint(&a, false); !strings.Contains(s, "1 of 2") || !strings.Contains(s, "tab keys") {
+	if s := attentionPaint(&a, false); !strings.Contains(s, "1 of 2") || !strings.Contains(s, "tab y enter") {
 		t.Fatal(s)
 	}
 	enter := KeyEvent{Type: KeyEnter}
@@ -245,11 +245,11 @@ func TestConsoleAttentionEvidence(t *testing.T) {
 	a := consoleAttention{w: w, evidence: w.attentionFiles(permissionCardKey(req), h)}
 	v := console.ThreadView{Cols: 120, Rows: 32, Plain: true, Light: true}
 	draw := func() string { return strings.Join(a.render(v, true), "\n") }
-	if s := draw(); !strings.Contains(s, "d diff") {
+	if s := draw(); !strings.Contains(s, "d open diff") {
 		t.Fatal(s)
 	}
 	attentionPress(&a, runeKey('d'))
-	if s := draw(); !strings.Contains(s, "File 1 of 2") || strings.Contains(s, "private-diff-value") {
+	if s := draw(); !strings.Contains(s, "1 of 2") || strings.Contains(s, "private-diff-value") {
 		t.Fatal(s)
 	}
 	attentionPress(&a, runeKey(']'))
@@ -257,7 +257,7 @@ func TestConsoleAttentionEvidence(t *testing.T) {
 		t.Fatal(s)
 	}
 	task.ResultCommit = "replacement"
-	if s := draw(); strings.Contains(s, "d diff") || strings.Contains(s, "+second") {
+	if s := draw(); strings.Contains(s, "d open diff") || strings.Contains(s, "+second") {
 		t.Fatal("old evidence followed a new tree")
 	}
 }

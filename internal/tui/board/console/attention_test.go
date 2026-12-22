@@ -206,7 +206,7 @@ func TestAttentionFocusAndPrecedence(t *testing.T) {
 	h := newAttentionHarness()
 	it := attentionHome()
 	h.Sync([]AttentionItem{it}, time.Time{}, false, AttentionWarning{}, h.hooks)
-	if !strings.Contains(h.draw(), "tab keys") {
+	if !strings.Contains(h.draw(), "tab y enter") {
 		t.Fatal("no focus hint")
 	}
 	for _, k := range []string{"y", "n", "enter", "d", "tab"} {

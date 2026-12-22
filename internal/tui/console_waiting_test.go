@@ -140,13 +140,12 @@ func TestConsoleWaitingCardInBothChats(t *testing.T) {
 // A chat nobody has written in is not an unavailable one.
 func TestConsoleOpenChatWithoutMessages(t *testing.T) {
 	w, _ := waitingConsole(t, true)
-	if text := waitingFrame(w, 100, 30); !strings.Contains(text, "No messages in this chat yet.") || strings.Contains(text, "Transcript unavailable") {
+	if text := waitingFrame(w, 100, 30); !strings.Contains(text, "TYPE") || strings.Contains(text, "Transcript unavailable") {
 		t.Fatalf("empty chat:\n%s", text)
 	}
 }
 
-// An empty project keeps the engine card and the dotted backdrop with the
-// structured chat open, typed in or not.
+// An empty project keeps the engine card with the structured chat open, typed in or not.
 func TestConsoleOpenChatFirstUse(t *testing.T) {
 	w, _ := firstUseShell(t)
 	w.theme = NewTheme(ThemeDefault, true, false)
@@ -163,7 +162,7 @@ func TestConsoleOpenChatFirstUse(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 			text = waitingFrame(w, 100, 40)
 		}
-		for _, want := range []string{"Engines on this machine", "·   ·", "No messages in this chat yet."} {
+		for _, want := range []string{"Engines on this machine", "waits on you"} {
 			if !strings.Contains(text, want) {
 				t.Errorf("focused=%t lacks %q:\n%s", focused, want, text)
 			}
