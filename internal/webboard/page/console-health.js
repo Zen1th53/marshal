@@ -35,15 +35,30 @@ function stamp(ms) {
   return new Date(ms).toISOString().slice(0, 19).replace("T", " ") + " UTC";
 }
 
-function resetText(reset, now) {
-  if (!Number.isFinite(reset)) return "Reset unknown";
-  const delta = reset - now;
-  if (delta <= 0) return "Reset passed · " + stamp(reset);
-  const minutes = Math.floor(delta / 60000);
-  const left = minutes >= 1440 ? Math.floor(minutes / 60) + "h" :
-    minutes >= 60 ? Math.floor(minutes / 60) + "h " + minutes % 60 + "m" :
+function age(at, now) {
+  if (!Number.isFinite(at) || at > now) return "";
+  const minutes = Math.floor((now - at) / 60000);
+  return minutes ? minutes + "m ago" : "just now";
+}
+
+const resetDay = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric"});
+
+function resetTime(reset, now) {
+  const date = new Date(reset);
+  const day = date.toDateString() === new Date(now).toDateString() ? "" :
+    resetDay.format(date) + " ";
+  const minutes = Math.floor((reset - now) / 60000);
+  const hours = Math.floor(minutes / 60);
+  const left = hours >= 24 ? Math.floor(hours / 24) + "d" + (hours % 24 ? " " + hours % 24 + "h" : "") :
+    hours ? hours + "h" + (minutes % 60 ? " " + String(minutes % 60).padStart(2, "0") + "m" : "") :
     minutes ? minutes + "m" : "<1m";
-  return "Resets in " + left + " · " + stamp(reset);
+  return day + date.toTimeString().slice(0, 5) + " (in " + left + ")";
+}
+
+function resetText(reset, now, passed, notStarted) {
+  if (passed) return "Reset passed";
+  if (notStarted) return "Not started";
+  return Number.isFinite(reset) ? "Resets " + resetTime(reset, now) : "Reset unknown";
 }
 
 function staleAccount(quota, now) {
@@ -55,15 +70,21 @@ function reading(row, quota, now) {
   const reset = Date.parse(row.resetsAt);
   const left = row.exactLeft ?? row.percentLeft;
   const observed = Date.parse(row.observedAt || quota.asOf);
-  const stale = staleAccount(quota, now) || reset <= now;
+  const passed = reset <= now || (row.notStarted && !Number.isFinite(reset) && percent(left));
+  const stale = staleAccount(quota, now) || passed;
   const family = label(row.family);
   const title = label(row.label) || label(row.window);
   const name = (family && !title.includes(family) ? join(family, title) : title) || "Limits";
   return {
-    name, left: percent(left) ? left : null, stale,
-    reset: row.notStarted ? "Not started" : resetText(reset, now),
+    name, left: percent(left) && !passed ? left : null, stale, passed,
+    // Older frames and the provider-only fallback report remaining quota.
+    used: !!quota.room,
+    comparable: !stale && !row.otherModel && !row.notStarted && percent(left),
+    drives: row.drives, otherModel: row.otherModel,
+    reset: resetText(reset, now, passed, row.notStarted),
     source: join(label(row.source) || label(quota.from) || "Source unknown",
-      Number.isFinite(observed) && stamp(observed), row.otherModel && "Other model")
+      Number.isFinite(observed) && stamp(observed),
+      Number.isFinite(reset) && "Reset " + stamp(reset), row.otherModel && "Other model")
   };
 }
 
@@ -83,40 +104,71 @@ function meter(group) {
     setText(reset, item.reset);
     setText(source, item.source);
     const { name, left, stale } = item;
-    if (previous && previous.name === name && previous.left === left && previous.stale === stale) return;
+    if (previous && previous.name === name && previous.left === left && previous.stale === stale &&
+        previous.used === item.used && previous.first === item.first) return;
     previous = item;
     const spent = left === 0 && !stale;
-    box.className = spent || stale ? "ch-reading ch-warning" : "ch-reading";
+    box.className = spent || stale || item.first ? "ch-reading ch-warning" : "ch-reading";
     line.replaceChildren(node("span", "", name));
+    const amount = item.used && left !== null ? 100 - left : left;
     if (left !== null && !stale) {
       const track = svg("svg", { viewBox: "0 0 100 6", preserveAspectRatio: "none", "aria-hidden": true });
-      track.append(svg("rect", { width: left, height: 6 }));
+      track.append(svg("rect", { width: amount, height: 6 }));
       line.append(track);
     }
-    const value = left === null ? "unknown" : left > 0 && left < 0.05 ? "<0.1% left" :
-      Number(left.toFixed(1)) + "% left";
+    const figure = amount === null ? "" : amount > 0 && amount < 0.05 ? "<0.1" :
+      amount > 99.95 && amount < 100 ? ">99.9" : Number(amount.toFixed(1));
+    const value = amount === null ? "unknown" : figure + (item.used ? "% used" : "% left");
     line.append(node("b", "", join(stale && "Stale", value)));
     box.replaceChildren(line);
+    if (item.first) box.append(node("strong", "", "Runs out first"));
     if (spent) box.append(node("strong", "", name + " out of limit"));
     box.append(reset, source);
   };
 }
 
-function account(quota, index, now) {
-  const email = /^([^@\s/\\]{0,3})…@[\p{L}\p{N}.-]+$/u.test(quota.email) ? quota.email : "";
+function account(quota, many, now) {
+  const masked = value => /^([^@\s/\\]{0,3})…@[\p{L}\p{N}.-]+$/u.test(value) ? value : "";
+  const email = masked(quota.email);
+  const room = quota.room;
+  const name = many && (masked(room?.name) || (/^Codex [1-9]\d*$/.test(room?.name) && room.name));
+  const folder = many && /^\.codex(?:-\d+)?$/.test(quota.label) && quota.label;
   const rows = (quota.rows || []).map(row => reading(row, quota, now));
-  const identity = label(quota.label) || email || "Account " + (index + 1);
-  const expired = quota.rows?.some(r => !r.otherModel && (r.drives || quota.state === "out") &&
-    Date.parse(r.resetsAt) <= now);
-  // Nothing can be read from a program that is not there. An old reading does
-  // not make it look different from another absent one.
+  const back = Date.parse(room?.returnsAt);
+  // A later exhausted window can still be limiting after an earlier reset.
+  const returning = room?.state === "limited" && back > now;
+  const expired = back <= now || (!returning && rows.some(row =>
+    row.passed && !row.otherModel && (room || row.drives || quota.state === "out")));
   const absent = quota.state === "not installed";
-  const state = absent ? quota.state : staleAccount(quota, now) ? "Stale" : expired ? "Awaiting new reading" :
-    quota.state === "out" ? "Limit reached" : label(quota.state);
+  const stale = staleAccount(quota, now);
+  const read = age(Date.parse(quota.readAt), now);
+  let state = label(quota.state);
+  if (absent) state = quota.state;
+  else if (stale) state = "Unknown: stale" + (read ? ", read " + read : "");
+  else if (expired) state = room ? "Unknown: awaiting new reading" : "Awaiting new reading";
+  else if (room?.state === "limited") state = join("Limit reached", back > now && "back " + resetTime(back, now));
+  else if (room?.state === "room") state = "Has room now";
+  else if (room) state = join("Unknown", ["not signed in", "not checked"].includes(state) && state);
+  else if (quota.state === "out") state = "Limit reached";
+
+  // The Board marks the driving window. Never predict consumption from a reset date.
+  const comparable = rows.filter(row => row.comparable);
+  if (room?.state === "room" && !expired && comparable.length >= 2) {
+    const driving = comparable.filter(row => row.drives);
+    if (driving.length === 1 && driving[0].left < 100 &&
+        !comparable.some(row => row !== driving[0] && row.left === driving[0].left)) {
+      driving[0].first = true;
+    }
+  }
+  const count = quota.resetCredits;
+  const credits = quota.provider === "codex" && !absent && !stale && known(count) && count > 0 ?
+    (count === 1 ? "1 limit reset available. Use it" : count + " limit resets available. Use one") +
+      " in Codex with /usage." : "";
   return {
-    heading: join(label(quota.plan) || "Plan unknown", identity, identity !== email && email),
-    note: join(quota.dispatch && "Dispatch", !absent && label(quota.model), state, quota.err && "Read failed"),
-    rows
+    heading: join(label(quota.plan) || "Plan unknown", name, name !== email && email),
+    note: join(quota.dispatch && "Dispatch", !absent && label(quota.model), state, quota.err && "Read failed", folder),
+    next: many && returning && room.resetsNext && !stale && !absent,
+    credits, rows
   };
 }
 
@@ -127,7 +179,7 @@ function providerData(frame, provider, now) {
   const facts = worker?.facts || {};
   const until = Date.parse(facts.verifiedTill);
   const verified = Date.parse(facts.verifiedAt);
-  const accounts = quotas.map((q, i) => account(q, i, now));
+  const accounts = quotas.map(q => account(q, quotas.length > 1, now));
   const main = frame.marshal;
   // The Marshal projection is provider-level. Never lend it to a missing
   // account window or use another home's readings for dispatch.
@@ -213,15 +265,21 @@ function providerCard(provider, previewTeam) {
         const group = node("div", "ch-account");
         const heading = node("p");
         const note = node("p");
-        group.append(heading, note);
+        const next = node("span", "ch-next");
+        const credits = node("p", "ch-credits");
+        group.append(heading, note, next);
         if (!a.rows.length) group.append(node("p", "", "Limits unknown"));
         body.append(group);
-        return { heading, note, meters: a.rows.map(() => meter(group)) };
+        const meters = a.rows.map(() => meter(group));
+        group.append(credits);
+        return { heading, note, next, meters, credits };
       });
     }
     data.accounts.forEach((a, i) => {
       const group = groups[i];
       setText(group.heading, a.heading);
+      setText(group.next, a.next ? "Resets next" : "");
+      setText(group.credits, a.credits || "");
       setText(group.note, a.note || "");
       if (group.note.hidden !== !a.note) group.note.hidden = !a.note;
       a.rows.forEach((row, j) => group.meters[j](row));
@@ -364,6 +422,7 @@ export function renderHealth(slot, {view, frame, now = Date.now(), previewTeam, 
   const root = node("div", "ch-view");
   const header = node("div", "ch-header");
   header.append(node("h1", "", host ? "Host" : "Limits"));
+  const updated = node("span");
   const panel = node("div", "ch-panel");
   root.append(header, panel);
   const gauges = host && hostPanel(panel);
@@ -371,6 +430,7 @@ export function renderHealth(slot, {view, frame, now = Date.now(), previewTeam, 
   const empty = node("p", "ch-source", "No provider reported yet");
   let closed = false;
   if (!host) {
+    header.append(updated);
     panel.className += " ch-grid";
     if (refreshLimits) {
       const refresh = buttonFor("Refresh limits", refreshLimits);
@@ -382,6 +442,12 @@ export function renderHealth(slot, {view, frame, now = Date.now(), previewTeam, 
     if (closed) return;
     frame = next;
     if (host) return gauges.update(frame, at);
+    let newest = -Infinity;
+    for (const quota of frame.limits || []) {
+      const read = Date.parse(quota.readAt);
+      if (read <= at && read > newest) newest = read;
+    }
+    setText(updated, Number.isFinite(newest) ? "Updated " + age(newest, at) : "");
     const names = new Set([frame.marshal?.provider, ...(frame.workers || []).map(w => w.provider),
       ...(frame.limits || []).map(q => q.provider)].filter(Boolean));
     for (const [name, card] of cards) {

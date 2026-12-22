@@ -130,9 +130,10 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     pane.update(frame, now);
     const codex = card(p.slot, "codex"), accounts = codex.all("ch-account");
     assert.equal(accounts.length, 2);
-    assert.match(accounts[0].textContent, /^Team · \.codex Dispatch · .*Limit reached.*weekly out of limit.*Resets in \d+m · \d{4}-\d\d-\d\d .* UTC/);
-    assert.match(accounts[1].textContent, /^Plus · \.codex-2 .*63% left.*Resets in \d+h/);
-    assert.match(card(p.slot, "claude").textContent, /Max · sam…@example\.invalid.*40% left/);
+    assert.match(accounts[0].textContent, /^Team · Codex 1 Dispatch · Limit reached · back .*\d\d:\d\d \(in \d+m\) · \.codex Resets next/);
+    assert.match(accounts[0].textContent, /weekly 100% used.*weekly out of limit.*Resets .*\d\d:\d\d \(in \d+m\).*Reset \d{4}-\d\d-\d\d .* UTC/);
+    assert.match(accounts[1].textContent, /^Plus · Codex 2 Has room now · \.codex-2 .*37% used.*Resets .*\d\d:\d\d \(in 2h \d\dm\)/);
+    assert.match(card(p.slot, "claude").textContent, /Max · sam…@example\.invalid.*60% used/);
     // Neither the whole address nor a path reaches the pane.
     assert.doesNotMatch(p.slot.textContent, /sample\.person|~\/|\/home|private-account/);
     assert.equal(JSON.stringify(frame), before, "the page's frame is not changed");
@@ -140,7 +141,7 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     assert.match(card(p.slot, "agy").textContent, /Limits unknown/);
     // Two absent programs read alike, whatever an earlier reading left.
     for (const name of ["agy", "opencode"]) {
-      assert.equal(card(p.slot, name).all("ch-account")[0].textContent, "Plan unknown · Account 1 Dispatch · not installed Limits unknown", name);
+      assert.equal(card(p.slot, name).all("ch-account")[0].textContent, "Plan unknown Dispatch · not installed Limits unknown", name);
     }
     // Accounts are only shown: nothing on the pane switches one.
     assert.deepEqual(p.slot.tags("button").map(b => b.textContent), ["Refresh limits", "Recheck"]);
@@ -148,12 +149,12 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     // The clock passes the reset: the old figure is no longer used, and the
     // account waits for a new reading instead of counting as free again.
     pane.tick(now + 11 * 60000);
-    assert.match(accounts[0].textContent, /Awaiting new reading/);
+    assert.match(accounts[0].textContent, /Unknown: awaiting new reading/);
     assert.match(accounts[0].textContent, /Reset passed/);
-    assert.doesNotMatch(accounts[0].textContent, /out of limit|100% left|usable/);
+    assert.doesNotMatch(accounts[0].textContent, /out of limit|100% left|usable|Has room now|Resets next|% used/);
     // An hour without an answer: every reading is old, and says so.
     pane.tick(now + 3600000);
-    assert.match(accounts[1].textContent, /Stale · 63% left/);
+    assert.match(accounts[1].textContent, /Stale · 37% used/);
     assert.deepEqual(p.requests, [], "opening, frames and the clock send nothing");
     assert.equal(await asked(), 0);
 
@@ -163,7 +164,7 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     p.context.frame = frame;
     pane.update(frame, Date.now());
     assert.equal(card(p.slot, "codex"), codex, "a new frame keeps the cards");
-    assert.match(codex.all("ch-account")[0].textContent, /\.codex Dispatch · usable.*100% left/);
+    assert.match(codex.all("ch-account")[0].textContent, /Codex 1 Dispatch · Has room now · \.codex.*0% used/);
 
     // Recheck goes through the page's own request and the server's preview,
     // bound to the state on screen now, and keeps focus over a new binding.
