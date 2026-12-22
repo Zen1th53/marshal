@@ -59,9 +59,9 @@ func TestDoctorSaysWhatMarshalWouldChoose(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	unset := store.SettingDecisionValue{State: store.SettingValueUnset}
+	current := store.SettingDecisionValue{State: store.SettingValueSet, Text: "none"}
 	if _, _, err := st.RecordSettingDecision(t.Context(), "PROJECT-local", store.SettingDecision{HostEpoch: "synthetic", At: time.Now(),
-		Mode: marshal.WorkModeAuto, Scope: "project", Key: "codex-worker-model", Stored: unset, Effective: unset,
+		Mode: marshal.WorkModeAuto, Scope: "project", Key: "opencode-worker-model", Stored: current, Effective: current,
 		Proposed: store.SettingDecisionValue{State: store.SettingValueSet, Text: "synthetic-large"},
 		Rule:     "synthetic", RuleVersion: "1", Why: "It is strong.", Outcome: store.SettingDecisionObserved}); err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestDoctorSaysWhatMarshalWouldChoose(t *testing.T) {
 	report := check()
 	row := report.Check("settings")
 	if row == nil || row.Verdict != Warn || !strings.Contains(row.Detail, "display-theme") ||
-		!strings.Contains(row.Detail, "codex-worker-model not set · Marshal would choose synthetic-large · why: It is strong.") {
+		!strings.Contains(row.Detail, "opencode-worker-model none · Marshal would choose synthetic-large · why: It is strong.") {
 		t.Fatalf("settings row %+v", row)
 	}
 	if report.Verdict != Pass {

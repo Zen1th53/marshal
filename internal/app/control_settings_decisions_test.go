@@ -111,11 +111,11 @@ func TestSettingsSayWhatMarshalWouldChoose(t *testing.T) {
 		plain[r.Key] = r.Source
 	}
 
-	p.decide("codex-worker-model", "synthetic-large", "synthetic-large: it is strong.", func(d *store.SettingDecision) {
+	p.decide("opencode-worker-model", "synthetic-large", "synthetic-large: it is strong.", func(d *store.SettingDecision) {
 		d.Rejected = []store.SettingDecisionRejected{{Value: settingValue("synthetic-small"), Reason: "weak-model"}}
 	})
-	p.decide("codex-worker-effort", "none", "The provider chooses.", nil)
-	p.decide("claude-worker-effort", "", "The models of this provider are not known.", nil)
+	p.decide("opencode-worker-effort", "none", "The provider chooses.", nil)
+	p.decide("agy-worker-effort", "", "The models of this provider are not known.", nil)
 	const (
 		model  = "Marshal would choose synthetic-large · why: synthetic-large: it is strong. · not chosen: synthetic-small (for advice only) · noted 2026-03-04 05:06 UTC"
 		effort = "Marshal would choose the same · why: The provider chooses. · noted 2026-03-04 05:06 UTC"
@@ -123,12 +123,12 @@ func TestSettingsSayWhatMarshalWouldChoose(t *testing.T) {
 	)
 	want := map[string]string{
 		// Settings shows a model and its effort as one row.
-		"codex-worker-model":   " · model: " + model + " · effort: " + effort,
-		"codex-worker-effort":  " · " + effort,
-		"claude-worker-model":  " · effort: " + open,
-		"claude-worker-effort": " · " + open,
+		"opencode-worker-model":   " · model: " + model + " · effort: " + effort,
+		"opencode-worker-effort":  " · " + effort,
+		"agy-worker-model":  " · effort: " + open,
+		"agy-worker-effort": " · " + open,
 	}
-	lines := []string{"codex-worker-effort", "codex-worker-model", "claude-worker-effort"}
+	lines := []string{"opencode-worker-effort", "opencode-worker-model", "agy-worker-effort"}
 	// The governed edition fixes the limits, so nothing is said about them.
 	if automaticSetting("global-cap") {
 		p.decide("global-cap", "4", "4 workers: synthetic.", func(d *store.SettingDecision) { d.Pin = "owner-set" })
@@ -172,7 +172,7 @@ func TestSettingsReasonOfAnEarlierValue(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			next, err := settingscatalog.Apply(record.Value, "codex-worker-model", "gpt-6.2-sol")
+			next, err := settingscatalog.Apply(record.Value, "opencode-worker-model", "synthetic/other")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -186,9 +186,9 @@ func TestSettingsReasonOfAnEarlierValue(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newDecidedSettings(t)
-			p.decide("codex-worker-model", "synthetic-large", "synthetic reason", nil)
+			p.decide("opencode-worker-model", "synthetic-large", "synthetic reason", nil)
 			change(p)
-			if got := p.row("codex-worker-model").Source; strings.Contains(got, "synthetic") || !strings.HasSuffix(got, "unknown, it has not looked at this value yet") {
+			if got := p.row("opencode-worker-model").Source; strings.Contains(got, "synthetic") || !strings.HasSuffix(got, "unknown, it has not looked at this value yet") {
 				t.Error(got)
 			}
 		})
@@ -208,7 +208,7 @@ func TestSettingsWithANewerOrBrokenLog(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := newDecidedSettings(t)
 			before := p.snapshot()
-			p.decide("codex-worker-model", "synthetic-large", "synthetic reason", nil)
+			p.decide("opencode-worker-model", "synthetic-large", "synthetic reason", nil)
 			p.exec(c.statement)
 			after := p.snapshot()
 			if len(after.Rows) != len(before.Rows) {
