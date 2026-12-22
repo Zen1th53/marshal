@@ -2086,7 +2086,7 @@ features:
 
   - id: TUI-CMD-sessions
     status: unknown
-    name: List native provider conversations and governed runs (/sessions, advanced)
+    name: List this project's conversations, continue one, start a new one, copy it or go back where the provider offers it (/sessions)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
