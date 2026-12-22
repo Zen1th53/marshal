@@ -64,7 +64,7 @@
 .ca-head { align-items: center; gap: 10px; }
 .ca-head h2 { margin: 0; color: inherit; font-family: inherit; font-size: 19px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; }
 .ca-nav { margin-left: auto; display: flex; flex: none; align-items: center; gap: 4px; }
-.ca-card .ca-nav button { padding: 4px 12px; border-color: var(--ca-line); }
+.ca-card .ca-nav button { padding: 4px 12px; }
 .ca-count { white-space: nowrap; font: 12px var(--ca-mono); color: var(--ca-muted); }
 .ca-card p { margin: 4px 0 0; color: var(--ca-muted); white-space: pre-wrap; }
 .ca-facts, .ca-files, .ca-code { overflow: auto; }

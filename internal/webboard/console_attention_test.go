@@ -19,7 +19,7 @@ func TestConsoleAttention(t *testing.T) {
 	}
 	b := vm.Board{
 		Top:   vm.TopBar{State: "YOUR TURN", WorkMode: "auto", Inbox: 2},
-		Inbox: vm.Inbox{Count: 2},
+		Inbox: vm.Inbox{Count: 2, Lines: []string{"plan Approve plan?", "check the requirements"}},
 		Decision: &vm.Decision{
 			Title: "Approve plan?", Kind: "plan", Revision: "plan:1",
 			Plan: &vm.PlanPreview{ID: "P", Version: 1, Digest: "first", Tasks: []vm.PlanTask{

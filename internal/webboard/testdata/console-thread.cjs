@@ -670,6 +670,9 @@ for (const gap of ["lost", "resync", "unavailable"]) {
   show("Start\n\n- one\n- two **bold**\n\n" + table);
   assert.equal(body.children[1], list);
   assert.equal(selected?.node, start);
+  // The margin next to text stays, the one at the reply's own edge goes.
+  assert.equal(list.className, "ct-items");
+  assert.equal(body.children[2].className, "ct-table ct-last");
   assert.equal(body.children.length, 3);
   show("Start");
   assert.equal(body.children.length, 1);

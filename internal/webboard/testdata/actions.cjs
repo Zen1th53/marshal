@@ -76,6 +76,7 @@ function board() {
   });
   const slices = [
     ['  function el(', '  function toneClass('],
+    ['  var conversation, ', '  // sayFromConsole'],
     ['  var terminalOnly', '  // renderEdit'],
     ['  var settingStorage', '  // ---- render'],
     ['  function postBoardStatus(', '  function refreshLimits('],

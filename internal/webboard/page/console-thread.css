@@ -57,8 +57,6 @@
 }
 .console-thread .ct-body strong { font-weight: 650; }
 .console-thread .ct-items { margin: 10px 0; padding: 0; list-style: none; }
-.console-thread .ct-items:first-child, .console-thread .ct-table:first-child { margin-top: 0; }
-.console-thread .ct-items:last-child, .console-thread .ct-table:last-child { margin-bottom: 0; }
 .console-thread .ct-items li { display: flex; gap: 9px; }
 .console-thread .ct-items li + li { margin-top: 5px; }
 .console-thread .ct-mark { flex: none; min-width: 12px; color: var(--ct-muted); }
@@ -67,6 +65,8 @@
 .console-thread .ct-in2 { margin-left: 40px; }
 .console-thread .ct-in3 { margin-left: 60px; }
 .console-thread .ct-table { margin: 12px 0; overflow-x: auto; }
+.console-thread .ct-first { margin-top: 0; }
+.console-thread .ct-last { margin-bottom: 0; }
 .console-thread .ct-table table { border-collapse: collapse; font-size: 14px; line-height: 1.5; }
 .console-thread .ct-table :is(th, td) {
   padding: 7px 14px 7px 0;

@@ -113,6 +113,10 @@ function createConsoleThread() {
       prose.push(line);
     }
     flush(true);
+    // CSS cannot see that text stands before or after a list or a table.
+    const first = out[0], last = out[out.length - 1];
+    if (/^ct-(items|table)/.test(first?.cls)) first.cls += " ct-first";
+    if (/^ct-(items|table)/.test(last?.cls)) last.cls += " ct-last";
     return out;
   }
 

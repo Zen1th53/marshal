@@ -550,11 +550,15 @@ function others(f, attention, model) {
   const rows = (f.inbox?.lines || []).slice(), left = attention.remaining;
   if (!(left > 0) || new Set(rows).size !== rows.length || rows.some(row => !row)) return [];
   if (attention.kind === "inbox") rows.shift();
-  else if (rows.length === left + 1) {
+  else {
     const said = [f.nowLine?.fromYou, model.title, ...model.lines].filter(Boolean);
     const own = rows.filter(row => said.some(text => row === text || row.endsWith(" " + text)));
-    if (own.length !== 1) return [];
-    rows.splice(rows.indexOf(own[0]), 1);
+    if (own.length > 1) return [];
+    if (own.length) {
+      rows.splice(rows.indexOf(own[0]), 1);
+      // The Board can count the card beside its own row.
+      if (rows.length === left - 1) return rows;
+    }
   }
   return rows.length === left ? rows : [];
 }

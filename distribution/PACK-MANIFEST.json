@@ -21666,8 +21666,8 @@
     },
     {
       "path": "internal/webboard/console_attention_test.go",
-      "sha256": "c2e78b7c9e97259c9f71a85180b1cb65295c8e99136f5005fe6d4666922192ef",
-      "bytes": 2554
+      "sha256": "3d614463318f5d54e5d9de931f49eac953d7a7df860185a5b4e06d97abbb527c",
+      "bytes": 2619
     },
     {
       "path": "internal/webboard/console_auto_adapter_test.go",
@@ -21976,13 +21976,13 @@
     },
     {
       "path": "internal/webboard/page/console-attention.css",
-      "sha256": "bb6518b7f0300cfa9373fb081154ee898f4d0da8145cdb622ee1679e4bba7fa5",
-      "bytes": 4691
+      "sha256": "6c12228494504130deea8fbdfdebbab1aeeee7a7ba1157a8f7b5cc21c1b9051b",
+      "bytes": 4661
     },
     {
       "path": "internal/webboard/page/console-attention.js",
-      "sha256": "041f34e0a4363d2368081c71820808521b9d275a532559822a77ba09157ccae4",
-      "bytes": 30736
+      "sha256": "2e53c6f9735a2f6d8340c9a7c3f9841fdf962aadf1240b10ace82eb076bd7d13",
+      "bytes": 30841
     },
     {
       "path": "internal/webboard/page/console-auto-adapter.js",
@@ -22136,13 +22136,13 @@
     },
     {
       "path": "internal/webboard/page/console-thread.css",
-      "sha256": "5bd280e5e1967878ac151c5cebabbd45618e410573a97da2b2c39c4e56cd2b6c",
-      "bytes": 5678
+      "sha256": "1e41cabb77c7062f9711a09e157aff7b261403cfb650de5583b1d04394a8ef87",
+      "bytes": 5577
     },
     {
       "path": "internal/webboard/page/console-thread.js",
-      "sha256": "bfdb7b1687644988c9039128a0e5efd12ad1890f49dc0d68a1c57fa58a260a61",
-      "bytes": 21040
+      "sha256": "0cef4981db322e692a516f985b764daa9aa82e48b8eeeb27b65d0ec864af9466",
+      "bytes": 21309
     },
     {
       "path": "internal/webboard/page/index.html",
@@ -22216,8 +22216,8 @@
     },
     {
       "path": "internal/webboard/testdata/actions.cjs",
-      "sha256": "97811c1fca761893e05c4c33388d21139e9524252c46741f65eda521f816c0f9",
-      "bytes": 18388
+      "sha256": "7f090193309b8d3697ca30cde839998d280b685d25a138886a73261f9da6e56b",
+      "bytes": 18441
     },
     {
       "path": "internal/webboard/testdata/architecture-fixture.cjs",
@@ -22441,8 +22441,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-thread.cjs",
-      "sha256": "02795da9f881f37f39ae8dabb83af6580c99f2c613cc75b10cbb9b303297204f",
-      "bytes": 28598
+      "sha256": "5252cd91739d741d916df435531eb4ead352889a847debee0e9ed0de8bda0859",
+      "bytes": 28780
     },
     {
       "path": "internal/webboard/testdata/decisions.cjs",
