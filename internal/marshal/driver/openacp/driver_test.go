@@ -21,6 +21,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 type object = map[string]any
@@ -555,14 +556,38 @@ func TestProcessThatDies(t *testing.T) {
 	}
 
 	// Ended from outside: the task is started again instead of handed in. The
-	// signal itself can be seen only where the supervisor passes it on.
+	// signal can be seen only where the process supervisor passes it on, so
+	// today's command, killed in the same way, says what to expect.
 	h, got, err = newAgent(t, "killed").run(t, newRequest(t))
 	record, runErr, _ = h.Outcome()
 	if runErr == nil || record.ExitCode == 0 {
 		t.Fatalf("outcome %+v, %v", record, runErr)
 	}
-	var interruption model.WorkerInterruption
-	if runtime.GOOS == "linux" && (!errors.As(err, &interruption) || got.ResultCommit != "") {
+	if runtime.GOOS != "linux" {
+		return
+	}
+	native := today(t)
+	script, readErr := os.ReadFile(native.Binary)
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	killed := strings.Replace(string(script), "echo work > real.txt", "kill -9 $$", 1)
+	if err := os.WriteFile(native.Binary, []byte(killed), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old, launchErr := native.Launch(t.Context(), newRequest(t))
+	if launchErr != nil {
+		t.Fatal(launchErr)
+	}
+	before, beforeErr := native.Wait(t.Context(), old)
+	oldRecord, _, _ := old.Outcome()
+	var cause, want model.WorkerInterruption
+	errors.As(err, &cause)
+	errors.As(beforeErr, &want)
+	if cause != want || record.ExitCode != oldRecord.ExitCode || (got.ResultCommit == "") != (before.ResultCommit == "") {
+		t.Fatalf("exit %d, %+v, %v; today: exit %d, %+v, %v", record.ExitCode, got, err, oldRecord.ExitCode, before, beforeErr)
+	}
+	if !workerlaunch.OSConfinement && (cause != model.WorkerCrash || got.ResultCommit != "") {
 		t.Fatalf("%+v, %v", got, err)
 	}
 }
