@@ -2796,8 +2796,8 @@
     },
     {
       "path": "internal/app/host.go",
-      "sha256": "91f13f03be33d66e91ec8ce57695343b3ae516197a652be6209ab14526223c5f",
-      "bytes": 3488
+      "sha256": "c2287316dd433520aa1ab2e13e2153993f9b4ab7db569ba5c14851c3515bedd9",
+      "bytes": 3557
     },
     {
       "path": "internal/app/host_amendment.go",
@@ -3073,6 +3073,16 @@
       "path": "internal/app/host_transport_test.go",
       "sha256": "2c93edc0c77794697d38f18bfbc13ffe8c708575c8c303fa86fcc64b1ec495c6",
       "bytes": 7970
+    },
+    {
+      "path": "internal/app/hostguard.go",
+      "sha256": "85eb6e4feea8341ca8a3f4c53a0cd35794e505c5699695097408641480ded8f0",
+      "bytes": 6438
+    },
+    {
+      "path": "internal/app/hostguard_test.go",
+      "sha256": "ed267e7c52f2026ea31f23417f825d55fa7be079cb7f62f5e1761a8ecb78f852",
+      "bytes": 11972
     },
     {
       "path": "internal/app/infra_failure.go",
@@ -5176,8 +5186,8 @@
     },
     {
       "path": "internal/app/polling.go",
-      "sha256": "886f8cf237e1f9d64cb601613fe213847df9418482c29b069b0ab1f6983992c0",
-      "bytes": 10272
+      "sha256": "1933eaabc7f3693f765e27de78fe3b5f67e6bcf066cffe5bb9dfd49b6fa2f6e8",
+      "bytes": 10381
     },
     {
       "path": "internal/app/polling_test.go",
@@ -18031,8 +18041,13 @@
     },
     {
       "path": "internal/tui/host_guard.go",
-      "sha256": "492c3cf4cf4966ada7cce6846032b1c09a2aa52d4163d3a1c326dc5416db0525",
-      "bytes": 6036
+      "sha256": "b3445fa983eb715209054a01c69b8708a33989ee6d7ba19c45d24d29561ee98f",
+      "bytes": 6203
+    },
+    {
+      "path": "internal/tui/host_guard_runtime_test.go",
+      "sha256": "fae361d8f104fee383fd47393bab6fcf50fa689e1c83e3ddf490673191ceb13e",
+      "bytes": 4144
     },
     {
       "path": "internal/tui/host_guard_test.go",
@@ -23681,8 +23696,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "dfc3101df10d223f7dc39878d8153f5029f02dd196cac10d4daee368156a0aeb",
-      "bytes": 686071
+      "sha256": "707d241496a544aecbaa4b7cf7cec57b1092653bc696923038dab1885fb9ac2e",
+      "bytes": 686239
     },
     {
       "path": "tools/extreme/prq/main_default.go",
