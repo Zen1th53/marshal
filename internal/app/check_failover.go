@@ -302,8 +302,6 @@ type UndeliveredClose struct {
 	// Integration is the run's integration branch: it keeps the merged work.
 	// It is "" when nothing was merged.
 	Integration string
-	// Merged reports merged work on Integration.
-	Merged bool
 	// Work is every place that holds work of the run.
 	Work marshal.UndeliveredWork
 	// Target is the branch the run would have delivered to; it is unchanged.
@@ -369,18 +367,17 @@ func (s *MarshalService) closeUndelivered(ctx context.Context, runID, superseded
 	if err = unfinishedMarshalOperation(run); err != nil {
 		return out, err
 	}
+	draftVersion := run.PlanVersion
+	if changing && run.PendingAmendment != nil {
+		// The run ends on the plan it was built from, where its work is found.
+		run.PlanVersion = run.PendingAmendment.SourcePlanVersion
+	}
 	out.Work = s.findUndeliveredWork(ctx, runID, run)
 	out.Integration = out.Work.Integration
 	out.Target = run.TargetRef
-	out.Merged = out.Integration != ""
 	reason := "the owner closed the run before delivery"
 	if run.Pause != nil {
 		reason = run.Pause.Reason
-	}
-	draftVersion := run.PlanVersion
-	if changing && run.PendingAmendment != nil {
-		// The run ends on the plan it was built from.
-		run.PlanVersion = run.PendingAmendment.SourcePlanVersion
 	}
 	run.State = marshal.Closed
 	run.Pause = nil
@@ -394,11 +391,11 @@ func (s *MarshalService) closeUndelivered(ctx context.Context, runID, superseded
 	if s.runtime != nil {
 		_, _ = s.runtime.CloseRunApprovals(ctx, runID, run, "marshal run closed without delivery", s.clock())
 	}
-	summary := "The owner closed the run without delivering."
+	summary := "The owner closed the run without delivering. "
 	if supersededBy != "" {
-		summary = "The run was closed without delivering because a new goal took its place."
+		summary = "The run was closed without delivering because a new goal took its place. "
 	}
-	summary += " " + out.Work.Sentences()
+	summary += out.Work.Sentences()
 	data := map[string]any{
 		"role": "owner", "reason": OwnerClosedReason, "summary": summary,
 		"detail": boundedRedacted(reason, runNoticeDetailLimit), "work_place": out.Work.Short(), "counted": false,

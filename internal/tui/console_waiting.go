@@ -1,0 +1,273 @@
+package tui
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
+)
+
+// What waits for the owner without being a decision card: a pause, the next
+// Manual step, and inbox lines that are answered somewhere else. The Console
+// shows them in the same queue as the decisions, so its count is what the
+// arrows reach.
+const (
+	waitsPause  = "pause"
+	waitsManual = "manual"
+	waitsNotice = "notice"
+
+	pauseContinueChoice = "pause.continue"
+	manualTurnChoice    = "manual.turn"
+)
+
+const (
+	whereDecide = "Ctrl+K, then decide, opens it."
+	whereManual = "Ctrl+K lists Build, Review, Merge and Return for each task."
+	whereChat   = "F11 opens the Marshal chat."
+	wherePause  = "Ctrl+K, then decide, shows every choice."
+)
+
+func whereReturn(task string) string {
+	return "No key here: Ctrl+K, then Return " + task + " for rework, or tell the Marshal to drop it."
+}
+
+// waitingIdentity binds a card to the exact words and revision it shows.
+func waitingIdentity(parts ...string) string {
+	sum := sha256.Sum256([]byte(strings.Join(parts, "\x00")))
+	return hex.EncodeToString(sum[:16])
+}
+
+func (q *attentionQueue) add(w *Workspace, card vm.Decision, where string) {
+	w.cleanAttentionCard(&card)
+	it := console.AttentionItem{Card: card, Where: w.redactedLabel(where)}
+	if q.has(it.ID()) {
+		return
+	}
+	q.decisions[it.ID()] = v2Decision{kind: card.Kind, key: card.Revision, card: card}
+	q.items = append(q.items, it)
+}
+
+func (q *attentionQueue) has(id console.AttentionID) bool {
+	_, ok := q.decisions[id]
+	return ok
+}
+
+// addWaiting appends what b says waits beside the decisions already queued,
+// and puts the item From you names first.
+func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
+	said := map[string]bool{}
+	first := -1
+	turn := in.manualTurn
+	if b.Paused != nil {
+		if z, ok := w.v2PauseFrom(in.now, in.panel, in.v); ok {
+			q.pause = z
+			card := vm.Decision{Kind: waitsPause, Revision: waitsPause + ":" + z.enter.binding,
+				Title: b.Paused.Title, Summary: b.Paused.Cause, ChangedNote: b.Paused.Will}
+			if b.Paused.Resets != "" {
+				card.Lines = append(card.Lines, vm.CardLine{Text: b.Paused.Resets, Tone: vm.ToneMuted})
+			}
+			for _, t := range b.Paused.Tasks {
+				if t.Kept != "" {
+					card.Lines = append(card.Lines, vm.CardLine{Label: t.Title, Text: t.Kept, Tone: vm.ToneMuted})
+				}
+			}
+			if turn != nil && turn.afterPause {
+				// The task's own build or merge settles this pause.
+				q.turn = *turn
+				card.Revision += ":" + w.manualTurnIdentity(in, turn)
+				card.Lines = append(card.Lines, vm.CardLine{Text: turn.ask()})
+				card.Choices = []vm.Choice{{ID: manualTurnChoice, Key: "y", Label: turn.label()}}
+			} else if label := pausePrimaryLabel(b.Paused.Actions); label != "" {
+				card.Choices = []vm.Choice{{ID: pauseContinueChoice, Key: "y", Label: label}}
+			}
+			if b.Decision == nil {
+				first = len(q.items)
+			}
+			q.add(w, card, wherePause)
+		}
+	}
+	if turn != nil {
+		said[homeAskLine(turn.ask())] = true
+		if turn.broken != "" {
+			said[homeAskLine(brokenAsk(turn.broken))] = true
+		}
+		if !turn.afterPause {
+			q.turn = *turn
+			card := vm.Decision{Kind: waitsManual, Revision: waitsManual + ":" + w.manualTurnIdentity(in, turn), Title: turn.ask()}
+			where := ""
+			if turn.broken != "" || turn.checkFailed != "" {
+				where = whereReturn(turn.task)
+			} else {
+				card.Choices = []vm.Choice{{ID: manualTurnChoice, Key: "y", Label: turn.label()}}
+			}
+			if first < 0 && b.Decision == nil && said[b.NowLine.FromYou] {
+				first = len(q.items)
+			}
+			q.add(w, card, where)
+		}
+	}
+	keys := map[string]bool{}
+	for _, d := range q.decisions {
+		keys[d.key] = true
+	}
+	plan := slices.ContainsFunc(q.items, func(it console.AttentionItem) bool { return it.Card.Kind == decisionPlan })
+	covered := map[string]bool{}
+	for _, item := range in.v.board.Inbox {
+		if plan && coveredByPlanCard(item) {
+			covered[v2RefInbox+item.Request.Key()] = true
+		}
+	}
+	notice := func(line, where string) {
+		if first < 0 && b.Decision == nil && line == b.NowLine.FromYou {
+			first = len(q.items)
+		}
+		said[line] = true
+		q.add(w, vm.Decision{Kind: waitsNotice, Revision: waitsNotice + ":" + waitingIdentity(line), Title: line}, where)
+	}
+	for i, line := range b.Inbox.Lines {
+		ref := ""
+		if i < len(b.Inbox.Refs) {
+			ref = b.Inbox.Refs[i]
+		}
+		switch {
+		case ref == "readiness":
+			notice(line, "")
+		case ref != "":
+			if key := w.inboxDecisionKey(ref); !covered[ref] && !keys[key] {
+				notice(line, whereDecide)
+			}
+		case !said[line]:
+			where := ""
+			if in.hasRun && !b.Inbox.Fallback {
+				where = whereManual
+			}
+			notice(line, where)
+		}
+	}
+	if from := strings.TrimSpace(b.NowLine.FromYou); from != "" && !b.NowLine.FromYouOK && b.Decision == nil && b.Paused == nil && !said[from] {
+		where := ""
+		if b.NowLine.ChatAsked {
+			where = whereChat
+		}
+		notice(from, where)
+	}
+	if b.Home.BlockedChatAside {
+		notice("send or clear your unsent text in the Marshal chat", whereChat)
+	}
+	if first > 0 {
+		it := q.items[first]
+		q.items = slices.Insert(slices.Delete(q.items, first, first+1), 0, it)
+	}
+}
+
+// manualTurnIdentity changes with the hand-in, the checked merge or the words
+// of the step, so an answer never runs a step the owner has not read.
+func (w *Workspace) manualTurnIdentity(in flowIn, t *manualTurn) string {
+	digest := ""
+	for _, task := range in.run.Tasks {
+		if task.PlanTaskID == t.task {
+			digest = app.TaskCommandDigest(task)
+		}
+	}
+	return waitingIdentity(t.runID, t.step, t.task, digest, strconv.Itoa(in.v.manualMerges[t.task].Attempt), t.ask())
+}
+
+// deferredCard restores a decision the owner set aside, without deciding it.
+func deferredCard(d v2Decision) v2Decision {
+	label := "Show delivery actions"
+	if d.kind == decisionPlan {
+		label = "Show plan approval"
+	}
+	d.deliveryDeferred = true
+	d.card.Actions = []vm.Key{{Key: "⏎/y", Label: label}}
+	return d
+}
+
+// submitWaiting runs the choices that share the Board's own handlers. Their
+// outcome is the Board's answer, shown above the prompt, and the card stays
+// until the Board says the step is settled.
+func (a *consoleAttention) submitWaiting(q attentionQueue, d v2Decision, choice vm.Choice) (console.AttentionResult, bool) {
+	w := a.w
+	switch choice.ID {
+	case manualTurnChoice, pauseContinueChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm":
+		if w.commandBusy.Load() {
+			return console.AttentionResult{Feedback: "A command is still running on the Board; try again when it finishes."}, true
+		}
+	}
+	switch choice.ID {
+	case manualTurnChoice:
+		turn := q.turn
+		w.runManualTurn(w.workers.context(), &turn)
+	case pauseContinueChoice:
+		w.runPauseAction("pause/continue", q.pause)
+	case "change.apply", "change.keep", "change.release":
+		if w.changeApplying() {
+			return console.AttentionResult{Feedback: "The change is being applied; wait for it to settle."}, true
+		}
+		w.clickChange(strings.TrimPrefix(choice.ID, "change."))
+	case "requirements.confirm":
+		if err := w.confirmRequirementsCard(d); err != nil {
+			return console.AttentionResult{Feedback: err.Error()}, true
+		}
+	case "architecture.open":
+		key := d.key
+		w.settleKey(a.event, func() {
+			if current, ok := w.attentionQueue().gate(key); ok {
+				w.openArchitectureGate(current)
+			}
+		})
+	case "card.choose":
+		if d.kind == decisionAsk {
+			return console.AttentionResult{}, false
+		}
+		if !w.clickOwnerRef(choice.Value) {
+			return console.AttentionResult{Feedback: "The Board did not take that choice now. Nothing was done."}, true
+		}
+	default:
+		return console.AttentionResult{}, false
+	}
+	w.requestRepaint()
+	return console.AttentionResult{}, true
+}
+
+func (q attentionQueue) gate(key string) (ownerGate, bool) {
+	for _, d := range q.decisions {
+		if d.kind == decisionArchitecture && d.key == key {
+			return d.gate, true
+		}
+	}
+	return ownerGate{}, false
+}
+
+// waitingAnswerNote is y or n on Home while the Console's card cannot take it.
+func (w *Workspace) waitingAnswerNote(kind string) bool {
+	c := w.homeConsoleStatus()
+	if c == nil {
+		return false
+	}
+	switch kind {
+	case "paused", "delivery", decisionRequirements, "manual":
+		note := "Nothing was done. Press the key the waiting card shows."
+		if c.panels != nil && c.panels.Open() {
+			note = "The waiting card is behind the open panel. Close it, then press the key the card shows."
+		}
+		w.setOutput(note, true)
+		return true
+	}
+	return false
+}
+
+func (w *Workspace) queueNow(boards []vm.Board) (flowIn, vm.Board) {
+	in := w.flowInputs()
+	in.now = time.Now()
+	if len(boards) > 0 {
+		return in, boards[0]
+	}
+	return in, w.boardV2()
+}

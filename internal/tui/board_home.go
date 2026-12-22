@@ -706,7 +706,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 			v.status = strings.ReplaceAll(v.status, "Ctrl+X", "Shift+X")
 		}
 	}
-	if c := w.homeConsoleStatus(); c != nil && v.quit == "" && v.inboxPrompt == "" &&
+	if c := w.mountedConsole(); c != nil && (v.quit == "" || c.focus != nil) && v.inboxPrompt == "" &&
 		(v.status == "" || c.focus != nil) {
 		if c.focus != nil {
 			c.keys = c.focus.keys && !w.composing()
@@ -1330,6 +1330,9 @@ func (w *Workspace) homeYesReady() bool {
 // Other steps keep their own confirmation or decision card.
 func (w *Workspace) homeYesKey(ctx context.Context, event KeyEvent) {
 	p := homePrimaryOf(w.boardV2(), w.homeIn())
+	if w.waitingAnswerNote(p.kind) {
+		return
+	}
 	if p.kind == "paused" {
 		w.reofferOwnerCard()
 		return

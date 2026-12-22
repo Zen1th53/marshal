@@ -104,6 +104,31 @@ func TestAttentionQueue(t *testing.T) {
 	}
 }
 
+// The key that asked keeps its question, and its pause starts over. Another
+// answer key cancels the question and stays with the card.
+func TestAttentionSameKeyKeepsQuestion(t *testing.T) {
+	h := newAttentionHarness()
+	arms := 0
+	h.hooks.Arm = func() { arms++ }
+	it := attentionHome()
+	h.show(it)
+	h.press("y", "y", "enter")
+	if arms != 2 || len(h.answers) != 1 || h.answers[0].Choice.Value != "allow" {
+		t.Fatalf("y twice: armed %d times, answers %v", arms, h.answers)
+	}
+	h = newAttentionHarness()
+	h.show(it)
+	h.press("y")
+	if !h.Handle(AttentionKey{Key: "n", Target: h.Target()}) {
+		t.Fatal("n left the card")
+	}
+	h.draw()
+	h.press("enter")
+	if len(h.answers) != 0 {
+		t.Fatalf("a cancelled question answered: %v", h.answers)
+	}
+}
+
 func TestAttentionStale(t *testing.T) {
 	for name, change := range map[string]func(*AttentionItem){
 		"same label": func(i *AttentionItem) {

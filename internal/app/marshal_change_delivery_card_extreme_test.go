@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/verification"
 )
 
 // The change arrives while the Deliver card is on the Board. The card goes,
@@ -19,6 +20,18 @@ func TestChangedPlanWithdrawsTheDeliveryCard(t *testing.T) {
 	r, local := deliveryOwner(t, s)
 	s.runtime = r
 	before := marshalGit(t, s.Repository, "rev-parse", "main")
+	d := addChangeTask(t, s.Model.(marshalFakeModel).draft, "c")
+	// A plan published during the final check stays where it is: the run
+	// takes it at the Deliver card.
+	checked, checking := s.Verify, make(chan DraftTarget, 8)
+	s.Verify = func(ctx context.Context, run marshal.Run, head string) (verification.Session, verification.Binding, error) {
+		target, err := s.PlanDraftTarget(ctx, "run", "", d)
+		if err != nil {
+			t.Error(err)
+		}
+		checking <- target
+		return checked(ctx, run, head)
+	}
 	ready, done := make(chan struct{}, 1), make(chan struct{})
 	var ended marshal.Run
 	var execErr error
@@ -38,8 +51,15 @@ func TestChangedPlanWithdrawsTheDeliveryCard(t *testing.T) {
 	case <-done:
 		t.Fatalf("the run ended before its Deliver card: %s %v", ended.State, execErr)
 	}
+	select {
+	case target := <-checking:
+		if target != DraftWaits {
+			t.Fatalf("a plan published during the final check is not kept waiting: %v", target)
+		}
+	default:
+		t.Fatal("the fixture ran no final check")
+	}
 	cards := r.PendingOwnerDeliveries()
-	d := addChangeTask(t, s.Model.(marshalFakeModel).draft, "c")
 	var run marshal.Run
 	var err error
 	// The card is announced a moment before the execution waits on it.

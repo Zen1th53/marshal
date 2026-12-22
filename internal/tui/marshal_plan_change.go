@@ -111,11 +111,7 @@ func (w *Workspace) afterDraftImported(ctx context.Context, m *marshalSession, s
 }
 
 func supersededRunLine(closed app.UndeliveredClose) string {
-	line := "The earlier run was closed without delivering: the new goal has its own run."
-	if closed.Merged {
-		line += " Its merged work stays on the branch " + closed.Integration + "."
-	}
-	return line
+	return "The earlier run was closed without delivering: the new goal has its own run. " + closed.Work.Sentences()
 }
 
 // olderOpenRun is an Auto run left open behind the session's closed one:
@@ -145,10 +141,6 @@ func (w *Workspace) closeOlderRun(ctx context.Context, m *marshalSession, servic
 	if !ended {
 		return "Nothing to close: the last run is already closed.", nil
 	}
-	reply := "The earlier run is closed without delivering; your branch was not changed."
-	if closed.Merged {
-		reply += " Its merged work stays on the branch " + closed.Integration + "."
-	}
 	w.requestRepaint()
-	return reply, nil
+	return "The earlier run is closed without delivering; your branch was not changed. " + closed.Work.Sentences(), nil
 }

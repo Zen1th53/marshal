@@ -14,7 +14,9 @@ import (
 type ThreadView struct {
 	Cols, Rows          int
 	ASCII, Light, Plain bool
-	Expanded            map[uint64]bool
+	// Asking hides the key hint while another question has the keyboard.
+	Asking   bool
+	Expanded map[uint64]bool
 }
 
 // ThreadScroll is the top visible source position. Its zero value follows

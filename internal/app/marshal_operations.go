@@ -55,6 +55,9 @@ func (s *MarshalService) beginOperation(ctx context.Context, runID string, run m
 	if err = s.save(ctx, runID, run, rev); err != nil {
 		return rev, err
 	}
+	if op.Kind == "launch" {
+		s.runtime.forgetWorkerResult(runID, op.TaskID)
+	}
 	return rev + 1, nil
 }
 
@@ -72,9 +75,13 @@ func (s *MarshalService) completeOperation(ctx context.Context, runID string, re
 	save := s.saveMarshalState
 	if op.Kind == "hand-in" && op.Event.Data["recording_retry"] == true {
 		save = s.saveCommandResult
+		s.addSavedWordsToRetry(ctx, runID, op)
 	}
 	if err := save(ctx, runID, next, rev, &op.Event, op.HandIn, op.Attempt); err != nil {
 		return err
+	}
+	if op.Kind == "hand-in" && op.HandIn != nil {
+		s.runtime.bindWorkerResult(runID, op.TaskID, op.Attempt, *op.HandIn)
 	}
 	return s.atLifecycleBoundary(op.Kind, "receipt")
 }
@@ -85,13 +92,14 @@ func (s *MarshalService) afterOperationEffect(op *marshal.LifecycleOperation) er
 	return nil
 }
 
-// recoverOperation observes effects; it never launches a worker, assembles a
-// hand-in, merges, or advances a target again. Uncertain effects are retained
-// for operator resolution rather than advertised as delivered.
+// recoverOperation observes effects; it never launches a worker, merges, or
+// advances a target again. Uncertain effects are retained for operator
+// resolution rather than advertised as delivered. When the run is resumed, the
+// saved result of a worker that had finished is handed in (collectSavedResults).
 func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run marshal.Run, rev int64) (marshal.Run, int64, error) {
 	op := run.Operation
 	if op == nil {
-		return run, rev, nil
+		return s.collectSavedResults(ctx, runID, run, rev)
 	}
 	s.announceSavedResults(ctx, runID, run)
 	request, _ := ctx.Value(activeManualAttemptKey{}).(string)
@@ -236,6 +244,18 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 				return run, rev, err
 			}
 		}
+		if !completed && s.interruptedResultSaved(ctx, runID, run, op) {
+			// The worker's result is on disk: the task stays dispatched and the
+			// next resume hands the work in.
+			if err := s.abandonOperationBecause(ctx, runID, op, "Marshal stopped while it recorded the finished worker's result; the saved result is used when the run continues"); err != nil {
+				return run, rev, err
+			}
+			reloaded, reloadedRev, err := s.load(ctx, runID)
+			if err != nil {
+				return run, rev, err
+			}
+			return s.collectSavedResults(ctx, runID, reloaded, reloadedRev)
+		}
 		if !completed {
 			head, err := gitMarshal(ctx, op.Dir, "rev-parse", "HEAD")
 			if err == nil {
@@ -337,6 +357,9 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 		record, err := s.Store.GetMarshalRun(ctx, s.ProjectID, runID)
 		if err == nil && op.Kind == "close" {
 			_ = s.cleanupDeliveredRun(ctx, runID, record.Value, op.Target)
+		}
+		if err == nil && op.Kind == "launch" {
+			return s.collectSavedResults(ctx, runID, record.Value, record.Revision)
 		}
 		return record.Value, record.Revision, err
 	}

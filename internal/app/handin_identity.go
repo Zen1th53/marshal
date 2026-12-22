@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
@@ -15,7 +14,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/redaction"
-	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // gitIdentityInstruction is what the owner runs so MARSHAL can commit a
@@ -154,31 +152,19 @@ func clearHandInRecordingPause(run *marshal.Run, taskID string) {
 }
 
 // retryManualHandIn records the exited worker's original checkout and uses
-// the normal hand-in validation and completion path.
+// the normal hand-in validation and completion path. What the worker said is
+// added from its saved output when the hand-in completes.
 func (s *MarshalService) retryManualHandIn(ctx context.Context, runID string, run marshal.Run, taskID string) (marshal.HandIn, error) {
 	t := run.Tasks[taskIndex(run, taskID)]
-	if t.QuarantinedRef != "" || t.StaleProcessExitUnverified || !marshalCommitPattern.MatchString(t.BaseCommit) {
-		return marshal.HandIn{}, errors.New("the kept work cannot be recorded because its original base could not be verified")
-	}
 	for _, slot := range run.Slots {
 		if slot.TaskID == taskID && slot.Active() {
 			return marshal.HandIn{}, errors.New("the worker must exit before Marshal can record its work")
 		}
 	}
-	dir := filepath.Join(s.Worktrees, taskArtifactID(runID, t))
-	kept, err := worktree.New(s.Repository, s.Worktrees).Inspect(ctx, dir)
-	if err != nil || kept.Branch != t.Branch {
-		return marshal.HandIn{}, errors.New("Marshal could not verify the kept task checkout on its original branch")
+	req, err := s.keptWorkRequest(ctx, runID, t)
+	if err != nil {
+		return marshal.HandIn{}, err
 	}
-	if _, err := gitMarshal(ctx, kept.Path, "merge-base", "--is-ancestor", t.BaseCommit, kept.HEAD); err != nil {
-		// A retained carry can still be merging the admitted base. Recording
-		// its resolution is the commit that makes the base an ancestor.
-		if worktree.PendingMergeHead(ctx, kept.Path) != t.BaseCommit {
-			return marshal.HandIn{}, errors.New("the kept task checkout no longer descends from the worker's original base")
-		}
-	}
-	modelName, _ := t.WorkerModelEffort()
-	req := driver.Request{RunID: runID, Task: t, Worktree: kept.Path, Model: modelName, SkipChecks: t.HandInChecksOmitted}
 	d := MarshalDispatch{Handle: driver.NewHandle(req), TaskID: taskID, Started: s.clock()}
 	return s.collectHandIn(ctx, runID, d, true)
 }
