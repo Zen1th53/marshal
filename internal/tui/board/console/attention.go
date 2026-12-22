@@ -153,6 +153,10 @@ func (a *Attention) selectItem(i int) {
 func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warning AttentionWarning, c AttentionController) {
 	old := a.current()
 	had := len(a.items) > 0
+	known := make(map[AttentionID]bool, len(a.items))
+	for _, it := range a.items {
+		known[it.ID()] = true
+	}
 	wasSent := a.sent[old.ID()]
 	answering := a.choice.ID != "" || a.input.WantsText()
 	a.warning, a.controller = warning, c
@@ -165,7 +169,10 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		}
 	}
 	i := a.find(old.ID())
-	if i < 0 || !had {
+	if i > 0 && old.chatKey() && !answering && !a.diff && !a.items[0].chatKey() && !known[a.items[0].ID()] {
+		// A new question does not arrive behind a card that asks nothing.
+		a.selectItem(0)
+	} else if i < 0 || !had {
 		a.selectItem(min(a.index, max(0, len(a.items)-1)))
 		// Say it only to an owner who was answering the old request.
 		if had && answering && !wasSent && old.Card.Revision != "" && !old.Card.AnswerPending {

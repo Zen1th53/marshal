@@ -355,3 +355,18 @@ func TestAttentionNextCardNeedsItsOwnEnter(t *testing.T) {
 		t.Fatalf("%+v", h.answers)
 	}
 }
+
+func TestNewQuestionComesBeforeAQuietCard(t *testing.T) {
+	h := newAttentionHarness()
+	quiet := AttentionItem{Card: vm.Decision{Kind: "finished", Revision: "finished:1", Title: "Done"}}
+	h.Sync([]AttentionItem{quiet}, time.Time{}, false, AttentionWarning{}, h.hooks)
+	h.Sync([]AttentionItem{attentionHome(), quiet}, time.Time{}, false, AttentionWarning{}, h.hooks)
+	if h.current().Card.Kind == "finished" {
+		t.Fatal("the new question is hidden behind the quiet card")
+	}
+	h.selectItem(1)
+	h.Sync([]AttentionItem{attentionHome(), quiet}, time.Time{}, false, AttentionWarning{}, h.hooks)
+	if h.current().Card.Kind != "finished" {
+		t.Fatal("the owner's own choice of card did not hold")
+	}
+}
