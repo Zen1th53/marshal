@@ -1,7 +1,10 @@
 package app
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -88,5 +91,24 @@ func TestManualAttemptReusedRequestGetsNewID(t *testing.T) {
 	_, _, _, err = r.startManualAttempt(ctx, "run", "task", "build", deadline)
 	if err == nil || !strings.Contains(err.Error(), "could not record the start") || strings.Contains(err.Error(), "sql:") {
 		t.Fatalf("expected a plain error when storage is unavailable, got %v", err)
+	}
+}
+
+// A stop that lands while a helper process runs kills it. That is still only
+// the owner's stop; a helper that failed by itself is not.
+func TestOnlyManualCancellationIncludesAKilledHelper(t *testing.T) {
+	killed := exec.Command("sh", "-c", "kill -9 $$").Run()
+	failed := exec.Command("sh", "-c", "exit 3").Run()
+	if killed == nil || failed == nil {
+		t.Fatalf("fixtures: killed %v, failed %v", killed, failed)
+	}
+	wrap := func(err error) error {
+		return fmt.Errorf("refresh: %w", errors.Join(err, context.Canceled))
+	}
+	if !onlyManualCancellation(wrap(killed)) {
+		t.Errorf("a helper killed by the stop reads as a failure: %v", killed)
+	}
+	if onlyManualCancellation(wrap(failed)) {
+		t.Errorf("a helper's own failure reads as the stop: %v", failed)
 	}
 }

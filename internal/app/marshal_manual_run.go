@@ -439,8 +439,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			var blocked *reviewStartError
 			if !errors.As(retErr, &blocked) {
-				reason := "could not run: " + reviewErrorText(retErr)
-				if cause := context.Cause(ctx); cause != nil {
+				reason := reviewCouldNotRun + reviewErrorText(retErr)
+				if cause := context.Cause(ctx); errors.Is(cause, ErrMarshalClosing) {
+					reason = reviewClosedReason
+				} else if cause != nil {
 					reason = reviewErrorText(cause)
 				}
 				blocked = reviewUnavailable("", reason, time.Time{}, retErr)
@@ -486,12 +488,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		return "", err
 	}
 	sequence, sequenced := ctx.Value(ownerSequenceTaskKey{}).(OwnerSequenceTask)
+	reviewed := false // another review accepted this hand-in while the order waited
 	if sequenced {
 		i := taskIndex(run, taskID)
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if i < 0 || !sequence.Matches(run, run.Tasks[i], stage) {
+		reviewed = i >= 0 && stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], sequence.Digest, sequence)
+		if i < 0 || !reviewed && !sequence.Matches(run, run.Tasks[i], stage) {
 			return "", fmt.Errorf("%w: the saved order's plan or task changed", model.ErrConflict)
 		}
 		if stage == "merge" && !sequence.DirectMerge {
@@ -510,7 +514,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		// is then bound to its own task: it stands when that task is still
 		// exactly as the owner saw it. Every save stays compare-and-swap.
 		i := taskIndex(run, taskID)
-		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 || TaskCommandDigest(run.Tasks[i]) != seen {
+		reviewed = i >= 0 && stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], seen, OwnerSequenceTask{Reviewer: ManualReviewProvider(ctx)})
+		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 || !reviewed && TaskCommandDigest(run.Tasks[i]) != seen {
 			return "", model.ErrConflict
 		}
 	}
@@ -691,7 +696,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			seen = TaskCommandDigest(run.Tasks[i])
 		}
 	}
-	if checkedMerge.Attempt == 0 {
+	if checkedMerge.Attempt == 0 && !reviewed {
 		if err := manualStageReady(run, stage, taskID); err != nil {
 			return "", err
 		}
@@ -910,7 +915,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 					return "", err
 				}
 				reasons := s.manualReviewReplyReasons(ctx, runID, taskID, handInAttempt, row.Value)
-				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, marshal.HandedIn, reasons), nil
+				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, task.State, reasons), nil
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 				return "", err
 			}
@@ -1024,13 +1029,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				}
 			}()
 		}
+		var acceptance *events.Event
 		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.HandedIn && marshal.ManualSafeguardsOptional {
 			// The owner's merge order is the acceptance: it is recorded as an
-			// acceptance without review, as accept-unreviewed records it.
+			// acceptance without review, as accept-unreviewed records it, once
+			// nothing refuses the merge.
 			task := &run.Tasks[i]
-			if err := marshal.SetTaskState(task, marshal.Accepted); err != nil {
-				return "", err
-			}
 			data := map[string]any{"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit, "accepted_by": ManualMergeAcceptance}
 			if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, 1+task.EvidenceAttemptBase+taskReturns(*task)); err == nil && s.isPrimaryReview(stored.Value) {
 				data["review_omitted"], data["review_advised"] = false, true
@@ -1043,11 +1047,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			if err != nil {
 				return "", err
 			}
-			if err := s.saveMarshalState(ctx, runID, run, rev, &event, nil, 0); err != nil {
-				return "", err
-			}
+			acceptance = &event
 		}
-		if err := s.merge(ctx, runID, taskID, checkedMerge, actor); err != nil {
+		if err := s.merge(ctx, runID, taskID, checkedMerge, actor, acceptance); err != nil {
 			var refused *MergeRefusedError
 			if errors.As(err, &refused) {
 				// Nothing changed: the hand-in is still a finished hand-in.
@@ -1529,7 +1531,10 @@ func (s *MarshalService) deliverMergedManual(ctx context.Context, runID, taskID,
 const (
 	ManualDeliveryNoFinalCheck = "Delivered."
 	ManualDeliveryCheckWarning = "Delivered without a passing final check: run your own checks on the delivered commit."
-	manualFinalCheckSetup      = "No final check is set: /marshal settings to add one."
+	// A delivery the owner ordered past a final check that had already ended.
+	manualDeliveryRefusedWarning = "Delivered although the final check did not accept the result: run your own checks on the delivered commit."
+	manualDeliveryStoppedWarning = "Delivered although the final check did not finish: run your own checks on the delivered commit."
+	manualFinalCheckSetup        = "No final check is set: /marshal settings to add one."
 	// Said after a merge whose task check passed: the run-wide final check is
 	// only an extra, named once in plain words.
 	manualTaskCheckPassedAtMerge = "Your check passed again at merge."
@@ -1542,6 +1547,12 @@ const (
 func ManualDeliveryNotice(ctx context.Context, st *store.Store, projectID, runID string, run marshal.Run) string {
 	if run.DeliveryKind != "manual_unverified" {
 		return ""
+	}
+	if o := run.DeliveredOverCheck; o != nil {
+		if o.Refused {
+			return manualDeliveryRefusedWarning
+		}
+		return manualDeliveryStoppedWarning
 	}
 	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && st != nil && runID != "" {
 		attempts, err := st.ManualAttempts(ctx, projectID, runID)
@@ -1605,6 +1616,16 @@ func (s *MarshalService) manualDeliveryReply(ctx context.Context, runID string, 
 	return s.manualDeliveryReplyChecked(ctx, runID, run, prefix, "")
 }
 
+// manualOverCheckText says how the final check had ended when the owner
+// delivered the run anyway.
+func manualOverCheckText(o marshal.FinalCheckOverride) string {
+	text := " You delivered it although the final check " + o.Words() + "."
+	for _, point := range o.Points {
+		text += " " + RedactApprovalText(point)
+	}
+	return text + " Run your project's own checks on the delivered commit."
+}
+
 func mergeReceiptCheck(task marshal.Task) string {
 	if task.MergeCheckSkipped {
 		return marshal.OwnerCheckNotRun
@@ -1641,7 +1662,9 @@ func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID s
 	if run.FinalCheckSkipped {
 		text += " " + skippedFinalTests
 	}
-	if notice == ManualDeliveryCheckWarning {
+	if o := run.DeliveredOverCheck; o != nil && notice != "" {
+		text += manualOverCheckText(*o)
+	} else if notice == ManualDeliveryCheckWarning {
 		text += " Marshal has no passing final check for this delivery. Marshal cannot run the final check after delivery: run your project's own checks on the delivered commit to verify it."
 	}
 	return text
