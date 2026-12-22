@@ -52,6 +52,8 @@ var (
 	// ErrMessageFileForbidden refuses a file that agents may not read: secrets,
 	// credentials, and the folders of Marshal and Git.
 	ErrMessageFileForbidden = errors.New("agents may not read this file")
+	// ErrMessageFileUnreadable means that the file is there but cannot be read.
+	ErrMessageFileUnreadable = errors.New("the file cannot be read")
 	// ErrMessageFileList means that Git could not list the files. There is no
 	// other list then, because it could hold files that Git ignores.
 	ErrMessageFileList = errors.New("Git could not list the project's files")
@@ -78,7 +80,8 @@ type MessageFile struct {
 }
 
 // MessageFileRefusal is a name in a message that Marshal does not follow. Err
-// matches ErrMessageFileOutside or ErrMessageFileForbidden.
+// matches ErrMessageFileOutside, ErrMessageFileForbidden or
+// ErrMessageFileUnreadable.
 type MessageFileRefusal struct {
 	Name string
 	Err  error
@@ -156,7 +159,8 @@ func (f *MessageFiles) Read(ctx context.Context, name string) (MessageFile, erro
 
 // Mentioned returns the files that a message names as @path, @"a path" or
 // @a\ path. A name that the project does not have stays plain text. What the
-// message may not include is returned as refused.
+// message may not include, or what cannot be read, is returned as refused: one
+// bad name does not hold back the message.
 func (f *MessageFiles) Mentioned(ctx context.Context, text string) ([]MessageFile, []MessageFileRefusal, error) {
 	var files []MessageFile
 	var refused []MessageFileRefusal
@@ -182,8 +186,13 @@ func (f *MessageFiles) Mentioned(ctx context.Context, text string) ([]MessageFil
 		case errors.Is(err, ErrMessageFileOutside), errors.Is(err, ErrMessageFileForbidden):
 			refused = append(refused, MessageFileRefusal{Name: name, Err: err})
 			continue
-		case err != nil:
+		case ctx.Err() != nil:
+			return nil, nil, ctx.Err()
+		case errors.Is(err, ErrMessageFileList):
 			return nil, nil, err
+		case err != nil:
+			refused = append(refused, MessageFileRefusal{Name: name, Err: ErrMessageFileUnreadable})
+			continue
 		}
 		if seen[file.Path] {
 			continue

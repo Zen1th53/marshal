@@ -359,6 +359,30 @@ func TestMessageFilesMentioned(t *testing.T) {
 	}
 }
 
+func TestMessageFilesMentionedSkipsWhatCannotBeRead(t *testing.T) {
+	root := t.TempDir()
+	putFile(t, root, "good.txt", "good")
+	putFile(t, root, "closed.txt", "closed")
+	if err := os.Chmod(filepath.Join(root, "closed.txt"), 0); err != nil {
+		t.Fatal(err)
+	}
+	putLink(t, root, "a", "b")
+	putLink(t, root, "b", "a")
+	files := messageFiles(t, root)
+	got, refused, err := files.Mentioned(context.Background(), "@a @closed.txt @good.txt")
+	if err != nil || !slices.Equal(got, []MessageFile{{Path: "good.txt", Text: "good"}}) {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if len(refused) != 2 || refused[0].Err != ErrMessageFileUnreadable || refused[1].Err != ErrMessageFileUnreadable {
+		t.Fatalf("refused %+v", refused)
+	}
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, _, err := files.Mentioned(stopped, "@good.txt"); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
 func TestMessageFilesMentionedIsBounded(t *testing.T) {
 	root := t.TempDir()
 	var small, large strings.Builder
