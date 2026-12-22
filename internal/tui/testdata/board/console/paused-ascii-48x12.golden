@@ -1,5 +1,5 @@
  Run  Preserve whitespace in exported text
- + plan + arch > build o review o deliver
+ + plan + arch * build o review o deliver
  Paused
    I found a trailing newline in the export.
    +- Paused ---------------------------------+

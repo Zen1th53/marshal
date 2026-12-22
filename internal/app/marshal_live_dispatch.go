@@ -1,6 +1,10 @@
 package app
 
-import "sync"
+import (
+	"sync"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+)
 
 // marshalLiveDispatches records the Marshal workers this process launched and
 // has not yet collected. A MarshalService is rebuilt per command, so the
@@ -33,4 +37,19 @@ func (s *MarshalService) clearDispatchLive(runID, taskID string) {
 func (s *MarshalService) dispatchLive(runID, taskID string) bool {
 	_, ok := s.liveDispatches().Load(s.marshalLiveKey(runID, taskID))
 	return ok
+}
+
+// collectingLaunch reports whether this process launched the worker of slot and
+// has not yet collected its result.
+func (s *MarshalService) collectingLaunch(runID string, slot marshal.WorkerSlot) bool {
+	live, ok := s.liveDispatches().Load(s.marshalLiveKey(runID, slot.TaskID))
+	if !ok {
+		return false
+	}
+	d, ok := live.(MarshalDispatch)
+	if !ok || d.Handle == nil {
+		return false
+	}
+	receipt, ok := d.Handle.LaunchReceipt()
+	return ok && receipt.Key == slot.LaunchKey
 }

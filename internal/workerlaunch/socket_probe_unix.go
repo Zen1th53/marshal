@@ -13,6 +13,8 @@ import (
 	"runtime"
 	"syscall"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 )
 
 const socketProbeArg = "__marshal_worker_socket_probe"
@@ -147,7 +149,11 @@ func probeSocketDirectory(ctx context.Context, root string) error {
 	if root == "" {
 		tempBase := ""
 		if len(filepath.Join(os.TempDir(), "worker-probe-0000000000", "broker.sock")) > maxOperatorSocketPath {
-			tempBase = "/tmp"
+			base, err := isolatedhome.Prepare("/tmp")
+			if err != nil {
+				return err
+			}
+			tempBase = base
 		}
 		directory, err := os.MkdirTemp(tempBase, "worker-probe-")
 		if err != nil {

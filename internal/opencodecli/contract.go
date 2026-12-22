@@ -1,7 +1,6 @@
 package opencodecli
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -181,11 +180,9 @@ func ProbeContract(ctx context.Context, binary string) (Contract, error) {
 		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		cmd := exec.CommandContext(cctx, binary, args...)
-		var out bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &out
 		cmd.Stdin = nil
-		err := workerlaunch.Run(cmd)
-		return out.String(), err
+		out, err := workerlaunch.ProbeCombinedOutput(cmd)
+		return string(out), err
 	}
 	rawVersion, err := run("--version")
 	if err != nil {

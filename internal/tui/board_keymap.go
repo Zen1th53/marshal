@@ -109,9 +109,6 @@ var boardKeymap = []boardKey{
 	{Group: "VIEWS", What: "Security and permission details", View: "Security", Class: KeyOpen, ID: "view.security", When: func(w *Workspace) bool { return w.boardVisible() && w.hasRun() && w.securitySrc() != nil }, Why: runViewOff("Security", "Security details are unavailable.")},
 	{Group: "VIEWS", What: "Open the classic transcript", Command: "/view classic", Class: KeyOpen, ID: "view.classic"},
 	{Group: "VIEWS", What: "Return from the classic transcript to the Board", Command: "/view board", Class: KeyOpen, ID: "view.from-classic", When: func(w *Workspace) bool { return !w.boardVisible() }, Why: reason("The Board is already open.")},
-	{Group: "VIEWS", What: "Show the active worker pane", Command: "/view worker", Class: KeyOpen, ID: "view.worker"},
-	{Group: "VIEWS", What: "Show the Board and worker side by side", Command: "/view side-by-side", Class: KeyOpen, ID: "view.split"},
-	{Group: "VIEWS", What: "Focus the Board pane", Command: "/view focus", Class: KeyOpen, ID: "view.focus"},
 	{Group: "VIEWS", What: "Use Marshal's native chat view", Command: "/view chat native", Class: KeyOpen, ID: "view.chat-native"},
 
 	// Home has five keys, the Core rows of the palette: Enter, w, s, Ctrl+X, q.

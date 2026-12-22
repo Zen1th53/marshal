@@ -24,7 +24,7 @@ globalThis.consoleMarks = (() => {
     ["done", "done"], ["complete", "done"], ["completed", "done"],
     ["failed", "failed"], ["refused", "failed"], ["timed out", "failed"],
     ["needs you", "needsYou"], ["needs-you", "needsYou"],
-    ["stopped", "stopped"], ["cancelled", "stopped"], ["canceled", "stopped"],
+    ["stopped", "stopped"], ["stopped by owner", "stopped"], ["cancelled", "stopped"], ["canceled", "stopped"],
     ["interrupted", "interrupted"]
   ]);
   const of = state => table[states.get(String(state ?? "").trim().toLowerCase()) || "unknown"];

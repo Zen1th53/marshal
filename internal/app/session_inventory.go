@@ -278,7 +278,7 @@ func readNativeHistory(ctx context.Context, provider, root string, add func(stri
 		defer cancel()
 		cmd := exec.CommandContext(childCtx, binary, "session", "list", "--format", "json", "--max-count", "100")
 		cmd.Dir = root
-		data, err := workerlaunch.Output(cmd)
+		data, err := workerlaunch.ProbeOutput(cmd)
 		if err != nil {
 			return errors.Join(indexErr, err)
 		}

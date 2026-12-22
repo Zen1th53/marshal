@@ -230,7 +230,22 @@ func (c *clientChat) drawn(r control.JournalRecord) []chattransport.Event {
 	default:
 		return nil
 	}
+	if e.Text == "" {
+		e.Text = unsaidEnding(e)
+	}
 	return []chattransport.Event{e}
+}
+
+// unsaidEnding says what happened when the journal has no words for it: it keeps
+// none of an ended process or of a provider's error.
+func unsaidEnding(e chattransport.Event) string {
+	switch {
+	case e.Kind == chattransport.EventExit:
+		return "The provider process ended"
+	case e.Kind == chattransport.EventError, e.Kind == chattransport.EventResult && e.IsError:
+		return "The provider reported an error"
+	}
+	return ""
 }
 
 var (

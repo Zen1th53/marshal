@@ -164,6 +164,20 @@ func TestCloseRecoveryKillPoints(t *testing.T) {
 							t.Fatal("receipt does not bind delivered head")
 						}
 					}
+					if applied {
+						return
+					}
+					// Nothing moved, so the finished work is delivered by continuing.
+					if run, err := s.Resume(t.Context(), "run"); err != nil || run.State != marshal.Verifying {
+						t.Fatalf("continue after an unapplied close = %s, %v", run.State, err)
+					}
+					s.AfterLifecycleEffect = nil
+					if err := deliverAsOwner(t, s, "run"); err != nil {
+						t.Fatalf("second delivery: %v", err)
+					}
+					if run := loadRun(t, s); run.State != marshal.Closed || marshalGit(t, repo, "rev-parse", "refs/heads/main") != head {
+						t.Fatalf("not delivered: %+v", run)
+					}
 				})
 			}
 		}
