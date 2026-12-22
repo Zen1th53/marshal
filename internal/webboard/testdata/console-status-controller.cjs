@@ -193,9 +193,11 @@ async function run() {
   assert.equal(local.cards[0].attrs['aria-pressed'], 'true');
   local.cards[3].click();
   const f = ro.board.frame;
-  ro.board.receive({ ...f, marshal: { weeklyPct: 0, weeklyResets: [] } });
+  const status = limits => ({ ...f, console: { ...f.console, status: { limits } } });
+  ro.board.receive(status({ full: 'wk 100% used', medium: 'wk 100% used', short: 'wk 100% used' }));
   assert.match(local.line.children.find(el => el.dataset.id === 'limits').attrs['aria-label'], /100% used/);
-  ro.board.receive({ ...f, marshal: { weeklyPct: -1, limit5hPct: -1 } });
+  // Percentages alone are not drawn: the Board sends the text, or nothing.
+  ro.board.receive({ ...status(undefined), marshal: { weeklyPct: 0, limit5hPct: 0 } });
   assert.ok(!local.line.children.some(el => el.dataset.id === 'limits'));
   ro.board.receive({ ...f, settingsActions: {} });
   assert.equal(ro.trigger.hidden, true);
