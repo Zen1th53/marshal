@@ -49,6 +49,10 @@ type changeCard struct {
 	// held set (already dispatched or beyond): they finish first.
 	notStarted int
 	running    int
+	// ids are the affected plan tasks and counted what they were doing when
+	// the hold applied; the card reads their state again from the run.
+	ids     []string
+	counted heldTally
 	// applying is set once the owner presses Enter: the card shows
 	// "Applying your change…" while the change is applied. timedOut replaces
 	// it when the run could not be paused within the budget.
@@ -189,14 +193,14 @@ func (m *marshalSession) notifyHoldLocked() {
 // holdTasks validates ids against the run as stored and adds them to the
 // held set for runID, replacing any set left over from another run, all under
 // holdMu so no dispatch claim can slip between the count and the hold. It
-// returns how many held tasks had not started (and are now paused) and how
-// many were running or past it, or the first ID that is not in the run.
-func (m *marshalSession) holdTasks(runID string, ids []string, pin bool, load func() (marshal.Run, bool)) (notStarted, running int, unknown string, ok bool) {
+// returns what the held tasks were doing (the ones not started are now
+// paused), or the first ID that is not in the run.
+func (m *marshalSession) holdTasks(runID string, ids []string, pin bool, load func() (marshal.Run, bool)) (counted heldTally, unknown string, ok bool) {
 	m.holdMu.Lock()
 	defer m.holdMu.Unlock()
 	run, found := load()
 	if !found {
-		return 0, 0, "", false
+		return heldTally{}, "", false
 	}
 	state := map[string]marshal.TaskState{}
 	for _, t := range run.Tasks {
@@ -205,7 +209,7 @@ func (m *marshalSession) holdTasks(runID string, ids []string, pin bool, load fu
 	held := map[string]bool{}
 	for _, id := range ids {
 		if _, exists := state[id]; !exists {
-			return 0, 0, id, false
+			return heldTally{}, id, false
 		}
 		held[id] = true
 	}
@@ -215,11 +219,7 @@ func (m *marshalSession) holdTasks(runID string, ids []string, pin bool, load fu
 		m.pinned = nil
 	}
 	for id := range held {
-		if taskNotStarted(state[id]) && m.launching[runID+"\x00"+id] == 0 {
-			notStarted++
-		} else {
-			running++
-		}
+		counted.add(state[id], taskNotStarted(state[id]) && m.launching[runID+"\x00"+id] > 0)
 		m.held[id] = true
 		if pin {
 			if m.pinned == nil {
@@ -230,7 +230,7 @@ func (m *marshalSession) holdTasks(runID string, ids []string, pin bool, load fu
 	}
 	m.saveHoldsLocked()
 	m.notifyHoldLocked()
-	return notStarted, running, "", true
+	return counted, "", true
 }
 
 // releaseTasks drops ids from the held set, pinned or not.
@@ -387,7 +387,7 @@ func (w *Workspace) applyHold(p marshalProposal) {
 	// dispatch will do: a task whose launch is already claimed counts as
 	// running, and every task counted as paused is refused by dispatch.
 	pin := p.until == "release"
-	notStarted, running, unknown, ok := m.holdTasks(runID, ids, pin, func() (marshal.Run, bool) {
+	counted, unknown, ok := m.holdTasks(runID, ids, pin, func() (marshal.Run, bool) {
 		_, id, run, ok := w.currentMarshalRun()
 		return run, ok && id == runID
 	})
@@ -405,36 +405,21 @@ func (w *Workspace) applyHold(p marshalProposal) {
 	case !pin:
 		// A change: its card replaces an owner-hold card, whose tasks stay
 		// held and reappear once the change is answered.
-		w.change.card = &changeCard{runID: runID, notStarted: notStarted, running: running, at: time.Now()}
+		w.change.card = &changeCard{runID: runID, notStarted: counted.notStarted, running: counted.running, ids: slices.Compact(slices.Sorted(slices.Values(ids))), counted: counted, at: time.Now()}
 	case c == nil || c.ownerHold():
 		w.change.card = &changeCard{runID: runID, held: m.pinnedIDs(), at: time.Now()}
 	}
 	// An owner's hold arriving while a change card is open leaves that card:
 	// the hold is in force and shows once the change is answered.
 	w.change.mu.Unlock()
-	headline := changeHoldHeadline(notStarted, running)
+	headline := changeHoldHeadline(counted)
 	if pin {
 		headline = ownerHoldHeadline(ids)
 	}
 	w.RecordActivity(headline)
 	w.resolveChangeProposal(p, "applied")
-	w.holdNotice("hold applied", holdAppliedNotice(ids, notStarted, running, pin), runID)
+	w.holdNotice("hold applied", holdAppliedNotice(ids, counted, pin), runID)
 	w.requestRepaint()
-}
-
-// holdAppliedNotice is the Marshal's inbox receipt for an applied hold.
-func holdAppliedNotice(ids []string, notStarted, running int, pin bool) string {
-	text := "Held: " + strings.Join(ids, ", ") + ". "
-	if notStarted > 0 {
-		text += fmt.Sprintf("%d not started and will not be dispatched while held. ", notStarted)
-	}
-	if running > 0 {
-		text += fmt.Sprintf("%d already running or past dispatch; a hold does not stop it. ", running)
-	}
-	if pin {
-		return text + "This is the owner's hold: it stays until a release proposal or the owner's [x] release on the Board; no change answer and no amendment releases it."
-	}
-	return text + "The Board asks the owner: [Enter] apply this change or [k] keep the current goal. For a hold with no goal change, send the hold with \"until\":\"release\"."
 }
 
 // holdNotice writes one runtime line to the Marshal's inbox.
@@ -902,34 +887,6 @@ func waitUntilFalse(cond func() bool, poll, timeout time.Duration) bool {
 		time.Sleep(poll)
 	}
 	return true
-}
-
-// changeHoldHeadline is the card's first line: how many tasks the hold paused,
-// and whether any affected task is already running and will finish first. It
-// is written by the runtime from the counts it verified, never by the model.
-func changeHoldHeadline(notStarted, running int) string {
-	if notStarted == 0 {
-		return "The affected tasks are already running; they will finish first."
-	}
-	msg := fmt.Sprintf("I paused %d affected %s.", notStarted, changePlural(notStarted, "task", "tasks"))
-	if running > 0 {
-		msg += fmt.Sprintf(" %d %s already running and will finish first.", running, changeIsAre(running))
-	}
-	return msg
-}
-
-func changePlural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
-func changeIsAre(n int) string {
-	if n == 1 {
-		return "is"
-	}
-	return "are"
 }
 
 // changeButton is one action on the change card.

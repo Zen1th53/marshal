@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // The owner cards as Board v2 decision cards: the changed-files guard, the
@@ -78,7 +79,7 @@ func (w *Workspace) v2OwnerCards() []v2Decision {
 		case decisionRequirements:
 			out = append(out, requirementsDecision(*req, enter))
 		case decisionChange:
-			out = append(out, changeDecision(*change, enter))
+			out = append(out, changeDecision(*change, w.changeRun(change.runID), enter))
 		}
 	}
 	return out
@@ -207,9 +208,17 @@ func requirementsDecision(c reqCard, enter string) v2Decision {
 	return d
 }
 
+// changeRun is the run on the panel when it is the change card's run.
+func (w *Workspace) changeRun(runID string) *marshal.Run {
+	if p := w.marshalPanel(); p != nil && p.RunID == runID && p.run.PlanID != "" {
+		return &p.run
+	}
+	return nil
+}
+
 // changeDecision is the owner's mid-run change: what the hold paused, apply
 // it or keep the current goal; or the owner's own hold and its release.
-func changeDecision(c changeCard, enter string) v2Decision {
+func changeDecision(c changeCard, run *marshal.Run, enter string) v2Decision {
 	d := v2Decision{kind: decisionChange, key: ownerCardKey(decisionChange, c.runID+":", c.at), card: vm.Decision{Kind: decisionChange}}
 	switch {
 	case c.ownerHold():
@@ -226,8 +235,8 @@ func changeDecision(c changeCard, enter string) v2Decision {
 		d.card.Summary = "Applying your change…"
 	default:
 		d.card.Title = "Change · apply it or keep the current goal"
-		d.card.Summary = changeHoldHeadline(c.notStarted, c.running)
-		d.card.Lines = []vm.CardLine{{Text: "Apply tells the Marshal to amend the plan for your change; keep releases the paused tasks and the run goes on as planned.", Tone: vm.ToneMuted}}
+		d.card.Summary = changeHoldHeadline(c.tally(run))
+		d.card.Lines = []vm.CardLine{{Text: changeChoiceLine(c.tally(run)), Tone: vm.ToneMuted}}
 		d.setActions(ownerAction{enter, "apply this change", "change:apply"}, ownerAction{"k", "keep the current goal", "change:keep"})
 	}
 	return d

@@ -60,6 +60,10 @@ func (w *Workspace) marshalCloseTriage(ctx context.Context, m *marshalSession, s
 	run := record.Value
 	switch run.State {
 	case marshal.Closed:
+		if older, _, open := w.olderOpenRun(ctx, service, runID); open {
+			reply, err := w.closeOlderRun(ctx, m, service, older, runID)
+			return reply, true, err
+		}
 		m.disarmClose()
 		if w.nextGoalStarted() {
 			// The last run is closed and the owner's next goal is being
@@ -69,6 +73,17 @@ func (w *Workspace) marshalCloseTriage(ctx context.Context, m *marshalSession, s
 		return "Nothing to close: the last run is already closed.", true, nil
 	case marshal.Drafting:
 		m.disarmClose()
+		if run.AmendmentPendingResume {
+			// Work was already done: only its changed plan is not approved.
+			if err := m.busyErrorIfBusy("close"); err != nil {
+				return "", true, err
+			}
+			reply, err := w.marshalCloseUndelivered(ctx, m, service, runID, provider)
+			if c := w.currentChange(); err == nil && c != nil && c.runID == runID {
+				w.releaseChange()
+			}
+			return reply, true, err
+		}
 		return w.nothingStartedLine(), true, nil
 	}
 	if w.executionClient != nil {
