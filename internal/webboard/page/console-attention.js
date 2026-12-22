@@ -17,6 +17,8 @@
 export function createAttention(root, controller) {
   const doc = root.ownerDocument;
   let current;
+  let first, at = ""; // the card's own key, and the other waiting row in view
+  let move = null;    // steps from the row in view to another one
   const notice = element("p", "ca-warning");
   notice.setAttribute("role", "status");
   const slot = element("div", "ca-slot");
@@ -37,13 +39,26 @@ export function createAttention(root, controller) {
     const attention = projection?.attention;
     if (!attention) {
       if (projection) arrived(doc, frame, null);
-      current = null;
+      current = move = null;
+      at = "";
       slot.replaceChildren();
       return;
     }
-    const model = selection(frame, attention.kind, review, controller);
-    arrived(doc, frame, model);
-    const count = attention.remaining > 0 ? "1 of " + (attention.remaining + 1) : "";
+    const primary = selection(frame, attention.kind, review, controller);
+    arrived(doc, frame, primary);
+    const rows = [primary.key, ...others(frame, attention, primary)];
+    // Another card takes the first place, and the view goes back to it.
+    if (first !== primary.key) at = "";
+    first = primary.key;
+    const place = at ? Math.max(0, rows.indexOf(at, 1)) : 0;
+    if (!place) at = "";
+    const model = place ? waitingRow(frame, at, controller) : primary;
+    const count = rows.length > 1 ? place + 1 + " of " + rows.length : "";
+    move = step => {
+      const to = (place + step + rows.length) % rows.length;
+      at = to ? rows[to] : "";
+      update(frame, {review, warning});
+    };
     // A token rotation alone is not resolution. Keep the same editor, selection
     // and scroll position. Invalidate a partially typed shortcut on rotation.
     if (current && current.identity === model.identity) {
@@ -68,7 +83,17 @@ export function createAttention(root, controller) {
     card.setAttribute("aria-label", model.title);
     const head = element("div", "ca-head");
     const count = element("span", "ca-count");
-    head.append(element("h2", "", model.title), count);
+    const nav = element("div", "ca-nav");
+    nav.setAttribute("role", "group");
+    nav.setAttribute("aria-label", "What waits on you");
+    const [back, onward] = [["Previous", "‹", -1], ["Next", "›", 1]].map(([label, sign, step]) => {
+      const b = element("button", "", sign);
+      b.type = "button";
+      b.setAttribute("aria-label", label);
+      b.onclick = () => { if (live() && go(step)) current.nav(step).focus(); };
+      return b;
+    });
+    head.append(element("h2", "", model.title), nav);
     const facts = element("div", "ca-facts");
     for (const line of model.lines) if (line) facts.append(element("p", "", line));
     if (model.lines.length) facts.tabIndex = 0;
@@ -86,6 +111,18 @@ export function createAttention(root, controller) {
     function disarm() {
       if (armed) message("");
       armed = null;
+    }
+    // go shows another waiting row. It answers nothing. A request on its way
+    // and a note being written keep their card.
+    function go(step) {
+      if (!nav.firstChild || pending) return false;
+      if (editor?.input?.value) {
+        message("Send or cancel your note first.");
+        return false;
+      }
+      disarm();
+      move(step);
+      return true;
     }
     function disableActions(value) {
       for (const control of actions.children) {
@@ -108,6 +145,8 @@ export function createAttention(root, controller) {
       });
       frame = next;
       count.textContent = remaining;
+      if (!remaining) nav.replaceChildren();
+      else if (!nav.firstChild) nav.append(back, count, onward);
     }
     function button(parent, label, run, primary = false) {
       const b = element("button", primary ? "ca-primary" : "", label);
@@ -359,6 +398,13 @@ export function createAttention(root, controller) {
         else closeDiff();
         return;
       }
+      if (e.target === card && (e.key === "ArrowLeft" || e.key === "ArrowRight") && nav.firstChild &&
+          !e.isComposing && !e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (go(e.key === "ArrowLeft" ? -1 : 1)) current.card.focus();
+        return;
+      }
       if (e.target !== card || doc.activeElement !== card || e.repeat || e.isComposing || e.metaKey || e.altKey || e.shiftKey || e.ctrlKey ||
           pending || locked || editor || loading || performance.now() < readyAt) {
         disarm();
@@ -384,12 +430,12 @@ export function createAttention(root, controller) {
       }
     };
     drawActions();
-    return {card, identity: model.identity, refresh};
+    return {card, identity: model.identity, refresh, nav: step => step < 0 ? back : onward};
   }
 
   return {update, destroy() {
     if (front === show) front = null;
-    current = null;
+    current = move = null;
     root.replaceChildren();
   }};
 }
@@ -497,6 +543,52 @@ export function mountNotify(menu) {
   menu.insertBefore(control, menu.lastElementChild);
 }
 
+// others lists the waiting rows behind the card, in the Board's order. The
+// Board counts what waits but does not say which row is the card's own. When
+// the rows do not add up to its count, there is nothing safe to step through.
+function others(f, attention, model) {
+  const rows = (f.inbox?.lines || []).slice(), left = attention.remaining;
+  if (!(left > 0) || new Set(rows).size !== rows.length || rows.some(row => !row)) return [];
+  if (attention.kind === "inbox") rows.shift();
+  else if (rows.length === left + 1) {
+    const said = [f.nowLine?.fromYou, model.title, ...model.lines].filter(Boolean);
+    const own = rows.filter(row => said.some(text => row === text || row.endsWith(" " + text)));
+    if (own.length !== 1) return [];
+    rows.splice(rows.indexOf(own[0]), 1);
+  }
+  return rows.length === left ? rows : [];
+}
+
+// The terminal says what to type for the merge. Here it is a button, and
+// without the action the sentence stands without the instruction.
+function mergeOffer(f, words, runId, controller) {
+  const typed = / · say “merge ([^”]+)” in chat/.exec(words);
+  const task = (typed || /^(\S+) waits for your merge(?: ·|$)/.exec(words))?.[1];
+  const caps = task && controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
+    c.token && c.op === "manual/merge" && c.target.kind === "run" && c.taskId === task &&
+    c.runId === c.target.id && (!runId || c.runId === runId)) : [];
+  return {line: typed ? words.replace(typed[0], "") : words, task, cap: caps.length === 1 ? caps[0] : null};
+}
+
+// waitingRow is another row in the card's place: its words, and only the
+// actions the Board offers for exactly that row. The card's review evidence
+// and its answers belong to the card and are never shown here.
+function waitingRow(f, line, controller) {
+  const actions = [], offer = mergeOffer(f, line, "", controller);
+  const id = f.inbox.open?.[f.inbox.lines.indexOf(line)], name = "choice:card/open/" + id;
+  if (id && f.act?.tokens[name] && controller.openInbox) {
+    actions.push({name, label: "Inspect request", run: shown => controller.openInbox(id, shown)});
+  }
+  if (offer.cap) {
+    actions.push({cap: offer.cap, label: "Merge " + offer.task, edit: false,
+      run: (shown, payload, trigger) => controller.work(offer.cap, payload, trigger, shown)});
+  }
+  const title = "Also waiting on you";
+  const identity = JSON.stringify(["row", f.act?.card, line,
+    actions.map(a => [a.name, a.label, a.cap && {...a.cap, token: undefined}])]);
+  return {identity, title, lines: [offer.line], editable: [], actions};
+}
+
 // Project only the selected detail. In particular, a saved answer can still
 // occupy frame.decision while attention points elsewhere.
 function selection(f, kind, review, controller) {
@@ -568,23 +660,24 @@ function selection(f, kind, review, controller) {
     }
   } else if (kind === "inbox") {
     subject = f.inbox?.open?.[0];
-    lines.push(f.inbox?.lines?.[0] || f.inbox?.next);
+    const offer = mergeOffer(f, f.inbox?.lines?.[0] || f.inbox?.next || "", f.console.attention.runId, controller);
+    lines.push(offer.line);
+    if (offer.cap) work(offer.cap, "Merge " + offer.task, false);
     const name = "choice:card/open/" + subject;
     if (subject && tokens[name] && controller.openInbox) {
       actions.push({name, label: "Inspect request", run: shown => controller.openInbox(subject, shown)});
     }
   } else if (kind === "chat" || kind === "owner") {
     const words = kind === "chat" && f.nowLine?.chatPrompt || f.nowLine?.fromYou || f.waiting?.label || "";
-    // The terminal says what to type for the merge. Here it is a button, and
-    // without the action the sentence stands without the instruction.
-    const typed = / · say “merge ([^”]+)” in chat/.exec(words);
-    lines.push(typed ? words.replace(typed[0], "") : words);
-    if (typed) {
-      const {runId} = f.console.attention;
-      const merges = caps.filter(c => c.op === "manual/merge" && c.target.kind === "run" &&
-        c.taskId === typed[1] && c.runId === c.target.id && (!runId || c.runId === runId));
-      if (merges.length === 1) work(merges[0], "Merge " + typed[1], false);
-    }
+    const offer = mergeOffer(f, words, f.console.attention.runId, controller);
+    lines.push(offer.line);
+    if (offer.cap) work(offer.cap, "Merge " + offer.task, false);
+  }
+
+  // An inspected request took the place of the card that was here.
+  const back = "choice:card/primary/";
+  if (f.inbox?.inspecting && tokens[back] && controller.openFirst) {
+    actions.push({name: back, label: "Back to the first card", run: shown => controller.openFirst(shown)});
   }
 
   // What makes it another card for a notice: not its tokens, its review or

@@ -58,7 +58,8 @@ export function mountConsoleAttention(slot, board) {
     cardButtons: board.cardButtons,
     decide, pause,
     dismiss: shown => request(shown, "card/dismiss", ""),
-    openInbox: (id, shown) => request(shown, "card/open", id)
+    openInbox: (id, shown) => request(shown, "card/open", id),
+    openFirst: shown => request(shown, "card/primary", "")
   };
   if (board.newWorkRequest && board.previewSetting && board.settingReceipt) controller.work = work;
   const view = createAttention(root, controller);

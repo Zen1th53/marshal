@@ -20,6 +20,7 @@ function page(hash = "#console", legacy = false) {
   const frame = {v: 1, top: {project: "sample", state: "Waiting"}, nowLine: {},
     console: {mode: "auto", attention: {kind: "decision", remaining: 1}},
     act: {card: "card", tokens: {[choice]: "first"}},
+    inbox: {open: ["", ""], lines: ["Review plan", "order-2 waits for your merge"]},
     decision: {title: "Review plan", revision: "rev", plan: {id: "P", version: 1, digest: "plan"},
       choices: [{id: "from-you.decide", value: "allow", label: "Approve"}]},
     settingsActions: {projectId: "sample", capabilities: []}};
@@ -91,7 +92,7 @@ test("only the opt-in route mounts, using the current frame after import", async
   p.go("#home");
   await p.ready();
   assert.ok(!p.slot.firstChild);
-  p.frame.decision.title = "Updated";
+  p.frame.decision.title = p.frame.inbox.lines[0] = "Updated";
   p.show();
   p.go("#console");
   assert.match(p.slot.textContent, /Updated.*1 of 2/);
@@ -125,6 +126,7 @@ test("plain Enter is inert, double activation spends only the latest choice toke
   card.key("y");
   p.frame.act.tokens[choice] = "latest";
   p.frame.console.attention.remaining = 3;
+  p.frame.inbox.lines.push("order-3 waits for your merge", "check the requirements");
   p.show();
   assert.equal(p.card(), card);
   assert.match(card.textContent, /1 of 4/);
@@ -186,12 +188,125 @@ function linked(kind = "owner") {
   const p = page();
   if (kind !== "decision") delete p.frame.decision;
   p.frame.nowLine.fromYou = "Review T1";
+  p.frame.inbox = {lines: []};
   p.frame.console.attention = {kind, runId: "run", taskId: "T1", attemptId: "one", resultId: result};
   p.frame.settingsActions.capabilities.push({op: "task/accept", target: {kind: "task", id: "T1"},
     runId: "run", attemptId: "one", revision: 2, token: "accept"});
   p.env.read = () => reply(evidence("Checked work"));
   return p;
 }
+
+// Four rows wait in Manual, as the Board lists them.
+function queue() {
+  const p = page();
+  delete p.frame.decision;
+  p.frame.console = {mode: "manual", run: "needs-you", attention: {kind: "inbox", remaining: 3, runId: "R1"}};
+  p.frame.inbox = {open: ["", "", "ask-1", ""], lines: ["order-1 waits for your merge", "order-2 waits for your merge",
+    "check the requirements", "order-4: its check did not run"]};
+  p.frame.act.tokens = {"choice:card/open/ask-1": "open-token"};
+  const merge = {op: "manual/merge", target: {kind: "run", id: "R1"}, runId: "R1", revision: 3};
+  p.frame.settingsActions.capabilities = ["order-1", "order-2"].map(taskId => ({...merge, taskId, attemptId: "attempt-" + taskId, token: "merge-" + taskId}));
+  p.env.read = () => reply({}, 404);
+  p.move = label => p.slot.all("button").find(b => b.getAttribute("aria-label") === label).click();
+  p.labels = () => p.slot.querySelector(".ca-actions").children.map(b => b.textContent).join();
+  return p;
+}
+
+test("every counted row can be reached, by button and by key, with its own actions only", async () => {
+  const p = queue();
+  p.show();
+  await p.ready();
+  assert.match(p.card().textContent, /order-1 waits for your merge/);
+  assert.match(p.card().textContent, /1 of 4/);
+  assert.equal(p.labels(), "Merge order-1");
+  p.move("Next");
+  assert.match(p.card().textContent, /2 of 4/);
+  assert.match(p.card().textContent, /order-2 waits for your merge/);
+  assert.doesNotMatch(p.card().textContent, /order-1/);
+  assert.equal(p.labels(), "Merge order-2");
+  assert.equal(p.env.document.activeElement.getAttribute("aria-label"), "Next");
+  p.card().focus();
+  p.card().key("ArrowRight");
+  assert.match(p.card().textContent, /3 of 4/);
+  assert.match(p.card().textContent, /check the requirements/);
+  assert.equal(p.labels(), "Inspect request");
+  assert.equal(p.env.document.activeElement, p.card());
+  // A frame with fresh tokens keeps the place.
+  const card = p.card();
+  p.frame.act.tokens = {"choice:card/open/ask-1": "newer"};
+  p.show();
+  assert.equal(p.card(), card);
+  p.card().key("ArrowRight");
+  assert.match(p.card().textContent, /order-4: its check did not run/);
+  assert.equal(p.labels(), "");
+  p.move("Next");
+  assert.match(p.card().textContent, /1 of 4/);
+  p.move("Previous");
+  assert.match(p.card().textContent, /4 of 4/);
+  assert.deepEqual(p.posts, [], "stepping sent something");
+  // The first row was answered: the view returns to the card itself.
+  p.frame.inbox.lines.shift();
+  p.frame.inbox.open.shift();
+  p.frame.console.attention.remaining = 2;
+  p.show();
+  assert.match(p.card().textContent, /order-2 waits for your merge/);
+  assert.match(p.card().textContent, /1 of 3/);
+});
+
+test("a row's action names its own task and request", async () => {
+  const p = queue();
+  p.env.post = body => reply(body.preview ? {confirmation: {nonce: "n"}} : {status: "done", text: "Opened."});
+  p.show();
+  await p.ready();
+  p.move("Next");
+  await p.ready();
+  p.button("Merge order-2").click();
+  await settle();
+  assert.deepEqual([p.posts[0].op, p.posts[0].attemptId, p.posts[0].token, p.posts[0].preview], ["manual/merge", "attempt-order-2", "merge-order-2", true]);
+  // The question stays with its row until it is answered.
+  p.move("Next");
+  assert.match(p.card().textContent, /order-2/);
+  p.button("Cancel").click();
+  await settle();
+  p.move("Next");
+  await p.ready();
+  p.button("Inspect request").click();
+  await settle();
+  const {choice, value, token} = p.posts.at(-1);
+  assert.deepEqual([choice, value, token], ["card/open", "ask-1", "open-token"]);
+});
+
+test("a count that cannot be stepped through is not shown", async () => {
+  for (const [lines, remaining] of [[["Review plan"], 3], [[], 1], [["a", "b"], 1], [["Review plan", "b", "b"], 2], [["Review plan", "b"], undefined]]) {
+    const p = page();
+    p.frame.inbox = {lines};
+    p.frame.console.attention.remaining = remaining;
+    p.show();
+    await p.ready();
+    assert.doesNotMatch(p.slot.textContent, /\d of \d/);
+    assert.ok(!p.slot.all("button").some(b => b.getAttribute("aria-label") === "Next"));
+    assert.ok(p.button("Approve"));
+  }
+  // The card's own row is not counted twice.
+  const p = page();
+  p.show();
+  await p.ready();
+  p.slot.all("button").find(b => b.getAttribute("aria-label") === "Next").click();
+  assert.match(p.slot.textContent, /order-2 waits/);
+  assert.ok(!p.button("Approve"), "the plan's answer is offered on another row");
+});
+
+test("an inspected request can go back to the first card", async () => {
+  const p = page();
+  p.frame.inbox = {lines: ["Review plan"], inspecting: true};
+  p.frame.act.tokens["choice:card/primary/"] = "back";
+  p.env.post = () => reply({status: "done", text: "Back."});
+  p.show();
+  await p.ready();
+  p.button("Back to the first card").click();
+  await settle();
+  assert.deepEqual([p.posts[0].choice, p.posts[0].token], ["card/primary", "back"]);
+});
 
 test("no guessed links, ambiguous evidence or implicit authority", async () => {
   for (const key of ["runId", "taskId", "attemptId", "resultId"]) {
