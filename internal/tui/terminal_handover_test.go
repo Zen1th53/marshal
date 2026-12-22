@@ -38,6 +38,8 @@ esac
 func TestSignInProgramHasTheTerminalAlone(t *testing.T) {
 	dir := os.Getenv("SIGNIN_DIR")
 	if dir != "" {
+		// TestMain hides every codex on the PATH, also this one.
+		t.Setenv("PATH", os.Getenv("SIGNIN_BIN")+string(os.PathListSeparator)+os.Getenv("PATH"))
 		w := emptyBoardWorkspace(t)
 		w.terminal = NewTerminal(os.Stdin, os.Stdout)
 		w.uiEvents = make(chan func(), 64)
@@ -79,7 +81,7 @@ func TestSignInProgramHasTheTerminalAlone(t *testing.T) {
 	const code = "marked-q-7431"
 	term := ptyharness.Start(t, ptyharness.Options{Cols: 140, Rows: 40, Timeout: 20 * time.Second,
 		Env: append(os.Environ(), "SIGNIN_DIR="+dir, "SIGNIN_CODE="+code, "MARSHAL_WEB_OPEN=0",
-			"CODEX_HOME="+dir, "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))},
+			"CODEX_HOME="+dir, "SIGNIN_BIN="+bin)},
 		os.Args[0], "-test.run=^TestSignInProgramHasTheTerminalAlone$")
 	boardUp := func(screen string) bool {
 		return strings.Contains(screen, "MARSHAL") && !strings.Contains(screen, "own program")

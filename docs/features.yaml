@@ -1164,7 +1164,7 @@ features:
       - internal/tui.TestChatPendingSurvivesClosedChat
       - internal/tui.TestStructuredChatFailureRestoresOwnerInput
       - internal/tui.TestNativeChatTurnConsumesAskFile
-      - internal/tui.TestDrawnChatStartResumeAndExit
+      - internal/tui.TestDrawnChatStartsAtLaunch
       - internal/tui.TestMarshalChatCrashLoop
       - internal/tui.TestFailedMarshalChatHeader
       - internal/workerlaunch.TestCodexOuterSandboxArgv
@@ -2167,7 +2167,7 @@ features:
         anchor: 'w.chooseTelemetry(ctx, false)'
         kind: control
       - routeOrCommand: g
-        anchor: 'w.openAgySignIn(ctx)'
+        anchor: 'w.openSignIn()'
         kind: control
 
   - id: TUI-KEY-body-views

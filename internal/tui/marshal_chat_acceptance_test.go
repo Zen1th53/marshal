@@ -123,7 +123,7 @@ func TestManualChatReopeningPreservesPublishedDraft(t *testing.T) {
 // saved intake, carries no opening turn in its argv or in the saved chat record; the protocol and
 // the intake reach the model through the hidden channel only.
 func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+	for _, provider := range []string{"codex", "claude", "opencode"} { // agy takes no launch options
 		for _, saved := range []bool{false, true} {
 			t.Run(provider+map[bool]string{false: "/fresh", true: "/saved"}[saved], func(t *testing.T) {
 				w := recoveryChatWorkspace(t)
@@ -149,14 +149,6 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 					}
 					return
 				}
-				if provider == "antigravity" && !editionExtreme {
-					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
-						if cause := marshalStartCause(launchErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
-							t.Fatalf("launch without OS confinement: %v (%v)", launchErr, cause)
-						}
-						return
-					}
-				}
 				if launchErr != nil {
 					t.Fatalf("launch: %v (%v)", launchErr, marshalStartCause(launchErr))
 				}
@@ -168,13 +160,6 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 					t.Fatalf("%s saved chat record carries an opening turn: %q", provider, record.Args)
 				}
 				hidden := strings.Join(args, "\n")
-				if provider == "antigravity" {
-					data, err := os.ReadFile(w.chat.dir.file())
-					if err != nil {
-						t.Fatal(err)
-					}
-					hidden = string(data)
-				}
 				if !strings.Contains(hidden, strings.TrimSpace(protocol)) || !strings.Contains(hidden, "How the chat opens") || strings.Contains(hidden, `"Hello."`) {
 					t.Fatal("hidden protocol lost in native launch")
 				}
