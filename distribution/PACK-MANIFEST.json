@@ -21721,8 +21721,8 @@
     },
     {
       "path": "internal/tui/session_picker.go",
-      "sha256": "9f87922a02025e082e6e586e5205dd782a7664d682064455fa349880d3bb3e28",
-      "bytes": 14945
+      "sha256": "91137a9e6b102b9c45c440d5430d3265459f931a0d3dfa5279dd88d290843344",
+      "bytes": 14847
     },
     {
       "path": "internal/tui/session_relaunch.go",
