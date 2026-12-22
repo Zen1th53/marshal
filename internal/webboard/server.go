@@ -84,6 +84,7 @@ type Server struct {
 	review         atomic.Pointer[architectureReviewAccess]
 	memory         memoryPointer
 	thread         threadFeed
+	conversation   atomic.Pointer[ConversationControl]
 	limitsRefresh  limitsRefreshPointer
 	// report builds the Settings view's problem report; reportBusy lets
 	// one build run at a time.
@@ -475,6 +476,7 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-composer.js":     {"page/console-composer.js", "text/javascript; charset=utf-8"},
 	"/console-composer.css":    {"page/console-composer.css", "text/css; charset=utf-8"},
 	"/console-conversation.js": {"page/console-conversation.js", "text/javascript; charset=utf-8"},
+	"/console-delivery.js":     {"page/console-delivery.js", "text/javascript; charset=utf-8"},
 
 	"/console-first.js":         {"page/console-first.js", "text/javascript; charset=utf-8"},
 	"/console-first.css":        {"page/console-first.css", "text/css; charset=utf-8"},
@@ -571,6 +573,19 @@ func (s *Server) Handler() http.Handler {
 				return
 			}
 			s.serveAct(w, q)
+			return
+		}
+		if q.URL.Path == conversationPath {
+			if q.Method != http.MethodPost {
+				h.Set("Allow", http.MethodPost)
+				deny(w, http.StatusMethodNotAllowed, "The conversation is changed with POST.")
+				return
+			}
+			if !s.authorized(q) {
+				refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+				return
+			}
+			s.serveConversation(w, q)
 			return
 		}
 		if strings.HasPrefix(q.URL.Path, "/api/act/receipts/") && q.Method == http.MethodGet {

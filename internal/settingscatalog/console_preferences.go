@@ -27,12 +27,12 @@ type StatusSegment struct {
 
 // StatusIDs returns the canonical editor order before applying a preset.
 func StatusIDs() []string {
-	return []string{"mode", "engine", "path", "branch", "plan", "task", "ctx", "tokens", "limits", "rate", "resets", "host", "time"}
+	return []string{"mode", "engine", "path", "branch", "plan", "task", "ctx", "tokens", "limits", "rate", "resets", "turn", "host", "time"}
 }
 
 // addedStatusIDs are the segments that older version 1 records do not hold.
 // Reading such a record appends them switched off.
-var addedStatusIDs = []string{"rate", "resets"}
+var addedStatusIDs = []string{"rate", "resets", "turn"}
 
 // firstDefaultLayout is the default from before addedStatusIDs. It is a
 // record of saved data, so never derive it from the current segments.
@@ -126,8 +126,9 @@ func decodeConsolePreference(raw string) (ConsolePreference, error) {
 	return c, err
 }
 
-// decodeConsoleRecord always returns every segment. older reports a record
-// from before addedStatusIDs. Those segments are then last and switched off.
+// decodeConsoleRecord always returns every segment. The addedStatusIDs that
+// the record does not hold are then last and switched off. older reports a
+// record that has none of them.
 func decodeConsoleRecord(raw string) (c ConsolePreference, older bool, err error) {
 	var version int
 	var advanced *bool

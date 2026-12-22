@@ -63,8 +63,11 @@ type consoleThreadLog struct {
 	starts []int                 // records that start a turn while no other is open
 	bytes  int
 	over   bool // the end of an endless turn is left out
-	queue  *control.MessageQueue
-	facts  *control.SessionFacts
+	// trimmed says that turns which were read are not held any more.
+	trimmed bool
+	queue   *control.MessageQueue
+	facts   *control.SessionFacts
+	turn    journalTurn // the times of the newest one
 }
 
 // consoleThreadLogs numbers the logs, so that two chat launches never share
@@ -324,11 +327,14 @@ func (w *Workspace) webThreadSource() (webboard.ThreadSource, bool) {
 	if log == nil {
 		return webboard.ThreadSource{}, false
 	}
-	snap := log.snapshot()
+	return w.webThread(log.snapshot()), true
+}
+
+func (w *Workspace) webThread(snap consoleThreadSnapshot) webboard.ThreadSource {
 	src := webboard.ThreadSource{Session: snap.session, Version: snap.version, Records: snap.records,
 		Truncated: snap.truncated, Secrets: w.consoleThreadSecrets()}
 	snap.webConversation(&src)
-	return src, true
+	return src
 }
 
 // consoleThread is one Console session's transcript: the client's scroll
@@ -350,6 +356,7 @@ type consoleThread struct {
 	// the provider was handed it.
 	sent     string
 	sentMark consoleThreadMark
+	past     consolePast // earlier turns that were asked for
 }
 
 type consoleThreadKey struct {
@@ -359,6 +366,7 @@ type consoleThreadKey struct {
 	ascii, light, plain bool
 	expand              bool
 	secrets             string
+	past                int
 }
 
 func (w *Workspace) newConsoleThread() *consoleThread { return &consoleThread{w: w} }
@@ -370,7 +378,7 @@ func (c *consoleThread) dispose() {
 	defer c.mu.Unlock()
 	c.w, c.scroll, c.expand = nil, console.ThreadScroll{}, false
 	c.shown, c.layout = consoleThreadKey{}, console.ThreadLayout{}
-	c.sent, c.sentMark = "", consoleThreadMark{}
+	c.sent, c.sentMark, c.past = "", consoleThreadMark{}, consolePast{}
 }
 
 func (c *consoleThread) workspace() *Workspace {
@@ -416,15 +424,16 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 	defer c.mu.Unlock()
 	if was := c.shown.mark; was.log != snap.mark.log || was.epoch != snap.mark.epoch {
 		// Another replay: its turn keys mean other turns.
-		c.scroll, c.expand = console.ThreadScroll{}, false
+		c.scroll, c.expand, c.past = console.ThreadScroll{}, false, consolePast{version: c.past.version + 1}
 	}
-	key.expand = c.expand
+	key.expand, key.past = c.expand, c.past.version
 	if c.shown == key {
 		return c.layout
 	}
 	thread := vm.ProjectThreadWithSecrets(snap.records, secrets)
 	thread.Truncated = thread.Truncated || snap.truncated
 	thread = consoleThreadPlaces(consoleThreadMask(thread, secrets), snap.mark.n-uint64(snap.held))
+	c.past.join(&thread, snap.hosted)
 	view := console.ThreadView{Cols: cols, Rows: rows, ASCII: key.ascii, Light: key.light, Plain: key.plain}
 	if c.expand {
 		view.Expanded = map[uint64]bool{}
@@ -505,12 +514,20 @@ func (c *consoleThread) key(ctx context.Context, event KeyEvent) bool {
 	if rows > 0 {
 		layout := c.refresh(w, cols, rows)
 		c.mu.Lock()
+		was := c.scroll
 		if latest {
 			c.scroll = console.ThreadScroll{}
 		} else {
 			c.scroll = layout.Scroll(c.scroll, delta)
 		}
+		top := delta < 0 && c.scroll == was
+		if !top && !c.past.loading {
+			c.past.note = ""
+		}
 		c.mu.Unlock()
+		if top {
+			c.loadEarlier(w)
+		}
 		w.requestRepaint()
 	}
 	return true

@@ -161,8 +161,8 @@ func TestStatusFit(t *testing.T) {
 	full := v.Line(b, 200)
 	last := -1
 	for _, s := range saved {
-		// This fixture has no speed or reset measurements.
-		if s.ID == "rate" || s.ID == "resets" {
+		// This fixture has no speed, reset or turn measurements.
+		if s.ID == "rate" || s.ID == "resets" || s.ID == "turn" {
 			if values[s.ID] != "" {
 				t.Fatalf("%s shows %q", s.ID, values[s.ID])
 			}

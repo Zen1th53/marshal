@@ -5,7 +5,7 @@ const test = require('node:test');
 const source = fs.readFileSync('page/console-status.js', 'utf8');
 const css = fs.readFileSync('page/console-status.css', 'utf8');
 const moduleReady = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
-const ids = 'mode engine path branch plan task ctx tokens limits resets rate host time'.split(' ');
+const ids = 'mode engine path branch plan task ctx tokens limits resets rate turn host time'.split(' ');
 
 function preset(ID, Name, on) {
   const order = on.concat(ids.filter(id => !on.includes(id)));
@@ -41,6 +41,7 @@ const sentAt = '2026-03-02T13:00:00Z';
 
 const snapshot = {
   console: { mode: 'manual', run: 'working', status: { tasks: { done: 2, total: 4 }, tokens: 812, rate: 42, contextPct: 35,
+    turn: { startedAt: '2026-01-01T12:00:00Z', endedAt: '2026-01-01T12:00:09Z', firstWords: 'first words 1.2s' },
     limits: limitsWire(null, 100), resets: { full: 'resets soon', medium: 'resets soon', short: 'resets soon' } } },
   marshal: { provider: 'test', model: 'one' },
   top: { clock: '2026-01-01T12:01:00Z' },
@@ -329,11 +330,11 @@ test('local toggle, focused move, boundaries and drag preserve the complete pref
   row.children[2].click();
   assert.equal(list.children[1], row);
   row.ondragstart({ dataTransfer: { setData() {} } });
-  assert.equal(list.children.length, 13);
-  list.children[12].ondrop({ preventDefault() {} });
-  assert.equal(list.children[12], row);
+  assert.equal(list.children.length, 14);
+  list.children[13].ondrop({ preventDefault() {} });
+  assert.equal(list.children[13], row);
   assert.equal(row.children[2].disabled, true);
-  assert.deepEqual(next.layout[12], { id: 'path', enabled: false });
+  assert.deepEqual(next.layout[13], { id: 'path', enabled: false });
   assert.equal(next.version, 1);
   assert.equal(next.advanced, true);
   assert.equal(JSON.stringify(presets), original);
@@ -660,7 +661,7 @@ test('fit drops whole segments in order, keeps compact mode and alternate engine
   assert.equal(order[2], 'branch');
 
   // Verify progressive width reduction drops segments strictly in dropOrder.
-  const dropSeq = ['rate', 'time', 'tokens', 'plan', 'path', 'branch', 'ctx', 'task', 'resets', 'limits', 'engine'];
+  const dropSeq = ['rate', 'time', 'turn', 'tokens', 'plan', 'path', 'branch', 'ctx', 'task', 'resets', 'limits', 'engine'];
   let prev = order.slice();
   for (const id of dropSeq) {
     // Shrink just enough below current scrollWidth until this segment drops.
@@ -1101,8 +1102,8 @@ test('the editor names all thirteen rows and a layout saved before the two new o
     line.clientWidth = 2200;
     line.resize();
     seen.push(shown().map(id => id + ' ' + line.children.find(el => el.dataset.id === id).attrs['aria-label']));
-    if (layout.length < 13) continue;
-    assert.equal(list.children.length, 13);
+    if (layout.length < 14) continue;
+    assert.equal(list.children.length, 14);
     const names = Object.fromEntries(list.children.map((row, i) => [layout[i].id, row.firstChild.textContent]));
     assert.deepEqual([names.rate, names.resets, names.tokens], ['Model speed (t/s)', 'Who resets next', 'Tokens in context']);
     for (const row of list.children) {
@@ -1226,4 +1227,25 @@ test('dismissal and action anchors survive refresh and clock ticks', async () =>
   item('engine').click();
   assert.equal(menu, alternate);
   assert.equal(info.hidden, false);
+});
+
+test('the turn time counts by the page, stands still at the end and gives up the first words first', async () => {
+  const frame = turn => ({ ...snapshot, now: sentAt, console: { ...snapshot.console, status: { turn } } });
+  const running = { startedAt: '2026-03-02T12:59:55Z' };
+  // The clock of this device is an hour ahead of the Board's.
+  const start = Date.parse(sentAt) + 3600e3;
+  const { api, options, item, line } = await mount({}, { now: start, preference: only('mode', 'turn'), snapshot: frame(running) });
+  assert.equal(value(item('turn')), '5s');
+  api.tick(start + 60e3);
+  assert.equal(value(item('turn')), '1m 05s');
+  const ended = { ...running, endedAt: '2026-03-02T14:01:58Z', firstWords: 'first words 3.2s' };
+  api.update({ ...options, preference: only('mode', 'turn'), now: start + 120e3, snapshot: { ...frame(ended), now: '2026-03-02T14:02:00Z' } });
+  api.tick(start + 900e3);
+  assert.equal(value(item('turn')), '1h 02m 03s · first words 3.2s');
+  assert.equal(item('turn').attrs['aria-label'], 'Turn time · 1h 02m 03s · first words 3.2s');
+  line.clientWidth = line.scrollWidth - 1;
+  line.resize();
+  assert.equal(value(item('turn')), '1h 02m 03s');
+  api.update({ ...options, preference: only('mode', 'turn'), now: start, snapshot: frame(undefined) });
+  assert.equal(item('turn'), undefined);
 });

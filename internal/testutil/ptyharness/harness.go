@@ -164,6 +164,21 @@ func (term *Terminal) Text() string {
 	return term.screen.text()
 }
 
+// ModesOn lists the private terminal modes the program has switched on and not
+// off again. "25" stands for a hidden cursor.
+func (term *Terminal) ModesOn() []string {
+	term.mu.Lock()
+	defer term.mu.Unlock()
+	var on []string
+	for mode, set := range term.screen.modes {
+		if set {
+			on = append(on, mode)
+		}
+	}
+	slices.Sort(on)
+	return on
+}
+
 // Row is one line of Text, counted from zero.
 func (term *Terminal) Row(y int) string {
 	term.t.Helper()

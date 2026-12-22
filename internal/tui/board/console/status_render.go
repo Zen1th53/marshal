@@ -146,6 +146,10 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		// Follow the Web fit sequence. Bars yield before tokens, then
 		// workers, countdowns, model and the second window before plan.
 		switch id {
+		case "turn":
+			if widths["turn"] > 0 {
+				set("turn", r.shortTurn)
+			}
 		case "tokens":
 			if widths["task"] > 0 {
 				set("task", r.shortTask+r.workers)

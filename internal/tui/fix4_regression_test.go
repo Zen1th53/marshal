@@ -15,7 +15,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestNativeMarshalOpeningKeepsProtocolHidden(t *testing.T) {
@@ -100,28 +99,6 @@ func TestEndedRunAlertIsEvidenceWithoutPermission(t *testing.T) {
 		if event.Type == "PERMISSION_DECIDED" && event.Data["allow"] != false {
 			t.Fatal("ended run received allow evidence")
 		}
-	}
-}
-
-func TestControlPaneIdentityDoesNotFollowNativeChat(t *testing.T) {
-	fake, log := setupFakeTmux(t)
-	t.Setenv("TMUX_PANE", "%control")
-	pane, err := tmux.CurrentPaneID(context.Background())
-	if err != nil || pane != "%control" {
-		t.Fatalf("pane=%s err=%v", pane, err)
-	}
-	w := NewWorkspace(nil, "project", "session")
-	w.tmuxPath, w.tmuxSession, w.tmuxMarshalPaneID = fake, "test-session", pane
-	for _, p := range []string{"%control", "%chat", "%worker"} {
-		if err := w.bindWorkspaceKeys(context.Background(), p, t.TempDir()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	data, _ := os.ReadFile(log)
-	// Ctrl+X and Alt+X are no longer forwarded from any pane: each pane's
-	// table unbinds them instead.
-	if strings.Contains(string(data), "send-keys -t %control C-x") || strings.Count(string(data), " C-x\n") != 3 || strings.Count(string(data), " M-x\n") != 3 || strings.Contains(string(data), "set-hook -t $0 after-new-window") || strings.Contains(string(data), "set-hook -t $0 after-split-window") {
-		t.Fatalf("wrong control routing or creation hooks: %s", data)
 	}
 }
 

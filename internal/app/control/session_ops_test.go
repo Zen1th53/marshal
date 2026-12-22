@@ -24,6 +24,7 @@ func TestSessionOperationsAreRefusedWhenMalformed(t *testing.T) {
 		MessageArrived{},
 		SendMessageAgain{Message: "m", NewID: "m"},
 		SendMessageAgain{Message: "m"},
+		ContinueQueue{}, ContinueQueue{Held: []Ref{""}},
 		ChooseModel{}, ChooseLevel{}, ChooseMode{},
 		RunProviderCommand{Arguments: "x"},
 		RunProviderCommand{Command: "compact", Arguments: long},

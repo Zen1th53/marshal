@@ -80,6 +80,7 @@ func (s *HostSessions) feed(ctx context.Context, id string, op control.ReadJourn
 	}
 	page.Reset, page.CutThrough = control.JournalReset(stored.Reset), stored.CutThrough
 	page.Head, page.Next.Seq = stored.Head, stored.Next.Seq
+	page.CutHere = op.Before != 0 && stored.CutThrough > 0 && (len(stored.Records) == 0 || stored.Records[0].TranscriptSeq == stored.CutThrough+1)
 	page.Queue = s.queueOnWire(id, stored.Queue)
 	records, err := transcriptRecords(stored.Records)
 	if err != nil {
@@ -130,20 +131,28 @@ func journalRef(id string) control.Ref {
 // queueOnWire masks the messages of a queue. The journal keeps their exact text,
 // because it still has to be sent.
 func (s *HostSessions) queueOnWire(id string, stored []hostlog.QueuedMessage) *control.MessageQueue {
+	queue := &control.MessageQueue{Messages: []control.QueuedMessage{}}
+	for _, m := range stored {
+		queue.Messages = append(queue.Messages, s.messageOnWire(id, m))
+	}
+	return queue
+}
+
+func (s *HostSessions) messageOnWire(id string, m hostlog.QueuedMessage) control.QueuedMessage {
 	s.mu.Lock()
 	open := s.open[id]
 	s.mu.Unlock()
-	queue := &control.MessageQueue{Messages: []control.QueuedMessage{}}
-	for _, m := range stored {
-		text := maskDecisionText(string(m.Text))
-		if open != nil {
-			text = open.outbox.mask(text)
-			text, _ = open.transcript.mask(text)
-		}
-		queue.Messages = append(queue.Messages, control.QueuedMessage{
-			ID: journalRef(m.ID), Revision: m.Revision, State: string(m.State), Held: m.Held, FromMarshal: m.Notice,
-			Turn: journalRef(m.Turn), Repeats: journalRef(m.Repeats), RepeatedBy: journalRef(m.RepeatedBy), Text: control.Text(text),
-		})
+	text := maskDecisionText(string(m.Text))
+	if open != nil {
+		text = open.outbox.mask(text)
+		text, _ = open.transcript.mask(text)
 	}
-	return queue
+	// The reply masks once more. It is done here already, so that Masked is
+	// about exactly the text that the client gets.
+	text = s.host.maskSessionText(text)
+	return control.QueuedMessage{
+		ID: journalRef(m.ID), Revision: m.Revision, State: string(m.State), Held: m.Held, FromMarshal: m.Notice,
+		Turn: journalRef(m.Turn), Repeats: journalRef(m.Repeats), RepeatedBy: journalRef(m.RepeatedBy),
+		Text: control.Text(text), Masked: text != string(m.Text),
+	}
 }
