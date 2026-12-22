@@ -325,12 +325,14 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 		return nil, err
 	}
 	if err := s.note(ctx, conversation); err != nil {
+		c.cancel()
 		_ = c.driver.Close()
 		return nil, err
 	}
 	// Some providers fill the stream while they start.
 	go c.observe()
-	if err := c.driver.Start(s.ctx, start.Session); err != nil {
+	if err := c.driver.Start(c.ctx, start.Session); err != nil {
+		c.cancel()
 		_ = c.driver.Close()
 		<-c.observed
 		return nil, c.outbox.maskError(err)
@@ -343,6 +345,7 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	}
 	s.mu.Unlock()
 	if stopped {
+		c.cancel()
 		_ = c.driver.Close()
 		<-c.observed
 		return nil, os.ErrClosed
@@ -376,9 +379,6 @@ func (s *HostSessions) stop() error {
 	open := s.open
 	s.open = map[string]*HostSession{}
 	s.mu.Unlock()
-	s.cancel()
-	s.launch.Lock() // a launch that was under way has seen closed
-	defer s.launch.Unlock()
 	errs := make([]error, len(open))
 	var wg sync.WaitGroup
 	i := 0
@@ -388,6 +388,9 @@ func (s *HostSessions) stop() error {
 		i++
 	}
 	wg.Wait()
+	s.cancel()
+	s.launch.Lock() // a launch that was under way has ended or seen closed
+	defer s.launch.Unlock()
 	return errors.Join(errs...)
 }
 
@@ -684,6 +687,7 @@ type HostSession struct {
 	conversation HostConversation
 	exited       uint64 // the newest process known to have ended
 	mayResume    bool   // the owner wants something since the last attempt
+	sending      int    // attempts to send under way
 	turn         chattransport.Turn
 	shownAs      string // the ID of the turn in the transcript
 	facts        chattransport.FactsView
@@ -772,7 +776,20 @@ func (c *HostSession) runningLocked() uint64 {
 func (c *HostSession) busy() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.turn.ID != ""
+	return c.turn.ID != "" || c.sending > 0
+}
+
+// beginSending makes the conversation count as busy before it looks whether the
+// host is draining. So a host never ends between that look and the message.
+func (c *HostSession) beginSending() (done func()) {
+	c.mu.Lock()
+	c.sending++
+	c.mu.Unlock()
+	return func() {
+		c.mu.Lock()
+		c.sending--
+		c.mu.Unlock()
+	}
 }
 
 // Follow returns the live output from now on. It ends with ctx or with the
@@ -907,6 +924,7 @@ func (c *HostSession) SendNow(ctx context.Context, id string, revision uint64) (
 	if err := ctx.Err(); err != nil {
 		return hostlog.QueuedMessage{}, err
 	}
+	defer c.beginSending()()
 	if c.sessions.draining() {
 		return hostlog.QueuedMessage{}, fmt.Errorf("%w: this Marshal host is ending; the message waits for the next one", model.ErrUnavailable)
 	}
@@ -1018,6 +1036,7 @@ func (c *HostSession) pump() {
 // sendNext sends the first message that waits and reports whether to look for
 // another one. After an error it is asked again by the next event.
 func (c *HostSession) sendNext() bool {
+	defer c.beginSending()()
 	if c.ctx.Err() != nil || c.sessions.draining() {
 		return false
 	}
@@ -1502,9 +1521,9 @@ func (c *HostSession) whyNotWaiting(ctx context.Context, id string) error {
 
 // stop ends the provider and waits until everything about it is saved.
 func (c *HostSession) stop() error {
-	c.cancel()
 	err := c.driver.Close()
 	<-c.observed
+	c.cancel()
 	<-c.pumped
 	return c.outbox.maskError(err)
 }

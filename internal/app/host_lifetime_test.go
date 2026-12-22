@@ -55,6 +55,7 @@ type servedHost struct {
 	told  []string
 	stop  context.CancelFunc
 	done  chan error
+	once  sync.Once
 
 	clock sync.Mutex
 	time  time.Time
@@ -148,11 +149,11 @@ func (h *servedHost) end() {
 func (h *servedHost) returned() {
 	h.t.Helper()
 	select {
-	case err := <-h.done:
+	case err := <-h.done: // nil again once it was closed
 		if err != nil {
 			h.t.Errorf("the host ended with: %v", err)
 		}
-		close(h.done)
+		h.once.Do(func() { close(h.done) })
 	case <-time.After(time.Minute):
 		h.t.Fatal("the host does not end")
 	}
