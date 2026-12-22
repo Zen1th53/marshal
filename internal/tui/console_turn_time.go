@@ -67,22 +67,31 @@ func (w *Workspace) chatTurnTime() *vm.TurnTime {
 	return &times
 }
 
-// followedThread is the open chat's conversation as a Console on either surface
-// already follows it. Collecting the Board only looks; it starts no reader.
+// hostedConversation is the host's ID of the conversation that tr shows, "" for
+// a chat that the host does not keep.
+func hostedConversation(tr chattransport.Transport) string {
+	if d, ok := tr.(*chattransport.Durable); ok {
+		tr = d.Transport
+	}
+	if hosted, ok := tr.(hostedChat); ok {
+		return hosted.ConversationID()
+	}
+	return ""
+}
+
+// followedThread is the open chat's conversation as attachNativeChat began to
+// follow it. Collecting the Board only looks; it starts no reader.
 func (w *Workspace) followedThread() *consoleThreadLog {
 	w.chat.mu.Lock()
 	tr := w.chat.tr
 	w.chat.mu.Unlock()
-	if d, ok := tr.(*chattransport.Durable); ok {
-		tr = d.Transport
-	}
-	hosted, ok := tr.(hostedChat)
-	if !ok {
+	id := hostedConversation(tr)
+	if id == "" {
 		return nil
 	}
 	consoleJournals.Lock()
 	defer consoleJournals.Unlock()
-	if j := consoleJournals.by[w]; j != nil && j.id == hosted.ConversationID() {
+	if j := consoleJournals.by[w]; j != nil && j.id == id {
 		return j.log
 	}
 	return nil

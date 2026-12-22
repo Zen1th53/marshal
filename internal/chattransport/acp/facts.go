@@ -464,13 +464,23 @@ func (s *Session) Configure(ctx context.Context, c chattransport.Choice) error {
 func used(reply json.RawMessage) *chattransport.Usage {
 	var in struct {
 		Usage struct {
-			Output *int64 `json:"outputTokens"`
+			Output     *int64 `json:"outputTokens"`
+			Input      *int64 `json:"inputTokens"`
+			CacheRead  *int64 `json:"cachedReadTokens"`
+			CacheWrite *int64 `json:"cachedWriteTokens"`
 		} `json:"usage"`
 	}
 	if json.Unmarshal(reply, &in) != nil || in.Usage.Output == nil || *in.Usage.Output < 0 {
 		return nil
 	}
-	return &chattransport.Usage{OutputTokens: in.Usage.Output}
+	counted := func(n *int64) *int64 {
+		if n != nil && *n < 0 {
+			return nil
+		}
+		return n
+	}
+	return &chattransport.Usage{OutputTokens: in.Usage.Output, InputTokens: counted(in.Usage.Input),
+		CacheReadTokens: counted(in.Usage.CacheRead), CacheWriteTokens: counted(in.Usage.CacheWrite)}
 }
 
 var _ chattransport.Configurer = (*Session)(nil)

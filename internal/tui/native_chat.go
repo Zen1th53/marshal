@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -269,7 +270,8 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		if sessionID != "" {
 			note = "Session " + shortID(sessionID) + " resumed."
 		}
-		w.attachNativeChat(newHostChatView(existing), root, dir, watch, nil, loadNativeChatHistory(root, sessionID, 200), note, false, provider)
+		history := w.withJournalKnows(ctx, existing.ConversationID(), loadNativeChatHistory(root, sessionID, 200))
+		w.attachNativeChat(newHostChatView(existing), root, dir, watch, nil, history, note, false, provider)
 		w.noteOldPendingChat(root)
 		w.kickDock()
 		w.requestRepaint()
@@ -283,7 +285,7 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 		// The owner changed the work mode: a conversation never goes on with
 		// the rights of the other one.
 		_ = existing.Close()
-		if err := w.executionHost.NativeTransport().StopNativeChat(); err != nil {
+		if err := w.endHostedChat(w.chosenWorkMode(ctx)); err != nil {
 			return "", err
 		}
 		if binary == "" {
@@ -338,7 +340,7 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	view, fresh, err := w.executionHost.LaunchNativeChat(ctx, launch)
 	if errors.Is(err, app.ErrOtherRights) {
 		// It was opened meanwhile, before the work mode changed.
-		if err = w.executionHost.NativeTransport().StopNativeChat(); err == nil {
+		if err = w.endHostedChat(w.chosenWorkMode(ctx)); err == nil {
 			view, fresh, err = w.executionHost.LaunchNativeChat(ctx, launch)
 		}
 	}
@@ -353,8 +355,10 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	}
 	tr := newHostChatView(view)
 	history := loadNativeChatHistory(root, resume, 200)
-	if len(history) == 0 && resume != "" {
+	if len(history) == 0 {
 		history = w.journalChatHistory(ctx, view.ConversationID(), 200)
+	} else {
+		history = w.withJournalKnows(ctx, view.ConversationID(), history)
 	}
 
 	note := ""
@@ -374,6 +378,12 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	// Save the launch before pumping events that bind its new conversation ID.
 	if err := saveChatBinding(root, chatBinding{Conversation: view.ConversationID(), Provider: provider, Binary: binary, Args: args, Env: plannerCodexEnv(nil, codexHomeFromEnv(root, env)), SessionID: resume, HistoryPath: historyPath, HistoryBaseline: baseline, RunID: runID, Confinement: chatLaunchConfinement(policy, provider, args)}); err != nil {
 		w.RecordActivity("Marshal chat binding: " + err.Error())
+	}
+	if told := w.earlierChatNote(view.ConversationID()); told != "" {
+		note = told
+		if saved.Conversation == "" {
+			w.RecordActivity(told)
+		}
 	}
 	view.Announce()
 	w.clearChatFailure()
@@ -442,7 +452,9 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 		w.chat.view.Append(e)
 		switch e.Role {
 		case chat.Marshal:
-			w.noteMarshalText(e.Text, e.At)
+			if !e.CutOff {
+				w.noteMarshalText(e.Text, e.At)
+			}
 		case chat.You:
 			w.markMarshalAnswered()
 		}
@@ -454,6 +466,9 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.mu.Unlock()
 	if hosted, ok := tr.(*hostChatView); ok {
 		w.observeHostedChat(hosted)
+	}
+	if hostedConversation(tr) != "" {
+		w.consoleThreadCurrent() // every surface names the model from it
 	}
 	// From here on nothing is missed: a turn that ended before the pump runs
 	// would leave the question it asked unread.
@@ -568,6 +583,9 @@ func failedToolReason(text string, knownSecrets []string) string {
 // widget changed: an idle chat costs no frames.
 func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattransport.Transport) {
 	now := time.Now()
+	if !e.At.IsZero() {
+		now = e.At.Local() // told again, from the journal
+	}
 	var toolFailure string
 	if e.IsError || e.Kind == chattransport.EventError || e.Kind == chattransport.EventExit {
 		w.mu.RLock()
@@ -636,6 +654,8 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 			}
 		}
 		v.ToolResult(e.ToolID, toolFailure, e.IsError)
+	case chatNote:
+		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text})
 	case chattransport.EventResult:
 		v.EndTurn()
 		if e.IsError {
@@ -643,6 +663,10 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		}
 		turnEnded = true
 	case chattransport.EventError:
+		if e.Note != "" { // no failure: the turn goes on
+			v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text})
+			break
+		}
 		w.chat.status = "provider error; send your message again"
 		v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
 	case chattransport.EventExit:
@@ -901,6 +925,9 @@ func (w *Workspace) releaseHeldNotice(tr chattransport.Transport, notice heldNat
 		return
 	}
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		if w.modeChangeOver(ctx) {
+			tr = w.chatNow() // the chat this was held for has been replaced
+		}
 		if notice.delivery != nil && notice.delivery.Err() != nil {
 			return
 		}
@@ -956,6 +983,7 @@ func (w *Workspace) nativeChatLiveLocked() bool {
 // deliverNativeChatTurn sends a runtime message (a decision request) to the
 // chat as one user turn.
 func (w *Workspace) deliverNativeChatTurn(ctx context.Context, text string) error {
+	w.modeChangeOver(ctx)
 	w.chat.mu.Lock()
 	tr := w.chat.tr
 	if tr != nil {
@@ -1189,9 +1217,30 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 }
 
 // stopNativeChat ends the chat and withdraws its open inbox asks.
-func (w *Workspace) stopNativeChat() { w.closeNativeChat(false) }
+func (w *Workspace) stopNativeChat() { w.closeNativeChat(false, "") }
 
-func (w *Workspace) closeNativeChat(detach bool) {
+// endHostedChat ends the conversation in this window's host. mode is the work
+// mode that was chosen, or empty when it ends for another reason. An answer that
+// is cut off for the mode is marked in the conversation; Activity says it too.
+func (w *Workspace) endHostedChat(mode string) error {
+	native := w.executionHost.NativeTransport()
+	if mode == "" {
+		return native.StopNativeChat()
+	}
+	cut, err := native.StopNativeChatForMode(mode)
+	if cut {
+		w.RecordActivity("The Marshal's answer was " + lowerFirst(vm.CutOffWords(mode)) + ". Your message stays in the conversation. " + vm.CutOffAdvice)
+	}
+	return err
+}
+
+// chosenWorkMode is the saved work mode, for a chat that ends because of it.
+func (w *Workspace) chosenWorkMode(ctx context.Context) string {
+	saved, _ := w.savedWorkMode(ctx)
+	return saved.mode
+}
+
+func (w *Workspace) closeNativeChat(detach bool, mode string) {
 	w.chat.mu.Lock()
 	tr, cancel, cleanup, dir, watch := w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch
 	keys := make(map[string]bool, len(w.chat.asks))
@@ -1220,7 +1269,7 @@ func (w *Workspace) closeNativeChat(detach bool) {
 	}
 	if tr == nil {
 		if w.executionHost != nil && !detach {
-			_ = w.executionHost.NativeTransport().StopNativeChat()
+			_ = w.endHostedChat(mode)
 		}
 		return
 	}
@@ -1229,7 +1278,7 @@ func (w *Workspace) closeNativeChat(detach bool) {
 	}
 	if w.executionHost != nil {
 		if !detach {
-			_ = w.executionHost.NativeTransport().StopNativeChat()
+			_ = w.endHostedChat(mode)
 			w.revokeNativeProposalMCP(dir)
 		}
 	} else {
@@ -1386,11 +1435,16 @@ func chatStyle(th *Theme) chat.Style {
 // nativeChatFrame paints the chat in cols×rows.
 func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, int, bool) {
 	above := w.composerRows(boardVisual{theme: th}, cols, min(12, rows-5))
+	live := w.v2LiveChat()
+	model := live.Model
+	if live.Hosted {
+		model, _ = live.runs()
+	}
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
 	state := w.chat.status
-	if state == "live" && w.chat.model != "" {
-		state = w.chat.model
+	if state == "live" && model != "" {
+		state = model
 	}
 	w.chat.view.SetHeader(chat.Header{Provider: w.chat.provider, Role: "structured", State: state})
 	lines, r, c := w.chat.view.Render(cols, rows-len(above), chatStyle(th))

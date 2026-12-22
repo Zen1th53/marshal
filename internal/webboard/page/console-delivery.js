@@ -30,7 +30,8 @@ function createConsoleDelivery(thread, host) {
   const older = button("Load earlier messages", () => earlier());
   const start = make("span", "cc-reason");
   start.setAttribute("role", "status");
-  above.append(older, start);
+  const conversations = button("Conversations", openSessions);
+  above.append(older, start, conversations);
   const below = make("div", "console-compose console-delivery");
   const card = make("div", ""), list = make("div", "");
   const said = make("div", "cc-feedback");
@@ -69,6 +70,60 @@ function createConsoleDelivery(thread, host) {
     return from === conversation ? answer : null;
   }
 
+  let sessions;
+  async function openSessions() {
+    if (!owner || !online || disposed) return;
+    const from = conversation;
+    try {
+      const {createConsoleSessions} = await import("./console-sessions.js");
+      if (disposed || !online || !owner || from !== conversation) return;
+      sessions ||= createConsoleSessions(above, make, button, ask);
+      sessions.open(from);
+    } catch {
+      start.textContent = "Conversations could not be loaded. Try again.";
+    }
+  }
+
+  function draftBox() {
+    const el = document.getElementById?.("console-composer");
+    return el?.getAttribute("data-takes-draft") === "true" ? el : null;
+  }
+
+  // The composer updates after delivery, including when a connection returns.
+  const dock = document.getElementById?.("console-composer");
+  const observer = dock && typeof MutationObserver !== "undefined" ? new MutationObserver(() => draw(false)) : null;
+  observer?.observe(dock, {attributes: true, attributeFilter: ["data-takes-draft"]});
+
+  async function pull(message) {
+    const box = draftBox();
+    if (!box || !owner || message.fromMarshal) return;
+    // The frame can be shortened or masked. Only the editor's exact text
+    // for the revision that was clicked may go back into the composer.
+    const read = await act({action: "text", message: message.id});
+    if (read?.status !== "done") return;
+    if (!owner || draftBox() !== box || !read.message?.trim() || read.revision !== message.revision) {
+      said.textContent = "The box or message changed. Try again.";
+      return;
+    }
+    const answer = await act({action: "remove", message: message.id, revision: read.revision});
+    if (answer?.status !== "done" || !owner) return;
+    if (draftBox() === box) {
+      box.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: read.message}}));
+      said.textContent = "Back in the message box.";
+    } else {
+      said.textContent = "Removed. The box is unavailable. Copy your message here.";
+      const copy = make("textarea", "cc-input");
+      copy.readOnly = true;
+      copy.value = read.message;
+      said.append(copy);
+    }
+  }
+
+  function move(first, second) {
+    return act({action: "move", message: first.id, revision: first.revision,
+      next: second.id, nextRevision: second.revision});
+  }
+
   async function edit(message) {
     const answer = await act({action: "text", message: message.id});
     if (answer?.status !== "done") return;
@@ -94,8 +149,8 @@ function createConsoleDelivery(thread, host) {
     draw(true);
   }
 
-  function row(message) {
-    const box = make("div", "cc-item");
+  function row(message, previous, next) {
+    const box = make("div", "cc-item cc-tools");
     const text = message.text.replace(/\s+/g, " ").trim();
     const label = message.fromMarshal ? "Marshal's note: " : message.state === "refused" ? "Refused by the provider: " : message.held ? "Held: " : "";
     const name = make("span", "", label + text);
@@ -112,6 +167,9 @@ function createConsoleDelivery(thread, host) {
       named("Keep", () => { removing = ""; draw(true); });
       return box;
     }
+    if (previous) named("Move up", () => move(previous, message));
+    if (next) named("Move down", () => move(message, next));
+    if (!message.fromMarshal && draftBox()) named("Pull back", () => pull(message));
     if (!message.fromMarshal) named("Edit", () => edit(message));
     named("Remove", () => { removing = message.id; draw(true); });
     if (!message.fromMarshal && message.state === "intent") {
@@ -122,7 +180,7 @@ function createConsoleDelivery(thread, host) {
 
   function draw(force) {
     const messages = queue || [];
-    const key = JSON.stringify([conversation, owner, messages, limit]);
+    const key = JSON.stringify([conversation, owner, messages, limit, !!draftBox()]);
     if (key === drawn && !force) return;
     const had = below.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     drawn = key;
@@ -170,7 +228,9 @@ function createConsoleDelivery(thread, host) {
       box.append(go);
       rows.push(box);
     }
-    for (const message of waits) if (editing?.id !== message.id) rows.push(row(message));
+    for (const [i, message] of waits.entries()) {
+      if (editing?.id !== message.id) rows.push(row(message, waits[i-1], waits[i+1]));
+    }
     if (editing) {
       const box = make("div", "cc-row");
       const keep = button("Save", save), leave = button("Cancel", () => { editing = null; draw(true); });
@@ -227,6 +287,7 @@ function createConsoleDelivery(thread, host) {
   function update(frame) {
     const now = frame.conversation;
     if ((now?.id || "") !== conversation) {
+      sessions?.close();
       conversation = now?.id || "";
       past = []; live = []; shown = [];
       begins = removing = said.textContent = start.textContent = "";
@@ -234,6 +295,9 @@ function createConsoleDelivery(thread, host) {
     }
     online = true;
     owner = !!frame.act;
+    conversations.hidden = !owner;
+    conversations.disabled = false;
+    if (!owner) sessions?.close();
     older.disabled = loading;
     queue = now?.queue || null;
     limit = now?.limit || null;
@@ -242,7 +306,8 @@ function createConsoleDelivery(thread, host) {
     draw(false);
     for (const el of below.querySelectorAll("button")) if (!busy && !editing?.gone) el.disabled = false;
     if (!frame.thread?.available || frame.thread.resync) {
-      above.hidden = true;
+      older.hidden = true;
+      above.hidden = !owner;
       return frame;
     }
     join(frame.thread.turns || []);
@@ -257,11 +322,15 @@ function createConsoleDelivery(thread, host) {
 
   function lost() {
     online = false;
+    sessions?.close();
+    conversations.disabled = true;
     for (const el of [older, ...below.querySelectorAll("button")]) el.disabled = true;
   }
 
   return {update, lost, dispose() {
     disposed = true;
+    observer?.disconnect();
+    sessions?.close();
     above.remove();
     below.remove();
   }};

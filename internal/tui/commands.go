@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -412,6 +413,12 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		}
 		if strings.EqualFold(cmd, "/settings") {
 			return "There is no /settings command. Use /marshal settings to see and change the settings.", nil
+		}
+		h.ws.mu.RLock()
+		names := slices.Concat(h.ws.commandNames, marshalAliases)
+		h.ws.mu.RUnlock()
+		if near := nearestCommand(cmd, names); near != "" {
+			return fmt.Sprintf("Unknown command %q. Did you mean %s? Nothing was run.", cmd, near), nil
 		}
 		return fmt.Sprintf("Unknown command %q. Type /help for available commands.", cmd), nil
 	}

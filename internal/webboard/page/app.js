@@ -1050,7 +1050,7 @@
   var statusLoading;
   function updateConsoleStatus(f) {
     if (typeof consoleStatus !== "undefined" && consoleStatus) {
-      consoleStatus.update(f, $("offline").hidden);
+      consoleStatus.update(f, $("offline").hidden, downAt && Date.now() - (performance.now() - downAt));
       return;
     }
     if (statusLoading || !f || !f.settingsActions || !f.settingsActions.console) return;

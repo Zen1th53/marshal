@@ -235,6 +235,25 @@ func (o *SessionOutbox) complete(ctx context.Context, seen chattransport.Observa
 	return err
 }
 
+// Cut closes a message that the agent had taken and was still answering, because
+// Marshal ends its process now. Like a turn that the owner stops, it is over
+// without an answer, so nobody is asked whether it arrived. A message whose
+// arrival is not known yet stays under way and is settled as lost.
+func (o *SessionOutbox) Cut(ctx context.Context, id, reason string) error {
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	receipt, err := o.receipt(ctx, id)
+	if err != nil || receipt.State != hostlog.MessageAcknowledged {
+		return err
+	}
+	change := o.change(hostlog.MessageCompleted, reason)
+	change.Failed = true
+	_, _, err = o.journal.MoveMessage(ctx, id, change)
+	return err
+}
+
 // Ended says that the process with this generation, and every older one, is
 // gone. Call it when the driver's event stream closes and before Resume.
 func (o *SessionOutbox) Ended(ctx context.Context, generation uint64) error {
