@@ -892,7 +892,11 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		cardEnd = actionRows[len(actionRows)-1]
 		content = append(content, actionRows...)
 	} else if d != nil && (d.Kind == decisionOldWorkers || d.Kind == decisionWorkerLimit) {
-		content = append(content, v.homeLines("From you", d.Title+" "+d.Summary, cols, "accent", 2)...)
+		title, rows := d.Title+" ", 1
+		if d.Kind == decisionWorkerLimit {
+			title, rows = d.Title+". ", 2 // three choices, all of them in view
+		}
+		content = append(content, v.homeLines("From you", title+d.Summary, cols, "accent", 2)...)
 		var actions []string
 		for _, k := range d.Actions {
 			actions = append(actions, k.Key+" "+k.Label)
@@ -901,11 +905,11 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		if v.chatKeys {
 			line = "F11 to the Board, then " + line
 		}
-		actionRows := v.homeLines("", line, cols, "accent", 1)
+		actionRows := v.homeLines("", line, cols, "accent", rows)
 		cardEnd = actionRows[len(actionRows)-1]
 		cardAnswers = -1 // Enter stays the chat's key
 		content = append(content, actionRows...)
-		content = append(content, v.homeLines("", d.ChangedNote, cols, "dim", 2)...)
+		content = append(content, v.homeLines("", d.ChangedNote, cols, "dim", rows+1)...)
 		for _, l := range d.Lines {
 			content = append(content, v.homeLines("", strings.TrimSpace(l.Label+"  "+l.Text), cols, "dim", 1)...)
 		}
