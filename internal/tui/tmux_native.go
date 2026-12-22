@@ -1709,7 +1709,7 @@ func marshalPaneFailure(ctx context.Context, pane, provider string, exitCode int
 func chatExitReason(provider, paneText string, exitCode int) string {
 	reason := fmt.Sprintf("Marshal chat failed (exit %d)", exitCode)
 	if line := chattransport.LastDiagnosticLine(paneText); line != "" {
-		if refusal := app.EngineBoundaryRefusal(provider, line); refusal != "" {
+		if refusal := app.EngineBoundaryRefusal(provider, line, ""); refusal != "" {
 			return "The Marshal chat could not start: " + refusal
 		}
 		reason += ": " + line

@@ -27,7 +27,7 @@ func (s *MarshalService) settleFailedManualBuild(ctx context.Context, a marshal.
 	if j := run.SlotIndex(t.LaunchKey); j >= 0 && run.Slots[j].Active() {
 		return nil
 	}
-	if err := s.requeueEndedProcess05Tasks(ctx, run, a.TaskID, true); err != nil {
+	if err := s.requeueEndedProcess05Tasks(ctx, run, a.TaskID, endedAttemptSettled); err != nil {
 		return err
 	}
 	return s.settleManualAttemptAs(ctx, a, false, marshal.ManualSafeguardsOptional, nil)
@@ -45,9 +45,9 @@ func (s *MarshalService) failedBuildLeftDispatched(ctx context.Context, runID st
 
 // requeueEndedProcess05Tasks makes the run's failed execution tasks available
 // again in the governed edition, where a failed task otherwise ends the whole
-// execution, its sibling tasks included. The selected task is also freed when
-// it completed and completed says its result is not kept.
-func (s *MarshalService) requeueEndedProcess05Tasks(ctx context.Context, run marshal.Run, selected string, completed bool) error {
+// execution, its sibling tasks included. how says what is known about the
+// selected task's own attempt.
+func (s *MarshalService) requeueEndedProcess05Tasks(ctx context.Context, run marshal.Run, selected string, how endedAttempt) error {
 	if marshal.ManualSafeguardsOptional || s.runtime == nil || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		return nil
 	}
@@ -57,14 +57,42 @@ func (s *MarshalService) requeueEndedProcess05Tasks(ctx context.Context, run mar
 	}
 	engine := s.runtime.Execution().Engine()
 	for id, task := range parts[0].Tasks {
-		if id != selected && task.State != execution.TaskFailed {
+		if !how.ended(task, id == selected) {
 			continue
 		}
-		if err := engine.RequeueEndedManualTask(ctx, parts[0].RunID, id, completed && id == selected); err != nil {
+		if err := engine.RequeueEndedManualTask(ctx, parts[0].RunID, id, id == selected && how != endedAttemptUnknown); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// endedAttempt is what the caller knows about the selected task's attempt.
+type endedAttempt int
+
+const (
+	// Nothing: only a recorded failure is over. A running or completed
+	// attempt keeps its own recovery.
+	endedAttemptUnknown endedAttempt = iota
+	// The owner ordered the completed result to be built again.
+	endedAttemptRebuild
+	// The Manual attempt is closed and its worker has exited.
+	endedAttemptSettled
+)
+
+func (how endedAttempt) ended(task execution.TaskExecution, selected bool) bool {
+	if task.NativeTurn != nil {
+		return false
+	}
+	switch task.State {
+	case execution.TaskFailed:
+		return true
+	case execution.TaskCompletedPendingVerify:
+		return selected && (how == endedAttemptRebuild || how == endedAttemptSettled)
+	case execution.TaskRunning:
+		return selected && how == endedAttemptSettled
+	}
+	return false
 }
 
 // freeStrandedManualBuild settles a task an earlier build left dispatched: an

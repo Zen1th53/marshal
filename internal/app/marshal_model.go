@@ -408,12 +408,12 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	data, err := cmd.Output()
 	m.boundary = ""
 	if m.Provider == "codex" {
-		diagnostics := codexDiagnostics(data)
+		own, commands := codexDiagnostics(data)
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
-			diagnostics += "\n" + string(exit.Stderr)
+			own += "\n" + string(exit.Stderr)
 		}
-		m.boundary = EngineBoundaryRefusal(m.Provider, diagnostics)
+		m.boundary = EngineBoundaryRefusal(m.Provider, own, commands)
 	}
 	timedOut := err != nil && errors.Is(context.Cause(cmdCtx), errMarshalTurnDeadline)
 	if !timedOut && errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {

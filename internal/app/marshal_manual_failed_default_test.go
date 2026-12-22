@@ -276,6 +276,52 @@ func TestWaitingExecutionApprovalIsNotAFailedBuild(t *testing.T) {
 	f.approve()
 }
 
+// The other task builds on its own; the case below differs only by the failure
+// before it.
+func TestSecondGovernedManualTaskAsksForItsApproval(t *testing.T) {
+	launched := 0
+	f := newFailedBuildFixture(t, func(execution.TaskExecution, string) (execution.TaskResult, error) {
+		launched++
+		return execution.TaskResult{}, errPipesHeldOpen
+	}, plan.Task{ID: "note", Title: "add a note", Mutating: true, Weight: 1, Paths: []string{"note.txt"}, Criteria: []string{"the note exists"}})
+	if err := f.buildTask("build", "note"); err == nil || !strings.Contains(err.Error(), "approval") || launched != 0 {
+		t.Fatalf("Build = %v after %d launches, want its approval request", err, launched)
+	}
+	f.approveTask("note")
+}
+
+// Only an attempt that is known to be over is made available again.
+func TestEndedAttemptSelection(t *testing.T) {
+	task := func(state execution.TaskExecutionState) execution.TaskExecution {
+		return execution.TaskExecution{State: state}
+	}
+	native := task(execution.TaskFailed)
+	native.NativeTurn = &execution.NativeTurnBinding{}
+	for _, tc := range []struct {
+		name     string
+		how      endedAttempt
+		task     execution.TaskExecution
+		selected bool
+		want     bool
+	}{
+		{"failed sibling", endedAttemptUnknown, task(execution.TaskFailed), false, true},
+		{"failed task ordered again", endedAttemptUnknown, task(execution.TaskFailed), true, true},
+		{"running in the background", endedAttemptUnknown, task(execution.TaskRunning), true, false},
+		{"running during a rebuild order", endedAttemptRebuild, task(execution.TaskRunning), true, false},
+		{"running, but its attempt is closed", endedAttemptSettled, task(execution.TaskRunning), true, true},
+		{"running sibling", endedAttemptSettled, task(execution.TaskRunning), false, false},
+		{"completed result to collect", endedAttemptUnknown, task(execution.TaskCompletedPendingVerify), true, false},
+		{"completed result to rebuild", endedAttemptRebuild, task(execution.TaskCompletedPendingVerify), true, true},
+		{"completed sibling", endedAttemptRebuild, task(execution.TaskCompletedPendingVerify), false, false},
+		{"native turn", endedAttemptSettled, native, true, false},
+		{"waiting for approval", endedAttemptSettled, task(execution.TaskNeedsApproval), true, false},
+	} {
+		if got := tc.how.ended(tc.task, tc.selected); got != tc.want {
+			t.Errorf("%s: ended = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // One failed worker does not end the other tasks of the plan.
 func TestFailedGovernedManualBuildLeavesTheOtherTaskBuildable(t *testing.T) {
 	launched := map[string]int{}

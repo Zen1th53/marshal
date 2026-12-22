@@ -41,7 +41,7 @@ func (e *credentialUseError) Error() string {
 	if e.denied {
 		return fmt.Sprintf("you did not allow the use of your %s sign-in for this step, so it did not start", e.provider)
 	}
-	return fmt.Sprintf("the request to use your %s sign-in was not answered in time and expired, so this step did not start; run it again and answer the new request within %d seconds", e.provider, int(credentialAnswerWindow/time.Second))
+	return fmt.Sprintf("the request to use your %s sign-in was not answered in time and expired, so this step did not start; run it again and answer the new request before the time it names", e.provider)
 }
 
 // checkReason completes "<provider> …" where a check could not run for it.
@@ -87,7 +87,7 @@ func (r *Runtime) PermissionRequestEnded(req permission.Request) bool {
 		r.boundCredentials.mu.Lock()
 		defer r.boundCredentials.mu.Unlock()
 		lease := r.boundCredentials.byID[req.ApprovalBinding]
-		return lease == nil || !lease.deciding && !lease.decided && (lease.closed || !time.Now().Before(lease.expires))
+		return lease != nil && !lease.deciding && !lease.decided && (lease.closed || !time.Now().Before(lease.expires))
 	case "credential":
 		r.boundCredentials.mu.Lock()
 		defer r.boundCredentials.mu.Unlock()
