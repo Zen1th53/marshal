@@ -67,8 +67,12 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 			run := record.Value
 			if p, err := w.store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil && p.Goal.Matches(goal) {
 				addRun := func(stage, task string) {
+					attempt := webBindingHash(binding, p.ID, fmt.Sprint(p.Version), task)
+					if i := manualTaskIndex(run, task); i >= 0 && run.StandaloneManual() {
+						attempt = w.webTaskBinding(runID, run.Tasks[i])
+					}
 					caps = append(caps, webboard.SettingCapability{Op: "manual/" + stage, Target: webboard.Target{Kind: "run", ID: runID},
-						TaskID: task, Revision: record.Revision, RunID: runID, AttemptID: webBindingHash(binding, p.ID, fmt.Sprint(p.Version), task)})
+						TaskID: task, Revision: record.Revision, RunID: runID, AttemptID: attempt})
 				}
 				addMerge := func(task marshal.Task, legacy bool) {
 					option, err := app.ReadManualCheckedMerge(ctx, w.store, runID, task)
@@ -172,9 +176,28 @@ func (w *Workspace) webDropCapabilities(ctx context.Context) []webboard.SettingC
 		}
 		caps = append(caps, webboard.SettingCapability{Op: "manual/drop", Target: webboard.Target{Kind: "run", ID: runID},
 			TaskID: task.PlanTaskID, Revision: record.Revision, RunID: runID,
-			AttemptID: webBindingHash(w.sessionID, runID, app.TaskCommandDigest(task))})
+			AttemptID: w.webTaskBinding(runID, task)})
 	}
 	return caps
+}
+
+// webTaskBinding names one task exactly as the page shows it.
+func (w *Workspace) webTaskBinding(runID string, task marshal.Task) string {
+	return webBindingHash(w.sessionID, runID, app.TaskCommandDigest(task))
+}
+
+// webTaskDigest is the digest of the task a press was given for, or "" when
+// the press is not bound to one task: it then stands for the whole run as shown.
+func (w *Workspace) webTaskDigest(ctx context.Context, i store.WebIntent, taskID string) string {
+	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), i.RunID)
+	if err != nil {
+		return ""
+	}
+	n := manualTaskIndex(record.Value, taskID)
+	if n < 0 || w.webTaskBinding(i.RunID, record.Value.Tasks[n]) != i.AttemptID {
+		return ""
+	}
+	return app.TaskCommandDigest(record.Value.Tasks[n])
 }
 
 func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.SettingPayload) (func() webboard.Result, webboard.Result) {
@@ -183,7 +206,8 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 	eligible := func() bool {
 		for _, c := range w.webManualCapabilities(ctx) {
 			if c.Op == i.Op && c.Target.Kind == i.TargetKind && c.Target.ID == i.Key &&
-				c.RunID == i.RunID && (i.Op == "manual/review" || c.Revision == i.Revision) && c.AttemptID == i.AttemptID {
+				c.RunID == i.RunID && c.AttemptID == i.AttemptID &&
+				(i.Op == "manual/review" || c.Revision == i.Revision || c.TaskID != "" && w.webTaskDigest(ctx, i, c.TaskID) != "") {
 				taskID = c.TaskID
 				return true
 			}
@@ -192,6 +216,12 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 	}
 	if !eligible() {
 		return nil, refused("The goal, plan or selected run changed.")
+	}
+	// A press for one task stays valid while other tasks of the run move: the
+	// stage checks the task itself.
+	taskDigest := ""
+	if i.TargetKind == "run" && i.Op != "manual/review" && taskID != "" {
+		taskDigest = w.webTaskDigest(ctx, i, taskID)
 	}
 	var goal model.GoalContract
 	if i.Op != "manual/drop" {
@@ -219,7 +249,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			var text string
 			var err error
 			switch {
-			case i.Op != "manual/review" && !eligible():
+			case i.Op != "manual/review" && taskDigest == "" && !eligible():
 				err = model.ErrGoalConflict
 			case i.Op == "manual/use-plan":
 				p, readErr := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
@@ -241,6 +271,8 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 				ctx = context.WithValue(ctx, commandSourceKey{}, commandSourceWeb)
 				if stage == "review" {
 					ctx = app.WithManualReviewTarget(ctx, i.AttemptID)
+				} else {
+					ctx = app.WithManualTaskTarget(ctx, taskDigest)
 				}
 				command := "/marshal " + stage + " " + taskID
 				switch stage {

@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // manualParallelStep bounds one step that must answer while a build is held.
@@ -100,7 +102,12 @@ func (m manualParallelRun) stage(name, task string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return m.r.ManualRunStage(m.ctx, m.service, m.runID, row.Revision, name, task)
+	// As a client does: the order names the task as it was shown.
+	ctx := m.ctx
+	if i := taskIndex(row.Value, task); i >= 0 && name != "review" {
+		ctx = WithManualTaskTarget(ctx, TaskCommandDigest(row.Value.Tasks[i]))
+	}
+	return m.r.ManualRunStage(ctx, m.service, m.runID, row.Revision, name, task)
 }
 
 // start runs a stage in the background and returns where its answer lands.
@@ -552,4 +559,121 @@ func TestManualOverlappingBuildsMergedInTurnNeverOverwrite(t *testing.T) {
 		t.Fatalf("order-1.txt on the run's merged work = %q, want order-1's own work kept", integration)
 	}
 	t.Logf("second merge answered: %s", got)
+}
+
+// An order names the task the owner saw. Another task's change does not refuse
+// it; a change of the task itself does, and nothing is merged.
+func TestManualOrderIsBoundToItsOwnTask(t *testing.T) {
+	m, first, second := manualParallelFixture(t)
+	if reply, err := m.stage("build", first); err != nil {
+		t.Fatalf("build of %s = %q, %v", first, reply, err)
+	}
+	seen, err := m.r.Store().GetMarshalRun(m.ctx, m.r.ProjectID(), m.runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := TaskCommandDigest(seen.Value.Tasks[taskIndex(seen.Value, first)])
+	if reply, err := m.stage("build", second); err != nil {
+		t.Fatalf("build of %s = %q, %v", second, reply, err)
+	}
+	row, err := m.r.Store().GetMarshalRun(m.ctx, m.r.ProjectID(), m.runID)
+	if err != nil || row.Revision == seen.Revision {
+		t.Fatalf("the run did not move: %d, %v", row.Revision, err)
+	}
+	stale := WithManualTaskTarget(m.ctx, TaskCommandDigest(marshal.Task{PlanTaskID: first}))
+	for _, revision := range []int64{seen.Revision, row.Revision} {
+		if reply, err := m.r.ManualRunStage(stale, m.service, m.runID, revision, "merge", first); !errors.Is(err, model.ErrConflict) || !strings.Contains(err.Error(), first+" changed after you gave this order") {
+			t.Fatalf("merge of a changed task = %q, %v", reply, err)
+		}
+	}
+	if state := m.task(first).State; state != marshal.HandedIn {
+		t.Fatalf("%s after the refused merge = %s", first, state)
+	}
+	if reply, err := m.r.ManualRunStage(WithManualTaskTarget(m.ctx, digest), m.service, m.runID, seen.Revision, "merge", first); err != nil || !strings.Contains(reply, first+" is merged") {
+		t.Fatalf("merge of %s after %s changed = %q, %v", first, second, reply, err)
+	}
+}
+
+// A Manual delivery cut off before the branch moved is delivered by the same
+// merge again. A checkout that Git left half updated holds the run until the
+// files are back, and then delivers as well.
+func TestManualDeliveryCutOffIsDeliveredAgain(t *testing.T) {
+	for _, partial := range []bool{false, true} {
+		t.Run(fmt.Sprintf("partly updated %v", partial), func(t *testing.T) {
+			m, first, second := manualParallelFixture(t)
+			for _, step := range [][2]string{{"build", first}, {"merge", first}, {"build", second}} {
+				if reply, err := m.stage(step[0], step[1]); err != nil {
+					t.Fatalf("%v = %q, %v", step, reply, err)
+				}
+			}
+			root := m.r.ProjectRoot()
+			// The owner's own unrelated file never counts as Marshal's.
+			if err := os.WriteFile(filepath.Join(root, "own-notes.txt"), []byte("mine"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			before := marshalGit(t, root, "rev-parse", "HEAD")
+			half := filepath.Join(root, "order-2.txt")
+			var cut marshal.Run
+			m.service.lifecycleBoundary = func(kind, boundary string) error {
+				if kind != "close" || boundary != "authorized" {
+					return nil
+				}
+				run, err := m.service.Snapshot(m.ctx, m.runID)
+				if err != nil {
+					return err
+				}
+				cut = run
+				if partial {
+					if err := os.WriteFile(half, []byte("half"), 0o600); err != nil {
+						return err
+					}
+				}
+				return errors.New("the process is gone")
+			}
+			_, _ = m.stage("merge", second)
+			m.service.lifecycleBoundary = nil
+			if cut.Operation == nil || marshalGit(t, root, "rev-parse", "HEAD") != before {
+				t.Fatal("the delivery was not cut off before the branch moved")
+			}
+			// A lost process settles nothing: the next start finds the run as
+			// it was saved at the cut.
+			row, err := m.r.Store().GetMarshalRun(m.ctx, m.r.ProjectID(), m.runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := m.service.save(m.ctx, m.runID, cut, row.Revision); err != nil {
+				t.Fatal(err)
+			}
+			if err := m.service.RecoverPendingOperations(m.ctx); err != nil {
+				t.Fatal(err)
+			}
+			run, err := m.service.Snapshot(m.ctx, m.runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if partial {
+				if run.Operation == nil || run.Pause == nil || !strings.Contains(run.Pause.Reason, "partly updated: order-2.txt") {
+					t.Fatalf("a half updated checkout is not held: %+v", run.Pause)
+				}
+				if err := os.Remove(half); err != nil {
+					t.Fatal(err)
+				}
+				if err := m.service.RecoverPendingOperations(m.ctx); err != nil {
+					t.Fatal(err)
+				}
+				if run, err = m.service.Snapshot(m.ctx, m.runID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if run.State != marshal.Verifying || run.Operation != nil || run.Pause != nil {
+				t.Fatalf("after recovery = %s, pause %+v", run.State, run.Pause)
+			}
+			if reply, err := m.stage("merge", second); err != nil || !strings.Contains(reply, "delivered") {
+				t.Fatalf("merge again = %q, %v", reply, err)
+			}
+			if _, err := os.Stat(half); err != nil {
+				t.Fatalf("the work is not on the owner's branch: %v", err)
+			}
+		})
+	}
 }
