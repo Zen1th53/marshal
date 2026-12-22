@@ -9111,8 +9111,8 @@
     },
     {
       "path": "internal/cli/host_terminal.go",
-      "sha256": "c532b91154ae3fbee18156ff9c4f9c01f1dfb88cff35ffdcde286ec1b0118500",
-      "bytes": 4364
+      "sha256": "d456e06292b4196f8b5d2f352bb8f3ac00790318d0e778ef31e1513c4646034e",
+      "bytes": 4901
     },
     {
       "path": "internal/cli/init_identity_test.go",
