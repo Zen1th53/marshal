@@ -2966,13 +2966,13 @@
     },
     {
       "path": "internal/app/host_session_outbox.go",
-      "sha256": "054aa77d872d3b53c17816ef242de5ac1a6b7939a516a8ad863875abe5e3eddd",
-      "bytes": 12007
+      "sha256": "24e99b727d351bc715c8c76859a5c6f31990915556d6c3ec4f4098537573f02e",
+      "bytes": 12823
     },
     {
       "path": "internal/app/host_session_outbox_test.go",
-      "sha256": "ca4cac8699fdfaedff9887a889a4262959f1ccdc6cfdd27b35be9d6e16edc50d",
-      "bytes": 26883
+      "sha256": "3227cf70773b8243ed6d161e111e688e2a17c64505257f8f3a61ca9688816947",
+      "bytes": 28639
     },
     {
       "path": "internal/app/host_setting_decision_extreme_test.go",
@@ -9726,13 +9726,13 @@
     },
     {
       "path": "internal/hostlog/receipt.go",
-      "sha256": "912ec86ab559e2fc2abe46b7149fb931b22b5aee7e9797ebadbc7aef8aefd312",
-      "bytes": 17127
+      "sha256": "dbbd7a99d559dc043a65eb9495f5de7edf97141c6a99608d85809b825d1bd9a4",
+      "bytes": 17268
     },
     {
       "path": "internal/hostlog/receipt_test.go",
-      "sha256": "b3719485f85c094d8c1e5aea9b209db33c1bd2160cd56506264460e000be942d",
-      "bytes": 19204
+      "sha256": "d0cc1444de6983a56ceea236583c806abc65e6ecf7e3d6593aad99f0a0dba2aa",
+      "bytes": 19957
     },
     {
       "path": "internal/hostlog/schema.go",
