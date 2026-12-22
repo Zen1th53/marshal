@@ -180,6 +180,13 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		handedIn = run
 		t = &run.Tasks[i]
 	}
+	if t.OwnerWork != nil && !ownerRebuild {
+		if run, rev, err = s.saveOwnerWork(ctx, runID, run, rev, i); err != nil {
+			return MarshalDispatch{}, err
+		}
+		handedIn = run
+		t = &run.Tasks[i]
+	}
 	// A governed worker receives its plan note inside a bounded brief; one
 	// that cannot fit is refused here rather than launched without it.
 	if t.Mode == marshal.Governed {
@@ -370,6 +377,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	fresh := !rebuildWorkspace && (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
 		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, *t, buildHead))
+	// Work that goes on from a hand-in has the owner's work in it already.
+	carried, fromBase := replay, fresh || t.ResultCommit == "" && t.FailedAttemptCommit == "" || run.Process05Bound && run.Process05Parallel
+	if carried == nil && fromBase && (!rebuildWorkspace || movedLane) {
+		carried = ownerReplay(*t, pin.AdmittedBaseCommit)
+	}
 	t.BaseCommit = pin.AdmittedBaseCommit
 	testSettings := run.Settings
 	var commands, readDirs []string
@@ -400,8 +412,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	var keptMerge bool
 	var briefContext BriefContext
 	taskForBrief := *t
-	if replay != nil {
-		keptBrief = worktree.ReplayBrief
+	if carried != nil {
+		keptBrief = carried.Brief()
 	}
 	if builder != nil {
 		// Admission can reassign a cooling provider. Recall only for the final
@@ -422,6 +434,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	// the task's worktree: this build continues there, on the same base.
 	continueInterrupted := interruptedRetry && !fresh && !rebuildWorkspace
 	continueKept := !rebuildWorkspace && standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
+	// A Manual build that starts from the base gets the owner's work here, a
+	// stopped one in a new folder. A governed driver puts it into its own checkout.
+	ownerApply := carried != nil && carried.Owner && !rebuildWorkspace && standaloneManualRun(run) && d.Mode() != marshal.Governed &&
+		!continueInterrupted && !continueKept
+	ownerStart := ownerApply && t.ResultCommit == "" && t.FailedAttemptCommit == ""
 	if continueInterrupted && t.BaseCommit != prevTaskBase {
 		return MarshalDispatch{}, fmt.Errorf("task %s: the approved base changed before its retained work could be resumed", taskID)
 	}
@@ -467,6 +484,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	finishProviderFailoverDispatch(&next.Tasks[i])
 	next.Tasks[i].OwnerRebuildPending = false
 	next.Tasks[i].WaitForTask = ""
+	if ownerStart {
+		next.Tasks[i].Branch = marshalTaskBranch(runID, taskID, rev+1)
+	}
 	if rebuildWorkspace {
 		next.Tasks[i].Branch = marshalTaskBranch(runID, taskID, rev+1)
 		next.Tasks[i].RebuildSeed = nil
@@ -536,6 +556,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		eventData["prior_result"] = t.ResultCommit
 		eventData["prior_result_ref"] = priorResultRef(runID, t.PlanTaskID, t.ResultCommit)
 	}
+	if carried != nil && carried.Owner {
+		eventData["owner_work"] = carried.Result
+	}
 	op := &marshal.LifecycleOperation{
 		Kind:       "launch",
 		TaskID:     taskID,
@@ -584,6 +607,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 				err = wt.ApplyReplay(ctx, tree.Path, *replay)
 			}
 		}
+	} else if ownerStart {
+		if tree, err = wt.Prepare(ctx, request); err == nil {
+			err = wt.ApplyReplay(ctx, tree.Path, *carried)
+		}
 	} else if continueInterrupted {
 		request.Continue = true
 		request.BaseCommit = firstNonEmpty(t.FailedAttemptCommit, firstNonEmpty(t.ResultCommit, t.BaseCommit))
@@ -603,6 +630,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		if err == nil && fresh {
 			err = restartTaskBranch(ctx, s.Repository, runID, t, tree.Path)
+			if err == nil && ownerApply {
+				err = wt.ApplyReplay(ctx, tree.Path, *carried)
+			}
 		}
 	} else {
 		dependent := len(pin.MergedDependencyHeads) > 0
@@ -637,7 +667,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		keptBrief += checkNote
 	}
 	conflictBrief := ""
-	if keptMerge || replay != nil && !governedDriver {
+	if keptMerge || ownerApply || replay != nil && !governedDriver {
 		conflictBrief, err = worktree.ConflictBrief(ctx, tree.Path)
 		if err != nil {
 			return MarshalDispatch{}, err
@@ -713,7 +743,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	launchTask := *t
 	launchTask.Branch = next.Tasks[i].Branch
 	launchTask.WorkerChoice = providerAdmission.choice
-	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Replay: replay, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
+	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Replay: carried, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
 		Repository: s.Repository, RecordActivity: s.RecordActivity, CheckScripts: scripts, WorkerAllowCommands: commands, WorkerReadDirs: readDirs,
 		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual, WorkerTestCommand: testCommand}
 	var codexHomeID string
@@ -1230,6 +1260,14 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		handin.ConformanceFindings = append([]string(nil), conformance.Findings...)
 	}
 	handin.ConformanceOmitted = conformance.Omitted
+	if t.OwnerWork != nil {
+		work := *t.OwnerWork
+		work.LeftOut = s.ownerFilesLeftOut(ctx, *t, handin.FilesTouched)
+		t.OwnerWork, handin.OwnerFilesLeftOut = &work, work.LeftOut
+		if work.LeftOut != "" && s.RecordActivity != nil {
+			s.RecordActivity(t.PlanTaskID + ": " + work.LeftOut)
+		}
+	}
 	attempt := 1 + t.EvidenceAttemptBase
 	attempt += taskReturns(*t)
 	// Stage the proved exit with the result; the completion below commits
@@ -3763,6 +3801,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 				kept.Branch, kept.BaseCommit, kept.ResultCommit = previous[old].Branch, previous[old].BaseCommit, previous[old].ResultCommit
 				kept.CarryBuildGate(previous[old])
 				kept.KeptWork, kept.RebuildSeed = previous[old].KeptWork, previous[old].RebuildSeed
+				kept.OwnerWork = previous[old].OwnerWork
 				kept.OwnerRebuildPending = previous[old].OwnerRebuildPending
 				kept.FailedAttemptCommit, kept.ReturnsByAgent = previous[old].FailedAttemptCommit, previous[old].ReturnsByAgent
 				kept.EvidenceAttemptBase, kept.OwnerReworkRequirements = previous[old].EvidenceAttemptBase, previous[old].OwnerReworkRequirements
@@ -3785,6 +3824,9 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 			run.Tasks[i].BaseCommit = run.BaseCommit
 			run.Tasks[i].ResultCommit = ""
 			run.Tasks[i].FailedAttemptCommit = ""
+			if old >= 0 && previous[old].State != marshal.Merged && previous[old].State != marshal.Cancelled {
+				run.Tasks[i].OwnerWork = previous[old].OwnerWork
+			}
 		}
 		run.State = marshal.Drafting
 		if run.CloseAuthorization != nil {
@@ -3859,6 +3901,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 					run.Tasks[i].CarryBuildGate(old)
 					run.Tasks[i].FailedAttemptCommit = old.FailedAttemptCommit
 					run.Tasks[i].RebuildSeed = old.RebuildSeed
+					run.Tasks[i].OwnerWork = old.OwnerWork
 					run.Tasks[i].OwnerRebuildPending = old.OwnerRebuildPending
 					run.Tasks[i].ReturnsByAgent = old.ReturnsByAgent
 					run.Tasks[i].EvidenceAttemptBase = old.EvidenceAttemptBase

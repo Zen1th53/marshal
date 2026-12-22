@@ -228,7 +228,12 @@ project's `.codex` folder still count, so open only projects you trust with Code
 `/takeover <worker>` stops a worker and goes on with its conversation yourself,
 in the worker's own folder. The run stops with it. When you are done, close the
 conversation with `/end`; **Continue** then gives the task back to Marshal.
-While it is open, Marshal starts no worker on that task. When the worker's
+The next worker starts with the files as you left them, whether you committed
+them or not. It works in a new folder, and your files stay in the old one
+too; files that Git ignores are only there. A task may still change only its own
+files. If a file of yours is not in the result, the card names it and says where
+it is kept, so that you can order it separately. While your conversation is open,
+Marshal starts no worker on that task. When the worker's
 conversation is not known, as in the governed edition, the worker keeps running;
 `/takeover <worker> new` stops it and opens a new conversation in its folder.
 

@@ -497,6 +497,9 @@ type Task struct {
 	// RebuildSeed keeps the last hand-in available if a rebuild stops before
 	// handing in a replacement.
 	RebuildSeed *RebuildSeed `json:",omitempty"`
+	// OwnerWork is what the owner did in a worker's folder after taking the task
+	// over. Every later attempt starts with it, until the task is merged.
+	OwnerWork *OwnerWork `json:",omitempty"`
 	// OwnerRebuildPending carries an owner order until its launch is recorded.
 	OwnerRebuildPending bool `json:",omitempty"`
 	// Instructions and ExpectedOutput are copied from the approved plan task;
@@ -677,6 +680,23 @@ const (
 
 type RebuildSeed struct {
 	BaseCommit, ResultCommit string
+}
+
+// OwnerWork is the change from BaseCommit to Commit. Commit is empty until the
+// first attempt after the take-over is dispatched.
+type OwnerWork struct {
+	BaseCommit, Commit string        `json:",omitempty"`
+	Folders            []OwnerFolder `json:",omitempty"`
+	// LeftOut says which of these files the latest hand-in does not have, and
+	// where they are kept. Empty when it has them all.
+	LeftOut string `json:",omitempty"`
+}
+
+// OwnerFolder is a folder the owner has taken over, the commit its attempt
+// started from, and the commit that holds the folder as it was last saved.
+type OwnerFolder struct {
+	Path, BaseCommit string
+	Commit           string `json:",omitempty"`
 }
 
 // LaunchBasePin records the observed delivery ref, private integration head,
@@ -1077,6 +1097,8 @@ type HandIn struct {
 	// SkippedBuildOutputs are compiled executables the worker left untracked
 	// in its worktree: deleted, never recorded as part of the task's work.
 	SkippedBuildOutputs []string `json:",omitempty"`
+	// OwnerFilesLeftOut is OwnerWork.LeftOut of the task at this hand-in.
+	OwnerFilesLeftOut string `json:",omitempty"`
 	// Limits lists the parts of the hand-in kept out of it because they
 	// reached a byte cap, each with a pointer to the complete evidence.
 	Limits []model.Limit `json:",omitempty"`

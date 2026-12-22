@@ -23,6 +23,9 @@ func HandInNoteWithScripts(task Task, h HandIn, scripts []string) string {
 	if len(h.SkippedBuildOutputs) > 0 {
 		notes = append(notes, "build output left by the worker was not recorded: "+strings.Join(h.SkippedBuildOutputs, ", "))
 	}
+	if h.OwnerFilesLeftOut != "" {
+		notes = append(notes, h.OwnerFilesLeftOut)
+	}
 	if strings.TrimSpace(h.Diff) == "" && len(h.FilesTouched) == 0 {
 		for _, d := range h.PermissionDenials {
 			notes = append(notes, "the worker was not allowed to use "+redaction.Private(d))
