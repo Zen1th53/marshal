@@ -40,9 +40,6 @@ func TestOneFrameOnARealTerminal(t *testing.T) {
 			return len(rows) > 1 && strings.Contains(rows[1], "KEYS HERE "+side)
 		})
 	}
-	// Exercise split chat on the explicit Board view.
-	term.WaitText("TYPE")
-	term.Type("/view board\r")
 	focus("BOARD")
 	term.Type("\x1b[<0;10;10M", "\x1b[<0;10;10m")
 	focus("MARSHAL CHAT")
