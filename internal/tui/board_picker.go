@@ -553,9 +553,10 @@ func (w *Workspace) closePicker() bool {
 
 // handlePickerKey answers the launch screen. It has nothing to choose, so it
 // takes the keys of the sign-in screen: g signs in to a provider in this
-// terminal, r checks again, Enter goes on to the Board without a Marshal chat, and q goes to the global quit. y and t answer
-// the usage counts question (handleFirstRunKey); the Board's other single keys
-// are swallowed. Function keys and Ctrl chords go on to the global keys.
+// terminal, r checks again, Enter goes on to the Board without a Marshal chat,
+// and q goes to the global quit. y and t answer the usage counts question
+// (handleFirstRunKey); the Board's other single keys are swallowed. Function
+// keys and Ctrl chords go on to the global keys.
 func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 	w.picker.mu.Lock()
 	open := w.picker.open
