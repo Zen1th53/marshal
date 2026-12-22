@@ -120,7 +120,7 @@ func (a hostOpenAsk) onWire() control.PermissionRequest {
 	ask := a.Seen.Ask
 	out := control.PermissionRequest{
 		ID: control.Ref(a.Decision.ID), Session: control.Ref(a.session.id), Provider: journalRef(a.session.provider),
-		Tool: chattransport.OneLine(maskDecisionText(ask.ToolName), 200), Summary: control.Text(a.session.outbox.mask(describeToolInput(ask.Input))),
+		Tool: chattransport.OneLine(maskDecisionText(ask.ToolName), 200), Summary: control.Text(describeToolInput(maskToolInput(ask.Input, a.session.outbox.mask))),
 	}
 	out.NeedsAnswers = len(a.Seen.Questions) > 0
 	for _, q := range a.Seen.Questions {

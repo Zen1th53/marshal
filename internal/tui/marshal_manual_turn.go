@@ -139,6 +139,10 @@ type manualTurn struct {
 	// otherOpen marks a run with another task still unmerged: merging this
 	// one lands on the run's integration branch, not yet the owner's.
 	otherOpen bool
+	// cut is set when the task's last build ended with its Marshal; cutOff
+	// says what is left. Turns are compared by value, so no pointer here.
+	cut    bool
+	cutOff vm.CutOff
 	// afterPause marks an owner command that can resolve the task pause.
 	afterPause bool
 }
@@ -183,6 +187,8 @@ func (t *manualTurn) askBase() string {
 		return t.task + " build ended without a result: " + t.refused
 	case t.refused != "":
 		return t.task + " build did not start: " + t.refused
+	case t.step == "build" && t.cut:
+		return t.cutOff.Ask(t.task)
 	case t.step == "build":
 		return t.task + " is ready to build"
 	case t.step == "review":
@@ -246,6 +252,9 @@ func (t *manualTurn) waiting() string {
 	}
 	if t.refused != "" {
 		return "build did not start: " + t.refused
+	}
+	if t.step == "build" && t.cut {
+		return t.cutOff.Label()
 	}
 	if t.step == "merge" && t.mergeWarning != "" {
 		return t.ask()
@@ -410,7 +419,12 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 			}
 		}
 	}
-	if r := w.manualRefused.Load(); r != nil && turn.step == "build" && r.runID == runID && r.task == turn.task {
+	if turn.step == "build" {
+		turn.cutOff, turn.cut = v.cutOffs[turn.task]
+	}
+	// A window that outlived its Marshal remembers a lost connection as the
+	// build's end; the saved interruption says what happened.
+	if r := w.manualRefused.Load(); r != nil && turn.step == "build" && r.runID == runID && r.task == turn.task && !(turn.cut && r.started) {
 		if r.dependency {
 			// The selected build is ready, so its earlier dependency refusal is settled.
 			w.manualRefused.CompareAndSwap(r, nil)
@@ -745,6 +759,9 @@ func manualTaskWaitReason(in flowIn, t boardmodel.TaskRow, deps []string, state 
 		if turn.broken != "" || turn.checkFailed != "" {
 			inspect = "" // nothing to merge: send it back or drop it
 		}
+		if turn.cut && turn.refused == "" {
+			inspect = "" // the Web shows an order to run instead of the reason
+		}
 		return &vm.Waiting{Code: vm.WaitOwner, Label: turn.waiting(), Source: "run", Inspect: inspect}
 	}
 	if in.v.board.ManualReviewing[t.ID] {
@@ -771,6 +788,13 @@ func manualTaskWaitReason(in flowIn, t boardmodel.TaskRow, deps []string, state 
 				}
 			}
 		}
+	}
+	if c, ok := in.v.cutOffs[t.ID]; ok && (t.State == boardmodel.TaskQueued || t.State == boardmodel.TaskWorking && c.Unsure && !in.v.board.Live(t.ID)) {
+		code := vm.WaitOwner
+		if c.Unsure {
+			code = vm.WaitUnknown
+		}
+		return &vm.Waiting{Code: code, Label: c.Label(), Source: "run"}
 	}
 	if stop := in.manualStop; stop != nil && stop.task == t.ID && (t.State == boardmodel.TaskQueued || t.State == boardmodel.TaskRework) {
 		if stop.failed {

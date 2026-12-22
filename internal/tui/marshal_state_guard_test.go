@@ -12,8 +12,8 @@ import (
 )
 
 const (
-	wantClaudeRootDeny  = `"Bash(sudo:*)","Bash(doas:*)","Bash(/usr/bin/sudo:*)","Bash(/bin/sudo:*)","Bash(/usr/local/bin/sudo:*)","Bash(/opt/homebrew/bin/sudo:*)","Bash(/run/wrappers/bin/sudo:*)","Bash(/usr/bin/doas:*)","Bash(/bin/doas:*)","Bash(/usr/local/bin/doas:*)","Bash(/opt/homebrew/bin/doas:*)","Bash(/run/wrappers/bin/doas:*)","Read(~/.marshal-operator/**)","Edit(~/.marshal-operator/**)","Bash(*.marshal-operator*)"`
-	wantClaudeStateDeny = `"deny":["Read(./.marshal/state.db*)","Edit(./.marshal/state.db*)","Read(./.marshal/host-journal.db*)","Edit(./.marshal/host-journal.db*)","Read(./.marshal/knowledge/**)","Edit(./.marshal/knowledge/**)","Read(./.marshal/backups/**)","Edit(./.marshal/backups/**)","Read(./.marshal/architecture/**)","Edit(./.marshal/architecture/**)","Bash(sqlite3:*)","Bash(tmux:*)","WebFetch(domain:127.0.0.1)","WebFetch(domain:localhost)","Read(//proc/**)",` + wantClaudeRootDeny + `]`
+	wantClaudeRootDeny  = `"Bash(sudo:*)","Bash(doas:*)","Bash(/usr/bin/sudo:*)","Bash(/bin/sudo:*)","Bash(/usr/local/bin/sudo:*)","Bash(/opt/homebrew/bin/sudo:*)","Bash(/run/wrappers/bin/sudo:*)","Bash(/usr/bin/doas:*)","Bash(/bin/doas:*)","Bash(/usr/local/bin/doas:*)","Bash(/opt/homebrew/bin/doas:*)","Bash(/run/wrappers/bin/doas:*)"`
+	wantClaudeStateDeny = `"deny":["Read(./.marshal/state.db*)","Edit(./.marshal/state.db*)","Read(./.marshal/host-journal.db*)","Edit(./.marshal/host-journal.db*)","Read(./.marshal/knowledge/**)","Edit(./.marshal/knowledge/**)","Read(./.marshal/backups/**)","Edit(./.marshal/backups/**)","Read(./.marshal/architecture/**)","Edit(./.marshal/architecture/**)","Read(./.marshal/attempts/**)","Edit(./.marshal/attempts/**)","Bash(sqlite3:*)","Bash(tmux:*)","WebFetch(domain:127.0.0.1)","WebFetch(domain:localhost)","Read(//proc/**)",` + wantClaudeRootDeny + `,"Read(~/.marshal-operator/**)","Edit(~/.marshal-operator/**)","Bash(*.marshal-operator*)"]`
 	// wantClaudeStateSettings is the governed edition's Claude Marshal chat
 	// --settings, and every edition's under small-tasks rights.
 	wantClaudeStateSettings = `{"permissions":{` + wantClaudeStateDeny + `}}`
@@ -125,7 +125,7 @@ func TestCodexMarshalProfileDeniesPrivateState(t *testing.T) {
 	for _, entry := range []string{
 		`".marshal/marshal"="write"`, `".marshal/proposals"="write"`,
 		`".marshal/state.db"="none"`, `".marshal/state.db-wal"="none"`, `".marshal/state.db-shm"="none"`,
-		`".marshal/state.db-journal"="none"`, `".marshal/knowledge"="none"`, `".marshal/backups"="none"`, `".marshal/architecture"="none"`,
+		`".marshal/state.db-journal"="none"`, `".marshal/knowledge"="none"`, `".marshal/backups"="none"`, `".marshal/architecture"="none"`, `".marshal/attempts"="none"`,
 		`".marshal/host-journal.db"="none"`, `".marshal/host-journal.db-wal"="none"`, `".marshal/host-journal.db-shm"="none"`,
 		`".marshal/host-journal.db-journal"="none"`, `".marshal/host-journal.db.lock"="none"`,
 	} {

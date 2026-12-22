@@ -111,10 +111,10 @@ func TestCodexRuntimeWriteRules(t *testing.T) {
 			t.Errorf("unexpected write grant for %s", path)
 		}
 	}
-	// What was said in a conversation is not for the workers.
-	for _, name := range []string{"host-journal.db", "host-journal.db-wal", "host-journal.db-shm", "host-journal.db-journal", "host-journal.db.lock"} {
+	// What was said in a conversation or printed by a worker is not for the planner.
+	for _, name := range []string{"host-journal.db", "host-journal.db-wal", "host-journal.db-shm", "host-journal.db-journal", "host-journal.db.lock", "attempts"} {
 		if !strings.Contains(profile, darwinFileRule("deny file-read* file-write*", statepath.Path(root, name))) {
-			t.Errorf("a worker can read %s", name)
+			t.Errorf("the planner can read %s", name)
 		}
 	}
 	for _, name := range []string{"sessions", "log", "thread-writer-locks"} {

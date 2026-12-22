@@ -2,9 +2,9 @@
 // disk that outlives a crash of the process that reads the worker, and bounded
 // live views for the clients that watch it.
 //
-// Nothing here is masked. Files and views hold the worker's bytes exactly as
-// they were printed, and those can contain private text. The caller masks them
-// before they are shown, logged or sent anywhere.
+// Nothing here is masked. Files and views hold exactly the bytes they are given,
+// and what a worker prints can contain private text. The caller masks it before
+// it writes an Attempt, and before a view is shown, logged or sent anywhere.
 package workerlog
 
 import (
