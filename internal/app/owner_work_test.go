@@ -14,6 +14,10 @@ import (
 // attempt, whether he committed it or not. His own lane stays as he left it, and a
 // conversation he opens again in an older lane counts too.
 func TestOwnerWorkReachesTheNextLane(t *testing.T) {
+	for _, who := range []string{"AUTHOR", "COMMITTER"} {
+		t.Setenv("GIT_"+who+"_NAME", "test")
+		t.Setenv("GIT_"+who+"_EMAIL", "test@example.invalid")
+	}
 	repo := diffTestRepo(t)
 	base := marshalGit(t, repo, "rev-parse", "HEAD")
 	lanes := worktree.New(repo, laneRoot(repo))
