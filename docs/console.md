@@ -58,7 +58,7 @@ The page shows your messages and the Marshal's replies, with bold text, lists, t
 
 Write to the Marshal in the box at the bottom. `Enter` shows the message for a last look, and **Confirm** sends it. `Shift+Enter` starts a new line. In Manual the box also takes your order when no run is open: before the first one, between goals and after a delivery. `Enter` then sends it directly, as the box on Home does.
 
-If the Marshal is still answering, your message waits and goes out when the answer ends. When the box cannot send, a line under it says why. Text you have not sent stays in this browser tab when you reload the page. There is no button to stop a single reply.
+If the Marshal is still answering, your message [waits](#waiting-messages-and-earlier-messages) and goes out when the answer ends. When the box cannot send, a line under it says why. Text you have not sent stays in this browser tab when you reload the page. There is no button to stop a single reply.
 
 ### Functions (Manual)
 
@@ -84,6 +84,24 @@ The browser tab says what waits, for example "2 need you · Marshal" or "Working
 
 The button at the end of the status line, **Runs** in Manual and **Tasks** in Auto, opens a sheet of the run's tasks. Choose a task to see its worker and reviewer, files, attempts, checks, the reviewer's reasons and the diff of its latest kept hand-in. The sheet is for reading only. It closes with `Esc`, with a click outside it, or shortly after the pointer leaves it.
 
+## Waiting messages and earlier messages
+
+A message you send while the Marshal answers waits in a list, in the terminal and on the Web. You can change it, remove it or send it now. After you stop the agent, waiting messages are held until you let them go on.
+
+If the connection to the provider breaks while a message is on its way, Marshal cannot know whether it arrived. It never sends such a message again by itself. A card asks **Did this message arrive?**, later messages wait for your answer, and one answer closes the card everywhere.
+
+| | Terminal, in KEYS | Web |
+|---|---|---|
+| Open the list | `u` | Shown under the conversation |
+| It arrived, or send it again | `y`, or `a` | **It arrived**, or **Send again** |
+| Send now | `n` | **Send now** |
+| Change | `e` | **Edit** |
+| Remove | `d` twice | **Remove**, then **Remove for good** |
+| Let held messages go on | `c` | **Let them go on** |
+| Load earlier messages | Scroll up at the top of the conversation | **Load earlier messages** |
+
+A message in which Marshal hides a secret cannot be edited on the Web; remove it and write it again. When you reach the oldest part, the Console says whether the conversation begins there or whether earlier history was not kept.
+
 ## The status line
 
 The status line is the last line in the terminal and on the Web. Anything Marshal has no reading for is left out, so a chosen element can be missing for a while. When the line is too narrow, the less important elements go first.
@@ -101,7 +119,7 @@ The status line is the last line in the terminal and on the Web. Anything Marsha
 | Limits | How much of each window is used and when it resets |
 | Model speed (t/s) | The Marshal's measured output speed |
 | Who resets next | Which limited account is due back first |
-| Turn time | How long the Marshal's current turn has been running. It stays empty in this version. |
+| Turn time | How long the Marshal's current turn has been running, or how long the last one took. Off until you turn it on. |
 | CPU and temperature | Only when the computer is hot or busy |
 | Time | The time |
 

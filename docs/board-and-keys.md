@@ -116,6 +116,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 | `y`, `n` or `1`–`9` in KEYS | Choose the answer shown on the card that waits on you. Press `Enter` a moment later to confirm, or `Esc` to cancel. |
 | `←` / `→` in KEYS | Show the previous or next card. |
 | `d` in KEYS | Open or close the diff on a hand-in card. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |
+| `u` in KEYS | Open or close the list of [waiting messages](console.md#waiting-messages-and-earlier-messages). |
 | `a` / `m` in KEYS | Choose Auto or Manual while Marshal asks for the work mode. |
 | `a` in KEYS | When the architecture waits for your review: open it on the Web Board. |
 | `Enter`, `w`, `q`, `/`, `Space` in KEYS | The same as on the Board: open the Marshal chat, open the Web Board, leave, type a command, open the action palette. |
@@ -231,7 +232,7 @@ The conversation is always drawn by Marshal, on the left of the Board. Its title
 - **Copying**: `Ctrl+Y` in the chat sends the Marshal's last reply to your terminal. Whether it reaches the clipboard is your terminal's setting.
 - **A new conversation**: `/view chat new` starts one. The old one stays in the provider's own history.
 - **Waiting messages**: a message you write while the Marshal is answering waits, and messages go in order when the answer ends. The Web says "Queued".
-- **A message that was not sent** comes back into the input when the input is empty, with the reason. If Marshal cannot tell whether a message arrived, it says so and never sends it again by itself. `/view chat pending` shows the saved text. Check the provider's own history first, then use `/view chat resolve <message-ID>` to mark it as dealt with; that never sends it again.
+- **A message that was not sent** comes back into the input when the input is empty, with the reason. If Marshal cannot tell whether a message arrived, it says so and never sends it again by itself. `/view chat pending` shows the saved text. Later messages wait until you answer. Check the last replies first, then use `/view chat resolve <message-ID>` to mark it as dealt with; that never sends it again. The [Console](console.md#waiting-messages-and-earlier-messages) also offers **Send again**.
 - **Text that starts with a path**, such as `/etc/hosts is wrong`, reaches the Marshal as your message, not as a command.
 
 Versions before 1.1.0 could keep the Marshal's conversation in the provider's own window (`/view chat tmux`). That view no longer exists: a saved choice is ignored, and Activity says so once. If an old chat window is still open with this conversation, Marshal refuses to open it twice and says so. Close the window and type `/view chat closed` to continue the conversation, or type `/view chat new` to begin a new one.

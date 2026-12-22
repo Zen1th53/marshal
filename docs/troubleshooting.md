@@ -413,9 +413,11 @@ From 1.1.0 Marshal always draws the Marshal chat itself, on the left of the Boar
 
 Antigravity cannot be the Marshal in this version, also in a project that used it before. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working.
 
-## "It Is Not Known Whether This Message Arrived"
+## "Did This Message Arrive?"
 
-Marshal sends every message once. When the connection to the provider breaks at the wrong moment, Marshal cannot tell whether the message got through, so it says so and does not send it again. Read the last replies in the chat. If the message had no effect, type it again. `/view chat pending` shows its text, and `/view chat resolve <message-ID>` marks it as dealt with.
+When the connection to the provider breaks while a message is on its way, Marshal cannot tell whether it got through. It never sends it again by itself, and later messages wait for your answer. Read the last replies first, then answer the card in the Console: **It arrived** or **Send again** (in the terminal, `Tab`, then `u`, then `y` or `a`).
+
+On the Board, `/view chat pending` shows the text and `/view chat resolve <message-ID>` marks it as dealt with, which lets later messages go on without sending it again.
 
 ## Codex Fails as the Marshal on macOS with `sandbox_apply: Operation not permitted`
 
