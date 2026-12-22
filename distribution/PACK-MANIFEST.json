@@ -3221,8 +3221,8 @@
     },
     {
       "path": "internal/app/host_sessions.go",
-      "sha256": "031c891b7162949ab079d5613955b999c34f81fc729f0cc405b35ed4dd4f4101",
-      "bytes": 46608
+      "sha256": "cabb5a370e036693fe7f84a2937b7411b6af8d9b8db1c495b62ff1b8f09d67b3",
+      "bytes": 46706
     },
     {
       "path": "internal/app/host_sessions_test.go",
