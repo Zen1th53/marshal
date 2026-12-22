@@ -513,15 +513,17 @@ func newToolFacts(ctx context.Context, options Options, run, runGit probeRunner)
 		host.Look = adapters.Look(options.Lookup)
 	} else {
 		// Marshal also finds its tools outside PATH. A package manager must be
-		// on PATH, or the command shown would not work when typed.
-		look := adapters.Look(project.FindBinary)
+		// on PATH, or the command shown would not work when typed. FindBinary
+		// does not say why it found nothing, so PATH is asked for the reason.
 		tools := map[string]bool{}
 		for _, spec := range detect.Specs() {
 			tools[spec.Binary] = true
 		}
 		host.Look = func(name string) (string, error) {
 			if tools[name] {
-				return look(name)
+				if path, err := project.FindBinary(name); err == nil {
+					return path, nil
+				}
 			}
 			return exec.LookPath(name)
 		}

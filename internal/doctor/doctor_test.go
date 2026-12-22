@@ -927,6 +927,25 @@ func TestRefusedLookupIsNotCalledMissing(t *testing.T) {
 	}
 }
 
+// The lookup doctor really uses: a program found only through the current
+// folder could be the project's own, so it is neither used nor called missing.
+func TestProgramInTheCurrentFolderIsNotCalledMissing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	t.Setenv("PATH", ".")
+	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
+	tools := newToolFacts(t.Context(), Options{}, successfulProbe, successfulProbe)
+	if row := tools.providerNotFound("codex", "Codex", ""); row.Verdict != NotRun || !strings.Contains(row.Detail, "only relative to the current folder") {
+		t.Errorf("codex = %+v", row)
+	}
+	if row := tools.providerNotFound("claude", "Claude", ""); row.Verdict != NotInstalled || !strings.Contains(row.Detail, "https://") {
+		t.Errorf("claude = %+v", row)
+	}
+}
+
 // Opening Marshal runs these checks each time, so a machine that has
 // everything is not looked at, and no provider is asked for its version twice.
 func TestMachineIsLookedAtOnlyWhenNeeded(t *testing.T) {
