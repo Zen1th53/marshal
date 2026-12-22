@@ -133,9 +133,13 @@ func (a *Attention) Render(v ThreadView) []string {
 	out = append(out, paint("  "+v.glyph("┌", "+")+bar+" ", threadDim)+paint(head, threadAccent)+
 		paint(" "+strings.Repeat(bar, width-1-uniseg.StringWidth(head))+v.glyph("┐", "+"), threadDim))
 	for _, r := range rows {
-		s := v.fit(r.text, width)
+		s := v.fit(r.text+r.suffix, width)
 		right := strings.Repeat(" ", width-uniseg.StringWidth(s)) + " " + side
-		out = append(out, paint("  "+side+" ", threadDim)+paint(s, r.tone)+paint(right, threadDim))
+		text := paint(s, r.tone)
+		if r.suffix != "" && len(s) > len(r.text) {
+			text = paint(s[:len(r.text)], r.tone) + paint(s[len(r.text):], r.suffixTone)
+		}
+		out = append(out, paint("  "+side+" ", threadDim)+text+paint(right, threadDim))
 	}
 	scroll := ""
 	if a.limit > 0 {
@@ -226,6 +230,9 @@ func (a *Attention) body(v ThreadView, width int) []threadRow {
 func (a *Attention) footer(v ThreadView, width int) []threadRow {
 	var rows []threadRow
 	add := func(s string, t threadTone) { rows = append(rows, threadRow{text: s, tone: t}) }
+	key := func(k, does string) {
+		rows = append(rows, threadRow{text: k, tone: threadAccent, suffix: " " + does})
+	}
 	if a.feedback != "" {
 		add(attentionText(a.feedback), threadWarn)
 	}
@@ -263,7 +270,7 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 		}
 		diff := func() {
 			if len(a.current().Files) > 0 {
-				add("tab d open diff", threadAccent)
+				key("tab d", "open diff")
 			}
 		}
 		// Of a finished run the diff is the first thing to look at.
@@ -276,7 +283,7 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 			if o.numbered() {
 				tab = ""
 			}
-			add(o.words(tab), threadAccent)
+			key(o.words(tab))
 		}
 		if slices.ContainsFunc(options, attentionOption.numbered) {
 			add("type the number, then enter", threadDim)
@@ -284,13 +291,10 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 		if !done {
 			diff()
 		}
-		if len(a.items) > 1 {
-			add("tab left/right pending", threadDim)
-		}
 		return rows
 	}
 	for _, o := range options {
-		add(o.words(""), threadAccent)
+		key(o.words(""))
 	}
 	if where != "" {
 		l := ThreadLayout{view: ThreadView{Cols: width + 2}}
@@ -307,7 +311,7 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 		}
 		nav = append(nav, "esc close")
 	} else if len(a.current().Files) > 0 {
-		add("d open diff", threadAccent)
+		key("d", "open diff")
 	}
 	if len(nav) > 0 {
 		add(strings.Join(nav, "  "), threadAccent)
@@ -317,13 +321,12 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 
 // words are the option as the card lists it: its key, then what it does. tab
 // comes before a key that works only in KEYS.
-func (o attentionOption) words(tab string) string {
-	label := attentionText(o.choice.Label)
-	switch {
-	case o.now, o.key >= "1" && o.key <= "9":
-		return tab + o.key + " " + label
+func (o attentionOption) words(tab string) (key, does string) {
+	does = attentionText(o.choice.Label)
+	if o.now || o.key >= "1" && o.key <= "9" {
+		return tab + o.key, does
 	}
-	return tab + o.key + " enter " + label
+	return tab + o.key + " enter", does
 }
 
 // diffCount counts the added and removed lines of one file's diff.
