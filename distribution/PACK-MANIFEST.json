@@ -3195,6 +3195,16 @@
       "bytes": 19009
     },
     {
+      "path": "internal/app/host_session_recovery.go",
+      "sha256": "e4c6ab320fbfa10ce0b511cbb09674ec11cbd8062e46be5af58f8f80d6ab3011",
+      "bytes": 10694
+    },
+    {
+      "path": "internal/app/host_session_recovery_test.go",
+      "sha256": "bd88cc28b15ee6f0b83b6a87a3f47f978f434ac703f9a5b1beb34455adf4f261",
+      "bytes": 19733
+    },
+    {
       "path": "internal/app/host_session_transcript.go",
       "sha256": "602870402fbcbf59d6c6da1ab514368f2e2994b15e31143a5510f258f6513530",
       "bytes": 20325
@@ -3206,8 +3216,8 @@
     },
     {
       "path": "internal/app/host_sessions.go",
-      "sha256": "77e75d7cfca41a891d647db0c68f638fbd265d7ebb80dbf6384863fe958a03d4",
-      "bytes": 46469
+      "sha256": "e069bd7bcf0d60c54e721414af088a6dbf21671244018cbdcd846258fc4e5a66",
+      "bytes": 49520
     },
     {
       "path": "internal/app/host_sessions_test.go",
@@ -10708,6 +10718,16 @@
       "path": "internal/hostlog/boundary_test.go",
       "sha256": "0c8267c223271c620d00770beecbf07f551cb9e2e4dfe479f83281cde6602983",
       "bytes": 2600
+    },
+    {
+      "path": "internal/hostlog/checkpoint.go",
+      "sha256": "6fa42d6026c0b9f2dffd54edc7271a66a580b35ce7f9cc6e17de9c43d01a413d",
+      "bytes": 8694
+    },
+    {
+      "path": "internal/hostlog/checkpoint_test.go",
+      "sha256": "e0d8d74b93c37bc1441933c9954c8f8ac3115041fafbae7867268a1be0cbd847",
+      "bytes": 4710
     },
     {
       "path": "internal/hostlog/crash_test.go",
